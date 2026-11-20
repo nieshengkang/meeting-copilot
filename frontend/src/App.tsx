@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Sidebar, type NavTab } from './components/Sidebar';
 import { TopStatusBar } from './components/TopStatusBar';
+import { KnowledgeBasePage } from './pages/KnowledgeBasePage';
 import { MeetingPage } from './pages/MeetingPage';
 import { PlaceholderPage } from './pages/PlaceholderPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -38,18 +39,7 @@ export function App() {
         <main className="flex-1 overflow-y-auto">
           {activeTab === 'meeting' ? <MeetingPage /> : null}
 
-          {activeTab === 'knowledge' ? (
-            <PlaceholderPage
-              title="本地知识库（PRD / 业务文档）"
-              milestone="M2（Wave 2）"
-              description="支持导入 .docx / .md 历史需求文档，构建 LanceDB 向量 + BM25 混合检索，为会中人话解释提供可点击验证的出处。"
-              plannedItems={[
-                '支持 .docx / .md 文档解析，保留标题层级与表格结构',
-                '300~800 字语义分块（50 字重叠），附完整章节路径元数据',
-                '混合检索测试页：输入口语问题，预览召回片段与分数',
-              ]}
-            />
-          ) : null}
+          {activeTab === 'knowledge' ? <KnowledgeBasePage /> : null}
 
           {activeTab === 'history' ? (
             <PlaceholderPage

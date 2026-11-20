@@ -6,7 +6,16 @@ export type ApiErrorCode =
   | 'PROVIDER_TIMEOUT'
   | 'PROVIDER_UNREACHABLE'
   | 'INTERNAL_ERROR'
-  | 'NETWORK_ERROR';
+  | 'NETWORK_ERROR'
+  // Contract 02 (M2 Knowledge Base)
+  | 'KB_NOT_FOUND'
+  | 'DOC_NOT_FOUND'
+  | 'CHUNK_NOT_FOUND'
+  | 'UNSUPPORTED_FILE_TYPE'
+  | 'FILE_TOO_LARGE'
+  | 'DOC_CONFLICT'
+  | 'DOC_PARSE_FAILED'
+  | 'KB_REINDEX_REQUIRED';
 
 export interface ApiErrorDetail {
   code: ApiErrorCode | string;
@@ -248,3 +257,142 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     max_seconds: 45,
   },
 };
+
+// ============================================================================
+// Contract 02 — Knowledge Base & Hybrid Search (M2)
+// ============================================================================
+
+export const KB_MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB
+export const KB_ALLOWED_FILE_EXTENSIONS = ['.docx', '.md'] as const;
+
+export interface ActiveEmbeddingInfo {
+  provider: string;
+  model: string;
+  is_mock: boolean;
+}
+
+export interface KnowledgeBaseSummary {
+  id: string;
+  name: string;
+  description: string;
+  enabled: boolean;
+  doc_count: number;
+  chunk_count: number;
+  embedding_provider: string;
+  embedding_model: string;
+  embedding_dim: number;
+  needs_reindex: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface KnowledgeBaseListResponse {
+  items: KnowledgeBaseSummary[];
+  active_embedding: ActiveEmbeddingInfo;
+}
+
+export interface CreateKnowledgeBaseRequest {
+  name: string;
+  description?: string;
+}
+
+export interface UpdateKnowledgeBaseRequest {
+  name?: string;
+  description?: string;
+  enabled?: boolean;
+}
+
+export interface DeleteKnowledgeBaseResponse {
+  deleted: boolean;
+  kb_id: string;
+}
+
+export interface ReindexKnowledgeBaseResponse {
+  kb_id: string;
+  reindexed_docs: number;
+  reindexed_chunks: number;
+  embedding_dim: number;
+  is_mock: boolean;
+}
+
+export type KbDocumentStatus = 'processing' | 'ready' | 'failed';
+export type UploadConflictPolicy = 'ask' | 'overwrite' | 'keep_new_version';
+
+export interface KbDocumentSummary {
+  id: string;
+  kb_id: string;
+  filename: string;
+  version: string;
+  file_ext: string;
+  file_size: number;
+  status: KbDocumentStatus;
+  error_message: string;
+  chunk_count: number;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+  is_mock?: boolean;
+}
+
+export interface KbDocumentUploadResponse extends KbDocumentSummary {
+  is_mock: boolean;
+}
+
+export interface KbDocumentListResponse {
+  items: KbDocumentSummary[];
+}
+
+export interface KbChunkItem {
+  id: string;
+  chunk_index: number;
+  heading_path: string;
+  content: string;
+  char_count: number;
+}
+
+export interface KbDocumentPreviewResponse {
+  document: KbDocumentSummary;
+  content_md: string;
+  chunks: KbChunkItem[];
+}
+
+export interface UpdateKbDocumentRequest {
+  enabled?: boolean;
+  version?: string;
+}
+
+export interface DeleteKbDocumentResponse {
+  deleted: boolean;
+  doc_id: string;
+}
+
+export interface KbSearchRequest {
+  query: string;
+  kb_ids?: string[];
+  top_k?: number;
+  meeting_topic?: string;
+  terms?: string[];
+}
+
+export interface KbSearchHit {
+  chunk_id: string;
+  doc_id: string;
+  kb_id: string;
+  doc_name: string;
+  version: string;
+  heading_path: string;
+  content: string;
+  score: number;
+  vector_score: number;
+  bm25_score: number;
+}
+
+export interface KbSearchResponse {
+  query: string;
+  effective_query: string;
+  latency_ms: number;
+  is_mock: boolean;
+  embedding_provider: string;
+  embedding_model: string;
+  hits: KbSearchHit[];
+}
