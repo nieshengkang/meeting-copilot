@@ -4,34 +4,33 @@
 
 - **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.0）`
 - **MODE**: `FULL`
-- **STATE_VERSION**: `1.0`
+- **STATE_VERSION**: `2.0`
 - **UPDATED_AT**: `2026-11-20`
-- **CURRENT_PHASE**: `W1_EXECUTION_READY`
-- **CURRENT_STATUS**: `W0_PASSED_AWAITING_WAVE_1_APPROVAL`
-- **VERIFIED_BASELINE**: `main / develop 初始基线（含 SSOT v1.0、10 号裁决、技术基线 v1.0、Local Core Contract v0.1、Wave 1 规划与 Issue 规格）；零业务代码`
-- **NEXT_PHASE**: `等待人工 CTO 批准启动 Wave 1（M1 骨架：M1-BE-001 / M1-FE-001 / M1-QA-001）`
-- **CURRENT_AUTHORIZATION**: `已批准立项、10 号前置裁决与 W0 基线校验；尚未授权启动 Wave 1 开发、修改 SSOT、合并业务 PR 或发布 main`
+- **CURRENT_PHASE**: `W3_INTEGRATION_REVIEW_COMPLETED`
+- **CURRENT_STATUS**: `WAVE_1_DONE_AWAITING_CLOSEOUT_PR_AND_WAVE_2_DIRECTION`
+- **VERIFIED_BASELINE**: `develop HEAD a3e6b3a（PR #1/#2/#3 已按序合入），GitHub Actions 全量 CI Run 44710861357 6/6 SUCCESS；Windows 本机全量复测（架构门禁 8/8 + 0 违规、后端 59/59、跨进程冒烟 5/5、前端 27/27 + build、Electron BackendManager 真实拉起 Python）全部通过`
+- **NEXT_PHASE**: `合入 Wave 1 纯文档收尾 PR 后，按 CTO 指令进入 W4（规划 Wave 2 / M2 知识库），或先在本机启动 Electron 窗口体验 M1 骨架`
+- **CURRENT_AUTHORIZATION**: `已批准合并 PR #1/#2/#3 至 develop 并执行 Wave 1 收尾集成审查；尚未授权合并收尾文档 PR、启动 Wave 2 开发或发布 main`
 
 ---
 
 ## 1. 当前结论与进行中事项
 
-- `W0_BOOTSTRAP_VALIDATION` 已完成且**无阻断冲突**（详见 [W0_BOOTSTRAP_VALIDATION.md](planning/W0_BOOTSTRAP_VALIDATION.md)）。
-- **Wave 1（M1 骨架）** 已规划就绪，共 3 个可协作任务（详见 [WAVE_1_PLAN.md](planning/WAVE_1_PLAN.md)）：
-  - `M1-BE-001`（READY）：Python FastAPI 本地服务骨架 + 127.0.0.1/Token 鉴权 + 设置/运行期内存密钥/连通性测试 + WS 通道 + Mock Provider；
-  - `M1-FE-001`（READY，按 Contract 01 并行）：Electron 主进程 + Python 子进程生命周期管理 + `safeStorage` 密钥加密 + React 主窗口/设置页/会议壳；
-  - `M1-QA-001`（READY，CI/门禁左移）：架构静态门禁脚本（`tools/check-architecture.py`）+ 契约冒烟测试骨架 + 接入真实 Python/Node CI 检查。
+- **Wave 1（M1 骨架）3/3 任务全部 DONE**（`M1-QA-001` / `M1-BE-001` / `M1-FE-001`），台账见 [ISSUE_CATALOG.csv](planning/ISSUE_CATALOG.csv)，详细验收证据见 [WAVE_1_CLOSEOUT_REVIEW.md](planning/progress/2026-11-20/m1-skeleton/WAVE_1_CLOSEOUT_REVIEW.md)。
+- 目录计数：`DONE 3 / IN_PROGRESS 0 / BLOCKED 0 / BACKLOG 7`。
+- 前一版状态已归档至 [WORK_STATE_v1.0_BEFORE_WAVE1_CLOSEOUT.md](planning/history/WORK_STATE_v1.0_BEFORE_WAVE1_CLOSEOUT.md)。
 
 ## 2. 当前阻断（Blockers）与待人工裁决
 
 - **阻断**：无（0 Blocking）。
-- **风险备忘（非阻断）**：开发机为 `Python 3.13.14`（PRD 原写 `3.11`），已在技术基线与 [OPEN_DECISIONS.md](planning/OPEN_DECISIONS.md) 登记，M1 无影响；M2/M3 引入 `lancedb`/`pyaudiowpatch`/`soxr` 前再核验 wheel。
+- **风险观察（非阻断）**：`OD-001`（本机 Python `3.13.14` 对 M2 `lancedb` / M3 `pyaudiowpatch` 预编译 wheel 核验），将在规划 Wave 2 时前置验证。
 
 ## 3. 已验证里程碑与证据索引
 
-- `2026-11-20`：完成 W0 立项基线校验，详见 [W0_BOOTSTRAP_VALIDATION.md](planning/W0_BOOTSTRAP_VALIDATION.md)。
+- `2026-11-20`：**W0 立项校验通过** — [W0_BOOTSTRAP_VALIDATION.md](planning/W0_BOOTSTRAP_VALIDATION.md)
+- `2026-11-20`：**Wave 1（M1 骨架）收尾通过** — [WAVE_1_CLOSEOUT_REVIEW.md](planning/progress/2026-11-20/m1-skeleton/WAVE_1_CLOSEOUT_REVIEW.md) + [CI Run 44710861357](https://github.com/nieshengkang/meeting-copilot/actions/runs/44710861357)
 
 ## 4. 遗留风险与红线提醒
 
-- 真实 Windows 声卡采集与真实腾讯云/LLM Key 连通性不在 Linux CI 覆盖范围内，须在本机真实环境单独验收并留痕；
-- `develop` 用于研发集成，`main` 仅用于正式发布。
+- 桌面 Electron GUI 窗口点按体验、Windows 真 DPAPI 加密持久化及真实云端 Key 联调尚未人工实测；
+- `develop` 用于研发集成，`main` 仍停留在 W0 基线且未授权发布。

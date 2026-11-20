@@ -1,8 +1,8 @@
 issue_id,title,owner_role,wave,priority,status,dependencies,source,pr_or_evidence,notes
-M1-BE-001,Python FastAPI本地服务骨架与M1核心契约实现,backend,1,P0,READY,Contract-01,docs/04-api/01-Local-Core-Contract-v0.1.md,,待Wave 1启动批准
-M1-FE-001,Electron桌面壳/子进程管理/safeStorage密钥与设置页,frontend,1,P0,READY,Contract-01,docs/04-api/01-Local-Core-Contract-v0.1.md,,可按契约与M1-BE-001并行
-M1-QA-001,架构静态门禁/跨进程契约冒烟与真实CI流水线,qa,1,P0,READY,M1-BE-001/M1-FE-001(CI接入段),docs/02-architecture/01-技术基线-v1.0.md,,架构脚本可先行;冒烟随BE合入后收口
-M2-KB-001,知识库导入解析分块与LanceDB+BM25混合检索,backend,2,P0,BACKLOG,M1-BE-001,docs/01-prd/01-PRD-Meeting-Copilot-v1.0.md#5.6,,Wave 2规划时细化
+M1-BE-001,Python FastAPI本地服务骨架与M1核心契约实现,backend,1,P0,DONE,Contract-01,docs/04-api/01-Local-Core-Contract-v0.1.md,PR#2 (f28a201) / CI 44710861357,59/59 pytest + 5/5 contract-smoke通过;Mock边界已注明
+M1-FE-001,Electron桌面壳/子进程管理/safeStorage密钥与设置页,frontend,1,P0,DONE,Contract-01,docs/04-api/01-Local-Core-Contract-v0.1.md,PR#3 (a3e6b3a) / CI 44710861357,27/27 Vitest + typecheck/build + BackendManager实测拉起Python通过
+M1-QA-001,架构静态门禁/跨进程契约冒烟与真实CI流水线,qa,1,P0,DONE,M1-BE-001/M1-FE-001(CI接入段),docs/02-architecture/01-技术基线-v1.0.md,PR#1 (dd89bc8) / CI 44710861357,8/8门禁反例单测 + 5/5规则全仓0违规 + 6/6 CI绿灯
+M2-KB-001,知识库导入解析分块与LanceDB+BM25混合检索,backend,2,P0,BACKLOG,M1-BE-001,docs/01-prd/01-PRD-Meeting-Copilot-v1.0.md#5.6,,Wave 2规划时细化(先核验OD-001 Python 3.13 wheel)
 M2-FE-001,知识库管理页与检索测试页,frontend,2,P0,BACKLOG,M1-FE-001/M2-KB-001,docs/01-prd/01-PRD-Meeting-Copilot-v1.0.md#5.6,,Wave 2规划时细化
 M3-AUDIO-001,双路音频采集/腾讯云ASR与音频文件模拟回放,backend,3,P0,BACKLOG,M1-BE-001,docs/01-prd/01-PRD-Meeting-Copilot-v1.0.md#5.1-5.3,,Wave 3规划时细化
 M3-FE-001,实时转写面板/音量状态栏与音频导入模拟入口,frontend,3,P0,BACKLOG,M1-FE-001/M3-AUDIO-001,docs/01-prd/01-PRD-Meeting-Copilot-v1.0.md#5.1-5.2,,Wave 3规划时细化
