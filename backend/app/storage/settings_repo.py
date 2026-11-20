@@ -1,0 +1,115 @@
+"""Repository for persisting non-sensitive application settings in SQLite."""
+
+from __future__ import annotations
+
+import copy
+import json
+from typing import Any
+
+from app.storage.database import Database
+
+SETTINGS_KEY = "app_settings_v1"
+
+FORBIDDEN_SECRET_KEYS = frozenset(
+    {
+        "api_key",
+        "secret_id",
+        "secret_key",
+        "embedding_api_key",
+        "llm_keys",
+        "password",
+        "auth_token",
+        "token",
+    }
+)
+
+TRANSIENT_STATUS_KEYS = frozenset({"has_credentials", "has_api_key"})
+
+
+def default_settings_dict() -> dict[str, Any]:
+    """Return a fresh copy of Contract 01 default non-sensitive settings."""
+    return copy.deepcopy(
+        {
+            "audio": {
+                "output_device_id": "default",
+                "input_device_id": "default",
+                "mic_enabled": True,
+            },
+            "asr": {
+                "provider": "mock",
+                "engine": "16k_zh",
+                "hotwords_enabled": False,
+            },
+            "llm": {
+                "primary_profile_id": "default-mock",
+                "fallback_profile_id": None,
+                "profiles": [
+                    {
+                        "id": "default-mock",
+                        "name": "Mock LLM (本地演示)",
+                        "provider": "mock",
+                        "base_url": "",
+                        "model": "mock-gpt",
+                    }
+                ],
+            },
+            "embedding": {
+                "provider": "mock",
+                "base_url": "",
+                "model": "mock-embed",
+            },
+            "explain": {
+                "verbosity": "standard",
+                "explain_self": False,
+                "pause_seconds": 2.0,
+                "max_chars": 150,
+                "max_seconds": 45,
+            },
+        }
+    )
+
+
+def _assert_no_secrets_and_strip_transient(obj: Any) -> Any:
+    """Recursively reject forbidden secret keys and strip transient `has_*` flags."""
+    if isinstance(obj, dict):
+        cleaned: dict[str, Any] = {}
+        for key, value in obj.items():
+            lower_key = str(key).lower()
+            if lower_key in FORBIDDEN_SECRET_KEYS:
+                raise ValueError(f"Refusing to persist sensitive key {key!r} into SQLite")
+            if lower_key in TRANSIENT_STATUS_KEYS:
+                continue
+            cleaned[key] = _assert_no_secrets_and_strip_transient(value)
+        return cleaned
+    if isinstance(obj, list):
+        return [_assert_no_secrets_and_strip_transient(item) for item in obj]
+    return obj
+
+
+class SettingsRepository:
+    """Persists and loads non-sensitive settings via Database."""
+
+    def __init__(self, db: Database) -> None:
+        self._db = db
+
+    def get_settings(self) -> dict[str, Any]:
+        raw_json = self._db.get_kv(SETTINGS_KEY)
+        if not raw_json:
+            return default_settings_dict()
+        loaded = json.loads(raw_json)
+        if not isinstance(loaded, dict):
+            return default_settings_dict()
+        # Merge with defaults for forward-compatibility of nested sections
+        merged = default_settings_dict()
+        for section, value in loaded.items():
+            if section in merged and isinstance(merged[section], dict) and isinstance(value, dict):
+                merged[section].update(value)
+            else:
+                merged[section] = value
+        return merged
+
+    def save_settings(self, settings: dict[str, Any]) -> dict[str, Any]:
+        sanitized = _assert_no_secrets_and_strip_transient(settings)
+        serialized = json.dumps(sanitized, ensure_ascii=False, separators=(",", ":"))
+        self._db.set_kv(SETTINGS_KEY, serialized)
+        return copy.deepcopy(sanitized)

@@ -1,0 +1,93 @@
+"""Provider registry resolving Mock or Real provider instances from settings + memory secrets."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import httpx
+
+from app.core.errors import AppError, ErrorCode
+from app.core.secrets import InMemorySecretStore
+from app.providers.base import ASRProvider, EmbeddingProvider, LLMProvider
+from app.providers.mock import MockASRProvider, MockEmbeddingProvider, MockLLMProvider
+from app.providers.openai_compat import (
+    OpenAICompatEmbeddingProvider,
+    OpenAICompatLLMProvider,
+)
+from app.providers.tencent_asr import TencentASRProvider
+
+
+class ProviderRegistry:
+    """Factory resolving concrete providers without coupling API routes to provider SDKs."""
+
+    def __init__(
+        self,
+        *,
+        http_transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self._http_transport = http_transport
+
+    def resolve_asr(
+        self,
+        settings: dict[str, Any],
+        secrets: InMemorySecretStore,
+    ) -> ASRProvider:
+        asr_cfg = settings.get("asr", {})
+        provider_name = str(asr_cfg.get("provider", "mock")).strip().lower()
+        if provider_name == "mock":
+            return MockASRProvider()
+        secret_id, secret_key = secrets.get_asr_credentials()
+        return TencentASRProvider(
+            provider=provider_name,
+            secret_id=secret_id,
+            secret_key=secret_key,
+            transport=self._http_transport,
+        )
+
+    def resolve_llm(
+        self,
+        settings: dict[str, Any],
+        secrets: InMemorySecretStore,
+        profile_id: str | None = None,
+    ) -> LLMProvider:
+        llm_cfg = settings.get("llm", {})
+        profiles = llm_cfg.get("profiles", [])
+        target_id = profile_id or llm_cfg.get("primary_profile_id")
+        matched = next(
+            (p for p in profiles if isinstance(p, dict) and p.get("id") == target_id),
+            None,
+        )
+        if matched is None:
+            raise AppError(
+                code=ErrorCode.PROVIDER_NOT_CONFIGURED,
+                status_code=400,
+                message=f"LLM profile {target_id!r} is not configured",
+            )
+        provider_name = str(matched.get("provider", "mock")).strip().lower()
+        if provider_name == "mock":
+            return MockLLMProvider()
+        api_key = secrets.get_llm_key(str(matched["id"]))
+        return OpenAICompatLLMProvider(
+            provider=provider_name,
+            base_url=str(matched.get("base_url", "")),
+            model=str(matched.get("model", "")),
+            api_key=api_key,
+            transport=self._http_transport,
+        )
+
+    def resolve_embedding(
+        self,
+        settings: dict[str, Any],
+        secrets: InMemorySecretStore,
+    ) -> EmbeddingProvider:
+        embed_cfg = settings.get("embedding", {})
+        provider_name = str(embed_cfg.get("provider", "mock")).strip().lower()
+        if provider_name == "mock":
+            return MockEmbeddingProvider()
+        return OpenAICompatEmbeddingProvider(
+            provider=provider_name,
+            base_url=str(embed_cfg.get("base_url", "")),
+            model=str(embed_cfg.get("model", "")),
+            api_key=secrets.get_embedding_key(),
+            transport=self._http_transport,
+        )

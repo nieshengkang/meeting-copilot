@@ -1,0 +1,242 @@
+"""AC-5 tests: Provider abstractions, Mock Anti-Fake contract, and OpenAI/Tencent probes."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app.storage.settings_repo import default_settings_dict
+
+
+@pytest.mark.parametrize("target", ["asr", "llm", "embedding"])
+def test_mock_connectivity_returns_is_mock_true_and_simulated_notice(
+    client: TestClient,
+    auth_headers: dict[str, str],
+    target: str,
+) -> None:
+    resp = client.post(
+        "/api/v1/connectivity/test",
+        headers=auth_headers,
+        json={"target": target, "timeout_ms": 3000},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["target"] == target
+    assert body["provider"] == "mock"
+    assert body["ok"] is True
+    assert body["is_mock"] is True
+    assert body["latency_ms"] >= 0
+    assert "mock" in body["message"].lower()
+    assert "not real" in body["message"].lower() or "simulated" in body["message"].lower()
+
+
+def test_real_openai_compat_llm_and_embedding_missing_config_returns_400(
+    client: TestClient,
+    auth_headers: dict[str, str],
+) -> None:
+    settings = default_settings_dict()
+    settings["llm"]["profiles"].append(
+        {
+            "id": "real-llm",
+            "name": "Real LLM",
+            "provider": "openai",
+            "base_url": "https://api.example.test/v1",
+            "model": "gpt-4o-mini",
+        }
+    )
+    settings["llm"]["primary_profile_id"] = "real-llm"
+    settings["embedding"] = {
+        "provider": "openai",
+        "base_url": "https://api.example.test/v1",
+        "model": "text-embedding-3-small",
+    }
+    settings["asr"] = {
+        "provider": "tencent",
+        "engine": "16k_zh",
+        "hotwords_enabled": False,
+    }
+    assert client.put("/api/v1/settings", headers=auth_headers, json=settings).status_code == 200
+
+    # Without runtime secrets, all 3 real providers must fail with 400 PROVIDER_NOT_CONFIGURED
+    for target in ("asr", "llm", "embedding"):
+        resp = client.post(
+            "/api/v1/connectivity/test",
+            headers=auth_headers,
+            json={"target": target, "timeout_ms": 2000},
+        )
+        assert resp.status_code == 400
+        assert resp.json()["error"]["code"] == "PROVIDER_NOT_CONFIGURED"
+
+    # Unknown profile_id also returns 400 PROVIDER_NOT_CONFIGURED
+    resp = client.post(
+        "/api/v1/connectivity/test",
+        headers=auth_headers,
+        json={"target": "llm", "profile_id": "does-not-exist"},
+    )
+    assert resp.status_code == 400
+    assert resp.json()["error"]["code"] == "PROVIDER_NOT_CONFIGURED"
+
+
+def test_real_openai_compat_llm_and_embedding_probe_success(
+    app_factory: Callable[..., FastAPI],
+    auth_headers: dict[str, str],
+) -> None:
+    seen_requests: list[tuple[str, str, str | None]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_requests.append(
+            (request.method, str(request.url), request.headers.get("Authorization"))
+        )
+        return httpx.Response(200, json={"data": [{"id": "gpt-4o-mini"}]})
+
+    app = app_factory(http_transport=httpx.MockTransport(handler))
+    with TestClient(app) as client:
+        settings = default_settings_dict()
+        settings["llm"]["profiles"].append(
+            {
+                "id": "real-llm",
+                "name": "Real LLM",
+                "provider": "openai",
+                "base_url": "https://api.example.test/v1/",
+                "model": "gpt-4o-mini",
+            }
+        )
+        settings["llm"]["primary_profile_id"] = "real-llm"
+        settings["embedding"] = {
+            "provider": "openai",
+            "base_url": "https://embed.example.test/v1",
+            "model": "text-embedding-3-small",
+        }
+        settings["asr"] = {
+            "provider": "tencent",
+            "engine": "16k_zh",
+            "hotwords_enabled": False,
+        }
+        assert client.put("/api/v1/settings", headers=auth_headers, json=settings).status_code == 200
+        assert (
+            client.put(
+                "/api/v1/runtime/secrets",
+                headers=auth_headers,
+                json={
+                    "asr": {"secret_id": "sid-1", "secret_key": "skey-1"},
+                    "llm_keys": {"real-llm": "sk-llm-real-token"},
+                    "embedding_api_key": "sk-embed-real-token",
+                },
+            ).status_code
+            == 200
+        )
+
+        llm_resp = client.post(
+            "/api/v1/connectivity/test",
+            headers=auth_headers,
+            json={"target": "llm", "profile_id": "real-llm", "timeout_ms": 3000},
+        )
+        assert llm_resp.status_code == 200
+        llm_body = llm_resp.json()
+        assert llm_body["ok"] is True
+        assert llm_body["is_mock"] is False
+        assert llm_body["provider"] == "openai"
+
+        embed_resp = client.post(
+            "/api/v1/connectivity/test",
+            headers=auth_headers,
+            json={"target": "embedding", "timeout_ms": 3000},
+        )
+        assert embed_resp.status_code == 200
+        embed_body = embed_resp.json()
+        assert embed_body["ok"] is True
+        assert embed_body["is_mock"] is False
+        assert embed_body["provider"] == "openai"
+
+        asr_resp = client.post(
+            "/api/v1/connectivity/test",
+            headers=auth_headers,
+            json={"target": "asr", "timeout_ms": 3000},
+        )
+        assert asr_resp.status_code == 200
+        asr_body = asr_resp.json()
+        assert asr_body["ok"] is True
+        assert asr_body["is_mock"] is False
+        assert asr_body["provider"] == "tencent"
+
+    assert ("GET", "https://api.example.test/v1/models", "Bearer sk-llm-real-token") in seen_requests
+    assert (
+        "GET",
+        "https://embed.example.test/v1/models",
+        "Bearer sk-embed-real-token",
+    ) in seen_requests
+
+
+@pytest.mark.parametrize(
+    ("outcome", "expected_status", "expected_code"),
+    [
+        ("auth_401", 502, "PROVIDER_AUTH_FAILED"),
+        ("timeout", 504, "PROVIDER_TIMEOUT"),
+        ("connect_error", 502, "PROVIDER_UNREACHABLE"),
+        ("server_503", 502, "PROVIDER_UNREACHABLE"),
+    ],
+)
+def test_real_provider_error_mapping(
+    app_factory: Callable[..., FastAPI],
+    auth_headers: dict[str, str],
+    outcome: str,
+    expected_status: int,
+    expected_code: str,
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if outcome == "auth_401":
+            return httpx.Response(401, json={"error": "invalid api key"})
+        if outcome == "timeout":
+            raise httpx.ReadTimeout("timed out", request=request)
+        if outcome == "connect_error":
+            raise httpx.ConnectError("connection refused", request=request)
+        return httpx.Response(503, text="service unavailable")
+
+    secret_key = "sk-must-not-leak-in-error-response-999"
+    app = app_factory(http_transport=httpx.MockTransport(handler))
+    with TestClient(app) as client:
+        settings = default_settings_dict()
+        settings["llm"]["profiles"].append(
+            {
+                "id": "real-llm",
+                "name": "Real LLM",
+                "provider": "openai",
+                "base_url": "https://api.example.test/v1",
+                "model": "gpt-4o-mini",
+            }
+        )
+        settings["llm"]["primary_profile_id"] = "real-llm"
+        assert client.put("/api/v1/settings", headers=auth_headers, json=settings).status_code == 200
+        assert (
+            client.put(
+                "/api/v1/runtime/secrets",
+                headers=auth_headers,
+                json={"llm_keys": {"real-llm": secret_key}},
+            ).status_code
+            == 200
+        )
+
+        resp = client.post(
+            "/api/v1/connectivity/test",
+            headers=auth_headers,
+            json={"target": "llm", "timeout_ms": 1500},
+        )
+        assert resp.status_code == expected_status
+        assert resp.json()["error"]["code"] == expected_code
+        assert secret_key not in resp.text
+
+
+def test_connectivity_validation_error_422(
+    client: TestClient, auth_headers: dict[str, str]
+) -> None:
+    resp = client.post(
+        "/api/v1/connectivity/test",
+        headers=auth_headers,
+        json={"target": "unknown", "timeout_ms": 10},
+    )
+    assert resp.status_code == 422
+    assert resp.json()["error"]["code"] == "VALIDATION_ERROR"
