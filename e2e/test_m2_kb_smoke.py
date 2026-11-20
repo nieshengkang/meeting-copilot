@@ -9,8 +9,8 @@ Anti-Fake scope note:
   paired with real SQLite + LanceDB + jieba/BM25 hybrid search.
 - Does NOT exercise real remote cloud Embedding/LLM/ASR API keys, real Windows WASAPI
   audio capture, or Electron DPAPI safeStorage.
-- If GET /api/v1/kbs returns 404 (meaning M2-BE-001 has not been merged into the
-  current branch yet), all tests explicitly pytest.skip rather than reporting a fake pass.
+- M2 KB routes are landed on develop: GET /api/v1/kbs is strictly asserted to return 200
+  (no 404 auto-skip) so any accidental route removal fails immediately.
 """
 
 from __future__ import annotations
@@ -44,10 +44,6 @@ pytestmark = pytest.mark.skipif(
         "backend/app/main.py not present in this branch yet "
         "(Anti-Fake: backend skeleton missing; skipping real subprocess smoke)"
     ),
-)
-
-_M2_NOT_MERGED_SKIP_REASON = (
-    "M2 KB endpoints not merged on this branch yet — runs full on develop/M2-BE-001"
 )
 
 # Bypass Windows system HTTP_PROXY / HTTPS_PROXY when talking to 127.0.0.1
@@ -420,10 +416,10 @@ def kb_backend(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_BackendSub
         status, _body, raw = _http_json(
             f"{backend.base_url}/api/v1/kbs", token=backend.token
         )
-        if status == 404:
-            backend.stop()
-            pytest.skip(_M2_NOT_MERGED_SKIP_REASON)
-        assert status == 200, f"Unexpected status probing GET /api/v1/kbs: {status} {raw}"
+        assert status == 200, (
+            "Expected 200 probing GET /api/v1/kbs (M2 routes are mandatory on develop); "
+            f"got {status}: {raw}"
+        )
         yield backend
     finally:
         backend.stop()

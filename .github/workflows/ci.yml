@@ -196,7 +196,7 @@ jobs:
       - name: Build frontend & Electron main
         run: npm run build
 
-  # 跨进程契约冒烟测试（M1 + M2：真实启动 Python 子进程 + REST/WS/KB 校验；Mock Provider & Mock Embedding 范围）
+  # 跨进程契约冒烟测试（M1 + M2 + M3：真实启动 Python 子进程 + REST/WS/KB/实时回放校验；Mock Provider & Mock Embedding/Replay 范围）
   contract-smoke:
     needs: [changes, inventory]
     if: >-
@@ -220,7 +220,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e "./backend[dev]"
-      - name: Run cross-process contract smoke tests (M1 + M2)
+      - name: Run cross-process contract smoke tests (M1 + M2 + M3)
         run: pytest e2e/ -v
       - name: Record Anti-Fake verification scope
         if: always()
@@ -229,9 +229,10 @@ jobs:
           {
             echo "### Contract Smoke Verification Scope (Anti-Fake Disclosure)"
             echo ""
-            echo "Linux CI Mock Provider & Mock Embedding scope — real Windows audio & remote cloud API keys NOT_EXECUTED"
+            echo "Linux CI Mock Provider, Mock Embedding & Replay WAV/JSON scope — real Windows WASAPI audio hardware & real remote cloud API keys (Tencent ASR / LLM / Embedding) NOT_EXECUTED"
             echo ""
             echo "- **Executed (M1 Local Core)**: Real local Python subprocess (\`MC_HOST=127.0.0.1\`, \`MC_PORT=0\`), \`server.ready\` handshake, REST/WS auth (\`401\`/\`4401\`), SQLite restart persistence, disk zero-plaintext secret scan, and Mock LLM connectivity (\`is_mock=true\`)."
-            echo "- **Executed (M2 Knowledge Base, when \`/api/v1/kbs\` is present; otherwise explicit \`pytest.skip\`)**: Multi-KB CRUD, real Chinese \`.md\` & \`.docx\` upload/parsing with table integrity and \`heading_path\`, duplicate conflict policies (\`409 DOC_CONFLICT\` / \`overwrite\` / \`keep_new_version\`), deterministic 64-dim **Mock Embedding** (\`is_mock=true\`) + LanceDB/BM25 hybrid search, citation chunk lookup, disable/reindex/delete disk cleanup, and CORS \`OPTIONS\` preflight (\`Origin: null\`, \`X-MC-Token\`, \`PATCH\`)."
-            echo "- **NOT_EXECUTED**: Real Windows WASAPI Loopback audio capture, Electron Windows DPAPI (\`safeStorage\`), and real remote cloud ASR/LLM/Embedding API keys (non-mock Embedding vectors)."
+            echo "- **Executed (M2 Knowledge Base — mandatory, no 404 skip)**: Multi-KB CRUD, real Chinese \`.md\` & \`.docx\` upload/parsing with table integrity and \`heading_path\`, duplicate conflict policies (\`409 DOC_CONFLICT\` / \`overwrite\` / \`keep_new_version\`), deterministic 64-dim **Mock Embedding** (\`is_mock=true\`) + LanceDB/BM25 hybrid search, citation chunk lookup, disable/reindex/delete disk cleanup, and CORS \`OPTIONS\` preflight (\`Origin: null\`, \`X-MC-Token\`, \`PATCH\`)."
+            echo "- **Executed (M3 Realtime Audio & ASR, when \`/api/v1/audio/devices\` is present; otherwise explicit \`pytest.skip\`)**: Audio device enumeration auth/schema (\`401\`/\`200\`), real 48kHz/16-bit/2-ch WAV resampling via \`soxr\` to 16kHz/40ms PCM frames (\`POST /api/v1/meetings/replay\`, \`is_mock=true\`), live \`/ws/events\` streaming (\`status\` with \`state=listening\` & \`audio_levels.loopback > 0\`, \`transcript.partial\`, \`transcript.final\`), JSON simulation script echo deduplication (\`mic\` priority over \`loopback\` within 500ms), SQLite utterance persistence, speaker rename (\`PATCH /api/v1/speakers/spk_other\`), and zero \`.wav\`/\`.pcm\` raw audio residue scan under \`MC_DATA_DIR\`."
+            echo "- **NOT_EXECUTED**: Real Windows WASAPI Loopback/mic hardware audio capture, real Tencent Cloud ASR WebSocket v2 cloud keys, Electron Windows DPAPI (\`safeStorage\`), and real remote cloud LLM/Embedding API keys (non-mock Embedding vectors)."
           } >> "$GITHUB_STEP_SUMMARY"
