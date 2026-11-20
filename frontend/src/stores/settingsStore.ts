@@ -1,0 +1,494 @@
+import { create } from 'zustand';
+import { ApiClientError, type LocalCoreApiClient } from '../services/apiClient';
+import type {
+  CopilotBridgeApi,
+  SecretClearTarget,
+  SecretStatus,
+  SecretSyncResult,
+  SecretUpdatePayload,
+} from '../types/bridge';
+import {
+  DEFAULT_APP_SETTINGS,
+  LLM_PROFILE_PRESETS,
+  type AppSettings,
+  type AsrSettings,
+  type AudioSettings,
+  type ConnectivityTestRequest,
+  type ConnectivityTestResponse,
+  type EmbeddingSettings,
+  type ExplainSettings,
+  type LlmProfile,
+  type LlmProfilePreset,
+} from '../types/contract';
+
+export function connectivityKey(target: 'asr' | 'llm' | 'embedding', profileId?: string): string {
+  if (target === 'llm' && profileId) {
+    return `llm:${profileId}`;
+  }
+  return target;
+}
+
+export function isAnyMockActive(
+  settings: AppSettings,
+  connectivityResults: Record<string, ConnectivityTestResponse | undefined>,
+): boolean {
+  const primaryLlm = settings.llm.profiles.find(
+    (p) => p.id === settings.llm.primary_profile_id,
+  );
+  if (
+    settings.asr.provider === 'mock' ||
+    settings.embedding.provider === 'mock' ||
+    primaryLlm?.provider === 'mock'
+  ) {
+    return true;
+  }
+
+  return Object.values(connectivityResults).some((res) => res?.is_mock === true);
+}
+
+function cloneDefaultSettings(): AppSettings {
+  return {
+    audio: { ...DEFAULT_APP_SETTINGS.audio },
+    asr: { ...DEFAULT_APP_SETTINGS.asr },
+    llm: {
+      primary_profile_id: DEFAULT_APP_SETTINGS.llm.primary_profile_id,
+      fallback_profile_id: DEFAULT_APP_SETTINGS.llm.fallback_profile_id,
+      profiles: DEFAULT_APP_SETTINGS.llm.profiles.map((p) => ({ ...p })),
+    },
+    embedding: { ...DEFAULT_APP_SETTINGS.embedding },
+    explain: { ...DEFAULT_APP_SETTINGS.explain },
+  };
+}
+
+export interface SettingsStoreState {
+  settings: AppSettings;
+  secretStatus: SecretStatus | null;
+  loading: boolean;
+  saving: boolean;
+  dirty: boolean;
+  saveNotice: string | null;
+  error: string | null;
+  connectivityResults: Record<string, ConnectivityTestResponse | undefined>;
+  connectivityErrors: Record<string, string | undefined>;
+  testingMap: Record<string, boolean>;
+
+  reset: () => void;
+  loadSettings: (
+    apiClient: LocalCoreApiClient,
+    bridge?: CopilotBridgeApi | null,
+    options?: { force?: boolean },
+  ) => Promise<void>;
+  saveSettings: (apiClient: LocalCoreApiClient) => Promise<AppSettings>;
+  saveSecrets: (
+    bridge: CopilotBridgeApi,
+    patch: SecretUpdatePayload,
+    apiClient?: LocalCoreApiClient | null,
+  ) => Promise<SecretSyncResult>;
+  clearSecret: (
+    bridge: CopilotBridgeApi,
+    target: SecretClearTarget,
+    apiClient?: LocalCoreApiClient | null,
+  ) => Promise<SecretSyncResult>;
+  runConnectivityTest: (
+    apiClient: LocalCoreApiClient,
+    request: ConnectivityTestRequest,
+  ) => Promise<ConnectivityTestResponse>;
+
+  updateAudio: (patch: Partial<AudioSettings>) => void;
+  updateAsr: (patch: Partial<AsrSettings>) => void;
+  updateEmbedding: (patch: Partial<EmbeddingSettings>) => void;
+  updateExplain: (patch: Partial<ExplainSettings>) => void;
+
+  addLlmProfileFromPreset: (templateKey: LlmProfilePreset['templateKey']) => LlmProfile;
+  updateLlmProfile: (id: string, patch: Partial<Omit<LlmProfile, 'id' | 'has_api_key'>>) => void;
+  removeLlmProfile: (id: string) => void;
+  setPrimaryLlmProfile: (id: string) => void;
+  setFallbackLlmProfile: (id: string | null) => void;
+}
+
+function formatError(err: unknown): string {
+  if (err instanceof ApiClientError) {
+    return `[${err.code}] ${err.message}`;
+  }
+  return err instanceof Error ? err.message : String(err);
+}
+
+export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
+  settings: cloneDefaultSettings(),
+  secretStatus: null,
+  loading: false,
+  saving: false,
+  dirty: false,
+  saveNotice: null,
+  error: null,
+  connectivityResults: {},
+  connectivityErrors: {},
+  testingMap: {},
+
+  reset: () =>
+    set({
+      settings: cloneDefaultSettings(),
+      secretStatus: null,
+      loading: false,
+      saving: false,
+      dirty: false,
+      saveNotice: null,
+      error: null,
+      connectivityResults: {},
+      connectivityErrors: {},
+      testingMap: {},
+    }),
+
+  loadSettings: async (apiClient, bridge, options) => {
+    if (!options?.force && get().dirty) {
+      if (bridge) {
+        const secretStatus = await bridge.getSecretStatus().catch(() => get().secretStatus);
+        set({ secretStatus });
+      }
+      return;
+    }
+
+    set({ loading: true, error: null });
+    try {
+      const [settings, secretStatus] = await Promise.all([
+        apiClient.getSettings(),
+        bridge ? bridge.getSecretStatus().catch(() => null) : Promise.resolve(null),
+      ]);
+      set({
+        settings,
+        secretStatus,
+        loading: false,
+        dirty: false,
+        error: null,
+      });
+    } catch (err) {
+      set({
+        loading: false,
+        error: formatError(err),
+      });
+      throw err;
+    }
+  },
+
+  saveSettings: async (apiClient) => {
+    set({ saving: true, error: null, saveNotice: null });
+    try {
+      const updated = await apiClient.updateSettings(get().settings);
+      set({
+        settings: updated,
+        saving: false,
+        dirty: false,
+        saveNotice: '非敏感设置已保存至本地后端',
+      });
+      return updated;
+    } catch (err) {
+      set({
+        saving: false,
+        error: formatError(err),
+      });
+      throw err;
+    }
+  },
+
+  saveSecrets: async (bridge, patch, apiClient) => {
+    set({ error: null, saveNotice: null });
+    try {
+      const result = await bridge.saveSecrets(patch);
+      const secretStatus = await bridge.getSecretStatus().catch(() => get().secretStatus);
+      const hasUnsavedSettings = get().dirty;
+
+      set((state) => ({
+        secretStatus,
+        settings: {
+          ...state.settings,
+          asr: {
+            ...state.settings.asr,
+            has_credentials: result.asr_configured,
+          },
+          embedding: {
+            ...state.settings.embedding,
+            has_api_key: result.embedding_configured,
+          },
+          llm: {
+            ...state.settings.llm,
+            profiles: state.settings.llm.profiles.map((p) => ({
+              ...p,
+              has_api_key: secretStatus
+                ? secretStatus.llmKeyProfileIds.includes(p.id)
+                : Boolean(patch.llm_keys?.[p.id]) || p.has_api_key,
+            })),
+          },
+        },
+        saveNotice: result.synced
+          ? hasUnsavedSettings
+            ? '密钥已通过系统安全存储加密保存并同步至本地服务内存（您仍有未保存的非敏感设置，请记得点击“保存设置”）'
+            : '密钥已通过系统安全存储加密保存并同步至本地服务内存'
+          : `密钥已加密保存，但运行时同步未完成：${result.syncError ?? '未知原因'}`,
+      }));
+
+      // Only pull full settings from backend when there are no unsaved local edits
+      if (apiClient && result.synced && !get().dirty) {
+        try {
+          const refreshed = await apiClient.getSettings();
+          if (!get().dirty) {
+            set({ settings: refreshed });
+          }
+        } catch {
+          // Keep optimistic secret flags if settings refresh fails
+        }
+      }
+
+      return result;
+    } catch (err) {
+      set({ error: formatError(err) });
+      throw err;
+    }
+  },
+
+  clearSecret: async (bridge, target, apiClient) => {
+    set({ error: null, saveNotice: null });
+    try {
+      const result = await bridge.clearSecret(target);
+      const secretStatus = await bridge.getSecretStatus().catch(() => get().secretStatus);
+      const hasUnsavedSettings = get().dirty;
+
+      set((state) => ({
+        secretStatus,
+        settings: {
+          ...state.settings,
+          asr: {
+            ...state.settings.asr,
+            has_credentials: result.asr_configured,
+          },
+          embedding: {
+            ...state.settings.embedding,
+            has_api_key: result.embedding_configured,
+          },
+          llm: {
+            ...state.settings.llm,
+            profiles: state.settings.llm.profiles.map((p) => ({
+              ...p,
+              has_api_key: secretStatus
+                ? secretStatus.llmKeyProfileIds.includes(p.id)
+                : target.scope === 'llm' && target.profileId === p.id
+                  ? false
+                  : p.has_api_key,
+            })),
+          },
+        },
+        saveNotice: hasUnsavedSettings
+          ? '已清除对应加密密钥并同步状态（您仍有未保存的非敏感设置，请记得点击“保存设置”）'
+          : '已清除对应加密密钥并同步状态',
+      }));
+
+      // Only pull full settings from backend when there are no unsaved local edits
+      if (apiClient && result.synced && !get().dirty) {
+        try {
+          const refreshed = await apiClient.getSettings();
+          if (!get().dirty) {
+            set({ settings: refreshed });
+          }
+        } catch {
+          // ignore
+        }
+      }
+
+      return result;
+    } catch (err) {
+      set({ error: formatError(err) });
+      throw err;
+    }
+  },
+
+  runConnectivityTest: async (apiClient, request) => {
+    const key = connectivityKey(request.target, request.profile_id);
+    set((state) => ({
+      testingMap: { ...state.testingMap, [key]: true },
+      connectivityErrors: { ...state.connectivityErrors, [key]: undefined },
+    }));
+
+    try {
+      const res = await apiClient.testConnectivity(request);
+      set((state) => ({
+        testingMap: { ...state.testingMap, [key]: false },
+        connectivityResults: { ...state.connectivityResults, [key]: res },
+      }));
+      return res;
+    } catch (err) {
+      const message = formatError(err);
+      set((state) => ({
+        testingMap: { ...state.testingMap, [key]: false },
+        connectivityErrors: { ...state.connectivityErrors, [key]: message },
+      }));
+      throw err;
+    }
+  },
+
+  updateAudio: (patch) =>
+    set((state) => ({
+      dirty: true,
+      saveNotice: null,
+      settings: {
+        ...state.settings,
+        audio: { ...state.settings.audio, ...patch },
+      },
+    })),
+
+  updateAsr: (patch) =>
+    set((state) => ({
+      dirty: true,
+      saveNotice: null,
+      settings: {
+        ...state.settings,
+        asr: { ...state.settings.asr, ...patch },
+      },
+    })),
+
+  updateEmbedding: (patch) =>
+    set((state) => ({
+      dirty: true,
+      saveNotice: null,
+      settings: {
+        ...state.settings,
+        embedding: { ...state.settings.embedding, ...patch },
+      },
+    })),
+
+  updateExplain: (patch) =>
+    set((state) => ({
+      dirty: true,
+      saveNotice: null,
+      settings: {
+        ...state.settings,
+        explain: { ...state.settings.explain, ...patch },
+      },
+    })),
+
+  addLlmProfileFromPreset: (templateKey) => {
+    const preset =
+      LLM_PROFILE_PRESETS.find((item) => item.templateKey === templateKey) ??
+      LLM_PROFILE_PRESETS[0];
+    const existingIds = new Set(get().settings.llm.profiles.map((p) => p.id));
+
+    let suffix = 1;
+    let candidateId = `${preset.templateKey}-${suffix}`;
+    while (existingIds.has(candidateId)) {
+      suffix += 1;
+      candidateId = `${preset.templateKey}-${suffix}`;
+    }
+
+    const newProfile: LlmProfile = {
+      id: candidateId,
+      name: suffix === 1 ? preset.name : `${preset.name} #${suffix}`,
+      provider: preset.provider,
+      base_url: preset.base_url,
+      model: preset.model,
+      has_api_key: false,
+    };
+
+    set((state) => ({
+      dirty: true,
+      saveNotice: null,
+      settings: {
+        ...state.settings,
+        llm: {
+          ...state.settings.llm,
+          profiles: [...state.settings.llm.profiles, newProfile],
+        },
+      },
+    }));
+
+    return newProfile;
+  },
+
+  updateLlmProfile: (id, patch) =>
+    set((state) => ({
+      dirty: true,
+      saveNotice: null,
+      settings: {
+        ...state.settings,
+        llm: {
+          ...state.settings.llm,
+          profiles: state.settings.llm.profiles.map((profile) =>
+            profile.id === id ? { ...profile, ...patch } : profile,
+          ),
+        },
+      },
+    })),
+
+  removeLlmProfile: (id) =>
+    set((state) => {
+      const profiles = state.settings.llm.profiles;
+      if (profiles.length <= 1) {
+        return state;
+      }
+      const nextProfiles = profiles.filter((p) => p.id !== id);
+      const nextPrimary =
+        state.settings.llm.primary_profile_id === id
+          ? nextProfiles[0].id
+          : state.settings.llm.primary_profile_id;
+      const nextFallback =
+        state.settings.llm.fallback_profile_id === id ||
+        state.settings.llm.fallback_profile_id === nextPrimary
+          ? null
+          : state.settings.llm.fallback_profile_id;
+
+      return {
+        dirty: true,
+        saveNotice: null,
+        settings: {
+          ...state.settings,
+          llm: {
+            primary_profile_id: nextPrimary,
+            fallback_profile_id: nextFallback,
+            profiles: nextProfiles,
+          },
+        },
+      };
+    }),
+
+  setPrimaryLlmProfile: (id) =>
+    set((state) => {
+      const exists = state.settings.llm.profiles.some((p) => p.id === id);
+      if (!exists) {
+        return state;
+      }
+      const nextFallback =
+        state.settings.llm.fallback_profile_id === id
+          ? null
+          : state.settings.llm.fallback_profile_id;
+      return {
+        dirty: true,
+        saveNotice: null,
+        settings: {
+          ...state.settings,
+          llm: {
+            ...state.settings.llm,
+            primary_profile_id: id,
+            fallback_profile_id: nextFallback,
+          },
+        },
+      };
+    }),
+
+  setFallbackLlmProfile: (id) =>
+    set((state) => {
+      if (id !== null) {
+        const exists = state.settings.llm.profiles.some((p) => p.id === id);
+        if (!exists || id === state.settings.llm.primary_profile_id) {
+          return state;
+        }
+      }
+      return {
+        dirty: true,
+        saveNotice: null,
+        settings: {
+          ...state.settings,
+          llm: {
+            ...state.settings.llm,
+            fallback_profile_id: id,
+          },
+        },
+      };
+    }),
+}));
