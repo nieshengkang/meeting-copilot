@@ -1,0 +1,183 @@
+"""Pydantic schemas aligned with docs/04-api/01-Local-Core-Contract-v0.1.md."""
+
+from __future__ import annotations
+
+from enum import Enum
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+class _IgnoreExtraModel(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+
+class HealthResponse(BaseModel):
+    status: Literal["ok"] = "ok"
+    version: str
+    uptime_ms: int = Field(ge=0)
+
+
+class AudioSettings(_IgnoreExtraModel):
+    output_device_id: str = Field(default="default", min_length=1)
+    input_device_id: str = Field(default="default", min_length=1)
+    mic_enabled: bool = True
+
+
+class ASRSettingsInput(_IgnoreExtraModel):
+    provider: str = Field(default="mock", min_length=1)
+    engine: str = Field(default="16k_zh", min_length=1)
+    hotwords_enabled: bool = False
+
+
+class ASRSettingsResponse(ASRSettingsInput):
+    has_credentials: bool
+
+
+class LLMProfileInput(_IgnoreExtraModel):
+    id: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    provider: str = Field(min_length=1)
+    base_url: str = ""
+    model: str = ""
+
+
+class LLMProfileResponse(LLMProfileInput):
+    has_api_key: bool
+
+
+class LLMSettingsInput(_IgnoreExtraModel):
+    primary_profile_id: str = Field(min_length=1)
+    fallback_profile_id: str | None = None
+    profiles: list[LLMProfileInput] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _validate_profile_refs(self) -> LLMSettingsInput:
+        ids = [p.id for p in self.profiles]
+        if len(ids) != len(set(ids)):
+            raise ValueError("LLM profile IDs must be unique")
+        if self.primary_profile_id not in ids:
+            raise ValueError(
+                f"primary_profile_id {self.primary_profile_id!r} must exist in profiles"
+            )
+        if self.fallback_profile_id is not None and self.fallback_profile_id not in ids:
+            raise ValueError(
+                f"fallback_profile_id {self.fallback_profile_id!r} must exist in profiles"
+            )
+        return self
+
+
+class LLMSettingsResponse(BaseModel):
+    primary_profile_id: str
+    fallback_profile_id: str | None
+    profiles: list[LLMProfileResponse]
+
+
+class EmbeddingSettingsInput(_IgnoreExtraModel):
+    provider: str = Field(default="mock", min_length=1)
+    base_url: str = ""
+    model: str = ""
+
+
+class EmbeddingSettingsResponse(EmbeddingSettingsInput):
+    has_api_key: bool
+
+
+class ExplainSettings(_IgnoreExtraModel):
+    verbosity: Literal["concise", "standard", "detailed"] = "standard"
+    explain_self: bool = False
+    pause_seconds: float = Field(default=2.0, ge=0.5, le=30.0)
+    max_chars: int = Field(default=150, ge=20, le=2000)
+    max_seconds: int = Field(default=45, ge=5, le=300)
+
+
+class SettingsUpdateRequest(_IgnoreExtraModel):
+    audio: AudioSettings
+    asr: ASRSettingsInput
+    llm: LLMSettingsInput
+    embedding: EmbeddingSettingsInput
+    explain: ExplainSettings
+
+
+class SettingsResponse(BaseModel):
+    audio: AudioSettings
+    asr: ASRSettingsResponse
+    llm: LLMSettingsResponse
+    embedding: EmbeddingSettingsResponse
+    explain: ExplainSettings
+
+
+class ASRSecretsInput(_IgnoreExtraModel):
+    secret_id: str = ""
+    secret_key: str = ""
+
+
+class RuntimeSecretsRequest(_IgnoreExtraModel):
+    asr: ASRSecretsInput | None = None
+    llm_keys: dict[str, str] | None = None
+    embedding_api_key: str | None = None
+
+
+class RuntimeSecretsResponse(BaseModel):
+    synced: bool = True
+    asr_configured: bool
+    llm_key_count: int = Field(ge=0)
+    embedding_configured: bool
+
+
+class ConnectivityTestRequest(_IgnoreExtraModel):
+    target: Literal["asr", "llm", "embedding"]
+    profile_id: str | None = None
+    timeout_ms: int = Field(default=5000, ge=100, le=60000)
+
+
+class ConnectivityTestResponse(BaseModel):
+    target: Literal["asr", "llm", "embedding"]
+    provider: str
+    ok: bool
+    latency_ms: int = Field(ge=0)
+    message: str
+    is_mock: bool
+
+
+class WSEventType(str, Enum):
+    """WebSocket event types (Contract 01 Section 4.1 & 4.2)."""
+
+    # M1 active events
+    STATUS = "status"
+    PING = "ping"
+    PONG = "pong"
+    CONTROL = "control"
+    ERROR = "error"
+
+    # Reserved M3~M4 events (type declarations only in M1)
+    TRANSCRIPT_PARTIAL = "transcript.partial"
+    TRANSCRIPT_FINAL = "transcript.final"
+    SEGMENT_CREATED = "segment.created"
+    EXPLAIN_DELTA = "explain.delta"
+    EXPLAIN_DONE = "explain.done"
+    ASK_DELTA = "ask.delta"
+    ASK_DONE = "ask.done"
+
+
+class WSIncomingFrame(_IgnoreExtraModel):
+    type: str = Field(min_length=1)
+    ts_ms: int | None = None
+    seq: int | None = None
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class WSPingPayload(_IgnoreExtraModel):
+    client_ts_ms: int | None = None
+
+
+class WSControlPayload(_IgnoreExtraModel):
+    action: Literal["start", "pause", "stop", "explain_now"]
+    meeting_title: str | None = None
+
+
+class WSOutgoingFrame(BaseModel):
+    type: str
+    ts_ms: int
+    seq: int
+    payload: dict[str, Any]

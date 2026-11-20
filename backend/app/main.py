@@ -1,0 +1,188 @@
+"""Application factory and CLI entrypoint (`python -m app.main`)."""
+
+from __future__ import annotations
+
+import json
+import logging
+import socket
+import sys
+import time
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+
+import httpx
+import uvicorn
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app import APP_VERSION
+from app.api.routes_connectivity import router as connectivity_router
+from app.api.routes_health import router as health_router
+from app.api.routes_secrets import router as secrets_router
+from app.api.routes_settings import router as settings_router
+from app.api.ws_events import WSConnectionManager
+from app.api.ws_events import router as ws_router
+from app.core.config import ConfigError, RuntimeConfig
+from app.core.errors import register_exception_handlers
+from app.core.feature_flags import FeatureFlags
+from app.core.logging import SecretRedactingFilter, configure_logging
+from app.core.secrets import InMemorySecretStore
+from app.domain.session_state import SessionStateMachine
+from app.providers.registry import ProviderRegistry
+from app.storage.database import Database
+from app.storage.settings_repo import SettingsRepository
+
+logger = logging.getLogger(__name__)
+
+
+def build_ready_line(host: str, port: int, version: str = APP_VERSION) -> str:
+    """Serialize the single-line stdout JSON startup handshake (Contract 01 Section 1)."""
+    return json.dumps(
+        {
+            "event": "server.ready",
+            "host": host,
+            "port": port,
+            "version": version,
+        },
+        separators=(",", ":"),
+    )
+
+
+def create_app(
+    config: RuntimeConfig | None = None,
+    *,
+    http_transport: httpx.AsyncBaseTransport | None = None,
+) -> FastAPI:
+    """Create and wire the Meeting Copilot FastAPI application."""
+    runtime_config = config or RuntimeConfig.from_env()
+    feature_flags = FeatureFlags()
+    secret_store = InMemorySecretStore()
+    database = Database(runtime_config.db_path)
+    settings_repo = SettingsRepository(database)
+    provider_registry = ProviderRegistry(http_transport=http_transport)
+    session_state = SessionStateMachine()
+    ws_manager = WSConnectionManager()
+
+    secret_filter = SecretRedactingFilter(
+        secret_values_provider=lambda: [
+            runtime_config.auth_token,
+            *secret_store.iter_secret_values(),
+        ]
+    )
+
+    # Ensure database schema exists even when tests call TestClient without lifespan context
+    database.initialize()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        database.initialize()
+        app.state.started_at = time.monotonic()
+        yield
+
+    app = FastAPI(
+        title="Meeting Copilot Local Core",
+        version=APP_VERSION,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        lifespan=lifespan,
+    )
+
+    app.state.config = runtime_config
+    app.state.feature_flags = feature_flags
+    app.state.secret_store = secret_store
+    app.state.secret_filter = secret_filter
+    app.state.database = database
+    app.state.settings_repo = settings_repo
+    app.state.provider_registry = provider_registry
+    app.state.session_state = session_state
+    app.state.ws_manager = ws_manager
+    app.state.started_at = time.monotonic()
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["null"],
+        allow_origin_regex=r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$",
+        allow_credentials=False,
+        allow_methods=["GET", "PUT", "POST", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "X-MC-Token", "Accept"],
+    )
+
+    register_exception_handlers(app)
+    app.include_router(health_router)
+    app.include_router(settings_router)
+    app.include_router(secrets_router)
+    app.include_router(connectivity_router)
+    app.include_router(ws_router)
+
+    return app
+
+
+class _ReadySignalingServer(uvicorn.Server):
+    """Uvicorn server subclass that emits `server.ready` JSON once sockets are bound."""
+
+    def __init__(
+        self,
+        config: uvicorn.Config,
+        *,
+        on_ready: Callable[[str, int], None],
+    ) -> None:
+        super().__init__(config)
+        self._on_ready = on_ready
+
+    async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+        await super().startup(sockets=sockets)
+        if not self.started:
+            return
+        bound_host = self.config.host
+        bound_port = self.config.port
+        if self.servers:
+            for srv in self.servers:
+                if srv.sockets:
+                    sockname = srv.sockets[0].getsockname()
+                    bound_host = str(sockname[0])
+                    bound_port = int(sockname[1])
+                    break
+        self._on_ready(bound_host, bound_port)
+
+
+def run_server(config: RuntimeConfig | None = None) -> None:
+    """Start the local uvicorn server on 127.0.0.1 and emit stdout readiness JSON."""
+    runtime_config = config or RuntimeConfig.from_env()
+    app = create_app(runtime_config)
+    configure_logging(
+        level=runtime_config.log_level,
+        secret_filter=app.state.secret_filter,
+    )
+
+    if len(runtime_config.auth_token) < 32:
+        logger.warning("MC_AUTH_TOKEN is shorter than 32 characters; use high-entropy tokens in production")
+
+    def _emit_ready(host: str, port: int) -> None:
+        sys.stdout.write(build_ready_line(host, port, APP_VERSION) + "\n")
+        sys.stdout.flush()
+
+    uv_config = uvicorn.Config(
+        app=app,
+        host=runtime_config.host,
+        port=runtime_config.port,
+        log_config=None,
+        access_log=True,
+    )
+    server = _ReadySignalingServer(uv_config, on_ready=_emit_ready)
+    server.run()
+
+
+def main() -> None:
+    try:
+        config = RuntimeConfig.from_env()
+    except ConfigError as exc:
+        sys.stderr.write(f"Configuration error: {exc}\n")
+        sys.stderr.flush()
+        raise SystemExit(2) from exc
+
+    run_server(config)
+
+
+if __name__ == "__main__":
+    main()
