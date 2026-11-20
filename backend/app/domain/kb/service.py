@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import os
 import shutil
 import time
 import uuid
@@ -133,6 +135,15 @@ class KBService:
         self._provider_registry = provider_registry
         self._vector_store = vector_store
         self._kb_files_dir = kb_files_dir
+        self._kb_locks: dict[str, asyncio.Lock] = {}
+
+    def _get_kb_lock(self, kb_id: str) -> asyncio.Lock:
+        """Return a per-KB asyncio lock serializing mutating operations."""
+        lock = self._kb_locks.get(kb_id)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._kb_locks[kb_id] = lock
+        return lock
 
     # ------------------------------------------------------------------
     # Active Embedding & Reindex Consistency
@@ -278,7 +289,7 @@ class KBService:
             needs_reindex=self._compute_needs_reindex(updated, active),
         )
 
-    def delete_kb(self, kb_id: str) -> None:
+    async def delete_kb(self, kb_id: str) -> None:
         if kb_id == DEFAULT_KB_ID:
             raise AppError(
                 code=ErrorCode.VALIDATION_ERROR,
@@ -286,66 +297,68 @@ class KBService:
                 message="Default knowledge base cannot be deleted",
                 details={"kb_id": kb_id},
             )
-        self._require_kb(kb_id)
-        self._vector_store.drop_kb_table(kb_id)
-        kb_dir = self._kb_files_dir / kb_id
-        if kb_dir.exists():
-            shutil.rmtree(kb_dir, ignore_errors=True)
-        self._kb_repo.delete_kb(kb_id)
+        async with self._get_kb_lock(kb_id):
+            self._require_kb(kb_id)
+            self._vector_store.drop_kb_table(kb_id)
+            kb_dir = self._kb_files_dir / kb_id
+            if kb_dir.exists():
+                shutil.rmtree(kb_dir, ignore_errors=True)
+            self._kb_repo.delete_kb(kb_id)
 
     async def reindex_kb(self, kb_id: str) -> ReindexResult:
-        self._require_kb(kb_id)
-        provider = self._resolve_embedding_provider()
-        ready_chunks = self._kb_repo.list_ready_chunks_for_kb(kb_id)
-        doc_ids = {c.doc_id for c in ready_chunks}
+        async with self._get_kb_lock(kb_id):
+            self._require_kb(kb_id)
+            provider = self._resolve_embedding_provider()
+            ready_chunks = self._kb_repo.list_ready_chunks_for_kb(kb_id)
+            doc_ids = {c.doc_id for c in ready_chunks}
 
-        if not ready_chunks:
-            self._vector_store.drop_kb_table(kb_id)
-            new_dim = MOCK_EMBEDDING_DIM if provider.is_mock else 0
+            if not ready_chunks:
+                self._vector_store.drop_kb_table(kb_id)
+                new_dim = MOCK_EMBEDDING_DIM if provider.is_mock else 0
+                self._kb_repo.update_kb_embedding_meta(
+                    kb_id,
+                    embedding_provider=provider.provider_name,
+                    embedding_model=provider.model_name,
+                    embedding_dim=new_dim,
+                )
+                return ReindexResult(
+                    kb_id=kb_id,
+                    reindexed_docs=0,
+                    reindexed_chunks=0,
+                    embedding_dim=new_dim,
+                    is_mock=provider.is_mock,
+                )
+
+            texts = [_embed_input_for_chunk(c.heading_path, c.content) for c in ready_chunks]
+            embed_result = await provider.embed_texts(texts)
+
+            records = [
+                VectorRecord(
+                    chunk_id=chunk.id,
+                    kb_id=kb_id,
+                    doc_id=chunk.doc_id,
+                    vector=vector,
+                    heading_path=chunk.heading_path,
+                    content=chunk.content,
+                )
+                for chunk, vector in zip(ready_chunks, embed_result.vectors, strict=True)
+            ]
+
+            self._vector_store.replace_kb_vectors(kb_id, records, embed_result.dim)
             self._kb_repo.update_kb_embedding_meta(
                 kb_id,
-                embedding_provider=provider.provider_name,
-                embedding_model=provider.model_name,
-                embedding_dim=new_dim,
+                embedding_provider=embed_result.provider,
+                embedding_model=embed_result.model,
+                embedding_dim=embed_result.dim,
             )
+
             return ReindexResult(
                 kb_id=kb_id,
-                reindexed_docs=0,
-                reindexed_chunks=0,
-                embedding_dim=new_dim,
-                is_mock=provider.is_mock,
+                reindexed_docs=len(doc_ids),
+                reindexed_chunks=len(ready_chunks),
+                embedding_dim=embed_result.dim,
+                is_mock=embed_result.is_mock,
             )
-
-        texts = [_embed_input_for_chunk(c.heading_path, c.content) for c in ready_chunks]
-        embed_result = await provider.embed_texts(texts)
-
-        records = [
-            VectorRecord(
-                chunk_id=chunk.id,
-                kb_id=kb_id,
-                doc_id=chunk.doc_id,
-                vector=vector,
-                heading_path=chunk.heading_path,
-                content=chunk.content,
-            )
-            for chunk, vector in zip(ready_chunks, embed_result.vectors, strict=True)
-        ]
-
-        self._vector_store.replace_kb_vectors(kb_id, records, embed_result.dim)
-        self._kb_repo.update_kb_embedding_meta(
-            kb_id,
-            embedding_provider=embed_result.provider,
-            embedding_model=embed_result.model,
-            embedding_dim=embed_result.dim,
-        )
-
-        return ReindexResult(
-            kb_id=kb_id,
-            reindexed_docs=len(doc_ids),
-            reindexed_chunks=len(ready_chunks),
-            embedding_dim=embed_result.dim,
-            is_mock=embed_result.is_mock,
-        )
 
     # ------------------------------------------------------------------
     # Documents (Contract 02 Section 4.2)
@@ -363,8 +376,6 @@ class KBService:
         file_bytes: bytes,
         conflict_policy: str = "ask",
     ) -> UploadDocumentResult:
-        kb = self._require_kb(kb_id)
-
         policy = conflict_policy.strip().lower()
         if policy not in VALID_CONFLICT_POLICIES:
             raise AppError(
@@ -383,143 +394,166 @@ class KBService:
                 details={"max_bytes": MAX_UPLOAD_BYTES, "actual_bytes": len(file_bytes)},
             )
 
-        existing = self._kb_repo.find_document_by_filename(kb_id, safe_filename)
-        is_overwrite = False
-        target_doc_id = _make_id("doc")
-        target_filename = safe_filename
-        target_enabled = True
+        async with self._get_kb_lock(kb_id):
+            kb = self._require_kb(kb_id)
 
-        if existing is not None:
-            if policy == "ask":
-                raise AppError(
-                    code=ErrorCode.DOC_CONFLICT,
-                    status_code=409,
-                    message=f"Document {safe_filename!r} already exists in knowledge base {kb_id!r}",
-                    details={
-                        "existing_doc_id": existing.id,
-                        "filename": safe_filename,
-                        "kb_id": kb_id,
-                    },
+            existing = self._kb_repo.find_document_by_filename(kb_id, safe_filename)
+            is_overwrite = False
+            target_doc_id = _make_id("doc")
+            target_filename = safe_filename
+            target_enabled = True
+
+            if existing is not None:
+                if policy == "ask":
+                    raise AppError(
+                        code=ErrorCode.DOC_CONFLICT,
+                        status_code=409,
+                        message=f"Document {safe_filename!r} already exists in knowledge base {kb_id!r}",
+                        details={
+                            "existing_doc_id": existing.id,
+                            "filename": safe_filename,
+                            "kb_id": kb_id,
+                        },
+                    )
+                if policy == "overwrite":
+                    is_overwrite = True
+                    target_doc_id = existing.id
+                    target_enabled = existing.enabled
+
+            # Parse & chunk BEFORE touching disk/DB so malformed files never corrupt existing state
+            parsed = parse_document_bytes(safe_filename, file_ext, file_bytes)
+            if existing is not None and policy == "keep_new_version":
+                existing_names = self._kb_repo.list_filenames_in_kb(kb_id)
+                target_filename = _build_unique_versioned_filename(
+                    safe_filename,
+                    parsed.version,
+                    existing_names,
                 )
-            if policy == "overwrite":
-                is_overwrite = True
-                target_doc_id = existing.id
-                target_enabled = existing.enabled
 
-        # Parse & chunk BEFORE touching disk/DB so malformed files never corrupt existing state
-        parsed = parse_document_bytes(safe_filename, file_ext, file_bytes)
-        if existing is not None and policy == "keep_new_version":
-            existing_names = self._kb_repo.list_filenames_in_kb(kb_id)
-            target_filename = _build_unique_versioned_filename(
-                safe_filename,
-                parsed.version,
-                existing_names,
+            text_chunks = chunk_markdown(parsed.content_md)
+            if not text_chunks:
+                raise AppError(
+                    code=ErrorCode.DOC_PARSE_FAILED,
+                    status_code=422,
+                    message="Document produced zero indexable text chunks",
+                )
+
+            provider = self._resolve_embedding_provider()
+            other_chunk_count = self._kb_repo.count_other_chunks_in_kb(
+                kb_id,
+                exclude_doc_id=target_doc_id if is_overwrite else None,
             )
+            if other_chunk_count > 0:
+                if (
+                    kb.embedding_provider.strip().lower() != provider.provider_name.strip().lower()
+                    or kb.embedding_model.strip() != provider.model_name.strip()
+                ):
+                    raise AppError(
+                        code=ErrorCode.KB_REINDEX_REQUIRED,
+                        status_code=409,
+                        message=(
+                            f"Knowledge base {kb_id!r} uses {kb.embedding_provider}/{kb.embedding_model} "
+                            f"which differs from active embedding settings; reindex required first"
+                        ),
+                        details={"kb_id": kb_id},
+                    )
 
-        text_chunks = chunk_markdown(parsed.content_md)
-        if not text_chunks:
-            raise AppError(
-                code=ErrorCode.DOC_PARSE_FAILED,
-                status_code=422,
-                message="Document produced zero indexable text chunks",
-            )
+            embed_inputs = [_embed_input_for_chunk(c.heading_path, c.content) for c in text_chunks]
+            embed_result = await provider.embed_texts(embed_inputs)
 
-        provider = self._resolve_embedding_provider()
-        other_chunk_count = self._kb_repo.count_other_chunks_in_kb(
-            kb_id,
-            exclude_doc_id=target_doc_id if is_overwrite else None,
-        )
-        if other_chunk_count > 0:
-            if (
-                kb.embedding_provider.strip().lower() != provider.provider_name.strip().lower()
-                or kb.embedding_model.strip() != provider.model_name.strip()
-            ):
+            if other_chunk_count > 0 and kb.embedding_dim > 0 and embed_result.dim != kb.embedding_dim:
                 raise AppError(
                     code=ErrorCode.KB_REINDEX_REQUIRED,
                     status_code=409,
                     message=(
-                        f"Knowledge base {kb_id!r} uses {kb.embedding_provider}/{kb.embedding_model} "
-                        f"which differs from active embedding settings; reindex required first"
+                        f"Knowledge base {kb_id!r} vector dimension ({kb.embedding_dim}) does not match "
+                        f"active embedding dimension ({embed_result.dim}); reindex required first"
                     ),
-                    details={"kb_id": kb_id},
+                    details={
+                        "kb_id": kb_id,
+                        "expected_dim": kb.embedding_dim,
+                        "actual_dim": embed_result.dim,
+                    },
                 )
 
-        embed_inputs = [_embed_input_for_chunk(c.heading_path, c.content) for c in text_chunks]
-        embed_result = await provider.embed_texts(embed_inputs)
+            chunk_rows: list[tuple[str, int, str, str, int]] = []
+            vector_records: list[VectorRecord] = []
+            for chunk, vec in zip(text_chunks, embed_result.vectors, strict=True):
+                chunk_id = _make_id("chk")
+                chunk_rows.append(
+                    (chunk_id, chunk.chunk_index, chunk.heading_path, chunk.content, chunk.char_count)
+                )
+                vector_records.append(
+                    VectorRecord(
+                        chunk_id=chunk_id,
+                        kb_id=kb_id,
+                        doc_id=target_doc_id,
+                        vector=vec,
+                        heading_path=chunk.heading_path,
+                        content=chunk.content,
+                    )
+                )
 
-        if other_chunk_count > 0 and kb.embedding_dim > 0 and embed_result.dim != kb.embedding_dim:
-            raise AppError(
-                code=ErrorCode.KB_REINDEX_REQUIRED,
-                status_code=409,
-                message=(
-                    f"Knowledge base {kb_id!r} vector dimension ({kb.embedding_dim}) does not match "
-                    f"active embedding dimension ({embed_result.dim}); reindex required first"
-                ),
-                details={
-                    "kb_id": kb_id,
-                    "expected_dim": kb.embedding_dim,
-                    "actual_dim": embed_result.dim,
-                },
-            )
+            # Stage raw bytes into a same-directory temp file so the existing disk file
+            # stays intact until both LanceDB and SQLite commits succeed.
+            disk_path = self._safe_disk_path(kb_id, target_doc_id, file_ext)
+            tmp_path = disk_path.with_name(f".{disk_path.name}.{uuid.uuid4().hex[:8]}.tmp")
+            vectors_written = False
+            try:
+                tmp_path.write_bytes(file_bytes)
 
-        # Persist raw file under MC_DATA_DIR/kb_files/<kb_id>/<doc_id><ext>
-        disk_path = self._safe_disk_path(kb_id, target_doc_id, file_ext)
-        disk_path.write_bytes(file_bytes)
+                if other_chunk_count == 0:
+                    self._vector_store.replace_kb_vectors(kb_id, vector_records, embed_result.dim)
+                else:
+                    self._vector_store.upsert_document_vectors(
+                        kb_id, target_doc_id, vector_records, embed_result.dim
+                    )
+                vectors_written = True
 
-        chunk_rows: list[tuple[str, int, str, str, int]] = []
-        vector_records: list[VectorRecord] = []
-        for chunk, vec in zip(text_chunks, embed_result.vectors, strict=True):
-            chunk_id = _make_id("chk")
-            chunk_rows.append(
-                (chunk_id, chunk.chunk_index, chunk.heading_path, chunk.content, chunk.char_count)
-            )
-            vector_records.append(
-                VectorRecord(
-                    chunk_id=chunk_id,
-                    kb_id=kb_id,
+                saved_doc = self._kb_repo.save_document_with_chunks(
                     doc_id=target_doc_id,
-                    vector=vec,
-                    heading_path=chunk.heading_path,
-                    content=chunk.content,
+                    kb_id=kb_id,
+                    filename=target_filename,
+                    version=parsed.version,
+                    file_ext=file_ext,
+                    file_size=len(file_bytes),
+                    file_path=str(disk_path),
+                    content_md=parsed.content_md,
+                    status="ready",
+                    error_message="",
+                    enabled=target_enabled,
+                    chunks=chunk_rows,
+                    overwrite=is_overwrite,
                 )
-            )
 
-        if other_chunk_count == 0:
-            self._vector_store.replace_kb_vectors(kb_id, vector_records, embed_result.dim)
-            self._kb_repo.update_kb_embedding_meta(
-                kb_id,
-                embedding_provider=embed_result.provider,
-                embedding_model=embed_result.model,
-                embedding_dim=embed_result.dim,
-            )
-        else:
-            self._vector_store.upsert_document_vectors(
-                kb_id, target_doc_id, vector_records, embed_result.dim
-            )
+                if other_chunk_count == 0:
+                    self._kb_repo.update_kb_embedding_meta(
+                        kb_id,
+                        embedding_provider=embed_result.provider,
+                        embedding_model=embed_result.model,
+                        embedding_dim=embed_result.dim,
+                    )
 
-        saved_doc = self._kb_repo.save_document_with_chunks(
-            doc_id=target_doc_id,
-            kb_id=kb_id,
-            filename=target_filename,
-            version=parsed.version,
-            file_ext=file_ext,
-            file_size=len(file_bytes),
-            file_path=str(disk_path),
-            content_md=parsed.content_md,
-            status="ready",
-            error_message="",
-            enabled=target_enabled,
-            chunks=chunk_rows,
-            overwrite=is_overwrite,
-        )
+                os.replace(tmp_path, disk_path)
+            except Exception:
+                tmp_path.unlink(missing_ok=True)
+                if vectors_written and not is_overwrite:
+                    try:
+                        self._vector_store.delete_document_vectors(kb_id, target_doc_id)
+                    except Exception:
+                        logger.warning(
+                            "Failed to clean up orphaned vectors for doc %s after error",
+                            target_doc_id,
+                        )
+                raise
 
-        # Clean up stale file path if an overwrite changed extension
-        if is_overwrite and existing is not None and existing.file_path != str(disk_path):
-            old_path = Path(existing.file_path)
-            if old_path.is_file():
-                old_path.unlink(missing_ok=True)
+            # Clean up stale file path if an overwrite changed extension
+            if is_overwrite and existing is not None and existing.file_path != str(disk_path):
+                old_path = Path(existing.file_path)
+                if old_path.is_file():
+                    old_path.unlink(missing_ok=True)
 
-        return UploadDocumentResult(document=saved_doc, is_mock=embed_result.is_mock)
+            return UploadDocumentResult(document=saved_doc, is_mock=embed_result.is_mock)
 
     def get_document_preview(self, doc_id: str) -> DocumentPreviewResult:
         doc = self._require_doc(doc_id)
@@ -554,110 +588,112 @@ class KBService:
         return updated
 
     async def reparse_document(self, doc_id: str) -> UploadDocumentResult:
-        doc = self._require_doc(doc_id)
-        kb = self._require_kb(doc.kb_id)
+        initial_doc = self._require_doc(doc_id)
+        async with self._get_kb_lock(initial_doc.kb_id):
+            doc = self._require_doc(doc_id)
+            kb = self._require_kb(doc.kb_id)
 
-        raw_path = Path(doc.file_path)
-        if not raw_path.is_file():
-            raise AppError(
-                code=ErrorCode.DOC_PARSE_FAILED,
-                status_code=422,
-                message="Original document file is missing on disk; cannot reparse",
-                details={"doc_id": doc_id},
+            raw_path = Path(doc.file_path)
+            if not raw_path.is_file():
+                raise AppError(
+                    code=ErrorCode.DOC_PARSE_FAILED,
+                    status_code=422,
+                    message="Original document file is missing on disk; cannot reparse",
+                    details={"doc_id": doc_id},
+                )
+
+            file_bytes = raw_path.read_bytes()
+            parsed = parse_document_bytes(doc.filename, doc.file_ext, file_bytes)
+            text_chunks = chunk_markdown(parsed.content_md)
+            if not text_chunks:
+                raise AppError(
+                    code=ErrorCode.DOC_PARSE_FAILED,
+                    status_code=422,
+                    message="Reparsed document produced zero text chunks",
+                )
+
+            provider = self._resolve_embedding_provider()
+            other_chunk_count = self._kb_repo.count_other_chunks_in_kb(
+                doc.kb_id, exclude_doc_id=doc.id
             )
+            if other_chunk_count > 0:
+                if (
+                    kb.embedding_provider.strip().lower() != provider.provider_name.strip().lower()
+                    or kb.embedding_model.strip() != provider.model_name.strip()
+                ):
+                    raise AppError(
+                        code=ErrorCode.KB_REINDEX_REQUIRED,
+                        status_code=409,
+                        message=(
+                            f"Knowledge base {doc.kb_id!r} requires reindex before reparsing "
+                            "under a different embedding model"
+                        ),
+                        details={"kb_id": doc.kb_id},
+                    )
 
-        file_bytes = raw_path.read_bytes()
-        parsed = parse_document_bytes(doc.filename, doc.file_ext, file_bytes)
-        text_chunks = chunk_markdown(parsed.content_md)
-        if not text_chunks:
-            raise AppError(
-                code=ErrorCode.DOC_PARSE_FAILED,
-                status_code=422,
-                message="Reparsed document produced zero text chunks",
-            )
+            embed_inputs = [_embed_input_for_chunk(c.heading_path, c.content) for c in text_chunks]
+            embed_result = await provider.embed_texts(embed_inputs)
 
-        provider = self._resolve_embedding_provider()
-        other_chunk_count = self._kb_repo.count_other_chunks_in_kb(
-            doc.kb_id, exclude_doc_id=doc.id
-        )
-        if other_chunk_count > 0:
-            if (
-                kb.embedding_provider.strip().lower() != provider.provider_name.strip().lower()
-                or kb.embedding_model.strip() != provider.model_name.strip()
-            ):
+            if other_chunk_count > 0 and kb.embedding_dim > 0 and embed_result.dim != kb.embedding_dim:
                 raise AppError(
                     code=ErrorCode.KB_REINDEX_REQUIRED,
                     status_code=409,
-                    message=(
-                        f"Knowledge base {doc.kb_id!r} requires reindex before reparsing "
-                        "under a different embedding model"
-                    ),
-                    details={"kb_id": doc.kb_id},
+                    message="Vector dimension mismatch; reindex knowledge base first",
+                    details={
+                        "kb_id": doc.kb_id,
+                        "expected_dim": kb.embedding_dim,
+                        "actual_dim": embed_result.dim,
+                    },
                 )
 
-        embed_inputs = [_embed_input_for_chunk(c.heading_path, c.content) for c in text_chunks]
-        embed_result = await provider.embed_texts(embed_inputs)
-
-        if other_chunk_count > 0 and kb.embedding_dim > 0 and embed_result.dim != kb.embedding_dim:
-            raise AppError(
-                code=ErrorCode.KB_REINDEX_REQUIRED,
-                status_code=409,
-                message="Vector dimension mismatch; reindex knowledge base first",
-                details={
-                    "kb_id": doc.kb_id,
-                    "expected_dim": kb.embedding_dim,
-                    "actual_dim": embed_result.dim,
-                },
-            )
-
-        chunk_rows: list[tuple[str, int, str, str, int]] = []
-        vector_records: list[VectorRecord] = []
-        for chunk, vec in zip(text_chunks, embed_result.vectors, strict=True):
-            chunk_id = _make_id("chk")
-            chunk_rows.append(
-                (chunk_id, chunk.chunk_index, chunk.heading_path, chunk.content, chunk.char_count)
-            )
-            vector_records.append(
-                VectorRecord(
-                    chunk_id=chunk_id,
-                    kb_id=doc.kb_id,
-                    doc_id=doc.id,
-                    vector=vec,
-                    heading_path=chunk.heading_path,
-                    content=chunk.content,
+            chunk_rows: list[tuple[str, int, str, str, int]] = []
+            vector_records: list[VectorRecord] = []
+            for chunk, vec in zip(text_chunks, embed_result.vectors, strict=True):
+                chunk_id = _make_id("chk")
+                chunk_rows.append(
+                    (chunk_id, chunk.chunk_index, chunk.heading_path, chunk.content, chunk.char_count)
                 )
-            )
+                vector_records.append(
+                    VectorRecord(
+                        chunk_id=chunk_id,
+                        kb_id=doc.kb_id,
+                        doc_id=doc.id,
+                        vector=vec,
+                        heading_path=chunk.heading_path,
+                        content=chunk.content,
+                    )
+                )
 
-        if other_chunk_count == 0:
-            self._vector_store.replace_kb_vectors(doc.kb_id, vector_records, embed_result.dim)
-            self._kb_repo.update_kb_embedding_meta(
-                doc.kb_id,
-                embedding_provider=embed_result.provider,
-                embedding_model=embed_result.model,
-                embedding_dim=embed_result.dim,
-            )
-        else:
-            self._vector_store.upsert_document_vectors(
-                doc.kb_id, doc.id, vector_records, embed_result.dim
-            )
+            if other_chunk_count == 0:
+                self._vector_store.replace_kb_vectors(doc.kb_id, vector_records, embed_result.dim)
+                self._kb_repo.update_kb_embedding_meta(
+                    doc.kb_id,
+                    embedding_provider=embed_result.provider,
+                    embedding_model=embed_result.model,
+                    embedding_dim=embed_result.dim,
+                )
+            else:
+                self._vector_store.upsert_document_vectors(
+                    doc.kb_id, doc.id, vector_records, embed_result.dim
+                )
 
-        version_to_save = doc.version if doc.version else parsed.version
-        saved = self._kb_repo.save_document_with_chunks(
-            doc_id=doc.id,
-            kb_id=doc.kb_id,
-            filename=doc.filename,
-            version=version_to_save,
-            file_ext=doc.file_ext,
-            file_size=len(file_bytes),
-            file_path=doc.file_path,
-            content_md=parsed.content_md,
-            status="ready",
-            error_message="",
-            enabled=doc.enabled,
-            chunks=chunk_rows,
-            overwrite=True,
-        )
-        return UploadDocumentResult(document=saved, is_mock=embed_result.is_mock)
+            version_to_save = doc.version if doc.version else parsed.version
+            saved = self._kb_repo.save_document_with_chunks(
+                doc_id=doc.id,
+                kb_id=doc.kb_id,
+                filename=doc.filename,
+                version=version_to_save,
+                file_ext=doc.file_ext,
+                file_size=len(file_bytes),
+                file_path=doc.file_path,
+                content_md=parsed.content_md,
+                status="ready",
+                error_message="",
+                enabled=doc.enabled,
+                chunks=chunk_rows,
+                overwrite=True,
+            )
+            return UploadDocumentResult(document=saved, is_mock=embed_result.is_mock)
 
     def delete_document(self, doc_id: str) -> None:
         doc = self._require_doc(doc_id)

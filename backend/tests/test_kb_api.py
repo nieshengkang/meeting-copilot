@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 from collections.abc import Callable
@@ -14,6 +15,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.core.config import RuntimeConfig
+from app.core.errors import AppError, ErrorCode
+from app.domain.kb.service import UploadDocumentResult
 from app.storage.settings_repo import default_settings_dict
 
 
@@ -581,3 +584,104 @@ def test_multi_kb_search_respects_enabled_flag_explicit_kb_ids_and_delete(
     del_resp = client.delete(f"/api/v1/kbs/{kb2_id}", headers=auth_headers)
     assert del_resp.status_code == 200
     assert not (runtime_config.kb_files_dir / kb2_id).exists()
+
+
+def test_overwrite_preserves_original_file_on_persistence_failure(
+    app_factory: Callable[..., FastAPI],
+    auth_headers: dict[str, str],
+    runtime_config: RuntimeConfig,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = app_factory()
+    original_bytes = "# 原始规范 V1.0\n\n原始磁盘内容必须保持完好。\n".encode("utf-8")
+    new_bytes = "# 新版规范 V2.0\n\n写入异常时不得覆盖旧磁盘文件。\n".encode("utf-8")
+
+    with TestClient(app, raise_server_exceptions=False) as client:
+        up1 = client.post(
+            "/api/v1/kbs/default/documents/upload",
+            headers=auth_headers,
+            files={"file": ("atomic-test.md", original_bytes, "text/markdown")},
+        )
+        assert up1.status_code == 201
+        doc_id = up1.json()["id"]
+        disk_file = runtime_config.kb_files_dir / "default" / f"{doc_id}.md"
+        assert disk_file.read_bytes() == original_bytes
+
+        # Simulate failure during SQLite commit after temp staging & vector update
+        def _boom(*args: object, **kwargs: object) -> object:
+            raise RuntimeError("simulated sqlite commit failure")
+
+        monkeypatch.setattr(app.state.kb_repo, "save_document_with_chunks", _boom)
+
+        up2 = client.post(
+            "/api/v1/kbs/default/documents/upload",
+            headers=auth_headers,
+            files={"file": ("atomic-test.md", new_bytes, "text/markdown")},
+            data={"conflict_policy": "overwrite"},
+        )
+        assert up2.status_code == 500
+
+        # Original disk file must remain completely untouched, with zero leftover .tmp files
+        assert disk_file.read_bytes() == original_bytes
+        leftover_tmps = list((runtime_config.kb_files_dir / "default").glob("*.tmp"))
+        assert leftover_tmps == []
+
+        # Original preview record in SQLite is still intact
+        preview = client.get(f"/api/v1/documents/{doc_id}", headers=auth_headers)
+        assert preview.status_code == 200
+        assert "原始磁盘内容必须保持完好" in preview.json()["content_md"]
+
+
+def test_concurrent_same_filename_uploads_serialized_by_per_kb_lock(
+    app_factory: Callable[..., FastAPI],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = app_factory()
+    service = app.state.kb_service
+
+    # Add an async delay inside embed_texts so unserialized callers would race past conflict checks
+    real_resolve = service._resolve_embedding_provider
+
+    def _delayed_resolve() -> object:
+        provider = real_resolve()
+        orig_embed = provider.embed_texts
+
+        async def _slow_embed(texts: list[str], *, timeout_ms: int = 30000) -> object:
+            await asyncio.sleep(0.05)
+            return await orig_embed(texts, timeout_ms=timeout_ms)
+
+        monkeypatch.setattr(provider, "embed_texts", _slow_embed)
+        return provider
+
+    monkeypatch.setattr(service, "_resolve_embedding_provider", _delayed_resolve)
+
+    payload = "# 并发冲突测试 V1.0\n\n验证同一知识库同名文件并发上传串行保护。\n".encode("utf-8")
+
+    async def _run_concurrent() -> list[object]:
+        return await asyncio.gather(
+            service.upload_document(
+                kb_id="default",
+                raw_filename="concurrent-doc.md",
+                file_bytes=payload,
+                conflict_policy="ask",
+            ),
+            service.upload_document(
+                kb_id="default",
+                raw_filename="concurrent-doc.md",
+                file_bytes=payload,
+                conflict_policy="ask",
+            ),
+            return_exceptions=True,
+        )
+
+    results = asyncio.run(_run_concurrent())
+    successes = [r for r in results if isinstance(r, UploadDocumentResult)]
+    conflicts = [
+        r for r in results if isinstance(r, AppError) and r.code == ErrorCode.DOC_CONFLICT
+    ]
+
+    assert len(successes) == 1
+    assert len(conflicts) == 1
+    assert conflicts[0].status_code == 409
+    assert conflicts[0].details["existing_doc_id"] == successes[0].document.id
+    assert len(service.list_documents("default")) == 1

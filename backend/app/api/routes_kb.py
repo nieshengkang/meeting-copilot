@@ -156,7 +156,7 @@ async def update_kb(kb_id: str, payload: KBUpdateRequest, request: Request) -> K
 @router.delete("/kbs/{kb_id}", response_model=KBDeleteResponse)
 async def delete_kb(kb_id: str, request: Request) -> KBDeleteResponse:
     service = _get_kb_service(request)
-    service.delete_kb(kb_id)
+    await service.delete_kb(kb_id)
     return KBDeleteResponse(deleted=True, kb_id=kb_id)
 
 
