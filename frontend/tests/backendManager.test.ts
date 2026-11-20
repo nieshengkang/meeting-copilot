@@ -3,12 +3,14 @@ import { EventEmitter } from 'node:events';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { PassThrough } from 'node:stream';
 import type { ChildProcess } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   assertLoopbackUrl,
   BackendManager,
   generateAuthToken,
+  mergeNoProxyEnv,
   parseServerReadyLine,
   type SpawnLike,
 } from '../electron/backendManager';
@@ -17,8 +19,8 @@ class FakeChildProcess extends EventEmitter {
   pid = 43210;
   exitCode: number | null = null;
   killed = false;
-  stdout = new EventEmitter();
-  stderr = new EventEmitter();
+  stdout = new PassThrough({ highWaterMark: 4096 });
+  stderr = new PassThrough({ highWaterMark: 4096 });
   killCalls: Array<NodeJS.Signals | number | undefined> = [];
 
   kill(signal?: NodeJS.Signals | number): boolean {
@@ -85,10 +87,9 @@ describe('BackendManager & helpers', () => {
     const spawnMock: SpawnLike = vi.fn((_cmd, _args, options) => {
       capturedEnv = options.env;
       setTimeout(() => {
-        fakeChild.stdout.emit('data', Buffer.from('INFO: booting backend\n'));
-        fakeChild.stdout.emit(
-          'data',
-          Buffer.from('{"event":"server.ready","host":"127.0.0.1","port":55123,"version":"0.1.0"}\n'),
+        fakeChild.stdout.write('INFO: booting backend\n');
+        fakeChild.stdout.write(
+          '{"event":"server.ready","host":"127.0.0.1","port":55123,"version":"0.1.0"}\n',
         );
       }, 10);
       return fakeChild as unknown as ChildProcess;
@@ -137,6 +138,10 @@ describe('BackendManager & helpers', () => {
     expect(capturedEnv?.MC_PORT).toBe('0');
     expect(capturedEnv?.MC_DATA_DIR).toBe(tmpDir);
     expect((capturedEnv?.MC_AUTH_TOKEN ?? '').length).toBeGreaterThanOrEqual(64);
+    expect(capturedEnv?.NO_PROXY).toContain('127.0.0.1');
+    expect(capturedEnv?.NO_PROXY).toContain('localhost');
+    expect(capturedEnv?.no_proxy).toContain('127.0.0.1');
+    expect(capturedEnv?.no_proxy).toContain('localhost');
 
     const syncRes = await manager.syncSecrets({
       asr: null,
@@ -175,5 +180,114 @@ describe('BackendManager & helpers', () => {
     expect(conn.state).toBe('ready');
     expect(conn.baseUrl).toBe('http://127.0.0.1:8765');
     expect(conn.token).toBe(externalToken);
+  });
+
+  it('continuously drains stdout/stderr pipes after server.ready to prevent Windows pipe buffer deadlock', async () => {
+    const fakeChild = new FakeChildProcess();
+    const spawnMock: SpawnLike = vi.fn(() => {
+      setTimeout(() => {
+        fakeChild.stdout.write(
+          '{"event":"server.ready","host":"127.0.0.1","port":55124,"version":"0.1.0"}\n',
+        );
+      }, 5);
+      return fakeChild as unknown as ChildProcess;
+    });
+
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ status: 'ok', version: '0.1.0', uptime_ms: 10 }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    const manager = new BackendManager({
+      dataDir: tmpDir,
+      spawnFn: spawnMock,
+      fetchFn: fetchMock,
+      readyTimeoutMs: 2000,
+      healthTimeoutMs: 2000,
+    });
+
+    const conn = await manager.start();
+
+    // Verify both pipes remain actively flowing after server.ready
+    expect(fakeChild.stdout.readableFlowing).toBe(true);
+    expect(fakeChild.stderr.readableFlowing).toBe(true);
+    expect(fakeChild.stdout.listenerCount('data')).toBeGreaterThan(0);
+    expect(fakeChild.stderr.listenerCount('data')).toBeGreaterThan(0);
+
+    // Blast > 128KB across 4KB highWaterMark pipes (must drain without stalling)
+    const bigPayload = 'x'.repeat(1024);
+    let allWritesAccepted = true;
+    for (let i = 0; i < 150; i += 1) {
+      if (!fakeChild.stdout.write(`INFO line ${i} ${bigPayload}\n`)) {
+        allWritesAccepted = false;
+      }
+      if (!fakeChild.stderr.write(`WARN line ${i} token=${conn.token} ${bigPayload}\n`)) {
+        allWritesAccepted = false;
+      }
+    }
+
+    expect(allWritesAccepted).toBe(true);
+    expect(fakeChild.stdout.readableLength).toBe(0);
+    expect(fakeChild.stderr.readableLength).toBe(0);
+
+    // Bounded ring buffer and zero secret/token leakage in retained logs
+    const logs = manager.getRecentLogs();
+    expect(logs.length).toBeLessThanOrEqual(80);
+    for (const line of logs) {
+      expect(line).not.toContain(conn.token);
+    }
+
+    await manager.stop();
+  });
+
+  it('kills orphan child process when health check fails after server.ready', async () => {
+    const fakeChild = new FakeChildProcess();
+    const spawnMock: SpawnLike = vi.fn(() => {
+      setTimeout(() => {
+        fakeChild.stdout.write(
+          '{"event":"server.ready","host":"127.0.0.1","port":55125,"version":"0.1.0"}\n',
+        );
+      }, 5);
+      return fakeChild as unknown as ChildProcess;
+    });
+
+    const fetchMock = vi.fn(async () => new Response('unhealthy', { status: 503 }));
+
+    const manager = new BackendManager({
+      dataDir: tmpDir,
+      spawnFn: spawnMock,
+      fetchFn: fetchMock,
+      readyTimeoutMs: 2000,
+      healthTimeoutMs: 200,
+    });
+
+    await expect(manager.start()).rejects.toThrow(/health check failed/i);
+    expect(fakeChild.killCalls).toContain('SIGTERM');
+    expect(manager.getConnectionInfo().state).toBe('error');
+  });
+
+  it('kills orphan child process when server.ready handshake times out', async () => {
+    const fakeChild = new FakeChildProcess();
+    const spawnMock: SpawnLike = vi.fn(() => fakeChild as unknown as ChildProcess);
+
+    const manager = new BackendManager({
+      dataDir: tmpDir,
+      spawnFn: spawnMock,
+      readyTimeoutMs: 50,
+      healthTimeoutMs: 200,
+    });
+
+    await expect(manager.start()).rejects.toThrow(/timed out waiting for python backend/i);
+    expect(fakeChild.killCalls).toContain('SIGTERM');
+    expect(manager.getConnectionInfo().state).toBe('error');
+  });
+
+  it('merges existing NO_PROXY values with 127.0.0.1 and localhost without duplicates', () => {
+    expect(mergeNoProxyEnv(undefined, undefined)).toBe('127.0.0.1,localhost');
+    expect(mergeNoProxyEnv('corp.internal,127.0.0.1', 'LOCALHOST,10.0.0.0/8')).toBe(
+      'corp.internal,127.0.0.1,localhost,10.0.0.0/8',
+    );
   });
 });

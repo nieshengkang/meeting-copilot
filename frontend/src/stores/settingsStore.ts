@@ -76,6 +76,7 @@ export interface SettingsStoreState {
   loadSettings: (
     apiClient: LocalCoreApiClient,
     bridge?: CopilotBridgeApi | null,
+    options?: { force?: boolean },
   ) => Promise<void>;
   saveSettings: (apiClient: LocalCoreApiClient) => Promise<AppSettings>;
   saveSecrets: (
@@ -138,7 +139,15 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
       testingMap: {},
     }),
 
-  loadSettings: async (apiClient, bridge) => {
+  loadSettings: async (apiClient, bridge, options) => {
+    if (!options?.force && get().dirty) {
+      if (bridge) {
+        const secretStatus = await bridge.getSecretStatus().catch(() => get().secretStatus);
+        set({ secretStatus });
+      }
+      return;
+    }
+
     set({ loading: true, error: null });
     try {
       const [settings, secretStatus] = await Promise.all([
@@ -186,6 +195,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
     try {
       const result = await bridge.saveSecrets(patch);
       const secretStatus = await bridge.getSecretStatus().catch(() => get().secretStatus);
+      const hasUnsavedSettings = get().dirty;
 
       set((state) => ({
         secretStatus,
@@ -210,14 +220,19 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
           },
         },
         saveNotice: result.synced
-          ? '密钥已通过系统安全存储加密保存并同步至本地服务内存'
+          ? hasUnsavedSettings
+            ? '密钥已通过系统安全存储加密保存并同步至本地服务内存（您仍有未保存的非敏感设置，请记得点击“保存设置”）'
+            : '密钥已通过系统安全存储加密保存并同步至本地服务内存'
           : `密钥已加密保存，但运行时同步未完成：${result.syncError ?? '未知原因'}`,
       }));
 
-      if (apiClient && result.synced) {
+      // Only pull full settings from backend when there are no unsaved local edits
+      if (apiClient && result.synced && !get().dirty) {
         try {
           const refreshed = await apiClient.getSettings();
-          set({ settings: refreshed });
+          if (!get().dirty) {
+            set({ settings: refreshed });
+          }
         } catch {
           // Keep optimistic secret flags if settings refresh fails
         }
@@ -235,6 +250,8 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
     try {
       const result = await bridge.clearSecret(target);
       const secretStatus = await bridge.getSecretStatus().catch(() => get().secretStatus);
+      const hasUnsavedSettings = get().dirty;
+
       set((state) => ({
         secretStatus,
         settings: {
@@ -259,13 +276,18 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
             })),
           },
         },
-        saveNotice: '已清除对应加密密钥并同步状态',
+        saveNotice: hasUnsavedSettings
+          ? '已清除对应加密密钥并同步状态（您仍有未保存的非敏感设置，请记得点击“保存设置”）'
+          : '已清除对应加密密钥并同步状态',
       }));
 
-      if (apiClient && result.synced) {
+      // Only pull full settings from backend when there are no unsaved local edits
+      if (apiClient && result.synced && !get().dirty) {
         try {
           const refreshed = await apiClient.getSettings();
-          set({ settings: refreshed });
+          if (!get().dirty) {
+            set({ settings: refreshed });
+          }
         } catch {
           // ignore
         }

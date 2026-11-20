@@ -124,6 +124,51 @@ export function toWsUrl(baseUrl: string): string {
   return `${wsProtocol}//${parsed.host}/ws/events`;
 }
 
+/**
+ * Safely merges existing NO_PROXY / no_proxy entries with loopback hosts
+ * so Windows system/corporate proxies never intercept 127.0.0.1 / localhost traffic.
+ */
+export function mergeNoProxyEnv(...existingValues: Array<string | undefined>): string {
+  const seen = new Set<string>();
+  const result: string[] = [];
+
+  const addToken = (raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    const key = trimmed.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(key === 'localhost' ? 'localhost' : trimmed);
+    }
+  };
+
+  for (const val of existingValues) {
+    if (!val) continue;
+    for (const part of val.split(',')) {
+      addToken(part);
+    }
+  }
+
+  addToken('127.0.0.1');
+  addToken('localhost');
+
+  return result.join(',');
+}
+
+function sanitizeLogSnippet(text: string, authToken: string): string {
+  let sanitized = text;
+  if (authToken) {
+    sanitized = sanitized.split(authToken).join('***');
+  }
+  return sanitized.replace(
+    /((?:api[_-]?key|secret[_-]?key|secret[_-]?id|token|authorization)\s*[:=]\s*["']?)([^\s"',}]+)/gi,
+    '$1***',
+  );
+}
+
+const MAX_LOG_RING_LINES = 80;
+const MAX_STDERR_SNIPPET_CHARS = 1024;
+
 export class BackendManager {
   private readonly options: BackendManagerOptions;
   private readonly spawnFn: SpawnLike;
@@ -137,6 +182,7 @@ export class BackendManager {
   private error: string | null = null;
   private child: ChildProcess | null = null;
   private stopping = false;
+  private recentLogs: string[] = [];
   private readonly listeners = new Set<(info: BackendConnectionInfo) => void>();
 
   constructor(options: BackendManagerOptions) {
@@ -166,6 +212,10 @@ export class BackendManager {
       version: this.version,
       error: this.error,
     };
+  }
+
+  getRecentLogs(): string[] {
+    return [...this.recentLogs];
   }
 
   async start(): Promise<BackendConnectionInfo> {
@@ -322,6 +372,8 @@ export class BackendManager {
       process.env.MC_BACKEND_CWD ??
       path.resolve(__dirname, '..', '..', 'backend');
 
+    const mergedNoProxy = mergeNoProxyEnv(process.env.NO_PROXY, process.env.no_proxy);
+
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       MC_HOST: '127.0.0.1',
@@ -329,6 +381,8 @@ export class BackendManager {
       MC_AUTH_TOKEN: this.token,
       MC_DATA_DIR: this.options.dataDir,
       MC_LOG_LEVEL: this.options.logLevel ?? process.env.MC_LOG_LEVEL ?? 'INFO',
+      NO_PROXY: mergedNoProxy,
+      no_proxy: mergedNoProxy,
       PYTHONUNBUFFERED: '1',
     };
 
@@ -340,10 +394,64 @@ export class BackendManager {
     });
 
     this.child = proc;
+    this.recentLogs = [];
 
-    const handshake = await this.waitForServerReady(proc, this.options.readyTimeoutMs ?? 15000);
-    const baseUrl = `http://${handshake.host}:${handshake.port}`;
-    const health = await this.verifyHealth(baseUrl);
+    // Attach permanent lifetime stdout/stderr drain listeners immediately so Windows
+    // pipe buffers (4KB) never stall/deadlock the Python subprocess after server.ready.
+    let stdoutLineBuffer = '';
+    let stderrSnippet = '';
+    let handshakeLineConsumer: ((line: string) => void) | null = null;
+
+    proc.stdout?.on('data', (chunk: Buffer | string) => {
+      const text = chunk.toString();
+      stdoutLineBuffer += text;
+      const lines = stdoutLineBuffer.split(/\r?\n/);
+      stdoutLineBuffer = lines.pop() ?? '';
+
+      for (const line of lines) {
+        this.recordLogLine('stdout', line);
+        handshakeLineConsumer?.(line);
+      }
+
+      // Guard against unbounded single-line stdout without newlines
+      if (stdoutLineBuffer.length > 16384) {
+        this.recordLogLine('stdout', stdoutLineBuffer.slice(0, 512));
+        stdoutLineBuffer = '';
+      }
+    });
+
+    proc.stderr?.on('data', (chunk: Buffer | string) => {
+      const text = chunk.toString();
+      stderrSnippet = `${stderrSnippet}${text}`.slice(-MAX_STDERR_SNIPPET_CHARS);
+      for (const line of text.split(/\r?\n/)) {
+        if (line.trim()) {
+          this.recordLogLine('stderr', line);
+        }
+      }
+    });
+
+    let handshake: ServerReadyHandshake;
+    let health: HealthCheckResponse;
+    try {
+      handshake = await this.waitForServerReady(
+        proc,
+        this.options.readyTimeoutMs ?? 15000,
+        (consumer) => {
+          handshakeLineConsumer = consumer;
+        },
+        () => stderrSnippet,
+      );
+      const baseUrl = `http://${handshake.host}:${handshake.port}`;
+      health = await this.verifyHealth(baseUrl);
+
+      this.baseUrl = baseUrl;
+      this.wsUrl = toWsUrl(baseUrl);
+      this.version = health.version || handshake.version;
+    } catch (err) {
+      handshakeLineConsumer = null;
+      await this.stop();
+      throw err;
+    }
 
     proc.once('exit', (code, signal) => {
       if (this.child === proc) {
@@ -356,28 +464,34 @@ export class BackendManager {
       }
     });
 
-    this.baseUrl = baseUrl;
-    this.wsUrl = toWsUrl(baseUrl);
-    this.version = health.version || handshake.version;
     this.state = 'ready';
     this.error = null;
     this.emitChange();
     return this.getConnectionInfo();
   }
 
+  private recordLogLine(stream: 'stdout' | 'stderr', line: string): void {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    const sanitized = sanitizeLogSnippet(trimmed, this.token).slice(0, 512);
+    this.recentLogs.push(`[${stream}] ${sanitized}`);
+    if (this.recentLogs.length > MAX_LOG_RING_LINES) {
+      this.recentLogs.shift();
+    }
+  }
+
   private waitForServerReady(
     proc: ChildProcess,
     timeoutMs: number,
+    registerLineConsumer: (consumer: ((line: string) => void) | null) => void,
+    getStderrSnippet: () => string,
   ): Promise<ServerReadyHandshake> {
     return new Promise((resolve, reject) => {
-      let stdoutBuffer = '';
-      let stderrSnippet = '';
       let settled = false;
 
       const cleanup = () => {
         clearTimeout(timer);
-        proc.stdout?.off('data', onStdout);
-        proc.stderr?.off('data', onStderr);
+        registerLineConsumer(null);
         proc.off('error', onError);
         proc.off('exit', onExit);
       };
@@ -398,36 +512,24 @@ export class BackendManager {
         }
       };
 
-      const onStdout = (chunk: Buffer | string) => {
-        stdoutBuffer += chunk.toString();
-        const lines = stdoutBuffer.split(/\r?\n/);
-        stdoutBuffer = lines.pop() ?? '';
-
-        for (const line of lines) {
-          try {
-            const handshake = parseServerReadyLine(line);
-            if (handshake) {
-              succeed(handshake);
-              return;
-            }
-          } catch (err) {
-            fail(err instanceof Error ? err : new Error(String(err)));
-            return;
+      registerLineConsumer((line: string) => {
+        try {
+          const handshake = parseServerReadyLine(line);
+          if (handshake) {
+            succeed(handshake);
           }
+        } catch (err) {
+          fail(err instanceof Error ? err : new Error(String(err)));
         }
-      };
-
-      const onStderr = (chunk: Buffer | string) => {
-        const text = chunk.toString();
-        stderrSnippet = `${stderrSnippet}${text}`.slice(-1024);
-      };
+      });
 
       const onError = (err: Error) => {
         fail(new Error(`Failed to spawn Python backend: ${err.message}`));
       };
 
       const onExit = (code: number | null, signal: NodeJS.Signals | null) => {
-        const detail = stderrSnippet.trim() ? ` | stderr: ${stderrSnippet.trim()}` : '';
+        const stderr = sanitizeLogSnippet(getStderrSnippet().trim(), this.token);
+        const detail = stderr ? ` | stderr: ${stderr}` : '';
         fail(
           new Error(
             `Python backend exited before server.ready (code=${String(code)}, signal=${String(signal)})${detail}`,
@@ -439,8 +541,6 @@ export class BackendManager {
         fail(new Error(`Timed out waiting for Python backend server.ready after ${timeoutMs}ms`));
       }, timeoutMs);
 
-      proc.stdout?.on('data', onStdout);
-      proc.stderr?.on('data', onStderr);
       proc.once('error', onError);
       proc.once('exit', onExit);
     });

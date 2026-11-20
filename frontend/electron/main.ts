@@ -221,6 +221,9 @@ async function bootstrap(): Promise<void> {
   }
 }
 
+// Ensure Windows system/corporate proxies never intercept local loopback REST/WS traffic
+app.commandLine.appendSwitch('proxy-bypass-list', '127.0.0.1;localhost');
+
 app.whenReady().then(() => {
   void bootstrap();
 

@@ -148,4 +148,90 @@ describe('settingsStore & Mock Mode indicator', () => {
     expect(badges.length).toBeGreaterThan(0);
     expect(screen.getAllByText('模拟模式（非真实云端）').length).toBeGreaterThan(0);
   });
+
+  it('preserves unsaved dirty form edits and newly added profiles when saving or clearing secrets', async () => {
+    const getSettingsSpy = vi.fn(async () => DEFAULT_APP_SETTINGS);
+    const apiClient = {
+      getSettings: getSettingsSpy,
+    } as unknown as LocalCoreApiClient;
+
+    const mockBridge: CopilotBridgeApi = {
+      getBackendConnection: vi.fn(),
+      getAppStatus: vi.fn(),
+      getSecretStatus: vi
+        .fn()
+        .mockResolvedValueOnce({
+          encryptionAvailable: true,
+          asrConfigured: false,
+          llmKeyProfileIds: ['deepseek-1'],
+          embeddingConfigured: false,
+        })
+        .mockResolvedValue({
+          encryptionAvailable: true,
+          asrConfigured: false,
+          llmKeyProfileIds: [],
+          embeddingConfigured: false,
+        }),
+      saveSecrets: vi.fn(async () => ({
+        saved: true,
+        synced: true,
+        asr_configured: false,
+        llm_key_count: 1,
+        embedding_configured: false,
+      })),
+      clearSecret: vi.fn(async () => ({
+        saved: true,
+        synced: true,
+        asr_configured: false,
+        llm_key_count: 0,
+        embedding_configured: false,
+      })),
+      restartBackend: vi.fn(),
+      onBackendStatusChange: vi.fn(() => () => undefined),
+    };
+
+    // User adds a new DeepSeek profile & edits pause_seconds without clicking "Save Settings"
+    const newProfile = useSettingsStore.getState().addLlmProfileFromPreset('deepseek');
+    useSettingsStore.getState().updateExplain({ pause_seconds: 3.5 });
+    expect(useSettingsStore.getState().dirty).toBe(true);
+
+    // Save API key for the unsaved new profile
+    await useSettingsStore
+      .getState()
+      .saveSecrets(mockBridge, { llm_keys: { [newProfile.id]: 'sk-unsaved-profile-key' } }, apiClient);
+
+    // Must NOT call getSettings() or overwrite unsaved local profile/edits
+    expect(getSettingsSpy).not.toHaveBeenCalled();
+    expect(useSettingsStore.getState().dirty).toBe(true);
+    expect(useSettingsStore.getState().settings.explain.pause_seconds).toBe(3.5);
+    const savedProfile = useSettingsStore
+      .getState()
+      .settings.llm.profiles.find((p) => p.id === newProfile.id);
+    expect(savedProfile).toBeDefined();
+    expect(savedProfile?.has_api_key).toBe(true);
+
+    // Clear secret while still dirty -> still preserves unsaved profile & edits
+    await useSettingsStore
+      .getState()
+      .clearSecret(mockBridge, { scope: 'llm', profileId: newProfile.id }, apiClient);
+    expect(getSettingsSpy).not.toHaveBeenCalled();
+    expect(useSettingsStore.getState().dirty).toBe(true);
+    expect(useSettingsStore.getState().settings.explain.pause_seconds).toBe(3.5);
+    expect(
+      useSettingsStore
+        .getState()
+        .settings.llm.profiles.find((p) => p.id === newProfile.id)?.has_api_key,
+    ).toBe(false);
+
+    // Navigating back to SettingsPage calls loadSettings() without force -> preserves dirty edits
+    await useSettingsStore.getState().loadSettings(apiClient, mockBridge);
+    expect(getSettingsSpy).not.toHaveBeenCalled();
+    expect(useSettingsStore.getState().settings.explain.pause_seconds).toBe(3.5);
+
+    // Explicit refresh ({ force: true }) reloads from backend
+    await useSettingsStore.getState().loadSettings(apiClient, mockBridge, { force: true });
+    expect(getSettingsSpy).toHaveBeenCalledTimes(1);
+    expect(useSettingsStore.getState().dirty).toBe(false);
+    expect(useSettingsStore.getState().settings.explain.pause_seconds).toBe(2.0);
+  });
 });

@@ -122,6 +122,7 @@ export function SettingsPage() {
 
   useEffect(() => {
     if (apiClient) {
+      // loadSettings internally preserves unsaved local edits when dirty === true
       void loadSettings(apiClient, getCopilotBridge()).catch(() => undefined);
     }
   }, [apiClient, loadSettings]);
@@ -136,7 +137,7 @@ export function SettingsPage() {
 
   const handleReload = async () => {
     if (!apiClient) return;
-    await loadSettings(apiClient, bridge).catch(() => undefined);
+    await loadSettings(apiClient, bridge, { force: true }).catch(() => undefined);
   };
 
   const handleSaveAsrSecret = async () => {
