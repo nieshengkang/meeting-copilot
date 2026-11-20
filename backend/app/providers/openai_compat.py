@@ -11,9 +11,12 @@ from app.core.errors import AppError, ErrorCode
 from app.providers.base import (
     ConnectivityResult,
     ConnectivityTarget,
+    EmbeddingBatchResult,
     EmbeddingProvider,
     LLMProvider,
 )
+
+EMBEDDING_BATCH_SIZE = 64
 
 
 def _validate_http_url(url: str, label: str) -> str:
@@ -171,6 +174,14 @@ class OpenAICompatEmbeddingProvider(EmbeddingProvider):
     def provider_name(self) -> str:
         return self._provider
 
+    @property
+    def model_name(self) -> str:
+        return self._model
+
+    @property
+    def is_mock(self) -> bool:
+        return False
+
     async def test_connectivity(self, timeout_ms: int = 5000) -> ConnectivityResult:
         return await _probe_openai_compat(
             target="embedding",
@@ -180,4 +191,122 @@ class OpenAICompatEmbeddingProvider(EmbeddingProvider):
             api_key=self._api_key,
             timeout_ms=timeout_ms,
             transport=self._transport,
+        )
+
+    async def embed_texts(
+        self,
+        texts: list[str],
+        *,
+        timeout_ms: int = 30000,
+    ) -> EmbeddingBatchResult:
+        normalized_url = _validate_http_url(self._base_url, "Embedding")
+        cleaned_model = self._model.strip()
+        if not cleaned_model:
+            raise AppError(
+                code=ErrorCode.PROVIDER_NOT_CONFIGURED,
+                status_code=400,
+                message="Embedding model is not configured",
+            )
+
+        is_ollama = self._provider.strip().lower() == "ollama"
+        cleaned_key = (self._api_key or "").strip()
+        if not is_ollama and not cleaned_key:
+            raise AppError(
+                code=ErrorCode.PROVIDER_NOT_CONFIGURED,
+                status_code=400,
+                message="Embedding API key is not configured in runtime memory",
+            )
+
+        if not texts:
+            return EmbeddingBatchResult(
+                vectors=[],
+                dim=0,
+                provider=self._provider,
+                model=cleaned_model,
+                is_mock=False,
+            )
+
+        parsed_url = urlparse(normalized_url)
+        is_loopback = (parsed_url.hostname or "").lower() in {"127.0.0.1", "localhost"}
+
+        endpoint_url = f"{normalized_url}/embeddings"
+        timeout_sec = max(1.0, timeout_ms / 1000.0)
+        headers: dict[str, str] = {"Content-Type": "application/json"}
+        if cleaned_key:
+            headers["Authorization"] = f"Bearer {cleaned_key}"
+
+        all_vectors: list[list[float]] = []
+        dim: int | None = None
+
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(timeout_sec),
+            transport=self._transport,
+            trust_env=not is_loopback,
+        ) as client:
+            for offset in range(0, len(texts), EMBEDDING_BATCH_SIZE):
+                batch = texts[offset : offset + EMBEDDING_BATCH_SIZE]
+                try:
+                    response = await client.post(
+                        endpoint_url,
+                        headers=headers,
+                        json={"model": cleaned_model, "input": batch},
+                    )
+                except httpx.TimeoutException as exc:
+                    raise AppError(
+                        code=ErrorCode.PROVIDER_TIMEOUT,
+                        status_code=504,
+                        message=f"Embedding request timed out after {timeout_ms}ms",
+                    ) from exc
+                except httpx.HTTPError as exc:
+                    raise AppError(
+                        code=ErrorCode.PROVIDER_UNREACHABLE,
+                        status_code=502,
+                        message="Embedding provider endpoint is unreachable",
+                    ) from exc
+
+                if response.status_code in (401, 403):
+                    raise AppError(
+                        code=ErrorCode.PROVIDER_AUTH_FAILED,
+                        status_code=502,
+                        message=f"Embedding provider rejected credentials (HTTP {response.status_code})",
+                    )
+                if not (200 <= response.status_code < 300):
+                    raise AppError(
+                        code=ErrorCode.PROVIDER_UNREACHABLE,
+                        status_code=502,
+                        message=f"Embedding provider returned unexpected status HTTP {response.status_code}",
+                    )
+
+                try:
+                    payload = response.json()
+                    raw_data = payload.get("data")
+                    if not isinstance(raw_data, list) or len(raw_data) != len(batch):
+                        raise ValueError("Mismatched embedding batch length")
+                    ordered = sorted(
+                        enumerate(raw_data),
+                        key=lambda pair: int(pair[1].get("index", pair[0])),
+                    )
+                    for _pos, item in ordered:
+                        raw_vec = item.get("embedding")
+                        if not isinstance(raw_vec, list) or not raw_vec:
+                            raise ValueError("Invalid embedding vector payload")
+                        vec = [float(x) for x in raw_vec]
+                        if dim is None:
+                            dim = len(vec)
+                        elif len(vec) != dim:
+                            raise ValueError("Inconsistent embedding vector dimensions")
+                        all_vectors.append(vec)
+                except (ValueError, TypeError, AttributeError) as exc:
+                    raise AppError(
+                        code=ErrorCode.PROVIDER_UNREACHABLE,
+                        status_code=502,
+                        message="Embedding provider returned malformed embedding payload",
+                    ) from exc
+
+        return EmbeddingBatchResult(
+            vectors=all_vectors,
+            dim=dim or 0,
+            provider=self._provider,
+            model=cleaned_model,
+            is_mock=False,
         )

@@ -18,6 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app import APP_VERSION
 from app.api.routes_connectivity import router as connectivity_router
 from app.api.routes_health import router as health_router
+from app.api.routes_kb import router as kb_router
 from app.api.routes_secrets import router as secrets_router
 from app.api.routes_settings import router as settings_router
 from app.api.ws_events import WSConnectionManager
@@ -27,10 +28,13 @@ from app.core.errors import register_exception_handlers
 from app.core.feature_flags import FeatureFlags
 from app.core.logging import SecretRedactingFilter, configure_logging
 from app.core.secrets import InMemorySecretStore
+from app.domain.kb.service import KBService
 from app.domain.session_state import SessionStateMachine
 from app.providers.registry import ProviderRegistry
 from app.storage.database import Database
+from app.storage.kb_repo import KBRepository
 from app.storage.settings_repo import SettingsRepository
+from app.storage.vector_store import LanceVectorStore
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +63,17 @@ def create_app(
     secret_store = InMemorySecretStore()
     database = Database(runtime_config.db_path)
     settings_repo = SettingsRepository(database)
+    kb_repo = KBRepository(database)
+    vector_store = LanceVectorStore(runtime_config.lancedb_dir)
     provider_registry = ProviderRegistry(http_transport=http_transport)
+    kb_service = KBService(
+        kb_repo=kb_repo,
+        settings_repo=settings_repo,
+        secret_store=secret_store,
+        provider_registry=provider_registry,
+        vector_store=vector_store,
+        kb_files_dir=runtime_config.kb_files_dir,
+    )
     session_state = SessionStateMachine()
     ws_manager = WSConnectionManager()
 
@@ -94,6 +108,9 @@ def create_app(
     app.state.secret_filter = secret_filter
     app.state.database = database
     app.state.settings_repo = settings_repo
+    app.state.kb_repo = kb_repo
+    app.state.vector_store = vector_store
+    app.state.kb_service = kb_service
     app.state.provider_registry = provider_registry
     app.state.session_state = session_state
     app.state.ws_manager = ws_manager
@@ -104,7 +121,7 @@ def create_app(
         allow_origins=["null"],
         allow_origin_regex=r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$",
         allow_credentials=False,
-        allow_methods=["GET", "PUT", "POST", "DELETE", "OPTIONS"],
+        allow_methods=["GET", "PUT", "PATCH", "POST", "DELETE", "OPTIONS"],
         allow_headers=["Content-Type", "X-MC-Token", "Accept"],
     )
 
@@ -113,6 +130,7 @@ def create_app(
     app.include_router(settings_router)
     app.include_router(secrets_router)
     app.include_router(connectivity_router)
+    app.include_router(kb_router)
     app.include_router(ws_router)
 
     return app

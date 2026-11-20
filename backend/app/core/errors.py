@@ -30,7 +30,7 @@ _SENSITIVE_FIELD_NAMES = frozenset(
 
 
 class ErrorCode(str, Enum):
-    """Contract-defined error codes for Meeting Copilot M1."""
+    """Contract-defined error codes for Meeting Copilot (M1 & M2)."""
 
     UNAUTHORIZED = "UNAUTHORIZED"
     VALIDATION_ERROR = "VALIDATION_ERROR"
@@ -41,6 +41,16 @@ class ErrorCode(str, Enum):
     INTERNAL_ERROR = "INTERNAL_ERROR"
     NOT_FOUND = "NOT_FOUND"
     METHOD_NOT_ALLOWED = "METHOD_NOT_ALLOWED"
+
+    # M2 Knowledge Base error codes (Contract 02 Section 1.1)
+    KB_NOT_FOUND = "KB_NOT_FOUND"
+    DOC_NOT_FOUND = "DOC_NOT_FOUND"
+    CHUNK_NOT_FOUND = "CHUNK_NOT_FOUND"
+    UNSUPPORTED_FILE_TYPE = "UNSUPPORTED_FILE_TYPE"
+    FILE_TOO_LARGE = "FILE_TOO_LARGE"
+    DOC_CONFLICT = "DOC_CONFLICT"
+    DOC_PARSE_FAILED = "DOC_PARSE_FAILED"
+    KB_REINDEX_REQUIRED = "KB_REINDEX_REQUIRED"
 
 
 class AppError(Exception):

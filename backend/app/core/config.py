@@ -53,6 +53,14 @@ class RuntimeConfig:
     def db_path(self) -> Path:
         return self.data_dir / "meeting_copilot.db"
 
+    @property
+    def kb_files_dir(self) -> Path:
+        return self.data_dir / "kb_files"
+
+    @property
+    def lancedb_dir(self) -> Path:
+        return self.data_dir / "lancedb"
+
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> RuntimeConfig:
         env = os.environ if environ is None else environ

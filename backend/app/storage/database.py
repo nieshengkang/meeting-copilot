@@ -9,10 +9,18 @@ import sqlite3
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+DEFAULT_KB_ID = "default"
+DEFAULT_KB_NAME = "默认知识库"
+
+
+def utc_now_iso() -> str:
+    """Return current UTC timestamp formatted as ISO-8601 with trailing Z."""
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 class Database:
@@ -27,8 +35,10 @@ class Database:
         return self._db_path
 
     def initialize(self) -> None:
-        """Create data directory, open DB, configure pragmas, and apply M1 schema."""
+        """Create data directory, open DB, configure pragmas, and apply M1/M2 schema."""
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
+        now_ms = int(time.time() * 1000)
+        now_iso = utc_now_iso()
         with self.connection() as conn:
             conn.execute("PRAGMA journal_mode=WAL;")
             conn.execute("PRAGMA foreign_keys=ON;")
@@ -51,10 +61,104 @@ class Database:
             )
             conn.execute(
                 """
+                CREATE TABLE IF NOT EXISTS knowledge_bases (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    embedding_provider TEXT NOT NULL DEFAULT 'mock',
+                    embedding_model TEXT NOT NULL DEFAULT 'mock-embed',
+                    embedding_dim INTEGER NOT NULL DEFAULT 64,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS kb_documents (
+                    id TEXT PRIMARY KEY,
+                    kb_id TEXT NOT NULL,
+                    filename TEXT NOT NULL,
+                    version TEXT NOT NULL DEFAULT '',
+                    file_ext TEXT NOT NULL,
+                    file_size INTEGER NOT NULL DEFAULT 0,
+                    file_path TEXT NOT NULL,
+                    content_md TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'processing',
+                    error_message TEXT NOT NULL DEFAULT '',
+                    chunk_count INTEGER NOT NULL DEFAULT 0,
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    FOREIGN KEY (kb_id) REFERENCES knowledge_bases(id) ON DELETE CASCADE
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_kb_documents_kb_filename
+                ON kb_documents(kb_id, filename)
+                """
+            )
+            conn.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_kb_documents_kb_enabled_status
+                ON kb_documents(kb_id, enabled, status)
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS kb_chunks (
+                    id TEXT PRIMARY KEY,
+                    kb_id TEXT NOT NULL,
+                    doc_id TEXT NOT NULL,
+                    chunk_index INTEGER NOT NULL,
+                    heading_path TEXT NOT NULL DEFAULT '',
+                    content TEXT NOT NULL,
+                    char_count INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (kb_id) REFERENCES knowledge_bases(id) ON DELETE CASCADE,
+                    FOREIGN KEY (doc_id) REFERENCES kb_documents(id) ON DELETE CASCADE
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_kb_chunks_doc_idx
+                ON kb_chunks(doc_id, chunk_index)
+                """
+            )
+            conn.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_kb_chunks_kb
+                ON kb_chunks(kb_id)
+                """
+            )
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO knowledge_bases (
+                    id, name, description, enabled,
+                    embedding_provider, embedding_model, embedding_dim,
+                    created_at, updated_at
+                )
+                VALUES (?, ?, '', 1, 'mock', 'mock-embed', 64, ?, ?)
+                """,
+                (DEFAULT_KB_ID, DEFAULT_KB_NAME, now_iso, now_iso),
+            )
+            conn.execute(
+                """
                 INSERT OR IGNORE INTO schema_migrations (version, applied_at_ms)
                 VALUES (?, ?)
                 """,
-                (SCHEMA_VERSION, int(time.time() * 1000)),
+                (1, now_ms),
+            )
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO schema_migrations (version, applied_at_ms)
+                VALUES (?, ?)
+                """,
+                (SCHEMA_VERSION, now_ms),
             )
 
     @contextmanager
@@ -62,6 +166,7 @@ class Database:
         with self._lock:
             conn = sqlite3.connect(str(self._db_path), timeout=10.0)
             conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA foreign_keys=ON;")
             try:
                 yield conn
                 conn.commit()
