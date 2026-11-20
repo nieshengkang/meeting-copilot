@@ -1,0 +1,249 @@
+import { app, BrowserWindow, ipcMain, safeStorage } from 'electron';
+import * as path from 'node:path';
+import { BackendManager } from './backendManager';
+import { createElectronCryptoProvider, SecretStore } from './secretStore';
+import {
+  IPC_CHANNELS,
+  type AppStatusSnapshot,
+  type SecretClearTarget,
+  type SecretSyncResult,
+  type SecretUpdatePayload,
+} from './types';
+
+let mainWindow: BrowserWindow | null = null;
+let backendManager: BackendManager | null = null;
+let secretStore: SecretStore | null = null;
+let dataDir = '';
+let lastSecretSyncAt: number | null = null;
+let lastSecretSyncError: string | null = null;
+let isQuitting = false;
+
+function buildAppStatus(): AppStatusSnapshot {
+  const conn = backendManager?.getConnectionInfo();
+  return {
+    backendReady: conn?.state === 'ready',
+    backendState: conn?.state ?? 'stopped',
+    mode: conn?.mode ?? 'managed',
+    version: conn?.version ?? null,
+    dataDir,
+    encryptionAvailable: secretStore?.isEncryptionAvailable() ?? false,
+    lastSecretSyncAt,
+    lastSecretSyncError,
+    error: conn?.error ?? null,
+  };
+}
+
+function broadcastStatus(): void {
+  const snapshot = buildAppStatus();
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) {
+      win.webContents.send(IPC_CHANNELS.BACKEND_STATUS_CHANGED, snapshot);
+    }
+  }
+}
+
+async function syncStoredSecretsToBackend(): Promise<SecretSyncResult> {
+  if (!secretStore) {
+    return {
+      saved: false,
+      synced: false,
+      asr_configured: false,
+      llm_key_count: 0,
+      embedding_configured: false,
+      syncError: 'SecretStore not initialized',
+    };
+  }
+
+  const status = secretStore.getStatus();
+
+  if (!backendManager || backendManager.getConnectionInfo().state !== 'ready') {
+    const syncError = 'Backend is not ready yet; secrets saved locally and will sync once ready.';
+    lastSecretSyncError = syncError;
+    broadcastStatus();
+    return {
+      saved: true,
+      synced: false,
+      asr_configured: status.asrConfigured,
+      llm_key_count: status.llmKeyProfileIds.length,
+      embedding_configured: status.embeddingConfigured,
+      syncError,
+    };
+  }
+
+  try {
+    const payload = secretStore.toRuntimeSecretsPayload();
+    const res = await backendManager.syncSecrets(payload);
+    lastSecretSyncAt = Date.now();
+    lastSecretSyncError = null;
+    broadcastStatus();
+    return {
+      saved: true,
+      synced: res.synced,
+      asr_configured: res.asr_configured,
+      llm_key_count: res.llm_key_count,
+      embedding_configured: res.embedding_configured,
+    };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    lastSecretSyncError = message;
+    broadcastStatus();
+    return {
+      saved: true,
+      synced: false,
+      asr_configured: status.asrConfigured,
+      llm_key_count: status.llmKeyProfileIds.length,
+      embedding_configured: status.embeddingConfigured,
+      syncError: message,
+    };
+  }
+}
+
+function registerIpcHandlers(): void {
+  ipcMain.handle(IPC_CHANNELS.GET_BACKEND_CONNECTION, () => {
+    if (!backendManager) {
+      throw new Error('BackendManager not initialized');
+    }
+    return backendManager.getConnectionInfo();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.GET_APP_STATUS, () => buildAppStatus());
+
+  ipcMain.handle(IPC_CHANNELS.GET_SECRET_STATUS, () => {
+    if (!secretStore) {
+      throw new Error('SecretStore not initialized');
+    }
+    return secretStore.getStatus();
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.SAVE_SECRETS,
+    async (_event, patch: SecretUpdatePayload): Promise<SecretSyncResult> => {
+      if (!secretStore) {
+        throw new Error('SecretStore not initialized');
+      }
+      secretStore.updateSecrets(patch);
+      return syncStoredSecretsToBackend();
+    },
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.CLEAR_SECRET,
+    async (_event, target: SecretClearTarget): Promise<SecretSyncResult> => {
+      if (!secretStore) {
+        throw new Error('SecretStore not initialized');
+      }
+      secretStore.clearSecret(target);
+      return syncStoredSecretsToBackend();
+    },
+  );
+
+  ipcMain.handle(IPC_CHANNELS.RESTART_BACKEND, async () => {
+    if (!backendManager) {
+      throw new Error('BackendManager not initialized');
+    }
+    const conn = await backendManager.restart();
+    if (conn.state === 'ready') {
+      await syncStoredSecretsToBackend();
+    }
+    return conn;
+  });
+}
+
+function createMainWindow(): BrowserWindow {
+  const win = new BrowserWindow({
+    width: 1240,
+    height: 820,
+    minWidth: 960,
+    minHeight: 640,
+    title: 'Meeting Copilot — 会议需求评审助手',
+    backgroundColor: '#f8fafc',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+    },
+  });
+
+  const devRendererUrl = process.env.MC_RENDERER_URL;
+  if (devRendererUrl) {
+    void win.loadURL(devRendererUrl);
+  } else {
+    void win.loadFile(path.resolve(__dirname, '..', 'dist', 'index.html'));
+  }
+
+  win.on('closed', () => {
+    if (mainWindow === win) {
+      mainWindow = null;
+    }
+  });
+
+  return win;
+}
+
+async function bootstrap(): Promise<void> {
+  const userDataDir = app.getPath('userData');
+  dataDir = process.env.MC_DATA_DIR ?? path.join(userDataDir, 'data');
+
+  secretStore = new SecretStore(
+    path.join(userDataDir, 'secrets.enc'),
+    createElectronCryptoProvider(safeStorage),
+  );
+
+  backendManager = new BackendManager({
+    dataDir,
+    externalBackendUrl: process.env.MC_BACKEND_URL,
+    authToken: process.env.MC_AUTH_TOKEN,
+    pythonBin: process.env.MC_PYTHON_BIN,
+    backendCwd: process.env.MC_BACKEND_CWD,
+    logLevel: process.env.MC_LOG_LEVEL ?? 'INFO',
+  });
+
+  backendManager.onChange(() => {
+    broadcastStatus();
+  });
+
+  registerIpcHandlers();
+  mainWindow = createMainWindow();
+
+  try {
+    const conn = await backendManager.start();
+    if (conn.state === 'ready' && secretStore.isEncryptionAvailable()) {
+      await syncStoredSecretsToBackend();
+    }
+  } catch (err) {
+    // Error state is already recorded in BackendManager and pushed to renderer
+    console.error(
+      '[MeetingCopilot] Backend startup failed:',
+      err instanceof Error ? err.message : String(err),
+    );
+  }
+}
+
+app.whenReady().then(() => {
+  void bootstrap();
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      mainWindow = createMainWindow();
+    }
+  });
+});
+
+app.on('before-quit', (event) => {
+  if (isQuitting || !backendManager) {
+    return;
+  }
+  event.preventDefault();
+  isQuitting = true;
+  void backendManager.stop().finally(() => {
+    app.quit();
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') {
+    app.quit();
+  }
+});

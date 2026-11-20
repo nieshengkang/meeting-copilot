@@ -1,0 +1,151 @@
+import { render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { SettingsPage } from '../src/pages/SettingsPage';
+import { LocalCoreApiClient } from '../src/services/apiClient';
+import { useConnectionStore } from '../src/stores/connectionStore';
+import {
+  connectivityKey,
+  isAnyMockActive,
+  useSettingsStore,
+} from '../src/stores/settingsStore';
+import type { CopilotBridgeApi } from '../src/types/bridge';
+import { DEFAULT_APP_SETTINGS, LLM_PROFILE_PRESETS } from '../src/types/contract';
+
+describe('settingsStore & Mock Mode indicator', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    useSettingsStore.getState().reset();
+    useConnectionStore.setState({
+      bridgeAvailable: false,
+      connection: null,
+      appStatus: null,
+      wsState: 'disconnected',
+      serverStatus: null,
+      apiClient: null,
+      wsClient: null,
+    });
+  });
+
+  it('includes DeepSeek, 通义千问, Gemini, Ollama, and Mock LLM presets and manages primary/fallback switching', () => {
+    const presetKeys = LLM_PROFILE_PRESETS.map((p) => p.templateKey);
+    expect(presetKeys).toEqual(['deepseek', 'qwen', 'gemini', 'ollama', 'mock']);
+
+    const store = useSettingsStore.getState();
+    const deepseek = store.addLlmProfileFromPreset('deepseek');
+    const qwen = store.addLlmProfileFromPreset('qwen');
+
+    expect(deepseek.provider).toBe('deepseek');
+    expect(deepseek.base_url).toContain('deepseek');
+    expect(qwen.provider).toBe('qwen');
+
+    useSettingsStore.getState().setPrimaryLlmProfile(deepseek.id);
+    useSettingsStore.getState().setFallbackLlmProfile(qwen.id);
+    expect(useSettingsStore.getState().settings.llm.primary_profile_id).toBe(deepseek.id);
+    expect(useSettingsStore.getState().settings.llm.fallback_profile_id).toBe(qwen.id);
+
+    // Switching primary to current fallback automatically clears fallback
+    useSettingsStore.getState().setPrimaryLlmProfile(qwen.id);
+    expect(useSettingsStore.getState().settings.llm.primary_profile_id).toBe(qwen.id);
+    expect(useSettingsStore.getState().settings.llm.fallback_profile_id).toBeNull();
+
+    // Removing active primary promotes another existing profile
+    useSettingsStore.getState().removeLlmProfile(qwen.id);
+    expect(useSettingsStore.getState().settings.llm.primary_profile_id).toBe('default-mock');
+  });
+
+  it('saves secrets via copilotBridge without ever writing to localStorage', async () => {
+    const mockBridge: CopilotBridgeApi = {
+      getBackendConnection: vi.fn(),
+      getAppStatus: vi.fn(),
+      getSecretStatus: vi.fn(async () => ({
+        encryptionAvailable: true,
+        asrConfigured: true,
+        llmKeyProfileIds: ['default-mock'],
+        embeddingConfigured: false,
+      })),
+      saveSecrets: vi.fn(async () => ({
+        saved: true,
+        synced: true,
+        asr_configured: true,
+        llm_key_count: 1,
+        embedding_configured: false,
+      })),
+      clearSecret: vi.fn(),
+      restartBackend: vi.fn(),
+      onBackendStatusChange: vi.fn(() => () => undefined),
+    };
+
+    const res = await useSettingsStore.getState().saveSecrets(mockBridge, {
+      asr: { secret_id: 'id-123', secret_key: 'secret-456' },
+      llm_keys: { 'default-mock': 'sk-never-in-localstorage' },
+    });
+
+    expect(res.synced).toBe(true);
+    expect(useSettingsStore.getState().settings.asr.has_credentials).toBe(true);
+    expect(localStorage.length).toBe(0);
+  });
+
+  it('detects mock mode when connectivity test returns is_mock: true and renders prominent badge in SettingsPage', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/connectivity/test')) {
+        return new Response(
+          JSON.stringify({
+            target: 'llm',
+            provider: 'mock',
+            ok: true,
+            latency_ms: 9,
+            message: 'Mock LLM provider ready (not real remote API)',
+            is_mock: true,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify(DEFAULT_APP_SETTINGS), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    const apiClient = new LocalCoreApiClient({
+      baseUrl: 'http://127.0.0.1:54321',
+      token: 't'.repeat(64),
+      fetchFn: fetchMock,
+    });
+
+    // Switch settings to non-mock providers first so is_mock test result alone proves detection
+    const deepseek = useSettingsStore.getState().addLlmProfileFromPreset('deepseek');
+    useSettingsStore.getState().setPrimaryLlmProfile(deepseek.id);
+    useSettingsStore.getState().updateAsr({ provider: 'tencent' });
+    useSettingsStore.getState().updateEmbedding({ provider: 'openai_compatible' });
+
+    expect(
+      isAnyMockActive(
+        useSettingsStore.getState().settings,
+        useSettingsStore.getState().connectivityResults,
+      ),
+    ).toBe(false);
+
+    const testResult = await useSettingsStore.getState().runConnectivityTest(apiClient, {
+      target: 'llm',
+      profile_id: deepseek.id,
+    });
+
+    expect(testResult.is_mock).toBe(true);
+    expect(
+      useSettingsStore.getState().connectivityResults[connectivityKey('llm', deepseek.id)]?.is_mock,
+    ).toBe(true);
+    expect(
+      isAnyMockActive(
+        useSettingsStore.getState().settings,
+        useSettingsStore.getState().connectivityResults,
+      ),
+    ).toBe(true);
+
+    // Render SettingsPage and confirm prominent MockModeBadge is displayed
+    render(<SettingsPage />);
+    const badges = screen.getAllByTestId('mock-mode-badge');
+    expect(badges.length).toBeGreaterThan(0);
+    expect(screen.getAllByText('模拟模式（非真实云端）').length).toBeGreaterThan(0);
+  });
+});
