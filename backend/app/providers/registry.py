@@ -82,12 +82,13 @@ class ProviderRegistry:
     ) -> EmbeddingProvider:
         embed_cfg = settings.get("embedding", {})
         provider_name = str(embed_cfg.get("provider", "mock")).strip().lower()
+        model_name = str(embed_cfg.get("model", "")).strip()
         if provider_name == "mock":
-            return MockEmbeddingProvider()
+            return MockEmbeddingProvider(model=model_name or "mock-embed")
         return OpenAICompatEmbeddingProvider(
             provider=provider_name,
             base_url=str(embed_cfg.get("base_url", "")),
-            model=str(embed_cfg.get("model", "")),
+            model=model_name,
             api_key=secrets.get_embedding_key(),
             transport=self._http_transport,
         )

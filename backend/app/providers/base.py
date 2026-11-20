@@ -21,6 +21,17 @@ class ConnectivityResult:
     is_mock: bool
 
 
+@dataclass(frozen=True)
+class EmbeddingBatchResult:
+    """Batch text embedding result (Contract 02 Section 2.3)."""
+
+    vectors: list[list[float]]
+    dim: int
+    provider: str
+    model: str
+    is_mock: bool
+
+
 class ConnectivityTestable(ABC):
     """Common interface for providers supporting M1 connectivity tests."""
 
@@ -43,7 +54,26 @@ class LLMProvider(ConnectivityTestable, ABC):
 
 
 class EmbeddingProvider(ConnectivityTestable, ABC):
-    """Text embedding provider abstraction (real indexing implemented in M2)."""
+    """Text embedding provider abstraction (M2 indexing & hybrid search)."""
+
+    @property
+    @abstractmethod
+    def model_name(self) -> str:
+        """Configured embedding model identifier."""
+
+    @property
+    @abstractmethod
+    def is_mock(self) -> bool:
+        """Whether this embedding provider is simulated."""
+
+    @abstractmethod
+    async def embed_texts(
+        self,
+        texts: list[str],
+        *,
+        timeout_ms: int = 30000,
+    ) -> EmbeddingBatchResult:
+        """Embed a batch of texts into dense float vectors."""
 
 
 class AudioCaptureProvider(ABC):

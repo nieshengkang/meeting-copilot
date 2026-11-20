@@ -181,3 +181,136 @@ class WSOutgoingFrame(BaseModel):
     ts_ms: int
     seq: int
     payload: dict[str, Any]
+
+
+# ---------------------------------------------------------------------------
+# M2 Knowledge Base Schemas (Contract 02 Section 4)
+# ---------------------------------------------------------------------------
+
+
+class ActiveEmbeddingResponse(BaseModel):
+    provider: str
+    model: str
+    is_mock: bool
+
+
+class KBSummaryResponse(BaseModel):
+    id: str
+    name: str
+    description: str
+    enabled: bool
+    doc_count: int = Field(ge=0)
+    chunk_count: int = Field(ge=0)
+    embedding_provider: str
+    embedding_model: str
+    embedding_dim: int = Field(ge=0)
+    needs_reindex: bool
+    created_at: str
+    updated_at: str
+
+
+class KBListResponse(BaseModel):
+    items: list[KBSummaryResponse]
+    active_embedding: ActiveEmbeddingResponse
+
+
+class KBCreateRequest(_IgnoreExtraModel):
+    name: str = Field(min_length=1, max_length=100)
+    description: str = Field(default="", max_length=500)
+
+
+class KBUpdateRequest(_IgnoreExtraModel):
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    description: str | None = Field(default=None, max_length=500)
+    enabled: bool | None = None
+
+
+class KBDeleteResponse(BaseModel):
+    deleted: bool = True
+    kb_id: str
+
+
+class KBReindexResponse(BaseModel):
+    kb_id: str
+    reindexed_docs: int = Field(ge=0)
+    reindexed_chunks: int = Field(ge=0)
+    embedding_dim: int = Field(ge=0)
+    is_mock: bool
+
+
+class KBDocumentResponse(BaseModel):
+    id: str
+    kb_id: str
+    filename: str
+    version: str
+    file_ext: str
+    file_size: int = Field(ge=0)
+    status: Literal["processing", "ready", "failed"]
+    error_message: str
+    chunk_count: int = Field(ge=0)
+    enabled: bool
+    created_at: str
+    updated_at: str
+
+
+class KBDocumentUploadResponse(KBDocumentResponse):
+    is_mock: bool
+
+
+class KBDocumentListResponse(BaseModel):
+    items: list[KBDocumentResponse]
+
+
+class KBChunkResponse(BaseModel):
+    id: str
+    chunk_index: int = Field(ge=0)
+    heading_path: str
+    content: str
+    char_count: int = Field(ge=0)
+
+
+class KBDocumentPreviewResponse(BaseModel):
+    document: KBDocumentResponse
+    content_md: str
+    chunks: list[KBChunkResponse]
+
+
+class KBDocumentUpdateRequest(_IgnoreExtraModel):
+    enabled: bool | None = None
+    version: str | None = Field(default=None, max_length=64)
+
+
+class KBDocumentDeleteResponse(BaseModel):
+    deleted: bool = True
+    doc_id: str
+
+
+class KBSearchRequest(_IgnoreExtraModel):
+    query: str = Field(min_length=1)
+    kb_ids: list[str] | None = None
+    top_k: int = Field(default=5, ge=1, le=20)
+    meeting_topic: str | None = None
+    terms: list[str] | None = None
+
+
+class KBSearchHitResponse(BaseModel):
+    chunk_id: str
+    doc_id: str
+    kb_id: str
+    doc_name: str
+    version: str
+    heading_path: str
+    content: str
+    score: float
+    vector_score: float
+    bm25_score: float
+
+
+class KBSearchResponse(BaseModel):
+    query: str
+    effective_query: str
+    latency_ms: int = Field(ge=0)
+    is_mock: bool
+    embedding_provider: str
+    embedding_model: str
+    hits: list[KBSearchHitResponse]
