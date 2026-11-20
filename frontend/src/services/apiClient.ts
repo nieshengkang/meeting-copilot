@@ -4,7 +4,22 @@ import type {
   AppSettings,
   ConnectivityTestRequest,
   ConnectivityTestResponse,
+  CreateKnowledgeBaseRequest,
+  DeleteKbDocumentResponse,
+  DeleteKnowledgeBaseResponse,
   HealthResponse,
+  KbDocumentListResponse,
+  KbDocumentPreviewResponse,
+  KbDocumentSummary,
+  KbDocumentUploadResponse,
+  KbSearchRequest,
+  KbSearchResponse,
+  KnowledgeBaseListResponse,
+  KnowledgeBaseSummary,
+  ReindexKnowledgeBaseResponse,
+  UpdateKbDocumentRequest,
+  UpdateKnowledgeBaseRequest,
+  UploadConflictPolicy,
 } from '../types/contract';
 
 export type FetchImpl = typeof fetch;
@@ -43,9 +58,15 @@ async function parseErrorResponse(response: Response): Promise<ApiClientError> {
   let code: ApiErrorCode | string =
     response.status === 401
       ? 'UNAUTHORIZED'
-      : response.status === 422
-        ? 'VALIDATION_ERROR'
-        : 'INTERNAL_ERROR';
+      : response.status === 404
+        ? 'NOT_FOUND'
+        : response.status === 409
+          ? 'CONFLICT'
+          : response.status === 413
+            ? 'FILE_TOO_LARGE'
+            : response.status === 422
+              ? 'VALIDATION_ERROR'
+              : 'INTERNAL_ERROR';
   let message = fallbackMessage;
   let details: Record<string, unknown> | undefined;
 
@@ -120,10 +141,175 @@ export class LocalCoreApiClient {
     });
   }
 
+  // --------------------------------------------------------------------------
+  // Contract 02 — Knowledge Base Management (§4.1)
+  // --------------------------------------------------------------------------
+
+  async listKnowledgeBases(): Promise<KnowledgeBaseListResponse> {
+    return this.request<KnowledgeBaseListResponse>('/api/v1/kbs', {
+      method: 'GET',
+      requiresAuth: true,
+    });
+  }
+
+  async createKnowledgeBase(
+    payload: CreateKnowledgeBaseRequest,
+  ): Promise<KnowledgeBaseSummary> {
+    return this.request<KnowledgeBaseSummary>('/api/v1/kbs', {
+      method: 'POST',
+      requiresAuth: true,
+      body: {
+        name: payload.name,
+        description: payload.description ?? '',
+      },
+    });
+  }
+
+  async updateKnowledgeBase(
+    kbId: string,
+    payload: UpdateKnowledgeBaseRequest,
+  ): Promise<KnowledgeBaseSummary> {
+    return this.request<KnowledgeBaseSummary>(
+      `/api/v1/kbs/${encodeURIComponent(kbId)}`,
+      {
+        method: 'PATCH',
+        requiresAuth: true,
+        body: payload,
+      },
+    );
+  }
+
+  async deleteKnowledgeBase(kbId: string): Promise<DeleteKnowledgeBaseResponse> {
+    return this.request<DeleteKnowledgeBaseResponse>(
+      `/api/v1/kbs/${encodeURIComponent(kbId)}`,
+      {
+        method: 'DELETE',
+        requiresAuth: true,
+      },
+    );
+  }
+
+  async reindexKnowledgeBase(kbId: string): Promise<ReindexKnowledgeBaseResponse> {
+    return this.request<ReindexKnowledgeBaseResponse>(
+      `/api/v1/kbs/${encodeURIComponent(kbId)}/reindex`,
+      {
+        method: 'POST',
+        requiresAuth: true,
+      },
+    );
+  }
+
+  // --------------------------------------------------------------------------
+  // Contract 02 — Document Upload & Management (§4.2)
+  // --------------------------------------------------------------------------
+
+  async listKbDocuments(kbId: string): Promise<KbDocumentSummary[]> {
+    const raw = await this.request<KbDocumentListResponse | KbDocumentSummary[]>(
+      `/api/v1/kbs/${encodeURIComponent(kbId)}/documents`,
+      {
+        method: 'GET',
+        requiresAuth: true,
+      },
+    );
+    if (Array.isArray(raw)) {
+      return raw;
+    }
+    return Array.isArray(raw.items) ? raw.items : [];
+  }
+
+  async uploadKbDocument(
+    kbId: string,
+    file: File,
+    conflictPolicy: UploadConflictPolicy = 'ask',
+  ): Promise<KbDocumentUploadResponse> {
+    const formData = new FormData();
+    formData.append('file', file, file.name);
+    formData.append('conflict_policy', conflictPolicy);
+
+    return this.request<KbDocumentUploadResponse>(
+      `/api/v1/kbs/${encodeURIComponent(kbId)}/documents/upload`,
+      {
+        method: 'POST',
+        requiresAuth: true,
+        body: formData,
+      },
+    );
+  }
+
+  async getKbDocumentPreview(docId: string): Promise<KbDocumentPreviewResponse> {
+    return this.request<KbDocumentPreviewResponse>(
+      `/api/v1/documents/${encodeURIComponent(docId)}`,
+      {
+        method: 'GET',
+        requiresAuth: true,
+      },
+    );
+  }
+
+  async updateKbDocument(
+    docId: string,
+    payload: UpdateKbDocumentRequest,
+  ): Promise<KbDocumentSummary> {
+    return this.request<KbDocumentSummary>(
+      `/api/v1/documents/${encodeURIComponent(docId)}`,
+      {
+        method: 'PATCH',
+        requiresAuth: true,
+        body: payload,
+      },
+    );
+  }
+
+  async reparseKbDocument(docId: string): Promise<KbDocumentSummary> {
+    return this.request<KbDocumentSummary>(
+      `/api/v1/documents/${encodeURIComponent(docId)}/reparse`,
+      {
+        method: 'POST',
+        requiresAuth: true,
+      },
+    );
+  }
+
+  async deleteKbDocument(docId: string): Promise<DeleteKbDocumentResponse> {
+    return this.request<DeleteKbDocumentResponse>(
+      `/api/v1/documents/${encodeURIComponent(docId)}`,
+      {
+        method: 'DELETE',
+        requiresAuth: true,
+      },
+    );
+  }
+
+  // --------------------------------------------------------------------------
+  // Contract 02 — Hybrid Search (§4.3)
+  // --------------------------------------------------------------------------
+
+  async searchKnowledgeBase(payload: KbSearchRequest): Promise<KbSearchResponse> {
+    const body: KbSearchRequest = {
+      query: payload.query,
+      top_k: payload.top_k ?? 5,
+    };
+    if (payload.kb_ids && payload.kb_ids.length > 0) {
+      body.kb_ids = payload.kb_ids;
+    }
+    if (payload.meeting_topic && payload.meeting_topic.trim().length > 0) {
+      body.meeting_topic = payload.meeting_topic.trim();
+    }
+    if (payload.terms && payload.terms.length > 0) {
+      body.terms = payload.terms;
+    }
+
+    return this.request<KbSearchResponse>('/api/v1/kb/search', {
+      method: 'POST',
+      requiresAuth: true,
+      body,
+    });
+  }
+
   private async request<T>(
     endpoint: string,
     options: {
-      method: 'GET' | 'PUT' | 'POST';
+      method: 'GET' | 'PUT' | 'POST' | 'PATCH' | 'DELETE';
       requiresAuth: boolean;
       body?: unknown;
     },
@@ -136,8 +322,16 @@ export class LocalCoreApiClient {
       headers['X-MC-Token'] = this.token;
     }
 
-    if (options.body !== undefined) {
+    const isFormData =
+      typeof FormData !== 'undefined' && options.body instanceof FormData;
+
+    let requestBody: BodyInit | undefined;
+    if (isFormData) {
+      // Leave Content-Type unset so fetch automatically sets multipart/form-data with boundary
+      requestBody = options.body as FormData;
+    } else if (options.body !== undefined) {
       headers['Content-Type'] = 'application/json';
+      requestBody = JSON.stringify(options.body);
     }
 
     let response: Response;
@@ -145,7 +339,7 @@ export class LocalCoreApiClient {
       response = await this.fetchFn(`${this.baseUrl}${endpoint}`, {
         method: options.method,
         headers,
-        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+        body: requestBody,
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
