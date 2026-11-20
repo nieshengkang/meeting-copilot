@@ -13,6 +13,7 @@ from contextlib import asynccontextmanager
 import httpx
 import uvicorn
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from app import APP_VERSION
 from app.api.routes_connectivity import router as connectivity_router
@@ -97,6 +98,15 @@ def create_app(
     app.state.session_state = session_state
     app.state.ws_manager = ws_manager
     app.state.started_at = time.monotonic()
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["null"],
+        allow_origin_regex=r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$",
+        allow_credentials=False,
+        allow_methods=["GET", "PUT", "POST", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "X-MC-Token", "Accept"],
+    )
 
     register_exception_handlers(app)
     app.include_router(health_router)

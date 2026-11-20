@@ -197,6 +197,12 @@ def test_settings_validation_errors_return_422(
     assert body["error"]["code"] == "VALIDATION_ERROR"
     assert isinstance(body["error"]["details"]["errors"], list)
 
+    bad_verbosity = default_settings_dict()
+    bad_verbosity["explain"]["verbosity"] = "brief"
+    resp2 = client.put("/api/v1/settings", headers=auth_headers, json=bad_verbosity)
+    assert resp2.status_code == 422
+    assert resp2.json()["error"]["code"] == "VALIDATION_ERROR"
+
 
 def test_settings_repository_rejects_secret_keys_directly(tmp_path: Path) -> None:
     db = Database(tmp_path / "repo-guard.db")

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 import sys
+import traceback
 from collections.abc import Callable, Iterable
 from typing import Any
 
@@ -107,8 +108,19 @@ class SecretRedactingFilter(logging.Filter):
             if record.args is not None:
                 record.args = self.redact_value(record.args, secrets)
 
-        if record.exc_text:
+        if (
+            isinstance(record.exc_info, tuple)
+            and len(record.exc_info) == 3
+            and record.exc_info[0] is not None
+        ):
+            formatted_exc = "".join(traceback.format_exception(*record.exc_info))
+            record.exc_text = redact_text(formatted_exc, secrets).rstrip("\n")
+            record.exc_info = None
+        elif record.exc_text:
             record.exc_text = redact_text(record.exc_text, secrets)
+
+        if record.stack_info:
+            record.stack_info = redact_text(record.stack_info, secrets)
 
         return True
 

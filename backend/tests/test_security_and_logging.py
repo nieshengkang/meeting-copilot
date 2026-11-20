@@ -110,6 +110,74 @@ def test_redact_text_handles_json_secrets() -> None:
     assert '"ok": true' in redacted
 
 
+def test_log_redacting_filter_masks_exception_traceback() -> None:
+    runtime_secret = "raw-runtime-secret-value-98765"
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(logging.Formatter("%(levelname)s %(message)s"))
+    handler.addFilter(SecretRedactingFilter(secret_values_provider=lambda: [runtime_secret]))
+
+    test_logger = logging.getLogger("mc.test.redaction.exc")
+    test_logger.handlers.clear()
+    test_logger.propagate = False
+    test_logger.setLevel(logging.DEBUG)
+    test_logger.addHandler(handler)
+
+    try:
+        raise RuntimeError(
+            f"boom sk-secret-999999 ?token=tok-xyz leaked={runtime_secret}"
+        )
+    except RuntimeError:
+        test_logger.exception("Request failed during probe")
+
+    output = stream.getvalue()
+    assert "RuntimeError:" in output
+    assert "***" in output
+    assert "sk-secret-999999" not in output
+    assert "tok-xyz" not in output
+    assert runtime_secret not in output
+
+
+@pytest.mark.parametrize(
+    "origin",
+    ["null", "http://127.0.0.1:5173", "http://localhost:5173"],
+)
+def test_cors_preflight_allows_local_origins(client: TestClient, origin: str) -> None:
+    resp = client.options(
+        "/api/v1/settings",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "PUT",
+            "Access-Control-Request-Headers": "Content-Type, X-MC-Token",
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.headers.get("access-control-allow-origin") == origin
+    allowed_headers = (resp.headers.get("access-control-allow-headers") or "").lower()
+    assert "x-mc-token" in allowed_headers
+    assert "content-type" in allowed_headers
+    assert resp.headers.get("access-control-allow-credentials") != "true"
+
+
+def test_cors_rejects_external_origin(client: TestClient) -> None:
+    evil_origin = "https://evil.example.com"
+    preflight = client.options(
+        "/api/v1/settings",
+        headers={
+            "Origin": evil_origin,
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "X-MC-Token",
+        },
+    )
+    assert preflight.status_code == 400
+    assert preflight.headers.get("access-control-allow-origin") != evil_origin
+    assert "access-control-allow-origin" not in preflight.headers
+
+    health_resp = client.get("/api/v1/health", headers={"Origin": evil_origin})
+    assert health_resp.status_code == 200
+    assert health_resp.headers.get("access-control-allow-origin") is None
+
+
 def test_architecture_import_boundaries() -> None:
     app_root = Path(__file__).resolve().parents[1] / "app"
 

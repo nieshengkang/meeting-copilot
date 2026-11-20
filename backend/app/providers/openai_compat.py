@@ -52,22 +52,29 @@ async def _probe_openai_compat(
             status_code=400,
             message=f"{label} model is not configured",
         )
-    if not api_key or not api_key.strip():
+
+    is_ollama = provider.strip().lower() == "ollama"
+    cleaned_key = (api_key or "").strip()
+    if not is_ollama and not cleaned_key:
         raise AppError(
             code=ErrorCode.PROVIDER_NOT_CONFIGURED,
             status_code=400,
             message=f"{label} API key is not configured in runtime memory",
         )
 
+    parsed_url = urlparse(normalized_url)
+    is_loopback = (parsed_url.hostname or "").lower() in {"127.0.0.1", "localhost"}
+
     probe_url = f"{normalized_url}/models"
     timeout_sec = max(0.1, timeout_ms / 1000.0)
-    headers = {"Authorization": f"Bearer {api_key.strip()}"}
+    headers = {"Authorization": f"Bearer {cleaned_key}"} if cleaned_key else {}
 
     start = time.perf_counter()
     try:
         async with httpx.AsyncClient(
             timeout=httpx.Timeout(timeout_sec),
             transport=transport,
+            trust_env=not is_loopback,
         ) as client:
             response = await client.get(probe_url, headers=headers)
     except httpx.TimeoutException as exc:

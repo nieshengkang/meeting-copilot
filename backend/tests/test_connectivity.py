@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
 
 import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.providers.openai_compat import OpenAICompatLLMProvider
 from app.storage.settings_repo import default_settings_dict
 
 
@@ -240,3 +243,106 @@ def test_connectivity_validation_error_422(
     )
     assert resp.status_code == 422
     assert resp.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_ollama_provider_allows_empty_api_key_without_authorization_header(
+    app_factory: Callable[..., FastAPI],
+    auth_headers: dict[str, str],
+) -> None:
+    captured_headers: list[dict[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured_headers.append(dict(request.headers))
+        return httpx.Response(200, json={"data": [{"id": "qwen2.5:7b"}]})
+
+    app = app_factory(http_transport=httpx.MockTransport(handler))
+    with TestClient(app) as client:
+        settings = default_settings_dict()
+        settings["llm"]["profiles"].append(
+            {
+                "id": "local-ollama",
+                "name": "Local Ollama",
+                "provider": "ollama",
+                "base_url": "http://127.0.0.1:11434/v1",
+                "model": "qwen2.5:7b",
+            }
+        )
+        settings["llm"]["primary_profile_id"] = "local-ollama"
+        settings["embedding"] = {
+            "provider": "ollama",
+            "base_url": "http://localhost:11434/v1",
+            "model": "nomic-embed-text",
+        }
+        assert client.put("/api/v1/settings", headers=auth_headers, json=settings).status_code == 200
+
+        # No runtime secrets synced at all: Ollama must still succeed without Authorization header
+        llm_resp = client.post(
+            "/api/v1/connectivity/test",
+            headers=auth_headers,
+            json={"target": "llm", "profile_id": "local-ollama", "timeout_ms": 3000},
+        )
+        assert llm_resp.status_code == 200
+        assert llm_resp.json()["ok"] is True
+        assert llm_resp.json()["is_mock"] is False
+        assert llm_resp.json()["provider"] == "ollama"
+
+        embed_resp = client.post(
+            "/api/v1/connectivity/test",
+            headers=auth_headers,
+            json={"target": "embedding", "timeout_ms": 3000},
+        )
+        assert embed_resp.status_code == 200
+        assert embed_resp.json()["ok"] is True
+        assert embed_resp.json()["is_mock"] is False
+        assert embed_resp.json()["provider"] == "ollama"
+
+    assert len(captured_headers) == 2
+    for hdrs in captured_headers:
+        assert "authorization" not in {k.lower() for k in hdrs}
+
+
+def test_loopback_provider_bypasses_env_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+
+    seen_auth: list[str | None] = []
+
+    class _Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            seen_auth.append(self.headers.get("Authorization"))
+            body = b'{"data":[{"id":"qwen2.5:7b"}]}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    port = server.server_address[1]
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+
+    # Poison proxy env vars: if trust_env were True, loopback requests would fail via dead proxy
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:1")
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    monkeypatch.delenv("no_proxy", raising=False)
+
+    try:
+        provider = OpenAICompatLLMProvider(
+            provider="ollama",
+            base_url=f"http://127.0.0.1:{port}/v1",
+            model="qwen2.5:7b",
+            api_key=None,
+        )
+        result = asyncio.run(provider.test_connectivity(timeout_ms=3000))
+        assert result.ok is True
+        assert result.is_mock is False
+        assert result.provider == "ollama"
+        assert seen_auth == [None]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
