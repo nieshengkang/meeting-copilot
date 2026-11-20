@@ -1,0 +1,175 @@
+# 03 — Realtime Audio & ASR Contract v0.1（M3 实时双路音频、转写与模拟回放契约）
+
+- **状态**：Draft（随 Wave 3 规划 PR 批准生效）
+- **适用阶段**：Wave 3（M3 实时链路：双路音频采集与重采样、腾讯云实时 ASR / Mock 回放、实时转写事件流与持久化、音频文件模拟会议）
+- **权威依据**：[01-SSOT-Meeting-Copilot-v1.0.md](../00-ssot/01-SSOT-Meeting-Copilot-v1.0.md)、[01-PRD-Meeting-Copilot-v1.0.md §5.1~5.3 & §7.1](../01-prd/01-PRD-Meeting-Copilot-v1.0.md)、[01-Local-Core-Contract-v0.1.md](01-Local-Core-Contract-v0.1.md)
+
+---
+
+## 1. 向后兼容的增量设置扩展（对 Contract 01 §3.2 增补）
+
+腾讯云实时语音识别 WebSocket v2 地址为 `wss://asr.cloud.tencent.com/asr/v2/{appid}`，因此 `settings.asr` 新增**非敏感**可选字段 `app_id`（默认空字符串 `""`，完全向后兼容 M1 设置校验与旧数据）：
+
+```json
+"asr": {
+  "provider": "mock | tencent",
+  "app_id": "",
+  "engine": "16k_zh | 16k_zh_large",
+  "hotwords_enabled": false,
+  "has_credentials": false
+}
+```
+
+> 安全红线不变：`SecretId` / `SecretKey` 依然仅由 Electron `safeStorage` 加密存储，通过 `PUT /api/v1/runtime/secrets` 同步到 Python 内存，严禁出现在 `settings` 持久化或日志中。
+
+---
+
+## 2. 音频与实时 ASR 核心业务规则
+
+1. **双路采集与 PCM 规范**：
+   - `loopback`（Windows WASAPI Loopback 默认/指定输出设备）→ 说话人默认「他人」（`spk_other`，固定色 `#2563eb`）；
+   - `mic`（默认/指定麦克风）→ 说话人默认「我」（`spk_self`，固定色 `#059669`）；`audio.mic_enabled == false` 时不建立 `mic` 采集与 ASR 会话；
+   - 任意采样率/声道数的原始音频（如 48kHz 立体声）统一经 `soxr` + `numpy` 重采样并混音为 **`16kHz / 16bit signed little-endian / 单声道 PCM`**，按 **`40ms`**（640 samples = 1280 bytes）固定帧长切分推送；
+   - 每帧计算归一化 RMS 音量 `0.0 ~ 1.0` 节流推送到 `status.audio_levels`（约 5~10Hz，避免 WS 洪泛）。
+2. **双路独立会话与断线缓冲**：
+   - `loopback` 与 `mic` 各自独立建立 `ASRSession`，互不阻塞；
+   - ASR WebSocket 异常断线时触发自动重连（指数退避），重连期间新产生的 40ms PCM 帧写入每通道独立有界环形缓冲（上限 **30 秒 = 750 帧 ≈ 960KB**），重连成功后按序补发，超出上限丢弃最旧帧并计数告警。
+3. **设备容错与 60 秒静音提醒**：
+   - 采集设备被占用或拔出时自动重试最多 `3` 次；均失败则暂停该通道并通过 WS 推送 `error` 事件（`code: "AUDIO_DEVICE_UNAVAILABLE"`）与 `status` 更新；
+   - 监听状态（`state == "listening"`）下若 `loopback` 连续 `60` 秒 RMS 低于静音阈值（默认 `< 0.005`，支持测试注入缩短阈值），推送 `status.silence_warning = true`（声音恢复后自动归 `false`）。
+4. **回声文本去重**：
+   - 若 `loopback` 产生的 `transcript.final` 与最近 `3000ms` 内 `mic` 通道的 `transcript.final` 规范化文本高度相似（字符相似度 ≥ `0.80` 或完全包含），丢弃该条 `loopback` 重复结果，以 `mic`（「我」）为准。
+5. **隐私与默认不落音频铁律**：
+   - 监听过程中**默认不保存任何原始音频文件**；
+   - 模拟回放上传的临时音频文件在解析完 PCM 帧后即删除（绝不长期留盘）。
+6. **高风险能力开关（Fail-Closed）**：
+   - 真实 Windows WASAPI 硬件采集与真实腾讯云外网推流受后端配置与 `provider` 选择控制：当 `asr.provider == "mock"` 或处于非 Windows / 无硬件环境时，绝不静默伪装真实声卡/云端，必须明确标注 `is_mock: true`。
+
+---
+
+## 3. SQLite 持久化模型（Schema v3，`backend/app/storage/` 唯一管理）
+
+- `meetings`：`id`, `title`, `kb_ids_json`, `status` (`active|paused|ended`), `source_mode` (`live|replay|mock`), `started_at`, `ended_at`, `duration_s`, `created_at`
+- `speakers`：`id`, `name`, `role` (`self|other`), `color`, `created_at`, `updated_at`（初始化自动写入 `spk_self`「我」与 `spk_other`「他人」）
+- `utterances`：`id`, `meeting_id`, `speaker_id`, `channel` (`loopback|mic`), `text`, `start_ms`, `end_ms`, `created_at`
+
+---
+
+## 4. REST 接口清单（全部需 `X-MC-Token` 鉴权）
+
+### 4.1 音频设备枚举
+- `GET /api/v1/audio/devices`
+- Response `200`:
+```json
+{
+  "outputs": [
+    { "id": "default", "name": "跟随系统默认输出设备", "is_default": true, "is_loopback": true, "sample_rate": 48000, "channels": 2 }
+  ],
+  "inputs": [
+    { "id": "default", "name": "跟随系统默认麦克风", "is_default": true, "is_loopback": false, "sample_rate": 48000, "channels": 1 }
+  ],
+  "backend": "wasapi | mock",
+  "is_mock": false
+}
+```
+> Linux CI 或未检测到真实 WASAPI 设备时，明确返回 `backend: "mock", is_mock: true` 及占位默认项，不崩溃、不伪装真机设备。
+
+### 4.2 当前/历史会议与转写查询
+- `GET /api/v1/meetings/current` — 返回当前进行中（或最近一场）会议摘要（无则返回 `{ "meeting": null }`）
+- `GET /api/v1/meetings/{meeting_id}/utterances` — 返回该场会议按 `start_ms` 升序排列的全部已持久化 `transcript.final` 列表（含 `utterance_id, meeting_id, speaker_id, speaker_name, speaker_color, channel, text, start_ms, end_ms`）
+- `PATCH /api/v1/speakers/{speaker_id}` — 改名（Request: `{ "name": "产品-张三" }`）→ Response `200`
+
+### 4.3 音频文件 / 剧本模拟会议（PRD §4 调试 P1 & §12 M3）
+- `POST /api/v1/meetings/replay`（`multipart/form-data`）
+  - 表单字段：
+    - `file`：本地 `.wav`（PCM WAV，≤ 50MB）或 `.json` 模拟转写剧本（用于零费用全链演示与自动化测试）；
+    - `meeting_title`：可选会议主题（默认文件名）；
+    - `channel`：默认 `loopback`（若 `.json` 剧本内自带 `channel`，以条目为准）；
+    - `speed`：回放倍率，默认 `1.0`（范围 `0.5 ~ 20.0`，自动化测试可传 `20.0` 加速执行）。
+  - 行为：
+    - 上传 `.wav` 时：真实经 `soxr` 重采样为 `16kHz / 16bit / mono PCM` 并切分 40ms 帧流式送入当前 `ASRProvider`（`mock` 或 `tencent`）与音量计量管道；
+    - 上传 `.json` 剧本时：按条目构造对应时长的合成测试波形帧（保证音量条真实跳动）并经同一管道推送 `partial` / `final` 事件；
+    - 立即返回 `202 Accepted`：`{ "meeting_id": "mtg_xxx", "source_mode": "replay", "is_mock": true, "frame_count": 50, "duration_ms": 2000 }`，随后通过 `/ws/events` 实时流式推送 `status`、`transcript.partial`、`transcript.final`。
+
+### 4.4 M3 新增标准错误码
+| Code | HTTP Status | 含义 |
+|---|---|---|
+| `MEETING_NOT_FOUND` | 404 | 会议不存在 |
+| `SPEAKER_NOT_FOUND` | 404 | 说话人不存在 |
+| `MEETING_ALREADY_ACTIVE` | 409 | 已有正在进行的监听或回放会话 |
+| `AUDIO_DEVICE_UNAVAILABLE` | 503 | 音频采集设备不可用或重试 3 次均失败 |
+| `UNSUPPORTED_AUDIO_FORMAT` | 400 | 不支持的模拟音频格式（仅支持 PCM `.wav` 或 `.json` 剧本） |
+
+---
+
+## 5. WebSocket 事件协议扩展（`/ws/events`，复用 Contract 01 信封）
+
+### 5.1 `status` 事件增量字段（完全向后兼容 M1）
+```json
+{
+  "type": "status",
+  "ts_ms": 1763620000000,
+  "seq": 2,
+  "payload": {
+    "state": "listening",
+    "backend_ready": true,
+    "ws_connected": true,
+    "meeting_id": "mtg_xxx",
+    "meeting_title": "会员积分 V3 评审",
+    "elapsed_ms": 12400,
+    "source_mode": "live | replay | mock",
+    "is_mock": true,
+    "mic_enabled": true,
+    "silence_warning": false,
+    "audio_levels": { "loopback": 0.42, "mic": 0.05 },
+    "asr_status": { "loopback": "connected", "mic": "connected" },
+    "error": null
+  }
+}
+```
+
+### 5.2 `transcript.partial`（BE → FE，灰色可变中间结果）
+```json
+{
+  "type": "transcript.partial",
+  "ts_ms": 1763620001200,
+  "seq": 3,
+  "payload": {
+    "meeting_id": "mtg_xxx",
+    "channel": "loopback",
+    "speaker_id": "spk_other",
+    "speaker_name": "他人",
+    "speaker_color": "#2563eb",
+    "text": "这次积分过期改成滚动",
+    "start_ms": 1200,
+    "is_mock": true
+  }
+}
+```
+
+### 5.3 `transcript.final`（BE → FE，黑色固定最终结果并已持久化至 SQLite）
+```json
+{
+  "type": "transcript.final",
+  "ts_ms": 1763620002500,
+  "seq": 4,
+  "payload": {
+    "utterance_id": "utt_xxx",
+    "meeting_id": "mtg_xxx",
+    "channel": "loopback",
+    "speaker_id": "spk_other",
+    "speaker_name": "他人",
+    "speaker_color": "#2563eb",
+    "text": "这次积分过期改成滚动12个月，和V2的自然年清零不一样。",
+    "start_ms": 1200,
+    "end_ms": 2500,
+    "is_mock": true
+  }
+}
+```
+
+### 5.4 `control`（FE → BE，沿用并扩展）
+- `action: "start"`：可携带 `meeting_title`、`kb_ids`、`mic_enabled`、`source_mode`（默认按设置走真实 WASAPI 或 Mock）；创建 `meetings` 记录并启动双路采集/ASR 管道；
+- `action: "pause"` / `"resume"`：暂停/恢复音频推流（保留当前 `meeting_id`）；
+- `action: "stop"`：优雅结束两路采集与 ASR 会话，落库 `ended_at` 与 `duration_s`，推送 `state: "idle"`；
+- `action: "toggle_mic"`：运行中动态开关麦克风通道（`payload.mic_enabled: bool`）。
