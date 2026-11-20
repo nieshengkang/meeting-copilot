@@ -59,9 +59,9 @@ async function parseErrorResponse(response: Response): Promise<ApiClientError> {
     response.status === 401
       ? 'UNAUTHORIZED'
       : response.status === 404
-        ? 'KB_NOT_FOUND'
+        ? 'NOT_FOUND'
         : response.status === 409
-          ? 'DOC_CONFLICT'
+          ? 'CONFLICT'
           : response.status === 413
             ? 'FILE_TOO_LARGE'
             : response.status === 422

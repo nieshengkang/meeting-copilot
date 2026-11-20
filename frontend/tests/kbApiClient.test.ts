@@ -355,4 +355,23 @@ describe('LocalCoreApiClient — Contract 02 (Knowledge Base & Hybrid Search)', 
       terms: ['滚动12个月'],
     });
   });
+
+  it('falls back to generic NOT_FOUND and CONFLICT codes for non-JSON 404/409 responses', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('Not Found', { status: 404 }))
+      .mockResolvedValueOnce(new Response('Conflict', { status: 409 }));
+
+    const client = new LocalCoreApiClient({ baseUrl, token, fetchFn: fetchMock });
+
+    await expect(client.getKbDocumentPreview('doc_missing')).rejects.toMatchObject({
+      status: 404,
+      code: 'NOT_FOUND',
+    });
+
+    await expect(client.reindexKnowledgeBase('default')).rejects.toMatchObject({
+      status: 409,
+      code: 'CONFLICT',
+    });
+  });
 });

@@ -269,4 +269,79 @@ describe('kbStore — state management, conflict resolution, reindex & search', 
     expect(useKbStore.getState().preview.highlightChunkId).toBe('chk_target');
     expect(useKbStore.getState().preview.data?.chunks[0].id).toBe('chk_target');
   });
+
+  it('enforces single-flight upload queue so concurrent enqueue calls never re-enter or clobber activeConflict', async () => {
+    useKbStore.setState({
+      kbs: [makeKb({ doc_count: 1, chunk_count: 4 })],
+      selectedKbId: 'default',
+    });
+
+    let rejectFirstUpload!: (err: unknown) => void;
+    const firstUploadPromise = new Promise<KbDocumentUploadResponse>((_resolve, reject) => {
+      rejectFirstUpload = reject;
+    });
+
+    const uploadMock = vi
+      .fn()
+      // 1st file stays in-flight until manually rejected with 409
+      .mockReturnValueOnce(firstUploadPromise)
+      // Overwrite 1st file succeeds
+      .mockResolvedValueOnce(makeDoc({ id: 'doc_f1', filename: 'f1.md', chunk_count: 2 }))
+      // 2nd file (appended while 1st was in-flight) then hits 409
+      .mockRejectedValueOnce(
+        new ApiClientError('f2 同名冲突', 409, 'DOC_CONFLICT', {
+          existing_doc_id: 'doc_f2_old',
+        }),
+      )
+      // Keep new version for 2nd file succeeds
+      .mockResolvedValueOnce(
+        makeDoc({ id: 'doc_f2_v2', filename: 'f2 (2).md', chunk_count: 3 }),
+      );
+
+    const mockApi = {
+      uploadKbDocument: uploadMock,
+    } as unknown as LocalCoreApiClient;
+
+    const f1 = new File(['# F1'], 'f1.md');
+    const f2 = new File(['# F2'], 'f2.md');
+
+    // Start 1st batch (stays in-flight)
+    const batch1Promise = useKbStore
+      .getState()
+      .enqueueAndUploadFiles(mockApi, 'default', [f1]);
+
+    expect(useKbStore.getState().isProcessingQueue).toBe(true);
+    expect(uploadMock).toHaveBeenCalledTimes(1);
+
+    // User drags a 2nd file while 1st upload is still in-flight -> must NOT start a parallel upload
+    await useKbStore.getState().enqueueAndUploadFiles(mockApi, 'default', [f2]);
+    expect(uploadMock).toHaveBeenCalledTimes(1);
+    expect(useKbStore.getState().uploadQueue.find((q) => q.filename === 'f2.md')?.status).toBe(
+      'queued',
+    );
+
+    // Now 1st upload hits 409 DOC_CONFLICT -> activeConflict belongs strictly to f1, f2 still queued
+    rejectFirstUpload(
+      new ApiClientError('f1 同名冲突', 409, 'DOC_CONFLICT', {
+        existing_doc_id: 'doc_f1_old',
+      }),
+    );
+    await batch1Promise;
+
+    expect(useKbStore.getState().isProcessingQueue).toBe(false);
+    expect(useKbStore.getState().activeConflict?.filename).toBe('f1.md');
+    expect(useKbStore.getState().activeConflict?.existingDocId).toBe('doc_f1_old');
+    expect(uploadMock).toHaveBeenCalledTimes(1);
+
+    // Resolving f1 automatically drains f2 and surfaces f2's conflict cleanly
+    await useKbStore.getState().resolveUploadConflict(mockApi, 'overwrite');
+    expect(useKbStore.getState().activeConflict?.filename).toBe('f2.md');
+    expect(useKbStore.getState().activeConflict?.existingDocId).toBe('doc_f2_old');
+
+    // Resolving f2 finishes the entire queue
+    await useKbStore.getState().resolveUploadConflict(mockApi, 'keep_new_version');
+    expect(useKbStore.getState().activeConflict).toBeNull();
+    expect(useKbStore.getState().isProcessingQueue).toBe(false);
+    expect(uploadMock).toHaveBeenCalledTimes(4);
+  });
 });

@@ -8,15 +8,60 @@ interface MarkdownBlock {
   rows?: string[][];
 }
 
+function hasUnescapedPipe(line: string): boolean {
+  for (let i = 0; i < line.length; i += 1) {
+    if (line[i] === '\\' && line[i + 1] === '|') {
+      i += 1;
+      continue;
+    }
+    if (line[i] === '|') {
+      return true;
+    }
+  }
+  return false;
+}
+
 function splitTableRow(line: string): string[] {
-  const trimmed = line.trim();
-  const withoutOuterPipes = trimmed.replace(/^\|/, '').replace(/\|$/, '');
-  return withoutOuterPipes.split('|').map((cell) => cell.trim());
+  let s = line.trim();
+
+  // Strip leading unescaped pipe
+  if (s.startsWith('|')) {
+    s = s.slice(1);
+  }
+
+  // Strip trailing unescaped pipe (an even number of preceding backslashes means unescaped)
+  if (s.endsWith('|')) {
+    let backslashes = 0;
+    for (let j = s.length - 2; j >= 0 && s[j] === '\\'; j -= 1) {
+      backslashes += 1;
+    }
+    if (backslashes % 2 === 0) {
+      s = s.slice(0, -1);
+    }
+  }
+
+  const cells: string[] = [];
+  let current = '';
+  for (let i = 0; i < s.length; i += 1) {
+    if (s[i] === '\\' && s[i + 1] === '|') {
+      current += '|';
+      i += 1;
+      continue;
+    }
+    if (s[i] === '|') {
+      cells.push(current.trim());
+      current = '';
+      continue;
+    }
+    current += s[i];
+  }
+  cells.push(current.trim());
+  return cells;
 }
 
 function isTableSeparator(line: string): boolean {
   const trimmed = line.trim();
-  if (!trimmed.includes('|') || !trimmed.includes('-')) {
+  if (!hasUnescapedPipe(trimmed) || !trimmed.includes('-')) {
     return false;
   }
   const cells = splitTableRow(trimmed);
@@ -51,7 +96,7 @@ function parseMarkdownBlocks(content: string): MarkdownBlock[] {
 
     // Markdown table: header row + separator row
     if (
-      trimmed.includes('|') &&
+      hasUnescapedPipe(trimmed) &&
       i + 1 < rawLines.length &&
       isTableSeparator(rawLines[i + 1])
     ) {
@@ -60,7 +105,7 @@ function parseMarkdownBlocks(content: string): MarkdownBlock[] {
       i += 2;
       while (i < rawLines.length) {
         const rowLine = rawLines[i].trim();
-        if (!rowLine || !rowLine.includes('|')) {
+        if (!rowLine || !hasUnescapedPipe(rowLine)) {
           break;
         }
         rows.push(splitTableRow(rowLine));
@@ -101,7 +146,7 @@ function parseMarkdownBlocks(content: string): MarkdownBlock[] {
         /^(#{1,4})\s+/.test(curr) ||
         /^[-*+]\s+/.test(curr) ||
         /^\d+\.\s+/.test(curr) ||
-        (curr.includes('|') &&
+        (hasUnescapedPipe(curr) &&
           i + 1 < rawLines.length &&
           isTableSeparator(rawLines[i + 1]))
       ) {

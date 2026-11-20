@@ -201,6 +201,7 @@ export interface KbStoreState {
   docActionMap: Record<string, 'toggling' | 'reparsing' | 'deleting' | undefined>;
 
   uploadQueue: UploadQueueItem[];
+  isProcessingQueue: boolean;
   activeConflict: UploadConflictState | null;
 
   preview: PreviewDrawerState;
@@ -398,7 +399,7 @@ export const useKbStore = create<KbStoreState>((set, get) => {
     }
   };
 
-  const processRemainingQueue = async (apiClient: LocalCoreApiClient) => {
+  const drainUploadQueueLoop = async (apiClient: LocalCoreApiClient) => {
     while (true) {
       if (get().activeConflict !== null) {
         return;
@@ -415,6 +416,19 @@ export const useKbStore = create<KbStoreState>((set, get) => {
     }
   };
 
+  const processRemainingQueue = async (apiClient: LocalCoreApiClient) => {
+    // Single-flight re-entrancy guard: prevents parallel drain loops from overwriting activeConflict
+    if (get().isProcessingQueue || get().activeConflict !== null) {
+      return;
+    }
+    set({ isProcessingQueue: true });
+    try {
+      await drainUploadQueueLoop(apiClient);
+    } finally {
+      set({ isProcessingQueue: false });
+    }
+  };
+
   return {
     kbs: [],
     activeEmbedding: null,
@@ -427,6 +441,7 @@ export const useKbStore = create<KbStoreState>((set, get) => {
     docActionMap: {},
 
     uploadQueue: [],
+    isProcessingQueue: false,
     activeConflict: null,
 
     preview: createInitialPreviewState(),
@@ -446,6 +461,7 @@ export const useKbStore = create<KbStoreState>((set, get) => {
         loadingDocs: false,
         docActionMap: {},
         uploadQueue: [],
+        isProcessingQueue: false,
         activeConflict: null,
         preview: createInitialPreviewState(),
         search: createInitialSearchState(),
@@ -667,8 +683,8 @@ export const useKbStore = create<KbStoreState>((set, get) => {
 
       const firstInvalid = newItems.find((item) => item.status === 'failed');
       set((state) => ({
-        uploadQueue: [...newItems, ...state.uploadQueue],
-        error: firstInvalid?.error ?? null,
+        uploadQueue: [...state.uploadQueue, ...newItems],
+        error: firstInvalid?.error ?? state.error,
       }));
 
       await processRemainingQueue(apiClient);
@@ -676,7 +692,7 @@ export const useKbStore = create<KbStoreState>((set, get) => {
 
     resolveUploadConflict: async (apiClient, choice) => {
       const conflict = get().activeConflict;
-      if (!conflict) {
+      if (!conflict || get().isProcessingQueue) {
         return null;
       }
 
@@ -699,15 +715,19 @@ export const useKbStore = create<KbStoreState>((set, get) => {
       }
 
       const queueItem = get().uploadQueue.find((q) => q.id === conflict.queueItemId);
-      set({ activeConflict: null });
-      if (!queueItem) {
-        await processRemainingQueue(apiClient);
-        return null;
+      // Hold single-flight lock continuously across conflict retry + remaining queue drain
+      set({ isProcessingQueue: true, activeConflict: null });
+      let resolvedDoc: KbDocumentUploadResponse | null = null;
+      try {
+        if (queueItem) {
+          const res = await uploadSingleQueueItem(apiClient, queueItem, choice);
+          resolvedDoc = res.doc ?? null;
+        }
+        await drainUploadQueueLoop(apiClient);
+      } finally {
+        set({ isProcessingQueue: false });
       }
-
-      const res = await uploadSingleQueueItem(apiClient, queueItem, choice);
-      await processRemainingQueue(apiClient);
-      return res.doc ?? null;
+      return resolvedDoc;
     },
 
     clearFinishedUploads: () =>

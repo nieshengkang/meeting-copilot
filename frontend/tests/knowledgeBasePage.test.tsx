@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { MarkdownChunkRenderer } from '../src/components/kb/MarkdownChunkRenderer';
 import { KnowledgeBasePage } from '../src/pages/KnowledgeBasePage';
 import { ApiClientError, type LocalCoreApiClient } from '../src/services/apiClient';
 import { useConnectionStore } from '../src/stores/connectionStore';
@@ -413,5 +414,38 @@ describe('KnowledgeBasePage — workspace, conflict modal, preview highlight & s
       });
       expect(screen.getByTestId('kb-item-kb_new')).toBeInTheDocument();
     });
+  });
+
+  it('renders Markdown table cells containing escaped pipes (\\|) without shifting columns', () => {
+    const markdownWithEscapedPipes = [
+      '| 字段 | 枚举值 | 说明 |',
+      '| --- | --- | --- |',
+      '| 审批状态 | 待审核 \\| 已通过 \\| 已驳回 | 支持多态 \\| 兜底 |',
+      '| 逻辑表达式 | A \\| B | 命中任一条件 |',
+    ].join('\n');
+
+    render(<MarkdownChunkRenderer content={markdownWithEscapedPipes} />);
+
+    const table = screen.getByRole('table');
+    const headers = within(table).getAllByRole('columnheader');
+    expect(headers.map((el) => el.textContent)).toEqual(['字段', '枚举值', '说明']);
+
+    const rows = within(table).getAllByRole('row');
+    // 1 header row + 2 body rows
+    expect(rows).toHaveLength(3);
+
+    const row1Cells = within(rows[1]).getAllByRole('cell');
+    expect(row1Cells.map((el) => el.textContent)).toEqual([
+      '审批状态',
+      '待审核 | 已通过 | 已驳回',
+      '支持多态 | 兜底',
+    ]);
+
+    const row2Cells = within(rows[2]).getAllByRole('cell');
+    expect(row2Cells.map((el) => el.textContent)).toEqual([
+      '逻辑表达式',
+      'A | B',
+      '命中任一条件',
+    ]);
   });
 });

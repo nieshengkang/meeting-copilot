@@ -7,6 +7,8 @@ export type ApiErrorCode =
   | 'PROVIDER_UNREACHABLE'
   | 'INTERNAL_ERROR'
   | 'NETWORK_ERROR'
+  | 'NOT_FOUND'
+  | 'CONFLICT'
   // Contract 02 (M2 Knowledge Base)
   | 'KB_NOT_FOUND'
   | 'DOC_NOT_FOUND'
