@@ -79,6 +79,16 @@ class ArchitectureGateTest(unittest.TestCase):
                         class MockLLMProvider:
                             pass
                     """,
+                    "backend/app/domain/__init__.py": """
+                        from .session_state import SessionState
+                        from .kb.models import Chunk
+                    """,
+                    "backend/app/domain/session_state.py": """
+                        from app.core.config import validate_host
+
+                        class SessionState:
+                            pass
+                    """,
                     "backend/app/domain/kb/models.py": """
                         class Chunk:
                             pass
@@ -97,9 +107,20 @@ class ArchitectureGateTest(unittest.TestCase):
                         import { spawn } from 'node:child_process';
                         export { app, safeStorage, fs, spawn };
                     """,
+                    "frontend/src/electron/mockBridge.ts": """
+                        export const mockBridge = true;
+                    """,
+                    "frontend/src/pages/OkPage.tsx": """
+                        // Resolves to frontend/src/electron/mockBridge (still inside renderer src)
+                        import { mockBridge } from '../electron/mockBridge';
+                        // Commented-out forbidden import must be ignored:
+                        // import { app } from '../../electron/main';
+                        export const ok = mockBridge;
+                    """,
                     "frontend/src/App.tsx": """
                         // Never import 'electron' or 'node:fs' in renderer
                         /* import fs from 'fs'; */
+                        /* import { spawn } from '../electron/main'; */
                         const docsUrl = "https://example.com/no-electron-here";
                         export function App() {
                           return docsUrl;
@@ -164,6 +185,50 @@ class ArchitectureGateTest(unittest.TestCase):
             self.assertIn("backend/app/domain/kb/indexer.py:2:", proc.stdout)
             self.assertIn("backend/app/domain/kb/indexer.py:3:", proc.stdout)
             self.assertIn("backend/app/domain/kb/indexer.py:4:", proc.stdout)
+
+    def test_rule2_blocks_top_level_sibling_and_subpackage_cross_domain_imports(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_files(
+                root,
+                {
+                    "backend/app/domain/__init__.py": """
+                        from .foo import Foo
+                        from .kb import indexer
+                    """,
+                    "backend/app/domain/foo.py": """
+                        import app.domain.bar
+                        from app.domain import bar
+                        from . import bar as rel_bar
+                        from .bar import something
+                        from app.domain.kb.indexer import index_doc
+                        from .kb import indexer
+
+                        class Foo:
+                            pass
+                    """,
+                    "backend/app/domain/bar.py": "something = 1\n",
+                    "backend/app/domain/kb/indexer.py": """
+                        from app.domain.foo import Foo
+                        from .. import bar
+                        from ..foo import Foo as RelFoo
+
+                        def index_doc():
+                            return None
+                    """,
+                },
+            )
+            proc = _run_gate(root)
+            self.assertNotEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
+            self.assertIn("[FAIL] NO_CROSS_DOMAIN_IMPORT:", proc.stdout)
+            # __init__.py must NOT be flagged
+            self.assertNotIn("backend/app/domain/__init__.py:", proc.stdout)
+            # Top-level foo.py -> sibling bar.py and subpackage kb/
+            for line_no in (1, 2, 3, 4, 5, 6):
+                self.assertIn(f"backend/app/domain/foo.py:{line_no}:", proc.stdout)
+            # Subpackage kb/indexer.py -> top-level foo.py and bar.py
+            for line_no in (1, 2, 3):
+                self.assertIn(f"backend/app/domain/kb/indexer.py:{line_no}:", proc.stdout)
 
     def test_rule3_blocks_api_direct_sqlite_import(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -233,6 +298,38 @@ class ArchitectureGateTest(unittest.TestCase):
             for line_no in (1, 2, 3, 4, 5, 6, 8):
                 self.assertIn(f"frontend/src/services/bad.ts:{line_no}:", proc.stdout)
             self.assertIn("frontend/src/pages/BadPage.jsx:1:", proc.stdout)
+
+    def test_rule5_blocks_renderer_relative_imports_into_electron_main(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_files(
+                root,
+                {
+                    "frontend/electron/main.ts": "export const main = true;\n",
+                    "frontend/electron/backendManager.ts": "export class BackendManager {}\n",
+                    "frontend/src/App.tsx": """
+                        import { main } from '../electron/main';
+                        import '../electron';
+                        const preload = require('../electron/preload');
+                        export { main, preload };
+                    """,
+                    "frontend/src/pages/SettingsPage.tsx": """
+                        import type { BackendManager } from '../../electron/backendManager';
+                        export * from '../../electron/secretStore';
+                        async function bad() {
+                          return await import('../../dist-electron/main.js');
+                        }
+                        export { bad };
+                    """,
+                },
+            )
+            proc = _run_gate(root)
+            self.assertNotEqual(proc.returncode, 0, msg=proc.stdout + proc.stderr)
+            self.assertIn("[FAIL] NO_RENDERER_NODE_IMPORT:", proc.stdout)
+            for line_no in (1, 2, 3):
+                self.assertIn(f"frontend/src/App.tsx:{line_no}:", proc.stdout)
+            for line_no in (1, 2, 4):
+                self.assertIn(f"frontend/src/pages/SettingsPage.tsx:{line_no}:", proc.stdout)
 
     def test_all_five_rules_fail_together_when_all_violated(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

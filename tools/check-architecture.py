@@ -262,10 +262,14 @@ def check_no_cross_domain_import(root: Path) -> RuleResult:
 
     for path in files:
         rel_to_domain = path.relative_to(scope_dir)
-        # Only files inside backend/app/domain/<domain_name>/... belong to a domain package
-        if len(rel_to_domain.parts) < 2:
-            continue
-        current_domain = rel_to_domain.parts[0]
+        # Top-level domain/__init__.py is the package marker and excluded;
+        # top-level domain/<mod>.py and subpackage domain/<pkg>/... each form a domain boundary.
+        if len(rel_to_domain.parts) == 1:
+            if path.name == "__init__.py":
+                continue
+            current_domain = path.stem
+        else:
+            current_domain = rel_to_domain.parts[0]
 
         tree, parse_err = _parse_python(path, root, rule)
         if parse_err is not None or tree is None:
@@ -489,6 +493,25 @@ def _is_forbidden_renderer_module(specifier: str) -> bool:
     )
 
 
+def _is_under_dir(target: Path, directory: Path) -> bool:
+    try:
+        target.relative_to(directory)
+        return True
+    except ValueError:
+        return False
+
+
+def _is_forbidden_renderer_electron_path(
+    specifier: str, file_path: Path, forbidden_dirs: tuple[Path, ...]
+) -> bool:
+    spec = specifier.strip().replace("\\", "/")
+    spec_path = spec.split("?", 1)[0].split("#", 1)[0]
+    if not (spec_path == ".." or spec_path.startswith("./") or spec_path.startswith("../")):
+        return False
+    resolved_target = (file_path.resolve().parent / spec_path).resolve()
+    return any(_is_under_dir(resolved_target, forbidden_dir) for forbidden_dir in forbidden_dirs)
+
+
 def check_no_renderer_node_import(root: Path) -> RuleResult:
     rule = "NO_RENDERER_NODE_IMPORT"
     scope_rel = "frontend/src"
@@ -503,6 +526,10 @@ def check_no_renderer_node_import(root: Path) -> RuleResult:
             violations=[],
         )
 
+    electron_dirs = (
+        (root / "frontend" / "electron").resolve(),
+        (root / "frontend" / "dist-electron").resolve(),
+    )
     files = _iter_files(scope_dir, (".ts", ".tsx", ".js", ".jsx"))
     violations: list[Violation] = []
 
@@ -515,20 +542,33 @@ def check_no_renderer_node_import(root: Path) -> RuleResult:
         for pattern in JS_IMPORT_PATTERNS:
             for match in pattern.finditer(cleaned):
                 specifier = match.group(2)
-                if not _is_forbidden_renderer_module(specifier):
+                is_forbidden_mod = _is_forbidden_renderer_module(specifier)
+                is_forbidden_rel = (
+                    False
+                    if is_forbidden_mod
+                    else _is_forbidden_renderer_electron_path(specifier, path, electron_dirs)
+                )
+                if not (is_forbidden_mod or is_forbidden_rel):
                     continue
                 line = cleaned.count("\n", 0, match.start(2)) + 1
                 if (line, specifier) not in seen:
                     seen.add((line, specifier))
+                    if is_forbidden_rel:
+                        msg = (
+                            f"Renderer code must not import Electron main-process code via "
+                            f"'{specifier}'; use preload-exposed window.copilotBridge instead."
+                        )
+                    else:
+                        msg = (
+                            f"Renderer code must not import '{specifier}' directly; "
+                            "use preload-exposed window.copilotBridge instead."
+                        )
                     violations.append(
                         Violation(
                             rule=rule,
                             path=rel,
                             line=line,
-                            message=(
-                                f"Renderer code must not import '{specifier}' directly; "
-                                "use preload-exposed window.copilotBridge instead."
-                            ),
+                            message=msg,
                         )
                     )
 
