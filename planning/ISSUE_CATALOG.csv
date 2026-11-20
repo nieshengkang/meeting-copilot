@@ -1,1 +1,11 @@
 issue_id,title,owner_role,wave,priority,status,dependencies,source,pr_or_evidence,notes
+M1-BE-001,Python FastAPI本地服务骨架与M1核心契约实现,backend,1,P0,READY,Contract-01,docs/04-api/01-Local-Core-Contract-v0.1.md,,待Wave 1启动批准
+M1-FE-001,Electron桌面壳/子进程管理/safeStorage密钥与设置页,frontend,1,P0,READY,Contract-01,docs/04-api/01-Local-Core-Contract-v0.1.md,,可按契约与M1-BE-001并行
+M1-QA-001,架构静态门禁/跨进程契约冒烟与真实CI流水线,qa,1,P0,READY,M1-BE-001/M1-FE-001(CI接入段),docs/02-architecture/01-技术基线-v1.0.md,,架构脚本可先行;冒烟随BE合入后收口
+M2-KB-001,知识库导入解析分块与LanceDB+BM25混合检索,backend,2,P0,BACKLOG,M1-BE-001,docs/01-prd/01-PRD-Meeting-Copilot-v1.0.md#5.6,,Wave 2规划时细化
+M2-FE-001,知识库管理页与检索测试页,frontend,2,P0,BACKLOG,M1-FE-001/M2-KB-001,docs/01-prd/01-PRD-Meeting-Copilot-v1.0.md#5.6,,Wave 2规划时细化
+M3-AUDIO-001,双路音频采集/腾讯云ASR与音频文件模拟回放,backend,3,P0,BACKLOG,M1-BE-001,docs/01-prd/01-PRD-Meeting-Copilot-v1.0.md#5.1-5.3,,Wave 3规划时细化
+M3-FE-001,实时转写面板/音量状态栏与音频导入模拟入口,frontend,3,P0,BACKLOG,M1-FE-001/M3-AUDIO-001,docs/01-prd/01-PRD-Meeting-Copilot-v1.0.md#5.1-5.2,,Wave 3规划时细化
+M4-EXP-001,语义分段器/RAG四块流式解释与追问引擎,backend,4,P0,BACKLOG,M2-KB-001/M3-AUDIO-001,docs/01-prd/01-PRD-Meeting-Copilot-v1.0.md#5.4-5.8,,Wave 4 MVP核心
+M4-FE-001,解释卡片流/PRD出处抽屉/追问与置顶悬浮窗,frontend,4,P0,BACKLOG,M3-FE-001/M4-EXP-001,docs/01-prd/01-PRD-Meeting-Copilot-v1.0.md#5.5-5.11,,Wave 4 MVP核心
+M5-ENH-001,会后纪要导出/历史会议全文检索/术语表与热词,backend+frontend,5,P1,BACKLOG,M4-EXP-001/M4-FE-001,docs/01-prd/01-PRD-Meeting-Copilot-v1.0.md#5.7-5.10,,Wave 5 V1.0增强

@@ -1,7 +1,8 @@
-# QA / Verification Engineer
+# QA / Verification Engineer（架构门禁与端到端验证）
 
-- **负责范围**：`e2e/**`、契约测试、集成测试、并发与故障注入测试、架构门禁脚本与发布验收。
-- **核心原则**：
-  - **QA 左移**：与业务开发并行设计测试用例，基于 SSOT/契约独立验证业务不变量，不只复述开发实现；
-  - **Anti-Fake 铁律**：明确标注每项测试的执行环境、真实依赖与 Fixture 边界；禁止把 Mock/Fixture 通过、Web 模拟通过冒充真实接口或真机通过；
-  - 关键路径（资金/权限/并发/幂等/状态机）必须自动化并保留可复现的测试证据至 `planning/progress/`。
+- **负责范围**：`tools/**`、`e2e/**`、`.github/workflows/ci.yml`、契约冒烟测试与验收证据复核。
+- **允许修改**：`tools/**`、`e2e/**`、`.github/workflows/ci.yml`、`docs/07-testing/**`、`planning/progress/**`。
+- **禁止修改**：`backend/app/**` 与 `frontend/src/**` 业务源码（发现缺陷提 Issue/反馈由对应 Owner 修复）。
+- **核心红线**：
+  - 架构门禁脚本（`tools/check-architecture.py`）必须自带正反测试用例（negative fixtures），确保红线真能拦住违规代码；
+  - 严守 Anti-Fake：清晰记录每条测试的真实依赖 vs Mock/Replay 边界，不把 Linux CI 通过冒充 Windows 真机实测。

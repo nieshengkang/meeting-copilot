@@ -1,15 +1,15 @@
-# AGENTS.md — {{PROJECT_NAME}}
+# AGENTS.md — Meeting Copilot（会议需求评审助手 V1.0）
 
 所有 AI Agent / Worker 开始任何任务前必须先读取本文件。
 
 ## 1. 资料权威优先级
 
 ```text
-SSOT（docs/00-ssot/）
+SSOT（docs/00-ssot/01-SSOT-Meeting-Copilot-v1.0.md）
   > PRD 与已批准的人工裁决补充（docs/01-prd/）
-    > 技术基线（docs/02-architecture/）
+    > 技术基线（docs/02-architecture/01-技术基线-v1.0.md）
       > 数据库 Schema（docs/03-database/）
-        > API / OpenAPI / Event 契约（docs/04-api/）
+        > API / WebSocket 契约（docs/04-api/）
           > 测试矩阵与验收标准（docs/07-testing/）
             > 工程协作规范（docs/08-engineering/）
 ```
@@ -21,40 +21,43 @@ SSOT（docs/00-ssot/）
 - 不得擅自扩大当前任务/Issue Scope，不得顺手重构无关模块；
 - 不得修改当前任务 `Forbidden Modules` 或未经授权的保护基线文件；
 - 不得直接 `push` 到 `main` 或 `develop`；
-- 不得在测试未通过时声称完成，不得把 Mock/Fixture 通过冒充真实联调或真机验收通过；
-- 新增高风险或未完成全链验证的能力，默认开关应保持 `fail-closed`（默认关闭，需显式启用）。
+- 不得在测试未通过时声称完成，不得把 Mock/Replay Provider 通过冒充真实 Windows 声卡或真实云端 Key 联调通过；
+- 新增高风险或未完成验收的能力，默认开关必须保持 `fail-closed`（默认关闭）。
 
-## 3. 技术基线（启动新项目时替换）
+## 3. 技术基线与架构红线
 
-- **后端技术栈**：`{{BACKEND_STACK，例如：Java 21 + Spring Boot / Go / Python FastAPI / Node.js}}`
-- **前端/客户端技术栈**：`{{FRONTEND_STACK，例如：React + TypeScript + Vite / Next.js / 小程序}}`
-- **数据存储**：`{{STORAGE_STACK，例如：PostgreSQL / MySQL / Redis}}`
-- **模块边界约束**：
-  - `{{BOUNDARY_RULE_1，例如：业务模块之间仅通过公开 API/Service 接口通信，禁止跨模块直访数据层}}`
-  - `{{BOUNDARY_RULE_2，例如：统一使用参数化持久层/ORM，禁止拼接原生 SQL}}`
-- **架构与质量检查命令**：
-  - `{{CHECK_CMD_BACKEND，例如：pytest / mvn verify / go test ./...}}`
-  - `{{CHECK_CMD_FRONTEND，例如：npm run typecheck && npm run build}}`
-  - `{{CHECK_CMD_ARCH，例如：python scripts/check-architecture.py}}`
+- **后端**：Python（目标 `3.11+`，兼容当前开发机 `3.13`）+ FastAPI + asyncio + SQLite + LanceDB + `rank_bm25` + `jieba`；
+- **前端**：Electron（Windows x64）+ React + TypeScript + Vite + Zustand + TailwindCSS；
+- **本地安全红线**：
+  - Python 服务禁止监听 `0.0.0.0`，只允许 `127.0.0.1` 随机端口；
+  - 除 `/api/v1/health` 外，所有 REST 与 WS 必须校验 `MC_AUTH_TOKEN`；
+  - 密钥使用 Electron 原生 `safeStorage`（Windows DPAPI）加密存储，严禁明文落盘或写入日志；Python 仅内存持有运行期同步的密钥；
+- **模块边界约束**（由 `tools/check-architecture.py` 强制校验）：
+  - `backend/app/domain/*` 之间禁止直接互相导入内部实现；
+  - `backend/app/api/*` 禁止直接操作底层 SQLite 连接；
+  - `backend/app/providers/*` 禁止反向依赖 `api/`；
+  - `frontend/src/*` 禁止直接导入 `electron` / `fs` / `child_process` 等 Node 原生模块，必须经 `preload` 暴露的 `window.copilotBridge` 访问；
+- **检查命令（随 M1 建立后生效）**：
+  - 架构门禁：`python tools/check-architecture.py`
+  - 后端测试：`pytest backend/tests`
+  - 前端检查：`npm --prefix frontend run typecheck && npm --prefix frontend test && npm --prefix frontend run build`
 
-## 4. 产品硬规则（启动新项目时从 SSOT 提炼 5~10 条）
+## 4. 产品硬规则（来自 SSOT v1.0）
 
-- `{{PRODUCT_HARD_RULE_1}}`
-- `{{PRODUCT_HARD_RULE_2}}`
-- `{{PRODUCT_HARD_RULE_3}}`
-- **V1 明确不做**：`{{V1_NON_GOALS}}`
+- **V1 明确不做**：不接腾讯会议官方 API / 机器人入会、不支持 macOS/Linux、不做云端同步/多人协作、不做外语实时翻译、不录像；
+- **里程碑顺序**：M1 骨架 → M2 知识库 → M3 实时转写 → M4 人话解释/追问/悬浮窗（MVP）→ M5 纪要/历史/术语表（v1.0）；
+- **双路音频**：Loopback = 他人，麦克风 = 我；`16kHz / 16bit / 单声道 PCM`，`40ms` 帧；两路独立 ASR 会话；默认不保存原始音频；
+- **反幻觉铁律**：解释的「和以往需求的关系」只能依据知识库检索片段并附可点击出处；无命中必须输出「知识库中未找到相关内容」，严禁编造；
+- **背压保护**：解释最多同时 `2` 路流式；积压超 `3` 段合并解释并标注「合并解释」。
 
 ## 5. Definition of Done（完成定义）
 
-任一开发任务仅在同时满足以下条件时才可声明完成：
 - Acceptance Criteria 逐条满足；
-- 对应单元测试、集成测试与架构检查全部通过（给出精确命令与结果，不模糊表述）；
-- 无未披露的 Contract / Schema / Event / 配置开关变更；
+- 单元、契约/集成测试与架构检查全部通过（给出精确命令与结果，明确标注 Mock vs Real 边界）；
+- 无未披露的 Contract / Schema / 开关变更；
 - PR 描述完整（范围、影响面、测试证据、回滚方案、遗留风险）；
-- 若涉及 UI 或跨端主链，真实运行证据已归档至 `planning/progress/<YYYY-MM-DD>/<topic>/`。
+- 关键验收证据归档至 `planning/progress/<YYYY-MM-DD>/<topic>/`。
 
 ## 6. 已批准的增量裁决索引
 
-> 后续如有人工产品裁决，按时间顺序在此追加一行摘要与文档链接，不覆盖历史原稿。
-
-- （暂无）
+- [10-立项前置裁决补充-v1.0.md](docs/01-prd/10-立项前置裁决补充-v1.0.md)（2026-11-20）：确认 Full 模式建仓、M1→M4 MVP / M5 纪要顺序、Electron 原生 `safeStorage` 替换 `keytar`、Anti-Fake 模拟验证边界。
