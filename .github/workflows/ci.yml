@@ -26,6 +26,7 @@ jobs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
       contract: ${{ steps.filter.outputs.contract }}
+      architecture: ${{ steps.filter.outputs.architecture }}
       ci: ${{ steps.filter.outputs.ci }}
       other: ${{ steps.filter.outputs.other }}
     steps:
@@ -45,8 +46,11 @@ jobs:
               - 'docs/00-ssot/**'
               - 'docs/04-api/**'
               - 'planning/ccr/**'
+            architecture:
+              - 'tools/**'
             ci:
               - '.github/workflows/**'
+              - 'tools/**'
             other:
               - '**'
               - '!backend/**'
@@ -54,17 +58,49 @@ jobs:
               - '!docs/**'
               - '!planning/**'
               - '!e2e/**'
+              - '!tools/**'
               - '!.github/**'
               - '!**/*.md'
       - name: Record path filter outcome
         run: |
           echo "### CI path filter (PR only; push to develop/main runs full suite)" >> "$GITHUB_STEP_SUMMARY"
-          echo "backend=${{ steps.filter.outputs.backend }} frontend=${{ steps.filter.outputs.frontend }} contract=${{ steps.filter.outputs.contract }} ci=${{ steps.filter.outputs.ci }} other=${{ steps.filter.outputs.other }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "backend=${{ steps.filter.outputs.backend }} frontend=${{ steps.filter.outputs.frontend }} contract=${{ steps.filter.outputs.contract }} architecture=${{ steps.filter.outputs.architecture }} ci=${{ steps.filter.outputs.ci }} other=${{ steps.filter.outputs.other }}" >> "$GITHUB_STEP_SUMMARY"
+
+  # 探测当前分支已落地模块清单（用于并行阶段避免未合入目录误报，并向评审显式披露）
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.detect.outputs.backend }}
+      frontend: ${{ steps.detect.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Detect repository module inventory
+        id: detect
+        shell: bash
+        run: |
+          if [ -f "backend/pyproject.toml" ]; then
+            backend_present="true"
+          else
+            backend_present="false"
+          fi
+          if [ -f "frontend/package.json" ]; then
+            frontend_present="true"
+          else
+            frontend_present="false"
+          fi
+          echo "backend=${backend_present}" >> "$GITHUB_OUTPUT"
+          echo "frontend=${frontend_present}" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Repository Module Inventory"
+            echo "- \`backend/pyproject.toml\`: \`${backend_present}\`"
+            echo "- \`frontend/package.json\`: \`${frontend_present}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   # 仓库治理基线检查（开箱即用，确保关键治理文件存在且无未解决的合并冲突标记）
   governance-check:
     needs: changes
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.changes.result != 'failure' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -86,53 +122,112 @@ jobs:
             exit 1
           fi
 
-  # ============================================================================
-  # 新项目接入代码后，按需取消以下 Job 注释并替换为你的真实构建/测试/架构门禁命令
-  # ============================================================================
+  # 静态架构门禁（永远运行：先跑门禁自身正反例单测，再扫描仓库架构红线）
+  architecture-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Run architecture gate unit tests (positive & negative fixtures)
+        run: python -m unittest discover -s tools -p "test_*.py" -v
+      - name: Run static architecture red-line check
+        run: python tools/check-architecture.py
 
-  # backend:
-  #   needs: changes
-  #   if: >-
-  #     ${{ !cancelled() && (
-  #     needs.changes.result == 'skipped' ||
-  #     needs.changes.outputs.backend == 'true' ||
-  #     needs.changes.outputs.ci == 'true' ||
-  #     needs.changes.outputs.other == 'true' ) }}
-  #   runs-on: ubuntu-latest
-  #   timeout-minutes: 30
-  #   steps:
-  #     - uses: actions/checkout@v4
-  #     - name: Run architecture & dependency checks
-  #       run: echo "Replace with your architecture gate script"
-  #     - name: Run backend unit & integration tests
-  #       run: echo "Replace with your backend test command"
+  # Python 后端测试（仅在 backend/pyproject.toml 存在且路径命中或 push 全量时运行）
+  backend:
+    needs: [changes, inventory]
+    if: >-
+      ${{ !cancelled() &&
+      needs.changes.result != 'failure' &&
+      needs.inventory.result == 'success' &&
+      needs.inventory.outputs.backend == 'true' && (
+      needs.changes.result == 'skipped' ||
+      needs.changes.outputs.backend == 'true' ||
+      needs.changes.outputs.ci == 'true' ||
+      needs.changes.outputs.other == 'true' ) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install backend with dev dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e "./backend[dev]"
+      - name: Run backend unit & integration tests
+        run: pytest backend/tests -v
 
-  # frontend:
-  #   needs: changes
-  #   if: >-
-  #     ${{ !cancelled() && (
-  #     needs.changes.result == 'skipped' ||
-  #     needs.changes.outputs.frontend == 'true' ||
-  #     needs.changes.outputs.ci == 'true' ||
-  #     needs.changes.outputs.other == 'true' ) }}
-  #   runs-on: ubuntu-latest
-  #   timeout-minutes: 20
-  #   steps:
-  #     - uses: actions/checkout@v4
-  #     - name: Typecheck, lint & build
-  #       run: echo "Replace with npm ci && npm run typecheck && npm run build"
+  # Electron + React + TS 前端检查（仅在 frontend/package.json 存在且路径命中或 push 全量时运行）
+  frontend:
+    needs: [changes, inventory]
+    if: >-
+      ${{ !cancelled() &&
+      needs.changes.result != 'failure' &&
+      needs.inventory.result == 'success' &&
+      needs.inventory.outputs.frontend == 'true' && (
+      needs.changes.result == 'skipped' ||
+      needs.changes.outputs.frontend == 'true' ||
+      needs.changes.outputs.ci == 'true' ||
+      needs.changes.outputs.other == 'true' ) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Run frontend unit tests
+        run: npm test
+      - name: Build frontend & Electron main
+        run: npm run build
 
-  # contract-smoke:
-  #   needs: changes
-  #   if: >-
-  #     ${{ !cancelled() && (
-  #     needs.changes.result == 'skipped' ||
-  #     needs.changes.outputs.contract == 'true' ||
-  #     needs.changes.outputs.ci == 'true' ||
-  #     needs.changes.outputs.other == 'true' ) }}
-  #   runs-on: ubuntu-latest
-  #   timeout-minutes: 10
-  #   steps:
-  #     - uses: actions/checkout@v4
-  #     - name: Validate OpenAPI / contract smoke tests
-  #       run: echo "Replace with your contract smoke test"
+  # 跨进程 M1 契约冒烟测试（真实启动 Python 子进程 + REST/WS 校验；Mock Provider 范围）
+  contract-smoke:
+    needs: [changes, inventory]
+    if: >-
+      ${{ !cancelled() &&
+      needs.changes.result != 'failure' &&
+      needs.inventory.result == 'success' &&
+      needs.inventory.outputs.backend == 'true' && (
+      needs.changes.result == 'skipped' ||
+      needs.changes.outputs.backend == 'true' ||
+      needs.changes.outputs.contract == 'true' ||
+      needs.changes.outputs.ci == 'true' ||
+      needs.changes.outputs.other == 'true' ) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install backend with dev dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e "./backend[dev]"
+      - name: Run M1 cross-process contract smoke tests
+        run: pytest e2e/test_m1_contract_smoke.py -v
+      - name: Record Anti-Fake verification scope
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### Contract Smoke Verification Scope (Anti-Fake Disclosure)"
+            echo ""
+            echo "Linux CI Mock Provider scope — real Windows audio & remote API keys NOT_EXECUTED"
+            echo ""
+            echo "- **Executed**: Real local Python subprocess (\`MC_HOST=127.0.0.1\`, \`MC_PORT=0\`), \`server.ready\` handshake, REST/WS auth (\`401\`/\`4401\`), SQLite restart persistence, disk zero-plaintext secret scan, and Mock LLM connectivity (\`is_mock=true\`)."
+            echo "- **NOT_EXECUTED**: Real Windows WASAPI Loopback audio capture, Electron Windows DPAPI (\`safeStorage\`), and real remote cloud ASR/LLM/Embedding API keys."
+          } >> "$GITHUB_STEP_SUMMARY"
