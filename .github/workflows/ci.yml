@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 # PR 迭代时取消同一 PR 的过期 run；
 # push 到 develop / main 作为合并验收证据，每个 run 独立分组且不取消。
