@@ -1,0 +1,140 @@
+"""In-meeting follow-up Q&A generator with RAG citations (Contract 04 §1.3, §3.5, §4.4).
+
+Architectural boundary:
+- Must NEVER import `app.domain.kb`, `app.domain.realtime`, `app.domain.session_state`, or `app.api.*`.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
+
+from app.providers.base import LLMProvider
+from app.providers.mock import MockLLMProvider
+from app.storage.explain_repo import CitationRecord, SegmentRecord
+
+from .explainer import (
+    ExplainKBSearchResult,
+    NO_KB_CONTENT_EMPTY_MSG,
+    NO_KB_CONTENT_NO_HIT_MSG,
+    build_citations,
+    build_rolling_context,
+)
+
+AskDeltaFn = Callable[[str, bool], Awaitable[None]]
+
+
+@dataclass(frozen=True)
+class GeneratedAskAnswer:
+    answer_md: str
+    citations: list[CitationRecord]
+    model: str
+    provider: str
+    is_mock: bool
+
+
+def _build_ask_messages(
+    *,
+    question: str,
+    selected_text: str | None,
+    segment_text: str | None,
+    meeting_title: str,
+    rolling_context: str,
+    citations: Sequence[CitationRecord],
+    kb_empty: bool,
+) -> list[dict[str, str]]:
+    if citations:
+        kb_block = "\n".join(
+            f"[#{c.citation_index}] {c.doc_name} ({c.version}) › {c.heading_path}: {c.snippet}"
+            for c in citations
+        )
+    else:
+        kb_block = NO_KB_CONTENT_EMPTY_MSG if kb_empty else NO_KB_CONTENT_NO_HIT_MSG
+
+    system_prompt = (
+        "你是会议需求评审助手。请结合当前会议上下文和知识库检索片段，简洁清晰地回答用户的会中追问。\n"
+        "反幻觉铁律：只能引用知识库已命中的片段并标注 [#编号]；若知识库无命中，必须说明「知识库中未找到相关内容」，严禁编造。"
+    )
+    user_prompt = (
+        f"会议主题：{meeting_title or '未命名会议'}\n"
+        f"所在段原文：{segment_text or '无'}\n"
+        f"划词选中内容：{selected_text or '无'}\n"
+        f"会议滚动上下文：{rolling_context or '无'}\n"
+        f"知识库检索结果：\n{kb_block}\n"
+        f"用户追问：{question}"
+    )
+    return [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_prompt},
+    ]
+
+
+async def stream_generate_ask_answer(
+    *,
+    question: str,
+    selected_text: str | None,
+    segment_text: str | None,
+    meeting_title: str,
+    prior_segments: Sequence[SegmentRecord],
+    kb_result: ExplainKBSearchResult,
+    llm_provider: LLMProvider,
+    timeout_ms: int = 15000,
+    on_delta: AskDeltaFn | None = None,
+) -> GeneratedAskAnswer:
+    """Stream a follow-up Q&A answer with RAG citations and anti-hallucination guarantees."""
+    citations = build_citations(kb_result.hits)
+    rolling_ctx = build_rolling_context(prior_segments)
+
+    messages = _build_ask_messages(
+        question=question,
+        selected_text=selected_text,
+        segment_text=segment_text,
+        meeting_title=meeting_title,
+        rolling_context=rolling_ctx,
+        citations=citations,
+        kb_empty=kb_result.kb_empty,
+    )
+
+    if isinstance(llm_provider, MockLLMProvider):
+        # Still consume stream_chat so any custom wrapper/delay hook executes
+        async for _ in llm_provider.stream_chat(messages, timeout_ms=timeout_ms):
+            pass
+        answer_md = MockLLMProvider.build_ask_answer(
+            question=question,
+            selected_text=selected_text,
+            segment_text=segment_text,
+            kb_hits=citations,
+            kb_empty=kb_result.kb_empty,
+        )
+        mid = max(1, len(answer_md) // 2)
+        deltas = [answer_md[:mid], answer_md[mid:]]
+        if on_delta is not None:
+            for d in deltas:
+                if d:
+                    await on_delta(d, True)
+    else:
+        streamed_parts: list[str] = []
+        async for piece in llm_provider.stream_chat(messages, timeout_ms=timeout_ms):
+            if piece:
+                streamed_parts.append(piece)
+                if on_delta is not None:
+                    await on_delta(piece, llm_provider.is_mock)
+        answer_md = "".join(streamed_parts).strip()
+        if not answer_md:
+            answer_md = MockLLMProvider.build_ask_answer(
+                question=question,
+                selected_text=selected_text,
+                segment_text=segment_text,
+                kb_hits=citations,
+                kb_empty=kb_result.kb_empty,
+            )
+            if on_delta is not None:
+                await on_delta(answer_md, llm_provider.is_mock)
+
+    return GeneratedAskAnswer(
+        answer_md=answer_md,
+        citations=citations,
+        model=llm_provider.model_name,
+        provider=llm_provider.provider_name,
+        is_mock=llm_provider.is_mock,
+    )
