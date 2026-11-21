@@ -7,13 +7,13 @@ and an isolated temporary MC_DATA_DIR.
 Anti-Fake scope note:
 - Exercises real 48kHz / 16-bit / 2-channel PCM .wav resampling (soxr -> 16kHz / 40ms mono),
   real WebSocket /ws/events streaming (status + audio_levels + transcript.partial/final),
-  JSON simulation script echo deduplication, SQLite utterance persistence, speaker rename,
-  and disk-wide zero .wav/.pcm raw audio residue checks.
+  JSON simulation script echo deduplication (mic priority over loopback within 3000ms window),
+  SQLite utterance persistence, speaker rename, and disk-wide zero .wav/.pcm raw audio residue checks.
 - Runs in Mock/Replay ASR mode (asserting is_mock == True on replay and WS transcripts).
 - Does NOT exercise real Windows WASAPI hardware audio capture, real Tencent Cloud ASR
   WebSocket v2 keys, or Electron DPAPI safeStorage.
-- If GET /api/v1/audio/devices returns 404 (meaning M3-BE-001 has not been merged into
-  the current branch yet), all tests explicitly pytest.skip rather than faking a pass.
+- M3 realtime routes are landed on develop: GET /api/v1/audio/devices is strictly asserted
+  to return 200 (no 404 auto-skip) so any accidental route removal fails immediately.
 """
 
 from __future__ import annotations
@@ -53,10 +53,6 @@ pytestmark = pytest.mark.skipif(
         "backend/app/main.py not present in this branch yet "
         "(Anti-Fake: backend skeleton missing; skipping real subprocess smoke)"
     ),
-)
-
-_M3_NOT_MERGED_SKIP_REASON = (
-    "M3 realtime endpoints not merged on this branch yet — runs full on develop/M3-BE-001"
 )
 
 _WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -679,10 +675,10 @@ def realtime_backend(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Back
         status, _body, raw = _http_json(
             f"{backend.base_url}/api/v1/audio/devices", token=backend.token
         )
-        if status == 404:
-            backend.stop()
-            pytest.skip(_M3_NOT_MERGED_SKIP_REASON)
-        assert status == 200, f"Unexpected status probing GET /api/v1/audio/devices: {status} {raw}"
+        assert status == 200, (
+            "Expected 200 probing GET /api/v1/audio/devices (M3 routes are mandatory on develop); "
+            f"got {status}: {raw}"
+        )
         yield backend
     finally:
         backend.stop()
