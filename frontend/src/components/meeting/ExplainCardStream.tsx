@@ -22,11 +22,13 @@ import type {
   CitationItem,
   ExplainVerbosity,
   ExplanationFeedback,
+  KbTermItem,
   MeetingSegment,
   MeetingUtterance,
 } from '../../types/contract';
 import { MarkdownChunkRenderer } from '../kb/MarkdownChunkRenderer';
 import { MockModeBadge } from '../MockModeBadge';
+import { HighlightedTermText } from './HighlightedTermText';
 
 export interface ExplainCardStreamProps {
   segments: MeetingSegment[];
@@ -36,6 +38,7 @@ export interface ExplainCardStreamProps {
   regeneratingSegmentIds: Record<string, boolean>;
   feedbackSubmittingIds: Record<string, boolean>;
   canTriggerExplain: boolean;
+  activeTerms?: readonly KbTermItem[];
   onChangeVerbosity: (verbosity: ExplainVerbosity) => void;
   onExplainNow: () => void;
   onRegenerate: (segmentId: string) => void;
@@ -58,6 +61,7 @@ export function ExplainCardStream({
   regeneratingSegmentIds,
   feedbackSubmittingIds,
   canTriggerExplain,
+  activeTerms = [],
   onChangeVerbosity,
   onExplainNow,
   onRegenerate,
@@ -289,6 +293,7 @@ export function ExplainCardStream({
                     {exp?.sections.talk ? (
                       <MarkdownChunkRenderer
                         content={exp.sections.talk}
+                        highlightTerms={activeTerms}
                         className="text-xs"
                       />
                     ) : (
@@ -314,6 +319,7 @@ export function ExplainCardStream({
                         {exp?.sections.logic ? (
                           <MarkdownChunkRenderer
                             content={exp.sections.logic}
+                            highlightTerms={activeTerms}
                             className="text-xs"
                           />
                         ) : (
@@ -336,6 +342,7 @@ export function ExplainCardStream({
                         {exp?.sections.relation ? (
                           <MarkdownChunkRenderer
                             content={exp.sections.relation}
+                            highlightTerms={activeTerms}
                             className="text-xs"
                           />
                         ) : (
@@ -404,6 +411,7 @@ export function ExplainCardStream({
                     {exp?.sections.questions ? (
                       <MarkdownChunkRenderer
                         content={exp.sections.questions}
+                        highlightTerms={activeTerms}
                         className="text-xs"
                       />
                     ) : (
@@ -434,13 +442,21 @@ export function ExplainCardStream({
                           <span className="font-semibold text-slate-700">
                             {u.speaker_name}：
                           </span>
-                          <span>{u.text}</span>
+                          <span>
+                            <HighlightedTermText
+                              text={u.text}
+                              activeTerms={activeTerms}
+                            />
+                          </span>
                         </li>
                       ))}
                     </ul>
                   ) : (
                     <p className="whitespace-pre-wrap leading-relaxed">
-                      {segment.raw_text}
+                      <HighlightedTermText
+                        text={segment.raw_text}
+                        activeTerms={activeTerms}
+                      />
                     </p>
                   )}
                 </div>

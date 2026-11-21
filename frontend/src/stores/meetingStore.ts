@@ -940,8 +940,62 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
   },
 
   handleWsError: (payload) => {
-    set({
-      lastError: `[${payload.code}] ${payload.message}`,
+    set((state) => {
+      const formatted = `[${payload.code}] ${payload.message}`;
+      let nextSegments = state.segments;
+      let nextRegenerating = state.regeneratingSegmentIds;
+      let nextExplainingNow = state.explainingNow;
+      let nextQas = state.qas;
+      let nextAskingQuestion = state.askingQuestion;
+
+      if (payload.segment_id) {
+        const segId = payload.segment_id;
+        nextSegments = state.segments.map((seg) =>
+          seg.segment_id === segId
+            ? {
+                ...seg,
+                status: 'failed',
+                explanation: seg.explanation
+                  ? {
+                      ...seg.explanation,
+                      error_message: payload.message,
+                    }
+                  : {
+                      ...createEmptyExplanation(segId, 'standard', state.isMock),
+                      error_message: payload.message,
+                    },
+              }
+            : seg,
+        );
+        if (nextRegenerating[segId]) {
+          nextRegenerating = { ...nextRegenerating };
+          delete nextRegenerating[segId];
+        }
+        nextExplainingNow = false;
+      }
+
+      if (payload.ask_id) {
+        const askId = payload.ask_id;
+        nextQas = state.qas.map((qa) =>
+          qa.ask_id === askId
+            ? {
+                ...qa,
+                status: 'failed',
+                error_message: payload.message,
+              }
+            : qa,
+        );
+        nextAskingQuestion = false;
+      }
+
+      return {
+        lastError: formatted,
+        segments: nextSegments,
+        regeneratingSegmentIds: nextRegenerating,
+        explainingNow: nextExplainingNow,
+        qas: nextQas,
+        askingQuestion: nextAskingQuestion,
+      };
     });
   },
 

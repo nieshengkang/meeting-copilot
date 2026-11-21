@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  BarChart3,
   CheckCircle2,
   Cpu,
   KeyRound,
@@ -19,6 +20,7 @@ import {
 import { MockModeBadge } from '../components/MockModeBadge';
 import { getCopilotBridge } from '../services/bridgeClient';
 import { useConnectionStore } from '../stores/connectionStore';
+import { formatDurationMs, useMeetingStore } from '../stores/meetingStore';
 import {
   connectivityKey,
   useSettingsStore,
@@ -27,6 +29,7 @@ import {
   LLM_PROFILE_PRESETS,
   type ConnectivityTestResponse,
   type ExplainVerbosity,
+  type UsageSummaryResponse,
 } from '../types/contract';
 
 interface ConnectivityBannerProps {
@@ -82,10 +85,32 @@ function ConnectivityResultBanner({ result, error }: ConnectivityBannerProps) {
   );
 }
 
+function formatEstimatedCost(costCny: number, hasMockUsage: boolean): string {
+  if (hasMockUsage && costCny === 0) {
+    return '¥0.00（模拟模式）';
+  }
+  const formatted = costCny === 0 ? '¥0.00' : `¥${costCny.toFixed(4)}`;
+  return hasMockUsage ? `${formatted}（含模拟用量）` : formatted;
+}
+
+function isValidUsageSummary(value: unknown): value is UsageSummaryResponse {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+  const obj = value as Partial<UsageSummaryResponse>;
+  return Boolean(
+    obj.total &&
+      typeof obj.total === 'object' &&
+      typeof obj.total.asr_duration_s === 'number' &&
+      typeof obj.total.llm_input_tokens === 'number',
+  );
+}
+
 export function SettingsPage() {
   const apiClient = useConnectionStore((s) => s.apiClient);
   const appStatus = useConnectionStore((s) => s.appStatus);
   const bridgeAvailable = useConnectionStore((s) => s.bridgeAvailable);
+  const activeMeetingId = useMeetingStore((s) => s.meetingId);
 
   const {
     settings,
@@ -124,13 +149,37 @@ export function SettingsPage() {
   const [llmKeyDrafts, setLlmKeyDrafts] = useState<Record<string, string>>({});
   const [embeddingKeyDraft, setEmbeddingKeyDraft] = useState('');
 
+  // Local usage & cost estimation state (AC-5)
+  const [usageSummary, setUsageSummary] = useState<UsageSummaryResponse | null>(null);
+  const [loadingUsage, setLoadingUsage] = useState(false);
+  const [usageError, setUsageError] = useState<string | null>(null);
+
+  const loadUsageSummary = useCallback(async () => {
+    if (!apiClient || typeof apiClient.getUsageSummary !== 'function') {
+      return;
+    }
+    setLoadingUsage(true);
+    setUsageError(null);
+    try {
+      const res = await apiClient.getUsageSummary(activeMeetingId ?? undefined);
+      if (isValidUsageSummary(res)) {
+        setUsageSummary(res);
+      }
+    } catch (err) {
+      setUsageError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoadingUsage(false);
+    }
+  }, [apiClient, activeMeetingId]);
+
   useEffect(() => {
     if (apiClient) {
       // loadSettings internally preserves unsaved local edits when dirty === true
       void loadSettings(apiClient, getCopilotBridge()).catch(() => undefined);
       void loadAudioDevices(apiClient).catch(() => undefined);
+      void loadUsageSummary();
     }
-  }, [apiClient, loadSettings, loadAudioDevices]);
+  }, [apiClient, loadSettings, loadAudioDevices, loadUsageSummary]);
 
   const handleRefreshAudioDevices = async () => {
     if (!apiClient) return;
@@ -1024,6 +1073,156 @@ export function SettingsPage() {
           />
           <span>同时对「我（麦克风）」通道发言触发解释（默认关闭）</span>
         </label>
+      </section>
+
+      {/* Section 6: Local Usage & Cost Estimation (AC-5, PRD §9) */}
+      <section
+        data-testid="usage-summary-section"
+        className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <BarChart3 className="h-5 w-5 text-indigo-600" />
+            <h2 className="text-base font-bold text-slate-900">6. 本地用量与费用估算</h2>
+            {usageSummary?.total.has_mock_usage || usageSummary?.meeting?.has_mock_usage ? (
+              <MockModeBadge compact label="含模拟模式用量（费用 ¥0.00）" />
+            ) : null}
+          </div>
+
+          <button
+            type="button"
+            data-testid="refresh-usage-btn"
+            disabled={!canCallApi || loadingUsage}
+            onClick={() => void loadUsageSummary()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loadingUsage ? 'animate-spin' : ''}`} />
+            <span>刷新统计</span>
+          </button>
+        </div>
+
+        <p className="mt-1 text-xs text-slate-500">
+          仅在本机 SQLite 中统计 ASR 时长与 LLM / Embedding 估算 Token 及参考费用，绝不上报任何遥测数据；Mock 模式参考费用固定为 ¥0.00（模拟模式）。
+        </p>
+
+        {usageError ? (
+          <div className="mt-3 flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+            <XCircle className="h-4 w-4 shrink-0 text-rose-600" />
+            <span>获取本地用量统计失败：{usageError}</span>
+          </div>
+        ) : null}
+
+        <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+          {/* Current Meeting Usage Card */}
+          <div
+            data-testid="usage-current-meeting-card"
+            className="rounded-xl border border-slate-200 bg-slate-50/70 p-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-bold text-slate-800">本次会议用量</h3>
+              {usageSummary?.meeting ? (
+                <span className="font-mono text-[11px] text-slate-500">
+                  {usageSummary.meeting.meeting_id}
+                </span>
+              ) : null}
+            </div>
+
+            {usageSummary?.meeting ? (
+              <dl className="mt-3 space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <dt className="text-slate-500">ASR 识别时长</dt>
+                  <dd className="font-mono font-semibold text-slate-900">
+                    {formatDurationMs(usageSummary.meeting.asr_duration_s * 1000)} (
+                    {usageSummary.meeting.asr_duration_s.toFixed(1)}s)
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between">
+                  <dt className="text-slate-500">LLM 估算 Token（输入 / 输出）</dt>
+                  <dd className="font-mono font-semibold text-slate-900">
+                    {usageSummary.meeting.llm_input_tokens.toLocaleString()} /{' '}
+                    {usageSummary.meeting.llm_output_tokens.toLocaleString()}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between">
+                  <dt className="text-slate-500">Embedding 估算 Token</dt>
+                  <dd className="font-mono font-semibold text-slate-900">
+                    {usageSummary.meeting.embedding_tokens.toLocaleString()}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between border-t border-slate-200 pt-2">
+                  <dt className="font-semibold text-slate-700">参考估算费用</dt>
+                  <dd
+                    data-testid="usage-meeting-cost"
+                    className="font-mono text-sm font-bold text-indigo-700"
+                  >
+                    {formatEstimatedCost(
+                      usageSummary.meeting.estimated_cost_cny,
+                      usageSummary.meeting.has_mock_usage,
+                    )}
+                  </dd>
+                </div>
+              </dl>
+            ) : (
+              <p className="mt-3 text-xs text-slate-500">
+                当前暂无进行中或已关联的会议用量记录。
+              </p>
+            )}
+          </div>
+
+          {/* Total Local Usage Card */}
+          <div
+            data-testid="usage-total-card"
+            className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-bold text-indigo-950">本机累计用量</h3>
+              <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+                共 {usageSummary?.total.meeting_count ?? 0} 场会议
+              </span>
+            </div>
+
+            {usageSummary ? (
+              <dl className="mt-3 space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <dt className="text-slate-600">累计 ASR 识别时长</dt>
+                  <dd className="font-mono font-semibold text-slate-900">
+                    {formatDurationMs(usageSummary.total.asr_duration_s * 1000)} (
+                    {usageSummary.total.asr_duration_s.toFixed(1)}s)
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between">
+                  <dt className="text-slate-600">累计 LLM Token（输入 / 输出）</dt>
+                  <dd className="font-mono font-semibold text-slate-900">
+                    {usageSummary.total.llm_input_tokens.toLocaleString()} /{' '}
+                    {usageSummary.total.llm_output_tokens.toLocaleString()}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between">
+                  <dt className="text-slate-600">累计 Embedding Token</dt>
+                  <dd className="font-mono font-semibold text-slate-900">
+                    {usageSummary.total.embedding_tokens.toLocaleString()}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between border-t border-indigo-200/70 pt-2">
+                  <dt className="font-semibold text-indigo-950">累计参考费用</dt>
+                  <dd
+                    data-testid="usage-total-cost"
+                    className="font-mono text-sm font-bold text-indigo-700"
+                  >
+                    {formatEstimatedCost(
+                      usageSummary.total.estimated_cost_cny,
+                      usageSummary.total.has_mock_usage,
+                    )}
+                  </dd>
+                </div>
+              </dl>
+            ) : (
+              <p className="mt-3 text-xs text-slate-500">
+                {loadingUsage ? '正在加载本机累计用量…' : '暂无本地用量记录。'}
+              </p>
+            )}
+          </div>
+        </div>
       </section>
     </div>
   );

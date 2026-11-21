@@ -26,13 +26,14 @@ describe('FloatingOverlayView & M4 Milestone Sidebar (AC-5 & AC-6)', () => {
     window.copilotBridge = originalBridge;
   });
 
-  it('recognizes ?window=floating route query parameter and renders M4 MVP milestone in Sidebar', () => {
+  it('recognizes ?window=floating route query parameter strictly and renders M5 V1.0 milestone in Sidebar', () => {
     expect(isFloatingWindowRoute('?window=floating')).toBe(true);
     expect(isFloatingWindowRoute('?tab=meeting&window=floating')).toBe(true);
+    expect(isFloatingWindowRoute('?next=window=floating')).toBe(false);
     expect(isFloatingWindowRoute('')).toBe(false);
 
     render(<Sidebar activeTab="meeting" onSelectTab={() => undefined} />);
-    expect(screen.getByText('里程碑：M4 MVP 可用')).toBeInTheDocument();
+    expect(screen.getByText('里程碑：M5 V1.0')).toBeInTheDocument();
   });
 
   it('defaults to explain_only mode, toggles transcript_and_explain, adjusts opacity via copilotBridge, switches verbosity and returns to main window', async () => {

@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Database,
   ExternalLink,
+  FileText,
   FlaskConical,
   Loader2,
   MessageSquare,
@@ -15,6 +16,7 @@ import {
   Quote,
   RotateCcw,
   Send,
+  Sparkles,
   Square,
   X,
 } from 'lucide-react';
@@ -39,10 +41,19 @@ import type {
   ControlAction,
   ExplainVerbosity,
   ExplanationFeedback,
+  KbTermItem,
   MeetingSegment,
   MeetingState,
+  MeetingSummaryDocument,
   ReplayMeetingOptions,
 } from '../types/contract';
+
+export interface MeetingPageProps {
+  onNavigateToHistory?: (
+    meetingId: string,
+    tab?: 'transcript' | 'explain' | 'qa' | 'summary',
+  ) => void;
+}
 
 const MEETING_STATE_META: Record<
   MeetingState,
@@ -65,7 +76,7 @@ const MEETING_STATE_META: Record<
   },
 };
 
-export function MeetingPage() {
+export function MeetingPage({ onNavigateToHistory }: MeetingPageProps = {}) {
   const apiClient = useConnectionStore((s) => s.apiClient);
   const wsState = useConnectionStore((s) => s.wsState);
   const lastWsError = useConnectionStore((s) => s.lastWsError);
@@ -140,6 +151,16 @@ export function MeetingPage() {
     null,
   );
   const [floatingOpen, setFloatingOpen] = useState<boolean>(false);
+  const [activeTerms, setActiveTerms] = useState<KbTermItem[]>([]);
+
+  // Post-meeting summary confirmation modal state (AC-2)
+  const [summaryModalOpen, setSummaryModalOpen] = useState(false);
+  const [endedMeetingId, setEndedMeetingId] = useState<string | null>(null);
+  const [endedMeetingTitle, setEndedMeetingTitle] = useState<string>('');
+  const [generatingSummary, setGeneratingSummary] = useState(false);
+  const [generatedSummary, setGeneratedSummary] =
+    useState<MeetingSummaryDocument | null>(null);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
 
   const askInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -156,6 +177,25 @@ export function MeetingPage() {
       void loadKnowledgeBases(apiClient).catch(() => undefined);
     }
   }, [apiClient, kbs.length, loadKnowledgeBases]);
+
+  // Load active glossary terms for in-meeting real-time term highlighting (AC-4)
+  useEffect(() => {
+    if (!apiClient || typeof apiClient.getActiveTerms !== 'function') {
+      return;
+    }
+    let cancelled = false;
+    void apiClient
+      .getActiveTerms(selectedKbIds.length > 0 ? selectedKbIds : undefined)
+      .then((res) => {
+        if (!cancelled && res && Array.isArray(res.items)) {
+          setActiveTerms(res.items);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [apiClient, selectedKbIds]);
 
   // Restore active/latest meeting utterances, segments & QAs guarded by hydratedMeetingId (AC-2)
   useEffect(() => {
@@ -247,6 +287,42 @@ export function MeetingPage() {
       sendControl(action);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleStopMeetingClick = () => {
+    const targetId = meetingId;
+    const targetTitle = meetingTitle.trim();
+    handleSimpleControl('stop');
+    setEndedMeetingId(targetId);
+    setEndedMeetingTitle(targetTitle);
+    setGeneratedSummary(null);
+    setSummaryError(null);
+    setSummaryModalOpen(true);
+  };
+
+  const handleConfirmGenerateSummary = async () => {
+    if (!apiClient || !endedMeetingId) {
+      setSummaryError('缺少会议 ID 或本地后端未就绪，请稍后在历史会议中生成');
+      return;
+    }
+    setGeneratingSummary(true);
+    setSummaryError(null);
+    try {
+      const doc = await apiClient.generateMeetingSummary(endedMeetingId);
+      setGeneratedSummary(doc);
+    } catch (err) {
+      setSummaryError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setGeneratingSummary(false);
+    }
+  };
+
+  const handleGoToHistorySummary = () => {
+    const targetId = endedMeetingId;
+    setSummaryModalOpen(false);
+    if (targetId) {
+      onNavigateToHistory?.(targetId, 'summary');
     }
   };
 
@@ -531,7 +607,7 @@ export function MeetingPage() {
               type="button"
               data-testid="stop-listening-btn"
               disabled={!isConnected}
-              onClick={() => handleSimpleControl('stop')}
+              onClick={handleStopMeetingClick}
               className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-900 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Square className="h-3.5 w-3.5" />
@@ -691,6 +767,7 @@ export function MeetingPage() {
             renamingSpeakerId={renamingSpeakerId}
             canRenameSpeaker={Boolean(apiClient)}
             onRenameSpeaker={handleRenameSpeaker}
+            activeTerms={activeTerms}
           />
         </div>
 
@@ -703,6 +780,7 @@ export function MeetingPage() {
           regeneratingSegmentIds={regeneratingSegmentIds}
           feedbackSubmittingIds={feedbackSubmittingIds}
           canTriggerExplain={Boolean((apiClient && meetingId) || isConnected)}
+          activeTerms={activeTerms}
           onChangeVerbosity={handleChangeVerbosity}
           onExplainNow={handleExplainNow}
           onRegenerate={handleRegenerateSegment}
@@ -825,6 +903,113 @@ export function MeetingPage() {
         onClose={() => setReplayModalOpen(false)}
         onSubmit={handleReplaySubmit}
       />
+
+      {/* Post-Meeting Summary Confirmation Modal (AC-2) */}
+      {summaryModalOpen ? (
+        <div
+          data-testid="post-meeting-summary-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="post-meeting-summary-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <FileText className="h-5 w-5 text-indigo-600" />
+                <h2
+                  id="post-meeting-summary-title"
+                  className="text-base font-bold text-slate-900"
+                >
+                  是否立即生成会议纪要？
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSummaryModalOpen(false)}
+                aria-label="关闭纪要提示弹窗"
+                className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <p className="mt-2 text-xs leading-relaxed text-slate-600">
+              会议「{endedMeetingTitle || endedMeetingId || '当前会议'}」已结束。系统可自动汇总转写、需求变更出处、待确认问题与 Action Items，生成标准 7 块 Markdown 纪要。
+            </p>
+
+            {summaryError ? (
+              <div
+                role="alert"
+                className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-900"
+              >
+                {summaryError}
+              </div>
+            ) : null}
+
+            {generatedSummary ? (
+              <div
+                data-testid="post-meeting-summary-success"
+                className="mt-3 space-y-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-950"
+              >
+                <div className="flex flex-wrap items-center gap-2 font-semibold">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                  <span>会议纪要已生成</span>
+                  {generatedSummary.is_mock ? (
+                    <MockModeBadge compact label="模拟纪要" />
+                  ) : null}
+                  {generatedSummary.used_map_reduce ? (
+                    <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-semibold text-indigo-800">
+                      Map-Reduce 长会议汇总
+                    </span>
+                  ) : null}
+                </div>
+                <p className="text-emerald-900">
+                  可立即前往「历史会议 → 纪要」Tab 查看、编辑、复制或导出 .md 文件。
+                </p>
+              </div>
+            ) : null}
+
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                data-testid="skip-generate-summary-btn"
+                onClick={() => setSummaryModalOpen(false)}
+                className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                {generatedSummary ? '留在当前页' : '暂不生成'}
+              </button>
+
+              {generatedSummary ? (
+                <button
+                  type="button"
+                  data-testid="goto-history-summary-btn"
+                  onClick={handleGoToHistorySummary}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  <span>前往历史会议 → 纪要</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="confirm-generate-summary-btn"
+                  disabled={generatingSummary || !apiClient || !endedMeetingId}
+                  onClick={() => void handleConfirmGenerateSummary()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+                >
+                  {generatingSummary ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" />
+                  )}
+                  <span>{generatingSummary ? '正在生成纪要…' : '立即生成纪要'}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

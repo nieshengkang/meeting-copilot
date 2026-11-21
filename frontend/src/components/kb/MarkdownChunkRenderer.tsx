@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react';
+import type { KbTermItem } from '../../types/contract';
+import { HighlightedTermText } from '../meeting/HighlightedTermText';
 
 interface MarkdownBlock {
   type: 'heading' | 'table' | 'ul' | 'ol' | 'paragraph';
@@ -161,7 +163,27 @@ function parseMarkdownBlocks(content: string): MarkdownBlock[] {
   return blocks;
 }
 
-function renderInlineMarkdown(text: string): ReactNode[] {
+function renderPlainSegment(
+  segment: string,
+  keyPrefix: string,
+  highlightTerms?: readonly KbTermItem[],
+): ReactNode {
+  if (!highlightTerms || highlightTerms.length === 0) {
+    return segment;
+  }
+  return (
+    <HighlightedTermText
+      key={keyPrefix}
+      text={segment}
+      activeTerms={highlightTerms}
+    />
+  );
+}
+
+function renderInlineMarkdown(
+  text: string,
+  highlightTerms?: readonly KbTermItem[],
+): ReactNode[] {
   const parts: ReactNode[] = [];
   const tokenRe = /(\*\*[^*]+\*\*|`[^`]+`)/g;
   let lastIndex = 0;
@@ -170,13 +192,20 @@ function renderInlineMarkdown(text: string): ReactNode[] {
 
   while ((match = tokenRe.exec(text)) !== null) {
     if (match.index > lastIndex) {
-      parts.push(text.slice(lastIndex, match.index));
+      parts.push(
+        renderPlainSegment(
+          text.slice(lastIndex, match.index),
+          `p-${keyIdx}`,
+          highlightTerms,
+        ),
+      );
+      keyIdx += 1;
     }
     const token = match[0];
     if (token.startsWith('**') && token.endsWith('**')) {
       parts.push(
         <strong key={`b-${keyIdx}`} className="font-semibold text-slate-900">
-          {token.slice(2, -2)}
+          {renderPlainSegment(token.slice(2, -2), `bi-${keyIdx}`, highlightTerms)}
         </strong>,
       );
     } else if (token.startsWith('`') && token.endsWith('`')) {
@@ -194,15 +223,20 @@ function renderInlineMarkdown(text: string): ReactNode[] {
   }
 
   if (lastIndex < text.length) {
-    parts.push(text.slice(lastIndex));
+    parts.push(
+      renderPlainSegment(text.slice(lastIndex), `tail-${keyIdx}`, highlightTerms),
+    );
   }
 
-  return parts.length > 0 ? parts : [text];
+  return parts.length > 0
+    ? parts
+    : [renderPlainSegment(text, 'single', highlightTerms)];
 }
 
 export interface MarkdownChunkRendererProps {
   content: string;
   className?: string;
+  highlightTerms?: readonly KbTermItem[];
 }
 
 /**
@@ -212,6 +246,7 @@ export interface MarkdownChunkRendererProps {
 export function MarkdownChunkRenderer({
   content,
   className = '',
+  highlightTerms,
 }: MarkdownChunkRendererProps) {
   const blocks = parseMarkdownBlocks(content);
 
@@ -233,7 +268,7 @@ export function MarkdownChunkRenderer({
                 : 'text-sm font-semibold text-slate-800';
           return (
             <div key={idx} className={sizeClass}>
-              {renderInlineMarkdown(text)}
+              {renderInlineMarkdown(text, highlightTerms)}
             </div>
           );
         }
@@ -252,7 +287,7 @@ export function MarkdownChunkRenderer({
                         key={colIdx}
                         className="whitespace-nowrap px-3 py-2 font-semibold text-slate-700"
                       >
-                        {renderInlineMarkdown(h)}
+                        {renderInlineMarkdown(h, highlightTerms)}
                       </th>
                     ))}
                   </tr>
@@ -265,7 +300,7 @@ export function MarkdownChunkRenderer({
                           key={colIdx}
                           className="px-3 py-2 align-top text-slate-700"
                         >
-                          {renderInlineMarkdown(row[colIdx] ?? '')}
+                          {renderInlineMarkdown(row[colIdx] ?? '', highlightTerms)}
                         </td>
                       ))}
                     </tr>
@@ -280,7 +315,7 @@ export function MarkdownChunkRenderer({
           return (
             <ul key={idx} className="list-disc space-y-1 pl-5">
               {(block.lines ?? []).map((item, liIdx) => (
-                <li key={liIdx}>{renderInlineMarkdown(item)}</li>
+                <li key={liIdx}>{renderInlineMarkdown(item, highlightTerms)}</li>
               ))}
             </ul>
           );
@@ -290,7 +325,7 @@ export function MarkdownChunkRenderer({
           return (
             <ol key={idx} className="list-decimal space-y-1 pl-5">
               {(block.lines ?? []).map((item, liIdx) => (
-                <li key={liIdx}>{renderInlineMarkdown(item)}</li>
+                <li key={liIdx}>{renderInlineMarkdown(item, highlightTerms)}</li>
               ))}
             </ol>
           );
@@ -298,7 +333,7 @@ export function MarkdownChunkRenderer({
 
         return (
           <p key={idx} className="whitespace-pre-wrap break-words">
-            {renderInlineMarkdown((block.lines ?? []).join('\n'))}
+            {renderInlineMarkdown((block.lines ?? []).join('\n'), highlightTerms)}
           </p>
         );
       })}

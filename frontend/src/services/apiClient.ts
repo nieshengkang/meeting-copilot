@@ -1,4 +1,5 @@
 import type {
+  ActiveTermsResponse,
   ApiErrorCode,
   ApiErrorEnvelope,
   AppSettings,
@@ -7,13 +8,19 @@ import type {
   AudioDevicesResponse,
   ConnectivityTestRequest,
   ConnectivityTestResponse,
+  CreateKbTermRequest,
   CreateKnowledgeBaseRequest,
   CurrentMeetingResponse,
   DeleteKbDocumentResponse,
+  DeleteKbTermResponse,
   DeleteKnowledgeBaseResponse,
+  DeleteMeetingResponse,
   ExplainNowRequest,
   ExplainNowResponse,
   ExplanationFeedback,
+  ExportSummaryMarkdownResult,
+  ExtractKbTermsResponse,
+  GenerateMeetingSummaryRequest,
   HealthResponse,
   KbDocumentListResponse,
   KbDocumentPreviewResponse,
@@ -21,12 +28,17 @@ import type {
   KbDocumentUploadResponse,
   KbSearchRequest,
   KbSearchResponse,
+  KbTermItem,
+  KbTermListResponse,
   KnowledgeBaseListResponse,
   KnowledgeBaseSummary,
+  MeetingListResponse,
   MeetingQaItem,
   MeetingQasResponse,
+  MeetingSearchResponse,
   MeetingSegment,
   MeetingSegmentsResponse,
+  MeetingSummaryDocument,
   MeetingUtterance,
   MeetingUtterancesResponse,
   RegenerateSegmentRequest,
@@ -37,8 +49,11 @@ import type {
   SegmentFeedbackResponse,
   SpeakerInfo,
   UpdateKbDocumentRequest,
+  UpdateKbTermRequest,
   UpdateKnowledgeBaseRequest,
+  UpdateMeetingSummaryRequest,
   UploadConflictPolicy,
+  UsageSummaryResponse,
 } from '../types/contract';
 
 export type FetchImpl = typeof fetch;
@@ -514,6 +529,225 @@ export class LocalCoreApiClient {
       return raw.qas;
     }
     return [];
+  }
+
+  // --------------------------------------------------------------------------
+  // Contract 05 — Summary, History Search, Glossary & Usage (§3)
+  // --------------------------------------------------------------------------
+
+  async generateMeetingSummary(
+    meetingId: string,
+    payload?: GenerateMeetingSummaryRequest,
+  ): Promise<MeetingSummaryDocument> {
+    return this.request<MeetingSummaryDocument>(
+      `/api/v1/meetings/${encodeURIComponent(meetingId)}/summary`,
+      {
+        method: 'POST',
+        requiresAuth: true,
+        body: {
+          force_regenerate: Boolean(payload?.force_regenerate),
+        },
+      },
+    );
+  }
+
+  async getMeetingSummary(meetingId: string): Promise<MeetingSummaryDocument> {
+    return this.request<MeetingSummaryDocument>(
+      `/api/v1/meetings/${encodeURIComponent(meetingId)}/summary`,
+      {
+        method: 'GET',
+        requiresAuth: true,
+      },
+    );
+  }
+
+  async updateMeetingSummary(
+    meetingId: string,
+    payload: UpdateMeetingSummaryRequest,
+  ): Promise<MeetingSummaryDocument> {
+    return this.request<MeetingSummaryDocument>(
+      `/api/v1/meetings/${encodeURIComponent(meetingId)}/summary`,
+      {
+        method: 'PUT',
+        requiresAuth: true,
+        body: {
+          content_md: payload.content_md,
+        },
+      },
+    );
+  }
+
+  async exportMeetingSummaryMarkdown(
+    meetingId: string,
+  ): Promise<ExportSummaryMarkdownResult> {
+    const endpoint = `/api/v1/meetings/${encodeURIComponent(meetingId)}/summary/export`;
+    let response: Response;
+    try {
+      response = await this.fetchFn(`${this.baseUrl}${endpoint}`, {
+        method: 'GET',
+        headers: {
+          Accept: 'text/markdown, text/plain;q=0.9, */*;q=0.8',
+          'X-MC-Token': this.token,
+        },
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      throw new ApiClientError(`Network error: ${msg}`, 0, 'NETWORK_ERROR');
+    }
+
+    if (!response.ok) {
+      throw await parseErrorResponse(response);
+    }
+
+    const content = await response.text();
+    const contentType =
+      response.headers.get('content-type') ?? 'text/markdown; charset=utf-8';
+    const disposition = response.headers.get('content-disposition') ?? '';
+    let filename = `meeting-summary-${meetingId}.md`;
+    const utf8Match = disposition.match(/filename\*=UTF-8''([^;\r\n]+)/i);
+    const plainMatch = disposition.match(/filename="?([^";\r\n]+)"?/i);
+    if (utf8Match && utf8Match[1]) {
+      try {
+        filename = decodeURIComponent(utf8Match[1]);
+      } catch {
+        filename = utf8Match[1];
+      }
+    } else if (plainMatch && plainMatch[1]) {
+      filename = plainMatch[1];
+    }
+
+    return { content, filename, contentType };
+  }
+
+  async listMeetings(params?: {
+    limit?: number;
+    offset?: number;
+  }): Promise<MeetingListResponse> {
+    const limit = params?.limit ?? 50;
+    const offset = params?.offset ?? 0;
+    const qs = new URLSearchParams({
+      limit: String(limit),
+      offset: String(offset),
+    });
+    return this.request<MeetingListResponse>(`/api/v1/meetings?${qs.toString()}`, {
+      method: 'GET',
+      requiresAuth: true,
+    });
+  }
+
+  async searchMeetings(query: string, limit = 30): Promise<MeetingSearchResponse> {
+    const qs = new URLSearchParams({
+      q: query.trim(),
+      limit: String(limit),
+    });
+    return this.request<MeetingSearchResponse>(
+      `/api/v1/meetings/search?${qs.toString()}`,
+      {
+        method: 'GET',
+        requiresAuth: true,
+      },
+    );
+  }
+
+  async deleteMeeting(meetingId: string): Promise<DeleteMeetingResponse> {
+    return this.request<DeleteMeetingResponse>(
+      `/api/v1/meetings/${encodeURIComponent(meetingId)}`,
+      {
+        method: 'DELETE',
+        requiresAuth: true,
+      },
+    );
+  }
+
+  async listKbTerms(kbId: string): Promise<KbTermListResponse> {
+    return this.request<KbTermListResponse>(
+      `/api/v1/kbs/${encodeURIComponent(kbId)}/terms`,
+      {
+        method: 'GET',
+        requiresAuth: true,
+      },
+    );
+  }
+
+  async createKbTerm(
+    kbId: string,
+    payload: CreateKbTermRequest,
+  ): Promise<KbTermItem> {
+    return this.request<KbTermItem>(
+      `/api/v1/kbs/${encodeURIComponent(kbId)}/terms`,
+      {
+        method: 'POST',
+        requiresAuth: true,
+        body: {
+          term: payload.term.trim(),
+          definition: payload.definition.trim(),
+          ...(payload.source_chunk_id !== undefined
+            ? { source_chunk_id: payload.source_chunk_id }
+            : {}),
+        },
+      },
+    );
+  }
+
+  async updateTerm(
+    termId: string,
+    payload: UpdateKbTermRequest,
+  ): Promise<KbTermItem> {
+    const body: UpdateKbTermRequest = {};
+    if (payload.term !== undefined) {
+      body.term = payload.term.trim();
+    }
+    if (payload.definition !== undefined) {
+      body.definition = payload.definition.trim();
+    }
+    return this.request<KbTermItem>(`/api/v1/terms/${encodeURIComponent(termId)}`, {
+      method: 'PATCH',
+      requiresAuth: true,
+      body,
+    });
+  }
+
+  async deleteTerm(termId: string): Promise<DeleteKbTermResponse> {
+    return this.request<DeleteKbTermResponse>(
+      `/api/v1/terms/${encodeURIComponent(termId)}`,
+      {
+        method: 'DELETE',
+        requiresAuth: true,
+      },
+    );
+  }
+
+  async extractKbTerms(kbId: string): Promise<ExtractKbTermsResponse> {
+    return this.request<ExtractKbTermsResponse>(
+      `/api/v1/kbs/${encodeURIComponent(kbId)}/terms/extract`,
+      {
+        method: 'POST',
+        requiresAuth: true,
+      },
+    );
+  }
+
+  async getActiveTerms(kbIds?: string[]): Promise<ActiveTermsResponse> {
+    const filtered = (kbIds ?? []).map((id) => id.trim()).filter(Boolean);
+    const endpoint =
+      filtered.length > 0
+        ? `/api/v1/terms/active?${new URLSearchParams({ kb_ids: filtered.join(',') }).toString()}`
+        : '/api/v1/terms/active';
+    return this.request<ActiveTermsResponse>(endpoint, {
+      method: 'GET',
+      requiresAuth: true,
+    });
+  }
+
+  async getUsageSummary(meetingId?: string | null): Promise<UsageSummaryResponse> {
+    const trimmed = meetingId?.trim();
+    const endpoint = trimmed
+      ? `/api/v1/usage/summary?${new URLSearchParams({ meeting_id: trimmed }).toString()}`
+      : '/api/v1/usage/summary';
+    return this.request<UsageSummaryResponse>(endpoint, {
+      method: 'GET',
+      requiresAuth: true,
+    });
   }
 
   private async request<T>(
