@@ -394,3 +394,130 @@ class ReplayAcceptedResponse(BaseModel):
     is_mock: bool
     frame_count: int = Field(ge=0)
     duration_ms: int = Field(ge=0)
+
+
+# ---------------------------------------------------------------------------
+# M4 Semantic Segments, RAG Explanations & Follow-up Ask (Contract 04 §3)
+# ---------------------------------------------------------------------------
+
+
+class CitationItemResponse(BaseModel):
+    citation_index: int = Field(ge=1)
+    chunk_id: str
+    doc_id: str
+    kb_id: str
+    doc_name: str
+    version: str
+    heading_path: str
+    snippet: str
+    score: float
+
+
+class ExplanationSectionsResponse(BaseModel):
+    talk: str
+    logic: str
+    relation: str
+    questions: str
+
+
+class ExplanationItemResponse(BaseModel):
+    segment_id: str
+    verbosity: Literal["concise", "standard", "detailed"]
+    sections: ExplanationSectionsResponse
+    content_md: str
+    citations: list[CitationItemResponse]
+    model: str
+    provider: str
+    is_mock: bool
+    used_fallback: bool
+    latency_ms: int = Field(ge=0)
+    feedback: int
+    error_message: str | None = None
+
+
+class SegmentItemResponse(BaseModel):
+    segment_id: str
+    meeting_id: str
+    seq_num: int = Field(ge=1)
+    speaker_id: str
+    speaker_name: str
+    speaker_color: str
+    start_ms: int = Field(ge=0)
+    end_ms: int = Field(ge=0)
+    raw_text: str
+    utterance_ids: list[str]
+    is_merged: bool
+    status: Literal["pending", "streaming", "done", "failed"]
+    explanation: ExplanationItemResponse | None = None
+
+
+class SegmentListResponse(BaseModel):
+    meeting_id: str
+    items: list[SegmentItemResponse]
+
+
+class ExplainNowRequest(_IgnoreExtraModel):
+    utterance_id: str | None = None
+    text: str | None = None
+
+
+class ExplainNowAcceptedResponse(BaseModel):
+    segment_id: str
+    meeting_id: str
+    is_merged: bool
+    status: Literal["pending", "streaming", "done", "failed"] = "pending"
+
+
+class SegmentRegenerateRequest(_IgnoreExtraModel):
+    verbosity: Literal["concise", "standard", "detailed"] | None = None
+
+
+class SegmentRegenerateAcceptedResponse(BaseModel):
+    segment_id: str
+    status: Literal["streaming", "pending"] = "streaming"
+
+
+class SegmentFeedbackRequest(_IgnoreExtraModel):
+    feedback: Literal[-1, 0, 1]
+
+
+class SegmentFeedbackResponse(BaseModel):
+    segment_id: str
+    feedback: Literal[-1, 0, 1]
+
+
+class MeetingAskRequest(_IgnoreExtraModel):
+    question: str = Field(min_length=1, max_length=2000)
+    selected_text: str | None = None
+    segment_id: str | None = None
+
+
+class MeetingAskAcceptedResponse(BaseModel):
+    ask_id: str
+    meeting_id: str
+    segment_id: str | None = None
+    selected_text: str | None = None
+    question: str
+    status: Literal["streaming", "done", "failed"] = "streaming"
+    is_mock: bool
+
+
+class MeetingQAItemResponse(BaseModel):
+    ask_id: str
+    meeting_id: str
+    segment_id: str | None = None
+    selected_text: str | None = None
+    question: str
+    answer_md: str
+    citations: list[CitationItemResponse]
+    model: str
+    provider: str
+    is_mock: bool
+    status: Literal["streaming", "done", "failed"]
+    error_message: str | None = None
+    created_at: str
+
+
+class MeetingQAListResponse(BaseModel):
+    meeting_id: str
+    items: list[MeetingQAItemResponse]

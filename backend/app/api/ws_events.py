@@ -213,6 +213,11 @@ async def ws_events(websocket: WebSocket) -> None:
                     )
                     continue
                 await manager.broadcast_status(status_payload)
+                if control_payload.action == "explain_now":
+                    active_meeting_id = status_payload.get("meeting_id")
+                    explain_service = getattr(websocket.app.state, "explain_service", None)
+                    if active_meeting_id and explain_service is not None:
+                        await explain_service.explain_now_if_available(str(active_meeting_id))
             else:
                 await client.send_event(
                     WSEventType.ERROR,

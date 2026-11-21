@@ -45,6 +45,8 @@ from .silence import SilenceMonitor
 logger = logging.getLogger(__name__)
 
 EventSink = Callable[[str, dict[str, Any]], Awaitable[None]]
+UtteranceFinalCallback = Callable[[UtteranceView], Awaitable[Any]]
+SessionEndingCallback = Callable[[str], Awaitable[Any]]
 SessionStateLiteral = Literal["idle", "listening", "paused"]
 SourceModeLiteral = Literal["live", "replay", "mock"]
 
@@ -84,6 +86,8 @@ class RealtimeService:
         audio_provider: AudioCaptureProvider | None = None,
         feature_flags: FeatureFlags | None = None,
         event_sink: EventSink | None = None,
+        on_utterance_final: UtteranceFinalCallback | None = None,
+        on_session_ending: SessionEndingCallback | None = None,
         silence_rms_threshold: float = 0.005,
         silence_duration_ms: int = 60_000,
         echo_window_ms: int = 3000,
@@ -96,6 +100,8 @@ class RealtimeService:
         self._audio_provider: AudioCaptureProvider = audio_provider or WasapiAudioCaptureProvider()
         self._feature_flags = feature_flags or FeatureFlags()
         self._event_sink = event_sink
+        self._on_utterance_final = on_utterance_final
+        self._on_session_ending = on_session_ending
         self._level_broadcast_interval_s = max(0.05, float(level_broadcast_interval_s))
 
         self._lock = asyncio.Lock()
@@ -136,6 +142,12 @@ class RealtimeService:
 
     def set_event_sink(self, sink: EventSink | None) -> None:
         self._event_sink = sink
+
+    def set_utterance_final_callback(self, cb: UtteranceFinalCallback | None) -> None:
+        self._on_utterance_final = cb
+
+    def set_session_ending_callback(self, cb: SessionEndingCallback | None) -> None:
+        self._on_session_ending = cb
 
     async def _emit(self, event_type: str, payload: dict[str, Any]) -> None:
         if self._event_sink is not None:
@@ -289,6 +301,11 @@ class RealtimeService:
                 "is_mock": event.is_mock,
             },
         )
+        if self._on_utterance_final is not None:
+            try:
+                await self._on_utterance_final(saved)
+            except Exception as exc:
+                logger.warning("Utterance final callback failed for %s: %s", saved.utterance_id, exc)
 
     async def ingest_pcm_frame(
         self,
@@ -676,6 +693,11 @@ class RealtimeService:
         await self._stop_all_channels()
 
         if meeting_id is not None:
+            if self._on_session_ending is not None:
+                try:
+                    await self._on_session_ending(meeting_id)
+                except Exception as exc:
+                    logger.warning("Session ending callback failed for meeting=%s: %s", meeting_id, exc)
             duration_s = max(0, int(round(elapsed_ms / 1000.0)))
             if elapsed_ms > 0 and duration_s == 0:
                 duration_s = 1

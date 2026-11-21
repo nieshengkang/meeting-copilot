@@ -7,7 +7,7 @@ import logging
 import socket
 import sys
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 
 import httpx
@@ -17,6 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app import APP_VERSION
 from app.api.routes_connectivity import router as connectivity_router
+from app.api.routes_explain import router as explain_router
 from app.api.routes_health import router as health_router
 from app.api.routes_kb import router as kb_router
 from app.api.routes_realtime import router as realtime_router
@@ -29,6 +30,8 @@ from app.core.errors import register_exception_handlers
 from app.core.feature_flags import FeatureFlags
 from app.core.logging import SecretRedactingFilter, configure_logging
 from app.core.secrets import InMemorySecretStore
+from app.domain.explain.explainer import ExplainKBHit, ExplainKBSearchResult
+from app.domain.explain.service import ExplainService
 from app.domain.kb.service import KBService
 from app.domain.realtime.service import RealtimeService
 from app.domain.session_state import SessionStateMachine
@@ -36,6 +39,7 @@ from app.providers.audio_wasapi import WasapiAudioCaptureProvider
 from app.providers.base import AudioCaptureProvider
 from app.providers.registry import ProviderRegistry
 from app.storage.database import Database
+from app.storage.explain_repo import ExplainRepository
 from app.storage.kb_repo import KBRepository
 from app.storage.meeting_repo import MeetingRepository
 from app.storage.settings_repo import SettingsRepository
@@ -72,6 +76,7 @@ def create_app(
     settings_repo = SettingsRepository(database)
     kb_repo = KBRepository(database)
     meeting_repo = MeetingRepository(database)
+    explain_repo = ExplainRepository(database)
     vector_store = LanceVectorStore(runtime_config.lancedb_dir)
     provider_registry = ProviderRegistry(http_transport=http_transport)
     kb_service = KBService(
@@ -89,6 +94,52 @@ def create_app(
     # Ensure database schema exists even when tests call TestClient without lifespan context
     database.initialize()
 
+    async def _kb_search_for_explain(
+        query: str,
+        kb_ids: Sequence[str] | None,
+        meeting_topic: str | None,
+        top_k: int,
+    ) -> ExplainKBSearchResult:
+        if kb_ids:
+            target_kb_ids = [kid for kid in kb_ids if kid]
+        else:
+            target_kb_ids = [kb.id for kb in kb_repo.list_kbs() if kb.enabled]
+        searchable = kb_repo.list_searchable_chunks(target_kb_ids)
+        if not searchable:
+            return ExplainKBSearchResult(hits=[], kb_empty=True)
+
+        search_res = await kb_service.search(
+            query=query,
+            kb_ids=target_kb_ids,
+            top_k=top_k,
+            meeting_topic=meeting_topic,
+        )
+        relevant = [
+            ExplainKBHit(
+                chunk_id=h.chunk_id,
+                doc_id=h.doc_id,
+                kb_id=h.kb_id,
+                doc_name=h.doc_name,
+                version=h.version,
+                heading_path=h.heading_path,
+                content=h.content,
+                score=h.score,
+            )
+            for h in search_res.hits
+            if h.bm25_score > 0.0 or h.vector_score >= 0.28
+        ]
+        return ExplainKBSearchResult(hits=relevant, kb_empty=False)
+
+    explain_service = ExplainService(
+        explain_repo=explain_repo,
+        meeting_repo=meeting_repo,
+        settings_repo=settings_repo,
+        secret_store=secret_store,
+        provider_registry=provider_registry,
+        kb_search_fn=_kb_search_for_explain,
+        event_sink=ws_manager.broadcast_event,
+    )
+
     realtime_service = RealtimeService(
         meeting_repo=meeting_repo,
         settings_repo=settings_repo,
@@ -97,6 +148,8 @@ def create_app(
         audio_provider=resolved_audio_provider,
         feature_flags=resolved_flags,
         event_sink=ws_manager.broadcast_event,
+        on_utterance_final=explain_service.on_utterance_final,
+        on_session_ending=explain_service.on_session_ending,
     )
 
     secret_filter = SecretRedactingFilter(
@@ -114,6 +167,7 @@ def create_app(
             yield
         finally:
             await realtime_service.shutdown()
+            await explain_service.shutdown()
 
     app = FastAPI(
         title="Meeting Copilot Local Core",
@@ -132,10 +186,12 @@ def create_app(
     app.state.settings_repo = settings_repo
     app.state.kb_repo = kb_repo
     app.state.meeting_repo = meeting_repo
+    app.state.explain_repo = explain_repo
     app.state.vector_store = vector_store
     app.state.kb_service = kb_service
     app.state.provider_registry = provider_registry
     app.state.audio_provider = resolved_audio_provider
+    app.state.explain_service = explain_service
     app.state.realtime_service = realtime_service
     app.state.session_state = session_state
     app.state.ws_manager = ws_manager
@@ -157,6 +213,7 @@ def create_app(
     app.include_router(connectivity_router)
     app.include_router(kb_router)
     app.include_router(realtime_router)
+    app.include_router(explain_router)
     app.include_router(ws_router)
 
     return app

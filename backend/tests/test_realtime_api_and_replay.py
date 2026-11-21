@@ -188,8 +188,8 @@ def test_sqlite_smooth_migration_from_v2_to_v3_and_default_speakers(tmp_path: Pa
 
     with db.connection() as conn:
         versions = {int(row["version"]) for row in conn.execute("SELECT version FROM schema_migrations").fetchall()}
-        assert {1, 2, SCHEMA_VERSION}.issubset(versions)
-        assert SCHEMA_VERSION == 3
+        assert {1, 2, 3, SCHEMA_VERSION}.issubset(versions)
+        assert SCHEMA_VERSION >= 3
 
         # Existing settings preserved
         row = conn.execute("SELECT value_json FROM app_settings WHERE key = 'app_settings_v1'").fetchone()

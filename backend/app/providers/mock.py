@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator, Sequence
 import hashlib
 import math
 import re
 import time
+from typing import Any
 
 from app.providers.audio_resampler import FRAME_DURATION_MS, compute_pcm_rms
 from app.providers.base import (
@@ -266,9 +268,20 @@ class MockASRProvider(ASRProvider):
 class MockLLMProvider(LLMProvider):
     """Simulated LLM provider; always reports is_mock=True."""
 
+    def __init__(self, *, model: str = "mock-gpt") -> None:
+        self._model = model.strip() or "mock-gpt"
+
     @property
     def provider_name(self) -> str:
         return "mock"
+
+    @property
+    def model_name(self) -> str:
+        return self._model
+
+    @property
+    def is_mock(self) -> bool:
+        return True
 
     async def test_connectivity(self, timeout_ms: int = 5000) -> ConnectivityResult:
         start = time.perf_counter()
@@ -281,6 +294,108 @@ class MockLLMProvider(LLMProvider):
             message="Mock LLM provider ready (simulated mode, not real remote API)",
             is_mock=True,
         )
+
+    @staticmethod
+    def build_explain_sections(
+        *,
+        raw_text: str,
+        speaker_name: str = "他人",
+        meeting_title: str = "",
+        kb_hits: Sequence[Any] = (),
+        kb_empty: bool = False,
+    ) -> dict[str, str]:
+        """Generate deterministic, readable 4-section Chinese explanation from segment & KB hits."""
+        cleaned = raw_text.strip() or "（空发言）"
+        topic = (meeting_title or "").strip() or "当前需求评审"
+        short_focus = cleaned[:28] + ("…" if len(cleaned) > 28 else "")
+
+        talk = (
+            f"【{speaker_name}】用大白话来说：{cleaned}"
+            f"（即围绕「{topic}」明确了该环节的核心执行规则与业务口径）。"
+        )
+        logic = (
+            f"- 触发条件与输入：围绕「{short_focus}」校验前置状态与输入参数\n"
+            f"- 核心处理规则：{cleaned}\n"
+            "- 边界与异常兜底：需同步确认存量数据兼容、逆向回滚与状态一致性"
+        )
+        if not kb_hits:
+            if kb_empty:
+                relation = "知识库中未找到相关内容（导入 PRD 可获得历史对比）"
+            else:
+                relation = "知识库中未找到相关内容"
+        else:
+            first = kb_hits[0]
+            doc_name = getattr(first, "doc_name", "") or "历史PRD"
+            heading = getattr(first, "heading_path", "") or "相关章节"
+            snippet = (getattr(first, "snippet", None) or getattr(first, "content", "") or "").strip()
+            snippet_short = snippet[:80] + ("…" if len(snippet) > 80 else "")
+            cite_tags = " ".join(f"[#{idx}]" for idx in range(1, len(kb_hits) + 1))
+            relation = (
+                f"对比历史 PRD（{doc_name} › {heading}）：原文档规定「{snippet_short}」，"
+                f"当前发言在此基础上做了规则调整或细化 {cite_tags}。"
+            )
+
+        questions = (
+            f"1. 针对「{short_focus}」，存量历史数据或老用户如何平滑迁移？\n"
+            "2. 出现退款、撤销或异常重试等逆向场景时，该规则的边界怎么处理？"
+        )
+        return {
+            "talk": talk,
+            "logic": logic,
+            "relation": relation,
+            "questions": questions,
+        }
+
+    @staticmethod
+    def build_ask_answer(
+        *,
+        question: str,
+        selected_text: str | None = None,
+        segment_text: str | None = None,
+        kb_hits: Sequence[Any] = (),
+        kb_empty: bool = False,
+    ) -> str:
+        """Generate deterministic Chinese follow-up answer combining meeting context and KB hits."""
+        q_clean = question.strip()
+        focus_part = f"（针对选中内容「{selected_text.strip()}」）" if selected_text and selected_text.strip() else ""
+        ctx_part = f"结合当前会议发言「{segment_text.strip()[:60]}」，" if segment_text and segment_text.strip() else ""
+
+        if kb_hits:
+            first = kb_hits[0]
+            doc_name = getattr(first, "doc_name", "") or "历史PRD"
+            heading = getattr(first, "heading_path", "") or "相关章节"
+            snippet = (getattr(first, "snippet", None) or getattr(first, "content", "") or "").strip()
+            snippet_short = snippet[:80] + ("…" if len(snippet) > 80 else "")
+            cite_tags = " ".join(f"[#{idx}]" for idx in range(1, len(kb_hits) + 1))
+            kb_part = (
+                f"对照知识库《{doc_name}》（{heading}）记载：「{snippet_short}」{cite_tags}。"
+            )
+        else:
+            if kb_empty:
+                kb_part = "知识库中未找到相关内容（导入 PRD 可获得历史对比）。"
+            else:
+                kb_part = "知识库中未找到相关内容。"
+
+        return (
+            f"关于追问「{q_clean}」{focus_part}：\n"
+            f"1. **规则解读**：{ctx_part}{kb_part}\n"
+            "2. **开发与测试建议**：建议在评审现场确认存量数据迁移口径、接口字段兼容性以及异常回滚策略。"
+        )
+
+    async def stream_chat(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        timeout_ms: int = 15000,
+        temperature: float = 0.2,
+    ) -> AsyncIterator[str]:
+        user_content = "\n".join(
+            str(m.get("content", "")) for m in messages if isinstance(m, dict)
+        ).strip()
+        text = f"[模拟回答] 已收到问题并基于本地上下文完成分析：{user_content[:80]}"
+        mid = max(1, len(text) // 2)
+        yield text[:mid]
+        yield text[mid:]
 
 
 class MockEmbeddingProvider(EmbeddingProvider):
