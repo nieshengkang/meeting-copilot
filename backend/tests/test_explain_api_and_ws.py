@@ -1,0 +1,500 @@
+"""M4 integration tests: SQLite v3->v4 migration, Contract 04 REST endpoints, and WS streaming events."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.domain.explain.explainer import NO_KB_CONTENT_EMPTY_MSG
+from app.storage.database import SCHEMA_VERSION, Database
+
+
+def _collect_ws_until_idle(ws: Any, *, max_events: int = 100) -> list[dict[str, Any]]:
+    events: list[dict[str, Any]] = []
+    saw_listening = False
+    for _ in range(max_events):
+        msg = ws.receive_json()
+        events.append(msg)
+        if msg["type"] == "status":
+            state = msg["payload"]["state"]
+            if state == "listening":
+                saw_listening = True
+            elif state == "idle" and saw_listening:
+                break
+    return events
+
+
+def _collect_ws_until_type(
+    ws: Any,
+    expected_type: str,
+    *,
+    predicate: Any = None,
+    max_events: int = 60,
+) -> list[dict[str, Any]]:
+    events: list[dict[str, Any]] = []
+    for _ in range(max_events):
+        msg = ws.receive_json()
+        events.append(msg)
+        if msg["type"] == expected_type and (predicate is None or predicate(msg)):
+            return events
+    raise AssertionError(
+        f"Did not receive WS event type={expected_type!r} within {max_events} frames; seen={events}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# AC-1: SQLite Smooth Migration v3 -> v4
+# ---------------------------------------------------------------------------
+
+
+def test_sqlite_smooth_migration_from_v3_to_v4(tmp_path: Path) -> None:
+    db_path = tmp_path / "legacy_v3.db"
+    conn = sqlite3.connect(str(db_path))
+    conn.execute("CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at_ms INTEGER NOT NULL)")
+    conn.execute("CREATE TABLE app_settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated_at_ms INTEGER NOT NULL)")
+    conn.execute("INSERT INTO schema_migrations VALUES (1, 1000), (2, 2000), (3, 3000)")
+    conn.execute("INSERT INTO app_settings VALUES ('app_settings_v1', '{\"explain\":{\"verbosity\":\"standard\"}}', 3000)")
+    conn.commit()
+    conn.close()
+
+    db = Database(db_path)
+    db.initialize()
+
+    with db.connection() as conn:
+        assert SCHEMA_VERSION == 4
+        versions = {
+            int(row["version"])
+            for row in conn.execute("SELECT version FROM schema_migrations").fetchall()
+        }
+        assert {1, 2, 3, 4}.issubset(versions)
+
+        tables = {
+            str(row["name"])
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            ).fetchall()
+        }
+        assert {"segments", "explanations", "meeting_qas"}.issubset(tables)
+
+        row = conn.execute(
+            "SELECT value_json FROM app_settings WHERE key = 'app_settings_v1'"
+        ).fetchone()
+        assert row is not None and "standard" in str(row["value_json"])
+
+
+# ---------------------------------------------------------------------------
+# AC-6: All M4 Contract 04 REST Endpoints Require X-MC-Token Auth
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "json_body"),
+    [
+        ("GET", "/api/v1/meetings/mtg_123/segments", None),
+        ("POST", "/api/v1/meetings/mtg_123/explain-now", {}),
+        ("POST", "/api/v1/segments/seg_123/regenerate", {}),
+        ("PATCH", "/api/v1/segments/seg_123/feedback", {"feedback": 1}),
+        ("POST", "/api/v1/meetings/mtg_123/ask", {"question": "老逻辑是什么？"}),
+        ("GET", "/api/v1/meetings/mtg_123/qas", None),
+    ],
+)
+def test_m4_rest_endpoints_require_auth_token(
+    client: TestClient,
+    method: str,
+    path: str,
+    json_body: dict[str, Any] | None,
+) -> None:
+    for headers in ({}, {"X-MC-Token": "wrong-token"}):
+        resp = client.request(method, path, headers=headers, json=json_body)
+        assert resp.status_code == 401
+        assert resp.json()["error"]["code"] == "UNAUTHORIZED"
+
+
+def test_m4_rest_404_error_codes(
+    client: TestClient,
+    auth_headers: dict[str, str],
+) -> None:
+    r_seg_list = client.get("/api/v1/meetings/mtg_missing/segments", headers=auth_headers)
+    assert r_seg_list.status_code == 404
+    assert r_seg_list.json()["error"]["code"] == "MEETING_NOT_FOUND"
+
+    r_exp_now = client.post("/api/v1/meetings/mtg_missing/explain-now", headers=auth_headers, json={})
+    assert r_exp_now.status_code == 404
+    assert r_exp_now.json()["error"]["code"] == "MEETING_NOT_FOUND"
+
+    r_regen = client.post("/api/v1/segments/seg_missing/regenerate", headers=auth_headers, json={})
+    assert r_regen.status_code == 404
+    assert r_regen.json()["error"]["code"] == "SEGMENT_NOT_FOUND"
+
+    r_fb = client.patch(
+        "/api/v1/segments/seg_missing/feedback",
+        headers=auth_headers,
+        json={"feedback": 1},
+    )
+    assert r_fb.status_code == 404
+    assert r_fb.json()["error"]["code"] == "SEGMENT_NOT_FOUND"
+
+    r_ask = client.post(
+        "/api/v1/meetings/mtg_missing/ask",
+        headers=auth_headers,
+        json={"question": "测试问题"},
+    )
+    assert r_ask.status_code == 404
+    assert r_ask.json()["error"]["code"] == "MEETING_NOT_FOUND"
+
+    r_qas = client.get("/api/v1/meetings/mtg_missing/qas", headers=auth_headers)
+    assert r_qas.status_code == 404
+    assert r_qas.json()["error"]["code"] == "MEETING_NOT_FOUND"
+
+
+# ---------------------------------------------------------------------------
+# AC-2, AC-3, AC-4, AC-6: Replay -> Auto Segment -> RAG Explain WS Stream & Citations
+# ---------------------------------------------------------------------------
+
+
+def test_replay_auto_flush_rag_explain_with_kb_citations_and_empty_kb(
+    client: TestClient,
+    auth_token: str,
+    auth_headers: dict[str, str],
+) -> None:
+    # 1. Replay with empty KB first -> verify anti-hallucination empty KB message & citations=[]
+    script_empty_kb = {
+        "title": "空知识库评审测试",
+        "utterances": [
+            {
+                "channel": "loopback",
+                "text": "这次积分过期改成滚动12个月，和V2的自然年清零不一样。",
+                "start_ms": 0,
+                "end_ms": 1500,
+            },
+            {
+                # Greeting (< 15 chars) -> must be filtered from auto-segmentation
+                "channel": "loopback",
+                "text": "好的，收到！",
+                "start_ms": 1600,
+                "end_ms": 2000,
+            },
+            {
+                # Mic channel -> must be excluded from auto-segmentation by default (explain_self=False)
+                "channel": "mic",
+                "text": "我是开发，我这边已经把数据库迁移脚本准备好了。",
+                "start_ms": 2100,
+                "end_ms": 3200,
+            },
+        ],
+    }
+
+    with client.websocket_connect(f"/ws/events?token={auth_token}") as ws:
+        assert ws.receive_json()["type"] == "status"
+        resp1 = client.post(
+            "/api/v1/meetings/replay",
+            headers=auth_headers,
+            files={
+                "file": (
+                    "empty_kb_replay.json",
+                    json.dumps(script_empty_kb, ensure_ascii=False).encode("utf-8"),
+                    "application/json",
+                )
+            },
+            data={"speed": "20.0"},
+        )
+        assert resp1.status_code == 202
+        mtg_empty_id = resp1.json()["meeting_id"]
+        events_empty = _collect_ws_until_idle(ws)
+
+    seg_created_1 = [e for e in events_empty if e["type"] == "segment.created"]
+    exp_deltas_1 = [e for e in events_empty if e["type"] == "explain.delta"]
+    exp_done_1 = [e for e in events_empty if e["type"] == "explain.done"]
+
+    # Only the 1 valid loopback utterance (>= 15 chars, non-greeting, non-mic) auto-segments
+    assert len(seg_created_1) == 1
+    assert len(exp_done_1) == 1
+    done_payload_1 = exp_done_1[0]["payload"]
+    assert done_payload_1["is_mock"] is True
+    assert done_payload_1["citations"] == []
+    assert NO_KB_CONTENT_EMPTY_MSG in done_payload_1["sections"]["relation"]
+
+    # Verify delta concatenation matches done sections for all 4 sections
+    for sec_key in ("talk", "logic", "relation", "questions"):
+        joined = "".join(
+            e["payload"]["delta"]
+            for e in exp_deltas_1
+            if e["payload"]["section"] == sec_key
+        )
+        assert joined == done_payload_1["sections"][sec_key]
+
+    # 2. Upload historical PRD into default KB and replay again -> verify citations & [#1]
+    prd_md = (
+        "# 积分体系 V2.0\n\n"
+        "## 3. 核心规则\n\n"
+        "### 3.2 过期策略\n\n"
+        "V2 规定所有会员积分按自然年每年底（12月31日24:00）统一清零，不支持跨年滚动延期。\n"
+    )
+    up_resp = client.post(
+        "/api/v1/kbs/default/documents/upload",
+        headers=auth_headers,
+        files={"file": ("01-PRD-积分体系-V2.0.md", prd_md.encode("utf-8"), "text/markdown")},
+        data={"conflict_policy": "overwrite"},
+    )
+    assert up_resp.status_code == 201
+    uploaded_doc_id = up_resp.json()["id"]
+
+    script_with_kb = {
+        "title": "会员积分 V3 需求评审",
+        "utterances": [
+            {
+                "channel": "loopback",
+                "text": "这次会员积分过期策略改成滚动12个月，和V2的自然年统一清零不一样。",
+                "start_ms": 0,
+                "end_ms": 1800,
+            }
+        ],
+    }
+
+    with client.websocket_connect(f"/ws/events?token={auth_token}") as ws:
+        assert ws.receive_json()["type"] == "status"
+        resp2 = client.post(
+            "/api/v1/meetings/replay",
+            headers=auth_headers,
+            files={
+                "file": (
+                    "with_kb_replay.json",
+                    json.dumps(script_with_kb, ensure_ascii=False).encode("utf-8"),
+                    "application/json",
+                )
+            },
+            data={"speed": "20.0"},
+        )
+        assert resp2.status_code == 202
+        mtg_kb_id = resp2.json()["meeting_id"]
+        events_kb = _collect_ws_until_idle(ws)
+
+    exp_done_2 = [e for e in events_kb if e["type"] == "explain.done"]
+    assert len(exp_done_2) == 1
+    done_payload_2 = exp_done_2[0]["payload"]
+    assert done_payload_2["is_mock"] is True
+    assert len(done_payload_2["citations"]) >= 1
+    first_cite = done_payload_2["citations"][0]
+    assert first_cite["citation_index"] == 1
+    assert first_cite["doc_id"] == uploaded_doc_id
+    assert first_cite["kb_id"] == "default"
+    assert first_cite["doc_name"] == "01-PRD-积分体系-V2.0.md"
+    assert "过期策略" in first_cite["heading_path"]
+    assert "自然年" in first_cite["snippet"]
+    assert "[#1]" in done_payload_2["sections"]["relation"]
+
+    # Verify GET /api/v1/meetings/{meeting_id}/segments matches WS payload
+    segs_resp = client.get(f"/api/v1/meetings/{mtg_kb_id}/segments", headers=auth_headers)
+    assert segs_resp.status_code == 200
+    segs_data = segs_resp.json()
+    assert segs_data["meeting_id"] == mtg_kb_id
+    assert len(segs_data["items"]) == 1
+    seg_item = segs_data["items"][0]
+    assert seg_item["status"] == "done"
+    assert seg_item["is_merged"] is False
+    assert seg_item["explanation"]["is_mock"] is True
+    assert seg_item["explanation"]["citations"][0]["chunk_id"] == first_cite["chunk_id"]
+
+
+# ---------------------------------------------------------------------------
+# AC-6: explain-now (REST & WS), regenerate, feedback, ask & qas
+# ---------------------------------------------------------------------------
+
+
+def test_explain_now_regenerate_feedback_and_followup_ask_lifecycle(
+    client: TestClient,
+    auth_token: str,
+    auth_headers: dict[str, str],
+) -> None:
+    with client.websocket_connect(f"/ws/events?token={auth_token}") as ws:
+        assert ws.receive_json()["type"] == "status"
+
+        # 1. Start a live/mock listening session via WS control
+        ws.send_json(
+            {
+                "type": "control",
+                "payload": {"action": "start", "meeting_title": "M4 交互闭环评审"},
+            }
+        )
+        started = ws.receive_json()
+        assert started["type"] == "status"
+        assert started["payload"]["state"] == "listening"
+        meeting_id = started["payload"]["meeting_id"]
+        assert meeting_id is not None
+
+        # 2. Calling REST explain-now when meeting has 0 utterances -> 400 NO_UTTERANCE_TO_EXPLAIN
+        empty_exp = client.post(
+            f"/api/v1/meetings/{meeting_id}/explain-now",
+            headers=auth_headers,
+            json={},
+        )
+        assert empty_exp.status_code == 400
+        assert empty_exp.json()["error"]["code"] == "NO_UTTERANCE_TO_EXPLAIN"
+
+        # 3. Seed a short utterance (< 15 chars, so it does NOT auto-trigger) via meeting_repo
+        meeting_repo = client.app.state.meeting_repo  # type: ignore[union-attr]
+        saved_utt = meeting_repo.create_utterance(
+            utterance_id="utt_short_manual",
+            meeting_id=meeting_id,
+            speaker_id="spk_other",
+            channel="loopback",
+            text="积分清零改滚动制",
+            start_ms=100,
+            end_ms=900,
+        )
+        assert saved_utt.utterance_id == "utt_short_manual"
+
+        # 4. Trigger REST POST /api/v1/meetings/{meeting_id}/explain-now -> 202 Accepted
+        exp_now_resp = client.post(
+            f"/api/v1/meetings/{meeting_id}/explain-now",
+            headers=auth_headers,
+            json={},
+        )
+        assert exp_now_resp.status_code == 202
+        exp_now_body = exp_now_resp.json()
+        seg_id = exp_now_body["segment_id"]
+        assert exp_now_body["meeting_id"] == meeting_id
+        assert exp_now_body["is_merged"] is False
+
+        # Collect WS events until explain.done for seg_id
+        ws_events_1 = _collect_ws_until_type(
+            ws,
+            "explain.done",
+            predicate=lambda m: m["payload"].get("segment_id") == seg_id,
+        )
+        assert any(
+            e["type"] == "segment.created" and e["payload"]["segment_id"] == seg_id
+            for e in ws_events_1
+        )
+        assert any(
+            e["type"] == "explain.delta" and e["payload"]["segment_id"] == seg_id
+            for e in ws_events_1
+        )
+
+        # 5. PATCH /api/v1/segments/{segment_id}/feedback -> 200
+        fb_resp = client.patch(
+            f"/api/v1/segments/{seg_id}/feedback",
+            headers=auth_headers,
+            json={"feedback": 1},
+        )
+        assert fb_resp.status_code == 200
+        assert fb_resp.json() == {"segment_id": seg_id, "feedback": 1}
+
+        # 6. POST /api/v1/segments/{segment_id}/regenerate with verbosity="concise" -> 202
+        regen_resp = client.post(
+            f"/api/v1/segments/{seg_id}/regenerate",
+            headers=auth_headers,
+            json={"verbosity": "concise"},
+        )
+        assert regen_resp.status_code == 202
+        assert regen_resp.json() == {"segment_id": seg_id, "status": "streaming"}
+
+        ws_events_regen = _collect_ws_until_type(
+            ws,
+            "explain.done",
+            predicate=lambda m: m["payload"].get("segment_id") == seg_id,
+        )
+        regen_done = ws_events_regen[-1]["payload"]
+        assert regen_done["verbosity"] == "concise"
+        assert regen_done["sections"]["logic"] == ""
+        assert regen_done["sections"]["relation"] == ""
+        assert regen_done["sections"]["talk"] != ""
+        assert regen_done["sections"]["questions"] != ""
+
+        # Verify feedback=1 was preserved across regeneration in GET /segments
+        segs_after = client.get(
+            f"/api/v1/meetings/{meeting_id}/segments",
+            headers=auth_headers,
+        ).json()["items"]
+        assert len(segs_after) == 1
+        assert segs_after[0]["explanation"]["verbosity"] == "concise"
+        assert segs_after[0]["explanation"]["feedback"] == 1
+
+        # 7. Test WS control(action="explain_now") with a second unsegmented utterance
+        meeting_repo.create_utterance(
+            utterance_id="utt_ws_manual",
+            meeting_id=meeting_id,
+            speaker_id="spk_other",
+            channel="loopback",
+            text="退货时积分怎么退",
+            start_ms=1200,
+            end_ms=1900,
+        )
+        ws.send_json({"type": "control", "payload": {"action": "explain_now"}})
+        ws_events_ctrl = _collect_ws_until_type(
+            ws,
+            "explain.done",
+            predicate=lambda m: m["payload"].get("segment_id") != seg_id,
+        )
+        assert ws_events_ctrl[0]["type"] == "status"
+        seg2_id = ws_events_ctrl[-1]["payload"]["segment_id"]
+        assert seg2_id != seg_id
+
+        # 8. POST /api/v1/meetings/{meeting_id}/ask -> 202 + WS ask.delta -> ask.done + GET /qas
+        bad_seg_ask = client.post(
+            f"/api/v1/meetings/{meeting_id}/ask",
+            headers=auth_headers,
+            json={
+                "question": "和老逻辑有什么区别？",
+                "segment_id": "seg_nonexistent",
+            },
+        )
+        assert bad_seg_ask.status_code == 404
+        assert bad_seg_ask.json()["error"]["code"] == "SEGMENT_NOT_FOUND"
+
+        ask_resp = client.post(
+            f"/api/v1/meetings/{meeting_id}/ask",
+            headers=auth_headers,
+            json={
+                "question": "和老逻辑有啥区别？对开发意味着什么？",
+                "selected_text": "滚动制",
+                "segment_id": seg_id,
+            },
+        )
+        assert ask_resp.status_code == 202
+        ask_accepted = ask_resp.json()
+        ask_id = ask_accepted["ask_id"]
+        assert ask_accepted["meeting_id"] == meeting_id
+        assert ask_accepted["segment_id"] == seg_id
+        assert ask_accepted["selected_text"] == "滚动制"
+        assert ask_accepted["is_mock"] is True
+
+        ws_events_ask = _collect_ws_until_type(
+            ws,
+            "ask.done",
+            predicate=lambda m: m["payload"].get("ask_id") == ask_id,
+        )
+        ask_deltas = [
+            e["payload"]
+            for e in ws_events_ask
+            if e["type"] == "ask.delta" and e["payload"].get("ask_id") == ask_id
+        ]
+        ask_done = ws_events_ask[-1]["payload"]
+        assert len(ask_deltas) >= 1
+        assert all(d["is_mock"] is True for d in ask_deltas)
+        assert "".join(d["delta"] for d in ask_deltas) == ask_done["answer_md"]
+        assert ask_done["is_mock"] is True
+        assert ask_done["segment_id"] == seg_id
+        assert ask_done["selected_text"] == "滚动制"
+
+        qas_resp = client.get(f"/api/v1/meetings/{meeting_id}/qas", headers=auth_headers)
+        assert qas_resp.status_code == 200
+        qas_items = qas_resp.json()["items"]
+        assert len(qas_items) == 1
+        assert qas_items[0]["ask_id"] == ask_id
+        assert qas_items[0]["status"] == "done"
+        assert qas_items[0]["answer_md"] == ask_done["answer_md"]
+        assert qas_items[0]["is_mock"] is True
+
+        # Stop listening session cleanly
+        ws.send_json({"type": "control", "payload": {"action": "stop"}})
+        _collect_ws_until_type(
+            ws,
+            "status",
+            predicate=lambda m: m["payload"].get("state") == "idle",
+        )

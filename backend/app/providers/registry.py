@@ -67,13 +67,14 @@ class ProviderRegistry:
                 message=f"LLM profile {target_id!r} is not configured",
             )
         provider_name = str(matched.get("provider", "mock")).strip().lower()
+        model_name = str(matched.get("model", "")).strip()
         if provider_name == "mock":
-            return MockLLMProvider()
+            return MockLLMProvider(model=model_name or "mock-gpt")
         api_key = secrets.get_llm_key(str(matched["id"]))
         return OpenAICompatLLMProvider(
             provider=provider_name,
             base_url=str(matched.get("base_url", "")),
-            model=str(matched.get("model", "")),
+            model=model_name,
             api_key=api_key,
             transport=self._http_transport,
         )

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections import deque
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from typing import Literal
 
@@ -191,7 +191,27 @@ class ASRProvider(ConnectivityTestable, ABC):
 
 
 class LLMProvider(ConnectivityTestable, ABC):
-    """Large language model provider abstraction (real streaming implemented in M4)."""
+    """Large language model provider abstraction (M4 streaming explain & follow-up Q&A)."""
+
+    @property
+    @abstractmethod
+    def model_name(self) -> str:
+        """Configured LLM model identifier."""
+
+    @property
+    @abstractmethod
+    def is_mock(self) -> bool:
+        """Whether this LLM provider is simulated."""
+
+    @abstractmethod
+    def stream_chat(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        timeout_ms: int = 15000,
+        temperature: float = 0.2,
+    ) -> AsyncIterator[str]:
+        """Stream chat completion text deltas for the given messages."""
 
 
 class EmbeddingProvider(ConnectivityTestable, ABC):

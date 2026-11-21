@@ -59,6 +59,12 @@ class ErrorCode(str, Enum):
     AUDIO_DEVICE_UNAVAILABLE = "AUDIO_DEVICE_UNAVAILABLE"
     UNSUPPORTED_AUDIO_FORMAT = "UNSUPPORTED_AUDIO_FORMAT"
 
+    # M4 Semantic Explain & Follow-up Ask error codes (Contract 04 Section 3.6)
+    SEGMENT_NOT_FOUND = "SEGMENT_NOT_FOUND"
+    ASK_NOT_FOUND = "ASK_NOT_FOUND"
+    NO_UTTERANCE_TO_EXPLAIN = "NO_UTTERANCE_TO_EXPLAIN"
+    EXPLAIN_TIMEOUT = "EXPLAIN_TIMEOUT"
+
 
 class AppError(Exception):
     """Structured application error mapped directly to Contract 01 error envelope."""

@@ -292,6 +292,29 @@ class MeetingRepository:
             assert row is not None
             return _row_to_utterance(row)
 
+    def get_utterance(self, utterance_id: str) -> UtteranceView | None:
+        with self._db.connection() as conn:
+            row = conn.execute(
+                """
+                SELECT
+                    u.id,
+                    u.meeting_id,
+                    u.speaker_id,
+                    s.name AS speaker_name,
+                    s.color AS speaker_color,
+                    u.channel,
+                    u.text,
+                    u.start_ms,
+                    u.end_ms,
+                    u.created_at
+                FROM utterances u
+                INNER JOIN speakers s ON s.id = u.speaker_id
+                WHERE u.id = ?
+                """,
+                (utterance_id,),
+            ).fetchone()
+            return _row_to_utterance(row) if row is not None else None
+
     def list_utterances(self, meeting_id: str) -> list[UtteranceView]:
         with self._db.connection() as conn:
             rows = conn.execute(

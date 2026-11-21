@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 DEFAULT_KB_ID = "default"
 DEFAULT_KB_NAME = "默认知识库"
 DEFAULT_SPEAKER_SELF_ID = "spk_self"
@@ -204,6 +204,89 @@ class Database:
             )
             conn.execute(
                 """
+                CREATE TABLE IF NOT EXISTS segments (
+                    id TEXT PRIMARY KEY,
+                    meeting_id TEXT NOT NULL,
+                    seq_num INTEGER NOT NULL,
+                    speaker_id TEXT NOT NULL,
+                    speaker_name TEXT NOT NULL,
+                    speaker_color TEXT NOT NULL,
+                    start_ms INTEGER NOT NULL DEFAULT 0,
+                    end_ms INTEGER NOT NULL DEFAULT 0,
+                    raw_text TEXT NOT NULL,
+                    utterance_ids_json TEXT NOT NULL DEFAULT '[]',
+                    is_merged INTEGER NOT NULL DEFAULT 0,
+                    status TEXT NOT NULL DEFAULT 'pending',
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (meeting_id) REFERENCES meetings(id) ON DELETE CASCADE
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_segments_meeting_seq
+                ON segments(meeting_id, seq_num ASC, created_at ASC)
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS explanations (
+                    segment_id TEXT PRIMARY KEY,
+                    meeting_id TEXT NOT NULL,
+                    verbosity TEXT NOT NULL DEFAULT 'standard',
+                    talk_md TEXT NOT NULL DEFAULT '',
+                    logic_md TEXT NOT NULL DEFAULT '',
+                    relation_md TEXT NOT NULL DEFAULT '',
+                    questions_md TEXT NOT NULL DEFAULT '',
+                    content_md TEXT NOT NULL DEFAULT '',
+                    citations_json TEXT NOT NULL DEFAULT '[]',
+                    model TEXT NOT NULL DEFAULT '',
+                    provider TEXT NOT NULL DEFAULT 'mock',
+                    is_mock INTEGER NOT NULL DEFAULT 1,
+                    used_fallback INTEGER NOT NULL DEFAULT 0,
+                    latency_ms INTEGER NOT NULL DEFAULT 0,
+                    feedback INTEGER NOT NULL DEFAULT 0,
+                    error_message TEXT,
+                    updated_at TEXT NOT NULL,
+                    FOREIGN KEY (segment_id) REFERENCES segments(id) ON DELETE CASCADE,
+                    FOREIGN KEY (meeting_id) REFERENCES meetings(id) ON DELETE CASCADE
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_explanations_meeting
+                ON explanations(meeting_id)
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS meeting_qas (
+                    id TEXT PRIMARY KEY,
+                    meeting_id TEXT NOT NULL,
+                    segment_id TEXT,
+                    selected_text TEXT,
+                    question TEXT NOT NULL,
+                    answer_md TEXT NOT NULL DEFAULT '',
+                    citations_json TEXT NOT NULL DEFAULT '[]',
+                    model TEXT NOT NULL DEFAULT '',
+                    provider TEXT NOT NULL DEFAULT 'mock',
+                    is_mock INTEGER NOT NULL DEFAULT 1,
+                    status TEXT NOT NULL DEFAULT 'streaming',
+                    error_message TEXT,
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (meeting_id) REFERENCES meetings(id) ON DELETE CASCADE
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_meeting_qas_meeting_created
+                ON meeting_qas(meeting_id, created_at ASC)
+                """
+            )
+            conn.execute(
+                """
                 INSERT OR IGNORE INTO knowledge_bases (
                     id, name, description, enabled,
                     embedding_provider, embedding_model, embedding_dim,
@@ -243,7 +326,7 @@ class Database:
                     now_iso,
                 ),
             )
-            for ver in (1, 2, SCHEMA_VERSION):
+            for ver in (1, 2, 3, SCHEMA_VERSION):
                 conn.execute(
                     """
                     INSERT OR IGNORE INTO schema_migrations (version, applied_at_ms)
