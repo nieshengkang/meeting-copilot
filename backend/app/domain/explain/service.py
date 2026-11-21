@@ -44,6 +44,7 @@ from .segmenter import (
 logger = logging.getLogger(__name__)
 
 EventSink = Callable[[str, dict[str, Any]], Awaitable[None]]
+UsageRecorderCallback = Callable[..., Any]
 
 DEFAULT_MAX_CONCURRENT_EXPLAINS = 2
 DEFAULT_BACKPRESSURE_MERGE_THRESHOLD = 3
@@ -52,6 +53,13 @@ DEFAULT_EXPLAIN_TIMEOUT_MS = 15_000
 
 def _make_id(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex[:12]}"
+
+
+def _estimate_local_tokens(text: str) -> int:
+    cleaned = text.strip()
+    if not cleaned:
+        return 0
+    return max(1, (len(cleaned) + 1) // 2)
 
 
 def _utterance_view_to_input(utt: UtteranceView) -> UtteranceInput:
@@ -95,6 +103,7 @@ class ExplainService:
         provider_registry: ProviderRegistry,
         kb_search_fn: KBSearchFn | None = None,
         event_sink: EventSink | None = None,
+        usage_recorder: UsageRecorderCallback | None = None,
         max_concurrent_explains: int = DEFAULT_MAX_CONCURRENT_EXPLAINS,
         backpressure_merge_threshold: int = DEFAULT_BACKPRESSURE_MERGE_THRESHOLD,
         explain_timeout_ms: int = DEFAULT_EXPLAIN_TIMEOUT_MS,
@@ -107,6 +116,7 @@ class ExplainService:
         self._provider_registry = provider_registry
         self._kb_search_fn = kb_search_fn
         self._event_sink = event_sink
+        self._usage_recorder = usage_recorder
 
         self._max_concurrent_explains = max(1, int(max_concurrent_explains))
         self._backpressure_merge_threshold = max(1, int(backpressure_merge_threshold))
@@ -596,6 +606,20 @@ class ExplainService:
             error_message=None,
             segment_status="done",
         )
+        if self._usage_recorder is not None:
+            try:
+                in_text = seg.raw_text + "\n" + "\n".join(h.content for h in kb_result.hits)
+                self._usage_recorder(
+                    meeting_id=seg.meeting_id,
+                    kind="llm",
+                    provider=generated.provider,
+                    model=generated.model,
+                    is_mock=generated.is_mock,
+                    input_tokens=_estimate_local_tokens(in_text),
+                    output_tokens=_estimate_local_tokens(generated.content_md),
+                )
+            except Exception as exc:
+                logger.warning("Failed to record explain LLM usage for %s: %s", seg.segment_id, exc)
         await self._emit(
             "explain.done",
             {
@@ -874,6 +898,28 @@ class ExplainService:
                 provider=generated.provider,
                 is_mock=generated.is_mock,
             )
+            if self._usage_recorder is not None:
+                try:
+                    in_text = (
+                        qa_record.question
+                        + "\n"
+                        + (qa_record.selected_text or "")
+                        + "\n"
+                        + (segment_text or "")
+                        + "\n"
+                        + "\n".join(h.content for h in kb_result.hits)
+                    )
+                    self._usage_recorder(
+                        meeting_id=qa_record.meeting_id,
+                        kind="llm",
+                        provider=generated.provider,
+                        model=generated.model,
+                        is_mock=generated.is_mock,
+                        input_tokens=_estimate_local_tokens(in_text),
+                        output_tokens=_estimate_local_tokens(generated.answer_md),
+                    )
+                except Exception as exc:
+                    logger.warning("Failed to record ask LLM usage for %s: %s", qa_record.ask_id, exc)
             await self._emit(
                 "ask.done",
                 {

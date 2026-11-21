@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 DEFAULT_KB_ID = "default"
 DEFAULT_KB_NAME = "默认知识库"
 DEFAULT_SPEAKER_SELF_ID = "spk_self"
@@ -287,6 +287,80 @@ class Database:
             )
             conn.execute(
                 """
+                CREATE TABLE IF NOT EXISTS summaries (
+                    meeting_id TEXT PRIMARY KEY,
+                    content_md TEXT NOT NULL DEFAULT '',
+                    model TEXT NOT NULL DEFAULT '',
+                    provider TEXT NOT NULL DEFAULT 'mock',
+                    is_mock INTEGER NOT NULL DEFAULT 1,
+                    used_map_reduce INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    FOREIGN KEY (meeting_id) REFERENCES meetings(id) ON DELETE CASCADE
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS kb_terms (
+                    id TEXT PRIMARY KEY,
+                    kb_id TEXT NOT NULL,
+                    term TEXT NOT NULL,
+                    definition TEXT NOT NULL DEFAULT '',
+                    source_chunk_id TEXT,
+                    source_doc_id TEXT,
+                    source_doc_name TEXT NOT NULL DEFAULT '',
+                    source_heading_path TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    FOREIGN KEY (kb_id) REFERENCES knowledge_bases(id) ON DELETE CASCADE
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_kb_terms_kb_lower_term
+                ON kb_terms(kb_id, lower(term))
+                """
+            )
+            conn.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_kb_terms_kb
+                ON kb_terms(kb_id)
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS usage_records (
+                    id TEXT PRIMARY KEY,
+                    meeting_id TEXT,
+                    kind TEXT NOT NULL,
+                    provider TEXT NOT NULL DEFAULT 'mock',
+                    model TEXT NOT NULL DEFAULT '',
+                    is_mock INTEGER NOT NULL DEFAULT 1,
+                    audio_ms INTEGER NOT NULL DEFAULT 0,
+                    input_tokens INTEGER NOT NULL DEFAULT 0,
+                    output_tokens INTEGER NOT NULL DEFAULT 0,
+                    estimated_cost_cny REAL NOT NULL DEFAULT 0.0,
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (meeting_id) REFERENCES meetings(id) ON DELETE CASCADE
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_usage_records_meeting
+                ON usage_records(meeting_id)
+                """
+            )
+            conn.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_usage_records_kind
+                ON usage_records(kind)
+                """
+            )
+            conn.execute(
+                """
                 INSERT OR IGNORE INTO knowledge_bases (
                     id, name, description, enabled,
                     embedding_provider, embedding_model, embedding_dim,
@@ -326,7 +400,7 @@ class Database:
                     now_iso,
                 ),
             )
-            for ver in (1, 2, 3, SCHEMA_VERSION):
+            for ver in (1, 2, 3, 4, SCHEMA_VERSION):
                 conn.execute(
                     """
                     INSERT OR IGNORE INTO schema_migrations (version, applied_at_ms)

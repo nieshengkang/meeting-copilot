@@ -47,6 +47,8 @@ logger = logging.getLogger(__name__)
 EventSink = Callable[[str, dict[str, Any]], Awaitable[None]]
 UtteranceFinalCallback = Callable[[UtteranceView], Awaitable[Any]]
 SessionEndingCallback = Callable[[str], Awaitable[Any]]
+HotwordsProviderCallback = Callable[[Sequence[str] | None], list[str]]
+UsageRecorderCallback = Callable[..., Any]
 SessionStateLiteral = Literal["idle", "listening", "paused"]
 SourceModeLiteral = Literal["live", "replay", "mock"]
 
@@ -88,6 +90,8 @@ class RealtimeService:
         event_sink: EventSink | None = None,
         on_utterance_final: UtteranceFinalCallback | None = None,
         on_session_ending: SessionEndingCallback | None = None,
+        hotwords_provider: HotwordsProviderCallback | None = None,
+        usage_recorder: UsageRecorderCallback | None = None,
         silence_rms_threshold: float = 0.005,
         silence_duration_ms: int = 60_000,
         echo_window_ms: int = 3000,
@@ -102,6 +106,9 @@ class RealtimeService:
         self._event_sink = event_sink
         self._on_utterance_final = on_utterance_final
         self._on_session_ending = on_session_ending
+        self._hotwords_provider = hotwords_provider
+        self._usage_recorder = usage_recorder
+        self._active_hotwords: list[str] = []
         self._level_broadcast_interval_s = max(0.05, float(level_broadcast_interval_s))
 
         self._lock = asyncio.Lock()
@@ -148,6 +155,13 @@ class RealtimeService:
 
     def set_session_ending_callback(self, cb: SessionEndingCallback | None) -> None:
         self._on_session_ending = cb
+
+    def is_meeting_active(self, meeting_id: str) -> bool:
+        return self._state in ("listening", "paused") and self._meeting_id == meeting_id
+
+    @property
+    def active_hotwords(self) -> list[str]:
+        return list(self._active_hotwords)
 
     async def _emit(self, event_type: str, payload: dict[str, Any]) -> None:
         if self._event_sink is not None:
@@ -397,12 +411,27 @@ class RealtimeService:
         else:
             asr_provider = self._provider_registry.resolve_asr(settings, self._secret_store)
 
+        hotwords: list[str] = []
+        if bool(settings.get("asr", {}).get("hotwords_enabled", False)) and self._hotwords_provider is not None:
+            kb_ids: list[str] | None = None
+            if self._meeting_id is not None:
+                mtg = self._meeting_repo.get_meeting(self._meeting_id)
+                if mtg is not None and mtg.kb_ids:
+                    kb_ids = mtg.kb_ids
+            try:
+                hotwords = list(self._hotwords_provider(kb_ids))[:100]
+            except Exception as exc:
+                logger.warning("Failed to fetch active hotwords for ASR: %s", exc)
+                hotwords = []
+        self._active_hotwords = hotwords
+
         session = asr_provider.create_session(
             channel=channel,
             on_transcript=self._on_transcript,
             on_status=self._on_asr_status,
             on_error=self._on_asr_error,
             emit_frame_transcripts=emit_frame_transcripts,
+            hotwords=hotwords if hotwords else None,
         )
         self._asr_sessions[channel] = session
         await session.start()
@@ -707,6 +736,26 @@ class RealtimeService:
                 ended_at=utc_now_iso(),
                 duration_s=duration_s,
             )
+            if self._usage_recorder is not None and elapsed_ms > 0:
+                try:
+                    settings = self._settings_repo.get_settings()
+                    asr_cfg = settings.get("asr", {}) if isinstance(settings, dict) else {}
+                    asr_provider_name = (
+                        "mock" if self._is_mock else str(asr_cfg.get("provider", "tencent"))
+                    )
+                    asr_model_name = (
+                        "mock-asr" if self._is_mock else str(asr_cfg.get("engine", "16k_zh"))
+                    )
+                    self._usage_recorder(
+                        meeting_id=meeting_id,
+                        kind="asr",
+                        provider=asr_provider_name,
+                        model=asr_model_name,
+                        is_mock=self._is_mock,
+                        audio_ms=int(elapsed_ms),
+                    )
+                except Exception as exc:
+                    logger.warning("Failed to record ASR usage for meeting=%s: %s", meeting_id, exc)
 
         self._state = "idle"
         self._meeting_id = None

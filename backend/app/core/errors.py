@@ -65,6 +65,11 @@ class ErrorCode(str, Enum):
     NO_UTTERANCE_TO_EXPLAIN = "NO_UTTERANCE_TO_EXPLAIN"
     EXPLAIN_TIMEOUT = "EXPLAIN_TIMEOUT"
 
+    # M5 Summary, History Search, Glossary & Usage error codes (Contract 05 Section 3.5)
+    SUMMARY_NOT_FOUND = "SUMMARY_NOT_FOUND"
+    TERM_NOT_FOUND = "TERM_NOT_FOUND"
+    TERM_CONFLICT = "TERM_CONFLICT"
+
 
 class AppError(Exception):
     """Structured application error mapped directly to Contract 01 error envelope."""
