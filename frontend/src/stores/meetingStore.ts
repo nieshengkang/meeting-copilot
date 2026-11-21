@@ -4,16 +4,33 @@ import type { SendControlOptions } from '../services/wsClient';
 import {
   REPLAY_ALLOWED_FILE_EXTENSIONS,
   REPLAY_MAX_FILE_SIZE_BYTES,
+  type AskMeetingQuestionResponse,
   type AsrChannelStatus,
   type AudioChannel,
+  type CitationItem,
   type ControlAction,
+  type ExplainNowRequest,
+  type ExplainNowResponse,
+  type ExplainVerbosity,
+  type ExplanationFeedback,
+  type KbDocumentPreviewResponse,
+  type MeetingQaItem,
+  type MeetingSegment,
   type MeetingSourceMode,
   type MeetingState,
   type MeetingUtterance,
+  type RegenerateSegmentResponse,
   type ReplayMeetingOptions,
   type ReplayMeetingResponse,
+  type SegmentExplanation,
+  type SegmentFeedbackResponse,
   type SpeakerInfo,
+  type WsAskDeltaPayload,
+  type WsAskDonePayload,
   type WsErrorPayload,
+  type WsExplainDeltaPayload,
+  type WsExplainDonePayload,
+  type WsSegmentCreatedPayload,
   type WsStatusPayload,
   type WsTranscriptFinalPayload,
   type WsTranscriptPartialPayload,
@@ -29,6 +46,26 @@ export interface ReplayFileValidationResult {
   code?: 'UNSUPPORTED_AUDIO_FORMAT' | 'FILE_TOO_LARGE';
   message?: string;
 }
+
+export interface RightPreviewState {
+  loading: boolean;
+  docId: string | null;
+  highlightChunkId: string | null;
+  data: KbDocumentPreviewResponse | null;
+  error: string | null;
+}
+
+export interface AskDraftState {
+  question: string;
+  selectedText: string | null;
+  segmentId: string | null;
+}
+
+export const PRESET_QUICK_QUESTIONS: readonly string[] = [
+  '举个例子',
+  '和老逻辑有啥区别',
+  '对开发 / 测试意味着什么',
+] as const;
 
 export function formatDurationMs(ms: number): string {
   const safeMs = Number.isFinite(ms) && ms > 0 ? Math.floor(ms) : 0;
@@ -87,6 +124,116 @@ export function sortAndDedupeUtterances(items: MeetingUtterance[]): MeetingUtter
   });
 }
 
+export function createEmptyExplanation(
+  segmentId: string,
+  verbosity: ExplainVerbosity = 'standard',
+  isMock = false,
+): SegmentExplanation {
+  return {
+    segment_id: segmentId,
+    verbosity,
+    sections: {
+      talk: '',
+      logic: '',
+      relation: '',
+      questions: '',
+    },
+    content_md: '',
+    citations: [],
+    model: '',
+    provider: isMock ? 'mock' : '',
+    is_mock: isMock,
+    used_fallback: false,
+    latency_ms: 0,
+    feedback: 0,
+    error_message: null,
+  };
+}
+
+export function sortAndDedupeSegments(items: MeetingSegment[]): MeetingSegment[] {
+  const byId = new Map<string, MeetingSegment>();
+  for (const item of items) {
+    const prev = byId.get(item.segment_id);
+    if (!prev) {
+      byId.set(item.segment_id, item);
+    } else {
+      byId.set(item.segment_id, {
+        ...prev,
+        ...item,
+        explanation: item.explanation ?? prev.explanation,
+      });
+    }
+  }
+  return Array.from(byId.values()).sort((a, b) => {
+    if (a.seq_num !== b.seq_num) {
+      return a.seq_num - b.seq_num;
+    }
+    if (a.start_ms !== b.start_ms) {
+      return a.start_ms - b.start_ms;
+    }
+    return a.segment_id.localeCompare(b.segment_id);
+  });
+}
+
+export function mergeAndDedupeQas(items: MeetingQaItem[]): MeetingQaItem[] {
+  const byId = new Map<string, MeetingQaItem>();
+  for (const item of items) {
+    const prev = byId.get(item.ask_id);
+    if (!prev) {
+      byId.set(item.ask_id, item);
+    } else {
+      byId.set(item.ask_id, {
+        ...prev,
+        ...item,
+        question: item.question || prev.question,
+        answer_md: item.answer_md || prev.answer_md,
+        citations:
+          item.citations && item.citations.length > 0 ? item.citations : prev.citations,
+      });
+    }
+  }
+  return Array.from(byId.values());
+}
+
+export function buildExplanationMarkdown(
+  segment: MeetingSegment,
+  verbosity: ExplainVerbosity = 'standard',
+): string {
+  const exp = segment.explanation;
+  if (!exp) {
+    return segment.raw_text;
+  }
+  const lines: string[] = [
+    `## 发言解释 #${segment.seq_num} [${formatDurationMs(segment.start_ms)}] ${segment.speaker_name}`,
+    `> 原文：${segment.raw_text}`,
+    '',
+    '### 🗣 他在说什么',
+    exp.sections.talk || '（暂无）',
+  ];
+
+  if (verbosity !== 'concise') {
+    lines.push(
+      '',
+      '### 🧩 业务逻辑',
+      exp.sections.logic || '（暂无）',
+      '',
+      '### 📚 和以往需求的关系',
+      exp.sections.relation || '知识库中未找到相关内容',
+    );
+  }
+
+  lines.push('', '### ❓ 你可以问', exp.sections.questions || '（暂无）');
+
+  if (exp.citations && exp.citations.length > 0) {
+    lines.push('', '### 📎 关联知识库出处');
+    for (const cit of exp.citations) {
+      lines.push(`- 📎 ${cit.doc_name} › ${cit.heading_path}`);
+    }
+  }
+
+  return lines.join('\n');
+}
+
 function formatError(err: unknown): string {
   if (err instanceof ApiClientError) {
     return `[${err.code}] ${err.message}`;
@@ -101,9 +248,29 @@ function normalizeSourceMode(value: string | null | undefined): MeetingSourceMod
   return null;
 }
 
+function createInitialRightPreview(): RightPreviewState {
+  return {
+    loading: false,
+    docId: null,
+    highlightChunkId: null,
+    data: null,
+    error: null,
+  };
+}
+
+function createInitialAskDraft(): AskDraftState {
+  return {
+    question: '',
+    selectedText: null,
+    segmentId: null,
+  };
+}
+
 export interface MeetingStoreState {
   meetingId: string | null;
+  hydratedMeetingId: string | null;
   meetingTitle: string;
+  selectedKbIds: string[];
   meetingState: MeetingState;
   elapsedMs: number;
   lastStatusAtMs: number | null;
@@ -122,8 +289,19 @@ export interface MeetingStoreState {
 
   partialsByChannel: Partial<Record<AudioChannel, WsTranscriptPartialPayload>>;
   utterances: MeetingUtterance[];
+  segments: MeetingSegment[];
+  qas: MeetingQaItem[];
+
   loadingHistory: boolean;
   renamingSpeakerId: string | null;
+  explainingNow: boolean;
+  regeneratingSegmentIds: Record<string, boolean>;
+  feedbackSubmittingIds: Record<string, boolean>;
+  askingQuestion: boolean;
+
+  askDraft: AskDraftState;
+  rightDrawerTab: 'ask' | 'preview';
+  rightPreview: RightPreviewState;
 
   // Non-sensitive in-memory privacy compliance consent gate (NEVER persists secrets)
   privacyConsentAccepted: boolean;
@@ -139,25 +317,74 @@ export interface MeetingStoreState {
 
   reset: () => void;
   setMeetingTitle: (title: string) => void;
+  setSelectedKbIds: (kbIds: string[]) => void;
+  toggleSelectedKbId: (kbId: string) => void;
   setMicEnabledLocal: (enabled: boolean) => void;
+  setRightDrawerTab: (tab: 'ask' | 'preview') => void;
+  setAskDraftQuestion: (question: string) => void;
+  setAskContext: (ctx: {
+    selectedText?: string | null;
+    segmentId?: string | null;
+    question?: string;
+  }) => void;
+  clearAskContext: () => void;
   clearError: () => void;
   clearReplayFeedback: () => void;
 
   handleStatusEvent: (payload: WsStatusPayload) => void;
   handleTranscriptPartial: (payload: WsTranscriptPartialPayload) => void;
   handleTranscriptFinal: (payload: WsTranscriptFinalPayload) => void;
+  handleSegmentCreated: (payload: WsSegmentCreatedPayload) => void;
+  handleExplainDelta: (payload: WsExplainDeltaPayload) => void;
+  handleExplainDone: (payload: WsExplainDonePayload) => void;
+  handleAskDelta: (payload: WsAskDeltaPayload) => void;
+  handleAskDone: (payload: WsAskDonePayload) => void;
   handleWsError: (payload: WsErrorPayload) => void;
 
-  hydrateCurrentMeeting: (apiClient: LocalCoreApiClient) => Promise<void>;
+  hydrateCurrentMeeting: (
+    apiClient: LocalCoreApiClient,
+    targetMeetingId?: string | null,
+  ) => Promise<void>;
   loadUtterances: (
     apiClient: LocalCoreApiClient,
     meetingId: string,
   ) => Promise<MeetingUtterance[]>;
+  loadSegments: (
+    apiClient: LocalCoreApiClient,
+    meetingId: string,
+  ) => Promise<MeetingSegment[]>;
+  loadQas: (apiClient: LocalCoreApiClient, meetingId: string) => Promise<MeetingQaItem[]>;
   renameSpeaker: (
     apiClient: LocalCoreApiClient,
     speakerId: string,
     newName: string,
   ) => Promise<SpeakerInfo>;
+
+  triggerExplainNow: (
+    apiClient: LocalCoreApiClient | null,
+    sendControl?: SendControlFn | null,
+    payload?: ExplainNowRequest,
+  ) => Promise<ExplainNowResponse | null>;
+  regenerateSegment: (
+    apiClient: LocalCoreApiClient,
+    segmentId: string,
+    verbosity?: ExplainVerbosity,
+  ) => Promise<RegenerateSegmentResponse>;
+  submitSegmentFeedback: (
+    apiClient: LocalCoreApiClient,
+    segmentId: string,
+    feedback: ExplanationFeedback,
+  ) => Promise<SegmentFeedbackResponse>;
+  askQuestion: (
+    apiClient: LocalCoreApiClient,
+    question?: string,
+    options?: { selectedText?: string | null; segmentId?: string | null },
+  ) => Promise<AskMeetingQuestionResponse>;
+  openCitationPreview: (
+    apiClient: LocalCoreApiClient,
+    citation: Pick<CitationItem, 'doc_id' | 'chunk_id'>,
+  ) => Promise<KbDocumentPreviewResponse | null>;
+  closeCitationPreview: () => void;
 
   requestStartListening: (
     sendControl: SendControlFn,
@@ -176,7 +403,9 @@ export interface MeetingStoreState {
 
 const INITIAL_STATE = {
   meetingId: null as string | null,
+  hydratedMeetingId: null as string | null,
   meetingTitle: '',
+  selectedKbIds: [] as string[],
   meetingState: 'idle' as MeetingState,
   elapsedMs: 0,
   lastStatusAtMs: null as number | null,
@@ -188,8 +417,17 @@ const INITIAL_STATE = {
   asrStatus: { loopback: 'idle' as AsrChannelStatus, mic: 'idle' as AsrChannelStatus },
   partialsByChannel: {} as Partial<Record<AudioChannel, WsTranscriptPartialPayload>>,
   utterances: [] as MeetingUtterance[],
+  segments: [] as MeetingSegment[],
+  qas: [] as MeetingQaItem[],
   loadingHistory: false,
   renamingSpeakerId: null as string | null,
+  explainingNow: false,
+  regeneratingSegmentIds: {} as Record<string, boolean>,
+  feedbackSubmittingIds: {} as Record<string, boolean>,
+  askingQuestion: false,
+  askDraft: createInitialAskDraft(),
+  rightDrawerTab: 'ask' as 'ask' | 'preview',
+  rightPreview: createInitialRightPreview(),
   privacyConsentAccepted: false,
   privacyModalOpen: false,
   pendingStartOptions: null as SendControlOptions | null,
@@ -210,8 +448,12 @@ function buildStartOptions(
   if (title) {
     options.meeting_title = title;
   }
-  if (override?.kb_ids && override.kb_ids.length > 0) {
-    options.kb_ids = override.kb_ids;
+  const kbIds =
+    override?.kb_ids && override.kb_ids.length > 0
+      ? override.kb_ids
+      : state.selectedKbIds;
+  if (kbIds && kbIds.length > 0) {
+    options.kb_ids = kbIds;
   }
   if (override?.source_mode) {
     options.source_mode = override.source_mode;
@@ -225,15 +467,70 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
   reset: () =>
     set({
       ...INITIAL_STATE,
+      selectedKbIds: [],
       audioLevels: { loopback: 0, mic: 0 },
       asrStatus: { loopback: 'idle', mic: 'idle' },
       partialsByChannel: {},
       utterances: [],
+      segments: [],
+      qas: [],
+      regeneratingSegmentIds: {},
+      feedbackSubmittingIds: {},
+      askDraft: createInitialAskDraft(),
+      rightPreview: createInitialRightPreview(),
     }),
 
   setMeetingTitle: (title) => set({ meetingTitle: title }),
 
+  setSelectedKbIds: (kbIds) =>
+    set({
+      selectedKbIds: Array.from(new Set(kbIds.filter((id) => id.trim().length > 0))),
+    }),
+
+  toggleSelectedKbId: (kbId) =>
+    set((state) => {
+      const exists = state.selectedKbIds.includes(kbId);
+      return {
+        selectedKbIds: exists
+          ? state.selectedKbIds.filter((id) => id !== kbId)
+          : [...state.selectedKbIds, kbId],
+      };
+    }),
+
   setMicEnabledLocal: (enabled) => set({ micEnabled: enabled }),
+
+  setRightDrawerTab: (tab) => set({ rightDrawerTab: tab }),
+
+  setAskDraftQuestion: (question) =>
+    set((state) => ({
+      askDraft: {
+        ...state.askDraft,
+        question,
+      },
+    })),
+
+  setAskContext: (ctx) =>
+    set((state) => ({
+      rightDrawerTab: 'ask',
+      askDraft: {
+        question: ctx.question !== undefined ? ctx.question : state.askDraft.question,
+        selectedText:
+          ctx.selectedText !== undefined
+            ? ctx.selectedText
+            : state.askDraft.selectedText,
+        segmentId:
+          ctx.segmentId !== undefined ? ctx.segmentId : state.askDraft.segmentId,
+      },
+    })),
+
+  clearAskContext: () =>
+    set((state) => ({
+      askDraft: {
+        ...state.askDraft,
+        selectedText: null,
+        segmentId: null,
+      },
+    })),
 
   clearError: () => set({ lastError: null }),
 
@@ -251,6 +548,14 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
       const nextUtterances = switchedMeeting
         ? state.utterances.filter((u) => u.meeting_id === incomingMeetingId)
         : state.utterances;
+
+      const nextSegments = switchedMeeting
+        ? state.segments.filter((s) => s.meeting_id === incomingMeetingId)
+        : state.segments;
+
+      const nextQas = switchedMeeting
+        ? state.qas.filter((q) => q.meeting_id === incomingMeetingId)
+        : state.qas;
 
       const nextPartials =
         payload.state === 'idle' || switchedMeeting ? {} : state.partialsByChannel;
@@ -307,6 +612,8 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
           : state.asrStatus,
         partialsByChannel: nextPartials,
         utterances: nextUtterances,
+        segments: nextSegments,
+        qas: nextQas,
         lastError: payload.error ?? null,
       };
     });
@@ -333,6 +640,12 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
         utterances: switchedMeeting
           ? state.utterances.filter((u) => u.meeting_id === payload.meeting_id)
           : state.utterances,
+        segments: switchedMeeting
+          ? state.segments.filter((s) => s.meeting_id === payload.meeting_id)
+          : state.segments,
+        qas: switchedMeeting
+          ? state.qas.filter((q) => q.meeting_id === payload.meeting_id)
+          : state.qas,
         partialsByChannel: nextPartials,
         isMock: payload.is_mock === true ? true : state.isMock,
       };
@@ -374,6 +687,253 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
         meetingId: payload.meeting_id || state.meetingId,
         partialsByChannel: nextPartials,
         utterances: nextUtterances,
+        segments: switchedMeeting
+          ? state.segments.filter((s) => s.meeting_id === payload.meeting_id)
+          : state.segments,
+        qas: switchedMeeting
+          ? state.qas.filter((q) => q.meeting_id === payload.meeting_id)
+          : state.qas,
+        isMock: payload.is_mock === true ? true : state.isMock,
+      };
+    });
+  },
+
+  handleSegmentCreated: (payload) => {
+    set((state) => {
+      const existing = state.segments.find((s) => s.segment_id === payload.segment_id);
+      const newSeg: MeetingSegment = {
+        segment_id: payload.segment_id,
+        meeting_id: payload.meeting_id,
+        seq_num: payload.seq_num,
+        speaker_id: payload.speaker_id,
+        speaker_name: payload.speaker_name,
+        speaker_color: payload.speaker_color,
+        start_ms: payload.start_ms,
+        end_ms: payload.end_ms,
+        raw_text: payload.raw_text,
+        utterance_ids: payload.utterance_ids ?? [],
+        is_merged: Boolean(payload.is_merged),
+        status: payload.status ?? 'streaming',
+        explanation: existing?.explanation ?? null,
+      };
+
+      return {
+        meetingId: payload.meeting_id || state.meetingId,
+        segments: sortAndDedupeSegments([...state.segments, newSeg]),
+      };
+    });
+  },
+
+  handleExplainDelta: (payload) => {
+    set((state) => {
+      const existingIdx = state.segments.findIndex(
+        (s) => s.segment_id === payload.segment_id,
+      );
+      let nextSegments: MeetingSegment[];
+
+      if (existingIdx < 0) {
+        const exp = createEmptyExplanation(
+          payload.segment_id,
+          'standard',
+          Boolean(payload.is_mock),
+        );
+        exp.sections[payload.section] = payload.delta;
+        const placeholder: MeetingSegment = {
+          segment_id: payload.segment_id,
+          meeting_id: payload.meeting_id || state.meetingId || '',
+          seq_num: state.segments.length + 1,
+          speaker_id: 'spk_other',
+          speaker_name: '他人',
+          speaker_color: '#2563eb',
+          start_ms: 0,
+          end_ms: 0,
+          raw_text: '',
+          utterance_ids: [],
+          is_merged: false,
+          status: 'streaming',
+          explanation: exp,
+        };
+        nextSegments = sortAndDedupeSegments([...state.segments, placeholder]);
+      } else {
+        const currentSeg = state.segments[existingIdx];
+        const prevExp =
+          currentSeg.explanation ??
+          createEmptyExplanation(
+            currentSeg.segment_id,
+            'standard',
+            Boolean(payload.is_mock),
+          );
+        const nextSections = {
+          ...prevExp.sections,
+          [payload.section]: (prevExp.sections[payload.section] ?? '') + payload.delta,
+        };
+        const updatedSeg: MeetingSegment = {
+          ...currentSeg,
+          status: 'streaming',
+          explanation: {
+            ...prevExp,
+            sections: nextSections,
+            is_mock: payload.is_mock === true ? true : prevExp.is_mock,
+          },
+        };
+        nextSegments = [...state.segments];
+        nextSegments[existingIdx] = updatedSeg;
+      }
+
+      return {
+        meetingId: payload.meeting_id || state.meetingId,
+        segments: nextSegments,
+        isMock: payload.is_mock === true ? true : state.isMock,
+      };
+    });
+  },
+
+  handleExplainDone: (payload) => {
+    set((state) => {
+      const existingIdx = state.segments.findIndex(
+        (s) => s.segment_id === payload.segment_id,
+      );
+      const prevFeedback: ExplanationFeedback =
+        existingIdx >= 0
+          ? (state.segments[existingIdx].explanation?.feedback ?? 0)
+          : 0;
+
+      const finalExplanation: SegmentExplanation = {
+        segment_id: payload.segment_id,
+        verbosity: payload.verbosity ?? 'standard',
+        sections: {
+          talk: payload.sections?.talk ?? '',
+          logic: payload.sections?.logic ?? '',
+          relation: payload.sections?.relation ?? '',
+          questions: payload.sections?.questions ?? '',
+        },
+        content_md: payload.content_md ?? '',
+        citations: payload.citations ?? [],
+        model: payload.model ?? '',
+        provider: payload.provider ?? '',
+        is_mock: Boolean(payload.is_mock),
+        used_fallback: Boolean(payload.used_fallback),
+        latency_ms: payload.latency_ms ?? 0,
+        feedback: payload.feedback ?? prevFeedback,
+        error_message: payload.error_message ?? null,
+      };
+
+      let nextSegments: MeetingSegment[];
+      if (existingIdx < 0) {
+        const created: MeetingSegment = {
+          segment_id: payload.segment_id,
+          meeting_id: payload.meeting_id || state.meetingId || '',
+          seq_num: state.segments.length + 1,
+          speaker_id: 'spk_other',
+          speaker_name: '他人',
+          speaker_color: '#2563eb',
+          start_ms: 0,
+          end_ms: 0,
+          raw_text: '',
+          utterance_ids: [],
+          is_merged: false,
+          status: 'done',
+          explanation: finalExplanation,
+        };
+        nextSegments = sortAndDedupeSegments([...state.segments, created]);
+      } else {
+        nextSegments = [...state.segments];
+        nextSegments[existingIdx] = {
+          ...state.segments[existingIdx],
+          status: 'done',
+          explanation: finalExplanation,
+        };
+      }
+
+      const nextRegenerating = { ...state.regeneratingSegmentIds };
+      delete nextRegenerating[payload.segment_id];
+
+      return {
+        meetingId: payload.meeting_id || state.meetingId,
+        segments: nextSegments,
+        regeneratingSegmentIds: nextRegenerating,
+        isMock: payload.is_mock === true ? true : state.isMock,
+      };
+    });
+  },
+
+  handleAskDelta: (payload) => {
+    set((state) => {
+      const existingIdx = state.qas.findIndex((q) => q.ask_id === payload.ask_id);
+      let nextQas: MeetingQaItem[];
+
+      if (existingIdx < 0) {
+        const newQa: MeetingQaItem = {
+          ask_id: payload.ask_id,
+          meeting_id: payload.meeting_id || state.meetingId || '',
+          question: '',
+          answer_md: payload.delta,
+          citations: [],
+          is_mock: Boolean(payload.is_mock),
+          status: 'streaming',
+        };
+        nextQas = [...state.qas, newQa];
+      } else {
+        const current = state.qas[existingIdx];
+        nextQas = [...state.qas];
+        nextQas[existingIdx] = {
+          ...current,
+          answer_md: (current.answer_md ?? '') + payload.delta,
+          status: 'streaming',
+          is_mock: payload.is_mock === true ? true : current.is_mock,
+        };
+      }
+
+      return {
+        meetingId: payload.meeting_id || state.meetingId,
+        qas: nextQas,
+        isMock: payload.is_mock === true ? true : state.isMock,
+      };
+    });
+  },
+
+  handleAskDone: (payload) => {
+    set((state) => {
+      const existingIdx = state.qas.findIndex((q) => q.ask_id === payload.ask_id);
+      let nextQas: MeetingQaItem[];
+
+      if (existingIdx < 0) {
+        const created: MeetingQaItem = {
+          ask_id: payload.ask_id,
+          meeting_id: payload.meeting_id || state.meetingId || '',
+          segment_id: payload.segment_id ?? null,
+          selected_text: payload.selected_text ?? null,
+          question: payload.question ?? '',
+          answer_md: payload.answer_md ?? '',
+          citations: payload.citations ?? [],
+          model: payload.model,
+          provider: payload.provider,
+          is_mock: Boolean(payload.is_mock),
+          status: payload.status ?? 'done',
+          error_message: payload.error_message ?? null,
+        };
+        nextQas = [...state.qas, created];
+      } else {
+        const prev = state.qas[existingIdx];
+        nextQas = [...state.qas];
+        nextQas[existingIdx] = {
+          ...prev,
+          question: payload.question || prev.question,
+          selected_text: payload.selected_text ?? prev.selected_text,
+          segment_id: payload.segment_id ?? prev.segment_id,
+          answer_md: payload.answer_md ?? prev.answer_md,
+          citations: payload.citations ?? prev.citations,
+          model: payload.model ?? prev.model,
+          provider: payload.provider ?? prev.provider,
+          is_mock: Boolean(payload.is_mock),
+          status: payload.status ?? 'done',
+          error_message: payload.error_message ?? null,
+        };
+      }
+
+      return {
+        meetingId: payload.meeting_id || state.meetingId,
+        qas: nextQas,
         isMock: payload.is_mock === true ? true : state.isMock,
       };
     });
@@ -385,52 +945,92 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
     });
   },
 
-  hydrateCurrentMeeting: async (apiClient) => {
+  hydrateCurrentMeeting: async (apiClient, targetMeetingId) => {
     set({ loadingHistory: true });
     try {
-      const current = await apiClient.getCurrentMeeting();
-      const meeting = current.meeting;
-      if (!meeting) {
-        set({ loadingHistory: false });
+      const current =
+        typeof apiClient.getCurrentMeeting === 'function'
+          ? await apiClient.getCurrentMeeting()
+          : { meeting: null };
+      const meeting = current?.meeting ?? null;
+      const resolvedId = meeting?.id ?? targetMeetingId ?? get().meetingId;
+
+      if (!resolvedId) {
+        set({
+          loadingHistory: false,
+          hydratedMeetingId: '__idle_checked__',
+        });
         return;
       }
 
-      const utterances = await apiClient.getMeetingUtterances(meeting.id);
+      const [utterances, segments, qas] = await Promise.all([
+        typeof apiClient.getMeetingUtterances === 'function'
+          ? apiClient.getMeetingUtterances(resolvedId)
+          : Promise.resolve([] as MeetingUtterance[]),
+        typeof apiClient.getMeetingSegments === 'function'
+          ? apiClient.getMeetingSegments(resolvedId)
+          : Promise.resolve([] as MeetingSegment[]),
+        typeof apiClient.getMeetingQas === 'function'
+          ? apiClient.getMeetingQas(resolvedId)
+          : Promise.resolve([] as MeetingQaItem[]),
+      ]);
+
       set((state) => {
         const mappedState: MeetingState =
-          meeting.status === 'active'
+          meeting?.status === 'active'
             ? 'listening'
-            : meeting.status === 'paused'
+            : meeting?.status === 'paused'
               ? 'paused'
-              : 'idle';
+              : state.meetingState;
+
         const mergedUtterances = sortAndDedupeUtterances([
-          ...state.utterances.filter((u) => u.meeting_id === meeting.id),
+          ...state.utterances.filter((u) => u.meeting_id === resolvedId),
           ...utterances,
         ]);
-        const normalizedMode = normalizeSourceMode(meeting.source_mode);
+        const mergedSegments = sortAndDedupeSegments([
+          ...state.segments.filter((s) => s.meeting_id === resolvedId),
+          ...segments,
+        ]);
+        const mergedQas = mergeAndDedupeQas([
+          ...state.qas.filter((q) => q.meeting_id === resolvedId),
+          ...qas,
+        ]);
+        const normalizedMode = normalizeSourceMode(meeting?.source_mode);
+
+        const nextSelectedKbIds =
+          state.selectedKbIds.length === 0 &&
+          Array.isArray(meeting?.kb_ids) &&
+          meeting.kb_ids.length > 0
+            ? meeting.kb_ids
+            : state.selectedKbIds;
 
         return {
-          meetingId: meeting.id,
-          meetingTitle: meeting.title || state.meetingTitle,
+          meetingId: resolvedId,
+          hydratedMeetingId: resolvedId,
+          meetingTitle: meeting?.title || state.meetingTitle,
+          selectedKbIds: nextSelectedKbIds,
           meetingState: state.meetingState === 'idle' ? mappedState : state.meetingState,
           sourceMode: normalizedMode ?? state.sourceMode,
           isMock:
-            typeof meeting.is_mock === 'boolean'
+            typeof meeting?.is_mock === 'boolean'
               ? meeting.is_mock
               : normalizedMode === 'mock'
                 ? true
                 : state.isMock,
           elapsedMs:
-            state.elapsedMs === 0 && typeof meeting.duration_s === 'number'
+            state.elapsedMs === 0 && typeof meeting?.duration_s === 'number'
               ? Math.max(0, Math.round(meeting.duration_s * 1000))
               : state.elapsedMs,
           utterances: mergedUtterances,
+          segments: mergedSegments,
+          qas: mergedQas,
           loadingHistory: false,
         };
       });
     } catch (err) {
       set({
         loadingHistory: false,
+        hydratedMeetingId: targetMeetingId ?? get().meetingId ?? '__error__',
         lastError: formatError(err),
       });
     }
@@ -461,6 +1061,40 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
     }
   },
 
+  loadSegments: async (apiClient, meetingId) => {
+    try {
+      const items = await apiClient.getMeetingSegments(meetingId);
+      set((state) => ({
+        meetingId,
+        segments: sortAndDedupeSegments([
+          ...state.segments.filter((s) => s.meeting_id === meetingId),
+          ...items,
+        ]),
+      }));
+      return get().segments;
+    } catch (err) {
+      set({ lastError: formatError(err) });
+      throw err;
+    }
+  },
+
+  loadQas: async (apiClient, meetingId) => {
+    try {
+      const items = await apiClient.getMeetingQas(meetingId);
+      set((state) => ({
+        meetingId,
+        qas: mergeAndDedupeQas([
+          ...state.qas.filter((q) => q.meeting_id === meetingId),
+          ...items,
+        ]),
+      }));
+      return get().qas;
+    } catch (err) {
+      set({ lastError: formatError(err) });
+      throw err;
+    }
+  },
+
   renameSpeaker: async (apiClient, speakerId, newName) => {
     const trimmed = newName.trim();
     if (!trimmed) {
@@ -480,6 +1114,15 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
               }
             : u,
         );
+        const updatedSegments = state.segments.map((s) =>
+          s.speaker_id === speakerId
+            ? {
+                ...s,
+                speaker_name: resolvedName,
+                speaker_color: updated.color ?? s.speaker_color,
+              }
+            : s,
+        );
         const updatedPartials: Partial<Record<AudioChannel, WsTranscriptPartialPayload>> =
           {};
         for (const channel of ['loopback', 'mic'] as const) {
@@ -497,6 +1140,7 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
         }
         return {
           utterances: updatedUtterances,
+          segments: updatedSegments,
           partialsByChannel: updatedPartials,
           renamingSpeakerId: null,
         };
@@ -510,6 +1154,235 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
       throw err;
     }
   },
+
+  triggerExplainNow: async (apiClient, sendControl, payload) => {
+    const meetingId = get().meetingId;
+    set({ explainingNow: true, lastError: null });
+    try {
+      if (apiClient && meetingId && typeof apiClient.explainNow === 'function') {
+        const res = await apiClient.explainNow(meetingId, payload);
+        set({ explainingNow: false });
+        return res;
+      }
+      if (sendControl) {
+        sendControl('explain_now');
+      }
+      set({ explainingNow: false });
+      return null;
+    } catch (err) {
+      set({
+        explainingNow: false,
+        lastError: formatError(err),
+      });
+      throw err;
+    }
+  },
+
+  regenerateSegment: async (apiClient, segmentId, verbosity) => {
+    set((state) => ({
+      regeneratingSegmentIds: { ...state.regeneratingSegmentIds, [segmentId]: true },
+      lastError: null,
+      segments: state.segments.map((s) =>
+        s.segment_id === segmentId
+          ? {
+              ...s,
+              status: 'streaming',
+              explanation: createEmptyExplanation(
+                segmentId,
+                verbosity ?? s.explanation?.verbosity ?? 'standard',
+                s.explanation?.is_mock ?? state.isMock,
+              ),
+            }
+          : s,
+      ),
+    }));
+
+    try {
+      const res = await apiClient.regenerateSegment(
+        segmentId,
+        verbosity ? { verbosity } : undefined,
+      );
+      return res;
+    } catch (err) {
+      set((state) => {
+        const nextMap = { ...state.regeneratingSegmentIds };
+        delete nextMap[segmentId];
+        return {
+          regeneratingSegmentIds: nextMap,
+          lastError: formatError(err),
+        };
+      });
+      throw err;
+    }
+  },
+
+  submitSegmentFeedback: async (apiClient, segmentId, feedback) => {
+    set((state) => ({
+      feedbackSubmittingIds: { ...state.feedbackSubmittingIds, [segmentId]: true },
+      lastError: null,
+    }));
+    try {
+      const res = await apiClient.submitSegmentFeedback(segmentId, feedback);
+      set((state) => {
+        const nextMap = { ...state.feedbackSubmittingIds };
+        delete nextMap[segmentId];
+        return {
+          feedbackSubmittingIds: nextMap,
+          segments: state.segments.map((s) =>
+            s.segment_id === segmentId && s.explanation
+              ? {
+                  ...s,
+                  explanation: {
+                    ...s.explanation,
+                    feedback: res.feedback,
+                  },
+                }
+              : s,
+          ),
+        };
+      });
+      return res;
+    } catch (err) {
+      set((state) => {
+        const nextMap = { ...state.feedbackSubmittingIds };
+        delete nextMap[segmentId];
+        return {
+          feedbackSubmittingIds: nextMap,
+          lastError: formatError(err),
+        };
+      });
+      throw err;
+    }
+  },
+
+  askQuestion: async (apiClient, questionOverride, options) => {
+    const state = get();
+    const questionText = (questionOverride ?? state.askDraft.question).trim();
+    if (!questionText) {
+      throw new Error('追问内容不能为空');
+    }
+    const targetMeetingId = state.meetingId;
+    if (!targetMeetingId) {
+      throw new Error('当前没有进行中或已加载的会议，无法发起追问');
+    }
+
+    const selectedText =
+      options?.selectedText !== undefined
+        ? options.selectedText
+        : state.askDraft.selectedText;
+    const segmentId =
+      options?.segmentId !== undefined ? options.segmentId : state.askDraft.segmentId;
+
+    set({
+      askingQuestion: true,
+      rightDrawerTab: 'ask',
+      lastError: null,
+    });
+
+    try {
+      const res = await apiClient.askMeetingQuestion(targetMeetingId, {
+        question: questionText,
+        ...(selectedText ? { selected_text: selectedText } : {}),
+        ...(segmentId ? { segment_id: segmentId } : {}),
+      });
+
+      set((curr) => {
+        const existingIdx = curr.qas.findIndex((q) => q.ask_id === res.ask_id);
+        let nextQas: MeetingQaItem[];
+        if (existingIdx < 0) {
+          const item: MeetingQaItem = {
+            ask_id: res.ask_id,
+            meeting_id: res.meeting_id || targetMeetingId,
+            segment_id: res.segment_id ?? segmentId ?? null,
+            selected_text: res.selected_text ?? selectedText ?? null,
+            question: res.question || questionText,
+            answer_md: '',
+            citations: [],
+            is_mock: Boolean(res.is_mock),
+            status: res.status ?? 'streaming',
+          };
+          nextQas = [...curr.qas, item];
+        } else {
+          const prev = curr.qas[existingIdx];
+          nextQas = [...curr.qas];
+          nextQas[existingIdx] = {
+            ...prev,
+            question: res.question || questionText,
+            segment_id: res.segment_id ?? segmentId ?? prev.segment_id,
+            selected_text: res.selected_text ?? selectedText ?? prev.selected_text,
+            is_mock: Boolean(res.is_mock) || prev.is_mock,
+          };
+        }
+
+        return {
+          askingQuestion: false,
+          qas: nextQas,
+          askDraft: createInitialAskDraft(),
+          isMock: res.is_mock === true ? true : curr.isMock,
+        };
+      });
+
+      return res;
+    } catch (err) {
+      set({
+        askingQuestion: false,
+        lastError: formatError(err),
+      });
+      throw err;
+    }
+  },
+
+  openCitationPreview: async (apiClient, citation) => {
+    set((state) => ({
+      rightDrawerTab: 'preview',
+      rightPreview: {
+        loading: true,
+        docId: citation.doc_id,
+        highlightChunkId: citation.chunk_id,
+        data:
+          state.rightPreview.docId === citation.doc_id
+            ? state.rightPreview.data
+            : null,
+        error: null,
+      },
+    }));
+
+    try {
+      const fetchDoc =
+        typeof apiClient.getDocumentDetail === 'function'
+          ? (id: string) => apiClient.getDocumentDetail(id)
+          : (id: string) => apiClient.getKbDocumentPreview(id);
+
+      const data = await fetchDoc(citation.doc_id);
+      set((state) => ({
+        rightPreview: {
+          ...state.rightPreview,
+          loading: false,
+          docId: citation.doc_id,
+          highlightChunkId: citation.chunk_id,
+          data,
+          error: null,
+        },
+      }));
+      return data;
+    } catch (err) {
+      const message = formatError(err);
+      set((state) => ({
+        rightPreview: {
+          ...state.rightPreview,
+          loading: false,
+          error: message,
+        },
+      }));
+      return null;
+    }
+  },
+
+  closeCitationPreview: () =>
+    set({
+      rightDrawerTab: 'ask',
+      rightPreview: createInitialRightPreview(),
+    }),
 
   requestStartListening: (sendControl, options) => {
     const state = get();
@@ -576,12 +1449,15 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
         return {
           replaying: false,
           meetingId: response.meeting_id,
+          hydratedMeetingId: response.meeting_id,
           meetingTitle: resolvedTitle,
           sourceMode: normalizeSourceMode(response.source_mode) ?? 'replay',
           isMock: response.is_mock,
           elapsedMs: switched ? 0 : state.elapsedMs,
           partialsByChannel: switched ? {} : state.partialsByChannel,
           utterances: switched ? [] : state.utterances,
+          segments: switched ? [] : state.segments,
+          qas: switched ? [] : state.qas,
           replayNotice: `模拟回放已启动（${response.meeting_id}，共 ${response.frame_count} 帧，预计 ${formatDurationMs(response.duration_ms)}）`,
         };
       });

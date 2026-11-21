@@ -4,6 +4,8 @@ import {
   type AppStatusSnapshot,
   type BackendConnectionInfo,
   type CopilotBridgeApi,
+  type FloatingWindowOptionsPatch,
+  type FloatingWindowState,
   type SecretClearTarget,
   type SecretStatus,
   type SecretSyncResult,
@@ -38,6 +40,18 @@ const copilotBridge: CopilotBridgeApi = {
       ipcRenderer.removeListener(IPC_CHANNELS.BACKEND_STATUS_CHANGED, handler);
     };
   },
+
+  toggleFloatingWindow: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.TOGGLE_FLOATING_WINDOW) as Promise<FloatingWindowState>,
+
+  setFloatingWindowOptions: (opts: FloatingWindowOptionsPatch) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.SET_FLOATING_WINDOW_OPTIONS,
+      opts,
+    ) as Promise<FloatingWindowState>,
+
+  getFloatingWindowState: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.GET_FLOATING_WINDOW_STATE) as Promise<FloatingWindowState>,
 };
 
 contextBridge.exposeInMainWorld('copilotBridge', copilotBridge);

@@ -1,22 +1,45 @@
-import { app, BrowserWindow, ipcMain, safeStorage } from 'electron';
+import { app, BrowserWindow, globalShortcut, ipcMain, safeStorage } from 'electron';
 import * as path from 'node:path';
 import { BackendManager } from './backendManager';
 import { createElectronCryptoProvider, SecretStore } from './secretStore';
 import {
   IPC_CHANNELS,
   type AppStatusSnapshot,
+  type FloatingWindowOptionsPatch,
+  type FloatingWindowState,
   type SecretClearTarget,
   type SecretSyncResult,
   type SecretUpdatePayload,
 } from './types';
 
 let mainWindow: BrowserWindow | null = null;
+let floatingWindow: BrowserWindow | null = null;
+let floatingOpacity = 0.92;
+let floatingAlwaysOnTop = true;
 let backendManager: BackendManager | null = null;
 let secretStore: SecretStore | null = null;
 let dataDir = '';
 let lastSecretSyncAt: number | null = null;
 let lastSecretSyncError: string | null = null;
 let isQuitting = false;
+
+export function clampFloatingOpacity(value: number | undefined, fallback = 0.92): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return fallback;
+  }
+  return Math.min(1.0, Math.max(0.5, Number(value.toFixed(2))));
+}
+
+function getFloatingWindowState(): FloatingWindowState {
+  const isOpen = Boolean(
+    floatingWindow && !floatingWindow.isDestroyed() && floatingWindow.isVisible(),
+  );
+  return {
+    open: isOpen,
+    opacity: floatingOpacity,
+    alwaysOnTop: floatingAlwaysOnTop,
+  };
+}
 
 function buildAppStatus(): AppStatusSnapshot {
   const conn = backendManager?.getConnectionInfo();
@@ -147,6 +170,117 @@ function registerIpcHandlers(): void {
     }
     return conn;
   });
+
+  ipcMain.handle(IPC_CHANNELS.TOGGLE_FLOATING_WINDOW, () => toggleFloatingWindow());
+
+  ipcMain.handle(
+    IPC_CHANNELS.SET_FLOATING_WINDOW_OPTIONS,
+    (_event, opts: FloatingWindowOptionsPatch): FloatingWindowState =>
+      setFloatingWindowOptions(opts ?? {}),
+  );
+
+  ipcMain.handle(IPC_CHANNELS.GET_FLOATING_WINDOW_STATE, () => getFloatingWindowState());
+}
+
+function createFloatingWindow(): BrowserWindow {
+  const win = new BrowserWindow({
+    width: 420,
+    height: 560,
+    minWidth: 320,
+    minHeight: 340,
+    frame: false,
+    alwaysOnTop: floatingAlwaysOnTop,
+    opacity: floatingOpacity,
+    resizable: true,
+    title: 'Meeting Copilot — 悬浮窗',
+    backgroundColor: '#0f172a',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+    },
+  });
+
+  win.setAlwaysOnTop(floatingAlwaysOnTop, 'floating');
+  win.setOpacity(floatingOpacity);
+
+  const devRendererUrl = process.env.MC_RENDERER_URL;
+  if (devRendererUrl) {
+    const separator = devRendererUrl.includes('?') ? '&' : '?';
+    void win.loadURL(`${devRendererUrl}${separator}window=floating`);
+  } else {
+    void win.loadFile(path.resolve(__dirname, '..', 'dist', 'index.html'), {
+      query: { window: 'floating' },
+    });
+  }
+
+  win.on('closed', () => {
+    if (floatingWindow === win) {
+      floatingWindow = null;
+    }
+  });
+
+  return win;
+}
+
+function focusMainWindow(): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) {
+      mainWindow.restore();
+    }
+    mainWindow.show();
+    mainWindow.focus();
+  }
+}
+
+function toggleFloatingWindow(): FloatingWindowState {
+  if (floatingWindow && !floatingWindow.isDestroyed()) {
+    if (floatingWindow.isVisible()) {
+      floatingWindow.hide();
+      focusMainWindow();
+    } else {
+      floatingWindow.setOpacity(floatingOpacity);
+      floatingWindow.setAlwaysOnTop(floatingAlwaysOnTop, 'floating');
+      floatingWindow.show();
+      floatingWindow.focus();
+    }
+    return getFloatingWindowState();
+  }
+
+  floatingWindow = createFloatingWindow();
+  return getFloatingWindowState();
+}
+
+function setFloatingWindowOptions(opts: FloatingWindowOptionsPatch): FloatingWindowState {
+  if (opts.opacity !== undefined) {
+    floatingOpacity = clampFloatingOpacity(opts.opacity, floatingOpacity);
+  }
+  if (typeof opts.alwaysOnTop === 'boolean') {
+    floatingAlwaysOnTop = opts.alwaysOnTop;
+  }
+
+  if (opts.open === true) {
+    if (!floatingWindow || floatingWindow.isDestroyed()) {
+      floatingWindow = createFloatingWindow();
+    } else {
+      floatingWindow.setOpacity(floatingOpacity);
+      floatingWindow.setAlwaysOnTop(floatingAlwaysOnTop, 'floating');
+      floatingWindow.show();
+      floatingWindow.focus();
+    }
+  } else if (opts.open === false) {
+    if (floatingWindow && !floatingWindow.isDestroyed()) {
+      floatingWindow.hide();
+    }
+    focusMainWindow();
+  } else if (floatingWindow && !floatingWindow.isDestroyed()) {
+    floatingWindow.setOpacity(floatingOpacity);
+    floatingWindow.setAlwaysOnTop(floatingAlwaysOnTop, 'floating');
+  }
+
+  return getFloatingWindowState();
 }
 
 function createMainWindow(): BrowserWindow {
@@ -208,6 +342,14 @@ async function bootstrap(): Promise<void> {
   mainWindow = createMainWindow();
 
   try {
+    globalShortcut.register('CommandOrControl+Shift+M', () => {
+      toggleFloatingWindow();
+    });
+  } catch {
+    // Ignore shortcut registration failures in headless environments
+  }
+
+  try {
     const conn = await backendManager.start();
     if (conn.state === 'ready' && secretStore.isEncryptionAvailable()) {
       await syncStoredSecretsToBackend();
@@ -243,6 +385,14 @@ app.on('before-quit', (event) => {
   void backendManager.stop().finally(() => {
     app.quit();
   });
+});
+
+app.on('will-quit', () => {
+  try {
+    globalShortcut.unregisterAll();
+  } catch {
+    // ignore
+  }
 });
 
 app.on('window-all-closed', () => {

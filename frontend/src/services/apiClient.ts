@@ -2,6 +2,8 @@ import type {
   ApiErrorCode,
   ApiErrorEnvelope,
   AppSettings,
+  AskMeetingQuestionRequest,
+  AskMeetingQuestionResponse,
   AudioDevicesResponse,
   ConnectivityTestRequest,
   ConnectivityTestResponse,
@@ -9,6 +11,9 @@ import type {
   CurrentMeetingResponse,
   DeleteKbDocumentResponse,
   DeleteKnowledgeBaseResponse,
+  ExplainNowRequest,
+  ExplainNowResponse,
+  ExplanationFeedback,
   HealthResponse,
   KbDocumentListResponse,
   KbDocumentPreviewResponse,
@@ -18,11 +23,18 @@ import type {
   KbSearchResponse,
   KnowledgeBaseListResponse,
   KnowledgeBaseSummary,
+  MeetingQaItem,
+  MeetingQasResponse,
+  MeetingSegment,
+  MeetingSegmentsResponse,
   MeetingUtterance,
   MeetingUtterancesResponse,
+  RegenerateSegmentRequest,
+  RegenerateSegmentResponse,
   ReindexKnowledgeBaseResponse,
   ReplayMeetingOptions,
   ReplayMeetingResponse,
+  SegmentFeedbackResponse,
   SpeakerInfo,
   UpdateKbDocumentRequest,
   UpdateKnowledgeBaseRequest,
@@ -253,6 +265,10 @@ export class LocalCoreApiClient {
     );
   }
 
+  async getDocumentDetail(docId: string): Promise<KbDocumentPreviewResponse> {
+    return this.getKbDocumentPreview(docId);
+  }
+
   async updateKbDocument(
     docId: string,
     payload: UpdateKbDocumentRequest,
@@ -378,6 +394,126 @@ export class LocalCoreApiClient {
       requiresAuth: true,
       body: formData,
     });
+  }
+
+  // --------------------------------------------------------------------------
+  // Contract 04 — Semantic Segments, RAG Explain & Follow-up Ask (§3)
+  // --------------------------------------------------------------------------
+
+  async getMeetingSegments(meetingId: string): Promise<MeetingSegment[]> {
+    const raw = await this.request<MeetingSegmentsResponse | MeetingSegment[]>(
+      `/api/v1/meetings/${encodeURIComponent(meetingId)}/segments`,
+      {
+        method: 'GET',
+        requiresAuth: true,
+      },
+    );
+    if (Array.isArray(raw)) {
+      return raw;
+    }
+    if (Array.isArray(raw.items)) {
+      return raw.items;
+    }
+    if (Array.isArray(raw.segments)) {
+      return raw.segments;
+    }
+    return [];
+  }
+
+  async explainNow(
+    meetingId: string,
+    payload?: ExplainNowRequest,
+  ): Promise<ExplainNowResponse> {
+    const body: ExplainNowRequest = {};
+    if (payload?.utterance_id) {
+      body.utterance_id = payload.utterance_id;
+    }
+    if (payload?.text && payload.text.trim().length > 0) {
+      body.text = payload.text.trim();
+    }
+    return this.request<ExplainNowResponse>(
+      `/api/v1/meetings/${encodeURIComponent(meetingId)}/explain-now`,
+      {
+        method: 'POST',
+        requiresAuth: true,
+        body,
+      },
+    );
+  }
+
+  async regenerateSegment(
+    segmentId: string,
+    payload?: RegenerateSegmentRequest,
+  ): Promise<RegenerateSegmentResponse> {
+    const body: RegenerateSegmentRequest = {};
+    if (payload?.verbosity) {
+      body.verbosity = payload.verbosity;
+    }
+    return this.request<RegenerateSegmentResponse>(
+      `/api/v1/segments/${encodeURIComponent(segmentId)}/regenerate`,
+      {
+        method: 'POST',
+        requiresAuth: true,
+        body,
+      },
+    );
+  }
+
+  async submitSegmentFeedback(
+    segmentId: string,
+    feedback: ExplanationFeedback,
+  ): Promise<SegmentFeedbackResponse> {
+    return this.request<SegmentFeedbackResponse>(
+      `/api/v1/segments/${encodeURIComponent(segmentId)}/feedback`,
+      {
+        method: 'PATCH',
+        requiresAuth: true,
+        body: { feedback },
+      },
+    );
+  }
+
+  async askMeetingQuestion(
+    meetingId: string,
+    payload: AskMeetingQuestionRequest,
+  ): Promise<AskMeetingQuestionResponse> {
+    const body: AskMeetingQuestionRequest = {
+      question: payload.question.trim(),
+    };
+    if (payload.selected_text && payload.selected_text.trim().length > 0) {
+      body.selected_text = payload.selected_text.trim();
+    }
+    if (payload.segment_id && payload.segment_id.trim().length > 0) {
+      body.segment_id = payload.segment_id.trim();
+    }
+    return this.request<AskMeetingQuestionResponse>(
+      `/api/v1/meetings/${encodeURIComponent(meetingId)}/ask`,
+      {
+        method: 'POST',
+        requiresAuth: true,
+        body,
+      },
+    );
+  }
+
+  async getMeetingQas(meetingId: string): Promise<MeetingQaItem[]> {
+    const raw = await this.request<MeetingQasResponse | MeetingQaItem[]>(
+      `/api/v1/meetings/${encodeURIComponent(meetingId)}/qas`,
+      {
+        method: 'GET',
+        requiresAuth: true,
+      },
+    );
+    if (Array.isArray(raw)) {
+      return raw;
+    }
+    if (Array.isArray(raw.items)) {
+      return raw.items;
+    }
+    if (Array.isArray(raw.qas)) {
+      return raw.qas;
+    }
+    return [];
   }
 
   private async request<T>(

@@ -1,30 +1,48 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
-  BookOpen,
   CheckCircle2,
+  Database,
+  ExternalLink,
   FlaskConical,
+  Loader2,
   MessageSquare,
   Mic,
   MicOff,
   Pause,
   Play,
+  Quote,
   RotateCcw,
   Send,
-  Sparkles,
   Square,
   X,
 } from 'lucide-react';
 import { AudioLevelMeter } from '../components/meeting/AudioLevelMeter';
+import { ExplainCardStream } from '../components/meeting/ExplainCardStream';
 import { PrivacyConsentModal } from '../components/meeting/PrivacyConsentModal';
 import { ReplayUploadModal } from '../components/meeting/ReplayUploadModal';
+import { RightContextPanel } from '../components/meeting/RightContextPanel';
 import { TranscriptPanel } from '../components/meeting/TranscriptPanel';
 import { MockModeBadge } from '../components/MockModeBadge';
+import { getCopilotBridge } from '../services/bridgeClient';
 import { useConnectionStore } from '../stores/connectionStore';
-import { formatDurationMs, useMeetingStore } from '../stores/meetingStore';
+import { useKbStore } from '../stores/kbStore';
+import {
+  PRESET_QUICK_QUESTIONS,
+  formatDurationMs,
+  useMeetingStore,
+} from '../stores/meetingStore';
 import { useSettingsStore } from '../stores/settingsStore';
-import type { ControlAction, MeetingState, ReplayMeetingOptions } from '../types/contract';
+import type {
+  CitationItem,
+  ControlAction,
+  ExplainVerbosity,
+  ExplanationFeedback,
+  MeetingSegment,
+  MeetingState,
+  ReplayMeetingOptions,
+} from '../types/contract';
 
 const MEETING_STATE_META: Record<
   MeetingState,
@@ -54,10 +72,18 @@ export function MeetingPage() {
   const sendControl = useConnectionStore((s) => s.sendControl);
 
   const asrProvider = useSettingsStore((s) => s.settings.asr.provider);
+  const verbosity = useSettingsStore((s) => s.settings.explain.verbosity);
+  const updateExplain = useSettingsStore((s) => s.updateExplain);
+  const saveSettings = useSettingsStore((s) => s.saveSettings);
+
+  const kbs = useKbStore((s) => s.kbs);
+  const loadKnowledgeBases = useKbStore((s) => s.loadKnowledgeBases);
 
   const {
     meetingId,
+    hydratedMeetingId,
     meetingTitle,
+    selectedKbIds,
     meetingState,
     elapsedMs,
     lastStatusAtMs,
@@ -69,18 +95,37 @@ export function MeetingPage() {
     asrStatus,
     partialsByChannel,
     utterances,
+    segments,
+    qas,
     loadingHistory,
     renamingSpeakerId,
+    explainingNow,
+    regeneratingSegmentIds,
+    feedbackSubmittingIds,
+    askingQuestion,
+    askDraft,
+    rightDrawerTab,
+    rightPreview,
     privacyModalOpen,
     replaying,
     replayNotice,
     replayError,
     lastError,
     setMeetingTitle,
+    toggleSelectedKbId,
+    setRightDrawerTab,
+    setAskDraftQuestion,
+    setAskContext,
+    clearAskContext,
     clearError,
     clearReplayFeedback,
     hydrateCurrentMeeting,
     renameSpeaker,
+    triggerExplainNow,
+    regenerateSegment,
+    submitSegmentFeedback,
+    askQuestion,
+    openCitationPreview,
     requestStartListening,
     confirmPrivacyConsent,
     cancelPrivacyConsent,
@@ -91,18 +136,71 @@ export function MeetingPage() {
   const [replayModalOpen, setReplayModalOpen] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [tickNowMs, setTickNowMs] = useState<number>(() => Date.now());
+  const [selectedTextCandidate, setSelectedTextCandidate] = useState<string | null>(
+    null,
+  );
+  const [floatingOpen, setFloatingOpen] = useState<boolean>(false);
+
+  const askInputRef = useRef<HTMLInputElement | null>(null);
 
   const isConnected = wsState === 'connected';
   const stateMeta = MEETING_STATE_META[meetingState] ?? MEETING_STATE_META.idle;
   const showMockBadge = isMock || sourceMode === 'mock' || asrProvider === 'mock';
 
-  // Restore active/latest meeting utterances when apiClient becomes ready
+  // Load knowledge bases for the top control bar KB multi-selector
   useEffect(() => {
-    if (!apiClient || meetingId || utterances.length > 0) {
+    if (!apiClient || typeof apiClient.listKnowledgeBases !== 'function') {
       return;
     }
-    void hydrateCurrentMeeting(apiClient);
-  }, [apiClient, meetingId, utterances.length, hydrateCurrentMeeting]);
+    if (kbs.length === 0) {
+      void loadKnowledgeBases(apiClient).catch(() => undefined);
+    }
+  }, [apiClient, kbs.length, loadKnowledgeBases]);
+
+  // Restore active/latest meeting utterances, segments & QAs guarded by hydratedMeetingId (AC-2)
+  useEffect(() => {
+    if (!apiClient) {
+      return;
+    }
+    if (!meetingId && hydratedMeetingId === null) {
+      void hydrateCurrentMeeting(apiClient);
+    } else if (meetingId && hydratedMeetingId !== meetingId) {
+      void hydrateCurrentMeeting(apiClient, meetingId);
+    }
+  }, [apiClient, meetingId, hydratedMeetingId, hydrateCurrentMeeting]);
+
+  // Sync initial floating window state from bridge
+  useEffect(() => {
+    const bridge = getCopilotBridge();
+    if (bridge?.getFloatingWindowState) {
+      void bridge
+        .getFloatingWindowState()
+        .then((st) => {
+          if (st) {
+            setFloatingOpen(Boolean(st.open));
+          }
+        })
+        .catch(() => undefined);
+    }
+  }, []);
+
+  // Keyboard shortcuts: Ctrl+Shift+Q focuses ask input; Ctrl+Shift+M toggles floating window
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey) {
+        const key = e.key.toUpperCase();
+        if (key === 'Q') {
+          e.preventDefault();
+          askInputRef.current?.focus();
+        } else if (key === 'M') {
+          e.preventDefault();
+          void handleToggleFloatingWindow();
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  });
 
   // Smooth local 1s timer display while actively listening
   useEffect(() => {
@@ -127,6 +225,7 @@ export function MeetingPage() {
       requestStartListening(sendControl, {
         meeting_title: meetingTitle.trim() || undefined,
         mic_enabled: micEnabled,
+        ...(selectedKbIds.length > 0 ? { kb_ids: selectedKbIds } : {}),
       });
     } catch (err) {
       setActionError(err instanceof Error ? err.message : String(err));
@@ -160,6 +259,20 @@ export function MeetingPage() {
     }
   };
 
+  const handleToggleFloatingWindow = async () => {
+    const bridge = getCopilotBridge();
+    if (!bridge?.toggleFloatingWindow) {
+      setFloatingOpen((prev) => !prev);
+      return;
+    }
+    try {
+      const state = await bridge.toggleFloatingWindow();
+      setFloatingOpen(Boolean(state?.open));
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   const handleRenameSpeaker = async (speakerId: string, newName: string) => {
     if (!apiClient) {
       return;
@@ -173,6 +286,101 @@ export function MeetingPage() {
     }
     await startReplay(apiClient, file, options);
   };
+
+  const handleChangeVerbosity = (nextVerbosity: ExplainVerbosity) => {
+    updateExplain({ verbosity: nextVerbosity });
+    if (apiClient && typeof apiClient.updateSettings === 'function') {
+      void saveSettings(apiClient).catch(() => undefined);
+    }
+  };
+
+  const handleExplainNow = () => {
+    setActionError(null);
+    void triggerExplainNow(apiClient, isConnected ? sendControl : null).catch(() => {
+      // Error surfaced via store.lastError
+    });
+  };
+
+  const handleRegenerateSegment = (segmentId: string) => {
+    if (!apiClient) {
+      return;
+    }
+    setActionError(null);
+    void regenerateSegment(apiClient, segmentId, verbosity).catch(() => undefined);
+  };
+
+  const handleFeedbackSegment = (
+    segmentId: string,
+    feedback: ExplanationFeedback,
+  ) => {
+    if (!apiClient) {
+      return;
+    }
+    setActionError(null);
+    void submitSegmentFeedback(apiClient, segmentId, feedback).catch(() => undefined);
+  };
+
+  const handleAskSegment = (segment: MeetingSegment) => {
+    setAskContext({
+      segmentId: segment.segment_id,
+      selectedText: segment.raw_text.slice(0, 120),
+    });
+    askInputRef.current?.focus();
+  };
+
+  const handleClickCitation = (citation: CitationItem) => {
+    if (!apiClient) {
+      return;
+    }
+    void openCitationPreview(apiClient, citation);
+  };
+
+  const handleTextSelectionMouseUp = () => {
+    if (typeof window === 'undefined' || typeof window.getSelection !== 'function') {
+      return;
+    }
+    const sel = window.getSelection()?.toString().trim() ?? '';
+    if (sel.length >= 2) {
+      setSelectedTextCandidate(sel.slice(0, 200));
+    }
+  };
+
+  const handleUseSelectedTextForAsk = () => {
+    if (!selectedTextCandidate) {
+      return;
+    }
+    setAskContext({ selectedText: selectedTextCandidate });
+    setSelectedTextCandidate(null);
+    askInputRef.current?.focus();
+  };
+
+  const handleSubmitAsk = async (questionOverride?: string) => {
+    const q = (questionOverride ?? askDraft.question).trim();
+    if (!q) {
+      return;
+    }
+    if (!apiClient) {
+      setActionError('本地后端尚未就绪，无法发起追问');
+      return;
+    }
+    setActionError(null);
+    try {
+      await askQuestion(apiClient, q);
+    } catch {
+      // Error surfaced via store.lastError
+    }
+  };
+
+  const handleQuickCapsuleClick = (presetQuestion: string) => {
+    if (apiClient && meetingId) {
+      void handleSubmitAsk(presetQuestion);
+    } else {
+      setAskDraftQuestion(presetQuestion);
+      askInputRef.current?.focus();
+    }
+  };
+
+  const enabledKbs = kbs.filter((kb) => kb.enabled !== false);
 
   const combinedError =
     actionError ??
@@ -208,8 +416,11 @@ export function MeetingPage() {
         />
 
         {/* Meeting Title Input */}
-        <div className="flex min-w-[180px] flex-1 items-center gap-1.5">
-          <label htmlFor="meeting-title-input" className="shrink-0 text-xs font-semibold text-slate-600">
+        <div className="flex min-w-[170px] flex-1 items-center gap-1.5">
+          <label
+            htmlFor="meeting-title-input"
+            className="shrink-0 text-xs font-semibold text-slate-600"
+          >
             主题:
           </label>
           <input
@@ -218,8 +429,44 @@ export function MeetingPage() {
             value={meetingTitle}
             onChange={(e) => setMeetingTitle(e.target.value)}
             placeholder="输入会议主题（如：会员积分 V3 评审）"
-            className="w-full min-w-[140px] rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+            className="w-full min-w-[130px] rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
           />
+        </div>
+
+        {/* Associated Knowledge Base Multi-Selector (AC-2) */}
+        <div
+          data-testid="meeting-kb-selector"
+          className="flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs"
+          aria-label="关联知识库选择"
+        >
+          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600">
+            <Database className="h-3 w-3 text-indigo-600" />
+            <span>知识库:</span>
+          </span>
+          {enabledKbs.length === 0 ? (
+            <span className="text-[11px] text-slate-500">全部启用库</span>
+          ) : (
+            enabledKbs.map((kb) => {
+              const selected = selectedKbIds.includes(kb.id);
+              return (
+                <button
+                  key={kb.id}
+                  type="button"
+                  data-testid={`meeting-kb-option-${kb.id}`}
+                  aria-pressed={selected}
+                  onClick={() => toggleSelectedKbId(kb.id)}
+                  className={`rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                    selected
+                      ? 'border-indigo-300 bg-indigo-600 text-white'
+                      : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-200 hover:text-indigo-700'
+                  }`}
+                  title={`点击${selected ? '取消关联' : '关联'}知识库「${kb.name}」`}
+                >
+                  {kb.name}
+                </button>
+              );
+            })
+          )}
         </div>
 
         {/* Quick Mic Toggle */}
@@ -309,6 +556,22 @@ export function MeetingPage() {
           <span>模拟会议</span>
         </button>
 
+        {/* Floating Overlay Toggle Button (Ctrl+Shift+M) */}
+        <button
+          type="button"
+          data-testid="toggle-floating-window-btn"
+          onClick={() => void handleToggleFloatingWindow()}
+          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+            floatingOpen
+              ? 'border-indigo-300 bg-indigo-600 text-white'
+              : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+          }`}
+          title="切换置顶半透明悬浮窗 (Ctrl+Shift+M)"
+        >
+          <ExternalLink className="h-3.5 w-3.5" />
+          <span>悬浮窗</span>
+        </button>
+
         {/* Prominent Anti-Fake MockModeBadge */}
         {showMockBadge ? (
           <MockModeBadge
@@ -380,8 +643,44 @@ export function MeetingPage() {
         </div>
       ) : null}
 
+      {/* Text Selection Quick Ask Prompt Bar */}
+      {selectedTextCandidate ? (
+        <div
+          data-testid="selection-ask-bar"
+          className="flex items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs text-indigo-950"
+        >
+          <div className="flex min-w-0 items-center gap-1.5">
+            <Quote className="h-3.5 w-3.5 shrink-0 text-indigo-600" />
+            <span className="truncate">
+              已选中文本：「<strong>{selectedTextCandidate}</strong>」
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              data-testid="selection-ask-btn"
+              onClick={handleUseSelectedTextForAsk}
+              className="rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-indigo-700"
+            >
+              对此追问
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedTextCandidate(null)}
+              className="rounded p-1 text-indigo-600 hover:bg-indigo-100"
+              aria-label="取消选中文本追问"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       {/* PRD §6 Three-Column Desktop Layout */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-12">
+      <div
+        onMouseUp={handleTextSelectionMouseUp}
+        className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-12"
+      >
         {/* Left Column: Real-Time Transcript Stream */}
         <div className="flex min-h-[320px] flex-col lg:col-span-4">
           <TranscriptPanel
@@ -395,104 +694,119 @@ export function MeetingPage() {
           />
         </div>
 
-        {/* Middle Column: Plain-Language Explanation Card Stream (M4 Placeholder) */}
-        <section
-          aria-label="人话解释卡片流"
-          data-testid="m4-explain-placeholder"
-          className="flex min-h-[260px] flex-col rounded-xl border border-slate-200 bg-white shadow-sm lg:col-span-5"
-        >
-          <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
-            <div className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-indigo-600" />
-              <h2 className="text-sm font-bold text-slate-900">人话解释</h2>
-            </div>
-            <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[10px] font-semibold text-indigo-700">
-              M4 占位 · MVP 交付
-            </span>
-          </div>
+        {/* Middle Column: Plain-Language Explanation Card Stream (AC-3) */}
+        <ExplainCardStream
+          segments={segments}
+          utterances={utterances}
+          verbosity={verbosity}
+          explainingNow={explainingNow}
+          regeneratingSegmentIds={regeneratingSegmentIds}
+          feedbackSubmittingIds={feedbackSubmittingIds}
+          canTriggerExplain={Boolean((apiClient && meetingId) || isConnected)}
+          onChangeVerbosity={handleChangeVerbosity}
+          onExplainNow={handleExplainNow}
+          onRegenerate={handleRegenerateSegment}
+          onFeedback={handleFeedbackSegment}
+          onAskSegment={handleAskSegment}
+          onClickCitation={handleClickCitation}
+        />
 
-          <div className="flex flex-1 flex-col justify-center gap-3 p-5">
-            <div className="rounded-xl border border-dashed border-indigo-200 bg-indigo-50/40 p-4">
-              <div className="text-xs font-bold text-indigo-950">
-                M4 里程碑将在此流式呈现结构化「人话解释」卡片
-              </div>
-              <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                当语义分段器在停顿 ≥ 2.0s 或累计字数达标后切分发言，系统将结合左侧实时转写与知识库混合检索结果，输出固定四块大白话解读：
-              </p>
-              <ul className="mt-3 space-y-1.5 text-xs text-slate-700">
-                <li className="rounded-md bg-white/90 px-2.5 py-1.5">
-                  🗣 <strong>他在说什么</strong>：1~3 句大白话复述，术语附括号解释
-                </li>
-                <li className="rounded-md bg-white/90 px-2.5 py-1.5">
-                  🧩 <strong>业务逻辑</strong>：条件、分支、边界与涉及角色/系统
-                </li>
-                <li className="rounded-md bg-white/90 px-2.5 py-1.5">
-                  📚 <strong>和以往需求的关系</strong>：严格基于知识库出处，绝不编造
-                </li>
-                <li className="rounded-md bg-white/90 px-2.5 py-1.5">
-                  ❓ <strong>你可以问</strong>：1~3 个可直接抛出的边界与异常问题
-                </li>
-              </ul>
-            </div>
-          </div>
-        </section>
-
-        {/* Right Column: PRD Citation / Follow-Up Drawer (M4 Placeholder) */}
-        <section
-          aria-label="原文与追问面板"
-          data-testid="m4-ask-placeholder"
-          className="flex min-h-[260px] flex-col rounded-xl border border-slate-200 bg-white shadow-sm lg:col-span-3"
-        >
-          <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
-            <div className="flex items-center gap-2">
-              <BookOpen className="h-4 w-4 text-indigo-600" />
-              <h2 className="text-sm font-bold text-slate-900">原文 / 追问</h2>
-            </div>
-            <span className="rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
-              M4 占位
-            </span>
-          </div>
-
-          <div className="flex flex-1 flex-col justify-center gap-3 p-4 text-xs text-slate-600">
-            <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/80 p-3.5">
-              <div className="font-semibold text-slate-800">📎 PRD 出处原文高亮</div>
-              <p className="mt-1 leading-relaxed text-slate-500">
-                M4 接入解释卡片出处链接后，点击引用徽标将在此展开历史 PRD 对应章节并高亮命中片段。
-              </p>
-            </div>
-            <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/80 p-3.5">
-              <div className="font-semibold text-slate-800">💬 上下文追问对话</div>
-              <p className="mt-1 leading-relaxed text-slate-500">
-                M4 将支持选中转写/解释任意词句发起追问，结合会议滚动摘要与知识库片段流式回答。
-              </p>
-            </div>
-          </div>
-        </section>
+        {/* Right Column: Dual-View Follow-Up Q&A / PRD Citation Preview Drawer (AC-3, AC-4) */}
+        <RightContextPanel
+          activeTab={rightDrawerTab}
+          qas={qas}
+          preview={rightPreview}
+          onChangeTab={setRightDrawerTab}
+          onClickCitation={handleClickCitation}
+        />
       </div>
 
-      {/* Bottom Persistent Follow-up Ask Bar (M4 Placeholder per PRD §6) */}
+      {/* Bottom Persistent Follow-up Ask Bar (AC-4 & PRD §5.8, §6) */}
       <footer
         data-testid="bottom-ask-placeholder"
-        className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 shadow-sm"
+        className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 shadow-sm"
       >
-        <MessageSquare className="h-4 w-4 shrink-0 text-slate-400" />
-        <input
-          type="text"
-          disabled
-          value=""
-          readOnly
-          aria-label="追问输入框（M4 占位）"
-          placeholder="💬 追问功能将在 M4（人话解释与追问）交付，当前支持实时转写、说话人改名与模拟会议回放…"
-          className="flex-1 cursor-not-allowed rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-400"
-        />
-        <button
-          type="button"
-          disabled
-          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-200 px-3.5 py-1.5 text-xs font-semibold text-slate-400"
-        >
-          <Send className="h-3.5 w-3.5" />
-          <span>发送 (M4)</span>
-        </button>
+        {/* Active Context Banner + 3 Preset Quick Question Capsules */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="text-[11px] font-semibold text-slate-500">快捷追问:</span>
+            {PRESET_QUICK_QUESTIONS.map((preset, idx) => (
+              <button
+                key={preset}
+                type="button"
+                data-testid={`quick-ask-capsule-${idx}`}
+                disabled={askingQuestion}
+                onClick={() => handleQuickCapsuleClick(preset)}
+                className="rounded-full border border-indigo-200 bg-indigo-50/70 px-2.5 py-0.5 text-[11px] font-medium text-indigo-700 transition-colors hover:border-indigo-400 hover:bg-indigo-100 disabled:opacity-50"
+              >
+                {preset}
+              </button>
+            ))}
+          </div>
+
+          {(askDraft.selectedText || askDraft.segmentId) ? (
+            <div
+              data-testid="ask-active-context-pill"
+              className="inline-flex max-w-md items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] text-amber-900"
+            >
+              <Quote className="h-3 w-3 shrink-0 text-amber-600" />
+              <span className="truncate">
+                {askDraft.selectedText
+                  ? `针对：「${askDraft.selectedText}」`
+                  : `关联段落：${askDraft.segmentId}`}
+              </span>
+              <button
+                type="button"
+                data-testid="clear-ask-context-btn"
+                onClick={clearAskContext}
+                className="rounded-full p-0.5 text-amber-700 hover:bg-amber-200/60"
+                aria-label="清除追问上下文"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+          ) : null}
+        </div>
+
+        {/* Ask Input Row */}
+        <div className="flex items-center gap-2.5">
+          <MessageSquare className="h-4 w-4 shrink-0 text-indigo-600" />
+          <input
+            ref={askInputRef}
+            type="text"
+            data-testid="bottom-ask-input"
+            value={askDraft.question}
+            onChange={(e) => setAskDraftQuestion(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                void handleSubmitAsk();
+              }
+            }}
+            aria-label="会中追问输入框"
+            placeholder="输入追问内容（支持 Ctrl+Shift+Q 快捷聚焦，结合当前发言与知识库流式解答）…"
+            className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+          />
+          <button
+            type="button"
+            data-testid="bottom-ask-submit-btn"
+            disabled={
+              askingQuestion ||
+              !askDraft.question.trim() ||
+              !apiClient ||
+              !meetingId
+            }
+            onClick={() => void handleSubmitAsk()}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+          >
+            {askingQuestion ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Send className="h-3.5 w-3.5" />
+            )}
+            <span>发送追问</span>
+          </button>
+        </div>
       </footer>
 
       {/* First-Time Privacy Compliance Modal */}

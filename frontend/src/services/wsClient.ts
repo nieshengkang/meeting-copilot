@@ -1,11 +1,16 @@
 import type {
   ControlAction,
   MeetingSourceMode,
+  WsAskDeltaPayload,
+  WsAskDonePayload,
   WsControlPayload,
   WsEnvelope,
   WsErrorPayload,
   WsEventType,
+  WsExplainDeltaPayload,
+  WsExplainDonePayload,
   WsPingPongPayload,
+  WsSegmentCreatedPayload,
   WsStatusPayload,
   WsTranscriptFinalPayload,
   WsTranscriptPartialPayload,
@@ -47,6 +52,26 @@ export interface WsClientCallbacks {
   onTranscriptFinal?: (
     payload: WsTranscriptFinalPayload,
     envelope: WsEnvelope<'transcript.final', WsTranscriptFinalPayload>,
+  ) => void;
+  onSegmentCreated?: (
+    payload: WsSegmentCreatedPayload,
+    envelope: WsEnvelope<'segment.created', WsSegmentCreatedPayload>,
+  ) => void;
+  onExplainDelta?: (
+    payload: WsExplainDeltaPayload,
+    envelope: WsEnvelope<'explain.delta', WsExplainDeltaPayload>,
+  ) => void;
+  onExplainDone?: (
+    payload: WsExplainDonePayload,
+    envelope: WsEnvelope<'explain.done', WsExplainDonePayload>,
+  ) => void;
+  onAskDelta?: (
+    payload: WsAskDeltaPayload,
+    envelope: WsEnvelope<'ask.delta', WsAskDeltaPayload>,
+  ) => void;
+  onAskDone?: (
+    payload: WsAskDonePayload,
+    envelope: WsEnvelope<'ask.done', WsAskDonePayload>,
   ) => void;
   onPong?: (latencyMs: number, envelope: WsEnvelope<'pong', WsPingPongPayload>) => void;
   onServerError?: (payload: WsErrorPayload, envelope: WsEnvelope<'error', WsErrorPayload>) => void;
@@ -284,6 +309,46 @@ export class LocalCoreWsClient {
       this.callbacks.onTranscriptFinal?.(
         parsed.payload as WsTranscriptFinalPayload,
         parsed as WsEnvelope<'transcript.final', WsTranscriptFinalPayload>,
+      );
+      return;
+    }
+
+    if (parsed.type === 'segment.created') {
+      this.callbacks.onSegmentCreated?.(
+        parsed.payload as WsSegmentCreatedPayload,
+        parsed as WsEnvelope<'segment.created', WsSegmentCreatedPayload>,
+      );
+      return;
+    }
+
+    if (parsed.type === 'explain.delta') {
+      this.callbacks.onExplainDelta?.(
+        parsed.payload as WsExplainDeltaPayload,
+        parsed as WsEnvelope<'explain.delta', WsExplainDeltaPayload>,
+      );
+      return;
+    }
+
+    if (parsed.type === 'explain.done') {
+      this.callbacks.onExplainDone?.(
+        parsed.payload as WsExplainDonePayload,
+        parsed as WsEnvelope<'explain.done', WsExplainDonePayload>,
+      );
+      return;
+    }
+
+    if (parsed.type === 'ask.delta') {
+      this.callbacks.onAskDelta?.(
+        parsed.payload as WsAskDeltaPayload,
+        parsed as WsEnvelope<'ask.delta', WsAskDeltaPayload>,
+      );
+      return;
+    }
+
+    if (parsed.type === 'ask.done') {
+      this.callbacks.onAskDone?.(
+        parsed.payload as WsAskDonePayload,
+        parsed as WsEnvelope<'ask.done', WsAskDonePayload>,
       );
       return;
     }
