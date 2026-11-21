@@ -1,4 +1,4 @@
-"""WebSocket event gateway (/ws/events) aligned with Contract 01 Section 4."""
+"""WebSocket event gateway (/ws/events) aligned with Contract 01 §4 and Contract 03 §5."""
 
 from __future__ import annotations
 
@@ -17,13 +17,10 @@ from app.api.schemas import (
     WSOutgoingFrame,
     WSPingPayload,
 )
+from app.core.errors import AppError
 from app.core.security import WS_CLOSE_UNAUTHORIZED, authenticate_websocket
-from app.domain.session_state import (
-    ControlAction,
-    InvalidStateTransitionError,
-    SessionSnapshot,
-    SessionStateMachine,
-)
+from app.domain.realtime.service import InvalidRealtimeStateError, RealtimeService
+from app.domain.session_state import SessionSnapshot
 
 router = APIRouter(tags=["ws"])
 
@@ -67,7 +64,7 @@ class _WSClient:
 
 
 class WSConnectionManager:
-    """Tracks active WebSocket clients for status broadcasts."""
+    """Tracks active WebSocket clients for status, transcript, and error broadcasts."""
 
     def __init__(self) -> None:
         self._clients: set[_WSClient] = set()
@@ -78,16 +75,23 @@ class WSConnectionManager:
     def unregister(self, client: _WSClient) -> None:
         self._clients.discard(client)
 
-    async def broadcast_status(self, snapshot: SessionSnapshot) -> None:
-        payload = _status_payload(snapshot)
+    async def broadcast_event(
+        self,
+        event_type: WSEventType | str,
+        payload: dict[str, Any],
+    ) -> None:
         dead: list[_WSClient] = []
         for client in list(self._clients):
             try:
-                await client.send_event(WSEventType.STATUS, payload)
+                await client.send_event(event_type, payload)
             except Exception:
                 dead.append(client)
         for client in dead:
             self._clients.discard(client)
+
+    async def broadcast_status(self, snapshot: SessionSnapshot | dict[str, Any]) -> None:
+        payload = _status_payload(snapshot) if isinstance(snapshot, SessionSnapshot) else snapshot
+        await self.broadcast_event(WSEventType.STATUS, payload)
 
 
 @router.websocket("/ws/events")
@@ -107,13 +111,13 @@ async def ws_events(websocket: WebSocket) -> None:
         await websocket.accept()
 
     manager: WSConnectionManager = websocket.app.state.ws_manager
-    session: SessionStateMachine = websocket.app.state.session_state
+    realtime: RealtimeService = websocket.app.state.realtime_service
     client = _WSClient(websocket)
     manager.register(client)
 
     try:
-        # Contract 4.1: push `status` immediately after connection is established
-        await client.send_event(WSEventType.STATUS, _status_payload(session.snapshot()))
+        # Contract 01 §4.1 & Contract 03 §5.1: push `status` immediately after connect
+        await client.send_event(WSEventType.STATUS, realtime.status_payload())
 
         while True:
             raw_text = await websocket.receive_text()
@@ -175,25 +179,40 @@ async def ws_events(websocket: WebSocket) -> None:
                         WSEventType.ERROR,
                         {
                             "code": "VALIDATION_ERROR",
-                            "message": "Invalid control payload; action must be start|pause|stop|explain_now",
+                            "message": (
+                                "Invalid control payload; action must be "
+                                "start|pause|resume|stop|toggle_mic|explain_now"
+                            ),
                         },
                     )
                     continue
                 try:
-                    snapshot = session.apply_control(
-                        ControlAction(control_payload.action),
+                    status_payload = await realtime.handle_control(
+                        action=control_payload.action,
                         meeting_title=control_payload.meeting_title,
+                        kb_ids=control_payload.kb_ids,
+                        mic_enabled=control_payload.mic_enabled,
+                        source_mode=control_payload.source_mode,
                     )
-                except InvalidStateTransitionError as exc:
+                except InvalidRealtimeStateError as exc:
                     await client.send_event(
                         WSEventType.ERROR,
                         {
-                            "code": "INVALID_STATE_TRANSITION",
-                            "message": str(exc),
+                            "code": exc.code,
+                            "message": exc.message,
                         },
                     )
                     continue
-                await manager.broadcast_status(snapshot)
+                except AppError as exc:
+                    await client.send_event(
+                        WSEventType.ERROR,
+                        {
+                            "code": exc.code.value,
+                            "message": exc.message,
+                        },
+                    )
+                    continue
+                await manager.broadcast_status(status_payload)
             else:
                 await client.send_event(
                     WSEventType.ERROR,

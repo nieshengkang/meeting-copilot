@@ -37,6 +37,7 @@ def default_settings_dict() -> dict[str, Any]:
             },
             "asr": {
                 "provider": "mock",
+                "app_id": "",
                 "engine": "16k_zh",
                 "hotwords_enabled": False,
             },

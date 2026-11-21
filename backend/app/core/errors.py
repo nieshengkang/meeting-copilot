@@ -52,6 +52,13 @@ class ErrorCode(str, Enum):
     DOC_PARSE_FAILED = "DOC_PARSE_FAILED"
     KB_REINDEX_REQUIRED = "KB_REINDEX_REQUIRED"
 
+    # M3 Realtime Audio & ASR error codes (Contract 03 Section 4.4)
+    MEETING_NOT_FOUND = "MEETING_NOT_FOUND"
+    SPEAKER_NOT_FOUND = "SPEAKER_NOT_FOUND"
+    MEETING_ALREADY_ACTIVE = "MEETING_ALREADY_ACTIVE"
+    AUDIO_DEVICE_UNAVAILABLE = "AUDIO_DEVICE_UNAVAILABLE"
+    UNSUPPORTED_AUDIO_FORMAT = "UNSUPPORTED_AUDIO_FORMAT"
+
 
 class AppError(Exception):
     """Structured application error mapped directly to Contract 01 error envelope."""

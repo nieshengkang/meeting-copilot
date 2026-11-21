@@ -26,6 +26,7 @@ class AudioSettings(_IgnoreExtraModel):
 
 class ASRSettingsInput(_IgnoreExtraModel):
     provider: str = Field(default="mock", min_length=1)
+    app_id: str = ""
     engine: str = Field(default="16k_zh", min_length=1)
     hotwords_enabled: bool = False
 
@@ -172,8 +173,11 @@ class WSPingPayload(_IgnoreExtraModel):
 
 
 class WSControlPayload(_IgnoreExtraModel):
-    action: Literal["start", "pause", "stop", "explain_now"]
+    action: Literal["start", "pause", "resume", "stop", "toggle_mic", "explain_now"]
     meeting_title: str | None = None
+    kb_ids: list[str] | None = None
+    mic_enabled: bool | None = None
+    source_mode: Literal["live", "replay", "mock"] | None = None
 
 
 class WSOutgoingFrame(BaseModel):
@@ -314,3 +318,79 @@ class KBSearchResponse(BaseModel):
     embedding_provider: str
     embedding_model: str
     hits: list[KBSearchHitResponse]
+
+
+# ---------------------------------------------------------------------------
+# M3 Realtime Audio, Meetings, Speakers, Utterances & Replay (Contract 03)
+# ---------------------------------------------------------------------------
+
+
+class AudioDeviceResponse(BaseModel):
+    id: str
+    name: str
+    is_default: bool
+    is_loopback: bool
+    sample_rate: int = Field(gt=0)
+    channels: int = Field(ge=1)
+
+
+class AudioDevicesResponse(BaseModel):
+    outputs: list[AudioDeviceResponse]
+    inputs: list[AudioDeviceResponse]
+    backend: Literal["wasapi", "mock"]
+    is_mock: bool
+
+
+class MeetingSummaryResponse(BaseModel):
+    id: str
+    title: str
+    kb_ids: list[str]
+    status: str
+    source_mode: str
+    started_at: str
+    ended_at: str | None
+    duration_s: int = Field(ge=0)
+    created_at: str
+
+
+class CurrentMeetingResponse(BaseModel):
+    meeting: MeetingSummaryResponse | None
+
+
+class UtteranceResponse(BaseModel):
+    utterance_id: str
+    meeting_id: str
+    speaker_id: str
+    speaker_name: str
+    speaker_color: str
+    channel: Literal["loopback", "mic"]
+    text: str
+    start_ms: int = Field(ge=0)
+    end_ms: int = Field(ge=0)
+    created_at: str
+
+
+class UtteranceListResponse(BaseModel):
+    meeting_id: str
+    items: list[UtteranceResponse]
+
+
+class SpeakerRenameRequest(_IgnoreExtraModel):
+    name: str = Field(min_length=1, max_length=64)
+
+
+class SpeakerResponse(BaseModel):
+    id: str
+    name: str
+    role: str
+    color: str
+    created_at: str
+    updated_at: str
+
+
+class ReplayAcceptedResponse(BaseModel):
+    meeting_id: str
+    source_mode: Literal["replay"] = "replay"
+    is_mock: bool
+    frame_count: int = Field(ge=0)
+    duration_ms: int = Field(ge=0)

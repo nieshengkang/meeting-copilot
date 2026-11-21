@@ -25,6 +25,7 @@ def test_get_default_settings(client: TestClient, auth_headers: dict[str, str]) 
     }
     assert body["asr"] == {
         "provider": "mock",
+        "app_id": "",
         "engine": "16k_zh",
         "hotwords_enabled": False,
         "has_credentials": False,

@@ -19,6 +19,7 @@ from app import APP_VERSION
 from app.api.routes_connectivity import router as connectivity_router
 from app.api.routes_health import router as health_router
 from app.api.routes_kb import router as kb_router
+from app.api.routes_realtime import router as realtime_router
 from app.api.routes_secrets import router as secrets_router
 from app.api.routes_settings import router as settings_router
 from app.api.ws_events import WSConnectionManager
@@ -29,10 +30,14 @@ from app.core.feature_flags import FeatureFlags
 from app.core.logging import SecretRedactingFilter, configure_logging
 from app.core.secrets import InMemorySecretStore
 from app.domain.kb.service import KBService
+from app.domain.realtime.service import RealtimeService
 from app.domain.session_state import SessionStateMachine
+from app.providers.audio_wasapi import WasapiAudioCaptureProvider
+from app.providers.base import AudioCaptureProvider
 from app.providers.registry import ProviderRegistry
 from app.storage.database import Database
 from app.storage.kb_repo import KBRepository
+from app.storage.meeting_repo import MeetingRepository
 from app.storage.settings_repo import SettingsRepository
 from app.storage.vector_store import LanceVectorStore
 
@@ -56,14 +61,17 @@ def create_app(
     config: RuntimeConfig | None = None,
     *,
     http_transport: httpx.AsyncBaseTransport | None = None,
+    audio_provider: AudioCaptureProvider | None = None,
+    feature_flags: FeatureFlags | None = None,
 ) -> FastAPI:
     """Create and wire the Meeting Copilot FastAPI application."""
     runtime_config = config or RuntimeConfig.from_env()
-    feature_flags = FeatureFlags()
+    resolved_flags = feature_flags or FeatureFlags()
     secret_store = InMemorySecretStore()
     database = Database(runtime_config.db_path)
     settings_repo = SettingsRepository(database)
     kb_repo = KBRepository(database)
+    meeting_repo = MeetingRepository(database)
     vector_store = LanceVectorStore(runtime_config.lancedb_dir)
     provider_registry = ProviderRegistry(http_transport=http_transport)
     kb_service = KBService(
@@ -76,6 +84,20 @@ def create_app(
     )
     session_state = SessionStateMachine()
     ws_manager = WSConnectionManager()
+    resolved_audio_provider: AudioCaptureProvider = audio_provider or WasapiAudioCaptureProvider()
+
+    # Ensure database schema exists even when tests call TestClient without lifespan context
+    database.initialize()
+
+    realtime_service = RealtimeService(
+        meeting_repo=meeting_repo,
+        settings_repo=settings_repo,
+        secret_store=secret_store,
+        provider_registry=provider_registry,
+        audio_provider=resolved_audio_provider,
+        feature_flags=resolved_flags,
+        event_sink=ws_manager.broadcast_event,
+    )
 
     secret_filter = SecretRedactingFilter(
         secret_values_provider=lambda: [
@@ -84,14 +106,14 @@ def create_app(
         ]
     )
 
-    # Ensure database schema exists even when tests call TestClient without lifespan context
-    database.initialize()
-
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         database.initialize()
         app.state.started_at = time.monotonic()
-        yield
+        try:
+            yield
+        finally:
+            await realtime_service.shutdown()
 
     app = FastAPI(
         title="Meeting Copilot Local Core",
@@ -103,15 +125,18 @@ def create_app(
     )
 
     app.state.config = runtime_config
-    app.state.feature_flags = feature_flags
+    app.state.feature_flags = resolved_flags
     app.state.secret_store = secret_store
     app.state.secret_filter = secret_filter
     app.state.database = database
     app.state.settings_repo = settings_repo
     app.state.kb_repo = kb_repo
+    app.state.meeting_repo = meeting_repo
     app.state.vector_store = vector_store
     app.state.kb_service = kb_service
     app.state.provider_registry = provider_registry
+    app.state.audio_provider = resolved_audio_provider
+    app.state.realtime_service = realtime_service
     app.state.session_state = session_state
     app.state.ws_manager = ws_manager
     app.state.started_at = time.monotonic()
@@ -131,6 +156,7 @@ def create_app(
     app.include_router(secrets_router)
     app.include_router(connectivity_router)
     app.include_router(kb_router)
+    app.include_router(realtime_router)
     app.include_router(ws_router)
 
     return app

@@ -32,7 +32,15 @@ def test_ws_subprotocol_auth_and_initial_status(
             "state": "idle",
             "backend_ready": True,
             "ws_connected": True,
+            "meeting_id": None,
+            "meeting_title": None,
+            "elapsed_ms": 0,
+            "source_mode": "mock",
+            "is_mock": True,
+            "mic_enabled": True,
+            "silence_warning": False,
             "audio_levels": {"loopback": 0.0, "mic": 0.0},
+            "asr_status": {"loopback": "idle", "mic": "idle"},
             "error": None,
         }
 

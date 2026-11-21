@@ -13,9 +13,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 DEFAULT_KB_ID = "default"
 DEFAULT_KB_NAME = "默认知识库"
+DEFAULT_SPEAKER_SELF_ID = "spk_self"
+DEFAULT_SPEAKER_SELF_NAME = "我"
+DEFAULT_SPEAKER_SELF_COLOR = "#059669"
+DEFAULT_SPEAKER_OTHER_ID = "spk_other"
+DEFAULT_SPEAKER_OTHER_NAME = "他人"
+DEFAULT_SPEAKER_OTHER_COLOR = "#2563eb"
 
 
 def utc_now_iso() -> str:
@@ -137,6 +143,67 @@ class Database:
             )
             conn.execute(
                 """
+                CREATE TABLE IF NOT EXISTS meetings (
+                    id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL DEFAULT '',
+                    kb_ids_json TEXT NOT NULL DEFAULT '[]',
+                    status TEXT NOT NULL DEFAULT 'active',
+                    source_mode TEXT NOT NULL DEFAULT 'mock',
+                    started_at TEXT NOT NULL,
+                    ended_at TEXT,
+                    duration_s INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_meetings_created_at
+                ON meetings(created_at DESC)
+                """
+            )
+            conn.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_meetings_status
+                ON meetings(status)
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS speakers (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    color TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS utterances (
+                    id TEXT PRIMARY KEY,
+                    meeting_id TEXT NOT NULL,
+                    speaker_id TEXT NOT NULL,
+                    channel TEXT NOT NULL,
+                    text TEXT NOT NULL,
+                    start_ms INTEGER NOT NULL DEFAULT 0,
+                    end_ms INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (meeting_id) REFERENCES meetings(id) ON DELETE CASCADE,
+                    FOREIGN KEY (speaker_id) REFERENCES speakers(id)
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_utterances_meeting_start
+                ON utterances(meeting_id, start_ms ASC, created_at ASC)
+                """
+            )
+            conn.execute(
+                """
                 INSERT OR IGNORE INTO knowledge_bases (
                     id, name, description, enabled,
                     embedding_provider, embedding_model, embedding_dim,
@@ -148,18 +215,42 @@ class Database:
             )
             conn.execute(
                 """
-                INSERT OR IGNORE INTO schema_migrations (version, applied_at_ms)
-                VALUES (?, ?)
+                INSERT OR IGNORE INTO speakers (
+                    id, name, role, color, created_at, updated_at
+                )
+                VALUES (?, ?, 'self', ?, ?, ?)
                 """,
-                (1, now_ms),
+                (
+                    DEFAULT_SPEAKER_SELF_ID,
+                    DEFAULT_SPEAKER_SELF_NAME,
+                    DEFAULT_SPEAKER_SELF_COLOR,
+                    now_iso,
+                    now_iso,
+                ),
             )
             conn.execute(
                 """
-                INSERT OR IGNORE INTO schema_migrations (version, applied_at_ms)
-                VALUES (?, ?)
+                INSERT OR IGNORE INTO speakers (
+                    id, name, role, color, created_at, updated_at
+                )
+                VALUES (?, ?, 'other', ?, ?, ?)
                 """,
-                (SCHEMA_VERSION, now_ms),
+                (
+                    DEFAULT_SPEAKER_OTHER_ID,
+                    DEFAULT_SPEAKER_OTHER_NAME,
+                    DEFAULT_SPEAKER_OTHER_COLOR,
+                    now_iso,
+                    now_iso,
+                ),
             )
+            for ver in (1, 2, SCHEMA_VERSION):
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO schema_migrations (version, applied_at_ms)
+                    VALUES (?, ?)
+                    """,
+                    (ver, now_ms),
+                )
 
     @contextmanager
     def connection(self) -> Iterator[sqlite3.Connection]:
