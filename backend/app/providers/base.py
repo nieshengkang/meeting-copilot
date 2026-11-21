@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections import deque
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Literal
 
 ConnectivityTarget = Literal["asr", "llm", "embedding"]
+AudioChannel = Literal["loopback", "mic"]
+
+DEFAULT_RING_BUFFER_MAX_FRAMES = 750  # 30 seconds at 40ms/frame (~960KB)
 
 
 @dataclass(frozen=True)
@@ -32,6 +37,125 @@ class EmbeddingBatchResult:
     is_mock: bool
 
 
+@dataclass(frozen=True)
+class AudioDeviceInfo:
+    """Descriptor for an enumerated audio output (loopback) or input (mic) device."""
+
+    id: str
+    name: str
+    is_default: bool
+    is_loopback: bool
+    sample_rate: int
+    channels: int
+
+
+@dataclass(frozen=True)
+class AudioDeviceInventory:
+    """Result returned by `GET /api/v1/audio/devices` (Contract 03 Section 4.1)."""
+
+    outputs: list[AudioDeviceInfo]
+    inputs: list[AudioDeviceInfo]
+    backend: Literal["wasapi", "mock"]
+    is_mock: bool
+
+
+@dataclass(frozen=True)
+class ASRTranscriptEvent:
+    """Streaming speech recognition result emitted by an `ASRSession`."""
+
+    channel: AudioChannel
+    is_final: bool
+    text: str
+    start_ms: int
+    end_ms: int
+    is_mock: bool
+
+
+class BoundedPCMFrameBuffer:
+    """Bounded FIFO ring buffer holding up to 30s (750 x 40ms) of PCM frames during reconnect."""
+
+    def __init__(self, max_frames: int = DEFAULT_RING_BUFFER_MAX_FRAMES) -> None:
+        if max_frames <= 0:
+            raise ValueError(f"max_frames must be > 0, got {max_frames}")
+        self._max_frames = max_frames
+        self._frames: deque[bytes] = deque()
+        self._dropped_frames = 0
+
+    @property
+    def max_frames(self) -> int:
+        return self._max_frames
+
+    @property
+    def dropped_frames(self) -> int:
+        return self._dropped_frames
+
+    def __len__(self) -> int:
+        return len(self._frames)
+
+    def push(self, frame: bytes) -> bool:
+        """Append a 40ms PCM frame; evicts oldest if full. Returns True if a frame was evicted."""
+        evicted = False
+        if len(self._frames) >= self._max_frames:
+            self._frames.popleft()
+            self._dropped_frames += 1
+            evicted = True
+        self._frames.append(frame)
+        return evicted
+
+    def drain(self) -> list[bytes]:
+        """Remove and return all buffered frames in FIFO order."""
+        items = list(self._frames)
+        self._frames.clear()
+        return items
+
+    def clear(self) -> None:
+        self._frames.clear()
+
+
+ASRTranscriptCallback = Callable[[ASRTranscriptEvent], Awaitable[None]]
+ASRStatusCallback = Callable[[AudioChannel, str], Awaitable[None]]
+ASRErrorCallback = Callable[[AudioChannel, str, str], Awaitable[None]]
+
+
+class ASRSession(ABC):
+    """Single-channel streaming ASR session abstraction (`loopback` and `mic` run independently)."""
+
+    @property
+    @abstractmethod
+    def channel(self) -> AudioChannel:
+        """Audio channel owned by this session."""
+
+    @property
+    @abstractmethod
+    def is_mock(self) -> bool:
+        """Whether this ASR session is simulated."""
+
+    @property
+    @abstractmethod
+    def status(self) -> str:
+        """Current session status (idle|connecting|connected|reconnecting|paused|error)."""
+
+    @abstractmethod
+    async def start(self) -> None:
+        """Open the ASR streaming session."""
+
+    @abstractmethod
+    async def send_frame(self, pcm_frame: bytes) -> None:
+        """Send a single 40ms 16kHz/16bit/mono PCM frame (or buffer while reconnecting)."""
+
+    @abstractmethod
+    async def pause(self) -> None:
+        """Pause audio transmission while keeping session state."""
+
+    @abstractmethod
+    async def resume(self) -> None:
+        """Resume audio transmission."""
+
+    @abstractmethod
+    async def stop(self) -> None:
+        """Gracefully flush and close the streaming session."""
+
+
 class ConnectivityTestable(ABC):
     """Common interface for providers supporting M1 connectivity tests."""
 
@@ -46,7 +170,24 @@ class ConnectivityTestable(ABC):
 
 
 class ASRProvider(ConnectivityTestable, ABC):
-    """Speech-to-text provider abstraction (real streaming implemented in M3)."""
+    """Speech-to-text provider abstraction (connectivity + dual-channel M3 streaming)."""
+
+    @property
+    @abstractmethod
+    def is_mock(self) -> bool:
+        """Whether this ASR provider is simulated."""
+
+    @abstractmethod
+    def create_session(
+        self,
+        *,
+        channel: AudioChannel,
+        on_transcript: ASRTranscriptCallback,
+        on_status: ASRStatusCallback | None = None,
+        on_error: ASRErrorCallback | None = None,
+        emit_frame_transcripts: bool = False,
+    ) -> ASRSession:
+        """Create an independent streaming ASR session for one audio channel."""
 
 
 class LLMProvider(ConnectivityTestable, ABC):
@@ -77,7 +218,7 @@ class EmbeddingProvider(ConnectivityTestable, ABC):
 
 
 class AudioCaptureProvider(ABC):
-    """Dual-channel audio capture abstraction (real WASAPI loopback implemented in M3)."""
+    """Dual-channel audio capture abstraction (WASAPI loopback + mic or mock fallback)."""
 
     @property
     @abstractmethod
@@ -86,4 +227,8 @@ class AudioCaptureProvider(ABC):
 
     @abstractmethod
     def list_devices(self) -> list[dict[str, str]]:
-        """List available output/input device descriptors."""
+        """List available output/input device descriptors (legacy summary)."""
+
+    @abstractmethod
+    def list_device_inventory(self) -> AudioDeviceInventory:
+        """Return full Contract 03 Section 4.1 audio device inventory."""

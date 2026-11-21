@@ -51,6 +51,7 @@ def _build_settings_response(
         audio=AudioSettings(**raw["audio"]),
         asr=ASRSettingsResponse(
             provider=asr_raw["provider"],
+            app_id=asr_raw.get("app_id", ""),
             engine=asr_raw["engine"],
             hotwords_enabled=asr_raw["hotwords_enabled"],
             has_credentials=secrets.has_asr_credentials(),

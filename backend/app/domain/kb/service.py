@@ -420,8 +420,10 @@ class KBService:
                     target_doc_id = existing.id
                     target_enabled = existing.enabled
 
-            # Parse & chunk BEFORE touching disk/DB so malformed files never corrupt existing state
-            parsed = parse_document_bytes(safe_filename, file_ext, file_bytes)
+            # Parse & chunk off the asyncio event loop so real-time audio streaming stays responsive
+            parsed = await asyncio.to_thread(
+                parse_document_bytes, safe_filename, file_ext, file_bytes
+            )
             if existing is not None and policy == "keep_new_version":
                 existing_names = self._kb_repo.list_filenames_in_kb(kb_id)
                 target_filename = _build_unique_versioned_filename(
@@ -430,7 +432,7 @@ class KBService:
                     existing_names,
                 )
 
-            text_chunks = chunk_markdown(parsed.content_md)
+            text_chunks = await asyncio.to_thread(chunk_markdown, parsed.content_md)
             if not text_chunks:
                 raise AppError(
                     code=ErrorCode.DOC_PARSE_FAILED,
@@ -602,9 +604,11 @@ class KBService:
                     details={"doc_id": doc_id},
                 )
 
-            file_bytes = raw_path.read_bytes()
-            parsed = parse_document_bytes(doc.filename, doc.file_ext, file_bytes)
-            text_chunks = chunk_markdown(parsed.content_md)
+            file_bytes = await asyncio.to_thread(raw_path.read_bytes)
+            parsed = await asyncio.to_thread(
+                parse_document_bytes, doc.filename, doc.file_ext, file_bytes
+            )
+            text_chunks = await asyncio.to_thread(chunk_markdown, parsed.content_md)
             if not text_chunks:
                 raise AppError(
                     code=ErrorCode.DOC_PARSE_FAILED,
@@ -815,7 +819,9 @@ class KBService:
         all_vector_hits.sort(key=lambda h: h.vector_score, reverse=True)
         top_vector_hits = all_vector_hits[:recall_n]
 
-        top_bm25_hits = bm25_rank(effective_query, candidates, top_n=recall_n)
+        top_bm25_hits = await asyncio.to_thread(
+            bm25_rank, effective_query, candidates, top_n=recall_n
+        )
 
         hits = rrf_fuse(
             vector_hits=top_vector_hits,

@@ -39,6 +39,9 @@ class ProviderRegistry:
         secret_id, secret_key = secrets.get_asr_credentials()
         return TencentASRProvider(
             provider=provider_name,
+            app_id=str(asr_cfg.get("app_id", "")).strip(),
+            engine=str(asr_cfg.get("engine", "16k_zh")).strip() or "16k_zh",
+            hotwords_enabled=bool(asr_cfg.get("hotwords_enabled", False)),
             secret_id=secret_id,
             secret_key=secret_key,
             transport=self._http_transport,

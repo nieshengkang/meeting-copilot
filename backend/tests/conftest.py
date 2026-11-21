@@ -43,8 +43,13 @@ def app_factory(
         *,
         config: RuntimeConfig | None = None,
         http_transport: httpx.AsyncBaseTransport | None = None,
+        **kwargs: object,
     ) -> FastAPI:
-        return create_app(config or runtime_config, http_transport=http_transport)
+        return create_app(
+            config or runtime_config,
+            http_transport=http_transport,
+            **kwargs,  # type: ignore[arg-type]
+        )
 
     return _make
 

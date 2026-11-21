@@ -7,9 +7,19 @@ import math
 import re
 import time
 
+from app.providers.audio_resampler import FRAME_DURATION_MS, compute_pcm_rms
 from app.providers.base import (
+    ASRErrorCallback,
     ASRProvider,
+    ASRSession,
+    ASRStatusCallback,
+    ASRTranscriptCallback,
+    ASRTranscriptEvent,
     AudioCaptureProvider,
+    AudioChannel,
+    AudioDeviceInfo,
+    AudioDeviceInventory,
+    BoundedPCMFrameBuffer,
     ConnectivityResult,
     EmbeddingBatchResult,
     EmbeddingProvider,
@@ -65,12 +75,163 @@ def _deterministic_mock_vector(text: str, dim: int = MOCK_EMBEDDING_DIM) -> list
     return [v / norm for v in vec]
 
 
+class MockASRSession(ASRSession):
+    """Simulated single-channel streaming ASR session (always `is_mock=True`)."""
+
+    def __init__(
+        self,
+        *,
+        channel: AudioChannel,
+        on_transcript: ASRTranscriptCallback,
+        on_status: ASRStatusCallback | None = None,
+        on_error: ASRErrorCallback | None = None,
+        emit_frame_transcripts: bool = False,
+        segment_frames: int = 25,
+    ) -> None:
+        self._channel = channel
+        self._on_transcript = on_transcript
+        self._on_status = on_status
+        self._on_error = on_error
+        self._emit_frame_transcripts = emit_frame_transcripts
+        self._segment_frames = max(2, int(segment_frames))
+
+        self._status = "idle"
+        self._paused = False
+        self._ring_buffer = BoundedPCMFrameBuffer()
+        self._frames_received = 0
+        self._segment_start_ms = 0
+        self._segment_frame_count = 0
+        self._segment_active_frames = 0
+        self._partial_emitted = False
+        self._segment_index = 0
+
+    @property
+    def channel(self) -> AudioChannel:
+        return self._channel
+
+    @property
+    def is_mock(self) -> bool:
+        return True
+
+    @property
+    def status(self) -> str:
+        return self._status
+
+    @property
+    def frames_received(self) -> int:
+        return self._frames_received
+
+    async def _set_status(self, new_status: str) -> None:
+        self._status = new_status
+        if self._on_status is not None:
+            await self._on_status(self._channel, new_status)
+
+    async def start(self) -> None:
+        self._paused = False
+        await self._set_status("connected")
+        if len(self._ring_buffer) > 0:
+            for buffered in self._ring_buffer.drain():
+                await self._process_frame(buffered)
+
+    async def send_frame(self, pcm_frame: bytes) -> None:
+        if self._paused:
+            return
+        if self._status != "connected":
+            self._ring_buffer.push(pcm_frame)
+            return
+        await self._process_frame(pcm_frame)
+
+    async def _process_frame(self, pcm_frame: bytes) -> None:
+        self._frames_received += 1
+        if not self._emit_frame_transcripts:
+            return
+
+        if self._segment_frame_count == 0:
+            self._segment_start_ms = (self._frames_received - 1) * FRAME_DURATION_MS
+
+        self._segment_frame_count += 1
+        if compute_pcm_rms(pcm_frame) >= 0.005:
+            self._segment_active_frames += 1
+
+        now_ms = self._frames_received * FRAME_DURATION_MS
+        halfway = max(1, self._segment_frames // 2)
+        if not self._partial_emitted and self._segment_frame_count >= halfway:
+            self._partial_emitted = True
+            self._segment_index += 1
+            await self._on_transcript(
+                ASRTranscriptEvent(
+                    channel=self._channel,
+                    is_final=False,
+                    text=f"[模拟转写] 正在识别第 {self._segment_index} 段 PCM 音频...",
+                    start_ms=self._segment_start_ms,
+                    end_ms=now_ms,
+                    is_mock=True,
+                )
+            )
+
+        if self._segment_frame_count >= self._segment_frames:
+            await self._flush_segment(now_ms)
+
+    async def _flush_segment(self, end_ms: int) -> None:
+        if self._segment_frame_count <= 0:
+            return
+        if not self._partial_emitted:
+            self._segment_index += 1
+            await self._on_transcript(
+                ASRTranscriptEvent(
+                    channel=self._channel,
+                    is_final=False,
+                    text=f"[模拟转写] 正在识别第 {self._segment_index} 段 PCM 音频...",
+                    start_ms=self._segment_start_ms,
+                    end_ms=end_ms,
+                    is_mock=True,
+                )
+            )
+
+        duration_ms = max(FRAME_DURATION_MS, end_ms - self._segment_start_ms)
+        await self._on_transcript(
+            ASRTranscriptEvent(
+                channel=self._channel,
+                is_final=True,
+                text=(
+                    f"[模拟转写] 第 {self._segment_index} 段 PCM 音频已识别"
+                    f"（{self._segment_frame_count} 帧 / {duration_ms}ms）"
+                ),
+                start_ms=self._segment_start_ms,
+                end_ms=end_ms,
+                is_mock=True,
+            )
+        )
+        self._segment_frame_count = 0
+        self._segment_active_frames = 0
+        self._partial_emitted = False
+
+    async def pause(self) -> None:
+        self._paused = True
+        await self._set_status("paused")
+
+    async def resume(self) -> None:
+        self._paused = False
+        await self._set_status("connected")
+
+    async def stop(self) -> None:
+        if self._emit_frame_transcripts and self._segment_frame_count > 0:
+            await self._flush_segment(self._frames_received * FRAME_DURATION_MS)
+        self._paused = False
+        self._ring_buffer.clear()
+        await self._set_status("idle")
+
+
 class MockASRProvider(ASRProvider):
     """Simulated ASR provider; always reports is_mock=True."""
 
     @property
     def provider_name(self) -> str:
         return "mock"
+
+    @property
+    def is_mock(self) -> bool:
+        return True
 
     async def test_connectivity(self, timeout_ms: int = 5000) -> ConnectivityResult:
         start = time.perf_counter()
@@ -82,6 +243,23 @@ class MockASRProvider(ASRProvider):
             latency_ms=latency_ms,
             message="Mock ASR provider ready (simulated mode, not real remote API)",
             is_mock=True,
+        )
+
+    def create_session(
+        self,
+        *,
+        channel: AudioChannel,
+        on_transcript: ASRTranscriptCallback,
+        on_status: ASRStatusCallback | None = None,
+        on_error: ASRErrorCallback | None = None,
+        emit_frame_transcripts: bool = False,
+    ) -> ASRSession:
+        return MockASRSession(
+            channel=channel,
+            on_transcript=on_transcript,
+            on_status=on_status,
+            on_error=on_error,
+            emit_frame_transcripts=emit_frame_transcripts,
         )
 
 
@@ -152,7 +330,7 @@ class MockEmbeddingProvider(EmbeddingProvider):
 
 
 class MockAudioCaptureProvider(AudioCaptureProvider):
-    """Simulated audio device provider for M1 skeleton."""
+    """Simulated audio device provider for CI and headless environments."""
 
     @property
     def is_mock(self) -> bool:
@@ -163,3 +341,29 @@ class MockAudioCaptureProvider(AudioCaptureProvider):
             {"id": "default", "name": "Mock Loopback Output (Simulated)", "kind": "output"},
             {"id": "default", "name": "Mock Microphone Input (Simulated)", "kind": "input"},
         ]
+
+    def list_device_inventory(self) -> AudioDeviceInventory:
+        return AudioDeviceInventory(
+            outputs=[
+                AudioDeviceInfo(
+                    id="default",
+                    name="跟随系统默认输出设备",
+                    is_default=True,
+                    is_loopback=True,
+                    sample_rate=48000,
+                    channels=2,
+                )
+            ],
+            inputs=[
+                AudioDeviceInfo(
+                    id="default",
+                    name="跟随系统默认麦克风",
+                    is_default=True,
+                    is_loopback=False,
+                    sample_rate=48000,
+                    channels=1,
+                )
+            ],
+            backend="mock",
+            is_mock=True,
+        )
