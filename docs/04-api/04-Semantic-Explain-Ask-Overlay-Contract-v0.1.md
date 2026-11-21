@@ -1,0 +1,264 @@
+# 04 — Semantic Segment, RAG Explain, Follow-up Ask & Overlay Contract v0.1（M4 MVP 核心契约）
+
+- **状态**：Draft（随 Wave 4 规划 PR 批准生效）
+- **适用阶段**：Wave 4（M4 MVP：语义分段器、RAG 四块流式人话解释、PRD 出处点击高亮跳转、会中追问、置顶悬浮窗）
+- **权威依据**：[01-SSOT-Meeting-Copilot-v1.0.md §4.2~4.4](../00-ssot/01-SSOT-Meeting-Copilot-v1.0.md)、[01-PRD-Meeting-Copilot-v1.0.md §5.4~5.5, §5.8, §5.11, §7.1, 附录 A](../01-prd/01-PRD-Meeting-Copilot-v1.0.md)
+
+---
+
+## 1. 核心业务规则（必须严格实现）
+
+### 1.1 语义分段器（Segmenter）
+- **输入**：M3 产生的 `transcript.final` 事件流。
+- **过滤规则**：
+  - `channel == "mic"`（「我」）的发言默认仅落转写，**不进入自动分段解释缓冲**（当 `settings.explain.explain_self == true` 时才纳入）；
+  - 规范化后（去标点与空白）少于 `15` 个字符或命中常见寒暄词（如 `好的`、`收到`、`嗯嗯`、`能听到吗`、`看得到屏幕吗`、`下一页`、`没问题`）的碎句，在单独成段时**不自动触发解释**（保留在转写中；但用户显式调用 `explain_now` 手动触发时必须立即成段并解释）。
+- **成段触发条件（满足任一即切出 `segment`）**：
+  1. **停顿触发**：距当前缓冲最后一条 `utterance.end_ms` 停顿 ≥ `settings.explain.pause_seconds`（默认 `2.0s`）；
+  2. **字数触发**：当前缓冲累计字符数 ≥ `settings.explain.max_chars`（默认 `150` 字）；
+  3. **说话人切换触发**：新到达 `utterance.speaker_id` 与当前缓冲不同，且当前缓冲累计字符数 ≥ `30` 字；
+  4. **时长上限触发**：当前缓冲 `last_end_ms - first_start_ms` ≥ `settings.explain.max_seconds * 1000`（默认 `45000ms`）；
+  5. **手动立即触发**：收到 WS `control(action="explain_now")` 或 `POST /api/v1/meetings/{meeting_id}/explain-now`（若缓冲非空则立即将缓冲切段解释；若缓冲为空则对最近一条尚未成段的 `utterance` 强制成段解释）。
+- **模拟回放自动冲刷**：在 `POST /api/v1/meetings/replay` 回放结束时，若分段缓冲中仍有满足过滤条件的待切分发言，自动 flush 成段并触发解释。
+
+### 1.2 人话解释（RAG Explainer）与反幻觉铁律
+- **上下文组装**：
+  - 当前段文本、说话人名称、会议主题（`meeting.title`）；
+  - 会议滚动上下文：最近 `3` 段原文 + 更早段落的滚动摘要（控制在约 600 字内）；
+  - 知识库混合检索 Top-`5`：调用 M2 检索能力（限定当前会议关联的 `kb_ids`；若会议未指定 `kb_ids` 则检索所有 `enabled == true` 的知识库，带上 `meeting.title` 扩写）。
+- **固定四块结构与详略档位（`settings.explain.verbosity`）**：
+  - `standard` / `detailed` 输出全部 4 块：
+    - `talk`（对应标题 `### 🗣 他在说什么`）
+    - `logic`（对应标题 `### 🧩 业务逻辑`）
+    - `relation`（对应标题 `### 📚 和以往需求的关系`）
+    - `questions`（对应标题 `### ❓ 你可以问`）
+  - `concise`（简洁档位）仅输出 `talk` 与 `questions` 两块（`logic` 与 `relation` 置空字符串 `""`）。
+- **反幻觉与出处铁律（SSOT §4.3）**：
+  - 当关联知识库无任何已启用文档，或混合检索命中 `0` 条有效片段时，`relation` 区块**必须**输出包含 `知识库中未找到相关内容` 的明确说明（知识库为空时附引导 `知识库中未找到相关内容（导入 PRD 可获得历史对比）`），且 `citations` 数组必须为空 `[]`，**严禁编造历史 PRD 章节**；
+  - 当检索命中片段时，返回结构化 `citations: CitationItem[]`（含 `citation_index, chunk_id, doc_id, kb_id, doc_name, version, heading_path, snippet, score`），前端展示为可点击的 `📎 {doc_name} › {heading_path}`，点击后直接打开右侧 `DocumentPreviewDrawer` 并高亮 `chunk_id`。
+- **并发限制、背压合并与超时降级（SSOT §4.4 & PRD §5.5）**：
+  - 同一会议最多同时进行 **`2` 路**流式解释；
+  - 当待解释队列中积压的未开始段落数 **> `3` 段**时，将积压队列中的待处理段落合并为一个新段落（标记 `is_merged: true`，合并 `utterance_ids` 与 `raw_text`），前端卡片显示「合并解释」徽标；
+  - 单次解释流式生成超时（默认 `15000ms` 无 token，支持测试注入缩短）：若已配置 `settings.llm.fallback_profile_id` 且备用档案可用，自动切换备用模型重试一次（标记 `used_fallback: true`）；否则将该段状态置为 `failed` 并推送 `explain.error`。
+
+### 1.3 会中追问（Follow-up Q&A）
+- 输入：`question`（必填）、可选 `selected_text`、可选 `segment_id`；
+- 检索与上下文：以 `question + selected_text` 检索关联知识库 Top-`5` 片段 + 所在段原文 + 会议滚动摘要；
+- 通过 WS 流式推送 `ask.delta` → `ask.done`（带 `citations[]` 与 `is_mock`），并持久化至 SQLite `meeting_qas` 表。
+
+### 1.4 架构解耦铁律（防 `NO_CROSS_DOMAIN_IMPORT` 违规）
+- 新增领域包 `backend/app/domain/explain/`（含 `segmenter.py`、`explainer.py`、`asker.py`、`service.py`）；
+- **严禁**在 `backend/app/domain/explain/**` 中 `import app.domain.kb` 或 `import app.domain.realtime` 或 `import app.domain.session_state`！
+- 跨领域协作统一在 `backend/app/main.py`（或 `api/` 层）通过**回调函数 / Protocol 依赖注入**连接（例如：向 `ExplainService` 注入 `kb_search_fn` 与 `ws_broadcast_fn`，在 `RealtimeService` 定稿 `utterance` 时通过回调通知 `ExplainService`）。
+
+---
+
+## 2. SQLite 持久化模型（Schema v4，`backend/app/storage/` 唯一管理）
+
+- `segments`：`id`, `meeting_id`, `seq_num`, `speaker_id`, `speaker_name`, `speaker_color`, `start_ms`, `end_ms`, `raw_text`, `utterance_ids_json`, `is_merged` (bool), `status` (`pending|streaming|done|failed`), `created_at`
+- `explanations`：`segment_id` (PK), `meeting_id`, `verbosity` (`concise|standard|detailed`), `talk_md`, `logic_md`, `relation_md`, `questions_md`, `content_md`, `citations_json`, `model`, `provider`, `is_mock` (bool), `used_fallback` (bool), `latency_ms`, `feedback` (`-1|0|1`), `error_message`, `updated_at`
+- `meeting_qas`：`id`, `meeting_id`, `segment_id`, `selected_text`, `question`, `answer_md`, `citations_json`, `model`, `provider`, `is_mock` (bool), `status` (`streaming|done|failed`), `error_message`, `created_at`
+
+---
+
+## 3. REST 接口清单（全部需 `X-MC-Token` 鉴权）
+
+### 3.1 获取会议的语义段与人话解释列表
+- `GET /api/v1/meetings/{meeting_id}/segments`
+- Response `200`:
+```json
+{
+  "meeting_id": "mtg_xxx",
+  "items": [
+    {
+      "segment_id": "seg_xxx",
+      "meeting_id": "mtg_xxx",
+      "seq_num": 1,
+      "speaker_id": "spk_other",
+      "speaker_name": "他人",
+      "speaker_color": "#2563eb",
+      "start_ms": 0,
+      "end_ms": 2500,
+      "raw_text": "这次积分过期改成滚动12个月，和V2的自然年清零不一样。",
+      "utterance_ids": ["utt_1"],
+      "is_merged": false,
+      "status": "done",
+      "explanation": {
+        "segment_id": "seg_xxx",
+        "verbosity": "standard",
+        "sections": {
+          "talk": "积分有效期从每年底统一清零，改成每笔积分从获得之日起满12个月过期。",
+          "logic": "- 每笔积分需独立记录获取时间与过期时间\n- 抵扣时优先消耗最早过期的积分",
+          "relation": "对比历史 PRD 为规则修改：原规定为自然年清零 [#1]。",
+          "questions": "1. 存量老积分如何迁移？\n2. 退款退回的积分过期时间怎么算？"
+        },
+        "content_md": "### 🗣 他在说什么\n...",
+        "citations": [
+          {
+            "citation_index": 1,
+            "chunk_id": "chk_xxx",
+            "doc_id": "doc_xxx",
+            "kb_id": "default",
+            "doc_name": "01-PRD-Meeting-Copilot-v1.0.md",
+            "version": "V1.0",
+            "heading_path": "积分体系 V2 › 3. 规则 › 3.2 过期策略",
+            "snippet": "V2 规定积分按自然年清零...",
+            "score": 0.0325
+          }
+        ],
+        "model": "mock-gpt",
+        "provider": "mock",
+        "is_mock": true,
+        "used_fallback": false,
+        "latency_ms": 45,
+        "feedback": 0,
+        "error_message": null
+      }
+    }
+  ]
+}
+```
+
+### 3.2 手动立即触发分段与解释
+- `POST /api/v1/meetings/{meeting_id}/explain-now`
+- Request: `{ "utterance_id"?: "optional_specific_utterance_id", "text"?: "optional_override_text" }`
+- Response `202`: `{ "segment_id": "seg_xxx", "meeting_id": "mtg_xxx", "is_merged": false, "status": "pending" }`
+
+### 3.3 重新生成某段解释
+- `POST /api/v1/segments/{segment_id}/regenerate`
+- Request: `{ "verbosity"?: "concise | standard | detailed" }`
+- Response `202`: `{ "segment_id": "seg_xxx", "status": "streaming" }`
+
+### 3.4 解释卡片点赞 / 点踩反馈
+- `PATCH /api/v1/segments/{segment_id}/feedback`
+- Request: `{ "feedback": 1 | -1 | 0 }`
+- Response `200`: `{ "segment_id": "seg_xxx", "feedback": 1 }`
+
+### 3.5 发起会中追问与查询追问列表
+- `POST /api/v1/meetings/{meeting_id}/ask`
+  - Request:
+  ```json
+  {
+    "question": "和老逻辑有啥区别？对开发意味着什么？",
+    "selected_text": "滚动12个月",
+    "segment_id": "seg_xxx"
+  }
+  ```
+  - Response `202`:
+  ```json
+  {
+    "ask_id": "ask_xxx",
+    "meeting_id": "mtg_xxx",
+    "segment_id": "seg_xxx",
+    "selected_text": "滚动12个月",
+    "question": "和老逻辑有啥区别？对开发意味着什么？",
+    "status": "streaming",
+    "is_mock": true
+  }
+  ```
+- `GET /api/v1/meetings/{meeting_id}/qas`
+  - Response `200`: `{ "meeting_id": "mtg_xxx", "items": [ { "ask_id", "meeting_id", "segment_id", "selected_text", "question", "answer_md", "citations": [...], "model", "provider", "is_mock", "status", "error_message", "created_at" } ] }`
+
+### 3.6 M4 新增标准错误码
+| Code | HTTP Status | 含义 |
+|---|---|---|
+| `SEGMENT_NOT_FOUND` | 404 | 语义段不存在 |
+| `ASK_NOT_FOUND` | 404 | 追问记录不存在 |
+| `NO_UTTERANCE_TO_EXPLAIN` | 400 | 当前会议尚无可用于解释的发言 |
+| `EXPLAIN_TIMEOUT` | 504 | LLM 解释生成超时（且无可用备用模型或备用模型亦超时） |
+
+---
+
+## 4. WebSocket 事件协议扩展（`/ws/events`）
+
+### 4.1 `segment.created`（BE → FE）
+```json
+{
+  "type": "segment.created",
+  "ts_ms": 1763620003000,
+  "seq": 10,
+  "payload": {
+    "segment_id": "seg_xxx",
+    "meeting_id": "mtg_xxx",
+    "seq_num": 1,
+    "speaker_id": "spk_other",
+    "speaker_name": "他人",
+    "speaker_color": "#2563eb",
+    "start_ms": 0,
+    "end_ms": 2500,
+    "raw_text": "这次积分过期改成滚动12个月，和V2的自然年清零不一样。",
+    "utterance_ids": ["utt_1"],
+    "is_merged": false,
+    "status": "streaming"
+  }
+}
+```
+
+### 4.2 `explain.delta`（BE → FE，按区块流式输出）
+```json
+{
+  "type": "explain.delta",
+  "ts_ms": 1763620003100,
+  "seq": 11,
+  "payload": {
+    "segment_id": "seg_xxx",
+    "meeting_id": "mtg_xxx",
+    "section": "talk | logic | relation | questions",
+    "delta": "积分有效期从每年底统一清零...",
+    "is_mock": true
+  }
+}
+```
+
+### 4.3 `explain.done`（BE → FE，单段解释完成并已持久化）
+```json
+{
+  "type": "explain.done",
+  "ts_ms": 1763620003500,
+  "seq": 15,
+  "payload": {
+    "segment_id": "seg_xxx",
+    "meeting_id": "mtg_xxx",
+    "verbosity": "standard",
+    "sections": {
+      "talk": "...",
+      "logic": "...",
+      "relation": "...",
+      "questions": "..."
+    },
+    "content_md": "...",
+    "citations": [
+      {
+        "citation_index": 1,
+        "chunk_id": "chk_xxx",
+        "doc_id": "doc_xxx",
+        "kb_id": "default",
+        "doc_name": "01-PRD-Meeting-Copilot-v1.0.md",
+        "version": "V1.0",
+        "heading_path": "...",
+        "snippet": "...",
+        "score": 0.0325
+      }
+    ],
+    "model": "mock-gpt",
+    "provider": "mock",
+    "is_mock": true,
+    "used_fallback": false,
+    "latency_ms": 45
+  }
+}
+```
+
+### 4.4 `ask.delta` & `ask.done`（BE → FE，追问流式回答）
+- `ask.delta` payload：`{ "ask_id": "ask_xxx", "meeting_id": "mtg_xxx", "delta": "...", "is_mock": true }`
+- `ask.done` payload：`{ "ask_id": "ask_xxx", "meeting_id": "mtg_xxx", "question": "...", "selected_text": "...", "segment_id": "seg_xxx", "answer_md": "...", "citations": [...], "model": "mock-gpt", "provider": "mock", "is_mock": true }`
+
+---
+
+## 5. Electron 置顶悬浮窗契约（`window.copilotBridge` 扩展）
+
+在 `frontend/electron/preload.ts` 与 `frontend/src/types/bridge.ts` 中向后兼容扩展悬浮窗控制接口（Renderer 仍严禁直接导入 `electron`）：
+- `toggleFloatingWindow(): Promise<{ open: boolean; opacity: number; alwaysOnTop: boolean }>`（同时绑定全局快捷键 `CommandOrControl+Shift+M`）
+- `setFloatingWindowOptions(opts: { open?: boolean; opacity?: number; alwaysOnTop?: boolean }): Promise<{ open: boolean; opacity: number; alwaysOnTop: boolean }>`（透明度范围 `0.5 ~ 1.0`）
+- `getFloatingWindowState(): Promise<{ open: boolean; opacity: number; alwaysOnTop: boolean }>`
+- 悬浮窗加载同一前端入口并带路由查询参数 `?window=floating`，与主窗口共享同一个本地后端 REST + WebSocket 实时事件流。
