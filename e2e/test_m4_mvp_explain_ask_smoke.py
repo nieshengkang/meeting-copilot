@@ -20,9 +20,9 @@ Anti-Fake scope note:
 - Runs with deterministic Mock LLM & 64-dim Mock Embedding providers (asserting is_mock == True).
 - Does NOT exercise real remote cloud LLM/Embedding/ASR API keys, real Windows WASAPI hardware
   capture, or Electron desktop floating-window UI interaction.
-- If GET /api/v1/meetings/probe_m4/segments returns an unmounted-route 404 (error code !=
-  MEETING_NOT_FOUND, meaning M4-BE-001 has not been merged into the current branch yet),
-  all tests explicitly pytest.skip rather than faking a pass.
+- M4 explain/ask routes are landed on develop: GET /api/v1/meetings/probe_m4/segments is
+  strictly asserted to return 200 or 404 with error.code == "MEETING_NOT_FOUND" (no 404
+  auto-skip) so any accidental route removal fails immediately.
 """
 
 from __future__ import annotations
@@ -59,10 +59,6 @@ pytestmark = pytest.mark.skipif(
         "backend/app/main.py not present in this branch yet "
         "(Anti-Fake: backend skeleton missing; skipping real subprocess smoke)"
     ),
-)
-
-_M4_NOT_MERGED_SKIP_REASON = (
-    "M4 explain/ask endpoints not merged on this branch yet — runs full on develop/M4-BE-001"
 )
 
 _WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -688,15 +684,11 @@ def m4_backend(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_BackendSub
             if isinstance(body, dict) and isinstance(body.get("error"), dict)
             else None
         )
-        # Anti-Fake guard: when M4-BE-001 is not merged yet, FastAPI returns 404 with
-        # default {"detail": "Not Found"} or error.code == "NOT_FOUND" instead of
-        # M4's domain MEETING_NOT_FOUND (or 200 items=[]).
-        if status == 404 and err_code != "MEETING_NOT_FOUND":
-            backend.stop()
-            pytest.skip(_M4_NOT_MERGED_SKIP_REASON)
+        # M4-BE-001 is landed on develop: require M4 segments route to be mounted
+        # (200 or domain 404 MEETING_NOT_FOUND). Missing route fails immediately.
         assert status == 200 or (status == 404 and err_code == "MEETING_NOT_FOUND"), (
-            "Unexpected status probing GET /api/v1/meetings/probe_m4/segments: "
-            f"{status} {raw}"
+            "M4 explain/ask routes must be online on develop; unexpected status probing "
+            f"GET /api/v1/meetings/probe_m4/segments: {status} {raw}"
         )
         yield backend
     finally:
