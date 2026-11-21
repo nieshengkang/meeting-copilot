@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections import deque
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -186,6 +186,7 @@ class ASRProvider(ConnectivityTestable, ABC):
         on_status: ASRStatusCallback | None = None,
         on_error: ASRErrorCallback | None = None,
         emit_frame_transcripts: bool = False,
+        hotwords: Sequence[str] | None = None,
     ) -> ASRSession:
         """Create an independent streaming ASR session for one audio channel."""
 

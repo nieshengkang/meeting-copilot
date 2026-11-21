@@ -12,7 +12,7 @@ import random
 import time
 import urllib.parse
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -150,6 +150,7 @@ class TencentRealtimeASRSession(ASRSession):
         ring_buffer_max_frames: int = DEFAULT_RING_BUFFER_MAX_FRAMES,
         base_backoff_s: float = 0.5,
         max_backoff_s: float = 10.0,
+        hotwords: Sequence[str] | None = None,
     ) -> None:
         self._channel = channel
         self._app_id = app_id
@@ -163,6 +164,7 @@ class TencentRealtimeASRSession(ASRSession):
         self._ring_buffer = BoundedPCMFrameBuffer(max_frames=ring_buffer_max_frames)
         self._base_backoff_s = max(0.0, float(base_backoff_s))
         self._max_backoff_s = max(self._base_backoff_s, float(max_backoff_s))
+        self._hotwords: list[str] = [str(w).strip() for w in (hotwords or ()) if str(w).strip()][:100]
 
         self._status = "idle"
         self._paused = False
@@ -188,6 +190,10 @@ class TencentRealtimeASRSession(ASRSession):
     @property
     def ring_buffer(self) -> BoundedPCMFrameBuffer:
         return self._ring_buffer
+
+    @property
+    def hotwords(self) -> list[str]:
+        return list(self._hotwords)
 
     async def _set_status(self, new_status: str) -> None:
         if self._status == new_status:
@@ -497,6 +503,7 @@ class TencentASRProvider(ASRProvider):
         on_status: ASRStatusCallback | None = None,
         on_error: ASRErrorCallback | None = None,
         emit_frame_transcripts: bool = False,
+        hotwords: Sequence[str] | None = None,
     ) -> ASRSession:
         if (
             not self._app_id
@@ -510,6 +517,7 @@ class TencentASRProvider(ASRProvider):
                 status_code=400,
                 message="Tencent ASR requires app_id, secret_id, and secret_key for real-time streaming",
             )
+        active_hotwords = list(hotwords or ())[:100] if self._hotwords_enabled else []
         return TencentRealtimeASRSession(
             channel=channel,
             app_id=self._app_id,
@@ -520,4 +528,5 @@ class TencentASRProvider(ASRProvider):
             on_status=on_status,
             on_error=on_error,
             ws_connector=self._ws_connector,
+            hotwords=active_hotwords,
         )

@@ -521,3 +521,140 @@ class MeetingQAItemResponse(BaseModel):
 class MeetingQAListResponse(BaseModel):
     meeting_id: str
     items: list[MeetingQAItemResponse]
+
+
+# ---------------------------------------------------------------------------
+# M5 Summary, History Search, Glossary & Usage Schemas (Contract 05 §3)
+# ---------------------------------------------------------------------------
+
+
+class SummaryGenerateRequest(_IgnoreExtraModel):
+    force_regenerate: bool = False
+
+
+class SummaryUpdateRequest(_IgnoreExtraModel):
+    content_md: str = Field(min_length=1)
+
+
+class SummaryResponse(BaseModel):
+    meeting_id: str
+    content_md: str
+    model: str
+    provider: str
+    is_mock: bool
+    used_map_reduce: bool
+    created_at: str
+    updated_at: str
+
+
+class MeetingHistoryItemResponse(BaseModel):
+    id: str
+    title: str
+    status: str
+    source_mode: str
+    started_at: str
+    ended_at: str | None
+    duration_s: int = Field(ge=0)
+    speaker_count: int = Field(ge=0)
+    utterance_count: int = Field(ge=0)
+    segment_count: int = Field(ge=0)
+    has_summary: bool
+
+
+class MeetingHistoryListResponse(BaseModel):
+    items: list[MeetingHistoryItemResponse]
+    total: int = Field(ge=0)
+
+
+class MeetingSearchHitResponse(BaseModel):
+    meeting_id: str
+    meeting_title: str
+    started_at: str
+    hit_type: Literal["utterance", "explanation"]
+    utterance_id: str | None = None
+    segment_id: str | None = None
+    speaker_name: str
+    start_ms: int = Field(ge=0)
+    snippet: str
+
+
+class MeetingSearchResponse(BaseModel):
+    query: str
+    items: list[MeetingSearchHitResponse]
+
+
+class MeetingDeleteResponse(BaseModel):
+    deleted: bool = True
+    meeting_id: str
+
+
+class KBTermItemResponse(BaseModel):
+    id: str
+    kb_id: str
+    term: str
+    definition: str
+    source_chunk_id: str | None = None
+    source_doc_id: str | None = None
+    source_doc_name: str = ""
+    source_heading_path: str = ""
+    created_at: str
+    updated_at: str
+
+
+class KBTermListResponse(BaseModel):
+    kb_id: str
+    items: list[KBTermItemResponse]
+
+
+class KBTermCreateRequest(_IgnoreExtraModel):
+    term: str = Field(min_length=1, max_length=64)
+    definition: str = Field(default="", max_length=500)
+    source_chunk_id: str | None = None
+
+
+class KBTermUpdateRequest(_IgnoreExtraModel):
+    term: str | None = Field(default=None, min_length=1, max_length=64)
+    definition: str | None = Field(default=None, max_length=500)
+
+
+class KBTermDeleteResponse(BaseModel):
+    deleted: bool = True
+    term_id: str
+
+
+class KBTermExtractResponse(BaseModel):
+    kb_id: str
+    extracted_count: int = Field(ge=0)
+    skipped_count: int = Field(ge=0)
+    is_mock: bool
+    items: list[KBTermItemResponse]
+
+
+class ActiveTermsResponse(BaseModel):
+    items: list[KBTermItemResponse]
+    hotwords: list[str]
+
+
+class MeetingUsageSummaryResponse(BaseModel):
+    meeting_id: str
+    asr_duration_s: float = Field(ge=0.0)
+    llm_input_tokens: int = Field(ge=0)
+    llm_output_tokens: int = Field(ge=0)
+    embedding_tokens: int = Field(ge=0)
+    estimated_cost_cny: float = Field(ge=0.0)
+    has_mock_usage: bool
+
+
+class TotalUsageSummaryResponse(BaseModel):
+    meeting_count: int = Field(ge=0)
+    asr_duration_s: float = Field(ge=0.0)
+    llm_input_tokens: int = Field(ge=0)
+    llm_output_tokens: int = Field(ge=0)
+    embedding_tokens: int = Field(ge=0)
+    estimated_cost_cny: float = Field(ge=0.0)
+    has_mock_usage: bool
+
+
+class UsageSummaryResponse(BaseModel):
+    meeting: MeetingUsageSummaryResponse | None = None
+    total: TotalUsageSummaryResponse

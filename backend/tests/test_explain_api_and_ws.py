@@ -66,7 +66,7 @@ def test_sqlite_smooth_migration_from_v3_to_v4(tmp_path: Path) -> None:
     db.initialize()
 
     with db.connection() as conn:
-        assert SCHEMA_VERSION == 4
+        assert SCHEMA_VERSION >= 4
         versions = {
             int(row["version"])
             for row in conn.execute("SELECT version FROM schema_migrations").fetchall()

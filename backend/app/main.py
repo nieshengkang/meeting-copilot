@@ -23,6 +23,7 @@ from app.api.routes_kb import router as kb_router
 from app.api.routes_realtime import router as realtime_router
 from app.api.routes_secrets import router as secrets_router
 from app.api.routes_settings import router as settings_router
+from app.api.routes_v1enh import router as v1enh_router
 from app.api.ws_events import WSConnectionManager
 from app.api.ws_events import router as ws_router
 from app.core.config import ConfigError, RuntimeConfig
@@ -35,6 +36,7 @@ from app.domain.explain.service import ExplainService
 from app.domain.kb.service import KBService
 from app.domain.realtime.service import RealtimeService
 from app.domain.session_state import SessionStateMachine
+from app.domain.v1enh.service import V1EnhService
 from app.providers.audio_wasapi import WasapiAudioCaptureProvider
 from app.providers.base import AudioCaptureProvider
 from app.providers.registry import ProviderRegistry
@@ -43,6 +45,7 @@ from app.storage.explain_repo import ExplainRepository
 from app.storage.kb_repo import KBRepository
 from app.storage.meeting_repo import MeetingRepository
 from app.storage.settings_repo import SettingsRepository
+from app.storage.v1enh_repo import V1EnhRepository
 from app.storage.vector_store import LanceVectorStore
 
 logger = logging.getLogger(__name__)
@@ -77,8 +80,25 @@ def create_app(
     kb_repo = KBRepository(database)
     meeting_repo = MeetingRepository(database)
     explain_repo = ExplainRepository(database)
+    v1enh_repo = V1EnhRepository(database)
     vector_store = LanceVectorStore(runtime_config.lancedb_dir)
     provider_registry = ProviderRegistry(http_transport=http_transport)
+
+    # Holder so V1EnhService can query RealtimeService active status without circular construction
+    realtime_holder: list[RealtimeService] = []
+    v1enh_service = V1EnhService(
+        v1enh_repo=v1enh_repo,
+        meeting_repo=meeting_repo,
+        explain_repo=explain_repo,
+        kb_repo=kb_repo,
+        settings_repo=settings_repo,
+        secret_store=secret_store,
+        provider_registry=provider_registry,
+        is_meeting_active_fn=lambda mid: bool(
+            realtime_holder and realtime_holder[0].is_meeting_active(mid)
+        ),
+    )
+
     kb_service = KBService(
         kb_repo=kb_repo,
         settings_repo=settings_repo,
@@ -86,6 +106,7 @@ def create_app(
         provider_registry=provider_registry,
         vector_store=vector_store,
         kb_files_dir=runtime_config.kb_files_dir,
+        usage_recorder=v1enh_service.record_usage,
     )
     session_state = SessionStateMachine()
     ws_manager = WSConnectionManager()
@@ -138,6 +159,7 @@ def create_app(
         provider_registry=provider_registry,
         kb_search_fn=_kb_search_for_explain,
         event_sink=ws_manager.broadcast_event,
+        usage_recorder=v1enh_service.record_usage,
     )
 
     realtime_service = RealtimeService(
@@ -150,7 +172,10 @@ def create_app(
         event_sink=ws_manager.broadcast_event,
         on_utterance_final=explain_service.on_utterance_final,
         on_session_ending=explain_service.on_session_ending,
+        hotwords_provider=v1enh_service.get_active_hotwords_for_asr,
+        usage_recorder=v1enh_service.record_usage,
     )
+    realtime_holder.append(realtime_service)
 
     secret_filter = SecretRedactingFilter(
         secret_values_provider=lambda: [
@@ -187,12 +212,14 @@ def create_app(
     app.state.kb_repo = kb_repo
     app.state.meeting_repo = meeting_repo
     app.state.explain_repo = explain_repo
+    app.state.v1enh_repo = v1enh_repo
     app.state.vector_store = vector_store
     app.state.kb_service = kb_service
     app.state.provider_registry = provider_registry
     app.state.audio_provider = resolved_audio_provider
     app.state.explain_service = explain_service
     app.state.realtime_service = realtime_service
+    app.state.v1enh_service = v1enh_service
     app.state.session_state = session_state
     app.state.ws_manager = ws_manager
     app.state.started_at = time.monotonic()
@@ -214,6 +241,7 @@ def create_app(
     app.include_router(kb_router)
     app.include_router(realtime_router)
     app.include_router(explain_router)
+    app.include_router(v1enh_router)
     app.include_router(ws_router)
 
     return app

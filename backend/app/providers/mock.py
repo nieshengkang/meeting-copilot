@@ -89,6 +89,7 @@ class MockASRSession(ASRSession):
         on_error: ASRErrorCallback | None = None,
         emit_frame_transcripts: bool = False,
         segment_frames: int = 25,
+        hotwords: Sequence[str] | None = None,
     ) -> None:
         self._channel = channel
         self._on_transcript = on_transcript
@@ -96,6 +97,7 @@ class MockASRSession(ASRSession):
         self._on_error = on_error
         self._emit_frame_transcripts = emit_frame_transcripts
         self._segment_frames = max(2, int(segment_frames))
+        self._hotwords: list[str] = [str(w).strip() for w in (hotwords or ()) if str(w).strip()][:100]
 
         self._status = "idle"
         self._paused = False
@@ -122,6 +124,10 @@ class MockASRSession(ASRSession):
     @property
     def frames_received(self) -> int:
         return self._frames_received
+
+    @property
+    def hotwords(self) -> list[str]:
+        return list(self._hotwords)
 
     async def _set_status(self, new_status: str) -> None:
         self._status = new_status
@@ -255,6 +261,7 @@ class MockASRProvider(ASRProvider):
         on_status: ASRStatusCallback | None = None,
         on_error: ASRErrorCallback | None = None,
         emit_frame_transcripts: bool = False,
+        hotwords: Sequence[str] | None = None,
     ) -> ASRSession:
         return MockASRSession(
             channel=channel,
@@ -262,6 +269,7 @@ class MockASRProvider(ASRProvider):
             on_status=on_status,
             on_error=on_error,
             emit_frame_transcripts=emit_frame_transcripts,
+            hotwords=hotwords,
         )
 
 

@@ -8,11 +8,11 @@ import os
 import shutil
 import time
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from app.core.errors import AppError, ErrorCode
 from app.core.secrets import InMemorySecretStore
@@ -128,6 +128,7 @@ class KBService:
         provider_registry: ProviderRegistry,
         vector_store: LanceVectorStore,
         kb_files_dir: Path,
+        usage_recorder: Callable[..., Any] | None = None,
     ) -> None:
         self._kb_repo = kb_repo
         self._settings_repo = settings_repo
@@ -135,7 +136,35 @@ class KBService:
         self._provider_registry = provider_registry
         self._vector_store = vector_store
         self._kb_files_dir = kb_files_dir
+        self._usage_recorder = usage_recorder
         self._kb_locks: dict[str, asyncio.Lock] = {}
+
+    def _record_embedding_usage(
+        self,
+        *,
+        texts: Sequence[str],
+        provider: str,
+        model: str,
+        is_mock: bool,
+    ) -> None:
+        if self._usage_recorder is None or not texts:
+            return
+        total_chars = sum(len(t.strip()) for t in texts if t)
+        if total_chars <= 0:
+            return
+        est_tokens = max(1, (total_chars + 1) // 2)
+        try:
+            self._usage_recorder(
+                meeting_id=None,
+                kind="embedding",
+                provider=provider,
+                model=model,
+                is_mock=is_mock,
+                input_tokens=est_tokens,
+                output_tokens=0,
+            )
+        except Exception as exc:
+            logger.warning("Failed to record embedding usage: %s", exc)
 
     def _get_kb_lock(self, kb_id: str) -> asyncio.Lock:
         """Return a per-KB asyncio lock serializing mutating operations."""
@@ -331,6 +360,12 @@ class KBService:
 
             texts = [_embed_input_for_chunk(c.heading_path, c.content) for c in ready_chunks]
             embed_result = await provider.embed_texts(texts)
+            self._record_embedding_usage(
+                texts=texts,
+                provider=embed_result.provider,
+                model=embed_result.model,
+                is_mock=embed_result.is_mock,
+            )
 
             records = [
                 VectorRecord(
@@ -462,6 +497,12 @@ class KBService:
 
             embed_inputs = [_embed_input_for_chunk(c.heading_path, c.content) for c in text_chunks]
             embed_result = await provider.embed_texts(embed_inputs)
+            self._record_embedding_usage(
+                texts=embed_inputs,
+                provider=embed_result.provider,
+                model=embed_result.model,
+                is_mock=embed_result.is_mock,
+            )
 
             if other_chunk_count > 0 and kb.embedding_dim > 0 and embed_result.dim != kb.embedding_dim:
                 raise AppError(
@@ -637,6 +678,12 @@ class KBService:
 
             embed_inputs = [_embed_input_for_chunk(c.heading_path, c.content) for c in text_chunks]
             embed_result = await provider.embed_texts(embed_inputs)
+            self._record_embedding_usage(
+                texts=embed_inputs,
+                provider=embed_result.provider,
+                model=embed_result.model,
+                is_mock=embed_result.is_mock,
+            )
 
             if other_chunk_count > 0 and kb.embedding_dim > 0 and embed_result.dim != kb.embedding_dim:
                 raise AppError(
@@ -780,6 +827,12 @@ class KBService:
 
         provider = self._resolve_embedding_provider()
         embed_result = await provider.embed_texts([effective_query])
+        self._record_embedding_usage(
+            texts=[effective_query],
+            provider=embed_result.provider,
+            model=embed_result.model,
+            is_mock=embed_result.is_mock,
+        )
         query_vector = embed_result.vectors[0]
 
         # Dimension consistency check after receiving actual embedding dimension
