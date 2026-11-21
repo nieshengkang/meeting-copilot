@@ -13,7 +13,7 @@ const NAV_ITEMS: Array<{
   badge?: string;
   icon: typeof Mic;
 }> = [
-  { id: 'meeting', label: '会议实时', badge: 'M1 壳', icon: Mic },
+  { id: 'meeting', label: '会议实时', badge: 'M3', icon: Mic },
   { id: 'knowledge', label: '知识库', badge: 'M2', icon: BookOpen },
   { id: 'history', label: '历史会议', badge: 'M5', icon: History },
   { id: 'settings', label: '系统设置', icon: Settings },
@@ -70,7 +70,7 @@ export function Sidebar({ activeTab, onSelectTab }: SidebarProps) {
       </nav>
 
       <div className="border-t border-slate-200 px-4 py-3 text-[11px] text-slate-500">
-        <div>里程碑：M2 知识库</div>
+        <div>里程碑：M3 实时链路</div>
         <div className="mt-0.5 text-slate-400">仅本地 127.0.0.1 通信</div>
       </div>
     </aside>

@@ -2,9 +2,11 @@ import type {
   ApiErrorCode,
   ApiErrorEnvelope,
   AppSettings,
+  AudioDevicesResponse,
   ConnectivityTestRequest,
   ConnectivityTestResponse,
   CreateKnowledgeBaseRequest,
+  CurrentMeetingResponse,
   DeleteKbDocumentResponse,
   DeleteKnowledgeBaseResponse,
   HealthResponse,
@@ -16,7 +18,12 @@ import type {
   KbSearchResponse,
   KnowledgeBaseListResponse,
   KnowledgeBaseSummary,
+  MeetingUtterance,
+  MeetingUtterancesResponse,
   ReindexKnowledgeBaseResponse,
+  ReplayMeetingOptions,
+  ReplayMeetingResponse,
+  SpeakerInfo,
   UpdateKbDocumentRequest,
   UpdateKnowledgeBaseRequest,
   UploadConflictPolicy,
@@ -303,6 +310,73 @@ export class LocalCoreApiClient {
       method: 'POST',
       requiresAuth: true,
       body,
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // Contract 03 — Realtime Audio, Meetings & Replay (§4)
+  // --------------------------------------------------------------------------
+
+  async getAudioDevices(): Promise<AudioDevicesResponse> {
+    return this.request<AudioDevicesResponse>('/api/v1/audio/devices', {
+      method: 'GET',
+      requiresAuth: true,
+    });
+  }
+
+  async getCurrentMeeting(): Promise<CurrentMeetingResponse> {
+    return this.request<CurrentMeetingResponse>('/api/v1/meetings/current', {
+      method: 'GET',
+      requiresAuth: true,
+    });
+  }
+
+  async getMeetingUtterances(meetingId: string): Promise<MeetingUtterance[]> {
+    const raw = await this.request<MeetingUtterancesResponse | MeetingUtterance[]>(
+      `/api/v1/meetings/${encodeURIComponent(meetingId)}/utterances`,
+      {
+        method: 'GET',
+        requiresAuth: true,
+      },
+    );
+    if (Array.isArray(raw)) {
+      return raw;
+    }
+    if (Array.isArray(raw.items)) {
+      return raw.items;
+    }
+    if (Array.isArray(raw.utterances)) {
+      return raw.utterances;
+    }
+    return [];
+  }
+
+  async renameSpeaker(speakerId: string, name: string): Promise<SpeakerInfo> {
+    return this.request<SpeakerInfo>(
+      `/api/v1/speakers/${encodeURIComponent(speakerId)}`,
+      {
+        method: 'PATCH',
+        requiresAuth: true,
+        body: { name: name.trim() },
+      },
+    );
+  }
+
+  async startReplayMeeting(
+    file: File,
+    options?: ReplayMeetingOptions,
+  ): Promise<ReplayMeetingResponse> {
+    const formData = new FormData();
+    formData.append('file', file, file.name);
+    const title = options?.meetingTitle?.trim() || file.name;
+    formData.append('meeting_title', title);
+    formData.append('channel', options?.channel ?? 'loopback');
+    formData.append('speed', String(options?.speed ?? 1.0));
+
+    return this.request<ReplayMeetingResponse>('/api/v1/meetings/replay', {
+      method: 'POST',
+      requiresAuth: true,
+      body: formData,
     });
   }
 

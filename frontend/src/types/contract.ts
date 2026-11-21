@@ -17,7 +17,13 @@ export type ApiErrorCode =
   | 'FILE_TOO_LARGE'
   | 'DOC_CONFLICT'
   | 'DOC_PARSE_FAILED'
-  | 'KB_REINDEX_REQUIRED';
+  | 'KB_REINDEX_REQUIRED'
+  // Contract 03 (M3 Realtime Audio & ASR)
+  | 'MEETING_NOT_FOUND'
+  | 'SPEAKER_NOT_FOUND'
+  | 'MEETING_ALREADY_ACTIVE'
+  | 'AUDIO_DEVICE_UNAVAILABLE'
+  | 'UNSUPPORTED_AUDIO_FORMAT';
 
 export interface ApiErrorDetail {
   code: ApiErrorCode | string;
@@ -43,6 +49,7 @@ export interface AudioSettings {
 
 export interface AsrSettings {
   provider: string;
+  app_id?: string;
   engine: string;
   hotwords_enabled: boolean;
   has_credentials: boolean;
@@ -127,6 +134,16 @@ export interface WsEnvelope<T extends WsEventType = WsEventType, P = unknown> {
 }
 
 export type MeetingState = 'idle' | 'listening' | 'paused';
+export type MeetingSourceMode = 'live' | 'replay' | 'mock';
+export type AudioChannel = 'loopback' | 'mic';
+export type AsrChannelStatus =
+  | 'idle'
+  | 'connecting'
+  | 'connected'
+  | 'reconnecting'
+  | 'paused'
+  | 'error'
+  | string;
 
 export interface WsStatusPayload {
   state: MeetingState;
@@ -137,17 +154,62 @@ export interface WsStatusPayload {
     mic: number;
   };
   error: string | null;
+  // Contract 03 §5.1 incremental fields (optional for backward compatibility with M1)
+  meeting_id?: string | null;
+  meeting_title?: string | null;
+  elapsed_ms?: number;
+  source_mode?: MeetingSourceMode | null;
+  is_mock?: boolean;
+  mic_enabled?: boolean;
+  silence_warning?: boolean;
+  asr_status?: {
+    loopback: AsrChannelStatus;
+    mic: AsrChannelStatus;
+  };
 }
 
 export interface WsPingPongPayload {
   client_ts_ms: number;
 }
 
-export type ControlAction = 'start' | 'pause' | 'stop' | 'explain_now';
+export type ControlAction =
+  | 'start'
+  | 'pause'
+  | 'resume'
+  | 'stop'
+  | 'toggle_mic'
+  | 'explain_now';
 
 export interface WsControlPayload {
   action: ControlAction;
   meeting_title?: string;
+  kb_ids?: string[];
+  mic_enabled?: boolean;
+  source_mode?: MeetingSourceMode;
+}
+
+export interface WsTranscriptPartialPayload {
+  meeting_id: string;
+  channel: AudioChannel;
+  speaker_id: string;
+  speaker_name: string;
+  speaker_color: string;
+  text: string;
+  start_ms: number;
+  is_mock?: boolean;
+}
+
+export interface WsTranscriptFinalPayload {
+  utterance_id: string;
+  meeting_id: string;
+  channel: AudioChannel;
+  speaker_id: string;
+  speaker_name: string;
+  speaker_color: string;
+  text: string;
+  start_ms: number;
+  end_ms: number;
+  is_mock?: boolean;
 }
 
 export interface WsErrorPayload {
@@ -227,6 +289,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   },
   asr: {
     provider: 'mock',
+    app_id: '',
     engine: '16k_zh',
     hotwords_enabled: false,
     has_credentials: false,
@@ -397,4 +460,92 @@ export interface KbSearchResponse {
   embedding_provider: string;
   embedding_model: string;
   hits: KbSearchHit[];
+}
+
+// ============================================================================
+// Contract 03 — Realtime Audio, ASR & Replay (M3)
+// ============================================================================
+
+export const REPLAY_MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB
+export const REPLAY_ALLOWED_FILE_EXTENSIONS = ['.wav', '.json'] as const;
+
+export interface AudioDeviceItem {
+  id: string;
+  name: string;
+  is_default: boolean;
+  is_loopback: boolean;
+  sample_rate: number;
+  channels: number;
+}
+
+export interface AudioDevicesResponse {
+  outputs: AudioDeviceItem[];
+  inputs: AudioDeviceItem[];
+  backend: 'wasapi' | 'mock' | string;
+  is_mock: boolean;
+}
+
+export type MeetingRecordStatus = 'active' | 'paused' | 'ended';
+
+export interface MeetingSummary {
+  id: string;
+  title: string;
+  kb_ids?: string[];
+  status: MeetingRecordStatus | string;
+  source_mode: MeetingSourceMode | string;
+  started_at?: string | null;
+  ended_at?: string | null;
+  duration_s?: number;
+  created_at?: string;
+  is_mock?: boolean;
+}
+
+export interface CurrentMeetingResponse {
+  meeting: MeetingSummary | null;
+}
+
+export interface MeetingUtterance {
+  utterance_id: string;
+  meeting_id: string;
+  speaker_id: string;
+  speaker_name: string;
+  speaker_color: string;
+  channel: AudioChannel;
+  text: string;
+  start_ms: number;
+  end_ms: number;
+  is_mock?: boolean;
+}
+
+export interface MeetingUtterancesResponse {
+  meeting_id?: string;
+  items?: MeetingUtterance[];
+  utterances?: MeetingUtterance[];
+}
+
+export interface RenameSpeakerRequest {
+  name: string;
+}
+
+export interface SpeakerInfo {
+  id: string;
+  name: string;
+  role?: 'self' | 'other' | string;
+  color?: string;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface ReplayMeetingOptions {
+  meetingTitle?: string;
+  channel?: AudioChannel;
+  speed?: number;
+}
+
+export interface ReplayMeetingResponse {
+  meeting_id: string;
+  source_mode: MeetingSourceMode | string;
+  is_mock: boolean;
+  frame_count: number;
+  duration_ms: number;
 }

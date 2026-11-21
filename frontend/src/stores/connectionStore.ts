@@ -3,6 +3,7 @@ import { LocalCoreApiClient } from '../services/apiClient';
 import { getCopilotBridge } from '../services/bridgeClient';
 import {
   LocalCoreWsClient,
+  type SendControlOptions,
   type WsConnectionState,
 } from '../services/wsClient';
 import type {
@@ -15,7 +16,10 @@ import type {
   WsEnvelope,
   WsErrorPayload,
   WsStatusPayload,
+  WsTranscriptFinalPayload,
+  WsTranscriptPartialPayload,
 } from '../types/contract';
+import { useMeetingStore } from './meetingStore';
 
 export interface WsEventLogEntry {
   id: string;
@@ -43,7 +47,10 @@ export interface ConnectionStoreState {
   initialize: (bridgeOverride?: CopilotBridgeApi | null) => Promise<void>;
   refreshConnection: (bridgeOverride?: CopilotBridgeApi | null) => Promise<void>;
   restartBackend: (bridgeOverride?: CopilotBridgeApi | null) => Promise<void>;
-  sendControl: (action: ControlAction, meetingTitle?: string) => void;
+  sendControl: (
+    action: ControlAction,
+    meetingTitleOrOptions?: string | SendControlOptions,
+  ) => void;
   sendPing: () => void;
   clearEventLog: () => void;
   teardown: () => void;
@@ -66,6 +73,14 @@ function summarizeIncoming(envelope: WsEnvelope): string {
   if (envelope.type === 'status') {
     const p = envelope.payload as Partial<WsStatusPayload>;
     return `状态回执: state=${String(p.state ?? 'unknown')}, backend_ready=${String(p.backend_ready)}`;
+  }
+  if (envelope.type === 'transcript.partial') {
+    const p = envelope.payload as Partial<WsTranscriptPartialPayload>;
+    return `转写草稿 [${String(p.channel ?? '')}] ${String(p.speaker_name ?? '')}: ${String(p.text ?? '').slice(0, 40)}`;
+  }
+  if (envelope.type === 'transcript.final') {
+    const p = envelope.payload as Partial<WsTranscriptFinalPayload>;
+    return `转写定稿 [${String(p.channel ?? '')}] ${String(p.speaker_name ?? '')}: ${String(p.text ?? '').slice(0, 40)}`;
   }
   if (envelope.type === 'pong') {
     return '心跳响应 (pong)';
@@ -123,12 +138,20 @@ export const useConnectionStore = create<ConnectionStoreState>((set, get) => {
         },
         onStatus: (payload) => {
           set({ serverStatus: payload, lastWsError: null });
+          useMeetingStore.getState().handleStatusEvent(payload);
+        },
+        onTranscriptPartial: (payload) => {
+          useMeetingStore.getState().handleTranscriptPartial(payload);
+        },
+        onTranscriptFinal: (payload) => {
+          useMeetingStore.getState().handleTranscriptFinal(payload);
         },
         onPong: (latencyMs) => {
           set({ heartbeatLatencyMs: latencyMs });
         },
         onServerError: (payload) => {
           set({ lastWsError: payload });
+          useMeetingStore.getState().handleWsError(payload);
         },
         onMessage: (envelope) => {
           set((state) => ({
@@ -225,19 +248,23 @@ export const useConnectionStore = create<ConnectionStoreState>((set, get) => {
       connectClientsIfReady(conn);
     },
 
-    sendControl: (action, meetingTitle) => {
+    sendControl: (action, meetingTitleOrOptions) => {
       const wsClient = get().wsClient;
       if (!wsClient) {
         throw new Error('WebSocket 客户端尚未就绪');
       }
-      const env = wsClient.sendControl(action, meetingTitle);
+      const env = wsClient.sendControl(action, meetingTitleOrOptions);
+      const detailTitle =
+        typeof meetingTitleOrOptions === 'string'
+          ? meetingTitleOrOptions.trim()
+          : meetingTitleOrOptions?.meeting_title?.trim();
       set((state) => ({
         eventLog: appendLog(state.eventLog, {
           direction: 'out',
           type: env.type,
           ts_ms: env.ts_ms,
           seq: env.seq,
-          summary: `发送控制指令: action=${action}${meetingTitle?.trim() ? ` (${meetingTitle.trim()})` : ''}`,
+          summary: `发送控制指令: action=${action}${detailTitle ? ` (${detailTitle})` : ''}`,
           raw: env,
         }),
       }));
