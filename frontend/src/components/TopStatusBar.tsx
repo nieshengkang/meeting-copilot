@@ -1,5 +1,6 @@
 import { Activity, RefreshCw, Server, Wifi, WifiOff } from 'lucide-react';
 import { useConnectionStore } from '../stores/connectionStore';
+import { useMeetingStore } from '../stores/meetingStore';
 import { isAnyMockActive, useSettingsStore } from '../stores/settingsStore';
 import { MockModeBadge } from './MockModeBadge';
 
@@ -54,7 +55,9 @@ export function TopStatusBar() {
 
   const settings = useSettingsStore((s) => s.settings);
   const connectivityResults = useSettingsStore((s) => s.connectivityResults);
-  const mockActive = isAnyMockActive(settings, connectivityResults);
+  const meetingIsMock = useMeetingStore((s) => s.isMock);
+  const mockActive =
+    isAnyMockActive(settings, connectivityResults) || meetingIsMock;
 
   const backendState = connection?.state ?? appStatus?.backendState ?? 'stopped';
   const backendMeta = BACKEND_STATE_META[backendState] ?? BACKEND_STATE_META.stopped;

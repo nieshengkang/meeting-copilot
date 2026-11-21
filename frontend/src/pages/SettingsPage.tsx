@@ -90,6 +90,9 @@ export function SettingsPage() {
   const {
     settings,
     secretStatus,
+    audioDevices,
+    loadingAudioDevices,
+    audioDevicesError,
     loading,
     saving,
     dirty,
@@ -99,6 +102,7 @@ export function SettingsPage() {
     connectivityErrors,
     testingMap,
     loadSettings,
+    loadAudioDevices,
     saveSettings,
     saveSecrets,
     clearSecret,
@@ -124,8 +128,49 @@ export function SettingsPage() {
     if (apiClient) {
       // loadSettings internally preserves unsaved local edits when dirty === true
       void loadSettings(apiClient, getCopilotBridge()).catch(() => undefined);
+      void loadAudioDevices(apiClient).catch(() => undefined);
     }
-  }, [apiClient, loadSettings]);
+  }, [apiClient, loadSettings, loadAudioDevices]);
+
+  const handleRefreshAudioDevices = async () => {
+    if (!apiClient) return;
+    await loadAudioDevices(apiClient).catch(() => undefined);
+  };
+
+  const outputDeviceOptions =
+    audioDevices && audioDevices.outputs.length > 0
+      ? audioDevices.outputs
+      : [
+          {
+            id: 'default',
+            name: '跟随系统默认输出设备',
+            is_default: true,
+            is_loopback: true,
+            sample_rate: 48000,
+            channels: 2,
+          },
+        ];
+
+  const inputDeviceOptions =
+    audioDevices && audioDevices.inputs.length > 0
+      ? audioDevices.inputs
+      : [
+          {
+            id: 'default',
+            name: '跟随系统默认麦克风',
+            is_default: true,
+            is_loopback: false,
+            sample_rate: 48000,
+            channels: 1,
+          },
+        ];
+
+  const hasCurrentOutputOption = outputDeviceOptions.some(
+    (d) => d.id === settings.audio.output_device_id,
+  );
+  const hasCurrentInputOption = inputDeviceOptions.some(
+    (d) => d.id === settings.audio.input_device_id,
+  );
 
   const bridge = getCopilotBridge();
   const canCallApi = Boolean(apiClient);
@@ -283,39 +328,101 @@ export function SettingsPage() {
 
       {/* Section 1: Audio */}
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="flex items-center gap-2">
-          <Volume2 className="h-5 w-5 text-indigo-600" />
-          <h2 className="text-base font-bold text-slate-900">1. 音频基础设置</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Volume2 className="h-5 w-5 text-indigo-600" />
+            <h2 className="text-base font-bold text-slate-900">1. 音频基础设置</h2>
+            {audioDevices?.is_mock ? (
+              <MockModeBadge compact label="模拟音频设备（非真实 WASAPI）" />
+            ) : null}
+          </div>
+
+          <button
+            type="button"
+            data-testid="refresh-audio-devices-btn"
+            disabled={!canCallApi || loadingAudioDevices}
+            onClick={() => void handleRefreshAudioDevices()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${loadingAudioDevices ? 'animate-spin' : ''}`}
+            />
+            <span>刷新设备</span>
+          </button>
         </div>
+
         <p className="mt-1 text-xs text-slate-500">
-          Loopback 固定对应「他人」、麦克风对应「我」（16kHz / 16bit / 单声道 PCM，M3 阶段接入真实 Windows WASAPI 声卡采集）。
+          Loopback 固定对应「他人」、麦克风对应「我」（统一重采样为 16kHz / 16bit / 单声道 PCM，40ms 帧推送，默认不保存原始音频）。
         </p>
+
+        {audioDevices?.is_mock ? (
+          <div
+            data-testid="mock-audio-devices-notice"
+            className="mt-3 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+          >
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+            <span>
+              当前音频后端为 <code className="font-mono">{audioDevices.backend}</code>（模拟设备列表），未检测到真实 Windows WASAPI 硬件设备；您仍可在会议页使用「模拟会议」导入 .wav / .json 联调。
+            </span>
+          </div>
+        ) : null}
+
+        {audioDevicesError ? (
+          <div className="mt-3 flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+            <XCircle className="h-4 w-4 shrink-0 text-rose-600" />
+            <span>获取音频设备列表失败：{audioDevicesError}</span>
+          </div>
+        ) : null}
 
         <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
           <div>
             <label htmlFor="audio-output-device" className="block text-xs font-semibold text-slate-700">
-              系统输出设备 ID（Loopback = 他人）
+              系统输出设备（Loopback = 他人）
             </label>
-            <input
+            <select
               id="audio-output-device"
-              type="text"
               value={settings.audio.output_device_id}
               onChange={(e) => updateAudio({ output_device_id: e.target.value })}
-              className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
-            />
+              className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+            >
+              {!hasCurrentOutputOption && settings.audio.output_device_id ? (
+                <option value={settings.audio.output_device_id}>
+                  {settings.audio.output_device_id}（当前配置 / 未检测到）
+                </option>
+              ) : null}
+              {outputDeviceOptions.map((device) => (
+                <option key={device.id} value={device.id}>
+                  {device.name}
+                  {device.is_default ? ' [默认]' : ''}
+                  {device.sample_rate ? ` (${device.sample_rate}Hz / ${device.channels}ch)` : ''}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div>
             <label htmlFor="audio-input-device" className="block text-xs font-semibold text-slate-700">
-              麦克风输入设备 ID（我）
+              麦克风输入设备（我）
             </label>
-            <input
+            <select
               id="audio-input-device"
-              type="text"
               value={settings.audio.input_device_id}
               onChange={(e) => updateAudio({ input_device_id: e.target.value })}
-              className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
-            />
+              className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+            >
+              {!hasCurrentInputOption && settings.audio.input_device_id ? (
+                <option value={settings.audio.input_device_id}>
+                  {settings.audio.input_device_id}（当前配置 / 未检测到）
+                </option>
+              ) : null}
+              {inputDeviceOptions.map((device) => (
+                <option key={device.id} value={device.id}>
+                  {device.name}
+                  {device.is_default ? ' [默认]' : ''}
+                  {device.sample_rate ? ` (${device.sample_rate}Hz / ${device.channels}ch)` : ''}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
 
@@ -353,7 +460,7 @@ export function SettingsPage() {
           </button>
         </div>
 
-        <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
           <div>
             <label htmlFor="asr-provider" className="block text-xs font-semibold text-slate-700">
               ASR 服务商
@@ -367,6 +474,21 @@ export function SettingsPage() {
               <option value="mock">Mock ASR（本地模拟演示）</option>
               <option value="tencent">腾讯云实时语音识别</option>
             </select>
+          </div>
+
+          <div>
+            <label htmlFor="asr-app-id" className="block text-xs font-semibold text-slate-700">
+              腾讯云 AppID（非敏感，随设置保存）
+            </label>
+            <input
+              id="asr-app-id"
+              data-testid="asr-app-id-input"
+              type="text"
+              value={settings.asr.app_id ?? ''}
+              onChange={(e) => updateAsr({ app_id: e.target.value })}
+              placeholder="例如：1250000000"
+              className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+            />
           </div>
 
           <div>

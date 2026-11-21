@@ -12,6 +12,7 @@ import {
   LLM_PROFILE_PRESETS,
   type AppSettings,
   type AsrSettings,
+  type AudioDevicesResponse,
   type AudioSettings,
   type ConnectivityTestRequest,
   type ConnectivityTestResponse,
@@ -63,6 +64,9 @@ function cloneDefaultSettings(): AppSettings {
 export interface SettingsStoreState {
   settings: AppSettings;
   secretStatus: SecretStatus | null;
+  audioDevices: AudioDevicesResponse | null;
+  loadingAudioDevices: boolean;
+  audioDevicesError: string | null;
   loading: boolean;
   saving: boolean;
   dirty: boolean;
@@ -78,6 +82,7 @@ export interface SettingsStoreState {
     bridge?: CopilotBridgeApi | null,
     options?: { force?: boolean },
   ) => Promise<void>;
+  loadAudioDevices: (apiClient: LocalCoreApiClient) => Promise<AudioDevicesResponse>;
   saveSettings: (apiClient: LocalCoreApiClient) => Promise<AppSettings>;
   saveSecrets: (
     bridge: CopilotBridgeApi,
@@ -116,6 +121,9 @@ function formatError(err: unknown): string {
 export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   settings: cloneDefaultSettings(),
   secretStatus: null,
+  audioDevices: null,
+  loadingAudioDevices: false,
+  audioDevicesError: null,
   loading: false,
   saving: false,
   dirty: false,
@@ -129,6 +137,9 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
     set({
       settings: cloneDefaultSettings(),
       secretStatus: null,
+      audioDevices: null,
+      loadingAudioDevices: false,
+      audioDevicesError: null,
       loading: false,
       saving: false,
       dirty: false,
@@ -165,6 +176,25 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
       set({
         loading: false,
         error: formatError(err),
+      });
+      throw err;
+    }
+  },
+
+  loadAudioDevices: async (apiClient) => {
+    set({ loadingAudioDevices: true, audioDevicesError: null });
+    try {
+      const devices = await apiClient.getAudioDevices();
+      set({
+        audioDevices: devices,
+        loadingAudioDevices: false,
+        audioDevicesError: null,
+      });
+      return devices;
+    } catch (err) {
+      set({
+        loadingAudioDevices: false,
+        audioDevicesError: formatError(err),
       });
       throw err;
     }

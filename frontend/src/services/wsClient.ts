@@ -1,12 +1,22 @@
 import type {
   ControlAction,
+  MeetingSourceMode,
   WsControlPayload,
   WsEnvelope,
   WsErrorPayload,
   WsEventType,
   WsPingPongPayload,
   WsStatusPayload,
+  WsTranscriptFinalPayload,
+  WsTranscriptPartialPayload,
 } from '../types/contract';
+
+export interface SendControlOptions {
+  meeting_title?: string;
+  kb_ids?: string[];
+  mic_enabled?: boolean;
+  source_mode?: MeetingSourceMode;
+}
 
 export type WsConnectionState =
   | 'disconnected'
@@ -30,6 +40,14 @@ export type WebSocketFactory = (url: string) => WebSocketLike;
 export interface WsClientCallbacks {
   onConnectionStateChange?: (state: WsConnectionState) => void;
   onStatus?: (payload: WsStatusPayload, envelope: WsEnvelope<'status', WsStatusPayload>) => void;
+  onTranscriptPartial?: (
+    payload: WsTranscriptPartialPayload,
+    envelope: WsEnvelope<'transcript.partial', WsTranscriptPartialPayload>,
+  ) => void;
+  onTranscriptFinal?: (
+    payload: WsTranscriptFinalPayload,
+    envelope: WsEnvelope<'transcript.final', WsTranscriptFinalPayload>,
+  ) => void;
   onPong?: (latencyMs: number, envelope: WsEnvelope<'pong', WsPingPongPayload>) => void;
   onServerError?: (payload: WsErrorPayload, envelope: WsEnvelope<'error', WsErrorPayload>) => void;
   onMessage?: (envelope: WsEnvelope) => void;
@@ -146,11 +164,29 @@ export class LocalCoreWsClient {
 
   sendControl(
     action: ControlAction,
-    meetingTitle?: string,
+    meetingTitleOrOptions?: string | SendControlOptions,
   ): WsEnvelope<'control', WsControlPayload> {
-    const payload: WsControlPayload = meetingTitle?.trim()
-      ? { action, meeting_title: meetingTitle.trim() }
-      : { action };
+    const payload: WsControlPayload = { action };
+    if (typeof meetingTitleOrOptions === 'string') {
+      const trimmed = meetingTitleOrOptions.trim();
+      if (trimmed) {
+        payload.meeting_title = trimmed;
+      }
+    } else if (meetingTitleOrOptions && typeof meetingTitleOrOptions === 'object') {
+      const trimmed = meetingTitleOrOptions.meeting_title?.trim();
+      if (trimmed) {
+        payload.meeting_title = trimmed;
+      }
+      if (meetingTitleOrOptions.kb_ids && meetingTitleOrOptions.kb_ids.length > 0) {
+        payload.kb_ids = meetingTitleOrOptions.kb_ids;
+      }
+      if (typeof meetingTitleOrOptions.mic_enabled === 'boolean') {
+        payload.mic_enabled = meetingTitleOrOptions.mic_enabled;
+      }
+      if (meetingTitleOrOptions.source_mode) {
+        payload.source_mode = meetingTitleOrOptions.source_mode;
+      }
+    }
     return this.sendEnvelope('control', payload);
   }
 
@@ -232,6 +268,22 @@ export class LocalCoreWsClient {
       this.callbacks.onStatus?.(
         parsed.payload as WsStatusPayload,
         parsed as WsEnvelope<'status', WsStatusPayload>,
+      );
+      return;
+    }
+
+    if (parsed.type === 'transcript.partial') {
+      this.callbacks.onTranscriptPartial?.(
+        parsed.payload as WsTranscriptPartialPayload,
+        parsed as WsEnvelope<'transcript.partial', WsTranscriptPartialPayload>,
+      );
+      return;
+    }
+
+    if (parsed.type === 'transcript.final') {
+      this.callbacks.onTranscriptFinal?.(
+        parsed.payload as WsTranscriptFinalPayload,
+        parsed as WsEnvelope<'transcript.final', WsTranscriptFinalPayload>,
       );
       return;
     }
