@@ -4,9 +4,11 @@ import { formatDurationMs } from '../../stores/meetingStore';
 import type {
   AsrChannelStatus,
   AudioChannel,
+  KbTermItem,
   MeetingUtterance,
   WsTranscriptPartialPayload,
 } from '../../types/contract';
+import { HighlightedTermText } from './HighlightedTermText';
 
 export interface TranscriptPanelProps {
   utterances: MeetingUtterance[];
@@ -16,6 +18,7 @@ export interface TranscriptPanelProps {
   renamingSpeakerId: string | null;
   canRenameSpeaker: boolean;
   onRenameSpeaker: (speakerId: string, newName: string) => Promise<void>;
+  activeTerms?: readonly KbTermItem[];
 }
 
 const SCROLL_BOTTOM_THRESHOLD_PX = 40;
@@ -45,6 +48,7 @@ export function TranscriptPanel({
   renamingSpeakerId,
   canRenameSpeaker,
   onRenameSpeaker,
+  activeTerms = [],
 }: TranscriptPanelProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [isUserScrolledUp, setIsUserScrolledUp] = useState(false);
@@ -260,7 +264,7 @@ export function TranscriptPanel({
               </div>
 
               <p className="mt-1 whitespace-pre-wrap text-sm font-normal text-slate-900">
-                {item.text}
+                <HighlightedTermText text={item.text} activeTerms={activeTerms} />
               </p>
             </article>
           );

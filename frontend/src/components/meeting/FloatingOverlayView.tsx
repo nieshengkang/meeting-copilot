@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import {
   ExternalLink,
   GitMerge,
@@ -22,6 +22,9 @@ export type FloatingDisplayMode = 'explain_only' | 'transcript_and_explain';
 export interface FloatingOverlayViewProps {
   onBackToMain?: () => void;
 }
+
+const DRAG_REGION_STYLE = { WebkitAppRegion: 'drag' } as CSSProperties;
+const NO_DRAG_REGION_STYLE = { WebkitAppRegion: 'no-drag' } as CSSProperties;
 
 const VERBOSITY_OPTIONS: Array<{ value: ExplainVerbosity; label: string }> = [
   { value: 'concise', label: '简洁' },
@@ -134,7 +137,11 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
       className="flex h-full min-h-[360px] w-full flex-col overflow-hidden bg-slate-900/95 text-slate-100"
     >
       {/* Top Frameless Header & Controls */}
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-700/80 bg-slate-950/90 px-3 py-2">
+      <header
+        data-testid="floating-drag-header"
+        style={DRAG_REGION_STYLE}
+        className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-700/80 bg-slate-950/90 px-3 py-2"
+      >
         <div className="flex items-center gap-2">
           <Sparkles className="h-4 w-4 text-indigo-400" />
           <span className="text-xs font-bold tracking-tight text-white">
@@ -151,11 +158,12 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
           ) : null}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5" style={NO_DRAG_REGION_STYLE}>
           {/* Start / Pause / Resume */}
           <button
             type="button"
             data-testid="floating-toggle-listen-btn"
+            style={NO_DRAG_REGION_STYLE}
             disabled={!isConnected}
             onClick={handleToggleListen}
             className="inline-flex items-center gap-1 rounded-md bg-indigo-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
@@ -182,6 +190,7 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
           <button
             type="button"
             data-testid="floating-back-to-main-btn"
+            style={NO_DRAG_REGION_STYLE}
             onClick={handleBackToMain}
             className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-700"
             title="回到主窗口 (Ctrl+Shift+M)"
@@ -193,7 +202,10 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
       </header>
 
       {/* Secondary Toolbar: Mode Switcher, Verbosity, Opacity Slider */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-3 py-1.5 text-[11px]">
+      <div
+        style={NO_DRAG_REGION_STYLE}
+        className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-3 py-1.5 text-[11px]"
+      >
         {/* Mode Switcher: 仅看解释 (default) vs 转写+解释 */}
         <div
           className="inline-flex rounded-md border border-slate-700 bg-slate-800 p-0.5"

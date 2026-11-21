@@ -28,7 +28,11 @@ export type ApiErrorCode =
   | 'SEGMENT_NOT_FOUND'
   | 'ASK_NOT_FOUND'
   | 'NO_UTTERANCE_TO_EXPLAIN'
-  | 'EXPLAIN_TIMEOUT';
+  | 'EXPLAIN_TIMEOUT'
+  // Contract 05 (M5 Summary, History Search, Glossary & Usage)
+  | 'SUMMARY_NOT_FOUND'
+  | 'TERM_NOT_FOUND'
+  | 'TERM_CONFLICT';
 
 export interface ApiErrorDetail {
   code: ApiErrorCode | string;
@@ -220,6 +224,8 @@ export interface WsTranscriptFinalPayload {
 export interface WsErrorPayload {
   code: string;
   message: string;
+  segment_id?: string | null;
+  ask_id?: string | null;
 }
 
 export interface LlmProfilePreset {
@@ -752,4 +758,148 @@ export interface WsAskDonePayload {
   is_mock: boolean;
   status?: AskStatus;
   error_message?: string | null;
+}
+
+// ============================================================================
+// Contract 05 — Summary, History Search, Glossary & Usage (M5 V1.0)
+// ============================================================================
+
+export interface GenerateMeetingSummaryRequest {
+  force_regenerate?: boolean;
+}
+
+export interface UpdateMeetingSummaryRequest {
+  content_md: string;
+}
+
+export interface MeetingSummaryDocument {
+  meeting_id: string;
+  content_md: string;
+  model: string;
+  provider: string;
+  is_mock: boolean;
+  used_map_reduce: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ExportSummaryMarkdownResult {
+  content: string;
+  filename: string;
+  contentType: string;
+}
+
+export interface HistoryMeetingItem {
+  id: string;
+  title: string;
+  status: MeetingRecordStatus | string;
+  source_mode: MeetingSourceMode | string;
+  started_at: string | null;
+  ended_at: string | null;
+  duration_s: number;
+  speaker_count: number;
+  utterance_count: number;
+  segment_count: number;
+  has_summary: boolean;
+}
+
+export interface MeetingListResponse {
+  items: HistoryMeetingItem[];
+  total: number;
+}
+
+export type MeetingSearchHitType = 'utterance' | 'explanation';
+
+export interface MeetingSearchHit {
+  meeting_id: string;
+  meeting_title: string;
+  started_at: string | null;
+  hit_type: MeetingSearchHitType;
+  utterance_id: string | null;
+  segment_id: string | null;
+  speaker_name: string | null;
+  start_ms: number;
+  snippet: string;
+}
+
+export interface MeetingSearchResponse {
+  query: string;
+  items: MeetingSearchHit[];
+}
+
+export interface DeleteMeetingResponse {
+  deleted: boolean;
+  meeting_id: string;
+}
+
+export interface KbTermItem {
+  id: string;
+  kb_id: string;
+  term: string;
+  definition: string;
+  source_chunk_id: string | null;
+  source_doc_id: string | null;
+  source_doc_name: string | null;
+  source_heading_path: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface KbTermListResponse {
+  kb_id: string;
+  items: KbTermItem[];
+}
+
+export interface CreateKbTermRequest {
+  term: string;
+  definition: string;
+  source_chunk_id?: string | null;
+}
+
+export interface UpdateKbTermRequest {
+  term?: string;
+  definition?: string;
+}
+
+export interface DeleteKbTermResponse {
+  deleted: boolean;
+  term_id: string;
+}
+
+export interface ExtractKbTermsResponse {
+  kb_id: string;
+  extracted_count: number;
+  skipped_count: number;
+  is_mock: boolean;
+  items: KbTermItem[];
+}
+
+export interface ActiveTermsResponse {
+  items: KbTermItem[];
+  hotwords: string[];
+}
+
+export interface MeetingUsageStats {
+  meeting_id: string;
+  asr_duration_s: number;
+  llm_input_tokens: number;
+  llm_output_tokens: number;
+  embedding_tokens: number;
+  estimated_cost_cny: number;
+  has_mock_usage: boolean;
+}
+
+export interface TotalUsageStats {
+  meeting_count: number;
+  asr_duration_s: number;
+  llm_input_tokens: number;
+  llm_output_tokens: number;
+  embedding_tokens: number;
+  estimated_cost_cny: number;
+  has_mock_usage: boolean;
+}
+
+export interface UsageSummaryResponse {
+  meeting: MeetingUsageStats | null;
+  total: TotalUsageStats;
 }

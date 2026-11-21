@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react';
 import { FloatingOverlayView } from './components/meeting/FloatingOverlayView';
 import { Sidebar, type NavTab } from './components/Sidebar';
 import { TopStatusBar } from './components/TopStatusBar';
+import { HistoryPage, type HistoryDetailTab } from './pages/HistoryPage';
 import { KnowledgeBasePage } from './pages/KnowledgeBasePage';
 import { MeetingPage } from './pages/MeetingPage';
-import { PlaceholderPage } from './pages/PlaceholderPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { getCopilotBridge } from './services/bridgeClient';
 import { useConnectionStore } from './stores/connectionStore';
@@ -17,11 +17,15 @@ export function isFloatingWindowRoute(search?: string): boolean {
       : typeof window !== 'undefined'
         ? window.location.search
         : '';
-  return raw.includes('window=floating');
+  return new URLSearchParams(raw).get('window') === 'floating';
 }
 
 export function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('settings');
+  const [historyTarget, setHistoryTarget] = useState<{
+    meetingId: string;
+    tab: HistoryDetailTab;
+  } | null>(null);
   const initialize = useConnectionStore((s) => s.initialize);
   const teardown = useConnectionStore((s) => s.teardown);
   const apiClient = useConnectionStore((s) => s.apiClient);
@@ -53,20 +57,21 @@ export function App() {
         <TopStatusBar />
 
         <main className="flex-1 overflow-y-auto">
-          {activeTab === 'meeting' ? <MeetingPage /> : null}
+          {activeTab === 'meeting' ? (
+            <MeetingPage
+              onNavigateToHistory={(meetingId, tab = 'summary') => {
+                setHistoryTarget({ meetingId, tab });
+                setActiveTab('history');
+              }}
+            />
+          ) : null}
 
           {activeTab === 'knowledge' ? <KnowledgeBasePage /> : null}
 
           {activeTab === 'history' ? (
-            <PlaceholderPage
-              title="历史会议与会后纪要"
-              milestone="M5（V1.0 增强）"
-              description="回看历史需求评审转写与解释记录，一键生成结构化 Markdown 会议纪要并导出。"
-              plannedItems={[
-                '历史会议列表、时间轴回看与全文检索',
-                '会后一键生成纪要并导出 .md 文件',
-                '业务术语表管理与 ASR 热词同步',
-              ]}
+            <HistoryPage
+              initialMeetingId={historyTarget?.meetingId ?? null}
+              initialTab={historyTarget?.tab ?? 'transcript'}
             />
           ) : null}
 

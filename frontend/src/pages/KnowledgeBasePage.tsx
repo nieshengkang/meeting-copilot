@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  BookMarked,
   BookOpen,
   CheckCircle2,
   FileText,
@@ -12,6 +13,7 @@ import {
 } from 'lucide-react';
 import { DocumentManagerTab } from '../components/kb/DocumentManagerTab';
 import { DocumentPreviewDrawer } from '../components/kb/DocumentPreviewDrawer';
+import { GlossaryTab } from '../components/kb/GlossaryTab';
 import { KnowledgeBaseSidebarPanel } from '../components/kb/KnowledgeBaseSidebarPanel';
 import { SearchTestTab } from '../components/kb/SearchTestTab';
 import { UploadConflictModal } from '../components/kb/UploadConflictModal';
@@ -19,7 +21,7 @@ import { MockModeBadge } from '../components/MockModeBadge';
 import { useConnectionStore } from '../stores/connectionStore';
 import { useKbStore } from '../stores/kbStore';
 
-export type KbWorkspaceTab = 'documents' | 'search';
+export type KbWorkspaceTab = 'documents' | 'search' | 'glossary';
 
 export function KnowledgeBasePage() {
   const apiClient = useConnectionStore((s) => s.apiClient);
@@ -365,6 +367,22 @@ export function KnowledgeBasePage() {
                 <Search className="h-4 w-4" />
                 <span>检索测试</span>
               </button>
+
+              <button
+                type="button"
+                role="tab"
+                data-testid="kb-tab-glossary"
+                aria-selected={activeTab === 'glossary'}
+                onClick={() => setActiveTab('glossary')}
+                className={`inline-flex items-center gap-2 border-b-2 py-3 text-sm font-semibold transition-colors ${
+                  activeTab === 'glossary'
+                    ? 'border-indigo-600 text-indigo-700'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <BookMarked className="h-4 w-4" />
+                <span>术语表</span>
+              </button>
             </div>
           </div>
 
@@ -402,7 +420,7 @@ export function KnowledgeBasePage() {
                 await deleteDocument(apiClient, docId).catch(() => undefined);
               }}
             />
-          ) : (
+          ) : activeTab === 'search' ? (
             <SearchTestTab
               kbs={kbs}
               search={search}
@@ -426,6 +444,12 @@ export function KnowledgeBasePage() {
                 if (!apiClient) return;
                 await openDocumentPreview(apiClient, docId, chunkId);
               }}
+            />
+          ) : (
+            <GlossaryTab
+              apiClient={apiClient}
+              kbId={selectedKbId}
+              kbName={selectedKb?.name ?? ''}
             />
           )}
         </div>
