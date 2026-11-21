@@ -5,9 +5,9 @@ M1-QA-001,架构静态门禁/跨进程契约冒烟与真实CI流水线,qa,1,P0,D
 M2-BE-001,知识库解析/分块/LanceDB向量化与BM25混合检索后端,backend,2,P0,DONE,Contract-02/M1-BE-001,docs/04-api/02-Knowledge-Base-Contract-v0.1.md,PR#8 (1ba4da8) / CI 44734372182,109/109 pytest + 10/10 E2E冒烟 + 真实PRD导入检索Top-1命中;Mock Embedding已明示
 M2-FE-001,知识库管理工作区/文档预览抽屉与检索测试页,frontend,2,P0,DONE,Contract-02/M1-FE-001,docs/04-api/02-Knowledge-Base-Contract-v0.1.md,PR#7 (edb96b5) / CI 44734372182,45/45 Vitest + typecheck/build + 单飞行队列锁与转义表格加固
 M2-QA-001,架构门禁加固/M2知识库跨进程冒烟与CI提速,qa,2,P0,DONE,M2-BE-001(冒烟全跑段),docs/04-api/02-Knowledge-Base-Contract-v0.1.md,PR#6 (9db2aa1) / CI 44734372182,10/10门禁正反例 + 5/5规则0违规 + 10/10 M1+M2跨进程冒烟 + CI npm缓存
-M3-BE-001,双路音频采集/重采样/腾讯云实时ASR与模拟回放后端,backend,3,P0,READY,Contract-03/M1-BE-001,docs/04-api/03-Realtime-Audio-ASR-Contract-v0.1.md,,OD-001已彻底关闭;待Wave 3规划合入与启动批准
-M3-FE-001,实时转写面板/双路音量条/设备选择与音频模拟入口,frontend,3,P0,READY,Contract-03/M1-FE-001,docs/04-api/03-Realtime-Audio-ASR-Contract-v0.1.md,,可按Contract 03与M3-BE-001并行;待Wave 3启动批准
-M3-QA-001,收紧M2冒烟护栏与M3实时音频/WS转写跨进程冒烟套件,qa,3,P0,READY,M3-BE-001(M3冒烟全跑段),docs/04-api/03-Realtime-Audio-ASR-Contract-v0.1.md,,M2去skip可先行;待Wave 3启动批准
+M3-BE-001,双路音频采集/重采样/腾讯云实时ASR与模拟回放后端,backend,3,P0,DONE,Contract-03/M1-BE-001,docs/04-api/03-Realtime-Audio-ASR-Contract-v0.1.md,PR#13 (2e2f589) / CI 44865933248,139/139 pytest + 14/14 E2E冒烟 + 本机Realtek WASAPI声卡真实枚举通过
+M3-FE-001,实时转写面板/双路音量条/设备选择与音频模拟入口,frontend,3,P0,DONE,Contract-03/M1-FE-001,docs/04-api/03-Realtime-Audio-ASR-Contract-v0.1.md,PR#12 (c7a2721) / CI 44865933248,61/61 Vitest + typecheck/build + 三栏实时转写与合规弹窗/模拟会议落地
+M3-QA-001,收紧M2冒烟护栏与M3实时音频/WS转写跨进程冒烟套件,qa,3,P0,DONE,M3-BE-001(M3冒烟全跑段),docs/04-api/03-Realtime-Audio-ASR-Contract-v0.1.md,PR#11 (7f12cef) / CI 44865933248,M2去skip强制校验 + 14/14 M1+M2+M3全链跨进程冒烟通过
 M4-EXP-001,语义分段器/RAG四块流式解释与追问引擎,backend,4,P0,BACKLOG,M2-BE-001/M3-BE-001,docs/01-prd/01-PRD-Meeting-Copilot-v1.0.md#5.4-5.8,,Wave 4 MVP核心
 M4-FE-001,解释卡片流/PRD出处抽屉/追问与置顶悬浮窗,frontend,4,P0,BACKLOG,M3-FE-001/M4-EXP-001,docs/01-prd/01-PRD-Meeting-Copilot-v1.0.md#5.5-5.11,,Wave 4 MVP核心
 M5-ENH-001,会后纪要导出/历史会议全文检索/术语表与热词,backend+frontend,5,P1,BACKLOG,M4-EXP-001/M4-FE-001,docs/01-prd/01-PRD-Meeting-Copilot-v1.0.md#5.7-5.10,,Wave 5 V1.0增强
