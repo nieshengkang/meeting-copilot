@@ -87,6 +87,18 @@ export interface AppStatusSnapshot {
   error: string | null;
 }
 
+export interface FloatingWindowState {
+  open: boolean;
+  opacity: number;
+  alwaysOnTop: boolean;
+}
+
+export interface FloatingWindowOptionsPatch {
+  open?: boolean;
+  opacity?: number;
+  alwaysOnTop?: boolean;
+}
+
 export interface CopilotBridgeApi {
   getBackendConnection(): Promise<BackendConnectionInfo>;
   getAppStatus(): Promise<AppStatusSnapshot>;
@@ -95,6 +107,11 @@ export interface CopilotBridgeApi {
   clearSecret(target: SecretClearTarget): Promise<SecretSyncResult>;
   restartBackend(): Promise<BackendConnectionInfo>;
   onBackendStatusChange(callback: (status: AppStatusSnapshot) => void): () => void;
+  toggleFloatingWindow?: () => Promise<FloatingWindowState>;
+  setFloatingWindowOptions?: (
+    opts: FloatingWindowOptionsPatch,
+  ) => Promise<FloatingWindowState>;
+  getFloatingWindowState?: () => Promise<FloatingWindowState>;
 }
 
 export const IPC_CHANNELS = {
@@ -105,4 +122,7 @@ export const IPC_CHANNELS = {
   CLEAR_SECRET: 'copilot:clear-secret',
   RESTART_BACKEND: 'copilot:restart-backend',
   BACKEND_STATUS_CHANGED: 'copilot:backend-status-changed',
+  TOGGLE_FLOATING_WINDOW: 'copilot:toggle-floating-window',
+  SET_FLOATING_WINDOW_OPTIONS: 'copilot:set-floating-window-options',
+  GET_FLOATING_WINDOW_STATE: 'copilot:get-floating-window-state',
 } as const;

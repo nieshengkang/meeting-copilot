@@ -54,6 +54,18 @@ export interface SecretSyncResult {
   syncError?: string;
 }
 
+export interface FloatingWindowState {
+  open: boolean;
+  opacity: number;
+  alwaysOnTop: boolean;
+}
+
+export interface FloatingWindowOptionsPatch {
+  open?: boolean;
+  opacity?: number;
+  alwaysOnTop?: boolean;
+}
+
 export interface CopilotBridgeApi {
   getBackendConnection(): Promise<BackendConnectionInfo>;
   getAppStatus(): Promise<AppStatusSnapshot>;
@@ -62,6 +74,11 @@ export interface CopilotBridgeApi {
   clearSecret(target: SecretClearTarget): Promise<SecretSyncResult>;
   restartBackend(): Promise<BackendConnectionInfo>;
   onBackendStatusChange(callback: (status: AppStatusSnapshot) => void): () => void;
+  toggleFloatingWindow?: () => Promise<FloatingWindowState>;
+  setFloatingWindowOptions?: (
+    opts: FloatingWindowOptionsPatch,
+  ) => Promise<FloatingWindowState>;
+  getFloatingWindowState?: () => Promise<FloatingWindowState>;
 }
 
 declare global {

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { FloatingOverlayView } from './components/meeting/FloatingOverlayView';
 import { Sidebar, type NavTab } from './components/Sidebar';
 import { TopStatusBar } from './components/TopStatusBar';
 import { KnowledgeBasePage } from './pages/KnowledgeBasePage';
@@ -9,12 +10,23 @@ import { getCopilotBridge } from './services/bridgeClient';
 import { useConnectionStore } from './stores/connectionStore';
 import { useSettingsStore } from './stores/settingsStore';
 
+export function isFloatingWindowRoute(search?: string): boolean {
+  const raw =
+    search !== undefined
+      ? search
+      : typeof window !== 'undefined'
+        ? window.location.search
+        : '';
+  return raw.includes('window=floating');
+}
+
 export function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('settings');
   const initialize = useConnectionStore((s) => s.initialize);
   const teardown = useConnectionStore((s) => s.teardown);
   const apiClient = useConnectionStore((s) => s.apiClient);
   const loadSettings = useSettingsStore((s) => s.loadSettings);
+  const isFloating = isFloatingWindowRoute();
 
   useEffect(() => {
     void initialize();
@@ -28,6 +40,10 @@ export function App() {
       void loadSettings(apiClient, getCopilotBridge()).catch(() => undefined);
     }
   }, [apiClient, loadSettings]);
+
+  if (isFloating) {
+    return <FloatingOverlayView />;
+  }
 
   return (
     <div className="flex h-full w-full overflow-hidden bg-slate-50 text-slate-900">

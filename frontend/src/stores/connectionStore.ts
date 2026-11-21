@@ -13,8 +13,13 @@ import type {
 } from '../types/bridge';
 import type {
   ControlAction,
+  WsAskDeltaPayload,
+  WsAskDonePayload,
   WsEnvelope,
   WsErrorPayload,
+  WsExplainDeltaPayload,
+  WsExplainDonePayload,
+  WsSegmentCreatedPayload,
   WsStatusPayload,
   WsTranscriptFinalPayload,
   WsTranscriptPartialPayload,
@@ -82,6 +87,26 @@ function summarizeIncoming(envelope: WsEnvelope): string {
     const p = envelope.payload as Partial<WsTranscriptFinalPayload>;
     return `转写定稿 [${String(p.channel ?? '')}] ${String(p.speaker_name ?? '')}: ${String(p.text ?? '').slice(0, 40)}`;
   }
+  if (envelope.type === 'segment.created') {
+    const p = envelope.payload as Partial<WsSegmentCreatedPayload>;
+    return `语义成段 #${String(p.seq_num ?? '')} (${String(p.segment_id ?? '')}): ${String(p.raw_text ?? '').slice(0, 32)}`;
+  }
+  if (envelope.type === 'explain.delta') {
+    const p = envelope.payload as Partial<WsExplainDeltaPayload>;
+    return `解释流式 [${String(p.section ?? '')}] (${String(p.segment_id ?? '')}): ${String(p.delta ?? '').slice(0, 32)}`;
+  }
+  if (envelope.type === 'explain.done') {
+    const p = envelope.payload as Partial<WsExplainDonePayload>;
+    return `解释定稿 (${String(p.segment_id ?? '')})`;
+  }
+  if (envelope.type === 'ask.delta') {
+    const p = envelope.payload as Partial<WsAskDeltaPayload>;
+    return `追问流式 (${String(p.ask_id ?? '')}): ${String(p.delta ?? '').slice(0, 32)}`;
+  }
+  if (envelope.type === 'ask.done') {
+    const p = envelope.payload as Partial<WsAskDonePayload>;
+    return `追问完成 (${String(p.ask_id ?? '')})`;
+  }
   if (envelope.type === 'pong') {
     return '心跳响应 (pong)';
   }
@@ -145,6 +170,21 @@ export const useConnectionStore = create<ConnectionStoreState>((set, get) => {
         },
         onTranscriptFinal: (payload) => {
           useMeetingStore.getState().handleTranscriptFinal(payload);
+        },
+        onSegmentCreated: (payload) => {
+          useMeetingStore.getState().handleSegmentCreated(payload);
+        },
+        onExplainDelta: (payload) => {
+          useMeetingStore.getState().handleExplainDelta(payload);
+        },
+        onExplainDone: (payload) => {
+          useMeetingStore.getState().handleExplainDone(payload);
+        },
+        onAskDelta: (payload) => {
+          useMeetingStore.getState().handleAskDelta(payload);
+        },
+        onAskDone: (payload) => {
+          useMeetingStore.getState().handleAskDone(payload);
         },
         onPong: (latencyMs) => {
           set({ heartbeatLatencyMs: latencyMs });

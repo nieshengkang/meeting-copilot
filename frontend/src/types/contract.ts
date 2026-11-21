@@ -23,7 +23,12 @@ export type ApiErrorCode =
   | 'SPEAKER_NOT_FOUND'
   | 'MEETING_ALREADY_ACTIVE'
   | 'AUDIO_DEVICE_UNAVAILABLE'
-  | 'UNSUPPORTED_AUDIO_FORMAT';
+  | 'UNSUPPORTED_AUDIO_FORMAT'
+  // Contract 04 (M4 Semantic Segment, RAG Explain, Ask & Overlay)
+  | 'SEGMENT_NOT_FOUND'
+  | 'ASK_NOT_FOUND'
+  | 'NO_UTTERANCE_TO_EXPLAIN'
+  | 'EXPLAIN_TIMEOUT';
 
 export interface ApiErrorDetail {
   code: ApiErrorCode | string;
@@ -548,4 +553,203 @@ export interface ReplayMeetingResponse {
   is_mock: boolean;
   frame_count: number;
   duration_ms: number;
+}
+
+// ============================================================================
+// Contract 04 — Semantic Segment, RAG Explain, Follow-up Ask & Overlay (M4)
+// ============================================================================
+
+export type ExplainSectionKey = 'talk' | 'logic' | 'relation' | 'questions';
+
+export type SegmentStatus = 'pending' | 'streaming' | 'done' | 'failed';
+
+export type ExplanationFeedback = -1 | 0 | 1;
+
+export type AskStatus = 'streaming' | 'done' | 'failed';
+
+export interface CitationItem {
+  citation_index: number;
+  chunk_id: string;
+  doc_id: string;
+  kb_id: string;
+  doc_name: string;
+  version: string;
+  heading_path: string;
+  snippet: string;
+  score: number;
+}
+
+export interface ExplanationSections {
+  talk: string;
+  logic: string;
+  relation: string;
+  questions: string;
+}
+
+export interface SegmentExplanation {
+  segment_id: string;
+  verbosity: ExplainVerbosity;
+  sections: ExplanationSections;
+  content_md: string;
+  citations: CitationItem[];
+  model: string;
+  provider: string;
+  is_mock: boolean;
+  used_fallback: boolean;
+  latency_ms: number;
+  feedback: ExplanationFeedback;
+  error_message?: string | null;
+}
+
+export interface MeetingSegment {
+  segment_id: string;
+  meeting_id: string;
+  seq_num: number;
+  speaker_id: string;
+  speaker_name: string;
+  speaker_color: string;
+  start_ms: number;
+  end_ms: number;
+  raw_text: string;
+  utterance_ids: string[];
+  is_merged: boolean;
+  status: SegmentStatus;
+  explanation: SegmentExplanation | null;
+}
+
+export interface MeetingSegmentsResponse {
+  meeting_id?: string;
+  items?: MeetingSegment[];
+  segments?: MeetingSegment[];
+}
+
+export interface ExplainNowRequest {
+  utterance_id?: string;
+  text?: string;
+}
+
+export interface ExplainNowResponse {
+  segment_id: string;
+  meeting_id: string;
+  is_merged: boolean;
+  status: SegmentStatus;
+}
+
+export interface RegenerateSegmentRequest {
+  verbosity?: ExplainVerbosity;
+}
+
+export interface RegenerateSegmentResponse {
+  segment_id: string;
+  status: SegmentStatus;
+}
+
+export interface SegmentFeedbackRequest {
+  feedback: ExplanationFeedback;
+}
+
+export interface SegmentFeedbackResponse {
+  segment_id: string;
+  feedback: ExplanationFeedback;
+}
+
+export interface AskMeetingQuestionRequest {
+  question: string;
+  selected_text?: string;
+  segment_id?: string;
+}
+
+export interface AskMeetingQuestionResponse {
+  ask_id: string;
+  meeting_id: string;
+  segment_id?: string | null;
+  selected_text?: string | null;
+  question: string;
+  status: AskStatus;
+  is_mock: boolean;
+}
+
+export interface MeetingQaItem {
+  ask_id: string;
+  meeting_id: string;
+  segment_id?: string | null;
+  selected_text?: string | null;
+  question: string;
+  answer_md: string;
+  citations: CitationItem[];
+  model?: string;
+  provider?: string;
+  is_mock: boolean;
+  status: AskStatus;
+  error_message?: string | null;
+  created_at?: string;
+}
+
+export interface MeetingQasResponse {
+  meeting_id?: string;
+  items?: MeetingQaItem[];
+  qas?: MeetingQaItem[];
+}
+
+// WebSocket Contract 04 §4 Payloads
+
+export interface WsSegmentCreatedPayload {
+  segment_id: string;
+  meeting_id: string;
+  seq_num: number;
+  speaker_id: string;
+  speaker_name: string;
+  speaker_color: string;
+  start_ms: number;
+  end_ms: number;
+  raw_text: string;
+  utterance_ids: string[];
+  is_merged: boolean;
+  status: SegmentStatus;
+}
+
+export interface WsExplainDeltaPayload {
+  segment_id: string;
+  meeting_id: string;
+  section: ExplainSectionKey;
+  delta: string;
+  is_mock?: boolean;
+}
+
+export interface WsExplainDonePayload {
+  segment_id: string;
+  meeting_id: string;
+  verbosity: ExplainVerbosity;
+  sections: ExplanationSections;
+  content_md: string;
+  citations: CitationItem[];
+  model: string;
+  provider: string;
+  is_mock: boolean;
+  used_fallback: boolean;
+  latency_ms: number;
+  feedback?: ExplanationFeedback;
+  error_message?: string | null;
+}
+
+export interface WsAskDeltaPayload {
+  ask_id: string;
+  meeting_id: string;
+  delta: string;
+  is_mock?: boolean;
+}
+
+export interface WsAskDonePayload {
+  ask_id: string;
+  meeting_id: string;
+  question: string;
+  selected_text?: string | null;
+  segment_id?: string | null;
+  answer_md: string;
+  citations: CitationItem[];
+  model: string;
+  provider: string;
+  is_mock: boolean;
+  status?: AskStatus;
+  error_message?: string | null;
 }
