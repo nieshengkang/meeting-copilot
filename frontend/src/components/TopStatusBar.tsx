@@ -1,57 +1,64 @@
-import { Activity, RefreshCw, Server, Wifi, WifiOff } from 'lucide-react';
-import { useConnectionStore } from '../stores/connectionStore';
+import { Check, FlaskConical, Monitor, Moon, Search, Sun } from 'lucide-react';
 import { useMeetingStore } from '../stores/meetingStore';
 import { isAnyMockActive, useSettingsStore } from '../stores/settingsStore';
-import { MockModeBadge } from './MockModeBadge';
+import { type ThemeMode, useThemeStore } from '../stores/themeStore';
+import type { NavTab } from './Sidebar';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  cn,
+} from './ui';
 
-const WS_STATE_META: Record<
-  string,
-  { label: string; colorClass: string }
-> = {
-  connected: { label: 'WS 已连接', colorClass: 'text-emerald-700 bg-emerald-50 border-emerald-200' },
-  connecting: { label: 'WS 连接中', colorClass: 'text-sky-700 bg-sky-50 border-sky-200' },
-  reconnecting: { label: 'WS 重连中', colorClass: 'text-amber-700 bg-amber-50 border-amber-200' },
-  auth_failed: { label: 'WS 鉴权失败 (4401)', colorClass: 'text-rose-700 bg-rose-50 border-rose-200' },
-  disconnected: { label: 'WS 未连接', colorClass: 'text-slate-600 bg-slate-100 border-slate-200' },
+export interface TopStatusBarProps {
+  activeTab?: NavTab;
+  onOpenCommandPalette?: () => void;
+  onSelectTab?: (tab: NavTab) => void;
+}
+
+const TAB_HEADER_META: Record<NavTab, { title: string; subtitle: string }> = {
+  meeting: {
+    title: '实时会议',
+    subtitle: '双声道实时转写、语境解释与随行追问',
+  },
+  knowledge: {
+    title: '知识库',
+    subtitle: '业务文档管理、术语词典与混合检索',
+  },
+  history: {
+    title: '历史纪要',
+    subtitle: '历史会议回溯、全文检索与纪要导出',
+  },
+  usage: {
+    title: '用量统计',
+    subtitle: '本机语音识别时长与模型消耗估算',
+  },
+  settings: {
+    title: '系统设置',
+    subtitle: '模型服务商、音频采集与外观偏好',
+  },
 };
 
-const BACKEND_STATE_META: Record<
-  string,
-  { label: string; dotClass: string; badgeClass: string }
-> = {
-  ready: {
-    label: '后端在线',
-    dotClass: 'bg-emerald-500',
-    badgeClass: 'border-emerald-200 bg-emerald-50 text-emerald-800',
-  },
-  starting: {
-    label: '后端启动中',
-    dotClass: 'bg-sky-500 animate-pulse',
-    badgeClass: 'border-sky-200 bg-sky-50 text-sky-800',
-  },
-  error: {
-    label: '后端异常',
-    dotClass: 'bg-rose-500',
-    badgeClass: 'border-rose-200 bg-rose-50 text-rose-800',
-  },
-  stopped: {
-    label: '后端未启动',
-    dotClass: 'bg-slate-400',
-    badgeClass: 'border-slate-200 bg-slate-100 text-slate-700',
-  },
-};
+const THEME_OPTIONS: ReadonlyArray<{
+  value: ThemeMode;
+  label: string;
+  icon: typeof Sun;
+}> = [
+  { value: 'light', label: '浅色模式', icon: Sun },
+  { value: 'dark', label: '暗黑模式', icon: Moon },
+  { value: 'system', label: '跟随系统', icon: Monitor },
+];
 
-export function TopStatusBar() {
-  const {
-    bridgeAvailable,
-    connection,
-    appStatus,
-    wsState,
-    serverStatus,
-    heartbeatLatencyMs,
-    restartBackend,
-    refreshConnection,
-  } = useConnectionStore();
+export function TopStatusBar({
+  activeTab = 'meeting',
+  onOpenCommandPalette,
+  onSelectTab,
+}: TopStatusBarProps) {
+  const theme = useThemeStore((s) => s.theme);
+  const setTheme = useThemeStore((s) => s.setTheme);
 
   const settings = useSettingsStore((s) => s.settings);
   const connectivityResults = useSettingsStore((s) => s.connectivityResults);
@@ -59,83 +66,98 @@ export function TopStatusBar() {
   const mockActive =
     isAnyMockActive(settings, connectivityResults) || meetingIsMock;
 
-  const backendState = connection?.state ?? appStatus?.backendState ?? 'stopped';
-  const backendMeta = BACKEND_STATE_META[backendState] ?? BACKEND_STATE_META.stopped;
-  const wsMeta = WS_STATE_META[wsState] ?? WS_STATE_META.disconnected;
-
-  const handleRestart = async () => {
-    try {
-      await restartBackend();
-    } catch {
-      await refreshConnection();
-    }
-  };
+  const meta = TAB_HEADER_META[activeTab] ?? TAB_HEADER_META.meeting;
+  const activeThemeOption =
+    THEME_OPTIONS.find((item) => item.value === theme) ?? THEME_OPTIONS[0];
+  const ActiveThemeIcon = activeThemeOption.icon;
 
   return (
-    <header className="flex h-14 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-5">
-      <div className="flex flex-wrap items-center gap-2.5">
-        <span
-          className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium ${backendMeta.badgeClass}`}
-          title={connection?.baseUrl ? `本地地址：${connection.baseUrl}` : undefined}
-        >
-          <span className={`h-2 w-2 rounded-full ${backendMeta.dotClass}`} />
-          <Server className="h-3.5 w-3.5" />
-          <span>{backendMeta.label}</span>
-          {connection?.version ? (
-            <span className="text-[11px] opacity-75">v{connection.version}</span>
-          ) : null}
-          {connection?.mode === 'external' ? (
-            <span className="rounded bg-white/70 px-1.5 py-0.2 text-[10px] font-semibold">
-              外部后端
-            </span>
-          ) : null}
+    <header
+      data-testid="top-status-bar"
+      className="flex h-[52px] shrink-0 items-center justify-between gap-4 border-b border-hairline bg-surface px-5"
+    >
+      {/* Left: Contextual module title & subtitle */}
+      <div className="flex min-w-0 items-baseline gap-2.5">
+        <h1 className="truncate text-[16px] font-semibold leading-6 text-ink-primary">
+          {meta.title}
+        </h1>
+        <span className="hidden truncate text-xs text-ink-muted xl:inline">
+          {meta.subtitle}
         </span>
-
-        <span
-          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${wsMeta.colorClass}`}
-        >
-          {wsState === 'connected' ? (
-            <Wifi className="h-3.5 w-3.5" />
-          ) : (
-            <WifiOff className="h-3.5 w-3.5" />
-          )}
-          <span>{wsMeta.label}</span>
-          {wsState === 'connected' && heartbeatLatencyMs !== null ? (
-            <span className="text-[11px] opacity-75">({heartbeatLatencyMs}ms)</span>
-          ) : null}
-        </span>
-
-        {serverStatus ? (
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-medium text-indigo-800">
-            <Activity className="h-3.5 w-3.5" />
-            <span>会议状态：{serverStatus.state}</span>
-          </span>
-        ) : null}
       </div>
 
-      <div className="flex items-center gap-2.5">
-        {mockActive ? (
-          <MockModeBadge compact />
-        ) : (
-          <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-800">
-            真实配置模式
+      {/* Center: Command palette search trigger */}
+      <div className="flex flex-1 justify-center px-2">
+        <button
+          type="button"
+          data-testid="command-palette-trigger"
+          onClick={onOpenCommandPalette}
+          className="flex h-8 w-full max-w-[360px] items-center justify-between gap-3 rounded-lg border border-hairline bg-subtle/75 px-3 text-xs text-ink-muted transition-colors hover:border-border-soft hover:bg-subtle hover:text-ink-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <Search className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">搜索页面、功能或快捷操作...</span>
           </span>
-        )}
+          <kbd className="shrink-0 rounded border border-border-soft bg-surface px-1.5 py-0.5 font-sans text-[10px] font-medium text-ink-secondary shadow-soft">
+            Ctrl K
+          </kbd>
+        </button>
+      </div>
 
-        {!bridgeAvailable ? (
-          <span className="rounded-md border border-slate-200 bg-slate-100 px-2.5 py-1 text-xs text-slate-600">
-            浏览器预览模式（无 Electron Bridge）
-          </span>
-        ) : backendState === 'error' || backendState === 'stopped' ? (
+      {/* Right: Subtle demo badge (only when Mock active) & Theme switcher */}
+      <div className="flex shrink-0 items-center gap-2">
+        {mockActive ? (
           <button
             type="button"
-            onClick={() => void handleRestart()}
-            className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            data-testid="top-mock-badge"
+            onClick={() => onSelectTab?.('settings')}
+            title="当前包含演示（模拟）模型配置，点击前往系统设置切换为真实云端模型"
+            className="inline-flex h-7 items-center gap-1.5 rounded-full border border-status-warning/30 bg-status-warning/10 px-2.5 text-xs font-medium text-amber-800 transition-colors hover:bg-status-warning/15 dark:text-amber-200"
           >
-            <RefreshCw className="h-3.5 w-3.5" />
-            <span>重启后端</span>
+            <FlaskConical className="h-3.5 w-3.5 text-status-warning" />
+            <span>演示模式</span>
           </button>
         ) : null}
+
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              data-testid="theme-switcher-trigger"
+              aria-label={`切换主题（当前：${activeThemeOption.label}）`}
+              title={`主题：${activeThemeOption.label}`}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-surface px-2.5 text-xs font-medium text-ink-secondary shadow-soft transition-colors hover:bg-subtle hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
+            >
+              <ActiveThemeIcon className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{activeThemeOption.label}</span>
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-40">
+            <DropdownMenuLabel>外观主题</DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            {THEME_OPTIONS.map((opt) => {
+              const Icon = opt.icon;
+              const selected = theme === opt.value;
+              return (
+                <DropdownMenuItem
+                  key={opt.value}
+                  data-testid={`theme-option-${opt.value}`}
+                  onSelect={() => setTheme(opt.value)}
+                  className={cn(
+                    'justify-between text-xs',
+                    selected && 'bg-brand-soft/70 font-medium text-brand dark:text-brand-hover',
+                  )}
+                >
+                  <span className="flex items-center gap-2">
+                    <Icon className="h-3.5 w-3.5" />
+                    <span>{opt.label}</span>
+                  </span>
+                  {selected ? <Check className="h-3.5 w-3.5 text-brand dark:text-brand-hover" /> : null}
+                </DropdownMenuItem>
+              );
+            })}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </header>
   );

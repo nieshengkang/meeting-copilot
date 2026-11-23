@@ -1,0 +1,499 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../src/App';
+import { BottomStatusBar } from '../src/components/BottomStatusBar';
+import {
+  Badge,
+  Button,
+  EmptyState,
+  Input,
+  Switch,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from '../src/components/ui';
+import { LocalCoreApiClient } from '../src/services/apiClient';
+import { useConnectionStore } from '../src/stores/connectionStore';
+import { useKbStore } from '../src/stores/kbStore';
+import { useMeetingStore } from '../src/stores/meetingStore';
+import { useSettingsStore } from '../src/stores/settingsStore';
+import { UI_PREF_KEYS, useThemeStore } from '../src/stores/themeStore';
+import type { CopilotBridgeApi } from '../src/types/bridge';
+import { DEFAULT_APP_SETTINGS } from '../src/types/contract';
+
+function jsonRes(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+function mockMatchMedia(prefersDark: boolean) {
+  let dark = prefersDark;
+  const listeners = new Set<(e: MediaQueryListEvent) => void>();
+  const mql = {
+    get matches() {
+      return dark;
+    },
+    media: '(prefers-color-scheme: dark)',
+    onchange: null,
+    addEventListener: vi.fn((_event: string, cb: (e: MediaQueryListEvent) => void) => {
+      listeners.add(cb);
+    }),
+    removeEventListener: vi.fn((_event: string, cb: (e: MediaQueryListEvent) => void) => {
+      listeners.delete(cb);
+    }),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  };
+
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    configurable: true,
+    value: vi.fn(() => mql),
+  });
+
+  return {
+    setPrefersDark(next: boolean) {
+      dark = next;
+      const evt = { matches: next, media: mql.media } as MediaQueryListEvent;
+      listeners.forEach((cb) => cb(evt));
+    },
+  };
+}
+
+describe('M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Palette & Onboarding', () => {
+  const originalBridge = window.copilotBridge;
+  const originalMatchMedia = window.matchMedia;
+
+  beforeEach(() => {
+    localStorage.clear();
+    document.documentElement.classList.remove('dark');
+    delete document.documentElement.dataset.theme;
+
+    useThemeStore.getState().reset();
+    useSettingsStore.getState().reset();
+    useMeetingStore.getState().reset();
+    useKbStore.getState().reset();
+    useConnectionStore.setState({
+      bridgeAvailable: false,
+      connection: null,
+      appStatus: null,
+      wsState: 'disconnected',
+      serverStatus: null,
+      heartbeatLatencyMs: null,
+      lastWsError: null,
+      apiClient: null,
+      wsClient: null,
+      unsubscribeBridge: null,
+    });
+  });
+
+  afterEach(() => {
+    window.copilotBridge = originalBridge;
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      configurable: true,
+      value: originalMatchMedia,
+    });
+  });
+
+  it('lands on meeting tab by default, removes dev/milestone badges, and collapses/expands sidebar with persistence', () => {
+    render(<App />);
+
+    // Default active tab is 'meeting'
+    const meetingNav = screen.getByTestId('nav-item-meeting');
+    expect(meetingNav).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByTestId('top-status-bar')).toHaveTextContent('实时会议');
+
+    // Zero developer/milestone badges in Sidebar or TopStatusBar
+    const sidebar = screen.getByTestId('app-sidebar');
+    expect(sidebar).not.toHaveTextContent('V1');
+    expect(sidebar).not.toHaveTextContent('M5');
+    expect(sidebar).not.toHaveTextContent('里程碑');
+    expect(sidebar).not.toHaveTextContent('127.0.0.1');
+
+    const topBar = screen.getByTestId('top-status-bar');
+    expect(topBar).not.toHaveTextContent('WS 已连接');
+    expect(topBar).not.toHaveTextContent('会议状态：');
+
+    // Toggle sidebar collapse <-> expand
+    expect(sidebar).toHaveAttribute('data-collapsed', 'false');
+    expect(sidebar.className).toContain('w-[208px]');
+
+    fireEvent.click(screen.getByTestId('sidebar-collapse-toggle'));
+    expect(sidebar).toHaveAttribute('data-collapsed', 'true');
+    expect(sidebar.className).toContain('w-[64px]');
+    expect(localStorage.getItem(UI_PREF_KEYS.sidebarCollapsed)).toBe('1');
+
+    fireEvent.click(screen.getByTestId('sidebar-collapse-toggle'));
+    expect(sidebar).toHaveAttribute('data-collapsed', 'false');
+    expect(localStorage.getItem(UI_PREF_KEYS.sidebarCollapsed)).toBe('0');
+  });
+
+  it('switches light -> dark -> system theme and synchronizes .dark class on documentElement', async () => {
+    const mediaCtrl = mockMatchMedia(true);
+
+    render(<App />);
+
+    // Default theme is light
+    expect(useThemeStore.getState().theme).toBe('light');
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
+
+    // Switch to dark via TopStatusBar theme dropdown (Radix opens on pointerDown / Enter)
+    const themeTrigger = screen.getByTestId('theme-switcher-trigger');
+    fireEvent.keyDown(themeTrigger, { key: 'Enter' });
+
+    const darkOption = await screen.findByTestId('theme-option-dark');
+    fireEvent.click(darkOption);
+
+    await waitFor(() => {
+      expect(useThemeStore.getState().theme).toBe('dark');
+      expect(useThemeStore.getState().resolvedTheme).toBe('dark');
+      expect(document.documentElement.classList.contains('dark')).toBe(true);
+      expect(localStorage.getItem(UI_PREF_KEYS.theme)).toBe('dark');
+    });
+
+    // Switch to system (OS prefers dark => stays dark, then OS flips to light => removes .dark)
+    act(() => {
+      useThemeStore.getState().setTheme('system');
+    });
+    expect(useThemeStore.getState().resolvedTheme).toBe('dark');
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+
+    act(() => {
+      mediaCtrl.setPrefersDark(false);
+    });
+    await waitFor(() => {
+      expect(useThemeStore.getState().resolvedTheme).toBe('light');
+      expect(document.documentElement.classList.contains('dark')).toBe(false);
+    });
+
+    // Switch back to light explicitly
+    act(() => {
+      useThemeStore.getState().setTheme('light');
+    });
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
+  });
+
+  it('shows engine readiness in BottomStatusBar, opens diagnostic Popover with WS/latency/restart, and surfaces honest mock badge', async () => {
+    const restartSpy = vi.fn(async () => undefined);
+    const onSelectTabSpy = vi.fn();
+
+    useConnectionStore.setState({
+      bridgeAvailable: true,
+      connection: {
+        baseUrl: 'http://127.0.0.1:54321',
+        wsUrl: 'ws://127.0.0.1:54321/api/v1/ws',
+        token: 't'.repeat(64),
+        mode: 'managed',
+        state: 'ready',
+        version: '0.1.0',
+        error: null,
+      },
+      wsState: 'connected',
+      heartbeatLatencyMs: 14,
+      restartBackend: restartSpy,
+    });
+
+    render(<BottomStatusBar onSelectTab={onSelectTabSpy} />);
+
+    // Friendly status label + encryption note + honest demo badge
+    expect(screen.getByTestId('engine-diagnostic-trigger')).toHaveTextContent(
+      '本地引擎就绪',
+    );
+    expect(screen.getByTestId('bottom-status-bar')).toHaveTextContent(
+      '本机加密保护',
+    );
+    expect(screen.getByTestId('bottom-model-summary')).toHaveTextContent(
+      '语音识别：演示识别',
+    );
+
+    const mockBadge = screen.getByTestId('bottom-mock-badge');
+    expect(mockBadge).toHaveTextContent('演示模式');
+    fireEvent.click(mockBadge);
+    expect(onSelectTabSpy).toHaveBeenCalledWith('settings');
+
+    // Open diagnostic Popover
+    fireEvent.click(screen.getByTestId('engine-diagnostic-trigger'));
+    const popover = await screen.findByTestId('engine-diagnostic-popover');
+    expect(popover).toHaveTextContent('系统健康与连接诊断');
+    expect(popover).toHaveTextContent('http://127.0.0.1:54321');
+    expect(popover).toHaveTextContent('v0.1.0');
+    expect(popover).toHaveTextContent('已连接');
+    expect(popover).toHaveTextContent('14 ms');
+    expect(popover).toHaveTextContent('本地托管');
+
+    // Trigger 1-click engine restart
+    fireEvent.click(screen.getByTestId('diagnostic-restart-btn'));
+    await waitFor(() => {
+      expect(restartSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('opens Command Palette on Ctrl+K, navigates to settings and usage, and switches theme', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/v1/usage/summary')) {
+        return jsonRes({
+          meeting: null,
+          total: {
+            meeting_count: 2,
+            asr_duration_s: 90,
+            llm_input_tokens: 1200,
+            llm_output_tokens: 400,
+            embedding_tokens: 300,
+            estimated_cost_cny: 0,
+            has_mock_usage: true,
+          },
+        });
+      }
+      if (url.endsWith('/api/v1/audio/devices')) {
+        return jsonRes({ outputs: [], inputs: [], backend: 'mock', is_mock: true });
+      }
+      return jsonRes(DEFAULT_APP_SETTINGS);
+    });
+
+    const apiClient = new LocalCoreApiClient({
+      baseUrl: 'http://127.0.0.1:54321',
+      token: 't'.repeat(64),
+      fetchFn: fetchMock,
+    });
+    useConnectionStore.setState({ apiClient });
+    // Dismiss onboarding so command palette test focuses on palette flows
+    useThemeStore.getState().setOnboardingDismissed(true);
+
+    render(<App />);
+
+    // Open via Ctrl+K keyboard shortcut
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    expect(
+      await screen.findByTestId('command-palette-dialog'),
+    ).toBeInTheDocument();
+
+    // Switch theme to dark via Command Palette
+    fireEvent.click(screen.getByTestId('cmd-theme-dark'));
+    await waitFor(() => {
+      expect(document.documentElement.classList.contains('dark')).toBe(true);
+    });
+    expect(
+      screen.queryByTestId('command-palette-dialog'),
+    ).not.toBeInTheDocument();
+
+    // Open via TopStatusBar search trigger and navigate to settings
+    fireEvent.click(screen.getByTestId('command-palette-trigger'));
+    expect(
+      await screen.findByTestId('command-palette-dialog'),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('cmd-nav-settings'));
+    await waitFor(() => {
+      expect(screen.getByTestId('nav-item-settings')).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
+      expect(screen.getByTestId('top-status-bar')).toHaveTextContent('系统设置');
+    });
+
+    // Navigate to Usage tab via Sidebar and verify UsageOverviewPage loads data
+    fireEvent.click(screen.getByTestId('nav-item-usage'));
+    expect(
+      await screen.findByTestId('usage-overview-page'),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByTestId('usage-overview-total-cost'),
+    ).toHaveTextContent('¥0.00（演示模式）');
+  });
+
+  it('shows first-run OnboardingModal when all providers are default mock after settings load, and dismisses cleanly', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/settings')) {
+        return jsonRes(DEFAULT_APP_SETTINGS);
+      }
+      if (url.endsWith('/api/v1/audio/devices')) {
+        return jsonRes({ outputs: [], inputs: [], backend: 'mock', is_mock: true });
+      }
+      if (url.includes('/api/v1/usage/summary')) {
+        return jsonRes({
+          meeting: null,
+          total: {
+            meeting_count: 0,
+            asr_duration_s: 0,
+            llm_input_tokens: 0,
+            llm_output_tokens: 0,
+            embedding_tokens: 0,
+            estimated_cost_cny: 0,
+            has_mock_usage: false,
+          },
+        });
+      }
+      return jsonRes({ items: [], active_embedding: { provider: 'mock', model: 'mock-embed', is_mock: true } });
+    });
+
+    const apiClient = new LocalCoreApiClient({
+      baseUrl: 'http://127.0.0.1:54321',
+      token: 't'.repeat(64),
+      fetchFn: fetchMock,
+    });
+
+    const mockBridge: CopilotBridgeApi = {
+      getBackendConnection: vi.fn(async () => ({
+        baseUrl: 'http://127.0.0.1:54321',
+        wsUrl: 'ws://127.0.0.1:54321/api/v1/ws',
+        token: 't'.repeat(64),
+        mode: 'managed' as const,
+        state: 'ready' as const,
+        version: '0.1.0',
+        error: null,
+      })),
+      getAppStatus: vi.fn(async () => ({
+        backendReady: true,
+        backendState: 'ready' as const,
+        mode: 'managed' as const,
+        version: '0.1.0',
+        dataDir: 'C:\\mock',
+        encryptionAvailable: true,
+        lastSecretSyncAt: null,
+        lastSecretSyncError: null,
+        error: null,
+      })),
+      getSecretStatus: vi.fn(async () => ({
+        encryptionAvailable: true,
+        asrConfigured: false,
+        llmKeyProfileIds: [],
+        embeddingConfigured: false,
+      })),
+      saveSecrets: vi.fn(),
+      clearSecret: vi.fn(),
+      restartBackend: vi.fn(),
+      onBackendStatusChange: vi.fn(() => () => undefined),
+    };
+    window.copilotBridge = mockBridge;
+
+    // Pre-wire apiClient and simulate loadSettings completing with all-mock settings
+    useConnectionStore.setState({ apiClient, initialize: vi.fn(async () => undefined) });
+
+    render(<App />);
+
+    // Onboarding modal appears after loadSettings completes
+    const modal = await screen.findByTestId('onboarding-modal');
+    expect(modal).toHaveTextContent('欢迎使用 Meeting Copilot');
+    expect(modal).toHaveTextContent('立即配置云端模型（如阿里云百炼）');
+    expect(modal).toHaveTextContent('先用演示模式体验');
+
+    // Clicking "立即配置云端模型" navigates to settings and persists dismissal
+    fireEvent.click(screen.getByTestId('onboarding-configure-btn'));
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('onboarding-modal')).not.toBeInTheDocument();
+      expect(screen.getByTestId('nav-item-settings')).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
+      expect(useThemeStore.getState().onboardingDismissed).toBe(true);
+      expect(localStorage.getItem(UI_PREF_KEYS.onboardingDismissed)).toBe('1');
+    });
+  });
+
+  it('allows choosing demo mode in OnboardingModal to stay on meeting page without navigating away', async () => {
+    useSettingsStore.setState({
+      settings: DEFAULT_APP_SETTINGS,
+      hasLoadedSettings: true,
+    });
+    useConnectionStore.setState({ initialize: vi.fn(async () => undefined) });
+
+    render(<App />);
+
+    const modal = await screen.findByTestId('onboarding-modal');
+    expect(modal).toBeInTheDocument();
+
+    // Uncheck "下次不再提示" -> dismissing only closes for current session
+    fireEvent.click(screen.getByTestId('onboarding-dont-show-checkbox'));
+    fireEvent.click(screen.getByTestId('onboarding-demo-btn'));
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('onboarding-modal')).not.toBeInTheDocument();
+      expect(screen.getByTestId('nav-item-meeting')).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
+      expect(useThemeStore.getState().onboardingDismissed).toBe(false);
+    });
+  });
+
+  it('does not show OnboardingModal when a real cloud provider is already configured, and supports Ctrl+Shift+M floating shortcut', async () => {
+    const toggleFloatingSpy = vi.fn(async () => ({
+      open: true,
+      opacity: 0.92,
+      alwaysOnTop: true,
+    }));
+    window.copilotBridge = {
+      getBackendConnection: vi.fn(),
+      getAppStatus: vi.fn(),
+      getSecretStatus: vi.fn(),
+      saveSecrets: vi.fn(),
+      clearSecret: vi.fn(),
+      restartBackend: vi.fn(),
+      onBackendStatusChange: vi.fn(() => () => undefined),
+      toggleFloatingWindow: toggleFloatingSpy,
+    };
+
+    useSettingsStore.setState({
+      settings: {
+        ...DEFAULT_APP_SETTINGS,
+        asr: { ...DEFAULT_APP_SETTINGS.asr, provider: 'dashscope' },
+      },
+      hasLoadedSettings: true,
+    });
+    useConnectionStore.setState({ initialize: vi.fn(async () => undefined) });
+
+    render(<App />);
+
+    expect(screen.queryByTestId('onboarding-modal')).not.toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'M', ctrlKey: true, shiftKey: true });
+    await waitFor(() => {
+      expect(toggleFloatingSpy).toHaveBeenCalledTimes(1);
+    });
+
+    // Switch away from meeting tab -> App-level global Ctrl+Shift+M handler still fires once
+    fireEvent.click(screen.getByTestId('nav-item-usage'));
+    fireEvent.keyDown(window, { key: 'M', ctrlKey: true, shiftKey: true });
+    await waitFor(() => {
+      expect(toggleFloatingSpy).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('renders reusable Phase 1 UI primitives (Button, Input, Badge, Switch, Tabs, EmptyState)', () => {
+    const onCheckedChange = vi.fn();
+    render(
+      <div>
+        <Button variant="primary">主操作</Button>
+        <Input placeholder="输入关键字" />
+        <Badge variant="brand">企业版</Badge>
+        <Switch aria-label="自动保存" onCheckedChange={onCheckedChange} />
+        <Tabs defaultValue="tab1">
+          <TabsList>
+            <TabsTrigger value="tab1">概览</TabsTrigger>
+            <TabsTrigger value="tab2">明细</TabsTrigger>
+          </TabsList>
+          <TabsContent value="tab1">概览内容</TabsContent>
+          <TabsContent value="tab2">明细内容</TabsContent>
+        </Tabs>
+        <EmptyState title="暂无数据" description="请先导入文档" />
+      </div>,
+    );
+
+    expect(screen.getByRole('button', { name: '主操作' })).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('输入关键字')).toBeInTheDocument();
+    expect(screen.getByText('企业版')).toBeInTheDocument();
+    expect(screen.getByText('概览内容')).toBeInTheDocument();
+    expect(screen.getByText('暂无数据')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('switch', { name: '自动保存' }));
+    expect(onCheckedChange).toHaveBeenCalledWith(true);
+  });
+});
