@@ -149,13 +149,20 @@ describe('KnowledgeBasePage — workspace, conflict modal, preview highlight & s
       screen.getAllByText('模拟模式（非真实云端 Embedding）').length,
     ).toBeGreaterThan(0);
 
-    // Default KB has lock icon instead of delete button; custom KB has delete button
-    const defaultKbItem = screen.getByTestId('kb-item-default');
-    expect(within(defaultKbItem).getByLabelText('默认知识库不可删除')).toBeInTheDocument();
-    expect(within(defaultKbItem).queryByLabelText('删除 默认知识库')).not.toBeInTheDocument();
+    // Default KB dropdown protects default KB from deletion; custom KB dropdown exposes delete
+    const defaultMenuTrigger = screen.getByTestId('kb-menu-trigger-default');
+    fireEvent.keyDown(defaultMenuTrigger, { key: 'Enter' });
+    const protectedItem = await screen.findByLabelText('默认知识库不可删除');
+    expect(protectedItem).toBeInTheDocument();
+    expect(protectedItem).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.queryByLabelText('删除 默认知识库')).not.toBeInTheDocument();
+    fireEvent.keyDown(protectedItem, { key: 'Escape' });
 
-    const customKbItem = screen.getByTestId('kb-item-kb_points');
-    expect(within(customKbItem).getByLabelText('删除 积分项目')).toBeInTheDocument();
+    const customMenuTrigger = screen.getByTestId('kb-menu-trigger-kb_points');
+    fireEvent.keyDown(customMenuTrigger, { key: 'Enter' });
+    const deleteCustomItem = await screen.findByLabelText('删除 积分项目');
+    expect(deleteCustomItem).toBeInTheDocument();
+    fireEvent.keyDown(deleteCustomItem, { key: 'Escape' });
 
     // needs_reindex banner shown -> click one-click reindex -> banner disappears
     const banner = screen.getByTestId('kb-needs-reindex-banner');
@@ -389,9 +396,10 @@ describe('KnowledgeBasePage — workspace, conflict modal, preview highlight & s
       expect(reparseDocSpy).toHaveBeenCalledWith('doc_points_v2');
     });
 
-    // Delete document via inline confirm
+    // Delete document via Radix Dialog confirmation
     fireEvent.click(within(docRow).getByRole('button', { name: /删除/ }));
-    fireEvent.click(within(docRow).getByRole('button', { name: '确认删除' }));
+    const deleteDocDialog = await screen.findByTestId('delete-doc-dialog');
+    fireEvent.click(within(deleteDocDialog).getByRole('button', { name: '确认删除' }));
     await waitFor(() => {
       expect(deleteDocSpy).toHaveBeenCalledWith('doc_points_v2');
       expect(screen.queryByTestId('doc-row-doc_points_v2')).not.toBeInTheDocument();

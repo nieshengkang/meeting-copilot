@@ -25,6 +25,9 @@ describe('HistoryPage & Post-Meeting Summary Modal (M5 AC-2 & AC-3)', () => {
     const revokeObjectURLMock = vi.fn();
     URL.createObjectURL = createObjectURLMock;
     URL.revokeObjectURL = revokeObjectURLMock;
+    const anchorClickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined);
 
     const listMeetingsSpy = vi.fn(async () => ({
       items: [
@@ -209,7 +212,7 @@ describe('HistoryPage & Post-Meeting Summary Modal (M5 AC-2 & AC-3)', () => {
     expect(screen.getByTestId('summary-map-reduce-badge')).toHaveTextContent('Map-Reduce');
     expect(screen.getByTestId('mock-mode-badge')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByTestId('history-edit-summary-btn'));
+    fireEvent.click(screen.getByTestId('edit-summary-btn'));
     const editor = screen.getByTestId('history-summary-editor');
     fireEvent.change(editor, {
       target: { value: '# 会议纪要：会员积分V3评审\n\n## 1. 会议信息\n- 已人工修订' },
@@ -228,13 +231,15 @@ describe('HistoryPage & Post-Meeting Summary Modal (M5 AC-2 & AC-3)', () => {
     });
     expect(createObjectURLMock).toHaveBeenCalledTimes(1);
 
-    // 5. Delete second meeting with secondary confirmation
-    fireEvent.click(screen.getByTestId('delete-meeting-btn-mtg_2'));
-    fireEvent.click(screen.getByTestId('confirm-delete-meeting-btn-mtg_2'));
+    // 5. Clear embedded search to return to meeting list, then delete second meeting with Radix Dialog confirmation
+    fireEvent.click(screen.getByTestId('history-clear-search-btn'));
+    fireEvent.click(await screen.findByTestId('delete-meeting-btn-mtg_2'));
+    fireEvent.click(await screen.findByTestId('confirm-delete-meeting-btn-mtg_2'));
     await waitFor(() => {
       expect(deleteMeetingSpy).toHaveBeenCalledWith('mtg_2');
     });
     expect(screen.queryByTestId('history-meeting-item-mtg_2')).not.toBeInTheDocument();
+    anchorClickSpy.mockRestore();
   });
 
   it('opens post-meeting summary modal on Stop in MeetingPage, generates summary, and navigates to History Summary tab', async () => {

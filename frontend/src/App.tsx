@@ -137,6 +137,13 @@ export function App() {
     );
   }
 
+  const handleSelectTab = useCallback((tab: NavTab) => {
+    if (tab !== 'history') {
+      setHistoryTarget(null);
+    }
+    setActiveTab(tab);
+  }, []);
+
   const dismissOnboarding = (persist: boolean) => {
     if (persist) {
       setOnboardingDismissed(true);
@@ -147,13 +154,13 @@ export function App() {
   return (
     <TooltipProvider delayDuration={200}>
       <div className="flex h-full w-full overflow-hidden bg-canvas text-ink-primary">
-        <Sidebar activeTab={activeTab} onSelectTab={setActiveTab} />
+        <Sidebar activeTab={activeTab} onSelectTab={handleSelectTab} />
 
         <div className="flex min-w-0 flex-1 flex-col">
           <TopStatusBar
             activeTab={activeTab}
             onOpenCommandPalette={() => setCommandPaletteOpen(true)}
-            onSelectTab={setActiveTab}
+            onSelectTab={handleSelectTab}
           />
 
           <main className="flex-1 overflow-y-auto bg-canvas">
@@ -171,27 +178,27 @@ export function App() {
             {activeTab === 'history' ? (
               <HistoryPage
                 initialMeetingId={historyTarget?.meetingId ?? null}
-                initialTab={historyTarget?.tab ?? 'transcript'}
+                initialTab={historyTarget?.tab ?? 'summary'}
               />
             ) : null}
 
             {activeTab === 'usage' ? (
               <UsageOverviewPage
-                onNavigateToSettings={() => setActiveTab('settings')}
+                onNavigateToSettings={() => handleSelectTab('settings')}
               />
             ) : null}
 
             {activeTab === 'settings' ? <SettingsPage /> : null}
           </main>
 
-          <BottomStatusBar onSelectTab={setActiveTab} />
+          <BottomStatusBar onSelectTab={handleSelectTab} />
         </div>
       </div>
 
       <CommandPalette
         open={commandPaletteOpen}
         onOpenChange={setCommandPaletteOpen}
-        onSelectTab={setActiveTab}
+        onSelectTab={handleSelectTab}
         onToggleFloatingWindow={handleToggleFloatingWindow}
       />
 
