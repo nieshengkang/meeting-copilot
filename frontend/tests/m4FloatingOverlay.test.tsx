@@ -26,14 +26,19 @@ describe('FloatingOverlayView & M4 Milestone Sidebar (AC-5 & AC-6)', () => {
     window.copilotBridge = originalBridge;
   });
 
-  it('recognizes ?window=floating route query parameter strictly and renders M5 V1.0 milestone in Sidebar', () => {
+  it('recognizes ?window=floating route query parameter strictly and renders clean enterprise Sidebar without dev milestone tags', () => {
     expect(isFloatingWindowRoute('?window=floating')).toBe(true);
     expect(isFloatingWindowRoute('?tab=meeting&window=floating')).toBe(true);
     expect(isFloatingWindowRoute('?next=window=floating')).toBe(false);
     expect(isFloatingWindowRoute('')).toBe(false);
 
     render(<Sidebar activeTab="meeting" onSelectTab={() => undefined} />);
-    expect(screen.getByText('里程碑：M5 V1.0')).toBeInTheDocument();
+    expect(screen.getByTestId('nav-item-meeting')).toHaveTextContent('实时会议');
+    expect(screen.getByTestId('nav-item-knowledge')).toHaveTextContent('知识库');
+    expect(screen.getByTestId('nav-item-history')).toHaveTextContent('历史纪要');
+    expect(screen.getByTestId('nav-item-usage')).toHaveTextContent('用量统计');
+    expect(screen.getByTestId('nav-item-settings')).toHaveTextContent('系统设置');
+    expect(screen.queryByText(/里程碑/)).not.toBeInTheDocument();
   });
 
   it('defaults to explain_only mode, toggles transcript_and_explain, adjusts opacity via copilotBridge, switches verbosity and returns to main window', async () => {
