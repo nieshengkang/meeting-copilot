@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   FlaskConical,
   Lock,
   RefreshCw,
@@ -111,6 +112,15 @@ export function BottomStatusBar({ onSelectTab }: BottomStatusBarProps) {
   const diagnosticError =
     connection?.error ?? appStatus?.error ?? lastWsError?.message ?? null;
 
+  const encryptionUnavailable = appStatus?.encryptionAvailable === false;
+
+  const handleRefreshConnection = () => {
+    void refreshConnection().catch((err: unknown) => {
+      const message = err instanceof Error ? err.message : '刷新连接状态失败';
+      toast.error(`刷新状态失败：${message}`);
+    });
+  };
+
   const handleRestart = async () => {
     setRestarting(true);
     try {
@@ -214,7 +224,7 @@ export function BottomStatusBar({ onSelectTab }: BottomStatusBarProps) {
               <Button
                 variant="ghost"
                 size="xs"
-                onClick={() => void refreshConnection()}
+                onClick={handleRefreshConnection}
                 disabled={!bridgeAvailable || restarting}
               >
                 刷新状态
@@ -249,13 +259,25 @@ export function BottomStatusBar({ onSelectTab }: BottomStatusBarProps) {
 
       {/* Right: Encryption indicator & honest demo-mode shortcut */}
       <div className="flex shrink-0 items-center gap-3">
-        <span
-          className="inline-flex items-center gap-1 text-ink-muted"
-          title="密钥由本机系统加密保护，不上传、不明文保存"
-        >
-          <Lock className="h-3 w-3 text-status-success" />
-          <span>本机加密保护</span>
-        </span>
+        {encryptionUnavailable ? (
+          <span
+            data-testid="bottom-encryption-status"
+            className="inline-flex items-center gap-1 font-medium text-amber-700 dark:text-amber-300"
+            title="当前本机系统加密服务不可用，请检查操作系统安全存储状态"
+          >
+            <AlertTriangle className="h-3 w-3 text-status-warning" />
+            <span>系统加密不可用</span>
+          </span>
+        ) : (
+          <span
+            data-testid="bottom-encryption-status"
+            className="inline-flex items-center gap-1 text-ink-muted"
+            title="密钥由本机系统加密保护，不上传、不明文保存"
+          >
+            <Lock className="h-3 w-3 text-status-success" />
+            <span>本机加密保护</span>
+          </span>
+        )}
 
         {mockActive ? (
           <button

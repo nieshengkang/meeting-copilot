@@ -11,6 +11,7 @@ import {
   Settings,
   ShieldCheck,
 } from 'lucide-react';
+import { ApiClientError } from '../services/apiClient';
 import { useConnectionStore } from '../stores/connectionStore';
 import { formatDurationMs, useMeetingStore } from '../stores/meetingStore';
 import type { UsageSummaryResponse } from '../types/contract';
@@ -18,6 +19,16 @@ import { Badge, Button, EmptyState, cn } from '../components/ui';
 
 export interface UsageOverviewPageProps {
   onNavigateToSettings?: () => void;
+}
+
+function isValidUsageSummary(val: unknown): val is UsageSummaryResponse {
+  return Boolean(
+    val &&
+      typeof val === 'object' &&
+      'total' in val &&
+      (val as UsageSummaryResponse).total &&
+      typeof (val as UsageSummaryResponse).total === 'object',
+  );
 }
 
 function formatCostLabel(costCny: number, hasMock: boolean): string {
@@ -38,15 +49,37 @@ export function UsageOverviewPage({
   const [error, setError] = useState<string | null>(null);
 
   const fetchUsage = useCallback(async () => {
-    if (!apiClient) {
+    if (!apiClient || typeof apiClient.getUsageSummary !== 'function') {
       return;
     }
     setLoading(true);
     setError(null);
     try {
-      const res = await apiClient.getUsageSummary(activeMeetingId);
-      setUsage(res);
+      const res = await apiClient.getUsageSummary(activeMeetingId ?? undefined);
+      if (isValidUsageSummary(res)) {
+        setUsage(res);
+      }
     } catch (err) {
+      if (
+        activeMeetingId &&
+        err instanceof ApiClientError &&
+        (err.status === 404 || err.code === 'MEETING_NOT_FOUND')
+      ) {
+        try {
+          const fallbackRes = await apiClient.getUsageSummary();
+          if (isValidUsageSummary(fallbackRes)) {
+            setUsage(fallbackRes);
+          }
+          return;
+        } catch (fallbackErr) {
+          setError(
+            fallbackErr instanceof Error
+              ? fallbackErr.message
+              : String(fallbackErr),
+          );
+          return;
+        }
+      }
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
@@ -289,8 +322,13 @@ export function UsageOverviewPage({
                   </div>
                 </dl>
               ) : (
-                <div className="mt-4 rounded-lg bg-subtle/60 px-4 py-6 text-center text-xs text-ink-muted">
-                  正在加载本机累计统计...
+                <div
+                  data-testid="usage-overview-cumulative-placeholder"
+                  className="mt-4 rounded-lg bg-subtle/60 px-4 py-6 text-center text-xs text-ink-muted"
+                >
+                  {!loading && error
+                    ? '暂无法加载本机累计统计，请点击右上角刷新重试。'
+                    : '正在加载本机累计统计...'}
                 </div>
               )}
             </section>

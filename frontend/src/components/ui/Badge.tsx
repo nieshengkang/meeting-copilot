@@ -39,11 +39,15 @@ export interface BadgeProps
   extends React.HTMLAttributes<HTMLSpanElement>,
     VariantProps<typeof badgeVariants> {}
 
-export function Badge({ className, variant, size, shape, ...props }: BadgeProps) {
-  return (
-    <span
-      className={cn(badgeVariants({ variant, size, shape }), className)}
-      {...props}
-    />
-  );
-}
+export const Badge = React.forwardRef<HTMLSpanElement, BadgeProps>(
+  ({ className, variant, size, shape, ...props }, ref) => {
+    return (
+      <span
+        ref={ref}
+        className={cn(badgeVariants({ variant, size, shape }), className)}
+        {...props}
+      />
+    );
+  },
+);
+Badge.displayName = 'Badge';

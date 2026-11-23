@@ -82,17 +82,27 @@ export function App() {
     });
   }, []);
 
+  const showOnboarding =
+    !isFloating &&
+    hasLoadedSettings &&
+    isAllDefaultMock(settings) &&
+    !onboardingDismissed &&
+    !onboardingSessionDismissed;
+
   useEffect(() => {
     if (isFloating || typeof window === 'undefined') {
       return;
     }
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.repeat) {
+        return;
+      }
       const hasModifier = event.ctrlKey || event.metaKey;
       if (!hasModifier) {
         return;
       }
       const key = event.key.toLowerCase();
-      if (!event.shiftKey && !event.altKey && key === 'k') {
+      if (!event.shiftKey && !event.altKey && key === 'k' && !showOnboarding) {
         event.preventDefault();
         setCommandPaletteOpen((prev) => !prev);
       } else if (
@@ -110,7 +120,7 @@ export function App() {
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isFloating, activeTab, handleToggleFloatingWindow]);
+  }, [isFloating, activeTab, showOnboarding, handleToggleFloatingWindow]);
 
   if (isFloating) {
     return (
@@ -125,12 +135,6 @@ export function App() {
       </>
     );
   }
-
-  const showOnboarding =
-    hasLoadedSettings &&
-    isAllDefaultMock(settings) &&
-    !onboardingDismissed &&
-    !onboardingSessionDismissed;
 
   const dismissOnboarding = (persist: boolean) => {
     if (persist) {

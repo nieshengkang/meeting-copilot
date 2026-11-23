@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
 import { BottomStatusBar } from '../src/components/BottomStatusBar';
+import { UsageOverviewPage } from '../src/pages/UsageOverviewPage';
 import {
   Badge,
   Button,
@@ -495,5 +496,141 @@ describe('M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Pa
 
     fireEvent.click(screen.getByRole('switch', { name: '自动保存' }));
     expect(onCheckedChange).toHaveBeenCalledWith(true);
+  });
+
+  it('UsageOverviewPage falls back to total usage on 404 MEETING_NOT_FOUND and renders retry error copy on failure', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('meeting_id=mtg_deleted')) {
+        return jsonRes(
+          { error: { code: 'MEETING_NOT_FOUND', message: 'Meeting not found' } },
+          404,
+        );
+      }
+      if (url.endsWith('/api/v1/usage/summary')) {
+        return jsonRes({
+          meeting: null,
+          total: {
+            meeting_count: 5,
+            asr_duration_s: 240,
+            llm_input_tokens: 3000,
+            llm_output_tokens: 900,
+            embedding_tokens: 500,
+            estimated_cost_cny: 0.1234,
+            has_mock_usage: false,
+          },
+        });
+      }
+      return jsonRes({});
+    });
+
+    const apiClient = new LocalCoreApiClient({
+      baseUrl: 'http://127.0.0.1:54321',
+      token: 't'.repeat(64),
+      fetchFn: fetchMock,
+    });
+    useConnectionStore.setState({ apiClient });
+    useMeetingStore.setState({ meetingId: 'mtg_deleted' });
+
+    const { unmount } = render(<UsageOverviewPage />);
+
+    expect(
+      await screen.findByTestId('usage-overview-total-cost'),
+    ).toHaveTextContent('¥0.1234');
+    expect(screen.getByTestId('usage-overview-page')).toHaveTextContent(
+      '共 5 场会议',
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    unmount();
+
+    // Now test hard failure -> should NOT stay stuck on "正在加载本机累计统计..."
+    const failFetch = vi.fn(async () =>
+      jsonRes({ error: { code: 'INTERNAL_ERROR', message: 'db offline' } }, 500),
+    );
+    const failClient = new LocalCoreApiClient({
+      baseUrl: 'http://127.0.0.1:54321',
+      token: 't'.repeat(64),
+      fetchFn: failFetch,
+    });
+    useConnectionStore.setState({ apiClient: failClient });
+    useMeetingStore.setState({ meetingId: null });
+
+    render(<UsageOverviewPage />);
+    expect(
+      await screen.findByTestId('usage-overview-cumulative-placeholder'),
+    ).toHaveTextContent('暂无法加载本机累计统计，请点击右上角刷新重试。');
+  });
+
+  it('suppresses Ctrl+K while OnboardingModal is open and ignores repeated Ctrl+K keydown events', async () => {
+    useSettingsStore.setState({
+      settings: DEFAULT_APP_SETTINGS,
+      hasLoadedSettings: true,
+    });
+    useConnectionStore.setState({ initialize: vi.fn(async () => undefined) });
+
+    render(<App />);
+
+    // OnboardingModal is visible -> Ctrl+K must NOT open CommandPalette on top of it
+    expect(await screen.findByTestId('onboarding-modal')).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    expect(
+      screen.queryByTestId('command-palette-dialog'),
+    ).not.toBeInTheDocument();
+
+    // Dismiss onboarding
+    fireEvent.click(screen.getByTestId('onboarding-demo-btn'));
+    await waitFor(() => {
+      expect(screen.queryByTestId('onboarding-modal')).not.toBeInTheDocument();
+    });
+
+    // Key-repeat Ctrl+K must be ignored
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true, repeat: true });
+    expect(
+      screen.queryByTestId('command-palette-dialog'),
+    ).not.toBeInTheDocument();
+
+    // Normal non-repeat Ctrl+K opens CommandPalette
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true, repeat: false });
+    expect(
+      await screen.findByTestId('command-palette-dialog'),
+    ).toBeInTheDocument();
+  });
+
+  it('shows amber encryption warning in BottomStatusBar when appStatus.encryptionAvailable is false and syncs theme on storage event', async () => {
+    useConnectionStore.setState({
+      bridgeAvailable: true,
+      appStatus: {
+        backendReady: true,
+        backendState: 'ready',
+        mode: 'managed',
+        version: '0.1.0',
+        dataDir: 'C:\\mock',
+        encryptionAvailable: false,
+        lastSecretSyncAt: null,
+        lastSecretSyncError: null,
+        error: null,
+      },
+    });
+
+    render(<BottomStatusBar />);
+
+    const encStatus = screen.getByTestId('bottom-encryption-status');
+    expect(encStatus).toHaveTextContent('系统加密不可用');
+    expect(encStatus).not.toHaveTextContent('本机加密保护');
+
+    // Cross-window storage event sync for floating window parity
+    const cleanup = useThemeStore.getState().initThemeListener();
+    localStorage.setItem(UI_PREF_KEYS.theme, 'dark');
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: UI_PREF_KEYS.theme,
+          newValue: 'dark',
+        }),
+      );
+    });
+    expect(useThemeStore.getState().theme).toBe('dark');
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+    cleanup();
   });
 });

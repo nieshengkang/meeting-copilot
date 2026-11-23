@@ -99,6 +99,7 @@ export interface ThemeStoreState {
 
 const initialTheme = readInitialTheme();
 const initialResolved = resolveTheme(initialTheme);
+applyThemeToDocument(initialResolved);
 
 export const useThemeStore = create<ThemeStoreState>((set, get) => ({
   theme: initialTheme,
@@ -142,32 +143,61 @@ export const useThemeStore = create<ThemeStoreState>((set, get) => ({
       set({ resolvedTheme: currentResolved });
     }
 
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    if (typeof window === 'undefined') {
       return () => undefined;
     }
 
-    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-    const handleChange = () => {
-      if (get().theme === 'system') {
-        get().syncSystemTheme();
+    const cleanups: Array<() => void> = [];
+
+    if (typeof window.matchMedia === 'function') {
+      let mediaQuery: MediaQueryList | null = null;
+      try {
+        mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+      } catch {
+        mediaQuery = null;
       }
+
+      if (mediaQuery != null) {
+        const handleChange = () => {
+          if (get().theme === 'system') {
+            get().syncSystemTheme();
+          }
+        };
+
+        if (typeof mediaQuery.addEventListener === 'function') {
+          mediaQuery.addEventListener('change', handleChange);
+          const mq = mediaQuery;
+          cleanups.push(() => {
+            mq.removeEventListener('change', handleChange);
+          });
+        } else if (typeof mediaQuery.addListener === 'function') {
+          mediaQuery.addListener(handleChange);
+          const mq = mediaQuery;
+          cleanups.push(() => {
+            mq.removeListener(handleChange);
+          });
+        }
+      }
+    }
+
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== UI_PREF_KEYS.theme) {
+        return;
+      }
+      const nextTheme = readInitialTheme();
+      const nextResolved = resolveTheme(nextTheme);
+      applyThemeToDocument(nextResolved);
+      set({ theme: nextTheme, resolvedTheme: nextResolved });
     };
 
-    if (typeof mediaQuery.addEventListener === 'function') {
-      mediaQuery.addEventListener('change', handleChange);
-      return () => {
-        mediaQuery.removeEventListener('change', handleChange);
-      };
-    }
+    window.addEventListener('storage', handleStorage);
+    cleanups.push(() => {
+      window.removeEventListener('storage', handleStorage);
+    });
 
-    if (typeof mediaQuery.addListener === 'function') {
-      mediaQuery.addListener(handleChange);
-      return () => {
-        mediaQuery.removeListener(handleChange);
-      };
-    }
-
-    return () => undefined;
+    return () => {
+      cleanups.forEach((fn) => fn());
+    };
   },
 
   reset: () => {
