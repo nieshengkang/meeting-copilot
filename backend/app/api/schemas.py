@@ -1,0 +1,660 @@
+"""Pydantic schemas aligned with docs/04-api/01-Local-Core-Contract-v0.1.md."""
+
+from __future__ import annotations
+
+from enum import Enum
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+class _IgnoreExtraModel(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+
+class HealthResponse(BaseModel):
+    status: Literal["ok"] = "ok"
+    version: str
+    uptime_ms: int = Field(ge=0)
+
+
+class AudioSettings(_IgnoreExtraModel):
+    output_device_id: str = Field(default="default", min_length=1)
+    input_device_id: str = Field(default="default", min_length=1)
+    mic_enabled: bool = True
+
+
+class ASRSettingsInput(_IgnoreExtraModel):
+    provider: str = Field(default="mock", min_length=1)
+    app_id: str = ""
+    engine: str = Field(default="16k_zh", min_length=1)
+    hotwords_enabled: bool = False
+
+
+class ASRSettingsResponse(ASRSettingsInput):
+    has_credentials: bool
+
+
+class LLMProfileInput(_IgnoreExtraModel):
+    id: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    provider: str = Field(min_length=1)
+    base_url: str = ""
+    model: str = ""
+
+
+class LLMProfileResponse(LLMProfileInput):
+    has_api_key: bool
+
+
+class LLMSettingsInput(_IgnoreExtraModel):
+    primary_profile_id: str = Field(min_length=1)
+    fallback_profile_id: str | None = None
+    profiles: list[LLMProfileInput] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _validate_profile_refs(self) -> LLMSettingsInput:
+        ids = [p.id for p in self.profiles]
+        if len(ids) != len(set(ids)):
+            raise ValueError("LLM profile IDs must be unique")
+        if self.primary_profile_id not in ids:
+            raise ValueError(
+                f"primary_profile_id {self.primary_profile_id!r} must exist in profiles"
+            )
+        if self.fallback_profile_id is not None and self.fallback_profile_id not in ids:
+            raise ValueError(
+                f"fallback_profile_id {self.fallback_profile_id!r} must exist in profiles"
+            )
+        return self
+
+
+class LLMSettingsResponse(BaseModel):
+    primary_profile_id: str
+    fallback_profile_id: str | None
+    profiles: list[LLMProfileResponse]
+
+
+class EmbeddingSettingsInput(_IgnoreExtraModel):
+    provider: str = Field(default="mock", min_length=1)
+    base_url: str = ""
+    model: str = ""
+
+
+class EmbeddingSettingsResponse(EmbeddingSettingsInput):
+    has_api_key: bool
+
+
+class ExplainSettings(_IgnoreExtraModel):
+    verbosity: Literal["concise", "standard", "detailed"] = "standard"
+    explain_self: bool = False
+    pause_seconds: float = Field(default=2.0, ge=0.5, le=30.0)
+    max_chars: int = Field(default=150, ge=20, le=2000)
+    max_seconds: int = Field(default=45, ge=5, le=300)
+
+
+class SettingsUpdateRequest(_IgnoreExtraModel):
+    audio: AudioSettings
+    asr: ASRSettingsInput
+    llm: LLMSettingsInput
+    embedding: EmbeddingSettingsInput
+    explain: ExplainSettings
+
+
+class SettingsResponse(BaseModel):
+    audio: AudioSettings
+    asr: ASRSettingsResponse
+    llm: LLMSettingsResponse
+    embedding: EmbeddingSettingsResponse
+    explain: ExplainSettings
+
+
+class ASRSecretsInput(_IgnoreExtraModel):
+    secret_id: str = ""
+    secret_key: str = ""
+
+
+class RuntimeSecretsRequest(_IgnoreExtraModel):
+    asr: ASRSecretsInput | None = None
+    llm_keys: dict[str, str] | None = None
+    embedding_api_key: str | None = None
+
+
+class RuntimeSecretsResponse(BaseModel):
+    synced: bool = True
+    asr_configured: bool
+    llm_key_count: int = Field(ge=0)
+    embedding_configured: bool
+
+
+class ConnectivityTestRequest(_IgnoreExtraModel):
+    target: Literal["asr", "llm", "embedding"]
+    profile_id: str | None = None
+    timeout_ms: int = Field(default=5000, ge=100, le=60000)
+
+
+class ConnectivityTestResponse(BaseModel):
+    target: Literal["asr", "llm", "embedding"]
+    provider: str
+    ok: bool
+    latency_ms: int = Field(ge=0)
+    message: str
+    is_mock: bool
+
+
+class WSEventType(str, Enum):
+    """WebSocket event types (Contract 01 Section 4.1 & 4.2)."""
+
+    # M1 active events
+    STATUS = "status"
+    PING = "ping"
+    PONG = "pong"
+    CONTROL = "control"
+    ERROR = "error"
+
+    # Reserved M3~M4 events (type declarations only in M1)
+    TRANSCRIPT_PARTIAL = "transcript.partial"
+    TRANSCRIPT_FINAL = "transcript.final"
+    SEGMENT_CREATED = "segment.created"
+    EXPLAIN_DELTA = "explain.delta"
+    EXPLAIN_DONE = "explain.done"
+    ASK_DELTA = "ask.delta"
+    ASK_DONE = "ask.done"
+
+
+class WSIncomingFrame(_IgnoreExtraModel):
+    type: str = Field(min_length=1)
+    ts_ms: int | None = None
+    seq: int | None = None
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class WSPingPayload(_IgnoreExtraModel):
+    client_ts_ms: int | None = None
+
+
+class WSControlPayload(_IgnoreExtraModel):
+    action: Literal["start", "pause", "resume", "stop", "toggle_mic", "explain_now"]
+    meeting_title: str | None = None
+    kb_ids: list[str] | None = None
+    mic_enabled: bool | None = None
+    source_mode: Literal["live", "replay", "mock"] | None = None
+
+
+class WSOutgoingFrame(BaseModel):
+    type: str
+    ts_ms: int
+    seq: int
+    payload: dict[str, Any]
+
+
+# ---------------------------------------------------------------------------
+# M2 Knowledge Base Schemas (Contract 02 Section 4)
+# ---------------------------------------------------------------------------
+
+
+class ActiveEmbeddingResponse(BaseModel):
+    provider: str
+    model: str
+    is_mock: bool
+
+
+class KBSummaryResponse(BaseModel):
+    id: str
+    name: str
+    description: str
+    enabled: bool
+    doc_count: int = Field(ge=0)
+    chunk_count: int = Field(ge=0)
+    embedding_provider: str
+    embedding_model: str
+    embedding_dim: int = Field(ge=0)
+    needs_reindex: bool
+    created_at: str
+    updated_at: str
+
+
+class KBListResponse(BaseModel):
+    items: list[KBSummaryResponse]
+    active_embedding: ActiveEmbeddingResponse
+
+
+class KBCreateRequest(_IgnoreExtraModel):
+    name: str = Field(min_length=1, max_length=100)
+    description: str = Field(default="", max_length=500)
+
+
+class KBUpdateRequest(_IgnoreExtraModel):
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    description: str | None = Field(default=None, max_length=500)
+    enabled: bool | None = None
+
+
+class KBDeleteResponse(BaseModel):
+    deleted: bool = True
+    kb_id: str
+
+
+class KBReindexResponse(BaseModel):
+    kb_id: str
+    reindexed_docs: int = Field(ge=0)
+    reindexed_chunks: int = Field(ge=0)
+    embedding_dim: int = Field(ge=0)
+    is_mock: bool
+
+
+class KBDocumentResponse(BaseModel):
+    id: str
+    kb_id: str
+    filename: str
+    version: str
+    file_ext: str
+    file_size: int = Field(ge=0)
+    status: Literal["processing", "ready", "failed"]
+    error_message: str
+    chunk_count: int = Field(ge=0)
+    enabled: bool
+    created_at: str
+    updated_at: str
+
+
+class KBDocumentUploadResponse(KBDocumentResponse):
+    is_mock: bool
+
+
+class KBDocumentListResponse(BaseModel):
+    items: list[KBDocumentResponse]
+
+
+class KBChunkResponse(BaseModel):
+    id: str
+    chunk_index: int = Field(ge=0)
+    heading_path: str
+    content: str
+    char_count: int = Field(ge=0)
+
+
+class KBDocumentPreviewResponse(BaseModel):
+    document: KBDocumentResponse
+    content_md: str
+    chunks: list[KBChunkResponse]
+
+
+class KBDocumentUpdateRequest(_IgnoreExtraModel):
+    enabled: bool | None = None
+    version: str | None = Field(default=None, max_length=64)
+
+
+class KBDocumentDeleteResponse(BaseModel):
+    deleted: bool = True
+    doc_id: str
+
+
+class KBSearchRequest(_IgnoreExtraModel):
+    query: str = Field(min_length=1)
+    kb_ids: list[str] | None = None
+    top_k: int = Field(default=5, ge=1, le=20)
+    meeting_topic: str | None = None
+    terms: list[str] | None = None
+
+
+class KBSearchHitResponse(BaseModel):
+    chunk_id: str
+    doc_id: str
+    kb_id: str
+    doc_name: str
+    version: str
+    heading_path: str
+    content: str
+    score: float
+    vector_score: float
+    bm25_score: float
+
+
+class KBSearchResponse(BaseModel):
+    query: str
+    effective_query: str
+    latency_ms: int = Field(ge=0)
+    is_mock: bool
+    embedding_provider: str
+    embedding_model: str
+    hits: list[KBSearchHitResponse]
+
+
+# ---------------------------------------------------------------------------
+# M3 Realtime Audio, Meetings, Speakers, Utterances & Replay (Contract 03)
+# ---------------------------------------------------------------------------
+
+
+class AudioDeviceResponse(BaseModel):
+    id: str
+    name: str
+    is_default: bool
+    is_loopback: bool
+    sample_rate: int = Field(gt=0)
+    channels: int = Field(ge=1)
+
+
+class AudioDevicesResponse(BaseModel):
+    outputs: list[AudioDeviceResponse]
+    inputs: list[AudioDeviceResponse]
+    backend: Literal["wasapi", "mock"]
+    is_mock: bool
+
+
+class MeetingSummaryResponse(BaseModel):
+    id: str
+    title: str
+    kb_ids: list[str]
+    status: str
+    source_mode: str
+    started_at: str
+    ended_at: str | None
+    duration_s: int = Field(ge=0)
+    created_at: str
+
+
+class CurrentMeetingResponse(BaseModel):
+    meeting: MeetingSummaryResponse | None
+
+
+class UtteranceResponse(BaseModel):
+    utterance_id: str
+    meeting_id: str
+    speaker_id: str
+    speaker_name: str
+    speaker_color: str
+    channel: Literal["loopback", "mic"]
+    text: str
+    start_ms: int = Field(ge=0)
+    end_ms: int = Field(ge=0)
+    created_at: str
+
+
+class UtteranceListResponse(BaseModel):
+    meeting_id: str
+    items: list[UtteranceResponse]
+
+
+class SpeakerRenameRequest(_IgnoreExtraModel):
+    name: str = Field(min_length=1, max_length=64)
+
+
+class SpeakerResponse(BaseModel):
+    id: str
+    name: str
+    role: str
+    color: str
+    created_at: str
+    updated_at: str
+
+
+class ReplayAcceptedResponse(BaseModel):
+    meeting_id: str
+    source_mode: Literal["replay"] = "replay"
+    is_mock: bool
+    frame_count: int = Field(ge=0)
+    duration_ms: int = Field(ge=0)
+
+
+# ---------------------------------------------------------------------------
+# M4 Semantic Segments, RAG Explanations & Follow-up Ask (Contract 04 §3)
+# ---------------------------------------------------------------------------
+
+
+class CitationItemResponse(BaseModel):
+    citation_index: int = Field(ge=1)
+    chunk_id: str
+    doc_id: str
+    kb_id: str
+    doc_name: str
+    version: str
+    heading_path: str
+    snippet: str
+    score: float
+
+
+class ExplanationSectionsResponse(BaseModel):
+    talk: str
+    logic: str
+    relation: str
+    questions: str
+
+
+class ExplanationItemResponse(BaseModel):
+    segment_id: str
+    verbosity: Literal["concise", "standard", "detailed"]
+    sections: ExplanationSectionsResponse
+    content_md: str
+    citations: list[CitationItemResponse]
+    model: str
+    provider: str
+    is_mock: bool
+    used_fallback: bool
+    latency_ms: int = Field(ge=0)
+    feedback: int
+    error_message: str | None = None
+
+
+class SegmentItemResponse(BaseModel):
+    segment_id: str
+    meeting_id: str
+    seq_num: int = Field(ge=1)
+    speaker_id: str
+    speaker_name: str
+    speaker_color: str
+    start_ms: int = Field(ge=0)
+    end_ms: int = Field(ge=0)
+    raw_text: str
+    utterance_ids: list[str]
+    is_merged: bool
+    status: Literal["pending", "streaming", "done", "failed"]
+    explanation: ExplanationItemResponse | None = None
+
+
+class SegmentListResponse(BaseModel):
+    meeting_id: str
+    items: list[SegmentItemResponse]
+
+
+class ExplainNowRequest(_IgnoreExtraModel):
+    utterance_id: str | None = None
+    text: str | None = None
+
+
+class ExplainNowAcceptedResponse(BaseModel):
+    segment_id: str
+    meeting_id: str
+    is_merged: bool
+    status: Literal["pending", "streaming", "done", "failed"] = "pending"
+
+
+class SegmentRegenerateRequest(_IgnoreExtraModel):
+    verbosity: Literal["concise", "standard", "detailed"] | None = None
+
+
+class SegmentRegenerateAcceptedResponse(BaseModel):
+    segment_id: str
+    status: Literal["streaming", "pending"] = "streaming"
+
+
+class SegmentFeedbackRequest(_IgnoreExtraModel):
+    feedback: Literal[-1, 0, 1]
+
+
+class SegmentFeedbackResponse(BaseModel):
+    segment_id: str
+    feedback: Literal[-1, 0, 1]
+
+
+class MeetingAskRequest(_IgnoreExtraModel):
+    question: str = Field(min_length=1, max_length=2000)
+    selected_text: str | None = None
+    segment_id: str | None = None
+
+
+class MeetingAskAcceptedResponse(BaseModel):
+    ask_id: str
+    meeting_id: str
+    segment_id: str | None = None
+    selected_text: str | None = None
+    question: str
+    status: Literal["streaming", "done", "failed"] = "streaming"
+    is_mock: bool
+
+
+class MeetingQAItemResponse(BaseModel):
+    ask_id: str
+    meeting_id: str
+    segment_id: str | None = None
+    selected_text: str | None = None
+    question: str
+    answer_md: str
+    citations: list[CitationItemResponse]
+    model: str
+    provider: str
+    is_mock: bool
+    status: Literal["streaming", "done", "failed"]
+    error_message: str | None = None
+    created_at: str
+
+
+class MeetingQAListResponse(BaseModel):
+    meeting_id: str
+    items: list[MeetingQAItemResponse]
+
+
+# ---------------------------------------------------------------------------
+# M5 Summary, History Search, Glossary & Usage Schemas (Contract 05 §3)
+# ---------------------------------------------------------------------------
+
+
+class SummaryGenerateRequest(_IgnoreExtraModel):
+    force_regenerate: bool = False
+
+
+class SummaryUpdateRequest(_IgnoreExtraModel):
+    content_md: str = Field(min_length=1)
+
+
+class SummaryResponse(BaseModel):
+    meeting_id: str
+    content_md: str
+    model: str
+    provider: str
+    is_mock: bool
+    used_map_reduce: bool
+    created_at: str
+    updated_at: str
+
+
+class MeetingHistoryItemResponse(BaseModel):
+    id: str
+    title: str
+    status: str
+    source_mode: str
+    started_at: str
+    ended_at: str | None
+    duration_s: int = Field(ge=0)
+    speaker_count: int = Field(ge=0)
+    utterance_count: int = Field(ge=0)
+    segment_count: int = Field(ge=0)
+    has_summary: bool
+
+
+class MeetingHistoryListResponse(BaseModel):
+    items: list[MeetingHistoryItemResponse]
+    total: int = Field(ge=0)
+
+
+class MeetingSearchHitResponse(BaseModel):
+    meeting_id: str
+    meeting_title: str
+    started_at: str
+    hit_type: Literal["utterance", "explanation"]
+    utterance_id: str | None = None
+    segment_id: str | None = None
+    speaker_name: str
+    start_ms: int = Field(ge=0)
+    snippet: str
+
+
+class MeetingSearchResponse(BaseModel):
+    query: str
+    items: list[MeetingSearchHitResponse]
+
+
+class MeetingDeleteResponse(BaseModel):
+    deleted: bool = True
+    meeting_id: str
+
+
+class KBTermItemResponse(BaseModel):
+    id: str
+    kb_id: str
+    term: str
+    definition: str
+    source_chunk_id: str | None = None
+    source_doc_id: str | None = None
+    source_doc_name: str = ""
+    source_heading_path: str = ""
+    created_at: str
+    updated_at: str
+
+
+class KBTermListResponse(BaseModel):
+    kb_id: str
+    items: list[KBTermItemResponse]
+
+
+class KBTermCreateRequest(_IgnoreExtraModel):
+    term: str = Field(min_length=1, max_length=64)
+    definition: str = Field(default="", max_length=500)
+    source_chunk_id: str | None = None
+
+
+class KBTermUpdateRequest(_IgnoreExtraModel):
+    term: str | None = Field(default=None, min_length=1, max_length=64)
+    definition: str | None = Field(default=None, max_length=500)
+
+
+class KBTermDeleteResponse(BaseModel):
+    deleted: bool = True
+    term_id: str
+
+
+class KBTermExtractResponse(BaseModel):
+    kb_id: str
+    extracted_count: int = Field(ge=0)
+    skipped_count: int = Field(ge=0)
+    is_mock: bool
+    items: list[KBTermItemResponse]
+
+
+class ActiveTermsResponse(BaseModel):
+    items: list[KBTermItemResponse]
+    hotwords: list[str]
+
+
+class MeetingUsageSummaryResponse(BaseModel):
+    meeting_id: str
+    asr_duration_s: float = Field(ge=0.0)
+    llm_input_tokens: int = Field(ge=0)
+    llm_output_tokens: int = Field(ge=0)
+    embedding_tokens: int = Field(ge=0)
+    estimated_cost_cny: float = Field(ge=0.0)
+    has_mock_usage: bool
+
+
+class TotalUsageSummaryResponse(BaseModel):
+    meeting_count: int = Field(ge=0)
+    asr_duration_s: float = Field(ge=0.0)
+    llm_input_tokens: int = Field(ge=0)
+    llm_output_tokens: int = Field(ge=0)
+    embedding_tokens: int = Field(ge=0)
+    estimated_cost_cny: float = Field(ge=0.0)
+    has_mock_usage: bool
+
+
+class UsageSummaryResponse(BaseModel):
+    meeting: MeetingUsageSummaryResponse | None = None
+    total: TotalUsageSummaryResponse

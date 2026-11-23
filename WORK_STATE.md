@@ -4,34 +4,42 @@
 
 - **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.0）`
 - **MODE**: `FULL`
-- **STATE_VERSION**: `1.0`
-- **UPDATED_AT**: `2026-11-20`
-- **CURRENT_PHASE**: `W1_EXECUTION_READY`
-- **CURRENT_STATUS**: `W0_PASSED_AWAITING_WAVE_1_APPROVAL`
-- **VERIFIED_BASELINE**: `main / develop 初始基线（含 SSOT v1.0、10 号裁决、技术基线 v1.0、Local Core Contract v0.1、Wave 1 规划与 Issue 规格）；零业务代码`
-- **NEXT_PHASE**: `等待人工 CTO 批准启动 Wave 1（M1 骨架：M1-BE-001 / M1-FE-001 / M1-QA-001）`
-- **CURRENT_AUTHORIZATION**: `已批准立项、10 号前置裁决与 W0 基线校验；尚未授权启动 Wave 1 开发、修改 SSOT、合并业务 PR 或发布 main`
+- **STATE_VERSION**: `11.0`
+- **UPDATED_AT**: `2026-11-23`
+- **CURRENT_PHASE**: `V1_0_0_RELEASED`
+- **CURRENT_STATUS**: `V1_0_0_PUBLISHED_TO_MAIN_AND_TAGGED`
+- **VERIFIED_BASELINE**: `develop HEAD 8bcc7f4（PR #1~#26 全部合入）→ 经人工 CTO 批准发布至 main 并打 v1.0.0 标签；GitHub Actions CI Run 45122732245 全绿；自动化全量（175 BE + 86 FE + 21 E2E 0 skip + 10 Arch 0 violations）+ Windows 11 桌面真机实测（阿里云百炼 Paraformer ASR / 通义千问 Plus LLM / text-embedding-v4 三路真实云端连通 + DPAPI safeStorage 加密）全部通过`
+- **NEXT_PHASE**: `V1.0.0 正式运行与用户反馈收集；后续按需启动 M6（重型本地声纹聚类离线包 / 打包安装包）规划`
+- **CURRENT_AUTHORIZATION**: `已获人工 CTO 正式批准更新状态、合入 main 并打 v1.0.0 标签`
 
 ---
 
-## 1. 当前结论与进行中事项
+## 1. 当前结论与交付状态
 
-- `W0_BOOTSTRAP_VALIDATION` 已完成且**无阻断冲突**（详见 [W0_BOOTSTRAP_VALIDATION.md](planning/W0_BOOTSTRAP_VALIDATION.md)）。
-- **Wave 1（M1 骨架）** 已规划就绪，共 3 个可协作任务（详见 [WAVE_1_PLAN.md](planning/WAVE_1_PLAN.md)）：
-  - `M1-BE-001`（READY）：Python FastAPI 本地服务骨架 + 127.0.0.1/Token 鉴权 + 设置/运行期内存密钥/连通性测试 + WS 通道 + Mock Provider；
-  - `M1-FE-001`（READY，按 Contract 01 并行）：Electron 主进程 + Python 子进程生命周期管理 + `safeStorage` 密钥加密 + React 主窗口/设置页/会议壳；
-  - `M1-QA-001`（READY，CI/门禁左移）：架构静态门禁脚本（`tools/check-architecture.py`）+ 契约冒烟测试骨架 + 接入真实 Python/Node CI 检查。
+- **V1.0 里程碑（Wave 1~5，M1~M5）**：**`15/15 DONE`**。
+- **真机实测加固（PR `#25` & PR `#26`）**：
+  - `PR #25`（`471b80c`）：修复 Electron `sandbox: true` 下 `preload.ts` 相对模块加载问题，并新增 Windows 一键启动脚本 `start-desktop.bat`。
+  - `PR #26`（`8bcc7f4`）：升级 `httpx[socks]` 兼容 Clash/SOCKS5 代理、适配阿里云 `text-embedding-v4` 单批 10 条上限、新增 **阿里云百炼实时语音识别（Paraformer）**，并完成设置页吸顶与测试前自动保存交互优化。
+- **真实云端联调签收（2026-11-23）**：人工 CTO 在 Windows 11 桌面真机完成阿里云百炼 **Paraformer 实时 ASR + 通义千问 Plus LLM + `text-embedding-v4` Embedding** 三路真实密钥连通测试，全部绿灯通过（`is_mock: false`）。
+- 目录计数：`DONE 15 / READY 0 / IN_PROGRESS 0 / BLOCKED 0 / BACKLOG 0`。
 
-## 2. 当前阻断（Blockers）与待人工裁决
+## 2. 边界声明与后续 Backlog（M6 / V1.x）
 
-- **阻断**：无（0 Blocking）。
-- **风险备忘（非阻断）**：开发机为 `Python 3.13.14`（PRD 原写 `3.11`），已在技术基线与 [OPEN_DECISIONS.md](planning/OPEN_DECISIONS.md) 登记，M1 无影响；M2/M3 引入 `lancedb`/`pyaudiowpatch`/`soxr` 前再核验 wheel。
+- **已真机验证**：Windows 11 `Realtek(R) Audio` WASAPI 声卡枚举、Electron DPAPI `safeStorage` 加密存储、阿里云百炼 Paraformer ASR / 通义千问 LLM / Embedding 三路真实云端连通。
+- **未执行项（透明保留）**：腾讯云实时 ASR 真实付费密钥联调（已通过签名算法与 Stub 单测，未配置真实腾讯云付费账号）；Electron 安装包打包签名（`electron-builder` NSIS 安装器归入后续打包阶段）。
+- **延后范围**：重型本地声纹聚类模型（CAM++/3D-Speaker）按立项裁决归入 M6 离线包，V1.0 保留说话人手动改名与持久化。
 
 ## 3. 已验证里程碑与证据索引
 
-- `2026-11-20`：完成 W0 立项基线校验，详见 [W0_BOOTSTRAP_VALIDATION.md](planning/W0_BOOTSTRAP_VALIDATION.md)。
+- `2026-11-20`：**W0 立项校验通过** — [W0_BOOTSTRAP_VALIDATION.md](planning/W0_BOOTSTRAP_VALIDATION.md)
+- `2026-11-20`：**Wave 1（M1 骨架）收尾通过** — [WAVE_1_CLOSEOUT_REVIEW.md](planning/progress/2026-11-20/m1-skeleton/WAVE_1_CLOSEOUT_REVIEW.md) + [CI Run 44710861357](https://github.com/nieshengkang/meeting-copilot/actions/runs/44710861357)
+- `2026-11-20`：**Wave 2（M2 知识库）收尾通过** — [WAVE_2_CLOSEOUT_REVIEW.md](planning/progress/2026-11-20/m2-knowledge-base/WAVE_2_CLOSEOUT_REVIEW.md) + [CI Run 44734372182](https://github.com/nieshengkang/meeting-copilot/actions/runs/44734372182)
+- `2026-11-21`：**Wave 3（M3 实时链路）收尾通过** — [WAVE_3_CLOSEOUT_REVIEW.md](planning/progress/2026-11-21/m3-realtime-audio-asr/WAVE_3_CLOSEOUT_REVIEW.md) + [CI Run 44865933248](https://github.com/nieshengkang/meeting-copilot/actions/runs/44865933248)
+- `2026-11-21`：**Wave 4（M4 MVP 核心）收尾通过** — [WAVE_4_CLOSEOUT_REVIEW.md](planning/progress/2026-11-21/m4-mvp-explain-ask-overlay/WAVE_4_CLOSEOUT_REVIEW.md) + [CI Run 44888877363](https://github.com/nieshengkang/meeting-copilot/actions/runs/44888877363)
+- `2026-11-21`：**Wave 5（M5 V1.0 增强收官）收尾通过** — [WAVE_5_CLOSEOUT_REVIEW.md](planning/progress/2026-11-21/m5-v1-enhancements/WAVE_5_CLOSEOUT_REVIEW.md) + [CI Run 44907865552](https://github.com/nieshengkang/meeting-copilot/actions/runs/44907865552)
+- `2026-11-23`：**V1.0.0 正式发布签收（含真机真云端实测）** — [RELEASE_NOTES_v1.0.0.md](planning/progress/2026-11-23/v1.0.0-release/RELEASE_NOTES_v1.0.0.md) + [CI Run 45122732245](https://github.com/nieshengkang/meeting-copilot/actions/runs/45122732245)
 
-## 4. 遗留风险与红线提醒
+## 4. 运维与启动速查
 
-- 真实 Windows 声卡采集与真实腾讯云/LLM Key 连通性不在 Linux CI 覆盖范围内，须在本机真实环境单独验收并留痕；
-- `develop` 用于研发集成，`main` 仅用于正式发布。
+- **Windows 一键启动**：双击仓库根目录 `start-desktop.bat`（自动挂载 `backend/.venv` 与本地回环代理绕过）。
+- **分支策略**：`main` 为正式发布基线（`v1.0.0`），后续新需求继续在 `develop` 集成并通过 PR/CI/审批合入。

@@ -1,0 +1,149 @@
+# 02 — Knowledge Base Contract v0.1（M2 知识库与混合检索契约）
+
+- **状态**：Draft（随 Wave 2 规划 PR 批准生效）
+- **适用阶段**：Wave 2（M2 知识库：多知识库管理、`.docx`/`.md` 解析分块、LanceDB + BM25 混合检索、预览与检索测试页）
+- **权威依据**：[01-SSOT-Meeting-Copilot-v1.0.md](../00-ssot/01-SSOT-Meeting-Copilot-v1.0.md)、[01-PRD-Meeting-Copilot-v1.0.md §5.6](../01-prd/01-PRD-Meeting-Copilot-v1.0.md)、[01-Local-Core-Contract-v0.1.md](01-Local-Core-Contract-v0.1.md)
+
+---
+
+## 1. 鉴权与通用约定
+
+- 本契约下所有 REST 接口均受 `X-MC-Token` 鉴权保护（缺失/错误返回 `401 UNAUTHORIZED`）；
+- 错误响应体沿用 Contract 01 §2.2 标准格式 `{"error": {"code": "...", "message": "...", "details": {}}}`；
+- 文件上传单文件大小上限 **`50 MB`**，M2 仅支持 `.docx` 与 `.md`（大小写不敏感）；禁止信任客户端任意磁盘绝对路径，上传必须走 `multipart/form-data`，原始文件落盘至 `MC_DATA_DIR/kb_files/<kb_id>/<doc_id><ext>`。
+
+### 1.1 M2 新增标准错误码
+| Code | HTTP Status | 含义 |
+|---|---|---|
+| `KB_NOT_FOUND` | 404 | 知识库不存在 |
+| `DOC_NOT_FOUND` | 404 | 文档不存在 |
+| `CHUNK_NOT_FOUND` | 404 | 片段不存在 |
+| `UNSUPPORTED_FILE_TYPE` | 400 | 不支持的文件格式（M2 仅支持 `.docx` / `.md`） |
+| `FILE_TOO_LARGE` | 413 | 超过 50MB 单文件上限 |
+| `DOC_CONFLICT` | 409 | 同知识库内已存在同名文件且未指定冲突处理策略（`conflict_policy=ask`） |
+| `DOC_PARSE_FAILED` | 422 | 文档损坏或无有效文本内容 |
+| `KB_REINDEX_REQUIRED` | 409 | 当前 Embedding 模型/维度与知识库既有向量维度不一致，须先重建索引 |
+
+---
+
+## 2. 解析、分块与检索业务规则（必须严格实现）
+
+1. **文档解析（`docx` / `md`）**：
+   - `.docx` 转为规范 Markdown：保留 `#` 标题层级、有序/无序列表、**表格转为标准 Markdown 表格**；v1 忽略图片；
+   - 元信息提取：原文件名、自动识别版本号（从文件名或前 500 字正文中匹配 `V\d+(\.\d+)*` / `v\d+(\.\d+)*`，如 `V2.3`，未命中则为空字符串）、导入与修改时间。
+2. **语义分块（Chunking）**：
+   - 按 Markdown 标题层级切分；
+   - 目标块长 **`300 ~ 800` 字符**，同一节超长切分时相邻块保留 **`50` 字符重叠**；
+   - **表格完整性铁律**：单个 Markdown 表格整体保留在一个块内，严禁从表格中间切断（单表超 800 字时允许该块超过 800 字以保表格完整）；
+   - 每块必带 `heading_path`（如 `积分体系 V2 › 3. 规则 › 3.2 过期策略`）、`chunk_index`、`char_count`。
+3. **Embedding 与 LanceDB 索引**：
+   - `EmbeddingProvider` 扩展 `embed_texts(texts: list[str]) -> EmbeddingBatchResult(vectors, dim, provider, model, is_mock)`；
+   - **Mock Embedding（Anti-Fake）**：当 `embedding.provider == "mock"` 时，使用确定性中英文 n-gram 哈希投影生成固定 `64` 维归一化向量，`is_mock` 必为 `true`；
+   - **模型/维度切换保护**：每个知识库记录 `embedding_provider`、`embedding_model`、`embedding_dim`。当用户在设置中切换了不同的 Embedding 模型或维度后，对应知识库自动标记 `needs_reindex: true`（在 `GET /api/v1/kbs` 返回），检索时若维度不匹配返回 `409 KB_REINDEX_REQUIRED`，由用户点击「重建索引」显式刷新。
+4. **混合检索（Vector + BM25 RRF 融合）**：
+   - 仅检索 `kb.enabled == true`（或显式传入 `kb_ids`）且 `doc.enabled == true`、`doc.status == "ready"` 的文档片段；
+   - **查询扩写预留**：请求支持可选 `meeting_topic` 与 `terms: list[str]`，将主题与命中术语拼入检索查询词；
+   - **融合算法**：向量相似度检索 Top-`(K*3)` + `rank_bm25`（基于 `jieba` 中文分词 + 英文小写词元）检索 Top-`(K*3)`，使用倒数排名融合（RRF，`k=60`）排序输出 Top-`K`（默认 `K=5`，范围 `1..20`）；
+   - 每条命中结果必须返回 `chunk_id`、`doc_id`、`kb_id`、`doc_name`、`version`、`heading_path`、`content`、`score`、`vector_score`、`bm25_score`，且顶层返回 `is_mock` 标记。
+
+---
+
+## 3. SQLite 与 LanceDB 存储模型
+
+### 3.1 SQLite 表（`backend/app/storage/` 唯一管理）
+- `knowledge_bases`：`id`, `name`, `description`, `enabled` (bool), `embedding_provider`, `embedding_model`, `embedding_dim`, `created_at`, `updated_at`（系统首次启动自动确保存在默认知识库 `default` / 名称「默认知识库」）
+- `kb_documents`：`id`, `kb_id`, `filename`, `version`, `file_ext`, `file_size`, `file_path`, `content_md`, `status` (`processing|ready|failed`), `error_message`, `chunk_count`, `enabled` (bool), `created_at`, `updated_at`
+- `kb_chunks`：`id`, `kb_id`, `doc_id`, `chunk_index`, `heading_path`, `content`, `char_count`, `created_at`
+
+### 3.2 LanceDB 表（存放于 `MC_DATA_DIR/lancedb/`）
+- 按知识库或维度隔离表（推荐 `kb_vectors_<kb_id>`），字段：`chunk_id`, `kb_id`, `doc_id`, `vector` (`FixedSizeList<float32>`), `heading_path`, `content`。
+- 文档删除、覆盖或重建索引时必须同步清理旧向量，确保 SQLite 与 LanceDB 一致。
+
+---
+
+## 4. REST 接口清单
+
+### 4.1 知识库管理（多知识库）
+- `GET /api/v1/kbs`
+  - Response `200`:
+  ```json
+  {
+    "items": [
+      {
+        "id": "default",
+        "name": "默认知识库",
+        "description": "",
+        "enabled": true,
+        "doc_count": 3,
+        "chunk_count": 42,
+        "embedding_provider": "mock",
+        "embedding_model": "mock-embed",
+        "embedding_dim": 64,
+        "needs_reindex": false,
+        "created_at": "2026-11-20T10:00:00Z",
+        "updated_at": "2026-11-20T10:05:00Z"
+      }
+    ],
+    "active_embedding": {
+      "provider": "mock",
+      "model": "mock-embed",
+      "is_mock": true
+    }
+  }
+  ```
+- `POST /api/v1/kbs` — Request: `{ "name": "积分项目", "description": "" }` → Response `201`（返回新建 KB 摘要）
+- `PATCH /api/v1/kbs/{kb_id}` — Request: `{ "name"?: "...", "description"?: "...", "enabled"?: true }` → Response `200`
+- `DELETE /api/v1/kbs/{kb_id}` — 删除知识库及下属文档、磁盘文件与向量表（不允许删除最后一个剩余知识库或 `default`？约定：`default` 不可删除，其余可删） → Response `200` `{ "deleted": true, "kb_id": "..." }`
+- `POST /api/v1/kbs/{kb_id}/reindex` — 使用当前设置中的 Embedding 模型重新向量化该库下所有已解析文档 → Response `200` `{ "kb_id": "...", "reindexed_docs": 3, "reindexed_chunks": 42, "embedding_dim": 64, "is_mock": true }`
+
+### 4.2 文档导入与管理
+- `GET /api/v1/kbs/{kb_id}/documents` — 返回该知识库文档列表（含 `id, kb_id, filename, version, file_ext, file_size, status, error_message, chunk_count, enabled, created_at, updated_at`）
+- `POST /api/v1/kbs/{kb_id}/documents/upload`（`multipart/form-data`）
+  - 表单字段：
+    - `file`：上传文件（`.docx` / `.md`，≤ 50MB）
+    - `conflict_policy`：`ask`（默认，同名返回 `409 DOC_CONFLICT` 并在 `details.existing_doc_id` 给出旧文档 ID）| `overwrite`（覆盖旧文档并重建其分块和向量）| `keep_new_version`（作为新文档保留，自动追加版本或时间戳区分）
+  - Response `201`（返回文档对象，含 `status`, `chunk_count`, `version`, `is_mock`）
+  - 注：M2 先采用清晰可控的同步返回或协程内完成解析入库（单文件测试确定性强），若后续大文件需进度推送可在 M2.5/M3 复用 WS 事件 `kb.document.status`。
+- `GET /api/v1/documents/{doc_id}` — 文档预览接口，返回 `{ "document": {...}, "content_md": "...", "chunks": [{ "id", "chunk_index", "heading_path", "content", "char_count" }] }`（同时满足前端预览与 M4 点击出处高亮对应片段）
+- `PATCH /api/v1/documents/{doc_id}` — Request: `{ "enabled"?: true, "version"?: "V2.3" }` → Response `200`
+- `POST /api/v1/documents/{doc_id}/reparse` — 基于本地保存的原始文件重新解析、分块并向量化 → Response `200`
+- `DELETE /api/v1/documents/{doc_id}` — 删除文档记录、分块、向量及本地原始文件 → Response `200` `{ "deleted": true, "doc_id": "..." }`
+
+### 4.3 混合检索（检索测试页 & 后续 M4 RAG 共享入口）
+- `POST /api/v1/kb/search`
+  - Request:
+  ```json
+  {
+    "query": "积分过期是自然年清零还是滚动12个月",
+    "kb_ids": ["default"],
+    "top_k": 5,
+    "meeting_topic": "会员积分 V3 评审",
+    "terms": ["滚动12个月", "自然年清零"]
+  }
+  ```
+  （`kb_ids` 省略或为空数组时，自动检索所有 `enabled == true` 的知识库）
+  - Response `200`:
+  ```json
+  {
+    "query": "积分过期是自然年清零还是滚动12个月",
+    "effective_query": "积分过期是自然年清零还是滚动12个月 会员积分 V3 评审 滚动12个月 自然年清零",
+    "latency_ms": 18,
+    "is_mock": true,
+    "embedding_provider": "mock",
+    "embedding_model": "mock-embed",
+    "hits": [
+      {
+        "chunk_id": "chk_xxx",
+        "doc_id": "doc_xxx",
+        "kb_id": "default",
+        "doc_name": "积分体系PRD-V2.docx",
+        "version": "V2",
+        "heading_path": "积分体系 V2 › 3. 规则 › 3.2 过期策略",
+        "content": "...",
+        "score": 0.0325,
+        "vector_score": 0.88,
+        "bm25_score": 6.42
+      }
+    ]
+  }
+  ```

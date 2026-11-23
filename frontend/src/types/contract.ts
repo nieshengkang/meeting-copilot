@@ -1,0 +1,905 @@
+export type ApiErrorCode =
+  | 'UNAUTHORIZED'
+  | 'VALIDATION_ERROR'
+  | 'PROVIDER_NOT_CONFIGURED'
+  | 'PROVIDER_AUTH_FAILED'
+  | 'PROVIDER_TIMEOUT'
+  | 'PROVIDER_UNREACHABLE'
+  | 'INTERNAL_ERROR'
+  | 'NETWORK_ERROR'
+  | 'NOT_FOUND'
+  | 'CONFLICT'
+  // Contract 02 (M2 Knowledge Base)
+  | 'KB_NOT_FOUND'
+  | 'DOC_NOT_FOUND'
+  | 'CHUNK_NOT_FOUND'
+  | 'UNSUPPORTED_FILE_TYPE'
+  | 'FILE_TOO_LARGE'
+  | 'DOC_CONFLICT'
+  | 'DOC_PARSE_FAILED'
+  | 'KB_REINDEX_REQUIRED'
+  // Contract 03 (M3 Realtime Audio & ASR)
+  | 'MEETING_NOT_FOUND'
+  | 'SPEAKER_NOT_FOUND'
+  | 'MEETING_ALREADY_ACTIVE'
+  | 'AUDIO_DEVICE_UNAVAILABLE'
+  | 'UNSUPPORTED_AUDIO_FORMAT'
+  // Contract 04 (M4 Semantic Segment, RAG Explain, Ask & Overlay)
+  | 'SEGMENT_NOT_FOUND'
+  | 'ASK_NOT_FOUND'
+  | 'NO_UTTERANCE_TO_EXPLAIN'
+  | 'EXPLAIN_TIMEOUT'
+  // Contract 05 (M5 Summary, History Search, Glossary & Usage)
+  | 'SUMMARY_NOT_FOUND'
+  | 'TERM_NOT_FOUND'
+  | 'TERM_CONFLICT';
+
+export interface ApiErrorDetail {
+  code: ApiErrorCode | string;
+  message: string;
+  details?: Record<string, unknown>;
+}
+
+export interface ApiErrorEnvelope {
+  error: ApiErrorDetail;
+}
+
+export interface HealthResponse {
+  status: string;
+  version: string;
+  uptime_ms: number;
+}
+
+export interface AudioSettings {
+  output_device_id: string;
+  input_device_id: string;
+  mic_enabled: boolean;
+}
+
+export interface AsrSettings {
+  provider: string;
+  app_id?: string;
+  engine: string;
+  hotwords_enabled: boolean;
+  has_credentials: boolean;
+}
+
+export interface LlmProfile {
+  id: string;
+  name: string;
+  provider: string;
+  base_url: string;
+  model: string;
+  has_api_key: boolean;
+}
+
+export interface LlmSettings {
+  primary_profile_id: string;
+  fallback_profile_id: string | null;
+  profiles: LlmProfile[];
+}
+
+export interface EmbeddingSettings {
+  provider: string;
+  base_url: string;
+  model: string;
+  has_api_key: boolean;
+}
+
+export type ExplainVerbosity = 'concise' | 'standard' | 'detailed';
+
+export interface ExplainSettings {
+  verbosity: ExplainVerbosity;
+  explain_self: boolean;
+  pause_seconds: number;
+  max_chars: number;
+  max_seconds: number;
+}
+
+export interface AppSettings {
+  audio: AudioSettings;
+  asr: AsrSettings;
+  llm: LlmSettings;
+  embedding: EmbeddingSettings;
+  explain: ExplainSettings;
+}
+
+export type ConnectivityTarget = 'asr' | 'llm' | 'embedding';
+
+export interface ConnectivityTestRequest {
+  target: ConnectivityTarget;
+  profile_id?: string;
+  timeout_ms?: number;
+}
+
+export interface ConnectivityTestResponse {
+  target: ConnectivityTarget;
+  provider: string;
+  ok: boolean;
+  latency_ms: number;
+  message: string;
+  is_mock: boolean;
+}
+
+// WebSocket Contract 01 §4
+export type WsM1EventType = 'status' | 'ping' | 'pong' | 'control' | 'error';
+
+export type WsReservedEventType =
+  | 'transcript.partial'
+  | 'transcript.final'
+  | 'segment.created'
+  | 'explain.delta'
+  | 'explain.done'
+  | 'ask.delta'
+  | 'ask.done';
+
+export type WsEventType = WsM1EventType | WsReservedEventType;
+
+export interface WsEnvelope<T extends WsEventType = WsEventType, P = unknown> {
+  type: T;
+  ts_ms: number;
+  seq: number;
+  payload: P;
+}
+
+export type MeetingState = 'idle' | 'listening' | 'paused';
+export type MeetingSourceMode = 'live' | 'replay' | 'mock';
+export type AudioChannel = 'loopback' | 'mic';
+export type AsrChannelStatus =
+  | 'idle'
+  | 'connecting'
+  | 'connected'
+  | 'reconnecting'
+  | 'paused'
+  | 'error'
+  | string;
+
+export interface WsStatusPayload {
+  state: MeetingState;
+  backend_ready: boolean;
+  ws_connected: boolean;
+  audio_levels: {
+    loopback: number;
+    mic: number;
+  };
+  error: string | null;
+  // Contract 03 §5.1 incremental fields (optional for backward compatibility with M1)
+  meeting_id?: string | null;
+  meeting_title?: string | null;
+  elapsed_ms?: number;
+  source_mode?: MeetingSourceMode | null;
+  is_mock?: boolean;
+  mic_enabled?: boolean;
+  silence_warning?: boolean;
+  asr_status?: {
+    loopback: AsrChannelStatus;
+    mic: AsrChannelStatus;
+  };
+}
+
+export interface WsPingPongPayload {
+  client_ts_ms: number;
+}
+
+export type ControlAction =
+  | 'start'
+  | 'pause'
+  | 'resume'
+  | 'stop'
+  | 'toggle_mic'
+  | 'explain_now';
+
+export interface WsControlPayload {
+  action: ControlAction;
+  meeting_title?: string;
+  kb_ids?: string[];
+  mic_enabled?: boolean;
+  source_mode?: MeetingSourceMode;
+}
+
+export interface WsTranscriptPartialPayload {
+  meeting_id: string;
+  channel: AudioChannel;
+  speaker_id: string;
+  speaker_name: string;
+  speaker_color: string;
+  text: string;
+  start_ms: number;
+  is_mock?: boolean;
+}
+
+export interface WsTranscriptFinalPayload {
+  utterance_id: string;
+  meeting_id: string;
+  channel: AudioChannel;
+  speaker_id: string;
+  speaker_name: string;
+  speaker_color: string;
+  text: string;
+  start_ms: number;
+  end_ms: number;
+  is_mock?: boolean;
+}
+
+export interface WsErrorPayload {
+  code: string;
+  message: string;
+  segment_id?: string | null;
+  ask_id?: string | null;
+}
+
+export interface LlmProfilePreset {
+  templateKey: 'deepseek' | 'qwen' | 'gemini' | 'ollama' | 'mock';
+  label: string;
+  description: string;
+  provider: string;
+  name: string;
+  base_url: string;
+  model: string;
+  requiresApiKey: boolean;
+}
+
+export const LLM_PROFILE_PRESETS: readonly LlmProfilePreset[] = [
+  {
+    templateKey: 'deepseek',
+    label: 'DeepSeek',
+    description: 'DeepSeek OpenAI 兼容端点',
+    provider: 'deepseek',
+    name: 'DeepSeek Chat',
+    base_url: 'https://api.deepseek.com/v1',
+    model: 'deepseek-chat',
+    requiresApiKey: true,
+  },
+  {
+    templateKey: 'qwen',
+    label: '通义千问',
+    description: '阿里云百炼 DashScope 兼容端点',
+    provider: 'qwen',
+    name: '通义千问 Plus',
+    base_url: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    model: 'qwen-plus',
+    requiresApiKey: true,
+  },
+  {
+    templateKey: 'gemini',
+    label: 'Gemini',
+    description: 'Google Gemini OpenAI 兼容端点',
+    provider: 'gemini',
+    name: 'Gemini 2.5 Flash',
+    base_url: 'https://generativelanguage.googleapis.com/v1beta/openai/',
+    model: 'gemini-2.5-flash',
+    requiresApiKey: true,
+  },
+  {
+    templateKey: 'ollama',
+    label: 'Ollama',
+    description: '本机 Ollama 本地模型（无需云端 Key）',
+    provider: 'ollama',
+    name: 'Ollama 本地模型',
+    base_url: 'http://127.0.0.1:11434/v1',
+    model: 'qwen2.5:7b',
+    requiresApiKey: false,
+  },
+  {
+    templateKey: 'mock',
+    label: 'Mock（模拟）',
+    description: '本地骨架演示与离线联调（非真实云端）',
+    provider: 'mock',
+    name: 'Mock LLM (本地演示)',
+    base_url: '',
+    model: 'mock-gpt',
+    requiresApiKey: false,
+  },
+];
+
+export const DEFAULT_APP_SETTINGS: AppSettings = {
+  audio: {
+    output_device_id: 'default',
+    input_device_id: 'default',
+    mic_enabled: true,
+  },
+  asr: {
+    provider: 'mock',
+    app_id: '',
+    engine: '16k_zh',
+    hotwords_enabled: false,
+    has_credentials: false,
+  },
+  llm: {
+    primary_profile_id: 'default-mock',
+    fallback_profile_id: null,
+    profiles: [
+      {
+        id: 'default-mock',
+        name: 'Mock LLM (本地演示)',
+        provider: 'mock',
+        base_url: '',
+        model: 'mock-gpt',
+        has_api_key: false,
+      },
+    ],
+  },
+  embedding: {
+    provider: 'mock',
+    base_url: '',
+    model: 'mock-embed',
+    has_api_key: false,
+  },
+  explain: {
+    verbosity: 'standard',
+    explain_self: false,
+    pause_seconds: 2.0,
+    max_chars: 150,
+    max_seconds: 45,
+  },
+};
+
+// ============================================================================
+// Contract 02 — Knowledge Base & Hybrid Search (M2)
+// ============================================================================
+
+export const KB_MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB
+export const KB_ALLOWED_FILE_EXTENSIONS = ['.docx', '.md'] as const;
+
+export interface ActiveEmbeddingInfo {
+  provider: string;
+  model: string;
+  is_mock: boolean;
+}
+
+export interface KnowledgeBaseSummary {
+  id: string;
+  name: string;
+  description: string;
+  enabled: boolean;
+  doc_count: number;
+  chunk_count: number;
+  embedding_provider: string;
+  embedding_model: string;
+  embedding_dim: number;
+  needs_reindex: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface KnowledgeBaseListResponse {
+  items: KnowledgeBaseSummary[];
+  active_embedding: ActiveEmbeddingInfo;
+}
+
+export interface CreateKnowledgeBaseRequest {
+  name: string;
+  description?: string;
+}
+
+export interface UpdateKnowledgeBaseRequest {
+  name?: string;
+  description?: string;
+  enabled?: boolean;
+}
+
+export interface DeleteKnowledgeBaseResponse {
+  deleted: boolean;
+  kb_id: string;
+}
+
+export interface ReindexKnowledgeBaseResponse {
+  kb_id: string;
+  reindexed_docs: number;
+  reindexed_chunks: number;
+  embedding_dim: number;
+  is_mock: boolean;
+}
+
+export type KbDocumentStatus = 'processing' | 'ready' | 'failed';
+export type UploadConflictPolicy = 'ask' | 'overwrite' | 'keep_new_version';
+
+export interface KbDocumentSummary {
+  id: string;
+  kb_id: string;
+  filename: string;
+  version: string;
+  file_ext: string;
+  file_size: number;
+  status: KbDocumentStatus;
+  error_message: string;
+  chunk_count: number;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+  is_mock?: boolean;
+}
+
+export interface KbDocumentUploadResponse extends KbDocumentSummary {
+  is_mock: boolean;
+}
+
+export interface KbDocumentListResponse {
+  items: KbDocumentSummary[];
+}
+
+export interface KbChunkItem {
+  id: string;
+  chunk_index: number;
+  heading_path: string;
+  content: string;
+  char_count: number;
+}
+
+export interface KbDocumentPreviewResponse {
+  document: KbDocumentSummary;
+  content_md: string;
+  chunks: KbChunkItem[];
+}
+
+export interface UpdateKbDocumentRequest {
+  enabled?: boolean;
+  version?: string;
+}
+
+export interface DeleteKbDocumentResponse {
+  deleted: boolean;
+  doc_id: string;
+}
+
+export interface KbSearchRequest {
+  query: string;
+  kb_ids?: string[];
+  top_k?: number;
+  meeting_topic?: string;
+  terms?: string[];
+}
+
+export interface KbSearchHit {
+  chunk_id: string;
+  doc_id: string;
+  kb_id: string;
+  doc_name: string;
+  version: string;
+  heading_path: string;
+  content: string;
+  score: number;
+  vector_score: number;
+  bm25_score: number;
+}
+
+export interface KbSearchResponse {
+  query: string;
+  effective_query: string;
+  latency_ms: number;
+  is_mock: boolean;
+  embedding_provider: string;
+  embedding_model: string;
+  hits: KbSearchHit[];
+}
+
+// ============================================================================
+// Contract 03 — Realtime Audio, ASR & Replay (M3)
+// ============================================================================
+
+export const REPLAY_MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB
+export const REPLAY_ALLOWED_FILE_EXTENSIONS = ['.wav', '.json'] as const;
+
+export interface AudioDeviceItem {
+  id: string;
+  name: string;
+  is_default: boolean;
+  is_loopback: boolean;
+  sample_rate: number;
+  channels: number;
+}
+
+export interface AudioDevicesResponse {
+  outputs: AudioDeviceItem[];
+  inputs: AudioDeviceItem[];
+  backend: 'wasapi' | 'mock' | string;
+  is_mock: boolean;
+}
+
+export type MeetingRecordStatus = 'active' | 'paused' | 'ended';
+
+export interface MeetingSummary {
+  id: string;
+  title: string;
+  kb_ids?: string[];
+  status: MeetingRecordStatus | string;
+  source_mode: MeetingSourceMode | string;
+  started_at?: string | null;
+  ended_at?: string | null;
+  duration_s?: number;
+  created_at?: string;
+  is_mock?: boolean;
+}
+
+export interface CurrentMeetingResponse {
+  meeting: MeetingSummary | null;
+}
+
+export interface MeetingUtterance {
+  utterance_id: string;
+  meeting_id: string;
+  speaker_id: string;
+  speaker_name: string;
+  speaker_color: string;
+  channel: AudioChannel;
+  text: string;
+  start_ms: number;
+  end_ms: number;
+  is_mock?: boolean;
+}
+
+export interface MeetingUtterancesResponse {
+  meeting_id?: string;
+  items?: MeetingUtterance[];
+  utterances?: MeetingUtterance[];
+}
+
+export interface RenameSpeakerRequest {
+  name: string;
+}
+
+export interface SpeakerInfo {
+  id: string;
+  name: string;
+  role?: 'self' | 'other' | string;
+  color?: string;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface ReplayMeetingOptions {
+  meetingTitle?: string;
+  channel?: AudioChannel;
+  speed?: number;
+}
+
+export interface ReplayMeetingResponse {
+  meeting_id: string;
+  source_mode: MeetingSourceMode | string;
+  is_mock: boolean;
+  frame_count: number;
+  duration_ms: number;
+}
+
+// ============================================================================
+// Contract 04 — Semantic Segment, RAG Explain, Follow-up Ask & Overlay (M4)
+// ============================================================================
+
+export type ExplainSectionKey = 'talk' | 'logic' | 'relation' | 'questions';
+
+export type SegmentStatus = 'pending' | 'streaming' | 'done' | 'failed';
+
+export type ExplanationFeedback = -1 | 0 | 1;
+
+export type AskStatus = 'streaming' | 'done' | 'failed';
+
+export interface CitationItem {
+  citation_index: number;
+  chunk_id: string;
+  doc_id: string;
+  kb_id: string;
+  doc_name: string;
+  version: string;
+  heading_path: string;
+  snippet: string;
+  score: number;
+}
+
+export interface ExplanationSections {
+  talk: string;
+  logic: string;
+  relation: string;
+  questions: string;
+}
+
+export interface SegmentExplanation {
+  segment_id: string;
+  verbosity: ExplainVerbosity;
+  sections: ExplanationSections;
+  content_md: string;
+  citations: CitationItem[];
+  model: string;
+  provider: string;
+  is_mock: boolean;
+  used_fallback: boolean;
+  latency_ms: number;
+  feedback: ExplanationFeedback;
+  error_message?: string | null;
+}
+
+export interface MeetingSegment {
+  segment_id: string;
+  meeting_id: string;
+  seq_num: number;
+  speaker_id: string;
+  speaker_name: string;
+  speaker_color: string;
+  start_ms: number;
+  end_ms: number;
+  raw_text: string;
+  utterance_ids: string[];
+  is_merged: boolean;
+  status: SegmentStatus;
+  explanation: SegmentExplanation | null;
+}
+
+export interface MeetingSegmentsResponse {
+  meeting_id?: string;
+  items?: MeetingSegment[];
+  segments?: MeetingSegment[];
+}
+
+export interface ExplainNowRequest {
+  utterance_id?: string;
+  text?: string;
+}
+
+export interface ExplainNowResponse {
+  segment_id: string;
+  meeting_id: string;
+  is_merged: boolean;
+  status: SegmentStatus;
+}
+
+export interface RegenerateSegmentRequest {
+  verbosity?: ExplainVerbosity;
+}
+
+export interface RegenerateSegmentResponse {
+  segment_id: string;
+  status: SegmentStatus;
+}
+
+export interface SegmentFeedbackRequest {
+  feedback: ExplanationFeedback;
+}
+
+export interface SegmentFeedbackResponse {
+  segment_id: string;
+  feedback: ExplanationFeedback;
+}
+
+export interface AskMeetingQuestionRequest {
+  question: string;
+  selected_text?: string;
+  segment_id?: string;
+}
+
+export interface AskMeetingQuestionResponse {
+  ask_id: string;
+  meeting_id: string;
+  segment_id?: string | null;
+  selected_text?: string | null;
+  question: string;
+  status: AskStatus;
+  is_mock: boolean;
+}
+
+export interface MeetingQaItem {
+  ask_id: string;
+  meeting_id: string;
+  segment_id?: string | null;
+  selected_text?: string | null;
+  question: string;
+  answer_md: string;
+  citations: CitationItem[];
+  model?: string;
+  provider?: string;
+  is_mock: boolean;
+  status: AskStatus;
+  error_message?: string | null;
+  created_at?: string;
+}
+
+export interface MeetingQasResponse {
+  meeting_id?: string;
+  items?: MeetingQaItem[];
+  qas?: MeetingQaItem[];
+}
+
+// WebSocket Contract 04 §4 Payloads
+
+export interface WsSegmentCreatedPayload {
+  segment_id: string;
+  meeting_id: string;
+  seq_num: number;
+  speaker_id: string;
+  speaker_name: string;
+  speaker_color: string;
+  start_ms: number;
+  end_ms: number;
+  raw_text: string;
+  utterance_ids: string[];
+  is_merged: boolean;
+  status: SegmentStatus;
+}
+
+export interface WsExplainDeltaPayload {
+  segment_id: string;
+  meeting_id: string;
+  section: ExplainSectionKey;
+  delta: string;
+  is_mock?: boolean;
+}
+
+export interface WsExplainDonePayload {
+  segment_id: string;
+  meeting_id: string;
+  verbosity: ExplainVerbosity;
+  sections: ExplanationSections;
+  content_md: string;
+  citations: CitationItem[];
+  model: string;
+  provider: string;
+  is_mock: boolean;
+  used_fallback: boolean;
+  latency_ms: number;
+  feedback?: ExplanationFeedback;
+  error_message?: string | null;
+}
+
+export interface WsAskDeltaPayload {
+  ask_id: string;
+  meeting_id: string;
+  delta: string;
+  is_mock?: boolean;
+}
+
+export interface WsAskDonePayload {
+  ask_id: string;
+  meeting_id: string;
+  question: string;
+  selected_text?: string | null;
+  segment_id?: string | null;
+  answer_md: string;
+  citations: CitationItem[];
+  model: string;
+  provider: string;
+  is_mock: boolean;
+  status?: AskStatus;
+  error_message?: string | null;
+}
+
+// ============================================================================
+// Contract 05 — Summary, History Search, Glossary & Usage (M5 V1.0)
+// ============================================================================
+
+export interface GenerateMeetingSummaryRequest {
+  force_regenerate?: boolean;
+}
+
+export interface UpdateMeetingSummaryRequest {
+  content_md: string;
+}
+
+export interface MeetingSummaryDocument {
+  meeting_id: string;
+  content_md: string;
+  model: string;
+  provider: string;
+  is_mock: boolean;
+  used_map_reduce: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ExportSummaryMarkdownResult {
+  content: string;
+  filename: string;
+  contentType: string;
+}
+
+export interface HistoryMeetingItem {
+  id: string;
+  title: string;
+  status: MeetingRecordStatus | string;
+  source_mode: MeetingSourceMode | string;
+  started_at: string | null;
+  ended_at: string | null;
+  duration_s: number;
+  speaker_count: number;
+  utterance_count: number;
+  segment_count: number;
+  has_summary: boolean;
+}
+
+export interface MeetingListResponse {
+  items: HistoryMeetingItem[];
+  total: number;
+}
+
+export type MeetingSearchHitType = 'utterance' | 'explanation';
+
+export interface MeetingSearchHit {
+  meeting_id: string;
+  meeting_title: string;
+  started_at: string | null;
+  hit_type: MeetingSearchHitType;
+  utterance_id: string | null;
+  segment_id: string | null;
+  speaker_name: string | null;
+  start_ms: number;
+  snippet: string;
+}
+
+export interface MeetingSearchResponse {
+  query: string;
+  items: MeetingSearchHit[];
+}
+
+export interface DeleteMeetingResponse {
+  deleted: boolean;
+  meeting_id: string;
+}
+
+export interface KbTermItem {
+  id: string;
+  kb_id: string;
+  term: string;
+  definition: string;
+  source_chunk_id: string | null;
+  source_doc_id: string | null;
+  source_doc_name: string | null;
+  source_heading_path: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface KbTermListResponse {
+  kb_id: string;
+  items: KbTermItem[];
+}
+
+export interface CreateKbTermRequest {
+  term: string;
+  definition: string;
+  source_chunk_id?: string | null;
+}
+
+export interface UpdateKbTermRequest {
+  term?: string;
+  definition?: string;
+}
+
+export interface DeleteKbTermResponse {
+  deleted: boolean;
+  term_id: string;
+}
+
+export interface ExtractKbTermsResponse {
+  kb_id: string;
+  extracted_count: number;
+  skipped_count: number;
+  is_mock: boolean;
+  items: KbTermItem[];
+}
+
+export interface ActiveTermsResponse {
+  items: KbTermItem[];
+  hotwords: string[];
+}
+
+export interface MeetingUsageStats {
+  meeting_id: string;
+  asr_duration_s: number;
+  llm_input_tokens: number;
+  llm_output_tokens: number;
+  embedding_tokens: number;
+  estimated_cost_cny: number;
+  has_mock_usage: boolean;
+}
+
+export interface TotalUsageStats {
+  meeting_count: number;
+  asr_duration_s: number;
+  llm_input_tokens: number;
+  llm_output_tokens: number;
+  embedding_tokens: number;
+  estimated_cost_cny: number;
+  has_mock_usage: boolean;
+}
+
+export interface UsageSummaryResponse {
+  meeting: MeetingUsageStats | null;
+  total: TotalUsageStats;
+}

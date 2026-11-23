@@ -1,0 +1,1017 @@
+"""M3 realtime dual-channel audio, streaming ASR, persistence, and replay service.
+
+Architectural boundary:
+- Must NEVER import `app.domain.kb`, `app.domain.session_state`, or `app.api.*`.
+- Emits WebSocket events strictly through an injected async `event_sink` callback.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import math
+import time
+import uuid
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from app.core.errors import AppError, ErrorCode
+from app.core.feature_flags import FeatureFlags
+from app.core.secrets import InMemorySecretStore
+from app.providers.audio_resampler import FRAME_DURATION_MS, compute_pcm_rms
+from app.providers.audio_wasapi import DeviceCaptureWorker, WasapiAudioCaptureProvider
+from app.providers.base import (
+    ASRSession,
+    ASRTranscriptEvent,
+    AudioCaptureProvider,
+    AudioChannel,
+    AudioDeviceInventory,
+)
+from app.providers.registry import ProviderRegistry
+from app.storage.database import utc_now_iso
+from app.storage.meeting_repo import (
+    MeetingRecord,
+    MeetingRepository,
+    SpeakerRecord,
+    UtteranceView,
+)
+from app.storage.settings_repo import SettingsRepository
+
+from .dedup import EchoDeduplicator
+from .replay import PreparedReplay, parse_replay_upload
+from .silence import SilenceMonitor
+
+logger = logging.getLogger(__name__)
+
+EventSink = Callable[[str, dict[str, Any]], Awaitable[None]]
+UtteranceFinalCallback = Callable[[UtteranceView], Awaitable[Any]]
+SessionEndingCallback = Callable[[str], Awaitable[Any]]
+HotwordsProviderCallback = Callable[[Sequence[str] | None], list[str]]
+UsageRecorderCallback = Callable[..., Any]
+SessionStateLiteral = Literal["idle", "listening", "paused"]
+SourceModeLiteral = Literal["live", "replay", "mock"]
+
+
+class InvalidRealtimeStateError(ValueError):
+    """Raised when a WS control command is invalid for the current realtime session state."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+@dataclass(frozen=True)
+class ReplayAcceptedResult:
+    meeting_id: str
+    source_mode: Literal["replay"]
+    is_mock: bool
+    frame_count: int
+    duration_ms: int
+
+
+def _make_id(prefix: str) -> str:
+    return f"{prefix}_{uuid.uuid4().hex[:12]}"
+
+
+class RealtimeService:
+    """Orchestrates dual-channel audio capture, independent ASR sessions, and replay."""
+
+    def __init__(
+        self,
+        *,
+        meeting_repo: MeetingRepository,
+        settings_repo: SettingsRepository,
+        secret_store: InMemorySecretStore,
+        provider_registry: ProviderRegistry,
+        audio_provider: AudioCaptureProvider | None = None,
+        feature_flags: FeatureFlags | None = None,
+        event_sink: EventSink | None = None,
+        on_utterance_final: UtteranceFinalCallback | None = None,
+        on_session_ending: SessionEndingCallback | None = None,
+        hotwords_provider: HotwordsProviderCallback | None = None,
+        usage_recorder: UsageRecorderCallback | None = None,
+        silence_rms_threshold: float = 0.005,
+        silence_duration_ms: int = 60_000,
+        echo_window_ms: int = 3000,
+        level_broadcast_interval_s: float = 0.15,
+    ) -> None:
+        self._meeting_repo = meeting_repo
+        self._settings_repo = settings_repo
+        self._secret_store = secret_store
+        self._provider_registry = provider_registry
+        self._audio_provider: AudioCaptureProvider = audio_provider or WasapiAudioCaptureProvider()
+        self._feature_flags = feature_flags or FeatureFlags()
+        self._event_sink = event_sink
+        self._on_utterance_final = on_utterance_final
+        self._on_session_ending = on_session_ending
+        self._hotwords_provider = hotwords_provider
+        self._usage_recorder = usage_recorder
+        self._active_hotwords: list[str] = []
+        self._level_broadcast_interval_s = max(0.05, float(level_broadcast_interval_s))
+
+        self._lock = asyncio.Lock()
+        self._state: SessionStateLiteral = "idle"
+        self._meeting_id: str | None = None
+        self._meeting_title: str | None = None
+        self._source_mode: SourceModeLiteral = "mock"
+        self._is_mock: bool = True
+        self._mic_enabled: bool = self._load_default_mic_enabled()
+        self._audio_levels: dict[AudioChannel, float] = {"loopback": 0.0, "mic": 0.0}
+        self._asr_status: dict[AudioChannel, str] = {"loopback": "idle", "mic": "idle"}
+        self._error: str | None = None
+
+        self._started_monotonic: float | None = None
+        self._accumulated_active_ms: int = 0
+        self._last_level_broadcast_monotonic: float = 0.0
+        self._suppress_status_push: bool = False
+
+        self._silence_monitor = SilenceMonitor(
+            rms_threshold=silence_rms_threshold,
+            silence_duration_ms=silence_duration_ms,
+        )
+        self._echo_dedup = EchoDeduplicator(window_ms=echo_window_ms)
+
+        self._asr_sessions: dict[AudioChannel, ASRSession] = {}
+        self._capture_workers: dict[AudioChannel, DeviceCaptureWorker] = {}
+        self._replay_task: asyncio.Task[None] | None = None
+        self._replay_resume_event = asyncio.Event()
+        self._replay_resume_event.set()
+        self._loop: asyncio.AbstractEventLoop | None = None
+
+    def _load_default_mic_enabled(self) -> bool:
+        try:
+            settings = self._settings_repo.get_settings()
+            return bool(settings.get("audio", {}).get("mic_enabled", True))
+        except Exception:
+            return True
+
+    def set_event_sink(self, sink: EventSink | None) -> None:
+        self._event_sink = sink
+
+    def set_utterance_final_callback(self, cb: UtteranceFinalCallback | None) -> None:
+        self._on_utterance_final = cb
+
+    def set_session_ending_callback(self, cb: SessionEndingCallback | None) -> None:
+        self._on_session_ending = cb
+
+    def is_meeting_active(self, meeting_id: str) -> bool:
+        return self._state in ("listening", "paused") and self._meeting_id == meeting_id
+
+    @property
+    def active_hotwords(self) -> list[str]:
+        return list(self._active_hotwords)
+
+    async def _emit(self, event_type: str, payload: dict[str, Any]) -> None:
+        if self._event_sink is not None:
+            await self._event_sink(event_type, payload)
+
+    def _compute_elapsed_ms(self) -> int:
+        if self._state == "idle":
+            return 0
+        if self._state == "listening" and self._started_monotonic is not None:
+            delta = int(max(0.0, (time.monotonic() - self._started_monotonic) * 1000.0))
+            return self._accumulated_active_ms + delta
+        return self._accumulated_active_ms
+
+    def status_payload(self) -> dict[str, Any]:
+        """Build Contract 03 Section 5.1 status payload (backward compatible with M1)."""
+        return {
+            "state": self._state,
+            "backend_ready": True,
+            "ws_connected": True,
+            "meeting_id": self._meeting_id,
+            "meeting_title": self._meeting_title,
+            "elapsed_ms": self._compute_elapsed_ms(),
+            "source_mode": self._source_mode,
+            "is_mock": self._is_mock,
+            "mic_enabled": self._mic_enabled,
+            "silence_warning": self._silence_monitor.warning,
+            "audio_levels": {
+                "loopback": self._audio_levels["loopback"],
+                "mic": self._audio_levels["mic"],
+            },
+            "asr_status": {
+                "loopback": self._asr_status["loopback"],
+                "mic": self._asr_status["mic"],
+            },
+            "error": self._error,
+        }
+
+    # ------------------------------------------------------------------
+    # REST Query & Management Methods (Contract 03 Sections 4.1 & 4.2)
+    # ------------------------------------------------------------------
+
+    def list_audio_devices(self) -> AudioDeviceInventory:
+        return self._audio_provider.list_device_inventory()
+
+    def get_current_meeting(self) -> MeetingRecord | None:
+        if self._meeting_id is not None:
+            current = self._meeting_repo.get_meeting(self._meeting_id)
+            if current is not None:
+                return current
+        return self._meeting_repo.get_current_or_latest_meeting()
+
+    def list_meeting_utterances(self, meeting_id: str) -> list[UtteranceView]:
+        meeting = self._meeting_repo.get_meeting(meeting_id)
+        if meeting is None:
+            raise AppError(
+                code=ErrorCode.MEETING_NOT_FOUND,
+                status_code=404,
+                message=f"Meeting {meeting_id!r} not found",
+                details={"meeting_id": meeting_id},
+            )
+        return self._meeting_repo.list_utterances(meeting_id)
+
+    def rename_speaker(self, speaker_id: str, name: str) -> SpeakerRecord:
+        cleaned = name.strip()
+        if not cleaned:
+            raise AppError(
+                code=ErrorCode.VALIDATION_ERROR,
+                status_code=422,
+                message="Speaker name must not be empty",
+            )
+        updated = self._meeting_repo.rename_speaker(speaker_id, cleaned)
+        if updated is None:
+            raise AppError(
+                code=ErrorCode.SPEAKER_NOT_FOUND,
+                status_code=404,
+                message=f"Speaker {speaker_id!r} not found",
+                details={"speaker_id": speaker_id},
+            )
+        return updated
+
+    # ------------------------------------------------------------------
+    # Internal Channel Callbacks (ASR & Audio Workers)
+    # ------------------------------------------------------------------
+
+    async def _on_asr_status(self, channel: AudioChannel, new_status: str) -> None:
+        self._asr_status[channel] = new_status
+        if not self._suppress_status_push:
+            await self._emit("status", self.status_payload())
+
+    async def _on_asr_error(self, channel: AudioChannel, code: str, message: str) -> None:
+        self._error = message
+        await self._emit(
+            "error",
+            {"code": code, "message": message, "channel": channel},
+        )
+        if not self._suppress_status_push:
+            await self._emit("status", self.status_payload())
+
+    async def _on_transcript(self, event: ASRTranscriptEvent) -> None:
+        meeting_id = self._meeting_id
+        if meeting_id is None:
+            return
+
+        speaker = self._meeting_repo.get_speaker_for_channel(event.channel)
+        if not event.is_final:
+            await self._emit(
+                "transcript.partial",
+                {
+                    "meeting_id": meeting_id,
+                    "channel": event.channel,
+                    "speaker_id": speaker.id,
+                    "speaker_name": speaker.name,
+                    "speaker_color": speaker.color,
+                    "text": event.text,
+                    "start_ms": event.start_ms,
+                    "is_mock": event.is_mock,
+                },
+            )
+            return
+
+        # Echo deduplication on finalized transcripts: mic ("我") takes precedence over loopback
+        event_ts_ms = event.end_ms if event.end_ms > 0 else self._compute_elapsed_ms()
+        if event.channel == "mic":
+            self._echo_dedup.record_mic_final(event.text, event_ts_ms)
+        elif event.channel == "loopback":
+            if self._echo_dedup.is_echo_duplicate(event.text, event_ts_ms):
+                logger.debug("Dropped duplicate loopback echo final for meeting=%s", meeting_id)
+                return
+
+        saved = self._meeting_repo.create_utterance(
+            utterance_id=_make_id("utt"),
+            meeting_id=meeting_id,
+            speaker_id=speaker.id,
+            channel=event.channel,
+            text=event.text,
+            start_ms=event.start_ms,
+            end_ms=max(event.start_ms, event.end_ms),
+        )
+        await self._emit(
+            "transcript.final",
+            {
+                "utterance_id": saved.utterance_id,
+                "meeting_id": saved.meeting_id,
+                "channel": saved.channel,
+                "speaker_id": saved.speaker_id,
+                "speaker_name": saved.speaker_name,
+                "speaker_color": saved.speaker_color,
+                "text": saved.text,
+                "start_ms": saved.start_ms,
+                "end_ms": saved.end_ms,
+                "is_mock": event.is_mock,
+            },
+        )
+        if self._on_utterance_final is not None:
+            try:
+                await self._on_utterance_final(saved)
+            except Exception as exc:
+                logger.warning("Utterance final callback failed for %s: %s", saved.utterance_id, exc)
+
+    async def ingest_pcm_frame(
+        self,
+        channel: AudioChannel,
+        pcm_frame: bytes,
+        *,
+        rms: float | None = None,
+        force_status_broadcast: bool = False,
+    ) -> None:
+        """Process a single 40ms 16kHz/16bit/mono PCM frame for one channel."""
+        if self._state != "listening":
+            return
+
+        level = compute_pcm_rms(pcm_frame) if rms is None else rms
+        self._audio_levels[channel] = level
+
+        silence_changed = False
+        if channel == "loopback":
+            prev_warn = self._silence_monitor.warning
+            new_warn = self._silence_monitor.observe(
+                level,
+                frame_duration_ms=FRAME_DURATION_MS,
+                is_listening=(self._state == "listening"),
+            )
+            silence_changed = new_warn != prev_warn
+
+        session = self._asr_sessions.get(channel)
+        if session is not None:
+            await session.send_frame(pcm_frame)
+
+        now = time.monotonic()
+        if (
+            force_status_broadcast
+            or silence_changed
+            or (now - self._last_level_broadcast_monotonic) >= self._level_broadcast_interval_s
+        ):
+            self._last_level_broadcast_monotonic = now
+            await self._emit("status", self.status_payload())
+
+    def _on_worker_frame_threadsafe(
+        self,
+        channel: AudioChannel,
+        pcm_frame: bytes,
+        rms: float,
+    ) -> None:
+        loop = self._loop
+        if loop is None or loop.is_closed():
+            return
+        loop.call_soon_threadsafe(
+            lambda: asyncio.create_task(self.ingest_pcm_frame(channel, pcm_frame, rms=rms))
+        )
+
+    def _on_worker_error_threadsafe(
+        self,
+        channel: AudioChannel,
+        code: str,
+        message: str,
+    ) -> None:
+        loop = self._loop
+        if loop is None or loop.is_closed():
+            return
+
+        async def _handle() -> None:
+            self._audio_levels[channel] = 0.0
+            self._asr_status[channel] = "error"
+            self._error = message
+            await self._emit("error", {"code": code, "message": message, "channel": channel})
+            await self._emit("status", self.status_payload())
+
+        loop.call_soon_threadsafe(lambda: asyncio.create_task(_handle()))
+
+    # ------------------------------------------------------------------
+    # Channel Lifecycle Helpers
+    # ------------------------------------------------------------------
+
+    async def _open_asr_channel(
+        self,
+        channel: AudioChannel,
+        *,
+        settings: dict[str, Any],
+        emit_frame_transcripts: bool = False,
+        force_mock: bool = False,
+    ) -> ASRSession:
+        if force_mock:
+            asr_provider = self._provider_registry.resolve_asr(
+                {"asr": {"provider": "mock"}},
+                self._secret_store,
+            )
+        else:
+            asr_provider = self._provider_registry.resolve_asr(settings, self._secret_store)
+
+        hotwords: list[str] = []
+        if bool(settings.get("asr", {}).get("hotwords_enabled", False)) and self._hotwords_provider is not None:
+            kb_ids: list[str] | None = None
+            if self._meeting_id is not None:
+                mtg = self._meeting_repo.get_meeting(self._meeting_id)
+                if mtg is not None and mtg.kb_ids:
+                    kb_ids = mtg.kb_ids
+            try:
+                hotwords = list(self._hotwords_provider(kb_ids))[:100]
+            except Exception as exc:
+                logger.warning("Failed to fetch active hotwords for ASR: %s", exc)
+                hotwords = []
+        self._active_hotwords = hotwords
+
+        session = asr_provider.create_session(
+            channel=channel,
+            on_transcript=self._on_transcript,
+            on_status=self._on_asr_status,
+            on_error=self._on_asr_error,
+            emit_frame_transcripts=emit_frame_transcripts,
+            hotwords=hotwords if hotwords else None,
+        )
+        self._asr_sessions[channel] = session
+        await session.start()
+        return session
+
+    def _start_capture_worker_if_live(
+        self,
+        channel: AudioChannel,
+        *,
+        settings: dict[str, Any],
+    ) -> None:
+        if self._source_mode != "live":
+            return
+        if not isinstance(self._audio_provider, WasapiAudioCaptureProvider):
+            return
+        audio_cfg = settings.get("audio", {})
+        device_id = str(
+            audio_cfg.get("input_device_id", "default")
+            if channel == "mic"
+            else audio_cfg.get("output_device_id", "default")
+        )
+        worker = self._audio_provider.create_capture_worker(
+            channel=channel,
+            device_id=device_id,
+            on_frame=self._on_worker_frame_threadsafe,
+            on_error=self._on_worker_error_threadsafe,
+            max_retries=3,
+        )
+        self._capture_workers[channel] = worker
+        worker.start()
+
+    async def _stop_channel(self, channel: AudioChannel) -> None:
+        worker = self._capture_workers.pop(channel, None)
+        if worker is not None:
+            await asyncio.to_thread(worker.stop)
+
+        session = self._asr_sessions.pop(channel, None)
+        if session is not None:
+            try:
+                await session.stop()
+            except Exception as exc:
+                logger.warning("Error stopping ASR session for %s: %s", channel, exc)
+
+        self._audio_levels[channel] = 0.0
+        self._asr_status[channel] = "disabled" if (channel == "mic" and not self._mic_enabled) else "idle"
+
+    async def _stop_all_channels(self) -> None:
+        for ch in ("loopback", "mic"):
+            worker = self._capture_workers.pop(ch, None)
+            if worker is not None:
+                await asyncio.to_thread(worker.stop)
+
+        sessions = list(self._asr_sessions.values())
+        self._asr_sessions.clear()
+        if sessions:
+            await asyncio.gather(*(s.stop() for s in sessions), return_exceptions=True)
+
+        self._audio_levels = {"loopback": 0.0, "mic": 0.0}
+        self._asr_status = {"loopback": "idle", "mic": "idle"}
+
+    # ------------------------------------------------------------------
+    # WebSocket Control Actions (Contract 03 Section 5.4)
+    # ------------------------------------------------------------------
+
+    async def handle_control(
+        self,
+        *,
+        action: str,
+        meeting_title: str | None = None,
+        kb_ids: Sequence[str] | None = None,
+        mic_enabled: bool | None = None,
+        source_mode: str | None = None,
+    ) -> dict[str, Any]:
+        async with self._lock:
+            self._loop = asyncio.get_running_loop()
+            self._suppress_status_push = True
+            try:
+                if action == "start":
+                    if self._state == "paused":
+                        await self._resume_locked()
+                    elif self._state == "listening":
+                        raise InvalidRealtimeStateError(
+                            "MEETING_ALREADY_ACTIVE",
+                            "A meeting session is already listening",
+                        )
+                    else:
+                        await self._start_live_or_mock_locked(
+                            meeting_title=meeting_title,
+                            kb_ids=kb_ids,
+                            mic_enabled=mic_enabled,
+                            requested_source_mode=source_mode,
+                        )
+                elif action == "pause":
+                    if self._state == "idle":
+                        raise InvalidRealtimeStateError(
+                            "INVALID_STATE_TRANSITION",
+                            "Cannot pause when session is idle",
+                        )
+                    await self._pause_locked()
+                elif action == "resume":
+                    if self._state != "paused":
+                        raise InvalidRealtimeStateError(
+                            "INVALID_STATE_TRANSITION",
+                            "Cannot resume when session is not paused",
+                        )
+                    await self._resume_locked()
+                elif action == "stop":
+                    await self._stop_locked(cancel_replay=True)
+                elif action == "toggle_mic":
+                    await self._toggle_mic_locked(mic_enabled)
+                elif action == "explain_now":
+                    if self._state == "idle":
+                        raise InvalidRealtimeStateError(
+                            "INVALID_STATE_TRANSITION",
+                            "Cannot trigger explain_now when session is idle",
+                        )
+                    self._error = None
+                else:
+                    raise InvalidRealtimeStateError(
+                        "VALIDATION_ERROR",
+                        f"Unsupported control action: {action!r}",
+                    )
+                return self.status_payload()
+            finally:
+                self._suppress_status_push = False
+
+    async def _start_live_or_mock_locked(
+        self,
+        *,
+        meeting_title: str | None,
+        kb_ids: Sequence[str] | None,
+        mic_enabled: bool | None,
+        requested_source_mode: str | None,
+    ) -> None:
+        settings = self._settings_repo.get_settings()
+        resolved_mic = (
+            bool(mic_enabled)
+            if mic_enabled is not None
+            else bool(settings.get("audio", {}).get("mic_enabled", True))
+        )
+        asr_provider = self._provider_registry.resolve_asr(settings, self._secret_store)
+
+        # Anti-Fake & Fail-Closed: real live capture only when real ASR + real WASAPI + enabled
+        if requested_source_mode == "mock" or asr_provider.is_mock:
+            resolved_mode: SourceModeLiteral = "mock"
+            is_mock = True
+        else:
+            inv = self._audio_provider.list_device_inventory()
+            if self._feature_flags.real_audio_capture and not inv.is_mock:
+                resolved_mode = "live"
+                is_mock = False
+            else:
+                resolved_mode = "mock"
+                is_mock = True
+
+        title = (meeting_title or "").strip() or "未命名会议"
+        meeting_id = _make_id("mtg")
+        self._meeting_repo.create_meeting(
+            meeting_id=meeting_id,
+            title=title,
+            kb_ids=list(kb_ids or ()),
+            source_mode=resolved_mode,
+            status="active",
+        )
+
+        self._meeting_id = meeting_id
+        self._meeting_title = title
+        self._source_mode = resolved_mode
+        self._is_mock = is_mock
+        self._mic_enabled = resolved_mic
+        self._error = None
+        self._audio_levels = {"loopback": 0.0, "mic": 0.0}
+        self._asr_status = {
+            "loopback": "idle",
+            "mic": "idle" if resolved_mic else "disabled",
+        }
+        self._silence_monitor.reset()
+        self._echo_dedup.reset()
+        self._accumulated_active_ms = 0
+        self._started_monotonic = time.monotonic()
+        self._last_level_broadcast_monotonic = time.monotonic()
+        self._state = "listening"
+
+        force_mock_asr = is_mock
+        await self._open_asr_channel(
+            "loopback",
+            settings=settings,
+            emit_frame_transcripts=False,
+            force_mock=force_mock_asr,
+        )
+        self._start_capture_worker_if_live("loopback", settings=settings)
+
+        if resolved_mic:
+            await self._open_asr_channel(
+                "mic",
+                settings=settings,
+                emit_frame_transcripts=False,
+                force_mock=force_mock_asr,
+            )
+            self._start_capture_worker_if_live("mic", settings=settings)
+
+    async def _pause_locked(self) -> None:
+        if self._state == "listening" and self._started_monotonic is not None:
+            delta = int(max(0.0, (time.monotonic() - self._started_monotonic) * 1000.0))
+            self._accumulated_active_ms += delta
+            self._started_monotonic = None
+
+        self._state = "paused"
+        self._error = None
+        self._replay_resume_event.clear()
+
+        for worker in self._capture_workers.values():
+            worker.pause()
+        if self._asr_sessions:
+            await asyncio.gather(
+                *(s.pause() for s in self._asr_sessions.values()),
+                return_exceptions=True,
+            )
+        if self._meeting_id is not None:
+            self._meeting_repo.update_meeting_status(self._meeting_id, status="paused")
+
+    async def _resume_locked(self) -> None:
+        self._state = "listening"
+        self._error = None
+        self._started_monotonic = time.monotonic()
+        self._last_level_broadcast_monotonic = time.monotonic()
+        self._replay_resume_event.set()
+
+        for worker in self._capture_workers.values():
+            worker.resume()
+        if self._asr_sessions:
+            await asyncio.gather(
+                *(s.resume() for s in self._asr_sessions.values()),
+                return_exceptions=True,
+            )
+        if self._meeting_id is not None:
+            self._meeting_repo.update_meeting_status(self._meeting_id, status="active")
+
+    async def _toggle_mic_locked(self, mic_enabled: bool | None) -> None:
+        target = (not self._mic_enabled) if mic_enabled is None else bool(mic_enabled)
+        self._mic_enabled = target
+        self._error = None
+
+        if self._state == "idle":
+            self._asr_status["mic"] = "idle" if target else "disabled"
+            self._audio_levels["mic"] = 0.0
+            return
+
+        if not target:
+            await self._stop_channel("mic")
+        else:
+            if "mic" not in self._asr_sessions:
+                settings = self._settings_repo.get_settings()
+                session = await self._open_asr_channel(
+                    "mic",
+                    settings=settings,
+                    emit_frame_transcripts=False,
+                    force_mock=self._is_mock,
+                )
+                if self._state == "paused":
+                    await session.pause()
+                self._start_capture_worker_if_live("mic", settings=settings)
+
+    async def _stop_locked(
+        self,
+        *,
+        cancel_replay: bool,
+        final_duration_ms: int | None = None,
+    ) -> None:
+        if cancel_replay and self._replay_task is not None:
+            task = self._replay_task
+            self._replay_task = None
+            self._replay_resume_event.set()
+            if not task.done():
+                task.cancel()
+                try:
+                    await task
+                except (asyncio.CancelledError, Exception):
+                    pass
+
+        elapsed_ms = (
+            final_duration_ms
+            if final_duration_ms is not None
+            else self._compute_elapsed_ms()
+        )
+        meeting_id = self._meeting_id
+
+        await self._stop_all_channels()
+
+        if meeting_id is not None:
+            if self._on_session_ending is not None:
+                try:
+                    await self._on_session_ending(meeting_id)
+                except Exception as exc:
+                    logger.warning("Session ending callback failed for meeting=%s: %s", meeting_id, exc)
+            duration_s = max(0, int(round(elapsed_ms / 1000.0)))
+            if elapsed_ms > 0 and duration_s == 0:
+                duration_s = 1
+            self._meeting_repo.update_meeting_status(
+                meeting_id,
+                status="ended",
+                ended_at=utc_now_iso(),
+                duration_s=duration_s,
+            )
+            if self._usage_recorder is not None and elapsed_ms > 0:
+                try:
+                    settings = self._settings_repo.get_settings()
+                    asr_cfg = settings.get("asr", {}) if isinstance(settings, dict) else {}
+                    asr_provider_name = (
+                        "mock" if self._is_mock else str(asr_cfg.get("provider", "tencent"))
+                    )
+                    asr_model_name = (
+                        "mock-asr" if self._is_mock else str(asr_cfg.get("engine", "16k_zh"))
+                    )
+                    self._usage_recorder(
+                        meeting_id=meeting_id,
+                        kind="asr",
+                        provider=asr_provider_name,
+                        model=asr_model_name,
+                        is_mock=self._is_mock,
+                        audio_ms=int(elapsed_ms),
+                    )
+                except Exception as exc:
+                    logger.warning("Failed to record ASR usage for meeting=%s: %s", meeting_id, exc)
+
+        self._state = "idle"
+        self._meeting_id = None
+        self._meeting_title = None
+        self._error = None
+        self._started_monotonic = None
+        self._accumulated_active_ms = 0
+        self._silence_monitor.reset()
+        self._echo_dedup.reset()
+        self._replay_resume_event.set()
+
+    # ------------------------------------------------------------------
+    # Replay Pipeline (`.wav` & `.json`, Contract 03 Section 4.3)
+    # ------------------------------------------------------------------
+
+    async def start_replay(
+        self,
+        *,
+        raw_filename: str | None,
+        file_bytes: bytes,
+        meeting_title: str | None = None,
+        channel: str = "loopback",
+        speed: float = 1.0,
+    ) -> ReplayAcceptedResult:
+        if not math.isfinite(speed) or speed < 0.5 or speed > 20.0:
+            raise AppError(
+                code=ErrorCode.VALIDATION_ERROR,
+                status_code=422,
+                message="Replay speed must be between 0.5 and 20.0",
+                details={"speed": speed},
+            )
+
+        # Decode & resample off the event loop (also cleans up temp file immediately)
+        prepared = await asyncio.to_thread(
+            parse_replay_upload,
+            raw_filename=raw_filename,
+            file_bytes=file_bytes,
+            meeting_title=meeting_title,
+            default_channel=channel,
+        )
+
+        async with self._lock:
+            if self._state != "idle":
+                raise AppError(
+                    code=ErrorCode.MEETING_ALREADY_ACTIVE,
+                    status_code=409,
+                    message="Another listening or replay meeting session is already active",
+                    details={"active_meeting_id": self._meeting_id},
+                )
+
+            self._loop = asyncio.get_running_loop()
+            settings = self._settings_repo.get_settings()
+            asr_provider = self._provider_registry.resolve_asr(settings, self._secret_store)
+            # JSON script replay is always simulated; WAV replay follows configured ASR provider
+            is_mock = True if prepared.kind == "json" else asr_provider.is_mock
+
+            meeting_id = _make_id("mtg")
+            self._meeting_repo.create_meeting(
+                meeting_id=meeting_id,
+                title=prepared.title,
+                kb_ids=[],
+                source_mode="replay",
+                status="active",
+            )
+
+            channels_needed: set[AudioChannel] = {prepared.default_channel}
+            if prepared.kind == "json":
+                channels_needed.update(u.channel for u in prepared.utterances)
+            mic_active = "mic" in channels_needed or bool(
+                settings.get("audio", {}).get("mic_enabled", True)
+            )
+
+            self._meeting_id = meeting_id
+            self._meeting_title = prepared.title
+            self._source_mode = "replay"
+            self._is_mock = is_mock
+            self._mic_enabled = mic_active
+            self._error = None
+            self._audio_levels = {"loopback": 0.0, "mic": 0.0}
+            self._asr_status = {
+                "loopback": "idle",
+                "mic": "idle" if mic_active else "disabled",
+            }
+            self._silence_monitor.reset()
+            self._echo_dedup.reset()
+            self._accumulated_active_ms = 0
+            self._started_monotonic = time.monotonic()
+            self._last_level_broadcast_monotonic = 0.0
+            self._replay_resume_event.set()
+            self._state = "listening"
+
+            self._suppress_status_push = True
+            try:
+                emit_frame_asr = prepared.kind == "wav" and is_mock
+                for ch in sorted(channels_needed):
+                    ch_typed: AudioChannel = "mic" if ch == "mic" else "loopback"
+                    await self._open_asr_channel(
+                        ch_typed,
+                        settings=settings,
+                        emit_frame_transcripts=emit_frame_asr,
+                        force_mock=is_mock,
+                    )
+            except Exception:
+                await self._stop_locked(cancel_replay=False, final_duration_ms=0)
+                raise
+            finally:
+                self._suppress_status_push = False
+
+            self._replay_task = asyncio.create_task(
+                self._run_replay_task(prepared=prepared, speed=speed, meeting_id=meeting_id)
+            )
+
+        return ReplayAcceptedResult(
+            meeting_id=meeting_id,
+            source_mode="replay",
+            is_mock=is_mock,
+            frame_count=len(prepared.frames),
+            duration_ms=prepared.duration_ms,
+        )
+
+    async def _run_replay_task(
+        self,
+        *,
+        prepared: PreparedReplay,
+        speed: float,
+        meeting_id: str,
+    ) -> None:
+        try:
+            await self._emit("status", self.status_payload())
+            frame_delay = max(0.001, (FRAME_DURATION_MS / 1000.0) / speed)
+
+            if prepared.kind == "wav":
+                first_nonzero_pushed = False
+                for frame in prepared.frames:
+                    await self._replay_resume_event.wait()
+                    if self._meeting_id != meeting_id:
+                        return
+                    rms = compute_pcm_rms(frame)
+                    force_push = not first_nonzero_pushed and rms > 0.0
+                    if force_push:
+                        first_nonzero_pushed = True
+                    await self.ingest_pcm_frame(
+                        prepared.default_channel,
+                        frame,
+                        rms=rms,
+                        force_status_broadcast=force_push,
+                    )
+                    await asyncio.sleep(frame_delay)
+            else:
+                await self._run_json_script_replay(
+                    prepared=prepared,
+                    speed=speed,
+                    meeting_id=meeting_id,
+                )
+
+            # Gracefully finalize replay, persist ended_at & duration_s, and emit state="idle"
+            async with self._lock:
+                if self._meeting_id == meeting_id:
+                    self._replay_task = None
+                    self._suppress_status_push = True
+                    try:
+                        await self._stop_locked(
+                            cancel_replay=False,
+                            final_duration_ms=prepared.duration_ms,
+                        )
+                    finally:
+                        self._suppress_status_push = False
+                    await self._emit("status", self.status_payload())
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.exception("Replay task failed for meeting=%s: %s", meeting_id, type(exc).__name__)
+            async with self._lock:
+                if self._meeting_id == meeting_id:
+                    self._replay_task = None
+                    self._suppress_status_push = True
+                    try:
+                        await self._stop_locked(cancel_replay=False)
+                    finally:
+                        self._suppress_status_push = False
+                    await self._emit(
+                        "error",
+                        {"code": "INTERNAL_ERROR", "message": f"Replay failed: {type(exc).__name__}"},
+                    )
+                    await self._emit("status", self.status_payload())
+
+    async def _run_json_script_replay(
+        self,
+        *,
+        prepared: PreparedReplay,
+        speed: float,
+        meeting_id: str,
+    ) -> None:
+        total_frames = len(prepared.frames)
+        step_delay = max(0.004, 0.08 / speed)
+
+        for idx, utt in enumerate(prepared.utterances):
+            await self._replay_resume_event.wait()
+            if self._meeting_id != meeting_id:
+                return
+
+            # Pick non-zero synthesized PCM frames belonging to this utterance window
+            start_frame = min(total_frames - 1, max(0, utt.start_ms // FRAME_DURATION_MS))
+            end_frame = min(total_frames, max(start_frame + 1, utt.end_ms // FRAME_DURATION_MS))
+            sample_frames = prepared.frames[start_frame : min(end_frame, start_frame + 3)]
+            if not sample_frames and prepared.frames:
+                sample_frames = [prepared.frames[idx % total_frames]]
+
+            for f_idx, pcm_frame in enumerate(sample_frames):
+                await self._replay_resume_event.wait()
+                if self._meeting_id != meeting_id:
+                    return
+                await self.ingest_pcm_frame(
+                    utt.channel,
+                    pcm_frame,
+                    force_status_broadcast=(f_idx == 0),
+                )
+
+            # Emit progressive transcript.partial events
+            for partial_text in utt.partials:
+                await self._replay_resume_event.wait()
+                if self._meeting_id != meeting_id:
+                    return
+                await self._on_transcript(
+                    ASRTranscriptEvent(
+                        channel=utt.channel,
+                        is_final=False,
+                        text=partial_text,
+                        start_ms=utt.start_ms,
+                        end_ms=utt.end_ms,
+                        is_mock=True,
+                    )
+                )
+                await asyncio.sleep(step_delay)
+
+            # Emit finalized transcript.final (runs echo dedup + SQLite persistence + WS broadcast)
+            await self._replay_resume_event.wait()
+            if self._meeting_id != meeting_id:
+                return
+            await self._on_transcript(
+                ASRTranscriptEvent(
+                    channel=utt.channel,
+                    is_final=True,
+                    text=utt.text,
+                    start_ms=utt.start_ms,
+                    end_ms=utt.end_ms,
+                    is_mock=True,
+                )
+            )
+            await asyncio.sleep(step_delay)
+
+    async def shutdown(self) -> None:
+        """Stop all active sessions/workers cleanly during application shutdown."""
+        async with self._lock:
+            self._suppress_status_push = True
+            try:
+                await self._stop_locked(cancel_replay=True)
+            finally:
+                self._suppress_status_push = False

@@ -1,11 +1,16 @@
 issue_id,title,owner_role,wave,priority,status,dependencies,source,pr_or_evidence,notes
-M1-BE-001,Python FastAPI本地服务骨架与M1核心契约实现,backend,1,P0,READY,Contract-01,docs/04-api/01-Local-Core-Contract-v0.1.md,,待Wave 1启动批准
-M1-FE-001,Electron桌面壳/子进程管理/safeStorage密钥与设置页,frontend,1,P0,READY,Contract-01,docs/04-api/01-Local-Core-Contract-v0.1.md,,可按契约与M1-BE-001并行
-M1-QA-001,架构静态门禁/跨进程契约冒烟与真实CI流水线,qa,1,P0,READY,M1-BE-001/M1-FE-001(CI接入段),docs/02-architecture/01-技术基线-v1.0.md,,架构脚本可先行;冒烟随BE合入后收口
-M2-KB-001,知识库导入解析分块与LanceDB+BM25混合检索,backend,2,P0,BACKLOG,M1-BE-001,docs/01-prd/01-PRD-Meeting-Copilot-v1.0.md#5.6,,Wave 2规划时细化
-M2-FE-001,知识库管理页与检索测试页,frontend,2,P0,BACKLOG,M1-FE-001/M2-KB-001,docs/01-prd/01-PRD-Meeting-Copilot-v1.0.md#5.6,,Wave 2规划时细化
-M3-AUDIO-001,双路音频采集/腾讯云ASR与音频文件模拟回放,backend,3,P0,BACKLOG,M1-BE-001,docs/01-prd/01-PRD-Meeting-Copilot-v1.0.md#5.1-5.3,,Wave 3规划时细化
-M3-FE-001,实时转写面板/音量状态栏与音频导入模拟入口,frontend,3,P0,BACKLOG,M1-FE-001/M3-AUDIO-001,docs/01-prd/01-PRD-Meeting-Copilot-v1.0.md#5.1-5.2,,Wave 3规划时细化
-M4-EXP-001,语义分段器/RAG四块流式解释与追问引擎,backend,4,P0,BACKLOG,M2-KB-001/M3-AUDIO-001,docs/01-prd/01-PRD-Meeting-Copilot-v1.0.md#5.4-5.8,,Wave 4 MVP核心
-M4-FE-001,解释卡片流/PRD出处抽屉/追问与置顶悬浮窗,frontend,4,P0,BACKLOG,M3-FE-001/M4-EXP-001,docs/01-prd/01-PRD-Meeting-Copilot-v1.0.md#5.5-5.11,,Wave 4 MVP核心
-M5-ENH-001,会后纪要导出/历史会议全文检索/术语表与热词,backend+frontend,5,P1,BACKLOG,M4-EXP-001/M4-FE-001,docs/01-prd/01-PRD-Meeting-Copilot-v1.0.md#5.7-5.10,,Wave 5 V1.0增强
+M1-BE-001,Python FastAPI本地服务骨架与M1核心契约实现,backend,1,P0,DONE,Contract-01,docs/04-api/01-Local-Core-Contract-v0.1.md,PR#2 (f28a201) / CI 44710861357,59/59 pytest + 5/5 contract-smoke通过;Mock边界已注明
+M1-FE-001,Electron桌面壳/子进程管理/safeStorage密钥与设置页,frontend,1,P0,DONE,Contract-01,docs/04-api/01-Local-Core-Contract-v0.1.md,PR#3 (a3e6b3a) / CI 44710861357,27/27 Vitest + typecheck/build + BackendManager实测拉起Python通过
+M1-QA-001,架构静态门禁/跨进程契约冒烟与真实CI流水线,qa,1,P0,DONE,M1-BE-001/M1-FE-001(CI接入段),docs/02-architecture/01-技术基线-v1.0.md,PR#1 (dd89bc8) / CI 44710861357,8/8门禁反例单测 + 5/5规则全仓0违规 + 6/6 CI绿灯
+M2-BE-001,知识库解析/分块/LanceDB向量化与BM25混合检索后端,backend,2,P0,DONE,Contract-02/M1-BE-001,docs/04-api/02-Knowledge-Base-Contract-v0.1.md,PR#8 (1ba4da8) / CI 44734372182,109/109 pytest + 10/10 E2E冒烟 + 真实PRD导入检索Top-1命中;Mock Embedding已明示
+M2-FE-001,知识库管理工作区/文档预览抽屉与检索测试页,frontend,2,P0,DONE,Contract-02/M1-FE-001,docs/04-api/02-Knowledge-Base-Contract-v0.1.md,PR#7 (edb96b5) / CI 44734372182,45/45 Vitest + typecheck/build + 单飞行队列锁与转义表格加固
+M2-QA-001,架构门禁加固/M2知识库跨进程冒烟与CI提速,qa,2,P0,DONE,M2-BE-001(冒烟全跑段),docs/04-api/02-Knowledge-Base-Contract-v0.1.md,PR#6 (9db2aa1) / CI 44734372182,10/10门禁正反例 + 5/5规则0违规 + 10/10 M1+M2跨进程冒烟 + CI npm缓存
+M3-BE-001,双路音频采集/重采样/腾讯云实时ASR与模拟回放后端,backend,3,P0,DONE,Contract-03/M1-BE-001,docs/04-api/03-Realtime-Audio-ASR-Contract-v0.1.md,PR#13 (2e2f589) / CI 44865933248,139/139 pytest + 14/14 E2E冒烟 + 本机Realtek WASAPI声卡真实枚举通过
+M3-FE-001,实时转写面板/双路音量条/设备选择与音频模拟入口,frontend,3,P0,DONE,Contract-03/M1-FE-001,docs/04-api/03-Realtime-Audio-ASR-Contract-v0.1.md,PR#12 (c7a2721) / CI 44865933248,61/61 Vitest + typecheck/build + 三栏实时转写与合规弹窗/模拟会议落地
+M3-QA-001,收紧M2冒烟护栏与M3实时音频/WS转写跨进程冒烟套件,qa,3,P0,DONE,M3-BE-001(M3冒烟全跑段),docs/04-api/03-Realtime-Audio-ASR-Contract-v0.1.md,PR#11 (7f12cef) / CI 44865933248,M2去skip强制校验 + 14/14 M1+M2+M3全链跨进程冒烟通过
+M4-BE-001,语义分段器/RAG四块流式人话解释/反幻觉引用与会中追问后端,backend,4,P0,DONE,Contract-04/M2-BE-001/M3-BE-001,docs/04-api/04-Semantic-Explain-Ask-Overlay-Contract-v0.1.md,PR#18 (2dcf85e) / CI 44888877363,159/159 pytest + 18/18 E2E冒烟 + 场景B真实PRD RAG解释与追问闭环通过
+M4-FE-001,人话解释卡片流/PRD出处抽屉联动/会中追问与置顶悬浮窗,frontend,4,P0,DONE,Contract-04/M2-FE-001/M3-FE-001,docs/04-api/04-Semantic-Explain-Ask-Overlay-Contract-v0.1.md,PR#17 (2ab582c) / CI 44888877363,72/72 Vitest + typecheck/build + 三栏MVP与Electron置顶悬浮窗落地
+M4-QA-001,收紧M3冒烟护栏与M4 MVP全链路跨进程冒烟套件,qa,4,P0,DONE,M4-BE-001(M4冒烟全跑段),docs/04-api/04-Semantic-Explain-Ask-Overlay-Contract-v0.1.md,PR#16 (d0736d7) / CI 44888877363,M3去skip强制校验 + 18/18 M1~M4全链跨进程冒烟通过
+M5-BE-001,会后纪要(含Map-Reduce)/历史全文搜索/术语表与本地费用统计后端,backend,5,P0,DONE,Contract-05/M4-BE-001,docs/04-api/05-Summary-History-Glossary-Usage-Contract-v0.1.md,PR#22 (537a494) / CI 44907865552,171/171 pytest + 21/21 E2E冒烟 + Schema v5与真实PRD术语抽取/7段纪要导出联调通过;Mock边界已明示
+M5-FE-001,历史会议工作区/会后纪要导出/术语表高亮/费用统计与悬浮窗收口,frontend,5,P0,DONE,Contract-05/M4-FE-001,docs/04-api/05-Summary-History-Glossary-Usage-Contract-v0.1.md,PR#23 (fece9ae) / CI 44907865552,83/83 Vitest + typecheck/build + 零dangerouslySetInnerHTML + W4悬浮窗拖拽与错误态收口完成
+M5-QA-001,收紧M4冒烟护栏与M5 V1.0全链路跨进程冒烟套件,qa,5,P0,DONE,M5-BE-001(M5冒烟全跑段),docs/04-api/05-Summary-History-Glossary-Usage-Contract-v0.1.md,PR#21 (81592ce) / CI 44907865552,M4去skip强制校验 + 21/21 M1~M5全链跨进程冒烟0 skip通过

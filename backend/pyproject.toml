@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "meeting-copilot-backend"
+version = "0.1.0"
+description = "Meeting Copilot local Python FastAPI core service"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0,<1.0.0",
+    "uvicorn[standard]>=0.32.0,<1.0.0",
+    "httpx[socks]>=0.27.0,<1.0.0",
+    "pydantic>=2.9.0,<3.0.0",
+    "websockets>=13.0,<16.0",
+    "lancedb>=0.15.0,<1.0.0",
+    "mammoth>=1.8.0,<2.0.0",
+    "python-docx>=1.1.0,<2.0.0",
+    "rank-bm25>=0.2.2,<1.0.0",
+    "jieba>=0.42.1,<1.0.0",
+    "python-multipart>=0.0.12,<1.0.0",
+    "numpy>=1.26.0",
+    "soxr>=0.5.0",
+    'pyaudiowpatch>=0.2.12; sys_platform == "win32"',
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0,<10.0.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

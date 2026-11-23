@@ -1,0 +1,317 @@
+"""Application factory and CLI entrypoint (`python -m app.main`)."""
+
+from __future__ import annotations
+
+import json
+import logging
+import socket
+import sys
+import time
+from collections.abc import AsyncIterator, Callable, Sequence
+from contextlib import asynccontextmanager
+
+import httpx
+import uvicorn
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app import APP_VERSION
+from app.api.routes_connectivity import router as connectivity_router
+from app.api.routes_explain import router as explain_router
+from app.api.routes_health import router as health_router
+from app.api.routes_kb import router as kb_router
+from app.api.routes_realtime import router as realtime_router
+from app.api.routes_secrets import router as secrets_router
+from app.api.routes_settings import router as settings_router
+from app.api.routes_v1enh import router as v1enh_router
+from app.api.ws_events import WSConnectionManager
+from app.api.ws_events import router as ws_router
+from app.core.config import ConfigError, RuntimeConfig
+from app.core.errors import register_exception_handlers
+from app.core.feature_flags import FeatureFlags
+from app.core.logging import SecretRedactingFilter, configure_logging
+from app.core.secrets import InMemorySecretStore
+from app.domain.explain.explainer import ExplainKBHit, ExplainKBSearchResult
+from app.domain.explain.service import ExplainService
+from app.domain.kb.service import KBService
+from app.domain.realtime.service import RealtimeService
+from app.domain.session_state import SessionStateMachine
+from app.domain.v1enh.service import V1EnhService
+from app.providers.audio_wasapi import WasapiAudioCaptureProvider
+from app.providers.base import AudioCaptureProvider
+from app.providers.registry import ProviderRegistry
+from app.storage.database import Database
+from app.storage.explain_repo import ExplainRepository
+from app.storage.kb_repo import KBRepository
+from app.storage.meeting_repo import MeetingRepository
+from app.storage.settings_repo import SettingsRepository
+from app.storage.v1enh_repo import V1EnhRepository
+from app.storage.vector_store import LanceVectorStore
+
+logger = logging.getLogger(__name__)
+
+
+def build_ready_line(host: str, port: int, version: str = APP_VERSION) -> str:
+    """Serialize the single-line stdout JSON startup handshake (Contract 01 Section 1)."""
+    return json.dumps(
+        {
+            "event": "server.ready",
+            "host": host,
+            "port": port,
+            "version": version,
+        },
+        separators=(",", ":"),
+    )
+
+
+def create_app(
+    config: RuntimeConfig | None = None,
+    *,
+    http_transport: httpx.AsyncBaseTransport | None = None,
+    audio_provider: AudioCaptureProvider | None = None,
+    feature_flags: FeatureFlags | None = None,
+) -> FastAPI:
+    """Create and wire the Meeting Copilot FastAPI application."""
+    runtime_config = config or RuntimeConfig.from_env()
+    resolved_flags = feature_flags or FeatureFlags()
+    secret_store = InMemorySecretStore()
+    database = Database(runtime_config.db_path)
+    settings_repo = SettingsRepository(database)
+    kb_repo = KBRepository(database)
+    meeting_repo = MeetingRepository(database)
+    explain_repo = ExplainRepository(database)
+    v1enh_repo = V1EnhRepository(database)
+    vector_store = LanceVectorStore(runtime_config.lancedb_dir)
+    provider_registry = ProviderRegistry(http_transport=http_transport)
+
+    # Holder so V1EnhService can query RealtimeService active status without circular construction
+    realtime_holder: list[RealtimeService] = []
+    v1enh_service = V1EnhService(
+        v1enh_repo=v1enh_repo,
+        meeting_repo=meeting_repo,
+        explain_repo=explain_repo,
+        kb_repo=kb_repo,
+        settings_repo=settings_repo,
+        secret_store=secret_store,
+        provider_registry=provider_registry,
+        is_meeting_active_fn=lambda mid: bool(
+            realtime_holder and realtime_holder[0].is_meeting_active(mid)
+        ),
+    )
+
+    kb_service = KBService(
+        kb_repo=kb_repo,
+        settings_repo=settings_repo,
+        secret_store=secret_store,
+        provider_registry=provider_registry,
+        vector_store=vector_store,
+        kb_files_dir=runtime_config.kb_files_dir,
+        usage_recorder=v1enh_service.record_usage,
+    )
+    session_state = SessionStateMachine()
+    ws_manager = WSConnectionManager()
+    resolved_audio_provider: AudioCaptureProvider = audio_provider or WasapiAudioCaptureProvider()
+
+    # Ensure database schema exists even when tests call TestClient without lifespan context
+    database.initialize()
+
+    async def _kb_search_for_explain(
+        query: str,
+        kb_ids: Sequence[str] | None,
+        meeting_topic: str | None,
+        top_k: int,
+    ) -> ExplainKBSearchResult:
+        if kb_ids:
+            target_kb_ids = [kid for kid in kb_ids if kid]
+        else:
+            target_kb_ids = [kb.id for kb in kb_repo.list_kbs() if kb.enabled]
+        searchable = kb_repo.list_searchable_chunks(target_kb_ids)
+        if not searchable:
+            return ExplainKBSearchResult(hits=[], kb_empty=True)
+
+        search_res = await kb_service.search(
+            query=query,
+            kb_ids=target_kb_ids,
+            top_k=top_k,
+            meeting_topic=meeting_topic,
+        )
+        relevant = [
+            ExplainKBHit(
+                chunk_id=h.chunk_id,
+                doc_id=h.doc_id,
+                kb_id=h.kb_id,
+                doc_name=h.doc_name,
+                version=h.version,
+                heading_path=h.heading_path,
+                content=h.content,
+                score=h.score,
+            )
+            for h in search_res.hits
+            if h.bm25_score > 0.0 or h.vector_score >= 0.28
+        ]
+        return ExplainKBSearchResult(hits=relevant, kb_empty=False)
+
+    explain_service = ExplainService(
+        explain_repo=explain_repo,
+        meeting_repo=meeting_repo,
+        settings_repo=settings_repo,
+        secret_store=secret_store,
+        provider_registry=provider_registry,
+        kb_search_fn=_kb_search_for_explain,
+        event_sink=ws_manager.broadcast_event,
+        usage_recorder=v1enh_service.record_usage,
+    )
+
+    realtime_service = RealtimeService(
+        meeting_repo=meeting_repo,
+        settings_repo=settings_repo,
+        secret_store=secret_store,
+        provider_registry=provider_registry,
+        audio_provider=resolved_audio_provider,
+        feature_flags=resolved_flags,
+        event_sink=ws_manager.broadcast_event,
+        on_utterance_final=explain_service.on_utterance_final,
+        on_session_ending=explain_service.on_session_ending,
+        hotwords_provider=v1enh_service.get_active_hotwords_for_asr,
+        usage_recorder=v1enh_service.record_usage,
+    )
+    realtime_holder.append(realtime_service)
+
+    secret_filter = SecretRedactingFilter(
+        secret_values_provider=lambda: [
+            runtime_config.auth_token,
+            *secret_store.iter_secret_values(),
+        ]
+    )
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        database.initialize()
+        app.state.started_at = time.monotonic()
+        try:
+            yield
+        finally:
+            await realtime_service.shutdown()
+            await explain_service.shutdown()
+
+    app = FastAPI(
+        title="Meeting Copilot Local Core",
+        version=APP_VERSION,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        lifespan=lifespan,
+    )
+
+    app.state.config = runtime_config
+    app.state.feature_flags = resolved_flags
+    app.state.secret_store = secret_store
+    app.state.secret_filter = secret_filter
+    app.state.database = database
+    app.state.settings_repo = settings_repo
+    app.state.kb_repo = kb_repo
+    app.state.meeting_repo = meeting_repo
+    app.state.explain_repo = explain_repo
+    app.state.v1enh_repo = v1enh_repo
+    app.state.vector_store = vector_store
+    app.state.kb_service = kb_service
+    app.state.provider_registry = provider_registry
+    app.state.audio_provider = resolved_audio_provider
+    app.state.explain_service = explain_service
+    app.state.realtime_service = realtime_service
+    app.state.v1enh_service = v1enh_service
+    app.state.session_state = session_state
+    app.state.ws_manager = ws_manager
+    app.state.started_at = time.monotonic()
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["null"],
+        allow_origin_regex=r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$",
+        allow_credentials=False,
+        allow_methods=["GET", "PUT", "PATCH", "POST", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "X-MC-Token", "Accept"],
+    )
+
+    register_exception_handlers(app)
+    app.include_router(health_router)
+    app.include_router(settings_router)
+    app.include_router(secrets_router)
+    app.include_router(connectivity_router)
+    app.include_router(kb_router)
+    app.include_router(realtime_router)
+    app.include_router(explain_router)
+    app.include_router(v1enh_router)
+    app.include_router(ws_router)
+
+    return app
+
+
+class _ReadySignalingServer(uvicorn.Server):
+    """Uvicorn server subclass that emits `server.ready` JSON once sockets are bound."""
+
+    def __init__(
+        self,
+        config: uvicorn.Config,
+        *,
+        on_ready: Callable[[str, int], None],
+    ) -> None:
+        super().__init__(config)
+        self._on_ready = on_ready
+
+    async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+        await super().startup(sockets=sockets)
+        if not self.started:
+            return
+        bound_host = self.config.host
+        bound_port = self.config.port
+        if self.servers:
+            for srv in self.servers:
+                if srv.sockets:
+                    sockname = srv.sockets[0].getsockname()
+                    bound_host = str(sockname[0])
+                    bound_port = int(sockname[1])
+                    break
+        self._on_ready(bound_host, bound_port)
+
+
+def run_server(config: RuntimeConfig | None = None) -> None:
+    """Start the local uvicorn server on 127.0.0.1 and emit stdout readiness JSON."""
+    runtime_config = config or RuntimeConfig.from_env()
+    app = create_app(runtime_config)
+    configure_logging(
+        level=runtime_config.log_level,
+        secret_filter=app.state.secret_filter,
+    )
+
+    if len(runtime_config.auth_token) < 32:
+        logger.warning("MC_AUTH_TOKEN is shorter than 32 characters; use high-entropy tokens in production")
+
+    def _emit_ready(host: str, port: int) -> None:
+        sys.stdout.write(build_ready_line(host, port, APP_VERSION) + "\n")
+        sys.stdout.flush()
+
+    uv_config = uvicorn.Config(
+        app=app,
+        host=runtime_config.host,
+        port=runtime_config.port,
+        log_config=None,
+        access_log=True,
+    )
+    server = _ReadySignalingServer(uv_config, on_ready=_emit_ready)
+    server.run()
+
+
+def main() -> None:
+    try:
+        config = RuntimeConfig.from_env()
+    except ConfigError as exc:
+        sys.stderr.write(f"Configuration error: {exc}\n")
+        sys.stderr.flush()
+        raise SystemExit(2) from exc
+
+    run_server(config)
+
+
+if __name__ == "__main__":
+    main()

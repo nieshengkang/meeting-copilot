@@ -1,0 +1,970 @@
+"""M4 Explain & Follow-up Ask orchestration service (Contract 04 §§1-4).
+
+Architectural boundary:
+- Must NEVER import `app.domain.kb`, `app.domain.realtime`, `app.domain.session_state`, or `app.api.*`.
+- Collaborates with KB search and WebSocket broadcasting strictly via injected callbacks.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import uuid
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from app.core.errors import AppError, ErrorCode
+from app.core.secrets import InMemorySecretStore
+from app.providers.registry import ProviderRegistry
+from app.storage.explain_repo import (
+    ExplainRepository,
+    MeetingQARecord,
+    SegmentRecord,
+)
+from app.storage.meeting_repo import MeetingRecord, MeetingRepository, UtteranceView
+from app.storage.settings_repo import SettingsRepository
+
+from .asker import stream_generate_ask_answer
+from .explainer import (
+    ExplainKBSearchResult,
+    ExplainSectionKey,
+    GeneratedExplanation,
+    KBSearchFn,
+    VerbosityLevel,
+    stream_generate_explanation,
+)
+from .segmenter import (
+    ExplainSettingsConfig,
+    SegmentDraft,
+    SemanticSegmenter,
+    UtteranceInput,
+)
+
+logger = logging.getLogger(__name__)
+
+EventSink = Callable[[str, dict[str, Any]], Awaitable[None]]
+UsageRecorderCallback = Callable[..., Any]
+
+DEFAULT_MAX_CONCURRENT_EXPLAINS = 2
+DEFAULT_BACKPRESSURE_MERGE_THRESHOLD = 3
+DEFAULT_EXPLAIN_TIMEOUT_MS = 15_000
+
+
+def _make_id(prefix: str) -> str:
+    return f"{prefix}_{uuid.uuid4().hex[:12]}"
+
+
+def _estimate_local_tokens(text: str) -> int:
+    cleaned = text.strip()
+    if not cleaned:
+        return 0
+    return max(1, (len(cleaned) + 1) // 2)
+
+
+def _utterance_view_to_input(utt: UtteranceView) -> UtteranceInput:
+    return UtteranceInput(
+        utterance_id=utt.utterance_id,
+        meeting_id=utt.meeting_id,
+        channel=utt.channel,
+        speaker_id=utt.speaker_id,
+        speaker_name=utt.speaker_name,
+        speaker_color=utt.speaker_color,
+        text=utt.text,
+        start_ms=utt.start_ms,
+        end_ms=utt.end_ms,
+    )
+
+
+@dataclass
+class _PendingSegmentItem:
+    segment: SegmentRecord
+    verbosity_override: VerbosityLevel | None = None
+
+
+@dataclass
+class _MeetingExecutionQueue:
+    active_count: int = 0
+    pending: list[_PendingSegmentItem] = field(default_factory=list)
+    running_tasks: set[asyncio.Task[None]] = field(default_factory=set)
+    pause_timer_task: asyncio.Task[None] | None = None
+
+
+class ExplainService:
+    """Orchestrates semantic segmentation, 2-way concurrent RAG explanation, backpressure merge, and Q&A."""
+
+    def __init__(
+        self,
+        *,
+        explain_repo: ExplainRepository,
+        meeting_repo: MeetingRepository,
+        settings_repo: SettingsRepository,
+        secret_store: InMemorySecretStore,
+        provider_registry: ProviderRegistry,
+        kb_search_fn: KBSearchFn | None = None,
+        event_sink: EventSink | None = None,
+        usage_recorder: UsageRecorderCallback | None = None,
+        max_concurrent_explains: int = DEFAULT_MAX_CONCURRENT_EXPLAINS,
+        backpressure_merge_threshold: int = DEFAULT_BACKPRESSURE_MERGE_THRESHOLD,
+        explain_timeout_ms: int = DEFAULT_EXPLAIN_TIMEOUT_MS,
+        enable_pause_timer: bool = True,
+    ) -> None:
+        self._explain_repo = explain_repo
+        self._meeting_repo = meeting_repo
+        self._settings_repo = settings_repo
+        self._secret_store = secret_store
+        self._provider_registry = provider_registry
+        self._kb_search_fn = kb_search_fn
+        self._event_sink = event_sink
+        self._usage_recorder = usage_recorder
+
+        self._max_concurrent_explains = max(1, int(max_concurrent_explains))
+        self._backpressure_merge_threshold = max(1, int(backpressure_merge_threshold))
+        self._explain_timeout_ms = max(50, int(explain_timeout_ms))
+        self._enable_pause_timer = bool(enable_pause_timer)
+
+        self._segmenter = SemanticSegmenter()
+        self._queue_lock = asyncio.Lock()
+        self._queues: dict[str, _MeetingExecutionQueue] = {}
+        self._ask_tasks: set[asyncio.Task[None]] = set()
+
+    @property
+    def segmenter(self) -> SemanticSegmenter:
+        return self._segmenter
+
+    @property
+    def explain_timeout_ms(self) -> int:
+        return self._explain_timeout_ms
+
+    def set_explain_timeout_ms(self, timeout_ms: int) -> None:
+        self._explain_timeout_ms = max(50, int(timeout_ms))
+
+    def set_kb_search_fn(self, fn: KBSearchFn | None) -> None:
+        self._kb_search_fn = fn
+
+    def set_event_sink(self, sink: EventSink | None) -> None:
+        self._event_sink = sink
+
+    async def _emit(self, event_type: str, payload: dict[str, Any]) -> None:
+        if self._event_sink is not None:
+            await self._event_sink(event_type, payload)
+
+    def _get_queue(self, meeting_id: str) -> _MeetingExecutionQueue:
+        q = self._queues.get(meeting_id)
+        if q is None:
+            q = _MeetingExecutionQueue()
+            self._queues[meeting_id] = q
+        return q
+
+    def _require_meeting(self, meeting_id: str) -> MeetingRecord:
+        meeting = self._meeting_repo.get_meeting(meeting_id)
+        if meeting is None:
+            raise AppError(
+                code=ErrorCode.MEETING_NOT_FOUND,
+                status_code=404,
+                message=f"Meeting {meeting_id!r} not found",
+                details={"meeting_id": meeting_id},
+            )
+        return meeting
+
+    def _require_segment(self, segment_id: str) -> SegmentRecord:
+        seg = self._explain_repo.get_segment(segment_id)
+        if seg is None:
+            raise AppError(
+                code=ErrorCode.SEGMENT_NOT_FOUND,
+                status_code=404,
+                message=f"Segment {segment_id!r} not found",
+                details={"segment_id": segment_id},
+            )
+        return seg
+
+    def _load_explain_settings(self) -> ExplainSettingsConfig:
+        return ExplainSettingsConfig.from_settings_dict(self._settings_repo.get_settings())
+
+    # ------------------------------------------------------------------
+    # Utterance Ingestion, Pause Timer & Replay/Stop Flush
+    # ------------------------------------------------------------------
+
+    def _cancel_pause_timer(self, meeting_id: str) -> None:
+        q = self._queues.get(meeting_id)
+        if q is not None and q.pause_timer_task is not None:
+            task = q.pause_timer_task
+            q.pause_timer_task = None
+            if not task.done():
+                task.cancel()
+
+    def _schedule_pause_timer(self, meeting_id: str, pause_seconds: float) -> None:
+        if not self._enable_pause_timer:
+            return
+        self._cancel_pause_timer(meeting_id)
+        q = self._get_queue(meeting_id)
+        delay_s = max(0.05, float(pause_seconds))
+
+        async def _timer() -> None:
+            try:
+                await asyncio.sleep(delay_s)
+                cfg = self._load_explain_settings()
+                draft = self._segmenter.flush_if_paused(meeting_id, settings=cfg)
+                if draft is not None:
+                    await self.enqueue_segment_draft(draft)
+            except asyncio.CancelledError:
+                return
+            except Exception as exc:
+                logger.warning("Pause timer error for meeting=%s: %s", meeting_id, exc)
+
+        q.pause_timer_task = asyncio.create_task(_timer())
+
+    async def on_utterance_final(self, utterance: UtteranceView) -> list[SegmentRecord]:
+        """Callback invoked by RealtimeService whenever a `transcript.final` is persisted."""
+        self._cancel_pause_timer(utterance.meeting_id)
+        cfg = self._load_explain_settings()
+        utt_input = _utterance_view_to_input(utterance)
+        drafts = self._segmenter.ingest(utt_input, cfg)
+
+        created: list[SegmentRecord] = []
+        for draft in drafts:
+            seg = await self.enqueue_segment_draft(draft)
+            created.append(seg)
+
+        if self._segmenter.has_pending_buffer(utterance.meeting_id):
+            self._schedule_pause_timer(utterance.meeting_id, cfg.pause_seconds)
+
+        return created
+
+    async def on_session_ending(self, meeting_id: str) -> None:
+        """Callback invoked when replay finishes or meeting stops: auto-flushes buffer & awaits active tasks."""
+        self._cancel_pause_timer(meeting_id)
+        cfg = self._load_explain_settings()
+        draft = self._segmenter.flush_on_stop(meeting_id, settings=cfg)
+        if draft is not None:
+            await self.enqueue_segment_draft(draft)
+        await self.wait_for_meeting_tasks(meeting_id, timeout_s=10.0)
+
+    async def wait_for_meeting_tasks(self, meeting_id: str, *, timeout_s: float = 10.0) -> None:
+        """Wait for all queued and running explanation tasks for `meeting_id` to complete."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + max(0.1, timeout_s)
+        while loop.time() < deadline:
+            q = self._queues.get(meeting_id)
+            if q is None:
+                break
+            active_tasks = [t for t in q.running_tasks if not t.done()]
+            if not active_tasks and not q.pending and q.active_count == 0:
+                break
+            if active_tasks:
+                remaining = max(0.05, deadline - loop.time())
+                await asyncio.wait(
+                    active_tasks,
+                    timeout=min(0.25, remaining),
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+            else:
+                await asyncio.sleep(0.02)
+
+    async def wait_all_tasks(self, *, timeout_s: float = 10.0) -> None:
+        """Wait for all meeting explain tasks and ask tasks across the service."""
+        for meeting_id in list(self._queues.keys()):
+            await self.wait_for_meeting_tasks(meeting_id, timeout_s=timeout_s)
+        pending_asks = [t for t in self._ask_tasks if not t.done()]
+        if pending_asks:
+            await asyncio.wait(pending_asks, timeout=max(0.1, timeout_s))
+
+    # ------------------------------------------------------------------
+    # Concurrency Scheduler & >3 Pending Backpressure Auto-Merge
+    # ------------------------------------------------------------------
+
+    async def enqueue_segment_draft(
+        self,
+        draft: SegmentDraft,
+        *,
+        verbosity_override: VerbosityLevel | None = None,
+    ) -> SegmentRecord:
+        """Persist segment draft and either start streaming immediately or queue with >3 auto-merge."""
+        async with self._queue_lock:
+            q = self._get_queue(draft.meeting_id)
+            seg = self._explain_repo.create_segment(
+                segment_id=_make_id("seg"),
+                meeting_id=draft.meeting_id,
+                speaker_id=draft.speaker_id,
+                speaker_name=draft.speaker_name,
+                speaker_color=draft.speaker_color,
+                start_ms=draft.start_ms,
+                end_ms=draft.end_ms,
+                raw_text=draft.raw_text,
+                utterance_ids=draft.utterance_ids,
+                is_merged=False,
+                status="pending",
+            )
+
+            if q.active_count < self._max_concurrent_explains and not q.pending:
+                q.active_count += 1
+                self._spawn_segment_task(
+                    q,
+                    seg,
+                    verbosity_override=verbosity_override,
+                    emit_segment_created=True,
+                )
+                return seg
+
+            q.pending.append(
+                _PendingSegmentItem(segment=seg, verbosity_override=verbosity_override)
+            )
+
+            # Backpressure auto-merge rule (Contract 04 §1.2 & AC-5):
+            # When queued unstarted segments exceed 3 (> 3), or an already-merged segment is waiting,
+            # merge all pending segments in the queue into a single `is_merged=True` segment.
+            if len(q.pending) > self._backpressure_merge_threshold or (
+                len(q.pending) > 1 and any(item.segment.is_merged for item in q.pending)
+            ):
+                merged_seg = self._merge_pending_queue_locked(draft.meeting_id, q)
+                return merged_seg
+
+            return seg
+
+    def _merge_pending_queue_locked(
+        self,
+        meeting_id: str,
+        q: _MeetingExecutionQueue,
+    ) -> SegmentRecord:
+        items = list(q.pending)
+        first_seg = items[0].segment
+        segment_ids = [item.segment.segment_id for item in items]
+
+        combined_utt_ids: list[str] = []
+        seen_utts: set[str] = set()
+        for item in items:
+            for uid in item.segment.utterance_ids:
+                if uid not in seen_utts:
+                    seen_utts.add(uid)
+                    combined_utt_ids.append(uid)
+
+        combined_raw_text = "\n".join(
+            item.segment.raw_text.strip()
+            for item in items
+            if item.segment.raw_text.strip()
+        )
+        start_ms = min(item.segment.start_ms for item in items)
+        end_ms = max(item.segment.end_ms for item in items)
+        verbosity_override = next(
+            (item.verbosity_override for item in reversed(items) if item.verbosity_override is not None),
+            None,
+        )
+
+        merged_seg = self._explain_repo.merge_pending_segments(
+            meeting_id=meeting_id,
+            segment_ids_to_merge=segment_ids,
+            merged_segment_id=first_seg.segment_id,
+            seq_num=first_seg.seq_num,
+            speaker_id=first_seg.speaker_id,
+            speaker_name=first_seg.speaker_name,
+            speaker_color=first_seg.speaker_color,
+            start_ms=start_ms,
+            end_ms=end_ms,
+            raw_text=combined_raw_text,
+            utterance_ids=combined_utt_ids,
+        )
+        q.pending[:] = [
+            _PendingSegmentItem(segment=merged_seg, verbosity_override=verbosity_override)
+        ]
+        return merged_seg
+
+    def _spawn_segment_task(
+        self,
+        q: _MeetingExecutionQueue,
+        seg: SegmentRecord,
+        *,
+        verbosity_override: VerbosityLevel | None,
+        emit_segment_created: bool,
+    ) -> asyncio.Task[None]:
+        task = asyncio.create_task(
+            self._run_segment_worker(
+                seg,
+                verbosity_override=verbosity_override,
+                emit_segment_created=emit_segment_created,
+            )
+        )
+        q.running_tasks.add(task)
+        task.add_done_callback(q.running_tasks.discard)
+        return task
+
+    async def _run_segment_worker(
+        self,
+        seg: SegmentRecord,
+        *,
+        verbosity_override: VerbosityLevel | None,
+        emit_segment_created: bool,
+    ) -> None:
+        try:
+            streaming_seg = (
+                self._explain_repo.update_segment_status(seg.segment_id, "streaming") or seg
+            )
+            if emit_segment_created:
+                await self._emit(
+                    "segment.created",
+                    {
+                        "segment_id": streaming_seg.segment_id,
+                        "meeting_id": streaming_seg.meeting_id,
+                        "seq_num": streaming_seg.seq_num,
+                        "speaker_id": streaming_seg.speaker_id,
+                        "speaker_name": streaming_seg.speaker_name,
+                        "speaker_color": streaming_seg.speaker_color,
+                        "start_ms": streaming_seg.start_ms,
+                        "end_ms": streaming_seg.end_ms,
+                        "raw_text": streaming_seg.raw_text,
+                        "utterance_ids": streaming_seg.utterance_ids,
+                        "is_merged": streaming_seg.is_merged,
+                        "status": "streaming",
+                    },
+                )
+            await self._execute_explanation_with_fallback(
+                streaming_seg,
+                verbosity_override=verbosity_override,
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.exception("Unexpected error in segment worker for %s: %s", seg.segment_id, exc)
+        finally:
+            async with self._queue_lock:
+                q = self._get_queue(seg.meeting_id)
+                if q.pending:
+                    next_item = q.pending.pop(0)
+                    self._spawn_segment_task(
+                        q,
+                        next_item.segment,
+                        verbosity_override=next_item.verbosity_override,
+                        emit_segment_created=True,
+                    )
+                else:
+                    q.active_count = max(0, q.active_count - 1)
+
+    async def _execute_explanation_with_fallback(
+        self,
+        seg: SegmentRecord,
+        *,
+        verbosity_override: VerbosityLevel | None = None,
+    ) -> None:
+        settings = self._settings_repo.get_settings()
+        cfg = ExplainSettingsConfig.from_settings_dict(settings)
+        verbosity: VerbosityLevel = verbosity_override or cfg.verbosity
+
+        meeting = self._meeting_repo.get_meeting(seg.meeting_id)
+        meeting_title = meeting.title if meeting is not None else ""
+        kb_ids = meeting.kb_ids if meeting is not None else []
+
+        if self._kb_search_fn is not None:
+            try:
+                kb_result = await self._kb_search_fn(
+                    seg.raw_text,
+                    kb_ids if kb_ids else None,
+                    meeting_title,
+                    5,
+                )
+            except Exception as exc:
+                logger.warning("KB search failed during explain for segment=%s: %s", seg.segment_id, exc)
+                kb_result = ExplainKBSearchResult(hits=[], kb_empty=False)
+        else:
+            kb_result = ExplainKBSearchResult(hits=[], kb_empty=True)
+
+        all_segments = self._explain_repo.list_segments(seg.meeting_id)
+        prior_segments = [
+            s
+            for s in all_segments
+            if s.seq_num < seg.seq_num and s.segment_id != seg.segment_id
+        ]
+
+        llm_cfg = settings.get("llm", {}) if isinstance(settings, dict) else {}
+        primary_profile_id = llm_cfg.get("primary_profile_id")
+        fallback_profile_id = llm_cfg.get("fallback_profile_id")
+        timeout_sec = max(0.05, self._explain_timeout_ms / 1000.0)
+
+        async def _emit_delta(
+            section: ExplainSectionKey,
+            delta: str,
+            is_mock: bool,
+        ) -> None:
+            await self._emit(
+                "explain.delta",
+                {
+                    "segment_id": seg.segment_id,
+                    "meeting_id": seg.meeting_id,
+                    "section": section,
+                    "delta": delta,
+                    "is_mock": is_mock,
+                },
+            )
+
+        async def _run_attempt(profile_id: str | None) -> GeneratedExplanation:
+            provider = self._provider_registry.resolve_llm(
+                settings,
+                self._secret_store,
+                profile_id=profile_id,
+            )
+            return await stream_generate_explanation(
+                raw_text=seg.raw_text,
+                speaker_name=seg.speaker_name,
+                meeting_title=meeting_title,
+                prior_segments=prior_segments,
+                kb_result=kb_result,
+                verbosity=verbosity,
+                llm_provider=provider,
+                timeout_ms=self._explain_timeout_ms,
+                on_delta=_emit_delta,
+            )
+
+        used_fallback = False
+        generated: GeneratedExplanation | None = None
+        failure_code = ErrorCode.EXPLAIN_TIMEOUT.value
+        failure_msg = f"LLM explanation timed out after {self._explain_timeout_ms}ms"
+
+        try:
+            generated = await asyncio.wait_for(
+                _run_attempt(str(primary_profile_id) if primary_profile_id else None),
+                timeout=timeout_sec,
+            )
+        except Exception as primary_exc:
+            is_timeout = isinstance(primary_exc, asyncio.TimeoutError) or (
+                isinstance(primary_exc, AppError)
+                and primary_exc.code in {ErrorCode.PROVIDER_TIMEOUT, ErrorCode.EXPLAIN_TIMEOUT}
+            )
+            if not is_timeout and isinstance(primary_exc, AppError):
+                failure_code = primary_exc.code.value
+                failure_msg = primary_exc.message
+            elif not is_timeout:
+                failure_msg = f"LLM explanation failed: {primary_exc}"
+
+            can_fallback = bool(
+                fallback_profile_id
+                and str(fallback_profile_id).strip()
+                and str(fallback_profile_id) != str(primary_profile_id)
+            )
+            if can_fallback:
+                try:
+                    generated = await asyncio.wait_for(
+                        _run_attempt(str(fallback_profile_id)),
+                        timeout=timeout_sec,
+                    )
+                    used_fallback = True
+                except Exception as fb_exc:
+                    if isinstance(fb_exc, AppError) and fb_exc.code not in {
+                        ErrorCode.PROVIDER_TIMEOUT,
+                        ErrorCode.EXPLAIN_TIMEOUT,
+                    }:
+                        failure_code = fb_exc.code.value
+                        failure_msg = fb_exc.message
+                    else:
+                        failure_code = ErrorCode.EXPLAIN_TIMEOUT.value
+                        failure_msg = (
+                            f"Primary and fallback LLM profiles timed out after {self._explain_timeout_ms}ms"
+                        )
+
+        if generated is None:
+            self._explain_repo.upsert_explanation(
+                segment_id=seg.segment_id,
+                meeting_id=seg.meeting_id,
+                verbosity=verbosity,
+                talk_md="",
+                logic_md="",
+                relation_md="",
+                questions_md="",
+                content_md="",
+                citations=[],
+                model="",
+                provider="unknown",
+                is_mock=False,
+                used_fallback=used_fallback,
+                latency_ms=self._explain_timeout_ms,
+                error_message=failure_msg,
+                segment_status="failed",
+            )
+            await self._emit(
+                "error",
+                {
+                    "code": failure_code,
+                    "message": failure_msg,
+                    "segment_id": seg.segment_id,
+                    "meeting_id": seg.meeting_id,
+                },
+            )
+            return
+
+        self._explain_repo.upsert_explanation(
+            segment_id=seg.segment_id,
+            meeting_id=seg.meeting_id,
+            verbosity=generated.verbosity,
+            talk_md=generated.sections.talk,
+            logic_md=generated.sections.logic,
+            relation_md=generated.sections.relation,
+            questions_md=generated.sections.questions,
+            content_md=generated.content_md,
+            citations=generated.citations,
+            model=generated.model,
+            provider=generated.provider,
+            is_mock=generated.is_mock,
+            used_fallback=used_fallback,
+            latency_ms=generated.latency_ms,
+            error_message=None,
+            segment_status="done",
+        )
+        if self._usage_recorder is not None:
+            try:
+                in_text = seg.raw_text + "\n" + "\n".join(h.content for h in kb_result.hits)
+                self._usage_recorder(
+                    meeting_id=seg.meeting_id,
+                    kind="llm",
+                    provider=generated.provider,
+                    model=generated.model,
+                    is_mock=generated.is_mock,
+                    input_tokens=_estimate_local_tokens(in_text),
+                    output_tokens=_estimate_local_tokens(generated.content_md),
+                )
+            except Exception as exc:
+                logger.warning("Failed to record explain LLM usage for %s: %s", seg.segment_id, exc)
+        await self._emit(
+            "explain.done",
+            {
+                "segment_id": seg.segment_id,
+                "meeting_id": seg.meeting_id,
+                "verbosity": generated.verbosity,
+                "sections": generated.sections.to_dict(),
+                "content_md": generated.content_md,
+                "citations": [c.to_dict() for c in generated.citations],
+                "model": generated.model,
+                "provider": generated.provider,
+                "is_mock": generated.is_mock,
+                "used_fallback": used_fallback,
+                "latency_ms": generated.latency_ms,
+            },
+        )
+
+    # ------------------------------------------------------------------
+    # REST & WS Control Operations (Contract 04 Section 3)
+    # ------------------------------------------------------------------
+
+    def list_meeting_segments(self, meeting_id: str) -> list[SegmentRecord]:
+        self._require_meeting(meeting_id)
+        return self._explain_repo.list_segments(meeting_id)
+
+    def _resolve_manual_draft(
+        self,
+        meeting_id: str,
+        *,
+        utterance_id: str | None = None,
+        text: str | None = None,
+    ) -> SegmentDraft | None:
+        self._cancel_pause_timer(meeting_id)
+
+        specific_utt: UtteranceInput | None = None
+        if utterance_id is not None and utterance_id.strip():
+            found = self._meeting_repo.get_utterance(utterance_id.strip())
+            if found is None or found.meeting_id != meeting_id:
+                raise AppError(
+                    code=ErrorCode.NO_UTTERANCE_TO_EXPLAIN,
+                    status_code=400,
+                    message=f"Utterance {utterance_id!r} not found in meeting {meeting_id!r}",
+                    details={"meeting_id": meeting_id, "utterance_id": utterance_id},
+                )
+            specific_utt = _utterance_view_to_input(found)
+
+        # Look for unsegmented or latest utterance in SQLite if segmenter memory has none
+        fallback_utt: UtteranceInput | None = None
+        if specific_utt is None and not self._segmenter.has_pending_buffer(meeting_id):
+            all_utts = self._meeting_repo.list_utterances(meeting_id)
+            if all_utts:
+                segmented_ids = self._explain_repo.list_segmented_utterance_ids(meeting_id)
+                unsegmented = [u for u in all_utts if u.utterance_id not in segmented_ids]
+                chosen = unsegmented[-1] if unsegmented else all_utts[-1]
+                fallback_utt = _utterance_view_to_input(chosen)
+
+        return self._segmenter.explain_now(
+            meeting_id,
+            specific_utterance=specific_utt,
+            override_text=text,
+            fallback_utterance=fallback_utt,
+        )
+
+    async def explain_now(
+        self,
+        meeting_id: str,
+        *,
+        utterance_id: str | None = None,
+        text: str | None = None,
+    ) -> SegmentRecord:
+        """REST `POST /api/v1/meetings/{meeting_id}/explain-now` handler."""
+        self._require_meeting(meeting_id)
+        draft = self._resolve_manual_draft(
+            meeting_id,
+            utterance_id=utterance_id,
+            text=text,
+        )
+        if draft is None:
+            raise AppError(
+                code=ErrorCode.NO_UTTERANCE_TO_EXPLAIN,
+                status_code=400,
+                message="当前会议尚无可用于解释的发言",
+                details={"meeting_id": meeting_id},
+            )
+        return await self.enqueue_segment_draft(draft)
+
+    async def explain_now_if_available(self, meeting_id: str) -> SegmentRecord | None:
+        """WS `control(action="explain_now")` handler (no-op if meeting has zero utterances)."""
+        meeting = self._meeting_repo.get_meeting(meeting_id)
+        if meeting is None:
+            return None
+        draft = self._resolve_manual_draft(meeting_id)
+        if draft is None:
+            return None
+        return await self.enqueue_segment_draft(draft)
+
+    async def regenerate_segment(
+        self,
+        segment_id: str,
+        *,
+        verbosity: VerbosityLevel | None = None,
+    ) -> SegmentRecord:
+        """REST `POST /api/v1/segments/{segment_id}/regenerate` handler."""
+        seg = self._require_segment(segment_id)
+        updated = self._explain_repo.update_segment_status(segment_id, "streaming") or seg
+
+        async with self._queue_lock:
+            q = self._get_queue(updated.meeting_id)
+            if q.active_count < self._max_concurrent_explains and not q.pending:
+                q.active_count += 1
+                self._spawn_segment_task(
+                    q,
+                    updated,
+                    verbosity_override=verbosity,
+                    emit_segment_created=False,
+                )
+            else:
+                q.pending.append(
+                    _PendingSegmentItem(segment=updated, verbosity_override=verbosity)
+                )
+        return updated
+
+    def update_segment_feedback(
+        self,
+        segment_id: str,
+        *,
+        feedback: Literal[-1, 0, 1],
+    ) -> int:
+        """REST `PATCH /api/v1/segments/{segment_id}/feedback` handler."""
+        if feedback not in (-1, 0, 1):
+            raise AppError(
+                code=ErrorCode.VALIDATION_ERROR,
+                status_code=422,
+                message="feedback must be -1, 0, or 1",
+            )
+        updated = self._explain_repo.update_feedback(segment_id, int(feedback))
+        if updated is None:
+            raise AppError(
+                code=ErrorCode.SEGMENT_NOT_FOUND,
+                status_code=404,
+                message=f"Segment {segment_id!r} not found",
+                details={"segment_id": segment_id},
+            )
+        return updated
+
+    # ------------------------------------------------------------------
+    # In-Meeting Follow-up Q&A (`POST /ask` & `GET /qas`, Contract 04 §3.5)
+    # ------------------------------------------------------------------
+
+    async def ask_question(
+        self,
+        meeting_id: str,
+        *,
+        question: str,
+        selected_text: str | None = None,
+        segment_id: str | None = None,
+    ) -> MeetingQARecord:
+        meeting = self._require_meeting(meeting_id)
+        cleaned_q = question.strip()
+        if not cleaned_q:
+            raise AppError(
+                code=ErrorCode.VALIDATION_ERROR,
+                status_code=422,
+                message="Question must not be empty",
+            )
+
+        cleaned_selected = (
+            selected_text.strip()
+            if (selected_text is not None and selected_text.strip())
+            else None
+        )
+        cleaned_seg_id = (
+            segment_id.strip()
+            if (segment_id is not None and segment_id.strip())
+            else None
+        )
+
+        target_seg: SegmentRecord | None = None
+        if cleaned_seg_id is not None:
+            target_seg = self._require_segment(cleaned_seg_id)
+            if target_seg.meeting_id != meeting_id:
+                raise AppError(
+                    code=ErrorCode.SEGMENT_NOT_FOUND,
+                    status_code=404,
+                    message=f"Segment {cleaned_seg_id!r} does not belong to meeting {meeting_id!r}",
+                    details={"segment_id": cleaned_seg_id, "meeting_id": meeting_id},
+                )
+
+        settings = self._settings_repo.get_settings()
+        llm_provider = self._provider_registry.resolve_llm(settings, self._secret_store)
+
+        qa_record = self._explain_repo.create_qa(
+            ask_id=_make_id("ask"),
+            meeting_id=meeting_id,
+            segment_id=cleaned_seg_id,
+            selected_text=cleaned_selected,
+            question=cleaned_q,
+            model=llm_provider.model_name,
+            provider=llm_provider.provider_name,
+            is_mock=llm_provider.is_mock,
+            status="streaming",
+        )
+
+        task = asyncio.create_task(
+            self._run_ask_worker(
+                qa_record=qa_record,
+                meeting=meeting,
+                target_seg=target_seg,
+            )
+        )
+        self._ask_tasks.add(task)
+        task.add_done_callback(self._ask_tasks.discard)
+        return qa_record
+
+    async def _run_ask_worker(
+        self,
+        *,
+        qa_record: MeetingQARecord,
+        meeting: MeetingRecord,
+        target_seg: SegmentRecord | None,
+    ) -> None:
+        try:
+            settings = self._settings_repo.get_settings()
+            llm_provider = self._provider_registry.resolve_llm(settings, self._secret_store)
+
+            search_query = (
+                f"{qa_record.question} {qa_record.selected_text}".strip()
+                if qa_record.selected_text
+                else qa_record.question
+            )
+            if self._kb_search_fn is not None:
+                try:
+                    kb_result = await self._kb_search_fn(
+                        search_query,
+                        meeting.kb_ids if meeting.kb_ids else None,
+                        meeting.title,
+                        5,
+                    )
+                except Exception as exc:
+                    logger.warning("KB search failed during ask_id=%s: %s", qa_record.ask_id, exc)
+                    kb_result = ExplainKBSearchResult(hits=[], kb_empty=False)
+            else:
+                kb_result = ExplainKBSearchResult(hits=[], kb_empty=True)
+
+            prior_segments = self._explain_repo.list_segments(meeting.id)
+            segment_text = target_seg.raw_text if target_seg is not None else None
+
+            async def _emit_ask_delta(delta: str, is_mock: bool) -> None:
+                await self._emit(
+                    "ask.delta",
+                    {
+                        "ask_id": qa_record.ask_id,
+                        "meeting_id": qa_record.meeting_id,
+                        "delta": delta,
+                        "is_mock": is_mock,
+                    },
+                )
+
+            generated = await stream_generate_ask_answer(
+                question=qa_record.question,
+                selected_text=qa_record.selected_text,
+                segment_text=segment_text,
+                meeting_title=meeting.title,
+                prior_segments=prior_segments,
+                kb_result=kb_result,
+                llm_provider=llm_provider,
+                timeout_ms=self._explain_timeout_ms,
+                on_delta=_emit_ask_delta,
+            )
+
+            self._explain_repo.complete_qa(
+                ask_id=qa_record.ask_id,
+                answer_md=generated.answer_md,
+                citations=generated.citations,
+                model=generated.model,
+                provider=generated.provider,
+                is_mock=generated.is_mock,
+            )
+            if self._usage_recorder is not None:
+                try:
+                    in_text = (
+                        qa_record.question
+                        + "\n"
+                        + (qa_record.selected_text or "")
+                        + "\n"
+                        + (segment_text or "")
+                        + "\n"
+                        + "\n".join(h.content for h in kb_result.hits)
+                    )
+                    self._usage_recorder(
+                        meeting_id=qa_record.meeting_id,
+                        kind="llm",
+                        provider=generated.provider,
+                        model=generated.model,
+                        is_mock=generated.is_mock,
+                        input_tokens=_estimate_local_tokens(in_text),
+                        output_tokens=_estimate_local_tokens(generated.answer_md),
+                    )
+                except Exception as exc:
+                    logger.warning("Failed to record ask LLM usage for %s: %s", qa_record.ask_id, exc)
+            await self._emit(
+                "ask.done",
+                {
+                    "ask_id": qa_record.ask_id,
+                    "meeting_id": qa_record.meeting_id,
+                    "question": qa_record.question,
+                    "selected_text": qa_record.selected_text,
+                    "segment_id": qa_record.segment_id,
+                    "answer_md": generated.answer_md,
+                    "citations": [c.to_dict() for c in generated.citations],
+                    "model": generated.model,
+                    "provider": generated.provider,
+                    "is_mock": generated.is_mock,
+                },
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            err_msg = exc.message if isinstance(exc, AppError) else f"Follow-up ask failed: {exc}"
+            self._explain_repo.fail_qa(ask_id=qa_record.ask_id, error_message=err_msg)
+            await self._emit(
+                "error",
+                {
+                    "code": (
+                        exc.code.value
+                        if isinstance(exc, AppError)
+                        else ErrorCode.EXPLAIN_TIMEOUT.value
+                    ),
+                    "message": err_msg,
+                    "ask_id": qa_record.ask_id,
+                    "meeting_id": qa_record.meeting_id,
+                },
+            )
+
+    def list_meeting_qas(self, meeting_id: str) -> list[MeetingQARecord]:
+        self._require_meeting(meeting_id)
+        return self._explain_repo.list_qas(meeting_id)
+
+    async def shutdown(self) -> None:
+        """Cancel all timers and running tasks cleanly during app shutdown."""
+        for meeting_id, q in list(self._queues.items()):
+            self._cancel_pause_timer(meeting_id)
+            for task in list(q.running_tasks):
+                if not task.done():
+                    task.cancel()
+        for task in list(self._ask_tasks):
+            if not task.done():
+                task.cancel()

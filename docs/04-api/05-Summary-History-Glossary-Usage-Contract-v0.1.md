@@ -1,0 +1,153 @@
+# 05 — Summary, History Search, Glossary & Usage Contract v0.1（M5 V1.0 增强收官契约）
+
+- **状态**：Draft（随 Wave 5 规划 PR 批准生效）
+- **适用阶段**：Wave 5（M5 V1.0 收官：会后一键纪要与 `.md` 导出、历史会议回看与跨会议全文搜索、术语表自动抽取/会中高亮/热词同步、本地用量与费用估算）
+- **权威依据**：[01-SSOT-Meeting-Copilot-v1.0.md](../00-ssot/01-SSOT-Meeting-Copilot-v1.0.md)、[01-PRD-Meeting-Copilot-v1.0.md §5.7, §5.9, §5.10, §9](../01-prd/01-PRD-Meeting-Copilot-v1.0.md)
+
+---
+
+## 1. 核心业务规则
+
+### 1.1 会后一键纪要与 `.md` 导出（PRD §5.9）
+- **固定 7 块 Markdown 结构**：
+  1. `## 1. 会议信息`（主题、开始时间、时长、参会说话人列表）
+  2. `## 2. 议题列表`（按时间顺序）
+  3. `## 3. 核心结论`
+  4. `## 4. 需求变更点`（相对历史 PRD 的新增/修改/删除，附 `📎 文档名 › 章节` 出处；无检索出处时如实写明，严禁编造）
+  5. `## 5. 待确认问题`（会上未明确点 + 解释卡片「你可以问」中尚未在会中追问回答的问题）
+  6. `## 6. Action Items`（负责人按说话人推断 + 待办事项）
+  7. `## 7. 风险与依赖`
+- **长会议 Map-Reduce**：当待汇总的 `utterances` + `segments` 总字符数超过阈值（默认 `6000` 字符，支持测试注入缩短阈值）时，按时间窗切分多批先生成阶段摘要（Map），再汇总输出最终 7 块纪要（Reduce），响应字段标明 `used_map_reduce: true`。
+- **可编辑与导出**：支持人工修改并保存 `PUT /api/v1/meetings/{id}/summary`，以及 `GET /api/v1/meetings/{id}/summary/export` 直接下载 `.md` 文件。
+
+### 1.2 历史会议与跨会议全文搜索（PRD §5.10）
+- 列表返回所有历史会议（按 `started_at DESC` 排序），包含 `speaker_count`、`utterance_count`、`segment_count`、`has_summary`；
+- 跨会议全文搜索同时检索 `utterances.text` 与 `explanations.content_md`，返回匹配类型（`utterance` / `explanation`）、高亮上下文片段、`start_ms`、对应 `meeting_id`、`utterance_id` / `segment_id`；
+- 删除会议时级联删除该会议下的 `utterances`、`segments`、`explanations`、`meeting_qas`、`summaries` 与 `usage_records`（若会议正在进行中返回 `409 MEETING_ALREADY_ACTIVE`）。
+
+### 1.3 术语表、会中高亮与热词同步（PRD §5.7）
+- 每个知识库维护独立术语表 `kb_terms`（`term`, `definition`, `source_chunk_id`, `source_doc_id`, `source_doc_name`, `source_heading_path`）；
+- 支持手动增删改及一键自动抽取 `POST /api/v1/kbs/{kb_id}/terms/extract`（Mock 模式基于业务词/括号释义/标题规则确定性抽取并标 `is_mock: true`，云端模式调用 LLM 抽取）；
+- 同库同名术语（忽略大小写与首尾空白）不允许重复（返回 `409 TERM_CONFLICT`）；
+- 当 `settings.asr.hotwords_enabled == true` 时，启动 ASR 会话自动拉取启用知识库的术语列表作为热词（上限 100 条），并在接口 `GET /api/v1/terms/active` 提供当前生效术语供前端在转写面板与解释卡片中实时高亮与悬浮释义。
+
+### 1.4 本地用量与费用估算（PRD §9 成本）
+- 仅在本地 SQLite 统计，绝不上报任何遥测；
+- 每次回放/监听、解释、追问、纪要生成、术语抽取、向量化记录一条 `usage_records`（记录 `asr` 音频毫秒数、`llm`/`embedding` 估算输入/输出 token 数与参考估算费用 CNY，并标注 `is_mock`；Mock 模式下 `estimated_cost_cny == 0.0` 但保留估算 token/时长便于评估真实用量）。
+
+### 1.5 架构解耦铁律（防 `NO_CROSS_DOMAIN_IMPORT` 违规）
+- 新增领域包 `backend/app/domain/v1enh/`（含 `summary.py`、`glossary.py`、`usage.py`、`service.py`），**严禁**导入 `app.domain.kb` / `app.domain.realtime` / `app.domain.explain` / `app.domain.session_state`；
+- 所有跨领域协作与仓储注入统一在 `backend/app/main.py` 组装。
+
+---
+
+## 2. SQLite 持久化模型（Schema v5，`backend/app/storage/` 唯一管理）
+
+- `summaries`：`meeting_id` (PK), `content_md`, `model`, `provider`, `is_mock` (bool), `used_map_reduce` (bool), `updated_at`, `created_at`
+- `kb_terms`：`id`, `kb_id`, `term`, `definition`, `source_chunk_id`, `source_doc_id`, `source_doc_name`, `source_heading_path`, `created_at`, `updated_at`（唯一约束 `(kb_id, lower(term))`）
+- `usage_records`：`id`, `meeting_id`, `kind` (`asr|llm|embedding`), `provider`, `model`, `is_mock` (bool), `audio_ms`, `input_tokens`, `output_tokens`, `estimated_cost_cny`, `created_at`
+
+---
+
+## 3. REST 接口清单（全部需 `X-MC-Token` 鉴权）
+
+### 3.1 会后纪要
+- `POST /api/v1/meetings/{meeting_id}/summary` — Request: `{ "force_regenerate"?: false }` → Response `200`:
+  ```json
+  {
+    "meeting_id": "mtg_xxx",
+    "content_md": "# 会议纪要：会员积分V3评审\n\n## 1. 会议信息\n...",
+    "model": "mock-gpt",
+    "provider": "mock",
+    "is_mock": true,
+    "used_map_reduce": false,
+    "created_at": "...",
+    "updated_at": "..."
+  }
+  ```
+- `GET /api/v1/meetings/{meeting_id}/summary` — 返回已生成纪要（未生成返回 `404 SUMMARY_NOT_FOUND`）
+- `PUT /api/v1/meetings/{meeting_id}/summary` — Request: `{ "content_md": "..." }` → Response `200`（人工编辑保存）
+- `GET /api/v1/meetings/{meeting_id}/summary/export` — Response `200`（`Content-Type: text/markdown; charset=utf-8`，`Content-Disposition: attachment; filename="..."`）
+
+### 3.2 历史会议与全文搜索
+- `GET /api/v1/meetings` — Query: `limit=50&offset=0` → Response `200`:
+  ```json
+  {
+    "items": [
+      {
+        "id": "mtg_xxx",
+        "title": "会员积分V3评审",
+        "status": "ended",
+        "source_mode": "replay",
+        "started_at": "...",
+        "ended_at": "...",
+        "duration_s": 120,
+        "speaker_count": 2,
+        "utterance_count": 12,
+        "segment_count": 4,
+        "has_summary": true
+      }
+    ],
+    "total": 1
+  }
+  ```
+- `GET /api/v1/meetings/search` — Query: `q=<keyword>&limit=30` → Response `200`:
+  ```json
+  {
+    "query": "滚动12个月",
+    "items": [
+      {
+        "meeting_id": "mtg_xxx",
+        "meeting_title": "会员积分V3评审",
+        "started_at": "...",
+        "hit_type": "utterance | explanation",
+        "utterance_id": "utt_xxx",
+        "segment_id": null,
+        "speaker_name": "他人",
+        "start_ms": 1200,
+        "snippet": "...积分过期改成滚动12个月..."
+      }
+    ]
+  }
+  ```
+- `DELETE /api/v1/meetings/{meeting_id}` — 级联删除整场会议（进行中会议返回 `409 MEETING_ALREADY_ACTIVE`） → Response `200` `{ "deleted": true, "meeting_id": "mtg_xxx" }`
+
+### 3.3 术语表与生效热词
+- `GET /api/v1/kbs/{kb_id}/terms` → `{ "kb_id": "...", "items": [TermItem] }`
+- `POST /api/v1/kbs/{kb_id}/terms` — Request: `{ "term": "滚动12个月", "definition": "每笔积分自获得起满12个月过期", "source_chunk_id"?: null }` → `201`
+- `PATCH /api/v1/terms/{term_id}` — Request: `{ "term"?: "...", "definition"?: "..." }` → `200`
+- `DELETE /api/v1/terms/{term_id}` → `200` `{ "deleted": true, "term_id": "..." }`
+- `POST /api/v1/kbs/{kb_id}/terms/extract` — 自动从知识库已解析分块抽取术语并入库（跳过已存在同名术语）→ `200` `{ "kb_id": "...", "extracted_count": 5, "skipped_count": 1, "is_mock": true, "items": [...] }`
+- `GET /api/v1/terms/active` — Query: `kb_ids=default,kb_2`（省略则取所有启用知识库）→ `200` `{ "items": [TermItem], "hotwords": ["滚动12个月", "..."] }`
+
+### 3.4 本地用量与费用估算
+- `GET /api/v1/usage/summary` — Query: `meeting_id?` → `200`:
+  ```json
+  {
+    "meeting": {
+      "meeting_id": "mtg_xxx",
+      "asr_duration_s": 120.0,
+      "llm_input_tokens": 1800,
+      "llm_output_tokens": 650,
+      "embedding_tokens": 300,
+      "estimated_cost_cny": 0.0,
+      "has_mock_usage": true
+    },
+    "total": {
+      "meeting_count": 3,
+      "asr_duration_s": 360.0,
+      "llm_input_tokens": 5200,
+      "llm_output_tokens": 1900,
+      "embedding_tokens": 2400,
+      "estimated_cost_cny": 0.0,
+      "has_mock_usage": true
+    }
+  }
+  ```
+
+### 3.5 M5 新增标准错误码
+| Code | HTTP Status | 含义 |
+|---|---|---|
+| `SUMMARY_NOT_FOUND` | 404 | 该会议尚未生成纪要 |
+| `TERM_NOT_FOUND` | 404 | 术语不存在 |
+| `TERM_CONFLICT` | 409 | 同知识库内已存在同名术语 |

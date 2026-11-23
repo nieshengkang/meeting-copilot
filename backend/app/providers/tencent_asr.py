@@ -1,0 +1,532 @@
+"""Tencent Cloud real-time ASR provider (connectivity probe + WebSocket v2 streaming client)."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import hashlib
+import hmac
+import json
+import logging
+import random
+import time
+import urllib.parse
+import uuid
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+import httpx
+import websockets
+
+from app.core.errors import AppError, ErrorCode
+from app.providers.base import (
+    DEFAULT_RING_BUFFER_MAX_FRAMES,
+    ASRErrorCallback,
+    ASRProvider,
+    ASRSession,
+    ASRStatusCallback,
+    ASRTranscriptCallback,
+    ASRTranscriptEvent,
+    AudioChannel,
+    BoundedPCMFrameBuffer,
+    ConnectivityResult,
+)
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_TENCENT_ASR_ENDPOINT = "https://asr.tencentcloudapi.com"
+TENCENT_ASR_WS_HOST = "asr.cloud.tencent.com"
+TENCENT_ASR_WS_PATH_PREFIX = "/asr/v2/"
+
+
+@dataclass(frozen=True)
+class SignedTencentASRUrl:
+    """Signed Tencent Cloud Real-Time ASR WebSocket v2 URL and metadata."""
+
+    url: str
+    voice_id: str
+    signature: str
+    canonical_string: str
+    params: dict[str, str]
+
+
+def build_tencent_asr_ws_url(
+    *,
+    app_id: str,
+    secret_id: str,
+    secret_key: str,
+    engine_model_type: str = "16k_zh",
+    voice_id: str | None = None,
+    timestamp: int | None = None,
+    expired: int | None = None,
+    nonce: int | None = None,
+    voice_format: int = 1,
+    needvad: int = 1,
+    hotword_id: str | None = None,
+) -> SignedTencentASRUrl:
+    """Build an HMAC-SHA1 signed Tencent Cloud Real-Time ASR WebSocket v2 URL.
+
+    Specification:
+      1. Sort query parameters lexicographically by key (excluding `signature`).
+      2. Construct canonical string:
+         `asr.cloud.tencent.com/asr/v2/{appid}?k1=v1&k2=v2...`
+      3. Compute `Base64(HMAC-SHA1(secret_key, canonical_string))`, then URL-encode.
+      4. Final URL: `wss://{canonical_string}&signature={encoded_signature}`.
+    """
+    clean_app_id = app_id.strip()
+    clean_secret_id = secret_id.strip()
+    clean_secret_key = secret_key.strip()
+    if not clean_app_id or not clean_secret_id or not clean_secret_key:
+        raise AppError(
+            code=ErrorCode.PROVIDER_NOT_CONFIGURED,
+            status_code=400,
+            message="Tencent ASR requires app_id, secret_id, and secret_key",
+        )
+
+    now_ts = int(time.time()) if timestamp is None else int(timestamp)
+    exp_ts = (now_ts + 86400) if expired is None else int(expired)
+    nonce_val = random.randint(1, 2_147_483_647) if nonce is None else int(nonce)
+    resolved_voice_id = (voice_id or uuid.uuid4().hex).strip()
+    resolved_engine = engine_model_type.strip() or "16k_zh"
+
+    params: dict[str, str] = {
+        "engine_model_type": resolved_engine,
+        "expired": str(exp_ts),
+        "needvad": str(int(needvad)),
+        "nonce": str(nonce_val),
+        "secretid": clean_secret_id,
+        "timestamp": str(now_ts),
+        "voice_format": str(int(voice_format)),
+        "voice_id": resolved_voice_id,
+    }
+    if hotword_id and hotword_id.strip():
+        params["hotword_id"] = hotword_id.strip()
+
+    sorted_items = sorted(params.items(), key=lambda kv: kv[0])
+    query_plain = "&".join(f"{k}={v}" for k, v in sorted_items)
+    canonical = f"{TENCENT_ASR_WS_HOST}{TENCENT_ASR_WS_PATH_PREFIX}{clean_app_id}?{query_plain}"
+
+    digest = hmac.new(
+        clean_secret_key.encode("utf-8"),
+        canonical.encode("utf-8"),
+        hashlib.sha1,
+    ).digest()
+    raw_sig = base64.b64encode(digest).decode("ascii")
+    encoded_sig = urllib.parse.quote(raw_sig, safe="")
+
+    final_url = f"wss://{canonical}&signature={encoded_sig}"
+    return SignedTencentASRUrl(
+        url=final_url,
+        voice_id=resolved_voice_id,
+        signature=raw_sig,
+        canonical_string=canonical,
+        params=dict(sorted_items),
+    )
+
+
+WSConnector = Callable[[str], Awaitable[Any]]
+
+
+async def _default_ws_connector(url: str) -> Any:
+    return await websockets.connect(url, ping_interval=20, ping_timeout=20, open_timeout=10)
+
+
+class TencentRealtimeASRSession(ASRSession):
+    """Independent Tencent Cloud WS v2 streaming ASR session with 30s ring buffer & backoff."""
+
+    def __init__(
+        self,
+        *,
+        channel: AudioChannel,
+        app_id: str,
+        secret_id: str,
+        secret_key: str,
+        engine_model_type: str = "16k_zh",
+        on_transcript: ASRTranscriptCallback,
+        on_status: ASRStatusCallback | None = None,
+        on_error: ASRErrorCallback | None = None,
+        ws_connector: WSConnector | None = None,
+        ring_buffer_max_frames: int = DEFAULT_RING_BUFFER_MAX_FRAMES,
+        base_backoff_s: float = 0.5,
+        max_backoff_s: float = 10.0,
+        hotwords: Sequence[str] | None = None,
+    ) -> None:
+        self._channel = channel
+        self._app_id = app_id
+        self._secret_id = secret_id
+        self._secret_key = secret_key
+        self._engine_model_type = engine_model_type
+        self._on_transcript = on_transcript
+        self._on_status = on_status
+        self._on_error = on_error
+        self._ws_connector = ws_connector or _default_ws_connector
+        self._ring_buffer = BoundedPCMFrameBuffer(max_frames=ring_buffer_max_frames)
+        self._base_backoff_s = max(0.0, float(base_backoff_s))
+        self._max_backoff_s = max(self._base_backoff_s, float(max_backoff_s))
+        self._hotwords: list[str] = [str(w).strip() for w in (hotwords or ()) if str(w).strip()][:100]
+
+        self._status = "idle"
+        self._paused = False
+        self._stopped = False
+        self._ws: Any = None
+        self._send_lock = asyncio.Lock()
+        self._recv_task: asyncio.Task[None] | None = None
+        self._reconnect_task: asyncio.Task[None] | None = None
+        self._reconnect_attempts = 0
+
+    @property
+    def channel(self) -> AudioChannel:
+        return self._channel
+
+    @property
+    def is_mock(self) -> bool:
+        return False
+
+    @property
+    def status(self) -> str:
+        return self._status
+
+    @property
+    def ring_buffer(self) -> BoundedPCMFrameBuffer:
+        return self._ring_buffer
+
+    @property
+    def hotwords(self) -> list[str]:
+        return list(self._hotwords)
+
+    async def _set_status(self, new_status: str) -> None:
+        if self._status == new_status:
+            return
+        self._status = new_status
+        if self._on_status is not None:
+            await self._on_status(self._channel, new_status)
+
+    async def start(self) -> None:
+        self._stopped = False
+        self._paused = False
+        await self._connect_once()
+
+    async def _connect_once(self) -> None:
+        await self._set_status("connecting")
+        signed = build_tencent_asr_ws_url(
+            app_id=self._app_id,
+            secret_id=self._secret_id,
+            secret_key=self._secret_key,
+            engine_model_type=self._engine_model_type,
+        )
+        ws = await self._ws_connector(signed.url)
+        self._ws = ws
+        self._reconnect_attempts = 0
+        await self._set_status("connected")
+        self._recv_task = asyncio.create_task(self._recv_loop(ws))
+        await self._flush_ring_buffer()
+
+    async def _flush_ring_buffer(self) -> None:
+        if self._ws is None or len(self._ring_buffer) == 0:
+            return
+        buffered_frames = self._ring_buffer.drain()
+        for idx, frame in enumerate(buffered_frames):
+            try:
+                async with self._send_lock:
+                    if self._ws is None:
+                        raise ConnectionError("WebSocket closed during buffer replay")
+                    await self._ws.send(frame)
+            except Exception:
+                # Re-buffer unsent frames in original order
+                for unsent in buffered_frames[idx:]:
+                    self._ring_buffer.push(unsent)
+                self._schedule_reconnect("ASR connection interrupted while flushing buffered frames")
+                return
+
+    async def send_frame(self, pcm_frame: bytes) -> None:
+        if self._stopped or self._paused:
+            return
+        if self._ws is None or self._status != "connected":
+            evicted = self._ring_buffer.push(pcm_frame)
+            if evicted and self._ring_buffer.dropped_frames % 25 == 1:
+                logger.warning(
+                    "ASR %s ring buffer overflow: dropped %d oldest PCM frame(s)",
+                    self._channel,
+                    self._ring_buffer.dropped_frames,
+                )
+            return
+
+        try:
+            async with self._send_lock:
+                if self._ws is None:
+                    raise ConnectionError("ASR socket unavailable")
+                await self._ws.send(pcm_frame)
+        except Exception as exc:
+            logger.warning("ASR %s send_frame failed (%s); buffering & reconnecting", self._channel, type(exc).__name__)
+            self._ring_buffer.push(pcm_frame)
+            await self._close_ws_quietly()
+            self._schedule_reconnect(f"ASR WebSocket disconnected: {type(exc).__name__}")
+
+    def _schedule_reconnect(self, reason: str) -> None:
+        if self._stopped:
+            return
+        if self._reconnect_task is not None and not self._reconnect_task.done():
+            return
+        self._reconnect_task = asyncio.create_task(self._reconnect_loop(reason))
+
+    async def _reconnect_loop(self, reason: str) -> None:
+        await self._set_status("reconnecting")
+        if self._on_error is not None:
+            await self._on_error(self._channel, "ASR_RECONNECTING", reason)
+
+        while not self._stopped:
+            delay = min(self._max_backoff_s, self._base_backoff_s * (2**self._reconnect_attempts))
+            self._reconnect_attempts += 1
+            if delay > 0:
+                await asyncio.sleep(delay)
+            if self._stopped:
+                return
+            try:
+                await self._connect_once()
+                return
+            except Exception as exc:
+                logger.warning(
+                    "ASR %s reconnect attempt %d failed: %s",
+                    self._channel,
+                    self._reconnect_attempts,
+                    type(exc).__name__,
+                )
+                await self._set_status("reconnecting")
+
+    async def _recv_loop(self, ws: Any) -> None:
+        try:
+            while not self._stopped:
+                raw_msg = await ws.recv()
+                if raw_msg is None:
+                    break
+                if isinstance(raw_msg, bytes):
+                    raw_msg = raw_msg.decode("utf-8", errors="replace")
+                await self._handle_server_message(str(raw_msg))
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            if self._stopped:
+                return
+            logger.warning("ASR %s receive loop disconnected: %s", self._channel, type(exc).__name__)
+            await self._close_ws_quietly()
+            self._schedule_reconnect(f"ASR WebSocket receive closed: {type(exc).__name__}")
+
+    async def _handle_server_message(self, raw_text: str) -> None:
+        try:
+            data = json.loads(raw_text)
+        except json.JSONDecodeError:
+            return
+        if not isinstance(data, dict):
+            return
+
+        code = int(data.get("code", 0))
+        if code != 0:
+            msg = str(data.get("message", "Tencent ASR error"))
+            if self._on_error is not None:
+                await self._on_error(self._channel, "ASR_UPSTREAM_ERROR", msg)
+            return
+
+        result = data.get("result")
+        if not isinstance(result, dict):
+            return
+
+        text = str(result.get("voice_text_str", "")).strip()
+        if not text:
+            return
+
+        slice_type = int(result.get("slice_type", 1))
+        start_ms = int(result.get("start_time", 0))
+        end_ms = int(result.get("end_time", start_ms))
+        is_final = slice_type == 2
+
+        await self._on_transcript(
+            ASRTranscriptEvent(
+                channel=self._channel,
+                is_final=is_final,
+                text=text,
+                start_ms=start_ms,
+                end_ms=max(start_ms, end_ms),
+                is_mock=False,
+            )
+        )
+
+    async def _close_ws_quietly(self) -> None:
+        ws = self._ws
+        self._ws = None
+        if ws is not None:
+            try:
+                await ws.close()
+            except Exception:
+                pass
+
+    async def pause(self) -> None:
+        self._paused = True
+        await self._set_status("paused")
+
+    async def resume(self) -> None:
+        self._paused = False
+        if self._ws is not None:
+            await self._set_status("connected")
+        elif not self._stopped:
+            self._schedule_reconnect("Resuming ASR session")
+
+    async def stop(self) -> None:
+        self._stopped = True
+        self._paused = False
+        if self._reconnect_task is not None and not self._reconnect_task.done():
+            self._reconnect_task.cancel()
+            try:
+                await self._reconnect_task
+            except (asyncio.CancelledError, Exception):
+                pass
+        self._reconnect_task = None
+
+        if self._ws is not None:
+            try:
+                async with self._send_lock:
+                    if self._ws is not None:
+                        await self._ws.send(json.dumps({"type": "end"}))
+            except Exception:
+                pass
+
+        if self._recv_task is not None and not self._recv_task.done():
+            self._recv_task.cancel()
+            try:
+                await self._recv_task
+            except (asyncio.CancelledError, Exception):
+                pass
+        self._recv_task = None
+
+        await self._close_ws_quietly()
+        self._ring_buffer.clear()
+        await self._set_status("idle")
+
+
+class TencentASRProvider(ASRProvider):
+    """Tencent Cloud real-time ASR provider (connectivity probe + WS v2 streaming)."""
+
+    def __init__(
+        self,
+        *,
+        provider: str = "tencent",
+        app_id: str = "",
+        engine: str = "16k_zh",
+        hotwords_enabled: bool = False,
+        secret_id: str | None,
+        secret_key: str | None,
+        endpoint: str = DEFAULT_TENCENT_ASR_ENDPOINT,
+        transport: httpx.AsyncBaseTransport | None = None,
+        ws_connector: WSConnector | None = None,
+    ) -> None:
+        self._provider = provider
+        self._app_id = app_id.strip()
+        self._engine = engine.strip() or "16k_zh"
+        self._hotwords_enabled = hotwords_enabled
+        self._secret_id = secret_id
+        self._secret_key = secret_key
+        self._endpoint = endpoint
+        self._transport = transport
+        self._ws_connector = ws_connector
+
+    @property
+    def provider_name(self) -> str:
+        return self._provider
+
+    @property
+    def is_mock(self) -> bool:
+        return False
+
+    async def test_connectivity(self, timeout_ms: int = 5000) -> ConnectivityResult:
+        if (
+            not self._secret_id
+            or not self._secret_id.strip()
+            or not self._secret_key
+            or not self._secret_key.strip()
+        ):
+            raise AppError(
+                code=ErrorCode.PROVIDER_NOT_CONFIGURED,
+                status_code=400,
+                message="ASR credentials (secret_id / secret_key) are not configured in runtime memory",
+            )
+
+        timeout_sec = max(0.1, timeout_ms / 1000.0)
+        start = time.perf_counter()
+        try:
+            async with httpx.AsyncClient(
+                timeout=httpx.Timeout(timeout_sec),
+                transport=self._transport,
+            ) as client:
+                response = await client.head(self._endpoint)
+        except httpx.TimeoutException as exc:
+            raise AppError(
+                code=ErrorCode.PROVIDER_TIMEOUT,
+                status_code=504,
+                message=f"ASR provider connectivity test timed out after {timeout_ms}ms",
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise AppError(
+                code=ErrorCode.PROVIDER_UNREACHABLE,
+                status_code=502,
+                message="ASR provider endpoint is unreachable",
+            ) from exc
+
+        latency_ms = max(1, int((time.perf_counter() - start) * 1000))
+
+        if response.status_code in (401, 403):
+            raise AppError(
+                code=ErrorCode.PROVIDER_AUTH_FAILED,
+                status_code=502,
+                message=f"ASR provider rejected authentication (HTTP {response.status_code})",
+            )
+        if response.status_code >= 500:
+            raise AppError(
+                code=ErrorCode.PROVIDER_UNREACHABLE,
+                status_code=502,
+                message=f"ASR provider returned server error HTTP {response.status_code}",
+            )
+
+        return ConnectivityResult(
+            target="asr",
+            provider=self._provider,
+            ok=True,
+            latency_ms=latency_ms,
+            message=f"ASR endpoint reachable and credentials present ({self._provider})",
+            is_mock=False,
+        )
+
+    def create_session(
+        self,
+        *,
+        channel: AudioChannel,
+        on_transcript: ASRTranscriptCallback,
+        on_status: ASRStatusCallback | None = None,
+        on_error: ASRErrorCallback | None = None,
+        emit_frame_transcripts: bool = False,
+        hotwords: Sequence[str] | None = None,
+    ) -> ASRSession:
+        if (
+            not self._app_id
+            or not self._secret_id
+            or not self._secret_id.strip()
+            or not self._secret_key
+            or not self._secret_key.strip()
+        ):
+            raise AppError(
+                code=ErrorCode.PROVIDER_NOT_CONFIGURED,
+                status_code=400,
+                message="Tencent ASR requires app_id, secret_id, and secret_key for real-time streaming",
+            )
+        active_hotwords = list(hotwords or ())[:100] if self._hotwords_enabled else []
+        return TencentRealtimeASRSession(
+            channel=channel,
+            app_id=self._app_id,
+            secret_id=self._secret_id.strip(),
+            secret_key=self._secret_key.strip(),
+            engine_model_type=self._engine,
+            on_transcript=on_transcript,
+            on_status=on_status,
+            on_error=on_error,
+            ws_connector=self._ws_connector,
+            hotwords=active_hotwords,
+        )
