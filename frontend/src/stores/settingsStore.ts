@@ -47,6 +47,17 @@ export function isAnyMockActive(
   return Object.values(connectivityResults).some((res) => res?.is_mock === true);
 }
 
+export function isAllDefaultMock(settings: AppSettings): boolean {
+  const primaryLlm = settings.llm.profiles.find(
+    (p) => p.id === settings.llm.primary_profile_id,
+  );
+  return (
+    settings.asr.provider === 'mock' &&
+    settings.embedding.provider === 'mock' &&
+    (!primaryLlm || primaryLlm.provider === 'mock')
+  );
+}
+
 function cloneDefaultSettings(): AppSettings {
   return {
     audio: { ...DEFAULT_APP_SETTINGS.audio },
@@ -67,6 +78,7 @@ export interface SettingsStoreState {
   audioDevices: AudioDevicesResponse | null;
   loadingAudioDevices: boolean;
   audioDevicesError: string | null;
+  hasLoadedSettings: boolean;
   loading: boolean;
   saving: boolean;
   dirty: boolean;
@@ -124,6 +136,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   audioDevices: null,
   loadingAudioDevices: false,
   audioDevicesError: null,
+  hasLoadedSettings: false,
   loading: false,
   saving: false,
   dirty: false,
@@ -140,6 +153,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
       audioDevices: null,
       loadingAudioDevices: false,
       audioDevicesError: null,
+      hasLoadedSettings: false,
       loading: false,
       saving: false,
       dirty: false,
@@ -168,6 +182,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
       set({
         settings,
         secretStatus,
+        hasLoadedSettings: true,
         loading: false,
         dirty: false,
         error: null,
@@ -201,14 +216,24 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   },
 
   saveSettings: async (apiClient) => {
+    const sentSettings = get().settings;
     set({ saving: true, error: null, saveNotice: null });
     try {
-      const updated = await apiClient.updateSettings(get().settings);
-      set({
-        settings: updated,
-        saving: false,
-        dirty: false,
-        saveNotice: '非敏感设置已保存至本地后端',
+      const updated = await apiClient.updateSettings(sentSettings);
+      set((state) => {
+        if (state.settings === sentSettings) {
+          return {
+            settings: updated,
+            saving: false,
+            dirty: false,
+            saveNotice: '非敏感设置已保存至本地后端',
+          };
+        }
+        // Newer local edits arrived while PUT was in-flight; preserve them & keep dirty: true
+        return {
+          saving: false,
+          dirty: true,
+        };
       });
       return updated;
     } catch (err) {

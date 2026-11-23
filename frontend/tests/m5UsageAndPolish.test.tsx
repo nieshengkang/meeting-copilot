@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FloatingOverlayView } from '../src/components/meeting/FloatingOverlayView';
-import { SettingsPage } from '../src/pages/SettingsPage';
+import { UsageOverviewPage } from '../src/pages/UsageOverviewPage';
 import { LocalCoreApiClient } from '../src/services/apiClient';
 import { useConnectionStore } from '../src/stores/connectionStore';
 import { useMeetingStore } from '../src/stores/meetingStore';
@@ -67,19 +67,19 @@ describe('SettingsPage Usage Card & Wave 4 Reviewer Polish (M5 AC-5 & AC-6)', ()
     useConnectionStore.setState({ apiClient });
     useMeetingStore.setState({ meetingId: 'mtg_cur_1' });
 
-    render(<SettingsPage />);
+    render(<UsageOverviewPage />);
 
     expect(await screen.findByTestId('usage-meeting-cost')).toHaveTextContent(
-      '¥0.00（模拟模式）',
+      '¥0.00（演示模式）',
     );
-    expect(screen.getByTestId('usage-total-cost')).toHaveTextContent('¥0.00（模拟模式）');
+    expect(screen.getByTestId('usage-total-cost')).toHaveTextContent('¥0.00（演示模式）');
     expect(screen.getByTestId('usage-total-card')).toHaveTextContent('共 3 场会议');
     expect(screen.getByTestId('usage-current-meeting-card')).toHaveTextContent('1,800');
 
     const usageCallsBefore = fetchMock.mock.calls.filter((c) =>
       String(c[0]).includes('/api/v1/usage/summary'),
     ).length;
-    fireEvent.click(screen.getByTestId('refresh-usage-btn'));
+    fireEvent.click(screen.getByTestId('usage-overview-refresh-btn'));
     await waitFor(() => {
       const usageCallsAfter = fetchMock.mock.calls.filter((c) =>
         String(c[0]).includes('/api/v1/usage/summary'),

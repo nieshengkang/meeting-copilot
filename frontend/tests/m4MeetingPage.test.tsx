@@ -312,12 +312,18 @@ describe('MeetingPage (M4 four-block explain cards, citation click-through highl
 
     render(<MeetingPage />);
 
-    // 1. Wait for top KB selector options to render and select kb_points
-    const kbPointsPill = await screen.findByTestId('meeting-kb-option-kb_points');
-    fireEvent.click(kbPointsPill);
-    expect(kbPointsPill).toHaveAttribute('aria-pressed', 'true');
+    // 1. Open top KB Popover selector and select kb_points
+    await waitFor(() => {
+      expect(screen.getByTestId('meeting-kb-selector')).toHaveTextContent('知识库 (2)');
+    });
+    fireEvent.click(screen.getByTestId('meeting-kb-selector'));
+    const kbPointsOption = await screen.findByTestId('meeting-kb-option-kb_points');
+    fireEvent.click(kbPointsOption);
+    expect(kbPointsOption).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('meeting-kb-selector')).toHaveTextContent('知识库 (1)');
 
-    // Start listening -> includes selected kb_ids: ['kb_points']
+    // Open radial dial and start listening -> includes selected kb_ids: ['kb_points']
+    fireEvent.click(screen.getByTestId('meeting-action-dial-trigger'));
     fireEvent.click(screen.getByTestId('start-listening-btn'));
     expect(sendControlSpy).toHaveBeenCalledWith('start', {
       mic_enabled: true,

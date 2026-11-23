@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { toast } from 'sonner';
 import { MeetingPage } from '../src/pages/MeetingPage';
 import type { LocalCoreApiClient } from '../src/services/apiClient';
 import { useConnectionStore } from '../src/stores/connectionStore';
@@ -41,10 +42,11 @@ describe('MeetingPage (M3 three-column realtime transcript & controls)', () => {
     expect(screen.getByTestId('m4-ask-placeholder')).toBeInTheDocument();
     expect(screen.getByTestId('bottom-ask-placeholder')).toBeInTheDocument();
 
-    // Enter meeting topic and click Start -> privacy modal appears, start NOT yet sent
+    // Enter meeting topic, open radial dial, and click Start -> privacy modal appears, start NOT yet sent
     fireEvent.change(screen.getByLabelText(/主题/), {
       target: { value: '会员积分 V3 评审' },
     });
+    fireEvent.click(screen.getByTestId('meeting-action-dial-trigger'));
     fireEvent.click(screen.getByTestId('start-listening-btn'));
 
     expect(screen.getByTestId('privacy-consent-modal')).toBeInTheDocument();
@@ -73,18 +75,22 @@ describe('MeetingPage (M3 three-column realtime transcript & controls)', () => {
     const { rerender } = render(<MeetingPage />);
 
     expect(screen.getByTestId('meeting-state-value')).toHaveTextContent('listening');
+    fireEvent.click(screen.getByTestId('meeting-action-dial-trigger'));
     fireEvent.click(screen.getByTestId('toggle-mic-btn'));
     expect(sendControlSpy).toHaveBeenCalledWith('toggle_mic', { mic_enabled: false });
 
+    fireEvent.click(screen.getByTestId('meeting-action-dial-trigger'));
     fireEvent.click(screen.getByTestId('pause-listening-btn'));
     expect(sendControlSpy).toHaveBeenCalledWith('pause');
 
-    // Switch to paused -> resume & stop visible
+    // Switch to paused -> resume & stop visible in dial
     act(() => {
       useMeetingStore.setState({ meetingState: 'paused' });
     });
     rerender(<MeetingPage />);
+    fireEvent.click(screen.getByTestId('meeting-action-dial-trigger'));
     fireEvent.click(screen.getByTestId('resume-listening-btn'));
+    fireEvent.click(screen.getByTestId('meeting-action-dial-trigger'));
     fireEvent.click(screen.getByTestId('stop-listening-btn'));
     expect(sendControlSpy).toHaveBeenCalledWith('resume');
     expect(sendControlSpy).toHaveBeenCalledWith('stop');
@@ -95,6 +101,7 @@ describe('MeetingPage (M3 three-column realtime transcript & controls)', () => {
       useMeetingStore.setState({ meetingState: 'idle' });
     });
     rerender(<MeetingPage />);
+    fireEvent.click(screen.getByTestId('meeting-action-dial-trigger'));
     expect(screen.getByTestId('start-listening-btn')).toBeDisabled();
   });
 
@@ -211,7 +218,8 @@ describe('MeetingPage (M3 three-column realtime transcript & controls)', () => {
     expect(screen.queryByTestId('scroll-to-latest-btn')).not.toBeInTheDocument();
   });
 
-  it('uploads .json/.wav file via mock meeting replay modal and displays replay notice + MockModeBadge', async () => {
+  it('uploads .json/.wav file via mock meeting replay modal and emits sonner toast notice + MockModeBadge', async () => {
+    const toastSuccessSpy = vi.spyOn(toast, 'success').mockImplementation(() => 'toast-1');
     const startReplaySpy = vi.fn(async () => ({
       meeting_id: 'mtg_replay_42',
       source_mode: 'replay',
@@ -230,6 +238,7 @@ describe('MeetingPage (M3 three-column realtime transcript & controls)', () => {
 
     render(<MeetingPage />);
 
+    fireEvent.click(screen.getByTestId('meeting-action-dial-trigger'));
     fireEvent.click(screen.getByTestId('open-replay-modal-btn'));
     expect(screen.getByTestId('replay-upload-modal')).toBeInTheDocument();
 
@@ -244,9 +253,11 @@ describe('MeetingPage (M3 three-column realtime transcript & controls)', () => {
       expect(startReplaySpy).toHaveBeenCalledTimes(1);
     });
 
-    expect(screen.getByTestId('replay-notice-banner')).toHaveTextContent(
-      'mtg_replay_42',
-    );
+    await waitFor(() => {
+      expect(toastSuccessSpy).toHaveBeenCalledWith(expect.stringContaining('mtg_replay_42'));
+    });
+    expect(screen.queryByTestId('replay-notice-banner')).not.toBeInTheDocument();
     expect(screen.getByTestId('mock-mode-badge')).toBeInTheDocument();
+    toastSuccessSpy.mockRestore();
   });
 });
