@@ -56,8 +56,10 @@ def _build_ask_messages(
             kb_block = NO_KB_CONTENT_EMPTY_MSG if kb_empty else NO_KB_CONTENT_NO_HIT_MSG
 
     system_prompt = (
-        "你是会议需求评审助手。请结合当前会议上下文和知识库检索片段，简洁清晰地回答用户的会中追问。\n"
-        "反幻觉铁律：只能引用知识库已命中的片段并标注 [#编号]；若知识库无命中，必须说明「知识库中未找到相关内容」，严禁编造。"
+        "你是会议需求评审助手。请结合当前会议上下文和知识库检索片段，简洁清晰、严谨准确地回答用户的会中追问。\n"
+        "1. 反幻觉铁律：只能依据知识库已命中的片段回答并标注 [#编号]；若知识库无命中，必须说明「知识库中未找到相关内容」，严禁编造。\n"
+        "2. 口径冲突披露铁律：若不同片段或章节对同一规则的边界条件、比较符号（如「低于/<」与「≤/小于等于」、「高于/>」与「≥/大于等于」）或阈值存在不一致或冲突，严禁自行消解、合并或强行给出单一结论；必须分别引用出处 [#编号] 如实列出各方原文差异，并明确输出「文档口径存在冲突，需人工确认」。\n"
+        "3. 数值与区间边界核对：回答涉及具体数值或区间状态的问题时，先列出命中的完整区间定义与默认阈值（含上下界符号），再将目标数值逐项代入比对大小关系后给出结论。"
     )
     user_prompt = (
         f"会议主题：{meeting_title or '未命名会议'}\n"
@@ -104,6 +106,7 @@ async def stream_generate_ask_answer(
         top_rich_count=3,
         rich_max_chars=720,
         tail_max_chars=160,
+        tail_surplus_max_chars=480,
         total_budget_chars=2700,
     )
 
@@ -120,7 +123,7 @@ async def stream_generate_ask_answer(
 
     if isinstance(llm_provider, MockLLMProvider):
         # Still consume stream_chat so any custom wrapper/delay hook executes
-        async for _ in llm_provider.stream_chat(messages, timeout_ms=timeout_ms):
+        async for _ in llm_provider.stream_chat(messages, timeout_ms=timeout_ms, temperature=0.0):
             pass
         answer_md = MockLLMProvider.build_ask_answer(
             question=question,
@@ -137,7 +140,9 @@ async def stream_generate_ask_answer(
                     await on_delta(d, True)
     else:
         streamed_parts: list[str] = []
-        async for piece in llm_provider.stream_chat(messages, timeout_ms=timeout_ms):
+        async for piece in llm_provider.stream_chat(
+            messages, timeout_ms=timeout_ms, temperature=0.0
+        ):
             if piece:
                 streamed_parts.append(piece)
                 if on_delta is not None:
