@@ -35,15 +35,51 @@ _QUOTED_PHRASE_RE = re.compile(
     r"|『([^』\r\n]{1,24})』"
     r"|《([^》\r\n]{1,24})》"
     r'|\"([^\"\r\n]{1,24})\"'
-    r"|(?<![a-z0-9])'([^'\r\n]{1,24})'(?![a-z0-9])"
+    r"|(?<![a-zA-Z0-9])'([^'\r\n]{1,24})'(?![a-zA-Z0-9])"
 )
 _PERCENT_OR_NUM_RE = re.compile(r"(?<![a-z0-9])[+-]?\d+(?:\.\d+)?%")
+_COMPOUND_STEM_RE = re.compile(r"([\u4e00-\u9fff]{2,})\s*[+\-]\s*\d+(?:\.\d+)?%?")
 _ALNUM_CODE_RE = re.compile(
     r"(?<![a-z0-9])(?:t\+\d+|v\d+(?:\.\d+)*|[a-z][a-z0-9_.-]*[a-z0-9])(?![a-z0-9])"
 )
 _VALID_TOKEN_RE = re.compile(r"[a-z0-9\u4e00-\u9fff]+")
 _CJK_RUN_RE = re.compile(r"[\u4e00-\u9fff]{3,}")
 _TABLE_SEP_RE = re.compile(r"^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*(?::?-{3,}:?\s*\|?)?\s*$")
+
+_COMPARISON_SYMBOLS = frozenset({"≤", "≥", "<", "＜", ">", "＞"})
+_NEGATED_COMPARISON_CUES: tuple[tuple[tuple[str, ...], tuple[str, ...], float], ...] = (
+    (("不低于", "不小于", "不少于"), ("≥",), 1.55),
+    (("不超过", "不大于", "不多于"), ("≤",), 1.55),
+)
+_POSITIVE_COMPARISON_CUES: tuple[tuple[tuple[str, ...], tuple[str, ...], float], ...] = (
+    (("等于", "正好"), ("≤", "≥"), 1.55),
+    (("低于", "小于", "不足"), ("<", "＜", "≤"), 1.52),
+    (("高于", "大于", "超过"), (">", "＞", "≥"), 1.52),
+)
+
+# Unified canonical key for all comparison words and math-operator aliases so windows
+# never double-count a prose word (e.g., "等于"/"低于") together with a symbol ("≤"/"<").
+_CANONICAL_TERM_MAP: dict[str, str] = {
+    "等于": "__cmp_op__",
+    "正好": "__cmp_op__",
+    "不低于": "__cmp_op__",
+    "不超过": "__cmp_op__",
+    "不小于": "__cmp_op__",
+    "不大于": "__cmp_op__",
+    "小于等于": "__cmp_op__",
+    "大于等于": "__cmp_op__",
+    "低于": "__cmp_op__",
+    "小于": "__cmp_op__",
+    "高于": "__cmp_op__",
+    "大于": "__cmp_op__",
+    "超过": "__cmp_op__",
+    "≤": "__cmp_op__",
+    "≥": "__cmp_op__",
+    "<": "__cmp_op__",
+    "＜": "__cmp_op__",
+    ">": "__cmp_op__",
+    "＞": "__cmp_op__",
+}
 
 _MAX_PRIMARY_MATCHES = 300
 _MAX_FALLBACK_BIGRAMS = 24
@@ -171,6 +207,7 @@ _FILLER_PHRASES = frozenset(
         "能否",
         "能不能",
         "可以",
+        "应该",
         "你能",
         "找到",
         "找得到",
@@ -211,6 +248,27 @@ class EvidenceHitLike(Protocol):
     content: str
 
 
+def _extract_trailing_cjk_stem(cjk_run: str) -> str:
+    """Extract the trailing domain noun immediately before `+15%`/`-10%` (e.g., `等于平仓线` -> `平仓线`)."""
+    tokens = [tok.strip() for tok in jieba.cut(cjk_run) if tok.strip()]
+    if not tokens:
+        return ""
+    last = tokens[-1]
+    if len(last) == 1:
+        if (
+            len(tokens) >= 2
+            and tokens[-2] not in _FILLER_PHRASES
+            and tokens[-2] not in _CANONICAL_TERM_MAP
+            and tokens[-2] not in _SINGLE_CHAR_STOPWORDS
+        ):
+            merged = tokens[-2] + last
+            return merged if merged not in _FILLER_PHRASES else ""
+        return ""
+    if last in _FILLER_PHRASES or last in _CANONICAL_TERM_MAP:
+        return ""
+    return last
+
+
 def _collect_terms_from_text(
     text: str,
     *,
@@ -241,11 +299,33 @@ def _collect_terms_from_text(
         if len(cleaned) >= 2 and cleaned not in _FILLER_PHRASES and cleaned not in _ENGLISH_STOPWORDS:
             _add(cleaned, 3.6)
 
-    # 3. Percentages (e.g., +15%, 15%, 115%)
+    # 3. Percentages (e.g., +15%, 15%, 115%) and compound numeric-offset stems (e.g., 平仓线+15% -> 平仓线)
     for m in _PERCENT_OR_NUM_RE.findall(lowered):
         _add(m, 3.2)
         if m.startswith(("+", "-")):
             _add(m[1:], 2.6)
+    for cjk_run in _COMPOUND_STEM_RE.findall(lowered):
+        stem = _extract_trailing_cjk_stem(cjk_run)
+        if len(stem) >= 2:
+            _add(stem, 2.8)
+
+    # 3b. General Chinese comparison-word to math-operator aliases on primary query
+    # Handle negated cues ("不低于"/"不超过") first and mask them before matching positive cues.
+    if weight_scale >= 0.9:
+        cue_text = lowered
+        for cues, symbols, alias_weight in _NEGATED_COMPARISON_CUES:
+            matched_neg = False
+            for cue in cues:
+                if cue in cue_text:
+                    matched_neg = True
+                    cue_text = cue_text.replace(cue, " ")
+            if matched_neg:
+                for sym in symbols:
+                    _add(sym, alias_weight)
+        for cues, symbols, alias_weight in _POSITIVE_COMPARISON_CUES:
+            if any(cue in cue_text for cue in cues):
+                for sym in symbols:
+                    _add(sym, alias_weight)
 
     # 4. Technical/version/date-offset codes (e.g., t+1, v2.3.0, kafka)
     for m in _ALNUM_CODE_RE.findall(lowered):
@@ -302,6 +382,56 @@ def extract_query_terms(
     return ranked[:max_terms]
 
 
+def _has_valid_ascii_or_digit_boundary(
+    lowered_text: str,
+    start: int,
+    end: int,
+    term: str,
+) -> bool:
+    """Reject numeric/ASCII/markup false hits (e.g. `15%` in `115%`/`3.15%`, `v2.3` in `v2.3.0`, `<br>`, `->`)."""
+    if not term:
+        return False
+    text_len = len(lowered_text)
+
+    # Guard ASCII `<` and `>` against HTML tags, autolinks, arrows (`->`, `=>`), and Markdown blockquotes
+    if term == "<":
+        if end < text_len:
+            nxt = lowered_text[end]
+            if (nxt.isascii() and nxt.isalpha()) or nxt in "/!-":
+                return False
+        return True
+    if term == ">":
+        if start == 0 or lowered_text[start - 1] == "\n":
+            return False
+        prev = lowered_text[start - 1]
+        if prev in "-=/\"'" or (prev.isascii() and prev.isalnum()):
+            return False
+        # Also block indented Markdown blockquote markers (`  > quote`)
+        line_start = lowered_text.rfind("\n", 0, start) + 1
+        if lowered_text[line_start:start].strip() == "":
+            return False
+        return True
+
+    first, last = term[0], term[-1]
+    if first.isascii() and first.isalnum():
+        if start > 0 and lowered_text[start - 1].isascii() and lowered_text[start - 1].isalnum():
+            return False
+    if last.isascii() and last.isalnum():
+        if end < text_len and lowered_text[end].isascii() and lowered_text[end].isalnum():
+            return False
+
+    # Reject decimal/version/timestamp substring splits (e.g. `15%` in `3.15%`, `v2.3` in `v2.3.0`, `15` in `15:00`)
+    if first.isdigit():
+        if start >= 2 and lowered_text[start - 1] == "." and lowered_text[start - 2].isdigit():
+            return False
+        if term.isdigit() and start >= 2 and lowered_text[start - 1] == ":" and lowered_text[start - 2].isdigit():
+            return False
+    if last.isdigit():
+        if end + 1 < text_len and lowered_text[end] in ".:" and lowered_text[end + 1].isdigit():
+            return False
+    return True
+
+
 def _find_term_matches(
     lowered_text: str,
     terms: Sequence[tuple[str, float]],
@@ -321,7 +451,11 @@ def _find_term_matches(
             idx = lowered_text.find(term, pos)
             if idx == -1:
                 break
-            matches.append((idx, idx + tlen, term, weight))
+            end = idx + tlen
+            if not _has_valid_ascii_or_digit_boundary(lowered_text, idx, end, term):
+                pos = idx + 1
+                continue
+            matches.append((idx, end, term, weight))
             pos = idx + max(1, tlen)
             count += 1
         if len(matches) >= max_total_matches:
@@ -360,6 +494,37 @@ def _find_term_matches(
     return matches
 
 
+def _has_strong_domain_match(text: str, terms: Sequence[tuple[str, float]]) -> bool:
+    """Return True iff `text` matches >=1 high-signal term (>=2.5) or >=2 distinct non-alias terms."""
+    if not text or not terms:
+        return False
+    lowered = text.lower()
+    matched_keys: set[str] = set()
+    for term, weight in terms:
+        if not term or weight < 1.0 or term in _COMPARISON_SYMBOLS:
+            continue
+        pos = 0
+        tlen = len(term)
+        found_valid = False
+        while True:
+            idx = lowered.find(term, pos)
+            if idx == -1:
+                break
+            if _has_valid_ascii_or_digit_boundary(lowered, idx, idx + tlen, term):
+                found_valid = True
+                break
+            pos = idx + 1
+        if found_valid:
+            if weight >= 2.5:
+                return True
+            key = _CANONICAL_TERM_MAP.get(term, term)
+            if key != "__cmp_op__":
+                matched_keys.add(key)
+                if len(matched_keys) >= 2:
+                    return True
+    return False
+
+
 def _score_text_with_terms(text: str, terms: Sequence[tuple[str, float]]) -> float:
     if not text or not terms:
         return 0.0
@@ -370,9 +535,10 @@ def _score_text_with_terms(text: str, terms: Sequence[tuple[str, float]]) -> flo
     counts: dict[str, int] = {}
     weights: dict[str, float] = {}
     for _, _, term, weight in matches:
-        counts[term] = counts.get(term, 0) + 1
-        if weight > weights.get(term, 0.0):
-            weights[term] = weight
+        key = _CANONICAL_TERM_MAP.get(term, term)
+        counts[key] = counts.get(key, 0) + 1
+        if weight > weights.get(key, 0.0):
+            weights[key] = weight
     score = 0.0
     for term, cnt in counts.items():
         w = weights[term]
@@ -458,9 +624,10 @@ def _extract_best_text_window(
             if not full_inside and (m_end - m_start) <= window_budget:
                 continue
             eff_weight = weight if full_inside else weight * 0.75
-            term_counts[term] = term_counts.get(term, 0) + 1
-            if eff_weight > term_weights.get(term, 0.0):
-                term_weights[term] = eff_weight
+            key = _CANONICAL_TERM_MAP.get(term, term)
+            term_counts[key] = term_counts.get(key, 0) + 1
+            if eff_weight > term_weights.get(key, 0.0):
+                term_weights[key] = eff_weight
             clamped_start = max(start, m_start)
             clamped_end = min(end, m_end)
             hit_centers.append((clamped_start + clamped_end) / 2.0)
@@ -895,6 +1062,7 @@ def build_prompt_kb_block(
     top_rich_count: int = 3,
     rich_max_chars: int = 720,
     tail_max_chars: int = 160,
+    tail_surplus_max_chars: int = 480,
     total_budget_chars: int = 2600,
     auxiliary_text: str | None = None,
 ) -> str:
@@ -941,7 +1109,13 @@ def build_prompt_kb_block(
         else:
             remaining_tail = max(1, n - pos)
             fair_tail = remaining_body // remaining_tail
-            per_hit_cap = min(tail_max_chars, fair_tail, remaining_body)
+            has_domain_match = _has_strong_domain_match(hit.content, terms)
+            tail_cap = (
+                max(tail_max_chars, tail_surplus_max_chars)
+                if has_domain_match
+                else tail_max_chars
+            )
+            per_hit_cap = min(tail_cap, fair_tail, remaining_body)
 
         evidence = (
             extract_evidence_window(hit.content, max_chars=per_hit_cap, terms=terms)
