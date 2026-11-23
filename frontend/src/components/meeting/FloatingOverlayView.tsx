@@ -2,6 +2,8 @@ import { useEffect, useState, type CSSProperties } from 'react';
 import {
   ExternalLink,
   GitMerge,
+  Layers,
+  List,
   Loader2,
   Pause,
   Play,
@@ -16,8 +18,10 @@ import { useSettingsStore } from '../../stores/settingsStore';
 import type { ExplainVerbosity, WsTranscriptPartialPayload } from '../../types/contract';
 import { MarkdownChunkRenderer } from '../kb/MarkdownChunkRenderer';
 import { MockModeBadge } from '../MockModeBadge';
+import { Badge, cn } from '../ui';
 
 export type FloatingDisplayMode = 'explain_only' | 'transcript_and_explain';
+export type FloatingCardLayoutMode = 'stream' | 'single_card';
 
 export interface FloatingOverlayViewProps {
   onBackToMain?: () => void;
@@ -55,7 +59,9 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
   } = useMeetingStore();
 
   const [displayMode, setDisplayMode] = useState<FloatingDisplayMode>('explain_only');
+  const [cardLayoutMode, setCardLayoutMode] = useState<FloatingCardLayoutMode>('stream');
   const [opacity, setOpacity] = useState<number>(0.92);
+  const [controlsActive, setControlsActive] = useState<boolean>(false);
 
   useEffect(() => {
     const bridge = getCopilotBridge();
@@ -128,37 +134,42 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
       Boolean(item && item.text.trim()),
     );
 
+  const visibleSegments =
+    cardLayoutMode === 'single_card' && segments.length > 0
+      ? [segments[segments.length - 1]]
+      : segments;
+
   const isConnected = wsState === 'connected';
   const showMock = isMock || sourceMode === 'mock';
 
   return (
     <div
       data-testid="floating-overlay-view"
-      className="flex h-full min-h-[360px] w-full flex-col overflow-hidden bg-slate-900/95 text-slate-100"
+      className="flex h-full min-h-[360px] w-full flex-col overflow-hidden border border-hairline bg-canvas/95 text-ink-primary"
     >
-      {/* Top Frameless Header & Controls */}
+      {/* Compact 36px Frameless Drag Header */}
       <header
         data-testid="floating-drag-header"
         style={DRAG_REGION_STYLE}
-        className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-700/80 bg-slate-950/90 px-3 py-2"
+        onMouseEnter={() => setControlsActive(true)}
+        onMouseLeave={() => setControlsActive(false)}
+        className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-hairline bg-surface/95 px-3"
       >
-        <div className="flex items-center gap-2">
-          <Sparkles className="h-4 w-4 text-indigo-400" />
-          <span className="text-xs font-bold tracking-tight text-white">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <Sparkles className="h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
+          <span className="truncate text-xs font-semibold tracking-tight text-ink-primary">
             Copilot 悬浮窗
           </span>
           <span
             data-testid="floating-timer"
-            className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[11px] text-emerald-400"
+            className="tabular-nums-strict rounded-md bg-subtle px-1.5 py-0.5 font-mono text-[11px] font-medium text-status-success"
           >
             {formatDurationMs(elapsedMs)}
           </span>
-          {showMock ? (
-            <MockModeBadge compact label="模拟模式" />
-          ) : null}
+          {showMock ? <MockModeBadge compact label="演示" /> : null}
         </div>
 
-        <div className="flex items-center gap-1.5" style={NO_DRAG_REGION_STYLE}>
+        <div className="flex shrink-0 items-center gap-1.5" style={NO_DRAG_REGION_STYLE}>
           {/* Start / Pause / Resume */}
           <button
             type="button"
@@ -166,7 +177,7 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
             style={NO_DRAG_REGION_STYLE}
             disabled={!isConnected}
             onClick={handleToggleListen}
-            className="inline-flex items-center gap-1 rounded-md bg-indigo-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+            className="inline-flex h-6 items-center gap-1 rounded-md bg-brand px-2 text-[11px] font-semibold text-white transition-colors hover:bg-brand-hover disabled:opacity-50"
           >
             {meetingState === 'idle' ? (
               <>
@@ -192,7 +203,7 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
             data-testid="floating-back-to-main-btn"
             style={NO_DRAG_REGION_STYLE}
             onClick={handleBackToMain}
-            className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-700"
+            className="inline-flex h-6 items-center gap-1 rounded-md border border-border-soft bg-surface px-2 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-subtle hover:text-ink-primary"
             title="回到主窗口 (Ctrl+Shift+M)"
           >
             <ExternalLink className="h-3 w-3" />
@@ -201,14 +212,27 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
         </div>
       </header>
 
-      {/* Secondary Toolbar: Mode Switcher, Verbosity, Opacity Slider */}
+      {/* Auto-Fade Secondary Controls Toolbar */}
       <div
+        data-testid="floating-secondary-toolbar"
+        data-controls-faded={controlsActive ? 'false' : 'true'}
         style={NO_DRAG_REGION_STYLE}
-        className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-3 py-1.5 text-[11px]"
+        onMouseEnter={() => setControlsActive(true)}
+        onMouseLeave={() => setControlsActive(false)}
+        onFocusCapture={() => setControlsActive(true)}
+        onBlurCapture={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+            setControlsActive(false);
+          }
+        }}
+        className={cn(
+          'flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-hairline bg-surface/85 px-3 py-1.5 text-[11px] transition-opacity duration-200',
+          controlsActive ? 'opacity-100' : 'opacity-45 hover:opacity-100 focus-within:opacity-100',
+        )}
       >
-        {/* Mode Switcher: 仅看解释 (default) vs 转写+解释 */}
+        {/* Content Mode: 仅看解释 (default) vs 转写+解释 */}
         <div
-          className="inline-flex rounded-md border border-slate-700 bg-slate-800 p-0.5"
+          className="inline-flex rounded-md bg-subtle p-0.5"
           role="group"
           aria-label="悬浮窗显示模式"
         >
@@ -216,11 +240,12 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
             type="button"
             data-testid="floating-mode-explain-only"
             onClick={() => setDisplayMode('explain_only')}
-            className={`rounded px-2 py-0.5 font-medium transition-colors ${
+            className={cn(
+              'rounded px-1.5 py-0.5 font-medium transition-colors',
               displayMode === 'explain_only'
-                ? 'bg-indigo-600 text-white'
-                : 'text-slate-300 hover:text-white'
-            }`}
+                ? 'bg-surface text-brand shadow-soft dark:text-brand-hover'
+                : 'text-ink-secondary hover:text-ink-primary',
+            )}
           >
             仅看解释
           </button>
@@ -228,19 +253,58 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
             type="button"
             data-testid="floating-mode-both"
             onClick={() => setDisplayMode('transcript_and_explain')}
-            className={`rounded px-2 py-0.5 font-medium transition-colors ${
+            className={cn(
+              'rounded px-1.5 py-0.5 font-medium transition-colors',
               displayMode === 'transcript_and_explain'
-                ? 'bg-indigo-600 text-white'
-                : 'text-slate-300 hover:text-white'
-            }`}
+                ? 'bg-surface text-brand shadow-soft dark:text-brand-hover'
+                : 'text-ink-secondary hover:text-ink-primary',
+            )}
           >
             转写+解释
           </button>
         </div>
 
+        {/* Layout Mode: 滚动流 vs 最新单卡专注 */}
+        <div
+          className="inline-flex rounded-md bg-subtle p-0.5"
+          role="group"
+          aria-label="悬浮窗卡片视图"
+        >
+          <button
+            type="button"
+            data-testid="floating-layout-stream"
+            onClick={() => setCardLayoutMode('stream')}
+            className={cn(
+              'inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-medium transition-colors',
+              cardLayoutMode === 'stream'
+                ? 'bg-surface text-brand shadow-soft dark:text-brand-hover'
+                : 'text-ink-secondary hover:text-ink-primary',
+            )}
+            title="滚动流：按时间顺序查看全部解释"
+          >
+            <List className="h-3 w-3" />
+            <span>滚动流</span>
+          </button>
+          <button
+            type="button"
+            data-testid="floating-layout-single"
+            onClick={() => setCardLayoutMode('single_card')}
+            className={cn(
+              'inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-medium transition-colors',
+              cardLayoutMode === 'single_card'
+                ? 'bg-surface text-brand shadow-soft dark:text-brand-hover'
+                : 'text-ink-secondary hover:text-ink-primary',
+            )}
+            title="单卡专注：仅显示最新一段人话解释"
+          >
+            <Layers className="h-3 w-3" />
+            <span>单卡专注</span>
+          </button>
+        </div>
+
         {/* Verbosity Switcher */}
         <div
-          className="inline-flex rounded-md border border-slate-700 bg-slate-800 p-0.5"
+          className="inline-flex rounded-md bg-subtle p-0.5"
           role="group"
           aria-label="悬浮窗详略档位"
         >
@@ -250,11 +314,12 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
               type="button"
               data-testid={`floating-verbosity-${opt.value}`}
               onClick={() => handleVerbosityChange(opt.value)}
-              className={`rounded px-1.5 py-0.5 font-medium ${
+              className={cn(
+                'rounded px-1.5 py-0.5 font-medium transition-colors',
                 verbosity === opt.value
-                  ? 'bg-indigo-600 text-white'
-                  : 'text-slate-300 hover:text-white'
-              }`}
+                  ? 'bg-surface text-brand shadow-soft dark:text-brand-hover'
+                  : 'text-ink-secondary hover:text-ink-primary',
+              )}
             >
               {opt.label}
             </button>
@@ -262,8 +327,8 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
         </div>
 
         {/* Opacity Slider (50% ~ 100%) */}
-        <label className="inline-flex items-center gap-1.5 text-slate-300">
-          <span>透明度</span>
+        <label className="inline-flex items-center gap-1 text-ink-secondary">
+          <span>透明</span>
           <input
             type="range"
             min={0.5}
@@ -273,11 +338,11 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
             data-testid="floating-opacity-slider"
             aria-label="悬浮窗透明度"
             onChange={(e) => handleOpacityChange(Number(e.target.value))}
-            className="h-1.5 w-16 cursor-pointer accent-indigo-500"
+            className="h-1.5 w-14 cursor-pointer accent-brand"
           />
           <span
             data-testid="floating-opacity-value"
-            className="w-8 text-right font-mono text-[10px] text-slate-400"
+            className="tabular-nums-strict w-7 text-right font-mono text-[10px] text-ink-muted"
           >
             {Math.round(opacity * 100)}%
           </span>
@@ -290,21 +355,22 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
         {displayMode === 'transcript_and_explain' ? (
           <div
             data-testid="floating-transcript-section"
-            className="rounded-lg border border-slate-700/80 bg-slate-800/70 p-2.5 text-xs"
+            className="rounded-xl border border-hairline bg-surface p-2.5 text-xs shadow-soft"
           >
-            <div className="mb-1.5 text-[11px] font-bold text-slate-300">
-              实时转写 ({utterances.length})
+            <div className="mb-1.5 flex items-center justify-between text-[11px] font-semibold text-ink-secondary">
+              <span>实时转写</span>
+              <span className="tabular-nums-strict text-ink-muted">{utterances.length} 条</span>
             </div>
             {utterances.length === 0 && activePartials.length === 0 ? (
-              <div className="text-[11px] italic text-slate-500">暂无实时转写…</div>
+              <div className="text-[11px] italic text-ink-muted">暂无实时转写…</div>
             ) : (
               <div className="max-h-28 space-y-1 overflow-y-auto">
                 {utterances.slice(-4).map((u) => (
-                  <div key={u.utterance_id} className="leading-snug text-slate-200">
-                    <span className="font-mono text-[10px] text-slate-400">
+                  <div key={u.utterance_id} className="leading-snug text-ink-primary">
+                    <span className="tabular-nums-strict font-mono text-[10px] text-ink-muted">
                       [{formatDurationMs(u.start_ms)}]
                     </span>{' '}
-                    <span className="font-semibold text-indigo-300">
+                    <span className="font-semibold text-brand dark:text-brand-hover">
                       {u.speaker_name}：
                     </span>
                     <span>{u.text}</span>
@@ -313,7 +379,7 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
                 {activePartials.map((p) => (
                   <div
                     key={`float-partial-${p.channel}`}
-                    className="italic text-slate-400"
+                    className="italic text-ink-muted"
                   >
                     <span>{p.speaker_name}：</span>
                     <span>{p.text}</span>
@@ -325,13 +391,29 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
         ) : null}
 
         {/* Explanation Cards Stream */}
-        <div data-testid="floating-explain-section" className="space-y-2.5">
-          {segments.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-slate-700 bg-slate-800/40 p-4 text-center text-xs text-slate-400">
+        <div
+          data-testid="floating-explain-section"
+          data-card-layout={cardLayoutMode}
+          className="space-y-2.5"
+        >
+          {cardLayoutMode === 'single_card' && segments.length > 0 ? (
+            <div
+              data-testid="floating-single-card-indicator"
+              className="flex items-center justify-between px-1 text-[11px] text-ink-muted"
+            >
+              <span>单卡专注模式 · 展示最新解释</span>
+              <span className="tabular-nums-strict font-mono">
+                第 {segments.length} / {segments.length} 段
+              </span>
+            </div>
+          ) : null}
+
+          {visibleSegments.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-border-soft bg-surface/70 p-4 text-center text-xs text-ink-muted">
               等待发言成段生成人话解释…
             </div>
           ) : (
-            segments.map((seg) => {
+            visibleSegments.map((seg) => {
               const exp = seg.explanation;
               const isStreaming =
                 seg.status === 'streaming' || seg.status === 'pending';
@@ -340,73 +422,77 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
                 <article
                   key={seg.segment_id}
                   data-testid={`floating-segment-${seg.segment_id}`}
-                  className="rounded-lg border border-slate-700 bg-slate-800/90 p-2.5 text-xs shadow-sm"
+                  className="rounded-xl border border-hairline bg-surface p-3 text-xs shadow-soft"
                 >
-                  <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 border-b border-slate-700/70 pb-1.5">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 border-b border-hairline pb-1.5">
                     <div className="flex items-center gap-1.5">
-                      <span className="rounded bg-indigo-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-indigo-300">
+                      <span className="tabular-nums-strict rounded bg-brand-soft px-1.5 py-0.5 font-mono text-[10px] font-semibold text-brand dark:text-brand-hover">
                         #{seg.seq_num}
                       </span>
-                      <span className="font-semibold text-slate-200">
+                      <span className="font-semibold text-ink-primary">
                         {seg.speaker_name}
                       </span>
                     </div>
 
                     <div className="flex items-center gap-1">
                       {seg.is_merged ? (
-                        <span className="inline-flex items-center gap-0.5 rounded-full bg-purple-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-purple-200">
+                        <Badge variant="brand" size="sm" shape="pill">
                           <GitMerge className="h-2.5 w-2.5" />
                           <span>合并解释</span>
-                        </span>
+                        </Badge>
                       ) : null}
                       {exp?.used_fallback ? (
-                        <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                        <Badge variant="warning" size="sm" shape="pill">
                           <ShieldAlert className="h-2.5 w-2.5" />
                           <span>备用模型</span>
-                        </span>
+                        </Badge>
                       ) : null}
                       {isStreaming ? (
-                        <Loader2 className="h-3 w-3 animate-spin text-indigo-400" />
+                        <Loader2 className="h-3 w-3 animate-spin text-brand" />
                       ) : null}
                     </div>
                   </div>
 
-                  <div className="space-y-2 text-slate-200">
-                    <div>
-                      <div className="font-bold text-indigo-300">🗣 他在说什么</div>
-                      <div className="mt-0.5 leading-relaxed text-slate-100">
+                  <div className="space-y-2 text-ink-primary">
+                    <div className="rounded-lg bg-subtle/50 p-2">
+                      <div className="font-semibold text-brand dark:text-brand-hover">
+                        🗣 他在说什么
+                      </div>
+                      <div className="mt-0.5 leading-relaxed text-ink-primary">
                         {exp?.sections.talk || (isStreaming ? '正在生成…' : '暂无')}
                       </div>
                     </div>
 
                     {verbosity !== 'concise' ? (
                       <>
-                        <div>
-                          <div className="font-bold text-indigo-300">🧩 业务逻辑</div>
-                          <div className="mt-0.5 leading-relaxed text-slate-100">
+                        <div className="rounded-lg bg-subtle/50 p-2">
+                          <div className="font-semibold text-ink-primary">🧩 业务逻辑</div>
+                          <div className="mt-0.5 leading-relaxed text-ink-secondary">
                             <MarkdownChunkRenderer
                               content={exp?.sections.logic || '（暂无）'}
-                              className="text-xs !text-slate-100"
+                              className="text-xs"
                             />
                           </div>
                         </div>
-                        <div>
-                          <div className="font-bold text-indigo-300">
+                        <div className="rounded-lg bg-brand-soft/45 p-2">
+                          <div className="font-semibold text-brand dark:text-brand-hover">
                             📚 和以往需求的关系
                           </div>
-                          <div className="mt-0.5 leading-relaxed text-slate-100">
+                          <div className="mt-0.5 leading-relaxed text-ink-primary">
                             {exp?.sections.relation || '知识库中未找到相关内容'}
                           </div>
                         </div>
                       </>
                     ) : null}
 
-                    <div>
-                      <div className="font-bold text-amber-300">❓ 你可以问</div>
-                      <div className="mt-0.5 leading-relaxed text-slate-100">
+                    <div className="rounded-lg border-l-2 border-status-warning/60 bg-status-warning/5 p-2">
+                      <div className="font-semibold text-amber-800 dark:text-amber-300">
+                        ❓ 你可以问
+                      </div>
+                      <div className="mt-0.5 leading-relaxed text-ink-primary">
                         <MarkdownChunkRenderer
                           content={exp?.sections.questions || '（暂无）'}
-                          className="text-xs !text-slate-100"
+                          className="text-xs text-ink-primary"
                         />
                       </div>
                     </div>

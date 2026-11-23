@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type MutableRefObject,
+  type ReactNode,
+} from 'react';
 import {
   AlertCircle,
   BookOpen,
@@ -6,44 +12,58 @@ import {
   Hash,
   Layers,
   Loader2,
+  Maximize2,
   MessageSquare,
+  Minimize2,
   Quote,
   Sparkles,
+  WifiOff,
 } from 'lucide-react';
 import type { RightPreviewState } from '../../stores/meetingStore';
 import type { CitationItem, MeetingQaItem } from '../../types/contract';
 import { MarkdownChunkRenderer } from '../kb/MarkdownChunkRenderer';
 import { MockModeBadge } from '../MockModeBadge';
+import {
+  Badge,
+  Button,
+  EmptyState,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+  cn,
+} from '../ui';
 
-export interface RightContextPanelProps {
-  activeTab: 'ask' | 'preview';
-  qas: MeetingQaItem[];
+export interface PrdPreviewBodyProps {
   preview: RightPreviewState;
-  onChangeTab: (tab: 'ask' | 'preview') => void;
-  onClickCitation: (citation: CitationItem) => void;
+  active?: boolean;
   onSelectChunk?: (chunkId: string) => void;
+  scrollRef?: MutableRefObject<HTMLDivElement | null>;
+  testIdPrefix?: string;
 }
 
-export function RightContextPanel({
-  activeTab,
-  qas,
+/**
+ * Reusable PRD original document & highlighted chunk preview renderer.
+ * Shared between RightContextPanel's PRD tab and Explain fullscreen's Citation Sheet drawer.
+ */
+export function PrdPreviewBody({
   preview,
-  onChangeTab,
-  onClickCitation,
+  active = true,
   onSelectChunk,
-}: RightContextPanelProps) {
+  scrollRef,
+  testIdPrefix = 'right',
+}: PrdPreviewBodyProps) {
   const [docViewMode, setDocViewMode] = useState<'chunks' | 'full'>('chunks');
   const chunkRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   useEffect(() => {
-    if (activeTab === 'preview' && preview.highlightChunkId) {
+    if (active && preview.highlightChunkId) {
       setDocViewMode('chunks');
     }
-  }, [activeTab, preview.highlightChunkId]);
+  }, [active, preview.highlightChunkId]);
 
   useEffect(() => {
     if (
-      activeTab !== 'preview' ||
+      !active ||
       docViewMode !== 'chunks' ||
       !preview.highlightChunkId ||
       !preview.data
@@ -54,18 +74,220 @@ export function RightContextPanel({
     if (targetEl && typeof targetEl.scrollIntoView === 'function') {
       targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
-  }, [activeTab, docViewMode, preview.highlightChunkId, preview.data]);
+  }, [active, docViewMode, preview.highlightChunkId, preview.data]);
 
+  return (
+    <div
+      data-testid={`${testIdPrefix}-prd-preview-panel`}
+      className="flex min-h-0 flex-1 flex-col overflow-hidden"
+    >
+      {preview.loading ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-xs text-ink-secondary">
+          <Loader2 className="h-5 w-5 animate-spin text-brand" />
+          <span>正在加载 PRD 原文与命中分块…</span>
+        </div>
+      ) : preview.error ? (
+        <div className="m-3 flex items-start gap-2 rounded-xl border border-status-danger/25 bg-status-danger/10 p-3 text-xs text-rose-700 dark:text-rose-300">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-status-danger" />
+          <div>
+            <div className="font-semibold">无法加载 PRD 原文</div>
+            <p className="mt-0.5">{preview.error}</p>
+          </div>
+        </div>
+      ) : !preview.data ? (
+        <EmptyState
+          compact
+          icon={<BookOpen className="h-5 w-5" />}
+          title="尚未选择 PRD 出处"
+          description="点击解释卡片或追问回答中的「📎 文档 › 章节」出处胶囊，即可在此展开 PRD 原文并自动高亮对应分块。"
+          className="m-4 flex-1"
+        />
+      ) : (
+        <>
+          {/* Document Meta Subheader */}
+          <div className="shrink-0 border-b border-hairline bg-subtle/50 px-3.5 py-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <FileText className="h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
+                <span
+                  data-testid={`${testIdPrefix}-preview-doc-name`}
+                  className="truncate text-xs font-semibold text-ink-primary"
+                  title={preview.data.document.filename}
+                >
+                  {preview.data.document.filename}
+                </span>
+                {preview.data.document.version ? (
+                  <Badge variant="brand" size="sm" shape="pill">
+                    {preview.data.document.version}
+                  </Badge>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5">
+              <div className="inline-flex rounded-lg bg-subtle p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setDocViewMode('chunks')}
+                  className={cn(
+                    'inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition-colors',
+                    docViewMode === 'chunks'
+                      ? 'bg-surface text-brand shadow-soft dark:text-brand-hover'
+                      : 'text-ink-secondary hover:text-ink-primary',
+                  )}
+                >
+                  <Layers className="h-3 w-3" />
+                  <span>分块 ({preview.data.chunks.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDocViewMode('full')}
+                  className={cn(
+                    'inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition-colors',
+                    docViewMode === 'full'
+                      ? 'bg-surface text-brand shadow-soft dark:text-brand-hover'
+                      : 'text-ink-secondary hover:text-ink-primary',
+                  )}
+                >
+                  <BookOpen className="h-3 w-3" />
+                  <span>全文</span>
+                </button>
+              </div>
+
+              {preview.highlightChunkId ? (
+                <Badge variant="warning" size="sm" shape="pill">
+                  <Sparkles className="h-3 w-3" />
+                  <span>已高亮定位命中分块</span>
+                </Badge>
+              ) : null}
+            </div>
+          </div>
+
+          {/* Chunks or Full Markdown Scroll Body */}
+          <div
+            ref={(el) => {
+              if (scrollRef) {
+                scrollRef.current = el;
+              }
+            }}
+            className="flex-1 space-y-2.5 overflow-y-auto p-3.5"
+          >
+            {docViewMode === 'full' ? (
+              <div className="rounded-xl border border-hairline bg-subtle/40 p-3.5">
+                <MarkdownChunkRenderer
+                  content={preview.data.content_md}
+                  className="text-xs"
+                />
+              </div>
+            ) : (
+              preview.data.chunks.map((chunk) => {
+                const isHighlighted = preview.highlightChunkId === chunk.id;
+                return (
+                  <div
+                    key={chunk.id}
+                    ref={(el) => {
+                      chunkRefs.current[chunk.id] = el;
+                    }}
+                    data-testid={`preview-chunk-${chunk.id}`}
+                    data-highlighted={isHighlighted ? 'true' : 'false'}
+                    onClick={() => onSelectChunk?.(chunk.id)}
+                    className={cn(
+                      'rounded-xl border p-3 transition-all',
+                      isHighlighted
+                        ? 'border-status-warning/60 bg-status-warning/10 shadow-soft ring-2 ring-status-warning/35'
+                        : 'border-hairline bg-surface hover:border-border-soft',
+                    )}
+                  >
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 border-b border-hairline pb-1.5">
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span
+                          className={cn(
+                            'tabular-nums-strict inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold',
+                            isHighlighted
+                              ? 'bg-status-warning/20 text-amber-800 dark:text-amber-200'
+                              : 'bg-subtle text-ink-secondary',
+                          )}
+                        >
+                          <Hash className="h-2.5 w-2.5" />
+                          {chunk.chunk_index + 1}
+                        </span>
+                        <span
+                          className="truncate text-[11px] font-semibold text-brand dark:text-brand-hover"
+                          title={chunk.heading_path || '正文'}
+                        >
+                          {chunk.heading_path || '正文'}
+                        </span>
+                      </div>
+
+                      {isHighlighted ? (
+                        <span
+                          data-testid="highlighted-chunk-badge"
+                          className="rounded-full bg-status-warning px-2 py-0.5 text-[10px] font-semibold text-white"
+                        >
+                          命中片段
+                        </span>
+                      ) : null}
+                    </div>
+
+                    <MarkdownChunkRenderer
+                      content={chunk.content}
+                      className="text-xs"
+                    />
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+export interface RightContextPanelProps {
+  activeTab: 'ask' | 'preview';
+  qas: MeetingQaItem[];
+  preview: RightPreviewState;
+  onChangeTab: (tab: 'ask' | 'preview') => void;
+  onClickCitation: (citation: CitationItem) => void;
+  onSelectChunk?: (chunkId: string) => void;
+  scrollContainerRef?: MutableRefObject<HTMLDivElement | null>;
+  isFullscreen?: boolean;
+  onEnterFullscreen?: () => void;
+  onExitFullscreen?: () => void;
+  wsDisconnected?: boolean;
+  footerSlot?: ReactNode;
+}
+
+export function RightContextPanel({
+  activeTab,
+  qas,
+  preview,
+  onChangeTab,
+  onClickCitation,
+  onSelectChunk,
+  scrollContainerRef,
+  isFullscreen = false,
+  onEnterFullscreen,
+  onExitFullscreen,
+  wsDisconnected = false,
+  footerSlot,
+}: RightContextPanelProps) {
   return (
     <section
       aria-label="原文与追问面板"
       data-testid="m4-ask-placeholder"
-      className="flex min-h-[260px] flex-col rounded-xl border border-slate-200 bg-white shadow-sm lg:col-span-3"
+      className={cn(
+        'flex h-full min-h-0 flex-1 flex-col border-hairline bg-surface',
+        isFullscreen
+          ? 'rounded-none md:rounded-2xl md:border md:shadow-modal'
+          : 'rounded-xl border shadow-soft',
+      )}
     >
-      {/* Dual-View Header Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-3 py-2.5">
+      {/* Dual-View Header Switcher + Fullscreen Button */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-hairline px-3 py-2.5">
         <div
-          className="inline-flex w-full rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs"
+          className="inline-flex min-w-0 flex-1 rounded-lg bg-subtle p-0.5 text-xs"
           role="tablist"
           aria-label="右侧面板视图切换"
         >
@@ -75,21 +297,23 @@ export function RightContextPanel({
             aria-selected={activeTab === 'ask'}
             data-testid="right-tab-ask"
             onClick={() => onChangeTab('ask')}
-            className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 font-semibold transition-colors ${
+            className={cn(
+              'flex flex-1 items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 font-medium transition-all',
               activeTab === 'ask'
-                ? 'bg-indigo-600 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
+                ? 'bg-surface text-brand shadow-soft dark:text-brand-hover'
+                : 'text-ink-secondary hover:text-ink-primary',
+            )}
           >
-            <MessageSquare className="h-3.5 w-3.5" />
-            <span>💬 追问对话</span>
+            <MessageSquare className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">追问对话</span>
             {qas.length > 0 ? (
               <span
-                className={`rounded-full px-1.5 py-0.2 text-[10px] ${
+                className={cn(
+                  'tabular-nums-strict rounded-full px-1.5 text-[10px] font-semibold',
                   activeTab === 'ask'
-                    ? 'bg-indigo-500 text-white'
-                    : 'bg-slate-200 text-slate-700'
-                }`}
+                    ? 'bg-brand-soft text-brand dark:text-brand-hover'
+                    : 'bg-hairline text-ink-secondary',
+                )}
               >
                 {qas.length}
               </span>
@@ -102,63 +326,108 @@ export function RightContextPanel({
             aria-selected={activeTab === 'preview'}
             data-testid="right-tab-preview"
             onClick={() => onChangeTab('preview')}
-            className={`flex flex-1 items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 font-semibold transition-colors ${
+            className={cn(
+              'flex flex-1 items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 font-medium transition-all',
               activeTab === 'preview'
-                ? 'bg-indigo-600 text-white shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
+                ? 'bg-surface text-brand shadow-soft dark:text-brand-hover'
+                : 'text-ink-secondary hover:text-ink-primary',
+            )}
           >
-            <BookOpen className="h-3.5 w-3.5" />
-            <span>📎 PRD 原文</span>
+            <BookOpen className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">PRD 原文</span>
             {preview.highlightChunkId ? (
-              <span className="h-2 w-2 rounded-full bg-amber-400" />
+              <span className="h-2 w-2 shrink-0 rounded-full bg-status-warning" />
             ) : null}
           </button>
         </div>
+
+        {isFullscreen ? (
+          <Button
+            variant="secondary"
+            size="xs"
+            data-testid="exit-fullscreen-btn"
+            onClick={onExitFullscreen}
+            className="shrink-0 gap-1.5"
+          >
+            <Minimize2 className="h-3.5 w-3.5" />
+            <span>退出全屏</span>
+            <kbd className="hidden rounded border border-border-soft bg-subtle px-1 py-0.2 text-[10px] font-medium text-ink-muted sm:inline">
+              Esc
+            </kbd>
+          </Button>
+        ) : onEnterFullscreen ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                data-testid="fullscreen-btn-context"
+                aria-label="全屏查看追问对话与PRD原文"
+                onClick={onEnterFullscreen}
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-subtle hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
+              >
+                <Maximize2 className="h-3.5 w-3.5" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">全屏查看追问与原文</TooltipContent>
+          </Tooltip>
+        ) : null}
       </div>
+
+      {/* Subtle WS Offline Notice inside Fullscreen */}
+      {isFullscreen && wsDisconnected ? (
+        <div
+          data-testid="fullscreen-ws-offline-banner"
+          role="status"
+          className="flex shrink-0 items-center gap-2 border-b border-status-warning/25 bg-status-warning/10 px-4 py-1.5 text-xs text-amber-800 dark:text-amber-200"
+        >
+          <WifiOff className="h-3.5 w-3.5 shrink-0 text-status-warning" />
+          <span>实时连接已断开，当前对话历史与 PRD 原文保持只读查看。</span>
+        </div>
+      ) : null}
 
       {/* Tab 1: Follow-up Q&A Multi-turn Conversation */}
       {activeTab === 'ask' ? (
         <div
+          ref={(el) => {
+            if (scrollContainerRef) {
+              scrollContainerRef.current = el;
+            }
+          }}
           data-testid="ask-conversation-list"
-          className="flex-1 space-y-3 overflow-y-auto p-3.5"
+          className={cn(
+            'flex-1 space-y-3 overflow-y-auto p-3.5',
+            isFullscreen && 'p-5',
+          )}
         >
           {qas.length === 0 ? (
-            <div className="flex h-full min-h-[200px] flex-col justify-center gap-2.5 text-xs text-slate-600">
-              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/80 p-3.5">
-                <div className="font-semibold text-slate-800">💬 会中上下文追问</div>
-                <p className="mt-1 leading-relaxed text-slate-500">
-                  支持在左侧转写或中间解释中<strong>划选任意词句点「追问」</strong>、点击解释卡片右下角「追问」，或直接使用底部快捷问题胶囊提问。
-                </p>
-              </div>
-              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/80 p-3.5">
-                <div className="font-semibold text-slate-800">📎 PRD 出处原文高亮</div>
-                <p className="mt-1 leading-relaxed text-slate-500">
-                  点击任意解释卡片或回答中的 <code className="rounded bg-white px-1 text-indigo-700">📎 文档 › 章节</code> 胶囊，即可在此展开 PRD 原文并自动滚动高亮命中分块。
-                </p>
-              </div>
-            </div>
+            <EmptyState
+              compact
+              icon={<MessageSquare className="h-5 w-5" />}
+              title="会中上下文追问与原文定位"
+              description="划选任意转写或解释文本点「追问」、点击解释卡片底部「追问」，或使用下方快捷问题胶囊，即可结合知识库实时流式解答。"
+              className="my-auto min-h-[220px]"
+            />
           ) : (
             qas.map((qa) => (
               <article
                 key={qa.ask_id}
                 data-testid={`qa-item-${qa.ask_id}`}
-                className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/50 p-3 text-xs"
+                className="space-y-2 rounded-xl border border-hairline bg-subtle/45 p-3 text-xs"
               >
                 {/* User Question Header */}
-                <div className="space-y-1">
+                <div className="space-y-1.5">
                   {qa.selected_text ? (
                     <div
                       data-testid={`qa-selected-text-${qa.ask_id}`}
-                      className="flex items-start gap-1.5 rounded-lg border border-indigo-100 bg-indigo-50/60 px-2.5 py-1.5 text-[11px] text-indigo-900"
+                      className="flex items-start gap-1.5 rounded-lg bg-brand-soft/75 px-2.5 py-1.5 text-[11px] text-brand dark:text-brand-hover"
                     >
-                      <Quote className="mt-0.5 h-3 w-3 shrink-0 text-indigo-600" />
+                      <Quote className="mt-0.5 h-3 w-3 shrink-0" />
                       <span className="line-clamp-2">引用：「{qa.selected_text}」</span>
                     </div>
                   ) : null}
 
                   <div className="flex items-start justify-between gap-2">
-                    <div className="font-bold text-slate-900">Q: {qa.question}</div>
+                    <div className="font-semibold text-ink-primary">Q: {qa.question}</div>
                     {qa.is_mock ? (
                       <MockModeBadge compact label="模拟回答" />
                     ) : null}
@@ -168,21 +437,24 @@ export function RightContextPanel({
                 {/* Assistant Streaming / Final Answer */}
                 <div
                   data-testid={`qa-answer-${qa.ask_id}`}
-                  className="rounded-lg border border-slate-200 bg-white p-2.5 text-xs leading-relaxed text-slate-800"
+                  className="rounded-lg border border-hairline bg-surface p-2.5 text-xs leading-relaxed text-ink-primary"
                 >
                   {qa.answer_md ? (
-                    <MarkdownChunkRenderer content={qa.answer_md} className="text-xs" />
+                    <MarkdownChunkRenderer
+                      content={qa.answer_md}
+                      className="text-xs text-ink-primary"
+                    />
                   ) : qa.status === 'streaming' ? (
-                    <div className="flex items-center gap-1.5 text-slate-400">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-600" />
+                    <div className="flex items-center gap-1.5 text-ink-muted">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-brand" />
                       <span>正在结合会议上下文与知识库生成回答…</span>
                     </div>
                   ) : (
-                    <span className="italic text-slate-400">（暂无回答）</span>
+                    <span className="italic text-ink-muted">（暂无回答）</span>
                   )}
 
                   {qa.status === 'streaming' && qa.answer_md ? (
-                    <div className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-medium text-indigo-600">
+                    <div className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-medium text-brand dark:text-brand-hover">
                       <Loader2 className="h-3 w-3 animate-spin" />
                       <span>流式回答中…</span>
                     </div>
@@ -190,14 +462,14 @@ export function RightContextPanel({
 
                   {/* Citations in QA answer */}
                   {qa.citations && qa.citations.length > 0 ? (
-                    <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-slate-100 pt-2">
+                    <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-hairline pt-2">
                       {qa.citations.map((cit) => (
                         <button
                           key={`${cit.chunk_id}-${cit.citation_index}`}
                           type="button"
                           data-testid={`qa-citation-${qa.ask_id}-${cit.chunk_id}`}
                           onClick={() => onClickCitation(cit)}
-                          className="inline-flex max-w-full items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50/70 px-2.5 py-0.5 text-left text-[11px] font-medium text-indigo-700 hover:border-indigo-400 hover:bg-indigo-100"
+                          className="inline-flex max-w-full items-center gap-1 rounded-full border border-brand/25 bg-brand-soft/60 px-2.5 py-0.5 text-left text-[11px] font-medium text-brand transition-colors hover:border-brand/50 hover:bg-brand-soft dark:text-brand-hover"
                         >
                           <span className="truncate">
                             📎 {cit.doc_name} › {cit.heading_path}
@@ -213,160 +485,24 @@ export function RightContextPanel({
         </div>
       ) : (
         /* Tab 2: PRD Original Text & Highlighted Chunk Preview */
-        <div
-          data-testid="right-prd-preview-panel"
-          className="flex flex-1 flex-col overflow-hidden"
-        >
-          {preview.loading ? (
-            <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-xs text-slate-500">
-              <Loader2 className="h-5 w-5 animate-spin text-indigo-600" />
-              <span>正在加载 PRD 原文与命中分块…</span>
-            </div>
-          ) : preview.error ? (
-            <div className="m-3 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
-              <div>
-                <div className="font-semibold">无法加载 PRD 原文</div>
-                <p className="mt-0.5">{preview.error}</p>
-              </div>
-            </div>
-          ) : !preview.data ? (
-            <div className="flex flex-1 flex-col items-center justify-center p-6 text-center text-xs text-slate-500">
-              <BookOpen className="mb-2 h-6 w-6 text-slate-300" />
-              <div className="font-semibold text-slate-700">尚未选择 PRD 出处</div>
-              <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
-                点击中间解释卡片或追问对话中的 <code className="text-indigo-600">📎 文档 › 章节</code> 出处胶囊，即可在此展开 PRD 原文并自动高亮对应分块。
-              </p>
-            </div>
-          ) : (
-            <>
-              {/* Document Meta Subheader */}
-              <div className="border-b border-slate-100 bg-slate-50 px-3.5 py-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <FileText className="h-3.5 w-3.5 shrink-0 text-indigo-600" />
-                    <span
-                      data-testid="right-preview-doc-name"
-                      className="truncate text-xs font-bold text-slate-900"
-                      title={preview.data.document.filename}
-                    >
-                      {preview.data.document.filename}
-                    </span>
-                    {preview.data.document.version ? (
-                      <span className="rounded-full bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
-                        {preview.data.document.version}
-                      </span>
-                    ) : null}
-                  </div>
-                </div>
-
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-1.5">
-                  <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5 text-[11px]">
-                    <button
-                      type="button"
-                      onClick={() => setDocViewMode('chunks')}
-                      className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-medium ${
-                        docViewMode === 'chunks'
-                          ? 'bg-indigo-600 text-white'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      <Layers className="h-3 w-3" />
-                      <span>分块 ({preview.data.chunks.length})</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDocViewMode('full')}
-                      className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-medium ${
-                        docViewMode === 'full'
-                          ? 'bg-indigo-600 text-white'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      <BookOpen className="h-3 w-3" />
-                      <span>全文</span>
-                    </button>
-                  </div>
-
-                  {preview.highlightChunkId ? (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
-                      <Sparkles className="h-3 w-3 text-amber-600" />
-                      <span>已高亮定位命中分块</span>
-                    </span>
-                  ) : null}
-                </div>
-              </div>
-
-              {/* Chunks or Full Markdown Scroll Body */}
-              <div className="flex-1 space-y-2.5 overflow-y-auto p-3.5">
-                {docViewMode === 'full' ? (
-                  <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
-                    <MarkdownChunkRenderer
-                      content={preview.data.content_md}
-                      className="text-xs"
-                    />
-                  </div>
-                ) : (
-                  preview.data.chunks.map((chunk) => {
-                    const isHighlighted = preview.highlightChunkId === chunk.id;
-                    return (
-                      <div
-                        key={chunk.id}
-                        ref={(el) => {
-                          chunkRefs.current[chunk.id] = el;
-                        }}
-                        data-testid={`preview-chunk-${chunk.id}`}
-                        data-highlighted={isHighlighted ? 'true' : 'false'}
-                        onClick={() => onSelectChunk?.(chunk.id)}
-                        className={`rounded-xl border p-3 transition-all ${
-                          isHighlighted
-                            ? 'border-amber-400 bg-amber-50/70 shadow-sm ring-2 ring-amber-300/80'
-                            : 'border-slate-200 bg-white hover:border-slate-300'
-                        }`}
-                      >
-                        <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 border-b border-slate-100 pb-1.5">
-                          <div className="flex min-w-0 items-center gap-1.5">
-                            <span
-                              className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
-                                isHighlighted
-                                  ? 'bg-amber-200 text-amber-950'
-                                  : 'bg-slate-100 text-slate-600'
-                              }`}
-                            >
-                              <Hash className="h-2.5 w-2.5" />
-                              {chunk.chunk_index + 1}
-                            </span>
-                            <span
-                              className="truncate text-[11px] font-semibold text-indigo-700"
-                              title={chunk.heading_path || '正文'}
-                            >
-                              {chunk.heading_path || '正文'}
-                            </span>
-                          </div>
-
-                          {isHighlighted ? (
-                            <span
-                              data-testid="highlighted-chunk-badge"
-                              className="rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-semibold text-white"
-                            >
-                              命中片段
-                            </span>
-                          ) : null}
-                        </div>
-
-                        <MarkdownChunkRenderer
-                          content={chunk.content}
-                          className="text-xs"
-                        />
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </>
-          )}
-        </div>
+        <PrdPreviewBody
+          preview={preview}
+          active={activeTab === 'preview'}
+          onSelectChunk={onSelectChunk}
+          scrollRef={scrollContainerRef}
+          testIdPrefix="right"
+        />
       )}
+
+      {/* Pinned Ask Footer Slot when in Context Fullscreen */}
+      {isFullscreen && footerSlot ? (
+        <div
+          data-testid="context-fullscreen-ask-footer"
+          className="shrink-0 border-t border-hairline bg-surface px-4 py-3"
+        >
+          {footerSlot}
+        </div>
+      ) : null}
     </section>
   );
 }

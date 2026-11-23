@@ -7,6 +7,7 @@ export const UI_PREF_KEYS = {
   theme: 'mc.ui.theme',
   sidebarCollapsed: 'mc.ui.sidebarCollapsed',
   onboardingDismissed: 'mc.ui.onboardingDismissed',
+  dialPosition: 'mc.ui.dialPosition',
 } as const;
 
 function safeReadStorage(key: string): string | null {
@@ -204,6 +205,7 @@ export const useThemeStore = create<ThemeStoreState>((set, get) => ({
     safeRemoveStorage(UI_PREF_KEYS.theme);
     safeRemoveStorage(UI_PREF_KEYS.sidebarCollapsed);
     safeRemoveStorage(UI_PREF_KEYS.onboardingDismissed);
+    safeRemoveStorage(UI_PREF_KEYS.dialPosition);
     applyThemeToDocument('light');
     set({
       theme: 'light',

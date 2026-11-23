@@ -124,15 +124,16 @@ export function App() {
 
   if (isFloating) {
     return (
-      <>
+      <TooltipProvider delayDuration={200}>
         <FloatingOverlayView />
         <Toaster
           position="bottom-right"
           richColors
           closeButton
           theme={resolvedTheme}
+          style={{ zIndex: 70 }}
         />
-      </>
+      </TooltipProvider>
     );
   }
 
@@ -213,6 +214,7 @@ export function App() {
         richColors
         closeButton
         theme={resolvedTheme}
+        style={{ zIndex: 70 }}
       />
     </TooltipProvider>
   );

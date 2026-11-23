@@ -270,6 +270,7 @@ describe('HistoryPage & Post-Meeting Summary Modal (M5 AC-2 & AC-3)', () => {
 
     render(<MeetingPage onNavigateToHistory={onNavigateToHistory} />);
 
+    fireEvent.click(screen.getByTestId('meeting-action-dial-trigger'));
     fireEvent.click(screen.getByTestId('stop-listening-btn'));
     expect(sendControlSpy).toHaveBeenCalledWith('stop');
     expect(screen.getByTestId('post-meeting-summary-modal')).toHaveTextContent(

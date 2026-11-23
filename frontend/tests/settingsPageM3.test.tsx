@@ -85,6 +85,9 @@ describe('SettingsPage (M3 audio device dropdowns & Tencent ASR AppID)', () => {
 
     render(<SettingsPage />);
 
+    // Navigate to "音频与采集" category in Master-Detail SettingsPage
+    fireEvent.click(screen.getByTestId('settings-nav-audio'));
+
     await waitFor(() => {
       expect(screen.getByTestId('mock-audio-devices-notice')).toBeInTheDocument();
     });
@@ -162,6 +165,9 @@ describe('SettingsPage (M3 audio device dropdowns & Tencent ASR AppID)', () => {
     useConnectionStore.setState({ apiClient });
 
     render(<SettingsPage />);
+
+    // Enable Advanced Mix-and-Match mode to edit independent Tencent ASR AppID
+    fireEvent.click(screen.getByTestId('settings-advanced-mode-toggle'));
 
     await waitFor(() => {
       expect(screen.getByTestId('asr-app-id-input')).toBeInTheDocument();

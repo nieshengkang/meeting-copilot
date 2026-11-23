@@ -204,7 +204,7 @@ function renderInlineMarkdown(
     const token = match[0];
     if (token.startsWith('**') && token.endsWith('**')) {
       parts.push(
-        <strong key={`b-${keyIdx}`} className="font-semibold text-slate-900">
+        <strong key={`b-${keyIdx}`} className="font-semibold text-ink-primary">
           {renderPlainSegment(token.slice(2, -2), `bi-${keyIdx}`, highlightTerms)}
         </strong>,
       );
@@ -212,7 +212,7 @@ function renderInlineMarkdown(
       parts.push(
         <code
           key={`c-${keyIdx}`}
-          className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[12px] text-indigo-700"
+          className="rounded bg-subtle px-1 py-0.5 font-mono text-[12px] text-brand dark:text-brand-hover"
         >
           {token.slice(1, -1)}
         </code>,
@@ -251,21 +251,21 @@ export function MarkdownChunkRenderer({
   const blocks = parseMarkdownBlocks(content);
 
   if (blocks.length === 0) {
-    return <p className={`text-xs italic text-slate-400 ${className}`}>（空内容）</p>;
+    return <p className={`text-xs italic text-ink-muted ${className}`}>（空内容）</p>;
   }
 
   return (
-    <div className={`space-y-2.5 text-sm leading-relaxed text-slate-700 ${className}`}>
+    <div className={`space-y-2.5 text-sm leading-relaxed text-ink-secondary ${className}`}>
       {blocks.map((block, idx) => {
         if (block.type === 'heading') {
           const text = block.lines?.[0] ?? '';
           const level = block.level ?? 2;
           const sizeClass =
             level === 1
-              ? 'text-base font-bold text-slate-900'
+              ? 'text-base font-bold text-ink-primary'
               : level === 2
-                ? 'text-sm font-bold text-slate-900'
-                : 'text-sm font-semibold text-slate-800';
+                ? 'text-sm font-bold text-ink-primary'
+                : 'text-sm font-semibold text-ink-primary';
           return (
             <div key={idx} className={sizeClass}>
               {renderInlineMarkdown(text, highlightTerms)}
@@ -277,28 +277,28 @@ export function MarkdownChunkRenderer({
           return (
             <div
               key={idx}
-              className="overflow-x-auto rounded-lg border border-slate-200 bg-white"
+              className="overflow-x-auto rounded-lg border border-hairline bg-surface"
             >
-              <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-                <thead className="bg-slate-50">
+              <table className="min-w-full divide-y divide-hairline text-left text-xs">
+                <thead className="bg-subtle">
                   <tr>
                     {block.headers.map((h, colIdx) => (
                       <th
                         key={colIdx}
-                        className="whitespace-nowrap px-3 py-2 font-semibold text-slate-700"
+                        className="whitespace-nowrap px-3 py-2 font-semibold text-ink-primary"
                       >
                         {renderInlineMarkdown(h, highlightTerms)}
                       </th>
                     ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-hairline/70">
                   {(block.rows ?? []).map((row, rowIdx) => (
-                    <tr key={rowIdx} className="hover:bg-slate-50/60">
+                    <tr key={rowIdx} className="hover:bg-subtle/60">
                       {block.headers!.map((_, colIdx) => (
                         <td
                           key={colIdx}
-                          className="px-3 py-2 align-top text-slate-700"
+                          className="px-3 py-2 align-top text-ink-secondary"
                         >
                           {renderInlineMarkdown(row[colIdx] ?? '', highlightTerms)}
                         </td>

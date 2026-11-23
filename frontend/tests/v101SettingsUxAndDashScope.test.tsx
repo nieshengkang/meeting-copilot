@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SettingsPage } from '../src/pages/SettingsPage';
+import { UsageOverviewPage } from '../src/pages/UsageOverviewPage';
 import { ApiClientError, LocalCoreApiClient } from '../src/services/apiClient';
 import { useConnectionStore } from '../src/stores/connectionStore';
 import { useMeetingStore } from '../src/stores/meetingStore';
@@ -100,6 +101,9 @@ describe('V1.0.1 SettingsPage UX & DashScope ASR', () => {
     render(<SettingsPage />);
     await waitFor(() => expect(apiClient.getSettings).toHaveBeenCalled());
 
+    // Switch to Advanced Mix-and-Match mode to configure ASR independently
+    fireEvent.click(screen.getByTestId('settings-advanced-mode-toggle'));
+
     // Switch ASR provider to DashScope -> engine auto-switches to paraformer-realtime-v2
     const providerSelect = screen.getByLabelText('ASR 服务商') as HTMLSelectElement;
     fireEvent.change(providerSelect, { target: { value: 'dashscope' } });
@@ -173,7 +177,7 @@ describe('V1.0.1 SettingsPage UX & DashScope ASR', () => {
     useMeetingStore.setState({ meetingId: 'mtg_deleted_999' });
     useConnectionStore.setState({ apiClient, bridgeAvailable: false });
 
-    render(<SettingsPage />);
+    render(<UsageOverviewPage />);
 
     await waitFor(() => expect(usageSpy).toHaveBeenCalledWith('mtg_deleted_999'));
     await waitFor(() => expect(usageSpy).toHaveBeenCalledWith());
