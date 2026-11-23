@@ -35,7 +35,7 @@ export type KbWorkspaceTab = 'documents' | 'glossary' | 'search';
 
 function hasDraggedFiles(e: React.DragEvent): boolean {
   const types = e.dataTransfer?.types;
-  if (!types || types.length === 0) {
+  if (!types) {
     return true;
   }
   return Array.from(types).includes('Files');
@@ -167,6 +167,23 @@ export function KnowledgeBasePage() {
     fileInputRef.current?.click();
   };
 
+  // Reset drag-over overlay if a drag is canceled or window loses focus
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    const resetDragState = () => {
+      dragDepthRef.current = 0;
+      setDraggingOver(false);
+    };
+    window.addEventListener('dragend', resetDragState);
+    window.addEventListener('blur', resetDragState);
+    return () => {
+      window.removeEventListener('dragend', resetDragState);
+      window.removeEventListener('blur', resetDragState);
+    };
+  }, []);
+
   const handleWorkspaceDragEnter = (e: React.DragEvent<HTMLDivElement>) => {
     if (!hasDraggedFiles(e)) {
       return;
@@ -187,7 +204,11 @@ export function KnowledgeBasePage() {
     if (!apiClient || !selectedKbId) {
       return;
     }
-    if (!draggingOver) {
+    if (e.dataTransfer) {
+      e.dataTransfer.dropEffect = 'copy';
+    }
+    if (dragDepthRef.current === 0) {
+      dragDepthRef.current = 1;
       setDraggingOver(true);
     }
   };

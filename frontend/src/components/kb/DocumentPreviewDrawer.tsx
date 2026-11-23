@@ -74,12 +74,15 @@ export function DocumentPreviewDrawer({
   const [viewMode, setViewMode] = useState<'chunks' | 'full'>('chunks');
   const chunkRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
-  // When highlightChunkId is provided, ensure chunk view is active
+  const doc = data?.document;
+  const docId = doc?.id ?? null;
+
+  // Reset to chunk view when opening a different document or jumping to a highlighted chunk
   useEffect(() => {
-    if (open && highlightChunkId) {
+    if (open) {
       setViewMode('chunks');
     }
-  }, [open, highlightChunkId]);
+  }, [open, docId, highlightChunkId]);
 
   // Scroll highlighted chunk into view once chunks are rendered
   useEffect(() => {
@@ -91,8 +94,6 @@ export function DocumentPreviewDrawer({
       targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
   }, [open, viewMode, highlightChunkId, data]);
-
-  const doc = data?.document;
 
   return (
     <Sheet

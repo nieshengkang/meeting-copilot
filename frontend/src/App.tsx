@@ -82,6 +82,13 @@ export function App() {
     });
   }, []);
 
+  const handleSelectTab = useCallback((tab: NavTab) => {
+    if (tab !== 'history') {
+      setHistoryTarget(null);
+    }
+    setActiveTab(tab);
+  }, []);
+
   const showOnboarding =
     !isFloating &&
     hasLoadedSettings &&
@@ -136,13 +143,6 @@ export function App() {
       </TooltipProvider>
     );
   }
-
-  const handleSelectTab = useCallback((tab: NavTab) => {
-    if (tab !== 'history') {
-      setHistoryTarget(null);
-    }
-    setActiveTab(tab);
-  }, []);
 
   const dismissOnboarding = (persist: boolean) => {
     if (persist) {

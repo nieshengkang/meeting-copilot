@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { toast } from 'sonner';
 import { HistoryPage, groupMeetingsByDate } from '../src/pages/HistoryPage';
 import { KnowledgeBasePage } from '../src/pages/KnowledgeBasePage';
-import type { LocalCoreApiClient } from '../src/services/apiClient';
+import { ApiClientError, type LocalCoreApiClient } from '../src/services/apiClient';
 import { useConnectionStore } from '../src/stores/connectionStore';
 import { useKbStore } from '../src/stores/kbStore';
 import type {
@@ -133,9 +133,20 @@ describe('M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign', ()
     expect(screen.queryByTestId('kb-document-table')).not.toBeInTheDocument();
     expect(screen.getByTestId('kb-upload-btn')).toBeInTheDocument();
 
-    // 2. Full-area drag-and-drop overlay activates on dragEnter & uploads dropped file
+    // 2. Non-file drags (text/empty types) do NOT activate overlay; file drag activates & window dragend clears
     const workspace = screen.getByTestId('kb-workspace-dropzone');
-    fireEvent.dragEnter(workspace, { dataTransfer: { files: [] } });
+    fireEvent.dragEnter(workspace, { dataTransfer: { types: ['text/plain'], files: [] } });
+    expect(screen.queryByTestId('kb-drag-overlay')).not.toBeInTheDocument();
+    fireEvent.dragEnter(workspace, { dataTransfer: { types: [], files: [] } });
+    expect(screen.queryByTestId('kb-drag-overlay')).not.toBeInTheDocument();
+
+    fireEvent.dragEnter(workspace, { dataTransfer: { types: ['Files'], files: [] } });
+    expect(screen.getByTestId('kb-drag-overlay')).toBeInTheDocument();
+    fireEvent(window, new Event('dragend'));
+    expect(screen.queryByTestId('kb-drag-overlay')).not.toBeInTheDocument();
+
+    // Drag a real .md file and drop it
+    fireEvent.dragEnter(workspace, { dataTransfer: { types: ['Files'], files: [] } });
     expect(screen.getByTestId('kb-drag-overlay')).toBeInTheDocument();
 
     const droppedFile = new File(['# 会员等级 V3'], '会员等级PRD-V3.md', {
@@ -492,5 +503,250 @@ describe('M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign', ()
     const preview = screen.getByTestId('history-summary-preview');
     expect(preview).toHaveTextContent('这是当前选中会议的最新纪要。');
     expect(preview).not.toHaveTextContent('过时的慢加载会议纪要');
+  });
+
+  // =========================================================================
+  // PR #33 Reviewer Regression Tests
+  // =========================================================================
+  it('HistoryPage does not lock out Generate button on Meeting B when switching away from in-flight generateMeetingSummary on Meeting A (HIGH #2)', async () => {
+    const genADeferred = makeDeferred<MeetingSummaryDocument>();
+    const meetings: HistoryMeetingItem[] = [
+      makeMeeting({ id: 'mtg_a', title: '会议A', has_summary: false }),
+      makeMeeting({ id: 'mtg_b', title: '会议B', has_summary: false }),
+    ];
+
+    const generateSummarySpy = vi.fn((meetingId: string) => {
+      if (meetingId === 'mtg_a') {
+        return genADeferred.promise;
+      }
+      return Promise.resolve({
+        meeting_id: meetingId,
+        content_md: '# 会议B纪要',
+        model: 'qwen-plus',
+        provider: 'qwen',
+        is_mock: false,
+        used_map_reduce: false,
+        created_at: '2026-11-23T10:00:00Z',
+        updated_at: '2026-11-23T10:00:00Z',
+      });
+    });
+
+    const mockApi = {
+      listMeetings: vi.fn(async () => ({ items: meetings, total: 2 })),
+      getMeetingUtterances: vi.fn(async () => []),
+      getMeetingSegments: vi.fn(async () => []),
+      getMeetingQas: vi.fn(async () => []),
+      getMeetingSummary: vi.fn(async () => {
+        throw new ApiClientError('Summary not found', 404, 'SUMMARY_NOT_FOUND');
+      }),
+      generateMeetingSummary: generateSummarySpy,
+    } as unknown as LocalCoreApiClient;
+
+    useConnectionStore.setState({ apiClient: mockApi });
+    render(<HistoryPage />);
+
+    // Trigger generate on Meeting A (stays in-flight)
+    const genBtnA = await screen.findByTestId('history-generate-summary-btn');
+    fireEvent.click(genBtnA);
+    expect(generateSummarySpy).toHaveBeenCalledWith('mtg_a', { force_regenerate: false });
+    expect(screen.getByTestId('history-generate-summary-btn')).toBeDisabled();
+
+    // Switch to Meeting B while Meeting A's generation is still in-flight -> Meeting B MUST NOT be locked out!
+    fireEvent.click(
+      within(screen.getByTestId('history-meeting-item-mtg_b')).getByText('会议B'),
+    );
+    const genBtnB = await screen.findByTestId('history-generate-summary-btn');
+    expect(genBtnB).not.toBeDisabled();
+
+    // Settle Meeting A's generation -> must NOT clobber Meeting B, and must unconditionally clear mtg_a busy state
+    await act(async () => {
+      genADeferred.resolve({
+        meeting_id: 'mtg_a',
+        content_md: '# 会议A迟到的纪要',
+        model: 'qwen-plus',
+        provider: 'qwen',
+        is_mock: false,
+        used_map_reduce: false,
+        created_at: '2026-11-23T10:00:00Z',
+        updated_at: '2026-11-23T10:00:00Z',
+      });
+      await Promise.resolve();
+    });
+
+    // Meeting B still has no summary and remains clickable
+    expect(screen.queryByTestId('history-summary-preview')).not.toBeInTheDocument();
+    expect(screen.getByTestId('history-generate-summary-btn')).not.toBeDisabled();
+
+    // Switching back to Meeting A also shows an unlocked button (no stuck spinner!)
+    fireEvent.click(
+      within(screen.getByTestId('history-meeting-item-mtg_a')).getByText('会议A'),
+    );
+    expect(await screen.findByTestId('history-generate-summary-btn')).not.toBeDisabled();
+  });
+
+  it('GlossaryTab does not lock out Extract button on KB switch and blocks A -> B -> A stale extract overwrite (HIGH #3)', async () => {
+    const extractADeferred = makeDeferred<{
+      kb_id: string;
+      extracted_count: number;
+      skipped_count: number;
+      is_mock: boolean;
+      items: KbTermItem[];
+    }>();
+
+    let kbALoadCount = 0;
+    const freshTermA2: KbTermItem = {
+      id: 'term_fresh_a2',
+      kb_id: 'kb_a',
+      term: '最新刷新术语A2',
+      definition: '切回A后拉取的最新术语',
+      source_chunk_id: null,
+      source_doc_id: null,
+      source_doc_name: null,
+      source_heading_path: null,
+      created_at: '2026-11-23T10:02:00Z',
+      updated_at: '2026-11-23T10:02:00Z',
+    };
+    const staleExtractedA1: KbTermItem = {
+      id: 'term_stale_a1',
+      kb_id: 'kb_a',
+      term: '过时抽取术语A1',
+      definition: '来自更早epoch的抽取响应',
+      source_chunk_id: null,
+      source_doc_id: null,
+      source_doc_name: null,
+      source_heading_path: null,
+      created_at: '2026-11-23T10:00:00Z',
+      updated_at: '2026-11-23T10:00:00Z',
+    };
+
+    const mockApi = {
+      listKnowledgeBases: vi.fn(async () => ({
+        items: [
+          {
+            id: 'kb_a',
+            name: '知识库A',
+            description: '',
+            enabled: true,
+            doc_count: 1,
+            chunk_count: 1,
+            embedding_provider: 'mock',
+            embedding_model: 'mock-embed',
+            embedding_dim: 64,
+            needs_reindex: false,
+            created_at: '2026-11-23T08:00:00Z',
+            updated_at: '2026-11-23T08:00:00Z',
+          },
+          {
+            id: 'kb_b',
+            name: '知识库B',
+            description: '',
+            enabled: true,
+            doc_count: 1,
+            chunk_count: 1,
+            embedding_provider: 'mock',
+            embedding_model: 'mock-embed',
+            embedding_dim: 64,
+            needs_reindex: false,
+            created_at: '2026-11-23T08:01:00Z',
+            updated_at: '2026-11-23T08:01:00Z',
+          },
+        ],
+        active_embedding: { provider: 'mock', model: 'mock-embed', is_mock: true },
+      })),
+      listKbDocuments: vi.fn(async () => []),
+      listKbTerms: vi.fn(async (kbId: string) => {
+        if (kbId === 'kb_a') {
+          kbALoadCount += 1;
+          return { kb_id: 'kb_a', items: kbALoadCount >= 2 ? [freshTermA2] : [] };
+        }
+        return { kb_id: 'kb_b', items: [] };
+      }),
+      extractKbTerms: vi.fn(() => extractADeferred.promise),
+    } as unknown as LocalCoreApiClient;
+
+    useConnectionStore.setState({ apiClient: mockApi });
+    render(<KnowledgeBasePage />);
+
+    await screen.findByTestId('kb-item-kb_a');
+    fireEvent.click(screen.getByTestId('kb-tab-glossary'));
+    await screen.findByTestId('glossary-tab-panel');
+
+    // Start slow extract on kb_a -> button disabled on kb_a
+    fireEvent.click(screen.getByTestId('extract-terms-btn'));
+    expect(screen.getByTestId('extract-terms-btn')).toBeDisabled();
+
+    // Switch to kb_b -> Extract button MUST immediately be enabled (not locked out by kb_a!)
+    fireEvent.click(within(screen.getByTestId('kb-item-kb_b')).getByText('知识库B'));
+    await waitFor(() => {
+      expect(screen.getByTestId('extract-terms-btn')).not.toBeDisabled();
+    });
+
+    // Switch BACK to kb_a (A -> B -> A) -> loads freshTermA2
+    fireEvent.click(within(screen.getByTestId('kb-item-kb_a')).getByText('知识库A'));
+    expect(await screen.findByTestId('term-row-term_fresh_a2')).toHaveTextContent(
+      '最新刷新术语A2',
+    );
+
+    // Now the stale earlier extractKbTerms('kb_a') settles -> MUST NOT overwrite freshTermA2 AND MUST clear busy state!
+    await act(async () => {
+      extractADeferred.resolve({
+        kb_id: 'kb_a',
+        extracted_count: 1,
+        skipped_count: 0,
+        is_mock: true,
+        items: [staleExtractedA1],
+      });
+      await Promise.resolve();
+    });
+
+    expect(screen.getByTestId('term-row-term_fresh_a2')).toBeInTheDocument();
+    expect(screen.queryByTestId('term-row-term_stale_a1')).not.toBeInTheDocument();
+    expect(screen.getByTestId('extract-terms-btn')).not.toBeDisabled();
+  });
+
+  it('HistoryPage restores the date-grouped meeting list seamlessly when Backspacing search input to empty (LOW #8)', async () => {
+    const todayIso = new Date().toISOString();
+    const mockApi = {
+      listMeetings: vi.fn(async () => ({
+        items: [makeMeeting({ id: 'mtg_bs_1', title: '回退搜索测试会', started_at: todayIso })],
+        total: 1,
+      })),
+      getMeetingUtterances: vi.fn(async () => []),
+      getMeetingSegments: vi.fn(async () => []),
+      getMeetingQas: vi.fn(async () => []),
+      getMeetingSummary: vi.fn(async () => ({
+        meeting_id: 'mtg_bs_1',
+        content_md: '# 纪要',
+        model: 'mock-gpt',
+        provider: 'mock',
+        is_mock: true,
+        used_map_reduce: false,
+        created_at: todayIso,
+        updated_at: todayIso,
+      })),
+      searchMeetings: vi.fn(async () => ({
+        query: '关键词',
+        items: [],
+      })),
+    } as unknown as LocalCoreApiClient;
+
+    useConnectionStore.setState({ apiClient: mockApi });
+    render(<HistoryPage />);
+
+    expect(await screen.findByTestId('history-date-group-today')).toBeInTheDocument();
+
+    const searchInput = screen.getByTestId('history-search-input');
+    fireEvent.change(searchInput, { target: { value: '关键词' } });
+    fireEvent.click(screen.getByTestId('history-search-btn'));
+
+    expect(await screen.findByTestId('history-search-results')).toBeInTheDocument();
+    expect(screen.queryByTestId('history-meeting-list')).not.toBeInTheDocument();
+
+    // Backspacing input to empty automatically clears search and restores grouped meeting list
+    fireEvent.change(searchInput, { target: { value: '' } });
+
+    expect(await screen.findByTestId('history-meeting-list')).toBeInTheDocument();
+    expect(screen.getByTestId('history-date-group-today')).toHaveTextContent('回退搜索测试会');
+    expect(screen.queryByTestId('history-search-results')).not.toBeInTheDocument();
   });
 });

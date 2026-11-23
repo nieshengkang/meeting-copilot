@@ -452,7 +452,8 @@ export const useKbStore = create<KbStoreState>((set, get) => {
     notice: null,
     error: null,
 
-    reset: () =>
+    reset: () => {
+      docLoadSeq += 1;
       set({
         kbs: [],
         activeEmbedding: null,
@@ -469,7 +470,8 @@ export const useKbStore = create<KbStoreState>((set, get) => {
         search: createInitialSearchState(),
         notice: null,
         error: null,
-      }),
+      });
+    },
 
     clearNotice: () => set({ notice: null }),
     clearError: () => set({ error: null }),
@@ -504,20 +506,28 @@ export const useKbStore = create<KbStoreState>((set, get) => {
     },
 
     selectKnowledgeBase: (kbId) =>
-      set((state) => ({
-        selectedKbId: kbId,
-        documents: state.selectedKbId === kbId ? state.documents : [],
-        error: null,
-      })),
+      set((state) => {
+        if (state.selectedKbId !== kbId) {
+          docLoadSeq += 1;
+        }
+        return {
+          selectedKbId: kbId,
+          documents: state.selectedKbId === kbId ? state.documents : [],
+          loadingDocs: state.selectedKbId === kbId ? state.loadingDocs : false,
+          error: null,
+        };
+      }),
 
     createKnowledgeBase: async (apiClient, payload) => {
       set({ error: null, notice: null });
       try {
         const created = await apiClient.createKnowledgeBase(payload);
+        docLoadSeq += 1;
         set((state) => ({
           kbs: [...state.kbs, created],
           selectedKbId: created.id,
           documents: [],
+          loadingDocs: false,
           notice: `已新建知识库「${created.name}」`,
         }));
         return created;
@@ -554,16 +564,20 @@ export const useKbStore = create<KbStoreState>((set, get) => {
       try {
         const res = await apiClient.deleteKnowledgeBase(kbId);
         set((state) => {
+          const deletingSelected = state.selectedKbId === kbId;
+          if (deletingSelected) {
+            docLoadSeq += 1;
+          }
           const nextKbs = state.kbs.filter((kb) => kb.id !== kbId);
-          const nextSelected =
-            state.selectedKbId === kbId
-              ? (nextKbs.find((kb) => kb.id === 'default')?.id ?? nextKbs[0]?.id ?? null)
-              : state.selectedKbId;
+          const nextSelected = deletingSelected
+            ? (nextKbs.find((kb) => kb.id === 'default')?.id ?? nextKbs[0]?.id ?? null)
+            : state.selectedKbId;
           const nextSearchKbIds = state.search.selectedKbIds.filter((id) => id !== kbId);
           return {
             kbs: nextKbs,
             selectedKbId: nextSelected,
-            documents: state.selectedKbId === kbId ? [] : state.documents,
+            documents: deletingSelected ? [] : state.documents,
+            loadingDocs: deletingSelected ? false : state.loadingDocs,
             search: {
               ...state.search,
               selectedKbIds: nextSearchKbIds,

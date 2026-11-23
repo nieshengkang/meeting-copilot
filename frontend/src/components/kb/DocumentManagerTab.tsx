@@ -326,8 +326,13 @@ export function DocumentManagerTab({
                               {doc.filename}
                             </button>
                             <div className="tabular-nums-strict text-[11px] text-ink-muted">
-                              {doc.file_ext || ''} · {formatFileSize(doc.file_size)} ·{' '}
-                              {formatDateTime(doc.created_at)}
+                              {[
+                                doc.file_ext,
+                                formatFileSize(doc.file_size),
+                                formatDateTime(doc.created_at),
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
                             </div>
                             {doc.status === 'failed' && doc.error_message ? (
                               <div className="mt-0.5 text-[11px] text-rose-700 dark:text-rose-300">

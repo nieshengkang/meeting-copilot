@@ -44,7 +44,7 @@ function formatError(err: unknown): string {
 export function GlossaryTab({ apiClient, kbId, kbName }: GlossaryTabProps) {
   const [terms, setTerms] = useState<KbTermItem[]>([]);
   const [loading, setLoading] = useState(false);
-  const [extracting, setExtracting] = useState(false);
+  const [extractingKbIds, setExtractingKbIds] = useState<Record<string, boolean>>({});
   const [submittingNew, setSubmittingNew] = useState(false);
   const [savingTermId, setSavingTermId] = useState<string | null>(null);
   const [deletingTermId, setDeletingTermId] = useState<string | null>(null);
@@ -60,19 +60,32 @@ export function GlossaryTab({ apiClient, kbId, kbName }: GlossaryTabProps) {
   const [extractIsMock, setExtractIsMock] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Monotonic request ID & active KB ref to prevent stale async responses on rapid KB switches
-  const loadSeqRef = useRef(0);
-  const activeKbIdRef = useRef<string | null>(kbId);
-  activeKbIdRef.current = kbId;
+  // Monotonic KB epoch & mounted ref to prevent stale writes across A -> B -> A switches
+  const kbEpochRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const extracting = Boolean(kbId && extractingKbIds[kbId]);
 
   useEffect(() => {
     let cancelled = false;
-    const reqId = ++loadSeqRef.current;
+    const epoch = ++kbEpochRef.current;
 
     setError(null);
     setExtractIsMock(false);
     setEditingTerm(null);
     setAddDialogOpen(false);
+    setNewTerm('');
+    setNewDefinition('');
+    setSubmittingNew(false);
+    setSavingTermId(null);
+    setDeletingTermId(null);
 
     if (!apiClient || !kbId || typeof apiClient.listKbTerms !== 'function') {
       setTerms([]);
@@ -88,17 +101,17 @@ export function GlossaryTab({ apiClient, kbId, kbName }: GlossaryTabProps) {
     void (async () => {
       try {
         const res = await apiClient.listKbTerms(kbId);
-        if (cancelled || loadSeqRef.current !== reqId) {
+        if (cancelled || kbEpochRef.current !== epoch) {
           return;
         }
         setTerms(Array.isArray(res.items) ? res.items : []);
       } catch (err) {
-        if (cancelled || loadSeqRef.current !== reqId) {
+        if (cancelled || kbEpochRef.current !== epoch) {
           return;
         }
         setError(formatError(err));
       } finally {
-        if (!cancelled && loadSeqRef.current === reqId) {
+        if (!cancelled && kbEpochRef.current === epoch) {
           setLoading(false);
         }
       }
@@ -114,11 +127,12 @@ export function GlossaryTab({ apiClient, kbId, kbName }: GlossaryTabProps) {
       return;
     }
     const targetKbId = kbId;
-    setExtracting(true);
+    const capturedEpoch = kbEpochRef.current;
+    setExtractingKbIds((prev) => ({ ...prev, [targetKbId]: true }));
     setError(null);
     try {
       const res = await apiClient.extractKbTerms(targetKbId);
-      if (activeKbIdRef.current !== targetKbId) {
+      if (!mountedRef.current || kbEpochRef.current !== capturedEpoch) {
         return;
       }
       setTerms(Array.isArray(res.items) ? res.items : []);
@@ -127,12 +141,16 @@ export function GlossaryTab({ apiClient, kbId, kbName }: GlossaryTabProps) {
         `自动抽取完成：新增 ${res.extracted_count} 条术语，跳过已存在 ${res.skipped_count} 条`,
       );
     } catch (err) {
-      if (activeKbIdRef.current === targetKbId) {
+      if (mountedRef.current && kbEpochRef.current === capturedEpoch) {
         setError(formatError(err));
       }
     } finally {
-      if (activeKbIdRef.current === targetKbId) {
-        setExtracting(false);
+      if (mountedRef.current) {
+        setExtractingKbIds((prev) => {
+          const next = { ...prev };
+          delete next[targetKbId];
+          return next;
+        });
       }
     }
   };
@@ -150,6 +168,7 @@ export function GlossaryTab({ apiClient, kbId, kbName }: GlossaryTabProps) {
     }
 
     const targetKbId = kbId;
+    const capturedEpoch = kbEpochRef.current;
     setSubmittingNew(true);
     setError(null);
     try {
@@ -157,7 +176,7 @@ export function GlossaryTab({ apiClient, kbId, kbName }: GlossaryTabProps) {
         term: trimmedTerm,
         definition: trimmedDef,
       });
-      if (activeKbIdRef.current !== targetKbId) {
+      if (!mountedRef.current || kbEpochRef.current !== capturedEpoch) {
         return;
       }
       setTerms((prev) => [created, ...prev]);
@@ -166,11 +185,11 @@ export function GlossaryTab({ apiClient, kbId, kbName }: GlossaryTabProps) {
       setAddDialogOpen(false);
       toast.success(`已添加术语「${created.term}」`);
     } catch (err) {
-      if (activeKbIdRef.current === targetKbId) {
+      if (mountedRef.current && kbEpochRef.current === capturedEpoch) {
         setError(formatError(err));
       }
     } finally {
-      if (activeKbIdRef.current === targetKbId) {
+      if (mountedRef.current) {
         setSubmittingNew(false);
       }
     }
@@ -195,7 +214,7 @@ export function GlossaryTab({ apiClient, kbId, kbName }: GlossaryTabProps) {
       return;
     }
 
-    const targetKbId = kbId;
+    const capturedEpoch = kbEpochRef.current;
     const termId = editingTerm.id;
     setSavingTermId(termId);
     setError(null);
@@ -204,19 +223,19 @@ export function GlossaryTab({ apiClient, kbId, kbName }: GlossaryTabProps) {
         term: trimmedTerm,
         definition: trimmedDef,
       });
-      if (activeKbIdRef.current !== targetKbId) {
+      if (!mountedRef.current || kbEpochRef.current !== capturedEpoch) {
         return;
       }
       setTerms((prev) => prev.map((t) => (t.id === termId ? updated : t)));
       setEditingTerm(null);
       toast.success(`术语「${updated.term}」已更新`);
     } catch (err) {
-      if (activeKbIdRef.current === targetKbId) {
+      if (mountedRef.current && kbEpochRef.current === capturedEpoch) {
         setError(formatError(err));
       }
     } finally {
-      if (activeKbIdRef.current === targetKbId) {
-        setSavingTermId(null);
+      if (mountedRef.current) {
+        setSavingTermId((prev) => (prev === termId ? null : prev));
       }
     }
   };
@@ -225,12 +244,12 @@ export function GlossaryTab({ apiClient, kbId, kbName }: GlossaryTabProps) {
     if (!apiClient) {
       return;
     }
-    const targetKbId = kbId;
+    const capturedEpoch = kbEpochRef.current;
     setDeletingTermId(item.id);
     setError(null);
     try {
       await apiClient.deleteTerm(item.id);
-      if (activeKbIdRef.current !== targetKbId) {
+      if (!mountedRef.current || kbEpochRef.current !== capturedEpoch) {
         return;
       }
       setTerms((prev) => prev.filter((t) => t.id !== item.id));
@@ -239,12 +258,12 @@ export function GlossaryTab({ apiClient, kbId, kbName }: GlossaryTabProps) {
       }
       toast.success(`已删除术语「${item.term}」`);
     } catch (err) {
-      if (activeKbIdRef.current === targetKbId) {
+      if (mountedRef.current && kbEpochRef.current === capturedEpoch) {
         setError(formatError(err));
       }
     } finally {
-      if (activeKbIdRef.current === targetKbId) {
-        setDeletingTermId(null);
+      if (mountedRef.current) {
+        setDeletingTermId((prev) => (prev === item.id ? null : prev));
       }
     }
   };
@@ -342,7 +361,11 @@ export function GlossaryTab({ apiClient, kbId, kbName }: GlossaryTabProps) {
                 variant="secondary"
                 size="sm"
                 disabled={!apiClient}
-                onClick={() => setAddDialogOpen(true)}
+                onClick={() => {
+                  setNewTerm('');
+                  setNewDefinition('');
+                  setAddDialogOpen(true);
+                }}
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>手动新增</span>

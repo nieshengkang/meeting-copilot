@@ -156,7 +156,7 @@ export function groupMeetingsByDate(
       parsed.getMonth(),
       parsed.getDate(),
     ).getTime();
-    const diffDays = Math.floor((todayStart - itemDayStart) / 86_400_000);
+    const diffDays = Math.round((todayStart - itemDayStart) / 86_400_000);
     if (diffDays <= 0) {
       buckets.today.push(item);
     } else if (diffDays < 7) {
@@ -217,13 +217,17 @@ export function HistoryPage({
   const [qas, setQas] = useState<MeetingQaItem[]>([]);
   const [summary, setSummary] = useState<MeetingSummaryDocument | null>(null);
 
-  // Summary actions
-  const [generatingSummary, setGeneratingSummary] = useState(false);
+  // Summary actions (per-meeting-ID busy maps prevent lockout on switch)
+  const [generatingIds, setGeneratingIds] = useState<Record<string, boolean>>({});
   const [editingSummary, setEditingSummary] = useState(false);
   const [summaryDraft, setSummaryDraft] = useState('');
-  const [savingSummary, setSavingSummary] = useState(false);
-  const [exportingSummary, setExportingSummary] = useState(false);
+  const [savingIds, setSavingIds] = useState<Record<string, boolean>>({});
+  const [exportingIds, setExportingIds] = useState<Record<string, boolean>>({});
   const [copiedSummary, setCopiedSummary] = useState(false);
+
+  const generatingSummary = Boolean(selectedMeetingId && generatingIds[selectedMeetingId]);
+  const savingSummary = Boolean(selectedMeetingId && savingIds[selectedMeetingId]);
+  const exportingSummary = Boolean(selectedMeetingId && exportingIds[selectedMeetingId]);
 
   // Embedded cross-meeting search
   const [searchQuery, setSearchQuery] = useState('');
@@ -239,11 +243,27 @@ export function HistoryPage({
   // Critical error banner
   const [error, setError] = useState<string | null>(null);
 
-  // Monotonic request IDs & active meeting ref to guard against async race conditions
+  // Monotonic request IDs, refs & unmount cleanup to guard against async race conditions
+  const listReqIdRef = useRef(0);
   const detailReqIdRef = useRef(0);
   const searchReqIdRef = useRef(0);
+  const mountedRef = useRef(true);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeMeetingIdRef = useRef<string | null>(selectedMeetingId);
   activeMeetingIdRef.current = selectedMeetingId;
+  const meetingsRef = useRef<HistoryMeetingItem[]>(meetings);
+  meetingsRef.current = meetings;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
 
   // Sync external navigation target (e.g., from MeetingPage post-meeting modal)
   useEffect(() => {
@@ -259,10 +279,14 @@ export function HistoryPage({
     if (!apiClient || typeof apiClient.listMeetings !== 'function') {
       return;
     }
+    const reqId = ++listReqIdRef.current;
     setLoadingList(true);
     setError(null);
     try {
       const res = await apiClient.listMeetings({ limit: 50, offset: 0 });
+      if (!mountedRef.current || listReqIdRef.current !== reqId) {
+        return;
+      }
       const items = Array.isArray(res.items) ? res.items : [];
       setMeetings(items);
       setTotalMeetings(typeof res.total === 'number' ? res.total : items.length);
@@ -273,9 +297,13 @@ export function HistoryPage({
         return items[0]?.id ?? null;
       });
     } catch (err) {
-      setError(formatError(err));
+      if (mountedRef.current && listReqIdRef.current === reqId) {
+        setError(formatError(err));
+      }
     } finally {
-      setLoadingList(false);
+      if (mountedRef.current && listReqIdRef.current === reqId) {
+        setLoadingList(false);
+      }
     }
   }, [apiClient]);
 
@@ -422,21 +450,26 @@ export function HistoryPage({
     setError(null);
     try {
       await apiClient.deleteMeeting(meetingId);
+      if (!mountedRef.current) {
+        return;
+      }
       setConfirmDeleteMeeting(null);
-      setMeetings((prev) => {
-        const remaining = prev.filter((m) => m.id !== meetingId);
-        if (activeMeetingIdRef.current === meetingId) {
-          setSelectedMeetingId(remaining[0]?.id ?? null);
-        }
-        return remaining;
-      });
+      const remaining = meetingsRef.current.filter((m) => m.id !== meetingId);
+      setMeetings(remaining);
+      if (activeMeetingIdRef.current === meetingId) {
+        setSelectedMeetingId(remaining[0]?.id ?? null);
+      }
       setSearchHits((prev) => prev.filter((hit) => hit.meeting_id !== meetingId));
       setTotalMeetings((prev) => Math.max(0, prev - 1));
       toast.success('历史会议及相关转写、解释与纪要已永久删除');
     } catch (err) {
-      setError(formatError(err));
+      if (mountedRef.current) {
+        setError(formatError(err));
+      }
     } finally {
-      setDeletingId(null);
+      if (mountedRef.current) {
+        setDeletingId((prev) => (prev === meetingId ? null : prev));
+      }
     }
   };
 
@@ -445,16 +478,23 @@ export function HistoryPage({
       return;
     }
     const targetMeetingId = selectedMeetingId;
-    setGeneratingSummary(true);
+    const capturedDetailReqId = detailReqIdRef.current;
+    setGeneratingIds((prev) => ({ ...prev, [targetMeetingId]: true }));
     setError(null);
     try {
       const doc = await apiClient.generateMeetingSummary(targetMeetingId, {
         force_regenerate: forceRegenerate,
       });
+      if (!mountedRef.current) {
+        return;
+      }
       setMeetings((prev) =>
         prev.map((m) => (m.id === targetMeetingId ? { ...m, has_summary: true } : m)),
       );
-      if (activeMeetingIdRef.current !== targetMeetingId) {
+      if (
+        activeMeetingIdRef.current !== targetMeetingId ||
+        detailReqIdRef.current !== capturedDetailReqId
+      ) {
         return;
       }
       setSummary(doc);
@@ -463,12 +503,20 @@ export function HistoryPage({
       setActiveTab('summary');
       toast.success(forceRegenerate ? '会议纪要已重新生成' : '会议纪要生成完成');
     } catch (err) {
-      if (activeMeetingIdRef.current === targetMeetingId) {
+      if (
+        mountedRef.current &&
+        activeMeetingIdRef.current === targetMeetingId &&
+        detailReqIdRef.current === capturedDetailReqId
+      ) {
         setError(formatError(err));
       }
     } finally {
-      if (activeMeetingIdRef.current === targetMeetingId) {
-        setGeneratingSummary(false);
+      if (mountedRef.current) {
+        setGeneratingIds((prev) => {
+          const next = { ...prev };
+          delete next[targetMeetingId];
+          return next;
+        });
       }
     }
   };
@@ -478,13 +526,18 @@ export function HistoryPage({
       return;
     }
     const targetMeetingId = selectedMeetingId;
-    setSavingSummary(true);
+    const capturedDetailReqId = detailReqIdRef.current;
+    setSavingIds((prev) => ({ ...prev, [targetMeetingId]: true }));
     setError(null);
     try {
       const updated = await apiClient.updateMeetingSummary(targetMeetingId, {
         content_md: summaryDraft,
       });
-      if (activeMeetingIdRef.current !== targetMeetingId) {
+      if (
+        !mountedRef.current ||
+        activeMeetingIdRef.current !== targetMeetingId ||
+        detailReqIdRef.current !== capturedDetailReqId
+      ) {
         return;
       }
       setSummary(updated);
@@ -492,12 +545,20 @@ export function HistoryPage({
       setEditingSummary(false);
       toast.success('会议纪要修改已保存');
     } catch (err) {
-      if (activeMeetingIdRef.current === targetMeetingId) {
+      if (
+        mountedRef.current &&
+        activeMeetingIdRef.current === targetMeetingId &&
+        detailReqIdRef.current === capturedDetailReqId
+      ) {
         setError(formatError(err));
       }
     } finally {
-      if (activeMeetingIdRef.current === targetMeetingId) {
-        setSavingSummary(false);
+      if (mountedRef.current) {
+        setSavingIds((prev) => {
+          const next = { ...prev };
+          delete next[targetMeetingId];
+          return next;
+        });
       }
     }
   };
@@ -514,9 +575,20 @@ export function HistoryPage({
     } catch {
       // Clipboard may be unavailable in headless tests
     }
+    if (!mountedRef.current) {
+      return;
+    }
     setCopiedSummary(true);
     toast.success('已复制会议纪要到剪贴板');
-    setTimeout(() => setCopiedSummary(false), 1800);
+    if (copyTimerRef.current !== null) {
+      clearTimeout(copyTimerRef.current);
+    }
+    copyTimerRef.current = setTimeout(() => {
+      copyTimerRef.current = null;
+      if (mountedRef.current) {
+        setCopiedSummary(false);
+      }
+    }, 1800);
   };
 
   const handleExportSummary = async () => {
@@ -524,19 +596,28 @@ export function HistoryPage({
       return;
     }
     const targetMeetingId = selectedMeetingId;
-    setExportingSummary(true);
+    const capturedDetailReqId = detailReqIdRef.current;
+    setExportingIds((prev) => ({ ...prev, [targetMeetingId]: true }));
     setError(null);
     try {
       const exported = await apiClient.exportMeetingSummaryMarkdown(targetMeetingId);
       triggerBrowserMarkdownDownload(exported.content, exported.filename);
       toast.success(`已导出 Markdown 纪要：${exported.filename}`);
     } catch (err) {
-      if (activeMeetingIdRef.current === targetMeetingId) {
+      if (
+        mountedRef.current &&
+        activeMeetingIdRef.current === targetMeetingId &&
+        detailReqIdRef.current === capturedDetailReqId
+      ) {
         setError(formatError(err));
       }
     } finally {
-      if (activeMeetingIdRef.current === targetMeetingId) {
-        setExportingSummary(false);
+      if (mountedRef.current) {
+        setExportingIds((prev) => {
+          const next = { ...prev };
+          delete next[targetMeetingId];
+          return next;
+        });
       }
     }
   };
@@ -599,7 +680,13 @@ export function HistoryPage({
                   type="text"
                   data-testid="history-search-input"
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => {
+                    const nextValue = e.target.value;
+                    setSearchQuery(nextValue);
+                    if (nextValue === '' && searchSubmittedQuery !== null) {
+                      handleClearSearch();
+                    }
+                  }}
                   placeholder="搜索跨会议转写与解释…"
                   className="h-8 w-full rounded-lg border border-border-soft bg-subtle/60 pl-8 pr-7 text-xs text-ink-primary placeholder:text-ink-muted transition-colors focus:border-brand focus:bg-surface focus:outline-none focus:ring-2 focus:ring-brand/20"
                 />
@@ -1158,10 +1245,7 @@ export function HistoryPage({
                                 className="w-full rounded-xl border border-border-soft bg-canvas p-4 font-mono text-sm leading-relaxed text-ink-primary focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
                               />
                             ) : (
-                              <div
-                                data-testid="history-summary-preview"
-                                className="prose-reading"
-                              >
+                              <div data-testid="history-summary-preview">
                                 <MarkdownChunkRenderer
                                   content={summary.content_md}
                                   className="space-y-3 text-sm leading-7"
