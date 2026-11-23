@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import AsyncIterator
 import json
 from pathlib import Path
+import time
 from typing import Any
 
 import httpx
@@ -13,12 +14,24 @@ import pytest
 
 from app.core.errors import AppError, ErrorCode
 from app.core.secrets import InMemorySecretStore
+from app.domain.explain.asker import _build_ask_messages, stream_generate_ask_answer
+from app.domain.explain.evidence import (
+    _has_valid_ascii_or_digit_boundary,
+    _parse_markdown_row_cells,
+    build_prompt_kb_block,
+    build_ui_snippet,
+    extract_evidence_window,
+    extract_query_terms,
+)
 from app.domain.explain.explainer import (
     ExplainKBHit,
     ExplainKBSearchResult,
     NO_KB_CONTENT_EMPTY_MSG,
     NO_KB_CONTENT_NO_HIT_MSG,
+    _build_explain_messages,
+    build_citations,
     build_rolling_context,
+    make_snippet,
     stream_generate_explanation,
 )
 from app.domain.explain.segmenter import (
@@ -770,3 +783,955 @@ def test_explain_timeout_switches_to_fallback_profile_and_fails_when_no_fallback
         assert err_events[0]["code"] == "EXPLAIN_TIMEOUT"
 
     asyncio.run(_run())
+
+
+# ---------------------------------------------------------------------------
+# RAG Evidence Extraction Regression Tests (Late-Chunk & Markdown Table Rules)
+# ---------------------------------------------------------------------------
+
+
+def _extract_kb_section_from_user_prompt(user_prompt: str) -> str:
+    """Slice strictly the KB evidence section from a prompt so user question echoes cannot false-pass."""
+    marker = "知识库检索结果：\n"
+    if marker not in user_prompt:
+        return ""
+    after = user_prompt.split(marker, 1)[1]
+    for end_marker in ("\n用户追问：", "\n当前发言原文："):
+        if end_marker in after:
+            return after.split(end_marker, 1)[0]
+    return after
+
+
+class _EvidenceCapturingLLMProvider(LLMProvider):
+    """Stub LLM that captures exact messages and only answers when KB evidence contains required terms."""
+
+    def __init__(
+        self,
+        *,
+        required_terms: tuple[str, ...],
+        grounded_reply: str,
+        missing_reply: str = "知识库中未找到相关内容。",
+    ) -> None:
+        self._required_terms = required_terms
+        self._grounded_reply = grounded_reply
+        self._missing_reply = missing_reply
+        self.captured_messages: list[list[dict[str, str]]] = []
+        self.captured_temperatures: list[float] = []
+
+    @property
+    def provider_name(self) -> str:
+        return "stub-cloud"
+
+    @property
+    def model_name(self) -> str:
+        return "stub-qwen-plus"
+
+    @property
+    def is_mock(self) -> bool:
+        return False
+
+    async def test_connectivity(self, timeout_ms: int = 5000) -> ConnectivityResult:
+        return ConnectivityResult(
+            target="llm",
+            provider=self.provider_name,
+            ok=True,
+            latency_ms=1,
+            message="ok",
+            is_mock=False,
+        )
+
+    async def stream_chat(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        timeout_ms: int = 15000,
+        temperature: float = 0.2,
+    ) -> AsyncIterator[str]:
+        self.captured_messages.append(messages)
+        self.captured_temperatures.append(temperature)
+        user_content = "\n".join(
+            str(m.get("content", "")) for m in messages if m.get("role") == "user"
+        )
+        kb_section = _extract_kb_section_from_user_prompt(user_content)
+        if self._required_terms and all(term in kb_section for term in self._required_terms):
+            yield self._grounded_reply
+        else:
+            yield self._missing_reply
+
+
+def test_ask_rag_evidence_preserves_late_chunk_rule_in_long_kv_table() -> None:
+    """Reproduces the 1445-char KV table chunk where the 15:00 rule sits around offset ~730."""
+    prefix_body = (
+        "双融盯市表实时展示客户维持担保比例、总资产、总负债、融资合约与融券合约明细，"
+        "数据源来自核心柜台与实时行情推送管道，支持按营业部、客户号、风险等级和预警区间筛选展示。"
+        "当客户维持担保比例低于平仓线+10%时触发红色告警，低于平仓线+20%时触发黄色预警，"
+        "系统同步记录预警日志并向证券金融部业务人员发送消息提醒，支持列表排序、导出及多维度汇总统计。"
+        "界面顶部提供客户维度快速检索与批量刷新开关，默认每五秒自动拉取一次最新行情快照并重算浮动盈亏，"
+        "所有盯市计算逻辑需与清算日终估值口径保持字段级对齐，便于风控复核与合规审计留痕。"
+        "此外页面支持切换全量客户视图与重点关注客户池视图，并可按合约到期日、担保品市值和信用负债余额进行升序或降序排列。"
+        "针对机构客户和高净值个人客户，支持自定义列显隐方案与多条件组合过滤器，过滤条件包括营业部机构树、"
+        "客户风险评级、维持担保比例区间、是否存在逾期未偿还合约以及近五个交易日累计追保次数。"
+        "列表每行点击后可在右侧抽屉查看逐笔融资融券合约流水、担保品折算率明细以及当日实时行情成交均价。"
+        "同时支持按证券代码维度穿透查询单一标的的集中度风险指标，展示客户前五大持仓证券市值占比、流通股本占比以及停牌证券折算调整结果，"
+        "业务人员可直接标记人工核查备注并将异常客户一键加入当日重点跟踪名单，系统自动关联客户经理及分支机构风控联络人以便协同处置。"
+    )
+    target_rule = (
+        " - 用户可切换“盘中口径”和“盘后口径”查看实时估值或清算日终数据；"
+        " - 每日默认在15:00之前（包含15:00）选择“盘中口径”，15:00之后选择“盘后口径”，"
+        "口径切换后列表指标与顶部汇总卡片同步刷新。"
+    )
+    suffix_body = (
+        " - 导出报表需附带当前口径标识、查询时间戳与操作员工号，单次导出上限十万条记录并支持异步任务下载中心查询进度；"
+        " - 当行情网关异常中断超过三十秒时页面顶部弹出降级提示条并保留最近一次有效盯市快照，"
+        "待行情恢复后自动重连并增量回补期间触发的告警状态变更记录与消息发送回执；"
+        " - 所有口径切换与告警确认操作需写入统一操作审计表，保留客户端IP、用户ID、前后状态快照及耗时毫秒数以备监管抽检；"
+        " - 历史盯市快照按自然日归档保存三年，支持按日期区间回溯比对不同交易日盘中与盘后维持担保比例波动曲线及追保处置闭环状态。"
+    )
+    kv_table_chunk = "\n".join(
+        [
+            "| 需求类型 | 业务需求 |",
+            "| --- | --- |",
+            "| 需求ID | REQ-2301 |",
+            "| 用户场景 | 证券金融部日常盯市风险监控与盘中盘后估值切换 |",
+            "| 用户对象 | 证券金融部业务人员、风控专员 |",
+            "| 需求描述 | 融资融券盯市模块支持多维度实时监控 |",
+            "| 业务规则 | 无 |",
+            "| 输入/前置条件 | 已接入核心双融持仓与实时行情流 |",
+            f"| 需求具体描述 | {prefix_body}{target_rule}{suffix_body} |",
+            "| 输出/后置条件 | 盯市列表、汇总卡片及导出报表按所选口径展示 |",
+            "| 异常处理 | 行情中断自动提示并保留最近有效快照 |",
+            "| 非功能需求 | 查询响应时间不超过两秒，并发支持两百用户 |",
+        ]
+    )
+    # Confirm fixture faithfully reproduces the real ~1445-char chunk and ~730 offset
+    assert len(kv_table_chunk) > 1200
+    assert kv_table_chunk.index("15:00") > 700
+
+    noise_hits = [
+        ExplainKBHit(
+            chunk_id=f"chk_noise_{idx}",
+            doc_id="doc_fdefef990c4f",
+            kb_id="kb_cb3f12852a9b",
+            doc_name="new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+            version="V2.3.0",
+            heading_path=f"功能需求描述 › 其他辅助模块{idx}",
+            content=f"辅助模块{idx}说明：" + ("该章节描述常规界面按钮权限、审批工作流与归档日志规范。" * 35),
+            score=round(0.020 - idx * 0.002, 6),
+        )
+        for idx in range(2, 6)
+    ]
+    top_hit = ExplainKBHit(
+        chunk_id="chk_29c6f19c1d72",
+        doc_id="doc_fdefef990c4f",
+        kb_id="kb_cb3f12852a9b",
+        doc_name="new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+        version="V2.3.0",
+        heading_path="功能需求描述 › 融资融券盯市模块",
+        content=kv_table_chunk,
+        score=0.032018,
+    )
+
+    question = "每日默认在15:00之前（包含15:00）选择‘盘中口径’，15:00之后选择‘盘后口径’这个你能找到嘛"
+    stub_llm = _EvidenceCapturingLLMProvider(
+        required_terms=("15:00", "盘中口径", "盘后口径"),
+        grounded_reply="可以找到：每日默认在15:00之前（包含15:00）选择“盘中口径”，15:00之后选择“盘后口径” [#1]。",
+    )
+
+    async def _run() -> None:
+        res = await stream_generate_ask_answer(
+            question=question,
+            selected_text=None,
+            segment_text=None,
+            meeting_title="信用业务V2.3评审",
+            prior_segments=[],
+            kb_result=ExplainKBSearchResult(hits=[top_hit, *noise_hits], kb_empty=False),
+            llm_provider=stub_llm,
+        )
+        assert len(stub_llm.captured_messages) == 1
+        user_prompt = stub_llm.captured_messages[0][1]["content"]
+        kb_section = _extract_kb_section_from_user_prompt(user_prompt)
+
+        # 1. LLM KB evidence block MUST receive the late-chunk rule and table key/header context
+        assert "15:00" in kb_section
+        assert "盘中口径" in kb_section
+        assert "盘后口径" in kb_section
+        assert "需求具体描述" in kb_section
+        assert "| 需求类型 | 业务需求 |" in kb_section
+
+        # 2. Prompt KB evidence MUST remain bounded (not dumping all 5 full chunks >5500 chars)
+        assert len(kb_section) <= 3000
+
+        # 3. Grounded answer & accurate citations
+        assert "15:00" in res.answer_md
+        assert "盘中口径" in res.answer_md
+        assert "盘后口径" in res.answer_md
+        assert "[#1]" in res.answer_md
+        assert NO_KB_CONTENT_NO_HIT_MSG not in res.answer_md
+
+        assert len(res.citations) == 5
+        c0 = res.citations[0]
+        assert c0.citation_index == 1
+        assert c0.chunk_id == "chk_29c6f19c1d72"
+        assert c0.heading_path == "功能需求描述 › 融资融券盯市模块"
+        # UI snippet stays compact while surfacing the matched rule instead of table boilerplate
+        assert len(c0.snippet) <= 220
+        assert "15:00" in c0.snippet
+        assert "盘中口径" in c0.snippet
+
+    asyncio.run(_run())
+
+
+def test_ask_and_explain_rag_evidence_preserves_late_rule_in_plain_prose_chunk() -> None:
+    """Plain prose chunk (>1200 chars) with target rule after offset 700 must reach LLM in ask & explain."""
+    intro_prose = "融资融券业务合规与日常运营背景说明，涵盖开户适当性审查、授信审批流程与日常账务核对规范。" * 18
+    late_rule = (
+        "特别风控条款：跨日强平触发后须在T+1日09:15前完成风控复核并冻结融资额度，"
+        "若客户未在规定时点前补足担保物则自动转入强制平仓队列执行。"
+    )
+    tail_prose = "后续归档模块将按交易日自动生成稽核底稿并同步推送至合规档案库留存五年。" * 6
+    prose_chunk = f"{intro_prose}\n{late_rule}\n{tail_prose}"
+    assert prose_chunk.index("09:15") > 700
+
+    hit = ExplainKBHit(
+        chunk_id="chk_prose_late",
+        doc_id="doc_prose",
+        kb_id="kb_default",
+        doc_name="风控强平规则V2.0.md",
+        version="V2.0",
+        heading_path="风控规则 › 跨日强平处理",
+        content=prose_chunk,
+        score=0.031,
+    )
+
+    async def _run() -> None:
+        # 1. Ask path
+        ask_llm = _EvidenceCapturingLLMProvider(
+            required_terms=("09:15", "冻结融资额度"),
+            grounded_reply="跨日强平触发后须在T+1日09:15前完成风控复核并冻结融资额度 [#1]。",
+        )
+        ask_res = await stream_generate_ask_answer(
+            question="跨日强平触发后什么时候前必须完成风控复核并冻结融资额度？",
+            selected_text=None,
+            segment_text=None,
+            meeting_title="风控评审",
+            prior_segments=[],
+            kb_result=ExplainKBSearchResult(hits=[hit], kb_empty=False),
+            llm_provider=ask_llm,
+        )
+        ask_kb_section = _extract_kb_section_from_user_prompt(
+            ask_llm.captured_messages[0][1]["content"]
+        )
+        assert "09:15" in ask_kb_section
+        assert "冻结融资额度" in ask_kb_section
+        assert "09:15" in ask_res.answer_md
+        assert len(ask_res.citations[0].snippet) <= 220
+        assert "09:15" in ask_res.citations[0].snippet
+
+        # 2. Explain path
+        explain_llm = _EvidenceCapturingLLMProvider(
+            required_terms=("09:15", "冻结融资额度"),
+            grounded_reply=json.dumps(
+                {
+                    "talk": "发言人在强调跨日强平后的次日复核时限要求。",
+                    "logic": "触发跨日强平后需要按时完成风控复核并冻结额度。",
+                    "relation": "PRD 明确规定跨日强平触发后须在T+1日09:15前完成风控复核并冻结融资额度 [#1]。",
+                    "questions": "09:15 节假日顺延规则是否需要明确？",
+                },
+                ensure_ascii=False,
+            ),
+        )
+        exp_res = await stream_generate_explanation(
+            raw_text="跨日强平触发后，风控复核和冻结融资额度的截止时点要严格执行。",
+            speaker_name="风控-李四",
+            meeting_title="风控评审",
+            prior_segments=[],
+            kb_result=ExplainKBSearchResult(hits=[hit], kb_empty=False),
+            verbosity="standard",
+            llm_provider=explain_llm,
+        )
+        exp_kb_section = _extract_kb_section_from_user_prompt(
+            explain_llm.captured_messages[0][1]["content"]
+        )
+        assert "09:15" in exp_kb_section
+        assert "冻结融资额度" in exp_kb_section
+        assert "09:15" in exp_res.sections.relation
+        assert "[#1]" in exp_res.sections.relation
+        assert len(exp_res.citations[0].snippet) <= 220
+        assert "09:15" in exp_res.citations[0].snippet
+
+    asyncio.run(_run())
+
+
+def test_ask_rag_evidence_preserves_header_and_matched_row_in_multirow_markdown_table() -> None:
+    """Multi-row Markdown table (>1200 chars) must keep header + separator + matched row neighborhood."""
+    rows = [
+        "| 参数项 | 触发条件 | 处理动作 |",
+        "| --- | --- | --- |",
+    ]
+    for idx in range(1, 22):
+        rows.append(
+            f"| 常规监控指标{idx:02d} | 指标数值连续三个交易日波动超过基准阈值{idx}% | 记录普通运行日志并纳入周报统计 |"
+        )
+    rows.append("| 维持担保预警 | 维持担保比例低于平仓线+15% | 触发橙色预警并推送短信通知风控值班人员 |")
+    for idx in range(23, 28):
+        rows.append(
+            f"| 常规监控指标{idx:02d} | 指标数值连续三个交易日波动超过基准阈值{idx}% | 记录普通运行日志并纳入周报统计 |"
+        )
+    table_chunk = "\n".join(rows)
+    assert len(table_chunk) > 1200
+    assert table_chunk.index("橙色预警") > 850
+
+    hit = ExplainKBHit(
+        chunk_id="chk_table_multi",
+        doc_id="doc_table",
+        kb_id="kb_default",
+        doc_name="风控阈值配置表V2.3.md",
+        version="V2.3",
+        heading_path="参数配置 › 预警阈值明细表",
+        content=table_chunk,
+        score=0.030,
+    )
+    stub_llm = _EvidenceCapturingLLMProvider(
+        required_terms=("| 参数项 | 触发条件 | 处理动作 |", "平仓线+15%", "橙色预警"),
+        grounded_reply="当维持担保比例低于平仓线+15%时触发橙色预警并推送短信 [#1]。",
+    )
+
+    async def _run() -> None:
+        res = await stream_generate_ask_answer(
+            question="维持担保比例低于平仓线+15%会触发什么预警？",
+            selected_text=None,
+            segment_text=None,
+            meeting_title="阈值评审",
+            prior_segments=[],
+            kb_result=ExplainKBSearchResult(hits=[hit], kb_empty=False),
+            llm_provider=stub_llm,
+        )
+        kb_section = _extract_kb_section_from_user_prompt(
+            stub_llm.captured_messages[0][1]["content"]
+        )
+        assert "| 参数项 | 触发条件 | 处理动作 |" in kb_section
+        assert "| --- | --- | --- |" in kb_section
+        assert "平仓线+15%" in kb_section
+        assert "橙色预警" in kb_section
+        assert "橙色预警" in res.answer_md
+        assert len(res.citations[0].snippet) <= 220
+        assert "橙色预警" in res.citations[0].snippet
+
+    asyncio.run(_run())
+
+
+def test_ask_rag_anti_hallucination_and_zero_overlap_fallback() -> None:
+    """Anti-hallucination rule stays intact on 0 hits, and zero-overlap vector hit falls back gracefully."""
+
+    async def _run() -> None:
+        # 1. Non-empty KB with 0 hits -> prompt contains no-hit msg, citations=[], answer says not found
+        no_hit_llm = _EvidenceCapturingLLMProvider(
+            required_terms=("不可能命中的条款",),
+            grounded_reply="should-not-happen",
+            missing_reply="知识库中未找到相关内容。",
+        )
+        res_no_hit = await stream_generate_ask_answer(
+            question="请问火星基地结算口径是什么？",
+            selected_text=None,
+            segment_text=None,
+            meeting_title="业务评审",
+            prior_segments=[],
+            kb_result=ExplainKBSearchResult(hits=[], kb_empty=False),
+            llm_provider=no_hit_llm,
+        )
+        assert res_no_hit.citations == []
+        assert NO_KB_CONTENT_NO_HIT_MSG in res_no_hit.answer_md
+        sys_prompt = no_hit_llm.captured_messages[0][0]["content"]
+        no_hit_kb = _extract_kb_section_from_user_prompt(
+            no_hit_llm.captured_messages[0][1]["content"]
+        )
+        assert "反幻觉铁律" in sys_prompt
+        assert NO_KB_CONTENT_NO_HIT_MSG in no_hit_kb
+
+        # 1b. Empty KB on Ask path -> prompt contains empty-KB guidance, citations=[]
+        empty_llm = _EvidenceCapturingLLMProvider(
+            required_terms=("不可能命中的条款",),
+            grounded_reply="should-not-happen",
+            missing_reply=NO_KB_CONTENT_EMPTY_MSG,
+        )
+        res_empty = await stream_generate_ask_answer(
+            question="请问默认平仓线是多少？",
+            selected_text=None,
+            segment_text=None,
+            meeting_title="业务评审",
+            prior_segments=[],
+            kb_result=ExplainKBSearchResult(hits=[], kb_empty=True),
+            llm_provider=empty_llm,
+        )
+        assert res_empty.citations == []
+        empty_kb = _extract_kb_section_from_user_prompt(
+            empty_llm.captured_messages[0][1]["content"]
+        )
+        assert NO_KB_CONTENT_EMPTY_MSG in empty_kb
+
+        # 2. Pure semantic hit (zero literal lexical overlap) -> graceful head fallback, non-empty evidence
+        semantic_hit = ExplainKBHit(
+            chunk_id="chk_sem",
+            doc_id="doc_sem",
+            kb_id="kb_default",
+            doc_name="术语表.md",
+            version="V1.0",
+            heading_path="基础概念",
+            content="客户信用账户担保品折算率由证券公司风控委员会按月度评估并动态下发至交易网关。" * 10,
+            score=0.015,
+        )
+        sem_llm = _EvidenceCapturingLLMProvider(
+            required_terms=("担保品折算率",),
+            grounded_reply="参考相关概念 [#1]。",
+        )
+        res_sem = await stream_generate_ask_answer(
+            question="alpha beta gamma delta",
+            selected_text=None,
+            segment_text=None,
+            meeting_title="概念对齐",
+            prior_segments=[],
+            kb_result=ExplainKBSearchResult(hits=[semantic_hit], kb_empty=False),
+            llm_provider=sem_llm,
+        )
+        assert len(res_sem.citations) == 1
+        assert 0 < len(res_sem.citations[0].snippet) <= 220
+        sem_kb = _extract_kb_section_from_user_prompt(
+            sem_llm.captured_messages[0][1]["content"]
+        )
+        assert "担保品折算率" in sem_kb
+        assert "[#1]" in res_sem.answer_md
+
+    asyncio.run(_run())
+
+
+def test_evidence_strict_length_caps_across_tight_and_standard_budgets() -> None:
+    """Strict len(out) <= max_chars invariant holds across prose, 2-col KV, and 4-col tables."""
+    kv_chunk = (
+        "| 需求类型 | 业务需求 |\n"
+        "| --- | --- |\n"
+        "| 非常长的业务字段说明标签名称 | "
+        + ("前置说明文本内容" * 30)
+        + "每日默认在15:00之前选择盘中口径，15:00之后选择盘后口径。"
+        + ("后置说明文本内容" * 30)
+        + " |"
+    )
+    four_col_chunk = (
+        "| 业务模块名称 | 触发条件描述 | 告警动作说明 | 责任团队 |\n"
+        "| --- | --- | --- | --- |\n"
+        "| 融资融券实时盯市监控模块 | "
+        + ("监控前置指标描述" * 20)
+        + "维持担保比例低于平仓线+15%时在15:00前触发橙色预警"
+        + ("监控后置指标描述" * 20)
+        + " | 自动推送短信与元信待办通知并记录审计日志 | 证券金融部风控组 |"
+    )
+    prose_chunk = ("前缀业务背景介绍" * 40) + "核心规则：15:00前选盘中口径。" + ("后缀归档说明" * 40)
+    query = "15:00 盘中口径 平仓线+15% 橙色预警"
+
+    for budget in (0, 2, 10, 20, 36, 50, 60, 70, 80, 100, 140, 200, 720):
+        for chunk in (kv_chunk, four_col_chunk, prose_chunk):
+            ev = extract_evidence_window(chunk, query=query, max_chars=budget)
+            sn = build_ui_snippet(chunk, query=query, max_chars=budget)
+            assert len(ev) <= budget, f"evidence exceeded {budget}: len={len(ev)}"
+            assert len(sn) <= budget, f"snippet exceeded {budget}: len={len(sn)}"
+
+
+def test_evidence_table_edge_cases_col0_multicol_pipes_and_mixed_prose() -> None:
+    """Verify col-0 long match, 4-col column integrity, escaped pipes, multi-table, and mixed prose."""
+    # 1. Column-0 ultra-long cell containing target rule must NOT be discarded by [:32]
+    col0_long = (
+        "| 详细规则描述 | 备注 |\n"
+        "| --- | --- |\n"
+        f"| {'前置字段介绍' * 40}每日15:00切换盘后口径{'后置说明' * 40} | 常规备注 |"
+    )
+    out_col0 = extract_evidence_window(col0_long, query="15:00 盘后口径", max_chars=220)
+    assert len(out_col0) <= 220
+    assert "15:00" in out_col0
+    assert "盘后口径" in out_col0
+
+    # 2. 4-column table row under tight budget must never emit a mismatched 2-col row under a 4-col header
+    four_col = (
+        "| 列一 | 列二 | 列三 | 列四 |\n"
+        "| --- | --- | --- | --- |\n"
+        f"| 值A | {'长正文' * 60}目标15:00盘中口径{'尾部' * 40} | 值C | 值D |"
+    )
+    out_4c = extract_evidence_window(four_col, query="15:00 盘中口径", max_chars=120)
+    assert len(out_4c) <= 120
+    assert "15:00" in out_4c
+    if "| 列一 | 列二 | 列三 | 列四 |" in out_4c:
+        data_line = out_4c.splitlines()[2]
+        assert len(_parse_markdown_row_cells(data_line)) == 4
+
+    # 3. Escaped pipe `\|` vs escaped backslash before pipe `\\|`
+    assert _parse_markdown_row_cells(r"| a\|b | c\\|d |") == [r"a\|b", r"c\\", "d"]
+    assert _parse_markdown_row_cells(r"key | val\|") == ["key", r"val\|"]
+
+    # 4. Mixed leading prose + small trailing table with zero lexical overlap keeps leading prose!
+    mixed = ("核心产品需求背景与业务目标说明文档正文段落。" * 30) + "\n\n| 版本 | 日期 |\n| --- | --- |\n| V1 | 2026 |"
+    out_mixed = extract_evidence_window(mixed, query="xyzqwerty", max_chars=200)
+    assert len(out_mixed) <= 200
+    assert "核心产品需求背景" in out_mixed
+
+    # 5. Multiple tables in one chunk picks the matching table
+    multi_tbl = (
+        "| 表一字段 | 说明 |\n| --- | --- |\n| 无关项 | 普通信息 |\n\n"
+        "| 表二参数 | 规则 |\n| --- | --- |\n| 口径切换 | 15:00之前盘中口径，之后盘后口径 |"
+    )
+    out_multi = extract_evidence_window(multi_tbl, query="15:00 盘中口径", max_chars=140)
+    assert len(out_multi) <= 140
+    assert "| 表二参数 | 规则 |" in out_multi
+    assert "15:00" in out_multi
+
+
+def test_evidence_prompt_budget_alignment_and_non_empty_citations_guard() -> None:
+    """build_prompt_kb_block enforces header-inclusive budget, [#1]..[#N] alignment, and never returns no_hit_msg."""
+    hits = [
+        ExplainKBHit(
+            chunk_id=f"chk_{i}",
+            doc_id="doc_1",
+            kb_id="kb_1",
+            doc_name="信用业务综合管理平台需求说明书V2.3.0.docx",
+            version="V2.3.0",
+            heading_path=f"功能需求描述 › 业务子模块{i}",
+            content=f"模块{i}正文内容：" + ("详细描述盯市规则与风控阈值配置说明。" * 45),
+            score=round(0.03 - i * 0.003, 6),
+        )
+        for i in range(1, 6)
+    ]
+    cites = build_citations(hits, query="风控阈值")
+
+    # Normal budget & tight budget both keep strict total length <= budget AND all [#1]..[#5] aligned
+    for budget in (1000, 2600):
+        kb_block = build_prompt_kb_block(
+            hits,
+            cites,
+            query="风控阈值",
+            kb_empty=False,
+            no_hit_msg=NO_KB_CONTENT_NO_HIT_MSG,
+            empty_msg=NO_KB_CONTENT_EMPTY_MSG,
+            total_budget_chars=budget,
+        )
+        assert len(kb_block) <= budget
+        for idx in range(1, 6):
+            assert f"[#{idx}]" in kb_block
+
+    # Non-empty citations with whitespace-only hit content MUST NOT contradict citations with no_hit_msg
+    blank_hit = ExplainKBHit(
+        chunk_id="chk_blank",
+        doc_id="doc_1",
+        kb_id="kb_1",
+        doc_name="空内容测试.md",
+        version="V1.0",
+        heading_path="章节",
+        content="   \n\t  ",
+        score=0.01,
+    )
+    blank_cites = build_citations([blank_hit], query="测试")
+    blank_block = build_prompt_kb_block(
+        [blank_hit],
+        blank_cites,
+        query="测试",
+        kb_empty=False,
+        no_hit_msg=NO_KB_CONTENT_NO_HIT_MSG,
+        empty_msg=NO_KB_CONTENT_EMPTY_MSG,
+        total_budget_chars=400,
+    )
+    assert "[#1]" in blank_block
+    assert NO_KB_CONTENT_NO_HIT_MSG not in blank_block
+
+
+def test_evidence_regex_pairing_stopwords_and_large_chunk_performance() -> None:
+    """Paired quotes, clean alnum tokens, and bounded O(M log M) bigram fallback on 15KB chunks."""
+    # 1. Paired quote extraction ignores English contraction & 1-char quoted strings
+    terms_q1 = dict(extract_query_terms('don\'t use "A" or "盘中口径" in kafka.'))
+    assert "盘中口径" in terms_q1
+    assert "kafka" in terms_q1
+    assert "kafka." not in terms_q1
+    assert "in" not in terms_q1
+    assert "or" not in terms_q1
+
+    terms_q2 = dict(extract_query_terms('选择"A"或者"盘后口径"并检查T+1规则'))
+    assert "盘后口径" in terms_q2
+    assert "t+1" in terms_q2
+
+    terms_q3 = dict(extract_query_terms("DON'T use '盘中口径' for 平仓线+15%"))
+    assert "盘中口径" in terms_q3
+    assert "平仓线" in terms_q3
+
+    # 1b. Numeric boundary guard prevents "15%" matching inside "115%" or "15" inside "15:00"
+    numeric_doc = (
+        "核心规则：维保比例高于平仓线且等于预警阈值时按规则提示。"
+        + ("无关过渡说明文档内容" * 30)
+        + "默认盘中平仓线为115%，每日15:00切换口径。"
+    )
+    out_num = extract_evidence_window(numeric_doc, query="平仓线+15% 预警阈值", max_chars=120)
+    assert "预警阈值" in out_num
+    assert "115%" not in out_num
+
+    # 2. 15KB chunk with 24 non-exact-matching CJK terms triggers bigram fallback without stalling event loop
+    large_chunk = ("信用业务综合管理平台日常清算估值与担保比例核对风控流程说明文档。" * 480)
+    assert len(large_chunk) > 14_000
+    tricky_query = " ".join(f"清算估值核对异常条目{i:02d}" for i in range(24))
+    t0 = time.perf_counter()
+    out = extract_evidence_window(large_chunk, query=tricky_query, max_chars=720)
+    elapsed_ms = (time.perf_counter() - t0) * 1000
+    assert 0 < len(out) <= 720
+    assert elapsed_ms < 250, f"extract_evidence_window took too long: {elapsed_ms:.1f}ms"
+
+
+def test_backward_compatible_snippet_and_message_builders() -> None:
+    """Legacy call signatures for make_snippet, build_citations, and _build_*_messages stay intact."""
+    raw = "A" * 200
+    assert len(make_snippet(raw)) == 163  # 160 + "..."
+    hit = ExplainKBHit(
+        chunk_id="chk_compat",
+        doc_id="doc_compat",
+        kb_id="kb_default",
+        doc_name="兼容测试.md",
+        version="V1.0",
+        heading_path="章节1",
+        content="普通测试内容",
+        score=0.5,
+    )
+    cites = build_citations([hit])
+    assert len(cites) == 1 and cites[0].snippet == "普通测试内容"
+
+    exp_msgs = _build_explain_messages(
+        raw_text="测试发言",
+        speaker_name="他人",
+        meeting_title="评审",
+        rolling_context="",
+        citations=cites,
+        kb_empty=False,
+        verbosity="standard",
+    )
+    assert "[#1] 兼容测试.md" in exp_msgs[1]["content"]
+
+    ask_msgs = _build_ask_messages(
+        question="测试提问",
+        selected_text=None,
+        segment_text=None,
+        meeting_title="评审",
+        rolling_context="",
+        citations=cites,
+        kb_empty=False,
+    )
+    assert "[#1] 兼容测试.md" in ask_msgs[1]["content"]
+
+
+def _make_q5_q6_acceptance_hits() -> list[ExplainKBHit]:
+    """Build realistic Top-5 hits mirroring real acceptance Q5/Q6 where #14 is Top-1 and #16 is #4."""
+    chunk_14 = (
+        "- 在融资融券盯市模块，实时抓取kafka双融盯市数据并展示。根据客户维持担保比例数值与当前生效平仓线比较，"
+        "当维保比例低于平仓线+10%时，需整行标红告警；当维保比例低于平仓线+20%时，需整行标黄预警。"
+        "用户可对触及平仓线的客户所在营业部负责人或业务人员发送元信消息，并可查看发送消息日志信息；\n"
+        "- 在风险客户平仓线管理模块，可修改默认盘中/盘后的平仓线及预警带、告警带。"
+    )
+    chunk_1 = (
+        "信用业务综合管理系统V2.3.0需求说明书\n\n"
+        "| 版本记录 | 编写部门：金融科技部 |\n| --- | --- |\n"
+        "| V2.3.0 | 新增融资融券盯市模块、平仓线管理模块、营业部人员信息管理模块、业务人员管理模块。 |"
+    )
+    chunk_17 = (
+        "| 需求类型 | （√）新增 |\n| --- | --- |\n"
+        "| 需求具体描述 | 默认平仓线管理 - 用户可对盘中平仓线（默认115%）、盘后平仓线（默认130%）、"
+        "预警带（默认20%）、告警带（10%）进行修改，点击“保存默认平仓线”可保存最新修改结果。 |"
+    )
+    chunk_16 = "\n".join(
+        [
+            "| 需求类型 | （√）新增   （）修改 |",
+            "| --- | --- |",
+            "| 用户场景 | 实时监控双融客户维保比例、总资产等数据，并可发送元信消息 |",
+            "| 业务规则 | 无 |",
+            "| 输入/前置条件 | 无 |",
+            (
+                "| 需求具体描述 | 双融盯市表实时展示 - 表格结构：客户编码、客户姓名、内部机构编码、内部机构名称、"
+                "总负债、维持担保比例、距离平仓线、生效平仓线、总资产 - 实时抓取kafka双融盯市数据并以维保比例升序排序展示，"
+                "比较维保比例和当前客户生效平仓线并判断出不同告警或预警情况： "
+                "【正常情况：维保比例应始终超过平仓线】 "
+                "【告警整行标红：维保比例 ≤ 平仓线 + 告警区间（默认10%）】 "
+                "【预警整行标黄：平仓线 + 告警区间（默认10%） ＜ 维保比例 ≤ 平仓线 + 预警区间（默认20%）】 "
+                "距离平仓线 = 维保比例 − 生效平仓线； - 用户可通过“客户姓名”、“客户编码”、“内部机构名称”、“内部机构编码”条件查询，"
+                "可切换“只看风险客户”筛选风险客户数据； - 点击“盯市数据导出”可导出盯市表内容； "
+                "- 多选客户点击“持仓明细导出”，可批量导出已选客户持仓明细内容，每个客户持仓明细存为多个sheet页； "
+                "- 用户可切换“盘中口径”和“盘后口径”，盘中口径对应盘中平仓线（默认115%），盘后口径对应盘后平仓线（默认130%）； "
+                "- 每日默认在15:00之前（包含15:00）选择“盘中口径”，15:00之后选择“盘后口径” "
+                "双融客户指标统计 页面展示5类统计数据： 盯市客户总数：盯市表内客户总数； "
+                "告警客户：处于告警带客户数，维保比例小于等于平仓线 + 告警带区间； "
+                "预警客户：处于预警带客户数，维保比例处于平仓线+告警带与平仓线+预警带之间； "
+                "整体维保比例：盯市客户总资产 ÷ 盯市客户总负债 融资融券负债合计：盯市客户负债之和 "
+                "盯市岗启用情况提示 - 若当前无启用盯市岗人员，在页面标红提示用户； "
+                "客户详情查询 - 选择行内某客户点击“详情”可以跳转客户详情信息页查看客户详情，"
+                "详情页面展示资金信息、持仓明细信息、负债明细信息（双融合约信息），其中持仓明细及合约信息可导出excel文件； "
+                "发送通知及日志查询 - 选择行内某客户点击“发送通知”，弹窗展示客户盯市信息，系统会根据客户所属营业部查出营业部负责人及营业部业务人员，"
+                "用户可编辑发送通知内容，可单选或多选负责人或业务人员发送通知，点击“确认发送”后，若发送成功行内将展示“发送成功”，"
+                "若失败则行内展示为“发送失败”，无论发送是否成功都可继续点击重新发送通知；"
+                "每半小时刷新一次已读状态，超过30天置为过期。 |"
+            ),
+            "| 输出/后置条件 | 实时监控双融客户维保比例、总资产等数据 |",
+        ]
+    )
+    chunk_10 = "- 新增融资融券盯市模块，支持实时监控双融客户维保比例并标黄标红告警。"
+    return [
+        ExplainKBHit(
+            chunk_id="chk_14",
+            doc_id="doc_v230",
+            kb_id="kb_v230",
+            doc_name="new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+            version="V2.3.0",
+            heading_path="四、功能需求概述 › 业务规则",
+            content=chunk_14,
+            score=0.032258,
+        ),
+        ExplainKBHit(
+            chunk_id="chk_1",
+            doc_id="doc_v230",
+            kb_id="kb_v230",
+            doc_name="new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+            version="V2.3.0",
+            heading_path="",
+            content=chunk_1,
+            score=0.031746,
+        ),
+        ExplainKBHit(
+            chunk_id="chk_17",
+            doc_id="doc_v230",
+            kb_id="kb_v230",
+            doc_name="new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+            version="V2.3.0",
+            heading_path="功能需求描述 › 融资融券平仓线管理模块",
+            content=chunk_17,
+            score=0.031545,
+        ),
+        ExplainKBHit(
+            chunk_id="chk_16",
+            doc_id="doc_v230",
+            kb_id="kb_v230",
+            doc_name="new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+            version="V2.3.0",
+            heading_path="功能需求描述 › 融资融券盯市模块",
+            content=chunk_16,
+            score=0.031099,
+        ),
+        ExplainKBHit(
+            chunk_id="chk_10",
+            doc_id="doc_v230",
+            kb_id="kb_v230",
+            doc_name="new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+            version="V2.3.0",
+            heading_path="四、功能需求概述 › 功能简述及功能目的",
+            content=chunk_10,
+            score=0.030536,
+        ),
+    ]
+
+
+def test_ask_rag_q5_boundary_surplus_budget_symbol_anchoring_and_zero_temp() -> None:
+    """Q5 regression: #4 detailed rule table reuses surplus budget to expose full interval formulas + temp=0.0."""
+    hits = _make_q5_q6_acceptance_hits()
+    question = "客户维保比例正好等于“平仓线+15%”时，应该是什么状态？"
+    stub_llm = _EvidenceCapturingLLMProvider(
+        required_terms=(
+            "【告警整行标红：维保比例 ≤ 平仓线 + 告警区间（默认10%）】",
+            "【预警整行标黄：平仓线 + 告警区间（默认10%） ＜ 维保比例 ≤ 平仓线 + 预警区间（默认20%）】",
+        ),
+        grounded_reply="处于预警区，整行标黄预警 [#4]。",
+    )
+
+    async def _run() -> None:
+        res = await stream_generate_ask_answer(
+            question=question,
+            selected_text=None,
+            segment_text=None,
+            meeting_title="信用业务V2.3评审",
+            prior_segments=[],
+            kb_result=ExplainKBSearchResult(hits=hits, kb_empty=False),
+            llm_provider=stub_llm,
+        )
+        assert stub_llm.captured_temperatures == [0.0]
+        sys_prompt = stub_llm.captured_messages[0][0]["content"]
+        kb_section = _extract_kb_section_from_user_prompt(
+            stub_llm.captured_messages[0][1]["content"]
+        )
+        assert len(kb_section) <= 2700
+        for idx in range(1, 6):
+            assert f"[#{idx}]" in kb_section
+        assert "【告警整行标红：维保比例 ≤ 平仓线 + 告警区间（默认10%）】" in kb_section
+        assert (
+            "【预警整行标黄：平仓线 + 告警区间（默认10%） ＜ 维保比例 ≤ 平仓线 + 预警区间（默认20%）】"
+            in kb_section
+        )
+        assert "数值与区间边界核对" in sys_prompt
+        assert "标黄预警" in res.answer_md
+
+    asyncio.run(_run())
+
+
+def test_ask_rag_q6_conflict_disclosure_prompt_and_both_conflicting_rules_preserved() -> None:
+    """Q6 regression: both conflicting boundary rules (< vs ≤) reach LLM + strict conflict-disclosure rule."""
+    hits = _make_q5_q6_acceptance_hits()
+    question = "客户维保比例正好等于“平仓线+10%”时，按文档应该标红还是标黄？"
+    stub_llm = _EvidenceCapturingLLMProvider(
+        required_terms=(
+            "低于平仓线+10%",
+            "维保比例 ≤ 平仓线 + 告警区间（默认10%）",
+            "平仓线 + 告警区间（默认10%） ＜ 维保比例 ≤ 平仓线 + 预警区间（默认20%）",
+        ),
+        grounded_reply="文档口径存在冲突，需人工确认：[#1]写低于平仓线+10%，[#4]写≤平仓线+10%。",
+    )
+
+    async def _run() -> None:
+        res = await stream_generate_ask_answer(
+            question=question,
+            selected_text=None,
+            segment_text=None,
+            meeting_title="信用业务V2.3评审",
+            prior_segments=[],
+            kb_result=ExplainKBSearchResult(hits=hits, kb_empty=False),
+            llm_provider=stub_llm,
+        )
+        assert stub_llm.captured_temperatures == [0.0]
+        sys_prompt = stub_llm.captured_messages[0][0]["content"]
+        kb_section = _extract_kb_section_from_user_prompt(
+            stub_llm.captured_messages[0][1]["content"]
+        )
+        assert len(kb_section) <= 2700
+        assert "低于平仓线+10%" in kb_section
+        assert "维保比例 ≤ 平仓线 + 告警区间（默认10%）" in kb_section
+        assert "平仓线 + 告警区间（默认10%） ＜ 维保比例 ≤ 平仓线 + 预警区间（默认20%）" in kb_section
+        assert "反幻觉铁律" in sys_prompt
+        assert "文档口径存在冲突，需人工确认" in sys_prompt
+        assert "严禁自行消解" in sys_prompt
+        assert "文档口径存在冲突，需人工确认" in res.answer_md
+
+    asyncio.run(_run())
+
+
+def test_evidence_tail_surplus_budget_does_not_expand_unrelated_zero_match_noise_hit() -> None:
+    """Noise tail hits (zero match, single generic word, or HTML/arrow markup) stay capped at tail_max_chars."""
+    hits = _make_q5_q6_acceptance_hits()
+
+    # 1. Single generic query word ("文档") under full Q6 query MUST NOT expand noise chunk past 160 chars
+    hits_generic = list(hits)
+    hits_generic[3] = ExplainKBHit(
+        chunk_id="chk_noise_generic_doc",
+        doc_id="doc_v230",
+        kb_id="kb_v230",
+        doc_name="无关归档附录.docx",
+        version="V2.3.0",
+        heading_path="附录 › 签字审批",
+        content="审核人签名与行政盖章归档留存流程说明文档。" * 40,
+        score=0.01,
+    )
+    q6_full = "客户维保比例正好等于“平仓线+10%”时，按文档应该标红还是标黄？"
+    cites_gen = build_citations(hits_generic, query=q6_full)
+    kb_gen = build_prompt_kb_block(
+        hits_generic,
+        cites_gen,
+        query=q6_full,
+        kb_empty=False,
+        no_hit_msg=NO_KB_CONTENT_NO_HIT_MSG,
+        empty_msg=NO_KB_CONTENT_EMPTY_MSG,
+        top_rich_count=3,
+        rich_max_chars=720,
+        tail_max_chars=160,
+        total_budget_chars=2700,
+    )
+    line_4_gen = next(line for line in kb_gen.splitlines() if line.startswith("[#4]"))
+    assert len(line_4_gen.split(": ", 1)[1]) <= 160
+
+    # 2. HTML `<br>`, Markdown arrows `->`, and blockquotes `> ` under range query MUST NOT expand noise chunk
+    hits_markup = list(hits)
+    hits_markup[3] = ExplainKBHit(
+        chunk_id="chk_noise_markup",
+        doc_id="doc_v230",
+        kb_id="kb_v230",
+        doc_name="审批流转附录.docx",
+        version="V2.3.0",
+        heading_path="附录 › 流转图",
+        content="草稿 -> 初审 -> 复核 -> 归档<br/>审批记录归档留存<br>" * 25,
+        score=0.01,
+    )
+    range_q = "维保比例高于平仓线+10%且低于平仓线+20%时触发什么状态？"
+    cites_mk = build_citations(hits_markup, query=range_q)
+    kb_mk = build_prompt_kb_block(
+        hits_markup,
+        cites_mk,
+        query=range_q,
+        kb_empty=False,
+        no_hit_msg=NO_KB_CONTENT_NO_HIT_MSG,
+        empty_msg=NO_KB_CONTENT_EMPTY_MSG,
+        top_rich_count=3,
+        rich_max_chars=720,
+        tail_max_chars=160,
+        total_budget_chars=2700,
+    )
+    line_4_mk = next(line for line in kb_mk.splitlines() if line.startswith("[#4]"))
+    assert len(line_4_mk.split(": ", 1)[1]) <= 160
+
+
+def test_evidence_unquoted_compound_stems_negated_cues_and_boundary_guards() -> None:
+    """Verify unquoted Q5/long query, negated comparison cues, and strict ASCII/numeric/markup boundaries."""
+    # 1. Unquoted compound stem extracts clean '平仓线' (not greedy '例正好等于平仓线') and preserves Q5 formulas
+    unquoted_q5 = "客户维保比例正好等于平仓线+15%时，应该是什么状态？"
+    terms_uq = dict(extract_query_terms(unquoted_q5))
+    assert "平仓线" in terms_uq
+    assert "例正好等于平仓线" not in terms_uq
+    assert "≤" in terms_uq
+
+    hits = _make_q5_q6_acceptance_hits()
+    cites_uq = build_citations(hits, query=unquoted_q5)
+    kb_uq = build_prompt_kb_block(
+        hits,
+        cites_uq,
+        query=unquoted_q5,
+        kb_empty=False,
+        no_hit_msg=NO_KB_CONTENT_NO_HIT_MSG,
+        empty_msg=NO_KB_CONTENT_EMPTY_MSG,
+        top_rich_count=3,
+        rich_max_chars=720,
+        tail_max_chars=160,
+        tail_surplus_max_chars=480,
+        total_budget_chars=2700,
+    )
+    assert "【告警整行标红：维保比例 ≤ 平仓线 + 告警区间（默认10%）】" in kb_uq
+    assert (
+        "【预警整行标黄：平仓线 + 告警区间（默认10%） ＜ 维保比例 ≤ 平仓线 + 预警区间（默认20%）】"
+        in kb_uq
+    )
+
+    # 2. Long (~60-char) query does not evict `≤` alias via max_terms=24
+    long_q5 = (
+        "在融资融券实时盯市风险监控场景中，当普通个人客户的当前维持担保比例正好等于平仓线+15%时，"
+        "系统列表行应当展示何种预警或告警颜色状态？"
+    )
+    terms_long = dict(extract_query_terms(long_q5))
+    assert "≤" in terms_long
+    assert "平仓线" in terms_long
+
+    # 3. Negated comparison cues do not emit opposite strict inequalities
+    terms_neg_ge = dict(extract_query_terms("维持担保比例不低于平仓线+10%"))
+    assert "≥" in terms_neg_ge
+    assert "<" not in terms_neg_ge
+    assert "＜" not in terms_neg_ge
+
+    terms_neg_le = dict(extract_query_terms("响应时间不超过3秒"))
+    assert "≤" in terms_neg_le
+    assert ">" not in terms_neg_le
+    assert "＞" not in terms_neg_le
+
+    # 4. Direct edge-case checks on _has_valid_ascii_or_digit_boundary
+    assert _has_valid_ascii_or_digit_boundary("abc", 0, 0, "") is False
+    assert _has_valid_ascii_or_digit_boundary("3.15%", 2, 5, "15%") is False
+    assert _has_valid_ascii_or_digit_boundary("a15b", 1, 3, "15") is False
+    assert _has_valid_ascii_or_digit_boundary("a15%", 1, 4, "15%") is False
+    assert _has_valid_ascii_or_digit_boundary("t+1a", 0, 3, "t+1") is False
+    assert _has_valid_ascii_or_digit_boundary("v2.3.0", 0, 4, "v2.3") is False
+    assert _has_valid_ascii_or_digit_boundary("limit is 15.", 9, 11, "15") is True
+    assert _has_valid_ascii_or_digit_boundary("在15:00之前", 1, 6, "15:00") is True
+    assert _has_valid_ascii_or_digit_boundary("在15:00之前", 1, 3, "15") is False
+    assert _has_valid_ascii_or_digit_boundary("<br>", 0, 1, "<") is False
+    assert _has_valid_ascii_or_digit_boundary("<br>", 3, 4, ">") is False
+    assert _has_valid_ascii_or_digit_boundary("a -> b", 3, 4, ">") is False
+    assert _has_valid_ascii_or_digit_boundary("> quote", 0, 1, ">") is False
+    assert _has_valid_ascii_or_digit_boundary("a < b", 2, 3, "<") is True
+    assert _has_valid_ascii_or_digit_boundary("a > b", 2, 3, ">") is True
