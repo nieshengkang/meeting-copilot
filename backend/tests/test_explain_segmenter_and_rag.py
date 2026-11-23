@@ -16,6 +16,7 @@ from app.core.errors import AppError, ErrorCode
 from app.core.secrets import InMemorySecretStore
 from app.domain.explain.asker import _build_ask_messages, stream_generate_ask_answer
 from app.domain.explain.evidence import (
+    _has_valid_ascii_or_digit_boundary,
     _parse_markdown_row_cells,
     build_prompt_kb_block,
     build_ui_snippet,
@@ -1606,11 +1607,13 @@ def test_ask_rag_q6_conflict_disclosure_prompt_and_both_conflicting_rules_preser
 
 
 def test_evidence_tail_surplus_budget_does_not_expand_unrelated_zero_match_noise_hit() -> None:
-    """Zero-overlap tail hit (#4/#5) stays capped at tail_max_chars even when surplus budget exists."""
+    """Noise tail hits (zero match, single generic word, or HTML/arrow markup) stay capped at tail_max_chars."""
     hits = _make_q5_q6_acceptance_hits()
-    # Replace #4 with an unrelated long noise chunk (zero lexical overlap with query)
-    hits[3] = ExplainKBHit(
-        chunk_id="chk_noise_unrelated",
+
+    # 1. Single generic query word ("文档") under full Q6 query MUST NOT expand noise chunk past 160 chars
+    hits_generic = list(hits)
+    hits_generic[3] = ExplainKBHit(
+        chunk_id="chk_noise_generic_doc",
         doc_id="doc_v230",
         kb_id="kb_v230",
         doc_name="无关归档附录.docx",
@@ -1619,11 +1622,12 @@ def test_evidence_tail_surplus_budget_does_not_expand_unrelated_zero_match_noise
         content="审核人签名与行政盖章归档留存流程说明文档。" * 40,
         score=0.01,
     )
-    cites = build_citations(hits, query="平仓线+15% 维保比例")
-    kb_block = build_prompt_kb_block(
-        hits,
-        cites,
-        query="平仓线+15% 维保比例",
+    q6_full = "客户维保比例正好等于“平仓线+10%”时，按文档应该标红还是标黄？"
+    cites_gen = build_citations(hits_generic, query=q6_full)
+    kb_gen = build_prompt_kb_block(
+        hits_generic,
+        cites_gen,
+        query=q6_full,
         kb_empty=False,
         no_hit_msg=NO_KB_CONTENT_NO_HIT_MSG,
         empty_msg=NO_KB_CONTENT_EMPTY_MSG,
@@ -1632,7 +1636,102 @@ def test_evidence_tail_surplus_budget_does_not_expand_unrelated_zero_match_noise
         tail_max_chars=160,
         total_budget_chars=2700,
     )
-    # Extract [#4] line body and verify it stays bounded within tail_max_chars (160)
-    line_4 = next(line for line in kb_block.splitlines() if line.startswith("[#4]"))
-    body_4 = line_4.split(": ", 1)[1]
-    assert len(body_4) <= 160
+    line_4_gen = next(line for line in kb_gen.splitlines() if line.startswith("[#4]"))
+    assert len(line_4_gen.split(": ", 1)[1]) <= 160
+
+    # 2. HTML `<br>`, Markdown arrows `->`, and blockquotes `> ` under range query MUST NOT expand noise chunk
+    hits_markup = list(hits)
+    hits_markup[3] = ExplainKBHit(
+        chunk_id="chk_noise_markup",
+        doc_id="doc_v230",
+        kb_id="kb_v230",
+        doc_name="审批流转附录.docx",
+        version="V2.3.0",
+        heading_path="附录 › 流转图",
+        content="草稿 -> 初审 -> 复核 -> 归档<br/>审批记录归档留存<br>" * 25,
+        score=0.01,
+    )
+    range_q = "维保比例高于平仓线+10%且低于平仓线+20%时触发什么状态？"
+    cites_mk = build_citations(hits_markup, query=range_q)
+    kb_mk = build_prompt_kb_block(
+        hits_markup,
+        cites_mk,
+        query=range_q,
+        kb_empty=False,
+        no_hit_msg=NO_KB_CONTENT_NO_HIT_MSG,
+        empty_msg=NO_KB_CONTENT_EMPTY_MSG,
+        top_rich_count=3,
+        rich_max_chars=720,
+        tail_max_chars=160,
+        total_budget_chars=2700,
+    )
+    line_4_mk = next(line for line in kb_mk.splitlines() if line.startswith("[#4]"))
+    assert len(line_4_mk.split(": ", 1)[1]) <= 160
+
+
+def test_evidence_unquoted_compound_stems_negated_cues_and_boundary_guards() -> None:
+    """Verify unquoted Q5/long query, negated comparison cues, and strict ASCII/numeric/markup boundaries."""
+    # 1. Unquoted compound stem extracts clean '平仓线' (not greedy '例正好等于平仓线') and preserves Q5 formulas
+    unquoted_q5 = "客户维保比例正好等于平仓线+15%时，应该是什么状态？"
+    terms_uq = dict(extract_query_terms(unquoted_q5))
+    assert "平仓线" in terms_uq
+    assert "例正好等于平仓线" not in terms_uq
+    assert "≤" in terms_uq
+
+    hits = _make_q5_q6_acceptance_hits()
+    cites_uq = build_citations(hits, query=unquoted_q5)
+    kb_uq = build_prompt_kb_block(
+        hits,
+        cites_uq,
+        query=unquoted_q5,
+        kb_empty=False,
+        no_hit_msg=NO_KB_CONTENT_NO_HIT_MSG,
+        empty_msg=NO_KB_CONTENT_EMPTY_MSG,
+        top_rich_count=3,
+        rich_max_chars=720,
+        tail_max_chars=160,
+        tail_surplus_max_chars=480,
+        total_budget_chars=2700,
+    )
+    assert "【告警整行标红：维保比例 ≤ 平仓线 + 告警区间（默认10%）】" in kb_uq
+    assert (
+        "【预警整行标黄：平仓线 + 告警区间（默认10%） ＜ 维保比例 ≤ 平仓线 + 预警区间（默认20%）】"
+        in kb_uq
+    )
+
+    # 2. Long (~60-char) query does not evict `≤` alias via max_terms=24
+    long_q5 = (
+        "在融资融券实时盯市风险监控场景中，当普通个人客户的当前维持担保比例正好等于平仓线+15%时，"
+        "系统列表行应当展示何种预警或告警颜色状态？"
+    )
+    terms_long = dict(extract_query_terms(long_q5))
+    assert "≤" in terms_long
+    assert "平仓线" in terms_long
+
+    # 3. Negated comparison cues do not emit opposite strict inequalities
+    terms_neg_ge = dict(extract_query_terms("维持担保比例不低于平仓线+10%"))
+    assert "≥" in terms_neg_ge
+    assert "<" not in terms_neg_ge
+    assert "＜" not in terms_neg_ge
+
+    terms_neg_le = dict(extract_query_terms("响应时间不超过3秒"))
+    assert "≤" in terms_neg_le
+    assert ">" not in terms_neg_le
+    assert "＞" not in terms_neg_le
+
+    # 4. Direct edge-case checks on _has_valid_ascii_or_digit_boundary
+    assert _has_valid_ascii_or_digit_boundary("abc", 0, 0, "") is False
+    assert _has_valid_ascii_or_digit_boundary("3.15%", 2, 5, "15%") is False
+    assert _has_valid_ascii_or_digit_boundary("a15b", 1, 3, "15") is False
+    assert _has_valid_ascii_or_digit_boundary("a15%", 1, 4, "15%") is False
+    assert _has_valid_ascii_or_digit_boundary("t+1a", 0, 3, "t+1") is False
+    assert _has_valid_ascii_or_digit_boundary("v2.3.0", 0, 4, "v2.3") is False
+    assert _has_valid_ascii_or_digit_boundary("limit is 15.", 9, 11, "15") is True
+    assert _has_valid_ascii_or_digit_boundary("在15:00之前", 1, 6, "15:00") is True
+    assert _has_valid_ascii_or_digit_boundary("在15:00之前", 1, 3, "15") is False
+    assert _has_valid_ascii_or_digit_boundary("<br>", 0, 1, "<") is False
+    assert _has_valid_ascii_or_digit_boundary("<br>", 3, 4, ">") is False
+    assert _has_valid_ascii_or_digit_boundary("a -> b", 3, 4, ">") is False
+    assert _has_valid_ascii_or_digit_boundary("> quote", 0, 1, ">") is False
+    assert _has_valid_ascii_or_digit_boundary("a < b", 2, 3, "<") is True
+    assert _has_valid_ascii_or_digit_boundary("a > b", 2, 3, ">") is True
