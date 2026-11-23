@@ -1,0 +1,278 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SettingsPage } from '../src/pages/SettingsPage';
+import { LocalCoreApiClient } from '../src/services/apiClient';
+import { useConnectionStore } from '../src/stores/connectionStore';
+import { useSettingsStore } from '../src/stores/settingsStore';
+import { useThemeStore } from '../src/stores/themeStore';
+import type { CopilotBridgeApi, SecretUpdatePayload } from '../src/types/bridge';
+import { DEFAULT_APP_SETTINGS, type AppSettings } from '../src/types/contract';
+
+describe('M6-UI-002 Phase 2 — Master-Detail Settings Center & Alibaba DashScope One-Stop Provider Hub', () => {
+  const originalBridge = window.copilotBridge;
+
+  beforeEach(() => {
+    localStorage.clear();
+    document.documentElement.classList.remove('dark');
+    useThemeStore.getState().reset();
+    useSettingsStore.getState().reset();
+    useConnectionStore.setState({
+      bridgeAvailable: false,
+      connection: null,
+      appStatus: null,
+      wsState: 'disconnected',
+      apiClient: null,
+      wsClient: null,
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    window.copilotBridge = originalBridge;
+  });
+
+  it('navigates all 5 Master-Detail categories, keeps DPAPI/safeStorage jargon out of normal tabs, and wires Appearance theme/sidebar controls', () => {
+    render(<SettingsPage />);
+
+    // Default tab is 'providers' in Provider Hub mode (zero safeStorage/DPAPI jargon!)
+    expect(screen.getByTestId('settings-panel-providers')).toBeInTheDocument();
+    expect(screen.getByTestId('provider-hub-dashscope')).toBeInTheDocument();
+    expect(screen.queryByText(/DPAPI/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/safeStorage/)).not.toBeInTheDocument();
+
+    // Switch to 'audio'
+    fireEvent.click(screen.getByTestId('settings-nav-audio'));
+    expect(screen.getByTestId('settings-panel-audio')).toBeInTheDocument();
+
+    // Switch to 'explain'
+    fireEvent.click(screen.getByTestId('settings-nav-explain'));
+    expect(screen.getByTestId('settings-panel-explain')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('settings-verbosity-concise'));
+    expect(useSettingsStore.getState().settings.explain.verbosity).toBe('concise');
+
+    // Switch to 'appearance' -> switch theme to dark & collapse sidebar + verify shortcuts table
+    fireEvent.click(screen.getByTestId('settings-nav-appearance'));
+    const appearancePanel = screen.getByTestId('settings-panel-appearance');
+    expect(appearancePanel).toBeInTheDocument();
+    expect(appearancePanel).toHaveTextContent('Ctrl');
+    expect(appearancePanel).toHaveTextContent('Shift');
+
+    fireEvent.click(screen.getByTestId('settings-theme-dark'));
+    expect(useThemeStore.getState().theme).toBe('dark');
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+
+    fireEvent.click(screen.getByTestId('settings-sidebar-collapse-switch'));
+    expect(useThemeStore.getState().sidebarCollapsed).toBe(true);
+
+    // Switch to 'diagnostics' -> technical DPAPI/safeStorage details live cleanly here
+    fireEvent.click(screen.getByTestId('settings-nav-diagnostics'));
+    const diagPanel = screen.getByTestId('settings-panel-diagnostics');
+    expect(diagPanel).toBeInTheDocument();
+    expect(diagPanel).toHaveTextContent('safeStorage');
+    expect(diagPanel).toHaveTextContent('DPAPI');
+  });
+
+  it('saves all 3 DashScope secrets in ONE bridge.saveSecrets call, updates settings, and runs 3 connectivity checks in parallel', async () => {
+    let persistedSettings: AppSettings = structuredClone(DEFAULT_APP_SETTINGS);
+    const testedTargets: string[] = [];
+
+    const apiClient = new LocalCoreApiClient({
+      baseUrl: 'http://127.0.0.1:54321',
+      token: 't'.repeat(64),
+    });
+
+    vi.spyOn(apiClient, 'getSettings').mockImplementation(async () =>
+      structuredClone(persistedSettings),
+    );
+    vi.spyOn(apiClient, 'getAudioDevices').mockResolvedValue({
+      backend: 'mock',
+      is_mock: true,
+      outputs: [],
+      inputs: [],
+    });
+    const updateSettingsSpy = vi
+      .spyOn(apiClient, 'updateSettings')
+      .mockImplementation(async (next) => {
+        persistedSettings = {
+          ...structuredClone(next),
+          asr: { ...next.asr, has_credentials: true },
+          embedding: { ...next.embedding, has_api_key: true },
+          llm: {
+            ...next.llm,
+            profiles: next.llm.profiles.map((p) =>
+              p.provider === 'qwen' ? { ...p, has_api_key: true } : p,
+            ),
+          },
+        };
+        return structuredClone(persistedSettings);
+      });
+    const testConnectivitySpy = vi
+      .spyOn(apiClient, 'testConnectivity')
+      .mockImplementation(async (req) => {
+        testedTargets.push(req.target);
+        return {
+          target: req.target,
+          provider: req.target === 'asr' ? 'dashscope' : 'qwen',
+          ok: true,
+          latency_ms: 35,
+          message: `OK ${req.target}`,
+          is_mock: false,
+        };
+      });
+
+    const saveSecretsSpy = vi.fn(async (_patch: SecretUpdatePayload) => ({
+      saved: true,
+      synced: true,
+      asr_configured: true,
+      llm_key_count: 1,
+      embedding_configured: true,
+    }));
+
+    const mockBridge: CopilotBridgeApi = {
+      getBackendConnection: vi.fn(),
+      getAppStatus: vi.fn(),
+      getSecretStatus: vi.fn(async () => ({
+        encryptionAvailable: true,
+        asrConfigured: true,
+        llmKeyProfileIds: ['qwen-1'],
+        embeddingConfigured: true,
+      })),
+      saveSecrets: saveSecretsSpy,
+      clearSecret: vi.fn(),
+      restartBackend: vi.fn(),
+      onBackendStatusChange: vi.fn(() => () => undefined),
+    };
+
+    window.copilotBridge = mockBridge;
+    useConnectionStore.setState({ apiClient, bridgeAvailable: true });
+
+    render(<SettingsPage />);
+    await waitFor(() => expect(apiClient.getSettings).toHaveBeenCalled());
+
+    // Enter ONE Alibaba DashScope API Key and pick models
+    fireEvent.change(screen.getByTestId('hub-dashscope-key-input'), {
+      target: { value: 'sk-aliyun-unified-key-999' },
+    });
+    fireEvent.change(screen.getByTestId('hub-dashscope-asr-model'), {
+      target: { value: 'paraformer-realtime-v2' },
+    });
+    fireEvent.change(screen.getByTestId('hub-dashscope-llm-model'), {
+      target: { value: 'qwen-max' },
+    });
+    fireEvent.change(screen.getByTestId('hub-dashscope-embed-model'), {
+      target: { value: 'text-embedding-v4' },
+    });
+
+    // Click "保存并一键测通三路服务"
+    fireEvent.click(screen.getByTestId('hub-dashscope-apply-btn'));
+
+    // 1. Exactly ONE saveSecrets call carrying ASR sentinel + Qwen LLM profile + Embedding key
+    await waitFor(() => {
+      expect(saveSecretsSpy).toHaveBeenCalledTimes(1);
+    });
+    const secretPatch = saveSecretsSpy.mock.calls[0][0];
+    expect(secretPatch.asr).toEqual({
+      secret_id: '__dashscope_api_key__',
+      secret_key: 'sk-aliyun-unified-key-999',
+    });
+    expect(Object.values(secretPatch.llm_keys ?? {})).toEqual(['sk-aliyun-unified-key-999']);
+    expect(secretPatch.embedding_api_key).toBe('sk-aliyun-unified-key-999');
+
+    // 2. Non-sensitive settings saved with DashScope ASR + Qwen Primary LLM + Qwen Embedding
+    await waitFor(() => {
+      expect(updateSettingsSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(persistedSettings.asr.provider).toBe('dashscope');
+    expect(persistedSettings.asr.engine).toBe('paraformer-realtime-v2');
+    expect(persistedSettings.embedding.provider).toBe('qwen');
+    expect(persistedSettings.embedding.model).toBe('text-embedding-v4');
+    const primaryLlm = persistedSettings.llm.profiles.find(
+      (p) => p.id === persistedSettings.llm.primary_profile_id,
+    );
+    expect(primaryLlm?.provider).toBe('qwen');
+    expect(primaryLlm?.model).toBe('qwen-max');
+
+    // 3. All 3 connectivity tests ran in parallel & updated per-service status pills
+    await waitFor(() => {
+      expect(testConnectivitySpy).toHaveBeenCalledTimes(3);
+    });
+    expect(new Set(testedTargets)).toEqual(new Set(['asr', 'llm', 'embedding']));
+    expect(screen.getByTestId('hub-service-status-asr')).toHaveTextContent('已连通 35ms');
+    expect(screen.getByTestId('hub-service-status-llm')).toHaveTextContent('已连通 35ms');
+    expect(screen.getByTestId('hub-service-status-embedding')).toHaveTextContent('已连通 35ms');
+
+    // 4. Secret key was NEVER written to localStorage and draft input was cleared
+    expect(localStorage.length).toBe(0);
+    expect((screen.getByTestId('hub-dashscope-key-input') as HTMLInputElement).value).toBe('');
+  });
+
+  it('toggles between Provider Hub and Advanced Mix-and-Match mode and supports clearing all secrets in Diagnostics tab', async () => {
+    const clearSecretSpy = vi.fn(async () => ({
+      saved: true,
+      synced: true,
+      asr_configured: false,
+      llm_key_count: 0,
+      embedding_configured: false,
+    }));
+    const restartBackendSpy = vi.fn(async () => undefined);
+
+    window.copilotBridge = {
+      getBackendConnection: vi.fn(),
+      getAppStatus: vi.fn(),
+      getSecretStatus: vi.fn(async () => ({
+        encryptionAvailable: true,
+        asrConfigured: true,
+        llmKeyProfileIds: ['default-mock'],
+        embeddingConfigured: true,
+      })),
+      saveSecrets: vi.fn(),
+      clearSecret: clearSecretSpy,
+      restartBackend: vi.fn(),
+      onBackendStatusChange: vi.fn(() => () => undefined),
+    };
+
+    useConnectionStore.setState({
+      bridgeAvailable: true,
+      restartBackend: restartBackendSpy,
+    });
+    useSettingsStore.setState({
+      secretStatus: {
+        encryptionAvailable: true,
+        asrConfigured: true,
+        llmKeyProfileIds: ['default-mock'],
+        embeddingConfigured: true,
+      },
+    });
+
+    render(<SettingsPage />);
+
+    // Toggle to Advanced mode and back to Hub mode
+    expect(screen.getByTestId('provider-hub-view')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('settings-advanced-mode-toggle'));
+    expect(screen.getByTestId('provider-advanced-view')).toBeInTheDocument();
+    expect(screen.getByLabelText('ASR 服务商')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('settings-advanced-mode-toggle'));
+    expect(screen.getByTestId('provider-hub-view')).toBeInTheDocument();
+
+    // Diagnostics tab: clear all secrets (with confirmation) & restart backend
+    fireEvent.click(screen.getByTestId('settings-nav-diagnostics'));
+    fireEvent.click(screen.getByTestId('clear-all-secrets-btn'));
+    fireEvent.click(screen.getByTestId('confirm-clear-all-secrets-btn'));
+
+    await waitFor(() => {
+      expect(clearSecretSpy).toHaveBeenCalledWith({ scope: 'asr' });
+      expect(clearSecretSpy).toHaveBeenCalledWith({ scope: 'embedding' });
+      expect(clearSecretSpy).toHaveBeenCalledWith({
+        scope: 'llm',
+        profileId: 'default-mock',
+      });
+    });
+
+    fireEvent.click(screen.getByTestId('settings-restart-backend-btn'));
+    await waitFor(() => {
+      expect(restartBackendSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+});

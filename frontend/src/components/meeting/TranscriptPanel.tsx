@@ -1,5 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
-import { ArrowDown, Check, Edit2, Loader2, Radio, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
+import {
+  ArrowDown,
+  Check,
+  Edit2,
+  Loader2,
+  Maximize2,
+  Minimize2,
+  Radio,
+  WifiOff,
+  X,
+} from 'lucide-react';
 import { formatDurationMs } from '../../stores/meetingStore';
 import type {
   AsrChannelStatus,
@@ -8,6 +18,15 @@ import type {
   MeetingUtterance,
   WsTranscriptPartialPayload,
 } from '../../types/contract';
+import {
+  Badge,
+  Button,
+  EmptyState,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+  cn,
+} from '../ui';
 import { HighlightedTermText } from './HighlightedTermText';
 
 export interface TranscriptPanelProps {
@@ -19,25 +38,32 @@ export interface TranscriptPanelProps {
   canRenameSpeaker: boolean;
   onRenameSpeaker: (speakerId: string, newName: string) => Promise<void>;
   activeTerms?: readonly KbTermItem[];
+  scrollContainerRef?: MutableRefObject<HTMLDivElement | null>;
+  isFullscreen?: boolean;
+  onEnterFullscreen?: () => void;
+  onExitFullscreen?: () => void;
+  wsDisconnected?: boolean;
 }
 
 const SCROLL_BOTTOM_THRESHOLD_PX = 40;
 
 function fallbackSpeakerColor(channel: AudioChannel): string {
-  return channel === 'mic' ? '#059669' : '#2563eb';
+  return channel === 'mic' ? '#00B365' : '#3370FF';
 }
 
-function asrBadgeStyle(status: AsrChannelStatus): string {
+function asrBadgeVariant(
+  status: AsrChannelStatus,
+): 'success' | 'warning' | 'danger' | 'default' {
   if (status === 'connected') {
-    return 'border-emerald-200 bg-emerald-50 text-emerald-700';
+    return 'success';
   }
   if (status === 'reconnecting' || status === 'connecting') {
-    return 'border-amber-200 bg-amber-50 text-amber-700';
+    return 'warning';
   }
   if (status === 'error') {
-    return 'border-rose-200 bg-rose-50 text-rose-700';
+    return 'danger';
   }
-  return 'border-slate-200 bg-slate-100 text-slate-500';
+  return 'default';
 }
 
 export function TranscriptPanel({
@@ -49,8 +75,13 @@ export function TranscriptPanel({
   canRenameSpeaker,
   onRenameSpeaker,
   activeTerms = [],
+  scrollContainerRef,
+  isFullscreen = false,
+  onEnterFullscreen,
+  onExitFullscreen,
+  wsDisconnected = false,
 }: TranscriptPanelProps) {
-  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const internalScrollRef = useRef<HTMLDivElement | null>(null);
   const [isUserScrolledUp, setIsUserScrolledUp] = useState(false);
 
   // Inline speaker rename draft keyed by utterance/partial click target
@@ -58,13 +89,23 @@ export function TranscriptPanel({
   const [editingSpeakerId, setEditingSpeakerId] = useState<string | null>(null);
   const [draftSpeakerName, setDraftSpeakerName] = useState('');
 
+  const setScrollNode = useCallback(
+    (node: HTMLDivElement | null) => {
+      internalScrollRef.current = node;
+      if (scrollContainerRef) {
+        scrollContainerRef.current = node;
+      }
+    },
+    [scrollContainerRef],
+  );
+
   const activePartials = (['loopback', 'mic'] as const)
     .map((channel) => partialsByChannel[channel])
     .filter((item): item is WsTranscriptPartialPayload => Boolean(item && item.text.trim()));
 
   // Auto-scroll when new utterances or partials arrive unless user scrolled up
   useEffect(() => {
-    const el = scrollRef.current;
+    const el = internalScrollRef.current;
     if (!el || isUserScrolledUp) {
       return;
     }
@@ -72,7 +113,7 @@ export function TranscriptPanel({
   }, [utterances, partialsByChannel, isUserScrolledUp]);
 
   const handleScroll = () => {
-    const el = scrollRef.current;
+    const el = internalScrollRef.current;
     if (!el) {
       return;
     }
@@ -81,7 +122,7 @@ export function TranscriptPanel({
   };
 
   const handleScrollToLatest = () => {
-    const el = scrollRef.current;
+    const el = internalScrollRef.current;
     if (el) {
       el.scrollTop = el.scrollHeight;
     }
@@ -122,57 +163,117 @@ export function TranscriptPanel({
 
   return (
     <section
-      className="relative flex min-h-0 flex-col rounded-xl border border-slate-200 bg-white shadow-sm"
+      className={cn(
+        'relative flex h-full min-h-0 flex-1 flex-col border-hairline bg-surface',
+        isFullscreen
+          ? 'rounded-none md:rounded-2xl md:border md:shadow-modal'
+          : 'rounded-xl border shadow-soft',
+      )}
       aria-label="实时转写面板"
     >
       {/* Panel Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3">
-        <div className="flex items-center gap-2">
-          <Radio className="h-4 w-4 text-indigo-600" />
-          <h2 className="text-sm font-bold text-slate-900">实时转写</h2>
-          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-hairline px-4 py-2.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <Radio className="h-4 w-4 shrink-0 text-brand dark:text-brand-hover" />
+          <h2 className="truncate text-[15px] font-semibold text-ink-primary">
+            实时转写
+          </h2>
+          <Badge variant="default" size="sm" shape="pill" className="tabular-nums-strict">
             {utterances.length} 条定稿
-          </span>
+          </Badge>
         </div>
 
-        <div className="flex items-center gap-1.5 text-[10px]">
-          <span
-            className={`rounded-full border px-2 py-0.5 font-medium ${asrBadgeStyle(asrStatus.loopback)}`}
-            title={`他人通道 ASR 状态：${asrStatus.loopback}`}
-          >
-            他人:{asrStatus.loopback}
-          </span>
-          <span
-            className={`rounded-full border px-2 py-0.5 font-medium ${asrBadgeStyle(asrStatus.mic)}`}
-            title={`我通道 ASR 状态：${asrStatus.mic}`}
-          >
-            我:{asrStatus.mic}
-          </span>
+        <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1 text-[10px]">
+            <Badge
+              variant={asrBadgeVariant(asrStatus.loopback)}
+              size="sm"
+              shape="pill"
+              title={`他人通道识别状态：${asrStatus.loopback}`}
+            >
+              他人:{asrStatus.loopback}
+            </Badge>
+            <Badge
+              variant={asrBadgeVariant(asrStatus.mic)}
+              size="sm"
+              shape="pill"
+              title={`我通道识别状态：${asrStatus.mic}`}
+            >
+              我:{asrStatus.mic}
+            </Badge>
+          </div>
+
+          {isFullscreen ? (
+            <Button
+              variant="secondary"
+              size="xs"
+              data-testid="exit-fullscreen-btn"
+              onClick={onExitFullscreen}
+              className="ml-1 gap-1.5"
+            >
+              <Minimize2 className="h-3.5 w-3.5" />
+              <span>退出全屏</span>
+              <kbd className="hidden rounded border border-border-soft bg-subtle px-1 py-0.2 text-[10px] font-medium text-ink-muted sm:inline">
+                Esc
+              </kbd>
+            </Button>
+          ) : onEnterFullscreen ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  data-testid="fullscreen-btn-transcript"
+                  aria-label="全屏查看实时转写"
+                  onClick={onEnterFullscreen}
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-subtle hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
+                >
+                  <Maximize2 className="h-3.5 w-3.5" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">全屏查看实时转写</TooltipContent>
+            </Tooltip>
+          ) : null}
         </div>
       </div>
 
+      {/* Subtle WS Offline Notice inside Fullscreen */}
+      {isFullscreen && wsDisconnected ? (
+        <div
+          data-testid="fullscreen-ws-offline-banner"
+          role="status"
+          className="flex shrink-0 items-center gap-2 border-b border-status-warning/25 bg-status-warning/10 px-4 py-1.5 text-xs text-amber-800 dark:text-amber-200"
+        >
+          <WifiOff className="h-3.5 w-3.5 shrink-0 text-status-warning" />
+          <span>实时连接已断开，当前历史转写保持只读，恢复连接后自动继续同步。</span>
+        </div>
+      ) : null}
+
       {/* Scrollable Stream */}
       <div
-        ref={scrollRef}
+        ref={setScrollNode}
         onScroll={handleScroll}
         data-testid="transcript-scroll-container"
-        className="flex-1 space-y-2.5 overflow-y-auto px-4 py-3"
+        className={cn(
+          'flex-1 space-y-2 overflow-y-auto px-4 py-3',
+          isFullscreen && 'px-5 py-4',
+        )}
       >
         {loadingHistory && utterances.length === 0 ? (
-          <div className="flex items-center justify-center gap-2 py-12 text-xs text-slate-500">
-            <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
+          <div className="flex items-center justify-center gap-2 py-12 text-xs text-ink-secondary">
+            <Loader2 className="h-4 w-4 animate-spin text-brand" />
             <span>正在恢复当前会议转写记录…</span>
           </div>
         ) : utterances.length === 0 && activePartials.length === 0 ? (
-          <div className="flex h-full min-h-[220px] flex-col items-center justify-center rounded-lg border border-dashed border-slate-200 bg-slate-50/70 px-4 py-8 text-center">
-            <p className="text-xs font-medium text-slate-600">暂无实时转写内容</p>
-            <p className="mt-1 text-[11px] text-slate-400">
-              点击上方「开始监听」或「模拟会议」导入 .wav / .json 即可看到双路实时转写流；点击说话人名称可快捷改名。
-            </p>
-          </div>
+          <EmptyState
+            compact
+            icon={<Radio className="h-5 w-5" />}
+            title="暂无实时转写内容"
+            description="点击右下角快捷操作圆盘中的「开始监听」或「模拟会议」导入 .wav / .json 即可查看双声道实时转写；点击说话人名称可快捷改名。"
+            className="my-auto min-h-[220px]"
+          />
         ) : null}
 
-        {/* Finalized utterances (black, fixed) */}
+        {/* Finalized utterances */}
         {utterances.map((item) => {
           const color = item.speaker_color || fallbackSpeakerColor(item.channel);
           const isEditingThis = editingKey === item.utterance_id;
@@ -182,14 +283,14 @@ export function TranscriptPanel({
             <article
               key={item.utterance_id}
               data-testid={`utterance-${item.utterance_id}`}
-              className="group rounded-lg border border-slate-100 bg-white px-3 py-2 text-sm leading-relaxed transition-colors hover:border-slate-200 hover:bg-slate-50/60"
+              className="group rounded-xl border border-transparent px-3 py-2.5 text-sm leading-relaxed transition-colors hover:border-hairline hover:bg-subtle/50"
             >
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                <span className="font-mono text-[11px] text-slate-400">
+                <span className="tabular-nums-strict font-mono text-[11px] text-ink-muted">
                   [{formatDurationMs(item.start_ms)}]
                 </span>
                 <span
-                  className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
+                  className="inline-block h-2 w-2 shrink-0 rounded-full"
                   style={{ backgroundColor: color }}
                   aria-hidden="true"
                 />
@@ -205,20 +306,21 @@ export function TranscriptPanel({
                           e.preventDefault();
                           void submitSpeakerRename();
                         } else if (e.key === 'Escape') {
+                          e.stopPropagation();
                           cancelEditingSpeaker();
                         }
                       }}
                       data-testid="speaker-rename-input"
                       aria-label="修改说话人名称"
                       autoFocus
-                      className="w-28 rounded border border-indigo-400 bg-white px-1.5 py-0.5 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+                      className="w-28 rounded-md border border-brand bg-surface px-1.5 py-0.5 text-xs font-semibold text-ink-primary focus:outline-none focus:ring-2 focus:ring-brand/25"
                     />
                     <button
                       type="button"
                       disabled={isSavingThis}
                       onClick={() => void submitSpeakerRename()}
                       data-testid="speaker-rename-save"
-                      className="rounded bg-indigo-600 p-1 text-white hover:bg-indigo-700 disabled:opacity-50"
+                      className="rounded-md bg-brand p-1 text-white hover:bg-brand-hover disabled:opacity-50"
                       aria-label="保存说话人名称"
                     >
                       {isSavingThis ? (
@@ -230,7 +332,7 @@ export function TranscriptPanel({
                     <button
                       type="button"
                       onClick={cancelEditingSpeaker}
-                      className="rounded border border-slate-200 bg-white p-1 text-slate-500 hover:bg-slate-100"
+                      className="rounded-md border border-hairline bg-surface p-1 text-ink-muted hover:bg-subtle hover:text-ink-primary"
                       aria-label="取消修改说话人"
                     >
                       <X className="h-3 w-3" />
@@ -247,7 +349,7 @@ export function TranscriptPanel({
                         item.speaker_name,
                       )
                     }
-                    className="inline-flex items-center gap-1 rounded px-1 py-0.5 font-semibold transition-colors hover:bg-slate-100 disabled:cursor-default disabled:hover:bg-transparent"
+                    className="inline-flex items-center gap-1 rounded px-1 py-0.5 font-semibold transition-colors hover:bg-subtle disabled:cursor-default disabled:hover:bg-transparent"
                     style={{ color }}
                     title={canRenameSpeaker ? '点击修改说话人名称' : undefined}
                   >
@@ -258,44 +360,44 @@ export function TranscriptPanel({
                   </button>
                 )}
 
-                <span className="ml-auto rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-400">
+                <span className="ml-auto rounded-md bg-subtle px-1.5 py-0.5 text-[10px] text-ink-muted">
                   {item.channel === 'mic' ? '我·麦' : '他人·声卡'}
                 </span>
               </div>
 
-              <p className="mt-1 whitespace-pre-wrap text-sm font-normal text-slate-900">
+              <p className="mt-1 whitespace-pre-wrap text-sm font-normal text-ink-primary">
                 <HighlightedTermText text={item.text} activeTerms={activeTerms} />
               </p>
             </article>
           );
         })}
 
-        {/* Mutable partial results (gray italic) */}
+        {/* Mutable partial results */}
         {activePartials.map((partial) => {
           const color = partial.speaker_color || fallbackSpeakerColor(partial.channel);
           return (
             <article
               key={`partial-${partial.channel}`}
               data-testid={`transcript-partial-${partial.channel}`}
-              className="rounded-lg border border-dashed border-slate-200 bg-slate-50/80 px-3 py-2 text-sm leading-relaxed"
+              className="rounded-xl border border-dashed border-border-soft bg-subtle/60 px-3 py-2.5 text-sm leading-relaxed"
             >
               <div className="flex items-center gap-1.5 text-xs">
-                <span className="font-mono text-[11px] text-slate-400">
+                <span className="tabular-nums-strict font-mono text-[11px] text-ink-muted">
                   [{formatDurationMs(partial.start_ms)}]
                 </span>
                 <span
-                  className="inline-block h-2.5 w-2.5 shrink-0 rounded-full opacity-70"
+                  className="inline-block h-2 w-2 shrink-0 rounded-full opacity-75"
                   style={{ backgroundColor: color }}
                   aria-hidden="true"
                 />
-                <span className="font-semibold opacity-75" style={{ color }}>
+                <span className="font-semibold opacity-80" style={{ color }}>
                   {partial.speaker_name}：
                 </span>
-                <span className="ml-auto rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-medium text-indigo-600">
+                <Badge variant="brand" size="sm" shape="pill" className="ml-auto">
                   识别中…
-                </span>
+                </Badge>
               </div>
-              <p className="mt-1 whitespace-pre-wrap text-sm italic text-slate-400">
+              <p className="mt-1 whitespace-pre-wrap text-sm italic text-ink-muted">
                 {partial.text}
               </p>
             </article>
@@ -309,7 +411,7 @@ export function TranscriptPanel({
           type="button"
           data-testid="scroll-to-latest-btn"
           onClick={handleScrollToLatest}
-          className="absolute bottom-4 right-4 inline-flex items-center gap-1.5 rounded-full bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-lg transition-transform hover:scale-105 hover:bg-indigo-700"
+          className="absolute bottom-4 right-4 inline-flex items-center gap-1.5 rounded-full bg-brand px-3.5 py-1.5 text-xs font-semibold text-white shadow-popover transition-transform hover:scale-105 hover:bg-brand-hover"
         >
           <ArrowDown className="h-3.5 w-3.5" />
           <span>回到最新</span>

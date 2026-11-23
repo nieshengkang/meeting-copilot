@@ -124,7 +124,7 @@ function TermHighlightBadge({ matchedText, termItem }: TermHighlightBadgeProps) 
             setOpen((prev) => !prev);
           }
         }}
-        className="cursor-help rounded bg-indigo-50/90 px-1 py-0.5 font-medium text-indigo-800 underline decoration-indigo-400 decoration-dashed underline-offset-2 transition-colors hover:bg-indigo-100 focus:outline-none focus:ring-2 focus:ring-indigo-300"
+        className="cursor-help rounded bg-brand-soft px-1 py-0.5 font-medium text-brand underline decoration-brand/45 decoration-dashed underline-offset-2 transition-colors hover:bg-brand/15 focus:outline-none focus:ring-2 focus:ring-brand/35 dark:text-brand-hover"
       >
         {matchedText}
       </span>
@@ -133,14 +133,14 @@ function TermHighlightBadge({ matchedText, termItem }: TermHighlightBadgeProps) 
         <span
           role="tooltip"
           data-testid={`term-tooltip-${termItem.id}`}
-          className="absolute bottom-full left-0 z-30 mb-1.5 w-64 rounded-lg border border-indigo-200 bg-slate-900 p-2.5 text-left text-xs font-normal leading-relaxed text-slate-100 shadow-lg"
+          className="absolute bottom-full left-0 z-30 mb-1.5 w-64 rounded-lg border border-hairline bg-[#1F2329] p-2.5 text-left text-xs font-normal leading-relaxed text-white shadow-popover dark:bg-subtle dark:text-ink-primary"
         >
-          <span className="block font-bold text-indigo-300">{termItem.term}</span>
-          <span className="mt-1 block whitespace-pre-wrap text-slate-100">
+          <span className="block font-semibold text-brand-hover">{termItem.term}</span>
+          <span className="mt-1 block whitespace-pre-wrap text-white/95 dark:text-ink-primary">
             {termItem.definition}
           </span>
           {sourceLabel ? (
-            <span className="mt-1.5 block border-t border-slate-700 pt-1 text-[10px] text-slate-300">
+            <span className="mt-1.5 block border-t border-white/15 pt-1 text-[10px] text-white/70 dark:border-hairline dark:text-ink-muted">
               📎 出处：{sourceLabel}
             </span>
           ) : null}

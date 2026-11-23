@@ -11,11 +11,11 @@ import {
   Settings,
   ShieldCheck,
 } from 'lucide-react';
+import { Badge, Button, EmptyState, cn } from '../components/ui';
 import { ApiClientError } from '../services/apiClient';
 import { useConnectionStore } from '../stores/connectionStore';
 import { formatDurationMs, useMeetingStore } from '../stores/meetingStore';
 import type { UsageSummaryResponse } from '../types/contract';
-import { Badge, Button, EmptyState, cn } from '../components/ui';
 
 export interface UsageOverviewPageProps {
   onNavigateToSettings?: () => void;
@@ -35,7 +35,8 @@ function formatCostLabel(costCny: number, hasMock: boolean): string {
   if (hasMock && costCny === 0) {
     return '¥0.00（演示模式）';
   }
-  return `¥${costCny.toFixed(4)}`;
+  const formatted = costCny === 0 ? '¥0.00' : `¥${costCny.toFixed(4)}`;
+  return hasMock ? `${formatted}（含演示用量）` : formatted;
 }
 
 export function UsageOverviewPage({
@@ -95,6 +96,17 @@ export function UsageOverviewPage({
       usage.total.llm_output_tokens +
       usage.total.embedding_tokens
     : 0;
+
+  const meetingTokens = usage?.meeting
+    ? usage.meeting.llm_input_tokens +
+      usage.meeting.llm_output_tokens +
+      usage.meeting.embedding_tokens
+    : 0;
+
+  const meetingTokenSharePct =
+    totalTokens > 0 && meetingTokens > 0
+      ? Math.min(100, Math.round((meetingTokens / totalTokens) * 100))
+      : 0;
 
   const hasMock = Boolean(
     usage?.total.has_mock_usage || usage?.meeting?.has_mock_usage,
@@ -163,12 +175,14 @@ export function UsageOverviewPage({
         />
       ) : (
         <>
-          {/* KPI Grid */}
+          {/* Soft Feishu KPI Cards Grid */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-xl border border-hairline bg-surface p-4 shadow-soft">
               <div className="flex items-center justify-between text-xs text-ink-secondary">
                 <span>累计会议场次</span>
-                <Layers className="h-4 w-4 text-ink-muted" />
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-subtle text-ink-secondary">
+                  <Layers className="h-3.5 w-3.5" />
+                </span>
               </div>
               <div className="tabular-nums-strict mt-2 text-2xl font-semibold text-ink-primary">
                 {usage ? usage.total.meeting_count : '—'}
@@ -179,7 +193,9 @@ export function UsageOverviewPage({
             <div className="rounded-xl border border-hairline bg-surface p-4 shadow-soft">
               <div className="flex items-center justify-between text-xs text-ink-secondary">
                 <span>累计语音识别时长</span>
-                <Clock className="h-4 w-4 text-ink-muted" />
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand-soft text-brand dark:text-brand-hover">
+                  <Clock className="h-3.5 w-3.5" />
+                </span>
               </div>
               <div className="tabular-nums-strict mt-2 text-2xl font-semibold text-ink-primary">
                 {usage
@@ -194,7 +210,9 @@ export function UsageOverviewPage({
             <div className="rounded-xl border border-hairline bg-surface p-4 shadow-soft">
               <div className="flex items-center justify-between text-xs text-ink-secondary">
                 <span>累计估算 Token</span>
-                <Cpu className="h-4 w-4 text-ink-muted" />
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-status-success/10 text-status-success">
+                  <Cpu className="h-3.5 w-3.5" />
+                </span>
               </div>
               <div className="tabular-nums-strict mt-2 text-2xl font-semibold text-ink-primary">
                 {usage ? totalTokens.toLocaleString() : '—'}
@@ -207,7 +225,9 @@ export function UsageOverviewPage({
             <div className="rounded-xl border border-hairline bg-surface p-4 shadow-soft">
               <div className="flex items-center justify-between text-xs text-ink-secondary">
                 <span>累计参考费用</span>
-                <Coins className="h-4 w-4 text-ink-muted" />
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-status-warning/10 text-status-warning">
+                  <Coins className="h-3.5 w-3.5" />
+                </span>
               </div>
               <div
                 data-testid="usage-overview-total-cost"
@@ -228,50 +248,75 @@ export function UsageOverviewPage({
 
           {/* Current Meeting vs Cumulative Breakdown */}
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <section className="rounded-xl border border-hairline bg-surface p-5 shadow-soft">
-              <div className="flex items-center justify-between">
+            <section
+              data-testid="usage-current-meeting-card"
+              className="rounded-xl border border-hairline bg-surface p-5 shadow-soft"
+            >
+              <div className="flex items-center justify-between gap-2">
                 <h3 className="text-[15px] font-semibold text-ink-primary">
                   本次会议用量
                 </h3>
                 {usage?.meeting ? (
-                  <Badge variant="brand" size="sm">
+                  <Badge variant="brand" size="sm" shape="pill">
                     当前会话
                   </Badge>
                 ) : null}
               </div>
 
               {usage?.meeting ? (
-                <dl className="mt-4 space-y-3 text-sm">
-                  <div className="flex items-center justify-between">
-                    <dt className="text-ink-secondary">语音识别时长</dt>
-                    <dd className="tabular-nums-strict font-medium text-ink-primary">
-                      {formatDurationMs(usage.meeting.asr_duration_s * 1000)} (
-                      {usage.meeting.asr_duration_s.toFixed(1)}s)
-                    </dd>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <dt className="text-ink-secondary">语言模型输入 / 输出</dt>
-                    <dd className="tabular-nums-strict font-medium text-ink-primary">
-                      {usage.meeting.llm_input_tokens.toLocaleString()} /{' '}
-                      {usage.meeting.llm_output_tokens.toLocaleString()}
-                    </dd>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <dt className="text-ink-secondary">向量检索 Token</dt>
-                    <dd className="tabular-nums-strict font-medium text-ink-primary">
-                      {usage.meeting.embedding_tokens.toLocaleString()}
-                    </dd>
-                  </div>
-                  <div className="flex items-center justify-between border-t border-hairline pt-3">
-                    <dt className="font-medium text-ink-primary">本次参考费用</dt>
-                    <dd className="tabular-nums-strict font-semibold text-brand dark:text-brand-hover">
-                      {formatCostLabel(
-                        usage.meeting.estimated_cost_cny,
-                        usage.meeting.has_mock_usage,
-                      )}
-                    </dd>
-                  </div>
-                </dl>
+                <div className="mt-4 space-y-4">
+                  <dl className="space-y-3 text-sm">
+                    <div className="flex items-center justify-between">
+                      <dt className="text-ink-secondary">语音识别时长</dt>
+                      <dd className="tabular-nums-strict font-medium text-ink-primary">
+                        {formatDurationMs(usage.meeting.asr_duration_s * 1000)} (
+                        {usage.meeting.asr_duration_s.toFixed(1)}s)
+                      </dd>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <dt className="text-ink-secondary">语言模型输入 / 输出</dt>
+                      <dd className="tabular-nums-strict font-medium text-ink-primary">
+                        {usage.meeting.llm_input_tokens.toLocaleString()} /{' '}
+                        {usage.meeting.llm_output_tokens.toLocaleString()}
+                      </dd>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <dt className="text-ink-secondary">向量检索 Token</dt>
+                      <dd className="tabular-nums-strict font-medium text-ink-primary">
+                        {usage.meeting.embedding_tokens.toLocaleString()}
+                      </dd>
+                    </div>
+                    <div className="flex items-center justify-between border-t border-hairline pt-3">
+                      <dt className="font-medium text-ink-primary">本次参考费用</dt>
+                      <dd
+                        data-testid="usage-meeting-cost"
+                        className="tabular-nums-strict font-semibold text-brand dark:text-brand-hover"
+                      >
+                        {formatCostLabel(
+                          usage.meeting.estimated_cost_cny,
+                          usage.meeting.has_mock_usage,
+                        )}
+                      </dd>
+                    </div>
+                  </dl>
+
+                  {totalTokens > 0 ? (
+                    <div className="space-y-1.5 rounded-lg bg-subtle/50 p-3">
+                      <div className="flex items-center justify-between text-[11px] text-ink-secondary">
+                        <span>本次 Token 占本机累计比例</span>
+                        <span className="tabular-nums-strict font-mono font-semibold text-ink-primary">
+                          {meetingTokenSharePct}%
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-hairline">
+                        <div
+                          className="h-full rounded-full bg-brand transition-all duration-300"
+                          style={{ width: `${meetingTokenSharePct}%` }}
+                        />
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
               ) : (
                 <div className="mt-4 rounded-lg bg-subtle/60 px-4 py-6 text-center text-xs text-ink-muted">
                   当前暂无进行中的会议，开始会议后将自动展示本次实时消耗。
@@ -279,12 +324,15 @@ export function UsageOverviewPage({
               )}
             </section>
 
-            <section className="rounded-xl border border-hairline bg-surface p-5 shadow-soft">
-              <div className="flex items-center justify-between">
+            <section
+              data-testid="usage-total-card"
+              className="rounded-xl border border-hairline bg-surface p-5 shadow-soft"
+            >
+              <div className="flex items-center justify-between gap-2">
                 <h3 className="text-[15px] font-semibold text-ink-primary">
                   本机累计明细
                 </h3>
-                <Badge variant="default" size="sm">
+                <Badge variant="default" size="sm" shape="pill" className="tabular-nums-strict">
                   {usage ? `共 ${usage.total.meeting_count} 场会议` : '—'}
                 </Badge>
               </div>
@@ -313,7 +361,10 @@ export function UsageOverviewPage({
                   </div>
                   <div className="flex items-center justify-between border-t border-hairline pt-3">
                     <dt className="font-medium text-ink-primary">累计参考费用</dt>
-                    <dd className="tabular-nums-strict font-semibold text-brand dark:text-brand-hover">
+                    <dd
+                      data-testid="usage-total-cost"
+                      className="tabular-nums-strict font-semibold text-brand dark:text-brand-hover"
+                    >
                       {formatCostLabel(
                         usage.total.estimated_cost_cny,
                         usage.total.has_mock_usage,

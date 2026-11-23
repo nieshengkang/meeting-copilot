@@ -1,10 +1,12 @@
 import { Mic, MicOff, Volume2 } from 'lucide-react';
 import { clampAudioLevel } from '../../stores/meetingStore';
+import { cn } from '../ui';
 
 export interface AudioLevelMeterProps {
   loopbackLevel: number;
   micLevel: number;
   micEnabled: boolean;
+  compact?: boolean;
 }
 
 function MeterBar({
@@ -13,19 +15,24 @@ function MeterBar({
   testId,
   label,
   muted = false,
+  compact = false,
 }: {
   level: number;
   colorClass: string;
   testId: string;
   label: string;
   muted?: boolean;
+  compact?: boolean;
 }) {
   const clamped = muted ? 0 : clampAudioLevel(level);
   const percent = Math.round(clamped * 100);
 
   return (
     <div
-      className="h-2 w-16 overflow-hidden rounded-full bg-slate-200"
+      className={cn(
+        'h-1.5 overflow-hidden rounded-full bg-hairline',
+        compact ? 'w-11' : 'w-14',
+      )}
       role="progressbar"
       aria-label={label}
       aria-valuemin={0}
@@ -34,7 +41,7 @@ function MeterBar({
       data-testid={testId}
     >
       <div
-        className={`h-full rounded-full transition-all duration-100 ${colorClass}`}
+        className={cn('h-full rounded-full transition-all duration-100', colorClass)}
         style={{ width: `${percent}%` }}
       />
     </div>
@@ -45,49 +52,59 @@ export function AudioLevelMeter({
   loopbackLevel,
   micLevel,
   micEnabled,
+  compact = false,
 }: AudioLevelMeterProps) {
   const loopbackPct = Math.round(clampAudioLevel(loopbackLevel) * 100);
   const micPct = micEnabled ? Math.round(clampAudioLevel(micLevel) * 100) : 0;
 
   return (
     <div
-      className="flex items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs"
+      className="flex shrink-0 items-center gap-2.5 rounded-lg border border-hairline bg-subtle/75 px-2.5 py-1 text-xs"
       data-testid="dual-audio-level-meter"
     >
-      <div className="flex items-center gap-1.5" title={`他人（Loopback）音量：${loopbackPct}%`}>
-        <Volume2 className="h-3.5 w-3.5 text-blue-600" />
-        <span className="font-medium text-slate-700">🔊 他人</span>
+      <div
+        className="flex items-center gap-1.5"
+        title={`他人（Loopback）音量：${loopbackPct}%`}
+      >
+        <Volume2 className="h-3.5 w-3.5 text-brand dark:text-brand-hover" />
+        <span className="hidden text-[11px] font-medium text-ink-secondary xl:inline">
+          他人
+        </span>
         <MeterBar
           level={loopbackLevel}
-          colorClass="bg-blue-600"
+          colorClass="bg-brand"
           testId="audio-level-loopback"
           label="他人音量"
+          compact={compact}
         />
-        <span className="w-7 text-right font-mono text-[10px] text-slate-500">
+        <span className="tabular-nums-strict w-7 text-right font-mono text-[10px] text-ink-muted">
           {loopbackPct}%
         </span>
       </div>
 
-      <span className="h-3.5 w-px bg-slate-200" aria-hidden="true" />
+      <span className="h-3 w-px bg-hairline" aria-hidden="true" />
 
       <div
-        className={`flex items-center gap-1.5 ${micEnabled ? '' : 'opacity-60'}`}
+        className={cn('flex items-center gap-1.5', !micEnabled && 'opacity-55')}
         title={micEnabled ? `我（麦克风）音量：${micPct}%` : '麦克风通道已关闭'}
       >
         {micEnabled ? (
-          <Mic className="h-3.5 w-3.5 text-emerald-600" />
+          <Mic className="h-3.5 w-3.5 text-status-success" />
         ) : (
-          <MicOff className="h-3.5 w-3.5 text-slate-400" />
+          <MicOff className="h-3.5 w-3.5 text-ink-muted" />
         )}
-        <span className="font-medium text-slate-700">🎤 我</span>
+        <span className="hidden text-[11px] font-medium text-ink-secondary xl:inline">
+          我
+        </span>
         <MeterBar
           level={micLevel}
-          colorClass={micEnabled ? 'bg-emerald-600' : 'bg-slate-400'}
+          colorClass={micEnabled ? 'bg-status-success' : 'bg-ink-muted'}
           testId="audio-level-mic"
           label="我音量"
           muted={!micEnabled}
+          compact={compact}
         />
-        <span className="w-7 text-right font-mono text-[10px] text-slate-500">
+        <span className="tabular-nums-strict w-7 text-right font-mono text-[10px] text-ink-muted">
           {micEnabled ? `${micPct}%` : '关'}
         </span>
       </div>

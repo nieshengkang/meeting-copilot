@@ -16,7 +16,7 @@ export const SheetOverlay = React.forwardRef<
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      'fixed inset-0 z-50 bg-black/30 backdrop-blur-[1px] animate-mc-fade-in dark:bg-black/55',
+      'fixed inset-0 z-[60] bg-black/30 backdrop-blur-[1px] animate-mc-fade-in dark:bg-black/55',
       className,
     )}
     {...props}
@@ -25,7 +25,7 @@ export const SheetOverlay = React.forwardRef<
 SheetOverlay.displayName = 'SheetOverlay';
 
 const sheetVariants = cva(
-  'fixed z-50 flex flex-col gap-4 bg-surface text-ink-primary shadow-modal border-hairline focus:outline-none',
+  'fixed z-[60] flex flex-col gap-4 bg-surface text-ink-primary shadow-modal border-hairline focus:outline-none',
   {
     variants: {
       side: {
