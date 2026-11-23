@@ -14,6 +14,6 @@ M4-QA-001,收紧M3冒烟护栏与M4 MVP全链路跨进程冒烟套件,qa,4,P0,DO
 M5-BE-001,会后纪要(含Map-Reduce)/历史全文搜索/术语表与本地费用统计后端,backend,5,P0,DONE,Contract-05/M4-BE-001,docs/04-api/05-Summary-History-Glossary-Usage-Contract-v0.1.md,PR#22 (537a494) / CI 44907865552,171/171 pytest + 21/21 E2E冒烟 + Schema v5与真实PRD术语抽取/7段纪要导出联调通过;Mock边界已明示
 M5-FE-001,历史会议工作区/会后纪要导出/术语表高亮/费用统计与悬浮窗收口,frontend,5,P0,DONE,Contract-05/M4-FE-001,docs/04-api/05-Summary-History-Glossary-Usage-Contract-v0.1.md,PR#23 (fece9ae) / CI 44907865552,83/83 Vitest + typecheck/build + 零dangerouslySetInnerHTML + W4悬浮窗拖拽与错误态收口完成
 M5-QA-001,收紧M4冒烟护栏与M5 V1.0全链路跨进程冒烟套件,qa,5,P0,DONE,M5-BE-001(M5冒烟全跑段),docs/04-api/05-Summary-History-Glossary-Usage-Contract-v0.1.md,PR#21 (81592ce) / CI 44907865552,M4去skip强制校验 + 21/21 M1~M5全链跨进程冒烟0 skip通过
-M6-UI-001,企业级设计系统地基/飞书柔和办公风双主题与全局桌面壳层重构(Phase 1),frontend,6,P0,READY,UI-Spec-v1.1,docs/02-architecture/02-企业级UI设计规范-v1.1.md,,待Wave 6规划PR合入与Phase 1启动批准
-M6-UI-002,实时会议工作台/阿里云单Key聚合设置中心与独立用量页重构(Phase 2),frontend,6,P0,READY,M6-UI-001,docs/02-architecture/02-企业级UI设计规范-v1.1.md,,依赖Phase 1合入;零后端API破坏
+M6-UI-001,企业级设计系统地基/飞书柔和办公风双主题与全局桌面壳层重构(Phase 1),frontend,6,P0,DONE,UI-Spec-v1.1,docs/02-architecture/02-企业级UI设计规范-v1.1.md,PR#30 (657117a) / CI 45134837604,97/97 Vitest + 5/5架构0违规 + Reviewer复审APPROVE + Electron启动0报错
+M6-UI-002,实时会议工作台(独立全屏+360度圆盘)/阿里云单Key聚合设置中心与独立用量页(Phase 2),frontend,6,P0,IN_PROGRESS,M6-UI-001,docs/02-architecture/02-企业级UI设计规范-v1.1.md,,已补充独立全屏与360度悬浮圆盘规范并获批启动开发
 M6-UI-003,知识库与历史纪要工作区重构及V1.1全量视觉验收收官(Phase 3),frontend,6,P0,READY,M6-UI-002,docs/02-architecture/02-企业级UI设计规范-v1.1.md,,依赖Phase 2合入;含W5 Reviewer取消守卫收口
