@@ -13,6 +13,7 @@ import pytest
 
 from app.core.errors import AppError, ErrorCode
 from app.core.secrets import InMemorySecretStore
+from app.domain.explain.asker import stream_generate_ask_answer
 from app.domain.explain.explainer import (
     ExplainKBHit,
     ExplainKBSearchResult,
@@ -768,5 +769,395 @@ def test_explain_timeout_switches_to_fallback_profile_and_fails_when_no_fallback
         ]
         assert len(err_events) == 1
         assert err_events[0]["code"] == "EXPLAIN_TIMEOUT"
+
+    asyncio.run(_run())
+
+
+# ---------------------------------------------------------------------------
+# RAG Evidence Extraction Regression Tests (Late-Chunk & Markdown Table Rules)
+# ---------------------------------------------------------------------------
+
+
+def _extract_kb_section_from_user_prompt(user_prompt: str) -> str:
+    """Slice strictly the KB evidence section from a prompt so user question echoes cannot false-pass."""
+    marker = "知识库检索结果：\n"
+    if marker not in user_prompt:
+        return ""
+    after = user_prompt.split(marker, 1)[1]
+    for end_marker in ("\n用户追问：", "\n当前发言原文："):
+        if end_marker in after:
+            return after.split(end_marker, 1)[0]
+    return after
+
+
+class _EvidenceCapturingLLMProvider(LLMProvider):
+    """Stub LLM that captures exact messages and only answers when KB evidence contains required terms."""
+
+    def __init__(
+        self,
+        *,
+        required_terms: tuple[str, ...],
+        grounded_reply: str,
+        missing_reply: str = "知识库中未找到相关内容。",
+    ) -> None:
+        self._required_terms = required_terms
+        self._grounded_reply = grounded_reply
+        self._missing_reply = missing_reply
+        self.captured_messages: list[list[dict[str, str]]] = []
+
+    @property
+    def provider_name(self) -> str:
+        return "stub-cloud"
+
+    @property
+    def model_name(self) -> str:
+        return "stub-qwen-plus"
+
+    @property
+    def is_mock(self) -> bool:
+        return False
+
+    async def test_connectivity(self, timeout_ms: int = 5000) -> ConnectivityResult:
+        return ConnectivityResult(
+            target="llm",
+            provider=self.provider_name,
+            ok=True,
+            latency_ms=1,
+            message="ok",
+            is_mock=False,
+        )
+
+    async def stream_chat(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        timeout_ms: int = 15000,
+        temperature: float = 0.2,
+    ) -> AsyncIterator[str]:
+        self.captured_messages.append(messages)
+        user_content = "\n".join(
+            str(m.get("content", "")) for m in messages if m.get("role") == "user"
+        )
+        kb_section = _extract_kb_section_from_user_prompt(user_content)
+        if self._required_terms and all(term in kb_section for term in self._required_terms):
+            yield self._grounded_reply
+        else:
+            yield self._missing_reply
+
+
+def test_ask_rag_evidence_preserves_late_chunk_rule_in_long_kv_table() -> None:
+    """Reproduces the 1445-char KV table chunk where the 15:00 rule sits around offset ~730."""
+    prefix_body = (
+        "双融盯市表实时展示客户维持担保比例、总资产、总负债、融资合约与融券合约明细，"
+        "数据源来自核心柜台与实时行情推送管道，支持按营业部、客户号、风险等级和预警区间筛选展示。"
+        "当客户维持担保比例低于平仓线+10%时触发红色告警，低于平仓线+20%时触发黄色预警，"
+        "系统同步记录预警日志并向证券金融部业务人员发送消息提醒，支持列表排序、导出及多维度汇总统计。"
+        "界面顶部提供客户维度快速检索与批量刷新开关，默认每五秒自动拉取一次最新行情快照并重算浮动盈亏，"
+        "所有盯市计算逻辑需与清算日终估值口径保持字段级对齐，便于风控复核与合规审计留痕。"
+        "此外页面支持切换全量客户视图与重点关注客户池视图，并可按合约到期日、担保品市值和信用负债余额进行升序或降序排列。"
+        "针对机构客户和高净值个人客户，支持自定义列显隐方案与多条件组合过滤器，过滤条件包括营业部机构树、"
+        "客户风险评级、维持担保比例区间、是否存在逾期未偿还合约以及近五个交易日累计追保次数。"
+        "列表每行点击后可在右侧抽屉查看逐笔融资融券合约流水、担保品折算率明细以及当日实时行情成交均价。"
+        "同时支持按证券代码维度穿透查询单一标的的集中度风险指标，展示客户前五大持仓证券市值占比、流通股本占比以及停牌证券折算调整结果，"
+        "业务人员可直接标记人工核查备注并将异常客户一键加入当日重点跟踪名单，系统自动关联客户经理及分支机构风控联络人以便协同处置。"
+    )
+    target_rule = (
+        " - 用户可切换“盘中口径”和“盘后口径”查看实时估值或清算日终数据；"
+        " - 每日默认在15:00之前（包含15:00）选择“盘中口径”，15:00之后选择“盘后口径”，"
+        "口径切换后列表指标与顶部汇总卡片同步刷新。"
+    )
+    suffix_body = (
+        " - 导出报表需附带当前口径标识、查询时间戳与操作员工号，单次导出上限十万条记录并支持异步任务下载中心查询进度；"
+        " - 当行情网关异常中断超过三十秒时页面顶部弹出降级提示条并保留最近一次有效盯市快照，"
+        "待行情恢复后自动重连并增量回补期间触发的告警状态变更记录与消息发送回执；"
+        " - 所有口径切换与告警确认操作需写入统一操作审计表，保留客户端IP、用户ID、前后状态快照及耗时毫秒数以备监管抽检；"
+        " - 历史盯市快照按自然日归档保存三年，支持按日期区间回溯比对不同交易日盘中与盘后维持担保比例波动曲线及追保处置闭环状态。"
+    )
+    kv_table_chunk = "\n".join(
+        [
+            "| 需求类型 | 业务需求 |",
+            "| --- | --- |",
+            "| 需求ID | REQ-2301 |",
+            "| 用户场景 | 证券金融部日常盯市风险监控与盘中盘后估值切换 |",
+            "| 用户对象 | 证券金融部业务人员、风控专员 |",
+            "| 需求描述 | 融资融券盯市模块支持多维度实时监控 |",
+            "| 业务规则 | 无 |",
+            "| 输入/前置条件 | 已接入核心双融持仓与实时行情流 |",
+            f"| 需求具体描述 | {prefix_body}{target_rule}{suffix_body} |",
+            "| 输出/后置条件 | 盯市列表、汇总卡片及导出报表按所选口径展示 |",
+            "| 异常处理 | 行情中断自动提示并保留最近有效快照 |",
+            "| 非功能需求 | 查询响应时间不超过两秒，并发支持两百用户 |",
+        ]
+    )
+    # Confirm fixture faithfully reproduces the real ~1445-char chunk and ~730 offset
+    assert len(kv_table_chunk) > 1200
+    assert kv_table_chunk.index("15:00") > 700
+
+    noise_hits = [
+        ExplainKBHit(
+            chunk_id=f"chk_noise_{idx}",
+            doc_id="doc_fdefef990c4f",
+            kb_id="kb_cb3f12852a9b",
+            doc_name="new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+            version="V2.3.0",
+            heading_path=f"功能需求描述 › 其他辅助模块{idx}",
+            content=f"辅助模块{idx}说明：" + ("该章节描述常规界面按钮权限、审批工作流与归档日志规范。" * 35),
+            score=round(0.020 - idx * 0.002, 6),
+        )
+        for idx in range(2, 6)
+    ]
+    top_hit = ExplainKBHit(
+        chunk_id="chk_29c6f19c1d72",
+        doc_id="doc_fdefef990c4f",
+        kb_id="kb_cb3f12852a9b",
+        doc_name="new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+        version="V2.3.0",
+        heading_path="功能需求描述 › 融资融券盯市模块",
+        content=kv_table_chunk,
+        score=0.032018,
+    )
+
+    question = "每日默认在15:00之前（包含15:00）选择‘盘中口径’，15:00之后选择‘盘后口径’这个你能找到嘛"
+    stub_llm = _EvidenceCapturingLLMProvider(
+        required_terms=("15:00", "盘中口径", "盘后口径"),
+        grounded_reply="可以找到：每日默认在15:00之前（包含15:00）选择“盘中口径”，15:00之后选择“盘后口径” [#1]。",
+    )
+
+    async def _run() -> None:
+        res = await stream_generate_ask_answer(
+            question=question,
+            selected_text=None,
+            segment_text=None,
+            meeting_title="信用业务V2.3评审",
+            prior_segments=[],
+            kb_result=ExplainKBSearchResult(hits=[top_hit, *noise_hits], kb_empty=False),
+            llm_provider=stub_llm,
+        )
+        assert len(stub_llm.captured_messages) == 1
+        user_prompt = stub_llm.captured_messages[0][1]["content"]
+        kb_section = _extract_kb_section_from_user_prompt(user_prompt)
+
+        # 1. LLM KB evidence block MUST receive the late-chunk rule and table key/header context
+        assert "15:00" in kb_section
+        assert "盘中口径" in kb_section
+        assert "盘后口径" in kb_section
+        assert "需求具体描述" in kb_section
+        assert "| 需求类型 | 业务需求 |" in kb_section
+
+        # 2. Prompt KB evidence MUST remain bounded (not dumping all 5 full chunks >5500 chars)
+        assert len(kb_section) <= 3000
+
+        # 3. Grounded answer & accurate citations
+        assert "15:00" in res.answer_md
+        assert "盘中口径" in res.answer_md
+        assert "盘后口径" in res.answer_md
+        assert "[#1]" in res.answer_md
+        assert NO_KB_CONTENT_NO_HIT_MSG not in res.answer_md
+
+        assert len(res.citations) == 5
+        c0 = res.citations[0]
+        assert c0.citation_index == 1
+        assert c0.chunk_id == "chk_29c6f19c1d72"
+        assert c0.heading_path == "功能需求描述 › 融资融券盯市模块"
+        # UI snippet stays compact while surfacing the matched rule instead of table boilerplate
+        assert len(c0.snippet) <= 220
+        assert "15:00" in c0.snippet
+        assert "盘中口径" in c0.snippet
+
+    asyncio.run(_run())
+
+
+def test_ask_and_explain_rag_evidence_preserves_late_rule_in_plain_prose_chunk() -> None:
+    """Plain prose chunk (>1200 chars) with target rule after offset 700 must reach LLM in ask & explain."""
+    intro_prose = "融资融券业务合规与日常运营背景说明，涵盖开户适当性审查、授信审批流程与日常账务核对规范。" * 18
+    late_rule = (
+        "特别风控条款：跨日强平触发后须在T+1日09:15前完成风控复核并冻结融资额度，"
+        "若客户未在规定时点前补足担保物则自动转入强制平仓队列执行。"
+    )
+    tail_prose = "后续归档模块将按交易日自动生成稽核底稿并同步推送至合规档案库留存五年。" * 6
+    prose_chunk = f"{intro_prose}\n{late_rule}\n{tail_prose}"
+    assert prose_chunk.index("09:15") > 700
+
+    hit = ExplainKBHit(
+        chunk_id="chk_prose_late",
+        doc_id="doc_prose",
+        kb_id="kb_default",
+        doc_name="风控强平规则V2.0.md",
+        version="V2.0",
+        heading_path="风控规则 › 跨日强平处理",
+        content=prose_chunk,
+        score=0.031,
+    )
+
+    async def _run() -> None:
+        # 1. Ask path
+        ask_llm = _EvidenceCapturingLLMProvider(
+            required_terms=("09:15", "冻结融资额度"),
+            grounded_reply="跨日强平触发后须在T+1日09:15前完成风控复核并冻结融资额度 [#1]。",
+        )
+        ask_res = await stream_generate_ask_answer(
+            question="跨日强平触发后什么时候前必须完成风控复核并冻结融资额度？",
+            selected_text=None,
+            segment_text=None,
+            meeting_title="风控评审",
+            prior_segments=[],
+            kb_result=ExplainKBSearchResult(hits=[hit], kb_empty=False),
+            llm_provider=ask_llm,
+        )
+        ask_kb_section = _extract_kb_section_from_user_prompt(
+            ask_llm.captured_messages[0][1]["content"]
+        )
+        assert "09:15" in ask_kb_section
+        assert "冻结融资额度" in ask_kb_section
+        assert "09:15" in ask_res.answer_md
+        assert len(ask_res.citations[0].snippet) <= 220
+        assert "09:15" in ask_res.citations[0].snippet
+
+        # 2. Explain path
+        explain_llm = _EvidenceCapturingLLMProvider(
+            required_terms=("09:15", "冻结融资额度"),
+            grounded_reply=json.dumps(
+                {
+                    "talk": "发言人在强调跨日强平后的次日复核时限要求。",
+                    "logic": "触发跨日强平后需要按时完成风控复核并冻结额度。",
+                    "relation": "PRD 明确规定跨日强平触发后须在T+1日09:15前完成风控复核并冻结融资额度 [#1]。",
+                    "questions": "09:15 节假日顺延规则是否需要明确？",
+                },
+                ensure_ascii=False,
+            ),
+        )
+        exp_res = await stream_generate_explanation(
+            raw_text="跨日强平触发后，风控复核和冻结融资额度的截止时点要严格执行。",
+            speaker_name="风控-李四",
+            meeting_title="风控评审",
+            prior_segments=[],
+            kb_result=ExplainKBSearchResult(hits=[hit], kb_empty=False),
+            verbosity="standard",
+            llm_provider=explain_llm,
+        )
+        exp_kb_section = _extract_kb_section_from_user_prompt(
+            explain_llm.captured_messages[0][1]["content"]
+        )
+        assert "09:15" in exp_kb_section
+        assert "冻结融资额度" in exp_kb_section
+        assert "09:15" in exp_res.sections.relation
+        assert "[#1]" in exp_res.sections.relation
+        assert len(exp_res.citations[0].snippet) <= 220
+        assert "09:15" in exp_res.citations[0].snippet
+
+    asyncio.run(_run())
+
+
+def test_ask_rag_evidence_preserves_header_and_matched_row_in_multirow_markdown_table() -> None:
+    """Multi-row Markdown table (>1200 chars) must keep header + separator + matched row neighborhood."""
+    rows = [
+        "| 参数项 | 触发条件 | 处理动作 |",
+        "| --- | --- | --- |",
+    ]
+    for idx in range(1, 22):
+        rows.append(
+            f"| 常规监控指标{idx:02d} | 指标数值连续三个交易日波动超过基准阈值{idx}% | 记录普通运行日志并纳入周报统计 |"
+        )
+    rows.append("| 维持担保预警 | 维持担保比例低于平仓线+15% | 触发橙色预警并推送短信通知风控值班人员 |")
+    for idx in range(23, 28):
+        rows.append(
+            f"| 常规监控指标{idx:02d} | 指标数值连续三个交易日波动超过基准阈值{idx}% | 记录普通运行日志并纳入周报统计 |"
+        )
+    table_chunk = "\n".join(rows)
+    assert len(table_chunk) > 1200
+    assert table_chunk.index("橙色预警") > 850
+
+    hit = ExplainKBHit(
+        chunk_id="chk_table_multi",
+        doc_id="doc_table",
+        kb_id="kb_default",
+        doc_name="风控阈值配置表V2.3.md",
+        version="V2.3",
+        heading_path="参数配置 › 预警阈值明细表",
+        content=table_chunk,
+        score=0.030,
+    )
+    stub_llm = _EvidenceCapturingLLMProvider(
+        required_terms=("| 参数项 | 触发条件 | 处理动作 |", "平仓线+15%", "橙色预警"),
+        grounded_reply="当维持担保比例低于平仓线+15%时触发橙色预警并推送短信 [#1]。",
+    )
+
+    async def _run() -> None:
+        res = await stream_generate_ask_answer(
+            question="维持担保比例低于平仓线+15%会触发什么预警？",
+            selected_text=None,
+            segment_text=None,
+            meeting_title="阈值评审",
+            prior_segments=[],
+            kb_result=ExplainKBSearchResult(hits=[hit], kb_empty=False),
+            llm_provider=stub_llm,
+        )
+        kb_section = _extract_kb_section_from_user_prompt(
+            stub_llm.captured_messages[0][1]["content"]
+        )
+        assert "| 参数项 | 触发条件 | 处理动作 |" in kb_section
+        assert "| --- | --- | --- |" in kb_section
+        assert "平仓线+15%" in kb_section
+        assert "橙色预警" in kb_section
+        assert "橙色预警" in res.answer_md
+        assert len(res.citations[0].snippet) <= 220
+        assert "橙色预警" in res.citations[0].snippet
+
+    asyncio.run(_run())
+
+
+def test_ask_rag_anti_hallucination_and_zero_overlap_fallback() -> None:
+    """Anti-hallucination rule stays intact on 0 hits, and zero-overlap vector hit falls back gracefully."""
+
+    async def _run() -> None:
+        # 1. Non-empty KB with 0 hits -> prompt contains no-hit msg, citations=[], answer says not found
+        no_hit_llm = _EvidenceCapturingLLMProvider(
+            required_terms=("不可能命中的条款",),
+            grounded_reply="should-not-happen",
+            missing_reply="知识库中未找到相关内容。",
+        )
+        res_no_hit = await stream_generate_ask_answer(
+            question="请问火星基地结算口径是什么？",
+            selected_text=None,
+            segment_text=None,
+            meeting_title="业务评审",
+            prior_segments=[],
+            kb_result=ExplainKBSearchResult(hits=[], kb_empty=False),
+            llm_provider=no_hit_llm,
+        )
+        assert res_no_hit.citations == []
+        assert NO_KB_CONTENT_NO_HIT_MSG in res_no_hit.answer_md
+        sys_prompt = no_hit_llm.captured_messages[0][0]["content"]
+        user_prompt = no_hit_llm.captured_messages[0][1]["content"]
+        assert "反幻觉铁律" in sys_prompt
+        assert NO_KB_CONTENT_NO_HIT_MSG in user_prompt
+
+        # 2. Pure semantic hit (zero literal lexical overlap) -> graceful head fallback, non-empty evidence
+        semantic_hit = ExplainKBHit(
+            chunk_id="chk_sem",
+            doc_id="doc_sem",
+            kb_id="kb_default",
+            doc_name="术语表.md",
+            version="V1.0",
+            heading_path="基础概念",
+            content="客户信用账户担保品折算率由证券公司风控委员会按月度评估并动态下发至交易网关。" * 10,
+            score=0.015,
+        )
+        sem_llm = _EvidenceCapturingLLMProvider(
+            required_terms=("担保品折算率",),
+            grounded_reply="参考相关概念 [#1]。",
+        )
+        res_sem = await stream_generate_ask_answer(
+            question="alpha beta gamma delta",
+            selected_text=None,
+            segment_text=None,
+            meeting_title="概念对齐",
+            prior_segments=[],
+            kb_result=ExplainKBSearchResult(hits=[semantic_hit], kb_empty=False),
+            llm_provider=sem_llm,
+        )
+        assert len(res_sem.citations) == 1
+        assert 0 < len(res_sem.citations[0].snippet) <= 220
+        assert "担保品折算率" in sem_llm.captured_messages[0][1]["content"]
 
     asyncio.run(_run())

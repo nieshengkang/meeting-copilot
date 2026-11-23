@@ -17,6 +17,8 @@ from app.providers.base import LLMProvider
 from app.providers.mock import MockLLMProvider
 from app.storage.explain_repo import CitationRecord, SegmentRecord
 
+from .evidence import build_prompt_kb_block, build_ui_snippet, extract_query_terms
+
 VerbosityLevel = Literal["concise", "standard", "detailed"]
 ExplainSectionKey = Literal["talk", "logic", "relation", "questions"]
 
@@ -76,9 +78,23 @@ class GeneratedExplanation:
     provider: str
     is_mock: bool
     latency_ms: int
+    prompt_kb_block: str = ""
 
 
-def make_snippet(content: str, max_chars: int = 160) -> str:
+def make_snippet(
+    content: str,
+    max_chars: int = 160,
+    *,
+    query: str | None = None,
+    auxiliary_text: str | None = None,
+) -> str:
+    if query or auxiliary_text:
+        return build_ui_snippet(
+            content,
+            query=query,
+            max_chars=max_chars,
+            auxiliary_text=auxiliary_text,
+        )
     cleaned = re.sub(r"\s+", " ", (content or "").strip())
     if len(cleaned) <= max_chars:
         return cleaned
@@ -88,11 +104,18 @@ def make_snippet(content: str, max_chars: int = 160) -> str:
 def build_citations(
     hits: Sequence[ExplainKBHit],
     *,
-    max_snippet_chars: int = 160,
+    max_snippet_chars: int = 200,
+    query: str | None = None,
+    auxiliary_text: str | None = None,
 ) -> list[CitationRecord]:
     """Convert top KB search hits into 1-indexed Contract 04 CitationRecords."""
     if not hits:
         return []
+    terms = (
+        extract_query_terms(query, auxiliary_text=auxiliary_text)
+        if (query or auxiliary_text)
+        else None
+    )
     return [
         CitationRecord(
             citation_index=idx,
@@ -102,7 +125,11 @@ def build_citations(
             doc_name=hit.doc_name,
             version=hit.version,
             heading_path=hit.heading_path,
-            snippet=make_snippet(hit.content, max_chars=max_snippet_chars),
+            snippet=(
+                build_ui_snippet(hit.content, max_chars=max_snippet_chars, terms=terms)
+                if terms is not None
+                else make_snippet(hit.content, max_chars=max_snippet_chars)
+            ),
             score=round(float(hit.score), 6),
         )
         for idx, hit in enumerate(hits, start=1)
@@ -179,14 +206,16 @@ def _build_explain_messages(
     citations: Sequence[CitationRecord],
     kb_empty: bool,
     verbosity: VerbosityLevel,
+    kb_block: str | None = None,
 ) -> list[dict[str, str]]:
-    if citations:
-        kb_block = "\n".join(
-            f"[#{c.citation_index}] {c.doc_name} ({c.version}) › {c.heading_path}: {c.snippet}"
-            for c in citations
-        )
-    else:
-        kb_block = NO_KB_CONTENT_EMPTY_MSG if kb_empty else NO_KB_CONTENT_NO_HIT_MSG
+    if kb_block is None:
+        if citations:
+            kb_block = "\n".join(
+                f"[#{c.citation_index}] {c.doc_name} ({c.version}) › {c.heading_path}: {c.snippet}"
+                for c in citations
+            )
+        else:
+            kb_block = NO_KB_CONTENT_EMPTY_MSG if kb_empty else NO_KB_CONTENT_NO_HIT_MSG
 
     system_prompt = (
         "你是会议需求评审助手（业务翻译官）。请将当前发言翻译成大白话，并输出 JSON 对象，"
@@ -297,8 +326,20 @@ async def stream_generate_explanation(
 ) -> GeneratedExplanation:
     """Generate a 4-section RAG explanation, enforcing anti-hallucination & verbosity rules."""
     start = time.perf_counter()
-    citations = build_citations(kb_result.hits)
+    citations = build_citations(kb_result.hits, query=raw_text)
     rolling_ctx = build_rolling_context(prior_segments)
+    kb_block = build_prompt_kb_block(
+        kb_result.hits,
+        citations,
+        query=raw_text,
+        kb_empty=kb_result.kb_empty,
+        no_hit_msg=NO_KB_CONTENT_NO_HIT_MSG,
+        empty_msg=NO_KB_CONTENT_EMPTY_MSG,
+        top_rich_count=3,
+        rich_max_chars=550,
+        tail_max_chars=140,
+        total_budget_chars=1850,
+    )
 
     fallback_sections = MockLLMProvider.build_explain_sections(
         raw_text=raw_text,
@@ -321,6 +362,7 @@ async def stream_generate_explanation(
         citations=citations,
         kb_empty=kb_result.kb_empty,
         verbosity=verbosity,
+        kb_block=kb_block,
     )
 
     # Always drive `llm_provider.stream_chat` so timeout / concurrency / custom mock hooks execute
@@ -392,4 +434,5 @@ async def stream_generate_explanation(
         provider=llm_provider.provider_name,
         is_mock=llm_provider.is_mock,
         latency_ms=latency_ms,
+        prompt_kb_block=kb_block,
     )

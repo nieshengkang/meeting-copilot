@@ -13,6 +13,7 @@ from app.providers.base import LLMProvider
 from app.providers.mock import MockLLMProvider
 from app.storage.explain_repo import CitationRecord, SegmentRecord
 
+from .evidence import build_prompt_kb_block
 from .explainer import (
     ExplainKBSearchResult,
     NO_KB_CONTENT_EMPTY_MSG,
@@ -31,6 +32,7 @@ class GeneratedAskAnswer:
     model: str
     provider: str
     is_mock: bool
+    prompt_kb_block: str = ""
 
 
 def _build_ask_messages(
@@ -42,14 +44,16 @@ def _build_ask_messages(
     rolling_context: str,
     citations: Sequence[CitationRecord],
     kb_empty: bool,
+    kb_block: str | None = None,
 ) -> list[dict[str, str]]:
-    if citations:
-        kb_block = "\n".join(
-            f"[#{c.citation_index}] {c.doc_name} ({c.version}) › {c.heading_path}: {c.snippet}"
-            for c in citations
-        )
-    else:
-        kb_block = NO_KB_CONTENT_EMPTY_MSG if kb_empty else NO_KB_CONTENT_NO_HIT_MSG
+    if kb_block is None:
+        if citations:
+            kb_block = "\n".join(
+                f"[#{c.citation_index}] {c.doc_name} ({c.version}) › {c.heading_path}: {c.snippet}"
+                for c in citations
+            )
+        else:
+            kb_block = NO_KB_CONTENT_EMPTY_MSG if kb_empty else NO_KB_CONTENT_NO_HIT_MSG
 
     system_prompt = (
         "你是会议需求评审助手。请结合当前会议上下文和知识库检索片段，简洁清晰地回答用户的会中追问。\n"
@@ -82,8 +86,26 @@ async def stream_generate_ask_answer(
     on_delta: AskDeltaFn | None = None,
 ) -> GeneratedAskAnswer:
     """Stream a follow-up Q&A answer with RAG citations and anti-hallucination guarantees."""
-    citations = build_citations(kb_result.hits)
+    query_focus = f"{question} {selected_text}".strip() if selected_text else question
+    citations = build_citations(
+        kb_result.hits,
+        query=query_focus,
+        auxiliary_text=segment_text,
+    )
     rolling_ctx = build_rolling_context(prior_segments)
+    kb_block = build_prompt_kb_block(
+        kb_result.hits,
+        citations,
+        query=query_focus,
+        auxiliary_text=segment_text,
+        kb_empty=kb_result.kb_empty,
+        no_hit_msg=NO_KB_CONTENT_NO_HIT_MSG,
+        empty_msg=NO_KB_CONTENT_EMPTY_MSG,
+        top_rich_count=3,
+        rich_max_chars=720,
+        tail_max_chars=160,
+        total_budget_chars=2400,
+    )
 
     messages = _build_ask_messages(
         question=question,
@@ -93,6 +115,7 @@ async def stream_generate_ask_answer(
         rolling_context=rolling_ctx,
         citations=citations,
         kb_empty=kb_result.kb_empty,
+        kb_block=kb_block,
     )
 
     if isinstance(llm_provider, MockLLMProvider):
@@ -137,4 +160,5 @@ async def stream_generate_ask_answer(
         model=llm_provider.model_name,
         provider=llm_provider.provider_name,
         is_mock=llm_provider.is_mock,
+        prompt_kb_block=kb_block,
     )

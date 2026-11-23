@@ -608,7 +608,10 @@ class ExplainService:
         )
         if self._usage_recorder is not None:
             try:
-                in_text = seg.raw_text + "\n" + "\n".join(h.content for h in kb_result.hits)
+                kb_in = generated.prompt_kb_block or "\n".join(
+                    c.snippet for c in generated.citations
+                )
+                in_text = seg.raw_text + "\n" + kb_in
                 self._usage_recorder(
                     meeting_id=seg.meeting_id,
                     kind="llm",
@@ -900,6 +903,9 @@ class ExplainService:
             )
             if self._usage_recorder is not None:
                 try:
+                    kb_in = generated.prompt_kb_block or "\n".join(
+                        c.snippet for c in generated.citations
+                    )
                     in_text = (
                         qa_record.question
                         + "\n"
@@ -907,7 +913,7 @@ class ExplainService:
                         + "\n"
                         + (segment_text or "")
                         + "\n"
-                        + "\n".join(h.content for h in kb_result.hits)
+                        + kb_in
                     )
                     self._usage_recorder(
                         meeting_id=qa_record.meeting_id,
