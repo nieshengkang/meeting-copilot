@@ -9,6 +9,7 @@ import httpx
 from app.core.errors import AppError, ErrorCode
 from app.core.secrets import InMemorySecretStore
 from app.providers.base import ASRProvider, EmbeddingProvider, LLMProvider
+from app.providers.dashscope_asr import DashScopeASRProvider
 from app.providers.mock import MockASRProvider, MockEmbeddingProvider, MockLLMProvider
 from app.providers.openai_compat import (
     OpenAICompatEmbeddingProvider,
@@ -37,6 +38,13 @@ class ProviderRegistry:
         if provider_name == "mock":
             return MockASRProvider()
         secret_id, secret_key = secrets.get_asr_credentials()
+        if provider_name in {"dashscope", "aliyun", "alibaba"}:
+            return DashScopeASRProvider(
+                provider=provider_name,
+                model=str(asr_cfg.get("engine", "paraformer-realtime-v2")).strip(),
+                hotwords_enabled=bool(asr_cfg.get("hotwords_enabled", False)),
+                api_key=secret_key,
+            )
         return TencentASRProvider(
             provider=provider_name,
             app_id=str(asr_cfg.get("app_id", "")).strip(),

@@ -1,0 +1,594 @@
+"""Alibaba Cloud DashScope real-time ASR provider (Paraformer / Fun-ASR WebSocket inference)."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Awaitable, Callable, Sequence
+import inspect
+import json
+import logging
+import time
+from typing import Any
+import uuid
+
+import websockets
+
+from app.core.errors import AppError, ErrorCode
+from app.providers.base import (
+    DEFAULT_RING_BUFFER_MAX_FRAMES,
+    ASRErrorCallback,
+    ASRProvider,
+    ASRSession,
+    ASRStatusCallback,
+    ASRTranscriptCallback,
+    ASRTranscriptEvent,
+    AudioChannel,
+    BoundedPCMFrameBuffer,
+    ConnectivityResult,
+)
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_DASHSCOPE_ASR_WS_URL = "wss://dashscope.aliyuncs.com/api-ws/v1/inference"
+DEFAULT_DASHSCOPE_ASR_MODEL = "paraformer-realtime-v2"
+
+DashScopeWSConnector = Callable[[str, dict[str, str], float], Awaitable[Any]]
+
+_CONNECT_PARAMS = inspect.signature(websockets.connect).parameters
+_HEADERS_KWARG = "additional_headers" if "additional_headers" in _CONNECT_PARAMS else "extra_headers"
+_SUPPORTS_PROXY_KWARG = "proxy" in _CONNECT_PARAMS
+
+
+def normalize_dashscope_asr_model(engine: str | None) -> str:
+    """Resolve a valid DashScope real-time ASR model name from settings.asr.engine."""
+    cleaned = (engine or "").strip()
+    if not cleaned or cleaned.lower() in {"16k_zh", "bigmodel", "mock"}:
+        return DEFAULT_DASHSCOPE_ASR_MODEL
+    return cleaned
+
+
+def _validate_dashscope_api_key(api_key: str | None) -> str:
+    cleaned = (api_key or "").strip()
+    if not cleaned:
+        raise AppError(
+            code=ErrorCode.PROVIDER_NOT_CONFIGURED,
+            status_code=400,
+            message="DashScope ASR API key is not configured in runtime memory",
+        )
+    try:
+        cleaned.encode("ascii")
+    except UnicodeEncodeError as exc:
+        raise AppError(
+            code=ErrorCode.PROVIDER_AUTH_FAILED,
+            status_code=400,
+            message="DashScope ASR API key contains invalid non-ASCII characters; please check and re-save",
+        ) from exc
+    return cleaned
+
+
+async def _default_dashscope_ws_connector(
+    url: str,
+    headers: dict[str, str],
+    open_timeout: float,
+) -> Any:
+    kwargs: dict[str, Any] = {
+        _HEADERS_KWARG: headers,
+        "open_timeout": open_timeout,
+        "ping_interval": 20,
+        "ping_timeout": 20,
+    }
+    if _SUPPORTS_PROXY_KWARG:
+        kwargs["proxy"] = True
+    try:
+        return await websockets.connect(url, **kwargs)
+    except (ImportError, OSError) as exc:
+        if _SUPPORTS_PROXY_KWARG and kwargs.get("proxy") is True:
+            logger.warning(
+                "DashScope WS connect via env proxy failed (%s); retrying direct connection",
+                type(exc).__name__,
+            )
+            kwargs["proxy"] = None
+            return await websockets.connect(url, **kwargs)
+        raise
+
+
+def _extract_ws_status_code(exc: Exception) -> int | None:
+    resp = getattr(exc, "response", None)
+    if resp is not None:
+        code = getattr(resp, "status_code", None)
+        if isinstance(code, int):
+            return code
+    status_code = getattr(exc, "status_code", None)
+    if isinstance(status_code, int):
+        return status_code
+    return None
+
+
+def _build_run_task_message(
+    *,
+    task_id: str,
+    model: str,
+    sample_rate: int = 16000,
+) -> str:
+    payload: dict[str, Any] = {
+        "header": {
+            "action": "run-task",
+            "task_id": task_id,
+            "streaming": "duplex",
+        },
+        "payload": {
+            "task_group": "audio",
+            "task": "asr",
+            "function": "recognition",
+            "model": model,
+            "parameters": {
+                "format": "pcm",
+                "sample_rate": sample_rate,
+                "language_hints": ["zh", "en"],
+            },
+            "input": {},
+        },
+    }
+    return json.dumps(payload, ensure_ascii=False)
+
+
+def _build_finish_task_message(*, task_id: str) -> str:
+    payload: dict[str, Any] = {
+        "header": {
+            "action": "finish-task",
+            "task_id": task_id,
+            "streaming": "duplex",
+        },
+        "payload": {
+            "input": {},
+        },
+    }
+    return json.dumps(payload, ensure_ascii=False)
+
+
+class DashScopeRealtimeASRSession(ASRSession):
+    """Alibaba Cloud DashScope Paraformer WebSocket streaming ASR session."""
+
+    def __init__(
+        self,
+        *,
+        channel: AudioChannel,
+        api_key: str,
+        model: str = DEFAULT_DASHSCOPE_ASR_MODEL,
+        ws_url: str = DEFAULT_DASHSCOPE_ASR_WS_URL,
+        on_transcript: ASRTranscriptCallback,
+        on_status: ASRStatusCallback | None = None,
+        on_error: ASRErrorCallback | None = None,
+        ws_connector: DashScopeWSConnector | None = None,
+        ring_buffer_max_frames: int = DEFAULT_RING_BUFFER_MAX_FRAMES,
+        base_backoff_s: float = 0.5,
+        max_backoff_s: float = 10.0,
+        hotwords: Sequence[str] | None = None,
+        start_timeout_s: float = 10.0,
+    ) -> None:
+        self._channel = channel
+        self._api_key = _validate_dashscope_api_key(api_key)
+        self._model = normalize_dashscope_asr_model(model)
+        self._ws_url = ws_url.strip() or DEFAULT_DASHSCOPE_ASR_WS_URL
+        self._on_transcript = on_transcript
+        self._on_status = on_status
+        self._on_error = on_error
+        self._ws_connector = ws_connector or _default_dashscope_ws_connector
+        self._ring_buffer = BoundedPCMFrameBuffer(max_frames=ring_buffer_max_frames)
+        self._base_backoff_s = max(0.0, float(base_backoff_s))
+        self._max_backoff_s = max(self._base_backoff_s, float(max_backoff_s))
+        self._hotwords: list[str] = [str(w).strip() for w in (hotwords or ()) if str(w).strip()][:100]
+        self._start_timeout_s = max(1.0, float(start_timeout_s))
+
+        self._status = "idle"
+        self._paused = False
+        self._stopped = False
+        self._ws: Any = None
+        self._task_id: str | None = None
+        self._task_started = asyncio.Event()
+        self._send_lock = asyncio.Lock()
+        self._recv_task: asyncio.Task[None] | None = None
+        self._reconnect_task: asyncio.Task[None] | None = None
+        self._reconnect_attempts = 0
+
+    @property
+    def channel(self) -> AudioChannel:
+        return self._channel
+
+    @property
+    def is_mock(self) -> bool:
+        return False
+
+    @property
+    def status(self) -> str:
+        return self._status
+
+    @property
+    def ring_buffer(self) -> BoundedPCMFrameBuffer:
+        return self._ring_buffer
+
+    @property
+    def hotwords(self) -> list[str]:
+        return list(self._hotwords)
+
+    async def _set_status(self, new_status: str) -> None:
+        if self._status == new_status:
+            return
+        self._status = new_status
+        if self._on_status is not None:
+            await self._on_status(self._channel, new_status)
+
+    async def start(self) -> None:
+        self._stopped = False
+        self._paused = False
+        await self._connect_once()
+
+    async def _connect_once(self) -> None:
+        await self._set_status("connecting")
+        self._task_started.clear()
+        task_id = uuid.uuid4().hex
+        headers = {
+            "Authorization": f"bearer {self._api_key}",
+            "X-DashScope-DataInspection": "enable",
+        }
+        ws = await self._ws_connector(self._ws_url, headers, self._start_timeout_s)
+        self._ws = ws
+        self._task_id = task_id
+
+        await ws.send(_build_run_task_message(task_id=task_id, model=self._model))
+        self._recv_task = asyncio.create_task(self._recv_loop(ws))
+
+        try:
+            await asyncio.wait_for(self._task_started.wait(), timeout=self._start_timeout_s)
+        except TimeoutError as exc:
+            await self._close_ws_quietly()
+            raise ConnectionError("DashScope ASR did not emit task-started within timeout") from exc
+
+        if self._ws is None or self._stopped:
+            raise ConnectionError("DashScope ASR task failed before streaming started")
+
+        self._reconnect_attempts = 0
+        await self._set_status("connected")
+        await self._flush_ring_buffer()
+
+    async def _flush_ring_buffer(self) -> None:
+        if self._ws is None or len(self._ring_buffer) == 0:
+            return
+        buffered_frames = self._ring_buffer.drain()
+        for idx, frame in enumerate(buffered_frames):
+            try:
+                async with self._send_lock:
+                    if self._ws is None:
+                        raise ConnectionError("WebSocket closed during buffer replay")
+                    await self._ws.send(frame)
+            except Exception:
+                for unsent in buffered_frames[idx:]:
+                    self._ring_buffer.push(unsent)
+                self._schedule_reconnect("DashScope ASR interrupted while flushing buffered frames")
+                return
+
+    async def send_frame(self, pcm_frame: bytes) -> None:
+        if self._stopped or self._paused:
+            return
+        if self._ws is None or self._status != "connected" or not self._task_started.is_set():
+            evicted = self._ring_buffer.push(pcm_frame)
+            if evicted and self._ring_buffer.dropped_frames % 25 == 1:
+                logger.warning(
+                    "DashScope ASR %s ring buffer overflow: dropped %d oldest PCM frame(s)",
+                    self._channel,
+                    self._ring_buffer.dropped_frames,
+                )
+            return
+
+        try:
+            async with self._send_lock:
+                if self._ws is None:
+                    raise ConnectionError("DashScope ASR socket unavailable")
+                await self._ws.send(pcm_frame)
+        except Exception as exc:
+            logger.warning(
+                "DashScope ASR %s send_frame failed (%s); buffering & reconnecting",
+                self._channel,
+                type(exc).__name__,
+            )
+            self._ring_buffer.push(pcm_frame)
+            await self._close_ws_quietly()
+            self._schedule_reconnect(f"DashScope ASR disconnected: {type(exc).__name__}")
+
+    def _schedule_reconnect(self, reason: str) -> None:
+        if self._stopped:
+            return
+        if self._reconnect_task is not None and not self._reconnect_task.done():
+            return
+        self._reconnect_task = asyncio.create_task(self._reconnect_loop(reason))
+
+    async def _reconnect_loop(self, reason: str) -> None:
+        await self._set_status("reconnecting")
+        if self._on_error is not None:
+            await self._on_error(self._channel, "ASR_RECONNECTING", reason)
+
+        while not self._stopped:
+            delay = min(self._max_backoff_s, self._base_backoff_s * (2**self._reconnect_attempts))
+            self._reconnect_attempts += 1
+            if delay > 0:
+                await asyncio.sleep(delay)
+            if self._stopped:
+                return
+            try:
+                await self._connect_once()
+                return
+            except Exception as exc:
+                logger.warning(
+                    "DashScope ASR %s reconnect attempt %d failed: %s",
+                    self._channel,
+                    self._reconnect_attempts,
+                    type(exc).__name__,
+                )
+                await self._set_status("reconnecting")
+
+    async def _recv_loop(self, ws: Any) -> None:
+        try:
+            while not self._stopped:
+                raw_msg = await ws.recv()
+                if raw_msg is None:
+                    break
+                if isinstance(raw_msg, bytes):
+                    raw_msg = raw_msg.decode("utf-8", errors="replace")
+                await self._handle_server_message(str(raw_msg))
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            if self._stopped:
+                return
+            logger.warning("DashScope ASR %s receive loop disconnected: %s", self._channel, type(exc).__name__)
+            await self._close_ws_quietly()
+            self._schedule_reconnect(f"DashScope ASR receive closed: {type(exc).__name__}")
+
+    async def _handle_server_message(self, raw_text: str) -> None:
+        try:
+            data = json.loads(raw_text)
+        except json.JSONDecodeError:
+            return
+        if not isinstance(data, dict):
+            return
+
+        header = data.get("header")
+        if not isinstance(header, dict):
+            return
+        event = str(header.get("event", "")).strip()
+
+        if event == "task-started":
+            self._task_started.set()
+            return
+
+        if event == "task-failed":
+            err_code = str(header.get("error_code", "ASR_TASK_FAILED")).strip() or "ASR_TASK_FAILED"
+            err_msg = str(header.get("error_message", "DashScope ASR task failed")).strip()
+            self._task_started.set()
+            await self._close_ws_quietly()
+            if self._on_error is not None:
+                await self._on_error(self._channel, err_code, err_msg)
+            return
+
+        if event == "task-finished":
+            return
+
+        if event != "result-generated":
+            return
+
+        payload = data.get("payload")
+        if not isinstance(payload, dict):
+            return
+        output = payload.get("output")
+        if not isinstance(output, dict):
+            return
+        sentence = output.get("sentence")
+        if not isinstance(sentence, dict):
+            return
+
+        text = str(sentence.get("text", "")).strip()
+        if not text:
+            return
+
+        is_final = bool(sentence.get("sentence_end", False))
+        begin_time = sentence.get("begin_time")
+        end_time = sentence.get("end_time")
+        start_ms = max(0, int(begin_time)) if isinstance(begin_time, (int, float)) else 0
+        end_ms = max(start_ms, int(end_time)) if isinstance(end_time, (int, float)) else start_ms
+
+        evt = ASRTranscriptEvent(
+            channel=self._channel,
+            text=text,
+            is_final=is_final,
+            start_ms=start_ms,
+            end_ms=end_ms,
+            is_mock=False,
+        )
+        await self._on_transcript(evt)
+
+    async def pause(self) -> None:
+        self._paused = True
+
+    async def resume(self) -> None:
+        self._paused = False
+
+    async def _close_ws_quietly(self) -> None:
+        ws = self._ws
+        self._ws = None
+        if ws is not None:
+            try:
+                await ws.close()
+            except Exception:
+                pass
+
+    async def stop(self) -> None:
+        self._stopped = True
+        self._paused = False
+        if self._reconnect_task is not None and not self._reconnect_task.done():
+            self._reconnect_task.cancel()
+            try:
+                await self._reconnect_task
+            except asyncio.CancelledError:
+                pass
+        self._reconnect_task = None
+
+        ws = self._ws
+        task_id = self._task_id
+        if ws is not None and task_id is not None:
+            try:
+                async with self._send_lock:
+                    await ws.send(_build_finish_task_message(task_id=task_id))
+            except Exception:
+                pass
+            await asyncio.sleep(0.05)
+
+        if self._recv_task is not None and not self._recv_task.done():
+            self._recv_task.cancel()
+            try:
+                await self._recv_task
+            except asyncio.CancelledError:
+                pass
+        self._recv_task = None
+
+        await self._close_ws_quietly()
+        await self._set_status("closed")
+
+
+class DashScopeASRProvider(ASRProvider):
+    """Alibaba Cloud DashScope real-time ASR provider (Paraformer / Fun-ASR)."""
+
+    def __init__(
+        self,
+        *,
+        provider: str = "dashscope",
+        model: str = DEFAULT_DASHSCOPE_ASR_MODEL,
+        hotwords_enabled: bool = False,
+        api_key: str | None = None,
+        ws_url: str = DEFAULT_DASHSCOPE_ASR_WS_URL,
+        ws_connector: DashScopeWSConnector | None = None,
+    ) -> None:
+        self._provider = provider
+        self._model = normalize_dashscope_asr_model(model)
+        self._hotwords_enabled = hotwords_enabled
+        self._api_key = api_key
+        self._ws_url = ws_url.strip() or DEFAULT_DASHSCOPE_ASR_WS_URL
+        self._ws_connector = ws_connector or _default_dashscope_ws_connector
+
+    @property
+    def provider_name(self) -> str:
+        return self._provider
+
+    @property
+    def is_mock(self) -> bool:
+        return False
+
+    async def test_connectivity(self, timeout_ms: int = 5000) -> ConnectivityResult:
+        cleaned_key = _validate_dashscope_api_key(self._api_key)
+        timeout_sec = max(1.0, timeout_ms / 1000.0)
+        headers = {
+            "Authorization": f"bearer {cleaned_key}",
+            "X-DashScope-DataInspection": "enable",
+        }
+        task_id = uuid.uuid4().hex
+        start = time.perf_counter()
+
+        ws: Any = None
+        try:
+            ws = await asyncio.wait_for(
+                self._ws_connector(self._ws_url, headers, timeout_sec),
+                timeout=timeout_sec,
+            )
+            await ws.send(_build_run_task_message(task_id=task_id, model=self._model))
+
+            deadline = time.perf_counter() + timeout_sec
+            while True:
+                remaining = deadline - time.perf_counter()
+                if remaining <= 0:
+                    raise TimeoutError("Timed out awaiting DashScope ASR task-started")
+                raw_msg = await asyncio.wait_for(ws.recv(), timeout=remaining)
+                if isinstance(raw_msg, bytes):
+                    raw_msg = raw_msg.decode("utf-8", errors="replace")
+                data = json.loads(str(raw_msg)) if raw_msg else {}
+                header = data.get("header", {}) if isinstance(data, dict) else {}
+                event = str(header.get("event", "")).strip()
+                if event == "task-started":
+                    break
+                if event == "task-failed":
+                    err_code = str(header.get("error_code", "")).strip()
+                    err_msg = str(header.get("error_message", "DashScope ASR rejected task")).strip()
+                    lower_code = err_code.lower()
+                    if any(k in lower_code for k in ("auth", "invalidapikey", "unauthorized", "forbidden", "accessdenied")):
+                        raise AppError(
+                            code=ErrorCode.PROVIDER_AUTH_FAILED,
+                            status_code=502,
+                            message=f"DashScope ASR authentication failed: {err_msg}",
+                        )
+                    raise AppError(
+                        code=ErrorCode.PROVIDER_UNREACHABLE,
+                        status_code=502,
+                        message=f"DashScope ASR rejected model '{self._model}' ({err_code or 'task-failed'}): {err_msg}",
+                    )
+
+            try:
+                await ws.send(_build_finish_task_message(task_id=task_id))
+            except Exception:
+                pass
+        except AppError:
+            raise
+        except TimeoutError as exc:
+            raise AppError(
+                code=ErrorCode.PROVIDER_TIMEOUT,
+                status_code=504,
+                message=f"DashScope ASR connectivity test timed out after {timeout_ms}ms",
+            ) from exc
+        except Exception as exc:
+            status_code = _extract_ws_status_code(exc)
+            if status_code in (401, 403):
+                raise AppError(
+                    code=ErrorCode.PROVIDER_AUTH_FAILED,
+                    status_code=502,
+                    message=f"DashScope ASR rejected API key (HTTP {status_code})",
+                ) from exc
+            raise AppError(
+                code=ErrorCode.PROVIDER_UNREACHABLE,
+                status_code=502,
+                message=f"DashScope ASR endpoint is unreachable: {type(exc).__name__}",
+            ) from exc
+        finally:
+            if ws is not None:
+                try:
+                    await ws.close()
+                except Exception:
+                    pass
+
+        latency_ms = max(1, int((time.perf_counter() - start) * 1000))
+        return ConnectivityResult(
+            target="asr",
+            provider=self._provider,
+            ok=True,
+            latency_ms=latency_ms,
+            message=f"Connected to Alibaba Cloud DashScope ASR ({self._model})",
+            is_mock=False,
+        )
+
+    def create_session(
+        self,
+        *,
+        channel: AudioChannel,
+        on_transcript: ASRTranscriptCallback,
+        on_status: ASRStatusCallback | None = None,
+        on_error: ASRErrorCallback | None = None,
+        hotwords: Sequence[str] | None = None,
+    ) -> ASRSession:
+        cleaned_key = _validate_dashscope_api_key(self._api_key)
+        return DashScopeRealtimeASRSession(
+            channel=channel,
+            api_key=cleaned_key,
+            model=self._model,
+            ws_url=self._ws_url,
+            on_transcript=on_transcript,
+            on_status=on_status,
+            on_error=on_error,
+            ws_connector=self._ws_connector,
+            hotwords=hotwords if self._hotwords_enabled else None,
+        )
