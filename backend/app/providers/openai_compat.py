@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 import json
+import logging
 import time
 from urllib.parse import urlparse
 
@@ -18,7 +19,73 @@ from app.providers.base import (
     LLMProvider,
 )
 
+logger = logging.getLogger(__name__)
+
 EMBEDDING_BATCH_SIZE = 64
+DASHSCOPE_EMBEDDING_BATCH_SIZE = 10
+
+
+def _resolve_embedding_batch_size(provider: str, base_url: str) -> int:
+    """Alibaba Cloud DashScope text-embedding-v3/v4 enforces max 10 items per batch."""
+    norm_provider = provider.strip().lower()
+    norm_url = base_url.strip().lower()
+    if norm_provider in {"qwen", "dashscope", "aliyun", "alibaba"} or "dashscope.aliyuncs.com" in norm_url:
+        return DASHSCOPE_EMBEDDING_BATCH_SIZE
+    return EMBEDDING_BATCH_SIZE
+
+
+def _create_async_client(
+    *,
+    timeout_sec: float,
+    transport: httpx.AsyncBaseTransport | None,
+    trust_env: bool,
+) -> httpx.AsyncClient:
+    """Construct httpx.AsyncClient, falling back gracefully if SOCKS proxy lacks socksio."""
+    try:
+        return httpx.AsyncClient(
+            timeout=httpx.Timeout(timeout_sec),
+            transport=transport,
+            trust_env=trust_env,
+        )
+    except ImportError as exc:
+        if trust_env:
+            logger.warning(
+                "httpx environment proxy initialization failed (%s); retrying direct connection without env proxy",
+                exc,
+            )
+            return httpx.AsyncClient(
+                timeout=httpx.Timeout(timeout_sec),
+                transport=transport,
+                trust_env=False,
+            )
+        raise AppError(
+            code=ErrorCode.PROVIDER_UNREACHABLE,
+            status_code=502,
+            message=f"HTTP client proxy dependency missing: {exc}",
+        ) from exc
+    except ValueError as exc:
+        raise AppError(
+            code=ErrorCode.PROVIDER_UNREACHABLE,
+            status_code=502,
+            message=f"Invalid HTTP proxy or client configuration: {exc}",
+        ) from exc
+
+
+def _build_auth_headers(cleaned_key: str, label: str, *, json_content: bool = False) -> dict[str, str]:
+    headers: dict[str, str] = {}
+    if json_content:
+        headers["Content-Type"] = "application/json"
+    if cleaned_key:
+        try:
+            cleaned_key.encode("ascii")
+        except UnicodeEncodeError as exc:
+            raise AppError(
+                code=ErrorCode.PROVIDER_AUTH_FAILED,
+                status_code=400,
+                message=f"{label} API key contains invalid non-ASCII characters; please check and re-save",
+            ) from exc
+        headers["Authorization"] = f"Bearer {cleaned_key}"
+    return headers
 
 
 def _validate_http_url(url: str, label: str) -> str:
@@ -72,12 +139,12 @@ async def _probe_openai_compat(
 
     probe_url = f"{normalized_url}/models"
     timeout_sec = max(0.1, timeout_ms / 1000.0)
-    headers = {"Authorization": f"Bearer {cleaned_key}"} if cleaned_key else {}
+    headers = _build_auth_headers(cleaned_key, label)
 
     start = time.perf_counter()
     try:
-        async with httpx.AsyncClient(
-            timeout=httpx.Timeout(timeout_sec),
+        async with _create_async_client(
+            timeout_sec=timeout_sec,
             transport=transport,
             trust_env=not is_loopback,
         ) as client:
@@ -191,13 +258,11 @@ class OpenAICompatLLMProvider(LLMProvider):
 
         endpoint_url = f"{normalized_url}/chat/completions"
         timeout_sec = max(0.05, timeout_ms / 1000.0)
-        headers: dict[str, str] = {"Content-Type": "application/json"}
-        if cleaned_key:
-            headers["Authorization"] = f"Bearer {cleaned_key}"
+        headers = _build_auth_headers(cleaned_key, "LLM", json_content=True)
 
         try:
-            async with httpx.AsyncClient(
-                timeout=httpx.Timeout(timeout_sec),
+            async with _create_async_client(
+                timeout_sec=timeout_sec,
                 transport=self._transport,
                 trust_env=not is_loopback,
             ) as client:
@@ -380,20 +445,19 @@ class OpenAICompatEmbeddingProvider(EmbeddingProvider):
 
         endpoint_url = f"{normalized_url}/embeddings"
         timeout_sec = max(1.0, timeout_ms / 1000.0)
-        headers: dict[str, str] = {"Content-Type": "application/json"}
-        if cleaned_key:
-            headers["Authorization"] = f"Bearer {cleaned_key}"
+        headers = _build_auth_headers(cleaned_key, "Embedding", json_content=True)
+        batch_size = _resolve_embedding_batch_size(self._provider, normalized_url)
 
         all_vectors: list[list[float]] = []
         dim: int | None = None
 
-        async with httpx.AsyncClient(
-            timeout=httpx.Timeout(timeout_sec),
+        async with _create_async_client(
+            timeout_sec=timeout_sec,
             transport=self._transport,
             trust_env=not is_loopback,
         ) as client:
-            for offset in range(0, len(texts), EMBEDDING_BATCH_SIZE):
-                batch = texts[offset : offset + EMBEDDING_BATCH_SIZE]
+            for offset in range(0, len(texts), batch_size):
+                batch = texts[offset : offset + batch_size]
                 try:
                     response = await client.post(
                         endpoint_url,

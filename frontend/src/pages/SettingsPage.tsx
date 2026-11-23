@@ -18,6 +18,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { MockModeBadge } from '../components/MockModeBadge';
+import { ApiClientError } from '../services/apiClient';
 import { getCopilotBridge } from '../services/bridgeClient';
 import { useConnectionStore } from '../stores/connectionStore';
 import { formatDurationMs, useMeetingStore } from '../stores/meetingStore';
@@ -166,6 +167,24 @@ export function SettingsPage() {
         setUsageSummary(res);
       }
     } catch (err) {
+      if (
+        activeMeetingId &&
+        err instanceof ApiClientError &&
+        (err.status === 404 || err.code === 'MEETING_NOT_FOUND')
+      ) {
+        try {
+          const fallbackRes = await apiClient.getUsageSummary();
+          if (isValidUsageSummary(fallbackRes)) {
+            setUsageSummary(fallbackRes);
+          }
+          return;
+        } catch (fallbackErr) {
+          setUsageError(
+            fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr),
+          );
+          return;
+        }
+      }
       setUsageError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoadingUsage(false);
@@ -234,20 +253,37 @@ export function SettingsPage() {
     await loadSettings(apiClient, bridge, { force: true }).catch(() => undefined);
   };
 
+  const ensureDraftSavedBeforeAction = async (): Promise<boolean> => {
+    if (!apiClient) return false;
+    if (!useSettingsStore.getState().dirty) return true;
+    try {
+      await saveSettings(apiClient);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   const handleSaveAsrSecret = async () => {
-    if (!bridge || !asrSecretId.trim() || !asrSecretKey.trim()) return;
+    const isDashScope = settings.asr.provider === 'dashscope';
+    const effectiveSecretId = isDashScope ? '__dashscope_api_key__' : asrSecretId.trim();
+    const effectiveSecretKey = asrSecretKey.trim();
+    if (!bridge || !effectiveSecretId || !effectiveSecretKey) return;
     await saveSecrets(
       bridge,
       {
         asr: {
-          secret_id: asrSecretId.trim(),
-          secret_key: asrSecretKey.trim(),
+          secret_id: effectiveSecretId,
+          secret_key: effectiveSecretKey,
         },
       },
       apiClient,
     ).catch(() => undefined);
     setAsrSecretId('');
     setAsrSecretKey('');
+    if (apiClient && useSettingsStore.getState().dirty) {
+      await saveSettings(apiClient).catch(() => undefined);
+    }
   };
 
   const handleClearAsrSecret = async () => {
@@ -264,6 +300,9 @@ export function SettingsPage() {
       apiClient,
     ).catch(() => undefined);
     setLlmKeyDrafts((prev) => ({ ...prev, [profileId]: '' }));
+    if (apiClient && useSettingsStore.getState().dirty) {
+      await saveSettings(apiClient).catch(() => undefined);
+    }
   };
 
   const handleClearLlmKey = async (profileId: string) => {
@@ -280,6 +319,9 @@ export function SettingsPage() {
       apiClient,
     ).catch(() => undefined);
     setEmbeddingKeyDraft('');
+    if (apiClient && useSettingsStore.getState().dirty) {
+      await saveSettings(apiClient).catch(() => undefined);
+    }
   };
 
   const handleClearEmbeddingKey = async () => {
@@ -289,6 +331,8 @@ export function SettingsPage() {
 
   const handleTest = async (target: 'asr' | 'llm' | 'embedding', profileId?: string) => {
     if (!apiClient) return;
+    const saved = await ensureDraftSavedBeforeAction();
+    if (!saved) return;
     await runConnectivityTest(apiClient, {
       target,
       profile_id: profileId,
@@ -302,7 +346,7 @@ export function SettingsPage() {
   return (
     <div className="mx-auto max-w-5xl space-y-6 p-6 pb-12">
       {/* Top Action Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white/95 p-5 shadow-sm backdrop-blur">
         <div>
           <h1 className="text-lg font-bold text-slate-900">系统设置与服务连通性</h1>
           <p className="mt-1 text-xs text-slate-500">
@@ -517,28 +561,64 @@ export function SettingsPage() {
             <select
               id="asr-provider"
               value={settings.asr.provider}
-              onChange={(e) => updateAsr({ provider: e.target.value })}
+              onChange={(e) => {
+                const nextProvider = e.target.value;
+                const currentEngine = settings.asr.engine.trim();
+                if (nextProvider === 'dashscope') {
+                  const shouldSwitchEngine =
+                    !currentEngine ||
+                    currentEngine === '16k_zh' ||
+                    currentEngine === 'bigmodel';
+                  updateAsr({
+                    provider: nextProvider,
+                    ...(shouldSwitchEngine ? { engine: 'paraformer-realtime-v2' } : {}),
+                  });
+                } else if (nextProvider === 'tencent') {
+                  const shouldSwitchEngine =
+                    !currentEngine ||
+                    currentEngine.startsWith('paraformer') ||
+                    currentEngine.startsWith('fun-asr');
+                  updateAsr({
+                    provider: nextProvider,
+                    ...(shouldSwitchEngine ? { engine: '16k_zh' } : {}),
+                  });
+                } else {
+                  updateAsr({ provider: nextProvider });
+                }
+              }}
               className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
             >
               <option value="mock">Mock ASR（本地模拟演示）</option>
+              <option value="dashscope">阿里云百炼实时语音识别（Paraformer）</option>
               <option value="tencent">腾讯云实时语音识别</option>
             </select>
           </div>
 
-          <div>
-            <label htmlFor="asr-app-id" className="block text-xs font-semibold text-slate-700">
-              腾讯云 AppID（非敏感，随设置保存）
-            </label>
-            <input
-              id="asr-app-id"
-              data-testid="asr-app-id-input"
-              type="text"
-              value={settings.asr.app_id ?? ''}
-              onChange={(e) => updateAsr({ app_id: e.target.value })}
-              placeholder="例如：1250000000"
-              className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
-            />
-          </div>
+          {settings.asr.provider === 'dashscope' ? (
+            <div>
+              <label className="block text-xs font-semibold text-slate-700">
+                阿里云百炼鉴权说明
+              </label>
+              <div className="mt-1.5 rounded-lg border border-indigo-100 bg-indigo-50/70 px-3 py-2 text-xs text-indigo-800">
+                无需 AppID，下方填写阿里云百炼 API Key（sk-...）即可，可与通义千问 LLM / Embedding 共用同一 Key。
+              </div>
+            </div>
+          ) : (
+            <div>
+              <label htmlFor="asr-app-id" className="block text-xs font-semibold text-slate-700">
+                腾讯云 AppID（非敏感，随设置保存）
+              </label>
+              <input
+                id="asr-app-id"
+                data-testid="asr-app-id-input"
+                type="text"
+                value={settings.asr.app_id ?? ''}
+                onChange={(e) => updateAsr({ app_id: e.target.value })}
+                placeholder="例如：1250000000"
+                className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+              />
+            </div>
+          )}
 
           <div>
             <label htmlFor="asr-engine" className="block text-xs font-semibold text-slate-700">
@@ -549,7 +629,9 @@ export function SettingsPage() {
               type="text"
               value={settings.asr.engine}
               onChange={(e) => updateAsr({ engine: e.target.value })}
-              placeholder="16k_zh"
+              placeholder={
+                settings.asr.provider === 'dashscope' ? 'paraformer-realtime-v2' : '16k_zh'
+              }
               className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
             />
           </div>
@@ -570,7 +652,11 @@ export function SettingsPage() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
               <KeyRound className="h-4 w-4 text-slate-500" />
-              <span>ASR 密钥凭证（safeStorage 加密存储）</span>
+              <span>
+                {settings.asr.provider === 'dashscope'
+                  ? '阿里云百炼 DashScope API Key（safeStorage 加密存储）'
+                  : 'ASR 密钥凭证（safeStorage 加密存储）'}
+              </span>
             </div>
             <span
               className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
@@ -583,29 +669,47 @@ export function SettingsPage() {
             </span>
           </div>
 
-          <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
-            <input
-              type="password"
-              autoComplete="off"
-              value={asrSecretId}
-              onChange={(e) => setAsrSecretId(e.target.value)}
-              placeholder="输入 SecretId（保存后不回显明文）"
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none"
-            />
-            <input
-              type="password"
-              autoComplete="off"
-              value={asrSecretKey}
-              onChange={(e) => setAsrSecretKey(e.target.value)}
-              placeholder="输入 SecretKey（保存后不回显明文）"
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none"
-            />
-          </div>
+          {settings.asr.provider === 'dashscope' ? (
+            <div className="mt-3">
+              <input
+                type="password"
+                autoComplete="off"
+                data-testid="asr-dashscope-key-input"
+                value={asrSecretKey}
+                onChange={(e) => setAsrSecretKey(e.target.value)}
+                placeholder="输入阿里云百炼 API Key（sk-...，保存后不回显明文）"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+          ) : (
+            <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+              <input
+                type="password"
+                autoComplete="off"
+                value={asrSecretId}
+                onChange={(e) => setAsrSecretId(e.target.value)}
+                placeholder="输入 SecretId（保存后不回显明文）"
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none"
+              />
+              <input
+                type="password"
+                autoComplete="off"
+                value={asrSecretKey}
+                onChange={(e) => setAsrSecretKey(e.target.value)}
+                placeholder="输入 SecretKey（保存后不回显明文）"
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none"
+              />
+            </div>
+          )}
 
           <div className="mt-3 flex flex-wrap gap-2">
             <button
               type="button"
-              disabled={!bridge || !asrSecretId.trim() || !asrSecretKey.trim()}
+              disabled={
+                !bridge ||
+                !asrSecretKey.trim() ||
+                (settings.asr.provider !== 'dashscope' && !asrSecretId.trim())
+              }
               onClick={() => void handleSaveAsrSecret()}
               className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-300"
             >
