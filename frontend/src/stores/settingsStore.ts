@@ -216,14 +216,24 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   },
 
   saveSettings: async (apiClient) => {
+    const sentSettings = get().settings;
     set({ saving: true, error: null, saveNotice: null });
     try {
-      const updated = await apiClient.updateSettings(get().settings);
-      set({
-        settings: updated,
-        saving: false,
-        dirty: false,
-        saveNotice: '非敏感设置已保存至本地后端',
+      const updated = await apiClient.updateSettings(sentSettings);
+      set((state) => {
+        if (state.settings === sentSettings) {
+          return {
+            settings: updated,
+            saving: false,
+            dirty: false,
+            saveNotice: '非敏感设置已保存至本地后端',
+          };
+        }
+        // Newer local edits arrived while PUT was in-flight; preserve them & keep dirty: true
+        return {
+          saving: false,
+          dirty: true,
+        };
       });
       return updated;
     } catch (err) {

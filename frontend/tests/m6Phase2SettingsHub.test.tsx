@@ -1,5 +1,6 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { toast } from 'sonner';
 import { SettingsPage } from '../src/pages/SettingsPage';
 import { LocalCoreApiClient } from '../src/services/apiClient';
 import { useConnectionStore } from '../src/stores/connectionStore';
@@ -274,5 +275,161 @@ describe('M6-UI-002 Phase 2 — Master-Detail Settings Center & Alibaba DashScop
     await waitFor(() => {
       expect(restartBackendSpy).toHaveBeenCalledTimes(1);
     });
+  });
+
+  // =========================================================================
+  // Reviewer Regressions: H-1 (no infinite retry loop), H-2 (concurrent edit + unmount flush), Low #6 (empty key guard)
+  // =========================================================================
+  it('breaks infinite 900ms auto-save retry loop when PUT /api/v1/settings fails and only retries on a new edit (H-1)', async () => {
+    vi.useFakeTimers();
+    try {
+      const apiClient = new LocalCoreApiClient({
+        baseUrl: 'http://127.0.0.1:54321',
+        token: 't'.repeat(64),
+      });
+      vi.spyOn(apiClient, 'getSettings').mockResolvedValue(
+        structuredClone(DEFAULT_APP_SETTINGS),
+      );
+      vi.spyOn(apiClient, 'getAudioDevices').mockResolvedValue({
+        backend: 'mock',
+        is_mock: true,
+        outputs: [],
+        inputs: [],
+      });
+      const updateSpy = vi
+        .spyOn(apiClient, 'updateSettings')
+        .mockRejectedValue(new Error('backend offline'));
+
+      useConnectionStore.setState({ apiClient, bridgeAvailable: false });
+      render(<SettingsPage />);
+
+      // Let initial mount loadSettings settle
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      // Trigger a non-sensitive edit in 'explain' tab
+      fireEvent.click(screen.getByTestId('settings-nav-explain'));
+      fireEvent.click(screen.getByTestId('settings-verbosity-concise'));
+
+      // Advance past 900ms debounce -> fires once and fails
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      expect(updateSpy).toHaveBeenCalledTimes(1);
+
+      // Advance another 5000ms -> MUST NOT retry in an infinite 900ms loop!
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      expect(updateSpy).toHaveBeenCalledTimes(1);
+
+      // Making a NEW edit schedules a fresh save attempt
+      fireEvent.click(screen.getByTestId('settings-verbosity-detailed'));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      expect(updateSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('preserves concurrent local edits during in-flight saveSettings and flushes pending debounced edit on unmount (H-2)', async () => {
+    // 1. Store-level concurrency guard: newer local edit while PUT is in-flight MUST NOT be clobbered
+    let resolveFirstPut!: (val: AppSettings) => void;
+    const firstPutPromise = new Promise<AppSettings>((resolve) => {
+      resolveFirstPut = resolve;
+    });
+
+    const apiClient = new LocalCoreApiClient({
+      baseUrl: 'http://127.0.0.1:54321',
+      token: 't'.repeat(64),
+    });
+    const updateSpy = vi
+      .spyOn(apiClient, 'updateSettings')
+      .mockImplementationOnce(() => firstPutPromise)
+      .mockImplementation(async (next) => structuredClone(next));
+    vi.spyOn(apiClient, 'getSettings').mockResolvedValue(
+      structuredClone(DEFAULT_APP_SETTINGS),
+    );
+    vi.spyOn(apiClient, 'getAudioDevices').mockResolvedValue({
+      backend: 'mock',
+      is_mock: true,
+      outputs: [],
+      inputs: [],
+    });
+
+    useSettingsStore.getState().updateAsr({ app_id: 'first-edit' });
+    const savePromise = useSettingsStore.getState().saveSettings(apiClient);
+
+    // Concurrent edit while first PUT is still in-flight
+    useSettingsStore.getState().updateAsr({ app_id: 'second-concurrent-edit' });
+
+    // First PUT resolves with stale payload
+    resolveFirstPut({
+      ...structuredClone(DEFAULT_APP_SETTINGS),
+      asr: { ...DEFAULT_APP_SETTINGS.asr, app_id: 'first-edit' },
+    });
+    await savePromise;
+
+    // Newer local edit MUST survive and dirty MUST remain true!
+    expect(useSettingsStore.getState().settings.asr.app_id).toBe(
+      'second-concurrent-edit',
+    );
+    expect(useSettingsStore.getState().dirty).toBe(true);
+    expect(useSettingsStore.getState().saving).toBe(false);
+
+    // 2. Unmount flush: pending debounced edit in SettingsPage flushes immediately on unmount
+    useSettingsStore.getState().reset();
+    updateSpy.mockClear();
+    useConnectionStore.setState({ apiClient, bridgeAvailable: false });
+
+    const { unmount } = render(<SettingsPage />);
+    await waitFor(() => expect(apiClient.getSettings).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByTestId('settings-nav-explain'));
+    fireEvent.click(screen.getByTestId('settings-verbosity-detailed'));
+    expect(updateSpy).not.toHaveBeenCalled();
+
+    // Unmount before 900ms debounce expires -> immediately flushes!
+    unmount();
+    await waitFor(() => {
+      expect(updateSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(updateSpy.mock.calls[0][0].explain.verbosity).toBe('detailed');
+  });
+
+  it('guards DashScope Hub apply when API key is empty and no existing DashScope secrets exist (Low #6)', async () => {
+    const warnSpy = vi.spyOn(toast, 'warning').mockImplementation(() => 'warn-1');
+    const apiClient = new LocalCoreApiClient({
+      baseUrl: 'http://127.0.0.1:54321',
+      token: 't'.repeat(64),
+    });
+    vi.spyOn(apiClient, 'getSettings').mockResolvedValue(
+      structuredClone(DEFAULT_APP_SETTINGS),
+    );
+    vi.spyOn(apiClient, 'getAudioDevices').mockResolvedValue({
+      backend: 'mock',
+      is_mock: true,
+      outputs: [],
+      inputs: [],
+    });
+    const updateSpy = vi.spyOn(apiClient, 'updateSettings');
+    const testSpy = vi.spyOn(apiClient, 'testConnectivity');
+
+    useConnectionStore.setState({ apiClient, bridgeAvailable: true });
+    render(<SettingsPage />);
+    await waitFor(() => expect(apiClient.getSettings).toHaveBeenCalled());
+
+    // Leave API key empty and click "保存并一键测通三路服务"
+    fireEvent.click(screen.getByTestId('hub-dashscope-apply-btn'));
+
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('API Key'));
+    expect(updateSpy).not.toHaveBeenCalled();
+    expect(testSpy).not.toHaveBeenCalled();
+    // Providers must remain untouched ('mock') instead of switching to broken unconfigured dashscope
+    expect(useSettingsStore.getState().settings.asr.provider).toBe('mock');
+    warnSpy.mockRestore();
   });
 });

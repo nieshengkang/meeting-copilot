@@ -208,11 +208,20 @@ export function MeetingPage({ onNavigateToHistory }: MeetingPageProps = {}) {
   const transcriptScrollRef = useRef<HTMLDivElement | null>(null);
   const explainScrollRef = useRef<HTMLDivElement | null>(null);
   const contextScrollRef = useRef<HTMLDivElement | null>(null);
-  const savedScrollTopsRef = useRef<Record<MeetingFullscreenModule, number>>({
+  const savedScrollTopsRef = useRef<{
+    transcript: number;
+    explain: number;
+    contextAsk: number;
+    contextPreview: number;
+  }>({
     transcript: 0,
     explain: 0,
-    context: 0,
+    contextAsk: 0,
+    contextPreview: 0,
   });
+  const prevFullscreenModuleRef = useRef<MeetingFullscreenModule | null>(null);
+  const latestRightDrawerTabRef = useRef<'ask' | 'preview'>(rightDrawerTab);
+  latestRightDrawerTabRef.current = rightDrawerTab;
   const lastToastedReplayRef = useRef<string | null>(null);
 
   const isConnected = wsState === 'connected';
@@ -298,33 +307,58 @@ export function MeetingPage({ onNavigateToHistory }: MeetingPageProps = {}) {
   }, []);
 
   const enterFullscreen = useCallback((mod: MeetingFullscreenModule) => {
+    const activeContextTab = latestRightDrawerTabRef.current;
     savedScrollTopsRef.current = {
       transcript: transcriptScrollRef.current?.scrollTop ?? 0,
       explain: explainScrollRef.current?.scrollTop ?? 0,
-      context: contextScrollRef.current?.scrollTop ?? 0,
+      contextAsk:
+        activeContextTab === 'ask'
+          ? (contextScrollRef.current?.scrollTop ?? savedScrollTopsRef.current.contextAsk)
+          : savedScrollTopsRef.current.contextAsk,
+      contextPreview:
+        activeContextTab === 'preview'
+          ? (contextScrollRef.current?.scrollTop ??
+            savedScrollTopsRef.current.contextPreview)
+          : savedScrollTopsRef.current.contextPreview,
     };
     setCitationSheetOpen(false);
     setFullscreenModule(mod);
   }, []);
 
   const exitFullscreen = useCallback(() => {
-    const snapshot = { ...savedScrollTopsRef.current };
     setCitationSheetOpen(false);
     setFullscreenModule(null);
-    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
-      window.requestAnimationFrame(() => {
-        if (transcriptScrollRef.current) {
-          transcriptScrollRef.current.scrollTop = snapshot.transcript;
-        }
-        if (explainScrollRef.current) {
-          explainScrollRef.current.scrollTop = snapshot.explain;
-        }
-        if (contextScrollRef.current) {
-          contextScrollRef.current.scrollTop = snapshot.context;
-        }
-      });
-    }
   }, []);
+
+  // Restore cached scrollTop after React commits the exited fullscreen layout (Low #7)
+  useEffect(() => {
+    const prev = prevFullscreenModuleRef.current;
+    prevFullscreenModuleRef.current = fullscreenModule;
+    if (prev !== null && fullscreenModule === null) {
+      const snapshot = { ...savedScrollTopsRef.current };
+      if (
+        typeof window !== 'undefined' &&
+        typeof window.requestAnimationFrame === 'function'
+      ) {
+        const rafId = window.requestAnimationFrame(() => {
+          if (transcriptScrollRef.current) {
+            transcriptScrollRef.current.scrollTop = snapshot.transcript;
+          }
+          if (explainScrollRef.current) {
+            explainScrollRef.current.scrollTop = snapshot.explain;
+          }
+          if (contextScrollRef.current) {
+            contextScrollRef.current.scrollTop =
+              latestRightDrawerTabRef.current === 'ask'
+                ? snapshot.contextAsk
+                : snapshot.contextPreview;
+          }
+        });
+        return () => window.cancelAnimationFrame?.(rafId);
+      }
+    }
+    return undefined;
+  }, [fullscreenModule]);
 
   const handleToggleFloatingWindow = useCallback(async () => {
     const bridge = getCopilotBridge();
@@ -357,7 +391,7 @@ export function MeetingPage({ onNavigateToHistory }: MeetingPageProps = {}) {
         }
       }
 
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
         if (summaryModalOpen) {
           e.preventDefault();
           setSummaryModalOpen(false);

@@ -45,6 +45,7 @@ import {
 import { type ThemeMode, useThemeStore } from '../stores/themeStore';
 import {
   LLM_PROFILE_PRESETS,
+  type AppSettings,
   type ConnectivityTestResponse,
   type ExplainVerbosity,
 } from '../types/contract';
@@ -377,6 +378,9 @@ export function SettingsPage() {
 
   const autoSaveTimerRef = useRef<number | null>(null);
   const suppressAutoSaveRef = useRef(false);
+  const lastAutoSavedSettingsRef = useRef<AppSettings | null>(null);
+  const latestApiClientRef = useRef(apiClient);
+  latestApiClientRef.current = apiClient;
 
   const bridge = getCopilotBridge();
   const canCallApi = Boolean(apiClient);
@@ -401,7 +405,10 @@ export function SettingsPage() {
     if (settings.asr.provider === 'dashscope' && settings.asr.engine) {
       setHubAsrModel(settings.asr.engine);
     }
-    const qwen = settings.llm.profiles.find((p) => p.provider === 'qwen');
+    const qwen =
+      settings.llm.profiles.find(
+        (p) => p.id === settings.llm.primary_profile_id && p.provider === 'qwen',
+      ) ?? settings.llm.profiles.find((p) => p.provider === 'qwen');
     if (qwen?.model) {
       setHubLlmModel(qwen.model);
     }
@@ -411,12 +418,38 @@ export function SettingsPage() {
   }, [
     settings.asr.provider,
     settings.asr.engine,
+    settings.llm.primary_profile_id,
     settings.llm.profiles,
     settings.embedding.provider,
     settings.embedding.model,
   ]);
 
-  // Debounced auto-save for non-sensitive settings edits
+  // Flush any pending debounced non-sensitive edit on unmount (declared BEFORE debounce effect
+  // so unmount cleanup sees the active timer before cancelPendingAutoSave clears it)
+  useEffect(() => {
+    return () => {
+      const hadPendingTimer = autoSaveTimerRef.current !== null;
+      if (autoSaveTimerRef.current !== null) {
+        window.clearTimeout(autoSaveTimerRef.current);
+        autoSaveTimerRef.current = null;
+      }
+      const latestClient = latestApiClientRef.current;
+      const storeState = useSettingsStore.getState();
+      if (
+        hadPendingTimer &&
+        latestClient &&
+        storeState.dirty &&
+        !storeState.saving &&
+        !suppressAutoSaveRef.current &&
+        storeState.settings !== lastAutoSavedSettingsRef.current
+      ) {
+        lastAutoSavedSettingsRef.current = storeState.settings;
+        void storeState.saveSettings(latestClient).catch(() => undefined);
+      }
+    };
+  }, []);
+
+  // Debounced auto-save for non-sensitive settings edits (guarded against infinite failure retry loop)
   useEffect(() => {
     cancelPendingAutoSave();
     if (
@@ -425,15 +458,23 @@ export function SettingsPage() {
       saving ||
       loading ||
       hubApplying ||
-      suppressAutoSaveRef.current
+      suppressAutoSaveRef.current ||
+      settings === lastAutoSavedSettingsRef.current
     ) {
       return;
     }
     autoSaveTimerRef.current = window.setTimeout(() => {
       autoSaveTimerRef.current = null;
-      if (!useSettingsStore.getState().dirty || suppressAutoSaveRef.current) {
+      const currentState = useSettingsStore.getState();
+      if (
+        !currentState.dirty ||
+        currentState.saving ||
+        suppressAutoSaveRef.current ||
+        currentState.settings === lastAutoSavedSettingsRef.current
+      ) {
         return;
       }
+      lastAutoSavedSettingsRef.current = currentState.settings;
       void saveSettings(apiClient)
         .then(() => {
           toast.success('设置已自动保存');
@@ -461,6 +502,7 @@ export function SettingsPage() {
   const handleSaveNonSensitive = async () => {
     if (!apiClient) return;
     cancelPendingAutoSave();
+    lastAutoSavedSettingsRef.current = null;
     try {
       await saveSettings(apiClient);
       toast.success('设置已保存');
@@ -472,6 +514,7 @@ export function SettingsPage() {
   const handleReload = async () => {
     if (!apiClient) return;
     cancelPendingAutoSave();
+    lastAutoSavedSettingsRef.current = null;
     try {
       await loadSettings(apiClient, bridge, { force: true });
       toast.success('已重新加载本机配置');
@@ -484,6 +527,7 @@ export function SettingsPage() {
     if (!apiClient) return false;
     cancelPendingAutoSave();
     if (!useSettingsStore.getState().dirty) return true;
+    lastAutoSavedSettingsRef.current = null;
     try {
       await saveSettings(apiClient);
       return true;
@@ -498,22 +542,39 @@ export function SettingsPage() {
       toast.error('本地引擎尚未就绪，请稍后再试');
       return;
     }
+
+    const currentSettings = useSettingsStore.getState().settings;
+    const existingQwenProfile =
+      currentSettings.llm.profiles.find(
+        (p) =>
+          p.id === currentSettings.llm.primary_profile_id &&
+          p.provider === 'qwen',
+      ) ?? currentSettings.llm.profiles.find((p) => p.provider === 'qwen');
+
+    const trimmedKey = hubDashscopeKey.trim();
+    const hasExistingDashscopeSecrets =
+      (currentSettings.asr.provider === 'dashscope' &&
+        currentSettings.asr.has_credentials) ||
+      Boolean(existingQwenProfile?.has_api_key) ||
+      (currentSettings.embedding.provider === 'qwen' &&
+        currentSettings.embedding.has_api_key);
+
+    if (!trimmedKey && !hasExistingDashscopeSecrets) {
+      toast.warning('请先粘贴阿里云百炼 API Key（sk-...）');
+      return;
+    }
+
     cancelPendingAutoSave();
+    lastAutoSavedSettingsRef.current = null;
     suppressAutoSaveRef.current = true;
     setHubApplying(true);
 
     try {
-      const currentSettings = useSettingsStore.getState().settings;
-      let qwenProfile = currentSettings.llm.profiles.find(
-        (p) => p.provider === 'qwen',
-      );
-      if (!qwenProfile) {
-        qwenProfile = addLlmProfileFromPreset('qwen');
-      }
+      const qwenProfile = existingQwenProfile ?? addLlmProfileFromPreset('qwen');
       const qwenProfileId = qwenProfile.id;
 
       updateLlmProfile(qwenProfileId, {
-        name: '通义千问',
+        name: existingQwenProfile ? existingQwenProfile.name : '通义千问',
         provider: 'qwen',
         base_url: DASHSCOPE_COMPAT_BASE_URL,
         model: hubLlmModel,
@@ -529,12 +590,11 @@ export function SettingsPage() {
         model: hubEmbedModel,
       });
 
-      const trimmedKey = hubDashscopeKey.trim();
       if (trimmedKey) {
         if (!bridge) {
           toast.warning('当前为浏览器预览环境，无法保存加密密钥，仅更新非敏感模型配置');
         } else {
-          await saveSecrets(
+          const syncRes = await saveSecrets(
             bridge,
             {
               asr: {
@@ -548,7 +608,13 @@ export function SettingsPage() {
             },
             null,
           );
-          setHubDashscopeKey('');
+          if (syncRes.synced) {
+            setHubDashscopeKey('');
+          } else {
+            toast.warning(
+              `密钥已加密保存，但运行时同步未完成：${syncRes.syncError ?? '未知原因'}`,
+            );
+          }
         }
       }
 
@@ -644,72 +710,114 @@ export function SettingsPage() {
     const effectiveSecretKey = asrSecretKey.trim();
     if (!bridge || !effectiveSecretId || !effectiveSecretKey) return;
     cancelPendingAutoSave();
-    await saveSecrets(
-      bridge,
-      {
-        asr: {
-          secret_id: effectiveSecretId,
-          secret_key: effectiveSecretKey,
+    try {
+      const syncRes = await saveSecrets(
+        bridge,
+        {
+          asr: {
+            secret_id: effectiveSecretId,
+            secret_key: effectiveSecretKey,
+          },
         },
-      },
-      apiClient,
-    ).catch(() => undefined);
-    setAsrSecretId('');
-    setAsrSecretKey('');
-    if (apiClient && useSettingsStore.getState().dirty) {
-      await saveSettings(apiClient).catch(() => undefined);
+        apiClient,
+      );
+      if (syncRes.synced) {
+        setAsrSecretId('');
+        setAsrSecretKey('');
+        toast.success('语音识别密钥已加密保存');
+      } else {
+        toast.warning(
+          `语音识别密钥已保存，但同步未完成：${syncRes.syncError ?? '未知原因'}`,
+        );
+      }
+      if (apiClient && useSettingsStore.getState().dirty) {
+        await saveSettings(apiClient).catch(() => undefined);
+      }
+    } catch {
+      toast.error('保存语音识别密钥失败，请重试');
     }
-    toast.success('语音识别密钥已加密保存');
   };
 
   const handleClearAsrSecret = async () => {
     if (!bridge) return;
-    await clearSecret(bridge, { scope: 'asr' }, apiClient).catch(() => undefined);
-    toast.info('已清除语音识别密钥');
+    try {
+      await clearSecret(bridge, { scope: 'asr' }, apiClient);
+      toast.info('已清除语音识别密钥');
+    } catch {
+      toast.error('清除语音识别密钥失败');
+    }
   };
 
   const handleSaveLlmKey = async (profileId: string) => {
     const keyVal = (llmKeyDrafts[profileId] ?? '').trim();
     if (!bridge || !keyVal) return;
     cancelPendingAutoSave();
-    await saveSecrets(
-      bridge,
-      { llm_keys: { [profileId]: keyVal } },
-      apiClient,
-    ).catch(() => undefined);
-    setLlmKeyDrafts((prev) => ({ ...prev, [profileId]: '' }));
-    if (apiClient && useSettingsStore.getState().dirty) {
-      await saveSettings(apiClient).catch(() => undefined);
+    try {
+      const syncRes = await saveSecrets(
+        bridge,
+        { llm_keys: { [profileId]: keyVal } },
+        apiClient,
+      );
+      if (syncRes.synced) {
+        setLlmKeyDrafts((prev) => ({ ...prev, [profileId]: '' }));
+        toast.success('模型 API Key 已加密保存');
+      } else {
+        toast.warning(
+          `模型 API Key 已保存，但同步未完成：${syncRes.syncError ?? '未知原因'}`,
+        );
+      }
+      if (apiClient && useSettingsStore.getState().dirty) {
+        await saveSettings(apiClient).catch(() => undefined);
+      }
+    } catch {
+      toast.error('保存模型 API Key 失败，请重试');
     }
-    toast.success('模型 API Key 已加密保存');
   };
 
   const handleClearLlmKey = async (profileId: string) => {
     if (!bridge) return;
-    await clearSecret(bridge, { scope: 'llm', profileId }, apiClient).catch(() => undefined);
-    toast.info('已清除该模型 API Key');
+    try {
+      await clearSecret(bridge, { scope: 'llm', profileId }, apiClient);
+      toast.info('已清除该模型 API Key');
+    } catch {
+      toast.error('清除模型 API Key 失败');
+    }
   };
 
   const handleSaveEmbeddingKey = async () => {
     const keyVal = embeddingKeyDraft.trim();
     if (!bridge || !keyVal) return;
     cancelPendingAutoSave();
-    await saveSecrets(
-      bridge,
-      { embedding_api_key: keyVal },
-      apiClient,
-    ).catch(() => undefined);
-    setEmbeddingKeyDraft('');
-    if (apiClient && useSettingsStore.getState().dirty) {
-      await saveSettings(apiClient).catch(() => undefined);
+    try {
+      const syncRes = await saveSecrets(
+        bridge,
+        { embedding_api_key: keyVal },
+        apiClient,
+      );
+      if (syncRes.synced) {
+        setEmbeddingKeyDraft('');
+        toast.success('向量模型 API Key 已加密保存');
+      } else {
+        toast.warning(
+          `向量模型 API Key 已保存，但同步未完成：${syncRes.syncError ?? '未知原因'}`,
+        );
+      }
+      if (apiClient && useSettingsStore.getState().dirty) {
+        await saveSettings(apiClient).catch(() => undefined);
+      }
+    } catch {
+      toast.error('保存向量模型 API Key 失败，请重试');
     }
-    toast.success('向量模型 API Key 已加密保存');
   };
 
   const handleClearEmbeddingKey = async () => {
     if (!bridge) return;
-    await clearSecret(bridge, { scope: 'embedding' }, apiClient).catch(() => undefined);
-    toast.info('已清除向量模型 API Key');
+    try {
+      await clearSecret(bridge, { scope: 'embedding' }, apiClient);
+      toast.info('已清除向量模型 API Key');
+    } catch {
+      toast.error('清除向量模型 API Key 失败');
+    }
   };
 
   const handleTest = async (target: 'asr' | 'llm' | 'embedding', profileId?: string) => {
@@ -799,7 +907,10 @@ export function SettingsPage() {
     SETTINGS_CATEGORIES.find((c) => c.id === activeCategory) ??
     SETTINGS_CATEGORIES[0];
 
-  const qwenProfile = settings.llm.profiles.find((p) => p.provider === 'qwen');
+  const qwenProfile =
+    settings.llm.profiles.find(
+      (p) => p.id === settings.llm.primary_profile_id && p.provider === 'qwen',
+    ) ?? settings.llm.profiles.find((p) => p.provider === 'qwen');
   const dashscopeLlmTestKey = qwenProfile
     ? connectivityKey('llm', qwenProfile.id)
     : connectivityKey('llm', settings.llm.primary_profile_id);

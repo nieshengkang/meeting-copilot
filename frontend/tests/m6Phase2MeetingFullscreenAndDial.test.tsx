@@ -1,7 +1,9 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  DIAL_CHILD_RADIUS,
   DIAL_DESKTOP_RADIUS,
+  DIAL_EDGE_MARGIN,
   DIAL_MOBILE_RADIUS,
   DIAL_STORAGE_KEY,
   RADIAL_DIAL_ITEMS,
@@ -166,22 +168,23 @@ describe('M6-UI-002 Phase 2 — Slim Top Bar, 3-Module Independent Fullscreen & 
     expect(p4.x).toBeCloseTo(-p1.x, 2);
     expect(p4.y).toBeCloseTo(p1.y, 2);
 
-    // Auto-inset pop-out: docked at far right edge of 1280x800 must shift inward to safeMargin = 88+24+16 = 128
+    // Auto-inset pop-out: docked at far right edge of 1280x800 must shift inward to safeMargin = 88+DIAL_CHILD_RADIUS+16
     const rightDock = computeDockedCenter({ side: 'right', yRatio: 0.95 }, 1280, 800);
-    expect(rightDock.x).toBe(1280 - 16 - 26); // 1238
+    expect(rightDock.x).toBe(1280 - DIAL_EDGE_MARGIN - 26); // 1238
     const safeRight = computeSafeExpandedCenter(rightDock, 1280, 800, 88);
-    expect(safeRight.safeMargin).toBe(128);
-    expect(safeRight.x).toBe(1280 - 128); // 1152
-    expect(safeRight.y).toBe(800 - 128); // 672
-    // Verify EVERY single orbital child button stays strictly inside viewport [16, W-16] x [16, H-16]
+    const expectedSafeMargin = 88 + DIAL_CHILD_RADIUS + DIAL_EDGE_MARGIN;
+    expect(safeRight.safeMargin).toBe(expectedSafeMargin);
+    expect(safeRight.x).toBe(1280 - expectedSafeMargin);
+    expect(safeRight.y).toBe(800 - expectedSafeMargin);
+    // Verify EVERY single orbital child button (+ caption clearance) stays strictly inside viewport [16, W-16] x [16, H-16]
     for (let i = 0; i < 5; i += 1) {
       const offset = computeDialItemPosition(i, 5, 88);
       const childX = safeRight.x + offset.x;
       const childY = safeRight.y + offset.y;
-      expect(childX - 24).toBeGreaterThanOrEqual(16);
-      expect(childX + 24).toBeLessThanOrEqual(1280 - 16);
-      expect(childY - 24).toBeGreaterThanOrEqual(16);
-      expect(childY + 24).toBeLessThanOrEqual(800 - 16);
+      expect(childX - DIAL_CHILD_RADIUS).toBeGreaterThanOrEqual(DIAL_EDGE_MARGIN);
+      expect(childX + DIAL_CHILD_RADIUS).toBeLessThanOrEqual(1280 - DIAL_EDGE_MARGIN);
+      expect(childY - DIAL_CHILD_RADIUS).toBeGreaterThanOrEqual(DIAL_EDGE_MARGIN);
+      expect(childY + DIAL_CHILD_RADIUS).toBeLessThanOrEqual(800 - DIAL_EDGE_MARGIN);
     }
 
     // Edge snapping
@@ -501,5 +504,79 @@ describe('M6-UI-002 Phase 2 — Slim Top Bar, 3-Module Independent Fullscreen & 
     // Second Esc exits context fullscreen
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByTestId('fullscreen-container-context')).not.toBeInTheDocument();
+  });
+
+  // =========================================================================
+  // 5. Reviewer Regressions: M-1 (defaultPrevented Esc), M-3 (aria-hidden focus), Low #8 (pointercancel)
+  // =========================================================================
+  it('respects defaultPrevented on Escape in fullscreen (M-1), never traps focus inside aria-hidden dial menu (M-3), and recovers after pointercancel', () => {
+    render(<MeetingPage />);
+
+    // M-1: Enter transcript fullscreen, then fire an Escape event already consumed by a higher layer (e.g. CommandPalette)
+    fireEvent.click(screen.getByTestId('fullscreen-btn-transcript'));
+    expect(screen.getByTestId('fullscreen-container-transcript')).toBeInTheDocument();
+
+    const consumedEsc = new KeyboardEvent('keydown', {
+      key: 'Escape',
+      bubbles: true,
+      cancelable: true,
+    });
+    consumedEsc.preventDefault();
+    window.dispatchEvent(consumedEsc);
+    // Must remain in fullscreen because Escape was already consumed!
+    expect(screen.getByTestId('fullscreen-container-transcript')).toBeInTheDocument();
+
+    // Unconsumed Escape exits fullscreen cleanly
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('fullscreen-container-transcript')).not.toBeInTheDocument();
+
+    // M-3: Closing dial via menuitem click or backdrop MUST never leave activeElement inside aria-hidden="true" menu
+    const trigger = screen.getByTestId('meeting-action-dial-trigger');
+    const menu = screen.getByTestId('meeting-action-dial-menu');
+    fireEvent.click(trigger);
+
+    const micBtn = screen.getByTestId('toggle-mic-btn');
+    act(() => {
+      micBtn.focus();
+    });
+    expect(menu.contains(document.activeElement)).toBe(true);
+    fireEvent.click(micBtn);
+    expect(menu).toHaveAttribute('aria-hidden', 'true');
+    expect(menu.contains(document.activeElement)).toBe(false);
+    expect(document.activeElement).toBe(trigger);
+
+    // Backdrop click also clears focus out of aria-hidden menu
+    fireEvent.click(trigger);
+    act(() => {
+      micBtn.focus();
+    });
+    expect(menu.contains(document.activeElement)).toBe(true);
+    fireEvent.click(screen.getByTestId('meeting-action-dial-backdrop'));
+    expect(menu).toHaveAttribute('aria-hidden', 'true');
+    expect(menu.contains(document.activeElement)).toBe(false);
+
+    // Low #8: Cancelled pointer drag does not swallow subsequent click/keyboard activation
+    const dispatchPointer = (
+      type: 'pointerdown' | 'pointermove' | 'pointercancel',
+      coords: { clientX: number; clientY: number },
+    ) => {
+      const evt = new MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        clientX: coords.clientX,
+        clientY: coords.clientY,
+        button: 0,
+      });
+      Object.defineProperty(evt, 'pointerId', { value: 7 });
+      Object.defineProperty(evt, 'pointerType', { value: 'mouse' });
+      fireEvent(trigger, evt);
+    };
+    dispatchPointer('pointerdown', { clientX: 900, clientY: 500 });
+    dispatchPointer('pointermove', { clientX: 850, clientY: 500 });
+    dispatchPointer('pointercancel', { clientX: 850, clientY: 500 });
+
+    // Next click opens dial immediately (not swallowed!)
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
   });
 });

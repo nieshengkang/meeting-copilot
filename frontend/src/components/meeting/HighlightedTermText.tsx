@@ -117,7 +117,9 @@ function TermHighlightBadge({ matchedText, termItem }: TermHighlightBadgeProps) 
         onFocus={() => setOpen(true)}
         onBlur={() => setOpen(false)}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') {
+          if (e.key === 'Escape' && open) {
+            e.preventDefault();
+            e.stopPropagation();
             setOpen(false);
           } else if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();

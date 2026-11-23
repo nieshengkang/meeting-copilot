@@ -38,7 +38,7 @@ export const DropdownMenuSubContent = React.forwardRef<
   <DropdownMenuPrimitive.SubContent
     ref={ref}
     className={cn(
-      'z-50 min-w-[8rem] overflow-hidden rounded-xl border border-hairline bg-surface p-1 text-ink-primary shadow-popover animate-mc-zoom-in',
+      'z-[65] min-w-[8rem] overflow-hidden rounded-xl border border-hairline bg-surface p-1 text-ink-primary shadow-popover animate-mc-zoom-in',
       className,
     )}
     {...props}
@@ -55,7 +55,7 @@ export const DropdownMenuContent = React.forwardRef<
       ref={ref}
       sideOffset={sideOffset}
       className={cn(
-        'z-50 min-w-[10rem] overflow-hidden rounded-xl border border-hairline bg-surface p-1 text-ink-primary shadow-popover animate-mc-zoom-in',
+        'z-[65] min-w-[10rem] overflow-hidden rounded-xl border border-hairline bg-surface p-1 text-ink-primary shadow-popover animate-mc-zoom-in',
         className,
       )}
       {...props}

@@ -29,7 +29,7 @@ export const DIAL_DESKTOP_RADIUS = 88;
 export const DIAL_MOBILE_RADIUS = 76;
 export const DIAL_MAIN_SIZE = 52;
 export const DIAL_CHILD_SIZE = 44;
-export const DIAL_CHILD_RADIUS = 24;
+export const DIAL_CHILD_RADIUS = 32;
 export const DIAL_EDGE_MARGIN = 16;
 export const DIAL_DRAG_THRESHOLD_PX = 6;
 export const DIAL_IDLE_DIM_MS = 3000;
@@ -292,6 +292,7 @@ export function MeetingActionDial({
   );
 
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const prevFullscreenRef = useRef(isFullscreenActive);
   const suppressNextClickRef = useRef(false);
@@ -335,13 +336,39 @@ export function MeetingActionDial({
     };
   }, []);
 
+  const closeDial = useCallback((focusMode: 'trigger' | 'blur' = 'blur') => {
+    const activeEl =
+      typeof document !== 'undefined'
+        ? (document.activeElement as HTMLElement | null)
+        : null;
+    const focusInsideMenu = Boolean(
+      activeEl && menuRef.current?.contains(activeEl),
+    );
+    if (focusInsideMenu) {
+      activeEl?.blur();
+    }
+    setOpen(false);
+    if (focusMode === 'trigger') {
+      if (
+        typeof window !== 'undefined' &&
+        typeof window.requestAnimationFrame === 'function'
+      ) {
+        window.requestAnimationFrame(() => {
+          triggerRef.current?.focus();
+        });
+      } else {
+        triggerRef.current?.focus();
+      }
+    }
+  }, []);
+
   // Auto-collapse when entering fullscreen mode (Spec §5.2)
   useEffect(() => {
     if (!prevFullscreenRef.current && isFullscreenActive) {
-      setOpen(false);
+      closeDial('blur');
     }
     prevFullscreenRef.current = isFullscreenActive;
-  }, [isFullscreenActive]);
+  }, [isFullscreenActive, closeDial]);
 
   // Idle auto-dim after 3s while collapsed
   useEffect(() => {
@@ -509,15 +536,6 @@ export function MeetingActionDial({
     onOpenReplayModal,
   ]);
 
-  const closeDial = useCallback((returnFocus = false) => {
-    setOpen(false);
-    if (returnFocus) {
-      window.requestAnimationFrame(() => {
-        triggerRef.current?.focus();
-      });
-    }
-  }, []);
-
   // Global Escape listener while open (capture phase so it stops before fullscreen Esc!)
   useEffect(() => {
     if (!open || typeof window === 'undefined') {
@@ -527,7 +545,7 @@ export function MeetingActionDial({
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
-        closeDial(true);
+        closeDial('trigger');
       }
     };
     window.addEventListener('keydown', handleEsc, true);
@@ -560,7 +578,7 @@ export function MeetingActionDial({
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
-      closeDial(true);
+      closeDial('trigger');
       return;
     }
     if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
@@ -621,7 +639,7 @@ export function MeetingActionDial({
     if (!session.moved && Math.hypot(dx, dy) >= DIAL_DRAG_THRESHOLD_PX) {
       session.moved = true;
       suppressNextClickRef.current = true;
-      setOpen(false);
+      closeDial('blur');
       setDragging(true);
     }
     if (session.moved) {
@@ -642,9 +660,15 @@ export function MeetingActionDial({
     }
   };
 
-  const finishDragSession = (event: ReactPointerEvent<HTMLButtonElement>) => {
+  const finishDragSession = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+    isCancel = false,
+  ) => {
     const session = dragSessionRef.current;
     if (!session || session.pointerId !== event.pointerId) {
+      if (isCancel) {
+        suppressNextClickRef.current = false;
+      }
       return;
     }
     try {
@@ -659,6 +683,10 @@ export function MeetingActionDial({
     const finalX = session.latestX;
     const finalY = session.latestY;
     dragSessionRef.current = null;
+
+    if (isCancel) {
+      suppressNextClickRef.current = false;
+    }
 
     if (wasMoved) {
       const snapped = snapToNearestEdge(
@@ -681,12 +709,20 @@ export function MeetingActionDial({
       suppressNextClickRef.current = false;
       return;
     }
-    setOpen((prev) => !prev);
+    if (open) {
+      closeDial('trigger');
+    } else {
+      setOpen(true);
+    }
   };
 
   const handleTriggerKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      suppressNextClickRef.current = false;
+    }
     if (!open && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
       event.preventDefault();
+      suppressNextClickRef.current = false;
       setOpen(true);
       const dir: 1 | -1 = event.key === 'ArrowDown' ? 1 : -1;
       const start = dir === 1 ? 0 : actions.length - 1;
@@ -694,7 +730,7 @@ export function MeetingActionDial({
     } else if (open && event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
-      closeDial(true);
+      closeDial('trigger');
     }
   };
 
@@ -702,8 +738,13 @@ export function MeetingActionDial({
     if (action.disabled) {
       return;
     }
+    const opensModal =
+      action.id === 'replay' ||
+      action.id === 'stop' ||
+      (action.id === 'lifecycle' && meetingState === 'idle');
+    // Move focus out of the menu BEFORE setting aria-hidden="true" (M-3)
+    closeDial(opensModal ? 'blur' : 'trigger');
     action.onClick();
-    setOpen(false);
   };
 
   // Z-index strictly obeys Spec §5.2:
@@ -738,7 +779,7 @@ export function MeetingActionDial({
         <div
           data-testid="meeting-action-dial-backdrop"
           aria-hidden="true"
-          onClick={() => closeDial(false)}
+          onClick={() => closeDial('blur')}
           className={cn('fixed inset-0 bg-transparent', backdropZClass)}
         />
       ) : null}
@@ -787,6 +828,7 @@ export function MeetingActionDial({
 
         {/* 360° Orbital Menu Items */}
         <div
+          ref={menuRef}
           role="menu"
           aria-label="会议快捷操作菜单"
           aria-hidden={!open}
@@ -818,7 +860,7 @@ export function MeetingActionDial({
                 style={itemStyle}
                 data-testid={`dial-orbit-slot-${action.id}`}
                 data-angle={pos.angleDeg}
-                className="absolute left-0 top-0 flex flex-col items-center"
+                className="absolute left-0 top-0 flex h-11 w-11 items-center justify-center"
               >
                 <button
                   ref={(el) => {
@@ -843,7 +885,7 @@ export function MeetingActionDial({
                 <span
                   aria-hidden="true"
                   className={cn(
-                    'pointer-events-none mt-1 whitespace-nowrap rounded-full border border-hairline bg-surface/95 px-2 py-0.5 text-[10px] font-medium text-ink-primary shadow-soft',
+                    'pointer-events-none absolute left-1/2 top-full mt-1 -translate-x-1/2 whitespace-nowrap rounded-full border border-hairline bg-surface/95 px-2 py-0.5 text-[10px] font-medium text-ink-primary shadow-soft',
                     action.disabled && 'text-ink-muted opacity-75',
                   )}
                 >
@@ -869,8 +911,8 @@ export function MeetingActionDial({
           }
           onPointerDown={handleTriggerPointerDown}
           onPointerMove={handleTriggerPointerMove}
-          onPointerUp={finishDragSession}
-          onPointerCancel={finishDragSession}
+          onPointerUp={(e) => finishDragSession(e, false)}
+          onPointerCancel={(e) => finishDragSession(e, true)}
           onClick={handleTriggerClick}
           onKeyDown={handleTriggerKeyDown}
           style={{
