@@ -1,17 +1,32 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
   BookMarked,
-  Check,
   Edit2,
   Loader2,
   Plus,
   Sparkles,
   Trash2,
-  X,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { ApiClientError, type LocalCoreApiClient } from '../../services/apiClient';
 import type { KbTermItem } from '../../types/contract';
 import { MockModeBadge } from '../MockModeBadge';
+import {
+  Badge,
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  EmptyState,
+  Input,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '../ui';
 
 export interface GlossaryTabProps {
   apiClient: LocalCoreApiClient | null;
@@ -29,65 +44,114 @@ function formatError(err: unknown): string {
 export function GlossaryTab({ apiClient, kbId, kbName }: GlossaryTabProps) {
   const [terms, setTerms] = useState<KbTermItem[]>([]);
   const [loading, setLoading] = useState(false);
-  const [extracting, setExtracting] = useState(false);
+  const [extractingKbIds, setExtractingKbIds] = useState<Record<string, boolean>>({});
   const [submittingNew, setSubmittingNew] = useState(false);
   const [savingTermId, setSavingTermId] = useState<string | null>(null);
   const [deletingTermId, setDeletingTermId] = useState<string | null>(null);
 
+  const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [newTerm, setNewTerm] = useState('');
   const [newDefinition, setNewDefinition] = useState('');
 
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingTerm, setEditingTerm] = useState<KbTermItem | null>(null);
   const [editTerm, setEditTerm] = useState('');
   const [editDefinition, setEditDefinition] = useState('');
 
-  const [notice, setNotice] = useState<string | null>(null);
   const [extractIsMock, setExtractIsMock] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const loadTerms = useCallback(async () => {
-    if (!apiClient || !kbId || typeof apiClient.listKbTerms !== 'function') {
-      setTerms([]);
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await apiClient.listKbTerms(kbId);
-      setTerms(Array.isArray(res.items) ? res.items : []);
-    } catch (err) {
-      setError(formatError(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [apiClient, kbId]);
+  // Monotonic KB epoch & mounted ref to prevent stale writes across A -> B -> A switches
+  const kbEpochRef = useRef(0);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
-    setNotice(null);
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const extracting = Boolean(kbId && extractingKbIds[kbId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const epoch = ++kbEpochRef.current;
+
     setError(null);
     setExtractIsMock(false);
-    setEditingId(null);
-    void loadTerms();
-  }, [loadTerms]);
+    setEditingTerm(null);
+    setAddDialogOpen(false);
+    setNewTerm('');
+    setNewDefinition('');
+    setSubmittingNew(false);
+    setSavingTermId(null);
+    setDeletingTermId(null);
+
+    if (!apiClient || !kbId || typeof apiClient.listKbTerms !== 'function') {
+      setTerms([]);
+      setLoading(false);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    setLoading(true);
+    setTerms([]);
+
+    void (async () => {
+      try {
+        const res = await apiClient.listKbTerms(kbId);
+        if (cancelled || kbEpochRef.current !== epoch) {
+          return;
+        }
+        setTerms(Array.isArray(res.items) ? res.items : []);
+      } catch (err) {
+        if (cancelled || kbEpochRef.current !== epoch) {
+          return;
+        }
+        setError(formatError(err));
+      } finally {
+        if (!cancelled && kbEpochRef.current === epoch) {
+          setLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [apiClient, kbId]);
 
   const handleExtractTerms = async () => {
     if (!apiClient || !kbId) {
       return;
     }
-    setExtracting(true);
+    const targetKbId = kbId;
+    const capturedEpoch = kbEpochRef.current;
+    setExtractingKbIds((prev) => ({ ...prev, [targetKbId]: true }));
     setError(null);
-    setNotice(null);
     try {
-      const res = await apiClient.extractKbTerms(kbId);
+      const res = await apiClient.extractKbTerms(targetKbId);
+      if (!mountedRef.current || kbEpochRef.current !== capturedEpoch) {
+        return;
+      }
       setTerms(Array.isArray(res.items) ? res.items : []);
       setExtractIsMock(Boolean(res.is_mock));
-      setNotice(
+      toast.success(
         `自动抽取完成：新增 ${res.extracted_count} 条术语，跳过已存在 ${res.skipped_count} 条`,
       );
     } catch (err) {
-      setError(formatError(err));
+      if (mountedRef.current && kbEpochRef.current === capturedEpoch) {
+        setError(formatError(err));
+      }
     } finally {
-      setExtracting(false);
+      if (mountedRef.current) {
+        setExtractingKbIds((prev) => {
+          const next = { ...prev };
+          delete next[targetKbId];
+          return next;
+        });
+      }
     }
   };
 
@@ -103,40 +167,44 @@ export function GlossaryTab({ apiClient, kbId, kbName }: GlossaryTabProps) {
       return;
     }
 
+    const targetKbId = kbId;
+    const capturedEpoch = kbEpochRef.current;
     setSubmittingNew(true);
     setError(null);
-    setNotice(null);
     try {
-      const created = await apiClient.createKbTerm(kbId, {
+      const created = await apiClient.createKbTerm(targetKbId, {
         term: trimmedTerm,
         definition: trimmedDef,
       });
+      if (!mountedRef.current || kbEpochRef.current !== capturedEpoch) {
+        return;
+      }
       setTerms((prev) => [created, ...prev]);
       setNewTerm('');
       setNewDefinition('');
-      setNotice(`已添加术语「${created.term}」`);
+      setAddDialogOpen(false);
+      toast.success(`已添加术语「${created.term}」`);
     } catch (err) {
-      setError(formatError(err));
+      if (mountedRef.current && kbEpochRef.current === capturedEpoch) {
+        setError(formatError(err));
+      }
     } finally {
-      setSubmittingNew(false);
+      if (mountedRef.current) {
+        setSubmittingNew(false);
+      }
     }
   };
 
-  const startEdit = (item: KbTermItem) => {
-    setEditingId(item.id);
+  const openEditDialog = (item: KbTermItem) => {
+    setEditingTerm(item);
     setEditTerm(item.term);
     setEditDefinition(item.definition);
     setError(null);
   };
 
-  const cancelEdit = () => {
-    setEditingId(null);
-    setEditTerm('');
-    setEditDefinition('');
-  };
-
-  const handleSaveEdit = async (termId: string) => {
-    if (!apiClient) {
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!apiClient || !editingTerm) {
       return;
     }
     const trimmedTerm = editTerm.trim();
@@ -146,21 +214,29 @@ export function GlossaryTab({ apiClient, kbId, kbName }: GlossaryTabProps) {
       return;
     }
 
+    const capturedEpoch = kbEpochRef.current;
+    const termId = editingTerm.id;
     setSavingTermId(termId);
     setError(null);
-    setNotice(null);
     try {
       const updated = await apiClient.updateTerm(termId, {
         term: trimmedTerm,
         definition: trimmedDef,
       });
+      if (!mountedRef.current || kbEpochRef.current !== capturedEpoch) {
+        return;
+      }
       setTerms((prev) => prev.map((t) => (t.id === termId ? updated : t)));
-      cancelEdit();
-      setNotice(`术语「${updated.term}」已更新`);
+      setEditingTerm(null);
+      toast.success(`术语「${updated.term}」已更新`);
     } catch (err) {
-      setError(formatError(err));
+      if (mountedRef.current && kbEpochRef.current === capturedEpoch) {
+        setError(formatError(err));
+      }
     } finally {
-      setSavingTermId(null);
+      if (mountedRef.current) {
+        setSavingTermId((prev) => (prev === termId ? null : prev));
+      }
     }
   };
 
@@ -168,282 +244,410 @@ export function GlossaryTab({ apiClient, kbId, kbName }: GlossaryTabProps) {
     if (!apiClient) {
       return;
     }
+    const capturedEpoch = kbEpochRef.current;
     setDeletingTermId(item.id);
     setError(null);
-    setNotice(null);
     try {
       await apiClient.deleteTerm(item.id);
-      setTerms((prev) => prev.filter((t) => t.id !== item.id));
-      if (editingId === item.id) {
-        cancelEdit();
+      if (!mountedRef.current || kbEpochRef.current !== capturedEpoch) {
+        return;
       }
-      setNotice(`已删除术语「${item.term}」`);
+      setTerms((prev) => prev.filter((t) => t.id !== item.id));
+      if (editingTerm?.id === item.id) {
+        setEditingTerm(null);
+      }
+      toast.success(`已删除术语「${item.term}」`);
     } catch (err) {
-      setError(formatError(err));
+      if (mountedRef.current && kbEpochRef.current === capturedEpoch) {
+        setError(formatError(err));
+      }
     } finally {
-      setDeletingTermId(null);
+      if (mountedRef.current) {
+        setDeletingTermId((prev) => (prev === item.id ? null : prev));
+      }
     }
   };
 
   if (!kbId) {
     return (
-      <div className="rounded-xl border border-dashed border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
-        请先在左侧选择一个知识库，再管理该库的业务术语表。
-      </div>
+      <EmptyState
+        icon={<BookMarked className="h-5 w-5 text-ink-muted" />}
+        title="未选择知识库"
+        description="请先在左侧选择一个知识库，再管理该库的业务术语词典。"
+      />
     );
   }
 
   return (
     <div data-testid="glossary-tab-panel" className="space-y-4">
-      {/* Header & Auto-Extract Action */}
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <BookMarked className="h-4 w-4 text-indigo-600" />
-              <h3 className="text-sm font-bold text-slate-900">
-                「{kbName || kbId}」业务术语表
-              </h3>
-              <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
-                {terms.length} 条
-              </span>
-              {extractIsMock ? (
-                <MockModeBadge compact label="模拟抽取（规则引擎）" />
-              ) : null}
-            </div>
-            <p className="mt-1 text-xs text-slate-500">
-              启用知识库的术语将自动同步至会中实时高亮与悬浮释义，并可在设置中开启 ASR 热词增强。
-            </p>
+      {/* Compact Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-hairline bg-surface px-4 py-3 shadow-soft">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <BookMarked className="h-4 w-4 text-brand dark:text-brand-hover" />
+            <h3 className="text-sm font-semibold text-ink-primary">
+              「{kbName || kbId}」业务术语词典
+            </h3>
+            <Badge variant="brand" size="sm" shape="pill" className="tabular-nums-strict">
+              {terms.length} 条
+            </Badge>
+            {extractIsMock ? (
+              <MockModeBadge compact label="模拟抽取（规则引擎）" />
+            ) : null}
           </div>
+          <p className="mt-1 text-xs text-ink-secondary">
+            已启用知识库的术语将自动同步至会中实时高亮与悬浮释义，并支持语音识别热词增强。
+          </p>
+        </div>
 
-          <button
-            type="button"
+        <div className="flex shrink-0 items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            data-testid="open-add-term-dialog-btn"
+            disabled={!apiClient}
+            onClick={() => {
+              setNewTerm('');
+              setNewDefinition('');
+              setAddDialogOpen(true);
+            }}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>新增术语</span>
+          </Button>
+          <Button
+            variant="subtle"
+            size="sm"
             data-testid="extract-terms-btn"
             disabled={!apiClient || extracting}
             onClick={() => void handleExtractTerms()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+            className="border border-brand/20 bg-brand-soft text-brand hover:bg-brand/15 dark:text-brand-hover"
           >
             {extracting ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
               <Sparkles className="h-3.5 w-3.5" />
             )}
-            <span>{extracting ? '正在抽取术语…' : '一键自动抽取术语'}</span>
-          </button>
+            <span>{extracting ? '正在抽取…' : '一键自动抽取术语'}</span>
+          </Button>
         </div>
-
-        {notice ? (
-          <div
-            data-testid="glossary-notice-banner"
-            className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900"
-          >
-            {notice}
-          </div>
-        ) : null}
-
-        {error ? (
-          <div
-            data-testid="glossary-error-banner"
-            role="alert"
-            className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-900"
-          >
-            {error}
-          </div>
-        ) : null}
       </div>
 
-      {/* Manual Add Form */}
-      <form
-        data-testid="add-term-form"
-        onSubmit={(e) => void handleAddTerm(e)}
-        className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
-      >
-        <div className="mb-2.5 text-xs font-bold text-slate-800">手动新增术语</div>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
-          <div className="md:col-span-3">
-            <label
-              htmlFor="glossary-new-term"
-              className="block text-[11px] font-semibold text-slate-600"
-            >
-              术语名称
-            </label>
-            <input
-              id="glossary-new-term"
-              data-testid="add-term-name-input"
-              type="text"
-              value={newTerm}
-              onChange={(e) => setNewTerm(e.target.value)}
-              placeholder="例如：滚动12个月"
-              className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
-            />
-          </div>
+      {error ? (
+        <div
+          data-testid="glossary-error-banner"
+          role="alert"
+          className="flex items-center gap-2 rounded-xl border border-status-danger/30 bg-status-danger/10 px-4 py-2.5 text-xs text-rose-700 dark:text-rose-300"
+        >
+          <AlertCircle className="h-4 w-4 shrink-0 text-status-danger" />
+          <span>{error}</span>
+        </div>
+      ) : null}
 
-          <div className="md:col-span-7">
-            <label
-              htmlFor="glossary-new-def"
-              className="block text-[11px] font-semibold text-slate-600"
-            >
-              大白话释义
-            </label>
-            <input
-              id="glossary-new-def"
-              data-testid="add-term-definition-input"
-              type="text"
-              value={newDefinition}
-              onChange={(e) => setNewDefinition(e.target.value)}
-              placeholder="例如：每笔积分自获得之日起满 12 个月后独立过期"
-              className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
-            />
-          </div>
-
-          <div className="flex items-end md:col-span-2">
-            <button
-              type="submit"
-              data-testid="add-term-submit-btn"
-              disabled={!apiClient || submittingNew || !newTerm.trim() || !newDefinition.trim()}
-              className="inline-flex w-full items-center justify-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-300"
-            >
-              {submittingNew ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
+      {/* Enterprise Dictionary Table */}
+      {loading ? (
+        <div className="flex items-center justify-center gap-2 rounded-xl border border-hairline bg-surface py-14 text-xs text-ink-secondary shadow-soft">
+          <Loader2 className="h-4 w-4 animate-spin text-brand" />
+          <span>正在加载术语词典…</span>
+        </div>
+      ) : terms.length === 0 ? (
+        <EmptyState
+          icon={<BookMarked className="h-5 w-5 text-brand dark:text-brand-hover" />}
+          title="当前知识库暂无术语"
+          description="可从已导入的需求文档一键自动抽取专有名词，或手动录入业务黑话与大白话释义。"
+          action={
+            <div className="flex items-center gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={!apiClient}
+                onClick={() => {
+                  setNewTerm('');
+                  setNewDefinition('');
+                  setAddDialogOpen(true);
+                }}
+              >
                 <Plus className="h-3.5 w-3.5" />
-              )}
-              <span>新增</span>
-            </button>
+                <span>手动新增</span>
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={!apiClient || extracting}
+                onClick={() => void handleExtractTerms()}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>一键自动抽取</span>
+              </Button>
+            </div>
+          }
+        />
+      ) : (
+        <div className="overflow-hidden rounded-xl border border-hairline bg-surface shadow-soft">
+          <div className="overflow-x-auto">
+            <table
+              data-testid="glossary-term-list"
+              className="min-w-full divide-y divide-hairline text-left text-xs"
+            >
+              <thead className="bg-subtle/70 text-ink-secondary">
+                <tr>
+                  <th className="w-44 px-4 py-2.5 font-medium">术语名称</th>
+                  <th className="px-4 py-2.5 font-medium">大白话释义</th>
+                  <th className="w-56 px-4 py-2.5 font-medium">来源出处</th>
+                  <th className="w-24 px-4 py-2.5 text-right font-medium">操作</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-hairline bg-surface">
+                {terms.map((item) => {
+                  const isDeleting = deletingTermId === item.id;
+                  const sourceLabel = item.source_doc_name
+                    ? item.source_heading_path
+                      ? `${item.source_doc_name} › ${item.source_heading_path}`
+                      : item.source_doc_name
+                    : '手动维护';
+
+                  return (
+                    <tr
+                      key={item.id}
+                      data-testid={`term-row-${item.id}`}
+                      className="group min-h-[48px] transition-colors hover:bg-subtle/50"
+                    >
+                      <td className="px-4 py-3 align-top">
+                        <Badge variant="brand" size="md">
+                          {item.term}
+                        </Badge>
+                      </td>
+                      <td className="px-4 py-3 align-top text-sm leading-relaxed text-ink-primary">
+                        {item.definition}
+                      </td>
+                      <td className="px-4 py-3 align-top">
+                        <span
+                          data-testid={`term-source-${item.id}`}
+                          className="inline-block max-w-[220px] truncate rounded-full border border-hairline bg-subtle px-2.5 py-0.5 text-[11px] text-ink-secondary"
+                          title={sourceLabel}
+                        >
+                          📎 {sourceLabel}
+                        </span>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-right align-top">
+                        <div className="inline-flex items-center gap-1 opacity-80 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                data-testid={`edit-term-btn-${item.id}`}
+                                onClick={() => openEditDialog(item)}
+                                aria-label={`编辑术语 ${item.term}`}
+                              >
+                                <Edit2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent side="top">编辑术语</TooltipContent>
+                          </Tooltip>
+
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                data-testid={`delete-term-btn-${item.id}`}
+                                disabled={isDeleting}
+                                onClick={() => void handleDeleteTerm(item)}
+                                aria-label={`删除术语 ${item.term}`}
+                                className="text-ink-muted hover:bg-status-danger/10 hover:text-status-danger"
+                              >
+                                {isDeleting ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                )}
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent side="top">删除术语</TooltipContent>
+                          </Tooltip>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         </div>
-      </form>
+      )}
 
-      {/* Term List */}
-      <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
-        <div className="border-b border-slate-100 px-4 py-3 text-xs font-bold text-slate-800">
-          术语列表
-        </div>
+      {/* Add Term Radix Dialog */}
+      <Dialog open={addDialogOpen} onOpenChange={setAddDialogOpen}>
+        <DialogContent data-testid="add-term-dialog" className="max-w-md">
+          <form
+            data-testid="add-term-form"
+            onSubmit={(e) => void handleAddTerm(e)}
+            className="space-y-4"
+          >
+            <DialogHeader>
+              <DialogTitle>手动新增术语</DialogTitle>
+              <DialogDescription className="text-xs">
+                添加项目专有名词与通俗释义，会中实时转写与解释会自动高亮提示。
+              </DialogDescription>
+            </DialogHeader>
 
-        {loading ? (
-          <div className="flex items-center justify-center gap-2 py-10 text-xs text-slate-500">
-            <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
-            <span>正在加载术语表…</span>
-          </div>
-        ) : terms.length === 0 ? (
-          <div className="px-4 py-10 text-center text-xs text-slate-500">
-            当前知识库暂无术语，可点击上方「一键自动抽取术语」或手动新增。
-          </div>
-        ) : (
-          <ul data-testid="glossary-term-list" className="divide-y divide-slate-100">
-            {terms.map((item) => {
-              const isEditing = editingId === item.id;
-              const isSaving = savingTermId === item.id;
-              const isDeleting = deletingTermId === item.id;
-              const sourceLabel = item.source_doc_name
-                ? item.source_heading_path
-                  ? `${item.source_doc_name} › ${item.source_heading_path}`
-                  : item.source_doc_name
-                : '手动维护';
-
-              return (
-                <li
-                  key={item.id}
-                  data-testid={`term-row-${item.id}`}
-                  className="px-4 py-3 transition-colors hover:bg-slate-50/70"
+            <div className="space-y-3">
+              <div>
+                <label
+                  htmlFor="glossary-new-term"
+                  className="block text-xs font-medium text-ink-primary"
                 >
-                  {isEditing ? (
-                    <div className="space-y-2">
-                      <div className="grid grid-cols-1 gap-2 md:grid-cols-12">
-                        <input
-                          type="text"
-                          data-testid={`edit-term-name-${item.id}`}
-                          value={editTerm}
-                          onChange={(e) => setEditTerm(e.target.value)}
-                          className="rounded-lg border border-indigo-300 px-2.5 py-1.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-100 md:col-span-3"
-                          aria-label="编辑术语名称"
-                        />
-                        <input
-                          type="text"
-                          data-testid={`edit-term-def-${item.id}`}
-                          value={editDefinition}
-                          onChange={(e) => setEditDefinition(e.target.value)}
-                          className="rounded-lg border border-indigo-300 px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-100 md:col-span-7"
-                          aria-label="编辑术语释义"
-                        />
-                        <div className="flex items-center justify-end gap-1.5 md:col-span-2">
-                          <button
-                            type="button"
-                            data-testid={`save-term-btn-${item.id}`}
-                            disabled={isSaving}
-                            onClick={() => void handleSaveEdit(item.id)}
-                            className="inline-flex items-center gap-1 rounded-md bg-indigo-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
-                          >
-                            {isSaving ? (
-                              <Loader2 className="h-3 w-3 animate-spin" />
-                            ) : (
-                              <Check className="h-3 w-3" />
-                            )}
-                            <span>保存</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={cancelEdit}
-                            className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-500 hover:bg-slate-100"
-                            aria-label="取消编辑术语"
-                          >
-                            <X className="h-3 w-3" />
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="rounded bg-indigo-50 px-2 py-0.5 text-xs font-bold text-indigo-800">
-                            {item.term}
-                          </span>
-                          <span
-                            data-testid={`term-source-${item.id}`}
-                            className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-slate-600"
-                          >
-                            📎 {sourceLabel}
-                          </span>
-                        </div>
-                        <p className="mt-1.5 text-xs leading-relaxed text-slate-700">
-                          {item.definition}
-                        </p>
-                      </div>
+                  术语名称
+                </label>
+                <Input
+                  id="glossary-new-term"
+                  data-testid="add-term-name-input"
+                  value={newTerm}
+                  onChange={(e) => setNewTerm(e.target.value)}
+                  placeholder="例如：滚动12个月"
+                  className="mt-1.5"
+                  autoFocus
+                />
+              </div>
 
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <button
-                          type="button"
-                          data-testid={`edit-term-btn-${item.id}`}
-                          onClick={() => startEdit(item)}
-                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100"
-                        >
-                          <Edit2 className="h-3 w-3" />
-                          <span>编辑</span>
-                        </button>
-                        <button
-                          type="button"
-                          data-testid={`delete-term-btn-${item.id}`}
-                          disabled={isDeleting}
-                          onClick={() => void handleDeleteTerm(item)}
-                          className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-white px-2 py-1 text-[11px] font-medium text-rose-700 hover:bg-rose-50 disabled:opacity-50"
-                        >
-                          {isDeleting ? (
-                            <Loader2 className="h-3 w-3 animate-spin" />
-                          ) : (
-                            <Trash2 className="h-3 w-3" />
-                          )}
-                          <span>删除</span>
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </div>
+              <div>
+                <label
+                  htmlFor="glossary-new-def"
+                  className="block text-xs font-medium text-ink-primary"
+                >
+                  大白话释义
+                </label>
+                <textarea
+                  id="glossary-new-def"
+                  data-testid="add-term-definition-input"
+                  rows={3}
+                  value={newDefinition}
+                  onChange={(e) => setNewDefinition(e.target.value)}
+                  placeholder="例如：每笔积分自获得之日起满 12 个月后独立过期"
+                  className="mt-1.5 w-full rounded-lg border border-border-soft bg-surface px-3 py-2 text-sm text-ink-primary shadow-soft placeholder:text-ink-muted focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+                />
+              </div>
+            </div>
+
+            <DialogFooter>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setAddDialogOpen(false)}
+              >
+                取消
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                size="sm"
+                data-testid="add-term-submit-btn"
+                disabled={
+                  !apiClient ||
+                  submittingNew ||
+                  !newTerm.trim() ||
+                  !newDefinition.trim()
+                }
+              >
+                {submittingNew ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Plus className="h-3.5 w-3.5" />
+                )}
+                <span>确认新增</span>
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit Term Radix Dialog */}
+      <Dialog
+        open={Boolean(editingTerm)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setEditingTerm(null);
+          }
+        }}
+      >
+        <DialogContent data-testid="edit-term-dialog" className="max-w-md">
+          {editingTerm ? (
+            <form onSubmit={(e) => void handleSaveEdit(e)} className="space-y-4">
+              <DialogHeader>
+                <DialogTitle>编辑术语</DialogTitle>
+                <DialogDescription className="text-xs">
+                  更新术语名称或释义，修改后将立即应用于会中术语高亮。
+                </DialogDescription>
+              </DialogHeader>
+
+              <div className="space-y-3">
+                <div>
+                  <label
+                    htmlFor="glossary-edit-term"
+                    className="block text-xs font-medium text-ink-primary"
+                  >
+                    术语名称
+                  </label>
+                  <Input
+                    id="glossary-edit-term"
+                    data-testid={`edit-term-name-${editingTerm.id}`}
+                    aria-label="编辑术语名称"
+                    value={editTerm}
+                    onChange={(e) => setEditTerm(e.target.value)}
+                    className="mt-1.5"
+                    autoFocus
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="glossary-edit-def"
+                    className="block text-xs font-medium text-ink-primary"
+                  >
+                    大白话释义
+                  </label>
+                  <textarea
+                    id="glossary-edit-def"
+                    data-testid={`edit-term-def-${editingTerm.id}`}
+                    aria-label="编辑术语释义"
+                    rows={3}
+                    value={editDefinition}
+                    onChange={(e) => setEditDefinition(e.target.value)}
+                    className="mt-1.5 w-full rounded-lg border border-border-soft bg-surface px-3 py-2 text-sm text-ink-primary shadow-soft placeholder:text-ink-muted focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+                  />
+                </div>
+              </div>
+
+              <DialogFooter>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setEditingTerm(null)}
+                >
+                  取消
+                </Button>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  data-testid={`save-term-btn-${editingTerm.id}`}
+                  disabled={
+                    savingTermId === editingTerm.id ||
+                    !editTerm.trim() ||
+                    !editDefinition.trim()
+                  }
+                >
+                  {savingTermId === editingTerm.id ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : null}
+                  <span>保存修改</span>
+                </Button>
+              </DialogFooter>
+            </form>
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

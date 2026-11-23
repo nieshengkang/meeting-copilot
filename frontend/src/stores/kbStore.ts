@@ -84,7 +84,7 @@ export function validateKbUploadFile(file: Pick<File, 'name' | 'size'>): FileVal
     return {
       valid: false,
       code: 'UNSUPPORTED_FILE_TYPE',
-      message: `不支持的文件格式「${file.name}」，M2 仅支持 .docx 与 .md 文件`,
+      message: `不支持的文件格式「${file.name}」，仅支持 .docx 与 .md 文件`,
     };
   }
   if (file.size > KB_MAX_FILE_SIZE_BYTES) {
@@ -140,6 +140,8 @@ function nextUploadId(): string {
   uploadSeq += 1;
   return `upl_${Date.now()}_${uploadSeq}`;
 }
+
+let docLoadSeq = 0;
 
 function createInitialPreviewState(): PreviewDrawerState {
   return {
@@ -450,7 +452,8 @@ export const useKbStore = create<KbStoreState>((set, get) => {
     notice: null,
     error: null,
 
-    reset: () =>
+    reset: () => {
+      docLoadSeq += 1;
       set({
         kbs: [],
         activeEmbedding: null,
@@ -467,7 +470,8 @@ export const useKbStore = create<KbStoreState>((set, get) => {
         search: createInitialSearchState(),
         notice: null,
         error: null,
-      }),
+      });
+    },
 
     clearNotice: () => set({ notice: null }),
     clearError: () => set({ error: null }),
@@ -502,20 +506,28 @@ export const useKbStore = create<KbStoreState>((set, get) => {
     },
 
     selectKnowledgeBase: (kbId) =>
-      set((state) => ({
-        selectedKbId: kbId,
-        documents: state.selectedKbId === kbId ? state.documents : [],
-        error: null,
-      })),
+      set((state) => {
+        if (state.selectedKbId !== kbId) {
+          docLoadSeq += 1;
+        }
+        return {
+          selectedKbId: kbId,
+          documents: state.selectedKbId === kbId ? state.documents : [],
+          loadingDocs: state.selectedKbId === kbId ? state.loadingDocs : false,
+          error: null,
+        };
+      }),
 
     createKnowledgeBase: async (apiClient, payload) => {
       set({ error: null, notice: null });
       try {
         const created = await apiClient.createKnowledgeBase(payload);
+        docLoadSeq += 1;
         set((state) => ({
           kbs: [...state.kbs, created],
           selectedKbId: created.id,
           documents: [],
+          loadingDocs: false,
           notice: `已新建知识库「${created.name}」`,
         }));
         return created;
@@ -552,16 +564,20 @@ export const useKbStore = create<KbStoreState>((set, get) => {
       try {
         const res = await apiClient.deleteKnowledgeBase(kbId);
         set((state) => {
+          const deletingSelected = state.selectedKbId === kbId;
+          if (deletingSelected) {
+            docLoadSeq += 1;
+          }
           const nextKbs = state.kbs.filter((kb) => kb.id !== kbId);
-          const nextSelected =
-            state.selectedKbId === kbId
-              ? (nextKbs.find((kb) => kb.id === 'default')?.id ?? nextKbs[0]?.id ?? null)
-              : state.selectedKbId;
+          const nextSelected = deletingSelected
+            ? (nextKbs.find((kb) => kb.id === 'default')?.id ?? nextKbs[0]?.id ?? null)
+            : state.selectedKbId;
           const nextSearchKbIds = state.search.selectedKbIds.filter((id) => id !== kbId);
           return {
             kbs: nextKbs,
             selectedKbId: nextSelected,
-            documents: state.selectedKbId === kbId ? [] : state.documents,
+            documents: deletingSelected ? [] : state.documents,
+            loadingDocs: deletingSelected ? false : state.loadingDocs,
             search: {
               ...state.search,
               selectedKbIds: nextSearchKbIds,
@@ -631,21 +647,26 @@ export const useKbStore = create<KbStoreState>((set, get) => {
     },
 
     loadDocuments: async (apiClient, kbId) => {
+      const reqId = ++docLoadSeq;
       set({ loadingDocs: true, error: null });
       try {
         const docs = await apiClient.listKbDocuments(kbId);
-        // Only apply if this kb is still selected (or no kb selected yet)
-        set((state) => ({
-          documents:
-            state.selectedKbId === null || state.selectedKbId === kbId
-              ? docs
-              : state.documents,
-          loadingDocs: false,
-        }));
+        // Only apply if this request is still the latest and target KB is still selected
+        if (docLoadSeq === reqId) {
+          set((state) => ({
+            documents:
+              state.selectedKbId === null || state.selectedKbId === kbId
+                ? docs
+                : state.documents,
+            loadingDocs: false,
+          }));
+        }
         return docs;
       } catch (err) {
-        const message = formatError(err);
-        set({ loadingDocs: false, error: message });
+        if (docLoadSeq === reqId) {
+          const message = formatError(err);
+          set({ loadingDocs: false, error: message });
+        }
         throw err;
       }
     },

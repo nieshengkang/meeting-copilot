@@ -151,8 +151,9 @@ describe('Glossary Tab & In-Meeting Term Highlighting (M5 AC-4)', () => {
       '会员积分PRD-V2.docx › 3.2 过期规则',
     );
 
-    // 2. Manual add term
-    fireEvent.change(screen.getByTestId('add-term-name-input'), {
+    // 2. Manual add term via Radix Dialog
+    fireEvent.click(screen.getByTestId('open-add-term-dialog-btn'));
+    fireEvent.change(await screen.findByTestId('add-term-name-input'), {
       target: { value: '自然年清零' },
     });
     fireEvent.change(screen.getByTestId('add-term-definition-input'), {
@@ -167,9 +168,9 @@ describe('Glossary Tab & In-Meeting Term Highlighting (M5 AC-4)', () => {
     });
     expect(await screen.findByTestId('term-row-term_manual_1')).toHaveTextContent('自然年清零');
 
-    // 3. Edit extracted term
+    // 3. Edit extracted term via Radix Dialog
     fireEvent.click(screen.getByTestId('edit-term-btn-term_roll_12'));
-    fireEvent.change(screen.getByTestId('edit-term-def-term_roll_12'), {
+    fireEvent.change(await screen.findByTestId('edit-term-def-term_roll_12'), {
       target: { value: '修订后的滚动12个月释义' },
     });
     fireEvent.click(screen.getByTestId('save-term-btn-term_roll_12'));

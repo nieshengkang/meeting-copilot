@@ -1,7 +1,15 @@
 import { useRef, useState } from 'react';
 import { FileAudio, FlaskConical, Loader2, Upload, X } from 'lucide-react';
 import type { AudioChannel, ReplayMeetingOptions } from '../../types/contract';
-import { Button, Input } from '../ui';
+import {
+  Button,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../ui';
 
 export interface ReplayUploadModalProps {
   open: boolean;
@@ -159,15 +167,25 @@ export function ReplayUploadModal({
               >
                 默认通道
               </label>
-              <select
-                id="replay-channel-select"
-                value={channel}
-                onChange={(e) => setChannel(e.target.value as AudioChannel)}
-                className="mt-1.5 h-[30px] w-full rounded-lg border border-border-soft bg-surface px-2.5 text-xs text-ink-primary focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
-              >
-                <option value="loopback">他人（loopback）</option>
-                <option value="mic">我（mic）</option>
-              </select>
+              <div className="mt-1.5">
+                <Select
+                  value={channel}
+                  onValueChange={(val) => setChannel(val as AudioChannel)}
+                >
+                  <SelectTrigger
+                    id="replay-channel-select"
+                    data-testid="replay-channel-select"
+                    aria-label="默认通道"
+                    className="h-[30px] text-xs"
+                  >
+                    <SelectValue placeholder="选择默认通道" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="loopback">他人发言（系统扬声器）</SelectItem>
+                    <SelectItem value="mic">我的发言（麦克风）</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
 
             <div>

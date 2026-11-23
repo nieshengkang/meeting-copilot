@@ -7,9 +7,17 @@ import {
   Layers,
   Loader2,
   Sparkles,
-  X,
 } from 'lucide-react';
 import type { KbDocumentPreviewResponse } from '../../types/contract';
+import {
+  Badge,
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  cn,
+} from '../ui';
 import { MarkdownChunkRenderer } from './MarkdownChunkRenderer';
 
 export interface DocumentPreviewDrawerProps {
@@ -51,8 +59,8 @@ function formatTimestamp(iso: string): string {
 }
 
 /**
- * Right-side document preview drawer with chunk-level highlighting & auto-scroll.
- * Designed for direct reuse in both M2 Knowledge Base and M4 citation click-through.
+ * Right-side Radix Sheet document preview drawer with chunk-level highlighting & auto-scroll.
+ * Reused across Knowledge Base document/search views and citation click-throughs.
  */
 export function DocumentPreviewDrawer({
   open,
@@ -66,12 +74,15 @@ export function DocumentPreviewDrawer({
   const [viewMode, setViewMode] = useState<'chunks' | 'full'>('chunks');
   const chunkRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
-  // When highlightChunkId is provided, ensure chunk view is active
+  const doc = data?.document;
+  const docId = doc?.id ?? null;
+
+  // Reset to chunk view when opening a different document or jumping to a highlighted chunk
   useEffect(() => {
-    if (open && highlightChunkId) {
+    if (open) {
       setViewMode('chunks');
     }
-  }, [open, highlightChunkId]);
+  }, [open, docId, highlightChunkId]);
 
   // Scroll highlighted chunk into view once chunks are rendered
   useEffect(() => {
@@ -84,85 +95,61 @@ export function DocumentPreviewDrawer({
     }
   }, [open, viewMode, highlightChunkId, data]);
 
-  // Close drawer on Escape key
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [open, onClose]);
-
-  if (!open) {
-    return null;
-  }
-
-  const doc = data?.document;
-
   return (
-    <div
-      data-testid="document-preview-drawer"
-      className="fixed inset-0 z-40 flex justify-end bg-slate-900/35 backdrop-blur-[1px]"
-      role="dialog"
-      aria-modal="true"
-      aria-label="文档原文预览"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) {
+    <Sheet
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) {
           onClose();
         }
       }}
     >
-      <div className="flex h-full w-full max-w-2xl flex-col bg-white shadow-2xl">
+      <SheetContent
+        side="right"
+        data-testid="document-preview-drawer"
+        aria-label="文档原文预览"
+        className="w-full max-w-2xl gap-0 p-0"
+      >
         {/* Header */}
-        <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4">
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <FileText className="h-4 w-4 shrink-0 text-indigo-600" />
-              <h2 className="truncate text-base font-bold text-slate-900">
-                {doc?.filename ?? '加载文档原文...'}
-              </h2>
-              {doc?.version ? (
-                <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-700">
-                  {doc.version}
-                </span>
-              ) : null}
-            </div>
+        <SheetHeader className="border-b border-hairline bg-surface px-5 py-4 pr-12">
+          <div className="flex flex-wrap items-center gap-2">
+            <FileText className="h-4 w-4 shrink-0 text-brand dark:text-brand-hover" />
+            <SheetTitle className="truncate text-base font-semibold text-ink-primary">
+              {doc?.filename ?? '加载文档原文…'}
+            </SheetTitle>
+            {doc?.version ? (
+              <Badge variant="brand" size="sm" shape="pill">
+                {doc.version}
+              </Badge>
+            ) : null}
+          </div>
+          <SheetDescription className="text-xs text-ink-secondary">
             {doc ? (
-              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+              <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums-strict">
                 <span>分块：{doc.chunk_count}</span>
                 <span>大小：{formatFileSize(doc.file_size)}</span>
                 <span>更新：{formatTimestamp(doc.updated_at)}</span>
                 <span>状态：{doc.enabled ? '已启用' : '已停用'}</span>
-              </div>
-            ) : null}
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="关闭原文预览"
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
+              </span>
+            ) : (
+              '查看文档原文与切分片段'
+            )}
+          </SheetDescription>
+        </SheetHeader>
 
         {/* View mode toggle & highlight indicator */}
         {data ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50 px-5 py-2.5">
-            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-subtle/60 px-5 py-2.5">
+            <div className="inline-flex rounded-lg bg-subtle p-0.5 text-xs">
               <button
                 type="button"
                 onClick={() => setViewMode('chunks')}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors ${
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-all',
                   viewMode === 'chunks'
-                    ? 'bg-indigo-600 text-white'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+                    ? 'bg-surface text-brand shadow-soft dark:text-brand-hover'
+                    : 'text-ink-secondary hover:text-ink-primary',
+                )}
               >
                 <Layers className="h-3.5 w-3.5" />
                 <span>按分块视图 ({data.chunks.length})</span>
@@ -170,11 +157,12 @@ export function DocumentPreviewDrawer({
               <button
                 type="button"
                 onClick={() => setViewMode('full')}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors ${
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-all',
                   viewMode === 'full'
-                    ? 'bg-indigo-600 text-white'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+                    ? 'bg-surface text-brand shadow-soft dark:text-brand-hover'
+                    : 'text-ink-secondary hover:text-ink-primary',
+                )}
               >
                 <BookOpen className="h-3.5 w-3.5" />
                 <span>完整 Markdown 原文</span>
@@ -182,37 +170,37 @@ export function DocumentPreviewDrawer({
             </div>
 
             {highlightChunkId ? (
-              <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-900">
-                <Sparkles className="h-3.5 w-3.5 text-amber-600" />
+              <Badge variant="warning" size="sm" shape="pill">
+                <Sparkles className="h-3 w-3 text-status-warning" />
                 <span>已高亮定位命中分块</span>
-              </span>
+              </Badge>
             ) : null}
           </div>
         ) : null}
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto px-5 py-4">
+        <div className="flex-1 overflow-y-auto bg-canvas/50 px-5 py-4">
           {loading ? (
-            <div className="flex h-48 flex-col items-center justify-center gap-2 text-sm text-slate-500">
-              <Loader2 className="h-6 w-6 animate-spin text-indigo-600" />
-              <span>正在加载文档原文与分块...</span>
+            <div className="flex h-48 flex-col items-center justify-center gap-2 text-sm text-ink-secondary">
+              <Loader2 className="h-6 w-6 animate-spin text-brand" />
+              <span>正在加载文档原文与分块…</span>
             </div>
           ) : error ? (
-            <div className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
-              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
+            <div className="flex items-start gap-2.5 rounded-xl border border-status-danger/30 bg-status-danger/10 p-4 text-sm text-rose-700 dark:text-rose-300">
+              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-status-danger" />
               <div>
                 <div className="font-semibold">无法加载文档预览</div>
                 <p className="mt-1 text-xs">{error}</p>
               </div>
             </div>
           ) : !data ? (
-            <div className="py-12 text-center text-sm text-slate-400">暂无文档内容</div>
+            <div className="py-12 text-center text-sm text-ink-muted">暂无文档内容</div>
           ) : viewMode === 'full' ? (
-            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+            <div className="rounded-xl border border-hairline bg-surface p-5 shadow-soft">
               <MarkdownChunkRenderer content={data.content_md} />
             </div>
           ) : data.chunks.length === 0 ? (
-            <div className="py-12 text-center text-sm text-slate-500">
+            <div className="py-12 text-center text-sm text-ink-muted">
               该文档暂无已切分片段
             </div>
           ) : (
@@ -228,26 +216,28 @@ export function DocumentPreviewDrawer({
                     data-testid={`preview-chunk-${chunk.id}`}
                     data-highlighted={isHighlighted ? 'true' : 'false'}
                     onClick={() => onSelectChunk?.(chunk.id)}
-                    className={`rounded-xl border p-4 transition-all ${
+                    className={cn(
+                      'cursor-pointer rounded-xl border p-4 transition-all',
                       isHighlighted
-                        ? 'border-amber-400 bg-amber-50/70 shadow-sm ring-2 ring-amber-300/80'
-                        : 'border-slate-200 bg-white hover:border-slate-300'
-                    }`}
+                        ? 'border-status-warning bg-status-warning/10 shadow-soft ring-2 ring-status-warning/35'
+                        : 'border-hairline bg-surface hover:border-border-soft',
+                    )}
                   >
-                    <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                    <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-2">
                       <div className="flex min-w-0 items-center gap-2">
                         <span
-                          className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
+                          className={cn(
+                            'tabular-nums-strict inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold',
                             isHighlighted
-                              ? 'bg-amber-200 text-amber-950'
-                              : 'bg-slate-100 text-slate-600'
-                          }`}
+                              ? 'bg-status-warning/20 text-amber-800 dark:text-amber-200'
+                              : 'bg-subtle text-ink-secondary',
+                          )}
                         >
                           <Hash className="h-3 w-3" />
                           {chunk.chunk_index + 1}
                         </span>
                         <span
-                          className="truncate text-xs font-semibold text-indigo-700"
+                          className="truncate text-xs font-semibold text-brand dark:text-brand-hover"
                           title={chunk.heading_path || '正文'}
                         >
                           {chunk.heading_path || '正文'}
@@ -258,12 +248,12 @@ export function DocumentPreviewDrawer({
                         {isHighlighted ? (
                           <span
                             data-testid="highlighted-chunk-badge"
-                            className="rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white"
+                            className="rounded-full bg-status-warning px-2 py-0.5 text-[11px] font-semibold text-white"
                           >
                             命中片段
                           </span>
                         ) : null}
-                        <span className="text-[11px] text-slate-400">
+                        <span className="tabular-nums-strict text-[11px] text-ink-muted">
                           {chunk.char_count} 字
                         </span>
                       </div>
@@ -276,7 +266,7 @@ export function DocumentPreviewDrawer({
             </div>
           )}
         </div>
-      </div>
-    </div>
+      </SheetContent>
+    </Sheet>
   );
 }
