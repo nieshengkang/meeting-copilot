@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import AsyncIterator
 import json
 from pathlib import Path
+import time
 from typing import Any
 
 import httpx
@@ -13,13 +14,23 @@ import pytest
 
 from app.core.errors import AppError, ErrorCode
 from app.core.secrets import InMemorySecretStore
-from app.domain.explain.asker import stream_generate_ask_answer
+from app.domain.explain.asker import _build_ask_messages, stream_generate_ask_answer
+from app.domain.explain.evidence import (
+    _parse_markdown_row_cells,
+    build_prompt_kb_block,
+    build_ui_snippet,
+    extract_evidence_window,
+    extract_query_terms,
+)
 from app.domain.explain.explainer import (
     ExplainKBHit,
     ExplainKBSearchResult,
     NO_KB_CONTENT_EMPTY_MSG,
     NO_KB_CONTENT_NO_HIT_MSG,
+    _build_explain_messages,
+    build_citations,
     build_rolling_context,
+    make_snippet,
     stream_generate_explanation,
 )
 from app.domain.explain.segmenter import (
@@ -1128,9 +1139,32 @@ def test_ask_rag_anti_hallucination_and_zero_overlap_fallback() -> None:
         assert res_no_hit.citations == []
         assert NO_KB_CONTENT_NO_HIT_MSG in res_no_hit.answer_md
         sys_prompt = no_hit_llm.captured_messages[0][0]["content"]
-        user_prompt = no_hit_llm.captured_messages[0][1]["content"]
+        no_hit_kb = _extract_kb_section_from_user_prompt(
+            no_hit_llm.captured_messages[0][1]["content"]
+        )
         assert "反幻觉铁律" in sys_prompt
-        assert NO_KB_CONTENT_NO_HIT_MSG in user_prompt
+        assert NO_KB_CONTENT_NO_HIT_MSG in no_hit_kb
+
+        # 1b. Empty KB on Ask path -> prompt contains empty-KB guidance, citations=[]
+        empty_llm = _EvidenceCapturingLLMProvider(
+            required_terms=("不可能命中的条款",),
+            grounded_reply="should-not-happen",
+            missing_reply=NO_KB_CONTENT_EMPTY_MSG,
+        )
+        res_empty = await stream_generate_ask_answer(
+            question="请问默认平仓线是多少？",
+            selected_text=None,
+            segment_text=None,
+            meeting_title="业务评审",
+            prior_segments=[],
+            kb_result=ExplainKBSearchResult(hits=[], kb_empty=True),
+            llm_provider=empty_llm,
+        )
+        assert res_empty.citations == []
+        empty_kb = _extract_kb_section_from_user_prompt(
+            empty_llm.captured_messages[0][1]["content"]
+        )
+        assert NO_KB_CONTENT_EMPTY_MSG in empty_kb
 
         # 2. Pure semantic hit (zero literal lexical overlap) -> graceful head fallback, non-empty evidence
         semantic_hit = ExplainKBHit(
@@ -1158,6 +1192,210 @@ def test_ask_rag_anti_hallucination_and_zero_overlap_fallback() -> None:
         )
         assert len(res_sem.citations) == 1
         assert 0 < len(res_sem.citations[0].snippet) <= 220
-        assert "担保品折算率" in sem_llm.captured_messages[0][1]["content"]
+        sem_kb = _extract_kb_section_from_user_prompt(
+            sem_llm.captured_messages[0][1]["content"]
+        )
+        assert "担保品折算率" in sem_kb
+        assert "[#1]" in res_sem.answer_md
 
     asyncio.run(_run())
+
+
+def test_evidence_strict_length_caps_across_tight_and_standard_budgets() -> None:
+    """Strict len(out) <= max_chars invariant holds across prose, 2-col KV, and 4-col tables."""
+    kv_chunk = (
+        "| 需求类型 | 业务需求 |\n"
+        "| --- | --- |\n"
+        "| 非常长的业务字段说明标签名称 | "
+        + ("前置说明文本内容" * 30)
+        + "每日默认在15:00之前选择盘中口径，15:00之后选择盘后口径。"
+        + ("后置说明文本内容" * 30)
+        + " |"
+    )
+    four_col_chunk = (
+        "| 业务模块名称 | 触发条件描述 | 告警动作说明 | 责任团队 |\n"
+        "| --- | --- | --- | --- |\n"
+        "| 融资融券实时盯市监控模块 | "
+        + ("监控前置指标描述" * 20)
+        + "维持担保比例低于平仓线+15%时在15:00前触发橙色预警"
+        + ("监控后置指标描述" * 20)
+        + " | 自动推送短信与元信待办通知并记录审计日志 | 证券金融部风控组 |"
+    )
+    prose_chunk = ("前缀业务背景介绍" * 40) + "核心规则：15:00前选盘中口径。" + ("后缀归档说明" * 40)
+    query = "15:00 盘中口径 平仓线+15% 橙色预警"
+
+    for budget in (0, 2, 10, 20, 36, 50, 60, 70, 80, 100, 140, 200, 720):
+        for chunk in (kv_chunk, four_col_chunk, prose_chunk):
+            ev = extract_evidence_window(chunk, query=query, max_chars=budget)
+            sn = build_ui_snippet(chunk, query=query, max_chars=budget)
+            assert len(ev) <= budget, f"evidence exceeded {budget}: len={len(ev)}"
+            assert len(sn) <= budget, f"snippet exceeded {budget}: len={len(sn)}"
+
+
+def test_evidence_table_edge_cases_col0_multicol_pipes_and_mixed_prose() -> None:
+    """Verify col-0 long match, 4-col column integrity, escaped pipes, multi-table, and mixed prose."""
+    # 1. Column-0 ultra-long cell containing target rule must NOT be discarded by [:32]
+    col0_long = (
+        "| 详细规则描述 | 备注 |\n"
+        "| --- | --- |\n"
+        f"| {'前置字段介绍' * 40}每日15:00切换盘后口径{'后置说明' * 40} | 常规备注 |"
+    )
+    out_col0 = extract_evidence_window(col0_long, query="15:00 盘后口径", max_chars=220)
+    assert len(out_col0) <= 220
+    assert "15:00" in out_col0
+    assert "盘后口径" in out_col0
+
+    # 2. 4-column table row under tight budget must never emit a mismatched 2-col row under a 4-col header
+    four_col = (
+        "| 列一 | 列二 | 列三 | 列四 |\n"
+        "| --- | --- | --- | --- |\n"
+        f"| 值A | {'长正文' * 60}目标15:00盘中口径{'尾部' * 40} | 值C | 值D |"
+    )
+    out_4c = extract_evidence_window(four_col, query="15:00 盘中口径", max_chars=120)
+    assert len(out_4c) <= 120
+    assert "15:00" in out_4c
+    if "| 列一 | 列二 | 列三 | 列四 |" in out_4c:
+        data_line = out_4c.splitlines()[2]
+        assert len(_parse_markdown_row_cells(data_line)) == 4
+
+    # 3. Escaped pipe `\|` vs escaped backslash before pipe `\\|`
+    assert _parse_markdown_row_cells(r"| a\|b | c\\|d |") == [r"a\|b", r"c\\", "d"]
+    assert _parse_markdown_row_cells(r"key | val\|") == ["key", r"val\|"]
+
+    # 4. Mixed leading prose + small trailing table with zero lexical overlap keeps leading prose!
+    mixed = ("核心产品需求背景与业务目标说明文档正文段落。" * 30) + "\n\n| 版本 | 日期 |\n| --- | --- |\n| V1 | 2026 |"
+    out_mixed = extract_evidence_window(mixed, query="xyzqwerty", max_chars=200)
+    assert len(out_mixed) <= 200
+    assert "核心产品需求背景" in out_mixed
+
+    # 5. Multiple tables in one chunk picks the matching table
+    multi_tbl = (
+        "| 表一字段 | 说明 |\n| --- | --- |\n| 无关项 | 普通信息 |\n\n"
+        "| 表二参数 | 规则 |\n| --- | --- |\n| 口径切换 | 15:00之前盘中口径，之后盘后口径 |"
+    )
+    out_multi = extract_evidence_window(multi_tbl, query="15:00 盘中口径", max_chars=140)
+    assert len(out_multi) <= 140
+    assert "| 表二参数 | 规则 |" in out_multi
+    assert "15:00" in out_multi
+
+
+def test_evidence_prompt_budget_alignment_and_non_empty_citations_guard() -> None:
+    """build_prompt_kb_block enforces header-inclusive budget, [#1]..[#N] alignment, and never returns no_hit_msg."""
+    hits = [
+        ExplainKBHit(
+            chunk_id=f"chk_{i}",
+            doc_id="doc_1",
+            kb_id="kb_1",
+            doc_name="信用业务综合管理平台需求说明书V2.3.0.docx",
+            version="V2.3.0",
+            heading_path=f"功能需求描述 › 业务子模块{i}",
+            content=f"模块{i}正文内容：" + ("详细描述盯市规则与风控阈值配置说明。" * 45),
+            score=round(0.03 - i * 0.003, 6),
+        )
+        for i in range(1, 6)
+    ]
+    cites = build_citations(hits, query="风控阈值")
+
+    # Normal budget & tight budget both keep strict total length <= budget AND all [#1]..[#5] aligned
+    for budget in (1000, 2600):
+        kb_block = build_prompt_kb_block(
+            hits,
+            cites,
+            query="风控阈值",
+            kb_empty=False,
+            no_hit_msg=NO_KB_CONTENT_NO_HIT_MSG,
+            empty_msg=NO_KB_CONTENT_EMPTY_MSG,
+            total_budget_chars=budget,
+        )
+        assert len(kb_block) <= budget
+        for idx in range(1, 6):
+            assert f"[#{idx}]" in kb_block
+
+    # Non-empty citations with whitespace-only hit content MUST NOT contradict citations with no_hit_msg
+    blank_hit = ExplainKBHit(
+        chunk_id="chk_blank",
+        doc_id="doc_1",
+        kb_id="kb_1",
+        doc_name="空内容测试.md",
+        version="V1.0",
+        heading_path="章节",
+        content="   \n\t  ",
+        score=0.01,
+    )
+    blank_cites = build_citations([blank_hit], query="测试")
+    blank_block = build_prompt_kb_block(
+        [blank_hit],
+        blank_cites,
+        query="测试",
+        kb_empty=False,
+        no_hit_msg=NO_KB_CONTENT_NO_HIT_MSG,
+        empty_msg=NO_KB_CONTENT_EMPTY_MSG,
+        total_budget_chars=400,
+    )
+    assert "[#1]" in blank_block
+    assert NO_KB_CONTENT_NO_HIT_MSG not in blank_block
+
+
+def test_evidence_regex_pairing_stopwords_and_large_chunk_performance() -> None:
+    """Paired quotes, clean alnum tokens, and bounded O(M log M) bigram fallback on 15KB chunks."""
+    # 1. Paired quote extraction ignores English contraction & 1-char quoted strings
+    terms_q1 = dict(extract_query_terms('don\'t use "A" or "盘中口径" in kafka.'))
+    assert "盘中口径" in terms_q1
+    assert "kafka" in terms_q1
+    assert "kafka." not in terms_q1
+    assert "in" not in terms_q1
+    assert "or" not in terms_q1
+
+    terms_q2 = dict(extract_query_terms('选择"A"或者"盘后口径"并检查T+1规则'))
+    assert "盘后口径" in terms_q2
+    assert "t+1" in terms_q2
+
+    # 2. 15KB chunk with 24 non-exact-matching CJK terms triggers bigram fallback without stalling event loop
+    large_chunk = ("信用业务综合管理平台日常清算估值与担保比例核对风控流程说明文档。" * 480)
+    assert len(large_chunk) > 14_000
+    tricky_query = " ".join(f"清算估值核对异常条目{i:02d}" for i in range(24))
+    t0 = time.perf_counter()
+    out = extract_evidence_window(large_chunk, query=tricky_query, max_chars=720)
+    elapsed_ms = (time.perf_counter() - t0) * 1000
+    assert 0 < len(out) <= 720
+    assert elapsed_ms < 250, f"extract_evidence_window took too long: {elapsed_ms:.1f}ms"
+
+
+def test_backward_compatible_snippet_and_message_builders() -> None:
+    """Legacy call signatures for make_snippet, build_citations, and _build_*_messages stay intact."""
+    raw = "A" * 200
+    assert len(make_snippet(raw)) == 163  # 160 + "..."
+    hit = ExplainKBHit(
+        chunk_id="chk_compat",
+        doc_id="doc_compat",
+        kb_id="kb_default",
+        doc_name="兼容测试.md",
+        version="V1.0",
+        heading_path="章节1",
+        content="普通测试内容",
+        score=0.5,
+    )
+    cites = build_citations([hit])
+    assert len(cites) == 1 and cites[0].snippet == "普通测试内容"
+
+    exp_msgs = _build_explain_messages(
+        raw_text="测试发言",
+        speaker_name="他人",
+        meeting_title="评审",
+        rolling_context="",
+        citations=cites,
+        kb_empty=False,
+        verbosity="standard",
+    )
+    assert "[#1] 兼容测试.md" in exp_msgs[1]["content"]
+
+    ask_msgs = _build_ask_messages(
+        question="测试提问",
+        selected_text=None,
+        segment_text=None,
+        meeting_title="评审",
+        rolling_context="",
+        citations=cites,
+        kb_empty=False,
+    )
+    assert "[#1] 兼容测试.md" in ask_msgs[1]["content"]

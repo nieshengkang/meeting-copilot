@@ -104,7 +104,7 @@ async def stream_generate_ask_answer(
         top_rich_count=3,
         rich_max_chars=720,
         tail_max_chars=160,
-        total_budget_chars=2400,
+        total_budget_chars=2700,
     )
 
     messages = _build_ask_messages(

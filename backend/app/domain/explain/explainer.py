@@ -338,7 +338,7 @@ async def stream_generate_explanation(
         top_rich_count=3,
         rich_max_chars=550,
         tail_max_chars=140,
-        total_budget_chars=1850,
+        total_budget_chars=2150,
     )
 
     fallback_sections = MockLLMProvider.build_explain_sections(
