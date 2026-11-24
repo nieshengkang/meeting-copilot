@@ -185,6 +185,22 @@ class MeetingRepository:
             row = conn.execute("SELECT * FROM meetings WHERE id = ?", (meeting_id,)).fetchone()
             return _row_to_meeting(row) if row is not None else None
 
+    def update_meeting_kb_ids(
+        self,
+        meeting_id: str,
+        kb_ids: Sequence[str],
+    ) -> MeetingRecord | None:
+        kb_ids_json = json.dumps(list(kb_ids), ensure_ascii=False, separators=(",", ":"))
+        with self._db.connection() as conn:
+            cur = conn.execute(
+                "UPDATE meetings SET kb_ids_json = ? WHERE id = ?",
+                (kb_ids_json, meeting_id),
+            )
+            if cur.rowcount == 0:
+                return None
+            row = conn.execute("SELECT * FROM meetings WHERE id = ?", (meeting_id,)).fetchone()
+            return _row_to_meeting(row) if row is not None else None
+
     # ------------------------------------------------------------------
     # Speakers
     # ------------------------------------------------------------------
