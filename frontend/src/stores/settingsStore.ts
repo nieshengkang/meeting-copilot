@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { ApiClientError, type LocalCoreApiClient } from '../services/apiClient';
 import type {
   CopilotBridgeApi,
+  PortableAppSettings,
   SecretClearTarget,
   SecretStatus,
   SecretSyncResult,
@@ -96,6 +97,15 @@ export interface SettingsStoreState {
   ) => Promise<void>;
   loadAudioDevices: (apiClient: LocalCoreApiClient) => Promise<AudioDevicesResponse>;
   saveSettings: (apiClient: LocalCoreApiClient) => Promise<AppSettings>;
+  commitImportedSettings: (
+    appliedSettings: AppSettings,
+    secretStatus?: SecretStatus | null,
+  ) => void;
+  applyImportedSettings: (
+    apiClient: LocalCoreApiClient,
+    imported: PortableAppSettings,
+    bridge?: CopilotBridgeApi | null,
+  ) => Promise<AppSettings>;
   saveSecrets: (
     bridge: CopilotBridgeApi,
     patch: SecretUpdatePayload,
@@ -130,6 +140,8 @@ function formatError(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+let settingsMutationSeq = 0;
+
 export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   settings: cloneDefaultSettings(),
   secretStatus: null,
@@ -146,7 +158,8 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   connectivityErrors: {},
   testingMap: {},
 
-  reset: () =>
+  reset: () => {
+    settingsMutationSeq += 1;
     set({
       settings: cloneDefaultSettings(),
       secretStatus: null,
@@ -162,7 +175,8 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
       connectivityResults: {},
       connectivityErrors: {},
       testingMap: {},
-    }),
+    });
+  },
 
   loadSettings: async (apiClient, bridge, options) => {
     if (!options?.force && get().dirty) {
@@ -217,9 +231,13 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
 
   saveSettings: async (apiClient) => {
     const sentSettings = get().settings;
+    const reqSeq = ++settingsMutationSeq;
     set({ saving: true, error: null, saveNotice: null });
     try {
       const updated = await apiClient.updateSettings(sentSettings);
+      if (reqSeq !== settingsMutationSeq) {
+        return updated;
+      }
       set((state) => {
         if (state.settings === sentSettings) {
           return {
@@ -237,10 +255,96 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
       });
       return updated;
     } catch (err) {
+      if (reqSeq !== settingsMutationSeq) {
+        throw err;
+      }
       set({
         saving: false,
         error: formatError(err),
       });
+      throw err;
+    }
+  },
+
+  commitImportedSettings: (appliedSettings, secretStatus) => {
+    settingsMutationSeq += 1;
+    set((state) => ({
+      settings: appliedSettings,
+      secretStatus: secretStatus !== undefined ? secretStatus : state.secretStatus,
+      hasLoadedSettings: true,
+      saving: false,
+      dirty: false,
+      error: null,
+      saveNotice: null,
+      connectivityResults: {},
+      connectivityErrors: {},
+    }));
+  },
+
+  applyImportedSettings: async (apiClient, imported, bridge) => {
+    const reqSeq = ++settingsMutationSeq;
+    set({ saving: true, error: null, saveNotice: null });
+    try {
+      const authoritativeAudio = get().hasLoadedSettings
+        ? get().settings.audio
+        : (await apiClient.getSettings()).audio;
+
+      const mergedPayload: AppSettings = {
+        audio: {
+          output_device_id: authoritativeAudio.output_device_id || 'default',
+          input_device_id: authoritativeAudio.input_device_id || 'default',
+          mic_enabled: imported.audio.mic_enabled,
+        },
+        asr: {
+          provider: imported.asr.provider,
+          app_id: imported.asr.app_id,
+          engine: imported.asr.engine,
+          hotwords_enabled: imported.asr.hotwords_enabled,
+          has_credentials: false,
+        },
+        llm: {
+          primary_profile_id: imported.llm.primary_profile_id,
+          fallback_profile_id: imported.llm.fallback_profile_id,
+          profiles: imported.llm.profiles.map((p) => ({
+            ...p,
+            has_api_key: false,
+          })),
+        },
+        embedding: {
+          provider: imported.embedding.provider,
+          base_url: imported.embedding.base_url,
+          model: imported.embedding.model,
+          has_api_key: false,
+        },
+        explain: { ...imported.explain },
+      };
+
+      const [updated, secretStatus] = await Promise.all([
+        apiClient.updateSettings(mergedPayload),
+        bridge
+          ? bridge.getSecretStatus().catch(() => get().secretStatus)
+          : Promise.resolve(get().secretStatus),
+      ]);
+      if (reqSeq !== settingsMutationSeq) {
+        return updated;
+      }
+      set({
+        settings: updated,
+        secretStatus,
+        hasLoadedSettings: true,
+        saving: false,
+        dirty: false,
+        connectivityResults: {},
+        connectivityErrors: {},
+      });
+      return updated;
+    } catch (err) {
+      if (reqSeq === settingsMutationSeq) {
+        set({
+          saving: false,
+          error: formatError(err),
+        });
+      }
       throw err;
     }
   },
