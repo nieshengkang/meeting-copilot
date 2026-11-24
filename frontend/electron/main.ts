@@ -1,4 +1,5 @@
 import { app, BrowserWindow, globalShortcut, ipcMain, safeStorage } from 'electron';
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { BackendManager } from './backendManager';
 import { createElectronCryptoProvider, SecretStore } from './secretStore';
@@ -182,7 +183,25 @@ function registerIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.GET_FLOATING_WINDOW_STATE, () => getFloatingWindowState());
 }
 
+function resolveWindowIconPath(): string | undefined {
+  const candidate = app.isPackaged
+    ? path.join(process.resourcesPath, 'icon.ico')
+    : path.resolve(__dirname, '..', 'resources', 'icon.ico');
+  return fs.existsSync(candidate) ? candidate : undefined;
+}
+
+function resolvePackagedBackendExecutable(): string | undefined {
+  if (!app.isPackaged) {
+    return undefined;
+  }
+  const exeName = process.platform === 'win32'
+    ? 'meeting-copilot-backend.exe'
+    : 'meeting-copilot-backend';
+  return path.join(process.resourcesPath, 'backend', exeName);
+}
+
 function createFloatingWindow(): BrowserWindow {
+  const icon = resolveWindowIconPath();
   const win = new BrowserWindow({
     width: 420,
     height: 560,
@@ -194,6 +213,7 @@ function createFloatingWindow(): BrowserWindow {
     resizable: true,
     title: 'Meeting Copilot — 悬浮窗',
     backgroundColor: '#0f172a',
+    ...(icon ? { icon } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -284,6 +304,7 @@ function setFloatingWindowOptions(opts: FloatingWindowOptionsPatch): FloatingWin
 }
 
 function createMainWindow(): BrowserWindow {
+  const icon = resolveWindowIconPath();
   const win = new BrowserWindow({
     width: 1240,
     height: 820,
@@ -291,6 +312,7 @@ function createMainWindow(): BrowserWindow {
     minHeight: 640,
     title: 'Meeting Copilot — 会议需求评审助手',
     backgroundColor: '#f8fafc',
+    ...(icon ? { icon } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -330,6 +352,7 @@ async function bootstrap(): Promise<void> {
     externalBackendUrl: process.env.MC_BACKEND_URL,
     authToken: process.env.MC_AUTH_TOKEN,
     pythonBin: process.env.MC_PYTHON_BIN,
+    packagedExecutable: resolvePackagedBackendExecutable(),
     backendCwd: process.env.MC_BACKEND_CWD,
     logLevel: process.env.MC_LOG_LEVEL ?? 'INFO',
   });
@@ -366,15 +389,24 @@ async function bootstrap(): Promise<void> {
 // Ensure Windows system/corporate proxies never intercept local loopback REST/WS traffic
 app.commandLine.appendSwitch('proxy-bypass-list', '127.0.0.1;localhost');
 
-app.whenReady().then(() => {
-  void bootstrap();
-
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      mainWindow = createMainWindow();
-    }
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    focusMainWindow();
   });
-});
+
+  app.whenReady().then(() => {
+    void bootstrap();
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        mainWindow = createMainWindow();
+      }
+    });
+  });
+}
 
 app.on('before-quit', (event) => {
   if (isQuitting || !backendManager) {
