@@ -108,7 +108,7 @@ export function DocumentPreviewDrawer({
         side="right"
         data-testid="document-preview-drawer"
         aria-label="文档原文预览"
-        className="w-full max-w-2xl gap-0 p-0"
+        className="w-[95vw] max-w-none gap-0 p-0 sm:w-[65vw]"
       >
         {/* Header */}
         <SheetHeader className="border-b border-hairline bg-surface px-5 py-4 pr-12">

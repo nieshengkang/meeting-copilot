@@ -115,50 +115,56 @@ export function UsageOverviewPage({
   return (
     <div
       data-testid="usage-overview-page"
-      className="mx-auto max-w-5xl space-y-5 p-6"
+      className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-canvas"
     >
-      {/* Header action bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-[18px] font-semibold text-ink-primary">
-              本机用量概览
-            </h2>
-            {hasMock ? (
-              <Badge variant="warning" shape="pill" size="sm">
-                <FlaskConical className="h-3 w-3" />
-                <span>含演示模式用量（费用 ¥0.00）</span>
-              </Badge>
-            ) : null}
+      {/* Compact Edge-to-Edge Surface Header */}
+      <header className="shrink-0 border-b border-hairline bg-surface px-6 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-[18px] font-semibold leading-6 text-ink-primary">
+                本机用量概览
+              </h2>
+              {hasMock ? (
+                <Badge variant="warning" shape="pill" size="sm">
+                  <FlaskConical className="h-3 w-3" />
+                  <span>含演示模式用量（费用 ¥0.00）</span>
+                </Badge>
+              ) : null}
+            </div>
+            <p className="mt-1 text-xs text-ink-secondary">
+              所有语音识别时长与模型 Token 均仅在本机统计估算，不上报任何遥测数据。
+            </p>
           </div>
-          <p className="mt-1 text-xs text-ink-secondary">
-            所有语音识别时长与模型 Token 均仅在本机统计估算，不上报任何遥测数据。
-          </p>
-        </div>
 
-        <div className="flex items-center gap-2">
-          {onNavigateToSettings ? (
+          <div className="flex items-center gap-2">
+            {onNavigateToSettings ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={onNavigateToSettings}
+              >
+                <Settings className="h-3.5 w-3.5" />
+                <span>模型配置</span>
+              </Button>
+            ) : null}
             <Button
-              variant="secondary"
+              data-testid="usage-overview-refresh-btn"
+              variant="primary"
               size="sm"
-              onClick={onNavigateToSettings}
+              disabled={!apiClient || loading}
+              onClick={() => void fetchUsage()}
             >
-              <Settings className="h-3.5 w-3.5" />
-              <span>模型配置</span>
+              <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
+              <span>刷新统计</span>
             </Button>
-          ) : null}
-          <Button
-            data-testid="usage-overview-refresh-btn"
-            variant="primary"
-            size="sm"
-            disabled={!apiClient || loading}
-            onClick={() => void fetchUsage()}
-          >
-            <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
-            <span>刷新统计</span>
-          </Button>
+          </div>
         </div>
-      </div>
+      </header>
+
+      {/* Scrollable Full-Width Body */}
+      <div className="flex-1 overflow-y-auto px-6 py-5">
+        <div data-testid="usage-content-container" className="w-full space-y-5">
 
       {error ? (
         <div className="flex items-center gap-2 rounded-xl border border-status-danger/25 bg-status-danger/10 px-4 py-3 text-xs text-rose-700 dark:text-rose-300">
@@ -393,6 +399,8 @@ export function UsageOverviewPage({
           </div>
         </>
       )}
+        </div>
+      </div>
     </div>
   );
 }
