@@ -111,10 +111,10 @@ export function Sidebar({
           isCollapsed ? 'w-[64px]' : 'w-[208px]',
         )}
       >
-        {/* Brand header — aligned with 52px TopStatusBar */}
+        {/* Brand header — aligned with 52px TopStatusBar & draggable in frameless desktop window */}
         <div
           className={cn(
-            'flex h-[52px] shrink-0 items-center border-b border-hairline',
+            'app-drag-region flex h-[52px] shrink-0 items-center border-b border-hairline',
             isCollapsed ? 'justify-center px-2' : 'gap-2.5 px-4',
           )}
         >

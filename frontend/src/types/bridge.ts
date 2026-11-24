@@ -79,6 +79,7 @@ export interface CopilotBridgeApi {
     opts: FloatingWindowOptionsPatch,
   ) => Promise<FloatingWindowState>;
   getFloatingWindowState?: () => Promise<FloatingWindowState>;
+  setTitleBarTheme?: (theme: 'light' | 'dark') => Promise<void>;
 }
 
 declare global {
