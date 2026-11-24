@@ -322,9 +322,8 @@ describe('MeetingPage (M4 four-block explain cards, citation click-through highl
     expect(kbPointsOption).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByTestId('meeting-kb-selector')).toHaveTextContent('知识库 (1)');
 
-    // Open radial dial and start listening -> includes selected kb_ids: ['kb_points']
-    fireEvent.click(screen.getByTestId('meeting-action-dial-trigger'));
-    fireEvent.click(screen.getByTestId('start-listening-btn'));
+    // Click top-bar Start listening -> includes selected kb_ids: ['kb_points']
+    fireEvent.click(screen.getByTestId('meeting-start-btn'));
     expect(sendControlSpy).toHaveBeenCalledWith('start', {
       mic_enabled: true,
       kb_ids: ['kb_points'],
