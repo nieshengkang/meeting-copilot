@@ -3,9 +3,15 @@ import type {
   AppStatusSnapshot,
   BackendConnectionInfo,
   CopilotBridgeApi,
+  DesktopNotificationPayload,
   FloatingWindowOptionsPatch,
   FloatingWindowState,
+  GlobalActionName,
+  GlobalShortcutId,
+  GlobalShortcutStatus,
   IPC_CHANNELS as IpcChannelsType,
+  MeetingTrayStatePayload,
+  OpenMainCitationPayload,
   ResolvedWindowTheme,
   SecretClearTarget,
   SecretStatus,
@@ -40,6 +46,14 @@ const IPC_CHANNELS: typeof IpcChannelsType = {
   EXPORT_SETTINGS_BUNDLE: 'copilot:export-settings-bundle',
   PICK_SETTINGS_IMPORT_BUNDLE: 'copilot:pick-settings-import-bundle',
   APPLY_SETTINGS_IMPORT_BUNDLE: 'copilot:apply-settings-import-bundle',
+  UPDATE_MEETING_TRAY_STATE: 'copilot:update-meeting-tray-state',
+  SHOW_NOTIFICATION: 'copilot:show-notification',
+  OPEN_MAIN_CITATION: 'copilot:open-main-citation',
+  GET_GLOBAL_SHORTCUTS: 'copilot:get-global-shortcuts',
+  SET_GLOBAL_SHORTCUTS: 'copilot:set-global-shortcuts',
+  RESET_GLOBAL_SHORTCUTS: 'copilot:reset-global-shortcuts',
+  GLOBAL_ACTION: 'copilot:global-action',
+  OPEN_CITATION_EVENT: 'copilot:open-citation-event',
 };
 
 const copilotBridge: CopilotBridgeApi = {
@@ -105,6 +119,44 @@ const copilotBridge: CopilotBridgeApi = {
       IPC_CHANNELS.APPLY_SETTINGS_IMPORT_BUNDLE,
       req,
     ) as Promise<SettingsImportApplyResult>,
+
+  updateMeetingTrayState: (payload: MeetingTrayStatePayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.UPDATE_MEETING_TRAY_STATE, payload) as Promise<void>,
+
+  showNotification: (payload: DesktopNotificationPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SHOW_NOTIFICATION, payload) as Promise<void>,
+
+  openMainCitation: (payload: OpenMainCitationPayload) =>
+    ipcRenderer.invoke(IPC_CHANNELS.OPEN_MAIN_CITATION, payload) as Promise<void>,
+
+  getGlobalShortcuts: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.GET_GLOBAL_SHORTCUTS) as Promise<GlobalShortcutStatus[]>,
+
+  setGlobalShortcuts: (patch: Partial<Record<GlobalShortcutId, string>>) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SET_GLOBAL_SHORTCUTS, patch) as Promise<GlobalShortcutStatus[]>,
+
+  resetGlobalShortcuts: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.RESET_GLOBAL_SHORTCUTS) as Promise<GlobalShortcutStatus[]>,
+
+  onGlobalAction: (callback: (action: GlobalActionName) => void) => {
+    const handler = (_event: IpcRendererEvent, action: GlobalActionName) => {
+      callback(action);
+    };
+    ipcRenderer.on(IPC_CHANNELS.GLOBAL_ACTION, handler);
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.GLOBAL_ACTION, handler);
+    };
+  },
+
+  onOpenCitationEvent: (callback: (payload: OpenMainCitationPayload) => void) => {
+    const handler = (_event: IpcRendererEvent, payload: OpenMainCitationPayload) => {
+      callback(payload);
+    };
+    ipcRenderer.on(IPC_CHANNELS.OPEN_CITATION_EVENT, handler);
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.OPEN_CITATION_EVENT, handler);
+    };
+  },
 };
 
 contextBridge.exposeInMainWorld('copilotBridge', copilotBridge);
