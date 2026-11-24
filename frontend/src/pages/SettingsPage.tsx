@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Cpu,
+  Download,
   FlaskConical,
   KeyRound,
   Keyboard,
@@ -22,12 +23,20 @@ import {
   Sparkles,
   Sun,
   Trash2,
+  Upload,
   Volume2,
   XCircle,
   Zap,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { MockModeBadge } from '../components/MockModeBadge';
+import {
+  ExportSettingsModal,
+  ImportSettingsModal,
+  stripElectronIpcPrefix,
+  toPortableAppSettings,
+  type PendingImportState,
+} from '../components/settings/SettingsTransferModals';
 import {
   Badge,
   Button,
@@ -330,6 +339,7 @@ export function SettingsPage() {
     loadSettings,
     loadAudioDevices,
     saveSettings,
+    applyImportedSettings,
     saveSecrets,
     clearSecret,
     runConnectivityTest,
@@ -376,6 +386,15 @@ export function SettingsPage() {
   const [restartingEngine, setRestartingEngine] = useState(false);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [clearingAllSecrets, setClearingAllSecrets] = useState(false);
+
+  // Portable settings export / import modal state
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportingSettings, setExportingSettings] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [pickingImportFile, setPickingImportFile] = useState(false);
+  const [pendingImport, setPendingImport] = useState<PendingImportState | null>(null);
+  const [importingSettings, setImportingSettings] = useState(false);
+  const [importError, setImportError] = useState<string | null>(null);
 
   const autoSaveTimerRef = useRef<number | null>(null);
   const suppressAutoSaveRef = useRef(false);
@@ -904,6 +923,150 @@ export function SettingsPage() {
   const encryptionEnabled =
     secretStatus?.encryptionAvailable ?? appStatus?.encryptionAvailable ?? false;
 
+  const savedSecretCount = secretStatus
+    ? (secretStatus.asrConfigured ? 1 : 0) +
+      (Array.isArray(secretStatus.llmKeyProfileIds)
+        ? secretStatus.llmKeyProfileIds.length
+        : 0) +
+      (secretStatus.embeddingConfigured ? 1 : 0)
+    : (settings.asr.has_credentials ? 1 : 0) +
+      settings.llm.profiles.filter((p) => p.has_api_key).length +
+      (settings.embedding.has_api_key ? 1 : 0);
+
+  const canTransferSettings = Boolean(
+    bridge?.exportSettingsBundle &&
+      bridge?.pickSettingsImportBundle &&
+      bridge?.applySettingsImportBundle,
+  );
+
+  const handleConfirmExportSettings = async (options: {
+    includeSecrets: boolean;
+    passphrase: string;
+  }) => {
+    if (!bridge?.exportSettingsBundle) {
+      toast.error('配置导出仅在桌面客户端中可用');
+      return;
+    }
+    setExportingSettings(true);
+    setExportError(null);
+    try {
+      const result = await bridge.exportSettingsBundle({
+        settings: toPortableAppSettings(useSettingsStore.getState().settings),
+        uiPreferences: {
+          theme: useThemeStore.getState().theme,
+          sidebar_collapsed: useThemeStore.getState().sidebarCollapsed,
+        },
+        includeSecrets: options.includeSecrets,
+        passphrase: options.passphrase,
+      });
+      if (result.canceled) {
+        return;
+      }
+      setExportModalOpen(false);
+      toast.success(
+        result.includedSecrets
+          ? `已导出加密配置（含 ${result.secretCount} 项 API 密钥），可在新电脑一键导入`
+          : '已导出脱敏系统设置（不含 API 密钥）',
+      );
+    } catch (err) {
+      setExportError(stripElectronIpcPrefix(err));
+    } finally {
+      setExportingSettings(false);
+    }
+  };
+
+  const handleStartImportSettings = async () => {
+    if (!bridge?.pickSettingsImportBundle) {
+      toast.error('配置导入仅在桌面客户端中可用');
+      return;
+    }
+    setPickingImportFile(true);
+    setImportError(null);
+    try {
+      const picked = await bridge.pickSettingsImportBundle();
+      if (picked.canceled || !picked.importToken || !picked.preview) {
+        return;
+      }
+      setPendingImport({
+        importToken: picked.importToken,
+        fileName: picked.fileName ?? '配置文件',
+        preview: picked.preview,
+      });
+    } catch (err) {
+      toast.error(stripElectronIpcPrefix(err));
+    } finally {
+      setPickingImportFile(false);
+    }
+  };
+
+  const handleConfirmImportSettings = async (passphrase: string) => {
+    if (!pendingImport || !bridge?.applySettingsImportBundle || !apiClient) {
+      return;
+    }
+    setImportingSettings(true);
+    setImportError(null);
+    let applied;
+    try {
+      applied = await bridge.applySettingsImportBundle({
+        importToken: pendingImport.importToken,
+        passphrase,
+      });
+    } catch (err) {
+      // Passphrase error or file error before token consumption — keep modal open for immediate retry
+      setImportError(stripElectronIpcPrefix(err));
+      setImportingSettings(false);
+      return;
+    }
+
+    try {
+      // Cancel any pending debounced auto-save so it cannot race the imported settings
+      cancelPendingAutoSave();
+      suppressAutoSaveRef.current = true;
+      let updated: AppSettings;
+      try {
+        updated = await applyImportedSettings(apiClient, applied.settings, bridge);
+        lastAutoSavedSettingsRef.current = updated;
+      } finally {
+        suppressAutoSaveRef.current = false;
+      }
+
+      // Apply UI preferences & clear ephemeral secret draft inputs
+      setTheme(applied.uiPreferences.theme);
+      setSidebarCollapsed(applied.uiPreferences.sidebar_collapsed);
+      setHubDashscopeKey('');
+      setAsrSecretId('');
+      setAsrSecretKey('');
+      setLlmKeyDrafts({});
+      setEmbeddingKeyDraft('');
+      setPendingImport(null);
+
+      if (applied.secretsImported) {
+        if (applied.secretSyncResult?.synced === false) {
+          toast.warning(
+            `已导入配置与 ${applied.secretCount} 项密钥，但后端同步提示：${applied.secretSyncResult.syncError ?? '请稍后重试'}`,
+          );
+        } else {
+          toast.success(
+            `已导入系统设置并同步 ${applied.secretCount} 项加密密钥（已保留本机音频设备）`,
+          );
+        }
+      } else {
+        toast.success('已导入系统设置（已保留本机音频设备与现有密钥）');
+      }
+    } catch (err) {
+      // Secrets were already saved/synced and importToken consumed; close modal and surface clear error
+      setPendingImport(null);
+      const detail = stripElectronIpcPrefix(err);
+      toast.error(
+        applied.secretsImported
+          ? `加密密钥已写入本机，但同步非敏感设置到后端失败（${detail}），请确认本地引擎就绪后重新导入`
+          : `应用导入配置失败：${detail}`,
+      );
+    } finally {
+      setImportingSettings(false);
+    }
+  };
+
   const activeCategoryMeta =
     SETTINGS_CATEGORIES.find((c) => c.id === activeCategory) ??
     SETTINGS_CATEGORIES[0];
@@ -980,7 +1143,53 @@ export function SettingsPage() {
               </p>
             </div>
 
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                data-testid="settings-import-btn"
+                title={
+                  canTransferSettings
+                    ? '从配置文件一键导入系统设置（自动保留本机音频设备）'
+                    : '配置导入仅在桌面客户端中可用'
+                }
+                disabled={
+                  !canTransferSettings ||
+                  !canCallApi ||
+                  loading ||
+                  saving ||
+                  pickingImportFile ||
+                  importingSettings
+                }
+                onClick={() => void handleStartImportSettings()}
+              >
+                {pickingImportFile ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Upload className="h-3.5 w-3.5" />
+                )}
+                <span>导入</span>
+              </Button>
+
+              <Button
+                variant="secondary"
+                size="sm"
+                data-testid="settings-export-btn"
+                title={
+                  canTransferSettings
+                    ? '导出当前系统设置（支持 AES-256-GCM 口令加密携带 API 密钥）'
+                    : '配置导出仅在桌面客户端中可用'
+                }
+                disabled={!canTransferSettings || !canCallApi || loading || saving}
+                onClick={() => {
+                  setExportError(null);
+                  setExportModalOpen(true);
+                }}
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>导出</span>
+              </Button>
+
               <Button
                 variant="secondary"
                 size="sm"
@@ -2471,6 +2680,32 @@ export function SettingsPage() {
           </div>
         </div>
       </section>
+
+      <ExportSettingsModal
+        open={exportModalOpen}
+        onOpenChange={(next) => {
+          setExportModalOpen(next);
+          if (!next) {
+            setExportError(null);
+          }
+        }}
+        savedSecretCount={savedSecretCount}
+        encryptionAvailable={encryptionEnabled}
+        busy={exportingSettings}
+        error={exportError}
+        onConfirmExport={handleConfirmExportSettings}
+      />
+
+      <ImportSettingsModal
+        pending={pendingImport}
+        onClose={() => {
+          setPendingImport(null);
+          setImportError(null);
+        }}
+        busy={importingSettings}
+        error={importError}
+        onConfirmImport={handleConfirmImportSettings}
+      />
     </div>
   );
 }

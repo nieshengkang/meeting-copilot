@@ -101,6 +101,99 @@ export interface FloatingWindowOptionsPatch {
 
 export type ResolvedWindowTheme = 'light' | 'dark';
 
+export type PortableThemeMode = 'light' | 'dark' | 'system';
+
+export interface PortableLlmProfile {
+  id: string;
+  name: string;
+  provider: string;
+  base_url: string;
+  model: string;
+}
+
+export interface PortableAppSettings {
+  audio: {
+    mic_enabled: boolean;
+  };
+  asr: {
+    provider: string;
+    app_id: string;
+    engine: string;
+    hotwords_enabled: boolean;
+  };
+  llm: {
+    primary_profile_id: string;
+    fallback_profile_id: string | null;
+    profiles: PortableLlmProfile[];
+  };
+  embedding: {
+    provider: string;
+    base_url: string;
+    model: string;
+  };
+  explain: {
+    verbosity: 'concise' | 'standard' | 'detailed';
+    explain_self: boolean;
+    pause_seconds: number;
+    max_chars: number;
+    max_seconds: number;
+  };
+}
+
+export interface PortableUiPreferences {
+  theme: PortableThemeMode;
+  sidebar_collapsed: boolean;
+}
+
+export interface SettingsExportRequest {
+  settings: PortableAppSettings;
+  uiPreferences: PortableUiPreferences;
+  includeSecrets: boolean;
+  passphrase?: string;
+}
+
+export interface SettingsExportResult {
+  canceled: boolean;
+  filePath?: string;
+  includedSecrets: boolean;
+  secretCount: number;
+}
+
+export interface SettingsImportPreview {
+  appVersion: string;
+  exportedAt: string;
+  includesSecrets: boolean;
+  asrProvider: string;
+  asrEngine: string;
+  primaryLlmName: string;
+  primaryLlmModel: string;
+  llmProfileCount: number;
+  embeddingProvider: string;
+  embeddingModel: string;
+  verbosity: 'concise' | 'standard' | 'detailed';
+  theme: PortableThemeMode;
+}
+
+export interface SettingsImportPickResult {
+  canceled: boolean;
+  importToken?: string;
+  fileName?: string;
+  preview?: SettingsImportPreview;
+}
+
+export interface SettingsImportApplyRequest {
+  importToken: string;
+  passphrase?: string;
+}
+
+export interface SettingsImportApplyResult {
+  settings: PortableAppSettings;
+  uiPreferences: PortableUiPreferences;
+  secretsImported: boolean;
+  secretCount: number;
+  secretSyncResult?: SecretSyncResult;
+}
+
 export interface SplashStatePayload {
   status?: string;
   progress?: number;
@@ -123,6 +216,11 @@ export interface CopilotBridgeApi {
   ) => Promise<FloatingWindowState>;
   getFloatingWindowState?: () => Promise<FloatingWindowState>;
   setTitleBarTheme?: (theme: ResolvedWindowTheme) => Promise<void>;
+  exportSettingsBundle?: (req: SettingsExportRequest) => Promise<SettingsExportResult>;
+  pickSettingsImportBundle?: () => Promise<SettingsImportPickResult>;
+  applySettingsImportBundle?: (
+    req: SettingsImportApplyRequest,
+  ) => Promise<SettingsImportApplyResult>;
 }
 
 export const SPLASH_STATE_CHANNEL = 'copilot:splash-state' as const;
@@ -139,4 +237,7 @@ export const IPC_CHANNELS = {
   SET_FLOATING_WINDOW_OPTIONS: 'copilot:set-floating-window-options',
   GET_FLOATING_WINDOW_STATE: 'copilot:get-floating-window-state',
   SET_TITLE_BAR_THEME: 'copilot:set-title-bar-theme',
+  EXPORT_SETTINGS_BUNDLE: 'copilot:export-settings-bundle',
+  PICK_SETTINGS_IMPORT_BUNDLE: 'copilot:pick-settings-import-bundle',
+  APPLY_SETTINGS_IMPORT_BUNDLE: 'copilot:apply-settings-import-bundle',
 } as const;

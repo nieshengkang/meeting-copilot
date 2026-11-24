@@ -1,16 +1,27 @@
 import {
   app,
   BrowserWindow,
+  dialog,
   globalShortcut,
   ipcMain,
   Menu,
   nativeTheme,
   safeStorage,
 } from 'electron';
+import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { BackendManager } from './backendManager';
-import { createElectronCryptoProvider, SecretStore } from './secretStore';
+import { createElectronCryptoProvider, SecretStore, type SecretBundle } from './secretStore';
+import {
+  buildDefaultExportFilename,
+  countSecretsInBundle,
+  createExportDocument,
+  decryptSecretBundle,
+  MAX_SETTINGS_IMPORT_BYTES,
+  parseSettingsBundleText,
+  SettingsTransferError,
+} from './settingsTransfer';
 import {
   IPC_CHANNELS,
   SPLASH_STATE_CHANNEL,
@@ -21,6 +32,11 @@ import {
   type SecretClearTarget,
   type SecretSyncResult,
   type SecretUpdatePayload,
+  type SettingsExportRequest,
+  type SettingsExportResult,
+  type SettingsImportApplyRequest,
+  type SettingsImportApplyResult,
+  type SettingsImportPickResult,
   type SplashStatePayload,
 } from './types';
 import {
@@ -48,6 +64,42 @@ let lastSecretSyncAt: number | null = null;
 let lastSecretSyncError: string | null = null;
 let isQuitting = false;
 let currentWindowTheme: ResolvedWindowTheme = 'light';
+
+const PENDING_IMPORT_TTL_MS = 15 * 60 * 1000;
+const MAX_PENDING_IMPORTS = 5;
+const pendingSettingsImports = new Map<string, { filePath: string; createdAt: number }>();
+
+function prunePendingImports(): void {
+  const cutoff = Date.now() - PENDING_IMPORT_TTL_MS;
+  for (const [token, entry] of pendingSettingsImports.entries()) {
+    if (entry.createdAt < cutoff) {
+      pendingSettingsImports.delete(token);
+    }
+  }
+  while (pendingSettingsImports.size > MAX_PENDING_IMPORTS) {
+    const oldestKey = pendingSettingsImports.keys().next().value;
+    if (oldestKey === undefined) {
+      break;
+    }
+    pendingSettingsImports.delete(oldestKey);
+  }
+}
+
+function readBoundedSettingsFile(filePath: string): string {
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(filePath);
+  } catch {
+    throw new SettingsTransferError('INVALID_FORMAT', '无法读取所选配置文件（文件可能已移动或删除）');
+  }
+  if (!stat.isFile()) {
+    throw new SettingsTransferError('INVALID_FORMAT', '所选路径不是有效文件');
+  }
+  if (stat.size > MAX_SETTINGS_IMPORT_BYTES) {
+    throw new SettingsTransferError('FILE_TOO_LARGE', '配置文件体积超过 2 MB 上限');
+  }
+  return fs.readFileSync(filePath, 'utf8');
+}
 
 export function clampFloatingOpacity(value: number | undefined, fallback = 0.92): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -211,6 +263,153 @@ function registerIpcHandlers(): void {
     IPC_CHANNELS.SET_TITLE_BAR_THEME,
     (_event, theme: ResolvedWindowTheme): void => {
       applyMainWindowTheme(normalizeWindowTheme(theme));
+    },
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.EXPORT_SETTINGS_BUNDLE,
+    async (_event, req: SettingsExportRequest): Promise<SettingsExportResult> => {
+      let secretBundle: SecretBundle | undefined;
+      if (req?.includeSecrets) {
+        if (!secretStore || !secretStore.isEncryptionAvailable()) {
+          throw new Error('系统安全加密（DPAPI）不可用，无法读取已保存的 API 密钥');
+        }
+        secretBundle = secretStore.load();
+      }
+
+      // Validate settings & passphrase BEFORE prompting OS Save dialog
+      const { document, includedSecrets, secretCount } = createExportDocument({
+        settings: req?.settings,
+        uiPreferences: req?.uiPreferences,
+        appVersion: app.getVersion(),
+        includeSecrets: Boolean(req?.includeSecrets),
+        secretBundle,
+        passphrase: req?.passphrase,
+      });
+
+      const parentWin = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+      const dialogOptions: Electron.SaveDialogOptions = {
+        title: '导出 Meeting Copilot 系统设置',
+        defaultPath: path.join(app.getPath('documents'), buildDefaultExportFilename()),
+        filters: [
+          { name: 'Meeting Copilot 配置文件 (*.mc-settings.json)', extensions: ['json'] },
+        ],
+      };
+      const saveResult = parentWin
+        ? await dialog.showSaveDialog(parentWin, dialogOptions)
+        : await dialog.showSaveDialog(dialogOptions);
+
+      if (saveResult.canceled || !saveResult.filePath) {
+        return { canceled: true, includedSecrets: false, secretCount: 0 };
+      }
+
+      const targetPath = saveResult.filePath;
+      const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
+      try {
+        fs.writeFileSync(tmpPath, JSON.stringify(document, null, 2), {
+          encoding: 'utf8',
+          mode: 0o600,
+        });
+        fs.renameSync(tmpPath, targetPath);
+      } catch (err) {
+        try {
+          if (fs.existsSync(tmpPath)) {
+            fs.unlinkSync(tmpPath);
+          }
+        } catch {
+          // Ignore temp cleanup error
+        }
+        throw err;
+      }
+
+      return {
+        canceled: false,
+        filePath: targetPath,
+        includedSecrets,
+        secretCount,
+      };
+    },
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.PICK_SETTINGS_IMPORT_BUNDLE,
+    async (): Promise<SettingsImportPickResult> => {
+      prunePendingImports();
+      const parentWin = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+      const dialogOptions: Electron.OpenDialogOptions = {
+        title: '选择要导入的 Meeting Copilot 系统设置文件',
+        properties: ['openFile'],
+        filters: [
+          { name: 'Meeting Copilot 配置文件 (*.json)', extensions: ['json'] },
+          { name: '所有文件', extensions: ['*'] },
+        ],
+      };
+      const openResult = parentWin
+        ? await dialog.showOpenDialog(parentWin, dialogOptions)
+        : await dialog.showOpenDialog(dialogOptions);
+
+      if (openResult.canceled || openResult.filePaths.length === 0) {
+        return { canceled: true };
+      }
+
+      const filePath = openResult.filePaths[0];
+      const rawText = readBoundedSettingsFile(filePath);
+      const { preview } = parseSettingsBundleText(rawText);
+
+      const importToken = crypto.randomBytes(24).toString('hex');
+      pendingSettingsImports.set(importToken, { filePath, createdAt: Date.now() });
+      prunePendingImports();
+
+      return {
+        canceled: false,
+        importToken,
+        fileName: path.basename(filePath),
+        preview,
+      };
+    },
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.APPLY_SETTINGS_IMPORT_BUNDLE,
+    async (_event, req: SettingsImportApplyRequest): Promise<SettingsImportApplyResult> => {
+      prunePendingImports();
+      const token = typeof req?.importToken === 'string' ? req.importToken : '';
+      const pending = pendingSettingsImports.get(token);
+      if (!pending) {
+        throw new Error('导入会话已失效或过期，请重新选择配置文件');
+      }
+
+      const rawText = readBoundedSettingsFile(pending.filePath);
+      const { document } = parseSettingsBundleText(rawText);
+
+      let secretsImported = false;
+      let secretCount = 0;
+      let secretSyncResult: SecretSyncResult | undefined;
+
+      if (document.includes_secrets && document.encrypted_secrets) {
+        if (!secretStore || !secretStore.isEncryptionAvailable()) {
+          throw new Error('当前系统安全加密（DPAPI）不可用，无法安全写入导入的 API 密钥');
+        }
+        // Throws INVALID_PASSPHRASE before touching SecretStore or consuming token
+        const decryptedBundle = decryptSecretBundle(
+          document.encrypted_secrets,
+          req?.passphrase ?? '',
+        );
+        secretCount = countSecretsInBundle(decryptedBundle);
+        secretStore.save(decryptedBundle);
+        secretsImported = true;
+        secretSyncResult = await syncStoredSecretsToBackend();
+      }
+
+      pendingSettingsImports.delete(token);
+
+      return {
+        settings: document.settings,
+        uiPreferences: document.ui_preferences,
+        secretsImported,
+        secretCount,
+        secretSyncResult,
+      };
     },
   );
 }
