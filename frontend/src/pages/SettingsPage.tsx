@@ -15,6 +15,7 @@ import {
   RefreshCw,
   Save,
   Server,
+  Settings,
   Shield,
   ShieldCheck,
   Sliders,
@@ -921,81 +922,95 @@ export function SettingsPage() {
   return (
     <div
       data-testid="settings-page"
-      className="mx-auto flex h-full max-w-6xl flex-col gap-5 p-6 md:flex-row"
+      className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-canvas md:flex-row"
     >
-      {/* Left Master Category Sidebar (220px on md+, horizontal pills on narrow screens) */}
+      {/* Left 256px Edge-to-Edge Category Sidebar (matching Knowledge Base & History) */}
       <aside
         aria-label="设置分类导航"
-        className="flex shrink-0 flex-row gap-1.5 overflow-x-auto pb-1 md:w-[220px] md:flex-col md:overflow-visible md:pb-0"
+        data-testid="settings-sidebar"
+        className="flex w-full shrink-0 flex-col border-b border-hairline bg-surface md:h-full md:w-[256px] md:border-b-0 md:border-r"
       >
-        {SETTINGS_CATEGORIES.map((cat) => {
-          const Icon = cat.icon;
-          const active = activeCategory === cat.id;
-          return (
-            <button
-              key={cat.id}
-              type="button"
-              data-testid={`settings-nav-${cat.id}`}
-              aria-current={active ? 'page' : undefined}
-              onClick={() => setActiveCategory(cat.id)}
-              className={cn(
-                'flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition-colors',
-                active
-                  ? 'bg-brand-soft text-brand dark:text-brand-hover'
-                  : 'text-ink-secondary hover:bg-subtle hover:text-ink-primary',
-              )}
-            >
-              <Icon className="h-4 w-4 shrink-0" />
-              <span className="whitespace-nowrap">{cat.label}</span>
-            </button>
-          );
-        })}
+        <div className="hidden items-center gap-2 border-b border-hairline px-4 py-3 md:flex">
+          <Settings className="h-4 w-4 text-brand dark:text-brand-hover" />
+          <h2 className="text-sm font-semibold text-ink-primary">系统设置</h2>
+        </div>
+
+        <nav className="flex flex-row gap-1 overflow-x-auto p-2 md:flex-1 md:flex-col md:overflow-y-auto">
+          {SETTINGS_CATEGORIES.map((cat) => {
+            const Icon = cat.icon;
+            const active = activeCategory === cat.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                data-testid={`settings-nav-${cat.id}`}
+                aria-current={active ? 'page' : undefined}
+                onClick={() => setActiveCategory(cat.id)}
+                className={cn(
+                  'flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors',
+                  active
+                    ? 'bg-brand-soft text-brand ring-1 ring-brand/20 dark:text-brand-hover'
+                    : 'text-ink-secondary hover:bg-subtle hover:text-ink-primary',
+                )}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="whitespace-nowrap">{cat.label}</span>
+              </button>
+            );
+          })}
+        </nav>
       </aside>
 
-      {/* Right Single-Topic Detail Canvas (max-w-3xl) */}
-      <div className="min-w-0 max-w-3xl flex-1 space-y-5 pb-12">
-        {/* Category Header Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline pb-4">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-[18px] font-semibold text-ink-primary">
-                {activeCategoryMeta.label}
-              </h1>
-              {activeCategory === 'providers' && mockActive ? (
-                <MockModeBadge compact />
-              ) : null}
+      {/* Right Full-Width Workspace */}
+      <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas">
+        {/* Compact Surface Header Bar */}
+        <header className="shrink-0 border-b border-hairline bg-surface px-6 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-[18px] font-semibold leading-6 text-ink-primary">
+                  {activeCategoryMeta.label}
+                </h1>
+                {activeCategory === 'providers' && mockActive ? (
+                  <MockModeBadge compact />
+                ) : null}
+              </div>
+              <p className="mt-1 text-xs text-ink-secondary">
+                {activeCategoryMeta.description}
+              </p>
             </div>
-            <p className="mt-1 text-xs text-ink-secondary">
-              {activeCategoryMeta.description}
-            </p>
-          </div>
 
-          <div className="flex shrink-0 items-center gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={!canCallApi || loading}
-              onClick={() => void handleReload()}
-            >
-              <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
-              <span>刷新</span>
-            </Button>
+            <div className="flex shrink-0 items-center gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={!canCallApi || loading}
+                onClick={() => void handleReload()}
+              >
+                <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
+                <span>刷新</span>
+              </Button>
 
-            <Button
-              variant="primary"
-              size="sm"
-              disabled={!canCallApi || saving}
-              onClick={() => void handleSaveNonSensitive()}
-            >
-              {saving ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Save className="h-3.5 w-3.5" />
-              )}
-              <span>{dirty ? '保存设置 *' : '保存设置'}</span>
-            </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={!canCallApi || saving}
+                onClick={() => void handleSaveNonSensitive()}
+              >
+                {saving ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+                <span>{dirty ? '保存设置 *' : '保存设置'}</span>
+              </Button>
+            </div>
           </div>
-        </div>
+        </header>
+
+        {/* Scrollable Full-Width Settings Content */}
+        <div className="flex-1 overflow-y-auto px-6 py-5">
+          <div data-testid="settings-content-container" className="w-full space-y-5 pb-8">
 
         {!bridgeAvailable && activeCategory === 'providers' ? (
           <div className="flex items-start gap-2.5 rounded-xl border border-status-warning/30 bg-status-warning/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-200">
@@ -2453,7 +2468,9 @@ export function SettingsPage() {
             </section>
           </div>
         ) : null}
-      </div>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }
