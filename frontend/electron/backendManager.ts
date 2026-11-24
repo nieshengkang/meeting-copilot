@@ -23,6 +23,7 @@ export type FetchLike = typeof fetch;
 export interface BackendManagerOptions {
   dataDir: string;
   pythonBin?: string;
+  packagedExecutable?: string;
   backendCwd?: string;
   backendArgs?: string[];
   logLevel?: string;
@@ -33,6 +34,60 @@ export interface BackendManagerOptions {
   shutdownTimeoutMs?: number;
   spawnFn?: SpawnLike;
   fetchFn?: FetchLike;
+}
+
+export interface ResolvedBackendLaunch {
+  command: string;
+  args: string[];
+  cwd: string;
+  isPackagedSidecar: boolean;
+}
+
+/**
+ * Resolves whether to launch the bundled Windows sidecar executable (packaged app)
+ * or an explicit/dev Python interpreter (`python -u -m app.main`).
+ */
+export function resolveBackendLaunchConfig(
+  options: Pick<
+    BackendManagerOptions,
+    'pythonBin' | 'packagedExecutable' | 'backendArgs' | 'backendCwd'
+  >,
+  env: NodeJS.ProcessEnv = process.env,
+  baseDir: string = __dirname,
+  existsSyncFn: (target: string) => boolean = fs.existsSync,
+): ResolvedBackendLaunch {
+  const explicitCwd = options.backendCwd?.trim() || env.MC_BACKEND_CWD?.trim() || '';
+  const explicitPython = options.pythonBin?.trim() || env.MC_PYTHON_BIN?.trim() || '';
+  if (explicitPython) {
+    return {
+      command: explicitPython,
+      args: options.backendArgs ?? ['-u', '-m', 'app.main'],
+      cwd: explicitCwd || path.resolve(baseDir, '..', '..', 'backend'),
+      isPackagedSidecar: false,
+    };
+  }
+
+  const packagedExe = options.packagedExecutable?.trim() || '';
+  if (packagedExe) {
+    if (!existsSyncFn(packagedExe)) {
+      throw new Error(
+        `Packaged backend executable not found at "${packagedExe}". Please reinstall Meeting Copilot or set MC_PYTHON_BIN.`,
+      );
+    }
+    return {
+      command: packagedExe,
+      args: options.backendArgs ?? [],
+      cwd: options.backendCwd?.trim() || path.dirname(packagedExe),
+      isPackagedSidecar: true,
+    };
+  }
+
+  return {
+    command: 'python',
+    args: options.backendArgs ?? ['-u', '-m', 'app.main'],
+    cwd: explicitCwd || path.resolve(baseDir, '..', '..', 'backend'),
+    isPackagedSidecar: false,
+  };
 }
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost']);
@@ -365,13 +420,7 @@ export class BackendManager {
   private async spawnManaged(): Promise<BackendConnectionInfo> {
     fs.mkdirSync(this.options.dataDir, { recursive: true });
 
-    const pythonBin = this.options.pythonBin ?? process.env.MC_PYTHON_BIN ?? 'python';
-    const backendArgs = this.options.backendArgs ?? ['-u', '-m', 'app.main'];
-    const backendCwd =
-      this.options.backendCwd ??
-      process.env.MC_BACKEND_CWD ??
-      path.resolve(__dirname, '..', '..', 'backend');
-
+    const launch = resolveBackendLaunchConfig(this.options, process.env, __dirname);
     const mergedNoProxy = mergeNoProxyEnv(process.env.NO_PROXY, process.env.no_proxy);
 
     const env: NodeJS.ProcessEnv = {
@@ -384,10 +433,12 @@ export class BackendManager {
       NO_PROXY: mergedNoProxy,
       no_proxy: mergedNoProxy,
       PYTHONUNBUFFERED: '1',
+      PYTHONUTF8: '1',
+      PYTHONIOENCODING: 'utf-8',
     };
 
-    const proc = this.spawnFn(pythonBin, backendArgs, {
-      cwd: backendCwd,
+    const proc = this.spawnFn(launch.command, launch.args, {
+      cwd: launch.cwd,
       env,
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
@@ -435,7 +486,7 @@ export class BackendManager {
     try {
       handshake = await this.waitForServerReady(
         proc,
-        this.options.readyTimeoutMs ?? 15000,
+        this.options.readyTimeoutMs ?? (launch.isPackagedSidecar ? 30000 : 15000),
         (consumer) => {
           handshakeLineConsumer = consumer;
         },

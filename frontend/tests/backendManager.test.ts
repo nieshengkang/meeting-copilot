@@ -12,6 +12,7 @@ import {
   generateAuthToken,
   mergeNoProxyEnv,
   parseServerReadyLine,
+  resolveBackendLaunchConfig,
   type SpawnLike,
 } from '../electron/backendManager';
 
@@ -42,6 +43,7 @@ describe('BackendManager & helpers', () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
@@ -289,5 +291,103 @@ describe('BackendManager & helpers', () => {
     expect(mergeNoProxyEnv('corp.internal,127.0.0.1', 'LOCALHOST,10.0.0.0/8')).toBe(
       'corp.internal,127.0.0.1,localhost,10.0.0.0/8',
     );
+  });
+
+  it('resolves packaged Windows sidecar executable cleanly and lets MC_PYTHON_BIN override it', () => {
+    const fakeSidecar = path.join(tmpDir, 'backend', 'meeting-copilot-backend.exe');
+    fs.mkdirSync(path.dirname(fakeSidecar), { recursive: true });
+    fs.writeFileSync(fakeSidecar, 'placeholder');
+
+    const packaged = resolveBackendLaunchConfig(
+      { packagedExecutable: fakeSidecar },
+      {},
+      tmpDir,
+    );
+    expect(packaged).toEqual({
+      command: fakeSidecar,
+      args: [],
+      cwd: path.dirname(fakeSidecar),
+      isPackagedSidecar: true,
+    });
+
+    // Explicit MC_PYTHON_BIN overrides packaged sidecar for debugging/testing
+    const overridden = resolveBackendLaunchConfig(
+      { packagedExecutable: fakeSidecar },
+      { MC_PYTHON_BIN: 'C:\\custom\\python.exe', MC_BACKEND_CWD: 'C:\\custom\\backend' },
+      tmpDir,
+    );
+    expect(overridden).toEqual({
+      command: 'C:\\custom\\python.exe',
+      args: ['-u', '-m', 'app.main'],
+      cwd: 'C:\\custom\\backend',
+      isPackagedSidecar: false,
+    });
+
+    // Whitespace backendCwd falls back cleanly instead of passing empty cwd
+    const whitespaceCwd = resolveBackendLaunchConfig(
+      { packagedExecutable: fakeSidecar, backendCwd: '   ' },
+      { MC_BACKEND_CWD: '  ' },
+      tmpDir,
+    );
+    expect(whitespaceCwd.cwd).toBe(path.dirname(fakeSidecar));
+
+    // Missing packaged executable fails with an actionable reinstall message
+    const missingExe = path.join(tmpDir, 'backend', 'does-not-exist.exe');
+    expect(() =>
+      resolveBackendLaunchConfig({ packagedExecutable: missingExe }, {}, tmpDir),
+    ).toThrow(/packaged backend executable not found/i);
+  });
+
+  it('spawns packaged sidecar with empty args and UTF-8 Python stdio env vars', async () => {
+    vi.stubEnv('MC_PYTHON_BIN', '');
+    vi.stubEnv('MC_BACKEND_CWD', '');
+    const fakeSidecar = path.join(tmpDir, 'sidecar', 'meeting-copilot-backend.exe');
+    fs.mkdirSync(path.dirname(fakeSidecar), { recursive: true });
+    fs.writeFileSync(fakeSidecar, 'placeholder');
+
+    const fakeChild = new FakeChildProcess();
+    let capturedCmd = '';
+    let capturedArgs: readonly string[] = [];
+    let capturedCwd: string | URL | undefined;
+    let capturedEnv: NodeJS.ProcessEnv | undefined;
+
+    const spawnMock: SpawnLike = vi.fn((cmd, args, options) => {
+      capturedCmd = cmd;
+      capturedArgs = args;
+      capturedCwd = options.cwd;
+      capturedEnv = options.env;
+      setTimeout(() => {
+        fakeChild.stdout.write(
+          '{"event":"server.ready","host":"127.0.0.1","port":55200,"version":"0.1.0"}\n',
+        );
+      }, 5);
+      return fakeChild as unknown as ChildProcess;
+    });
+
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ status: 'ok', version: '0.1.0', uptime_ms: 12 }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    const manager = new BackendManager({
+      dataDir: tmpDir,
+      packagedExecutable: fakeSidecar,
+      spawnFn: spawnMock,
+      fetchFn: fetchMock,
+      readyTimeoutMs: 2000,
+      healthTimeoutMs: 2000,
+    });
+
+    const conn = await manager.start();
+    expect(conn.state).toBe('ready');
+    expect(capturedCmd).toBe(fakeSidecar);
+    expect(capturedArgs).toEqual([]);
+    expect(capturedCwd).toBe(path.dirname(fakeSidecar));
+    expect(capturedEnv?.PYTHONUTF8).toBe('1');
+    expect(capturedEnv?.PYTHONIOENCODING).toBe('utf-8');
+
+    await manager.stop();
   });
 });
