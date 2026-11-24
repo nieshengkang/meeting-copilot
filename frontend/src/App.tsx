@@ -92,11 +92,11 @@ export function App() {
         })
         .catch(() => {
           if (!cancelled) {
-            setAppVersion('1.1.5');
+            setAppVersion('1.1.6');
           }
         });
     } else {
-      setAppVersion('1.1.5');
+      setAppVersion('1.1.6');
     }
     return () => {
       cancelled = true;
