@@ -1,19 +1,43 @@
-import { app, BrowserWindow, globalShortcut, ipcMain, safeStorage } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  globalShortcut,
+  ipcMain,
+  Menu,
+  nativeTheme,
+  safeStorage,
+} from 'electron';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { BackendManager } from './backendManager';
 import { createElectronCryptoProvider, SecretStore } from './secretStore';
 import {
   IPC_CHANNELS,
+  SPLASH_STATE_CHANNEL,
   type AppStatusSnapshot,
   type FloatingWindowOptionsPatch,
   type FloatingWindowState,
+  type ResolvedWindowTheme,
   type SecretClearTarget,
   type SecretSyncResult,
   type SecretUpdatePayload,
+  type SplashStatePayload,
 } from './types';
+import {
+  getTitleBarThemeConfig,
+  normalizeWindowTheme,
+  SplashHandoffCoordinator,
+  SplashStateBuffer,
+} from './windowChrome';
 
 let mainWindow: BrowserWindow | null = null;
+let splashWindow: BrowserWindow | null = null;
+let startupCoordinator: SplashHandoffCoordinator | null = null;
+let splashStateBuffer: SplashStateBuffer | null = null;
+let splashRevealTimer: ReturnType<typeof setTimeout> | null = null;
+let splashDestroyTimer: ReturnType<typeof setTimeout> | null = null;
+let isHandingOffSplash = false;
+let splashLoadFailed = false;
 let floatingWindow: BrowserWindow | null = null;
 let floatingOpacity = 0.92;
 let floatingAlwaysOnTop = true;
@@ -23,6 +47,7 @@ let dataDir = '';
 let lastSecretSyncAt: number | null = null;
 let lastSecretSyncError: string | null = null;
 let isQuitting = false;
+let currentWindowTheme: ResolvedWindowTheme = 'light';
 
 export function clampFloatingOpacity(value: number | undefined, fallback = 0.92): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -60,7 +85,7 @@ function buildAppStatus(): AppStatusSnapshot {
 function broadcastStatus(): void {
   const snapshot = buildAppStatus();
   for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) {
+    if (!win.isDestroyed() && win !== splashWindow) {
       win.webContents.send(IPC_CHANNELS.BACKEND_STATUS_CHANGED, snapshot);
     }
   }
@@ -181,6 +206,207 @@ function registerIpcHandlers(): void {
   );
 
   ipcMain.handle(IPC_CHANNELS.GET_FLOATING_WINDOW_STATE, () => getFloatingWindowState());
+
+  ipcMain.handle(
+    IPC_CHANNELS.SET_TITLE_BAR_THEME,
+    (_event, theme: ResolvedWindowTheme): void => {
+      applyMainWindowTheme(normalizeWindowTheme(theme));
+    },
+  );
+}
+
+function applyMainWindowTheme(theme: ResolvedWindowTheme): void {
+  currentWindowTheme = theme;
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    return;
+  }
+  const chrome = getTitleBarThemeConfig(theme);
+  try {
+    mainWindow.setBackgroundColor(chrome.backgroundColor);
+  } catch {
+    // Ignore on platforms/states that reject dynamic background updates
+  }
+  if (process.platform === 'win32' && typeof mainWindow.setTitleBarOverlay === 'function') {
+    try {
+      mainWindow.setTitleBarOverlay(chrome.overlay);
+    } catch {
+      // Ignore if titleBarOverlay is unavailable in headless/non-overlay mode
+    }
+  }
+}
+
+function resolveSplashHtmlPath(): string {
+  const builtPath = path.resolve(__dirname, '..', 'dist', 'splash.html');
+  const publicPath = path.resolve(__dirname, '..', 'public', 'splash.html');
+  if (app.isPackaged) {
+    return builtPath;
+  }
+  return fs.existsSync(publicPath) ? publicPath : builtPath;
+}
+
+function sendSplashPayload(payload: SplashStatePayload): void {
+  if (!splashWindow || splashWindow.isDestroyed()) {
+    return;
+  }
+  try {
+    splashWindow.webContents.send(SPLASH_STATE_CHANNEL, payload);
+  } catch {
+    // Ignore if splash webContents is already tearing down
+  }
+}
+
+function pushSplashState(payload: SplashStatePayload): void {
+  if (!splashStateBuffer) {
+    return;
+  }
+  const readyPayload = splashStateBuffer.merge(payload);
+  if (readyPayload) {
+    sendSplashPayload(readyPayload);
+  }
+}
+
+function clearSplashTimers(): void {
+  if (splashRevealTimer !== null) {
+    clearTimeout(splashRevealTimer);
+    splashRevealTimer = null;
+  }
+  if (splashDestroyTimer !== null) {
+    clearTimeout(splashDestroyTimer);
+    splashDestroyTimer = null;
+  }
+}
+
+function createSplashWindow(theme: ResolvedWindowTheme): BrowserWindow {
+  splashLoadFailed = false;
+  splashStateBuffer = new SplashStateBuffer({
+    theme,
+    version: app.getVersion(),
+    status: '正在初始化桌面工作区…',
+    progress: 24,
+  });
+
+  const icon = resolveWindowIconPath();
+  const win = new BrowserWindow({
+    width: 460,
+    height: 310,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    maximizable: false,
+    minimizable: false,
+    movable: true,
+    center: true,
+    show: false,
+    skipTaskbar: false,
+    title: 'Meeting Copilot',
+    backgroundColor: '#00000000',
+    ...(icon ? { icon } : {}),
+    webPreferences: {
+      preload: path.join(__dirname, 'splashPreload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+    },
+  });
+
+  const handleSplashLoadFailure = (reason: string): void => {
+    if (splashLoadFailed) {
+      return;
+    }
+    splashLoadFailed = true;
+    console.error('[MeetingCopilot] Splash screen failed to load:', reason);
+    if (!win.isDestroyed()) {
+      win.destroy();
+    }
+    if (splashWindow === win) {
+      splashWindow = null;
+    }
+  };
+
+  win.webContents.once('dom-ready', () => {
+    if (splashWindow !== win || win.isDestroyed() || !splashStateBuffer) {
+      return;
+    }
+    const flushed = splashStateBuffer.markDomReady();
+    sendSplashPayload(flushed);
+  });
+
+  win.webContents.once('did-fail-load', (_event, errorCode, errorDescription) => {
+    handleSplashLoadFailure(`${errorCode} ${errorDescription}`);
+  });
+
+  win.once('ready-to-show', () => {
+    if (!isQuitting && !isHandingOffSplash && !splashLoadFailed && !win.isDestroyed()) {
+      win.show();
+      startupCoordinator?.markSplashShown();
+    }
+  });
+
+  win.on('closed', () => {
+    if (splashWindow === win) {
+      splashWindow = null;
+    }
+    // If the user explicitly closes the splash window before mainWindow appears,
+    // quit cleanly instead of stranding a hidden mainWindow + backend sidecar.
+    // Ignore close events caused by handoff, shutdown, or splash load failure.
+    if (
+      !isHandingOffSplash &&
+      !isQuitting &&
+      !splashLoadFailed &&
+      (!mainWindow || !mainWindow.isVisible())
+    ) {
+      startupCoordinator?.dispose();
+      clearSplashTimers();
+      app.quit();
+    }
+  });
+
+  void win.loadFile(resolveSplashHtmlPath()).catch((err: unknown) => {
+    handleSplashLoadFailure(err instanceof Error ? err.message : String(err));
+  });
+  return win;
+}
+
+function revealMainWindowFromSplash(): void {
+  if (isQuitting) {
+    return;
+  }
+  isHandingOffSplash = true;
+  clearSplashTimers();
+
+  if (!splashWindow || splashWindow.isDestroyed() || !splashWindow.isVisible()) {
+    if (splashWindow && !splashWindow.isDestroyed()) {
+      splashWindow.destroy();
+      splashWindow = null;
+    }
+    focusMainWindow();
+    return;
+  }
+
+  pushSplashState({
+    status: '准备就绪，正在进入工作区',
+    progress: 100,
+  });
+
+  splashRevealTimer = setTimeout(() => {
+    splashRevealTimer = null;
+    if (isQuitting) {
+      return;
+    }
+    pushSplashState({ exiting: true });
+    splashDestroyTimer = setTimeout(() => {
+      splashDestroyTimer = null;
+      if (isQuitting) {
+        return;
+      }
+      focusMainWindow();
+      if (splashWindow && !splashWindow.isDestroyed()) {
+        splashWindow.destroy();
+        splashWindow = null;
+      }
+    }, 220);
+  }, 160);
 }
 
 function resolveWindowIconPath(): string | undefined {
@@ -303,15 +529,24 @@ function setFloatingWindowOptions(opts: FloatingWindowOptionsPatch): FloatingWin
   return getFloatingWindowState();
 }
 
-function createMainWindow(): BrowserWindow {
+function createMainWindow(options: { showImmediately?: boolean } = {}): BrowserWindow {
   const icon = resolveWindowIconPath();
+  const chrome = getTitleBarThemeConfig(currentWindowTheme);
   const win = new BrowserWindow({
     width: 1240,
     height: 820,
     minWidth: 960,
     minHeight: 640,
+    show: false,
     title: 'Meeting Copilot — 会议需求评审助手',
-    backgroundColor: '#f8fafc',
+    backgroundColor: chrome.backgroundColor,
+    autoHideMenuBar: true,
+    titleBarStyle: 'hidden',
+    ...(process.platform === 'win32'
+      ? {
+          titleBarOverlay: chrome.overlay,
+        }
+      : {}),
     ...(icon ? { icon } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -321,6 +556,30 @@ function createMainWindow(): BrowserWindow {
       webSecurity: true,
     },
   });
+
+  win.setMenuBarVisibility(false);
+
+  if (!app.isPackaged) {
+    win.webContents.on('before-input-event', (event, input) => {
+      if (
+        input.type === 'keyDown' &&
+        (input.key === 'F12' ||
+          ((input.control || input.meta) && input.shift && input.key.toLowerCase() === 'i'))
+      ) {
+        win.webContents.toggleDevTools();
+        event.preventDefault();
+      }
+    });
+  }
+
+  if (options.showImmediately) {
+    win.once('ready-to-show', () => {
+      if (!win.isDestroyed()) {
+        win.show();
+        win.focus();
+      }
+    });
+  }
 
   const devRendererUrl = process.env.MC_RENDERER_URL;
   if (devRendererUrl) {
@@ -342,6 +601,13 @@ function createMainWindow(): BrowserWindow {
 }
 
 async function bootstrap(): Promise<void> {
+  if (process.platform !== 'darwin') {
+    Menu.setApplicationMenu(null);
+  }
+
+  currentWindowTheme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
+  const splashDisabled = process.env.MC_DISABLE_SPLASH === '1';
+
   const userDataDir = app.getPath('userData');
   dataDir = process.env.MC_DATA_DIR ?? path.join(userDataDir, 'data');
 
@@ -365,7 +631,30 @@ async function bootstrap(): Promise<void> {
   });
 
   registerIpcHandlers();
-  mainWindow = createMainWindow();
+
+  if (!splashDisabled) {
+    isHandingOffSplash = false;
+    startupCoordinator = new SplashHandoffCoordinator({
+      minDisplayMs: 1050,
+      maxWaitMs: 5500,
+      onHandoff: () => {
+        revealMainWindowFromSplash();
+      },
+    });
+    splashWindow = createSplashWindow(currentWindowTheme);
+  }
+
+  mainWindow = createMainWindow({ showImmediately: splashDisabled });
+
+  if (!splashDisabled) {
+    mainWindow.once('ready-to-show', () => {
+      pushSplashState({
+        status: '正在启动本地语音与检索推理引擎…',
+        progress: 58,
+      });
+      startupCoordinator?.markMainReady();
+    });
+  }
 
   try {
     globalShortcut.register('CommandOrControl+Shift+M', () => {
@@ -376,8 +665,16 @@ async function bootstrap(): Promise<void> {
   }
 
   try {
+    pushSplashState({
+      status: '正在启动本地语音与检索推理引擎…',
+      progress: 56,
+    });
     const conn = await backendManager.start();
     if (conn.state === 'ready' && secretStore.isEncryptionAvailable()) {
+      pushSplashState({
+        status: '正在同步加密配置与知识库索引…',
+        progress: 86,
+      });
       await syncStoredSecretsToBackend();
     }
   } catch (err) {
@@ -386,6 +683,8 @@ async function bootstrap(): Promise<void> {
       '[MeetingCopilot] Backend startup failed:',
       err instanceof Error ? err.message : String(err),
     );
+  } finally {
+    startupCoordinator?.markBackendSettled();
   }
 }
 
@@ -413,24 +712,48 @@ if (!gotSingleInstanceLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (app.isReady() && (!mainWindow || mainWindow.isDestroyed())) {
-      mainWindow = createMainWindow();
+    if (isQuitting) {
+      return;
     }
-    focusMainWindow();
+    if (app.isReady()) {
+      if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
+        focusMainWindow();
+      } else if (splashWindow && !splashWindow.isDestroyed() && splashWindow.isVisible()) {
+        splashWindow.focus();
+      } else if (splashWindow && !splashWindow.isDestroyed()) {
+        splashWindow.show();
+        splashWindow.focus();
+      } else {
+        if (!mainWindow || mainWindow.isDestroyed()) {
+          mainWindow = createMainWindow({ showImmediately: true });
+        }
+        focusMainWindow();
+      }
+    }
   });
 
   app.whenReady().then(() => {
     void bootstrap();
 
     app.on('activate', () => {
+      if (isQuitting) {
+        return;
+      }
       if (BrowserWindow.getAllWindows().length === 0) {
-        mainWindow = createMainWindow();
+        mainWindow = createMainWindow({ showImmediately: true });
       }
     });
   });
 }
 
 app.on('before-quit', (event) => {
+  startupCoordinator?.dispose();
+  clearSplashTimers();
+  if (splashWindow && !splashWindow.isDestroyed()) {
+    isHandingOffSplash = true;
+    splashWindow.destroy();
+    splashWindow = null;
+  }
   if (isQuitting || !backendManager) {
     return;
   }

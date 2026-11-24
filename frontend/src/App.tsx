@@ -57,6 +57,17 @@ export function App() {
     return cleanup;
   }, [initThemeListener]);
 
+  // Keep native Windows titleBarOverlay symbol color & window background synced with active theme
+  useEffect(() => {
+    if (isFloating) {
+      return;
+    }
+    const bridge = getCopilotBridge();
+    if (bridge?.setTitleBarTheme) {
+      void bridge.setTitleBarTheme(resolvedTheme).catch(() => undefined);
+    }
+  }, [isFloating, resolvedTheme]);
+
   useEffect(() => {
     void initialize();
     return () => {
@@ -153,7 +164,7 @@ export function App() {
 
   return (
     <TooltipProvider delayDuration={200}>
-      <div className="flex h-full w-full overflow-hidden bg-canvas text-ink-primary">
+      <div className="flex h-full w-full overflow-hidden bg-canvas text-ink-primary animate-mc-fade-in">
         <Sidebar activeTab={activeTab} onSelectTab={handleSelectTab} />
 
         <div className="flex min-w-0 flex-1 flex-col">

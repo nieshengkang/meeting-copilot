@@ -743,7 +743,7 @@ export function MeetingPage({ onNavigateToHistory }: MeetingPageProps = {}) {
       isActiveFullscreen,
       isHiddenByFullscreen,
       outerClassName: isActiveFullscreen
-        ? 'fixed inset-0 z-50 flex h-[100dvh] w-screen flex-col overflow-hidden bg-canvas pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] md:p-6'
+        ? 'fixed inset-0 z-50 flex h-[100dvh] w-screen flex-col overflow-hidden bg-canvas pt-14 pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] md:px-6 md:pb-6 md:pt-14'
         : isHiddenByFullscreen
           ? 'hidden'
           : 'flex h-full min-h-0 flex-1 flex-col',
