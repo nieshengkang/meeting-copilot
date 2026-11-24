@@ -1,6 +1,7 @@
+import { useEffect, useState } from 'react';
 import { Check, FlaskConical, HelpCircle, Monitor, Moon, Search, Sun } from 'lucide-react';
 import { useConnectionStore } from '../stores/connectionStore';
-import { useMeetingStore } from '../stores/meetingStore';
+import { formatDurationMs, useMeetingStore } from '../stores/meetingStore';
 import { isAnyMockActive, useSettingsStore } from '../stores/settingsStore';
 import { type ThemeMode, useThemeStore } from '../stores/themeStore';
 import type { NavTab } from './Sidebar';
@@ -67,6 +68,27 @@ export function TopStatusBar({
   const settings = useSettingsStore((s) => s.settings);
   const connectivityResults = useSettingsStore((s) => s.connectivityResults);
   const meetingIsMock = useMeetingStore((s) => s.isMock);
+  const meetingState = useMeetingStore((s) => s.meetingState);
+  const elapsedMs = useMeetingStore((s) => s.elapsedMs);
+  const lastStatusAtMs = useMeetingStore((s) => s.lastStatusAtMs);
+  const [tickNowMs, setTickNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    if (meetingState !== 'listening') {
+      return;
+    }
+    setTickNowMs(Date.now());
+    const timer = setInterval(() => setTickNowMs(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [meetingState, elapsedMs, lastStatusAtMs]);
+
+  const displayedElapsedMs =
+    meetingState === 'listening' && lastStatusAtMs !== null
+      ? elapsedMs + Math.max(0, tickNowMs - lastStatusAtMs)
+      : elapsedMs;
+  const showCrossPageRecordingPill =
+    activeTab !== 'meeting' && (meetingState === 'listening' || meetingState === 'paused');
+
   const mockActive =
     isAnyMockActive(settings, connectivityResults) || meetingIsMock;
 
@@ -111,8 +133,37 @@ export function TopStatusBar({
         </button>
       </div>
 
-      {/* Right: Subtle demo badge (only when Mock active) & Theme switcher */}
+      {/* Right: Cross-page Recording Pill (M8-FE-002) + Subtle demo badge + Help + Theme switcher */}
       <div className="app-no-drag flex shrink-0 items-center gap-2">
+        {showCrossPageRecordingPill ? (
+          <button
+            type="button"
+            data-testid="global-recording-pill"
+            onClick={() => onSelectTab?.('meeting')}
+            title="点击返回实时会议工作台"
+            className={cn(
+              'inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold transition-colors',
+              meetingState === 'listening'
+                ? 'border-status-danger/35 bg-status-danger/10 text-rose-700 hover:bg-status-danger/20 dark:text-rose-200'
+                : 'border-status-warning/35 bg-status-warning/10 text-amber-800 hover:bg-status-warning/20 dark:text-amber-200',
+            )}
+          >
+            <span
+              className={cn(
+                'h-2 w-2 rounded-full',
+                meetingState === 'listening'
+                  ? 'bg-status-danger animate-pulse'
+                  : 'bg-status-warning',
+              )}
+            />
+            <span>{meetingState === 'listening' ? '录音中' : '已暂停'}</span>
+            <span className="tabular-nums-strict font-mono text-[11px]">
+              {formatDurationMs(displayedElapsedMs)}
+            </span>
+            <span className="text-[11px] opacity-80">· 返回会议</span>
+          </button>
+        ) : null}
+
         {mockActive ? (
           <button
             type="button"
