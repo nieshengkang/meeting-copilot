@@ -48,6 +48,7 @@ EventSink = Callable[[str, dict[str, Any]], Awaitable[None]]
 UtteranceFinalCallback = Callable[[UtteranceView], Awaitable[Any]]
 SessionEndingCallback = Callable[[str], Awaitable[Any]]
 HotwordsProviderCallback = Callable[[Sequence[str] | None], list[str]]
+KBLookupCallback = Callable[[str], bool | None]
 UsageRecorderCallback = Callable[..., Any]
 SessionStateLiteral = Literal["idle", "listening", "paused"]
 SourceModeLiteral = Literal["live", "replay", "mock"]
@@ -91,6 +92,7 @@ class RealtimeService:
         on_utterance_final: UtteranceFinalCallback | None = None,
         on_session_ending: SessionEndingCallback | None = None,
         hotwords_provider: HotwordsProviderCallback | None = None,
+        kb_lookup_fn: KBLookupCallback | None = None,
         usage_recorder: UsageRecorderCallback | None = None,
         silence_rms_threshold: float = 0.005,
         silence_duration_ms: int = 60_000,
@@ -107,6 +109,7 @@ class RealtimeService:
         self._on_utterance_final = on_utterance_final
         self._on_session_ending = on_session_ending
         self._hotwords_provider = hotwords_provider
+        self._kb_lookup_fn = kb_lookup_fn
         self._usage_recorder = usage_recorder
         self._active_hotwords: list[str] = []
         self._level_broadcast_interval_s = max(0.05, float(level_broadcast_interval_s))
@@ -223,6 +226,65 @@ class RealtimeService:
                 details={"meeting_id": meeting_id},
             )
         return self._meeting_repo.list_utterances(meeting_id)
+
+    def update_meeting_kb_scope(
+        self,
+        meeting_id: str,
+        kb_ids: Sequence[str],
+    ) -> MeetingRecord:
+        meeting = self._meeting_repo.get_meeting(meeting_id)
+        if meeting is None:
+            raise AppError(
+                code=ErrorCode.MEETING_NOT_FOUND,
+                status_code=404,
+                message=f"Meeting {meeting_id!r} not found",
+                details={"meeting_id": meeting_id},
+            )
+
+        canonical_ids: list[str] = []
+        seen: set[str] = set()
+        for raw_id in kb_ids:
+            cleaned = str(raw_id).strip()
+            if not cleaned:
+                raise AppError(
+                    code=ErrorCode.VALIDATION_ERROR,
+                    status_code=422,
+                    message="Knowledge base ID must not be empty",
+                )
+            if cleaned not in seen:
+                seen.add(cleaned)
+                canonical_ids.append(cleaned)
+
+        if self._kb_lookup_fn is not None and canonical_ids:
+            disabled_ids: list[str] = []
+            for kb_id in canonical_ids:
+                enabled_state = self._kb_lookup_fn(kb_id)
+                if enabled_state is None:
+                    raise AppError(
+                        code=ErrorCode.KB_NOT_FOUND,
+                        status_code=404,
+                        message=f"Knowledge base {kb_id!r} not found",
+                        details={"kb_id": kb_id},
+                    )
+                if not enabled_state:
+                    disabled_ids.append(kb_id)
+            if disabled_ids:
+                raise AppError(
+                    code=ErrorCode.VALIDATION_ERROR,
+                    status_code=422,
+                    message="One or more knowledge bases are disabled",
+                    details={"disabled_kb_ids": disabled_ids},
+                )
+
+        updated = self._meeting_repo.update_meeting_kb_ids(meeting_id, canonical_ids)
+        if updated is None:
+            raise AppError(
+                code=ErrorCode.MEETING_NOT_FOUND,
+                status_code=404,
+                message=f"Meeting {meeting_id!r} not found",
+                details={"meeting_id": meeting_id},
+            )
+        return updated
 
     def rename_speaker(self, speaker_id: str, name: str) -> SpeakerRecord:
         cleaned = name.strip()

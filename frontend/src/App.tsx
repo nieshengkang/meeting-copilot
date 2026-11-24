@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { Toaster, toast } from 'sonner';
 import { BottomStatusBar } from './components/BottomStatusBar';
 import { CommandPalette } from './components/CommandPalette';
+import { HelpCenterModal } from './components/help/HelpCenterModal';
+import { ProductTourModal } from './components/help/ProductTourModal';
 import { FloatingOverlayView } from './components/meeting/FloatingOverlayView';
 import { OnboardingModal } from './components/OnboardingModal';
 import { Sidebar, type NavTab } from './components/Sidebar';
@@ -15,7 +17,7 @@ import { UsageOverviewPage } from './pages/UsageOverviewPage';
 import { getCopilotBridge } from './services/bridgeClient';
 import { useConnectionStore } from './stores/connectionStore';
 import { isAllDefaultMock, useSettingsStore } from './stores/settingsStore';
-import { useThemeStore } from './stores/themeStore';
+import { shouldAutoShowProductTour, useThemeStore } from './stores/themeStore';
 
 export function isFloatingWindowRoute(search?: string): boolean {
   const raw =
@@ -32,6 +34,10 @@ export function App() {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [onboardingSessionDismissed, setOnboardingSessionDismissed] =
     useState(false);
+  const [appVersion, setAppVersion] = useState<string | null>(null);
+  const [helpCenterOpen, setHelpCenterOpen] = useState(false);
+  const [manualTourOpen, setManualTourOpen] = useState(false);
+  const [tourSessionDismissed, setTourSessionDismissed] = useState(false);
   const [historyTarget, setHistoryTarget] = useState<{
     meetingId: string;
     tab: HistoryDetailTab;
@@ -48,6 +54,8 @@ export function App() {
   const resolvedTheme = useThemeStore((s) => s.resolvedTheme);
   const onboardingDismissed = useThemeStore((s) => s.onboardingDismissed);
   const setOnboardingDismissed = useThemeStore((s) => s.setOnboardingDismissed);
+  const tourSeenVersion = useThemeStore((s) => s.tourSeenVersion);
+  const setTourSeenVersion = useThemeStore((s) => s.setTourSeenVersion);
   const initThemeListener = useThemeStore((s) => s.initThemeListener);
 
   const isFloating = isFloatingWindowRoute();
@@ -67,6 +75,33 @@ export function App() {
       void bridge.setTitleBarTheme(resolvedTheme).catch(() => undefined);
     }
   }, [isFloating, resolvedTheme]);
+
+  useEffect(() => {
+    if (isFloating) {
+      return;
+    }
+    let cancelled = false;
+    const bridge = getCopilotBridge();
+    if (bridge?.getAppVersion) {
+      void bridge
+        .getAppVersion()
+        .then((ver) => {
+          if (!cancelled && typeof ver === 'string' && ver.trim()) {
+            setAppVersion(ver.trim());
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setAppVersion('1.1.6');
+          }
+        });
+    } else {
+      setAppVersion('1.1.6');
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [isFloating]);
 
   useEffect(() => {
     void initialize();
@@ -106,6 +141,17 @@ export function App() {
     isAllDefaultMock(settings) &&
     !onboardingDismissed &&
     !onboardingSessionDismissed;
+
+  // M7-FE-003 AC-5: Setup wizard has priority; product tour auto-shows only after wizard finishes/closes
+  const showAutoProductTour =
+    !isFloating &&
+    !showOnboarding &&
+    hasLoadedSettings &&
+    !tourSessionDismissed &&
+    shouldAutoShowProductTour(appVersion, tourSeenVersion);
+
+  const productTourOpen = manualTourOpen || showAutoProductTour;
+  const productTourMode: 'auto' | 'manual' = manualTourOpen ? 'manual' : 'auto';
 
   useEffect(() => {
     if (isFloating || typeof window === 'undefined') {
@@ -171,6 +217,7 @@ export function App() {
           <TopStatusBar
             activeTab={activeTab}
             onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+            onOpenHelpCenter={() => setHelpCenterOpen(true)}
             onSelectTab={handleSelectTab}
           />
 
@@ -224,6 +271,39 @@ export function App() {
         }}
         onDismiss={(persist) => {
           dismissOnboarding(persist);
+        }}
+      />
+
+      <HelpCenterModal
+        open={helpCenterOpen}
+        appVersion={appVersion}
+        onOpenChange={setHelpCenterOpen}
+        onReplayTour={() => setManualTourOpen(true)}
+      />
+
+      <ProductTourModal
+        open={productTourOpen}
+        appVersion={appVersion}
+        mode={productTourMode}
+        onComplete={() => {
+          if (productTourMode === 'auto') {
+            if (appVersion) {
+              setTourSeenVersion(appVersion);
+            }
+            setTourSessionDismissed(true);
+          } else {
+            setManualTourOpen(false);
+          }
+        }}
+        onSkip={() => {
+          if (productTourMode === 'auto') {
+            if (appVersion) {
+              setTourSeenVersion(appVersion);
+            }
+            setTourSessionDismissed(true);
+          } else {
+            setManualTourOpen(false);
+          }
         }}
       />
 

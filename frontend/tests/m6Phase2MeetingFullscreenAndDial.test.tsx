@@ -253,16 +253,16 @@ describe('M6-UI-002 Phase 2 — Slim Top Bar, 3-Module Independent Fullscreen & 
     expect(screen.getByTestId('resize-handle-transcript-explain')).toBeInTheDocument();
     expect(screen.getByTestId('resize-handle-explain-context')).toBeInTheDocument();
 
-    // KB Popover opens, selects 1 KB, updates count, and restores default
+    // KB Popover opens: Wave 7 first-install defaults to 'default' (1), toggling kb_pay -> 2, clearing -> all enabled (2)
     await waitFor(() => {
-      expect(screen.getByTestId('meeting-kb-selector')).toHaveTextContent('知识库 (2)');
+      expect(screen.getByTestId('meeting-kb-selector')).toHaveTextContent('知识库 (1)');
     });
     fireEvent.click(screen.getByTestId('meeting-kb-selector'));
     const popover = await screen.findByTestId('meeting-kb-popover');
     const optPay = within(popover).getByTestId('meeting-kb-option-kb_pay');
     fireEvent.click(optPay);
     expect(optPay).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByTestId('meeting-kb-selector')).toHaveTextContent('知识库 (1)');
+    expect(screen.getByTestId('meeting-kb-selector')).toHaveTextContent('知识库 (2)');
 
     fireEvent.click(within(popover).getByTestId('meeting-kb-clear-btn'));
     expect(screen.getByTestId('meeting-kb-selector')).toHaveTextContent('知识库 (2)');

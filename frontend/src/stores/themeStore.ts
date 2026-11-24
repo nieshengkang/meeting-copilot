@@ -8,7 +8,20 @@ export const UI_PREF_KEYS = {
   sidebarCollapsed: 'mc.ui.sidebarCollapsed',
   onboardingDismissed: 'mc.ui.onboardingDismissed',
   dialPosition: 'mc.ui.dialPosition',
+  tourSeenVersion: 'mc.ui.tourSeenVersion',
 } as const;
+
+export function shouldAutoShowProductTour(
+  appVersion: string | null | undefined,
+  tourSeenVersion: string | null | undefined,
+): boolean {
+  const normalizedApp = typeof appVersion === 'string' ? appVersion.trim() : '';
+  if (!normalizedApp) {
+    return false;
+  }
+  const normalizedSeen = typeof tourSeenVersion === 'string' ? tourSeenVersion.trim() : '';
+  return normalizedSeen !== normalizedApp;
+}
 
 function safeReadStorage(key: string): string | null {
   if (typeof window === 'undefined') {
@@ -88,11 +101,13 @@ export interface ThemeStoreState {
   resolvedTheme: ResolvedTheme;
   sidebarCollapsed: boolean;
   onboardingDismissed: boolean;
+  tourSeenVersion: string | null;
 
   setTheme: (theme: ThemeMode) => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
   toggleSidebar: () => void;
   setOnboardingDismissed: (dismissed: boolean) => void;
+  setTourSeenVersion: (version: string | null) => void;
   syncSystemTheme: () => void;
   initThemeListener: () => () => void;
   reset: () => void;
@@ -107,6 +122,7 @@ export const useThemeStore = create<ThemeStoreState>((set, get) => ({
   resolvedTheme: initialResolved,
   sidebarCollapsed: readInitialBoolean(UI_PREF_KEYS.sidebarCollapsed),
   onboardingDismissed: readInitialBoolean(UI_PREF_KEYS.onboardingDismissed),
+  tourSeenVersion: safeReadStorage(UI_PREF_KEYS.tourSeenVersion),
 
   setTheme: (theme) => {
     const resolvedTheme = resolveTheme(theme);
@@ -129,6 +145,17 @@ export const useThemeStore = create<ThemeStoreState>((set, get) => ({
   setOnboardingDismissed: (dismissed) => {
     safeWriteStorage(UI_PREF_KEYS.onboardingDismissed, dismissed ? '1' : '0');
     set({ onboardingDismissed: dismissed });
+  },
+
+  setTourSeenVersion: (version) => {
+    const cleaned = typeof version === 'string' ? version.trim() : '';
+    if (cleaned) {
+      safeWriteStorage(UI_PREF_KEYS.tourSeenVersion, cleaned);
+      set({ tourSeenVersion: cleaned });
+    } else {
+      safeRemoveStorage(UI_PREF_KEYS.tourSeenVersion);
+      set({ tourSeenVersion: null });
+    }
   },
 
   syncSystemTheme: () => {
@@ -206,12 +233,14 @@ export const useThemeStore = create<ThemeStoreState>((set, get) => ({
     safeRemoveStorage(UI_PREF_KEYS.sidebarCollapsed);
     safeRemoveStorage(UI_PREF_KEYS.onboardingDismissed);
     safeRemoveStorage(UI_PREF_KEYS.dialPosition);
+    safeRemoveStorage(UI_PREF_KEYS.tourSeenVersion);
     applyThemeToDocument('light');
     set({
       theme: 'light',
       resolvedTheme: 'light',
       sidebarCollapsed: false,
       onboardingDismissed: false,
+      tourSeenVersion: null,
     });
   },
 }));

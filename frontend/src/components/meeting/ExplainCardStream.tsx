@@ -1,5 +1,6 @@
-import { useState, type MutableRefObject } from 'react';
+import { useCallback, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import {
+  ArrowDown,
   Check,
   ChevronDown,
   ChevronUp,
@@ -41,6 +42,7 @@ import {
   TooltipTrigger,
   cn,
 } from '../ui';
+import { useStreamingFollowScroll } from '../../hooks/useStreamingFollowScroll';
 import { HighlightedTermText } from './HighlightedTermText';
 
 export interface ExplainCardStreamProps {
@@ -96,6 +98,82 @@ export function ExplainCardStream({
     {},
   );
   const [copiedSegmentId, setCopiedSegmentId] = useState<string | null>(null);
+  const [pinnedSegmentId, setPinnedSegmentId] = useState<string | null>(null);
+
+  const internalScrollRef = useRef<HTMLDivElement | null>(null);
+  const cardRefs = useRef<Record<string, HTMLElement | null>>({});
+  const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
+
+  // M7-FE-002 AC-6: During 2-way concurrency, follow user-selected streaming card or latest active segment
+  const streamingSegments = useMemo(
+    () =>
+      segments.filter(
+        (seg) =>
+          seg.status === 'streaming' ||
+          seg.status === 'pending' ||
+          Boolean(regeneratingSegmentIds[seg.segment_id]),
+      ),
+    [segments, regeneratingSegmentIds],
+  );
+
+  const activeStreamingSegment = useMemo(() => {
+    if (streamingSegments.length === 0) {
+      return null;
+    }
+    if (pinnedSegmentId) {
+      const pinned = streamingSegments.find((s) => s.segment_id === pinnedSegmentId);
+      if (pinned) {
+        return pinned;
+      }
+    }
+    return streamingSegments[streamingSegments.length - 1];
+  }, [streamingSegments, pinnedSegmentId]);
+
+  const activeSection = useMemo(() => {
+    if (!activeStreamingSegment) {
+      return null;
+    }
+    const sections = activeStreamingSegment.explanation?.sections;
+    if (!sections) {
+      return 'talk';
+    }
+    if (sections.questions) return 'questions';
+    if (verbosity !== 'concise' && sections.relation) return 'relation';
+    if (verbosity !== 'concise' && sections.logic) return 'logic';
+    return 'talk';
+  }, [activeStreamingSegment, verbosity]);
+
+  const activeContentRevision = useMemo(() => {
+    if (!activeStreamingSegment) {
+      return 'idle';
+    }
+    const sec = activeStreamingSegment.explanation?.sections;
+    const len =
+      (sec?.talk?.length ?? 0) +
+      (sec?.logic?.length ?? 0) +
+      (sec?.relation?.length ?? 0) +
+      (sec?.questions?.length ?? 0);
+    return `${activeStreamingSegment.segment_id}:${activeSection ?? 'talk'}:${len}`;
+  }, [activeStreamingSegment, activeSection]);
+
+  const getItemElement = useCallback(
+    (itemId: string) => cardRefs.current[itemId] ?? null,
+    [],
+  );
+  const getSectionElement = useCallback(
+    (itemId: string, section: string) => sectionRefs.current[`${itemId}:${section}`] ?? null,
+    [],
+  );
+
+  const { showResumeButton, onContainerScroll, resumeFollow } = useStreamingFollowScroll({
+    containerRef: internalScrollRef,
+    activeItemId: activeStreamingSegment?.segment_id ?? null,
+    activeSection,
+    isStreaming: activeStreamingSegment !== null,
+    contentRevision: activeContentRevision,
+    getItemElement,
+    getSectionElement,
+  });
 
   const toggleExpandRaw = (segmentId: string) => {
     setExpandedSegmentIds((prev) => ({
@@ -233,18 +311,21 @@ export function ExplainCardStream({
       ) : null}
 
       {/* Card Stream Body */}
-      <div
-        ref={(el) => {
-          if (scrollContainerRef) {
-            scrollContainerRef.current = el;
-          }
-        }}
-        data-testid="explain-card-list"
-        className={cn(
-          'flex-1 space-y-3.5 overflow-y-auto p-4',
-          isFullscreen && 'p-5',
-        )}
-      >
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={(el) => {
+            internalScrollRef.current = el;
+            if (scrollContainerRef) {
+              scrollContainerRef.current = el;
+            }
+          }}
+          onScroll={onContainerScroll}
+          data-testid="explain-card-list"
+          className={cn(
+            'flex-1 space-y-3.5 overflow-y-auto p-4',
+            isFullscreen && 'p-5',
+          )}
+        >
         {segments.length === 0 ? (
           <EmptyState
             compact
@@ -297,7 +378,18 @@ export function ExplainCardStream({
           return (
             <article
               key={segment.segment_id}
+              ref={(el) => {
+                cardRefs.current[segment.segment_id] = el;
+              }}
+              onClick={() => {
+                if (isStreaming) {
+                  setPinnedSegmentId(segment.segment_id);
+                }
+              }}
               data-testid={`segment-card-${segment.segment_id}`}
+              data-follow-target={
+                activeStreamingSegment?.segment_id === segment.segment_id ? 'true' : 'false'
+              }
               className="rounded-xl border border-hairline bg-surface p-4 shadow-soft transition-shadow hover:shadow-popover/50"
             >
               {/* Card Header */}
@@ -371,6 +463,9 @@ export function ExplainCardStream({
               <div className="mt-3 space-y-2.5">
                 {/* Block 1: 🗣 他在说什么 */}
                 <div
+                  ref={(el) => {
+                    sectionRefs.current[`${segment.segment_id}:talk`] = el;
+                  }}
                   data-testid={`segment-section-talk-${segment.segment_id}`}
                   className="rounded-lg bg-subtle/55 px-3 py-2.5"
                 >
@@ -397,6 +492,9 @@ export function ExplainCardStream({
                   <>
                     {/* Block 2: 🧩 业务逻辑 */}
                     <div
+                      ref={(el) => {
+                        sectionRefs.current[`${segment.segment_id}:logic`] = el;
+                      }}
                       data-testid={`segment-section-logic-${segment.segment_id}`}
                       className="rounded-lg bg-subtle/55 px-3 py-2.5"
                     >
@@ -420,6 +518,9 @@ export function ExplainCardStream({
 
                     {/* Block 3: 📚 和以往需求的关系 */}
                     <div
+                      ref={(el) => {
+                        sectionRefs.current[`${segment.segment_id}:relation`] = el;
+                      }}
                       data-testid={`segment-section-relation-${segment.segment_id}`}
                       className="rounded-lg bg-brand-soft/55 px-3 py-2.5"
                     >
@@ -489,6 +590,9 @@ export function ExplainCardStream({
 
                 {/* Block 4: ❓ 你可以问 */}
                 <div
+                  ref={(el) => {
+                    sectionRefs.current[`${segment.segment_id}:questions`] = el;
+                  }}
                   data-testid={`segment-section-questions-${segment.segment_id}`}
                   className="rounded-lg border-l-2 border-status-warning/60 bg-status-warning/5 px-3 py-2.5"
                 >
@@ -664,6 +768,20 @@ export function ExplainCardStream({
             </article>
           );
         })}
+        </div>
+
+        {/* Floating Resume-Follow Button when user scrolled up (M7-FE-002 AC-5) */}
+        {showResumeButton ? (
+          <button
+            type="button"
+            data-testid="explain-resume-follow-btn"
+            onClick={resumeFollow}
+            className="absolute bottom-3 right-4 z-20 inline-flex items-center gap-1.5 rounded-full border border-brand/30 bg-brand px-3 py-1.5 text-xs font-medium text-white shadow-popover transition-transform hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+          >
+            <ArrowDown className="h-3.5 w-3.5" />
+            <span>有新内容 · 回到最新</span>
+          </button>
+        ) : null}
       </div>
     </section>
   );

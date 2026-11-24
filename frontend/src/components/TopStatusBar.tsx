@@ -1,4 +1,4 @@
-import { Check, FlaskConical, Monitor, Moon, Search, Sun } from 'lucide-react';
+import { Check, FlaskConical, HelpCircle, Monitor, Moon, Search, Sun } from 'lucide-react';
 import { useConnectionStore } from '../stores/connectionStore';
 import { useMeetingStore } from '../stores/meetingStore';
 import { isAnyMockActive, useSettingsStore } from '../stores/settingsStore';
@@ -17,6 +17,7 @@ import {
 export interface TopStatusBarProps {
   activeTab?: NavTab;
   onOpenCommandPalette?: () => void;
+  onOpenHelpCenter?: () => void;
   onSelectTab?: (tab: NavTab) => void;
 }
 
@@ -56,6 +57,7 @@ const THEME_OPTIONS: ReadonlyArray<{
 export function TopStatusBar({
   activeTab = 'meeting',
   onOpenCommandPalette,
+  onOpenHelpCenter,
   onSelectTab,
 }: TopStatusBarProps) {
   const theme = useThemeStore((s) => s.theme);
@@ -121,6 +123,20 @@ export function TopStatusBar({
           >
             <FlaskConical className="h-3.5 w-3.5 text-status-warning" />
             <span>演示模式</span>
+          </button>
+        ) : null}
+
+        {onOpenHelpCenter ? (
+          <button
+            type="button"
+            data-testid="help-center-trigger"
+            aria-label="打开帮助中心与产品导览"
+            title="帮助中心与产品导览"
+            onClick={onOpenHelpCenter}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-surface px-2.5 text-xs font-medium text-ink-secondary shadow-soft transition-colors hover:bg-subtle hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
+          >
+            <HelpCircle className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">帮助</span>
           </button>
         ) : null}
 

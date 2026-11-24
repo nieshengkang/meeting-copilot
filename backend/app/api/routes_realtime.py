@@ -8,6 +8,8 @@ from app.api.schemas import (
     AudioDeviceResponse,
     AudioDevicesResponse,
     CurrentMeetingResponse,
+    MeetingKbScopeResponse,
+    MeetingKbScopeUpdateRequest,
     MeetingSummaryResponse,
     ReplayAcceptedResponse,
     SpeakerRenameRequest,
@@ -116,6 +118,20 @@ async def get_current_meeting(request: Request) -> CurrentMeetingResponse:
     meeting = service.get_current_meeting()
     return CurrentMeetingResponse(
         meeting=_to_meeting_response(meeting) if meeting is not None else None
+    )
+
+
+@router.put("/meetings/{meeting_id}/kb-scope", response_model=MeetingKbScopeResponse)
+async def update_meeting_kb_scope(
+    meeting_id: str,
+    payload: MeetingKbScopeUpdateRequest,
+    request: Request,
+) -> MeetingKbScopeResponse:
+    service = _get_realtime_service(request)
+    updated = service.update_meeting_kb_scope(meeting_id, payload.kb_ids)
+    return MeetingKbScopeResponse(
+        meeting_id=updated.id,
+        kb_ids=updated.kb_ids,
     )
 
 

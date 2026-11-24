@@ -162,6 +162,10 @@ def create_app(
         usage_recorder=v1enh_service.record_usage,
     )
 
+    def _lookup_kb_enabled(kb_id: str) -> bool | None:
+        kb = kb_repo.get_kb(kb_id)
+        return kb.enabled if kb is not None else None
+
     realtime_service = RealtimeService(
         meeting_repo=meeting_repo,
         settings_repo=settings_repo,
@@ -173,6 +177,7 @@ def create_app(
         on_utterance_final=explain_service.on_utterance_final,
         on_session_ending=explain_service.on_session_ending,
         hotwords_provider=v1enh_service.get_active_hotwords_for_asr,
+        kb_lookup_fn=_lookup_kb_enabled,
         usage_recorder=v1enh_service.record_usage,
     )
     realtime_holder.append(realtime_service)
