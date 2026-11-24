@@ -4,13 +4,13 @@
 
 - **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.1）`
 - **MODE**: `FULL`
-- **STATE_VERSION**: `22.0`
+- **STATE_VERSION**: `23.0`
 - **UPDATED_AT**: `2026-11-24`
-- **CURRENT_PHASE**: `V1_1_6_RELEASED`
-- **CURRENT_STATUS**: `V1_1_6_RELEASED_ON_MAIN_AND_GITHUB_RELEASE`
-- **VERIFIED_BASELINE**: `develop & main 已同步发布 v1.1.6（在 v1.1.5 基线上合入 PR #53/#54 Wave 7：会中知识库作用域、RAG 分区块流式跟随滚动、版本化 6 页产品导览与帮助中心）；全量自动化（192 BE + 157 FE + 23 E2E 0 skip + 5 Arch 0 violations + 7/7 CI 绿灯）+ 冻结后端真冒烟 + 人工 CTO 桌面端实测通过，已发布 v1.1.6 Windows NSIS 安装包至 GitHub Release`
-- **NEXT_PHASE**: `等待人工 CTO 规划下一波研发需求`
-- **CURRENT_AUTHORIZATION**: `2026-11-24 已获人工 CTO 授权发布 v1.1.6（合并 main + 构建 Windows 安装包 + GitHub Release）`
+- **CURRENT_PHASE**: `WAVE_8_VERIFIED_AWAITING_DESKTOP_CHECK_AND_MERGE`
+- **CURRENT_STATUS**: `WAVE_8_P0_ALL_5_ISSUES_IMPLEMENTED_AND_GATES_GREEN_ON_FEATURE_BRANCH`
+- **VERIFIED_BASELINE**: `develop & main 已同步发布 v1.1.6；专题分支 feat/wave-8-p0-ux-redesign 已完成 Wave 8 P0 全部 5 项（162 FE + 192 BE + 5 Arch 0 violations + Vite/Electron build 全绿），等待人工 CTO 桌面端实测与审批提 PR 合入 develop`
+- **NEXT_PHASE**: `人工 CTO 运行 start-desktop.bat 实测 Wave 8 P0 交互 → 确认后提交推送并提 PR 合入 develop`
+- **CURRENT_AUTHORIZATION**: `2026-11-24 已获人工 CTO 确认 Wave 8 P0 交互设计方案并授权进入代码落地；尚未授权合并 develop 或发布 main`
 
 ---
 
