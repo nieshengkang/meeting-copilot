@@ -1,0 +1,86 @@
+{
+  "tourVersion": "1.1.6",
+  "themeCoverage": "light-schematic-with-dark-container-support",
+  "themeCoverageNote": "首版采用高对比度离线矢量产品示意图（适配浅色/暗黑弹窗容器），后续可在 Windows 真机按固定演示数据集替换为双主题位图截图。",
+  "maxTotalBytes": 8388608,
+  "pages": [
+    {
+      "id": "welcome",
+      "pageNumber": 1,
+      "title": "欢迎使用 Meeting Copilot",
+      "description": "面向需求评审会的本地实时理解助手：边开会边听懂业务背景、比对历史 PRD 并生成可提问清单。",
+      "imageFile": "01-welcome.svg",
+      "alt": "Meeting Copilot 产品定位示意图：展示实时转写、知识库检索与结构化人话解释的本地闭环流程",
+      "callouts": [
+        { "number": 1, "xPct": 22, "yPct": 52, "label": "双路实时转写", "detail": "同时区分会议中“他人”与“我”的发言，默认不保存原始音频" },
+        { "number": 2, "xPct": 50, "yPct": 52, "label": "历史 PRD 对齐", "detail": "自动检索关联知识库片段，严格附带可点击出处" },
+        { "number": 3, "xPct": 78, "yPct": 52, "label": "本地安全优先", "detail": "密钥由系统加密存储，仅 127.0.0.1 本地通信" }
+      ]
+    },
+    {
+      "id": "workbench",
+      "pageNumber": 2,
+      "title": "实时会议三栏工作台",
+      "description": "左栏实时转写、中栏结构化人话解释、右栏追问对话与 PRD 原文，每块支持独立全屏与拖拽分栏。",
+      "imageFile": "02-workbench.svg",
+      "alt": "实时会议工作台三栏布局示意图：包含实时转写面板、人话解释卡片流、右侧追问与PRD原文及360度圆盘控制组",
+      "callouts": [
+        { "number": 1, "xPct": 18, "yPct": 44, "label": "实时转写区", "detail": "支持说话人改名、专业术语高亮与划词追问" },
+        { "number": 2, "xPct": 50, "yPct": 44, "label": "人话解释流", "detail": "按区块流式跟随滚动，上滑回看不抢夺视线" },
+        { "number": 3, "xPct": 82, "yPct": 74, "label": "360° 悬浮圆盘", "detail": "一键开始/暂停、开关麦、置顶悬浮窗与模拟回放" }
+      ]
+    },
+    {
+      "id": "knowledge-base",
+      "pageNumber": 3,
+      "title": "知识库导入、术语与作用域",
+      "description": "按项目维护多个知识库，导入 PRD 文档并抽取专业术语；会前与会中随时调整关联范围并立即对后续解释生效。",
+      "imageFile": "03-knowledge-base.svg",
+      "alt": "知识库管理与会中作用域切换示意图：展示多知识库列表、文档分块预览与会议顶部知识库多选浮层",
+      "callouts": [
+        { "number": 1, "xPct": 24, "yPct": 34, "label": "多项目知识库", "detail": "支持独立启停、重建索引与关键词+向量混合检索" },
+        { "number": 2, "xPct": 68, "yPct": 26, "label": "会中动态切库", "detail": "会议顶部随时增减知识库，自动记忆上次使用组合" },
+        { "number": 3, "xPct": 68, "yPct": 66, "label": "术语词典高亮", "detail": "命中专有名词自动高亮，悬停即可查看业务释义" }
+      ]
+    },
+    {
+      "id": "start-privacy",
+      "pageNumber": 4,
+      "title": "开始会议、模拟演示与隐私确认",
+      "description": "首次开始监听前会弹出明确隐私确认；无真实会议或未配云端 Key 时，可随时用模拟回放体验完整链路。",
+      "imageFile": "04-start-privacy.svg",
+      "alt": "开始会议与隐私确认弹窗示意图：展示音频采集确认说明、麦克风开关与模拟会议回放入口",
+      "callouts": [
+        { "number": 1, "xPct": 50, "yPct": 40, "label": "隐私合规确认", "detail": "开始监听前明确告知采集范围，默认不落盘原始录音" },
+        { "number": 2, "xPct": 26, "yPct": 74, "label": "演示模式标示", "detail": "使用本地模拟数据时顶部常驻琥珀色徽标透明提示" },
+        { "number": 3, "xPct": 74, "yPct": 74, "label": "模拟会议回放", "detail": "上传示例剧本或 WAV 即可零费用演练全流程" }
+      ]
+    },
+    {
+      "id": "explain-ask",
+      "pageNumber": 5,
+      "title": "人话解释、可信出处与会中追问",
+      "description": "每段解释固定拆分为四块，历史需求关系严格基于知识库出处；点击引用直达原文分块，划词或按 Ctrl+Shift+Q 随时追问。",
+      "imageFile": "05-explain-ask.svg",
+      "alt": "人话解释四块结构与出处联动示意图：展示他在说什么、业务逻辑、和以往需求的关系、你可以问及右侧PRD原文高亮",
+      "callouts": [
+        { "number": 1, "xPct": 32, "yPct": 36, "label": "四块结构化解读", "detail": "支持简洁/标准/详细三档切换，无命中明确提示未找到" },
+        { "number": 2, "xPct": 34, "yPct": 68, "label": "可点击出处胶囊", "detail": "点击「📎 文档 › 章节」自动打开右侧 PRD 并高亮分块" },
+        { "number": 3, "xPct": 76, "yPct": 56, "label": "上下文流式追问", "detail": "结合选中原句与当前知识库范围实时流式回答" }
+      ]
+    },
+    {
+      "id": "history-security",
+      "pageNumber": 6,
+      "title": "历史纪要、设置迁移与本地安全",
+      "description": "会后一键生成结构化纪要并导出 Markdown；系统设置支持跨电脑加密导出/导入，随时在帮助中心重看本导览。",
+      "imageFile": "06-history-security.svg",
+      "alt": "历史纪要导出与系统安全设置示意图：展示历史会议全文搜索、纪要导出及加密配置迁移入口",
+      "callouts": [
+        { "number": 1, "xPct": 26, "yPct": 44, "label": "历史全文搜索", "detail": "快速回溯历史转写、解释、追问与 7 段式会议纪要" },
+        { "number": 2, "xPct": 68, "yPct": 38, "label": "跨电脑配置迁移", "detail": "支持口令加密含密钥或脱敏导出，一键还原工作环境" },
+        { "number": 3, "xPct": 68, "yPct": 72, "label": "随时重看导览", "detail": "顶栏帮助中心随时重开操作手册、快捷键与常见问题" }
+      ]
+    }
+  ]
+}

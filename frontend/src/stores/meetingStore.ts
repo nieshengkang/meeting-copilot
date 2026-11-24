@@ -14,6 +14,8 @@ import {
   type ExplainVerbosity,
   type ExplanationFeedback,
   type KbDocumentPreviewResponse,
+  type KnowledgeBaseSummary,
+  type MeetingKbScopeResponse,
   type MeetingQaItem,
   type MeetingSegment,
   type MeetingSourceMode,
@@ -35,6 +37,98 @@ import {
   type WsTranscriptFinalPayload,
   type WsTranscriptPartialPayload,
 } from '../types/contract';
+
+export const LAST_KB_SCOPE_STORAGE_KEY = 'mc.meeting.lastKbScope';
+
+export function normalizeKbIds(kbIds: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of kbIds) {
+    const trimmed = String(raw).trim();
+    if (trimmed.length > 0 && !seen.has(trimmed)) {
+      seen.add(trimmed);
+      out.push(trimmed);
+    }
+  }
+  return out;
+}
+
+/**
+ * Reads `mc.meeting.lastKbScope` from localStorage.
+ * Returns `null` when never set (or corrupted), and `[]` when explicitly saved empty.
+ */
+export function readLastKbScope(): string[] | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return null;
+    }
+    const raw = window.localStorage.getItem(LAST_KB_SCOPE_STORAGE_KEY);
+    if (raw === null) {
+      return null;
+    }
+    const parsed: unknown = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return normalizeKbIds(parsed.filter((item): item is string => typeof item === 'string'));
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeLastKbScope(kbIds: readonly string[]): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return;
+    }
+    const canonical = normalizeKbIds(kbIds);
+    window.localStorage.setItem(LAST_KB_SCOPE_STORAGE_KEY, JSON.stringify(canonical));
+  } catch {
+    // Ignore storage quota/sandbox errors
+  }
+}
+
+export function resolveFallbackKbScope(
+  enabledKbs: readonly Pick<KnowledgeBaseSummary, 'id' | 'enabled'>[],
+): string[] {
+  const active = enabledKbs.filter((kb) => kb.enabled);
+  if (active.some((kb) => kb.id === 'default')) {
+    return ['default'];
+  }
+  if (active.length > 0) {
+    return [active[0].id];
+  }
+  return [];
+}
+
+export function resolveInitialKbScope(
+  enabledKbs: readonly Pick<KnowledgeBaseSummary, 'id' | 'enabled'>[],
+  savedScope: string[] | null,
+): { kbIds: string[]; notice: string | null } {
+  const active = enabledKbs.filter((kb) => kb.enabled);
+  if (savedScope === null) {
+    return { kbIds: resolveFallbackKbScope(active), notice: null };
+  }
+  if (savedScope.length === 0) {
+    // Explicitly saved empty means "search all enabled KBs" — do NOT force default
+    return { kbIds: [], notice: null };
+  }
+  const activeIds = new Set(active.map((kb) => kb.id));
+  const valid = normalizeKbIds(savedScope).filter((id) => activeIds.has(id));
+  if (valid.length > 0) {
+    return {
+      kbIds: valid,
+      notice:
+        valid.length < savedScope.length
+          ? '已自动移除上次使用中已停用或删除的知识库'
+          : null,
+    };
+  }
+  return {
+    kbIds: resolveFallbackKbScope(active),
+    notice: '上次使用的知识库已停用或删除，已自动回退默认知识库',
+  };
+}
 
 export type SendControlFn = (
   action: ControlAction,
@@ -313,12 +407,28 @@ export interface MeetingStoreState {
   replayNotice: string | null;
   replayError: string | null;
 
+  // M7-FE-001 KB scope persistence & mid-meeting sync state
+  kbScopeInitialized: boolean;
+  kbScopeSyncedIds: string[];
+  kbScopeSyncSeq: number;
+  kbScopeSyncing: boolean;
+  kbScopeNotice: string | null;
+  pendingStartKbIds: string[] | null;
+
   lastError: string | null;
 
   reset: () => void;
   setMeetingTitle: (title: string) => void;
   setSelectedKbIds: (kbIds: string[]) => void;
   toggleSelectedKbId: (kbId: string) => void;
+  initKbScopeFromAvailable: (
+    enabledKbs: readonly Pick<KnowledgeBaseSummary, 'id' | 'enabled'>[],
+  ) => void;
+  syncMeetingKbScope: (
+    apiClient: LocalCoreApiClient,
+    kbIds: string[],
+  ) => Promise<MeetingKbScopeResponse | null>;
+  clearKbScopeNotice: () => void;
   setMicEnabledLocal: (enabled: boolean) => void;
   setRightDrawerTab: (tab: 'ask' | 'preview') => void;
   setAskDraftQuestion: (question: string) => void;
@@ -434,6 +544,12 @@ const INITIAL_STATE = {
   replaying: false,
   replayNotice: null as string | null,
   replayError: null as string | null,
+  kbScopeInitialized: false,
+  kbScopeSyncedIds: [] as string[],
+  kbScopeSyncSeq: 0,
+  kbScopeSyncing: false,
+  kbScopeNotice: null as string | null,
+  pendingStartKbIds: null as string[] | null,
   lastError: null as string | null,
 };
 
@@ -484,7 +600,8 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
 
   setSelectedKbIds: (kbIds) =>
     set({
-      selectedKbIds: Array.from(new Set(kbIds.filter((id) => id.trim().length > 0))),
+      selectedKbIds: normalizeKbIds(kbIds),
+      kbScopeInitialized: true,
     }),
 
   toggleSelectedKbId: (kbId) =>
@@ -494,8 +611,73 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
         selectedKbIds: exists
           ? state.selectedKbIds.filter((id) => id !== kbId)
           : [...state.selectedKbIds, kbId],
+        kbScopeInitialized: true,
       };
     }),
+
+  initKbScopeFromAvailable: (enabledKbs) =>
+    set((state) => {
+      // Never overwrite an active/hydrated meeting's authoritative scope
+      if (state.kbScopeInitialized || state.meetingId !== null || state.meetingState !== 'idle') {
+        return state;
+      }
+      const { kbIds, notice } = resolveInitialKbScope(enabledKbs, readLastKbScope());
+      return {
+        selectedKbIds: kbIds,
+        kbScopeSyncedIds: kbIds,
+        kbScopeInitialized: true,
+        kbScopeNotice: notice,
+      };
+    }),
+
+  syncMeetingKbScope: async (apiClient, kbIds) => {
+    const current = get();
+    const targetMeetingId = current.meetingId;
+    const normalized = normalizeKbIds(kbIds);
+    const seq = current.kbScopeSyncSeq + 1;
+
+    set({
+      selectedKbIds: normalized,
+      kbScopeInitialized: true,
+      kbScopeSyncSeq: seq,
+      kbScopeSyncing: Boolean(targetMeetingId),
+    });
+
+    if (!targetMeetingId || typeof apiClient.updateMeetingKbScope !== 'function') {
+      return null;
+    }
+
+    try {
+      const res = await apiClient.updateMeetingKbScope(targetMeetingId, normalized);
+      // Only apply if no newer toggle/request superseded this one
+      if (get().kbScopeSyncSeq !== seq) {
+        return res;
+      }
+      const canonical = normalizeKbIds(res.kb_ids);
+      writeLastKbScope(canonical);
+      set({
+        selectedKbIds: canonical,
+        kbScopeSyncedIds: canonical,
+        kbScopeSyncing: false,
+        kbScopeNotice: null,
+      });
+      return res;
+    } catch (err) {
+      // Stale failure must not roll back a newer request
+      if (get().kbScopeSyncSeq !== seq) {
+        return null;
+      }
+      const rollbackIds = get().kbScopeSyncedIds;
+      set({
+        selectedKbIds: rollbackIds,
+        kbScopeSyncing: false,
+        lastError: formatError(err),
+      });
+      throw err;
+    }
+  },
+
+  clearKbScopeNotice: () => set({ kbScopeNotice: null }),
 
   setMicEnabledLocal: (enabled) => set({ micEnabled: enabled }),
 
@@ -579,10 +761,26 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
           ? payload.meeting_title
           : state.meetingTitle;
 
+      const startedSuccessfully =
+        payload.state === 'listening' &&
+        Boolean(incomingMeetingId) &&
+        state.pendingStartKbIds !== null;
+      if (startedSuccessfully && state.pendingStartKbIds !== null) {
+        writeLastKbScope(state.pendingStartKbIds);
+      }
+
       return {
         meetingId: incomingMeetingId,
         meetingTitle: nextTitle,
         meetingState: payload.state,
+        ...(startedSuccessfully && state.pendingStartKbIds !== null
+          ? {
+              kbScopeSyncedIds: state.pendingStartKbIds,
+              pendingStartKbIds: null,
+            }
+          : payload.state === 'idle' && state.meetingState !== 'idle'
+            ? { pendingStartKbIds: null }
+            : {}),
         elapsedMs:
           typeof payload.elapsed_ms === 'number'
             ? Math.max(0, payload.elapsed_ms)
@@ -1051,18 +1249,24 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
         ]);
         const normalizedMode = normalizeSourceMode(meeting?.source_mode);
 
-        const nextSelectedKbIds =
-          state.selectedKbIds.length === 0 &&
-          Array.isArray(meeting?.kb_ids) &&
-          meeting.kb_ids.length > 0
-            ? meeting.kb_ids
-            : state.selectedKbIds;
+        // M7-FE-001 AC-3: Existing meeting's persisted kb_ids is ALWAYS authoritative (including [])
+        const hasAuthoritativeKbIds = meeting !== null && meeting !== undefined;
+        const authoritativeKbIds = Array.isArray(meeting?.kb_ids)
+          ? normalizeKbIds(meeting.kb_ids)
+          : [];
+        const nextSelectedKbIds = hasAuthoritativeKbIds
+          ? authoritativeKbIds
+          : state.selectedKbIds;
 
         return {
           meetingId: resolvedId,
           hydratedMeetingId: resolvedId,
           meetingTitle: meeting?.title || state.meetingTitle,
           selectedKbIds: nextSelectedKbIds,
+          kbScopeSyncedIds: hasAuthoritativeKbIds
+            ? authoritativeKbIds
+            : state.kbScopeSyncedIds,
+          kbScopeInitialized: hasAuthoritativeKbIds ? true : state.kbScopeInitialized,
           meetingState: state.meetingState === 'idle' ? mappedState : state.meetingState,
           sourceMode: normalizedMode ?? state.sourceMode,
           isMock:
@@ -1449,7 +1653,8 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
     }
 
     const startPayload = buildStartOptions(state, options);
-    set({ lastError: null });
+    const actualKbIds = normalizeKbIds(startPayload.kb_ids ?? []);
+    set({ lastError: null, pendingStartKbIds: actualKbIds });
     sendControl('start', startPayload);
     return true;
   },
@@ -1457,10 +1662,12 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
   confirmPrivacyConsent: (sendControl) => {
     const state = get();
     const startPayload = buildStartOptions(state, state.pendingStartOptions);
+    const actualKbIds = normalizeKbIds(startPayload.kb_ids ?? []);
     set({
       privacyConsentAccepted: true,
       privacyModalOpen: false,
       pendingStartOptions: null,
+      pendingStartKbIds: actualKbIds,
       lastError: null,
     });
     sendControl('start', startPayload);
@@ -1470,6 +1677,7 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
     set({
       privacyModalOpen: false,
       pendingStartOptions: null,
+      pendingStartKbIds: null,
     });
   },
 

@@ -207,6 +207,7 @@ export interface SplashStatePayload {
 export interface CopilotBridgeApi {
   getBackendConnection(): Promise<BackendConnectionInfo>;
   getAppStatus(): Promise<AppStatusSnapshot>;
+  getAppVersion?: () => Promise<string>;
   getSecretStatus(): Promise<SecretStatus>;
   saveSecrets(patch: SecretUpdatePayload): Promise<SecretSyncResult>;
   clearSecret(target: SecretClearTarget): Promise<SecretSyncResult>;
@@ -230,6 +231,7 @@ export const SPLASH_STATE_CHANNEL = 'copilot:splash-state' as const;
 export const IPC_CHANNELS = {
   GET_BACKEND_CONNECTION: 'copilot:get-backend-connection',
   GET_APP_STATUS: 'copilot:get-app-status',
+  GET_APP_VERSION: 'copilot:get-app-version',
   GET_SECRET_STATUS: 'copilot:get-secret-status',
   SAVE_SECRETS: 'copilot:save-secrets',
   CLEAR_SECRET: 'copilot:clear-secret',

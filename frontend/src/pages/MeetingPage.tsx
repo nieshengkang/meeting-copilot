@@ -158,6 +158,11 @@ export function MeetingPage({ onNavigateToHistory }: MeetingPageProps = {}) {
     setMeetingTitle,
     setSelectedKbIds,
     toggleSelectedKbId,
+    initKbScopeFromAvailable,
+    syncMeetingKbScope,
+    clearKbScopeNotice,
+    kbScopeInitialized,
+    kbScopeNotice,
     setRightDrawerTab,
     setAskDraftQuestion,
     setAskContext,
@@ -223,6 +228,11 @@ export function MeetingPage({ onNavigateToHistory }: MeetingPageProps = {}) {
   const latestRightDrawerTabRef = useRef<'ask' | 'preview'>(rightDrawerTab);
   latestRightDrawerTabRef.current = rightDrawerTab;
   const lastToastedReplayRef = useRef<string | null>(null);
+  const kbScopeDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const enabledKbs = kbs.filter((kb) => kb.enabled);
+  const hasLoadedKbs = kbs.length > 0;
+  const noEnabledKbsWarning = hasLoadedKbs && enabledKbs.length === 0;
 
   const isConnected = wsState === 'connected';
   const stateMeta = MEETING_STATE_META[meetingState] ?? MEETING_STATE_META.idle;
@@ -259,6 +269,78 @@ export function MeetingPage({ onNavigateToHistory }: MeetingPageProps = {}) {
       void loadKnowledgeBases(apiClient).catch(() => undefined);
     }
   }, [apiClient, kbs.length, loadKnowledgeBases]);
+
+  // M7-FE-001 AC-1/AC-2: Initialize new meeting KB scope from lastKbScope -> default -> first enabled -> []
+  useEffect(() => {
+    if (!hasLoadedKbs || kbScopeInitialized || meetingId !== null || meetingState !== 'idle') {
+      return;
+    }
+    initKbScopeFromAvailable(kbs);
+  }, [hasLoadedKbs, kbScopeInitialized, meetingId, meetingState, kbs, initKbScopeFromAvailable]);
+
+  // Surface fallback/filter notice once via Toast
+  useEffect(() => {
+    if (kbScopeNotice) {
+      toast.info(kbScopeNotice);
+      clearKbScopeNotice();
+    }
+  }, [kbScopeNotice, clearKbScopeNotice]);
+
+  // Clean up debounce timer on unmount
+  useEffect(() => {
+    return () => {
+      if (kbScopeDebounceTimerRef.current !== null) {
+        clearTimeout(kbScopeDebounceTimerRef.current);
+      }
+    };
+  }, []);
+
+  const scheduleMidMeetingKbScopeSync = useCallback(
+    (nextIds: string[]) => {
+      if (!meetingId || !apiClient || typeof apiClient.updateMeetingKbScope !== 'function') {
+        return;
+      }
+      if (kbScopeDebounceTimerRef.current !== null) {
+        clearTimeout(kbScopeDebounceTimerRef.current);
+      }
+      kbScopeDebounceTimerRef.current = setTimeout(() => {
+        kbScopeDebounceTimerRef.current = null;
+        void syncMeetingKbScope(apiClient, nextIds)
+          .then((res) => {
+            if (res) {
+              toast.success(
+                res.kb_ids.length > 0
+                  ? `知识库范围已更新（${res.kb_ids.length} 个），将用于后续解释与追问`
+                  : '知识库范围已更新为「全部启用知识库」，将用于后续解释与追问',
+              );
+            }
+          })
+          .catch((err) => {
+            toast.error(
+              `更新会议知识库范围失败，已回滚：${err instanceof Error ? err.message : String(err)}`,
+            );
+          });
+      }, 300);
+    },
+    [meetingId, apiClient, syncMeetingKbScope],
+  );
+
+  const handleToggleKbOption = useCallback(
+    (kbId: string) => {
+      const exists = selectedKbIds.includes(kbId);
+      const nextIds = exists
+        ? selectedKbIds.filter((id) => id !== kbId)
+        : [...selectedKbIds, kbId];
+      toggleSelectedKbId(kbId);
+      scheduleMidMeetingKbScopeSync(nextIds);
+    },
+    [selectedKbIds, toggleSelectedKbId, scheduleMidMeetingKbScopeSync],
+  );
+
+  const handleClearKbSelection = useCallback(() => {
+    setSelectedKbIds([]);
+    scheduleMidMeetingKbScopeSync([]);
+  }, [setSelectedKbIds, scheduleMidMeetingKbScopeSync]);
 
   // Load active glossary terms for in-meeting real-time term highlighting
   useEffect(() => {
@@ -640,7 +722,6 @@ export function MeetingPage({ onNavigateToHistory }: MeetingPageProps = {}) {
     }
   };
 
-  const enabledKbs = kbs.filter((kb) => kb.enabled !== false);
   const kbDisplayCount =
     selectedKbIds.length > 0 ? selectedKbIds.length : enabledKbs.length;
 
@@ -954,18 +1035,21 @@ export function MeetingPage({ onNavigateToHistory }: MeetingPageProps = {}) {
                     <button
                       type="button"
                       data-testid="meeting-kb-clear-btn"
-                      onClick={() => setSelectedKbIds([])}
+                      onClick={handleClearKbSelection}
                       className="shrink-0 rounded-md px-2 py-0.5 text-[11px] font-medium text-brand hover:bg-brand-soft dark:text-brand-hover"
                     >
-                      恢复默认
+                      全部启用
                     </button>
                   ) : null}
                 </div>
 
                 <div className="mt-2 max-h-56 space-y-1 overflow-y-auto">
                   {enabledKbs.length === 0 ? (
-                    <div className="py-4 text-center text-xs text-ink-muted">
-                      暂无已启用的知识库（默认使用全部启用库）
+                    <div
+                      data-testid="meeting-kb-empty-warning"
+                      className="rounded-lg border border-status-warning/30 bg-status-warning/10 p-3 text-center text-xs text-amber-800 dark:text-amber-200"
+                    >
+                      当前没有启用中的知识库，解释将显示知识库中未找到相关内容
                     </div>
                   ) : (
                     enabledKbs.map((kb) => {
@@ -976,7 +1060,7 @@ export function MeetingPage({ onNavigateToHistory }: MeetingPageProps = {}) {
                           type="button"
                           data-testid={`meeting-kb-option-${kb.id}`}
                           aria-pressed={selected}
-                          onClick={() => toggleSelectedKbId(kb.id)}
+                          onClick={() => handleToggleKbOption(kb.id)}
                           className={cn(
                             'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors',
                             selected
@@ -1026,6 +1110,18 @@ export function MeetingPage({ onNavigateToHistory }: MeetingPageProps = {}) {
             ) : null}
           </div>
         </header>
+
+        {/* Non-blocking warning when all knowledge bases are disabled (M7-FE-001 AC-7) */}
+        {noEnabledKbsWarning ? (
+          <div
+            data-testid="no-enabled-kb-banner"
+            role="status"
+            className="flex shrink-0 items-center gap-2.5 rounded-xl border border-status-warning/35 bg-status-warning/10 px-4 py-2 text-xs font-medium text-amber-900 dark:text-amber-200"
+          >
+            <AlertTriangle className="h-4 w-4 shrink-0 text-status-warning" />
+            <span>当前没有启用中的知识库，解释将显示知识库中未找到相关内容</span>
+          </div>
+        ) : null}
 
         {/* 60-Second Silence Warning Banner (PRD §5.1) */}
         {silenceWarning ? (

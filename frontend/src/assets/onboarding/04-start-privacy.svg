@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 420" width="800" height="420" role="img" aria-label="开始会议与隐私确认">
+  <rect width="800" height="420" rx="16" fill="#F5F6F8"/>
+  <rect x="170" y="40" width="460" height="220" rx="16" fill="#FFFFFF" stroke="#3370FF" stroke-width="2"/>
+  <text x="200" y="80" font-family="sans-serif" font-size="16" font-weight="700" fill="#1F2329">开始监听前 · 隐私与合规确认</text>
+  <text x="200" y="114" font-family="sans-serif" font-size="12" fill="#646A73">• 仅采集本机扬声器（他人）与麦克风（我）实时音频流</text>
+  <text x="200" y="140" font-family="sans-serif" font-size="12" fill="#646A73">• 默认不保存任何原始录音文件，转写与纪要仅存于本机</text>
+  <text x="200" y="166" font-family="sans-serif" font-size="12" fill="#646A73">• 请确保符合公司会议合规规范后再开始</text>
+  <rect x="440" y="200" width="160" height="36" rx="8" fill="#3370FF"/>
+  <text x="520" y="223" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="600" fill="#FFFFFF">确认并开始监听</text>
+  <rect x="64" y="290" width="310" height="92" rx="12" fill="#FFF7EB" stroke="#F59E0B"/>
+  <text x="84" y="320" font-family="sans-serif" font-size="13" font-weight="700" fill="#B45309">演示模式透明披露</text>
+  <text x="84" y="346" font-family="sans-serif" font-size="12" fill="#92400E">未配云端 Key 时自动标注“演示模式”，绝不伪装真实云端</text>
+  <rect x="426" y="290" width="310" height="92" rx="12" fill="#FFFFFF" stroke="#DFE3EA"/>
+  <text x="446" y="320" font-family="sans-serif" font-size="13" font-weight="700" fill="#1F2329">音频 / 剧本模拟会议</text>
+  <text x="446" y="346" font-family="sans-serif" font-size="12" fill="#646A73">随时导入本地 WAV 或 JSON 剧本，零费用演练全链路</text>
+</svg>

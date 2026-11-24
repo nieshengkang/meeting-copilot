@@ -515,6 +515,11 @@ export interface CurrentMeetingResponse {
   meeting: MeetingSummary | null;
 }
 
+export interface MeetingKbScopeResponse {
+  meeting_id: string;
+  kb_ids: string[];
+}
+
 export interface MeetingUtterance {
   utterance_id: string;
   meeting_id: string;

@@ -27,6 +27,7 @@ import type {
 const IPC_CHANNELS: typeof IpcChannelsType = {
   GET_BACKEND_CONNECTION: 'copilot:get-backend-connection',
   GET_APP_STATUS: 'copilot:get-app-status',
+  GET_APP_VERSION: 'copilot:get-app-version',
   GET_SECRET_STATUS: 'copilot:get-secret-status',
   SAVE_SECRETS: 'copilot:save-secrets',
   CLEAR_SECRET: 'copilot:clear-secret',
@@ -47,6 +48,9 @@ const copilotBridge: CopilotBridgeApi = {
 
   getAppStatus: () =>
     ipcRenderer.invoke(IPC_CHANNELS.GET_APP_STATUS) as Promise<AppStatusSnapshot>,
+
+  getAppVersion: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.GET_APP_VERSION) as Promise<string>,
 
   getSecretStatus: () =>
     ipcRenderer.invoke(IPC_CHANNELS.GET_SECRET_STATUS) as Promise<SecretStatus>,

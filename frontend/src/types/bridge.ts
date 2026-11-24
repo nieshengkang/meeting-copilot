@@ -166,6 +166,7 @@ export interface SettingsImportApplyResult {
 export interface CopilotBridgeApi {
   getBackendConnection(): Promise<BackendConnectionInfo>;
   getAppStatus(): Promise<AppStatusSnapshot>;
+  getAppVersion?: () => Promise<string>;
   getSecretStatus(): Promise<SecretStatus>;
   saveSecrets(patch: SecretUpdatePayload): Promise<SecretSyncResult>;
   clearSecret(target: SecretClearTarget): Promise<SecretSyncResult>;

@@ -32,6 +32,7 @@ import type {
   KbTermListResponse,
   KnowledgeBaseListResponse,
   KnowledgeBaseSummary,
+  MeetingKbScopeResponse,
   MeetingListResponse,
   MeetingQaItem,
   MeetingQasResponse,
@@ -360,6 +361,20 @@ export class LocalCoreApiClient {
       method: 'GET',
       requiresAuth: true,
     });
+  }
+
+  async updateMeetingKbScope(
+    meetingId: string,
+    kbIds: string[],
+  ): Promise<MeetingKbScopeResponse> {
+    return this.request<MeetingKbScopeResponse>(
+      `/api/v1/meetings/${encodeURIComponent(meetingId)}/kb-scope`,
+      {
+        method: 'PUT',
+        requiresAuth: true,
+        body: { kb_ids: kbIds },
+      },
+    );
   }
 
   async getMeetingUtterances(meetingId: string): Promise<MeetingUtterance[]> {
