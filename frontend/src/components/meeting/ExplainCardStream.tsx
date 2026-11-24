@@ -10,6 +10,7 @@ import {
   Maximize2,
   MessageSquarePlus,
   Minimize2,
+  Pin,
   RefreshCw,
   ShieldAlert,
   Sparkles,
@@ -54,6 +55,8 @@ export interface ExplainCardStreamProps {
   feedbackSubmittingIds: Record<string, boolean>;
   canTriggerExplain: boolean;
   activeTerms?: readonly KbTermItem[];
+  bookmarkedSegmentIds?: Record<string, boolean>;
+  onToggleBookmark?: (segmentId: string) => void;
   onChangeVerbosity: (verbosity: ExplainVerbosity) => void;
   onExplainNow: () => void;
   onRegenerate: (segmentId: string) => void;
@@ -82,6 +85,8 @@ export function ExplainCardStream({
   feedbackSubmittingIds,
   canTriggerExplain,
   activeTerms = [],
+  bookmarkedSegmentIds = {},
+  onToggleBookmark,
   onChangeVerbosity,
   onExplainNow,
   onRegenerate,
@@ -455,6 +460,32 @@ export function ExplainCardStream({
                       <Loader2 className="h-3 w-3 animate-spin" />
                       <span>生成中…</span>
                     </Badge>
+                  ) : null}
+
+                  {onToggleBookmark ? (
+                    <button
+                      type="button"
+                      data-testid={`bookmark-segment-${segment.segment_id}`}
+                      aria-pressed={Boolean(bookmarkedSegmentIds[segment.segment_id])}
+                      title={
+                        bookmarkedSegmentIds[segment.segment_id]
+                          ? '取消标疑/重点标记'
+                          : '标记为没听懂/重点 (Alt+Shift+B)'
+                      }
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleBookmark(segment.segment_id);
+                      }}
+                      className={cn(
+                        'inline-flex h-6 items-center gap-1 rounded-md border px-1.5 text-[11px] font-medium transition-colors',
+                        bookmarkedSegmentIds[segment.segment_id]
+                          ? 'border-status-warning/50 bg-status-warning/15 text-amber-800 dark:text-amber-200'
+                          : 'border-hairline bg-surface text-ink-muted hover:bg-subtle hover:text-ink-primary',
+                      )}
+                    >
+                      <Pin className="h-3 w-3" />
+                      {bookmarkedSegmentIds[segment.segment_id] ? <span>已标疑</span> : null}
+                    </button>
                   ) : null}
                 </div>
               </div>

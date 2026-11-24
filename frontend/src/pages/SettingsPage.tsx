@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { MockModeBadge } from '../components/MockModeBadge';
+import { GlobalShortcutsCard } from '../components/settings/GlobalShortcutsCard';
 import {
   ExportSettingsModal,
   ImportSettingsModal,
@@ -2508,6 +2509,8 @@ export function SettingsPage() {
                 />
               </div>
             </section>
+
+            <GlobalShortcutsCard />
 
             <section className="rounded-xl border border-hairline bg-surface p-5 shadow-soft">
               <div className="flex items-center gap-2">

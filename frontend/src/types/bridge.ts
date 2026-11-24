@@ -60,12 +60,56 @@ export interface FloatingWindowState {
   open: boolean;
   opacity: number;
   alwaysOnTop: boolean;
+  contentProtection?: boolean;
+  collapsed?: boolean;
 }
 
 export interface FloatingWindowOptionsPatch {
   open?: boolean;
   opacity?: number;
   alwaysOnTop?: boolean;
+  contentProtection?: boolean;
+  collapsed?: boolean;
+  focusMain?: boolean;
+}
+
+export type GlobalShortcutId =
+  | 'toggle_floating'
+  | 'toggle_recording'
+  | 'explain_now'
+  | 'focus_ask'
+  | 'bookmark_latest'
+  | 'boss_hide';
+
+export interface GlobalShortcutStatus {
+  id: GlobalShortcutId;
+  label: string;
+  accelerator: string;
+  registered: boolean;
+  conflict: boolean;
+}
+
+export type GlobalActionName =
+  | 'toggle-recording'
+  | 'explain-now'
+  | 'focus-ask'
+  | 'bookmark-latest'
+  | 'stop-meeting';
+
+export interface MeetingTrayStatePayload {
+  state: 'idle' | 'listening' | 'paused';
+  elapsedLabel: string;
+  hasError?: boolean;
+}
+
+export interface DesktopNotificationPayload {
+  title: string;
+  body: string;
+}
+
+export interface OpenMainCitationPayload {
+  doc_id: string;
+  chunk_id: string;
 }
 
 export type PortableThemeMode = 'light' | 'dark' | 'system';
@@ -183,6 +227,18 @@ export interface CopilotBridgeApi {
   applySettingsImportBundle?: (
     req: SettingsImportApplyRequest,
   ) => Promise<SettingsImportApplyResult>;
+  updateMeetingTrayState?: (payload: MeetingTrayStatePayload) => Promise<void>;
+  showNotification?: (payload: DesktopNotificationPayload) => Promise<void>;
+  openMainCitation?: (payload: OpenMainCitationPayload) => Promise<void>;
+  getGlobalShortcuts?: () => Promise<GlobalShortcutStatus[]>;
+  setGlobalShortcuts?: (
+    patch: Partial<Record<GlobalShortcutId, string>>,
+  ) => Promise<GlobalShortcutStatus[]>;
+  resetGlobalShortcuts?: () => Promise<GlobalShortcutStatus[]>;
+  onGlobalAction?: (callback: (action: GlobalActionName) => void) => () => void;
+  onOpenCitationEvent?: (
+    callback: (payload: OpenMainCitationPayload) => void,
+  ) => () => void;
 }
 
 declare global {

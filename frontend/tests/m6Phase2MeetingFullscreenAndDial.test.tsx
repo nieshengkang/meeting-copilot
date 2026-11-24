@@ -5,7 +5,6 @@ import {
   DIAL_DESKTOP_RADIUS,
   DIAL_EDGE_MARGIN,
   DIAL_MOBILE_RADIUS,
-  DIAL_STORAGE_KEY,
   RADIAL_DIAL_ITEMS,
   computeDialItemPosition,
   computeDockedCenter,
@@ -269,92 +268,17 @@ describe('M6-UI-002 Phase 2 — Slim Top Bar, 3-Module Independent Fullscreen & 
   });
 
   // =========================================================================
-  // 3. AC-3 Radial Dial Interactions, ARIA, Disabled Stop, Keyboard & Drag Snap
+  // 3. Wave 8 P0: 360° Dial Replaced by Fixed Top Meeting Control Bar
   // =========================================================================
-  it('supports radial dial expand/collapse via trigger/backdrop/Esc, keeps stop disabled at 288° in idle, keyboard arrow cycling, and edge-snap persistence', () => {
+  it('renders fixed top-bar controls directly without 360° floating dial (Wave 8 P0)', () => {
     render(<MeetingPage />);
 
-    const trigger = screen.getByTestId('meeting-action-dial-trigger');
-    expect(trigger).toHaveAttribute('aria-expanded', 'false');
-    expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
-    expect(trigger).toHaveAttribute('aria-label', '会议快捷操作圆盘');
-    expect(screen.queryByTestId('meeting-action-dial-backdrop')).not.toBeInTheDocument();
-
-    // Expand dial
-    fireEvent.click(trigger);
-    expect(trigger).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByTestId('meeting-action-dial-backdrop')).toBeInTheDocument();
-
-    // Exactly 5 menuitems with angles 0, 72, 144, 216, 288
-    const menuItems = screen.getAllByRole('menuitem');
-    expect(menuItems).toHaveLength(5);
-    expect(menuItems.map((el) => el.getAttribute('data-angle'))).toEqual([
-      '0',
-      '72',
-      '144',
-      '216',
-      '288',
-    ]);
-
-    // In idle state, stop button stays at 288° and is disabled
-    const stopBtn = screen.getByTestId('stop-listening-btn');
-    expect(stopBtn).toHaveAttribute('data-angle', '288');
-    expect(stopBtn).toBeDisabled();
-
-    // Keyboard navigation: ArrowDown focuses first enabled item (0°), ArrowRight moves to 72° (mic), ArrowLeft wraps back
-    const dial = screen.getByTestId('meeting-action-dial');
-    fireEvent.keyDown(dial, { key: 'ArrowDown' });
-    expect(document.activeElement).toBe(screen.getByTestId('start-listening-btn'));
-
-    fireEvent.keyDown(dial, { key: 'ArrowRight' });
-    expect(document.activeElement).toBe(screen.getByTestId('toggle-mic-btn'));
-
-    fireEvent.keyDown(dial, { key: 'ArrowLeft' });
-    expect(document.activeElement).toBe(screen.getByTestId('start-listening-btn'));
-
-    // Esc closes dial and returns focus to trigger
-    fireEvent.keyDown(dial, { key: 'Escape' });
-    expect(trigger).toHaveAttribute('aria-expanded', 'false');
-    expect(document.activeElement).toBe(trigger);
-
-    // Clicking transparent backdrop closes dial
-    fireEvent.click(trigger);
-    expect(trigger).toHaveAttribute('aria-expanded', 'true');
-    fireEvent.click(screen.getByTestId('meeting-action-dial-backdrop'));
-    expect(trigger).toHaveAttribute('aria-expanded', 'false');
-
-    // Drag >= 6px to left edge -> snaps to 'left' and persists ONLY non-sensitive mc.ui.dialPosition
-    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1200 });
-    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 });
-    fireEvent(window, new Event('resize'));
-
-    const dispatchPointer = (
-      type: 'pointerdown' | 'pointermove' | 'pointerup',
-      coords: { clientX: number; clientY: number; pointerId?: number; button?: number },
-    ) => {
-      const evt = new MouseEvent(type, {
-        bubbles: true,
-        cancelable: true,
-        clientX: coords.clientX,
-        clientY: coords.clientY,
-        button: coords.button ?? 0,
-      });
-      Object.defineProperty(evt, 'pointerId', { value: coords.pointerId ?? 1 });
-      Object.defineProperty(evt, 'pointerType', { value: 'mouse' });
-      fireEvent(trigger, evt);
-    };
-
-    dispatchPointer('pointerdown', { pointerId: 1, button: 0, clientX: 1150, clientY: 600 });
-    dispatchPointer('pointermove', { pointerId: 1, clientX: 120, clientY: 320 });
-    dispatchPointer('pointerup', { pointerId: 1, clientX: 120, clientY: 320 });
-
-    expect(dial).toHaveAttribute('data-dock-side', 'left');
-    const savedRaw = localStorage.getItem(DIAL_STORAGE_KEY);
-    expect(savedRaw).toBeTruthy();
-    const saved = JSON.parse(savedRaw!);
-    expect(saved.side).toBe('left');
-    expect(typeof saved.yRatio).toBe('number');
-    expect(Object.keys(saved).sort()).toEqual(['side', 'yRatio']);
+    expect(screen.queryByTestId('meeting-action-dial')).not.toBeInTheDocument();
+    expect(screen.getByTestId('meeting-top-bar')).toBeInTheDocument();
+    expect(screen.getByTestId('meeting-start-btn')).toHaveTextContent('开始实时记录');
+    expect(screen.getByTestId('meeting-start-more-btn')).toBeInTheDocument();
+    expect(screen.getByTestId('meeting-mic-toggle-btn')).toBeInTheDocument();
+    expect(screen.getByTestId('meeting-floating-btn')).toBeInTheDocument();
   });
 
   // =========================================================================
@@ -408,11 +332,7 @@ describe('M6-UI-002 Phase 2 — Slim Top Bar, 3-Module Independent Fullscreen & 
       value: 240,
     });
 
-    // Open dial first, then enter 'transcript' fullscreen -> dial auto-collapses & docks at fullscreen z-index
-    const dialTrigger = screen.getByTestId('meeting-action-dial-trigger');
-    fireEvent.click(dialTrigger);
-    expect(dialTrigger).toHaveAttribute('aria-expanded', 'true');
-
+    // Enter 'transcript' fullscreen cleanly
     fireEvent.click(screen.getByTestId('fullscreen-btn-transcript'));
     expect(screen.getByTestId('fullscreen-container-transcript')).toHaveAttribute(
       'data-fullscreen',
@@ -424,11 +344,6 @@ describe('M6-UI-002 Phase 2 — Slim Top Bar, 3-Module Independent Fullscreen & 
     );
     expect(screen.getByTestId('meeting-module-context')).toHaveAttribute(
       'data-hidden-by-fullscreen',
-      'true',
-    );
-    expect(dialTrigger).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.getByTestId('meeting-action-dial')).toHaveAttribute(
-      'data-fullscreen-docked',
       'true',
     );
 
@@ -494,22 +409,15 @@ describe('M6-UI-002 Phase 2 — Slim Top Bar, 3-Module Independent Fullscreen & 
       });
     });
 
-    // Opening dial inside fullscreen and pressing Esc closes ONLY dial, keeping context fullscreen open!
-    fireEvent.click(dialTrigger);
-    expect(dialTrigger).toHaveAttribute('aria-expanded', 'true');
-    fireEvent.keyDown(window, { key: 'Escape' });
-    expect(dialTrigger).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.getByTestId('fullscreen-container-context')).toBeInTheDocument();
-
-    // Second Esc exits context fullscreen
+    // Esc exits context fullscreen
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByTestId('fullscreen-container-context')).not.toBeInTheDocument();
   });
 
   // =========================================================================
-  // 5. Reviewer Regressions: M-1 (defaultPrevented Esc), M-3 (aria-hidden focus), Low #8 (pointercancel)
+  // 5. Reviewer Regressions: M-1 (defaultPrevented Esc)
   // =========================================================================
-  it('respects defaultPrevented on Escape in fullscreen (M-1), never traps focus inside aria-hidden dial menu (M-3), and recovers after pointercancel', () => {
+  it('respects defaultPrevented on Escape in fullscreen (M-1)', () => {
     render(<MeetingPage />);
 
     // M-1: Enter transcript fullscreen, then fire an Escape event already consumed by a higher layer (e.g. CommandPalette)
@@ -529,54 +437,5 @@ describe('M6-UI-002 Phase 2 — Slim Top Bar, 3-Module Independent Fullscreen & 
     // Unconsumed Escape exits fullscreen cleanly
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByTestId('fullscreen-container-transcript')).not.toBeInTheDocument();
-
-    // M-3: Closing dial via menuitem click or backdrop MUST never leave activeElement inside aria-hidden="true" menu
-    const trigger = screen.getByTestId('meeting-action-dial-trigger');
-    const menu = screen.getByTestId('meeting-action-dial-menu');
-    fireEvent.click(trigger);
-
-    const micBtn = screen.getByTestId('toggle-mic-btn');
-    act(() => {
-      micBtn.focus();
-    });
-    expect(menu.contains(document.activeElement)).toBe(true);
-    fireEvent.click(micBtn);
-    expect(menu).toHaveAttribute('aria-hidden', 'true');
-    expect(menu.contains(document.activeElement)).toBe(false);
-    expect(document.activeElement).toBe(trigger);
-
-    // Backdrop click also clears focus out of aria-hidden menu
-    fireEvent.click(trigger);
-    act(() => {
-      micBtn.focus();
-    });
-    expect(menu.contains(document.activeElement)).toBe(true);
-    fireEvent.click(screen.getByTestId('meeting-action-dial-backdrop'));
-    expect(menu).toHaveAttribute('aria-hidden', 'true');
-    expect(menu.contains(document.activeElement)).toBe(false);
-
-    // Low #8: Cancelled pointer drag does not swallow subsequent click/keyboard activation
-    const dispatchPointer = (
-      type: 'pointerdown' | 'pointermove' | 'pointercancel',
-      coords: { clientX: number; clientY: number },
-    ) => {
-      const evt = new MouseEvent(type, {
-        bubbles: true,
-        cancelable: true,
-        clientX: coords.clientX,
-        clientY: coords.clientY,
-        button: 0,
-      });
-      Object.defineProperty(evt, 'pointerId', { value: 7 });
-      Object.defineProperty(evt, 'pointerType', { value: 'mouse' });
-      fireEvent(trigger, evt);
-    };
-    dispatchPointer('pointerdown', { clientX: 900, clientY: 500 });
-    dispatchPointer('pointermove', { clientX: 850, clientY: 500 });
-    dispatchPointer('pointercancel', { clientX: 850, clientY: 500 });
-
-    // Next click opens dial immediately (not swallowed!)
-    fireEvent.click(trigger);
-    expect(trigger).toHaveAttribute('aria-expanded', 'true');
   });
 });

@@ -6,20 +6,25 @@ import {
   CheckCircle2,
   ChevronDown,
   Database,
-  ExternalLink,
-  FileText,
+  FileAudio,
   Loader2,
   MessageSquare,
+  Mic,
+  MicOff,
+  Pause,
+  PictureInPicture2,
+  Play,
   Quote,
+  RotateCcw,
   Send,
-  Sparkles,
+  Square,
   X,
+  Zap,
 } from 'lucide-react';
 import { Group, Panel, Separator } from 'react-resizable-panels';
 import { toast } from 'sonner';
 import { AudioLevelMeter } from '../components/meeting/AudioLevelMeter';
 import { ExplainCardStream } from '../components/meeting/ExplainCardStream';
-import { MeetingActionDial } from '../components/meeting/MeetingActionDial';
 import { PrivacyConsentModal } from '../components/meeting/PrivacyConsentModal';
 import { ReplayUploadModal } from '../components/meeting/ReplayUploadModal';
 import {
@@ -39,13 +44,17 @@ import {
   SheetDescription,
   SheetHeader,
   SheetTitle,
+  Tooltip,
+  TooltipContent,
   TooltipProvider,
+  TooltipTrigger,
   cn,
 } from '../components/ui';
 import { getCopilotBridge } from '../services/bridgeClient';
 import { useConnectionStore } from '../stores/connectionStore';
 import { useKbStore } from '../stores/kbStore';
 import {
+  BOOKMARKED_SEGMENTS_STORAGE_KEY,
   PRESET_QUICK_QUESTIONS,
   formatDurationMs,
   useMeetingStore,
@@ -59,13 +68,13 @@ import type {
   KbTermItem,
   MeetingSegment,
   MeetingState,
-  MeetingSummaryDocument,
   ReplayMeetingOptions,
 } from '../types/contract';
 
 export type MeetingFullscreenModule = 'transcript' | 'explain' | 'context';
 
 export interface MeetingPageProps {
+  isActive?: boolean;
   onNavigateToHistory?: (
     meetingId: string,
     tab?: 'transcript' | 'explain' | 'qa' | 'summary',
@@ -109,7 +118,10 @@ function readIsCompactViewport(): boolean {
   return window.innerWidth > 0 && window.innerWidth < 768;
 }
 
-export function MeetingPage({ onNavigateToHistory }: MeetingPageProps = {}) {
+export function MeetingPage({
+  isActive = true,
+  onNavigateToHistory,
+}: MeetingPageProps = {}) {
   const apiClient = useConnectionStore((s) => s.apiClient);
   const wsState = useConnectionStore((s) => s.wsState);
   const lastWsError = useConnectionStore((s) => s.lastWsError);
@@ -181,6 +193,12 @@ export function MeetingPage({ onNavigateToHistory }: MeetingPageProps = {}) {
     cancelPrivacyConsent,
     toggleMic,
     startReplay,
+    bookmarkedSegmentIds,
+    toggleBookmarkSegment,
+    syncBookmarksFromStorage,
+    backgroundSummary,
+    startBackgroundSummary,
+    clearBackgroundSummary,
   } = useMeetingStore();
 
   const [replayModalOpen, setReplayModalOpen] = useState(false);
@@ -200,14 +218,10 @@ export function MeetingPage({ onNavigateToHistory }: MeetingPageProps = {}) {
     readIsCompactViewport(),
   );
 
-  // Post-meeting summary confirmation modal state
-  const [summaryModalOpen, setSummaryModalOpen] = useState(false);
-  const [endedMeetingId, setEndedMeetingId] = useState<string | null>(null);
-  const [endedMeetingTitle, setEndedMeetingTitle] = useState<string>('');
-  const [generatingSummary, setGeneratingSummary] = useState(false);
-  const [generatedSummary, setGeneratedSummary] =
-    useState<MeetingSummaryDocument | null>(null);
-  const [summaryError, setSummaryError] = useState<string | null>(null);
+  // Wave 8 P0 (M8-FE-001): Stop confirmation modal (does NOT stop recording until confirmed)
+  const [stopConfirmOpen, setStopConfirmOpen] = useState(false);
+  const [autoGenerateSummaryOnStop, setAutoGenerateSummaryOnStop] = useState(true);
+  const cancelStopBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const askInputRef = useRef<HTMLInputElement | null>(null);
   const transcriptScrollRef = useRef<HTMLDivElement | null>(null);
@@ -235,6 +249,7 @@ export function MeetingPage({ onNavigateToHistory }: MeetingPageProps = {}) {
   const noEnabledKbsWarning = hasLoadedKbs && enabledKbs.length === 0;
 
   const isConnected = wsState === 'connected';
+  const canTriggerExplain = Boolean((apiClient && meetingId) || isConnected);
   const stateMeta = MEETING_STATE_META[meetingState] ?? MEETING_STATE_META.idle;
   const showMockBadge = isMock || sourceMode === 'mock' || asrProvider === 'mock';
 
@@ -458,6 +473,9 @@ export function MeetingPage({ onNavigateToHistory }: MeetingPageProps = {}) {
 
   // Keyboard shortcuts: Ctrl+Shift+Q focuses ask input; Ctrl+Shift+M toggles floating; Layered Esc
   useEffect(() => {
+    if (!isActive) {
+      return;
+    }
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.shiftKey) {
         const key = e.key.toUpperCase();
@@ -474,9 +492,9 @@ export function MeetingPage({ onNavigateToHistory }: MeetingPageProps = {}) {
       }
 
       if (e.key === 'Escape' && !e.defaultPrevented) {
-        if (summaryModalOpen) {
+        if (stopConfirmOpen) {
           e.preventDefault();
-          setSummaryModalOpen(false);
+          setStopConfirmOpen(false);
           return;
         }
         if (replayModalOpen) {
@@ -503,7 +521,8 @@ export function MeetingPage({ onNavigateToHistory }: MeetingPageProps = {}) {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
-    summaryModalOpen,
+    isActive,
+    stopConfirmOpen,
     replayModalOpen,
     privacyModalOpen,
     citationSheetOpen,
@@ -512,6 +531,27 @@ export function MeetingPage({ onNavigateToHistory }: MeetingPageProps = {}) {
     exitFullscreen,
     handleToggleFloatingWindow,
   ]);
+
+  // Keep bookmarks synced across Main Window & Floating Overlay via storage events
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === null || e.key === BOOKMARKED_SEGMENTS_STORAGE_KEY) {
+        syncBookmarksFromStorage();
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [syncBookmarksFromStorage]);
+
+  // Focus "继续记录" button by default when StopConfirmDialog opens to prevent accidental Enter stop
+  useEffect(() => {
+    if (stopConfirmOpen) {
+      cancelStopBtnRef.current?.focus();
+    }
+  }, [stopConfirmOpen]);
 
   // Smooth local 1s timer display while actively listening
   useEffect(() => {
@@ -561,38 +601,53 @@ export function MeetingPage({ onNavigateToHistory }: MeetingPageProps = {}) {
     }
   };
 
-  const handleStopMeetingClick = () => {
+  // Wave 8 P0 (M8-FE-001): Open stop confirmation modal WITHOUT stopping recording yet
+  const handleRequestStopMeeting = () => {
+    setStopConfirmOpen(true);
+  };
+
+  const handleConfirmStopMeeting = () => {
     const targetId = meetingId;
-    const targetTitle = meetingTitle.trim();
+    const targetTitle = meetingTitle.trim() || '当前会议';
+    const shouldSummarize = autoGenerateSummaryOnStop;
+    setStopConfirmOpen(false);
     handleSimpleControl('stop');
-    setEndedMeetingId(targetId);
-    setEndedMeetingTitle(targetTitle);
-    setGeneratedSummary(null);
-    setSummaryError(null);
-    setSummaryModalOpen(true);
+
+    if (shouldSummarize && apiClient && targetId) {
+      toast.info(`会议已结束，正在后台生成「${targetTitle}」的会议纪要…`);
+      void startBackgroundSummary(apiClient, targetId, targetTitle)
+        .then(() => {
+          toast.success(`「${targetTitle}」纪要已生成`, {
+            action: {
+              label: '立即查看',
+              onClick: () => {
+                clearBackgroundSummary();
+                onNavigateToHistory?.(targetId, 'summary');
+              },
+            },
+          });
+          const bridge = getCopilotBridge();
+          if (bridge?.showNotification) {
+            void bridge
+              .showNotification({
+                title: '会议纪要已生成',
+                body: `《${targetTitle}》结构化纪要已就绪，点击查看。`,
+              })
+              .catch(() => undefined);
+          }
+        })
+        .catch((err) => {
+          toast.error(
+            `后台生成纪要失败：${err instanceof Error ? err.message : String(err)}`,
+          );
+        });
+    }
   };
 
-  const handleConfirmGenerateSummary = async () => {
-    if (!apiClient || !endedMeetingId) {
-      setSummaryError('缺少会议 ID 或本地后端未就绪，请稍后在历史会议中生成');
-      return;
-    }
-    setGeneratingSummary(true);
-    setSummaryError(null);
-    try {
-      const doc = await apiClient.generateMeetingSummary(endedMeetingId);
-      setGeneratedSummary(doc);
-    } catch (err) {
-      setSummaryError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setGeneratingSummary(false);
-    }
-  };
-
-  const handleGoToHistorySummary = () => {
-    const targetId = endedMeetingId;
-    setSummaryModalOpen(false);
+  const handleOpenBackgroundSummary = () => {
+    const targetId = backgroundSummary.meetingId;
     if (targetId) {
+      clearBackgroundSummary();
       onNavigateToHistory?.(targetId, 'summary');
     }
   };
@@ -892,6 +947,11 @@ export function MeetingPage({ onNavigateToHistory }: MeetingPageProps = {}) {
           feedbackSubmittingIds={feedbackSubmittingIds}
           canTriggerExplain={Boolean((apiClient && meetingId) || isConnected)}
           activeTerms={activeTerms}
+          bookmarkedSegmentIds={bookmarkedSegmentIds}
+          onToggleBookmark={(segId) => {
+            const marked = toggleBookmarkSegment(segId);
+            toast.info(marked ? '已标记为没听懂/重点' : '已取消重点标记');
+          }}
           onChangeVerbosity={handleChangeVerbosity}
           onExplainNow={handleExplainNow}
           onRegenerate={handleRegenerateSegment}
@@ -943,16 +1003,16 @@ export function MeetingPage({ onNavigateToHistory }: MeetingPageProps = {}) {
   return (
     <TooltipProvider delayDuration={250}>
       <div className="flex h-full min-h-[600px] flex-col gap-3 p-4">
-        {/* AC-1: Slim Single-Row Meeting Top Bar (56px, Zero Wrap) */}
+        {/* Wave 8 P0 (M8-FE-001): Fixed 52px Meeting Control Top Bar (replaces 360° dial) */}
         <header
           data-testid="meeting-top-bar"
-          className="flex h-14 shrink-0 flex-nowrap items-center justify-between gap-3 rounded-xl border border-hairline bg-surface px-4 shadow-soft"
+          className="flex h-[52px] shrink-0 flex-nowrap items-center justify-between gap-2.5 rounded-xl border border-hairline bg-surface px-3.5 shadow-soft"
         >
-          {/* Left: Meeting State Indicator + Timer + Compact Dual-Channel Audio Levels */}
-          <div className="flex shrink-0 items-center gap-2.5">
+          {/* Left: State + Timer + Audio Levels + Mic Toggle + KB Popover */}
+          <div className="flex shrink-0 items-center gap-2">
             <div
               className={cn(
-                'inline-flex shrink-0 items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold',
+                'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold',
                 stateMeta.badgeClass,
               )}
             >
@@ -975,25 +1035,34 @@ export function MeetingPage({ onNavigateToHistory }: MeetingPageProps = {}) {
               micEnabled={micEnabled}
               compact
             />
-          </div>
 
-          {/* Center: Inline Editable Meeting Title */}
-          <div className="flex min-w-0 flex-1 items-center justify-center px-1">
-            <label htmlFor="meeting-title-input" className="sr-only">
-              会议主题
-            </label>
-            <input
-              id="meeting-title-input"
-              type="text"
-              value={meetingTitle}
-              onChange={(e) => setMeetingTitle(e.target.value)}
-              placeholder="点击输入会议主题（如：会员积分 V3 评审）"
-              className="h-9 w-full max-w-md truncate rounded-lg border border-transparent bg-transparent px-3 text-center text-sm font-medium text-ink-primary placeholder:text-ink-muted transition-colors hover:bg-subtle/65 focus:border-brand focus:bg-surface focus:text-left focus:outline-none focus:ring-2 focus:ring-brand/20"
-            />
-          </div>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  data-testid="meeting-mic-toggle-btn"
+                  aria-label={micEnabled ? '关闭麦克风' : '开启麦克风'}
+                  aria-pressed={micEnabled}
+                  onClick={handleToggleMic}
+                  className={cn(
+                    'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35',
+                    micEnabled
+                      ? 'border-hairline bg-surface text-ink-secondary hover:bg-subtle hover:text-ink-primary'
+                      : 'border-status-danger/35 bg-status-danger/10 text-status-danger hover:bg-status-danger/15',
+                  )}
+                >
+                  {micEnabled ? (
+                    <Mic className="h-3.5 w-3.5" />
+                  ) : (
+                    <MicOff className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                {micEnabled ? '麦克风已开启（点击静音）' : '麦克风已静音（点击开启）'}
+              </TooltipContent>
+            </Tooltip>
 
-          {/* Right: Radix Popover KB Multi-Selector + Subtle MockModeBadge */}
-          <div className="flex shrink-0 items-center gap-2">
             <Popover>
               <PopoverTrigger asChild>
                 <button
@@ -1002,9 +1071,11 @@ export function MeetingPage({ onNavigateToHistory }: MeetingPageProps = {}) {
                   aria-label="关联知识库选择"
                   className={cn(
                     'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35',
-                    selectedKbIds.length > 0
-                      ? 'border-brand/30 bg-brand-soft text-brand dark:text-brand-hover'
-                      : 'border-hairline bg-surface text-ink-secondary hover:bg-subtle hover:text-ink-primary',
+                    noEnabledKbsWarning
+                      ? 'border-status-warning/50 bg-status-warning/10 text-amber-800 dark:text-amber-200'
+                      : selectedKbIds.length > 0
+                        ? 'border-brand/30 bg-brand-soft text-brand dark:text-brand-hover'
+                        : 'border-hairline bg-surface text-ink-secondary hover:bg-subtle hover:text-ink-primary',
                   )}
                 >
                   <Database className="h-3.5 w-3.5 text-brand dark:text-brand-hover" />
@@ -1016,7 +1087,7 @@ export function MeetingPage({ onNavigateToHistory }: MeetingPageProps = {}) {
               </PopoverTrigger>
 
               <PopoverContent
-                align="end"
+                align="start"
                 data-testid="meeting-kb-popover"
                 className="w-72 p-3"
               >
@@ -1096,18 +1167,175 @@ export function MeetingPage({ onNavigateToHistory }: MeetingPageProps = {}) {
                 </div>
               </PopoverContent>
             </Popover>
+          </div>
 
-            {/* Subtle Anti-Fake MockModeBadge */}
+          {/* Center: Inline Editable Meeting Title */}
+          <div className="flex min-w-0 flex-1 items-center justify-center px-1">
+            <label htmlFor="meeting-title-input" className="sr-only">
+              会议主题
+            </label>
+            <input
+              id="meeting-title-input"
+              type="text"
+              value={meetingTitle}
+              onChange={(e) => setMeetingTitle(e.target.value)}
+              placeholder="点击输入会议主题（如：会员积分 V3 评审）"
+              className="h-8 w-full max-w-sm truncate rounded-lg border border-transparent bg-transparent px-2.5 text-center text-sm font-medium text-ink-primary placeholder:text-ink-muted transition-colors hover:bg-subtle/65 focus:border-brand focus:bg-surface focus:text-left focus:outline-none focus:ring-2 focus:ring-brand/20"
+            />
+          </div>
+
+          {/* Right: Background Summary Pill + Primary Meeting Controls */}
+          <div className="flex shrink-0 items-center gap-1.5">
+            {backgroundSummary.status === 'generating' ? (
+              <div
+                data-testid="background-summary-pill"
+                className="inline-flex h-7 items-center gap-1.5 rounded-full border border-brand/25 bg-brand-soft px-2.5 text-[11px] font-medium text-brand dark:text-brand-hover"
+              >
+                <Loader2 className="h-3 w-3 animate-spin" />
+                <span>后台生成纪要中…</span>
+              </div>
+            ) : backgroundSummary.status === 'done' ? (
+              <button
+                type="button"
+                data-testid="background-summary-pill"
+                onClick={handleOpenBackgroundSummary}
+                className="inline-flex h-7 items-center gap-1.5 rounded-full border border-status-success/35 bg-status-success/10 px-2.5 text-[11px] font-medium text-emerald-700 transition-colors hover:bg-status-success/20 dark:text-emerald-300"
+              >
+                <CheckCircle2 className="h-3 w-3 text-status-success" />
+                <span>纪要已就绪 · 查看</span>
+              </button>
+            ) : null}
+
             {showMockBadge ? (
               <MockModeBadge
                 compact
-                label={
-                  sourceMode === 'replay'
-                    ? '模拟回放（演示）'
-                    : '演示模式'
-                }
+                label={sourceMode === 'replay' ? '模拟回放' : '演示模式'}
               />
             ) : null}
+
+            {meetingState !== 'idle' ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    data-testid="meeting-top-explain-btn"
+                    disabled={!canTriggerExplain || explainingNow}
+                    onClick={() => void handleExplainNow()}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-hairline bg-surface px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-subtle hover:text-ink-primary disabled:opacity-50"
+                  >
+                    <Zap className="h-3.5 w-3.5 text-brand dark:text-brand-hover" />
+                    <span className="hidden xl:inline">立即解释</span>
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">立即解释当前段 (Alt+Shift+E)</TooltipContent>
+              </Tooltip>
+            ) : null}
+
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  data-testid="meeting-floating-btn"
+                  aria-label="切换置顶悬浮窗"
+                  aria-pressed={floatingOpen}
+                  onClick={() => void handleToggleFloatingWindow()}
+                  className={cn(
+                    'inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35',
+                    floatingOpen
+                      ? 'border-brand/35 bg-brand-soft text-brand dark:text-brand-hover'
+                      : 'border-hairline bg-surface text-ink-secondary hover:bg-subtle hover:text-ink-primary',
+                  )}
+                >
+                  <PictureInPicture2 className="h-3.5 w-3.5" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                {floatingOpen ? '隐藏悬浮窗 (Alt+Shift+M)' : '打开悬浮窗 (Alt+Shift+M)'}
+              </TooltipContent>
+            </Tooltip>
+
+            {meetingState === 'idle' ? (
+              <div className="inline-flex items-center">
+                <button
+                  type="button"
+                  data-testid="meeting-start-btn"
+                  disabled={!isConnected}
+                  onClick={handleStartClick}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-l-lg bg-brand px-3 text-xs font-semibold text-white transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  <span>开始实时记录</span>
+                </button>
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <button
+                      type="button"
+                      data-testid="meeting-start-more-btn"
+                      aria-label="更多开始方式"
+                      className="inline-flex h-8 w-7 items-center justify-center rounded-r-lg border-l border-white/25 bg-brand text-white transition-colors hover:bg-brand-hover"
+                    >
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent align="end" className="w-52 p-1.5">
+                    <button
+                      type="button"
+                      data-testid="meeting-replay-menu-item"
+                      onClick={() => {
+                        clearReplayFeedback();
+                        setReplayModalOpen(true);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-ink-primary transition-colors hover:bg-subtle"
+                    >
+                      <FileAudio className="h-3.5 w-3.5 text-ink-muted" />
+                      <span>导入录音 / 剧本模拟演示</span>
+                    </button>
+                  </PopoverContent>
+                </Popover>
+              </div>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  data-testid="meeting-pause-resume-btn"
+                  disabled={!isConnected}
+                  onClick={() =>
+                    handleSimpleControl(meetingState === 'listening' ? 'pause' : 'resume')
+                  }
+                  className={cn(
+                    'inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors disabled:opacity-50',
+                    meetingState === 'listening'
+                      ? 'border border-hairline bg-surface text-ink-primary hover:bg-subtle'
+                      : 'bg-brand text-white hover:bg-brand-hover',
+                  )}
+                >
+                  {meetingState === 'listening' ? (
+                    <>
+                      <Pause className="h-3.5 w-3.5" />
+                      <span>暂停</span>
+                    </>
+                  ) : (
+                    <>
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      <span>继续</span>
+                    </>
+                  )}
+                </button>
+
+                <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-hairline" />
+
+                <button
+                  type="button"
+                  data-testid="meeting-stop-btn"
+                  disabled={!isConnected}
+                  onClick={handleRequestStopMeeting}
+                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-status-danger/40 bg-surface px-2.5 text-xs font-semibold text-status-danger transition-colors hover:bg-status-danger hover:text-white disabled:opacity-50"
+                >
+                  <Square className="h-3 w-3 fill-current" />
+                  <span>结束</span>
+                </button>
+              </>
+            )}
           </div>
         </header>
 
@@ -1274,27 +1502,6 @@ export function MeetingPage({ onNavigateToHistory }: MeetingPageProps = {}) {
           </footer>
         ) : null}
 
-        {/* AC-3: 360° Radial Floating Action Dial */}
-        <MeetingActionDial
-          meetingState={meetingState}
-          isConnected={isConnected}
-          micEnabled={micEnabled}
-          floatingOpen={floatingOpen}
-          canReplay={Boolean(apiClient)}
-          replaying={replaying}
-          isFullscreenActive={fullscreenModule !== null}
-          onStartListening={handleStartClick}
-          onPauseListening={() => handleSimpleControl('pause')}
-          onResumeListening={() => handleSimpleControl('resume')}
-          onStopListening={handleStopMeetingClick}
-          onToggleMic={handleToggleMic}
-          onToggleFloatingWindow={() => void handleToggleFloatingWindow()}
-          onOpenReplayModal={() => {
-            clearReplayFeedback();
-            setReplayModalOpen(true);
-          }}
-        />
-
         {/* AC-2: Citation Preview Sheet for 'explain' Fullscreen (z-[60], stays in explain fullscreen) */}
         <Sheet open={citationSheetOpen} onOpenChange={setCitationSheetOpen}>
           <SheetContent
@@ -1336,30 +1543,30 @@ export function MeetingPage({ onNavigateToHistory }: MeetingPageProps = {}) {
           onSubmit={handleReplaySubmit}
         />
 
-        {/* Post-Meeting Summary Confirmation Modal (z-[60]) */}
-        {summaryModalOpen ? (
+        {/* Wave 8 P0 (M8-FE-001): Stop Confirmation Modal (recording keeps running until confirmed) */}
+        {stopConfirmOpen ? (
           <div
-            data-testid="post-meeting-summary-modal"
+            data-testid="stop-meeting-confirm-modal"
             role="dialog"
             aria-modal="true"
-            aria-labelledby="post-meeting-summary-title"
+            aria-labelledby="stop-meeting-confirm-title"
             className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px] dark:bg-black/60"
           >
             <div className="w-full max-w-md rounded-2xl border border-hairline bg-surface p-5 text-ink-primary shadow-modal">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-2">
-                  <FileText className="h-5 w-5 text-brand dark:text-brand-hover" />
+                  <AlertTriangle className="h-5 w-5 text-status-danger" />
                   <h2
-                    id="post-meeting-summary-title"
+                    id="stop-meeting-confirm-title"
                     className="text-base font-semibold text-ink-primary"
                   >
-                    是否立即生成会议纪要？
+                    结束当前会议？
                   </h2>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setSummaryModalOpen(false)}
-                  aria-label="关闭纪要提示弹窗"
+                  onClick={() => setStopConfirmOpen(false)}
+                  aria-label="取消结束并继续记录"
                   className="rounded-lg p-1 text-ink-muted hover:bg-subtle hover:text-ink-primary"
                 >
                   <X className="h-4 w-4" />
@@ -1367,79 +1574,40 @@ export function MeetingPage({ onNavigateToHistory }: MeetingPageProps = {}) {
               </div>
 
               <p className="mt-2 text-xs leading-relaxed text-ink-secondary">
-                会议「{endedMeetingTitle || endedMeetingId || '当前会议'}
-                」已结束。系统可自动汇总转写、需求变更出处、待确认问题与 Action
-                Items，生成标准 7 块 Markdown 纪要。
+                已记录 <strong className="tabular-nums-strict text-ink-primary">{formatDurationMs(displayedElapsedMs)}</strong> ·{' '}
+                {segments.length} 段解释 ·{' '}
+                {segments.filter((s) => bookmarkedSegmentIds[s.segment_id]).length} 条标疑重点。确认前录音保持继续，避免误点丢失发言。
               </p>
 
-              {summaryError ? (
-                <div
-                  role="alert"
-                  className="mt-3 rounded-lg border border-status-danger/30 bg-status-danger/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300"
-                >
-                  {summaryError}
-                </div>
-              ) : null}
+              <label className="mt-3.5 flex cursor-pointer items-center gap-2 rounded-lg border border-hairline bg-subtle/45 px-3 py-2.5 text-xs text-ink-primary">
+                <input
+                  type="checkbox"
+                  data-testid="auto-summary-checkbox"
+                  checked={autoGenerateSummaryOnStop}
+                  onChange={(e) => setAutoGenerateSummaryOnStop(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-border-soft text-brand focus:ring-brand/30"
+                />
+                <span>结束后自动在后台生成 7 段式会议纪要（完成后通知提醒）</span>
+              </label>
 
-              {generatedSummary ? (
-                <div
-                  data-testid="post-meeting-summary-success"
-                  className="mt-3 space-y-2 rounded-lg border border-status-success/30 bg-status-success/10 p-3 text-xs text-ink-primary"
-                >
-                  <div className="flex flex-wrap items-center gap-2 font-semibold text-emerald-700 dark:text-emerald-300">
-                    <CheckCircle2 className="h-4 w-4 text-status-success" />
-                    <span>会议纪要已生成</span>
-                    {generatedSummary.is_mock ? (
-                      <MockModeBadge compact label="模拟纪要" />
-                    ) : null}
-                    {generatedSummary.used_map_reduce ? (
-                      <Badge variant="brand" size="sm" shape="pill">
-                        Map-Reduce 长会议汇总
-                      </Badge>
-                    ) : null}
-                  </div>
-                  <p className="text-ink-secondary">
-                    可立即前往「历史纪要 → 纪要」Tab 查看、编辑、复制或导出 .md 文件。
-                  </p>
-                </div>
-              ) : null}
-
-              <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <div className="mt-5 flex justify-end gap-2">
                 <Button
+                  ref={cancelStopBtnRef}
                   variant="secondary"
                   size="sm"
-                  data-testid="skip-generate-summary-btn"
-                  onClick={() => setSummaryModalOpen(false)}
+                  data-testid="cancel-stop-meeting-btn"
+                  onClick={() => setStopConfirmOpen(false)}
                 >
-                  {generatedSummary ? '留在当前页' : '暂不生成'}
+                  继续记录 (Esc)
                 </Button>
-
-                {generatedSummary ? (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    data-testid="goto-history-summary-btn"
-                    onClick={handleGoToHistorySummary}
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    <span>前往历史会议 → 纪要</span>
-                  </Button>
-                ) : (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    data-testid="confirm-generate-summary-btn"
-                    disabled={generatingSummary || !apiClient || !endedMeetingId}
-                    onClick={() => void handleConfirmGenerateSummary()}
-                  >
-                    {generatingSummary ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Sparkles className="h-3.5 w-3.5" />
-                    )}
-                    <span>{generatingSummary ? '正在生成纪要…' : '立即生成纪要'}</span>
-                  </Button>
-                )}
+                <Button
+                  variant="danger"
+                  size="sm"
+                  data-testid="confirm-stop-meeting-btn"
+                  onClick={handleConfirmStopMeeting}
+                >
+                  确认结束
+                </Button>
               </div>
             </div>
           </div>

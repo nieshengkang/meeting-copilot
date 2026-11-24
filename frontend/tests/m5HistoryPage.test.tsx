@@ -275,23 +275,24 @@ describe('HistoryPage & Post-Meeting Summary Modal (M5 AC-2 & AC-3)', () => {
 
     render(<MeetingPage onNavigateToHistory={onNavigateToHistory} />);
 
-    fireEvent.click(screen.getByTestId('meeting-action-dial-trigger'));
-    fireEvent.click(screen.getByTestId('stop-listening-btn'));
-    expect(sendControlSpy).toHaveBeenCalledWith('stop');
-    expect(screen.getByTestId('post-meeting-summary-modal')).toHaveTextContent(
-      '是否立即生成会议纪要？',
+    fireEvent.click(screen.getByTestId('meeting-stop-btn'));
+    expect(sendControlSpy).not.toHaveBeenCalledWith('stop');
+    expect(screen.getByTestId('stop-meeting-confirm-modal')).toHaveTextContent(
+      '结束当前会议？',
     );
 
-    fireEvent.click(screen.getByTestId('confirm-generate-summary-btn'));
+    fireEvent.click(screen.getByTestId('confirm-stop-meeting-btn'));
+    expect(sendControlSpy).toHaveBeenCalledWith('stop');
     await waitFor(() => {
       expect(generateSummarySpy).toHaveBeenCalledWith('mtg_live_99');
     });
 
-    expect(await screen.findByTestId('post-meeting-summary-success')).toHaveTextContent(
-      '会议纪要已生成',
-    );
+    const summaryPill = await screen.findByTestId('background-summary-pill');
+    await waitFor(() => {
+      expect(summaryPill).toHaveTextContent('纪要已就绪 · 查看');
+    });
 
-    fireEvent.click(screen.getByTestId('goto-history-summary-btn'));
+    fireEvent.click(summaryPill);
     expect(onNavigateToHistory).toHaveBeenCalledWith('mtg_live_99', 'summary');
   });
 });
