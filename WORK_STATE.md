@@ -4,13 +4,13 @@
 
 - **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.1）`
 - **MODE**: `FULL`
-- **STATE_VERSION**: `20.0`
+- **STATE_VERSION**: `21.0`
 - **UPDATED_AT**: `2026-11-24`
-- **CURRENT_PHASE**: `WAVE_7_VERIFIED_AWAITING_MERGE_APPROVAL`
-- **CURRENT_STATUS**: `WAVE_7_ALL_5_ISSUES_IMPLEMENTED_AND_GATES_GREEN_ON_FEATURE_BRANCH`
-- **VERIFIED_BASELINE**: `develop & main 已同步发布 v1.1.5；专题分支 feat/wave-7-kb-scope-scroll-onboarding 已完成 Wave 7 全部 5 个 Issue（192 BE + 157 FE + 23 E2E 0 skip + 5 Arch 0 violations + Vite/Electron build 全绿），等待真机目视复核、独立 Reviewer 复审与人工 CTO 批准合入 develop`
-- **NEXT_PHASE**: `人工/桌面真机手测滚动与产品导览 → 独立 Reviewer 复审 → 人工 CTO 批准合入 develop`
-- **CURRENT_AUTHORIZATION**: `2026-11-24 已获人工 CTO 批准修复评审缺口、审批 CCR-001 并启动 Wave 7 开发；尚未授权合并 develop 或发布 main`
+- **CURRENT_PHASE**: `WAVE_7_CLOSED_ON_DEVELOP`
+- **CURRENT_STATUS**: `WAVE_7_MERGED_TO_DEVELOP_AWAITING_NEXT_WAVE_OR_RELEASE_AUTHORIZATION`
+- **VERIFIED_BASELINE**: `develop 已合入 PR #53（3cea004，Wave 7：会议知识库作用域 / RAG 流式跟随 / 版本化产品导览）；全量自动化（192 BE + 157 FE + 23 E2E 0 skip + 5 Arch 0 violations + 7/7 CI 绿灯）+ 人工 CTO 桌面端实测通过；main 仍位于 v1.1.5，等待人工 CTO 独立授权发布 v1.1.6 或启动下一波研发`
+- **NEXT_PHASE**: `等待人工 CTO 决定：打包发布 v1.1.6 到 main，或规划下一波研发`
+- **CURRENT_AUTHORIZATION**: `2026-11-24 已获人工 CTO 批准合入 PR #53 到 develop 并完成 Wave 7 台账收口；尚未授权发布 main 或构建新版本安装包`
 
 ---
 
@@ -19,8 +19,8 @@
 - **`v1.1.5` 正式版（`main` + GitHub Release 含 `Meeting-Copilot-Setup-1.1.5-x64.exe`）**：在 `v1.1.4` 基线上合入 **PR `#50`（系统设置一键导出 / 导入）**，**零后端 API Contract / SQLite Schema 变更**：
   - **双模式导出（加密含密钥 / 脱敏不含密钥）**：主进程原生 `scrypt` + `AES-256-GCM` 口令加密封装（`AAD` 绑定全量 `settings` 摘要防 `base_url` 篡改窃密），永不明文落盘、不向渲染层暴露明文 API Key；自动剔除本机 WASAPI 硬件音频设备 ID。
   - **原子化导入与失败回滚**：一次性不透明 `importToken` + 拒符号链接/限 `2 MiB` 安全读取；主进程读取新电脑权威音频设备 ID 合并，同步密钥与写入 `PUT /api/v1/settings` 任一步失败自动回滚目标机原 `secrets.enc` 与后端内存；设置页顶栏提供直观「导入 / 导出」入口与确认预览弹窗。
-- **Wave 7 规划草案（未启动）**：已落 [WAVE_7_PLAN.md](planning/WAVE_7_PLAN.md)、[11 号增量裁决](docs/01-prd/11-Wave7-增量裁决-v1.0.md)、[CCR-001](planning/ccr/CCR-001-meeting-kb-scope-api.md) 与 5 个 Issue；范围仅含会中知识库作用域、RAG 流式跟随、版本化产品导览；明确不做无库开会拦截、回放强制选库、默认库停用保护。
-- 总目录计数：**`DONE 18 / READY 5 / IN_PROGRESS 0 / BLOCKED 0 / BACKLOG 0`**（5 个 READY 均等待 Wave 7 启动批准；`M7-BE-001` / `M7-FE-001` 另需 `CCR-001` 批准）。
+- **Wave 7（已合入 `develop`，PR `#53` / `3cea004`）**：完成会议知识库会中作用域更新（`PUT /api/v1/meetings/{meeting_id}/kb-scope` + 默认恢复与防抖回滚）、RAG 分区块流式跟随滚动、版本化 6 页产品导览与帮助中心；证据归档于 [E2E-REPORT.md](planning/progress/2026-11-24/wave-7-kb-scope-scroll-onboarding/E2E-REPORT.md)。
+- 总目录计数：**`DONE 23 / READY 0 / IN_PROGRESS 0 / BLOCKED 0 / BACKLOG 0`**。
 
 ## 2. 已验证里程碑与证据索引
 
