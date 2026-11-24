@@ -1,4 +1,4 @@
-import type { ResolvedWindowTheme } from './types';
+import type { ResolvedWindowTheme, SplashStatePayload } from './types';
 
 /**
  * Matches the 52px TopStatusBar minus its 1px bottom hairline border so
@@ -162,5 +162,54 @@ export class SplashHandoffCoordinator {
       clearTimeout(this.maxWaitTimer);
       this.maxWaitTimer = null;
     }
+  }
+}
+
+/**
+ * Buffers splash IPC updates until `dom-ready` (after `splashPreload.js` attaches
+ * its IPC listener) while guaranteeing strictly monotonic progress/status updates.
+ */
+export class SplashStateBuffer {
+  private domReady = false;
+  private lastProgress = 0;
+  private state: SplashStatePayload = {};
+
+  constructor(initialState: SplashStatePayload = {}) {
+    this.merge(initialState);
+  }
+
+  public merge(patch: SplashStatePayload): SplashStatePayload | null {
+    if (patch.theme === 'dark' || patch.theme === 'light') {
+      this.state.theme = patch.theme;
+    }
+    if (typeof patch.version === 'string' && patch.version.trim()) {
+      this.state.version = patch.version;
+    }
+    if (typeof patch.exiting === 'boolean') {
+      this.state.exiting = patch.exiting;
+    }
+
+    if (typeof patch.progress === 'number' && Number.isFinite(patch.progress)) {
+      if (patch.progress >= this.lastProgress) {
+        this.lastProgress = patch.progress;
+        this.state.progress = patch.progress;
+        if (typeof patch.status === 'string') {
+          this.state.status = patch.status;
+        }
+      }
+    } else if (typeof patch.status === 'string') {
+      this.state.status = patch.status;
+    }
+
+    return this.domReady ? { ...this.state } : null;
+  }
+
+  public markDomReady(): SplashStatePayload {
+    this.domReady = true;
+    return { ...this.state };
+  }
+
+  public getSnapshot(): SplashStatePayload {
+    return { ...this.state };
   }
 }

@@ -27,14 +27,17 @@ import {
   getTitleBarThemeConfig,
   normalizeWindowTheme,
   SplashHandoffCoordinator,
+  SplashStateBuffer,
 } from './windowChrome';
 
 let mainWindow: BrowserWindow | null = null;
 let splashWindow: BrowserWindow | null = null;
 let startupCoordinator: SplashHandoffCoordinator | null = null;
+let splashStateBuffer: SplashStateBuffer | null = null;
 let splashRevealTimer: ReturnType<typeof setTimeout> | null = null;
 let splashDestroyTimer: ReturnType<typeof setTimeout> | null = null;
 let isHandingOffSplash = false;
+let splashLoadFailed = false;
 let floatingWindow: BrowserWindow | null = null;
 let floatingOpacity = 0.92;
 let floatingAlwaysOnTop = true;
@@ -45,7 +48,6 @@ let lastSecretSyncAt: number | null = null;
 let lastSecretSyncError: string | null = null;
 let isQuitting = false;
 let currentWindowTheme: ResolvedWindowTheme = 'light';
-let lastSplashProgress = 0;
 
 export function clampFloatingOpacity(value: number | undefined, fallback = 0.92): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -83,7 +85,7 @@ function buildAppStatus(): AppStatusSnapshot {
 function broadcastStatus(): void {
   const snapshot = buildAppStatus();
   for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) {
+    if (!win.isDestroyed() && win !== splashWindow) {
       win.webContents.send(IPC_CHANNELS.BACKEND_STATUS_CHANGED, snapshot);
     }
   }
@@ -235,30 +237,31 @@ function applyMainWindowTheme(theme: ResolvedWindowTheme): void {
 
 function resolveSplashHtmlPath(): string {
   const builtPath = path.resolve(__dirname, '..', 'dist', 'splash.html');
-  if (fs.existsSync(builtPath)) {
+  const publicPath = path.resolve(__dirname, '..', 'public', 'splash.html');
+  if (app.isPackaged) {
     return builtPath;
   }
-  return path.resolve(__dirname, '..', 'public', 'splash.html');
+  return fs.existsSync(publicPath) ? publicPath : builtPath;
 }
 
-function pushSplashState(payload: SplashStatePayload): void {
+function sendSplashPayload(payload: SplashStatePayload): void {
   if (!splashWindow || splashWindow.isDestroyed()) {
     return;
   }
-  const normalized: SplashStatePayload = { ...payload };
-  if (typeof normalized.progress === 'number' && Number.isFinite(normalized.progress)) {
-    if (normalized.progress < lastSplashProgress) {
-      // Never regress progress bar or overwrite a newer stage caption
-      delete normalized.progress;
-      delete normalized.status;
-    } else {
-      lastSplashProgress = normalized.progress;
-    }
-  }
   try {
-    splashWindow.webContents.send(SPLASH_STATE_CHANNEL, normalized);
+    splashWindow.webContents.send(SPLASH_STATE_CHANNEL, payload);
   } catch {
     // Ignore if splash webContents is already tearing down
+  }
+}
+
+function pushSplashState(payload: SplashStatePayload): void {
+  if (!splashStateBuffer) {
+    return;
+  }
+  const readyPayload = splashStateBuffer.merge(payload);
+  if (readyPayload) {
+    sendSplashPayload(readyPayload);
   }
 }
 
@@ -274,6 +277,14 @@ function clearSplashTimers(): void {
 }
 
 function createSplashWindow(theme: ResolvedWindowTheme): BrowserWindow {
+  splashLoadFailed = false;
+  splashStateBuffer = new SplashStateBuffer({
+    theme,
+    version: app.getVersion(),
+    status: '正在初始化桌面工作区…',
+    progress: 24,
+  });
+
   const icon = resolveWindowIconPath();
   const win = new BrowserWindow({
     width: 460,
@@ -299,17 +310,34 @@ function createSplashWindow(theme: ResolvedWindowTheme): BrowserWindow {
     },
   });
 
-  win.webContents.once('did-finish-load', () => {
-    pushSplashState({
-      theme,
-      version: app.getVersion(),
-      status: '正在初始化桌面工作区…',
-      progress: 24,
-    });
+  const handleSplashLoadFailure = (reason: string): void => {
+    if (splashLoadFailed) {
+      return;
+    }
+    splashLoadFailed = true;
+    console.error('[MeetingCopilot] Splash screen failed to load:', reason);
+    if (!win.isDestroyed()) {
+      win.destroy();
+    }
+    if (splashWindow === win) {
+      splashWindow = null;
+    }
+  };
+
+  win.webContents.once('dom-ready', () => {
+    if (splashWindow !== win || win.isDestroyed() || !splashStateBuffer) {
+      return;
+    }
+    const flushed = splashStateBuffer.markDomReady();
+    sendSplashPayload(flushed);
+  });
+
+  win.webContents.once('did-fail-load', (_event, errorCode, errorDescription) => {
+    handleSplashLoadFailure(`${errorCode} ${errorDescription}`);
   });
 
   win.once('ready-to-show', () => {
-    if (!isQuitting && !isHandingOffSplash && !win.isDestroyed()) {
+    if (!isQuitting && !isHandingOffSplash && !splashLoadFailed && !win.isDestroyed()) {
       win.show();
       startupCoordinator?.markSplashShown();
     }
@@ -321,14 +349,22 @@ function createSplashWindow(theme: ResolvedWindowTheme): BrowserWindow {
     }
     // If the user explicitly closes the splash window before mainWindow appears,
     // quit cleanly instead of stranding a hidden mainWindow + backend sidecar.
-    if (!isHandingOffSplash && !isQuitting && (!mainWindow || !mainWindow.isVisible())) {
+    // Ignore close events caused by handoff, shutdown, or splash load failure.
+    if (
+      !isHandingOffSplash &&
+      !isQuitting &&
+      !splashLoadFailed &&
+      (!mainWindow || !mainWindow.isVisible())
+    ) {
       startupCoordinator?.dispose();
       clearSplashTimers();
       app.quit();
     }
   });
 
-  void win.loadFile(resolveSplashHtmlPath());
+  void win.loadFile(resolveSplashHtmlPath()).catch((err: unknown) => {
+    handleSplashLoadFailure(err instanceof Error ? err.message : String(err));
+  });
   return win;
 }
 
@@ -339,7 +375,11 @@ function revealMainWindowFromSplash(): void {
   isHandingOffSplash = true;
   clearSplashTimers();
 
-  if (!splashWindow || splashWindow.isDestroyed()) {
+  if (!splashWindow || splashWindow.isDestroyed() || !splashWindow.isVisible()) {
+    if (splashWindow && !splashWindow.isDestroyed()) {
+      splashWindow.destroy();
+      splashWindow = null;
+    }
     focusMainWindow();
     return;
   }
@@ -594,7 +634,6 @@ async function bootstrap(): Promise<void> {
 
   if (!splashDisabled) {
     isHandingOffSplash = false;
-    lastSplashProgress = 0;
     startupCoordinator = new SplashHandoffCoordinator({
       minDisplayMs: 1050,
       maxWaitMs: 5500,
@@ -673,9 +712,14 @@ if (!gotSingleInstanceLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {
+    if (isQuitting) {
+      return;
+    }
     if (app.isReady()) {
       if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
         focusMainWindow();
+      } else if (splashWindow && !splashWindow.isDestroyed() && splashWindow.isVisible()) {
+        splashWindow.focus();
       } else if (splashWindow && !splashWindow.isDestroyed()) {
         splashWindow.show();
         splashWindow.focus();
@@ -692,6 +736,9 @@ if (!gotSingleInstanceLock) {
     void bootstrap();
 
     app.on('activate', () => {
+      if (isQuitting) {
+        return;
+      }
       if (BrowserWindow.getAllWindows().length === 0) {
         mainWindow = createMainWindow({ showImmediately: true });
       }

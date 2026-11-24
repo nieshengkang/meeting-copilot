@@ -6,6 +6,7 @@ import {
   getTitleBarThemeConfig,
   normalizeWindowTheme,
   SplashHandoffCoordinator,
+  SplashStateBuffer,
   TITLE_BAR_OVERLAY_HEIGHT,
 } from '../electron/windowChrome';
 import { App } from '../src/App';
@@ -145,9 +146,51 @@ describe('Frameless Desktop Chrome & Startup Splash Animation', () => {
     expect(header.className).not.toContain('pr-[152px]');
     expect(screen.getByTestId('command-palette-trigger').className).toContain('app-no-drag');
 
-    useConnectionStore.setState({ bridgeAvailable: true });
+    act(() => {
+      useConnectionStore.setState({ bridgeAvailable: true });
+    });
     rerender(<TopStatusBar activeTab="meeting" />);
     expect(screen.getByTestId('top-status-bar').className).toContain('pr-[152px]');
+  });
+
+  it('SplashStateBuffer retains pre-dom-ready updates, flushes once on dom-ready, and never regresses progress', () => {
+    const buffer = new SplashStateBuffer({
+      theme: 'dark',
+      version: '1.1.4',
+      status: '正在初始化桌面工作区…',
+      progress: 24,
+    });
+
+    // Before dom-ready, early updates are buffered (not dropped!) and return null
+    expect(
+      buffer.merge({ status: '正在启动本地语音与检索推理引擎…', progress: 56 }),
+    ).toBeNull();
+    // Stale lower progress must not overwrite newer stage
+    expect(buffer.merge({ status: '旧阶段', progress: 24 })).toBeNull();
+
+    // Flushing on dom-ready delivers full merged snapshot (theme + version + 56% + latest caption)
+    const flushed = buffer.markDomReady();
+    expect(flushed).toEqual({
+      theme: 'dark',
+      version: '1.1.4',
+      status: '正在启动本地语音与检索推理引擎…',
+      progress: 56,
+    });
+
+    // Post-dom-ready updates emit immediately while staying strictly monotonic
+    expect(buffer.merge({ status: '回退测试', progress: 40 })).toEqual({
+      theme: 'dark',
+      version: '1.1.4',
+      status: '正在启动本地语音与检索推理引擎…',
+      progress: 56,
+    });
+    expect(buffer.merge({ status: '准备就绪', progress: 100, exiting: true })).toEqual({
+      theme: 'dark',
+      version: '1.1.4',
+      status: '准备就绪',
+      progress: 100,
+      exiting: true,
+    });
   });
 
   it('App syncs resolvedTheme to desktop bridge setTitleBarTheme on mount and theme change', async () => {
