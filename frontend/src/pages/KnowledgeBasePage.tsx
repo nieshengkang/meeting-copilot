@@ -442,7 +442,7 @@ export function KnowledgeBasePage() {
 
           {/* Scrollable Main Content */}
           <div className="flex-1 overflow-y-auto px-6 py-5">
-            <div className="mx-auto max-w-5xl space-y-4">
+            <div data-testid="kb-content-container" className="w-full space-y-4">
               {/* Backend unavailable banner */}
               {!apiClient ? (
                 <div className="flex items-center gap-2.5 rounded-xl border border-hairline bg-subtle px-4 py-3 text-xs text-ink-secondary">

@@ -1207,7 +1207,7 @@ export function MeetingPage({ onNavigateToHistory }: MeetingPageProps = {}) {
             onEscapeKeyDown={(e) => {
               e.stopPropagation();
             }}
-            className="flex w-full max-w-xl flex-col gap-0 p-0"
+            className="flex w-[95vw] max-w-none flex-col gap-0 p-0 sm:w-[65vw]"
           >
             <SheetHeader className="shrink-0 border-b border-hairline px-5 py-4 pr-12">
               <SheetTitle>PRD 原文出处预览</SheetTitle>

@@ -906,7 +906,7 @@ export function HistoryPage({
         <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas">
           {!apiClient ? (
             <div className="p-6">
-              <div className="mx-auto flex max-w-2xl items-center gap-2.5 rounded-xl border border-hairline bg-subtle px-4 py-3 text-xs text-ink-secondary">
+              <div className="flex w-full items-center gap-2.5 rounded-xl border border-hairline bg-subtle px-4 py-3 text-xs text-ink-secondary">
                 <ServerOff className="h-4 w-4 shrink-0 text-ink-muted" />
                 <span>
                   本地服务尚未就绪，历史会议列表与纪要导出将在引擎启动后自动启用。
@@ -1107,7 +1107,7 @@ export function HistoryPage({
 
               {/* Scrollable Detail Body */}
               <div className="flex-1 overflow-y-auto px-6 py-5">
-                <div className="mx-auto max-w-4xl space-y-4">
+                <div data-testid="history-content-container" className="w-full space-y-4">
                   {error ? (
                     <div
                       data-testid="history-error-banner"
