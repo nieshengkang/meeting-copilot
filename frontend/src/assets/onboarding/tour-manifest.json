@@ -1,5 +1,5 @@
 {
-  "tourVersion": "1.1.6",
+  "tourVersion": "1.2.0",
   "themeCoverage": "light-schematic-with-dark-container-support",
   "themeCoverageNote": "首版采用高对比度离线矢量产品示意图（适配浅色/暗黑弹窗容器），后续可在 Windows 真机按固定演示数据集替换为双主题位图截图。",
   "maxTotalBytes": 8388608,

@@ -1,6 +1,6 @@
 # Wave 8 研发计划（交互重设计 P0：主控重构 / 托盘防丢录 / 悬浮窗升级 / 全局快捷键）
 
-- **状态**：`IN_PROGRESS`（2026-11-24 人工 CTO 批准，正在专题分支 `feat/wave-8-p0-ux-redesign` 执行）
+- **状态**：`DONE`（2026-11-25 经 PR `#57` / `2b679d4` 合入 `develop` 并随 `v1.2.0` 发布）
 - **基线版本**：`v1.1.6`（`develop` / `main` 已包含 Wave 7）
 - **上位裁决**：[12-Wave8-交互重设计P0增量裁决-v1.0.md](../docs/01-prd/12-Wave8-交互重设计P0增量裁决-v1.0.md)
 - **后端影响**：零后端 API Contract / SQLite Schema / WebSocket 破坏，纯前端 + Electron 主进程/Preload 增量。
