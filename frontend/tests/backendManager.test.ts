@@ -43,6 +43,7 @@ describe('BackendManager & helpers', () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
@@ -322,6 +323,14 @@ describe('BackendManager & helpers', () => {
       isPackagedSidecar: false,
     });
 
+    // Whitespace backendCwd falls back cleanly instead of passing empty cwd
+    const whitespaceCwd = resolveBackendLaunchConfig(
+      { packagedExecutable: fakeSidecar, backendCwd: '   ' },
+      { MC_BACKEND_CWD: '  ' },
+      tmpDir,
+    );
+    expect(whitespaceCwd.cwd).toBe(path.dirname(fakeSidecar));
+
     // Missing packaged executable fails with an actionable reinstall message
     const missingExe = path.join(tmpDir, 'backend', 'does-not-exist.exe');
     expect(() =>
@@ -330,6 +339,8 @@ describe('BackendManager & helpers', () => {
   });
 
   it('spawns packaged sidecar with empty args and UTF-8 Python stdio env vars', async () => {
+    vi.stubEnv('MC_PYTHON_BIN', '');
+    vi.stubEnv('MC_BACKEND_CWD', '');
     const fakeSidecar = path.join(tmpDir, 'sidecar', 'meeting-copilot-backend.exe');
     fs.mkdirSync(path.dirname(fakeSidecar), { recursive: true });
     fs.writeFileSync(fakeSidecar, 'placeholder');

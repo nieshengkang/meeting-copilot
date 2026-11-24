@@ -56,15 +56,25 @@ for pkg in ("jieba", "certifi", "docx"):
     datas += collect_data_files(pkg)
 
 # Native / complex packages requiring full binary + data + submodule collection
+def _is_test_artifact(path_or_mod: str) -> bool:
+    norm = path_or_mod.replace("\\", "/").lower()
+    return (
+        "/tests/" in norm
+        or norm.endswith("/tests")
+        or norm.endswith(".tests")
+        or ".tests." in norm
+    )
+
+
 for pkg in ("lancedb", "pyarrow", "lxml", "pyaudiowpatch"):
     pkg_datas, pkg_bins, pkg_hidden = collect_all(pkg)
-    datas += pkg_datas
+    datas += [d for d in pkg_datas if not _is_test_artifact(d[0]) and not _is_test_artifact(d[1])]
     binaries += pkg_bins
-    hiddenimports += pkg_hidden
+    hiddenimports += [m for m in pkg_hidden if not _is_test_artifact(m)]
 
 binaries += collect_dynamic_libs("soxr")
 hiddenimports += collect_submodules("soxr")
-hiddenimports += collect_submodules("lance_namespace")
+hiddenimports += [m for m in collect_submodules("lance_namespace") if not _is_test_artifact(m)]
 hiddenimports += collect_submodules("mammoth")
 hiddenimports += collect_submodules("app")
 
@@ -83,6 +93,9 @@ a = Analysis(
     excludes=[
         "pytest",
         "_pytest",
+        "pyarrow.tests",
+        "lancedb.tests",
+        "lance_namespace.tests",
         "tkinter",
         "matplotlib",
         "scipy",

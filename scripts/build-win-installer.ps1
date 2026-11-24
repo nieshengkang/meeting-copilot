@@ -60,6 +60,8 @@ if (-not $SkipBackendSmoke) {
 }
 
 Write-Host "`n[3/4] Building frontend renderer + Electron main/preload..." -ForegroundColor Yellow
+$PrevAutoDiscovery = $env:CSC_IDENTITY_AUTO_DISCOVERY
+$AutoDiscoveryModified = $false
 Push-Location $FrontendDir
 try {
     & npm run build
@@ -68,15 +70,23 @@ try {
     }
 
     Write-Host "`n[4/4] Packaging Windows x64 NSIS installer via electron-builder..." -ForegroundColor Yellow
-    # Disable auto-discovery of unrelated Windows cert stores unless CSC_LINK is explicitly provided
-    if (-not $env:CSC_LINK) {
+    # Disable auto-discovery of unrelated Windows cert stores unless CSC_LINK/WIN_CSC_LINK is provided
+    if ((-not $env:CSC_LINK) -and (-not $env:WIN_CSC_LINK)) {
         $env:CSC_IDENTITY_AUTO_DISCOVERY = "false"
+        $AutoDiscoveryModified = $true
     }
     & npx electron-builder --win nsis --config electron-builder.yml
     if ($LASTEXITCODE -ne 0) {
         throw "electron-builder NSIS packaging failed with exit code $LASTEXITCODE"
     }
 } finally {
+    if ($AutoDiscoveryModified) {
+        if ($null -eq $PrevAutoDiscovery) {
+            Remove-Item Env:CSC_IDENTITY_AUTO_DISCOVERY -ErrorAction SilentlyContinue
+        } else {
+            $env:CSC_IDENTITY_AUTO_DISCOVERY = $PrevAutoDiscovery
+        }
+    }
     Pop-Location
 }
 

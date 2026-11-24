@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+from collections import deque
 import io
 import json
 import os
+import queue
 import secrets
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -30,6 +33,10 @@ def _make_sample_docx_bytes() -> bytes:
 
 
 def main() -> int:
+    if len(sys.argv) < 2 or not sys.argv[1].strip():
+        print("Usage: python scripts/smoke_frozen_backend.py <path-to-meeting-copilot-backend.exe>", file=sys.stderr)
+        return 2
+
     exe_path = Path(sys.argv[1]).resolve()
     if not exe_path.is_file():
         print(f"[FAIL] Backend executable not found: {exe_path}", file=sys.stderr)
@@ -62,19 +69,51 @@ def main() -> int:
             encoding="utf-8",
             errors="replace",
         )
+
+        # Continuously drain stdout & stderr on daemon threads so Windows 4KB pipe buffers
+        # never stall the child process and readline() never defeats the startup timeout.
+        stdout_q: queue.Queue[str | None] = queue.Queue()
+        stderr_ring: deque[str] = deque(maxlen=80)
+        stderr_lock = threading.Lock()
+
+        def _drain_stdout() -> None:
+            assert proc.stdout is not None
+            try:
+                for line in proc.stdout:
+                    stdout_q.put(line)
+            finally:
+                stdout_q.put(None)
+
+        def _drain_stderr() -> None:
+            assert proc.stderr is not None
+            for line in proc.stderr:
+                cleaned = line.strip()
+                if cleaned:
+                    with stderr_lock:
+                        stderr_ring.append(cleaned)
+
+        t_out = threading.Thread(target=_drain_stdout, daemon=True)
+        t_err = threading.Thread(target=_drain_stderr, daemon=True)
+        t_out.start()
+        t_err.start()
+
+        def _format_stderr() -> str:
+            with stderr_lock:
+                return "\n".join(stderr_ring)
+
         try:
             ready_info = None
             deadline = time.perf_counter() + 25.0
-            assert proc.stdout is not None
             while time.perf_counter() < deadline:
-                if proc.poll() is not None:
-                    err_out = proc.stderr.read() if proc.stderr else ""
-                    print(f"[FAIL] Frozen backend exited prematurely ({proc.returncode}): {err_out}", file=sys.stderr)
-                    return 1
-                line = proc.stdout.readline()
-                if not line:
-                    time.sleep(0.05)
+                remaining = max(0.05, deadline - time.perf_counter())
+                try:
+                    line = stdout_q.get(timeout=min(0.25, remaining))
+                except queue.Empty:
+                    if proc.poll() is not None:
+                        break
                     continue
+                if line is None:
+                    break
                 stripped = line.strip()
                 if stripped.startswith("{") and stripped.endswith("}"):
                     try:
@@ -86,7 +125,20 @@ def main() -> int:
                         pass
 
             if not ready_info:
-                print("[FAIL] Timed out waiting for server.ready handshake", file=sys.stderr)
+                err_text = _format_stderr()
+                code = proc.poll()
+                print(
+                    f"[FAIL] Did not receive server.ready handshake (exit_code={code}).\n"
+                    f"Recent stderr:\n{err_text}",
+                    file=sys.stderr,
+                )
+                return 1
+
+            if ready_info.get("host") != "127.0.0.1":
+                print(
+                    f"[FAIL] Security violation: non-loopback host in server.ready: {ready_info.get('host')!r}",
+                    file=sys.stderr,
+                )
                 return 1
 
             boot_s = time.perf_counter() - t0
@@ -143,6 +195,8 @@ def main() -> int:
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait(timeout=5)
+            t_out.join(timeout=2)
+            t_err.join(timeout=2)
 
 
 if __name__ == "__main__":

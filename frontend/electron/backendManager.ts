@@ -56,12 +56,13 @@ export function resolveBackendLaunchConfig(
   baseDir: string = __dirname,
   existsSyncFn: (target: string) => boolean = fs.existsSync,
 ): ResolvedBackendLaunch {
+  const explicitCwd = options.backendCwd?.trim() || env.MC_BACKEND_CWD?.trim() || '';
   const explicitPython = options.pythonBin?.trim() || env.MC_PYTHON_BIN?.trim() || '';
   if (explicitPython) {
     return {
       command: explicitPython,
       args: options.backendArgs ?? ['-u', '-m', 'app.main'],
-      cwd: options.backendCwd ?? env.MC_BACKEND_CWD ?? path.resolve(baseDir, '..', '..', 'backend'),
+      cwd: explicitCwd || path.resolve(baseDir, '..', '..', 'backend'),
       isPackagedSidecar: false,
     };
   }
@@ -76,7 +77,7 @@ export function resolveBackendLaunchConfig(
     return {
       command: packagedExe,
       args: options.backendArgs ?? [],
-      cwd: options.backendCwd ?? path.dirname(packagedExe),
+      cwd: options.backendCwd?.trim() || path.dirname(packagedExe),
       isPackagedSidecar: true,
     };
   }
@@ -84,7 +85,7 @@ export function resolveBackendLaunchConfig(
   return {
     command: 'python',
     args: options.backendArgs ?? ['-u', '-m', 'app.main'],
-    cwd: options.backendCwd ?? env.MC_BACKEND_CWD ?? path.resolve(baseDir, '..', '..', 'backend'),
+    cwd: explicitCwd || path.resolve(baseDir, '..', '..', 'backend'),
     isPackagedSidecar: false,
   };
 }

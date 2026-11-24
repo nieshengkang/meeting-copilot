@@ -333,6 +333,9 @@ function createMainWindow(): BrowserWindow {
     if (mainWindow === win) {
       mainWindow = null;
     }
+    if (floatingWindow && !floatingWindow.isDestroyed()) {
+      floatingWindow.close();
+    }
   });
 
   return win;
@@ -389,11 +392,30 @@ async function bootstrap(): Promise<void> {
 // Ensure Windows system/corporate proxies never intercept local loopback REST/WS traffic
 app.commandLine.appendSwitch('proxy-bypass-list', '127.0.0.1;localhost');
 
+if (process.platform === 'win32') {
+  app.setAppUserModelId('com.meetingcopilot.desktop');
+}
+
+// Isolate packaged production userData cleanly under %APPDATA%\Meeting Copilot\
+// while respecting explicit --user-data-dir overrides used by isolated test launches.
+if (app.isPackaged) {
+  app.setName('Meeting Copilot');
+  const hasExplicitUserDataDir = process.argv.some(
+    (arg) => arg === '--user-data-dir' || arg.startsWith('--user-data-dir='),
+  );
+  if (!hasExplicitUserDataDir) {
+    app.setPath('userData', path.join(app.getPath('appData'), 'Meeting Copilot'));
+  }
+}
+
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {
+    if (app.isReady() && (!mainWindow || mainWindow.isDestroyed())) {
+      mainWindow = createMainWindow();
+    }
     focusMainWindow();
   });
 

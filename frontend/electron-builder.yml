@@ -1,6 +1,8 @@
 appId: com.meetingcopilot.desktop
 productName: Meeting Copilot
 copyright: Copyright © 2026 Meeting Copilot
+extraMetadata:
+  productName: Meeting Copilot
 directories:
   output: release
   buildResources: resources
@@ -9,6 +11,7 @@ files:
   - dist/**/*
   - dist-electron/**/*
   - package.json
+  - "!node_modules/**/*"
 extraResources:
   - from: ../backend/dist/meeting-copilot-backend
     to: backend
