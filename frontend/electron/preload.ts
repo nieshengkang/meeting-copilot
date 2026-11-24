@@ -11,6 +11,11 @@ import type {
   SecretStatus,
   SecretSyncResult,
   SecretUpdatePayload,
+  SettingsExportRequest,
+  SettingsExportResult,
+  SettingsImportApplyRequest,
+  SettingsImportApplyResult,
+  SettingsImportPickResult,
 } from './types';
 
 /**
@@ -31,6 +36,9 @@ const IPC_CHANNELS: typeof IpcChannelsType = {
   SET_FLOATING_WINDOW_OPTIONS: 'copilot:set-floating-window-options',
   GET_FLOATING_WINDOW_STATE: 'copilot:get-floating-window-state',
   SET_TITLE_BAR_THEME: 'copilot:set-title-bar-theme',
+  EXPORT_SETTINGS_BUNDLE: 'copilot:export-settings-bundle',
+  PICK_SETTINGS_IMPORT_BUNDLE: 'copilot:pick-settings-import-bundle',
+  APPLY_SETTINGS_IMPORT_BUNDLE: 'copilot:apply-settings-import-bundle',
 };
 
 const copilotBridge: CopilotBridgeApi = {
@@ -76,6 +84,23 @@ const copilotBridge: CopilotBridgeApi = {
 
   setTitleBarTheme: (theme: ResolvedWindowTheme) =>
     ipcRenderer.invoke(IPC_CHANNELS.SET_TITLE_BAR_THEME, theme) as Promise<void>,
+
+  exportSettingsBundle: (req: SettingsExportRequest) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.EXPORT_SETTINGS_BUNDLE,
+      req,
+    ) as Promise<SettingsExportResult>,
+
+  pickSettingsImportBundle: () =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.PICK_SETTINGS_IMPORT_BUNDLE,
+    ) as Promise<SettingsImportPickResult>,
+
+  applySettingsImportBundle: (req: SettingsImportApplyRequest) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.APPLY_SETTINGS_IMPORT_BUNDLE,
+      req,
+    ) as Promise<SettingsImportApplyResult>,
 };
 
 contextBridge.exposeInMainWorld('copilotBridge', copilotBridge);

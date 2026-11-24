@@ -1,16 +1,28 @@
 import {
   app,
   BrowserWindow,
+  dialog,
   globalShortcut,
   ipcMain,
   Menu,
   nativeTheme,
   safeStorage,
 } from 'electron';
+import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { BackendManager } from './backendManager';
-import { createElectronCryptoProvider, SecretStore } from './secretStore';
+import { createElectronCryptoProvider, SecretStore, type SecretBundle } from './secretStore';
+import {
+  buildDefaultExportFilename,
+  countSecretsInBundle,
+  createExportDocument,
+  decryptSecretBundle,
+  MAX_SETTINGS_IMPORT_BYTES,
+  parseSettingsBundleText,
+  SettingsTransferError,
+  type PortableSettingsDocument,
+} from './settingsTransfer';
 import {
   IPC_CHANNELS,
   SPLASH_STATE_CHANNEL,
@@ -21,6 +33,11 @@ import {
   type SecretClearTarget,
   type SecretSyncResult,
   type SecretUpdatePayload,
+  type SettingsExportRequest,
+  type SettingsExportResult,
+  type SettingsImportApplyRequest,
+  type SettingsImportApplyResult,
+  type SettingsImportPickResult,
   type SplashStatePayload,
 } from './types';
 import {
@@ -48,6 +65,81 @@ let lastSecretSyncAt: number | null = null;
 let lastSecretSyncError: string | null = null;
 let isQuitting = false;
 let currentWindowTheme: ResolvedWindowTheme = 'light';
+
+const PENDING_IMPORT_TTL_MS = 15 * 60 * 1000;
+const MAX_PENDING_IMPORTS = 5;
+const pendingSettingsImports = new Map<
+  string,
+  { document: PortableSettingsDocument; createdAt: number }
+>();
+const inFlightImportTokens = new Set<string>();
+
+function prunePendingImports(): void {
+  const cutoff = Date.now() - PENDING_IMPORT_TTL_MS;
+  for (const [token, entry] of pendingSettingsImports.entries()) {
+    if (entry.createdAt < cutoff && !inFlightImportTokens.has(token)) {
+      pendingSettingsImports.delete(token);
+    }
+  }
+  while (pendingSettingsImports.size > MAX_PENDING_IMPORTS) {
+    let evicted = false;
+    for (const key of pendingSettingsImports.keys()) {
+      if (!inFlightImportTokens.has(key)) {
+        pendingSettingsImports.delete(key);
+        evicted = true;
+        break;
+      }
+    }
+    if (!evicted) {
+      break;
+    }
+  }
+}
+
+function readBoundedSettingsFile(filePath: string): string {
+  let lstat: fs.Stats;
+  try {
+    lstat = fs.lstatSync(filePath);
+  } catch {
+    throw new SettingsTransferError('INVALID_FORMAT', '无法读取所选配置文件（文件可能已移动或删除）');
+  }
+  if (lstat.isSymbolicLink()) {
+    throw new SettingsTransferError('INVALID_FORMAT', '出于安全限制，不支持导入符号链接配置文件');
+  }
+  if (!lstat.isFile()) {
+    throw new SettingsTransferError('INVALID_FORMAT', '所选路径不是有效文件');
+  }
+
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const fstat = fs.fstatSync(fd);
+    if (!fstat.isFile()) {
+      throw new SettingsTransferError('INVALID_FORMAT', '所选路径不是有效文件');
+    }
+    if (fstat.size > MAX_SETTINGS_IMPORT_BYTES) {
+      throw new SettingsTransferError('FILE_TOO_LARGE', '配置文件体积超过 2 MB 上限');
+    }
+    const maxRead = MAX_SETTINGS_IMPORT_BYTES + 1;
+    const chunks: Buffer[] = [];
+    let total = 0;
+    const chunkBuf = Buffer.allocUnsafe(64 * 1024);
+    while (total < maxRead) {
+      const toRead = Math.min(chunkBuf.length, maxRead - total);
+      const bytesRead = fs.readSync(fd, chunkBuf, 0, toRead, null);
+      if (bytesRead <= 0) {
+        break;
+      }
+      chunks.push(Buffer.from(chunkBuf.subarray(0, bytesRead)));
+      total += bytesRead;
+    }
+    if (total > MAX_SETTINGS_IMPORT_BYTES) {
+      throw new SettingsTransferError('FILE_TOO_LARGE', '配置文件体积超过 2 MB 上限');
+    }
+    return Buffer.concat(chunks, total).toString('utf8');
+  } finally {
+    fs.closeSync(fd);
+  }
+}
 
 export function clampFloatingOpacity(value: number | undefined, fallback = 0.92): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -211,6 +303,231 @@ function registerIpcHandlers(): void {
     IPC_CHANNELS.SET_TITLE_BAR_THEME,
     (_event, theme: ResolvedWindowTheme): void => {
       applyMainWindowTheme(normalizeWindowTheme(theme));
+    },
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.EXPORT_SETTINGS_BUNDLE,
+    async (_event, req: SettingsExportRequest): Promise<SettingsExportResult> => {
+      let secretBundle: SecretBundle | undefined;
+      if (req?.includeSecrets) {
+        if (!secretStore || !secretStore.isEncryptionAvailable()) {
+          throw new Error('系统安全加密（DPAPI）不可用，无法读取已保存的 API 密钥');
+        }
+        secretBundle = secretStore.load();
+      }
+
+      // Validate settings & passphrase BEFORE prompting OS Save dialog
+      const { document, includedSecrets, secretCount } = createExportDocument({
+        settings: req?.settings,
+        uiPreferences: req?.uiPreferences,
+        appVersion: app.getVersion(),
+        includeSecrets: Boolean(req?.includeSecrets),
+        secretBundle,
+        passphrase: req?.passphrase,
+      });
+
+      const parentWin = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+      const dialogOptions: Electron.SaveDialogOptions = {
+        title: '导出 Meeting Copilot 系统设置',
+        defaultPath: path.join(app.getPath('documents'), buildDefaultExportFilename()),
+        filters: [
+          { name: 'Meeting Copilot 配置文件 (*.mc-settings.json)', extensions: ['json'] },
+        ],
+      };
+      const saveResult = parentWin
+        ? await dialog.showSaveDialog(parentWin, dialogOptions)
+        : await dialog.showSaveDialog(dialogOptions);
+
+      if (saveResult.canceled || !saveResult.filePath) {
+        return { canceled: true, includedSecrets: false, secretCount: 0 };
+      }
+
+      const targetPath = saveResult.filePath;
+      const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
+      try {
+        fs.writeFileSync(tmpPath, JSON.stringify(document, null, 2), {
+          encoding: 'utf8',
+          mode: 0o600,
+        });
+        fs.renameSync(tmpPath, targetPath);
+      } catch (err) {
+        try {
+          if (fs.existsSync(tmpPath)) {
+            fs.unlinkSync(tmpPath);
+          }
+        } catch {
+          // Ignore temp cleanup error
+        }
+        throw err;
+      }
+
+      return {
+        canceled: false,
+        filePath: targetPath,
+        includedSecrets,
+        secretCount,
+      };
+    },
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.PICK_SETTINGS_IMPORT_BUNDLE,
+    async (): Promise<SettingsImportPickResult> => {
+      prunePendingImports();
+      const parentWin = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+      const dialogOptions: Electron.OpenDialogOptions = {
+        title: '选择要导入的 Meeting Copilot 系统设置文件',
+        properties: ['openFile'],
+        filters: [
+          { name: 'Meeting Copilot 配置文件 (*.json)', extensions: ['json'] },
+          { name: '所有文件', extensions: ['*'] },
+        ],
+      };
+      const openResult = parentWin
+        ? await dialog.showOpenDialog(parentWin, dialogOptions)
+        : await dialog.showOpenDialog(dialogOptions);
+
+      if (openResult.canceled || openResult.filePaths.length === 0) {
+        return { canceled: true };
+      }
+
+      const filePath = openResult.filePaths[0];
+      const rawText = readBoundedSettingsFile(filePath);
+      const { document, preview } = parseSettingsBundleText(rawText);
+
+      const importToken = crypto.randomBytes(24).toString('hex');
+      pendingSettingsImports.set(importToken, { document, createdAt: Date.now() });
+      prunePendingImports();
+
+      return {
+        canceled: false,
+        importToken,
+        fileName: path.basename(filePath),
+        preview,
+      };
+    },
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.APPLY_SETTINGS_IMPORT_BUNDLE,
+    async (_event, req: SettingsImportApplyRequest): Promise<SettingsImportApplyResult> => {
+      prunePendingImports();
+      const token = typeof req?.importToken === 'string' ? req.importToken : '';
+      const pending = pendingSettingsImports.get(token);
+      if (!pending) {
+        throw new Error('导入会话已失效或过期，请重新选择配置文件');
+      }
+      if (inFlightImportTokens.has(token)) {
+        throw new Error('正在导入当前配置，请勿重复提交');
+      }
+      if (!backendManager || backendManager.getConnectionInfo().state !== 'ready') {
+        throw new Error('本地引擎尚未就绪，请等待引擎就绪后重试导入');
+      }
+
+      inFlightImportTokens.add(token);
+      try {
+        const { document } = pending;
+        let decryptedBundle: SecretBundle | null = null;
+        let secretCount = 0;
+
+        if (document.includes_secrets && document.encrypted_secrets) {
+          if (!secretStore || !secretStore.isEncryptionAvailable()) {
+            throw new Error('当前系统安全加密（DPAPI）不可用，无法安全写入导入的 API 密钥');
+          }
+          // Verify passphrase + AEAD AAD binding settings BEFORE touching SecretStore or SQLite
+          decryptedBundle = decryptSecretBundle(
+            document.encrypted_secrets,
+            req?.passphrase ?? '',
+            document.settings,
+          );
+          secretCount = countSecretsInBundle(decryptedBundle);
+        }
+
+        // Read authoritative local hardware audio device IDs directly from SQLite backend
+        const currentBackendSettings = await backendManager.getSettings();
+        const currentAudioRaw =
+          currentBackendSettings &&
+          typeof currentBackendSettings.audio === 'object' &&
+          currentBackendSettings.audio !== null
+            ? (currentBackendSettings.audio as Record<string, unknown>)
+            : {};
+        const preservedOutputId =
+          typeof currentAudioRaw.output_device_id === 'string' &&
+          currentAudioRaw.output_device_id.trim().length > 0
+            ? currentAudioRaw.output_device_id.trim()
+            : 'default';
+        const preservedInputId =
+          typeof currentAudioRaw.input_device_id === 'string' &&
+          currentAudioRaw.input_device_id.trim().length > 0
+            ? currentAudioRaw.input_device_id.trim()
+            : 'default';
+
+        const mergedPayload: Record<string, unknown> = {
+          audio: {
+            output_device_id: preservedOutputId,
+            input_device_id: preservedInputId,
+            mic_enabled: document.settings.audio.mic_enabled,
+          },
+          asr: { ...document.settings.asr },
+          llm: {
+            primary_profile_id: document.settings.llm.primary_profile_id,
+            fallback_profile_id: document.settings.llm.fallback_profile_id,
+            profiles: document.settings.llm.profiles.map((p) => ({ ...p })),
+          },
+          embedding: { ...document.settings.embedding },
+          explain: { ...document.settings.explain },
+        };
+
+        let previousSecrets: SecretBundle | null = null;
+        let secretsOverwritten = false;
+        let secretSyncResult: SecretSyncResult | undefined;
+        let appliedSettings: Record<string, unknown>;
+
+        try {
+          if (decryptedBundle && secretStore) {
+            previousSecrets = secretStore.load();
+            secretStore.save(decryptedBundle);
+            secretsOverwritten = true;
+            secretSyncResult = await syncStoredSecretsToBackend();
+            if (!secretSyncResult.synced) {
+              throw new Error(
+                secretSyncResult.syncError || '同步导入的 API 密钥至本地后端失败',
+              );
+            }
+          }
+
+          appliedSettings = await backendManager.updateSettings(mergedPayload);
+        } catch (commitErr) {
+          // Roll back target PC's prior secrets so a mid-import failure never causes split-brain or key loss
+          if (secretsOverwritten && previousSecrets && secretStore) {
+            try {
+              secretStore.save(previousSecrets);
+              await syncStoredSecretsToBackend();
+            } catch (rollbackErr) {
+              console.error(
+                '[MeetingCopilot] Failed to roll back secrets after import error:',
+                rollbackErr,
+              );
+            }
+          }
+          throw commitErr;
+        }
+
+        pendingSettingsImports.delete(token);
+
+        return {
+          settings: document.settings,
+          appliedSettings,
+          uiPreferences: document.ui_preferences,
+          secretsImported: Boolean(decryptedBundle),
+          secretCount,
+          secretStatus: secretStore?.getStatus(),
+          secretSyncResult,
+        };
+      } finally {
+        inFlightImportTokens.delete(token);
+      }
     },
   );
 }
