@@ -1,3 +1,5 @@
+import type { AppSettings } from './contract';
+
 export type BackendMode = 'managed' | 'external';
 
 export type BackendLifecycleState = 'stopped' | 'starting' | 'ready' | 'error';
@@ -153,9 +155,11 @@ export interface SettingsImportApplyRequest {
 
 export interface SettingsImportApplyResult {
   settings: PortableAppSettings;
+  appliedSettings?: AppSettings;
   uiPreferences: PortableUiPreferences;
   secretsImported: boolean;
   secretCount: number;
+  secretStatus?: SecretStatus;
   secretSyncResult?: SecretSyncResult;
 }
 

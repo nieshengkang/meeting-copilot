@@ -295,12 +295,143 @@ describe('SettingsPage One-Click Import & Export Flow', () => {
     expect(useThemeStore.getState().sidebarCollapsed).toBe(true);
   });
 
-  it('disables import and export buttons gracefully in browser preview mode without desktop bridge', () => {
+  it('disables import and export buttons gracefully in browser preview mode and when settings failed to load', async () => {
     delete window.copilotBridge;
     useConnectionStore.setState({ bridgeAvailable: false, apiClient: null });
-    render(<SettingsPage />);
+    const { unmount } = render(<SettingsPage />);
 
     expect(screen.getByTestId('settings-import-btn')).toBeDisabled();
     expect(screen.getByTestId('settings-export-btn')).toBeDisabled();
+    unmount();
+
+    // Even with bridge + apiClient present, if initial GET /api/v1/settings failed
+    // (hasLoadedSettings === false), Import/Export must stay disabled so defaults never overwrite real audio IDs
+    const failingClient = new LocalCoreApiClient({
+      baseUrl: 'http://127.0.0.1:54321',
+      token: 't'.repeat(64),
+      fetchFn: vi.fn(async () => jsonRes({ error: { code: 'INTERNAL_ERROR', message: 'db locked' } }, 500)),
+    });
+    setupDesktopMocks();
+    useConnectionStore.setState({ bridgeAvailable: true, apiClient: failingClient });
+    useSettingsStore.setState({ hasLoadedSettings: false });
+    render(<SettingsPage />);
+
+    await waitFor(() => {
+      expect(useSettingsStore.getState().loading).toBe(false);
+    });
+    expect(screen.getByTestId('settings-import-btn')).toBeDisabled();
+    expect(screen.getByTestId('settings-export-btn')).toBeDisabled();
+  });
+
+  it('supports sanitized non-secret export and non-secret atomic import via appliedSettings without passphrase', async () => {
+    const importedApplied: AppSettings = {
+      ...DEFAULT_APP_SETTINGS,
+      audio: {
+        output_device_id: 'target_pc_speaker_wasapi_42',
+        input_device_id: 'target_pc_mic_wasapi_7',
+        mic_enabled: false,
+      },
+      asr: {
+        ...DEFAULT_APP_SETTINGS.asr,
+        provider: 'dashscope',
+        engine: 'paraformer-realtime-v2',
+        has_credentials: true,
+      },
+      explain: {
+        verbosity: 'concise',
+        explain_self: true,
+        pause_seconds: 1.5,
+        max_chars: 180,
+        max_seconds: 25,
+      },
+    };
+
+    const { bridge, putPayloads } = setupDesktopMocks({
+      exportSettingsBundle: vi.fn(async () => ({
+        canceled: false,
+        filePath: 'C:/Users/Test/Documents/sanitized.mc-settings.json',
+        includedSecrets: false,
+        secretCount: 0,
+      })),
+      pickSettingsImportBundle: vi.fn(async () => ({
+        canceled: false,
+        importToken: 'tok_nosecret_1',
+        fileName: 'team-defaults.mc-settings.json',
+        preview: {
+          appVersion: '1.1.4',
+          exportedAt: '2026-11-24T06:00:00.000Z',
+          includesSecrets: false,
+          asrProvider: 'dashscope',
+          asrEngine: 'paraformer-realtime-v2',
+          primaryLlmName: '默认模拟模型',
+          primaryLlmModel: 'mock-llm',
+          llmProfileCount: 1,
+          embeddingProvider: 'mock',
+          embeddingModel: 'mock-embed',
+          verbosity: 'concise' as const,
+          theme: 'light' as const,
+        },
+      })),
+      applySettingsImportBundle: vi.fn(async () => ({
+        settings: {
+          audio: { mic_enabled: false },
+          asr: {
+            provider: 'dashscope',
+            app_id: '',
+            engine: 'paraformer-realtime-v2',
+            hotwords_enabled: false,
+          },
+          llm: {
+            primary_profile_id: DEFAULT_APP_SETTINGS.llm.primary_profile_id,
+            fallback_profile_id: null,
+            profiles: DEFAULT_APP_SETTINGS.llm.profiles.map((p) => ({
+              id: p.id,
+              name: p.name,
+              provider: p.provider,
+              base_url: p.base_url,
+              model: p.model,
+            })),
+          },
+          embedding: {
+            provider: 'mock',
+            base_url: '',
+            model: 'mock-embed',
+          },
+          explain: importedApplied.explain,
+        },
+        appliedSettings: importedApplied,
+        uiPreferences: { theme: 'light' as const, sidebar_collapsed: false },
+        secretsImported: false,
+        secretCount: 0,
+      })),
+    });
+
+    render(<SettingsPage />);
+
+    const exportBtn = await screen.findByTestId('settings-export-btn');
+    await waitFor(() => expect(exportBtn).not.toBeDisabled());
+    fireEvent.click(exportBtn);
+
+    // Toggle off includeSecrets -> no passphrase inputs required
+    fireEvent.click(screen.getByTestId('export-include-secrets-switch'));
+    expect(screen.queryByTestId('export-passphrase-input')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('export-confirm-btn'));
+
+    await waitFor(() => expect(bridge.exportSettingsBundle).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(bridge.exportSettingsBundle!).mock.calls[0][0].includeSecrets).toBe(false);
+
+    // Import non-secret file -> no passphrase input shown, commits main-process appliedSettings without extra PUT
+    fireEvent.click(screen.getByTestId('settings-import-btn'));
+    expect(await screen.findByTestId('settings-import-dialog')).toBeInTheDocument();
+    expect(screen.queryByTestId('import-passphrase-input')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('import-confirm-btn'));
+
+    await waitFor(() => {
+      expect(useSettingsStore.getState().settings.explain.verbosity).toBe('concise');
+    });
+    expect(putPayloads.length).toBe(0);
+    expect(useSettingsStore.getState().settings.audio.output_device_id).toBe(
+      'target_pc_speaker_wasapi_42',
+    );
   });
 });

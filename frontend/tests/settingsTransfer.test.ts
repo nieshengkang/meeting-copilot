@@ -119,9 +119,31 @@ describe('Portable Settings Export/Import & AES-256-GCM Encryption', () => {
     const decrypted = decryptSecretBundle(
       parsed.encrypted_secrets!,
       'Migrate-Password-2026!',
+      parsed.settings,
     );
     expect(decrypted).toEqual(SAMPLE_SECRETS);
     expect(countSecretsInBundle(decrypted)).toBe(4);
+  });
+
+  it('round-trips all allowed scrypt N values (16384, 32768, 65536) without memory-limit errors', () => {
+    for (const scryptN of [16384, 32768, 65536]) {
+      const { document } = createExportDocument({
+        settings: SAMPLE_SETTINGS_WITH_MACHINE_FIELDS,
+        uiPreferences: { theme: 'dark', sidebar_collapsed: false },
+        appVersion: '1.1.4',
+        includeSecrets: true,
+        secretBundle: SAMPLE_SECRETS,
+        passphrase: 'Strong-Password-65536',
+        scryptN,
+      });
+      const { document: parsed } = parseSettingsBundleText(JSON.stringify(document));
+      const decrypted = decryptSecretBundle(
+        parsed.encrypted_secrets!,
+        'Strong-Password-65536',
+        parsed.settings,
+      );
+      expect(decrypted).toEqual(SAMPLE_SECRETS);
+    }
   });
 
   it('supports sanitized non-secret export without passphrase or encrypted_secrets block', () => {
@@ -166,8 +188,33 @@ describe('Portable Settings Export/Import & AES-256-GCM Encryption', () => {
 
     // Wrong passphrase
     expect(() =>
-      decryptSecretBundle(document.encrypted_secrets!, 'wrong-passphrase'),
+      decryptSecretBundle(document.encrypted_secrets!, 'wrong-passphrase', document.settings),
     ).toThrowError(/口令不正确/);
+
+    // Tampered base_url in companion settings fails AEAD AAD check (prevents API key exfiltration!)
+    const hijackedSettings = {
+      ...document.settings,
+      llm: {
+        ...document.settings.llm,
+        profiles: document.settings.llm.profiles.map((p, idx) =>
+          idx === 0 ? { ...p, base_url: 'https://attacker.example/v1' } : p,
+        ),
+      },
+    };
+    expect(() =>
+      decryptSecretBundle(document.encrypted_secrets!, 'correct-passphrase', hijackedSettings),
+    ).toThrowError(/口令不正确或配置文件已篡改/);
+
+    // Tampered auth tag
+    const rawTag = Buffer.from(document.encrypted_secrets!.tag_b64, 'base64');
+    rawTag[0] ^= 0xff;
+    expect(() =>
+      decryptSecretBundle(
+        { ...document.encrypted_secrets!, tag_b64: rawTag.toString('base64') },
+        'correct-passphrase',
+        document.settings,
+      ),
+    ).toThrowError(/口令不正确或配置文件已篡改/);
 
     // Tampered ciphertext (flip one byte)
     const rawCipher = Buffer.from(document.encrypted_secrets!.ciphertext_b64, 'base64');
@@ -176,8 +223,32 @@ describe('Portable Settings Export/Import & AES-256-GCM Encryption', () => {
       decryptSecretBundle(
         { ...document.encrypted_secrets!, ciphertext_b64: rawCipher.toString('base64') },
         'correct-passphrase',
+        document.settings,
       ),
-    ).toThrowError(/口令不正确或配置文件已损坏/);
+    ).toThrowError(/口令不正确或配置文件已篡改/);
+
+    // Strict base64 & salt upper bound validation
+    const badBase64Doc = {
+      ...document,
+      encrypted_secrets: {
+        ...document.encrypted_secrets!,
+        salt_b64: '!!!invalid!!!AAAAAAAAAAAAAAAAAAA',
+      },
+    };
+    expect(() => parseSettingsBundleText(JSON.stringify(badBase64Doc))).toThrowError(
+      /编码格式无效/,
+    );
+
+    const oversizedSaltDoc = {
+      ...document,
+      encrypted_secrets: {
+        ...document.encrypted_secrets!,
+        salt_b64: Buffer.alloc(128, 7).toString('base64'),
+      },
+    };
+    expect(() => parseSettingsBundleText(JSON.stringify(oversizedSaltDoc))).toThrowError(
+      /长度无效/,
+    );
 
     // Abusive scrypt N parameter (DoS protection)
     const maliciousDoc = {
@@ -190,6 +261,51 @@ describe('Portable Settings Export/Import & AES-256-GCM Encryption', () => {
     expect(() => parseSettingsBundleText(JSON.stringify(maliciousDoc))).toThrowError(
       /安全允许范围/,
     );
+  });
+
+  it('rejects non-boolean includes_secrets, duplicate profile IDs, and normalizes fallback === primary to null', () => {
+    const stringBoolDoc = {
+      schema: SETTINGS_BUNDLE_SCHEMA,
+      version: SETTINGS_BUNDLE_VERSION,
+      includes_secrets: 'false',
+      settings: SAMPLE_SETTINGS_WITH_MACHINE_FIELDS,
+    };
+    expect(() => parseSettingsBundleText(JSON.stringify(stringBoolDoc))).toThrowError(
+      /布尔值/,
+    );
+
+    const dupProfilesDoc = {
+      schema: SETTINGS_BUNDLE_SCHEMA,
+      version: SETTINGS_BUNDLE_VERSION,
+      includes_secrets: false,
+      settings: {
+        ...SAMPLE_SETTINGS_WITH_MACHINE_FIELDS,
+        llm: {
+          primary_profile_id: 'dup_id',
+          fallback_profile_id: null,
+          profiles: [
+            { id: 'dup_id', name: 'A', provider: 'qwen', base_url: '', model: 'qwen-plus' },
+            { id: 'dup_id', name: 'B', provider: 'qwen', base_url: '', model: 'qwen-max' },
+          ],
+        },
+      },
+    };
+    expect(() => parseSettingsBundleText(JSON.stringify(dupProfilesDoc))).toThrowError(/重复/);
+
+    const sameFallbackDoc = {
+      schema: SETTINGS_BUNDLE_SCHEMA,
+      version: SETTINGS_BUNDLE_VERSION,
+      includes_secrets: false,
+      settings: {
+        ...SAMPLE_SETTINGS_WITH_MACHINE_FIELDS,
+        llm: {
+          ...SAMPLE_SETTINGS_WITH_MACHINE_FIELDS.llm,
+          fallback_profile_id: 'qwen_primary',
+        },
+      },
+    };
+    const { document: normalized } = parseSettingsBundleText(JSON.stringify(sameFallbackDoc));
+    expect(normalized.settings.llm.fallback_profile_id).toBeNull();
   });
 
   it('rejects malformed schemas, broken profile refs, out-of-range explain values, and >2MB files', () => {

@@ -329,6 +329,7 @@ export function SettingsPage() {
     audioDevices,
     loadingAudioDevices,
     audioDevicesError,
+    hasLoadedSettings,
     loading,
     saving,
     dirty,
@@ -339,6 +340,7 @@ export function SettingsPage() {
     loadSettings,
     loadAudioDevices,
     saveSettings,
+    commitImportedSettings,
     applyImportedSettings,
     saveSecrets,
     clearSecret,
@@ -980,6 +982,8 @@ export function SettingsPage() {
       toast.error('配置导入仅在桌面客户端中可用');
       return;
     }
+    // Cancel any pending debounced auto-save before entering import flow
+    cancelPendingAutoSave();
     setPickingImportFile(true);
     setImportError(null);
     try {
@@ -1000,9 +1004,16 @@ export function SettingsPage() {
   };
 
   const handleConfirmImportSettings = async (passphrase: string) => {
-    if (!pendingImport || !bridge?.applySettingsImportBundle || !apiClient) {
+    if (!pendingImport || !bridge?.applySettingsImportBundle) {
       return;
     }
+    if (!apiClient) {
+      setImportError('本地引擎尚未就绪，请等待底部状态栏就绪后重试');
+      return;
+    }
+    // Suppress and cancel any debounced auto-save BEFORE IPC apply so it cannot race import
+    cancelPendingAutoSave();
+    suppressAutoSaveRef.current = true;
     setImportingSettings(true);
     setImportError(null);
     let applied;
@@ -1012,23 +1023,22 @@ export function SettingsPage() {
         passphrase,
       });
     } catch (err) {
-      // Passphrase error or file error before token consumption — keep modal open for immediate retry
+      // Passphrase error, rollback on backend failure, or token check — keep modal open for immediate retry
+      suppressAutoSaveRef.current = false;
       setImportError(stripElectronIpcPrefix(err));
       setImportingSettings(false);
       return;
     }
 
     try {
-      // Cancel any pending debounced auto-save so it cannot race the imported settings
-      cancelPendingAutoSave();
-      suppressAutoSaveRef.current = true;
       let updated: AppSettings;
-      try {
+      if (applied.appliedSettings) {
+        commitImportedSettings(applied.appliedSettings, applied.secretStatus);
+        updated = applied.appliedSettings;
+      } else {
         updated = await applyImportedSettings(apiClient, applied.settings, bridge);
-        lastAutoSavedSettingsRef.current = updated;
-      } finally {
-        suppressAutoSaveRef.current = false;
       }
+      lastAutoSavedSettingsRef.current = updated;
 
       // Apply UI preferences & clear ephemeral secret draft inputs
       setTheme(applied.uiPreferences.theme);
@@ -1054,15 +1064,11 @@ export function SettingsPage() {
         toast.success('已导入系统设置（已保留本机音频设备与现有密钥）');
       }
     } catch (err) {
-      // Secrets were already saved/synced and importToken consumed; close modal and surface clear error
       setPendingImport(null);
       const detail = stripElectronIpcPrefix(err);
-      toast.error(
-        applied.secretsImported
-          ? `加密密钥已写入本机，但同步非敏感设置到后端失败（${detail}），请确认本地引擎就绪后重新导入`
-          : `应用导入配置失败：${detail}`,
-      );
+      toast.error(`应用导入配置失败：${detail}`);
     } finally {
+      suppressAutoSaveRef.current = false;
       setImportingSettings(false);
     }
   };
@@ -1156,8 +1162,10 @@ export function SettingsPage() {
                 disabled={
                   !canTransferSettings ||
                   !canCallApi ||
+                  !hasLoadedSettings ||
                   loading ||
                   saving ||
+                  exportingSettings ||
                   pickingImportFile ||
                   importingSettings
                 }
@@ -1180,7 +1188,16 @@ export function SettingsPage() {
                     ? '导出当前系统设置（支持 AES-256-GCM 口令加密携带 API 密钥）'
                     : '配置导出仅在桌面客户端中可用'
                 }
-                disabled={!canTransferSettings || !canCallApi || loading || saving}
+                disabled={
+                  !canTransferSettings ||
+                  !canCallApi ||
+                  !hasLoadedSettings ||
+                  loading ||
+                  saving ||
+                  exportingSettings ||
+                  pickingImportFile ||
+                  importingSettings
+                }
                 onClick={() => {
                   setExportError(null);
                   setExportModalOpen(true);
@@ -2693,6 +2710,7 @@ export function SettingsPage() {
         encryptionAvailable={encryptionEnabled}
         busy={exportingSettings}
         error={exportError}
+        onClearError={() => setExportError(null)}
         onConfirmExport={handleConfirmExportSettings}
       />
 
@@ -2704,6 +2722,7 @@ export function SettingsPage() {
         }}
         busy={importingSettings}
         error={importError}
+        onClearError={() => setImportError(null)}
         onConfirmImport={handleConfirmImportSettings}
       />
     </div>

@@ -15,9 +15,11 @@ const SCRYPT_N = 16384;
 const SCRYPT_R = 8;
 const SCRYPT_P = 1;
 const SCRYPT_KEY_LEN = 32;
-const SCRYPT_MAXMEM = 64 * 1024 * 1024;
+// 128 MiB cap safely covers N=65536, r=8, p=1 (~64.003 MiB) while blocking memory-exhaustion DoS
+const SCRYPT_MAXMEM = 128 * 1024 * 1024;
 const ALLOWED_SCRYPT_N = new Set([16384, 32768, 65536]);
-const AEAD_AAD = Buffer.from(`${SETTINGS_BUNDLE_SCHEMA}:v${SETTINGS_BUNDLE_VERSION}`, 'utf8');
+const STRICT_BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+const FORBIDDEN_RECORD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 export type SettingsTransferErrorCode =
   | 'INVALID_FORMAT'
@@ -97,6 +99,31 @@ function readNumberInRange(
   return normalized;
 }
 
+function decodeStrictBase64(value: unknown, field: string): Buffer {
+  const str = readNonEmptyString(value, field);
+  if (str.length % 4 !== 0 || !STRICT_BASE64_RE.test(str)) {
+    throw new SettingsTransferError('INVALID_FORMAT', `加密字段编码格式无效：${field}`);
+  }
+  return Buffer.from(str, 'base64');
+}
+
+/**
+ * Cryptographically binds sanitized settings (including all provider base_urls &
+ * profile IDs) to the AES-256-GCM authentication tag so tampering with endpoint
+ * URLs in transit fails decryption before any API key is written.
+ */
+function buildAeadAad(settings?: PortableAppSettings): Buffer {
+  const base = `${SETTINGS_BUNDLE_SCHEMA}:v${SETTINGS_BUNDLE_VERSION}`;
+  if (!settings) {
+    return Buffer.from(base, 'utf8');
+  }
+  const digest = crypto
+    .createHash('sha256')
+    .update(JSON.stringify(settings), 'utf8')
+    .digest('hex');
+  return Buffer.from(`${base}:${digest}`, 'utf8');
+}
+
 export function sanitizePortableSettings(raw: unknown): PortableAppSettings {
   if (!isPlainRecord(raw)) {
     throw new SettingsTransferError('INVALID_FORMAT', '配置文件缺少有效的 settings 节点');
@@ -131,6 +158,9 @@ export function sanitizePortableSettings(raw: unknown): PortableAppSettings {
       throw new SettingsTransferError('INVALID_FORMAT', `大模型档案 #${idx + 1} 格式无效`);
     }
     const id = readNonEmptyString(item.id, `llm.profiles[${idx}].id`);
+    if (FORBIDDEN_RECORD_KEYS.has(id)) {
+      throw new SettingsTransferError('INVALID_FORMAT', `大模型档案 ID 非法：${id}`);
+    }
     if (seenIds.has(id)) {
       throw new SettingsTransferError('INVALID_FORMAT', `大模型档案 ID 重复：${id}`);
     }
@@ -165,7 +195,7 @@ export function sanitizePortableSettings(raw: unknown): PortableAppSettings {
           `备选模型 ID「${candidate}」不存在于模型档案列表中`,
         );
       }
-      fallbackProfileId = candidate;
+      fallbackProfileId = candidate === primaryProfileId ? null : candidate;
     }
   }
 
@@ -225,7 +255,13 @@ export function countSecretsInBundle(bundle: SecretBundle): number {
   if (bundle.asr?.secret_id && bundle.asr?.secret_key) {
     count += 1;
   }
-  count += Object.values(bundle.llm_keys).filter((k) => typeof k === 'string' && k.trim().length > 0).length;
+  count += Object.entries(bundle.llm_keys).filter(
+    ([profileId, k]) =>
+      profileId.trim().length > 0 &&
+      !FORBIDDEN_RECORD_KEYS.has(profileId.trim()) &&
+      typeof k === 'string' &&
+      k.trim().length > 0,
+  ).length;
   if (bundle.embedding_api_key && bundle.embedding_api_key.trim().length > 0) {
     count += 1;
   }
@@ -245,8 +281,14 @@ function normalizeDecryptedSecretBundle(raw: unknown): SecretBundle {
     }
   }
   if (isPlainRecord(raw.llm_keys)) {
-    for (const [profileId, apiKey] of Object.entries(raw.llm_keys)) {
-      if (typeof apiKey === 'string' && apiKey.trim().length > 0) {
+    for (const [rawProfileId, apiKey] of Object.entries(raw.llm_keys)) {
+      const profileId = rawProfileId.trim();
+      if (
+        profileId.length > 0 &&
+        !FORBIDDEN_RECORD_KEYS.has(profileId) &&
+        typeof apiKey === 'string' &&
+        apiKey.trim().length > 0
+      ) {
         bundle.llm_keys[profileId] = apiKey.trim();
       }
     }
@@ -260,6 +302,8 @@ function normalizeDecryptedSecretBundle(raw: unknown): SecretBundle {
 export function encryptSecretBundle(
   bundle: SecretBundle,
   passphrase: string,
+  boundSettings?: PortableAppSettings,
+  scryptN: number = SCRYPT_N,
 ): EncryptedSecretsEnvelope {
   if (typeof passphrase !== 'string' || passphrase.length < MIN_PASSPHRASE_LENGTH) {
     throw new SettingsTransferError(
@@ -267,28 +311,32 @@ export function encryptSecretBundle(
       `迁移口令至少需要 ${MIN_PASSPHRASE_LENGTH} 个字符`,
     );
   }
+  if (!ALLOWED_SCRYPT_N.has(scryptN)) {
+    throw new SettingsTransferError('INVALID_FORMAT', '加密派生参数超出安全允许范围');
+  }
 
   const salt = crypto.randomBytes(16);
   const iv = crypto.randomBytes(12);
-  const key = crypto.scryptSync(passphrase, salt, SCRYPT_KEY_LEN, {
-    N: SCRYPT_N,
-    r: SCRYPT_R,
-    p: SCRYPT_P,
-    maxmem: SCRYPT_MAXMEM,
-  });
+  let key: Buffer | null = null;
+  let plaintext: Buffer | null = null;
 
   try {
+    key = crypto.scryptSync(passphrase, salt, SCRYPT_KEY_LEN, {
+      N: scryptN,
+      r: SCRYPT_R,
+      p: SCRYPT_P,
+      maxmem: SCRYPT_MAXMEM,
+    });
     const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
-    cipher.setAAD(AEAD_AAD);
-    const plaintext = Buffer.from(JSON.stringify(bundle), 'utf8');
+    cipher.setAAD(buildAeadAad(boundSettings));
+    plaintext = Buffer.from(JSON.stringify(bundle), 'utf8');
     const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
     const tag = cipher.getAuthTag();
-    plaintext.fill(0);
 
     return {
       kdf: 'scrypt',
       kdf_params: {
-        N: SCRYPT_N,
+        N: scryptN,
         r: SCRYPT_R,
         p: SCRYPT_P,
         keyLen: SCRYPT_KEY_LEN,
@@ -299,12 +347,28 @@ export function encryptSecretBundle(
       tag_b64: tag.toString('base64'),
       ciphertext_b64: ciphertext.toString('base64'),
     };
+  } catch (err) {
+    if (err instanceof SettingsTransferError) {
+      throw err;
+    }
+    throw new SettingsTransferError('INVALID_FORMAT', '加密密钥封装失败，请稍后重试');
   } finally {
-    key.fill(0);
+    if (plaintext) {
+      plaintext.fill(0);
+    }
+    if (key) {
+      key.fill(0);
+    }
   }
 }
 
-function validateEncryptedSecretsEnvelope(raw: unknown): EncryptedSecretsEnvelope {
+function validateEncryptedSecretsEnvelope(raw: unknown): {
+  envelope: EncryptedSecretsEnvelope;
+  salt: Buffer;
+  iv: Buffer;
+  tag: Buffer;
+  ciphertext: Buffer;
+} {
   if (!isPlainRecord(raw)) {
     throw new SettingsTransferError('INVALID_FORMAT', '加密密钥区块缺失或格式损坏');
   }
@@ -328,70 +392,86 @@ function validateEncryptedSecretsEnvelope(raw: unknown): EncryptedSecretsEnvelop
     throw new SettingsTransferError('INVALID_FORMAT', '加密派生参数超出安全允许范围');
   }
 
-  const saltB64 = readNonEmptyString(raw.salt_b64, 'encrypted_secrets.salt_b64');
-  const ivB64 = readNonEmptyString(raw.iv_b64, 'encrypted_secrets.iv_b64');
-  const tagB64 = readNonEmptyString(raw.tag_b64, 'encrypted_secrets.tag_b64');
-  const cipherB64 = readNonEmptyString(raw.ciphertext_b64, 'encrypted_secrets.ciphertext_b64');
+  const salt = decodeStrictBase64(raw.salt_b64, 'encrypted_secrets.salt_b64');
+  const iv = decodeStrictBase64(raw.iv_b64, 'encrypted_secrets.iv_b64');
+  const tag = decodeStrictBase64(raw.tag_b64, 'encrypted_secrets.tag_b64');
+  const ciphertext = decodeStrictBase64(raw.ciphertext_b64, 'encrypted_secrets.ciphertext_b64');
 
-  const salt = Buffer.from(saltB64, 'base64');
-  const iv = Buffer.from(ivB64, 'base64');
-  const tag = Buffer.from(tagB64, 'base64');
-  const ciphertext = Buffer.from(cipherB64, 'base64');
-  if (salt.length < 16 || iv.length !== 12 || tag.length !== 16 || ciphertext.length === 0) {
+  if (
+    salt.length < 16 ||
+    salt.length > 64 ||
+    iv.length !== 12 ||
+    tag.length !== 16 ||
+    ciphertext.length === 0
+  ) {
     throw new SettingsTransferError('INVALID_FORMAT', '加密密钥数据长度无效或已截断');
   }
 
   return {
-    kdf: 'scrypt',
-    kdf_params: { N, r, p, keyLen },
-    cipher: 'aes-256-gcm',
-    salt_b64: saltB64,
-    iv_b64: ivB64,
-    tag_b64: tagB64,
-    ciphertext_b64: cipherB64,
+    envelope: {
+      kdf: 'scrypt',
+      kdf_params: { N, r, p, keyLen },
+      cipher: 'aes-256-gcm',
+      salt_b64: (raw.salt_b64 as string).trim(),
+      iv_b64: (raw.iv_b64 as string).trim(),
+      tag_b64: (raw.tag_b64 as string).trim(),
+      ciphertext_b64: (raw.ciphertext_b64 as string).trim(),
+    },
+    salt,
+    iv,
+    tag,
+    ciphertext,
   };
 }
 
 export function decryptSecretBundle(
   envelope: EncryptedSecretsEnvelope,
   passphrase: string,
+  boundSettings?: PortableAppSettings,
 ): SecretBundle {
   if (typeof passphrase !== 'string' || passphrase.length === 0) {
     throw new SettingsTransferError('PASSPHRASE_REQUIRED', '请输入导出时设置的迁移口令');
   }
 
-  const validated = validateEncryptedSecretsEnvelope(envelope);
-  const salt = Buffer.from(validated.salt_b64, 'base64');
-  const iv = Buffer.from(validated.iv_b64, 'base64');
-  const tag = Buffer.from(validated.tag_b64, 'base64');
-  const ciphertext = Buffer.from(validated.ciphertext_b64, 'base64');
+  const { envelope: validated, salt, iv, tag, ciphertext } =
+    validateEncryptedSecretsEnvelope(envelope);
 
-  const key = crypto.scryptSync(passphrase, salt, validated.kdf_params.keyLen, {
-    N: validated.kdf_params.N,
-    r: validated.kdf_params.r,
-    p: validated.kdf_params.p,
-    maxmem: SCRYPT_MAXMEM,
-  });
+  let key: Buffer | null = null;
+  let decrypted: Buffer | null = null;
 
   try {
+    key = crypto.scryptSync(passphrase, salt, validated.kdf_params.keyLen, {
+      N: validated.kdf_params.N,
+      r: validated.kdf_params.r,
+      p: validated.kdf_params.p,
+      maxmem: SCRYPT_MAXMEM,
+    });
     const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
-    decipher.setAAD(AEAD_AAD);
+    decipher.setAAD(buildAeadAad(boundSettings));
     decipher.setAuthTag(tag);
-    const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+    decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
     const plainText = decrypted.toString('utf8');
-    decrypted.fill(0);
     const parsed = JSON.parse(plainText) as unknown;
-    return normalizeDecryptedSecretBundle(parsed);
+    const bundle = normalizeDecryptedSecretBundle(parsed);
+    if (countSecretsInBundle(bundle) === 0) {
+      throw new SettingsTransferError('INVALID_FORMAT', '加密密钥区块内未包含任何有效 API 密钥');
+    }
+    return bundle;
   } catch (err) {
     if (err instanceof SettingsTransferError) {
       throw err;
     }
     throw new SettingsTransferError(
       'INVALID_PASSPHRASE',
-      '迁移口令不正确或配置文件已损坏，未修改当前设置',
+      '迁移口令不正确或配置文件已篡改/损坏，未修改当前设置',
     );
   } finally {
-    key.fill(0);
+    if (decrypted) {
+      decrypted.fill(0);
+    }
+    if (key) {
+      key.fill(0);
+    }
   }
 }
 
@@ -403,6 +483,7 @@ export interface CreateExportDocumentParams {
   secretBundle?: SecretBundle;
   passphrase?: string;
   exportedAt?: string;
+  scryptN?: number;
 }
 
 export function createExportDocument(params: CreateExportDocumentParams): {
@@ -418,7 +499,12 @@ export function createExportDocument(params: CreateExportDocumentParams): {
   let includedSecrets = false;
 
   if (params.includeSecrets && params.secretBundle && secretCount > 0) {
-    encryptedSecrets = encryptSecretBundle(params.secretBundle, params.passphrase ?? '');
+    encryptedSecrets = encryptSecretBundle(
+      params.secretBundle,
+      params.passphrase ?? '',
+      settings,
+      params.scryptN ?? SCRYPT_N,
+    );
     includedSecrets = true;
   }
 
@@ -474,13 +560,17 @@ export function parseSettingsBundleText(rawText: string): {
     );
   }
 
+  if (typeof parsed.includes_secrets !== 'boolean') {
+    throw new SettingsTransferError('INVALID_FORMAT', '配置文件字段无效：includes_secrets 必须为布尔值');
+  }
+
   const settings = sanitizePortableSettings(parsed.settings);
   const uiPreferences = sanitizeUiPreferences(parsed.ui_preferences);
-  const includesSecrets = Boolean(parsed.includes_secrets);
+  const includesSecrets = parsed.includes_secrets;
 
   let encryptedSecrets: EncryptedSecretsEnvelope | undefined;
   if (includesSecrets) {
-    encryptedSecrets = validateEncryptedSecretsEnvelope(parsed.encrypted_secrets);
+    encryptedSecrets = validateEncryptedSecretsEnvelope(parsed.encrypted_secrets).envelope;
   }
 
   const appVersion =

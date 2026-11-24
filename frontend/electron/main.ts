@@ -21,6 +21,7 @@ import {
   MAX_SETTINGS_IMPORT_BYTES,
   parseSettingsBundleText,
   SettingsTransferError,
+  type PortableSettingsDocument,
 } from './settingsTransfer';
 import {
   IPC_CHANNELS,
@@ -67,38 +68,77 @@ let currentWindowTheme: ResolvedWindowTheme = 'light';
 
 const PENDING_IMPORT_TTL_MS = 15 * 60 * 1000;
 const MAX_PENDING_IMPORTS = 5;
-const pendingSettingsImports = new Map<string, { filePath: string; createdAt: number }>();
+const pendingSettingsImports = new Map<
+  string,
+  { document: PortableSettingsDocument; createdAt: number }
+>();
+const inFlightImportTokens = new Set<string>();
 
 function prunePendingImports(): void {
   const cutoff = Date.now() - PENDING_IMPORT_TTL_MS;
   for (const [token, entry] of pendingSettingsImports.entries()) {
-    if (entry.createdAt < cutoff) {
+    if (entry.createdAt < cutoff && !inFlightImportTokens.has(token)) {
       pendingSettingsImports.delete(token);
     }
   }
   while (pendingSettingsImports.size > MAX_PENDING_IMPORTS) {
-    const oldestKey = pendingSettingsImports.keys().next().value;
-    if (oldestKey === undefined) {
+    let evicted = false;
+    for (const key of pendingSettingsImports.keys()) {
+      if (!inFlightImportTokens.has(key)) {
+        pendingSettingsImports.delete(key);
+        evicted = true;
+        break;
+      }
+    }
+    if (!evicted) {
       break;
     }
-    pendingSettingsImports.delete(oldestKey);
   }
 }
 
 function readBoundedSettingsFile(filePath: string): string {
-  let stat: fs.Stats;
+  let lstat: fs.Stats;
   try {
-    stat = fs.statSync(filePath);
+    lstat = fs.lstatSync(filePath);
   } catch {
     throw new SettingsTransferError('INVALID_FORMAT', '无法读取所选配置文件（文件可能已移动或删除）');
   }
-  if (!stat.isFile()) {
+  if (lstat.isSymbolicLink()) {
+    throw new SettingsTransferError('INVALID_FORMAT', '出于安全限制，不支持导入符号链接配置文件');
+  }
+  if (!lstat.isFile()) {
     throw new SettingsTransferError('INVALID_FORMAT', '所选路径不是有效文件');
   }
-  if (stat.size > MAX_SETTINGS_IMPORT_BYTES) {
-    throw new SettingsTransferError('FILE_TOO_LARGE', '配置文件体积超过 2 MB 上限');
+
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const fstat = fs.fstatSync(fd);
+    if (!fstat.isFile()) {
+      throw new SettingsTransferError('INVALID_FORMAT', '所选路径不是有效文件');
+    }
+    if (fstat.size > MAX_SETTINGS_IMPORT_BYTES) {
+      throw new SettingsTransferError('FILE_TOO_LARGE', '配置文件体积超过 2 MB 上限');
+    }
+    const maxRead = MAX_SETTINGS_IMPORT_BYTES + 1;
+    const chunks: Buffer[] = [];
+    let total = 0;
+    const chunkBuf = Buffer.allocUnsafe(64 * 1024);
+    while (total < maxRead) {
+      const toRead = Math.min(chunkBuf.length, maxRead - total);
+      const bytesRead = fs.readSync(fd, chunkBuf, 0, toRead, null);
+      if (bytesRead <= 0) {
+        break;
+      }
+      chunks.push(Buffer.from(chunkBuf.subarray(0, bytesRead)));
+      total += bytesRead;
+    }
+    if (total > MAX_SETTINGS_IMPORT_BYTES) {
+      throw new SettingsTransferError('FILE_TOO_LARGE', '配置文件体积超过 2 MB 上限');
+    }
+    return Buffer.concat(chunks, total).toString('utf8');
+  } finally {
+    fs.closeSync(fd);
   }
-  return fs.readFileSync(filePath, 'utf8');
 }
 
 export function clampFloatingOpacity(value: number | undefined, fallback = 0.92): number {
@@ -354,10 +394,10 @@ function registerIpcHandlers(): void {
 
       const filePath = openResult.filePaths[0];
       const rawText = readBoundedSettingsFile(filePath);
-      const { preview } = parseSettingsBundleText(rawText);
+      const { document, preview } = parseSettingsBundleText(rawText);
 
       const importToken = crypto.randomBytes(24).toString('hex');
-      pendingSettingsImports.set(importToken, { filePath, createdAt: Date.now() });
+      pendingSettingsImports.set(importToken, { document, createdAt: Date.now() });
       prunePendingImports();
 
       return {
@@ -378,38 +418,116 @@ function registerIpcHandlers(): void {
       if (!pending) {
         throw new Error('导入会话已失效或过期，请重新选择配置文件');
       }
-
-      const rawText = readBoundedSettingsFile(pending.filePath);
-      const { document } = parseSettingsBundleText(rawText);
-
-      let secretsImported = false;
-      let secretCount = 0;
-      let secretSyncResult: SecretSyncResult | undefined;
-
-      if (document.includes_secrets && document.encrypted_secrets) {
-        if (!secretStore || !secretStore.isEncryptionAvailable()) {
-          throw new Error('当前系统安全加密（DPAPI）不可用，无法安全写入导入的 API 密钥');
-        }
-        // Throws INVALID_PASSPHRASE before touching SecretStore or consuming token
-        const decryptedBundle = decryptSecretBundle(
-          document.encrypted_secrets,
-          req?.passphrase ?? '',
-        );
-        secretCount = countSecretsInBundle(decryptedBundle);
-        secretStore.save(decryptedBundle);
-        secretsImported = true;
-        secretSyncResult = await syncStoredSecretsToBackend();
+      if (inFlightImportTokens.has(token)) {
+        throw new Error('正在导入当前配置，请勿重复提交');
+      }
+      if (!backendManager || backendManager.getConnectionInfo().state !== 'ready') {
+        throw new Error('本地引擎尚未就绪，请等待引擎就绪后重试导入');
       }
 
-      pendingSettingsImports.delete(token);
+      inFlightImportTokens.add(token);
+      try {
+        const { document } = pending;
+        let decryptedBundle: SecretBundle | null = null;
+        let secretCount = 0;
 
-      return {
-        settings: document.settings,
-        uiPreferences: document.ui_preferences,
-        secretsImported,
-        secretCount,
-        secretSyncResult,
-      };
+        if (document.includes_secrets && document.encrypted_secrets) {
+          if (!secretStore || !secretStore.isEncryptionAvailable()) {
+            throw new Error('当前系统安全加密（DPAPI）不可用，无法安全写入导入的 API 密钥');
+          }
+          // Verify passphrase + AEAD AAD binding settings BEFORE touching SecretStore or SQLite
+          decryptedBundle = decryptSecretBundle(
+            document.encrypted_secrets,
+            req?.passphrase ?? '',
+            document.settings,
+          );
+          secretCount = countSecretsInBundle(decryptedBundle);
+        }
+
+        // Read authoritative local hardware audio device IDs directly from SQLite backend
+        const currentBackendSettings = await backendManager.getSettings();
+        const currentAudioRaw =
+          currentBackendSettings &&
+          typeof currentBackendSettings.audio === 'object' &&
+          currentBackendSettings.audio !== null
+            ? (currentBackendSettings.audio as Record<string, unknown>)
+            : {};
+        const preservedOutputId =
+          typeof currentAudioRaw.output_device_id === 'string' &&
+          currentAudioRaw.output_device_id.trim().length > 0
+            ? currentAudioRaw.output_device_id.trim()
+            : 'default';
+        const preservedInputId =
+          typeof currentAudioRaw.input_device_id === 'string' &&
+          currentAudioRaw.input_device_id.trim().length > 0
+            ? currentAudioRaw.input_device_id.trim()
+            : 'default';
+
+        const mergedPayload: Record<string, unknown> = {
+          audio: {
+            output_device_id: preservedOutputId,
+            input_device_id: preservedInputId,
+            mic_enabled: document.settings.audio.mic_enabled,
+          },
+          asr: { ...document.settings.asr },
+          llm: {
+            primary_profile_id: document.settings.llm.primary_profile_id,
+            fallback_profile_id: document.settings.llm.fallback_profile_id,
+            profiles: document.settings.llm.profiles.map((p) => ({ ...p })),
+          },
+          embedding: { ...document.settings.embedding },
+          explain: { ...document.settings.explain },
+        };
+
+        let previousSecrets: SecretBundle | null = null;
+        let secretsOverwritten = false;
+        let secretSyncResult: SecretSyncResult | undefined;
+        let appliedSettings: Record<string, unknown>;
+
+        try {
+          if (decryptedBundle && secretStore) {
+            previousSecrets = secretStore.load();
+            secretStore.save(decryptedBundle);
+            secretsOverwritten = true;
+            secretSyncResult = await syncStoredSecretsToBackend();
+            if (!secretSyncResult.synced) {
+              throw new Error(
+                secretSyncResult.syncError || '同步导入的 API 密钥至本地后端失败',
+              );
+            }
+          }
+
+          appliedSettings = await backendManager.updateSettings(mergedPayload);
+        } catch (commitErr) {
+          // Roll back target PC's prior secrets so a mid-import failure never causes split-brain or key loss
+          if (secretsOverwritten && previousSecrets && secretStore) {
+            try {
+              secretStore.save(previousSecrets);
+              await syncStoredSecretsToBackend();
+            } catch (rollbackErr) {
+              console.error(
+                '[MeetingCopilot] Failed to roll back secrets after import error:',
+                rollbackErr,
+              );
+            }
+          }
+          throw commitErr;
+        }
+
+        pendingSettingsImports.delete(token);
+
+        return {
+          settings: document.settings,
+          appliedSettings,
+          uiPreferences: document.ui_preferences,
+          secretsImported: Boolean(decryptedBundle),
+          secretCount,
+          secretStatus: secretStore?.getStatus(),
+          secretSyncResult,
+        };
+      } finally {
+        inFlightImportTokens.delete(token);
+      }
     },
   );
 }

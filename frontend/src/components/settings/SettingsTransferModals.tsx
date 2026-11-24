@@ -112,6 +112,7 @@ export interface ExportSettingsModalProps {
   encryptionAvailable: boolean;
   busy: boolean;
   error: string | null;
+  onClearError?: () => void;
   onConfirmExport: (options: { includeSecrets: boolean; passphrase: string }) => Promise<void>;
 }
 
@@ -122,6 +123,7 @@ export function ExportSettingsModal({
   encryptionAvailable,
   busy,
   error,
+  onClearError,
   onConfirmExport,
 }: ExportSettingsModalProps) {
   const canIncludeSecrets = encryptionAvailable && savedSecretCount > 0;
@@ -131,17 +133,19 @@ export function ExportSettingsModal({
   const [validationError, setValidationError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (open) {
-      setIncludeSecrets(canIncludeSecrets);
-      setPassphrase('');
-      setConfirmPassphrase('');
-      setValidationError(null);
-    }
+    setIncludeSecrets(canIncludeSecrets);
+    setPassphrase('');
+    setConfirmPassphrase('');
+    setValidationError(null);
   }, [open, canIncludeSecrets]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) {
+      return;
+    }
     setValidationError(null);
+    onClearError?.();
     if (includeSecrets) {
       if (passphrase.length < MIN_PASSPHRASE_LENGTH) {
         setValidationError(`迁移口令至少需要 ${MIN_PASSPHRASE_LENGTH} 个字符`);
@@ -164,6 +168,17 @@ export function ExportSettingsModal({
     <Dialog open={open} onOpenChange={(next) => (!busy ? onOpenChange(next) : undefined)}>
       <DialogContent
         data-testid="settings-export-dialog"
+        hideCloseButton={busy}
+        onEscapeKeyDown={(e) => {
+          if (busy) {
+            e.preventDefault();
+          }
+        }}
+        onPointerDownOutside={(e) => {
+          if (busy) {
+            e.preventDefault();
+          }
+        }}
         className="max-w-[480px] gap-4 p-6"
       >
         <DialogHeader>
@@ -232,6 +247,7 @@ export function ExportSettingsModal({
                 onCheckedChange={(checked) => {
                   setIncludeSecrets(checked);
                   setValidationError(null);
+                  onClearError?.();
                 }}
                 aria-label="包含加密 API 密钥"
               />
@@ -256,6 +272,7 @@ export function ExportSettingsModal({
                     onChange={(e) => {
                       setPassphrase(e.target.value);
                       setValidationError(null);
+                      onClearError?.();
                     }}
                     placeholder="请设置一个临时口令，在新电脑导入时输入"
                     className="mt-1.5"
@@ -279,6 +296,7 @@ export function ExportSettingsModal({
                     onChange={(e) => {
                       setConfirmPassphrase(e.target.value);
                       setValidationError(null);
+                      onClearError?.();
                     }}
                     placeholder="再次输入迁移口令以防拼写失误"
                     className="mt-1.5"
@@ -341,6 +359,7 @@ export interface ImportSettingsModalProps {
   onClose: () => void;
   busy: boolean;
   error: string | null;
+  onClearError?: () => void;
   onConfirmImport: (passphrase: string) => Promise<void>;
 }
 
@@ -349,24 +368,24 @@ export function ImportSettingsModal({
   onClose,
   busy,
   error,
+  onClearError,
   onConfirmImport,
 }: ImportSettingsModalProps) {
   const [passphrase, setPassphrase] = useState('');
   const [validationError, setValidationError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (pending) {
-      setPassphrase('');
-      setValidationError(null);
-    }
+    setPassphrase('');
+    setValidationError(null);
   }, [pending?.importToken]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!pending) {
+    if (!pending || busy) {
       return;
     }
     setValidationError(null);
+    onClearError?.();
     if (pending.preview.includesSecrets && passphrase.length === 0) {
       setValidationError('请输入导出时设置的迁移口令');
       return;
@@ -380,6 +399,17 @@ export function ImportSettingsModal({
     <Dialog open={Boolean(pending)} onOpenChange={(next) => (!next && !busy ? onClose() : undefined)}>
       <DialogContent
         data-testid="settings-import-dialog"
+        hideCloseButton={busy}
+        onEscapeKeyDown={(e) => {
+          if (busy) {
+            e.preventDefault();
+          }
+        }}
+        onPointerDownOutside={(e) => {
+          if (busy) {
+            e.preventDefault();
+          }
+        }}
         className="max-w-[500px] gap-4 p-6"
       >
         <DialogHeader>
@@ -491,6 +521,7 @@ export function ImportSettingsModal({
                   onChange={(e) => {
                     setPassphrase(e.target.value);
                     setValidationError(null);
+                    onClearError?.();
                   }}
                   placeholder="请输入迁移口令以解密并同步 API 密钥"
                   className="mt-1.5"

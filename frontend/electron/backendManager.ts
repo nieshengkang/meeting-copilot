@@ -330,6 +330,64 @@ export class BackendManager {
     return (await response.json()) as RuntimeSecretsSyncResponse;
   }
 
+  async getSettings(): Promise<Record<string, unknown>> {
+    if (this.state !== 'ready' || !this.baseUrl) {
+      throw new Error('本地引擎尚未就绪，无法读取当前系统设置');
+    }
+
+    const response = await this.fetchFn(`${this.baseUrl}/api/v1/settings`, {
+      method: 'GET',
+      headers: {
+        'X-MC-Token': this.token,
+      },
+    });
+
+    if (!response.ok) {
+      let detail = `HTTP ${response.status}`;
+      try {
+        const body = (await response.json()) as { error?: { code?: string; message?: string } };
+        if (body.error?.message) {
+          detail = `${body.error.code ?? response.status}: ${body.error.message}`;
+        }
+      } catch {
+        // ignore JSON parse failure
+      }
+      throw new Error(`读取本地系统设置失败（${detail}）`);
+    }
+
+    return (await response.json()) as Record<string, unknown>;
+  }
+
+  async updateSettings(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
+    if (this.state !== 'ready' || !this.baseUrl) {
+      throw new Error('本地引擎尚未就绪，无法保存导入的系统设置');
+    }
+
+    const response = await this.fetchFn(`${this.baseUrl}/api/v1/settings`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-MC-Token': this.token,
+      },
+      body: JSON.stringify(payload),
+    });
+
+    if (!response.ok) {
+      let detail = `HTTP ${response.status}`;
+      try {
+        const body = (await response.json()) as { error?: { code?: string; message?: string } };
+        if (body.error?.message) {
+          detail = `${body.error.code ?? response.status}: ${body.error.message}`;
+        }
+      } catch {
+        // ignore JSON parse failure
+      }
+      throw new Error(`写入导入的系统设置失败（${detail}）`);
+    }
+
+    return (await response.json()) as Record<string, unknown>;
+  }
+
   async stop(): Promise<void> {
     this.stopping = true;
 

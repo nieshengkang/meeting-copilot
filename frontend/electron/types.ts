@@ -188,9 +188,11 @@ export interface SettingsImportApplyRequest {
 
 export interface SettingsImportApplyResult {
   settings: PortableAppSettings;
+  appliedSettings?: Record<string, unknown>;
   uiPreferences: PortableUiPreferences;
   secretsImported: boolean;
   secretCount: number;
+  secretStatus?: SecretStatus;
   secretSyncResult?: SecretSyncResult;
 }
 
