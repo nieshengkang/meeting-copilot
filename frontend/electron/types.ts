@@ -91,12 +91,56 @@ export interface FloatingWindowState {
   open: boolean;
   opacity: number;
   alwaysOnTop: boolean;
+  contentProtection?: boolean;
+  collapsed?: boolean;
 }
 
 export interface FloatingWindowOptionsPatch {
   open?: boolean;
   opacity?: number;
   alwaysOnTop?: boolean;
+  contentProtection?: boolean;
+  collapsed?: boolean;
+  focusMain?: boolean;
+}
+
+export type GlobalShortcutId =
+  | 'toggle_floating'
+  | 'toggle_recording'
+  | 'explain_now'
+  | 'focus_ask'
+  | 'bookmark_latest'
+  | 'boss_hide';
+
+export interface GlobalShortcutStatus {
+  id: GlobalShortcutId;
+  label: string;
+  accelerator: string;
+  registered: boolean;
+  conflict: boolean;
+}
+
+export type GlobalActionName =
+  | 'toggle-recording'
+  | 'explain-now'
+  | 'focus-ask'
+  | 'bookmark-latest'
+  | 'stop-meeting';
+
+export interface MeetingTrayStatePayload {
+  state: 'idle' | 'listening' | 'paused';
+  elapsedLabel: string;
+  hasError?: boolean;
+}
+
+export interface DesktopNotificationPayload {
+  title: string;
+  body: string;
+}
+
+export interface OpenMainCitationPayload {
+  doc_id: string;
+  chunk_id: string;
 }
 
 export type ResolvedWindowTheme = 'light' | 'dark';
@@ -224,6 +268,18 @@ export interface CopilotBridgeApi {
   applySettingsImportBundle?: (
     req: SettingsImportApplyRequest,
   ) => Promise<SettingsImportApplyResult>;
+  updateMeetingTrayState?: (payload: MeetingTrayStatePayload) => Promise<void>;
+  showNotification?: (payload: DesktopNotificationPayload) => Promise<void>;
+  openMainCitation?: (payload: OpenMainCitationPayload) => Promise<void>;
+  getGlobalShortcuts?: () => Promise<GlobalShortcutStatus[]>;
+  setGlobalShortcuts?: (
+    patch: Partial<Record<GlobalShortcutId, string>>,
+  ) => Promise<GlobalShortcutStatus[]>;
+  resetGlobalShortcuts?: () => Promise<GlobalShortcutStatus[]>;
+  onGlobalAction?: (callback: (action: GlobalActionName) => void) => () => void;
+  onOpenCitationEvent?: (
+    callback: (payload: OpenMainCitationPayload) => void,
+  ) => () => void;
 }
 
 export const SPLASH_STATE_CHANNEL = 'copilot:splash-state' as const;
@@ -244,4 +300,12 @@ export const IPC_CHANNELS = {
   EXPORT_SETTINGS_BUNDLE: 'copilot:export-settings-bundle',
   PICK_SETTINGS_IMPORT_BUNDLE: 'copilot:pick-settings-import-bundle',
   APPLY_SETTINGS_IMPORT_BUNDLE: 'copilot:apply-settings-import-bundle',
+  UPDATE_MEETING_TRAY_STATE: 'copilot:update-meeting-tray-state',
+  SHOW_NOTIFICATION: 'copilot:show-notification',
+  OPEN_MAIN_CITATION: 'copilot:open-main-citation',
+  GET_GLOBAL_SHORTCUTS: 'copilot:get-global-shortcuts',
+  SET_GLOBAL_SHORTCUTS: 'copilot:set-global-shortcuts',
+  RESET_GLOBAL_SHORTCUTS: 'copilot:reset-global-shortcuts',
+  GLOBAL_ACTION: 'copilot:global-action',
+  OPEN_CITATION_EVENT: 'copilot:open-citation-event',
 } as const;

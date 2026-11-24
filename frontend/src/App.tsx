@@ -16,6 +16,7 @@ import { SettingsPage } from './pages/SettingsPage';
 import { UsageOverviewPage } from './pages/UsageOverviewPage';
 import { getCopilotBridge } from './services/bridgeClient';
 import { useConnectionStore } from './stores/connectionStore';
+import { formatDurationMs, useMeetingStore } from './stores/meetingStore';
 import { isAllDefaultMock, useSettingsStore } from './stores/settingsStore';
 import { shouldAutoShowProductTour, useThemeStore } from './stores/themeStore';
 
@@ -46,6 +47,12 @@ export function App() {
   const initialize = useConnectionStore((s) => s.initialize);
   const teardown = useConnectionStore((s) => s.teardown);
   const apiClient = useConnectionStore((s) => s.apiClient);
+  const sendControl = useConnectionStore((s) => s.sendControl);
+  const wsState = useConnectionStore((s) => s.wsState);
+
+  const meetingState = useMeetingStore((s) => s.meetingState);
+  const elapsedMs = useMeetingStore((s) => s.elapsedMs);
+  const meetingLastError = useMeetingStore((s) => s.lastError);
 
   const settings = useSettingsStore((s) => s.settings);
   const hasLoadedSettings = useSettingsStore((s) => s.hasLoadedSettings);
@@ -92,11 +99,11 @@ export function App() {
         })
         .catch(() => {
           if (!cancelled) {
-            setAppVersion('1.1.6');
+            setAppVersion('1.2.0');
           }
         });
     } else {
-      setAppVersion('1.1.6');
+      setAppVersion('1.2.0');
     }
     return () => {
       cancelled = true;
@@ -115,6 +122,86 @@ export function App() {
       void loadSettings(apiClient, getCopilotBridge()).catch(() => undefined);
     }
   }, [apiClient, loadSettings]);
+
+  // Wave 8 P0 (M8-FE-003): Sync live meeting state & errors to Electron System Tray & quit guard
+  useEffect(() => {
+    if (isFloating) {
+      return;
+    }
+    const bridge = getCopilotBridge();
+    if (!bridge?.updateMeetingTrayState) {
+      return;
+    }
+    void bridge
+      .updateMeetingTrayState({
+        state: meetingState,
+        elapsedLabel: formatDurationMs(elapsedMs),
+        hasError: (meetingState !== 'idle' && wsState !== 'connected') || Boolean(meetingLastError),
+      })
+      .catch(() => undefined);
+  }, [isFloating, meetingState, elapsedMs, wsState, meetingLastError]);
+
+  // Wave 8 P0 (M8-FE-003 / M8-FE-005): Subscribe to Electron global shortcut & tray actions
+  useEffect(() => {
+    if (isFloating) {
+      return;
+    }
+    const bridge = getCopilotBridge();
+    const unsubs: Array<() => void> = [];
+
+    if (bridge?.onGlobalAction) {
+      unsubs.push(
+        bridge.onGlobalAction((action) => {
+          const store = useMeetingStore.getState();
+          if (action === 'toggle-recording') {
+            if (store.meetingState === 'idle') {
+              store.requestStartListening(sendControl, {
+                meeting_title: store.meetingTitle.trim() || undefined,
+                mic_enabled: store.micEnabled,
+                ...(store.selectedKbIds.length > 0 ? { kb_ids: store.selectedKbIds } : {}),
+              });
+            } else if (store.meetingState === 'listening') {
+              sendControl('pause');
+            } else if (store.meetingState === 'paused') {
+              sendControl('resume');
+            }
+          } else if (action === 'explain-now') {
+            void store.triggerExplainNow(apiClient, sendControl).catch(() => undefined);
+          } else if (action === 'bookmark-latest') {
+            const latestSeg = store.segments[store.segments.length - 1];
+            if (latestSeg) {
+              const marked = store.toggleBookmarkSegment(latestSeg.segment_id);
+              toast.info(
+                marked
+                  ? `已标疑 #${latestSeg.seq_num}（没听懂/重点）`
+                  : `已取消 #${latestSeg.seq_num} 重点标记`,
+              );
+            }
+          } else if (action === 'stop-meeting') {
+            setActiveTab('meeting');
+          }
+        }),
+      );
+    }
+
+    if (bridge?.onOpenCitationEvent) {
+      unsubs.push(
+        bridge.onOpenCitationEvent((citation) => {
+          setActiveTab('meeting');
+          if (apiClient && citation.doc_id) {
+            void useMeetingStore
+              .getState()
+              .openCitationPreview(apiClient, citation)
+              .catch(() => undefined);
+          }
+        }),
+      );
+    }
+
+    return () => {
+      unsubs.forEach((fn) => fn());
+    };
+  }, [isFloating, apiClient, sendControl]);
 
   const handleToggleFloatingWindow = useCallback(() => {
     const bridge = getCopilotBridge();
@@ -222,14 +309,20 @@ export function App() {
           />
 
           <main className="flex-1 overflow-y-auto bg-canvas">
-            {activeTab === 'meeting' ? (
+            {/* Wave 8 P0 (M8-FE-002): Keep MeetingPage mounted to preserve scroll/fullscreen/draft state across tab switches */}
+            <div
+              data-testid="meeting-page-keepalive"
+              className={activeTab === 'meeting' ? 'h-full' : 'hidden'}
+              aria-hidden={activeTab !== 'meeting' || undefined}
+            >
               <MeetingPage
+                isActive={activeTab === 'meeting'}
                 onNavigateToHistory={(meetingId, tab = 'summary') => {
                   setHistoryTarget({ meetingId, tab });
                   setActiveTab('history');
                 }}
               />
-            ) : null}
+            </div>
 
             {activeTab === 'knowledge' ? <KnowledgeBasePage /> : null}
 

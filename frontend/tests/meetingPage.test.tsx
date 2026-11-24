@@ -42,12 +42,11 @@ describe('MeetingPage (M3 three-column realtime transcript & controls)', () => {
     expect(screen.getByTestId('m4-ask-placeholder')).toBeInTheDocument();
     expect(screen.getByTestId('bottom-ask-placeholder')).toBeInTheDocument();
 
-    // Enter meeting topic, open radial dial, and click Start -> privacy modal appears, start NOT yet sent
+    // Enter meeting topic and click top-bar Start -> privacy modal appears, start NOT yet sent
     fireEvent.change(screen.getByLabelText(/主题/), {
       target: { value: '会员积分 V3 评审' },
     });
-    fireEvent.click(screen.getByTestId('meeting-action-dial-trigger'));
-    fireEvent.click(screen.getByTestId('start-listening-btn'));
+    fireEvent.click(screen.getByTestId('meeting-start-btn'));
 
     expect(screen.getByTestId('privacy-consent-modal')).toBeInTheDocument();
     expect(screen.getByText(/仅本机处理/)).toBeInTheDocument();
@@ -63,7 +62,7 @@ describe('MeetingPage (M3 three-column realtime transcript & controls)', () => {
     });
   });
 
-  it('supports pause, resume, stop, toggle_mic and disables controls when WS is disconnected', () => {
+  it('supports pause, resume, stop confirm, toggle_mic and disables controls when WS is disconnected', () => {
     const sendControlSpy = vi.fn();
     useConnectionStore.setState({ sendControl: sendControlSpy });
     useMeetingStore.setState({
@@ -75,24 +74,25 @@ describe('MeetingPage (M3 three-column realtime transcript & controls)', () => {
     const { rerender } = render(<MeetingPage />);
 
     expect(screen.getByTestId('meeting-state-value')).toHaveTextContent('listening');
-    fireEvent.click(screen.getByTestId('meeting-action-dial-trigger'));
-    fireEvent.click(screen.getByTestId('toggle-mic-btn'));
+    fireEvent.click(screen.getByTestId('meeting-mic-toggle-btn'));
     expect(sendControlSpy).toHaveBeenCalledWith('toggle_mic', { mic_enabled: false });
 
-    fireEvent.click(screen.getByTestId('meeting-action-dial-trigger'));
-    fireEvent.click(screen.getByTestId('pause-listening-btn'));
+    fireEvent.click(screen.getByTestId('meeting-pause-resume-btn'));
     expect(sendControlSpy).toHaveBeenCalledWith('pause');
 
-    // Switch to paused -> resume & stop visible in dial
+    // Switch to paused -> resume & stop visible directly in top bar
     act(() => {
       useMeetingStore.setState({ meetingState: 'paused' });
     });
     rerender(<MeetingPage />);
-    fireEvent.click(screen.getByTestId('meeting-action-dial-trigger'));
-    fireEvent.click(screen.getByTestId('resume-listening-btn'));
-    fireEvent.click(screen.getByTestId('meeting-action-dial-trigger'));
-    fireEvent.click(screen.getByTestId('stop-listening-btn'));
+    fireEvent.click(screen.getByTestId('meeting-pause-resume-btn'));
     expect(sendControlSpy).toHaveBeenCalledWith('resume');
+
+    // Stop requires confirmation (does NOT stop until confirmed)
+    fireEvent.click(screen.getByTestId('meeting-stop-btn'));
+    expect(screen.getByTestId('stop-meeting-confirm-modal')).toBeInTheDocument();
+    expect(sendControlSpy).not.toHaveBeenCalledWith('stop');
+    fireEvent.click(screen.getByTestId('confirm-stop-meeting-btn'));
     expect(sendControlSpy).toHaveBeenCalledWith('stop');
 
     // Disconnected WS disables lifecycle buttons
@@ -101,8 +101,7 @@ describe('MeetingPage (M3 three-column realtime transcript & controls)', () => {
       useMeetingStore.setState({ meetingState: 'idle' });
     });
     rerender(<MeetingPage />);
-    fireEvent.click(screen.getByTestId('meeting-action-dial-trigger'));
-    expect(screen.getByTestId('start-listening-btn')).toBeDisabled();
+    expect(screen.getByTestId('meeting-start-btn')).toBeDisabled();
   });
 
   it('renders dual-channel audio meters, 60s silence warning banner, and MockModeBadge', () => {
@@ -238,8 +237,9 @@ describe('MeetingPage (M3 three-column realtime transcript & controls)', () => {
 
     render(<MeetingPage />);
 
-    fireEvent.click(screen.getByTestId('meeting-action-dial-trigger'));
-    fireEvent.click(screen.getByTestId('open-replay-modal-btn'));
+    // Open replay modal from start split popover (demoted debug/demo entry)
+    fireEvent.click(screen.getByTestId('meeting-start-more-btn'));
+    fireEvent.click(await screen.findByTestId('meeting-replay-menu-item'));
     expect(screen.getByTestId('replay-upload-modal')).toBeInTheDocument();
 
     const fileInput = screen.getByTestId('replay-file-input');

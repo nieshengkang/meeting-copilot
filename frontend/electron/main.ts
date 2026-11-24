@@ -5,8 +5,12 @@ import {
   globalShortcut,
   ipcMain,
   Menu,
+  nativeImage,
   nativeTheme,
+  Notification,
   safeStorage,
+  screen,
+  Tray,
 } from 'electron';
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
@@ -27,8 +31,14 @@ import {
   IPC_CHANNELS,
   SPLASH_STATE_CHANNEL,
   type AppStatusSnapshot,
+  type DesktopNotificationPayload,
   type FloatingWindowOptionsPatch,
   type FloatingWindowState,
+  type GlobalActionName,
+  type GlobalShortcutId,
+  type GlobalShortcutStatus,
+  type MeetingTrayStatePayload,
+  type OpenMainCitationPayload,
   type ResolvedWindowTheme,
   type SecretClearTarget,
   type SecretSyncResult,
@@ -40,6 +50,17 @@ import {
   type SettingsImportPickResult,
   type SplashStatePayload,
 } from './types';
+import {
+  DEFAULT_GLOBAL_SHORTCUTS,
+  GLOBAL_SHORTCUT_LABELS,
+  GLOBAL_SHORTCUT_ORDER,
+  loadDesktopPrefs,
+  resolveShortcutsMap,
+  sanitizeWindowBounds,
+  saveDesktopPrefs,
+  type DesktopPrefsDocument,
+  type WindowBoundsRect,
+} from './windowPrefs';
 import {
   getTitleBarThemeConfig,
   normalizeWindowTheme,
@@ -58,6 +79,25 @@ let splashLoadFailed = false;
 let floatingWindow: BrowserWindow | null = null;
 let floatingOpacity = 0.92;
 let floatingAlwaysOnTop = true;
+let floatingContentProtection = true;
+let floatingCollapsed = false;
+let floatingExpandedSize: { width: number; height: number } = { width: 400, height: 540 };
+let tray: Tray | null = null;
+let hasShownTrayHideHint = false;
+let desktopPrefsPath = '';
+let desktopPrefs: DesktopPrefsDocument = {};
+let meetingTrayState: MeetingTrayStatePayload = {
+  state: 'idle',
+  elapsedLabel: '00:00',
+  hasError: false,
+};
+let globalShortcutStatuses: GlobalShortcutStatus[] = GLOBAL_SHORTCUT_ORDER.map((id) => ({
+  id,
+  label: GLOBAL_SHORTCUT_LABELS[id],
+  accelerator: DEFAULT_GLOBAL_SHORTCUTS[id],
+  registered: false,
+  conflict: false,
+}));
 let backendManager: BackendManager | null = null;
 let secretStore: SecretStore | null = null;
 let dataDir = '';
@@ -156,7 +196,242 @@ function getFloatingWindowState(): FloatingWindowState {
     open: isOpen,
     opacity: floatingOpacity,
     alwaysOnTop: floatingAlwaysOnTop,
+    contentProtection: floatingContentProtection,
+    collapsed: floatingCollapsed,
   };
+}
+
+function persistDesktopPrefs(): void {
+  if (!desktopPrefsPath) {
+    return;
+  }
+  saveDesktopPrefs(desktopPrefsPath, desktopPrefs);
+}
+
+function sendGlobalActionToRenderers(action: GlobalActionName): void {
+  const targets = [mainWindow, floatingWindow].filter(
+    (w): w is BrowserWindow => Boolean(w && !w.isDestroyed()),
+  );
+  for (const win of targets) {
+    try {
+      win.webContents.send(IPC_CHANNELS.GLOBAL_ACTION, action);
+    } catch {
+      // ignore tearing down windows
+    }
+  }
+}
+
+function showDesktopNotification(payload: DesktopNotificationPayload): void {
+  try {
+    if (!Notification.isSupported()) {
+      return;
+    }
+    const notif = new Notification({
+      title: payload.title,
+      body: payload.body,
+      silent: false,
+    });
+    notif.on('click', () => {
+      focusMainWindow();
+    });
+    notif.show();
+  } catch {
+    // Ignore in headless/CI environments
+  }
+}
+
+function updateTrayUi(): void {
+  if (!tray || tray.isDestroyed()) {
+    return;
+  }
+  const stateLabel =
+    meetingTrayState.state === 'listening'
+      ? `录音中 ${meetingTrayState.elapsedLabel}`
+      : meetingTrayState.state === 'paused'
+        ? `已暂停 ${meetingTrayState.elapsedLabel}`
+        : '空闲待命';
+  const suffix = meetingTrayState.hasError ? ' · 连接异常' : '';
+  tray.setToolTip(`Meeting Copilot — ${stateLabel}${suffix}`);
+
+  const isRecording = meetingTrayState.state === 'listening';
+  const isPaused = meetingTrayState.state === 'paused';
+  const recordMenuLabel = isRecording
+    ? '暂停记录 (Alt+Shift+R)'
+    : isPaused
+      ? '继续记录 (Alt+Shift+R)'
+      : '开始实时记录 (Alt+Shift+R)';
+
+  const menu = Menu.buildFromTemplate([
+    {
+      label: `状态：${stateLabel}${suffix}`,
+      enabled: false,
+    },
+    { type: 'separator' },
+    {
+      label: '显示主窗口',
+      click: () => focusMainWindow(),
+    },
+    {
+      label: '显示 / 隐藏悬浮窗 (Alt+Shift+M)',
+      click: () => toggleFloatingWindow(),
+    },
+    { type: 'separator' },
+    {
+      label: recordMenuLabel,
+      click: () => sendGlobalActionToRenderers('toggle-recording'),
+    },
+    {
+      label: '结束当前会议',
+      enabled: isRecording || isPaused,
+      click: () => {
+        focusMainWindow();
+        sendGlobalActionToRenderers('stop-meeting');
+      },
+    },
+    { type: 'separator' },
+    {
+      label: '退出 Meeting Copilot',
+      click: () => void requestAppQuit(),
+    },
+  ]);
+  tray.setContextMenu(menu);
+}
+
+function createSystemTray(): void {
+  if (tray && !tray.isDestroyed()) {
+    return;
+  }
+  try {
+    const iconPath = resolveWindowIconPath();
+    const trayIcon = iconPath
+      ? nativeImage.createFromPath(iconPath)
+      : nativeImage.createEmpty();
+    tray = new Tray(trayIcon);
+    tray.on('click', () => {
+      if (
+        (meetingTrayState.state === 'listening' || meetingTrayState.state === 'paused') &&
+        floatingWindow &&
+        !floatingWindow.isDestroyed()
+      ) {
+        floatingWindow.show();
+        floatingWindow.focus();
+      } else {
+        focusMainWindow();
+      }
+    });
+    updateTrayUi();
+  } catch {
+    // Ignore tray creation failure in headless CI environments
+  }
+}
+
+async function requestAppQuit(): Promise<void> {
+  if (isQuitting) {
+    return;
+  }
+  if (meetingTrayState.state === 'listening' || meetingTrayState.state === 'paused') {
+    const parent =
+      mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()
+        ? mainWindow
+        : undefined;
+    const result = parent
+      ? await dialog.showMessageBox(parent, {
+          type: 'warning',
+          title: '正在记录会议',
+          message: '当前会议仍在录音/暂停中，确定要退出 Meeting Copilot 吗？',
+          detail: '退出将中断当前会议转写。建议先结束会议或保持最小化到托盘运行。',
+          buttons: ['继续录音', '结束并退出'],
+          defaultId: 0,
+          cancelId: 0,
+        })
+      : await dialog.showMessageBox({
+          type: 'warning',
+          title: '正在记录会议',
+          message: '当前会议仍在录音/暂停中，确定要退出 Meeting Copilot 吗？',
+          detail: '退出将中断当前会议转写。建议先结束会议或保持最小化到托盘运行。',
+          buttons: ['继续录音', '结束并退出'],
+          defaultId: 0,
+          cancelId: 0,
+        });
+    if (result.response !== 1) {
+      return;
+    }
+  }
+  isQuitting = true;
+  app.quit();
+}
+
+function handleBossHideAll(): void {
+  if (floatingWindow && !floatingWindow.isDestroyed() && floatingWindow.isVisible()) {
+    floatingWindow.hide();
+  }
+  if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
+    mainWindow.hide();
+  }
+}
+
+function registerConfiguredGlobalShortcuts(): GlobalShortcutStatus[] {
+  try {
+    globalShortcut.unregisterAll();
+  } catch {
+    // ignore
+  }
+  const resolved = resolveShortcutsMap(desktopPrefs.shortcuts);
+  const statuses: GlobalShortcutStatus[] = [];
+
+  const handlers: Record<GlobalShortcutId, () => void> = {
+    toggle_floating: () => {
+      toggleFloatingWindow();
+    },
+    toggle_recording: () => {
+      sendGlobalActionToRenderers('toggle-recording');
+    },
+    explain_now: () => {
+      sendGlobalActionToRenderers('explain-now');
+    },
+    focus_ask: () => {
+      setFloatingWindowOptions({ open: true, collapsed: false });
+      sendGlobalActionToRenderers('focus-ask');
+    },
+    bookmark_latest: () => {
+      // Blind bookmark: never steal system window focus
+      sendGlobalActionToRenderers('bookmark-latest');
+    },
+    boss_hide: () => {
+      handleBossHideAll();
+    },
+  };
+
+  for (const id of GLOBAL_SHORTCUT_ORDER) {
+    const accelerator = resolved[id];
+    let registered = false;
+    try {
+      registered = globalShortcut.register(accelerator, handlers[id]);
+    } catch {
+      registered = false;
+    }
+    statuses.push({
+      id,
+      label: GLOBAL_SHORTCUT_LABELS[id],
+      accelerator,
+      registered,
+      conflict: !registered,
+    });
+  }
+
+  // Backward-compatible alias for legacy v1.1.x muscle memory
+  if (resolved.toggle_floating.toLowerCase() !== 'commandorcontrol+shift+m') {
+    try {
+      globalShortcut.register('CommandOrControl+Shift+M', () => {
+        toggleFloatingWindow();
+      });
+    } catch {
+      // ignore if already occupied
+    }
+  }
+
+  globalShortcutStatuses = statuses;
+  return statuses;
 }
 
 function buildAppStatus(): AppStatusSnapshot {
@@ -532,6 +807,67 @@ function registerIpcHandlers(): void {
       }
     },
   );
+
+  ipcMain.handle(
+    IPC_CHANNELS.UPDATE_MEETING_TRAY_STATE,
+    (_event, payload: MeetingTrayStatePayload) => {
+      if (payload && typeof payload === 'object') {
+        const nextError = Boolean(payload.hasError);
+        const becameError = nextError && !meetingTrayState.hasError && payload.state !== 'idle';
+        meetingTrayState = {
+          state: payload.state,
+          elapsedLabel: payload.elapsedLabel || '00:00',
+          hasError: nextError,
+        };
+        updateTrayUi();
+        if (becameError) {
+          showDesktopNotification({
+            title: 'Meeting Copilot 连接异常',
+            body: '实时转写或音频采集连接出现异常，点击返回检查。',
+          });
+        }
+      }
+    },
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.SHOW_NOTIFICATION,
+    (_event, payload: DesktopNotificationPayload) => {
+      if (payload && payload.title) {
+        showDesktopNotification(payload);
+      }
+    },
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.OPEN_MAIN_CITATION,
+    (_event, payload: OpenMainCitationPayload) => {
+      focusMainWindow();
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(IPC_CHANNELS.OPEN_CITATION_EVENT, payload);
+      }
+    },
+  );
+
+  ipcMain.handle(IPC_CHANNELS.GET_GLOBAL_SHORTCUTS, () => globalShortcutStatuses);
+
+  ipcMain.handle(
+    IPC_CHANNELS.SET_GLOBAL_SHORTCUTS,
+    (_event, patch: Partial<Record<GlobalShortcutId, string>>) => {
+      desktopPrefs.shortcuts = {
+        ...(desktopPrefs.shortcuts ?? {}),
+        ...(patch ?? {}),
+      };
+      persistDesktopPrefs();
+      return registerConfiguredGlobalShortcuts();
+    },
+  );
+
+  ipcMain.handle(IPC_CHANNELS.RESET_GLOBAL_SHORTCUTS, () => {
+    delete desktopPrefs.shortcuts;
+    persistDesktopPrefs();
+    return registerConfiguredGlobalShortcuts();
+  });
 }
 
 function applyMainWindowTheme(theme: ResolvedWindowTheme): void {
@@ -747,11 +1083,23 @@ function resolvePackagedBackendExecutable(): string | undefined {
 
 function createFloatingWindow(): BrowserWindow {
   const icon = resolveWindowIconPath();
+  const workAreas = screen.getAllDisplays().map((d) => d.workArea);
+  const bounds = sanitizeWindowBounds(desktopPrefs.floatingBounds, workAreas, {
+    width: 400,
+    height: 540,
+    minWidth: 340,
+    minHeight: 320,
+  });
+  floatingExpandedSize = { width: bounds.width, height: bounds.height };
+  floatingCollapsed = false;
+
   const win = new BrowserWindow({
-    width: 420,
-    height: 560,
-    minWidth: 320,
-    minHeight: 340,
+    ...(bounds.x !== undefined && bounds.y !== undefined ? { x: bounds.x, y: bounds.y } : {}),
+    width: bounds.width,
+    height: bounds.height,
+    minWidth: 340,
+    minHeight: 320,
+    maxWidth: 640,
     frame: false,
     alwaysOnTop: floatingAlwaysOnTop,
     opacity: floatingOpacity,
@@ -770,6 +1118,32 @@ function createFloatingWindow(): BrowserWindow {
 
   win.setAlwaysOnTop(floatingAlwaysOnTop, 'floating');
   win.setOpacity(floatingOpacity);
+  // Wave 8 P0 (M8-FE-004): Default screen-share capture protection (Windows WDA_EXCLUDEFROMCAPTURE)
+  try {
+    win.setContentProtection(floatingContentProtection);
+  } catch {
+    // ignore on platforms without capture exclusion support
+  }
+
+  let saveBoundsTimer: ReturnType<typeof setTimeout> | null = null;
+  const scheduleSaveFloatingBounds = () => {
+    if (floatingCollapsed || win.isDestroyed()) {
+      return;
+    }
+    if (saveBoundsTimer) {
+      clearTimeout(saveBoundsTimer);
+    }
+    saveBoundsTimer = setTimeout(() => {
+      if (!win.isDestroyed() && !floatingCollapsed) {
+        const b = win.getBounds();
+        floatingExpandedSize = { width: b.width, height: b.height };
+        desktopPrefs.floatingBounds = b;
+        persistDesktopPrefs();
+      }
+    }, 300);
+  };
+  win.on('move', scheduleSaveFloatingBounds);
+  win.on('resize', scheduleSaveFloatingBounds);
 
   const devRendererUrl = process.env.MC_RENDERER_URL;
   if (devRendererUrl) {
@@ -782,6 +1156,9 @@ function createFloatingWindow(): BrowserWindow {
   }
 
   win.on('closed', () => {
+    if (saveBoundsTimer) {
+      clearTimeout(saveBoundsTimer);
+    }
     if (floatingWindow === win) {
       floatingWindow = null;
     }
@@ -804,10 +1181,14 @@ function toggleFloatingWindow(): FloatingWindowState {
   if (floatingWindow && !floatingWindow.isDestroyed()) {
     if (floatingWindow.isVisible()) {
       floatingWindow.hide();
-      focusMainWindow();
     } else {
       floatingWindow.setOpacity(floatingOpacity);
       floatingWindow.setAlwaysOnTop(floatingAlwaysOnTop, 'floating');
+      try {
+        floatingWindow.setContentProtection(floatingContentProtection);
+      } catch {
+        // ignore
+      }
       floatingWindow.show();
       floatingWindow.focus();
     }
@@ -821,9 +1202,16 @@ function toggleFloatingWindow(): FloatingWindowState {
 function setFloatingWindowOptions(opts: FloatingWindowOptionsPatch): FloatingWindowState {
   if (opts.opacity !== undefined) {
     floatingOpacity = clampFloatingOpacity(opts.opacity, floatingOpacity);
+    desktopPrefs.floatingOpacity = floatingOpacity;
+    persistDesktopPrefs();
   }
   if (typeof opts.alwaysOnTop === 'boolean') {
     floatingAlwaysOnTop = opts.alwaysOnTop;
+  }
+  if (typeof opts.contentProtection === 'boolean') {
+    floatingContentProtection = opts.contentProtection;
+    desktopPrefs.floatingContentProtection = floatingContentProtection;
+    persistDesktopPrefs();
   }
 
   if (opts.open === true) {
@@ -832,6 +1220,11 @@ function setFloatingWindowOptions(opts: FloatingWindowOptionsPatch): FloatingWin
     } else {
       floatingWindow.setOpacity(floatingOpacity);
       floatingWindow.setAlwaysOnTop(floatingAlwaysOnTop, 'floating');
+      try {
+        floatingWindow.setContentProtection(floatingContentProtection);
+      } catch {
+        // ignore
+      }
       floatingWindow.show();
       floatingWindow.focus();
     }
@@ -839,10 +1232,44 @@ function setFloatingWindowOptions(opts: FloatingWindowOptionsPatch): FloatingWin
     if (floatingWindow && !floatingWindow.isDestroyed()) {
       floatingWindow.hide();
     }
-    focusMainWindow();
+    if (opts.focusMain !== false) {
+      focusMainWindow();
+    }
   } else if (floatingWindow && !floatingWindow.isDestroyed()) {
     floatingWindow.setOpacity(floatingOpacity);
     floatingWindow.setAlwaysOnTop(floatingAlwaysOnTop, 'floating');
+    try {
+      floatingWindow.setContentProtection(floatingContentProtection);
+    } catch {
+      // ignore
+    }
+  }
+
+  if (typeof opts.collapsed === 'boolean' && floatingWindow && !floatingWindow.isDestroyed()) {
+    if (opts.collapsed && !floatingCollapsed) {
+      const currentBounds = floatingWindow.getBounds();
+      floatingExpandedSize = { width: currentBounds.width, height: currentBounds.height };
+      floatingCollapsed = true;
+      floatingWindow.setMinimumSize(260, 44);
+      floatingWindow.setResizable(false);
+      floatingWindow.setBounds({
+        x: currentBounds.x,
+        y: currentBounds.y,
+        width: 260,
+        height: 44,
+      });
+    } else if (!opts.collapsed && floatingCollapsed) {
+      const currentBounds = floatingWindow.getBounds();
+      floatingCollapsed = false;
+      floatingWindow.setResizable(true);
+      floatingWindow.setMinimumSize(340, 320);
+      floatingWindow.setBounds({
+        x: currentBounds.x,
+        y: currentBounds.y,
+        width: Math.max(340, floatingExpandedSize.width),
+        height: Math.max(320, floatingExpandedSize.height),
+      });
+    }
   }
 
   return getFloatingWindowState();
@@ -851,9 +1278,17 @@ function setFloatingWindowOptions(opts: FloatingWindowOptionsPatch): FloatingWin
 function createMainWindow(options: { showImmediately?: boolean } = {}): BrowserWindow {
   const icon = resolveWindowIconPath();
   const chrome = getTitleBarThemeConfig(currentWindowTheme);
-  const win = new BrowserWindow({
+  const workAreas = screen.getAllDisplays().map((d) => d.workArea);
+  const bounds = sanitizeWindowBounds(desktopPrefs.mainBounds, workAreas, {
     width: 1240,
     height: 820,
+    minWidth: 960,
+    minHeight: 640,
+  });
+  const win = new BrowserWindow({
+    ...(bounds.x !== undefined && bounds.y !== undefined ? { x: bounds.x, y: bounds.y } : {}),
+    width: bounds.width,
+    height: bounds.height,
     minWidth: 960,
     minHeight: 640,
     show: false,
@@ -907,7 +1342,47 @@ function createMainWindow(options: { showImmediately?: boolean } = {}): BrowserW
     void win.loadFile(path.resolve(__dirname, '..', 'dist', 'index.html'));
   }
 
+  let saveMainBoundsTimer: ReturnType<typeof setTimeout> | null = null;
+  const scheduleSaveMainBounds = () => {
+    if (win.isDestroyed() || win.isMinimized() || win.isMaximized()) {
+      return;
+    }
+    if (saveMainBoundsTimer) {
+      clearTimeout(saveMainBoundsTimer);
+    }
+    saveMainBoundsTimer = setTimeout(() => {
+      if (!win.isDestroyed() && !win.isMinimized() && !win.isMaximized()) {
+        desktopPrefs.mainBounds = win.getBounds() as WindowBoundsRect;
+        persistDesktopPrefs();
+      }
+    }, 350);
+  };
+  win.on('move', scheduleSaveMainBounds);
+  win.on('resize', scheduleSaveMainBounds);
+
+  // Wave 8 P0 (M8-FE-003): Closing main window hides to System Tray instead of killing recording
+  win.on('close', (event) => {
+    if (isQuitting || !tray || tray.isDestroyed()) {
+      return;
+    }
+    event.preventDefault();
+    win.hide();
+    if (!hasShownTrayHideHint) {
+      hasShownTrayHideHint = true;
+      showDesktopNotification({
+        title: 'Meeting Copilot 已在后台运行',
+        body:
+          meetingTrayState.state !== 'idle'
+            ? '会议录音仍在后台继续，单击托盘图标可返回或右键退出。'
+            : '已最小化到系统托盘，单击图标恢复窗口或右键退出。',
+      });
+    }
+  });
+
   win.on('closed', () => {
+    if (saveMainBoundsTimer) {
+      clearTimeout(saveMainBoundsTimer);
+    }
     if (mainWindow === win) {
       mainWindow = null;
     }
@@ -929,6 +1404,14 @@ async function bootstrap(): Promise<void> {
 
   const userDataDir = app.getPath('userData');
   dataDir = process.env.MC_DATA_DIR ?? path.join(userDataDir, 'data');
+  desktopPrefsPath = path.join(userDataDir, 'desktop-prefs.json');
+  desktopPrefs = loadDesktopPrefs(desktopPrefsPath);
+  if (typeof desktopPrefs.floatingOpacity === 'number') {
+    floatingOpacity = clampFloatingOpacity(desktopPrefs.floatingOpacity, 0.92);
+  }
+  if (typeof desktopPrefs.floatingContentProtection === 'boolean') {
+    floatingContentProtection = desktopPrefs.floatingContentProtection;
+  }
 
   secretStore = new SecretStore(
     path.join(userDataDir, 'secrets.enc'),
@@ -975,13 +1458,8 @@ async function bootstrap(): Promise<void> {
     });
   }
 
-  try {
-    globalShortcut.register('CommandOrControl+Shift+M', () => {
-      toggleFloatingWindow();
-    });
-  } catch {
-    // Ignore shortcut registration failures in headless environments
-  }
+  createSystemTray();
+  registerConfiguredGlobalShortcuts();
 
   try {
     pushSplashState({
@@ -1089,10 +1567,15 @@ app.on('will-quit', () => {
   } catch {
     // ignore
   }
+  if (tray && !tray.isDestroyed()) {
+    tray.destroy();
+    tray = null;
+  }
 });
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
+  // Stay alive in System Tray unless explicit quit was requested
+  if (isQuitting && process.platform !== 'darwin') {
     app.quit();
   }
 });

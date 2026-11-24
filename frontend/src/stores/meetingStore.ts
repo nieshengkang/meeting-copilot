@@ -39,6 +39,56 @@ import {
 } from '../types/contract';
 
 export const LAST_KB_SCOPE_STORAGE_KEY = 'mc.meeting.lastKbScope';
+export const BOOKMARKED_SEGMENTS_STORAGE_KEY = 'mc.meeting.bookmarkedSegments';
+
+export interface BackgroundSummaryState {
+  status: 'idle' | 'generating' | 'done' | 'error';
+  meetingId: string | null;
+  meetingTitle: string;
+  error: string | null;
+}
+
+export function readBookmarkedSegments(): Record<string, boolean> {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return {};
+    }
+    const raw = window.localStorage.getItem(BOOKMARKED_SEGMENTS_STORAGE_KEY);
+    if (!raw) {
+      return {};
+    }
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const out: Record<string, boolean> = {};
+      for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+        if (v === true) {
+          out[k] = true;
+        }
+      }
+      return out;
+    }
+    return {};
+  } catch {
+    return {};
+  }
+}
+
+export function writeBookmarkedSegments(map: Record<string, boolean>): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return;
+    }
+    const cleaned: Record<string, boolean> = {};
+    for (const [k, v] of Object.entries(map)) {
+      if (v) {
+        cleaned[k] = true;
+      }
+    }
+    window.localStorage.setItem(BOOKMARKED_SEGMENTS_STORAGE_KEY, JSON.stringify(cleaned));
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export function normalizeKbIds(kbIds: readonly string[]): string[] {
   const seen = new Set<string>();
@@ -415,12 +465,24 @@ export interface MeetingStoreState {
   kbScopeNotice: string | null;
   pendingStartKbIds: string[] | null;
 
+  // M8-FE-001 / M8-FE-004 Bookmarks & background summary state
+  bookmarkedSegmentIds: Record<string, boolean>;
+  backgroundSummary: BackgroundSummaryState;
+
   lastError: string | null;
 
   reset: () => void;
   setMeetingTitle: (title: string) => void;
   setSelectedKbIds: (kbIds: string[]) => void;
   toggleSelectedKbId: (kbId: string) => void;
+  toggleBookmarkSegment: (segmentId: string) => boolean;
+  syncBookmarksFromStorage: () => void;
+  startBackgroundSummary: (
+    apiClient: LocalCoreApiClient,
+    meetingId: string,
+    meetingTitle: string,
+  ) => Promise<void>;
+  clearBackgroundSummary: () => void;
   initKbScopeFromAvailable: (
     enabledKbs: readonly Pick<KnowledgeBaseSummary, 'id' | 'enabled'>[],
   ) => void;
@@ -550,6 +612,13 @@ const INITIAL_STATE = {
   kbScopeSyncing: false,
   kbScopeNotice: null as string | null,
   pendingStartKbIds: null as string[] | null,
+  bookmarkedSegmentIds: readBookmarkedSegments(),
+  backgroundSummary: {
+    status: 'idle',
+    meetingId: null,
+    meetingTitle: '',
+    error: null,
+  } as BackgroundSummaryState,
   lastError: null as string | null,
 };
 
@@ -613,6 +682,75 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
           : [...state.selectedKbIds, kbId],
         kbScopeInitialized: true,
       };
+    }),
+
+  toggleBookmarkSegment: (segmentId) => {
+    const prev = Boolean(get().bookmarkedSegmentIds[segmentId]);
+    const next = !prev;
+    const updated = { ...get().bookmarkedSegmentIds };
+    if (next) {
+      updated[segmentId] = true;
+    } else {
+      delete updated[segmentId];
+    }
+    writeBookmarkedSegments(updated);
+    set({ bookmarkedSegmentIds: updated });
+    return next;
+  },
+
+  syncBookmarksFromStorage: () => {
+    set({ bookmarkedSegmentIds: readBookmarkedSegments() });
+  },
+
+  startBackgroundSummary: async (apiClient, meetingId, meetingTitle) => {
+    set({
+      backgroundSummary: {
+        status: 'generating',
+        meetingId,
+        meetingTitle,
+        error: null,
+      },
+    });
+    try {
+      await apiClient.generateMeetingSummary(meetingId);
+      set((state) =>
+        state.backgroundSummary.meetingId === meetingId
+          ? {
+              backgroundSummary: {
+                status: 'done',
+                meetingId,
+                meetingTitle,
+                error: null,
+              },
+            }
+          : state,
+      );
+    } catch (err) {
+      const message = formatError(err);
+      set((state) =>
+        state.backgroundSummary.meetingId === meetingId
+          ? {
+              backgroundSummary: {
+                status: 'error',
+                meetingId,
+                meetingTitle,
+                error: message,
+              },
+            }
+          : state,
+      );
+      throw err;
+    }
+  },
+
+  clearBackgroundSummary: () =>
+    set({
+      backgroundSummary: {
+        status: 'idle',
+        meetingId: null,
+        meetingTitle: '',
+        error: null,
+      },
     }),
 
   initKbScopeFromAvailable: (enabledKbs) =>
