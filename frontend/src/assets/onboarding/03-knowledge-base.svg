@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 420" width="800" height="420" role="img" aria-label="知识库导入与术语">
+  <rect width="800" height="420" rx="16" fill="#F5F6F8"/>
+  <rect x="24" y="24" width="290" height="372" rx="12" fill="#FFFFFF" stroke="#DFE3EA"/>
+  <text x="44" y="54" font-family="sans-serif" font-size="14" font-weight="700" fill="#1F2329">知识库列表</text>
+  <rect x="40" y="74" width="258" height="62" rx="10" fill="#EDF3FF" stroke="#3370FF"/>
+  <text x="56" y="98" font-family="sans-serif" font-size="12" font-weight="700" fill="#3370FF">默认知识库 (default)</text>
+  <text x="56" y="120" font-family="sans-serif" font-size="11" fill="#646A73">已启用 · 4 篇 PRD · 52 分块</text>
+  <rect x="40" y="148" width="258" height="62" rx="10" fill="#F5F6F8"/>
+  <text x="56" y="172" font-family="sans-serif" font-size="12" font-weight="700" fill="#1F2329">会员增长项目库</text>
+  <text x="56" y="194" font-family="sans-serif" font-size="11" fill="#646A73">已启用 · 6 篇 PRD · 88 分块</text>
+  <rect x="334" y="24" width="442" height="176" rx="12" fill="#FFFFFF" stroke="#3370FF"/>
+  <text x="354" y="54" font-family="sans-serif" font-size="14" font-weight="700" fill="#1F2329">会中动态切换知识库作用域</text>
+  <rect x="354" y="72" width="402" height="38" rx="8" fill="#EDF3FF"/>
+  <text x="370" y="96" font-family="sans-serif" font-size="12" font-weight="600" fill="#3370FF">☑ 默认知识库  ☑ 会员增长项目库  （实时同步后续解释）</text>
+  <text x="354" y="142" font-family="sans-serif" font-size="12" fill="#646A73">• 自动恢复上次使用组合，不选时默认检索全部启用库</text>
+  <text x="354" y="166" font-family="sans-serif" font-size="12" fill="#646A73">• 已生成卡片不改写，后续解释与追问立即生效</text>
+  <rect x="334" y="216" width="442" height="180" rx="12" fill="#FFFFFF" stroke="#DFE3EA"/>
+  <text x="354" y="246" font-family="sans-serif" font-size="14" font-weight="700" fill="#1F2329">业务术语词典与实时高亮</text>
+  <rect x="354" y="266" width="120" height="28" rx="14" fill="#FFF7EB" stroke="#F59E0B"/>
+  <text x="414" y="284" text-anchor="middle" font-family="sans-serif" font-size="11" font-weight="600" fill="#B45309">滚动过期</text>
+  <rect x="486" y="266" width="120" height="28" rx="14" fill="#EDF3FF" stroke="#3370FF"/>
+  <text x="546" y="284" text-anchor="middle" font-family="sans-serif" font-size="11" font-weight="600" fill="#3370FF">权益冻结</text>
+  <text x="354" y="330" font-family="sans-serif" font-size="12" fill="#646A73">从导入文档自动抽取专有名词，转写与解释中实时高亮释义</text>
+</svg>

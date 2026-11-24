@@ -249,6 +249,8 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle(IPC_CHANNELS.GET_APP_STATUS, () => buildAppStatus());
 
+  ipcMain.handle(IPC_CHANNELS.GET_APP_VERSION, () => app.getVersion());
+
   ipcMain.handle(IPC_CHANNELS.GET_SECRET_STATUS, () => {
     if (!secretStore) {
       throw new Error('SecretStore not initialized');

@@ -1,5 +1,7 @@
 import {
+  useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type MutableRefObject,
@@ -7,6 +9,7 @@ import {
 } from 'react';
 import {
   AlertCircle,
+  ArrowDown,
   BookOpen,
   FileText,
   Hash,
@@ -19,6 +22,7 @@ import {
   Sparkles,
   WifiOff,
 } from 'lucide-react';
+import { useStreamingFollowScroll } from '../../hooks/useStreamingFollowScroll';
 import type { RightPreviewState } from '../../stores/meetingStore';
 import type { CitationItem, MeetingQaItem } from '../../types/contract';
 import { MarkdownChunkRenderer } from '../kb/MarkdownChunkRenderer';
@@ -273,6 +277,46 @@ export function RightContextPanel({
   wsDisconnected = false,
   footerSlot,
 }: RightContextPanelProps) {
+  const askScrollRef = useRef<HTMLDivElement | null>(null);
+  const qaItemRefs = useRef<Record<string, HTMLElement | null>>({});
+  const qaAnswerRefs = useRef<Record<string, HTMLElement | null>>({});
+
+  const activeStreamingQa = useMemo(() => {
+    const streaming = qas.filter((qa) => qa.status === 'streaming');
+    return streaming.length > 0 ? streaming[streaming.length - 1] : null;
+  }, [qas]);
+
+  const askContentRevision = useMemo(() => {
+    if (!activeStreamingQa) {
+      return 'idle';
+    }
+    return `${activeStreamingQa.ask_id}:${activeStreamingQa.answer_md?.length ?? 0}`;
+  }, [activeStreamingQa]);
+
+  const getQaElement = useCallback(
+    (askId: string) => qaItemRefs.current[askId] ?? null,
+    [],
+  );
+  const getQaAnswerElement = useCallback(
+    (askId: string) => qaAnswerRefs.current[askId] ?? null,
+    [],
+  );
+
+  const {
+    showResumeButton: showAskResumeBtn,
+    onContainerScroll: onAskScroll,
+    resumeFollow: resumeAskFollow,
+  } = useStreamingFollowScroll({
+    containerRef: askScrollRef,
+    activeItemId: activeStreamingQa?.ask_id ?? null,
+    activeSection: activeStreamingQa ? 'answer' : null,
+    isStreaming: activeStreamingQa !== null,
+    contentRevision: askContentRevision,
+    getItemElement: getQaElement,
+    getSectionElement: getQaAnswerElement,
+    enabled: activeTab === 'ask',
+  });
+
   return (
     <section
       aria-label="原文与追问面板"
@@ -387,18 +431,21 @@ export function RightContextPanel({
 
       {/* Tab 1: Follow-up Q&A Multi-turn Conversation */}
       {activeTab === 'ask' ? (
-        <div
-          ref={(el) => {
-            if (scrollContainerRef) {
-              scrollContainerRef.current = el;
-            }
-          }}
-          data-testid="ask-conversation-list"
-          className={cn(
-            'flex-1 space-y-3 overflow-y-auto p-3.5',
-            isFullscreen && 'p-5',
-          )}
-        >
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <div
+            ref={(el) => {
+              askScrollRef.current = el;
+              if (scrollContainerRef) {
+                scrollContainerRef.current = el;
+              }
+            }}
+            onScroll={onAskScroll}
+            data-testid="ask-conversation-list"
+            className={cn(
+              'flex-1 space-y-3 overflow-y-auto p-3.5',
+              isFullscreen && 'p-5',
+            )}
+          >
           {qas.length === 0 ? (
             <EmptyState
               compact
@@ -411,6 +458,9 @@ export function RightContextPanel({
             qas.map((qa) => (
               <article
                 key={qa.ask_id}
+                ref={(el) => {
+                  qaItemRefs.current[qa.ask_id] = el;
+                }}
                 data-testid={`qa-item-${qa.ask_id}`}
                 className="space-y-2 rounded-xl border border-hairline bg-subtle/45 p-3 text-xs"
               >
@@ -436,6 +486,9 @@ export function RightContextPanel({
 
                 {/* Assistant Streaming / Final Answer */}
                 <div
+                  ref={(el) => {
+                    qaAnswerRefs.current[qa.ask_id] = el;
+                  }}
                   data-testid={`qa-answer-${qa.ask_id}`}
                   className="rounded-lg border border-hairline bg-surface p-2.5 text-xs leading-relaxed text-ink-primary"
                 >
@@ -482,6 +535,19 @@ export function RightContextPanel({
               </article>
             ))
           )}
+          </div>
+
+          {showAskResumeBtn ? (
+            <button
+              type="button"
+              data-testid="ask-resume-follow-btn"
+              onClick={resumeAskFollow}
+              className="absolute bottom-3 right-3 z-20 inline-flex items-center gap-1.5 rounded-full border border-brand/30 bg-brand px-3 py-1.5 text-xs font-medium text-white shadow-popover transition-transform hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+            >
+              <ArrowDown className="h-3.5 w-3.5" />
+              <span>有新内容 · 回到最新</span>
+            </button>
+          ) : null}
         </div>
       ) : (
         /* Tab 2: PRD Original Text & Highlighted Chunk Preview */

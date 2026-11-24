@@ -357,6 +357,15 @@ class CurrentMeetingResponse(BaseModel):
     meeting: MeetingSummaryResponse | None
 
 
+class MeetingKbScopeUpdateRequest(_IgnoreExtraModel):
+    kb_ids: list[str]
+
+
+class MeetingKbScopeResponse(BaseModel):
+    meeting_id: str
+    kb_ids: list[str]
+
+
 class UtteranceResponse(BaseModel):
     utterance_id: str
     meeting_id: str

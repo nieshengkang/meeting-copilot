@@ -17,3 +17,8 @@ M5-QA-001,收紧M4冒烟护栏与M5 V1.0全链路跨进程冒烟套件,qa,5,P0,D
 M6-UI-001,企业级设计系统地基/飞书柔和办公风双主题与全局桌面壳层重构(Phase 1),frontend,6,P0,DONE,UI-Spec-v1.1,docs/02-architecture/02-企业级UI设计规范-v1.1.md,PR#30 (657117a) / CI 45134837604,97/97 Vitest + 5/5架构0违规 + Reviewer复审APPROVE + Electron启动0报错
 M6-UI-002,实时会议工作台(独立全屏+360度圆盘)/阿里云单Key聚合设置中心与独立用量页(Phase 2),frontend,6,P0,DONE,M6-UI-001,docs/02-architecture/02-企业级UI设计规范-v1.1.md,PR#32 (c04dd50) / CI 45145453602,109/109 Vitest + 5/5架构0违规 + Reviewer复审APPROVE + 三模块独立全屏与360度圆盘落地
 M6-UI-003,知识库与历史纪要工作区重构及V1.1全量视觉验收收官(Phase 3),frontend,6,P0,DONE,M6-UI-002,docs/02-architecture/02-企业级UI设计规范-v1.1.md,PR#33 (51c986e) / CI 45154472347,116/116 Vitest + 175/175 BE + 21/21 E2E 0 skip + 5/5架构0违规 + Reviewer复审APPROVE
+M7-BE-001,会议知识库作用域更新API与会中生效,backend,7,P0,IN_PROGRESS,CCR-001,docs/01-prd/11-Wave7-增量裁决-v1.0.md; planning/ccr/CCR-001-meeting-kb-scope-api.md,feat/wave-7-kb-scope-scroll-onboarding,实现与192/192 BE单测+5/5架构全绿；待PR合入develop后转DONE
+M7-FE-001,会议知识库默认恢复与会中同步,frontend,7,P0,IN_PROGRESS,CCR-001/M7-BE-001,docs/01-prd/11-Wave7-增量裁决-v1.0.md; planning/ccr/CCR-001-meeting-kb-scope-api.md,feat/wave-7-kb-scope-scroll-onboarding,实现与6/6单测全绿；待PR合入develop后转DONE
+M7-FE-002,RAG流式输出跟随滚动,frontend,7,P1,IN_PROGRESS,无,docs/01-prd/11-Wave7-增量裁决-v1.0.md §2,feat/wave-7-kb-scope-scroll-onboarding,实现与3/3 jsdom单测全绿；待真机手测与PR合入develop后转DONE
+M7-FE-003,版本化产品导览与帮助中心,frontend,7,P1,IN_PROGRESS,无,docs/01-prd/11-Wave7-增量裁决-v1.0.md §3,feat/wave-7-kb-scope-scroll-onboarding,实现与4/4单测+manifest校验全绿；待真机手测与PR合入develop后转DONE
+M7-QA-001,Wave7跨进程验收与真机证据,qa,7,P0,IN_PROGRESS,M7-BE-001/M7-FE-001/M7-FE-002/M7-FE-003,planning/WAVE_7_PLAN.md,planning/progress/2026-11-24/wave-7-kb-scope-scroll-onboarding/E2E-REPORT.md,23/23跨进程E2E 0 skip全绿；证据已归档，Anti-Fake边界已披露

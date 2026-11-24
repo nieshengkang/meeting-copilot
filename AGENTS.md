@@ -61,3 +61,4 @@ SSOT（docs/00-ssot/01-SSOT-Meeting-Copilot-v1.0.md）
 ## 6. 已批准的增量裁决索引
 
 - [10-立项前置裁决补充-v1.0.md](docs/01-prd/10-立项前置裁决补充-v1.0.md)（2026-11-20）：确认 Full 模式建仓、M1→M4 MVP / M5 纪要顺序、Electron 原生 `safeStorage` 替换 `keytar`、Anti-Fake 模拟验证边界。
+- [11-Wave7-增量裁决-v1.0.md](docs/01-prd/11-Wave7-增量裁决-v1.0.md)（2026-11-24）：确认 Wave 7 会议知识库作用域、RAG 流式跟随与版本化产品导览；明确不做无知识库开会拦截、回放强制选库与默认库停用保护。
