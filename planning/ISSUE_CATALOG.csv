@@ -22,8 +22,8 @@ M7-FE-001,会议知识库默认恢复与会中同步,frontend,7,P0,DONE,CCR-001/
 M7-FE-002,RAG流式输出跟随滚动,frontend,7,P1,DONE,无,docs/01-prd/11-Wave7-增量裁决-v1.0.md §2,PR#53 (3cea004),3/3 jsdom单测+CTO桌面实测通过；分区块跟随+上滑暂停恢复+两路并发固定
 M7-FE-003,版本化产品导览与帮助中心,frontend,7,P1,DONE,无,docs/01-prd/11-Wave7-增量裁决-v1.0.md §3,PR#53 (3cea004),4/4单测+manifest校验+CTO桌面实测通过；getAppVersion只读IPC+6页离线导览
 M7-QA-001,Wave7跨进程验收与真机证据,qa,7,P0,DONE,M7-BE-001/M7-FE-001/M7-FE-002/M7-FE-003,planning/WAVE_7_PLAN.md,PR#53 (3cea004) / planning/progress/2026-11-24/wave-7-kb-scope-scroll-onboarding/E2E-REPORT.md,23/23跨进程E2E 0 skip全绿+CTO桌面实测通过；Anti-Fake边界已披露
-M8-FE-001,废除360度圆盘改顶栏主控与结束二次确认及后台自动生纪要,frontend,8,P0,IN_PROGRESS,无,docs/01-prd/12-Wave8-交互重设计P0增量裁决-v1.0.md §2.1,TBD,U1+U6：固定52px顶栏控制+模拟回放下拉+结束确认不断录+后台异步生纪要
-M8-FE-002,跨页全局录音胶囊与会议页Keep-Alive保活,frontend,8,P0,IN_PROGRESS,无,docs/01-prd/12-Wave8-交互重设计P0增量裁决-v1.0.md §2.2,TBD,U3：TopStatusBar全局红/琥珀胶囊+App.tsx隐藏保活MeetingPage
-M8-FE-003,Electron系统托盘与最小化防丢录及异常通知,frontend,8,P0,IN_PROGRESS,无,docs/01-prd/12-Wave8-交互重设计P0增量裁决-v1.0.md §2.3,TBD,U2：Tray 4态菜单+点×隐藏托盘+录音中退出强拦截+原生Notification
-M8-FE-004,会中悬浮窗交互闭环与防共享隐身及窗口位置记忆,frontend,8,P0,IN_PROGRESS,无,docs/01-prd/12-Wave8-交互重设计P0增量裁决-v1.0.md §2.4,TBD,U4：setContentProtection+翻卡+标疑+内联出处+快问抽屉+胶囊折叠+360/520自适应+bounds持久化
-M8-FE-005,系统级全局快捷键体系与设置页自定义冲突检测,frontend,8,P0,IN_PROGRESS,无,docs/01-prd/12-Wave8-交互重设计P0增量裁决-v1.0.md §2.5,TBD,U5：Alt+Shift+M/R/E/Q/B/H全局快捷键+Ctrl+Shift+M兼容+设置页录制与冲突检测
+M8-FE-001,废除360度圆盘改顶栏主控与结束二次确认及后台自动生纪要,frontend,8,P0,DONE,无,docs/01-prd/12-Wave8-交互重设计P0增量裁决-v1.0.md §2.1,PR#57 (2b679d4),U1+U6：固定52px顶栏控制+模拟回放下拉+结束确认不断录+后台异步生纪要+CTO实测通过
+M8-FE-002,跨页全局录音胶囊与会议页Keep-Alive保活,frontend,8,P0,DONE,无,docs/01-prd/12-Wave8-交互重设计P0增量裁决-v1.0.md §2.2,PR#57 (2b679d4),U3：TopStatusBar全局红/琥珀胶囊+App.tsx隐藏保活MeetingPage+CTO实测通过
+M8-FE-003,Electron系统托盘与最小化防丢录及异常通知,frontend,8,P0,DONE,无,docs/01-prd/12-Wave8-交互重设计P0增量裁决-v1.0.md §2.3,PR#57 (2b679d4),U2：Tray 4态菜单+点×隐藏托盘+录音中退出强拦截+原生Notification+CTO实测通过
+M8-FE-004,会中悬浮窗交互闭环与防共享隐身及窗口位置记忆,frontend,8,P0,DONE,无,docs/01-prd/12-Wave8-交互重设计P0增量裁决-v1.0.md §2.4,PR#57 (2b679d4),U4：setContentProtection+翻卡+标疑+内联出处+快问抽屉+胶囊折叠+360/520自适应+bounds持久化
+M8-FE-005,系统级全局快捷键体系与设置页自定义冲突检测,frontend,8,P0,DONE,无,docs/01-prd/12-Wave8-交互重设计P0增量裁决-v1.0.md §2.5,PR#57 (2b679d4),U5：Alt+Shift+M/R/E/Q/B/H全局快捷键+Ctrl+Shift+M兼容+设置页录制与冲突检测
