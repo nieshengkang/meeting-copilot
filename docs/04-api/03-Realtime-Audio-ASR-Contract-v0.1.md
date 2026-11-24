@@ -76,6 +76,11 @@
 
 ### 4.2 当前/历史会议与转写查询
 - `GET /api/v1/meetings/current` — 返回当前进行中（或最近一场）会议摘要（无则返回 `{ "meeting": null }`）
+- `PUT /api/v1/meetings/{meeting_id}/kb-scope` — 更新会议持久化的知识库作用域（CCR-001 批准增补）
+  - Request：`{ "kb_ids": ["default", "kb_project_a"] }`（允许空数组 `[]`，语义为「检索全部 `enabled=true` 的知识库」；去重并保持首次出现顺序）
+  - Response `200`：`{ "meeting_id": "mtg_xxx", "kb_ids": ["default", "kb_project_a"] }`
+  - 错误码：会议不存在 → `404 MEETING_NOT_FOUND`；知识库不存在 → `404 KB_NOT_FOUND`（`details.kb_id`）；知识库已停用 → `422 VALIDATION_ERROR`（`details.disabled_kb_ids`）；不新增 `KB_SCOPE_REQUIRED`
+  - 行为：仅更新 `meetings.kb_ids_json`（无 Schema 迁移），不新增 WS 事件，不做 ASR 热词热更新；仅影响更新后新建的解释、手动 `regenerate` 与追问，不改写已完成或在途流式解释
 - `GET /api/v1/meetings/{meeting_id}/utterances` — 返回该场会议按 `start_ms` 升序排列的全部已持久化 `transcript.final` 列表（含 `utterance_id, meeting_id, speaker_id, speaker_name, speaker_color, channel, text, start_ms, end_ms`）
 - `PATCH /api/v1/speakers/{speaker_id}` — 改名（Request: `{ "name": "产品-张三" }`）→ Response `200`
 

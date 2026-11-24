@@ -25,7 +25,7 @@
 - **上下文组装**：
   - 当前段文本、说话人名称、会议主题（`meeting.title`）；
   - 会议滚动上下文：最近 `3` 段原文 + 更早段落的滚动摘要（控制在约 600 字内）；
-  - 知识库混合检索 Top-`5`：调用 M2 检索能力（限定当前会议关联的 `kb_ids`；若会议未指定 `kb_ids` 则检索所有 `enabled == true` 的知识库，带上 `meeting.title` 扩写）。
+  - 知识库混合检索 Top-`5`：调用 M2 检索能力（每次执行解释、`regenerate` 或追问时实时读取当前会议最新持久化的 `kb_ids`——支持经 `PUT /api/v1/meetings/{meeting_id}/kb-scope` 在会中更新；若 `kb_ids` 为空数组则检索所有 `enabled == true` 的知识库，带上 `meeting.title` 扩写；已完成与正在流式输出的段落不追溯改写）。
 - **固定四块结构与详略档位（`settings.explain.verbosity`）**：
   - `standard` / `detailed` 输出全部 4 块：
     - `talk`（对应标题 `### 🗣 他在说什么`）
