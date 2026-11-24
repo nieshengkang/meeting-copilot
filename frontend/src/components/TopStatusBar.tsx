@@ -1,4 +1,5 @@
 import { Check, FlaskConical, Monitor, Moon, Search, Sun } from 'lucide-react';
+import { useConnectionStore } from '../stores/connectionStore';
 import { useMeetingStore } from '../stores/meetingStore';
 import { isAnyMockActive, useSettingsStore } from '../stores/settingsStore';
 import { type ThemeMode, useThemeStore } from '../stores/themeStore';
@@ -59,6 +60,7 @@ export function TopStatusBar({
 }: TopStatusBarProps) {
   const theme = useThemeStore((s) => s.theme);
   const setTheme = useThemeStore((s) => s.setTheme);
+  const bridgeAvailable = useConnectionStore((s) => s.bridgeAvailable);
 
   const settings = useSettingsStore((s) => s.settings);
   const connectivityResults = useSettingsStore((s) => s.connectivityResults);
@@ -74,7 +76,10 @@ export function TopStatusBar({
   return (
     <header
       data-testid="top-status-bar"
-      className="flex h-[52px] shrink-0 items-center justify-between gap-4 border-b border-hairline bg-surface px-5"
+      className={cn(
+        'app-drag-region flex h-[52px] shrink-0 items-center justify-between gap-4 border-b border-hairline bg-surface pl-5',
+        bridgeAvailable ? 'pr-[152px]' : 'pr-5',
+      )}
     >
       {/* Left: Contextual module title & subtitle */}
       <div className="flex min-w-0 items-baseline gap-2.5">
@@ -92,7 +97,7 @@ export function TopStatusBar({
           type="button"
           data-testid="command-palette-trigger"
           onClick={onOpenCommandPalette}
-          className="flex h-8 w-full max-w-[360px] items-center justify-between gap-3 rounded-lg border border-hairline bg-subtle/75 px-3 text-xs text-ink-muted transition-colors hover:border-border-soft hover:bg-subtle hover:text-ink-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
+          className="app-no-drag flex h-8 w-full max-w-[360px] items-center justify-between gap-3 rounded-lg border border-hairline bg-subtle/75 px-3 text-xs text-ink-muted transition-colors hover:border-border-soft hover:bg-subtle hover:text-ink-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
         >
           <span className="flex min-w-0 items-center gap-2">
             <Search className="h-3.5 w-3.5 shrink-0" />
@@ -105,7 +110,7 @@ export function TopStatusBar({
       </div>
 
       {/* Right: Subtle demo badge (only when Mock active) & Theme switcher */}
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="app-no-drag flex shrink-0 items-center gap-2">
         {mockActive ? (
           <button
             type="button"

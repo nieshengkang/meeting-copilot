@@ -6,6 +6,7 @@ import type {
   FloatingWindowOptionsPatch,
   FloatingWindowState,
   IPC_CHANNELS as IpcChannelsType,
+  ResolvedWindowTheme,
   SecretClearTarget,
   SecretStatus,
   SecretSyncResult,
@@ -29,6 +30,7 @@ const IPC_CHANNELS: typeof IpcChannelsType = {
   TOGGLE_FLOATING_WINDOW: 'copilot:toggle-floating-window',
   SET_FLOATING_WINDOW_OPTIONS: 'copilot:set-floating-window-options',
   GET_FLOATING_WINDOW_STATE: 'copilot:get-floating-window-state',
+  SET_TITLE_BAR_THEME: 'copilot:set-title-bar-theme',
 };
 
 const copilotBridge: CopilotBridgeApi = {
@@ -71,6 +73,9 @@ const copilotBridge: CopilotBridgeApi = {
 
   getFloatingWindowState: () =>
     ipcRenderer.invoke(IPC_CHANNELS.GET_FLOATING_WINDOW_STATE) as Promise<FloatingWindowState>,
+
+  setTitleBarTheme: (theme: ResolvedWindowTheme) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SET_TITLE_BAR_THEME, theme) as Promise<void>,
 };
 
 contextBridge.exposeInMainWorld('copilotBridge', copilotBridge);

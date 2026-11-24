@@ -99,6 +99,16 @@ export interface FloatingWindowOptionsPatch {
   alwaysOnTop?: boolean;
 }
 
+export type ResolvedWindowTheme = 'light' | 'dark';
+
+export interface SplashStatePayload {
+  status?: string;
+  progress?: number;
+  version?: string;
+  theme?: ResolvedWindowTheme;
+  exiting?: boolean;
+}
+
 export interface CopilotBridgeApi {
   getBackendConnection(): Promise<BackendConnectionInfo>;
   getAppStatus(): Promise<AppStatusSnapshot>;
@@ -112,7 +122,10 @@ export interface CopilotBridgeApi {
     opts: FloatingWindowOptionsPatch,
   ) => Promise<FloatingWindowState>;
   getFloatingWindowState?: () => Promise<FloatingWindowState>;
+  setTitleBarTheme?: (theme: ResolvedWindowTheme) => Promise<void>;
 }
+
+export const SPLASH_STATE_CHANNEL = 'copilot:splash-state' as const;
 
 export const IPC_CHANNELS = {
   GET_BACKEND_CONNECTION: 'copilot:get-backend-connection',
@@ -125,4 +138,5 @@ export const IPC_CHANNELS = {
   TOGGLE_FLOATING_WINDOW: 'copilot:toggle-floating-window',
   SET_FLOATING_WINDOW_OPTIONS: 'copilot:set-floating-window-options',
   GET_FLOATING_WINDOW_STATE: 'copilot:get-floating-window-state',
+  SET_TITLE_BAR_THEME: 'copilot:set-title-bar-theme',
 } as const;
