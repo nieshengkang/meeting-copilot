@@ -1,5 +1,7 @@
 export type BackendMode = 'managed' | 'external';
 
+export type RuntimeProfile = 'production' | 'development';
+
 export type BackendLifecycleState =
   | 'stopped'
   | 'starting'
@@ -70,6 +72,7 @@ export interface BackendConnectionInfo {
   wsUrl: string;
   token: string;
   mode: BackendMode;
+  runtimeProfile?: RuntimeProfile;
   state: BackendLifecycleState;
   version: string | null;
   error: string | null;
@@ -79,6 +82,7 @@ export interface AppStatusSnapshot {
   backendReady: boolean;
   backendState: BackendLifecycleState;
   mode: BackendMode;
+  runtimeProfile?: RuntimeProfile;
   version: string | null;
   dataDir: string;
   encryptionAvailable: boolean;

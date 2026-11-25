@@ -15,9 +15,16 @@ import { MeetingPage } from './pages/MeetingPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { UsageOverviewPage } from './pages/UsageOverviewPage';
 import { getCopilotBridge } from './services/bridgeClient';
-import { useConnectionStore } from './stores/connectionStore';
+import {
+  resolveActiveRuntimeProfile,
+  useConnectionStore,
+} from './stores/connectionStore';
 import { formatDurationMs, useMeetingStore } from './stores/meetingStore';
-import { isAllDefaultMock, useSettingsStore } from './stores/settingsStore';
+import {
+  evaluateLiveStartReadiness,
+  isAllDefaultMock,
+  useSettingsStore,
+} from './stores/settingsStore';
 import { shouldAutoShowProductTour, useThemeStore } from './stores/themeStore';
 
 export function isFloatingWindowRoute(search?: string): boolean {
@@ -47,8 +54,17 @@ export function App() {
   const initialize = useConnectionStore((s) => s.initialize);
   const teardown = useConnectionStore((s) => s.teardown);
   const apiClient = useConnectionStore((s) => s.apiClient);
+  const connection = useConnectionStore((s) => s.connection);
+  const appStatus = useConnectionStore((s) => s.appStatus);
+  const serverStatus = useConnectionStore((s) => s.serverStatus);
   const sendControl = useConnectionStore((s) => s.sendControl);
   const wsState = useConnectionStore((s) => s.wsState);
+  const runtimeProfile = resolveActiveRuntimeProfile(
+    serverStatus,
+    appStatus,
+    connection,
+  );
+  const isProduction = runtimeProfile === 'production';
 
   const meetingState = useMeetingStore((s) => s.meetingState);
   const elapsedMs = useMeetingStore((s) => s.elapsedMs);
@@ -99,11 +115,11 @@ export function App() {
         })
         .catch(() => {
           if (!cancelled) {
-            setAppVersion('1.2.1');
+            setAppVersion('1.3.0');
           }
         });
     } else {
-      setAppVersion('1.2.1');
+      setAppVersion('1.3.0');
     }
     return () => {
       cancelled = true;
@@ -155,9 +171,31 @@ export function App() {
           const store = useMeetingStore.getState();
           if (action === 'toggle-recording') {
             if (store.meetingState === 'idle') {
+              const connState = useConnectionStore.getState();
+              const settingsState = useSettingsStore.getState();
+              const activeProfile = resolveActiveRuntimeProfile(
+                connState.serverStatus,
+                connState.appStatus,
+                connState.connection,
+              );
+              const readiness = evaluateLiveStartReadiness({
+                isConnected: connState.wsState === 'connected',
+                runtimeProfile: activeProfile,
+                realAudioCapture: connState.serverStatus?.real_audio_capture,
+                settings: settingsState.settings,
+                audioDevices: settingsState.audioDevices,
+                serverAudioBackend: connState.serverStatus?.audio_backend ?? null,
+                micEnabled: store.micEnabled,
+              });
+              if (activeProfile === 'production' && !readiness.ready) {
+                toast.error(readiness.reason ?? '尚未满足真实会议启动条件');
+                setActiveTab('settings');
+                return;
+              }
               store.requestStartListening(sendControl, {
                 meeting_title: store.meetingTitle.trim() || undefined,
                 mic_enabled: store.micEnabled,
+                ...(activeProfile === 'production' ? { source_mode: 'live' } : {}),
                 ...(store.selectedKbIds.length > 0 ? { kb_ids: store.selectedKbIds } : {}),
               });
             } else if (store.meetingState === 'listening') {
@@ -317,6 +355,7 @@ export function App() {
             >
               <MeetingPage
                 isActive={activeTab === 'meeting'}
+                onNavigateToSettings={() => handleSelectTab('settings')}
                 onNavigateToHistory={(meetingId, tab = 'summary') => {
                   setHistoryTarget({ meetingId, tab });
                   setActiveTab('history');
@@ -355,6 +394,7 @@ export function App() {
 
       <OnboardingModal
         open={showOnboarding}
+        isProduction={isProduction}
         onConfigureModels={(persist) => {
           dismissOnboarding(persist);
           setActiveTab('settings');

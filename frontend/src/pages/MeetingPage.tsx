@@ -51,7 +51,10 @@ import {
   cn,
 } from '../components/ui';
 import { getCopilotBridge } from '../services/bridgeClient';
-import { useConnectionStore } from '../stores/connectionStore';
+import {
+  resolveActiveRuntimeProfile,
+  useConnectionStore,
+} from '../stores/connectionStore';
 import { useKbStore } from '../stores/kbStore';
 import {
   BOOKMARKED_SEGMENTS_STORAGE_KEY,
@@ -59,7 +62,11 @@ import {
   formatDurationMs,
   useMeetingStore,
 } from '../stores/meetingStore';
-import { useSettingsStore } from '../stores/settingsStore';
+import {
+  classifyMockStatus,
+  evaluateLiveStartReadiness,
+  useSettingsStore,
+} from '../stores/settingsStore';
 import type {
   CitationItem,
   ControlAction,
@@ -75,10 +82,43 @@ export type MeetingFullscreenModule = 'transcript' | 'explain' | 'context';
 
 export interface MeetingPageProps {
   isActive?: boolean;
+  onNavigateToSettings?: () => void;
   onNavigateToHistory?: (
     meetingId: string,
     tab?: 'transcript' | 'explain' | 'qa' | 'summary',
   ) => void;
+}
+
+const ASR_CHANNEL_STATUS_LABELS: Record<string, string> = {
+  idle: '待命',
+  connecting: '握手中',
+  connected: '已连接',
+  reconnecting: '重连中',
+  paused: '已暂停',
+  disabled: '已关闭',
+  closed: '已关闭',
+  error: '异常',
+};
+
+function formatAsrChannelStatus(status: string | undefined): string {
+  if (!status) {
+    return '待命';
+  }
+  return ASR_CHANNEL_STATUS_LABELS[status] ?? status;
+}
+
+function formatAsrProviderTelemetry(provider: string, engine: string): string {
+  const norm = (provider || 'mock').trim().toLowerCase();
+  if (norm === 'mock') {
+    return 'Mock 模拟';
+  }
+  if (norm === 'dashscope' || norm === 'aliyun' || norm === 'alibaba') {
+    return engine ? `百炼 (${engine})` : '阿里云百炼';
+  }
+  if (norm === 'tencent') {
+    return engine ? `腾讯云 (${engine})` : '腾讯云 ASR';
+  }
+  return engine ? `${provider} (${engine})` : provider;
 }
 
 const MEETING_STATE_META: Record<
@@ -120,15 +160,22 @@ function readIsCompactViewport(): boolean {
 
 export function MeetingPage({
   isActive = true,
+  onNavigateToSettings,
   onNavigateToHistory,
 }: MeetingPageProps = {}) {
   const apiClient = useConnectionStore((s) => s.apiClient);
+  const connection = useConnectionStore((s) => s.connection);
+  const appStatus = useConnectionStore((s) => s.appStatus);
+  const serverStatus = useConnectionStore((s) => s.serverStatus);
   const wsState = useConnectionStore((s) => s.wsState);
   const lastWsError = useConnectionStore((s) => s.lastWsError);
   const sendControl = useConnectionStore((s) => s.sendControl);
 
-  const asrProvider = useSettingsStore((s) => s.settings.asr.provider);
-  const verbosity = useSettingsStore((s) => s.settings.explain.verbosity);
+  const settings = useSettingsStore((s) => s.settings);
+  const audioDevices = useSettingsStore((s) => s.audioDevices);
+  const connectivityResults = useSettingsStore((s) => s.connectivityResults);
+  const loadAudioDevices = useSettingsStore((s) => s.loadAudioDevices);
+  const verbosity = settings.explain.verbosity;
   const updateExplain = useSettingsStore((s) => s.updateExplain);
   const saveSettings = useSettingsStore((s) => s.saveSettings);
 
@@ -251,7 +298,44 @@ export function MeetingPage({
   const isConnected = wsState === 'connected';
   const canTriggerExplain = Boolean((apiClient && meetingId) || isConnected);
   const stateMeta = MEETING_STATE_META[meetingState] ?? MEETING_STATE_META.idle;
-  const showMockBadge = isMock || sourceMode === 'mock' || asrProvider === 'mock';
+  const runtimeProfile = resolveActiveRuntimeProfile(
+    serverStatus,
+    appStatus,
+    connection,
+  );
+  const isProduction = runtimeProfile === 'production';
+  const startReadiness = evaluateLiveStartReadiness({
+    isConnected,
+    runtimeProfile,
+    realAudioCapture: serverStatus?.real_audio_capture,
+    settings,
+    audioDevices,
+    serverAudioBackend: serverStatus?.audio_backend ?? null,
+    micEnabled,
+  });
+  const mockStatus = classifyMockStatus({
+    settings,
+    connectivityResults,
+    meetingId,
+    meetingState,
+    meetingSourceMode: sourceMode,
+    meetingIsMock: isMock,
+    runtimeProfile,
+  });
+  const resolvedAudioBackend =
+    serverStatus?.audio_backend ?? audioDevices?.backend ?? 'wasapi';
+  const selectedOutputDevice = audioDevices?.outputs.find(
+    (d) => d.id === settings.audio.output_device_id,
+  );
+  const resolvedOutputDeviceName =
+    selectedOutputDevice?.name ??
+    serverStatus?.output_device_name ??
+    (settings.audio.output_device_id === 'default'
+      ? '跟随系统默认输出设备'
+      : settings.audio.output_device_id);
+  const loopbackLevelPercent = Math.round(
+    Math.min(1, Math.max(0, audioLevels.loopback)) * 100,
+  );
 
   // Responsive viewport listener (<768px falls back from resizable split panes to stacked layout)
   useEffect(() => {
@@ -275,15 +359,18 @@ export function MeetingPage({
     }
   }, [replayNotice]);
 
-  // Load knowledge bases for the top bar KB Popover multi-selector
+  // Load knowledge bases & audio device inventory for pre-start checks & telemetry
   useEffect(() => {
-    if (!apiClient || typeof apiClient.listKnowledgeBases !== 'function') {
+    if (!apiClient) {
       return;
     }
-    if (kbs.length === 0) {
+    if (typeof apiClient.listKnowledgeBases === 'function' && kbs.length === 0) {
       void loadKnowledgeBases(apiClient).catch(() => undefined);
     }
-  }, [apiClient, kbs.length, loadKnowledgeBases]);
+    if (typeof apiClient.getAudioDevices === 'function' && audioDevices === null) {
+      void loadAudioDevices(apiClient).catch(() => undefined);
+    }
+  }, [apiClient, kbs.length, loadKnowledgeBases, audioDevices, loadAudioDevices]);
 
   // M7-FE-001 AC-1/AC-2: Initialize new meeting KB scope from lastKbScope -> default -> first enabled -> []
   useEffect(() => {
@@ -572,10 +659,15 @@ export function MeetingPage({
 
   const handleStartClick = () => {
     setActionError(null);
+    if (isProduction && !startReadiness.ready) {
+      setActionError(startReadiness.reason ?? '当前未满足真实实时会议启动条件');
+      return;
+    }
     try {
       requestStartListening(sendControl, {
         meeting_title: meetingTitle.trim() || undefined,
         mic_enabled: micEnabled,
+        ...(isProduction ? { source_mode: 'live' } : {}),
         ...(selectedKbIds.length > 0 ? { kb_ids: selectedKbIds } : {}),
       });
     } catch (err) {
@@ -1206,11 +1298,10 @@ export function MeetingPage({
               </button>
             ) : null}
 
-            {showMockBadge ? (
-              <MockModeBadge
-                compact
-                label={sourceMode === 'replay' ? '模拟回放' : '演示模式'}
-              />
+            {Boolean(meetingId) && sourceMode === 'replay' ? (
+              <MockModeBadge compact label="模拟回放" />
+            ) : mockStatus.kind !== 'none' ? (
+              <MockModeBadge compact label={mockStatus.label} />
             ) : null}
 
             {meetingState !== 'idle' ? (
@@ -1259,7 +1350,14 @@ export function MeetingPage({
                 <button
                   type="button"
                   data-testid="meeting-start-btn"
-                  disabled={!isConnected}
+                  disabled={!isConnected || (isProduction && !startReadiness.ready)}
+                  title={
+                    !isConnected
+                      ? '正在连接本地引擎…'
+                      : isProduction && !startReadiness.ready
+                        ? (startReadiness.reason ?? undefined)
+                        : '启动双声道真实语音识别记录'
+                  }
                   onClick={handleStartClick}
                   className="inline-flex h-8 items-center gap-1.5 rounded-l-lg bg-brand px-3 text-xs font-semibold text-white transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
                 >
@@ -1338,6 +1436,85 @@ export function MeetingPage({
             )}
           </div>
         </header>
+
+        {/* Real-Time Audio / ASR / Device Telemetry Strip */}
+        <div
+          data-testid="meeting-realtime-telemetry-bar"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-xl border border-hairline bg-surface/80 px-3.5 py-1.5 text-[11px] text-ink-secondary"
+        >
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+            <span data-testid="telemetry-audio-backend" className="inline-flex items-center gap-1">
+              <span className="text-ink-muted">音频后端:</span>
+              <strong
+                className={cn(
+                  'font-semibold',
+                  resolvedAudioBackend === 'wasapi'
+                    ? 'text-emerald-700 dark:text-emerald-300'
+                    : 'text-amber-700 dark:text-amber-300',
+                )}
+              >
+                {resolvedAudioBackend === 'wasapi' ? 'WASAPI' : 'Mock'}
+              </strong>
+            </span>
+            <span className="text-border-soft">·</span>
+            <span data-testid="telemetry-asr-provider" className="inline-flex items-center gap-1">
+              <span className="text-ink-muted">ASR:</span>
+              <strong className="font-medium text-ink-primary">
+                {formatAsrProviderTelemetry(settings.asr.provider, settings.asr.engine)}
+              </strong>
+            </span>
+            <span className="text-border-soft">·</span>
+            <span
+              data-testid="telemetry-output-device"
+              className="inline-flex max-w-[280px] items-center gap-1 truncate"
+              title={resolvedOutputDeviceName}
+            >
+              <span className="shrink-0 text-ink-muted">输出回采:</span>
+              <span className="truncate font-medium text-ink-primary">
+                {resolvedOutputDeviceName}
+              </span>
+            </span>
+          </div>
+
+          <div className="tabular-nums-strict flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1">
+            <span data-testid="telemetry-loopback-level" className="inline-flex items-center gap-1">
+              <span className="text-ink-muted">系统音量:</span>
+              <strong className="font-mono text-ink-primary">{loopbackLevelPercent}%</strong>
+            </span>
+            <span className="text-border-soft">·</span>
+            <span data-testid="telemetry-asr-status" className="inline-flex items-center gap-1">
+              <span className="text-ink-muted">ASR 通道:</span>
+              <span className="font-medium text-ink-primary">
+                他人 {formatAsrChannelStatus(asrStatus.loopback)} / 我{' '}
+                {micEnabled ? formatAsrChannelStatus(asrStatus.mic) : '已静音'}
+              </span>
+            </span>
+          </div>
+        </div>
+
+        {/* Production Pre-Start Readiness Blocker Banner */}
+        {meetingState === 'idle' && isProduction && isConnected && !startReadiness.ready ? (
+          <div
+            data-testid="meeting-start-readiness-banner"
+            role="status"
+            className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-xl border border-status-warning/35 bg-status-warning/10 px-4 py-2 text-xs font-medium text-amber-900 dark:text-amber-200"
+          >
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-status-warning" />
+              <span>{startReadiness.reason}</span>
+            </div>
+            {onNavigateToSettings ? (
+              <Button
+                variant="secondary"
+                size="xs"
+                data-testid="meeting-readiness-goto-settings-btn"
+                onClick={onNavigateToSettings}
+              >
+                前往系统设置
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
 
         {/* Non-blocking warning when all knowledge bases are disabled (M7-FE-001 AC-7) */}
         {noEnabledKbsWarning ? (

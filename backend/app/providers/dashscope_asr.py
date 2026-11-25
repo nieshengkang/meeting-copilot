@@ -31,6 +31,12 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_DASHSCOPE_ASR_WS_URL = "wss://dashscope.aliyuncs.com/api-ws/v1/inference"
 DEFAULT_DASHSCOPE_ASR_MODEL = "paraformer-realtime-v2"
+SUPPORTED_DASHSCOPE_ASR_MODELS = frozenset(
+    {
+        "paraformer-realtime-v2",
+        "fun-asr-realtime",
+    }
+)
 
 DashScopeWSConnector = Callable[[str, dict[str, str], float], Awaitable[Any]]
 
@@ -42,9 +48,15 @@ _SUPPORTS_PROXY_KWARG = "proxy" in _CONNECT_PARAMS
 def normalize_dashscope_asr_model(engine: str | None) -> str:
     """Resolve a valid DashScope real-time ASR model name from settings.asr.engine."""
     cleaned = (engine or "").strip()
-    if not cleaned or cleaned.lower() in {"16k_zh", "bigmodel", "mock"}:
-        return DEFAULT_DASHSCOPE_ASR_MODEL
-    return cleaned
+    if cleaned in SUPPORTED_DASHSCOPE_ASR_MODELS:
+        return cleaned
+    if cleaned and cleaned.lower() not in {"16k_zh", "bigmodel", "mock"}:
+        logger.warning(
+            "Unsupported DashScope real-time ASR engine %r; normalizing to %r",
+            cleaned,
+            DEFAULT_DASHSCOPE_ASR_MODEL,
+        )
+    return DEFAULT_DASHSCOPE_ASR_MODEL
 
 
 def _validate_dashscope_api_key(api_key: str | None) -> str:
@@ -186,6 +198,7 @@ class DashScopeRealtimeASRSession(ASRSession):
         self._ws: Any = None
         self._task_id: str | None = None
         self._task_started = asyncio.Event()
+        self._last_task_failure: tuple[str, str] | None = None
         self._send_lock = asyncio.Lock()
         self._recv_task: asyncio.Task[None] | None = None
         self._reconnect_task: asyncio.Task[None] | None = None
@@ -226,12 +239,36 @@ class DashScopeRealtimeASRSession(ASRSession):
     async def _connect_once(self) -> None:
         await self._set_status("connecting")
         self._task_started.clear()
+        self._last_task_failure = None
         task_id = uuid.uuid4().hex
         headers = {
             "Authorization": f"bearer {self._api_key}",
             "X-DashScope-DataInspection": "enable",
         }
-        ws = await self._ws_connector(self._ws_url, headers, self._start_timeout_s)
+        try:
+            ws = await self._ws_connector(self._ws_url, headers, self._start_timeout_s)
+        except AppError:
+            raise
+        except TimeoutError as exc:
+            raise AppError(
+                code=ErrorCode.PROVIDER_TIMEOUT,
+                status_code=504,
+                message=f"DashScope ASR WebSocket handshake timed out after {self._start_timeout_s:.1f}s",
+            ) from exc
+        except Exception as exc:
+            status_code = _extract_ws_status_code(exc)
+            if status_code in (401, 403):
+                raise AppError(
+                    code=ErrorCode.PROVIDER_AUTH_FAILED,
+                    status_code=502,
+                    message=f"DashScope ASR rejected API key (HTTP {status_code})",
+                ) from exc
+            raise AppError(
+                code=ErrorCode.PROVIDER_UNREACHABLE,
+                status_code=502,
+                message=f"DashScope ASR endpoint is unreachable: {type(exc).__name__}",
+            ) from exc
+
         self._ws = ws
         self._task_id = task_id
 
@@ -242,10 +279,33 @@ class DashScopeRealtimeASRSession(ASRSession):
             await asyncio.wait_for(self._task_started.wait(), timeout=self._start_timeout_s)
         except TimeoutError as exc:
             await self._close_ws_quietly()
-            raise ConnectionError("DashScope ASR did not emit task-started within timeout") from exc
+            raise AppError(
+                code=ErrorCode.PROVIDER_TIMEOUT,
+                status_code=504,
+                message="DashScope ASR did not emit task-started within timeout",
+            ) from exc
+
+        if self._last_task_failure is not None:
+            err_code, err_msg = self._last_task_failure
+            lower_code = err_code.lower()
+            if any(k in lower_code for k in ("auth", "invalidapikey", "unauthorized", "forbidden", "accessdenied")):
+                raise AppError(
+                    code=ErrorCode.PROVIDER_AUTH_FAILED,
+                    status_code=502,
+                    message=f"DashScope ASR authentication failed: {err_msg}",
+                )
+            raise AppError(
+                code=ErrorCode.PROVIDER_UNREACHABLE,
+                status_code=502,
+                message=f"DashScope ASR task failed ({err_code}): {err_msg}",
+            )
 
         if self._ws is None or self._stopped:
-            raise ConnectionError("DashScope ASR task failed before streaming started")
+            raise AppError(
+                code=ErrorCode.PROVIDER_UNREACHABLE,
+                status_code=502,
+                message="DashScope ASR task closed before streaming started",
+            )
 
         self._reconnect_attempts = 0
         await self._set_status("connected")
@@ -364,6 +424,7 @@ class DashScopeRealtimeASRSession(ASRSession):
         if event == "task-failed":
             err_code = str(header.get("error_code", "ASR_TASK_FAILED")).strip() or "ASR_TASK_FAILED"
             err_msg = str(header.get("error_message", "DashScope ASR task failed")).strip()
+            self._last_task_failure = (err_code, err_msg)
             self._task_started.set()
             await self._close_ws_quietly()
             if self._on_error is not None:
@@ -408,9 +469,14 @@ class DashScopeRealtimeASRSession(ASRSession):
 
     async def pause(self) -> None:
         self._paused = True
+        await self._set_status("paused")
 
     async def resume(self) -> None:
         self._paused = False
+        if self._ws is not None and self._task_started.is_set():
+            await self._set_status("connected")
+        elif not self._stopped:
+            self._schedule_reconnect("Resuming DashScope ASR session")
 
     async def _close_ws_quietly(self) -> None:
         ws = self._ws
@@ -578,8 +644,10 @@ class DashScopeASRProvider(ASRProvider):
         on_transcript: ASRTranscriptCallback,
         on_status: ASRStatusCallback | None = None,
         on_error: ASRErrorCallback | None = None,
+        emit_frame_transcripts: bool = False,
         hotwords: Sequence[str] | None = None,
     ) -> ASRSession:
+        _ = emit_frame_transcripts
         cleaned_key = _validate_dashscope_api_key(self._api_key)
         return DashScopeRealtimeASRSession(
             channel=channel,

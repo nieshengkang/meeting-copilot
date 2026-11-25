@@ -24,6 +24,20 @@ FORBIDDEN_SECRET_KEYS = frozenset(
 )
 
 TRANSIENT_STATUS_KEYS = frozenset({"has_credentials", "has_api_key"})
+_DASHSCOPE_PROVIDER_ALIASES = frozenset({"dashscope", "aliyun", "alibaba"})
+_SUPPORTED_DASHSCOPE_ENGINES = frozenset({"paraformer-realtime-v2", "fun-asr-realtime"})
+_DEFAULT_DASHSCOPE_ENGINE = "paraformer-realtime-v2"
+
+
+def _normalize_asr_section_in_place(settings: dict[str, Any]) -> None:
+    asr = settings.get("asr")
+    if not isinstance(asr, dict):
+        return
+    provider = str(asr.get("provider", "")).strip().lower()
+    if provider in _DASHSCOPE_PROVIDER_ALIASES:
+        engine = str(asr.get("engine", "")).strip()
+        if engine not in _SUPPORTED_DASHSCOPE_ENGINES:
+            asr["engine"] = _DEFAULT_DASHSCOPE_ENGINE
 
 
 def default_settings_dict() -> dict[str, Any]:
@@ -107,10 +121,13 @@ class SettingsRepository:
                 merged[section].update(value)
             else:
                 merged[section] = value
+        _normalize_asr_section_in_place(merged)
         return merged
 
     def save_settings(self, settings: dict[str, Any]) -> dict[str, Any]:
         sanitized = _assert_no_secrets_and_strip_transient(settings)
+        if isinstance(sanitized, dict):
+            _normalize_asr_section_in_place(sanitized)
         serialized = json.dumps(sanitized, ensure_ascii=False, separators=(",", ":"))
         self._db.set_kv(SETTINGS_KEY, serialized)
         return copy.deepcopy(sanitized)

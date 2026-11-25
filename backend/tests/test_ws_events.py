@@ -28,10 +28,18 @@ def test_ws_subprotocol_auth_and_initial_status(
         assert first["type"] == "status"
         assert first["seq"] == 1
         assert isinstance(first["ts_ms"], int)
-        assert first["payload"] == {
+        payload = dict(first["payload"])
+        assert payload.pop("audio_backend") in {"wasapi", "mock"}
+        output_dev_name = payload.pop("output_device_name")
+        assert isinstance(output_dev_name, str) and len(output_dev_name) > 0
+        assert payload == {
             "state": "idle",
             "backend_ready": True,
             "ws_connected": True,
+            "runtime_profile": "development",
+            "real_audio_capture": False,
+            "asr_provider": "mock",
+            "output_device_id": "default",
             "meeting_id": None,
             "meeting_title": None,
             "elapsed_ms": 0,

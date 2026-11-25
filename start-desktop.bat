@@ -11,6 +11,14 @@ set "NO_PROXY=127.0.0.1,localhost"
 set "HTTP_PROXY="
 set "HTTPS_PROXY="
 
+if /I "%~1"=="--dev" (
+  set "MC_RUNTIME_PROFILE=development"
+) else if /I "%~1"=="-dev" (
+  set "MC_RUNTIME_PROFILE=development"
+) else if not defined MC_RUNTIME_PROFILE (
+  set "MC_RUNTIME_PROFILE=production"
+)
+
 if not exist "%MC_PYTHON_BIN%" (
   echo [ERROR] Python virtualenv not found: %MC_PYTHON_BIN%
   echo Please run: python -m venv backend\.venv ^&^& backend\.venv\Scripts\pip install -r backend\requirements.txt
@@ -37,7 +45,7 @@ if not exist "%REPO_ROOT%\frontend\dist-electron\main.js" (
   popd
 )
 
-echo [INFO] Starting Meeting Copilot V1.0...
+echo [INFO] Starting Meeting Copilot (Runtime Profile: %MC_RUNTIME_PROFILE%)...
 pushd "%REPO_ROOT%\frontend"
 start "Meeting Copilot" "%REPO_ROOT%\frontend\node_modules\electron\dist\electron.exe" .
 popd

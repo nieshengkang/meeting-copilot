@@ -25,8 +25,18 @@ class ProviderRegistry:
         self,
         *,
         http_transport: httpx.AsyncBaseTransport | None = None,
+        allow_mock: bool = True,
     ) -> None:
         self._http_transport = http_transport
+        self._allow_mock = bool(allow_mock)
+
+    @property
+    def allow_mock(self) -> bool:
+        return self._allow_mock
+
+    def resolve_mock_asr_for_simulation(self) -> ASRProvider:
+        """Return MockASRProvider strictly for explicit dev/CI or .json script replay."""
+        return MockASRProvider()
 
     def resolve_asr(
         self,
@@ -36,6 +46,16 @@ class ProviderRegistry:
         asr_cfg = settings.get("asr", {})
         provider_name = str(asr_cfg.get("provider", "mock")).strip().lower()
         if provider_name == "mock":
+            if not self._allow_mock:
+                raise AppError(
+                    code=ErrorCode.PROVIDER_NOT_CONFIGURED,
+                    status_code=400,
+                    message=(
+                        "生产环境已禁用模拟语音识别（Mock ASR），请前往「系统设置 → 模型与服务商」"
+                        "配置阿里云百炼或腾讯云真实语音识别及密钥"
+                    ),
+                    details={"target": "asr", "provider": "mock"},
+                )
             return MockASRProvider()
         secret_id, secret_key = secrets.get_asr_credentials()
         if provider_name in {"dashscope", "aliyun", "alibaba"}:
@@ -77,6 +97,16 @@ class ProviderRegistry:
         provider_name = str(matched.get("provider", "mock")).strip().lower()
         model_name = str(matched.get("model", "")).strip()
         if provider_name == "mock":
+            if not self._allow_mock:
+                raise AppError(
+                    code=ErrorCode.PROVIDER_NOT_CONFIGURED,
+                    status_code=400,
+                    message=(
+                        "生产环境已禁用模拟大模型（mock-gpt），请前往「系统设置 → 模型与服务商」"
+                        "配置真实大模型服务（如通义千问 / DeepSeek / Ollama）"
+                    ),
+                    details={"target": "llm", "profile_id": str(matched.get("id", ""))},
+                )
             return MockLLMProvider(model=model_name or "mock-gpt")
         api_key = secrets.get_llm_key(str(matched["id"]))
         return OpenAICompatLLMProvider(
@@ -96,6 +126,16 @@ class ProviderRegistry:
         provider_name = str(embed_cfg.get("provider", "mock")).strip().lower()
         model_name = str(embed_cfg.get("model", "")).strip()
         if provider_name == "mock":
+            if not self._allow_mock:
+                raise AppError(
+                    code=ErrorCode.PROVIDER_NOT_CONFIGURED,
+                    status_code=400,
+                    message=(
+                        "生产环境已禁用模拟向量模型（mock-embed），请前往「系统设置 → 模型与服务商」"
+                        "配置真实向量模型服务（如 text-embedding-v4 / Ollama）"
+                    ),
+                    details={"target": "embedding", "provider": "mock"},
+                )
             return MockEmbeddingProvider(model=model_name or "mock-embed")
         return OpenAICompatEmbeddingProvider(
             provider=provider_name,
