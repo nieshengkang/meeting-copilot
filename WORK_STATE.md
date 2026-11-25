@@ -4,13 +4,13 @@
 
 - **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.2）`
 - **MODE**: `FULL`
-- **STATE_VERSION**: `24.0`
+- **STATE_VERSION**: `25.0`
 - **UPDATED_AT**: `2026-11-25`
-- **CURRENT_PHASE**: `V1_2_0_RELEASED`
-- **CURRENT_STATUS**: `V1_2_0_RELEASED_ON_MAIN_AND_GITHUB_RELEASE`
-- **VERIFIED_BASELINE**: `develop & main 已同步发布 v1.2.0（在 v1.1.6 基线上合入 PR #57 Wave 8 P0 交互重设计：固定顶栏会议主控 + 结束二次确认 + 后台自动生纪要、跨页全局录音胶囊与会议页保活、Electron 系统托盘防丢录、悬浮窗防共享隐身与完整交互闭环、Alt+Shift+* 系统级全局快捷键）；全量自动化（162 FE + 192 BE + 23 E2E 0 skip + 5 Arch 0 violations + CI 全绿）+ 冻结后端真冒烟 + 人工 CTO 桌面端实测通过，已发布 v1.2.0 Windows NSIS 安装包至 GitHub Release`
+- **CURRENT_PHASE**: `V1_2_1_RELEASED`
+- **CURRENT_STATUS**: `V1_2_1_RELEASED_ON_MAIN_AND_GITHUB_RELEASE`
+- **VERIFIED_BASELINE**: `develop & main 已同步发布 v1.2.1（在 v1.2.0 基线上合入 PR #60 修复历史遗留 active/paused 会议启动未收口导致历史页 409 无法删除的问题，并在收口时按转写最大 end_ms 回填遗留时长）；全量自动化（162 FE + 193 BE + 23 E2E 0 skip + 5 Arch 0 violations + CI 全绿）+ 冻结后端真冒烟通过，已发布 v1.2.1 Windows NSIS 安装包至 GitHub Release`
 - **NEXT_PHASE**: `等待人工 CTO 决定是否启动 Wave 9（交互优化 P1：焦点双栏、设置页瘦身与纪要时间戳联动）`
-- **CURRENT_AUTHORIZATION**: `2026-11-25 已获人工 CTO 授权合入 PR #57、收口 Wave 8 台账并发布 v1.2.0（合并 main + 构建 Windows 安装包 + GitHub Release）`
+- **CURRENT_AUTHORIZATION**: `2026-11-25 已获人工 CTO 授权合入 PR #60 并发布 v1.2.1 补丁版（合并 main + 构建 Windows 安装包 + GitHub Release）`
 
 ---
 
@@ -32,7 +32,7 @@
 
 ## 3. 运维与启动速查
 
-- `2026-11-25`：**`v1.2.0` 交互重设计 P0 正式发布** — [v1.2.0](planning/progress/2026-11-25/v1.2.0-release/RELEASE_NOTES_v1.2.0.md) · [12 号增量裁决](docs/01-prd/12-Wave8-交互重设计P0增量裁决-v1.0.md) · [WAVE_8_PLAN](planning/WAVE_8_PLAN.md)
-- **终端用户安装**：从 GitHub Release `v1.2.0` 下载 `Meeting-Copilot-Setup-1.2.0-x64.exe` 并核对同页 `SHA256SUMS.txt` 后直接安装。
+- `2026-11-25`：**`v1.2.0` / `v1.2.1` 正式发布** — [v1.2.0](planning/progress/2026-11-25/v1.2.0-release/RELEASE_NOTES_v1.2.0.md) · [v1.2.1](planning/progress/2026-11-25/v1.2.1-release/RELEASE_NOTES_v1.2.1.md) · [12 号增量裁决](docs/01-prd/12-Wave8-交互重设计P0增量裁决-v1.0.md) · [WAVE_8_PLAN](planning/WAVE_8_PLAN.md)
+- **终端用户安装**：从 GitHub Release `v1.2.1` 下载 `Meeting-Copilot-Setup-1.2.1-x64.exe` 并核对同页 `SHA256SUMS.txt` 后直接安装。
 - **开发态启动 & 打包复现**：开发态双击 `start-desktop.bat`；Windows 本地一键重建安装包执行 `powershell -ExecutionPolicy Bypass -File scripts\build-win-installer.ps1`。
-- **分支策略**：`main` 与 `develop` 已对齐于 `v1.2.0`；后续新需求继续在 `develop` 通过 PR / CI / Reviewer / CTO 审批流推进。
+- **分支策略**：`main` 与 `develop` 已对齐于 `v1.2.1`；后续新需求继续在 `develop` 通过 PR / CI / Reviewer / CTO 审批流推进。
