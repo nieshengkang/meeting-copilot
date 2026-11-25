@@ -192,6 +192,12 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         database.initialize()
+        orphaned_meetings = meeting_repo.finalize_orphaned_meetings()
+        if orphaned_meetings:
+            logger.warning(
+                "Marked %d orphaned meeting(s) as ended after backend restart",
+                orphaned_meetings,
+            )
         app.state.started_at = time.monotonic()
         try:
             yield
