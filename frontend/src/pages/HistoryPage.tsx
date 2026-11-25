@@ -844,6 +844,27 @@ export function HistoryPage({
                                   >
                                     {item.title || item.id}
                                   </span>
+                                  {item.source_mode === 'mock' ? (
+                                    <Badge
+                                      variant="warning"
+                                      size="sm"
+                                      shape="pill"
+                                      data-testid={`history-mock-badge-${item.id}`}
+                                      className="shrink-0 px-1.5 py-0 text-[10px]"
+                                    >
+                                      演示模式数据
+                                    </Badge>
+                                  ) : item.source_mode === 'replay' ? (
+                                    <Badge
+                                      variant="default"
+                                      size="sm"
+                                      shape="pill"
+                                      data-testid={`history-replay-badge-${item.id}`}
+                                      className="shrink-0 px-1.5 py-0 text-[10px]"
+                                    >
+                                      回放数据
+                                    </Badge>
+                                  ) : null}
                                   {item.has_summary ? (
                                     <Badge
                                       variant="success"
@@ -944,6 +965,24 @@ export function HistoryPage({
                       </span>
                       <span className="text-ink-muted">·</span>
                       <span>{selectedMeeting.speaker_count} 位说话人</span>
+                      {selectedMeeting.source_mode === 'mock' ? (
+                        <Badge
+                          variant="warning"
+                          size="sm"
+                          shape="pill"
+                          data-testid="history-header-mock-badge"
+                        >
+                          演示模式数据
+                        </Badge>
+                      ) : selectedMeeting.source_mode === 'replay' ? (
+                        <Badge variant="default" size="sm" shape="pill">
+                          导入回放数据
+                        </Badge>
+                      ) : (
+                        <Badge variant="success" size="sm" shape="pill">
+                          真实采集会议
+                        </Badge>
+                      )}
                     </div>
                   </div>
 

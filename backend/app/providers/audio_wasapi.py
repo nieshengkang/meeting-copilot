@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from app.core.errors import AppError, ErrorCode
 from app.providers.audio_resampler import PCMResamplerFramer, compute_pcm_rms
 from app.providers.base import AudioCaptureProvider, AudioDeviceInfo, AudioDeviceInventory
 
@@ -193,89 +194,142 @@ class WasapiAudioCaptureProvider(AudioCaptureProvider):
         self._custom_opener = stream_opener
         self._retry_delay_s = retry_delay_s
         self._last_is_mock = True
+        self._has_real_outputs = False
+        self._has_real_inputs = False
+        self._pyaudio_module: Any | None = None
+        self._pa: Any | None = None
+        self._pa_lock = threading.RLock()
+        self._open_streams: set[Any] = set()
 
     @property
     def is_mock(self) -> bool:
         return self._last_is_mock
 
+    def _ensure_pyaudio(self) -> tuple[Any, Any]:
+        with self._pa_lock:
+            if self._pa is None:
+                pyaudio = self._pyaudio_module or self._loader()
+                if pyaudio is None:
+                    raise RuntimeError("WASAPI audio capture unavailable on this platform")
+                self._pyaudio_module = pyaudio
+                self._pa = pyaudio.PyAudio()
+            return self._pyaudio_module, self._pa
+
+    def prepare_live_capture(self) -> None:
+        self._ensure_pyaudio()
+
+    def shutdown(self) -> None:
+        with self._pa_lock:
+            streams = list(self._open_streams)
+            self._open_streams.clear()
+            for stream in streams:
+                try:
+                    stream.stop_stream()
+                except Exception:
+                    pass
+                try:
+                    stream.close()
+                except Exception:
+                    pass
+            pa = self._pa
+            self._pa = None
+            self._pyaudio_module = None
+            if pa is not None:
+                try:
+                    pa.terminate()
+                except Exception:
+                    pass
+
+    def _release_stream(self, stream: Any) -> None:
+        with self._pa_lock:
+            self._open_streams.discard(stream)
+            try:
+                stream.stop_stream()
+            except Exception:
+                pass
+            try:
+                stream.close()
+            except Exception:
+                pass
+
     def list_device_inventory(self) -> AudioDeviceInventory:
-        pyaudio = self._loader()
-        if pyaudio is None:
-            self._last_is_mock = True
-            return _mock_inventory()
-
-        pa: Any = None
         try:
-            pa = pyaudio.PyAudio()
-            wasapi_info = pa.get_host_api_info_by_type(pyaudio.paWASAPI)
-            wasapi_index = int(wasapi_info["index"])
-            default_output_idx = int(wasapi_info.get("defaultOutputDevice", -1))
-            default_input_idx = int(wasapi_info.get("defaultInputDevice", -1))
+            with self._pa_lock:
+                pyaudio, pa = self._ensure_pyaudio()
+                wasapi_info = pa.get_host_api_info_by_type(pyaudio.paWASAPI)
+                wasapi_index = int(wasapi_info["index"])
+                default_output_idx = int(wasapi_info.get("defaultOutputDevice", -1))
+                default_input_idx = int(wasapi_info.get("defaultInputDevice", -1))
 
-            default_speaker_name = ""
-            if default_output_idx >= 0:
-                try:
-                    default_speaker = pa.get_device_info_by_index(default_output_idx)
-                    default_speaker_name = str(default_speaker.get("name", ""))
-                except Exception:
-                    default_speaker_name = ""
+                default_speaker_name = ""
+                if default_output_idx >= 0:
+                    try:
+                        default_speaker = pa.get_device_info_by_index(default_output_idx)
+                        default_speaker_name = str(default_speaker.get("name", ""))
+                    except Exception:
+                        default_speaker_name = ""
 
-            outputs: list[AudioDeviceInfo] = []
-            inputs: list[AudioDeviceInfo] = []
+                outputs: list[AudioDeviceInfo] = []
+                inputs: list[AudioDeviceInfo] = []
 
-            device_count = int(pa.get_device_count())
-            default_loopback_info: AudioDeviceInfo | None = None
-            default_mic_info: AudioDeviceInfo | None = None
+                device_count = int(pa.get_device_count())
+                default_loopback_info: AudioDeviceInfo | None = None
+                default_mic_info: AudioDeviceInfo | None = None
 
-            for idx in range(device_count):
-                try:
-                    dev = pa.get_device_info_by_index(idx)
-                except Exception:
-                    continue
-                if int(dev.get("hostApi", -1)) != wasapi_index:
-                    continue
+                for idx in range(device_count):
+                    try:
+                        dev = pa.get_device_info_by_index(idx)
+                    except Exception:
+                        continue
+                    if int(dev.get("hostApi", -1)) != wasapi_index:
+                        continue
 
-                max_in = int(dev.get("maxInputChannels", 0))
-                if max_in <= 0:
-                    continue
+                    max_in = int(dev.get("maxInputChannels", 0))
+                    if max_in <= 0:
+                        continue
 
-                dev_name = str(dev.get("name", f"WASAPI Device {idx}")).strip()
-                sample_rate = max(8000, int(round(float(dev.get("defaultSampleRate", 48000)))))
-                channels = max(1, min(8, max_in))
-                is_loopback = bool(dev.get("isLoopbackDevice", False))
+                    dev_name = str(dev.get("name", f"WASAPI Device {idx}")).strip()
+                    sample_rate = max(8000, int(round(float(dev.get("defaultSampleRate", 48000)))))
+                    channels = max(1, min(8, max_in))
+                    is_loopback = bool(dev.get("isLoopbackDevice", False))
 
-                if is_loopback:
-                    is_def = bool(
-                        default_speaker_name and default_speaker_name in dev_name
-                    )
-                    info = AudioDeviceInfo(
-                        id=f"wasapi-loopback-{idx}",
-                        name=dev_name,
-                        is_default=is_def,
-                        is_loopback=True,
-                        sample_rate=sample_rate,
-                        channels=channels,
-                    )
-                    outputs.append(info)
-                    if is_def and default_loopback_info is None:
-                        default_loopback_info = info
-                else:
-                    is_def = idx == default_input_idx
-                    info = AudioDeviceInfo(
-                        id=f"wasapi-mic-{idx}",
-                        name=dev_name,
-                        is_default=is_def,
-                        is_loopback=False,
-                        sample_rate=sample_rate,
-                        channels=channels,
-                    )
-                    inputs.append(info)
-                    if is_def and default_mic_info is None:
-                        default_mic_info = info
+                    if is_loopback:
+                        is_def = bool(
+                            default_speaker_name and default_speaker_name in dev_name
+                        )
+                        info = AudioDeviceInfo(
+                            id=f"wasapi-loopback-{idx}",
+                            name=dev_name,
+                            is_default=is_def,
+                            is_loopback=True,
+                            sample_rate=sample_rate,
+                            channels=channels,
+                        )
+                        outputs.append(info)
+                        if is_def and default_loopback_info is None:
+                            default_loopback_info = info
+                    else:
+                        is_def = idx == default_input_idx
+                        info = AudioDeviceInfo(
+                            id=f"wasapi-mic-{idx}",
+                            name=dev_name,
+                            is_default=is_def,
+                            is_loopback=False,
+                            sample_rate=sample_rate,
+                            channels=channels,
+                        )
+                        inputs.append(info)
+                        if is_def and default_mic_info is None:
+                            default_mic_info = info
 
             if not outputs and not inputs:
                 self._last_is_mock = True
+                self._has_real_outputs = False
+                self._has_real_inputs = False
                 return _mock_inventory()
+
+            self._has_real_outputs = len(outputs) > 0
+            self._has_real_inputs = len(inputs) > 0
 
             # Prepend canonical "default" alias entries so settings.audio.*="default" always resolves
             resolved_outputs: list[AudioDeviceInfo] = [
@@ -356,13 +410,9 @@ class WasapiAudioCaptureProvider(AudioCaptureProvider):
         except Exception as exc:
             logger.warning("WASAPI device enumeration failed (%s); falling back to mock", exc)
             self._last_is_mock = True
+            self._has_real_outputs = False
+            self._has_real_inputs = False
             return _mock_inventory()
-        finally:
-            if pa is not None:
-                try:
-                    pa.terminate()
-                except Exception:
-                    pass
 
     def list_devices(self) -> list[dict[str, str]]:
         inv = self.list_device_inventory()
@@ -393,23 +443,90 @@ class WasapiAudioCaptureProvider(AudioCaptureProvider):
             retry_delay_s=self._retry_delay_s,
         )
 
-    def _open_wasapi_stream(self, channel: AudioChannel, device_id: str) -> _OpenedAudioStream:
-        pyaudio = self._loader()
-        if pyaudio is None:
-            raise RuntimeError("WASAPI audio capture unavailable on this platform")
+    def probe_live_device(
+        self,
+        channel: AudioChannel,
+        device_id: str = "default",
+    ) -> AudioDeviceInfo:
+        target_id = (device_id or "default").strip() or "default"
+        matched = super().probe_live_device(channel, target_id)
+        if channel == "loopback" and not self._has_real_outputs:
+            raise AppError(
+                code=ErrorCode.AUDIO_DEVICE_UNAVAILABLE,
+                status_code=503,
+                message="当前系统未检测到可用的 WASAPI 扬声器输出回采（Loopback）设备",
+                details={"channel": channel, "device_id": target_id},
+            )
+        if channel == "mic" and not self._has_real_inputs:
+            raise AppError(
+                code=ErrorCode.AUDIO_DEVICE_UNAVAILABLE,
+                status_code=503,
+                message="当前系统未检测到可用的 WASAPI 麦克风输入设备（也可在会前关闭麦克风采集）",
+                details={"channel": channel, "device_id": target_id},
+            )
 
-        pa = pyaudio.PyAudio()
+        opener = self._custom_opener or self._open_wasapi_stream
+        stream: _OpenedAudioStream | None = None
         try:
-            target_dev: dict[str, Any] | None = None
-            if device_id and device_id != "default":
-                prefix = "wasapi-loopback-" if channel == "loopback" else "wasapi-mic-"
-                if device_id.startswith(prefix):
-                    idx_str = device_id[len(prefix) :]
-                    if idx_str.isdigit():
-                        target_dev = pa.get_device_info_by_index(int(idx_str))
+            stream = opener(channel, target_id)
+        except AppError:
+            raise
+        except Exception as exc:
+            label = "系统输出回采" if channel == "loopback" else "麦克风输入"
+            raise AppError(
+                code=ErrorCode.AUDIO_DEVICE_UNAVAILABLE,
+                status_code=503,
+                message=f"无法打开{label}设备「{matched.name}」：{exc}",
+                details={"channel": channel, "device_id": target_id},
+            ) from exc
+        finally:
+            if stream is not None:
+                try:
+                    stream.close()
+                except Exception:
+                    pass
+        return matched
 
-            if target_dev is None:
-                wasapi_info = pa.get_host_api_info_by_type(pyaudio.paWASAPI)
+    def _open_wasapi_stream(self, channel: AudioChannel, device_id: str) -> _OpenedAudioStream:
+        with self._pa_lock:
+            pyaudio, pa = self._ensure_pyaudio()
+            wasapi_info = pa.get_host_api_info_by_type(pyaudio.paWASAPI)
+            wasapi_index = int(wasapi_info["index"])
+            target_dev: dict[str, Any] | None = None
+            normalized_id = (device_id or "default").strip() or "default"
+
+            if normalized_id != "default":
+                prefix = "wasapi-loopback-" if channel == "loopback" else "wasapi-mic-"
+                if not normalized_id.startswith(prefix):
+                    raise RuntimeError(
+                        f"Invalid WASAPI {channel} device identifier: {normalized_id!r}"
+                    )
+                idx_str = normalized_id[len(prefix) :]
+                if not idx_str.isdigit():
+                    raise RuntimeError(
+                        f"Invalid WASAPI {channel} device index: {normalized_id!r}"
+                    )
+                try:
+                    candidate = pa.get_device_info_by_index(int(idx_str))
+                except Exception as exc:
+                    raise RuntimeError(
+                        f"WASAPI {channel} device {normalized_id!r} not found"
+                    ) from exc
+                if int(candidate.get("hostApi", -1)) != wasapi_index:
+                    raise RuntimeError(
+                        f"Device {normalized_id!r} does not belong to Windows WASAPI host API"
+                    )
+                if int(candidate.get("maxInputChannels", 0)) <= 0:
+                    raise RuntimeError(
+                        f"WASAPI {channel} device {normalized_id!r} has no capture channels"
+                    )
+                is_loopback = bool(candidate.get("isLoopbackDevice", False))
+                if (channel == "loopback") != is_loopback:
+                    raise RuntimeError(
+                        f"WASAPI device {normalized_id!r} channel mismatch for {channel}"
+                    )
+                target_dev = candidate
+            else:
                 if channel == "loopback":
                     if hasattr(pa, "get_default_wasapi_loopback"):
                         target_dev = pa.get_default_wasapi_loopback()
@@ -431,7 +548,7 @@ class WasapiAudioCaptureProvider(AudioCaptureProvider):
                     target_dev = pa.get_device_info_by_index(default_in_idx)
 
             if target_dev is None:
-                raise RuntimeError(f"No WASAPI {channel} device available for {device_id!r}")
+                raise RuntimeError(f"No WASAPI {channel} device available for {normalized_id!r}")
 
             sample_rate = max(8000, int(round(float(target_dev["defaultSampleRate"]))))
             channels = max(1, int(target_dev["maxInputChannels"]))
@@ -445,12 +562,7 @@ class WasapiAudioCaptureProvider(AudioCaptureProvider):
                 input=True,
                 input_device_index=int(target_dev["index"]),
             )
-        except Exception:
-            try:
-                pa.terminate()
-            except Exception:
-                pass
-            raise
+            self._open_streams.add(stream)
 
         closed = False
 
@@ -462,18 +574,7 @@ class WasapiAudioCaptureProvider(AudioCaptureProvider):
             if closed:
                 return
             closed = True
-            try:
-                stream.stop_stream()
-            except Exception:
-                pass
-            try:
-                stream.close()
-            except Exception:
-                pass
-            try:
-                pa.terminate()
-            except Exception:
-                pass
+            self._release_stream(stream)
 
         return _OpenedAudioStream(
             sample_rate=sample_rate,

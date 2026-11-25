@@ -19,6 +19,7 @@ import {
 
 export interface OnboardingModalProps {
   open: boolean;
+  isProduction?: boolean;
   onConfigureModels: (dontShowAgain: boolean) => void;
   onUseDemoMode: (dontShowAgain: boolean) => void;
   onDismiss: (dontShowAgain: boolean) => void;
@@ -47,6 +48,7 @@ const STEPS = [
 
 export function OnboardingModal({
   open,
+  isProduction = false,
   onConfigureModels,
   onUseDemoMode,
   onDismiss,
@@ -76,7 +78,9 @@ export function OnboardingModal({
                 欢迎使用 Meeting Copilot
               </DialogTitle>
               <DialogDescription className="mt-0.5 text-xs">
-                检测到当前尚未配置云端模型服务，您可以立即配置或先通过演示模式快速体验。
+                {isProduction
+                  ? '检测到当前尚未配置真实模型服务，请先配置云端或本机模型密钥后再开启实时会议。'
+                  : '检测到当前尚未配置云端模型服务，您可以立即配置或先通过演示模式快速体验。'}
               </DialogDescription>
             </div>
           </div>
@@ -99,12 +103,14 @@ export function OnboardingModal({
                     {item.step}
                   </span>
                 </div>
-                <div className="mt-2.5 text-xs font-semibold text-ink-primary">
-                  {item.title}
-                </div>
-                <p className="mt-1 text-[11px] leading-4 text-ink-secondary">
-                  {item.desc}
-                </p>
+                  <div className="mt-2.5 text-xs font-semibold text-ink-primary">
+                    {isProduction && item.step === '01' ? '配置真实云端或本地模型' : item.title}
+                  </div>
+                  <p className="mt-1 text-[11px] leading-4 text-ink-secondary">
+                    {isProduction && item.step === '01'
+                      ? '接入阿里云百炼 / DeepSeek / Ollama 等真实服务，启用双声道语音转写与解释'
+                      : item.desc}
+                  </p>
               </div>
             );
           })}
@@ -126,21 +132,33 @@ export function OnboardingModal({
             <ArrowRight className="h-4 w-4" />
           </Button>
 
-          <Button
-            data-testid="onboarding-demo-btn"
-            variant="secondary"
-            size="lg"
-            className="w-full justify-between px-4"
-            onClick={() => onUseDemoMode(dontShowAgain)}
-          >
-            <span className="flex items-center gap-2">
-              <FlaskConical className="h-4 w-4 text-status-warning" />
-              <span>先用演示模式体验</span>
-            </span>
-            <span className="text-xs font-normal text-ink-muted">
-              暂不填写密钥
-            </span>
-          </Button>
+          {!isProduction ? (
+            <Button
+              data-testid="onboarding-demo-btn"
+              variant="secondary"
+              size="lg"
+              className="w-full justify-between px-4"
+              onClick={() => onUseDemoMode(dontShowAgain)}
+            >
+              <span className="flex items-center gap-2">
+                <FlaskConical className="h-4 w-4 text-status-warning" />
+                <span>先用演示模式体验</span>
+              </span>
+              <span className="text-xs font-normal text-ink-muted">
+                暂不填写密钥
+              </span>
+            </Button>
+          ) : (
+            <Button
+              data-testid="onboarding-later-btn"
+              variant="secondary"
+              size="lg"
+              className="w-full justify-center px-4"
+              onClick={() => onDismiss(dontShowAgain)}
+            >
+              <span>稍后自行前往设置页配置</span>
+            </Button>
+          )}
         </div>
 
         {/* Footer: Privacy reassurance + Don't show again checkbox */}

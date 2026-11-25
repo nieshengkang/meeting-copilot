@@ -16,6 +16,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from app.core.config import RuntimeProfileLiteral
 from app.core.errors import AppError, ErrorCode
 from app.core.feature_flags import FeatureFlags
 from app.core.secrets import InMemorySecretStore
@@ -88,6 +89,7 @@ class RealtimeService:
         provider_registry: ProviderRegistry,
         audio_provider: AudioCaptureProvider | None = None,
         feature_flags: FeatureFlags | None = None,
+        runtime_profile: RuntimeProfileLiteral = "development",
         event_sink: EventSink | None = None,
         on_utterance_final: UtteranceFinalCallback | None = None,
         on_session_ending: SessionEndingCallback | None = None,
@@ -105,6 +107,7 @@ class RealtimeService:
         self._provider_registry = provider_registry
         self._audio_provider: AudioCaptureProvider = audio_provider or WasapiAudioCaptureProvider()
         self._feature_flags = feature_flags or FeatureFlags()
+        self._runtime_profile: RuntimeProfileLiteral = runtime_profile
         self._event_sink = event_sink
         self._on_utterance_final = on_utterance_final
         self._on_session_ending = on_session_ending
@@ -118,9 +121,15 @@ class RealtimeService:
         self._state: SessionStateLiteral = "idle"
         self._meeting_id: str | None = None
         self._meeting_title: str | None = None
-        self._source_mode: SourceModeLiteral = "mock"
-        self._is_mock: bool = True
+        self._source_mode: SourceModeLiteral = (
+            "live" if runtime_profile == "production" else "mock"
+        )
+        self._is_mock: bool = runtime_profile != "production"
         self._mic_enabled: bool = self._load_default_mic_enabled()
+        self._audio_backend: Literal["wasapi", "mock"] | None = None
+        self._active_asr_provider: str | None = None
+        self._active_output_device_id: str = "default"
+        self._active_output_device_name: str = "跟随系统默认输出设备"
         self._audio_levels: dict[AudioChannel, float] = {"loopback": 0.0, "mic": 0.0}
         self._asr_status: dict[AudioChannel, str] = {"loopback": "idle", "mic": "idle"}
         self._error: str | None = None
@@ -178,12 +187,61 @@ class RealtimeService:
             return self._accumulated_active_ms + delta
         return self._accumulated_active_ms
 
+    def _sync_diagnostic_snapshot(
+        self,
+        *,
+        settings: dict[str, Any] | None = None,
+        inventory: AudioDeviceInventory | None = None,
+    ) -> None:
+        cfg = settings
+        if cfg is None:
+            try:
+                cfg = self._settings_repo.get_settings()
+            except Exception:
+                cfg = {}
+        asr_cfg = cfg.get("asr", {}) if isinstance(cfg, dict) else {}
+        audio_cfg = cfg.get("audio", {}) if isinstance(cfg, dict) else {}
+        self._active_asr_provider = (
+            str(asr_cfg.get("provider", "mock")).strip().lower() or "mock"
+        )
+        out_id = str(audio_cfg.get("output_device_id", "default")).strip() or "default"
+        self._active_output_device_id = out_id
+
+        inv = inventory
+        if inv is None and self._audio_backend is None:
+            try:
+                inv = self._audio_provider.list_device_inventory()
+            except Exception:
+                inv = None
+
+        if inv is not None:
+            self._audio_backend = inv.backend
+            matched = next((d for d in inv.outputs if d.id == out_id), None)
+            if matched is not None:
+                self._active_output_device_name = matched.name
+            elif inv.outputs:
+                self._active_output_device_name = inv.outputs[0].name
+            else:
+                self._active_output_device_name = out_id
+
     def status_payload(self) -> dict[str, Any]:
         """Build Contract 03 Section 5.1 status payload (backward compatible with M1)."""
+        if self._audio_backend is None or self._active_asr_provider is None:
+            self._sync_diagnostic_snapshot()
+        elif self._state == "idle":
+            # Reflect latest saved settings when idle without re-enumerating PyAudio
+            self._sync_diagnostic_snapshot(inventory=None)
+
         return {
             "state": self._state,
             "backend_ready": True,
             "ws_connected": True,
+            "runtime_profile": self._runtime_profile,
+            "real_audio_capture": bool(self._feature_flags.real_audio_capture),
+            "audio_backend": self._audio_backend or ("mock" if self._audio_provider.is_mock else "wasapi"),
+            "asr_provider": self._active_asr_provider or "mock",
+            "output_device_id": self._active_output_device_id,
+            "output_device_name": self._active_output_device_name,
             "meeting_id": self._meeting_id,
             "meeting_title": self._meeting_title,
             "elapsed_ms": self._compute_elapsed_ms(),
@@ -207,7 +265,9 @@ class RealtimeService:
     # ------------------------------------------------------------------
 
     def list_audio_devices(self) -> AudioDeviceInventory:
-        return self._audio_provider.list_device_inventory()
+        inv = self._audio_provider.list_device_inventory()
+        self._sync_diagnostic_snapshot(inventory=inv)
+        return inv
 
     def get_current_meeting(self) -> MeetingRecord | None:
         if self._meeting_id is not None:
@@ -462,21 +522,22 @@ class RealtimeService:
         channel: AudioChannel,
         *,
         settings: dict[str, Any],
+        kb_ids_override: Sequence[str] | None = None,
         emit_frame_transcripts: bool = False,
         force_mock: bool = False,
     ) -> ASRSession:
         if force_mock:
-            asr_provider = self._provider_registry.resolve_asr(
-                {"asr": {"provider": "mock"}},
-                self._secret_store,
-            )
+            asr_provider = self._provider_registry.resolve_mock_asr_for_simulation()
         else:
             asr_provider = self._provider_registry.resolve_asr(settings, self._secret_store)
 
         hotwords: list[str] = []
         if bool(settings.get("asr", {}).get("hotwords_enabled", False)) and self._hotwords_provider is not None:
             kb_ids: list[str] | None = None
-            if self._meeting_id is not None:
+            if kb_ids_override is not None:
+                cleaned_override = [str(k).strip() for k in kb_ids_override if str(k).strip()]
+                kb_ids = cleaned_override if cleaned_override else None
+            elif self._meeting_id is not None:
                 mtg = self._meeting_repo.get_meeting(self._meeting_id)
                 if mtg is not None and mtg.kb_ids:
                     kb_ids = mtg.kb_ids
@@ -496,7 +557,25 @@ class RealtimeService:
             hotwords=hotwords if hotwords else None,
         )
         self._asr_sessions[channel] = session
-        await session.start()
+        try:
+            await session.start()
+        except AppError:
+            self._asr_sessions.pop(channel, None)
+            raise
+        except TimeoutError as exc:
+            self._asr_sessions.pop(channel, None)
+            raise AppError(
+                code=ErrorCode.PROVIDER_TIMEOUT,
+                status_code=504,
+                message=f"语音识别通道（{channel}）连接超时，请检查网络或服务商状态",
+            ) from exc
+        except Exception as exc:
+            self._asr_sessions.pop(channel, None)
+            raise AppError(
+                code=ErrorCode.PROVIDER_UNREACHABLE,
+                status_code=502,
+                message=f"语音识别通道（{channel}）握手失败：{exc}",
+            ) from exc
         return session
 
     def _start_capture_worker_if_live(
@@ -634,20 +713,106 @@ class RealtimeService:
             if mic_enabled is not None
             else bool(settings.get("audio", {}).get("mic_enabled", True))
         )
-        asr_provider = self._provider_registry.resolve_asr(settings, self._secret_store)
+        norm_req_mode = (requested_source_mode or "").strip().lower() or None
+        if norm_req_mode not in {None, "live", "mock"}:
+            raise AppError(
+                code=ErrorCode.VALIDATION_ERROR,
+                status_code=422,
+                message=f"Unsupported source_mode: {requested_source_mode!r}",
+            )
 
-        # Anti-Fake & Fail-Closed: real live capture only when real ASR + real WASAPI + enabled
-        if requested_source_mode == "mock" or asr_provider.is_mock:
-            resolved_mode: SourceModeLiteral = "mock"
-            is_mock = True
+        must_run_live = self._runtime_profile == "production" or norm_req_mode == "live"
+        if self._runtime_profile == "production" and norm_req_mode == "mock":
+            raise AppError(
+                code=ErrorCode.VALIDATION_ERROR,
+                status_code=422,
+                message="生产运行模式下已禁用模拟（Mock）实时会议，请使用真实音频与语音识别服务",
+            )
+
+        if must_run_live:
+            if not self._feature_flags.real_audio_capture:
+                raise AppError(
+                    code=ErrorCode.REAL_CAPTURE_DISABLED,
+                    status_code=503,
+                    message="当前运行配置未启用真实音频采集（REAL_CAPTURE_DISABLED），拒绝降级为模拟会议",
+                )
+            asr_provider = self._provider_registry.resolve_asr(settings, self._secret_store)
+            if asr_provider.is_mock:
+                raise AppError(
+                    code=ErrorCode.PROVIDER_NOT_CONFIGURED,
+                    status_code=400,
+                    message="实时会议需要配置真实语音识别服务（阿里云百炼或腾讯云），禁止使用 Mock ASR",
+                    details={"target": "asr"},
+                )
+
+            audio_cfg = settings.get("audio", {}) if isinstance(settings, dict) else {}
+            out_dev_id = str(audio_cfg.get("output_device_id", "default")).strip() or "default"
+            out_info = await asyncio.to_thread(
+                self._audio_provider.probe_live_device,
+                "loopback",
+                out_dev_id,
+            )
+            if resolved_mic:
+                in_dev_id = str(audio_cfg.get("input_device_id", "default")).strip() or "default"
+                await asyncio.to_thread(
+                    self._audio_provider.probe_live_device,
+                    "mic",
+                    in_dev_id,
+                )
+
+            inv = await asyncio.to_thread(self._audio_provider.list_device_inventory)
+            self._sync_diagnostic_snapshot(settings=settings, inventory=inv)
+            self._active_output_device_id = out_dev_id
+            self._active_output_device_name = out_info.name
+            resolved_mode: SourceModeLiteral = "live"
+            is_mock = False
         else:
-            inv = self._audio_provider.list_device_inventory()
-            if self._feature_flags.real_audio_capture and not inv.is_mock:
+            asr_provider = self._provider_registry.resolve_asr(settings, self._secret_store)
+            inv = await asyncio.to_thread(self._audio_provider.list_device_inventory)
+            self._sync_diagnostic_snapshot(settings=settings, inventory=inv)
+            if norm_req_mode == "mock" or asr_provider.is_mock:
+                resolved_mode = "mock"
+                is_mock = True
+            elif self._feature_flags.real_audio_capture and not inv.is_mock:
                 resolved_mode = "live"
                 is_mock = False
             else:
                 resolved_mode = "mock"
                 is_mock = True
+
+        if resolved_mode == "live":
+            await asyncio.to_thread(self._audio_provider.prepare_live_capture)
+
+        # Open ASR channel(s) BEFORE persisting the active meeting row so handshake/auth errors
+        # never leave behind an orphaned or fake meeting record in SQLite.
+        self._asr_status = {
+            "loopback": "idle",
+            "mic": "idle" if resolved_mic else "disabled",
+        }
+        force_mock_asr = is_mock
+        try:
+            await self._open_asr_channel(
+                "loopback",
+                settings=settings,
+                kb_ids_override=kb_ids,
+                emit_frame_transcripts=False,
+                force_mock=force_mock_asr,
+            )
+            if resolved_mic:
+                await self._open_asr_channel(
+                    "mic",
+                    settings=settings,
+                    kb_ids_override=kb_ids,
+                    emit_frame_transcripts=False,
+                    force_mock=force_mock_asr,
+                )
+        except Exception:
+            await self._stop_all_channels()
+            self._asr_status = {
+                "loopback": "idle",
+                "mic": "idle" if resolved_mic else "disabled",
+            }
+            raise
 
         title = (meeting_title or "").strip() or "未命名会议"
         meeting_id = _make_id("mtg")
@@ -666,10 +831,6 @@ class RealtimeService:
         self._mic_enabled = resolved_mic
         self._error = None
         self._audio_levels = {"loopback": 0.0, "mic": 0.0}
-        self._asr_status = {
-            "loopback": "idle",
-            "mic": "idle" if resolved_mic else "disabled",
-        }
         self._silence_monitor.reset()
         self._echo_dedup.reset()
         self._accumulated_active_ms = 0
@@ -677,22 +838,8 @@ class RealtimeService:
         self._last_level_broadcast_monotonic = time.monotonic()
         self._state = "listening"
 
-        force_mock_asr = is_mock
-        await self._open_asr_channel(
-            "loopback",
-            settings=settings,
-            emit_frame_transcripts=False,
-            force_mock=force_mock_asr,
-        )
         self._start_capture_worker_if_live("loopback", settings=settings)
-
         if resolved_mic:
-            await self._open_asr_channel(
-                "mic",
-                settings=settings,
-                emit_frame_transcripts=False,
-                force_mock=force_mock_asr,
-            )
             self._start_capture_worker_if_live("mic", settings=settings)
 
     async def _pause_locked(self) -> None:
@@ -822,6 +969,8 @@ class RealtimeService:
         self._state = "idle"
         self._meeting_id = None
         self._meeting_title = None
+        self._source_mode = "live" if self._runtime_profile == "production" else "mock"
+        self._is_mock = self._runtime_profile != "production"
         self._error = None
         self._started_monotonic = None
         self._accumulated_active_ms = 0
@@ -870,9 +1019,12 @@ class RealtimeService:
 
             self._loop = asyncio.get_running_loop()
             settings = self._settings_repo.get_settings()
-            asr_provider = self._provider_registry.resolve_asr(settings, self._secret_store)
             # JSON script replay is always simulated; WAV replay follows configured ASR provider
-            is_mock = True if prepared.kind == "json" else asr_provider.is_mock
+            if prepared.kind == "json":
+                is_mock = True
+            else:
+                asr_provider = self._provider_registry.resolve_asr(settings, self._secret_store)
+                is_mock = asr_provider.is_mock
 
             meeting_id = _make_id("mtg")
             self._meeting_repo.create_meeting(

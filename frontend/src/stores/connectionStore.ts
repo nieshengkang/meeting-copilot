@@ -10,6 +10,7 @@ import type {
   AppStatusSnapshot,
   BackendConnectionInfo,
   CopilotBridgeApi,
+  RuntimeProfile,
 } from '../types/bridge';
 import type {
   ControlAction,
@@ -25,6 +26,18 @@ import type {
   WsTranscriptPartialPayload,
 } from '../types/contract';
 import { useMeetingStore } from './meetingStore';
+
+export function resolveActiveRuntimeProfile(
+  serverStatus?: WsStatusPayload | null,
+  appStatus?: AppStatusSnapshot | null,
+  connection?: BackendConnectionInfo | null,
+): RuntimeProfile {
+  const candidate =
+    serverStatus?.runtime_profile ??
+    appStatus?.runtimeProfile ??
+    connection?.runtimeProfile;
+  return candidate === 'production' ? 'production' : 'development';
+}
 
 export interface WsEventLogEntry {
   id: string;

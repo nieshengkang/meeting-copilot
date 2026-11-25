@@ -47,7 +47,10 @@ import {
   cn,
 } from '../components/ui';
 import { getCopilotBridge } from '../services/bridgeClient';
-import { useConnectionStore } from '../stores/connectionStore';
+import {
+  resolveActiveRuntimeProfile,
+  useConnectionStore,
+} from '../stores/connectionStore';
 import {
   connectivityKey,
   isAnyMockActive,
@@ -315,9 +318,16 @@ export function SettingsPage() {
   const apiClient = useConnectionStore((s) => s.apiClient);
   const connection = useConnectionStore((s) => s.connection);
   const appStatus = useConnectionStore((s) => s.appStatus);
+  const serverStatus = useConnectionStore((s) => s.serverStatus);
   const wsState = useConnectionStore((s) => s.wsState);
   const bridgeAvailable = useConnectionStore((s) => s.bridgeAvailable);
   const restartBackend = useConnectionStore((s) => s.restartBackend);
+  const runtimeProfile = resolveActiveRuntimeProfile(
+    serverStatus,
+    appStatus,
+    connection,
+  );
+  const isProduction = runtimeProfile === 'production';
 
   const theme = useThemeStore((s) => s.theme);
   const setTheme = useThemeStore((s) => s.setTheme);
@@ -364,7 +374,8 @@ export function SettingsPage() {
   // DashScope Provider Hub local draft state (ephemeral, NEVER written to localStorage)
   const [hubDashscopeKey, setHubDashscopeKey] = useState('');
   const [hubAsrModel, setHubAsrModel] = useState<string>(() =>
-    settings.asr.provider === 'dashscope' && settings.asr.engine
+    settings.asr.provider === 'dashscope' &&
+    DASHSCOPE_ASR_MODELS.some((m) => m.value === settings.asr.engine)
       ? settings.asr.engine
       : 'paraformer-realtime-v2',
   );
@@ -426,7 +437,11 @@ export function SettingsPage() {
   // Keep Hub model selectors synced when settings reload from backend
   useEffect(() => {
     if (settings.asr.provider === 'dashscope' && settings.asr.engine) {
-      setHubAsrModel(settings.asr.engine);
+      setHubAsrModel(
+        DASHSCOPE_ASR_MODELS.some((m) => m.value === settings.asr.engine)
+          ? settings.asr.engine
+          : 'paraformer-realtime-v2',
+      );
     }
     const qwen =
       settings.llm.profiles.find(
@@ -710,6 +725,10 @@ export function SettingsPage() {
   };
 
   const handleApplyMockPreset = async () => {
+    if (isProduction) {
+      toast.error('生产运行模式下已禁用演示模式，请配置真实服务商');
+      return;
+    }
     cancelPendingAutoSave();
     let mockProfile = useSettingsStore
       .getState()
@@ -1471,7 +1490,12 @@ export function SettingsPage() {
                   <h3 className="mb-3 text-xs font-semibold text-ink-secondary">
                     其他推荐方案
                   </h3>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div
+                    className={cn(
+                      'grid grid-cols-1 gap-3',
+                      isProduction ? 'sm:grid-cols-2' : 'sm:grid-cols-3',
+                    )}
+                  >
                     <div
                       data-testid="provider-preset-tencent-deepseek"
                       className="flex flex-col justify-between rounded-xl border border-hairline bg-surface p-4 shadow-soft transition-colors hover:border-border-soft"
@@ -1516,28 +1540,30 @@ export function SettingsPage() {
                       </Button>
                     </div>
 
-                    <div
-                      data-testid="provider-preset-mock"
-                      className="flex flex-col justify-between rounded-xl border border-hairline bg-surface p-4 shadow-soft transition-colors hover:border-border-soft"
-                    >
-                      <div>
-                        <div className="flex items-center gap-1.5 text-sm font-semibold text-ink-primary">
-                          <FlaskConical className="h-3.5 w-3.5 text-status-warning" />
-                          <span>演示模式</span>
-                        </div>
-                        <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
-                          使用本地模拟数据进行功能演练，零费用、免密钥，随时可切回真实云端服务。
-                        </p>
-                      </div>
-                      <Button
-                        variant="secondary"
-                        size="xs"
-                        className="mt-3 w-full"
-                        onClick={() => void handleApplyMockPreset()}
+                    {!isProduction ? (
+                      <div
+                        data-testid="provider-preset-mock"
+                        className="flex flex-col justify-between rounded-xl border border-hairline bg-surface p-4 shadow-soft transition-colors hover:border-border-soft"
                       >
-                        启用演示模式
-                      </Button>
-                    </div>
+                        <div>
+                          <div className="flex items-center gap-1.5 text-sm font-semibold text-ink-primary">
+                            <FlaskConical className="h-3.5 w-3.5 text-status-warning" />
+                            <span>演示模式</span>
+                          </div>
+                          <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
+                            使用本地模拟数据进行功能演练，零费用、免密钥，随时可切回真实云端服务。
+                          </p>
+                        </div>
+                        <Button
+                          variant="secondary"
+                          size="xs"
+                          className="mt-3 w-full"
+                          onClick={() => void handleApplyMockPreset()}
+                        >
+                          启用演示模式
+                        </Button>
+                      </div>
+                    ) : null}
                   </div>
                 </div>
               </div>
@@ -1611,7 +1637,13 @@ export function SettingsPage() {
                         }}
                         className={selectClass}
                       >
-                        <option value="mock">演示模式（本地模拟）</option>
+                        {!isProduction ? (
+                          <option value="mock">演示模式（本地模拟）</option>
+                        ) : settings.asr.provider === 'mock' ? (
+                          <option value="mock" disabled>
+                            未配置（请选择真实 ASR 服务商）
+                          </option>
+                        ) : null}
                         <option value="dashscope">阿里云百炼实时语音识别（Paraformer）</option>
                         <option value="tencent">腾讯云实时语音识别</option>
                       </select>
@@ -1652,17 +1684,32 @@ export function SettingsPage() {
                       >
                         识别引擎模型
                       </label>
-                      <Input
-                        id="asr-engine"
-                        value={settings.asr.engine}
-                        onChange={(e) => updateAsr({ engine: e.target.value })}
-                        placeholder={
-                          settings.asr.provider === 'dashscope'
-                            ? 'paraformer-realtime-v2'
-                            : '16k_zh'
-                        }
-                        className="mt-1.5"
-                      />
+                      {settings.asr.provider === 'dashscope' ? (
+                        <select
+                          id="asr-engine"
+                          value={
+                            DASHSCOPE_ASR_MODELS.some((m) => m.value === settings.asr.engine)
+                              ? settings.asr.engine
+                              : 'paraformer-realtime-v2'
+                          }
+                          onChange={(e) => updateAsr({ engine: e.target.value })}
+                          className={selectClass}
+                        >
+                          {DASHSCOPE_ASR_MODELS.map((m) => (
+                            <option key={m.value} value={m.value}>
+                              {m.label} ({m.value})
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <Input
+                          id="asr-engine"
+                          value={settings.asr.engine}
+                          onChange={(e) => updateAsr({ engine: e.target.value })}
+                          placeholder="16k_zh"
+                          className="mt-1.5"
+                        />
+                      )}
                     </div>
                   </div>
 
@@ -1779,7 +1826,9 @@ export function SettingsPage() {
                       </h2>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
-                      {LLM_PROFILE_PRESETS.map((preset) => (
+                      {LLM_PROFILE_PRESETS.filter(
+                        (preset) => !isProduction || preset.templateKey !== 'mock',
+                      ).map((preset) => (
                         <Button
                           key={preset.templateKey}
                           variant="secondary"
@@ -1936,7 +1985,13 @@ export function SettingsPage() {
                                 }
                                 className="mt-1 h-[30px] w-full rounded-lg border border-border-soft bg-surface px-2.5 text-xs text-ink-primary focus:border-brand focus:outline-none"
                               >
-                                <option value="mock">mock (演示)</option>
+                                {!isProduction ? (
+                                  <option value="mock">mock (演示)</option>
+                                ) : profile.provider === 'mock' ? (
+                                  <option value="mock" disabled>
+                                    未配置（请选择真实模型）
+                                  </option>
+                                ) : null}
                                 <option value="deepseek">deepseek</option>
                                 <option value="qwen">qwen (通义千问)</option>
                                 <option value="gemini">gemini</option>
@@ -2077,7 +2132,13 @@ export function SettingsPage() {
                         }
                         className={selectClass}
                       >
-                        <option value="mock">演示模式（本地模拟）</option>
+                        {!isProduction ? (
+                          <option value="mock">演示模式（本地模拟）</option>
+                        ) : settings.embedding.provider === 'mock' ? (
+                          <option value="mock" disabled>
+                            未配置（请选择真实向量服务）
+                          </option>
+                        ) : null}
                         <option value="qwen">通义千问 Embedding</option>
                         <option value="openai_compatible">OpenAI 兼容接口</option>
                         <option value="ollama">Ollama 本地 Embedding</option>

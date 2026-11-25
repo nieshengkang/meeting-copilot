@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Check, FlaskConical, HelpCircle, Monitor, Moon, Search, Sun } from 'lucide-react';
-import { useConnectionStore } from '../stores/connectionStore';
+import {
+  resolveActiveRuntimeProfile,
+  useConnectionStore,
+} from '../stores/connectionStore';
 import { formatDurationMs, useMeetingStore } from '../stores/meetingStore';
-import { isAnyMockActive, useSettingsStore } from '../stores/settingsStore';
+import { classifyMockStatus, useSettingsStore } from '../stores/settingsStore';
 import { type ThemeMode, useThemeStore } from '../stores/themeStore';
 import type { NavTab } from './Sidebar';
 import {
@@ -64,9 +67,14 @@ export function TopStatusBar({
   const theme = useThemeStore((s) => s.theme);
   const setTheme = useThemeStore((s) => s.setTheme);
   const bridgeAvailable = useConnectionStore((s) => s.bridgeAvailable);
+  const serverStatus = useConnectionStore((s) => s.serverStatus);
+  const appStatus = useConnectionStore((s) => s.appStatus);
+  const connection = useConnectionStore((s) => s.connection);
 
   const settings = useSettingsStore((s) => s.settings);
   const connectivityResults = useSettingsStore((s) => s.connectivityResults);
+  const meetingId = useMeetingStore((s) => s.meetingId);
+  const meetingSourceMode = useMeetingStore((s) => s.sourceMode);
   const meetingIsMock = useMeetingStore((s) => s.isMock);
   const meetingState = useMeetingStore((s) => s.meetingState);
   const elapsedMs = useMeetingStore((s) => s.elapsedMs);
@@ -89,8 +97,20 @@ export function TopStatusBar({
   const showCrossPageRecordingPill =
     activeTab !== 'meeting' && (meetingState === 'listening' || meetingState === 'paused');
 
-  const mockActive =
-    isAnyMockActive(settings, connectivityResults) || meetingIsMock;
+  const runtimeProfile = resolveActiveRuntimeProfile(
+    serverStatus,
+    appStatus,
+    connection,
+  );
+  const mockStatus = classifyMockStatus({
+    settings,
+    connectivityResults,
+    meetingId,
+    meetingState,
+    meetingSourceMode,
+    meetingIsMock,
+    runtimeProfile,
+  });
 
   const meta = TAB_HEADER_META[activeTab] ?? TAB_HEADER_META.meeting;
   const activeThemeOption =
@@ -164,16 +184,17 @@ export function TopStatusBar({
           </button>
         ) : null}
 
-        {mockActive ? (
+        {mockStatus.kind !== 'none' ? (
           <button
             type="button"
             data-testid="top-mock-badge"
+            data-mock-kind={mockStatus.kind}
             onClick={() => onSelectTab?.('settings')}
-            title="当前包含演示（模拟）模型配置，点击前往系统设置切换为真实云端模型"
+            title={mockStatus.title}
             className="inline-flex h-7 items-center gap-1.5 rounded-full border border-status-warning/30 bg-status-warning/10 px-2.5 text-xs font-medium text-amber-800 transition-colors hover:bg-status-warning/15 dark:text-amber-200"
           >
             <FlaskConical className="h-3.5 w-3.5 text-status-warning" />
-            <span>演示模式</span>
+            <span>{mockStatus.label}</span>
           </button>
         ) : null}
 

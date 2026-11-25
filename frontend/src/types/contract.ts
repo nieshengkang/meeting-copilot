@@ -144,6 +144,7 @@ export interface WsEnvelope<T extends WsEventType = WsEventType, P = unknown> {
 
 export type MeetingState = 'idle' | 'listening' | 'paused';
 export type MeetingSourceMode = 'live' | 'replay' | 'mock';
+export type RuntimeProfileMode = 'production' | 'development';
 export type AudioChannel = 'loopback' | 'mic';
 export type AsrChannelStatus =
   | 'idle'
@@ -164,6 +165,12 @@ export interface WsStatusPayload {
   };
   error: string | null;
   // Contract 03 §5.1 incremental fields (optional for backward compatibility with M1)
+  runtime_profile?: RuntimeProfileMode;
+  real_audio_capture?: boolean;
+  audio_backend?: 'wasapi' | 'mock' | string;
+  asr_provider?: string;
+  output_device_id?: string;
+  output_device_name?: string;
   meeting_id?: string | null;
   meeting_title?: string | null;
   elapsed_ms?: number;

@@ -6,13 +6,33 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 ALLOWED_HOST = "127.0.0.1"
 VALID_LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
+RuntimeProfileLiteral = Literal["production", "development"]
+VALID_RUNTIME_PROFILES = frozenset({"production", "development"})
+_TRUTHY_ENV_VALUES = frozenset({"1", "true", "yes", "on"})
+_FALSY_ENV_VALUES = frozenset({"0", "false", "no", "off"})
 
 
 class ConfigError(ValueError):
     """Raised when runtime configuration is missing or violates security rules."""
+
+
+def _parse_optional_bool_env(raw: str | None, env_name: str) -> bool | None:
+    if raw is None:
+        return None
+    cleaned = raw.strip().lower()
+    if not cleaned:
+        return None
+    if cleaned in _TRUTHY_ENV_VALUES:
+        return True
+    if cleaned in _FALSY_ENV_VALUES:
+        return False
+    raise ConfigError(
+        f"{env_name} must be a boolean ('true' or 'false'), got {raw!r}"
+    )
 
 
 @dataclass(frozen=True)
@@ -24,6 +44,8 @@ class RuntimeConfig:
     auth_token: str
     data_dir: Path
     log_level: str = "INFO"
+    runtime_profile: RuntimeProfileLiteral = "development"
+    real_audio_capture_override: bool | None = None
 
     def __post_init__(self) -> None:
         if self.host != ALLOWED_HOST:
@@ -42,11 +64,26 @@ class RuntimeConfig:
             raise ConfigError(
                 f"MC_LOG_LEVEL must be one of {sorted(VALID_LOG_LEVELS)}, got {self.log_level!r}"
             )
+        if self.runtime_profile not in VALID_RUNTIME_PROFILES:
+            raise ConfigError(
+                f"MC_RUNTIME_PROFILE must be one of {sorted(VALID_RUNTIME_PROFILES)}, "
+                f"got {self.runtime_profile!r}"
+            )
+        if self.real_audio_capture_override is not None and not isinstance(
+            self.real_audio_capture_override, bool
+        ):
+            raise ConfigError("real_audio_capture_override must be bool or None")
+
+    @property
+    def is_production(self) -> bool:
+        return self.runtime_profile == "production"
 
     def __repr__(self) -> str:
         return (
             f"RuntimeConfig(host={self.host!r}, port={self.port!r}, "
-            f"auth_token='***', data_dir={self.data_dir!r}, log_level={self.log_level!r})"
+            f"auth_token='***', data_dir={self.data_dir!r}, log_level={self.log_level!r}, "
+            f"runtime_profile={self.runtime_profile!r}, "
+            f"real_audio_capture_override={self.real_audio_capture_override!r})"
         )
 
     @property
@@ -88,10 +125,26 @@ class RuntimeConfig:
 
         log_level = env.get("MC_LOG_LEVEL", "INFO").strip().upper() or "INFO"
 
+        raw_profile = env.get("MC_RUNTIME_PROFILE", "development").strip().lower() or "development"
+        if raw_profile not in VALID_RUNTIME_PROFILES:
+            raise ConfigError(
+                f"MC_RUNTIME_PROFILE must be one of {sorted(VALID_RUNTIME_PROFILES)}, got {raw_profile!r}"
+            )
+        runtime_profile: RuntimeProfileLiteral = (
+            "production" if raw_profile == "production" else "development"
+        )
+
+        real_audio_override = _parse_optional_bool_env(
+            env.get("MC_REAL_AUDIO_CAPTURE"),
+            "MC_REAL_AUDIO_CAPTURE",
+        )
+
         return cls(
             host=raw_host,
             port=port,
             auth_token=auth_token,
             data_dir=Path(raw_data_dir),
             log_level=log_level,
+            runtime_profile=runtime_profile,
+            real_audio_capture_override=real_audio_override,
         )

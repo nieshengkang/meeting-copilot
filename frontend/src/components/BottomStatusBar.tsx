@@ -10,9 +10,12 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { useConnectionStore } from '../stores/connectionStore';
+import {
+  resolveActiveRuntimeProfile,
+  useConnectionStore,
+} from '../stores/connectionStore';
 import { useMeetingStore } from '../stores/meetingStore';
-import { isAnyMockActive, useSettingsStore } from '../stores/settingsStore';
+import { classifyMockStatus, useSettingsStore } from '../stores/settingsStore';
 import type { NavTab } from './Sidebar';
 import {
   Badge,
@@ -35,9 +38,9 @@ const WS_DIAGNOSTIC_LABELS: Record<string, string> = {
   disconnected: '未连接',
 };
 
-function formatAsrLabel(provider: string, engine: string): string {
+function formatAsrLabel(provider: string, engine: string, isProd = false): string {
   if (provider === 'mock') {
-    return '演示识别';
+    return isProd ? '未配置' : '演示识别';
   }
   if (provider === 'dashscope' || provider === 'aliyun') {
     return engine ? `阿里云 ${engine}` : '阿里云百炼 ASR';
@@ -54,6 +57,7 @@ export function BottomStatusBar({ onSelectTab }: BottomStatusBarProps) {
   const bridgeAvailable = useConnectionStore((s) => s.bridgeAvailable);
   const connection = useConnectionStore((s) => s.connection);
   const appStatus = useConnectionStore((s) => s.appStatus);
+  const serverStatus = useConnectionStore((s) => s.serverStatus);
   const wsState = useConnectionStore((s) => s.wsState);
   const heartbeatLatencyMs = useConnectionStore((s) => s.heartbeatLatencyMs);
   const lastWsError = useConnectionStore((s) => s.lastWsError);
@@ -62,9 +66,25 @@ export function BottomStatusBar({ onSelectTab }: BottomStatusBarProps) {
 
   const settings = useSettingsStore((s) => s.settings);
   const connectivityResults = useSettingsStore((s) => s.connectivityResults);
+  const meetingId = useMeetingStore((s) => s.meetingId);
+  const meetingState = useMeetingStore((s) => s.meetingState);
+  const meetingSourceMode = useMeetingStore((s) => s.sourceMode);
   const meetingIsMock = useMeetingStore((s) => s.isMock);
-  const mockActive =
-    isAnyMockActive(settings, connectivityResults) || meetingIsMock;
+  const runtimeProfile = resolveActiveRuntimeProfile(
+    serverStatus,
+    appStatus,
+    connection,
+  );
+  const isProd = runtimeProfile === 'production';
+  const mockStatus = classifyMockStatus({
+    settings,
+    connectivityResults,
+    meetingId,
+    meetingState,
+    meetingSourceMode,
+    meetingIsMock,
+    runtimeProfile,
+  });
 
   const backendState = connection?.state ?? appStatus?.backendState ?? 'stopped';
 
@@ -97,17 +117,19 @@ export function BottomStatusBar({ onSelectTab }: BottomStatusBarProps) {
   const primaryLlm = settings.llm.profiles.find(
     (p) => p.id === settings.llm.primary_profile_id,
   );
-  const asrDisplay = formatAsrLabel(settings.asr.provider, settings.asr.engine);
+  const asrDisplay = formatAsrLabel(settings.asr.provider, settings.asr.engine, isProd);
   const llmDisplay =
     primaryLlm?.provider === 'mock'
-      ? '演示模型'
+      ? isProd
+        ? '未配置'
+        : '演示模型'
       : primaryLlm?.name || primaryLlm?.model || '未配置';
 
   const modeLabel = !bridgeAvailable
     ? '浏览器预览（无桌面桥接）'
     : connection?.mode === 'external' || appStatus?.mode === 'external'
-      ? '外部服务'
-      : '本地托管';
+      ? `外部服务 · ${isProd ? '生产态' : '开发态'}`
+      : `本地托管 · ${isProd ? '生产态' : '开发态'}`;
 
   const diagnosticError =
     connection?.error ?? appStatus?.error ?? lastWsError?.message ?? null;
@@ -279,16 +301,17 @@ export function BottomStatusBar({ onSelectTab }: BottomStatusBarProps) {
           </span>
         )}
 
-        {mockActive ? (
+        {mockStatus.kind !== 'none' ? (
           <button
             type="button"
             data-testid="bottom-mock-badge"
+            data-mock-kind={mockStatus.kind}
             onClick={() => onSelectTab?.('settings')}
-            title="当前包含演示（模拟）模型配置，点击前往系统设置配置真实云端服务商"
+            title={mockStatus.title}
             className="inline-flex h-4 items-center gap-1 rounded px-1.5 font-medium text-amber-700 transition-colors hover:bg-status-warning/15 dark:text-amber-300"
           >
             <FlaskConical className="h-3 w-3 text-status-warning" />
-            <span>演示模式</span>
+            <span>{mockStatus.label}</span>
           </button>
         ) : null}
       </div>
