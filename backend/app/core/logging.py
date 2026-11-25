@@ -16,7 +16,7 @@ _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     # JSON style: "api_key": "value" / 'secret_key': 'value'
     (
         re.compile(
-            r"""(["']?(?:api_key|secret_id|secret_key|embedding_api_key|mc_auth_token|auth_token|x-mc-token|password|access_token)["']?\s*[:=]\s*["'])([^"'\r\n]+)(["'])""",
+            r"""(["']?(?:api_key|secret_id|secret_key|embedding_api_key|proxy_password|mc_auth_token|auth_token|x-mc-token|password|access_token)["']?\s*[:=]\s*["'])([^"'\r\n]+)(["'])""",
             re.IGNORECASE,
         ),
         rf"\1{REDACTED}\3",
@@ -24,7 +24,7 @@ _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     # Unquoted key=value or header: value
     (
         re.compile(
-            r"""(\b(?:api_key|secret_id|secret_key|embedding_api_key|mc_auth_token|auth_token|x-mc-token|password|access_token)\s*[:=]\s*)([^\s,;'"&}\]]+)""",
+            r"""(\b(?:api_key|secret_id|secret_key|embedding_api_key|proxy_password|mc_auth_token|auth_token|x-mc-token|password|access_token)\s*[:=]\s*)([^\s,;'"&}\]]+)""",
             re.IGNORECASE,
         ),
         rf"\1{REDACTED}",

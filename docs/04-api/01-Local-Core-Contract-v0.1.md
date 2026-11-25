@@ -19,6 +19,10 @@ Electron 主进程启动 Python 后端子进程时，通过环境变量注入运
 | `MC_LOG_LEVEL` | `INFO` / `DEBUG`（默认 `INFO`） | 否 |
 | `MC_RUNTIME_PROFILE` | `production` / `development`（Electron 打包版与默认桌面启动注入 `production`；裸进程/CI 默认 `development`，见 CCR-002） | 否 |
 | `MC_REAL_AUDIO_CAPTURE` | `true` / `false`（未传时由 `MC_RUNTIME_PROFILE` 派生：`production` 为 `true`，`development` 为 `false`） | 否 |
+| `MC_SYSTEM_PROXY_STATE` | `unavailable` / `direct` / `proxy`（由 Electron 在 spawn 前通过 Windows `session.resolveProxy` 解析；裸进程默认 `unavailable`，见 CCR-003） | 否 |
+| `MC_SYSTEM_PROXY_URL` | 仅 `MC_SYSTEM_PROXY_STATE=proxy` 时必填；不含凭据 | 否 |
+
+> Electron 启动受管后端时必须显式剔除继承的 `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY`（含小写）。远端请求的代理路径仅由本机 `settings.network` 与上述显式系统代理状态决定，`trust_env=True` 不得作为运行时网络策略。
 
 当 `MC_PORT=0` 时，Python 后端在监听就绪后，向 `stdout` 输出单行 JSON 握手信号并 flush：
 
@@ -55,7 +59,10 @@ Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确�
 | `PROVIDER_NOT_CONFIGURED` | 400 | 对应服务商未配置必要参数或密钥 |
 | `PROVIDER_AUTH_FAILED` | 502 | 上游服务商鉴权失败（如 API Key 无效） |
 | `PROVIDER_TIMEOUT` | 504 | 连通性测试超时 |
-| `PROVIDER_UNREACHABLE` | 502 | 上游地址不可达或响应异常 |
+| `NETWORK_DNS_FAILED` | 502 | 域名解析失败（gaierror / getaddrinfo） |
+| `NETWORK_PROXY_FAILED` | 502 | 代理未配置、连接失败、认证失败或系统代理解析不可用 |
+| `NETWORK_TLS_FAILED` | 502 | TLS 握手、证书或企业网络拦截错误 |
+| `PROVIDER_UNREACHABLE` | 502 | 其他连接/协议/HTTP 业务错误的最后兜底 |
 | `INTERNAL_ERROR` | 500 | 未预期内部错误（严禁泄露密钥或堆栈敏感信息） |
 
 ---
@@ -115,13 +122,29 @@ Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确�
     "pause_seconds": 2.0,
     "max_chars": 150,
     "max_seconds": 45
+  },
+  "network": {
+    "mode": "auto",
+    "proxy_url": "",
+    "proxy_username": "",
+    "no_proxy": "localhost,127.0.0.1",
+    "has_proxy_password": false
   }
 }
 ```
 
+`network` 属于本机配置（非敏感），语义见 CCR-003：
+- `mode`: `auto | direct | system | custom`，默认 `auto`；
+- `proxy_url` 仅允许 `http://` / `https://` / `socks5://` / `socks5h://`，不得内嵌用户名或密码；
+- `proxy_username` 非敏感；代理密码只通过 §3.4 运行时密钥同步；
+- SOCKS 代理需要后端安装 `python-socks[asyncio]`（WebSocket）与 `socksio`（httpx）；依赖缺失时返回 `NETWORK_PROXY_FAILED`，不得误报服务商不可达；
+- `no_proxy` 为逗号分隔直连规则，`localhost`、`127.0.0.1`、`::1` 永远直连；
+- `has_proxy_password` 为只读瞬时字段，不得持久化。
+
 ### 3.3 更新非敏感设置
 - `PUT /api/v1/settings`（需鉴权）
 - Request：同 `GET /api/v1/settings` 结构（忽略客户端传入的 `has_*` 字段），持久化到本机非敏感配置存储（SQLite/settings 表）。
+- `network` 可省略：省略表示保留目标电脑当前 network 配置（用于旧客户端与设置导入路径，防止跨电脑覆盖代理）。
 - Response `200`：返回更新后的非敏感设置（同 3.2）。
 
 ### 3.4 运行时同步密钥到 Python 内存（不落盘）
@@ -137,7 +160,8 @@ Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确�
   "llm_keys": {
     "profile-id-1": "sk-..."
   },
-  "embedding_api_key": "sk-..."
+  "embedding_api_key": "sk-...",
+  "proxy_password": "optional-runtime-secret"
 }
 ```
 - Response `200`:
@@ -146,9 +170,11 @@ Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确�
   "synced": true,
   "asr_configured": true,
   "llm_key_count": 1,
-  "embedding_configured": true
+  "embedding_configured": true,
+  "proxy_configured": false
 }
 ```
+- `proxy_password` 由 Electron 从 `safeStorage` 解密后同步；Python 仅内存持有，绝不写入 SQLite、日志、错误 details 或导出包。
 
 ### 3.5 服务连通性测试
 - `POST /api/v1/connectivity/test`（需鉴权）
@@ -172,6 +198,46 @@ Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确�
 }
 ```
 > **Anti-Fake 约束**：当使用 Mock Provider 时，`is_mock` 必须为 `true`，且 `message` 必须明确标注为模拟模式，前端 UI 须展示「模拟模式」徽标，不得伪装为真实云端连通。
+
+网络异常必须按 §2.3 区分为 `NETWORK_DNS_FAILED` / `NETWORK_PROXY_FAILED` / `NETWORK_TLS_FAILED` / `PROVIDER_TIMEOUT` / `PROVIDER_AUTH_FAILED`；禁止一律返回 `PROVIDER_UNREACHABLE`。错误 `details.network` 可包含 `mode`、`attempt`、`proxy_used`、`proxy_source`、`stage`、`exception_type`、`advice`，严禁包含 API Key、代理密码或带凭据代理 URL。
+
+### 3.6 网络诊断
+- `POST /api/v1/network/diagnose`（需鉴权）
+- Request：
+```json
+{
+  "timeout_ms": 5000
+}
+```
+- Response `200`：
+```json
+{
+  "mode": "auto",
+  "proxy": {
+    "configured": true,
+    "source": "system",
+    "url": "http://127.0.0.1:7890",
+    "has_credentials": false
+  },
+  "ok": false,
+  "checks": [
+    {
+      "id": "llm_dns",
+      "service": "llm",
+      "stage": "dns",
+      "status": "failed",
+      "latency_ms": 21,
+      "code": "NETWORK_DNS_FAILED",
+      "message": "LLM 域名解析失败",
+      "advice": "检查本机网络与 DNS；若仅代理可用，请切换系统代理或自定义代理",
+      "via": "direct"
+    }
+  ]
+}
+```
+- `checks` 至少覆盖 LLM（DNS、TCP 443、HTTPS `/models`）、Embedding（DNS、TCP 443、HTTPS `/models`）、DashScope ASR（DNS、TCP 443、WebSocket 握手）与当前代理（config/DNS/TCP，如有）。
+- `status`: `ok | failed | skipped`；`via`: `direct | proxy | none`。Mock 服务必须显示 `skipped`，不得伪装真实探测。
+- 诊断响应不得包含 API Key、代理密码或完整凭据 URL。
 
 ---
 

@@ -346,3 +346,162 @@ def test_loopback_provider_bypasses_env_proxy(monkeypatch: pytest.MonkeyPatch) -
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_network_diagnostics_reports_dns_tcp_https_and_ws_stages_without_secrets(
+    app_factory: Callable[..., FastAPI],
+    auth_headers: dict[str, str],
+) -> None:
+    secret_key = "sk-diagnostic-must-not-leak-123456"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"data": [{"id": "qwen-plus"}]})
+
+    app = app_factory(http_transport=httpx.MockTransport(handler))
+    with TestClient(app) as client:
+        settings = default_settings_dict()
+        settings["llm"]["profiles"].append(
+            {
+                "id": "diag-llm",
+                "name": "Diagnostic LLM",
+                "provider": "qwen",
+                "base_url": "https://127.0.0.1:1/v1",
+                "model": "qwen-plus",
+            }
+        )
+        settings["llm"]["primary_profile_id"] = "diag-llm"
+        assert client.put("/api/v1/settings", headers=auth_headers, json=settings).status_code == 200
+        assert (
+            client.put(
+                "/api/v1/runtime/secrets",
+                headers=auth_headers,
+                json={"llm_keys": {"diag-llm": secret_key}},
+            ).status_code
+            == 200
+        )
+
+        resp = client.post(
+            "/api/v1/network/diagnose",
+            headers=auth_headers,
+            json={"timeout_ms": 1000},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        check_ids = {item["id"] for item in body["checks"]}
+        assert {"llm_dns", "llm_tcp", "llm_https"}.issubset(check_ids)
+        llm_https = next(item for item in body["checks"] if item["id"] == "llm_https")
+        assert llm_https["status"] == "ok"
+        assert body["ok"] is True
+        assert secret_key not in resp.text
+
+
+def test_network_diagnostics_mock_providers_are_explicitly_skipped(
+    client: TestClient,
+    auth_headers: dict[str, str],
+) -> None:
+    resp = client.post(
+        "/api/v1/network/diagnose",
+        headers=auth_headers,
+        json={"timeout_ms": 500},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["mode"] == "auto"
+    llm_checks = [item for item in body["checks"] if item["service"] == "llm"]
+    assert llm_checks
+    assert all(item["status"] == "skipped" for item in llm_checks)
+
+
+def test_system_mode_without_resolved_proxy_returns_network_proxy_failed(
+    app_factory: Callable[..., FastAPI],
+    auth_headers: dict[str, str],
+) -> None:
+    app = app_factory()
+    with TestClient(app) as client:
+        settings = default_settings_dict()
+        settings["network"]["mode"] = "system"
+        settings["llm"]["profiles"].append(
+            {
+                "id": "system-proxy-llm",
+                "name": "System Proxy LLM",
+                "provider": "qwen",
+                "base_url": "https://api.example.test/v1",
+                "model": "qwen-plus",
+            }
+        )
+        settings["llm"]["primary_profile_id"] = "system-proxy-llm"
+        assert client.put("/api/v1/settings", headers=auth_headers, json=settings).status_code == 200
+        assert (
+            client.put(
+                "/api/v1/runtime/secrets",
+                headers=auth_headers,
+                json={"llm_keys": {"system-proxy-llm": "sk-test-key"}},
+            ).status_code
+            == 200
+        )
+        resp = client.post(
+            "/api/v1/connectivity/test",
+            headers=auth_headers,
+            json={"target": "llm", "timeout_ms": 1000},
+        )
+        assert resp.status_code == 502
+        assert resp.json()["error"]["code"] == "NETWORK_PROXY_FAILED"
+
+
+@pytest.mark.parametrize(
+    ("settings_mode", "factory", "expected_code"),
+    [
+        (
+            "direct",
+            lambda request: httpx.ConnectError("getaddrinfo failed", request=request),
+            "NETWORK_DNS_FAILED",
+        ),
+        (
+            "custom",
+            lambda request: httpx.ProxyError("proxy refused", request=request),
+            "NETWORK_PROXY_FAILED",
+        ),
+    ],
+)
+def test_network_error_codes_are_not_collapsed_to_provider_unreachable(
+    app_factory: Callable[..., FastAPI],
+    auth_headers: dict[str, str],
+    settings_mode: str,
+    factory: Callable[[httpx.Request], Exception],
+    expected_code: str,
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise factory(request)
+
+    app = app_factory(http_transport=httpx.MockTransport(handler))
+    with TestClient(app) as client:
+        settings = default_settings_dict()
+        settings["network"]["mode"] = settings_mode
+        settings["network"]["proxy_url"] = "http://127.0.0.1:7890"
+        settings["llm"]["profiles"].append(
+            {
+                "id": "mapped-llm",
+                "name": "Mapped LLM",
+                "provider": "qwen",
+                "base_url": "https://api.example.test/v1",
+                "model": "qwen-plus",
+            }
+        )
+        settings["llm"]["primary_profile_id"] = "mapped-llm"
+        assert client.put("/api/v1/settings", headers=auth_headers, json=settings).status_code == 200
+        assert (
+            client.put(
+                "/api/v1/runtime/secrets",
+                headers=auth_headers,
+                json={"llm_keys": {"mapped-llm": "sk-test-key"}},
+            ).status_code
+            == 200
+        )
+        resp = client.post(
+            "/api/v1/connectivity/test",
+            headers=auth_headers,
+            json={"target": "llm", "timeout_ms": 1000},
+        )
+        assert resp.status_code == 502
+        assert resp.json()["error"]["code"] == expected_code
+        assert resp.json()["error"]["details"]["network"]["advice"]

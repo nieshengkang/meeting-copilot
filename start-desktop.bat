@@ -10,6 +10,10 @@ set "MC_BACKEND_CWD=%REPO_ROOT%\backend"
 set "NO_PROXY=127.0.0.1,localhost"
 set "HTTP_PROXY="
 set "HTTPS_PROXY="
+set "ALL_PROXY="
+set "http_proxy="
+set "https_proxy="
+set "all_proxy="
 
 if /I "%~1"=="--dev" (
   set "MC_RUNTIME_PROFILE=development"

@@ -286,6 +286,42 @@ def test_runtime_config_and_feature_flags_clean_separation(tmp_path: Path) -> No
             }
         )
 
+    proxy_cfg = RuntimeConfig.from_env(
+        {
+            "MC_HOST": "127.0.0.1",
+            "MC_PORT": "0",
+            "MC_AUTH_TOKEN": "a" * 40,
+            "MC_DATA_DIR": str(tmp_path / "proxy"),
+            "MC_SYSTEM_PROXY_STATE": "proxy",
+            "MC_SYSTEM_PROXY_URL": "http://127.0.0.1:7890",
+        }
+    )
+    assert proxy_cfg.system_proxy_state == "proxy"
+    assert proxy_cfg.system_proxy_url == "http://127.0.0.1:7890"
+
+    for bad_env in (
+        {
+            "MC_SYSTEM_PROXY_STATE": "proxy",
+        },
+        {
+            "MC_SYSTEM_PROXY_STATE": "proxy",
+            "MC_SYSTEM_PROXY_URL": "http://user:pass@127.0.0.1:7890",
+        },
+        {
+            "MC_SYSTEM_PROXY_STATE": "direct",
+            "MC_SYSTEM_PROXY_URL": "http://127.0.0.1:7890",
+        },
+    ):
+        env = {
+            "MC_HOST": "127.0.0.1",
+            "MC_PORT": "0",
+            "MC_AUTH_TOKEN": "a" * 40,
+            "MC_DATA_DIR": str(tmp_path / "bad-proxy"),
+            **bad_env,
+        }
+        with pytest.raises(ConfigError):
+            RuntimeConfig.from_env(env)
+
 
 def test_legacy_invalid_dashscope_asr_engine_normalized_cleanly(tmp_path: Path) -> None:
     assert normalize_dashscope_asr_model("qwen-audio-3.1-asr-flash") == DEFAULT_DASHSCOPE_ASR_MODEL

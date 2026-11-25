@@ -7,6 +7,7 @@ from typing import Any
 import httpx
 
 from app.core.errors import AppError, ErrorCode
+from app.core.network import NetworkPolicy, SystemProxyState
 from app.core.secrets import InMemorySecretStore
 from app.providers.base import ASRProvider, EmbeddingProvider, LLMProvider
 from app.providers.dashscope_asr import DashScopeASRProvider
@@ -26,9 +27,13 @@ class ProviderRegistry:
         *,
         http_transport: httpx.AsyncBaseTransport | None = None,
         allow_mock: bool = True,
+        system_proxy_state: SystemProxyState = "unavailable",
+        system_proxy_url: str | None = None,
     ) -> None:
         self._http_transport = http_transport
         self._allow_mock = bool(allow_mock)
+        self._system_proxy_state = system_proxy_state
+        self._system_proxy_url = system_proxy_url
 
     @property
     def allow_mock(self) -> bool:
@@ -37,6 +42,18 @@ class ProviderRegistry:
     def resolve_mock_asr_for_simulation(self) -> ASRProvider:
         """Return MockASRProvider strictly for explicit dev/CI or .json script replay."""
         return MockASRProvider()
+
+    def build_network_policy(
+        self,
+        settings: dict[str, Any],
+        secrets: InMemorySecretStore,
+    ) -> NetworkPolicy:
+        return NetworkPolicy.from_settings(
+            settings,
+            system_proxy_state=self._system_proxy_state,
+            system_proxy_url=self._system_proxy_url,
+            proxy_password=secrets.get_proxy_password(),
+        )
 
     def resolve_asr(
         self,
@@ -64,6 +81,7 @@ class ProviderRegistry:
                 model=str(asr_cfg.get("engine", "paraformer-realtime-v2")).strip(),
                 hotwords_enabled=bool(asr_cfg.get("hotwords_enabled", False)),
                 api_key=secret_key,
+                network_policy=self.build_network_policy(settings, secrets),
             )
         return TencentASRProvider(
             provider=provider_name,
@@ -114,6 +132,7 @@ class ProviderRegistry:
             base_url=str(matched.get("base_url", "")),
             model=model_name,
             api_key=api_key,
+            network_policy=self.build_network_policy(settings, secrets),
             transport=self._http_transport,
         )
 
@@ -142,5 +161,6 @@ class ProviderRegistry:
             base_url=str(embed_cfg.get("base_url", "")),
             model=model_name,
             api_key=secrets.get_embedding_key(),
+            network_policy=self.build_network_policy(settings, secrets),
             transport=self._http_transport,
         )

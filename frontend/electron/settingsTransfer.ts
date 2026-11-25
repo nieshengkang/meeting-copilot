@@ -268,6 +268,20 @@ export function countSecretsInBundle(bundle: SecretBundle): number {
   return count;
 }
 
+/**
+ * Portable settings exports may contain model API keys only. Proxy credentials are
+ * machine-local and must never enter the encrypted export envelope.
+ */
+export function toPortableSecretBundle(bundle: SecretBundle): SecretBundle {
+  return {
+    ...(bundle.asr ? { asr: { ...bundle.asr } } : {}),
+    llm_keys: { ...bundle.llm_keys },
+    ...(bundle.embedding_api_key
+      ? { embedding_api_key: bundle.embedding_api_key }
+      : {}),
+  };
+}
+
 function normalizeDecryptedSecretBundle(raw: unknown): SecretBundle {
   if (!isPlainRecord(raw)) {
     throw new SettingsTransferError('INVALID_PASSPHRASE', '解密后的密钥结构无效');
@@ -500,7 +514,7 @@ export function createExportDocument(params: CreateExportDocumentParams): {
 
   if (params.includeSecrets && params.secretBundle && secretCount > 0) {
     encryptedSecrets = encryptSecretBundle(
-      params.secretBundle,
+      toPortableSecretBundle(params.secretBundle),
       params.passphrase ?? '',
       settings,
       params.scryptN ?? SCRYPT_N,

@@ -1,0 +1,34 @@
+{
+  "dns_failure": {
+    "ok": false,
+    "code": "NETWORK_DNS_FAILED",
+    "message": "LLM 域名解析失败",
+    "stage": "dns",
+    "proxy_used": false,
+    "advice": "检查本机网络与 DNS；若仅代理可用，请切换系统代理或自定义代理"
+  },
+  "proxy_failure": {
+    "ok": false,
+    "code": "NETWORK_PROXY_FAILED",
+    "message": "LLM 代理连接或转发超时",
+    "stage": "timeout",
+    "proxy_used": true,
+    "advice": "检查代理程序是否运行、地址端口与凭据是否正确；也可先切换直连"
+  },
+  "timeout_failure": {
+    "ok": false,
+    "code": "PROVIDER_TIMEOUT",
+    "message": "LLM 网络请求超时（500ms）",
+    "stage": "timeout",
+    "proxy_used": false,
+    "advice": "检查网络质量与服务商状态，或适当增大超时时间"
+  },
+  "dashscope_auth_failure": {
+    "ok": false,
+    "code": "PROVIDER_AUTH_FAILED",
+    "message": "LLM 服务商拒绝凭据（HTTP 401）",
+    "stage": "http_status",
+    "proxy_used": false,
+    "advice": "检查 API Key 是否有效、是否属于当前服务商与环境"
+  }
+}

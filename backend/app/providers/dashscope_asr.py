@@ -14,6 +14,7 @@ import uuid
 import websockets
 
 from app.core.errors import AppError, ErrorCode
+from app.core.network import NetworkPolicy
 from app.providers.base import (
     DEFAULT_RING_BUFFER_MAX_FRAMES,
     ASRErrorCallback,
@@ -38,7 +39,7 @@ SUPPORTED_DASHSCOPE_ASR_MODELS = frozenset(
     }
 )
 
-DashScopeWSConnector = Callable[[str, dict[str, str], float], Awaitable[Any]]
+DashScopeWSConnector = Callable[..., Awaitable[Any]]
 
 _CONNECT_PARAMS = inspect.signature(websockets.connect).parameters
 _HEADERS_KWARG = "additional_headers" if "additional_headers" in _CONNECT_PARAMS else "extra_headers"
@@ -82,7 +83,20 @@ async def _default_dashscope_ws_connector(
     url: str,
     headers: dict[str, str],
     open_timeout: float,
+    proxy_url: str | None = None,
 ) -> Any:
+    if proxy_url and not _SUPPORTS_PROXY_KWARG:
+        raise AppError(
+            code=ErrorCode.NETWORK_PROXY_FAILED,
+            status_code=502,
+            message="当前 websockets 版本不支持显式代理，请升级依赖或改用直连",
+            details={
+                "network": {
+                    "stage": "config",
+                    "advice": "升级 websockets 或切换到直连网络模式",
+                }
+            },
+        )
     kwargs: dict[str, Any] = {
         _HEADERS_KWARG: headers,
         "open_timeout": open_timeout,
@@ -90,30 +104,71 @@ async def _default_dashscope_ws_connector(
         "ping_timeout": 20,
     }
     if _SUPPORTS_PROXY_KWARG:
-        kwargs["proxy"] = True
+        kwargs["proxy"] = proxy_url
+    return await websockets.connect(url, **kwargs)
+
+
+async def _invoke_ws_connector(
+    connector: DashScopeWSConnector,
+    url: str,
+    headers: dict[str, str],
+    open_timeout: float,
+    proxy_url: str | None,
+) -> Any:
+    """Call injected connectors with proxy support while keeping legacy 3-arg fakes working."""
+
     try:
-        return await websockets.connect(url, **kwargs)
-    except (ImportError, OSError) as exc:
-        if _SUPPORTS_PROXY_KWARG and kwargs.get("proxy") is True:
-            logger.warning(
-                "DashScope WS connect via env proxy failed (%s); retrying direct connection",
-                type(exc).__name__,
+        signature = inspect.signature(connector)
+        signature.bind(url, headers, open_timeout, proxy_url)
+    except (TypeError, ValueError):
+        return await connector(url, headers, open_timeout)
+    return await connector(url, headers, open_timeout, proxy_url)
+
+
+async def _open_dashscope_ws(
+    *,
+    connector: DashScopeWSConnector,
+    network_policy: NetworkPolicy,
+    url: str,
+    headers: dict[str, str],
+    open_timeout: float,
+    timeout_ms: int,
+) -> Any:
+    attempts = network_policy.iter_attempts(url)
+    last_error: AppError | None = None
+    for attempt in attempts:
+        try:
+            return await asyncio.wait_for(
+                _invoke_ws_connector(
+                    connector,
+                    url,
+                    headers,
+                    open_timeout,
+                    network_policy.websocket_proxy_url(attempt),
+                ),
+                timeout=open_timeout,
             )
-            kwargs["proxy"] = None
-            return await websockets.connect(url, **kwargs)
-        raise
-
-
-def _extract_ws_status_code(exc: Exception) -> int | None:
-    resp = getattr(exc, "response", None)
-    if resp is not None:
-        code = getattr(resp, "status_code", None)
-        if isinstance(code, int):
-            return code
-    status_code = getattr(exc, "status_code", None)
-    if isinstance(status_code, int):
-        return status_code
-    return None
+        except AppError:
+            raise
+        except Exception as exc:
+            error = network_policy.map_websocket_exception(
+                exc,
+                target_label="DashScope ASR",
+                attempt=attempt,
+                timeout_ms=timeout_ms,
+            )
+            network_policy.log_network_failure(error, target_label="DashScope ASR")
+            last_error = error
+            if network_policy.should_retry(attempt, attempts, error):
+                continue
+            raise error from exc
+    if last_error is not None:
+        raise last_error
+    raise AppError(
+        code=ErrorCode.PROVIDER_UNREACHABLE,
+        status_code=502,
+        message="DashScope ASR endpoint is unreachable",
+    )
 
 
 def _build_run_task_message(
@@ -172,6 +227,7 @@ class DashScopeRealtimeASRSession(ASRSession):
         on_status: ASRStatusCallback | None = None,
         on_error: ASRErrorCallback | None = None,
         ws_connector: DashScopeWSConnector | None = None,
+        network_policy: NetworkPolicy | None = None,
         ring_buffer_max_frames: int = DEFAULT_RING_BUFFER_MAX_FRAMES,
         base_backoff_s: float = 0.5,
         max_backoff_s: float = 10.0,
@@ -186,6 +242,7 @@ class DashScopeRealtimeASRSession(ASRSession):
         self._on_status = on_status
         self._on_error = on_error
         self._ws_connector = ws_connector or _default_dashscope_ws_connector
+        self._network_policy = network_policy or NetworkPolicy(mode="direct")
         self._ring_buffer = BoundedPCMFrameBuffer(max_frames=ring_buffer_max_frames)
         self._base_backoff_s = max(0.0, float(base_backoff_s))
         self._max_backoff_s = max(self._base_backoff_s, float(max_backoff_s))
@@ -245,29 +302,14 @@ class DashScopeRealtimeASRSession(ASRSession):
             "Authorization": f"bearer {self._api_key}",
             "X-DashScope-DataInspection": "enable",
         }
-        try:
-            ws = await self._ws_connector(self._ws_url, headers, self._start_timeout_s)
-        except AppError:
-            raise
-        except TimeoutError as exc:
-            raise AppError(
-                code=ErrorCode.PROVIDER_TIMEOUT,
-                status_code=504,
-                message=f"DashScope ASR WebSocket handshake timed out after {self._start_timeout_s:.1f}s",
-            ) from exc
-        except Exception as exc:
-            status_code = _extract_ws_status_code(exc)
-            if status_code in (401, 403):
-                raise AppError(
-                    code=ErrorCode.PROVIDER_AUTH_FAILED,
-                    status_code=502,
-                    message=f"DashScope ASR rejected API key (HTTP {status_code})",
-                ) from exc
-            raise AppError(
-                code=ErrorCode.PROVIDER_UNREACHABLE,
-                status_code=502,
-                message=f"DashScope ASR endpoint is unreachable: {type(exc).__name__}",
-            ) from exc
+        ws = await _open_dashscope_ws(
+            connector=self._ws_connector,
+            network_policy=self._network_policy,
+            url=self._ws_url,
+            headers=headers,
+            open_timeout=self._start_timeout_s,
+            timeout_ms=int(self._start_timeout_s * 1000),
+        )
 
         self._ws = ws
         self._task_id = task_id
@@ -532,6 +574,7 @@ class DashScopeASRProvider(ASRProvider):
         api_key: str | None = None,
         ws_url: str = DEFAULT_DASHSCOPE_ASR_WS_URL,
         ws_connector: DashScopeWSConnector | None = None,
+        network_policy: NetworkPolicy | None = None,
     ) -> None:
         self._provider = provider
         self._model = normalize_dashscope_asr_model(model)
@@ -539,6 +582,7 @@ class DashScopeASRProvider(ASRProvider):
         self._api_key = api_key
         self._ws_url = ws_url.strip() or DEFAULT_DASHSCOPE_ASR_WS_URL
         self._ws_connector = ws_connector or _default_dashscope_ws_connector
+        self._network_policy = network_policy or NetworkPolicy(mode="direct")
 
     @property
     def provider_name(self) -> str:
@@ -560,9 +604,13 @@ class DashScopeASRProvider(ASRProvider):
 
         ws: Any = None
         try:
-            ws = await asyncio.wait_for(
-                self._ws_connector(self._ws_url, headers, timeout_sec),
-                timeout=timeout_sec,
+            ws = await _open_dashscope_ws(
+                connector=self._ws_connector,
+                network_policy=self._network_policy,
+                url=self._ws_url,
+                headers=headers,
+                open_timeout=timeout_sec,
+                timeout_ms=timeout_ms,
             )
             await ws.send(_build_run_task_message(task_id=task_id, model=self._model))
 
@@ -606,19 +654,29 @@ class DashScopeASRProvider(ASRProvider):
                 code=ErrorCode.PROVIDER_TIMEOUT,
                 status_code=504,
                 message=f"DashScope ASR connectivity test timed out after {timeout_ms}ms",
+                details={
+                    "network": {
+                        "stage": "timeout",
+                        "advice": "检查网络质量或代理连接后重试",
+                    }
+                },
             ) from exc
         except Exception as exc:
-            status_code = _extract_ws_status_code(exc)
-            if status_code in (401, 403):
-                raise AppError(
-                    code=ErrorCode.PROVIDER_AUTH_FAILED,
-                    status_code=502,
-                    message=f"DashScope ASR rejected API key (HTTP {status_code})",
-                ) from exc
+            attempts = self._network_policy.iter_attempts(self._ws_url)
+            attempt = attempts[0] if attempts else None
+            if attempt is None:
+                raise
+            error = self._network_policy.map_websocket_exception(
+                exc,
+                target_label="DashScope ASR",
+                attempt=attempt,
+                timeout_ms=timeout_ms,
+            )
             raise AppError(
-                code=ErrorCode.PROVIDER_UNREACHABLE,
-                status_code=502,
-                message=f"DashScope ASR endpoint is unreachable: {type(exc).__name__}",
+                code=error.code,
+                status_code=error.status_code,
+                message=error.message,
+                details=error.details,
             ) from exc
         finally:
             if ws is not None:
@@ -658,5 +716,6 @@ class DashScopeASRProvider(ASRProvider):
             on_status=on_status,
             on_error=on_error,
             ws_connector=self._ws_connector,
+            network_policy=self._network_policy,
             hotwords=hotwords if self._hotwords_enabled else None,
         )

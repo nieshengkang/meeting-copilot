@@ -64,3 +64,4 @@ SSOT（docs/00-ssot/01-SSOT-Meeting-Copilot-v1.0.md）
 - [11-Wave7-增量裁决-v1.0.md](docs/01-prd/11-Wave7-增量裁决-v1.0.md)（2026-11-24）：确认 Wave 7 会议知识库作用域、RAG 流式跟随与版本化产品导览；明确不做无知识库开会拦截、回放强制选库与默认库停用保护。
 - [12-Wave8-交互重设计P0增量裁决-v1.0.md](docs/01-prd/12-Wave8-交互重设计P0增量裁决-v1.0.md)（2026-11-24）：确认 Wave 8 P0 交互重设计——废除 360° 悬浮圆盘改为顶栏固定控制组+结束二次确认+后台自动生纪要、跨页录音胶囊与会议页保活、Electron 系统托盘防丢录、悬浮窗防共享隐身与交互闭环、`Alt+Shift+*` 全局快捷键。
 - [13-Wave9-生产化真实链路增量裁决-v1.0.md](docs/01-prd/13-Wave9-生产化真实链路增量裁决-v1.0.md)（2026-11-25）：确认生产构建与默认桌面启动启用 `MC_RUNTIME_PROFILE=production` 及真实音频采集、严禁生产环境静默降级到 Mock（Audio/ASR/LLM/Embedding）、严格校验 WASAPI 设备与百炼实时 ASR 模型（`paraformer-realtime-v2` / `fun-asr-realtime`），V1 保持不接腾讯会议官方 API。
+- [14-Wave10-跨电脑网络策略增量裁决-v1.0.md](docs/01-prd/14-Wave10-跨电脑网络策略增量裁决-v1.0.md)（2026-11-25）：确认网络配置本机化、导出保留模型 `base_url`/API Key 但不含代理、默认 `auto` 直连优先、LLM/Embedding/DashScope ASR 共用 NetworkPolicy、代理密码仅 `safeStorage` + Python 内存、错误区分 DNS/代理/TLS/超时/鉴权。

@@ -5,6 +5,9 @@ export type ApiErrorCode =
   | 'PROVIDER_AUTH_FAILED'
   | 'PROVIDER_TIMEOUT'
   | 'PROVIDER_UNREACHABLE'
+  | 'NETWORK_DNS_FAILED'
+  | 'NETWORK_PROXY_FAILED'
+  | 'NETWORK_TLS_FAILED'
   | 'INTERNAL_ERROR'
   | 'NETWORK_ERROR'
   | 'NOT_FOUND'
@@ -96,12 +99,23 @@ export interface ExplainSettings {
   max_seconds: number;
 }
 
+export type NetworkMode = 'auto' | 'direct' | 'system' | 'custom';
+
+export interface NetworkSettings {
+  mode: NetworkMode;
+  proxy_url: string;
+  proxy_username: string;
+  no_proxy: string;
+  has_proxy_password: boolean;
+}
+
 export interface AppSettings {
   audio: AudioSettings;
   asr: AsrSettings;
   llm: LlmSettings;
   embedding: EmbeddingSettings;
   explain: ExplainSettings;
+  network: NetworkSettings;
 }
 
 export type ConnectivityTarget = 'asr' | 'llm' | 'embedding';
@@ -119,6 +133,39 @@ export interface ConnectivityTestResponse {
   latency_ms: number;
   message: string;
   is_mock: boolean;
+}
+
+export interface NetworkDiagnoseRequest {
+  timeout_ms?: number;
+}
+
+export interface NetworkProxyInfo {
+  configured: boolean;
+  source: string;
+  url: string;
+  has_credentials: boolean;
+}
+
+export type NetworkDiagnosticService = 'llm' | 'embedding' | 'asr' | 'proxy';
+export type NetworkDiagnosticStage = 'config' | 'dns' | 'tcp' | 'https' | 'websocket';
+
+export interface NetworkCheck {
+  id: string;
+  service: NetworkDiagnosticService;
+  stage: NetworkDiagnosticStage;
+  status: 'ok' | 'failed' | 'skipped';
+  latency_ms: number;
+  code: string | null;
+  message: string;
+  advice: string;
+  via: 'direct' | 'proxy' | 'none';
+}
+
+export interface NetworkDiagnoseResponse {
+  mode: NetworkMode;
+  proxy: NetworkProxyInfo;
+  ok: boolean;
+  checks: NetworkCheck[];
 }
 
 // WebSocket Contract 01 §4
@@ -338,6 +385,13 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     pause_seconds: 2.0,
     max_chars: 150,
     max_seconds: 45,
+  },
+  network: {
+    mode: 'auto',
+    proxy_url: '',
+    proxy_username: '',
+    no_proxy: 'localhost,127.0.0.1',
+    has_proxy_password: false,
   },
 };
 
