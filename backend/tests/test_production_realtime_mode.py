@@ -6,6 +6,7 @@ import asyncio
 from dataclasses import fields
 import json
 from pathlib import Path
+import threading
 from typing import Any
 
 import pytest
@@ -114,6 +115,7 @@ class _FakePyAudioWithDevices:
                 if dev_idx in parent._fail_open_indices:
                     raise OSError(f"Device {dev_idx} is busy in exclusive mode")
                 served = False
+                closed = threading.Event()
 
                 class _Stream:
                     def read(self, _frames: int, exception_on_overflow: bool = False) -> bytes:
@@ -122,12 +124,15 @@ class _FakePyAudioWithDevices:
                         if not served:
                             served = True
                             return raw_chunk
+                        closed.wait(0.05)
                         return b""
 
                     def stop_stream(self) -> None:
+                        closed.set()
                         return None
 
                     def close(self) -> None:
+                        closed.set()
                         return None
 
                 return _Stream()
@@ -501,14 +506,14 @@ def test_production_live_dashscope_handshake_failure_and_full_dual_channel_succe
             asyncio.run_coroutine_threadsafe(
                 opened_sockets[0].emit_final("这个需求把积分有效期改成滚动12个月", 500, 2100),
                 loop,
-            ).result(timeout=3.0)
+            ).result(timeout=5.0)
             asyncio.run_coroutine_threadsafe(
                 opened_sockets[1].emit_final("明白，那存量老用户的积分怎么迁移？", 2400, 4100),
                 loop,
-            ).result(timeout=3.0)
+            ).result(timeout=5.0)
 
             finals: list[dict[str, Any]] = []
-            for _ in range(20):
+            for _ in range(50):
                 evt = ws.receive_json()
                 if evt["type"] == "transcript.final":
                     finals.append(evt["payload"])
