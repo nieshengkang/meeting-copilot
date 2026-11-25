@@ -8,7 +8,7 @@
 - **UPDATED_AT**: `2026-11-25`
 - **CURRENT_PHASE**: `V1_4_0_RELEASE_PACKAGED`
 - **CURRENT_STATUS**: `V1_4_0_NSIS_PACKAGED_PENDING_GITHUB_RELEASE`
-- **VERIFIED_BASELINE**: `2026-11-25 完成 v1.4.0 网络策略版本：PR #67 已合入 develop（合并提交 809d8c9，CI 7/7 success），release 分支完成 1.4.0 版本号与本地 NSIS 打包（Meeting-Copilot-Setup-1.4.0-x64.exe，205.02 MB，SHA256 75B462A1FB15F50A13242EEC2CCF26987437E3FEC614C17A3DBA269D7F1848F6），冻结后端真冒烟与真实 DashScope 网络验收通过；GitHub Release 尚未上传`
+- **VERIFIED_BASELINE**: `2026-11-25 完成 v1.4.0 网络策略版本：PR #67 已合入 develop（合并提交 809d8c9，CI 7/7 success），生产分支重建本地 NSIS 包（Meeting-Copilot-Setup-1.4.0-x64.exe，205.02 MB，SHA256 0D6BFFDAE94024AF6C60CD12B4A1C37B25716366449D0A97815241C269918436），冻结后端真冒烟与真实 DashScope 网络验收通过；GitHub Release 尚未上传`
 - **NEXT_PHASE**: `发布 GitHub Release 并分发 v1.4.0 Windows 安装包（本地产物已生成）`
 - **CURRENT_AUTHORIZATION**: `2026-11-25 需求发起人授权将 v1.4.0 合入生产分支并打包；GitHub Release 上传未单独授权`
 
