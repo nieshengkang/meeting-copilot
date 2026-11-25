@@ -24,6 +24,7 @@ _SENSITIVE_FIELD_NAMES = frozenset(
         "token",
         "auth_token",
         "password",
+        "proxy_password",
         "authorization",
     }
 )
@@ -38,6 +39,9 @@ class ErrorCode(str, Enum):
     PROVIDER_AUTH_FAILED = "PROVIDER_AUTH_FAILED"
     PROVIDER_TIMEOUT = "PROVIDER_TIMEOUT"
     PROVIDER_UNREACHABLE = "PROVIDER_UNREACHABLE"
+    NETWORK_DNS_FAILED = "NETWORK_DNS_FAILED"
+    NETWORK_PROXY_FAILED = "NETWORK_PROXY_FAILED"
+    NETWORK_TLS_FAILED = "NETWORK_TLS_FAILED"
     INTERNAL_ERROR = "INTERNAL_ERROR"
     NOT_FOUND = "NOT_FOUND"
     METHOD_NOT_ALLOWED = "METHOD_NOT_ALLOWED"

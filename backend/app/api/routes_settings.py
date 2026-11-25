@@ -13,6 +13,7 @@ from app.api.schemas import (
     ExplainSettings,
     LLMProfileResponse,
     LLMSettingsResponse,
+    NetworkSettingsResponse,
     SettingsResponse,
     SettingsUpdateRequest,
 )
@@ -34,6 +35,7 @@ def _build_settings_response(
     asr_raw = raw["asr"]
     llm_raw = raw["llm"]
     embed_raw = raw["embedding"]
+    network_raw = raw.get("network") if isinstance(raw.get("network"), dict) else {}
 
     profiles = [
         LLMProfileResponse(
@@ -68,6 +70,13 @@ def _build_settings_response(
             has_api_key=secrets.has_embedding_key(),
         ),
         explain=ExplainSettings(**raw["explain"]),
+        network=NetworkSettingsResponse(
+            mode=network_raw.get("mode", "auto"),
+            proxy_url=network_raw.get("proxy_url", ""),
+            proxy_username=network_raw.get("proxy_username", ""),
+            no_proxy=network_raw.get("no_proxy", "localhost,127.0.0.1"),
+            has_proxy_password=secrets.has_proxy_password(),
+        ),
     )
 
 
@@ -86,5 +95,8 @@ async def update_settings(
 ) -> SettingsResponse:
     repo: SettingsRepository = request.app.state.settings_repo
     secrets: InMemorySecretStore = request.app.state.secret_store
-    saved = repo.save_settings(payload.model_dump())
+    payload_dict = payload.model_dump()
+    if payload.network is None:
+        payload_dict["network"] = repo.get_settings()["network"]
+    saved = repo.save_settings(payload_dict)
     return _build_settings_response(saved, secrets)

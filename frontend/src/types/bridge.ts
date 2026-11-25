@@ -35,6 +35,7 @@ export interface SecretStatus {
   asrConfigured: boolean;
   llmKeyProfileIds: string[];
   embeddingConfigured: boolean;
+  proxyPasswordConfigured?: boolean;
 }
 
 export interface SecretUpdatePayload {
@@ -44,12 +45,14 @@ export interface SecretUpdatePayload {
   };
   llm_keys?: Record<string, string>;
   embedding_api_key?: string;
+  proxy_password?: string;
 }
 
 export type SecretClearTarget =
   | { scope: 'asr' }
   | { scope: 'llm'; profileId: string }
-  | { scope: 'embedding' };
+  | { scope: 'embedding' }
+  | { scope: 'proxy' };
 
 export interface SecretSyncResult {
   saved: boolean;
@@ -57,7 +60,16 @@ export interface SecretSyncResult {
   asr_configured: boolean;
   llm_key_count: number;
   embedding_configured: boolean;
+  proxy_configured?: boolean;
   syncError?: string;
+}
+
+export interface SystemProxyInfo {
+  state: 'unavailable' | 'direct' | 'proxy';
+  proxyUrl: string | null;
+  raw: string;
+  source: 'windows' | 'none';
+  message: string;
 }
 
 export interface FloatingWindowState {
@@ -218,6 +230,7 @@ export interface CopilotBridgeApi {
   getSecretStatus(): Promise<SecretStatus>;
   saveSecrets(patch: SecretUpdatePayload): Promise<SecretSyncResult>;
   clearSecret(target: SecretClearTarget): Promise<SecretSyncResult>;
+  getSystemProxyInfo?: () => Promise<SystemProxyInfo>;
   restartBackend(): Promise<BackendConnectionInfo>;
   onBackendStatusChange(callback: (status: AppStatusSnapshot) => void): () => void;
   toggleFloatingWindow?: () => Promise<FloatingWindowState>;

@@ -28,6 +28,7 @@ export interface RuntimeSecretsPayload {
   } | null;
   llm_keys: Record<string, string>;
   embedding_api_key: string | null;
+  proxy_password?: string | null;
 }
 
 export interface RuntimeSecretsSyncResponse {
@@ -35,6 +36,7 @@ export interface RuntimeSecretsSyncResponse {
   asr_configured: boolean;
   llm_key_count: number;
   embedding_configured: boolean;
+  proxy_configured: boolean;
 }
 
 export interface SecretUpdatePayload {
@@ -44,18 +46,21 @@ export interface SecretUpdatePayload {
   };
   llm_keys?: Record<string, string>;
   embedding_api_key?: string;
+  proxy_password?: string;
 }
 
 export type SecretClearTarget =
   | { scope: 'asr' }
   | { scope: 'llm'; profileId: string }
-  | { scope: 'embedding' };
+  | { scope: 'embedding' }
+  | { scope: 'proxy' };
 
 export interface SecretStatus {
   encryptionAvailable: boolean;
   asrConfigured: boolean;
   llmKeyProfileIds: string[];
   embeddingConfigured: boolean;
+  proxyPasswordConfigured: boolean;
 }
 
 export interface SecretSyncResult {
@@ -64,8 +69,11 @@ export interface SecretSyncResult {
   asr_configured: boolean;
   llm_key_count: number;
   embedding_configured: boolean;
+  proxy_configured: boolean;
   syncError?: string;
 }
+
+export type { SystemProxyInfo, SystemProxyState } from './systemProxy';
 
 export interface BackendConnectionInfo {
   baseUrl: string;
@@ -259,6 +267,7 @@ export interface CopilotBridgeApi {
   getSecretStatus(): Promise<SecretStatus>;
   saveSecrets(patch: SecretUpdatePayload): Promise<SecretSyncResult>;
   clearSecret(target: SecretClearTarget): Promise<SecretSyncResult>;
+  getSystemProxyInfo?: () => Promise<import('./systemProxy').SystemProxyInfo>;
   restartBackend(): Promise<BackendConnectionInfo>;
   onBackendStatusChange(callback: (status: AppStatusSnapshot) => void): () => void;
   toggleFloatingWindow?: () => Promise<FloatingWindowState>;
@@ -295,6 +304,7 @@ export const IPC_CHANNELS = {
   GET_SECRET_STATUS: 'copilot:get-secret-status',
   SAVE_SECRETS: 'copilot:save-secrets',
   CLEAR_SECRET: 'copilot:clear-secret',
+  GET_SYSTEM_PROXY_INFO: 'copilot:get-system-proxy-info',
   RESTART_BACKEND: 'copilot:restart-backend',
   BACKEND_STATUS_CHANGED: 'copilot:backend-status-changed',
   TOGGLE_FLOATING_WINDOW: 'copilot:toggle-floating-window',

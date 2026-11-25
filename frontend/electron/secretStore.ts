@@ -26,6 +26,7 @@ export interface SecretBundle {
   };
   llm_keys: Record<string, string>;
   embedding_api_key?: string;
+  proxy_password?: string;
 }
 
 export function createElectronCryptoProvider(safeStorageImpl: {
@@ -72,6 +73,9 @@ function normalizeBundle(raw: unknown): SecretBundle {
 
   if (typeof obj.embedding_api_key === 'string' && obj.embedding_api_key.trim().length > 0) {
     bundle.embedding_api_key = obj.embedding_api_key.trim();
+  }
+  if (typeof obj.proxy_password === 'string' && obj.proxy_password.trim().length > 0) {
+    bundle.proxy_password = obj.proxy_password.trim();
   }
 
   return bundle;
@@ -200,6 +204,15 @@ export class SecretStore {
       }
     }
 
+    if (patch.proxy_password !== undefined) {
+      const trimmed = patch.proxy_password.trim();
+      if (trimmed) {
+        current.proxy_password = trimmed;
+      } else {
+        delete current.proxy_password;
+      }
+    }
+
     this.save(current);
     return this.cloneBundle(current);
   }
@@ -213,6 +226,8 @@ export class SecretStore {
       delete current.llm_keys[target.profileId];
     } else if (target.scope === 'embedding') {
       delete current.embedding_api_key;
+    } else if (target.scope === 'proxy') {
+      delete current.proxy_password;
     }
 
     this.save(current);
@@ -227,6 +242,7 @@ export class SecretStore {
         asrConfigured: false,
         llmKeyProfileIds: [],
         embeddingConfigured: false,
+        proxyPasswordConfigured: false,
       };
     }
 
@@ -236,6 +252,7 @@ export class SecretStore {
       asrConfigured: Boolean(bundle.asr?.secret_id && bundle.asr?.secret_key),
       llmKeyProfileIds: Object.keys(bundle.llm_keys),
       embeddingConfigured: Boolean(bundle.embedding_api_key),
+      proxyPasswordConfigured: Boolean(bundle.proxy_password),
     };
   }
 
@@ -245,6 +262,7 @@ export class SecretStore {
       asr: bundle.asr ? { ...bundle.asr } : null,
       llm_keys: { ...bundle.llm_keys },
       embedding_api_key: bundle.embedding_api_key ?? null,
+      proxy_password: bundle.proxy_password ?? null,
     };
   }
 
@@ -264,6 +282,7 @@ export class SecretStore {
       asr: bundle.asr ? { ...bundle.asr } : undefined,
       llm_keys: { ...bundle.llm_keys },
       embedding_api_key: bundle.embedding_api_key,
+      proxy_password: bundle.proxy_password,
     };
   }
 }

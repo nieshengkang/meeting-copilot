@@ -42,6 +42,8 @@ import type {
   MeetingSummaryDocument,
   MeetingUtterance,
   MeetingUtterancesResponse,
+  NetworkDiagnoseRequest,
+  NetworkDiagnoseResponse,
   RegenerateSegmentRequest,
   RegenerateSegmentResponse,
   ReindexKnowledgeBaseResponse,
@@ -173,6 +175,16 @@ export class LocalCoreApiClient {
         ...(request.profile_id ? { profile_id: request.profile_id } : {}),
         timeout_ms: request.timeout_ms ?? 5000,
       },
+    });
+  }
+
+  async diagnoseNetwork(
+    request: NetworkDiagnoseRequest = {},
+  ): Promise<NetworkDiagnoseResponse> {
+    return this.request<NetworkDiagnoseResponse>('/api/v1/network/diagnose', {
+      method: 'POST',
+      requiresAuth: true,
+      body: { timeout_ms: request.timeout_ms ?? 5000 },
     });
   }
 

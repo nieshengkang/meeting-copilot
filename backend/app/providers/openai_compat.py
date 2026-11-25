@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 import json
-import logging
 import time
 from urllib.parse import urlparse
 
 import httpx
 
 from app.core.errors import AppError, ErrorCode
+from app.core.network import NetworkAttempt, NetworkPolicy
 from app.providers.base import (
     ConnectivityResult,
     ConnectivityTarget,
@@ -18,8 +18,6 @@ from app.providers.base import (
     EmbeddingProvider,
     LLMProvider,
 )
-
-logger = logging.getLogger(__name__)
 
 EMBEDDING_BATCH_SIZE = 64
 DASHSCOPE_EMBEDDING_BATCH_SIZE = 10
@@ -32,43 +30,6 @@ def _resolve_embedding_batch_size(provider: str, base_url: str) -> int:
     if norm_provider in {"qwen", "dashscope", "aliyun", "alibaba"} or "dashscope.aliyuncs.com" in norm_url:
         return DASHSCOPE_EMBEDDING_BATCH_SIZE
     return EMBEDDING_BATCH_SIZE
-
-
-def _create_async_client(
-    *,
-    timeout_sec: float,
-    transport: httpx.AsyncBaseTransport | None,
-    trust_env: bool,
-) -> httpx.AsyncClient:
-    """Construct httpx.AsyncClient, falling back gracefully if SOCKS proxy lacks socksio."""
-    try:
-        return httpx.AsyncClient(
-            timeout=httpx.Timeout(timeout_sec),
-            transport=transport,
-            trust_env=trust_env,
-        )
-    except ImportError as exc:
-        if trust_env:
-            logger.warning(
-                "httpx environment proxy initialization failed (%s); retrying direct connection without env proxy",
-                exc,
-            )
-            return httpx.AsyncClient(
-                timeout=httpx.Timeout(timeout_sec),
-                transport=transport,
-                trust_env=False,
-            )
-        raise AppError(
-            code=ErrorCode.PROVIDER_UNREACHABLE,
-            status_code=502,
-            message=f"HTTP client proxy dependency missing: {exc}",
-        ) from exc
-    except ValueError as exc:
-        raise AppError(
-            code=ErrorCode.PROVIDER_UNREACHABLE,
-            status_code=502,
-            message=f"Invalid HTTP proxy or client configuration: {exc}",
-        ) from exc
 
 
 def _build_auth_headers(cleaned_key: str, label: str, *, json_content: bool = False) -> dict[str, str]:
@@ -114,6 +75,7 @@ async def _probe_openai_compat(
     model: str,
     api_key: str | None,
     timeout_ms: int,
+    network_policy: NetworkPolicy,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> ConnectivityResult:
     label = "LLM" if target == "llm" else "Embedding"
@@ -134,56 +96,57 @@ async def _probe_openai_compat(
             message=f"{label} API key is not configured in runtime memory",
         )
 
-    parsed_url = urlparse(normalized_url)
-    is_loopback = (parsed_url.hostname or "").lower() in {"127.0.0.1", "localhost"}
-
     probe_url = f"{normalized_url}/models"
     timeout_sec = max(0.1, timeout_ms / 1000.0)
     headers = _build_auth_headers(cleaned_key, label)
+    attempts = network_policy.iter_attempts(probe_url)
 
-    start = time.perf_counter()
-    try:
-        async with _create_async_client(
-            timeout_sec=timeout_sec,
-            transport=transport,
-            trust_env=not is_loopback,
-        ) as client:
-            response = await client.get(probe_url, headers=headers)
-    except httpx.TimeoutException as exc:
-        raise AppError(
-            code=ErrorCode.PROVIDER_TIMEOUT,
-            status_code=504,
-            message=f"{label} provider connectivity test timed out after {timeout_ms}ms",
-        ) from exc
-    except httpx.HTTPError as exc:
-        raise AppError(
-            code=ErrorCode.PROVIDER_UNREACHABLE,
-            status_code=502,
-            message=f"{label} provider endpoint is unreachable",
-        ) from exc
+    last_error: AppError | None = None
+    for attempt in attempts:
+        start = time.perf_counter()
+        try:
+            async with network_policy.async_client(
+                attempt,
+                timeout_sec=timeout_sec,
+                transport=transport,
+            ) as client:
+                response = await client.get(probe_url, headers=headers)
+        except httpx.HTTPError as exc:
+            error = network_policy.map_http_exception(
+                exc,
+                target_label=label,
+                attempt=attempt,
+                timeout_ms=timeout_ms,
+            )
+            network_policy.log_network_failure(error, target_label=label)
+            last_error = error
+            if network_policy.should_retry(attempt, attempts, error):
+                continue
+            raise error from exc
 
-    latency_ms = max(1, int((time.perf_counter() - start) * 1000))
+        if not (200 <= response.status_code < 300):
+            raise network_policy.map_http_status(
+                response.status_code,
+                target_label=label,
+                attempt=attempt,
+            )
 
-    if response.status_code in (401, 403):
-        raise AppError(
-            code=ErrorCode.PROVIDER_AUTH_FAILED,
-            status_code=502,
-            message=f"{label} provider rejected credentials (HTTP {response.status_code})",
+        latency_ms = max(1, int((time.perf_counter() - start) * 1000))
+        return ConnectivityResult(
+            target=target,
+            provider=provider,
+            ok=True,
+            latency_ms=latency_ms,
+            message=f"Connected to {label} provider ({provider})",
+            is_mock=False,
         )
-    if not (200 <= response.status_code < 300):
-        raise AppError(
-            code=ErrorCode.PROVIDER_UNREACHABLE,
-            status_code=502,
-            message=f"{label} provider returned unexpected status HTTP {response.status_code}",
-        )
 
-    return ConnectivityResult(
-        target=target,
-        provider=provider,
-        ok=True,
-        latency_ms=latency_ms,
-        message=f"Connected to {label} provider ({provider})",
-        is_mock=False,
+    if last_error is not None:
+        raise last_error
+    raise AppError(
+        code=ErrorCode.PROVIDER_UNREACHABLE,
+        status_code=502,
+        message=f"{label} provider endpoint is unreachable",
     )
 
 
@@ -197,12 +160,14 @@ class OpenAICompatLLMProvider(LLMProvider):
         base_url: str,
         model: str,
         api_key: str | None,
+        network_policy: NetworkPolicy | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._provider = provider
         self._base_url = base_url
         self._model = model
         self._api_key = api_key
+        self._network_policy = network_policy or NetworkPolicy(mode="direct")
         self._transport = transport
 
     @property
@@ -225,6 +190,7 @@ class OpenAICompatLLMProvider(LLMProvider):
             model=self._model,
             api_key=self._api_key,
             timeout_ms=timeout_ms,
+            network_policy=self._network_policy,
             transport=self._transport,
         )
 
@@ -253,101 +219,109 @@ class OpenAICompatLLMProvider(LLMProvider):
                 message="LLM API key is not configured in runtime memory",
             )
 
-        parsed_url = urlparse(normalized_url)
-        is_loopback = (parsed_url.hostname or "").lower() in {"127.0.0.1", "localhost"}
-
         endpoint_url = f"{normalized_url}/chat/completions"
         timeout_sec = max(0.05, timeout_ms / 1000.0)
         headers = _build_auth_headers(cleaned_key, "LLM", json_content=True)
 
-        try:
-            async with _create_async_client(
-                timeout_sec=timeout_sec,
-                transport=self._transport,
-                trust_env=not is_loopback,
-            ) as client:
-                async with client.stream(
-                    "POST",
-                    endpoint_url,
-                    headers=headers,
-                    json={
-                        "model": cleaned_model,
-                        "messages": messages,
-                        "stream": True,
-                        "temperature": temperature,
-                    },
-                ) as response:
-                    if response.status_code in (401, 403):
-                        raise AppError(
-                            code=ErrorCode.PROVIDER_AUTH_FAILED,
-                            status_code=502,
-                            message=f"LLM provider rejected credentials (HTTP {response.status_code})",
-                        )
-                    if not (200 <= response.status_code < 300):
-                        raise AppError(
-                            code=ErrorCode.PROVIDER_UNREACHABLE,
-                            status_code=502,
-                            message=f"LLM provider returned unexpected status HTTP {response.status_code}",
-                        )
+        attempts = self._network_policy.iter_attempts(endpoint_url)
+        last_error: AppError | None = None
+        for attempt in attempts:
+            emitted_any = False
+            try:
+                async with self._network_policy.async_client(
+                    attempt,
+                    timeout_sec=timeout_sec,
+                    transport=self._transport,
+                ) as client:
+                    async with client.stream(
+                        "POST",
+                        endpoint_url,
+                        headers=headers,
+                        json={
+                            "model": cleaned_model,
+                            "messages": messages,
+                            "stream": True,
+                            "temperature": temperature,
+                        },
+                    ) as response:
+                        if not (200 <= response.status_code < 300):
+                            raise self._network_policy.map_http_status(
+                                response.status_code,
+                                target_label="LLM",
+                                attempt=attempt,
+                            )
 
-                    saw_sse = False
-                    non_sse_lines: list[str] = []
+                        saw_sse = False
+                        non_sse_lines: list[str] = []
 
-                    async for raw_line in response.aiter_lines():
-                        line = raw_line.strip()
-                        if not line or line.startswith(":"):
-                            continue
-                        if line.startswith("data:"):
-                            saw_sse = True
-                            data_str = line[5:].strip()
-                            if data_str == "[DONE]":
-                                break
+                        async for raw_line in response.aiter_lines():
+                            line = raw_line.strip()
+                            if not line or line.startswith(":"):
+                                continue
+                            if line.startswith("data:"):
+                                saw_sse = True
+                                data_str = line[5:].strip()
+                                if data_str == "[DONE]":
+                                    break
+                                try:
+                                    chunk_obj = json.loads(data_str)
+                                except json.JSONDecodeError:
+                                    continue
+                                if not isinstance(chunk_obj, dict):
+                                    continue
+                                choices = chunk_obj.get("choices")
+                                if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+                                    delta_obj = choices[0].get("delta") or choices[0].get("message") or {}
+                                    if isinstance(delta_obj, dict):
+                                        piece = delta_obj.get("content")
+                                        if isinstance(piece, str) and piece:
+                                            emitted_any = True
+                                            yield piece
+                            else:
+                                non_sse_lines.append(line)
+
+                        if not saw_sse and non_sse_lines:
+                            raw_body = "\n".join(non_sse_lines)
                             try:
-                                chunk_obj = json.loads(data_str)
-                            except json.JSONDecodeError:
-                                continue
-                            if not isinstance(chunk_obj, dict):
-                                continue
-                            choices = chunk_obj.get("choices")
-                            if isinstance(choices, list) and choices and isinstance(choices[0], dict):
-                                delta_obj = choices[0].get("delta") or choices[0].get("message") or {}
-                                if isinstance(delta_obj, dict):
-                                    piece = delta_obj.get("content")
-                                    if isinstance(piece, str) and piece:
-                                        yield piece
-                        else:
-                            non_sse_lines.append(line)
+                                payload = json.loads(raw_body)
+                            except json.JSONDecodeError as exc:
+                                raise AppError(
+                                    code=ErrorCode.PROVIDER_UNREACHABLE,
+                                    status_code=502,
+                                    message="LLM provider returned malformed chat completion payload",
+                                ) from exc
+                            if isinstance(payload, dict):
+                                choices = payload.get("choices")
+                                if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+                                    msg_obj = choices[0].get("message") or choices[0].get("delta") or {}
+                                    if isinstance(msg_obj, dict):
+                                        content = msg_obj.get("content")
+                                        if isinstance(content, str) and content:
+                                            emitted_any = True
+                                            yield content
+                return
+            except AppError:
+                raise
+            except httpx.HTTPError as exc:
+                error = self._network_policy.map_http_exception(
+                    exc,
+                    target_label="LLM",
+                    attempt=attempt,
+                    timeout_ms=timeout_ms,
+                )
+                self._network_policy.log_network_failure(error, target_label="LLM")
+                last_error = error
+                if not emitted_any and self._network_policy.should_retry(attempt, attempts, error):
+                    continue
+                raise error from exc
 
-                    if not saw_sse and non_sse_lines:
-                        raw_body = "\n".join(non_sse_lines)
-                        try:
-                            payload = json.loads(raw_body)
-                        except json.JSONDecodeError as exc:
-                            raise AppError(
-                                code=ErrorCode.PROVIDER_UNREACHABLE,
-                                status_code=502,
-                                message="LLM provider returned malformed chat completion payload",
-                            ) from exc
-                        if isinstance(payload, dict):
-                            choices = payload.get("choices")
-                            if isinstance(choices, list) and choices and isinstance(choices[0], dict):
-                                msg_obj = choices[0].get("message") or choices[0].get("delta") or {}
-                                if isinstance(msg_obj, dict):
-                                    content = msg_obj.get("content")
-                                    if isinstance(content, str) and content:
-                                        yield content
-        except httpx.TimeoutException as exc:
-            raise AppError(
-                code=ErrorCode.PROVIDER_TIMEOUT,
-                status_code=504,
-                message=f"LLM request timed out after {timeout_ms}ms",
-            ) from exc
-        except httpx.HTTPError as exc:
-            raise AppError(
-                code=ErrorCode.PROVIDER_UNREACHABLE,
-                status_code=502,
-                message="LLM provider endpoint is unreachable",
-            ) from exc
+        if last_error is not None:
+            raise last_error
+        raise AppError(
+            code=ErrorCode.PROVIDER_UNREACHABLE,
+            status_code=502,
+            message="LLM provider endpoint is unreachable",
+        )
 
     async def complete_chat(
         self,
@@ -376,12 +350,14 @@ class OpenAICompatEmbeddingProvider(EmbeddingProvider):
         base_url: str,
         model: str,
         api_key: str | None,
+        network_policy: NetworkPolicy | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._provider = provider
         self._base_url = base_url
         self._model = model
         self._api_key = api_key
+        self._network_policy = network_policy or NetworkPolicy(mode="direct")
         self._transport = transport
 
     @property
@@ -404,6 +380,7 @@ class OpenAICompatEmbeddingProvider(EmbeddingProvider):
             model=self._model,
             api_key=self._api_key,
             timeout_ms=timeout_ms,
+            network_policy=self._network_policy,
             transport=self._transport,
         )
 
@@ -440,9 +417,6 @@ class OpenAICompatEmbeddingProvider(EmbeddingProvider):
                 is_mock=False,
             )
 
-        parsed_url = urlparse(normalized_url)
-        is_loopback = (parsed_url.hostname or "").lower() in {"127.0.0.1", "localhost"}
-
         endpoint_url = f"{normalized_url}/embeddings"
         timeout_sec = max(1.0, timeout_ms / 1000.0)
         headers = _build_auth_headers(cleaned_key, "Embedding", json_content=True)
@@ -450,71 +424,87 @@ class OpenAICompatEmbeddingProvider(EmbeddingProvider):
 
         all_vectors: list[list[float]] = []
         dim: int | None = None
+        attempts = self._network_policy.iter_attempts(endpoint_url)
+        last_error: AppError | None = None
 
-        async with _create_async_client(
-            timeout_sec=timeout_sec,
-            transport=self._transport,
-            trust_env=not is_loopback,
-        ) as client:
-            for offset in range(0, len(texts), batch_size):
-                batch = texts[offset : offset + batch_size]
-                try:
-                    response = await client.post(
-                        endpoint_url,
-                        headers=headers,
-                        json={"model": cleaned_model, "input": batch},
-                    )
-                except httpx.TimeoutException as exc:
-                    raise AppError(
-                        code=ErrorCode.PROVIDER_TIMEOUT,
-                        status_code=504,
-                        message=f"Embedding request timed out after {timeout_ms}ms",
-                    ) from exc
-                except httpx.HTTPError as exc:
-                    raise AppError(
-                        code=ErrorCode.PROVIDER_UNREACHABLE,
-                        status_code=502,
-                        message="Embedding provider endpoint is unreachable",
-                    ) from exc
+        for attempt in attempts:
+            all_vectors = []
+            dim = None
+            try:
+                async with self._network_policy.async_client(
+                    attempt,
+                    timeout_sec=timeout_sec,
+                    transport=self._transport,
+                ) as client:
+                    for offset in range(0, len(texts), batch_size):
+                        batch = texts[offset : offset + batch_size]
+                        response = await client.post(
+                            endpoint_url,
+                            headers=headers,
+                            json={"model": cleaned_model, "input": batch},
+                        )
 
-                if response.status_code in (401, 403):
-                    raise AppError(
-                        code=ErrorCode.PROVIDER_AUTH_FAILED,
-                        status_code=502,
-                        message=f"Embedding provider rejected credentials (HTTP {response.status_code})",
-                    )
-                if not (200 <= response.status_code < 300):
-                    raise AppError(
-                        code=ErrorCode.PROVIDER_UNREACHABLE,
-                        status_code=502,
-                        message=f"Embedding provider returned unexpected status HTTP {response.status_code}",
-                    )
+                        if not (200 <= response.status_code < 300):
+                            raise self._network_policy.map_http_status(
+                                response.status_code,
+                                target_label="Embedding",
+                                attempt=attempt,
+                            )
 
-                try:
-                    payload = response.json()
-                    raw_data = payload.get("data")
-                    if not isinstance(raw_data, list) or len(raw_data) != len(batch):
-                        raise ValueError("Mismatched embedding batch length")
-                    ordered = sorted(
-                        enumerate(raw_data),
-                        key=lambda pair: int(pair[1].get("index", pair[0])),
-                    )
-                    for _pos, item in ordered:
-                        raw_vec = item.get("embedding")
-                        if not isinstance(raw_vec, list) or not raw_vec:
-                            raise ValueError("Invalid embedding vector payload")
-                        vec = [float(x) for x in raw_vec]
-                        if dim is None:
-                            dim = len(vec)
-                        elif len(vec) != dim:
-                            raise ValueError("Inconsistent embedding vector dimensions")
-                        all_vectors.append(vec)
-                except (ValueError, TypeError, AttributeError) as exc:
-                    raise AppError(
-                        code=ErrorCode.PROVIDER_UNREACHABLE,
-                        status_code=502,
-                        message="Embedding provider returned malformed embedding payload",
-                    ) from exc
+                        try:
+                            payload = response.json()
+                            raw_data = payload.get("data")
+                            if not isinstance(raw_data, list) or len(raw_data) != len(batch):
+                                raise ValueError("Mismatched embedding batch length")
+                            ordered = sorted(
+                                enumerate(raw_data),
+                                key=lambda pair: int(pair[1].get("index", pair[0])),
+                            )
+                            for _pos, item in ordered:
+                                raw_vec = item.get("embedding")
+                                if not isinstance(raw_vec, list) or not raw_vec:
+                                    raise ValueError("Invalid embedding vector payload")
+                                vec = [float(x) for x in raw_vec]
+                                if dim is None:
+                                    dim = len(vec)
+                                elif len(vec) != dim:
+                                    raise ValueError("Inconsistent embedding vector dimensions")
+                                all_vectors.append(vec)
+                        except (ValueError, TypeError, AttributeError) as exc:
+                            raise AppError(
+                                code=ErrorCode.PROVIDER_UNREACHABLE,
+                                status_code=502,
+                                message="Embedding provider returned malformed embedding payload",
+                            ) from exc
+                break
+            except AppError as exc:
+                if (
+                    not all_vectors
+                    and self._network_policy.should_retry(attempt, attempts, exc)
+                ):
+                    last_error = exc
+                    continue
+                raise
+            except httpx.HTTPError as exc:
+                error = self._network_policy.map_http_exception(
+                    exc,
+                    target_label="Embedding",
+                    attempt=attempt,
+                    timeout_ms=timeout_ms,
+                )
+                self._network_policy.log_network_failure(error, target_label="Embedding")
+                last_error = error
+                if not all_vectors and self._network_policy.should_retry(attempt, attempts, error):
+                    continue
+                raise error from exc
+        else:
+            if last_error is not None:
+                raise last_error
+            raise AppError(
+                code=ErrorCode.PROVIDER_UNREACHABLE,
+                status_code=502,
+                message="Embedding provider endpoint is unreachable",
+            )
 
         return EmbeddingBatchResult(
             vectors=all_vectors,

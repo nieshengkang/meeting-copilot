@@ -7,11 +7,14 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlparse
 
 ALLOWED_HOST = "127.0.0.1"
 VALID_LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
 RuntimeProfileLiteral = Literal["production", "development"]
+SystemProxyStateLiteral = Literal["unavailable", "direct", "proxy"]
 VALID_RUNTIME_PROFILES = frozenset({"production", "development"})
+VALID_SYSTEM_PROXY_STATES = frozenset({"unavailable", "direct", "proxy"})
 _TRUTHY_ENV_VALUES = frozenset({"1", "true", "yes", "on"})
 _FALSY_ENV_VALUES = frozenset({"0", "false", "no", "off"})
 
@@ -46,6 +49,8 @@ class RuntimeConfig:
     log_level: str = "INFO"
     runtime_profile: RuntimeProfileLiteral = "development"
     real_audio_capture_override: bool | None = None
+    system_proxy_state: SystemProxyStateLiteral = "unavailable"
+    system_proxy_url: str | None = None
 
     def __post_init__(self) -> None:
         if self.host != ALLOWED_HOST:
@@ -73,6 +78,23 @@ class RuntimeConfig:
             self.real_audio_capture_override, bool
         ):
             raise ConfigError("real_audio_capture_override must be bool or None")
+        if self.system_proxy_state not in VALID_SYSTEM_PROXY_STATES:
+            raise ConfigError(
+                f"MC_SYSTEM_PROXY_STATE must be one of {sorted(VALID_SYSTEM_PROXY_STATES)}, "
+                f"got {self.system_proxy_state!r}"
+            )
+        if self.system_proxy_state == "proxy":
+            cleaned = (self.system_proxy_url or "").strip()
+            parsed = urlparse(cleaned)
+            if not cleaned or parsed.scheme.lower() not in {"http", "https", "socks5", "socks5h"} or not parsed.hostname:
+                raise ConfigError(
+                    "MC_SYSTEM_PROXY_URL must be a valid proxy URL when "
+                    "MC_SYSTEM_PROXY_STATE='proxy'"
+                )
+            if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
+                raise ConfigError("MC_SYSTEM_PROXY_URL must not contain credentials")
+        elif self.system_proxy_url:
+            raise ConfigError("MC_SYSTEM_PROXY_URL is only valid when MC_SYSTEM_PROXY_STATE='proxy'")
 
     @property
     def is_production(self) -> bool:
@@ -83,7 +105,9 @@ class RuntimeConfig:
             f"RuntimeConfig(host={self.host!r}, port={self.port!r}, "
             f"auth_token='***', data_dir={self.data_dir!r}, log_level={self.log_level!r}, "
             f"runtime_profile={self.runtime_profile!r}, "
-            f"real_audio_capture_override={self.real_audio_capture_override!r})"
+            f"real_audio_capture_override={self.real_audio_capture_override!r}, "
+            f"system_proxy_state={self.system_proxy_state!r}, "
+            f"system_proxy_url={self.system_proxy_url!r})"
         )
 
     @property
@@ -139,6 +163,21 @@ class RuntimeConfig:
             "MC_REAL_AUDIO_CAPTURE",
         )
 
+        raw_system_proxy_state = env.get("MC_SYSTEM_PROXY_STATE", "unavailable").strip().lower()
+        if raw_system_proxy_state not in VALID_SYSTEM_PROXY_STATES:
+            raise ConfigError(
+                f"MC_SYSTEM_PROXY_STATE must be one of {sorted(VALID_SYSTEM_PROXY_STATES)}, "
+                f"got {raw_system_proxy_state!r}"
+            )
+        system_proxy_state: SystemProxyStateLiteral = (
+            "proxy"
+            if raw_system_proxy_state == "proxy"
+            else "direct"
+            if raw_system_proxy_state == "direct"
+            else "unavailable"
+        )
+        raw_system_proxy_url = env.get("MC_SYSTEM_PROXY_URL", "").strip() or None
+
         return cls(
             host=raw_host,
             port=port,
@@ -147,4 +186,6 @@ class RuntimeConfig:
             log_level=log_level,
             runtime_profile=runtime_profile,
             real_audio_capture_override=real_audio_override,
+            system_proxy_state=system_proxy_state,
+            system_proxy_url=raw_system_proxy_url,
         )

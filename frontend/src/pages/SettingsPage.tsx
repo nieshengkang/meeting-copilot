@@ -5,6 +5,7 @@ import {
   Cpu,
   Download,
   FlaskConical,
+  Globe2,
   KeyRound,
   Keyboard,
   Loader2,
@@ -31,6 +32,7 @@ import {
 import { toast } from 'sonner';
 import { MockModeBadge } from '../components/MockModeBadge';
 import { GlobalShortcutsCard } from '../components/settings/GlobalShortcutsCard';
+import { NetworkSettingsPanel } from '../components/settings/NetworkSettingsPanel';
 import {
   ExportSettingsModal,
   ImportSettingsModal,
@@ -66,6 +68,7 @@ import {
 
 export type SettingsCategoryId =
   | 'providers'
+  | 'network'
   | 'audio'
   | 'explain'
   | 'appearance'
@@ -82,6 +85,12 @@ const SETTINGS_CATEGORIES: ReadonlyArray<{
     label: '模型与服务商',
     description: '一站式配置语音识别、实时解释与知识库向量化服务',
     icon: Cpu,
+  },
+  {
+    id: 'network',
+    label: '网络',
+    description: '配置本机直连/系统代理/自定义代理与网络诊断',
+    icon: Globe2,
   },
   {
     id: 'audio',
@@ -1077,11 +1086,11 @@ export function SettingsPage() {
           );
         } else {
           toast.success(
-            `已导入系统设置并同步 ${applied.secretCount} 项加密密钥（已保留本机音频设备）`,
+            `已导入系统设置并同步 ${applied.secretCount} 项加密密钥（已保留本机音频与网络配置）`,
           );
         }
       } else {
-        toast.success('已导入系统设置（已保留本机音频设备与现有密钥）');
+        toast.success('已导入系统设置（已保留本机音频/网络配置与现有密钥）');
       }
     } catch (err) {
       setPendingImport(null);
@@ -1258,7 +1267,8 @@ export function SettingsPage() {
         <div className="flex-1 overflow-y-auto px-6 py-5">
           <div data-testid="settings-content-container" className="w-full space-y-5 pb-8">
 
-        {!bridgeAvailable && activeCategory === 'providers' ? (
+        {!bridgeAvailable &&
+        (activeCategory === 'providers' || activeCategory === 'network') ? (
           <div className="flex items-start gap-2.5 rounded-xl border border-status-warning/30 bg-status-warning/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-200">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-status-warning" />
             <span>
@@ -2231,6 +2241,8 @@ export function SettingsPage() {
             )}
           </div>
         ) : null}
+
+        {activeCategory === 'network' ? <NetworkSettingsPanel /> : null}
 
         {/* ================================================================ */}
         {/* TAB 2: 音频与采集                                                 */}

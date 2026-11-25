@@ -10,6 +10,7 @@ import {
 } from '../src/stores/settingsStore';
 import type { CopilotBridgeApi } from '../src/types/bridge';
 import { DEFAULT_APP_SETTINGS, LLM_PROFILE_PRESETS } from '../src/types/contract';
+import { toPortableAppSettings } from '../src/components/settings/SettingsTransferModals';
 
 describe('settingsStore & Mock Mode indicator', () => {
   beforeEach(() => {
@@ -233,5 +234,74 @@ describe('settingsStore & Mock Mode indicator', () => {
     expect(getSettingsSpy).toHaveBeenCalledTimes(1);
     expect(useSettingsStore.getState().dirty).toBe(false);
     expect(useSettingsStore.getState().settings.explain.pause_seconds).toBe(2.0);
+  });
+
+  it('imports model settings while preserving target machine audio IDs and network policy', async () => {
+    const targetSettings = {
+      ...DEFAULT_APP_SETTINGS,
+      audio: {
+        output_device_id: 'target-loopback-42',
+        input_device_id: 'target-mic-43',
+        mic_enabled: true,
+      },
+      network: {
+        mode: 'custom' as const,
+        proxy_url: 'http://proxy.target.local:7890',
+        proxy_username: 'target-user',
+        no_proxy: 'localhost,127.0.0.1,.target.internal',
+        has_proxy_password: true,
+      },
+    };
+    useSettingsStore.setState({
+      settings: targetSettings,
+      hasLoadedSettings: true,
+      dirty: false,
+    });
+
+    const updateSettings = vi.fn(async (payload: typeof targetSettings) => payload);
+    const apiClient = {
+      updateSettings,
+      getSettings: vi.fn(),
+    } as unknown as LocalCoreApiClient;
+
+    const imported = {
+      audio: { mic_enabled: false },
+      asr: {
+        provider: 'dashscope',
+        app_id: '',
+        engine: 'paraformer-realtime-v2',
+        hotwords_enabled: true,
+      },
+      llm: {
+        primary_profile_id: 'imported-qwen',
+        fallback_profile_id: null,
+        profiles: [
+          {
+            id: 'imported-qwen',
+            name: 'Imported Qwen',
+            provider: 'qwen',
+            base_url: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+            model: 'qwen-plus',
+          },
+        ],
+      },
+      embedding: {
+        provider: 'qwen',
+        base_url: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+        model: 'text-embedding-v4',
+      },
+      explain: { ...DEFAULT_APP_SETTINGS.explain },
+    };
+
+    await useSettingsStore.getState().applyImportedSettings(apiClient, imported, null);
+    expect(updateSettings).toHaveBeenCalledTimes(1);
+    const payload = updateSettings.mock.calls[0][0];
+    expect(payload.audio.output_device_id).toBe('target-loopback-42');
+    expect(payload.audio.input_device_id).toBe('target-mic-43');
+    expect(payload.audio.mic_enabled).toBe(false);
+    expect(payload.network).toEqual(targetSettings.network);
+    expect(payload.llm.primary_profile_id).toBe('imported-qwen');
+
+    expect(toPortableAppSettings(targetSettings)).not.toHaveProperty('network');
   });
 });

@@ -24,6 +24,8 @@ import {
   type LlmProfilePreset,
   type MeetingSourceMode,
   type MeetingState,
+  type NetworkDiagnoseResponse,
+  type NetworkSettings,
 } from '../types/contract';
 
 export function connectivityKey(target: 'asr' | 'llm' | 'embedding', profileId?: string): string {
@@ -297,6 +299,7 @@ function cloneDefaultSettings(): AppSettings {
     },
     embedding: { ...DEFAULT_APP_SETTINGS.embedding },
     explain: { ...DEFAULT_APP_SETTINGS.explain },
+    network: { ...DEFAULT_APP_SETTINGS.network },
   };
 }
 
@@ -315,6 +318,9 @@ export interface SettingsStoreState {
   connectivityResults: Record<string, ConnectivityTestResponse | undefined>;
   connectivityErrors: Record<string, string | undefined>;
   testingMap: Record<string, boolean>;
+  networkDiagnostics: NetworkDiagnoseResponse | null;
+  networkDiagnosticsLoading: boolean;
+  networkDiagnosticsError: string | null;
 
   reset: () => void;
   loadSettings: (
@@ -347,11 +353,16 @@ export interface SettingsStoreState {
     apiClient: LocalCoreApiClient,
     request: ConnectivityTestRequest,
   ) => Promise<ConnectivityTestResponse>;
+  runNetworkDiagnostics: (
+    apiClient: LocalCoreApiClient,
+    timeoutMs?: number,
+  ) => Promise<NetworkDiagnoseResponse>;
 
   updateAudio: (patch: Partial<AudioSettings>) => void;
   updateAsr: (patch: Partial<AsrSettings>) => void;
   updateEmbedding: (patch: Partial<EmbeddingSettings>) => void;
   updateExplain: (patch: Partial<ExplainSettings>) => void;
+  updateNetwork: (patch: Partial<NetworkSettings>) => void;
 
   addLlmProfileFromPreset: (templateKey: LlmProfilePreset['templateKey']) => LlmProfile;
   updateLlmProfile: (id: string, patch: Partial<Omit<LlmProfile, 'id' | 'has_api_key'>>) => void;
@@ -362,7 +373,12 @@ export interface SettingsStoreState {
 
 function formatError(err: unknown): string {
   if (err instanceof ApiClientError) {
-    return `[${err.code}] ${err.message}`;
+    const network =
+      err.details && typeof err.details.network === 'object' && err.details.network !== null
+        ? (err.details.network as Record<string, unknown>)
+        : null;
+    const advice = typeof network?.advice === 'string' ? network.advice.trim() : '';
+    return `[${err.code}] ${err.message}${advice ? ` · ${advice}` : ''}`;
   }
   return err instanceof Error ? err.message : String(err);
 }
@@ -384,6 +400,9 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
   connectivityResults: {},
   connectivityErrors: {},
   testingMap: {},
+  networkDiagnostics: null,
+  networkDiagnosticsLoading: false,
+  networkDiagnosticsError: null,
 
   reset: () => {
     settingsMutationSeq += 1;
@@ -402,6 +421,9 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
       connectivityResults: {},
       connectivityErrors: {},
       testingMap: {},
+      networkDiagnostics: null,
+      networkDiagnosticsLoading: false,
+      networkDiagnosticsError: null,
     });
   },
 
@@ -512,9 +534,10 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
     const reqSeq = ++settingsMutationSeq;
     set({ saving: true, error: null, saveNotice: null });
     try {
-      const authoritativeAudio = get().hasLoadedSettings
-        ? get().settings.audio
-        : (await apiClient.getSettings()).audio;
+      const authoritative = get().hasLoadedSettings
+        ? get().settings
+        : await apiClient.getSettings();
+      const authoritativeAudio = authoritative.audio;
 
       const mergedPayload: AppSettings = {
         audio: {
@@ -544,6 +567,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
           has_api_key: false,
         },
         explain: { ...imported.explain },
+        network: { ...authoritative.network },
       };
 
       const [updated, secretStatus] = await Promise.all([
@@ -604,6 +628,10 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
                 : Boolean(patch.llm_keys?.[p.id]) || p.has_api_key,
             })),
           },
+          network: {
+            ...state.settings.network,
+            has_proxy_password: Boolean(result.proxy_configured),
+          },
         },
         saveNotice: result.synced
           ? hasUnsavedSettings
@@ -661,6 +689,10 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
                   : p.has_api_key,
             })),
           },
+          network: {
+            ...state.settings.network,
+            has_proxy_password: Boolean(result.proxy_configured),
+          },
         },
         saveNotice: hasUnsavedSettings
           ? '已清除对应加密密钥并同步状态（您仍有未保存的非敏感设置，请记得点击“保存设置”）'
@@ -710,6 +742,29 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
     }
   },
 
+  runNetworkDiagnostics: async (apiClient, timeoutMs = 5000) => {
+    set({
+      networkDiagnosticsLoading: true,
+      networkDiagnosticsError: null,
+      networkDiagnostics: null,
+    });
+    try {
+      const result = await apiClient.diagnoseNetwork({ timeout_ms: timeoutMs });
+      set({
+        networkDiagnosticsLoading: false,
+        networkDiagnostics: result,
+        networkDiagnosticsError: null,
+      });
+      return result;
+    } catch (err) {
+      set({
+        networkDiagnosticsLoading: false,
+        networkDiagnosticsError: formatError(err),
+      });
+      throw err;
+    }
+  },
+
   updateAudio: (patch) =>
     set((state) => ({
       dirty: true,
@@ -747,6 +802,16 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
       settings: {
         ...state.settings,
         explain: { ...state.settings.explain, ...patch },
+      },
+    })),
+
+  updateNetwork: (patch) =>
+    set((state) => ({
+      dirty: true,
+      saveNotice: null,
+      settings: {
+        ...state.settings,
+        network: { ...state.settings.network, ...patch },
       },
     })),
 

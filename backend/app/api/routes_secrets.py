@@ -35,13 +35,17 @@ async def sync_runtime_secrets(
         llm_keys=payload.llm_keys,
         update_embedding_key="embedding_api_key" in fields_set,
         embedding_api_key=payload.embedding_api_key,
+        update_proxy_password="proxy_password" in fields_set,
+        proxy_password=payload.proxy_password,
     )
 
     logger.info(
-        "Runtime secrets synced to memory (asr_configured=%s, llm_key_count=%d, embedding_configured=%s)",
+        "Runtime secrets synced to memory (asr_configured=%s, llm_key_count=%d, "
+        "embedding_configured=%s, proxy_configured=%s)",
         summary.asr_configured,
         summary.llm_key_count,
         summary.embedding_configured,
+        summary.proxy_configured,
     )
 
     return RuntimeSecretsResponse(
@@ -49,4 +53,5 @@ async def sync_runtime_secrets(
         asr_configured=summary.asr_configured,
         llm_key_count=summary.llm_key_count,
         embedding_configured=summary.embedding_configured,
+        proxy_configured=summary.proxy_configured,
     )

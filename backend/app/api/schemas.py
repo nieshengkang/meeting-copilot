@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from enum import Enum
 from typing import Any, Literal
+from urllib.parse import urlparse
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class _IgnoreExtraModel(BaseModel):
@@ -92,12 +93,42 @@ class ExplainSettings(_IgnoreExtraModel):
     max_seconds: int = Field(default=45, ge=5, le=300)
 
 
+class NetworkSettingsInput(_IgnoreExtraModel):
+    mode: Literal["auto", "direct", "system", "custom"] = "auto"
+    proxy_url: str = Field(default="", max_length=512)
+    proxy_username: str = Field(default="", max_length=256)
+    no_proxy: str = Field(default="localhost,127.0.0.1", max_length=2048)
+
+    @field_validator("proxy_url")
+    @classmethod
+    def _validate_proxy_url(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            return ""
+        parsed = urlparse(cleaned)
+        try:
+            hostname = parsed.hostname
+            _port = parsed.port
+        except ValueError as exc:
+            raise ValueError("proxy_url has an invalid host or port") from exc
+        if parsed.scheme.lower() not in {"http", "https", "socks5", "socks5h"} or not hostname:
+            raise ValueError("proxy_url must be a valid http(s) or socks5 URL")
+        if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
+            raise ValueError("proxy_url must not embed username or password")
+        return cleaned
+
+
+class NetworkSettingsResponse(NetworkSettingsInput):
+    has_proxy_password: bool = False
+
+
 class SettingsUpdateRequest(_IgnoreExtraModel):
     audio: AudioSettings
     asr: ASRSettingsInput
     llm: LLMSettingsInput
     embedding: EmbeddingSettingsInput
     explain: ExplainSettings
+    network: NetworkSettingsInput | None = None
 
 
 class SettingsResponse(BaseModel):
@@ -106,6 +137,7 @@ class SettingsResponse(BaseModel):
     llm: LLMSettingsResponse
     embedding: EmbeddingSettingsResponse
     explain: ExplainSettings
+    network: NetworkSettingsResponse
 
 
 class ASRSecretsInput(_IgnoreExtraModel):
@@ -117,6 +149,7 @@ class RuntimeSecretsRequest(_IgnoreExtraModel):
     asr: ASRSecretsInput | None = None
     llm_keys: dict[str, str] | None = None
     embedding_api_key: str | None = None
+    proxy_password: str | None = None
 
 
 class RuntimeSecretsResponse(BaseModel):
@@ -124,6 +157,7 @@ class RuntimeSecretsResponse(BaseModel):
     asr_configured: bool
     llm_key_count: int = Field(ge=0)
     embedding_configured: bool
+    proxy_configured: bool
 
 
 class ConnectivityTestRequest(_IgnoreExtraModel):
@@ -139,6 +173,36 @@ class ConnectivityTestResponse(BaseModel):
     latency_ms: int = Field(ge=0)
     message: str
     is_mock: bool
+
+
+class NetworkDiagnoseRequest(_IgnoreExtraModel):
+    timeout_ms: int = Field(default=5000, ge=500, le=30000)
+
+
+class NetworkProxyInfoResponse(BaseModel):
+    configured: bool
+    source: str
+    url: str
+    has_credentials: bool = False
+
+
+class NetworkCheckResponse(BaseModel):
+    id: str
+    service: Literal["llm", "embedding", "asr", "proxy"]
+    stage: Literal["config", "dns", "tcp", "https", "websocket"]
+    status: Literal["ok", "failed", "skipped"]
+    latency_ms: int = Field(ge=0)
+    code: str | None = None
+    message: str
+    advice: str = ""
+    via: Literal["direct", "proxy", "none"] = "direct"
+
+
+class NetworkDiagnoseResponse(BaseModel):
+    mode: Literal["auto", "direct", "system", "custom"]
+    proxy: NetworkProxyInfoResponse
+    ok: bool
+    checks: list[NetworkCheckResponse]
 
 
 class WSEventType(str, Enum):

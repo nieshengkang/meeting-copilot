@@ -11,6 +11,7 @@ import type {
   RuntimeSecretsPayload,
   RuntimeSecretsSyncResponse,
   ServerReadyHandshake,
+  SystemProxyInfo,
 } from './types';
 
 export type SpawnLike = (
@@ -36,6 +37,7 @@ export interface BackendManagerOptions {
   shutdownTimeoutMs?: number;
   spawnFn?: SpawnLike;
   fetchFn?: FetchLike;
+  resolveSystemProxy?: () => Promise<SystemProxyInfo>;
 }
 
 export interface ResolvedBackendLaunch {
@@ -93,6 +95,28 @@ export function resolveBackendLaunchConfig(
 }
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost']);
+export const AMBIENT_PROXY_ENV_KEYS = [
+  'HTTP_PROXY',
+  'HTTPS_PROXY',
+  'ALL_PROXY',
+  'NO_PROXY',
+  'http_proxy',
+  'https_proxy',
+  'all_proxy',
+  'no_proxy',
+  'MC_SYSTEM_PROXY_STATE',
+  'MC_SYSTEM_PROXY_URL',
+] as const;
+
+function emptySystemProxyInfo(): SystemProxyInfo {
+  return {
+    state: 'unavailable',
+    proxyUrl: null,
+    raw: '',
+    source: 'none',
+    message: '未启用 Electron 系统代理解析',
+  };
+}
 
 /**
  * Generates a high-entropy random token (>= 32 bytes / 256 bits).
@@ -218,7 +242,7 @@ function sanitizeLogSnippet(text: string, authToken: string): string {
     sanitized = sanitized.split(authToken).join('***');
   }
   return sanitized.replace(
-    /((?:api[_-]?key|secret[_-]?key|secret[_-]?id|token|authorization)\s*[:=]\s*["']?)([^\s"',}]+)/gi,
+    /((?:api[_-]?key|secret[_-]?key|secret[_-]?id|proxy[_-]?password|password|token|authorization)\s*[:=]\s*["']?)([^\s"',}]+)/gi,
     '$1***',
   );
 }
@@ -487,7 +511,10 @@ export class BackendManager {
     fs.mkdirSync(this.options.dataDir, { recursive: true });
 
     const launch = resolveBackendLaunchConfig(this.options, process.env, __dirname);
-    const mergedNoProxy = mergeNoProxyEnv(process.env.NO_PROXY, process.env.no_proxy);
+    const systemProxy = this.options.resolveSystemProxy
+      ? await this.options.resolveSystemProxy().catch(() => emptySystemProxyInfo())
+      : emptySystemProxyInfo();
+    const mergedNoProxy = mergeNoProxyEnv(undefined, undefined);
 
     const env: NodeJS.ProcessEnv = {
       ...process.env,
@@ -503,6 +530,15 @@ export class BackendManager {
       PYTHONUTF8: '1',
       PYTHONIOENCODING: 'utf-8',
     };
+    for (const key of AMBIENT_PROXY_ENV_KEYS) {
+      delete env[key];
+    }
+    env.NO_PROXY = mergedNoProxy;
+    env.no_proxy = mergedNoProxy;
+    env.MC_SYSTEM_PROXY_STATE = systemProxy.state;
+    if (systemProxy.state === 'proxy' && systemProxy.proxyUrl) {
+      env.MC_SYSTEM_PROXY_URL = systemProxy.proxyUrl;
+    }
 
     const proc = this.spawnFn(launch.command, launch.args, {
       cwd: launch.cwd,
