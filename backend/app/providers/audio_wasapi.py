@@ -145,6 +145,7 @@ class DeviceCaptureWorker:
                     if self._stop_event.is_set():
                         break
                     if not raw:
+                        self._stop_event.wait(0.01)
                         continue
                     if self._pause_event.is_set():
                         continue
