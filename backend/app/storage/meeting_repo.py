@@ -157,6 +157,41 @@ class MeetingRepository:
             ).fetchone()
             return _row_to_meeting(row) if row is not None else None
 
+    def finalize_orphaned_meetings(self, *, ended_at: str | None = None) -> int:
+        """Mark meetings left active/paused by a previous process as ended.
+
+        When an orphaned meeting still has `duration_s <= 0`, backfill its duration
+        from the latest persisted utterance `end_ms` so history display remains accurate.
+        """
+        timestamp = ended_at or utc_now_iso()
+        with self._db.connection() as conn:
+            cur = conn.execute(
+                """
+                UPDATE meetings
+                SET
+                    status = 'ended',
+                    ended_at = COALESCE(ended_at, ?),
+                    duration_s = CASE
+                        WHEN duration_s > 0 THEN duration_s
+                        ELSE COALESCE(
+                            (
+                                SELECT CASE
+                                    WHEN MAX(end_ms) IS NULL OR MAX(end_ms) <= 0 THEN 0
+                                    WHEN MAX(end_ms) < 1000 THEN 1
+                                    ELSE CAST(ROUND(MAX(end_ms) / 1000.0) AS INTEGER)
+                                END
+                                FROM utterances
+                                WHERE utterances.meeting_id = meetings.id
+                            ),
+                            0
+                        )
+                    END
+                WHERE status IN ('active', 'paused')
+                """,
+                (timestamp,),
+            )
+            return int(cur.rowcount)
+
     def update_meeting_status(
         self,
         meeting_id: str,
