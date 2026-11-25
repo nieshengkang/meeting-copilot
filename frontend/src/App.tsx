@@ -115,11 +115,11 @@ export function App() {
         })
         .catch(() => {
           if (!cancelled) {
-            setAppVersion('1.2.1');
+            setAppVersion('1.3.0');
           }
         });
     } else {
-      setAppVersion('1.2.1');
+      setAppVersion('1.3.0');
     }
     return () => {
       cancelled = true;
