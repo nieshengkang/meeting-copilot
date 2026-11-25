@@ -212,6 +212,12 @@ export function ExportSettingsModal({
                 <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
                 <span>自动剔除本机硬件音频设备 ID，跨电脑导入不破坏录音设备</span>
               </li>
+              <li className="flex items-center gap-1.5">
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
+                <span>
+                  网络模式、代理地址、NO_PROXY 与代理密码属于本机配置，不会写入导出 JSON
+                </span>
+              </li>
             </ul>
           </div>
 
@@ -495,7 +501,7 @@ export function ImportSettingsModal({
             <div className="flex items-start gap-2 rounded-lg border border-brand/20 bg-brand-soft/50 px-3 py-2 text-[11px] text-ink-secondary">
               <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
               <span>
-                导入将保留本机当前的扬声器与麦克风设备配置；
+                导入将保留本机当前的扬声器、麦克风与网络/代理配置；
                 {pending.preview.includesSecrets
                   ? '解密后的 API 密钥将重新通过本机系统加密落盘。'
                   : '不含密钥的配置不会清除本机已保存的 API 密钥。'}

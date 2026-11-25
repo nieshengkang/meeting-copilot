@@ -32,6 +32,7 @@ def test_health_is_unauthenticated(client: TestClient) -> None:
         ("PUT", "/api/v1/settings", {}),
         ("PUT", "/api/v1/runtime/secrets", {}),
         ("POST", "/api/v1/connectivity/test", {"target": "llm"}),
+        ("POST", "/api/v1/network/diagnose", {"timeout_ms": 500}),
     ],
 )
 @pytest.mark.parametrize("bad_headers", [{}, {"X-MC-Token": ""}, {"X-MC-Token": "wrong-token"}])

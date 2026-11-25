@@ -10,6 +10,7 @@ import {
   Notification,
   safeStorage,
   screen,
+  session,
   Tray,
 } from 'electron';
 import * as crypto from 'node:crypto';
@@ -17,6 +18,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { BackendManager } from './backendManager';
 import { createElectronCryptoProvider, SecretStore, type SecretBundle } from './secretStore';
+import { mergeImportedSettingsPreservingMachineConfig } from './settingsImportMerge';
+import { resolveSystemProxy } from './systemProxy';
 import {
   buildDefaultExportFilename,
   countSecretsInBundle,
@@ -483,6 +486,7 @@ async function syncStoredSecretsToBackend(): Promise<SecretSyncResult> {
       asr_configured: false,
       llm_key_count: 0,
       embedding_configured: false,
+      proxy_configured: false,
       syncError: 'SecretStore not initialized',
     };
   }
@@ -499,6 +503,7 @@ async function syncStoredSecretsToBackend(): Promise<SecretSyncResult> {
       asr_configured: status.asrConfigured,
       llm_key_count: status.llmKeyProfileIds.length,
       embedding_configured: status.embeddingConfigured,
+      proxy_configured: status.proxyPasswordConfigured,
       syncError,
     };
   }
@@ -515,6 +520,7 @@ async function syncStoredSecretsToBackend(): Promise<SecretSyncResult> {
       asr_configured: res.asr_configured,
       llm_key_count: res.llm_key_count,
       embedding_configured: res.embedding_configured,
+      proxy_configured: res.proxy_configured,
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -526,6 +532,7 @@ async function syncStoredSecretsToBackend(): Promise<SecretSyncResult> {
       asr_configured: status.asrConfigured,
       llm_key_count: status.llmKeyProfileIds.length,
       embedding_configured: status.embeddingConfigured,
+      proxy_configured: status.proxyPasswordConfigured,
       syncError: message,
     };
   }
@@ -549,6 +556,10 @@ function registerIpcHandlers(): void {
     }
     return secretStore.getStatus();
   });
+
+  ipcMain.handle(IPC_CHANNELS.GET_SYSTEM_PROXY_INFO, async () =>
+    resolveSystemProxy(session.defaultSession),
+  );
 
   ipcMain.handle(
     IPC_CHANNELS.SAVE_SECRETS,
@@ -738,40 +749,12 @@ function registerIpcHandlers(): void {
           secretCount = countSecretsInBundle(decryptedBundle);
         }
 
-        // Read authoritative local hardware audio device IDs directly from SQLite backend
+        // Read authoritative local hardware audio IDs and network policy from the backend
         const currentBackendSettings = await backendManager.getSettings();
-        const currentAudioRaw =
-          currentBackendSettings &&
-          typeof currentBackendSettings.audio === 'object' &&
-          currentBackendSettings.audio !== null
-            ? (currentBackendSettings.audio as Record<string, unknown>)
-            : {};
-        const preservedOutputId =
-          typeof currentAudioRaw.output_device_id === 'string' &&
-          currentAudioRaw.output_device_id.trim().length > 0
-            ? currentAudioRaw.output_device_id.trim()
-            : 'default';
-        const preservedInputId =
-          typeof currentAudioRaw.input_device_id === 'string' &&
-          currentAudioRaw.input_device_id.trim().length > 0
-            ? currentAudioRaw.input_device_id.trim()
-            : 'default';
-
-        const mergedPayload: Record<string, unknown> = {
-          audio: {
-            output_device_id: preservedOutputId,
-            input_device_id: preservedInputId,
-            mic_enabled: document.settings.audio.mic_enabled,
-          },
-          asr: { ...document.settings.asr },
-          llm: {
-            primary_profile_id: document.settings.llm.primary_profile_id,
-            fallback_profile_id: document.settings.llm.fallback_profile_id,
-            profiles: document.settings.llm.profiles.map((p) => ({ ...p })),
-          },
-          embedding: { ...document.settings.embedding },
-          explain: { ...document.settings.explain },
-        };
+        const mergedPayload = mergeImportedSettingsPreservingMachineConfig(
+          document.settings,
+          currentBackendSettings,
+        );
 
         let previousSecrets: SecretBundle | null = null;
         let secretsOverwritten = false;
@@ -781,7 +764,12 @@ function registerIpcHandlers(): void {
         try {
           if (decryptedBundle && secretStore) {
             previousSecrets = secretStore.load();
-            secretStore.save(decryptedBundle);
+            secretStore.save({
+              ...decryptedBundle,
+              ...(previousSecrets.proxy_password
+                ? { proxy_password: previousSecrets.proxy_password }
+                : {}),
+            });
             secretsOverwritten = true;
             secretSyncResult = await syncStoredSecretsToBackend();
             if (!secretSyncResult.synced) {
@@ -1449,6 +1437,7 @@ async function bootstrap(): Promise<void> {
     backendCwd: process.env.MC_BACKEND_CWD,
     logLevel: process.env.MC_LOG_LEVEL ?? 'INFO',
     runtimeProfile: currentRuntimeProfile,
+    resolveSystemProxy: () => resolveSystemProxy(session.defaultSession),
   });
 
   backendManager.onChange(() => {

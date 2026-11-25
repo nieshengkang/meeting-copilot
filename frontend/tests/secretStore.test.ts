@@ -56,11 +56,13 @@ describe('SecretStore (safeStorage / DPAPI abstraction)', () => {
     const secretKey = 'TENCENT-SECRET-KEY-XYZ-7766';
     const deepseekKey = 'sk-deepseek-live-secret-abcdef123456';
     const embedKey = 'sk-embedding-secret-999999';
+    const proxyPass = 'proxy-dpapi-only-secret-445566';
 
     store.updateSecrets({
       asr: { secret_id: secretId, secret_key: secretKey },
       llm_keys: { 'deepseek-1': deepseekKey },
       embedding_api_key: embedKey,
+      proxy_password: proxyPass,
     });
 
     // Verify raw file on disk contains ZERO plaintext secrets
@@ -70,6 +72,7 @@ describe('SecretStore (safeStorage / DPAPI abstraction)', () => {
     expect(rawDiskText).not.toContain(secretKey);
     expect(rawDiskText).not.toContain(deepseekKey);
     expect(rawDiskText).not.toContain(embedKey);
+    expect(rawDiskText).not.toContain(proxyPass);
 
     const envelope = JSON.parse(rawDiskText) as {
       version: number;
@@ -89,6 +92,7 @@ describe('SecretStore (safeStorage / DPAPI abstraction)', () => {
       asr: { secret_id: secretId, secret_key: secretKey },
       llm_keys: { 'deepseek-1': deepseekKey },
       embedding_api_key: embedKey,
+      proxy_password: proxyPass,
     });
 
     // getStatus never exposes secret values
@@ -98,6 +102,7 @@ describe('SecretStore (safeStorage / DPAPI abstraction)', () => {
       asrConfigured: true,
       llmKeyProfileIds: ['deepseek-1'],
       embeddingConfigured: true,
+      proxyPasswordConfigured: true,
     });
   });
 
@@ -109,16 +114,19 @@ describe('SecretStore (safeStorage / DPAPI abstraction)', () => {
       asr: { secret_id: 'id-1', secret_key: 'key-1' },
       llm_keys: { 'deepseek-1': 'sk-1', 'qwen-1': 'sk-2' },
       embedding_api_key: 'sk-embed',
+      proxy_password: 'proxy-pass-1',
     });
 
     store.clearSecret({ scope: 'llm', profileId: 'deepseek-1' });
     store.clearSecret({ scope: 'embedding' });
+    store.clearSecret({ scope: 'proxy' });
 
     store.clearCache();
     expect(store.toRuntimeSecretsPayload()).toEqual({
       asr: { secret_id: 'id-1', secret_key: 'key-1' },
       llm_keys: { 'qwen-1': 'sk-2' },
       embedding_api_key: null,
+      proxy_password: null,
     });
   });
 

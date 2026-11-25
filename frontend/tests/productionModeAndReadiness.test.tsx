@@ -57,6 +57,7 @@ function buildRealConfiguredSettings(): AppSettings {
       max_chars: 150,
       max_seconds: 45,
     },
+    network: { ...DEFAULT_APP_SETTINGS.network },
   };
 }
 

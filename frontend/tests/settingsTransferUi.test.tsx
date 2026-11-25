@@ -48,6 +48,13 @@ describe('SettingsPage One-Click Import & Export Flow', () => {
         engine: 'paraformer-realtime-v2',
         has_credentials: true,
       },
+      network: {
+        mode: 'system',
+        proxy_url: '',
+        proxy_username: '',
+        no_proxy: 'localhost,127.0.0.1,.target.internal',
+        has_proxy_password: true,
+      },
     };
 
     const putPayloads: AppSettings[] = [];
@@ -291,6 +298,13 @@ describe('SettingsPage One-Click Import & Export Flow', () => {
     });
     expect(putPayloads[0].asr.engine).toBe('fun-asr-realtime');
     expect(putPayloads[0].llm.primary_profile_id).toBe('qwen_custom');
+    expect(putPayloads[0].network).toEqual({
+      mode: 'system',
+      proxy_url: '',
+      proxy_username: '',
+      no_proxy: 'localhost,127.0.0.1,.target.internal',
+      has_proxy_password: true,
+    });
     expect(useThemeStore.getState().theme).toBe('dark');
     expect(useThemeStore.getState().sidebarCollapsed).toBe(true);
   });

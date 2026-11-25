@@ -1,0 +1,163 @@
+{
+  "electron_proxy_raw": "PROXY 127.0.0.1:7897",
+  "electron_proxy": {
+    "state": "proxy",
+    "proxyUrl": "http://127.0.0.1:7897",
+    "raw": "PROXY 127.0.0.1:7897"
+  },
+  "custom_proxy_url": "http://127.0.0.1:7897",
+  "secret_summary": {
+    "has_asr": true,
+    "llm_key_count": 1,
+    "has_embedding": true,
+    "has_proxy_password": false
+  },
+  "python_result": {
+    "system_proxy_state": "proxy",
+    "results": [
+      {
+        "mode": "direct",
+        "targets": {
+          "llm_models": {
+            "ok": true,
+            "latency_ms": 1136,
+            "message": "Connected to LLM provider (qwen)",
+            "is_mock": false
+          },
+          "embedding_models": {
+            "ok": true,
+            "latency_ms": 1180,
+            "message": "Connected to Embedding provider (qwen)",
+            "is_mock": false
+          },
+          "dashscope_asr_ws": {
+            "ok": true,
+            "latency_ms": 1322,
+            "message": "Connected to Alibaba Cloud DashScope ASR (paraformer-realtime-v2)",
+            "is_mock": false
+          }
+        }
+      },
+      {
+        "mode": "auto",
+        "targets": {
+          "llm_models": {
+            "ok": true,
+            "latency_ms": 1277,
+            "message": "Connected to LLM provider (qwen)",
+            "is_mock": false
+          },
+          "embedding_models": {
+            "ok": true,
+            "latency_ms": 1326,
+            "message": "Connected to Embedding provider (qwen)",
+            "is_mock": false
+          },
+          "dashscope_asr_ws": {
+            "ok": true,
+            "latency_ms": 1354,
+            "message": "Connected to Alibaba Cloud DashScope ASR (paraformer-realtime-v2)",
+            "is_mock": false
+          }
+        }
+      },
+      {
+        "mode": "system",
+        "targets": {
+          "llm_models": {
+            "ok": true,
+            "latency_ms": 2238,
+            "message": "Connected to LLM provider (qwen)",
+            "is_mock": false
+          },
+          "embedding_models": {
+            "ok": true,
+            "latency_ms": 2241,
+            "message": "Connected to Embedding provider (qwen)",
+            "is_mock": false
+          },
+          "dashscope_asr_ws": {
+            "ok": true,
+            "latency_ms": 1228,
+            "message": "Connected to Alibaba Cloud DashScope ASR (paraformer-realtime-v2)",
+            "is_mock": false
+          }
+        }
+      },
+      {
+        "mode": "custom",
+        "targets": {
+          "llm_models": {
+            "ok": true,
+            "latency_ms": 2166,
+            "message": "Connected to LLM provider (qwen)",
+            "is_mock": false
+          },
+          "embedding_models": {
+            "ok": true,
+            "latency_ms": 2102,
+            "message": "Connected to Embedding provider (qwen)",
+            "is_mock": false
+          },
+          "dashscope_asr_ws": {
+            "ok": true,
+            "latency_ms": 2194,
+            "message": "Connected to Alibaba Cloud DashScope ASR (paraformer-realtime-v2)",
+            "is_mock": false
+          }
+        }
+      }
+    ]
+  },
+  "poisoned_env_proxy_result": {
+    "system_proxy_state": "proxy",
+    "results": [
+      {
+        "mode": "direct",
+        "targets": {
+          "llm_models": {
+            "ok": true,
+            "latency_ms": 1257,
+            "message": "Connected to LLM provider (qwen)",
+            "is_mock": false
+          },
+          "embedding_models": {
+            "ok": true,
+            "latency_ms": 1064,
+            "message": "Connected to Embedding provider (qwen)",
+            "is_mock": false
+          },
+          "dashscope_asr_ws": {
+            "ok": true,
+            "latency_ms": 10234,
+            "message": "Connected to Alibaba Cloud DashScope ASR (paraformer-realtime-v2)",
+            "is_mock": false
+          }
+        }
+      },
+      {
+        "mode": "auto",
+        "targets": {
+          "llm_models": {
+            "ok": true,
+            "latency_ms": 1250,
+            "message": "Connected to LLM provider (qwen)",
+            "is_mock": false
+          },
+          "embedding_models": {
+            "ok": true,
+            "latency_ms": 1258,
+            "message": "Connected to Embedding provider (qwen)",
+            "is_mock": false
+          },
+          "dashscope_asr_ws": {
+            "ok": true,
+            "latency_ms": 10239,
+            "message": "Connected to Alibaba Cloud DashScope ASR (paraformer-realtime-v2)",
+            "is_mock": false
+          }
+        }
+      }
+    ]
+  }
+}

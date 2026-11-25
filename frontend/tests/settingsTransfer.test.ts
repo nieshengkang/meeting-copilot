@@ -60,6 +60,14 @@ const SAMPLE_SETTINGS_WITH_MACHINE_FIELDS = {
     max_chars: 260,
     max_seconds: 30,
   },
+  network: {
+    mode: 'custom',
+    proxy_url: 'http://127.0.0.1:7890',
+    proxy_username: 'machine-local-proxy-user',
+    no_proxy: 'localhost,127.0.0.1,.corp.internal',
+    has_proxy_password: true,
+    proxy_password: 'must-never-be-exported-proxy-password',
+  },
 };
 
 const SAMPLE_SECRETS: SecretBundle = {
@@ -69,6 +77,13 @@ const SAMPLE_SECRETS: SecretBundle = {
     deepseek_backup: 'sk-deepseek-secret-987654',
   },
   embedding_api_key: 'sk-super-secret-dashscope-key-123456',
+  proxy_password: 'must-never-be-exported-proxy-password',
+};
+
+const SAMPLE_EXPORT_SECRETS: SecretBundle = {
+  asr: SAMPLE_SECRETS.asr,
+  llm_keys: SAMPLE_SECRETS.llm_keys,
+  embedding_api_key: SAMPLE_SECRETS.embedding_api_key,
 };
 
 describe('Portable Settings Export/Import & AES-256-GCM Encryption', () => {
@@ -97,6 +112,10 @@ describe('Portable Settings Export/Import & AES-256-GCM Encryption', () => {
     expect(serialized).not.toContain('wasapi_in_headset_A_888');
     expect(serialized).not.toContain('has_api_key');
     expect(serialized).not.toContain('has_credentials');
+    expect(serialized).not.toContain('"network"');
+    expect(serialized).not.toContain('machine-local-proxy-user');
+    expect(serialized).not.toContain('must-never-be-exported-proxy-password');
+    expect(serialized).not.toContain('http://127.0.0.1:7890');
 
     const { document: parsed, preview } = parseSettingsBundleText(serialized);
     expect(preview).toEqual({
@@ -121,7 +140,8 @@ describe('Portable Settings Export/Import & AES-256-GCM Encryption', () => {
       'Migrate-Password-2026!',
       parsed.settings,
     );
-    expect(decrypted).toEqual(SAMPLE_SECRETS);
+    expect(decrypted).toEqual(SAMPLE_EXPORT_SECRETS);
+    expect(decrypted.proxy_password).toBeUndefined();
     expect(countSecretsInBundle(decrypted)).toBe(4);
   });
 
@@ -142,7 +162,7 @@ describe('Portable Settings Export/Import & AES-256-GCM Encryption', () => {
         'Strong-Password-65536',
         parsed.settings,
       );
-      expect(decrypted).toEqual(SAMPLE_SECRETS);
+      expect(decrypted).toEqual(SAMPLE_EXPORT_SECRETS);
     }
   });
 

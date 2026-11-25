@@ -83,6 +83,10 @@ describe('BackendManager & helpers', () => {
   });
 
   it('spawns Python backend with MC_HOST=127.0.0.1 & MC_PORT=0, verifies health, syncs secrets, and stops cleanly', async () => {
+    vi.stubEnv('HTTP_PROXY', 'http://127.0.0.1:1');
+    vi.stubEnv('HTTPS_PROXY', 'http://127.0.0.1:1');
+    vi.stubEnv('ALL_PROXY', 'http://127.0.0.1:1');
+    vi.stubEnv('NO_PROXY', '.should-not-be-inherited');
     const fakeChild = new FakeChildProcess();
     let capturedEnv: NodeJS.ProcessEnv | undefined;
 
@@ -129,6 +133,13 @@ describe('BackendManager & helpers', () => {
       fetchFn: fetchMock,
       readyTimeoutMs: 2000,
       healthTimeoutMs: 2000,
+      resolveSystemProxy: async () => ({
+        state: 'proxy',
+        proxyUrl: 'http://127.0.0.1:7890',
+        raw: 'PROXY 127.0.0.1:7890',
+        source: 'windows',
+        message: 'resolved',
+      }),
     });
 
     const conn = await manager.start();
@@ -144,11 +155,21 @@ describe('BackendManager & helpers', () => {
     expect(capturedEnv?.NO_PROXY).toContain('localhost');
     expect(capturedEnv?.no_proxy).toContain('127.0.0.1');
     expect(capturedEnv?.no_proxy).toContain('localhost');
+    expect(capturedEnv?.HTTP_PROXY).toBeUndefined();
+    expect(capturedEnv?.HTTPS_PROXY).toBeUndefined();
+    expect(capturedEnv?.ALL_PROXY).toBeUndefined();
+    expect(capturedEnv?.http_proxy).toBeUndefined();
+    expect(capturedEnv?.https_proxy).toBeUndefined();
+    expect(capturedEnv?.all_proxy).toBeUndefined();
+    expect(capturedEnv?.NO_PROXY).not.toContain('should-not-be-inherited');
+    expect(capturedEnv?.MC_SYSTEM_PROXY_STATE).toBe('proxy');
+    expect(capturedEnv?.MC_SYSTEM_PROXY_URL).toBe('http://127.0.0.1:7890');
 
     const syncRes = await manager.syncSecrets({
       asr: null,
       llm_keys: { 'deepseek-1': 'sk-runtime-only' },
       embedding_api_key: null,
+      proxy_password: null,
     });
     expect(syncRes.synced).toBe(true);
     expect(syncRes.llm_key_count).toBe(1);
@@ -182,6 +203,45 @@ describe('BackendManager & helpers', () => {
     expect(conn.state).toBe('ready');
     expect(conn.baseUrl).toBe('http://127.0.0.1:8765');
     expect(conn.token).toBe(externalToken);
+  });
+
+  it('fails closed to unavailable system proxy without leaking ambient proxy env', async () => {
+    vi.stubEnv('HTTP_PROXY', 'http://127.0.0.1:1');
+    vi.stubEnv('ALL_PROXY', 'http://127.0.0.1:1');
+    const fakeChild = new FakeChildProcess();
+    let capturedEnv: NodeJS.ProcessEnv | undefined;
+
+    const spawnMock: SpawnLike = vi.fn((_cmd, _args, options) => {
+      capturedEnv = options.env;
+      setTimeout(() => {
+        fakeChild.stdout.write(
+          '{"event":"server.ready","host":"127.0.0.1","port":55126,"version":"0.1.0"}\n',
+        );
+      }, 5);
+      return fakeChild as unknown as ChildProcess;
+    });
+    const manager = new BackendManager({
+      dataDir: tmpDir,
+      spawnFn: spawnMock,
+      fetchFn: vi.fn(async () =>
+        new Response(JSON.stringify({ status: 'ok', version: '0.1.0', uptime_ms: 1 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+      readyTimeoutMs: 2000,
+      healthTimeoutMs: 2000,
+      resolveSystemProxy: async () => {
+        throw new Error('PAC resolution failed');
+      },
+    });
+
+    await manager.start();
+    expect(capturedEnv?.MC_SYSTEM_PROXY_STATE).toBe('unavailable');
+    expect(capturedEnv?.MC_SYSTEM_PROXY_URL).toBeUndefined();
+    expect(capturedEnv?.HTTP_PROXY).toBeUndefined();
+    expect(capturedEnv?.ALL_PROXY).toBeUndefined();
+    await manager.stop();
   });
 
   it('continuously drains stdout/stderr pipes after server.ready to prevent Windows pipe buffer deadlock', async () => {

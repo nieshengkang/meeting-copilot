@@ -43,6 +43,7 @@ const IPC_CHANNELS: typeof IpcChannelsType = {
   SET_FLOATING_WINDOW_OPTIONS: 'copilot:set-floating-window-options',
   GET_FLOATING_WINDOW_STATE: 'copilot:get-floating-window-state',
   SET_TITLE_BAR_THEME: 'copilot:set-title-bar-theme',
+  GET_SYSTEM_PROXY_INFO: 'copilot:get-system-proxy-info',
   EXPORT_SETTINGS_BUNDLE: 'copilot:export-settings-bundle',
   PICK_SETTINGS_IMPORT_BUNDLE: 'copilot:pick-settings-import-bundle',
   APPLY_SETTINGS_IMPORT_BUNDLE: 'copilot:apply-settings-import-bundle',
@@ -74,6 +75,11 @@ const copilotBridge: CopilotBridgeApi = {
 
   clearSecret: (target: SecretClearTarget) =>
     ipcRenderer.invoke(IPC_CHANNELS.CLEAR_SECRET, target) as Promise<SecretSyncResult>,
+
+  getSystemProxyInfo: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.GET_SYSTEM_PROXY_INFO) as Promise<
+      import('./types').SystemProxyInfo
+    >,
 
   restartBackend: () =>
     ipcRenderer.invoke(IPC_CHANNELS.RESTART_BACKEND) as Promise<BackendConnectionInfo>,

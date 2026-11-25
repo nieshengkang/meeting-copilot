@@ -18,12 +18,13 @@ FORBIDDEN_SECRET_KEYS = frozenset(
         "embedding_api_key",
         "llm_keys",
         "password",
+        "proxy_password",
         "auth_token",
         "token",
     }
 )
 
-TRANSIENT_STATUS_KEYS = frozenset({"has_credentials", "has_api_key"})
+TRANSIENT_STATUS_KEYS = frozenset({"has_credentials", "has_api_key", "has_proxy_password"})
 _DASHSCOPE_PROVIDER_ALIASES = frozenset({"dashscope", "aliyun", "alibaba"})
 _SUPPORTED_DASHSCOPE_ENGINES = frozenset({"paraformer-realtime-v2", "fun-asr-realtime"})
 _DEFAULT_DASHSCOPE_ENGINE = "paraformer-realtime-v2"
@@ -79,6 +80,12 @@ def default_settings_dict() -> dict[str, Any]:
                 "pause_seconds": 2.0,
                 "max_chars": 150,
                 "max_seconds": 45,
+            },
+            "network": {
+                "mode": "auto",
+                "proxy_url": "",
+                "proxy_username": "",
+                "no_proxy": "localhost,127.0.0.1",
             },
         }
     )

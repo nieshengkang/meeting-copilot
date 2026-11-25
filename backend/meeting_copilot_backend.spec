@@ -38,6 +38,9 @@ hiddenimports: list[str] = [
     "multipart",
     "python_multipart",
     "socksio",
+    "python_socks",
+    "python_socks.async_",
+    "python_socks.async_.asyncio",
     "httpx",
     "httpcore",
     "h11",
@@ -76,6 +79,7 @@ binaries += collect_dynamic_libs("soxr")
 hiddenimports += collect_submodules("soxr")
 hiddenimports += [m for m in collect_submodules("lance_namespace") if not _is_test_artifact(m)]
 hiddenimports += collect_submodules("mammoth")
+hiddenimports += [m for m in collect_submodules("python_socks") if not _is_test_artifact(m)]
 hiddenimports += collect_submodules("app")
 
 # Deduplicate hiddenimports while preserving order

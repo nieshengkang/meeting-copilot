@@ -21,6 +21,7 @@ from app.api.routes_connectivity import router as connectivity_router
 from app.api.routes_explain import router as explain_router
 from app.api.routes_health import router as health_router
 from app.api.routes_kb import router as kb_router
+from app.api.routes_network import router as network_router
 from app.api.routes_realtime import router as realtime_router
 from app.api.routes_secrets import router as secrets_router
 from app.api.routes_settings import router as settings_router
@@ -86,6 +87,8 @@ def create_app(
     provider_registry = ProviderRegistry(
         http_transport=http_transport,
         allow_mock=resolved_flags.mock_providers,
+        system_proxy_state=runtime_config.system_proxy_state,
+        system_proxy_url=runtime_config.system_proxy_url,
     )
 
     # Holder so V1EnhService can query RealtimeService active status without circular construction
@@ -258,6 +261,7 @@ def create_app(
     app.include_router(settings_router)
     app.include_router(secrets_router)
     app.include_router(connectivity_router)
+    app.include_router(network_router)
     app.include_router(kb_router)
     app.include_router(realtime_router)
     app.include_router(explain_router)

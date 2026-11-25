@@ -10,6 +10,7 @@ import httpx
 import pytest
 
 from app.core.errors import AppError, ErrorCode
+from app.core.network import NetworkPolicy
 from app.core.secrets import InMemorySecretStore
 from app.providers.base import ASRTranscriptEvent
 from app.providers.dashscope_asr import (
@@ -257,7 +258,7 @@ def test_dashscope_asr_streaming_session_partial_final_and_finish() -> None:
     asyncio.run(_run())
 
 
-def test_openai_compat_socks_fallback_and_dashscope_embedding_batch_size(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_openai_compat_direct_policy_and_dashscope_embedding_batch_size() -> None:
     assert _resolve_embedding_batch_size("qwen", "https://dashscope.aliyuncs.com/compatible-mode/v1") == DASHSCOPE_EMBEDDING_BATCH_SIZE
     assert _resolve_embedding_batch_size("openai", "https://api.openai.com/v1") == 64
 
@@ -277,30 +278,17 @@ def test_openai_compat_socks_fallback_and_dashscope_embedding_batch_size(monkeyp
 
         transport = httpx.MockTransport(_handler)
 
-        # Simulate ImportError on trust_env=True (missing socksio) -> falls back to trust_env=False cleanly
-        real_async_client = httpx.AsyncClient
-        calls: list[bool] = []
-
-        def _flaky_client(*args: Any, **kwargs: Any) -> httpx.AsyncClient:
-            trust_env = bool(kwargs.get("trust_env", True))
-            calls.append(trust_env)
-            if trust_env:
-                raise ImportError("Using SOCKS proxy, but the 'socksio' package is not installed.")
-            return real_async_client(*args, **kwargs)
-
-        monkeypatch.setattr(httpx, "AsyncClient", _flaky_client)
-
         llm = OpenAICompatLLMProvider(
             provider="qwen",
             base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
             model="qwen-plus",
             api_key="sk-test-123",
+            network_policy=NetworkPolicy(mode="direct"),
             transport=transport,
         )
         probe = await llm.test_connectivity()
         assert probe.ok is True
         assert probe.is_mock is False
-        assert calls == [True, False]
 
         # Non-ASCII key returns structured 400 PROVIDER_AUTH_FAILED instead of 500
         llm_bad_key = OpenAICompatLLMProvider(
@@ -320,11 +308,137 @@ def test_openai_compat_socks_fallback_and_dashscope_embedding_batch_size(monkeyp
             base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
             model="text-embedding-v4",
             api_key="sk-test-123",
+            network_policy=NetworkPolicy(mode="direct"),
             transport=transport,
         )
         result = await embed.embed_texts([f"chunk-{i}" for i in range(25)])
         assert len(result.vectors) == 25
         assert result.dim == 3
         assert batch_sizes_seen == [10, 10, 5]
+
+    asyncio.run(_run())
+
+
+def test_dashscope_ws_uses_explicit_custom_proxy_without_env_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:1")
+    monkeypatch.setenv("ALL_PROXY", "http://127.0.0.1:1")
+
+    async def _run() -> None:
+        fake_ws = _FakeDashScopeWS()
+        seen_proxy: list[str | None] = []
+
+        async def _connector(
+            url: str,
+            headers: dict[str, str],
+            timeout: float,
+            proxy_url: str | None,
+        ) -> Any:
+            _ = url, headers, timeout
+            seen_proxy.append(proxy_url)
+            return fake_ws
+
+        policy = NetworkPolicy(
+            mode="custom",
+            proxy_url="http://127.0.0.1:7890",
+            proxy_username="proxy-user",
+            proxy_password="proxy-pass",
+        )
+        provider = DashScopeASRProvider(
+            api_key="sk-valid-key",
+            network_policy=policy,
+            ws_connector=_connector,
+        )
+        result = await provider.test_connectivity(timeout_ms=3000)
+        assert result.ok is True
+        assert seen_proxy == ["http://proxy-user:proxy-pass@127.0.0.1:7890"]
+
+    asyncio.run(_run())
+
+
+def test_dashscope_ws_does_not_retry_auth_failures_but_retries_network_failures() -> None:
+    async def _run() -> None:
+        calls: list[str | None] = []
+
+        class _Fake401Error(Exception):
+            status_code = 401
+
+        async def _auth_connector(
+            url: str,
+            headers: dict[str, str],
+            timeout: float,
+            proxy_url: str | None,
+        ) -> Any:
+            _ = url, headers, timeout
+            calls.append(proxy_url)
+            raise _Fake401Error("HTTP 401")
+
+        auth_policy = NetworkPolicy(
+            mode="auto",
+            system_proxy_state="proxy",
+            system_proxy_url="http://127.0.0.1:7890",
+        )
+        auth_provider = DashScopeASRProvider(
+            api_key="sk-bad",
+            network_policy=auth_policy,
+            ws_connector=_auth_connector,
+        )
+        with pytest.raises(AppError) as auth_exc:
+            await auth_provider.test_connectivity(timeout_ms=1000)
+        assert auth_exc.value.code == ErrorCode.PROVIDER_AUTH_FAILED
+        assert calls == [None]
+
+        calls.clear()
+        fake_ws = _FakeDashScopeWS()
+
+        async def _network_then_ok_connector(
+            url: str,
+            headers: dict[str, str],
+            timeout: float,
+            proxy_url: str | None,
+        ) -> Any:
+            _ = url, headers, timeout
+            calls.append(proxy_url)
+            if len(calls) == 1:
+                raise OSError("getaddrinfo failed")
+            return fake_ws
+
+        retry_provider = DashScopeASRProvider(
+            api_key="sk-good",
+            network_policy=auth_policy,
+            ws_connector=_network_then_ok_connector,
+        )
+        result = await retry_provider.test_connectivity(timeout_ms=1000)
+        assert result.ok is True
+        assert calls == [None, "http://127.0.0.1:7890"]
+
+    asyncio.run(_run())
+
+
+def test_dashscope_ws_missing_socks_dependency_is_proxy_failure_not_unreachable() -> None:
+    async def _run() -> None:
+        async def _connector(
+            url: str,
+            headers: dict[str, str],
+            timeout: float,
+            proxy_url: str | None,
+        ) -> Any:
+            _ = url, headers, timeout, proxy_url
+            raise ImportError("Using SOCKS proxy, but the 'python-socks' package is not installed.")
+
+        provider = DashScopeASRProvider(
+            api_key="sk-test",
+            network_policy=NetworkPolicy(
+                mode="custom",
+                proxy_url="socks5://127.0.0.1:1080",
+            ),
+            ws_connector=_connector,
+        )
+        with pytest.raises(AppError) as exc:
+            await provider.test_connectivity(timeout_ms=1000)
+        assert exc.value.code == ErrorCode.NETWORK_PROXY_FAILED
+        assert exc.value.details["network"]["stage"] == "config"
 
     asyncio.run(_run())

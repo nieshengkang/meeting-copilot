@@ -36,6 +36,13 @@ def test_get_default_settings(client: TestClient, auth_headers: dict[str, str]) 
     assert body["llm"]["profiles"][0]["has_api_key"] is False
     assert body["embedding"]["has_api_key"] is False
     assert body["explain"]["verbosity"] == "standard"
+    assert body["network"] == {
+        "mode": "auto",
+        "proxy_url": "",
+        "proxy_username": "",
+        "no_proxy": "localhost,127.0.0.1",
+        "has_proxy_password": False,
+    }
 
 
 def test_put_settings_persists_across_restart_and_ignores_has_flags(
@@ -94,6 +101,14 @@ def test_put_settings_persists_across_restart_and_ignores_has_flags(
             "max_chars": 240,
             "max_seconds": 60,
         },
+        "network": {
+            "mode": "custom",
+            "proxy_url": "http://127.0.0.1:7890",
+            "proxy_username": "proxy-user",
+            "no_proxy": "localhost,127.0.0.1,.corp.internal",
+            "has_proxy_password": True,  # must be ignored
+            "proxy_password": "SHOULD_NEVER_PERSIST_PROXY_PASS",  # must be ignored
+        },
     }
 
     # First process lifetime: save settings + sync runtime secrets
@@ -117,6 +132,7 @@ def test_put_settings_persists_across_restart_and_ignores_has_flags(
                 "openai-main": "sk-live-memory-only-llm-key-1234567890",
             },
             "embedding_api_key": "sk-live-memory-only-embed-key-abcdefgh",
+            "proxy_password": "proxy-memory-only-pass-xyz",
         }
         sec_resp = client1.put("/api/v1/runtime/secrets", headers=auth_headers, json=secret_payload)
         assert sec_resp.status_code == 200
@@ -125,6 +141,7 @@ def test_put_settings_persists_across_restart_and_ignores_has_flags(
             "asr_configured": True,
             "llm_key_count": 1,
             "embedding_configured": True,
+            "proxy_configured": True,
         }
 
         get_resp = client1.get("/api/v1/settings", headers=auth_headers)
@@ -135,6 +152,10 @@ def test_put_settings_persists_across_restart_and_ignores_has_flags(
         assert profiles_by_id["default-mock"]["has_api_key"] is False
         assert profiles_by_id["openai-main"]["has_api_key"] is True
         assert loaded["embedding"]["has_api_key"] is True
+        assert loaded["network"]["mode"] == "custom"
+        assert loaded["network"]["proxy_url"] == "http://127.0.0.1:7890"
+        assert loaded["network"]["proxy_username"] == "proxy-user"
+        assert loaded["network"]["has_proxy_password"] is True
 
         # Response must never include plaintext secret values
         resp_text = get_resp.text
@@ -147,6 +168,8 @@ def test_put_settings_persists_across_restart_and_ignores_has_flags(
             "SHOULD_NEVER_PERSIST_SKEY",
             "sk-should-never-be-saved-in-settings",
             "sk-embed-should-never-be-saved",
+            "SHOULD_NEVER_PERSIST_PROXY_PASS",
+            "proxy-memory-only-pass-xyz",
         ]:
             assert secret_val not in resp_text
 
@@ -163,6 +186,9 @@ def test_put_settings_persists_across_restart_and_ignores_has_flags(
         assert reloaded["asr"]["has_credentials"] is False
         assert all(p["has_api_key"] is False for p in reloaded["llm"]["profiles"])
         assert reloaded["embedding"]["has_api_key"] is False
+        assert reloaded["network"]["mode"] == "custom"
+        assert reloaded["network"]["proxy_url"] == "http://127.0.0.1:7890"
+        assert reloaded["network"]["has_proxy_password"] is False
 
     # Disk zero-plaintext secret scan across EVERY file in MC_DATA_DIR
     forbidden_plaintexts = [
@@ -175,6 +201,8 @@ def test_put_settings_persists_across_restart_and_ignores_has_flags(
         "SHOULD_NEVER_PERSIST_SKEY",
         "sk-should-never-be-saved-in-settings",
         "sk-embed-should-never-be-saved",
+        "SHOULD_NEVER_PERSIST_PROXY_PASS",
+        "proxy-memory-only-pass-xyz",
     ]
     files_scanned = [p for p in runtime_config.data_dir.rglob("*") if p.is_file()]
     assert len(files_scanned) >= 1, "Expected SQLite DB file to exist in MC_DATA_DIR"
@@ -214,3 +242,74 @@ def test_settings_repository_rejects_secret_keys_directly(tmp_path: Path) -> Non
     bad["llm"]["profiles"][0]["api_key"] = "sk-forbidden-key"
     with pytest.raises(ValueError, match="Refusing to persist sensitive key"):
         repo.save_settings(bad)
+
+    bad_proxy = default_settings_dict()
+    bad_proxy["network"]["proxy_password"] = "proxy-pass-must-not-persist"
+    with pytest.raises(ValueError, match="Refusing to persist sensitive key"):
+        repo.save_settings(bad_proxy)
+
+
+def test_put_settings_without_network_preserves_target_machine_network(
+    client: TestClient,
+    auth_headers: dict[str, str],
+) -> None:
+    current = client.get("/api/v1/settings", headers=auth_headers).json()
+    current["network"] = {
+        "mode": "custom",
+        "proxy_url": "http://127.0.0.1:7891",
+        "proxy_username": "local-user",
+        "no_proxy": "localhost,127.0.0.1,.corp.internal",
+    }
+    assert client.put("/api/v1/settings", headers=auth_headers, json=current).status_code == 200
+
+    without_network = {
+        "audio": current["audio"],
+        "asr": {
+            "provider": current["asr"]["provider"],
+            "app_id": current["asr"]["app_id"],
+            "engine": current["asr"]["engine"],
+            "hotwords_enabled": current["asr"]["hotwords_enabled"],
+        },
+        "llm": {
+            "primary_profile_id": current["llm"]["primary_profile_id"],
+            "fallback_profile_id": current["llm"]["fallback_profile_id"],
+            "profiles": [
+                {
+                    "id": profile["id"],
+                    "name": profile["name"],
+                    "provider": profile["provider"],
+                    "base_url": profile["base_url"],
+                    "model": profile["model"],
+                }
+                for profile in current["llm"]["profiles"]
+            ],
+        },
+        "embedding": {
+            "provider": current["embedding"]["provider"],
+            "base_url": current["embedding"]["base_url"],
+            "model": current["embedding"]["model"],
+        },
+        "explain": current["explain"],
+    }
+    saved = client.put("/api/v1/settings", headers=auth_headers, json=without_network)
+    assert saved.status_code == 200
+    assert saved.json()["network"]["mode"] == "custom"
+    assert saved.json()["network"]["proxy_url"] == "http://127.0.0.1:7891"
+    assert saved.json()["network"]["proxy_username"] == "local-user"
+
+
+def test_network_settings_reject_embedded_proxy_credentials(
+    client: TestClient,
+    auth_headers: dict[str, str],
+) -> None:
+    payload = default_settings_dict()
+    payload["network"]["mode"] = "custom"
+    payload["network"]["proxy_url"] = "http://user:pass@127.0.0.1:7890"
+    resp = client.put("/api/v1/settings", headers=auth_headers, json=payload)
+    assert resp.status_code == 422
+    assert resp.json()["error"]["code"] == "VALIDATION_ERROR"
+
+    payload["network"]["proxy_url"] = "http://127.0.0.1:99999"
+    resp2 = client.put("/api/v1/settings", headers=auth_headers, json=payload)
+    assert resp2.status_code == 422
+    assert resp2.json()["error"]["code"] == "VALIDATION_ERROR"
