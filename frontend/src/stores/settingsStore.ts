@@ -3,6 +3,7 @@ import { ApiClientError, type LocalCoreApiClient } from '../services/apiClient';
 import type {
   CopilotBridgeApi,
   PortableAppSettings,
+  RuntimeProfile,
   SecretClearTarget,
   SecretStatus,
   SecretSyncResult,
@@ -21,6 +22,8 @@ import {
   type ExplainSettings,
   type LlmProfile,
   type LlmProfilePreset,
+  type MeetingSourceMode,
+  type MeetingState,
 } from '../types/contract';
 
 export function connectivityKey(target: 'asr' | 'llm' | 'embedding', profileId?: string): string {
@@ -57,6 +60,230 @@ export function isAllDefaultMock(settings: AppSettings): boolean {
     settings.embedding.provider === 'mock' &&
     (!primaryLlm || primaryLlm.provider === 'mock')
   );
+}
+
+export type MockBannerKind =
+  | 'none'
+  | 'meeting_mock'
+  | 'asr_mock'
+  | 'llm_or_embed_mock';
+
+export interface MockBannerClassification {
+  kind: MockBannerKind;
+  label: string;
+  title: string;
+}
+
+export function classifyMockStatus(options: {
+  settings: AppSettings;
+  connectivityResults?: Record<string, ConnectivityTestResponse | undefined>;
+  meetingId?: string | null;
+  meetingState?: MeetingState;
+  meetingSourceMode?: MeetingSourceMode | string | null;
+  meetingIsMock?: boolean;
+  runtimeProfile?: RuntimeProfile;
+}): MockBannerClassification {
+  const {
+    settings,
+    connectivityResults = {},
+    meetingId = null,
+    meetingState = 'idle',
+    meetingSourceMode = null,
+    meetingIsMock = false,
+    runtimeProfile = 'development',
+  } = options;
+  const isProd = runtimeProfile === 'production';
+
+  if (
+    (Boolean(meetingId) && meetingSourceMode === 'mock') ||
+    (meetingState !== 'idle' && meetingSourceMode === 'mock')
+  ) {
+    return {
+      kind: 'meeting_mock',
+      label: '演示模式数据',
+      title: '当前会议为模拟演示数据（source_mode=mock），非真实声卡采集',
+    };
+  }
+
+  const primaryLlm = settings.llm.profiles.find(
+    (p) => p.id === settings.llm.primary_profile_id,
+  );
+  const llmMock = !primaryLlm || primaryLlm.provider === 'mock';
+  const embedMock = settings.embedding.provider === 'mock';
+
+  if (settings.asr.provider === 'mock') {
+    if (isProd) {
+      return {
+        kind: 'asr_mock',
+        label: '语音识别待配置',
+        title: '生产环境已禁止 Mock 降级，请点击前往系统设置配置真实语音识别与模型密钥',
+      };
+    }
+    return {
+      kind: 'asr_mock',
+      label: llmMock && embedMock ? '演示模式' : '演示模式（ASR 模拟）',
+      title: '当前语音识别为本地模拟模式，点击前往系统设置切换为真实云端模型',
+    };
+  }
+
+  const anyMockConnectivity = Object.values(connectivityResults).some(
+    (res) => res?.is_mock === true,
+  );
+  if (llmMock || embedMock || anyMockConnectivity) {
+    const scopeLabel =
+      llmMock && embedMock ? 'LLM/向量' : llmMock ? '仅 LLM' : '仅向量';
+    return {
+      kind: 'llm_or_embed_mock',
+      label: isProd ? `模型待配置（${scopeLabel}）` : `部分模拟（${scopeLabel}）`,
+      title: isProd
+        ? `语音识别已选真实服务，但${scopeLabel}仍未配置真实模型，点击前往系统设置补全`
+        : `语音识别已选真实服务，但${scopeLabel}仍使用模拟模型，点击前往系统设置切换`,
+    };
+  }
+
+  if (meetingState !== 'idle' && meetingIsMock && meetingSourceMode !== 'replay') {
+    return {
+      kind: 'meeting_mock',
+      label: '演示模式数据',
+      title: '当前会议包含模拟数据，非真实云端链路',
+    };
+  }
+
+  return {
+    kind: 'none',
+    label: '',
+    title: '',
+  };
+}
+
+export interface LiveStartReadiness {
+  ready: boolean;
+  code: string | null;
+  reason: string | null;
+}
+
+export function evaluateLiveStartReadiness(options: {
+  isConnected: boolean;
+  runtimeProfile: RuntimeProfile;
+  realAudioCapture?: boolean;
+  settings: AppSettings;
+  audioDevices: AudioDevicesResponse | null;
+  serverAudioBackend?: string | null;
+  micEnabled: boolean;
+}): LiveStartReadiness {
+  const {
+    isConnected,
+    runtimeProfile,
+    realAudioCapture,
+    settings,
+    audioDevices,
+    serverAudioBackend,
+    micEnabled,
+  } = options;
+
+  if (!isConnected) {
+    return {
+      ready: false,
+      code: 'WS_DISCONNECTED',
+      reason: '正在连接本地引擎，请稍候…',
+    };
+  }
+
+  if (runtimeProfile !== 'production') {
+    return { ready: true, code: null, reason: null };
+  }
+
+  if (realAudioCapture === false) {
+    return {
+      ready: false,
+      code: 'REAL_CAPTURE_DISABLED',
+      reason: '当前运行配置未启用真实音频采集（REAL_CAPTURE_DISABLED）',
+    };
+  }
+
+  if (audioDevices?.is_mock === true || serverAudioBackend === 'mock') {
+    return {
+      ready: false,
+      code: 'AUDIO_DEVICE_UNAVAILABLE',
+      reason: '未检测到可用的 Windows WASAPI 真实音频设备，请检查声卡或扬声器连接',
+    };
+  }
+
+  const outId = (settings.audio.output_device_id || 'default').trim() || 'default';
+  if (
+    audioDevices &&
+    outId !== 'default' &&
+    !audioDevices.outputs.some((d) => d.id === outId)
+  ) {
+    return {
+      ready: false,
+      code: 'AUDIO_DEVICE_UNAVAILABLE',
+      reason: '所选系统输出回采设备不存在或已断开，请在「系统设置 → 音频与采集」重新选择',
+    };
+  }
+
+  const inId = (settings.audio.input_device_id || 'default').trim() || 'default';
+  if (
+    micEnabled &&
+    audioDevices &&
+    inId !== 'default' &&
+    !audioDevices.inputs.some((d) => d.id === inId)
+  ) {
+    return {
+      ready: false,
+      code: 'AUDIO_DEVICE_UNAVAILABLE',
+      reason: '所选麦克风设备不存在或已断开，请重选输入设备或先关闭麦克风',
+    };
+  }
+
+  const asrProvider = settings.asr.provider.trim().toLowerCase();
+  if (!asrProvider || asrProvider === 'mock') {
+    return {
+      ready: false,
+      code: 'PROVIDER_NOT_CONFIGURED',
+      reason: '尚未配置真实语音识别服务，请先前往「系统设置」配置阿里云百炼或腾讯云 ASR',
+    };
+  }
+
+  if (!settings.asr.has_credentials) {
+    return {
+      ready: false,
+      code: 'PROVIDER_NOT_CONFIGURED',
+      reason: '尚未保存语音识别 API Key，请前往「系统设置」填写密钥并加密保存',
+    };
+  }
+
+  if (asrProvider === 'tencent' && !(settings.asr.app_id ?? '').trim()) {
+    return {
+      ready: false,
+      code: 'PROVIDER_NOT_CONFIGURED',
+      reason: '腾讯云实时语音识别缺少 AppID，请在「系统设置」中补全',
+    };
+  }
+
+  const primaryLlm = settings.llm.profiles.find(
+    (p) => p.id === settings.llm.primary_profile_id,
+  );
+  if (!primaryLlm || primaryLlm.provider.trim().toLowerCase() === 'mock') {
+    return {
+      ready: false,
+      code: 'PROVIDER_NOT_CONFIGURED',
+      reason: '尚未配置真实解释大模型，请前往「系统设置」配置通义千问 / DeepSeek / Ollama',
+    };
+  }
+
+  if (
+    primaryLlm.provider.trim().toLowerCase() !== 'ollama' &&
+    !primaryLlm.has_api_key
+  ) {
+    return {
+      ready: false,
+      code: 'PROVIDER_NOT_CONFIGURED',
+      reason: `主用大模型「${primaryLlm.name}」尚未保存 API Key，请前往「系统设置」补全`,
+    };
+  }
+
+  return { ready: true, code: null, reason: null };
 }
 
 function cloneDefaultSettings(): AppSettings {

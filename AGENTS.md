@@ -63,3 +63,4 @@ SSOT（docs/00-ssot/01-SSOT-Meeting-Copilot-v1.0.md）
 - [10-立项前置裁决补充-v1.0.md](docs/01-prd/10-立项前置裁决补充-v1.0.md)（2026-11-20）：确认 Full 模式建仓、M1→M4 MVP / M5 纪要顺序、Electron 原生 `safeStorage` 替换 `keytar`、Anti-Fake 模拟验证边界。
 - [11-Wave7-增量裁决-v1.0.md](docs/01-prd/11-Wave7-增量裁决-v1.0.md)（2026-11-24）：确认 Wave 7 会议知识库作用域、RAG 流式跟随与版本化产品导览；明确不做无知识库开会拦截、回放强制选库与默认库停用保护。
 - [12-Wave8-交互重设计P0增量裁决-v1.0.md](docs/01-prd/12-Wave8-交互重设计P0增量裁决-v1.0.md)（2026-11-24）：确认 Wave 8 P0 交互重设计——废除 360° 悬浮圆盘改为顶栏固定控制组+结束二次确认+后台自动生纪要、跨页录音胶囊与会议页保活、Electron 系统托盘防丢录、悬浮窗防共享隐身与交互闭环、`Alt+Shift+*` 全局快捷键。
+- [13-Wave9-生产化真实链路增量裁决-v1.0.md](docs/01-prd/13-Wave9-生产化真实链路增量裁决-v1.0.md)（2026-11-25）：确认生产构建与默认桌面启动启用 `MC_RUNTIME_PROFILE=production` 及真实音频采集、严禁生产环境静默降级到 Mock（Audio/ASR/LLM/Embedding）、严格校验 WASAPI 设备与百炼实时 ASR 模型（`paraformer-realtime-v2` / `fun-asr-realtime`），V1 保持不接腾讯会议官方 API。

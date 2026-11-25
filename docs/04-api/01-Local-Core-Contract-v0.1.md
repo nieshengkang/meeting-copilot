@@ -17,6 +17,8 @@ Electron 主进程启动 Python 后端子进程时，通过环境变量注入运
 | `MC_AUTH_TOKEN` | 32 字节以上高熵随机字符串，用于鉴权 | 是 |
 | `MC_DATA_DIR` | 本机应用数据目录（SQLite、日志存放位置） | 是 |
 | `MC_LOG_LEVEL` | `INFO` / `DEBUG`（默认 `INFO`） | 否 |
+| `MC_RUNTIME_PROFILE` | `production` / `development`（Electron 打包版与默认桌面启动注入 `production`；裸进程/CI 默认 `development`，见 CCR-002） | 否 |
+| `MC_REAL_AUDIO_CAPTURE` | `true` / `false`（未传时由 `MC_RUNTIME_PROFILE` 派生：`production` 为 `true`，`development` 为 `false`） | 否 |
 
 当 `MC_PORT=0` 时，Python 后端在监听就绪后，向 `stdout` 输出单行 JSON 握手信号并 flush：
 
@@ -62,7 +64,7 @@ Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确�
 
 ### 3.1 健康检查（免鉴权，仅状态）
 - `GET /api/v1/health`
-- Response `200`:
+- Response `200`（严格保持最小免鉴权字段集，运行模式与能力状态经鉴权 WS `status` 下发）：
 ```json
 {
   "status": "ok",

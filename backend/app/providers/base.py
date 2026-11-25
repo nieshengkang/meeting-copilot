@@ -8,6 +8,8 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
+from app.core.errors import AppError, ErrorCode
+
 ConnectivityTarget = Literal["asr", "llm", "embedding"]
 AudioChannel = Literal["loopback", "mic"]
 
@@ -241,6 +243,12 @@ class EmbeddingProvider(ConnectivityTestable, ABC):
 class AudioCaptureProvider(ABC):
     """Dual-channel audio capture abstraction (WASAPI loopback + mic or mock fallback)."""
 
+    def prepare_live_capture(self) -> None:
+        """Initialize provider-level resources needed before starting live workers."""
+
+    def shutdown(self) -> None:
+        """Release provider-level resources when the backend is shutting down."""
+
     @property
     @abstractmethod
     def is_mock(self) -> bool:
@@ -253,3 +261,30 @@ class AudioCaptureProvider(ABC):
     @abstractmethod
     def list_device_inventory(self) -> AudioDeviceInventory:
         """Return full Contract 03 Section 4.1 audio device inventory."""
+
+    def probe_live_device(
+        self,
+        channel: AudioChannel,
+        device_id: str = "default",
+    ) -> AudioDeviceInfo:
+        """Verify that a real non-mock capture device exists and can be opened."""
+        inv = self.list_device_inventory()
+        if inv.is_mock:
+            raise AppError(
+                code=ErrorCode.AUDIO_DEVICE_UNAVAILABLE,
+                status_code=503,
+                message="未检测到可用的 Windows WASAPI 真实音频采集设备",
+                details={"channel": channel, "device_id": device_id},
+            )
+        target_id = (device_id or "default").strip() or "default"
+        candidates = inv.outputs if channel == "loopback" else inv.inputs
+        matched = next((d for d in candidates if d.id == target_id), None)
+        if matched is None:
+            label = "系统输出回采" if channel == "loopback" else "麦克风输入"
+            raise AppError(
+                code=ErrorCode.AUDIO_DEVICE_UNAVAILABLE,
+                status_code=503,
+                message=f"所选{label}设备（{target_id}）不存在或已拔出，请在系统设置中重新选择",
+                details={"channel": channel, "device_id": target_id},
+            )
+        return matched

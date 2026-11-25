@@ -40,6 +40,7 @@ import {
   type MeetingTrayStatePayload,
   type OpenMainCitationPayload,
   type ResolvedWindowTheme,
+  type RuntimeProfile,
   type SecretClearTarget,
   type SecretSyncResult,
   type SecretUpdatePayload,
@@ -105,6 +106,21 @@ let lastSecretSyncAt: number | null = null;
 let lastSecretSyncError: string | null = null;
 let isQuitting = false;
 let currentWindowTheme: ResolvedWindowTheme = 'light';
+let currentRuntimeProfile: RuntimeProfile = 'development';
+
+export function resolveDesktopRuntimeProfile(
+  rawEnvProfile: string | undefined,
+  isPackaged: boolean,
+): RuntimeProfile {
+  const cleaned = (rawEnvProfile ?? '').trim().toLowerCase();
+  if (cleaned === 'production') {
+    return 'production';
+  }
+  if (cleaned === 'development') {
+    return 'development';
+  }
+  return isPackaged ? 'production' : 'development';
+}
 
 const PENDING_IMPORT_TTL_MS = 15 * 60 * 1000;
 const MAX_PENDING_IMPORTS = 5;
@@ -440,6 +456,7 @@ function buildAppStatus(): AppStatusSnapshot {
     backendReady: conn?.state === 'ready',
     backendState: conn?.state ?? 'stopped',
     mode: conn?.mode ?? 'managed',
+    runtimeProfile: conn?.runtimeProfile ?? currentRuntimeProfile,
     version: conn?.version ?? null,
     dataDir,
     encryptionAvailable: secretStore?.isEncryptionAvailable() ?? false,
@@ -1418,6 +1435,11 @@ async function bootstrap(): Promise<void> {
     createElectronCryptoProvider(safeStorage),
   );
 
+  currentRuntimeProfile = resolveDesktopRuntimeProfile(
+    process.env.MC_RUNTIME_PROFILE,
+    app.isPackaged,
+  );
+
   backendManager = new BackendManager({
     dataDir,
     externalBackendUrl: process.env.MC_BACKEND_URL,
@@ -1426,6 +1448,7 @@ async function bootstrap(): Promise<void> {
     packagedExecutable: resolvePackagedBackendExecutable(),
     backendCwd: process.env.MC_BACKEND_CWD,
     logLevel: process.env.MC_LOG_LEVEL ?? 'INFO',
+    runtimeProfile: currentRuntimeProfile,
   });
 
   backendManager.onChange(() => {

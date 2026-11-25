@@ -102,7 +102,8 @@
 | `MEETING_NOT_FOUND` | 404 | 会议不存在 |
 | `SPEAKER_NOT_FOUND` | 404 | 说话人不存在 |
 | `MEETING_ALREADY_ACTIVE` | 409 | 已有正在进行的监听或回放会话 |
-| `AUDIO_DEVICE_UNAVAILABLE` | 503 | 音频采集设备不可用或重试 3 次均失败 |
+| `AUDIO_DEVICE_UNAVAILABLE` | 503 | 音频采集设备不可用、指定设备不存在或重试 3 次均失败 |
+| `REAL_CAPTURE_DISABLED` | 503 | 请求 `source_mode="live"` 但当前运行配置未启用真实音频采集（CCR-002） |
 | `UNSUPPORTED_AUDIO_FORMAT` | 400 | 不支持的模拟音频格式（仅支持 PCM `.wav` 或 `.json` 剧本） |
 
 ---
@@ -119,11 +120,16 @@
     "state": "listening",
     "backend_ready": true,
     "ws_connected": true,
+    "runtime_profile": "production | development",
+    "audio_backend": "wasapi | mock",
+    "asr_provider": "dashscope | tencent | mock",
+    "output_device_id": "default",
+    "output_device_name": "跟随系统默认输出设备 (Realtek Audio [Loopback])",
     "meeting_id": "mtg_xxx",
     "meeting_title": "会员积分 V3 评审",
     "elapsed_ms": 12400,
     "source_mode": "live | replay | mock",
-    "is_mock": true,
+    "is_mock": false,
     "mic_enabled": true,
     "silence_warning": false,
     "audio_levels": { "loopback": 0.42, "mic": 0.05 },

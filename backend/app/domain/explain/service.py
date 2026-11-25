@@ -538,6 +538,14 @@ class ExplainService:
                 and str(fallback_profile_id).strip()
                 and str(fallback_profile_id) != str(primary_profile_id)
             )
+            if can_fallback and not self._provider_registry.allow_mock:
+                profiles = llm_cfg.get("profiles", []) if isinstance(llm_cfg, dict) else []
+                fb_prof = next(
+                    (p for p in profiles if isinstance(p, dict) and p.get("id") == fallback_profile_id),
+                    None,
+                )
+                if fb_prof is not None and str(fb_prof.get("provider", "")).strip().lower() == "mock":
+                    can_fallback = False
             if can_fallback:
                 try:
                     generated = await asyncio.wait_for(

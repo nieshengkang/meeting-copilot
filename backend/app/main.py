@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import socket
@@ -73,7 +74,7 @@ def create_app(
 ) -> FastAPI:
     """Create and wire the Meeting Copilot FastAPI application."""
     runtime_config = config or RuntimeConfig.from_env()
-    resolved_flags = feature_flags or FeatureFlags()
+    resolved_flags = feature_flags or FeatureFlags.from_runtime_config(runtime_config)
     secret_store = InMemorySecretStore()
     database = Database(runtime_config.db_path)
     settings_repo = SettingsRepository(database)
@@ -82,7 +83,10 @@ def create_app(
     explain_repo = ExplainRepository(database)
     v1enh_repo = V1EnhRepository(database)
     vector_store = LanceVectorStore(runtime_config.lancedb_dir)
-    provider_registry = ProviderRegistry(http_transport=http_transport)
+    provider_registry = ProviderRegistry(
+        http_transport=http_transport,
+        allow_mock=resolved_flags.mock_providers,
+    )
 
     # Holder so V1EnhService can query RealtimeService active status without circular construction
     realtime_holder: list[RealtimeService] = []
@@ -173,6 +177,7 @@ def create_app(
         provider_registry=provider_registry,
         audio_provider=resolved_audio_provider,
         feature_flags=resolved_flags,
+        runtime_profile=runtime_config.runtime_profile,
         event_sink=ws_manager.broadcast_event,
         on_utterance_final=explain_service.on_utterance_final,
         on_session_ending=explain_service.on_session_ending,
@@ -203,6 +208,10 @@ def create_app(
             yield
         finally:
             await realtime_service.shutdown()
+            try:
+                await asyncio.to_thread(resolved_audio_provider.shutdown)
+            except Exception:
+                logger.exception("Audio capture provider shutdown failed")
             await explain_service.shutdown()
 
     app = FastAPI(

@@ -7,6 +7,7 @@ import type {
   BackendLifecycleState,
   BackendMode,
   HealthCheckResponse,
+  RuntimeProfile,
   RuntimeSecretsPayload,
   RuntimeSecretsSyncResponse,
   ServerReadyHandshake,
@@ -27,6 +28,7 @@ export interface BackendManagerOptions {
   backendCwd?: string;
   backendArgs?: string[];
   logLevel?: string;
+  runtimeProfile?: RuntimeProfile;
   externalBackendUrl?: string;
   authToken?: string;
   readyTimeoutMs?: number;
@@ -229,6 +231,7 @@ export class BackendManager {
   private readonly spawnFn: SpawnLike;
   private readonly fetchFn: FetchLike;
   private readonly mode: BackendMode;
+  private readonly runtimeProfile: RuntimeProfile;
   private token: string;
   private baseUrl = '';
   private wsUrl = '';
@@ -245,6 +248,10 @@ export class BackendManager {
     this.spawnFn = options.spawnFn ?? spawn;
     this.fetchFn = options.fetchFn ?? fetch;
     this.mode = options.externalBackendUrl ? 'external' : 'managed';
+    const rawProfile = (options.runtimeProfile ?? process.env.MC_RUNTIME_PROFILE ?? '')
+      .trim()
+      .toLowerCase();
+    this.runtimeProfile = rawProfile === 'production' ? 'production' : 'development';
     this.token = options.authToken && options.authToken.length >= 32
       ? options.authToken
       : generateAuthToken(32);
@@ -263,6 +270,7 @@ export class BackendManager {
       wsUrl: this.wsUrl,
       token: this.token,
       mode: this.mode,
+      runtimeProfile: this.runtimeProfile,
       state: this.state,
       version: this.version,
       error: this.error,
@@ -488,6 +496,7 @@ export class BackendManager {
       MC_AUTH_TOKEN: this.token,
       MC_DATA_DIR: this.options.dataDir,
       MC_LOG_LEVEL: this.options.logLevel ?? process.env.MC_LOG_LEVEL ?? 'INFO',
+      MC_RUNTIME_PROFILE: this.runtimeProfile,
       NO_PROXY: mergedNoProxy,
       no_proxy: mergedNoProxy,
       PYTHONUNBUFFERED: '1',

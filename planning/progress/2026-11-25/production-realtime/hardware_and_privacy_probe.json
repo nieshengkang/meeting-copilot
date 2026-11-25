@@ -1,0 +1,103 @@
+{
+  "generated_at": "2026-11-25T13:08:56",
+  "wasapi_hardware": {
+    "platform": "win32",
+    "backend": "wasapi",
+    "is_mock": false,
+    "output_count": 3,
+    "input_count": 3,
+    "outputs": [
+      {
+        "id": "default",
+        "name": "跟随系统默认输出设备 (Realtek HD Audio 2nd output (Realtek(R) Audio) [Loopback])",
+        "sample_rate": 48000,
+        "channels": 2
+      },
+      {
+        "id": "wasapi-loopback-16",
+        "name": "扬声器 (Realtek(R) Audio) [Loopback]",
+        "sample_rate": 48000,
+        "channels": 2
+      },
+      {
+        "id": "wasapi-loopback-17",
+        "name": "Realtek HD Audio 2nd output (Realtek(R) Audio) [Loopback]",
+        "sample_rate": 48000,
+        "channels": 2
+      }
+    ],
+    "inputs": [
+      {
+        "id": "default",
+        "name": "跟随系统默认麦克风 (麦克风 (Realtek(R) Audio))",
+        "sample_rate": 48000,
+        "channels": 2
+      },
+      {
+        "id": "wasapi-mic-14",
+        "name": "阵列麦克风 (AMD Audio Device)",
+        "sample_rate": 48000,
+        "channels": 2
+      },
+      {
+        "id": "wasapi-mic-15",
+        "name": "麦克风 (Realtek(R) Audio)",
+        "sample_rate": 48000,
+        "channels": 2
+      }
+    ],
+    "loopback_probe": {
+      "ok": true,
+      "device_name": "跟随系统默认输出设备 (Realtek HD Audio 2nd output (Realtek(R) Audio) [Loopback])",
+      "frames_captured_40ms": 23,
+      "frame_byte_lengths": [
+        1280
+      ],
+      "max_rms": 0.0,
+      "errors": []
+    },
+    "mic_probe": {
+      "ok": true,
+      "device_name": "跟随系统默认麦克风 (麦克风 (Realtek(R) Audio))",
+      "frames_captured_40ms": 21,
+      "frame_byte_lengths": [
+        1280
+      ],
+      "max_rms": 0.0008,
+      "errors": []
+    }
+  },
+  "local_data_inspections": [
+    {
+      "data_dir": "C:\\Users\\Lenovo\\AppData\\Roaming\\meeting-copilot-frontend\\data",
+      "raw_audio_files_found": [],
+      "no_raw_audio_persisted": true,
+      "sqlite_secret_leaks": [],
+      "no_sqlite_secret_leaks": true,
+      "asr_settings": {
+        "provider": "dashscope",
+        "app_id": "",
+        "engine": "paraformer-realtime-v2",
+        "hotwords_enabled": true
+      },
+      "recent_live_meetings": [
+        {
+          "meeting_id": "mtg_c8471361bde9",
+          "title": "未命名会议",
+          "status": "ended",
+          "source_mode": "live",
+          "started_at": "2026-11-25T04:14:01Z",
+          "ended_at": "2026-11-25T04:15:11Z",
+          "duration_s": 59,
+          "utterances_by_channel": {
+            "loopback": 6
+          },
+          "explanations_total": 5,
+          "explanations_real_llm": 5
+        }
+      ]
+    }
+  ],
+  "full_live_meeting_e2e_verified": false,
+  "anti_fake_notice": "PENDING_HUMAN_LIVE_CALL: Hardware WASAPI & privacy checks executed; awaiting real Tencent Meeting + cloud ASR/LLM live call to complete full production sign-off."
+}
