@@ -243,6 +243,9 @@ describe('settingsStore & Mock Mode indicator', () => {
         output_device_id: 'target-loopback-42',
         input_device_id: 'target-mic-43',
         mic_enabled: true,
+        remote_diarization_enabled: true,
+        diarization_match_threshold: 0.54,
+        asr_max_sentence_silence_ms: 500,
       },
       network: {
         mode: 'custom' as const,

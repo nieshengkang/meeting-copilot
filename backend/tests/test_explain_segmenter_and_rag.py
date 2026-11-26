@@ -209,19 +209,33 @@ def test_segmenter_five_trigger_conditions() -> None:
     assert out_chars[0].trigger_reason == "max_chars"
     assert len(out_chars[0].raw_text) >= 150
 
-    # 3. Speaker switch trigger (speaker changes AND current buffer >= 30 chars)
+    # 3. Speaker switch trigger (speaker changes AND current buffer >= 90 chars)
     seg_spk = SemanticSegmenter()
-    # 3a: Buffer < 30 chars (18 chars) when speaker switches -> does NOT split yet
-    short_a = _make_utt("s1", "关于这个接口的超时时间设置问题，", speaker_id="spk_a", start_ms=0, end_ms=1000)
-    short_b = _make_utt("s2", "我建议默认设置成五秒钟并且支持动态配置调整。", speaker_id="spk_b", start_ms=1200, end_ms=2200)
+    # 3a: A short two-turn Q&A stays in one segment even when the speaker changes.
+    short_a = _make_utt(
+        "s1",
+        "关于这个接口的超时时间设置问题，我想确认一下线上默认值以及超时后的重试策略是否已经确定。",
+        speaker_id="spk_a",
+        start_ms=0,
+        end_ms=1000,
+    )
+    short_b = _make_utt(
+        "s2",
+        "我建议默认设置成五秒钟并且支持动态配置调整，同时保留最近三次超时请求的链路追踪信息便于排查。",
+        speaker_id="spk_b",
+        start_ms=1200,
+        end_ms=2200,
+    )
     assert seg_spk.ingest(short_a, cfg) == []
-    assert seg_spk.ingest(short_b, cfg) == []  # buffer was 16 chars (< 30), so no split on s2 arrival
-    # Now buffer has s1 + s2 (>= 30 chars); when speaker switches back to spk_a, it splits!
+    assert seg_spk.ingest(short_b, cfg) == []  # buffer < 90 chars, no split on s2 arrival
+    # Now buffer has s1 + s2 (>= 90 chars); when speaker switches back to spk_a, it splits!
     next_a = _make_utt("s3", "同意，那我们在配置中心加上这个超时毫秒数字段。", speaker_id="spk_a", start_ms=2500, end_ms=3500)
     out_spk = seg_spk.ingest(next_a, cfg)
     assert len(out_spk) == 1
     assert out_spk[0].utterance_ids == ["s1", "s2"]
     assert out_spk[0].trigger_reason == "speaker_switch"
+    assert out_spk[0].raw_text.startswith("[他人]：关于这个接口")
+    assert "\n[他人]：" in out_spk[0].raw_text
 
     # 4. Max seconds trigger (last_end_ms - first_start_ms >= 45000ms)
     seg_dur = SemanticSegmenter()
@@ -232,6 +246,57 @@ def test_segmenter_five_trigger_conditions() -> None:
     assert len(out_dur) == 1
     assert out_dur[0].utterance_ids == ["d1", "d2"]
     assert out_dur[0].trigger_reason == "max_seconds"
+
+
+def test_segmenter_multi_speaker_script_format_and_single_speaker_compat() -> None:
+    cfg = ExplainSettingsConfig(
+        pause_seconds=2.0,
+        max_chars=150,
+        max_seconds=45,
+        speaker_switch_min_chars=90,
+    )
+    seg = SemanticSegmenter()
+    a1 = _make_utt(
+        "m1",
+        "那你就说这个还是要加到特殊证券类别里。",
+        speaker_id="spk_zhou",
+        speaker_name="产品-周云",
+        start_ms=0,
+        end_ms=1200,
+    )
+    b1 = _make_utt(
+        "m2",
+        "这个就是说加到哪里？加到我们的表里是吧？",
+        speaker_id="spk_other_2",
+        speaker_name="他人 2",
+        start_ms=1400,
+        end_ms=2800,
+    )
+    a2 = _make_utt(
+        "m3",
+        "对，加呀，更新立案调查的时候这个就要更新了。",
+        speaker_id="spk_zhou",
+        speaker_name="产品-周云",
+        start_ms=3000,
+        end_ms=4600,
+    )
+    assert seg.ingest(a1, cfg) == []
+    assert seg.ingest(b1, cfg) == []
+    assert seg.ingest(a2, cfg) == []
+    draft = seg.flush_on_stop("mtg_unit", settings=cfg)
+    assert draft is not None
+    assert draft.raw_text.splitlines() == [
+        "[产品-周云]：那你就说这个还是要加到特殊证券类别里。",
+        "[他人 2]：这个就是说加到哪里？加到我们的表里是吧？",
+        "[产品-周云]：对，加呀，更新立案调查的时候这个就要更新了。",
+    ]
+
+    # Single-speaker segment remains plain concatenated text (no role prefixes).
+    single = SemanticSegmenter()
+    assert single.ingest(a1, cfg) == []
+    single_draft = single.flush_on_stop("mtg_unit", settings=cfg)
+    assert single_draft is not None
+    assert single_draft.raw_text == "那你就说这个还是要加到特殊证券类别里。"
 
 
 # ---------------------------------------------------------------------------

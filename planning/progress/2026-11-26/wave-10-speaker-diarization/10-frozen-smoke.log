@@ -1,0 +1,8 @@
+[PASS] server.ready in 2.66s -> http://127.0.0.1:49195 (version=0.1.0)
+[PASS] GET /api/v1/health -> 200 ok
+[PASS] GET /api/v1/audio/devices -> 200 (backend=wasapi)
+[PASS] GET /api/v1/speakers -> 200 (items=2)
+[PASS] WS status.diarization_backend -> sherpa_onnx
+[PASS] POST .docx upload -> status=ready, chunks=1
+[PASS] POST /api/v1/kb/search -> 1 hit(s), Top-1 contains 15:00 rule
+[OK] Frozen PyInstaller backend passed all smoke checks!

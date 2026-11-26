@@ -544,6 +544,12 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
           output_device_id: authoritativeAudio.output_device_id || 'default',
           input_device_id: authoritativeAudio.input_device_id || 'default',
           mic_enabled: imported.audio.mic_enabled,
+          remote_diarization_enabled:
+            authoritativeAudio.remote_diarization_enabled ?? true,
+          diarization_match_threshold:
+            authoritativeAudio.diarization_match_threshold ?? 0.54,
+          asr_max_sentence_silence_ms:
+            authoritativeAudio.asr_max_sentence_silence_ms ?? 500,
         },
         asr: {
           provider: imported.asr.provider,

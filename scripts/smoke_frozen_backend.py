@@ -17,6 +17,7 @@ from pathlib import Path
 
 import docx
 import httpx
+import websockets.sync.client
 
 
 def _make_sample_docx_bytes() -> bytes:
@@ -156,6 +157,25 @@ def main() -> int:
                 r_dev = client.get("/api/v1/audio/devices", headers=headers)
                 assert r_dev.status_code == 200, r_dev.text
                 print(f"[PASS] GET /api/v1/audio/devices -> 200 (backend={r_dev.json().get('backend')})")
+
+                # 2.1 Speaker/voiceprint API + WS diarization backend status
+                r_speakers = client.get("/api/v1/speakers", headers=headers)
+                assert r_speakers.status_code == 200, r_speakers.text
+                assert isinstance(r_speakers.json().get("items"), list), r_speakers.json()
+                print(
+                    f"[PASS] GET /api/v1/speakers -> 200 (items={len(r_speakers.json()['items'])})"
+                )
+
+                ws_url = (
+                    f"ws://{ready_info['host']}:{ready_info['port']}"
+                    f"/ws/events?token={token}"
+                )
+                with websockets.sync.client.connect(ws_url, open_timeout=10) as ws:
+                    first = json.loads(ws.recv(timeout=10))
+                assert first.get("type") == "status", first
+                diarization_backend = first["payload"].get("diarization_backend")
+                assert diarization_backend == "sherpa_onnx", first["payload"]
+                print("[PASS] WS status.diarization_backend -> sherpa_onnx")
 
                 # 3. Upload real .docx -> exercises python-docx, lxml, jieba, numpy, lancedb, pyarrow
                 docx_bytes = _make_sample_docx_bytes()

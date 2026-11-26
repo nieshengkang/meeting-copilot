@@ -1,0 +1,3 @@
+[OK] Pyannote segmentation 3.0: F:\chongwu\meeting-copilot\backend\models\diarization\pyannote-segmentation-3.0.onnx (SHA-256 verified, 5992913 bytes)
+[OK] 3D-Speaker CAM++ zh-cn 16k: F:\chongwu\meeting-copilot\backend\models\diarization\3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx (SHA-256 verified, 28281139 bytes)
+[DONE] Models ready in F:\chongwu\meeting-copilot\backend\models\diarization

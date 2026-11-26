@@ -33,9 +33,11 @@ import {
   type WsExplainDeltaPayload,
   type WsExplainDonePayload,
   type WsSegmentCreatedPayload,
+  type WsSpeakerUpdatedPayload,
   type WsStatusPayload,
   type WsTranscriptFinalPayload,
   type WsTranscriptPartialPayload,
+  type WsUtteranceSpeakerUpdatedPayload,
 } from '../types/contract';
 
 export const LAST_KB_SCOPE_STORAGE_KEY = 'mc.meeting.lastKbScope';
@@ -511,6 +513,8 @@ export interface MeetingStoreState {
   handleExplainDone: (payload: WsExplainDonePayload) => void;
   handleAskDelta: (payload: WsAskDeltaPayload) => void;
   handleAskDone: (payload: WsAskDonePayload) => void;
+  handleUtteranceSpeakerUpdated: (payload: WsUtteranceSpeakerUpdatedPayload) => void;
+  handleSpeakerUpdated: (payload: WsSpeakerUpdatedPayload) => void;
   handleWsError: (payload: WsErrorPayload) => void;
 
   hydrateCurrentMeeting: (
@@ -531,6 +535,11 @@ export interface MeetingStoreState {
     speakerId: string,
     newName: string,
   ) => Promise<SpeakerInfo>;
+  reassignUtteranceSpeaker: (
+    apiClient: LocalCoreApiClient,
+    utteranceId: string,
+    options: { targetSpeakerId?: string; newSpeakerName?: string; rebindVoiceprint?: boolean },
+  ) => Promise<MeetingUtterance>;
 
   triggerExplainNow: (
     apiClient: LocalCoreApiClient | null,
@@ -1015,6 +1024,10 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
           text: payload.text,
           start_ms: payload.start_ms,
           end_ms: payload.end_ms,
+          speaker_confidence:
+            typeof payload.speaker_confidence === 'number'
+              ? payload.speaker_confidence
+              : 1,
           is_mock: payload.is_mock,
         },
       ]);
@@ -1271,6 +1284,56 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
         meetingId: payload.meeting_id || state.meetingId,
         qas: nextQas,
         isMock: payload.is_mock === true ? true : state.isMock,
+      };
+    });
+  },
+
+  handleUtteranceSpeakerUpdated: (payload) => {
+    set((state) => ({
+      utterances: state.utterances.map((item) =>
+        item.utterance_id === payload.utterance_id
+          ? {
+              ...item,
+              speaker_id: payload.speaker_id,
+              speaker_name: payload.speaker_name,
+              speaker_color: payload.speaker_color,
+              speaker_confidence: payload.speaker_confidence,
+              text: payload.text || item.text,
+              start_ms: payload.start_ms ?? item.start_ms,
+              end_ms: payload.end_ms ?? item.end_ms,
+            }
+          : item,
+      ),
+    }));
+  },
+
+  handleSpeakerUpdated: (payload) => {
+    set((state) => {
+      const speakerId = payload.speaker_id || payload.id;
+      const name = payload.name || payload.speaker_name;
+      const color = payload.color;
+      const nextUtterances = state.utterances.map((item) =>
+        item.speaker_id === speakerId
+          ? { ...item, speaker_name: name, speaker_color: color }
+          : item,
+      );
+      const nextSegments = state.segments.map((seg) =>
+        seg.speaker_id === speakerId
+          ? { ...seg, speaker_name: name, speaker_color: color }
+          : seg,
+      );
+      const nextPartials: Partial<Record<AudioChannel, WsTranscriptPartialPayload>> = {};
+      for (const channel of ['loopback', 'mic'] as const) {
+        const entry = state.partialsByChannel[channel];
+        nextPartials[channel] =
+          entry && entry.speaker_id === speakerId
+            ? { ...entry, speaker_name: name, speaker_color: color }
+            : entry;
+      }
+      return {
+        utterances: nextUtterances,
+        segments: nextSegments,
+        partialsByChannel: nextPartials,
       };
     });
   },
@@ -1547,6 +1610,47 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
         renamingSpeakerId: null,
         lastError: formatError(err),
       });
+      throw err;
+    }
+  },
+
+  reassignUtteranceSpeaker: async (apiClient, utteranceId, options) => {
+    const state = get();
+    const meetingId = state.meetingId;
+    if (!meetingId) {
+      throw new Error('当前没有进行中的会议，无法修改说话人');
+    }
+    const targetSpeakerId = options.targetSpeakerId?.trim();
+    const newSpeakerName = options.newSpeakerName?.trim();
+    if (Boolean(targetSpeakerId) === Boolean(newSpeakerName)) {
+      throw new Error('请选择已有参会人或填写新的参会人名称');
+    }
+    set({ lastError: null });
+    try {
+      const updated = await apiClient.updateUtteranceSpeaker(meetingId, utteranceId, {
+        ...(targetSpeakerId ? { target_speaker_id: targetSpeakerId } : {}),
+        ...(newSpeakerName ? { new_speaker_name: newSpeakerName } : {}),
+        rebind_voiceprint: Boolean(options.rebindVoiceprint),
+      });
+      set((curr) => ({
+        utterances: curr.utterances.map((item) =>
+          item.utterance_id === updated.utterance_id
+            ? {
+                ...item,
+                speaker_id: updated.speaker_id,
+                speaker_name: updated.speaker_name,
+                speaker_color: updated.speaker_color,
+                speaker_confidence: updated.speaker_confidence ?? 1,
+                text: updated.text ?? item.text,
+                start_ms: updated.start_ms ?? item.start_ms,
+                end_ms: updated.end_ms ?? item.end_ms,
+              }
+            : item,
+        ),
+      }));
+      return updated;
+    } catch (err) {
+      set({ lastError: formatError(err) });
       throw err;
     }
   },

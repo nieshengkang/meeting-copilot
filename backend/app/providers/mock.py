@@ -141,7 +141,8 @@ class MockASRSession(ASRSession):
             for buffered in self._ring_buffer.drain():
                 await self._process_frame(buffered)
 
-    async def send_frame(self, pcm_frame: bytes) -> None:
+    async def send_frame(self, pcm_frame: bytes, *, timeline_ms: int | None = None) -> None:
+        _ = timeline_ms
         if self._paused:
             return
         if self._status != "connected":

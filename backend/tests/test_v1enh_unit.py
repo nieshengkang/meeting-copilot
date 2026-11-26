@@ -96,7 +96,7 @@ class _StubCloudLLM(LLMProvider):
         )
 
 
-def test_sqlite_smooth_migration_from_v4_to_v5(tmp_path: Path) -> None:
+def test_sqlite_smooth_migration_from_v4_to_v6(tmp_path: Path) -> None:
     db_path = tmp_path / "legacy_v4.db"
     conn = sqlite3.connect(str(db_path))
     conn.execute(
@@ -109,13 +109,13 @@ def test_sqlite_smooth_migration_from_v4_to_v5(tmp_path: Path) -> None:
     db = Database(db_path)
     db.initialize()
 
-    assert SCHEMA_VERSION == 5
+    assert SCHEMA_VERSION == 6
     with db.connection() as conn:
         versions = {
             int(r["version"])
             for r in conn.execute("SELECT version FROM schema_migrations").fetchall()
         }
-        assert {1, 2, 3, 4, 5}.issubset(versions)
+        assert {1, 2, 3, 4, 5, 6}.issubset(versions)
 
         tables = {
             str(r["name"])

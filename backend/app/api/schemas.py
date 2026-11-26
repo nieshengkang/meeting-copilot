@@ -23,6 +23,9 @@ class AudioSettings(_IgnoreExtraModel):
     output_device_id: str = Field(default="default", min_length=1)
     input_device_id: str = Field(default="default", min_length=1)
     mic_enabled: bool = True
+    remote_diarization_enabled: bool = True
+    diarization_match_threshold: float = Field(default=0.54, ge=0.40, le=0.75)
+    asr_max_sentence_silence_ms: int = Field(default=500, ge=250, le=1200)
 
 
 class ASRSettingsInput(_IgnoreExtraModel):
@@ -223,6 +226,8 @@ class WSEventType(str, Enum):
     EXPLAIN_DONE = "explain.done"
     ASK_DELTA = "ask.delta"
     ASK_DONE = "ask.done"
+    UTTERANCE_SPEAKER_UPDATED = "utterance.speaker_updated"
+    SPEAKER_UPDATED = "speaker.updated"
 
 
 class WSIncomingFrame(_IgnoreExtraModel):
@@ -440,6 +445,7 @@ class UtteranceResponse(BaseModel):
     text: str
     start_ms: int = Field(ge=0)
     end_ms: int = Field(ge=0)
+    speaker_confidence: float = Field(default=1.0, ge=0.0, le=1.0)
     created_at: str
 
 
@@ -459,6 +465,36 @@ class SpeakerResponse(BaseModel):
     color: str
     created_at: str
     updated_at: str
+    meeting_id: str | None = None
+    is_persistent: bool = False
+    has_voiceprint: bool = False
+    sample_duration_ms: int = Field(default=0, ge=0)
+
+
+class SpeakerListResponse(BaseModel):
+    items: list[SpeakerResponse]
+
+
+class UtteranceSpeakerUpdateRequest(_IgnoreExtraModel):
+    target_speaker_id: str | None = None
+    new_speaker_name: str | None = Field(default=None, max_length=64)
+    rebind_voiceprint: bool = False
+
+    @model_validator(mode="after")
+    def _validate_exactly_one(self) -> UtteranceSpeakerUpdateRequest:
+        target = (self.target_speaker_id or "").strip()
+        new_name = (self.new_speaker_name or "").strip()
+        if bool(target) == bool(new_name):
+            raise ValueError(
+                "Provide exactly one of target_speaker_id or new_speaker_name"
+            )
+        return self
+
+
+class VoiceprintClearResponse(BaseModel):
+    cleared: bool = True
+    speaker_id: str | None = None
+    cleared_count: int = Field(default=0, ge=0)
 
 
 class ReplayAcceptedResponse(BaseModel):

@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 DEFAULT_KB_ID = "default"
 DEFAULT_KB_NAME = "默认知识库"
 DEFAULT_SPEAKER_SELF_ID = "spk_self"
@@ -27,6 +27,57 @@ DEFAULT_SPEAKER_OTHER_COLOR = "#2563eb"
 def utc_now_iso() -> str:
     """Return current UTC timestamp formatted as ISO-8601 with trailing Z."""
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _table_columns(conn: sqlite3.Connection, table: str) -> set[str]:
+    rows = conn.execute(f"PRAGMA table_info({table})").fetchall()
+    return {str(row["name"]) for row in rows}
+
+
+def _add_column_if_missing(
+    conn: sqlite3.Connection,
+    *,
+    table: str,
+    column: str,
+    ddl: str,
+) -> None:
+    if column in _table_columns(conn, table):
+        return
+    conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+
+
+def _apply_schema_v6(conn: sqlite3.Connection) -> None:
+    """Idempotently upgrade a v5 (or older) database to Schema v6."""
+    _add_column_if_missing(
+        conn, table="speakers", column="meeting_id", ddl="TEXT DEFAULT NULL"
+    )
+    _add_column_if_missing(
+        conn,
+        table="speakers",
+        column="is_persistent",
+        ddl="INTEGER NOT NULL DEFAULT 0",
+    )
+    _add_column_if_missing(
+        conn, table="speakers", column="embedding_blob", ddl="BLOB DEFAULT NULL"
+    )
+    _add_column_if_missing(
+        conn,
+        table="speakers",
+        column="sample_duration_ms",
+        ddl="INTEGER NOT NULL DEFAULT 0",
+    )
+    _add_column_if_missing(
+        conn,
+        table="utterances",
+        column="speaker_confidence",
+        ddl="REAL NOT NULL DEFAULT 1.0",
+    )
+    conn.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_speakers_meeting_persistent
+        ON speakers(meeting_id, is_persistent)
+        """
+    )
 
 
 class Database:
@@ -175,6 +226,10 @@ class Database:
                     name TEXT NOT NULL,
                     role TEXT NOT NULL,
                     color TEXT NOT NULL,
+                    meeting_id TEXT DEFAULT NULL,
+                    is_persistent INTEGER NOT NULL DEFAULT 0,
+                    embedding_blob BLOB DEFAULT NULL,
+                    sample_duration_ms INTEGER NOT NULL DEFAULT 0,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 )
@@ -190,6 +245,7 @@ class Database:
                     text TEXT NOT NULL,
                     start_ms INTEGER NOT NULL DEFAULT 0,
                     end_ms INTEGER NOT NULL DEFAULT 0,
+                    speaker_confidence REAL NOT NULL DEFAULT 1.0,
                     created_at TEXT NOT NULL,
                     FOREIGN KEY (meeting_id) REFERENCES meetings(id) ON DELETE CASCADE,
                     FOREIGN KEY (speaker_id) REFERENCES speakers(id)
@@ -202,6 +258,7 @@ class Database:
                 ON utterances(meeting_id, start_ms ASC, created_at ASC)
                 """
             )
+            _apply_schema_v6(conn)
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS segments (
@@ -400,7 +457,7 @@ class Database:
                     now_iso,
                 ),
             )
-            for ver in (1, 2, 3, 4, SCHEMA_VERSION):
+            for ver in (1, 2, 3, 4, 5, SCHEMA_VERSION):
                 conn.execute(
                     """
                     INSERT OR IGNORE INTO schema_migrations (version, applied_at_ms)

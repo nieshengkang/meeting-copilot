@@ -6,7 +6,10 @@ from abc import ABC, abstractmethod
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal
+
+import numpy as np
 
 from app.core.errors import AppError, ErrorCode
 
@@ -62,6 +65,16 @@ class AudioDeviceInventory:
 
 
 @dataclass(frozen=True)
+class ASRWordTiming:
+    """One word/phrase returned by a real-time ASR engine (stream-relative ms)."""
+
+    text: str
+    start_ms: int
+    end_ms: int
+    punctuation: str = ""
+
+
+@dataclass(frozen=True)
 class ASRTranscriptEvent:
     """Streaming speech recognition result emitted by an `ASRSession`."""
 
@@ -71,6 +84,7 @@ class ASRTranscriptEvent:
     start_ms: int
     end_ms: int
     is_mock: bool
+    words: tuple[ASRWordTiming, ...] = ()
 
 
 class BoundedPCMFrameBuffer:
@@ -80,7 +94,7 @@ class BoundedPCMFrameBuffer:
         if max_frames <= 0:
             raise ValueError(f"max_frames must be > 0, got {max_frames}")
         self._max_frames = max_frames
-        self._frames: deque[bytes] = deque()
+        self._frames: deque[tuple[bytes, int | None]] = deque()
         self._dropped_frames = 0
 
     @property
@@ -94,18 +108,24 @@ class BoundedPCMFrameBuffer:
     def __len__(self) -> int:
         return len(self._frames)
 
-    def push(self, frame: bytes) -> bool:
+    def push(self, frame: bytes, timeline_ms: int | None = None) -> bool:
         """Append a 40ms PCM frame; evicts oldest if full. Returns True if a frame was evicted."""
         evicted = False
         if len(self._frames) >= self._max_frames:
             self._frames.popleft()
             self._dropped_frames += 1
             evicted = True
-        self._frames.append(frame)
+        self._frames.append((frame, timeline_ms))
         return evicted
 
     def drain(self) -> list[bytes]:
         """Remove and return all buffered frames in FIFO order."""
+        items = [frame for frame, _ in self._frames]
+        self._frames.clear()
+        return items
+
+    def drain_with_timeline(self) -> list[tuple[bytes, int | None]]:
+        """Remove and return buffered frames together with their meeting timeline offsets."""
         items = list(self._frames)
         self._frames.clear()
         return items
@@ -142,8 +162,13 @@ class ASRSession(ABC):
         """Open the ASR streaming session."""
 
     @abstractmethod
-    async def send_frame(self, pcm_frame: bytes) -> None:
-        """Send a single 40ms 16kHz/16bit/mono PCM frame (or buffer while reconnecting)."""
+    async def send_frame(self, pcm_frame: bytes, *, timeline_ms: int | None = None) -> None:
+        """Send a single 40ms 16kHz/16bit/mono PCM frame (or buffer while reconnecting).
+
+        `timeline_ms` is the meeting-relative offset of the first sample in this frame.
+        Real streaming providers use it to map engine-relative timestamps back onto the
+        in-memory meeting audio timeline. Legacy callers may omit it.
+        """
 
     @abstractmethod
     async def pause(self) -> None:
@@ -288,3 +313,30 @@ class AudioCaptureProvider(ABC):
                 details={"channel": channel, "device_id": target_id},
             )
         return matched
+
+
+class SpeakerDiarizationProvider(ABC):
+    """Local speaker segmentation + embedding provider (CPU ONNX, no audio persistence)."""
+
+    @property
+    @abstractmethod
+    def backend_name(self) -> Literal["sherpa_onnx", "unavailable"]:
+        """Diagnostic backend identifier exposed through `status.diarization_backend`."""
+
+    @property
+    @abstractmethod
+    def is_available(self) -> bool:
+        """Whether required model files and runtime dependencies are present."""
+
+    @property
+    @abstractmethod
+    def models_dir(self) -> Path:
+        """Directory containing the ONNX model files."""
+
+    @abstractmethod
+    def segment_turns(self, pcm_16k_mono: bytes) -> list[tuple[int, int, int]]:
+        """Return ordered `(start_ms, end_ms, local_speaker_label)` turns for one utterance."""
+
+    @abstractmethod
+    def extract_embedding(self, pcm_16k_mono: bytes) -> np.ndarray | None:
+        """Return an L2-normalized 192-d float32 speaker embedding, or None if too short/silent."""

@@ -28,18 +28,22 @@ from app.providers.base import (
     AudioCaptureProvider,
     AudioChannel,
     AudioDeviceInventory,
+    SpeakerDiarizationProvider,
 )
+from app.providers.diarization import SherpaOnnxDiarizationProvider
 from app.providers.registry import ProviderRegistry
 from app.storage.database import utc_now_iso
 from app.storage.meeting_repo import (
     MeetingRecord,
     MeetingRepository,
+    SPEAKER_COLOR_PALETTE,
     SpeakerRecord,
     UtteranceView,
 )
 from app.storage.settings_repo import SettingsRepository
 
 from .dedup import EchoDeduplicator
+from .diarizer import AudioTimelineRingBuffer, DiarizedChunk, SpeakerDiarizer
 from .replay import PreparedReplay, parse_replay_upload
 from .silence import SilenceMonitor
 
@@ -96,6 +100,7 @@ class RealtimeService:
         hotwords_provider: HotwordsProviderCallback | None = None,
         kb_lookup_fn: KBLookupCallback | None = None,
         usage_recorder: UsageRecorderCallback | None = None,
+        diarization_provider: SpeakerDiarizationProvider | None = None,
         silence_rms_threshold: float = 0.005,
         silence_duration_ms: int = 60_000,
         echo_window_ms: int = 3000,
@@ -114,6 +119,17 @@ class RealtimeService:
         self._hotwords_provider = hotwords_provider
         self._kb_lookup_fn = kb_lookup_fn
         self._usage_recorder = usage_recorder
+        self._diarization_provider: SpeakerDiarizationProvider = (
+            diarization_provider or SherpaOnnxDiarizationProvider()
+        )
+        self._diarizer = SpeakerDiarizer(
+            meeting_repo=meeting_repo,
+            timeline=AudioTimelineRingBuffer(),
+            provider=self._diarization_provider,
+            enabled=True,
+            match_threshold=0.54,
+        )
+        self._channel_timeline_ms: dict[AudioChannel, int] = {"loopback": 0, "mic": 0}
         self._active_hotwords: list[str] = []
         self._level_broadcast_interval_s = max(0.05, float(level_broadcast_interval_s))
 
@@ -159,6 +175,20 @@ class RealtimeService:
         except Exception:
             return True
 
+    def _apply_diarization_settings(self, settings: dict[str, Any]) -> None:
+        audio_cfg = settings.get("audio", {}) if isinstance(settings, dict) else {}
+        enabled = bool(audio_cfg.get("remote_diarization_enabled", True))
+        try:
+            threshold = float(audio_cfg.get("diarization_match_threshold", 0.54))
+        except (TypeError, ValueError):
+            threshold = 0.54
+        threshold = max(0.40, min(0.75, threshold))
+        self._diarizer.configure(
+            enabled=enabled,
+            match_threshold=threshold,
+            provider=self._diarization_provider,
+        )
+
     def set_event_sink(self, sink: EventSink | None) -> None:
         self._event_sink = sink
 
@@ -201,6 +231,8 @@ class RealtimeService:
                 cfg = {}
         asr_cfg = cfg.get("asr", {}) if isinstance(cfg, dict) else {}
         audio_cfg = cfg.get("audio", {}) if isinstance(cfg, dict) else {}
+        if cfg:
+            self._apply_diarization_settings(cfg)
         self._active_asr_provider = (
             str(asr_cfg.get("provider", "mock")).strip().lower() or "mock"
         )
@@ -257,6 +289,7 @@ class RealtimeService:
                 "loopback": self._asr_status["loopback"],
                 "mic": self._asr_status["mic"],
             },
+            "diarization_backend": self._diarizer.backend_name,
             "error": self._error,
         }
 
@@ -346,7 +379,7 @@ class RealtimeService:
             )
         return updated
 
-    def rename_speaker(self, speaker_id: str, name: str) -> SpeakerRecord:
+    async def rename_speaker(self, speaker_id: str, name: str) -> SpeakerRecord:
         cleaned = name.strip()
         if not cleaned:
             raise AppError(
@@ -362,7 +395,160 @@ class RealtimeService:
                 message=f"Speaker {speaker_id!r} not found",
                 details={"speaker_id": speaker_id},
             )
+        await self._emit("speaker.updated", self._speaker_payload(updated))
         return updated
+
+    @staticmethod
+    def _speaker_payload(speaker: SpeakerRecord) -> dict[str, Any]:
+        return {
+            "speaker_id": speaker.id,
+            "id": speaker.id,
+            "name": speaker.name,
+            "speaker_name": speaker.name,
+            "role": speaker.role,
+            "color": speaker.color,
+            "meeting_id": speaker.meeting_id,
+            "is_persistent": speaker.is_persistent,
+            "has_voiceprint": speaker.has_voiceprint,
+            "sample_duration_ms": speaker.sample_duration_ms,
+            "updated_at": speaker.updated_at,
+        }
+
+    def list_speakers(
+        self,
+        *,
+        scope: str | None = None,
+        meeting_id: str | None = None,
+    ) -> list[SpeakerRecord]:
+        normalized_scope = (scope or "").strip().lower() or None
+        if normalized_scope not in {None, "persistent", "meeting"}:
+            raise AppError(
+                code=ErrorCode.VALIDATION_ERROR,
+                status_code=422,
+                message="scope must be 'persistent' or 'meeting'",
+            )
+        return self._meeting_repo.list_speakers(scope=normalized_scope, meeting_id=meeting_id)
+
+    async def update_utterance_speaker(
+        self,
+        *,
+        meeting_id: str,
+        utterance_id: str,
+        target_speaker_id: str | None = None,
+        new_speaker_name: str | None = None,
+        rebind_voiceprint: bool = False,
+    ) -> UtteranceView:
+        meeting = self._meeting_repo.get_meeting(meeting_id)
+        if meeting is None:
+            raise AppError(
+                code=ErrorCode.MEETING_NOT_FOUND,
+                status_code=404,
+                message=f"Meeting {meeting_id!r} not found",
+                details={"meeting_id": meeting_id},
+            )
+        utterance = self._meeting_repo.get_utterance(utterance_id)
+        if utterance is None or utterance.meeting_id != meeting_id:
+            raise AppError(
+                code=ErrorCode.VALIDATION_ERROR,
+                status_code=404,
+                message=f"Utterance {utterance_id!r} not found in meeting {meeting_id!r}",
+                details={"meeting_id": meeting_id, "utterance_id": utterance_id},
+            )
+
+        cleaned_target = (target_speaker_id or "").strip() or None
+        cleaned_name = (new_speaker_name or "").strip() or None
+        if (cleaned_target is None) == (cleaned_name is None):
+            raise AppError(
+                code=ErrorCode.VALIDATION_ERROR,
+                status_code=422,
+                message="Provide exactly one of target_speaker_id or new_speaker_name",
+            )
+
+        if cleaned_target is not None:
+            target = self._meeting_repo.get_speaker(cleaned_target)
+            if target is None:
+                raise AppError(
+                    code=ErrorCode.SPEAKER_NOT_FOUND,
+                    status_code=404,
+                    message=f"Speaker {cleaned_target!r} not found",
+                    details={"speaker_id": cleaned_target},
+                )
+        else:
+            assert cleaned_name is not None
+            index = self._meeting_repo.next_other_speaker_index(meeting_id)
+            target = self._meeting_repo.create_speaker(
+                speaker_id=_make_id("spk"),
+                name=cleaned_name,
+                role="other",
+                color=SPEAKER_COLOR_PALETTE[(index - 1) % len(SPEAKER_COLOR_PALETTE)],
+                meeting_id=meeting_id,
+                is_persistent=False,
+            )
+
+        updated = self._meeting_repo.reassign_utterance(
+            utterance_id,
+            speaker_id=target.id,
+            speaker_confidence=1.0,
+        )
+        if updated is None:
+            raise AppError(
+                code=ErrorCode.VALIDATION_ERROR,
+                status_code=404,
+                message=f"Utterance {utterance_id!r} not found",
+                details={"utterance_id": utterance_id},
+            )
+
+        if rebind_voiceprint and self._meeting_id == meeting_id and target.role == "other":
+            rebound = await self._diarizer.rebind_voiceprint(
+                speaker_id=target.id,
+                start_ms=updated.start_ms,
+                end_ms=updated.end_ms,
+            )
+            if rebound:
+                if cleaned_name is not None:
+                    promoted = self._meeting_repo.rename_speaker(target.id, cleaned_name)
+                    if promoted is not None:
+                        target = promoted
+                else:
+                    refreshed = self._meeting_repo.get_speaker(target.id)
+                    if refreshed is not None:
+                        target = refreshed
+
+        await self._emit(
+            "utterance.speaker_updated",
+            {
+                "utterance_id": updated.utterance_id,
+                "meeting_id": updated.meeting_id,
+                "channel": updated.channel,
+                "speaker_id": updated.speaker_id,
+                "speaker_name": updated.speaker_name,
+                "speaker_color": updated.speaker_color,
+                "speaker_confidence": updated.speaker_confidence,
+                "text": updated.text,
+                "start_ms": updated.start_ms,
+                "end_ms": updated.end_ms,
+            },
+        )
+        if target.has_voiceprint:
+            await self._emit("speaker.updated", self._speaker_payload(target))
+        return updated
+
+    async def clear_speaker_voiceprint(self, speaker_id: str) -> SpeakerRecord:
+        cleared = self._meeting_repo.clear_speaker_voiceprint(speaker_id)
+        if not cleared:
+            raise AppError(
+                code=ErrorCode.SPEAKER_NOT_FOUND,
+                status_code=404,
+                message=f"Speaker {speaker_id!r} not found",
+                details={"speaker_id": speaker_id},
+            )
+        updated = self._meeting_repo.get_speaker(speaker_id)
+        assert updated is not None
+        await self._emit("speaker.updated", self._speaker_payload(updated))
+        return updated
+
+    async def clear_all_speaker_voiceprints(self) -> int:
+        return self._meeting_repo.clear_all_voiceprints()
 
     # ------------------------------------------------------------------
     # Internal Channel Callbacks (ASR & Audio Workers)
@@ -387,16 +573,16 @@ class RealtimeService:
         if meeting_id is None:
             return
 
-        speaker = self._meeting_repo.get_speaker_for_channel(event.channel)
+        default_speaker = self._meeting_repo.get_speaker_for_channel(event.channel)
         if not event.is_final:
             await self._emit(
                 "transcript.partial",
                 {
                     "meeting_id": meeting_id,
                     "channel": event.channel,
-                    "speaker_id": speaker.id,
-                    "speaker_name": speaker.name,
-                    "speaker_color": speaker.color,
+                    "speaker_id": default_speaker.id,
+                    "speaker_name": default_speaker.name,
+                    "speaker_color": default_speaker.color,
                     "text": event.text,
                     "start_ms": event.start_ms,
                     "is_mock": event.is_mock,
@@ -413,35 +599,68 @@ class RealtimeService:
                 logger.debug("Dropped duplicate loopback echo final for meeting=%s", meeting_id)
                 return
 
-        saved = self._meeting_repo.create_utterance(
-            utterance_id=_make_id("utt"),
-            meeting_id=meeting_id,
-            speaker_id=speaker.id,
-            channel=event.channel,
-            text=event.text,
-            start_ms=event.start_ms,
-            end_ms=max(event.start_ms, event.end_ms),
-        )
-        await self._emit(
-            "transcript.final",
-            {
-                "utterance_id": saved.utterance_id,
-                "meeting_id": saved.meeting_id,
-                "channel": saved.channel,
-                "speaker_id": saved.speaker_id,
-                "speaker_name": saved.speaker_name,
-                "speaker_color": saved.speaker_color,
-                "text": saved.text,
-                "start_ms": saved.start_ms,
-                "end_ms": saved.end_ms,
-                "is_mock": event.is_mock,
-            },
-        )
-        if self._on_utterance_final is not None:
+        chunks: list[DiarizedChunk]
+        if event.channel == "loopback" and not event.is_mock:
             try:
-                await self._on_utterance_final(saved)
+                chunks = await self._diarizer.process_final(event, meeting_id=meeting_id)
             except Exception as exc:
-                logger.warning("Utterance final callback failed for %s: %s", saved.utterance_id, exc)
+                logger.warning("Speaker diarization failed; falling back to spk_other: %s", type(exc).__name__)
+                chunks = [
+                    DiarizedChunk(
+                        text=event.text,
+                        start_ms=event.start_ms,
+                        end_ms=max(event.start_ms, event.end_ms),
+                        speaker_id=default_speaker.id,
+                        speaker_name=default_speaker.name,
+                        speaker_color=default_speaker.color,
+                        speaker_confidence=1.0,
+                    )
+                ]
+        else:
+            chunks = [
+                DiarizedChunk(
+                    text=event.text,
+                    start_ms=event.start_ms,
+                    end_ms=max(event.start_ms, event.end_ms),
+                    speaker_id=default_speaker.id,
+                    speaker_name=default_speaker.name,
+                    speaker_color=default_speaker.color,
+                    speaker_confidence=1.0,
+                )
+            ]
+
+        for chunk in chunks:
+            saved = self._meeting_repo.create_utterance(
+                utterance_id=_make_id("utt"),
+                meeting_id=meeting_id,
+                speaker_id=chunk.speaker_id,
+                channel=event.channel,
+                text=chunk.text,
+                start_ms=chunk.start_ms,
+                end_ms=chunk.end_ms,
+                speaker_confidence=chunk.speaker_confidence,
+            )
+            await self._emit(
+                "transcript.final",
+                {
+                    "utterance_id": saved.utterance_id,
+                    "meeting_id": saved.meeting_id,
+                    "channel": saved.channel,
+                    "speaker_id": saved.speaker_id,
+                    "speaker_name": saved.speaker_name,
+                    "speaker_color": saved.speaker_color,
+                    "speaker_confidence": saved.speaker_confidence,
+                    "text": saved.text,
+                    "start_ms": saved.start_ms,
+                    "end_ms": saved.end_ms,
+                    "is_mock": event.is_mock,
+                },
+            )
+            if self._on_utterance_final is not None:
+                try:
+                    await self._on_utterance_final(saved)
+                except Exception as exc:
+                    logger.warning("Utterance final callback failed for %s: %s", saved.utterance_id, exc)
 
     async def ingest_pcm_frame(
         self,
@@ -457,9 +676,12 @@ class RealtimeService:
 
         level = compute_pcm_rms(pcm_frame) if rms is None else rms
         self._audio_levels[channel] = level
+        timeline_ms = self._channel_timeline_ms[channel]
+        self._channel_timeline_ms[channel] = timeline_ms + FRAME_DURATION_MS
 
         silence_changed = False
         if channel == "loopback":
+            self._diarizer.timeline.append(timeline_ms, pcm_frame)
             prev_warn = self._silence_monitor.warning
             new_warn = self._silence_monitor.observe(
                 level,
@@ -470,7 +692,7 @@ class RealtimeService:
 
         session = self._asr_sessions.get(channel)
         if session is not None:
-            await session.send_frame(pcm_frame)
+            await session.send_frame(pcm_frame, timeline_ms=timeline_ms)
 
         now = time.monotonic()
         if (
@@ -833,6 +1055,9 @@ class RealtimeService:
         self._audio_levels = {"loopback": 0.0, "mic": 0.0}
         self._silence_monitor.reset()
         self._echo_dedup.reset()
+        self._apply_diarization_settings(settings)
+        self._diarizer.reset_meeting()
+        self._channel_timeline_ms = {"loopback": 0, "mic": 0}
         self._accumulated_active_ms = 0
         self._started_monotonic = time.monotonic()
         self._last_level_broadcast_monotonic = time.monotonic()
@@ -851,6 +1076,7 @@ class RealtimeService:
         self._state = "paused"
         self._error = None
         self._replay_resume_event.clear()
+        self._diarizer.clear_audio()
 
         for worker in self._capture_workers.values():
             worker.pause()
@@ -976,6 +1202,8 @@ class RealtimeService:
         self._accumulated_active_ms = 0
         self._silence_monitor.reset()
         self._echo_dedup.reset()
+        self._diarizer.clear_audio()
+        self._channel_timeline_ms = {"loopback": 0, "mic": 0}
         self._replay_resume_event.set()
 
     # ------------------------------------------------------------------
@@ -1055,6 +1283,9 @@ class RealtimeService:
             }
             self._silence_monitor.reset()
             self._echo_dedup.reset()
+            self._apply_diarization_settings(settings)
+            self._diarizer.reset_meeting()
+            self._channel_timeline_ms = {"loopback": 0, "mic": 0}
             self._accumulated_active_ms = 0
             self._started_monotonic = time.monotonic()
             self._last_level_broadcast_monotonic = 0.0
