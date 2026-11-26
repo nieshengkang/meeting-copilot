@@ -51,12 +51,15 @@ import type {
   ReplayMeetingResponse,
   SegmentFeedbackResponse,
   SpeakerInfo,
+  SpeakerListResponse,
   UpdateKbDocumentRequest,
   UpdateKbTermRequest,
   UpdateKnowledgeBaseRequest,
   UpdateMeetingSummaryRequest,
+  UpdateUtteranceSpeakerRequest,
   UploadConflictPolicy,
   UsageSummaryResponse,
+  VoiceprintClearResponse,
 } from '../types/contract';
 
 export type FetchImpl = typeof fetch;
@@ -418,6 +421,68 @@ export class LocalCoreApiClient {
         body: { name: name.trim() },
       },
     );
+  }
+
+  async listSpeakers(params?: {
+    scope?: 'persistent' | 'meeting';
+    meetingId?: string;
+  }): Promise<SpeakerInfo[]> {
+    const qs = new URLSearchParams();
+    if (params?.scope) {
+      qs.set('scope', params.scope);
+    }
+    if (params?.meetingId) {
+      qs.set('meeting_id', params.meetingId);
+    }
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    const response = await this.request<SpeakerListResponse>(
+      `/api/v1/speakers${suffix}`,
+      {
+        method: 'GET',
+        requiresAuth: true,
+      },
+    );
+    return Array.isArray(response.items) ? response.items : [];
+  }
+
+  async updateUtteranceSpeaker(
+    meetingId: string,
+    utteranceId: string,
+    payload: UpdateUtteranceSpeakerRequest,
+  ): Promise<MeetingUtterance> {
+    return this.request<MeetingUtterance>(
+      `/api/v1/meetings/${encodeURIComponent(meetingId)}/utterances/${encodeURIComponent(utteranceId)}/speaker`,
+      {
+        method: 'PATCH',
+        requiresAuth: true,
+        body: {
+          ...(payload.target_speaker_id
+            ? { target_speaker_id: payload.target_speaker_id }
+            : {}),
+          ...(payload.new_speaker_name
+            ? { new_speaker_name: payload.new_speaker_name }
+            : {}),
+          rebind_voiceprint: Boolean(payload.rebind_voiceprint),
+        },
+      },
+    );
+  }
+
+  async clearSpeakerVoiceprint(speakerId: string): Promise<VoiceprintClearResponse> {
+    return this.request<VoiceprintClearResponse>(
+      `/api/v1/speakers/${encodeURIComponent(speakerId)}/voiceprint`,
+      {
+        method: 'DELETE',
+        requiresAuth: true,
+      },
+    );
+  }
+
+  async clearAllSpeakerVoiceprints(): Promise<VoiceprintClearResponse> {
+    return this.request<VoiceprintClearResponse>('/api/v1/speakers/voiceprints', {
+      method: 'DELETE',
+      requiresAuth: true,
+    });
   }
 
   async startReplayMeeting(

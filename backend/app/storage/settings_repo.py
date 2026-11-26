@@ -49,6 +49,9 @@ def default_settings_dict() -> dict[str, Any]:
                 "output_device_id": "default",
                 "input_device_id": "default",
                 "mic_enabled": True,
+                "remote_diarization_enabled": True,
+                "diarization_match_threshold": 0.54,
+                "asr_max_sentence_silence_ms": 500,
             },
             "asr": {
                 "provider": "mock",

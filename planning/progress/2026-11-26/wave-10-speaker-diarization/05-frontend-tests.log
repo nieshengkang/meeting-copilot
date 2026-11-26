@@ -1,0 +1,136 @@
+
+> meeting-copilot-frontend@1.4.0 test
+> vitest run
+
+
+ RUN  v3.2.7 F:/chongwu/meeting-copilot/frontend
+
+ ✓ tests/settingsTransfer.test.ts (7 tests) 2882ms
+   ✓ Portable Settings Export/Import & AES-256-GCM Encryption > round-trips all allowed scrypt N values (16384, 32768, 65536) without memory-limit errors  1916ms
+   ✓ Portable Settings Export/Import & AES-256-GCM Encryption > rejects wrong passphrase, short passphrase, tampered ciphertext, and abusive scrypt N DoS parameters  653ms
+ ✓ tests/settingsPageM3.test.tsx (2 tests) 2181ms
+   ✓ SettingsPage (M3 audio device dropdowns & Tencent ASR AppID) > loads GET /api/v1/audio/devices into dropdowns, supports refresh, and shows mock audio notice when is_mock is true  816ms
+   ✓ SettingsPage (M3 audio device dropdowns & Tencent ASR AppID) > edits and saves non-sensitive Tencent ASR AppID via PUT /api/v1/settings without touching localStorage  1361ms
+ ✓ tests/m6Phase2SettingsHub.test.tsx (6 tests) 2643ms
+   ✓ M6-UI-002 Phase 2 — Master-Detail Settings Center & Alibaba DashScope One-Stop Provider Hub > navigates all 5 Master-Detail categories, keeps DPAPI/safeStorage jargon out of normal tabs, and wires Appearance theme/sidebar controls  825ms
+   ✓ M6-UI-002 Phase 2 — Master-Detail Settings Center & Alibaba DashScope One-Stop Provider Hub > saves all 3 DashScope secrets in ONE bridge.saveSecrets call, updates settings, and runs 3 connectivity checks in parallel  486ms
+   ✓ M6-UI-002 Phase 2 — Master-Detail Settings Center & Alibaba DashScope One-Stop Provider Hub > toggles between Provider Hub and Advanced Mix-and-Match mode and supports clearing all secrets in Diagnostics tab  621ms
+   ✓ M6-UI-002 Phase 2 — Master-Detail Settings Center & Alibaba DashScope One-Stop Provider Hub > breaks infinite 900ms auto-save retry loop when PUT /api/v1/settings fails and only retries on a new edit (H-1)  317ms
+ ✓ tests/settingsTransferUi.test.tsx (4 tests) 2711ms
+   ✓ SettingsPage One-Click Import & Export Flow > validates export passphrase rules and invokes exportSettingsBundle without machine audio IDs  1044ms
+   ✓ SettingsPage One-Click Import & Export Flow > handles wrong passphrase retry on import, preserves target PC hardware audio IDs, and applies theme + sidebar  815ms
+   ✓ SettingsPage One-Click Import & Export Flow > supports sanitized non-secret export and non-secret atomic import via appliedSettings without passphrase  554ms
+ ✓ tests/v101SettingsUxAndDashScope.test.tsx (2 tests) 2908ms
+   ✓ V1.0.1 SettingsPage UX & DashScope ASR > auto-saves dirty settings before connectivity test and supports DashScope ASR single-key input  2711ms
+ ✓ tests/productionModeAndReadiness.test.tsx (5 tests) 2727ms
+   ✓ Production mode UI guards, pre-start readiness & granular mock badges > hides demo preset & mock provider options in SettingsPage and OnboardingModal under production  1652ms
+   ✓ Production mode UI guards, pre-start readiness & granular mock badges > disables start button with actionable reason when pre-checks fail, and sends source_mode="live" when ready  703ms
+   ✓ Production mode UI guards, pre-start readiness & granular mock badges > retains historical mock meetings in HistoryPage and explicitly labels them 演示模式数据  320ms
+ ✓ tests/m6Phase2MeetingFullscreenAndDial.test.tsx (5 tests) 3197ms
+   ✓ M6-UI-002 Phase 2 — Slim Top Bar, 3-Module Independent Fullscreen & 360° Radial Action Dial > keeps Meeting top bar slim without the 5 moved control buttons, renders resizable split panes, and manages KB multi-selection via Popover  1327ms
+   ✓ M6-UI-002 Phase 2 — Slim Top Bar, 3-Module Independent Fullscreen & 360° Radial Action Dial > supports independent fullscreen for transcript, explain (with citation Sheet & layered Esc), and context (with pinned Ask bar), preserving scrollTop and handling WS offline  1265ms
+ ✓ tests/meetingPage.test.tsx (5 tests) 3891ms
+   ✓ MeetingPage (M3 three-column realtime transcript & controls) > renders PRD §6 three-column layout and gates first start behind privacy compliance modal  800ms
+   ✓ MeetingPage (M3 three-column realtime transcript & controls) > supports pause, resume, stop confirm, toggle_mic and disables controls when WS is disconnected  596ms
+   ✓ MeetingPage (M3 three-column realtime transcript & controls) > renders final & partial transcripts, supports inline speaker rename, and shows scroll-to-latest on manual scroll up  1398ms
+   ✓ MeetingPage (M3 three-column realtime transcript & controls) > uploads .json/.wav file via mock meeting replay modal and emits sonner toast notice + MockModeBadge  897ms
+ ✓ tests/m6Phase3KbAndHistory.test.tsx (7 tests) 5027ms
+   ✓ M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign > KnowledgeBasePage renders EmptyState for 0 docs, handles full-area drag-and-drop upload into enterprise table, and opens Radix Sheet preview  1448ms
+   ✓ M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign > GlossaryTab guards against async race conditions when rapidly switching between KBs  592ms
+   ✓ M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign > HistoryPage groups meetings by 今天/本周/更早, defaults to reading-first Markdown summary with Edit/Save toggle, and switches left pane for embedded search  1079ms
+   ✓ M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign > HistoryPage does not lock out Generate button on Meeting B when switching away from in-flight generateMeetingSummary on Meeting A (HIGH #2)  624ms
+   ✓ M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign > GlossaryTab does not lock out Extract button on KB switch and blocks A -> B -> A stale extract overwrite (HIGH #3)  624ms
+   ✓ M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign > HistoryPage restores the date-grouped meeting list seamlessly when Backspacing search input to empty (LOW #8)  362ms
+ ✓ tests/knowledgeBasePage.test.tsx (6 tests) 7093ms
+   ✓ KnowledgeBasePage — workspace, conflict modal, preview highlight & search test > renders KB workspace, protects default KB, shows MockModeBadge and triggers one-click reindex banner  1967ms
+   ✓ KnowledgeBasePage — workspace, conflict modal, preview highlight & search test > shows 409 DOC_CONFLICT modal on duplicate upload and resolves via overwrite  1007ms
+   ✓ KnowledgeBasePage — workspace, conflict modal, preview highlight & search test > runs hybrid search, shows scores + citation + MockModeBadge, and opens highlighted preview drawer with Markdown table on hit click  1500ms
+   ✓ KnowledgeBasePage — workspace, conflict modal, preview highlight & search test > displays 409 KB_REINDEX_REQUIRED alert in search tab and triggers reindex on button click  1087ms
+   ✓ KnowledgeBasePage — workspace, conflict modal, preview highlight & search test > supports creating KB, client-side rejecting unsupported files, toggling enabled, reparsing, and deleting documents  1460ms
+ ✓ tests/m6Phase1ShellAndTheme.test.tsx (11 tests) 6990ms
+   ✓ M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Palette & Onboarding > lands on meeting tab by default, removes dev/milestone badges, and collapses/expands sidebar with persistence  1132ms
+   ✓ M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Palette & Onboarding > switches light -> dark -> system theme and synchronizes .dark class on documentElement  883ms
+   ✓ M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Palette & Onboarding > shows engine readiness in BottomStatusBar, opens diagnostic Popover with WS/latency/restart, and surfaces honest mock badge  319ms
+   ✓ M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Palette & Onboarding > opens Command Palette on Ctrl+K, navigates to settings and usage, and switches theme  2012ms
+   ✓ M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Palette & Onboarding > shows first-run OnboardingModal when all providers are default mock after settings load, and dismisses cleanly  1008ms
+   ✓ M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Palette & Onboarding > allows choosing demo mode in OnboardingModal to stay on meeting page without navigating away  415ms
+   ✓ M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Palette & Onboarding > does not show OnboardingModal when a real cloud provider is already configured, and supports Ctrl+Shift+M floating shortcut  379ms
+   ✓ M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Palette & Onboarding > suppresses Ctrl+K while OnboardingModal is open and ignores repeated Ctrl+K keydown events  539ms
+ ✓ tests/m5HistoryPage.test.tsx (2 tests) 2175ms
+   ✓ HistoryPage & Post-Meeting Summary Modal (M5 AC-2 & AC-3) > renders meeting list, runs cross-meeting search to jump to hit, edits/copies/exports summary, and deletes with confirmation  1614ms
+   ✓ HistoryPage & Post-Meeting Summary Modal (M5 AC-2 & AC-3) > opens post-meeting summary modal on Stop in MeetingPage, generates summary, and navigates to History Summary tab  542ms
+ ✓ tests/productTour.test.tsx (4 tests) 765ms
+   ✓ M7-FE-003: Versioned Product Tour & Help Center > navigates all 6 tour pages via buttons and keyboard arrows, and fires skip/complete  560ms
+ ✓ tests/windowChromeAndSplash.test.tsx (9 tests) 1057ms
+   ✓ Frameless Desktop Chrome & Startup Splash Animation > App syncs resolvedTheme to desktop bridge setTitleBarTheme on mount and theme change  699ms
+stderr | tests/wave10DiarizationUx.test.tsx > Wave 10 speaker diarization UX > renders diarization telemetry and low-confidence speaker warning
+Warning: An update to MeetingPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at MeetingPage (F:\chongwu\meeting-copilot\frontend\src\pages\MeetingPage.tsx:147:66)
+
+stderr | tests/wave10DiarizationUx.test.tsx > Wave 10 speaker diarization UX > renders diarization telemetry and low-confidence speaker warning
+Warning: An update to MeetingPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link/wrap-tests-with-act
+    at MeetingPage (F:\chongwu\meeting-copilot\frontend\src\pages\MeetingPage.tsx:147:66)
+
+ ✓ tests/wave8UxRedesign.test.tsx (3 tests) 1068ms
+   ✓ Wave 8 P0 UX Redesign (M8-FE-002 / M8-FE-004 / M8-FE-005) > M8-FE-004: FloatingOverlayView supports screen-share shield, history paging + unseen jump, bookmark, inline citation preview, quick ask, and collapse capsule  636ms
+ ✓ tests/m5GlossaryAndHighlight.test.tsx (3 tests) 2455ms
+   ✓ Glossary Tab & In-Meeting Term Highlighting (M5 AC-4) > supports KnowledgeBasePage Glossary tab: auto-extract, add, edit, and delete terms  1361ms
+   ✓ Glossary Tab & In-Meeting Term Highlighting (M5 AC-4) > highlights active terms in MeetingPage TranscriptPanel and ExplainCardStream with hover definition  945ms
+ ✓ tests/wave10DiarizationUx.test.tsx (3 tests) 1604ms
+   ✓ Wave 10 speaker diarization UX > renders diarization telemetry and low-confidence speaker warning  743ms
+   ✓ Wave 10 speaker diarization UX > shows persisted voiceprint speakers and supports one-click clear in settings  833ms
+ ✓ tests/layoutAndPreviewWidth.test.tsx (5 tests) 1544ms
+   ✓ Full-Width Workspace Layouts & 65% Document Preview Drawer > HistoryPage stretches detail body full-width without centered max-w constraints  368ms
+   ✓ Full-Width Workspace Layouts & 65% Document Preview Drawer > DocumentPreviewDrawer opens at 65vw width without default max-w-md constraint  522ms
+ ✓ tests/networkSettings.test.tsx (1 test) 1882ms
+   ✓ Settings network policy and diagnostics UI > configures custom proxy and renders actionable LLM/DNS diagnostics  1871ms
+ ✓ tests/m4MeetingPage.test.tsx (2 tests) 3155ms
+   ✓ MeetingPage (M4 four-block explain cards, citation click-through highlight, follow-up ask & KB selector) > renders 4-block explanation card, merged & fallback badges, switches verbosity to concise, and opens highlighted PRD chunk on citation click  1784ms
+   ✓ MeetingPage (M4 four-block explain cards, citation click-through highlight, follow-up ask & KB selector) > supports follow-up ask via segment card, 3 preset quick question capsules, Ctrl+Shift+Q shortcut, and top KB multi-selector  1346ms
+ ✓ tests/m5Contract05Api.test.ts (3 tests) 187ms
+ ✓ tests/kbStore.test.ts (6 tests) 79ms
+ ✓ tests/streamingFollowScroll.test.tsx (3 tests) 735ms
+   ✓ M7-FE-002: RAG streaming follow scroll (jsdom unit/DOM behavior) > aligns new streaming card header, follows section switch, pauses on scroll up, resumes on button click, and stops when done  513ms
+ ✓ tests/realtimeContract.test.ts (6 tests) 82ms
+ ✓ tests/m4ExplainAskContract.test.ts (4 tests) 88ms
+ ✓ tests/m5UsageAndPolish.test.tsx (3 tests) 584ms
+   ✓ SettingsPage Usage Card & Wave 4 Reviewer Polish (M5 AC-5 & AC-6) > renders local usage & cost estimation card in SettingsPage with mock mode ¥0.00 label and refresh support  519ms
+ ✓ tests/m4FloatingOverlay.test.tsx (3 tests) 812ms
+   ✓ FloatingOverlayView & M4 Milestone Sidebar (AC-5 & AC-6) > defaults to explain_only mode, toggles transcript_and_explain, adjusts opacity via copilotBridge, switches verbosity and returns to main window  370ms
+ ✓ tests/kbApiClient.test.ts (6 tests) 104ms
+ ✓ tests/meetingStore.test.ts (5 tests) 51ms
+ ✓ tests/apiClient.test.ts (5 tests) 53ms
+ ✓ tests/wsClient.test.ts (3 tests) 76ms
+ ✓ tests/secretStore.test.ts (4 tests) 114ms
+ ✓ tests/m4MeetingStore.test.ts (3 tests) 59ms
+ ✓ tests/systemProxy.test.ts (4 tests) 20ms
+ ✓ tests/backendManager.test.ts (12 tests) 479ms
+ ✓ tests/meetingKbScope.test.ts (6 tests) 41ms
+ ✓ tests/settingsImportMerge.test.ts (2 tests) 12ms
+ ✓ tests/preloadSandbox.test.ts (2 tests) 10ms
+ ✓ tests/windowPrefs.test.ts (2 tests) 13ms
+ ✓ tests/settingsStore.test.tsx (5 tests) 136ms
+
+ Test Files  40 passed (40)
+      Tests  179 passed (179)
+   Start at  10:40:41
+   Duration  36.94s (transform 7.88s, setup 18.89s, collect 174.43s, tests 61.69s, environment 79.86s, prepare 18.16s)
+

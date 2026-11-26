@@ -87,6 +87,7 @@ class _FakeDashScopeWS:
         sentence_end: bool,
         begin_time: int,
         end_time: int,
+        words: list[dict[str, Any]] | None = None,
     ) -> None:
         await self._incoming.put(
             json.dumps(
@@ -99,6 +100,7 @@ class _FakeDashScopeWS:
                                 "sentence_end": sentence_end,
                                 "begin_time": begin_time,
                                 "end_time": end_time,
+                                **({"words": words} if words is not None else {}),
                             }
                         }
                     },
@@ -254,6 +256,112 @@ def test_dashscope_asr_streaming_session_partial_final_and_finish() -> None:
         assert any(isinstance(x, bytes) for x in fake_ws.sent)
         assert any(isinstance(x, str) and '"finish-task"' in x for x in fake_ws.sent)
         assert ("loopback", "closed") in statuses
+
+    asyncio.run(_run())
+
+
+def test_dashscope_words_and_meeting_timeline_offset_mapping() -> None:
+    async def _run() -> None:
+        fake_ws = _FakeDashScopeWS()
+
+        async def _connector(url: str, headers: dict[str, str], timeout: float) -> Any:
+            return fake_ws
+
+        events: list[ASRTranscriptEvent] = []
+
+        async def _on_transcript(evt: ASRTranscriptEvent) -> None:
+            events.append(evt)
+
+        provider = DashScopeASRProvider(
+            api_key="sk-stream-key",
+            model="paraformer-realtime-v2",
+            ws_connector=_connector,
+        )
+        session = provider.create_session(
+            channel="loopback",
+            on_transcript=_on_transcript,
+        )
+        await session.start()
+        run_task = json.loads(fake_ws.sent[0])
+        params = run_task["payload"]["parameters"]
+        assert params["semantic_punctuation_enabled"] is False
+        assert params["punctuation_prediction_enabled"] is True
+        assert params["max_sentence_silence"] == 500
+
+        # The meeting timeline already advanced 4s before this ASR task's first byte.
+        await session.send_frame(b"\x01\x02" * 160, timeline_ms=4000)
+        await fake_ws.push_sentence(
+            text="先确认口径。",
+            sentence_end=True,
+            begin_time=100,
+            end_time=900,
+            words=[
+                {"text": "先", "begin_time": 100, "end_time": 300, "punctuation": ""},
+                {"text": "确认", "begin_time": 300, "end_time": 600, "punctuation": ""},
+                {"text": "口径", "begin_time": 600, "end_time": 900, "punctuation": "。"},
+            ],
+        )
+        await asyncio.sleep(0.05)
+        await session.stop()
+
+        assert len(events) == 1
+        evt = events[0]
+        assert evt.start_ms == 4100
+        assert evt.end_ms == 4900
+        assert [(w.text, w.start_ms, w.end_ms, w.punctuation) for w in evt.words] == [
+            ("先", 4100, 4300, ""),
+            ("确认", 4300, 4600, ""),
+            ("口径", 4600, 4900, "。"),
+        ]
+
+    asyncio.run(_run())
+
+
+def test_dashscope_reconnect_reanchors_timeline_to_replayed_buffer() -> None:
+    async def _run() -> None:
+        first_ws = _FakeDashScopeWS()
+        second_ws = _FakeDashScopeWS()
+        sockets = [first_ws, second_ws]
+
+        async def _connector(url: str, headers: dict[str, str], timeout: float) -> Any:
+            _ = url, headers, timeout
+            return sockets.pop(0)
+
+        events: list[ASRTranscriptEvent] = []
+
+        async def _on_transcript(evt: ASRTranscriptEvent) -> None:
+            events.append(evt)
+
+        provider = DashScopeASRProvider(
+            api_key="sk-stream-key",
+            ws_connector=_connector,
+        )
+        session = provider.create_session(
+            channel="loopback",
+            on_transcript=_on_transcript,
+        )
+        await session.start()
+        await session.send_frame(b"\x01\x02" * 160, timeline_ms=4000)
+        assert session._task_base_timeline_ms == 4000
+
+        # Simulate a dropped task: the next task starts at the first replayed frame (5.04s).
+        session._task_base_timeline_ms = None
+        session._ring_buffer.push(b"\x03\x04" * 160, 5040)
+        await session._connect_once()
+        assert session._task_base_timeline_ms == 5040
+
+        await second_ws.push_sentence(
+            text="重连后的句子。",
+            sentence_end=True,
+            begin_time=0,
+            end_time=500,
+        )
+        await asyncio.sleep(0.05)
+        await session.stop()
+
+        assert len(events) == 1
+        assert events[0].start_ms == 5040
+        assert events[0].end_ms == 5540
 
     asyncio.run(_run())
 

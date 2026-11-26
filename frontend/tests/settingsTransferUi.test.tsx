@@ -41,6 +41,9 @@ describe('SettingsPage One-Click Import & Export Flow', () => {
         output_device_id: 'target_pc_speaker_wasapi_42',
         input_device_id: 'target_pc_mic_wasapi_7',
         mic_enabled: true,
+        remote_diarization_enabled: true,
+        diarization_match_threshold: 0.54,
+        asr_max_sentence_silence_ms: 500,
       },
       asr: {
         ...DEFAULT_APP_SETTINGS.asr,
@@ -295,6 +298,9 @@ describe('SettingsPage One-Click Import & Export Flow', () => {
       output_device_id: 'target_pc_speaker_wasapi_42',
       input_device_id: 'target_pc_mic_wasapi_7',
       mic_enabled: false,
+      remote_diarization_enabled: true,
+      diarization_match_threshold: 0.54,
+      asr_max_sentence_silence_ms: 500,
     });
     expect(putPayloads[0].asr.engine).toBe('fun-asr-realtime');
     expect(putPayloads[0].llm.primary_profile_id).toBe('qwen_custom');
@@ -344,6 +350,9 @@ describe('SettingsPage One-Click Import & Export Flow', () => {
         output_device_id: 'target_pc_speaker_wasapi_42',
         input_device_id: 'target_pc_mic_wasapi_7',
         mic_enabled: false,
+        remote_diarization_enabled: true,
+        diarization_match_threshold: 0.54,
+        asr_max_sentence_silence_ms: 500,
       },
       asr: {
         ...DEFAULT_APP_SETTINGS.asr,

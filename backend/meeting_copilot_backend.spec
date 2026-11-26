@@ -75,6 +75,25 @@ for pkg in ("lancedb", "pyarrow", "lxml", "pyaudiowpatch"):
     binaries += pkg_bins
     hiddenimports += [m for m in pkg_hidden if not _is_test_artifact(m)]
 
+# sherpa-onnx ships native ONNX Runtime libraries and Python extension modules.
+for pkg in ("sherpa_onnx", "sherpa_onnx_core"):
+    try:
+        pkg_datas, pkg_bins, pkg_hidden = collect_all(pkg)
+    except Exception:
+        continue
+    datas += [d for d in pkg_datas if not _is_test_artifact(d[0]) and not _is_test_artifact(d[1])]
+    binaries += pkg_bins
+    hiddenimports += [m for m in pkg_hidden if not _is_test_artifact(m)]
+
+_diarization_models_dir = BACKEND_DIR / "models" / "diarization"
+for _model_name in (
+    "pyannote-segmentation-3.0.onnx",
+    "3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx",
+):
+    _model_path = _diarization_models_dir / _model_name
+    if _model_path.is_file():
+        datas.append((str(_model_path), "models/diarization"))
+
 binaries += collect_dynamic_libs("soxr")
 hiddenimports += collect_submodules("soxr")
 hiddenimports += [m for m in collect_submodules("lance_namespace") if not _is_test_artifact(m)]

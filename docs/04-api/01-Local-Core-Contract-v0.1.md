@@ -88,7 +88,10 @@ Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确�
   "audio": {
     "output_device_id": "default",
     "input_device_id": "default",
-    "mic_enabled": true
+    "mic_enabled": true,
+    "remote_diarization_enabled": true,
+    "diarization_match_threshold": 0.54,
+    "asr_max_sentence_silence_ms": 500
   },
   "asr": {
     "provider": "mock",
@@ -140,6 +143,11 @@ Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确�
 - SOCKS 代理需要后端安装 `python-socks[asyncio]`（WebSocket）与 `socksio`（httpx）；依赖缺失时返回 `NETWORK_PROXY_FAILED`，不得误报服务商不可达；
 - `no_proxy` 为逗号分隔直连规则，`localhost`、`127.0.0.1`、`::1` 永远直连；
 - `has_proxy_password` 为只读瞬时字段，不得持久化。
+
+`audio` 新增 Wave 10（CCR-003 / v1.4.0）向后兼容字段：
+- `remote_diarization_enabled`: 默认 `true`；关闭后所有 `loopback` 固定归入 `spk_other`，回退 v1.3.0 行为；
+- `diarization_match_threshold`: 余弦相似度匹配阈值，范围 `[0.40, 0.75]`，默认 `0.54`；
+- `asr_max_sentence_silence_ms`: 百炼实时 ASR 断句静音阈值，范围 `[250, 1200]`，默认 `500`（同时启用标点预测、关闭语义断句）。
 
 ### 3.3 更新非敏感设置
 - `PUT /api/v1/settings`（需鉴权）
@@ -267,3 +275,5 @@ Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确�
 - `segment.created`
 - `explain.delta`、`explain.done`
 - `ask.delta`、`ask.done`
+- `utterance.speaker_updated`（Wave 10：单句改归属同步）
+- `speaker.updated`（Wave 10：说话人改名/声纹状态同步）

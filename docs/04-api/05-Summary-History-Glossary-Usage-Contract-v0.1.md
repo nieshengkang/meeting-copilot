@@ -41,7 +41,7 @@
 
 ---
 
-## 2. SQLite 持久化模型（Schema v5，`backend/app/storage/` 唯一管理）
+## 2. SQLite 持久化模型（Schema v6，`backend/app/storage/` 唯一管理）
 
 - `summaries`：`meeting_id` (PK), `content_md`, `model`, `provider`, `is_mock` (bool), `used_map_reduce` (bool), `updated_at`, `created_at`
 - `kb_terms`：`id`, `kb_id`, `term`, `definition`, `source_chunk_id`, `source_doc_id`, `source_doc_name`, `source_heading_path`, `created_at`, `updated_at`（唯一约束 `(kb_id, lower(term))`）

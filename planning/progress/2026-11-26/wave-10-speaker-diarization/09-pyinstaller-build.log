@@ -1,0 +1,198 @@
+177 INFO: PyInstaller: 6.22.3, contrib hooks: 2026.10
+178 INFO: Python: 3.13.14
+228 INFO: Platform: Windows-11-10.0.26200-SP0
+228 INFO: Python environment: F:\chongwu\meeting-copilot\backend\.venv
+233 INFO: Removing temporary files and cleaning cache in C:\Users\Lenovo\AppData\Local\pyinstaller
+5808 WARNING: collect_data_files - skipping data collection for module 'sherpa_onnx_core' as it is not a package.
+5808 WARNING: collect_dynamic_libs - skipping library collection for module 'sherpa_onnx_core' as it is not a package.
+155 WARNING: Failed to collect submodules for 'python_socks.async_.trio' because importing 'python_socks.async_.trio' raised: ModuleNotFoundError: No module named 'trio'
+9829 INFO: Module search paths (PYTHONPATH):
+['F:\\chongwu\\meeting-copilot\\backend',
+ 'E:\\softWare\\Python313\\python313.zip',
+ 'E:\\softWare\\Python313\\DLLs',
+ 'E:\\softWare\\Python313\\Lib',
+ 'E:\\softWare\\Python313',
+ 'F:\\chongwu\\meeting-copilot\\backend\\.venv',
+ 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages',
+ 'F:\\chongwu\\meeting-copilot\\backend']
+10274 INFO: Appending 'binaries' from .spec
+10275 INFO: Appending 'datas' from .spec
+10305 INFO: checking Analysis
+10305 INFO: Building Analysis because Analysis-00.toc is non existent
+10305 INFO: Looking for Python shared library...
+10305 INFO: Using Python shared library: E:\softWare\Python313\python313.dll
+10305 INFO: Running Analysis Analysis-00.toc
+10305 INFO: Target bytecode optimization level: 0
+10305 INFO: Initializing module dependency graph...
+10306 INFO: Initializing module graph hook caches...
+10323 INFO: Analyzing modules for base_library.zip ...
+12215 INFO: Processing standard module hook 'hook-encodings.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+12732 INFO: Processing standard module hook 'hook-math.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+14648 INFO: Processing standard module hook 'hook-pickle.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+16139 INFO: Processing standard module hook 'hook-heapq.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+16812 INFO: Caching module dependency graph...
+16869 INFO: Analyzing F:\chongwu\meeting-copilot\backend\entry_packaged.py
+16934 INFO: Processing standard module hook 'hook-multiprocessing.util.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+17196 INFO: Processing standard module hook 'hook-xml.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+17644 INFO: Processing standard module hook 'hook-sysconfig.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+17649 INFO: Processing standard module hook 'hook-_ctypes.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+19039 INFO: Processing standard module hook 'hook-certifi.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+19176 INFO: Processing standard module hook 'hook-anyio.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+19668 INFO: Processing pre-safe-import-module hook 'hook-typing_extensions.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+19669 INFO: SetuptoolsInfo: initializing cached setuptools info...
+21387 INFO: Processing standard module hook 'hook-platform.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+21541 INFO: Processing standard module hook 'hook-difflib.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+21700 INFO: Processing standard module hook 'hook-webbrowser.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+21732 INFO: Processing standard module hook 'hook-pygments.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+23297 INFO: Processing standard module hook 'hook-uvicorn.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+24512 INFO: Processing standard module hook 'hook-websockets.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+25833 INFO: Processing standard module hook 'hook-pydantic.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+26920 INFO: Processing standard module hook 'hook-zoneinfo.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+28690 INFO: Processing standard module hook 'hook-opentelemetry.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+29502 INFO: Processing standard module hook 'hook-numpy.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+32982 INFO: Processing standard module hook 'hook-sqlite3.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+F:\chongwu\meeting-copilot\backend\.venv\Lib\site-packages\jieba\__init__.py:44: SyntaxWarning: invalid escape sequence '\.'
+  re_han_default = re.compile("([\u4E00-\u9FD5a-zA-Z0-9+#&\._%\-]+)", re.U)
+F:\chongwu\meeting-copilot\backend\.venv\Lib\site-packages\jieba\__init__.py:46: SyntaxWarning: invalid escape sequence '\s'
+  re_skip_default = re.compile("(\r\n|\s)", re.U)
+33600 INFO: Processing standard module hook 'hook-jieba.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+F:\chongwu\meeting-copilot\backend\.venv\Lib\site-packages\jieba\finalseg\__init__.py:78: SyntaxWarning: invalid escape sequence '\.'
+  re_skip = re.compile("([a-zA-Z0-9]+(?:\.\d+)?%?)")
+35218 INFO: Processing standard module hook 'hook-docx.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+35354 INFO: Processing standard module hook 'hook-lxml.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+35739 INFO: Processing standard module hook 'hook-lxml.etree.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+36432 INFO: Processing standard module hook 'hook-pyarrow.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+37407 INFO: Processing pre-safe-import-module hook 'hook-packaging.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+37586 INFO: Processing pre-safe-import-module hook 'hook-tensorflow.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\pre_safe_import_module'
+37725 INFO: Processing pre-safe-import-module hook 'hook-importlib_resources.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+39452 INFO: Processing standard module hook 'hook-dateutil.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+39801 INFO: Processing standard module hook 'hook-urllib3.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+39946 INFO: Processing pre-safe-import-module hook 'hook-backports.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+39946 INFO: Setuptools: 'backports' appears to be a full setuptools-vendored copy - creating alias to 'setuptools._vendor.backports'!
+39955 INFO: Processing standard module hook 'hook-setuptools.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+39971 INFO: Processing pre-safe-import-module hook 'hook-distutils.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+40011 INFO: Processing pre-safe-import-module hook 'hook-jaraco.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+40012 INFO: Setuptools: 'jaraco' appears to be a full setuptools-vendored copy - creating alias to 'setuptools._vendor.jaraco'!
+40028 INFO: Processing pre-safe-import-module hook 'hook-more_itertools.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+40029 INFO: Setuptools: 'more_itertools' appears to be a setuptools-vendored copy - creating alias to 'setuptools._vendor.more_itertools'!
+40216 INFO: Processing standard module hook 'hook-_osx_support.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+40542 INFO: Processing standard module hook 'hook-setuptools._vendor.jaraco.text.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+41268 INFO: Processing pre-safe-import-module hook 'hook-tomli.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+41268 INFO: Setuptools: 'tomli' appears to be a setuptools-vendored copy - creating alias to 'setuptools._vendor.tomli'!
+42040 INFO: Processing pre-safe-import-module hook 'hook-wheel.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+42041 INFO: Setuptools: 'wheel' appears to be a setuptools-vendored copy - creating alias to 'setuptools._vendor.wheel'!
+43903 INFO: Analyzing hidden import 'uvicorn.loops'
+43904 INFO: Analyzing hidden import 'uvicorn.loops.auto'
+43908 INFO: Analyzing hidden import 'uvicorn.protocols.http.auto'
+43909 INFO: Analyzing hidden import 'uvicorn.protocols.websockets.auto'
+43910 INFO: Analyzing hidden import 'uvicorn.lifespan'
+43912 INFO: Analyzing hidden import 'uvicorn.lifespan.on'
+43921 INFO: Analyzing hidden import 'uvicorn.lifespan.off'
+43922 INFO: Analyzing hidden import 'mammoth'
+44078 INFO: Processing standard module hook 'hook-xml.dom.domreg.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+44474 INFO: Processing standard module hook 'hook-xml.etree.cElementTree.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\PyInstaller\\hooks'
+44476 INFO: Analyzing hidden import 'tzdata'
+44478 INFO: Analyzing hidden import 'lancedb.conftest'
+44483 INFO: Analyzing hidden import 'lancedb.context'
+44490 INFO: Analyzing hidden import 'lancedb.io'
+44490 INFO: Analyzing hidden import 'lancedb.otel'
+44496 INFO: Analyzing hidden import 'lancedb.permutation'
+44529 INFO: Analyzing hidden import 'lancedb.remote.errors'
+44532 INFO: Analyzing hidden import 'lancedb.streaming'
+44607 INFO: Analyzing hidden import 'pyarrow._acero'
+44608 INFO: Analyzing hidden import 'pyarrow._csv'
+44608 INFO: Analyzing hidden import 'pyarrow._feather'
+44608 INFO: Analyzing hidden import 'pyarrow._flight'
+44608 INFO: Analyzing hidden import 'pyarrow._json'
+44608 INFO: Analyzing hidden import 'pyarrow._orc'
+44609 INFO: Analyzing hidden import 'pyarrow._parquet'
+44609 INFO: Analyzing hidden import 'pyarrow._parquet_encryption'
+44609 INFO: Analyzing hidden import 'pyarrow._pyarrow_cpp_tests'
+44609 INFO: Analyzing hidden import 'pyarrow._substrait'
+44609 INFO: Analyzing hidden import 'pyarrow.acero'
+44622 INFO: Analyzing hidden import 'pyarrow.benchmark'
+44623 INFO: Analyzing hidden import 'pyarrow.cffi'
+44624 INFO: Analyzing hidden import 'pyarrow.conftest'
+44684 INFO: Analyzing hidden import 'pyarrow.csv'
+44685 INFO: Analyzing hidden import 'pyarrow.feather'
+44739 INFO: Analyzing hidden import 'pyarrow.interchange'
+44766 INFO: Analyzing hidden import 'pyarrow.interchange.dataframe'
+44772 INFO: Analyzing hidden import 'pyarrow.json'
+44773 INFO: Analyzing hidden import 'pyarrow.jvm'
+44783 INFO: Analyzing hidden import 'pyarrow.vendored.version'
+44800 INFO: Analyzing hidden import 'lxml.ElementInclude'
+44806 INFO: Analyzing hidden import 'lxml._elementpath'
+44819 INFO: Analyzing hidden import 'lxml.builder'
+44824 INFO: Analyzing hidden import 'lxml.cssselect'
+44828 INFO: Analyzing hidden import 'lxml.doctestcompare'
+44850 INFO: Analyzing hidden import 'lxml.html'
+44933 INFO: Analyzing hidden import 'lxml.html.ElementSoup'
+44946 INFO: Analyzing hidden import 'lxml.html._diffcommand'
+45089 INFO: Analyzing hidden import 'lxml.html._html5builder'
+45094 INFO: Analyzing hidden import 'lxml.html.builder'
+45100 INFO: Analyzing hidden import 'lxml.html.clean'
+45102 INFO: Analyzing hidden import 'lxml.html.formfill'
+45117 INFO: Analyzing hidden import 'lxml.html.html5parser'
+45126 INFO: Analyzing hidden import 'lxml.html.usedoctest'
+45127 INFO: Analyzing hidden import 'lxml.includes'
+45128 INFO: Analyzing hidden import 'lxml.includes.extlibs'
+45130 INFO: Analyzing hidden import 'lxml.includes.libexslt'
+45131 INFO: Analyzing hidden import 'lxml.includes.libxml'
+45132 INFO: Analyzing hidden import 'lxml.includes.libxslt'
+45134 INFO: Analyzing hidden import 'lxml.isoschematron'
+45142 INFO: Processing standard module hook 'hook-lxml.isoschematron.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+45151 INFO: Analyzing hidden import 'lxml.objectify'
+45151 INFO: Analyzing hidden import 'lxml.pyclasslookup'
+45152 INFO: Analyzing hidden import 'lxml.sax'
+45166 INFO: Analyzing hidden import 'lxml.usedoctest'
+45167 INFO: Analyzing hidden import 'pyaudiowpatch.__main__'
+45168 INFO: Analyzing hidden import 'sherpa_onnx.__main__'
+45174 INFO: Analyzing hidden import 'sherpa_onnx.cli'
+45180 INFO: Analyzing hidden import 'mammoth.cli'
+45187 INFO: Analyzing hidden import 'python_socks._connectors.factory_sync'
+45197 INFO: Analyzing hidden import 'python_socks.async_.anyio'
+45213 INFO: Analyzing hidden import 'python_socks.async_.anyio.v2'
+45226 INFO: Analyzing hidden import 'python_socks.async_.asyncio.v2'
+45241 INFO: Analyzing hidden import 'python_socks.sync'
+45253 INFO: Analyzing hidden import 'python_socks.sync.v2'
+45273 INFO: Processing module hooks (post-graph stage)...
+45514 INFO: Processing standard module hook 'hook-lxml.objectify.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+45770 INFO: Processing standard module hook 'hook-tzdata.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+49298 INFO: Performing binary vs. data reclassification (1638 entries)
+49463 INFO: Looking for ctypes DLLs
+49544 INFO: Analyzing run-time hooks ...
+49554 INFO: Including run-time hook 'pyi_rth_inspect.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\rthooks'
+49557 INFO: Including run-time hook 'pyi_rth_pkgutil.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\rthooks'
+49560 INFO: Including run-time hook 'pyi_rth_setuptools.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\rthooks'
+49562 INFO: Including run-time hook 'pyi_rth_multiprocessing.py' from 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\PyInstaller\\hooks\\rthooks'
+49632 INFO: Creating base_library.zip...
+49656 INFO: Looking for dynamic libraries
+52476 INFO: Extra DLL search directories (AddDllDirectory): ['F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\numpy.libs', 'F:\\chongwu\\meeting-copilot\\backend\\.venv\\Lib\\site-packages\\pyarrow.libs']
+52476 INFO: Extra DLL search directories (PATH): []
+54652 INFO: Warnings written to F:\chongwu\meeting-copilot\backend\build\meeting_copilot_backend\warn-meeting_copilot_backend.txt
+54847 INFO: Graph cross-reference written to F:\chongwu\meeting-copilot\backend\build\meeting_copilot_backend\xref-meeting_copilot_backend.html
+54969 INFO: checking PYZ
+54969 INFO: Building PYZ because PYZ-00.toc is non existent
+54969 INFO: Building PYZ (ZlibArchive) F:\chongwu\meeting-copilot\backend\build\meeting_copilot_backend\PYZ-00.pyz
+56541 INFO: Building PYZ (ZlibArchive) F:\chongwu\meeting-copilot\backend\build\meeting_copilot_backend\PYZ-00.pyz completed successfully.
+56586 INFO: checking PKG
+56587 INFO: Building PKG because PKG-00.toc is non existent
+56587 INFO: Building PKG (CArchive) meeting-copilot-backend.pkg
+56623 INFO: Building PKG (CArchive) meeting-copilot-backend.pkg completed successfully.
+56625 INFO: Bootloader F:\chongwu\meeting-copilot\backend\.venv\Lib\site-packages\PyInstaller\bootloader\Windows-64bit-intel\run.exe
+56625 INFO: checking EXE
+56625 INFO: Building EXE because EXE-00.toc is non existent
+56625 INFO: Building EXE from EXE-00.toc
+56625 INFO: Copying bootloader EXE to F:\chongwu\meeting-copilot\backend\build\meeting_copilot_backend\meeting-copilot-backend.exe
+56638 INFO: Copying icon to EXE
+56648 INFO: Copying 0 resources to EXE
+56648 INFO: Embedding manifest in EXE
+56658 INFO: Appending PKG archive to EXE
+56671 INFO: Fixing EXE headers
+56781 INFO: Building EXE from EXE-00.toc completed successfully.
+56800 INFO: checking COLLECT
+56801 INFO: Building COLLECT because COLLECT-00.toc is non existent
+56801 INFO: Removing dir F:\chongwu\meeting-copilot\backend\dist\meeting-copilot-backend
+57938 INFO: Building COLLECT COLLECT-00.toc
+62098 INFO: Building COLLECT COLLECT-00.toc completed successfully.
+62146 INFO: Build complete! The results are available in: F:\chongwu\meeting-copilot\backend\dist

@@ -11,9 +11,11 @@ import type {
   WsExplainDonePayload,
   WsPingPongPayload,
   WsSegmentCreatedPayload,
+  WsSpeakerUpdatedPayload,
   WsStatusPayload,
   WsTranscriptFinalPayload,
   WsTranscriptPartialPayload,
+  WsUtteranceSpeakerUpdatedPayload,
 } from '../types/contract';
 
 export interface SendControlOptions {
@@ -72,6 +74,17 @@ export interface WsClientCallbacks {
   onAskDone?: (
     payload: WsAskDonePayload,
     envelope: WsEnvelope<'ask.done', WsAskDonePayload>,
+  ) => void;
+  onUtteranceSpeakerUpdated?: (
+    payload: WsUtteranceSpeakerUpdatedPayload,
+    envelope: WsEnvelope<
+      'utterance.speaker_updated',
+      WsUtteranceSpeakerUpdatedPayload
+    >,
+  ) => void;
+  onSpeakerUpdated?: (
+    payload: WsSpeakerUpdatedPayload,
+    envelope: WsEnvelope<'speaker.updated', WsSpeakerUpdatedPayload>,
   ) => void;
   onPong?: (latencyMs: number, envelope: WsEnvelope<'pong', WsPingPongPayload>) => void;
   onServerError?: (payload: WsErrorPayload, envelope: WsEnvelope<'error', WsErrorPayload>) => void;
@@ -349,6 +362,25 @@ export class LocalCoreWsClient {
       this.callbacks.onAskDone?.(
         parsed.payload as WsAskDonePayload,
         parsed as WsEnvelope<'ask.done', WsAskDonePayload>,
+      );
+      return;
+    }
+
+    if (parsed.type === 'utterance.speaker_updated') {
+      this.callbacks.onUtteranceSpeakerUpdated?.(
+        parsed.payload as WsUtteranceSpeakerUpdatedPayload,
+        parsed as WsEnvelope<
+          'utterance.speaker_updated',
+          WsUtteranceSpeakerUpdatedPayload
+        >,
+      );
+      return;
+    }
+
+    if (parsed.type === 'speaker.updated') {
+      this.callbacks.onSpeakerUpdated?.(
+        parsed.payload as WsSpeakerUpdatedPayload,
+        parsed as WsEnvelope<'speaker.updated', WsSpeakerUpdatedPayload>,
       );
       return;
     }

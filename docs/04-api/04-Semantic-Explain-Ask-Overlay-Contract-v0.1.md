@@ -16,7 +16,7 @@
 - **成段触发条件（满足任一即切出 `segment`）**：
   1. **停顿触发**：距当前缓冲最后一条 `utterance.end_ms` 停顿 ≥ `settings.explain.pause_seconds`（默认 `2.0s`）；
   2. **字数触发**：当前缓冲累计字符数 ≥ `settings.explain.max_chars`（默认 `150` 字）；
-  3. **说话人切换触发**：新到达 `utterance.speaker_id` 与当前缓冲不同，且当前缓冲累计字符数 ≥ `30` 字；
+  3. **说话人切换触发**：新到达 `utterance.speaker_id` 与当前缓冲不同，且当前缓冲累计字符数 ≥ `90` 字（`DEFAULT_SPEAKER_SWITCH_MIN_CHARS=90`，可配置）；围绕同一业务细节的短促多轮问答保留在同一语义段内；
   4. **时长上限触发**：当前缓冲 `last_end_ms - first_start_ms` ≥ `settings.explain.max_seconds * 1000`（默认 `45000ms`）；
   5. **手动立即触发**：收到 WS `control(action="explain_now")` 或 `POST /api/v1/meetings/{meeting_id}/explain-now`（若缓冲非空则立即将缓冲切段解释；若缓冲为空则对最近一条尚未成段的 `utterance` 强制成段解释）。
 - **模拟回放自动冲刷**：在 `POST /api/v1/meetings/replay` 回放结束时，若分段缓冲中仍有满足过滤条件的待切分发言，自动 flush 成段并触发解释。
@@ -53,11 +53,23 @@
 
 ---
 
-## 2. SQLite 持久化模型（Schema v4，`backend/app/storage/` 唯一管理）
+## 2. SQLite 持久化模型（Schema v6，`backend/app/storage/` 唯一管理）
 
 - `segments`：`id`, `meeting_id`, `seq_num`, `speaker_id`, `speaker_name`, `speaker_color`, `start_ms`, `end_ms`, `raw_text`, `utterance_ids_json`, `is_merged` (bool), `status` (`pending|streaming|done|failed`), `created_at`
 - `explanations`：`segment_id` (PK), `meeting_id`, `verbosity` (`concise|standard|detailed`), `talk_md`, `logic_md`, `relation_md`, `questions_md`, `content_md`, `citations_json`, `model`, `provider`, `is_mock` (bool), `used_fallback` (bool), `latency_ms`, `feedback` (`-1|0|1`), `error_message`, `updated_at`
 - `meeting_qas`：`id`, `meeting_id`, `segment_id`, `selected_text`, `question`, `answer_md`, `citations_json`, `model`, `provider`, `is_mock` (bool), `status` (`streaming|done|failed`), `error_message`, `created_at`
+
+Wave 10 起，`utterances.speaker_confidence` 与 `speakers` 声纹字段参与语义分段/解释输入；`segments` 表结构本身不变。
+
+### 2.1 多说话人剧本化 `raw_text`（Wave 10）
+- 当同一 `SegmentDraft` 聚合 `>= 2` 个不同 `speaker_id` 时，`raw_text` 按连续同说话人归并为多行剧本：
+```text
+[产品-周云]：那你就说这个还是要加到特殊证券类别里。
+[他人 2]：这个就是说加到哪里？加到我们的表里是吧？
+[产品-周云]：对，加呀，更新立案调查的时候这个就要更新了。
+```
+- 单一说话人段落保持原有纯文本拼接格式不变（100% 兼容既有单人场景与单测）。
+- `explainer.py` / `asker.py` / `summary.py` 提示词必须先辨析「谁提出疑问/诉求、谁给出确认/解答、哪些仍未决」，再输出结构化区块；`relation` 区块的反幻觉铁律保持不变。
 
 ---
 

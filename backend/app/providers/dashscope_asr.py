@@ -23,6 +23,7 @@ from app.providers.base import (
     ASRStatusCallback,
     ASRTranscriptCallback,
     ASRTranscriptEvent,
+    ASRWordTiming,
     AudioChannel,
     BoundedPCMFrameBuffer,
     ConnectivityResult,
@@ -32,6 +33,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_DASHSCOPE_ASR_WS_URL = "wss://dashscope.aliyuncs.com/api-ws/v1/inference"
 DEFAULT_DASHSCOPE_ASR_MODEL = "paraformer-realtime-v2"
+DEFAULT_MAX_SENTENCE_SILENCE_MS = 500
 SUPPORTED_DASHSCOPE_ASR_MODELS = frozenset(
     {
         "paraformer-realtime-v2",
@@ -176,7 +178,22 @@ def _build_run_task_message(
     task_id: str,
     model: str,
     sample_rate: int = 16000,
+    max_sentence_silence_ms: int | None = DEFAULT_MAX_SENTENCE_SILENCE_MS,
 ) -> str:
+    parameters: dict[str, Any] = {
+        "format": "pcm",
+        "sample_rate": sample_rate,
+        "language_hints": ["zh", "en"],
+    }
+    if max_sentence_silence_ms is not None:
+        clamped = max(250, min(1200, int(max_sentence_silence_ms)))
+        parameters.update(
+            {
+                "semantic_punctuation_enabled": False,
+                "punctuation_prediction_enabled": True,
+                "max_sentence_silence": clamped,
+            }
+        )
     payload: dict[str, Any] = {
         "header": {
             "action": "run-task",
@@ -188,11 +205,7 @@ def _build_run_task_message(
             "task": "asr",
             "function": "recognition",
             "model": model,
-            "parameters": {
-                "format": "pcm",
-                "sample_rate": sample_rate,
-                "language_hints": ["zh", "en"],
-            },
+            "parameters": parameters,
             "input": {},
         },
     }
@@ -233,6 +246,7 @@ class DashScopeRealtimeASRSession(ASRSession):
         max_backoff_s: float = 10.0,
         hotwords: Sequence[str] | None = None,
         start_timeout_s: float = 10.0,
+        max_sentence_silence_ms: int | None = DEFAULT_MAX_SENTENCE_SILENCE_MS,
     ) -> None:
         self._channel = channel
         self._api_key = _validate_dashscope_api_key(api_key)
@@ -248,6 +262,11 @@ class DashScopeRealtimeASRSession(ASRSession):
         self._max_backoff_s = max(self._base_backoff_s, float(max_backoff_s))
         self._hotwords: list[str] = [str(w).strip() for w in (hotwords or ()) if str(w).strip()][:100]
         self._start_timeout_s = max(1.0, float(start_timeout_s))
+        self._max_sentence_silence_ms = (
+            max(250, min(1200, int(max_sentence_silence_ms)))
+            if max_sentence_silence_ms is not None
+            else None
+        )
 
         self._status = "idle"
         self._paused = False
@@ -260,6 +279,7 @@ class DashScopeRealtimeASRSession(ASRSession):
         self._recv_task: asyncio.Task[None] | None = None
         self._reconnect_task: asyncio.Task[None] | None = None
         self._reconnect_attempts = 0
+        self._task_base_timeline_ms: int | None = None
 
     @property
     def channel(self) -> AudioChannel:
@@ -297,6 +317,7 @@ class DashScopeRealtimeASRSession(ASRSession):
         await self._set_status("connecting")
         self._task_started.clear()
         self._last_task_failure = None
+        self._task_base_timeline_ms = None
         task_id = uuid.uuid4().hex
         headers = {
             "Authorization": f"bearer {self._api_key}",
@@ -314,7 +335,13 @@ class DashScopeRealtimeASRSession(ASRSession):
         self._ws = ws
         self._task_id = task_id
 
-        await ws.send(_build_run_task_message(task_id=task_id, model=self._model))
+        await ws.send(
+            _build_run_task_message(
+                task_id=task_id,
+                model=self._model,
+                max_sentence_silence_ms=self._max_sentence_silence_ms,
+            )
+        )
         self._recv_task = asyncio.create_task(self._recv_loop(ws))
 
         try:
@@ -349,15 +376,22 @@ class DashScopeRealtimeASRSession(ASRSession):
                 message="DashScope ASR task closed before streaming started",
             )
 
+        if not await self._flush_ring_buffer():
+            raise AppError(
+                code=ErrorCode.PROVIDER_UNREACHABLE,
+                status_code=502,
+                message="DashScope ASR disconnected while replaying buffered audio",
+            )
         self._reconnect_attempts = 0
         await self._set_status("connected")
-        await self._flush_ring_buffer()
 
-    async def _flush_ring_buffer(self) -> None:
+    async def _flush_ring_buffer(self) -> bool:
         if self._ws is None or len(self._ring_buffer) == 0:
-            return
-        buffered_frames = self._ring_buffer.drain()
-        for idx, frame in enumerate(buffered_frames):
+            return True
+        buffered_frames = self._ring_buffer.drain_with_timeline()
+        for idx, (frame, frame_timeline_ms) in enumerate(buffered_frames):
+            if self._task_base_timeline_ms is None and frame_timeline_ms is not None:
+                self._task_base_timeline_ms = frame_timeline_ms
             try:
                 async with self._send_lock:
                     if self._ws is None:
@@ -365,15 +399,16 @@ class DashScopeRealtimeASRSession(ASRSession):
                     await self._ws.send(frame)
             except Exception:
                 for unsent in buffered_frames[idx:]:
-                    self._ring_buffer.push(unsent)
+                    self._ring_buffer.push(unsent[0], unsent[1])
                 self._schedule_reconnect("DashScope ASR interrupted while flushing buffered frames")
-                return
+                return False
+        return True
 
-    async def send_frame(self, pcm_frame: bytes) -> None:
+    async def send_frame(self, pcm_frame: bytes, *, timeline_ms: int | None = None) -> None:
         if self._stopped or self._paused:
             return
         if self._ws is None or self._status != "connected" or not self._task_started.is_set():
-            evicted = self._ring_buffer.push(pcm_frame)
+            evicted = self._ring_buffer.push(pcm_frame, timeline_ms)
             if evicted and self._ring_buffer.dropped_frames % 25 == 1:
                 logger.warning(
                     "DashScope ASR %s ring buffer overflow: dropped %d oldest PCM frame(s)",
@@ -382,6 +417,8 @@ class DashScopeRealtimeASRSession(ASRSession):
                 )
             return
 
+        if self._task_base_timeline_ms is None and timeline_ms is not None:
+            self._task_base_timeline_ms = timeline_ms
         try:
             async with self._send_lock:
                 if self._ws is None:
@@ -393,7 +430,7 @@ class DashScopeRealtimeASRSession(ASRSession):
                 self._channel,
                 type(exc).__name__,
             )
-            self._ring_buffer.push(pcm_frame)
+            self._ring_buffer.push(pcm_frame, timeline_ms)
             await self._close_ws_quietly()
             self._schedule_reconnect(f"DashScope ASR disconnected: {type(exc).__name__}")
 
@@ -496,16 +533,46 @@ class DashScopeRealtimeASRSession(ASRSession):
         is_final = bool(sentence.get("sentence_end", False))
         begin_time = sentence.get("begin_time")
         end_time = sentence.get("end_time")
-        start_ms = max(0, int(begin_time)) if isinstance(begin_time, (int, float)) else 0
-        end_ms = max(start_ms, int(end_time)) if isinstance(end_time, (int, float)) else start_ms
+        base_ms = self._task_base_timeline_ms or 0
+        raw_start_ms = max(0, int(begin_time)) if isinstance(begin_time, (int, float)) else 0
+        raw_end_ms = max(raw_start_ms, int(end_time)) if isinstance(end_time, (int, float)) else raw_start_ms
+
+        words: list[ASRWordTiming] = []
+        raw_words = sentence.get("words")
+        if isinstance(raw_words, list):
+            for raw_word in raw_words:
+                if not isinstance(raw_word, dict):
+                    continue
+                word_text = str(raw_word.get("text", "")).strip()
+                if not word_text:
+                    continue
+                w_begin = raw_word.get("begin_time")
+                w_end = raw_word.get("end_time")
+                w_start = (
+                    max(0, int(w_begin)) if isinstance(w_begin, (int, float)) else raw_start_ms
+                )
+                w_end_ms = (
+                    max(w_start, int(w_end))
+                    if isinstance(w_end, (int, float))
+                    else w_start
+                )
+                words.append(
+                    ASRWordTiming(
+                        text=word_text,
+                        start_ms=base_ms + w_start,
+                        end_ms=base_ms + w_end_ms,
+                        punctuation=str(raw_word.get("punctuation", "") or ""),
+                    )
+                )
 
         evt = ASRTranscriptEvent(
             channel=self._channel,
             text=text,
             is_final=is_final,
-            start_ms=start_ms,
-            end_ms=end_ms,
+            start_ms=base_ms + raw_start_ms,
+            end_ms=base_ms + raw_end_ms,
             is_mock=False,
+            words=tuple(words),
         )
         await self._on_transcript(evt)
 
@@ -575,6 +642,7 @@ class DashScopeASRProvider(ASRProvider):
         ws_url: str = DEFAULT_DASHSCOPE_ASR_WS_URL,
         ws_connector: DashScopeWSConnector | None = None,
         network_policy: NetworkPolicy | None = None,
+        max_sentence_silence_ms: int | None = DEFAULT_MAX_SENTENCE_SILENCE_MS,
     ) -> None:
         self._provider = provider
         self._model = normalize_dashscope_asr_model(model)
@@ -583,6 +651,11 @@ class DashScopeASRProvider(ASRProvider):
         self._ws_url = ws_url.strip() or DEFAULT_DASHSCOPE_ASR_WS_URL
         self._ws_connector = ws_connector or _default_dashscope_ws_connector
         self._network_policy = network_policy or NetworkPolicy(mode="direct")
+        self._max_sentence_silence_ms = (
+            max(250, min(1200, int(max_sentence_silence_ms)))
+            if max_sentence_silence_ms is not None
+            else None
+        )
 
     @property
     def provider_name(self) -> str:
@@ -718,4 +791,5 @@ class DashScopeASRProvider(ASRProvider):
             ws_connector=self._ws_connector,
             network_policy=self._network_policy,
             hotwords=hotwords if self._hotwords_enabled else None,
+            max_sentence_silence_ms=self._max_sentence_silence_ms,
         )

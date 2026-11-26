@@ -27,3 +27,6 @@ __pycache__/
 *.pyc
 .pytest_cache/
 coverage/
+
+# Local ONNX model assets (downloaded via scripts/download_diarization_models.py)
+backend/models/

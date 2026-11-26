@@ -22,6 +22,9 @@ def test_get_default_settings(client: TestClient, auth_headers: dict[str, str]) 
         "output_device_id": "default",
         "input_device_id": "default",
         "mic_enabled": True,
+        "remote_diarization_enabled": True,
+        "diarization_match_threshold": 0.54,
+        "asr_max_sentence_silence_ms": 500,
     }
     assert body["asr"] == {
         "provider": "mock",

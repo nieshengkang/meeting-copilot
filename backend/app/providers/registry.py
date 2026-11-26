@@ -10,7 +10,10 @@ from app.core.errors import AppError, ErrorCode
 from app.core.network import NetworkPolicy, SystemProxyState
 from app.core.secrets import InMemorySecretStore
 from app.providers.base import ASRProvider, EmbeddingProvider, LLMProvider
-from app.providers.dashscope_asr import DashScopeASRProvider
+from app.providers.dashscope_asr import (
+    DEFAULT_MAX_SENTENCE_SILENCE_MS,
+    DashScopeASRProvider,
+)
 from app.providers.mock import MockASRProvider, MockEmbeddingProvider, MockLLMProvider
 from app.providers.openai_compat import (
     OpenAICompatEmbeddingProvider,
@@ -76,12 +79,19 @@ class ProviderRegistry:
             return MockASRProvider()
         secret_id, secret_key = secrets.get_asr_credentials()
         if provider_name in {"dashscope", "aliyun", "alibaba"}:
+            audio_cfg = settings.get("audio", {}) if isinstance(settings, dict) else {}
+            raw_silence = audio_cfg.get("asr_max_sentence_silence_ms", DEFAULT_MAX_SENTENCE_SILENCE_MS)
+            try:
+                max_silence_ms = max(250, min(1200, int(raw_silence)))
+            except (TypeError, ValueError):
+                max_silence_ms = DEFAULT_MAX_SENTENCE_SILENCE_MS
             return DashScopeASRProvider(
                 provider=provider_name,
                 model=str(asr_cfg.get("engine", "paraformer-realtime-v2")).strip(),
                 hotwords_enabled=bool(asr_cfg.get("hotwords_enabled", False)),
                 api_key=secret_key,
                 network_policy=self.build_network_policy(settings, secrets),
+                max_sentence_silence_ms=max_silence_ms,
             )
         return TencentASRProvider(
             provider=provider_name,
