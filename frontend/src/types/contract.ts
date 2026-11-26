@@ -57,6 +57,9 @@ export interface AudioSettings {
   output_device_id: string;
   input_device_id: string;
   mic_enabled: boolean;
+  remote_diarization_enabled: boolean;
+  diarization_match_threshold: number;
+  asr_max_sentence_silence_ms: number;
 }
 
 export interface AsrSettings {
@@ -178,7 +181,9 @@ export type WsReservedEventType =
   | 'explain.delta'
   | 'explain.done'
   | 'ask.delta'
-  | 'ask.done';
+  | 'ask.done'
+  | 'utterance.speaker_updated'
+  | 'speaker.updated';
 
 export type WsEventType = WsM1EventType | WsReservedEventType;
 
@@ -229,6 +234,7 @@ export interface WsStatusPayload {
     loopback: AsrChannelStatus;
     mic: AsrChannelStatus;
   };
+  diarization_backend?: 'sherpa_onnx' | 'disabled' | 'unavailable' | string;
 }
 
 export interface WsPingPongPayload {
@@ -272,7 +278,35 @@ export interface WsTranscriptFinalPayload {
   text: string;
   start_ms: number;
   end_ms: number;
+  speaker_confidence?: number;
   is_mock?: boolean;
+}
+
+export interface WsUtteranceSpeakerUpdatedPayload {
+  utterance_id: string;
+  meeting_id: string;
+  channel: AudioChannel;
+  speaker_id: string;
+  speaker_name: string;
+  speaker_color: string;
+  speaker_confidence: number;
+  text: string;
+  start_ms: number;
+  end_ms: number;
+}
+
+export interface WsSpeakerUpdatedPayload {
+  speaker_id: string;
+  id: string;
+  name: string;
+  speaker_name: string;
+  role?: string;
+  color: string;
+  meeting_id?: string | null;
+  is_persistent?: boolean;
+  has_voiceprint?: boolean;
+  sample_duration_ms?: number;
+  updated_at?: string;
 }
 
 export interface WsErrorPayload {
@@ -351,6 +385,9 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     output_device_id: 'default',
     input_device_id: 'default',
     mic_enabled: true,
+    remote_diarization_enabled: true,
+    diarization_match_threshold: 0.54,
+    asr_max_sentence_silence_ms: 500,
   },
   asr: {
     provider: 'mock',
@@ -591,6 +628,7 @@ export interface MeetingUtterance {
   text: string;
   start_ms: number;
   end_ms: number;
+  speaker_confidence?: number;
   is_mock?: boolean;
 }
 
@@ -609,8 +647,28 @@ export interface SpeakerInfo {
   name: string;
   role?: 'self' | 'other' | string;
   color?: string;
+  meeting_id?: string | null;
+  is_persistent?: boolean;
+  has_voiceprint?: boolean;
+  sample_duration_ms?: number;
   created_at?: string;
   updated_at?: string;
+}
+
+export interface SpeakerListResponse {
+  items: SpeakerInfo[];
+}
+
+export interface UpdateUtteranceSpeakerRequest {
+  target_speaker_id?: string;
+  new_speaker_name?: string;
+  rebind_voiceprint?: boolean;
+}
+
+export interface VoiceprintClearResponse {
+  cleared: boolean;
+  speaker_id?: string | null;
+  cleared_count: number;
 }
 
 export interface ReplayMeetingOptions {

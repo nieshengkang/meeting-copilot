@@ -47,11 +47,18 @@
 
 ---
 
-## 3. SQLite 持久化模型（Schema v3，`backend/app/storage/` 唯一管理）
+## 3. SQLite 持久化模型（Schema v6，`backend/app/storage/` 唯一管理）
 
 - `meetings`：`id`, `title`, `kb_ids_json`, `status` (`active|paused|ended`), `source_mode` (`live|replay|mock`), `started_at`, `ended_at`, `duration_s`, `created_at`
-- `speakers`：`id`, `name`, `role` (`self|other`), `color`, `created_at`, `updated_at`（初始化自动写入 `spk_self`「我」与 `spk_other`「他人」）
-- `utterances`：`id`, `meeting_id`, `speaker_id`, `channel` (`loopback|mic`), `text`, `start_ms`, `end_ms`, `created_at`
+- `speakers`：`id`, `name`, `role` (`self|other`), `color`, `meeting_id`, `is_persistent`, `embedding_blob`, `sample_duration_ms`, `created_at`, `updated_at`（初始化自动写入 `spk_self`「我」与 `spk_other`「他人」）
+- `utterances`：`id`, `meeting_id`, `speaker_id`, `channel` (`loopback|mic`), `text`, `start_ms`, `end_ms`, `speaker_confidence`, `created_at`
+
+Wave 10 Schema v5→v6 使用 `PRAGMA table_info(...)` 检查并幂等 `ALTER TABLE`，保留全部历史数据：
+- `speakers.meeting_id`：当场临时远端角色绑定 `meeting_id`；改名后若持有声纹则清空为跨会议角色；
+- `speakers.is_persistent`：`1` 表示跨会议持久声纹角色；
+- `speakers.embedding_blob`：L2 归一化 192 维 `float32` 小端向量（768 bytes，不可逆还原语音）；
+- `speakers.sample_duration_ms`：累计参与声纹均值更新的有效语音毫秒数；
+- `utterances.speaker_confidence`：`[0,1]` 归属置信度，`mic` 恒为 `1.0`。
 
 ---
 
@@ -81,8 +88,16 @@
   - Response `200`：`{ "meeting_id": "mtg_xxx", "kb_ids": ["default", "kb_project_a"] }`
   - 错误码：会议不存在 → `404 MEETING_NOT_FOUND`；知识库不存在 → `404 KB_NOT_FOUND`（`details.kb_id`）；知识库已停用 → `422 VALIDATION_ERROR`（`details.disabled_kb_ids`）；不新增 `KB_SCOPE_REQUIRED`
   - 行为：仅更新 `meetings.kb_ids_json`（无 Schema 迁移），不新增 WS 事件，不做 ASR 热词热更新；仅影响更新后新建的解释、手动 `regenerate` 与追问，不改写已完成或在途流式解释
-- `GET /api/v1/meetings/{meeting_id}/utterances` — 返回该场会议按 `start_ms` 升序排列的全部已持久化 `transcript.final` 列表（含 `utterance_id, meeting_id, speaker_id, speaker_name, speaker_color, channel, text, start_ms, end_ms`）
-- `PATCH /api/v1/speakers/{speaker_id}` — 改名（Request: `{ "name": "产品-张三" }`）→ Response `200`
+- `GET /api/v1/meetings/{meeting_id}/utterances` — 返回该场会议按 `start_ms` 升序排列的全部已持久化 `transcript.final` 列表（含 `utterance_id, meeting_id, speaker_id, speaker_name, speaker_color, channel, text, start_ms, end_ms, speaker_confidence`）
+- `PATCH /api/v1/speakers/{speaker_id}` — 改名（Request: `{ "name": "产品-张三" }`）→ Response `200`；若该说话人持有 `embedding_blob`，自动置 `is_persistent=1` 并广播 WS `speaker.updated`
+- `PATCH /api/v1/meetings/{meeting_id}/utterances/{utterance_id}/speaker`（Wave 10）
+  - Request（二选一）：`{ "target_speaker_id": "spk_xxx", "new_speaker_name": null, "rebind_voiceprint": false }`
+  - Response `200`：更新后的 `Utterance`（`speaker_confidence` 重置为 `1.0`），并广播 WS `utterance.speaker_updated`
+  - `rebind_voiceprint=true` 时，仅当该句音频仍在活跃会议 45s 内存时间轴内且有效语音 ≥ `1.0s`，才把声纹并入目标角色
+  - 错误码：`404 MEETING_NOT_FOUND` / `404 VALIDATION_ERROR`（转写不存在）/ `404 SPEAKER_NOT_FOUND`
+- `GET /api/v1/speakers?scope=persistent|meeting&meeting_id=...`（Wave 10）— 返回 `items[]`，字段含 `id, name, role, color, meeting_id, is_persistent, has_voiceprint, sample_duration_ms`
+- `DELETE /api/v1/speakers/{speaker_id}/voiceprint`（Wave 10）— 清除单个声纹向量，返回 `{ "cleared": true, "speaker_id": "...", "cleared_count": 1 }`
+- `DELETE /api/v1/speakers/voiceprints`（Wave 10）— 一键清空全部本地声纹向量，返回 `cleared_count`
 
 ### 4.3 音频文件 / 剧本模拟会议（PRD §4 调试 P1 & §12 M3）
 - `POST /api/v1/meetings/replay`（`multipart/form-data`）
@@ -134,6 +149,7 @@
     "silence_warning": false,
     "audio_levels": { "loopback": 0.42, "mic": 0.05 },
     "asr_status": { "loopback": "connected", "mic": "connected" },
+    "diarization_backend": "sherpa_onnx | disabled | unavailable",
     "error": null
   }
 }
@@ -174,13 +190,58 @@
     "text": "这次积分过期改成滚动12个月，和V2的自然年清零不一样。",
     "start_ms": 1200,
     "end_ms": 2500,
+    "speaker_confidence": 0.93,
     "is_mock": true
   }
 }
 ```
+
+`diarization_backend` 语义：`sherpa_onnx` 模型就绪；`disabled` 用户关闭远端声纹分离；`unavailable` 模型未下载或运行时不可用。后两者均回退单角色 `spk_other`，不阻断主转写、不伪造多人 ID。
+
+单句若在句内检测到 `A → B → A` 换人，后端按子句顺序依次落库并发送多条标准 `transcript.final`，前端无需改变列表数据结构。
 
 ### 5.4 `control`（FE → BE，沿用并扩展）
 - `action: "start"`：可携带 `meeting_title`、`kb_ids`、`mic_enabled`、`source_mode`（默认按设置走真实 WASAPI 或 Mock）；创建 `meetings` 记录并启动双路采集/ASR 管道；
 - `action: "pause"` / `"resume"`：暂停/恢复音频推流（保留当前 `meeting_id`）；
 - `action: "stop"`：优雅结束两路采集与 ASR 会话，落库 `ended_at` 与 `duration_s`，推送 `state: "idle"`；
 - `action: "toggle_mic"`：运行中动态开关麦克风通道（`payload.mic_enabled: bool`）。
+
+### 5.5 `utterance.speaker_updated`（BE → FE，Wave 10）
+```json
+{
+  "type": "utterance.speaker_updated",
+  "payload": {
+    "utterance_id": "utt_xxx",
+    "meeting_id": "mtg_xxx",
+    "channel": "loopback",
+    "speaker_id": "spk_zhou",
+    "speaker_name": "产品-周云",
+    "speaker_color": "#E5484D",
+    "speaker_confidence": 1.0,
+    "text": "这句话其实是我说的。",
+    "start_ms": 1200,
+    "end_ms": 2500
+  }
+}
+```
+
+### 5.6 `speaker.updated`（BE → FE，Wave 10）
+```json
+{
+  "type": "speaker.updated",
+  "payload": {
+    "speaker_id": "spk_zhou",
+    "id": "spk_zhou",
+    "name": "产品-周云",
+    "speaker_name": "产品-周云",
+    "role": "other",
+    "color": "#E5484D",
+    "meeting_id": null,
+    "is_persistent": true,
+    "has_voiceprint": true,
+    "sample_duration_ms": 12340
+  }
+}
+```
+
+主窗口与置顶悬浮窗都必须监听这两个事件并即时刷新已渲染气泡的名称、颜色与归属。

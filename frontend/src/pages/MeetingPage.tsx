@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -76,6 +76,7 @@ import type {
   MeetingSegment,
   MeetingState,
   ReplayMeetingOptions,
+  SpeakerInfo,
 } from '../types/contract';
 
 export type MeetingFullscreenModule = 'transcript' | 'explain' | 'context';
@@ -119,6 +120,19 @@ function formatAsrProviderTelemetry(provider: string, engine: string): string {
     return engine ? `腾讯云 (${engine})` : '腾讯云 ASR';
   }
   return engine ? `${provider} (${engine})` : provider;
+}
+
+function formatDiarizationTelemetry(backend: string | undefined): string {
+  if (backend === 'sherpa_onnx') {
+    return 'CAM++ 已启用';
+  }
+  if (backend === 'disabled') {
+    return '已关闭';
+  }
+  if (backend === 'unavailable') {
+    return '模型未就绪';
+  }
+  return backend || '待命';
 }
 
 const MEETING_STATE_META: Record<
@@ -230,6 +244,7 @@ export function MeetingPage({
     clearReplayFeedback,
     hydrateCurrentMeeting,
     renameSpeaker,
+    reassignUtteranceSpeaker,
     triggerExplainNow,
     regenerateSegment,
     submitSegmentFeedback,
@@ -256,6 +271,7 @@ export function MeetingPage({
   );
   const [floatingOpen, setFloatingOpen] = useState<boolean>(false);
   const [activeTerms, setActiveTerms] = useState<KbTermItem[]>([]);
+  const [speakerOptions, setSpeakerOptions] = useState<SpeakerInfo[]>([]);
 
   // Phase 2 AC-2: Independent fullscreen state & citation sheet for 'explain' fullscreen
   const [fullscreenModule, setFullscreenModule] =
@@ -474,6 +490,51 @@ export function MeetingPage({
       void hydrateCurrentMeeting(apiClient, meetingId);
     }
   }, [apiClient, meetingId, hydratedMeetingId, hydrateCurrentMeeting]);
+
+  const utteranceSpeakerKey = useMemo(
+    () =>
+      Array.from(new Set(utterances.map((u) => `${u.speaker_id}:${u.speaker_name}`)))
+        .sort()
+        .join('|'),
+    [utterances],
+  );
+
+  const refreshSpeakerOptions = useCallback(async () => {
+    if (!apiClient || !meetingId || typeof apiClient.listSpeakers !== 'function') {
+      setSpeakerOptions([]);
+      return;
+    }
+    try {
+      const items = await apiClient.listSpeakers({ meetingId });
+      setSpeakerOptions(items);
+    } catch {
+      setSpeakerOptions([]);
+    }
+  }, [apiClient, meetingId]);
+
+  useEffect(() => {
+    void refreshSpeakerOptions();
+  }, [refreshSpeakerOptions, utteranceSpeakerKey]);
+
+  const effectiveSpeakerOptions = useMemo(() => {
+    const byId = new Map<string, SpeakerInfo>();
+    for (const spk of speakerOptions) {
+      byId.set(spk.id, spk);
+    }
+    for (const utt of utterances) {
+      if (!byId.has(utt.speaker_id)) {
+        byId.set(utt.speaker_id, {
+          id: utt.speaker_id,
+          name: utt.speaker_name,
+          role: utt.channel === 'mic' ? 'self' : 'other',
+          color: utt.speaker_color,
+          created_at: '',
+          updated_at: '',
+        });
+      }
+    }
+    return Array.from(byId.values());
+  }, [speakerOptions, utterances]);
 
   // Sync initial floating window state from bridge
   useEffect(() => {
@@ -758,6 +819,22 @@ export function MeetingPage({
       return;
     }
     await renameSpeaker(apiClient, speakerId, newName);
+    void refreshSpeakerOptions();
+  };
+
+  const handleReassignUtterance = async (
+    utteranceId: string,
+    options: {
+      targetSpeakerId?: string;
+      newSpeakerName?: string;
+      rebindVoiceprint?: boolean;
+    },
+  ) => {
+    if (!apiClient) {
+      throw new Error('本地后端尚未就绪，无法修改说话人');
+    }
+    await reassignUtteranceSpeaker(apiClient, utteranceId, options);
+    void refreshSpeakerOptions();
   };
 
   const handleReplaySubmit = async (file: File, options: ReplayMeetingOptions) => {
@@ -1006,6 +1083,8 @@ export function MeetingPage({
           renamingSpeakerId={renamingSpeakerId}
           canRenameSpeaker={Boolean(apiClient)}
           onRenameSpeaker={handleRenameSpeaker}
+          speakerOptions={effectiveSpeakerOptions}
+          onReassignUtterance={handleReassignUtterance}
           activeTerms={activeTerms}
           scrollContainerRef={transcriptScrollRef}
           isFullscreen={transcriptSlot.isActiveFullscreen}
@@ -1461,6 +1540,25 @@ export function MeetingPage({
               <span className="text-ink-muted">ASR:</span>
               <strong className="font-medium text-ink-primary">
                 {formatAsrProviderTelemetry(settings.asr.provider, settings.asr.engine)}
+              </strong>
+            </span>
+            <span className="text-border-soft">·</span>
+            <span
+              data-testid="telemetry-diarization"
+              className="inline-flex items-center gap-1"
+            >
+              <span className="text-ink-muted">声纹分离:</span>
+              <strong
+                className={cn(
+                  'font-medium',
+                  serverStatus?.diarization_backend === 'sherpa_onnx'
+                    ? 'text-emerald-700 dark:text-emerald-300'
+                    : serverStatus?.diarization_backend === 'unavailable'
+                      ? 'text-amber-700 dark:text-amber-300'
+                      : 'text-ink-primary',
+                )}
+              >
+                {formatDiarizationTelemetry(serverStatus?.diarization_backend)}
               </strong>
             </span>
             <span className="text-border-soft">·</span>

@@ -218,14 +218,16 @@ def _build_explain_messages(
             kb_block = NO_KB_CONTENT_EMPTY_MSG if kb_empty else NO_KB_CONTENT_NO_HIT_MSG
 
     system_prompt = (
-        "你是会议需求评审助手（业务翻译官）。请将当前发言翻译成大白话，并输出 JSON 对象，"
+        "你是会议需求评审助手（业务翻译官）。输入可能包含多位远端参会者的多轮问答剧本"
+        "（形如「[角色]：内容」），也可能残留单句内未切开的重叠抢话或反问。"
+        "请先辨析「谁提出疑问/诉求、谁给出确认/解答、哪些仍是未决争议」，再翻译成大白话，输出 JSON 对象，"
         "包含键 talk, logic, relation, questions。\n"
         "反幻觉铁律：relation 区块只能依据提供的知识库检索片段并标注 [#编号]；"
         "若知识库无命中，relation 必须原样输出「知识库中未找到相关内容」。"
     )
     user_prompt = (
         f"会议主题：{meeting_title or '未命名会议'}\n"
-        f"说话人：{speaker_name}\n"
+        f"主说话人：{speaker_name}（原文中可能包含其他参会者）\n"
         f"详略档位：{verbosity}\n"
         f"前序上下文：{rolling_context or '无'}\n"
         f"知识库检索结果：\n{kb_block}\n"

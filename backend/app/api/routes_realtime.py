@@ -13,9 +13,12 @@ from app.api.schemas import (
     MeetingSummaryResponse,
     ReplayAcceptedResponse,
     SpeakerRenameRequest,
+    SpeakerListResponse,
     SpeakerResponse,
+    UtteranceSpeakerUpdateRequest,
     UtteranceListResponse,
     UtteranceResponse,
+    VoiceprintClearResponse,
 )
 from app.core.errors import AppError, ErrorCode
 from app.core.security import require_auth_token
@@ -155,6 +158,7 @@ async def list_meeting_utterances(
                 text=u.text,
                 start_ms=u.start_ms,
                 end_ms=u.end_ms,
+                speaker_confidence=u.speaker_confidence,
                 created_at=u.created_at,
             )
             for u in items
@@ -169,15 +173,91 @@ async def rename_speaker(
     request: Request,
 ) -> SpeakerResponse:
     service = _get_realtime_service(request)
-    updated = service.rename_speaker(speaker_id, payload.name)
+    updated = await service.rename_speaker(speaker_id, payload.name)
+    return _to_speaker_response(updated)
+
+
+def _to_speaker_response(speaker) -> SpeakerResponse:
     return SpeakerResponse(
-        id=updated.id,
-        name=updated.name,
-        role=updated.role,
-        color=updated.color,
-        created_at=updated.created_at,
-        updated_at=updated.updated_at,
+        id=speaker.id,
+        name=speaker.name,
+        role=speaker.role,
+        color=speaker.color,
+        created_at=speaker.created_at,
+        updated_at=speaker.updated_at,
+        meeting_id=speaker.meeting_id,
+        is_persistent=speaker.is_persistent,
+        has_voiceprint=speaker.has_voiceprint,
+        sample_duration_ms=speaker.sample_duration_ms,
     )
+
+
+def _to_utterance_response(item) -> UtteranceResponse:
+    return UtteranceResponse(
+        utterance_id=item.utterance_id,
+        meeting_id=item.meeting_id,
+        speaker_id=item.speaker_id,
+        speaker_name=item.speaker_name,
+        speaker_color=item.speaker_color,
+        channel=item.channel,  # type: ignore[arg-type]
+        text=item.text,
+        start_ms=item.start_ms,
+        end_ms=item.end_ms,
+        speaker_confidence=item.speaker_confidence,
+        created_at=item.created_at,
+    )
+
+
+@router.patch(
+    "/meetings/{meeting_id}/utterances/{utterance_id}/speaker",
+    response_model=UtteranceResponse,
+)
+async def update_utterance_speaker(
+    meeting_id: str,
+    utterance_id: str,
+    payload: UtteranceSpeakerUpdateRequest,
+    request: Request,
+) -> UtteranceResponse:
+    service = _get_realtime_service(request)
+    updated = await service.update_utterance_speaker(
+        meeting_id=meeting_id,
+        utterance_id=utterance_id,
+        target_speaker_id=payload.target_speaker_id,
+        new_speaker_name=payload.new_speaker_name,
+        rebind_voiceprint=payload.rebind_voiceprint,
+    )
+    return _to_utterance_response(updated)
+
+
+@router.get("/speakers", response_model=SpeakerListResponse)
+async def list_speakers(
+    request: Request,
+    scope: str | None = None,
+    meeting_id: str | None = None,
+) -> SpeakerListResponse:
+    service = _get_realtime_service(request)
+    items = service.list_speakers(scope=scope, meeting_id=meeting_id)
+    return SpeakerListResponse(items=[_to_speaker_response(item) for item in items])
+
+
+@router.delete("/speakers/voiceprints", response_model=VoiceprintClearResponse)
+async def clear_all_voiceprints(request: Request) -> VoiceprintClearResponse:
+    service = _get_realtime_service(request)
+    count = await service.clear_all_speaker_voiceprints()
+    return VoiceprintClearResponse(cleared=True, speaker_id=None, cleared_count=count)
+
+
+@router.delete(
+    "/speakers/{speaker_id}/voiceprint",
+    response_model=VoiceprintClearResponse,
+)
+async def clear_speaker_voiceprint(
+    speaker_id: str,
+    request: Request,
+) -> VoiceprintClearResponse:
+    service = _get_realtime_service(request)
+    await service.clear_speaker_voiceprint(speaker_id)
+    return VoiceprintClearResponse(cleared=True, speaker_id=speaker_id, cleared_count=1)
 
 
 # ---------------------------------------------------------------------------

@@ -22,7 +22,7 @@ TriggerReason = Literal[
 ]
 
 DEFAULT_MIN_CHARS = 15
-DEFAULT_SPEAKER_SWITCH_MIN_CHARS = 30
+DEFAULT_SPEAKER_SWITCH_MIN_CHARS = 90
 DEFAULT_PAUSE_SECONDS = 2.0
 DEFAULT_MAX_CHARS = 150
 DEFAULT_MAX_SECONDS = 45
@@ -130,6 +130,10 @@ class ExplainSettingsConfig:
             pause_seconds=float(raw.get("pause_seconds", DEFAULT_PAUSE_SECONDS)),
             max_chars=int(raw.get("max_chars", DEFAULT_MAX_CHARS)),
             max_seconds=int(raw.get("max_seconds", DEFAULT_MAX_SECONDS)),
+            min_chars=int(raw.get("min_chars", DEFAULT_MIN_CHARS)),
+            speaker_switch_min_chars=int(
+                raw.get("speaker_switch_min_chars", DEFAULT_SPEAKER_SWITCH_MIN_CHARS)
+            ),
         )
 
 
@@ -176,6 +180,39 @@ def _join_utterance_texts(items: list[UtteranceInput]) -> str:
             else:
                 parts.append(piece)
     return "".join(parts)
+
+
+def _join_group_texts(items: list[UtteranceInput]) -> str:
+    return _join_utterance_texts(items)
+
+
+def format_segment_text(items: list[UtteranceInput]) -> str:
+    """Return plain text for single-speaker segments or a scripted multi-speaker dialogue."""
+    if not items:
+        return ""
+    distinct_speakers = {item.speaker_id for item in items}
+    if len(distinct_speakers) < 2:
+        return _join_utterance_texts(items)
+
+    groups: list[tuple[str, list[UtteranceInput]]] = []
+    for item in items:
+        if groups and groups[-1][0] == item.speaker_id:
+            groups[-1][1].append(item)
+        else:
+            groups.append((item.speaker_id, [item]))
+
+    lines: list[str] = []
+    for _, group_items in groups:
+        text = _join_group_texts(group_items).strip()
+        if not text:
+            continue
+        name = re.sub(
+            r"[\[\]\r\n]+",
+            " ",
+            group_items[0].speaker_name or "未知说话人",
+        ).strip()
+        lines.append(f"[{name}]：{text}")
+    return "\n".join(lines)
 
 
 @dataclass
@@ -246,9 +283,10 @@ class SemanticSegmenter:
         raw_text = (
             override_text.strip()
             if (override_text is not None and override_text.strip())
-            else _join_utterance_texts(items)
+            else format_segment_text(items)
         )
-        if not force and is_trivial_or_greeting(raw_text, min_chars=min_chars):
+        plain_text = _join_utterance_texts(items)
+        if not force and is_trivial_or_greeting(plain_text, min_chars=min_chars):
             return None
 
         utt_ids = [u.utterance_id for u in items]

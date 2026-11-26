@@ -33,6 +33,25 @@ Write-Host "=== Meeting Copilot Windows NSIS Installer Build ===" -ForegroundCol
 Write-Host "RepoRoot  : $RepoRoot"
 Write-Host "PythonBin : $PythonBin"
 
+$ModelDir = Join-Path $BackendDir "models\diarization"
+$SegmentationModel = Join-Path $ModelDir "pyannote-segmentation-3.0.onnx"
+$EmbeddingModel = Join-Path $ModelDir "3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx"
+$DownloadScript = Join-Path $RepoRoot "scripts\download_diarization_models.py"
+
+if (-not (Test-Path $SegmentationModel) -or -not (Test-Path $EmbeddingModel)) {
+    Write-Host "`n[0/4] Downloading verified local diarization ONNX models..." -ForegroundColor Yellow
+    & $PythonBin $DownloadScript
+    if ($LASTEXITCODE -ne 0) {
+        throw "Diarization model download failed with exit code $LASTEXITCODE"
+    }
+} else {
+    Write-Host "`n[0/4] Verifying local diarization ONNX models..." -ForegroundColor Yellow
+    & $PythonBin $DownloadScript --check
+    if ($LASTEXITCODE -ne 0) {
+        throw "Diarization model SHA-256 verification failed"
+    }
+}
+
 if (-not $SkipBackendBuild) {
     Write-Host "`n[1/4] Building PyInstaller standalone backend sidecar (--onedir)..." -ForegroundColor Yellow
     Push-Location $BackendDir

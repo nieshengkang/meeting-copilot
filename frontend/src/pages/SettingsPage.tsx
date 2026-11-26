@@ -64,6 +64,7 @@ import {
   type AppSettings,
   type ConnectivityTestResponse,
   type ExplainVerbosity,
+  type SpeakerInfo,
 } from '../types/contract';
 
 export type SettingsCategoryId =
@@ -379,6 +380,9 @@ export function SettingsPage() {
   const [activeCategory, setActiveCategory] =
     useState<SettingsCategoryId>('providers');
   const [advancedMode, setAdvancedMode] = useState(false);
+  const [voiceprintSpeakers, setVoiceprintSpeakers] = useState<SpeakerInfo[]>([]);
+  const [voiceprintLoading, setVoiceprintLoading] = useState(false);
+  const [voiceprintError, setVoiceprintError] = useState<string | null>(null);
 
   // DashScope Provider Hub local draft state (ephemeral, NEVER written to localStorage)
   const [hubDashscopeKey, setHubDashscopeKey] = useState('');
@@ -428,6 +432,29 @@ export function SettingsPage() {
   const bridge = getCopilotBridge();
   const canCallApi = Boolean(apiClient);
   const mockActive = isAnyMockActive(settings, connectivityResults);
+
+  const loadVoiceprintSpeakers = useCallback(async () => {
+    if (!apiClient || typeof apiClient.listSpeakers !== 'function') {
+      setVoiceprintSpeakers([]);
+      return;
+    }
+    setVoiceprintLoading(true);
+    setVoiceprintError(null);
+    try {
+      const items = await apiClient.listSpeakers({ scope: 'persistent' });
+      setVoiceprintSpeakers(items.filter((item) => item.has_voiceprint));
+    } catch (err) {
+      setVoiceprintError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setVoiceprintLoading(false);
+    }
+  }, [apiClient]);
+
+  useEffect(() => {
+    if (activeCategory === 'audio') {
+      void loadVoiceprintSpeakers();
+    }
+  }, [activeCategory, loadVoiceprintSpeakers]);
 
   const cancelPendingAutoSave = useCallback(() => {
     if (autoSaveTimerRef.current !== null) {
@@ -2378,6 +2405,203 @@ export function SettingsPage() {
                 onCheckedChange={(checked) => updateAudio({ mic_enabled: checked })}
                 aria-label="启用麦克风采集通道"
               />
+            </div>
+
+            <div className="mt-4 space-y-4 rounded-xl border border-hairline bg-subtle/30 p-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-sm font-medium text-ink-primary">
+                    远端多人声纹分离（CAM++）
+                  </div>
+                  <p className="text-xs text-ink-secondary">
+                    仅在内存中保留最近 45 秒音频用于声纹切分，不落盘原始录音；模型未就绪时自动回退「他人」单角色。
+                  </p>
+                </div>
+                <Switch
+                  data-testid="settings-remote-diarization-switch"
+                  checked={settings.audio.remote_diarization_enabled !== false}
+                  onCheckedChange={(checked) =>
+                    updateAudio({ remote_diarization_enabled: checked })
+                  }
+                  aria-label="启用远端多人声纹分离"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-ink-primary">声纹匹配灵敏度</span>
+                  <span className="tabular-nums-strict rounded-md bg-subtle px-2 py-0.5 font-mono font-semibold text-brand dark:text-brand-hover">
+                    {Number(
+                      settings.audio.diarization_match_threshold ?? 0.54,
+                    ).toFixed(2)}
+                  </span>
+                </div>
+                <Slider
+                  aria-label="声纹匹配阈值"
+                  min={0.4}
+                  max={0.75}
+                  step={0.01}
+                  value={[
+                    Number(settings.audio.diarization_match_threshold ?? 0.54),
+                  ]}
+                  onValueChange={([value]) =>
+                    updateAudio({
+                      diarization_match_threshold: Number(value.toFixed(2)),
+                    })
+                  }
+                />
+                <p className="text-[11px] text-ink-muted">
+                  数值越高越不易误认，但新角色更容易被拆分；默认 0.54。
+                </p>
+              </div>
+
+              <div className="space-y-2 border-t border-hairline pt-3">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-ink-primary">ASR 断句静音时长</span>
+                  <span className="tabular-nums-strict rounded-md bg-subtle px-2 py-0.5 font-mono font-semibold text-brand dark:text-brand-hover">
+                    {Number(
+                      settings.audio.asr_max_sentence_silence_ms ?? 500,
+                    )}{' '}
+                    ms
+                  </span>
+                </div>
+                <Slider
+                  aria-label="ASR 断句静音时长"
+                  min={250}
+                  max={1200}
+                  step={50}
+                  value={[
+                    Number(settings.audio.asr_max_sentence_silence_ms ?? 500),
+                  ]}
+                  onValueChange={([value]) =>
+                    updateAudio({
+                      asr_max_sentence_silence_ms: Math.round(value),
+                    })
+                  }
+                />
+                <p className="text-[11px] text-ink-muted">
+                  越短越容易在多人接话处断开；默认 500ms（仅对阿里云百炼实时 ASR 生效）。
+                </p>
+              </div>
+
+              <div className="border-t border-hairline pt-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-semibold text-ink-primary">
+                      已记忆跨会议声纹角色
+                    </div>
+                    <p className="text-[11px] text-ink-muted">
+                      SQLite 仅保存 192 维归一化向量（不可逆还原语音）
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      variant="secondary"
+                      size="xs"
+                      data-testid="refresh-voiceprints-btn"
+                      disabled={!canCallApi || voiceprintLoading}
+                      onClick={() => void loadVoiceprintSpeakers()}
+                    >
+                      <RefreshCw
+                        className={cn(
+                          'h-3.5 w-3.5',
+                          voiceprintLoading && 'animate-spin',
+                        )}
+                      />
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="xs"
+                      data-testid="clear-all-voiceprints-btn"
+                      disabled={!canCallApi || voiceprintSpeakers.length === 0}
+                      onClick={() => {
+                        if (!apiClient) {
+                          return;
+                        }
+                        void apiClient
+                          .clearAllSpeakerVoiceprints()
+                          .then((res) => {
+                            toast.success(
+                              `已清空 ${res.cleared_count} 个本地声纹档案`,
+                            );
+                            void loadVoiceprintSpeakers();
+                          })
+                          .catch((err) =>
+                            toast.error(
+                              err instanceof Error ? err.message : String(err),
+                            ),
+                          );
+                      }}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      一键清空
+                    </Button>
+                  </div>
+                </div>
+
+                {voiceprintError ? (
+                  <p className="mt-2 text-[11px] text-rose-600 dark:text-rose-300">
+                    {voiceprintError}
+                  </p>
+                ) : null}
+
+                <div className="mt-2 space-y-1.5" data-testid="voiceprint-speaker-list">
+                  {voiceprintSpeakers.length === 0 ? (
+                    <p className="rounded-lg bg-surface px-3 py-2 text-[11px] text-ink-muted">
+                      暂无已记忆的跨会议声纹角色。将「他人 1」改名为真实姓名后会自动升级为跨会议角色。
+                    </p>
+                  ) : (
+                    voiceprintSpeakers.map((speaker) => (
+                      <div
+                        key={speaker.id}
+                        data-testid={`voiceprint-speaker-${speaker.id}`}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-hairline bg-surface px-3 py-1.5"
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span
+                            className="h-2.5 w-2.5 shrink-0 rounded-full"
+                            style={{ backgroundColor: speaker.color || '#2563eb' }}
+                            aria-hidden="true"
+                          />
+                          <span className="truncate text-xs font-medium text-ink-primary">
+                            {speaker.name}
+                          </span>
+                          <Badge variant="default" size="sm" shape="pill">
+                            {(speaker.sample_duration_ms ?? 0) / 1000 > 0
+                              ? `${Math.round((speaker.sample_duration_ms ?? 0) / 1000)}s`
+                              : '已记忆'}
+                          </Badge>
+                        </div>
+                        <button
+                          type="button"
+                          aria-label={`删除 ${speaker.name} 的声纹`}
+                          data-testid={`delete-voiceprint-${speaker.id}`}
+                          disabled={!apiClient}
+                          onClick={() => {
+                            if (!apiClient) {
+                              return;
+                            }
+                            void apiClient
+                              .clearSpeakerVoiceprint(speaker.id)
+                              .then(() => {
+                                toast.success(`已删除「${speaker.name}」的声纹`);
+                                void loadVoiceprintSpeakers();
+                              })
+                              .catch((err) =>
+                                toast.error(
+                                  err instanceof Error ? err.message : String(err),
+                                ),
+                              );
+                          }}
+                          className="rounded p-1 text-ink-muted hover:bg-status-danger/10 hover:text-status-danger"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
             </div>
           </section>
         ) : null}

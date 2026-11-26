@@ -6,6 +6,7 @@ import {
   Loader2,
   Maximize2,
   Minimize2,
+  MoreHorizontal,
   Radio,
   WifiOff,
   X,
@@ -16,12 +17,16 @@ import type {
   AudioChannel,
   KbTermItem,
   MeetingUtterance,
+  SpeakerInfo,
   WsTranscriptPartialPayload,
 } from '../../types/contract';
 import {
   Badge,
   Button,
   EmptyState,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -37,6 +42,15 @@ export interface TranscriptPanelProps {
   renamingSpeakerId: string | null;
   canRenameSpeaker: boolean;
   onRenameSpeaker: (speakerId: string, newName: string) => Promise<void>;
+  speakerOptions?: SpeakerInfo[];
+  onReassignUtterance?: (
+    utteranceId: string,
+    options: {
+      targetSpeakerId?: string;
+      newSpeakerName?: string;
+      rebindVoiceprint?: boolean;
+    },
+  ) => Promise<void>;
   activeTerms?: readonly KbTermItem[];
   scrollContainerRef?: MutableRefObject<HTMLDivElement | null>;
   isFullscreen?: boolean;
@@ -66,6 +80,149 @@ function asrBadgeVariant(
   return 'default';
 }
 
+function UtteranceSpeakerMenu({
+  item,
+  speakerOptions,
+  onRenameSpeaker,
+  onReassignUtterance,
+}: {
+  item: MeetingUtterance;
+  speakerOptions: SpeakerInfo[];
+  onRenameSpeaker: (speakerId: string, newName: string) => Promise<void>;
+  onReassignUtterance?: TranscriptPanelProps['onReassignUtterance'];
+}) {
+  const [nameDraft, setNameDraft] = useState(item.speaker_name);
+  const [targetSpeakerId, setTargetSpeakerId] = useState('');
+  const [newSpeakerName, setNewSpeakerName] = useState('');
+  const [rebindVoiceprint, setRebindVoiceprint] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const options = speakerOptions.filter(
+    (speaker) => speaker.id !== item.speaker_id,
+  );
+
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await action();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          data-testid={`utterance-speaker-menu-${item.utterance_id}`}
+          aria-label="修改本句说话人归属"
+          className="inline-flex h-5 w-5 items-center justify-center rounded text-ink-muted opacity-60 transition-opacity hover:bg-subtle hover:text-ink-primary group-hover:opacity-100 focus:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
+        >
+          <MoreHorizontal className="h-3.5 w-3.5" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent side="bottom" align="start" className="w-[300px] space-y-3">
+        <div>
+          <div className="text-xs font-semibold text-ink-primary">修改说话人名称</div>
+          <p className="mt-0.5 text-[11px] text-ink-muted">同角色在本场会议内全局同步</p>
+          <div className="mt-2 flex items-center gap-1.5">
+            <input
+              type="text"
+              value={nameDraft}
+              onChange={(event) => setNameDraft(event.target.value)}
+              data-testid="speaker-menu-rename-input"
+              aria-label="说话人新名称"
+              className="h-8 min-w-0 flex-1 rounded-md border border-border-soft bg-surface px-2 text-xs text-ink-primary focus:border-brand focus:outline-none"
+            />
+            <Button
+              size="xs"
+              variant="secondary"
+              disabled={busy || !nameDraft.trim()}
+              onClick={() =>
+                void run(async () => {
+                  await onRenameSpeaker(item.speaker_id, nameDraft.trim());
+                })
+              }
+            >
+              保存
+            </Button>
+          </div>
+        </div>
+
+        <div className="border-t border-hairline pt-3">
+          <div className="text-xs font-semibold text-ink-primary">仅将本句改归</div>
+          <select
+            value={targetSpeakerId}
+            onChange={(event) => {
+              setTargetSpeakerId(event.target.value);
+              setNewSpeakerName('');
+            }}
+            data-testid="speaker-menu-target-select"
+            aria-label="选择已有参会人"
+            className="mt-2 h-8 w-full rounded-md border border-border-soft bg-surface px-2 text-xs text-ink-primary focus:border-brand focus:outline-none"
+          >
+            <option value="">选择已有参会人…</option>
+            {options.map((speaker) => (
+              <option key={speaker.id} value={speaker.id}>
+                {speaker.name}
+                {speaker.is_persistent ? '（跨会议）' : ''}
+              </option>
+            ))}
+          </select>
+          <input
+            type="text"
+            value={newSpeakerName}
+            onChange={(event) => {
+              setNewSpeakerName(event.target.value);
+              setTargetSpeakerId('');
+            }}
+            placeholder="或新建参会人名称"
+            data-testid="speaker-menu-new-name-input"
+            aria-label="新建参会人名称"
+            className="mt-2 h-8 w-full rounded-md border border-border-soft bg-surface px-2 text-xs text-ink-primary focus:border-brand focus:outline-none"
+          />
+          <label className="mt-2 flex items-center gap-1.5 text-[11px] text-ink-secondary">
+            <input
+              type="checkbox"
+              checked={rebindVoiceprint}
+              onChange={(event) => setRebindVoiceprint(event.target.checked)}
+              data-testid="speaker-menu-rebind-checkbox"
+            />
+            同时把本句声纹并入目标角色
+          </label>
+          <Button
+            size="xs"
+            variant="primary"
+            className="mt-2 w-full"
+            disabled={
+              busy ||
+              !onReassignUtterance ||
+              (!targetSpeakerId && !newSpeakerName.trim())
+            }
+            data-testid="speaker-menu-reassign-btn"
+            onClick={() =>
+              void run(async () => {
+                if (!onReassignUtterance) {
+                  return;
+                }
+                await onReassignUtterance(item.utterance_id, {
+                  ...(targetSpeakerId
+                    ? { targetSpeakerId }
+                    : { newSpeakerName: newSpeakerName.trim() }),
+                  rebindVoiceprint,
+                });
+              })
+            }
+          >
+            应用到本句
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 export function TranscriptPanel({
   utterances,
   partialsByChannel,
@@ -74,6 +231,8 @@ export function TranscriptPanel({
   renamingSpeakerId,
   canRenameSpeaker,
   onRenameSpeaker,
+  speakerOptions = [],
+  onReassignUtterance,
   activeTerms = [],
   scrollContainerRef,
   isFullscreen = false,
@@ -278,12 +437,23 @@ export function TranscriptPanel({
           const color = item.speaker_color || fallbackSpeakerColor(item.channel);
           const isEditingThis = editingKey === item.utterance_id;
           const isSavingThis = renamingSpeakerId === item.speaker_id;
+          const confidence =
+            typeof item.speaker_confidence === 'number'
+              ? item.speaker_confidence
+              : 1;
+          const lowConfidence = confidence < 0.7;
 
           return (
             <article
               key={item.utterance_id}
               data-testid={`utterance-${item.utterance_id}`}
-              className="group rounded-xl border border-transparent px-3 py-2.5 text-sm leading-relaxed transition-colors hover:border-hairline hover:bg-subtle/50"
+              data-speaker-confidence={confidence}
+              className={cn(
+                'group rounded-xl border px-3 py-2.5 text-sm leading-relaxed transition-colors',
+                lowConfidence
+                  ? 'border-dashed border-amber-400/60 bg-amber-50/30 hover:bg-amber-50/50 dark:border-amber-500/40 dark:bg-amber-500/5'
+                  : 'border-transparent hover:border-hairline hover:bg-subtle/50',
+              )}
             >
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
                 <span className="tabular-nums-strict font-mono text-[11px] text-ink-muted">
@@ -359,6 +529,33 @@ export function TranscriptPanel({
                     ) : null}
                   </button>
                 )}
+
+                {lowConfidence ? (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Badge
+                        variant="warning"
+                        size="sm"
+                        shape="pill"
+                        data-testid={`speaker-low-confidence-${item.utterance_id}`}
+                      >
+                        低置信 {Math.round(confidence * 100)}%
+                      </Badge>
+                    </TooltipTrigger>
+                    <TooltipContent side="bottom">
+                      声纹归属把握较低，可就地改归说话人
+                    </TooltipContent>
+                  </Tooltip>
+                ) : null}
+
+                {canRenameSpeaker ? (
+                  <UtteranceSpeakerMenu
+                    item={item}
+                    speakerOptions={speakerOptions}
+                    onRenameSpeaker={onRenameSpeaker}
+                    onReassignUtterance={onReassignUtterance}
+                  />
+                ) : null}
 
                 <span className="ml-auto rounded-md bg-subtle px-1.5 py-0.5 text-[10px] text-ink-muted">
                   {item.channel === 'mic' ? '我·麦' : '他人·声卡'}

@@ -30,6 +30,11 @@ def test_ws_subprotocol_auth_and_initial_status(
         assert isinstance(first["ts_ms"], int)
         payload = dict(first["payload"])
         assert payload.pop("audio_backend") in {"wasapi", "mock"}
+        assert payload.pop("diarization_backend") in {
+            "sherpa_onnx",
+            "disabled",
+            "unavailable",
+        }
         output_dev_name = payload.pop("output_device_name")
         assert isinstance(output_dev_name, str) and len(output_dev_name) > 0
         assert payload == {

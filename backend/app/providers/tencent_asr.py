@@ -239,7 +239,8 @@ class TencentRealtimeASRSession(ASRSession):
                 self._schedule_reconnect("ASR connection interrupted while flushing buffered frames")
                 return
 
-    async def send_frame(self, pcm_frame: bytes) -> None:
+    async def send_frame(self, pcm_frame: bytes, *, timeline_ms: int | None = None) -> None:
+        _ = timeline_ms
         if self._stopped or self._paused:
             return
         if self._ws is None or self._status != "connected":

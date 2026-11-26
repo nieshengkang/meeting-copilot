@@ -40,7 +40,8 @@ from app.domain.realtime.service import RealtimeService
 from app.domain.session_state import SessionStateMachine
 from app.domain.v1enh.service import V1EnhService
 from app.providers.audio_wasapi import WasapiAudioCaptureProvider
-from app.providers.base import AudioCaptureProvider
+from app.providers.base import AudioCaptureProvider, SpeakerDiarizationProvider
+from app.providers.diarization import SherpaOnnxDiarizationProvider
 from app.providers.registry import ProviderRegistry
 from app.storage.database import Database
 from app.storage.explain_repo import ExplainRepository
@@ -71,6 +72,7 @@ def create_app(
     *,
     http_transport: httpx.AsyncBaseTransport | None = None,
     audio_provider: AudioCaptureProvider | None = None,
+    diarization_provider: SpeakerDiarizationProvider | None = None,
     feature_flags: FeatureFlags | None = None,
 ) -> FastAPI:
     """Create and wire the Meeting Copilot FastAPI application."""
@@ -118,6 +120,9 @@ def create_app(
     session_state = SessionStateMachine()
     ws_manager = WSConnectionManager()
     resolved_audio_provider: AudioCaptureProvider = audio_provider or WasapiAudioCaptureProvider()
+    resolved_diarization_provider: SpeakerDiarizationProvider = (
+        diarization_provider or SherpaOnnxDiarizationProvider()
+    )
 
     # Ensure database schema exists even when tests call TestClient without lifespan context
     database.initialize()
@@ -187,6 +192,7 @@ def create_app(
         hotwords_provider=v1enh_service.get_active_hotwords_for_asr,
         kb_lookup_fn=_lookup_kb_enabled,
         usage_recorder=v1enh_service.record_usage,
+        diarization_provider=resolved_diarization_provider,
     )
     realtime_holder.append(realtime_service)
 
@@ -240,6 +246,7 @@ def create_app(
     app.state.kb_service = kb_service
     app.state.provider_registry = provider_registry
     app.state.audio_provider = resolved_audio_provider
+    app.state.diarization_provider = resolved_diarization_provider
     app.state.explain_service = explain_service
     app.state.realtime_service = realtime_service
     app.state.v1enh_service = v1enh_service

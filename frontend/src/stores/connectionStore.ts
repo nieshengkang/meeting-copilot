@@ -199,6 +199,12 @@ export const useConnectionStore = create<ConnectionStoreState>((set, get) => {
         onAskDone: (payload) => {
           useMeetingStore.getState().handleAskDone(payload);
         },
+        onUtteranceSpeakerUpdated: (payload) => {
+          useMeetingStore.getState().handleUtteranceSpeakerUpdated(payload);
+        },
+        onSpeakerUpdated: (payload) => {
+          useMeetingStore.getState().handleSpeakerUpdated(payload);
+        },
         onPong: (latencyMs) => {
           set({ heartbeatLatencyMs: latencyMs });
         },
