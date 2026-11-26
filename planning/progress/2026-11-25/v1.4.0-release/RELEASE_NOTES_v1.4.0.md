@@ -3,6 +3,7 @@
 - **发布版本**：`v1.4.0`（Wave 10 本地多人声纹分离 + 跨电脑网络策略版本）
 - **发布日期**：2026-11-26
 - **发布分支**：`main`（由 release 分支经 PR 合入）
+- **GitHub Release**：<https://github.com/nieshengkang/meeting-copilot/releases/tag/v1.4.0>
 - **基线演进**：在 `v1.3.0` 之上合入 **PR `#67`**（网络策略）与 **PR `#72`**（Wave 10 本地多人声纹分离）。分别依据 [网络策略 CCR-003](../../../ccr/CCR-003-local-network-policy-and-proxy.md) / [14 号网络裁决](../../../../docs/01-prd/14-Wave10-跨电脑网络策略增量裁决-v1.0.md) 与 [声纹分离 CCR-003](../../../ccr/CCR-003-remote-speaker-diarization-and-scripted-prompt.md) / [14 号声纹裁决](../../../../docs/01-prd/14-Wave10-远端多人声纹分离与剧本化解释增量裁决-v1.0.md) 实施。V1 产品范围不变：仍不接入腾讯会议官方 API，不保存原始会议录音。
 
 ---

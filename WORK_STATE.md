@@ -4,12 +4,12 @@
 
 - **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.4）`
 - **MODE**: `FULL`
-- **STATE_VERSION**: `28.0`
+- **STATE_VERSION**: `29.0`
 - **UPDATED_AT**: `2026-11-26`
-- **CURRENT_PHASE**: `V1_4_0_WAVE10_RELEASE_PACKAGED`
-- **CURRENT_STATUS**: `V1_4_0_WAVE10_NSIS_PACKAGED_PENDING_MAIN_MERGE_AND_GITHUB_RELEASE`
-- **VERIFIED_BASELINE**: `2026-11-26 完成 v1.4.0 Wave 10 版本：PR #72 已合入 develop（合并提交 896a937，CI 7/7 success）；重新打包 Meeting-Copilot-Setup-1.4.0-x64.exe（241.18 MB，SHA256 78B6AC97CD6533B3F61EB2F9E274F305AB5C81F673ED0256545A5F562804DAD7），后端 237 tests / e2e 23 tests / 前端 179 tests 全绿，真实 Pyannote + CAM++ A→B→A 验证通过`
-- **NEXT_PHASE**: `将 release 分支 PR 合入 main，打 v1.4.0 tag 并发布 GitHub Release`
+- **CURRENT_PHASE**: `V1_4_0_RELEASED`
+- **CURRENT_STATUS**: `V1_4_0_RELEASED`
+- **VERIFIED_BASELINE**: `2026-11-26 v1.4.0 已正式发布：PR #73 已合入 main（合并提交 4776591），tag v1.4.0 与 GitHub Release 已发布（Meeting-Copilot-Setup-1.4.0-x64.exe，241.18 MB，SHA256 78B6AC97CD6533B3F61EB2F9E274F305AB5C81F673ED0256545A5F562804DAD7）；Wave 10 后端 237 tests / e2e 23 tests / 前端 179 tests 全绿，真实 Pyannote + CAM++ A→B→A 验证通过`
+- **NEXT_PHASE**: `等待 Wave 11 新需求 / 后续版本规划`
 - **CURRENT_AUTHORIZATION**: `2026-11-26 需求发起人授权将 v1.4.0 合入 main 并发布 GitHub Release`
 
 ---
@@ -36,6 +36,6 @@
 ## 3. 运维与启动速查
 
 - `2026-11-26`：**`v1.2.0` / `v1.2.1` / `v1.3.0` / `v1.4.0` 版本线** — [v1.2.0](planning/progress/2026-11-25/v1.2.0-release/RELEASE_NOTES_v1.2.0.md) · [v1.2.1](planning/progress/2026-11-25/v1.2.1-release/RELEASE_NOTES_v1.2.1.md) · [v1.3.0](planning/progress/2026-11-25/v1.3.0-release/RELEASE_NOTES_v1.3.0.md) · [v1.4.0](planning/progress/2026-11-25/v1.4.0-release/RELEASE_NOTES_v1.4.0.md) · [14 号网络裁决](docs/01-prd/14-Wave10-跨电脑网络策略增量裁决-v1.0.md) · [14 号声纹裁决](docs/01-prd/14-Wave10-远端多人声纹分离与剧本化解释增量裁决-v1.0.md) · [网络 CCR-003](planning/ccr/CCR-003-local-network-policy-and-proxy.md) · [声纹 CCR-003](planning/ccr/CCR-003-remote-speaker-diarization-and-scripted-prompt.md)
-- **终端用户安装**：`v1.4.0` 本地安装包为 `frontend/release/Meeting-Copilot-Setup-1.4.0-x64.exe`（241.18 MB，SHA256 `78B6AC97CD6533B3F61EB2F9E274F305AB5C81F673ED0256545A5F562804DAD7`）；GitHub Release 上传后应同步提供 `SHA256SUMS.txt`。
+- **终端用户安装**：`v1.4.0` 已发布至 [GitHub Release](https://github.com/nieshengkang/meeting-copilot/releases/tag/v1.4.0)，安装包 `Meeting-Copilot-Setup-1.4.0-x64.exe`（241.18 MB，SHA256 `78B6AC97CD6533B3F61EB2F9E274F305AB5C81F673ED0256545A5F562804DAD7`），同时提供 `SHA256SUMS.txt`。
 - **桌面启动 & 打包复现**：源码态生产模式双击 `start-desktop.bat`（开发调试模式运行 `start-desktop.bat --dev`）；Windows 本地一键重建安装包执行 `powershell -ExecutionPolicy Bypass -File scripts\build-win-installer.ps1`。
-- **分支策略**：`v1.4.0` 由 release 分支通过 PR 同步 `develop` 与 `main`；后续新需求继续在 `develop` 通过 PR / CI / Reviewer / CTO 审批流推进。
+- **分支策略**：`v1.4.0` 已由 release 分支通过 PR 同步 `develop` 与 `main`；后续新需求继续在 `develop` 通过 PR / CI / Reviewer / CTO 审批流推进。
