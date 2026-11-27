@@ -27,3 +27,11 @@ M8-FE-002,跨页全局录音胶囊与会议页Keep-Alive保活,frontend,8,P0,DON
 M8-FE-003,Electron系统托盘与最小化防丢录及异常通知,frontend,8,P0,DONE,无,docs/01-prd/12-Wave8-交互重设计P0增量裁决-v1.0.md §2.3,PR#57 (2b679d4),U2：Tray 4态菜单+点×隐藏托盘+录音中退出强拦截+原生Notification+CTO实测通过
 M8-FE-004,会中悬浮窗交互闭环与防共享隐身及窗口位置记忆,frontend,8,P0,DONE,无,docs/01-prd/12-Wave8-交互重设计P0增量裁决-v1.0.md §2.4,PR#57 (2b679d4),U4：setContentProtection+翻卡+标疑+内联出处+快问抽屉+胶囊折叠+360/520自适应+bounds持久化
 M8-FE-005,系统级全局快捷键体系与设置页自定义冲突检测,frontend,8,P0,DONE,无,docs/01-prd/12-Wave8-交互重设计P0增量裁决-v1.0.md §2.5,PR#57 (2b679d4),U5：Alt+Shift+M/R/E/Q/B/H全局快捷键+Ctrl+Shift+M兼容+设置页录制与冲突检测
+M9-BE-001,生产运行模式/禁止Mock静默降级与WASAPI生命周期修复,backend,9,P0,DONE,CCR-002,docs/01-prd/13-Wave9-生产化真实链路增量裁决-v1.0.md,PR#63 / PR#64,生产模式禁止Mock静默降级+WASAPI双路生命周期修复+200/200 BE+23/23 E2E
+M9-FE-001,生产模式UI收口/实时链路状态条与前置条件拦截,frontend,9,P0,DONE,M9-BE-001,docs/01-prd/13-Wave9-生产化真实链路增量裁决-v1.0.md,PR#63,隐藏Mock入口+会议前置条件拦截+实时链路状态条；36 files/167 FE tests
+M9-QA-001,生产真实链路验收与硬件/隐私证据,qa,9,P0,DONE,M9-BE-001/M9-FE-001,docs/01-prd/13-Wave9-生产化真实链路增量裁决-v1.0.md,PR#63 / planning/progress/2026-11-25/production-realtime/READINESS_AND_ACCEPTANCE_REPORT.md,真实WASAPI双路+真实DashScope/Qwen闭环；mic全链路未覆盖如实记录
+M10-BE-001,百炼字级时间戳与本地Pyannote+CAM++声纹Provider,backend,10,P0,DONE,CCR-003,docs/01-prd/14-Wave10-远端多人声纹分离与剧本化解释增量裁决-v1.0.md,PR#72 (138c5da) / PR#73,字级时间戳+Pyannote+CAM++ Provider+模型SHA256校验；237 BE tests
+M10-BE-002,Schema v6/45s内存时间轴与在线声纹聚类,backend,10,P0,DONE,M10-BE-001,docs/01-prd/14-Wave10-远端多人声纹分离与剧本化解释增量裁决-v1.0.md,PR#72 (138c5da) / PR#73,Schema v6+45s内存时间轴+A→B→A切分+短句防漂移+单句改归属/声纹清理
+M10-BE-003,多人剧本化分段/解释/追问/纪要Prompt,backend,10,P0,DONE,CCR-003,docs/01-prd/14-Wave10-远端多人声纹分离与剧本化解释增量裁决-v1.0.md,PR#72 (138c5da) / PR#73,90字剧本化分段+多人Prompt+反幻觉回归
+M10-FE-001,多说话人UI/单句改归属与声纹库管理,frontend,10,P0,DONE,M10-BE-002,docs/01-prd/14-Wave10-远端多人声纹分离与剧本化解释增量裁决-v1.0.md,PR#72 (138c5da) / PR#73,多说话人徽标+低置信提示+单句改归属+设置页声纹库管理；179 FE tests
+M10-QA-001,声纹分离E2E/冻结冒烟与真机验收,qa,10,P0,DONE,M10-BE-001/M10-BE-002/M10-BE-003/M10-FE-001,docs/01-prd/14-Wave10-远端多人声纹分离与剧本化解释增量裁决-v1.0.md,PR#72 (138c5da) / PR#73,A→B→A E2E+冻结冒烟+真机验收；v1.4.0发布
