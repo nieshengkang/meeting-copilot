@@ -1,0 +1,3088 @@
+{
+  "meeting_id": "mtg_42bd4ffd6c18",
+  "kb_id": "kb_cb3f12852a9b",
+  "doc_id": "doc_fdefef990c4f",
+  "results": [
+    {
+      "case_id": "Q1",
+      "category": "核心口径",
+      "priority": "P0",
+      "question": "每天15:00前后分别使用盘中口径还是盘后口径？15:00整算哪个？",
+      "expected_chunks": [
+        16
+      ],
+      "search_status": 200,
+      "top5": [
+        {
+          "chunk_id": "chk_29c6f19c1d72",
+          "chunk_index": 16,
+          "heading_path": "功能需求描述 › 融资融券盯市模块",
+          "score": 0.032266,
+          "vector_score": 0.484887,
+          "bm25_score": 25.865202
+        },
+        {
+          "chunk_id": "chk_76cef6064679",
+          "chunk_index": 17,
+          "heading_path": "功能需求描述 › 融资融券平仓线管理模块",
+          "score": 0.031514,
+          "vector_score": 0.479486,
+          "bm25_score": 5.659465
+        },
+        {
+          "chunk_id": "chk_601f1ee6ddc3",
+          "chunk_index": 20,
+          "heading_path": "功能需求描述 › 业务人员管理模块",
+          "score": 0.031498,
+          "vector_score": 0.48464,
+          "bm25_score": 4.786978
+        },
+        {
+          "chunk_id": "chk_8961d64dcc10",
+          "chunk_index": 14,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.030835,
+          "vector_score": 0.489661,
+          "bm25_score": 3.404918
+        },
+        {
+          "chunk_id": "chk_553c6d70dc6e",
+          "chunk_index": 10,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.03031,
+          "vector_score": 0.4703,
+          "bm25_score": 4.529838
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "ask_id": "ask_3e58e2d26e0d",
+      "qa_status": "done",
+      "answer_md": "根据需求说明书，每日默认在**15:00之前（包含15:00）选择“盘中口径”**，**15:00之后选择“盘后口径”** [#1]。  \n因此，**15:00整属于盘中口径**。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_29c6f19c1d72",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 融资融券盯市模块",
+          "snippet": "需求具体描述：...- 用户可切换“盘中口径”和“盘后口径”，影响表格内生效平仓线数值，盘中口径对应盘中平仓线（默认115%），盘后口径对应盘后平仓线（默认130%）； - 每日默认在15:00之前（包含15:00）选择“盘中口径”，15:00之后选择“盘后口径” 双融客户指标统计 页面展示5类统计数据： 盯市客户总数：盯市表内客户总数；...",
+          "score": 0.032266
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_76cef6064679",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 融资融券平仓线管理模块",
+          "snippet": "需求具体描述：默认平仓线管理 - 用户可对盘中平仓线（默认115%）、盘后平仓线（默认130%）、预警带（默认20%）、告警带（10%）进行修改，点击“保存默认平仓线”可保存最新修改结果，点击“放弃修改”修正为上次保存数值； 特殊客户平仓线管理 - 可新增特殊客户设置特殊平仓线数值，在盯市表内将根据该平仓线进行判断； - 可修改、删除特殊客户特殊平仓线数值；...",
+          "score": 0.031514
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_601f1ee6ddc3",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 业务人员管理模块",
+          "snippet": "需求具体描述：...系统自动发送元信待办消息 - 盯市岗消息发送条件：每日实时盯市数据中出现客户维保比例处于预警区或告警区时，自动发送代办通知给当前启用状态的盯市岗业务人员；（盘后要不要自动发消息？） - 贷后岗消息发送条件：每日合约信息与前一日合约信息比较，出现：到期日、合约状态（开仓/了结）、利率、待购回金额变更时，早上8:00发送变更通知信息给当前启用状态的贷后岗业务人员。",
+          "score": 0.031498
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_8961d64dcc10",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "...用户可对触及平仓线的客户所在营业部负责人或业务人员发送元信消息，并可查看发送消息日志信息； - 在风险客户平仓线管理模块，可修改默认盘中/盘后的平仓线及预警带、告警带，可对个别客户新增单独平仓线作为改客户的平仓线标准比较； - 营业部人员管理模块，每日抓取最新数据展示，用户可条件查询、批量导出人员信息，可单独发送或批量发送元信消息，并查看发送消息日志信息。",
+          "score": 0.030835
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_553c6d70dc6e",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "...择客户点击客户详请，可跳转客户详情页，查看该客户资金信息、负债信息、负债明细等信息； - 新增融资融券平仓线管理模块。可管理默认盘中盘后平仓线数值、预警带区域及告警带区域，可对特殊客户设置专属盘中盘后平仓线数值； - 新增营业部人员信息管理模块。系统每日更新最新信息并展示，用户可条件查询、批量导出，支持单选或多选人员发送元信通知信息，可查看发送日志。 - 新增业务人员信息管理模块。...",
+          "score": 0.03031
+        }
+      ],
+      "citation_chunks": [
+        16,
+        17,
+        20,
+        14,
+        10
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 7.36,
+      "ask_status": 202,
+      "qa_error": null
+    },
+    {
+      "case_id": "Q2",
+      "category": "核心口径",
+      "priority": "P0",
+      "question": "盘中口径和盘后口径分别对应哪条平仓线？默认值是多少？",
+      "expected_chunks": [
+        16,
+        17
+      ],
+      "search_status": 200,
+      "top5": [
+        {
+          "chunk_id": "chk_76cef6064679",
+          "chunk_index": 17,
+          "heading_path": "功能需求描述 › 融资融券平仓线管理模块",
+          "score": 0.032522,
+          "vector_score": 0.72867,
+          "bm25_score": 14.923972
+        },
+        {
+          "chunk_id": "chk_29c6f19c1d72",
+          "chunk_index": 16,
+          "heading_path": "功能需求描述 › 融资融券盯市模块",
+          "score": 0.031778,
+          "vector_score": 0.559039,
+          "bm25_score": 25.742176
+        },
+        {
+          "chunk_id": "chk_553c6d70dc6e",
+          "chunk_index": 10,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.031746,
+          "vector_score": 0.586377,
+          "bm25_score": 11.94536
+        },
+        {
+          "chunk_id": "chk_8961d64dcc10",
+          "chunk_index": 14,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.031514,
+          "vector_score": 0.61757,
+          "bm25_score": 10.85496
+        },
+        {
+          "chunk_id": "chk_71b50e6ea47d",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.030777,
+          "vector_score": 0.558186,
+          "bm25_score": 11.320177
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "ask_id": "ask_f459f2f44bae",
+      "qa_status": "done",
+      "answer_md": "盘中口径对应**盘中平仓线**，默认值为**115%**；  \n盘后口径对应**盘后平仓线**，默认值为**130%** [#2]。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_76cef6064679",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 融资融券平仓线管理模块",
+          "snippet": "需求具体描述：默认平仓线管理 - 用户可对盘中平仓线（默认115%）、盘后平仓线（默认130%）、预警带（默认20%）、告警带（10%）进行修改，点击“保存默认平仓线”可保存最新修改结果，点击“放弃修改”修正为上次保存数值； 特殊客户平仓线管理 - 可新增特殊客户设置特殊平仓线数值，在盯市表内将根据该平仓线进行判断； - 可修改、删除特殊客户特殊平仓线数值；...",
+          "score": 0.032522
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_29c6f19c1d72",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 融资融券盯市模块",
+          "snippet": "需求具体描述：...- 用户可切换“盘中口径”和“盘后口径”，影响表格内生效平仓线数值，盘中口径对应盘中平仓线（默认115%），盘后口径对应盘后平仓线（默认130%）； - 每日默认在15:00之前（包含15:00）选择“盘中口径”，15:00之后选择“盘后口径” 双融客户指标统计 页面展示5类统计数据： 盯市客户总数：盯市表内客户总数； 告警客户：处于告警带客户数，维保比例小于等于平仓线...",
+          "score": 0.031778
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_553c6d70dc6e",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "...择客户点击客户详请，可跳转客户详情页，查看该客户资金信息、负债信息、负债明细等信息； - 新增融资融券平仓线管理模块。可管理默认盘中盘后平仓线数值、预警带区域及告警带区域，可对特殊客户设置专属盘中盘后平仓线数值； - 新增营业部人员信息管理模块。系统每日更新最新信息并展示，用户可条件查询、批量导出，支持单选或多选人员发送元信通知信息，可查看发送日志。 - 新增业务人员信息管理模块。...",
+          "score": 0.031746
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_8961d64dcc10",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "...当维保比例低于平仓线+20%时，需整行标黄预警。用户可对触及平仓线的客户所在营业部负责人或业务人员发送元信消息，并可查看发送消息日志信息； - 在风险客户平仓线管理模块，可修改默认盘中/盘后的平仓线及预警带、告警带，可对个别客户新增单独平仓线作为改客户的平仓线标准比较； - 营业部人员管理模块，每日抓取最新数据展示，用户可条件查询、批量导出人员信息，可单独发送或批量发送元信...",
+          "score": 0.031514
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_71b50e6ea47d",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "",
+          "snippet": "...平仓线或位于预警带内，系统会标黄标红告警，用户可发送告警信息至不同营业部的负责人或业务人员，可查看发送日志；点击客户详情可跳转客户详情页面查看客户详细信息； 新增融资融券平仓线管理模块，可管理默认盘中盘后平仓线数值、预警带区域及告警带区域，可对特殊客户设置专属盘中盘后平仓线数值； 新增营业部人员信息管理模块，系统每日更新最新信息并展示，用户可条件查询、批量导出，支持单选或多选人员发送元...",
+          "score": 0.030777
+        }
+      ],
+      "citation_chunks": [
+        17,
+        16,
+        10,
+        14,
+        1
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 6.34,
+      "ask_status": 202,
+      "qa_error": null
+    },
+    {
+      "case_id": "Q3",
+      "category": "核心口径",
+      "priority": "P1",
+      "question": "表格里的“距离平仓线”怎么计算？",
+      "expected_chunks": [
+        16
+      ],
+      "search_status": 200,
+      "top5": [
+        {
+          "chunk_id": "chk_76cef6064679",
+          "chunk_index": 17,
+          "heading_path": "功能需求描述 › 融资融券平仓线管理模块",
+          "score": 0.032522,
+          "vector_score": 0.666444,
+          "bm25_score": 6.068375
+        },
+        {
+          "chunk_id": "chk_29c6f19c1d72",
+          "chunk_index": 16,
+          "heading_path": "功能需求描述 › 融资融券盯市模块",
+          "score": 0.031778,
+          "vector_score": 0.547557,
+          "bm25_score": 11.519229
+        },
+        {
+          "chunk_id": "chk_8961d64dcc10",
+          "chunk_index": 14,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.031746,
+          "vector_score": 0.56849,
+          "bm25_score": 5.737226
+        },
+        {
+          "chunk_id": "chk_553c6d70dc6e",
+          "chunk_index": 10,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.03125,
+          "vector_score": 0.549273,
+          "bm25_score": 4.650742
+        },
+        {
+          "chunk_id": "chk_71b50e6ea47d",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.030536,
+          "vector_score": 0.530686,
+          "bm25_score": 4.323312
+        }
+      ],
+      "hit_at_1": false,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "ask_id": "ask_e889396a60ca",
+      "qa_status": "done",
+      "answer_md": "“距离平仓线” = 维持担保比例 − 生效平仓线 [#2]。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_76cef6064679",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 融资融券平仓线管理模块",
+          "snippet": "需求具体描述：默认平仓线管理 - 用户可对盘中平仓线（默认115%）、盘后平仓线（默认130%）、预警带（默认20%）、告警带（10%）进行修改，点击“保存默认平仓线”可保存最新修改结果，点击“放弃修改”修正为上次保存数值； 特殊客户平仓线管理 - 可新增特殊客户设置特殊平仓线数值，在盯市表内将根据该平仓线进行判断； - 可修改、删除特殊客户特殊平仓线数值；...",
+          "score": 0.032522
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_29c6f19c1d72",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 融资融券盯市模块",
+          "snippet": "需求具体描述：双融盯市表实时展示 - 表格结构：客户编码、客户姓名、内部机构编码、内部机构名称、总负债、维持担保比例、距离平仓线、生效平仓线、总资产 - 实时抓取kafka双融盯市数据并以维保比例升序排序展示，比较维保比例和当前客户生效平仓线并判断出不同告警或预警情况： 【正常情况：维保比例应始终超过平仓线】 【告警整行标红：维保比例 ≤ 平仓线 + 告警区间（默认10%）】 【预警整...",
+          "score": 0.031778
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_8961d64dcc10",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "...低于平仓线+10%时，需整行标红告警；当维保比例低于平仓线+20%时，需整行标黄预警。用户可对触及平仓线的客户所在营业部负责人或业务人员发送元信消息，并可查看发送消息日志信息； - 在风险客户平仓线管理模块，可修改默认盘中/盘后的平仓线及预警带、告警带，可对个别客户新增单独平仓线作为改客户的平仓线标准比较； - 营业部人员管理模块，每日抓取最新数据展示，用户可条件查询、批量导出人员信息...",
+          "score": 0.031746
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_553c6d70dc6e",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "...- 在盯市表内选择客户点击客户详请，可跳转客户详情页，查看该客户资金信息、负债信息、负债明细等信息； - 新增融资融券平仓线管理模块。可管理默认盘中盘后平仓线数值、预警带区域及告警带区域，可对特殊客户设置专属盘中盘后平仓线数值； - 新增营业部人员信息管理模块。系统每日更新最新信息并展示，用户可条件查询、批量导出，支持单选或多选人员发送元信通知信...",
+          "score": 0.03125
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_71b50e6ea47d",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "",
+          "snippet": "...例、总资产等数据，触及平仓线或位于预警带内，系统会标黄标红告警，用户可发送告警信息至不同营业部的负责人或业务人员，可查看发送日志；点击客户详情可跳转客户详情页面查看客户详细信息； 新增融资融券平仓线管理模块，可管理默认盘中盘后平仓线数值、预警带区域及告警带区域，可对特殊客户设置专属盘中盘后平仓线数值； 新增营业部人员信息管理模块，系统每日更新最新信息并展示，用户可条件查询、批量导出，支...",
+          "score": 0.030536
+        }
+      ],
+      "citation_chunks": [
+        17,
+        16,
+        14,
+        10,
+        1
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 6.08,
+      "ask_status": 202,
+      "qa_error": null
+    },
+    {
+      "case_id": "Q4",
+      "category": "告警规则",
+      "priority": "P0",
+      "question": "告警和预警分别什么时候整行标红、什么时候整行标黄？",
+      "expected_chunks": [
+        14,
+        16
+      ],
+      "search_status": 200,
+      "top5": [
+        {
+          "chunk_id": "chk_8961d64dcc10",
+          "chunk_index": 14,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.032787,
+          "vector_score": 0.533915,
+          "bm25_score": 16.198583
+        },
+        {
+          "chunk_id": "chk_601f1ee6ddc3",
+          "chunk_index": 20,
+          "heading_path": "功能需求描述 › 业务人员管理模块",
+          "score": 0.031054,
+          "vector_score": 0.498952,
+          "bm25_score": 3.751866
+        },
+        {
+          "chunk_id": "chk_71b50e6ea47d",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.030769,
+          "vector_score": 0.472842,
+          "bm25_score": 5.708875
+        },
+        {
+          "chunk_id": "chk_29c6f19c1d72",
+          "chunk_index": 16,
+          "heading_path": "功能需求描述 › 融资融券盯市模块",
+          "score": 0.030415,
+          "vector_score": 0.465557,
+          "bm25_score": 14.084073
+        },
+        {
+          "chunk_id": "chk_13bb4c6e0966",
+          "chunk_index": 35,
+          "heading_path": "签字审批",
+          "score": 0.029857,
+          "vector_score": 0.471629,
+          "bm25_score": 2.122642
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "ask_id": "ask_d20d0f4c7120",
+      "qa_status": "done",
+      "answer_md": "根据需求说明书，告警和预警的整行标色规则如下：\n\n- **整行标红（告警）**：当客户维持担保比例 ≤ 平仓线 + 告警区间（默认10%）时，即维保比例低于平仓线+10%，整行标红告警 [#1][#4]；  \n- **整行标黄（预警）**：当平仓线 + 告警区间（默认10%）＜维保比例 ≤ 平仓线 + 预警区间（默认20%）时，即维保比例低于平仓线+20%但高于平仓线+10%，整行标黄预警 [#1][#4]。  \n\n注：告警带为「平仓线 ~ 平仓线+10%」以下区域，预警带为「平仓线+10% ~ 平仓线+20%」区间（按[#1]中“低于平仓线+10%标红”“低于平仓线+20%标黄”及[#4]逻辑推定）。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_8961d64dcc10",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "...根据客户维持担保比例数值与当前生效平仓线比较，当维保比例低于平仓线+10%时，需整行标红告警；当维保比例低于平仓线+20%时，需整行标黄预警。用户可对触及平仓线的客户所在营业部负责人或业务人员发送元信消息，并可查看发送消息日志信息； - 在风险客户平仓线管理模块，可修改默认盘中/盘后的平仓线及预警带、告警带，可对个别客户新增单独平仓线作为改客户的平仓线标准比较；...",
+          "score": 0.032787
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_601f1ee6ddc3",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 业务人员管理模块",
+          "snippet": "需求具体描述：...每半小时刷新一次已读状态，若该消息已存在30天以上，已读状态置为“过期”； 系统自动发送元信待办消息 - 盯市岗消息发送条件：每日实时盯市数据中出现客户维保比例处于预警区或告警区时，自动发送代办通知给当前启用状态的盯市岗业务人员；（盘后要不要自动发消息？） - 贷后岗消息发送条件：每日合约信息与前一日合约信息比较，出现：到期日、合约状态（开仓/了结）、利率、待...",
+          "score": 0.031054
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_71b50e6ea47d",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "",
+          "snippet": "....0 | N | 新增融资融券盯市模块，实时监控双融客户维保比例、总资产等数据，触及平仓线或位于预警带内，系统会标黄标红告警，用户可发送告警信息至不同营业部的负责人或业务人员，可查看发送日志；点击客户详情可跳转客户详情页面查看客户详细信息； 新增融资融券平仓线管理模块，可管理默认盘中盘后平仓线数值、预警带区域及告警带区域，可对特殊客户设置专属盘中盘后平仓线数值；...",
+          "score": 0.030769
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_29c6f19c1d72",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 融资融券盯市模块",
+          "snippet": "需求具体描述：...a双融盯市数据并以维保比例升序排序展示，比较维保比例和当前客户生效平仓线并判断出不同告警或预警情况： 【正常情况：维保比例应始终超过平仓线】 【告警整行标红：维保比例 ≤ 平仓线 + 告警区间（默认10%）】 【预警整行标黄：平仓线 + 告警区间（默认10%） ＜ 维保比例 ≤ 平仓线 + 预警区间（默认20%）】 距离平仓线 = 维保比例 − 生效平仓线；...",
+          "score": 0.030415
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_13bb4c6e0966",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "签字审批",
+          "snippet": "| 金融科技部审核意见 | 审核人（签名）： 日期： 年 月 日 | | --- | --- | | 业务发起部门审核意见 | 审核人（签名）： 日期： 年 月 日 | *业务部门签字确认后，需求变更请走正规流程。因为需求变更和效果图更改造成的上线延迟和加班成本请业务部门承担。",
+          "score": 0.029857
+        }
+      ],
+      "citation_chunks": [
+        14,
+        20,
+        1,
+        16,
+        35
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 11.06,
+      "ask_status": 202,
+      "qa_error": null
+    },
+    {
+      "case_id": "Q5",
+      "category": "告警规则",
+      "priority": "P1",
+      "question": "客户维保比例正好等于“平仓线+15%”时，应该是什么状态？",
+      "expected_chunks": [
+        16
+      ],
+      "search_status": 200,
+      "top5": [
+        {
+          "chunk_id": "chk_8961d64dcc10",
+          "chunk_index": 14,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.032258,
+          "vector_score": 0.583497,
+          "bm25_score": 12.366433
+        },
+        {
+          "chunk_id": "chk_71b50e6ea47d",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.031746,
+          "vector_score": 0.57742,
+          "bm25_score": 9.355629
+        },
+        {
+          "chunk_id": "chk_76cef6064679",
+          "chunk_index": 17,
+          "heading_path": "功能需求描述 › 融资融券平仓线管理模块",
+          "score": 0.031545,
+          "vector_score": 0.645855,
+          "bm25_score": 7.395888
+        },
+        {
+          "chunk_id": "chk_29c6f19c1d72",
+          "chunk_index": 16,
+          "heading_path": "功能需求描述 › 融资融券盯市模块",
+          "score": 0.031099,
+          "vector_score": 0.53595,
+          "bm25_score": 20.295966
+        },
+        {
+          "chunk_id": "chk_553c6d70dc6e",
+          "chunk_index": 10,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.030536,
+          "vector_score": 0.53874,
+          "bm25_score": 9.225917
+        }
+      ],
+      "hit_at_1": false,
+      "hit_at_3": false,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "ask_id": "ask_fce2c6d55f0b",
+      "qa_status": "done",
+      "answer_md": "根据知识库中明确的业务规则：  \n- 当维保比例 **低于平仓线+10%** 时，整行标红告警；  \n- 当维保比例 **低于平仓线+20%** 时，整行标黄预警 [#1]。  \n\n“等于平仓线+15%”处于 **平仓线+10% 与 平仓线+20% 之间**，不满足任一触发条件（既不低于+10%，也不低于+20%），因此**不触发标红或标黄**。  \n\n该状态属于正常监控范围，无特殊视觉标识。  \n（注：知识库未定义此区间内的其他处理逻辑，如提示文案或交互行为）",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_8961d64dcc10",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "...根据客户维持担保比例数值与当前生效平仓线比较，当维保比例低于平仓线+10%时，需整行标红告警；当维保比例低于平仓线+20%时，需整行标黄预警。用户可对触及平仓线的客户所在营业部负责人或业务人员发送元信消息，并可查看发送消息日志信息； - 在风险客户平仓线管理模块，可修改默认盘中/盘后的平仓线及预警带、告警带，可对个别客户新增单独平仓线作为改客户的平仓线标准比较；...",
+          "score": 0.032258
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_71b50e6ea47d",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "",
+          "snippet": "...新增融资融券盯市模块，实时监控双融客户维保比例、总资产等数据，触及平仓线或位于预警带内，系统会标黄标红告警，用户可发送告警信息至不同营业部的负责人或业务人员，可查看发送日志；点击客户详情可跳转客户详情页面查看客户详细信息； 新增融资融券平仓线管理模块，可管理默认盘中盘后平仓线数值、预警带区域及告警带区域，可对特殊客户设置专属盘中盘后平仓线数值；...",
+          "score": 0.031746
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_76cef6064679",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 融资融券平仓线管理模块",
+          "snippet": "需求具体描述：...平仓线（默认115%）、盘后平仓线（默认130%）、预警带（默认20%）、告警带（10%）进行修改，点击“保存默认平仓线”可保存最新修改结果，点击“放弃修改”修正为上次保存数值； 特殊客户平仓线管理 - 可新增特殊客户设置特殊平仓线数值，在盯市表内将根据该平仓线进行判断； - 可修改、删除特殊客户特殊平仓线数值； - 可通过“客户姓名”、“客户编号”、“内部机构名称”条件...",
+          "score": 0.031545
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_29c6f19c1d72",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 融资融券盯市模块",
+          "snippet": "需求具体描述：...默认115%），盘后口径对应盘后平仓线（默认130%）； - 每日默认在15:00之前（包含15:00）选择“盘中口径”，15:00之后选择“盘后口径” 双融客户指标统计 页面展示5类统计数据： 盯市客户总数：盯市表内客户总数； 告警客户：处于告警带客户数，维保比例小于等于平仓线 + 告警带区间； 预警客户：处于预警带客户数，维保比例处于平仓线+告警带与平仓线+预警带之间...",
+          "score": 0.031099
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_553c6d70dc6e",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "...监控双融客户维保比例、总资产等数据，触及平仓线或位于预警带内，系统会标黄标红告警，用户可发送告警信息至不同营业部的负责人或业务人员，可查看发送日志； - 在盯市表内选择客户点击客户详请，可跳转客户详情页，查看该客户资金信息、负债信息、负债明细等信息； - 新增融资融券平仓线管理模块。可管理默认盘中盘后平仓线数值、预警带区域及告警带区域，可对特殊客户设置专属盘中盘后平仓线数值；...",
+          "score": 0.030536
+        }
+      ],
+      "citation_chunks": [
+        14,
+        1,
+        17,
+        16,
+        10
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 9.77,
+      "ask_status": 202,
+      "qa_error": null
+    },
+    {
+      "case_id": "Q6",
+      "category": "告警规则",
+      "priority": "P0",
+      "question": "客户维保比例正好等于“平仓线+10%”时，按文档应该标红还是标黄？",
+      "expected_chunks": [
+        14,
+        16
+      ],
+      "search_status": 200,
+      "top5": [
+        {
+          "chunk_id": "chk_8961d64dcc10",
+          "chunk_index": 14,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.032258,
+          "vector_score": 0.613199,
+          "bm25_score": 18.697782
+        },
+        {
+          "chunk_id": "chk_76cef6064679",
+          "chunk_index": 17,
+          "heading_path": "功能需求描述 › 融资融券平仓线管理模块",
+          "score": 0.031778,
+          "vector_score": 0.635168,
+          "bm25_score": 8.483269
+        },
+        {
+          "chunk_id": "chk_71b50e6ea47d",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.031746,
+          "vector_score": 0.586243,
+          "bm25_score": 9.355629
+        },
+        {
+          "chunk_id": "chk_29c6f19c1d72",
+          "chunk_index": 16,
+          "heading_path": "功能需求描述 › 融资融券盯市模块",
+          "score": 0.031545,
+          "vector_score": 0.546494,
+          "bm25_score": 19.578981
+        },
+        {
+          "chunk_id": "chk_553c6d70dc6e",
+          "chunk_index": 10,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.03055,
+          "vector_score": 0.546295,
+          "bm25_score": 9.225917
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "ask_id": "ask_e3c84a4274d1",
+      "qa_status": "done",
+      "answer_md": "根据文档描述，客户维保比例正好等于“平仓线+10%”时，应**整行标红告警**。\n\n依据如下：  \n- 文档明确规则为：“当维保比例低于平仓线+10%时，需整行标红告警”[#1]；  \n- 同时在盯市模块需求中进一步说明：“【告警整行标红：维保比例 ≤ 平仓线 + 告警区间（默认10%）】”[#4]。\n\n注意：此处使用的是“≤”（小于或等于），而非“<”。因此，“等于平仓线+10%”属于告警条件，触发标红。\n\n✅ 结论：标红。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_8961d64dcc10",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "...根据客户维持担保比例数值与当前生效平仓线比较，当维保比例低于平仓线+10%时，需整行标红告警；当维保比例低于平仓线+20%时，需整行标黄预警。用户可对触及平仓线的客户所在营业部负责人或业务人员发送元信消息，并可查看发送消息日志信息； - 在风险客户平仓线管理模块，可修改默认盘中/盘后的平仓线及预警带、告警带，可对个别客户新增单独平仓线作为...",
+          "score": 0.032258
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_76cef6064679",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 融资融券平仓线管理模块",
+          "snippet": "需求具体描述：...平仓线（默认115%）、盘后平仓线（默认130%）、预警带（默认20%）、告警带（10%）进行修改，点击“保存默认平仓线”可保存最新修改结果，点击“放弃修改”修正为上次保存数值； 特殊客户平仓线管理 - 可新增特殊客户设置特殊平仓线数值，在盯市表内将根据该平仓线进行判断； - 可修改、删除特殊客户特殊平仓线数值； - 可通过“客户姓名”、“客户编号”、“内部机构名称”条件...",
+          "score": 0.031778
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_71b50e6ea47d",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "",
+          "snippet": "2026.10.23 | V2.3.0 | N | 新增融资融券盯市模块，实时监控双融客户维保比例、总资产等数据，触及平仓线或位于预警带内，系统会标黄标红告警，用户可发送告警信息至不同营业部的负责人或业务人员，可查看发送日志；点击客户详情可跳转客户详情页面查看客户详细信息； 新增融资融券平仓线管理模块，可管理默认盘中盘后平仓线数值、预警带区域及告警带区域，可对特殊客户设置专属盘中盘后平...",
+          "score": 0.031746
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_29c6f19c1d72",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 融资融券盯市模块",
+          "snippet": "需求具体描述：...较维保比例和当前客户生效平仓线并判断出不同告警或预警情况： 【正常情况：维保比例应始终超过平仓线】 【告警整行标红：维保比例 ≤ 平仓线 + 告警区间（默认10%）】 【预警整行标黄：平仓线 + 告警区间（默认10%） ＜ 维保比例 ≤ 平仓线 + 预警区间（默认20%）】 距离平仓线 = 维保比例 − 生效平仓线； - 用户可通过“客户姓名”、“客户编码”、“内部机构名...",
+          "score": 0.031545
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_553c6d70dc6e",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "...实时监控双融客户维保比例、总资产等数据，触及平仓线或位于预警带内，系统会标黄标红告警，用户可发送告警信息至不同营业部的负责人或业务人员，可查看发送日志； - 在盯市表内选择客户点击客户详请，可跳转客户详情页，查看该客户资金信息、负债信息、负债明细等信息； - 新增融资融券平仓线管理模块。可管理默认盘中盘后平仓线数值、预警带区域及告警带区域，可对特殊客户设置专属盘中盘后平仓线...",
+          "score": 0.03055
+        }
+      ],
+      "citation_chunks": [
+        14,
+        17,
+        1,
+        16,
+        10
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 8.73,
+      "ask_status": 202,
+      "qa_error": null
+    },
+    {
+      "case_id": "Q7",
+      "category": "盯市统计",
+      "priority": "P0",
+      "question": "盯市页面展示哪五类统计数据？整体维保比例怎么算？",
+      "expected_chunks": [
+        16
+      ],
+      "search_status": 200,
+      "top5": [
+        {
+          "chunk_id": "chk_29c6f19c1d72",
+          "chunk_index": 16,
+          "heading_path": "功能需求描述 › 融资融券盯市模块",
+          "score": 0.032787,
+          "vector_score": 0.577636,
+          "bm25_score": 21.055256
+        },
+        {
+          "chunk_id": "chk_54d0c30b5167",
+          "chunk_index": 15,
+          "heading_path": "功能需求描述 › 融资融券盯市模块",
+          "score": 0.031514,
+          "vector_score": 0.575608,
+          "bm25_score": 5.047275
+        },
+        {
+          "chunk_id": "chk_71b50e6ea47d",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.031514,
+          "vector_score": 0.541408,
+          "bm25_score": 7.589475
+        },
+        {
+          "chunk_id": "chk_8961d64dcc10",
+          "chunk_index": 14,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.030579,
+          "vector_score": 0.528918,
+          "bm25_score": 6.779705
+        },
+        {
+          "chunk_id": "chk_760f9d61e082",
+          "chunk_index": 26,
+          "heading_path": "非功能需求描述 › 性能需求",
+          "score": 0.030366,
+          "vector_score": 0.545682,
+          "bm25_score": 2.12767
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "ask_id": "ask_8d2285486e81",
+      "qa_status": "done",
+      "answer_md": "根据需求说明书，盯市页面展示的五类统计数据为 [#1]：\n\n1. 盯市客户总数：盯市表内客户总数；  \n2. 告警客户：处于告警带的客户数（维保比例 ≤ 平仓线 + 告警带区间，默认平仓线+10%）；  \n3. 预警客户：处于预警带的客户数（平仓线 + 告警带区间 ＜ 维保比例 ≤ 平仓线 + 预警带区间，默认平仓线+10%至+20%）；  \n4. 整体维保比例：盯市客户总资产 ÷ 盯市客户总负债；  \n5. 融资融券负债合计：盯市客户负债之和。\n\n其中，“整体维保比例”的计算方式明确为：**盯市客户总资产 ÷ 盯市客户总负债** [#1]。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_29c6f19c1d72",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 融资融券盯市模块",
+          "snippet": "需求具体描述：...后口径” 双融客户指标统计 页面展示5类统计数据： 盯市客户总数：盯市表内客户总数； 告警客户：处于告警带客户数，维保比例小于等于平仓线 + 告警带区间； 预警客户：处于预警带客户数，维保比例处于平仓线+告警带与平仓线+预警带之间； 整体维保比例：盯市客户总资产 ÷ 盯市客户总负债 融资融券负债合计：盯市客户负债之和 盯市岗启用情况提示 - 若当前无启用盯市岗人员，在页面...",
+          "score": 0.032787
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_54d0c30b5167",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 融资融券盯市模块",
+          "snippet": "双融逐日盯市管理-盯市表 双融逐日盯市管理-发送通知 双融逐日盯市管理-发送通知日志 客户详情页面",
+          "score": 0.031514
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_71b50e6ea47d",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "",
+          "snippet": "2026.10.23 | V2.3.0 | N | 新增融资融券盯市模块，实时监控双融客户维保比例、总资产等数据，触及平仓线或位于预警带内，系统会标黄标红告警，用户可发送告警信息至不同营业部的负责人或业务人员，可查看发送日志；点击客户详情可跳转客户详情页面查看客户详细信息； 新增融资融券平仓线管理模块，可管理默认盘中盘后平仓线数值、预警带区域及告警带区域，可对特殊客户设置专属盘中盘后平...",
+          "score": 0.031514
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_8961d64dcc10",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "- 在融资融券盯市模块，实时抓取kafka双融盯市数据并展示。根据客户维持担保比例数值与当前生效平仓线比较，当维保比例低于平仓线+10%时，需整行标红告警；当维保比例低于平仓线+20%时，需整行标黄预警。用户可对触及平仓线的客户所在营业部负责人或业务人员发送元信消息，并可查看发送消息日志信息； - 在风险客户平仓线管理模块，可修改默认盘中/盘后的平仓线及预警带、告警带，可对个别客户新增...",
+          "score": 0.030579
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_760f9d61e082",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "非功能需求描述 › 性能需求",
+          "snippet": "功能名称 | 响应时间（秒） | 吞吐量（TPS） | 并发访问量(个) | 并发访问量级别 | 数据库访问类型 | 数据库表访问频度（次/秒） | 数据库表访问频度级别 | 数据量（条） | 内存占用率 | CPU利用率 | 网络利用率 | 磁盘利用率",
+          "score": 0.030366
+        }
+      ],
+      "citation_chunks": [
+        16,
+        15,
+        1,
+        14,
+        26
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 9.52,
+      "ask_status": 202,
+      "qa_error": null
+    },
+    {
+      "case_id": "Q8",
+      "category": "盯市导出",
+      "priority": "P1",
+      "question": "盯市表支持哪些导出？持仓明细导出的Excel如何组织？",
+      "expected_chunks": [
+        16
+      ],
+      "search_status": 200,
+      "top5": [
+        {
+          "chunk_id": "chk_29c6f19c1d72",
+          "chunk_index": 16,
+          "heading_path": "功能需求描述 › 融资融券盯市模块",
+          "score": 0.032522,
+          "vector_score": 0.65594,
+          "bm25_score": 18.141377
+        },
+        {
+          "chunk_id": "chk_54d0c30b5167",
+          "chunk_index": 15,
+          "heading_path": "功能需求描述 › 融资融券盯市模块",
+          "score": 0.032266,
+          "vector_score": 0.671793,
+          "bm25_score": 6.270187
+        },
+        {
+          "chunk_id": "chk_553c6d70dc6e",
+          "chunk_index": 10,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.032002,
+          "vector_score": 0.606254,
+          "bm25_score": 8.428633
+        },
+        {
+          "chunk_id": "chk_71b50e6ea47d",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.030769,
+          "vector_score": 0.593169,
+          "bm25_score": 5.622688
+        },
+        {
+          "chunk_id": "chk_8961d64dcc10",
+          "chunk_index": 14,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.030118,
+          "vector_score": 0.597082,
+          "bm25_score": 2.574217
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "ask_id": "ask_ed99bbbd2739",
+      "qa_status": "done",
+      "answer_md": "根据需求说明书，盯市表支持以下两类导出：\n\n1. **盯市数据导出**：点击“盯市数据导出”按钮，可导出当前盯市表全部内容（具体字段未详述）[#1]；  \n2. **持仓明细导出**：多选客户后点击“持仓明细导出”，系统批量导出为**1份Excel文件**，其中**每个客户的持仓明细单独存为一个Sheet页**，Sheet页命名规则为：**客户姓名+客户编码** [#1]。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_29c6f19c1d72",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 融资融券盯市模块",
+          "snippet": "需求具体描述：...询，可切换“只看风险客户”筛选风险客户数据（风险客户：处于告警带和预警带的客户）； - 点击“盯市数据导出”可导出盯市表内容； - 多选客户点击“持仓明细导出”，可批量导出已选客户持仓明细内容，导出1份excel，每个客户持仓明细存为多个sheet页，以客户姓名+客户编码命名； - 用户可切换“盘中口径”和“盘后口径”，影响表格内生效平仓线数值，盘中口径对应盘中平仓线（默...",
+          "score": 0.032522
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_54d0c30b5167",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 融资融券盯市模块",
+          "snippet": "双融逐日盯市管理-盯市表 双融逐日盯市管理-发送通知 双融逐日盯市管理-发送通知日志 客户详情页面",
+          "score": 0.032266
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_553c6d70dc6e",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "...- 在盯市表内选择客户点击客户详请，可跳转客户详情页，查看该客户资金信息、负债信息、负债明细等信息； - 新增融资融券平仓线管理模块。可管理默认盘中盘后平仓线数值、预警带区域及告警带区域，可对特殊客户设置专属盘中盘后平仓线数值； - 新增营业部人员信息管理模块。系统每日更新最新信息并展示，用户可条件查询、批量导出，支持单选或多选人员发送元信通知信息，可查看发送日志。...",
+          "score": 0.032002
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_71b50e6ea47d",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "",
+          "snippet": "...新增营业部人员信息管理模块，系统每日更新最新信息并展示，用户可条件查询、批量导出，支持单选或多选人员发送元信通知信息，可查看发送日志。 新增业务人员管理模块，可新增、修改盯市、贷后人员信息，可编辑通知接收模板内容，系统自动给盯市和贷后人员发送通知消息。 修改股票质押、约定购回交易委托单导出行高，备注排版，股质交易委托单初始交易增加“资金用途”一栏。...",
+          "score": 0.030769
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_8961d64dcc10",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "...用户可对触及平仓线的客户所在营业部负责人或业务人员发送元信消息，并可查看发送消息日志信息； - 在风险客户平仓线管理模块，可修改默认盘中/盘后的平仓线及预警带、告警带，可对个别客户新增单独平仓线作为改客户的平仓线标准比较； - 营业部人员管理模块，每日抓取最新数据展示，用户可条件查询、批量导出人员信息，可单独发送或批量发送元信消息，并查看发送消息日志信息。",
+          "score": 0.030118
+        }
+      ],
+      "citation_chunks": [
+        16,
+        15,
+        10,
+        1,
+        14
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 8.22,
+      "ask_status": 202,
+      "qa_error": null
+    },
+    {
+      "case_id": "Q9",
+      "category": "通知发送",
+      "priority": "P1",
+      "question": "发送通知失败后，还能继续给这个客户重发吗？",
+      "expected_chunks": [
+        16
+      ],
+      "search_status": 200,
+      "top5": [
+        {
+          "chunk_id": "chk_601f1ee6ddc3",
+          "chunk_index": 20,
+          "heading_path": "功能需求描述 › 业务人员管理模块",
+          "score": 0.032018,
+          "vector_score": 0.593929,
+          "bm25_score": 6.017254
+        },
+        {
+          "chunk_id": "chk_afcfadb23aa4",
+          "chunk_index": 18,
+          "heading_path": "功能需求描述 › 营业部人员管理模块",
+          "score": 0.032002,
+          "vector_score": 0.592143,
+          "bm25_score": 6.705112
+        },
+        {
+          "chunk_id": "chk_e24728ecf771",
+          "chunk_index": 21,
+          "heading_path": "功能需求描述 › 消息通知日志模块",
+          "score": 0.03055,
+          "vector_score": 0.582978,
+          "bm25_score": 4.231158
+        },
+        {
+          "chunk_id": "chk_29c6f19c1d72",
+          "chunk_index": 16,
+          "heading_path": "功能需求描述 › 融资融券盯市模块",
+          "score": 0.030478,
+          "vector_score": 0.465425,
+          "bm25_score": 10.040067
+        },
+        {
+          "chunk_id": "chk_54d0c30b5167",
+          "chunk_index": 15,
+          "heading_path": "功能需求描述 › 融资融券盯市模块",
+          "score": 0.03009,
+          "vector_score": 0.518419,
+          "bm25_score": 4.208517
+        }
+      ],
+      "hit_at_1": false,
+      "hit_at_3": false,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "ask_id": "ask_99ae19f4e576",
+      "qa_status": "done",
+      "answer_md": "可以。根据融资融券盯市模块需求描述，点击“确认发送”后，若发送失败，行内将展示“发送失败”，且**无论发送是否成功都可继续点击重新发送通知** [#4]。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_601f1ee6ddc3",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 业务人员管理模块",
+          "snippet": "需求具体描述：...、贷后岗通知模板进行编辑保存； - 可查看已发送的通知日志信息，展示接收人工号、接收人姓名、发送人、相关客户姓名、相关客户编号、发送状态、已读状态、发送时间、发送内容；每半小时刷新一次已读状态，若该消息已存在30天以上，已读状态置为“过期”； 系统自动发送元信待办消息 - 盯市岗消息发送条件：每日实时盯市数据中出现客户维保比例处于预警区或告警区时，自动发送代办通知给当前启...",
+          "score": 0.032018
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_afcfadb23aa4",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 营业部人员管理模块",
+          "snippet": "需求具体描述：...消息，也可以选择某个人员点击行内“发送通知”给单独给某个人发送消息； - 在发送通知弹窗内可编辑消息内容，可删除某个接收人信息； - 点击“通知日志”按钮，可弹出日志抽屉，查看已发送的通知日志信息，展示接收人工号、接收人姓名、发送人、相关客户姓名、相关客户编号、发送状态、已读状态、发送时间、发送内容；...",
+          "score": 0.032002
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_e24728ecf771",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 消息通知日志模块",
+          "snippet": "需求具体描述：查看元信消息通知日志 - 可查看已发送的通知日志信息，展示接收人工号、接收人姓名、发送人、相关客户姓名、相关客户编号、发送状态、已读状态、发送时间、发送内容；每半小时刷新一次已读状态，若该消息已存在30天以上，已读状态置为“过期”； - 可通过上述字段条件查询日志内容； 2、可多选消息日志，点击“导出”批量导出日志内容excel文件。",
+          "score": 0.03055
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_29c6f19c1d72",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 融资融券盯市模块",
+          "snippet": "需求具体描述：...用户可编辑发送通知内容，可单选或多选负责人或业务人员发送通知，点击“确认发送”后，若发送成功行内将展示“发送成功”，若失败则行内展示为“发送失败”，无论发送是否成功都可继续点击重新发送通知； - 点击“通知日志”按钮，可弹出日志抽屉，查看已发送的通知日志信息，展示接收人工号、接收人姓名、发送人、相关客户姓名、相关客户编号、发送状态、已读状态、发送时间、发送内容；...",
+          "score": 0.030478
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_54d0c30b5167",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 融资融券盯市模块",
+          "snippet": "双融逐日盯市管理-盯市表 双融逐日盯市管理-发送通知 双融逐日盯市管理-发送通知日志 客户详情页面",
+          "score": 0.03009
+        }
+      ],
+      "citation_chunks": [
+        20,
+        18,
+        21,
+        16,
+        15
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 6.24,
+      "ask_status": 202,
+      "qa_error": null
+    },
+    {
+      "case_id": "Q10",
+      "category": "通知日志",
+      "priority": "P1",
+      "question": "通知日志展示哪些字段？已读状态多久刷新一次？多久算过期？",
+      "expected_chunks": [
+        21,
+        16,
+        18
+      ],
+      "search_status": 200,
+      "top5": [
+        {
+          "chunk_id": "chk_e24728ecf771",
+          "chunk_index": 21,
+          "heading_path": "功能需求描述 › 消息通知日志模块",
+          "score": 0.032787,
+          "vector_score": 0.621276,
+          "bm25_score": 23.100953
+        },
+        {
+          "chunk_id": "chk_601f1ee6ddc3",
+          "chunk_index": 20,
+          "heading_path": "功能需求描述 › 业务人员管理模块",
+          "score": 0.031754,
+          "vector_score": 0.552117,
+          "bm25_score": 17.654688
+        },
+        {
+          "chunk_id": "chk_afcfadb23aa4",
+          "chunk_index": 18,
+          "heading_path": "功能需求描述 › 营业部人员管理模块",
+          "score": 0.031746,
+          "vector_score": 0.561544,
+          "bm25_score": 15.666734
+        },
+        {
+          "chunk_id": "chk_71f9f91e923d",
+          "chunk_index": 19,
+          "heading_path": "功能需求描述 › 业务人员管理模块",
+          "score": 0.030415,
+          "vector_score": 0.573517,
+          "bm25_score": 2.541141
+        },
+        {
+          "chunk_id": "chk_71b50e6ea47d",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.029851,
+          "vector_score": 0.479681,
+          "bm25_score": 3.948614
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": false,
+      "ask_id": "ask_7fb04d062979",
+      "qa_status": "done",
+      "answer_md": "根据需求说明书，通知日志展示以下字段：  \n**接收人工号、接收人姓名、发送人、相关客户姓名、相关客户编号、发送状态、已读状态、发送时间、发送内容** [#1][#2][#3]。\n\n已读状态**每半小时刷新一次**；  \n若消息**存在超过30天**，已读状态置为“过期” [#1][#2][#3]。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_e24728ecf771",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 消息通知日志模块",
+          "snippet": "需求具体描述：查看元信消息通知日志 - 可查看已发送的通知日志信息，展示接收人工号、接收人姓名、发送人、相关客户姓名、相关客户编号、发送状态、已读状态、发送时间、发送内容；每半小时刷新一次已读状态，若该消息已存在30天以上，已读状态置为“过期”； - 可通过上述字段条件查询日志内容； 2、可多选消息日志，点击“导出”批量导出日志内容excel文件。",
+          "score": 0.032787
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_601f1ee6ddc3",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 业务人员管理模块",
+          "snippet": "需求具体描述：...对盯市岗、贷后岗通知模板进行编辑保存； - 可查看已发送的通知日志信息，展示接收人工号、接收人姓名、发送人、相关客户姓名、相关客户编号、发送状态、已读状态、发送时间、发送内容；每半小时刷新一次已读状态，若该消息已存在30天以上，已读状态置为“过期”； 系统自动发送元信待办消息 - 盯市岗消息发送条件：每日实时盯市数据中出现客户维保比例处于预警区或告警区时，自动发送代办通知...",
+          "score": 0.031754
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_afcfadb23aa4",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 营业部人员管理模块",
+          "snippet": "需求具体描述：...息，也可以选择某个人员点击行内“发送通知”给单独给某个人发送消息； - 在发送通知弹窗内可编辑消息内容，可删除某个接收人信息； - 点击“通知日志”按钮，可弹出日志抽屉，查看已发送的通知日志信息，展示接收人工号、接收人姓名、发送人、相关客户姓名、相关客户编号、发送状态、已读状态、发送时间、发送内容；每半小时刷新一次已读状态，若该消息已存在30天以上，已读状态置为“过期”。",
+          "score": 0.031746
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_71f9f91e923d",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 业务人员管理模块",
+          "snippet": "业务人员信息管理 业务人员基本信息编辑弹窗 盯市岗通知模板编辑 贷后岗通知模板编辑 业务人员发送通知日志",
+          "score": 0.030415
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_71b50e6ea47d",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "",
+          "snippet": "...新增营业部人员信息管理模块，系统每日更新最新信息并展示，用户可条件查询、批量导出，支持单选或多选人员发送元信通知信息，可查看发送日志。 新增业务人员管理模块，可新增、修改盯市、贷后人员信息，可编辑通知接收模板内容，系统自动给盯市和贷后人员发送通知消息。 修改股票质押、约定购回交易委托单导出行高，备注排版，股质交易委托单初始交易增加“资金用途...",
+          "score": 0.029851
+        }
+      ],
+      "citation_chunks": [
+        21,
+        20,
+        18,
+        19,
+        1
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 6.94,
+      "ask_status": 202,
+      "qa_error": null
+    },
+    {
+      "case_id": "Q11",
+      "category": "平仓线管理",
+      "priority": "P0",
+      "question": "默认平仓线管理中，用户能修改哪些值？默认值分别是什么？",
+      "expected_chunks": [
+        17
+      ],
+      "search_status": 200,
+      "top5": [
+        {
+          "chunk_id": "chk_76cef6064679",
+          "chunk_index": 17,
+          "heading_path": "功能需求描述 › 融资融券平仓线管理模块",
+          "score": 0.032787,
+          "vector_score": 0.747618,
+          "bm25_score": 14.249558
+        },
+        {
+          "chunk_id": "chk_8961d64dcc10",
+          "chunk_index": 14,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.032002,
+          "vector_score": 0.611743,
+          "bm25_score": 10.420598
+        },
+        {
+          "chunk_id": "chk_553c6d70dc6e",
+          "chunk_index": 10,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.031498,
+          "vector_score": 0.589167,
+          "bm25_score": 9.09311
+        },
+        {
+          "chunk_id": "chk_29c6f19c1d72",
+          "chunk_index": 16,
+          "heading_path": "功能需求描述 › 融资融券盯市模块",
+          "score": 0.030835,
+          "vector_score": 0.539969,
+          "bm25_score": 12.057137
+        },
+        {
+          "chunk_id": "chk_71b50e6ea47d",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.030536,
+          "vector_score": 0.567703,
+          "bm25_score": 8.50607
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "ask_id": "ask_ef1aabc34d16",
+      "qa_status": "done",
+      "answer_md": "根据需求说明书，**默认平仓线管理**中用户可修改以下四项数值：\n\n- **盘中平仓线**：默认值为 **115%**  \n- **盘后平仓线**：默认值为 **130%**  \n- **预警带（预警区）**：默认值为 **20%**  \n- **告警带（告警区）**：默认值为 **10%**  \n\n修改后需点击“保存默认平仓线”生效；若点击“放弃修改”，则恢复为上次保存的数值 [#1]。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_76cef6064679",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 融资融券平仓线管理模块",
+          "snippet": "需求具体描述：默认平仓线管理 - 用户可对盘中平仓线（默认115%）、盘后平仓线（默认130%）、预警带（默认20%）、告警带（10%）进行修改，点击“保存默认平仓线”可保存最新修改结果，点击“放弃修改”修正为上次保存数值； 特殊客户平仓线管理 - 可新增特殊客户设置特殊平仓线数值，在盯市表内将根据该平仓线进行判断； - 可修改、删除特殊客户特殊平仓线数值；...",
+          "score": 0.032787
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_8961d64dcc10",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "...当维保比例低于平仓线+20%时，需整行标黄预警。用户可对触及平仓线的客户所在营业部负责人或业务人员发送元信消息，并可查看发送消息日志信息； - 在风险客户平仓线管理模块，可修改默认盘中/盘后的平仓线及预警带、告警带，可对个别客户新增单独平仓线作为改客户的平仓线标准比较； - 营业部人员管理模块，每日抓取最新数据展示，用户可条件查询、批量导出人员信息，可单独发送或批量发送元信消息，并查看...",
+          "score": 0.032002
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_553c6d70dc6e",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "...- 新增融资融券平仓线管理模块。可管理默认盘中盘后平仓线数值、预警带区域及告警带区域，可对特殊客户设置专属盘中盘后平仓线数值； - 新增营业部人员信息管理模块。系统每日更新最新信息并展示，用户可条件查询、批量导出，支持单选或多选人员发送元信通知信息，可查看发送日志。 - 新增业务人员信息管理模块。可新增、修改盯市、贷后人员信息，...",
+          "score": 0.031498
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_29c6f19c1d72",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 融资融券盯市模块",
+          "snippet": "需求具体描述：...况： 【正常情况：维保比例应始终超过平仓线】 【告警整行标红：维保比例 ≤ 平仓线 + 告警区间（默认10%）】 【预警整行标黄：平仓线 + 告警区间（默认10%） ＜ 维保比例 ≤ 平仓线 + 预警区间（默认20%）】 距离平仓线 = 维保比例 − 生效平仓线； - 用户可通过“客户姓名”、“客户编码”、“内部机构名称”、“内部机构编码”条件查询，可切换“只看风险客户”...",
+          "score": 0.030835
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_71b50e6ea47d",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "",
+          "snippet": "...点击客户详情可跳转客户详情页面查看客户详细信息； 新增融资融券平仓线管理模块，可管理默认盘中盘后平仓线数值、预警带区域及告警带区域，可对特殊客户设置专属盘中盘后平仓线数值； 新增营业部人员信息管理模块，系统每日更新最新信息并展示，用户可条件查询、批量导出，支持单选或多选人员发送元信通知信息，可查看发送日志。 新增业务人员管理模块，可新增、修改盯市、贷后人员信息，可编辑通知接...",
+          "score": 0.030536
+        }
+      ],
+      "citation_chunks": [
+        17,
+        14,
+        10,
+        16,
+        1
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 7.98,
+      "ask_status": 202,
+      "qa_error": null
+    },
+    {
+      "case_id": "Q12",
+      "category": "平仓线管理",
+      "priority": "P1",
+      "question": "特殊客户平仓线支持哪些操作？可以按什么条件查询？",
+      "expected_chunks": [
+        17
+      ],
+      "search_status": 200,
+      "top5": [
+        {
+          "chunk_id": "chk_76cef6064679",
+          "chunk_index": 17,
+          "heading_path": "功能需求描述 › 融资融券平仓线管理模块",
+          "score": 0.032787,
+          "vector_score": 0.783766,
+          "bm25_score": 14.198728
+        },
+        {
+          "chunk_id": "chk_553c6d70dc6e",
+          "chunk_index": 10,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.031754,
+          "vector_score": 0.626654,
+          "bm25_score": 11.302373
+        },
+        {
+          "chunk_id": "chk_8961d64dcc10",
+          "chunk_index": 14,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.031514,
+          "vector_score": 0.656094,
+          "bm25_score": 8.615925
+        },
+        {
+          "chunk_id": "chk_29c6f19c1d72",
+          "chunk_index": 16,
+          "heading_path": "功能需求描述 › 融资融券盯市模块",
+          "score": 0.031258,
+          "vector_score": 0.602997,
+          "bm25_score": 10.559164
+        },
+        {
+          "chunk_id": "chk_71b50e6ea47d",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.030777,
+          "vector_score": 0.600343,
+          "bm25_score": 10.166152
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "ask_id": "ask_265486b5e23e",
+      "qa_status": "done",
+      "answer_md": "根据需求说明书，特殊客户平仓线支持以下操作：\n\n- **新增**：可为特殊客户设置专属盘中/盘后平仓线数值 [#2]；  \n- **修改**：可修改已设置的特殊客户平仓线数值 [#1]；  \n- **删除**：可删除特殊客户的平仓线设置 [#1]。\n\n查询条件支持：  \n- 客户姓名  \n- 客户编号  \n- 内部机构名称 [#1]  \n\n（注：盯市模块还支持“内部机构编码”作为查询条件，但该条目明确归属盯市模块查询，未在平仓线管理模块中复用 [#4]）",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_76cef6064679",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 融资融券平仓线管理模块",
+          "snippet": "需求具体描述：...（默认115%）、盘后平仓线（默认130%）、预警带（默认20%）、告警带（10%）进行修改，点击“保存默认平仓线”可保存最新修改结果，点击“放弃修改”修正为上次保存数值； 特殊客户平仓线管理 - 可新增特殊客户设置特殊平仓线数值，在盯市表内将根据该平仓线进行判断； - 可修改、删除特殊客户特殊平仓线数值； - 可通过“客户姓名”、“客户编号”、“内部机构名称”条件查询。",
+          "score": 0.032787
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_553c6d70dc6e",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "...- 在盯市表内选择客户点击客户详请，可跳转客户详情页，查看该客户资金信息、负债信息、负债明细等信息； - 新增融资融券平仓线管理模块。可管理默认盘中盘后平仓线数值、预警带区域及告警带区域，可对特殊客户设置专属盘中盘后平仓线数值； - 新增营业部人员信息管理模块。系统每日更新最新信息并展示，用户可条件查询、批量导出，支持单选或多选人员发送元信通知信息，可查看发送日志。...",
+          "score": 0.031754
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_8961d64dcc10",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "...用户可对触及平仓线的客户所在营业部负责人或业务人员发送元信消息，并可查看发送消息日志信息； - 在风险客户平仓线管理模块，可修改默认盘中/盘后的平仓线及预警带、告警带，可对个别客户新增单独平仓线作为改客户的平仓线标准比较； - 营业部人员管理模块，每日抓取最新数据展示，用户可条件查询、批量导出人员信息，可单独发送或批量发送元信消息，并查看发送消息日志信息。",
+          "score": 0.031514
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_29c6f19c1d72",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 融资融券盯市模块",
+          "snippet": "需求具体描述：...【预警整行标黄：平仓线 + 告警区间（默认10%） ＜ 维保比例 ≤ 平仓线 + 预警区间（默认20%）】 距离平仓线 = 维保比例 − 生效平仓线； - 用户可通过“客户姓名”、“客户编码”、“内部机构名称”、“内部机构编码”条件查询，可切换“只看风险客户”筛选风险客户数据（风险客户：处于告警带和预警带的客户）； - 点击“盯市数据导出”可导出盯市表内容；...",
+          "score": 0.031258
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_71b50e6ea47d",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "",
+          "snippet": "...点击客户详情可跳转客户详情页面查看客户详细信息； 新增融资融券平仓线管理模块，可管理默认盘中盘后平仓线数值、预警带区域及告警带区域，可对特殊客户设置专属盘中盘后平仓线数值； 新增营业部人员信息管理模块，系统每日更新最新信息并展示，用户可条件查询、批量导出，支持单选或多选人员发送元信通知信息，可查看发送日志。...",
+          "score": 0.030777
+        }
+      ],
+      "citation_chunks": [
+        17,
+        10,
+        14,
+        16,
+        1
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 8.61,
+      "ask_status": 202,
+      "qa_error": null
+    },
+    {
+      "case_id": "Q13",
+      "category": "自动通知",
+      "priority": "P0",
+      "question": "盯市岗的自动消息在什么情况下发送？盘后是否也会自动发送？",
+      "expected_chunks": [
+        20
+      ],
+      "search_status": 200,
+      "top5": [
+        {
+          "chunk_id": "chk_601f1ee6ddc3",
+          "chunk_index": 20,
+          "heading_path": "功能需求描述 › 业务人员管理模块",
+          "score": 0.032787,
+          "vector_score": 0.694908,
+          "bm25_score": 17.196978
+        },
+        {
+          "chunk_id": "chk_8961d64dcc10",
+          "chunk_index": 14,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.031258,
+          "vector_score": 0.621343,
+          "bm25_score": 9.996768
+        },
+        {
+          "chunk_id": "chk_29c6f19c1d72",
+          "chunk_index": 16,
+          "heading_path": "功能需求描述 › 融资融券盯市模块",
+          "score": 0.031054,
+          "vector_score": 0.589357,
+          "bm25_score": 16.253718
+        },
+        {
+          "chunk_id": "chk_553c6d70dc6e",
+          "chunk_index": 10,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.031025,
+          "vector_score": 0.595629,
+          "bm25_score": 12.618771
+        },
+        {
+          "chunk_id": "chk_afcfadb23aa4",
+          "chunk_index": 18,
+          "heading_path": "功能需求描述 › 营业部人员管理模块",
+          "score": 0.030777,
+          "vector_score": 0.607383,
+          "bm25_score": 8.929377
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "ask_id": "ask_59e14ea132ae",
+      "qa_status": "done",
+      "answer_md": "盯市岗的自动消息发送条件为：**每日实时盯市数据中，客户维持担保比例处于预警区或告警区时，系统自动发送待办通知给当前启用状态的盯市岗业务人员** [#1]。\n\n关于盘后是否自动发送：需求说明中明确提出了疑问——“（盘后要不要自动发消息？）”，但**知识库中未找到对该问题的确认性回答或补充规则**，即未说明盘后会触发自动发送 [#1]。  \n此外，盯市模块明确区分了盘中/盘后口径（如平仓线、展示逻辑），但所有自动通知相关描述均仅关联“实时盯市数据”及“预警/告警区”，未提及盘后时段的自动触发机制 [#3]。\n\n结论：目前仅确认**盘中实时触发自动通知**；**盘后是否自动发送，知识库中未找到相关内容**。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_601f1ee6ddc3",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 业务人员管理模块",
+          "snippet": "需求具体描述：...每半小时刷新一次已读状态，若该消息已存在30天以上，已读状态置为“过期”； 系统自动发送元信待办消息 - 盯市岗消息发送条件：每日实时盯市数据中出现客户维保比例处于预警区或告警区时，自动发送代办通知给当前启用状态的盯市岗业务人员；（盘后要不要自动发消息？） - 贷后岗消息发送条件：每日合约信息与前一日合约信息比较，出现：到期日、合约状态（开仓/了结）、利率、待购回金额变...",
+          "score": 0.032787
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_8961d64dcc10",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "- 在融资融券盯市模块，实时抓取kafka双融盯市数据并展示。根据客户维持担保比例数值与当前生效平仓线比较，当维保比例低于平仓线+10%时，需整行标红告警；当维保比例低于平仓线+20%时，需整行标黄预警。用户可对触及平仓线的客户所在营业部负责人或业务人员发送元信消息，并可查看发送消息日志信息； - 在风险客户平仓线管理模块，可修改默认盘中/盘后的平仓线及预警带、告警带，可对个别客户新增...",
+          "score": 0.031258
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_29c6f19c1d72",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 融资融券盯市模块",
+          "snippet": "需求具体描述：...÷ 盯市客户总负债 融资融券负债合计：盯市客户负债之和 盯市岗启用情况提示 - 若当前无启用盯市岗人员，在页面标红提示用户； 客户详情查询 - 选择行内某客户点击“详情”可以跳转客户详情信息页查看客户详情，详情页面展示资金信息、持仓明细信息、负债明细信息（双融合约信息），其中持仓明细及合约信息可导出excel文件； 发送通知及日志查询 - 选择行内某客户点击“发送通知”，...",
+          "score": 0.031054
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_553c6d70dc6e",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "...可管理默认盘中盘后平仓线数值、预警带区域及告警带区域，可对特殊客户设置专属盘中盘后平仓线数值； - 新增营业部人员信息管理模块。系统每日更新最新信息并展示，用户可条件查询、批量导出，支持单选或多选人员发送元信通知信息，可查看发送日志。 - 新增业务人员信息管理模块。可新增、修改盯市、贷后人员信息，可编辑通知接收模板内容，系统自动给盯市和贷后人员发送通知消息。",
+          "score": 0.031025
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_afcfadb23aa4",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 营业部人员管理模块",
+          "snippet": "需求具体描述：...“发送通知”给多个人同时发送相同的消息，也可以选择某个人员点击行内“发送通知”给单独给某个人发送消息； - 在发送通知弹窗内可编辑消息内容，可删除某个接收人信息； - 点击“通知日志”按钮，可弹出日志抽屉，查看已发送的通知日志信息，展示接收人工号、接收人姓名、发送人、相关客户姓名、相关客户编号、发送状态、已读状态、发送时间、发送内容；每半小时刷新一次已读状态，若该消息已存...",
+          "score": 0.030777
+        }
+      ],
+      "citation_chunks": [
+        20,
+        14,
+        16,
+        10,
+        18
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 9.49,
+      "ask_status": 202,
+      "qa_error": null
+    },
+    {
+      "case_id": "Q14",
+      "category": "自动通知",
+      "priority": "P1",
+      "question": "贷后岗自动消息什么时候发送？哪些字段变化会触发？",
+      "expected_chunks": [
+        20
+      ],
+      "search_status": 200,
+      "top5": [
+        {
+          "chunk_id": "chk_601f1ee6ddc3",
+          "chunk_index": 20,
+          "heading_path": "功能需求描述 › 业务人员管理模块",
+          "score": 0.032787,
+          "vector_score": 0.70833,
+          "bm25_score": 15.330816
+        },
+        {
+          "chunk_id": "chk_71f9f91e923d",
+          "chunk_index": 19,
+          "heading_path": "功能需求描述 › 业务人员管理模块",
+          "score": 0.032258,
+          "vector_score": 0.643684,
+          "bm25_score": 8.624985
+        },
+        {
+          "chunk_id": "chk_e24728ecf771",
+          "chunk_index": 21,
+          "heading_path": "功能需求描述 › 消息通知日志模块",
+          "score": 0.031498,
+          "vector_score": 0.599501,
+          "bm25_score": 8.215011
+        },
+        {
+          "chunk_id": "chk_afcfadb23aa4",
+          "chunk_index": 18,
+          "heading_path": "功能需求描述 › 营业部人员管理模块",
+          "score": 0.030159,
+          "vector_score": 0.607558,
+          "bm25_score": 3.823751
+        },
+        {
+          "chunk_id": "chk_71b50e6ea47d",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.030077,
+          "vector_score": 0.565896,
+          "bm25_score": 6.724531
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "ask_id": "ask_d94f97f01c07",
+      "qa_status": "done",
+      "answer_md": "根据需求说明书，贷后岗自动消息的发送规则如下：\n\n- **发送时间**：每天早上8:00发送 [#1]；  \n- **触发条件（字段变化）**：当日合约信息与前一日合约信息比较，出现以下任一变更时触发：  \n  - 到期日  \n  - 合约状态（开仓/了结）  \n  - 利率  \n  - 待购回金额 [#1]。  \n\n注：该通知仅发送给当前处于“启用”状态的贷后岗业务人员 [#1]。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_601f1ee6ddc3",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 业务人员管理模块",
+          "snippet": "需求具体描述：...系统自动发送元信待办消息 - 盯市岗消息发送条件：每日实时盯市数据中出现客户维保比例处于预警区或告警区时，自动发送代办通知给当前启用状态的盯市岗业务人员；（盘后要不要自动发消息？） - 贷后岗消息发送条件：每日合约信息与前一日合约信息比较，出现：到期日、合约状态（开仓/了结）、利率、待购回金额变更时，早上8:00发送变更通知信息给当前启用状态的贷后岗业务...",
+          "score": 0.032787
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_71f9f91e923d",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 业务人员管理模块",
+          "snippet": "业务人员信息管理 业务人员基本信息编辑弹窗 盯市岗通知模板编辑 贷后岗通知模板编辑 业务人员发送通知日志",
+          "score": 0.032258
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_e24728ecf771",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 消息通知日志模块",
+          "snippet": "需求具体描述：查看元信消息通知日志 - 可查看已发送的通知日志信息，展示接收人工号、接收人姓名、发送人、相关客户姓名、相关客户编号、发送状态、已读状态、发送时间、发送内容；每半小时刷新一次已读状态，若该消息已存在30天以上，已读状态置为“过期”； - 可通过上述字段条件查询日志内容； 2、可多选消息日志，点击“导出”批量导出日志内容excel文件。",
+          "score": 0.031498
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_afcfadb23aa4",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 营业部人员管理模块",
+          "snippet": "需求具体描述：...“发送通知”给多个人同时发送相同的消息，也可以选择某个人员点击行内“发送通知”给单独给某个人发送消息； - 在发送通知弹窗内可编辑消息内容，可删除某个接收人信息； - 点击“通知日志”按钮，可弹出日志抽屉，查看已发送的通知日志信息，展示接收人工号、接收人姓名、发送人、相关客户姓名、相关客户编号、发送状态、已读状态、发送时间、发送内容；每半小时刷新一次已读状态，若该消息已存...",
+          "score": 0.030159
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_71b50e6ea47d",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "",
+          "snippet": "...，系统每日更新最新信息并展示，用户可条件查询、批量导出，支持单选或多选人员发送元信通知信息，可查看发送日志。 新增业务人员管理模块，可新增、修改盯市、贷后人员信息，可编辑通知接收模板内容，系统自动给盯市和贷后人员发送通知消息。 修改股票质押、约定购回交易委托单导出行高，备注排版，股质交易委托单初始交易增加“资金用途”一栏。...",
+          "score": 0.030077
+        }
+      ],
+      "citation_chunks": [
+        20,
+        19,
+        21,
+        18,
+        1
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 7.78,
+      "ask_status": 202,
+      "qa_error": null
+    },
+    {
+      "case_id": "Q15",
+      "category": "业务人员",
+      "priority": "P1",
+      "question": "每类业务人员至少要保留几名处于启用状态？如果没有任何启用人员会怎样？",
+      "expected_chunks": [
+        20
+      ],
+      "search_status": 200,
+      "top5": [
+        {
+          "chunk_id": "chk_601f1ee6ddc3",
+          "chunk_index": 20,
+          "heading_path": "功能需求描述 › 业务人员管理模块",
+          "score": 0.032522,
+          "vector_score": 0.586784,
+          "bm25_score": 21.194245
+        },
+        {
+          "chunk_id": "chk_afcfadb23aa4",
+          "chunk_index": 18,
+          "heading_path": "功能需求描述 › 营业部人员管理模块",
+          "score": 0.031498,
+          "vector_score": 0.562203,
+          "bm25_score": 4.70655
+        },
+        {
+          "chunk_id": "chk_71f9f91e923d",
+          "chunk_index": 19,
+          "heading_path": "功能需求描述 › 业务人员管理模块",
+          "score": 0.030679,
+          "vector_score": 0.590846,
+          "bm25_score": 2.528464
+        },
+        {
+          "chunk_id": "chk_1996336f0f53",
+          "chunk_index": 2,
+          "heading_path": "",
+          "score": 0.030331,
+          "vector_score": 0.522057,
+          "bm25_score": 2.753145
+        },
+        {
+          "chunk_id": "chk_e24728ecf771",
+          "chunk_index": 21,
+          "heading_path": "功能需求描述 › 消息通知日志模块",
+          "score": 0.029762,
+          "vector_score": 0.471181,
+          "bm25_score": 5.688466
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "ask_id": "ask_e6328620bbe2",
+      "qa_status": "done",
+      "answer_md": "根据需求说明书，业务人员管理模块中明确要求：  \n- **需保持至少一名同类型业务人员在启用状态**；  \n- 若无启用业务人员，系统将**标红提示** [#1]。  \n\n但文档中**未规定每类业务人员必须保留的具体人数下限（如“至少2名”）**，仅强调“至少一名”且为“同类型”（例如盯市岗、贷后岗各自独立满足该规则）。  \n\n因此：  \n- 每类业务人员（如盯市岗、贷后岗）**至少需保留1名启用状态人员**；  \n- 若某类岗位**无任何启用人员，系统将标红提示**，但未说明是否阻断后续操作（如通知发送）[#1]。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_601f1ee6ddc3",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 业务人员管理模块",
+          "snippet": "需求具体描述：...员姓名、人员工号、状态、人员岗位； - 可通过人员姓名、人员工号、状态、人员岗位条件查询业务人员信息； - 可停用、启用已维护的业务人员，需保持至少一名同类型业务人员在启用状态，若无启用业务人员，系统将标红提示； - 可对盯市岗、贷后岗通知模板进行编辑保存； - 可查看已发送的通知日志信息，展示接收人工号、接收人姓名、发送人、相关客户姓名、相关客户编号、发送状态、已读状态...",
+          "score": 0.032522
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_afcfadb23aa4",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 营业部人员管理模块",
+          "snippet": "用户对象：证券金融部业务人员",
+          "score": 0.031498
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_71f9f91e923d",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 业务人员管理模块",
+          "snippet": "业务人员信息管理 业务人员基本信息编辑弹窗 盯市岗通知模板编辑 贷后岗通知模板编辑 业务人员发送通知日志",
+          "score": 0.030679
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_1996336f0f53",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "",
+          "snippet": "...能适用平台 5 4. 数据支持/数据来源 5 5. 业务规则 5 五、 功能需求描述 6 1. 融资融券盯市模块 6 2. 融资融券平仓线管理模块 10 3. 营业部人员管理模块 11 4. 业务人员管理模块 13 5. 消息通知日志模块 16 6. 交易委托单模块 17 7. 历史功能更新 18 六、 非功能需求描述 19 1. 对接系统（接口需求） 19 1.1. 运行环境 19...",
+          "score": 0.030331
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_e24728ecf771",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 消息通知日志模块",
+          "snippet": "用户对象：证券金融部业务人员",
+          "score": 0.029762
+        }
+      ],
+      "citation_chunks": [
+        20,
+        18,
+        19,
+        2,
+        21
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 9.76,
+      "ask_status": 202,
+      "qa_error": null
+    },
+    {
+      "case_id": "Q16",
+      "category": "营业部人员",
+      "priority": "P1",
+      "question": "营业部人员信息支持哪些查询条件？批量发送通知有人数上限吗？",
+      "expected_chunks": [
+        18
+      ],
+      "search_status": 200,
+      "top5": [
+        {
+          "chunk_id": "chk_afcfadb23aa4",
+          "chunk_index": 18,
+          "heading_path": "功能需求描述 › 营业部人员管理模块",
+          "score": 0.032787,
+          "vector_score": 0.777897,
+          "bm25_score": 15.01685
+        },
+        {
+          "chunk_id": "chk_601f1ee6ddc3",
+          "chunk_index": 20,
+          "heading_path": "功能需求描述 › 业务人员管理模块",
+          "score": 0.031281,
+          "vector_score": 0.682621,
+          "bm25_score": 7.105463
+        },
+        {
+          "chunk_id": "chk_553c6d70dc6e",
+          "chunk_index": 10,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.031281,
+          "vector_score": 0.583862,
+          "bm25_score": 10.884848
+        },
+        {
+          "chunk_id": "chk_71b50e6ea47d",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.031258,
+          "vector_score": 0.59217,
+          "bm25_score": 9.794645
+        },
+        {
+          "chunk_id": "chk_e24728ecf771",
+          "chunk_index": 21,
+          "heading_path": "功能需求描述 › 消息通知日志模块",
+          "score": 0.03055,
+          "vector_score": 0.637316,
+          "bm25_score": 6.934241
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "ask_id": "ask_7fe46373728a",
+      "qa_status": "done",
+      "answer_md": "根据需求说明书：\n\n- 营业部人员信息支持的查询条件包括：“人员姓名”、“人员工号”、“人员类型”、“分支结构名称”、“分支结构编码” [#1]；  \n- 关于批量发送通知的人数上限，知识库中未找到相关内容 [#1]。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_afcfadb23aa4",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 营业部人员管理模块",
+          "snippet": "需求具体描述：营业部人员信息查询 - 每日抓取最新营业部人员信息（分支结构名称、分支机构编码、人员姓名、人员工号、人员类型）； - 可根据“人员姓名”、“人员工号”、“人员类型”、“分支结构名称”、“分支结构编码”条件查询营业部人员信息； - 点击“导出”可导出表内营业部人员信息； 发送元信通知及日志查询 - 可多选多个营业部人员（人数限制？），点击“发送通知”给多个人同时发送相同的消...",
+          "score": 0.032787
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_601f1ee6ddc3",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 业务人员管理模块",
+          "snippet": "需求具体描述：...、人员工号、状态、人员岗位； - 可通过人员姓名、人员工号、状态、人员岗位条件查询业务人员信息； - 可停用、启用已维护的业务人员，需保持至少一名同类型业务人员在启用状态，若无启用业务人员，系统将标红提示； - 可对盯市岗、贷后岗通知模板进行编辑保存； - 可查看已发送的通知日志信息，展示接收人工号、接收人姓名、发送人、相关客户姓名、相关客户编号、发送状态、已读状态、发送...",
+          "score": 0.031281
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_553c6d70dc6e",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "...可管理默认盘中盘后平仓线数值、预警带区域及告警带区域，可对特殊客户设置专属盘中盘后平仓线数值； - 新增营业部人员信息管理模块。系统每日更新最新信息并展示，用户可条件查询、批量导出，支持单选或多选人员发送元信通知信息，可查看发送日志。 - 新增业务人员信息管理模块。可新增、修改盯市、贷后人员信息，可编辑通知接收模板内容，系统自动给盯市和贷后人员发送通知消息。",
+          "score": 0.031281
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_71b50e6ea47d",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "",
+          "snippet": "...警信息至不同营业部的负责人或业务人员，可查看发送日志；点击客户详情可跳转客户详情页面查看客户详细信息； 新增融资融券平仓线管理模块，可管理默认盘中盘后平仓线数值、预警带区域及告警带区域，可对特殊客户设置专属盘中盘后平仓线数值； 新增营业部人员信息管理模块，系统每日更新最新信息并展示，用户可条件查询、批量导出，支持单选或多选人员发送元信通知信息，可查看发送日志。 新增业务人员管理模块，可...",
+          "score": 0.031258
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_e24728ecf771",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 消息通知日志模块",
+          "snippet": "需求具体描述：查看元信消息通知日志 - 可查看已发送的通知日志信息，展示接收人工号、接收人姓名、发送人、相关客户姓名、相关客户编号、发送状态、已读状态、发送时间、发送内容；每半小时刷新一次已读状态，若该消息已存在30天以上，已读状态置为“过期”； - 可通过上述字段条件查询日志内容； 2、可多选消息日志，点击“导出”批量导出日志内容excel文件。",
+          "score": 0.03055
+        }
+      ],
+      "citation_chunks": [
+        18,
+        20,
+        10,
+        1,
+        21
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 6.97,
+      "ask_status": 202,
+      "qa_error": null
+    },
+    {
+      "case_id": "Q17",
+      "category": "交易委托单",
+      "priority": "P0",
+      "question": "交易委托单本次新增了什么字段？操作列改成了哪几个操作？",
+      "expected_chunks": [
+        22
+      ],
+      "search_status": 200,
+      "top5": [
+        {
+          "chunk_id": "chk_37af2c887f6f",
+          "chunk_index": 22,
+          "heading_path": "功能需求描述 › 交易委托单模块",
+          "score": 0.032787,
+          "vector_score": 0.704549,
+          "bm25_score": 25.355862
+        },
+        {
+          "chunk_id": "chk_71b50e6ea47d",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.031514,
+          "vector_score": 0.565747,
+          "bm25_score": 9.205121
+        },
+        {
+          "chunk_id": "chk_2a81a0594f2f",
+          "chunk_index": 23,
+          "heading_path": "功能需求描述 › 历史功能更新",
+          "score": 0.031498,
+          "vector_score": 0.567083,
+          "bm25_score": 8.083465
+        },
+        {
+          "chunk_id": "chk_1996336f0f53",
+          "chunk_index": 2,
+          "heading_path": "",
+          "score": 0.03055,
+          "vector_score": 0.546886,
+          "bm25_score": 5.395546
+        },
+        {
+          "chunk_id": "chk_553c6d70dc6e",
+          "chunk_index": 10,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.029572,
+          "vector_score": 0.580452,
+          "bm25_score": 1.690654
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "ask_id": "ask_ac29a19be1f3",
+      "qa_status": "done",
+      "answer_md": "根据需求说明书，本次交易委托单新增及调整如下：\n\n- **新增字段**：股质约购交易委托单新增“资金用途”一栏，用户可手动修改 [#1]；  \n- **操作列调整**：客户合约列表的操作列由原方式改为“修改”“预览”“导出”三项操作 [#1]。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_37af2c887f6f",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 交易委托单模块",
+          "snippet": "需求具体描述：交易委托单模板修改及优化 - 股质约购交易委托单新增“资金用途”一栏，用户可手动修改； - 股质及约购所有委托单“操作类型”一栏行高调整至与“账户名称”一致；底部“备注”栏内容缩进保持一致； 客户合约列表字段修改 - 新增委托单时，选择客户后带出该客户得合约列表中“创建时间”修改为“合约初始交易时间” 操作列改为“修改”“预览”“导出”操作 - 修改：跳转委托单表单页没可...",
+          "score": 0.032787
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_71b50e6ea47d",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "",
+          "snippet": "...新增营业部人员信息管理模块，系统每日更新最新信息并展示，用户可条件查询、批量导出，支持单选或多选人员发送元信通知信息，可查看发送日志。 新增业务人员管理模块，可新增、修改盯市、贷后人员信息，可编辑通知接收模板内容，系统自动给盯市和贷后人员发送通知消息。 修改股票质押、约定购回交易委托单导出行高，备注排版，股质交易委托单初始交易增加“资金用途”一栏。...",
+          "score": 0.031514
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_2a81a0594f2f",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 历史功能更新",
+          "snippet": "需求具体描述：股票质押合约回补收入页面增加字段排序。 股质和约购两模块的证金部回补收入，查询状态接口更新，只需要“已了结”、“未了结”。 定时任务落库盯市当日收盘信息时，补充查询当日新开仓合约的盯市信息，并落库。 约定购回合约回补收入，改成按年度区间查询，未了结合约和未了结年份均无回补收入，仅已了结和在选定区间内了结的合约才有回补收入。 股票质押、约定购回监管报表加粗行统一整行加粗。",
+          "score": 0.031498
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_1996336f0f53",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "",
+          "snippet": "...五、 功能需求描述 6 1. 融资融券盯市模块 6 2. 融资融券平仓线管理模块 10 3. 营业部人员管理模块 11 4. 业务人员管理模块 13 5. 消息通知日志模块 16 6. 交易委托单模块 17 7. 历史功能更新 18 六、 非功能需求描述 19 1. 对接系统（接口需求） 19 1.1. 运行环境 19 1.2. 性能需求 19 1.3. 隐私需求 20 1.4. 安...",
+          "score": 0.03055
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_553c6d70dc6e",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "...新增融资融券平仓线管理模块。可管理默认盘中盘后平仓线数值、预警带区域及告警带区域，可对特殊客户设置专属盘中盘后平仓线数值； - 新增营业部人员信息管理模块。系统每日更新最新信息并展示，用户可条件查询、批量导出，支持单选或多选人员发送元信通知信息，可查看发送日志。 - 新增业务人员信息管理模块。可新增、修改盯市、贷后人员信息，可编辑通知接收模板内容，系统自动给盯市和贷后人员发送通知消息。",
+          "score": 0.029572
+        }
+      ],
+      "citation_chunks": [
+        22,
+        1,
+        23,
+        2,
+        10
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 7.06,
+      "ask_status": 202,
+      "qa_error": null
+    },
+    {
+      "case_id": "Q18",
+      "category": "交易委托单",
+      "priority": "P1",
+      "question": "到期购回或提前购回类型的委托单，“待购回本金”字段取什么值？",
+      "expected_chunks": [
+        22
+      ],
+      "search_status": 200,
+      "top5": [
+        {
+          "chunk_id": "chk_37af2c887f6f",
+          "chunk_index": 22,
+          "heading_path": "功能需求描述 › 交易委托单模块",
+          "score": 0.032787,
+          "vector_score": 0.705365,
+          "bm25_score": 36.247528
+        },
+        {
+          "chunk_id": "chk_71b50e6ea47d",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.032002,
+          "vector_score": 0.620083,
+          "bm25_score": 13.107921
+        },
+        {
+          "chunk_id": "chk_2a81a0594f2f",
+          "chunk_index": 23,
+          "heading_path": "功能需求描述 › 历史功能更新",
+          "score": 0.031754,
+          "vector_score": 0.664697,
+          "bm25_score": 9.607368
+        },
+        {
+          "chunk_id": "chk_601f1ee6ddc3",
+          "chunk_index": 20,
+          "heading_path": "功能需求描述 › 业务人员管理模块",
+          "score": 0.030366,
+          "vector_score": 0.533819,
+          "bm25_score": 9.641023
+        },
+        {
+          "chunk_id": "chk_29c6f19c1d72",
+          "chunk_index": 16,
+          "heading_path": "功能需求描述 › 融资融券盯市模块",
+          "score": 0.03031,
+          "vector_score": 0.553382,
+          "bm25_score": 2.548267
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "ask_id": "ask_0ace411ff078",
+      "qa_status": "done",
+      "answer_md": "到期购回或提前购回类型的委托单，“待购回本金”字段取**待购回金额的值** [#1]。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_37af2c887f6f",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 交易委托单模块",
+          "snippet": "需求具体描述：...客户合约列表字段修改 - 新增委托单时，选择客户后带出该客户得合约列表中“创建时间”修改为“合约初始交易时间” 操作列改为“修改”“预览”“导出”操作 - 修改：跳转委托单表单页没可修改委托单信息； - 预览：弹出委托单word预览页； - 导出：直接导出该委托单word文档； 4、到期购回、提前购回类型委托单，“待购回本金”字段取待购回金额的值。",
+          "score": 0.032787
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_71b50e6ea47d",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "",
+          "snippet": "...新增业务人员管理模块，可新增、修改盯市、贷后人员信息，可编辑通知接收模板内容，系统自动给盯市和贷后人员发送通知消息。 修改股票质押、约定购回交易委托单导出行高，备注排版，股质交易委托单初始交易增加“资金用途”一栏。 迭代更新股票质押、约定购回模块合约回补收入、盯市模块和证金部回补收入、监管报表样式。 | 李艾佳、姜繁",
+          "score": 0.032002
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_2a81a0594f2f",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 历史功能更新",
+          "snippet": "需求具体描述：股票质押合约回补收入页面增加字段排序。 股质和约购两模块的证金部回补收入，查询状态接口更新，只需要“已了结”、“未了结”。 定时任务落库盯市当日收盘信息时，补充查询当日新开仓合约的盯市信息，并落库。 约定购回合约回补收入，改成按年度区间查询，未了结合约和未了结年份均无回补收入，仅已了结和在选定区间内了结的合约才有回补收入。 股票质押、约定购回监管报表加粗行统一整行加粗。",
+          "score": 0.031754
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_601f1ee6ddc3",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 业务人员管理模块",
+          "snippet": "需求具体描述：对业务人员信息进行管理 - 可新增、修改、删除业务人员信息，主要维护字段：人员姓名、人员工号、状态、人员岗位； - 可通过人员姓名、人员工号、状态、人员岗位条件查询业务人员信息； - 可停用、启用已维护的业务人员，需保持至少一名同类型业务人员在启用状态，若无启用业务人员，系统将标红提示； - 可对盯市岗、贷后岗通知模板进行编辑保存；...",
+          "score": 0.030366
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_29c6f19c1d72",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 融资融券盯市模块",
+          "snippet": "| 需求类型 | （√）新增 （）修改 | | --- | --- | | 需求ID) (DevOps /JIRA) | # | | 用户场景 | 实时监控双融客户维保比例、总资产等数据，并可发送元信消息 | | 用户对象 | 证券金融部业务人员 | | 需求描述 | 实时监控双融客户维保比例、总资产等数据，并可发送元信消息 | | 业务规则 | 无 | | 输入/前置条件 | 无 |...",
+          "score": 0.03031
+        }
+      ],
+      "citation_chunks": [
+        22,
+        1,
+        23,
+        20,
+        16
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 6.32,
+      "ask_status": 202,
+      "qa_error": null
+    },
+    {
+      "case_id": "Q19",
+      "category": "历史功能更新",
+      "priority": "P1",
+      "question": "约定购回合约回补收入改成按什么区间查询？哪些合约才有回补收入？",
+      "expected_chunks": [
+        23
+      ],
+      "search_status": 200,
+      "top5": [
+        {
+          "chunk_id": "chk_2a81a0594f2f",
+          "chunk_index": 23,
+          "heading_path": "功能需求描述 › 历史功能更新",
+          "score": 0.032787,
+          "vector_score": 0.752399,
+          "bm25_score": 50.848084
+        },
+        {
+          "chunk_id": "chk_71b50e6ea47d",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.032002,
+          "vector_score": 0.574701,
+          "bm25_score": 22.506295
+        },
+        {
+          "chunk_id": "chk_37af2c887f6f",
+          "chunk_index": 22,
+          "heading_path": "功能需求描述 › 交易委托单模块",
+          "score": 0.031498,
+          "vector_score": 0.561725,
+          "bm25_score": 9.515844
+        },
+        {
+          "chunk_id": "chk_29c6f19c1d72",
+          "chunk_index": 16,
+          "heading_path": "功能需求描述 › 融资融券盯市模块",
+          "score": 0.03101,
+          "vector_score": 0.549137,
+          "bm25_score": 6.865303
+        },
+        {
+          "chunk_id": "chk_601f1ee6ddc3",
+          "chunk_index": 20,
+          "heading_path": "功能需求描述 › 业务人员管理模块",
+          "score": 0.029877,
+          "vector_score": 0.523945,
+          "bm25_score": 6.600957
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "ask_id": "ask_c368c6be75e4",
+      "qa_status": "done",
+      "answer_md": "约定购回合约回补收入改成按**年度区间**查询；  \n仅**已了结**且**在选定年度区间内了结**的合约才有回补收入；  \n未了结合约、以及未了结年份均无回补收入 [#1]。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_2a81a0594f2f",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 历史功能更新",
+          "snippet": "需求具体描述：股票质押合约回补收入页面增加字段排序。 股质和约购两模块的证金部回补收入，查询状态接口更新，只需要“已了结”、“未了结”。 定时任务落库盯市当日收盘信息时，补充查询当日新开仓合约的盯市信息，并落库。 约定购回合约回补收入，改成按年度区间查询，未了结合约和未了结年份均无回补收入，仅已了结和在选定区间内了结的合约才有回补收入。 股票质押、约定购回监管报表加粗行统一整行加粗。",
+          "score": 0.032787
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_71b50e6ea47d",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "",
+          "snippet": "...查询、批量导出，支持单选或多选人员发送元信通知信息，可查看发送日志。 新增业务人员管理模块，可新增、修改盯市、贷后人员信息，可编辑通知接收模板内容，系统自动给盯市和贷后人员发送通知消息。 修改股票质押、约定购回交易委托单导出行高，备注排版，股质交易委托单初始交易增加“资金用途”一栏。 迭代更新股票质押、约定购回模块合约回补收入、盯市模块和证金部回补收入、监管报表样式。 | 李艾佳、姜繁",
+          "score": 0.032002
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_37af2c887f6f",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 交易委托单模块",
+          "snippet": "需求具体描述：...客户合约列表字段修改 - 新增委托单时，选择客户后带出该客户得合约列表中“创建时间”修改为“合约初始交易时间” 操作列改为“修改”“预览”“导出”操作 - 修改：跳转委托单表单页没可修改委托单信息； - 预览：弹出委托单word预览页； - 导出：直接导出该委托单word文档； 4、到期购回、提前购回类型委托单，“待购回本金”字段取待购回金额的值。",
+          "score": 0.031498
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_29c6f19c1d72",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 融资融券盯市模块",
+          "snippet": "需求具体描述：...客户详情查询 - 选择行内某客户点击“详情”可以跳转客户详情信息页查看客户详情，详情页面展示资金信息、持仓明细信息、负债明细信息（双融合约信息），其中持仓明细及合约信息可导出excel文件； 发送通知及日志查询 - 选择行内某客户点击“发送通知”，弹窗展示客户盯市信息，系统会根据客户所属营业部查出营业部负责人及营业部业务人...",
+          "score": 0.03101
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_601f1ee6ddc3",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 业务人员管理模块",
+          "snippet": "需求具体描述：...系统自动发送元信待办消息 - 盯市岗消息发送条件：每日实时盯市数据中出现客户维保比例处于预警区或告警区时，自动发送代办通知给当前启用状态的盯市岗业务人员；（盘后要不要自动发消息？） - 贷后岗消息发送条件：每日合约信息与前一日合约信息比较，出现：到期日、合约状态（开仓/了结）、利率、待购回金额变更时，早上8:00发送变更通知信息给当前启用状态的贷后岗业务人员。",
+          "score": 0.029877
+        }
+      ],
+      "citation_chunks": [
+        23,
+        1,
+        22,
+        16,
+        20
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 7.05,
+      "ask_status": 202,
+      "qa_error": null
+    },
+    {
+      "case_id": "Q20",
+      "category": "反幻觉",
+      "priority": "P0",
+      "question": "系统支持短信或企业微信通知吗？文档有没有明确？",
+      "expected_chunks": [
+        16,
+        18,
+        20
+      ],
+      "search_status": 200,
+      "top5": [
+        {
+          "chunk_id": "chk_71b50e6ea47d",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.031281,
+          "vector_score": 0.543468,
+          "bm25_score": 4.977747
+        },
+        {
+          "chunk_id": "chk_601f1ee6ddc3",
+          "chunk_index": 20,
+          "heading_path": "功能需求描述 › 业务人员管理模块",
+          "score": 0.031025,
+          "vector_score": 0.594105,
+          "bm25_score": 3.072917
+        },
+        {
+          "chunk_id": "chk_553c6d70dc6e",
+          "chunk_index": 10,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.030092,
+          "vector_score": 0.507519,
+          "bm25_score": 5.342082
+        },
+        {
+          "chunk_id": "chk_1996336f0f53",
+          "chunk_index": 2,
+          "heading_path": "",
+          "score": 0.03009,
+          "vector_score": 0.534102,
+          "bm25_score": 3.335132
+        },
+        {
+          "chunk_id": "chk_71f9f91e923d",
+          "chunk_index": 19,
+          "heading_path": "功能需求描述 › 业务人员管理模块",
+          "score": 0.029727,
+          "vector_score": 0.615727,
+          "bm25_score": 1.566966
+        }
+      ],
+      "hit_at_1": false,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": false,
+      "ask_id": "ask_614d943ddd8c",
+      "qa_status": "done",
+      "answer_md": "知识库中未找到相关内容。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_71b50e6ea47d",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "",
+          "snippet": "...新增营业部人员信息管理模块，系统每日更新最新信息并展示，用户可条件查询、批量导出，支持单选或多选人员发送元信通知信息，可查看发送日志。 新增业务人员管理模块，可新增、修改盯市、贷后人员信息，可编辑通知接收模板内容，系统自动给盯市和贷后人员发送通知消息。 修改股票质押、约定购回交易委托单导出行高，备注排版，股质交易委托单初始交易增加“资金用途”一栏。...",
+          "score": 0.031281
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_601f1ee6ddc3",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 业务人员管理模块",
+          "snippet": "需求具体描述：...至少一名同类型业务人员在启用状态，若无启用业务人员，系统将标红提示； - 可对盯市岗、贷后岗通知模板进行编辑保存； - 可查看已发送的通知日志信息，展示接收人工号、接收人姓名、发送人、相关客户姓名、相关客户编号、发送状态、已读状态、发送时间、发送内容；每半小时刷新一次已读状态，若该消息已存在30天以上，已读状态置为“过期”； 系统自动发送元信待办消息 - 盯市岗消息发送条...",
+          "score": 0.031025
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_553c6d70dc6e",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "...可管理默认盘中盘后平仓线数值、预警带区域及告警带区域，可对特殊客户设置专属盘中盘后平仓线数值； - 新增营业部人员信息管理模块。系统每日更新最新信息并展示，用户可条件查询、批量导出，支持单选或多选人员发送元信通知信息，可查看发送日志。 - 新增业务人员信息管理模块。可新增、修改盯市、贷后人员信息，可编辑通知接收模板内容，系统自动给盯市和贷后人员发送通知消息。",
+          "score": 0.030092
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_1996336f0f53",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "",
+          "snippet": "...融券平仓线管理模块 10 3. 营业部人员管理模块 11 4. 业务人员管理模块 13 5. 消息通知日志模块 16 6. 交易委托单模块 17 7. 历史功能更新 18 六、 非功能需求描述 19 1. 对接系统（接口需求） 19 1.1. 运行环境 19 1.2. 性能需求 19 1.3. 隐私需求 20 1.4. 安全需求 23 1.5. 可维护性要求 25 2. 签字审批 25",
+          "score": 0.03009
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_71f9f91e923d",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 业务人员管理模块",
+          "snippet": "业务人员信息管理 业务人员基本信息编辑弹窗 盯市岗通知模板编辑 贷后岗通知模板编辑 业务人员发送通知日志",
+          "score": 0.029727
+        }
+      ],
+      "citation_chunks": [
+        1,
+        20,
+        10,
+        2,
+        19
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 5.81,
+      "ask_status": 202,
+      "qa_error": null
+    },
+    {
+      "case_id": "Q21",
+      "category": "项目信息",
+      "priority": "P1",
+      "question": "本次需求的功能点数是多少？预计什么时候打包上线？",
+      "expected_chunks": [
+        6,
+        5
+      ],
+      "search_status": 200,
+      "top5": [
+        {
+          "chunk_id": "chk_c7addd8d2c14",
+          "chunk_index": 6,
+          "heading_path": "项目人员及工期安排 › 人力成本估算",
+          "score": 0.031754,
+          "vector_score": 0.670269,
+          "bm25_score": 6.441233
+        },
+        {
+          "chunk_id": "chk_b05917a8908f",
+          "chunk_index": 5,
+          "heading_path": "项目人员及工期安排 › 项目过程",
+          "score": 0.031545,
+          "vector_score": 0.635222,
+          "bm25_score": 7.244485
+        },
+        {
+          "chunk_id": "chk_13bb4c6e0966",
+          "chunk_index": 35,
+          "heading_path": "签字审批",
+          "score": 0.03055,
+          "vector_score": 0.655444,
+          "bm25_score": 4.032638
+        },
+        {
+          "chunk_id": "chk_3976b9ea299b",
+          "chunk_index": 24,
+          "heading_path": "非功能需求描述 › 对接系统（接口需求）",
+          "score": 0.030478,
+          "vector_score": 0.699628,
+          "bm25_score": 2.517417
+        },
+        {
+          "chunk_id": "chk_1996336f0f53",
+          "chunk_index": 2,
+          "heading_path": "",
+          "score": 0.030159,
+          "vector_score": 0.660489,
+          "bm25_score": 2.80528
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "ask_id": "ask_33c8b7fdb134",
+      "qa_status": "done",
+      "answer_md": "- 本次需求的功能点数（内部AFP，考虑变更）为：**385** [#1]  \n- 预计打包上线时间为：**2026年11月30日**（工作日1天，起止均为该日）[#2]",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_c7addd8d2c14",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "项目人员及工期安排 › 人力成本估算",
+          "snippet": "功能点数（内部AFP，考虑变更）：385",
+          "score": 0.031754
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_b05917a8908f",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "项目人员及工期安排 › 项目过程",
+          "snippet": "打包上线 | 2026/11/30 | 2026/11/30 | 1 | 2",
+          "score": 0.031545
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_13bb4c6e0966",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "签字审批",
+          "snippet": "| 金融科技部审核意见 | 审核人（签名）： 日期： 年 月 日 | | --- | --- | | 业务发起部门审核意见 | 审核人（签名）： 日期： 年 月 日 | *业务部门签字确认后，需求变更请走正规流程。因为需求变更和效果图更改造成的上线延迟和加班成本请业务部门承担。",
+          "score": 0.03055
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_3976b9ea299b",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "非功能需求描述 › 对接系统（接口需求）",
+          "snippet": "无",
+          "score": 0.030478
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_1996336f0f53",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "",
+          "snippet": ".... 项目过程 4 3. 人力成本估算 4 三、需求说明图表 4 1. 业务逻辑流程图 4 2. 功能思维导图 4 3. 需求原型存储地址 4 四、功能需求概述 5 1. 功能简述及功能目的 5 2. 用户对象及场景说明 5 3. 功能适用平台 5 4. 数据支持/数据来源 5 5. 业务规则 5 五、 功能需求描述 6 1. 融资融券盯市模块 6 2. 融资融券平仓线管理模块 10 3...",
+          "score": 0.030159
+        }
+      ],
+      "citation_chunks": [
+        6,
+        5,
+        35,
+        24,
+        2
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 7.18,
+      "ask_status": 202,
+      "qa_error": null
+    },
+    {
+      "case_id": "Q22",
+      "category": "非功能需求",
+      "priority": "P1",
+      "question": "系统的响应时间、TPS、并发访问量和资源占用目标分别是多少？",
+      "expected_chunks": [
+        26,
+        27
+      ],
+      "search_status": 200,
+      "top5": [
+        {
+          "chunk_id": "chk_54e8b48afc50",
+          "chunk_index": 27,
+          "heading_path": "非功能需求描述 › 性能需求",
+          "score": 0.032787,
+          "vector_score": 0.667617,
+          "bm25_score": 27.662017
+        },
+        {
+          "chunk_id": "chk_760f9d61e082",
+          "chunk_index": 26,
+          "heading_path": "非功能需求描述 › 性能需求",
+          "score": 0.032258,
+          "vector_score": 0.65426,
+          "bm25_score": 26.475932
+        },
+        {
+          "chunk_id": "chk_3976b9ea299b",
+          "chunk_index": 24,
+          "heading_path": "非功能需求描述 › 对接系统（接口需求）",
+          "score": 0.029958,
+          "vector_score": 0.568363,
+          "bm25_score": 1.7877
+        },
+        {
+          "chunk_id": "chk_751d6be4438a",
+          "chunk_index": 34,
+          "heading_path": "非功能需求描述 › 可维护性要求",
+          "score": 0.029083,
+          "vector_score": 0.534465,
+          "bm25_score": 1.310409
+        },
+        {
+          "chunk_id": "chk_13bb4c6e0966",
+          "chunk_index": 35,
+          "heading_path": "签字审批",
+          "score": 0.028992,
+          "vector_score": 0.497888,
+          "bm25_score": 2.201321
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "ask_id": "ask_7d9a4f814ff9",
+      "qa_status": "done",
+      "answer_md": "根据《new信用业务综合管理平台V2.3.0版本需求说明书》中“性能需求”章节：\n\n- **响应时间**：≤ 3 秒 [#2]  \n- **吞吐量（TPS）**：≥ 100 TPS [#2]  \n- **并发访问量**：≥ 10 个用户同时访问 [#2]  \n- **资源占用目标**（系统级）：  \n  - 内存占用率 ≤ 30%  \n  - CPU利用率 ≤ 30%  \n  - 网络利用率 ≤ 30%  \n  - 磁盘利用率 ≤ 30%  \n  （以上均出自系统性能需求行，[#2]）",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_54e8b48afc50",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "非功能需求描述 › 性能需求",
+          "snippet": "说明： - 响应时间（秒）：指系统对用户请求的响应速度。 - 吞吐量（TPS）：指系统每秒能够处理的事务或操作的数量。 - 并发访问量(个)：指同一时刻可以同时访问系统的用户数量。 - 并发访问量级别：根据并发访问量的数量将其分为低、中、高三个等级。 - 数据库访问类型：指应用是否访问数据库以及访问的方式是单表还是多表。 - 数据库表访问频度（次/秒）：指数据库表被读取或写入的频率。...",
+          "score": 0.032787
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_760f9d61e082",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "非功能需求描述 › 性能需求",
+          "snippet": "功能名称 | 响应时间（秒） | 吞吐量（TPS） | 并发访问量(个) | 并发访问量级别 | 数据库访问类型 | 数据库表访问频度（次/秒） | 数据库表访问频度级别 | 数据量（条） | 内存占用率 | CPU利用率 | 网络利用率 | 磁盘利用率",
+          "score": 0.032258
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_3976b9ea299b",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "非功能需求描述 › 对接系统（接口需求）",
+          "snippet": "无",
+          "score": 0.029958
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_751d6be4438a",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "非功能需求描述 › 可维护性要求",
+          "snippet": "根据项目实际情况确定，例如： - 维护修改 从接到修改请求后，对普通修改应在1~2天内完成；对于评估后为重大需求或设计修改应在1周内完成。 - BUG修改 90%的Bug修改时间不超过1个工作日，其他不超过2个工作日",
+          "score": 0.029083
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_13bb4c6e0966",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "签字审批",
+          "snippet": "| 金融科技部审核意见 | 审核人（签名）： 日期： 年 月 日 | | --- | --- | | 业务发起部门审核意见 | 审核人（签名）： 日期： 年 月 日 | *业务部门签字确认后，需求变更请走正规流程。因为需求变更和效果图更改造成的上线延迟和加班成本请业务部门承担。",
+          "score": 0.028992
+        }
+      ],
+      "citation_chunks": [
+        27,
+        26,
+        24,
+        34,
+        35
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 9.26,
+      "ask_status": 202,
+      "qa_error": null
+    },
+    {
+      "case_id": "Q23",
+      "category": "可维护性",
+      "priority": "P2",
+      "question": "普通修改、重大修改和Bug修复的时限分别是什么？",
+      "expected_chunks": [
+        34
+      ],
+      "search_status": 200,
+      "top5": [
+        {
+          "chunk_id": "chk_751d6be4438a",
+          "chunk_index": 34,
+          "heading_path": "非功能需求描述 › 可维护性要求",
+          "score": 0.032787,
+          "vector_score": 0.638118,
+          "bm25_score": 16.214533
+        },
+        {
+          "chunk_id": "chk_335a52d7c22c",
+          "chunk_index": 3,
+          "heading_path": "需求基础信息",
+          "score": 0.03055,
+          "vector_score": 0.4486,
+          "bm25_score": 2.920718
+        },
+        {
+          "chunk_id": "chk_13bb4c6e0966",
+          "chunk_index": 35,
+          "heading_path": "签字审批",
+          "score": 0.030214,
+          "vector_score": 0.578727,
+          "bm25_score": 2.201321
+        },
+        {
+          "chunk_id": "chk_37af2c887f6f",
+          "chunk_index": 22,
+          "heading_path": "功能需求描述 › 交易委托单模块",
+          "score": 0.029412,
+          "vector_score": 0.440023,
+          "bm25_score": 2.645323
+        },
+        {
+          "chunk_id": "chk_71b50e6ea47d",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.029274,
+          "vector_score": 0.430697,
+          "bm25_score": 3.141216
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "ask_id": "ask_30cd3932128b",
+      "qa_status": "done",
+      "answer_md": "根据需求说明书中的可维护性要求：\n\n- **普通修改**：从接到修改请求后，应在 **1~2天内完成** [#1]；  \n- **重大需求或设计修改**：经评估确认为重大后，应在 **1周内完成** [#1]；  \n- **Bug修复**：**90%的Bug修改时间不超过1个工作日**，其余 **不超过2个工作日** [#1]。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_751d6be4438a",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "非功能需求描述 › 可维护性要求",
+          "snippet": "根据项目实际情况确定，例如： - 维护修改 从接到修改请求后，对普通修改应在1~2天内完成；对于评估后为重大需求或设计修改应在1周内完成。 - BUG修改 90%的Bug修改时间不超过1个工作日，其他不超过2个工作日",
+          "score": 0.032787
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_335a52d7c22c",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "需求基础信息",
+          "snippet": "需求分类 | [√] 新业务功能 [ ] 习惯兼容 [ ]软件Bug [ ] 规则变动 [√] 业务功能优化或完善 [ ] 操作界面的完善与优化 [ ] 其他:",
+          "score": 0.03055
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_13bb4c6e0966",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "签字审批",
+          "snippet": "| 金融科技部审核意见 | 审核人（签名）： 日期： 年 月 日 | | --- | --- | | 业务发起部门审核意见 | 审核人（签名）： 日期： 年 月 日 | *业务部门签字确认后，需求变更请走正规流程。因为需求变更和效果图更改造成的上线延迟和加班成本请业务部门承担。",
+          "score": 0.030214
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_37af2c887f6f",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "功能需求描述 › 交易委托单模块",
+          "snippet": "需求具体描述：...底部“备注”栏内容缩进保持一致； 客户合约列表字段修改 - 新增委托单时，选择客户后带出该客户得合约列表中“创建时间”修改为“合约初始交易时间” 操作列改为“修改”“预览”“导出”操作 - 修改：跳转委托单表单页没可修改委托单信息； - 预览：弹出委托单word预览页； - 导出：直接导出该委托单word文档；...",
+          "score": 0.029412
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_71b50e6ea47d",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "",
+          "snippet": "...新增业务人员管理模块，可新增、修改盯市、贷后人员信息，可编辑通知接收模板内容，系统自动给盯市和贷后人员发送通知消息。 修改股票质押、约定购回交易委托单导出行高，备注排版，股质交易委托单初始交易增加“资金用途”一栏。 迭代更新股票质押、约定购回模块合约回补收入、盯市模块和证金部回补收入、监管报表样式。...",
+          "score": 0.029274
+        }
+      ],
+      "citation_chunks": [
+        34,
+        3,
+        35,
+        22,
+        1
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 7.87,
+      "ask_status": 202,
+      "qa_error": null
+    },
+    {
+      "case_id": "Q24",
+      "category": "对接系统",
+      "priority": "P2",
+      "question": "这份需求的对接系统有哪些？",
+      "expected_chunks": [
+        24
+      ],
+      "search_status": 200,
+      "top5": [
+        {
+          "chunk_id": "chk_3976b9ea299b",
+          "chunk_index": 24,
+          "heading_path": "非功能需求描述 › 对接系统（接口需求）",
+          "score": 0.032787,
+          "vector_score": 0.727923,
+          "bm25_score": 7.032998
+        },
+        {
+          "chunk_id": "chk_335a52d7c22c",
+          "chunk_index": 3,
+          "heading_path": "需求基础信息",
+          "score": 0.032258,
+          "vector_score": 0.654619,
+          "bm25_score": 6.577745
+        },
+        {
+          "chunk_id": "chk_1996336f0f53",
+          "chunk_index": 2,
+          "heading_path": "",
+          "score": 0.031498,
+          "vector_score": 0.641962,
+          "bm25_score": 4.531995
+        },
+        {
+          "chunk_id": "chk_760f9d61e082",
+          "chunk_index": 26,
+          "heading_path": "非功能需求描述 › 性能需求",
+          "score": 0.03031,
+          "vector_score": 0.589556,
+          "bm25_score": 2.527188
+        },
+        {
+          "chunk_id": "chk_95212c56dca2",
+          "chunk_index": 9,
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "score": 0.029139,
+          "vector_score": 0.608288,
+          "bm25_score": 1.366344
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "ask_id": "ask_93a3df3995a2",
+      "qa_status": "done",
+      "answer_md": "根据知识库检索结果，该需求文档中“对接系统（接口需求）”部分明确标注为：**无** [#1]。  \n因此，本版本（V2.3.0）**不涉及对接外部系统**。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_3976b9ea299b",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "非功能需求描述 › 对接系统（接口需求）",
+          "snippet": "无",
+          "score": 0.032787
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_335a52d7c22c",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "需求基础信息",
+          "snippet": "需求对接 | 部门名称 | 金融科技部",
+          "score": 0.032258
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_1996336f0f53",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "",
+          "snippet": "...融券平仓线管理模块 10 3. 营业部人员管理模块 11 4. 业务人员管理模块 13 5. 消息通知日志模块 16 6. 交易委托单模块 17 7. 历史功能更新 18 六、 非功能需求描述 19 1. 对接系统（接口需求） 19 1.1. 运行环境 19 1.2. 性能需求 19 1.3. 隐私需求 20 1.4. 安全需求 23 1.5. 可维护性要求 25 2. 签字审批 25",
+          "score": 0.031498
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_760f9d61e082",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "非功能需求描述 › 性能需求",
+          "snippet": "系统性能需求 | 3 | 100 | 10 | 高 中 低 | 30% | 30% | 30% | 30%",
+          "score": 0.03031
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_95212c56dca2",
+          "doc_id": "doc_fdefef990c4f",
+          "kb_id": "kb_cb3f12852a9b",
+          "doc_name": "new信用业务综合管理平台V2.3.0版本需求说明书.docx",
+          "version": "V2.3.0",
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "snippet": "https://gyzqsde.gyzq.com.cn:8443/svn/GYZQ_ZNYF/信用业务综合管理平台\\03_工作库/01_需求分析/2026/04_原型/信用业务综合管理平台V2.3.0版本",
+          "score": 0.029139
+        }
+      ],
+      "citation_chunks": [
+        24,
+        3,
+        2,
+        26,
+        9
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 6.44,
+      "ask_status": 202,
+      "qa_error": null
+    }
+  ]
+}

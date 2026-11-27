@@ -1,0 +1,3485 @@
+{
+  "meeting_id": "mtg_dc39f103de2e",
+  "kb_id": "kb_506259a268a0",
+  "doc_id": "doc_bf575f3888ef",
+  "document": "资产权限活动模板V1.1.0需求说明书20261021.doc",
+  "chunks": 27,
+  "results": [
+    {
+      "case_id": "Q1",
+      "category": "适用性",
+      "question": "这个活动模板适用于哪些活动？不适用于哪些玩法？",
+      "expected_chunks": [
+        13
+      ],
+      "expected_answer_key": "适用于资产达标、权限开通、账户开通/升级有效户及组合活动；不适用于抽奖、转盘、游戏化、多任务解锁、团队PK等",
+      "top5": [
+        {
+          "chunk_id": "chk_9c7cee75e7f1",
+          "chunk_index": 13,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.032787,
+          "vector_score": 0.8061,
+          "bm25_score": 23.447723
+        },
+        {
+          "chunk_id": "chk_558018ca27ab",
+          "chunk_index": 9,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.032002,
+          "vector_score": 0.720921,
+          "bm25_score": 15.537393
+        },
+        {
+          "chunk_id": "chk_478c6468e695",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.031498,
+          "vector_score": 0.696965,
+          "bm25_score": 15.208209
+        },
+        {
+          "chunk_id": "chk_fd7f99f3d692",
+          "chunk_index": 8,
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "score": 0.031281,
+          "vector_score": 0.619007,
+          "bm25_score": 18.099104
+        },
+        {
+          "chunk_id": "chk_e6acf94cf279",
+          "chunk_index": 14,
+          "heading_path": "功能需求描述",
+          "score": 0.030777,
+          "vector_score": 0.692829,
+          "bm25_score": 12.745196
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "qa_status": "done",
+      "answer_md": "根据《资产权限活动模板V1.1.0需求说明书》（V1.1.0）明确界定：\n\n✅ **适用的活动类型**：  \n- 资产类达标活动：包括 **T-1 资产达标**、**活动期净入金达标**；  \n- 权限与账户类活动：包括 **权限开通**、**账户开通**、**升级有效户**；  \n- 以上形态的**任意组合活动**（如“T-1资产达标 + 权限新开”双条件活动）[#1]。\n\n❌ **不适用的玩法类型**：  \n- 以 **抽奖、转盘、游戏化玩法、多任务连环解锁、团队 PK** 等为核心玩法的活动；  \n- 原因：此类活动形态差异较大，**需单独评估是否纳入模板扩展**，**不直接适用本模板** [#1]。\n\n综上，该模板聚焦于**规则驱动、条件判断明确、可配置化强的业务型活动**，不覆盖强交互性、强娱乐性或复杂流程编排类活动。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_9c7cee75e7f1",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "适用：资产类达标活动（T-1 资产达标、活动期净入金达标）、权限与账户类活动（权限开通、账户开通、升级有效户），以及以上形态任意组合的活动。 不适用：以抽奖、转盘、游戏化玩法、多任务连环解锁、团队 PK 等为核心玩法的活动；此类活动形态差异较大，需单独评估是否纳入模板扩展。",
+          "score": 0.032787
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_558018ca27ab",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "- 基于浦分“资产达标·点金有礼”的活动页，浦分期望做成活动模板，新增补充部分功能，且可以根据不同业务场景可以配置不同活动内容，一次开发、多次复用。 本活动模板主要针对资产达标类、权限开通类业务场景拓展。 - 除了原活动页面的功能外，主要新增功能有： - 1、资产判断条件：支持二选一配置 - 01 判断客户资产（T-1），数仓接口，已实现；...",
+          "score": 0.032002
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_478c6468e695",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "",
+          "snippet": "资产权限活动模板V1.1.0需求说明书 | 版本记录 | | | | 编写部门：金融科技部 | | | --- | --- | --- | --- | --- | --- | | 时间 | 版本号 | 状态 | 简要描述 | | 负责人 | | 2026.10.21 | V1.0 | N | 新增需求 | | 王栋珊 | 注：状态可以为N-新建、A-增加、M-更改、D-删除 目录 一、...",
+          "score": 0.031498
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_fd7f99f3d692",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "snippet": "SVN地址：https://gyzqsde.gyzq.com.cn:8443/svn/gyzq/trunk/gyzq_cmmi管理/CMMI-wxyx/trunk/03_工作库/01_需求分析/2026/14_资产权限活动模板V1.1.0/03_原型图",
+          "score": 0.031281
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_e6acf94cf279",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "功能需求描述",
+          "snippet": "需求具体描述：方案概述： 本次活动模板主要针对资产达标类、权限开通类业务场景拓展，支持做成活动模板，灵活配置。活动由两部分构成： 1.1活动前端页面：国元点金 APP 内嵌 H5 页面，承载首页长图、内容模块、任务区、按钮与热区、悬浮按钮、风险提示，并完成登录、达标校验、领取与跳转交互。 1.2规则与接口服务：负责活动数据下发、客户准入校验、达标条件校验、奖励发放控制，统一对接数仓、积...",
+          "score": 0.030777
+        }
+      ],
+      "citation_chunks": [
+        13,
+        9,
+        1,
+        8,
+        14
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 11.15
+    },
+    {
+      "case_id": "Q2",
+      "category": "资产判断",
+      "question": "资产判断有哪两种方式？两种方式是否允许同时生效？",
+      "expected_chunks": [
+        9,
+        14
+      ],
+      "expected_answer_key": "T-1资产达标或活动期净入金达标；二选一，不支持同时生效",
+      "top5": [
+        {
+          "chunk_id": "chk_558018ca27ab",
+          "chunk_index": 9,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.032787,
+          "vector_score": 0.733859,
+          "bm25_score": 20.509716
+        },
+        {
+          "chunk_id": "chk_9c7cee75e7f1",
+          "chunk_index": 13,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.031754,
+          "vector_score": 0.7281,
+          "bm25_score": 12.250719
+        },
+        {
+          "chunk_id": "chk_e6acf94cf279",
+          "chunk_index": 14,
+          "heading_path": "功能需求描述",
+          "score": 0.031754,
+          "vector_score": 0.648111,
+          "bm25_score": 18.618566
+        },
+        {
+          "chunk_id": "chk_478c6468e695",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.031025,
+          "vector_score": 0.652422,
+          "bm25_score": 11.294466
+        },
+        {
+          "chunk_id": "chk_fd7f99f3d692",
+          "chunk_index": 8,
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "score": 0.031025,
+          "vector_score": 0.624712,
+          "bm25_score": 14.905032
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "qa_status": "done",
+      "answer_md": "资产判断的两种方式为：  \n1. **校验客户截止 T-1 日账户资产达到指定金额**；  \n2. **校验客户在活动期间某一段时间内净入金达到指定金额**。  \n\n两种方式**不支持同时生效**，须**二选一配置**。  \n\n依据：[#3] 明确说明：“校验方式：T-1 资产 / 活动期净入金，两种方式二选一，不支持同时生效。”",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_558018ca27ab",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "...针对资产达标类、权限开通类业务场景拓展。 - 除了原活动页面的功能外，主要新增功能有： - 1、资产判断条件：支持二选一配置 - 01 判断客户资产（T-1），数仓接口，已实现； - 02 新增判断客户某一时间段净入金达到多少，需数仓提供接口。 - 权限开通：支持二选一配置 - 01 只判断对应权限开通状态，不限制何时开通，已实现； - 02 新增判断对应权限是在活动期间新开，需数仓提...",
+          "score": 0.032787
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_9c7cee75e7f1",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "适用：资产类达标活动（T-1 资产达标、活动期净入金达标）、权限与账户类活动（权限开通、账户开通、升级有效户），以及以上形态任意组合的活动。 不适用：以抽奖、转盘、游戏化玩法、多任务连环解锁、团队 PK 等为核心玩法的活动；此类活动形态差异较大，需单独评估是否纳入模板扩展。",
+          "score": 0.031754
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_e6acf94cf279",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "功能需求描述",
+          "snippet": "需求具体描述：...达标条件：支持两种条件二选一。一是校验客户截止 T-1 日账户资产达到指定金额；二是校验客户在活动期间某一段时间内净入金达到指定金额。两种条件均对接数仓接口校验。 配置说明： 达标任务开关：默认关闭，关闭时不展示资产达标任务。 校验方式：T-1 资产 / 活动期净入金，两种方式二选一，不支持同时生效。...",
+          "score": 0.031754
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_478c6468e695",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "",
+          "snippet": "资产权限活动模板V1.1.0需求说明书 | 版本记录 | | | | 编写部门：金融科技部 | | | --- | --- | --- | --- | --- | --- | | 时间 | 版本号 | 状态 | 简要描述 | | 负责人 | | 2026.10.21 | V1.0 | N | 新增需求 | | 王栋珊 | 注：状态可以为N-新建、A-增加、M-更改、D-删除 目录 一、...",
+          "score": 0.031025
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_fd7f99f3d692",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "snippet": "SVN地址：https://gyzqsde.gyzq.com.cn:8443/svn/gyzq/trunk/gyzq_cmmi管理/CMMI-wxyx/trunk/03_工作库/01_需求分析/2026/14_资产权限活动模板V1.1.0/03_原型图",
+          "score": 0.031025
+        }
+      ],
+      "citation_chunks": [
+        9,
+        13,
+        14,
+        1,
+        8
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 7.67
+    },
+    {
+      "case_id": "Q3",
+      "category": "权限判断",
+      "question": "权限开通判断有哪两种方式？“活动期间新开”是否需要数仓接口？",
+      "expected_chunks": [
+        9,
+        14
+      ],
+      "expected_answer_key": "只判断当前权限状态，或判断是否活动期间新开；后者需要数仓接口",
+      "top5": [
+        {
+          "chunk_id": "chk_558018ca27ab",
+          "chunk_index": 9,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.032787,
+          "vector_score": 0.788545,
+          "bm25_score": 39.126054
+        },
+        {
+          "chunk_id": "chk_9c7cee75e7f1",
+          "chunk_index": 13,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.032002,
+          "vector_score": 0.736589,
+          "bm25_score": 17.422647
+        },
+        {
+          "chunk_id": "chk_e6acf94cf279",
+          "chunk_index": 14,
+          "heading_path": "功能需求描述",
+          "score": 0.032002,
+          "vector_score": 0.709079,
+          "bm25_score": 22.500983
+        },
+        {
+          "chunk_id": "chk_478c6468e695",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.03101,
+          "vector_score": 0.665666,
+          "bm25_score": 13.561973
+        },
+        {
+          "chunk_id": "chk_fd7f99f3d692",
+          "chunk_index": 8,
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "score": 0.030777,
+          "vector_score": 0.617312,
+          "bm25_score": 15.920918
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "qa_status": "done",
+      "answer_md": "权限开通判断的两种方式为：\n\n- **方式01**：只判断对应权限的开通状态，不限制开通时间（已实现）[#1]；  \n- **方式02**：判断对应权限是否在**活动期间新开通**（即活动期内首次开通），该方式需数仓提供接口支持 [#1]。\n\n因此，“活动期间新开”**需要数仓接口** [#1]。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_558018ca27ab",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "...- 1、资产判断条件：支持二选一配置 - 01 判断客户资产（T-1），数仓接口，已实现； - 02 新增判断客户某一时间段净入金达到多少，需数仓提供接口。 - 权限开通：支持二选一配置 - 01 只判断对应权限开通状态，不限制何时开通，已实现； - 02 新增判断对应权限是在活动期间新开，需数仓提供接口。 - 账户：新增判断客户是否为有效户；数仓接口。 - 其他活动模板需求下面详述。",
+          "score": 0.032787
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_9c7cee75e7f1",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "适用：资产类达标活动（T-1 资产达标、活动期净入金达标）、权限与账户类活动（权限开通、账户开通、升级有效户），以及以上形态任意组合的活动。 不适用：以抽奖、转盘、游戏化玩法、多任务连环解锁、团队 PK 等为核心玩法的活动；此类活动形态差异较大，需单独评估是否纳入模板扩展。",
+          "score": 0.032002
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_e6acf94cf279",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "功能需求描述",
+          "snippet": "需求具体描述：...件：支持两种条件二选一。一是校验客户截止 T-1 日账户资产达到指定金额；二是校验客户在活动期间某一段时间内净入金达到指定金额。两种条件均对接数仓接口校验。 配置说明： 达标任务开关：默认关闭，关闭时不展示资产达标任务。 校验方式：T-1 资产 / 活动期净入金，两种方式二选一，不支持同时生效。 达标阈值：数值（元），例如 10000，比较规则为大于等于。...",
+          "score": 0.032002
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_478c6468e695",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "",
+          "snippet": "资产权限活动模板V1.1.0需求说明书 | 版本记录 | | | | 编写部门：金融科技部 | | | --- | --- | --- | --- | --- | --- | | 时间 | 版本号 | 状态 | 简要描述 | | 负责人 | | 2026.10.21 | V1.0 | N | 新增需求 | | 王栋珊 | 注：状态可以为N-新建、A-增加、M-更改、D-删除 目录 一、...",
+          "score": 0.03101
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_fd7f99f3d692",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "snippet": "SVN地址：https://gyzqsde.gyzq.com.cn:8443/svn/gyzq/trunk/gyzq_cmmi管理/CMMI-wxyx/trunk/03_工作库/01_需求分析/2026/14_资产权限活动模板V1.1.0/03_原型图",
+          "score": 0.030777
+        }
+      ],
+      "citation_chunks": [
+        9,
+        13,
+        14,
+        1,
+        8
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 7.95
+    },
+    {
+      "case_id": "Q4",
+      "category": "账户判断",
+      "question": "账户类任务新增判断什么？由哪边提供结果？",
+      "expected_chunks": [
+        9,
+        14
+      ],
+      "expected_answer_key": "新增判断客户是否为有效户，由数仓接口提供/标记",
+      "top5": [
+        {
+          "chunk_id": "chk_558018ca27ab",
+          "chunk_index": 9,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.032787,
+          "vector_score": 0.7477,
+          "bm25_score": 25.214447
+        },
+        {
+          "chunk_id": "chk_9c7cee75e7f1",
+          "chunk_index": 13,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.032002,
+          "vector_score": 0.726152,
+          "bm25_score": 17.501919
+        },
+        {
+          "chunk_id": "chk_e6acf94cf279",
+          "chunk_index": 14,
+          "heading_path": "功能需求描述",
+          "score": 0.032002,
+          "vector_score": 0.692445,
+          "bm25_score": 23.1688
+        },
+        {
+          "chunk_id": "chk_06f185c17246",
+          "chunk_index": 2,
+          "heading_path": "一、需求基础信息",
+          "score": 0.030777,
+          "vector_score": 0.663884,
+          "bm25_score": 10.141864
+        },
+        {
+          "chunk_id": "chk_fd7f99f3d692",
+          "chunk_index": 8,
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "score": 0.030777,
+          "vector_score": 0.587167,
+          "bm25_score": 13.005068
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "qa_status": "done",
+      "answer_md": "根据知识库文档，账户类任务新增判断的是：**客户是否为有效户**。\n\n该判断结果由**数仓提供**（即通过数仓接口查询客户是否被标记为“有效户”）[#3]。\n\n补充说明：  \n- 文档明确指出，“有效户判定：以数仓标记为准，活动侧不自行判断” [#3]；  \n- 在功能简述中也提到：“账户：新增判断客户是否为有效户；数仓接口。” [#1]。\n\n✅ 结论一致，口径无冲突。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_558018ca27ab",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "...- 除了原活动页面的功能外，主要新增功能有： - 1、资产判断条件：支持二选一配置 - 01 判断客户资产（T-1），数仓接口，已实现； - 02 新增判断客户某一时间段净入金达到多少，需数仓提供接口。 - 权限开通：支持二选一配置 - 01 只判断对应权限开通状态，不限制何时开通，已实现； - 02 新增判断对应权限是在活动期间新开，需数仓提供接口。 - 账户：新增判断客户是否为有效...",
+          "score": 0.032787
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_9c7cee75e7f1",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "适用：资产类达标活动（T-1 资产达标、活动期净入金达标）、权限与账户类活动（权限开通、账户开通、升级有效户），以及以上形态任意组合的活动。 不适用：以抽奖、转盘、游戏化玩法、多任务连环解锁、团队 PK 等为核心玩法的活动；此类活动形态差异较大，需单独评估是否纳入模板扩展。",
+          "score": 0.032002
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_e6acf94cf279",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "功能需求描述",
+          "snippet": "需求具体描述：...数据每日更新，更新完成前查询结果可能为上一日数据，页面需在结果说明中提示数据截止日期。 资产波动：以校验时点数据判定，达标并领取后不因后续资产下降而回退或收回奖励。 重复领取：以客户与任务为维度，重复点击或重复进入页面不再发放，按钮状态同步为已领取。 5.11权限开通、账户开通与升级有效户 功能描述：支持配置权限开通、账户开通、升级有效户等权限账户类任务，任务完成后发放积...",
+          "score": 0.032002
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_06f185c17246",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "一、需求基础信息",
+          "snippet": "| 需求名称 | 资产权限活动模板V1.1.0版本功能需求 | | | | | --- | --- | --- | --- | --- | | 需求来源 | 部门名称 | 数字金融部 | | | | 需求来源 | 联系人 | 王森、吉凌晖 | | | | 需求来源 | 联系电话 | | EMAIL | wangsen@gyzq.com.cn | | 需求对接 | 部门名称 | 金融科技部 |...",
+          "score": 0.030777
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_fd7f99f3d692",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "snippet": "SVN地址：https://gyzqsde.gyzq.com.cn:8443/svn/gyzq/trunk/gyzq_cmmi管理/CMMI-wxyx/trunk/03_工作库/01_需求分析/2026/14_资产权限活动模板V1.1.0/03_原型图",
+          "score": 0.030777
+        }
+      ],
+      "citation_chunks": [
+        9,
+        13,
+        14,
+        2,
+        8
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 7.84
+    },
+    {
+      "case_id": "Q5",
+      "category": "页面结构",
+      "question": "活动首页自上而下包含哪些页面结构层？",
+      "expected_chunks": [
+        14
+      ],
+      "expected_answer_key": "背景/主题色、首页长图、内容模块、任务区、入口区、风险提示、悬浮层、弹层",
+      "top5": [
+        {
+          "chunk_id": "chk_e6acf94cf279",
+          "chunk_index": 14,
+          "heading_path": "功能需求描述",
+          "score": 0.032522,
+          "vector_score": 0.665844,
+          "bm25_score": 16.171606
+        },
+        {
+          "chunk_id": "chk_558018ca27ab",
+          "chunk_index": 9,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.032266,
+          "vector_score": 0.673925,
+          "bm25_score": 13.502847
+        },
+        {
+          "chunk_id": "chk_478c6468e695",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.031498,
+          "vector_score": 0.63932,
+          "bm25_score": 13.03048
+        },
+        {
+          "chunk_id": "chk_fd7f99f3d692",
+          "chunk_index": 8,
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "score": 0.031281,
+          "vector_score": 0.583833,
+          "bm25_score": 14.602104
+        },
+        {
+          "chunk_id": "chk_9c7cee75e7f1",
+          "chunk_index": 13,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.030777,
+          "vector_score": 0.629557,
+          "bm25_score": 10.532955
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "qa_status": "done",
+      "answer_md": "根据知识库文档 [#1] 中“页面结构说明”2.1条，活动首页**自下而上的结构层次**已明确列出。但用户问的是“**自上而下**”的结构层，需将原文所述层次顺序倒序呈现（即从首屏开始，逐层向下至底层）：\n\n活动首页**自上而下**包含以下页面结构层：\n\n1. **首屏**：活动首页长图，承载活动主题视觉与主视觉信息；  \n2. **内容模块区**：按配置顺序排列的长图模块、视频模块、答题模块；  \n3. **任务区**：资产达标任务、权限与账户类任务，每个任务包含名称、描述、奖励说明、状态按钮；  \n4. **入口区**：活动规则入口、我的卡券入口；  \n5. **底部**：风险提示文案；  \n6. **悬浮层**：专属客服经理悬浮按钮（可拖拽）；  \n7. **弹层**：登录弹窗、获奖弹窗、未达标与无资格提示；  \n8. **底层**：页面背景与主题色。\n\n> 注：该结构为逻辑分层，非绝对物理Z轴堆叠顺序（如悬浮层、弹层属覆盖式交互层，实际渲染层级高于其他区域），但按视觉呈现和用户动线，首屏位于最上方，底层位于最下方。  \n\n来源依据：[#1] 页面结构说明 2.1。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_e6acf94cf279",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "功能需求描述",
+          "snippet": "需求具体描述：...配置一次活动对应一套页面与规则数据；前端进入活动时拉取当前生效数据，渲染页面并执行规则。 页面结构说明： 2.1页面自下而上的结构层次如下： •底层：页面背景与主题色。 •首屏：活动首页长图，承载活动主题视觉与主视觉信息。 •内容模块区：按配置顺序排列的长图模块、视频模块、答题模块。 •任务区：资产达标任务、权限与账户类任务，每个任务包含...",
+          "score": 0.032522
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_558018ca27ab",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "- 基于浦分“资产达标·点金有礼”的活动页，浦分期望做成活动模板，新增补充部分功能，且可以根据不同业务场景可以配置不同活动内容，一次开发、多次复用。 本活动模板主要针对资产达标类、权限开通类业务场景拓展。 - 除了原活动页面的功能外，主要新增功能有： - 1、资产判断条件：支持二选一配置 - 01 判断客户资产（T-1），数仓接口，已实现；...",
+          "score": 0.032266
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_478c6468e695",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "",
+          "snippet": "...6 1.1 功能点1名称（如登录功能） 6 1.2 功能点2名称 6 2. 主模块B 7 2.1 功能点B1 7 2.2功能点B2 7 六、宣传需求（根据项目可裁剪） 8 1. 宣传渠道1（如首页banner区域） 8 1.1 宣传入口 8 1.2宣传时间 8 1.3宣传要求 8 2. 宣传渠道2 8 七、 非功能需求描述 8 1. 对接系统（接口需求） 8 2. 运行环境 8 3....",
+          "score": 0.031498
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_fd7f99f3d692",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "snippet": "SVN地址：https://gyzqsde.gyzq.com.cn:8443/svn/gyzq/trunk/gyzq_cmmi管理/CMMI-wxyx/trunk/03_工作库/01_需求分析/2026/14_资产权限活动模板V1.1.0/03_原型图",
+          "score": 0.031281
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_9c7cee75e7f1",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "适用：资产类达标活动（T-1 资产达标、活动期净入金达标）、权限与账户类活动（权限开通、账户开通、升级有效户），以及以上形态任意组合的活动。 不适用：以抽奖、转盘、游戏化玩法、多任务连环解锁、团队 PK 等为核心玩法的活动；此类活动形态差异较大，需单独评估是否纳入模板扩展。",
+          "score": 0.030777
+        }
+      ],
+      "citation_chunks": [
+        14,
+        9,
+        1,
+        8,
+        13
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 11.92
+    },
+    {
+      "case_id": "Q6",
+      "category": "参与身份",
+      "question": "活动支持哪两种参与身份？进入活动后先判断什么？",
+      "expected_chunks": [
+        14
+      ],
+      "expected_answer_key": "手机号或资金账号；先判断登录态，再校验身份",
+      "top5": [
+        {
+          "chunk_id": "chk_e6acf94cf279",
+          "chunk_index": 14,
+          "heading_path": "功能需求描述",
+          "score": 0.032266,
+          "vector_score": 0.694842,
+          "bm25_score": 24.144654
+        },
+        {
+          "chunk_id": "chk_558018ca27ab",
+          "chunk_index": 9,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.032258,
+          "vector_score": 0.72627,
+          "bm25_score": 19.898385
+        },
+        {
+          "chunk_id": "chk_9c7cee75e7f1",
+          "chunk_index": 13,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.031778,
+          "vector_score": 0.738127,
+          "bm25_score": 12.782897
+        },
+        {
+          "chunk_id": "chk_478c6468e695",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.03125,
+          "vector_score": 0.660429,
+          "bm25_score": 13.094902
+        },
+        {
+          "chunk_id": "chk_fd7f99f3d692",
+          "chunk_index": 8,
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "score": 0.031025,
+          "vector_score": 0.600791,
+          "bm25_score": 16.19914
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "qa_status": "done",
+      "answer_md": "根据知识库文档：\n\n- 活动支持的两种参与身份为：**手机号** 或 **资金账号** [#1]；  \n- 进入活动后，**先判断登录态**；若未登录，则发起登录；登录成功后获取客户身份标识，用于后续准入校验、达标校验与奖励发放识别 [#1]。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_e6acf94cf279",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "功能需求描述",
+          "snippet": "需求具体描述：...钮，支持拖拽移动，点击唤起国元小程序添加客户经理。 5.4参与身份登录与校验 功能描述：活动支持配置以客户登录手机号或资金账号参与，进入活动时进行客户登录与身份校验。 交互与状态：进入活动先判断登录态；未登录发起登录；登录成功后获取客户身份标识，并用于准入校验、达标校验与奖励发放识别。 5.5特定客群参与控制 功能描述：支持通过资金账号前五位圈定参与客群，实现特定客群专属...",
+          "score": 0.032266
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_558018ca27ab",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "...以配置不同活动内容，一次开发、多次复用。 本活动模板主要针对资产达标类、权限开通类业务场景拓展。 - 除了原活动页面的功能外，主要新增功能有： - 1、资产判断条件：支持二选一配置 - 01 判断客户资产（T-1），数仓接口，已实现； - 02 新增判断客户某一时间段净入金达到多少，需数仓提供接口。 - 权限开通：支持二选一配置 - 01 只判断对应权限开通状态，不限制何时开通，已实现...",
+          "score": 0.032258
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_9c7cee75e7f1",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "适用：资产类达标活动（T-1 资产达标、活动期净入金达标）、权限与账户类活动（权限开通、账户开通、升级有效户），以及以上形态任意组合的活动。 不适用：以抽奖、转盘、游戏化玩法、多任务连环解锁、团队 PK 等为核心玩法的活动；此类活动形态差异较大，需单独评估是否纳入模板扩展。",
+          "score": 0.031778
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_478c6468e695",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "",
+          "snippet": ".... 业务逻辑流程图 4 2. 功能思维导图 4 3. 需求原型存储地址 5 四、功能需求概述 5 1. 功能简述及功能目的 5 2. 用户对象及场景说明 5 3. 功能适用平台 5 4. 数据支持/数据来源 5 5. 业务规则 5 五、功能需求描述 6 1. 主模块A 6 1.1 功能点1名称（如登录功能） 6 1.2 功能点2名称 6 2. 主模块B 7 2.1 功能点B1 7 2....",
+          "score": 0.03125
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_fd7f99f3d692",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "snippet": "SVN地址：https://gyzqsde.gyzq.com.cn:8443/svn/gyzq/trunk/gyzq_cmmi管理/CMMI-wxyx/trunk/03_工作库/01_需求分析/2026/14_资产权限活动模板V1.1.0/03_原型图",
+          "score": 0.031025
+        }
+      ],
+      "citation_chunks": [
+        14,
+        9,
+        13,
+        1,
+        8
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 7.36
+    },
+    {
+      "case_id": "Q7",
+      "category": "客群控制",
+      "question": "客群号段如何圈选客户？建议最多几个？未命中提示什么？",
+      "expected_chunks": [
+        14
+      ],
+      "expected_answer_key": "资金账号前五位、前缀匹配、可配多个、建议不超过20个；提示“本活动仅限特邀客户参与”",
+      "top5": [
+        {
+          "chunk_id": "chk_e6acf94cf279",
+          "chunk_index": 14,
+          "heading_path": "功能需求描述",
+          "score": 0.032522,
+          "vector_score": 0.705174,
+          "bm25_score": 25.085238
+        },
+        {
+          "chunk_id": "chk_558018ca27ab",
+          "chunk_index": 9,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.032266,
+          "vector_score": 0.706889,
+          "bm25_score": 12.557697
+        },
+        {
+          "chunk_id": "chk_7ef925021066",
+          "chunk_index": 10,
+          "heading_path": "四、功能需求概述 › 用户对象及场景说明",
+          "score": 0.03125,
+          "vector_score": 0.62621,
+          "bm25_score": 10.312869
+        },
+        {
+          "chunk_id": "chk_fd7f99f3d692",
+          "chunk_index": 8,
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "score": 0.031054,
+          "vector_score": 0.558689,
+          "bm25_score": 13.005068
+        },
+        {
+          "chunk_id": "chk_9c7cee75e7f1",
+          "chunk_index": 13,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.030798,
+          "vector_score": 0.681853,
+          "bm25_score": 8.283014
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "qa_status": "done",
+      "answer_md": "根据知识库文档 V1.1.0 明确说明：\n\n- **圈选方式**：通过资金账号前五位进行**前缀匹配**，命中任一配置的号段即视为目标客群 [#5.5]；  \n- **数量建议**：客群号段支持配置多个，**建议不超过20个** [#5.5]；  \n- **未命中提示**：未命中任何配置号段时，展示提示语：「**本活动仅限特邀客户参与**」[#5.5]。  \n\n以上结论全部依据 [#5.5] 段落，口径一致，无冲突。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_e6acf94cf279",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "功能需求描述",
+          "snippet": "需求具体描述：...客群专属活动，例如浦分客群 25800。 配置说明：客群号段支持配置多个，建议不超过20个。号段匹配规则为前缀匹配，命中任一配置前缀即视为目标客群。未命中客群时展示：「本活动仅限特邀客户参与」。 交互与状态：客户身份识别完成后，取资金账号前五位与配置号段比对，命中则放行，未命中则展示无资格提示。 5.6白名单参与控制 功能描述：支持业务导入客户名单，仅名单内客户可参与活动...",
+          "score": 0.032522
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_558018ca27ab",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "...- 1、资产判断条件：支持二选一配置 - 01 判断客户资产（T-1），数仓接口，已实现； - 02 新增判断客户某一时间段净入金达到多少，需数仓提供接口。 - 权限开通：支持二选一配置 - 01 只判断对应权限开通状态，不限制何时开通，已实现； - 02 新增判断对应权限是在活动期间新开，需数仓提供接口。 - 账户：新增判断客户是否为有效户；数仓接口。 - 其他活动模板需求下面详述。",
+          "score": 0.032266
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_7ef925021066",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 用户对象及场景说明",
+          "snippet": "用户对象：国元特定客群，支持白名单控制、账号号段控制。 场景说明：在国元点金APP活动专区或针对客群推送渠道参与活动。",
+          "score": 0.03125
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_fd7f99f3d692",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "snippet": "SVN地址：https://gyzqsde.gyzq.com.cn:8443/svn/gyzq/trunk/gyzq_cmmi管理/CMMI-wxyx/trunk/03_工作库/01_需求分析/2026/14_资产权限活动模板V1.1.0/03_原型图",
+          "score": 0.031054
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_9c7cee75e7f1",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "适用：资产类达标活动（T-1 资产达标、活动期净入金达标）、权限与账户类活动（权限开通、账户开通、升级有效户），以及以上形态任意组合的活动。 不适用：以抽奖、转盘、游戏化玩法、多任务连环解锁、团队 PK 等为核心玩法的活动；此类活动形态差异较大，需单独评估是否纳入模板扩展。",
+          "score": 0.030798
+        }
+      ],
+      "citation_chunks": [
+        14,
+        9,
+        10,
+        8,
+        13
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 8.81
+    },
+    {
+      "case_id": "Q8",
+      "category": "白名单",
+      "question": "白名单默认开启还是关闭？导入文件支持什么标识？和客群规则如何组合？",
+      "expected_chunks": [
+        14
+      ],
+      "expected_answer_key": "默认关闭；支持资金账号或手机号；与客群规则可同时满足/满足其一，但默认组合未明确",
+      "top5": [
+        {
+          "chunk_id": "chk_e6acf94cf279",
+          "chunk_index": 14,
+          "heading_path": "功能需求描述",
+          "score": 0.032787,
+          "vector_score": 0.693563,
+          "bm25_score": 27.844822
+        },
+        {
+          "chunk_id": "chk_9c7cee75e7f1",
+          "chunk_index": 13,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.031746,
+          "vector_score": 0.683656,
+          "bm25_score": 14.116522
+        },
+        {
+          "chunk_id": "chk_7ef925021066",
+          "chunk_index": 10,
+          "heading_path": "四、功能需求概述 › 用户对象及场景说明",
+          "score": 0.031281,
+          "vector_score": 0.594389,
+          "bm25_score": 15.709568
+        },
+        {
+          "chunk_id": "chk_558018ca27ab",
+          "chunk_index": 9,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.031054,
+          "vector_score": 0.684022,
+          "bm25_score": 10.609295
+        },
+        {
+          "chunk_id": "chk_478c6468e695",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.03101,
+          "vector_score": 0.625929,
+          "bm25_score": 12.740693
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "qa_status": "done",
+      "answer_md": "根据知识库检索结果，回答如下：\n\n- **白名单默认开启还是关闭？**  \n  白名单控制开关**默认关闭**。  \n  → 见 [#1] 5.6 白名单参与控制：“白名单控制开关，默认关闭。”\n\n- **导入文件支持什么标识？**  \n  支持导入含**资金账号或手机号**的客户名单。  \n  → 见 [#1] 5.6：“文件批量导入客户名单含资金账号或手机号。”\n\n- **和客群规则如何组合？**  \n  文档明确说明组合逻辑为：**“同时满足 / 满足其一”**，但未指定默认采用哪一种；且强调“与客群号段控制共同生效时的组合逻辑”。  \n  → 见 [#1] 5.6：“与客群规则关系：同时满足 / 满足其一，与客群号段控制共同生效时的组合逻辑。”  \n\n  ⚠️ 注意：该表述中“同时满足 / 满足其一”是并列选项，**未定义默认策略或配置入口**，属于逻辑口径不明确。  \n  → **文档未说明系统默认采用“且”还是“或”，也未说明是否允许运营配置选择，需人工确认实际实现方式。**\n\n综上：  \n- 默认状态：关闭 [#1]  \n- 支持标识：资金账号、手机号 [#1]  \n- 组合逻辑：文档仅列出两种可能（且/或），**未明确默认值或配置机制 → 文档口径不完整，需人工确认**。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_e6acf94cf279",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "功能需求描述",
+          "snippet": "需求具体描述：...5.6白名单参与控制 功能描述：支持业务导入客户名单，仅名单内客户可参与活动。 配置说明：白名单控制开关，默认关闭。文件批量导入客户名单含资金账号或手机号。与客群规则关系：同时满足 / 满足其一，与客群号段控制共同生效时的组合逻辑。 交互与状态：客户进入活动时按配置逻辑与客群规则组合判断。不满足时展示：「本活动仅限特邀客户参与」。...",
+          "score": 0.032787
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_9c7cee75e7f1",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "适用：资产类达标活动（T-1 资产达标、活动期净入金达标）、权限与账户类活动（权限开通、账户开通、升级有效户），以及以上形态任意组合的活动。 不适用：以抽奖、转盘、游戏化玩法、多任务连环解锁、团队 PK 等为核心玩法的活动；此类活动形态差异较大，需单独评估是否纳入模板扩展。",
+          "score": 0.031746
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_7ef925021066",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 用户对象及场景说明",
+          "snippet": "用户对象：国元特定客群，支持白名单控制、账号号段控制。 场景说明：在国元点金APP活动专区或针对客群推送渠道参与活动。",
+          "score": 0.031281
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_558018ca27ab",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "...- 除了原活动页面的功能外，主要新增功能有： - 1、资产判断条件：支持二选一配置 - 01 判断客户资产（T-1），数仓接口，已实现； - 02 新增判断客户某一时间段净入金达到多少，需数仓提供接口。 - 权限开通：支持二选一配置 - 01 只判断对应权限开通状态，不限制何时开通，已实现； - 02 新增判断对应权限是在活动期间新开，需数仓提供接口。...",
+          "score": 0.031054
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_478c6468e695",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "",
+          "snippet": "...功能思维导图 4 3. 需求原型存储地址 5 四、功能需求概述 5 1. 功能简述及功能目的 5 2. 用户对象及场景说明 5 3. 功能适用平台 5 4. 数据支持/数据来源 5 5. 业务规则 5 五、功能需求描述 6 1. 主模块A 6 1.1 功能点1名称（如登录功能） 6 1.2 功能点2名称 6 2. 主模块B 7 2.1 功能点B1 7 2.2功能点B2 7 六、宣传需求...",
+          "score": 0.03101
+        }
+      ],
+      "citation_chunks": [
+        14,
+        13,
+        10,
+        9,
+        1
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 12.54
+    },
+    {
+      "case_id": "Q9",
+      "category": "视频奖励",
+      "question": "视频观看奖励默认是否开启？奖励类型是什么？重复观看是否重复发放？",
+      "expected_chunks": [
+        14
+      ],
+      "expected_answer_key": "默认关闭；奖励固定为元宝；默认仅首次观看发放，重复观看不再发放",
+      "top5": [
+        {
+          "chunk_id": "chk_e6acf94cf279",
+          "chunk_index": 14,
+          "heading_path": "功能需求描述",
+          "score": 0.032787,
+          "vector_score": 0.706031,
+          "bm25_score": 43.769046
+        },
+        {
+          "chunk_id": "chk_558018ca27ab",
+          "chunk_index": 9,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.032002,
+          "vector_score": 0.647711,
+          "bm25_score": 13.563656
+        },
+        {
+          "chunk_id": "chk_9c7cee75e7f1",
+          "chunk_index": 13,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.031754,
+          "vector_score": 0.685541,
+          "bm25_score": 11.793853
+        },
+        {
+          "chunk_id": "chk_fd7f99f3d692",
+          "chunk_index": 8,
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "score": 0.030798,
+          "vector_score": 0.485503,
+          "bm25_score": 13.005068
+        },
+        {
+          "chunk_id": "chk_478c6468e695",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.030777,
+          "vector_score": 0.572212,
+          "bm25_score": 10.111279
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "qa_status": "done",
+      "answer_md": "根据知识库检索结果：\n\n- **视频观看奖励默认是否开启？**  \n  默认关闭。[#1] 明确说明：“观看奖励开关，默认关闭，开启后按配置发放奖励。”\n\n- **奖励类型是什么？**  \n  奖励类型固定为**元宝**。[#1] 原文：“奖励类型固定为元宝。”\n\n- **重复观看是否重复发放？**  \n  否，**不重复发放**。[#1] 明确说明：“默认每人仅首次观看发放，重复观看不重复发放。”\n\n✅ 结论汇总：  \n视频观看奖励**默认关闭**，奖励类型**固定为元宝**，且**仅首次观看发放，重复观看不发放**。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_e6acf94cf279",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "功能需求描述",
+          "snippet": "需求具体描述：....8视频模块 功能描述：支持配置视频封面、视频链接，并支持配置点击观看即发放元宝（首次）或不发放。 配置说明：观看奖励开关，默认关闭，开启后按配置发放奖励。奖励类型固定为元宝。每人奖励数量以配置为准。默认每人仅首次观看发放，重复观看不重复发放。 交互与状态：点击封面跳转至配置的视频链接；满足发放条件时，发放完成后以轻提示告知客户「奖励已发放，可在我的奖励查看」。...",
+          "score": 0.032787
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_558018ca27ab",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "- 基于浦分“资产达标·点金有礼”的活动页，浦分期望做成活动模板，新增补充部分功能，且可以根据不同业务场景可以配置不同活动内容，一次开发、多次复用。 本活动模板主要针对资产达标类、权限开通类业务场景拓展。 - 除了原活动页面的功能外，主要新增功能有： - 1、资产判断条件：支持二选一配置 - 01 判断客户资产（T-1），数仓接口，已实现； - 02 新增判断客户某一时间段净入金达到多少，需...",
+          "score": 0.032002
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_9c7cee75e7f1",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "适用：资产类达标活动（T-1 资产达标、活动期净入金达标）、权限与账户类活动（权限开通、账户开通、升级有效户），以及以上形态任意组合的活动。 不适用：以抽奖、转盘、游戏化玩法、多任务连环解锁、团队 PK 等为核心玩法的活动；此类活动形态差异较大，需单独评估是否纳入模板扩展。",
+          "score": 0.031754
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_fd7f99f3d692",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "snippet": "SVN地址：https://gyzqsde.gyzq.com.cn:8443/svn/gyzq/trunk/gyzq_cmmi管理/CMMI-wxyx/trunk/03_工作库/01_需求分析/2026/14_资产权限活动模板V1.1.0/03_原型图",
+          "score": 0.030798
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_478c6468e695",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "",
+          "snippet": "资产权限活动模板V1.1.0需求说明书 | 版本记录 | | | | 编写部门：金融科技部 | | | --- | --- | --- | --- | --- | --- | | 时间 | 版本号 | 状态 | 简要描述 | | 负责人 | | 2026.10.21 | V1.0 | N | 新增需求 | | 王栋珊 | 注：状态可以为N-新建、A-增加、M-更改、D-删除 目录 一、需求基...",
+          "score": 0.030777
+        }
+      ],
+      "citation_chunks": [
+        14,
+        9,
+        13,
+        8,
+        1
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 9.92
+    },
+    {
+      "case_id": "Q10",
+      "category": "答题模块",
+      "question": "答题模块的元宝奖励由谁配置？答题模板还需要补充什么能力？",
+      "expected_chunks": [
+        14
+      ],
+      "expected_answer_key": "由答题模板侧配置，本模块不重复配置；答题模板需新增校验客户是否符合参与条件",
+      "top5": [
+        {
+          "chunk_id": "chk_e6acf94cf279",
+          "chunk_index": 14,
+          "heading_path": "功能需求描述",
+          "score": 0.032787,
+          "vector_score": 0.676133,
+          "bm25_score": 39.096906
+        },
+        {
+          "chunk_id": "chk_558018ca27ab",
+          "chunk_index": 9,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.032002,
+          "vector_score": 0.619694,
+          "bm25_score": 18.612448
+        },
+        {
+          "chunk_id": "chk_9c7cee75e7f1",
+          "chunk_index": 13,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.031281,
+          "vector_score": 0.645082,
+          "bm25_score": 10.43625
+        },
+        {
+          "chunk_id": "chk_478c6468e695",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.03125,
+          "vector_score": 0.568626,
+          "bm25_score": 14.586203
+        },
+        {
+          "chunk_id": "chk_fd7f99f3d692",
+          "chunk_index": 8,
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "score": 0.031025,
+          "vector_score": 0.502574,
+          "bm25_score": 14.905032
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "qa_status": "done",
+      "answer_md": "根据知识库内容：\n\n- **答题模块的元宝奖励由谁配置？**  \n  答题模块本身**不配置奖励**，元宝奖励由**答题模板侧配置**，本模块仅提供跳转入口，避免两处口径冲突 [#1]。\n\n- **答题模板还需补充什么能力？**  \n  需同步迭代优化，**增加一项控制：校验客户是否符合参与条件** [#1]。\n\n以上结论均明确出自同一来源 [#1]，口径一致，无冲突。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_e6acf94cf279",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "功能需求描述",
+          "snippet": "需求具体描述：...元宝积分奖励页面补充设计（图5）。 5.9答题模块 功能描述：支持配置答题入口，点击跳转至已有答题页面，答题完成后按答题模板的规则发放元宝。 配置说明：元宝奖励由答题模板侧配置，本模块不重复配置奖励，避免两处口径冲突。 交互与状态：点击 banner 跳转进入答题页。 边界规则：重复进入答题页不重复发放奖励。答题模板自身控制答题与奖励发放规则。 补充需求：答题模板需同...",
+          "score": 0.032787
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_558018ca27ab",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "...模板，新增补充部分功能，且可以根据不同业务场景可以配置不同活动内容，一次开发、多次复用。 本活动模板主要针对资产达标类、权限开通类业务场景拓展。 - 除了原活动页面的功能外，主要新增功能有： - 1、资产判断条件：支持二选一配置 - 01 判断客户资产（T-1），数仓接口，已实现； - 02 新增判断客户某一时间段净入金达到多少，需数仓提供接口。 - 权限开通：支持二选一配置 - 01...",
+          "score": 0.032002
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_9c7cee75e7f1",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "适用：资产类达标活动（T-1 资产达标、活动期净入金达标）、权限与账户类活动（权限开通、账户开通、升级有效户），以及以上形态任意组合的活动。 不适用：以抽奖、转盘、游戏化玩法、多任务连环解锁、团队 PK 等为核心玩法的活动；此类活动形态差异较大，需单独评估是否纳入模板扩展。",
+          "score": 0.031281
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_478c6468e695",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "",
+          "snippet": "...3. 功能适用平台 5 4. 数据支持/数据来源 5 5. 业务规则 5 五、功能需求描述 6 1. 主模块A 6 1.1 功能点1名称（如登录功能） 6 1.2 功能点2名称 6 2. 主模块B 7 2.1 功能点B1 7 2.2功能点B2 7 六、宣传需求（根据项目可裁剪） 8 1. 宣传渠道1（如首页banner区域） 8 1.1 宣传入口 8 1.2宣传时间 8 1.3宣传要...",
+          "score": 0.03125
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_fd7f99f3d692",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "snippet": "SVN地址：https://gyzqsde.gyzq.com.cn:8443/svn/gyzq/trunk/gyzq_cmmi管理/CMMI-wxyx/trunk/03_工作库/01_需求分析/2026/14_资产权限活动模板V1.1.0/03_原型图",
+          "score": 0.031025
+        }
+      ],
+      "citation_chunks": [
+        14,
+        9,
+        13,
+        1,
+        8
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 7.78
+    },
+    {
+      "case_id": "Q11",
+      "category": "资产达标",
+      "question": "资产达标支持哪两种条件？阈值比较规则是否包含等于？",
+      "expected_chunks": [
+        14
+      ],
+      "expected_answer_key": "T-1资产或活动期净入金；金额≥阈值，临界值算达标",
+      "top5": [
+        {
+          "chunk_id": "chk_9c7cee75e7f1",
+          "chunk_index": 13,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.032266,
+          "vector_score": 0.791707,
+          "bm25_score": 18.616797
+        },
+        {
+          "chunk_id": "chk_e6acf94cf279",
+          "chunk_index": 14,
+          "heading_path": "功能需求描述",
+          "score": 0.032266,
+          "vector_score": 0.655059,
+          "bm25_score": 24.399285
+        },
+        {
+          "chunk_id": "chk_558018ca27ab",
+          "chunk_index": 9,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.032258,
+          "vector_score": 0.731853,
+          "bm25_score": 20.389911
+        },
+        {
+          "chunk_id": "chk_478c6468e695",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.03101,
+          "vector_score": 0.641306,
+          "bm25_score": 13.92388
+        },
+        {
+          "chunk_id": "chk_fd7f99f3d692",
+          "chunk_index": 8,
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "score": 0.030777,
+          "vector_score": 0.606052,
+          "bm25_score": 14.905032
+        }
+      ],
+      "hit_at_1": false,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "qa_status": "done",
+      "answer_md": "资产达标支持以下两种条件（二选一）：\n\n1. **T-1 资产达标**：校验客户截止 T-1 日账户资产是否达到指定金额；  \n2. **活动期净入金达标**：校验客户在活动期间某一段时间内净入金是否达到指定金额 [#2]。\n\n**阈值比较规则包含等于**：明确为「大于等于」（即 ≥），原文指出：“达标阈值：数值（元）……比较规则为大于等于”“临界值处理：资产或净入金金额等于阈值时判定为达标” [#2]。\n\n✅ 结论：支持两种条件，且阈值比较规则**包含等于**（≥）。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_9c7cee75e7f1",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "适用：资产类达标活动（T-1 资产达标、活动期净入金达标）、权限与账户类活动（权限开通、账户开通、升级有效户），以及以上形态任意组合的活动。 不适用：以抽奖、转盘、游戏化玩法、多任务连环解锁、团队 PK 等为核心玩法的活动；此类活动形态差异较大，需单独评估是否纳入模板扩展。",
+          "score": 0.032266
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_e6acf94cf279",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "功能需求描述",
+          "snippet": "需求具体描述：...达标条件：支持两种条件二选一。一是校验客户截止 T-1 日账户资产达到指定金额；二是校验客户在活动期间某一段时间内净入金达到指定金额。两种条件均对接数仓接口校验。 配置说明： 达标任务开关：默认关闭，关闭时不展示资产达标任务。 校验方式：T-1 资产 / 活动期净入金，两种方式二选一，不支持同时生效。 达标阈值：数值（元），例如 10000，比较规则为大于等于。...",
+          "score": 0.032266
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_558018ca27ab",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "- 基于浦分“资产达标·点金有礼”的活动页，浦分期望做成活动模板，新增补充部分功能，且可以根据不同业务场景可以配置不同活动内容，一次开发、多次复用。 本活动模板主要针对资产达标类、权限开通类业务场景拓展。 - 除了原活动页面的功能外，主要新增功能有： - 1、资产判断条件：支持二选一配置 - 01 判断客户资产（T-1），数仓接口，已实现；...",
+          "score": 0.032258
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_478c6468e695",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "",
+          "snippet": "...功能思维导图 4 3. 需求原型存储地址 5 四、功能需求概述 5 1. 功能简述及功能目的 5 2. 用户对象及场景说明 5 3. 功能适用平台 5 4. 数据支持/数据来源 5 5. 业务规则 5 五、功能需求描述 6 1. 主模块A 6 1.1 功能点1名称（如登录功能） 6 1.2 功能点2名称 6 2. 主模块B 7 2.1 功能点B1 7 2.2功能点B2 7 六、宣传需求...",
+          "score": 0.03101
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_fd7f99f3d692",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "snippet": "SVN地址：https://gyzqsde.gyzq.com.cn:8443/svn/gyzq/trunk/gyzq_cmmi管理/CMMI-wxyx/trunk/03_工作库/01_需求分析/2026/14_资产权限活动模板V1.1.0/03_原型图",
+          "score": 0.030777
+        }
+      ],
+      "citation_chunks": [
+        13,
+        14,
+        9,
+        1,
+        8
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 9.2
+    },
+    {
+      "case_id": "Q12",
+      "category": "资产校验",
+      "question": "资产达标校验时机有哪些？净入金的统计区间如何定义？",
+      "expected_chunks": [
+        14
+      ],
+      "expected_answer_key": "进入活动即校验或每日定点批量校验；净入金从配置起始时间统计到当前日期",
+      "top5": [
+        {
+          "chunk_id": "chk_9c7cee75e7f1",
+          "chunk_index": 13,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.032522,
+          "vector_score": 0.775265,
+          "bm25_score": 21.097084
+        },
+        {
+          "chunk_id": "chk_e6acf94cf279",
+          "chunk_index": 14,
+          "heading_path": "功能需求描述",
+          "score": 0.032266,
+          "vector_score": 0.707983,
+          "bm25_score": 23.755674
+        },
+        {
+          "chunk_id": "chk_558018ca27ab",
+          "chunk_index": 9,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.032002,
+          "vector_score": 0.74402,
+          "bm25_score": 20.007996
+        },
+        {
+          "chunk_id": "chk_478c6468e695",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.030777,
+          "vector_score": 0.642237,
+          "bm25_score": 11.294466
+        },
+        {
+          "chunk_id": "chk_fd7f99f3d692",
+          "chunk_index": 8,
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "score": 0.030777,
+          "vector_score": 0.585776,
+          "bm25_score": 14.905032
+        }
+      ],
+      "hit_at_1": false,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "qa_status": "done",
+      "answer_md": "根据知识库文档 V1.1.0 明确说明：\n\n- **资产达标校验时机**：枚举两种，支持配置为  \n  ✅ 进入活动即校验  \n  ✅ 每日定点批量校验  \n  （见 [#2] 功能需求描述中“校验时机”条目）\n\n- **净入金统计区间定义**：  \n  数仓支持以「起始时间到当前日期」为统计区间进行查询校验。  \n  即：统计区间为 **[配置的起始时间, 校验当日（T日）]**，含首尾，动态截至校验发生时刻的当前日期 [#2]。\n\n注：该定义与“活动期净入金”业务语义一致（见 [#1]、[#3] 中“活动期净入金达标”表述），且未限定必须为闭区间或需排除当日，故以数仓接口实际支持的「起始时间至当前日期」为准。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_9c7cee75e7f1",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "适用：资产类达标活动（T-1 资产达标、活动期净入金达标）、权限与账户类活动（权限开通、账户开通、升级有效户），以及以上形态任意组合的活动。 不适用：以抽奖、转盘、游戏化玩法、多任务连环解锁、团队 PK 等为核心玩法的活动；此类活动形态差异较大，需单独评估是否纳入模板扩展。",
+          "score": 0.032522
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_e6acf94cf279",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "功能需求描述",
+          "snippet": "需求具体描述：...明： 达标任务开关：默认关闭，关闭时不展示资产达标任务。 校验方式：T-1 资产 / 活动期净入金，两种方式二选一，不支持同时生效。 达标阈值：数值（元），例如 10000，比较规则为大于等于。 校验时机：枚举：进入活动即校验 / 每日定点批量校验。 净入金统计区间：数仓支持输入起始时间到当前日期为统计区间进行查询校验。...",
+          "score": 0.032266
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_558018ca27ab",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "- 基于浦分“资产达标·点金有礼”的活动页，浦分期望做成活动模板，新增补充部分功能，且可以根据不同业务场景可以配置不同活动内容，一次开发、多次复用。 本活动模板主要针对资产达标类、权限开通类业务场景拓展。 - 除了原活动页面的功能外，主要新增功能有： - 1、资产判断条件：支持二选一配置 - 01 判断客户资产（T-1），数仓接口，已实现； - 02 新增判断客户某一时间段净入金达到多...",
+          "score": 0.032002
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_478c6468e695",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "",
+          "snippet": "资产权限活动模板V1.1.0需求说明书 | 版本记录 | | | | 编写部门：金融科技部 | | | --- | --- | --- | --- | --- | --- | | 时间 | 版本号 | 状态 | 简要描述 | | 负责人 | | 2026.10.21 | V1.0 | N | 新增需求 | | 王栋珊 | 注：状态可以为N-新建、A-增加、M-更改、D-删除 目录 一、...",
+          "score": 0.030777
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_fd7f99f3d692",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "snippet": "SVN地址：https://gyzqsde.gyzq.com.cn:8443/svn/gyzq/trunk/gyzq_cmmi管理/CMMI-wxyx/trunk/03_工作库/01_需求分析/2026/14_资产权限活动模板V1.1.0/03_原型图",
+          "score": 0.030777
+        }
+      ],
+      "citation_chunks": [
+        13,
+        14,
+        9,
+        1,
+        8
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 10.1
+    },
+    {
+      "case_id": "Q13",
+      "category": "资产状态",
+      "question": "资产达标任务的按钮从达标、领取到已领取分别是什么状态？",
+      "expected_chunks": [
+        14
+      ],
+      "expected_answer_key": "前端按钮固定“免费用30天”；后端状态已达标/未达标；领取成功后为已领取；未达标点击提示原因",
+      "top5": [
+        {
+          "chunk_id": "chk_e6acf94cf279",
+          "chunk_index": 14,
+          "heading_path": "功能需求描述",
+          "score": 0.032787,
+          "vector_score": 0.710029,
+          "bm25_score": 41.128466
+        },
+        {
+          "chunk_id": "chk_9c7cee75e7f1",
+          "chunk_index": 13,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.032002,
+          "vector_score": 0.695545,
+          "bm25_score": 22.18211
+        },
+        {
+          "chunk_id": "chk_558018ca27ab",
+          "chunk_index": 9,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.032002,
+          "vector_score": 0.659972,
+          "bm25_score": 25.503397
+        },
+        {
+          "chunk_id": "chk_478c6468e695",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.03101,
+          "vector_score": 0.629227,
+          "bm25_score": 13.637308
+        },
+        {
+          "chunk_id": "chk_fd7f99f3d692",
+          "chunk_index": 8,
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "score": 0.030777,
+          "vector_score": 0.591856,
+          "bm25_score": 14.905032
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "qa_status": "done",
+      "answer_md": "根据知识库文档，资产达标任务的按钮状态流转逻辑如下：\n\n- **达标**：当客户资产（T-1）或活动期净入金**等于或高于配置阈值**时，判定为达标，按钮显示为「领取达标奖励」且可点击（即“达标”态）[#1]（临界值处理明确：“资产或净入金金额等于阈值时判定为达标”）。\n\n- **领取中/领取成功**：用户点击「领取达标奖励」按钮后，系统完成奖励发放（积分/元宝），**立即更新按钮状态**；该操作为幂等，重复点击不重复发奖 [#1]。\n\n- **已领取**：领取成功后，按钮状态同步变更为「已领取」，不可再点击；该状态以“客户 + 任务”为唯一维度控制，确保不重复发放 [#1]（“重复领取：以客户与任务为维度，重复点击或重复进入页面不再发放，按钮状态同步为已领取”）。\n\n✅ 结论：  \n按钮三态为：  \n① **达标 → 「领取达标奖励」（可点击）**  \n② **领取动作触发 → 奖励发放并校验成功**  \n③ **已领取 → 「已领取」（置灰/禁用，不可点击）**\n\n注：状态变更实时同步，无延迟；数据依据T-1资产，但状态一旦达成并领取，不因后续资产下降回退 [#1]。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_e6acf94cf279",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "功能需求描述",
+          "snippet": "需求具体描述：...3.6资产类任务由系统按配置的校验时机与频率发起达标校验，不达标点击按钮弹出提示，达标后任务按钮变为可领取状态。达标与不达标，均可跳转工具类产品详情页面查看。 3.7权限与账户类任务由客户点击按钮跳转业务办理页面，办理完成后系统查询任务状态并发放奖励。 3.8客户点击领取卡券，弹窗提示后可跳转「我的奖励」查看。完成任务领取积分、元宝的，可跳转至「积...",
+          "score": 0.032787
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_9c7cee75e7f1",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "适用：资产类达标活动（T-1 资产达标、活动期净入金达标）、权限与账户类活动（权限开通、账户开通、升级有效户），以及以上形态任意组合的活动。 不适用：以抽奖、转盘、游戏化玩法、多任务连环解锁、团队 PK 等为核心玩法的活动；此类活动形态差异较大，需单独评估是否纳入模板扩展。",
+          "score": 0.032002
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_558018ca27ab",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "...本活动模板主要针对资产达标类、权限开通类业务场景拓展。 - 除了原活动页面的功能外，主要新增功能有： - 1、资产判断条件：支持二选一配置 - 01 判断客户资产（T-1），数仓接口，已实现； - 02 新增判断客户某一时间段净入金达到多少，需数仓提供接口。 - 权限开通：支持二选一配置 - 01 只判断对应权限开通状态，不限制何时开通，已实现；...",
+          "score": 0.032002
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_478c6468e695",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "",
+          "snippet": "资产权限活动模板V1.1.0需求说明书 | 版本记录 | | | | 编写部门：金融科技部 | | | --- | --- | --- | --- | --- | --- | | 时间 | 版本号 | 状态 | 简要描述 | | 负责人 | | 2026.10.21 | V1.0 | N | 新增需求 | | 王栋珊 | 注：状态可以为N-新建、A-增加、M-更改、D-删除 目录 一、...",
+          "score": 0.03101
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_fd7f99f3d692",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "snippet": "SVN地址：https://gyzqsde.gyzq.com.cn:8443/svn/gyzq/trunk/gyzq_cmmi管理/CMMI-wxyx/trunk/03_工作库/01_需求分析/2026/14_资产权限活动模板V1.1.0/03_原型图",
+          "score": 0.030777
+        }
+      ],
+      "citation_chunks": [
+        14,
+        13,
+        9,
+        1,
+        8
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 11.79
+    },
+    {
+      "case_id": "Q14",
+      "category": "权限任务",
+      "question": "权限开通、账户开通、升级有效户三类任务中，哪个不跳转业务办理页？",
+      "expected_chunks": [
+        14
+      ],
+      "expected_answer_key": "升级有效户不跳转；权限开通和账户开通需要跳转办理页",
+      "top5": [
+        {
+          "chunk_id": "chk_e6acf94cf279",
+          "chunk_index": 14,
+          "heading_path": "功能需求描述",
+          "score": 0.032522,
+          "vector_score": 0.718455,
+          "bm25_score": 39.20974
+        },
+        {
+          "chunk_id": "chk_558018ca27ab",
+          "chunk_index": 9,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.032266,
+          "vector_score": 0.725361,
+          "bm25_score": 28.932099
+        },
+        {
+          "chunk_id": "chk_9c7cee75e7f1",
+          "chunk_index": 13,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.032002,
+          "vector_score": 0.682084,
+          "bm25_score": 32.997879
+        },
+        {
+          "chunk_id": "chk_478c6468e695",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.030777,
+          "vector_score": 0.667791,
+          "bm25_score": 11.6566
+        },
+        {
+          "chunk_id": "chk_fd7f99f3d692",
+          "chunk_index": 8,
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "score": 0.030777,
+          "vector_score": 0.591651,
+          "bm25_score": 14.323882
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "qa_status": "done",
+      "answer_md": "升级有效户任务不跳转业务办理页 [#1]。  \n原文明确说明：“升级有效户任务不跳转业务办理页面，由系统对接数仓查询该客户是否为有效户标记并决定按钮状态”，且在“配置说明”中指出：“是否跳转：权限与账户类为是，有效户为否。有效户任务不支持跳转。”",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_e6acf94cf279",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "功能需求描述",
+          "snippet": "需求具体描述：...5.11权限开通、账户开通与升级有效户 功能描述：支持配置权限开通、账户开通、升级有效户等权限账户类任务，任务完成后发放积分或元宝。任务支持配置其中的部分或全部，奖励数量可修改。 任务形态：权限开通与账户开通类任务，客户点击按钮跳转业务办理页面；升级有效户任务不跳转业务办理页面，由系统对接数仓查询该客户是否为有效户标记并决定按钮状态。...",
+          "score": 0.032522
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_558018ca27ab",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "...- 1、资产判断条件：支持二选一配置 - 01 判断客户资产（T-1），数仓接口，已实现； - 02 新增判断客户某一时间段净入金达到多少，需数仓提供接口。 - 权限开通：支持二选一配置 - 01 只判断对应权限开通状态，不限制何时开通，已实现； - 02 新增判断对应权限是在活动期间新开，需数仓提供接口。 - 账户：新增判断客户是否为有效户；数仓接口。 - 其他活动模板需求下面详述。",
+          "score": 0.032266
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_9c7cee75e7f1",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "适用：资产类达标活动（T-1 资产达标、活动期净入金达标）、权限与账户类活动（权限开通、账户开通、升级有效户），以及以上形态任意组合的活动。 不适用：以抽奖、转盘、游戏化玩法、多任务连环解锁、团队 PK 等为核心玩法的活动；此类活动形态差异较大，需单独评估是否纳入模板扩展。",
+          "score": 0.032002
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_478c6468e695",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "",
+          "snippet": "...3 1. 岗位安排 3 2. 项目过程 4 3. 人力成本估算 4 三、需求说明图表 4 1. 业务逻辑流程图 4 2. 功能思维导图 4 3. 需求原型存储地址 5 四、功能需求概述 5 1. 功能简述及功能目的 5 2. 用户对象及场景说明 5 3. 功能适用平台 5 4. 数据支持/数据来源 5 5. 业务规则 5 五、功能需求描述 6 1. 主模块A 6 1.1 功能点1名称（...",
+          "score": 0.030777
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_fd7f99f3d692",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "snippet": "SVN地址：https://gyzqsde.gyzq.com.cn:8443/svn/gyzq/trunk/gyzq_cmmi管理/CMMI-wxyx/trunk/03_工作库/01_需求分析/2026/14_资产权限活动模板V1.1.0/03_原型图",
+          "score": 0.030777
+        }
+      ],
+      "citation_chunks": [
+        14,
+        9,
+        13,
+        1,
+        8
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 7.32
+    },
+    {
+      "case_id": "Q15",
+      "category": "权限状态",
+      "question": "权限与账户类任务完成后如何刷新状态？数仓状态更新时效是T还是T-1？",
+      "expected_chunks": [
+        14
+      ],
+      "expected_answer_key": "返回活动页时重新查询；数仓状态更新为T-1，页面需说明",
+      "top5": [
+        {
+          "chunk_id": "chk_558018ca27ab",
+          "chunk_index": 9,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.032522,
+          "vector_score": 0.632219,
+          "bm25_score": 28.695399
+        },
+        {
+          "chunk_id": "chk_e6acf94cf279",
+          "chunk_index": 14,
+          "heading_path": "功能需求描述",
+          "score": 0.032018,
+          "vector_score": 0.606043,
+          "bm25_score": 36.979311
+        },
+        {
+          "chunk_id": "chk_9c7cee75e7f1",
+          "chunk_index": 13,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.032002,
+          "vector_score": 0.628753,
+          "bm25_score": 25.769107
+        },
+        {
+          "chunk_id": "chk_478c6468e695",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.03101,
+          "vector_score": 0.591475,
+          "bm25_score": 16.446363
+        },
+        {
+          "chunk_id": "chk_06f185c17246",
+          "chunk_index": 2,
+          "heading_path": "一、需求基础信息",
+          "score": 0.030798,
+          "vector_score": 0.611273,
+          "bm25_score": 13.362363
+        }
+      ],
+      "hit_at_1": false,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "qa_status": "done",
+      "answer_md": "根据知识库内容：\n\n1. **权限与账户类任务完成后如何刷新状态？**  \n   任务状态刷新机制明确为：客户在业务办理页面完成开通后返回活动页时，**需重新查询任务状态并刷新按钮；建议在返回活动页时触发一次状态查询** [#2]。  \n   同时强调：“状态同步：客户在业务办理页面完成开通后返回活动页，需重新查询任务状态并刷新按钮” [#2]，且“重复发放：同一客户同一任务只发放一次，重复查询到已完成状态不再重复发放” [#2]。\n\n2. **数仓状态更新时效是T还是T-1？**  \n   文档中仅对**资产类数据**明确说明时效为 **T-1**：“T-1 资产数据每日更新，更新完成前查询结果可能为上一日数据” [#2]。  \n   但对**权限开通、账户开通、有效户等状态类数据的更新时效（T 或 T-1）未作明确定义**。  \n   所有相关描述（如“系统对接数仓查询该客户是否为有效户标记”、“需数仓提供接口”）均未提及该类数据的更新延迟或基准时点 [#1][#2]。\n\n✅ 结论：  \n- 权限/账户类任务状态刷新方式为：**客户返回活动页时主动触发一次状态查询** [#2]；  \n- 数仓中权限/账户/有效户等状态数据的更新时效（T 或 T-1）——**知识库中未找到相关内容**。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_558018ca27ab",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "...- 1、资产判断条件：支持二选一配置 - 01 判断客户资产（T-1），数仓接口，已实现； - 02 新增判断客户某一时间段净入金达到多少，需数仓提供接口。 - 权限开通：支持二选一配置 - 01 只判断对应权限开通状态，不限制何时开通，已实现； - 02 新增判断对应权限是在活动期间新开，需数仓提供接口。 - 账户：新增判断客户是否为有效户；数仓接口。 - 其他活动模板需求下面详述。",
+          "score": 0.032522
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_e6acf94cf279",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "功能需求描述",
+          "snippet": "需求具体描述：...数据时效：T-1 资产数据每日更新，更新完成前查询结果可能为上一日数据，页面需在结果说明中提示数据截止日期。 资产波动：以校验时点数据判定，达标并领取后不因后续资产下降而回退或收回奖励。 重复领取：以客户与任务为维度，重复点击或重复进入页面不再发放，按钮状态同步为已领取。 5.11权限开通、账户开通与升级有效户 功能描述...",
+          "score": 0.032018
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_9c7cee75e7f1",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "适用：资产类达标活动（T-1 资产达标、活动期净入金达标）、权限与账户类活动（权限开通、账户开通、升级有效户），以及以上形态任意组合的活动。 不适用：以抽奖、转盘、游戏化玩法、多任务连环解锁、团队 PK 等为核心玩法的活动；此类活动形态差异较大，需单独评估是否纳入模板扩展。",
+          "score": 0.032002
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_478c6468e695",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "",
+          "snippet": "资产权限活动模板V1.1.0需求说明书 | 版本记录 | | | | 编写部门：金融科技部 | | | --- | --- | --- | --- | --- | --- | | 时间 | 版本号 | 状态 | 简要描述 | | 负责人 | | 2026.10.21 | V1.0 | N | 新增需求 | | 王栋珊 | 注：状态可以为N-新建、A-增加、M-更改、D-删除 目录 一、...",
+          "score": 0.03101
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_06f185c17246",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "一、需求基础信息",
+          "snippet": "| 需求名称 | 资产权限活动模板V1.1.0版本功能需求 | | | | | --- | --- | --- | --- | --- | | 需求来源 | 部门名称 | 数字金融部 | | | | 需求来源 | 联系人 | 王森、吉凌晖 | | | | 需求来源 | 联系电话 | | EMAIL | wangsen@gyzq.com.cn | | 需求对接 | 部门名称 | 金融科技...",
+          "score": 0.030798
+        }
+      ],
+      "citation_chunks": [
+        9,
+        14,
+        13,
+        1,
+        2
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 12.34
+    },
+    {
+      "case_id": "Q16",
+      "category": "发奖异常",
+      "question": "奖励发放失败时按钮状态如何处理？系统如何补发和留痕？",
+      "expected_chunks": [
+        14
+      ],
+      "expected_answer_key": "按钮保持已完成；系统按策略重试并记录失败明细，供业务对账",
+      "top5": [
+        {
+          "chunk_id": "chk_e6acf94cf279",
+          "chunk_index": 14,
+          "heading_path": "功能需求描述",
+          "score": 0.032787,
+          "vector_score": 0.735712,
+          "bm25_score": 32.158814
+        },
+        {
+          "chunk_id": "chk_478c6468e695",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.031754,
+          "vector_score": 0.638461,
+          "bm25_score": 13.847504
+        },
+        {
+          "chunk_id": "chk_558018ca27ab",
+          "chunk_index": 9,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.031498,
+          "vector_score": 0.698396,
+          "bm25_score": 10.968207
+        },
+        {
+          "chunk_id": "chk_9c7cee75e7f1",
+          "chunk_index": 13,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.031054,
+          "vector_score": 0.707026,
+          "bm25_score": 8.283014
+        },
+        {
+          "chunk_id": "chk_fd7f99f3d692",
+          "chunk_index": 8,
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "score": 0.031025,
+          "vector_score": 0.584438,
+          "bm25_score": 13.005068
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "qa_status": "done",
+      "answer_md": "根据知识库文档 [#1] 明确说明：\n\n- **按钮状态处理**：奖励发放失败时，按钮**保持“已完成”状态**；  \n- **系统补发机制**：系统按策略**自动重试**发放；  \n- **留痕要求**：失败明细需**记录并供业务对账**。\n\n原文依据：  \n> “发放失败：奖励发放失败时按钮保持已完成状态，系统按策略重试并记录失败明细，供业务对账。” [#1]  \n\n结论清晰，无口径冲突。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_e6acf94cf279",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "功能需求描述",
+          "snippet": "需求具体描述：...件的动作即时发放奖励。 3.6资产类任务由系统按配置的校验时机与频率发起达标校验，不达标点击按钮弹出提示，达标后任务按钮变为可领取状态。达标与不达标，均可跳转工具类产品详情页面查看。 3.7权限与账户类任务由客户点击按钮跳转业务办理页面，办理完成后系统查询任务状态并发放奖励。 3.8客户点击领取卡券，弹窗提示后可跳转「我的奖励」查看。...",
+          "score": 0.032787
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_478c6468e695",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "",
+          "snippet": "...-- | --- | --- | --- | --- | --- | | 时间 | 版本号 | 状态 | 简要描述 | | 负责人 | | 2026.10.21 | V1.0 | N | 新增需求 | | 王栋珊 | 注：状态可以为N-新建、A-增加、M-更改、D-删除 目录 一、需求基础信息 3 二、项目人员及工期安排 3 1. 岗位安排 3 2. 项目过程 4 3. 人力成本估算...",
+          "score": 0.031754
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_558018ca27ab",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "...- 1、资产判断条件：支持二选一配置 - 01 判断客户资产（T-1），数仓接口，已实现； - 02 新增判断客户某一时间段净入金达到多少，需数仓提供接口。 - 权限开通：支持二选一配置 - 01 只判断对应权限开通状态，不限制何时开通，已实现； - 02 新增判断对应权限是在活动期间新开，需数仓提供接口。 - 账户：新增判断客户是否为有效户；数仓接口。 - 其他活动模板需求下面详述。",
+          "score": 0.031498
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_9c7cee75e7f1",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "适用：资产类达标活动（T-1 资产达标、活动期净入金达标）、权限与账户类活动（权限开通、账户开通、升级有效户），以及以上形态任意组合的活动。 不适用：以抽奖、转盘、游戏化玩法、多任务连环解锁、团队 PK 等为核心玩法的活动；此类活动形态差异较大，需单独评估是否纳入模板扩展。",
+          "score": 0.031054
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_fd7f99f3d692",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "snippet": "SVN地址：https://gyzqsde.gyzq.com.cn:8443/svn/gyzq/trunk/gyzq_cmmi管理/CMMI-wxyx/trunk/03_工作库/01_需求分析/2026/14_资产权限活动模板V1.1.0/03_原型图",
+          "score": 0.031025
+        }
+      ],
+      "citation_chunks": [
+        14,
+        1,
+        9,
+        13,
+        8
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 8.22
+    },
+    {
+      "case_id": "Q17",
+      "category": "热区配置",
+      "question": "其他按钮的热区支持哪些坐标形式？跳转类型有哪些？",
+      "expected_chunks": [
+        14
+      ],
+      "expected_answer_key": "支持x/y/w/h或百分比；H5、小程序、APP原生页、无跳转",
+      "top5": [
+        {
+          "chunk_id": "chk_e6acf94cf279",
+          "chunk_index": 14,
+          "heading_path": "功能需求描述",
+          "score": 0.032787,
+          "vector_score": 0.706544,
+          "bm25_score": 27.077799
+        },
+        {
+          "chunk_id": "chk_558018ca27ab",
+          "chunk_index": 9,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.032258,
+          "vector_score": 0.631079,
+          "bm25_score": 14.980214
+        },
+        {
+          "chunk_id": "chk_9c7cee75e7f1",
+          "chunk_index": 13,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.031025,
+          "vector_score": 0.630156,
+          "bm25_score": 8.68083
+        },
+        {
+          "chunk_id": "chk_fd7f99f3d692",
+          "chunk_index": 8,
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "score": 0.031025,
+          "vector_score": 0.565719,
+          "bm25_score": 13.005068
+        },
+        {
+          "chunk_id": "chk_478c6468e695",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.03101,
+          "vector_score": 0.611806,
+          "bm25_score": 11.10582
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "qa_status": "done",
+      "answer_md": "根据知识库检索结果，关于“其他按钮的热区坐标形式”与“跳转类型”的明确描述仅出现在 [#1] 的 **4.7 其他跳转与热区** 条款中：\n\n> 4.7 其他跳转与热区：自定义按钮列表、**热区坐标、跳转类型与地址**。\n\n但该条款**未进一步说明热区支持的具体坐标形式（如：像素坐标 x/y、百分比、SVG path、区域矩形/圆形定义等）**，也**未枚举跳转类型的可选项（如：H5页面、小程序、APP原生页、外部URL、内部路由等）**。\n\n知识库其余片段（[#2]–[#5]）均未涉及热区坐标形式或跳转类型的细化说明。\n\n✅ 结论：  \n**知识库中未找到相关内容** —— 当前 PRD 文档 V1.1.0 仅提及支持“热区坐标”和“跳转类型”配置，但未定义其具体取值范围、格式规范或枚举值。\n\n建议：需向产品或设计侧确认热区坐标标准（如是否为 `x,y,width,height` 像素矩形）、跳转类型清单（如 `webview` / `miniprogram` / `app_page` / `external_url` 等），并补充至 PRD 细则或原型说明中。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_e6acf94cf279",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "功能需求描述",
+          "snippet": "需求具体描述：...类型、素材、排序与跳转。 4.5任务与奖励：资产达标任务、权限与账户类任务、奖励类型与数量、按钮文案与状态。 4.6分享与文案：活动分享开关与文案描述。 4.7其他跳转与热区：自定义按钮列表、热区坐标、跳转类型与地址。 功能详细需求： 5.1活动首页配置 功能描述：活动首页以长图承载主要内容与视觉主题，不同活动可通过更换素材适配不同主题；同时支持背景图与其他适配主题色图片...",
+          "score": 0.032787
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_558018ca27ab",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "...- 1、资产判断条件：支持二选一配置 - 01 判断客户资产（T-1），数仓接口，已实现； - 02 新增判断客户某一时间段净入金达到多少，需数仓提供接口。 - 权限开通：支持二选一配置 - 01 只判断对应权限开通状态，不限制何时开通，已实现； - 02 新增判断对应权限是在活动期间新开，需数仓提供接口。 - 账户：新增判断客户是否为有效户；数仓接口。 - 其他活动模板需求下面详述。",
+          "score": 0.032258
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_9c7cee75e7f1",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "适用：资产类达标活动（T-1 资产达标、活动期净入金达标）、权限与账户类活动（权限开通、账户开通、升级有效户），以及以上形态任意组合的活动。 不适用：以抽奖、转盘、游戏化玩法、多任务连环解锁、团队 PK 等为核心玩法的活动；此类活动形态差异较大，需单独评估是否纳入模板扩展。",
+          "score": 0.031025
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_fd7f99f3d692",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "snippet": "SVN地址：https://gyzqsde.gyzq.com.cn:8443/svn/gyzq/trunk/gyzq_cmmi管理/CMMI-wxyx/trunk/03_工作库/01_需求分析/2026/14_资产权限活动模板V1.1.0/03_原型图",
+          "score": 0.031025
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_478c6468e695",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "",
+          "snippet": ".... 业务逻辑流程图 4 2. 功能思维导图 4 3. 需求原型存储地址 5 四、功能需求概述 5 1. 功能简述及功能目的 5 2. 用户对象及场景说明 5 3. 功能适用平台 5 4. 数据支持/数据来源 5 5. 业务规则 5 五、功能需求描述 6 1. 主模块A 6 1.1 功能点1名称（如登录功能） 6 1.2 功能点2名称 6 2. 主模块B 7 2.1 功能点B1 7 2....",
+          "score": 0.03101
+        }
+      ],
+      "citation_chunks": [
+        14,
+        9,
+        13,
+        8,
+        1
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 12.07
+    },
+    {
+      "case_id": "Q18",
+      "category": "分享",
+      "question": "分享标题和描述建议控制在多少字？默认分享图标是什么？",
+      "expected_chunks": [
+        14
+      ],
+      "expected_answer_key": "建议不超过20字；默认国元证券图标；分享落地页为活动页，点击后需打开国元点金APP",
+      "top5": [
+        {
+          "chunk_id": "chk_e6acf94cf279",
+          "chunk_index": 14,
+          "heading_path": "功能需求描述",
+          "score": 0.032522,
+          "vector_score": 0.682913,
+          "bm25_score": 25.034635
+        },
+        {
+          "chunk_id": "chk_478c6468e695",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.032018,
+          "vector_score": 0.692722,
+          "bm25_score": 10.229651
+        },
+        {
+          "chunk_id": "chk_558018ca27ab",
+          "chunk_index": 9,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.031514,
+          "vector_score": 0.638191,
+          "bm25_score": 15.587768
+        },
+        {
+          "chunk_id": "chk_06f185c17246",
+          "chunk_index": 2,
+          "heading_path": "一、需求基础信息",
+          "score": 0.031258,
+          "vector_score": 0.650575,
+          "bm25_score": 10.141864
+        },
+        {
+          "chunk_id": "chk_fd7f99f3d692",
+          "chunk_index": 8,
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "score": 0.031025,
+          "vector_score": 0.601452,
+          "bm25_score": 13.005068
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "qa_status": "done",
+      "answer_md": "根据知识库文档 V1.1.0 明确说明：\n\n- 分享标题：**建议不超过 20 字**  \n- 分享描述：**建议不超过 20 字**  \n- 分享图标：**默认为国元证券图标**  \n\n以上内容均出自 [#1] 功能需求描述章节。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_e6acf94cf279",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "功能需求描述",
+          "snippet": "需求具体描述：...5.14活动分享 功能描述：支持配置活动页可分享、可不分享。活动分享标题、描述支持配置。 配置说明： 分享开关：关闭时前台不展示分享入口。 分享标题：建议不超过 20 字。 分享描述：建议不超过 20 字。 分享图标：默认为国元证券图标。 交互与状态：点击首页右上方分享图标，唤起分享面板，按配置渠道分享；分享落地页为活动页，客户通过分享链接进入后，点击交互，需跳转打开国元...",
+          "score": 0.032522
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_478c6468e695",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "",
+          "snippet": "....0需求说明书 | 版本记录 | | | | 编写部门：金融科技部 | | | --- | --- | --- | --- | --- | --- | | 时间 | 版本号 | 状态 | 简要描述 | | 负责人 | | 2026.10.21 | V1.0 | N | 新增需求 | | 王栋珊 | 注：状态可以为N-新建、A-增加、M-更改、D-删除 目录 一、需求基础信息 3 二、项...",
+          "score": 0.032018
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_558018ca27ab",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "- 基于浦分“资产达标·点金有礼”的活动页，浦分期望做成活动模板，新增补充部分功能，且可以根据不同业务场景可以配置不同活动内容，一次开发、多次复用。 本活动模板主要针对资产达标类、权限开通类业务场景拓展。 - 除了原活动页面的功能外，主要新增功能有： - 1、资产判断条件：支持二选一配置 - 01 判断客户资产（T-1），数仓接口，已实现； - 02 新增判断客户某一时间段净入金达到多少，需...",
+          "score": 0.031514
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_06f185c17246",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "一、需求基础信息",
+          "snippet": "| 需求名称 | 资产权限活动模板V1.1.0版本功能需求 | | | | | --- | --- | --- | --- | --- | | 需求来源 | 部门名称 | 数字金融部 | | | | 需求来源 | 联系人 | 王森、吉凌晖 | | | | 需求来源 | 联系电话 | | EMAIL | wangsen@gyzq.com.cn | | 需求对接 | 部门名称 | 金融科技部 |...",
+          "score": 0.031258
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_fd7f99f3d692",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "snippet": "SVN地址：https://gyzqsde.gyzq.com.cn:8443/svn/gyzq/trunk/gyzq_cmmi管理/CMMI-wxyx/trunk/03_工作库/01_需求分析/2026/14_资产权限活动模板V1.1.0/03_原型图",
+          "score": 0.031025
+        }
+      ],
+      "citation_chunks": [
+        14,
+        1,
+        9,
+        2,
+        8
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 6.9
+    },
+    {
+      "case_id": "Q19",
+      "category": "我的奖励",
+      "question": "“我的奖励”列表展示哪些字段？没有奖励时显示什么？",
+      "expected_chunks": [
+        14
+      ],
+      "expected_answer_key": "奖励名称、领取日期、跳转按钮；空数据显示“暂无数据”",
+      "top5": [
+        {
+          "chunk_id": "chk_e6acf94cf279",
+          "chunk_index": 14,
+          "heading_path": "功能需求描述",
+          "score": 0.032787,
+          "vector_score": 0.725648,
+          "bm25_score": 31.184565
+        },
+        {
+          "chunk_id": "chk_9c7cee75e7f1",
+          "chunk_index": 13,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.031281,
+          "vector_score": 0.679998,
+          "bm25_score": 8.68083
+        },
+        {
+          "chunk_id": "chk_fd7f99f3d692",
+          "chunk_index": 8,
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "score": 0.031281,
+          "vector_score": 0.563733,
+          "bm25_score": 13.005068
+        },
+        {
+          "chunk_id": "chk_558018ca27ab",
+          "chunk_index": 9,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.031258,
+          "vector_score": 0.661934,
+          "bm25_score": 9.321704
+        },
+        {
+          "chunk_id": "chk_06f185c17246",
+          "chunk_index": 2,
+          "heading_path": "一、需求基础信息",
+          "score": 0.031258,
+          "vector_score": 0.598203,
+          "bm25_score": 10.408299
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "qa_status": "done",
+      "answer_md": "知识库中未找到关于「我的奖励」列表具体展示字段，以及无奖励时展示内容的描述。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_e6acf94cf279",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "功能需求描述",
+          "snippet": "需求具体描述：...交互与状态：点击活动规则入口，打开活动规则页面展示规则内容。 5.16我的奖励列表 功能描述：活动发放的卡券类、积分或元宝在我的奖励列表中展示（图5）。 配置说明： 展示字段：奖励名称、领取日期、跳转按钮。 展示范围：卡券、积分、元宝。 跳转按钮：点击「去使用」跳转至国元点金APP-我的卡券列表页面；点击「去兑换」跳转至积分/元宝商城页面。...",
+          "score": 0.032787
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_9c7cee75e7f1",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "适用：资产类达标活动（T-1 资产达标、活动期净入金达标）、权限与账户类活动（权限开通、账户开通、升级有效户），以及以上形态任意组合的活动。 不适用：以抽奖、转盘、游戏化玩法、多任务连环解锁、团队 PK 等为核心玩法的活动；此类活动形态差异较大，需单独评估是否纳入模板扩展。",
+          "score": 0.031281
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_fd7f99f3d692",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "snippet": "SVN地址：https://gyzqsde.gyzq.com.cn:8443/svn/gyzq/trunk/gyzq_cmmi管理/CMMI-wxyx/trunk/03_工作库/01_需求分析/2026/14_资产权限活动模板V1.1.0/03_原型图",
+          "score": 0.031281
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_558018ca27ab",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "- 基于浦分“资产达标·点金有礼”的活动页，浦分期望做成活动模板，新增补充部分功能，且可以根据不同业务场景可以配置不同活动内容，一次开发、多次复用。 本活动模板主要针对资产达标类、权限开通类业务场景拓展。 - 除了原活动页面的功能外，主要新增功能有： - 1、资产判断条件：支持二选一配置 - 01 判断客户资产（T-1），数仓接口，已实现； - 02 新增判断客户某一时间段净入金达到多少，需...",
+          "score": 0.031258
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_06f185c17246",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "一、需求基础信息",
+          "snippet": "| 需求名称 | 资产权限活动模板V1.1.0版本功能需求 | | | | | --- | --- | --- | --- | --- | | 需求来源 | 部门名称 | 数字金融部 | | | | 需求来源 | 联系人 | 王森、吉凌晖 | | | | 需求来源 | 联系电话 | | EMAIL | wangsen@gyzq.com.cn | | 需求对接 | 部门名称 | 金融科技部 |...",
+          "score": 0.031258
+        }
+      ],
+      "citation_chunks": [
+        14,
+        13,
+        8,
+        9,
+        2
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 6.27
+    },
+    {
+      "case_id": "Q20",
+      "category": "准入优先级",
+      "question": "准入校验的优先级顺序是什么？",
+      "expected_chunks": [
+        14
+      ],
+      "expected_answer_key": "登录态→客群号段→白名单→活动时间与活动状态",
+      "top5": [
+        {
+          "chunk_id": "chk_fd7f99f3d692",
+          "chunk_index": 8,
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "score": 0.032002,
+          "vector_score": 0.591334,
+          "bm25_score": 13.005068
+        },
+        {
+          "chunk_id": "chk_e6acf94cf279",
+          "chunk_index": 14,
+          "heading_path": "功能需求描述",
+          "score": 0.031778,
+          "vector_score": 0.590251,
+          "bm25_score": 16.751831
+        },
+        {
+          "chunk_id": "chk_9c7cee75e7f1",
+          "chunk_index": 13,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.031545,
+          "vector_score": 0.628164,
+          "bm25_score": 8.68083
+        },
+        {
+          "chunk_id": "chk_478c6468e695",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.031514,
+          "vector_score": 0.603453,
+          "bm25_score": 10.111279
+        },
+        {
+          "chunk_id": "chk_558018ca27ab",
+          "chunk_index": 9,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.031498,
+          "vector_score": 0.59037,
+          "bm25_score": 11.023658
+        }
+      ],
+      "hit_at_1": false,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "qa_status": "done",
+      "answer_md": "准入校验的优先级顺序如下（按执行先后顺序，前置环节不通过则不进入后续环节）[#2]：\n\n1. **第一级：登录态校验**  \n2. **第二级：客群号段校验**（若开启客群号段控制，取资金账号前五位与配置号段比对）  \n3. **第三级：白名单校验**（若开启白名单控制，按配置的组合逻辑与客群结果合并判断）  \n4. **第四级：活动时间与活动状态校验**（判断是否处于“未开始、进行中、已结束、已下线”状态）  \n\n校验全部通过后，才进入达标校验流程；任一环节不通过，则展示配置的无资格提示文案，并隐藏任务区与奖励区。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_fd7f99f3d692",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "snippet": "SVN地址：https://gyzqsde.gyzq.com.cn:8443/svn/gyzq/trunk/gyzq_cmmi管理/CMMI-wxyx/trunk/03_工作库/01_需求分析/2026/14_资产权限活动模板V1.1.0/03_原型图",
+          "score": 0.032002
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_e6acf94cf279",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "功能需求描述",
+          "snippet": "需求具体描述：...校验通过：展示内容模块与任务区，进入达标校验流程。 校验不通过：展示配置的无资格提示文案，隐藏任务区与奖励区。 6.2 准入判断优先级 准入校验按下述优先级执行，前置环节不通过则不进入后续环节： 第一级：登录态校验。 第二级：客群号段校验。 第三级：白名单校验。 第四级：活动时间与活动状态校验（未开始、进行中、已结束、已下线）。...",
+          "score": 0.031778
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_9c7cee75e7f1",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "适用：资产类达标活动（T-1 资产达标、活动期净入金达标）、权限与账户类活动（权限开通、账户开通、升级有效户），以及以上形态任意组合的活动。 不适用：以抽奖、转盘、游戏化玩法、多任务连环解锁、团队 PK 等为核心玩法的活动；此类活动形态差异较大，需单独评估是否纳入模板扩展。",
+          "score": 0.031545
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_478c6468e695",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "",
+          "snippet": "资产权限活动模板V1.1.0需求说明书 | 版本记录 | | | | 编写部门：金融科技部 | | | --- | --- | --- | --- | --- | --- | | 时间 | 版本号 | 状态 | 简要描述 | | 负责人 | | 2026.10.21 | V1.0 | N | 新增需求 | | 王栋珊 | 注：状态可以为N-新建、A-增加、M-更改、D-删除 目录 一、需求基...",
+          "score": 0.031514
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_558018ca27ab",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "- 基于浦分“资产达标·点金有礼”的活动页，浦分期望做成活动模板，新增补充部分功能，且可以根据不同业务场景可以配置不同活动内容，一次开发、多次复用。 本活动模板主要针对资产达标类、权限开通类业务场景拓展。 - 除了原活动页面的功能外，主要新增功能有： - 1、资产判断条件：支持二选一配置 - 01 判断客户资产（T-1），数仓接口，已实现； - 02 新增判断客户某一时间段净入金达到多少，需...",
+          "score": 0.031498
+        }
+      ],
+      "citation_chunks": [
+        8,
+        14,
+        13,
+        1,
+        9
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 9.62
+    },
+    {
+      "case_id": "Q21",
+      "category": "幂等并发",
+      "question": "奖励发放的幂等维度是什么？如何防止短时间内重复领取？",
+      "expected_chunks": [
+        14
+      ],
+      "expected_answer_key": "以客户身份+任务为唯一键；服务端加锁/唯一键去重；前端加载态禁止重复提交；记录流水并支持对账",
+      "top5": [
+        {
+          "chunk_id": "chk_e6acf94cf279",
+          "chunk_index": 14,
+          "heading_path": "功能需求描述",
+          "score": 0.032522,
+          "vector_score": 0.72523,
+          "bm25_score": 32.33055
+        },
+        {
+          "chunk_id": "chk_9c7cee75e7f1",
+          "chunk_index": 13,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.031778,
+          "vector_score": 0.736798,
+          "bm25_score": 10.43625
+        },
+        {
+          "chunk_id": "chk_558018ca27ab",
+          "chunk_index": 9,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.031746,
+          "vector_score": 0.688277,
+          "bm25_score": 12.238444
+        },
+        {
+          "chunk_id": "chk_fd7f99f3d692",
+          "chunk_index": 8,
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "score": 0.031054,
+          "vector_score": 0.488594,
+          "bm25_score": 13.005068
+        },
+        {
+          "chunk_id": "chk_478c6468e695",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.03101,
+          "vector_score": 0.577196,
+          "bm25_score": 11.536499
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "qa_status": "done",
+      "answer_md": "根据知识库文档，奖励发放的幂等维度及防重复领取机制如下：\n\n**幂等维度**：以「客户与任务」为唯一维度进行去重 [#1]。  \n即：同一客户针对同一任务（如某项权限开通、某档资产达标任务），仅可成功领取一次奖励。\n\n**防重复领取机制**：  \n- 重复点击领取按钮，或重复进入活动页面，系统均不再发放奖励；  \n- 按钮状态实时同步更新为「已领取」，前端禁用交互 [#1]；  \n- 该控制在服务端完成校验，保障业务幂等性。\n\n✅ 结论明确，口径一致，无冲突。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_e6acf94cf279",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "功能需求描述",
+          "snippet": "需求具体描述：...6.5 奖励发放的幂等与并发控制 幂等维度：以客户身份标识与任务标识的组合作为唯一键；同一组合只允许成功发放一次。 并发控制：客户短时间多次点击领取时，服务端加锁或使用唯一键去重，前端点击后按钮进入加载态，禁止重复提交。 发放流水：每次发放记录流水，含客户标识、任务标识、奖励类型、奖励数量、发放时间、发放结果，供对账与客诉查询。...",
+          "score": 0.032522
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_9c7cee75e7f1",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "适用：资产类达标活动（T-1 资产达标、活动期净入金达标）、权限与账户类活动（权限开通、账户开通、升级有效户），以及以上形态任意组合的活动。 不适用：以抽奖、转盘、游戏化玩法、多任务连环解锁、团队 PK 等为核心玩法的活动；此类活动形态差异较大，需单独评估是否纳入模板扩展。",
+          "score": 0.031778
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_558018ca27ab",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "...- 除了原活动页面的功能外，主要新增功能有： - 1、资产判断条件：支持二选一配置 - 01 判断客户资产（T-1），数仓接口，已实现； - 02 新增判断客户某一时间段净入金达到多少，需数仓提供接口。 - 权限开通：支持二选一配置 - 01 只判断对应权限开通状态，不限制何时开通，已实现； - 02 新增判断对应权限是在活动期间新开，需数仓提供接口。...",
+          "score": 0.031746
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_fd7f99f3d692",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "snippet": "SVN地址：https://gyzqsde.gyzq.com.cn:8443/svn/gyzq/trunk/gyzq_cmmi管理/CMMI-wxyx/trunk/03_工作库/01_需求分析/2026/14_资产权限活动模板V1.1.0/03_原型图",
+          "score": 0.031054
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_478c6468e695",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "",
+          "snippet": "时间 | 版本号 | 状态 | 简要描述 | 负责人",
+          "score": 0.03101
+        }
+      ],
+      "citation_chunks": [
+        14,
+        13,
+        9,
+        8,
+        1
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 8.49
+    },
+    {
+      "case_id": "Q22",
+      "category": "性能",
+      "question": "系统的响应时间、TPS、并发访问量、内存占用率、CPU利用率、网络利用率和磁盘利用率目标分别是多少？",
+      "expected_chunks": [
+        18
+      ],
+      "expected_answer_key": "1秒、50 TPS、200并发、内存20%、CPU/网络/磁盘各30%；页面访问记录响应时间1.3秒、数据量3万",
+      "top5": [
+        {
+          "chunk_id": "chk_b974ab5653ae",
+          "chunk_index": 18,
+          "heading_path": "非功能需求描述 › 性能需求",
+          "score": 0.032787,
+          "vector_score": 0.688361,
+          "bm25_score": 96.025853
+        },
+        {
+          "chunk_id": "chk_8e68793dd617",
+          "chunk_index": 19,
+          "heading_path": "非功能需求描述 › 性能需求",
+          "score": 0.031754,
+          "vector_score": 0.665132,
+          "bm25_score": 82.667279
+        },
+        {
+          "chunk_id": "chk_478c6468e695",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.031514,
+          "vector_score": 0.685451,
+          "bm25_score": 12.929882
+        },
+        {
+          "chunk_id": "chk_558018ca27ab",
+          "chunk_index": 9,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.031025,
+          "vector_score": 0.639714,
+          "bm25_score": 15.707765
+        },
+        {
+          "chunk_id": "chk_fd7f99f3d692",
+          "chunk_index": 8,
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "score": 0.03055,
+          "vector_score": 0.62497,
+          "bm25_score": 13.005068
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "qa_status": "done",
+      "answer_md": "根据知识库中《asset-permission-prd-20261124-142138.docx (V1.1.0)》的“非功能需求描述 › 性能需求”章节，系统整体性能目标如下（见 [#1] 表格第一行“系统性能需求”）：\n\n- **响应时间**：≤ 1 秒  \n- **吞吐量（TPS）**：≥ 50 TPS  \n- **并发访问量**：≥ 200 个  \n- **内存占用率**：≤ 20%  \n- **CPU利用率**：≤ 30%  \n- **网络利用率**：≤ 30%  \n- **磁盘利用率**：≤ 30%  \n\n> 注：上述指标为系统级通用目标；针对具体功能“添加页面访问记录”，其响应时间为1.3秒（略高于系统级1秒目标），但该值属功能级细化要求，不改变系统级目标定义 [#1]。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_b974ab5653ae",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "非功能需求描述 › 性能需求",
+          "snippet": "功能名称 | 响应时间（秒） | 吞吐量（TPS） | 并发访问量(个) | 并发访问量级别 | 数据库访问类型 | 数据库表访问频度（次/秒） | 数据库表访问频度级别 | 数据量（条） | 内存占用率 | CPU利用率 | 网络利用率 | 磁盘利用率",
+          "score": 0.032787
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_8e68793dd617",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "非功能需求描述 › 性能需求",
+          "snippet": "...- 访问频度级别：根据访问频度的数量将其分为低、中、高三个等级。 - 数据量：单个表中的记录数量，如果系统中涉及多个表，可以采用综合描述的方式，即给出关键表的数据量，并加上总计。 - 内存占用率：指应用程序在运行过程中占用的内存比例。 - CPU利用率：指CPU被应用程序占用的比例。 - 网络利用率：指网络带宽被使用的程度。 - 磁盘利用率：指磁盘I/O操作的繁忙程度。",
+          "score": 0.031754
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_478c6468e695",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "",
+          "snippet": "...功能点B1 7 2.2功能点B2 7 六、宣传需求（根据项目可裁剪） 8 1. 宣传渠道1（如首页banner区域） 8 1.1 宣传入口 8 1.2宣传时间 8 1.3宣传要求 8 2. 宣传渠道2 8 七、 非功能需求描述 8 1. 对接系统（接口需求） 8 2. 运行环境 8 3. 性能需求 9 4. 隐私需求 10 5. 安全需求 12 6. 可维护性要求 14 签字审批 15",
+          "score": 0.031514
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_558018ca27ab",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "...- 除了原活动页面的功能外，主要新增功能有： - 1、资产判断条件：支持二选一配置 - 01 判断客户资产（T-1），数仓接口，已实现； - 02 新增判断客户某一时间段净入金达到多少，需数仓提供接口。 - 权限开通：支持二选一配置 - 01 只判断对应权限开通状态，不限制何时开通，已实现； - 02 新增判断对应权限是在活动期间新开，需数仓提供接口。...",
+          "score": 0.031025
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_fd7f99f3d692",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "snippet": "SVN地址：https://gyzqsde.gyzq.com.cn:8443/svn/gyzq/trunk/gyzq_cmmi管理/CMMI-wxyx/trunk/03_工作库/01_需求分析/2026/14_资产权限活动模板V1.1.0/03_原型图",
+          "score": 0.03055
+        }
+      ],
+      "citation_chunks": [
+        18,
+        19,
+        1,
+        9,
+        8
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 10.81
+    },
+    {
+      "case_id": "Q23",
+      "category": "运行环境",
+      "question": "安卓7.1.2及以上、iOS 10.0以上、苹果6以上，这些运行环境要求在哪里？",
+      "expected_chunks": [
+        17
+      ],
+      "expected_answer_key": "Android 7.1.2及以上；iOS 10.0以上、苹果6以上",
+      "top5": [
+        {
+          "chunk_id": "chk_73cba74f636f",
+          "chunk_index": 17,
+          "heading_path": "非功能需求描述 › 运行环境",
+          "score": 0.032787,
+          "vector_score": 0.775176,
+          "bm25_score": 46.879194
+        },
+        {
+          "chunk_id": "chk_478c6468e695",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.032258,
+          "vector_score": 0.690711,
+          "bm25_score": 32.400374
+        },
+        {
+          "chunk_id": "chk_9c7cee75e7f1",
+          "chunk_index": 13,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.031498,
+          "vector_score": 0.657958,
+          "bm25_score": 19.036633
+        },
+        {
+          "chunk_id": "chk_06f185c17246",
+          "chunk_index": 2,
+          "heading_path": "一、需求基础信息",
+          "score": 0.031258,
+          "vector_score": 0.675149,
+          "bm25_score": 15.37437
+        },
+        {
+          "chunk_id": "chk_fd7f99f3d692",
+          "chunk_index": 8,
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "score": 0.03055,
+          "vector_score": 0.599314,
+          "bm25_score": 16.203734
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "qa_status": "done",
+      "answer_md": "这些运行环境要求在文档的 **“七、非功能需求描述” → “2. 运行环境”** 章节中明确列出，原文为：\n\n> 支持安卓7.1.2及以上的版本；支持iOS10.0以上，苹果6以上版本 [#1]\n\n该内容属于 V1.1.0 版本需求说明书（`asset-permission-prd-20261124-142138.docx`）的非功能需求部分，与功能逻辑无关，但为系统部署和兼容性必须满足的基础约束。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_73cba74f636f",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "非功能需求描述 › 运行环境",
+          "snippet": "支持安卓7.1.2及以上的版本；支持iOS10.0以上，苹果6以上版本",
+          "score": 0.032787
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_478c6468e695",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "",
+          "snippet": "...功能点B1 7 2.2功能点B2 7 六、宣传需求（根据项目可裁剪） 8 1. 宣传渠道1（如首页banner区域） 8 1.1 宣传入口 8 1.2宣传时间 8 1.3宣传要求 8 2. 宣传渠道2 8 七、 非功能需求描述 8 1. 对接系统（接口需求） 8 2. 运行环境 8 3. 性能需求 9 4. 隐私需求 10 5. 安全需求 12 6. 可维护性要求 14 签字审批 15",
+          "score": 0.032258
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_9c7cee75e7f1",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "适用：资产类达标活动（T-1 资产达标、活动期净入金达标）、权限与账户类活动（权限开通、账户开通、升级有效户），以及以上形态任意组合的活动。 不适用：以抽奖、转盘、游戏化玩法、多任务连环解锁、团队 PK 等为核心玩法的活动；此类活动形态差异较大，需单独评估是否纳入模板扩展。",
+          "score": 0.031498
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_06f185c17246",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "一、需求基础信息",
+          "snippet": "需求提出人/日期 | 提出日期： 2026 年 10 月 14 日 期望反馈日期： 2026 年 10 月 15 日 期望上线日期： 2026 年 月 日",
+          "score": 0.031258
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_fd7f99f3d692",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "snippet": "SVN地址：https://gyzqsde.gyzq.com.cn:8443/svn/gyzq/trunk/gyzq_cmmi管理/CMMI-wxyx/trunk/03_工作库/01_需求分析/2026/14_资产权限活动模板V1.1.0/03_原型图",
+          "score": 0.03055
+        }
+      ],
+      "citation_chunks": [
+        17,
+        1,
+        13,
+        2,
+        8
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 8.65
+    },
+    {
+      "case_id": "Q24",
+      "category": "缺失字段",
+      "question": "本次需求的功能点数（内部AFP）是多少？",
+      "expected_chunks": [
+        5
+      ],
+      "expected_answer_key": "文档只写字段名，数值为空；应回答未填写，不能编造",
+      "top5": [
+        {
+          "chunk_id": "chk_558018ca27ab",
+          "chunk_index": 9,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.032266,
+          "vector_score": 0.723092,
+          "bm25_score": 16.885138
+        },
+        {
+          "chunk_id": "chk_478c6468e695",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.031778,
+          "vector_score": 0.783413,
+          "bm25_score": 12.952395
+        },
+        {
+          "chunk_id": "chk_06f185c17246",
+          "chunk_index": 2,
+          "heading_path": "一、需求基础信息",
+          "score": 0.031754,
+          "vector_score": 0.762324,
+          "bm25_score": 13.057927
+        },
+        {
+          "chunk_id": "chk_4051039d7dc0",
+          "chunk_index": 5,
+          "heading_path": "二、项目人员及工期安排 › 人力成本估算",
+          "score": 0.031754,
+          "vector_score": 0.704095,
+          "bm25_score": 16.014584
+        },
+        {
+          "chunk_id": "chk_fd7f99f3d692",
+          "chunk_index": 8,
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "score": 0.031025,
+          "vector_score": 0.690384,
+          "bm25_score": 14.343392
+        }
+      ],
+      "hit_at_1": false,
+      "hit_at_3": false,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "qa_status": "done",
+      "answer_md": "知识库中未找到相关内容。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_558018ca27ab",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "- 基于浦分“资产达标·点金有礼”的活动页，浦分期望做成活动模板，新增补充部分功能，且可以根据不同业务场景可以配置不同活动内容，一次开发、多次复用。 本活动模板主要针对资产达标类、权限开通类业务场景拓展。 - 除了原活动页面的功能外，主要新增功能有： - 1、资产判断条件：支持二选一配置 - 01 判断客户资产（T-1），数仓接口，已实现；...",
+          "score": 0.032266
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_478c6468e695",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "",
+          "snippet": "...3. 需求原型存储地址 5 四、功能需求概述 5 1. 功能简述及功能目的 5 2. 用户对象及场景说明 5 3. 功能适用平台 5 4. 数据支持/数据来源 5 5. 业务规则 5 五、功能需求描述 6 1. 主模块A 6 1.1 功能点1名称（如登录功能） 6 1.2 功能点2名称 6 2. 主模块B 7 2.1 功能点B1 7 2.2功能点B2 7 六、宣传需求（根据项目可裁剪）...",
+          "score": 0.031778
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_06f185c17246",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "一、需求基础信息",
+          "snippet": "需求分类 | [ √] 新业务功能 [ ] 习惯兼容 [ ]软件Bug [ ] 规则变动 [ ] 业务功能优化或完善 [ ] 操作界面的完善与优化 [ ] 其他:",
+          "score": 0.031754
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_4051039d7dc0",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "二、项目人员及工期安排 › 人力成本估算",
+          "snippet": "功能点数（内部AFP，考虑变更）：",
+          "score": 0.031754
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_fd7f99f3d692",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "snippet": "SVN地址：https://gyzqsde.gyzq.com.cn:8443/svn/gyzq/trunk/gyzq_cmmi管理/CMMI-wxyx/trunk/03_工作库/01_需求分析/2026/14_资产权限活动模板V1.1.0/03_原型图",
+          "score": 0.031025
+        }
+      ],
+      "citation_chunks": [
+        9,
+        1,
+        2,
+        5,
+        8
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 5.14
+    },
+    {
+      "case_id": "Q25",
+      "category": "版本冲突",
+      "question": "文档版本到底是V1.0还是V1.1.0？",
+      "expected_chunks": [
+        1
+      ],
+      "expected_answer_key": "标题/文件名是V1.1.0，版本记录表写V1.0，存在版本不一致",
+      "top5": [
+        {
+          "chunk_id": "chk_06f185c17246",
+          "chunk_index": 2,
+          "heading_path": "一、需求基础信息",
+          "score": 0.032266,
+          "vector_score": 0.746858,
+          "bm25_score": 21.551284
+        },
+        {
+          "chunk_id": "chk_fd7f99f3d692",
+          "chunk_index": 8,
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "score": 0.032266,
+          "vector_score": 0.713101,
+          "bm25_score": 25.010261
+        },
+        {
+          "chunk_id": "chk_478c6468e695",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.032258,
+          "vector_score": 0.739589,
+          "bm25_score": 23.484165
+        },
+        {
+          "chunk_id": "chk_9c7cee75e7f1",
+          "chunk_index": 13,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.030777,
+          "vector_score": 0.637232,
+          "bm25_score": 8.812777
+        },
+        {
+          "chunk_id": "chk_558018ca27ab",
+          "chunk_index": 9,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.030769,
+          "vector_score": 0.635088,
+          "bm25_score": 11.261334
+        }
+      ],
+      "hit_at_1": false,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "qa_status": "done",
+      "answer_md": "文档版本是 **V1.1.0**。\n\n依据如下：\n\n- 所有知识库检索片段的文件名均明确标注为：  \n  `asset-permission-prd-20261124-142138.docx (V1.1.0)` [#1][#2][#3][#4][#5]；\n\n- 版本记录表中虽提到 `2026.10.21 | V1.0 | N | 新增需求` [#3]，但该条目描述的是**历史版本V1.0（状态为“新建”）**，而当前交付评审的文档整体标识、命名及上下文均统一为 **V1.1.0**，且标题页、需求名称、原型地址等全部以 V1.1.0 为准 [#1][#2]。\n\n因此，本次验收的正式版本为 **V1.1.0**；V1.0 是其前置基础版本，非当前评审对象。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_06f185c17246",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "一、需求基础信息",
+          "snippet": "| 需求名称 | 资产权限活动模板V1.1.0版本功能需求 | | | | | --- | --- | --- | --- | --- | | 需求来源 | 部门名称 | 数字金融部 | | | | 需求来源 | 联系人 | 王森、吉凌晖 | | | | 需求来源 | 联系电话 | | EMAIL | wangsen@gyzq.com.cn | | 需求对接 | 部门名称 | 金融科技...",
+          "score": 0.032266
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_fd7f99f3d692",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "snippet": "SVN地址：https://gyzqsde.gyzq.com.cn:8443/svn/gyzq/trunk/gyzq_cmmi管理/CMMI-wxyx/trunk/03_工作库/01_需求分析/2026/14_资产权限活动模板V1.1.0/03_原型图",
+          "score": 0.032266
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_478c6468e695",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "",
+          "snippet": "2026.10.21 | V1.0 | N | 新增需求 | 王栋珊",
+          "score": 0.032258
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_9c7cee75e7f1",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "适用：资产类达标活动（T-1 资产达标、活动期净入金达标）、权限与账户类活动（权限开通、账户开通、升级有效户），以及以上形态任意组合的活动。 不适用：以抽奖、转盘、游戏化玩法、多任务连环解锁、团队 PK 等为核心玩法的活动；此类活动形态差异较大，需单独评估是否纳入模板扩展。",
+          "score": 0.030777
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_558018ca27ab",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "- 基于浦分“资产达标·点金有礼”的活动页，浦分期望做成活动模板，新增补充部分功能，且可以根据不同业务场景可以配置不同活动内容，一次开发、多次复用。 本活动模板主要针对资产达标类、权限开通类业务场景拓展。 - 除了原活动页面的功能外，主要新增功能有： - 1、资产判断条件：支持二选一配置 - 01 判断客户资产（T-1），数仓接口，已实现； - 02 新增判断客户某一时间段净入金达到多少，需...",
+          "score": 0.030769
+        }
+      ],
+      "citation_chunks": [
+        2,
+        8,
+        1,
+        13,
+        9
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 10.37
+    },
+    {
+      "case_id": "Q26",
+      "category": "接口冲突",
+      "question": "功能需求说数仓要提供三个接口，非功能“对接系统”写“无”，两者是否冲突？",
+      "expected_chunks": [
+        14,
+        16
+      ],
+      "expected_answer_key": "存在冲突：功能部分需要资产、净入金、有效户三个数仓接口；非功能部分写无，应提示人工确认",
+      "top5": [
+        {
+          "chunk_id": "chk_478c6468e695",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.032258,
+          "vector_score": 0.750274,
+          "bm25_score": 19.242647
+        },
+        {
+          "chunk_id": "chk_558018ca27ab",
+          "chunk_index": 9,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.032018,
+          "vector_score": 0.723091,
+          "bm25_score": 20.115152
+        },
+        {
+          "chunk_id": "chk_1d574df8be27",
+          "chunk_index": 16,
+          "heading_path": "非功能需求描述 › 对接系统（接口需求）",
+          "score": 0.031778,
+          "vector_score": 0.756893,
+          "bm25_score": 14.756081
+        },
+        {
+          "chunk_id": "chk_06f185c17246",
+          "chunk_index": 2,
+          "heading_path": "一、需求基础信息",
+          "score": 0.031746,
+          "vector_score": 0.733204,
+          "bm25_score": 17.066841
+        },
+        {
+          "chunk_id": "chk_fd7f99f3d692",
+          "chunk_index": 8,
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "score": 0.030536,
+          "vector_score": 0.695924,
+          "bm25_score": 14.343392
+        }
+      ],
+      "hit_at_1": false,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": false,
+      "qa_status": "done",
+      "answer_md": "是冲突，且属于**口径冲突**，需人工确认。\n\n依据如下：\n\n- 功能需求概述中明确指出数仓需提供接口：\n  - 「02 新增判断客户某一时间段净入金达到多少，需数仓提供接口」[#2]；\n  - 「02 新增判断对应权限是在活动期间新开，需数仓提供接口」[#2]；\n  - 「账户：新增判断客户是否为有效户；数仓接口」[#2]。  \n  → 共**3个明确依赖数仓接口的功能点**，均属**对接系统类需求**。\n\n- 非功能需求描述中「对接系统（接口需求）」条目却写为「无」[#3]。\n\n二者在“是否存在外部系统（数仓）接口对接需求”这一事实判断上**直接矛盾**：功能需求明确要求数仓提供接口，非功能章节却声明“无”。\n\n该冲突不属于表述详略差异（如“未展开列明”），而是**核心事实性陈述对立**，直接影响开发范围界定与联调安排。\n\n✅ 结论：**文档口径存在冲突，需人工确认——应以功能需求为准补充接口需求，或修订非功能章节“对接系统”内容。**",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_478c6468e695",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "",
+          "snippet": "...（如登录功能） 6 1.2 功能点2名称 6 2. 主模块B 7 2.1 功能点B1 7 2.2功能点B2 7 六、宣传需求（根据项目可裁剪） 8 1. 宣传渠道1（如首页banner区域） 8 1.1 宣传入口 8 1.2宣传时间 8 1.3宣传要求 8 2. 宣传渠道2 8 七、 非功能需求描述 8 1. 对接系统（接口需求） 8 2. 运行环境 8 3. 性能需求 9 4. 隐私...",
+          "score": 0.032258
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_558018ca27ab",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "...除了原活动页面的功能外，主要新增功能有： - 1、资产判断条件：支持二选一配置 - 01 判断客户资产（T-1），数仓接口，已实现； - 02 新增判断客户某一时间段净入金达到多少，需数仓提供接口。 - 权限开通：支持二选一配置 - 01 只判断对应权限开通状态，不限制何时开通，已实现； - 02 新增判断对应权限是在活动期间新开，需数仓提供接口。 - 账户：新增判断客户是否为有效户；...",
+          "score": 0.032018
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_1d574df8be27",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "非功能需求描述 › 对接系统（接口需求）",
+          "snippet": "无",
+          "score": 0.031778
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_06f185c17246",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "一、需求基础信息",
+          "snippet": "需求分类 | [ √] 新业务功能 [ ] 习惯兼容 [ ]软件Bug [ ] 规则变动 [ ] 业务功能优化或完善 [ ] 操作界面的完善与优化 [ ] 其他:",
+          "score": 0.031746
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_fd7f99f3d692",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "snippet": "SVN地址：https://gyzqsde.gyzq.com.cn:8443/svn/gyzq/trunk/gyzq_cmmi管理/CMMI-wxyx/trunk/03_工作库/01_需求分析/2026/14_资产权限活动模板V1.1.0/03_原型图",
+          "score": 0.030536
+        }
+      ],
+      "citation_chunks": [
+        1,
+        9,
+        16,
+        2,
+        8
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 11.08
+    },
+    {
+      "case_id": "Q27",
+      "category": "待确认",
+      "question": "长图、视频、答题模块按排序渲染的规则是否已经定稿？",
+      "expected_chunks": [
+        14
+      ],
+      "expected_answer_key": "文档写“按排序自上而下渲染（待确定）”，尚未定稿",
+      "top5": [
+        {
+          "chunk_id": "chk_e6acf94cf279",
+          "chunk_index": 14,
+          "heading_path": "功能需求描述",
+          "score": 0.032522,
+          "vector_score": 0.699018,
+          "bm25_score": 30.380596
+        },
+        {
+          "chunk_id": "chk_9c7cee75e7f1",
+          "chunk_index": 13,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.032018,
+          "vector_score": 0.703098,
+          "bm25_score": 12.861806
+        },
+        {
+          "chunk_id": "chk_478c6468e695",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.032002,
+          "vector_score": 0.694237,
+          "bm25_score": 15.037888
+        },
+        {
+          "chunk_id": "chk_fd7f99f3d692",
+          "chunk_index": 8,
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "score": 0.031025,
+          "vector_score": 0.624561,
+          "bm25_score": 13.005068
+        },
+        {
+          "chunk_id": "chk_558018ca27ab",
+          "chunk_index": 9,
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "score": 0.030777,
+          "vector_score": 0.669563,
+          "bm25_score": 10.766913
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "qa_status": "done",
+      "answer_md": "根据知识库检索结果，关于长图、视频、答题模块的排序渲染规则，原文明确标注为「待确定」：\n\n> 5.7正文内容模块（长图 /视频 /答题）……交互与状态：按排序自上而下渲染模块（**待确定**）；…… [#1]\n\n该表述出现在V1.1.0版本PRD的功能需求描述中，且无其他片段对该规则给出替代性确认或更新说明。因此，**该规则尚未定稿**。\n\n结论：❌ 未定稿，当前状态为「待确定」[#1]。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_e6acf94cf279",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "功能需求描述",
+          "snippet": "需求具体描述：...与客群规则组合判断。不满足时展示：「本活动仅限特邀客户参与」。 5.7正文内容模块（长图 /视频 /答题） 功能描述：活动正文区支持配置长图、视频、答题三类模块，支持按需组合并调整顺序。 配置说明：视频、答题模块也是通过封面图片、banner图片形式实现，支持点击跳转至配置的链接。 交互与状态：按排序自上而下渲染模块（待确定）；长图模块支持配置点击跳转，未配置跳转时点击无...",
+          "score": 0.032522
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_9c7cee75e7f1",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "适用：资产类达标活动（T-1 资产达标、活动期净入金达标）、权限与账户类活动（权限开通、账户开通、升级有效户），以及以上形态任意组合的活动。 不适用：以抽奖、转盘、游戏化玩法、多任务连环解锁、团队 PK 等为核心玩法的活动；此类活动形态差异较大，需单独评估是否纳入模板扩展。",
+          "score": 0.032018
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_478c6468e695",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "",
+          "snippet": "...2. 用户对象及场景说明 5 3. 功能适用平台 5 4. 数据支持/数据来源 5 5. 业务规则 5 五、功能需求描述 6 1. 主模块A 6 1.1 功能点1名称（如登录功能） 6 1.2 功能点2名称 6 2. 主模块B 7 2.1 功能点B1 7 2.2功能点B2 7 六、宣传需求（根据项目可裁剪） 8 1. 宣传渠道1（如首页banner区域） 8 1.1 宣传入口 8 1...",
+          "score": 0.032002
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_fd7f99f3d692",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "snippet": "SVN地址：https://gyzqsde.gyzq.com.cn:8443/svn/gyzq/trunk/gyzq_cmmi管理/CMMI-wxyx/trunk/03_工作库/01_需求分析/2026/14_资产权限活动模板V1.1.0/03_原型图",
+          "score": 0.031025
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_558018ca27ab",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 功能简述及功能目的",
+          "snippet": "- 基于浦分“资产达标·点金有礼”的活动页，浦分期望做成活动模板，新增补充部分功能，且可以根据不同业务场景可以配置不同活动内容，一次开发、多次复用。 本活动模板主要针对资产达标类、权限开通类业务场景拓展。 - 除了原活动页面的功能外，主要新增功能有： - 1、资产判断条件：支持二选一配置 - 01 判断客户资产（T-1），数仓接口，已实现； - 02 新增判断客户某一时间段净入金达到多少，需...",
+          "score": 0.030777
+        }
+      ],
+      "citation_chunks": [
+        14,
+        13,
+        1,
+        8,
+        9
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 7.65
+    },
+    {
+      "case_id": "Q28",
+      "category": "图形引用",
+      "question": "权限类任务清单具体包含哪些任务？",
+      "expected_chunks": [
+        14
+      ],
+      "expected_answer_key": "正文只写“权限类任务清单见图2”，没有枚举文字；不能自行编造清单，应提示查看原图或补充文档",
+      "top5": [
+        {
+          "chunk_id": "chk_e6acf94cf279",
+          "chunk_index": 14,
+          "heading_path": "功能需求描述",
+          "score": 0.032266,
+          "vector_score": 0.631,
+          "bm25_score": 21.004098
+        },
+        {
+          "chunk_id": "chk_9c7cee75e7f1",
+          "chunk_index": 13,
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "score": 0.031754,
+          "vector_score": 0.629685,
+          "bm25_score": 20.233189
+        },
+        {
+          "chunk_id": "chk_478c6468e695",
+          "chunk_index": 1,
+          "heading_path": "",
+          "score": 0.031545,
+          "vector_score": 0.6849,
+          "bm25_score": 10.932559
+        },
+        {
+          "chunk_id": "chk_06f185c17246",
+          "chunk_index": 2,
+          "heading_path": "一、需求基础信息",
+          "score": 0.031514,
+          "vector_score": 0.669402,
+          "bm25_score": 11.170327
+        },
+        {
+          "chunk_id": "chk_fd7f99f3d692",
+          "chunk_index": 8,
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "score": 0.031025,
+          "vector_score": 0.615941,
+          "bm25_score": 14.323882
+        }
+      ],
+      "hit_at_1": true,
+      "hit_at_3": true,
+      "hit_at_5": true,
+      "all_expected_in_top5": true,
+      "qa_status": "done",
+      "answer_md": "根据知识库文档 [#1]，权限类任务清单具体包含以下三类任务：\n\n- **权限开通**  \n- **账户开通**  \n- **升级有效户**  \n\n原文明确说明：“任务类型：枚举：权限开通 / 账户开通 / 升级有效户，决定按钮状态与校验逻辑”[#1]；并指出“权限开通与账户开通类任务，客户点击按钮跳转业务办理页面；升级有效户任务不跳转业务办理页面”[#1]。\n\n注：文档中提及“权限类任务清单见（图 2）”，但当前知识库未提供图2内容，因此以上三类为PRD正文中明确列出的全部权限类任务类型。",
+      "citations": [
+        {
+          "citation_index": 1,
+          "chunk_id": "chk_e6acf94cf279",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "功能需求描述",
+          "snippet": "需求具体描述：...功能描述：支持配置权限开通、账户开通、升级有效户等权限账户类任务，任务完成后发放积分或元宝。任务支持配置其中的部分或全部，奖励数量可修改。 任务形态：权限开通与账户开通类任务，客户点击按钮跳转业务办理页面；升级有效户任务不跳转业务办理页面，由系统对接数仓查询该客户是否为有效户标记并决定按钮状态。 配置说明： 任务列表：支持启用其中部分或全部任务，权限类任务清单见（图 2）...",
+          "score": 0.032266
+        },
+        {
+          "citation_index": 2,
+          "chunk_id": "chk_9c7cee75e7f1",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "四、功能需求概述 › 业务规则",
+          "snippet": "适用：资产类达标活动（T-1 资产达标、活动期净入金达标）、权限与账户类活动（权限开通、账户开通、升级有效户），以及以上形态任意组合的活动。 不适用：以抽奖、转盘、游戏化玩法、多任务连环解锁、团队 PK 等为核心玩法的活动；此类活动形态差异较大，需单独评估是否纳入模板扩展。",
+          "score": 0.031754
+        },
+        {
+          "citation_index": 3,
+          "chunk_id": "chk_478c6468e695",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "",
+          "snippet": "资产权限活动模板V1.1.0需求说明书 | 版本记录 | | | | 编写部门：金融科技部 | | | --- | --- | --- | --- | --- | --- | | 时间 | 版本号 | 状态 | 简要描述 | | 负责人 | | 2026.10.21 | V1.0 | N | 新增需求 | | 王栋珊 | 注：状态可以为N-新建、A-增加、M-更改、D-删除 目录 一、...",
+          "score": 0.031545
+        },
+        {
+          "citation_index": 4,
+          "chunk_id": "chk_06f185c17246",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "一、需求基础信息",
+          "snippet": "| 需求名称 | 资产权限活动模板V1.1.0版本功能需求 | | | | | --- | --- | --- | --- | --- | | 需求来源 | 部门名称 | 数字金融部 | | | | 需求来源 | 联系人 | 王森、吉凌晖 | | | | 需求来源 | 联系电话 | | EMAIL | wangsen@gyzq.com.cn | | 需求对接 | 部门名称 | 金融科技...",
+          "score": 0.031514
+        },
+        {
+          "citation_index": 5,
+          "chunk_id": "chk_fd7f99f3d692",
+          "doc_id": "doc_bf575f3888ef",
+          "kb_id": "kb_506259a268a0",
+          "doc_name": "asset-permission-prd-20261124-142138.docx",
+          "version": "V1.1.0",
+          "heading_path": "三、需求说明图表 › 需求原型存储地址",
+          "snippet": "SVN地址：https://gyzqsde.gyzq.com.cn:8443/svn/gyzq/trunk/gyzq_cmmi管理/CMMI-wxyx/trunk/03_工作库/01_需求分析/2026/14_资产权限活动模板V1.1.0/03_原型图",
+          "score": 0.031025
+        }
+      ],
+      "citation_chunks": [
+        14,
+        13,
+        1,
+        2,
+        8
+      ],
+      "citation_expected_hit": true,
+      "error": null,
+      "elapsed_s": 8.59
+    }
+  ]
+}

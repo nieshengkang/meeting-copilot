@@ -4,13 +4,13 @@
 
 - **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.4）`
 - **MODE**: `FULL`
-- **STATE_VERSION**: `29.0`
-- **UPDATED_AT**: `2026-11-26`
+- **STATE_VERSION**: `30.0`
+- **UPDATED_AT**: `2026-11-27`
 - **CURRENT_PHASE**: `V1_4_0_RELEASED`
-- **CURRENT_STATUS**: `V1_4_0_RELEASED`
+- **CURRENT_STATUS**: `V1_4_0_RELEASED_LEDGER_AND_WORKSPACE_CLOSED`
 - **VERIFIED_BASELINE**: `2026-11-26 v1.4.0 已正式发布：PR #73 已合入 main（合并提交 4776591），tag v1.4.0 与 GitHub Release 已发布（Meeting-Copilot-Setup-1.4.0-x64.exe，241.18 MB，SHA256 78B6AC97CD6533B3F61EB2F9E274F305AB5C81F673ED0256545A5F562804DAD7）；Wave 10 后端 237 tests / e2e 23 tests / 前端 179 tests 全绿，真实 Pyannote + CAM++ A→B→A 验证通过`
 - **NEXT_PHASE**: `等待 Wave 11 新需求 / 后续版本规划`
-- **CURRENT_AUTHORIZATION**: `2026-11-26 需求发起人授权将 v1.4.0 合入 main 并发布 GitHub Release`
+- **CURRENT_AUTHORIZATION**: `2026-11-26 需求发起人授权将 v1.4.0 合入 main 并发布 GitHub Release；2026-11-27 批准提交 docs-only 台账与工作区收口 PR（含两份历史 PRD 检索验收证据归档），不改业务代码`
 
 ---
 
@@ -23,7 +23,8 @@
 - **Wave 9 生产化真实链路（已合入 `develop` & `main`，PR `#63` / `#64`，随 `v1.3.0` 发布）**：引入显式 `MC_RUNTIME_PROFILE=production|development` 与 `MC_REAL_AUDIO_CAPTURE` 开关并清理悬空 `real_asr_streaming`；生产模式彻底禁止静默降级至 Mock（Audio/ASR/LLM/Embedding），启动前完成 WASAPI 设备探测与真实 ASR 握手校验，失败明确报错且 0 脏记录落库；修复 Windows WASAPI 双路并发初始化 `_portaudiowpatch` `0xc0000005` 崩溃与空读忙等；生产 UI 隐藏 Mock 入口、拆分细粒度模拟态徽标并新增会议页实时链路状态条与前置条件拦截；证据归档于 [Wave 9 验收台账](planning/progress/2026-11-25/production-realtime/READINESS_AND_ACCEPTANCE_REPORT.md)。
 - **Wave 10 本地多人声纹分离（PR `#72`，随 `v1.4.0` 发布）**：百炼字级时间戳、45s 内存时间轴、Pyannote 句内 `A→B→A` 切分、CAM++ 192 维在线聚类、跨会议持久声纹、短句防漂移、Schema v6、单句改归属与声纹清理、90 字剧本化语义段与多人 Prompt；证据归档于 [Wave 10 验收报告](planning/progress/2026-11-26/wave-10-speaker-diarization/ACCEPTANCE_REPORT.md)。
 - **v1.4.0 网络策略版本（PR `#67`，随 `v1.4.0` 发布）**：LLM/Embedding/DashScope ASR 统一 NetworkPolicy，新增直连优先 auto、Windows 系统代理、自定义代理、本机代理凭据安全、网络诊断与 DNS/代理/TLS/超时/鉴权错误区分；导出保留模型配置但不含任何网络字段，导入保留目标电脑 audio ID/network/代理密码；证据归档于 [v1.4.0 验收报告](planning/progress/2026-11-25/network-policy/ACCEPTANCE_REPORT.md)。
-- 总目录计数：**`DONE 29 / READY 0 / IN_PROGRESS 0 / BLOCKED 0 / BACKLOG 0`**。
+- **台账与工作区收口（2026-11-26 ~ 2026-11-27，docs-only）**：补齐 Wave 8 / Wave 9 / Wave 10 共 13 个 Issue 文档，`ISSUE_CATALOG` 由 28 行补齐至 36 行；一并归档两份历史 PRD 检索验收证据目录（`2026-11-23/prd-retrieval-acceptance/`、`2026-11-24/asset-permission-prd/`），`*.lnk` 加入 `.gitignore`，修正 Wave 7 索引状态并清理失效临时 worktree；无业务代码改动。详见 [LEDGER-CLOSEOUT-REPORT.md](planning/progress/2026-11-26/ledger-closeout/REPORT.md)。
+- 总目录计数：**`DONE 36 / READY 0 / IN_PROGRESS 0 / BLOCKED 0 / BACKLOG 0`**。
 
 ## 2. 已验证里程碑与证据索引
 
@@ -31,11 +32,12 @@
 - `2026-11-21`：**Wave 3~5（M3 实时 / M4 MVP / M5 V1.0）** — [Wave 3](planning/progress/2026-11-21/m3-realtime-audio-asr/WAVE_3_CLOSEOUT_REVIEW.md) · [Wave 4](planning/progress/2026-11-21/m4-mvp-explain-ask-overlay/WAVE_4_CLOSEOUT_REVIEW.md) · [Wave 5](planning/progress/2026-11-21/m5-v1-enhancements/WAVE_5_CLOSEOUT_REVIEW.md)
 - `2026-11-23`：**`v1.0.0` / `v1.1.0` / `v1.1.1` 正式发布** — [v1.0.0](planning/progress/2026-11-23/v1.0.0-release/RELEASE_NOTES_v1.0.0.md) · [v1.1.0](planning/progress/2026-11-23/v1.1.0-release/RELEASE_NOTES_v1.1.0.md) · [v1.1.1](planning/progress/2026-11-23/v1.1.1-release/RELEASE_NOTES_v1.1.1.md)
 - `2026-11-24`：**`v1.1.2` ~ `v1.1.6` 桌面安装包迭代正式发布** — [v1.1.2](planning/progress/2026-11-24/v1.1.2-release/RELEASE_NOTES_v1.1.2.md) · [v1.1.3](planning/progress/2026-11-24/v1.1.3-release/RELEASE_NOTES_v1.1.3.md) · [v1.1.4](planning/progress/2026-11-24/v1.1.4-release/RELEASE_NOTES_v1.1.4.md) · [v1.1.5](planning/progress/2026-11-24/v1.1.5-release/RELEASE_NOTES_v1.1.5.md) · [v1.1.6](planning/progress/2026-11-24/v1.1.6-release/RELEASE_NOTES_v1.1.6.md)
-- `2026-11-24`：**Wave 7 规划（未启动）** — [WAVE_7_PLAN](planning/WAVE_7_PLAN.md) · [11 号增量裁决](docs/01-prd/11-Wave7-增量裁决-v1.0.md) · [CCR-001](planning/ccr/CCR-001-meeting-kb-scope-api.md)
+- `2026-11-24`：**Wave 7（会议知识库作用域 / 流式跟随 / 版本化导览，PR `#53` 已合入）** — [WAVE_7_PLAN](planning/WAVE_7_PLAN.md) · [11 号增量裁决](docs/01-prd/11-Wave7-增量裁决-v1.0.md) · [CCR-001](planning/ccr/CCR-001-meeting-kb-scope-api.md) · [Wave 7 验收报告](planning/progress/2026-11-24/wave-7-kb-scope-scroll-onboarding/E2E-REPORT.md)
 
 ## 3. 运维与启动速查
 
 - `2026-11-26`：**`v1.2.0` / `v1.2.1` / `v1.3.0` / `v1.4.0` 版本线** — [v1.2.0](planning/progress/2026-11-25/v1.2.0-release/RELEASE_NOTES_v1.2.0.md) · [v1.2.1](planning/progress/2026-11-25/v1.2.1-release/RELEASE_NOTES_v1.2.1.md) · [v1.3.0](planning/progress/2026-11-25/v1.3.0-release/RELEASE_NOTES_v1.3.0.md) · [v1.4.0](planning/progress/2026-11-25/v1.4.0-release/RELEASE_NOTES_v1.4.0.md) · [14 号网络裁决](docs/01-prd/14-Wave10-跨电脑网络策略增量裁决-v1.0.md) · [14 号声纹裁决](docs/01-prd/14-Wave10-远端多人声纹分离与剧本化解释增量裁决-v1.0.md) · [网络 CCR-003](planning/ccr/CCR-003-local-network-policy-and-proxy.md) · [声纹 CCR-003](planning/ccr/CCR-003-remote-speaker-diarization-and-scripted-prompt.md)
+- `2026-11-26`：**Wave 8/9/10 台账与工作区收口（docs-only）** — [LEDGER-CLOSEOUT-REPORT](planning/progress/2026-11-26/ledger-closeout/REPORT.md)
 - **终端用户安装**：`v1.4.0` 已发布至 [GitHub Release](https://github.com/nieshengkang/meeting-copilot/releases/tag/v1.4.0)，安装包 `Meeting-Copilot-Setup-1.4.0-x64.exe`（241.18 MB，SHA256 `78B6AC97CD6533B3F61EB2F9E274F305AB5C81F673ED0256545A5F562804DAD7`），同时提供 `SHA256SUMS.txt`。
 - **桌面启动 & 打包复现**：源码态生产模式双击 `start-desktop.bat`（开发调试模式运行 `start-desktop.bat --dev`）；Windows 本地一键重建安装包执行 `powershell -ExecutionPolicy Bypass -File scripts\build-win-installer.ps1`。
 - **分支策略**：`v1.4.0` 已由 release 分支通过 PR 同步 `develop` 与 `main`；后续新需求继续在 `develop` 通过 PR / CI / Reviewer / CTO 审批流推进。
