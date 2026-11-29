@@ -1,6 +1,6 @@
 # CCR-004 — 知识库多格式文档上传（PDF / Excel / CSV / TXT）与超长表格表头复写分块契约变更
 
-- **状态**：`PENDING_APPROVAL`（关联的 4 项产品规则已于 2026-11-29 获人工 CTO 批准落入 [15-Wave11-多格式文档导入与大表分块增量裁决-v1.0.md](../../docs/01-prd/15-Wave11-多格式文档导入与大表分块增量裁决-v1.0.md)；待人工 CTO 批准本 CCR 后同步回写 Contract 02 并启动开发）
+- **状态**：`APPROVED`（2026-11-29 人工 CTO 批准实施，已同步更新 [02-Knowledge-Base-Contract-v0.1.md](../../docs/04-api/02-Knowledge-Base-Contract-v0.1.md)）
 - **提出方**：主控 AI（Work / Orchestrator）
 - **目标版本**：`v1.5.0`（Wave 11）
 - **关联任务 / Issue**：`M11-BE-001`、`M11-BE-002`、`M11-FE-001`、`M11-QA-001`（见 [WAVE_11_PLAN.md](../WAVE_11_PLAN.md)）

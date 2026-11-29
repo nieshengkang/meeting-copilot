@@ -1,8 +1,8 @@
 # 02 — Knowledge Base Contract v0.1（M2 知识库与混合检索契约）
 
-- **状态**：Draft（随 Wave 2 规划 PR 批准生效）
-- **适用阶段**：Wave 2（M2 知识库：多知识库管理、`.docx`/`.md` 解析分块、LanceDB + BM25 混合检索、预览与检索测试页）
-- **权威依据**：[01-SSOT-Meeting-Copilot-v1.0.md](../00-ssot/01-SSOT-Meeting-Copilot-v1.0.md)、[01-PRD-Meeting-Copilot-v1.0.md §5.6](../01-prd/01-PRD-Meeting-Copilot-v1.0.md)、[01-Local-Core-Contract-v0.1.md](01-Local-Core-Contract-v0.1.md)
+- **状态**：Approved（随 Wave 2 落地，并于 2026-11-29 经 [CCR-004](../../planning/ccr/CCR-004-multi-format-kb-upload-and-table-chunking.md) 扩展多格式上传与超长表格分块规则）
+- **适用阶段**：Wave 2 ~ Wave 11（多知识库管理、`.docx`/`.md`/`.pdf`/`.xlsx`/`.xls`/`.csv`/`.txt` 解析分块、LanceDB + BM25 混合检索、预览与检索测试页）
+- **权威依据**：[01-SSOT-Meeting-Copilot-v1.0.md](../00-ssot/01-SSOT-Meeting-Copilot-v1.0.md)、[01-PRD-Meeting-Copilot-v1.0.md §5.6](../01-prd/01-PRD-Meeting-Copilot-v1.0.md)、[15-Wave11-多格式文档导入与大表分块增量裁决-v1.0.md](../01-prd/15-Wave11-多格式文档导入与大表分块增量裁决-v1.0.md)、[01-Local-Core-Contract-v0.1.md](01-Local-Core-Contract-v0.1.md)
 
 ---
 
@@ -10,32 +10,38 @@
 
 - 本契约下所有 REST 接口均受 `X-MC-Token` 鉴权保护（缺失/错误返回 `401 UNAUTHORIZED`）；
 - 错误响应体沿用 Contract 01 §2.2 标准格式 `{"error": {"code": "...", "message": "...", "details": {}}}`；
-- 文件上传单文件大小上限 **`50 MB`**，M2 仅支持 `.docx` 与 `.md`（大小写不敏感）；禁止信任客户端任意磁盘绝对路径，上传必须走 `multipart/form-data`，原始文件落盘至 `MC_DATA_DIR/kb_files/<kb_id>/<doc_id><ext>`。
+- 文件上传单文件大小上限 **`50 MB`**，支持 **`.docx`、`.md`、`.pdf`、`.xlsx`、`.xls`、`.csv`、`.txt`**（大小写不敏感）；禁止信任客户端任意磁盘绝对路径，上传必须走 `multipart/form-data`，原始文件落盘至 `MC_DATA_DIR/kb_files/<kb_id>/<doc_id><ext>`。
 
-### 1.1 M2 新增标准错误码
+### 1.1 标准错误码与诊断 `details`
 | Code | HTTP Status | 含义 |
 |---|---|---|
 | `KB_NOT_FOUND` | 404 | 知识库不存在 |
 | `DOC_NOT_FOUND` | 404 | 文档不存在 |
 | `CHUNK_NOT_FOUND` | 404 | 片段不存在 |
-| `UNSUPPORTED_FILE_TYPE` | 400 | 不支持的文件格式（M2 仅支持 `.docx` / `.md`） |
+| `UNSUPPORTED_FILE_TYPE` | 400 | 不支持的文件格式（支持 `.docx`/`.md`/`.pdf`/`.xlsx`/`.xls`/`.csv`/`.txt`）；上传 `.doc` 时返回 `details.legacy_doc_hint=true` |
 | `FILE_TOO_LARGE` | 413 | 超过 50MB 单文件上限 |
 | `DOC_CONFLICT` | 409 | 同知识库内已存在同名文件且未指定冲突处理策略（`conflict_policy=ask`） |
-| `DOC_PARSE_FAILED` | 422 | 文档损坏或无有效文本内容 |
+| `DOC_PARSE_FAILED` | 422 | 文档损坏、无有效文本、加密/纯扫描 PDF（`details.reason` 为 `pdf_encrypted` / `pdf_image_only`）或表格超过 10,000 非空行上限（`details.reason="table_too_many_rows"`, `details.max_rows=10000`） |
 | `KB_REINDEX_REQUIRED` | 409 | 当前 Embedding 模型/维度与知识库既有向量维度不一致，须先重建索引 |
 
 ---
 
 ## 2. 解析、分块与检索业务规则（必须严格实现）
 
-1. **文档解析（`docx` / `md`）**：
-   - `.docx` 转为规范 Markdown：保留 `#` 标题层级、有序/无序列表、**表格转为标准 Markdown 表格**；v1 忽略图片；
+1. **多格式文档解析（`docx` / `md` / `pdf` / `xlsx` / `xls` / `csv` / `txt`）**：
+   - `.docx` 转为规范 Markdown：保留 `#` 标题层级、有序/无序列表、**表格转为标准 Markdown 表格**；忽略图片；
+   - `.pdf`（仅电子文字版，不做图片 OCR）：逐页提取正文与表格转 GFM Markdown 表格；存在 PDF 书签则组合章节与页码，无书签则生成 `# 第 N 页` 作为章节路径；加密或全篇无文本分别以 `422 DOC_PARSE_FAILED`（`pdf_encrypted` / `pdf_image_only`）拒绝；
+   - `.xlsx` / `.xls`：读取公式缓存计算结果值、跳过空白 Sheet 与全空行列、展开合并单元格填充、每个非空 Sheet 以 `# <Sheet名称>` 输出标准 GFM Markdown 表格；
+   - `.csv` / `.txt`：按 `utf-8-sig` → `utf-8` → `gb18030` 顺序解码；`.csv` 自动识别分隔符转 GFM 表格，`.txt` 规范化换行与空行；
+   - **电子表格行数保护**：单份 `.xlsx`/`.xls`/`.csv` 非空数据行合计上限 **`10,000`** 行，超出返回 `422 DOC_PARSE_FAILED`（`reason="table_too_many_rows"`）；
    - 元信息提取：原文件名、自动识别版本号（从文件名或前 500 字正文中匹配 `V\d+(\.\d+)*` / `v\d+(\.\d+)*`，如 `V2.3`，未命中则为空字符串）、导入与修改时间。
 2. **语义分块（Chunking）**：
    - 按 Markdown 标题层级切分；
-   - 目标块长 **`300 ~ 800` 字符**，同一节超长切分时相邻块保留 **`50` 字符重叠**；
-   - **表格完整性铁律**：单个 Markdown 表格整体保留在一个块内，严禁从表格中间切断（单表超 800 字时允许该块超过 800 字以保表格完整）；
-   - 每块必带 `heading_path`（如 `积分体系 V2 › 3. 规则 › 3.2 过期策略`）、`chunk_index`、`char_count`。
+   - 普通散文段落目标块长 **`300 ~ 800` 字符**，同一节超长切分时相邻块保留 **`50` 字符重叠**；
+   - **表格完整性与表头复写铁律（`MAX_TABLE_CHUNK_CHARS = 1200`）**：
+     - 单个 Markdown 表格总长 **`≤ 1,200` 字符** 时整体保留在同一个块内，严禁从表格中间切断；
+     - 单个 Markdown 表格总长 **`> 1,200` 字符** 时，按**完整数据行边界**拆分为多个连续表格子块（每子块目标 `≤ 1,200` 字符），且**每一个拆分子块顶部必须自动重复携带原表的表头行与分隔行**（`| ... |\n| --- |`）；若单行本身连同表头已超 `1,200` 字符，该行连同表头独占一块（极端超长单行做保列数安全截断，严禁破坏管道符列结构）；
+   - 每块必带 `heading_path`（如 `积分体系 V2 › 3. 规则 › 3.2 过期策略`、`接口字典.xlsx` 中的 `错误码清单` 或 `第 3 页`）、`chunk_index`、`char_count`。
 3. **Embedding 与 LanceDB 索引**：
    - `EmbeddingProvider` 扩展 `embed_texts(texts: list[str]) -> EmbeddingBatchResult(vectors, dim, provider, model, is_mock)`；
    - **Mock Embedding（Anti-Fake）**：当 `embedding.provider == "mock"` 时，使用确定性中英文 n-gram 哈希投影生成固定 `64` 维归一化向量，`is_mock` 必为 `true`；
@@ -100,7 +106,7 @@
 - `GET /api/v1/kbs/{kb_id}/documents` — 返回该知识库文档列表（含 `id, kb_id, filename, version, file_ext, file_size, status, error_message, chunk_count, enabled, created_at, updated_at`）
 - `POST /api/v1/kbs/{kb_id}/documents/upload`（`multipart/form-data`）
   - 表单字段：
-    - `file`：上传文件（`.docx` / `.md`，≤ 50MB）
+    - `file`：上传文件（`.docx` / `.md` / `.pdf` / `.xlsx` / `.xls` / `.csv` / `.txt`，≤ 50MB）
     - `conflict_policy`：`ask`（默认，同名返回 `409 DOC_CONFLICT` 并在 `details.existing_doc_id` 给出旧文档 ID）| `overwrite`（覆盖旧文档并重建其分块和向量）| `keep_new_version`（作为新文档保留，自动追加版本或时间戳区分）
   - Response `201`（返回文档对象，含 `status`, `chunk_count`, `version`, `is_mock`）
   - 注：M2 先采用清晰可控的同步返回或协程内完成解析入库（单文件测试确定性强），若后续大文件需进度推送可在 M2.5/M3 复用 WS 事件 `kb.document.status`。
