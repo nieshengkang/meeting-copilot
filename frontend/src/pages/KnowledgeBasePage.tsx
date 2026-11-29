@@ -30,6 +30,7 @@ import {
 } from '../components/ui';
 import { useConnectionStore } from '../stores/connectionStore';
 import { useKbStore } from '../stores/kbStore';
+import { KB_ALLOWED_FILE_ACCEPT, KB_ALLOWED_FILE_DISPLAY } from '../types/contract';
 
 export type KbWorkspaceTab = 'documents' | 'glossary' | 'search';
 
@@ -289,7 +290,7 @@ export function KnowledgeBasePage() {
             data-testid="kb-file-input"
             type="file"
             multiple
-            accept=".docx,.md"
+            accept={KB_ALLOWED_FILE_ACCEPT}
             disabled={!apiClient || !selectedKbId}
             onChange={(e) => {
               const files = Array.from(e.target.files ?? []);
@@ -314,7 +315,7 @@ export function KnowledgeBasePage() {
                 释放即可上传文档至「{selectedKb?.name || '当前知识库'}」
               </p>
               <p className="mt-1 text-xs text-ink-secondary">
-                支持 .docx / .md 需求文档，单文件上限 50 MB
+                支持 {KB_ALLOWED_FILE_DISPLAY} 文档，单文件上限 50 MB
               </p>
             </div>
           ) : null}

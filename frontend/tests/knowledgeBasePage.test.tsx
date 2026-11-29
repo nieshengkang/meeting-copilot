@@ -376,13 +376,20 @@ describe('KnowledgeBasePage — workspace, conflict modal, preview highlight & s
 
     const docRow = await screen.findByTestId('doc-row-doc_points_v2');
 
-    // Client-side validation rejects .pdf without calling upload API
-    const badFile = new File(['%PDF-1.4'], 'unsupported.pdf', { type: 'application/pdf' });
+    // Client-side validation rejects legacy .doc with Word/WPS conversion hint without calling upload API
+    const badFile = new File(['legacy doc'], 'unsupported.doc', { type: 'application/msword' });
     fireEvent.change(screen.getByTestId('kb-file-input'), {
       target: { files: [badFile] },
     });
     expect(uploadSpy).not.toHaveBeenCalled();
-    expect(await screen.findByTestId('kb-error-banner')).toHaveTextContent(/仅支持 \.docx 与 \.md/);
+    expect(await screen.findByTestId('kb-error-banner')).toHaveTextContent(/暂不支持旧版 \.doc/);
+
+    // Verify format badge and expanded accept attribute
+    expect(screen.getByTestId('doc-format-badge-doc_points_v2')).toHaveTextContent('Word');
+    expect(screen.getByTestId('kb-file-input')).toHaveAttribute(
+      'accept',
+      '.docx,.md,.pdf,.xlsx,.xls,.csv,.txt',
+    );
 
     // Toggle document enabled
     fireEvent.click(within(docRow).getByLabelText('启用文档 积分体系PRD-V2.docx'));
@@ -455,5 +462,30 @@ describe('KnowledgeBasePage — workspace, conflict modal, preview highlight & s
       'A | B',
       '命中任一条件',
     ]);
+  });
+
+  it('renders distinct format badges for PDF, Excel, CSV, Markdown, and TXT documents', async () => {
+    const multiFormatDocs: KbDocumentSummary[] = [
+      { ...sampleDocs[0], id: 'd_pdf', filename: '需求书.pdf', file_ext: '.pdf' },
+      { ...sampleDocs[0], id: 'd_xlsx', filename: '接口字典.xlsx', file_ext: '.xlsx' },
+      { ...sampleDocs[0], id: 'd_csv', filename: '错误码.csv', file_ext: '.csv' },
+      { ...sampleDocs[0], id: 'd_md', filename: '说明.md', file_ext: '.md' },
+      { ...sampleDocs[0], id: 'd_txt', filename: '补充.txt', file_ext: '.txt' },
+    ];
+    const mockApi = {
+      listKnowledgeBases: vi.fn(async () => createSampleKbList(false)),
+      listKbDocuments: vi.fn(async () => multiFormatDocs),
+    } as unknown as LocalCoreApiClient;
+
+    useConnectionStore.setState({ apiClient: mockApi });
+    render(<KnowledgeBasePage />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('doc-format-badge-d_pdf')).toHaveTextContent('PDF');
+    });
+    expect(screen.getByTestId('doc-format-badge-d_xlsx')).toHaveTextContent('Excel');
+    expect(screen.getByTestId('doc-format-badge-d_csv')).toHaveTextContent('CSV');
+    expect(screen.getByTestId('doc-format-badge-d_md')).toHaveTextContent('Markdown');
+    expect(screen.getByTestId('doc-format-badge-d_txt')).toHaveTextContent('TXT');
   });
 });

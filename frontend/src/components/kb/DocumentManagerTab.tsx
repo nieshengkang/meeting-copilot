@@ -12,7 +12,8 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { UploadQueueItem } from '../../stores/kbStore';
-import type { KbDocumentSummary } from '../../types/contract';
+import { KB_ALLOWED_FILE_DISPLAY, type KbDocumentSummary } from '../../types/contract';
+import { getDocumentFormatMeta, renderDocumentFormatIcon } from './docFormatMeta';
 import {
   Badge,
   Button,
@@ -249,7 +250,7 @@ export function DocumentManagerTab({
           <EmptyState
             icon={<UploadCloud className="h-5 w-5 text-brand dark:text-brand-hover" />}
             title={`「${kbName || '当前知识库'}」暂无文档`}
-            description="直接拖拽 .docx / .md 需求文档到当前工作区任意位置，或点击下方按钮批量上传（单文件上限 50 MB）。"
+            description={`直接拖拽 ${KB_ALLOWED_FILE_DISPLAY} 文档到当前工作区任意位置，或点击下方按钮批量上传（单文件上限 50 MB）。`}
             action={
               <Button
                 variant="primary"
@@ -280,7 +281,7 @@ export function DocumentManagerTab({
                   <span>同步中…</span>
                 </span>
               ) : (
-                <span>支持拖拽 .docx / .md 文件到任意位置快速上传</span>
+                <span>支持拖拽 Word / PDF / Excel / CSV / MD / TXT 到任意位置上传</span>
               )}
             </div>
           </div>
@@ -304,6 +305,7 @@ export function DocumentManagerTab({
                 {documents.map((doc) => {
                   const busyAction = docActionMap[doc.id];
                   const isRowBusy = Boolean(busyAction) || disabled;
+                  const formatMeta = getDocumentFormatMeta(doc.file_ext, doc.filename);
 
                   return (
                     <tr
@@ -313,18 +315,34 @@ export function DocumentManagerTab({
                     >
                       <td className="max-w-sm px-4 py-2">
                         <div className="flex items-center gap-2.5">
-                          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand dark:text-brand-hover">
-                            <FileText className="h-3.5 w-3.5" />
+                          <div
+                            className={cn(
+                              'flex h-7 w-7 shrink-0 items-center justify-center rounded-lg',
+                              formatMeta.iconBoxClass,
+                            )}
+                          >
+                            {renderDocumentFormatIcon(doc.file_ext, doc.filename)}
                           </div>
                           <div className="min-w-0">
-                            <button
-                              type="button"
-                              onClick={() => void onPreview(doc.id)}
-                              className="block max-w-full truncate text-left text-sm font-medium text-ink-primary transition-colors hover:text-brand dark:hover:text-brand-hover"
-                              title={doc.filename}
-                            >
-                              {doc.filename}
-                            </button>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => void onPreview(doc.id)}
+                                className="block max-w-full truncate text-left text-sm font-medium text-ink-primary transition-colors hover:text-brand dark:hover:text-brand-hover"
+                                title={doc.filename}
+                              >
+                                {doc.filename}
+                              </button>
+                              <span
+                                data-testid={`doc-format-badge-${doc.id}`}
+                                className={cn(
+                                  'shrink-0 rounded border px-1.5 py-0 text-[10px] font-medium leading-4',
+                                  formatMeta.badgeClass,
+                                )}
+                              >
+                                {formatMeta.label}
+                              </span>
+                            </div>
                             <div className="tabular-nums-strict text-[11px] text-ink-muted">
                               {[
                                 doc.file_ext,

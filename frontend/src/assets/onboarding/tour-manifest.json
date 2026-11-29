@@ -34,7 +34,7 @@
       "id": "knowledge-base",
       "pageNumber": 3,
       "title": "知识库导入、术语与作用域",
-      "description": "按项目维护多个知识库，导入 PRD 文档并抽取专业术语；会前与会中随时调整关联范围并立即对后续解释生效。",
+      "description": "按项目维护多个知识库，支持导入 Word、PDF、Excel、CSV、Markdown、TXT 等资料并抽取专业术语；会前与会中随时调整关联范围并立即对后续解释生效。",
       "imageFile": "03-knowledge-base.svg",
       "alt": "知识库管理与会中作用域切换示意图：展示多知识库列表、文档分块预览与会议顶部知识库多选浮层",
       "callouts": [
