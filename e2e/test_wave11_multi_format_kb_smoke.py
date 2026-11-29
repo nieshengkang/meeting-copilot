@@ -2,7 +2,7 @@
 
 Anti-Fake scope note:
 - Starts a real Python backend subprocess (127.0.0.1, ephemeral port, isolated MC_DATA_DIR).
-- Uses deterministic Mock Embedding & Mock LLM (asserting is_mock=True) paired with real
+- Uses deterministic Mock Embedding (asserting is_mock=True) paired with real
   pdfplumber, python-calamine, SQLite, LanceDB, and jieba/BM25 hybrid retrieval.
 - Real Windows PyInstaller frozen exe verification is run separately via scripts/smoke_frozen_backend.py.
 """
@@ -10,19 +10,124 @@ Anti-Fake scope note:
 from __future__ import annotations
 
 import io
+import json
+import os
+import queue
+import secrets
+import subprocess
+import sys
+import threading
+import time
 import zipfile
 from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
 from xml.sax.saxutils import escape as xml_escape
 
+import httpx
 import pytest
 
-from e2e.test_m2_kb_smoke import (
-    _BackendSubprocess,
-    _create_temp_kb,
-    _delete_kb_ignore_404,
-    _http_json,
-    _http_multipart_upload,
-)
+REPO_ROOT = Path(__file__).resolve().parent.parent
+BACKEND_DIR = REPO_ROOT / "backend"
+
+
+class _BackendSubprocess:
+    def __init__(self, data_dir: Path, startup_timeout: float = 20.0) -> None:
+        self.data_dir = data_dir
+        self.token = secrets.token_hex(32)
+        self.startup_timeout = startup_timeout
+        self.proc: subprocess.Popen[str] | None = None
+        self.host = ""
+        self.port = 0
+        self._stdout_queue: queue.Queue[str | None] = queue.Queue()
+        self._stderr_lines: list[str] = []
+        self._threads: list[threading.Thread] = []
+
+    @property
+    def base_url(self) -> str:
+        return f"http://{self.host}:{self.port}"
+
+    def _drain_stdout(self, stream: Any) -> None:
+        try:
+            for line in stream:
+                self._stdout_queue.put(line)
+        finally:
+            self._stdout_queue.put(None)
+
+    def _drain_stderr(self, stream: Any) -> None:
+        for line in stream:
+            self._stderr_lines.append(line)
+
+    def start(self) -> _BackendSubprocess:
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        env = os.environ.copy()
+        pypath = env.get("PYTHONPATH", "")
+        env.update(
+            {
+                "MC_HOST": "127.0.0.1",
+                "MC_PORT": "0",
+                "MC_AUTH_TOKEN": self.token,
+                "MC_DATA_DIR": str(self.data_dir),
+                "MC_LOG_LEVEL": "INFO",
+                "PYTHONUNBUFFERED": "1",
+                "PYTHONPATH": f"{BACKEND_DIR}{os.pathsep}{pypath}" if pypath else str(BACKEND_DIR),
+            }
+        )
+        self.proc = subprocess.Popen(
+            [sys.executable, "-m", "app.main"],
+            cwd=str(BACKEND_DIR),
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        assert self.proc.stdout is not None and self.proc.stderr is not None
+        t_out = threading.Thread(target=self._drain_stdout, args=(self.proc.stdout,), daemon=True)
+        t_err = threading.Thread(target=self._drain_stderr, args=(self.proc.stderr,), daemon=True)
+        t_out.start()
+        t_err.start()
+        self._threads = [t_out, t_err]
+
+        deadline = time.monotonic() + self.startup_timeout
+        while time.monotonic() < deadline:
+            remaining = max(0.05, deadline - time.monotonic())
+            try:
+                line = self._stdout_queue.get(timeout=min(0.25, remaining))
+            except queue.Empty:
+                if self.proc.poll() is not None:
+                    break
+                continue
+            if line is None:
+                break
+            stripped = line.strip()
+            if not stripped.startswith("{"):
+                continue
+            try:
+                obj = json.loads(stripped)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(obj, dict) and obj.get("event") == "server.ready":
+                self.host = str(obj["host"])
+                self.port = int(obj["port"])
+                return self
+
+        self.stop()
+        raise AssertionError(f"Backend did not emit server.ready; stderr:\n{''.join(self._stderr_lines)}")
+
+    def stop(self) -> None:
+        if self.proc is None:
+            return
+        if self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(timeout=5.0)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait(timeout=5.0)
+        for t in self._threads:
+            t.join(timeout=1.0)
 
 
 @pytest.fixture(scope="module")
@@ -30,10 +135,9 @@ def w11_backend(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_BackendSu
     data_dir = tmp_path_factory.mktemp("wave11_kb_smoke_data")
     backend = _BackendSubprocess(data_dir).start()
     try:
-        status, _body, raw = _http_json(
-            f"{backend.base_url}/api/v1/kbs", token=backend.token
-        )
-        assert status == 200, f"Expected 200 on /api/v1/kbs, got {status}: {raw}"
+        with httpx.Client(base_url=backend.base_url, trust_env=False, timeout=10.0) as client:
+            r = client.get("/api/v1/kbs", headers={"X-MC-Token": backend.token})
+            assert r.status_code == 200, r.text
         yield backend
     finally:
         backend.stop()
@@ -156,127 +260,119 @@ def _build_electronic_pdf_bytes(text: str) -> bytes:
 def test_wave11_e2e_xlsx_pdf_csv_txt_upload_oversized_table_and_search(
     w11_backend: _BackendSubprocess,
 ) -> None:
-    kb = _create_temp_kb(w11_backend, name="Wave11多格式测试库")
-    kb_id = kb["id"]
-    upload_url = f"{w11_backend.base_url}/api/v1/kbs/{kb_id}/documents/upload"
-    try:
-        # 1. Oversized multi-sheet .xlsx -> splits Sheet1 into multiple chunks with repeated headers
-        status, xlsx_doc, raw = _http_multipart_upload(
-            upload_url,
-            token=w11_backend.token,
-            filename="盯市接口字典-V2.0.xlsx",
-            file_bytes=_build_oversized_xlsx_bytes(45),
-            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        )
-        assert status == 201, f"XLSX upload failed: {status} {raw}"
-        assert xlsx_doc["file_ext"] == ".xlsx"
-        assert xlsx_doc["version"] == "V2.0"
-        assert xlsx_doc["chunk_count"] >= 3, xlsx_doc
-
-        status, xlsx_preview, raw = _http_json(
-            f"{w11_backend.base_url}/api/v1/documents/{xlsx_doc['id']}",
-            token=w11_backend.token,
-        )
-        assert status == 200, raw
-        sheet1_chunks = [c for c in xlsx_preview["chunks"] if c["heading_path"] == "风控错误码"]
-        assert len(sheet1_chunks) >= 2
-        for c in sheet1_chunks:
-            assert c["content"].startswith("| 错误码 | 触发条件 | 处理策略 |\n| --- | --- | --- |")
-
-        # 2. Electronic .pdf -> page heading_path
-        status, pdf_doc, raw = _http_multipart_upload(
-            upload_url,
-            token=w11_backend.token,
-            filename="信用业务PRD-V2.3.pdf",
-            file_bytes=_build_electronic_pdf_bytes("信用业务平仓线维保比例为130%，低于该比例立即追保。"),
-            content_type="application/pdf",
-        )
-        assert status == 201, f"PDF upload failed: {status} {raw}"
-        assert pdf_doc["file_ext"] == ".pdf"
-        assert pdf_doc["version"] == "V2.3"
-
-        # 3. GB18030 .csv and .txt
-        status, csv_doc, raw = _http_multipart_upload(
-            upload_url,
-            token=w11_backend.token,
-            filename="网关枚举.csv",
-            file_bytes="code,desc\nGW_TIMEOUT,下游银联通道超时\n".encode("gb18030"),
-            content_type="text/csv",
-        )
-        assert status == 201, f"CSV upload failed: {status} {raw}"
-        assert csv_doc["file_ext"] == ".csv"
-
-        status, txt_doc, raw = _http_multipart_upload(
-            upload_url,
-            token=w11_backend.token,
-            filename="补充备忘.txt",
-            file_bytes="跨系统对账窗口为每日凌晨两点至四点。".encode("utf-8"),
-            content_type="text/plain",
-        )
-        assert status == 201, f"TXT upload failed: {status} {raw}"
-        assert txt_doc["file_ext"] == ".txt"
-
-        # 4. Hybrid search retrieves last chunk of oversized Excel sheet, PDF page, and CSV
-        for query, expected_doc_id, expected_heading in [
-            ("ERR_044 融资融券盯市参数校验", xlsx_doc["id"], "风控错误码"),
-            ("平仓线 130% 追保", pdf_doc["id"], "第 1 页"),
-            ("GW_TIMEOUT 下游银联通道超时", csv_doc["id"], ""),
-            ("跨系统对账窗口 凌晨两点", txt_doc["id"], ""),
-        ]:
-            status, search_body, raw = _http_json(
-                f"{w11_backend.base_url}/api/v1/kb/search",
-                method="POST",
-                token=w11_backend.token,
-                payload={"query": query, "kb_ids": [kb_id], "top_k": 5},
+    headers = {"X-MC-Token": w11_backend.token}
+    with httpx.Client(base_url=w11_backend.base_url, headers=headers, trust_env=False, timeout=20.0) as client:
+        kb_resp = client.post("/api/v1/kbs", json={"name": "Wave11多格式测试库", "description": ""})
+        assert kb_resp.status_code == 201, kb_resp.text
+        kb_id = kb_resp.json()["id"]
+        try:
+            # 1. Oversized multi-sheet .xlsx -> splits Sheet1 into multiple chunks with repeated headers
+            r_xlsx = client.post(
+                f"/api/v1/kbs/{kb_id}/documents/upload",
+                files={
+                    "file": (
+                        "盯市接口字典-V2.0.xlsx",
+                        _build_oversized_xlsx_bytes(45),
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    )
+                },
             )
-            assert status == 200, raw
-            hits = search_body["hits"]
-            assert any(
-                h["doc_id"] == expected_doc_id and h["heading_path"] == expected_heading
-                for h in hits
-            ), f"Missing expected hit for query={query!r}: {hits}"
-    finally:
-        _delete_kb_ignore_404(w11_backend, kb_id)
+            assert r_xlsx.status_code == 201, r_xlsx.text
+            xlsx_doc = r_xlsx.json()
+            assert xlsx_doc["file_ext"] == ".xlsx"
+            assert xlsx_doc["version"] == "V2.0"
+            assert xlsx_doc["chunk_count"] >= 3
+
+            r_prev = client.get(f"/api/v1/documents/{xlsx_doc['id']}")
+            assert r_prev.status_code == 200, r_prev.text
+            sheet1_chunks = [c for c in r_prev.json()["chunks"] if c["heading_path"] == "风控错误码"]
+            assert len(sheet1_chunks) >= 2
+            for chunk in sheet1_chunks:
+                assert chunk["content"].startswith("| 错误码 | 触发条件 | 处理策略 |\n| --- | --- | --- |")
+
+            # 2. Electronic .pdf -> page heading_path
+            r_pdf = client.post(
+                f"/api/v1/kbs/{kb_id}/documents/upload",
+                files={
+                    "file": (
+                        "信用业务PRD-V2.3.pdf",
+                        _build_electronic_pdf_bytes("信用业务平仓线维保比例为130%，低于该比例立即追保。"),
+                        "application/pdf",
+                    )
+                },
+            )
+            assert r_pdf.status_code == 201, r_pdf.text
+            pdf_doc = r_pdf.json()
+            assert pdf_doc["file_ext"] == ".pdf"
+            assert pdf_doc["version"] == "V2.3"
+
+            # 3. GB18030 .csv and .txt
+            r_csv = client.post(
+                f"/api/v1/kbs/{kb_id}/documents/upload",
+                files={"file": ("网关枚举.csv", "code,desc\nGW_TIMEOUT,下游银联通道超时\n".encode("gb18030"), "text/csv")},
+            )
+            assert r_csv.status_code == 201, r_csv.text
+            csv_doc = r_csv.json()
+            assert csv_doc["file_ext"] == ".csv"
+
+            r_txt = client.post(
+                f"/api/v1/kbs/{kb_id}/documents/upload",
+                files={"file": ("补充备忘.txt", "跨系统对账窗口为每日凌晨两点至四点。".encode("utf-8"), "text/plain")},
+            )
+            assert r_txt.status_code == 201, r_txt.text
+            txt_doc = r_txt.json()
+            assert txt_doc["file_ext"] == ".txt"
+
+            # 4. Hybrid search retrieves last chunk of oversized Excel sheet, PDF page, CSV, and TXT
+            for query, expected_doc_id, expected_heading in [
+                ("ERR_044 融资融券盯市参数校验", xlsx_doc["id"], "风控错误码"),
+                ("平仓线 130% 追保", pdf_doc["id"], "第 1 页"),
+                ("GW_TIMEOUT 下游银联通道超时", csv_doc["id"], ""),
+                ("跨系统对账窗口 凌晨两点", txt_doc["id"], ""),
+            ]:
+                r_search = client.post(
+                    "/api/v1/kb/search",
+                    json={"query": query, "kb_ids": [kb_id], "top_k": 5},
+                )
+                assert r_search.status_code == 200, r_search.text
+                hits = r_search.json()["hits"]
+                assert any(
+                    h["doc_id"] == expected_doc_id and h["heading_path"] == expected_heading
+                    for h in hits
+                ), f"Missing expected hit for query={query!r}: {hits}"
+        finally:
+            client.delete(f"/api/v1/kbs/{kb_id}")
 
 
 def test_wave11_e2e_negative_contracts_doc_hint_blank_pdf_and_row_limit(
     w11_backend: _BackendSubprocess,
 ) -> None:
-    upload_url = f"{w11_backend.base_url}/api/v1/kbs/default/documents/upload"
+    headers = {"X-MC-Token": w11_backend.token}
+    with httpx.Client(base_url=w11_backend.base_url, headers=headers, trust_env=False, timeout=20.0) as client:
+        # Legacy .doc -> 400 UNSUPPORTED_FILE_TYPE + legacy_doc_hint=True
+        r_doc = client.post(
+            "/api/v1/kbs/default/documents/upload",
+            files={"file": ("老格式需求.doc", b"old doc bytes", "application/msword")},
+        )
+        assert r_doc.status_code == 400, r_doc.text
+        assert r_doc.json()["error"]["code"] == "UNSUPPORTED_FILE_TYPE"
+        assert r_doc.json()["error"]["details"]["legacy_doc_hint"] is True
 
-    # Legacy .doc -> 400 UNSUPPORTED_FILE_TYPE + legacy_doc_hint=True
-    status, body, raw = _http_multipart_upload(
-        upload_url,
-        token=w11_backend.token,
-        filename="老格式需求.doc",
-        file_bytes=b"old doc bytes",
-        content_type="application/msword",
-    )
-    assert status == 400, raw
-    assert body["error"]["code"] == "UNSUPPORTED_FILE_TYPE"
-    assert body["error"]["details"]["legacy_doc_hint"] is True
+        # Image-only / blank PDF -> 422 DOC_PARSE_FAILED + reason=pdf_image_only
+        r_blank = client.post(
+            "/api/v1/kbs/default/documents/upload",
+            files={"file": ("扫描件.pdf", _build_electronic_pdf_bytes(""), "application/pdf")},
+        )
+        assert r_blank.status_code == 422, r_blank.text
+        assert r_blank.json()["error"]["code"] == "DOC_PARSE_FAILED"
+        assert r_blank.json()["error"]["details"]["reason"] == "pdf_image_only"
 
-    # Image-only / blank PDF -> 422 DOC_PARSE_FAILED + reason=pdf_image_only
-    status, body, raw = _http_multipart_upload(
-        upload_url,
-        token=w11_backend.token,
-        filename="扫描件.pdf",
-        file_bytes=_build_electronic_pdf_bytes(""),
-        content_type="application/pdf",
-    )
-    assert status == 422, raw
-    assert body["error"]["code"] == "DOC_PARSE_FAILED"
-    assert body["error"]["details"]["reason"] == "pdf_image_only"
-
-    # > 10000 CSV data rows -> 422 DOC_PARSE_FAILED + reason=table_too_many_rows
-    csv_over = ("id,val\n" + "".join(f"{i},x{i}\n" for i in range(10001))).encode("utf-8")
-    status, body, raw = _http_multipart_upload(
-        upload_url,
-        token=w11_backend.token,
-        filename="too_many_rows.csv",
-        file_bytes=csv_over,
-        content_type="text/csv",
-    )
-    assert status == 422, raw
-    assert body["error"]["code"] == "DOC_PARSE_FAILED"
-    assert body["error"]["details"]["reason"] == "table_too_many_rows"
+        # > 10000 CSV data rows -> 422 DOC_PARSE_FAILED + reason=table_too_many_rows
+        csv_over = ("id,val\n" + "".join(f"{i},x{i}\n" for i in range(10001))).encode("utf-8")
+        r_over = client.post(
+            "/api/v1/kbs/default/documents/upload",
+            files={"file": ("too_many_rows.csv", csv_over, "text/csv")},
+        )
+        assert r_over.status_code == 422, r_over.text
+        assert r_over.json()["error"]["code"] == "DOC_PARSE_FAILED"
+        assert r_over.json()["error"]["details"]["reason"] == "table_too_many_rows"
