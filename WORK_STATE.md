@@ -6,10 +6,10 @@
 - **MODE**: `FULL`
 - **STATE_VERSION**: `31.0`
 - **UPDATED_AT**: `2026-11-29`
-- **CURRENT_PHASE**: `W2_WAVE_IN_PROGRESS`
-- **CURRENT_STATUS**: `WAVE_11_IN_PROGRESS`
-- **VERIFIED_BASELINE**: `develop (919272c) & main (cab0dfe) 已同步发布 v1.4.0 并完成 Wave 8~10 台账与历史验收证据收口（PR #76 / #77 全绿合入）；CCR-004 已获批并同步至 Contract 02`
-- **NEXT_PHASE**: `完成 M11-BE-001 / M11-BE-002 / M11-FE-001 / M11-QA-001 垂直切片落地、冻结后端冒烟与全量测试，进入独立 Reviewer 与合入审批`
+- **CURRENT_PHASE**: `WAVE_11_VERIFIED_AWAITING_MERGE_APPROVAL`
+- **CURRENT_STATUS**: `WAVE_11_ALL_4_ISSUES_IMPLEMENTED_AND_GATES_GREEN_ON_FEATURE_BRANCH`
+- **VERIFIED_BASELINE**: `develop (919272c) & main (cab0dfe) 已同步发布 v1.4.0；专题分支 feat/wave-11-multi-format-kb 已完成 Wave 11 全部 4 个 Issue（258 BE + 181 FE + 25 E2E 0 skip + 5 Arch 0 violations + PyInstaller 冻结后端 .docx/.pdf/.xlsx 真冒烟全绿），等待人工 CTO 批准合入 develop`
+- **NEXT_PHASE**: `人工 CTO 审阅 PR 与验收证据（可按需启动桌面端试传 PDF/Excel）→ 批准合入 develop → 按需单独授权构建 v1.5.0 安装包发布 main`
 - **CURRENT_AUTHORIZATION**: `2026-11-29 人工 CTO 批准 CCR-004（同步更新 Contract 02）并批准启动 Wave 11 开发（M11-BE-001 / M11-BE-002 / M11-FE-001 / M11-QA-001）；尚未授权合并 develop 或发布 main`
 
 ---
@@ -24,8 +24,8 @@
 - **Wave 10 本地多人声纹分离（PR `#72`，随 `v1.4.0` 发布）**：百炼字级时间戳、45s 内存时间轴、Pyannote 句内 `A→B→A` 切分、CAM++ 192 维在线聚类、跨会议持久声纹、短句防漂移、Schema v6、单句改归属与声纹清理、90 字剧本化语义段与多人 Prompt；证据归档于 [Wave 10 验收报告](planning/progress/2026-11-26/wave-10-speaker-diarization/ACCEPTANCE_REPORT.md)。
 - **v1.4.0 网络策略版本（PR `#67`，随 `v1.4.0` 发布）**：LLM/Embedding/DashScope ASR 统一 NetworkPolicy，新增直连优先 auto、Windows 系统代理、自定义代理、本机代理凭据安全、网络诊断与 DNS/代理/TLS/超时/鉴权错误区分；导出保留模型配置但不含任何网络字段，导入保留目标电脑 audio ID/network/代理密码；证据归档于 [v1.4.0 验收报告](planning/progress/2026-11-25/network-policy/ACCEPTANCE_REPORT.md)。
 - **台账与工作区收口（2026-11-26 ~ 2026-11-27，docs-only）**：补齐 Wave 8 / Wave 9 / Wave 10 共 13 个 Issue 文档，`ISSUE_CATALOG` 由 28 行补齐至 36 行；一并归档两份历史 PRD 检索验收证据目录（`2026-11-23/prd-retrieval-acceptance/`、`2026-11-24/asset-permission-prd/`），`*.lnk` 加入 `.gitignore`，修正 Wave 7 索引状态并清理失效临时 worktree；无业务代码改动。详见 [LEDGER-CLOSEOUT-REPORT.md](planning/progress/2026-11-26/ledger-closeout/REPORT.md)。
-- **Wave 11 研发推进中（2026-11-29，分支 `feat/wave-11-multi-format-kb`）**：已批准 [CCR-004](planning/ccr/CCR-004-multi-format-kb-upload-and-table-chunking.md) 并同步更新 [02-Knowledge-Base-Contract-v0.1.md](docs/04-api/02-Knowledge-Base-Contract-v0.1.md)，按依赖推进 `M11-BE-001`、`M11-BE-002`、`M11-FE-001` 与 `M11-QA-001`。
-- 总目录计数：**`DONE 36 / READY 0 / IN_PROGRESS 4 / BLOCKED 0 / BACKLOG 0`**。
+- **Wave 11 实现与全门禁通过（2026-11-29，分支 `feat/wave-11-multi-format-kb`，待合入审批）**：已完成 [CCR-004](planning/ccr/CCR-004-multi-format-kb-upload-and-table-chunking.md) 批准与 [02-Knowledge-Base-Contract-v0.1.md](docs/04-api/02-Knowledge-Base-Contract-v0.1.md) 同步，并交付 `M11-BE-001` / `M11-BE-002` / `M11-FE-001` / `M11-QA-001`（`.docx/.md/.pdf/.xlsx/.xls/.csv/.txt` 7 种格式、超万行保护、`>1,200` 字表格整行切分+表头复写、前端类型徽标与人话引导、PyInstaller 冻结 `.pdf`/`.xlsx` 真冒烟）；证据归档于 [Wave 11 验收报告](planning/progress/2026-11-29/wave-11-multi-format-kb/ACCEPTANCE_REPORT.md)。
+- 总目录计数：**`DONE 36 / READY 0 / IN_PROGRESS 4（待合入审批） / BLOCKED 0 / BACKLOG 0`**。
 
 ## 2. 已验证里程碑与证据索引
 
@@ -39,7 +39,7 @@
 
 - `2026-11-26`：**`v1.2.0` / `v1.2.1` / `v1.3.0` / `v1.4.0` 版本线** — [v1.2.0](planning/progress/2026-11-25/v1.2.0-release/RELEASE_NOTES_v1.2.0.md) · [v1.2.1](planning/progress/2026-11-25/v1.2.1-release/RELEASE_NOTES_v1.2.1.md) · [v1.3.0](planning/progress/2026-11-25/v1.3.0-release/RELEASE_NOTES_v1.3.0.md) · [v1.4.0](planning/progress/2026-11-25/v1.4.0-release/RELEASE_NOTES_v1.4.0.md) · [14 号网络裁决](docs/01-prd/14-Wave10-跨电脑网络策略增量裁决-v1.0.md) · [14 号声纹裁决](docs/01-prd/14-Wave10-远端多人声纹分离与剧本化解释增量裁决-v1.0.md) · [网络 CCR-003](planning/ccr/CCR-003-local-network-policy-and-proxy.md) · [声纹 CCR-003](planning/ccr/CCR-003-remote-speaker-diarization-and-scripted-prompt.md)
 - `2026-11-26`：**Wave 8/9/10 台账与工作区收口（docs-only）** — [LEDGER-CLOSEOUT-REPORT](planning/progress/2026-11-26/ledger-closeout/REPORT.md)
-- `2026-11-29`：**Wave 11 规划（未启动开发）** — [WAVE_11_PLAN](planning/WAVE_11_PLAN.md) · [15 号增量裁决](docs/01-prd/15-Wave11-多格式文档导入与大表分块增量裁决-v1.0.md) · [CCR-004](planning/ccr/CCR-004-multi-format-kb-upload-and-table-chunking.md)
+- `2026-11-29`：**Wave 11（知识库多格式文档导入与大表分块升级，待合入 `develop`）** — [WAVE_11_PLAN](planning/WAVE_11_PLAN.md) · [15 号增量裁决](docs/01-prd/15-Wave11-多格式文档导入与大表分块增量裁决-v1.0.md) · [CCR-004](planning/ccr/CCR-004-multi-format-kb-upload-and-table-chunking.md) · [Wave 11 验收报告](planning/progress/2026-11-29/wave-11-multi-format-kb/ACCEPTANCE_REPORT.md)
 - **终端用户安装**：`v1.4.0` 已发布至 [GitHub Release](https://github.com/nieshengkang/meeting-copilot/releases/tag/v1.4.0)，安装包 `Meeting-Copilot-Setup-1.4.0-x64.exe`（241.18 MB，SHA256 `78B6AC97CD6533B3F61EB2F9E274F305AB5C81F673ED0256545A5F562804DAD7`），同时提供 `SHA256SUMS.txt`。
 - **桌面启动 & 打包复现**：源码态生产模式双击 `start-desktop.bat`（开发调试模式运行 `start-desktop.bat --dev`）；Windows 本地一键重建安装包执行 `powershell -ExecutionPolicy Bypass -File scripts\build-win-installer.ps1`。
 - **分支策略**：`v1.4.0` 已由 release 分支通过 PR 同步 `develop` 与 `main`；后续新需求继续在 `develop` 通过 PR / CI / Reviewer / CTO 审批流推进。

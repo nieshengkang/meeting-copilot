@@ -13,7 +13,9 @@ import sys
 import tempfile
 import threading
 import time
+import zipfile
 from pathlib import Path
+from xml.sax.saxutils import escape as xml_escape
 
 import docx
 import httpx
@@ -30,6 +32,100 @@ def _make_sample_docx_bytes() -> bytes:
     table.cell(1, 1).text = "每日默认在15:00之前（包含15:00）选择“盘中口径”，15:00之后选择“盘后口径”。"
     buf = io.BytesIO()
     doc.save(buf)
+    return buf.getvalue()
+
+
+def _make_sample_pdf_bytes() -> bytes:
+    tounicode = (
+        b"/CIDInit /ProcSet findresource begin\n"
+        b"12 dict begin\n"
+        b"begincmap\n"
+        b"/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n"
+        b"/CMapName /Adobe-Identity-UCS def\n"
+        b"/CMapType 2 def\n"
+        b"1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n"
+        b"1 beginbfrange\n<0000> <FFFF> <0000>\nendbfrange\n"
+        b"endcmap\n"
+        b"CMapName currentdict /CMap defineresource pop\n"
+        b"end\nend\n"
+    )
+    text_hex = "电子版PDF融资维保追保线规则：低于130%触发强制平仓预警。".encode("utf-16-be").hex().upper().encode("ascii")
+    stream = b"BT /F1 11 Tf 50 780 Td <" + text_hex + b"> Tj ET\n"
+    objs = [
+        b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+        b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 7 0 R >>\nendobj\n",
+        b"4 0 obj\n<< /Type /Font /Subtype /Type0 /BaseFont /SimSun /Encoding /Identity-H /DescendantFonts [5 0 R] /ToUnicode 6 0 R >>\nendobj\n",
+        b"5 0 obj\n<< /Type /Font /Subtype /CIDFontType2 /BaseFont /SimSun /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> /FontDescriptor 8 0 R /DW 1000 >>\nendobj\n",
+        f"6 0 obj\n<< /Length {len(tounicode)} >>\nstream\n".encode("ascii") + tounicode + b"\nendstream\nendobj\n",
+        f"7 0 obj\n<< /Length {len(stream)} >>\nstream\n".encode("ascii") + stream + b"\nendstream\nendobj\n",
+        b"8 0 obj\n<< /Type /FontDescriptor /FontName /SimSun /Flags 4 /FontBBox [0 -200 1000 900] >>\nendobj\n",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = [0]
+    for obj in objs:
+        offsets.append(len(out))
+        out.extend(obj)
+    xref_pos = len(out)
+    out.extend(f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode("ascii"))
+    for off in offsets[1:]:
+        out.extend(f"{off:010d} 00000 n \n".encode("ascii"))
+    out.extend(f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode("ascii"))
+    return bytes(out)
+
+
+def _make_sample_xlsx_bytes() -> bytes:
+    rows = [["错误码", "触发条件", "处理策略"]]
+    for i in range(1, 36):
+        rows.append([f"E{i:03d}", f"冻结冒烟规则编号{i:03d}校验阈值不达标", f"阻断第{i:03d}笔委托并弹窗提示"])
+    row_xml = []
+    for r_idx, row in enumerate(rows, start=1):
+        cells = []
+        for c_idx, val in enumerate(row):
+            col = chr(ord("A") + c_idx)
+            cells.append(f'<c r="{col}{r_idx}" t="inlineStr"><is><t>{xml_escape(val)}</t></is></c>')
+        row_xml.append(f'<row r="{r_idx}">{"".join(cells)}</row>')
+    sheet_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        f"<sheetData>{''.join(row_xml)}</sheetData>"
+        "</worksheet>"
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(
+            "[Content_Types].xml",
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            '<Default Extension="xml" ContentType="application/xml"/>'
+            '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+            '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+            "</Types>",
+        )
+        zf.writestr(
+            "_rels/.rels",
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
+            "</Relationships>",
+        )
+        zf.writestr(
+            "xl/_rels/workbook.xml.rels",
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+            "</Relationships>",
+        )
+        zf.writestr(
+            "xl/workbook.xml",
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+            'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+            '<sheets><sheet name="风控错误码" sheetId="1" r:id="rId1"/></sheets>'
+            "</workbook>",
+        )
+        zf.writestr("xl/worksheets/sheet1.xml", sheet_xml)
     return buf.getvalue()
 
 
@@ -205,6 +301,56 @@ def main() -> int:
                 hits = r_search.json().get("hits", [])
                 assert hits and "15:00" in hits[0].get("content", ""), hits
                 print(f"[PASS] POST /api/v1/kb/search -> {len(hits)} hit(s), Top-1 contains 15:00 rule")
+
+                # 5. Upload real .pdf -> exercises pdfplumber / pdfminer / pypdfium2 in frozen bundle
+                pdf_bytes = _make_sample_pdf_bytes()
+                r_pdf = client.post(
+                    "/api/v1/kbs/default/documents/upload",
+                    headers=headers,
+                    files={"file": ("smoke_margin_V1.0.pdf", pdf_bytes, "application/pdf")},
+                )
+                assert r_pdf.status_code in (200, 201), r_pdf.text
+                pdf_doc = r_pdf.json()
+                assert pdf_doc.get("status") == "ready" and pdf_doc.get("chunk_count", 0) >= 1, pdf_doc
+                r_pdf_search = client.post(
+                    "/api/v1/kb/search",
+                    headers=headers,
+                    json={"query": "130% 强制平仓预警", "kb_ids": ["default"], "top_k": 3},
+                )
+                assert r_pdf_search.status_code == 200, r_pdf_search.text
+                pdf_hits = r_pdf_search.json().get("hits", [])
+                assert any(h.get("doc_id") == pdf_doc["id"] and "第 1 页" in h.get("heading_path", "") for h in pdf_hits), pdf_hits
+                print(f"[PASS] POST .pdf upload & search -> status=ready, chunks={pdf_doc.get('chunk_count')}")
+
+                # 6. Upload real oversized .xlsx -> exercises python-calamine + multi-chunk header repeat
+                xlsx_bytes = _make_sample_xlsx_bytes()
+                r_xlsx = client.post(
+                    "/api/v1/kbs/default/documents/upload",
+                    headers=headers,
+                    files={
+                        "file": (
+                            "smoke_errors_V1.0.xlsx",
+                            xlsx_bytes,
+                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        )
+                    },
+                )
+                assert r_xlsx.status_code in (200, 201), r_xlsx.text
+                xlsx_doc = r_xlsx.json()
+                assert xlsx_doc.get("status") == "ready" and xlsx_doc.get("chunk_count", 0) >= 2, xlsx_doc
+                r_xlsx_prev = client.get(f"/api/v1/documents/{xlsx_doc['id']}", headers=headers)
+                assert r_xlsx_prev.status_code == 200, r_xlsx_prev.text
+                xlsx_chunks = r_xlsx_prev.json().get("chunks", [])
+                assert all(c["content"].startswith("| 错误码 | 触发条件 | 处理策略 |") for c in xlsx_chunks), xlsx_chunks
+                r_xlsx_search = client.post(
+                    "/api/v1/kb/search",
+                    headers=headers,
+                    json={"query": "E035 冻结冒烟规则编号035", "kb_ids": ["default"], "top_k": 3},
+                )
+                assert r_xlsx_search.status_code == 200, r_xlsx_search.text
+                xlsx_hits = r_xlsx_search.json().get("hits", [])
+                assert any(h.get("doc_id") == xlsx_doc["id"] and h.get("heading_path") == "风控错误码" for h in xlsx_hits), xlsx_hits
+                print(f"[PASS] POST .xlsx upload & multi-chunk table search -> status=ready, chunks={xlsx_doc.get('chunk_count')}")
 
             print("[OK] Frozen PyInstaller backend passed all smoke checks!")
             return 0

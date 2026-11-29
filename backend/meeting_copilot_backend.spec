@@ -48,6 +48,10 @@ hiddenimports: list[str] = [
     "rank_bm25",
     "mammoth",
     "docx",
+    "pdfplumber",
+    "pdfminer",
+    "pypdfium2",
+    "python_calamine",
     "pydantic",
     "pydantic_core",
     "tzdata",
@@ -55,7 +59,7 @@ hiddenimports: list[str] = [
 ]
 
 # Packages with essential non-Python data files (dictionaries, CA certs, docx templates)
-for pkg in ("jieba", "certifi", "docx"):
+for pkg in ("jieba", "certifi", "docx", "pdfplumber"):
     datas += collect_data_files(pkg)
 
 # Native / complex packages requiring full binary + data + submodule collection
@@ -69,7 +73,7 @@ def _is_test_artifact(path_or_mod: str) -> bool:
     )
 
 
-for pkg in ("lancedb", "pyarrow", "lxml", "pyaudiowpatch"):
+for pkg in ("lancedb", "pyarrow", "lxml", "pyaudiowpatch", "pdfplumber", "pdfminer", "pypdfium2", "python_calamine"):
     pkg_datas, pkg_bins, pkg_hidden = collect_all(pkg)
     datas += [d for d in pkg_datas if not _is_test_artifact(d[0]) and not _is_test_artifact(d[1])]
     binaries += pkg_bins
