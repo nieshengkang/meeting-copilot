@@ -1,6 +1,6 @@
 # Wave 11 研发计划（v1.5.0：知识库多格式文档导入与超大表格分块升级）
 
-- **状态**：`APPROVED`（2026-11-29 人工 CTO 批准 `CCR-004` 并启动 Wave 11 开发）
+- **状态**：`DONE`（2026-11-29 经 PR `#78` / `3d30a00` 合入 `develop`，CI Run `46216071694` 6/6 全绿；尚未发布 `main`）
 - **基线版本**：`v1.4.0`（`develop` `919272c` / `main` `cab0dfe`，已完成 Wave 10 声纹分离与台账收口）
 - **上位裁决**：[15-Wave11-多格式文档导入与大表分块增量裁决-v1.0.md](../docs/01-prd/15-Wave11-多格式文档导入与大表分块增量裁决-v1.0.md)（2026-11-29 人工 CTO 批准）
 - **契约变更单**：[CCR-004-multi-format-kb-upload-and-table-chunking.md](ccr/CCR-004-multi-format-kb-upload-and-table-chunking.md)
