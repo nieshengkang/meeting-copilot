@@ -70,7 +70,7 @@ def test_sanitize_filename_strips_paths_and_validates_extension(
     assert ext == expected_ext
 
 
-@pytest.mark.parametrize("bad_name", ["", None, "notes.pdf", "archive.zip", "readme.txt", "../.."])
+@pytest.mark.parametrize("bad_name", ["", None, "legacy.doc", "archive.zip", "slides.pptx", "../.."])
 def test_sanitize_filename_rejects_unsupported_types(bad_name: str | None) -> None:
     with pytest.raises(AppError) as exc_info:
         sanitize_filename(bad_name)
@@ -180,27 +180,27 @@ def test_chunk_markdown_respects_length_bounds_and_50_char_overlap() -> None:
         assert prev.content[-OVERLAP_CHARS:] == curr.content[:OVERLAP_CHARS]
 
 
-def test_chunk_markdown_never_splits_markdown_tables_even_over_800_chars() -> None:
+def test_chunk_markdown_keeps_medium_tables_intact_between_800_and_1200_chars() -> None:
     header = "| 字段名 | 类型 | 是否必填 | 说明 |"
     sep = "| --- | --- | --- | --- |"
     rows = [
         f"| field_{i:02d} | string | 是 | 用于记录第{i:02d}项核心业务配置参数与风控校验规则，严禁截断表格 |"
-        for i in range(1, 26)
+        for i in range(1, 16)
     ]
-    big_table = "\n".join([header, sep, *rows])
-    assert len(big_table) > MAX_CHUNK_CHARS
+    medium_table = "\n".join([header, sep, *rows])
+    assert MAX_CHUNK_CHARS < len(medium_table) <= 1200
 
     intro = "前置说明段落：" + "这是积分接口字段定义前的业务背景介绍。" * 25
     outro = "后置说明段落：" + "以上字段均需在评审会上与后端和测试逐一确认。" * 25
-    md = f"# 接口设计\n\n## 字段表\n\n{intro}\n\n{big_table}\n\n{outro}"
+    md = f"# 接口设计\n\n## 字段表\n\n{intro}\n\n{medium_table}\n\n{outro}"
 
     chunks = chunk_markdown(md)
 
     table_chunks = [c for c in chunks if header in c.content]
     assert len(table_chunks) == 1
     table_chunk = table_chunks[0]
-    # Entire table preserved intact in a single chunk even though > 800 chars
-    assert big_table in table_chunk.content
+    # Medium table (<= 1200 chars) preserved intact in a single chunk even though > 800 chars
+    assert medium_table in table_chunk.content
     assert table_chunk.char_count > MAX_CHUNK_CHARS
 
     # Ensure NO other chunk contains a partial table row

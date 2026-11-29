@@ -437,7 +437,18 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
 // ============================================================================
 
 export const KB_MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB
-export const KB_ALLOWED_FILE_EXTENSIONS = ['.docx', '.md'] as const;
+export const KB_ALLOWED_FILE_EXTENSIONS = [
+  '.docx',
+  '.md',
+  '.pdf',
+  '.xlsx',
+  '.xls',
+  '.csv',
+  '.txt',
+] as const;
+export const KB_ALLOWED_FILE_ACCEPT = KB_ALLOWED_FILE_EXTENSIONS.join(',');
+export const KB_ALLOWED_FILE_DISPLAY =
+  '.docx / .md / .pdf / .xlsx / .xls / .csv / .txt';
 
 export interface ActiveEmbeddingInfo {
   provider: string;

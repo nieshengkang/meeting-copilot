@@ -19,6 +19,7 @@ import {
   cn,
 } from '../ui';
 import { MarkdownChunkRenderer } from './MarkdownChunkRenderer';
+import { getDocumentFormatMeta } from './docFormatMeta';
 
 export interface DocumentPreviewDrawerProps {
   open: boolean;
@@ -117,6 +118,16 @@ export function DocumentPreviewDrawer({
             <SheetTitle className="truncate text-base font-semibold text-ink-primary">
               {doc?.filename ?? '加载文档原文…'}
             </SheetTitle>
+            {doc ? (
+              <span
+                className={cn(
+                  'shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium leading-4',
+                  getDocumentFormatMeta(doc.file_ext, doc.filename).badgeClass,
+                )}
+              >
+                {getDocumentFormatMeta(doc.file_ext, doc.filename).label}
+              </span>
+            ) : null}
             {doc?.version ? (
               <Badge variant="brand" size="sm" shape="pill">
                 {doc.version}

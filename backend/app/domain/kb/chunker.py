@@ -9,6 +9,8 @@ HEADING_PATH_SEPARATOR = " › "
 MIN_CHUNK_CHARS = 300
 MAX_CHUNK_CHARS = 800
 OVERLAP_CHARS = 50
+MAX_TABLE_CHUNK_CHARS = 1200
+MAX_SINGLE_TABLE_ROW_CHARS = 6000
 
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*$")
 _FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
@@ -224,19 +226,140 @@ def _split_long_prose(
     return chunks
 
 
+def _split_escaped_pipe_cells(row_line: str) -> list[str]:
+    """Split a Markdown table row on unescaped `|` while preserving `\\|` inside cells."""
+    stripped = row_line.strip()
+    if stripped.startswith("|"):
+        stripped = stripped[1:]
+    if stripped.endswith("|"):
+        backslashes = 0
+        pos = len(stripped) - 2
+        while pos >= 0 and stripped[pos] == "\\":
+            backslashes += 1
+            pos -= 1
+        if backslashes % 2 == 0:
+            stripped = stripped[:-1]
+
+    cells: list[str] = []
+    buf: list[str] = []
+    idx = 0
+    length = len(stripped)
+    while idx < length:
+        if stripped[idx] == "\\" and idx + 1 < length and stripped[idx + 1] == "|":
+            buf.append("\\|")
+            idx += 2
+            continue
+        if stripped[idx] == "|":
+            cells.append("".join(buf).strip())
+            buf.clear()
+            idx += 1
+            continue
+        buf.append(stripped[idx])
+        idx += 1
+    cells.append("".join(buf).strip())
+    return cells
+
+
+def _truncate_single_row_preserving_columns(
+    row_line: str,
+    max_row_chars: int,
+) -> str:
+    """Shrink longest cells inside a super-long row without altering Markdown column count."""
+    if len(row_line) <= max_row_chars:
+        return row_line
+
+    cells = _split_escaped_pipe_cells(row_line)
+    num_cols = max(1, len(cells))
+    overhead = 4 + 3 * (num_cols - 1)  # "| " + " | " * (n - 1) + " |"
+    avail = max(num_cols * 4, max_row_chars - overhead)
+
+    # Iteratively trim the currently longest cell until the formatted row fits within budget.
+    trimmed = list(cells)
+    while sum(len(c) for c in trimmed) > avail:
+        longest_idx = max(range(num_cols), key=lambda i: len(trimmed[i]))
+        cur_len = len(trimmed[longest_idx])
+        if cur_len <= 4:
+            break
+        excess = sum(len(c) for c in trimmed) - avail
+        target_len = max(4, cur_len - excess)
+        cut = max(1, target_len - 3)
+        prefix = trimmed[longest_idx][:cut].rstrip()
+        # Avoid leaving a dangling escape backslash before "..."
+        if prefix.endswith("\\"):
+            prefix = prefix[:-1]
+        trimmed[longest_idx] = prefix + "..."
+
+    formatted = "| " + " | ".join(trimmed) + " |"
+    return formatted
+
+
+def _split_oversized_table(
+    table_text: str,
+    *,
+    max_table_chars: int = MAX_TABLE_CHUNK_CHARS,
+    max_single_row_chars: int = MAX_SINGLE_TABLE_ROW_CHARS,
+) -> list[str]:
+    """Split an oversized GFM table on whole-row boundaries while repeating header + separator."""
+    if len(table_text) <= max_table_chars:
+        return [table_text]
+
+    lines = table_text.split("\n")
+    if len(lines) <= 2:
+        return [table_text]
+
+    header_prefix = f"{lines[0]}\n{lines[1]}"
+    data_rows = lines[2:]
+    pieces: list[str] = []
+    current_rows: list[str] = []
+
+    def _safe_single_row_chunk(row_line: str) -> str:
+        combined = f"{header_prefix}\n{row_line}"
+        if len(combined) <= max_single_row_chars:
+            return combined
+        row_budget = max(32, max_single_row_chars - len(header_prefix) - 1)
+        safe_row = _truncate_single_row_preserving_columns(row_line, row_budget)
+        return f"{header_prefix}\n{safe_row}"
+
+    for row in data_rows:
+        if not current_rows:
+            if len(header_prefix) + 1 + len(row) > max_table_chars:
+                pieces.append(_safe_single_row_chunk(row))
+            else:
+                current_rows = [row]
+            continue
+
+        candidate = "\n".join([header_prefix, *current_rows, row])
+        if len(candidate) <= max_table_chars:
+            current_rows.append(row)
+        else:
+            pieces.append("\n".join([header_prefix, *current_rows]))
+            if len(header_prefix) + 1 + len(row) > max_table_chars:
+                pieces.append(_safe_single_row_chunk(row))
+                current_rows = []
+            else:
+                current_rows = [row]
+
+    if current_rows:
+        pieces.append("\n".join([header_prefix, *current_rows]))
+
+    return pieces
+
+
 def chunk_markdown(
     content_md: str,
     *,
     min_chars: int = MIN_CHUNK_CHARS,
     max_chars: int = MAX_CHUNK_CHARS,
     overlap_chars: int = OVERLAP_CHARS,
+    max_table_chars: int = MAX_TABLE_CHUNK_CHARS,
 ) -> list[TextChunk]:
     """Split Markdown content into semantic chunks respecting heading paths and table integrity.
 
     Rules (Contract 02 Section 2.2):
     - Splits along Markdown heading boundaries and tracks full `heading_path` (` › `).
-    - Target chunk size is 300..800 characters; overlong sections split with 50-char overlap.
-    - A single Markdown table is NEVER split across chunks, even if it exceeds 800 characters.
+    - Target prose chunk size is 300..800 characters; overlong sections split with 50-char overlap.
+    - Tables <= 1200 chars stay intact in one chunk; tables > 1200 chars split on whole-row
+      boundaries and repeat the Markdown header + separator on every sub-chunk.
     """
     sections = _split_into_sections(content_md)
     emitted: list[TextChunk] = []
@@ -271,9 +394,14 @@ def chunk_markdown(
 
         for unit in merged_units:
             if unit.is_table:
-                if not buffer:
+                if len(unit.text) > max_table_chars:
+                    _flush_buffer()
+                    section_chunks.extend(
+                        _split_oversized_table(unit.text, max_table_chars=max_table_chars)
+                    )
+                elif not buffer:
                     if len(unit.text) > max_chars:
-                        # Table exceeds 800 chars: keep completely intact in its own chunk
+                        # Table in (800, 1200] chars: keep intact in its own chunk
                         section_chunks.append(unit.text)
                     else:
                         buffer = unit.text
