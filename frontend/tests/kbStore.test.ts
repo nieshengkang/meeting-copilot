@@ -54,20 +54,78 @@ describe('kbStore — state management, conflict resolution, reindex & search', 
     useKbStore.getState().reset();
   });
 
-  it('validates upload file extension (.docx / .md) and 50MB size limit', () => {
-    expect(validateKbUploadFile({ name: 'PRD-V2.DOCX', size: 1024 }).valid).toBe(true);
-    expect(validateKbUploadFile({ name: 'spec.md', size: 512 }).valid).toBe(true);
+  it('validates all 7 upload file extensions (.docx/.md/.pdf/.xlsx/.xls/.csv/.txt), .doc hint, and 50MB size limit', () => {
+    for (const validName of [
+      'PRD-V2.DOCX',
+      'spec.md',
+      '需求规格书-V2.PDF',
+      '接口字典.XLSX',
+      '老版本表.xls',
+      'errors.CSV',
+      'notes.TXT',
+    ]) {
+      expect(validateKbUploadFile({ name: validName, size: 1024 }).valid).toBe(true);
+    }
 
-    const badExt = validateKbUploadFile({ name: 'design.pdf', size: 1024 });
+    const legacyDoc = validateKbUploadFile({ name: 'legacy.doc', size: 1024 });
+    expect(legacyDoc.valid).toBe(false);
+    expect(legacyDoc.code).toBe('UNSUPPORTED_FILE_TYPE');
+    expect(legacyDoc.message).toContain('Word/WPS');
+
+    const badExt = validateKbUploadFile({ name: 'slides.pptx', size: 1024 });
     expect(badExt.valid).toBe(false);
     expect(badExt.code).toBe('UNSUPPORTED_FILE_TYPE');
+    expect(badExt.message).toContain('.pdf');
 
     const tooLarge = validateKbUploadFile({
-      name: 'huge.docx',
+      name: 'huge.xlsx',
       size: KB_MAX_FILE_SIZE_BYTES + 1,
     });
     expect(tooLarge.valid).toBe(false);
     expect(tooLarge.code).toBe('FILE_TOO_LARGE');
+  });
+
+  it('maps server-side DOC_PARSE_FAILED reasons and legacy .doc hint to clear Chinese guidance', async () => {
+    useKbStore.setState({
+      kbs: [makeKb({ doc_count: 1, chunk_count: 4 })],
+      selectedKbId: 'default',
+    });
+
+    const uploadMock = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new ApiClientError('encrypted pdf', 422, 'DOC_PARSE_FAILED', {
+          reason: 'pdf_encrypted',
+        }),
+      )
+      .mockRejectedValueOnce(
+        new ApiClientError('image only pdf', 422, 'DOC_PARSE_FAILED', {
+          reason: 'pdf_image_only',
+        }),
+      )
+      .mockRejectedValueOnce(
+        new ApiClientError('too many rows', 422, 'DOC_PARSE_FAILED', {
+          reason: 'table_too_many_rows',
+          max_rows: 10000,
+        }),
+      );
+
+    const mockApi = {
+      uploadKbDocument: uploadMock,
+    } as unknown as LocalCoreApiClient;
+
+    await useKbStore
+      .getState()
+      .enqueueAndUploadFiles(mockApi, 'default', [
+        new File(['%PDF'], 'locked.pdf'),
+        new File(['%PDF'], 'scan.pdf'),
+        new File(['a,b'], 'huge.csv'),
+      ]);
+
+    const q = useKbStore.getState().uploadQueue;
+    expect(q[0].error).toContain('移除密码');
+    expect(q[1].error).toContain('扫描图片版');
+    expect(q[2].error).toContain('10000 行上限');
   });
 
   it('parses search terms from Chinese/English separators and deduplicates', () => {
@@ -151,18 +209,18 @@ describe('kbStore — state management, conflict resolution, reindex & search', 
 
     const f1 = new File(['# V2'], 'dup.md');
     const f2 = new File(['# Second'], 'second.md');
-    const invalidFile = new File(['%PDF'], 'bad.pdf');
+    const invalidFile = new File(['PPTX'], 'bad.pptx');
 
     await useKbStore
       .getState()
       .enqueueAndUploadFiles(mockApi, 'default', [f1, f2, invalidFile]);
 
-    // Invalid PDF failed locally without hitting API; queue paused at f1 conflict
+    // Invalid PPTX failed locally without hitting API; queue paused at f1 conflict
     expect(uploadMock).toHaveBeenCalledTimes(1);
     expect(useKbStore.getState().activeConflict?.filename).toBe('dup.md');
     expect(useKbStore.getState().activeConflict?.existingDocId).toBe('doc_old');
     expect(
-      useKbStore.getState().uploadQueue.find((q) => q.filename === 'bad.pdf')?.errorCode,
+      useKbStore.getState().uploadQueue.find((q) => q.filename === 'bad.pptx')?.errorCode,
     ).toBe('UNSUPPORTED_FILE_TYPE');
 
     // User selects overwrite for f1 -> resumes f2 -> pauses at f2 conflict

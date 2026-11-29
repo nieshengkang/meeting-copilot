@@ -160,14 +160,15 @@ def test_upload_validation_400_413_422_and_path_traversal_safety(
     auth_headers: dict[str, str],
     runtime_config: RuntimeConfig,
 ) -> None:
-    # 400 UNSUPPORTED_FILE_TYPE
-    resp_pdf = client.post(
+    # 400 UNSUPPORTED_FILE_TYPE (including legacy .doc hint)
+    resp_doc = client.post(
         "/api/v1/kbs/default/documents/upload",
         headers=auth_headers,
-        files={"file": ("spec.pdf", b"%PDF-1.4 content", "application/pdf")},
+        files={"file": ("legacy_spec.doc", b"legacy binary doc", "application/msword")},
     )
-    assert resp_pdf.status_code == 400
-    assert resp_pdf.json()["error"]["code"] == "UNSUPPORTED_FILE_TYPE"
+    assert resp_doc.status_code == 400
+    assert resp_doc.json()["error"]["code"] == "UNSUPPORTED_FILE_TYPE"
+    assert resp_doc.json()["error"]["details"]["legacy_doc_hint"] is True
 
     # 413 FILE_TOO_LARGE (> 50 MB)
     oversized = b"x" * (50 * 1024 * 1024 + 64)

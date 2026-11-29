@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { ApiClientError, type LocalCoreApiClient } from '../services/apiClient';
 import {
+  KB_ALLOWED_FILE_DISPLAY,
   KB_ALLOWED_FILE_EXTENSIONS,
   KB_MAX_FILE_SIZE_BYTES,
   type ActiveEmbeddingInfo,
@@ -79,12 +80,19 @@ export interface FileValidationResult {
 
 export function validateKbUploadFile(file: Pick<File, 'name' | 'size'>): FileValidationResult {
   const lowerName = file.name.trim().toLowerCase();
+  if (lowerName.endsWith('.doc')) {
+    return {
+      valid: false,
+      code: 'UNSUPPORTED_FILE_TYPE',
+      message: '暂不支持旧版 .doc，请在 Word/WPS 中另存为 .docx 或 .pdf 后上传',
+    };
+  }
   const hasAllowedExt = KB_ALLOWED_FILE_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
   if (!hasAllowedExt) {
     return {
       valid: false,
       code: 'UNSUPPORTED_FILE_TYPE',
-      message: `不支持的文件格式「${file.name}」，仅支持 .docx 与 .md 文件`,
+      message: `不支持的文件格式「${file.name}」，支持 ${KB_ALLOWED_FILE_DISPLAY} 文件`,
     };
   }
   if (file.size > KB_MAX_FILE_SIZE_BYTES) {
@@ -96,6 +104,36 @@ export function validateKbUploadFile(file: Pick<File, 'name' | 'size'>): FileVal
     };
   }
   return { valid: true };
+}
+
+export function formatKbParseOrUploadError(err: unknown): string {
+  if (err instanceof ApiClientError) {
+    if (err.code === 'UNSUPPORTED_FILE_TYPE') {
+      if (err.details?.legacy_doc_hint === true) {
+        return '暂不支持旧版 .doc，请在 Word/WPS 中另存为 .docx 或 .pdf 后上传';
+      }
+      return `不支持的文件格式，支持 ${KB_ALLOWED_FILE_DISPLAY} 文件`;
+    }
+    if (err.code === 'DOC_PARSE_FAILED') {
+      const reason = err.details?.reason;
+      if (reason === 'pdf_encrypted') {
+        return '该 PDF 已加密保护，请移除密码或导出无密码电子版后上传';
+      }
+      if (reason === 'pdf_image_only') {
+        return '该 PDF 为扫描图片版或无有效可提取文字，请上传可复制文字的电子版文档';
+      }
+      if (reason === 'table_too_many_rows') {
+        const maxRows =
+          typeof err.details?.max_rows === 'number' ? err.details.max_rows : 10000;
+        return `表格非空数据行超过 ${maxRows} 行上限，请拆分或筛选核心业务规则表后上传`;
+      }
+      if (reason === 'empty_file' || reason === 'no_extractable_text') {
+        return '文档内容为空，无法提取有效文本进行分块';
+      }
+    }
+    return `[${err.code}] ${err.message}`;
+  }
+  return err instanceof Error ? err.message : String(err);
 }
 
 export function parseSearchTerms(raw: string): string[] {
@@ -382,7 +420,7 @@ export const useKbStore = create<KbStoreState>((set, get) => {
       }
 
       const errorCode = err instanceof ApiClientError ? err.code : 'UPLOAD_FAILED';
-      const errorMessage = formatError(err);
+      const errorMessage = formatKbParseOrUploadError(err);
       set((state) => ({
         uploadQueue: state.uploadQueue.map((q) =>
           q.id === item.id
@@ -637,7 +675,7 @@ export const useKbStore = create<KbStoreState>((set, get) => {
         });
         return res;
       } catch (err) {
-        const message = formatError(err);
+        const message = formatKbParseOrUploadError(err);
         set((state) => ({
           reindexingKbIds: { ...state.reindexingKbIds, [kbId]: false },
           error: message,
@@ -781,7 +819,7 @@ export const useKbStore = create<KbStoreState>((set, get) => {
         }));
         return updated;
       } catch (err) {
-        const message = formatError(err);
+        const message = formatKbParseOrUploadError(err);
         set((state) => ({
           docActionMap: { ...state.docActionMap, [docId]: undefined },
           error: message,
@@ -814,7 +852,7 @@ export const useKbStore = create<KbStoreState>((set, get) => {
         });
         return updated;
       } catch (err) {
-        const message = formatError(err);
+        const message = formatKbParseOrUploadError(err);
         set((state) => ({
           docActionMap: { ...state.docActionMap, [docId]: undefined },
           error: message,
@@ -856,7 +894,7 @@ export const useKbStore = create<KbStoreState>((set, get) => {
         });
         return res;
       } catch (err) {
-        const message = formatError(err);
+        const message = formatKbParseOrUploadError(err);
         set((state) => ({
           docActionMap: { ...state.docActionMap, [docId]: undefined },
           error: message,

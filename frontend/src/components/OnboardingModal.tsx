@@ -36,7 +36,7 @@ const STEPS = [
     step: '02',
     icon: BookOpen,
     title: '导入业务资料与术语',
-    desc: '上传 PRD、方案文档与专业词典，让会议解释贴合你的项目背景',
+    desc: '支持 Word、PDF、Excel、CSV、Markdown 等需求资料与术语词典，让会议解释紧贴你的项目背景',
   },
   {
     step: '03',
