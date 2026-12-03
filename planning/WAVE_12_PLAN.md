@@ -1,9 +1,9 @@
 # Wave 12 研发计划（v1.6.0：火山引擎豆包大模型流式 ASR 接入与会话动态热词全链路闭环）
 
-- **状态**：`PLANNED_AWAITING_APPROVAL`（2026-12-03 落盘正式计划；待人工 CTO 批准 `CCR-005` 与启动 Wave 12 开发）
+- **状态**：`IN_PROGRESS`（2026-12-03 人工 CTO 批准 `CCR-005` 并授权启动 Wave 12 开发，暂未授权合入 `develop`）
 - **基线版本**：`v1.5.0`（`develop` `1df87ab` / `main` 已同步发布 `v1.5.0`，40 个历史 Issue 全绿收口）
 - **上位裁决**：[16-Wave12-大模型实时ASR替换与动态热词增量裁决-v1.0.md](../docs/01-prd/16-Wave12-大模型实时ASR替换与动态热词增量裁决-v1.0.md)（2026-12-03 人工 CTO 批准 `OD-011 ~ OD-014`）
-- **契约变更单**：[CCR-005-volcengine-seed-asr-and-dynamic-hotwords.md](ccr/CCR-005-volcengine-seed-asr-and-dynamic-hotwords.md)（`PENDING_APPROVAL`）
+- **契约变更单**：[CCR-005-volcengine-seed-asr-and-dynamic-hotwords.md](ccr/CCR-005-volcengine-seed-asr-and-dynamic-hotwords.md)（`APPROVED`）
 - **核心目标**：以一线主流**火山引擎豆包大模型流式语音识别（`Seed-ASR` 双向流式二遍精修）**替换表现不佳的旧默认声学小模型，同步修复存量百炼/腾讯热词漏传缺陷、开放百炼 **`qwen3-asr-flash-realtime`** 构成双云大模型互备，并打通「启用术语表 + 会议标题 + 关联知识库标题/章节词 → 实时 ASR 上下文偏置」自动闭环，在不增加任何原生 C++ SDK 体积、不改变 SQLite Schema、不牺牲本地 CAM++ 跨会议声纹认人的前提下，显著提升中英混说、专业术语与多人嘈杂会议转写准确率。
 
 ---

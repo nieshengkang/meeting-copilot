@@ -1,6 +1,6 @@
 # CCR-005 — 火山引擎豆包大模型流式 ASR 接入、百炼千问流式扩展与会话动态热词契约变更
 
-- **状态**：`PENDING_APPROVAL`（关联的 4 项产品裁决已于 2026-12-03 获人工 CTO 批准落入 [16-Wave12-大模型实时ASR替换与动态热词增量裁决-v1.0.md](../../docs/01-prd/16-Wave12-大模型实时ASR替换与动态热词增量裁决-v1.0.md)；待人工 CTO 批准本 CCR 后同步回写 Contract 01 与 Contract 03 并启动开发）
+- **状态**：`APPROVED`（2026-12-03 人工 CTO 批准实施，已同步更新 [01-Local-Core-Contract-v0.1.md](../../docs/04-api/01-Local-Core-Contract-v0.1.md) 与 [03-Realtime-Audio-ASR-Contract-v0.1.md](../../docs/04-api/03-Realtime-Audio-ASR-Contract-v0.1.md)）
 - **提出方**：主控 AI（Work / Orchestrator）
 - **目标版本**：`v1.6.0`（Wave 12）
 - **关联任务 / Issue**：`M12-BE-001`、`M12-BE-002`、`M12-FE-001`、`M12-QA-001`（见 [WAVE_12_PLAN.md](../WAVE_12_PLAN.md)）

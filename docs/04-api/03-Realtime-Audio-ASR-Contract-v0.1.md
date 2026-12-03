@@ -6,21 +6,21 @@
 
 ---
 
-## 1. 向后兼容的增量设置扩展（对 Contract 01 §3.2 增补）
+## 1. 向后兼容的增量设置扩展（对 Contract 01 §3.2 增补，含 CCR-005 更新）
 
-腾讯云实时语音识别 WebSocket v2 地址为 `wss://asr.cloud.tencent.com/asr/v2/{appid}`，因此 `settings.asr` 新增**非敏感**可选字段 `app_id`（默认空字符串 `""`，完全向后兼容 M1 设置校验与旧数据）：
+`settings.asr` 统一支持火山引擎豆包大模型流式 ASR（推荐）、阿里云百炼实时 ASR 与腾讯云实时 ASR，字段保持完全向后兼容：
 
 ```json
 "asr": {
-  "provider": "mock | tencent",
+  "provider": "mock | volcengine | dashscope | tencent",
   "app_id": "",
-  "engine": "16k_zh | 16k_zh_large",
+  "engine": "seedasr_twopass | seedasr_streaming | bigmodel_twopass | paraformer-realtime-v2 | fun-asr-realtime | qwen3-asr-flash-realtime | 16k_zh | 16k_zh_large",
   "hotwords_enabled": false,
   "has_credentials": false
 }
 ```
 
-> 安全红线不变：`SecretId` / `SecretKey` 依然仅由 Electron `safeStorage` 加密存储，通过 `PUT /api/v1/runtime/secrets` 同步到 Python 内存，严禁出现在 `settings` 持久化或日志中。
+> 安全红线不变：火山 `Access Token`、百炼 `API Key`、腾讯 `SecretId` / `SecretKey` 依然仅由 Electron `safeStorage` 加密存储，通过 `PUT /api/v1/runtime/secrets` 同步到 Python 内存，严禁出现在 `settings` 持久化或日志中。
 
 ---
 
@@ -43,7 +43,11 @@
    - 监听过程中**默认不保存任何原始音频文件**；
    - 模拟回放上传的临时音频文件在解析完 PCM 帧后即删除（绝不长期留盘）。
 6. **高风险能力开关（Fail-Closed）**：
-   - 真实 Windows WASAPI 硬件采集与真实腾讯云外网推流受后端配置与 `provider` 选择控制：当 `asr.provider == "mock"` 或处于非 Windows / 无硬件环境时，绝不静默伪装真实声卡/云端，必须明确标注 `is_mock: true`。
+   - 真实 Windows WASAPI 硬件采集与真实云端外网推流受后端配置与 `provider` 选择控制：当 `asr.provider == "mock"` 或处于非 Windows / 无硬件环境时，绝不静默伪装真实声卡/云端，必须明确标注 `is_mock: true`；生产模式（`MC_RUNTIME_PROFILE=production`）严禁静默降级至 Mock（见 CCR-002）。
+7. **动态热词聚合与逐字时间戳协同（CCR-005 / Wave 12）**：
+   - 当 `asr.hotwords_enabled == true` 时，开会建连自动按优先级聚合去重：`① 启用术语表词条 → ② 当前会议标题核心专有词 → ③ 当前会议关联启用知识库的文档标题与章节路径（heading_path）核心专有词`（上限 **`100` 词**，单条 `2 ~ 32` 字符），**严禁读取或外发知识库文档正文（`kb_chunks.content`）**；关闭 `hotwords_enabled` 时不注入任何热词或语料；
+   - 火山引擎（`volcengine`）通过 v3 二进制协议首包 `request.corpus.context` 注入会话热词并按档位启用二遍精修（`enable_nonstream`），百炼 `qwen3-asr-flash-realtime` 通过 `/api-ws/v1/realtime` `session.update` 的 `input_audio_transcription.corpus.text` 注入，百炼 `paraformer-realtime-v2 / fun-asr-realtime` 通过 `speech-biasing` 内存缓存 `vocabulary_id` 注入（定制接口异常时优雅降级无词表），腾讯云通过 `hotword_list` 内联签名参数注入；
+   - 火山引擎与百炼流式会话均输出流内逐字/词时间戳映射至 `ASRTranscriptEvent.words`，无缝驱动本地 `sherpa-onnx`（`pyannote + CAM++`）完成句内 `A→B→A` 切分与跨会议声纹认人。
 
 ---
 
@@ -137,7 +141,7 @@ Wave 10 Schema v5→v6 使用 `PRAGMA table_info(...)` 检查并幂等 `ALTER TA
     "ws_connected": true,
     "runtime_profile": "production | development",
     "audio_backend": "wasapi | mock",
-    "asr_provider": "dashscope | tencent | mock",
+    "asr_provider": "volcengine | dashscope | tencent | mock",
     "output_device_id": "default",
     "output_device_name": "跟随系统默认输出设备 (Realtek Audio [Loopback])",
     "meeting_id": "mtg_xxx",
