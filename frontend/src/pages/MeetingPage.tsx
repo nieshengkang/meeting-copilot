@@ -113,6 +113,9 @@ function formatAsrProviderTelemetry(provider: string, engine: string): string {
   if (norm === 'mock') {
     return 'Mock 模拟';
   }
+  if (norm === 'volcengine' || norm === 'doubao' || norm === 'bytedance') {
+    return engine ? `火山豆包 (${engine})` : '火山豆包 ASR';
+  }
   if (norm === 'dashscope' || norm === 'aliyun' || norm === 'alibaba') {
     return engine ? `百炼 (${engine})` : '阿里云百炼';
   }
