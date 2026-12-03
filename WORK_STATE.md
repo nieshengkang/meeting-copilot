@@ -8,7 +8,7 @@
 - **UPDATED_AT**: `2026-12-03`
 - **CURRENT_PHASE**: `W2_WAVE_IN_PROGRESS`
 - **CURRENT_STATUS**: `WAVE_12_IN_REVIEW_AWAITING_MERGE_APPROVAL`
-- **VERIFIED_BASELINE**: `专题分支 feat/wave-12-volcengine-asr-and-hotwords 全量门禁全绿（5 Arch 0 violations · 10 tool tests · 268 BE · 26 E2E 0 skip · 183 FE · PyInstaller 冻结 10/10 真冒烟）；develop 保持 v1.5.0（1df87ab）未合入`
+- **VERIFIED_BASELINE**: `专题分支 feat/wave-12-volcengine-asr-and-hotwords 全量门禁全绿（5 Arch 0 violations · 10 tool tests · 269 BE · 26 E2E 0 skip · 183 FE · PyInstaller 冻结 10/10 真冒烟）；develop 保持 v1.5.0（1df87ab）未合入`
 - **NEXT_PHASE**: `等待人工 CTO 审阅 Wave 12 PR 摘要与验收证据，批准合入 develop（暂不发布 main）`
 - **CURRENT_AUTHORIZATION**: `2026-12-03 人工 CTO 批准 CCR-005 并授权完成 Wave 12（M12-BE-001 / M12-BE-002 / M12-FE-001 / M12-QA-001）开发与验证；明确要求暂不合入 develop、暂不发布 main`
 

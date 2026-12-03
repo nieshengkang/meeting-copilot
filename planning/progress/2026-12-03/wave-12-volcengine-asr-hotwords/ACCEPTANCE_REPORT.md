@@ -27,12 +27,20 @@
 |---|---|---|
 | 静态架构门禁 | `python tools/check-architecture.py` | **PASSED**：5/5 规则，0 skipped，0 违规 |
 | 门禁自身正反例单测 | `python -m unittest discover -s tools -p "test_*.py" -q` | **PASSED**：10/10 OK |
-| 后端全量测试 | `backend\.venv\Scripts\python.exe -m pytest backend\tests -q` | **268 passed**（含新增 `test_volcengine_asr.py` 与 `test_asr_hotwords_and_qwen3.py` 共 10 项专项测试） |
+| 后端全量测试 | `backend\.venv\Scripts\python.exe -m pytest backend\tests -q` | **269 passed**（含新增 `test_volcengine_asr.py` 与 `test_asr_hotwords_and_qwen3.py` 共 11 项专项测试，含安全加固回归） |
 | 跨进程契约冒烟 | `backend\.venv\Scripts\python.exe -m pytest e2e -q -rs` | **26 passed, 0 skipped**（含新增 `test_wave12_volcengine_asr_and_hotwords_smoke.py`） |
 | 前端类型检查 | `npm --prefix frontend run typecheck` | **PASSED**（renderer + electron 双 `tsconfig` 0 error） |
 | 前端单元测试 | `npm --prefix frontend test` | **41 files / 183 passed**（含新增 `wave12AsrProvidersUx.test.tsx`） |
 | 前端生产构建 | `npm --prefix frontend run build` | **PASSED**（Vite + Electron `tsc` 编译成功） |
-| PyInstaller 冻结后端冒烟 | `scripts/smoke_frozen_backend.py backend/dist/meeting-copilot-backend/meeting-copilot-backend.exe` | **PASSED**：10/10 检查全部通过（`server.ready` `2.99s`、`wasapi`、`sherpa_onnx`、`.docx`、`.pdf`、`.xlsx` 多块复写表头、火山 `Seed-ASR` 与百炼 `Qwen3-Realtime` 配置读写纠偏），零新增第三方二进制依赖 |
+| PyInstaller 冻结后端冒烟 | `scripts/smoke_frozen_backend.py backend/dist/meeting-copilot-backend/meeting-copilot-backend.exe` | **PASSED**：10/10 检查全部通过（`server.ready` `3.27s`、`wasapi`、`sherpa_onnx`、`.docx`、`.pdf`、`.xlsx` 多块复写表头、火山 `Seed-ASR` 与百炼 `Qwen3-Realtime` 配置读写纠偏），零新增第三方二进制依赖 |
+
+---
+
+## 2.5 提交前 Senior Code Review 安全加固记录
+
+提 PR 前自审发现并修复 2 项高优先级安全边界问题（均已补充单测并全量复跑通过）：
+1. **WS 端点环境变量劫持防护（Fail-Closed）**：`MC_VOLCENGINE_ASR_WS_URL`、`MC_DASHSCOPE_REALTIME_ASR_WS_URL`、`MC_DASHSCOPE_ASR_WS_URL` 现强制要求仅在非 `production` 模式且目标 host 为环回地址（`is_loopback_host`）时生效；`production` 模式或任意非环回地址均 fail-closed 忽略并回落官方固定 `wss://` 端点，防止凭证（`X-Api-Access-Key` / `Authorization`）被环境变量劫持至外部主机。
+2. **腾讯云 ASR 探活网络隔离与代理一致性**：`TencentASRProvider.test_connectivity()` 现强制 `trust_env=False`（不意外继承宿主机环境变量代理）并在未注入测试 transport 时走统一 `self._network_policy`（`iter_attempts` / `httpx_proxy` / `map_httpx_exception`），与推流链路保持一致的代理与错误分类策略。
 
 ---
 

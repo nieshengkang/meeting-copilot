@@ -13,12 +13,13 @@ import os
 import struct
 import time
 from typing import Any
+from urllib.parse import urlparse
 import uuid
 
 import websockets
 
 from app.core.errors import AppError, ErrorCode
-from app.core.network import NetworkPolicy
+from app.core.network import NetworkPolicy, is_loopback_host
 from app.providers.base import (
     DEFAULT_RING_BUFFER_MAX_FRAMES,
     ASRErrorCallback,
@@ -39,8 +40,16 @@ DEFAULT_VOLCENGINE_ASR_WS_URL = "wss://openspeech.bytedance.com/api/v3/sauc/bigm
 
 
 def resolve_default_volcengine_ws_url() -> str:
+    """Resolve official Volcengine WS URL; allow loopback-only override strictly outside production."""
+    if os.environ.get("MC_RUNTIME_PROFILE", "").strip().lower() == "production":
+        return DEFAULT_VOLCENGINE_ASR_WS_URL
     override = os.environ.get("MC_VOLCENGINE_ASR_WS_URL", "").strip()
-    return override or DEFAULT_VOLCENGINE_ASR_WS_URL
+    if override:
+        parsed = urlparse(override)
+        if parsed.scheme.lower() in {"ws", "wss"} and is_loopback_host(parsed.hostname or ""):
+            return override
+        logger.warning("Ignoring non-loopback MC_VOLCENGINE_ASR_WS_URL override")
+    return DEFAULT_VOLCENGINE_ASR_WS_URL
 DEFAULT_VOLCENGINE_ASR_ENGINE = "seedasr_twopass"
 DEFAULT_MAX_SENTENCE_SILENCE_MS = 500
 

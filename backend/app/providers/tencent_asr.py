@@ -556,24 +556,61 @@ class TencentASRProvider(ASRProvider):
 
         timeout_sec = max(0.1, timeout_ms / 1000.0)
         start = time.perf_counter()
-        try:
-            async with httpx.AsyncClient(
-                timeout=httpx.Timeout(timeout_sec),
-                transport=self._transport,
-            ) as client:
-                response = await client.head(self._endpoint)
-        except httpx.TimeoutException as exc:
-            raise AppError(
-                code=ErrorCode.PROVIDER_TIMEOUT,
-                status_code=504,
-                message=f"ASR provider connectivity test timed out after {timeout_ms}ms",
-            ) from exc
-        except httpx.HTTPError as exc:
-            raise AppError(
-                code=ErrorCode.PROVIDER_UNREACHABLE,
-                status_code=502,
-                message="ASR provider endpoint is unreachable",
-            ) from exc
+        response: httpx.Response | None = None
+        if self._network_policy is not None and self._transport is None:
+            attempts = self._network_policy.iter_attempts(self._endpoint)
+            last_error: AppError | None = None
+            for attempt in attempts:
+                try:
+                    proxy = self._network_policy.httpx_proxy(attempt)
+                    client_kwargs: dict[str, Any] = {
+                        "timeout": httpx.Timeout(timeout_sec),
+                        "trust_env": False,
+                    }
+                    if proxy is not None:
+                        client_kwargs["proxy"] = proxy
+                    async with httpx.AsyncClient(**client_kwargs) as client:
+                        response = await client.head(self._endpoint)
+                    break
+                except Exception as exc:
+                    err = self._network_policy.map_httpx_exception(
+                        exc,
+                        target_label="Tencent ASR",
+                        attempt=attempt,
+                        timeout_ms=timeout_ms,
+                    )
+                    last_error = err
+                    if self._network_policy.should_retry(attempt, attempts, err):
+                        continue
+                    raise err from exc
+            if response is None:
+                if last_error is not None:
+                    raise last_error
+                raise AppError(
+                    code=ErrorCode.PROVIDER_UNREACHABLE,
+                    status_code=502,
+                    message="ASR provider endpoint is unreachable",
+                )
+        else:
+            try:
+                async with httpx.AsyncClient(
+                    timeout=httpx.Timeout(timeout_sec),
+                    transport=self._transport,
+                    trust_env=False,
+                ) as client:
+                    response = await client.head(self._endpoint)
+            except httpx.TimeoutException as exc:
+                raise AppError(
+                    code=ErrorCode.PROVIDER_TIMEOUT,
+                    status_code=504,
+                    message=f"ASR provider connectivity test timed out after {timeout_ms}ms",
+                ) from exc
+            except httpx.HTTPError as exc:
+                raise AppError(
+                    code=ErrorCode.PROVIDER_UNREACHABLE,
+                    status_code=502,
+                    message="ASR provider endpoint is unreachable",
+                ) from exc
 
         latency_ms = max(1, int((time.perf_counter() - start) * 1000))
 

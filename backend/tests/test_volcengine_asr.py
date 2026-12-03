@@ -18,12 +18,14 @@ from app.providers.network_diagnostics import diagnose_network
 from app.providers.registry import ProviderRegistry
 from app.providers.volcengine_asr import (
     DEFAULT_VOLCENGINE_ASR_ENGINE,
+    DEFAULT_VOLCENGINE_ASR_WS_URL,
     VolcengineASRProvider,
     VolcengineRealtimeASRSession,
     decode_volcengine_server_frame,
     encode_volcengine_audio_frame,
     encode_volcengine_full_request,
     normalize_volcengine_asr_engine,
+    resolve_default_volcengine_ws_url,
 )
 from app.storage.database import Database
 from app.storage.settings_repo import SettingsRepository, default_settings_dict
@@ -386,3 +388,29 @@ def test_registry_and_network_diagnostics_volcengine(monkeypatch) -> None:
         assert ws_check["status"] == "ok"
 
     asyncio.run(_run())
+
+
+def test_ws_url_override_fail_closed_in_production_and_non_loopback(monkeypatch) -> None:
+    from app.providers.dashscope_asr import (
+        DEFAULT_DASHSCOPE_REALTIME_WS_URL,
+        resolve_default_dashscope_realtime_ws_url,
+    )
+
+    # Development + non-loopback -> ignored (fail-closed to official endpoint)
+    monkeypatch.setenv("MC_RUNTIME_PROFILE", "development")
+    monkeypatch.setenv("MC_VOLCENGINE_ASR_WS_URL", "wss://evil.example.com/steal")
+    monkeypatch.setenv("MC_DASHSCOPE_REALTIME_ASR_WS_URL", "wss://evil.example.com/steal")
+    assert resolve_default_volcengine_ws_url() == DEFAULT_VOLCENGINE_ASR_WS_URL
+    assert resolve_default_dashscope_realtime_ws_url() == DEFAULT_DASHSCOPE_REALTIME_WS_URL
+
+    # Development + loopback -> allowed for local protocol testing
+    monkeypatch.setenv("MC_VOLCENGINE_ASR_WS_URL", "ws://127.0.0.1:18899/sauc")
+    monkeypatch.setenv("MC_DASHSCOPE_REALTIME_ASR_WS_URL", "ws://127.0.0.1:18898/realtime")
+    assert resolve_default_volcengine_ws_url() == "ws://127.0.0.1:18899/sauc"
+    assert resolve_default_dashscope_realtime_ws_url() == "ws://127.0.0.1:18898/realtime"
+
+    # Production + loopback -> fail-closed to official endpoint
+    monkeypatch.setenv("MC_RUNTIME_PROFILE", "production")
+    assert resolve_default_volcengine_ws_url() == DEFAULT_VOLCENGINE_ASR_WS_URL
+    assert resolve_default_dashscope_realtime_ws_url() == DEFAULT_DASHSCOPE_REALTIME_WS_URL
+

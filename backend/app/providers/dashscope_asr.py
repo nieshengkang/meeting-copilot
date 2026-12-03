@@ -12,13 +12,14 @@ import logging
 import os
 import time
 from typing import Any
+from urllib.parse import urlparse
 import uuid
 
 import httpx
 import websockets
 
 from app.core.errors import AppError, ErrorCode
-from app.core.network import NetworkPolicy
+from app.core.network import NetworkPolicy, is_loopback_host
 from app.providers.base import (
     DEFAULT_RING_BUFFER_MAX_FRAMES,
     ASRErrorCallback,
@@ -41,9 +42,23 @@ DEFAULT_DASHSCOPE_REALTIME_WS_URL = (
 )
 
 
+def _resolve_loopback_ws_override(env_var: str, official_url: str) -> str:
+    if os.environ.get("MC_RUNTIME_PROFILE", "").strip().lower() == "production":
+        return official_url
+    override = os.environ.get(env_var, "").strip()
+    if override:
+        parsed = urlparse(override)
+        if parsed.scheme.lower() in {"ws", "wss"} and is_loopback_host(parsed.hostname or ""):
+            return override
+        logger.warning("Ignoring non-loopback %s override", env_var)
+    return official_url
+
+
 def resolve_default_dashscope_realtime_ws_url() -> str:
-    override = os.environ.get("MC_DASHSCOPE_REALTIME_ASR_WS_URL", "").strip()
-    return override or DEFAULT_DASHSCOPE_REALTIME_WS_URL
+    return _resolve_loopback_ws_override(
+        "MC_DASHSCOPE_REALTIME_ASR_WS_URL",
+        DEFAULT_DASHSCOPE_REALTIME_WS_URL,
+    )
 DEFAULT_DASHSCOPE_CUSTOMIZATION_URL = (
     "https://dashscope.aliyuncs.com/api/v1/services/audio/asr/customization"
 )
@@ -1269,7 +1284,10 @@ class DashScopeASRProvider(ASRProvider):
             self._ws_url = (
                 resolve_default_dashscope_realtime_ws_url()
                 if self._model == QWEN3_REALTIME_ASR_MODEL
-                else (os.environ.get("MC_DASHSCOPE_ASR_WS_URL", "").strip() or DEFAULT_DASHSCOPE_ASR_WS_URL)
+                else _resolve_loopback_ws_override(
+                    "MC_DASHSCOPE_ASR_WS_URL",
+                    DEFAULT_DASHSCOPE_ASR_WS_URL,
+                )
             )
         self._ws_connector = ws_connector or _default_dashscope_ws_connector
         self._network_policy = network_policy or NetworkPolicy(mode="direct")
