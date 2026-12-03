@@ -9,6 +9,7 @@ import gzip
 import inspect
 import json
 import logging
+import os
 import struct
 import time
 from typing import Any
@@ -35,6 +36,11 @@ from app.providers.base import (
 logger = logging.getLogger(__name__)
 
 DEFAULT_VOLCENGINE_ASR_WS_URL = "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async"
+
+
+def resolve_default_volcengine_ws_url() -> str:
+    override = os.environ.get("MC_VOLCENGINE_ASR_WS_URL", "").strip()
+    return override or DEFAULT_VOLCENGINE_ASR_WS_URL
 DEFAULT_VOLCENGINE_ASR_ENGINE = "seedasr_twopass"
 DEFAULT_MAX_SENTENCE_SILENCE_MS = 500
 
@@ -887,7 +893,7 @@ class VolcengineASRProvider(ASRProvider):
         access_key: str | None = None,
         engine: str = DEFAULT_VOLCENGINE_ASR_ENGINE,
         hotwords_enabled: bool = False,
-        ws_url: str = DEFAULT_VOLCENGINE_ASR_WS_URL,
+        ws_url: str | None = None,
         ws_connector: VolcengineWSConnector | None = None,
         network_policy: NetworkPolicy | None = None,
         max_sentence_silence_ms: int | None = DEFAULT_MAX_SENTENCE_SILENCE_MS,
@@ -898,7 +904,7 @@ class VolcengineASRProvider(ASRProvider):
         self._access_key = access_key
         self._engine = normalize_volcengine_asr_engine(engine)
         self._hotwords_enabled = hotwords_enabled
-        self._ws_url = ws_url.strip() or DEFAULT_VOLCENGINE_ASR_WS_URL
+        self._ws_url = (ws_url or "").strip() or resolve_default_volcengine_ws_url()
         self._ws_connector = ws_connector or _default_volcengine_ws_connector
         self._network_policy = network_policy or NetworkPolicy(mode="direct")
         self._max_sentence_silence_ms = (

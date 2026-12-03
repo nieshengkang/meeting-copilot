@@ -9,6 +9,7 @@ import hashlib
 import inspect
 import json
 import logging
+import os
 import time
 from typing import Any
 import uuid
@@ -38,6 +39,11 @@ DEFAULT_DASHSCOPE_ASR_WS_URL = "wss://dashscope.aliyuncs.com/api-ws/v1/inference
 DEFAULT_DASHSCOPE_REALTIME_WS_URL = (
     "wss://dashscope.aliyuncs.com/api-ws/v1/realtime?model=qwen3-asr-flash-realtime"
 )
+
+
+def resolve_default_dashscope_realtime_ws_url() -> str:
+    override = os.environ.get("MC_DASHSCOPE_REALTIME_ASR_WS_URL", "").strip()
+    return override or DEFAULT_DASHSCOPE_REALTIME_WS_URL
 DEFAULT_DASHSCOPE_CUSTOMIZATION_URL = (
     "https://dashscope.aliyuncs.com/api/v1/services/audio/asr/customization"
 )
@@ -1261,9 +1267,9 @@ class DashScopeASRProvider(ASRProvider):
             self._ws_url = cleaned_url
         else:
             self._ws_url = (
-                DEFAULT_DASHSCOPE_REALTIME_WS_URL
+                resolve_default_dashscope_realtime_ws_url()
                 if self._model == QWEN3_REALTIME_ASR_MODEL
-                else DEFAULT_DASHSCOPE_ASR_WS_URL
+                else (os.environ.get("MC_DASHSCOPE_ASR_WS_URL", "").strip() or DEFAULT_DASHSCOPE_ASR_WS_URL)
             )
         self._ws_connector = ws_connector or _default_dashscope_ws_connector
         self._network_policy = network_policy or NetworkPolicy(mode="direct")

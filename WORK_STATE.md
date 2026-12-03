@@ -2,15 +2,15 @@
 
 > 唯一当前状态入口。严禁靠聊天历史推测项目进度；本文件保持“一页纸”精简，历史版本归档至 `planning/history/`。
 
-- **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.5 → V1.6 研发中）`
+- **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.5 → V1.6 待审阅合入）`
 - **MODE**: `FULL`
-- **STATE_VERSION**: `35.0`
+- **STATE_VERSION**: `36.0`
 - **UPDATED_AT**: `2026-12-03`
 - **CURRENT_PHASE**: `W2_WAVE_IN_PROGRESS`
-- **CURRENT_STATUS**: `WAVE_12_IN_PROGRESS`
-- **VERIFIED_BASELINE**: `v1.5.0 已同步发布 main & develop（1df87ab，5 Arch 0 violations · 10 tool tests · 258 BE · 25 E2E 0 skip · 181 FE · PyInstaller 冻结 9/9 真冒烟全绿）`
-- **NEXT_PHASE**: `完成 M12-BE-001 / M12-BE-002 / M12-FE-001 → M12-QA-001 验收与独立 Reviewer 复审，汇报 PR 摘要等待人工 CTO 批准合入 develop`
-- **CURRENT_AUTHORIZATION**: `2026-12-03 人工 CTO 批准 CCR-005（已同步 Contract 01 & 03）并授权启动 Wave 12 开发（M12-BE-001 / M12-BE-002 / M12-FE-001 → M12-QA-001）；暂未授权合入 develop 或发布 main`
+- **CURRENT_STATUS**: `WAVE_12_IN_REVIEW_AWAITING_MERGE_APPROVAL`
+- **VERIFIED_BASELINE**: `专题分支 feat/wave-12-volcengine-asr-and-hotwords 全量门禁全绿（5 Arch 0 violations · 10 tool tests · 268 BE · 26 E2E 0 skip · 183 FE · PyInstaller 冻结 10/10 真冒烟）；develop 保持 v1.5.0（1df87ab）未合入`
+- **NEXT_PHASE**: `等待人工 CTO 审阅 Wave 12 PR 摘要与验收证据，批准合入 develop（暂不发布 main）`
+- **CURRENT_AUTHORIZATION**: `2026-12-03 人工 CTO 批准 CCR-005 并授权完成 Wave 12（M12-BE-001 / M12-BE-002 / M12-FE-001 / M12-QA-001）开发与验证；明确要求暂不合入 develop、暂不发布 main`
 
 ---
 
@@ -25,8 +25,8 @@
 - **v1.4.0 网络策略版本（PR `#67`，随 `v1.4.0` 发布）**：LLM/Embedding/DashScope ASR 统一 NetworkPolicy，新增直连优先 auto、Windows 系统代理、自定义代理、本机代理凭据安全、网络诊断与 DNS/代理/TLS/超时/鉴权错误区分；导出保留模型配置但不含任何网络字段，导入保留目标电脑 audio ID/network/代理密码；证据归档于 [v1.4.0 验收报告](planning/progress/2026-11-25/network-policy/ACCEPTANCE_REPORT.md)。
 - **台账与工作区收口（2026-11-26 ~ 2026-11-27，docs-only）**：补齐 Wave 8 / Wave 9 / Wave 10 共 13 个 Issue 文档，`ISSUE_CATALOG` 由 28 行补齐至 36 行；一并归档两份历史 PRD 检索验收证据目录（`2026-11-23/prd-retrieval-acceptance/`、`2026-11-24/asset-permission-prd/`），`*.lnk` 加入 `.gitignore`，修正 Wave 7 索引状态并清理失效临时 worktree；无业务代码改动。详见 [LEDGER-CLOSEOUT-REPORT.md](planning/progress/2026-11-26/ledger-closeout/REPORT.md)。
 - **Wave 11 知识库多格式文档导入与超大表格分块升级（PR `#78` / `3d30a00`，已随 `v1.5.0` 发布 `main`）**：基于 [CCR-004](planning/ccr/CCR-004-multi-format-kb-upload-and-table-chunking.md) 与 [15 号增量裁决](docs/01-prd/15-Wave11-多格式文档导入与大表分块增量裁决-v1.0.md)，交付 `M11-BE-001` / `M11-BE-002` / `M11-FE-001` / `M11-QA-001`（`.docx/.md/.pdf/.xlsx/.xls/.csv/.txt` 7 种格式、超万行保护、`>1,200` 字表格整行切分+表头复写、前端类型徽标与人话引导、PyInstaller 冻结 `.pdf`/`.xlsx` 真冒烟）；证据归档于 [Wave 11 验收报告](planning/progress/2026-11-29/wave-11-multi-format-kb/ACCEPTANCE_REPORT.md)。
-- **Wave 12 研发进行中（2026-12-03，`W2_WAVE_IN_PROGRESS`）**：人工 CTO 已批准 [CCR-005](planning/ccr/CCR-005-volcengine-seed-asr-and-dynamic-hotwords.md) 并同步更新 Contract 01 & Contract 03；正在专题分支推进 `M12-BE-001`（火山豆包 Seed-ASR 流式与诊断）、`M12-BE-002`（动态热词聚合 + 百炼千问流式与热词修复 + 腾讯内联热词）、`M12-FE-001`（设置页配置卡与状态条）→ `M12-QA-001`（跨进程契约冒烟与 PyInstaller 冻结验证）。
-- 总目录计数：**`DONE 40 / READY 1 / IN_PROGRESS 3 / BLOCKED 0 / BACKLOG 0`**。
+- **Wave 12 大模型实时 ASR 引擎升级与动态热词闭环（专题分支待审阅合入 `develop`）**：基于 [CCR-005](planning/ccr/CCR-005-volcengine-seed-asr-and-dynamic-hotwords.md) 与 [16 号增量裁决](docs/01-prd/16-Wave12-大模型实时ASR替换与动态热词增量裁决-v1.0.md)，已完成 `M12-BE-001` / `M12-BE-002` / `M12-FE-001` / `M12-QA-001`（火山引擎豆包 `Seed-ASR` WebSocket v3 二遍精修与字级时间戳、三级动态热词自动聚合且严禁外发知识库正文、百炼 `qwen3-asr-flash-realtime` 与词表缓存透传、腾讯内联热词与代理、前端推荐卡片与状态条、跨进程 E2E 与 PyInstaller 冻结 10/10 真冒烟）；证据归档于 [Wave 12 验收报告](planning/progress/2026-12-03/wave-12-volcengine-asr-hotwords/ACCEPTANCE_REPORT.md)。
+- 总目录计数：**`DONE 40 / REVIEW 4 / READY 0 / IN_PROGRESS 0 / BLOCKED 0 / BACKLOG 0`**。
 
 ## 2. 已验证里程碑与证据索引
 

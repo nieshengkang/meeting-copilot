@@ -16,13 +16,13 @@ from app.core.network import (
     redact_proxy_url,
 )
 from app.core.secrets import InMemorySecretStore
-from app.providers.dashscope_asr import DEFAULT_DASHSCOPE_ASR_WS_URL
-from app.providers.registry import ProviderRegistry
-from app.providers.volcengine_asr import DEFAULT_VOLCENGINE_ASR_WS_URL
-
-DEFAULT_DASHSCOPE_REALTIME_WS_URL = (
-    "wss://dashscope.aliyuncs.com/api-ws/v1/realtime?model=qwen3-asr-flash-realtime"
+from app.providers.dashscope_asr import (
+    DEFAULT_DASHSCOPE_ASR_WS_URL,
+    resolve_default_dashscope_realtime_ws_url,
 )
+from app.providers.registry import ProviderRegistry
+from app.providers.volcengine_asr import resolve_default_volcengine_ws_url
+
 DEFAULT_TENCENT_DIAG_WS_URL = "wss://asr.cloud.tencent.com/asr/v2/"
 
 DiagnosticService = Literal["llm", "embedding", "asr", "proxy"]
@@ -445,11 +445,11 @@ async def diagnose_network(
     asr_cfg = settings.get("asr", {}) if isinstance(settings.get("asr"), dict) else {}
     asr_provider = str(asr_cfg.get("provider", "mock")).strip().lower()
     if asr_provider in {"volcengine", "doubao", "bytedance"}:
-        service_specs.append(("asr", DEFAULT_VOLCENGINE_ASR_WS_URL, "websocket"))
+        service_specs.append(("asr", resolve_default_volcengine_ws_url(), "websocket"))
     elif asr_provider in {"dashscope", "aliyun", "alibaba"}:
         asr_engine = str(asr_cfg.get("engine", "")).strip()
         dashscope_url = (
-            DEFAULT_DASHSCOPE_REALTIME_WS_URL
+            resolve_default_dashscope_realtime_ws_url()
             if asr_engine == "qwen3-asr-flash-realtime"
             else DEFAULT_DASHSCOPE_ASR_WS_URL
         )
