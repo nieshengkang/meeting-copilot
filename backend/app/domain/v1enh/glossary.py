@@ -61,6 +61,21 @@ _STOP_TERMS = frozenset(
         "描述",
         "默认",
         "其他",
+        "目录",
+        "概述",
+        "简介",
+        "引言",
+        "附录",
+        "正文",
+        "章节",
+        "会议",
+        "需求",
+        "评审",
+        "需求评审",
+        "会议需求评审",
+        "讨论",
+        "纪要",
+        "文档",
         "http",
         "https",
         "json",
@@ -69,6 +84,14 @@ _STOP_TERMS = frozenset(
         "null",
     }
 )
+
+_HOTWORD_CONTROL_RE = re.compile(r"[,|&=\r\n\t]+")
+_DOC_EXT_RE = re.compile(r"\.(?:docx|md|pdf|xlsx|xls|csv|txt)$", re.IGNORECASE)
+_VERSION_NOISE_RE = re.compile(r"(?:[_\-\s]*[vV]\d+(?:\.\d+)*)$")
+_PAGE_MARKER_RE = re.compile(r"[（(]?\s*第\s*\d+\s*[页章节部分]\s*[）)]?")
+_SECTION_NUM_PREFIX_RE = re.compile(r"^\s*(?:[#*•\-]+\s*)?(?:\d+(?:\.\d+)*[、.\s]*|[一二三四五六七八九十]+[、.\s]+)")
+_IDENTIFIER_TOKEN_RE = re.compile(r"\b[A-Za-z][A-Za-z0-9_\-]{1,23}\b")
+_HEADING_SPLIT_RE = re.compile(r"[›>/\\|｜—–:：;；、，,（）()\[\]【】]+")
 
 
 @dataclass(frozen=True)
@@ -259,8 +282,9 @@ def build_active_hotwords(terms: Sequence[str], *, limit: int = MAX_ACTIVE_HOTWO
     hotwords: list[str] = []
     cap = max(1, min(MAX_ACTIVE_HOTWORDS, int(limit)))
     for raw in terms:
-        cleaned = raw.strip()
-        if not cleaned:
+        cleaned = _HOTWORD_CONTROL_RE.sub(" ", str(raw)).strip()
+        cleaned = " ".join(cleaned.split())
+        if not _is_valid_term(cleaned):
             continue
         key = cleaned.lower()
         if key in seen:
@@ -270,3 +294,56 @@ def build_active_hotwords(terms: Sequence[str], *, limit: int = MAX_ACTIVE_HOTWO
         if len(hotwords) >= cap:
             break
     return hotwords
+
+
+def _extract_clean_phrases_from_label(raw_label: str) -> list[str]:
+    """Extract clean domain phrases and English identifiers from a title or heading path."""
+    text = _PAGE_MARKER_RE.sub(" ", str(raw_label or "")).strip()
+    if not text:
+        return []
+    out: list[str] = []
+    for segment in _HEADING_SPLIT_RE.split(text):
+        seg = _SECTION_NUM_PREFIX_RE.sub("", segment).strip(" _-#*•")
+        if not seg:
+            continue
+        if _is_valid_term(seg):
+            out.append(seg)
+        # Strip trailing generic meeting suffixes like "会员积分V3评审" -> "会员积分V3"
+        stripped_suffix = re.sub(r"(?:需求评审会?|评审会?|项目会?|周会|讨论会|设计文档|需求文档|说明书)$", "", seg).strip(" _-")
+        if stripped_suffix and stripped_suffix != seg and _is_valid_term(stripped_suffix):
+            out.append(stripped_suffix)
+        for ident_match in _IDENTIFIER_TOKEN_RE.finditer(seg):
+            token = ident_match.group(0).strip("_-")
+            if re.fullmatch(r"[vV]\d+", token):
+                continue
+            if _is_valid_term(token):
+                out.append(token)
+    return out
+
+
+def extract_metadata_hotword_candidates(
+    *,
+    meeting_title: str | None = None,
+    doc_filenames: Sequence[str] = (),
+    heading_paths: Sequence[str] = (),
+) -> list[str]:
+    """Extract hotword candidates strictly from meeting title, doc filenames, and heading paths.
+
+    Privacy guarantee (CCR-005 / OD-013): NEVER accepts or inspects document body content.
+    """
+    candidates: list[str] = []
+    if meeting_title and meeting_title.strip():
+        candidates.extend(_extract_clean_phrases_from_label(meeting_title))
+
+    for fname in doc_filenames:
+        stem = _DOC_EXT_RE.sub("", str(fname or "").strip())
+        stem_no_ver = _VERSION_NOISE_RE.sub("", stem).strip(" _-")
+        for target in (stem_no_ver, stem):
+            if target:
+                candidates.extend(_extract_clean_phrases_from_label(target))
+
+    for hpath in heading_paths:
+        if hpath:
+            candidates.extend(_extract_clean_phrases_from_label(hpath))
+
+    return candidates

@@ -8,6 +8,7 @@ Architectural boundary:
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 import math
 import time
@@ -745,6 +746,7 @@ class RealtimeService:
         *,
         settings: dict[str, Any],
         kb_ids_override: Sequence[str] | None = None,
+        meeting_title_override: str | None = None,
         emit_frame_transcripts: bool = False,
         force_mock: bool = False,
     ) -> ASRSession:
@@ -756,15 +758,29 @@ class RealtimeService:
         hotwords: list[str] = []
         if bool(settings.get("asr", {}).get("hotwords_enabled", False)) and self._hotwords_provider is not None:
             kb_ids: list[str] | None = None
+            resolved_title = (
+                meeting_title_override.strip()
+                if meeting_title_override and meeting_title_override.strip()
+                else self._meeting_title
+            )
             if kb_ids_override is not None:
                 cleaned_override = [str(k).strip() for k in kb_ids_override if str(k).strip()]
                 kb_ids = cleaned_override if cleaned_override else None
-            elif self._meeting_id is not None:
+            if self._meeting_id is not None:
                 mtg = self._meeting_repo.get_meeting(self._meeting_id)
-                if mtg is not None and mtg.kb_ids:
-                    kb_ids = mtg.kb_ids
+                if mtg is not None:
+                    if kb_ids_override is None and mtg.kb_ids:
+                        kb_ids = mtg.kb_ids
+                    if not resolved_title and mtg.title:
+                        resolved_title = mtg.title
             try:
-                hotwords = list(self._hotwords_provider(kb_ids))[:100]
+                sig = inspect.signature(self._hotwords_provider)
+                try:
+                    sig.bind(kb_ids, resolved_title)
+                    raw_hotwords = self._hotwords_provider(kb_ids, resolved_title)  # type: ignore[call-arg]
+                except TypeError:
+                    raw_hotwords = self._hotwords_provider(kb_ids)
+                hotwords = list(raw_hotwords)[:100]
             except Exception as exc:
                 logger.warning("Failed to fetch active hotwords for ASR: %s", exc)
                 hotwords = []
@@ -1011,12 +1027,14 @@ class RealtimeService:
             "loopback": "idle",
             "mic": "idle" if resolved_mic else "disabled",
         }
+        title = (meeting_title or "").strip() or "未命名会议"
         force_mock_asr = is_mock
         try:
             await self._open_asr_channel(
                 "loopback",
                 settings=settings,
                 kb_ids_override=kb_ids,
+                meeting_title_override=title,
                 emit_frame_transcripts=False,
                 force_mock=force_mock_asr,
             )
@@ -1025,6 +1043,7 @@ class RealtimeService:
                     "mic",
                     settings=settings,
                     kb_ids_override=kb_ids,
+                    meeting_title_override=title,
                     emit_frame_transcripts=False,
                     force_mock=force_mock_asr,
                 )
@@ -1036,7 +1055,6 @@ class RealtimeService:
             }
             raise
 
-        title = (meeting_title or "").strip() or "未命名会议"
         meeting_id = _make_id("mtg")
         self._meeting_repo.create_meeting(
             meeting_id=meeting_id,

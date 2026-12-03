@@ -33,6 +33,7 @@ from app.storage.v1enh_repo import (
 from .glossary import (
     MAX_ACTIVE_HOTWORDS,
     build_active_hotwords,
+    extract_metadata_hotword_candidates,
     extract_terms_rule_based,
     extract_terms_with_llm,
 )
@@ -429,9 +430,38 @@ class V1EnhService:
     def get_active_hotwords_for_asr(
         self,
         kb_ids: Sequence[str] | None = None,
+        meeting_title: str | None = None,
     ) -> list[str]:
-        """Callback suitable for injection into RealtimeService when hotwords_enabled=True."""
-        return self.get_active_terms(kb_ids).hotwords
+        """Aggregate up to 100 session hotwords (glossary -> meeting title -> KB doc/heading titles).
+
+        Privacy redline (OD-013 / CCR-005): strictly metadata-only; NEVER reads chunk/doc body content.
+        """
+        tier1_glossary = [item.term for item in self._repo.list_active_terms(kb_ids)]
+
+        enabled_kb_map = {kb.id: kb for kb in self._kb_repo.list_kbs() if kb.enabled}
+        if kb_ids:
+            target_kb_ids = [kid for kid in kb_ids if kid in enabled_kb_map]
+        else:
+            target_kb_ids = list(enabled_kb_map.keys())
+
+        doc_filenames: list[str] = []
+        for kid in target_kb_ids:
+            for doc in self._kb_repo.list_documents(kid):
+                if doc.enabled and doc.status == "ready":
+                    doc_filenames.append(doc.filename)
+
+        heading_paths: list[str] = []
+        if target_kb_ids:
+            for chunk_meta in self._kb_repo.list_searchable_chunks(target_kb_ids):
+                if chunk_meta.heading_path:
+                    heading_paths.append(chunk_meta.heading_path)
+
+        tier2_and_3 = extract_metadata_hotword_candidates(
+            meeting_title=meeting_title,
+            doc_filenames=doc_filenames,
+            heading_paths=heading_paths,
+        )
+        return build_active_hotwords([*tier1_glossary, *tier2_and_3], limit=MAX_ACTIVE_HOTWORDS)
 
     # ------------------------------------------------------------------
     # 3.4 Local Usage & Cost Estimation

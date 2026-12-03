@@ -126,7 +126,12 @@ class InMemorySecretStore:
         """Return all active secret values strictly for log redaction."""
         with self._lock:
             values: list[str] = []
-            if self._asr_secret_id and self._asr_secret_id != "__dashscope_api_key__":
+            if self._asr_secret_id and self._asr_secret_id not in {
+                "__dashscope_api_key__",
+                "__volcengine_access_token__",
+                "dashscope",
+                "volcengine",
+            }:
                 values.append(self._asr_secret_id)
             if self._asr_secret_key:
                 values.append(self._asr_secret_key)

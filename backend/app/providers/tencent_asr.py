@@ -6,9 +6,11 @@ import asyncio
 import base64
 import hashlib
 import hmac
+import inspect
 import json
 import logging
 import random
+import re
 import time
 import urllib.parse
 import uuid
@@ -20,6 +22,7 @@ import httpx
 import websockets
 
 from app.core.errors import AppError, ErrorCode
+from app.core.network import NetworkPolicy
 from app.providers.base import (
     DEFAULT_RING_BUFFER_MAX_FRAMES,
     ASRErrorCallback,
@@ -38,6 +41,37 @@ logger = logging.getLogger(__name__)
 DEFAULT_TENCENT_ASR_ENDPOINT = "https://asr.tencentcloudapi.com"
 TENCENT_ASR_WS_HOST = "asr.cloud.tencent.com"
 TENCENT_ASR_WS_PATH_PREFIX = "/asr/v2/"
+
+
+_HOTWORD_FORBIDDEN_CHARS_RE = re.compile(r"[,|&=\r\n\t]+")
+_CONNECT_PARAMS = inspect.signature(websockets.connect).parameters
+_SUPPORTS_PROXY_KWARG = "proxy" in _CONNECT_PARAMS
+
+
+def format_tencent_hotword_list(hotwords: Sequence[str] | None, *, weight: int = 10) -> str:
+    """Format inline Tencent ASR WS v2 `hotword_list` (`word|weight,...`, max 128 items, <=10 chars each)."""
+    if not hotwords:
+        return ""
+    clamped_weight = max(1, min(11, int(weight)))
+    entries: list[str] = []
+    seen: set[str] = set()
+    total_chars = 0
+    for raw in hotwords:
+        cleaned = _HOTWORD_FORBIDDEN_CHARS_RE.sub(" ", str(raw)).strip()
+        if not cleaned or len(cleaned) > 10:
+            continue
+        key = cleaned.lower()
+        if key in seen:
+            continue
+        piece = f"{cleaned}|{clamped_weight}"
+        if entries and total_chars + 1 + len(piece) > 1024:
+            break
+        seen.add(key)
+        entries.append(piece)
+        total_chars += len(piece) + (1 if len(entries) > 1 else 0)
+        if len(entries) >= 100:
+            break
+    return ",".join(entries)
 
 
 @dataclass(frozen=True)
@@ -64,6 +98,7 @@ def build_tencent_asr_ws_url(
     voice_format: int = 1,
     needvad: int = 1,
     hotword_id: str | None = None,
+    hotwords: Sequence[str] | None = None,
 ) -> SignedTencentASRUrl:
     """Build an HMAC-SHA1 signed Tencent Cloud Real-Time ASR WebSocket v2 URL.
 
@@ -102,6 +137,9 @@ def build_tencent_asr_ws_url(
     }
     if hotword_id and hotword_id.strip():
         params["hotword_id"] = hotword_id.strip()
+    inline_hotword_list = format_tencent_hotword_list(hotwords)
+    if inline_hotword_list:
+        params["hotword_list"] = inline_hotword_list
 
     sorted_items = sorted(params.items(), key=lambda kv: kv[0])
     query_plain = "&".join(f"{k}={v}" for k, v in sorted_items)
@@ -125,11 +163,37 @@ def build_tencent_asr_ws_url(
     )
 
 
-WSConnector = Callable[[str], Awaitable[Any]]
+WSConnector = Callable[..., Awaitable[Any]]
 
 
-async def _default_ws_connector(url: str) -> Any:
-    return await websockets.connect(url, ping_interval=20, ping_timeout=20, open_timeout=10)
+async def _default_ws_connector(url: str, proxy_url: str | None = None) -> Any:
+    if proxy_url and not _SUPPORTS_PROXY_KWARG:
+        raise AppError(
+            code=ErrorCode.NETWORK_PROXY_FAILED,
+            status_code=502,
+            message="当前 websockets 版本不支持显式代理，请升级依赖或改用直连",
+        )
+    kwargs: dict[str, Any] = {
+        "ping_interval": 20,
+        "ping_timeout": 20,
+        "open_timeout": 10,
+    }
+    if _SUPPORTS_PROXY_KWARG:
+        kwargs["proxy"] = proxy_url
+    return await websockets.connect(url, **kwargs)
+
+
+async def _invoke_tencent_ws_connector(
+    connector: WSConnector,
+    url: str,
+    proxy_url: str | None,
+) -> Any:
+    try:
+        sig = inspect.signature(connector)
+        sig.bind(url, proxy_url)
+    except (TypeError, ValueError):
+        return await connector(url)
+    return await connector(url, proxy_url)
 
 
 class TencentRealtimeASRSession(ASRSession):
@@ -147,6 +211,7 @@ class TencentRealtimeASRSession(ASRSession):
         on_status: ASRStatusCallback | None = None,
         on_error: ASRErrorCallback | None = None,
         ws_connector: WSConnector | None = None,
+        network_policy: NetworkPolicy | None = None,
         ring_buffer_max_frames: int = DEFAULT_RING_BUFFER_MAX_FRAMES,
         base_backoff_s: float = 0.5,
         max_backoff_s: float = 10.0,
@@ -161,6 +226,7 @@ class TencentRealtimeASRSession(ASRSession):
         self._on_status = on_status
         self._on_error = on_error
         self._ws_connector = ws_connector or _default_ws_connector
+        self._network_policy = network_policy
         self._ring_buffer = BoundedPCMFrameBuffer(max_frames=ring_buffer_max_frames)
         self._base_backoff_s = max(0.0, float(base_backoff_s))
         self._max_backoff_s = max(self._base_backoff_s, float(max_backoff_s))
@@ -214,8 +280,43 @@ class TencentRealtimeASRSession(ASRSession):
             secret_id=self._secret_id,
             secret_key=self._secret_key,
             engine_model_type=self._engine_model_type,
+            hotwords=self._hotwords if self._hotwords else None,
         )
-        ws = await self._ws_connector(signed.url)
+        if self._network_policy is not None:
+            attempts = self._network_policy.iter_attempts(signed.url)
+            ws = None
+            last_error: AppError | None = None
+            for attempt in attempts:
+                try:
+                    ws = await _invoke_tencent_ws_connector(
+                        self._ws_connector,
+                        signed.url,
+                        self._network_policy.websocket_proxy_url(attempt),
+                    )
+                    break
+                except AppError:
+                    raise
+                except Exception as exc:
+                    err = self._network_policy.map_websocket_exception(
+                        exc,
+                        target_label="Tencent ASR",
+                        attempt=attempt,
+                        timeout_ms=10_000,
+                    )
+                    last_error = err
+                    if self._network_policy.should_retry(attempt, attempts, err):
+                        continue
+                    raise err from exc
+            if ws is None:
+                if last_error is not None:
+                    raise last_error
+                raise AppError(
+                    code=ErrorCode.PROVIDER_UNREACHABLE,
+                    status_code=502,
+                    message="Tencent ASR endpoint is unreachable",
+                )
+        else:
+            ws = await _invoke_tencent_ws_connector(self._ws_connector, signed.url, None)
         self._ws = ws
         self._reconnect_attempts = 0
         await self._set_status("connected")
@@ -419,6 +520,7 @@ class TencentASRProvider(ASRProvider):
         endpoint: str = DEFAULT_TENCENT_ASR_ENDPOINT,
         transport: httpx.AsyncBaseTransport | None = None,
         ws_connector: WSConnector | None = None,
+        network_policy: NetworkPolicy | None = None,
     ) -> None:
         self._provider = provider
         self._app_id = app_id.strip()
@@ -429,6 +531,7 @@ class TencentASRProvider(ASRProvider):
         self._endpoint = endpoint
         self._transport = transport
         self._ws_connector = ws_connector
+        self._network_policy = network_policy
 
     @property
     def provider_name(self) -> str:
@@ -529,5 +632,6 @@ class TencentASRProvider(ASRProvider):
             on_status=on_status,
             on_error=on_error,
             ws_connector=self._ws_connector,
+            network_policy=self._network_policy,
             hotwords=active_hotwords,
         )
