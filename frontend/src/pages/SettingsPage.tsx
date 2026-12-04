@@ -122,9 +122,25 @@ const SETTINGS_CATEGORIES: ReadonlyArray<{
 const DASHSCOPE_COMPAT_BASE_URL =
   'https://dashscope.aliyuncs.com/compatible-mode/v1';
 
+const VOLCENGINE_ASR_MODELS = [
+  {
+    value: 'seedasr_twopass',
+    label: '豆包大模型 2.0 · 双向流式二遍精修（推荐）',
+  },
+  {
+    value: 'seedasr_streaming',
+    label: '豆包大模型 2.0 · 纯流式极速模式',
+  },
+  {
+    value: 'bigmodel_twopass',
+    label: '豆包流式大模型 1.0 · 二遍精修（兼容 1.0 资源包）',
+  },
+] as const;
+
 const DASHSCOPE_ASR_MODELS = [
-  { value: 'paraformer-realtime-v2', label: 'Paraformer v2（推荐）' },
-  { value: 'fun-asr-realtime', label: 'FunASR Realtime' },
+  { value: 'paraformer-realtime-v2', label: 'Paraformer v2（兼容默认）' },
+  { value: 'fun-asr-realtime', label: 'FunASR Realtime（端到端抗噪）' },
+  { value: 'qwen3-asr-flash-realtime', label: 'Qwen3-ASR-Flash（千问实时大模型）' },
 ] as const;
 
 const DASHSCOPE_LLM_MODELS = [
@@ -723,6 +739,20 @@ export function SettingsPage() {
   };
 
   // Quick Provider Presets
+  const handleApplyVolcengineAsrPreset = async () => {
+    cancelPendingAutoSave();
+    updateAsr({
+      provider: 'volcengine',
+      engine: 'seedasr_twopass',
+      hotwords_enabled: true,
+    });
+    setAdvancedMode(true);
+    if (apiClient) {
+      await saveSettings(apiClient).catch(() => undefined);
+    }
+    toast.info('已切换为「火山引擎豆包大模型流式 ASR（二遍精修）」，请填写 APP ID 与 Access Token');
+  };
+
   const handleApplyTencentDeepSeekPreset = async () => {
     cancelPendingAutoSave();
     let deepseek = useSettingsStore
@@ -784,7 +814,12 @@ export function SettingsPage() {
   // Advanced Mode secret handlers
   const handleSaveAsrSecret = async () => {
     const isDashScope = settings.asr.provider === 'dashscope';
-    const effectiveSecretId = isDashScope ? '__dashscope_api_key__' : asrSecretId.trim();
+    const isVolcengine = settings.asr.provider === 'volcengine';
+    const effectiveSecretId = isDashScope
+      ? '__dashscope_api_key__'
+      : isVolcengine
+        ? (settings.asr.app_id ?? '').trim() || '__volcengine_access_token__'
+        : asrSecretId.trim();
     const effectiveSecretKey = asrSecretKey.trim();
     if (!bridge || !effectiveSecretId || !effectiveSecretKey) return;
     cancelPendingAutoSave();
@@ -1530,9 +1565,34 @@ export function SettingsPage() {
                   <div
                     className={cn(
                       'grid grid-cols-1 gap-3',
-                      isProduction ? 'sm:grid-cols-2' : 'sm:grid-cols-3',
+                      isProduction ? 'sm:grid-cols-3' : 'sm:grid-cols-2 lg:grid-cols-4',
                     )}
                   >
+                    <div
+                      data-testid="provider-preset-volcengine"
+                      className="flex flex-col justify-between rounded-xl border border-brand/30 bg-surface p-4 shadow-soft transition-colors hover:border-brand/50"
+                    >
+                      <div>
+                        <div className="flex items-center gap-1.5 text-sm font-semibold text-ink-primary">
+                          <span>火山豆包大模型 ASR</span>
+                          <Badge variant="brand" size="sm" shape="pill">
+                            高精度推荐
+                          </Badge>
+                        </div>
+                        <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
+                          飞书妙记同源 Seed-ASR 双向流式二遍精修，中英混说、专有术语与嘈杂会议识别率显著提升。
+                        </p>
+                      </div>
+                      <Button
+                        variant="secondary"
+                        size="xs"
+                        className="mt-3 w-full"
+                        onClick={() => void handleApplyVolcengineAsrPreset()}
+                      >
+                        切换至豆包流式 ASR
+                      </Button>
+                    </div>
+
                     <div
                       data-testid="provider-preset-tencent-deepseek"
                       className="flex flex-col justify-between rounded-xl border border-hairline bg-surface p-4 shadow-soft transition-colors hover:border-border-soft"
@@ -1648,22 +1708,32 @@ export function SettingsPage() {
                         onChange={(e) => {
                           const nextProvider = e.target.value;
                           const currentEngine = settings.asr.engine.trim();
-                          if (nextProvider === 'dashscope') {
-                            const shouldSwitchEngine =
-                              !currentEngine ||
-                              currentEngine === '16k_zh' ||
-                              currentEngine === 'bigmodel';
+                          if (nextProvider === 'volcengine') {
+                            const validVolc = VOLCENGINE_ASR_MODELS.some(
+                              (m) => m.value === currentEngine,
+                            );
                             updateAsr({
                               provider: nextProvider,
-                              ...(shouldSwitchEngine
-                                ? { engine: 'paraformer-realtime-v2' }
-                                : {}),
+                              ...(validVolc ? {} : { engine: 'seedasr_twopass' }),
+                            });
+                          } else if (nextProvider === 'dashscope') {
+                            const validDash = DASHSCOPE_ASR_MODELS.some(
+                              (m) => m.value === currentEngine,
+                            );
+                            updateAsr({
+                              provider: nextProvider,
+                              ...(validDash
+                                ? {}
+                                : { engine: 'paraformer-realtime-v2' }),
                             });
                           } else if (nextProvider === 'tencent') {
                             const shouldSwitchEngine =
                               !currentEngine ||
                               currentEngine.startsWith('paraformer') ||
-                              currentEngine.startsWith('fun-asr');
+                              currentEngine.startsWith('fun-asr') ||
+                              currentEngine.startsWith('qwen3') ||
+                              currentEngine.startsWith('seedasr') ||
+                              currentEngine.startsWith('bigmodel');
                             updateAsr({
                               provider: nextProvider,
                               ...(shouldSwitchEngine ? { engine: '16k_zh' } : {}),
@@ -1681,7 +1751,12 @@ export function SettingsPage() {
                             未配置（请选择真实 ASR 服务商）
                           </option>
                         ) : null}
-                        <option value="dashscope">阿里云百炼实时语音识别（Paraformer）</option>
+                        <option value="volcengine">
+                          火山引擎豆包大模型流式识别（Seed-ASR · 推荐）
+                        </option>
+                        <option value="dashscope">
+                          阿里云百炼实时语音识别（Qwen3 / Paraformer）
+                        </option>
                         <option value="tencent">腾讯云实时语音识别</option>
                       </select>
                     </div>
@@ -1694,6 +1769,23 @@ export function SettingsPage() {
                         <div className="mt-1.5 rounded-lg bg-brand-soft px-3 py-2 text-xs text-brand dark:text-brand-hover">
                           无需 AppID，填写阿里云百炼 API Key（sk-...）即可。
                         </div>
+                      </div>
+                    ) : settings.asr.provider === 'volcengine' ? (
+                      <div>
+                        <label
+                          htmlFor="asr-app-id"
+                          className="block text-xs font-medium text-ink-secondary"
+                        >
+                          火山引擎 APP ID（新版 API Key 留空）
+                        </label>
+                        <Input
+                          id="asr-app-id"
+                          data-testid="asr-app-id-input"
+                          value={settings.asr.app_id ?? ''}
+                          onChange={(e) => updateAsr({ app_id: e.target.value })}
+                          placeholder="新版豆包语音控制台用 API Key 时留空；仅旧版 Access Token 填写"
+                          className="mt-1.5"
+                        />
                       </div>
                     ) : (
                       <div>
@@ -1721,7 +1813,27 @@ export function SettingsPage() {
                       >
                         识别引擎模型
                       </label>
-                      {settings.asr.provider === 'dashscope' ? (
+                      {settings.asr.provider === 'volcengine' ? (
+                        <select
+                          id="asr-engine"
+                          data-testid="asr-volcengine-engine-select"
+                          value={
+                            VOLCENGINE_ASR_MODELS.some(
+                              (m) => m.value === settings.asr.engine,
+                            )
+                              ? settings.asr.engine
+                              : 'seedasr_twopass'
+                          }
+                          onChange={(e) => updateAsr({ engine: e.target.value })}
+                          className={selectClass}
+                        >
+                          {VOLCENGINE_ASR_MODELS.map((m) => (
+                            <option key={m.value} value={m.value}>
+                              {m.label}
+                            </option>
+                          ))}
+                        </select>
+                      ) : settings.asr.provider === 'dashscope' ? (
                         <select
                           id="asr-engine"
                           value={
@@ -1753,10 +1865,10 @@ export function SettingsPage() {
                   <div className="mt-4 flex items-center justify-between gap-3 rounded-lg bg-subtle/50 px-3 py-2.5">
                     <div>
                       <div className="text-xs font-medium text-ink-primary">
-                        启用业务术语热词增强
+                        启用业务术语与关联知识库热词增强
                       </div>
                       <p className="text-[11px] text-ink-muted">
-                        自动将知识库术语表同步给语音识别，提升专有名词识别准确度
+                        开会自动聚合「启用术语表 + 会议标题 + 关联知识库文档/章节标题」（上限 100 词，绝不外发文档正文），提升中英混说与专有名词识别率
                       </p>
                     </div>
                     <Switch
@@ -1774,9 +1886,11 @@ export function SettingsPage() {
                       <div className="flex items-center gap-2 text-xs font-medium text-ink-primary">
                         <KeyRound className="h-3.5 w-3.5 text-ink-muted" />
                         <span>
-                          {settings.asr.provider === 'dashscope'
-                            ? '阿里云百炼 API Key（本机加密保护）'
-                            : '语音识别密钥凭证（本机加密保护）'}
+                          {settings.asr.provider === 'volcengine'
+                            ? '火山引擎 API Key / Access Token（本机加密保护）'
+                            : settings.asr.provider === 'dashscope'
+                              ? '阿里云百炼 API Key（本机加密保护）'
+                              : '语音识别密钥凭证（本机加密保护）'}
                         </span>
                       </div>
                       <Badge
@@ -1788,7 +1902,22 @@ export function SettingsPage() {
                       </Badge>
                     </div>
 
-                    {settings.asr.provider === 'dashscope' ? (
+                    {settings.asr.provider === 'volcengine' ? (
+                      <div className="mt-3 space-y-1.5">
+                        <Input
+                          type="password"
+                          autoComplete="off"
+                          inputSize="sm"
+                          data-testid="asr-volcengine-token-input"
+                          value={asrSecretKey}
+                          onChange={(e) => setAsrSecretKey(e.target.value)}
+                          placeholder="输入新版豆包语音控制台 API Key（推荐，APP ID 留空）或旧版 Access Token"
+                        />
+                        <p className="text-[11px] text-ink-muted">
+                          新版豆包语音控制台请从「控制台 → API Key 管理」复制 API Key 并保持上方 APP ID 留空；切换 ASR 服务商后请重新粘贴密钥并点击「加密保存并同步」。
+                        </p>
+                      </div>
+                    ) : settings.asr.provider === 'dashscope' ? (
                       <div className="mt-3">
                         <Input
                           type="password"
@@ -1828,7 +1957,9 @@ export function SettingsPage() {
                         disabled={
                           !bridge ||
                           !asrSecretKey.trim() ||
-                          (settings.asr.provider !== 'dashscope' && !asrSecretId.trim())
+                          (settings.asr.provider !== 'dashscope' &&
+                            settings.asr.provider !== 'volcengine' &&
+                            !asrSecretId.trim())
                         }
                         onClick={() => void handleSaveAsrSecret()}
                       >

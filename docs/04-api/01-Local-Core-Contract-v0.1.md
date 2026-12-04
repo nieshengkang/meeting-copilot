@@ -95,6 +95,7 @@ Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确�
   },
   "asr": {
     "provider": "mock",
+    "app_id": "",
     "engine": "16k_zh",
     "hotwords_enabled": false,
     "has_credentials": false
@@ -147,7 +148,15 @@ Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确�
 `audio` 新增 Wave 10（CCR-003 / v1.4.0）向后兼容字段：
 - `remote_diarization_enabled`: 默认 `true`；关闭后所有 `loopback` 固定归入 `spk_other`，回退 v1.3.0 行为；
 - `diarization_match_threshold`: 余弦相似度匹配阈值，范围 `[0.40, 0.75]`，默认 `0.54`；
-- `asr_max_sentence_silence_ms`: 百炼实时 ASR 断句静音阈值，范围 `[250, 1200]`，默认 `500`（同时启用标点预测、关闭语义断句）。
+- `asr_max_sentence_silence_ms`: 实时 ASR 断句静音阈值，范围 `[250, 1200]`，默认 `500`（同时启用标点预测、关闭语义断句）。
+
+`asr` 新增 Wave 12（CCR-005 / v1.6.0）向后兼容扩展：
+- `provider`: `"mock" | "volcengine" | "dashscope" | "tencent"`（兼容 `"aliyun" | "alibaba"` 别名）；
+- `app_id`: 火山引擎存放非敏感 `APP ID`（握手头 `X-Api-App-Key`），腾讯云存放 `AppID`，百炼保持 `""`；
+- `engine`:
+  - `volcengine`：`"seedasr_twopass"`（默认推荐：`volc.seedasr.sauc.duration` + `bigmodel_async` + 二遍精修）| `"seedasr_streaming"`（2.0 纯流式）| `"bigmodel_twopass"`（1.0 资源包兼容档）；未知残留值自动纠偏为 `"seedasr_twopass"`；
+  - `dashscope`：`"paraformer-realtime-v2"`（默认兼容）| `"fun-asr-realtime"` | `"qwen3-asr-flash-realtime"`；未知残留值自动纠偏为 `"paraformer-realtime-v2"`；
+  - `tencent`：`"16k_zh"` | `"16k_zh_large"`。
 
 ### 3.3 更新非敏感设置
 - `PUT /api/v1/settings`（需鉴权）
@@ -183,6 +192,10 @@ Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确�
 }
 ```
 - `proxy_password` 由 Electron 从 `safeStorage` 解密后同步；Python 仅内存持有，绝不写入 SQLite、日志、错误 details 或导出包。
+- `asr` 双字段密钥映射（CCR-005）：
+  - `volcengine`：`secret_id` 存当前 `app_id`（或非空占位 `"volcengine"`），`secret_key` 存火山控制台 `Access Token`（`X-Api-Access-Key`）；
+  - `dashscope`：`secret_id` 存非空占位（如 `"dashscope"`），`secret_key` 存百炼 `API Key`；
+  - `tencent`：`secret_id` 存 `SecretId`，`secret_key` 存 `SecretKey`。
 
 ### 3.5 服务连通性测试
 - `POST /api/v1/connectivity/test`（需鉴权）
@@ -243,7 +256,7 @@ Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确�
   ]
 }
 ```
-- `checks` 至少覆盖 LLM（DNS、TCP 443、HTTPS `/models`）、Embedding（DNS、TCP 443、HTTPS `/models`）、DashScope ASR（DNS、TCP 443、WebSocket 握手）与当前代理（config/DNS/TCP，如有）。
+- `checks` 至少覆盖 LLM（DNS、TCP 443、HTTPS `/models`）、Embedding（DNS、TCP 443、HTTPS `/models`）、当前配置的真实 ASR（`volcengine` `openspeech.bytedance.com` / `dashscope` `/api-ws/v1/inference` 或 `/api-ws/v1/realtime` / `tencent` `asr.cloud.tencent.com` 的 DNS、TCP 443 与受 `NetworkPolicy` 管控的连通性握手）与当前代理（config/DNS/TCP，如有）。
 - `status`: `ok | failed | skipped`；`via`: `direct | proxy | none`。Mock 服务必须显示 `skipped`，不得伪装真实探测。
 - 诊断响应不得包含 API Key、代理密码或完整凭据 URL。
 

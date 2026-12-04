@@ -26,8 +26,16 @@ FORBIDDEN_SECRET_KEYS = frozenset(
 
 TRANSIENT_STATUS_KEYS = frozenset({"has_credentials", "has_api_key", "has_proxy_password"})
 _DASHSCOPE_PROVIDER_ALIASES = frozenset({"dashscope", "aliyun", "alibaba"})
-_SUPPORTED_DASHSCOPE_ENGINES = frozenset({"paraformer-realtime-v2", "fun-asr-realtime"})
+_SUPPORTED_DASHSCOPE_ENGINES = frozenset(
+    {"paraformer-realtime-v2", "fun-asr-realtime", "qwen3-asr-flash-realtime"}
+)
 _DEFAULT_DASHSCOPE_ENGINE = "paraformer-realtime-v2"
+
+_VOLCENGINE_PROVIDER_ALIASES = frozenset({"volcengine", "doubao", "bytedance"})
+_SUPPORTED_VOLCENGINE_ENGINES = frozenset(
+    {"seedasr_twopass", "seedasr_streaming", "bigmodel_twopass"}
+)
+_DEFAULT_VOLCENGINE_ENGINE = "seedasr_twopass"
 
 
 def _normalize_asr_section_in_place(settings: dict[str, Any]) -> None:
@@ -35,7 +43,12 @@ def _normalize_asr_section_in_place(settings: dict[str, Any]) -> None:
     if not isinstance(asr, dict):
         return
     provider = str(asr.get("provider", "")).strip().lower()
-    if provider in _DASHSCOPE_PROVIDER_ALIASES:
+    if provider in _VOLCENGINE_PROVIDER_ALIASES:
+        asr["provider"] = "volcengine"
+        engine = str(asr.get("engine", "")).strip().lower()
+        if engine not in _SUPPORTED_VOLCENGINE_ENGINES:
+            asr["engine"] = _DEFAULT_VOLCENGINE_ENGINE
+    elif provider in _DASHSCOPE_PROVIDER_ALIASES:
         engine = str(asr.get("engine", "")).strip()
         if engine not in _SUPPORTED_DASHSCOPE_ENGINES:
             asr["engine"] = _DEFAULT_DASHSCOPE_ENGINE

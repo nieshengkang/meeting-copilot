@@ -133,7 +133,11 @@ describe('Production mode UI guards, pre-start readiness & granular mock badges'
     const engineSelect = document.getElementById('asr-engine') as HTMLSelectElement;
     expect(engineSelect.tagName).toBe('SELECT');
     const optionValues = Array.from(engineSelect.options).map((o) => o.value);
-    expect(optionValues).toEqual(['paraformer-realtime-v2', 'fun-asr-realtime']);
+    expect(optionValues).toEqual([
+      'paraformer-realtime-v2',
+      'fun-asr-realtime',
+      'qwen3-asr-flash-realtime',
+    ]);
 
     // OnboardingModal hides "先用演示模式体验" when isProduction=true
     render(

@@ -20,6 +20,7 @@ from app.providers.openai_compat import (
     OpenAICompatLLMProvider,
 )
 from app.providers.tencent_asr import TencentASRProvider
+from app.providers.volcengine_asr import VolcengineASRProvider
 
 
 class ProviderRegistry:
@@ -72,26 +73,40 @@ class ProviderRegistry:
                     status_code=400,
                     message=(
                         "生产环境已禁用模拟语音识别（Mock ASR），请前往「系统设置 → 模型与服务商」"
-                        "配置阿里云百炼或腾讯云真实语音识别及密钥"
+                        "配置火山引擎豆包、阿里云百炼或腾讯云真实语音识别及密钥"
                     ),
                     details={"target": "asr", "provider": "mock"},
                 )
             return MockASRProvider()
         secret_id, secret_key = secrets.get_asr_credentials()
+        audio_cfg = settings.get("audio", {}) if isinstance(settings, dict) else {}
+        raw_silence = audio_cfg.get("asr_max_sentence_silence_ms", DEFAULT_MAX_SENTENCE_SILENCE_MS)
+        try:
+            max_silence_ms = max(250, min(1200, int(raw_silence)))
+        except (TypeError, ValueError):
+            max_silence_ms = DEFAULT_MAX_SENTENCE_SILENCE_MS
+
+        network_policy = self.build_network_policy(settings, secrets)
+        if provider_name in {"volcengine", "doubao", "bytedance"}:
+            return VolcengineASRProvider(
+                provider="volcengine",
+                app_id=str(asr_cfg.get("app_id", "")).strip(),
+                secret_id=secret_id,
+                access_key=secret_key,
+                engine=str(asr_cfg.get("engine", "seedasr_twopass")).strip(),
+                hotwords_enabled=bool(asr_cfg.get("hotwords_enabled", False)),
+                network_policy=network_policy,
+                max_sentence_silence_ms=max_silence_ms,
+            )
         if provider_name in {"dashscope", "aliyun", "alibaba"}:
-            audio_cfg = settings.get("audio", {}) if isinstance(settings, dict) else {}
-            raw_silence = audio_cfg.get("asr_max_sentence_silence_ms", DEFAULT_MAX_SENTENCE_SILENCE_MS)
-            try:
-                max_silence_ms = max(250, min(1200, int(raw_silence)))
-            except (TypeError, ValueError):
-                max_silence_ms = DEFAULT_MAX_SENTENCE_SILENCE_MS
             return DashScopeASRProvider(
                 provider=provider_name,
                 model=str(asr_cfg.get("engine", "paraformer-realtime-v2")).strip(),
                 hotwords_enabled=bool(asr_cfg.get("hotwords_enabled", False)),
                 api_key=secret_key,
-                network_policy=self.build_network_policy(settings, secrets),
+                network_policy=network_policy,
                 max_sentence_silence_ms=max_silence_ms,
+                http_transport=self._http_transport,
             )
         return TencentASRProvider(
             provider=provider_name,
@@ -101,6 +116,7 @@ class ProviderRegistry:
             secret_id=secret_id,
             secret_key=secret_key,
             transport=self._http_transport,
+            network_policy=network_policy,
         )
 
     def resolve_llm(

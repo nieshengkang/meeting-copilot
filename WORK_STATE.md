@@ -2,15 +2,15 @@
 
 > 唯一当前状态入口。严禁靠聊天历史推测项目进度；本文件保持“一页纸”精简，历史版本归档至 `planning/history/`。
 
-- **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.5 / 生产稳定版 V1.5.0）`
+- **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.6.0 生产稳定版）`
 - **MODE**: `FULL`
-- **STATE_VERSION**: `33.0`
-- **UPDATED_AT**: `2026-11-29`
-- **CURRENT_PHASE**: `RELEASE`
-- **CURRENT_STATUS**: `V1_5_0_RELEASED`
-- **VERIFIED_BASELINE**: `v1.5.0 发布分支 chore/v1.5.0-release 实测全绿（5 Arch 0 violations · 10 tool tests · 258 BE · 25 E2E 0 skip · 181 FE · PyInstaller 冻结 .docx/.pdf/.xlsx 9/9 真冒烟 · Windows NSIS Setup 1.5.0-x64.exe 258.3 MB）`
-- **NEXT_PHASE**: `待人工 CTO 提出下一波需求或新里程碑目标`
-- **CURRENT_AUTHORIZATION**: `2026-11-29 人工 CTO 批准将 PR #79 合入 develop 并发布 main（v1.5.0）；PR #79 已合入 develop（f5e8b37），当前已完成 v1.5.0 打包与双分支同步发布`
+- **STATE_VERSION**: `38.0`
+- **UPDATED_AT**: `2026-12-04`
+- **CURRENT_PHASE**: `W4_RELEASED_V1_6_0`
+- **CURRENT_STATUS**: `V1_6_0_RELEASED_ON_MAIN_AND_DEVELOP_READY_FOR_NEXT_WAVE`
+- **VERIFIED_BASELINE**: `v1.6.0（Wave 12 PR #82 + 火山新版 X-Api-Key 热修 PR #83）已由 chore/v1.6.0-release 同步发布 main 与 develop；5 Arch 0 violations · 10 tool tests · 269 BE · 26 E2E 0 skip · 183 FE · PyInstaller 冻结 10/10 真冒烟 · Windows NSIS 258.35 MB 安装包已构建并发布 GitHub Release`
+- **NEXT_PHASE**: `等待人工 CTO 提出下一波产品需求规划（Wave 13）或反馈 v1.6.0 生产使用问题`
+- **CURRENT_AUTHORIZATION**: `2026-12-04 人工 CTO 批准构建 v1.6.0 Windows 安装包并创建发版 PR 同步至 main 发布`
 
 ---
 
@@ -25,7 +25,8 @@
 - **v1.4.0 网络策略版本（PR `#67`，随 `v1.4.0` 发布）**：LLM/Embedding/DashScope ASR 统一 NetworkPolicy，新增直连优先 auto、Windows 系统代理、自定义代理、本机代理凭据安全、网络诊断与 DNS/代理/TLS/超时/鉴权错误区分；导出保留模型配置但不含任何网络字段，导入保留目标电脑 audio ID/network/代理密码；证据归档于 [v1.4.0 验收报告](planning/progress/2026-11-25/network-policy/ACCEPTANCE_REPORT.md)。
 - **台账与工作区收口（2026-11-26 ~ 2026-11-27，docs-only）**：补齐 Wave 8 / Wave 9 / Wave 10 共 13 个 Issue 文档，`ISSUE_CATALOG` 由 28 行补齐至 36 行；一并归档两份历史 PRD 检索验收证据目录（`2026-11-23/prd-retrieval-acceptance/`、`2026-11-24/asset-permission-prd/`），`*.lnk` 加入 `.gitignore`，修正 Wave 7 索引状态并清理失效临时 worktree；无业务代码改动。详见 [LEDGER-CLOSEOUT-REPORT.md](planning/progress/2026-11-26/ledger-closeout/REPORT.md)。
 - **Wave 11 知识库多格式文档导入与超大表格分块升级（PR `#78` / `3d30a00`，已随 `v1.5.0` 发布 `main`）**：基于 [CCR-004](planning/ccr/CCR-004-multi-format-kb-upload-and-table-chunking.md) 与 [15 号增量裁决](docs/01-prd/15-Wave11-多格式文档导入与大表分块增量裁决-v1.0.md)，交付 `M11-BE-001` / `M11-BE-002` / `M11-FE-001` / `M11-QA-001`（`.docx/.md/.pdf/.xlsx/.xls/.csv/.txt` 7 种格式、超万行保护、`>1,200` 字表格整行切分+表头复写、前端类型徽标与人话引导、PyInstaller 冻结 `.pdf`/`.xlsx` 真冒烟）；证据归档于 [Wave 11 验收报告](planning/progress/2026-11-29/wave-11-multi-format-kb/ACCEPTANCE_REPORT.md)。
-- 总目录计数：**`DONE 40 / READY 0 / IN_PROGRESS 0 / BLOCKED 0 / BACKLOG 0`**。
+- **Wave 12 大模型实时 ASR 引擎升级与动态热词闭环（PR `#82` / `7fa2cea` + 火山新版 `X-Api-Key` 热修 PR `#83` / `2a9fa71`，已随 `v1.6.0` 发布 `main`）**：基于 [CCR-005](planning/ccr/CCR-005-volcengine-seed-asr-and-dynamic-hotwords.md) 与 [16 号增量裁决](docs/01-prd/16-Wave12-大模型实时ASR替换与动态热词增量裁决-v1.0.md)，交付 `M12-BE-001` / `M12-BE-002` / `M12-FE-001` / `M12-QA-001`（火山引擎豆包 `Seed-ASR` WebSocket v3 二遍精修、新版 `X-Api-Key` 单密钥与旧版双字段双兼容、真实 401/403 报错透传与字级时间戳、三级动态热词自动聚合且严禁外发知识库正文、百炼 `qwen3-asr-flash-realtime` 与词表缓存透传、腾讯内联热词与代理、前端推荐卡片与状态条、提交前 WS fail-closed 加固、跨进程 E2E 与 PyInstaller 冻结 10/10 真冒烟）；证据归档于 [Wave 12 验收报告](planning/progress/2026-12-03/wave-12-volcengine-asr-hotwords/ACCEPTANCE_REPORT.md)。
+- 总目录计数：**`DONE 44 / REVIEW 0 / READY 0 / IN_PROGRESS 0 / BLOCKED 0 / BACKLOG 0`**。
 
 ## 2. 已验证里程碑与证据索引
 
@@ -40,6 +41,7 @@
 - `2026-11-26`：**`v1.2.0` / `v1.2.1` / `v1.3.0` / `v1.4.0` 版本线** — [v1.2.0](planning/progress/2026-11-25/v1.2.0-release/RELEASE_NOTES_v1.2.0.md) · [v1.2.1](planning/progress/2026-11-25/v1.2.1-release/RELEASE_NOTES_v1.2.1.md) · [v1.3.0](planning/progress/2026-11-25/v1.3.0-release/RELEASE_NOTES_v1.3.0.md) · [v1.4.0](planning/progress/2026-11-25/v1.4.0-release/RELEASE_NOTES_v1.4.0.md) · [14 号网络裁决](docs/01-prd/14-Wave10-跨电脑网络策略增量裁决-v1.0.md) · [14 号声纹裁决](docs/01-prd/14-Wave10-远端多人声纹分离与剧本化解释增量裁决-v1.0.md) · [网络 CCR-003](planning/ccr/CCR-003-local-network-policy-and-proxy.md) · [声纹 CCR-003](planning/ccr/CCR-003-remote-speaker-diarization-and-scripted-prompt.md)
 - `2026-11-26`：**Wave 8/9/10 台账与工作区收口（docs-only）** — [LEDGER-CLOSEOUT-REPORT](planning/progress/2026-11-26/ledger-closeout/REPORT.md)
 - `2026-11-29`：**`v1.5.0` 正式发布（Wave 11 知识库多格式文档导入与大表分块升级）** — [v1.5.0 发布说明](planning/progress/2026-11-29/v1.5.0-release/RELEASE_NOTES_v1.5.0.md) · [WAVE_11_PLAN](planning/WAVE_11_PLAN.md) · [15 号增量裁决](docs/01-prd/15-Wave11-多格式文档导入与大表分块增量裁决-v1.0.md) · [CCR-004](planning/ccr/CCR-004-multi-format-kb-upload-and-table-chunking.md) · [Wave 11 验收报告](planning/progress/2026-11-29/wave-11-multi-format-kb/ACCEPTANCE_REPORT.md) · [CI Run 46216071694](https://github.com/nieshengkang/meeting-copilot/actions/runs/46216071694)
-- **终端用户安装**：`v1.5.0` 已发布至 [GitHub Release](https://github.com/nieshengkang/meeting-copilot/releases/tag/v1.5.0)，安装包 `Meeting-Copilot-Setup-1.5.0-x64.exe`（258.3 MB，SHA256 `8F0FFD250D5D1D2C8A1BC9D2EE4A171C22B97E0A4C61DDD0CD54E3116F4E6404`），同时提供 `SHA256SUMS.txt`。
+- `2026-12-04`：**`v1.6.0` 正式发布（Wave 12 大模型实时 ASR 升级与三级动态热词闭环）** — [v1.6.0 发布说明](planning/progress/2026-12-04/v1.6.0-release/RELEASE_NOTES_v1.6.0.md) · [WAVE_12_PLAN](planning/WAVE_12_PLAN.md) · [16 号增量裁决](docs/01-prd/16-Wave12-大模型实时ASR替换与动态热词增量裁决-v1.0.md) · [CCR-005](planning/ccr/CCR-005-volcengine-seed-asr-and-dynamic-hotwords.md) · [Wave 12 验收报告](planning/progress/2026-12-03/wave-12-volcengine-asr-hotwords/ACCEPTANCE_REPORT.md)
+- **终端用户安装**：`v1.6.0` 已发布至 [GitHub Release](https://github.com/nieshengkang/meeting-copilot/releases/tag/v1.6.0)，安装包 `Meeting-Copilot-Setup-1.6.0-x64.exe`（258.35 MB，SHA256 `DBA4547A9769B2F65C8704B29EDE15C40DC9F6ACEFE828D8EE0A1FBF2B12D419`），同时提供 `SHA256SUMS.txt`。
 - **桌面启动 & 打包复现**：源码态生产模式双击 `start-desktop.bat`（开发调试模式运行 `start-desktop.bat --dev`）；Windows 本地一键重建安装包执行 `powershell -ExecutionPolicy Bypass -File scripts\build-win-installer.ps1`。
-- **分支策略**：`v1.5.0` 已由 release 分支通过 PR 同步 `main` 与 `develop`；后续新需求继续在 `develop` 通过 PR / CI / Reviewer / CTO 审批流推进。
+- **分支策略**：`v1.6.0` 已由 `chore/v1.6.0-release` 通过 PR 同步 `main` 与 `develop`；后续新需求继续在 `develop` 通过 PR / CI / Reviewer / CTO 审批流推进。

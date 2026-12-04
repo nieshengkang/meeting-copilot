@@ -243,7 +243,8 @@ export function evaluateLiveStartReadiness(options: {
     return {
       ready: false,
       code: 'PROVIDER_NOT_CONFIGURED',
-      reason: '尚未配置真实语音识别服务，请先前往「系统设置」配置阿里云百炼或腾讯云 ASR',
+      reason:
+        '尚未配置真实语音识别服务，请先前往「系统设置」配置火山引擎豆包、阿里云百炼或腾讯云 ASR',
     };
   }
 
@@ -251,7 +252,7 @@ export function evaluateLiveStartReadiness(options: {
     return {
       ready: false,
       code: 'PROVIDER_NOT_CONFIGURED',
-      reason: '尚未保存语音识别 API Key，请前往「系统设置」填写密钥并加密保存',
+      reason: '尚未保存语音识别密钥，请前往「系统设置」填写密钥并加密保存',
     };
   }
 
