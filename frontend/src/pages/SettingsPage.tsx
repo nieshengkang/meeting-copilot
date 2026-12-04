@@ -1776,14 +1776,14 @@ export function SettingsPage() {
                           htmlFor="asr-app-id"
                           className="block text-xs font-medium text-ink-secondary"
                         >
-                          火山引擎 APP ID
+                          火山引擎 APP ID（新版 API Key 留空）
                         </label>
                         <Input
                           id="asr-app-id"
                           data-testid="asr-app-id-input"
                           value={settings.asr.app_id ?? ''}
                           onChange={(e) => updateAsr({ app_id: e.target.value })}
-                          placeholder="例如：2489012345（语音技术应用 APP ID）"
+                          placeholder="新版豆包语音控制台用 API Key 时留空；仅旧版 Access Token 填写"
                           className="mt-1.5"
                         />
                       </div>
@@ -1887,7 +1887,7 @@ export function SettingsPage() {
                         <KeyRound className="h-3.5 w-3.5 text-ink-muted" />
                         <span>
                           {settings.asr.provider === 'volcengine'
-                            ? '火山引擎 Access Token（本机加密保护）'
+                            ? '火山引擎 API Key / Access Token（本机加密保护）'
                             : settings.asr.provider === 'dashscope'
                               ? '阿里云百炼 API Key（本机加密保护）'
                               : '语音识别密钥凭证（本机加密保护）'}
@@ -1903,7 +1903,7 @@ export function SettingsPage() {
                     </div>
 
                     {settings.asr.provider === 'volcengine' ? (
-                      <div className="mt-3">
+                      <div className="mt-3 space-y-1.5">
                         <Input
                           type="password"
                           autoComplete="off"
@@ -1911,8 +1911,11 @@ export function SettingsPage() {
                           data-testid="asr-volcengine-token-input"
                           value={asrSecretKey}
                           onChange={(e) => setAsrSecretKey(e.target.value)}
-                          placeholder="输入火山引擎 Access Token（X-Api-Access-Key，保存后不回显明文）"
+                          placeholder="输入新版豆包语音控制台 API Key（推荐，APP ID 留空）或旧版 Access Token"
                         />
+                        <p className="text-[11px] text-ink-muted">
+                          新版豆包语音控制台请从「控制台 → API Key 管理」复制 API Key 并保持上方 APP ID 留空；切换 ASR 服务商后请重新粘贴密钥并点击「加密保存并同步」。
+                        </p>
                       </div>
                     ) : settings.asr.provider === 'dashscope' ? (
                       <div className="mt-3">

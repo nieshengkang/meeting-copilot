@@ -409,6 +409,22 @@ def test_wave12_volcengine_v3_streaming_hotwords_privacy_and_qwen3_smoke(
         assert fake_asr.volc_headers[-1]["x-api-access-key"] == secret_volc_token
         assert fake_asr.volc_headers[-1]["x-api-resource-id"] == "volc.seedasr.sauc.duration"
 
+        # 3b. Also verify New Doubao Speech Console single-key X-Api-Key mode (empty app_id)
+        cur_cfg["asr"]["app_id"] = ""
+        r_put_new = client.put("/api/v1/settings", headers=headers, json=cur_cfg)
+        assert r_put_new.status_code == 200, r_put_new.text
+        r_conn_new = client.post(
+            "/api/v1/connectivity/test",
+            headers=headers,
+            json={"target": "asr", "timeout_ms": 5000},
+        )
+        assert r_conn_new.status_code == 200, r_conn_new.text
+        assert r_conn_new.json()["ok"] is True
+        assert fake_asr.volc_headers[-1]["x-api-key"] == secret_volc_token
+        assert "x-api-app-key" not in fake_asr.volc_headers[-1]
+        assert fake_asr.volc_headers[-1]["x-api-resource-id"] == "volc.seedasr.sauc.duration"
+        assert fake_asr.volc_headers[-1].get("x-api-request-id")
+
         r_diag = client.post("/api/v1/network/diagnose", headers=headers, json={"timeout_ms": 5000})
         assert r_diag.status_code == 200, r_diag.text
         asr_ws_chk = next(

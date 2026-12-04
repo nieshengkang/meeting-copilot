@@ -57,7 +57,7 @@ DEFAULT_MAX_SENTENCE_SILENCE_MS = 500
 VOLCENGINE_ENGINE_SPECS: dict[str, tuple[str, bool]] = {
     "seedasr_twopass": ("volc.seedasr.sauc.duration", True),
     "seedasr_streaming": ("volc.seedasr.sauc.duration", False),
-    "bigmodel_twopass": ("volc.bigmodel.sauc.duration", True),
+    "bigmodel_twopass": ("volc.bigasr.sauc.duration", True),
 }
 SUPPORTED_VOLCENGINE_ASR_ENGINES = frozenset(VOLCENGINE_ENGINE_SPECS.keys())
 
@@ -104,26 +104,35 @@ def _validate_volcengine_credentials(
     secret_id: str | None,
     access_key: str | None,
 ) -> tuple[str, str]:
+    """Validate Volcengine ASR credentials.
+
+    Supports both:
+    - New Doubao Speech console single-key auth (``app_id=""`` -> ``X-Api-Key`` header)
+    - Legacy Speech console dual-field auth (non-empty ``app_id`` -> ``X-Api-App-Key`` + ``X-Api-Access-Key``)
+    """
     resolved_app_id = (app_id or "").strip()
-    if not resolved_app_id and secret_id:
+    if app_id is None and secret_id:
         candidate_sid = secret_id.strip()
         if candidate_sid and candidate_sid.lower() not in _PLACEHOLDER_SECRET_IDS:
             resolved_app_id = candidate_sid
 
     resolved_access_key = (access_key or "").strip()
-    if not resolved_app_id or not resolved_access_key:
+    if not resolved_access_key:
         raise AppError(
             code=ErrorCode.PROVIDER_NOT_CONFIGURED,
             status_code=400,
-            message="火山引擎豆包语音识别未完成配置，请在「系统设置」中填写 APP ID 与 Access Token",
+            message="火山引擎豆包语音识别未完成配置，请在「系统设置」中填写新版控制台 API Key（或旧版 APP ID + Access Token）",
             details={
                 "target": "asr",
                 "provider": "volcengine",
-                "missing_app_id": not bool(resolved_app_id),
-                "missing_access_key": not bool(resolved_access_key),
+                "missing_app_id": False,
+                "missing_access_key": True,
             },
         )
-    for field_label, value in (("APP ID", resolved_app_id), ("Access Token", resolved_access_key)):
+    fields_to_check: list[tuple[str, str]] = [("API Key / Access Token", resolved_access_key)]
+    if resolved_app_id:
+        fields_to_check.insert(0, ("APP ID", resolved_app_id))
+    for field_label, value in fields_to_check:
         try:
             value.encode("ascii")
         except UnicodeEncodeError as exc:
@@ -166,7 +175,7 @@ def encode_volcengine_full_request(
         "enable_nonstream": bool(enable_nonstream),
     }
     if max_sentence_silence_ms is not None:
-        clamped = max(250, min(1200, int(max_sentence_silence_ms)))
+        clamped = max(300, min(5000, int(max_sentence_silence_ms)))
         request_cfg["end_window_size"] = clamped
 
     cleaned_hotwords = [str(w).strip() for w in (hotwords or ()) if str(w).strip()][:100]
@@ -407,6 +416,115 @@ async def _invoke_ws_connector(
     return await connector(url, headers, open_timeout, proxy_url)
 
 
+def _extract_ws_handshake_error(exc: Exception) -> tuple[int | None, str, str | None, str | None]:
+    """Extract (http_status, server_detail, api_status_code, log_id) from websockets handshake failure."""
+    resp = getattr(exc, "response", None)
+    status_code: int | None = None
+    api_code: str | None = None
+    api_msg: str | None = None
+    log_id: str | None = None
+    body_detail = ""
+
+    if resp is not None:
+        raw_status = getattr(resp, "status_code", None)
+        if isinstance(raw_status, int):
+            status_code = raw_status
+        resp_headers = getattr(resp, "headers", None)
+        if resp_headers is not None and hasattr(resp_headers, "get"):
+            try:
+                api_code = resp_headers.get("X-Api-Status-Code") or resp_headers.get("x-api-status-code")
+                api_msg = resp_headers.get("X-Api-Message") or resp_headers.get("x-api-message")
+                log_id = resp_headers.get("X-Tt-Logid") or resp_headers.get("x-tt-logid")
+            except Exception:
+                pass
+        raw_body = getattr(resp, "body", None)
+        if raw_body:
+            if isinstance(raw_body, (bytes, bytearray)):
+                text_body = bytes(raw_body).decode("utf-8", errors="replace").strip()
+            else:
+                text_body = str(raw_body).strip()
+            if text_body:
+                try:
+                    parsed = json.loads(text_body)
+                    if isinstance(parsed, dict):
+                        body_detail = str(
+                            parsed.get("error")
+                            or parsed.get("message")
+                            or parsed.get("msg")
+                            or text_body
+                        ).strip()
+                    else:
+                        body_detail = text_body
+                except Exception:
+                    body_detail = text_body
+
+    if status_code is None:
+        raw_status = getattr(exc, "status_code", None)
+        if isinstance(raw_status, int):
+            status_code = raw_status
+        else:
+            lower_exc = str(exc).lower()
+            for candidate in (401, 403):
+                if f"http {candidate}" in lower_exc or f"status code {candidate}" in lower_exc:
+                    status_code = candidate
+                    break
+
+    detail_parts: list[str] = []
+    if api_msg:
+        detail_parts.append(str(api_msg).strip())
+    if body_detail and body_detail not in detail_parts:
+        detail_parts.append(body_detail)
+    detail = " / ".join(detail_parts)[:240]
+    return status_code, detail, (str(api_code).strip() if api_code else None), (str(log_id).strip() if log_id else None)
+
+
+def _build_ws_auth_error(exc: Exception, headers: dict[str, str]) -> AppError | None:
+    status_code, detail, api_code, log_id = _extract_ws_handshake_error(exc)
+    if status_code not in {401, 403}:
+        return None
+
+    using_api_key = "X-Api-Key" in headers
+    auth_mode = "X-Api-Key（新版单密钥）" if using_api_key else "APP ID + Access Token（旧版双字段）"
+    resource_id = headers.get("X-Api-Resource-Id", "")
+    lower_detail = detail.lower()
+
+    if status_code == 403 or any(k in lower_detail for k in ("not granted", "resource", "permission", "quota")):
+        hint = (
+            f"请确认已在豆包语音控制台为当前项目开通对应资源（{resource_id}），"
+            "或在系统设置中切换 2.0 / 1.0 档位"
+        )
+    elif not using_api_key:
+        hint = "若您使用的是新版豆包语音控制台「API Key 管理」中的 API Key，请将 APP ID 留空并仅填写 API Key"
+    else:
+        hint = "请核对豆包语音控制台「API Key 管理」中的 API Key；若使用旧版控制台 Access Token，请同时填写 APP ID"
+
+    extra_segments = [f"鉴权模式：{auth_mode}"]
+    if resource_id:
+        extra_segments.append(f"资源：{resource_id}")
+    if api_code:
+        extra_segments.append(f"状态码：{api_code}")
+    if detail:
+        extra_segments.append(f"服务端返回：{detail}")
+    if log_id:
+        extra_segments.append(f"LogID：{log_id}")
+
+    return AppError(
+        code=ErrorCode.PROVIDER_AUTH_FAILED,
+        status_code=502,
+        message=f"火山引擎 WebSocket 握手鉴权被拒绝（HTTP {status_code}）：{hint}。[{'; '.join(extra_segments)}]",
+        details={
+            "target": "asr",
+            "provider": "volcengine",
+            "http_status": status_code,
+            "auth_mode": "api_key" if using_api_key else "app_access_key",
+            "resource_id": resource_id,
+            "api_status_code": api_code,
+            "server_error": detail or None,
+            "log_id": log_id,
+        },
+    )
+
+
 async def _open_volcengine_ws(
     *,
     connector: VolcengineWSConnector,
@@ -433,13 +551,17 @@ async def _open_volcengine_ws(
         except AppError:
             raise
         except Exception as exc:
-            exc_str = str(exc).lower()
-            if any(code in exc_str for code in ("http 401", "http 403", "status code 401", "status code 403")):
-                raise AppError(
-                    code=ErrorCode.PROVIDER_AUTH_FAILED,
-                    status_code=502,
-                    message="火山引擎 WebSocket 握手鉴权被拒绝（HTTP 401/403），请核对 APP ID、Access Token 与已开通资源包档位",
-                ) from exc
+            auth_err = _build_ws_auth_error(exc, headers)
+            if auth_err is not None:
+                logger.warning(
+                    "Volcengine ASR WS handshake rejected (http_status=%s, auth_mode=%s, resource=%s, log_id=%s, error=%s)",
+                    auth_err.details.get("http_status"),
+                    auth_err.details.get("auth_mode"),
+                    auth_err.details.get("resource_id"),
+                    auth_err.details.get("log_id"),
+                    auth_err.details.get("server_error"),
+                )
+                raise auth_err from exc
             error = network_policy.map_websocket_exception(
                 exc,
                 target_label="Volcengine ASR",
@@ -467,11 +589,21 @@ def _build_volcengine_headers(
     resource_id: str,
     connect_id: str | None = None,
 ) -> dict[str, str]:
+    request_id = connect_id or str(uuid.uuid4())
+    cleaned_app_id = (app_id or "").strip()
+    if cleaned_app_id:
+        return {
+            "X-Api-App-Key": cleaned_app_id,
+            "X-Api-Access-Key": access_key,
+            "X-Api-Resource-Id": resource_id,
+            "X-Api-Request-Id": request_id,
+            "X-Api-Connect-Id": request_id,
+        }
     return {
-        "X-Api-App-Key": app_id,
-        "X-Api-Access-Key": access_key,
+        "X-Api-Key": access_key,
         "X-Api-Resource-Id": resource_id,
-        "X-Api-Connect-Id": connect_id or str(uuid.uuid4()),
+        "X-Api-Request-Id": request_id,
+        "X-Api-Connect-Id": request_id,
     }
 
 
@@ -482,7 +614,7 @@ class VolcengineRealtimeASRSession(ASRSession):
         self,
         *,
         channel: AudioChannel,
-        app_id: str,
+        app_id: str = "",
         access_key: str,
         engine: str = DEFAULT_VOLCENGINE_ASR_ENGINE,
         ws_url: str = DEFAULT_VOLCENGINE_ASR_WS_URL,
@@ -520,7 +652,7 @@ class VolcengineRealtimeASRSession(ASRSession):
         self._start_timeout_s = max(1.0, float(start_timeout_s))
         self._handshake_grace_s = max(0.0, float(handshake_grace_s))
         self._max_sentence_silence_ms = (
-            max(250, min(1200, int(max_sentence_silence_ms)))
+            max(300, min(5000, int(max_sentence_silence_ms)))
             if max_sentence_silence_ms is not None
             else None
         )
@@ -917,7 +1049,7 @@ class VolcengineASRProvider(ASRProvider):
         self._ws_connector = ws_connector or _default_volcengine_ws_connector
         self._network_policy = network_policy or NetworkPolicy(mode="direct")
         self._max_sentence_silence_ms = (
-            max(250, min(1200, int(max_sentence_silence_ms)))
+            max(300, min(5000, int(max_sentence_silence_ms)))
             if max_sentence_silence_ms is not None
             else None
         )
