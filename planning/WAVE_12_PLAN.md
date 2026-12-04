@@ -1,6 +1,6 @@
 # Wave 12 研发计划（v1.6.0：火山引擎豆包大模型流式 ASR 接入与会话动态热词全链路闭环）
 
-- **状态**：`REVIEW`（2026-12-03 已完成 `M12-BE-001` / `M12-BE-002` / `M12-FE-001` / `M12-QA-001` 全套开发与自动化/冻结冒烟验证，待人工 CTO 审阅批准合入 `develop`）
+- **状态**：`DONE`（2026-12-04 人工 CTO 批准将 PR `#82` 合入 `develop` 并完成台账收口，全量本地与 CI 门禁通过；暂不发布 `main`）
 - **基线版本**：`v1.5.0`（`develop` `1df87ab` / `main` 已同步发布 `v1.5.0`，40 个历史 Issue 全绿收口）
 - **上位裁决**：[16-Wave12-大模型实时ASR替换与动态热词增量裁决-v1.0.md](../docs/01-prd/16-Wave12-大模型实时ASR替换与动态热词增量裁决-v1.0.md)（2026-12-03 人工 CTO 批准 `OD-011 ~ OD-014`）
 - **契约变更单**：[CCR-005-volcengine-seed-asr-and-dynamic-hotwords.md](ccr/CCR-005-volcengine-seed-asr-and-dynamic-hotwords.md)（`APPROVED`）
