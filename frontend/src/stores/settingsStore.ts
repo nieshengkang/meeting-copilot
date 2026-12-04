@@ -256,17 +256,6 @@ export function evaluateLiveStartReadiness(options: {
     };
   }
 
-  if (
-    (asrProvider === 'volcengine' || asrProvider === 'doubao' || asrProvider === 'bytedance') &&
-    !(settings.asr.app_id ?? '').trim()
-  ) {
-    return {
-      ready: false,
-      code: 'PROVIDER_NOT_CONFIGURED',
-      reason: '火山引擎豆包语音识别缺少 APP ID，请在「系统设置」中补全',
-    };
-  }
-
   if (asrProvider === 'tencent' && !(settings.asr.app_id ?? '').trim()) {
     return {
       ready: false,

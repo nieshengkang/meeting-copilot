@@ -185,7 +185,26 @@ def test_volcengine_connectivity_and_error_mapping() -> None:
         assert res.is_mock is False
         assert captured_headers["X-Api-App-Key"] == "app-999"
         assert captured_headers["X-Api-Access-Key"] == "tok-secret-123"
-        assert captured_headers["X-Api-Resource-Id"] == "volc.bigmodel.sauc.duration"
+        assert "X-Api-Key" not in captured_headers
+        assert captured_headers["X-Api-Resource-Id"] == "volc.bigasr.sauc.duration"
+        assert captured_headers["X-Api-Request-Id"]
+
+        # New Doubao Speech console single-key auth (app_id="" -> X-Api-Key header)
+        captured_headers.clear()
+        new_console_provider = VolcengineASRProvider(
+            app_id="",
+            secret_id="old-legacy-app-id-ignored-when-app-id-empty",
+            access_key="volc-new-api-key-abc",
+            engine="seedasr_twopass",
+            ws_connector=ok_connector,
+        )
+        res_new = await new_console_provider.test_connectivity(timeout_ms=3000)
+        assert res_new.ok is True
+        assert captured_headers["X-Api-Key"] == "volc-new-api-key-abc"
+        assert "X-Api-App-Key" not in captured_headers
+        assert "X-Api-Access-Key" not in captured_headers
+        assert captured_headers["X-Api-Resource-Id"] == "volc.seedasr.sauc.duration"
+        assert captured_headers["X-Api-Request-Id"]
 
         # Resource grant mismatch -> PROVIDER_AUTH_FAILED with tier switch hint
         async def err_connector(url: str, headers: dict[str, str], open_timeout: float, proxy_url: str | None = None):
@@ -202,8 +221,71 @@ def test_volcengine_connectivity_and_error_mapping() -> None:
         assert exc_info.value.code == ErrorCode.PROVIDER_AUTH_FAILED
         assert "2.0 / 1.0" in exc_info.value.message
 
-        # Missing credentials -> PROVIDER_NOT_CONFIGURED
-        unconfigured = VolcengineASRProvider(app_id="", access_key="tok")
+        # HTTP 401/403 handshake rejection preserves exact HTTP status, body JSON error, headers, and LogID
+        class _FakeResp:
+            def __init__(self, status_code: int, headers: dict[str, str], body: bytes) -> None:
+                self.status_code = status_code
+                self.headers = headers
+                self.body = body
+
+        class _FakeInvalidStatus(Exception):
+            def __init__(self, resp: _FakeResp) -> None:
+                super().__init__(f"server rejected WebSocket connection: HTTP {resp.status_code}")
+                self.response = resp
+
+        async def reject_401_connector(url: str, headers: dict[str, str], open_timeout: float, proxy_url: str | None = None):
+            raise _FakeInvalidStatus(
+                _FakeResp(
+                    401,
+                    {"X-Tt-Logid": "20261204LOGID401"},
+                    b'{"error":"load grant: requested grant not found in SaaS storage"}',
+                )
+            )
+
+        legacy_401_provider = VolcengineASRProvider(
+            app_id="2135351946",
+            access_key="new-key-pasted-into-legacy-mode",
+            engine="seedasr_twopass",
+            ws_connector=reject_401_connector,
+        )
+        with pytest.raises(AppError) as err_401:
+            await legacy_401_provider.test_connectivity(timeout_ms=3000)
+        assert err_401.value.code == ErrorCode.PROVIDER_AUTH_FAILED
+        assert "HTTP 401" in err_401.value.message
+        assert "load grant: requested grant not found in SaaS storage" in err_401.value.message
+        assert "20261204LOGID401" in err_401.value.message
+        assert "APP ID 留空" in err_401.value.message
+
+        async def reject_403_connector(url: str, headers: dict[str, str], open_timeout: float, proxy_url: str | None = None):
+            raise _FakeInvalidStatus(
+                _FakeResp(
+                    403,
+                    {
+                        "X-Api-Status-Code": "45000030",
+                        "X-Api-Message": "requested resource not granted",
+                        "X-Tt-Logid": "20261204LOGID403",
+                    },
+                    b"",
+                )
+            )
+
+        new_403_provider = VolcengineASRProvider(
+            app_id="",
+            access_key="valid-api-key-no-grant",
+            engine="seedasr_twopass",
+            ws_connector=reject_403_connector,
+        )
+        with pytest.raises(AppError) as err_403:
+            await new_403_provider.test_connectivity(timeout_ms=3000)
+        assert err_403.value.code == ErrorCode.PROVIDER_AUTH_FAILED
+        assert "HTTP 403" in err_403.value.message
+        assert "requested resource not granted" in err_403.value.message
+        assert "45000030" in err_403.value.message
+        assert "20261204LOGID403" in err_403.value.message
+        assert "volc.seedasr.sauc.duration" in err_403.value.message
+
+        # Missing access_key -> PROVIDER_NOT_CONFIGURED
+        unconfigured = VolcengineASRProvider(app_id="", access_key="")
         with pytest.raises(AppError) as missing_exc:
             await unconfigured.test_connectivity()
         assert missing_exc.value.code == ErrorCode.PROVIDER_NOT_CONFIGURED

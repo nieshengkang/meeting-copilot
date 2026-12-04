@@ -92,10 +92,23 @@ describe('Wave 12 Frontend UX: Volcengine Seed-ASR & DashScope Qwen3 Realtime (M
       'bigmodel_twopass',
     ]);
 
+    // New Doubao Speech console single-key mode: APP ID left empty + API Key saved -> ready in production
+    const tokenInput = screen.getByTestId('asr-volcengine-token-input');
+    fireEvent.change(tokenInput, { target: { value: 'volc-new-api-key-001' } });
+    fireEvent.click(screen.getByRole('button', { name: '加密保存并同步' }));
+
+    await waitFor(() =>
+      expect(saveSecretsMock).toHaveBeenCalledWith({
+        asr: {
+          secret_id: '__volcengine_access_token__',
+          secret_key: 'volc-new-api-key-001',
+        },
+      }),
+    );
+
+    // Legacy console dual-field mode: APP ID filled + Access Token saved
     const appIdInput = screen.getByTestId('asr-app-id-input') as HTMLInputElement;
     fireEvent.change(appIdInput, { target: { value: '2489012345' } });
-
-    const tokenInput = screen.getByTestId('asr-volcengine-token-input');
     fireEvent.change(tokenInput, { target: { value: 'volc-access-token-xyz' } });
     fireEvent.click(screen.getByRole('button', { name: '加密保存并同步' }));
 
@@ -116,7 +129,7 @@ describe('Wave 12 Frontend UX: Volcengine Seed-ASR & DashScope Qwen3 Realtime (M
     expect(dashEngineSelect.value).toBe('qwen3-asr-flash-realtime');
   });
 
-  it('enforces Volcengine APP ID in production live-start readiness and displays Volcengine telemetry badge', () => {
+  it('allows Volcengine new-console X-Api-Key mode without APP ID in production readiness and displays telemetry badge', () => {
     const baseSettings: AppSettings = {
       ...structuredClone(DEFAULT_APP_SETTINGS),
       asr: {
@@ -124,7 +137,7 @@ describe('Wave 12 Frontend UX: Volcengine Seed-ASR & DashScope Qwen3 Realtime (M
         app_id: '',
         engine: 'seedasr_twopass',
         hotwords_enabled: true,
-        has_credentials: true,
+        has_credentials: false,
       },
       llm: {
         primary_profile_id: 'qwen-1',
@@ -142,7 +155,7 @@ describe('Wave 12 Frontend UX: Volcengine Seed-ASR & DashScope Qwen3 Realtime (M
       },
     };
 
-    const missingAppId = evaluateLiveStartReadiness({
+    const missingCreds = evaluateLiveStartReadiness({
       isConnected: true,
       runtimeProfile: 'production',
       realAudioCapture: true,
@@ -151,11 +164,12 @@ describe('Wave 12 Frontend UX: Volcengine Seed-ASR & DashScope Qwen3 Realtime (M
       serverAudioBackend: 'wasapi',
       micEnabled: false,
     });
-    expect(missingAppId.ready).toBe(false);
-    expect(missingAppId.reason).toContain('火山引擎豆包语音识别缺少 APP ID');
+    expect(missingCreds.ready).toBe(false);
+    expect(missingCreds.reason).toContain('尚未保存语音识别密钥');
 
-    baseSettings.asr.app_id = '2489012345';
-    const readyNow = evaluateLiveStartReadiness({
+    // New console X-Api-Key mode (app_id="" + has_credentials=true) is ready without APP ID
+    baseSettings.asr.has_credentials = true;
+    const readyNewConsole = evaluateLiveStartReadiness({
       isConnected: true,
       runtimeProfile: 'production',
       realAudioCapture: true,
@@ -164,7 +178,20 @@ describe('Wave 12 Frontend UX: Volcengine Seed-ASR & DashScope Qwen3 Realtime (M
       serverAudioBackend: 'wasapi',
       micEnabled: false,
     });
-    expect(readyNow.ready).toBe(true);
+    expect(readyNewConsole.ready).toBe(true);
+
+    // Legacy console dual-field mode (app_id non-empty + has_credentials=true) is also ready
+    baseSettings.asr.app_id = '2489012345';
+    const readyLegacy = evaluateLiveStartReadiness({
+      isConnected: true,
+      runtimeProfile: 'production',
+      realAudioCapture: true,
+      settings: baseSettings,
+      audioDevices: { backend: 'wasapi', is_mock: false, outputs: [], inputs: [] },
+      serverAudioBackend: 'wasapi',
+      micEnabled: false,
+    });
+    expect(readyLegacy.ready).toBe(true);
 
     useSettingsStore.setState({ settings: baseSettings, hasLoadedSettings: true });
     useConnectionStore.setState({
