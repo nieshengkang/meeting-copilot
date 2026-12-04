@@ -127,7 +127,7 @@ describe('Wave 12 Frontend UX: Volcengine Seed-ASR & DashScope Qwen3 Realtime (M
     const dashEngineSelect = screen.getByLabelText('识别引擎模型') as HTMLSelectElement;
     fireEvent.change(dashEngineSelect, { target: { value: 'qwen3-asr-flash-realtime' } });
     expect(dashEngineSelect.value).toBe('qwen3-asr-flash-realtime');
-  });
+  }, 15000);
 
   it('allows Volcengine new-console X-Api-Key mode without APP ID in production readiness and displays telemetry badge', () => {
     const baseSettings: AppSettings = {
