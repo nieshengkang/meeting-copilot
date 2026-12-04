@@ -352,6 +352,30 @@ def main() -> int:
                 assert any(h.get("doc_id") == xlsx_doc["id"] and h.get("heading_path") == "风控错误码" for h in xlsx_hits), xlsx_hits
                 print(f"[PASS] POST .xlsx upload & multi-chunk table search -> status=ready, chunks={xlsx_doc.get('chunk_count')}")
 
+                # 7. Wave 12 ASR settings persistence & normalization (Volcengine Seed-ASR & DashScope Qwen3-Realtime)
+                cur_settings = client.get("/api/v1/settings", headers=headers).json()
+                cur_settings["asr"] = {
+                    "provider": "volcengine",
+                    "app_id": "248000111",
+                    "engine": "seedasr_twopass",
+                    "hotwords_enabled": True,
+                }
+                r_volc_cfg = client.put("/api/v1/settings", headers=headers, json=cur_settings)
+                assert r_volc_cfg.status_code == 200, r_volc_cfg.text
+                assert r_volc_cfg.json()["asr"]["provider"] == "volcengine", r_volc_cfg.json()
+                assert r_volc_cfg.json()["asr"]["engine"] == "seedasr_twopass", r_volc_cfg.json()
+
+                cur_settings["asr"] = {
+                    "provider": "dashscope",
+                    "app_id": "",
+                    "engine": "qwen3-asr-flash-realtime",
+                    "hotwords_enabled": True,
+                }
+                r_qwen_cfg = client.put("/api/v1/settings", headers=headers, json=cur_settings)
+                assert r_qwen_cfg.status_code == 200, r_qwen_cfg.text
+                assert r_qwen_cfg.json()["asr"]["engine"] == "qwen3-asr-flash-realtime", r_qwen_cfg.json()
+                print("[PASS] PUT /api/v1/settings -> Volcengine Seed-ASR & DashScope Qwen3-Realtime verified")
+
             print("[OK] Frozen PyInstaller backend passed all smoke checks!")
             return 0
         finally:
