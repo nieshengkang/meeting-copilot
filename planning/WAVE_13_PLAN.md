@@ -1,6 +1,6 @@
 # Wave 13 研发计划（前端视觉焕新：飞书 × Granola 极简办公风与暗黑磨砂 HUD 对齐）
 
-- **状态**：`READY_FOR_REVIEW`（2026-12-05 已在 `feat/wave-13-ui-visual-refresh` 完成 `M13-FE-001 ~ 003` 与 `M13-QA-001` 全部实现与全量门禁自测，等待人工 CTO 桌面视觉抽查并独立审批合并 `develop`）
+- **状态**：`DONE`（2026-12-05 人工 CTO 批准将 PR `#86` 合入 `develop` 并完成台账收口，全量本地门禁与 PR CI 通过；暂不发布 `main`）
 - **基线版本**：`v1.6.0`（`develop` `c47fea9` / `main` 已同步发布 `v1.6.0`，44 个历史 Issue 全绿收口）
 - **视觉母本**：Figma [Meeting Copilot — UI 概念稿 (Wave 13)](https://www.figma.com/design/84iYANWc1KyiFAMAo1ToSP)（A ~ K 共 11 块全量展板 + 45 个浅/暗语义变量 + 7 组复用组件），并严格遵守 [12-Wave8-交互重设计P0增量裁决-v1.0.md](../docs/01-prd/12-Wave8-交互重设计P0增量裁决-v1.0.md) 与 [02-企业级UI设计规范-v1.1.md](../docs/02-architecture/02-企业级UI设计规范-v1.1.md)
 - **已批准裁决**：`OD-015`（纯前端零后端/零 CCR）、`OD-016`（以 Wave 8 顶栏主控 + Figma A~K 为唯一视觉依据，绝不恢复 360° 圆盘）、`OD-017`（单一专题分支 `feat/wave-13-ui-visual-refresh` 分阶段提交，100% 保留既有 `data-testid` 契约）
