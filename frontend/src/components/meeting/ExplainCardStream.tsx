@@ -213,19 +213,18 @@ export function ExplainCardStream({
       aria-label="人话解释卡片流"
       data-testid="m4-explain-placeholder"
       className={cn(
-        'flex h-full min-h-0 flex-1 flex-col border-hairline bg-surface',
+        'flex h-full min-h-0 flex-1 flex-col bg-canvas',
         isFullscreen
-          ? 'rounded-none md:rounded-2xl md:border md:shadow-modal'
-          : 'rounded-xl border shadow-soft',
+          ? 'rounded-none border-hairline bg-surface md:rounded-2xl md:border md:shadow-modal'
+          : 'rounded-none border-0',
       )}
     >
       {/* Header Toolbar */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-hairline px-4 py-2.5">
+      <div className="flex h-[46px] shrink-0 items-center justify-between gap-2 border-b border-hairline bg-canvas/90 px-5">
         <div className="flex items-center gap-2">
-          <Sparkles className="h-4 w-4 shrink-0 text-brand dark:text-brand-hover" />
-          <h2 className="text-[15px] font-semibold text-ink-primary">人话解释</h2>
+          <h2 className="text-[14px] font-semibold tracking-tight text-ink-primary">人话解释</h2>
           <Badge variant="brand" size="sm" shape="pill" className="tabular-nums-strict">
-            {segments.length} 段
+            {segments.length > 0 ? `${segments.length} 段` : '实时跟随'}
           </Badge>
         </div>
 
@@ -341,25 +340,37 @@ export function ExplainCardStream({
             compact
             icon={<Sparkles className="h-5 w-5 text-brand dark:text-brand-hover" />}
             title="等待发言成段或点击「立即解释当前段」"
-            description="当停顿 ≥ 2.0s、字数达标或手动触发后，系统将结合实时转写与知识库检索，流式输出结构化大白话解读。"
-            className="my-auto min-h-[240px]"
+            description="当停顿 ≥ 2.0s、字数达标或手动触发后，系统将结合实时转写与知识库检索，流式输出 Granola 风格大白话解读。"
+            className="my-auto min-h-[260px] rounded-2xl border border-hairline/80 bg-surface shadow-card"
             action={
-              <ul className="mt-1 grid w-full max-w-md grid-cols-1 gap-1.5 text-left text-xs text-ink-secondary">
-                <li className="rounded-lg bg-subtle/70 px-3 py-1.5">
-                  🗣 <strong className="text-ink-primary">他在说什么</strong>：1~3 句大白话复述
+              <ul className="mt-2 grid w-full max-w-md grid-cols-1 gap-2 text-left text-xs text-ink-secondary">
+                <li className="flex items-center gap-2 rounded-xl bg-canvas px-3.5 py-2">
+                  <MessageCircle className="h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
+                  <span>
+                    <strong className="text-ink-primary">他在说什么</strong>：1~3 句大白话复述
+                  </span>
                 </li>
                 {verbosity !== 'concise' ? (
                   <>
-                    <li className="rounded-lg bg-subtle/70 px-3 py-1.5">
-                      🧩 <strong className="text-ink-primary">业务逻辑</strong>：条件、分支与边界
+                    <li className="flex items-center gap-2 rounded-xl bg-canvas px-3.5 py-2">
+                      <GitBranch className="h-3.5 w-3.5 shrink-0 text-ink-secondary" />
+                      <span>
+                        <strong className="text-ink-primary">业务逻辑</strong>：条件、分支与边界
+                      </span>
                     </li>
-                    <li className="rounded-lg bg-brand-soft/60 px-3 py-1.5">
-                      📚 <strong className="text-ink-primary">和以往需求的关系</strong>：严格基于知识库出处
+                    <li className="flex items-center gap-2 rounded-xl border-l-[3px] border-brand bg-callout px-3.5 py-2">
+                      <BookOpen className="h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
+                      <span>
+                        <strong className="text-ink-primary">和以往需求的关系</strong>：严格基于知识库出处
+                      </span>
                     </li>
                   </>
                 ) : null}
-                <li className="rounded-lg bg-subtle/70 px-3 py-1.5">
-                  ❓ <strong className="text-ink-primary">你可以问</strong>：可直接抛出的边界与异常问题
+                <li className="flex items-center gap-2 rounded-xl bg-canvas px-3.5 py-2">
+                  <HelpCircle className="h-3.5 w-3.5 shrink-0 text-status-warning" />
+                  <span>
+                    <strong className="text-ink-primary">你可以问</strong>：可直接抛出的边界与异常问题
+                  </span>
                 </li>
               </ul>
             }
@@ -400,7 +411,7 @@ export function ExplainCardStream({
               data-follow-target={
                 activeStreamingSegment?.segment_id === segment.segment_id ? 'true' : 'false'
               }
-              className="mc-card-enter rounded-xl border border-hairline bg-surface p-5 shadow-card transition-shadow hover:shadow-popover/50"
+              className="mc-card-enter rounded-2xl border border-hairline/80 bg-surface p-6 shadow-card transition-shadow hover:shadow-popover/50"
             >
               {/* Card Header */}
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-2.5">

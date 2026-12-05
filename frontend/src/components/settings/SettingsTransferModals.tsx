@@ -182,9 +182,9 @@ export function ExportSettingsModal({
         className="max-w-[480px] gap-4 p-6"
       >
         <DialogHeader>
-          <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-soft text-brand dark:text-brand-hover">
-              <Download className="h-4 w-4" />
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-callout text-brand dark:text-brand-hover">
+              <Download className="h-4.5 w-4.5" />
             </div>
             <div>
               <DialogTitle>导出系统设置</DialogTitle>
@@ -197,9 +197,9 @@ export function ExportSettingsModal({
 
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
           {/* Export scope summary */}
-          <div className="rounded-xl border border-hairline bg-subtle/50 p-3.5 text-xs text-ink-secondary space-y-1.5">
-            <div className="font-medium text-ink-primary">将包含以下配置内容：</div>
-            <ul className="space-y-1 pl-1">
+          <div className="space-y-1.5 rounded-xl border border-hairline bg-canvas/80 p-3.5 text-xs text-ink-secondary">
+            <div className="font-semibold text-ink-primary">将包含以下配置内容：</div>
+            <ul className="space-y-1.5 pl-1">
               <li className="flex items-center gap-1.5">
                 <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-status-success" />
                 <span>语音识别、主备大模型档案、向量模型及解释分段参数</span>
@@ -222,7 +222,7 @@ export function ExportSettingsModal({
           </div>
 
           {/* Encrypted secrets toggle */}
-          <div className="rounded-xl border border-hairline bg-surface p-3.5">
+          <div className="rounded-xl border border-callout-border bg-callout/70 p-3.5">
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5">

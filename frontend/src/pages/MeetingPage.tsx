@@ -1001,8 +1001,8 @@ export function MeetingPage({
         ) : null}
       </div>
 
-      {/* Ask Input Row */}
-      <div className="flex items-center gap-2.5">
+      {/* Ask Input Row (Figma A rounded input + blue send button) */}
+      <div className="flex items-center gap-2 rounded-xl border border-border-soft bg-canvas/55 px-3 py-1.5 transition-all focus-within:border-brand focus-within:bg-surface focus-within:ring-2 focus-within:ring-brand/20">
         <MessageSquare className="h-4 w-4 shrink-0 text-brand dark:text-brand-hover" />
         <input
           ref={askInputRef}
@@ -1017,12 +1017,12 @@ export function MeetingPage({
             }
           }}
           aria-label="会中追问输入框"
-          placeholder="输入追问内容（支持 Ctrl+Shift+Q 快捷聚焦，结合当前发言与知识库流式解答）…"
-          className="h-9 flex-1 rounded-lg border border-border-soft bg-surface px-3 text-xs text-ink-primary placeholder:text-ink-muted focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+          placeholder="针对本场会议或知识库提问… (Ctrl+Shift+Q)"
+          className="h-7 flex-1 bg-transparent text-[13px] text-ink-primary placeholder:text-ink-muted focus:outline-none"
         />
         <Button
           variant="primary"
-          size="sm"
+          size="xs"
           data-testid="bottom-ask-submit-btn"
           disabled={
             askingQuestion ||
@@ -1031,6 +1031,7 @@ export function MeetingPage({
             !meetingId
           }
           onClick={() => void handleSubmitAsk()}
+          className="rounded-lg px-3"
         >
           {askingQuestion ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1176,11 +1177,11 @@ export function MeetingPage({
 
   return (
     <TooltipProvider delayDuration={250}>
-      <div className="flex h-full min-h-[600px] flex-col gap-3 p-4">
-        {/* Wave 8 P0 (M8-FE-001): Fixed 52px Meeting Control Top Bar (replaces 360° dial) */}
+      <div className="flex h-full min-h-[600px] flex-col bg-surface">
+        {/* Wave 8 P0 + Wave 13 Figma Screen A: Flush 54px Meeting Control Top Bar */}
         <header
           data-testid="meeting-top-bar"
-          className="flex h-[52px] shrink-0 flex-nowrap items-center justify-between gap-2.5 rounded-xl border border-hairline bg-surface px-3.5 shadow-soft"
+          className="flex h-[54px] shrink-0 flex-nowrap items-center justify-between gap-2.5 border-b border-hairline bg-surface px-5"
         >
           {/* Left: State + Timer + Audio Levels + Mic Toggle + KB Popover */}
           <div className="flex shrink-0 items-center gap-2">
@@ -1519,10 +1520,10 @@ export function MeetingPage({
           </div>
         </header>
 
-        {/* Real-Time Audio / ASR / Device Telemetry Strip */}
+        {/* Real-Time Audio / ASR / Device Telemetry Strip (slim flush bar) */}
         <div
           data-testid="meeting-realtime-telemetry-bar"
-          className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-xl border border-hairline bg-surface/80 px-3.5 py-1.5 text-[11px] text-ink-secondary"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-hairline bg-canvas/75 px-5 py-1 text-[11px] text-ink-secondary"
         >
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
             <span data-testid="telemetry-audio-backend" className="inline-flex items-center gap-1">
@@ -1732,10 +1733,8 @@ export function MeetingPage({
               <Separator
                 id="meeting-sep-1"
                 data-testid="resize-handle-transcript-explain"
-                className="group relative mx-1 flex w-1.5 shrink-0 cursor-col-resize items-center justify-center rounded-full transition-colors hover:bg-brand/20 data-[separator=active]:bg-brand/35"
-              >
-                <span className="h-8 w-0.5 rounded-full bg-hairline transition-colors group-hover:bg-brand" />
-              </Separator>
+                className="group relative flex w-px shrink-0 cursor-col-resize items-center justify-center bg-hairline transition-colors after:absolute after:inset-y-0 after:-left-1 after:-right-1 after:content-[''] hover:bg-brand data-[separator=active]:bg-brand"
+              />
 
               <Panel
                 id="meeting-panel-explain"
@@ -1749,10 +1748,8 @@ export function MeetingPage({
               <Separator
                 id="meeting-sep-2"
                 data-testid="resize-handle-explain-context"
-                className="group relative mx-1 flex w-1.5 shrink-0 cursor-col-resize items-center justify-center rounded-full transition-colors hover:bg-brand/20 data-[separator=active]:bg-brand/35"
-              >
-                <span className="h-8 w-0.5 rounded-full bg-hairline transition-colors group-hover:bg-brand" />
-              </Separator>
+                className="group relative flex w-px shrink-0 cursor-col-resize items-center justify-center bg-hairline transition-colors after:absolute after:inset-y-0 after:-left-1 after:-right-1 after:content-[''] hover:bg-brand data-[separator=active]:bg-brand"
+              />
 
               <Panel
                 id="meeting-panel-context"
@@ -1766,13 +1763,13 @@ export function MeetingPage({
           )}
         </div>
 
-        {/* Bottom Persistent Follow-up Ask Bar (moves inside RightContextPanel footer in 'context' fullscreen) */}
+        {/* Bottom Persistent Follow-up Ask Bar (flush Figma A bottom dock) */}
         {fullscreenModule !== 'context' ? (
           <footer
             data-testid="bottom-ask-placeholder"
             aria-hidden={fullscreenModule !== null || undefined}
             className={cn(
-              'shrink-0 rounded-xl border border-hairline bg-surface px-4 py-2.5 shadow-soft',
+              'shrink-0 border-t border-hairline bg-surface px-5 py-2.5',
               fullscreenModule !== null && 'hidden',
             )}
           >

@@ -66,11 +66,11 @@ export function OnboardingModal({
     >
       <DialogContent
         data-testid="onboarding-modal"
-        className="max-w-[540px] gap-5 p-6"
+        className="max-w-[540px] gap-5 rounded-2xl p-6"
       >
         <DialogHeader>
-          <div className="mb-1 flex items-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-soft text-brand dark:text-brand-hover">
+          <div className="mb-1 flex items-center gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-callout text-brand dark:text-brand-hover">
               <Sparkles className="h-5 w-5" />
             </div>
             <div>
@@ -93,10 +93,10 @@ export function OnboardingModal({
             return (
               <div
                 key={item.step}
-                className="rounded-xl border border-hairline bg-subtle/50 p-3"
+                className="rounded-xl border border-hairline bg-canvas/85 p-3.5"
               >
                 <div className="flex items-center justify-between">
-                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-surface text-brand shadow-soft dark:text-brand-hover">
+                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-callout text-brand dark:text-brand-hover">
                     <Icon className="h-3.5 w-3.5" />
                   </span>
                   <span className="tabular-nums-strict text-[11px] font-semibold text-ink-muted">

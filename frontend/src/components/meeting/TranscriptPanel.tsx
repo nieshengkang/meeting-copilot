@@ -323,18 +323,17 @@ export function TranscriptPanel({
   return (
     <section
       className={cn(
-        'relative flex h-full min-h-0 flex-1 flex-col border-hairline bg-surface',
+        'relative flex h-full min-h-0 flex-1 flex-col bg-surface',
         isFullscreen
-          ? 'rounded-none md:rounded-2xl md:border md:shadow-modal'
-          : 'rounded-xl border shadow-soft',
+          ? 'rounded-none border-hairline md:rounded-2xl md:border md:shadow-modal'
+          : 'rounded-none border-0',
       )}
       aria-label="实时转写面板"
     >
       {/* Panel Header */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-hairline px-4 py-2.5">
+      <div className="flex h-[46px] shrink-0 items-center justify-between gap-2 border-b border-hairline px-4">
         <div className="flex min-w-0 items-center gap-2">
-          <Radio className="h-4 w-4 shrink-0 text-brand dark:text-brand-hover" />
-          <h2 className="truncate text-[15px] font-semibold text-ink-primary">
+          <h2 className="truncate text-[14px] font-semibold tracking-tight text-ink-primary">
             实时转写
           </h2>
           <Badge variant="default" size="sm" shape="pill" className="tabular-nums-strict">
@@ -452,21 +451,17 @@ export function TranscriptPanel({
                 'group rounded-xl border px-3 py-2.5 text-sm leading-relaxed transition-colors',
                 lowConfidence
                   ? 'border-dashed border-amber-400/60 bg-amber-50/30 hover:bg-amber-50/50 dark:border-amber-500/40 dark:bg-amber-500/5'
-                  : 'border-transparent hover:border-hairline hover:bg-subtle/50',
+                  : 'border-transparent hover:bg-canvas/80',
               )}
             >
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                <span className="tabular-nums-strict font-mono text-[11px] text-ink-muted">
-                  [{formatDurationMs(item.start_ms)}]
-                </span>
-                <span
-                  className="inline-block h-2 w-2 shrink-0 rounded-full"
-                  style={{ backgroundColor: color }}
-                  aria-hidden="true"
-                />
-
                 {isEditingThis ? (
                   <span className="inline-flex items-center gap-1">
+                    <span
+                      className="inline-block h-2 w-2 shrink-0 rounded-full"
+                      style={{ backgroundColor: color }}
+                      aria-hidden="true"
+                    />
                     <input
                       type="text"
                       value={draftSpeakerName}
@@ -512,6 +507,7 @@ export function TranscriptPanel({
                   <button
                     type="button"
                     disabled={!canRenameSpeaker}
+                    aria-label={`${item.speaker_name}：`}
                     onClick={() =>
                       startEditingSpeaker(
                         item.utterance_id,
@@ -519,13 +515,22 @@ export function TranscriptPanel({
                         item.speaker_name,
                       )
                     }
-                    className="inline-flex items-center gap-1 rounded px-1 py-0.5 font-semibold transition-colors hover:bg-subtle disabled:cursor-default disabled:hover:bg-transparent"
-                    style={{ color }}
+                    className={cn(
+                      'inline-flex items-center gap-1.5 rounded-full px-1.5 py-0.5 text-[12.5px] font-semibold transition-colors disabled:cursor-default',
+                      item.channel === 'mic'
+                        ? 'bg-callout text-brand hover:bg-brand-soft dark:text-brand-hover'
+                        : 'text-ink-primary hover:bg-subtle',
+                    )}
                     title={canRenameSpeaker ? '点击修改说话人名称' : undefined}
                   >
-                    <span>{item.speaker_name}：</span>
+                    <span
+                      className="inline-block h-2 w-2 shrink-0 rounded-full"
+                      style={{ backgroundColor: color }}
+                      aria-hidden="true"
+                    />
+                    <span>{item.speaker_name}</span>
                     {canRenameSpeaker ? (
-                      <Edit2 className="h-3 w-3 opacity-0 transition-opacity group-hover:opacity-70" />
+                      <Edit2 className="h-2.5 w-2.5 text-ink-muted opacity-0 transition-opacity group-hover:opacity-75" />
                     ) : null}
                   </button>
                 )}
@@ -557,12 +562,12 @@ export function TranscriptPanel({
                   />
                 ) : null}
 
-                <span className="ml-auto rounded-md bg-subtle px-1.5 py-0.5 text-[10px] text-ink-muted">
-                  {item.channel === 'mic' ? '我·麦' : '他人·声卡'}
+                <span className="tabular-nums-strict ml-auto font-mono text-[11px] text-ink-muted">
+                  [{formatDurationMs(item.start_ms)}]
                 </span>
               </div>
 
-              <p className="mt-1 whitespace-pre-wrap text-sm font-normal text-ink-primary">
+              <p className="mt-1.5 whitespace-pre-wrap text-[13.5px] font-normal leading-[1.65] text-ink-primary">
                 <HighlightedTermText text={item.text} activeTerms={activeTerms} />
               </p>
             </article>
@@ -576,25 +581,29 @@ export function TranscriptPanel({
             <article
               key={`partial-${partial.channel}`}
               data-testid={`transcript-partial-${partial.channel}`}
-              className="rounded-xl border border-dashed border-border-soft bg-subtle/60 px-3 py-2.5 text-sm leading-relaxed"
+              className="rounded-xl border border-dashed border-border-soft/80 bg-canvas/70 px-3 py-2.5 text-sm leading-relaxed"
             >
               <div className="flex items-center gap-1.5 text-xs">
-                <span className="tabular-nums-strict font-mono text-[11px] text-ink-muted">
-                  [{formatDurationMs(partial.start_ms)}]
-                </span>
                 <span
-                  className="inline-block h-2 w-2 shrink-0 rounded-full opacity-75"
-                  style={{ backgroundColor: color }}
-                  aria-hidden="true"
-                />
-                <span className="font-semibold opacity-80" style={{ color }}>
-                  {partial.speaker_name}：
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-full px-1.5 py-0.5 text-[12px] font-semibold',
+                    partial.channel === 'mic'
+                      ? 'bg-callout text-brand dark:text-brand-hover'
+                      : 'text-ink-secondary',
+                  )}
+                >
+                  <span
+                    className="inline-block h-2 w-2 shrink-0 rounded-full opacity-80"
+                    style={{ backgroundColor: color }}
+                    aria-hidden="true"
+                  />
+                  <span>{partial.speaker_name}</span>
                 </span>
-                <Badge variant="brand" size="sm" shape="pill" className="ml-auto">
-                  识别中…
-                </Badge>
+                <span className="tabular-nums-strict ml-auto font-mono text-[11px] text-ink-muted">
+                  {formatDurationMs(partial.start_ms)} · 精修中
+                </span>
               </div>
-              <p className="mt-1 whitespace-pre-wrap text-[13.5px] leading-[22px] text-ink-muted">
+              <p className="mt-1.5 whitespace-pre-wrap text-[13.5px] leading-[1.65] text-ink-muted">
                 {partial.text}
                 <span className="mc-streaming-cursor" aria-hidden="true" />
               </p>

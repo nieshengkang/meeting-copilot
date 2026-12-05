@@ -18,6 +18,7 @@ import {
   Maximize2,
   MessageSquare,
   Minimize2,
+  Paperclip,
   Quote,
   Sparkles,
   WifiOff,
@@ -103,7 +104,7 @@ export function PrdPreviewBody({
           compact
           icon={<BookOpen className="h-5 w-5" />}
           title="尚未选择 PRD 出处"
-          description="点击解释卡片或追问回答中的「📎 文档 › 章节」出处胶囊，即可在此展开 PRD 原文并自动高亮对应分块。"
+          description="点击解释卡片或追问回答中的「文档 › 章节」出处胶囊，即可在此展开 PRD 原文并自动高亮对应分块。"
           className="m-4 flex-1"
         />
       ) : (
@@ -322,16 +323,16 @@ export function RightContextPanel({
       aria-label="原文与追问面板"
       data-testid="m4-ask-placeholder"
       className={cn(
-        'flex h-full min-h-0 flex-1 flex-col border-hairline bg-surface',
+        'flex h-full min-h-0 flex-1 flex-col bg-surface',
         isFullscreen
-          ? 'rounded-none md:rounded-2xl md:border md:shadow-modal'
-          : 'rounded-xl border shadow-soft',
+          ? 'rounded-none border-hairline md:rounded-2xl md:border md:shadow-modal'
+          : 'rounded-none border-0',
       )}
     >
-      {/* Dual-View Header Switcher + Fullscreen Button */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-hairline px-3 py-2.5">
+      {/* Dual-View Header Switcher + Fullscreen Button (Figma A Segmented Pill) */}
+      <div className="flex h-[46px] shrink-0 items-center justify-between gap-2 border-b border-hairline px-3.5">
         <div
-          className="inline-flex min-w-0 flex-1 rounded-lg bg-subtle p-0.5 text-xs"
+          className="inline-flex min-w-0 flex-1 rounded-xl bg-subtle/80 p-0.5 text-xs"
           role="tablist"
           aria-label="右侧面板视图切换"
         >
@@ -462,75 +463,84 @@ export function RightContextPanel({
                   qaItemRefs.current[qa.ask_id] = el;
                 }}
                 data-testid={`qa-item-${qa.ask_id}`}
-                className="space-y-2 rounded-xl border border-hairline bg-subtle/45 p-3 text-xs"
+                className="mc-card-enter space-y-2.5 text-xs"
               >
-                {/* User Question Header */}
-                <div className="space-y-1.5">
+                {/* User Question Bubble (Figma A right-aligned soft blue pill) */}
+                <div className="flex flex-col items-end gap-1.5">
                   {qa.selected_text ? (
                     <div
                       data-testid={`qa-selected-text-${qa.ask_id}`}
-                      className="flex items-start gap-1.5 rounded-lg bg-brand-soft/75 px-2.5 py-1.5 text-[11px] text-brand dark:text-brand-hover"
+                      className="flex max-w-[92%] items-start gap-1.5 rounded-lg bg-subtle px-2.5 py-1.5 text-[11px] text-ink-secondary"
                     >
-                      <Quote className="mt-0.5 h-3 w-3 shrink-0" />
+                      <Quote className="mt-0.5 h-3 w-3 shrink-0 text-brand dark:text-brand-hover" />
                       <span className="line-clamp-2">引用：「{qa.selected_text}」</span>
                     </div>
                   ) : null}
 
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="font-semibold text-ink-primary">Q: {qa.question}</div>
-                    {qa.is_mock ? (
-                      <MockModeBadge compact label="模拟回答" />
-                    ) : null}
+                  <div className="flex max-w-[90%] flex-wrap items-center justify-end gap-1.5">
+                    {qa.is_mock ? <MockModeBadge compact label="模拟回答" /> : null}
+                    <div className="rounded-2xl rounded-tr-sm bg-callout px-3.5 py-2 text-[13px] font-medium leading-relaxed text-ink-primary">
+                      {qa.question}
+                    </div>
                   </div>
                 </div>
 
-                {/* Assistant Streaming / Final Answer */}
-                <div
-                  ref={(el) => {
-                    qaAnswerRefs.current[qa.ask_id] = el;
-                  }}
-                  data-testid={`qa-answer-${qa.ask_id}`}
-                  className="rounded-lg border border-hairline bg-surface p-2.5 text-xs leading-relaxed text-ink-primary"
-                >
-                  {qa.answer_md ? (
-                    <MarkdownChunkRenderer
-                      content={qa.answer_md}
-                      className="text-xs text-ink-primary"
-                    />
-                  ) : qa.status === 'streaming' ? (
-                    <div className="flex items-center gap-1.5 text-ink-muted">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-brand" />
-                      <span>正在结合会议上下文与知识库生成回答…</span>
-                    </div>
-                  ) : (
-                    <span className="italic text-ink-muted">（暂无回答）</span>
-                  )}
+                {/* Assistant Streaming / Final Answer (Figma A circular AI avatar + airy body) */}
+                <div className="flex items-start gap-2.5">
+                  <div
+                    className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-callout text-[10px] font-bold text-brand dark:text-brand-hover"
+                    aria-hidden="true"
+                  >
+                    AI
+                  </div>
+                  <div
+                    ref={(el) => {
+                      qaAnswerRefs.current[qa.ask_id] = el;
+                    }}
+                    data-testid={`qa-answer-${qa.ask_id}`}
+                    className="min-w-0 flex-1 text-[13px] leading-[1.7] text-ink-primary"
+                  >
+                    {qa.answer_md ? (
+                      <MarkdownChunkRenderer
+                        content={qa.answer_md}
+                        className="text-[13px] text-ink-primary"
+                      />
+                    ) : qa.status === 'streaming' ? (
+                      <div className="flex items-center gap-1.5 text-ink-muted">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-brand" />
+                        <span>正在结合会议上下文与知识库生成回答…</span>
+                      </div>
+                    ) : (
+                      <span className="italic text-ink-muted">（暂无回答）</span>
+                    )}
 
-                  {qa.status === 'streaming' && qa.answer_md ? (
-                    <div className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-medium text-brand dark:text-brand-hover">
-                      <Loader2 className="h-3 w-3 animate-spin" />
-                      <span>流式回答中…</span>
-                    </div>
-                  ) : null}
+                    {qa.status === 'streaming' && qa.answer_md ? (
+                      <div className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-medium text-brand dark:text-brand-hover">
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                        <span>流式回答中…</span>
+                      </div>
+                    ) : null}
 
-                  {/* Citations in QA answer */}
-                  {qa.citations && qa.citations.length > 0 ? (
-                    <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-hairline pt-2">
-                      {qa.citations.map((cit) => (
-                        <button
-                          key={`${cit.chunk_id}-${cit.citation_index}`}
-                          type="button"
-                          data-testid={`qa-citation-${qa.ask_id}-${cit.chunk_id}`}
-                          onClick={() => onClickCitation(cit)}
-                          className="inline-flex max-w-full items-center gap-1 rounded-full border border-brand/25 bg-brand-soft/60 px-2.5 py-0.5 text-left text-[11px] font-medium text-brand transition-colors hover:border-brand/50 hover:bg-brand-soft dark:text-brand-hover"
-                        >
-                          <span className="truncate">
-                            📎 {cit.doc_name} › {cit.heading_path}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  ) : null}
+                    {/* Citations in QA answer */}
+                    {qa.citations && qa.citations.length > 0 ? (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {qa.citations.map((cit) => (
+                          <button
+                            key={`${cit.chunk_id}-${cit.citation_index}`}
+                            type="button"
+                            data-testid={`qa-citation-${qa.ask_id}-${cit.chunk_id}`}
+                            onClick={() => onClickCitation(cit)}
+                            className="inline-flex max-w-full items-center gap-1 rounded-full border border-callout-border bg-callout px-2.5 py-0.5 text-left text-[11px] font-medium text-brand transition-colors hover:border-brand/50 hover:bg-brand-soft dark:text-brand-hover"
+                          >
+                            <Paperclip className="h-3 w-3 shrink-0" />
+                            <span className="truncate">
+                              {cit.doc_name} › {cit.heading_path}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
                 </div>
               </article>
             ))

@@ -142,7 +142,7 @@ export function ProductTourModal({
         </DialogHeader>
 
         {/* Visual Slide with Numbered Callout Pins */}
-        <div className="relative overflow-hidden rounded-xl border border-hairline bg-subtle/60">
+        <div className="relative overflow-hidden rounded-2xl border border-hairline bg-canvas shadow-card">
           <img
             src={imageSrc}
             alt={currentPage.alt}
@@ -162,11 +162,11 @@ export function ProductTourModal({
         </div>
 
         {/* Numbered Callout Legend */}
-        <ol className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <ol className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
           {currentPage.callouts.map((pin) => (
             <li
               key={pin.number}
-              className="flex items-start gap-2 rounded-lg border border-hairline bg-subtle/45 p-2.5 text-xs"
+              className="flex items-start gap-2.5 rounded-xl border border-callout-border/80 bg-callout/55 p-3 text-xs"
             >
               <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand text-[11px] font-bold text-white">
                 {pin.number}

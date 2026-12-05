@@ -272,7 +272,7 @@ describe('KnowledgeBasePage — workspace, conflict modal, preview highlight & s
     expect(within(resultsBox).getByText(/向量 0.880/)).toBeInTheDocument();
     expect(within(resultsBox).getByText(/BM25 6.42/)).toBeInTheDocument();
     expect(
-      within(resultsBox).getByText(/📎 积分体系PRD-V2.docx \(V2\) › 积分体系 V2 › 3. 规则 › 3.2 过期策略/),
+      within(resultsBox).getByText(/积分体系PRD-V2.docx \(V2\) › 积分体系 V2 › 3. 规则 › 3.2 过期策略/),
     ).toBeInTheDocument();
     expect(within(resultsBox).getByTestId('mock-mode-badge')).toBeInTheDocument();
 
