@@ -146,11 +146,11 @@ export function App() {
         })
         .catch(() => {
           if (!cancelled) {
-            setAppVersion('1.6.0');
+            setAppVersion('1.7.0');
           }
         });
     } else {
-      setAppVersion('1.6.0');
+      setAppVersion('1.7.0');
     }
     return () => {
       cancelled = true;
