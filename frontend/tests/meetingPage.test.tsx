@@ -173,8 +173,8 @@ describe('MeetingPage (M3 three-column realtime transcript & controls)', () => {
 
     render(<MeetingPage />);
 
-    // Final transcript formatted as [00:03:21] 他人：
-    expect(screen.getByText('[00:03:21]')).toBeInTheDocument();
+    // Final transcript formatted cleanly as MM:SS (Figma Screen A)
+    expect(screen.getByText('03:21')).toBeInTheDocument();
     expect(screen.getByText('这次积分过期改成滚动12个月。')).toBeInTheDocument();
 
     // Gray italic partial transcript

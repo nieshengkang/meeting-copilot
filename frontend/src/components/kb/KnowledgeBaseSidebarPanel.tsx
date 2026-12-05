@@ -1,19 +1,17 @@
 import { useState } from 'react';
 import {
   AlertTriangle,
-  Database,
   Edit3,
   Lock,
   MoreHorizontal,
-  Plus,
   Power,
   RefreshCw,
   Trash2,
 } from 'lucide-react';
+import dotIndexed from '../../assets/figma/dot-indexed.svg';
 import type { ActiveEmbeddingInfo, KnowledgeBaseSummary } from '../../types/contract';
 import { MockModeBadge } from '../MockModeBadge';
 import {
-  Badge,
   Button,
   Dialog,
   DialogContent,
@@ -137,200 +135,190 @@ export function KnowledgeBaseSidebarPanel({
     <aside
       aria-label="知识库列表"
       data-testid="kb-sidebar-panel"
-      className="flex w-full shrink-0 flex-col border-b border-hairline bg-surface lg:h-full lg:w-[256px] lg:border-b-0 lg:border-r"
+      className="flex w-full shrink-0 flex-col justify-between border-b border-hairline bg-surface px-[14px] pb-[18px] pt-[20px] lg:h-full lg:w-[236px] lg:border-b-0 lg:border-r"
     >
-      {/* Compact Header */}
-      <div className="flex items-center justify-between border-b border-hairline px-3.5 py-3">
-        <div className="flex items-center gap-2">
-          <Database className="h-4 w-4 text-brand dark:text-brand-hover" />
-          <h2 className="text-sm font-semibold text-ink-primary">知识库</h2>
-          <Badge variant="default" size="sm" shape="pill" className="tabular-nums-strict">
-            {kbs.length}
-          </Badge>
-        </div>
-        <div className="flex items-center gap-1">
-          {onRefresh ? (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  disabled={disabled || loading}
-                  onClick={() => void onRefresh()}
-                  aria-label="刷新知识库"
-                >
-                  <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">刷新知识库</TooltipContent>
-            </Tooltip>
-          ) : null}
+      {/* Top Section: Header + KB Cards */}
+      <div className="flex min-h-0 flex-1 flex-col gap-[12px]">
+        <div className="flex items-center justify-between pl-[6px] pr-[4px]">
+          <h2 className="text-[12.5px] font-bold leading-[18px] text-ink-secondary">
+            全部知识库 ({kbs.length})
+          </h2>
+          <div className="flex items-center gap-1.5">
+            {onRefresh ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    disabled={disabled || loading}
+                    onClick={() => void onRefresh()}
+                    aria-label="刷新知识库"
+                    className="inline-flex h-5 w-5 items-center justify-center rounded text-ink-muted transition-colors hover:bg-subtle hover:text-ink-primary disabled:opacity-40"
+                  >
+                    <RefreshCw className={cn('h-3 w-3', loading && 'animate-spin')} />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">刷新知识库</TooltipContent>
+              </Tooltip>
+            ) : null}
 
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="subtle"
-                size="xs"
-                data-testid="kb-create-open-btn"
-                disabled={disabled}
-                onClick={() => setCreateOpen(true)}
-                aria-label="新建知识库"
-                className="gap-1 px-2 text-ink-primary"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>新建</span>
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">新建项目知识库</TooltipContent>
-          </Tooltip>
-        </div>
-      </div>
-
-      {/* KB list */}
-      <div className="flex-1 space-y-1 overflow-y-auto p-2">
-        {kbs.length === 0 ? (
-          <div className="px-3 py-8 text-center text-xs text-ink-muted">
-            暂无知识库，请点击右上角「新建」创建
+            <button
+              type="button"
+              data-testid="kb-create-open-btn"
+              disabled={disabled}
+              onClick={() => setCreateOpen(true)}
+              aria-label="新建知识库"
+              className="text-[12.5px] font-medium leading-[18px] text-brand transition-opacity hover:opacity-80 disabled:opacity-40 dark:text-brand-hover"
+            >
+              + 新建
+            </button>
           </div>
-        ) : (
-          kbs.map((kb) => {
-            const isSelected = kb.id === selectedKbId;
-            const isDefault = kb.id === 'default';
+        </div>
 
-            return (
-              <div
-                key={kb.id}
-                data-testid={`kb-item-${kb.id}`}
-                className={cn(
-                  'group relative flex items-center gap-1.5 rounded-lg px-2.5 py-2 transition-colors',
-                  isSelected
-                    ? 'bg-brand-soft text-brand dark:text-brand-hover'
-                    : 'text-ink-primary hover:bg-subtle',
-                )}
-              >
-                <button
-                  type="button"
-                  onClick={() => onSelectKb(kb.id)}
-                  className="flex min-w-0 flex-1 items-center gap-2 text-left focus:outline-none"
+        {/* KB list (Figma Screen C: 8px rounded cards with doc/chunk count & 已索引 dot) */}
+        <div className="flex-1 space-y-[10px] overflow-y-auto">
+          {kbs.length === 0 ? (
+            <div className="px-3 py-8 text-center text-xs text-ink-muted">
+              暂无知识库，请点击右上角「+ 新建」创建
+            </div>
+          ) : (
+            kbs.map((kb) => {
+              const isSelected = kb.id === selectedKbId;
+              const isDefault = kb.id === 'default';
+
+              return (
+                <div
+                  key={kb.id}
+                  data-testid={`kb-item-${kb.id}`}
+                  className={cn(
+                    'group relative flex flex-col gap-[6px] rounded-[8px] border p-[12px] transition-colors',
+                    isSelected
+                      ? 'border-callout-border bg-brand-soft'
+                      : 'border-hairline bg-surface hover:bg-subtle/50',
+                  )}
                 >
-                  <span
-                    className={cn(
-                      'h-2 w-2 shrink-0 rounded-full',
-                      kb.enabled ? 'bg-status-success' : 'bg-ink-muted/40',
-                    )}
-                    title={kb.enabled ? '已启用' : '已停用'}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
+                  <div className="flex items-center justify-between gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onSelectKb(kb.id)}
+                      className="flex min-w-0 flex-1 items-center gap-1.5 text-left focus:outline-none"
+                    >
                       <span
                         className={cn(
-                          'truncate text-sm font-medium',
+                          'truncate text-[13.5px] leading-[18px]',
                           isSelected
-                            ? 'text-brand dark:text-brand-hover'
-                            : 'text-ink-primary',
+                            ? 'font-bold text-brand dark:text-brand-hover'
+                            : 'font-medium text-ink-primary',
                         )}
                       >
                         {kb.name}
                       </span>
-                      {isDefault ? (
-                        <span className="shrink-0 rounded bg-subtle px-1 py-0.5 text-[10px] font-medium text-ink-muted">
-                          默认
-                        </span>
-                      ) : null}
                       {kb.needs_reindex ? (
                         <AlertTriangle
                           className="h-3.5 w-3.5 shrink-0 text-status-warning"
                           aria-label="需要重建索引"
                         />
                       ) : null}
-                    </div>
-                  </div>
-                </button>
-
-                <span
-                  className={cn(
-                    'tabular-nums-strict shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-medium',
-                    isSelected
-                      ? 'bg-brand/15 text-brand dark:text-brand-hover'
-                      : 'bg-subtle text-ink-muted',
-                  )}
-                  title={`${kb.doc_count} 篇文档 · ${kb.chunk_count} 分块`}
-                >
-                  {kb.doc_count}
-                </span>
-
-                {/* Hover / focus-visible Radix DropdownMenu */}
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <button
-                      type="button"
-                      disabled={disabled}
-                      data-testid={`kb-menu-trigger-${kb.id}`}
-                      aria-label={`更多操作 ${kb.name}`}
-                      className={cn(
-                        'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-ink-muted transition-opacity hover:bg-surface/80 hover:text-ink-primary focus:opacity-100 focus:outline-none focus:ring-2 focus:ring-brand/30 disabled:opacity-30',
-                        'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-100',
-                      )}
-                    >
-                      <MoreHorizontal className="h-3.5 w-3.5" />
                     </button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-44">
-                    <DropdownMenuItem
-                      data-testid={`kb-menu-rename-${kb.id}`}
-                      onSelect={() => openRenameDialog(kb)}
-                    >
-                      <Edit3 className="h-3.5 w-3.5 text-ink-muted" />
-                      <span>重命名</span>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      data-testid={`kb-menu-toggle-${kb.id}`}
-                      onSelect={() => void onToggleKbEnabled(kb.id, !kb.enabled)}
-                    >
-                      <Power className="h-3.5 w-3.5 text-ink-muted" />
-                      <span>{kb.enabled ? '停用知识库' : '启用知识库'}</span>
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    {isDefault ? (
-                      <DropdownMenuItem
-                        disabled
-                        aria-label="默认知识库不可删除"
-                        data-testid={`kb-menu-protected-${kb.id}`}
-                      >
-                        <Lock className="h-3.5 w-3.5 text-ink-muted" />
-                        <span>默认库不可删除</span>
-                      </DropdownMenuItem>
-                    ) : (
-                      <DropdownMenuItem
-                        aria-label={`删除 ${kb.name}`}
-                        data-testid={`kb-menu-delete-${kb.id}`}
-                        onSelect={() => setDeletingKb(kb)}
-                        className="text-status-danger focus:bg-status-danger/10 focus:text-status-danger"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        <span>删除知识库</span>
-                      </DropdownMenuItem>
-                    )}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
-            );
-          })
-        )}
+
+                    {/* Hover / focus-visible Radix DropdownMenu */}
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <button
+                          type="button"
+                          disabled={disabled}
+                          data-testid={`kb-menu-trigger-${kb.id}`}
+                          aria-label={`更多操作 ${kb.name}`}
+                          className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-ink-muted opacity-0 transition-opacity hover:bg-surface/80 hover:text-ink-primary focus:opacity-100 focus:outline-none focus:ring-2 focus:ring-brand/30 disabled:opacity-30 group-hover:opacity-100 group-focus-within:opacity-100 data-[state=open]:opacity-100"
+                        >
+                          <MoreHorizontal className="h-3.5 w-3.5" />
+                        </button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-44">
+                        <DropdownMenuItem
+                          data-testid={`kb-menu-rename-${kb.id}`}
+                          onSelect={() => openRenameDialog(kb)}
+                        >
+                          <Edit3 className="h-3.5 w-3.5 text-ink-muted" />
+                          <span>重命名</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          data-testid={`kb-menu-toggle-${kb.id}`}
+                          onSelect={() => void onToggleKbEnabled(kb.id, !kb.enabled)}
+                        >
+                          <Power className="h-3.5 w-3.5 text-ink-muted" />
+                          <span>{kb.enabled ? '停用知识库' : '启用知识库'}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        {isDefault ? (
+                          <DropdownMenuItem
+                            disabled
+                            aria-label="默认知识库不可删除"
+                            data-testid={`kb-menu-protected-${kb.id}`}
+                          >
+                            <Lock className="h-3.5 w-3.5 text-ink-muted" />
+                            <span>默认库不可删除</span>
+                          </DropdownMenuItem>
+                        ) : (
+                          <DropdownMenuItem
+                            aria-label={`删除 ${kb.name}`}
+                            data-testid={`kb-menu-delete-${kb.id}`}
+                            onSelect={() => setDeletingKb(kb)}
+                            className="text-status-danger focus:bg-status-danger/10 focus:text-status-danger"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span>删除知识库</span>
+                          </DropdownMenuItem>
+                        )}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => onSelectKb(kb.id)}
+                    className="flex w-full items-center justify-between gap-2 text-left focus:outline-none"
+                  >
+                    <span className="tabular-nums-strict truncate text-[11.5px] font-normal leading-[16px] text-ink-secondary">
+                      {kb.doc_count} 篇文档 · {kb.chunk_count} 切片
+                    </span>
+                    <span className="inline-flex shrink-0 items-center gap-[4px] text-[11px] font-medium leading-[16px]">
+                      {kb.enabled ? (
+                        <>
+                          <img src={dotIndexed} alt="" width={6} height={6} />
+                          <span className="text-status-success">已索引</span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="h-[6px] w-[6px] rounded-full bg-ink-muted/50" />
+                          <span className="text-ink-muted">已停用</span>
+                        </>
+                      )}
+                    </span>
+                  </button>
+                </div>
+              );
+            })
+          )}
+        </div>
       </div>
 
-      {/* Active Embedding summary footer */}
+      {/* Active Embedding Engine Card (Figma Screen C bottom card) */}
       {activeEmbedding ? (
-        <div className="space-y-1.5 border-t border-hairline bg-subtle/40 px-3.5 py-3 text-[11px] text-ink-secondary">
-          <div className="font-medium text-ink-primary">当前向量索引模型</div>
-          <div className="truncate font-mono text-ink-muted">
-            {activeEmbedding.provider} / {activeEmbedding.model}
+        <div className="mt-3 flex flex-col gap-[4px] rounded-[8px] bg-canvas p-[12px]">
+          <div className="text-[11px] font-medium leading-[16px] text-ink-secondary">
+            当前索引引擎
+          </div>
+          <div className="truncate font-mono text-[12px] font-medium leading-[17px] text-ink-primary">
+            {activeEmbedding.model}
+          </div>
+          <div className="truncate text-[11px] font-normal leading-[16px] text-ink-muted">
+            LanceDB 向量 + BM25 混合召回
           </div>
           {activeEmbedding.is_mock ? (
             <MockModeBadge
               compact
               label="模拟模式（非真实云端 Embedding）"
-              className="mt-1"
+              className="mt-1 self-start"
             />
           ) : null}
         </div>

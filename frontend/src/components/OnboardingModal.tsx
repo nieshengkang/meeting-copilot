@@ -1,13 +1,11 @@
 import { useState } from 'react';
 import {
   ArrowRight,
-  BookOpen,
   FlaskConical,
   KeyRound,
-  Mic,
   ShieldCheck,
-  Sparkles,
 } from 'lucide-react';
+import iconSparkle from '../assets/figma/icon-sparkle.svg';
 import {
   Button,
   Dialog,
@@ -28,21 +26,18 @@ export interface OnboardingModalProps {
 const STEPS = [
   {
     step: '01',
-    icon: KeyRound,
-    title: '选择模型或先试演示',
-    desc: '接入阿里云百炼 / DeepSeek 等云端模型，或直接用本机演示模式熟悉流程',
+    title: '接入模型或先试演示',
+    desc: '填写豆包/百炼密钥，所有 Key 仅本机系统加密保护，或先用演示模式熟悉流程',
   },
   {
     step: '02',
-    icon: BookOpen,
-    title: '导入业务资料与术语',
-    desc: '支持 Word、PDF、Excel、CSV、Markdown 等需求资料与术语词典，让会议解释紧贴你的项目背景',
+    title: '导入业务文档与术语',
+    desc: '支持 Word / Excel / PDF 等 7 类文档与术语词典，贴合项目背景',
   },
   {
     step: '03',
-    icon: Mic,
-    title: '实时转写与语境解释',
-    desc: '开会时自动梳理要点、业务逻辑与建议提问，随时一键追问',
+    title: '开会实时转写与解释',
+    desc: '自动提炼大白话要点、历史出处与建议追问，随时一键追问',
   },
 ] as const;
 
@@ -66,54 +61,46 @@ export function OnboardingModal({
     >
       <DialogContent
         data-testid="onboarding-modal"
-        className="max-w-[540px] gap-5 p-6"
+        className="max-w-[540px] gap-5 rounded-2xl p-6"
       >
         <DialogHeader>
-          <div className="mb-1 flex items-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-soft text-brand dark:text-brand-hover">
-              <Sparkles className="h-5 w-5" />
+          <div className="mb-1 flex items-center gap-3">
+            <div className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[10px] bg-brand-soft">
+              <img src={iconSparkle} alt="" width={18} height={18} />
             </div>
             <div>
-              <DialogTitle className="text-[18px] font-semibold">
+              <DialogTitle className="text-[17px] font-bold leading-[24px]">
                 欢迎使用 Meeting Copilot
               </DialogTitle>
-              <DialogDescription className="mt-0.5 text-xs">
+              <DialogDescription className="mt-0.5 text-[12.5px]">
                 {isProduction
                   ? '检测到当前尚未配置真实模型服务，请先配置云端或本机模型密钥后再开启实时会议。'
-                  : '检测到当前尚未配置云端模型服务，您可以立即配置或先通过演示模式快速体验。'}
+                  : '检测到尚未配置真实模型密钥，完成以下 3 步即可开启实时评审副驾驶。'}
               </DialogDescription>
             </div>
           </div>
         </DialogHeader>
 
-        {/* 3-step quick-start overview */}
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-          {STEPS.map((item) => {
-            const Icon = item.icon;
-            return (
-              <div
-                key={item.step}
-                className="rounded-xl border border-hairline bg-subtle/50 p-3"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-surface text-brand shadow-soft dark:text-brand-hover">
-                    <Icon className="h-3.5 w-3.5" />
-                  </span>
-                  <span className="tabular-nums-strict text-[11px] font-semibold text-ink-muted">
-                    {item.step}
-                  </span>
-                </div>
-                  <div className="mt-2.5 text-xs font-semibold text-ink-primary">
-                    {isProduction && item.step === '01' ? '配置真实云端或本地模型' : item.title}
-                  </div>
-                  <p className="mt-1 text-[11px] leading-4 text-ink-secondary">
-                    {isProduction && item.step === '01'
-                      ? '接入阿里云百炼 / DeepSeek / Ollama 等真实服务，启用双声道语音转写与解释'
-                      : item.desc}
-                  </p>
+        {/* Screen K Panel 1: 3-step quick-start overview cards */}
+        <div className="grid grid-cols-1 gap-[12px] sm:grid-cols-3">
+          {STEPS.map((item) => (
+            <div
+              key={item.step}
+              className="rounded-[10px] border border-hairline bg-canvas p-[14px]"
+            >
+              <div className="tabular-nums-strict text-[11px] font-bold tracking-wide text-brand dark:text-brand-hover">
+                STEP {item.step}
               </div>
-            );
-          })}
+              <div className="mt-1.5 text-[13px] font-bold leading-[18px] text-ink-primary">
+                {isProduction && item.step === '01' ? '配置真实云端或本地模型' : item.title}
+              </div>
+              <p className="mt-1.5 text-[11.5px] leading-[17px] text-ink-secondary">
+                {isProduction && item.step === '01'
+                  ? '接入豆包 / 阿里云百炼 / Ollama 等真实服务，启用双声道语音转写与解释'
+                  : item.desc}
+              </p>
+            </div>
+          ))}
         </div>
 
         {/* Two clear entry choices */}

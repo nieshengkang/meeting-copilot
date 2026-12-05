@@ -280,6 +280,11 @@ export function GlossaryTab({ apiClient, kbId, kbName }: GlossaryTabProps) {
 
   return (
     <div data-testid="glossary-tab-panel" className="space-y-4">
+      {/* Screen I Panel 3: Wave 12 Hotword Sync Callout */}
+      <div className="rounded-[8px] border border-callout-border/60 bg-callout px-[14px] py-[9px] text-[12px] font-medium leading-[18px] text-brand dark:text-brand-hover">
+        已联动 Wave 12 动态热词：开会自动同步启用术语至豆包/百炼 ASR（上限 100 词，严禁外发正文）
+      </div>
+
       {/* Compact Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-hairline bg-surface px-4 py-3 shadow-soft">
         <div className="min-w-0">

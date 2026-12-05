@@ -298,7 +298,7 @@ export function SearchTestTab({
 
           {search.result.effective_query &&
           search.result.effective_query !== search.result.query ? (
-            <div className="flex items-center gap-2 rounded-lg border border-brand/20 bg-brand-soft/60 px-3.5 py-2 text-xs text-ink-primary">
+            <div className="flex items-center gap-2 rounded-xl border border-callout-border bg-callout px-3.5 py-2 text-xs text-ink-primary">
               <Sparkles className="h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
               <span className="font-medium text-brand dark:text-brand-hover">
                 扩写后实际检索词：
@@ -319,14 +319,14 @@ export function SearchTestTab({
           ) : (
             <div className="space-y-3">
               {search.result.hits.map((hit, idx) => {
-                const citation = `📎 ${hit.doc_name}${hit.version ? ` (${hit.version})` : ''} › ${hit.heading_path || '正文'}`;
+                const citation = `${hit.doc_name}${hit.version ? ` (${hit.version})` : ''} › ${hit.heading_path || '正文'}`;
                 return (
                   <button
                     key={hit.chunk_id}
                     type="button"
                     data-testid={`search-hit-${hit.chunk_id}`}
                     onClick={() => void onOpenHitPreview(hit.doc_id, hit.chunk_id)}
-                    className="group block w-full rounded-xl border border-hairline bg-surface p-4 text-left shadow-soft transition-all hover:border-brand/40 hover:shadow-popover"
+                    className="group mc-card-enter block w-full rounded-2xl border border-hairline bg-surface p-5 text-left shadow-card transition-all hover:border-brand/40 hover:shadow-popover"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-2">

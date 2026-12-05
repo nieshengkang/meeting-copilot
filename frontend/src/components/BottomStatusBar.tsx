@@ -3,13 +3,14 @@ import {
   AlertCircle,
   AlertTriangle,
   FlaskConical,
-  Lock,
   RefreshCw,
   Server,
   Wifi,
   WifiOff,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import iconLock from '../assets/figma/icon-lock.svg';
+import statusDot from '../assets/figma/status-dot.svg';
 import {
   resolveActiveRuntimeProfile,
   useConnectionStore,
@@ -28,6 +29,7 @@ import {
 
 export interface BottomStatusBarProps {
   onSelectTab?: (tab: NavTab) => void;
+  hotwordCount?: number | null;
 }
 
 const WS_DIAGNOSTIC_LABELS: Record<string, string> = {
@@ -42,7 +44,22 @@ function formatAsrLabel(provider: string, engine: string, isProd = false): strin
   if (provider === 'mock') {
     return isProd ? '未配置' : '演示识别';
   }
+  if (provider === 'volcengine') {
+    if (engine === 'seedasr_twopass') {
+      return '豆包实时精修';
+    }
+    if (engine === 'seedasr_streaming') {
+      return '豆包纯流式';
+    }
+    if (engine === 'bigmodel_twopass') {
+      return '豆包 1.0 精修';
+    }
+    return engine ? `火山豆包 (${engine})` : '火山豆包 ASR';
+  }
   if (provider === 'dashscope' || provider === 'aliyun') {
+    if (engine === 'qwen3-asr-flash-realtime') {
+      return '千问实时 ASR';
+    }
     return engine ? `阿里云 ${engine}` : '阿里云百炼 ASR';
   }
   if (provider === 'tencent') {
@@ -51,7 +68,7 @@ function formatAsrLabel(provider: string, engine: string, isProd = false): strin
   return engine ? `${provider} (${engine})` : provider;
 }
 
-export function BottomStatusBar({ onSelectTab }: BottomStatusBarProps) {
+export function BottomStatusBar({ onSelectTab, hotwordCount }: BottomStatusBarProps) {
   const [restarting, setRestarting] = useState(false);
 
   const bridgeAvailable = useConnectionStore((s) => s.bridgeAvailable);
@@ -95,6 +112,7 @@ export function BottomStatusBar({ onSelectTab }: BottomStatusBarProps) {
           badgeLabel: '就绪',
           badgeVariant: 'success' as const,
           dotClass: 'bg-status-success',
+          isReady: true,
         }
       : backendState === 'starting'
         ? {
@@ -102,6 +120,7 @@ export function BottomStatusBar({ onSelectTab }: BottomStatusBarProps) {
             badgeLabel: '启动中',
             badgeVariant: 'brand' as const,
             dotClass: 'bg-brand animate-pulse',
+            isReady: false,
           }
         : {
             label: '本地引擎离线',
@@ -112,6 +131,7 @@ export function BottomStatusBar({ onSelectTab }: BottomStatusBarProps) {
                 : ('default' as const),
             dotClass:
               backendState === 'error' ? 'bg-status-danger' : 'bg-ink-muted',
+            isReady: false,
           };
 
   const primaryLlm = settings.llm.profiles.find(
@@ -160,21 +180,27 @@ export function BottomStatusBar({ onSelectTab }: BottomStatusBarProps) {
   return (
     <footer
       data-testid="bottom-status-bar"
-      className="flex h-6 shrink-0 items-center justify-between gap-4 border-t border-hairline bg-surface px-3.5 text-[11px] text-ink-secondary select-none"
+      className="flex h-[27px] shrink-0 items-center justify-between gap-4 border-t border-hairline bg-canvas px-[18px] text-[11.5px] leading-[16px] text-ink-secondary select-none"
     >
       {/* Left: Engine status dot & diagnostic Popover */}
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 items-center gap-[6px]">
         <Popover>
           <PopoverTrigger asChild>
             <button
               type="button"
               data-testid="engine-diagnostic-trigger"
-              className="inline-flex h-5 items-center gap-1.5 rounded px-1.5 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-subtle hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
+              className="inline-flex h-[20px] items-center gap-[6px] rounded px-1 text-[11.5px] font-medium leading-[16px] text-ink-primary transition-colors hover:bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
             >
-              <span
-                className={cn('h-2 w-2 shrink-0 rounded-full', statusMeta.dotClass)}
-              />
-              <span className="truncate">{statusMeta.label}</span>
+              {statusMeta.isReady ? (
+                <span className="inline-flex h-[7px] w-[7px] shrink-0 items-center justify-center">
+                  <img src={statusDot} alt="" width={7} height={7} />
+                </span>
+              ) : (
+                <span
+                  className={cn('h-[7px] w-[7px] shrink-0 rounded-full', statusMeta.dotClass)}
+                />
+              )}
+              <span className="truncate whitespace-nowrap">{statusMeta.label}</span>
             </button>
           </PopoverTrigger>
 
@@ -268,15 +294,20 @@ export function BottomStatusBar({ onSelectTab }: BottomStatusBarProps) {
         </Popover>
       </div>
 
-      {/* Middle: Active model summary */}
+      {/* Middle: Active model summary (Matches Figma: 识别：豆包实时精修 · 解释：千问 Plus · 热词 42 条) */}
       <div
         data-testid="bottom-model-summary"
-        className="hidden min-w-0 truncate text-ink-muted md:block"
-        title={`语音识别：${asrDisplay} · 实时解释：${llmDisplay}`}
+        className="hidden min-w-0 truncate text-[11.5px] font-normal leading-[16px] text-ink-secondary md:block"
+        title={`识别：${asrDisplay} · 解释：${llmDisplay}${settings.asr.hotwords_enabled ? ' · 动态热词已开启' : ''}`}
       >
-        语音识别：<span className="text-ink-secondary">{asrDisplay}</span>
-        <span className="mx-1.5 text-border-soft">·</span>
-        实时解释：<span className="text-ink-secondary">{llmDisplay}</span>
+        识别：{asrDisplay} · 解释：{llmDisplay}
+        {settings.asr.hotwords_enabled ? (
+          typeof hotwordCount === 'number' && hotwordCount > 0 ? (
+            <> · 热词 {hotwordCount} 条</>
+          ) : (
+            <> · 动态热词</>
+          )
+        ) : null}
       </div>
 
       {/* Right: Encryption indicator & honest demo-mode shortcut */}
@@ -284,7 +315,7 @@ export function BottomStatusBar({ onSelectTab }: BottomStatusBarProps) {
         {encryptionUnavailable ? (
           <span
             data-testid="bottom-encryption-status"
-            className="inline-flex items-center gap-1 font-medium text-amber-700 dark:text-amber-300"
+            className="inline-flex items-center gap-[5px] text-[11.5px] font-medium text-amber-700 dark:text-amber-300"
             title="当前本机系统加密服务不可用，请检查操作系统安全存储状态"
           >
             <AlertTriangle className="h-3 w-3 text-status-warning" />
@@ -293,11 +324,13 @@ export function BottomStatusBar({ onSelectTab }: BottomStatusBarProps) {
         ) : (
           <span
             data-testid="bottom-encryption-status"
-            className="inline-flex items-center gap-1 text-ink-muted"
+            className="inline-flex items-center gap-[5px] text-[11.5px] font-normal leading-[16px] text-ink-secondary"
             title="密钥由本机系统加密保护，不上传、不明文保存"
           >
-            <Lock className="h-3 w-3 text-status-success" />
-            <span>本机加密保护</span>
+            <span className="inline-flex h-[12px] w-[12px] shrink-0 items-center justify-center">
+              <img src={iconLock} alt="" width={12} height={12} />
+            </span>
+            <span className="whitespace-nowrap">本机加密存储</span>
           </span>
         )}
 
@@ -308,7 +341,7 @@ export function BottomStatusBar({ onSelectTab }: BottomStatusBarProps) {
             data-mock-kind={mockStatus.kind}
             onClick={() => onSelectTab?.('settings')}
             title={mockStatus.title}
-            className="inline-flex h-4 items-center gap-1 rounded px-1.5 font-medium text-amber-700 transition-colors hover:bg-status-warning/15 dark:text-amber-300"
+            className="inline-flex h-4 items-center gap-1 rounded px-1.5 text-[11px] font-medium text-amber-700 transition-colors hover:bg-status-warning/15 dark:text-amber-300"
           >
             <FlaskConical className="h-3 w-3 text-status-warning" />
             <span>{mockStatus.label}</span>

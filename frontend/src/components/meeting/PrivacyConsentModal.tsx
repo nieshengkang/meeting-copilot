@@ -1,4 +1,5 @@
-import { ShieldAlert, ShieldCheck, X } from 'lucide-react';
+import { ShieldCheck, X } from 'lucide-react';
+import iconShield from '../../assets/figma/icon-shield.svg';
 import { Button } from '../ui';
 
 export interface PrivacyConsentModalProps {
@@ -25,10 +26,10 @@ export function PrivacyConsentModal({
       data-testid="privacy-consent-modal"
     >
       <div className="w-full max-w-lg rounded-2xl border border-hairline bg-surface text-ink-primary shadow-modal">
-        <div className="flex items-center justify-between border-b border-hairline px-5 py-4">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-soft text-brand dark:text-brand-hover">
-              <ShieldAlert className="h-5 w-5" />
+        <div className="flex items-center justify-between border-b border-hairline px-6 py-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[10px] bg-brand-soft">
+              <img src={iconShield} alt="" width={18} height={18} />
             </div>
             <div>
               <h2
@@ -37,7 +38,7 @@ export function PrivacyConsentModal({
               >
                 首次监听隐私与合规提示
               </h2>
-              <p className="text-xs text-ink-secondary">
+              <p className="mt-0.5 text-xs text-ink-secondary">
                 开始实时音频监听前，请确认以下隐私保护与会议合规约定
               </p>
             </div>

@@ -216,6 +216,12 @@ export function DocumentPreviewDrawer({
             </div>
           ) : (
             <div className="space-y-3">
+              {doc && getDocumentFormatMeta(doc.file_ext, doc.filename).isSpreadsheet ? (
+                <div className="flex items-center gap-2 rounded-xl border border-status-success/25 bg-status-success/10 px-3.5 py-2 text-xs font-medium text-emerald-800 dark:text-emerald-200">
+                  <Sparkles className="h-3.5 w-3.5 shrink-0 text-status-success" />
+                  <span>电子表格已按整行智能切块（&gt; 1,200 字子块自动复写表头），可直接点击分块核对命中原文</span>
+                </div>
+              ) : null}
               {data.chunks.map((chunk) => {
                 const isHighlighted = highlightChunkId === chunk.id;
                 return (

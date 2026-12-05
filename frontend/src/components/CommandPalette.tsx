@@ -8,10 +8,10 @@ import {
   Moon,
   PanelLeft,
   PictureInPicture2,
-  Search,
   Settings,
   Sun,
 } from 'lucide-react';
+import iconSearch from '../assets/figma/icon-search.svg';
 import { type ThemeMode, useThemeStore } from '../stores/themeStore';
 import type { NavTab } from './Sidebar';
 import {
@@ -57,7 +57,7 @@ export function CommandPalette({
       <DialogContent
         hideCloseButton
         data-testid="command-palette-dialog"
-        className="max-w-[520px] gap-0 overflow-hidden p-0"
+        className="max-w-[540px] gap-0 overflow-hidden rounded-2xl border border-border-soft p-0 shadow-modal"
       >
         <DialogTitle className="sr-only">全局命令面板</DialogTitle>
         <DialogDescription className="sr-only">
@@ -68,14 +68,14 @@ export function CommandPalette({
           label="全局命令面板"
           className="flex w-full flex-col bg-surface text-ink-primary"
         >
-          <div className="flex items-center gap-2.5 border-b border-hairline px-3.5">
-            <Search className="h-4 w-4 shrink-0 text-ink-muted" />
+          <div className="flex items-center gap-2.5 border-b border-hairline px-4">
+            <img src={iconSearch} alt="" width={15} height={15} />
             <Command.Input
               data-testid="command-palette-input"
               placeholder="输入页面名称、主题或快捷操作..."
-              className="h-11 w-full bg-transparent text-sm text-ink-primary outline-none placeholder:text-ink-muted"
+              className="h-12 w-full bg-transparent text-sm text-ink-primary outline-none placeholder:text-ink-muted"
             />
-            <kbd className="shrink-0 rounded border border-border-soft bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
+            <kbd className="shrink-0 rounded-md border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
               ESC
             </kbd>
           </div>

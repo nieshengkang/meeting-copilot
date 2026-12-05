@@ -21,13 +21,13 @@ export function EmptyState({
   return (
     <div
       className={cn(
-        'flex flex-col items-center justify-center rounded-xl border border-dashed border-border-soft bg-surface/60 text-center',
-        compact ? 'px-5 py-7' : 'px-6 py-12',
+        'flex flex-col items-center justify-center text-center',
+        compact ? 'px-5 py-8' : 'px-6 py-12',
         className,
       )}
     >
       {icon ? (
-        <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-subtle text-ink-muted">
+        <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-canvas text-ink-muted">
           {icon}
         </div>
       ) : null}

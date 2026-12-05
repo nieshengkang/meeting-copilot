@@ -141,13 +141,13 @@ export function TopStatusBar({
           type="button"
           data-testid="command-palette-trigger"
           onClick={onOpenCommandPalette}
-          className="app-no-drag flex h-8 w-full max-w-[360px] items-center justify-between gap-3 rounded-lg border border-hairline bg-subtle/75 px-3 text-xs text-ink-muted transition-colors hover:border-border-soft hover:bg-subtle hover:text-ink-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
+          className="app-no-drag flex h-8 w-full max-w-[360px] items-center justify-between gap-3 rounded-full border border-hairline bg-canvas/90 px-3.5 text-xs text-ink-muted transition-colors hover:border-border-soft hover:bg-subtle/80 hover:text-ink-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
         >
           <span className="flex min-w-0 items-center gap-2">
             <Search className="h-3.5 w-3.5 shrink-0" />
             <span className="truncate">搜索页面、功能或快捷操作...</span>
           </span>
-          <kbd className="shrink-0 rounded border border-border-soft bg-surface px-1.5 py-0.5 font-sans text-[10px] font-medium text-ink-secondary shadow-soft">
+          <kbd className="shrink-0 rounded-md border border-hairline bg-surface px-1.5 py-0.5 font-sans text-[10px] font-medium text-ink-muted">
             Ctrl K
           </kbd>
         </button>
