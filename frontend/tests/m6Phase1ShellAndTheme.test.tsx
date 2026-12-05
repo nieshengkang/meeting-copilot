@@ -104,25 +104,21 @@ describe('M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Pa
   it('lands on meeting tab by default, removes dev/milestone badges, and collapses/expands sidebar with persistence', () => {
     render(<App />);
 
-    // Default active tab is 'meeting'
+    // Default active tab is 'meeting' with frameless window controls (Figma Screen A)
     const meetingNav = screen.getByTestId('nav-item-meeting');
     expect(meetingNav).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByTestId('top-status-bar')).toHaveTextContent('实时会议');
+    expect(screen.getByTestId('meeting-window-controls')).toBeInTheDocument();
 
-    // Zero developer/milestone badges in Sidebar or TopStatusBar
+    // Zero developer/milestone badges in Sidebar
     const sidebar = screen.getByTestId('app-sidebar');
     expect(sidebar).not.toHaveTextContent('V1');
     expect(sidebar).not.toHaveTextContent('M5');
     expect(sidebar).not.toHaveTextContent('里程碑');
     expect(sidebar).not.toHaveTextContent('127.0.0.1');
 
-    const topBar = screen.getByTestId('top-status-bar');
-    expect(topBar).not.toHaveTextContent('WS 已连接');
-    expect(topBar).not.toHaveTextContent('会议状态：');
-
-    // Toggle sidebar collapse <-> expand
+    // Toggle sidebar collapse <-> expand (Figma Screen A width: 188px)
     expect(sidebar).toHaveAttribute('data-collapsed', 'false');
-    expect(sidebar.className).toContain('w-[208px]');
+    expect(sidebar.className).toContain('w-[188px]');
 
     fireEvent.click(screen.getByTestId('sidebar-collapse-toggle'));
     expect(sidebar).toHaveAttribute('data-collapsed', 'true');
@@ -143,11 +139,9 @@ describe('M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Pa
     expect(useThemeStore.getState().theme).toBe('light');
     expect(document.documentElement.classList.contains('dark')).toBe(false);
 
-    // Switch to dark via TopStatusBar theme dropdown (Radix opens on pointerDown / Enter)
-    const themeTrigger = screen.getByTestId('theme-switcher-trigger');
-    fireEvent.keyDown(themeTrigger, { key: 'Enter' });
-
-    const darkOption = await screen.findByTestId('theme-option-dark');
+    // Switch to dark via Ctrl+K Command Palette (Screen K unified frameless shell)
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const darkOption = await screen.findByTestId('cmd-theme-dark');
     fireEvent.click(darkOption);
 
     await waitFor(() => {
@@ -201,15 +195,15 @@ describe('M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Pa
 
     render(<BottomStatusBar onSelectTab={onSelectTabSpy} />);
 
-    // Friendly status label + encryption note + honest demo badge
+    // Friendly status label + encryption note + honest demo badge (Figma Screen A copy)
     expect(screen.getByTestId('engine-diagnostic-trigger')).toHaveTextContent(
       '本地引擎就绪',
     );
     expect(screen.getByTestId('bottom-status-bar')).toHaveTextContent(
-      '本机加密保护',
+      '本机加密存储',
     );
     expect(screen.getByTestId('bottom-model-summary')).toHaveTextContent(
-      '语音识别：演示识别',
+      '识别：演示识别',
     );
 
     const mockBadge = screen.getByTestId('bottom-mock-badge');
@@ -283,8 +277,8 @@ describe('M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Pa
       screen.queryByTestId('command-palette-dialog'),
     ).not.toBeInTheDocument();
 
-    // Open via TopStatusBar search trigger and navigate to settings
-    fireEvent.click(screen.getByTestId('command-palette-trigger'));
+    // Re-open Command Palette via Ctrl+K and navigate to settings
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
     expect(
       await screen.findByTestId('command-palette-dialog'),
     ).toBeInTheDocument();
@@ -295,7 +289,7 @@ describe('M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Pa
         'aria-current',
         'page',
       );
-      expect(screen.getByTestId('top-status-bar')).toHaveTextContent('系统设置');
+      expect(screen.getByTestId('settings-page')).toHaveTextContent('系统设置');
     });
 
     // Navigate to Usage tab via Sidebar and verify UsageOverviewPage loads data

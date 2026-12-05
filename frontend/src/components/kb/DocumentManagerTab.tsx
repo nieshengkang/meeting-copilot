@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -11,6 +11,8 @@ import {
   UploadCloud,
   XCircle,
 } from 'lucide-react';
+import iconSearch from '../../assets/figma/icon-search.svg';
+import iconUploadCloud from '../../assets/figma/icon-upload-cloud.svg';
 import type { UploadQueueItem } from '../../stores/kbStore';
 import { KB_ALLOWED_FILE_DISPLAY, type KbDocumentSummary } from '../../types/contract';
 import { getDocumentFormatMeta, renderDocumentFormatIcon } from './docFormatMeta';
@@ -160,6 +162,20 @@ export function DocumentManagerTab({
   const [confirmDeleteDoc, setConfirmDeleteDoc] = useState<KbDocumentSummary | null>(
     null,
   );
+  const [filterText, setFilterText] = useState('');
+
+  const filteredDocuments = useMemo(() => {
+    const q = filterText.trim().toLowerCase();
+    if (!q) {
+      return documents;
+    }
+    return documents.filter(
+      (doc) =>
+        doc.filename.toLowerCase().includes(q) ||
+        (doc.file_ext ?? '').toLowerCase().includes(q) ||
+        (doc.version ?? '').toLowerCase().includes(q),
+    );
+  }, [documents, filterText]);
 
   const kbQueueItems = kbId
     ? uploadQueue.filter((item) => item.kbId === kbId)
@@ -171,7 +187,43 @@ export function DocumentManagerTab({
   );
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-[14px]">
+      {/* Screen C Top Search Row & Compact Dropzone Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-[240px] flex-1 max-w-md items-center gap-[8px] rounded-[8px] border border-hairline bg-surface px-[12px] py-[7px] transition-colors focus-within:border-brand">
+          <img src={iconSearch} alt="" width={14} height={14} />
+          <input
+            type="text"
+            value={filterText}
+            onChange={(e) => setFilterText(e.target.value)}
+            aria-label="搜索文档名或格式"
+            placeholder="搜索文档名、章节或格式..."
+            className="w-full bg-transparent text-[13px] leading-[18px] text-ink-primary placeholder:text-ink-muted focus:outline-none"
+          />
+        </div>
+
+        <span className="tabular-nums-strict text-[12px] text-ink-secondary">
+          {kbName || '当前知识库'} · 展示 {filteredDocuments.length} / {documents.length} 篇
+        </span>
+      </div>
+
+      {/* Screen C Compact Dashed Upload Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-dashed border-border-soft bg-surface px-[16px] py-[11px]">
+        <div className="flex min-w-0 items-center gap-[10px] text-[12.5px] text-ink-secondary">
+          <img src={iconUploadCloud} alt="" width={16} height={16} />
+          <span className="truncate">
+            拖拽文件上传 · 支持 .docx / .xlsx / .xls / .pdf / .md / .csv / .txt
+          </span>
+        </div>
+        <button
+          type="button"
+          disabled={disabled || !kbId}
+          onClick={onRequestUpload}
+          className="shrink-0 text-[12.5px] font-medium text-brand transition-opacity hover:opacity-80 disabled:opacity-40 dark:text-brand-hover"
+        >
+          选择文件
+        </button>
+      </div>
       {/* Compact Upload Queue (only visible when uploading or items exist) */}
       {kbQueueItems.length > 0 ? (
         <div
@@ -302,7 +354,7 @@ export function DocumentManagerTab({
                 </tr>
               </thead>
               <tbody className="divide-y divide-hairline bg-surface">
-                {documents.map((doc) => {
+                {filteredDocuments.map((doc) => {
                   const busyAction = docActionMap[doc.id];
                   const isRowBusy = Boolean(busyAction) || disabled;
                   const formatMeta = getDocumentFormatMeta(doc.file_ext, doc.filename);

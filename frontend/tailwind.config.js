@@ -6,6 +6,7 @@ module.exports = {
     extend: {
       fontFamily: {
         sans: [
+          '"Noto Sans SC"',
           'Inter',
           '"PingFang SC"',
           '"Segoe UI"',
@@ -22,6 +23,12 @@ module.exports = {
         'brand-soft': 'rgb(var(--bg-brand-soft-rgb) / <alpha-value>)',
         callout: 'rgb(var(--bg-callout-rgb) / <alpha-value>)',
         'callout-border': 'rgb(var(--border-callout-rgb) / <alpha-value>)',
+        'success-soft': 'rgb(var(--bg-success-soft-rgb) / <alpha-value>)',
+        'warning-soft': 'rgb(var(--bg-warning-soft-rgb) / <alpha-value>)',
+        'danger-soft': 'rgb(var(--bg-danger-soft-rgb) / <alpha-value>)',
+        'border-danger-soft': 'rgb(var(--border-danger-soft-rgb) / <alpha-value>)',
+        'speaker-teal': 'rgb(var(--speaker-teal-rgb) / <alpha-value>)',
+        'speaker-purple': 'rgb(var(--speaker-purple-rgb) / <alpha-value>)',
         hairline: 'rgb(var(--border-hairline-rgb) / <alpha-value>)',
         'border-soft': 'rgb(var(--border-soft-rgb) / <alpha-value>)',
         'ink-primary': 'rgb(var(--text-primary-rgb) / <alpha-value>)',
@@ -39,8 +46,8 @@ module.exports = {
         },
       },
       boxShadow: {
-        soft: '0 1px 2px rgba(31, 35, 41, 0.04)',
-        card: '0 1px 3px rgba(31, 35, 41, 0.05), 0 1px 2px rgba(31, 35, 41, 0.03)',
+        soft: '0 1px 3px 0 rgba(31, 36, 41, 0.05)',
+        card: '0 1px 3px 0 rgba(31, 36, 41, 0.05)',
         popover: '0 8px 24px rgba(31, 35, 41, 0.10)',
         hud: '0 12px 36px -2px rgba(31, 35, 41, 0.14), 0 2px 6px rgba(31, 35, 41, 0.06)',
         modal: '0 12px 32px rgba(31, 35, 41, 0.14)',

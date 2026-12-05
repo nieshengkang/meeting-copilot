@@ -25,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import iconSearch from '../assets/figma/icon-search.svg';
 import { MarkdownChunkRenderer } from '../components/kb/MarkdownChunkRenderer';
 import { MockModeBadge } from '../components/MockModeBadge';
 import {
@@ -41,9 +42,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   EmptyState,
-  Tabs,
-  TabsList,
-  TabsTrigger,
   Tooltip,
   TooltipContent,
   TooltipProvider,
@@ -628,54 +626,52 @@ export function HistoryPage({
         data-testid="history-page"
         className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-canvas lg:flex-row"
       >
-        {/* Left 280px Edge-to-Edge Meeting List & Embedded Cross-Meeting Search */}
+        {/* Left 318px Edge-to-Edge Meeting List & Embedded Cross-Meeting Search (Figma Screen D) */}
         <aside
           aria-label="历史会议列表"
           data-testid="history-sidebar"
-          className="flex w-full shrink-0 flex-col border-b border-hairline bg-surface lg:h-full lg:w-[280px] lg:border-b-0 lg:border-r"
+          className="flex w-full shrink-0 flex-col border-b border-hairline bg-surface px-[16px] pb-[20px] pt-[14px] lg:h-full lg:w-[318px] lg:border-b-0 lg:border-r"
         >
-          {/* Compact Header */}
-          <div className="flex items-center justify-between border-b border-hairline px-4 py-3">
-            <div className="flex items-center gap-2">
-              <History className="h-4 w-4 text-brand dark:text-brand-hover" />
-              <h2 className="text-sm font-semibold text-ink-primary">历史会议</h2>
-              <Badge
-                variant="default"
-                size="sm"
-                shape="pill"
-                className="tabular-nums-strict"
-              >
-                {totalMeetings}
-              </Badge>
-            </div>
+          {/* Screen D Clean Header: 历史纪要 + 18 场 */}
+          <div className="mb-[14px] flex items-center justify-between">
+            <h2 className="text-[17px] font-bold leading-[24px] text-ink-primary">
+              历史纪要
+            </h2>
 
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  data-testid="refresh-history-btn"
-                  disabled={!apiClient || loadingList}
-                  onClick={() => void loadMeetings()}
-                  aria-label="刷新列表"
-                >
-                  <RefreshCw
-                    className={cn('h-3.5 w-3.5', loadingList && 'animate-spin')}
-                  />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">刷新会议列表</TooltipContent>
-            </Tooltip>
+            <div className="flex items-center gap-2">
+              <span className="tabular-nums-strict text-[12px] font-medium leading-[16px] text-ink-muted">
+                {totalMeetings} 场
+              </span>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    data-testid="refresh-history-btn"
+                    disabled={!apiClient || loadingList}
+                    onClick={() => void loadMeetings()}
+                    aria-label="刷新列表"
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] text-ink-muted transition-colors hover:bg-subtle hover:text-ink-primary disabled:opacity-40"
+                  >
+                    <RefreshCw
+                      className={cn('h-3.5 w-3.5', loadingList && 'animate-spin')}
+                    />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">刷新会议列表</TooltipContent>
+              </Tooltip>
+            </div>
           </div>
 
-          {/* Embedded Cross-Meeting Search Bar */}
+          {/* Screen D Embedded Cross-Meeting Search Box */}
           <form
             onSubmit={(e) => void handleRunSearch(e)}
-            className="border-b border-hairline px-3 py-2.5"
+            className="mb-[16px]"
           >
             <div className="flex items-center gap-1.5">
-              <div className="relative min-w-0 flex-1">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted" />
+              <div className="relative flex min-w-0 flex-1 items-center rounded-[8px] border border-hairline bg-canvas px-[12px] py-[7px] transition-colors focus-within:border-brand focus-within:bg-surface">
+                <span className="mr-[8px] inline-flex h-[14px] w-[14px] shrink-0 items-center justify-center">
+                  <img src={iconSearch} alt="" width={14} height={14} />
+                </span>
                 <input
                   type="text"
                   data-testid="history-search-input"
@@ -687,8 +683,8 @@ export function HistoryPage({
                       handleClearSearch();
                     }
                   }}
-                  placeholder="搜索跨会议转写与解释…"
-                  className="h-8 w-full rounded-lg border border-border-soft bg-subtle/60 pl-8 pr-7 text-xs text-ink-primary placeholder:text-ink-muted transition-colors focus:border-brand focus:bg-surface focus:outline-none focus:ring-2 focus:ring-brand/20"
+                  placeholder="搜索会议主题、纪要或转写..."
+                  className="w-full bg-transparent text-[12.5px] leading-[18px] text-ink-primary placeholder:text-ink-muted focus:outline-none"
                 />
                 {searchQuery.length > 0 || searchSubmittedQuery !== null ? (
                   <button
@@ -696,28 +692,26 @@ export function HistoryPage({
                     data-testid="history-clear-search-btn"
                     onClick={handleClearSearch}
                     aria-label="清除搜索"
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-ink-muted transition-colors hover:bg-subtle hover:text-ink-primary"
+                    className="ml-1 rounded p-0.5 text-ink-muted transition-colors hover:bg-subtle hover:text-ink-primary"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
                 ) : null}
               </div>
 
-              <Button
+              <button
                 type="submit"
-                variant="subtle"
-                size="icon-sm"
                 data-testid="history-search-btn"
                 disabled={!apiClient || searching || !searchQuery.trim()}
                 aria-label="全文搜索"
-                className="h-8 w-8 shrink-0"
+                className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[8px] border border-hairline bg-canvas text-ink-secondary transition-colors hover:bg-subtle hover:text-ink-primary disabled:opacity-45"
               >
                 {searching ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-brand" />
                 ) : (
-                  <Search className="h-3.5 w-3.5 text-ink-secondary" />
+                  <Search className="h-3.5 w-3.5" />
                 )}
-              </Button>
+              </button>
             </div>
           </form>
 
@@ -809,7 +803,7 @@ export function HistoryPage({
                         <span className="tabular-nums-strict">{group.items.length}</span>
                       </div>
 
-                      <div className="mt-1 space-y-1">
+                      <div className="mt-[8px] space-y-[8px]">
                         {group.items.map((item) => {
                           const selected = item.id === selectedMeetingId;
 
@@ -818,10 +812,10 @@ export function HistoryPage({
                               key={item.id}
                               data-testid={`history-meeting-item-${item.id}`}
                               className={cn(
-                                'group relative flex items-start gap-1.5 rounded-lg px-2.5 py-2 transition-colors',
+                                'group relative flex items-start gap-1.5 rounded-[8px] border px-[14px] py-[12px] transition-colors',
                                 selected
-                                  ? 'bg-brand-soft ring-1 ring-brand/20'
-                                  : 'hover:bg-subtle',
+                                  ? 'border-callout-border bg-brand-soft'
+                                  : 'border-hairline bg-surface hover:bg-subtle/60',
                               )}
                             >
                               <button
@@ -1082,66 +1076,76 @@ export function HistoryPage({
                   </div>
                 </div>
 
-                {/* Segmented Tabs — Default Summary First */}
-                <Tabs
-                  value={activeTab}
-                  onValueChange={(val) => setActiveTab(val as HistoryDetailTab)}
+                {/* Screen D: Soft Pill Tabs (会议纪要 / 人话解释 / 完整转写 / 追问记录) */}
+                <div
+                  className="flex flex-wrap items-center gap-[6px] pb-[14px]"
+                  role="tablist"
+                  aria-label="历史会议详情页签"
                 >
-                  <TabsList variant="underline" className="w-full justify-start border-b-0">
-                    <TabsTrigger
-                      value="summary"
-                      variant="underline"
-                      data-testid="history-tab-summary"
-                      onClick={() => setActiveTab('summary')}
-                      className="gap-1.5"
-                    >
-                      <FileText className="h-3.5 w-3.5" />
-                      <span>会议纪要</span>
-                    </TabsTrigger>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === 'summary'}
+                    data-testid="history-tab-summary"
+                    onClick={() => setActiveTab('summary')}
+                    className={cn(
+                      'inline-flex items-center gap-1.5 rounded-[6px] px-[12px] py-[6px] text-[13px] leading-[18px] transition-colors',
+                      activeTab === 'summary'
+                        ? 'bg-brand-soft font-medium text-brand dark:text-brand-hover'
+                        : 'font-normal text-ink-secondary hover:bg-subtle hover:text-ink-primary',
+                    )}
+                  >
+                    <span>会议纪要</span>
+                  </button>
 
-                    <TabsTrigger
-                      value="explain"
-                      variant="underline"
-                      data-testid="history-tab-explain"
-                      onClick={() => setActiveTab('explain')}
-                      className="gap-1.5"
-                    >
-                      <Sparkles className="h-3.5 w-3.5" />
-                      <span>人话解释</span>
-                      <span className="tabular-nums-strict rounded-full bg-subtle px-1.5 py-0.5 text-[11px] text-ink-muted">
-                        {segments.length}
-                      </span>
-                    </TabsTrigger>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === 'explain'}
+                    data-testid="history-tab-explain"
+                    onClick={() => setActiveTab('explain')}
+                    className={cn(
+                      'inline-flex items-center gap-1.5 rounded-[6px] px-[12px] py-[6px] text-[13px] leading-[18px] transition-colors',
+                      activeTab === 'explain'
+                        ? 'bg-brand-soft font-medium text-brand dark:text-brand-hover'
+                        : 'font-normal text-ink-secondary hover:bg-subtle hover:text-ink-primary',
+                    )}
+                  >
+                    <span>人话解释 ({segments.length})</span>
+                  </button>
 
-                    <TabsTrigger
-                      value="transcript"
-                      variant="underline"
-                      data-testid="history-tab-transcript"
-                      onClick={() => setActiveTab('transcript')}
-                      className="gap-1.5"
-                    >
-                      <Radio className="h-3.5 w-3.5" />
-                      <span>转写原文</span>
-                      <span className="tabular-nums-strict rounded-full bg-subtle px-1.5 py-0.5 text-[11px] text-ink-muted">
-                        {utterances.length}
-                      </span>
-                    </TabsTrigger>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === 'transcript'}
+                    data-testid="history-tab-transcript"
+                    onClick={() => setActiveTab('transcript')}
+                    className={cn(
+                      'inline-flex items-center gap-1.5 rounded-[6px] px-[12px] py-[6px] text-[13px] leading-[18px] transition-colors',
+                      activeTab === 'transcript'
+                        ? 'bg-brand-soft font-medium text-brand dark:text-brand-hover'
+                        : 'font-normal text-ink-secondary hover:bg-subtle hover:text-ink-primary',
+                    )}
+                  >
+                    <span>完整转写 ({utterances.length})</span>
+                  </button>
 
-                    <TabsTrigger
-                      value="qa"
-                      variant="underline"
-                      data-testid="history-tab-qa"
-                      onClick={() => setActiveTab('qa')}
-                      className="gap-1.5"
-                    >
-                      <MessageSquare className="h-3.5 w-3.5" />
-                      <span>追问记录</span>
-                      <span className="tabular-nums-strict rounded-full bg-subtle px-1.5 py-0.5 text-[11px] text-ink-muted">
-                        {qas.length}
-                      </span>
-                    </TabsTrigger>
-                  </TabsList>
-                </Tabs>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === 'qa'}
+                    data-testid="history-tab-qa"
+                    onClick={() => setActiveTab('qa')}
+                    className={cn(
+                      'inline-flex items-center gap-1.5 rounded-[6px] px-[12px] py-[6px] text-[13px] leading-[18px] transition-colors',
+                      activeTab === 'qa'
+                        ? 'bg-brand-soft font-medium text-brand dark:text-brand-hover'
+                        : 'font-normal text-ink-secondary hover:bg-subtle hover:text-ink-primary',
+                    )}
+                  >
+                    <span>追问记录 ({qas.length})</span>
+                  </button>
+                </div>
               </header>
 
               {/* Scrollable Detail Body */}

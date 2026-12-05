@@ -1,4 +1,5 @@
-import { ShieldAlert, ShieldCheck, X } from 'lucide-react';
+import { ShieldCheck, X } from 'lucide-react';
+import iconShield from '../../assets/figma/icon-shield.svg';
 import { Button } from '../ui';
 
 export interface PrivacyConsentModalProps {
@@ -27,8 +28,8 @@ export function PrivacyConsentModal({
       <div className="w-full max-w-lg rounded-2xl border border-hairline bg-surface text-ink-primary shadow-modal">
         <div className="flex items-center justify-between border-b border-hairline px-6 py-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-callout text-brand dark:text-brand-hover">
-              <ShieldAlert className="h-5 w-5" />
+            <div className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[10px] bg-brand-soft">
+              <img src={iconShield} alt="" width={18} height={18} />
             </div>
             <div>
               <h2

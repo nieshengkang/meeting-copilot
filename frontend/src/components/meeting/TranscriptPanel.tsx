@@ -11,6 +11,9 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
+import dotRemoteA from '../../assets/figma/dot-remote-a.svg';
+import dotRemoteB from '../../assets/figma/dot-remote-b.svg';
+import dotSelf from '../../assets/figma/dot-self.svg';
 import { formatDurationMs } from '../../stores/meetingStore';
 import type {
   AsrChannelStatus,
@@ -62,22 +65,52 @@ export interface TranscriptPanelProps {
 const SCROLL_BOTTOM_THRESHOLD_PX = 40;
 
 function fallbackSpeakerColor(channel: AudioChannel): string {
-  return channel === 'mic' ? '#00B365' : '#3370FF';
+  return channel === 'mic' ? '#3370FF' : '#14B8A6';
 }
 
-function asrBadgeVariant(
-  status: AsrChannelStatus,
-): 'success' | 'warning' | 'danger' | 'default' {
-  if (status === 'connected') {
-    return 'success';
+function formatCompactTime(ms: number): string {
+  const safeMs = Number.isFinite(ms) && ms > 0 ? Math.floor(ms) : 0;
+  const totalSeconds = Math.floor(safeMs / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  if (hours > 0) {
+    return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
   }
-  if (status === 'reconnecting' || status === 'connecting') {
-    return 'warning';
+  return `${pad(minutes)}:${pad(seconds)}`;
+}
+
+function renderSpeakerDot(channel: AudioChannel, color: string) {
+  const normalized = color.trim().toLowerCase();
+  if (channel === 'mic' || normalized === '#3370ff') {
+    return (
+      <span className="inline-flex h-[7px] w-[7px] shrink-0 items-center justify-center" aria-hidden="true">
+        <img src={dotSelf} alt="" width={7} height={7} />
+      </span>
+    );
   }
-  if (status === 'error') {
-    return 'danger';
+  if (normalized === '#14b8a6') {
+    return (
+      <span className="inline-flex h-[7px] w-[7px] shrink-0 items-center justify-center" aria-hidden="true">
+        <img src={dotRemoteA} alt="" width={7} height={7} />
+      </span>
+    );
   }
-  return 'default';
+  if (normalized === '#8b5cf6') {
+    return (
+      <span className="inline-flex h-[7px] w-[7px] shrink-0 items-center justify-center" aria-hidden="true">
+        <img src={dotRemoteB} alt="" width={7} height={7} />
+      </span>
+    );
+  }
+  return (
+    <span
+      className="inline-block h-[7px] w-[7px] shrink-0 rounded-full"
+      style={{ backgroundColor: color }}
+      aria-hidden="true"
+    />
+  );
 }
 
 function UtteranceSpeakerMenu({
@@ -117,7 +150,7 @@ function UtteranceSpeakerMenu({
           type="button"
           data-testid={`utterance-speaker-menu-${item.utterance_id}`}
           aria-label="修改本句说话人归属"
-          className="inline-flex h-5 w-5 items-center justify-center rounded text-ink-muted opacity-60 transition-opacity hover:bg-subtle hover:text-ink-primary group-hover:opacity-100 focus:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
+          className="inline-flex h-5 w-5 items-center justify-center rounded text-ink-muted opacity-0 transition-opacity hover:bg-subtle hover:text-ink-primary group-hover:opacity-100 focus:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
         >
           <MoreHorizontal className="h-3.5 w-3.5" />
         </button>
@@ -243,7 +276,6 @@ export function TranscriptPanel({
   const internalScrollRef = useRef<HTMLDivElement | null>(null);
   const [isUserScrolledUp, setIsUserScrolledUp] = useState(false);
 
-  // Inline speaker rename draft keyed by utterance/partial click target
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [editingSpeakerId, setEditingSpeakerId] = useState<string | null>(null);
   const [draftSpeakerName, setDraftSpeakerName] = useState('');
@@ -262,7 +294,6 @@ export function TranscriptPanel({
     .map((channel) => partialsByChannel[channel])
     .filter((item): item is WsTranscriptPartialPayload => Boolean(item && item.text.trim()));
 
-  // Auto-scroll when new utterances or partials arrive unless user scrolled up
   useEffect(() => {
     const el = internalScrollRef.current;
     if (!el || isUserScrolledUp) {
@@ -323,51 +354,25 @@ export function TranscriptPanel({
   return (
     <section
       className={cn(
-        'relative flex h-full min-h-0 flex-1 flex-col bg-surface',
-        isFullscreen
-          ? 'rounded-none border-hairline md:rounded-2xl md:border md:shadow-modal'
-          : 'rounded-none border-0',
+        'group/transcript relative flex h-full min-h-0 flex-1 flex-col bg-surface',
+        isFullscreen && 'rounded-none md:rounded-2xl md:border md:border-hairline md:shadow-modal',
       )}
       aria-label="实时转写面板"
     >
-      {/* Panel Header */}
-      <div className="flex h-[46px] shrink-0 items-center justify-between gap-2 border-b border-hairline px-4">
-        <div className="flex min-w-0 items-center gap-2">
-          <h2 className="truncate text-[14px] font-semibold tracking-tight text-ink-primary">
-            实时转写
-          </h2>
-          <Badge variant="default" size="sm" shape="pill" className="tabular-nums-strict">
-            {utterances.length} 条定稿
-          </Badge>
-        </div>
+      {/* Panel Header (Figma Screen A: flush white, 16px Bold title + subtle 多人声纹 pill, zero bottom divider) */}
+      <div className="flex shrink-0 items-center justify-between gap-2 pb-[18px] pl-[22px] pr-[20px] pt-[20px]">
+        <h2 className="truncate text-[16px] font-bold leading-[22px] text-ink-primary">
+          实时转写
+        </h2>
 
         <div className="flex items-center gap-1.5">
-          <div className="flex items-center gap-1 text-[10px]">
-            <Badge
-              variant={asrBadgeVariant(asrStatus.loopback)}
-              size="sm"
-              shape="pill"
-              title={`他人通道识别状态：${asrStatus.loopback}`}
-            >
-              他人:{asrStatus.loopback}
-            </Badge>
-            <Badge
-              variant={asrBadgeVariant(asrStatus.mic)}
-              size="sm"
-              shape="pill"
-              title={`我通道识别状态：${asrStatus.mic}`}
-            >
-              我:{asrStatus.mic}
-            </Badge>
-          </div>
-
           {isFullscreen ? (
             <Button
               variant="secondary"
               size="xs"
               data-testid="exit-fullscreen-btn"
               onClick={onExitFullscreen}
-              className="ml-1 gap-1.5"
+              className="gap-1.5"
             >
               <Minimize2 className="h-3.5 w-3.5" />
               <span>退出全屏</span>
@@ -383,7 +388,7 @@ export function TranscriptPanel({
                   data-testid="fullscreen-btn-transcript"
                   aria-label="全屏查看实时转写"
                   onClick={onEnterFullscreen}
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-subtle hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] text-ink-muted opacity-0 transition-all hover:bg-subtle hover:text-ink-primary focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35 group-hover/transcript:opacity-100"
                 >
                   <Maximize2 className="h-3.5 w-3.5" />
                 </button>
@@ -391,6 +396,13 @@ export function TranscriptPanel({
               <TooltipContent side="bottom">全屏查看实时转写</TooltipContent>
             </Tooltip>
           ) : null}
+
+          <span
+            className="inline-flex shrink-0 items-center rounded-[6px] bg-subtle px-[8px] py-[3px] text-[11px] font-medium leading-[16px] text-ink-secondary"
+            title={`语音识别通道 — 他人：${asrStatus.loopback} · 我：${asrStatus.mic}`}
+          >
+            多人声纹
+          </span>
         </div>
       </div>
 
@@ -399,21 +411,21 @@ export function TranscriptPanel({
         <div
           data-testid="fullscreen-ws-offline-banner"
           role="status"
-          className="flex shrink-0 items-center gap-2 border-b border-status-warning/25 bg-status-warning/10 px-4 py-1.5 text-xs text-amber-800 dark:text-amber-200"
+          className="mx-[20px] mb-3 flex shrink-0 items-center gap-2 rounded-lg border border-status-warning/25 bg-status-warning/10 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-200"
         >
           <WifiOff className="h-3.5 w-3.5 shrink-0 text-status-warning" />
           <span>实时连接已断开，当前历史转写保持只读，恢复连接后自动继续同步。</span>
         </div>
       ) : null}
 
-      {/* Scrollable Stream */}
+      {/* Scrollable Stream (Figma Screen A: 22px vertical rhythm, zero card chrome) */}
       <div
         ref={setScrollNode}
         onScroll={handleScroll}
         data-testid="transcript-scroll-container"
         className={cn(
-          'flex-1 space-y-2 overflow-y-auto px-4 py-3',
-          isFullscreen && 'px-5 py-4',
+          'flex-1 space-y-[22px] overflow-y-auto pb-[20px] pl-[22px] pr-[20px]',
+          isFullscreen && 'px-6 py-4',
         )}
       >
         {loadingHistory && utterances.length === 0 ? (
@@ -436,6 +448,7 @@ export function TranscriptPanel({
           const color = item.speaker_color || fallbackSpeakerColor(item.channel);
           const isEditingThis = editingKey === item.utterance_id;
           const isSavingThis = renamingSpeakerId === item.speaker_id;
+          const isSelf = item.channel === 'mic';
           const confidence =
             typeof item.speaker_confidence === 'number'
               ? item.speaker_confidence
@@ -448,162 +461,155 @@ export function TranscriptPanel({
               data-testid={`utterance-${item.utterance_id}`}
               data-speaker-confidence={confidence}
               className={cn(
-                'group rounded-xl border px-3 py-2.5 text-sm leading-relaxed transition-colors',
-                lowConfidence
-                  ? 'border-dashed border-amber-400/60 bg-amber-50/30 hover:bg-amber-50/50 dark:border-amber-500/40 dark:bg-amber-500/5'
-                  : 'border-transparent hover:bg-canvas/80',
+                'group flex flex-col gap-[6px] transition-colors',
+                lowConfidence &&
+                  'rounded-lg border border-dashed border-amber-400/60 bg-amber-50/30 p-2.5 dark:border-amber-500/40 dark:bg-amber-500/5',
               )}
             >
-              <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                {isEditingThis ? (
-                  <span className="inline-flex items-center gap-1">
-                    <span
-                      className="inline-block h-2 w-2 shrink-0 rounded-full"
-                      style={{ backgroundColor: color }}
-                      aria-hidden="true"
-                    />
-                    <input
-                      type="text"
-                      value={draftSpeakerName}
-                      onChange={(e) => setDraftSpeakerName(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          void submitSpeakerRename();
-                        } else if (e.key === 'Escape') {
-                          e.stopPropagation();
-                          cancelEditingSpeaker();
-                        }
-                      }}
-                      data-testid="speaker-rename-input"
-                      aria-label="修改说话人名称"
-                      autoFocus
-                      className="w-28 rounded-md border border-brand bg-surface px-1.5 py-0.5 text-xs font-semibold text-ink-primary focus:outline-none focus:ring-2 focus:ring-brand/25"
-                    />
-                    <button
-                      type="button"
-                      disabled={isSavingThis}
-                      onClick={() => void submitSpeakerRename()}
-                      data-testid="speaker-rename-save"
-                      className="rounded-md bg-brand p-1 text-white hover:bg-brand-hover disabled:opacity-50"
-                      aria-label="保存说话人名称"
-                    >
-                      {isSavingThis ? (
-                        <Loader2 className="h-3 w-3 animate-spin" />
-                      ) : (
-                        <Check className="h-3 w-3" />
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={cancelEditingSpeaker}
-                      className="rounded-md border border-hairline bg-surface p-1 text-ink-muted hover:bg-subtle hover:text-ink-primary"
-                      aria-label="取消修改说话人"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={!canRenameSpeaker}
-                    aria-label={`${item.speaker_name}：`}
-                    onClick={() =>
-                      startEditingSpeaker(
-                        item.utterance_id,
-                        item.speaker_id,
-                        item.speaker_name,
-                      )
-                    }
-                    className={cn(
-                      'inline-flex items-center gap-1.5 rounded-full px-1.5 py-0.5 text-[12.5px] font-semibold transition-colors disabled:cursor-default',
-                      item.channel === 'mic'
-                        ? 'bg-callout text-brand hover:bg-brand-soft dark:text-brand-hover'
-                        : 'text-ink-primary hover:bg-subtle',
-                    )}
-                    title={canRenameSpeaker ? '点击修改说话人名称' : undefined}
-                  >
-                    <span
-                      className="inline-block h-2 w-2 shrink-0 rounded-full"
-                      style={{ backgroundColor: color }}
-                      aria-hidden="true"
-                    />
-                    <span>{item.speaker_name}</span>
-                    {canRenameSpeaker ? (
-                      <Edit2 className="h-2.5 w-2.5 text-ink-muted opacity-0 transition-opacity group-hover:opacity-75" />
-                    ) : null}
-                  </button>
-                )}
-
-                {lowConfidence ? (
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Badge
-                        variant="warning"
-                        size="sm"
-                        shape="pill"
-                        data-testid={`speaker-low-confidence-${item.utterance_id}`}
+              <div className="flex items-center justify-between gap-1.5">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  {isEditingThis ? (
+                    <span className="inline-flex items-center gap-1">
+                      {renderSpeakerDot(item.channel, color)}
+                      <input
+                        type="text"
+                        value={draftSpeakerName}
+                        onChange={(e) => setDraftSpeakerName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void submitSpeakerRename();
+                          } else if (e.key === 'Escape') {
+                            e.stopPropagation();
+                            cancelEditingSpeaker();
+                          }
+                        }}
+                        data-testid="speaker-rename-input"
+                        aria-label="修改说话人名称"
+                        autoFocus
+                        className="w-28 rounded-md border border-brand bg-surface px-1.5 py-0.5 text-xs font-medium text-ink-primary focus:outline-none focus:ring-2 focus:ring-brand/25"
+                      />
+                      <button
+                        type="button"
+                        disabled={isSavingThis}
+                        onClick={() => void submitSpeakerRename()}
+                        data-testid="speaker-rename-save"
+                        className="rounded-md bg-brand p-1 text-white hover:bg-brand-hover disabled:opacity-50"
+                        aria-label="保存说话人名称"
                       >
-                        低置信 {Math.round(confidence * 100)}%
-                      </Badge>
-                    </TooltipTrigger>
-                    <TooltipContent side="bottom">
-                      声纹归属把握较低，可就地改归说话人
-                    </TooltipContent>
-                  </Tooltip>
-                ) : null}
+                        {isSavingThis ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Check className="h-3 w-3" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={cancelEditingSpeaker}
+                        className="rounded-md border border-hairline bg-surface p-1 text-ink-muted hover:bg-subtle hover:text-ink-primary"
+                        aria-label="取消修改说话人"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={!canRenameSpeaker}
+                      aria-label={`${item.speaker_name}：`}
+                      onClick={() =>
+                        startEditingSpeaker(
+                          item.utterance_id,
+                          item.speaker_id,
+                          item.speaker_name,
+                        )
+                      }
+                      className={cn(
+                        'inline-flex items-center gap-[6px] text-[13px] font-medium leading-[18px] transition-colors disabled:cursor-default',
+                        isSelf
+                          ? 'rounded-[6px] bg-brand-soft py-[2px] pl-[6px] pr-[8px] text-brand hover:bg-brand/15 dark:text-brand-hover'
+                          : 'rounded-[6px] text-ink-primary hover:text-brand',
+                      )}
+                      title={canRenameSpeaker ? '点击修改说话人名称' : undefined}
+                    >
+                      {renderSpeakerDot(item.channel, color)}
+                      <span className="truncate whitespace-nowrap">{item.speaker_name}</span>
+                      {canRenameSpeaker ? (
+                        <Edit2 className="h-2.5 w-2.5 text-ink-muted opacity-0 transition-opacity group-hover:opacity-75" />
+                      ) : null}
+                    </button>
+                  )}
 
-                {canRenameSpeaker ? (
-                  <UtteranceSpeakerMenu
-                    item={item}
-                    speakerOptions={speakerOptions}
-                    onRenameSpeaker={onRenameSpeaker}
-                    onReassignUtterance={onReassignUtterance}
-                  />
-                ) : null}
+                  {lowConfidence ? (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Badge
+                          variant="warning"
+                          size="sm"
+                          shape="pill"
+                          data-testid={`speaker-low-confidence-${item.utterance_id}`}
+                        >
+                          低置信 {Math.round(confidence * 100)}%
+                        </Badge>
+                      </TooltipTrigger>
+                      <TooltipContent side="bottom">
+                        声纹归属把握较低，可就地改归说话人
+                      </TooltipContent>
+                    </Tooltip>
+                  ) : null}
 
-                <span className="tabular-nums-strict ml-auto font-mono text-[11px] text-ink-muted">
-                  [{formatDurationMs(item.start_ms)}]
+                  {canRenameSpeaker ? (
+                    <UtteranceSpeakerMenu
+                      item={item}
+                      speakerOptions={speakerOptions}
+                      onRenameSpeaker={onRenameSpeaker}
+                      onReassignUtterance={onReassignUtterance}
+                    />
+                  ) : null}
+                </div>
+
+                <span
+                  className="tabular-nums-strict shrink-0 text-[12px] font-normal leading-[16px] text-ink-muted"
+                  title={`[${formatDurationMs(item.start_ms)}]`}
+                >
+                  {formatCompactTime(item.start_ms)}
                 </span>
               </div>
 
-              <p className="mt-1.5 whitespace-pre-wrap text-[13.5px] font-normal leading-[1.65] text-ink-primary">
+              <p className="whitespace-pre-wrap text-[13.5px] font-normal leading-[22px] text-ink-primary">
                 <HighlightedTermText text={item.text} activeTerms={activeTerms} />
               </p>
             </article>
           );
         })}
 
-        {/* Mutable partial results */}
+        {/* Mutable partial results (Figma Screen A: clean muted text without dashed box) */}
         {activePartials.map((partial) => {
           const color = partial.speaker_color || fallbackSpeakerColor(partial.channel);
+          const isSelf = partial.channel === 'mic';
           return (
             <article
               key={`partial-${partial.channel}`}
               data-testid={`transcript-partial-${partial.channel}`}
-              className="rounded-xl border border-dashed border-border-soft/80 bg-canvas/70 px-3 py-2.5 text-sm leading-relaxed"
+              className="flex flex-col gap-[6px]"
             >
-              <div className="flex items-center gap-1.5 text-xs">
+              <div className="flex items-center justify-between gap-1.5">
                 <span
                   className={cn(
-                    'inline-flex items-center gap-1.5 rounded-full px-1.5 py-0.5 text-[12px] font-semibold',
-                    partial.channel === 'mic'
-                      ? 'bg-callout text-brand dark:text-brand-hover'
-                      : 'text-ink-secondary',
+                    'inline-flex items-center gap-[6px] text-[13px] font-medium leading-[18px]',
+                    isSelf
+                      ? 'rounded-[6px] bg-brand-soft py-[2px] pl-[6px] pr-[8px] text-brand dark:text-brand-hover'
+                      : 'text-ink-primary',
                   )}
                 >
-                  <span
-                    className="inline-block h-2 w-2 shrink-0 rounded-full opacity-80"
-                    style={{ backgroundColor: color }}
-                    aria-hidden="true"
-                  />
-                  <span>{partial.speaker_name}</span>
+                  {renderSpeakerDot(partial.channel, color)}
+                  <span className="whitespace-nowrap">{partial.speaker_name}</span>
                 </span>
-                <span className="tabular-nums-strict ml-auto font-mono text-[11px] text-ink-muted">
-                  {formatDurationMs(partial.start_ms)} · 精修中
+                <span className="tabular-nums-strict shrink-0 text-[12px] font-normal leading-[16px] text-ink-muted">
+                  {formatCompactTime(partial.start_ms)} · 精修中
                 </span>
               </div>
-              <p className="mt-1.5 whitespace-pre-wrap text-[13.5px] leading-[1.65] text-ink-muted">
+              <p className="whitespace-pre-wrap text-[13.5px] font-normal leading-[22px] text-ink-muted">
                 {partial.text}
                 <span className="mc-streaming-cursor" aria-hidden="true" />
               </p>

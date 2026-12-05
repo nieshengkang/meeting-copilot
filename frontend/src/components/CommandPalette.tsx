@@ -8,10 +8,10 @@ import {
   Moon,
   PanelLeft,
   PictureInPicture2,
-  Search,
   Settings,
   Sun,
 } from 'lucide-react';
+import iconSearch from '../assets/figma/icon-search.svg';
 import { type ThemeMode, useThemeStore } from '../stores/themeStore';
 import type { NavTab } from './Sidebar';
 import {
@@ -69,7 +69,7 @@ export function CommandPalette({
           className="flex w-full flex-col bg-surface text-ink-primary"
         >
           <div className="flex items-center gap-2.5 border-b border-hairline px-4">
-            <Search className="h-4 w-4 shrink-0 text-brand dark:text-brand-hover" />
+            <img src={iconSearch} alt="" width={15} height={15} />
             <Command.Input
               data-testid="command-palette-input"
               placeholder="输入页面名称、主题或快捷操作..."

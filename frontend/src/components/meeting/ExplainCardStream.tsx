@@ -5,26 +5,26 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
-  Copy,
   GitBranch,
   GitMerge,
   HelpCircle,
   Loader2,
-  Maximize2,
   MessageCircle,
   MessageSquarePlus,
   Minimize2,
-  Paperclip,
-  Pin,
   RefreshCw,
   ShieldAlert,
   Sparkles,
   ThumbsDown,
   ThumbsUp,
   WifiOff,
-  Zap,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import iconCopy from '../../assets/figma/icon-copy.svg';
+import iconMaximize from '../../assets/figma/icon-maximize.svg';
+import iconPaperclip from '../../assets/figma/icon-paperclip.svg';
+import iconPin from '../../assets/figma/icon-pin.svg';
+import { useStreamingFollowScroll } from '../../hooks/useStreamingFollowScroll';
 import {
   buildExplanationMarkdown,
   formatDurationMs,
@@ -48,7 +48,6 @@ import {
   TooltipTrigger,
   cn,
 } from '../ui';
-import { useStreamingFollowScroll } from '../../hooks/useStreamingFollowScroll';
 import { HighlightedTermText } from './HighlightedTermText';
 
 export interface ExplainCardStreamProps {
@@ -67,6 +66,7 @@ export interface ExplainCardStreamProps {
   onRegenerate: (segmentId: string) => void;
   onFeedback: (segmentId: string, feedback: ExplanationFeedback) => void;
   onAskSegment: (segment: MeetingSegment) => void;
+  onAskSuggestedQuestion?: (question: string, segment: MeetingSegment) => void;
   onClickCitation: (citation: CitationItem) => void;
   scrollContainerRef?: MutableRefObject<HTMLDivElement | null>;
   isFullscreen?: boolean;
@@ -81,22 +81,50 @@ const VERBOSITY_OPTIONS: Array<{ value: ExplainVerbosity; label: string }> = [
   { value: 'detailed', label: '详细' },
 ];
 
+function formatCompactTime(ms: number): string {
+  const safeMs = Number.isFinite(ms) && ms > 0 ? Math.floor(ms) : 0;
+  const totalSeconds = Math.floor(safeMs / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  if (hours > 0) {
+    return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
+  }
+  return `${pad(minutes)}:${pad(seconds)}`;
+}
+
+function parseSuggestedQuestionChips(raw: string): string[] {
+  const lines = raw
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^\s*(?:[-*•]|\d+[.、)])\s*/, '').trim())
+    .filter(Boolean);
+  if (lines.length === 0) {
+    return [];
+  }
+  if (lines.every((line) => line.length <= 42)) {
+    return lines;
+  }
+  return [];
+}
+
 export function ExplainCardStream({
   segments,
   utterances,
   verbosity,
-  explainingNow,
+  explainingNow: _explainingNow,
   regeneratingSegmentIds,
   feedbackSubmittingIds,
-  canTriggerExplain,
+  canTriggerExplain: _canTriggerExplain,
   activeTerms = [],
   bookmarkedSegmentIds = {},
   onToggleBookmark,
   onChangeVerbosity,
-  onExplainNow,
+  onExplainNow: _onExplainNow,
   onRegenerate,
   onFeedback,
   onAskSegment,
+  onAskSuggestedQuestion,
   onClickCitation,
   scrollContainerRef,
   isFullscreen = false,
@@ -114,7 +142,6 @@ export function ExplainCardStream({
   const cardRefs = useRef<Record<string, HTMLElement | null>>({});
   const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
 
-  // M7-FE-002 AC-6: During 2-way concurrency, follow user-selected streaming card or latest active segment
   const streamingSegments = useMemo(
     () =>
       segments.filter(
@@ -214,25 +241,25 @@ export function ExplainCardStream({
       data-testid="m4-explain-placeholder"
       className={cn(
         'flex h-full min-h-0 flex-1 flex-col bg-canvas',
-        isFullscreen
-          ? 'rounded-none border-hairline bg-surface md:rounded-2xl md:border md:shadow-modal'
-          : 'rounded-none border-0',
+        isFullscreen && 'rounded-none md:rounded-2xl md:border md:border-hairline md:shadow-modal',
       )}
     >
-      {/* Header Toolbar */}
-      <div className="flex h-[46px] shrink-0 items-center justify-between gap-2 border-b border-hairline bg-canvas/90 px-5">
-        <div className="flex items-center gap-2">
-          <h2 className="text-[14px] font-semibold tracking-tight text-ink-primary">人话解释</h2>
-          <Badge variant="brand" size="sm" shape="pill" className="tabular-nums-strict">
-            {segments.length > 0 ? `${segments.length} 段` : '实时跟随'}
-          </Badge>
+      {/* Header Toolbar (Figma Screen A: flush on canvas, 16px Bold + 实时跟随 pill on left, 简洁/标准/详细 + 28x28 maximize on right) */}
+      <div className="flex shrink-0 items-center justify-between gap-2 px-[24px] pb-[16px] pt-[20px]">
+        <div className="flex items-center gap-[10px]">
+          <h2 className="text-[16px] font-bold leading-[22px] text-ink-primary">
+            人话解释
+          </h2>
+          <span className="inline-flex items-center rounded-[6px] bg-brand-soft px-[8px] py-[3px] text-[11px] font-medium leading-[16px] text-brand dark:text-brand-hover">
+            实时跟随
+          </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Verbosity Switcher (concise / standard / detailed) */}
+        <div className="flex items-center gap-[8px]">
+          {/* Verbosity Switcher (简洁 / 标准 / 详细) */}
           <div
             data-testid="explain-verbosity-switcher"
-            className="inline-flex rounded-lg bg-subtle p-0.5 text-[11px]"
+            className="inline-flex items-center gap-[2px] rounded-[8px] bg-subtle p-[3px]"
             role="group"
             aria-label="解释详略档位"
           >
@@ -245,10 +272,10 @@ export function ExplainCardStream({
                   data-testid={`verbosity-btn-${opt.value}`}
                   onClick={() => onChangeVerbosity(opt.value)}
                   className={cn(
-                    'rounded-md px-2 py-0.5 font-medium transition-all',
+                    'px-[12px] py-[4px] text-[12.5px] leading-[18px] transition-all',
                     active
-                      ? 'bg-surface text-brand shadow-soft dark:text-brand-hover'
-                      : 'text-ink-secondary hover:text-ink-primary',
+                      ? 'rounded-[6px] bg-surface font-medium text-ink-primary shadow-card'
+                      : 'font-normal text-ink-secondary hover:text-ink-primary',
                   )}
                 >
                   {opt.label}
@@ -256,23 +283,6 @@ export function ExplainCardStream({
               );
             })}
           </div>
-
-          {/* Explain Now Button */}
-          <button
-            type="button"
-            data-testid="explain-now-btn"
-            disabled={!canTriggerExplain || explainingNow}
-            onClick={onExplainNow}
-            className="inline-flex h-7 items-center gap-1 rounded-lg border border-brand/25 bg-brand-soft px-2.5 text-xs font-medium text-brand transition-colors hover:bg-brand/15 disabled:cursor-not-allowed disabled:opacity-50 dark:text-brand-hover"
-            title="立即切分当前缓冲发言并生成人话解释"
-          >
-            {explainingNow ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Zap className="h-3.5 w-3.5" />
-            )}
-            <span>立即解释当前段</span>
-          </button>
 
           {isFullscreen ? (
             <Button
@@ -296,9 +306,9 @@ export function ExplainCardStream({
                   data-testid="fullscreen-btn-explain"
                   aria-label="全屏查看人话解释"
                   onClick={onEnterFullscreen}
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-subtle hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
+                  className="inline-flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[6px] border border-hairline bg-surface transition-colors hover:bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
                 >
-                  <Maximize2 className="h-3.5 w-3.5" />
+                  <img src={iconMaximize} alt="" width={14} height={14} />
                 </button>
               </TooltipTrigger>
               <TooltipContent side="bottom">全屏查看人话解释</TooltipContent>
@@ -312,7 +322,7 @@ export function ExplainCardStream({
         <div
           data-testid="fullscreen-ws-offline-banner"
           role="status"
-          className="flex shrink-0 items-center gap-2 border-b border-status-warning/25 bg-status-warning/10 px-4 py-1.5 text-xs text-amber-800 dark:text-amber-200"
+          className="mx-[24px] mb-3 flex shrink-0 items-center gap-2 rounded-lg border border-status-warning/25 bg-status-warning/10 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-200"
         >
           <WifiOff className="h-3.5 w-3.5 shrink-0 text-status-warning" />
           <span>实时连接已断开，已生成的解释卡片保持只读，重连后自动恢复流式更新。</span>
@@ -320,7 +330,7 @@ export function ExplainCardStream({
       ) : null}
 
       {/* Card Stream Body */}
-      <div className="relative flex min-h-0 flex-1 flex-col bg-canvas/55 dark:bg-canvas/45">
+      <div className="relative flex min-h-0 flex-1 flex-col">
         <div
           ref={(el) => {
             internalScrollRef.current = el;
@@ -331,201 +341,255 @@ export function ExplainCardStream({
           onScroll={onContainerScroll}
           data-testid="explain-card-list"
           className={cn(
-            'flex-1 space-y-4 overflow-y-auto p-4',
-            isFullscreen && 'p-6',
+            'flex-1 space-y-[16px] overflow-y-auto px-[24px] pb-[20px]',
+            isFullscreen && 'px-6 pb-6',
           )}
         >
-        {segments.length === 0 ? (
-          <EmptyState
-            compact
-            icon={<Sparkles className="h-5 w-5 text-brand dark:text-brand-hover" />}
-            title="等待发言成段或点击「立即解释当前段」"
-            description="当停顿 ≥ 2.0s、字数达标或手动触发后，系统将结合实时转写与知识库检索，流式输出 Granola 风格大白话解读。"
-            className="my-auto min-h-[260px] rounded-2xl border border-hairline/80 bg-surface shadow-card"
-            action={
-              <ul className="mt-2 grid w-full max-w-md grid-cols-1 gap-2 text-left text-xs text-ink-secondary">
-                <li className="flex items-center gap-2 rounded-xl bg-canvas px-3.5 py-2">
-                  <MessageCircle className="h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
-                  <span>
-                    <strong className="text-ink-primary">他在说什么</strong>：1~3 句大白话复述
-                  </span>
-                </li>
-                {verbosity !== 'concise' ? (
-                  <>
-                    <li className="flex items-center gap-2 rounded-xl bg-canvas px-3.5 py-2">
-                      <GitBranch className="h-3.5 w-3.5 shrink-0 text-ink-secondary" />
-                      <span>
-                        <strong className="text-ink-primary">业务逻辑</strong>：条件、分支与边界
-                      </span>
-                    </li>
-                    <li className="flex items-center gap-2 rounded-xl border-l-[3px] border-brand bg-callout px-3.5 py-2">
-                      <BookOpen className="h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
-                      <span>
-                        <strong className="text-ink-primary">和以往需求的关系</strong>：严格基于知识库出处
-                      </span>
-                    </li>
-                  </>
-                ) : null}
-                <li className="flex items-center gap-2 rounded-xl bg-canvas px-3.5 py-2">
-                  <HelpCircle className="h-3.5 w-3.5 shrink-0 text-status-warning" />
-                  <span>
-                    <strong className="text-ink-primary">你可以问</strong>：可直接抛出的边界与异常问题
-                  </span>
-                </li>
-              </ul>
-            }
-          />
-        ) : null}
-
-        {segments.map((segment) => {
-          const exp = segment.explanation;
-          const isStreaming =
-            segment.status === 'streaming' ||
-            segment.status === 'pending' ||
-            Boolean(regeneratingSegmentIds[segment.segment_id]);
-          const isExpanded = Boolean(expandedSegmentIds[segment.segment_id]);
-          const isCopied = copiedSegmentId === segment.segment_id;
-          const feedback: ExplanationFeedback = exp?.feedback ?? 0;
-          const isSubmittingFeedback = Boolean(
-            feedbackSubmittingIds[segment.segment_id],
-          );
-
-          const matchedUtterances = utterances.filter((u) =>
-            segment.utterance_ids?.includes(u.utterance_id),
-          );
-
-          const citations = exp?.citations ?? [];
-
-          return (
-            <article
-              key={segment.segment_id}
-              ref={(el) => {
-                cardRefs.current[segment.segment_id] = el;
-              }}
-              onClick={() => {
-                if (isStreaming) {
-                  setPinnedSegmentId(segment.segment_id);
-                }
-              }}
-              data-testid={`segment-card-${segment.segment_id}`}
-              data-follow-target={
-                activeStreamingSegment?.segment_id === segment.segment_id ? 'true' : 'false'
+          {segments.length === 0 ? (
+            <EmptyState
+              compact
+              icon={<Sparkles className="h-5 w-5 text-brand dark:text-brand-hover" />}
+              title="等待发言成段或点击「立即解释」"
+              description="当停顿 ≥ 2.0s、字数达标或手动触发后，系统将结合实时转写与知识库检索，流式输出大白话解读。"
+              className="my-auto min-h-[260px] rounded-[12px] border border-hairline bg-surface shadow-card"
+              action={
+                <ul className="mt-2 grid w-full max-w-md grid-cols-1 gap-2 text-left text-xs text-ink-secondary">
+                  <li className="flex items-center gap-2 rounded-[8px] bg-canvas px-3.5 py-2">
+                    <MessageCircle className="h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
+                    <span>
+                      <strong className="text-ink-primary">通俗讲了啥</strong>：1~3 句大白话复述
+                    </span>
+                  </li>
+                  {verbosity !== 'concise' ? (
+                    <>
+                      <li className="flex items-center gap-2 rounded-[8px] bg-canvas px-3.5 py-2">
+                        <GitBranch className="h-3.5 w-3.5 shrink-0 text-ink-secondary" />
+                        <span>
+                          <strong className="text-ink-primary">底层逻辑</strong>：条件、分支与权衡
+                        </span>
+                      </li>
+                      <li className="flex items-center gap-2 rounded-[8px] border-l-[3px] border-brand bg-callout px-3.5 py-2">
+                        <BookOpen className="h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
+                        <span>
+                          <strong className="text-ink-primary">和以往需求的关系</strong>：严格基于知识库出处
+                        </span>
+                      </li>
+                    </>
+                  ) : null}
+                  <li className="flex items-center gap-2 rounded-[8px] bg-canvas px-3.5 py-2">
+                    <HelpCircle className="h-3.5 w-3.5 shrink-0 text-status-warning" />
+                    <span>
+                      <strong className="text-ink-primary">建议追问</strong>：可直接抛出的边界与异常问题
+                    </span>
+                  </li>
+                </ul>
               }
-              className="mc-card-enter rounded-2xl border border-hairline/80 bg-surface p-6 shadow-card transition-shadow hover:shadow-popover/50"
-            >
-              {/* Card Header */}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-2.5">
-                <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                  <span className="tabular-nums-strict rounded-md bg-brand-soft px-1.5 py-0.5 font-mono text-[11px] font-semibold text-brand dark:text-brand-hover">
-                    #{segment.seq_num}
-                  </span>
-                  <span className="tabular-nums-strict font-mono text-[11px] text-ink-muted">
-                    [{formatDurationMs(segment.start_ms)}]
-                  </span>
-                  <span
-                    className="inline-block h-2 w-2 shrink-0 rounded-full"
-                    style={{ backgroundColor: segment.speaker_color || '#3370FF' }}
-                    aria-hidden="true"
-                  />
-                  <span
-                    className="font-semibold"
-                    style={{ color: segment.speaker_color || '#3370FF' }}
-                  >
-                    {segment.speaker_name}
-                  </span>
-                </div>
+            />
+          ) : null}
 
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {segment.is_merged ? (
-                    <Badge
-                      variant="brand"
-                      size="sm"
-                      shape="pill"
-                      data-testid={`merged-badge-${segment.segment_id}`}
-                      title="待解释队列积压超3段，已自动合并解释"
-                    >
-                      <GitMerge className="h-3 w-3" />
-                      <span>合并解释</span>
-                    </Badge>
-                  ) : null}
+          {segments.map((segment) => {
+            const exp = segment.explanation;
+            const isStreaming =
+              segment.status === 'streaming' ||
+              segment.status === 'pending' ||
+              Boolean(regeneratingSegmentIds[segment.segment_id]);
+            const isExpanded = Boolean(expandedSegmentIds[segment.segment_id]);
+            const isCopied = copiedSegmentId === segment.segment_id;
+            const isBookmarked = Boolean(bookmarkedSegmentIds[segment.segment_id]);
+            const feedback: ExplanationFeedback = exp?.feedback ?? 0;
+            const isSubmittingFeedback = Boolean(
+              feedbackSubmittingIds[segment.segment_id],
+            );
 
-                  {exp?.used_fallback ? (
-                    <Badge
-                      variant="warning"
-                      size="sm"
-                      shape="pill"
-                      data-testid={`fallback-badge-${segment.segment_id}`}
-                      title="主模型超时，已自动切换备用模型完成生成"
-                    >
-                      <ShieldAlert className="h-3 w-3" />
-                      <span>备用模型</span>
-                    </Badge>
-                  ) : null}
+            const matchedUtterances = utterances.filter((u) =>
+              segment.utterance_ids?.includes(u.utterance_id),
+            );
+            const uniqueSpeakers = new Set(matchedUtterances.map((u) => u.speaker_id));
+            const speakerTagLabel =
+              uniqueSpeakers.size > 1 || segment.speaker_name === '多方讨论'
+                ? '多方讨论'
+                : segment.speaker_name;
 
-                  {exp?.is_mock ? (
-                    <MockModeBadge compact label="模拟解释（非真实云端）" />
-                  ) : null}
+            const citations = exp?.citations ?? [];
+            const suggestedChips = exp?.sections.questions
+              ? parseSuggestedQuestionChips(exp.sections.questions)
+              : [];
 
-                  {isStreaming ? (
-                    <Badge
-                      variant="brand"
-                      size="sm"
-                      shape="pill"
-                      data-testid={`streaming-badge-${segment.segment_id}`}
-                    >
-                      <Loader2 className="h-3 w-3 animate-spin" />
-                      <span>生成中…</span>
-                    </Badge>
-                  ) : null}
+            const timeRangeLabel =
+              segment.end_ms && segment.end_ms > segment.start_ms
+                ? `${formatCompactTime(segment.start_ms)}–${formatCompactTime(segment.end_ms)}`
+                : formatCompactTime(segment.start_ms);
 
-                  {onToggleBookmark ? (
+            const isPeekCard =
+              !isStreaming &&
+              Boolean(exp?.sections.talk) &&
+              !exp?.sections.logic &&
+              !exp?.sections.relation &&
+              !exp?.sections.questions &&
+              citations.length === 0;
+
+            if (isPeekCard) {
+              return (
+                <article
+                  key={segment.segment_id}
+                  ref={(el) => {
+                    cardRefs.current[segment.segment_id] = el;
+                  }}
+                  data-testid={`segment-card-${segment.segment_id}`}
+                  data-follow-target="false"
+                  className="group/card mc-card-enter flex flex-col gap-[6px] rounded-[12px] border border-hairline bg-surface px-[20px] pb-[16px] pt-[14px] opacity-85 transition-opacity hover:opacity-100"
+                >
+                  <p className="tabular-nums-strict text-[12px] font-medium leading-[16px] text-ink-muted">
+                    第 {segment.seq_num} 段 · {timeRangeLabel}
+                  </p>
+                  <div className="text-[13px] font-normal leading-[20px] text-ink-secondary">
+                    <MarkdownChunkRenderer
+                      content={exp?.sections.talk ?? ''}
+                      highlightTerms={activeTerms}
+                      className="text-[13px] leading-[20px] text-ink-secondary"
+                    />
+                  </div>
+                </article>
+              );
+            }
+
+            return (
+              <article
+                key={segment.segment_id}
+                ref={(el) => {
+                  cardRefs.current[segment.segment_id] = el;
+                }}
+                onClick={() => {
+                  if (isStreaming) {
+                    setPinnedSegmentId(segment.segment_id);
+                  }
+                }}
+                data-testid={`segment-card-${segment.segment_id}`}
+                data-follow-target={
+                  activeStreamingSegment?.segment_id === segment.segment_id ? 'true' : 'false'
+                }
+                className="group/card mc-card-enter flex flex-col gap-[18px] rounded-[12px] border border-hairline bg-surface px-[24px] pb-[24px] pt-[22px] shadow-card"
+              >
+                {/* Card Meta Header (Figma Screen A: 第 4 段 · 18:36–18:41 + 多方讨论 on left, pin + copy on right) */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-[8px]">
+                    <span className="tabular-nums-strict text-[12.5px] font-medium leading-[18px] text-ink-muted">
+                      第 {segment.seq_num} 段 · {timeRangeLabel}
+                    </span>
+
+                    {speakerTagLabel ? (
+                      <span className="inline-flex items-center rounded-[6px] bg-subtle px-[7px] py-[2px] text-[11px] font-normal leading-[16px] text-ink-secondary">
+                        {speakerTagLabel}
+                      </span>
+                    ) : null}
+
+                    {segment.is_merged ? (
+                      <Badge
+                        variant="brand"
+                        size="sm"
+                        shape="pill"
+                        data-testid={`merged-badge-${segment.segment_id}`}
+                        title="待解释队列积压超3段，已自动合并解释"
+                      >
+                        <GitMerge className="h-3 w-3" />
+                        <span>合并解释</span>
+                      </Badge>
+                    ) : null}
+
+                    {exp?.used_fallback ? (
+                      <Badge
+                        variant="warning"
+                        size="sm"
+                        shape="pill"
+                        data-testid={`fallback-badge-${segment.segment_id}`}
+                        title="主模型超时，已自动切换备用模型完成生成"
+                      >
+                        <ShieldAlert className="h-3 w-3" />
+                        <span>备用模型</span>
+                      </Badge>
+                    ) : null}
+
+                    {exp?.is_mock ? (
+                      <MockModeBadge compact label="模拟解释（非真实云端）" />
+                    ) : null}
+
+                    {isStreaming ? (
+                      <Badge
+                        variant="brand"
+                        size="sm"
+                        shape="pill"
+                        data-testid={`streaming-badge-${segment.segment_id}`}
+                      >
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                        <span>生成中…</span>
+                      </Badge>
+                    ) : null}
+                  </div>
+
+                  {/* Card Actions (Figma Screen A: icon/pin 15x15 + icon/copy 15x15) */}
+                  <div className="flex items-center gap-[12px]">
+                    {onToggleBookmark ? (
+                      <button
+                        type="button"
+                        data-testid={`bookmark-segment-${segment.segment_id}`}
+                        aria-pressed={isBookmarked}
+                        aria-label={isBookmarked ? '取消标疑/重点标记' : '标记为没听懂/重点'}
+                        title={
+                          isBookmarked
+                            ? '取消标疑/重点标记'
+                            : '标记为没听懂/重点 (Alt+Shift+B)'
+                        }
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onToggleBookmark(segment.segment_id);
+                        }}
+                        className={cn(
+                          'inline-flex h-[22px] items-center justify-center gap-1 rounded-[6px] transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35',
+                          isBookmarked && 'bg-status-warning/15 px-1.5 text-[11px] font-medium text-amber-800 dark:text-amber-200',
+                        )}
+                      >
+                        <img src={iconPin} alt="" width={15} height={15} />
+                        {isBookmarked ? <span>已标疑</span> : null}
+                      </button>
+                    ) : null}
+
                     <button
                       type="button"
-                      data-testid={`bookmark-segment-${segment.segment_id}`}
-                      aria-pressed={Boolean(bookmarkedSegmentIds[segment.segment_id])}
-                      title={
-                        bookmarkedSegmentIds[segment.segment_id]
-                          ? '取消标疑/重点标记'
-                          : '标记为没听懂/重点 (Alt+Shift+B)'
-                      }
+                      data-testid={`copy-explain-${segment.segment_id}`}
+                      aria-label={isCopied ? '已复制解释内容' : '复制解释内容'}
+                      title={isCopied ? '已复制' : '复制解释内容'}
                       onClick={(e) => {
                         e.stopPropagation();
-                        onToggleBookmark(segment.segment_id);
+                        void handleCopyMarkdown(segment);
                       }}
-                      className={cn(
-                        'inline-flex h-6 items-center gap-1 rounded-md border px-1.5 text-[11px] font-medium transition-colors',
-                        bookmarkedSegmentIds[segment.segment_id]
-                          ? 'border-status-warning/50 bg-status-warning/15 text-amber-800 dark:text-amber-200'
-                          : 'border-hairline bg-surface text-ink-muted hover:bg-subtle hover:text-ink-primary',
-                      )}
+                      className="inline-flex h-[22px] items-center justify-center rounded-[6px] transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
                     >
-                      <Pin className="h-3 w-3" />
-                      {bookmarkedSegmentIds[segment.segment_id] ? <span>已标疑</span> : null}
+                      {isCopied ? (
+                        <Check className="h-[15px] w-[15px] text-status-success" />
+                      ) : (
+                        <img src={iconCopy} alt="" width={15} height={15} />
+                      )}
                     </button>
-                  ) : null}
+                  </div>
                 </div>
-              </div>
 
-              {/* Four-Block Structured Explanation (Granola Airy Editorial Layout · Zero Card-in-Card) */}
-              <div className="mt-4 space-y-4">
-                {/* Block 1: 他在说什么 */}
+                {/* Block 1: 通俗讲了啥 */}
                 <div
                   ref={(el) => {
                     sectionRefs.current[`${segment.segment_id}:talk`] = el;
                   }}
                   data-testid={`segment-section-talk-${segment.segment_id}`}
-                  className="space-y-1.5"
+                  className="flex flex-col gap-[6px]"
                 >
-                  <div className="flex items-center gap-1.5 text-[13px] font-semibold text-ink-primary">
-                    <MessageCircle className="h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
-                    <span>他在说什么</span>
-                  </div>
-                  <div className="text-[14px] leading-6 text-ink-primary">
+                  <p className="text-[13.5px] font-bold leading-[20px] text-ink-primary">
+                    通俗讲了啥
+                  </p>
+                  <div className="text-[14px] font-normal leading-[23px] text-ink-primary">
                     {exp?.sections.talk ? (
                       <MarkdownChunkRenderer
                         content={exp.sections.talk}
                         highlightTerms={activeTerms}
-                        className="text-[14px] leading-6 text-ink-primary"
+                        className="text-[14px] leading-[23px] text-ink-primary"
                       />
                     ) : (
                       <span className="italic text-ink-muted">
@@ -541,300 +605,312 @@ export function ExplainCardStream({
                 {/* Block 2 & 3 hidden in concise mode */}
                 {verbosity !== 'concise' ? (
                   <>
-                    {/* Block 2: 业务逻辑 */}
+                    {/* Block 2: 底层逻辑 */}
                     <div
                       ref={(el) => {
                         sectionRefs.current[`${segment.segment_id}:logic`] = el;
                       }}
                       data-testid={`segment-section-logic-${segment.segment_id}`}
-                      className="space-y-1.5"
+                      className="flex flex-col gap-[6px]"
                     >
-                      <div className="flex items-center gap-1.5 text-[13px] font-semibold text-ink-primary">
-                        <GitBranch className="h-3.5 w-3.5 shrink-0 text-ink-secondary" />
-                        <span>业务逻辑</span>
-                      </div>
-                      <div className="text-[14px] leading-6 text-ink-secondary">
+                      <p className="text-[13.5px] font-bold leading-[20px] text-ink-primary">
+                        底层逻辑
+                      </p>
+                      <div className="text-[14px] font-normal leading-[23px] text-ink-secondary">
                         {exp?.sections.logic ? (
                           <MarkdownChunkRenderer
                             content={exp.sections.logic}
                             highlightTerms={activeTerms}
-                            className="text-[14px] leading-6 text-ink-secondary"
+                            className="text-[14px] leading-[23px] text-ink-secondary"
                           />
                         ) : (
                           <span className="italic text-ink-muted">
-                            {isStreaming ? '正在拆解业务条件与分支…' : '暂无业务逻辑拆解'}
+                            {isStreaming ? '正在拆解底层业务逻辑…' : '暂无底层逻辑拆解'}
                           </span>
                         )}
                       </div>
                     </div>
 
-                    {/* Block 3: 和以往需求的关系 (Single 3px Left-Accented Callout) */}
+                    {/* Block 3: 和以往需求的关系 (Figma Screen A: KbRelationCallout with 3px brand AccentBar) */}
                     <div
                       ref={(el) => {
                         sectionRefs.current[`${segment.segment_id}:relation`] = el;
                       }}
                       data-testid={`segment-section-relation-${segment.segment_id}`}
-                      className="space-y-2"
+                      className="flex flex-col gap-[8px]"
                     >
-                      <div className="flex items-center gap-1.5 text-[13px] font-semibold text-ink-primary">
-                        <BookOpen className="h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
-                        <span>和以往需求的关系</span>
-                      </div>
-                      <div className="rounded-lg border-l-[3px] border-brand bg-callout px-3.5 py-3">
-                        <div className="text-[13.5px] leading-6 text-ink-primary">
-                          {exp?.sections.relation ? (
-                            <MarkdownChunkRenderer
-                              content={exp.sections.relation}
-                              highlightTerms={activeTerms}
-                              className="text-[13.5px] leading-6 text-ink-primary"
-                            />
-                          ) : (
-                            <span className="italic text-ink-muted">
-                              {isStreaming
-                                ? '正在比对知识库历史需求…'
-                                : '知识库中未找到相关内容'}
-                            </span>
-                          )}
-                        </div>
-
-                        {/* Clickable Citation Capsules */}
-                        {citations.length > 0 ? (
-                          <div
-                            data-testid={`segment-citations-${segment.segment_id}`}
-                            className="mt-2.5 flex flex-wrap gap-1.5"
-                          >
-                            {citations.map((cit) => (
-                              <button
-                                key={`${cit.chunk_id}-${cit.citation_index}`}
-                                type="button"
-                                data-testid={`citation-capsule-${segment.segment_id}-${cit.chunk_id}`}
-                                onClick={() => onClickCitation(cit)}
-                                className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-callout-border bg-brand-soft/80 px-2.5 py-1 text-left text-[12px] font-medium text-brand transition-colors hover:border-brand/50 hover:bg-brand-soft dark:text-brand-hover"
-                                title={cit.snippet || `${cit.doc_name} › ${cit.heading_path}`}
-                              >
-                                <Paperclip className="h-3 w-3 shrink-0" />
-                                <span className="truncate">
-                                  {cit.doc_name} › {cit.heading_path}
-                                </span>
-                              </button>
-                            ))}
+                      <p className="text-[13.5px] font-bold leading-[20px] text-ink-primary">
+                        和以往需求的关系
+                      </p>
+                      <div className="flex w-full items-start overflow-hidden rounded-[8px] bg-callout">
+                        <div className="w-[3px] shrink-0 self-stretch bg-brand" aria-hidden="true" />
+                        <div className="flex min-w-0 flex-1 flex-col items-start gap-[10px] px-[14px] py-[12px]">
+                          <div className="w-full text-[13.5px] font-normal leading-[22px] text-ink-primary">
+                            {exp?.sections.relation ? (
+                              <MarkdownChunkRenderer
+                                content={exp.sections.relation}
+                                highlightTerms={activeTerms}
+                                className="text-[13.5px] leading-[22px] text-ink-primary"
+                              />
+                            ) : (
+                              <span className="italic text-ink-muted">
+                                {isStreaming
+                                  ? '正在比对知识库历史需求…'
+                                  : '知识库中未找到相关内容'}
+                              </span>
+                            )}
                           </div>
-                        ) : null}
+
+                          {citations.length > 0 ? (
+                            <div
+                              data-testid={`segment-citations-${segment.segment_id}`}
+                              className="flex flex-wrap gap-[6px]"
+                            >
+                              {citations.map((cit) => (
+                                <button
+                                  key={`${cit.chunk_id}-${cit.citation_index}`}
+                                  type="button"
+                                  data-testid={`citation-capsule-${segment.segment_id}-${cit.chunk_id}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onClickCitation(cit);
+                                  }}
+                                  className="inline-flex max-w-full items-center gap-[6px] rounded-[6px] bg-brand-soft px-[10px] py-[5px] text-left text-[12px] font-medium leading-[18px] text-brand transition-colors hover:bg-brand/15 dark:text-brand-hover"
+                                  title={cit.snippet || `${cit.doc_name} · ${cit.heading_path}`}
+                                >
+                                  <span className="inline-flex h-[13px] w-[13px] shrink-0 items-center justify-center">
+                                    <img src={iconPaperclip} alt="" width={13} height={13} />
+                                  </span>
+                                  <span className="truncate">
+                                    {cit.doc_name} · {cit.heading_path}
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
+                          ) : null}
+                        </div>
                       </div>
                     </div>
                   </>
                 ) : citations.length > 0 ? (
                   <div
                     data-testid={`segment-citations-${segment.segment_id}`}
-                    className="flex flex-wrap gap-1.5"
+                    className="flex flex-wrap gap-[6px]"
                   >
                     {citations.map((cit) => (
                       <button
                         key={`${cit.chunk_id}-${cit.citation_index}`}
                         type="button"
                         data-testid={`citation-capsule-${segment.segment_id}-${cit.chunk_id}`}
-                        onClick={() => onClickCitation(cit)}
-                        className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-callout-border bg-brand-soft/80 px-2.5 py-1 text-left text-[12px] font-medium text-brand transition-colors hover:border-brand/50 hover:bg-brand-soft dark:text-brand-hover"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onClickCitation(cit);
+                        }}
+                        className="inline-flex max-w-full items-center gap-[6px] rounded-[6px] bg-brand-soft px-[10px] py-[5px] text-left text-[12px] font-medium leading-[18px] text-brand transition-colors hover:bg-brand/15 dark:text-brand-hover"
                       >
-                        <Paperclip className="h-3 w-3 shrink-0" />
+                        <span className="inline-flex h-[13px] w-[13px] shrink-0 items-center justify-center">
+                          <img src={iconPaperclip} alt="" width={13} height={13} />
+                        </span>
                         <span className="truncate">
-                          {cit.doc_name} › {cit.heading_path}
+                          {cit.doc_name} · {cit.heading_path}
                         </span>
                       </button>
                     ))}
                   </div>
                 ) : null}
 
-                {/* Block 4: 你可以问 */}
+                {/* Block 4: 建议追问 (Figma Screen A: SuggestionChip pills) */}
                 <div
                   ref={(el) => {
                     sectionRefs.current[`${segment.segment_id}:questions`] = el;
                   }}
                   data-testid={`segment-section-questions-${segment.segment_id}`}
-                  className="space-y-1.5 border-t border-hairline/70 pt-3"
+                  className="flex flex-col gap-[8px]"
                 >
-                  <div className="flex items-center gap-1.5 text-[13px] font-semibold text-ink-primary">
-                    <HelpCircle className="h-3.5 w-3.5 shrink-0 text-status-warning" />
-                    <span>你可以问</span>
-                  </div>
-                  <div className="text-[13.5px] leading-6 text-ink-secondary">
-                    {exp?.sections.questions ? (
-                      <MarkdownChunkRenderer
-                        content={exp.sections.questions}
-                        highlightTerms={activeTerms}
-                        className="text-[13.5px] leading-6 text-ink-secondary"
-                      />
-                    ) : (
-                      <span className="italic text-ink-muted">
-                        {isStreaming ? '正在生成建议追问…' : '暂无建议追问'}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Collapsible Raw Transcript Section */}
-              {isExpanded ? (
-                <div
-                  data-testid={`segment-raw-transcript-${segment.segment_id}`}
-                  className="mt-2.5 rounded-lg border border-hairline bg-subtle/50 px-3 py-2 text-xs text-ink-secondary"
-                >
-                  <div className="mb-1 font-semibold text-ink-muted">
-                    关联原始转写句：
-                  </div>
-                  {matchedUtterances.length > 0 ? (
-                    <ul className="space-y-1">
-                      {matchedUtterances.map((u) => (
-                        <li key={u.utterance_id} className="leading-relaxed">
-                          <span className="tabular-nums-strict font-mono text-[11px] text-ink-muted">
-                            [{formatDurationMs(u.start_ms)}]
-                          </span>{' '}
-                          <span className="font-semibold text-ink-primary">
-                            {u.speaker_name}：
-                          </span>
-                          <span>
-                            <HighlightedTermText
-                              text={u.text}
-                              activeTerms={activeTerms}
-                            />
-                          </span>
-                        </li>
+                  <p className="text-[13.5px] font-bold leading-[20px] text-ink-primary">
+                    建议追问
+                  </p>
+                  {suggestedChips.length > 0 ? (
+                    <div className="flex flex-wrap gap-[8px]">
+                      {suggestedChips.map((chip, idx) => (
+                        <button
+                          key={`${segment.segment_id}-chip-${idx}`}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (onAskSuggestedQuestion) {
+                              onAskSuggestedQuestion(chip, segment);
+                            } else {
+                              onAskSegment(segment);
+                            }
+                          }}
+                          className="inline-flex items-center rounded-full border border-hairline bg-subtle px-[12px] py-[6px] text-[12px] font-normal leading-[18px] text-ink-primary transition-colors hover:border-callout-border hover:bg-brand-soft hover:text-brand dark:hover:text-brand-hover"
+                        >
+                          {chip}
+                        </button>
                       ))}
-                    </ul>
+                    </div>
+                  ) : exp?.sections.questions ? (
+                    <MarkdownChunkRenderer
+                      content={exp.sections.questions}
+                      highlightTerms={activeTerms}
+                      className="text-[13.5px] leading-[22px] text-ink-secondary"
+                    />
                   ) : (
-                    <p className="whitespace-pre-wrap leading-relaxed">
-                      <HighlightedTermText
-                        text={segment.raw_text}
-                        activeTerms={activeTerms}
-                      />
-                    </p>
+                    <span className="text-[13px] italic text-ink-muted">
+                      {isStreaming ? '正在生成建议追问…' : '暂无建议追问'}
+                    </span>
                   )}
                 </div>
-              ) : null}
 
-              {/* Card Action Footer */}
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-2.5 text-xs">
-                <div className="flex items-center gap-1">
-                  {/* Like 👍 */}
-                  <button
-                    type="button"
-                    data-testid={`feedback-up-${segment.segment_id}`}
-                    disabled={isSubmittingFeedback || !exp}
-                    onClick={() =>
-                      onFeedback(segment.segment_id, feedback === 1 ? 0 : 1)
-                    }
-                    aria-label="有帮助（点赞）"
-                    className={cn(
-                      'inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-50',
-                      feedback === 1
-                        ? 'border-status-success/40 bg-status-success/10 text-emerald-700 dark:text-emerald-300'
-                        : 'border-hairline bg-surface text-ink-secondary hover:bg-subtle hover:text-ink-primary',
-                    )}
+                {/* Collapsible Raw Transcript Section */}
+                {isExpanded ? (
+                  <div
+                    data-testid={`segment-raw-transcript-${segment.segment_id}`}
+                    className="rounded-[8px] border border-hairline bg-canvas px-3 py-2 text-xs text-ink-secondary"
                   >
-                    <ThumbsUp className="h-3 w-3" />
-                    <span>有用</span>
-                  </button>
-
-                  {/* Dislike 👎 */}
-                  <button
-                    type="button"
-                    data-testid={`feedback-down-${segment.segment_id}`}
-                    disabled={isSubmittingFeedback || !exp}
-                    onClick={() =>
-                      onFeedback(segment.segment_id, feedback === -1 ? 0 : -1)
-                    }
-                    aria-label="无帮助（点踩）"
-                    className={cn(
-                      'inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors disabled:opacity-50',
-                      feedback === -1
-                        ? 'border-status-danger/40 bg-status-danger/10 text-rose-700 dark:text-rose-300'
-                        : 'border-hairline bg-surface text-ink-secondary hover:bg-subtle hover:text-ink-primary',
-                    )}
-                  >
-                    <ThumbsDown className="h-3 w-3" />
-                    <span>没用</span>
-                  </button>
-
-                  {/* Copy Markdown */}
-                  <button
-                    type="button"
-                    data-testid={`copy-explain-${segment.segment_id}`}
-                    onClick={() => void handleCopyMarkdown(segment)}
-                    className="inline-flex items-center gap-1 rounded-md border border-hairline bg-surface px-2 py-1 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-subtle hover:text-ink-primary"
-                  >
-                    {isCopied ? (
-                      <>
-                        <Check className="h-3 w-3 text-status-success" />
-                        <span className="text-status-success">已复制</span>
-                      </>
+                    <div className="mb-1 font-semibold text-ink-muted">
+                      关联原始转写句：
+                    </div>
+                    {matchedUtterances.length > 0 ? (
+                      <ul className="space-y-1">
+                        {matchedUtterances.map((u) => (
+                          <li key={u.utterance_id} className="leading-relaxed">
+                            <span className="tabular-nums-strict font-mono text-[11px] text-ink-muted">
+                              [{formatDurationMs(u.start_ms)}]
+                            </span>{' '}
+                            <span className="font-semibold text-ink-primary">
+                              {u.speaker_name}：
+                            </span>
+                            <span>
+                              <HighlightedTermText
+                                text={u.text}
+                                activeTerms={activeTerms}
+                              />
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
                     ) : (
-                      <>
-                        <Copy className="h-3 w-3" />
-                        <span>复制</span>
-                      </>
+                      <p className="whitespace-pre-wrap leading-relaxed">
+                        <HighlightedTermText
+                          text={segment.raw_text}
+                          activeTerms={activeTerms}
+                        />
+                      </p>
                     )}
-                  </button>
+                  </div>
+                ) : null}
+
+                {/* Subtle Hover-Revealed Secondary Card Actions (zero resting height & gap so card proportions match Figma 1:1) */}
+                <div className="-mt-[18px] flex max-h-0 flex-wrap items-center justify-between gap-2 overflow-hidden text-[11px] opacity-0 transition-all duration-150 focus-within:mt-0 focus-within:max-h-12 focus-within:opacity-100 group-hover/card:mt-0 group-hover/card:max-h-12 group-hover/card:opacity-100">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-testid={`feedback-up-${segment.segment_id}`}
+                      disabled={isSubmittingFeedback || !exp}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onFeedback(segment.segment_id, feedback === 1 ? 0 : 1);
+                      }}
+                      aria-label="有帮助（点赞）"
+                      className={cn(
+                        'inline-flex items-center gap-1 rounded-[6px] px-2 py-0.5 font-medium transition-colors disabled:opacity-50',
+                        feedback === 1
+                          ? 'bg-status-success/10 text-emerald-700 dark:text-emerald-300'
+                          : 'text-ink-muted hover:bg-subtle hover:text-ink-primary',
+                      )}
+                    >
+                      <ThumbsUp className="h-3 w-3" />
+                      <span>有用</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid={`feedback-down-${segment.segment_id}`}
+                      disabled={isSubmittingFeedback || !exp}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onFeedback(segment.segment_id, feedback === -1 ? 0 : -1);
+                      }}
+                      aria-label="无帮助（点踩）"
+                      className={cn(
+                        'inline-flex items-center gap-1 rounded-[6px] px-2 py-0.5 font-medium transition-colors disabled:opacity-50',
+                        feedback === -1
+                          ? 'bg-status-danger/10 text-rose-700 dark:text-rose-300'
+                          : 'text-ink-muted hover:bg-subtle hover:text-ink-primary',
+                      )}
+                    >
+                      <ThumbsDown className="h-3 w-3" />
+                      <span>没用</span>
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-testid={`toggle-raw-transcript-${segment.segment_id}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleExpandRaw(segment.segment_id);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-[6px] px-2 py-0.5 font-medium text-ink-muted transition-colors hover:bg-subtle hover:text-ink-primary"
+                    >
+                      {isExpanded ? (
+                        <>
+                          <ChevronUp className="h-3 w-3" />
+                          <span>收起原句</span>
+                        </>
+                      ) : (
+                        <>
+                          <ChevronDown className="h-3 w-3" />
+                          <span>原句</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid={`regenerate-explain-${segment.segment_id}`}
+                      disabled={isStreaming}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRegenerate(segment.segment_id);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-[6px] px-2 py-0.5 font-medium text-ink-muted transition-colors hover:bg-subtle hover:text-ink-primary disabled:opacity-50"
+                    >
+                      <RefreshCw
+                        className={cn('h-3 w-3', isStreaming && 'animate-spin')}
+                      />
+                      <span>重新生成</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      data-testid={`ask-segment-${segment.segment_id}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onAskSegment(segment);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-[6px] bg-brand-soft px-2 py-0.5 font-medium text-brand transition-colors hover:bg-brand/15 dark:text-brand-hover"
+                    >
+                      <MessageSquarePlus className="h-3 w-3" />
+                      <span>追问</span>
+                    </button>
+                  </div>
                 </div>
-
-                <div className="flex items-center gap-1.5">
-                  {/* Expand/Collapse Raw Transcript */}
-                  <button
-                    type="button"
-                    data-testid={`toggle-raw-transcript-${segment.segment_id}`}
-                    onClick={() => toggleExpandRaw(segment.segment_id)}
-                    className="inline-flex items-center gap-1 rounded-md border border-hairline bg-surface px-2 py-1 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-subtle hover:text-ink-primary"
-                  >
-                    {isExpanded ? (
-                      <>
-                        <ChevronUp className="h-3 w-3" />
-                        <span>收起原句</span>
-                      </>
-                    ) : (
-                      <>
-                        <ChevronDown className="h-3 w-3" />
-                        <span>原句</span>
-                      </>
-                    )}
-                  </button>
-
-                  {/* Regenerate */}
-                  <button
-                    type="button"
-                    data-testid={`regenerate-explain-${segment.segment_id}`}
-                    disabled={isStreaming}
-                    onClick={() => onRegenerate(segment.segment_id)}
-                    className="inline-flex items-center gap-1 rounded-md border border-hairline bg-surface px-2 py-1 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-subtle hover:text-ink-primary disabled:opacity-50"
-                  >
-                    <RefreshCw
-                      className={cn('h-3 w-3', isStreaming && 'animate-spin')}
-                    />
-                    <span>重新生成</span>
-                  </button>
-
-                  {/* Follow-up Ask on this segment */}
-                  <button
-                    type="button"
-                    data-testid={`ask-segment-${segment.segment_id}`}
-                    onClick={() => onAskSegment(segment)}
-                    className="inline-flex items-center gap-1 rounded-md border border-brand/25 bg-brand-soft px-2.5 py-1 text-[11px] font-medium text-brand transition-colors hover:bg-brand/15 dark:text-brand-hover"
-                  >
-                    <MessageSquarePlus className="h-3 w-3" />
-                    <span>追问</span>
-                  </button>
-                </div>
-              </div>
-            </article>
-          );
-        })}
+              </article>
+            );
+          })}
         </div>
 
-        {/* Floating Resume-Follow Button when user scrolled up (M7-FE-002 AC-5) */}
+        {/* Floating Resume-Follow Button when user scrolled up */}
         {showResumeButton ? (
           <button
             type="button"
             data-testid="explain-resume-follow-btn"
             onClick={resumeFollow}
-            className="absolute bottom-3 right-4 z-20 inline-flex items-center gap-1.5 rounded-full border border-brand/30 bg-brand px-3 py-1.5 text-xs font-medium text-white shadow-popover transition-transform hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+            className="absolute bottom-3 right-6 z-20 inline-flex items-center gap-1.5 rounded-full border border-brand/30 bg-brand px-3 py-1.5 text-xs font-medium text-white shadow-popover transition-transform hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
           >
             <ArrowDown className="h-3.5 w-3.5" />
             <span>有新内容 · 回到最新</span>

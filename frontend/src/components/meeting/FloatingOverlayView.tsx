@@ -2,32 +2,31 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import {
   AlertTriangle,
   ArrowDown,
-  BookOpen,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
-  GitBranch,
   GitMerge,
-  HelpCircle,
   Layers,
   List,
   Loader2,
-  Maximize2,
-  MessageCircle,
-  Minus,
-  Paperclip,
   Pause,
   Pin,
   Play,
   RotateCcw,
-  Send,
-  Shield,
   ShieldAlert,
   ShieldOff,
-  Sparkles,
   Square,
   Zap,
 } from 'lucide-react';
+import iconDoc from '../../assets/figma/icon-doc.svg';
+import iconExpand from '../../assets/figma/icon-expand.svg';
+import iconMinimize from '../../assets/figma/icon-minimize.svg';
+import iconPaperclip from '../../assets/figma/icon-paperclip.svg';
+import iconSend from '../../assets/figma/icon-send.svg';
+import iconShield from '../../assets/figma/icon-shield.svg';
+import iconSparkle from '../../assets/figma/icon-sparkle.svg';
+import iconZap from '../../assets/figma/icon-zap.svg';
+import recDot from '../../assets/figma/rec-dot.svg';
 import { getCopilotBridge } from '../../services/bridgeClient';
 import { useConnectionStore } from '../../stores/connectionStore';
 import {
@@ -346,44 +345,48 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
       <div
         data-testid="floating-collapsed-capsule"
         style={DRAG_REGION_STYLE}
-        className="mc-glass-hud flex h-full min-h-[44px] w-full items-center justify-between gap-2.5 rounded-full border border-border-soft/90 px-4 text-xs text-ink-primary shadow-hud"
+        className="mc-glass-hud flex h-full min-h-[44px] w-full items-center justify-between gap-[14px] rounded-full border border-border-soft px-[16px] py-[10px] text-xs text-ink-primary shadow-hud"
       >
-        <div className="flex min-w-0 items-center gap-2">
-          <span
-            className={cn(
-              'h-2 w-2 shrink-0 rounded-full',
-              meetingState === 'listening'
-                ? 'bg-status-danger animate-pulse'
-                : meetingState === 'paused'
-                  ? 'bg-status-warning'
-                  : 'bg-ink-muted',
-            )}
-          />
-          <span className="tabular-nums-strict font-mono text-[12px] font-semibold text-ink-primary">
+        <div className="flex min-w-0 items-center gap-[8px]">
+          {meetingState === 'listening' ? (
+            <span className="inline-flex h-[8px] w-[8px] shrink-0 items-center justify-center">
+              <img src={recDot} alt="" width={8} height={8} />
+            </span>
+          ) : (
+            <span
+              className={cn(
+                'h-[8px] w-[8px] shrink-0 rounded-full',
+                meetingState === 'paused' ? 'bg-status-warning' : 'bg-ink-muted',
+              )}
+            />
+          )}
+          <span className="tabular-nums-strict whitespace-nowrap text-[13.5px] font-medium leading-[18px] text-ink-primary">
             {formatDurationMs(elapsedMs)}
           </span>
-          <span className="inline-flex h-4 items-center gap-[2.5px]" aria-hidden="true">
-            <span className={cn('w-[2.5px] rounded-full bg-brand/70', meetingState === 'listening' ? 'h-1.5 animate-pulse' : 'h-1')} />
-            <span className={cn('w-[2.5px] rounded-full bg-brand', meetingState === 'listening' ? 'h-3.5' : 'h-2')} />
-            <span className={cn('w-[2.5px] rounded-full bg-brand', meetingState === 'listening' ? 'h-4 animate-pulse' : 'h-2.5')} />
-            <span className={cn('w-[2.5px] rounded-full bg-brand/85', meetingState === 'listening' ? 'h-2.5' : 'h-1.5')} />
-            <span className={cn('w-[2.5px] rounded-full bg-brand/60', meetingState === 'listening' ? 'h-1.5' : 'h-1')} />
+          <span className="inline-flex h-[18px] items-center gap-[2.5px]" aria-hidden="true">
+            <span className={cn('w-[2.5px] rounded-[2px] bg-brand', meetingState === 'listening' ? 'h-[6px] animate-pulse' : 'h-[4px]')} />
+            <span className={cn('w-[2.5px] rounded-[2px] bg-brand', meetingState === 'listening' ? 'h-[14px]' : 'h-[8px]')} />
+            <span className={cn('w-[2.5px] rounded-[2px] bg-brand', meetingState === 'listening' ? 'h-[18px] animate-pulse' : 'h-[10px]')} />
+            <span className={cn('w-[2.5px] rounded-[2px] bg-brand', meetingState === 'listening' ? 'h-[11px]' : 'h-[6px]')} />
+            <span className={cn('w-[2.5px] rounded-[2px] bg-brand', meetingState === 'listening' ? 'h-[7px]' : 'h-[4px]')} />
           </span>
-          <span className="h-4 w-px bg-hairline" aria-hidden="true" />
+          <span className="mx-1 h-[18px] w-px shrink-0 bg-hairline" aria-hidden="true" />
           <span
             className={cn(
-              'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium',
+              'inline-flex items-center gap-[5px] rounded-full py-[4px] pl-[8px] pr-[10px] text-[12px] font-medium leading-[16px]',
               contentProtection
-                ? 'bg-status-success/10 text-status-success'
-                : 'bg-status-warning/10 text-status-warning',
+                ? 'bg-success-soft text-status-success'
+                : 'bg-warning-soft text-status-warning',
             )}
           >
             {contentProtection ? (
-              <Shield className="h-3 w-3 shrink-0" />
+              <span className="inline-flex h-[13px] w-[13px] shrink-0 items-center justify-center">
+                <img src={iconShield} alt="" width={13} height={13} />
+              </span>
             ) : (
-              <ShieldOff className="h-3 w-3 shrink-0" />
+              <ShieldOff className="h-[13px] w-[13px] shrink-0" />
             )}
-            <span className="truncate">
+            <span className="truncate whitespace-nowrap">
               {contentProtection
                 ? latestSeg
                   ? `防共享隐身 · #${latestSeg.seq_num}`
@@ -399,9 +402,9 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
           onClick={() => handleToggleCollapsed(false)}
           aria-label="展开悬浮窗"
           title="展开悬浮窗"
-          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-ink-secondary transition-colors hover:bg-subtle hover:text-brand"
+          className="inline-flex h-[24px] w-[24px] shrink-0 items-center justify-center rounded-full transition-colors hover:bg-subtle"
         >
-          <Maximize2 className="h-3.5 w-3.5" />
+          <img src={iconExpand} alt="" width={15} height={15} />
         </button>
       </div>
     );
@@ -410,38 +413,40 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
   return (
     <div
       data-testid="floating-overlay-view"
-      className="@container mc-glass-hud relative flex h-full min-h-[320px] w-full flex-col overflow-hidden rounded-2xl border border-border-soft/90 text-ink-primary shadow-hud"
+      className="@container mc-glass-hud relative flex h-full min-h-[320px] w-full flex-col overflow-hidden rounded-[16px] border border-border-soft text-ink-primary shadow-hud"
       onMouseEnter={() => setControlsActive(true)}
       onMouseLeave={() => setControlsActive(false)}
     >
-      {/* Ultra-Clean 50px Frameless Drag Header (Figma Screen B State 2) */}
+      {/* Ultra-Clean Frameless Drag Header (Figma Screen B State 2) */}
       <header
         data-testid="floating-drag-header"
         style={DRAG_REGION_STYLE}
         className={cn(
-          'flex h-[50px] shrink-0 items-center justify-between gap-2 border-b border-hairline px-4',
-          !isConnected ? 'bg-status-danger/10' : 'bg-surface/95',
+          'flex shrink-0 items-center justify-between gap-2 border-b border-hairline px-[18px] py-[14px]',
+          !isConnected ? 'bg-danger-soft' : 'bg-surface/95',
         )}
       >
-        <div className="flex min-w-0 items-center gap-2">
-          <span
-            className={cn(
-              'h-2 w-2 shrink-0 rounded-full',
-              meetingState === 'listening'
-                ? 'bg-status-danger animate-pulse'
-                : meetingState === 'paused'
-                  ? 'bg-status-warning'
-                  : 'bg-ink-muted',
-            )}
-          />
+        <div className="flex min-w-0 items-center gap-[8px]">
+          {meetingState === 'listening' ? (
+            <span className="inline-flex h-[8px] w-[8px] shrink-0 items-center justify-center">
+              <img src={recDot} alt="" width={8} height={8} />
+            </span>
+          ) : (
+            <span
+              className={cn(
+                'h-[8px] w-[8px] shrink-0 rounded-full',
+                meetingState === 'paused' ? 'bg-status-warning' : 'bg-ink-muted',
+              )}
+            />
+          )}
           <span
             data-testid="floating-timer"
-            className="tabular-nums-strict font-mono text-[13px] font-semibold text-ink-primary"
+            className="tabular-nums-strict whitespace-nowrap text-[13px] font-medium leading-[18px] text-ink-primary"
           >
             {formatDurationMs(elapsedMs)}
           </span>
 
-          {/* Screen-share protection shield pill toggle */}
+          {/* Screen-share protection shield pill toggle (StealthShieldBadge) */}
           <button
             type="button"
             data-testid="floating-content-protection-btn"
@@ -454,23 +459,25 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
                 : '共享屏幕隐身保护已关闭（点击开启防社死保护）'
             }
             className={cn(
-              'inline-flex h-6 shrink-0 items-center gap-1 rounded-full px-2.5 text-[11px] font-medium transition-colors',
+              'inline-flex shrink-0 items-center gap-[5px] rounded-full py-[4px] pl-[8px] pr-[10px] text-[12px] font-medium leading-[16px] transition-colors',
               contentProtection
-                ? 'bg-status-success/10 text-status-success hover:bg-status-success/15'
-                : 'bg-status-warning/15 text-status-warning hover:bg-status-warning/20',
+                ? 'bg-success-soft text-status-success hover:opacity-90'
+                : 'bg-warning-soft text-status-warning hover:opacity-90',
             )}
           >
             {contentProtection ? (
-              <Shield className="h-3 w-3 shrink-0" />
+              <span className="inline-flex h-[13px] w-[13px] shrink-0 items-center justify-center">
+                <img src={iconShield} alt="" width={13} height={13} />
+              </span>
             ) : (
-              <ShieldOff className="h-3 w-3 shrink-0" />
+              <ShieldOff className="h-[13px] w-[13px] shrink-0" />
             )}
-            <span>{contentProtection ? '防共享隐身' : '未隐身'}</span>
+            <span className="whitespace-nowrap">{contentProtection ? '防共享隐身' : '未隐身'}</span>
           </button>
           {showMock ? <MockModeBadge compact label="演示" /> : null}
         </div>
 
-        <div className="flex shrink-0 items-center gap-1" style={NO_DRAG_REGION_STYLE}>
+        <div className="flex shrink-0 items-center gap-[8px]" style={NO_DRAG_REGION_STYLE}>
           {meetingState !== 'idle' ? (
             <button
               type="button"
@@ -479,13 +486,12 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
               disabled={!isConnected}
               onClick={() => void triggerExplainNow(apiClient, sendControl).catch(() => undefined)}
               title="立即解释当前段 (Alt+Shift+E)"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-subtle hover:text-brand disabled:opacity-45"
+              className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] text-ink-secondary transition-colors hover:bg-subtle hover:text-brand disabled:opacity-45"
             >
               <Zap className="h-3.5 w-3.5 text-brand dark:text-brand-hover" />
             </button>
           ) : null}
 
-          {/* Start / Pause / Resume — minimal subtle pill */}
           <button
             type="button"
             data-testid="floating-toggle-listen-btn"
@@ -500,7 +506,7 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
                   : '继续记录'
             }
             className={cn(
-              'inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-medium transition-colors disabled:opacity-45',
+              'inline-flex h-6 items-center gap-1 rounded-[6px] px-2 text-[11px] font-medium transition-colors disabled:opacity-45',
               meetingState === 'idle'
                 ? 'bg-brand text-white hover:bg-brand-hover'
                 : 'text-ink-secondary hover:bg-subtle hover:text-ink-primary',
@@ -532,7 +538,7 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
               disabled={!isConnected}
               onClick={() => setStopConfirmOpen((v) => !v)}
               title="结束当前会议"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-status-danger/80 transition-colors hover:bg-status-danger/10 hover:text-status-danger disabled:opacity-45"
+              className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] text-status-danger/80 transition-colors hover:bg-danger-soft hover:text-status-danger disabled:opacity-45"
             >
               <Square className="h-2.5 w-2.5 fill-current" />
             </button>
@@ -545,9 +551,9 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
             style={NO_DRAG_REGION_STYLE}
             onClick={() => handleToggleCollapsed(true)}
             title="折叠为极简贴边胶囊"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-subtle hover:text-ink-primary"
+            className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] transition-colors hover:bg-subtle"
           >
-            <Minus className="h-3.5 w-3.5" />
+            <img src={iconMinimize} alt="" width={14} height={14} />
           </button>
 
           {/* Back to Main Window */}
@@ -556,7 +562,7 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
             data-testid="floating-back-to-main-btn"
             style={NO_DRAG_REGION_STYLE}
             onClick={handleBackToMain}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-subtle hover:text-ink-primary"
+            className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] text-ink-muted transition-colors hover:bg-subtle hover:text-ink-primary"
             title="回到主窗口 (Alt+Shift+M)"
           >
             <ExternalLink className="h-3.5 w-3.5" />
@@ -919,121 +925,114 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
                     </div>
                   </div>
 
-                  <div className="space-y-3 text-ink-primary">
+                  <div className="space-y-[14px] text-ink-primary">
                     <div className="space-y-1">
-                      <div className="flex items-center gap-1.5 text-[11px] font-medium text-ink-muted">
-                        <MessageCircle className="h-3 w-3 shrink-0 text-brand dark:text-brand-hover" />
-                        <span>他在说什么</span>
-                      </div>
-                      <div className="text-[14.5px] font-semibold leading-[1.65] text-ink-primary">
+                      <div className="text-[11px] font-medium text-ink-muted">他在说什么</div>
+                      <div className="text-[16px] font-bold leading-[24px] text-ink-primary">
                         {exp?.sections.talk || (isStreaming ? '正在生成…' : '暂无')}
                       </div>
                     </div>
 
                     {verbosity !== 'concise' ? (
                       <>
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-ink-muted">
-                            <GitBranch className="h-3 w-3 shrink-0" />
-                            <span>业务逻辑</span>
-                          </div>
-                          <div className="text-[13px] leading-[1.7] text-ink-secondary">
+                        {exp?.sections.logic ? (
+                          <div className="text-[13.5px] font-normal leading-[22px] text-ink-secondary">
                             <MarkdownChunkRenderer
-                              content={exp?.sections.logic || '（暂无）'}
-                              className="text-[13px]"
+                              content={exp.sections.logic}
+                              className="text-[13.5px] leading-[22px] text-ink-secondary"
                             />
                           </div>
-                        </div>
-                        <div className="rounded-xl border-l-[3px] border-brand bg-callout px-3.5 py-3">
-                          <div className="flex items-center gap-1.5 text-[12px] font-semibold text-brand dark:text-brand-hover">
-                            <BookOpen className="h-3.5 w-3.5 shrink-0" />
-                            <span>和以往需求的关系</span>
-                          </div>
-                          <div className="mt-1.5 text-[13px] leading-[1.65] text-ink-primary">
-                            {exp?.sections.relation || '知识库中未找到相关内容'}
-                          </div>
+                        ) : null}
 
-                          {/* Inline PRD Citation Capsules (never steals focus on click) */}
-                          {citations.length > 0 ? (
-                            <div className="mt-2.5 space-y-2">
-                              <div className="flex flex-wrap gap-1.5">
+                        {/* Figma Screen B: InlineCitationExpanded / Callout with 3px brand AccentBar */}
+                        <div className="flex overflow-hidden rounded-[8px] bg-callout">
+                          <div className="w-[3px] shrink-0 self-stretch bg-brand" aria-hidden="true" />
+                          <div className="flex min-w-0 flex-1 flex-col gap-[8px] px-[14px] py-[12px]">
+                            <div className="text-[12px] font-semibold text-brand dark:text-brand-hover">
+                              和以往需求的关系
+                            </div>
+                            <div className="text-[13px] leading-[21px] text-ink-primary">
+                              {exp?.sections.relation || '知识库中未找到相关内容'}
+                            </div>
+
+                            {citations.length > 0 ? (
+                              <div className="space-y-2 pt-0.5">
+                                <div className="flex flex-wrap gap-1.5">
+                                  {citations.map((cit) => {
+                                    const key = `${seg.segment_id}:${cit.chunk_id}`;
+                                    const expanded = expandedCitationKey === key;
+                                    return (
+                                      <button
+                                        key={`${cit.chunk_id}-${cit.citation_index}`}
+                                        type="button"
+                                        data-testid={`floating-citation-${seg.segment_id}-${cit.chunk_id}`}
+                                        onClick={() =>
+                                          setExpandedCitationKey(expanded ? null : key)
+                                        }
+                                        className={cn(
+                                          'inline-flex max-w-full items-center gap-[6px] rounded-[6px] px-[10px] py-[5px] text-left text-[12px] font-medium leading-[18px] transition-colors',
+                                          expanded
+                                            ? 'bg-brand text-white'
+                                            : 'bg-brand-soft text-brand hover:bg-brand/15 dark:text-brand-hover',
+                                        )}
+                                        title={`${cit.doc_name} · ${cit.heading_path}`}
+                                      >
+                                        <span className="inline-flex h-[13px] w-[13px] shrink-0 items-center justify-center">
+                                          <img src={iconDoc} alt="" width={13} height={13} />
+                                        </span>
+                                        <span className="truncate">
+                                          {cit.doc_name} · {cit.heading_path}
+                                        </span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+
                                 {citations.map((cit) => {
                                   const key = `${seg.segment_id}:${cit.chunk_id}`;
-                                  const expanded = expandedCitationKey === key;
+                                  if (expandedCitationKey !== key) {
+                                    return null;
+                                  }
                                   return (
-                                    <button
-                                      key={`${cit.chunk_id}-${cit.citation_index}`}
-                                      type="button"
-                                      data-testid={`floating-citation-${seg.segment_id}-${cit.chunk_id}`}
-                                      onClick={() =>
-                                        setExpandedCitationKey(expanded ? null : key)
-                                      }
-                                      className={cn(
-                                        'inline-flex max-w-full items-center gap-1 rounded-full border px-2.5 py-0.5 text-left text-[11.5px] font-medium transition-colors',
-                                        expanded
-                                          ? 'border-brand bg-brand text-white'
-                                          : 'border-callout-border bg-surface/90 text-brand hover:bg-brand-soft dark:text-brand-hover',
-                                      )}
-                                      title={`${cit.doc_name} › ${cit.heading_path}`}
+                                    <div
+                                      key={`inline-${key}`}
+                                      data-testid={`floating-citation-inline-${cit.chunk_id}`}
+                                      className="space-y-2 rounded-[8px] border border-callout-border/60 bg-surface/90 p-3 text-[13px] leading-[21px] text-ink-primary"
                                     >
-                                      <Paperclip className="h-3 w-3 shrink-0" />
-                                      <span className="truncate">
-                                        {cit.doc_name} · {cit.heading_path}
-                                      </span>
-                                    </button>
+                                      <div className="line-clamp-4">
+                                        “{cit.snippet || '命中分块暂无预览文本'}”
+                                      </div>
+                                      <div className="flex items-center justify-end">
+                                        <button
+                                          type="button"
+                                          data-testid={`floating-open-main-citation-${cit.chunk_id}`}
+                                          onClick={() => handleOpenCitationInMain(cit)}
+                                          className="inline-flex shrink-0 items-center gap-0.5 text-[12px] font-medium leading-[18px] text-brand hover:underline dark:text-brand-hover"
+                                        >
+                                          <span>在主窗看全文 ↗</span>
+                                        </button>
+                                      </div>
+                                    </div>
                                   );
                                 })}
                               </div>
-
-                              {citations.map((cit) => {
-                                const key = `${seg.segment_id}:${cit.chunk_id}`;
-                                if (expandedCitationKey !== key) {
-                                  return null;
-                                }
-                                return (
-                                  <div
-                                    key={`inline-${key}`}
-                                    data-testid={`floating-citation-inline-${cit.chunk_id}`}
-                                    className="rounded-lg border border-callout-border bg-surface/95 p-3 text-[12px] leading-relaxed text-ink-secondary shadow-soft"
-                                  >
-                                    <div className="line-clamp-4 text-ink-primary">
-                                      “{cit.snippet || '命中分块暂无预览文本'}”
-                                    </div>
-                                    <div className="mt-2 flex items-center justify-between pt-1.5 text-[11px]">
-                                      <span className="truncate text-ink-muted">
-                                        {cit.doc_name} {cit.version ? `· ${cit.version}` : ''}
-                                      </span>
-                                      <button
-                                        type="button"
-                                        data-testid={`floating-open-main-citation-${cit.chunk_id}`}
-                                        onClick={() => handleOpenCitationInMain(cit)}
-                                        className="inline-flex shrink-0 items-center gap-0.5 font-medium text-brand hover:underline dark:text-brand-hover"
-                                      >
-                                        <span>在主窗看全文</span>
-                                        <ExternalLink className="h-3 w-3" />
-                                      </button>
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          ) : null}
+                            ) : null}
+                          </div>
                         </div>
                       </>
                     ) : null}
 
-                    <div className="space-y-1.5 border-t border-hairline/70 pt-2.5">
-                      <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-ink-muted">
-                        <HelpCircle className="h-3 w-3 shrink-0 text-status-warning" />
-                        <span>你可以问</span>
+                    {exp?.sections.questions ? (
+                      <div className="space-y-1.5 border-t border-hairline/70 pt-2.5">
+                        <div className="text-[12px] font-semibold text-ink-primary">建议追问</div>
+                        <div className="text-[12.5px] leading-relaxed text-ink-secondary">
+                          <MarkdownChunkRenderer
+                            content={exp.sections.questions}
+                            className="text-[12.5px] text-ink-secondary"
+                          />
+                        </div>
                       </div>
-                      <div className="text-[12.5px] leading-relaxed text-ink-secondary">
-                        <MarkdownChunkRenderer
-                          content={exp?.sections.questions || '（暂无）'}
-                          className="text-[12.5px] text-ink-secondary"
-                        />
-                      </div>
-                    </div>
+                    ) : null}
                   </div>
                 </article>
               );
@@ -1046,13 +1045,13 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
       {askDrawerOpen ? (
         <div
           data-testid="floating-ask-drawer"
-          className="flex max-h-[64%] min-h-[190px] shrink-0 flex-col rounded-t-2xl border-t border-border-soft/90 bg-surface shadow-modal"
+          className="flex max-h-[66%] min-h-[200px] shrink-0 flex-col rounded-t-[18px] bg-surface shadow-[0px_-6px_24px_0px_rgba(31,36,41,0.1)]"
         >
-          <div className="flex justify-center pt-2.5 pb-1" aria-hidden="true">
-            <span className="h-1 w-10 rounded-full bg-border-soft" />
+          <div className="flex justify-center pt-[10px] pb-1" aria-hidden="true">
+            <span className="h-[4px] w-[40px] rounded-full bg-border-soft" />
           </div>
-          <div className="flex shrink-0 items-center justify-between px-4 py-1.5">
-            <span className="text-[13.5px] font-semibold text-ink-primary">
+          <div className="flex shrink-0 items-center justify-between px-[20px] py-1.5">
+            <span className="text-[15.5px] font-bold leading-[22px] text-ink-primary">
               快速追问{qas.length > 0 ? ` (${qas.length})` : ''}
             </span>
             <button
@@ -1060,13 +1059,13 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
               data-testid="floating-close-ask-drawer-btn"
               onClick={() => setAskDrawerOpen(false)}
               aria-label="收起追问抽屉"
-              className="rounded-md bg-subtle px-2 py-0.5 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-subtle/80 hover:text-ink-primary"
+              className="rounded-[6px] bg-subtle px-[8px] py-[3px] text-[11.5px] font-medium leading-[16px] text-ink-secondary transition-colors hover:text-ink-primary"
             >
               Esc 收起
             </button>
           </div>
 
-          <div className="flex-1 space-y-3 overflow-y-auto px-4 py-2.5 text-xs">
+          <div className="flex-1 space-y-[16px] overflow-y-auto px-[20px] py-3 text-xs">
             {qas.length === 0 ? (
               <div className="space-y-2.5 py-2 text-center text-[12px] text-ink-muted">
                 <p>输入问题后回车，结合当前会议与知识库实时直答</p>
@@ -1076,7 +1075,7 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
                       key={preset}
                       type="button"
                       onClick={() => setQuickQuestion(preset)}
-                      className="rounded-full border border-callout-border bg-callout px-3 py-1 text-[11px] font-medium text-brand transition-colors hover:bg-brand-soft dark:text-brand-hover"
+                      className="rounded-full border border-hairline bg-subtle px-3 py-1 text-[12px] text-ink-primary transition-colors hover:border-callout-border hover:bg-brand-soft hover:text-brand dark:hover:text-brand-hover"
                     >
                       {preset}
                     </button>
@@ -1085,17 +1084,19 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
               </div>
             ) : (
               qas.slice(-3).map((qa) => (
-                <div key={qa.ask_id} className="space-y-2">
+                <div key={qa.ask_id} className="space-y-[14px]">
                   <div className="flex justify-end">
-                    <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-callout px-3.5 py-2 text-[12.5px] font-medium text-ink-primary">
+                    <div className="max-w-[85%] rounded-[12px] bg-brand-soft px-[14px] py-[9px] text-[13.5px] font-normal leading-[20px] text-ink-primary">
                       {qa.question}
                     </div>
                   </div>
-                  <div className="flex items-start gap-2">
-                    <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
-                    <div className="min-w-0 flex-1 space-y-1.5 text-[12.5px] leading-relaxed text-ink-primary">
+                  <div className="flex items-start gap-[10px]">
+                    <span className="mt-0.5 inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center">
+                      <img src={iconSparkle} alt="" width={18} height={18} />
+                    </span>
+                    <div className="flex min-w-0 flex-1 flex-col items-start gap-[12px] text-[13.5px] leading-[22px] text-ink-primary">
                       {qa.answer_md ? (
-                        <MarkdownChunkRenderer content={qa.answer_md} className="text-[12.5px]" />
+                        <MarkdownChunkRenderer content={qa.answer_md} className="text-[13.5px] leading-[22px]" />
                       ) : (
                         <span className="inline-flex items-center gap-1 text-brand">
                           <Loader2 className="h-3 w-3 animate-spin" />
@@ -1103,13 +1104,15 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
                         </span>
                       )}
                       {qa.citations && qa.citations.length > 0 ? (
-                        <div className="flex flex-wrap gap-1 pt-0.5">
+                        <div className="flex flex-wrap gap-1.5">
                           {qa.citations.map((cit) => (
                             <span
                               key={`${qa.ask_id}-${cit.chunk_id}`}
-                              className="inline-flex items-center gap-1 rounded-full bg-callout px-2.5 py-0.5 text-[11px] font-medium text-brand dark:text-brand-hover"
+                              className="inline-flex items-center gap-[6px] rounded-[6px] bg-brand-soft px-[10px] py-[5px] text-[12px] font-medium leading-[18px] text-brand dark:text-brand-hover"
                             >
-                              <Paperclip className="h-2.5 w-2.5 shrink-0" />
+                              <span className="inline-flex h-[13px] w-[13px] shrink-0 items-center justify-center">
+                                <img src={iconPaperclip} alt="" width={13} height={13} />
+                              </span>
                               <span className="truncate">
                                 {cit.doc_name} · {cit.heading_path}
                               </span>
@@ -1126,24 +1129,28 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
         </div>
       ) : null}
 
-      {/* Pinned Bottom Quick-Ask Input Bar (single persistent <input> so focus never drops on drawer open) */}
+      {/* Pinned Bottom Quick-Ask Input Bar (Figma Screen B: QuickAskTriggerBar / QuickAskInputFocused) */}
       <div
         style={NO_DRAG_REGION_STYLE}
         className={cn(
-          'shrink-0 bg-surface/95 px-3.5 transition-all',
-          askDrawerOpen ? 'pb-3 pt-1.5' : 'border-t border-hairline py-1.5',
+          'shrink-0 transition-all',
+          askDrawerOpen
+            ? 'bg-surface px-[20px] pb-[20px] pt-[8px]'
+            : 'border-t border-hairline bg-canvas px-[18px] py-[11px]',
         )}
       >
         <div
           className={cn(
-            'flex items-center gap-2 transition-all',
+            'flex items-center gap-[8px] transition-all',
             askDrawerOpen
-              ? 'h-10 rounded-full border border-brand/75 bg-surface pl-3.5 pr-1.5 shadow-soft focus-within:ring-2 focus-within:ring-brand/20'
-              : 'h-8 px-0.5',
+              ? 'rounded-full border-[1.5px] border-brand bg-surface py-[6px] pl-[16px] pr-[6px]'
+              : 'w-full',
           )}
         >
           {!askDrawerOpen ? (
-            <Zap className="h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
+            <span className="inline-flex h-[14px] w-[14px] shrink-0 items-center justify-center">
+              <img src={iconZap} alt="" width={14} height={14} />
+            </span>
           ) : null}
           <input
             ref={quickAskInputRef}
@@ -1168,10 +1175,10 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
                     ? '继续追问...'
                     : '快问一句关于当前讨论...'
             }
-            className="h-8 min-w-0 flex-1 bg-transparent text-[12.5px] text-ink-primary placeholder:text-ink-muted focus:outline-none disabled:opacity-50"
+            className="min-w-0 flex-1 bg-transparent text-[13px] leading-[18px] text-ink-primary placeholder:text-ink-muted focus:outline-none disabled:opacity-50"
           />
           {!askDrawerOpen && !quickQuestion.trim() ? (
-            <kbd className="shrink-0 rounded-md border border-hairline bg-subtle/80 px-1.5 py-0.5 font-mono text-[10px] text-ink-muted">
+            <kbd className="shrink-0 rounded-[6px] border border-hairline bg-subtle px-[8px] py-[2px] font-sans text-[11px] font-medium leading-[16px] text-ink-secondary">
               Alt+Shift+Q
             </kbd>
           ) : null}
@@ -1182,14 +1189,14 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
             onClick={() => void handleSubmitQuickAsk()}
             aria-label="发送快速追问"
             className={cn(
-              'inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand text-white transition-colors hover:bg-brand-hover disabled:opacity-40',
+              'inline-flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-full bg-brand text-white transition-colors hover:bg-brand-hover disabled:opacity-60',
               !askDrawerOpen && !quickQuestion.trim() && 'sr-only',
             )}
           >
             {askingQuestion ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <Loader2 className="h-[14px] w-[14px] animate-spin" />
             ) : (
-              <Send className="h-3.5 w-3.5" />
+              <img src={iconSend} alt="" width={14} height={14} />
             )}
           </button>
         </div>

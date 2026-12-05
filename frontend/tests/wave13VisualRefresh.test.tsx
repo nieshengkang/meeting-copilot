@@ -151,10 +151,10 @@ describe('Wave 13 Frontend Visual Refresh (M13-FE-001 ~ M13-FE-003)', () => {
 
     const card = screen.getByTestId('segment-card-seg_w13_1');
     expect(card.className).toContain('mc-card-enter');
-    expect(card).toHaveTextContent('他在说什么');
-    expect(card).toHaveTextContent('业务逻辑');
+    expect(card).toHaveTextContent('通俗讲了啥');
+    expect(card).toHaveTextContent('底层逻辑');
     expect(card).toHaveTextContent('和以往需求的关系');
-    expect(card).toHaveTextContent('你可以问');
+    expect(card).toHaveTextContent('建议追问');
     expect(card.textContent).not.toMatch(/[🗣🧩📚❓📎]/u);
   });
 
