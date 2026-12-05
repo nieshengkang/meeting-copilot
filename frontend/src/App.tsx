@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Toaster, toast } from 'sonner';
+import recDot from './assets/figma/rec-dot.svg';
+import winCloseIcon from './assets/figma/win-close.svg';
+import winMaxIcon from './assets/figma/win-max.svg';
+import winMinIcon from './assets/figma/win-min.svg';
 import { BottomStatusBar } from './components/BottomStatusBar';
 import { CommandPalette } from './components/CommandPalette';
 import { HelpCenterModal } from './components/help/HelpCenterModal';
@@ -7,7 +11,6 @@ import { ProductTourModal } from './components/help/ProductTourModal';
 import { FloatingOverlayView } from './components/meeting/FloatingOverlayView';
 import { OnboardingModal } from './components/OnboardingModal';
 import { Sidebar, type NavTab } from './components/Sidebar';
-import { TopStatusBar } from './components/TopStatusBar';
 import { TooltipProvider } from './components/ui';
 import { HistoryPage, type HistoryDetailTab } from './pages/HistoryPage';
 import { KnowledgeBasePage } from './pages/KnowledgeBasePage';
@@ -26,6 +29,7 @@ import {
   useSettingsStore,
 } from './stores/settingsStore';
 import { shouldAutoShowProductTour, useThemeStore } from './stores/themeStore';
+import { isFigmaDemoRoute, seedFigmaScreenADemo } from './utils/figmaDemoSeed';
 
 export function isFloatingWindowRoute(search?: string): boolean {
   const raw =
@@ -53,6 +57,7 @@ export function App() {
 
   const initialize = useConnectionStore((s) => s.initialize);
   const teardown = useConnectionStore((s) => s.teardown);
+  const bridgeAvailable = useConnectionStore((s) => s.bridgeAvailable);
   const apiClient = useConnectionStore((s) => s.apiClient);
   const connection = useConnectionStore((s) => s.connection);
   const appStatus = useConnectionStore((s) => s.appStatus);
@@ -82,11 +87,37 @@ export function App() {
   const initThemeListener = useThemeStore((s) => s.initThemeListener);
 
   const isFloating = isFloatingWindowRoute();
+  const isFigmaDemo = isFigmaDemoRoute();
 
   useEffect(() => {
     const cleanup = initThemeListener();
     return cleanup;
   }, [initThemeListener]);
+
+  useEffect(() => {
+    if (isFigmaDemo) {
+      seedFigmaScreenADemo();
+      setOnboardingSessionDismissed(true);
+      setTourSessionDismissed(true);
+      if (typeof window !== 'undefined') {
+        const params = new URLSearchParams(window.location.search);
+        const tabParam = params.get('tab');
+        if (
+          tabParam === 'meeting' ||
+          tabParam === 'knowledge' ||
+          tabParam === 'history' ||
+          tabParam === 'usage' ||
+          tabParam === 'settings'
+        ) {
+          setActiveTab(tabParam);
+        }
+        const themeParam = params.get('theme');
+        if (themeParam === 'dark' || themeParam === 'light') {
+          useThemeStore.getState().setTheme(themeParam);
+        }
+      }
+    }
+  }, [isFigmaDemo]);
 
   // Keep native Windows titleBarOverlay symbol color & window background synced with active theme
   useEffect(() => {
@@ -115,11 +146,11 @@ export function App() {
         })
         .catch(() => {
           if (!cancelled) {
-            setAppVersion('1.6.0');
+            setAppVersion('1.7.0');
           }
         });
     } else {
-      setAppVersion('1.6.0');
+      setAppVersion('1.7.0');
     }
     return () => {
       cancelled = true;
@@ -127,11 +158,14 @@ export function App() {
   }, [isFloating]);
 
   useEffect(() => {
+    if (isFigmaDemo) {
+      return;
+    }
     void initialize();
     return () => {
       teardown();
     };
-  }, [initialize, teardown]);
+  }, [initialize, teardown, isFigmaDemo]);
 
   useEffect(() => {
     if (apiClient) {
@@ -335,54 +369,92 @@ export function App() {
 
   return (
     <TooltipProvider delayDuration={200}>
-      <div className="flex h-full w-full overflow-hidden bg-canvas text-ink-primary animate-mc-fade-in">
-        <Sidebar activeTab={activeTab} onSelectTab={handleSelectTab} />
+      <div className="flex h-full w-full flex-col overflow-hidden bg-surface text-ink-primary animate-mc-fade-in">
+        {/* Figma Screen A MainSplit: LeftSidebar + RightWorkspace */}
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          <Sidebar activeTab={activeTab} onSelectTab={handleSelectTab} />
 
-        <div className="flex min-w-0 flex-1 flex-col">
-          <TopStatusBar
-            activeTab={activeTab}
-            onOpenCommandPalette={() => setCommandPaletteOpen(true)}
-            onOpenHelpCenter={() => setHelpCenterOpen(true)}
-            onSelectTab={handleSelectTab}
-          />
-
-          <main className="flex-1 overflow-y-auto bg-canvas">
-            {/* Wave 8 P0 (M8-FE-002): Keep MeetingPage mounted to preserve scroll/fullscreen/draft state across tab switches */}
+          <div className="flex min-w-0 flex-1 flex-col bg-surface">
+            {/* Unified 28px Frameless WindowControls across all pages (Figma Screen A / C / D / E / G + Screen I Cross-Page Recording Pill) */}
             <div
-              data-testid="meeting-page-keepalive"
-              className={activeTab === 'meeting' ? 'h-full' : 'hidden'}
-              aria-hidden={activeTab !== 'meeting' || undefined}
+              data-testid="meeting-window-controls"
+              className="app-drag-region flex h-[28px] shrink-0 items-center justify-between gap-[16px] bg-surface pl-[18px] pr-[16px] pt-[6px]"
             >
-              <MeetingPage
-                isActive={activeTab === 'meeting'}
-                onNavigateToSettings={() => handleSelectTab('settings')}
-                onNavigateToHistory={(meetingId, tab = 'summary') => {
-                  setHistoryTarget({ meetingId, tab });
-                  setActiveTab('history');
-                }}
-              />
+              <div className="app-no-drag flex items-center gap-2">
+                {activeTab !== 'meeting' &&
+                (meetingState === 'listening' || meetingState === 'paused') ? (
+                  <button
+                    type="button"
+                    data-testid="global-recording-pill"
+                    onClick={() => handleSelectTab('meeting')}
+                    className="inline-flex items-center gap-[6px] rounded-full bg-danger-soft px-[10px] py-[2px] text-[11.5px] font-medium leading-[16px] text-status-danger transition-opacity hover:opacity-85"
+                  >
+                    <img src={recDot} alt="" width={7} height={7} />
+                    <span>
+                      {meetingState === 'listening' ? '录音中' : '已暂停'}{' '}
+                      {formatDurationMs(elapsedMs)} · 返回会议 →
+                    </span>
+                  </button>
+                ) : null}
+              </div>
+
+              {!bridgeAvailable ? (
+                <div className="flex items-center gap-[16px]">
+                  <span className="inline-flex h-[11px] w-[11px] shrink-0 items-center justify-center opacity-80">
+                    <img src={winMinIcon} alt="" width={11} height={11} />
+                  </span>
+                  <span className="inline-flex h-[11px] w-[11px] shrink-0 items-center justify-center opacity-80">
+                    <img src={winMaxIcon} alt="" width={11} height={11} />
+                  </span>
+                  <span className="inline-flex h-[11px] w-[11px] shrink-0 items-center justify-center opacity-80">
+                    <img src={winCloseIcon} alt="" width={11} height={11} />
+                  </span>
+                </div>
+              ) : null}
             </div>
 
-            {activeTab === 'knowledge' ? <KnowledgeBasePage /> : null}
+            <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-canvas">
+              {/* Wave 8 P0 (M8-FE-002): Keep MeetingPage mounted to preserve scroll/fullscreen/draft state across tab switches */}
+              <div
+                data-testid="meeting-page-keepalive"
+                className={activeTab === 'meeting' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}
+                aria-hidden={activeTab !== 'meeting' || undefined}
+              >
+                <MeetingPage
+                  isActive={activeTab === 'meeting'}
+                  onNavigateToSettings={() => handleSelectTab('settings')}
+                  onNavigateToHistory={(meetingId, tab = 'summary') => {
+                    setHistoryTarget({ meetingId, tab });
+                    setActiveTab('history');
+                  }}
+                />
+              </div>
 
-            {activeTab === 'history' ? (
-              <HistoryPage
-                initialMeetingId={historyTarget?.meetingId ?? null}
-                initialTab={historyTarget?.tab ?? 'summary'}
-              />
-            ) : null}
+              {activeTab === 'knowledge' ? <KnowledgeBasePage /> : null}
 
-            {activeTab === 'usage' ? (
-              <UsageOverviewPage
-                onNavigateToSettings={() => handleSelectTab('settings')}
-              />
-            ) : null}
+              {activeTab === 'history' ? (
+                <HistoryPage
+                  initialMeetingId={historyTarget?.meetingId ?? null}
+                  initialTab={historyTarget?.tab ?? 'summary'}
+                />
+              ) : null}
 
-            {activeTab === 'settings' ? <SettingsPage /> : null}
-          </main>
+              {activeTab === 'usage' ? (
+                <UsageOverviewPage
+                  onNavigateToSettings={() => handleSelectTab('settings')}
+                />
+              ) : null}
 
-          <BottomStatusBar onSelectTab={handleSelectTab} />
+              {activeTab === 'settings' ? <SettingsPage /> : null}
+            </main>
+          </div>
         </div>
+
+        {/* Full-Width BottomStatusBar (Figma Screen A: 27px flush footer across entire window) */}
+        <BottomStatusBar
+          onSelectTab={handleSelectTab}
+          hotwordCount={isFigmaDemo ? 42 : null}
+        />
       </div>
 
       <CommandPalette

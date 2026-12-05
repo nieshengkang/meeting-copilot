@@ -1,4 +1,3 @@
-import { Mic, MicOff, Volume2 } from 'lucide-react';
 import { clampAudioLevel } from '../../stores/meetingStore';
 import { cn } from '../ui';
 
@@ -9,104 +8,72 @@ export interface AudioLevelMeterProps {
   compact?: boolean;
 }
 
-function MeterBar({
-  level,
-  colorClass,
-  testId,
-  label,
-  muted = false,
-  compact = false,
-}: {
-  level: number;
-  colorClass: string;
-  testId: string;
-  label: string;
-  muted?: boolean;
-  compact?: boolean;
-}) {
-  const clamped = muted ? 0 : clampAudioLevel(level);
-  const percent = Math.round(clamped * 100);
+const LOOPBACK_BASE_HEIGHTS = [8, 16, 11, 18] as const;
+const MIC_BASE_HEIGHTS = [9, 14, 7] as const;
 
-  return (
-    <div
-      className={cn(
-        'h-1.5 overflow-hidden rounded-full bg-hairline',
-        compact ? 'w-11' : 'w-14',
-      )}
-      role="progressbar"
-      aria-label={label}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={percent}
-      data-testid={testId}
-    >
-      <div
-        className={cn('h-full rounded-full transition-all duration-100', colorClass)}
-        style={{ width: `${percent}%` }}
-      />
-    </div>
-  );
+function computeBarHeight(baseHeight: number, level: number, muted = false): number {
+  if (muted) {
+    return 4;
+  }
+  const clamped = clampAudioLevel(level);
+  if (clamped <= 0.01) {
+    return Math.max(4, Math.round(baseHeight * 0.45));
+  }
+  const scale = 0.55 + clamped * 0.75;
+  return Math.max(4, Math.min(20, Math.round(baseHeight * scale)));
 }
 
 export function AudioLevelMeter({
   loopbackLevel,
   micLevel,
   micEnabled,
-  compact = false,
 }: AudioLevelMeterProps) {
   const loopbackPct = Math.round(clampAudioLevel(loopbackLevel) * 100);
   const micPct = micEnabled ? Math.round(clampAudioLevel(micLevel) * 100) : 0;
 
   return (
     <div
-      className="flex shrink-0 items-center gap-2.5 rounded-lg border border-hairline bg-subtle/75 px-2.5 py-1 text-xs"
+      className="flex h-[20px] shrink-0 items-center gap-[3px]"
       data-testid="dual-audio-level-meter"
+      title={`他人音量 ${loopbackPct}% · 我音量 ${micEnabled ? `${micPct}%` : '已静音'}`}
     >
       <div
-        className="flex items-center gap-1.5"
-        title={`他人（Loopback）音量：${loopbackPct}%`}
+        className="flex items-center gap-[3px]"
+        role="progressbar"
+        aria-label="他人音量"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={loopbackPct}
+        data-testid="audio-level-loopback"
       >
-        <Volume2 className="h-3.5 w-3.5 text-brand dark:text-brand-hover" />
-        <span className="hidden text-[11px] font-medium text-ink-secondary xl:inline">
-          他人
-        </span>
-        <MeterBar
-          level={loopbackLevel}
-          colorClass="bg-brand"
-          testId="audio-level-loopback"
-          label="他人音量"
-          compact={compact}
-        />
-        <span className="tabular-nums-strict w-7 text-right font-mono text-[10px] text-ink-muted">
-          {loopbackPct}%
-        </span>
+        {LOOPBACK_BASE_HEIGHTS.map((baseH, idx) => (
+          <span
+            key={`lb-${idx}`}
+            className="w-[3px] shrink-0 rounded-[2px] bg-speaker-teal transition-[height] duration-100"
+            style={{ height: `${computeBarHeight(baseH, loopbackLevel)}px` }}
+          />
+        ))}
       </div>
 
-      <span className="h-3 w-px bg-hairline" aria-hidden="true" />
-
       <div
-        className={cn('flex items-center gap-1.5', !micEnabled && 'opacity-55')}
-        title={micEnabled ? `我（麦克风）音量：${micPct}%` : '麦克风通道已关闭'}
+        className={cn('flex items-center gap-[3px]', !micEnabled && 'opacity-40')}
+        role="progressbar"
+        aria-label="我音量"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={micPct}
+        data-testid="audio-level-mic"
       >
-        {micEnabled ? (
-          <Mic className="h-3.5 w-3.5 text-status-success" />
-        ) : (
-          <MicOff className="h-3.5 w-3.5 text-ink-muted" />
-        )}
-        <span className="hidden text-[11px] font-medium text-ink-secondary xl:inline">
-          我
-        </span>
-        <MeterBar
-          level={micLevel}
-          colorClass={micEnabled ? 'bg-status-success' : 'bg-ink-muted'}
-          testId="audio-level-mic"
-          label="我音量"
-          muted={!micEnabled}
-          compact={compact}
-        />
-        <span className="tabular-nums-strict w-7 text-right font-mono text-[10px] text-ink-muted">
-          {micEnabled ? `${micPct}%` : '关'}
-        </span>
+        {MIC_BASE_HEIGHTS.map((baseH, idx) => (
+          <span
+            key={`mic-${idx}`}
+            className={cn(
+              'w-[3px] shrink-0 rounded-[2px] transition-[height] duration-100',
+              micEnabled ? 'bg-brand' : 'bg-ink-muted',
+            )}
+            style={{ height: `${computeBarHeight(baseH, micLevel, !micEnabled)}px` }}
+          />
+        ))}
       </div>
     </div>
   );

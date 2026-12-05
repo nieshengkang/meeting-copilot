@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   CheckCircle2,
   Cpu,
-  Download,
   FlaskConical,
   Globe2,
   KeyRound,
@@ -15,16 +14,13 @@ import {
   Palette,
   Plus,
   RefreshCw,
-  Save,
   Server,
-  Settings,
   Shield,
   ShieldCheck,
   Sliders,
   Sparkles,
   Sun,
   Trash2,
-  Upload,
   Volume2,
   XCircle,
   Zap,
@@ -79,42 +75,49 @@ const SETTINGS_CATEGORIES: ReadonlyArray<{
   id: SettingsCategoryId;
   label: string;
   description: string;
+  shortDesc: string;
   icon: typeof Cpu;
 }> = [
   {
     id: 'providers',
     label: '模型与服务商',
     description: '一站式配置语音识别、实时解释与知识库向量化服务',
+    shortDesc: '语音识别、实时解释与向量化',
     icon: Cpu,
   },
   {
     id: 'network',
     label: '网络',
     description: '配置本机直连/系统代理/自定义代理与网络诊断',
+    shortDesc: '直连优先 / 系统代理 / 诊断',
     icon: Globe2,
   },
   {
     id: 'audio',
     label: '音频与采集',
     description: '选择会议扬声器回采设备与个人麦克风输入通道',
+    shortDesc: '双路扬声器回采与麦克风通道',
     icon: Volume2,
   },
   {
     id: 'explain',
     label: '解释与分段',
     description: '自定义人话解释详略档位与语义切分触发灵敏度',
+    shortDesc: '详略档位与 90 字切分阈值',
     icon: Sliders,
   },
   {
     id: 'appearance',
     label: '外观与快捷键',
     description: '切换浅色/暗黑办公主题、导航形态与常用快捷键',
+    shortDesc: '浅色/暗黑主题与 Alt+Shift+* 热键',
     icon: Palette,
   },
   {
     id: 'diagnostics',
     label: '系统诊断与安全',
     description: '查看本地引擎运行状态、加密保护详情与密钥管理',
+    shortDesc: '本地引擎状态与密钥加密管理',
     icon: ShieldCheck,
   },
 ];
@@ -596,18 +599,6 @@ export function SettingsPage() {
     try {
       await saveSettings(apiClient);
       toast.success('设置已保存');
-    } catch {
-      // Error surfaced in store
-    }
-  };
-
-  const handleReload = async () => {
-    if (!apiClient) return;
-    cancelPendingAutoSave();
-    lastAutoSavedSettingsRef.current = null;
-    try {
-      await loadSettings(apiClient, bridge, { force: true });
-      toast.success('已重新加载本机配置');
     } catch {
       // Error surfaced in store
     }
@@ -1164,10 +1155,6 @@ export function SettingsPage() {
     }
   };
 
-  const activeCategoryMeta =
-    SETTINGS_CATEGORIES.find((c) => c.id === activeCategory) ??
-    SETTINGS_CATEGORIES[0];
-
   const qwenProfile =
     settings.llm.profiles.find(
       (p) => p.id === settings.llm.primary_profile_id && p.provider === 'qwen',
@@ -1182,152 +1169,139 @@ export function SettingsPage() {
   return (
     <div
       data-testid="settings-page"
-      className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-canvas md:flex-row"
+      className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-surface"
     >
-      {/* Left 256px Edge-to-Edge Category Sidebar (matching Knowledge Base & History) */}
-      <aside
-        aria-label="设置分类导航"
-        data-testid="settings-sidebar"
-        className="flex w-full shrink-0 flex-col border-b border-hairline bg-surface md:h-full md:w-[256px] md:border-b-0 md:border-r"
-      >
-        <div className="hidden items-center gap-2 border-b border-hairline px-4 py-3 md:flex">
-          <Settings className="h-4 w-4 text-brand dark:text-brand-hover" />
-          <h2 className="text-sm font-semibold text-ink-primary">系统设置</h2>
+      {/* Screen E: 54px Flush SettingsTopHeader */}
+      <header className="flex h-[54px] shrink-0 flex-wrap items-center justify-between gap-3 border-b border-hairline bg-surface px-[24px]">
+        <div className="flex min-w-0 items-center gap-[12px]">
+          <h1 className="truncate text-[17px] font-bold leading-[24px] text-ink-primary">
+            系统设置
+          </h1>
+          <span className="hidden shrink-0 items-center gap-[5px] rounded-[6px] bg-success-soft px-[9px] py-[3px] text-[11.5px] font-medium leading-[16px] text-status-success lg:inline-flex">
+            <ShieldCheck className="h-[12px] w-[12px] shrink-0" />
+            <span>密钥仅由本机系统加密保护，绝不明文落盘</span>
+          </span>
+          {activeCategory === 'providers' && mockActive ? (
+            <MockModeBadge compact />
+          ) : null}
         </div>
 
-        <nav className="flex flex-row gap-1 overflow-x-auto p-2 md:flex-1 md:flex-col md:overflow-y-auto">
-          {SETTINGS_CATEGORIES.map((cat) => {
-            const Icon = cat.icon;
-            const active = activeCategory === cat.id;
-            return (
-              <button
-                key={cat.id}
-                type="button"
-                data-testid={`settings-nav-${cat.id}`}
-                aria-current={active ? 'page' : undefined}
-                onClick={() => setActiveCategory(cat.id)}
-                className={cn(
-                  'flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors',
-                  active
-                    ? 'bg-brand-soft text-brand ring-1 ring-brand/20 dark:text-brand-hover'
-                    : 'text-ink-secondary hover:bg-subtle hover:text-ink-primary',
-                )}
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span className="whitespace-nowrap">{cat.label}</span>
-              </button>
-            );
-          })}
-        </nav>
-      </aside>
+        <div className="flex shrink-0 flex-wrap items-center gap-[8px]">
+          <button
+            type="button"
+            data-testid="settings-import-btn"
+            title={
+              canTransferSettings
+                ? '从配置文件一键导入系统设置（自动保留本机音频设备）'
+                : '配置导入仅在桌面客户端中可用'
+            }
+            disabled={
+              !canTransferSettings ||
+              !canCallApi ||
+              !hasLoadedSettings ||
+              loading ||
+              saving ||
+              exportingSettings ||
+              pickingImportFile ||
+              importingSettings
+            }
+            onClick={() => void handleStartImportSettings()}
+            className="inline-flex items-center gap-1.5 rounded-[8px] border border-border-soft bg-surface px-[12px] py-[6px] text-[13px] font-medium leading-[18px] text-ink-primary transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {pickingImportFile ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+            <span>导入配置</span>
+          </button>
 
-      {/* Right Full-Width Workspace */}
-      <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas">
-        {/* Compact Surface Header Bar */}
-        <header className="shrink-0 border-b border-hairline bg-surface px-6 py-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-[18px] font-semibold leading-6 text-ink-primary">
-                  {activeCategoryMeta.label}
-                </h1>
-                {activeCategory === 'providers' && mockActive ? (
-                  <MockModeBadge compact />
-                ) : null}
-              </div>
-              <p className="mt-1 text-xs text-ink-secondary">
-                {activeCategoryMeta.description}
-              </p>
-            </div>
+          <button
+            type="button"
+            data-testid="settings-export-btn"
+            title={
+              canTransferSettings
+                ? '导出当前系统设置（支持 AES-256-GCM 口令加密携带 API 密钥）'
+                : '配置导出仅在桌面客户端中可用'
+            }
+            disabled={
+              !canTransferSettings ||
+              !canCallApi ||
+              !hasLoadedSettings ||
+              loading ||
+              saving ||
+              exportingSettings ||
+              pickingImportFile ||
+              importingSettings
+            }
+            onClick={() => {
+              setExportError(null);
+              setExportModalOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-[8px] border border-border-soft bg-surface px-[12px] py-[6px] text-[13px] font-medium leading-[18px] text-ink-primary transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <span>导出配置</span>
+          </button>
 
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
-              <Button
-                variant="secondary"
-                size="sm"
-                data-testid="settings-import-btn"
-                title={
-                  canTransferSettings
-                    ? '从配置文件一键导入系统设置（自动保留本机音频设备）'
-                    : '配置导入仅在桌面客户端中可用'
-                }
-                disabled={
-                  !canTransferSettings ||
-                  !canCallApi ||
-                  !hasLoadedSettings ||
-                  loading ||
-                  saving ||
-                  exportingSettings ||
-                  pickingImportFile ||
-                  importingSettings
-                }
-                onClick={() => void handleStartImportSettings()}
-              >
-                {pickingImportFile ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Upload className="h-3.5 w-3.5" />
-                )}
-                <span>导入</span>
-              </Button>
+          <button
+            type="button"
+            disabled={!canCallApi || saving}
+            onClick={() => void handleSaveNonSensitive()}
+            className="inline-flex items-center gap-1.5 rounded-[8px] bg-brand px-[16px] py-[7px] text-[13px] font-medium leading-[18px] text-white transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+            <span>{dirty ? '保存更改 *' : '保存更改'}</span>
+          </button>
+        </div>
+      </header>
 
-              <Button
-                variant="secondary"
-                size="sm"
-                data-testid="settings-export-btn"
-                title={
-                  canTransferSettings
-                    ? '导出当前系统设置（支持 AES-256-GCM 口令加密携带 API 密钥）'
-                    : '配置导出仅在桌面客户端中可用'
-                }
-                disabled={
-                  !canTransferSettings ||
-                  !canCallApi ||
-                  !hasLoadedSettings ||
-                  loading ||
-                  saving ||
-                  exportingSettings ||
-                  pickingImportFile ||
-                  importingSettings
-                }
-                onClick={() => {
-                  setExportError(null);
-                  setExportModalOpen(true);
-                }}
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>导出</span>
-              </Button>
+      {/* Screen E Split Body: 252px Left Categories + Right Config Canvas */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-canvas md:flex-row">
+        <aside
+          aria-label="设置分类导航"
+          data-testid="settings-sidebar"
+          className="flex w-full shrink-0 flex-col border-b border-hairline bg-surface px-[14px] pb-[20px] pt-[18px] md:h-full md:w-[252px] md:border-b-0 md:border-r"
+        >
+          <nav className="flex flex-row gap-[6px] overflow-x-auto md:flex-1 md:flex-col md:overflow-y-auto">
+            {SETTINGS_CATEGORIES.map((cat) => {
+              const active = activeCategory === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  data-testid={`settings-nav-${cat.id}`}
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => setActiveCategory(cat.id)}
+                  className={cn(
+                    'flex shrink-0 flex-col items-start gap-[3px] rounded-[8px] py-[11px] pl-[14px] pr-[12px] text-left transition-colors',
+                    active
+                      ? 'bg-brand-soft text-brand dark:text-brand-hover'
+                      : 'text-ink-primary hover:bg-subtle/70',
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'whitespace-nowrap text-[13.5px] leading-[19px]',
+                      active ? 'font-bold text-brand dark:text-brand-hover' : 'font-medium text-ink-primary',
+                    )}
+                  >
+                    {cat.label}
+                  </span>
+                  <span
+                    className={cn(
+                      'hidden truncate text-[11.5px] font-normal leading-[16px] md:block md:w-full',
+                      active ? 'text-brand/85 dark:text-brand-hover/85' : 'text-ink-muted',
+                    )}
+                  >
+                    {cat.shortDesc}
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
+        </aside>
 
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={!canCallApi || loading}
-                onClick={() => void handleReload()}
-              >
-                <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
-                <span>刷新</span>
-              </Button>
-
-              <Button
-                variant="primary"
-                size="sm"
-                disabled={!canCallApi || saving}
-                onClick={() => void handleSaveNonSensitive()}
-              >
-                {saving ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Save className="h-3.5 w-3.5" />
-                )}
-                <span>{dirty ? '保存设置 *' : '保存设置'}</span>
-              </Button>
-            </div>
-          </div>
-        </header>
-
-        {/* Scrollable Full-Width Settings Content */}
-        <div className="flex-1 overflow-y-auto px-6 py-5">
-          <div data-testid="settings-content-container" className="w-full space-y-5 pb-8">
+        {/* Right Full-Width Workspace */}
+        <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas">
+          {/* Scrollable Full-Width Settings Content */}
+          <div className="flex-1 overflow-y-auto px-[32px] py-[24px]">
+            <div data-testid="settings-content-container" className="w-full space-y-[18px] pb-8">
 
         {!bridgeAvailable &&
         (activeCategory === 'providers' || activeCategory === 'network') ? (
@@ -1862,12 +1836,12 @@ export function SettingsPage() {
                     </div>
                   </div>
 
-                  <div className="mt-4 flex items-center justify-between gap-3 rounded-lg bg-subtle/50 px-3 py-2.5">
+                  <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-callout-border bg-callout px-4 py-3">
                     <div>
-                      <div className="text-xs font-medium text-ink-primary">
+                      <div className="text-xs font-semibold text-ink-primary">
                         启用业务术语与关联知识库热词增强
                       </div>
-                      <p className="text-[11px] text-ink-muted">
+                      <p className="mt-0.5 text-[11px] leading-relaxed text-ink-secondary">
                         开会自动聚合「启用术语表 + 会议标题 + 关联知识库文档/章节标题」（上限 100 词，绝不外发文档正文），提升中英混说与专有名词识别率
                       </p>
                     </div>
@@ -1881,7 +1855,7 @@ export function SettingsPage() {
                   </div>
 
                   {/* Encrypted ASR Credentials */}
-                  <div className="mt-4 rounded-xl border border-hairline bg-subtle/45 p-4">
+                  <div className="mt-4 rounded-xl border border-hairline bg-canvas/75 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-xs font-medium text-ink-primary">
                         <KeyRound className="h-3.5 w-3.5 text-ink-muted" />
@@ -3125,9 +3099,10 @@ export function SettingsPage() {
             </section>
           </div>
         ) : null}
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      </div>
 
       <ExportSettingsModal
         open={exportModalOpen}

@@ -1,17 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  BookMarked,
-  FileText,
-  Plus,
   RefreshCw,
-  Search,
   ServerOff,
   UploadCloud,
   X,
   XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import iconPlus from '../assets/figma/icon-plus.svg';
 import { DocumentManagerTab } from '../components/kb/DocumentManagerTab';
 import { DocumentPreviewDrawer } from '../components/kb/DocumentPreviewDrawer';
 import { GlossaryTab } from '../components/kb/GlossaryTab';
@@ -20,11 +17,7 @@ import { SearchTestTab } from '../components/kb/SearchTestTab';
 import { UploadConflictModal } from '../components/kb/UploadConflictModal';
 import { MockModeBadge } from '../components/MockModeBadge';
 import {
-  Badge,
   Button,
-  Tabs,
-  TabsList,
-  TabsTrigger,
   TooltipProvider,
   cn,
 } from '../components/ui';
@@ -246,204 +239,186 @@ export function KnowledgeBasePage() {
     <TooltipProvider delayDuration={200}>
       <div
         data-testid="kb-page"
-        className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-canvas lg:flex-row"
+        className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-surface"
       >
-        {/* Left 256px Edge-to-Edge Knowledge Base Sidebar */}
-        <KnowledgeBaseSidebarPanel
-          kbs={kbs}
-          selectedKbId={selectedKbId}
-          activeEmbedding={activeEmbedding}
-          disabled={!apiClient}
-          loading={loadingKbs}
-          onRefresh={handleRefreshAll}
-          onSelectKb={selectKnowledgeBase}
-          onCreateKb={async (name, description) => {
-            if (!apiClient) return;
-            await createKnowledgeBase(apiClient, { name, description });
-          }}
-          onRenameKb={async (kbId, name, description) => {
-            if (!apiClient) return;
-            await updateKnowledgeBase(apiClient, kbId, { name, description });
-          }}
-          onToggleKbEnabled={async (kbId, enabled) => {
-            if (!apiClient) return;
-            await updateKnowledgeBase(apiClient, kbId, { enabled });
-          }}
-          onDeleteKb={async (kbId) => {
-            if (!apiClient) return;
-            await deleteKnowledgeBase(apiClient, kbId);
-          }}
-        />
+        {/* Screen C: 54px Flush KbTopHeader */}
+        <header className="flex h-[54px] shrink-0 flex-wrap items-center justify-between gap-3 border-b border-hairline bg-surface px-[22px]">
+          <div className="flex min-w-0 items-center gap-[10px]">
+            <h1 className="truncate text-[17px] font-bold leading-[24px] text-ink-primary">
+              知识库管理
+            </h1>
+            <span className="hidden shrink-0 rounded-[6px] bg-subtle px-[9px] py-[3px] text-[11.5px] font-normal leading-[16px] text-ink-secondary xl:inline-flex">
+              支持 7 种格式 · 单文件 ≤ 50 MB
+            </span>
+            {isMockEmbedding ? (
+              <MockModeBadge compact label="模拟模式（非真实云端 Embedding）" />
+            ) : null}
+          </div>
 
-        {/* Right Full-Height Main Workspace with Full-Area Drag & Drop */}
-        <section
-          data-testid="kb-workspace-dropzone"
-          onDragEnter={handleWorkspaceDragEnter}
-          onDragOver={handleWorkspaceDragOver}
-          onDragLeave={handleWorkspaceDragLeave}
-          onDrop={handleWorkspaceDrop}
-          className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas"
-        >
-          {/* Shared Hidden File Input */}
-          <input
-            ref={fileInputRef}
-            data-testid="kb-file-input"
-            type="file"
-            multiple
-            accept={KB_ALLOWED_FILE_ACCEPT}
-            disabled={!apiClient || !selectedKbId}
-            onChange={(e) => {
-              const files = Array.from(e.target.files ?? []);
-              if (files.length > 0) {
-                void handleUploadFiles(files);
-              }
-              e.target.value = '';
+          {/* Screen C Segmented KbTabs */}
+          <div
+            className="inline-flex shrink-0 items-center gap-[3px] rounded-[8px] bg-subtle p-[3px]"
+            role="tablist"
+            aria-label="知识库工作区页签"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'documents'}
+              data-testid="kb-tab-documents"
+              onClick={() => setActiveTab('documents')}
+              className={cn(
+                'rounded-[6px] px-[14px] py-[5px] text-[13px] leading-[18px] transition-all',
+                activeTab === 'documents'
+                  ? 'bg-surface font-medium text-ink-primary shadow-card'
+                  : 'font-normal text-ink-secondary hover:text-ink-primary',
+              )}
+            >
+              文档管理
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'glossary'}
+              data-testid="kb-tab-glossary"
+              onClick={() => setActiveTab('glossary')}
+              className={cn(
+                'rounded-[6px] px-[14px] py-[5px] text-[13px] leading-[18px] transition-all',
+                activeTab === 'glossary'
+                  ? 'bg-surface font-medium text-ink-primary shadow-card'
+                  : 'font-normal text-ink-secondary hover:text-ink-primary',
+              )}
+            >
+              业务术语热词
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'search'}
+              data-testid="kb-tab-search"
+              onClick={() => setActiveTab('search')}
+              className={cn(
+                'rounded-[6px] px-[14px] py-[5px] text-[13px] leading-[18px] transition-all',
+                activeTab === 'search'
+                  ? 'bg-surface font-medium text-ink-primary shadow-card'
+                  : 'font-normal text-ink-secondary hover:text-ink-primary',
+              )}
+            >
+              检索测试
+            </button>
+          </div>
+
+          {/* Screen C Right Actions: 重建索引 + Primary + 上传文档 */}
+          <div className="flex shrink-0 items-center gap-[10px]">
+            {selectedKb ? (
+              <button
+                type="button"
+                disabled={!apiClient || Boolean(reindexingKbIds[selectedKb.id])}
+                onClick={() =>
+                  apiClient
+                    ? void reindexKnowledgeBase(apiClient, selectedKb.id)
+                    : undefined
+                }
+                className="inline-flex items-center gap-1.5 rounded-[8px] border border-border-soft bg-surface px-[12px] py-[6px] text-[13px] font-medium leading-[18px] text-ink-primary transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {reindexingKbIds[selectedKb.id] ? (
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                ) : null}
+                <span>
+                  {reindexingKbIds[selectedKb.id] ? '重建中…' : '重建索引'}
+                </span>
+              </button>
+            ) : null}
+
+            <button
+              type="button"
+              data-testid="kb-upload-btn"
+              disabled={!apiClient || !selectedKbId}
+              onClick={handleRequestFileSelect}
+              className="inline-flex items-center gap-[6px] rounded-[8px] bg-brand px-[14px] py-[7px] text-[13px] font-medium leading-[18px] text-white transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <img src={iconPlus} alt="" width={14} height={14} />
+              <span>上传文档</span>
+            </button>
+          </div>
+        </header>
+
+        {/* Below Header: Left 236px KB List + Main Canvas */}
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-canvas lg:flex-row">
+          <KnowledgeBaseSidebarPanel
+            kbs={kbs}
+            selectedKbId={selectedKbId}
+            activeEmbedding={activeEmbedding}
+            disabled={!apiClient}
+            loading={loadingKbs}
+            onRefresh={handleRefreshAll}
+            onSelectKb={selectKnowledgeBase}
+            onCreateKb={async (name, description) => {
+              if (!apiClient) return;
+              await createKnowledgeBase(apiClient, { name, description });
             }}
-            className="hidden"
+            onRenameKb={async (kbId, name, description) => {
+              if (!apiClient) return;
+              await updateKnowledgeBase(apiClient, kbId, { name, description });
+            }}
+            onToggleKbEnabled={async (kbId, enabled) => {
+              if (!apiClient) return;
+              await updateKnowledgeBase(apiClient, kbId, { enabled });
+            }}
+            onDeleteKb={async (kbId) => {
+              if (!apiClient) return;
+              await deleteKnowledgeBase(apiClient, kbId);
+            }}
           />
 
-          {/* Full-Area Drag-Over Overlay */}
-          {draggingOver ? (
-            <div
-              data-testid="kb-drag-overlay"
-              className="pointer-events-none absolute inset-3 z-30 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-brand bg-brand-soft/90 text-center backdrop-blur-[2px] animate-mc-fade-in"
-            >
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-surface text-brand shadow-popover dark:text-brand-hover">
-                <UploadCloud className="h-6 w-6" />
-              </div>
-              <p className="mt-3 text-base font-semibold text-brand dark:text-brand-hover">
-                释放即可上传文档至「{selectedKb?.name || '当前知识库'}」
-              </p>
-              <p className="mt-1 text-xs text-ink-secondary">
-                支持 {KB_ALLOWED_FILE_DISPLAY} 文档，单文件上限 50 MB
-              </p>
-            </div>
-          ) : null}
+          {/* Right Full-Height Main Workspace with Full-Area Drag & Drop */}
+          <section
+            data-testid="kb-workspace-dropzone"
+            onDragEnter={handleWorkspaceDragEnter}
+            onDragOver={handleWorkspaceDragOver}
+            onDragLeave={handleWorkspaceDragLeave}
+            onDrop={handleWorkspaceDrop}
+            className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas"
+          >
+            {/* Shared Hidden File Input */}
+            <input
+              ref={fileInputRef}
+              data-testid="kb-file-input"
+              type="file"
+              multiple
+              accept={KB_ALLOWED_FILE_ACCEPT}
+              disabled={!apiClient || !selectedKbId}
+              onChange={(e) => {
+                const files = Array.from(e.target.files ?? []);
+                if (files.length > 0) {
+                  void handleUploadFiles(files);
+                }
+                e.target.value = '';
+              }}
+              className="hidden"
+            />
 
-          {/* Compact Soft Workspace Header + Segmented Radix Tabs + Primary CTA */}
-          <header className="shrink-0 border-b border-hairline bg-surface px-6 pt-4">
-            <div className="flex flex-wrap items-start justify-between gap-3 pb-3">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="truncate text-[18px] font-semibold leading-6 text-ink-primary">
-                    {selectedKb ? selectedKb.name : '知识库工作区'}
-                  </h1>
-                  {selectedKb ? (
-                    <Badge
-                      variant={selectedKb.enabled ? 'success' : 'default'}
-                      size="sm"
-                      shape="pill"
-                    >
-                      {selectedKb.enabled ? '已启用' : '已停用'}
-                    </Badge>
-                  ) : null}
-                  {isMockEmbedding ? (
-                    <MockModeBadge compact label="模拟模式（非真实云端 Embedding）" />
-                  ) : null}
+            {/* Full-Area Drag-Over Overlay */}
+            {draggingOver ? (
+              <div
+                data-testid="kb-drag-overlay"
+                className="pointer-events-none absolute inset-3 z-30 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-brand bg-brand-soft/90 text-center backdrop-blur-[2px] animate-mc-fade-in"
+              >
+                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-surface text-brand shadow-popover dark:text-brand-hover">
+                  <UploadCloud className="h-6 w-6" />
                 </div>
-                {selectedKb ? (
-                  <p className="mt-1 truncate text-xs text-ink-secondary">
-                    {selectedKb.description || '按项目沉淀需求文档与术语词典，助力实时会议检索与问答'}
-                    <span className="mx-1.5 text-ink-muted">·</span>
-                    <span className="tabular-nums-strict">
-                      {selectedKb.doc_count} 篇文档 · {selectedKb.chunk_count} 个分块
-                    </span>
-                  </p>
-                ) : (
-                  <p className="mt-1 text-xs text-ink-secondary">
-                    请选择或新建项目知识库以管理需求文档与业务术语。
-                  </p>
-                )}
+                <p className="mt-3 text-base font-semibold text-brand dark:text-brand-hover">
+                  释放即可上传文档至「{selectedKb?.name || '当前知识库'}」
+                </p>
+                <p className="mt-1 text-xs text-ink-secondary">
+                  支持 {KB_ALLOWED_FILE_DISPLAY} 文档，单文件上限 50 MB
+                </p>
               </div>
+            ) : null}
 
-              {/* Action Group: subtle secondary + ONE primary brand-blue CTA */}
-              <div className="flex shrink-0 items-center gap-2">
-                {selectedKb ? (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={!apiClient || Boolean(reindexingKbIds[selectedKb.id])}
-                    onClick={() =>
-                      apiClient
-                        ? void reindexKnowledgeBase(apiClient, selectedKb.id)
-                        : undefined
-                    }
-                  >
-                    <RefreshCw
-                      className={cn(
-                        'h-3.5 w-3.5',
-                        reindexingKbIds[selectedKb.id] && 'animate-spin',
-                      )}
-                    />
-                    <span>
-                      {reindexingKbIds[selectedKb.id] ? '重建中…' : '重建索引'}
-                    </span>
-                  </Button>
-                ) : null}
-
-                <Button
-                  variant="primary"
-                  size="sm"
-                  data-testid="kb-upload-btn"
-                  disabled={!apiClient || !selectedKbId}
-                  onClick={handleRequestFileSelect}
-                >
-                  <Plus className="h-4 w-4" />
-                  <span>上传文档</span>
-                </Button>
-              </div>
-            </div>
-
-            {/* Segmented Radix Tabs */}
-            <Tabs
-              value={activeTab}
-              onValueChange={(val) => setActiveTab(val as KbWorkspaceTab)}
-            >
-              <TabsList variant="underline" className="w-full justify-start border-b-0">
-                <TabsTrigger
-                  value="documents"
-                  variant="underline"
-                  data-testid="kb-tab-documents"
-                  onClick={() => setActiveTab('documents')}
-                  className="gap-1.5"
-                >
-                  <FileText className="h-3.5 w-3.5" />
-                  <span>文档管理</span>
-                  {selectedKb ? (
-                    <span className="tabular-nums-strict rounded-full bg-subtle px-1.5 py-0.5 text-[11px] text-ink-muted">
-                      {selectedKb.doc_count}
-                    </span>
-                  ) : null}
-                </TabsTrigger>
-
-                <TabsTrigger
-                  value="glossary"
-                  variant="underline"
-                  data-testid="kb-tab-glossary"
-                  onClick={() => setActiveTab('glossary')}
-                  className="gap-1.5"
-                >
-                  <BookMarked className="h-3.5 w-3.5" />
-                  <span>术语词典</span>
-                </TabsTrigger>
-
-                <TabsTrigger
-                  value="search"
-                  variant="underline"
-                  data-testid="kb-tab-search"
-                  onClick={() => setActiveTab('search')}
-                  className="gap-1.5"
-                >
-                  <Search className="h-3.5 w-3.5" />
-                  <span>检索测试</span>
-                </TabsTrigger>
-              </TabsList>
-            </Tabs>
-          </header>
-
-          {/* Scrollable Main Content */}
-          <div className="flex-1 overflow-y-auto px-6 py-5">
-            <div data-testid="kb-content-container" className="w-full space-y-4">
+            {/* Scrollable Main Content */}
+            <div className="flex-1 overflow-y-auto px-[22px] py-[20px]">
+              <div data-testid="kb-content-container" className="w-full space-y-[14px]">
               {/* Backend unavailable banner */}
               {!apiClient ? (
                 <div className="flex items-center gap-2.5 rounded-xl border border-hairline bg-subtle px-4 py-3 text-xs text-ink-secondary">
@@ -583,7 +558,8 @@ export function KnowledgeBasePage() {
               )}
             </div>
           </div>
-        </section>
+          </section>
+        </div>
 
         {/* Upload Conflict Decision Dialog */}
         <UploadConflictModal

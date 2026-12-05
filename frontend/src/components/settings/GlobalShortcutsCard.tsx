@@ -168,7 +168,7 @@ export function GlobalShortcutsCard() {
   return (
     <section
       data-testid="global-shortcuts-card"
-      className="rounded-xl border border-hairline bg-surface p-5 shadow-soft"
+      className="rounded-2xl border border-hairline bg-surface p-5 shadow-card"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
@@ -192,14 +192,19 @@ export function GlobalShortcutsCard() {
         点击任意快捷键即可重新录入组合键（需包含 Alt / Ctrl / Shift 修饰键，按 Esc 取消）。系统自动检测占用冲突。
       </p>
 
-      <div className="mt-3 divide-y divide-hairline">
+      <div className="mt-3.5 space-y-1.5">
         {items.map((item) => {
           const isRecording = recordingId === item.id;
           return (
             <div
               key={item.id}
               data-testid={`global-shortcut-row-${item.id}`}
-              className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
+              className={cn(
+                'flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-xs transition-colors',
+                item.conflict
+                  ? 'border-status-danger/35 bg-status-danger/5'
+                  : 'border-transparent hover:border-hairline hover:bg-canvas/70',
+              )}
             >
               <div className="min-w-0">
                 <div className="font-medium text-ink-primary">{item.label}</div>
@@ -217,10 +222,12 @@ export function GlobalShortcutsCard() {
                   disabled={saving}
                   onClick={() => setRecordingId(isRecording ? null : item.id)}
                   className={cn(
-                    'rounded-md border px-2.5 py-1 font-mono text-[11px] font-semibold transition-colors',
+                    'rounded-lg border px-2.5 py-1 font-mono text-[11px] font-semibold shadow-soft transition-colors',
                     isRecording
                       ? 'border-brand bg-brand-soft text-brand ring-2 ring-brand/25 dark:text-brand-hover'
-                      : 'border-border-soft bg-subtle text-ink-primary hover:border-brand/40',
+                      : item.conflict
+                        ? 'border-status-danger/40 bg-surface text-status-danger hover:border-status-danger'
+                        : 'border-border-soft bg-surface text-ink-primary hover:border-brand/40',
                   )}
                 >
                   {isRecording ? '请按下组合键…' : item.accelerator}

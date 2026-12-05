@@ -180,7 +180,7 @@ describe('SettingsPage (M3 audio device dropdowns & Tencent ASR AppID)', () => {
     fireEvent.change(appIdInput, { target: { value: '1259876543' } });
     expect(useSettingsStore.getState().settings.asr.app_id).toBe('1259876543');
 
-    fireEvent.click(screen.getByRole('button', { name: /保存设置/ }));
+    fireEvent.click(screen.getByRole('button', { name: /保存更改/ }));
 
     await waitFor(() => {
       expect(capturedPutBody).not.toBeNull();
