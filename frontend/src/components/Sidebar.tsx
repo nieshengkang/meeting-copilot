@@ -71,8 +71,8 @@ export function Sidebar({
           'group flex h-9 w-full items-center rounded-lg text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35',
           isCollapsed ? 'justify-center px-0' : 'gap-2.5 px-3',
           active
-            ? 'bg-brand-soft font-medium text-brand dark:text-brand-hover'
-            : 'text-ink-secondary hover:bg-subtle hover:text-ink-primary',
+            ? 'bg-brand-soft font-semibold text-brand dark:text-brand-hover'
+            : 'text-ink-secondary hover:bg-subtle/80 hover:text-ink-primary',
         )}
       >
         <Icon
@@ -107,7 +107,7 @@ export function Sidebar({
         data-testid="app-sidebar"
         data-collapsed={isCollapsed ? 'true' : 'false'}
         className={cn(
-          'flex shrink-0 flex-col border-r border-hairline bg-surface transition-[width] duration-200 ease-out select-none',
+          'flex shrink-0 flex-col border-r border-hairline bg-canvas/90 transition-[width] duration-200 ease-out select-none dark:bg-canvas',
           isCollapsed ? 'w-[64px]' : 'w-[208px]',
         )}
       >

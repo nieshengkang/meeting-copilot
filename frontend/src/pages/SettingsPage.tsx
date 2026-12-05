@@ -1862,12 +1862,12 @@ export function SettingsPage() {
                     </div>
                   </div>
 
-                  <div className="mt-4 flex items-center justify-between gap-3 rounded-lg bg-subtle/50 px-3 py-2.5">
+                  <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-callout-border bg-callout px-4 py-3">
                     <div>
-                      <div className="text-xs font-medium text-ink-primary">
+                      <div className="text-xs font-semibold text-ink-primary">
                         启用业务术语与关联知识库热词增强
                       </div>
-                      <p className="text-[11px] text-ink-muted">
+                      <p className="mt-0.5 text-[11px] leading-relaxed text-ink-secondary">
                         开会自动聚合「启用术语表 + 会议标题 + 关联知识库文档/章节标题」（上限 100 词，绝不外发文档正文），提升中英混说与专有名词识别率
                       </p>
                     </div>
@@ -1881,7 +1881,7 @@ export function SettingsPage() {
                   </div>
 
                   {/* Encrypted ASR Credentials */}
-                  <div className="mt-4 rounded-xl border border-hairline bg-subtle/45 p-4">
+                  <div className="mt-4 rounded-xl border border-hairline bg-canvas/75 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-xs font-medium text-ink-primary">
                         <KeyRound className="h-3.5 w-3.5 text-ink-muted" />

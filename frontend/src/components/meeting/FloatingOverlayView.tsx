@@ -2,16 +2,21 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import {
   AlertTriangle,
   ArrowDown,
+  BookOpen,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
+  GitBranch,
   GitMerge,
+  HelpCircle,
   Layers,
   List,
   Loader2,
   Maximize2,
+  MessageCircle,
   MessageSquare,
   Minus,
+  Paperclip,
   Pause,
   Pin,
   Play,
@@ -336,21 +341,16 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
   const isConnected = wsState === 'connected';
   const showMock = isMock || sourceMode === 'mock';
 
-  // Collapsed 260×44 compact capsule view
+  // Collapsed 260×44 compact frosted capsule view
   if (collapsed) {
     const latestSeg = segments[segments.length - 1];
     return (
       <div
         data-testid="floating-collapsed-capsule"
         style={DRAG_REGION_STYLE}
-        className="flex h-full min-h-[40px] w-full items-center justify-between gap-2 rounded-xl border border-hairline bg-surface/95 px-3 text-xs text-ink-primary shadow-popover"
+        className="mc-glass-hud flex h-full min-h-[42px] w-full items-center justify-between gap-2 rounded-full border border-border-soft px-3.5 text-xs text-ink-primary shadow-hud"
       >
-        <div className="flex min-w-0 items-center gap-1.5">
-          {contentProtection ? (
-            <Shield className="h-3.5 w-3.5 shrink-0 text-status-success" />
-          ) : (
-            <ShieldOff className="h-3.5 w-3.5 shrink-0 text-status-warning" />
-          )}
+        <div className="flex min-w-0 items-center gap-2">
           <span
             className={cn(
               'h-2 w-2 shrink-0 rounded-full',
@@ -364,8 +364,31 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
           <span className="tabular-nums-strict font-mono text-[11px] font-semibold">
             {formatDurationMs(elapsedMs)}
           </span>
+          {meetingState === 'listening' ? (
+            <span className="inline-flex h-3.5 items-center gap-[2px]" aria-hidden="true">
+              <span className="h-1.5 w-[2px] rounded-full bg-brand/70" />
+              <span className="h-3 w-[2px] rounded-full bg-brand" />
+              <span className="h-2 w-[2px] rounded-full bg-brand/80" />
+            </span>
+          ) : null}
+          <span className="h-3.5 w-px bg-hairline" aria-hidden="true" />
+          <span
+            className={cn(
+              'inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium',
+              contentProtection
+                ? 'bg-status-success/10 text-status-success'
+                : 'bg-status-warning/10 text-status-warning',
+            )}
+          >
+            {contentProtection ? (
+              <Shield className="h-3 w-3 shrink-0" />
+            ) : (
+              <ShieldOff className="h-3 w-3 shrink-0" />
+            )}
+            <span className="truncate">{contentProtection ? '隐身中' : '未隐身'}</span>
+          </span>
           {latestSeg ? (
-            <span className="truncate text-[11px] text-ink-secondary">
+            <span className="truncate text-[11px] text-ink-muted">
               #{latestSeg.seq_num}
             </span>
           ) : null}
@@ -375,7 +398,7 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
           data-testid="floating-expand-btn"
           style={NO_DRAG_REGION_STYLE}
           onClick={() => handleToggleCollapsed(false)}
-          className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md bg-brand px-2 text-[11px] font-medium text-white hover:bg-brand-hover"
+          className="inline-flex h-6 shrink-0 items-center gap-1 rounded-full bg-brand px-2.5 text-[11px] font-medium text-white transition-colors hover:bg-brand-hover"
         >
           <Maximize2 className="h-3 w-3" />
           <span>展开</span>
@@ -387,7 +410,7 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
   return (
     <div
       data-testid="floating-overlay-view"
-      className="@container relative flex h-full min-h-[320px] w-full flex-col overflow-hidden border border-hairline bg-canvas/95 text-ink-primary"
+      className="@container mc-glass-hud relative flex h-full min-h-[320px] w-full flex-col overflow-hidden rounded-2xl border border-border-soft text-ink-primary shadow-hud"
       onMouseEnter={() => setControlsActive(true)}
       onMouseLeave={() => setControlsActive(false)}
     >
@@ -878,32 +901,37 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
                     </div>
                   </div>
 
-                  <div className="space-y-2 text-ink-primary">
-                    <div className="rounded-lg bg-subtle/50 p-2">
-                      <div className="font-semibold text-brand dark:text-brand-hover">
-                        🗣 他在说什么
+                  <div className="space-y-2.5 text-ink-primary">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-1.5 font-semibold text-brand dark:text-brand-hover">
+                        <MessageCircle className="h-3.5 w-3.5 shrink-0" />
+                        <span>他在说什么</span>
                       </div>
-                      <div className="mt-0.5 leading-relaxed text-ink-primary">
+                      <div className="text-[13px] leading-relaxed text-ink-primary">
                         {exp?.sections.talk || (isStreaming ? '正在生成…' : '暂无')}
                       </div>
                     </div>
 
                     {verbosity !== 'concise' ? (
                       <>
-                        <div className="rounded-lg bg-subtle/50 p-2">
-                          <div className="font-semibold text-ink-primary">🧩 业务逻辑</div>
-                          <div className="mt-0.5 leading-relaxed text-ink-secondary">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-1.5 font-semibold text-ink-primary">
+                            <GitBranch className="h-3.5 w-3.5 shrink-0 text-ink-secondary" />
+                            <span>业务逻辑</span>
+                          </div>
+                          <div className="text-[12.5px] leading-relaxed text-ink-secondary">
                             <MarkdownChunkRenderer
                               content={exp?.sections.logic || '（暂无）'}
-                              className="text-xs"
+                              className="text-[12.5px]"
                             />
                           </div>
                         </div>
-                        <div className="rounded-lg bg-brand-soft/45 p-2">
-                          <div className="font-semibold text-brand dark:text-brand-hover">
-                            📚 和以往需求的关系
+                        <div className="rounded-lg border-l-[3px] border-brand bg-callout px-3 py-2.5">
+                          <div className="flex items-center gap-1.5 font-semibold text-brand dark:text-brand-hover">
+                            <BookOpen className="h-3.5 w-3.5 shrink-0" />
+                            <span>和以往需求的关系</span>
                           </div>
-                          <div className="mt-0.5 leading-relaxed text-ink-primary">
+                          <div className="mt-1 text-[12.5px] leading-relaxed text-ink-primary">
                             {exp?.sections.relation || '知识库中未找到相关内容'}
                           </div>
 
@@ -923,15 +951,16 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
                                         setExpandedCitationKey(expanded ? null : key)
                                       }
                                       className={cn(
-                                        'inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-left text-[10px] font-medium transition-colors',
+                                        'inline-flex max-w-full items-center gap-1 rounded-md border px-2 py-0.5 text-left text-[11px] font-medium transition-colors',
                                         expanded
                                           ? 'border-brand bg-brand text-white'
-                                          : 'border-brand/25 bg-surface text-brand hover:bg-brand-soft dark:text-brand-hover',
+                                          : 'border-callout-border bg-brand-soft/80 text-brand hover:bg-brand-soft dark:text-brand-hover',
                                       )}
                                       title={`${cit.doc_name} › ${cit.heading_path}`}
                                     >
+                                      <Paperclip className="h-2.5 w-2.5 shrink-0" />
                                       <span className="truncate">
-                                        📎 {cit.doc_name} › {cit.heading_path}
+                                        {cit.doc_name} › {cit.heading_path}
                                       </span>
                                     </button>
                                   );
@@ -947,12 +976,12 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
                                   <div
                                     key={`inline-${key}`}
                                     data-testid={`floating-citation-inline-${cit.chunk_id}`}
-                                    className="rounded-lg border border-brand/25 bg-surface p-2 text-[11px] leading-relaxed text-ink-secondary shadow-soft"
+                                    className="rounded-lg border border-callout-border bg-surface p-2.5 text-[11.5px] leading-relaxed text-ink-secondary shadow-soft"
                                   >
                                     <div className="line-clamp-4 text-ink-primary">
                                       {cit.snippet || '（命中分块暂无预览文本）'}
                                     </div>
-                                    <div className="mt-1.5 flex items-center justify-between border-t border-hairline pt-1 text-[10px]">
+                                    <div className="mt-1.5 flex items-center justify-between border-t border-hairline pt-1.5 text-[10.5px]">
                                       <span className="truncate text-ink-muted">
                                         {cit.doc_name} {cit.version ? `· ${cit.version}` : ''}
                                       </span>
@@ -975,14 +1004,15 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
                       </>
                     ) : null}
 
-                    <div className="rounded-lg border-l-2 border-status-warning/60 bg-status-warning/5 p-2">
-                      <div className="font-semibold text-amber-800 dark:text-amber-300">
-                        ❓ 你可以问
+                    <div className="space-y-1 border-t border-hairline/70 pt-2">
+                      <div className="flex items-center gap-1.5 font-semibold text-ink-primary">
+                        <HelpCircle className="h-3.5 w-3.5 shrink-0 text-status-warning" />
+                        <span>你可以问</span>
                       </div>
-                      <div className="mt-0.5 leading-relaxed text-ink-primary">
+                      <div className="text-[12.5px] leading-relaxed text-ink-secondary">
                         <MarkdownChunkRenderer
                           content={exp?.sections.questions || '（暂无）'}
-                          className="text-xs text-ink-primary"
+                          className="text-[12.5px] text-ink-secondary"
                         />
                       </div>
                     </div>
@@ -994,13 +1024,16 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
         </div>
       </div>
 
-      {/* Slide-up Inline Quick-Ask Drawer (M8-FE-004) */}
+      {/* Slide-up Inline Quick-Ask Drawer (M8-FE-004 + Wave 13 Sheet Grab Handle) */}
       {askDrawerOpen ? (
         <div
           data-testid="floating-ask-drawer"
-          className="flex max-h-[58%] min-h-[160px] shrink-0 flex-col border-t-2 border-brand/35 bg-surface shadow-modal"
+          className="flex max-h-[58%] min-h-[160px] shrink-0 flex-col rounded-t-2xl border-t border-callout-border bg-surface shadow-modal"
         >
-          <div className="flex shrink-0 items-center justify-between border-b border-hairline px-3 py-1.5 text-[11px]">
+          <div className="flex justify-center pt-2 pb-0.5" aria-hidden="true">
+            <span className="h-1 w-10 rounded-full bg-border-soft" />
+          </div>
+          <div className="flex shrink-0 items-center justify-between border-b border-hairline px-3.5 py-1.5 text-[11px]">
             <span className="inline-flex items-center gap-1 font-semibold text-brand dark:text-brand-hover">
               <MessageSquare className="h-3 w-3" />
               <span>快速追问 ({qas.length})</span>

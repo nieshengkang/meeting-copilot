@@ -2,15 +2,15 @@
 
 > 唯一当前状态入口。严禁靠聊天历史推测项目进度；本文件保持“一页纸”精简，历史版本归档至 `planning/history/`。
 
-- **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.6.0 生产稳定版）`
+- **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.6.0 生产稳定版 · Wave 13 前端视觉焕新待审批合并）`
 - **MODE**: `FULL`
-- **STATE_VERSION**: `38.0`
-- **UPDATED_AT**: `2026-12-04`
-- **CURRENT_PHASE**: `W4_RELEASED_V1_6_0`
-- **CURRENT_STATUS**: `V1_6_0_RELEASED_ON_MAIN_AND_DEVELOP_READY_FOR_NEXT_WAVE`
-- **VERIFIED_BASELINE**: `v1.6.0（Wave 12 PR #82 + 火山新版 X-Api-Key 热修 PR #83）已由 chore/v1.6.0-release 同步发布 main 与 develop；5 Arch 0 violations · 10 tool tests · 269 BE · 26 E2E 0 skip · 183 FE · PyInstaller 冻结 10/10 真冒烟 · Windows NSIS 258.35 MB 安装包已构建并发布 GitHub Release`
-- **NEXT_PHASE**: `等待人工 CTO 提出下一波产品需求规划（Wave 13）或反馈 v1.6.0 生产使用问题`
-- **CURRENT_AUTHORIZATION**: `2026-12-04 人工 CTO 批准构建 v1.6.0 Windows 安装包并创建发版 PR 同步至 main 发布`
+- **STATE_VERSION**: `40.0`
+- **UPDATED_AT**: `2026-12-05`
+- **CURRENT_PHASE**: `W3_WAVE_13_READY_FOR_MERGE_APPROVAL`
+- **CURRENT_STATUS**: `WAVE_13_SELF_VERIFIED_AWAITING_CTO_MERGE_APPROVAL`
+- **VERIFIED_BASELINE**: `v1.6.0 生产基线稳定；feat/wave-13-ui-visual-refresh 已完成全量门禁自测（5 Arch 0 violations · 10 tool tests · typecheck 0 error · 42 files / 187 FE tests · Vite+Electron build · 295 BE+E2E 0 skip），零后端/零 Schema 变更`
+- **NEXT_PHASE**: `人工 CTO 桌面视觉抽查（start-desktop.bat）并审批是否将 feat/wave-13-ui-visual-refresh 合并入 develop`
+- **CURRENT_AUTHORIZATION**: `2026-12-05 人工 CTO 已批准 Wave 13 开发与自测；合并 develop 与发布 main 仍需单独审批`
 
 ---
 
@@ -26,7 +26,8 @@
 - **台账与工作区收口（2026-11-26 ~ 2026-11-27，docs-only）**：补齐 Wave 8 / Wave 9 / Wave 10 共 13 个 Issue 文档，`ISSUE_CATALOG` 由 28 行补齐至 36 行；一并归档两份历史 PRD 检索验收证据目录（`2026-11-23/prd-retrieval-acceptance/`、`2026-11-24/asset-permission-prd/`），`*.lnk` 加入 `.gitignore`，修正 Wave 7 索引状态并清理失效临时 worktree；无业务代码改动。详见 [LEDGER-CLOSEOUT-REPORT.md](planning/progress/2026-11-26/ledger-closeout/REPORT.md)。
 - **Wave 11 知识库多格式文档导入与超大表格分块升级（PR `#78` / `3d30a00`，已随 `v1.5.0` 发布 `main`）**：基于 [CCR-004](planning/ccr/CCR-004-multi-format-kb-upload-and-table-chunking.md) 与 [15 号增量裁决](docs/01-prd/15-Wave11-多格式文档导入与大表分块增量裁决-v1.0.md)，交付 `M11-BE-001` / `M11-BE-002` / `M11-FE-001` / `M11-QA-001`（`.docx/.md/.pdf/.xlsx/.xls/.csv/.txt` 7 种格式、超万行保护、`>1,200` 字表格整行切分+表头复写、前端类型徽标与人话引导、PyInstaller 冻结 `.pdf`/`.xlsx` 真冒烟）；证据归档于 [Wave 11 验收报告](planning/progress/2026-11-29/wave-11-multi-format-kb/ACCEPTANCE_REPORT.md)。
 - **Wave 12 大模型实时 ASR 引擎升级与动态热词闭环（PR `#82` / `7fa2cea` + 火山新版 `X-Api-Key` 热修 PR `#83` / `2a9fa71`，已随 `v1.6.0` 发布 `main`）**：基于 [CCR-005](planning/ccr/CCR-005-volcengine-seed-asr-and-dynamic-hotwords.md) 与 [16 号增量裁决](docs/01-prd/16-Wave12-大模型实时ASR替换与动态热词增量裁决-v1.0.md)，交付 `M12-BE-001` / `M12-BE-002` / `M12-FE-001` / `M12-QA-001`（火山引擎豆包 `Seed-ASR` WebSocket v3 二遍精修、新版 `X-Api-Key` 单密钥与旧版双字段双兼容、真实 401/403 报错透传与字级时间戳、三级动态热词自动聚合且严禁外发知识库正文、百炼 `qwen3-asr-flash-realtime` 与词表缓存透传、腾讯内联热词与代理、前端推荐卡片与状态条、提交前 WS fail-closed 加固、跨进程 E2E 与 PyInstaller 冻结 10/10 真冒烟）；证据归档于 [Wave 12 验收报告](planning/progress/2026-12-03/wave-12-volcengine-asr-hotwords/ACCEPTANCE_REPORT.md)。
-- 总目录计数：**`DONE 44 / REVIEW 0 / READY 0 / IN_PROGRESS 0 / BLOCKED 0 / BACKLOG 0`**。
+- **Wave 13 前端视觉焕新（`feat/wave-13-ui-visual-refresh` 自测全绿，待 CTO 审批合并 `develop`）**：对齐 Figma A~K 视觉母本与 `OD-015~017`（纯前端零后端/零 CCR、不恢复 360° 圆盘），完成 `M13-FE-001 ~ 003` 与 `M13-QA-001`（浅/暗 Callout 语义令牌与微动效、底栏火山豆包与动态热词中文映射修复、`26/46/28` 非对称主工作台、去套娃/去 Emoji `14px/24px` 人话解释卡、磨砂三态悬浮窗 HUD、历史纪要阅读纸张感、知识库表格切块提示与设置/用量页视觉统一）；全量门禁通过（`5/5` 架构 `0` 违规、`10/10` tools、`typecheck`、`42 files / 187 FE`、`build`、`295 BE+E2E 0 skip`），证据归档于 [Wave 13 验收报告](planning/progress/2026-12-05/wave-13-ui-visual-refresh/ACCEPTANCE_REPORT.md)。
+- 总目录计数：**`DONE 44 / REVIEW 4 / READY 0 / IN_PROGRESS 0 / BLOCKED 0 / BACKLOG 0`**。
 
 ## 2. 已验证里程碑与证据索引
 

@@ -427,7 +427,7 @@ export function TranscriptPanel({
             compact
             icon={<Radio className="h-5 w-5" />}
             title="暂无实时转写内容"
-            description="点击右下角快捷操作圆盘中的「开始监听」或「模拟会议」导入 .wav / .json 即可查看双声道实时转写；点击说话人名称可快捷改名。"
+            description="点击顶部控制条的「开始实时记录」或从下拉菜单「导入录音」即可查看双声道实时转写；点击说话人名称可快捷改名或改归属。"
             className="my-auto min-h-[220px]"
           />
         ) : null}
@@ -594,8 +594,9 @@ export function TranscriptPanel({
                   识别中…
                 </Badge>
               </div>
-              <p className="mt-1 whitespace-pre-wrap text-sm italic text-ink-muted">
+              <p className="mt-1 whitespace-pre-wrap text-[13.5px] leading-[22px] text-ink-muted">
                 {partial.text}
+                <span className="mc-streaming-cursor" aria-hidden="true" />
               </p>
             </article>
           );

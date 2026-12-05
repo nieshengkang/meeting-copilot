@@ -42,7 +42,22 @@ function formatAsrLabel(provider: string, engine: string, isProd = false): strin
   if (provider === 'mock') {
     return isProd ? '未配置' : '演示识别';
   }
+  if (provider === 'volcengine') {
+    if (engine === 'seedasr_twopass') {
+      return '豆包实时精修';
+    }
+    if (engine === 'seedasr_streaming') {
+      return '豆包纯流式';
+    }
+    if (engine === 'bigmodel_twopass') {
+      return '豆包 1.0 精修';
+    }
+    return engine ? `火山豆包 (${engine})` : '火山豆包 ASR';
+  }
   if (provider === 'dashscope' || provider === 'aliyun') {
+    if (engine === 'qwen3-asr-flash-realtime') {
+      return '千问实时 ASR';
+    }
     return engine ? `阿里云 ${engine}` : '阿里云百炼 ASR';
   }
   if (provider === 'tencent') {
@@ -160,7 +175,7 @@ export function BottomStatusBar({ onSelectTab }: BottomStatusBarProps) {
   return (
     <footer
       data-testid="bottom-status-bar"
-      className="flex h-6 shrink-0 items-center justify-between gap-4 border-t border-hairline bg-surface px-3.5 text-[11px] text-ink-secondary select-none"
+      className="flex h-[26px] shrink-0 items-center justify-between gap-4 border-t border-hairline bg-canvas/90 px-4 text-[11px] text-ink-secondary select-none"
     >
       {/* Left: Engine status dot & diagnostic Popover */}
       <div className="flex min-w-0 items-center gap-2">
@@ -272,11 +287,17 @@ export function BottomStatusBar({ onSelectTab }: BottomStatusBarProps) {
       <div
         data-testid="bottom-model-summary"
         className="hidden min-w-0 truncate text-ink-muted md:block"
-        title={`语音识别：${asrDisplay} · 实时解释：${llmDisplay}`}
+        title={`语音识别：${asrDisplay} · 实时解释：${llmDisplay}${settings.asr.hotwords_enabled ? ' · 动态热词已开启' : ''}`}
       >
-        语音识别：<span className="text-ink-secondary">{asrDisplay}</span>
+        语音识别：<span className="font-medium text-ink-secondary">{asrDisplay}</span>
         <span className="mx-1.5 text-border-soft">·</span>
-        实时解释：<span className="text-ink-secondary">{llmDisplay}</span>
+        实时解释：<span className="font-medium text-ink-secondary">{llmDisplay}</span>
+        {settings.asr.hotwords_enabled ? (
+          <>
+            <span className="mx-1.5 text-border-soft">·</span>
+            <span className="text-brand dark:text-brand-hover">动态热词</span>
+          </>
+        ) : null}
       </div>
 
       {/* Right: Encryption indicator & honest demo-mode shortcut */}

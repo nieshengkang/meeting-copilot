@@ -1,15 +1,20 @@
 import { useCallback, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import {
   ArrowDown,
+  BookOpen,
   Check,
   ChevronDown,
   ChevronUp,
   Copy,
+  GitBranch,
   GitMerge,
+  HelpCircle,
   Loader2,
   Maximize2,
+  MessageCircle,
   MessageSquarePlus,
   Minimize2,
+  Paperclip,
   Pin,
   RefreshCw,
   ShieldAlert,
@@ -316,7 +321,7 @@ export function ExplainCardStream({
       ) : null}
 
       {/* Card Stream Body */}
-      <div className="relative flex min-h-0 flex-1 flex-col">
+      <div className="relative flex min-h-0 flex-1 flex-col bg-canvas/55 dark:bg-canvas/45">
         <div
           ref={(el) => {
             internalScrollRef.current = el;
@@ -327,8 +332,8 @@ export function ExplainCardStream({
           onScroll={onContainerScroll}
           data-testid="explain-card-list"
           className={cn(
-            'flex-1 space-y-3.5 overflow-y-auto p-4',
-            isFullscreen && 'p-5',
+            'flex-1 space-y-4 overflow-y-auto p-4',
+            isFullscreen && 'p-6',
           )}
         >
         {segments.length === 0 ? (
@@ -395,7 +400,7 @@ export function ExplainCardStream({
               data-follow-target={
                 activeStreamingSegment?.segment_id === segment.segment_id ? 'true' : 'false'
               }
-              className="rounded-xl border border-hairline bg-surface p-4 shadow-soft transition-shadow hover:shadow-popover/50"
+              className="mc-card-enter rounded-xl border border-hairline bg-surface p-5 shadow-card transition-shadow hover:shadow-popover/50"
             >
               {/* Card Header */}
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-2.5">
@@ -490,54 +495,59 @@ export function ExplainCardStream({
                 </div>
               </div>
 
-              {/* Four-Block Structured Explanation (No Card-in-Card Borders) */}
-              <div className="mt-3 space-y-2.5">
-                {/* Block 1: 🗣 他在说什么 */}
+              {/* Four-Block Structured Explanation (Granola Airy Editorial Layout · Zero Card-in-Card) */}
+              <div className="mt-4 space-y-4">
+                {/* Block 1: 他在说什么 */}
                 <div
                   ref={(el) => {
                     sectionRefs.current[`${segment.segment_id}:talk`] = el;
                   }}
                   data-testid={`segment-section-talk-${segment.segment_id}`}
-                  className="rounded-lg bg-subtle/55 px-3 py-2.5"
+                  className="space-y-1.5"
                 >
-                  <div className="mb-1 text-xs font-semibold text-ink-primary">
-                    🗣 他在说什么
+                  <div className="flex items-center gap-1.5 text-[13px] font-semibold text-ink-primary">
+                    <MessageCircle className="h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
+                    <span>他在说什么</span>
                   </div>
-                  <div className="text-xs leading-relaxed text-ink-primary">
+                  <div className="text-[14px] leading-6 text-ink-primary">
                     {exp?.sections.talk ? (
                       <MarkdownChunkRenderer
                         content={exp.sections.talk}
                         highlightTerms={activeTerms}
-                        className="text-xs text-ink-primary"
+                        className="text-[14px] leading-6 text-ink-primary"
                       />
                     ) : (
                       <span className="italic text-ink-muted">
                         {isStreaming ? '正在提炼人话复述…' : '暂无内容'}
                       </span>
                     )}
+                    {isStreaming && exp?.sections.talk ? (
+                      <span className="mc-streaming-cursor" aria-hidden="true" />
+                    ) : null}
                   </div>
                 </div>
 
                 {/* Block 2 & 3 hidden in concise mode */}
                 {verbosity !== 'concise' ? (
                   <>
-                    {/* Block 2: 🧩 业务逻辑 */}
+                    {/* Block 2: 业务逻辑 */}
                     <div
                       ref={(el) => {
                         sectionRefs.current[`${segment.segment_id}:logic`] = el;
                       }}
                       data-testid={`segment-section-logic-${segment.segment_id}`}
-                      className="rounded-lg bg-subtle/55 px-3 py-2.5"
+                      className="space-y-1.5"
                     >
-                      <div className="mb-1 text-xs font-semibold text-ink-primary">
-                        🧩 业务逻辑
+                      <div className="flex items-center gap-1.5 text-[13px] font-semibold text-ink-primary">
+                        <GitBranch className="h-3.5 w-3.5 shrink-0 text-ink-secondary" />
+                        <span>业务逻辑</span>
                       </div>
-                      <div className="text-xs leading-relaxed text-ink-secondary">
+                      <div className="text-[14px] leading-6 text-ink-secondary">
                         {exp?.sections.logic ? (
                           <MarkdownChunkRenderer
                             content={exp.sections.logic}
                             highlightTerms={activeTerms}
-                            className="text-xs"
+                            className="text-[14px] leading-6 text-ink-secondary"
                           />
                         ) : (
                           <span className="italic text-ink-muted">
@@ -547,55 +557,59 @@ export function ExplainCardStream({
                       </div>
                     </div>
 
-                    {/* Block 3: 📚 和以往需求的关系 */}
+                    {/* Block 3: 和以往需求的关系 (Single 3px Left-Accented Callout) */}
                     <div
                       ref={(el) => {
                         sectionRefs.current[`${segment.segment_id}:relation`] = el;
                       }}
                       data-testid={`segment-section-relation-${segment.segment_id}`}
-                      className="rounded-lg bg-brand-soft/55 px-3 py-2.5"
+                      className="space-y-2"
                     >
-                      <div className="mb-1 text-xs font-semibold text-brand dark:text-brand-hover">
-                        📚 和以往需求的关系
+                      <div className="flex items-center gap-1.5 text-[13px] font-semibold text-ink-primary">
+                        <BookOpen className="h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
+                        <span>和以往需求的关系</span>
                       </div>
-                      <div className="text-xs leading-relaxed text-ink-primary">
-                        {exp?.sections.relation ? (
-                          <MarkdownChunkRenderer
-                            content={exp.sections.relation}
-                            highlightTerms={activeTerms}
-                            className="text-xs text-ink-primary"
-                          />
-                        ) : (
-                          <span className="italic text-ink-muted">
-                            {isStreaming
-                              ? '正在比对知识库历史需求…'
-                              : '知识库中未找到相关内容'}
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Clickable Citation Capsules */}
-                      {citations.length > 0 ? (
-                        <div
-                          data-testid={`segment-citations-${segment.segment_id}`}
-                          className="mt-2 flex flex-wrap gap-1.5"
-                        >
-                          {citations.map((cit) => (
-                            <button
-                              key={`${cit.chunk_id}-${cit.citation_index}`}
-                              type="button"
-                              data-testid={`citation-capsule-${segment.segment_id}-${cit.chunk_id}`}
-                              onClick={() => onClickCitation(cit)}
-                              className="inline-flex max-w-full items-center gap-1 rounded-full border border-brand/25 bg-surface px-2.5 py-1 text-left text-[11px] font-medium text-brand shadow-soft transition-colors hover:border-brand/50 hover:bg-brand-soft dark:text-brand-hover"
-                              title={cit.snippet || `${cit.doc_name} › ${cit.heading_path}`}
-                            >
-                              <span className="truncate">
-                                📎 {cit.doc_name} › {cit.heading_path}
-                              </span>
-                            </button>
-                          ))}
+                      <div className="rounded-lg border-l-[3px] border-brand bg-callout px-3.5 py-3">
+                        <div className="text-[13.5px] leading-6 text-ink-primary">
+                          {exp?.sections.relation ? (
+                            <MarkdownChunkRenderer
+                              content={exp.sections.relation}
+                              highlightTerms={activeTerms}
+                              className="text-[13.5px] leading-6 text-ink-primary"
+                            />
+                          ) : (
+                            <span className="italic text-ink-muted">
+                              {isStreaming
+                                ? '正在比对知识库历史需求…'
+                                : '知识库中未找到相关内容'}
+                            </span>
+                          )}
                         </div>
-                      ) : null}
+
+                        {/* Clickable Citation Capsules */}
+                        {citations.length > 0 ? (
+                          <div
+                            data-testid={`segment-citations-${segment.segment_id}`}
+                            className="mt-2.5 flex flex-wrap gap-1.5"
+                          >
+                            {citations.map((cit) => (
+                              <button
+                                key={`${cit.chunk_id}-${cit.citation_index}`}
+                                type="button"
+                                data-testid={`citation-capsule-${segment.segment_id}-${cit.chunk_id}`}
+                                onClick={() => onClickCitation(cit)}
+                                className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-callout-border bg-brand-soft/80 px-2.5 py-1 text-left text-[12px] font-medium text-brand transition-colors hover:border-brand/50 hover:bg-brand-soft dark:text-brand-hover"
+                                title={cit.snippet || `${cit.doc_name} › ${cit.heading_path}`}
+                              >
+                                <Paperclip className="h-3 w-3 shrink-0" />
+                                <span className="truncate">
+                                  {cit.doc_name} › {cit.heading_path}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        ) : null}
+                      </div>
                     </div>
                   </>
                 ) : citations.length > 0 ? (
@@ -609,33 +623,35 @@ export function ExplainCardStream({
                         type="button"
                         data-testid={`citation-capsule-${segment.segment_id}-${cit.chunk_id}`}
                         onClick={() => onClickCitation(cit)}
-                        className="inline-flex max-w-full items-center gap-1 rounded-full border border-brand/25 bg-surface px-2.5 py-1 text-left text-[11px] font-medium text-brand shadow-soft transition-colors hover:border-brand/50 hover:bg-brand-soft dark:text-brand-hover"
+                        className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-callout-border bg-brand-soft/80 px-2.5 py-1 text-left text-[12px] font-medium text-brand transition-colors hover:border-brand/50 hover:bg-brand-soft dark:text-brand-hover"
                       >
+                        <Paperclip className="h-3 w-3 shrink-0" />
                         <span className="truncate">
-                          📎 {cit.doc_name} › {cit.heading_path}
+                          {cit.doc_name} › {cit.heading_path}
                         </span>
                       </button>
                     ))}
                   </div>
                 ) : null}
 
-                {/* Block 4: ❓ 你可以问 */}
+                {/* Block 4: 你可以问 */}
                 <div
                   ref={(el) => {
                     sectionRefs.current[`${segment.segment_id}:questions`] = el;
                   }}
                   data-testid={`segment-section-questions-${segment.segment_id}`}
-                  className="rounded-lg border-l-2 border-status-warning/60 bg-status-warning/5 px-3 py-2.5"
+                  className="space-y-1.5 border-t border-hairline/70 pt-3"
                 >
-                  <div className="mb-1 text-xs font-semibold text-amber-800 dark:text-amber-300">
-                    ❓ 你可以问
+                  <div className="flex items-center gap-1.5 text-[13px] font-semibold text-ink-primary">
+                    <HelpCircle className="h-3.5 w-3.5 shrink-0 text-status-warning" />
+                    <span>你可以问</span>
                   </div>
-                  <div className="text-xs leading-relaxed text-ink-primary">
+                  <div className="text-[13.5px] leading-6 text-ink-secondary">
                     {exp?.sections.questions ? (
                       <MarkdownChunkRenderer
                         content={exp.sections.questions}
                         highlightTerms={activeTerms}
-                        className="text-xs text-ink-primary"
+                        className="text-[13.5px] leading-6 text-ink-secondary"
                       />
                     ) : (
                       <span className="italic text-ink-muted">

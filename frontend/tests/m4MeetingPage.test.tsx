@@ -187,7 +187,7 @@ describe('MeetingPage (M4 four-block explain cards, citation click-through highl
     // 3. Click citation capsule -> calls getDocumentDetail & opens right PRD preview with highlighted chunk
     const citationBtn = screen.getByTestId('citation-capsule-seg_1-chk_expire');
     expect(citationBtn).toHaveTextContent(
-      '📎 01-PRD-Meeting-Copilot-v1.0.md › 积分体系 V2 › 3. 规则 › 3.2 过期策略',
+      '01-PRD-Meeting-Copilot-v1.0.md › 积分体系 V2 › 3. 规则 › 3.2 过期策略',
     );
     fireEvent.click(citationBtn);
 

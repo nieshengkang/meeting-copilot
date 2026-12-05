@@ -183,27 +183,27 @@ export function UsageOverviewPage({
         <>
           {/* Soft Feishu KPI Cards Grid */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-xl border border-hairline bg-surface p-4 shadow-soft">
+            <div className="rounded-xl border border-hairline bg-surface p-5 shadow-card">
               <div className="flex items-center justify-between text-xs text-ink-secondary">
                 <span>累计会议场次</span>
                 <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-subtle text-ink-secondary">
                   <Layers className="h-3.5 w-3.5" />
                 </span>
               </div>
-              <div className="tabular-nums-strict mt-2 text-2xl font-semibold text-ink-primary">
+              <div className="tabular-nums-strict mt-2.5 text-2xl font-semibold text-ink-primary">
                 {usage ? usage.total.meeting_count : '—'}
               </div>
               <div className="mt-1 text-[11px] text-ink-muted">本机历史记录总计</div>
             </div>
 
-            <div className="rounded-xl border border-hairline bg-surface p-4 shadow-soft">
+            <div className="rounded-xl border border-hairline bg-surface p-5 shadow-card">
               <div className="flex items-center justify-between text-xs text-ink-secondary">
                 <span>累计语音识别时长</span>
                 <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand-soft text-brand dark:text-brand-hover">
                   <Clock className="h-3.5 w-3.5" />
                 </span>
               </div>
-              <div className="tabular-nums-strict mt-2 text-2xl font-semibold text-ink-primary">
+              <div className="tabular-nums-strict mt-2.5 text-2xl font-semibold text-ink-primary">
                 {usage
                   ? formatDurationMs(usage.total.asr_duration_s * 1000)
                   : '—'}
@@ -213,14 +213,14 @@ export function UsageOverviewPage({
               </div>
             </div>
 
-            <div className="rounded-xl border border-hairline bg-surface p-4 shadow-soft">
+            <div className="rounded-xl border border-hairline bg-surface p-5 shadow-card">
               <div className="flex items-center justify-between text-xs text-ink-secondary">
                 <span>累计估算 Token</span>
                 <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-status-success/10 text-status-success">
                   <Cpu className="h-3.5 w-3.5" />
                 </span>
               </div>
-              <div className="tabular-nums-strict mt-2 text-2xl font-semibold text-ink-primary">
+              <div className="tabular-nums-strict mt-2.5 text-2xl font-semibold text-ink-primary">
                 {usage ? totalTokens.toLocaleString() : '—'}
               </div>
               <div className="mt-1 text-[11px] text-ink-muted">
@@ -228,7 +228,7 @@ export function UsageOverviewPage({
               </div>
             </div>
 
-            <div className="rounded-xl border border-hairline bg-surface p-4 shadow-soft">
+            <div className="rounded-xl border border-hairline bg-surface p-5 shadow-card">
               <div className="flex items-center justify-between text-xs text-ink-secondary">
                 <span>累计参考费用</span>
                 <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-status-warning/10 text-status-warning">
@@ -237,7 +237,7 @@ export function UsageOverviewPage({
               </div>
               <div
                 data-testid="usage-overview-total-cost"
-                className="tabular-nums-strict mt-2 text-xl font-semibold text-brand dark:text-brand-hover"
+                className="tabular-nums-strict mt-2.5 text-xl font-semibold text-brand dark:text-brand-hover"
               >
                 {usage
                   ? formatCostLabel(
@@ -307,14 +307,14 @@ export function UsageOverviewPage({
                   </dl>
 
                   {totalTokens > 0 ? (
-                    <div className="space-y-1.5 rounded-lg bg-subtle/50 p-3">
-                      <div className="flex items-center justify-between text-[11px] text-ink-secondary">
+                    <div className="space-y-2 rounded-xl border border-callout-border bg-callout p-3.5">
+                      <div className="flex items-center justify-between text-[11.5px] text-ink-secondary">
                         <span>本次 Token 占本机累计比例</span>
-                        <span className="tabular-nums-strict font-mono font-semibold text-ink-primary">
+                        <span className="tabular-nums-strict font-mono font-semibold text-brand dark:text-brand-hover">
                           {meetingTokenSharePct}%
                         </span>
                       </div>
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-hairline">
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-hairline">
                         <div
                           className="h-full rounded-full bg-brand transition-all duration-300"
                           style={{ width: `${meetingTokenSharePct}%` }}

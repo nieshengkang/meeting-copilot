@@ -1274,7 +1274,7 @@ export function HistoryPage({
                           </div>
 
                           {/* Reading View (Default) vs Markdown Edit View */}
-                          <div className="p-6">
+                          <div className="px-7 py-6 md:px-9 md:py-7">
                             {editingSummary ? (
                               <textarea
                                 data-testid="history-summary-editor"
@@ -1284,10 +1284,10 @@ export function HistoryPage({
                                 className="w-full rounded-xl border border-border-soft bg-canvas p-4 font-mono text-sm leading-relaxed text-ink-primary focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
                               />
                             ) : (
-                              <div data-testid="history-summary-preview">
+                              <div data-testid="history-summary-preview" className="mx-auto max-w-4xl">
                                 <MarkdownChunkRenderer
                                   content={summary.content_md}
-                                  className="space-y-3 text-sm leading-7"
+                                  className="space-y-3.5 text-[14.5px] leading-7"
                                 />
                               </div>
                             )}

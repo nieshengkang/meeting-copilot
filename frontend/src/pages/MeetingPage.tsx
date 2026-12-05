@@ -1699,7 +1699,7 @@ export function MeetingPage({
           </div>
         ) : null}
 
-        {/* AC-4 & AC-2: Resizable Three-Column Desktop Workspace (30% / 40% / 30%) or Compact Stack */}
+        {/* AC-4 & AC-2: Resizable Three-Column Desktop Workspace (26% / 46% / 28% Granola-inspired Hero Focus) or Compact Stack */}
         <div
           onMouseUp={handleTextSelectionMouseUp}
           className="flex min-h-0 flex-1 flex-col"
@@ -1722,7 +1722,7 @@ export function MeetingPage({
             >
               <Panel
                 id="meeting-panel-transcript"
-                defaultSize="30%"
+                defaultSize="26%"
                 minSize="18%"
                 className="flex min-h-0 flex-col"
               >
@@ -1739,8 +1739,8 @@ export function MeetingPage({
 
               <Panel
                 id="meeting-panel-explain"
-                defaultSize="40%"
-                minSize="25%"
+                defaultSize="46%"
+                minSize="28%"
                 className="flex min-h-0 flex-col"
               >
                 {explainNode}
@@ -1756,7 +1756,7 @@ export function MeetingPage({
 
               <Panel
                 id="meeting-panel-context"
-                defaultSize="30%"
+                defaultSize="28%"
                 minSize="18%"
                 className="flex min-h-0 flex-col"
               >
@@ -1830,16 +1830,25 @@ export function MeetingPage({
             aria-labelledby="stop-meeting-confirm-title"
             className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px] dark:bg-black/60"
           >
-            <div className="w-full max-w-md rounded-2xl border border-hairline bg-surface p-5 text-ink-primary shadow-modal">
+            <div className="w-full max-w-md rounded-2xl border border-border-soft bg-surface p-6 text-ink-primary shadow-modal">
               <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <AlertTriangle className="h-5 w-5 text-status-danger" />
-                  <h2
-                    id="stop-meeting-confirm-title"
-                    className="text-base font-semibold text-ink-primary"
-                  >
-                    结束当前会议？
-                  </h2>
+                <div className="flex items-start gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-status-danger/10 text-status-danger">
+                    <AlertTriangle className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h2
+                      id="stop-meeting-confirm-title"
+                      className="text-base font-semibold text-ink-primary"
+                    >
+                      结束当前会议？
+                    </h2>
+                    <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
+                      已记录 <strong className="tabular-nums-strict text-ink-primary">{formatDurationMs(displayedElapsedMs)}</strong> ·{' '}
+                      {segments.length} 段解释 ·{' '}
+                      {segments.filter((s) => bookmarkedSegmentIds[s.segment_id]).length} 条标疑重点。确认前录音保持继续，避免误点丢失发言。
+                    </p>
+                  </div>
                 </div>
                 <button
                   type="button"
@@ -1851,33 +1860,25 @@ export function MeetingPage({
                 </button>
               </div>
 
-              <p className="mt-2 text-xs leading-relaxed text-ink-secondary">
-                已记录 <strong className="tabular-nums-strict text-ink-primary">{formatDurationMs(displayedElapsedMs)}</strong> ·{' '}
-                {segments.length} 段解释 ·{' '}
-                {segments.filter((s) => bookmarkedSegmentIds[s.segment_id]).length} 条标疑重点。确认前录音保持继续，避免误点丢失发言。
-              </p>
-
-              <label className="mt-3.5 flex cursor-pointer items-center gap-2 rounded-lg border border-hairline bg-subtle/45 px-3 py-2.5 text-xs text-ink-primary">
+              <label className="mt-4 flex cursor-pointer items-start gap-2.5 rounded-xl border border-callout-border bg-callout px-3.5 py-3 text-xs text-ink-primary">
                 <input
                   type="checkbox"
                   data-testid="auto-summary-checkbox"
                   checked={autoGenerateSummaryOnStop}
                   onChange={(e) => setAutoGenerateSummaryOnStop(e.target.checked)}
-                  className="h-3.5 w-3.5 rounded border-border-soft text-brand focus:ring-brand/30"
+                  className="mt-0.5 h-3.5 w-3.5 rounded border-border-soft text-brand focus:ring-brand/30"
                 />
-                <span>结束后自动在后台生成 7 段式会议纪要（完成后通知提醒）</span>
+                <span>
+                  <span className="block font-semibold text-ink-primary">
+                    结束后自动在后台生成 7 段式会议纪要
+                  </span>
+                  <span className="mt-0.5 block text-[11px] text-ink-secondary">
+                    不弹窗干等，生成完成后通过桌面通知与顶部提示条一键直达历史纪要
+                  </span>
+                </span>
               </label>
 
-              <div className="mt-5 flex justify-end gap-2">
-                <Button
-                  ref={cancelStopBtnRef}
-                  variant="secondary"
-                  size="sm"
-                  data-testid="cancel-stop-meeting-btn"
-                  onClick={() => setStopConfirmOpen(false)}
-                >
-                  继续记录 (Esc)
-                </Button>
+              <div className="mt-5 flex items-center justify-end gap-2.5">
                 <Button
                   variant="danger"
                   size="sm"
@@ -1885,6 +1886,15 @@ export function MeetingPage({
                   onClick={handleConfirmStopMeeting}
                 >
                   确认结束
+                </Button>
+                <Button
+                  ref={cancelStopBtnRef}
+                  variant="primary"
+                  size="sm"
+                  data-testid="cancel-stop-meeting-btn"
+                  onClick={() => setStopConfirmOpen(false)}
+                >
+                  继续记录 (Esc)
                 </Button>
               </div>
             </div>
