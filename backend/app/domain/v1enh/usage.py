@@ -1,23 +1,147 @@
-"""Local usage estimation and cost calculation (Contract 05 §1.4 & §3.4)."""
+"""Local usage estimation, provider pricing table, and window bucketing (Contract 05 §1.4 & §3.4)."""
 
 from __future__ import annotations
 
 import math
 import uuid
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from app.storage.v1enh_repo import UsageRecord, V1EnhRepository
 
 UsageKind = Literal["asr", "llm", "embedding"]
+PricingBasis = Literal["provider_table", "generic", "mock"]
+PricingUnit = Literal["hour", "1k_tokens", "mock"]
+ProviderUsageRange = Literal["30d", "month", "all"]
+DailyUsageRange = Literal["7d", "30d", "month"]
 
-# Local reference rates (CNY) for non-mock cloud estimation; never reported externally.
+# Approved reference pricing table effective date (Decision 17 / OD-019 / CCR-006 §3.4).
+# Applies ONLY to newly recorded usage entries; historical records are never recalculated.
+PRICING_UPDATED_AT = "2026-12-06"
+
+# Generic fallback rates (CNY) for unrecognized providers/models; never reported externally.
 # - ASR: ~0.0024 CNY / minute (0.144 CNY / hour)
 # - LLM: ~0.002 CNY / 1K input tokens, ~0.006 CNY / 1K output tokens
 # - Embedding: ~0.0005 CNY / 1K tokens
-ASR_CNY_PER_MS = 0.0024 / 60_000.0
+ASR_GENERIC_CNY_PER_HOUR = 0.144
+ASR_CNY_PER_MS = ASR_GENERIC_CNY_PER_HOUR / 3_600_000.0
 LLM_INPUT_CNY_PER_1K = 0.002
 LLM_OUTPUT_CNY_PER_1K = 0.006
 EMBEDDING_CNY_PER_1K = 0.0005
+
+# Provider-specific reference rates (CNY, Decision 17 §2.2 & CCR-006 §3.4).
+VOLCENGINE_ASR_CNY_PER_HOUR = 1.00
+DASHSCOPE_ASR_CNY_PER_HOUR = 0.86
+DASHSCOPE_QWEN_PLUS_INPUT_CNY_PER_1K = 0.0008
+DASHSCOPE_QWEN_PLUS_OUTPUT_CNY_PER_1K = 0.002
+DASHSCOPE_EMBEDDING_CNY_PER_1K = 0.0007
+
+_VOLCENGINE_ALIASES = frozenset({"volcengine", "doubao", "bytedance"})
+_DASHSCOPE_ALIASES = frozenset({"dashscope", "aliyun", "alibaba"})
+
+
+@dataclass(frozen=True)
+class UnitPriceRef:
+    basis: PricingBasis
+    label: str
+    unit: PricingUnit
+    cny_per_unit: float | None = None
+    input_cny_per_1k: float | None = None
+    output_cny_per_1k: float | None = None
+    updated_at: str = PRICING_UPDATED_AT
+
+
+def resolve_unit_price_ref(
+    *,
+    kind: UsageKind | str,
+    provider: str = "",
+    model: str = "",
+    is_mock: bool = False,
+) -> UnitPriceRef:
+    """Resolve current reference unit pricing & basis for a (kind, provider, model, is_mock) tuple."""
+    if is_mock:
+        return UnitPriceRef(
+            basis="mock",
+            label="¥0.00（演示模式）",
+            unit="mock",
+            cny_per_unit=0.0,
+            updated_at=PRICING_UPDATED_AT,
+        )
+
+    prov = provider.strip().lower()
+    mod = model.strip().lower()
+
+    if kind == "asr":
+        if prov in _VOLCENGINE_ALIASES:
+            return UnitPriceRef(
+                basis="provider_table",
+                label="¥1.00 / 小时",
+                unit="hour",
+                cny_per_unit=VOLCENGINE_ASR_CNY_PER_HOUR,
+                updated_at=PRICING_UPDATED_AT,
+            )
+        if prov in _DASHSCOPE_ALIASES:
+            return UnitPriceRef(
+                basis="provider_table",
+                label="¥0.86 / 小时",
+                unit="hour",
+                cny_per_unit=DASHSCOPE_ASR_CNY_PER_HOUR,
+                updated_at=PRICING_UPDATED_AT,
+            )
+        return UnitPriceRef(
+            basis="generic",
+            label="¥0.144 / 小时",
+            unit="hour",
+            cny_per_unit=ASR_GENERIC_CNY_PER_HOUR,
+            updated_at=PRICING_UPDATED_AT,
+        )
+
+    if kind == "llm":
+        if prov in _DASHSCOPE_ALIASES and mod.startswith("qwen-plus"):
+            return UnitPriceRef(
+                basis="provider_table",
+                label="入 ¥0.0008 / 出 ¥0.002",
+                unit="1k_tokens",
+                input_cny_per_1k=DASHSCOPE_QWEN_PLUS_INPUT_CNY_PER_1K,
+                output_cny_per_1k=DASHSCOPE_QWEN_PLUS_OUTPUT_CNY_PER_1K,
+                updated_at=PRICING_UPDATED_AT,
+            )
+        return UnitPriceRef(
+            basis="generic",
+            label="入 ¥0.002 / 出 ¥0.006",
+            unit="1k_tokens",
+            input_cny_per_1k=LLM_INPUT_CNY_PER_1K,
+            output_cny_per_1k=LLM_OUTPUT_CNY_PER_1K,
+            updated_at=PRICING_UPDATED_AT,
+        )
+
+    if kind == "embedding":
+        if prov in _DASHSCOPE_ALIASES and (
+            mod.startswith("text-embedding-v3") or mod.startswith("text-embedding-v4")
+        ):
+            return UnitPriceRef(
+                basis="provider_table",
+                label="¥0.0007 / 千 tok",
+                unit="1k_tokens",
+                cny_per_unit=DASHSCOPE_EMBEDDING_CNY_PER_1K,
+                updated_at=PRICING_UPDATED_AT,
+            )
+        return UnitPriceRef(
+            basis="generic",
+            label="¥0.0005 / 千 tok",
+            unit="1k_tokens",
+            cny_per_unit=EMBEDDING_CNY_PER_1K,
+            updated_at=PRICING_UPDATED_AT,
+        )
+
+    return UnitPriceRef(
+        basis="generic",
+        label="通用参考价",
+        unit="1k_tokens",
+        cny_per_unit=0.0,
+        updated_at=PRICING_UPDATED_AT,
+    )
 
 
 def estimate_tokens(text: str) -> int:
@@ -39,22 +163,103 @@ def estimate_cost_cny(
     audio_ms: int = 0,
     input_tokens: int = 0,
     output_tokens: int = 0,
+    provider: str = "",
+    model: str = "",
 ) -> float:
-    """Compute local estimated cost in CNY. Mock usage ALWAYS costs 0.0."""
+    """Compute local estimated cost in CNY using approved provider reference pricing.
+
+    Mock usage ALWAYS costs 0.0. When provider/model are omitted or unrecognized,
+    falls back deterministically to the generic reference rates.
+    """
     if is_mock:
         return 0.0
+
+    ref = resolve_unit_price_ref(
+        kind=kind,
+        provider=provider,
+        model=model,
+        is_mock=False,
+    )
     if kind == "asr":
-        cost = max(0, int(audio_ms)) * ASR_CNY_PER_MS
+        cny_per_hour = ref.cny_per_unit if ref.cny_per_unit is not None else ASR_GENERIC_CNY_PER_HOUR
+        cost = (max(0, int(audio_ms)) / 3_600_000.0) * cny_per_hour
     elif kind == "llm":
+        in_rate = ref.input_cny_per_1k if ref.input_cny_per_1k is not None else LLM_INPUT_CNY_PER_1K
+        out_rate = ref.output_cny_per_1k if ref.output_cny_per_1k is not None else LLM_OUTPUT_CNY_PER_1K
         cost = (
-            (max(0, int(input_tokens)) / 1000.0) * LLM_INPUT_CNY_PER_1K
-            + (max(0, int(output_tokens)) / 1000.0) * LLM_OUTPUT_CNY_PER_1K
+            (max(0, int(input_tokens)) / 1000.0) * in_rate
+            + (max(0, int(output_tokens)) / 1000.0) * out_rate
         )
     elif kind == "embedding":
-        cost = (max(0, int(input_tokens)) / 1000.0) * EMBEDDING_CNY_PER_1K
+        emb_rate = ref.cny_per_unit if ref.cny_per_unit is not None else EMBEDDING_CNY_PER_1K
+        cost = (max(0, int(input_tokens)) / 1000.0) * emb_rate
     else:
         cost = 0.0
     return round(cost, 6)
+
+
+def compute_usage_window(
+    *,
+    range_key: ProviderUsageRange | DailyUsageRange,
+    tz_offset_minutes: int = 0,
+    now_utc: datetime | None = None,
+) -> tuple[str | None, str, list[str]]:
+    """Compute UTC ISO bounds `[start_iso, end_iso)` and ordered local YYYY-MM-DD dates.
+
+    - `7d`: 7 local calendar days inclusive ending today
+    - `30d`: 30 local calendar days inclusive ending today
+    - `month`: local calendar 1st of month through today inclusive
+    - `all`: `start_iso = None`, `end_iso` = next local midnight in UTC, `local_dates = []`
+    """
+    current_utc = now_utc or datetime.now(timezone.utc)
+    if current_utc.tzinfo is None:
+        current_utc = current_utc.replace(tzinfo=timezone.utc)
+    else:
+        current_utc = current_utc.astimezone(timezone.utc)
+
+    tz = timezone(timedelta(minutes=int(tz_offset_minutes)))
+    today_local = current_utc.astimezone(tz).date()
+    next_midnight_local = datetime(
+        today_local.year,
+        today_local.month,
+        today_local.day,
+        0,
+        0,
+        0,
+        tzinfo=tz,
+    ) + timedelta(days=1)
+    end_iso = next_midnight_local.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    if range_key == "all":
+        return None, end_iso, []
+
+    if range_key == "7d":
+        start_local = today_local - timedelta(days=6)
+    elif range_key == "30d":
+        start_local = today_local - timedelta(days=29)
+    elif range_key == "month":
+        start_local = today_local.replace(day=1)
+    else:
+        raise ValueError(f"Unsupported usage range: {range_key!r}")
+
+    start_dt_local = datetime(
+        start_local.year,
+        start_local.month,
+        start_local.day,
+        0,
+        0,
+        0,
+        tzinfo=tz,
+    )
+    start_iso = start_dt_local.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    local_dates: list[str] = []
+    cursor = start_local
+    while cursor <= today_local:
+        local_dates.append(cursor.isoformat())
+        cursor += timedelta(days=1)
+
+    return start_iso, end_iso, local_dates
 
 
 def record_usage_entry(
@@ -68,14 +273,17 @@ def record_usage_entry(
     audio_ms: int = 0,
     input_tokens: int = 0,
     output_tokens: int = 0,
+    created_at: str | None = None,
 ) -> UsageRecord:
-    """Persist a single local usage record with deterministic cost estimation."""
+    """Persist a single local usage record with deterministic provider-aware cost estimation."""
     cost = estimate_cost_cny(
         kind=kind,
         is_mock=is_mock,
         audio_ms=audio_ms,
         input_tokens=input_tokens,
         output_tokens=output_tokens,
+        provider=provider,
+        model=model,
     )
     return repo.record_usage(
         record_id=f"usg_{uuid.uuid4().hex[:12]}",
@@ -88,4 +296,5 @@ def record_usage_entry(
         input_tokens=input_tokens,
         output_tokens=output_tokens,
         estimated_cost_cny=cost,
+        created_at=created_at,
     )

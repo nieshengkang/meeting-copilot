@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import urllib.parse
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 
 from app.api.schemas import (
     ActiveTermsResponse,
+    DailyUsageItemResponse,
     KBTermCreateRequest,
     KBTermDeleteResponse,
     KBTermExtractResponse,
@@ -20,11 +22,17 @@ from app.api.schemas import (
     MeetingSearchHitResponse,
     MeetingSearchResponse,
     MeetingUsageSummaryResponse,
+    ProviderUsageItemResponse,
+    ProviderUsageTotalResponse,
     SummaryGenerateRequest,
     SummaryResponse,
     SummaryUpdateRequest,
     TotalUsageSummaryResponse,
+    UnitPriceRefResponse,
+    UsageByProviderResponse,
+    UsageDailyResponse,
     UsageSummaryResponse,
+    UsageWindowResponse,
 )
 from app.core.security import require_auth_token
 from app.domain.v1enh.service import V1EnhService
@@ -331,4 +339,95 @@ async def get_usage_summary_route(
             estimated_cost_cny=result.total.estimated_cost_cny,
             has_mock_usage=result.total.has_mock_usage,
         ),
+    )
+
+
+@router.get("/usage/by-provider", response_model=UsageByProviderResponse)
+async def get_usage_by_provider_route(
+    request: Request,
+    range_key: Literal["30d", "month", "all"] = Query(default="30d", alias="range"),
+    tz_offset_minutes: int = Query(default=0, ge=-720, le=840),
+    include_mock: bool = Query(default=False),
+) -> UsageByProviderResponse:
+    service = _get_v1enh_service(request)
+    result = service.get_usage_by_provider(
+        range_key=range_key,
+        tz_offset_minutes=tz_offset_minutes,
+        include_mock=include_mock,
+    )
+    return UsageByProviderResponse(
+        window=UsageWindowResponse(
+            range=result.window.range,
+            from_=result.window.start_iso,
+            to=result.window.end_iso,
+            tz_offset_minutes=result.window.tz_offset_minutes,
+        ),
+        pricing_updated_at=result.pricing_updated_at,
+        items=[
+            ProviderUsageItemResponse(
+                kind=item.kind,  # type: ignore[arg-type]
+                provider=item.provider,
+                model=item.model,
+                is_mock=item.is_mock,
+                record_count=item.record_count,
+                audio_s=item.audio_s,
+                input_tokens=item.input_tokens,
+                output_tokens=item.output_tokens,
+                estimated_cost_cny=item.estimated_cost_cny,
+                unit_price_ref=UnitPriceRefResponse(
+                    basis=item.unit_price_ref.basis,
+                    label=item.unit_price_ref.label,
+                    unit=item.unit_price_ref.unit,
+                    cny_per_unit=item.unit_price_ref.cny_per_unit,
+                    input_cny_per_1k=item.unit_price_ref.input_cny_per_1k,
+                    output_cny_per_1k=item.unit_price_ref.output_cny_per_1k,
+                    updated_at=item.unit_price_ref.updated_at,
+                ),
+            )
+            for item in result.items
+        ],
+        total=ProviderUsageTotalResponse(
+            record_count=result.total.record_count,
+            asr_duration_s=result.total.asr_duration_s,
+            llm_input_tokens=result.total.llm_input_tokens,
+            llm_output_tokens=result.total.llm_output_tokens,
+            embedding_tokens=result.total.embedding_tokens,
+            estimated_cost_cny=result.total.estimated_cost_cny,
+            has_mock_usage=result.total.has_mock_usage,
+        ),
+    )
+
+
+@router.get("/usage/daily", response_model=UsageDailyResponse)
+async def get_usage_daily_route(
+    request: Request,
+    range_key: Literal["7d", "30d", "month"] = Query(default="7d", alias="range"),
+    tz_offset_minutes: int = Query(default=0, ge=-720, le=840),
+    include_mock: bool = Query(default=False),
+) -> UsageDailyResponse:
+    service = _get_v1enh_service(request)
+    result = service.get_daily_usage(
+        range_key=range_key,
+        tz_offset_minutes=tz_offset_minutes,
+        include_mock=include_mock,
+    )
+    return UsageDailyResponse(
+        window=UsageWindowResponse(
+            range=result.window.range,
+            from_=result.window.start_iso,
+            to=result.window.end_iso,
+            tz_offset_minutes=result.window.tz_offset_minutes,
+        ),
+        days=[
+            DailyUsageItemResponse(
+                date=day.date,
+                asr_audio_s=day.asr_audio_s,
+                llm_input_tokens=day.llm_input_tokens,
+                llm_output_tokens=day.llm_output_tokens,
+                embedding_tokens=day.embedding_tokens,
+                estimated_cost_cny=day.estimated_cost_cny,
+                has_mock_usage=day.has_mock_usage,
+            )
+            for day in result.days
+        ],
     )

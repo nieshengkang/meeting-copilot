@@ -418,6 +418,12 @@ class Database:
             )
             conn.execute(
                 """
+                CREATE INDEX IF NOT EXISTS idx_usage_records_created_at
+                ON usage_records(created_at)
+                """
+            )
+            conn.execute(
+                """
                 INSERT OR IGNORE INTO knowledge_bases (
                     id, name, description, enabled,
                     embedding_provider, embedding_model, embedding_dim,

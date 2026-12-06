@@ -10,6 +10,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 
 from app.core.errors import AppError, ErrorCode
 from app.core.secrets import InMemorySecretStore
@@ -42,7 +43,16 @@ from .summary import (
     build_export_filename,
     generate_meeting_summary,
 )
-from .usage import UsageKind, record_usage_entry
+from .usage import (
+    PRICING_UPDATED_AT,
+    DailyUsageRange,
+    ProviderUsageRange,
+    UnitPriceRef,
+    UsageKind,
+    compute_usage_window,
+    record_usage_entry,
+    resolve_unit_price_ref,
+)
 
 
 def _make_id(prefix: str) -> str:
@@ -68,6 +78,64 @@ class ActiveTermsResult:
 class UsageSummaryResult:
     meeting: MeetingUsageSummary | None
     total: TotalUsageSummary
+
+
+@dataclass(frozen=True)
+class UsageWindowInfo:
+    range: str
+    start_iso: str | None
+    end_iso: str
+    tz_offset_minutes: int
+
+
+@dataclass(frozen=True)
+class ProviderUsageItemResult:
+    kind: str
+    provider: str
+    model: str
+    is_mock: bool
+    record_count: int
+    audio_s: float
+    input_tokens: int
+    output_tokens: int
+    estimated_cost_cny: float
+    unit_price_ref: UnitPriceRef
+
+
+@dataclass(frozen=True)
+class ProviderUsageTotalResult:
+    record_count: int
+    asr_duration_s: float
+    llm_input_tokens: int
+    llm_output_tokens: int
+    embedding_tokens: int
+    estimated_cost_cny: float
+    has_mock_usage: bool
+
+
+@dataclass(frozen=True)
+class UsageByProviderResult:
+    window: UsageWindowInfo
+    pricing_updated_at: str
+    items: list[ProviderUsageItemResult]
+    total: ProviderUsageTotalResult
+
+
+@dataclass(frozen=True)
+class DailyUsageItemResult:
+    date: str
+    asr_audio_s: float
+    llm_input_tokens: int
+    llm_output_tokens: int
+    embedding_tokens: int
+    estimated_cost_cny: float
+    has_mock_usage: bool
+
+
+@dataclass(frozen=True)
+class UsageDailyResult:
+    window: UsageWindowInfo
+    days: list[DailyUsageItemResult]
 
 
 class V1EnhService:
@@ -499,3 +567,142 @@ class V1EnhService:
             meeting_summary = self._repo.get_meeting_usage_summary(cleaned_id)
         total_summary = self._repo.get_total_usage_summary()
         return UsageSummaryResult(meeting=meeting_summary, total=total_summary)
+
+    def get_usage_by_provider(
+        self,
+        *,
+        range_key: ProviderUsageRange = "30d",
+        tz_offset_minutes: int = 0,
+        include_mock: bool = False,
+        now_utc: datetime | None = None,
+    ) -> UsageByProviderResult:
+        start_iso, end_iso, _ = compute_usage_window(
+            range_key=range_key,
+            tz_offset_minutes=tz_offset_minutes,
+            now_utc=now_utc,
+        )
+        rows = self._repo.get_usage_by_provider(
+            start_iso=start_iso,
+            end_iso=end_iso,
+            include_mock=include_mock,
+        )
+        items: list[ProviderUsageItemResult] = []
+        total_records = 0
+        total_asr_ms = 0
+        total_llm_in = 0
+        total_llm_out = 0
+        total_emb = 0
+        total_cost = 0.0
+        has_mock = False
+
+        for row in rows:
+            price_ref = resolve_unit_price_ref(
+                kind=row.kind,
+                provider=row.provider,
+                model=row.model,
+                is_mock=row.is_mock,
+            )
+            items.append(
+                ProviderUsageItemResult(
+                    kind=row.kind,
+                    provider=row.provider,
+                    model=row.model,
+                    is_mock=row.is_mock,
+                    record_count=row.record_count,
+                    audio_s=round(row.audio_ms / 1000.0, 2),
+                    input_tokens=row.input_tokens,
+                    output_tokens=row.output_tokens,
+                    estimated_cost_cny=row.estimated_cost_cny,
+                    unit_price_ref=price_ref,
+                )
+            )
+            total_records += row.record_count
+            if row.kind == "asr":
+                total_asr_ms += row.audio_ms
+            elif row.kind == "llm":
+                total_llm_in += row.input_tokens
+                total_llm_out += row.output_tokens
+            elif row.kind == "embedding":
+                total_emb += row.input_tokens + row.output_tokens
+            if row.is_mock:
+                has_mock = True
+            else:
+                total_cost += row.estimated_cost_cny
+
+        return UsageByProviderResult(
+            window=UsageWindowInfo(
+                range=range_key,
+                start_iso=start_iso,
+                end_iso=end_iso,
+                tz_offset_minutes=int(tz_offset_minutes),
+            ),
+            pricing_updated_at=PRICING_UPDATED_AT,
+            items=items,
+            total=ProviderUsageTotalResult(
+                record_count=total_records,
+                asr_duration_s=round(total_asr_ms / 1000.0, 2),
+                llm_input_tokens=total_llm_in,
+                llm_output_tokens=total_llm_out,
+                embedding_tokens=total_emb,
+                estimated_cost_cny=round(total_cost, 6),
+                has_mock_usage=has_mock,
+            ),
+        )
+
+    def get_daily_usage(
+        self,
+        *,
+        range_key: DailyUsageRange = "7d",
+        tz_offset_minutes: int = 0,
+        include_mock: bool = False,
+        now_utc: datetime | None = None,
+    ) -> UsageDailyResult:
+        start_iso, end_iso, local_dates = compute_usage_window(
+            range_key=range_key,
+            tz_offset_minutes=tz_offset_minutes,
+            now_utc=now_utc,
+        )
+        assert start_iso is not None
+        bucket_map = self._repo.get_daily_usage_rows(
+            start_iso=start_iso,
+            end_iso=end_iso,
+            tz_offset_minutes=tz_offset_minutes,
+            include_mock=include_mock,
+        )
+        days: list[DailyUsageItemResult] = []
+        for date_str in local_dates:
+            row = bucket_map.get(date_str)
+            if row is None:
+                days.append(
+                    DailyUsageItemResult(
+                        date=date_str,
+                        asr_audio_s=0.0,
+                        llm_input_tokens=0,
+                        llm_output_tokens=0,
+                        embedding_tokens=0,
+                        estimated_cost_cny=0.0,
+                        has_mock_usage=False,
+                    )
+                )
+            else:
+                days.append(
+                    DailyUsageItemResult(
+                        date=date_str,
+                        asr_audio_s=round(row.asr_audio_ms / 1000.0, 2),
+                        llm_input_tokens=row.llm_input_tokens,
+                        llm_output_tokens=row.llm_output_tokens,
+                        embedding_tokens=row.embedding_tokens,
+                        estimated_cost_cny=row.estimated_cost_cny,
+                        has_mock_usage=row.has_mock_usage,
+                    )
+                )
+
+        return UsageDailyResult(
+            window=UsageWindowInfo(
+                range=range_key,
+                start_iso=start_iso,
+                end_iso=end_iso,
+                tz_offset_minutes=int(tz_offset_minutes),
+            ),
+            days=days,
+        )
