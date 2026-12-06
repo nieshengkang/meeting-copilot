@@ -40,7 +40,7 @@
 | 后端单元测试与 API 契约 | `backend\.venv\Scripts\python.exe -m pytest backend\tests -q` | **PASSED**：**274 passed, 0 skipped**（含新增 `test_wave14_usage_insights.py` 5 项，`41.30s`） |
 | 跨进程 E2E 冒烟 | `backend\.venv\Scripts\python.exe -m pytest e2e -q` | **PASSED**：**27 passed, 0 skipped**（含新增 `test_wave14_usage_insights_smoke.py` 1 项，`53.80s`） |
 | 前端类型检查 | `npm --prefix frontend run typecheck` | **PASSED**：`tsconfig.json` + `tsconfig.electron.json` 0 error |
-| 前端单元测试 | `npm --prefix frontend test` | **PASSED**：**43 files / 190 passed, 0 skipped**（含新增 `wave14UsageInsights.test.tsx` 3 项） |
+| 前端单元测试 | `npm --prefix frontend test` | **PASSED**：**43 files / 191 passed, 0 skipped**（含新增 `wave14UsageInsights.test.tsx` 4 项，覆盖 30 日不溢出与 `qwen` 别名） |
 | 前端生产构建 | `npm --prefix frontend run build` | **PASSED**：Vite `1773 modules`（`8.29s`）+ Electron `tsc` 0 error |
 | PyInstaller 冻结后端真冒烟 | `PyInstaller --clean --noconfirm meeting_copilot_backend.spec` + `python scripts\smoke_frozen_backend.py backend\dist\meeting-copilot-backend\meeting-copilot-backend.exe` | **PASSED**：**11/11 PASS**（含 Check #8 `/api/v1/usage/by-provider` & `/api/v1/usage/daily` 真冒烟） |
 

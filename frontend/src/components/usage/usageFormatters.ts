@@ -106,8 +106,11 @@ export function formatProviderDisplayName(
     }
     return mod ? `火山引擎 · ${mod}` : '火山引擎';
   }
-  if (prov === 'dashscope' || prov === 'aliyun' || prov === 'alibaba') {
+  if (prov === 'dashscope' || prov === 'aliyun' || prov === 'alibaba' || prov === 'qwen') {
     return mod ? `阿里云百炼 · ${mod}` : '阿里云百炼';
+  }
+  if (prov === 'deepseek') {
+    return mod ? `DeepSeek · ${mod}` : 'DeepSeek';
   }
   if (prov === 'tencent') {
     return mod ? `腾讯云 · ${mod}` : '腾讯云';

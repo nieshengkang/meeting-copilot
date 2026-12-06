@@ -38,7 +38,7 @@ DASHSCOPE_QWEN_PLUS_OUTPUT_CNY_PER_1K = 0.002
 DASHSCOPE_EMBEDDING_CNY_PER_1K = 0.0007
 
 _VOLCENGINE_ALIASES = frozenset({"volcengine", "doubao", "bytedance"})
-_DASHSCOPE_ALIASES = frozenset({"dashscope", "aliyun", "alibaba"})
+_DASHSCOPE_ALIASES = frozenset({"dashscope", "aliyun", "alibaba", "qwen"})
 
 
 @dataclass(frozen=True)

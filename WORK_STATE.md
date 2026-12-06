@@ -7,7 +7,7 @@
 - **STATE_VERSION**: `44.1`
 - **UPDATED_AT**: `2026-12-06`
 - **CURRENT_PHASE**: `W3_INTEGRATION_REVIEW（Wave 14 用量洞察 · feat/wave-14-usage-insights）`
-- **CURRENT_STATUS**: `WAVE_14_READY_FOR_MERGE_REVIEW（M14-BE-001~QA-001 全绿：5/5 架构 0 违规 · 10/10 tools · 274 BE · 27 E2E 0 skip · 43 files / 190 FE · build · PyInstaller 11/11 真冒烟；停在 feat/wave-14-usage-insights 等待人工 CTO 独立审批合入 develop）`
+- **CURRENT_STATUS**: `WAVE_14_READY_FOR_MERGE_REVIEW（M14-BE-001~QA-001 全绿：5/5 架构 0 违规 · 10/10 tools · 274 BE · 27 E2E 0 skip · 43 files / 191 FE · build · PyInstaller 11/11 真冒烟；已修复实机 30 日柱图溢出与 qwen 别名；停在 feat/wave-14-usage-insights 等待人工 CTO 独立审批合入 develop）`
 - **VERIFIED_BASELINE**: `v1.7.0（Wave 13 PR #86 前端视觉焕新 & Figma Screen A~K 1:1 还原）已由 chore/v1.7.0-release 同步发布 main 与 develop；Wave 14 已在 feat/wave-14-usage-insights 完成本地全量门禁，见 planning/progress/2026-12-06/wave-14-usage-insights/ACCEPTANCE_REPORT.md`
 - **NEXT_PHASE**: `等待人工 CTO 验收审阅并独立批准合并 feat/wave-14-usage-insights → develop（以及另行决定是否发布 v1.8.0）`
 - **CURRENT_AUTHORIZATION**: `2026-12-06 人工 CTO 批准 Figma Screen L/M、OD-018~023、17 号增量裁决、CCR-006、Contract 05 并启动 Wave 14 开发；尚未授权合并 develop 或发布 main`

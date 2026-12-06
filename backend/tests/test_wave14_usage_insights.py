@@ -90,11 +90,13 @@ def test_provider_reference_pricing_table_and_fallback_rates() -> None:
         kind="asr", is_mock=False, audio_ms=3_600_000, provider="tencent", model="16k_zh"
     ) == pytest.approx(0.144, rel=1e-6)
 
-    # DashScope qwen-plus LLM: input 0.0008 / output 0.002 per 1K
+    # DashScope qwen-plus LLM (both dashscope and qwen preset provider IDs): input 0.0008 / output 0.002 per 1K
     qwen_ref = resolve_unit_price_ref(kind="llm", provider="dashscope", model="qwen-plus-latest")
     assert qwen_ref.basis == "provider_table"
+    qwen_alias_ref = resolve_unit_price_ref(kind="llm", provider="qwen", model="qwen-plus")
+    assert qwen_alias_ref.basis == "provider_table"
     assert estimate_cost_cny(
-        kind="llm", is_mock=False, input_tokens=10_000, output_tokens=5_000, provider="dashscope", model="qwen-plus"
+        kind="llm", is_mock=False, input_tokens=10_000, output_tokens=5_000, provider="qwen", model="qwen-plus"
     ) == pytest.approx(0.018, rel=1e-6)
 
     # Unrecognized LLM falls back to generic 0.002 / 0.006 per 1K
@@ -104,11 +106,13 @@ def test_provider_reference_pricing_table_and_fallback_rates() -> None:
         kind="llm", is_mock=False, input_tokens=1000, output_tokens=500, provider="openai_compat", model="deepseek-chat"
     ) == pytest.approx(0.005, rel=1e-6)
 
-    # DashScope text-embedding-v3 / v4: 0.0007 / 1K
+    # DashScope text-embedding-v3 / v4 (dashscope & qwen aliases): 0.0007 / 1K
     emb_ref = resolve_unit_price_ref(kind="embedding", provider="dashscope", model="text-embedding-v4")
     assert emb_ref.basis == "provider_table"
+    emb_qwen_ref = resolve_unit_price_ref(kind="embedding", provider="qwen", model="text-embedding-v4")
+    assert emb_qwen_ref.basis == "provider_table"
     assert estimate_cost_cny(
-        kind="embedding", is_mock=False, input_tokens=10_000, provider="dashscope", model="text-embedding-v3"
+        kind="embedding", is_mock=False, input_tokens=10_000, provider="qwen", model="text-embedding-v4"
     ) == pytest.approx(0.007, rel=1e-6)
 
     # Generic embedding fallback: 0.0005 / 1K

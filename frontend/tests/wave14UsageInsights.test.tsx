@@ -442,4 +442,89 @@ describe('Wave 14 Usage Insights UI (Screen L & Screen M)', () => {
     expect(await screen.findByTestId('usage-provider-row-asr-mock')).toHaveTextContent('¥ 0.00');
     expect(screen.getByTestId('usage-basis-badge-mock')).toHaveTextContent('演示 Mock');
   });
+
+  it('keeps 30-day dense chart contained (separate sparse X-axis, zero per-bar text overflow) and formats qwen as DashScope', async () => {
+    const days30: UsageDailyResponse = {
+      window: {
+        range: '30d',
+        from: '2026-11-06T16:00:00Z',
+        to: '2026-12-06T16:00:00Z',
+        tz_offset_minutes: 480,
+      },
+      days: Array.from({ length: 30 }, (_, idx) => {
+        const dayNum = idx + 1;
+        const date = `2026-11-${String(dayNum).padStart(2, '0')}`;
+        return {
+          date,
+          asr_audio_s: idx === 25 ? 1100 : 0,
+          llm_input_tokens: idx === 25 ? 140000 : 0,
+          llm_output_tokens: idx === 25 ? 20000 : 0,
+          embedding_tokens: idx === 25 ? 4500 : 0,
+          estimated_cost_cny: idx === 25 ? 0.47 : 0,
+          has_mock_usage: false,
+        };
+      }),
+    };
+
+    const qwenProvider: UsageByProviderResponse = {
+      ...SAMPLE_BY_PROVIDER,
+      items: [
+        {
+          kind: 'llm',
+          provider: 'qwen',
+          model: 'qwen-plus',
+          is_mock: false,
+          record_count: 193,
+          audio_s: 0,
+          input_tokens: 145300,
+          output_tokens: 34500,
+          estimated_cost_cny: 0.5,
+          unit_price_ref: {
+            basis: 'provider_table',
+            label: '入 ¥0.0008 / 出 ¥0.002',
+            unit: '1k_tokens',
+            cny_per_unit: null,
+            input_cny_per_1k: 0.0008,
+            output_cny_per_1k: 0.002,
+            updated_at: '2026-12-06',
+          },
+        },
+      ],
+    };
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/v1/usage/summary')) return jsonRes(SAMPLE_SUMMARY);
+      if (url.includes('/api/v1/usage/by-provider')) return jsonRes(qwenProvider);
+      if (url.includes('/api/v1/usage/daily')) return jsonRes(days30);
+      return jsonRes({});
+    });
+
+    useConnectionStore.setState({
+      apiClient: new LocalCoreApiClient({
+        baseUrl: 'http://127.0.0.1:54321',
+        token: 't'.repeat(64),
+        fetchFn: fetchMock,
+      }),
+    });
+
+    render(<UsageOverviewPage />);
+    const card = await screen.findByTestId('usage-daily-trend-card');
+    expect(card.className).toContain('min-w-0');
+    expect(card.className).toContain('overflow-hidden');
+
+    // Dense 30-day bars have NO inner text labels (preventing flex intrinsic-width overflow)
+    const bar26 = await screen.findByTestId('usage-daily-bar-2026-11-26');
+    expect(bar26.textContent).toBe('');
+
+    // Separate X-axis renders sparse tick labels only (<= 8 ticks for 30 days)
+    const xaxis = screen.getByTestId('usage-daily-xaxis');
+    expect(xaxis.children.length).toBeGreaterThanOrEqual(5);
+    expect(xaxis.children.length).toBeLessThanOrEqual(8);
+
+    // Real preset provider 'qwen' renders friendly DashScope Chinese name
+    expect(screen.getByTestId('usage-provider-row-llm-qwen')).toHaveTextContent(
+      '阿里云百炼 · qwen-plus',
+    );
+  });
 });

@@ -383,7 +383,7 @@ export function UsageOverviewPage({
 
                 <section
                   data-testid="usage-current-meeting-card"
-                  className="flex flex-col justify-between gap-[12px] rounded-[12px] border border-hairline bg-surface px-[20px] py-[16px] shadow-card lg:col-span-5"
+                  className="flex min-w-0 flex-col justify-between gap-[12px] overflow-hidden rounded-[12px] border border-hairline bg-surface px-[20px] py-[16px] shadow-card lg:col-span-5"
                 >
                   <div className="space-y-[10px]">
                     <div className="flex items-center justify-between gap-2">

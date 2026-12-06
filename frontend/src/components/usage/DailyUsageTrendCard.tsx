@@ -145,10 +145,27 @@ export function DailyUsageTrendCard({
 
   const isDense = days.length > 10;
 
+  const denseTicks = useMemo(() => {
+    if (!isDense || days.length === 0) {
+      return [];
+    }
+    const lastIdx = days.length - 1;
+    const indices = new Set<number>([0, lastIdx]);
+    const step = Math.max(1, Math.round(lastIdx / 5));
+    for (let i = step; i < lastIdx; i += step) {
+      if (lastIdx - i >= Math.ceil(step / 2)) {
+        indices.add(i);
+      }
+    }
+    return [...indices]
+      .sort((a, b) => a - b)
+      .map((i) => ({ index: i, date: days[i].date }));
+  }, [days, isDense]);
+
   return (
     <section
       data-testid="usage-daily-trend-card"
-      className="flex flex-col justify-between gap-[12px] rounded-[12px] border border-hairline bg-surface px-[20px] py-[16px] shadow-card lg:col-span-7"
+      className="flex min-w-0 flex-col justify-between gap-[12px] overflow-hidden rounded-[12px] border border-hairline bg-surface px-[20px] py-[16px] shadow-card lg:col-span-7"
     >
       {/* Header: Title + Timezone badge + Range Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -333,60 +350,59 @@ export function DailyUsageTrendCard({
           {/* Bar Chart Grid */}
           <div
             data-testid="usage-daily-chart"
-            className="flex items-stretch gap-2 pt-1"
+            className="flex min-w-0 items-stretch gap-2 pt-1"
           >
             {/* Y-Axis */}
-            <div className="tabular-nums-strict flex w-[42px] shrink-0 flex-col justify-between pb-[22px] text-right text-[10.5px] leading-[14px] text-ink-muted">
+            <div className="tabular-nums-strict flex w-[42px] shrink-0 flex-col justify-between pb-[24px] text-right text-[10.5px] leading-[14px] text-ink-muted">
               <span>{formatAxisTick(maxValue, metric)}</span>
               <span>{formatAxisTick(maxValue / 2, metric)}</span>
               <span>{formatAxisTick(0, metric)}</span>
             </div>
 
-            {/* Plot Columns */}
-            <div className="relative flex flex-1 flex-col">
-              {/* Background gridlines */}
-              <div className="pointer-events-none absolute inset-x-0 top-0 bottom-[22px] flex flex-col justify-between">
-                <div className="border-t border-hairline" />
-                <div className="border-t border-hairline" />
-                <div className="border-t border-border-soft" />
-              </div>
+            {/* Plot Columns + Separate X-Axis (prevents 30-day date labels from overflowing flex width) */}
+            <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+              <div className="relative h-[126px] w-full">
+                {/* Background gridlines */}
+                <div className="pointer-events-none absolute inset-0 flex flex-col justify-between">
+                  <div className="border-t border-hairline" />
+                  <div className="border-t border-hairline" />
+                  <div className="border-t border-border-soft" />
+                </div>
 
-              <div
-                className={cn(
-                  'relative z-10 flex h-[146px] items-end',
-                  isDense ? 'gap-[3px] px-1' : 'justify-around gap-2 px-2',
-                )}
-              >
-                {days.map((day, idx) => {
-                  const val = values[idx] ?? 0;
-                  const isZero = val <= 0;
-                  const isActive = activeDay?.date === day.date;
-                  const heightPct =
-                    !isZero && maxValue > 0 ? Math.max(8, Math.round((val / maxValue) * 100)) : 0;
-                  const isToday = idx === days.length - 1;
-                  const showTick =
-                    !isDense || idx === 0 || idx === days.length - 1 || idx % 5 === 0;
+                <div
+                  className={cn(
+                    'relative z-10 flex h-full w-full min-w-0 items-end',
+                    isDense ? 'gap-[3px] px-0.5' : 'justify-around gap-2 px-1',
+                  )}
+                >
+                  {days.map((day, idx) => {
+                    const val = values[idx] ?? 0;
+                    const isZero = val <= 0;
+                    const isActive = activeDay?.date === day.date;
+                    const heightPct =
+                      !isZero && maxValue > 0
+                        ? Math.max(8, Math.round((val / maxValue) * 100))
+                        : 0;
 
-                  return (
-                    <button
-                      key={day.date}
-                      type="button"
-                      data-testid={`usage-daily-bar-${day.date}`}
-                      data-zero={isZero ? 'true' : 'false'}
-                      aria-label={`${day.date} ${formatMetricBarLabel(val, metric)}`}
-                      onMouseEnter={() => setSelectedDate(day.date)}
-                      onFocus={() => setSelectedDate(day.date)}
-                      onClick={() => setSelectedDate(day.date)}
-                      className={cn(
-                        'group flex h-full flex-col items-center justify-end focus:outline-none',
-                        isDense ? 'min-w-0 flex-1' : 'w-[56px]',
-                      )}
-                    >
-                      <div className="flex h-[124px] w-full flex-col items-center justify-end">
+                    return (
+                      <button
+                        key={day.date}
+                        type="button"
+                        data-testid={`usage-daily-bar-${day.date}`}
+                        data-zero={isZero ? 'true' : 'false'}
+                        aria-label={`${day.date} ${formatMetricBarLabel(val, metric)}`}
+                        onMouseEnter={() => setSelectedDate(day.date)}
+                        onFocus={() => setSelectedDate(day.date)}
+                        onClick={() => setSelectedDate(day.date)}
+                        className={cn(
+                          'group flex h-full min-w-0 flex-1 flex-col items-center justify-end focus:outline-none',
+                          !isDense && 'max-w-[64px]',
+                        )}
+                      >
                         {!isDense ? (
                           <span
                             className={cn(
-                              'tabular-nums-strict mb-1 text-[10.5px] leading-[14px]',
+                              'tabular-nums-strict mb-1 max-w-full truncate text-[10.5px] leading-[14px]',
                               isActive
                                 ? 'font-bold text-brand dark:text-brand-hover'
                                 : isZero
@@ -397,36 +413,74 @@ export function DailyUsageTrendCard({
                             {formatMetricBarLabel(val, metric)}
                           </span>
                         ) : null}
-                        <div
-                          className={cn(
-                            'transition-all',
-                            isDense ? 'w-full max-w-[14px] rounded-t-[3px]' : 'w-[34px] rounded-t-[6px]',
-                            isZero
-                              ? 'h-[3px] rounded-[2px] bg-border-soft'
-                              : isActive
-                                ? 'bg-brand'
-                                : 'bg-brand/35 group-hover:bg-brand/60 dark:bg-brand/45',
-                          )}
-                          style={isZero ? undefined : { height: `${heightPct}%` }}
-                        />
-                      </div>
+                        <div className="flex w-full flex-1 items-end justify-center">
+                          <div
+                            className={cn(
+                              'transition-all',
+                              isDense
+                                ? 'w-full max-w-[12px] rounded-t-[3px]'
+                                : 'w-[34px] max-w-full rounded-t-[6px]',
+                              isZero
+                                ? 'h-[3px] rounded-[2px] bg-border-soft'
+                                : isActive
+                                  ? 'bg-brand'
+                                  : 'bg-brand/35 group-hover:bg-brand/60 dark:bg-brand/45',
+                            )}
+                            style={isZero ? undefined : { height: `${heightPct}%` }}
+                          />
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
+              {/* Dedicated X-Axis Label Row */}
+              {isDense ? (
+                <div
+                  data-testid="usage-daily-xaxis"
+                  className="tabular-nums-strict mt-[6px] flex h-[18px] w-full min-w-0 items-center justify-between text-[10.5px] leading-[16px] text-ink-muted"
+                >
+                  {denseTicks.map((tick) => {
+                    const isActive = activeDay?.date === tick.date;
+                    return (
                       <span
+                        key={tick.date}
                         className={cn(
-                          'tabular-nums-strict mt-[6px] h-[16px] whitespace-nowrap text-[10.5px] leading-[16px]',
-                          !showTick && 'invisible',
+                          'shrink-0',
+                          isActive && 'font-bold text-brand dark:text-brand-hover',
+                        )}
+                      >
+                        {formatShortDate(tick.date)}
+                      </span>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div
+                  data-testid="usage-daily-xaxis"
+                  className="tabular-nums-strict mt-[6px] flex h-[18px] w-full min-w-0 justify-around gap-2 px-1 text-[10.5px] leading-[16px]"
+                >
+                  {days.map((day, idx) => {
+                    const isActive = activeDay?.date === day.date;
+                    const isToday = idx === days.length - 1;
+                    return (
+                      <span
+                        key={day.date}
+                        className={cn(
+                          'min-w-0 flex-1 max-w-[64px] truncate text-center',
                           isActive
                             ? 'font-bold text-brand dark:text-brand-hover'
                             : 'text-ink-muted',
                         )}
                       >
                         {formatShortDate(day.date)}
-                        {!isDense && isToday ? ' 今日' : ''}
+                        {isToday ? ' 今日' : ''}
                       </span>
-                    </button>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         </div>
