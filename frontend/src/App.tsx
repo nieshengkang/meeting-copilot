@@ -187,11 +187,11 @@ export function App() {
         })
         .catch(() => {
           if (!cancelled) {
-            setAppVersion('1.7.1');
+            setAppVersion('1.8.0');
           }
         });
     } else {
-      setAppVersion('1.7.1');
+      setAppVersion('1.8.0');
     }
     return () => {
       cancelled = true;
@@ -494,7 +494,7 @@ export function App() {
                     data-testid="first-launch-titlebar-label"
                     className="app-drag-region select-none text-[11.5px] font-medium leading-[16px] text-ink-muted"
                   >
-                    首次启动引导 · Meeting Copilot v{appVersion ?? '1.7.1'}
+                    首次启动引导 · Meeting Copilot v{appVersion ?? '1.8.0'}
                   </span>
                 ) : activeTab !== 'meeting' &&
                 (meetingState === 'listening' || meetingState === 'paused') ? (
