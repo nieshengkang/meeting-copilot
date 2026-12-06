@@ -320,6 +320,32 @@ export function HistoryDetailPaperSkeleton({
 }
 
 /**
+ * Screen P5: 4 KPI card proportional skeleton row for UsageOverviewPage.
+ */
+export function UsageKpiSkeletonRow() {
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      aria-live="polite"
+      data-testid="usage-kpi-loading"
+      className="grid grid-cols-1 gap-[16px] sm:grid-cols-2 lg:grid-cols-4"
+    >
+      {[0, 1, 2, 3].map((idx) => (
+        <div
+          key={idx}
+          className="flex flex-col items-start gap-[10px] rounded-[12px] border border-hairline bg-surface px-[18px] py-[16px] shadow-card"
+        >
+          <Skeleton className="h-[14px] w-24 rounded-[4px]" />
+          <Skeleton strong className="h-[30px] w-28 rounded-[6px]" />
+          <Skeleton className="h-[22px] w-36 rounded-[6px]" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
  * Screen P5: Anti-Fake neutral stepped bar chart skeleton for Usage Insights.
  * Explicitly labeled as structural placeholder (never impersonates real billing data).
  */

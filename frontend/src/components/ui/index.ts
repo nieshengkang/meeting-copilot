@@ -90,6 +90,7 @@ export {
   GlossaryListSkeleton,
   HistoryListSkeleton,
   HistoryDetailPaperSkeleton,
+  UsageKpiSkeletonRow,
   UsageChartSkeleton,
   UsageTableSkeleton,
   ExplainSectionSkeleton,

@@ -21,9 +21,13 @@ import {
   HistoryDetailPaperSkeleton,
   HistoryListSkeleton,
   UsageChartSkeleton,
+  UsageKpiSkeletonRow,
   UsageTableSkeleton,
 } from '../src/components/ui';
+import { MeetingPage } from '../src/pages/MeetingPage';
+import { UsageOverviewPage } from '../src/pages/UsageOverviewPage';
 import { LocalCoreApiClient } from '../src/services/apiClient';
+import type { CopilotBridgeApi } from '../src/types/bridge';
 import { useConnectionStore } from '../src/stores/connectionStore';
 import { useKbStore } from '../src/stores/kbStore';
 import { useMeetingStore } from '../src/stores/meetingStore';
@@ -193,6 +197,7 @@ describe('Wave 15 — Desktop Splash (Screen N), First-Launch (Screen O) & Globa
           <GlossaryListSkeleton />
           <HistoryListSkeleton />
           <HistoryDetailPaperSkeleton bannerText="后台正在生成 7 段结构化纪要" />
+          <UsageKpiSkeletonRow />
           <UsageChartSkeleton />
           <table>
             <tbody>
@@ -209,6 +214,7 @@ describe('Wave 15 — Desktop Splash (Screen N), First-Launch (Screen O) & Globa
       expect(screen.getByTestId('glossary-list-skeleton')).toHaveAttribute('aria-busy', 'true');
       expect(screen.getByTestId('history-list-skeleton')).toHaveAttribute('aria-busy', 'true');
       expect(screen.getByTestId('history-detail-skeleton')).toHaveAttribute('aria-busy', 'true');
+      expect(screen.getByTestId('usage-kpi-loading')).toHaveAttribute('aria-busy', 'true');
       expect(screen.getByTestId('usage-daily-loading')).toHaveAttribute('aria-busy', 'true');
       expect(screen.getByText('骨架占位 · 非真实数值')).toBeInTheDocument();
       expect(screen.getByTestId('usage-provider-loading')).toHaveAttribute('aria-busy', 'true');
@@ -241,6 +247,65 @@ describe('Wave 15 — Desktop Splash (Screen N), First-Launch (Screen O) & Globa
       });
       expect(screen.queryByTestId('app-shell-boot-skeleton')).not.toBeInTheDocument();
       expect(screen.getByTestId('first-launch-welcome')).toBeInTheDocument();
+    });
+
+    it('shows AppShellBootSkeleton immediately on Frame 0 in desktop mode and releases cleanly on backend error', () => {
+      vi.spyOn(useConnectionStore.getState(), 'initialize').mockResolvedValue(undefined);
+      window.copilotBridge = {
+        getBackendConnection: vi.fn(),
+        getAppStatus: vi.fn(),
+        getSecretStatus: vi.fn(),
+        saveSecrets: vi.fn(),
+        clearSecret: vi.fn(),
+        restartBackend: vi.fn(),
+        onBackendStatusChange: vi.fn(() => () => undefined),
+      } satisfies CopilotBridgeApi;
+
+      render(<App />);
+      expect(screen.getByTestId('app-shell-boot-skeleton')).toBeInTheDocument();
+
+      act(() => {
+        useConnectionStore.setState({
+          bridgeAvailable: true,
+          connection: {
+            baseUrl: '',
+            wsUrl: '',
+            token: '',
+            mode: 'managed',
+            state: 'error',
+            version: '1.7.1',
+            error: 'backend failed',
+          },
+        });
+      });
+      expect(screen.queryByTestId('app-shell-boot-skeleton')).not.toBeInTheDocument();
+    });
+
+    it('renders Screen P2 ASR handshake strip during connecting and Screen P5 KPI skeleton during UsageOverviewPage load', () => {
+      useConnectionStore.setState({ wsState: 'connected' });
+      useMeetingStore.setState({
+        meetingState: 'listening',
+        asrStatus: { loopback: 'connecting', mic: 'idle' },
+      });
+
+      const { unmount } = render(<MeetingPage isActive />);
+      const handshake = screen.getByTestId('meeting-asr-handshake-bar');
+      expect(handshake).toHaveAttribute('aria-busy', 'true');
+      expect(handshake).toHaveTextContent('正在校验 WASAPI 双路设备并与当前实时 ASR 服务建立加密握手');
+      unmount();
+
+      const pendingFetch = vi.fn(() => new Promise<Response>(() => undefined));
+      const pendingClient = new LocalCoreApiClient({
+        baseUrl: 'http://127.0.0.1:50000',
+        token: 't'.repeat(64),
+        fetchFn: pendingFetch,
+      });
+      useConnectionStore.setState({ apiClient: pendingClient });
+
+      render(<UsageOverviewPage />);
+      expect(screen.getByTestId('usage-kpi-loading')).toBeInTheDocument();
+      expect(screen.getByTestId('usage-daily-loading')).toBeInTheDocument();
+      expect(screen.getByTestId('usage-provider-loading')).toBeInTheDocument();
     });
   });
 
@@ -331,6 +396,57 @@ describe('Wave 15 — Desktop Splash (Screen N), First-Launch (Screen O) & Globa
       fireEvent.click(screen.getByTestId('meeting-readiness-dismiss-btn'));
       expect(screen.queryByTestId('meeting-readiness-checklist')).not.toBeInTheDocument();
       expect(useThemeStore.getState().readinessChecklistDismissed).toBe(true);
+    });
+
+    it('allows already-configured users to open Screen O FirstLaunchWelcome via F1 Help Center without mutating onboarding flags', async () => {
+      vi.spyOn(useConnectionStore.getState(), 'initialize').mockResolvedValue(undefined);
+      useThemeStore.getState().setOnboardingDismissed(true);
+      useThemeStore.getState().setTourSeenVersion('1.7.1');
+      useSettingsStore.setState({
+        settings: {
+          ...structuredClone(DEFAULT_APP_SETTINGS),
+          asr: { ...DEFAULT_APP_SETTINGS.asr, provider: 'volcengine' },
+        },
+        hasLoadedSettings: true,
+        loading: false,
+      });
+      useKbStore.setState({
+        kbs: [
+          {
+            id: 'kb-1',
+            name: '风控引擎 PRD',
+            description: '',
+            enabled: true,
+            doc_count: 5,
+            chunk_count: 42,
+            embedding_provider: 'dashscope',
+            embedding_model: 'text-embedding-v3',
+            embedding_dim: 1024,
+            needs_reindex: false,
+            created_at: '2026-12-06T00:00:00Z',
+            updated_at: '2026-12-06T00:00:00Z',
+          },
+        ],
+      });
+
+      render(<App />);
+      expect(screen.queryByTestId('first-launch-welcome')).not.toBeInTheDocument();
+
+      fireEvent.keyDown(window, { key: 'F1' });
+      const openWelcomeBtn = await screen.findByTestId('help-open-welcome-btn');
+      fireEvent.click(openWelcomeBtn);
+
+      const welcome = await screen.findByTestId('first-launch-welcome');
+      expect(welcome).toHaveTextContent('已配置模型');
+      expect(welcome).toHaveTextContent('已导入 5 篇文档');
+      expect(welcome).toHaveTextContent('当前为手动重看模式');
+
+      fireEvent.click(screen.getByTestId('onboarding-later-btn'));
+      await waitFor(() => {
+        expect(screen.queryByTestId('first-launch-welcome')).not.toBeInTheDocument();
+      });
+      expect(useThemeStore.getState().onboardingDismissed).toBe(true);
+      expect(useThemeStore.getState().tourSeenVersion).toBe('1.7.1');
     });
   });
 });

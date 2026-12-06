@@ -1310,12 +1310,13 @@ export function SettingsPage() {
 
           <button
             type="button"
+            aria-busy={saving}
             disabled={!canCallApi || saving}
             onClick={() => void handleSaveNonSensitive()}
             className="inline-flex items-center gap-1.5 rounded-[8px] bg-brand px-[16px] py-[7px] text-[13px] font-medium leading-[18px] text-white transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
           >
             {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-            <span>{dirty ? '保存更改 *' : '保存更改'}</span>
+            <span>{saving ? '保存中…' : dirty ? '保存更改 *' : '保存更改'}</span>
           </button>
         </div>
       </header>

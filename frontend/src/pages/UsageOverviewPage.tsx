@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertCircle, BarChart3, FlaskConical, RefreshCw } from 'lucide-react';
-import { Badge, EmptyState } from '../components/ui';
+import { Badge, EmptyState, UsageKpiSkeletonRow } from '../components/ui';
 import { DailyUsageTrendCard } from '../components/usage/DailyUsageTrendCard';
 import { ProviderCostBreakdownCard } from '../components/usage/ProviderCostBreakdownCard';
 import {
@@ -308,67 +308,71 @@ export function UsageOverviewPage({
             />
           ) : (
             <>
-              {/* Screen L: 4 KPI Cards Row */}
-              <div className="grid grid-cols-1 gap-[16px] sm:grid-cols-2 lg:grid-cols-4">
-                <div className="flex flex-col items-start gap-[10px] rounded-[12px] border border-hairline bg-surface px-[18px] py-[16px] shadow-card">
-                  <p className="text-[12.5px] font-medium leading-[18px] text-ink-secondary">
-                    {providerData ? `${rangeLabel}预估总费用` : '本机预估总费用'}
-                  </p>
-                  <p
-                    data-testid="usage-overview-total-cost"
-                    className="tabular-nums-strict text-[24px] font-bold leading-[32px] text-ink-primary"
-                  >
-                    {kpiSource ? formatCostLabel(kpiCostCny, kpiHasMock) : '—'}
-                  </p>
-                  <span className="inline-flex rounded-[6px] bg-brand-soft px-[8px] py-[3px] text-[11.5px] font-medium leading-[16px] text-brand dark:text-brand-hover">
-                    {providerData
-                      ? `${providerGroupCount} 组服务商 · 按参考价估算`
-                      : '按参考单价本机估算'}
-                  </span>
-                </div>
+              {/* Screen L / Screen P5: 4 KPI Cards Row (Skeleton while initial load settles) */}
+              {(summaryLoading || providerLoading) && !kpiSource ? (
+                <UsageKpiSkeletonRow />
+              ) : (
+                <div className="grid grid-cols-1 gap-[16px] sm:grid-cols-2 lg:grid-cols-4">
+                  <div className="flex flex-col items-start gap-[10px] rounded-[12px] border border-hairline bg-surface px-[18px] py-[16px] shadow-card">
+                    <p className="text-[12.5px] font-medium leading-[18px] text-ink-secondary">
+                      {providerData ? `${rangeLabel}预估总费用` : '本机预估总费用'}
+                    </p>
+                    <p
+                      data-testid="usage-overview-total-cost"
+                      className="tabular-nums-strict text-[24px] font-bold leading-[32px] text-ink-primary"
+                    >
+                      {kpiSource ? formatCostLabel(kpiCostCny, kpiHasMock) : '—'}
+                    </p>
+                    <span className="inline-flex rounded-[6px] bg-brand-soft px-[8px] py-[3px] text-[11.5px] font-medium leading-[16px] text-brand dark:text-brand-hover">
+                      {providerData
+                        ? `${providerGroupCount} 组服务商 · 按参考价估算`
+                        : '按参考单价本机估算'}
+                    </span>
+                  </div>
 
-                <div className="flex flex-col items-start gap-[10px] rounded-[12px] border border-hairline bg-surface px-[18px] py-[16px] shadow-card">
-                  <p className="text-[12.5px] font-medium leading-[18px] text-ink-secondary">
-                    实时语音识别（ASR）
-                  </p>
-                  <p className="tabular-nums-strict text-[24px] font-bold leading-[32px] text-ink-primary">
-                    {kpiSource ? formatAsrDurationShort(kpiAsrDurationS) : '—'}
-                  </p>
-                  <span className="tabular-nums-strict inline-flex rounded-[6px] bg-subtle px-[8px] py-[3px] text-[11.5px] font-medium leading-[16px] text-ink-secondary">
-                    {providerData
-                      ? `双路独立记账 · ${asrRecordCount} 次通道`
-                      : usage
-                        ? `${usage.total.meeting_count} 场会议`
-                        : '等待数据'}
-                  </span>
-                </div>
+                  <div className="flex flex-col items-start gap-[10px] rounded-[12px] border border-hairline bg-surface px-[18px] py-[16px] shadow-card">
+                    <p className="text-[12.5px] font-medium leading-[18px] text-ink-secondary">
+                      实时语音识别（ASR）
+                    </p>
+                    <p className="tabular-nums-strict text-[24px] font-bold leading-[32px] text-ink-primary">
+                      {kpiSource ? formatAsrDurationShort(kpiAsrDurationS) : '—'}
+                    </p>
+                    <span className="tabular-nums-strict inline-flex rounded-[6px] bg-subtle px-[8px] py-[3px] text-[11.5px] font-medium leading-[16px] text-ink-secondary">
+                      {providerData
+                        ? `双路独立记账 · ${asrRecordCount} 次通道`
+                        : usage
+                          ? `${usage.total.meeting_count} 场会议`
+                          : '等待数据'}
+                    </span>
+                  </div>
 
-                <div className="flex flex-col items-start gap-[10px] rounded-[12px] border border-hairline bg-surface px-[18px] py-[16px] shadow-card">
-                  <p className="text-[12.5px] font-medium leading-[18px] text-ink-secondary">
-                    大模型解释与纪要（LLM）
-                  </p>
-                  <p className="tabular-nums-strict text-[24px] font-bold leading-[32px] text-ink-primary">
-                    {kpiSource ? formatTokenCompact(kpiLlmTokens) : '—'}
-                  </p>
-                  <span className="tabular-nums-strict inline-flex rounded-[6px] bg-subtle px-[8px] py-[3px] text-[11.5px] font-medium leading-[16px] text-ink-secondary">
-                    {kpiSource
-                      ? `输入 ${formatTokenCompact(kpiLlmIn)} · 输出 ${formatTokenCompact(kpiLlmOut)}`
-                      : '输入 0 · 输出 0'}
-                  </span>
-                </div>
+                  <div className="flex flex-col items-start gap-[10px] rounded-[12px] border border-hairline bg-surface px-[18px] py-[16px] shadow-card">
+                    <p className="text-[12.5px] font-medium leading-[18px] text-ink-secondary">
+                      大模型解释与纪要（LLM）
+                    </p>
+                    <p className="tabular-nums-strict text-[24px] font-bold leading-[32px] text-ink-primary">
+                      {kpiSource ? formatTokenCompact(kpiLlmTokens) : '—'}
+                    </p>
+                    <span className="tabular-nums-strict inline-flex rounded-[6px] bg-subtle px-[8px] py-[3px] text-[11.5px] font-medium leading-[16px] text-ink-secondary">
+                      {kpiSource
+                        ? `输入 ${formatTokenCompact(kpiLlmIn)} · 输出 ${formatTokenCompact(kpiLlmOut)}`
+                        : '输入 0 · 输出 0'}
+                    </span>
+                  </div>
 
-                <div className="flex flex-col items-start gap-[10px] rounded-[12px] border border-hairline bg-surface px-[18px] py-[16px] shadow-card">
-                  <p className="text-[12.5px] font-medium leading-[18px] text-ink-secondary">
-                    知识库向量化（Embedding）
-                  </p>
-                  <p className="tabular-nums-strict text-[24px] font-bold leading-[32px] text-ink-primary">
-                    {kpiSource ? formatTokenCompact(kpiEmbTokens) : '—'}
-                  </p>
-                  <span className="inline-flex rounded-[6px] bg-success-soft px-[8px] py-[3px] text-[11.5px] font-medium leading-[16px] text-status-success">
-                    本地混合检索免费（¥0.00）
-                  </span>
+                  <div className="flex flex-col items-start gap-[10px] rounded-[12px] border border-hairline bg-surface px-[18px] py-[16px] shadow-card">
+                    <p className="text-[12.5px] font-medium leading-[18px] text-ink-secondary">
+                      知识库向量化（Embedding）
+                    </p>
+                    <p className="tabular-nums-strict text-[24px] font-bold leading-[32px] text-ink-primary">
+                      {kpiSource ? formatTokenCompact(kpiEmbTokens) : '—'}
+                    </p>
+                    <span className="inline-flex rounded-[6px] bg-success-soft px-[8px] py-[3px] text-[11.5px] font-medium leading-[16px] text-status-success">
+                      本地混合检索免费（¥0.00）
+                    </span>
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Screen L: Middle Row (Daily Trend Bar Chart + Recent Meeting Share & Transparent Billing) */}
               <div className="grid grid-cols-1 gap-[16px] lg:grid-cols-12">

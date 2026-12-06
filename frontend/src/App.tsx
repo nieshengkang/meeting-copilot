@@ -22,6 +22,7 @@ import {
   resolveActiveRuntimeProfile,
   useConnectionStore,
 } from './stores/connectionStore';
+import { useKbStore } from './stores/kbStore';
 import { formatDurationMs, useMeetingStore } from './stores/meetingStore';
 import {
   evaluateLiveStartReadiness,
@@ -48,6 +49,8 @@ export function App() {
     useState(false);
   const [appVersion, setAppVersion] = useState<string | null>(null);
   const [helpCenterOpen, setHelpCenterOpen] = useState(false);
+  const [manualWelcomeOpen, setManualWelcomeOpen] = useState(false);
+  const [demoBootSkeleton, setDemoBootSkeleton] = useState(false);
   const [manualTourOpen, setManualTourOpen] = useState(false);
   const [tourSessionDismissed, setTourSessionDismissed] = useState(false);
   const [historyTarget, setHistoryTarget] = useState<{
@@ -79,7 +82,9 @@ export function App() {
   const audioDevices = useSettingsStore((s) => s.audioDevices);
   const hasLoadedSettings = useSettingsStore((s) => s.hasLoadedSettings);
   const settingsLoading = useSettingsStore((s) => s.loading);
+  const settingsError = useSettingsStore((s) => s.error);
   const loadSettings = useSettingsStore((s) => s.loadSettings);
+  const kbs = useKbStore((s) => s.kbs);
 
   const resolvedTheme = useThemeStore((s) => s.resolvedTheme);
   const onboardingDismissed = useThemeStore((s) => s.onboardingDismissed);
@@ -104,7 +109,13 @@ export function App() {
       if (typeof window !== 'undefined') {
         const params = new URLSearchParams(window.location.search);
         const tabParam = params.get('tab');
-        if (
+        if (tabParam === 'welcome') {
+          setManualWelcomeOpen(true);
+          setDemoBootSkeleton(false);
+        } else if (tabParam === 'loading') {
+          setDemoBootSkeleton(true);
+          setManualWelcomeOpen(false);
+        } else if (
           tabParam === 'meeting' ||
           tabParam === 'knowledge' ||
           tabParam === 'history' ||
@@ -293,23 +304,39 @@ export function App() {
     if (tab !== 'history') {
       setHistoryTarget(null);
     }
+    setManualWelcomeOpen(false);
+    setDemoBootSkeleton(false);
     setOnboardingSessionDismissed(true);
     setActiveTab(tab);
   }, []);
 
+  const hasDesktopBridge =
+    bridgeAvailable || (typeof window !== 'undefined' && Boolean(getCopilotBridge()));
+  const isDesktopBackendBroken =
+    appStatus?.backendState === 'error' ||
+    appStatus?.backendState === 'stopped' ||
+    connection?.state === 'error' ||
+    connection?.state === 'stopped';
+
   const isAppBootLoading =
     !isFloating &&
-    !isFigmaDemo &&
-    ((Boolean(apiClient) && !hasLoadedSettings && settingsLoading) ||
-      (bridgeAvailable && connection?.state === 'starting'));
+    (demoBootSkeleton ||
+      (!isFigmaDemo &&
+        ((Boolean(apiClient) && !hasLoadedSettings && !settingsError) ||
+          (hasDesktopBridge &&
+            !isDesktopBackendBroken &&
+            !hasLoadedSettings &&
+            !settingsError &&
+            (connection === null || connection.state === 'starting' || settingsLoading)))));
 
   const showOnboarding =
     !isFloating &&
     !isAppBootLoading &&
-    hasLoadedSettings &&
-    isAllDefaultMock(settings) &&
-    !onboardingDismissed &&
-    !onboardingSessionDismissed;
+    (manualWelcomeOpen ||
+      (hasLoadedSettings &&
+        isAllDefaultMock(settings) &&
+        !onboardingDismissed &&
+        !onboardingSessionDismissed));
 
   // M7-FE-003 AC-5: Setup wizard has priority; product tour auto-shows only after wizard finishes/closes
   const showAutoProductTour =
@@ -388,6 +415,10 @@ export function App() {
   }
 
   const dismissOnboarding = (persist: boolean) => {
+    if (manualWelcomeOpen) {
+      setManualWelcomeOpen(false);
+      return;
+    }
     if (persist) {
       setOnboardingDismissed(true);
       // Wave 15 (OD-026 / Decision 18 §2.3): Completing or skipping the first-install
@@ -403,6 +434,8 @@ export function App() {
 
   const mainContentHidden = isAppBootLoading || showOnboarding;
   const detectedLoopback = audioDevices?.is_mock ? [] : (audioDevices?.outputs ?? []);
+  const totalKbDocCount = kbs.reduce((sum, kb) => sum + (kb.doc_count ?? 0), 0);
+  const modelsConfigured = !isAllDefaultMock(settings);
 
   return (
     <TooltipProvider delayDuration={200}>
@@ -480,8 +513,11 @@ export function App() {
               ) : showOnboarding ? (
                 <FirstLaunchWelcome
                   isProduction={isProduction}
+                  modelsReady={modelsConfigured}
+                  kbDocCount={totalKbDocCount}
                   audioReady={detectedLoopback.length > 0}
                   audioDeviceHint={detectedLoopback[0]?.name}
+                  manualPreview={manualWelcomeOpen}
                   onConfigureModels={(persist) => {
                     dismissOnboarding(persist);
                     setActiveTab('settings');
@@ -559,6 +595,7 @@ export function App() {
         onSelectTab={handleSelectTab}
         onToggleFloatingWindow={handleToggleFloatingWindow}
         onOpenHelpCenter={() => setHelpCenterOpen(true)}
+        onOpenWelcome={() => setManualWelcomeOpen(true)}
       />
 
       <HelpCenterModal
@@ -566,6 +603,7 @@ export function App() {
         appVersion={appVersion}
         onOpenChange={setHelpCenterOpen}
         onReplayTour={() => setManualTourOpen(true)}
+        onOpenWelcome={() => setManualWelcomeOpen(true)}
       />
 
       <ProductTourModal

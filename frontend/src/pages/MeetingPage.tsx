@@ -1579,12 +1579,14 @@ export function MeetingPage({
                 <button
                   type="button"
                   data-testid="explain-now-btn"
+                  aria-busy={explainingNow || undefined}
                   disabled={!canTriggerExplain || explainingNow}
                   onClick={() => void handleExplainNow()}
-                  className="inline-flex shrink-0 items-center rounded-[8px] border border-border-soft bg-surface px-[12px] py-[6px] text-[13px] font-medium leading-[18px] text-ink-primary transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-[8px] border border-border-soft bg-surface px-[12px] py-[6px] text-[13px] font-medium leading-[18px] text-ink-primary transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
                 >
+                  {explainingNow ? <Loader2 className="h-3.5 w-3.5 animate-spin text-brand dark:text-brand-hover" /> : null}
                   <span className="whitespace-nowrap">
-                    {explainingNow ? '⚡ 解释中…' : '⚡ 立即解释'}
+                    {explainingNow ? '解释中…' : '⚡ 立即解释'}
                   </span>
                 </button>
               </TooltipTrigger>
@@ -1619,6 +1621,7 @@ export function MeetingPage({
                 <button
                   type="button"
                   data-testid="meeting-start-btn"
+                  aria-busy={!isConnected || undefined}
                   disabled={!isConnected || (isProduction && !startReadiness.ready)}
                   title={
                     !isConnected
@@ -1722,6 +1725,27 @@ export function MeetingPage({
             {micEnabled ? formatAsrChannelStatus(asrStatus.mic) : '已静音'}
           </span>
         </div>
+
+        {/* Wave 15 (Screen P2): Live WASAPI / ASR Connecting Handshake Strip */}
+        {meetingState === 'listening' &&
+        (asrStatus.loopback === 'connecting' || asrStatus.mic === 'connecting') ? (
+          <div
+            data-testid="meeting-asr-handshake-bar"
+            role="status"
+            aria-busy="true"
+            aria-live="polite"
+            className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-xl border border-callout-border bg-callout px-4 py-2 text-xs font-medium text-brand dark:text-brand-hover"
+          >
+            <div className="flex items-center gap-2">
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+              <span>正在校验 WASAPI 双路设备并与当前实时 ASR 服务建立加密握手…</span>
+            </div>
+            <span className="tabular-nums-strict rounded-full bg-surface/80 px-2.5 py-0.5 text-[11px] font-normal text-ink-secondary">
+              他人 {formatAsrChannelStatus(asrStatus.loopback)} · 我{' '}
+              {micEnabled ? formatAsrChannelStatus(asrStatus.mic) : '已静音'}
+            </span>
+          </div>
+        ) : null}
 
         {/* Production Pre-Start Readiness Blocker Banner */}
         {meetingState === 'idle' && isProduction && isConnected && !startReadiness.ready ? (

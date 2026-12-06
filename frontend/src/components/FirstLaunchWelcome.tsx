@@ -6,8 +6,11 @@ import { Button, cn } from './ui';
 
 export interface FirstLaunchWelcomeProps {
   isProduction?: boolean;
+  modelsReady?: boolean;
+  kbDocCount?: number;
   audioReady?: boolean;
   audioDeviceHint?: string;
+  manualPreview?: boolean;
   onConfigureModels: (dontShowAgain: boolean) => void;
   onImportDocs: (dontShowAgain: boolean) => void;
   onCheckAudio: (dontShowAgain: boolean) => void;
@@ -24,8 +27,11 @@ export interface FirstLaunchWelcomeProps {
  */
 export function FirstLaunchWelcome({
   isProduction = false,
+  modelsReady = false,
+  kbDocCount = 0,
   audioReady = false,
   audioDeviceHint,
+  manualPreview = false,
   onConfigureModels,
   onImportDocs,
   onCheckAudio,
@@ -33,42 +39,50 @@ export function FirstLaunchWelcome({
   onDismiss,
 }: FirstLaunchWelcomeProps) {
   const [dontShowAgain, setDontShowAgain] = useState(true);
+  const docsReady = kbDocCount > 0;
 
   const stepCards = [
     {
       num: 'STEP 01',
-      badge: '主力推荐 · 待配置',
-      badgeClass: 'bg-brand-soft text-brand dark:text-brand-hover',
-      highlight: true,
+      badge: modelsReady ? '已配置模型' : '主力推荐 · 待配置',
+      badgeClass: modelsReady
+        ? 'bg-success-soft text-status-success'
+        : 'bg-brand-soft text-brand dark:text-brand-hover',
+      checked: modelsReady,
+      highlight: !modelsReady,
       title: '接入语音识别与大模型密钥',
       desc: isProduction
         ? '主力推荐火山引擎豆包 Seed-ASR（双向流式二遍精修 + 100 词动态热词），同时兼容阿里云百炼千问与本机 Ollama。'
         : '主力推荐火山引擎豆包 Seed-ASR（双向流式二遍精修 + 100 词动态热词），也支持先用演示模式熟悉完整流程。',
       detail: '所有 API Key 仅由 Windows DPAPI 本机加密存储，绝不上传第三方服务器。',
-      cta: '立即配置模型',
+      cta: modelsReady ? '调整模型与密钥' : '立即配置模型',
       ctaTestId: 'first-launch-step1-btn',
-      primary: true,
+      primary: !modelsReady,
       onClick: () => onConfigureModels(dontShowAgain),
     },
     {
       num: 'STEP 02',
-      badge: '可选 · 会前加分项',
-      badgeClass: 'bg-subtle text-ink-secondary',
+      badge: docsReady ? `已导入 ${kbDocCount} 篇文档` : '可选 · 会前加分项',
+      badgeClass: docsReady
+        ? 'bg-success-soft text-status-success'
+        : 'bg-subtle text-ink-secondary',
+      checked: docsReady,
       highlight: false,
       title: '导入首批项目文档与术语表',
       desc: '支持 Word / Excel / PDF / Markdown / CSV 等 7 类文档与超大表格整行表头复写切块，自动沉淀项目专属术语热词。',
       detail: '反幻觉铁律：历史需求关系仅依据您的本地知识库片段并附可点击出处。',
-      cta: '导入首批文档',
+      cta: docsReady ? '管理项目知识库' : '导入首批文档',
       ctaTestId: 'first-launch-import-kb-btn',
       primary: false,
       onClick: () => onImportDocs(dontShowAgain),
     },
     {
       num: 'STEP 03',
-      badge: audioReady ? '✓ 本机已自动检测就绪' : '开会前可快速检查',
+      badge: audioReady ? '本机已自动检测就绪' : '开会前可快速检查',
       badgeClass: audioReady
         ? 'bg-success-soft text-status-success'
         : 'bg-subtle text-ink-secondary',
+      checked: audioReady,
       highlight: false,
       title: '声卡回环与防共享隐身悬浮窗',
       desc: audioDeviceHint
@@ -137,7 +151,7 @@ export function FirstLaunchWelcome({
                       card.badgeClass,
                     )}
                   >
-                    {card.num === 'STEP 03' && audioReady ? (
+                    {card.checked ? (
                       <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
                     ) : null}
                     <span>{card.badge}</span>
@@ -193,22 +207,39 @@ export function FirstLaunchWelcome({
 
         {/* Bottom Trust & User-Freedom Action Bar */}
         <footer className="flex w-full flex-wrap items-center justify-between gap-4 border-t border-hairline pt-4">
-          <label className="inline-flex cursor-pointer select-none items-center gap-2 text-[12px] text-ink-secondary">
-            <input
-              type="checkbox"
-              data-testid="onboarding-dont-show-checkbox"
-              checked={dontShowAgain}
-              onChange={(e) => setDontShowAgain(e.target.checked)}
-              className="h-3.5 w-3.5 rounded border-border-soft accent-brand"
-            />
-            <img src={iconShield} alt="" width={14} height={14} className="shrink-0" />
-            <span>
-              完成或跳过后不再自动弹出（不再连弹 6 页导览，随时可按 F1 重看）
-            </span>
-          </label>
+          {manualPreview ? (
+            <div className="inline-flex items-center gap-2 text-[12px] text-ink-secondary">
+              <img src={iconShield} alt="" width={14} height={14} className="shrink-0" />
+              <span>当前为手动重看模式，返回工作台不会影响已有配置与引导状态</span>
+            </div>
+          ) : (
+            <label className="inline-flex cursor-pointer select-none items-center gap-2 text-[12px] text-ink-secondary">
+              <input
+                type="checkbox"
+                data-testid="onboarding-dont-show-checkbox"
+                checked={dontShowAgain}
+                onChange={(e) => setDontShowAgain(e.target.checked)}
+                className="h-3.5 w-3.5 rounded border-border-soft accent-brand"
+              />
+              <img src={iconShield} alt="" width={14} height={14} className="shrink-0" />
+              <span>
+                完成或跳过后不再自动弹出（不再连弹 6 页导览，随时可按 F1 重看）
+              </span>
+            </label>
+          )}
 
           <div className="flex flex-wrap items-center gap-2.5">
-            {!isProduction ? (
+            {manualPreview ? (
+              <Button
+                type="button"
+                data-testid="onboarding-later-btn"
+                variant="secondary"
+                size="sm"
+                onClick={() => onDismiss(false)}
+              >
+                <span>返回工作台</span>
+              </Button>
+            ) : !isProduction ? (
               <Button
                 type="button"
                 data-testid="onboarding-demo-btn"
@@ -238,7 +269,7 @@ export function FirstLaunchWelcome({
               size="sm"
               onClick={() => onConfigureModels(dontShowAgain)}
             >
-              <span>前往配置云端 / 本地模型</span>
+              <span>{modelsReady ? '前往系统设置' : '前往配置云端 / 本地模型'}</span>
               <ArrowRight className="h-3.5 w-3.5" />
             </Button>
           </div>
