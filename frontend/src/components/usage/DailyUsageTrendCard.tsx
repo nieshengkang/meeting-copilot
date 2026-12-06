@@ -282,7 +282,7 @@ export function DailyUsageTrendCard({
           </button>
         </div>
       ) : loading && days.length === 0 ? (
-        <UsageChartSkeleton label="正在聚合按日用量统计..." />
+        <UsageChartSkeleton label="正在聚合本地按日用量统计…" />
       ) : !data || !hasAnyRecord ? (
         <div
           data-testid="usage-daily-empty"

@@ -1147,12 +1147,14 @@ export function MeetingPage({
     <section
       data-testid="meeting-readiness-checklist"
       aria-label="开会前准备清单"
-      className="rounded-[14px] border border-hairline bg-surface p-4 shadow-soft"
+      className="flex flex-col gap-[12px] rounded-[14px] border border-hairline bg-surface px-[20px] pb-[16px] pt-[18px] shadow-card"
     >
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <h3 className="text-[14px] font-bold text-ink-primary">开会前准备清单</h3>
-          <span className="rounded-full bg-brand-soft px-2 py-0.5 text-[11px] font-medium text-brand dark:text-brand-hover tabular-nums-strict">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-[8px]">
+          <h3 className="text-[14.5px] font-bold leading-[21px] text-ink-primary">
+            开会前准备清单
+          </h3>
+          <span className="tabular-nums-strict rounded-full bg-brand-soft px-[8px] py-[2px] text-[11px] font-medium leading-[16px] text-brand dark:text-brand-hover">
             已完成 {readinessCompletedCount} / 3
           </span>
         </div>
@@ -1160,19 +1162,23 @@ export function MeetingPage({
           type="button"
           data-testid="meeting-readiness-dismiss-btn"
           onClick={() => setReadinessChecklistDismissed(true)}
-          className="inline-flex items-center gap-1 rounded-[6px] px-1.5 py-0.5 text-[11.5px] text-ink-muted transition-colors hover:bg-subtle hover:text-ink-primary"
+          className="inline-flex items-center gap-1 rounded-[6px] px-1.5 py-0.5 text-[11.5px] leading-[17px] text-ink-muted transition-colors hover:bg-subtle hover:text-ink-primary"
         >
-          <span>收起</span>
-          <X className="h-3 w-3" />
+          <span>收起 ×</span>
         </button>
       </div>
 
-      <div className="space-y-2">
-        <div className="flex items-center justify-between gap-3 rounded-[10px] border border-hairline bg-canvas/60 px-3.5 py-2.5">
-          <div className="flex min-w-0 items-center gap-2.5">
+      <div className="flex flex-col gap-[12px]">
+        <div
+          className={cn(
+            'flex min-h-[56px] items-center justify-between gap-3 rounded-[10px] border border-hairline px-[14px] py-[12px]',
+            modelReady ? 'bg-canvas' : 'bg-surface',
+          )}
+        >
+          <div className="flex min-w-0 items-center gap-[10px]">
             <span
               className={cn(
-                'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px] text-[11px] font-bold',
+                'inline-flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-[8px] text-[11px] font-bold leading-[16px]',
                 modelReady
                   ? 'bg-success-soft text-status-success'
                   : 'bg-brand-soft text-brand dark:text-brand-hover',
@@ -1181,16 +1187,26 @@ export function MeetingPage({
               {modelReady ? <Check className="h-3.5 w-3.5" /> : '01'}
             </span>
             <div className="min-w-0">
-              <div className="text-[12.5px] font-medium text-ink-primary">
+              <div
+                className={cn(
+                  'text-[13px] font-medium leading-[19px]',
+                  modelReady ? 'text-ink-secondary' : 'text-ink-primary',
+                )}
+              >
                 接入豆包 / 百炼模型密钥
               </div>
-              <p className="text-[11px] text-ink-muted">
+              <p
+                className={cn(
+                  'text-[11px] leading-[16px]',
+                  modelReady ? 'text-ink-muted' : 'text-ink-secondary',
+                )}
+              >
                 密钥仅由 Windows DPAPI 本机加密保护
               </p>
             </div>
           </div>
           {modelReady ? (
-            <span className="shrink-0 rounded-[6px] bg-success-soft px-2.5 py-1 text-[11px] font-medium text-status-success">
+            <span className="shrink-0 rounded-[6px] bg-success-soft px-[10px] py-[5px] text-[11.5px] font-medium leading-[17px] text-status-success">
               ✓ 已配置
             </span>
           ) : (
@@ -1198,18 +1214,23 @@ export function MeetingPage({
               type="button"
               data-testid="readiness-go-settings-btn"
               onClick={() => onNavigateToSettings?.()}
-              className="shrink-0 rounded-[6px] bg-brand-soft px-2.5 py-1 text-[11.5px] font-medium text-brand transition-colors hover:bg-brand/15 dark:text-brand-hover"
+              className="shrink-0 rounded-[6px] bg-brand-soft px-[10px] py-[5px] text-[11.5px] font-medium leading-[17px] text-brand transition-colors hover:bg-brand/15 dark:text-brand-hover"
             >
               去配置 →
             </button>
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-3 rounded-[10px] border border-hairline bg-canvas/60 px-3.5 py-2.5">
-          <div className="flex min-w-0 items-center gap-2.5">
+        <div
+          className={cn(
+            'flex items-center justify-between gap-3 rounded-[10px] border border-hairline px-[14px] py-[11px]',
+            docsReady ? 'bg-canvas' : 'bg-surface',
+          )}
+        >
+          <div className="flex min-w-0 items-center gap-[10px]">
             <span
               className={cn(
-                'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px] text-[11px] font-bold',
+                'inline-flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-[8px] text-[11px] font-bold leading-[16px]',
                 docsReady
                   ? 'bg-success-soft text-status-success'
                   : 'bg-subtle text-ink-secondary',
@@ -1218,16 +1239,21 @@ export function MeetingPage({
               {docsReady ? <Check className="h-3.5 w-3.5" /> : '02'}
             </span>
             <div className="min-w-0">
-              <div className="text-[12.5px] font-medium text-ink-primary">
+              <div
+                className={cn(
+                  'text-[12.5px] font-medium leading-[19px]',
+                  docsReady ? 'text-ink-secondary' : 'text-ink-primary',
+                )}
+              >
                 导入项目 PRD / Excel 文档（可选）
               </div>
-              <p className="text-[11px] text-ink-muted">
+              <p className="text-[11px] leading-[16px] text-ink-muted">
                 未导入亦可正常开会，历史关系区块将诚实提示未找到相关内容
               </p>
             </div>
           </div>
           {docsReady ? (
-            <span className="shrink-0 rounded-[6px] bg-success-soft px-2.5 py-1 text-[11px] font-medium text-status-success">
+            <span className="shrink-0 rounded-[6px] bg-success-soft px-[10px] py-[5px] text-[11.5px] font-medium leading-[17px] text-status-success">
               ✓ 已导入
             </span>
           ) : (
@@ -1235,18 +1261,23 @@ export function MeetingPage({
               type="button"
               data-testid="readiness-go-kb-btn"
               onClick={() => onNavigateToKnowledge?.()}
-              className="shrink-0 rounded-[6px] bg-subtle px-2.5 py-1 text-[11.5px] font-medium text-ink-primary transition-colors hover:bg-border-hairline"
+              className="shrink-0 rounded-[6px] bg-subtle px-[10px] py-[5px] text-[11.5px] font-medium leading-[17px] text-ink-primary transition-colors hover:bg-border-hairline"
             >
               去导入 →
             </button>
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-3 rounded-[10px] border border-hairline bg-canvas/60 px-3.5 py-2.5">
-          <div className="flex min-w-0 items-center gap-2.5">
+        <div
+          className={cn(
+            'flex items-center justify-between gap-3 rounded-[10px] border border-hairline px-[14px] py-[11px]',
+            loopbackReady ? 'bg-canvas' : 'bg-surface',
+          )}
+        >
+          <div className="flex min-w-0 items-center gap-[10px]">
             <span
               className={cn(
-                'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px] text-[11px] font-bold',
+                'inline-flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-[8px] text-[11px] font-bold leading-[16px]',
                 loopbackReady
                   ? 'bg-success-soft text-status-success'
                   : 'bg-subtle text-ink-secondary',
@@ -1255,10 +1286,15 @@ export function MeetingPage({
               {loopbackReady ? <Check className="h-3.5 w-3.5" /> : '03'}
             </span>
             <div className="min-w-0">
-              <div className="text-[12.5px] font-medium text-ink-primary">
+              <div
+                className={cn(
+                  'text-[12.5px] font-medium leading-[19px]',
+                  loopbackReady ? 'text-ink-secondary' : 'text-ink-primary',
+                )}
+              >
                 Windows WASAPI 声卡回环探测
               </div>
-              <p className="text-[11px] text-ink-muted">
+              <p className="text-[11px] leading-[16px] text-ink-muted">
                 {loopbackReady
                   ? `已检测到 ${detectedOutputs[0]?.name ?? '系统扬声器回环设备'}`
                   : '可在系统设置中检测本机扬声器回环与麦克风设备'}
@@ -1266,14 +1302,14 @@ export function MeetingPage({
             </div>
           </div>
           {loopbackReady ? (
-            <span className="shrink-0 rounded-[6px] bg-success-soft px-2.5 py-1 text-[11px] font-medium text-status-success">
+            <span className="shrink-0 rounded-[6px] bg-success-soft px-[10px] py-[5px] text-[11.5px] font-medium leading-[17px] text-status-success">
               ✓ 已就绪
             </span>
           ) : (
             <button
               type="button"
               onClick={() => onNavigateToSettings?.()}
-              className="shrink-0 rounded-[6px] bg-subtle px-2.5 py-1 text-[11.5px] font-medium text-ink-primary transition-colors hover:bg-border-hairline"
+              className="shrink-0 rounded-[6px] bg-subtle px-[10px] py-[5px] text-[11.5px] font-medium leading-[17px] text-ink-primary transition-colors hover:bg-border-hairline"
             >
               去检测 →
             </button>
@@ -1281,7 +1317,7 @@ export function MeetingPage({
         </div>
       </div>
 
-      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted">
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-[4px] text-[11px] leading-[16px] text-ink-muted">
         <p>提示：点击顶部「开始会议」或按 Alt+Shift+R 随时启动实时转写</p>
         {!isProduction ? (
           <button
@@ -1747,10 +1783,13 @@ export function MeetingPage({
             role="status"
             aria-busy="true"
             aria-live="polite"
-            className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-xl border border-callout-border bg-callout px-4 py-2 text-xs font-medium text-brand dark:text-brand-hover"
+            className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-[10px] border border-border-soft bg-callout px-[14px] py-[10px] text-[12px] font-medium leading-[17px] text-brand dark:text-brand-hover"
           >
-            <div className="flex items-center gap-2">
-              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+            <div className="flex items-center gap-[8px]">
+              <span
+                className="h-[8px] w-[8px] shrink-0 rounded-full bg-brand animate-pulse"
+                aria-hidden="true"
+              />
               <span>
                 正在校验 WASAPI 双路设备并与
                 {settings.asr.provider === 'volcengine'
@@ -1770,7 +1809,7 @@ export function MeetingPage({
               </span>
               <span
                 aria-disabled="true"
-                className="inline-flex cursor-not-allowed items-center rounded-[7px] bg-brand/85 px-2.5 py-1 text-[11px] font-medium text-white opacity-80"
+                className="inline-flex cursor-not-allowed items-center rounded-[7px] bg-brand px-[10px] py-[5px] text-[11px] font-medium leading-[16px] text-white"
               >
                 启动中…（禁用防连点）
               </span>

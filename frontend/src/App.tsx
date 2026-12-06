@@ -30,7 +30,13 @@ import {
   useSettingsStore,
 } from './stores/settingsStore';
 import { shouldAutoShowProductTour, useThemeStore } from './stores/themeStore';
-import { isFigmaDemoRoute, seedFigmaScreenADemo } from './utils/figmaDemoSeed';
+import {
+  isFigmaDemoRoute,
+  seedFigmaScreenADemo,
+  seedFigmaScreenO3Demo,
+  seedFigmaScreenODemo,
+  seedFigmaScreenP2Demo,
+} from './utils/figmaDemoSeed';
 
 export function isFloatingWindowRoute(search?: string): boolean {
   const raw =
@@ -103,16 +109,38 @@ export function App() {
 
   useEffect(() => {
     if (isFigmaDemo) {
-      seedFigmaScreenADemo();
-      setOnboardingSessionDismissed(true);
-      setTourSessionDismissed(true);
-      if (typeof window !== 'undefined') {
-        const params = new URLSearchParams(window.location.search);
-        const tabParam = params.get('tab');
-        if (tabParam === 'welcome') {
-          setManualWelcomeOpen(true);
-          setDemoBootSkeleton(false);
-        } else if (tabParam === 'loading') {
+      const params =
+        typeof window !== 'undefined'
+          ? new URLSearchParams(window.location.search)
+          : new URLSearchParams();
+      const tabParam = params.get('tab');
+      if (tabParam === 'welcome') {
+        seedFigmaScreenODemo();
+        setOnboardingSessionDismissed(false);
+        setTourSessionDismissed(true);
+        useThemeStore.getState().setOnboardingDismissed(false);
+        setManualWelcomeOpen(false);
+        setDemoBootSkeleton(false);
+      } else if (tabParam === 'readiness') {
+        seedFigmaScreenO3Demo();
+        setOnboardingSessionDismissed(true);
+        setTourSessionDismissed(true);
+        useThemeStore.getState().setReadinessChecklistDismissed(false);
+        setManualWelcomeOpen(false);
+        setDemoBootSkeleton(false);
+        setActiveTab('meeting');
+      } else if (tabParam === 'p2') {
+        seedFigmaScreenP2Demo();
+        setOnboardingSessionDismissed(true);
+        setTourSessionDismissed(true);
+        setManualWelcomeOpen(false);
+        setDemoBootSkeleton(false);
+        setActiveTab('meeting');
+      } else {
+        seedFigmaScreenADemo();
+        setOnboardingSessionDismissed(true);
+        setTourSessionDismissed(true);
+        if (tabParam === 'loading') {
           setDemoBootSkeleton(true);
           setManualWelcomeOpen(false);
         } else if (
@@ -124,10 +152,10 @@ export function App() {
         ) {
           setActiveTab(tabParam);
         }
-        const themeParam = params.get('theme');
-        if (themeParam === 'dark' || themeParam === 'light') {
-          useThemeStore.getState().setTheme(themeParam);
-        }
+      }
+      const themeParam = params.get('theme');
+      if (themeParam === 'dark' || themeParam === 'light') {
+        useThemeStore.getState().setTheme(themeParam);
       }
     }
   }, [isFigmaDemo]);
@@ -451,10 +479,14 @@ export function App() {
           />
 
           <div className="flex min-w-0 flex-1 flex-col bg-surface">
-            {/* Unified 28px Frameless WindowControls across all pages (Figma Screen A / C / D / E / G + Screen I Cross-Page Recording Pill + Screen O1 Welcome Caption) */}
+            {/* Unified Frameless WindowControls across all pages (Figma Screen A / C / D / E / G + Screen I Cross-Page Recording Pill + Screen O1 30px bordered Welcome Bar) */}
             <div
               data-testid="meeting-window-controls"
-              className="app-drag-region flex h-[28px] shrink-0 items-center justify-between gap-[16px] bg-surface pl-[18px] pr-[16px] pt-[6px]"
+              className={
+                showOnboarding
+                  ? 'app-drag-region flex h-[30px] shrink-0 items-center justify-between gap-[16px] border-b border-hairline bg-surface pl-[20px] pr-[16px]'
+                  : 'app-drag-region flex h-[28px] shrink-0 items-center justify-between gap-[16px] bg-surface pl-[18px] pr-[16px] pt-[6px]'
+              }
             >
               <div className="app-no-drag flex items-center gap-2">
                 {showOnboarding ? (
@@ -520,7 +552,7 @@ export function App() {
                   message={
                     connection?.state === 'starting'
                       ? '本地语音与检索引擎正在启动，请稍候…'
-                      : '正在同步本机配置与知识库列表…'
+                      : '正在同步本机配置与知识库列表（已保持三栏等高占位，加载完无跳动）'
                   }
                 />
               ) : showOnboarding ? (
@@ -594,11 +626,13 @@ export function App() {
           </div>
         </div>
 
-        {/* Full-Width BottomStatusBar (Figma Screen A/C/D/E/L: 27px flush footer across entire window) */}
+        {/* Full-Width BottomStatusBar (Figma Screen A/C/D/E/L/O1: 27px flush footer across entire window) */}
         <BottomStatusBar
           activeTab={activeTab}
           onSelectTab={handleSelectTab}
-          hotwordCount={isFigmaDemo ? 42 : null}
+          hotwordCount={showOnboarding ? 0 : isFigmaDemo ? 42 : null}
+          welcomeMode={showOnboarding}
+          modelsConfigured={modelsConfigured}
         />
       </div>
 

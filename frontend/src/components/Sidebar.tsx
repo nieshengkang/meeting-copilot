@@ -95,9 +95,24 @@ export function Sidebar({
 }: SidebarProps) {
   const storeCollapsed = useThemeStore((s) => s.sidebarCollapsed);
   const storeToggle = useThemeStore((s) => s.toggleSidebar);
+  const themePref = useThemeStore((s) => s.theme);
+  const resolvedTheme = useThemeStore((s) => s.resolvedTheme);
+  const setTheme = useThemeStore((s) => s.setTheme);
 
   const isCollapsed = collapsed !== undefined ? collapsed : storeCollapsed;
   const handleToggleCollapse = onToggleCollapse ?? storeToggle;
+
+  const appearanceSummary =
+    themePref === 'system'
+      ? `${resolvedTheme === 'dark' ? '深色' : '浅色'} · 跟随系统`
+      : resolvedTheme === 'dark'
+        ? '深色'
+        : '浅色';
+
+  const handleCycleTheme = () => {
+    const next = resolvedTheme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+  };
 
   const renderNavIcon = (item: NavItemConfig, active: boolean) => {
     const useExactFigmaAsset =
@@ -157,7 +172,7 @@ export function Sidebar({
             {item.id === 'meeting' && welcomeMode ? (
               <span
                 data-testid="sidebar-badge-welcome"
-                className="shrink-0 rounded-full bg-surface/90 px-1.5 py-0.5 text-[10px] font-medium leading-none text-brand shadow-xs dark:bg-brand/20 dark:text-brand-hover"
+                className="shrink-0 rounded-full bg-surface px-[6px] py-[1px] text-[10px] font-medium leading-[15px] text-brand dark:bg-brand/20 dark:text-brand-hover"
               >
                 欢迎
               </span>
@@ -165,7 +180,7 @@ export function Sidebar({
             {item.id === 'settings' && settingsPending ? (
               <span
                 data-testid="sidebar-badge-settings-pending"
-                className="shrink-0 rounded-full bg-status-warning/15 px-1.5 py-0.5 text-[10px] font-medium leading-none text-amber-700 dark:text-amber-300"
+                className="shrink-0 rounded-full bg-callout px-[6px] py-[1px] text-[10px] font-medium leading-[15px] text-status-warning dark:bg-warning-soft dark:text-amber-300"
               >
                 待配
               </span>
@@ -195,52 +210,98 @@ export function Sidebar({
         data-testid="app-sidebar"
         data-collapsed={isCollapsed ? 'true' : 'false'}
         className={cn(
-          'group/sidebar relative flex h-full shrink-0 flex-col justify-between border-r border-hairline bg-canvas pb-[16px] pt-[20px] transition-[width] duration-200 ease-out select-none',
+          'group/sidebar relative flex h-full shrink-0 flex-col justify-between border-r border-hairline pb-[16px] transition-[width] duration-200 ease-out select-none',
+          welcomeMode ? 'bg-surface pt-[18px]' : 'bg-canvas pt-[20px]',
           isCollapsed ? 'w-[64px] px-[8px]' : 'w-[188px] px-[12px]',
         )}
       >
-        {/* Top Section: BrandLogo + NavPrimary */}
-        <div className="flex w-full flex-col gap-[22px]">
+        {/* Top Section: BrandLogo + Navigation (Screen O1 groups all 5 navs at top; regular workspace splits main/utility) */}
+        <div
+          className={cn(
+            'flex w-full flex-col',
+            welcomeMode ? 'gap-[18px]' : 'gap-[22px]',
+          )}
+        >
           <div
             className={cn(
               'app-drag-region flex items-center',
-              isCollapsed ? 'justify-center pt-[4px]' : 'gap-[10px] pl-[8px] pt-[4px]',
+              isCollapsed
+                ? 'justify-center pt-[4px]'
+                : welcomeMode
+                  ? 'gap-[9px] px-[6px]'
+                  : 'gap-[10px] pl-[8px] pt-[4px]',
             )}
           >
-            <div className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[8px] bg-brand">
-              <img src={iconBrandWave} alt="" width={18} height={18} />
-            </div>
-            {!isCollapsed ? (
-              <div className="flex min-w-0 flex-col items-start">
-                <div className="truncate text-[14px] font-bold leading-[18px] text-ink-primary">
-                  Meeting
-                </div>
-                <div className="truncate text-[13px] font-medium leading-[16px] text-ink-secondary">
-                  Copilot
-                </div>
+            {welcomeMode ? (
+              <div className="flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[8px] bg-gradient-to-br from-[#4C82FF] via-[#3370FF] to-[#245BDB] shadow-[0_4px_10px_rgba(51,112,255,0.28)]">
+                <img src={iconBrandWave} alt="" width={16} height={16} />
               </div>
+            ) : (
+              <div className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[8px] bg-brand">
+                <img src={iconBrandWave} alt="" width={18} height={18} />
+              </div>
+            )}
+            {!isCollapsed ? (
+              welcomeMode ? (
+                <div className="flex min-w-0 flex-col items-start gap-px">
+                  <div className="truncate text-[13px] font-bold leading-[19px] text-ink-primary">
+                    Meeting Copilot
+                  </div>
+                  <div className="truncate text-[10px] font-normal leading-[15px] text-ink-muted">
+                    实时需求评审副驾驶
+                  </div>
+                </div>
+              ) : (
+                <div className="flex min-w-0 flex-col items-start">
+                  <div className="truncate text-[14px] font-bold leading-[18px] text-ink-primary">
+                    Meeting
+                  </div>
+                  <div className="truncate text-[13px] font-medium leading-[16px] text-ink-secondary">
+                    Copilot
+                  </div>
+                </div>
+              )
             ) : null}
           </div>
 
           <nav className="flex w-full flex-col gap-[4px]" aria-label="主导航">
             {MAIN_NAV_ITEMS.map(renderNavItem)}
+            {welcomeMode ? UTILITY_NAV_ITEMS.map(renderNavItem) : null}
           </nav>
         </div>
 
-        {/* Bottom Utility Navigation (Matches Figma Screen A NavBottom + Screen O1 Help shortcut) */}
-        <div className="flex w-full flex-col gap-[4px]">
-          {UTILITY_NAV_ITEMS.map(renderNavItem)}
-          {!isCollapsed && welcomeMode && onOpenHelpCenter ? (
-            <button
-              type="button"
-              data-testid="sidebar-help-btn"
-              onClick={onOpenHelpCenter}
-              className="mt-1 flex w-full items-center justify-between rounded-[8px] px-[12px] py-[6px] text-[11.5px] leading-[16px] text-ink-muted transition-colors hover:bg-subtle/80 hover:text-ink-primary"
-            >
-              <span className="truncate">帮助中心 &amp; 导览 (F1)</span>
-            </button>
-          ) : null}
-        </div>
+        {/* Bottom Utility Section: Screen O1 Appearance + Help Footer vs Regular Utility Nav */}
+        {welcomeMode ? (
+          !isCollapsed ? (
+            <div className="flex w-full flex-col gap-[6px] border-t border-hairline px-[6px] pt-[12px] text-[11px] leading-[16px]">
+              <button
+                type="button"
+                data-testid="sidebar-appearance-toggle"
+                onClick={handleCycleTheme}
+                className="truncate text-left font-normal text-ink-muted transition-colors hover:text-ink-primary"
+                title="点击快速切换浅色 / 深色外观"
+              >
+                外观：{appearanceSummary}
+              </button>
+              {onOpenHelpCenter ? (
+                <button
+                  type="button"
+                  data-testid="sidebar-help-btn"
+                  onClick={onOpenHelpCenter}
+                  className="truncate text-left font-medium text-ink-secondary transition-colors hover:text-ink-primary"
+                >
+                  帮助中心 &amp; 导览 (F1)
+                </button>
+              ) : null}
+            </div>
+          ) : (
+            <div />
+          )
+        ) : (
+          <div className="flex w-full flex-col gap-[4px]">
+            {UTILITY_NAV_ITEMS.map(renderNavItem)}
+          </div>
+        )}
 
         {/* Subtle Edge Collapse Toggle (revealed on hover/focus so resting state matches Figma 1:1) */}
         <Tooltip>

@@ -32,6 +32,9 @@ export interface BottomStatusBarProps {
   activeTab?: NavTab;
   onSelectTab?: (tab: NavTab) => void;
   hotwordCount?: number | null;
+  /** Wave 15 (Screen O1): First-launch welcome bottom bar parity */
+  welcomeMode?: boolean;
+  modelsConfigured?: boolean;
 }
 
 const WS_DIAGNOSTIC_LABELS: Record<string, string> = {
@@ -74,6 +77,8 @@ export function BottomStatusBar({
   activeTab = 'meeting',
   onSelectTab,
   hotwordCount,
+  welcomeMode = false,
+  modelsConfigured = false,
 }: BottomStatusBarProps) {
   const [restarting, setRestarting] = useState(false);
 
@@ -185,10 +190,19 @@ export function BottomStatusBar({
     }
   };
 
+  const totalKbDocs = kbs.reduce((acc, k) => acc + (k.doc_count || 0), 0);
+  const welcomeLeftLabel =
+    backendState === 'ready'
+      ? `本地核心已连接 (127.0.0.1) · ${modelsConfigured ? '实时链路已就绪' : '实时链路待配置模型'}`
+      : statusMeta.label;
+
   return (
     <footer
       data-testid="bottom-status-bar"
-      className="flex h-[27px] shrink-0 items-center justify-between gap-4 border-t border-hairline bg-canvas px-[18px] text-[11.5px] leading-[16px] text-ink-secondary select-none"
+      className={cn(
+        'flex h-[27px] shrink-0 items-center justify-between gap-4 border-t border-hairline text-[11px] leading-[16px] text-ink-secondary select-none',
+        welcomeMode ? 'bg-surface px-[16px]' : 'bg-canvas px-[18px] text-[11.5px]',
+      )}
     >
       {/* Left: Engine status dot & diagnostic Popover */}
       <div className="flex min-w-0 items-center gap-[6px]">
@@ -197,7 +211,15 @@ export function BottomStatusBar({
             <button
               type="button"
               data-testid="engine-diagnostic-trigger"
-              className="inline-flex h-[20px] items-center gap-[6px] rounded px-1 text-[11.5px] font-medium leading-[16px] text-ink-primary transition-colors hover:bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
+              className={cn(
+                'inline-flex h-[20px] items-center gap-[6px] rounded px-1 font-medium leading-[16px] transition-colors hover:bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35',
+                welcomeMode
+                  ? cn(
+                      'text-[11px]',
+                      statusMeta.isReady ? 'text-status-success' : 'text-ink-primary',
+                    )
+                  : 'text-[11.5px] text-ink-primary',
+              )}
             >
               {statusMeta.isReady ? (
                 <span className="inline-flex h-[7px] w-[7px] shrink-0 items-center justify-center">
@@ -208,7 +230,9 @@ export function BottomStatusBar({
                   className={cn('h-[7px] w-[7px] shrink-0 rounded-full', statusMeta.dotClass)}
                 />
               )}
-              <span className="truncate whitespace-nowrap">{statusMeta.label}</span>
+              <span className="truncate whitespace-nowrap">
+                {welcomeMode ? welcomeLeftLabel : statusMeta.label}
+              </span>
             </button>
           </PopoverTrigger>
 
@@ -302,83 +326,94 @@ export function BottomStatusBar({
         </Popover>
       </div>
 
-      {/* Middle: Contextual page status summary (1:1 Figma Screens A / C / D / E / L) */}
-      {(() => {
-        const kbCount = kbs.length;
-        const totalDocs = kbs.reduce((acc, k) => acc + (k.doc_count || 0), 0);
-        const totalChunks = kbs.reduce((acc, k) => acc + (k.chunk_count || 0), 0);
-        const hotwordSuffix = settings.asr.hotwords_enabled
-          ? typeof hotwordCount === 'number' && hotwordCount > 0
-            ? ` · 热词 ${hotwordCount} 条`
-            : ' · 动态热词'
-          : '';
-        const centerText =
-          activeTab === 'knowledge'
-            ? kbCount > 0
-              ? `知识库混合检索已就绪 · ${kbCount} 个库 · ${totalDocs} 篇文档 · ${totalChunks} 切片`
-              : '知识库混合检索已就绪 · 支持 7 类办公文档与 LanceDB + BM25 混合召回'
-            : activeTab === 'history'
-              ? '历史会议与纪要均仅保存在本机 SQLite 数据库 · 支持一键导出 Markdown'
-              : activeTab === 'settings'
-                ? `${isProd ? '生产模式' : '开发模式'} · ${asrDisplay} + ${llmDisplay}${hotwordSuffix}`
-                : activeTab === 'usage'
-                  ? '费用为本机按官方公开单价估算，最终以各云厂商控制台账单为准'
-                  : `识别：${asrDisplay} · 解释：${llmDisplay}${hotwordSuffix}`;
-        return (
-          <div
-            data-testid="bottom-model-summary"
-            className="hidden min-w-0 truncate text-[11.5px] font-normal leading-[16px] text-ink-secondary md:block"
-            title={centerText}
-          >
-            {centerText}
-          </div>
-        );
-      })()}
+      {/* Middle: Contextual page status summary (1:1 Figma Screens A / C / D / E / L; hidden in Screen O1 welcomeMode) */}
+      {!welcomeMode
+        ? (() => {
+            const kbCount = kbs.length;
+            const totalDocs = totalKbDocs;
+            const totalChunks = kbs.reduce((acc, k) => acc + (k.chunk_count || 0), 0);
+            const hotwordSuffix = settings.asr.hotwords_enabled
+              ? typeof hotwordCount === 'number' && hotwordCount > 0
+                ? ` · 热词 ${hotwordCount} 条`
+                : ' · 动态热词'
+              : '';
+            const centerText =
+              activeTab === 'knowledge'
+                ? kbCount > 0
+                  ? `知识库混合检索已就绪 · ${kbCount} 个库 · ${totalDocs} 篇文档 · ${totalChunks} 切片`
+                  : '知识库混合检索已就绪 · 支持 7 类办公文档与 LanceDB + BM25 混合召回'
+                : activeTab === 'history'
+                  ? '历史会议与纪要均仅保存在本机 SQLite 数据库 · 支持一键导出 Markdown'
+                  : activeTab === 'settings'
+                    ? `${isProd ? '生产模式' : '开发模式'} · ${asrDisplay} + ${llmDisplay}${hotwordSuffix}`
+                    : activeTab === 'usage'
+                      ? '费用为本机按官方公开单价估算，最终以各云厂商控制台账单为准'
+                      : `识别：${asrDisplay} · 解释：${llmDisplay}${hotwordSuffix}`;
+            return (
+              <div
+                data-testid="bottom-model-summary"
+                className="hidden min-w-0 truncate text-[11.5px] font-normal leading-[16px] text-ink-secondary md:block"
+                title={centerText}
+              >
+                {centerText}
+              </div>
+            );
+          })()
+        : null}
 
-      {/* Right: Encryption indicator & honest demo-mode shortcut */}
-      <div className="flex shrink-0 items-center gap-3">
-        {encryptionUnavailable ? (
-          <span
-            data-testid="bottom-encryption-status"
-            className="inline-flex items-center gap-[5px] text-[11.5px] font-medium text-amber-700 dark:text-amber-300"
-            title="当前本机系统加密服务不可用，请检查操作系统安全存储状态"
-          >
-            <AlertTriangle className="h-3 w-3 text-status-warning" />
-            <span>系统加密不可用</span>
-          </span>
-        ) : (
-          <span
-            data-testid="bottom-encryption-status"
-            className="inline-flex items-center gap-[5px] text-[11.5px] font-normal leading-[16px] text-ink-secondary"
-            title="密钥由本机系统加密保护，不上传、不明文保存"
-          >
-            <span className="inline-flex h-[12px] w-[12px] shrink-0 items-center justify-center">
-              <img
-                src={iconLock}
-                alt=""
-                width={12}
-                height={12}
-                className="dark:brightness-125"
-              />
+      {/* Right: Screen O1 welcome summary OR Encryption indicator & honest demo-mode shortcut */}
+      {welcomeMode ? (
+        <div
+          data-testid="bottom-welcome-summary"
+          className="shrink-0 truncate text-[11px] font-normal leading-[16px] text-ink-muted"
+        >
+          知识库 {totalKbDocs} 篇 · 热词 {typeof hotwordCount === 'number' ? hotwordCount : 0} 个 · 首次引导态 · F1 帮助中心
+        </div>
+      ) : (
+        <div className="flex shrink-0 items-center gap-3">
+          {encryptionUnavailable ? (
+            <span
+              data-testid="bottom-encryption-status"
+              className="inline-flex items-center gap-[5px] text-[11.5px] font-medium text-amber-700 dark:text-amber-300"
+              title="当前本机系统加密服务不可用，请检查操作系统安全存储状态"
+            >
+              <AlertTriangle className="h-3 w-3 text-status-warning" />
+              <span>系统加密不可用</span>
             </span>
-            <span className="whitespace-nowrap">本机加密存储</span>
-          </span>
-        )}
+          ) : (
+            <span
+              data-testid="bottom-encryption-status"
+              className="inline-flex items-center gap-[5px] text-[11.5px] font-normal leading-[16px] text-ink-secondary"
+              title="密钥由本机系统加密保护，不上传、不明文保存"
+            >
+              <span className="inline-flex h-[12px] w-[12px] shrink-0 items-center justify-center">
+                <img
+                  src={iconLock}
+                  alt=""
+                  width={12}
+                  height={12}
+                  className="dark:brightness-125"
+                />
+              </span>
+              <span className="whitespace-nowrap">本机加密存储</span>
+            </span>
+          )}
 
-        {mockStatus.kind !== 'none' ? (
-          <button
-            type="button"
-            data-testid="bottom-mock-badge"
-            data-mock-kind={mockStatus.kind}
-            onClick={() => onSelectTab?.('settings')}
-            title={mockStatus.title}
-            className="inline-flex h-4 items-center gap-1 rounded px-1.5 text-[11px] font-medium text-amber-700 transition-colors hover:bg-status-warning/15 dark:text-amber-300"
-          >
-            <FlaskConical className="h-3 w-3 text-status-warning" />
-            <span>{mockStatus.label}</span>
-          </button>
-        ) : null}
-      </div>
+          {mockStatus.kind !== 'none' ? (
+            <button
+              type="button"
+              data-testid="bottom-mock-badge"
+              data-mock-kind={mockStatus.kind}
+              onClick={() => onSelectTab?.('settings')}
+              title={mockStatus.title}
+              className="inline-flex h-4 items-center gap-1 rounded px-1.5 text-[11px] font-medium text-amber-700 transition-colors hover:bg-status-warning/15 dark:text-amber-300"
+            >
+              <FlaskConical className="h-3 w-3 text-status-warning" />
+              <span>{mockStatus.label}</span>
+            </button>
+          ) : null}
+        </div>
+      )}
     </footer>
   );
 }

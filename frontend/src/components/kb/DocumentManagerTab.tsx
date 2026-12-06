@@ -301,9 +301,9 @@ export function DocumentManagerTab({
                   role={isActiveStage ? 'status' : undefined}
                   aria-busy={isActiveStage || undefined}
                   className={cn(
-                    'rounded-[11px] border p-3 transition-colors',
+                    'rounded-[10px] border px-[14px] py-[12px] transition-colors',
                     isActiveStage
-                      ? 'border-brand/60 bg-surface shadow-soft'
+                      ? 'border-brand bg-surface dark:border-brand-hover'
                       : 'border-hairline bg-subtle/50',
                   )}
                 >
@@ -317,7 +317,7 @@ export function DocumentManagerTab({
                             : 'text-ink-muted',
                         )}
                       />
-                      <span className="truncate font-semibold text-ink-primary">
+                      <span className="truncate font-bold text-ink-primary">
                         {item.filename}
                       </span>
                       <span className="tabular-nums-strict text-[11px] text-ink-muted">
@@ -325,7 +325,7 @@ export function DocumentManagerTab({
                       </span>
                     </div>
                     {isActiveStage ? (
-                      <span className="tabular-nums-strict text-[12px] font-semibold text-brand dark:text-brand-hover">
+                      <span className="tabular-nums-strict text-[11.5px] font-semibold text-brand dark:text-brand-hover">
                         {Math.max(0, Math.min(100, Math.round(item.progress)))}%
                       </span>
                     ) : (
@@ -333,12 +333,7 @@ export function DocumentManagerTab({
                     )}
                   </div>
 
-                  <div
-                    className={cn(
-                      'mt-2 h-[5px] w-full overflow-hidden rounded-full',
-                      isActiveStage ? 'bg-brand-soft' : 'bg-subtle',
-                    )}
-                  >
+                  <div className="mt-[8px] h-[4px] w-full overflow-hidden rounded-full bg-subtle">
                     <div
                       className={cn(
                         'h-full rounded-full transition-all duration-300',
@@ -355,7 +350,7 @@ export function DocumentManagerTab({
                   </div>
 
                   {isActiveStage ? (
-                    <p className="mt-1.5 text-[11.5px] leading-[17px] text-ink-secondary">
+                    <p className="mt-[8px] text-[10.5px] leading-[15px] text-ink-secondary">
                       {buildUploadStageCaption(item, elapsedSec)}
                     </p>
                   ) : null}
