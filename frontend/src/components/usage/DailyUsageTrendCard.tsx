@@ -21,6 +21,7 @@ export interface DailyUsageTrendCardProps {
   onRetry: () => void;
   tzLabel: string;
   onNavigateToSettings?: () => void;
+  onNavigateToMeeting?: () => void;
 }
 
 const RANGE_OPTIONS: Array<{ value: DailyUsageRange; label: string }> = [
@@ -86,6 +87,7 @@ export function DailyUsageTrendCard({
   onRetry,
   tzLabel,
   onNavigateToSettings,
+  onNavigateToMeeting,
 }: DailyUsageTrendCardProps) {
   const [metric, setMetric] = useState<DailyTrendMetric>('cost');
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
@@ -299,14 +301,27 @@ export function DailyUsageTrendCard({
           <p className="max-w-[440px] text-[11.5px] leading-[17px] text-ink-secondary">
             开始一次真实会议或导入知识库文档后，将自动按本机自然日与服务商聚合统计；不展示任何示例柱图或估算假数。
           </p>
-          {onNavigateToSettings ? (
-            <button
-              type="button"
-              onClick={onNavigateToSettings}
-              className="mt-1 rounded-[8px] border border-border-soft bg-surface px-3 py-1 text-[12px] font-medium text-ink-primary hover:bg-subtle"
-            >
-              检查模型配置
-            </button>
+          {onNavigateToMeeting || onNavigateToSettings ? (
+            <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
+              {onNavigateToMeeting ? (
+                <button
+                  type="button"
+                  onClick={onNavigateToMeeting}
+                  className="rounded-[8px] border border-border-soft bg-surface px-3 py-1 text-[12px] font-medium text-ink-primary hover:bg-subtle"
+                >
+                  去开始会议
+                </button>
+              ) : null}
+              {onNavigateToSettings ? (
+                <button
+                  type="button"
+                  onClick={onNavigateToSettings}
+                  className="rounded-[8px] border border-border-soft bg-surface px-3 py-1 text-[12px] font-medium text-ink-primary hover:bg-subtle"
+                >
+                  检查模型配置
+                </button>
+              ) : null}
+            </div>
           ) : null}
         </div>
       ) : (

@@ -3,7 +3,6 @@ import {
   Activity,
   AlertTriangle,
   CheckCircle2,
-  Globe2,
   Loader2,
   Lock,
   PlugZap,
@@ -43,7 +42,7 @@ const NETWORK_MODES: ReadonlyArray<{
   {
     value: 'custom',
     label: '自定义代理',
-    desc: '使用本机填写的 HTTP/HTTPS/SOCKS 代理；代理密码由 Windows DPAPI 加密保存。',
+    desc: '使用本机填写的 HTTP/HTTPS/SOCKS 代理；代理密码由本机系统加密保存。',
   },
 ];
 
@@ -255,32 +254,40 @@ export function NetworkSettingsPanel() {
     settings.network.mode === 'custom' && !settings.network.proxy_url.trim();
 
   return (
-    <div className="space-y-5" data-testid="settings-panel-network">
-      <section className="rounded-xl border border-hairline bg-surface p-5 shadow-soft">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <Globe2 className="h-4 w-4 text-brand dark:text-brand-hover" />
-              <h2 className="text-[15px] font-semibold text-ink-primary">本机网络策略</h2>
-              <Badge variant="default" size="sm" shape="pill">
-                不随模型配置导出
-              </Badge>
-            </div>
-            <p className="mt-1.5 max-w-3xl text-xs leading-relaxed text-ink-secondary">
-              LLM、Embedding 与 DashScope 实时 ASR 共用同一策略。环境变量里的
-              HTTP_PROXY/HTTPS_PROXY/ALL_PROXY 不会被子进程继承，实际网络路径完全由这里决定。
-            </p>
+    <div className="space-y-[18px]" data-testid="settings-panel-network">
+      <section className="rounded-[12px] border border-hairline bg-surface px-[24px] py-[22px] shadow-card">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-[10px]">
+            <h2 className="text-[15.5px] font-bold leading-[22px] text-ink-primary">
+              跨电脑网络策略（仅本机生效）
+            </h2>
+            <span className="rounded-[5px] bg-subtle px-[8px] py-[2px] text-[11px] font-medium leading-[16px] text-ink-secondary">
+              不随配置导出
+            </span>
           </div>
-          <Badge
-            variant={dirty ? 'warning' : saving ? 'brand' : 'success'}
-            size="sm"
-            shape="pill"
+
+          <button
+            type="button"
+            data-testid="settings-network-diagnose-btn"
+            disabled={!apiClient || networkDiagnosticsLoading}
+            onClick={() => void handleDiagnose()}
+            className="inline-flex items-center gap-1.5 rounded-[8px] border border-border-soft bg-surface px-[12px] py-[6px] text-[12.5px] font-medium leading-[18px] text-ink-primary transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {saving ? '正在保存' : dirty ? '待自动保存' : '已保存'}
-          </Badge>
+            {networkDiagnosticsLoading ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-brand" />
+            ) : (
+              <Activity className="h-3.5 w-3.5 text-brand" />
+            )}
+            <span>{networkDiagnosticsLoading ? '诊断中…' : '一键网络诊断'}</span>
+          </button>
         </div>
 
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <p className="mt-1.5 text-[12px] leading-[18px] text-ink-secondary">
+          LLM、Embedding 与云端实时 ASR 共用同一策略；环境变量中的 HTTP_PROXY / HTTPS_PROXY 不会被子进程继承。
+        </p>
+
+        {/* Screen J Panel 1: 2x2 Radio-Dot Mode Cards */}
+        <div className="mt-[16px] grid grid-cols-1 gap-[12px] sm:grid-cols-2">
           {NETWORK_MODES.map((mode) => {
             const active = settings.network.mode === mode.value;
             return (
@@ -291,18 +298,71 @@ export function NetworkSettingsPanel() {
                 aria-pressed={active}
                 onClick={() => updateNetwork({ mode: mode.value })}
                 className={cn(
-                  'rounded-xl border p-3.5 text-left transition-all',
+                  'rounded-[10px] border p-[14px] text-left transition-all',
                   active
-                    ? 'border-brand bg-brand-soft/60 ring-1 ring-brand/30'
-                    : 'border-hairline bg-surface hover:border-border-soft hover:bg-subtle/40',
+                    ? 'border-[1.5px] border-brand bg-callout'
+                    : 'border-hairline bg-canvas hover:border-border-soft',
                 )}
               >
-                <div className="text-sm font-semibold text-ink-primary">{mode.label}</div>
-                <p className="mt-1 text-xs leading-relaxed text-ink-secondary">{mode.desc}</p>
+                <div className="flex items-center gap-[8px]">
+                  <span
+                    className={cn(
+                      'inline-flex h-[12px] w-[12px] shrink-0 items-center justify-center rounded-full border-[1.5px]',
+                      active
+                        ? 'border-brand bg-brand'
+                        : 'border-[#C9CDD4] bg-surface dark:border-[#4B5263]',
+                    )}
+                    aria-hidden="true"
+                  />
+                  <span
+                    className={cn(
+                      'text-[13.5px] font-bold leading-[19px]',
+                      active ? 'text-brand dark:text-brand-hover' : 'text-ink-primary',
+                    )}
+                  >
+                    {mode.label}
+                  </span>
+                </div>
+                <p className="mt-[6px] text-[12px] leading-[18px] text-ink-secondary">
+                  {mode.desc}
+                </p>
               </button>
             );
           })}
         </div>
+
+        {/* Screen J Panel 1: Compact Green Diagnostic Summary Strip */}
+        {networkDiagnostics ? (
+          <div
+            className={cn(
+              'mt-[14px] flex flex-wrap items-center gap-x-[20px] gap-y-1.5 rounded-[8px] px-[14px] py-[9px] text-[12px] font-medium leading-[17px]',
+              networkDiagnostics.ok
+                ? 'bg-success-soft text-[#059669] dark:text-[#34D399]'
+                : 'bg-danger-soft text-status-danger',
+            )}
+          >
+            {networkDiagnostics.checks.map((check) => (
+              <span
+                key={check.id}
+                className="tabular-nums-strict inline-flex items-center gap-[6px]"
+              >
+                <span
+                  className={cn(
+                    'h-[7px] w-[7px] rounded-full',
+                    check.status === 'ok'
+                      ? 'bg-status-success'
+                      : check.status === 'failed'
+                        ? 'bg-status-danger'
+                        : 'bg-ink-muted',
+                  )}
+                />
+                <span>
+                  {check.service.toUpperCase()} {check.stage.toUpperCase()} {check.latency_ms}ms
+                </span>
+              </span>
+            ))}
+          </div>
+        ) : null}
 
         {needsSystemProxy ? (
           <div className="mt-4 rounded-xl border border-hairline bg-subtle/40 p-4">
@@ -310,7 +370,7 @@ export function NetworkSettingsPanel() {
               <div>
                 <div className="text-xs font-semibold text-ink-primary">Windows 系统代理</div>
                 <p className="mt-0.5 text-[11px] text-ink-secondary">
-                  Electron 通过 Chromium `session.resolveProxy` 解析 WinINET/PAC；
+                  Electron 通过 Chromium session.resolveProxy 解析 WinINET/PAC；
                   修改 Windows 代理后需重启本地引擎生效。PAC 当前以 DashScope
                   目标为主进行解析；若企业 PAC 按域名返回不同代理，请优先使用自定义代理。
                 </p>
@@ -488,9 +548,12 @@ export function NetworkSettingsPanel() {
         </div>
 
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-4">
-          <span className="inline-flex items-center gap-1.5 text-[11px] text-ink-muted">
+          <span className="inline-flex items-center gap-1.5 text-[11.5px] text-ink-muted">
             <ShieldCheck className="h-3.5 w-3.5 text-status-success" />
-            <span>代理地址与密码属于本机配置，不会进入设置导出包</span>
+            <span>
+              代理地址与密码属于本机配置，不会进入设置导出包 ·{' '}
+              {saving ? '正在保存' : dirty ? '待自动保存' : '已保存'}
+            </span>
           </span>
           <div className="flex flex-wrap gap-2">
             <Button
@@ -504,20 +567,6 @@ export function NetworkSettingsPanel() {
                 className={cn('h-3.5 w-3.5', restartingEngine && 'animate-spin')}
               />
               <span>{restartingEngine ? '重启中…' : '重启引擎使系统代理生效'}</span>
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              data-testid="settings-network-diagnose-btn"
-              disabled={!apiClient || networkDiagnosticsLoading}
-              onClick={() => void handleDiagnose()}
-            >
-              {networkDiagnosticsLoading ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Activity className="h-3.5 w-3.5" />
-              )}
-              <span>{networkDiagnosticsLoading ? '诊断中…' : '网络诊断'}</span>
             </Button>
           </div>
         </div>

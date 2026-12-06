@@ -1,16 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
-import {
-  AlertCircle,
-  BookOpen,
-  FileText,
-  Hash,
-  Layers,
-  Loader2,
-  Sparkles,
-} from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AlertCircle, Loader2, Minimize2 } from 'lucide-react';
+import iconCheckCircle from '../../assets/figma/icon-check-circle.svg';
+import iconClose from '../../assets/figma/icon-close.svg';
+import iconExpand from '../../assets/figma/icon-expand.svg';
 import type { KbDocumentPreviewResponse } from '../../types/contract';
 import {
-  Badge,
   Sheet,
   SheetContent,
   SheetDescription,
@@ -27,6 +21,7 @@ export interface DocumentPreviewDrawerProps {
   data: KbDocumentPreviewResponse | null;
   highlightChunkId: string | null;
   error: string | null;
+  mode?: 'sheet' | 'inline';
   onClose: () => void;
   onSelectChunk?: (chunkId: string) => void;
 }
@@ -38,30 +33,26 @@ function formatFileSize(bytes: number): string {
   if (bytes < 1024 * 1024) {
     return `${(bytes / 1024).toFixed(1)} KB`;
   }
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function formatTimestamp(iso: string): string {
-  if (!iso) {
-    return '-';
+function extractSheetLabel(headingPath: string): string | null {
+  const raw = headingPath.trim();
+  if (!raw) {
+    return null;
   }
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) {
-    return iso;
-  }
-  return d.toLocaleString('zh-CN', {
-    hour12: false,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  const firstSegment = raw.split(/\s*[›>/]\s*/)[0]?.trim() ?? '';
+  const cleaned = firstSegment.replace(/^(?:Sheet|工作表)\s*[:：]\s*/i, '').trim();
+  return cleaned || null;
+}
+
+function chunkHasMarkdownTable(content: string): boolean {
+  return /(?:^|\n)\|.*\|\s*\n\|\s*:?-{2,}:?\s*\|/.test(content);
 }
 
 /**
- * Right-side Radix Sheet document preview drawer with chunk-level highlighting & auto-scroll.
- * Reused across Knowledge Base document/search views and citation click-throughs.
+ * Document preview panel supporting both Figma Screen C's docked 387px right column
+ * (`mode="inline"`) and the expandable 65vw Radix Sheet (`mode="sheet"`, default).
  */
 export function DocumentPreviewDrawer({
   open,
@@ -69,23 +60,55 @@ export function DocumentPreviewDrawer({
   data,
   highlightChunkId,
   error,
+  mode = 'sheet',
   onClose,
   onSelectChunk,
 }: DocumentPreviewDrawerProps) {
   const [viewMode, setViewMode] = useState<'chunks' | 'full'>('chunks');
+  const [activeSheet, setActiveSheet] = useState<string | null>(null);
+  const [expandedToSheet, setExpandedToSheet] = useState(false);
   const chunkRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   const doc = data?.document;
   const docId = doc?.id ?? null;
+  const formatMeta = doc ? getDocumentFormatMeta(doc.file_ext, doc.filename) : null;
+  const isSpreadsheet = Boolean(formatMeta?.isSpreadsheet);
 
-  // Reset to chunk view when opening a different document or jumping to a highlighted chunk
-  useEffect(() => {
-    if (open) {
-      setViewMode('chunks');
+  const sheetNames = useMemo(() => {
+    if (!data || !isSpreadsheet) {
+      return [];
     }
-  }, [open, docId, highlightChunkId]);
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const chunk of data.chunks) {
+      const label = extractSheetLabel(chunk.heading_path || '');
+      if (label && !seen.has(label)) {
+        seen.add(label);
+        list.push(label);
+      }
+    }
+    return list;
+  }, [data, isSpreadsheet]);
 
-  // Scroll highlighted chunk into view once chunks are rendered
+  // Reset view mode & active sheet when document or highlighted chunk changes
+  useEffect(() => {
+    if (!open) {
+      setExpandedToSheet(false);
+      return;
+    }
+    setViewMode('chunks');
+    if (highlightChunkId && data) {
+      const hitChunk = data.chunks.find((c) => c.id === highlightChunkId);
+      const hitSheet = hitChunk ? extractSheetLabel(hitChunk.heading_path || '') : null;
+      setActiveSheet(isSpreadsheet && sheetNames.length >= 2 ? hitSheet : null);
+    } else if (isSpreadsheet && sheetNames.length >= 2) {
+      setActiveSheet(sheetNames[0]);
+    } else {
+      setActiveSheet(null);
+    }
+  }, [open, docId, highlightChunkId, isSpreadsheet, sheetNames, data]);
+
+  // Scroll highlighted chunk into view once rendered
   useEffect(() => {
     if (!open || viewMode !== 'chunks' || !highlightChunkId || !data) {
       return;
@@ -94,13 +117,340 @@ export function DocumentPreviewDrawer({
     if (targetEl && typeof targetEl.scrollIntoView === 'function') {
       targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
-  }, [open, viewMode, highlightChunkId, data]);
+  }, [open, viewMode, highlightChunkId, data, activeSheet]);
+
+  const visibleChunks = useMemo(() => {
+    if (!data) {
+      return [];
+    }
+    if (!activeSheet || !isSpreadsheet) {
+      return data.chunks;
+    }
+    const filtered = data.chunks.filter(
+      (chunk) => extractSheetLabel(chunk.heading_path || '') === activeSheet,
+    );
+    return filtered.length > 0 ? filtered : data.chunks;
+  }, [data, activeSheet, isSpreadsheet]);
+
+  const renderInnerContent = (isSheetShell: boolean) => {
+    const metaParts: string[] = [];
+    if (doc) {
+      metaParts.push(`${doc.chunk_count} 切片`);
+      if (isSpreadsheet && sheetNames.length > 0) {
+        metaParts.push(`${sheetNames.length} Sheet`);
+      }
+      metaParts.push(formatFileSize(doc.file_size));
+      if (doc.version) {
+        metaParts.push(doc.version);
+      }
+    }
+
+    return (
+      <div className="flex h-full min-h-0 flex-col bg-surface">
+        {/* Header (Figma Screen C Column/DocumentPreviewDrawer header) */}
+        {isSheetShell ? (
+          <SheetHeader className="border-b border-hairline bg-surface px-[20px] py-[16px] pr-12">
+            <div className="flex items-center justify-between gap-2">
+              <SheetTitle className="truncate text-[15px] font-bold leading-[22px] text-ink-primary">
+                {doc?.filename ?? '加载文档原文…'}
+              </SheetTitle>
+              {mode === 'inline' ? (
+                <button
+                  type="button"
+                  onClick={() => setExpandedToSheet(false)}
+                  title="还原为右侧分栏预览"
+                  aria-label="还原为右侧分栏预览"
+                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-ink-muted transition-colors hover:bg-subtle hover:text-ink-primary"
+                >
+                  <Minimize2 className="h-3.5 w-3.5" />
+                </button>
+              ) : null}
+            </div>
+            <SheetDescription asChild>
+              <div className="mt-[6px] flex flex-wrap items-center gap-[8px] text-[12px] leading-[17px] text-ink-secondary">
+                {doc && formatMeta ? (
+                  <span
+                    className={cn(
+                      'inline-flex shrink-0 items-center rounded-[4px] border px-[7px] py-[1px] text-[11px] font-medium leading-[16px]',
+                      formatMeta.badgeClass,
+                    )}
+                  >
+                    {formatMeta.label}
+                  </span>
+                ) : null}
+                <span className="tabular-nums-strict">
+                  {metaParts.length > 0 ? metaParts.join(' · ') : '查看文档原文与切分片段'}
+                </span>
+              </div>
+            </SheetDescription>
+          </SheetHeader>
+        ) : (
+          <div className="shrink-0 px-[20px] pb-[12px] pt-[18px]">
+            <div className="flex items-start justify-between gap-2">
+              <h3
+                className="min-w-0 flex-1 truncate text-[15px] font-bold leading-[22px] text-ink-primary"
+                title={doc?.filename ?? '加载文档原文…'}
+              >
+                {doc?.filename ?? '加载文档原文…'}
+              </h3>
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setExpandedToSheet(true)}
+                  title="展开宽屏预览"
+                  aria-label="展开宽屏预览"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] text-ink-muted transition-colors hover:bg-subtle hover:text-ink-primary"
+                >
+                  <img
+                    src={iconExpand}
+                    alt=""
+                    width={13}
+                    height={13}
+                    className="dark:brightness-125"
+                  />
+                </button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  title="关闭预览"
+                  aria-label="关闭预览"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] text-ink-muted transition-colors hover:bg-subtle hover:text-ink-primary"
+                >
+                  <img
+                    src={iconClose}
+                    alt=""
+                    width={15}
+                    height={15}
+                    className="dark:brightness-125"
+                  />
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-[6px] flex flex-wrap items-center gap-[8px] text-[12px] leading-[17px] text-ink-secondary">
+              {doc && formatMeta ? (
+                <span
+                  className={cn(
+                    'inline-flex shrink-0 items-center rounded-[4px] border px-[7px] py-[1px] text-[11px] font-medium leading-[16px]',
+                    formatMeta.badgeClass,
+                  )}
+                >
+                  {formatMeta.label}
+                </span>
+              ) : null}
+              <span className="tabular-nums-strict">
+                {metaParts.length > 0 ? metaParts.join(' · ') : '查看文档原文与切分片段'}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Scrollable Body */}
+        <div className="flex-1 overflow-y-auto px-[20px] pb-[20px] pt-[6px]">
+          {loading ? (
+            <div className="flex h-48 flex-col items-center justify-center gap-2 text-xs text-ink-secondary">
+              <Loader2 className="h-5 w-5 animate-spin text-brand" />
+              <span>正在加载文档原文与分块…</span>
+            </div>
+          ) : error ? (
+            <div className="flex items-start gap-2.5 rounded-[10px] border border-status-danger/30 bg-danger-soft p-4 text-xs text-rose-700 dark:text-rose-300">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-status-danger" />
+              <div>
+                <div className="font-semibold">无法加载文档预览</div>
+                <p className="mt-1">{error}</p>
+              </div>
+            </div>
+          ) : !data ? (
+            <div className="py-12 text-center text-xs text-ink-muted">暂无文档内容</div>
+          ) : (
+            <div className="space-y-[12px]">
+              {/* Screen C Green Spreadsheet Notice */}
+              {isSpreadsheet ? (
+                <div className="flex items-center gap-[8px] rounded-[8px] bg-success-soft px-[12px] py-[9px] text-[12px] font-medium leading-[17px] text-[#059669] dark:text-[#34D399]">
+                  <img src={iconCheckCircle} alt="" width={15} height={15} className="shrink-0" />
+                  <span>大表已按 1,200 字整行切块，每个子块自动复写表头</span>
+                </div>
+              ) : null}
+
+              {/* Sheet / View Filter Pills */}
+              <div className="flex flex-wrap items-center justify-between gap-[6px]">
+                <div className="flex flex-wrap items-center gap-[6px]">
+                  {isSpreadsheet && sheetNames.length >= 2 ? (
+                    <>
+                      {sheetNames.map((sheet) => {
+                        const isSelectedSheet = viewMode === 'chunks' && activeSheet === sheet;
+                        return (
+                          <button
+                            key={sheet}
+                            type="button"
+                            onClick={() => {
+                              setViewMode('chunks');
+                              setActiveSheet(sheet);
+                            }}
+                            className={cn(
+                              'rounded-[6px] px-[10px] py-[4px] text-[12px] leading-[17px] transition-colors',
+                              isSelectedSheet
+                                ? 'bg-brand-soft font-semibold text-brand dark:text-brand-hover'
+                                : 'bg-subtle font-normal text-ink-secondary hover:text-ink-primary',
+                            )}
+                          >
+                            {sheet}
+                          </button>
+                        );
+                      })}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setViewMode('chunks');
+                          setActiveSheet(null);
+                        }}
+                        className={cn(
+                          'rounded-[6px] px-[10px] py-[4px] text-[12px] leading-[17px] transition-colors',
+                          viewMode === 'chunks' && activeSheet === null
+                            ? 'bg-brand-soft font-semibold text-brand dark:text-brand-hover'
+                            : 'bg-subtle font-normal text-ink-secondary hover:text-ink-primary',
+                        )}
+                      >
+                        全部
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('chunks')}
+                      className={cn(
+                        'rounded-[6px] px-[10px] py-[4px] text-[12px] leading-[17px] transition-colors',
+                        viewMode === 'chunks'
+                          ? 'bg-brand-soft font-semibold text-brand dark:text-brand-hover'
+                          : 'bg-subtle font-normal text-ink-secondary hover:text-ink-primary',
+                      )}
+                    >
+                      按分块 ({data.chunks.length})
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('full')}
+                    className={cn(
+                      'rounded-[6px] px-[10px] py-[4px] text-[12px] leading-[17px] transition-colors',
+                      viewMode === 'full'
+                        ? 'bg-brand-soft font-semibold text-brand dark:text-brand-hover'
+                        : 'bg-subtle font-normal text-ink-secondary hover:text-ink-primary',
+                    )}
+                  >
+                    完整原文
+                  </button>
+                </div>
+              </div>
+
+              {/* Body: Full Markdown vs Chunk Cards */}
+              {viewMode === 'full' ? (
+                <div className="rounded-[8px] border border-hairline bg-canvas p-[14px]">
+                  <MarkdownChunkRenderer content={data.content_md} />
+                </div>
+              ) : visibleChunks.length === 0 ? (
+                <div className="py-12 text-center text-xs text-ink-muted">
+                  该文档暂无已切分片段
+                </div>
+              ) : (
+                <div className="space-y-[12px]">
+                  {visibleChunks.map((chunk, idx) => {
+                    const isHighlighted = highlightChunkId === chunk.id;
+                    const hasTable = chunkHasMarkdownTable(chunk.content);
+                    const isFeaturedTableCard =
+                      !highlightChunkId && isSpreadsheet && hasTable && idx === 0;
+                    const useBlueCallout = isHighlighted || isFeaturedTableCard;
+                    const headingText = chunk.heading_path || '正文';
+
+                    return (
+                      <div
+                        key={chunk.id}
+                        ref={(el) => {
+                          chunkRefs.current[chunk.id] = el;
+                        }}
+                        data-testid={`preview-chunk-${chunk.id}`}
+                        data-highlighted={isHighlighted ? 'true' : 'false'}
+                        onClick={() => onSelectChunk?.(chunk.id)}
+                        className={cn(
+                          'cursor-pointer rounded-[8px] border transition-colors',
+                          useBlueCallout
+                            ? 'border-callout-border bg-callout p-[14px]'
+                            : 'border-hairline bg-canvas px-[14px] pb-[14px] pt-[12px] hover:border-border-soft',
+                          isHighlighted && 'ring-1 ring-brand/35',
+                        )}
+                      >
+                        <div className="mb-[10px] flex flex-wrap items-center justify-between gap-2">
+                          <span
+                            className={cn(
+                              'min-w-0 flex-1 truncate text-[12px] leading-[17px]',
+                              useBlueCallout
+                                ? 'font-bold text-brand dark:text-brand-hover'
+                                : 'font-medium text-ink-secondary',
+                            )}
+                            title={headingText}
+                          >
+                            切片 #{chunk.chunk_index + 1} · {headingText}
+                          </span>
+
+                          <div className="flex shrink-0 items-center gap-[6px]">
+                            {hasTable && isSpreadsheet ? (
+                              <span className="text-[11px] font-medium leading-[16px] text-status-success">
+                                表头已复写
+                              </span>
+                            ) : null}
+                            {isHighlighted ? (
+                              <span
+                                data-testid="highlighted-chunk-badge"
+                                className="rounded-full bg-brand px-[8px] py-[1px] text-[10.5px] font-semibold leading-[16px] text-white"
+                              >
+                                命中片段
+                              </span>
+                            ) : !hasTable ? (
+                              <span className="tabular-nums-strict text-[11px] text-ink-muted">
+                                {chunk.char_count} 字
+                              </span>
+                            ) : null}
+                          </div>
+                        </div>
+
+                        <MarkdownChunkRenderer
+                          content={chunk.content}
+                          className="text-[12.5px] leading-[20px]"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  if (mode === 'inline' && !expandedToSheet) {
+    if (!open) {
+      return null;
+    }
+    return (
+      <aside
+        data-testid="document-preview-drawer"
+        aria-label="文档原文预览"
+        className="flex h-full w-full shrink-0 flex-col border-t border-hairline bg-surface lg:w-[387px] lg:border-l lg:border-t-0"
+      >
+        {renderInnerContent(false)}
+      </aside>
+    );
+  }
 
   return (
     <Sheet
       open={open}
       onOpenChange={(nextOpen) => {
         if (!nextOpen) {
+          setExpandedToSheet(false);
           onClose();
         }
       }}
@@ -111,178 +461,7 @@ export function DocumentPreviewDrawer({
         aria-label="文档原文预览"
         className="w-[95vw] max-w-none gap-0 p-0 sm:w-[65vw]"
       >
-        {/* Header */}
-        <SheetHeader className="border-b border-hairline bg-surface px-5 py-4 pr-12">
-          <div className="flex flex-wrap items-center gap-2">
-            <FileText className="h-4 w-4 shrink-0 text-brand dark:text-brand-hover" />
-            <SheetTitle className="truncate text-base font-semibold text-ink-primary">
-              {doc?.filename ?? '加载文档原文…'}
-            </SheetTitle>
-            {doc ? (
-              <span
-                className={cn(
-                  'shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium leading-4',
-                  getDocumentFormatMeta(doc.file_ext, doc.filename).badgeClass,
-                )}
-              >
-                {getDocumentFormatMeta(doc.file_ext, doc.filename).label}
-              </span>
-            ) : null}
-            {doc?.version ? (
-              <Badge variant="brand" size="sm" shape="pill">
-                {doc.version}
-              </Badge>
-            ) : null}
-          </div>
-          <SheetDescription className="text-xs text-ink-secondary">
-            {doc ? (
-              <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums-strict">
-                <span>分块：{doc.chunk_count}</span>
-                <span>大小：{formatFileSize(doc.file_size)}</span>
-                <span>更新：{formatTimestamp(doc.updated_at)}</span>
-                <span>状态：{doc.enabled ? '已启用' : '已停用'}</span>
-              </span>
-            ) : (
-              '查看文档原文与切分片段'
-            )}
-          </SheetDescription>
-        </SheetHeader>
-
-        {/* View mode toggle & highlight indicator */}
-        {data ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-subtle/60 px-5 py-2.5">
-            <div className="inline-flex rounded-lg bg-subtle p-0.5 text-xs">
-              <button
-                type="button"
-                onClick={() => setViewMode('chunks')}
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-all',
-                  viewMode === 'chunks'
-                    ? 'bg-surface text-brand shadow-soft dark:text-brand-hover'
-                    : 'text-ink-secondary hover:text-ink-primary',
-                )}
-              >
-                <Layers className="h-3.5 w-3.5" />
-                <span>按分块视图 ({data.chunks.length})</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('full')}
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-all',
-                  viewMode === 'full'
-                    ? 'bg-surface text-brand shadow-soft dark:text-brand-hover'
-                    : 'text-ink-secondary hover:text-ink-primary',
-                )}
-              >
-                <BookOpen className="h-3.5 w-3.5" />
-                <span>完整 Markdown 原文</span>
-              </button>
-            </div>
-
-            {highlightChunkId ? (
-              <Badge variant="warning" size="sm" shape="pill">
-                <Sparkles className="h-3 w-3 text-status-warning" />
-                <span>已高亮定位命中分块</span>
-              </Badge>
-            ) : null}
-          </div>
-        ) : null}
-
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto bg-canvas/50 px-5 py-4">
-          {loading ? (
-            <div className="flex h-48 flex-col items-center justify-center gap-2 text-sm text-ink-secondary">
-              <Loader2 className="h-6 w-6 animate-spin text-brand" />
-              <span>正在加载文档原文与分块…</span>
-            </div>
-          ) : error ? (
-            <div className="flex items-start gap-2.5 rounded-xl border border-status-danger/30 bg-status-danger/10 p-4 text-sm text-rose-700 dark:text-rose-300">
-              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-status-danger" />
-              <div>
-                <div className="font-semibold">无法加载文档预览</div>
-                <p className="mt-1 text-xs">{error}</p>
-              </div>
-            </div>
-          ) : !data ? (
-            <div className="py-12 text-center text-sm text-ink-muted">暂无文档内容</div>
-          ) : viewMode === 'full' ? (
-            <div className="rounded-xl border border-hairline bg-surface p-5 shadow-soft">
-              <MarkdownChunkRenderer content={data.content_md} />
-            </div>
-          ) : data.chunks.length === 0 ? (
-            <div className="py-12 text-center text-sm text-ink-muted">
-              该文档暂无已切分片段
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {doc && getDocumentFormatMeta(doc.file_ext, doc.filename).isSpreadsheet ? (
-                <div className="flex items-center gap-2 rounded-xl border border-status-success/25 bg-status-success/10 px-3.5 py-2 text-xs font-medium text-emerald-800 dark:text-emerald-200">
-                  <Sparkles className="h-3.5 w-3.5 shrink-0 text-status-success" />
-                  <span>电子表格已按整行智能切块（&gt; 1,200 字子块自动复写表头），可直接点击分块核对命中原文</span>
-                </div>
-              ) : null}
-              {data.chunks.map((chunk) => {
-                const isHighlighted = highlightChunkId === chunk.id;
-                return (
-                  <div
-                    key={chunk.id}
-                    ref={(el) => {
-                      chunkRefs.current[chunk.id] = el;
-                    }}
-                    data-testid={`preview-chunk-${chunk.id}`}
-                    data-highlighted={isHighlighted ? 'true' : 'false'}
-                    onClick={() => onSelectChunk?.(chunk.id)}
-                    className={cn(
-                      'cursor-pointer rounded-xl border p-4 transition-all',
-                      isHighlighted
-                        ? 'border-status-warning bg-status-warning/10 shadow-soft ring-2 ring-status-warning/35'
-                        : 'border-hairline bg-surface hover:border-border-soft',
-                    )}
-                  >
-                    <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-2">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <span
-                          className={cn(
-                            'tabular-nums-strict inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold',
-                            isHighlighted
-                              ? 'bg-status-warning/20 text-amber-800 dark:text-amber-200'
-                              : 'bg-subtle text-ink-secondary',
-                          )}
-                        >
-                          <Hash className="h-3 w-3" />
-                          {chunk.chunk_index + 1}
-                        </span>
-                        <span
-                          className="truncate text-xs font-semibold text-brand dark:text-brand-hover"
-                          title={chunk.heading_path || '正文'}
-                        >
-                          {chunk.heading_path || '正文'}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        {isHighlighted ? (
-                          <span
-                            data-testid="highlighted-chunk-badge"
-                            className="rounded-full bg-status-warning px-2 py-0.5 text-[11px] font-semibold text-white"
-                          >
-                            命中片段
-                          </span>
-                        ) : null}
-                        <span className="tabular-nums-strict text-[11px] text-ink-muted">
-                          {chunk.char_count} 字
-                        </span>
-                      </div>
-                    </div>
-
-                    <MarkdownChunkRenderer content={chunk.content} />
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+        {renderInnerContent(true)}
       </SheetContent>
     </Sheet>
   );

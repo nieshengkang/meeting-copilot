@@ -9,11 +9,12 @@ import {
   Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import iconPaperclip from '../../assets/figma/icon-paperclip.svg';
+import iconPlus from '../../assets/figma/icon-plus.svg';
 import { ApiClientError, type LocalCoreApiClient } from '../../services/apiClient';
 import type { KbTermItem } from '../../types/contract';
 import { MockModeBadge } from '../MockModeBadge';
 import {
-  Badge,
   Button,
   Dialog,
   DialogContent,
@@ -32,6 +33,7 @@ export interface GlossaryTabProps {
   apiClient: LocalCoreApiClient | null;
   kbId: string | null;
   kbName: string;
+  onTermsCountChange?: (count: number) => void;
 }
 
 function formatError(err: unknown): string {
@@ -41,7 +43,12 @@ function formatError(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-export function GlossaryTab({ apiClient, kbId, kbName }: GlossaryTabProps) {
+export function GlossaryTab({
+  apiClient,
+  kbId,
+  kbName,
+  onTermsCountChange,
+}: GlossaryTabProps) {
   const [terms, setTerms] = useState<KbTermItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [extractingKbIds, setExtractingKbIds] = useState<Record<string, boolean>>({});
@@ -72,6 +79,10 @@ export function GlossaryTab({ apiClient, kbId, kbName }: GlossaryTabProps) {
   }, []);
 
   const extracting = Boolean(kbId && extractingKbIds[kbId]);
+
+  useEffect(() => {
+    onTermsCountChange?.(terms.length);
+  }, [terms.length, onTermsCountChange]);
 
   useEffect(() => {
     let cancelled = false;
@@ -279,208 +290,199 @@ export function GlossaryTab({ apiClient, kbId, kbName }: GlossaryTabProps) {
   }
 
   return (
-    <div data-testid="glossary-tab-panel" className="space-y-4">
-      {/* Screen I Panel 3: Wave 12 Hotword Sync Callout */}
-      <div className="rounded-[8px] border border-callout-border/60 bg-callout px-[14px] py-[9px] text-[12px] font-medium leading-[18px] text-brand dark:text-brand-hover">
-        已联动 Wave 12 动态热词：开会自动同步启用术语至豆包/百炼 ASR（上限 100 词，严禁外发正文）
-      </div>
-
-      {/* Compact Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-hairline bg-surface px-4 py-3 shadow-soft">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <BookMarked className="h-4 w-4 text-brand dark:text-brand-hover" />
-            <h3 className="text-sm font-semibold text-ink-primary">
-              「{kbName || kbId}」业务术语词典
-            </h3>
-            <Badge variant="brand" size="sm" shape="pill" className="tabular-nums-strict">
-              {terms.length} 条
-            </Badge>
-            {extractIsMock ? (
-              <MockModeBadge compact label="模拟抽取（规则引擎）" />
-            ) : null}
-          </div>
-          <p className="mt-1 text-xs text-ink-secondary">
-            已启用知识库的术语将自动同步至会中实时高亮与悬浮释义，并支持语音识别热词增强。
-          </p>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-2">
-          <Button
-            variant="secondary"
-            size="sm"
-            data-testid="open-add-term-dialog-btn"
-            disabled={!apiClient}
-            onClick={() => {
-              setNewTerm('');
-              setNewDefinition('');
-              setAddDialogOpen(true);
-            }}
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span>新增术语</span>
-          </Button>
-          <Button
-            variant="subtle"
-            size="sm"
-            data-testid="extract-terms-btn"
-            disabled={!apiClient || extracting}
-            onClick={() => void handleExtractTerms()}
-            className="border border-brand/20 bg-brand-soft text-brand hover:bg-brand/15 dark:text-brand-hover"
-          >
-            {extracting ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Sparkles className="h-3.5 w-3.5" />
-            )}
-            <span>{extracting ? '正在抽取…' : '一键自动抽取术语'}</span>
-          </Button>
-        </div>
-      </div>
-
+    <div data-testid="glossary-tab-panel" className="space-y-[14px]">
       {error ? (
         <div
           data-testid="glossary-error-banner"
           role="alert"
-          className="flex items-center gap-2 rounded-xl border border-status-danger/30 bg-status-danger/10 px-4 py-2.5 text-xs text-rose-700 dark:text-rose-300"
+          className="flex items-center gap-2 rounded-[10px] border border-status-danger/30 bg-danger-soft px-4 py-2.5 text-xs text-rose-700 dark:text-rose-300"
         >
           <AlertCircle className="h-4 w-4 shrink-0 text-status-danger" />
           <span>{error}</span>
         </div>
       ) : null}
 
-      {/* Enterprise Dictionary Table */}
-      {loading ? (
-        <div className="flex items-center justify-center gap-2 rounded-xl border border-hairline bg-surface py-14 text-xs text-ink-secondary shadow-soft">
-          <Loader2 className="h-4 w-4 animate-spin text-brand" />
-          <span>正在加载术语词典…</span>
-        </div>
-      ) : terms.length === 0 ? (
-        <EmptyState
-          icon={<BookMarked className="h-5 w-5 text-brand dark:text-brand-hover" />}
-          title="当前知识库暂无术语"
-          description="可从已导入的需求文档一键自动抽取专有名词，或手动录入业务黑话与大白话释义。"
-          action={
-            <div className="flex items-center gap-2">
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={!apiClient}
-                onClick={() => {
-                  setNewTerm('');
-                  setNewDefinition('');
-                  setAddDialogOpen(true);
-                }}
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>手动新增</span>
-              </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                disabled={!apiClient || extracting}
-                onClick={() => void handleExtractTerms()}
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>一键自动抽取</span>
-              </Button>
-            </div>
-          }
-        />
-      ) : (
-        <div className="overflow-hidden rounded-xl border border-hairline bg-surface shadow-soft">
-          <div className="overflow-x-auto">
-            <table
-              data-testid="glossary-term-list"
-              className="min-w-full divide-y divide-hairline text-left text-xs"
+      {/* Screen I Panel 3: Single Clean Card with Header + Flush Wave 12 Callout + Term Rows */}
+      <div className="overflow-hidden rounded-[12px] border border-hairline bg-surface shadow-card">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline px-[18px] py-[14px]">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <h3 className="text-[14px] font-bold leading-[20px] text-ink-primary">
+              业务术语热词（{terms.length} 条）
+            </h3>
+            <span className="hidden text-[12px] text-ink-muted sm:inline">
+              · {kbName || kbId}
+            </span>
+            {extractIsMock ? (
+              <MockModeBadge compact label="模拟抽取（规则引擎）" />
+            ) : null}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-[8px]">
+            <button
+              type="button"
+              data-testid="extract-terms-btn"
+              disabled={!apiClient || extracting}
+              onClick={() => void handleExtractTerms()}
+              className="inline-flex items-center gap-[6px] rounded-[8px] border border-border-soft bg-surface px-[12px] py-[6px] text-[12.5px] font-medium leading-[18px] text-ink-primary transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <thead className="bg-subtle/70 text-ink-secondary">
-                <tr>
-                  <th className="w-44 px-4 py-2.5 font-medium">术语名称</th>
-                  <th className="px-4 py-2.5 font-medium">大白话释义</th>
-                  <th className="w-56 px-4 py-2.5 font-medium">来源出处</th>
-                  <th className="w-24 px-4 py-2.5 text-right font-medium">操作</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-hairline bg-surface">
-                {terms.map((item) => {
-                  const isDeleting = deletingTermId === item.id;
-                  const sourceLabel = item.source_doc_name
-                    ? item.source_heading_path
-                      ? `${item.source_doc_name} › ${item.source_heading_path}`
-                      : item.source_doc_name
-                    : '手动维护';
-
-                  return (
-                    <tr
-                      key={item.id}
-                      data-testid={`term-row-${item.id}`}
-                      className="group min-h-[48px] transition-colors hover:bg-subtle/50"
-                    >
-                      <td className="px-4 py-3 align-top">
-                        <Badge variant="brand" size="md">
-                          {item.term}
-                        </Badge>
-                      </td>
-                      <td className="px-4 py-3 align-top text-sm leading-relaxed text-ink-primary">
-                        {item.definition}
-                      </td>
-                      <td className="px-4 py-3 align-top">
-                        <span
-                          data-testid={`term-source-${item.id}`}
-                          className="inline-block max-w-[220px] truncate rounded-full border border-hairline bg-subtle px-2.5 py-0.5 text-[11px] text-ink-secondary"
-                          title={sourceLabel}
-                        >
-                          📎 {sourceLabel}
-                        </span>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right align-top">
-                        <div className="inline-flex items-center gap-1 opacity-80 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                data-testid={`edit-term-btn-${item.id}`}
-                                onClick={() => openEditDialog(item)}
-                                aria-label={`编辑术语 ${item.term}`}
-                              >
-                                <Edit2 className="h-3.5 w-3.5" />
-                              </Button>
-                            </TooltipTrigger>
-                            <TooltipContent side="top">编辑术语</TooltipContent>
-                          </Tooltip>
-
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                data-testid={`delete-term-btn-${item.id}`}
-                                disabled={isDeleting}
-                                onClick={() => void handleDeleteTerm(item)}
-                                aria-label={`删除术语 ${item.term}`}
-                                className="text-ink-muted hover:bg-status-danger/10 hover:text-status-danger"
-                              >
-                                {isDeleting ? (
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                ) : (
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                )}
-                              </Button>
-                            </TooltipTrigger>
-                            <TooltipContent side="top">删除术语</TooltipContent>
-                          </Tooltip>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+              {extracting ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-brand" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+              )}
+              <span>{extracting ? '正在抽取…' : 'AI 自动提取'}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="open-add-term-dialog-btn"
+              disabled={!apiClient}
+              onClick={() => {
+                setNewTerm('');
+                setNewDefinition('');
+                setAddDialogOpen(true);
+              }}
+              className="inline-flex items-center gap-[5px] rounded-[8px] bg-brand px-[12px] py-[6px] text-[12.5px] font-medium leading-[18px] text-white transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <img src={iconPlus} alt="" width={13} height={13} />
+              <span>新增术语</span>
+            </button>
           </div>
         </div>
-      )}
+
+        {/* Flush Wave 12 Hotword Sync Banner */}
+        <div className="border-b border-hairline bg-callout px-[18px] py-[10px] text-[12px] font-medium leading-[18px] text-brand dark:text-brand-hover">
+          已联动 Wave 12 动态热词：开会自动同步启用术语至豆包/百炼 ASR（上限 100 词，严禁外发正文）
+        </div>
+
+        {loading ? (
+          <div className="flex items-center justify-center gap-2 py-14 text-xs text-ink-secondary">
+            <Loader2 className="h-4 w-4 animate-spin text-brand" />
+            <span>正在加载术语词典…</span>
+          </div>
+        ) : terms.length === 0 ? (
+          <div className="p-6">
+            <EmptyState
+              compact
+              icon={<BookMarked className="h-5 w-5 text-brand dark:text-brand-hover" />}
+              title="当前知识库暂无术语"
+              description="可从已导入的需求文档一键自动提取专有名词，或手动录入业务黑话与大白话释义。"
+              action={
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={!apiClient}
+                    onClick={() => {
+                      setNewTerm('');
+                      setNewDefinition('');
+                      setAddDialogOpen(true);
+                    }}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>手动新增</span>
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    disabled={!apiClient || extracting}
+                    onClick={() => void handleExtractTerms()}
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>AI 自动提取</span>
+                  </Button>
+                </div>
+              }
+            />
+          </div>
+        ) : (
+          <div
+            data-testid="glossary-term-list"
+            className="divide-y divide-hairline bg-surface"
+          >
+            {terms.map((item) => {
+              const isDeleting = deletingTermId === item.id;
+              const sourceLabel = item.source_doc_name
+                ? item.source_heading_path
+                  ? `${item.source_doc_name} › ${item.source_heading_path}`
+                  : item.source_doc_name
+                : '手动维护';
+
+              return (
+                <div
+                  key={item.id}
+                  data-testid={`term-row-${item.id}`}
+                  className="group flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-[18px] py-[13px] transition-colors hover:bg-subtle/45"
+                >
+                  <div className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-5">
+                    <div className="w-full shrink-0 truncate text-[13.5px] font-bold leading-[19px] text-ink-primary sm:w-[140px]">
+                      {item.term}
+                    </div>
+                    <div className="min-w-0 flex-1 text-[13px] leading-[19px] text-ink-secondary">
+                      {item.definition}
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-[10px]">
+                    <span
+                      data-testid={`term-source-${item.id}`}
+                      className="inline-flex max-w-[220px] items-center gap-[5px] rounded-[6px] bg-subtle px-[8px] py-[3px] text-[11px] leading-[16px] text-ink-secondary"
+                      title={sourceLabel}
+                    >
+                      <img
+                        src={iconPaperclip}
+                        alt=""
+                        width={11}
+                        height={11}
+                        className="shrink-0 opacity-75"
+                      />
+                      <span className="truncate">{sourceLabel}</span>
+                    </span>
+
+                    <div className="inline-flex items-center gap-0.5 opacity-80 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            data-testid={`edit-term-btn-${item.id}`}
+                            onClick={() => openEditDialog(item)}
+                            aria-label={`编辑术语 ${item.term}`}
+                            className="h-7 w-7 text-ink-muted hover:text-brand"
+                          >
+                            <Edit2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent side="top">编辑术语</TooltipContent>
+                      </Tooltip>
+
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            data-testid={`delete-term-btn-${item.id}`}
+                            disabled={isDeleting}
+                            onClick={() => void handleDeleteTerm(item)}
+                            aria-label={`删除术语 ${item.term}`}
+                            className="h-7 w-7 text-ink-muted hover:bg-status-danger/10 hover:text-status-danger"
+                          >
+                            {isDeleting ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="h-3.5 w-3.5" />
+                            )}
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent side="top">删除术语</TooltipContent>
+                      </Tooltip>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
 
       {/* Add Term Radix Dialog */}
       <Dialog open={addDialogOpen} onOpenChange={setAddDialogOpen}>

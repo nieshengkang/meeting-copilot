@@ -1,9 +1,6 @@
 import {
   AlertTriangle,
-  Clock,
-  ExternalLink,
   Loader2,
-  Paperclip,
   RefreshCw,
   Search,
   Sparkles,
@@ -71,90 +68,38 @@ export function SearchTestTab({
   };
 
   return (
-    <div className="space-y-4">
-      {/* Search form */}
-      <form
-        onSubmit={handleSubmit}
-        className="space-y-4 rounded-xl border border-hairline bg-surface p-5 shadow-soft"
-      >
-        <div>
-          <label
-            htmlFor="kb-search-query"
-            className="block text-xs font-medium text-ink-primary"
-          >
-            测试问题 / 检索语句 <span className="text-status-danger">*</span>
-          </label>
-          <div className="mt-1.5 flex gap-2">
-            <Input
-              id="kb-search-query"
-              data-testid="kb-search-query-input"
-              inputSize="lg"
-              value={search.query}
-              onChange={(e) => onQueryChange(e.target.value)}
-              placeholder="例如：积分过期是自然年清零还是滚动12个月"
-              className="flex-1"
-            />
-            <Button
-              type="submit"
-              variant="primary"
-              size="lg"
-              disabled={disabled || search.loading || !search.query.trim()}
-              className="shrink-0"
-            >
-              {search.loading ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Search className="h-4 w-4" />
-              )}
-              <span>{search.loading ? '检索中…' : '发起检索'}</span>
-            </Button>
-          </div>
+    <div className="space-y-[14px]">
+      {/* Screen I Panel 4: Unified Hybrid Search Card */}
+      <div className="rounded-[12px] border border-hairline bg-surface p-[18px] shadow-card space-y-[14px]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-[14px] font-bold leading-[20px] text-ink-primary">
+            混合检索测试（向量 + BM25）
+          </h3>
+          {search.result ? (
+            <span className="tabular-nums-strict text-[12px] font-medium leading-[17px] text-status-success">
+              耗时 {search.result.latency_ms} ms · 命中 {search.result.hits.length} 条
+            </span>
+          ) : (
+            <span className="text-[12px] text-ink-muted">
+              输入会议问题验证 LanceDB 向量 + BM25 混合召回效果
+            </span>
+          )}
         </div>
 
-        {/* Optional query expansion inputs */}
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-          <div>
-            <label
-              htmlFor="kb-search-topic"
-              className="block text-xs font-medium text-ink-secondary"
-            >
-              会议主题（可选，用于查询扩写）
-            </label>
-            <Input
-              id="kb-search-topic"
-              inputSize="sm"
-              value={search.meetingTopic}
-              onChange={(e) => onMeetingTopicChange(e.target.value)}
-              placeholder="如：会员积分 V3 评审"
-              className="mt-1.5"
+        {/* Search form */}
+        <form onSubmit={handleSubmit} className="space-y-[12px]">
+          <div className="flex flex-wrap items-center gap-[8px]">
+            <input
+              id="kb-search-query"
+              data-testid="kb-search-query-input"
+              aria-label="测试问题 / 检索语句"
+              value={search.query}
+              onChange={(e) => onQueryChange(e.target.value)}
+              placeholder="例如：风控超时 200ms 时订单怎么兜底？"
+              className="h-[38px] min-w-[220px] flex-1 rounded-[8px] border border-hairline bg-canvas px-[13px] text-[13px] text-ink-primary placeholder:text-ink-muted transition-colors focus:border-brand focus:bg-surface focus:outline-none"
             />
-          </div>
 
-          <div>
-            <label
-              htmlFor="kb-search-terms"
-              className="block text-xs font-medium text-ink-secondary"
-            >
-              业务术语（可选，逗号分隔）
-            </label>
-            <Input
-              id="kb-search-terms"
-              inputSize="sm"
-              value={search.termsInput}
-              onChange={(e) => onTermsInputChange(e.target.value)}
-              placeholder="如：滚动12个月, 自然年清零"
-              className="mt-1.5"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="kb-search-topk"
-              className="block text-xs font-medium text-ink-secondary"
-            >
-              返回条数 Top-K（1~20）
-            </label>
-            <div className="mt-1.5">
+            <div className="w-[106px] shrink-0">
               <Select
                 value={String(search.topK)}
                 onValueChange={(val) => onTopKChange(Number(val))}
@@ -163,210 +108,247 @@ export function SearchTestTab({
                   id="kb-search-topk"
                   data-testid="kb-search-topk-trigger"
                   aria-label="Top-K"
-                  className="h-[30px] text-xs"
+                  className="h-[38px] rounded-[8px] border-border-soft bg-surface text-[12.5px]"
                 >
-                  <SelectValue placeholder="选择返回条数" />
+                  <SelectValue placeholder="Top-K" />
                 </SelectTrigger>
                 <SelectContent>
                   {TOP_K_OPTIONS.map((val) => (
                     <SelectItem key={val} value={String(val)}>
-                      Top-{val}
+                      Top-K: {val}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
+
+            <button
+              type="submit"
+              disabled={disabled || search.loading || !search.query.trim()}
+              className="inline-flex h-[38px] shrink-0 items-center gap-[6px] rounded-[8px] bg-brand px-[16px] text-[13px] font-medium leading-[18px] text-white transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {search.loading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : null}
+              <span>{search.loading ? '检索中…' : '发起检索'}</span>
+            </button>
           </div>
-        </div>
 
-        {parsedTerms.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-ink-secondary">
-            <Tag className="h-3.5 w-3.5 text-brand dark:text-brand-hover" />
-            <span>已解析术语：</span>
-            {parsedTerms.map((term) => (
-              <Badge key={term} variant="brand" size="sm" shape="pill">
-                {term}
-              </Badge>
-            ))}
-          </div>
-        ) : null}
-
-        {/* Knowledge base scope selector */}
-        <div className="flex flex-wrap items-center gap-2 border-t border-hairline pt-3 text-xs">
-          <span className="font-medium text-ink-secondary">检索范围：</span>
-          <button
-            type="button"
-            onClick={onClearSelectedKbs}
-            className={cn(
-              'rounded-full border px-2.5 py-0.5 transition-colors',
-              search.selectedKbIds.length === 0
-                ? 'border-brand/35 bg-brand-soft font-medium text-brand dark:text-brand-hover'
-                : 'border-hairline bg-surface text-ink-secondary hover:bg-subtle',
-            )}
-          >
-            全部已启用知识库
-          </button>
-          {kbs.map((kb) => {
-            const checked = search.selectedKbIds.includes(kb.id);
-            return (
-              <button
-                key={kb.id}
-                type="button"
-                aria-pressed={checked}
-                onClick={() => onToggleKbId(kb.id)}
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 transition-colors',
-                  checked
-                    ? 'border-brand/40 bg-brand-soft font-medium text-brand dark:text-brand-hover'
-                    : 'border-hairline bg-surface text-ink-secondary hover:bg-subtle',
-                )}
-              >
-                <span
-                  className={cn(
-                    'h-1.5 w-1.5 rounded-full',
-                    checked ? 'bg-brand' : 'bg-ink-muted/40',
-                  )}
-                />
-                <span>{kb.name}</span>
-                {!kb.enabled ? (
-                  <span className="text-[10px] text-ink-muted">(停用)</span>
-                ) : null}
-              </button>
-            );
-          })}
-        </div>
-      </form>
-
-      {/* 409 KB_REINDEX_REQUIRED alert */}
-      {search.reindexRequired ? (
-        <div
-          data-testid="search-reindex-required-banner"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-status-warning/35 bg-status-warning/10 px-4 py-3 text-xs text-amber-900 dark:text-amber-200"
-        >
-          <div className="flex items-start gap-2.5">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-status-warning" />
+          {/* Compact optional query expansion inputs */}
+          <div className="grid grid-cols-1 gap-[10px] md:grid-cols-2">
             <div>
-              <div className="font-semibold">
-                向量维度不一致，需要重建知识库索引
-              </div>
-              <p className="mt-0.5 text-amber-800/90 dark:text-amber-200/85">
-                {search.error ||
-                  '当前向量模型与该知识库已有索引不匹配，请一键重建索引后重试。'}
-              </p>
-            </div>
-          </div>
-          <Button
-            variant="primary"
-            size="sm"
-            disabled={disabled || isReindexingTarget}
-            onClick={() => void onTriggerReindex(reindexTargetId)}
-            className="bg-status-warning text-white hover:opacity-90"
-          >
-            <RefreshCw
-              className={cn('h-3.5 w-3.5', isReindexingTarget && 'animate-spin')}
-            />
-            <span>{isReindexingTarget ? '重建索引中…' : '一键重建索引'}</span>
-          </Button>
-        </div>
-      ) : search.error ? (
-        <div className="rounded-xl border border-status-danger/30 bg-status-danger/10 px-4 py-3 text-xs text-rose-700 dark:text-rose-300">
-          检索失败：{search.error}
-        </div>
-      ) : null}
-
-      {/* Search results */}
-      {search.result ? (
-        <div className="space-y-3" data-testid="kb-search-results">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline bg-surface px-4 py-3 text-xs shadow-soft">
-            <div className="flex flex-wrap items-center gap-3 text-ink-secondary">
-              <span className="font-semibold text-ink-primary">
-                命中 {search.result.hits.length} 条片段
-              </span>
-              <span className="tabular-nums-strict inline-flex items-center gap-1">
-                <Clock className="h-3.5 w-3.5 text-ink-muted" />
-                耗时 <strong className="font-mono">{search.result.latency_ms} ms</strong>
-              </span>
-              <span className="font-mono text-[11px] text-ink-muted">
-                {search.result.embedding_provider} / {search.result.embedding_model}
-              </span>
+              <label
+                htmlFor="kb-search-topic"
+                className="block text-[11.5px] font-medium text-ink-secondary"
+              >
+                会议主题（可选，用于查询扩写）
+              </label>
+              <Input
+                id="kb-search-topic"
+                inputSize="sm"
+                value={search.meetingTopic}
+                onChange={(e) => onMeetingTopicChange(e.target.value)}
+                placeholder="如：风控引擎 V2.3 需求评审"
+                className="mt-1 bg-canvas"
+              />
             </div>
 
-            {search.result.is_mock ? (
-              <MockModeBadge compact label="模拟模式（非真实云端 Embedding）" />
-            ) : null}
+            <div>
+              <label
+                htmlFor="kb-search-terms"
+                className="block text-[11.5px] font-medium text-ink-secondary"
+              >
+                业务术语（可选，逗号分隔）
+              </label>
+              <Input
+                id="kb-search-terms"
+                inputSize="sm"
+                value={search.termsInput}
+                onChange={(e) => onTermsInputChange(e.target.value)}
+                placeholder="如：灰度切流, 降级放行"
+                className="mt-1 bg-canvas"
+              />
+            </div>
           </div>
 
-          {search.result.effective_query &&
-          search.result.effective_query !== search.result.query ? (
-            <div className="flex items-center gap-2 rounded-xl border border-callout-border bg-callout px-3.5 py-2 text-xs text-ink-primary">
-              <Sparkles className="h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
-              <span className="font-medium text-brand dark:text-brand-hover">
-                扩写后实际检索词：
-              </span>
-              <span className="truncate text-ink-secondary">
-                {search.result.effective_query}
-              </span>
+          {parsedTerms.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-ink-secondary">
+              <Tag className="h-3.5 w-3.5 text-brand dark:text-brand-hover" />
+              <span>已解析术语：</span>
+              {parsedTerms.map((term) => (
+                <Badge key={term} variant="brand" size="sm" shape="pill">
+                  {term}
+                </Badge>
+              ))}
             </div>
           ) : null}
 
-          {search.result.hits.length === 0 ? (
-            <EmptyState
-              compact
-              icon={<Search className="h-5 w-5 text-ink-muted" />}
-              title="未找到相关内容"
-              description="请尝试调整关键词，或确认目标需求文档已启用并完成索引。"
-            />
-          ) : (
-            <div className="space-y-3">
-              {search.result.hits.map((hit, idx) => {
-                const citation = `${hit.doc_name}${hit.version ? ` (${hit.version})` : ''} › ${hit.heading_path || '正文'}`;
-                return (
-                  <button
-                    key={hit.chunk_id}
-                    type="button"
-                    data-testid={`search-hit-${hit.chunk_id}`}
-                    onClick={() => void onOpenHitPreview(hit.doc_id, hit.chunk_id)}
-                    className="group mc-card-enter block w-full rounded-2xl border border-hairline bg-surface p-5 text-left shadow-card transition-all hover:border-brand/40 hover:shadow-popover"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <span className="tabular-nums-strict flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-soft font-mono text-[11px] font-semibold text-brand dark:text-brand-hover">
-                          {idx + 1}
-                        </span>
-                        <span className="inline-flex items-center gap-1 truncate text-xs font-semibold text-brand group-hover:underline dark:text-brand-hover">
-                          <Paperclip className="h-3.5 w-3.5 shrink-0" />
-                          <span className="truncate">{citation}</span>
-                        </span>
-                      </div>
+          {/* Knowledge base scope selector */}
+          <div className="flex flex-wrap items-center gap-[6px] border-t border-hairline pt-[10px] text-[12px]">
+            <span className="font-medium text-ink-secondary">检索范围：</span>
+            <button
+              type="button"
+              onClick={onClearSelectedKbs}
+              className={cn(
+                'rounded-[6px] px-[9px] py-[3px] text-[11.5px] transition-colors',
+                search.selectedKbIds.length === 0
+                  ? 'bg-brand-soft font-medium text-brand dark:text-brand-hover'
+                  : 'bg-subtle text-ink-secondary hover:text-ink-primary',
+              )}
+            >
+              全部已启用知识库
+            </button>
+            {kbs.map((kb) => {
+              const checked = search.selectedKbIds.includes(kb.id);
+              return (
+                <button
+                  key={kb.id}
+                  type="button"
+                  aria-pressed={checked}
+                  onClick={() => onToggleKbId(kb.id)}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 rounded-[6px] px-[9px] py-[3px] text-[11.5px] transition-colors',
+                    checked
+                      ? 'bg-brand-soft font-medium text-brand dark:text-brand-hover'
+                      : 'bg-subtle text-ink-secondary hover:text-ink-primary',
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'h-1.5 w-1.5 rounded-full',
+                      checked ? 'bg-brand' : 'bg-ink-muted/40',
+                    )}
+                  />
+                  <span>{kb.name}</span>
+                  {!kb.enabled ? (
+                    <span className="text-[10px] text-ink-muted">(停用)</span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+        </form>
 
-                      <div className="tabular-nums-strict flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
-                        <Badge variant="brand" size="sm">
-                          综合 {hit.score.toFixed(4)}
-                        </Badge>
-                        <Badge variant="success" size="sm">
-                          向量 {hit.vector_score.toFixed(3)}
-                        </Badge>
-                        <Badge variant="default" size="sm">
-                          BM25 {hit.bm25_score.toFixed(2)}
-                        </Badge>
-                      </div>
-                    </div>
-
-                    <p className="mt-2.5 line-clamp-4 whitespace-pre-wrap text-sm leading-relaxed text-ink-secondary">
-                      {hit.content}
-                    </p>
-
-                    <div className="mt-3 flex items-center justify-end gap-1 text-[11px] font-medium text-brand opacity-80 transition-opacity group-hover:opacity-100 dark:text-brand-hover">
-                      <span>点击打开原文预览并高亮定位该分块</span>
-                      <ExternalLink className="h-3 w-3" />
-                    </div>
-                  </button>
-                );
-              })}
+        {/* 409 KB_REINDEX_REQUIRED alert */}
+        {search.reindexRequired ? (
+          <div
+            data-testid="search-reindex-required-banner"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-status-warning/35 bg-status-warning/10 px-4 py-3 text-xs text-amber-900 dark:text-amber-200"
+          >
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-status-warning" />
+              <div>
+                <div className="font-semibold">
+                  向量维度不一致，需要重建知识库索引
+                </div>
+                <p className="mt-0.5 text-amber-800/90 dark:text-amber-200/85">
+                  {search.error ||
+                    '当前向量模型与该知识库已有索引不匹配，请一键重建索引后重试。'}
+                </p>
+              </div>
             </div>
-          )}
-        </div>
-      ) : null}
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={disabled || isReindexingTarget}
+              onClick={() => void onTriggerReindex(reindexTargetId)}
+              className="bg-status-warning text-white hover:opacity-90"
+            >
+              <RefreshCw
+                className={cn('h-3.5 w-3.5', isReindexingTarget && 'animate-spin')}
+              />
+              <span>{isReindexingTarget ? '重建索引中…' : '一键重建索引'}</span>
+            </Button>
+          </div>
+        ) : search.error ? (
+          <div className="rounded-[10px] border border-status-danger/30 bg-danger-soft px-4 py-3 text-xs text-rose-700 dark:text-rose-300">
+            检索失败：{search.error}
+          </div>
+        ) : null}
+
+        {/* Search results (Screen I Panel 4 sleek hit cards) */}
+        {search.result ? (
+          <div className="space-y-[10px] border-t border-hairline pt-[14px]" data-testid="kb-search-results">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+              <div className="flex flex-wrap items-center gap-3 text-ink-secondary">
+                <span className="tabular-nums-strict font-medium text-status-success">
+                  耗时 {search.result.latency_ms} ms · 命中 {search.result.hits.length} 条
+                </span>
+                <span className="font-mono text-[11px] text-ink-muted">
+                  {search.result.embedding_provider} / {search.result.embedding_model}
+                </span>
+              </div>
+
+              {search.result.is_mock ? (
+                <MockModeBadge compact label="模拟模式（非真实云端 Embedding）" />
+              ) : null}
+            </div>
+
+            {search.result.effective_query &&
+            search.result.effective_query !== search.result.query ? (
+              <div className="flex items-center gap-2 rounded-[8px] border border-callout-border/70 bg-callout px-[12px] py-[8px] text-[12px] text-ink-primary">
+                <Sparkles className="h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
+                <span className="font-medium text-brand dark:text-brand-hover">
+                  扩写后实际检索词：
+                </span>
+                <span className="truncate text-ink-secondary">
+                  {search.result.effective_query}
+                </span>
+              </div>
+            ) : null}
+
+            {search.result.hits.length === 0 ? (
+              <EmptyState
+                compact
+                icon={<Search className="h-5 w-5 text-ink-muted" />}
+                title="未找到相关内容"
+                description="请尝试调整关键词，或确认目标需求文档已启用并完成索引。"
+              />
+            ) : (
+              <div className="space-y-[10px]">
+                {search.result.hits.map((hit, idx) => {
+                  const citation = `${hit.doc_name}${hit.version ? ` (${hit.version})` : ''} › ${hit.heading_path || '正文'}`;
+                  return (
+                    <button
+                      key={hit.chunk_id}
+                      type="button"
+                      data-testid={`search-hit-${hit.chunk_id}`}
+                      onClick={() => void onOpenHitPreview(hit.doc_id, hit.chunk_id)}
+                      className="group mc-card-enter block w-full rounded-[8px] border border-hairline bg-canvas px-[14px] py-[12px] text-left transition-colors hover:border-callout-border hover:bg-callout/40"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="min-w-0 flex-1 truncate text-[13px] font-bold leading-[19px] text-brand group-hover:underline dark:text-brand-hover">
+                          {citation}
+                        </span>
+
+                        <div className="tabular-nums-strict flex shrink-0 flex-wrap items-center gap-[6px]">
+                          <span
+                            className={cn(
+                              'rounded-[5px] px-[8px] py-[2px] text-[11px] font-semibold leading-[16px]',
+                              idx === 0
+                                ? 'bg-success-soft text-status-success'
+                                : 'bg-brand-soft text-brand dark:text-brand-hover',
+                            )}
+                          >
+                            #{idx + 1} 综合 {hit.score.toFixed(4)}
+                          </span>
+                          <span className="rounded-[5px] bg-surface px-[7px] py-[2px] font-mono text-[10.5px] leading-[16px] text-ink-secondary">
+                            向量 {hit.vector_score.toFixed(3)} · BM25 {hit.bm25_score.toFixed(2)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <p className="mt-[6px] line-clamp-3 whitespace-pre-wrap text-[12.5px] leading-[19px] text-ink-secondary">
+                        {hit.content}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }

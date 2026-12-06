@@ -277,15 +277,15 @@ export function MarkdownChunkRenderer({
           return (
             <div
               key={idx}
-              className="overflow-x-auto rounded-lg border border-hairline bg-surface"
+              className="overflow-x-auto rounded-[6px] border border-hairline bg-surface"
             >
-              <table className="min-w-full divide-y divide-hairline text-left text-xs">
-                <thead className="bg-subtle">
+              <table className="min-w-full divide-y divide-hairline text-left text-[11.5px] leading-[17px]">
+                <thead className="bg-canvas">
                   <tr>
                     {block.headers.map((h, colIdx) => (
                       <th
                         key={colIdx}
-                        className="whitespace-nowrap px-3 py-2 font-semibold text-ink-primary"
+                        className="whitespace-nowrap px-[10px] py-[7px] font-semibold text-ink-primary"
                       >
                         {renderInlineMarkdown(h, highlightTerms)}
                       </th>
@@ -294,11 +294,11 @@ export function MarkdownChunkRenderer({
                 </thead>
                 <tbody className="divide-y divide-hairline/70">
                   {(block.rows ?? []).map((row, rowIdx) => (
-                    <tr key={rowIdx} className="hover:bg-subtle/60">
+                    <tr key={rowIdx} className="hover:bg-subtle/40">
                       {block.headers!.map((_, colIdx) => (
                         <td
                           key={colIdx}
-                          className="px-3 py-2 align-top text-ink-secondary"
+                          className="px-[10px] py-[7px] align-top text-ink-secondary"
                         >
                           {renderInlineMarkdown(row[colIdx] ?? '', highlightTerms)}
                         </td>

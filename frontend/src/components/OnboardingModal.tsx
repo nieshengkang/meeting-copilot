@@ -2,8 +2,6 @@ import { useState } from 'react';
 import {
   ArrowRight,
   FlaskConical,
-  KeyRound,
-  ShieldCheck,
 } from 'lucide-react';
 import iconSparkle from '../assets/figma/icon-sparkle.svg';
 import {
@@ -103,59 +101,9 @@ export function OnboardingModal({
           ))}
         </div>
 
-        {/* Two clear entry choices */}
-        <div className="space-y-2.5">
-          <Button
-            data-testid="onboarding-configure-btn"
-            variant="primary"
-            size="lg"
-            className="w-full justify-between px-4"
-            onClick={() => onConfigureModels(dontShowAgain)}
-          >
-            <span className="flex items-center gap-2">
-              <KeyRound className="h-4 w-4" />
-              <span>立即配置云端模型（如阿里云百炼）</span>
-            </span>
-            <ArrowRight className="h-4 w-4" />
-          </Button>
-
-          {!isProduction ? (
-            <Button
-              data-testid="onboarding-demo-btn"
-              variant="secondary"
-              size="lg"
-              className="w-full justify-between px-4"
-              onClick={() => onUseDemoMode(dontShowAgain)}
-            >
-              <span className="flex items-center gap-2">
-                <FlaskConical className="h-4 w-4 text-status-warning" />
-                <span>先用演示模式体验</span>
-              </span>
-              <span className="text-xs font-normal text-ink-muted">
-                暂不填写密钥
-              </span>
-            </Button>
-          ) : (
-            <Button
-              data-testid="onboarding-later-btn"
-              variant="secondary"
-              size="lg"
-              className="w-full justify-center px-4"
-              onClick={() => onDismiss(dontShowAgain)}
-            >
-              <span>稍后自行前往设置页配置</span>
-            </Button>
-          )}
-        </div>
-
-        {/* Footer: Privacy reassurance + Don't show again checkbox */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-3.5 text-xs text-ink-secondary">
-          <span className="inline-flex items-center gap-1.5 text-[11px] text-ink-muted">
-            <ShieldCheck className="h-3.5 w-3.5 text-status-success" />
-            <span>密钥由本机系统加密保护，不上传、不明文保存</span>
-          </span>
-
-          <label className="inline-flex cursor-pointer items-center gap-2 select-none text-xs text-ink-secondary">
+        {/* Screen K Panel 1: Clean single-row footer with checkbox left & primary actions right */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-[16px]">
+          <label className="inline-flex cursor-pointer items-center gap-2 select-none text-[12px] text-ink-secondary">
             <input
               type="checkbox"
               data-testid="onboarding-dont-show-checkbox"
@@ -163,8 +111,41 @@ export function OnboardingModal({
               onChange={(e) => setDontShowAgain(e.target.checked)}
               className="h-3.5 w-3.5 rounded border-border-soft accent-brand"
             />
-            <span>下次不再提示</span>
+            <span>配置完成后不再自动弹出</span>
           </label>
+
+          <div className="flex flex-wrap items-center gap-[8px]">
+            {!isProduction ? (
+              <Button
+                data-testid="onboarding-demo-btn"
+                variant="secondary"
+                size="sm"
+                onClick={() => onUseDemoMode(dontShowAgain)}
+              >
+                <FlaskConical className="h-3.5 w-3.5 text-status-warning" />
+                <span>先用演示模式体验</span>
+              </Button>
+            ) : (
+              <Button
+                data-testid="onboarding-later-btn"
+                variant="secondary"
+                size="sm"
+                onClick={() => onDismiss(dontShowAgain)}
+              >
+                <span>稍后配置</span>
+              </Button>
+            )}
+
+            <Button
+              data-testid="onboarding-configure-btn"
+              variant="primary"
+              size="sm"
+              onClick={() => onConfigureModels(dontShowAgain)}
+            >
+              <span>立即配置云端模型（如阿里云百炼）</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Button>
+          </div>
         </div>
       </DialogContent>
     </Dialog>

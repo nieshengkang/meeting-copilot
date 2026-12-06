@@ -2,6 +2,7 @@ import { Command } from 'cmdk';
 import {
   BarChart3,
   BookOpen,
+  HelpCircle,
   History,
   Mic,
   Monitor,
@@ -27,6 +28,7 @@ export interface CommandPaletteProps {
   onOpenChange: (open: boolean) => void;
   onSelectTab: (tab: NavTab) => void;
   onToggleFloatingWindow: () => void;
+  onOpenHelpCenter?: () => void;
 }
 
 const ITEM_CLASS =
@@ -37,6 +39,7 @@ export function CommandPalette({
   onOpenChange,
   onSelectTab,
   onToggleFloatingWindow,
+  onOpenHelpCenter,
 }: CommandPaletteProps) {
   const theme = useThemeStore((s) => s.theme);
   const setTheme = useThemeStore((s) => s.setTheme);
@@ -69,7 +72,13 @@ export function CommandPalette({
           className="flex w-full flex-col bg-surface text-ink-primary"
         >
           <div className="flex items-center gap-2.5 border-b border-hairline px-4">
-            <img src={iconSearch} alt="" width={15} height={15} />
+            <img
+              src={iconSearch}
+              alt=""
+              width={15}
+              height={15}
+              className="dark:brightness-125"
+            />
             <Command.Input
               data-testid="command-palette-input"
               placeholder="输入页面名称、主题或快捷操作..."
@@ -90,42 +99,42 @@ export function CommandPalette({
               className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-ink-muted"
             >
               <Command.Item
-                value="实时会议 meeting 录音 转写 解释"
+                value="实时会议工作台 meeting 录音 转写 解释"
                 data-testid="cmd-nav-meeting"
                 onSelect={() => runAction(() => onSelectTab('meeting'))}
                 className={ITEM_CLASS}
               >
                 <span className="flex items-center gap-2.5">
                   <Mic className="h-4 w-4 text-ink-muted" />
-                  <span>实时会议</span>
+                  <span>实时会议工作台</span>
                 </span>
-                <span className="text-xs text-ink-muted">工作台</span>
+                <span className="font-mono text-[11px] text-ink-muted">Ctrl+1</span>
               </Command.Item>
 
               <Command.Item
-                value="知识库 knowledge kb 文档 术语"
+                value="知识库管理 knowledge kb 文档 热词 检索"
                 data-testid="cmd-nav-knowledge"
                 onSelect={() => runAction(() => onSelectTab('knowledge'))}
                 className={ITEM_CLASS}
               >
                 <span className="flex items-center gap-2.5">
                   <BookOpen className="h-4 w-4 text-ink-muted" />
-                  <span>知识库</span>
+                  <span>知识库管理（文档 / 热词 / 检索）</span>
                 </span>
-                <span className="text-xs text-ink-muted">文档与术语</span>
+                <span className="font-mono text-[11px] text-ink-muted">Ctrl+2</span>
               </Command.Item>
 
               <Command.Item
-                value="历史纪要 history 历史会议 纪要 搜索"
+                value="历史纪要与复盘 history 历史会议 纪要 搜索"
                 data-testid="cmd-nav-history"
                 onSelect={() => runAction(() => onSelectTab('history'))}
                 className={ITEM_CLASS}
               >
                 <span className="flex items-center gap-2.5">
                   <History className="h-4 w-4 text-ink-muted" />
-                  <span>历史纪要</span>
+                  <span>历史纪要与复盘</span>
                 </span>
-                <span className="text-xs text-ink-muted">检索与导出</span>
+                <span className="font-mono text-[11px] text-ink-muted">Ctrl+3</span>
               </Command.Item>
 
               <Command.Item
@@ -230,19 +239,34 @@ export function CommandPalette({
               </Command.Item>
 
               <Command.Item
-                value="切换置顶悬浮窗 floating overlay 悬浮窗"
+                value="显隐防共享隐身悬浮窗 floating overlay 悬浮窗"
                 data-testid="cmd-toggle-floating"
                 onSelect={() => runAction(onToggleFloatingWindow)}
                 className={cn(ITEM_CLASS)}
               >
                 <span className="flex items-center gap-2.5">
                   <PictureInPicture2 className="h-4 w-4 text-ink-muted" />
-                  <span>切换置顶悬浮窗</span>
+                  <span>显隐防共享隐身悬浮窗</span>
                 </span>
-                <kbd className="rounded border border-border-soft bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
-                  Ctrl+Shift+M
-                </kbd>
+                <span className="font-mono text-[11px] text-ink-muted">
+                  Alt+Shift+M
+                </span>
               </Command.Item>
+
+              {onOpenHelpCenter ? (
+                <Command.Item
+                  value="打开帮助中心与产品导览 help tour 帮助 导览"
+                  data-testid="cmd-open-help"
+                  onSelect={() => runAction(onOpenHelpCenter)}
+                  className={cn(ITEM_CLASS)}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <HelpCircle className="h-4 w-4 text-ink-muted" />
+                    <span>打开帮助中心与产品导览</span>
+                  </span>
+                  <span className="font-mono text-[11px] text-ink-muted">F1</span>
+                </Command.Item>
+              ) : null}
             </Command.Group>
           </Command.List>
         </Command>
