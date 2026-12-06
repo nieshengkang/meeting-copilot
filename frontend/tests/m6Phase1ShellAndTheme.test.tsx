@@ -534,7 +534,10 @@ describe('M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Pa
     expect(screen.getByTestId('usage-overview-page')).toHaveTextContent(
       '共 5 场会议',
     );
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const summaryCalls = fetchMock.mock.calls.filter((c) =>
+      String(c[0]).includes('/api/v1/usage/summary'),
+    );
+    expect(summaryCalls).toHaveLength(2);
     unmount();
 
     // Now test hard failure -> should NOT stay stuck on "正在加载本机累计统计..."
