@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { AlertCircle, BarChart3, RefreshCw } from 'lucide-react';
 import type { DailyUsageItem, DailyUsageRange, UsageDailyResponse } from '../../types/contract';
+import { UsageChartSkeleton } from '../ui/Skeleton';
 import { cn } from '../ui/cn';
 import {
   formatAsrDurationShort,
@@ -281,12 +282,7 @@ export function DailyUsageTrendCard({
           </button>
         </div>
       ) : loading && days.length === 0 ? (
-        <div
-          data-testid="usage-daily-loading"
-          className="flex h-[184px] items-center justify-center rounded-[10px] bg-canvas text-xs text-ink-muted"
-        >
-          正在聚合按日用量统计...
-        </div>
+        <UsageChartSkeleton label="正在聚合按日用量统计..." />
       ) : !data || !hasAnyRecord ? (
         <div
           data-testid="usage-daily-empty"

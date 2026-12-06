@@ -43,6 +43,7 @@ import {
   Badge,
   Button,
   EmptyState,
+  ExplainSectionSkeleton,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -591,10 +592,10 @@ export function ExplainCardStream({
                         highlightTerms={activeTerms}
                         className="text-[14px] leading-[23px] text-ink-primary"
                       />
+                    ) : isStreaming ? (
+                      <ExplainSectionSkeleton label="正在提炼人话复述…" lines={2} />
                     ) : (
-                      <span className="italic text-ink-muted">
-                        {isStreaming ? '正在提炼人话复述…' : '暂无内容'}
-                      </span>
+                      <span className="italic text-ink-muted">暂无内容</span>
                     )}
                     {isStreaming && exp?.sections.talk ? (
                       <span className="mc-streaming-cursor" aria-hidden="true" />
@@ -623,10 +624,10 @@ export function ExplainCardStream({
                             highlightTerms={activeTerms}
                             className="text-[14px] leading-[23px] text-ink-secondary"
                           />
+                        ) : isStreaming ? (
+                          <ExplainSectionSkeleton label="正在拆解底层业务逻辑…" lines={2} />
                         ) : (
-                          <span className="italic text-ink-muted">
-                            {isStreaming ? '正在拆解底层业务逻辑…' : '暂无底层逻辑拆解'}
-                          </span>
+                          <span className="italic text-ink-muted">暂无底层逻辑拆解</span>
                         )}
                       </div>
                     </div>
@@ -652,11 +653,14 @@ export function ExplainCardStream({
                                 highlightTerms={activeTerms}
                                 className="text-[13.5px] leading-[22px] text-ink-primary"
                               />
+                            ) : isStreaming ? (
+                              <ExplainSectionSkeleton
+                                label="正在比对知识库历史需求…"
+                                lines={2}
+                              />
                             ) : (
                               <span className="italic text-ink-muted">
-                                {isStreaming
-                                  ? '正在比对知识库历史需求…'
-                                  : '知识库中未找到相关内容'}
+                                知识库中未找到相关内容
                               </span>
                             )}
                           </div>

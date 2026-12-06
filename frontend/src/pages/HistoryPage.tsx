@@ -42,6 +42,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   EmptyState,
+  HistoryDetailPaperSkeleton,
+  HistoryListSkeleton,
   Tooltip,
   TooltipContent,
   TooltipProvider,
@@ -786,10 +788,7 @@ export function HistoryPage({
               className="flex-1 overflow-y-auto p-2"
             >
               {loadingList && meetings.length === 0 ? (
-                <div className="flex items-center justify-center gap-2 py-12 text-xs text-ink-secondary">
-                  <Loader2 className="h-4 w-4 animate-spin text-brand" />
-                  <span>正在加载历史会议…</span>
-                </div>
+                <HistoryListSkeleton rows={4} label="正在加载历史会议…" />
               ) : meetings.length === 0 ? (
                 <div className="px-3 py-10 text-center text-xs leading-relaxed text-ink-muted">
                   暂无历史会议记录，可先在「实时会议」页开始监听或导入模拟会议。
@@ -1175,14 +1174,16 @@ export function HistoryPage({
                   ) : null}
 
                   {loadingDetail ? (
-                    <div className="flex items-center justify-center gap-2 rounded-xl border border-hairline bg-surface py-16 text-xs text-ink-secondary shadow-soft">
-                      <Loader2 className="h-4 w-4 animate-spin text-brand" />
-                      <span>正在加载会议详情…</span>
-                    </div>
+                    <HistoryDetailPaperSkeleton label="正在加载会议详情…" />
                   ) : activeTab === 'summary' ? (
                     /* Tab 1: Reading-First Markdown Summary Dual-View */
                     <div data-testid="history-summary-panel" className="space-y-4">
-                      {!summary ? (
+                      {!summary && generatingSummary ? (
+                        <HistoryDetailPaperSkeleton
+                          label="正在生成结构化纪要…"
+                          bannerText="后台正在生成 7 段结构化纪要（Map-Reduce），可先切换其他页面，完成后自动刷新"
+                        />
+                      ) : !summary ? (
                         <EmptyState
                           icon={
                             <FileText className="h-5 w-5 text-brand dark:text-brand-hover" />

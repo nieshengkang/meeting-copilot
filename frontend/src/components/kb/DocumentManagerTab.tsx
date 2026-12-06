@@ -25,6 +25,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DocumentListSkeleton,
   EmptyState,
   Switch,
   Tooltip,
@@ -291,10 +292,7 @@ export function DocumentManagerTab({
 
       {/* Empty State vs Enterprise Document Table */}
       {loadingDocs && documents.length === 0 ? (
-        <div className="flex items-center justify-center gap-2 rounded-xl border border-hairline bg-surface py-16 text-xs text-ink-secondary shadow-soft">
-          <Loader2 className="h-4 w-4 animate-spin text-brand" />
-          <span>正在加载文档列表…</span>
-        </div>
+        <DocumentListSkeleton rows={4} label="正在加载文档列表…" />
       ) : documents.length === 0 ? (
         <div data-testid="kb-empty-state">
           <EmptyState

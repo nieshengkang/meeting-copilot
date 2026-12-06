@@ -11,7 +11,7 @@ import { ProductTourModal } from './components/help/ProductTourModal';
 import { FloatingOverlayView } from './components/meeting/FloatingOverlayView';
 import { OnboardingModal } from './components/OnboardingModal';
 import { Sidebar, type NavTab } from './components/Sidebar';
-import { TooltipProvider } from './components/ui';
+import { AppShellBootSkeleton, TooltipProvider } from './components/ui';
 import { HistoryPage, type HistoryDetailTab } from './pages/HistoryPage';
 import { KnowledgeBasePage } from './pages/KnowledgeBasePage';
 import { MeetingPage } from './pages/MeetingPage';
@@ -77,6 +77,7 @@ export function App() {
 
   const settings = useSettingsStore((s) => s.settings);
   const hasLoadedSettings = useSettingsStore((s) => s.hasLoadedSettings);
+  const settingsLoading = useSettingsStore((s) => s.loading);
   const loadSettings = useSettingsStore((s) => s.loadSettings);
 
   const resolvedTheme = useThemeStore((s) => s.resolvedTheme);
@@ -294,8 +295,15 @@ export function App() {
     setActiveTab(tab);
   }, []);
 
+  const isAppBootLoading =
+    !isFloating &&
+    !isFigmaDemo &&
+    ((Boolean(apiClient) && !hasLoadedSettings && settingsLoading) ||
+      (bridgeAvailable && connection?.state === 'starting'));
+
   const showOnboarding =
     !isFloating &&
+    !isAppBootLoading &&
     hasLoadedSettings &&
     isAllDefaultMock(settings) &&
     !onboardingDismissed &&
@@ -449,14 +457,28 @@ export function App() {
             </div>
 
             <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-canvas">
+              {isAppBootLoading ? (
+                <AppShellBootSkeleton
+                  message={
+                    connection?.state === 'starting'
+                      ? '本地语音与检索引擎正在启动，请稍候…'
+                      : '正在同步本机配置与知识库列表…'
+                  }
+                />
+              ) : null}
+
               {/* Wave 8 P0 (M8-FE-002): Keep MeetingPage mounted to preserve scroll/fullscreen/draft state across tab switches */}
               <div
                 data-testid="meeting-page-keepalive"
-                className={activeTab === 'meeting' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}
-                aria-hidden={activeTab !== 'meeting' || undefined}
+                className={
+                  !isAppBootLoading && activeTab === 'meeting'
+                    ? 'flex min-h-0 flex-1 flex-col'
+                    : 'hidden'
+                }
+                aria-hidden={isAppBootLoading || activeTab !== 'meeting' || undefined}
               >
                 <MeetingPage
-                  isActive={activeTab === 'meeting'}
+                  isActive={!isAppBootLoading && activeTab === 'meeting'}
                   onNavigateToSettings={() => handleSelectTab('settings')}
                   onNavigateToHistory={(meetingId, tab = 'summary') => {
                     setHistoryTarget({ meetingId, tab });
@@ -465,23 +487,23 @@ export function App() {
                 />
               </div>
 
-              {activeTab === 'knowledge' ? <KnowledgeBasePage /> : null}
+              {!isAppBootLoading && activeTab === 'knowledge' ? <KnowledgeBasePage /> : null}
 
-              {activeTab === 'history' ? (
+              {!isAppBootLoading && activeTab === 'history' ? (
                 <HistoryPage
                   initialMeetingId={historyTarget?.meetingId ?? null}
                   initialTab={historyTarget?.tab ?? 'summary'}
                 />
               ) : null}
 
-              {activeTab === 'usage' ? (
+              {!isAppBootLoading && activeTab === 'usage' ? (
                 <UsageOverviewPage
                   onNavigateToSettings={() => handleSelectTab('settings')}
                   onNavigateToMeeting={() => handleSelectTab('meeting')}
                 />
               ) : null}
 
-              {activeTab === 'settings' ? <SettingsPage /> : null}
+              {!isAppBootLoading && activeTab === 'settings' ? <SettingsPage /> : null}
             </main>
           </div>
         </div>

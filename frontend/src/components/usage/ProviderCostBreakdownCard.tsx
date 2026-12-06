@@ -4,7 +4,7 @@ import type {
   UsageByProviderResponse,
   UsageSummaryResponse,
 } from '../../types/contract';
-import { Badge, Switch } from '../ui';
+import { Badge, Switch, UsageTableSkeleton } from '../ui';
 import { cn } from '../ui/cn';
 import {
   formatAsrDurationShort,
@@ -160,14 +160,7 @@ export function ProviderCostBreakdownCard({
             </thead>
             <tbody className="divide-y divide-hairline bg-surface">
               {loading && !data ? (
-                <tr>
-                  <td
-                    colSpan={5}
-                    className="px-[20px] py-6 text-center text-xs text-ink-muted"
-                  >
-                    正在聚合服务商调用记录...
-                  </td>
-                </tr>
+                <UsageTableSkeleton label="正在聚合服务商调用记录..." />
               ) : items.length === 0 ? (
                 <tr data-testid="usage-provider-empty">
                   <td

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, Loader2, Minimize2 } from 'lucide-react';
+import { AlertCircle, Minimize2 } from 'lucide-react';
 import iconCheckCircle from '../../assets/figma/icon-check-circle.svg';
 import iconClose from '../../assets/figma/icon-close.svg';
 import iconExpand from '../../assets/figma/icon-expand.svg';
 import type { KbDocumentPreviewResponse } from '../../types/contract';
 import {
+  DocumentPreviewSkeleton,
   Sheet,
   SheetContent,
   SheetDescription,
@@ -248,10 +249,7 @@ export function DocumentPreviewDrawer({
         {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto px-[20px] pb-[20px] pt-[6px]">
           {loading ? (
-            <div className="flex h-48 flex-col items-center justify-center gap-2 text-xs text-ink-secondary">
-              <Loader2 className="h-5 w-5 animate-spin text-brand" />
-              <span>正在加载文档原文与分块…</span>
-            </div>
+            <DocumentPreviewSkeleton label="正在加载文档原文与分块…" />
           ) : error ? (
             <div className="flex items-start gap-2.5 rounded-[10px] border border-status-danger/30 bg-danger-soft p-4 text-xs text-rose-700 dark:text-rose-300">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-status-danger" />
