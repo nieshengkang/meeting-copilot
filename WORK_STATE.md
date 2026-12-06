@@ -2,15 +2,15 @@
 
 > 唯一当前状态入口。严禁靠聊天历史推测项目进度；本文件保持“一页纸”精简，历史版本归档至 `planning/history/`。
 
-- **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.7.0 生产稳定版）`
+- **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.7.1 生产稳定版）`
 - **MODE**: `FULL`
-- **STATE_VERSION**: `45.0`
+- **STATE_VERSION**: `46.0`
 - **UPDATED_AT**: `2026-12-06`
-- **CURRENT_PHASE**: `W4_NEXT_WAVE_PLANNING（Wave 14 已合入 develop · 待发布或规划下一波）`
-- **CURRENT_STATUS**: `WAVE_14_MERGED_TO_DEVELOP_READY_FOR_RELEASE_OR_NEXT_WAVE（PR #89 已获人工 CTO 批准合入 develop；5/5 架构 0 违规 · 10/10 tools · 274 BE · 27 E2E 0 skip · 43 files / 191 FE · build · PyInstaller 11/11 冻结冒烟全绿；暂未发布 main）`
-- **VERIFIED_BASELINE**: `main = v1.7.0（8b6072b）；develop = Wave 14 PR #89（本地用量服务商费用拆分 + 按日趋势，Figma Screen L/M 1:1 对齐）；全量本地门禁 + PyInstaller 11/11 真冒烟 + PR CI 全绿`
-- **NEXT_PHASE**: `等待人工 CTO 决定是否发布 v1.8.0（构建安装包 + 合并 main + GitHub Release）或规划 Wave 15 新需求`
-- **CURRENT_AUTHORIZATION**: `2026-12-06 人工 CTO 批准推送 feat/wave-14-usage-insights 并通过 PR #89 合入 develop；尚未授权构建发布 v1.8.0 或合并 main`
+- **CURRENT_PHASE**: `W4_RELEASED_V1.7.1（v1.7.1 已正式发布 main + GitHub Release · 待规划下一波）`
+- **CURRENT_STATUS**: `RELEASED_V1.7.1_ON_MAIN_AND_DEVELOP（PR #89 Wave 14 用量洞察 + PR #90 Figma 全套 13 屏 UI 1:1 还原均已合入 develop 并随 v1.7.1 发布 main 与 GitHub Release；5/5 架构 0 违规 · 10/10 tools · 274 BE · 27 E2E 0 skip · 43 files / 191 FE · PyInstaller 11/11 真冒烟 · Windows NSIS 258.41 MB 全绿）`
+- **VERIFIED_BASELINE**: `main = develop = v1.7.1（Wave 14 PR #89 + Figma UI 1:1 对齐 PR #90）；Meeting-Copilot-Setup-1.7.1-x64.exe（258.41 MB，SHA256 4D4E4A3C...52565）`
+- **NEXT_PHASE**: `等待人工 CTO 提出下一波新需求或规划 Wave 15`
+- **CURRENT_AUTHORIZATION**: `2026-12-06 人工 CTO 批准合入 PR #90 到 develop，并同步合入 main 与打包发布 Windows 安装包 v1.7.1`
 
 ---
 
@@ -27,7 +27,7 @@
 - **Wave 11 知识库多格式文档导入与超大表格分块升级（PR `#78` / `3d30a00`，已随 `v1.5.0` 发布 `main`）**：基于 [CCR-004](planning/ccr/CCR-004-multi-format-kb-upload-and-table-chunking.md) 与 [15 号增量裁决](docs/01-prd/15-Wave11-多格式文档导入与大表分块增量裁决-v1.0.md)，交付 `M11-BE-001` / `M11-BE-002` / `M11-FE-001` / `M11-QA-001`（`.docx/.md/.pdf/.xlsx/.xls/.csv/.txt` 7 种格式、超万行保护、`>1,200` 字表格整行切分+表头复写、前端类型徽标与人话引导、PyInstaller 冻结 `.pdf`/`.xlsx` 真冒烟）；证据归档于 [Wave 11 验收报告](planning/progress/2026-11-29/wave-11-multi-format-kb/ACCEPTANCE_REPORT.md)。
 - **Wave 12 大模型实时 ASR 引擎升级与动态热词闭环（PR `#82` / `7fa2cea` + 火山新版 `X-Api-Key` 热修 PR `#83` / `2a9fa71`，已随 `v1.6.0` 发布 `main`）**：基于 [CCR-005](planning/ccr/CCR-005-volcengine-seed-asr-and-dynamic-hotwords.md) 与 [16 号增量裁决](docs/01-prd/16-Wave12-大模型实时ASR替换与动态热词增量裁决-v1.0.md)，交付 `M12-BE-001` / `M12-BE-002` / `M12-FE-001` / `M12-QA-001`（火山引擎豆包 `Seed-ASR` WebSocket v3 二遍精修、新版 `X-Api-Key` 单密钥与旧版双字段双兼容、真实 401/403 报错透传与字级时间戳、三级动态热词自动聚合且严禁外发知识库正文、百炼 `qwen3-asr-flash-realtime` 与词表缓存透传、腾讯内联热词与代理、前端推荐卡片与状态条、提交前 WS fail-closed 加固、跨进程 E2E 与 PyInstaller 冻结 10/10 真冒烟）；证据归档于 [Wave 12 验收报告](planning/progress/2026-12-03/wave-12-volcengine-asr-hotwords/ACCEPTANCE_REPORT.md)。
 - **Wave 13 前端视觉焕新（PR `#86` / `f131694`，已随 `v1.7.0` 发布 `main`）**：1:1 对齐 Figma A~K 全部 11 块概念稿与 `OD-015~017`（纯前端零后端/零 CCR、不恢复 360° 圆盘、33 个本地 SVG 资源、用量页严守 Anti-Fake 无虚构图表、DEV-only `figmaDemoSeed.ts` 生产态 fail-closed 关闭），完成 `M13-FE-001 ~ 003` 与 `M13-QA-001`；全量门禁与 `develop` 6/6 CI 通过（`5/5` 架构 `0` 违规、`10/10` tools、`typecheck`、`42 files / 187 FE`、`build`、`295 BE+E2E 0 skip`、PyInstaller 冻结 `10/10` 真冒烟），证据归档于 [Wave 13 验收报告](planning/progress/2026-12-05/wave-13-ui-visual-refresh/ACCEPTANCE_REPORT.md)。
-- **Wave 14 用量洞察（PR `#89` 已合入 `develop`，待独立批准发布 `v1.8.0`）**：基于 [17 号增量裁决](docs/01-prd/17-Wave14-用量洞察服务商费用拆分与按日趋势增量裁决-v1.0.md) 与 [CCR-006](planning/ccr/CCR-006-usage-provider-breakdown-and-daily-trend.md)（Figma [Screen L](https://www.figma.com/design/84iYANWc1KyiFAMAo1ToSP?node-id=57-88) / [Screen M](https://www.figma.com/design/84iYANWc1KyiFAMAo1ToSP?node-id=59-117)），交付 `M14-BE-001` / `M14-BE-002` / `M14-FE-001` / `M14-QA-001`（`/api/v1/usage/by-provider` & `/api/v1/usage/daily` 纯本地聚合、内置参考单价表含 `qwen` 别名仅作用于新记录、双路 ASR 分路记账、本地时区自然日空日补零、生产态 fail-closed 隔离 Mock、前端按日趋势与真实服务商费用拆分表及 Figma 浮卡 hover）；本地全量门禁、PyInstaller 11/11 冻结冒烟与桌面实机视觉复核通过，证据归档于 [Wave 14 验收报告](planning/progress/2026-12-06/wave-14-usage-insights/ACCEPTANCE_REPORT.md)。
+- **Wave 14 用量洞察与 Figma 全套 UI 1:1 还原（PR `#89` + PR `#90`，已随 `v1.7.1` 发布 `main`）**：基于 [17 号增量裁决](docs/01-prd/17-Wave14-用量洞察服务商费用拆分与按日趋势增量裁决-v1.0.md) 与 [CCR-006](planning/ccr/CCR-006-usage-provider-breakdown-and-daily-trend.md)（Figma [Screen L](https://www.figma.com/design/84iYANWc1KyiFAMAo1ToSP?node-id=57-88) / [Screen M](https://www.figma.com/design/84iYANWc1KyiFAMAo1ToSP?node-id=59-117)），交付 `M14-BE-001` / `M14-BE-002` / `M14-FE-001` / `M14-QA-001`（纯本地按日趋势与服务商费用拆分、内置参考单价表、双路 ASR 独立记账、生产态隔离 Mock），并经 PR `#90` 完成知识库三栏常驻预览、系统设置豆包主力卡/网络/音频声纹/快捷键、历史纪要与全局弹窗 1:1 还原；证据归档于 [Wave 14 验收报告](planning/progress/2026-12-06/wave-14-usage-insights/ACCEPTANCE_REPORT.md) 与 [v1.7.1 发布说明](planning/progress/2026-12-06/v1.7.1-release/RELEASE_NOTES_v1.7.1.md)。
 - 总目录计数：**`DONE 52 / REVIEW 0 / READY 0 / IN_PROGRESS 0 / BLOCKED 0 / BACKLOG 0`**。
 
 ## 2. 已验证里程碑与证据索引
@@ -44,7 +44,7 @@
 - `2026-11-26`：**Wave 8/9/10 台账与工作区收口（docs-only）** — [LEDGER-CLOSEOUT-REPORT](planning/progress/2026-11-26/ledger-closeout/REPORT.md)
 - `2026-11-29`：**`v1.5.0` 正式发布（Wave 11 知识库多格式文档导入与大表分块升级）** — [v1.5.0 发布说明](planning/progress/2026-11-29/v1.5.0-release/RELEASE_NOTES_v1.5.0.md) · [WAVE_11_PLAN](planning/WAVE_11_PLAN.md) · [15 号增量裁决](docs/01-prd/15-Wave11-多格式文档导入与大表分块增量裁决-v1.0.md) · [CCR-004](planning/ccr/CCR-004-multi-format-kb-upload-and-table-chunking.md) · [Wave 11 验收报告](planning/progress/2026-11-29/wave-11-multi-format-kb/ACCEPTANCE_REPORT.md) · [CI Run 46216071694](https://github.com/nieshengkang/meeting-copilot/actions/runs/46216071694)
 - `2026-12-04`：**`v1.6.0` 正式发布（Wave 12 大模型实时 ASR 升级与三级动态热词闭环）** — [v1.6.0 发布说明](planning/progress/2026-12-04/v1.6.0-release/RELEASE_NOTES_v1.6.0.md) · [WAVE_12_PLAN](planning/WAVE_12_PLAN.md) · [16 号增量裁决](docs/01-prd/16-Wave12-大模型实时ASR替换与动态热词增量裁决-v1.0.md) · [CCR-005](planning/ccr/CCR-005-volcengine-seed-asr-and-dynamic-hotwords.md) · [Wave 12 验收报告](planning/progress/2026-12-03/wave-12-volcengine-asr-hotwords/ACCEPTANCE_REPORT.md)
-- `2026-12-05`：**`v1.7.0` 正式发布（Wave 13 前端视觉焕新与 Figma Screen A~K 1:1 还原）** — [v1.7.0 发布说明](planning/progress/2026-12-05/v1.7.0-release/RELEASE_NOTES_v1.7.0.md) · [WAVE_13_PLAN](planning/WAVE_13_PLAN.md) · [Wave 13 验收报告](planning/progress/2026-12-05/wave-13-ui-visual-refresh/ACCEPTANCE_REPORT.md) · [CI Run 47528383319](https://github.com/nieshengkang/meeting-copilot/actions/runs/47528383319)
-- **终端用户安装**：`v1.7.0` 已发布至 [GitHub Release](https://github.com/nieshengkang/meeting-copilot/releases/tag/v1.7.0)，安装包 `Meeting-Copilot-Setup-1.7.0-x64.exe`（258.37 MB，SHA256 `623E3A389A19CD0683BF8E2BE1DCD1E242195899B27783568FFB93448DEC38DE`），同时提供 `SHA256SUMS.txt`。
+- `2026-12-05` / `2026-12-06`：**`v1.7.0` / `v1.7.1` 正式发布（Wave 13/14 + Figma 全套 UI 1:1 还原）** — [v1.7.0](planning/progress/2026-12-05/v1.7.0-release/RELEASE_NOTES_v1.7.0.md) · [v1.7.1](planning/progress/2026-12-06/v1.7.1-release/RELEASE_NOTES_v1.7.1.md) · [Wave 13 验收报告](planning/progress/2026-12-05/wave-13-ui-visual-refresh/ACCEPTANCE_REPORT.md) · [Wave 14 验收报告](planning/progress/2026-12-06/wave-14-usage-insights/ACCEPTANCE_REPORT.md)
+- **终端用户安装**：`v1.7.1` 已发布至 [GitHub Release](https://github.com/nieshengkang/meeting-copilot/releases/tag/v1.7.1)，安装包 `Meeting-Copilot-Setup-1.7.1-x64.exe`（258.41 MB，SHA256 `4D4E4A3C59F909A5232B16710E349577AB18FC2EB47907B8EE8BA4FD5F952565`），同时提供 `SHA256SUMS.txt`。
 - **桌面启动 & 打包复现**：源码态生产模式双击 `start-desktop.bat`（开发调试模式运行 `start-desktop.bat --dev`）；Windows 本地一键重建安装包执行 `powershell -ExecutionPolicy Bypass -File scripts\build-win-installer.ps1`。
-- **分支策略**：`v1.7.0` 已由 `chore/v1.7.0-release` 通过 PR 同步 `main` 与 `develop`；后续新需求继续在 `develop` 通过 PR / CI / Reviewer / CTO 审批流推进。
+- **分支策略**：`v1.7.1` 已由 `chore/v1.7.1-release` 通过 PR 同步 `main` 与 `develop`；后续新需求继续在 `develop` 通过 PR / CI / Reviewer / CTO 审批流推进。
