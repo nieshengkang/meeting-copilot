@@ -376,7 +376,8 @@ describe('M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Pa
     // Onboarding modal appears after loadSettings completes
     const modal = await screen.findByTestId('onboarding-modal');
     expect(modal).toHaveTextContent('欢迎使用 Meeting Copilot');
-    expect(modal).toHaveTextContent('立即配置云端模型（如阿里云百炼）');
+    expect(modal).toHaveTextContent('豆包 Seed-ASR');
+    expect(modal).toHaveTextContent('前往配置云端 / 本地模型');
     expect(modal).toHaveTextContent('先用演示模式体验');
 
     // Clicking "立即配置云端模型" navigates to settings and persists dismissal

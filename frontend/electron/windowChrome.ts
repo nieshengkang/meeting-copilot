@@ -1,10 +1,20 @@
-import type { ResolvedWindowTheme, SplashStatePayload } from './types';
+import type {
+  ResolvedWindowTheme,
+  SplashStageItem,
+  SplashStatePayload,
+} from './types';
 
 /**
  * Matches the 52px TopStatusBar minus its 1px bottom hairline border so
  * Windows 10/11 native caption controls align flush without clipping border-b.
  */
 export const TITLE_BAR_OVERLAY_HEIGHT = 51;
+
+/**
+ * Threshold (ms) after which a still-starting local engine switches the splash
+ * into an honest warm-up notice with live elapsed seconds (OD-027 Anti-Fake).
+ */
+export const SPLASH_SLOW_BOOT_THRESHOLD_MS = 4000;
 
 export interface TitleBarOverlayAppearance {
   color: string;
@@ -19,6 +29,73 @@ export interface WindowThemeChrome {
 
 export function normalizeWindowTheme(value: unknown): ResolvedWindowTheme {
   return value === 'dark' ? 'dark' : 'light';
+}
+
+/**
+ * Resolves the initial splash & main-window theme (OD-025):
+ * - First launch (no persisted preference): follows Windows system theme;
+ * - Subsequent launches: restores the user's last resolved theme to avoid
+ *   dark-splash -> light-window (or light -> dark) flashes.
+ */
+export function resolveInitialWindowTheme(
+  savedTheme: unknown,
+  systemPrefersDark: boolean,
+): ResolvedWindowTheme {
+  if (savedTheme === 'dark' || savedTheme === 'light') {
+    return savedTheme;
+  }
+  return systemPrefersDark ? 'dark' : 'light';
+}
+
+const SPLASH_STAGE_TEMPLATES = [
+  { id: 'workspace', label: '初始化桌面工作区与本地窗口' },
+  { id: 'engine', label: '启动本地语音与检索推理引擎' },
+  { id: 'secrets', label: '同步 Windows DPAPI 加密配置与知识库索引' },
+  { id: 'ready', label: '就绪校验并进入工作区' },
+] as const;
+
+/**
+ * Builds the real 4-stage Electron startup stepper (Figma Screen N).
+ * Maps strictly 1:1 to real Electron main-process lifecycle milestones.
+ */
+export function buildSplashStages(
+  activeIndex: 0 | 1 | 2 | 3 | 4,
+  options: { slowElapsedSec?: number; failedAtIndex?: number } = {},
+): SplashStageItem[] {
+  const { slowElapsedSec, failedAtIndex } = options;
+  return SPLASH_STAGE_TEMPLATES.map((tpl, idx) => {
+    if (typeof failedAtIndex === 'number' && idx === failedAtIndex) {
+      return {
+        id: tpl.id,
+        label: tpl.label,
+        meta: '启动异常',
+        state: 'error',
+      };
+    }
+    if (idx < activeIndex) {
+      return {
+        id: tpl.id,
+        label: idx === 3 && activeIndex >= 4 ? '全部就绪 · 正在平滑进入工作区' : tpl.label,
+        meta: idx === 3 && activeIndex >= 4 ? '就绪' : '已完成',
+        state: 'done',
+      };
+    }
+    if (idx === activeIndex) {
+      const isSlowEngine = idx === 1 && typeof slowElapsedSec === 'number' && slowElapsedSec >= 4;
+      return {
+        id: tpl.id,
+        label: isSlowEngine ? `${tpl.label}（首次预热较慢）` : tpl.label,
+        meta: isSlowEngine ? `已用 ${Math.floor(slowElapsedSec)}s` : '进行中',
+        state: 'active',
+      };
+    }
+    return {
+      id: tpl.id,
+      label: tpl.label,
+      meta: '等待中',
+      state: 'pending',
+    };
+  });
 }
 
 /**
@@ -60,8 +137,8 @@ export interface SplashHandoffOptions {
  * Deterministic coordinator for smooth startup splash -> main window handoff:
  * - Waits until BOTH mainWindow (`ready-to-show`) and backend boot settle,
  * - Respects a minimum display window (`minDisplayMs`) so fast boots never flicker,
- * - Enforces a hard safety cap (`maxWaitMs`) so slow/failing backend boots still reveal
- *   the main window (once `mainReady` or after `maxWaitMs`) so the user is never stuck.
+ * - Enforces a hard safety cap (`maxWaitMs`) unless paused for interactive error recovery,
+ * - Supports explicit error-recovery pause, retry reset, and user-initiated enter-anyway.
  */
 export class SplashHandoffCoordinator {
   private readonly minDisplayMs: number;
@@ -72,6 +149,7 @@ export class SplashHandoffCoordinator {
   private shownAt: number | null = null;
   private mainReady = false;
   private backendSettled = false;
+  private pausedForError = false;
   private handedOff = false;
   private disposed = false;
 
@@ -84,11 +162,7 @@ export class SplashHandoffCoordinator {
     this.now = options.now ?? (() => Date.now());
     this.onHandoff = options.onHandoff;
 
-    // Unconditional safety net so mainWindow is still revealed even if splash
-    // ready-to-show never fires (e.g., headless or GPU-fallback environments).
-    this.maxWaitTimer = setTimeout(() => {
-      this.triggerHandoff('timeout');
-    }, this.maxWaitMs);
+    this.armMaxWaitTimer();
   }
 
   public markSplashShown(): void {
@@ -108,11 +182,51 @@ export class SplashHandoffCoordinator {
   }
 
   public markBackendSettled(): void {
-    if (this.disposed || this.handedOff) {
+    if (this.disposed || this.handedOff || this.pausedForError) {
       return;
     }
     this.backendSettled = true;
     this.evaluate();
+  }
+
+  /**
+   * Pauses automatic handoff/timeout so the user can inspect the real startup error
+   * inside the splash window and choose Retry / Open Logs / Enter Anyway (Screen N4).
+   */
+  public pauseForErrorRecovery(): void {
+    if (this.disposed || this.handedOff) {
+      return;
+    }
+    this.pausedForError = true;
+    this.clearTimers();
+  }
+
+  /**
+   * Resumes waiting after the user clicks "重新启动引擎" in the splash error state.
+   */
+  public resumeAfterRetry(): void {
+    if (this.disposed || this.handedOff) {
+      return;
+    }
+    this.pausedForError = false;
+    this.backendSettled = false;
+    this.clearTimers();
+    this.armMaxWaitTimer();
+  }
+
+  /**
+   * Immediately reveals the main window when the user clicks "仍进入界面".
+   */
+  public forceEnterNow(): void {
+    if (this.disposed || this.handedOff) {
+      return;
+    }
+    this.pausedForError = false;
+    this.triggerHandoff('ready');
+  }
+
+  public isPausedForError(): boolean {
+    return this.pausedForError;
   }
 
   public hasHandedOff(): boolean {
@@ -124,12 +238,29 @@ export class SplashHandoffCoordinator {
     this.clearTimers();
   }
 
+  private armMaxWaitTimer(): void {
+    // Unconditional safety net so mainWindow is still revealed even if splash
+    // ready-to-show never fires (e.g., headless or GPU-fallback environments).
+    this.maxWaitTimer = setTimeout(() => {
+      if (!this.pausedForError) {
+        this.triggerHandoff('timeout');
+      }
+    }, this.maxWaitMs);
+  }
+
   private evaluate(): void {
-    if (this.disposed || this.handedOff || !this.mainReady || !this.backendSettled) {
+    if (
+      this.disposed ||
+      this.handedOff ||
+      this.pausedForError ||
+      !this.mainReady ||
+      !this.backendSettled
+    ) {
       return;
     }
 
-    const elapsed = this.shownAt === null ? this.minDisplayMs : Math.max(0, this.now() - this.shownAt);
+    const elapsed =
+      this.shownAt === null ? this.minDisplayMs : Math.max(0, this.now() - this.shownAt);
     const remaining = this.minDisplayMs - elapsed;
     if (remaining <= 0) {
       this.triggerHandoff('ready');
@@ -139,7 +270,9 @@ export class SplashHandoffCoordinator {
     if (this.minDelayTimer === null) {
       this.minDelayTimer = setTimeout(() => {
         this.minDelayTimer = null;
-        this.triggerHandoff('ready');
+        if (!this.pausedForError) {
+          this.triggerHandoff('ready');
+        }
       }, remaining);
     }
   }
@@ -167,7 +300,8 @@ export class SplashHandoffCoordinator {
 
 /**
  * Buffers splash IPC updates until `dom-ready` (after `splashPreload.js` attaches
- * its IPC listener) while guaranteeing strictly monotonic progress/status updates.
+ * its IPC listener) while guaranteeing strictly monotonic progress/status updates
+ * (except on explicit user-initiated retry reset).
  */
 export class SplashStateBuffer {
   private domReady = false;
@@ -188,6 +322,21 @@ export class SplashStateBuffer {
     if (typeof patch.exiting === 'boolean') {
       this.state.exiting = patch.exiting;
     }
+    if (patch.mode) {
+      this.state.mode = patch.mode;
+    }
+    if (typeof patch.elapsedSeconds === 'number' && Number.isFinite(patch.elapsedSeconds)) {
+      this.state.elapsedSeconds = Math.max(0, Math.floor(patch.elapsedSeconds));
+    }
+    if (typeof patch.errorTitle === 'string') {
+      this.state.errorTitle = patch.errorTitle;
+    }
+    if (typeof patch.errorDetail === 'string') {
+      this.state.errorDetail = patch.errorDetail;
+    }
+    if (Array.isArray(patch.stages)) {
+      this.state.stages = patch.stages;
+    }
 
     if (typeof patch.progress === 'number' && Number.isFinite(patch.progress)) {
       if (patch.progress >= this.lastProgress) {
@@ -201,6 +350,28 @@ export class SplashStateBuffer {
       this.state.status = patch.status;
     }
 
+    return this.domReady ? { ...this.state } : null;
+  }
+
+  /**
+   * Resets error/progress state when the user explicitly triggers a splash retry.
+   */
+  public resetForRetry(patch: SplashStatePayload): SplashStatePayload | null {
+    const nextProgress =
+      typeof patch.progress === 'number' && Number.isFinite(patch.progress)
+        ? Math.max(0, Math.min(100, patch.progress))
+        : 56;
+    this.lastProgress = nextProgress;
+    const preservedTheme = this.state.theme;
+    const preservedVersion = this.state.version;
+    this.state = {
+      ...(preservedTheme ? { theme: preservedTheme } : {}),
+      ...(preservedVersion ? { version: preservedVersion } : {}),
+      ...patch,
+      progress: nextProgress,
+      mode: patch.mode ?? 'normal',
+      exiting: false,
+    };
     return this.domReady ? { ...this.state } : null;
   }
 

@@ -10,6 +10,7 @@ import {
   PanelLeft,
   PictureInPicture2,
   Settings,
+  Sparkles,
   Sun,
 } from 'lucide-react';
 import iconSearch from '../assets/figma/icon-search.svg';
@@ -29,6 +30,7 @@ export interface CommandPaletteProps {
   onSelectTab: (tab: NavTab) => void;
   onToggleFloatingWindow: () => void;
   onOpenHelpCenter?: () => void;
+  onOpenWelcome?: () => void;
 }
 
 const ITEM_CLASS =
@@ -40,6 +42,7 @@ export function CommandPalette({
   onSelectTab,
   onToggleFloatingWindow,
   onOpenHelpCenter,
+  onOpenWelcome,
 }: CommandPaletteProps) {
   const theme = useThemeStore((s) => s.theme);
   const setTheme = useThemeStore((s) => s.setTheme);
@@ -265,6 +268,21 @@ export function CommandPalette({
                     <span>打开帮助中心与产品导览</span>
                   </span>
                   <span className="font-mono text-[11px] text-ink-muted">F1</span>
+                </Command.Item>
+              ) : null}
+
+              {onOpenWelcome ? (
+                <Command.Item
+                  value="查看首次欢迎引导页 welcome onboarding 首次 启动 引导"
+                  data-testid="cmd-open-welcome"
+                  onSelect={() => runAction(onOpenWelcome)}
+                  className={cn(ITEM_CLASS)}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Sparkles className="h-4 w-4 text-ink-muted" />
+                    <span>查看首次欢迎引导页</span>
+                  </span>
+                  <span className="text-xs text-ink-muted">3 步就绪</span>
                 </Command.Item>
               ) : null}
             </Command.Group>

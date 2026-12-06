@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { GlobalShortcutId } from './types';
+import type { GlobalShortcutId, ResolvedWindowTheme } from './types';
 
 export interface WindowBoundsRect {
   x: number;
@@ -15,6 +15,7 @@ export interface DesktopPrefsDocument {
   floatingContentProtection?: boolean;
   floatingOpacity?: number;
   shortcuts?: Partial<Record<GlobalShortcutId, string>>;
+  windowTheme?: ResolvedWindowTheme;
 }
 
 export const DEFAULT_GLOBAL_SHORTCUTS: Record<GlobalShortcutId, string> = {

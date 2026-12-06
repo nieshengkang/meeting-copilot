@@ -1,4 +1,11 @@
-import { useCallback, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import {
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  type MutableRefObject,
+  type ReactNode,
+} from 'react';
 import {
   ArrowDown,
   BookOpen,
@@ -8,7 +15,6 @@ import {
   GitBranch,
   GitMerge,
   HelpCircle,
-  Loader2,
   MessageCircle,
   MessageSquarePlus,
   Minimize2,
@@ -43,6 +49,8 @@ import {
   Badge,
   Button,
   EmptyState,
+  ExplainSectionSkeleton,
+  Skeleton,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -73,6 +81,7 @@ export interface ExplainCardStreamProps {
   onEnterFullscreen?: () => void;
   onExitFullscreen?: () => void;
   wsDisconnected?: boolean;
+  emptyHeaderSlot?: ReactNode;
 }
 
 const VERBOSITY_OPTIONS: Array<{ value: ExplainVerbosity; label: string }> = [
@@ -131,6 +140,7 @@ export function ExplainCardStream({
   onEnterFullscreen,
   onExitFullscreen,
   wsDisconnected = false,
+  emptyHeaderSlot,
 }: ExplainCardStreamProps) {
   const [expandedSegmentIds, setExpandedSegmentIds] = useState<Record<string, boolean>>(
     {},
@@ -346,45 +356,48 @@ export function ExplainCardStream({
           )}
         >
           {segments.length === 0 ? (
-            <EmptyState
-              compact
-              icon={<Sparkles className="h-5 w-5 text-brand dark:text-brand-hover" />}
-              title="等待发言成段或点击「立即解释」"
-              description="当停顿 ≥ 2.0s、字数达标或手动触发后，系统将结合实时转写与知识库检索，流式输出大白话解读。"
-              className="my-auto min-h-[260px] rounded-[12px] border border-hairline bg-surface shadow-card"
-              action={
-                <ul className="mt-2 grid w-full max-w-md grid-cols-1 gap-2 text-left text-xs text-ink-secondary">
-                  <li className="flex items-center gap-2 rounded-[8px] bg-canvas px-3.5 py-2">
-                    <MessageCircle className="h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
-                    <span>
-                      <strong className="text-ink-primary">通俗讲了啥</strong>：1~3 句大白话复述
-                    </span>
-                  </li>
-                  {verbosity !== 'concise' ? (
-                    <>
-                      <li className="flex items-center gap-2 rounded-[8px] bg-canvas px-3.5 py-2">
-                        <GitBranch className="h-3.5 w-3.5 shrink-0 text-ink-secondary" />
-                        <span>
-                          <strong className="text-ink-primary">底层逻辑</strong>：条件、分支与权衡
-                        </span>
-                      </li>
-                      <li className="flex items-center gap-2 rounded-[8px] border-l-[3px] border-brand bg-callout px-3.5 py-2">
-                        <BookOpen className="h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
-                        <span>
-                          <strong className="text-ink-primary">和以往需求的关系</strong>：严格基于知识库出处
-                        </span>
-                      </li>
-                    </>
-                  ) : null}
-                  <li className="flex items-center gap-2 rounded-[8px] bg-canvas px-3.5 py-2">
-                    <HelpCircle className="h-3.5 w-3.5 shrink-0 text-status-warning" />
-                    <span>
-                      <strong className="text-ink-primary">建议追问</strong>：可直接抛出的边界与异常问题
-                    </span>
-                  </li>
-                </ul>
-              }
-            />
+            <div className="flex flex-col gap-3">
+              {emptyHeaderSlot}
+              <EmptyState
+                compact
+                icon={<Sparkles className="h-5 w-5 text-brand dark:text-brand-hover" />}
+                title="等待发言成段或点击「立即解释」"
+                description="当停顿 ≥ 2.0s、字数达标或手动触发后，系统将结合实时转写与知识库检索，流式输出大白话解读。"
+                className="my-auto min-h-[260px] rounded-[12px] border border-hairline bg-surface shadow-card"
+                action={
+                  <ul className="mt-2 grid w-full max-w-md grid-cols-1 gap-2 text-left text-xs text-ink-secondary">
+                    <li className="flex items-center gap-2 rounded-[8px] bg-canvas px-3.5 py-2">
+                      <MessageCircle className="h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
+                      <span>
+                        <strong className="text-ink-primary">通俗讲了啥</strong>：1~3 句大白话复述
+                      </span>
+                    </li>
+                    {verbosity !== 'concise' ? (
+                      <>
+                        <li className="flex items-center gap-2 rounded-[8px] bg-canvas px-3.5 py-2">
+                          <GitBranch className="h-3.5 w-3.5 shrink-0 text-ink-secondary" />
+                          <span>
+                            <strong className="text-ink-primary">底层逻辑</strong>：条件、分支与权衡
+                          </span>
+                        </li>
+                        <li className="flex items-center gap-2 rounded-[8px] border-l-[3px] border-brand bg-callout px-3.5 py-2">
+                          <BookOpen className="h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
+                          <span>
+                            <strong className="text-ink-primary">和以往需求的关系</strong>：严格基于知识库出处
+                          </span>
+                        </li>
+                      </>
+                    ) : null}
+                    <li className="flex items-center gap-2 rounded-[8px] bg-canvas px-3.5 py-2">
+                      <HelpCircle className="h-3.5 w-3.5 shrink-0 text-status-warning" />
+                      <span>
+                        <strong className="text-ink-primary">建议追问</strong>：可直接抛出的边界与异常问题
+                      </span>
+                    </li>
+                  </ul>
+                }
+              />
+            </div>
           ) : null}
 
           {segments.map((segment) => {
@@ -519,9 +532,13 @@ export function ExplainCardStream({
                         size="sm"
                         shape="pill"
                         data-testid={`streaming-badge-${segment.segment_id}`}
+                        className="gap-[5px]"
                       >
-                        <Loader2 className="h-3 w-3 animate-spin" />
-                        <span>生成中…</span>
+                        <span
+                          className="h-[6px] w-[6px] shrink-0 rounded-full bg-brand animate-pulse"
+                          aria-hidden="true"
+                        />
+                        <span>正在检索知识库并流式生成…</span>
                       </Badge>
                     ) : null}
                   </div>
@@ -581,24 +598,28 @@ export function ExplainCardStream({
                   data-testid={`segment-section-talk-${segment.segment_id}`}
                   className="flex flex-col gap-[6px]"
                 >
-                  <p className="text-[13.5px] font-bold leading-[20px] text-ink-primary">
-                    通俗讲了啥
+                  <p className="flex items-center gap-1.5 text-[13.5px] font-bold leading-[20px] text-ink-primary">
+                    <span>通俗讲了啥</span>
+                    {isStreaming ? (
+                      <span className="text-[11px] font-normal text-ink-muted">
+                        （正在流式输出）
+                      </span>
+                    ) : null}
                   </p>
                   <div className="text-[14px] font-normal leading-[23px] text-ink-primary">
                     {exp?.sections.talk ? (
-                      <MarkdownChunkRenderer
-                        content={exp.sections.talk}
-                        highlightTerms={activeTerms}
-                        className="text-[14px] leading-[23px] text-ink-primary"
-                      />
+                      <div className={cn(isStreaming && 'mc-streaming-inline-text')}>
+                        <MarkdownChunkRenderer
+                          content={exp.sections.talk}
+                          highlightTerms={activeTerms}
+                          className="text-[14px] leading-[23px] text-ink-primary"
+                        />
+                      </div>
+                    ) : isStreaming ? (
+                      <ExplainSectionSkeleton label="正在提炼人话复述…" lines={2} />
                     ) : (
-                      <span className="italic text-ink-muted">
-                        {isStreaming ? '正在提炼人话复述…' : '暂无内容'}
-                      </span>
+                      <span className="italic text-ink-muted">暂无内容</span>
                     )}
-                    {isStreaming && exp?.sections.talk ? (
-                      <span className="mc-streaming-cursor" aria-hidden="true" />
-                    ) : null}
                   </div>
                 </div>
 
@@ -623,15 +644,15 @@ export function ExplainCardStream({
                             highlightTerms={activeTerms}
                             className="text-[14px] leading-[23px] text-ink-secondary"
                           />
+                        ) : isStreaming ? (
+                          <ExplainSectionSkeleton label="正在拆解底层业务逻辑…" lines={2} />
                         ) : (
-                          <span className="italic text-ink-muted">
-                            {isStreaming ? '正在拆解底层业务逻辑…' : '暂无底层逻辑拆解'}
-                          </span>
+                          <span className="italic text-ink-muted">暂无底层逻辑拆解</span>
                         )}
                       </div>
                     </div>
 
-                    {/* Block 3: 和以往需求的关系 (Figma Screen A: KbRelationCallout with 3px brand AccentBar) */}
+                    {/* Block 3: 和以往需求的关系 (Figma Screen A & P2: KbRelationCallout with 3px brand AccentBar) */}
                     <div
                       ref={(el) => {
                         sectionRefs.current[`${segment.segment_id}:relation`] = el;
@@ -639,10 +660,12 @@ export function ExplainCardStream({
                       data-testid={`segment-section-relation-${segment.segment_id}`}
                       className="flex flex-col gap-[8px]"
                     >
-                      <p className="text-[13.5px] font-bold leading-[20px] text-ink-primary">
-                        和以往需求的关系
-                      </p>
-                      <div className="flex w-full items-start overflow-hidden rounded-[8px] bg-callout">
+                      {!isStreaming || exp?.sections.relation ? (
+                        <p className="text-[13.5px] font-bold leading-[20px] text-ink-primary">
+                          和以往需求的关系
+                        </p>
+                      ) : null}
+                      <div className="flex w-full items-start overflow-hidden rounded-[10px] bg-callout">
                         <div className="w-[3px] shrink-0 self-stretch bg-brand" aria-hidden="true" />
                         <div className="flex min-w-0 flex-1 flex-col items-start gap-[10px] px-[14px] py-[12px]">
                           <div className="w-full text-[13.5px] font-normal leading-[22px] text-ink-primary">
@@ -652,11 +675,17 @@ export function ExplainCardStream({
                                 highlightTerms={activeTerms}
                                 className="text-[13.5px] leading-[22px] text-ink-primary"
                               />
+                            ) : isStreaming ? (
+                              <div role="status" aria-busy="true" className="flex flex-col gap-[8px]">
+                                <p className="text-[11.5px] font-medium leading-[17px] text-brand dark:text-brand-hover">
+                                  和以往需求的关系 · 正在匹配本地知识库出处…
+                                </p>
+                                <Skeleton className="h-[11px] w-[90%] rounded-[4px]" />
+                                <Skeleton className="h-[11px] w-[68%] rounded-[4px]" />
+                              </div>
                             ) : (
                               <span className="italic text-ink-muted">
-                                {isStreaming
-                                  ? '正在比对知识库历史需求…'
-                                  : '知识库中未找到相关内容'}
+                                知识库中未找到相关内容
                               </span>
                             )}
                           </div>
@@ -719,47 +748,71 @@ export function ExplainCardStream({
                   </div>
                 ) : null}
 
-                {/* Block 4: 建议追问 (Figma Screen A: SuggestionChip pills) */}
+                {/* Block 4: 建议追问 (Figma Screen A: SuggestionChip pills / Screen P2: inline skeleton pills) */}
                 <div
                   ref={(el) => {
                     sectionRefs.current[`${segment.segment_id}:questions`] = el;
                   }}
                   data-testid={`segment-section-questions-${segment.segment_id}`}
-                  className="flex flex-col gap-[8px]"
+                  className={cn(
+                    isStreaming && !exp?.sections.questions && suggestedChips.length === 0
+                      ? 'flex flex-wrap items-center gap-[8px]'
+                      : 'flex flex-col gap-[8px]',
+                  )}
                 >
-                  <p className="text-[13.5px] font-bold leading-[20px] text-ink-primary">
-                    建议追问
-                  </p>
-                  {suggestedChips.length > 0 ? (
-                    <div className="flex flex-wrap gap-[8px]">
-                      {suggestedChips.map((chip, idx) => (
-                        <button
-                          key={`${segment.segment_id}-chip-${idx}`}
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (onAskSuggestedQuestion) {
-                              onAskSuggestedQuestion(chip, segment);
-                            } else {
-                              onAskSegment(segment);
-                            }
-                          }}
-                          className="inline-flex items-center rounded-full border border-hairline bg-subtle px-[12px] py-[6px] text-[12px] font-normal leading-[18px] text-ink-primary transition-colors hover:border-callout-border hover:bg-brand-soft hover:text-brand dark:hover:text-brand-hover"
-                        >
-                          {chip}
-                        </button>
-                      ))}
-                    </div>
-                  ) : exp?.sections.questions ? (
-                    <MarkdownChunkRenderer
-                      content={exp.sections.questions}
-                      highlightTerms={activeTerms}
-                      className="text-[13.5px] leading-[22px] text-ink-secondary"
-                    />
+                  {isStreaming && !exp?.sections.questions && suggestedChips.length === 0 ? (
+                    <>
+                      <span className="text-[11.5px] font-medium leading-[17px] text-ink-muted">
+                        建议追问：
+                      </span>
+                      <div
+                        role="status"
+                        aria-busy="true"
+                        data-testid={`segment-questions-skeleton-${segment.segment_id}`}
+                        className="flex flex-wrap items-center gap-[8px]"
+                      >
+                        <Skeleton className="h-[24px] w-[128px] rounded-full" />
+                        <Skeleton className="h-[24px] w-[156px] rounded-full" />
+                        <span className="sr-only">正在生成建议追问…</span>
+                      </div>
+                    </>
                   ) : (
-                    <span className="text-[13px] italic text-ink-muted">
-                      {isStreaming ? '正在生成建议追问…' : '暂无建议追问'}
-                    </span>
+                    <>
+                      <p className="text-[13.5px] font-bold leading-[20px] text-ink-primary">
+                        建议追问
+                      </p>
+                      {suggestedChips.length > 0 ? (
+                        <div className="flex flex-wrap gap-[8px]">
+                          {suggestedChips.map((chip, idx) => (
+                            <button
+                              key={`${segment.segment_id}-chip-${idx}`}
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (onAskSuggestedQuestion) {
+                                  onAskSuggestedQuestion(chip, segment);
+                                } else {
+                                  onAskSegment(segment);
+                                }
+                              }}
+                              className="inline-flex items-center rounded-full border border-hairline bg-subtle px-[12px] py-[6px] text-[12px] font-normal leading-[18px] text-ink-primary transition-colors hover:border-callout-border hover:bg-brand-soft hover:text-brand dark:hover:text-brand-hover"
+                            >
+                              {chip}
+                            </button>
+                          ))}
+                        </div>
+                      ) : exp?.sections.questions ? (
+                        <MarkdownChunkRenderer
+                          content={exp.sections.questions}
+                          highlightTerms={activeTerms}
+                          className="text-[13.5px] leading-[22px] text-ink-secondary"
+                        />
+                      ) : (
+                        <span className="text-[13px] italic text-ink-muted">
+                          暂无建议追问
+                        </span>
+                      )}
+                    </>
                   )}
                 </div>
 

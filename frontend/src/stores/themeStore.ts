@@ -7,6 +7,7 @@ export const UI_PREF_KEYS = {
   theme: 'mc.ui.theme',
   sidebarCollapsed: 'mc.ui.sidebarCollapsed',
   onboardingDismissed: 'mc.ui.onboardingDismissed',
+  readinessChecklistDismissed: 'mc.ui.readinessChecklistDismissed',
   dialPosition: 'mc.ui.dialPosition',
   tourSeenVersion: 'mc.ui.tourSeenVersion',
 } as const;
@@ -101,12 +102,14 @@ export interface ThemeStoreState {
   resolvedTheme: ResolvedTheme;
   sidebarCollapsed: boolean;
   onboardingDismissed: boolean;
+  readinessChecklistDismissed: boolean;
   tourSeenVersion: string | null;
 
   setTheme: (theme: ThemeMode) => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
   toggleSidebar: () => void;
   setOnboardingDismissed: (dismissed: boolean) => void;
+  setReadinessChecklistDismissed: (dismissed: boolean) => void;
   setTourSeenVersion: (version: string | null) => void;
   syncSystemTheme: () => void;
   initThemeListener: () => () => void;
@@ -122,6 +125,7 @@ export const useThemeStore = create<ThemeStoreState>((set, get) => ({
   resolvedTheme: initialResolved,
   sidebarCollapsed: readInitialBoolean(UI_PREF_KEYS.sidebarCollapsed),
   onboardingDismissed: readInitialBoolean(UI_PREF_KEYS.onboardingDismissed),
+  readinessChecklistDismissed: readInitialBoolean(UI_PREF_KEYS.readinessChecklistDismissed),
   tourSeenVersion: safeReadStorage(UI_PREF_KEYS.tourSeenVersion),
 
   setTheme: (theme) => {
@@ -145,6 +149,11 @@ export const useThemeStore = create<ThemeStoreState>((set, get) => ({
   setOnboardingDismissed: (dismissed) => {
     safeWriteStorage(UI_PREF_KEYS.onboardingDismissed, dismissed ? '1' : '0');
     set({ onboardingDismissed: dismissed });
+  },
+
+  setReadinessChecklistDismissed: (dismissed) => {
+    safeWriteStorage(UI_PREF_KEYS.readinessChecklistDismissed, dismissed ? '1' : '0');
+    set({ readinessChecklistDismissed: dismissed });
   },
 
   setTourSeenVersion: (version) => {
@@ -232,6 +241,7 @@ export const useThemeStore = create<ThemeStoreState>((set, get) => ({
     safeRemoveStorage(UI_PREF_KEYS.theme);
     safeRemoveStorage(UI_PREF_KEYS.sidebarCollapsed);
     safeRemoveStorage(UI_PREF_KEYS.onboardingDismissed);
+    safeRemoveStorage(UI_PREF_KEYS.readinessChecklistDismissed);
     safeRemoveStorage(UI_PREF_KEYS.dialPosition);
     safeRemoveStorage(UI_PREF_KEYS.tourSeenVersion);
     applyThemeToDocument('light');
@@ -240,6 +250,7 @@ export const useThemeStore = create<ThemeStoreState>((set, get) => ({
       resolvedTheme: 'light',
       sidebarCollapsed: false,
       onboardingDismissed: false,
+      readinessChecklistDismissed: false,
       tourSeenVersion: null,
     });
   },

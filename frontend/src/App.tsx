@@ -6,12 +6,12 @@ import winMaxIcon from './assets/figma/win-max.svg';
 import winMinIcon from './assets/figma/win-min.svg';
 import { BottomStatusBar } from './components/BottomStatusBar';
 import { CommandPalette } from './components/CommandPalette';
+import { FirstLaunchWelcome } from './components/FirstLaunchWelcome';
 import { HelpCenterModal } from './components/help/HelpCenterModal';
 import { ProductTourModal } from './components/help/ProductTourModal';
 import { FloatingOverlayView } from './components/meeting/FloatingOverlayView';
-import { OnboardingModal } from './components/OnboardingModal';
 import { Sidebar, type NavTab } from './components/Sidebar';
-import { TooltipProvider } from './components/ui';
+import { AppShellBootSkeleton, TooltipProvider } from './components/ui';
 import { HistoryPage, type HistoryDetailTab } from './pages/HistoryPage';
 import { KnowledgeBasePage } from './pages/KnowledgeBasePage';
 import { MeetingPage } from './pages/MeetingPage';
@@ -22,6 +22,7 @@ import {
   resolveActiveRuntimeProfile,
   useConnectionStore,
 } from './stores/connectionStore';
+import { useKbStore } from './stores/kbStore';
 import { formatDurationMs, useMeetingStore } from './stores/meetingStore';
 import {
   evaluateLiveStartReadiness,
@@ -29,7 +30,13 @@ import {
   useSettingsStore,
 } from './stores/settingsStore';
 import { shouldAutoShowProductTour, useThemeStore } from './stores/themeStore';
-import { isFigmaDemoRoute, seedFigmaScreenADemo } from './utils/figmaDemoSeed';
+import {
+  isFigmaDemoRoute,
+  seedFigmaScreenADemo,
+  seedFigmaScreenO3Demo,
+  seedFigmaScreenODemo,
+  seedFigmaScreenP2Demo,
+} from './utils/figmaDemoSeed';
 
 export function isFloatingWindowRoute(search?: string): boolean {
   const raw =
@@ -48,6 +55,8 @@ export function App() {
     useState(false);
   const [appVersion, setAppVersion] = useState<string | null>(null);
   const [helpCenterOpen, setHelpCenterOpen] = useState(false);
+  const [manualWelcomeOpen, setManualWelcomeOpen] = useState(false);
+  const [demoBootSkeleton, setDemoBootSkeleton] = useState(false);
   const [manualTourOpen, setManualTourOpen] = useState(false);
   const [tourSessionDismissed, setTourSessionDismissed] = useState(false);
   const [historyTarget, setHistoryTarget] = useState<{
@@ -76,8 +85,12 @@ export function App() {
   const meetingLastError = useMeetingStore((s) => s.lastError);
 
   const settings = useSettingsStore((s) => s.settings);
+  const audioDevices = useSettingsStore((s) => s.audioDevices);
   const hasLoadedSettings = useSettingsStore((s) => s.hasLoadedSettings);
+  const settingsLoading = useSettingsStore((s) => s.loading);
+  const settingsError = useSettingsStore((s) => s.error);
   const loadSettings = useSettingsStore((s) => s.loadSettings);
+  const kbs = useKbStore((s) => s.kbs);
 
   const resolvedTheme = useThemeStore((s) => s.resolvedTheme);
   const onboardingDismissed = useThemeStore((s) => s.onboardingDismissed);
@@ -96,13 +109,41 @@ export function App() {
 
   useEffect(() => {
     if (isFigmaDemo) {
-      seedFigmaScreenADemo();
-      setOnboardingSessionDismissed(true);
-      setTourSessionDismissed(true);
-      if (typeof window !== 'undefined') {
-        const params = new URLSearchParams(window.location.search);
-        const tabParam = params.get('tab');
-        if (
+      const params =
+        typeof window !== 'undefined'
+          ? new URLSearchParams(window.location.search)
+          : new URLSearchParams();
+      const tabParam = params.get('tab');
+      if (tabParam === 'welcome') {
+        seedFigmaScreenODemo();
+        setOnboardingSessionDismissed(false);
+        setTourSessionDismissed(true);
+        useThemeStore.getState().setOnboardingDismissed(false);
+        setManualWelcomeOpen(false);
+        setDemoBootSkeleton(false);
+      } else if (tabParam === 'readiness') {
+        seedFigmaScreenO3Demo();
+        setOnboardingSessionDismissed(true);
+        setTourSessionDismissed(true);
+        useThemeStore.getState().setReadinessChecklistDismissed(false);
+        setManualWelcomeOpen(false);
+        setDemoBootSkeleton(false);
+        setActiveTab('meeting');
+      } else if (tabParam === 'p2') {
+        seedFigmaScreenP2Demo();
+        setOnboardingSessionDismissed(true);
+        setTourSessionDismissed(true);
+        setManualWelcomeOpen(false);
+        setDemoBootSkeleton(false);
+        setActiveTab('meeting');
+      } else {
+        seedFigmaScreenADemo();
+        setOnboardingSessionDismissed(true);
+        setTourSessionDismissed(true);
+        if (tabParam === 'loading') {
+          setDemoBootSkeleton(true);
+          setManualWelcomeOpen(false);
+        } else if (
           tabParam === 'meeting' ||
           tabParam === 'knowledge' ||
           tabParam === 'history' ||
@@ -111,10 +152,10 @@ export function App() {
         ) {
           setActiveTab(tabParam);
         }
-        const themeParam = params.get('theme');
-        if (themeParam === 'dark' || themeParam === 'light') {
-          useThemeStore.getState().setTheme(themeParam);
-        }
+      }
+      const themeParam = params.get('theme');
+      if (themeParam === 'dark' || themeParam === 'light') {
+        useThemeStore.getState().setTheme(themeParam);
       }
     }
   }, [isFigmaDemo]);
@@ -291,15 +332,39 @@ export function App() {
     if (tab !== 'history') {
       setHistoryTarget(null);
     }
+    setManualWelcomeOpen(false);
+    setDemoBootSkeleton(false);
+    setOnboardingSessionDismissed(true);
     setActiveTab(tab);
   }, []);
 
+  const hasDesktopBridge =
+    bridgeAvailable || (typeof window !== 'undefined' && Boolean(getCopilotBridge()));
+  const isDesktopBackendBroken =
+    appStatus?.backendState === 'error' ||
+    appStatus?.backendState === 'stopped' ||
+    connection?.state === 'error' ||
+    connection?.state === 'stopped';
+
+  const isAppBootLoading =
+    !isFloating &&
+    (demoBootSkeleton ||
+      (!isFigmaDemo &&
+        ((Boolean(apiClient) && !hasLoadedSettings && !settingsError) ||
+          (hasDesktopBridge &&
+            !isDesktopBackendBroken &&
+            !hasLoadedSettings &&
+            !settingsError &&
+            (connection === null || connection.state === 'starting' || settingsLoading)))));
+
   const showOnboarding =
     !isFloating &&
-    hasLoadedSettings &&
-    isAllDefaultMock(settings) &&
-    !onboardingDismissed &&
-    !onboardingSessionDismissed;
+    !isAppBootLoading &&
+    (manualWelcomeOpen ||
+      (hasLoadedSettings &&
+        isAllDefaultMock(settings) &&
+        !onboardingDismissed &&
+        !onboardingSessionDismissed));
 
   // M7-FE-003 AC-5: Setup wizard has priority; product tour auto-shows only after wizard finishes/closes
   const showAutoProductTour =
@@ -378,27 +443,60 @@ export function App() {
   }
 
   const dismissOnboarding = (persist: boolean) => {
+    if (manualWelcomeOpen) {
+      setManualWelcomeOpen(false);
+      return;
+    }
     if (persist) {
       setOnboardingDismissed(true);
+      // Wave 15 (OD-026 / Decision 18 §2.3): Completing or skipping the first-install
+      // welcome landing must NOT chain into the 6-page ProductTourModal; version upgrades
+      // still auto-show the tour and Help Center (F1) remains available anytime.
+      if (!tourSeenVersion && appVersion) {
+        setTourSeenVersion(appVersion);
+      }
     }
     setOnboardingSessionDismissed(true);
+    setTourSessionDismissed(true);
   };
+
+  const mainContentHidden = isAppBootLoading || showOnboarding;
+  const detectedLoopback = audioDevices?.is_mock ? [] : (audioDevices?.outputs ?? []);
+  const totalKbDocCount = kbs.reduce((sum, kb) => sum + (kb.doc_count ?? 0), 0);
+  const modelsConfigured = !isAllDefaultMock(settings);
 
   return (
     <TooltipProvider delayDuration={200}>
       <div className="flex h-full w-full flex-col overflow-hidden bg-surface text-ink-primary animate-mc-fade-in">
         {/* Figma Screen A MainSplit: LeftSidebar + RightWorkspace */}
         <div className="flex min-h-0 flex-1 overflow-hidden">
-          <Sidebar activeTab={activeTab} onSelectTab={handleSelectTab} />
+          <Sidebar
+            activeTab={activeTab}
+            onSelectTab={handleSelectTab}
+            welcomeMode={showOnboarding}
+            settingsPending={hasLoadedSettings && !modelsConfigured}
+            onOpenHelpCenter={() => setHelpCenterOpen(true)}
+          />
 
           <div className="flex min-w-0 flex-1 flex-col bg-surface">
-            {/* Unified 28px Frameless WindowControls across all pages (Figma Screen A / C / D / E / G + Screen I Cross-Page Recording Pill) */}
+            {/* Unified Frameless WindowControls across all pages (Figma Screen A / C / D / E / G + Screen I Cross-Page Recording Pill + Screen O1 30px bordered Welcome Bar) */}
             <div
               data-testid="meeting-window-controls"
-              className="app-drag-region flex h-[28px] shrink-0 items-center justify-between gap-[16px] bg-surface pl-[18px] pr-[16px] pt-[6px]"
+              className={
+                showOnboarding
+                  ? 'app-drag-region flex h-[30px] shrink-0 items-center justify-between gap-[16px] border-b border-hairline bg-surface pl-[20px] pr-[16px]'
+                  : 'app-drag-region flex h-[28px] shrink-0 items-center justify-between gap-[16px] bg-surface pl-[18px] pr-[16px] pt-[6px]'
+              }
             >
               <div className="app-no-drag flex items-center gap-2">
-                {activeTab !== 'meeting' &&
+                {showOnboarding ? (
+                  <span
+                    data-testid="first-launch-titlebar-label"
+                    className="app-drag-region select-none text-[11.5px] font-medium leading-[16px] text-ink-muted"
+                  >
+                    首次启动引导 · Meeting Copilot v{appVersion ?? '1.7.1'}
+                  </span>
+                ) : activeTab !== 'meeting' &&
                 (meetingState === 'listening' || meetingState === 'paused') ? (
                   <button
                     type="button"
@@ -449,15 +547,57 @@ export function App() {
             </div>
 
             <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-canvas">
+              {isAppBootLoading ? (
+                <AppShellBootSkeleton
+                  message={
+                    connection?.state === 'starting'
+                      ? '本地语音与检索引擎正在启动，请稍候…'
+                      : '正在同步本机配置与知识库列表（已保持三栏等高占位，加载完无跳动）'
+                  }
+                />
+              ) : showOnboarding ? (
+                <FirstLaunchWelcome
+                  isProduction={isProduction}
+                  modelsReady={modelsConfigured}
+                  kbDocCount={totalKbDocCount}
+                  audioReady={detectedLoopback.length > 0}
+                  audioDeviceHint={detectedLoopback[0]?.name}
+                  manualPreview={manualWelcomeOpen}
+                  onConfigureModels={(persist) => {
+                    dismissOnboarding(persist);
+                    setActiveTab('settings');
+                  }}
+                  onImportDocs={(persist) => {
+                    dismissOnboarding(persist);
+                    setActiveTab('knowledge');
+                  }}
+                  onCheckAudio={(persist) => {
+                    dismissOnboarding(persist);
+                    setActiveTab('settings');
+                  }}
+                  onUseDemoMode={(persist) => {
+                    dismissOnboarding(persist);
+                  }}
+                  onDismiss={(persist) => {
+                    dismissOnboarding(persist);
+                  }}
+                />
+              ) : null}
+
               {/* Wave 8 P0 (M8-FE-002): Keep MeetingPage mounted to preserve scroll/fullscreen/draft state across tab switches */}
               <div
                 data-testid="meeting-page-keepalive"
-                className={activeTab === 'meeting' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}
-                aria-hidden={activeTab !== 'meeting' || undefined}
+                className={
+                  !mainContentHidden && activeTab === 'meeting'
+                    ? 'flex min-h-0 flex-1 flex-col'
+                    : 'hidden'
+                }
+                aria-hidden={mainContentHidden || activeTab !== 'meeting' || undefined}
               >
                 <MeetingPage
-                  isActive={activeTab === 'meeting'}
+                  isActive={!mainContentHidden && activeTab === 'meeting'}
                   onNavigateToSettings={() => handleSelectTab('settings')}
+                  onNavigateToKnowledge={() => handleSelectTab('knowledge')}
                   onNavigateToHistory={(meetingId, tab = 'summary') => {
                     setHistoryTarget({ meetingId, tab });
                     setActiveTab('history');
@@ -465,32 +605,34 @@ export function App() {
                 />
               </div>
 
-              {activeTab === 'knowledge' ? <KnowledgeBasePage /> : null}
+              {!mainContentHidden && activeTab === 'knowledge' ? <KnowledgeBasePage /> : null}
 
-              {activeTab === 'history' ? (
+              {!mainContentHidden && activeTab === 'history' ? (
                 <HistoryPage
                   initialMeetingId={historyTarget?.meetingId ?? null}
                   initialTab={historyTarget?.tab ?? 'summary'}
                 />
               ) : null}
 
-              {activeTab === 'usage' ? (
+              {!mainContentHidden && activeTab === 'usage' ? (
                 <UsageOverviewPage
                   onNavigateToSettings={() => handleSelectTab('settings')}
                   onNavigateToMeeting={() => handleSelectTab('meeting')}
                 />
               ) : null}
 
-              {activeTab === 'settings' ? <SettingsPage /> : null}
+              {!mainContentHidden && activeTab === 'settings' ? <SettingsPage /> : null}
             </main>
           </div>
         </div>
 
-        {/* Full-Width BottomStatusBar (Figma Screen A/C/D/E/L: 27px flush footer across entire window) */}
+        {/* Full-Width BottomStatusBar (Figma Screen A/C/D/E/L/O1: 27px flush footer across entire window) */}
         <BottomStatusBar
           activeTab={activeTab}
           onSelectTab={handleSelectTab}
-          hotwordCount={isFigmaDemo ? 42 : null}
+          hotwordCount={showOnboarding ? 0 : isFigmaDemo ? 42 : null}
+          welcomeMode={showOnboarding}
+          modelsConfigured={modelsConfigured}
         />
       </div>
 
@@ -500,21 +642,7 @@ export function App() {
         onSelectTab={handleSelectTab}
         onToggleFloatingWindow={handleToggleFloatingWindow}
         onOpenHelpCenter={() => setHelpCenterOpen(true)}
-      />
-
-      <OnboardingModal
-        open={showOnboarding}
-        isProduction={isProduction}
-        onConfigureModels={(persist) => {
-          dismissOnboarding(persist);
-          setActiveTab('settings');
-        }}
-        onUseDemoMode={(persist) => {
-          dismissOnboarding(persist);
-        }}
-        onDismiss={(persist) => {
-          dismissOnboarding(persist);
-        }}
+        onOpenWelcome={() => setManualWelcomeOpen(true)}
       />
 
       <HelpCenterModal
@@ -522,6 +650,7 @@ export function App() {
         appVersion={appVersion}
         onOpenChange={setHelpCenterOpen}
         onReplayTour={() => setManualTourOpen(true)}
+        onOpenWelcome={() => setManualWelcomeOpen(true)}
       />
 
       <ProductTourModal

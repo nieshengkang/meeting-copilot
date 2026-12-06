@@ -16,6 +16,7 @@ export interface HelpCenterModalProps {
   appVersion: string | null;
   onOpenChange: (open: boolean) => void;
   onReplayTour: () => void;
+  onOpenWelcome?: () => void;
 }
 
 type HelpTab = 'tour' | 'shortcuts' | 'privacy' | 'faq';
@@ -52,6 +53,7 @@ export function HelpCenterModal({
   appVersion,
   onOpenChange,
   onReplayTour,
+  onOpenWelcome,
 }: HelpCenterModalProps) {
   const [activeTab, setActiveTab] = useState<HelpTab>('tour');
 
@@ -130,17 +132,32 @@ export function HelpCenterModal({
                   </p>
                 </div>
               </div>
-              <Button
-                variant="primary"
-                size="sm"
-                data-testid="help-replay-tour-btn"
-                onClick={() => {
-                  onOpenChange(false);
-                  onReplayTour();
-                }}
-              >
-                重新查看产品导览
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  data-testid="help-replay-tour-btn"
+                  onClick={() => {
+                    onOpenChange(false);
+                    onReplayTour();
+                  }}
+                >
+                  重新查看产品导览
+                </Button>
+                {onOpenWelcome ? (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    data-testid="help-open-welcome-btn"
+                    onClick={() => {
+                      onOpenChange(false);
+                      onOpenWelcome();
+                    }}
+                  >
+                    查看首次欢迎引导页
+                  </Button>
+                ) : null}
+              </div>
             </div>
           ) : null}
 
