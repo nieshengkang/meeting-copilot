@@ -15,6 +15,7 @@ import {
   resolveActiveRuntimeProfile,
   useConnectionStore,
 } from '../stores/connectionStore';
+import { useKbStore } from '../stores/kbStore';
 import { useMeetingStore } from '../stores/meetingStore';
 import { classifyMockStatus, useSettingsStore } from '../stores/settingsStore';
 import type { NavTab } from './Sidebar';
@@ -28,6 +29,7 @@ import {
 } from './ui';
 
 export interface BottomStatusBarProps {
+  activeTab?: NavTab;
   onSelectTab?: (tab: NavTab) => void;
   hotwordCount?: number | null;
 }
@@ -68,8 +70,14 @@ function formatAsrLabel(provider: string, engine: string, isProd = false): strin
   return engine ? `${provider} (${engine})` : provider;
 }
 
-export function BottomStatusBar({ onSelectTab, hotwordCount }: BottomStatusBarProps) {
+export function BottomStatusBar({
+  activeTab = 'meeting',
+  onSelectTab,
+  hotwordCount,
+}: BottomStatusBarProps) {
   const [restarting, setRestarting] = useState(false);
+
+  const kbs = useKbStore((s) => s.kbs);
 
   const bridgeAvailable = useConnectionStore((s) => s.bridgeAvailable);
   const connection = useConnectionStore((s) => s.connection);
@@ -294,21 +302,38 @@ export function BottomStatusBar({ onSelectTab, hotwordCount }: BottomStatusBarPr
         </Popover>
       </div>
 
-      {/* Middle: Active model summary (Matches Figma: 识别：豆包实时精修 · 解释：千问 Plus · 热词 42 条) */}
-      <div
-        data-testid="bottom-model-summary"
-        className="hidden min-w-0 truncate text-[11.5px] font-normal leading-[16px] text-ink-secondary md:block"
-        title={`识别：${asrDisplay} · 解释：${llmDisplay}${settings.asr.hotwords_enabled ? ' · 动态热词已开启' : ''}`}
-      >
-        识别：{asrDisplay} · 解释：{llmDisplay}
-        {settings.asr.hotwords_enabled ? (
-          typeof hotwordCount === 'number' && hotwordCount > 0 ? (
-            <> · 热词 {hotwordCount} 条</>
-          ) : (
-            <> · 动态热词</>
-          )
-        ) : null}
-      </div>
+      {/* Middle: Contextual page status summary (1:1 Figma Screens A / C / D / E / L) */}
+      {(() => {
+        const kbCount = kbs.length;
+        const totalDocs = kbs.reduce((acc, k) => acc + (k.doc_count || 0), 0);
+        const totalChunks = kbs.reduce((acc, k) => acc + (k.chunk_count || 0), 0);
+        const hotwordSuffix = settings.asr.hotwords_enabled
+          ? typeof hotwordCount === 'number' && hotwordCount > 0
+            ? ` · 热词 ${hotwordCount} 条`
+            : ' · 动态热词'
+          : '';
+        const centerText =
+          activeTab === 'knowledge'
+            ? kbCount > 0
+              ? `知识库混合检索已就绪 · ${kbCount} 个库 · ${totalDocs} 篇文档 · ${totalChunks} 切片`
+              : '知识库混合检索已就绪 · 支持 7 类办公文档与 LanceDB + BM25 混合召回'
+            : activeTab === 'history'
+              ? '历史会议与纪要均仅保存在本机 SQLite 数据库 · 支持一键导出 Markdown'
+              : activeTab === 'settings'
+                ? `${isProd ? '生产模式' : '开发模式'} · ${asrDisplay} + ${llmDisplay}${hotwordSuffix}`
+                : activeTab === 'usage'
+                  ? '费用为本机按官方公开单价估算，最终以各云厂商控制台账单为准'
+                  : `识别：${asrDisplay} · 解释：${llmDisplay}${hotwordSuffix}`;
+        return (
+          <div
+            data-testid="bottom-model-summary"
+            className="hidden min-w-0 truncate text-[11.5px] font-normal leading-[16px] text-ink-secondary md:block"
+            title={centerText}
+          >
+            {centerText}
+          </div>
+        );
+      })()}
 
       {/* Right: Encryption indicator & honest demo-mode shortcut */}
       <div className="flex shrink-0 items-center gap-3">
@@ -328,7 +353,13 @@ export function BottomStatusBar({ onSelectTab, hotwordCount }: BottomStatusBarPr
             title="密钥由本机系统加密保护，不上传、不明文保存"
           >
             <span className="inline-flex h-[12px] w-[12px] shrink-0 items-center justify-center">
-              <img src={iconLock} alt="" width={12} height={12} />
+              <img
+                src={iconLock}
+                alt=""
+                width={12}
+                height={12}
+                className="dark:brightness-125"
+              />
             </span>
             <span className="whitespace-nowrap">本机加密存储</span>
           </span>

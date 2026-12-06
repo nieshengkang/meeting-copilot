@@ -11,6 +11,7 @@ import type {
   CreateKbTermRequest,
   CreateKnowledgeBaseRequest,
   CurrentMeetingResponse,
+  DailyUsageRange,
   DeleteKbDocumentResponse,
   DeleteKbTermResponse,
   DeleteKnowledgeBaseResponse,
@@ -44,6 +45,7 @@ import type {
   MeetingUtterancesResponse,
   NetworkDiagnoseRequest,
   NetworkDiagnoseResponse,
+  ProviderUsageRange,
   RegenerateSegmentRequest,
   RegenerateSegmentResponse,
   ReindexKnowledgeBaseResponse,
@@ -58,6 +60,8 @@ import type {
   UpdateMeetingSummaryRequest,
   UpdateUtteranceSpeakerRequest,
   UploadConflictPolicy,
+  UsageByProviderResponse,
+  UsageDailyResponse,
   UsageSummaryResponse,
   VoiceprintClearResponse,
 } from '../types/contract';
@@ -837,6 +841,52 @@ export class LocalCoreApiClient {
       ? `/api/v1/usage/summary?${new URLSearchParams({ meeting_id: trimmed }).toString()}`
       : '/api/v1/usage/summary';
     return this.request<UsageSummaryResponse>(endpoint, {
+      method: 'GET',
+      requiresAuth: true,
+    });
+  }
+
+  async getUsageByProvider(options?: {
+    range?: ProviderUsageRange;
+    tzOffsetMinutes?: number;
+    includeMock?: boolean;
+  }): Promise<UsageByProviderResponse> {
+    const params = new URLSearchParams();
+    if (options?.range) {
+      params.set('range', options.range);
+    }
+    if (typeof options?.tzOffsetMinutes === 'number' && Number.isFinite(options.tzOffsetMinutes)) {
+      params.set('tz_offset_minutes', String(Math.trunc(options.tzOffsetMinutes)));
+    }
+    if (typeof options?.includeMock === 'boolean') {
+      params.set('include_mock', String(options.includeMock));
+    }
+    const qs = params.toString();
+    const endpoint = qs ? `/api/v1/usage/by-provider?${qs}` : '/api/v1/usage/by-provider';
+    return this.request<UsageByProviderResponse>(endpoint, {
+      method: 'GET',
+      requiresAuth: true,
+    });
+  }
+
+  async getUsageDaily(options?: {
+    range?: DailyUsageRange;
+    tzOffsetMinutes?: number;
+    includeMock?: boolean;
+  }): Promise<UsageDailyResponse> {
+    const params = new URLSearchParams();
+    if (options?.range) {
+      params.set('range', options.range);
+    }
+    if (typeof options?.tzOffsetMinutes === 'number' && Number.isFinite(options.tzOffsetMinutes)) {
+      params.set('tz_offset_minutes', String(Math.trunc(options.tzOffsetMinutes)));
+    }
+    if (typeof options?.includeMock === 'boolean') {
+      params.set('include_mock', String(options.includeMock));
+    }
+    const qs = params.toString();
+    const endpoint = qs ? `/api/v1/usage/daily?${qs}` : '/api/v1/usage/daily';
+    return this.request<UsageDailyResponse>(endpoint, {
       method: 'GET',
       requiresAuth: true,
     });

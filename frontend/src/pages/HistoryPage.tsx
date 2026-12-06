@@ -21,10 +21,10 @@ import {
   ShieldAlert,
   Sparkles,
   Trash2,
-  Users,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import iconPaperclip from '../assets/figma/icon-paperclip.svg';
 import iconSearch from '../assets/figma/icon-search.svg';
 import { MarkdownChunkRenderer } from '../components/kb/MarkdownChunkRenderer';
 import { MockModeBadge } from '../components/MockModeBadge';
@@ -118,13 +118,13 @@ function formatCompactRowTime(
       hour12: false,
     });
   }
-  return d.toLocaleString('zh-CN', {
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
+  if (groupKey === 'week') {
+    const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+    return weekdays[d.getDay()] ?? '';
+  }
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${mm}-${dd}`;
 }
 
 export function groupMeetingsByDate(
@@ -662,49 +662,52 @@ export function HistoryPage({
             </div>
           </div>
 
-          {/* Screen D Embedded Cross-Meeting Search Box */}
+          {/* Screen D Embedded Cross-Meeting Search Box (unified single box) */}
           <form
             onSubmit={(e) => void handleRunSearch(e)}
             className="mb-[16px]"
           >
-            <div className="flex items-center gap-1.5">
-              <div className="relative flex min-w-0 flex-1 items-center rounded-[8px] border border-hairline bg-canvas px-[12px] py-[7px] transition-colors focus-within:border-brand focus-within:bg-surface">
-                <span className="mr-[8px] inline-flex h-[14px] w-[14px] shrink-0 items-center justify-center">
-                  <img src={iconSearch} alt="" width={14} height={14} />
-                </span>
-                <input
-                  type="text"
-                  data-testid="history-search-input"
-                  value={searchQuery}
-                  onChange={(e) => {
-                    const nextValue = e.target.value;
-                    setSearchQuery(nextValue);
-                    if (nextValue === '' && searchSubmittedQuery !== null) {
-                      handleClearSearch();
-                    }
-                  }}
-                  placeholder="搜索会议主题、纪要或转写..."
-                  className="w-full bg-transparent text-[12.5px] leading-[18px] text-ink-primary placeholder:text-ink-muted focus:outline-none"
+            <div className="relative flex h-[36px] items-center rounded-[8px] border border-hairline bg-canvas px-[12px] transition-colors focus-within:border-brand focus-within:bg-surface">
+              <span className="mr-[8px] inline-flex h-[14px] w-[14px] shrink-0 items-center justify-center">
+                <img
+                  src={iconSearch}
+                  alt=""
+                  width={14}
+                  height={14}
+                  className="dark:brightness-125"
                 />
-                {searchQuery.length > 0 || searchSubmittedQuery !== null ? (
-                  <button
-                    type="button"
-                    data-testid="history-clear-search-btn"
-                    onClick={handleClearSearch}
-                    aria-label="清除搜索"
-                    className="ml-1 rounded p-0.5 text-ink-muted transition-colors hover:bg-subtle hover:text-ink-primary"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                ) : null}
-              </div>
-
+              </span>
+              <input
+                type="text"
+                data-testid="history-search-input"
+                value={searchQuery}
+                onChange={(e) => {
+                  const nextValue = e.target.value;
+                  setSearchQuery(nextValue);
+                  if (nextValue === '' && searchSubmittedQuery !== null) {
+                    handleClearSearch();
+                  }
+                }}
+                placeholder="搜索会议主题、纪要或转写..."
+                className="w-full bg-transparent text-[12.5px] leading-[18px] text-ink-primary placeholder:text-ink-muted focus:outline-none"
+              />
+              {searchQuery.length > 0 || searchSubmittedQuery !== null ? (
+                <button
+                  type="button"
+                  data-testid="history-clear-search-btn"
+                  onClick={handleClearSearch}
+                  aria-label="清除搜索"
+                  className="ml-1 rounded p-0.5 text-ink-muted transition-colors hover:bg-subtle hover:text-ink-primary"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              ) : null}
               <button
                 type="submit"
                 data-testid="history-search-btn"
                 disabled={!apiClient || searching || !searchQuery.trim()}
                 aria-label="全文搜索"
-                className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[8px] border border-hairline bg-canvas text-ink-secondary transition-colors hover:bg-subtle hover:text-ink-primary disabled:opacity-45"
+                className="ml-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] text-ink-muted transition-colors hover:bg-subtle hover:text-brand disabled:opacity-35"
               >
                 {searching ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-brand" />
@@ -830,10 +833,10 @@ export function HistoryPage({
                                 <div className="flex items-center gap-1.5">
                                   <span
                                     className={cn(
-                                      'truncate text-sm font-medium',
+                                      'truncate text-[13.5px] leading-[19px]',
                                       selected
-                                        ? 'text-brand dark:text-brand-hover'
-                                        : 'text-ink-primary',
+                                        ? 'font-bold text-brand dark:text-brand-hover'
+                                        : 'font-medium text-ink-primary',
                                     )}
                                   >
                                     {item.title || item.id}
@@ -859,32 +862,31 @@ export function HistoryPage({
                                       回放数据
                                     </Badge>
                                   ) : null}
-                                  {item.has_summary ? (
-                                    <Badge
-                                      variant="success"
-                                      size="sm"
-                                      shape="pill"
-                                      data-testid={`summary-badge-${item.id}`}
-                                      className="shrink-0 px-1.5 py-0 text-[10px]"
-                                    >
-                                      已有纪要
-                                    </Badge>
-                                  ) : null}
                                 </div>
 
-                                <div className="tabular-nums-strict mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-ink-muted">
-                                  <span>
-                                    {formatCompactRowTime(item.started_at, group.key)}
-                                  </span>
-                                  <span>·</span>
-                                  <span>
-                                    {formatDurationMs((item.duration_s ?? 0) * 1000)}
-                                  </span>
-                                  <span>·</span>
-                                  <span className="inline-flex items-center gap-0.5">
-                                    <Users className="h-3 w-3" />
-                                    {item.speaker_count}
-                                  </span>
+                                <div className="mt-[6px] flex items-center justify-between gap-2">
+                                  <div className="tabular-nums-strict flex min-w-0 items-center gap-x-1 truncate text-[11.5px] leading-[16px] text-ink-muted">
+                                    <span>
+                                      {formatCompactRowTime(item.started_at, group.key)}
+                                    </span>
+                                    <span>·</span>
+                                    <span>
+                                      {(item.duration_s ?? 0) >= 60
+                                        ? `${Math.max(1, Math.round((item.duration_s ?? 0) / 60))} 分钟`
+                                        : `${Math.max(0, Math.round(item.duration_s ?? 0))} 秒`}
+                                    </span>
+                                    <span>·</span>
+                                    <span>{item.speaker_count} 人</span>
+                                  </div>
+
+                                  {item.has_summary ? (
+                                    <span
+                                      data-testid={`summary-badge-${item.id}`}
+                                      className="shrink-0 rounded-[5px] bg-success-soft px-[7px] py-[1px] text-[10.5px] font-medium leading-[16px] text-status-success"
+                                    >
+                                      已有纪要
+                                    </span>
+                                  ) : null}
                                 </div>
                               </button>
 
@@ -938,17 +940,17 @@ export function HistoryPage({
             </div>
           ) : (
             <>
-              {/* Clean Detail Header + Tabs (Summary first!) + Action Group */}
-              <header className="shrink-0 border-b border-hairline bg-surface px-6 pt-4">
-                <div className="flex flex-wrap items-start justify-between gap-3 pb-3">
+              {/* Clean Detail Header + Tabs (Summary first!) + Screen D Action Group */}
+              <header className="shrink-0 border-b border-hairline bg-surface px-[32px] pt-[18px]">
+                <div className="flex flex-wrap items-start justify-between gap-3 pb-[14px]">
                   <div className="min-w-0">
                     <h1
                       data-testid="history-selected-title"
-                      className="truncate text-[18px] font-semibold leading-6 text-ink-primary"
+                      className="truncate text-[20px] font-bold leading-[28px] text-ink-primary"
                     >
                       {selectedMeeting.title || selectedMeeting.id}
                     </h1>
-                    <div className="tabular-nums-strict mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-ink-secondary">
+                    <div className="tabular-nums-strict mt-[6px] flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] leading-[18px] text-ink-secondary">
                       <span className="inline-flex items-center gap-1">
                         <Clock className="h-3.5 w-3.5 text-ink-muted" />
                         <span>{formatIsoTime(selectedMeeting.started_at)}</span>
@@ -980,26 +982,10 @@ export function HistoryPage({
                     </div>
                   </div>
 
-                  {/* Header Action Group */}
-                  <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                  {/* Screen D Action Group Order: 复制 Markdown · 重新生成 · 导出 .md */}
+                  <div className="flex shrink-0 flex-wrap items-center gap-[8px]">
                     {summary ? (
                       <>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          data-testid="history-regenerate-summary-btn"
-                          disabled={!apiClient || generatingSummary}
-                          onClick={() => void handleGenerateSummary(true)}
-                        >
-                          <RefreshCw
-                            className={cn(
-                              'h-3.5 w-3.5',
-                              generatingSummary && 'animate-spin',
-                            )}
-                          />
-                          <span>{generatingSummary ? '重生成中…' : '重新生成'}</span>
-                        </Button>
-
                         <Button
                           variant="secondary"
                           size="sm"
@@ -1014,9 +1000,25 @@ export function HistoryPage({
                           ) : (
                             <>
                               <Copy className="h-3.5 w-3.5" />
-                              <span>复制</span>
+                              <span>复制 Markdown</span>
                             </>
                           )}
+                        </Button>
+
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          data-testid="history-regenerate-summary-btn"
+                          disabled={!apiClient || generatingSummary}
+                          onClick={() => void handleGenerateSummary(true)}
+                        >
+                          <RefreshCw
+                            className={cn(
+                              'h-3.5 w-3.5',
+                              generatingSummary && 'animate-spin',
+                            )}
+                          />
+                          <span>{generatingSummary ? '重生成中…' : '重新生成'}</span>
                         </Button>
 
                         <Button
@@ -1207,9 +1209,9 @@ export function HistoryPage({
                           }
                         />
                       ) : (
-                        <div className="overflow-hidden rounded-xl border border-hairline bg-surface shadow-soft">
-                          {/* Document Meta & Dual-View Toggle Bar */}
-                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-subtle/50 px-5 py-3">
+                        /* Screen D: Pure-White Granola MinutesEditorialSheet (zero heavy gray header bar) */
+                        <div className="rounded-[12px] border border-hairline bg-surface px-[30px] py-[26px] shadow-card">
+                          <div className="mb-[18px] flex flex-wrap items-center justify-between gap-2">
                             <div className="flex flex-wrap items-center gap-2 text-xs">
                               {summary.is_mock ? (
                                 <MockModeBadge compact label="模拟纪要（非真实云端）" />
@@ -1224,8 +1226,8 @@ export function HistoryPage({
                                   Map-Reduce 长会议汇总
                                 </Badge>
                               ) : null}
-                              <span className="tabular-nums-strict text-[11px] text-ink-muted">
-                                模型：{summary.provider}/{summary.model} · 更新于{' '}
+                              <span className="tabular-nums-strict text-[11.5px] text-ink-muted">
+                                {summary.provider}/{summary.model} · 更新于{' '}
                                 {formatIsoTime(summary.updated_at)}
                               </span>
                             </div>
@@ -1261,47 +1263,45 @@ export function HistoryPage({
                                   </Button>
                                 </>
                               ) : (
-                                <Button
-                                  variant="secondary"
-                                  size="xs"
+                                <button
+                                  type="button"
                                   data-testid="edit-summary-btn"
                                   onClick={() => {
                                     setSummaryDraft(summary.content_md);
                                     setEditingSummary(true);
                                   }}
+                                  className="inline-flex items-center gap-1 rounded-[6px] px-[9px] py-[4px] text-[12px] font-medium text-ink-secondary transition-colors hover:bg-subtle hover:text-ink-primary"
                                 >
                                   <Edit3 className="h-3 w-3" />
                                   <span>编辑纪要</span>
-                                </Button>
+                                </button>
                               )}
                             </div>
                           </div>
 
                           {/* Reading View (Default) vs Markdown Edit View */}
-                          <div className="px-7 py-6 md:px-9 md:py-7">
-                            {editingSummary ? (
-                              <textarea
-                                data-testid="history-summary-editor"
-                                value={summaryDraft}
-                                onChange={(e) => setSummaryDraft(e.target.value)}
-                                rows={20}
-                                className="w-full rounded-xl border border-border-soft bg-canvas p-4 font-mono text-sm leading-relaxed text-ink-primary focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+                          {editingSummary ? (
+                            <textarea
+                              data-testid="history-summary-editor"
+                              value={summaryDraft}
+                              onChange={(e) => setSummaryDraft(e.target.value)}
+                              rows={20}
+                              className="w-full rounded-[10px] border border-border-soft bg-canvas p-4 font-mono text-sm leading-relaxed text-ink-primary focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+                            />
+                          ) : (
+                            <div data-testid="history-summary-preview" className="w-full">
+                              <MarkdownChunkRenderer
+                                content={summary.content_md}
+                                className="space-y-4 text-[14px] leading-[24px]"
                               />
-                            ) : (
-                              <div data-testid="history-summary-preview" className="mx-auto max-w-4xl">
-                                <MarkdownChunkRenderer
-                                  content={summary.content_md}
-                                  className="space-y-3.5 text-[14.5px] leading-7"
-                                />
-                              </div>
-                            )}
-                          </div>
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
                   ) : activeTab === 'explain' ? (
-                    /* Tab 2: 人话解释 */
-                    <div data-testid="history-explain-panel" className="space-y-3">
+                    /* Tab 2: 人话解释 (Granola typography — zero raw emojis) */
+                    <div data-testid="history-explain-panel" className="space-y-[14px]">
                       {segments.length === 0 ? (
                         <EmptyState
                           compact
@@ -1319,25 +1319,18 @@ export function HistoryPage({
                               data-testid={`history-segment-${seg.segment_id}`}
                               data-highlighted={isHighlighted ? 'true' : 'false'}
                               className={cn(
-                                'rounded-xl border p-4 shadow-soft transition-colors',
+                                'rounded-[12px] border p-[20px] shadow-card transition-colors',
                                 isHighlighted
-                                  ? 'border-status-warning bg-status-warning/10 ring-1 ring-status-warning/40'
+                                  ? 'border-brand bg-callout/50 ring-1 ring-brand/30'
                                   : 'border-hairline bg-surface',
                               )}
                             >
-                              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-2.5 text-xs">
-                                <div className="flex items-center gap-2">
-                                  <Badge
-                                    variant="brand"
-                                    size="sm"
-                                    className="tabular-nums-strict font-mono"
-                                  >
-                                    #{seg.seq_num}
-                                  </Badge>
-                                  <span className="tabular-nums-strict font-mono text-[11px] text-ink-muted">
-                                    [{formatDurationMs(seg.start_ms)}]
+                              <div className="mb-[14px] flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                                <div className="flex items-center gap-[8px]">
+                                  <span className="tabular-nums-strict font-medium text-ink-muted">
+                                    第 {seg.seq_num} 段 · {formatDurationMs(seg.start_ms)}
                                   </span>
-                                  <span className="font-semibold text-ink-primary">
+                                  <span className="rounded-[5px] bg-subtle px-[8px] py-[2px] text-[11px] font-medium text-ink-secondary">
                                     {seg.speaker_name}
                                   </span>
                                 </div>
@@ -1360,57 +1353,66 @@ export function HistoryPage({
                                 </div>
                               </div>
 
-                              <div className="space-y-3 text-xs">
+                              <div className="space-y-[14px]">
                                 <div>
-                                  <div className="font-semibold text-ink-primary">
-                                    🗣 他在说什么
+                                  <div className="text-[13.5px] font-bold leading-[20px] text-ink-primary">
+                                    通俗讲了啥
                                   </div>
                                   <MarkdownChunkRenderer
                                     content={exp?.sections.talk || '（暂无）'}
-                                    className="mt-1 text-xs"
+                                    className="mt-1.5 text-[13.5px] leading-[22px]"
                                   />
                                 </div>
                                 <div>
-                                  <div className="font-semibold text-ink-primary">
-                                    🧩 业务逻辑
+                                  <div className="text-[13.5px] font-bold leading-[20px] text-ink-primary">
+                                    底层逻辑
                                   </div>
                                   <MarkdownChunkRenderer
                                     content={exp?.sections.logic || '（暂无）'}
-                                    className="mt-1 text-xs"
+                                    className="mt-1.5 text-[13.5px] leading-[22px]"
                                   />
                                 </div>
                                 <div>
-                                  <div className="font-semibold text-brand dark:text-brand-hover">
-                                    📚 和以往需求的关系
+                                  <div className="text-[13.5px] font-bold leading-[20px] text-ink-primary">
+                                    和以往需求的关系
                                   </div>
-                                  <MarkdownChunkRenderer
-                                    content={
-                                      exp?.sections.relation || '知识库中未找到相关内容'
-                                    }
-                                    className="mt-1 text-xs"
-                                  />
-                                  {exp?.citations && exp.citations.length > 0 ? (
-                                    <div className="mt-2 flex flex-wrap gap-1.5">
-                                      {exp.citations.map((cit) => (
-                                        <Badge
-                                          key={`${cit.chunk_id}-${cit.citation_index}`}
-                                          variant="brand"
-                                          size="sm"
-                                          shape="pill"
-                                        >
-                                          📎 {cit.doc_name} › {cit.heading_path}
-                                        </Badge>
-                                      ))}
-                                    </div>
-                                  ) : null}
+                                  <div className="mt-2 rounded-[8px] border-l-[3px] border-brand bg-callout px-[14px] py-[11px]">
+                                    <MarkdownChunkRenderer
+                                      content={
+                                        exp?.sections.relation || '知识库中未找到相关内容'
+                                      }
+                                      className="text-[13px] leading-[21px] text-ink-primary"
+                                    />
+                                    {exp?.citations && exp.citations.length > 0 ? (
+                                      <div className="mt-[9px] flex flex-wrap gap-[6px]">
+                                        {exp.citations.map((cit) => (
+                                          <span
+                                            key={`${cit.chunk_id}-${cit.citation_index}`}
+                                            className="inline-flex items-center gap-[5px] rounded-[6px] bg-brand-soft px-[9px] py-[3px] text-[11.5px] font-medium text-brand dark:text-brand-hover"
+                                          >
+                                            <img
+                                              src={iconPaperclip}
+                                              alt=""
+                                              width={11}
+                                              height={11}
+                                              className="shrink-0"
+                                            />
+                                            <span>
+                                              {cit.doc_name} · {cit.heading_path}
+                                            </span>
+                                          </span>
+                                        ))}
+                                      </div>
+                                    ) : null}
+                                  </div>
                                 </div>
                                 <div>
-                                  <div className="font-semibold text-amber-700 dark:text-amber-300">
-                                    ❓ 你可以问
+                                  <div className="text-[13.5px] font-bold leading-[20px] text-ink-primary">
+                                    建议追问
                                   </div>
                                   <MarkdownChunkRenderer
                                     content={exp?.sections.questions || '（暂无）'}
-                                    className="mt-1 text-xs"
+                                    className="mt-1.5 text-[13px] leading-[21px]"
                                   />
                                 </div>
                               </div>

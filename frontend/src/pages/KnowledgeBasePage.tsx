@@ -38,6 +38,7 @@ function hasDraggedFiles(e: React.DragEvent): boolean {
 export function KnowledgeBasePage() {
   const apiClient = useConnectionStore((s) => s.apiClient);
   const [activeTab, setActiveTab] = useState<KbWorkspaceTab>('documents');
+  const [glossaryCount, setGlossaryCount] = useState<number | null>(null);
   const [resolvingConflict, setResolvingConflict] = useState(false);
   const [draggingOver, setDraggingOver] = useState(false);
 
@@ -95,9 +96,24 @@ export function KnowledgeBasePage() {
 
   useEffect(() => {
     if (!apiClient || !selectedKbId) {
+      setGlossaryCount(null);
       return;
     }
     void loadDocuments(apiClient, selectedKbId).catch(() => undefined);
+    if (typeof apiClient.listKbTerms === 'function') {
+      let cancelled = false;
+      void apiClient
+        .listKbTerms(selectedKbId)
+        .then((res) => {
+          if (!cancelled) {
+            setGlossaryCount(Array.isArray(res.items) ? res.items.length : 0);
+          }
+        })
+        .catch(() => undefined);
+      return () => {
+        cancelled = true;
+      };
+    }
   }, [apiClient, selectedKbId, loadDocuments]);
 
   // Surface routine store success notices through sonner Toast instead of jumping banners
@@ -289,7 +305,9 @@ export function KnowledgeBasePage() {
                   : 'font-normal text-ink-secondary hover:text-ink-primary',
               )}
             >
-              业务术语热词
+              {glossaryCount !== null && glossaryCount > 0
+                ? `业务术语热词 (${glossaryCount})`
+                : '业务术语热词'}
             </button>
             <button
               type="button"
@@ -499,6 +517,9 @@ export function KnowledgeBasePage() {
                   kbId={selectedKbId}
                   kbName={selectedKb?.name ?? ''}
                   documents={documents}
+                  selectedDocId={
+                    preview.open ? (preview.data?.document.id ?? preview.docId) : null
+                  }
                   loadingDocs={loadingDocs}
                   docActionMap={docActionMap}
                   uploadQueue={uploadQueue}
@@ -529,6 +550,7 @@ export function KnowledgeBasePage() {
                   apiClient={apiClient}
                   kbId={selectedKbId}
                   kbName={selectedKb?.name ?? ''}
+                  onTermsCountChange={setGlossaryCount}
                 />
               ) : (
                 <SearchTestTab
@@ -559,6 +581,18 @@ export function KnowledgeBasePage() {
             </div>
           </div>
           </section>
+
+          {/* Screen C 3rd Column: Docked 387px Right Document Preview Panel (Documents & Search tabs) */}
+          <DocumentPreviewDrawer
+            mode="inline"
+            open={preview.open && activeTab !== 'glossary'}
+            loading={preview.loading}
+            data={preview.data}
+            highlightChunkId={preview.highlightChunkId}
+            error={preview.error}
+            onClose={closeDocumentPreview}
+            onSelectChunk={setPreviewHighlightChunk}
+          />
         </div>
 
         {/* Upload Conflict Decision Dialog */}
@@ -566,17 +600,6 @@ export function KnowledgeBasePage() {
           conflict={activeConflict}
           busy={resolvingConflict}
           onResolve={(choice) => void handleResolveConflict(choice)}
-        />
-
-        {/* Right Slide-Over Document Preview Sheet */}
-        <DocumentPreviewDrawer
-          open={preview.open}
-          loading={preview.loading}
-          data={preview.data}
-          highlightChunkId={preview.highlightChunkId}
-          error={preview.error}
-          onClose={closeDocumentPreview}
-          onSelectChunk={setPreviewHighlightChunk}
         />
       </div>
     </TooltipProvider>

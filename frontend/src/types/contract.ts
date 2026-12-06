@@ -1038,3 +1038,71 @@ export interface UsageSummaryResponse {
   meeting: MeetingUsageStats | null;
   total: TotalUsageStats;
 }
+
+export type ProviderUsageRange = '30d' | 'month' | 'all';
+export type DailyUsageRange = '7d' | '30d' | 'month';
+export type UsageKind = 'asr' | 'llm' | 'embedding';
+export type PricingBasis = 'provider_table' | 'generic' | 'mock';
+export type PricingUnit = 'hour' | '1k_tokens' | 'mock';
+
+export interface UsageWindow {
+  range: string;
+  from: string | null;
+  to: string;
+  tz_offset_minutes: number;
+}
+
+export interface UnitPriceRef {
+  basis: PricingBasis;
+  label: string;
+  unit: PricingUnit;
+  cny_per_unit: number | null;
+  input_cny_per_1k: number | null;
+  output_cny_per_1k: number | null;
+  updated_at: string;
+}
+
+export interface ProviderUsageItem {
+  kind: UsageKind;
+  provider: string;
+  model: string;
+  is_mock: boolean;
+  record_count: number;
+  audio_s: number;
+  input_tokens: number;
+  output_tokens: number;
+  estimated_cost_cny: number;
+  unit_price_ref: UnitPriceRef;
+}
+
+export interface ProviderUsageTotal {
+  record_count: number;
+  asr_duration_s: number;
+  llm_input_tokens: number;
+  llm_output_tokens: number;
+  embedding_tokens: number;
+  estimated_cost_cny: number;
+  has_mock_usage: boolean;
+}
+
+export interface UsageByProviderResponse {
+  window: UsageWindow;
+  pricing_updated_at: string;
+  items: ProviderUsageItem[];
+  total: ProviderUsageTotal;
+}
+
+export interface DailyUsageItem {
+  date: string;
+  asr_audio_s: number;
+  llm_input_tokens: number;
+  llm_output_tokens: number;
+  embedding_tokens: number;
+  estimated_cost_cny: number;
+  has_mock_usage: boolean;
+}
+
+export interface UsageDailyResponse {
+  window: UsageWindow;
+  days: DailyUsageItem[];
+}

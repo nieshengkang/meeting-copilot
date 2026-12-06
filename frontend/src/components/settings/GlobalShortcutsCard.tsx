@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Keyboard, RotateCcw } from 'lucide-react';
+import { AlertTriangle, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
 import { getCopilotBridge } from '../../services/bridgeClient';
 import type { GlobalShortcutId, GlobalShortcutStatus } from '../../types/bridge';
-import { Badge, Button, cn } from '../ui';
+import { cn } from '../ui';
 
 const FALLBACK_SHORTCUTS: GlobalShortcutStatus[] = [
   {
@@ -168,31 +168,30 @@ export function GlobalShortcutsCard() {
   return (
     <section
       data-testid="global-shortcuts-card"
-      className="rounded-2xl border border-hairline bg-surface p-5 shadow-card"
+      className="overflow-hidden rounded-[12px] border border-hairline bg-surface shadow-card"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Keyboard className="h-4 w-4 text-brand dark:text-brand-hover" />
-          <h2 className="text-[15px] font-semibold text-ink-primary">
-            全局快捷键（焦点在腾讯会议时同样生效）
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-[24px] py-[16px]">
+        <div>
+          <h2 className="text-[15.5px] font-bold leading-[22px] text-ink-primary">
+            系统级全局快捷键与 OS 冲突检测
           </h2>
+          <p className="mt-0.5 text-[12px] text-ink-secondary">
+            焦点在腾讯会议时同样生效；点击右侧键帽重新录入组合键（按 Esc 取消）。
+          </p>
         </div>
-        <Button
-          variant="secondary"
-          size="xs"
+        <button
+          type="button"
           data-testid="reset-global-shortcuts-btn"
           disabled={saving}
           onClick={handleReset}
+          className="inline-flex items-center gap-1.5 rounded-[8px] border border-border-soft bg-surface px-[12px] py-[6px] text-[12.5px] font-medium leading-[18px] text-ink-primary transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
         >
           <RotateCcw className="h-3 w-3" />
           <span>恢复默认</span>
-        </Button>
+        </button>
       </div>
-      <p className="mt-1 text-xs text-ink-muted">
-        点击任意快捷键即可重新录入组合键（需包含 Alt / Ctrl / Shift 修饰键，按 Esc 取消）。系统自动检测占用冲突。
-      </p>
 
-      <div className="mt-3.5 space-y-1.5">
+      <div className="divide-y divide-hairline">
         {items.map((item) => {
           const isRecording = recordingId === item.id;
           return (
@@ -200,54 +199,56 @@ export function GlobalShortcutsCard() {
               key={item.id}
               data-testid={`global-shortcut-row-${item.id}`}
               className={cn(
-                'flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-xs transition-colors',
+                'flex flex-wrap items-center justify-between gap-3 px-[24px] py-[13px] transition-colors',
                 item.conflict
-                  ? 'border-status-danger/35 bg-status-danger/5'
-                  : 'border-transparent hover:border-hairline hover:bg-canvas/70',
+                  ? 'bg-danger-soft'
+                  : 'bg-surface hover:bg-subtle/45',
               )}
             >
               <div className="min-w-0">
-                <div className="font-medium text-ink-primary">{item.label}</div>
+                <div className="text-[13.5px] font-medium leading-[19px] text-ink-primary">
+                  {item.label}
+                </div>
                 {item.conflict ? (
-                  <div className="mt-0.5 text-[11px] text-status-danger">
-                    已被其他程序占用，请点击右侧按钮重新录入
+                  <div className="mt-0.5 text-[11.5px] text-status-danger">
+                    已被其他程序占用，请点击右侧键帽重新录入
                   </div>
                 ) : null}
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex shrink-0 items-center gap-[12px]">
                 <button
                   type="button"
                   data-testid={`record-shortcut-${item.id}`}
                   disabled={saving}
                   onClick={() => setRecordingId(isRecording ? null : item.id)}
                   className={cn(
-                    'rounded-lg border px-2.5 py-1 font-mono text-[11px] font-semibold shadow-soft transition-colors',
+                    'rounded-[6px] border px-[10px] py-[4px] font-mono text-[12px] font-medium leading-[17px] transition-colors',
                     isRecording
                       ? 'border-brand bg-brand-soft text-brand ring-2 ring-brand/25 dark:text-brand-hover'
                       : item.conflict
-                        ? 'border-status-danger/40 bg-surface text-status-danger hover:border-status-danger'
-                        : 'border-border-soft bg-surface text-ink-primary hover:border-brand/40',
+                        ? 'border-status-danger/50 bg-surface text-status-danger hover:border-status-danger'
+                        : 'border-border-soft bg-canvas text-ink-primary hover:border-brand/40',
                   )}
                 >
-                  {isRecording ? '请按下组合键…' : item.accelerator}
+                  {isRecording
+                    ? '请按下组合键…'
+                    : item.accelerator.replace(/\+/g, ' + ')}
                 </button>
 
                 {item.conflict ? (
-                  <Badge
-                    variant="danger"
-                    size="sm"
-                    shape="pill"
+                  <span
                     data-testid={`shortcut-conflict-${item.id}`}
+                    className="inline-flex w-[74px] items-center justify-center gap-[4px] text-[11.5px] font-medium text-status-danger"
                   >
-                    <AlertTriangle className="h-3 w-3" />
-                    <span>冲突</span>
-                  </Badge>
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                    <span>热键冲突</span>
+                  </span>
                 ) : (
-                  <Badge variant="success" size="sm" shape="pill">
-                    <CheckCircle2 className="h-3 w-3" />
-                    <span>生效</span>
-                  </Badge>
+                  <span className="inline-flex w-[74px] items-center justify-center gap-[5px] rounded-[5px] bg-success-soft px-[8px] py-[2px] text-[11px] font-medium leading-[16px] text-status-success">
+                    <span className="h-[6px] w-[6px] rounded-full bg-status-success" />
+                    <span>已生效</span>
+                  </span>
                 )}
               </div>
             </div>

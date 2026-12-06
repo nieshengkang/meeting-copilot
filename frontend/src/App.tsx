@@ -146,11 +146,11 @@ export function App() {
         })
         .catch(() => {
           if (!cancelled) {
-            setAppVersion('1.7.0');
+            setAppVersion('1.7.1');
           }
         });
     } else {
-      setAppVersion('1.7.0');
+      setAppVersion('1.7.1');
     }
     return () => {
       cancelled = true;
@@ -328,6 +328,15 @@ export function App() {
       if (!event.shiftKey && !event.altKey && key === 'k' && !showOnboarding) {
         event.preventDefault();
         setCommandPaletteOpen((prev) => !prev);
+      } else if (!event.shiftKey && !event.altKey && key === '1') {
+        event.preventDefault();
+        handleSelectTab('meeting');
+      } else if (!event.shiftKey && !event.altKey && key === '2') {
+        event.preventDefault();
+        handleSelectTab('knowledge');
+      } else if (!event.shiftKey && !event.altKey && key === '3') {
+        event.preventDefault();
+        handleSelectTab('history');
       } else if (
         event.shiftKey &&
         !event.altKey &&
@@ -339,11 +348,19 @@ export function App() {
         handleToggleFloatingWindow();
       }
     };
+    const handleGlobalKey = (event: KeyboardEvent) => {
+      if (!event.repeat && event.key === 'F1') {
+        event.preventDefault();
+        setHelpCenterOpen(true);
+      }
+    };
     window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleGlobalKey);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keydown', handleGlobalKey);
     };
-  }, [isFloating, activeTab, showOnboarding, handleToggleFloatingWindow]);
+  }, [isFloating, activeTab, showOnboarding, handleSelectTab, handleToggleFloatingWindow]);
 
   if (isFloating) {
     return (
@@ -401,13 +418,31 @@ export function App() {
               {!bridgeAvailable ? (
                 <div className="flex items-center gap-[16px]">
                   <span className="inline-flex h-[11px] w-[11px] shrink-0 items-center justify-center opacity-80">
-                    <img src={winMinIcon} alt="" width={11} height={11} />
+                    <img
+                      src={winMinIcon}
+                      alt=""
+                      width={11}
+                      height={11}
+                      className="dark:brightness-150"
+                    />
                   </span>
                   <span className="inline-flex h-[11px] w-[11px] shrink-0 items-center justify-center opacity-80">
-                    <img src={winMaxIcon} alt="" width={11} height={11} />
+                    <img
+                      src={winMaxIcon}
+                      alt=""
+                      width={11}
+                      height={11}
+                      className="dark:brightness-150"
+                    />
                   </span>
                   <span className="inline-flex h-[11px] w-[11px] shrink-0 items-center justify-center opacity-80">
-                    <img src={winCloseIcon} alt="" width={11} height={11} />
+                    <img
+                      src={winCloseIcon}
+                      alt=""
+                      width={11}
+                      height={11}
+                      className="dark:brightness-150"
+                    />
                   </span>
                 </div>
               ) : null}
@@ -442,6 +477,7 @@ export function App() {
               {activeTab === 'usage' ? (
                 <UsageOverviewPage
                   onNavigateToSettings={() => handleSelectTab('settings')}
+                  onNavigateToMeeting={() => handleSelectTab('meeting')}
                 />
               ) : null}
 
@@ -450,8 +486,9 @@ export function App() {
           </div>
         </div>
 
-        {/* Full-Width BottomStatusBar (Figma Screen A: 27px flush footer across entire window) */}
+        {/* Full-Width BottomStatusBar (Figma Screen A/C/D/E/L: 27px flush footer across entire window) */}
         <BottomStatusBar
+          activeTab={activeTab}
           onSelectTab={handleSelectTab}
           hotwordCount={isFigmaDemo ? 42 : null}
         />
@@ -462,6 +499,7 @@ export function App() {
         onOpenChange={setCommandPaletteOpen}
         onSelectTab={handleSelectTab}
         onToggleFloatingWindow={handleToggleFloatingWindow}
+        onOpenHelpCenter={() => setHelpCenterOpen(true)}
       />
 
       <OnboardingModal

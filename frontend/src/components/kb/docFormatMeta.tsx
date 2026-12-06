@@ -22,8 +22,8 @@ export function getDocumentFormatMeta(
       return {
         label: 'PDF',
         badgeClass:
-          'border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300',
-        iconBoxClass: 'bg-rose-500/10 text-rose-600 dark:text-rose-300',
+          'border-transparent bg-[#FFF1F2] text-[#E11D48] dark:bg-[#E11D48]/20 dark:text-[#FB7185]',
+        iconBoxClass: 'bg-[#FFF1F2] text-[#E11D48] dark:bg-[#E11D48]/20 dark:text-[#FB7185]',
         isSpreadsheet: false,
       };
     case '.xlsx':
@@ -31,30 +31,30 @@ export function getDocumentFormatMeta(
       return {
         label: ext === '.xls' ? 'XLS' : 'Excel',
         badgeClass:
-          'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-        iconBoxClass: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-300',
+          'border-transparent bg-[#E8F8F0] text-[#00B365] dark:bg-[#00B365]/20 dark:text-[#34D399]',
+        iconBoxClass: 'bg-[#E8F8F0] text-[#00B365] dark:bg-[#00B365]/20 dark:text-[#34D399]',
         isSpreadsheet: true,
       };
     case '.csv':
       return {
         label: 'CSV',
         badgeClass:
-          'border-teal-500/25 bg-teal-500/10 text-teal-700 dark:text-teal-300',
-        iconBoxClass: 'bg-teal-500/10 text-teal-600 dark:text-teal-300',
+          'border-transparent bg-[#F0FDFA] text-[#0D9488] dark:bg-[#0D9488]/20 dark:text-[#2DD4BF]',
+        iconBoxClass: 'bg-[#F0FDFA] text-[#0D9488] dark:bg-[#0D9488]/20 dark:text-[#2DD4BF]',
         isSpreadsheet: true,
       };
     case '.md':
       return {
         label: 'Markdown',
         badgeClass:
-          'border-indigo-500/25 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300',
-        iconBoxClass: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-300',
+          'border-transparent bg-[#EEF2FF] text-[#4F46E5] dark:bg-[#4F46E5]/20 dark:text-[#A5B4FC]',
+        iconBoxClass: 'bg-[#EEF2FF] text-[#4F46E5] dark:bg-[#4F46E5]/20 dark:text-[#A5B4FC]',
         isSpreadsheet: false,
       };
     case '.txt':
       return {
         label: 'TXT',
-        badgeClass: 'border-hairline bg-subtle text-ink-secondary',
+        badgeClass: 'border-transparent bg-subtle text-ink-secondary',
         iconBoxClass: 'bg-subtle text-ink-secondary',
         isSpreadsheet: false,
       };
@@ -62,8 +62,10 @@ export function getDocumentFormatMeta(
     default:
       return {
         label: ext === '.docx' ? 'Word' : ext ? ext.slice(1).toUpperCase() : '文档',
-        badgeClass: 'border-brand/25 bg-brand-soft text-brand dark:text-brand-hover',
-        iconBoxClass: 'bg-brand-soft text-brand dark:text-brand-hover',
+        badgeClass:
+          'border-transparent bg-[#EDF3FF] text-[#3370FF] dark:bg-[#3370FF]/20 dark:text-[#6B9CFF]',
+        iconBoxClass:
+          'bg-[#EDF3FF] text-[#3370FF] dark:bg-[#3370FF]/20 dark:text-[#6B9CFF]',
         isSpreadsheet: false,
       };
   }
