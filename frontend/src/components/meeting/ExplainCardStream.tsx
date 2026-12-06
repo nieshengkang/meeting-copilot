@@ -1,4 +1,11 @@
-import { useCallback, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import {
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  type MutableRefObject,
+  type ReactNode,
+} from 'react';
 import {
   ArrowDown,
   BookOpen,
@@ -74,6 +81,7 @@ export interface ExplainCardStreamProps {
   onEnterFullscreen?: () => void;
   onExitFullscreen?: () => void;
   wsDisconnected?: boolean;
+  emptyHeaderSlot?: ReactNode;
 }
 
 const VERBOSITY_OPTIONS: Array<{ value: ExplainVerbosity; label: string }> = [
@@ -132,6 +140,7 @@ export function ExplainCardStream({
   onEnterFullscreen,
   onExitFullscreen,
   wsDisconnected = false,
+  emptyHeaderSlot,
 }: ExplainCardStreamProps) {
   const [expandedSegmentIds, setExpandedSegmentIds] = useState<Record<string, boolean>>(
     {},
@@ -347,45 +356,48 @@ export function ExplainCardStream({
           )}
         >
           {segments.length === 0 ? (
-            <EmptyState
-              compact
-              icon={<Sparkles className="h-5 w-5 text-brand dark:text-brand-hover" />}
-              title="等待发言成段或点击「立即解释」"
-              description="当停顿 ≥ 2.0s、字数达标或手动触发后，系统将结合实时转写与知识库检索，流式输出大白话解读。"
-              className="my-auto min-h-[260px] rounded-[12px] border border-hairline bg-surface shadow-card"
-              action={
-                <ul className="mt-2 grid w-full max-w-md grid-cols-1 gap-2 text-left text-xs text-ink-secondary">
-                  <li className="flex items-center gap-2 rounded-[8px] bg-canvas px-3.5 py-2">
-                    <MessageCircle className="h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
-                    <span>
-                      <strong className="text-ink-primary">通俗讲了啥</strong>：1~3 句大白话复述
-                    </span>
-                  </li>
-                  {verbosity !== 'concise' ? (
-                    <>
-                      <li className="flex items-center gap-2 rounded-[8px] bg-canvas px-3.5 py-2">
-                        <GitBranch className="h-3.5 w-3.5 shrink-0 text-ink-secondary" />
-                        <span>
-                          <strong className="text-ink-primary">底层逻辑</strong>：条件、分支与权衡
-                        </span>
-                      </li>
-                      <li className="flex items-center gap-2 rounded-[8px] border-l-[3px] border-brand bg-callout px-3.5 py-2">
-                        <BookOpen className="h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
-                        <span>
-                          <strong className="text-ink-primary">和以往需求的关系</strong>：严格基于知识库出处
-                        </span>
-                      </li>
-                    </>
-                  ) : null}
-                  <li className="flex items-center gap-2 rounded-[8px] bg-canvas px-3.5 py-2">
-                    <HelpCircle className="h-3.5 w-3.5 shrink-0 text-status-warning" />
-                    <span>
-                      <strong className="text-ink-primary">建议追问</strong>：可直接抛出的边界与异常问题
-                    </span>
-                  </li>
-                </ul>
-              }
-            />
+            <div className="flex flex-col gap-3">
+              {emptyHeaderSlot}
+              <EmptyState
+                compact
+                icon={<Sparkles className="h-5 w-5 text-brand dark:text-brand-hover" />}
+                title="等待发言成段或点击「立即解释」"
+                description="当停顿 ≥ 2.0s、字数达标或手动触发后，系统将结合实时转写与知识库检索，流式输出大白话解读。"
+                className="my-auto min-h-[260px] rounded-[12px] border border-hairline bg-surface shadow-card"
+                action={
+                  <ul className="mt-2 grid w-full max-w-md grid-cols-1 gap-2 text-left text-xs text-ink-secondary">
+                    <li className="flex items-center gap-2 rounded-[8px] bg-canvas px-3.5 py-2">
+                      <MessageCircle className="h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
+                      <span>
+                        <strong className="text-ink-primary">通俗讲了啥</strong>：1~3 句大白话复述
+                      </span>
+                    </li>
+                    {verbosity !== 'concise' ? (
+                      <>
+                        <li className="flex items-center gap-2 rounded-[8px] bg-canvas px-3.5 py-2">
+                          <GitBranch className="h-3.5 w-3.5 shrink-0 text-ink-secondary" />
+                          <span>
+                            <strong className="text-ink-primary">底层逻辑</strong>：条件、分支与权衡
+                          </span>
+                        </li>
+                        <li className="flex items-center gap-2 rounded-[8px] border-l-[3px] border-brand bg-callout px-3.5 py-2">
+                          <BookOpen className="h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
+                          <span>
+                            <strong className="text-ink-primary">和以往需求的关系</strong>：严格基于知识库出处
+                          </span>
+                        </li>
+                      </>
+                    ) : null}
+                    <li className="flex items-center gap-2 rounded-[8px] bg-canvas px-3.5 py-2">
+                      <HelpCircle className="h-3.5 w-3.5 shrink-0 text-status-warning" />
+                      <span>
+                        <strong className="text-ink-primary">建议追问</strong>：可直接抛出的边界与异常问题
+                      </span>
+                    </li>
+                  </ul>
+                }
+              />
+            </div>
           ) : null}
 
           {segments.map((segment) => {

@@ -142,7 +142,7 @@ export function OnboardingModal({
               size="sm"
               onClick={() => onConfigureModels(dontShowAgain)}
             >
-              <span>立即配置云端模型（如阿里云百炼）</span>
+              <span>立即配置豆包 / 百炼模型</span>
               <ArrowRight className="h-3.5 w-3.5" />
             </Button>
           </div>

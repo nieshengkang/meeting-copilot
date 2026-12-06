@@ -6,10 +6,10 @@ import winMaxIcon from './assets/figma/win-max.svg';
 import winMinIcon from './assets/figma/win-min.svg';
 import { BottomStatusBar } from './components/BottomStatusBar';
 import { CommandPalette } from './components/CommandPalette';
+import { FirstLaunchWelcome } from './components/FirstLaunchWelcome';
 import { HelpCenterModal } from './components/help/HelpCenterModal';
 import { ProductTourModal } from './components/help/ProductTourModal';
 import { FloatingOverlayView } from './components/meeting/FloatingOverlayView';
-import { OnboardingModal } from './components/OnboardingModal';
 import { Sidebar, type NavTab } from './components/Sidebar';
 import { AppShellBootSkeleton, TooltipProvider } from './components/ui';
 import { HistoryPage, type HistoryDetailTab } from './pages/HistoryPage';
@@ -76,6 +76,7 @@ export function App() {
   const meetingLastError = useMeetingStore((s) => s.lastError);
 
   const settings = useSettingsStore((s) => s.settings);
+  const audioDevices = useSettingsStore((s) => s.audioDevices);
   const hasLoadedSettings = useSettingsStore((s) => s.hasLoadedSettings);
   const settingsLoading = useSettingsStore((s) => s.loading);
   const loadSettings = useSettingsStore((s) => s.loadSettings);
@@ -292,6 +293,7 @@ export function App() {
     if (tab !== 'history') {
       setHistoryTarget(null);
     }
+    setOnboardingSessionDismissed(true);
     setActiveTab(tab);
   }, []);
 
@@ -388,9 +390,19 @@ export function App() {
   const dismissOnboarding = (persist: boolean) => {
     if (persist) {
       setOnboardingDismissed(true);
+      // Wave 15 (OD-026 / Decision 18 §2.3): Completing or skipping the first-install
+      // welcome landing must NOT chain into the 6-page ProductTourModal; version upgrades
+      // still auto-show the tour and Help Center (F1) remains available anytime.
+      if (!tourSeenVersion && appVersion) {
+        setTourSeenVersion(appVersion);
+      }
     }
     setOnboardingSessionDismissed(true);
+    setTourSessionDismissed(true);
   };
+
+  const mainContentHidden = isAppBootLoading || showOnboarding;
+  const detectedLoopback = audioDevices?.is_mock ? [] : (audioDevices?.outputs ?? []);
 
   return (
     <TooltipProvider delayDuration={200}>
@@ -465,21 +477,46 @@ export function App() {
                       : '正在同步本机配置与知识库列表…'
                   }
                 />
+              ) : showOnboarding ? (
+                <FirstLaunchWelcome
+                  isProduction={isProduction}
+                  audioReady={detectedLoopback.length > 0}
+                  audioDeviceHint={detectedLoopback[0]?.name}
+                  onConfigureModels={(persist) => {
+                    dismissOnboarding(persist);
+                    setActiveTab('settings');
+                  }}
+                  onImportDocs={(persist) => {
+                    dismissOnboarding(persist);
+                    setActiveTab('knowledge');
+                  }}
+                  onCheckAudio={(persist) => {
+                    dismissOnboarding(persist);
+                    setActiveTab('settings');
+                  }}
+                  onUseDemoMode={(persist) => {
+                    dismissOnboarding(persist);
+                  }}
+                  onDismiss={(persist) => {
+                    dismissOnboarding(persist);
+                  }}
+                />
               ) : null}
 
               {/* Wave 8 P0 (M8-FE-002): Keep MeetingPage mounted to preserve scroll/fullscreen/draft state across tab switches */}
               <div
                 data-testid="meeting-page-keepalive"
                 className={
-                  !isAppBootLoading && activeTab === 'meeting'
+                  !mainContentHidden && activeTab === 'meeting'
                     ? 'flex min-h-0 flex-1 flex-col'
                     : 'hidden'
                 }
-                aria-hidden={isAppBootLoading || activeTab !== 'meeting' || undefined}
+                aria-hidden={mainContentHidden || activeTab !== 'meeting' || undefined}
               >
                 <MeetingPage
-                  isActive={!isAppBootLoading && activeTab === 'meeting'}
+                  isActive={!mainContentHidden && activeTab === 'meeting'}
                   onNavigateToSettings={() => handleSelectTab('settings')}
+                  onNavigateToKnowledge={() => handleSelectTab('knowledge')}
                   onNavigateToHistory={(meetingId, tab = 'summary') => {
                     setHistoryTarget({ meetingId, tab });
                     setActiveTab('history');
@@ -487,23 +524,23 @@ export function App() {
                 />
               </div>
 
-              {!isAppBootLoading && activeTab === 'knowledge' ? <KnowledgeBasePage /> : null}
+              {!mainContentHidden && activeTab === 'knowledge' ? <KnowledgeBasePage /> : null}
 
-              {!isAppBootLoading && activeTab === 'history' ? (
+              {!mainContentHidden && activeTab === 'history' ? (
                 <HistoryPage
                   initialMeetingId={historyTarget?.meetingId ?? null}
                   initialTab={historyTarget?.tab ?? 'summary'}
                 />
               ) : null}
 
-              {!isAppBootLoading && activeTab === 'usage' ? (
+              {!mainContentHidden && activeTab === 'usage' ? (
                 <UsageOverviewPage
                   onNavigateToSettings={() => handleSelectTab('settings')}
                   onNavigateToMeeting={() => handleSelectTab('meeting')}
                 />
               ) : null}
 
-              {!isAppBootLoading && activeTab === 'settings' ? <SettingsPage /> : null}
+              {!mainContentHidden && activeTab === 'settings' ? <SettingsPage /> : null}
             </main>
           </div>
         </div>
@@ -522,21 +559,6 @@ export function App() {
         onSelectTab={handleSelectTab}
         onToggleFloatingWindow={handleToggleFloatingWindow}
         onOpenHelpCenter={() => setHelpCenterOpen(true)}
-      />
-
-      <OnboardingModal
-        open={showOnboarding}
-        isProduction={isProduction}
-        onConfigureModels={(persist) => {
-          dismissOnboarding(persist);
-          setActiveTab('settings');
-        }}
-        onUseDemoMode={(persist) => {
-          dismissOnboarding(persist);
-        }}
-        onDismiss={(persist) => {
-          dismissOnboarding(persist);
-        }}
       />
 
       <HelpCenterModal
