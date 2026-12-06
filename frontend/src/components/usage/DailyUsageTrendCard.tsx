@@ -88,7 +88,7 @@ export function DailyUsageTrendCard({
   onNavigateToSettings,
 }: DailyUsageTrendCardProps) {
   const [metric, setMetric] = useState<DailyTrendMetric>('cost');
-  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
   const days = data?.days ?? [];
   const hasAnyRecord = useMemo(
@@ -127,23 +127,19 @@ export function DailyUsageTrendCard({
     return idx;
   }, [days.length, maxValue, values]);
 
-  const activeDay = useMemo(() => {
-    if (days.length === 0) {
-      return null;
-    }
-    if (selectedDate) {
-      const matched = days.find((d) => d.date === selectedDate);
-      if (matched) {
-        return matched;
-      }
-    }
-    if (peakIndex >= 0) {
-      return days[peakIndex];
-    }
-    return days[days.length - 1];
-  }, [days, peakIndex, selectedDate]);
+  const activeIndex =
+    hoveredIndex !== null && hoveredIndex >= 0 && hoveredIndex < days.length
+      ? hoveredIndex
+      : peakIndex;
+
+  const hoveredDay =
+    hoveredIndex !== null && hoveredIndex >= 0 && hoveredIndex < days.length
+      ? days[hoveredIndex]
+      : null;
 
   const isDense = days.length > 10;
+  const plotHeightPx = 152;
+  const maxBarPx = isDense ? 132 : 122;
 
   const denseTicks = useMemo(() => {
     if (!isDense || days.length === 0) {
@@ -196,7 +192,7 @@ export function DailyUsageTrendCard({
                 aria-selected={active}
                 data-testid={`usage-daily-range-${opt.value}`}
                 onClick={() => {
-                  setSelectedDate(null);
+                  setHoveredIndex(null);
                   onRangeChange(opt.value);
                 }}
                 className={cn(
@@ -314,174 +310,178 @@ export function DailyUsageTrendCard({
           ) : null}
         </div>
       ) : (
-        <div className="space-y-2">
-          {/* Selected / Peak Day Inspection Strip */}
-          {activeDay ? (
+        <div
+          data-testid="usage-daily-chart"
+          onMouseLeave={() => setHoveredIndex(null)}
+          className="flex min-w-0 items-stretch gap-2 pt-2"
+        >
+          {/* Y-Axis */}
+          <div className="tabular-nums-strict flex w-[42px] shrink-0 flex-col justify-between pb-[24px] text-right text-[10.5px] leading-[14px] text-ink-muted">
+            <span>{formatAxisTick(maxValue, metric)}</span>
+            <span>{formatAxisTick(maxValue / 2, metric)}</span>
+            <span>{formatAxisTick(0, metric)}</span>
+          </div>
+
+          {/* Plot Columns + Floating Hover Popover + Separate X-Axis */}
+          <div className="relative flex min-w-0 flex-1 flex-col">
             <div
-              data-testid="usage-daily-detail-strip"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-hairline bg-canvas px-3 py-1.5 text-[11.5px]"
+              className="relative w-full"
+              style={{ height: `${plotHeightPx}px` }}
             >
-              <div className="flex items-center gap-2">
-                <span className="tabular-nums-strict font-bold text-ink-primary">
-                  {activeDay.date}
-                  {peakIndex >= 0 && days[peakIndex]?.date === activeDay.date
-                    ? '（峰值）'
-                    : ''}
-                </span>
-                <span className="tabular-nums-strict font-bold text-brand dark:text-brand-hover">
-                  {formatCostDisplay(activeDay.estimated_cost_cny)}
-                </span>
-              </div>
-              <div className="tabular-nums-strict flex flex-wrap items-center gap-3 text-ink-secondary">
-                <span>ASR 双路：{formatAsrDurationShort(activeDay.asr_audio_s)}</span>
-                <span>
-                  LLM：{formatTokenCompact(activeDay.llm_input_tokens + activeDay.llm_output_tokens)} tok
-                </span>
-                <span>向量：{formatTokenCompact(activeDay.embedding_tokens)} tok</span>
-                {activeDay.has_mock_usage ? (
-                  <span className="rounded bg-subtle px-1.5 py-0.5 text-[10.5px] text-ink-muted">
-                    含演示用量
-                  </span>
-                ) : null}
-              </div>
-            </div>
-          ) : null}
-
-          {/* Bar Chart Grid */}
-          <div
-            data-testid="usage-daily-chart"
-            className="flex min-w-0 items-stretch gap-2 pt-1"
-          >
-            {/* Y-Axis */}
-            <div className="tabular-nums-strict flex w-[42px] shrink-0 flex-col justify-between pb-[24px] text-right text-[10.5px] leading-[14px] text-ink-muted">
-              <span>{formatAxisTick(maxValue, metric)}</span>
-              <span>{formatAxisTick(maxValue / 2, metric)}</span>
-              <span>{formatAxisTick(0, metric)}</span>
-            </div>
-
-            {/* Plot Columns + Separate X-Axis (prevents 30-day date labels from overflowing flex width) */}
-            <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
-              <div className="relative h-[126px] w-full">
-                {/* Background gridlines */}
-                <div className="pointer-events-none absolute inset-0 flex flex-col justify-between">
-                  <div className="border-t border-hairline" />
-                  <div className="border-t border-hairline" />
-                  <div className="border-t border-border-soft" />
-                </div>
-
-                <div
-                  className={cn(
-                    'relative z-10 flex h-full w-full min-w-0 items-end',
-                    isDense ? 'gap-[3px] px-0.5' : 'justify-around gap-2 px-1',
-                  )}
-                >
-                  {days.map((day, idx) => {
-                    const val = values[idx] ?? 0;
-                    const isZero = val <= 0;
-                    const isActive = activeDay?.date === day.date;
-                    const heightPct =
-                      !isZero && maxValue > 0
-                        ? Math.max(8, Math.round((val / maxValue) * 100))
-                        : 0;
-
-                    return (
-                      <button
-                        key={day.date}
-                        type="button"
-                        data-testid={`usage-daily-bar-${day.date}`}
-                        data-zero={isZero ? 'true' : 'false'}
-                        aria-label={`${day.date} ${formatMetricBarLabel(val, metric)}`}
-                        onMouseEnter={() => setSelectedDate(day.date)}
-                        onFocus={() => setSelectedDate(day.date)}
-                        onClick={() => setSelectedDate(day.date)}
-                        className={cn(
-                          'group flex h-full min-w-0 flex-1 flex-col items-center justify-end focus:outline-none',
-                          !isDense && 'max-w-[64px]',
-                        )}
-                      >
-                        {!isDense ? (
-                          <span
-                            className={cn(
-                              'tabular-nums-strict mb-1 max-w-full truncate text-[10.5px] leading-[14px]',
-                              isActive
-                                ? 'font-bold text-brand dark:text-brand-hover'
-                                : isZero
-                                  ? 'text-ink-muted'
-                                  : 'font-medium text-ink-secondary',
-                            )}
-                          >
-                            {formatMetricBarLabel(val, metric)}
-                          </span>
-                        ) : null}
-                        <div className="flex w-full flex-1 items-end justify-center">
-                          <div
-                            className={cn(
-                              'transition-all',
-                              isDense
-                                ? 'w-full max-w-[12px] rounded-t-[3px]'
-                                : 'w-[34px] max-w-full rounded-t-[6px]',
-                              isZero
-                                ? 'h-[3px] rounded-[2px] bg-border-soft'
-                                : isActive
-                                  ? 'bg-brand'
-                                  : 'bg-brand/35 group-hover:bg-brand/60 dark:bg-brand/45',
-                            )}
-                            style={isZero ? undefined : { height: `${heightPct}%` }}
-                          />
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
+              {/* Background gridlines */}
+              <div className="pointer-events-none absolute inset-0 flex flex-col justify-between">
+                <div className="border-t border-hairline" />
+                <div className="border-t border-hairline" />
+                <div className="border-t border-border-soft" />
               </div>
 
-              {/* Dedicated X-Axis Label Row */}
-              {isDense ? (
-                <div
-                  data-testid="usage-daily-xaxis"
-                  className="tabular-nums-strict mt-[6px] flex h-[18px] w-full min-w-0 items-center justify-between text-[10.5px] leading-[16px] text-ink-muted"
-                >
-                  {denseTicks.map((tick) => {
-                    const isActive = activeDay?.date === tick.date;
-                    return (
-                      <span
-                        key={tick.date}
-                        className={cn(
-                          'shrink-0',
-                          isActive && 'font-bold text-brand dark:text-brand-hover',
-                        )}
-                      >
-                        {formatShortDate(tick.date)}
+              {/* Floating Hover Tooltip Popover (1:1 Figma Screen L) */}
+              {hoveredDay && hoveredIndex !== null ? (() => {
+                const centerPct = ((hoveredIndex + 0.5) / Math.max(1, days.length)) * 100;
+                const placeLeft = centerPct >= 50;
+                const offsetPx = isDense ? 14 : 26;
+                const posStyle = placeLeft
+                  ? { right: `calc(${(100 - centerPct).toFixed(2)}% + ${offsetPx}px)`, top: '4px' }
+                  : { left: `calc(${centerPct.toFixed(2)}% + ${offsetPx}px)`, top: '4px' };
+                const totalLlm = hoveredDay.llm_input_tokens + hoveredDay.llm_output_tokens;
+                return (
+                  <div
+                    data-testid="usage-daily-hover-tooltip"
+                    role="tooltip"
+                    style={posStyle}
+                    className="pointer-events-none absolute z-20 w-max max-w-[232px] rounded-[8px] border border-border-soft bg-surface/95 px-[11px] py-[7px] shadow-card backdrop-blur-sm"
+                  >
+                    <div className="flex items-center justify-between gap-2.5">
+                      <span className="tabular-nums-strict text-[11.5px] font-bold leading-[16px] text-ink-primary">
+                        {hoveredDay.date}
+                        {peakIndex === hoveredIndex ? '（峰值）' : ''}
                       </span>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div
-                  data-testid="usage-daily-xaxis"
-                  className="tabular-nums-strict mt-[6px] flex h-[18px] w-full min-w-0 justify-around gap-2 px-1 text-[10.5px] leading-[16px]"
-                >
-                  {days.map((day, idx) => {
-                    const isActive = activeDay?.date === day.date;
-                    const isToday = idx === days.length - 1;
-                    return (
-                      <span
-                        key={day.date}
-                        className={cn(
-                          'min-w-0 flex-1 max-w-[64px] truncate text-center',
-                          isActive
-                            ? 'font-bold text-brand dark:text-brand-hover'
-                            : 'text-ink-muted',
-                        )}
-                      >
-                        {formatShortDate(day.date)}
-                        {isToday ? ' 今日' : ''}
+                      <span className="tabular-nums-strict text-[12px] font-bold leading-[16px] text-brand dark:text-brand-hover">
+                        {formatCostDisplay(hoveredDay.estimated_cost_cny)}
                       </span>
-                    );
-                  })}
-                </div>
-              )}
+                    </div>
+                    <p className="tabular-nums-strict mt-[2px] text-[10.5px] leading-[15px] text-ink-secondary">
+                      ASR {formatAsrDurationShort(hoveredDay.asr_audio_s)} · LLM{' '}
+                      {formatTokenCompact(totalLlm)}
+                    </p>
+                    <p className="tabular-nums-strict text-[10.5px] leading-[15px] text-ink-muted">
+                      向量 {formatTokenCompact(hoveredDay.embedding_tokens)} ·{' '}
+                      {hoveredDay.has_mock_usage ? '含演示用量' : '不含 Mock'}
+                    </p>
+                  </div>
+                );
+              })() : null}
+
+              <div
+                className={cn(
+                  'relative z-10 flex h-full w-full min-w-0 items-end',
+                  isDense ? 'gap-[3px] px-0.5' : 'justify-around gap-2 px-1',
+                )}
+              >
+                {days.map((day, idx) => {
+                  const val = values[idx] ?? 0;
+                  const isZero = val <= 0;
+                  const isActive = activeIndex === idx;
+                  const barHeightPx =
+                    !isZero && maxValue > 0
+                      ? Math.max(8, Math.round((val / maxValue) * maxBarPx))
+                      : 3;
+
+                  return (
+                    <button
+                      key={day.date}
+                      type="button"
+                      data-testid={`usage-daily-bar-${day.date}`}
+                      data-zero={isZero ? 'true' : 'false'}
+                      aria-label={`${day.date} ${formatMetricBarLabel(val, metric)}`}
+                      onMouseEnter={() => setHoveredIndex(idx)}
+                      onFocus={() => setHoveredIndex(idx)}
+                      onClick={() => setHoveredIndex(idx)}
+                      className={cn(
+                        'group flex h-full min-w-0 flex-1 flex-col items-center justify-end focus:outline-none',
+                        !isDense && 'max-w-[64px]',
+                      )}
+                    >
+                      {!isDense ? (
+                        <span
+                          className={cn(
+                            'tabular-nums-strict mb-1 max-w-full truncate text-[10.5px] leading-[14px]',
+                            isActive
+                              ? 'font-bold text-brand dark:text-brand-hover'
+                              : isZero
+                                ? 'text-ink-muted'
+                                : 'font-medium text-ink-secondary',
+                          )}
+                        >
+                          {formatMetricBarLabel(val, metric)}
+                        </span>
+                      ) : null}
+                      <div
+                        className={cn(
+                          'shrink-0 transition-all',
+                          isDense
+                            ? 'w-full max-w-[12px] rounded-t-[3px]'
+                            : 'w-[34px] max-w-full rounded-t-[6px]',
+                          isZero
+                            ? 'rounded-[2px] bg-border-soft'
+                            : isActive
+                              ? 'bg-brand'
+                              : 'bg-brand/35 group-hover:bg-brand/60 dark:bg-brand/45',
+                        )}
+                        style={{ height: `${barHeightPx}px` }}
+                      />
+                    </button>
+                  );
+                })}
+              </div>
             </div>
+
+            {/* Dedicated X-Axis Label Row */}
+            {isDense ? (
+              <div
+                data-testid="usage-daily-xaxis"
+                className="tabular-nums-strict mt-[6px] flex h-[18px] w-full min-w-0 items-center justify-between text-[10.5px] leading-[16px] text-ink-muted"
+              >
+                {denseTicks.map((tick) => {
+                  const isActive = activeIndex === tick.index;
+                  return (
+                    <span
+                      key={tick.date}
+                      className={cn(
+                        'shrink-0',
+                        isActive && 'font-bold text-brand dark:text-brand-hover',
+                      )}
+                    >
+                      {formatShortDate(tick.date)}
+                    </span>
+                  );
+                })}
+              </div>
+            ) : (
+              <div
+                data-testid="usage-daily-xaxis"
+                className="tabular-nums-strict mt-[6px] flex h-[18px] w-full min-w-0 justify-around gap-2 px-1 text-[10.5px] leading-[16px]"
+              >
+                {days.map((day, idx) => {
+                  const isActive = activeIndex === idx;
+                  const isToday = idx === days.length - 1;
+                  return (
+                    <span
+                      key={day.date}
+                      className={cn(
+                        'min-w-0 flex-1 max-w-[64px] truncate text-center',
+                        isActive
+                          ? 'font-bold text-brand dark:text-brand-hover'
+                          : 'text-ink-muted',
+                      )}
+                    >
+                      {formatShortDate(day.date)}
+                      {isToday ? ' 今日' : ''}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}

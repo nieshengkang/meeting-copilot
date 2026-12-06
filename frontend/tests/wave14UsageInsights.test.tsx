@@ -243,7 +243,17 @@ describe('Wave 14 Usage Insights UI (Screen L & Screen M)', () => {
     expect(await screen.findByTestId('usage-daily-chart')).toBeInTheDocument();
     expect(screen.getByTestId('usage-daily-bar-2026-12-02')).toHaveAttribute('data-zero', 'true');
     expect(screen.getByTestId('usage-daily-bar-2026-12-04')).toHaveAttribute('data-zero', 'false');
-    expect(screen.getByTestId('usage-daily-detail-strip')).toHaveTextContent('2026-12-04（峰值）');
+
+    // No static banner at rest; hovering peak bar reveals compact floating popover card (1:1 Figma Screen L)
+    expect(screen.queryByTestId('usage-daily-hover-tooltip')).toBeNull();
+    fireEvent.mouseEnter(screen.getByTestId('usage-daily-bar-2026-12-04'));
+    const tooltip = screen.getByTestId('usage-daily-hover-tooltip');
+    expect(tooltip).toHaveTextContent('2026-12-04（峰值）');
+    expect(tooltip).toHaveTextContent('¥ 3.42');
+    expect(tooltip).toHaveTextContent('ASR 2h 36m · LLM 128.4K');
+    expect(tooltip).toHaveTextContent('向量 18.2K · 不含 Mock');
+    fireEvent.mouseLeave(screen.getByTestId('usage-daily-chart'));
+    expect(screen.queryByTestId('usage-daily-hover-tooltip')).toBeNull();
 
     // Switch metric to ASR duration
     fireEvent.click(screen.getByTestId('usage-daily-metric-asr'));
