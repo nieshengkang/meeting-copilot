@@ -31,9 +31,13 @@
 - 同库同名术语（忽略大小写与首尾空白）不允许重复（返回 `409 TERM_CONFLICT`）；
 - 当 `settings.asr.hotwords_enabled == true` 时，启动 ASR 会话自动拉取启用知识库的术语列表作为热词（上限 100 条），并在接口 `GET /api/v1/terms/active` 提供当前生效术语供前端在转写面板与解释卡片中实时高亮与悬浮释义。
 
-### 1.4 本地用量与费用估算（PRD §9 成本）
+### 1.4 本地用量与费用估算（PRD §9 成本 & Wave 14 17 号增量裁决）
 - 仅在本地 SQLite 统计，绝不上报任何遥测；
-- 每次回放/监听、解释、追问、纪要生成、术语抽取、向量化记录一条 `usage_records`（记录 `asr` 音频毫秒数、`llm`/`embedding` 估算输入/输出 token 数与参考估算费用 CNY，并标注 `is_mock`；Mock 模式下 `estimated_cost_cny == 0.0` 但保留估算 token/时长便于评估真实用量）。
+- 每次回放/监听、解释、追问、纪要生成、术语抽取、向量化记录一条 `usage_records`（记录 `asr` 音频毫秒数、`llm`/`embedding` 估算输入/输出 token 数与参考估算费用 CNY，并标注 `is_mock`；Mock 模式下 `estimated_cost_cny == 0.0` 但保留估算 token/时长便于评估真实用量）；
+- **Wave 14（`CCR-006` / 17 号增量裁决）**：
+  - 后端内置按 `(kind, provider, model 前缀)` 匹配的参考单价表（更新日期 `2026-12-06`，仅作用于新写入记录，不回算历史），未命中回退通用参考单价并标 `basis = generic`；
+  - 实时会议结束时按实际启用的每一路独立 ASR 通道分别记账（双路各记 1 条，单路/回放记 1 条）；
+  - 新增 `GET /api/v1/usage/by-provider` 与 `GET /api/v1/usage/daily` 两个纯本地聚合只读接口，按本地时区自然日分桶、空日补零、默认隔离 Mock（`include_mock = false`）。
 
 ### 1.5 架构解耦铁律（防 `NO_CROSS_DOMAIN_IMPORT` 违规）
 - 新增领域包 `backend/app/domain/v1enh/`（含 `summary.py`、`glossary.py`、`usage.py`、`service.py`），**严禁**导入 `app.domain.kb` / `app.domain.realtime` / `app.domain.explain` / `app.domain.session_state`；
@@ -45,7 +49,7 @@
 
 - `summaries`：`meeting_id` (PK), `content_md`, `model`, `provider`, `is_mock` (bool), `used_map_reduce` (bool), `updated_at`, `created_at`
 - `kb_terms`：`id`, `kb_id`, `term`, `definition`, `source_chunk_id`, `source_doc_id`, `source_doc_name`, `source_heading_path`, `created_at`, `updated_at`（唯一约束 `(kb_id, lower(term))`）
-- `usage_records`：`id`, `meeting_id`, `kind` (`asr|llm|embedding`), `provider`, `model`, `is_mock` (bool), `audio_ms`, `input_tokens`, `output_tokens`, `estimated_cost_cny`, `created_at`
+- `usage_records`：`id`, `meeting_id`, `kind` (`asr|llm|embedding`), `provider`, `model`, `is_mock` (bool), `audio_ms`, `input_tokens`, `output_tokens`, `estimated_cost_cny`, `created_at`（索引：`idx_usage_records_meeting`、`idx_usage_records_kind`、`idx_usage_records_created_at`）
 
 ---
 
@@ -142,6 +146,71 @@
       "estimated_cost_cny": 0.0,
       "has_mock_usage": true
     }
+  }
+  ```
+- `GET /api/v1/usage/by-provider`（Wave 14 `CCR-006`）— Query: `range=30d|month|all`（默认 `30d`）, `tz_offset_minutes=-720..840`（默认 `0`）, `include_mock=false|true`（默认 `false`） → `200`:
+  ```json
+  {
+    "window": {
+      "range": "30d",
+      "from": "2026-11-06T16:00:00Z",
+      "to": "2026-12-06T16:00:00Z",
+      "tz_offset_minutes": 480
+    },
+    "pricing_updated_at": "2026-12-06",
+    "items": [
+      {
+        "kind": "asr",
+        "provider": "volcengine",
+        "model": "seedasr_twopass",
+        "is_mock": false,
+        "record_count": 24,
+        "audio_s": 51960.0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "estimated_cost_cny": 14.43,
+        "unit_price_ref": {
+          "basis": "provider_table",
+          "label": "¥1.00 / 小时",
+          "unit": "hour",
+          "cny_per_unit": 1.0,
+          "input_cny_per_1k": null,
+          "output_cny_per_1k": null,
+          "updated_at": "2026-12-06"
+        }
+      }
+    ],
+    "total": {
+      "record_count": 250,
+      "asr_duration_s": 59760.0,
+      "llm_input_tokens": 581200,
+      "llm_output_tokens": 195400,
+      "embedding_tokens": 124800,
+      "estimated_cost_cny": 18.38,
+      "has_mock_usage": false
+    }
+  }
+  ```
+- `GET /api/v1/usage/daily`（Wave 14 `CCR-006`）— Query: `range=7d|30d|month`（默认 `7d`）, `tz_offset_minutes=-720..840`（默认 `0`）, `include_mock=false|true`（默认 `false`） → `200`:
+  ```json
+  {
+    "window": {
+      "range": "7d",
+      "from": "2026-11-29T16:00:00Z",
+      "to": "2026-12-06T16:00:00Z",
+      "tz_offset_minutes": 480
+    },
+    "days": [
+      {
+        "date": "2026-11-30",
+        "asr_audio_s": 0.0,
+        "llm_input_tokens": 0,
+        "llm_output_tokens": 0,
+        "embedding_tokens": 0,
+        "estimated_cost_cny": 0.0,
+        "has_mock_usage": false
+      }
+    ]
   }
   ```
 

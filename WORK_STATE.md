@@ -4,13 +4,13 @@
 
 - **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.7.0 生产稳定版）`
 - **MODE**: `FULL`
-- **STATE_VERSION**: `42.0`
-- **UPDATED_AT**: `2026-12-05`
-- **CURRENT_PHASE**: `W4_RELEASED_V1_7_0`
-- **CURRENT_STATUS**: `V1_7_0_RELEASED_ON_MAIN_AND_DEVELOP_READY_FOR_NEXT_WAVE`
+- **STATE_VERSION**: `44.0`
+- **UPDATED_AT**: `2026-12-06`
+- **CURRENT_PHASE**: `W2_WAVE_IN_PROGRESS（Wave 14 用量洞察 · feat/wave-14-usage-insights）`
+- **CURRENT_STATUS**: `WAVE_14_IN_PROGRESS（17 号增量裁决 & CCR-006 & Contract 05 已落档 · 推进 M14-BE-001~QA-001）`
 - **VERIFIED_BASELINE**: `v1.7.0（Wave 13 PR #86 前端视觉焕新 & Figma Screen A~K 1:1 还原）已由 chore/v1.7.0-release 同步发布 main 与 develop；5 Arch 0 violations · 10 tool tests · 269 BE · 26 E2E 0 skip · 42 files / 187 FE · PyInstaller 冻结 10/10 真冒烟 · Windows NSIS 258.37 MB 安装包已构建并发布 GitHub Release`
-- **NEXT_PHASE**: `等待人工 CTO 提出下一波产品需求规划（Wave 14）或反馈 v1.7.0 生产使用问题`
-- **CURRENT_AUTHORIZATION**: `2026-12-05 人工 CTO 批准构建 v1.7.0 Windows 安装包、合并发布至 main 并同步发布 GitHub Release`
+- **NEXT_PHASE**: `完成 M14-BE-001 / BE-002 / FE-001 / QA-001 全量门禁与验收报告 → 停在 feat/wave-14-usage-insights 等待人工 CTO 独立审批合并 develop`
+- **CURRENT_AUTHORIZATION**: `2026-12-06 人工 CTO 批准 Figma Screen L/M、OD-018~023（含 OD-019 参考单价）、落档 17 号增量裁决与 Contract 05、审批 CCR-006 并启动 Wave 14 开发；未授权合并 develop 或发布 main`
 
 ---
 
