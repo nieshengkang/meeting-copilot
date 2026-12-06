@@ -4,13 +4,13 @@
 
 - **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.7.1 生产稳定版）`
 - **MODE**: `FULL`
-- **STATE_VERSION**: `46.0`
+- **STATE_VERSION**: `47.1`
 - **UPDATED_AT**: `2026-12-06`
-- **CURRENT_PHASE**: `W4_RELEASED_V1.7.1（v1.7.1 已正式发布 main + GitHub Release · 待规划下一波）`
-- **CURRENT_STATUS**: `RELEASED_V1.7.1_ON_MAIN_AND_DEVELOP（PR #89 Wave 14 用量洞察 + PR #90 Figma 全套 13 屏 UI 1:1 还原均已合入 develop 并随 v1.7.1 发布 main 与 GitHub Release；5/5 架构 0 违规 · 10/10 tools · 274 BE · 27 E2E 0 skip · 43 files / 191 FE · PyInstaller 11/11 真冒烟 · Windows NSIS 258.41 MB 全绿）`
+- **CURRENT_PHASE**: `W1_WAVE_15_DESIGN_REVIEW（M15-UX-001 Figma Screen N/O/P 与 5 组组件已完成自检 · 待人工 CTO 视觉评审与开工审批）`
+- **CURRENT_STATUS**: `RELEASED_V1.7.1_BASE + WAVE_15_FIGMA_READY_FOR_REVIEW（v1.7.1 稳定运行；Wave 15 已落档 18 号裁决/OD-024~029/WAVE_15_PLAN，Figma Screen N 75:132 / Screen O 77:139 / Screen P 79:153 与组件 74:131 均已出图并逐帧自检通过，业务代码 0 改动）`
 - **VERIFIED_BASELINE**: `main = develop = v1.7.1（Wave 14 PR #89 + Figma UI 1:1 对齐 PR #90）；Meeting-Copilot-Setup-1.7.1-x64.exe（258.41 MB，SHA256 4D4E4A3C...52565）`
-- **NEXT_PHASE**: `等待人工 CTO 提出下一波新需求或规划 Wave 15`
-- **CURRENT_AUTHORIZATION**: `2026-12-06 人工 CTO 批准合入 PR #90 到 develop，并同步合入 main 与打包发布 Windows 安装包 v1.7.1`
+- **NEXT_PHASE**: `等待人工 CTO 评审 Figma Screen N/O/P 视觉稿并独立决定是否批准启动 Wave 15 编码（M15-FE-001 ~ QA-001）`
+- **CURRENT_AUTHORIZATION**: `2026-12-06 人工 CTO 批准 OD-024~029 全部选 A，批准落档 Wave 15 规划并先执行 M15-UX-001 在 Figma 出 UI 图；暂未授权写代码或改业务文件`
 
 ---
 
@@ -28,7 +28,8 @@
 - **Wave 12 大模型实时 ASR 引擎升级与动态热词闭环（PR `#82` / `7fa2cea` + 火山新版 `X-Api-Key` 热修 PR `#83` / `2a9fa71`，已随 `v1.6.0` 发布 `main`）**：基于 [CCR-005](planning/ccr/CCR-005-volcengine-seed-asr-and-dynamic-hotwords.md) 与 [16 号增量裁决](docs/01-prd/16-Wave12-大模型实时ASR替换与动态热词增量裁决-v1.0.md)，交付 `M12-BE-001` / `M12-BE-002` / `M12-FE-001` / `M12-QA-001`（火山引擎豆包 `Seed-ASR` WebSocket v3 二遍精修、新版 `X-Api-Key` 单密钥与旧版双字段双兼容、真实 401/403 报错透传与字级时间戳、三级动态热词自动聚合且严禁外发知识库正文、百炼 `qwen3-asr-flash-realtime` 与词表缓存透传、腾讯内联热词与代理、前端推荐卡片与状态条、提交前 WS fail-closed 加固、跨进程 E2E 与 PyInstaller 冻结 10/10 真冒烟）；证据归档于 [Wave 12 验收报告](planning/progress/2026-12-03/wave-12-volcengine-asr-hotwords/ACCEPTANCE_REPORT.md)。
 - **Wave 13 前端视觉焕新（PR `#86` / `f131694`，已随 `v1.7.0` 发布 `main`）**：1:1 对齐 Figma A~K 全部 11 块概念稿与 `OD-015~017`（纯前端零后端/零 CCR、不恢复 360° 圆盘、33 个本地 SVG 资源、用量页严守 Anti-Fake 无虚构图表、DEV-only `figmaDemoSeed.ts` 生产态 fail-closed 关闭），完成 `M13-FE-001 ~ 003` 与 `M13-QA-001`；全量门禁与 `develop` 6/6 CI 通过（`5/5` 架构 `0` 违规、`10/10` tools、`typecheck`、`42 files / 187 FE`、`build`、`295 BE+E2E 0 skip`、PyInstaller 冻结 `10/10` 真冒烟），证据归档于 [Wave 13 验收报告](planning/progress/2026-12-05/wave-13-ui-visual-refresh/ACCEPTANCE_REPORT.md)。
 - **Wave 14 用量洞察与 Figma 全套 UI 1:1 还原（PR `#89` + PR `#90`，已随 `v1.7.1` 发布 `main`）**：基于 [17 号增量裁决](docs/01-prd/17-Wave14-用量洞察服务商费用拆分与按日趋势增量裁决-v1.0.md) 与 [CCR-006](planning/ccr/CCR-006-usage-provider-breakdown-and-daily-trend.md)（Figma [Screen L](https://www.figma.com/design/84iYANWc1KyiFAMAo1ToSP?node-id=57-88) / [Screen M](https://www.figma.com/design/84iYANWc1KyiFAMAo1ToSP?node-id=59-117)），交付 `M14-BE-001` / `M14-BE-002` / `M14-FE-001` / `M14-QA-001`（纯本地按日趋势与服务商费用拆分、内置参考单价表、双路 ASR 独立记账、生产态隔离 Mock），并经 PR `#90` 完成知识库三栏常驻预览、系统设置豆包主力卡/网络/音频声纹/快捷键、历史纪要与全局弹窗 1:1 还原；证据归档于 [Wave 14 验收报告](planning/progress/2026-12-06/wave-14-usage-insights/ACCEPTANCE_REPORT.md) 与 [v1.7.1 发布说明](planning/progress/2026-12-06/v1.7.1-release/RELEASE_NOTES_v1.7.1.md)。
-- 总目录计数：**`DONE 52 / REVIEW 0 / READY 0 / IN_PROGRESS 0 / BLOCKED 0 / BACKLOG 0`**。
+- **Wave 15 启动加载体验 × 首次加载页面 × 全局 Loading 体系（`AWAITING_CTO_DESIGN_REVIEW`）**：已按 CTO 裁决（`OD-024 ~ OD-029` 全选 A）落档 [18 号增量裁决](docs/01-prd/18-Wave15-启动加载与首次进入体验升级增量裁决-v1.0.md) 与 [WAVE_15_PLAN](planning/WAVE_15_PLAN.md)，并完成 `M15-UX-001`（Figma [Wave 15 页面](https://www.figma.com/design/84iYANWc1KyiFAMAo1ToSP?node-id=75-131)：[Screen N](https://www.figma.com/design/84iYANWc1KyiFAMAo1ToSP?node-id=75-132) / [Screen O](https://www.figma.com/design/84iYANWc1KyiFAMAo1ToSP?node-id=77-139) / [Screen P](https://www.figma.com/design/84iYANWc1KyiFAMAo1ToSP?node-id=79-153) 与 [Components](https://www.figma.com/design/84iYANWc1KyiFAMAo1ToSP?node-id=74-131)，暂未写业务代码，待人工 CTO 视觉评审）。
+- 总目录计数：**`DONE 52 / REVIEW 1 / READY 0 / IN_PROGRESS 0 / BLOCKED 0 / BACKLOG 4`**。
 
 ## 2. 已验证里程碑与证据索引
 
