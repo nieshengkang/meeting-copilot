@@ -292,7 +292,9 @@ export function DocumentManagerTab({
 
       {/* Empty State vs Enterprise Document Table */}
       {loadingDocs && documents.length === 0 ? (
-        <DocumentListSkeleton rows={4} label="正在加载文档列表…" />
+        <div>
+          <DocumentListSkeleton rows={4} label="正在加载文档列表…" />
+        </div>
       ) : documents.length === 0 ? (
         <div data-testid="kb-empty-state">
           <EmptyState

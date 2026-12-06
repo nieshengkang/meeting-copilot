@@ -1178,37 +1178,49 @@ export function HistoryPage({
                   ) : activeTab === 'summary' ? (
                     /* Tab 1: Reading-First Markdown Summary Dual-View */
                     <div data-testid="history-summary-panel" className="space-y-4">
-                      {!summary && generatingSummary ? (
-                        <HistoryDetailPaperSkeleton
-                          label="正在生成结构化纪要…"
-                          bannerText="后台正在生成 7 段结构化纪要（Map-Reduce），可先切换其他页面，完成后自动刷新"
-                        />
-                      ) : !summary ? (
-                        <EmptyState
-                          icon={
-                            <FileText className="h-5 w-5 text-brand dark:text-brand-hover" />
-                          }
-                          title="该会议尚未生成会议纪要"
-                          description="点击下方按钮即可基于转写、语义解释与知识库引用出处，一键生成结构化 Markdown 会议纪要。"
-                          action={
-                            <Button
-                              variant="primary"
-                              size="md"
-                              data-testid="history-generate-summary-btn"
-                              disabled={!apiClient || generatingSummary}
-                              onClick={() => void handleGenerateSummary(false)}
-                            >
-                              {generatingSummary ? (
-                                <Loader2 className="h-4 w-4 animate-spin" />
-                              ) : (
-                                <Sparkles className="h-4 w-4" />
-                              )}
-                              <span>
-                                {generatingSummary ? '正在生成纪要…' : '一键生成会议纪要'}
-                              </span>
-                            </Button>
-                          }
-                        />
+                      {!summary ? (
+                        <div className="space-y-4">
+                          <EmptyState
+                            icon={
+                              <FileText className="h-5 w-5 text-brand dark:text-brand-hover" />
+                            }
+                            title={
+                              generatingSummary
+                                ? '后台正在生成 7 段结构化会议纪要'
+                                : '该会议尚未生成会议纪要'
+                            }
+                            description={
+                              generatingSummary
+                                ? '正在执行 Map-Reduce 结构化汇总，可先切换其他页面，完成后将自动刷新展示。'
+                                : '点击下方按钮即可基于转写、语义解释与知识库引用出处，一键生成结构化 Markdown 会议纪要。'
+                            }
+                            action={
+                              <Button
+                                variant="primary"
+                                size="md"
+                                data-testid="history-generate-summary-btn"
+                                aria-busy={generatingSummary}
+                                disabled={!apiClient || generatingSummary}
+                                onClick={() => void handleGenerateSummary(false)}
+                              >
+                                {generatingSummary ? (
+                                  <Loader2 className="h-4 w-4 animate-spin" />
+                                ) : (
+                                  <Sparkles className="h-4 w-4" />
+                                )}
+                                <span>
+                                  {generatingSummary ? '正在生成纪要…' : '一键生成会议纪要'}
+                                </span>
+                              </Button>
+                            }
+                          />
+                          {generatingSummary ? (
+                            <HistoryDetailPaperSkeleton
+                              label="正在生成结构化纪要…"
+                              bannerText="后台正在生成 7 段结构化纪要（Map-Reduce），可先切换其他页面，完成后自动刷新"
+                            />
+                          ) : null}
+                        </div>
                       ) : (
                         /* Screen D: Pure-White Granola MinutesEditorialSheet (zero heavy gray header bar) */
                         <div className="rounded-[12px] border border-hairline bg-surface px-[30px] py-[26px] shadow-card">

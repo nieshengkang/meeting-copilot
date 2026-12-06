@@ -1,6 +1,6 @@
 # Wave 15 研发计划（启动加载体验 × 首次加载页面 × 全局 Loading 与骨架屏体系）
 
-- **状态**：`AWAITING_CTO_DESIGN_REVIEW`（2026-12-06 `M15-UX-001` 已在 Figma 完成 Screen N / O / P 与 5 组复用组件并完成逐帧截图/字体/可编辑性核验；**停在视觉评审门禁，尚未编写任何业务代码**）
+- **状态**：`READY_FOR_MERGE_REVIEW`（2026-12-06 `M15-UX-001` 已通过 CTO 视觉验收，`M15-FE-001 ~ QA-001` 已在专题分支 `feat/wave-15-loading-and-first-launch-ui` 完成实现并通过全量 8 项自动化门禁；停在专题分支待人工 CTO 桌面验收并独立审批合并 `develop`）
 - **基线版本**：`v1.7.1`（`main = develop = 77b3f62`，52 个历史 Issue 全绿收口，`OD-001 ~ OD-029` 全部关闭）
 - **上位依据**：[18-Wave15-启动加载与首次进入体验升级增量裁决-v1.0.md](../docs/01-prd/18-Wave15-启动加载与首次进入体验升级增量裁决-v1.0.md) · `/ui-ux-pro-max` 桌面端 UX 准则
 - **视觉母本（Figma · 待 CTO 评审）**：
@@ -44,11 +44,11 @@
 
 | Issue | 阶段 / 角色 | 优先级 | 状态 | Allowed Modules | 依赖 | 核心交付物 |
 |---|---|---|---|---|---|---|
-| `M15-UX-001` | 阶段一 · Design/主控 | P0 | `REVIEW` | Figma `84iYANWc1KyiFAMAo1ToSP`（新页 + Components）、`planning/` 与增量裁决文档 | `OD-024 ~ 029` | Screen N (`75:132`) / O (`77:139`) / P (`79:153`) 高保真 UI 稿 + 5 组复用组件 (`74:131`) + 逐帧截图与零缺字/零光栅核验，待 CTO 视觉验收 |
-| `M15-FE-001` | 阶段二 · Frontend/壳层 | P0 | `BACKLOG` | `frontend/public/splash.html`、`frontend/electron/{main.ts,splashPreload.ts,windowChrome.ts,types.ts}`、`frontend/tests/windowChromeAndSplash.test.tsx` | Screen N 获批 + CTO 批准开工 | 1:1 启动加载窗（浅/暗主题记忆、4 真实节点、慢启动安抚、失败重试/看日志、零脚本 CSP） |
-| `M15-FE-002` | 阶段二 · Frontend | P0 | `BACKLOG` | `frontend/src/components/ui/{Skeleton.tsx,index.ts}`、`frontend/src/index.css`、`frontend/src/App.tsx`、各页 Loading 槽位 | Screen P 获批 + `M15-FE-001` | 统一骨架屏与分层 Loading 体系、主壳层首屏防闪过渡、全应用裸转圈替换 |
-| `M15-FE-003` | 阶段二 · Frontend | P0 | `BACKLOG` | `frontend/src/App.tsx`、`frontend/src/components/{OnboardingModal,FirstLaunchWelcome}.tsx`、`frontend/src/components/help/ProductTourModal.tsx`、`frontend/src/pages/MeetingPage.tsx`、`frontend/src/stores/themeStore.ts` | Screen O 获批 + `M15-FE-002` | 沉浸式首次欢迎页 + 会议页空态准备清单 + 豆包文案同步 + 保留 `data-testid` |
-| `M15-QA-001` | 阶段二 · QA | P0 | `BACKLOG` | `frontend/tests/**`、`planning/progress/<date>/wave-15-loading-first-launch/**` | `M15-FE-001 ~ 003` | 回归测试补充 + 全量门禁 + PyInstaller 冻结冒烟 + 验收报告归档 |
+| `M15-UX-001` | 阶段一 · Design/主控 | P0 | `DONE` | Figma `84iYANWc1KyiFAMAo1ToSP`（新页 + Components）、`planning/` 与增量裁决文档 | `OD-024 ~ 029` | Screen N (`75:132`) / O (`77:139`) / P (`79:153`) 高保真 UI 稿 + 5 组复用组件 (`74:131`) 已获 CTO 视觉确认通过 |
+| `M15-FE-001` | 阶段二 · Frontend/壳层 | P0 | `REVIEW` | `frontend/public/splash.html`、`frontend/electron/{main.ts,splashPreload.ts,windowChrome.ts,windowPrefs.ts,types.ts}` | Screen N 获批 + CTO 批准开工 | 已提交 (`5efc31b`)：1:1 启动加载窗（`520×340` 浅/暗用户主题记忆、4 真实节点、>4s 慢启安抚、失败重试/看日志、零脚本 CSP） |
+| `M15-FE-002` | 阶段二 · Frontend | P0 | `REVIEW` | `frontend/src/components/ui/{Skeleton.tsx,index.ts}`、`frontend/src/index.css`、`frontend/src/App.tsx`、各页 Loading 槽位 | Screen P 获批 + `M15-FE-001` | 已提交 (`bc8a632` + 复测加固)：11 个 `aria-busy` 骨架原语、主壳层首屏防闪过渡、全应用 5 场景裸转圈替换 |
+| `M15-FE-003` | 阶段二 · Frontend | P0 | `REVIEW` | `frontend/src/App.tsx`、`frontend/src/components/{FirstLaunchWelcome,OnboardingModal}.tsx`、`frontend/src/pages/MeetingPage.tsx`、`frontend/src/stores/themeStore.ts` | Screen O 获批 + `M15-FE-002` | 已提交 (`388e00c`)：沉浸式首次欢迎页 + 消除双弹窗连弹 + 会议页空态准备清单 + 豆包文案同步 |
+| `M15-QA-001` | 阶段二 · QA | P0 | `REVIEW` | `frontend/tests/wave15LoadingAndFirstLaunch.test.tsx`、`planning/progress/2026-12-06/wave-15-loading-first-launch/**` | `M15-FE-001 ~ 003` | 新增 9 项专项测试 + 8 项全仓自动化门禁全绿 + [验收报告](progress/2026-12-06/wave-15-loading-first-launch/ACCEPTANCE_REPORT.md) |
 
 **专题开发分支（阶段二获批后创建）**：`feat/wave-15-loading-and-first-launch-ui`
 
