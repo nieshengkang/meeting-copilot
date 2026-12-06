@@ -4,13 +4,13 @@
 
 - **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.7.0 生产稳定版）`
 - **MODE**: `FULL`
-- **STATE_VERSION**: `44.1`
+- **STATE_VERSION**: `45.0`
 - **UPDATED_AT**: `2026-12-06`
-- **CURRENT_PHASE**: `W3_INTEGRATION_REVIEW（Wave 14 用量洞察 · feat/wave-14-usage-insights）`
-- **CURRENT_STATUS**: `WAVE_14_READY_FOR_MERGE_REVIEW（M14-BE-001~QA-001 全绿：5/5 架构 0 违规 · 10/10 tools · 274 BE · 27 E2E 0 skip · 43 files / 191 FE · build · PyInstaller 11/11 真冒烟；已修复实机 30 日柱图溢出与 qwen 别名；停在 feat/wave-14-usage-insights 等待人工 CTO 独立审批合入 develop）`
-- **VERIFIED_BASELINE**: `v1.7.0（Wave 13 PR #86 前端视觉焕新 & Figma Screen A~K 1:1 还原）已由 chore/v1.7.0-release 同步发布 main 与 develop；Wave 14 已在 feat/wave-14-usage-insights 完成本地全量门禁，见 planning/progress/2026-12-06/wave-14-usage-insights/ACCEPTANCE_REPORT.md`
-- **NEXT_PHASE**: `等待人工 CTO 验收审阅并独立批准合并 feat/wave-14-usage-insights → develop（以及另行决定是否发布 v1.8.0）`
-- **CURRENT_AUTHORIZATION**: `2026-12-06 人工 CTO 批准 Figma Screen L/M、OD-018~023、17 号增量裁决、CCR-006、Contract 05 并启动 Wave 14 开发；尚未授权合并 develop 或发布 main`
+- **CURRENT_PHASE**: `W4_NEXT_WAVE_PLANNING（Wave 14 已合入 develop · 待发布或规划下一波）`
+- **CURRENT_STATUS**: `WAVE_14_MERGED_TO_DEVELOP_READY_FOR_RELEASE_OR_NEXT_WAVE（PR #89 已获人工 CTO 批准合入 develop；5/5 架构 0 违规 · 10/10 tools · 274 BE · 27 E2E 0 skip · 43 files / 191 FE · build · PyInstaller 11/11 冻结冒烟全绿；暂未发布 main）`
+- **VERIFIED_BASELINE**: `main = v1.7.0（8b6072b）；develop = Wave 14 PR #89（本地用量服务商费用拆分 + 按日趋势，Figma Screen L/M 1:1 对齐）；全量本地门禁 + PyInstaller 11/11 真冒烟 + PR CI 全绿`
+- **NEXT_PHASE**: `等待人工 CTO 决定是否发布 v1.8.0（构建安装包 + 合并 main + GitHub Release）或规划 Wave 15 新需求`
+- **CURRENT_AUTHORIZATION**: `2026-12-06 人工 CTO 批准推送 feat/wave-14-usage-insights 并通过 PR #89 合入 develop；尚未授权构建发布 v1.8.0 或合并 main`
 
 ---
 
@@ -27,8 +27,8 @@
 - **Wave 11 知识库多格式文档导入与超大表格分块升级（PR `#78` / `3d30a00`，已随 `v1.5.0` 发布 `main`）**：基于 [CCR-004](planning/ccr/CCR-004-multi-format-kb-upload-and-table-chunking.md) 与 [15 号增量裁决](docs/01-prd/15-Wave11-多格式文档导入与大表分块增量裁决-v1.0.md)，交付 `M11-BE-001` / `M11-BE-002` / `M11-FE-001` / `M11-QA-001`（`.docx/.md/.pdf/.xlsx/.xls/.csv/.txt` 7 种格式、超万行保护、`>1,200` 字表格整行切分+表头复写、前端类型徽标与人话引导、PyInstaller 冻结 `.pdf`/`.xlsx` 真冒烟）；证据归档于 [Wave 11 验收报告](planning/progress/2026-11-29/wave-11-multi-format-kb/ACCEPTANCE_REPORT.md)。
 - **Wave 12 大模型实时 ASR 引擎升级与动态热词闭环（PR `#82` / `7fa2cea` + 火山新版 `X-Api-Key` 热修 PR `#83` / `2a9fa71`，已随 `v1.6.0` 发布 `main`）**：基于 [CCR-005](planning/ccr/CCR-005-volcengine-seed-asr-and-dynamic-hotwords.md) 与 [16 号增量裁决](docs/01-prd/16-Wave12-大模型实时ASR替换与动态热词增量裁决-v1.0.md)，交付 `M12-BE-001` / `M12-BE-002` / `M12-FE-001` / `M12-QA-001`（火山引擎豆包 `Seed-ASR` WebSocket v3 二遍精修、新版 `X-Api-Key` 单密钥与旧版双字段双兼容、真实 401/403 报错透传与字级时间戳、三级动态热词自动聚合且严禁外发知识库正文、百炼 `qwen3-asr-flash-realtime` 与词表缓存透传、腾讯内联热词与代理、前端推荐卡片与状态条、提交前 WS fail-closed 加固、跨进程 E2E 与 PyInstaller 冻结 10/10 真冒烟）；证据归档于 [Wave 12 验收报告](planning/progress/2026-12-03/wave-12-volcengine-asr-hotwords/ACCEPTANCE_REPORT.md)。
 - **Wave 13 前端视觉焕新（PR `#86` / `f131694`，已随 `v1.7.0` 发布 `main`）**：1:1 对齐 Figma A~K 全部 11 块概念稿与 `OD-015~017`（纯前端零后端/零 CCR、不恢复 360° 圆盘、33 个本地 SVG 资源、用量页严守 Anti-Fake 无虚构图表、DEV-only `figmaDemoSeed.ts` 生产态 fail-closed 关闭），完成 `M13-FE-001 ~ 003` 与 `M13-QA-001`；全量门禁与 `develop` 6/6 CI 通过（`5/5` 架构 `0` 违规、`10/10` tools、`typecheck`、`42 files / 187 FE`、`build`、`295 BE+E2E 0 skip`、PyInstaller 冻结 `10/10` 真冒烟），证据归档于 [Wave 13 验收报告](planning/progress/2026-12-05/wave-13-ui-visual-refresh/ACCEPTANCE_REPORT.md)。
-- **Wave 14 用量洞察（`feat/wave-14-usage-insights`，待 CTO 独立审批合入 `develop`）**：基于 [17 号增量裁决](docs/01-prd/17-Wave14-用量洞察服务商费用拆分与按日趋势增量裁决-v1.0.md) 与 [CCR-006](planning/ccr/CCR-006-usage-provider-breakdown-and-daily-trend.md)（Figma [Screen L](https://www.figma.com/design/84iYANWc1KyiFAMAo1ToSP?node-id=57-88) / [Screen M](https://www.figma.com/design/84iYANWc1KyiFAMAo1ToSP?node-id=59-117)），交付 `M14-BE-001` / `M14-BE-002` / `M14-FE-001` / `M14-QA-001`（`/api/v1/usage/by-provider` & `/api/v1/usage/daily` 纯本地聚合、内置参考单价表仅作用于新记录、双路 ASR 分路记账、本地时区自然日空日补零、生产态 fail-closed 隔离 Mock、前端按日趋势与真实服务商费用拆分表）；本地全量门禁与 PyInstaller 11/11 冻结冒烟全绿，证据归档于 [Wave 14 验收报告](planning/progress/2026-12-06/wave-14-usage-insights/ACCEPTANCE_REPORT.md)。
-- 总目录计数：**`DONE 48 / REVIEW 4 / READY 0 / IN_PROGRESS 0 / BLOCKED 0 / BACKLOG 0`**。
+- **Wave 14 用量洞察（PR `#89` 已合入 `develop`，待独立批准发布 `v1.8.0`）**：基于 [17 号增量裁决](docs/01-prd/17-Wave14-用量洞察服务商费用拆分与按日趋势增量裁决-v1.0.md) 与 [CCR-006](planning/ccr/CCR-006-usage-provider-breakdown-and-daily-trend.md)（Figma [Screen L](https://www.figma.com/design/84iYANWc1KyiFAMAo1ToSP?node-id=57-88) / [Screen M](https://www.figma.com/design/84iYANWc1KyiFAMAo1ToSP?node-id=59-117)），交付 `M14-BE-001` / `M14-BE-002` / `M14-FE-001` / `M14-QA-001`（`/api/v1/usage/by-provider` & `/api/v1/usage/daily` 纯本地聚合、内置参考单价表含 `qwen` 别名仅作用于新记录、双路 ASR 分路记账、本地时区自然日空日补零、生产态 fail-closed 隔离 Mock、前端按日趋势与真实服务商费用拆分表及 Figma 浮卡 hover）；本地全量门禁、PyInstaller 11/11 冻结冒烟与桌面实机视觉复核通过，证据归档于 [Wave 14 验收报告](planning/progress/2026-12-06/wave-14-usage-insights/ACCEPTANCE_REPORT.md)。
+- 总目录计数：**`DONE 52 / REVIEW 0 / READY 0 / IN_PROGRESS 0 / BLOCKED 0 / BACKLOG 0`**。
 
 ## 2. 已验证里程碑与证据索引
 
