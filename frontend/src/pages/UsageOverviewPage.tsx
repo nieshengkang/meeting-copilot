@@ -11,6 +11,7 @@ import {
   formatTzOffsetLabel,
   getLocalTzOffsetMinutes,
 } from '../components/usage/usageFormatters';
+import { useDeferredLoading } from '../hooks/useDeferredLoading';
 import { ApiClientError } from '../services/apiClient';
 import {
   resolveActiveRuntimeProfile,
@@ -205,6 +206,20 @@ export function UsageOverviewPage({
   // Prefer real window-scoped KPI totals when /by-provider is available; fall back to /summary
   // so legacy summary-only environments remain intact without losing metrics.
   const kpiSource = providerData ? providerData.total : usage?.total ?? null;
+  // Screen P · Tier 1 (< 300ms silent anti-flicker): bypass delay on cold empty load,
+  // defer warm refreshes & range switches by 240ms so fast local queries never flash skeletons.
+  const showKpiSkeleton = useDeferredLoading((summaryLoading || providerLoading) && !kpiSource, {
+    delayMs: 240,
+    immediate: !kpiSource,
+  });
+  const showDailySkeleton = useDeferredLoading(dailyLoading, {
+    delayMs: 240,
+    immediate: !dailyData,
+  });
+  const showProviderSkeleton = useDeferredLoading(providerLoading, {
+    delayMs: 240,
+    immediate: !providerData,
+  });
   const kpiAsrDurationS = kpiSource ? kpiSource.asr_duration_s : 0;
   const kpiLlmIn = kpiSource ? kpiSource.llm_input_tokens : 0;
   const kpiLlmOut = kpiSource ? kpiSource.llm_output_tokens : 0;
@@ -309,7 +324,7 @@ export function UsageOverviewPage({
           ) : (
             <>
               {/* Screen L / Screen P5: 4 KPI Cards Row (Skeleton while initial load settles) */}
-              {(summaryLoading || providerLoading) && !kpiSource ? (
+              {showKpiSkeleton ? (
                 <UsageKpiSkeletonRow />
               ) : (
                 <div className="grid grid-cols-1 gap-[16px] sm:grid-cols-2 lg:grid-cols-4">
@@ -380,7 +395,7 @@ export function UsageOverviewPage({
                   data={dailyData}
                   range={dailyRange}
                   onRangeChange={setDailyRange}
-                  loading={dailyLoading}
+                  loading={showDailySkeleton}
                   error={dailyError}
                   onRetry={() => void fetchDaily()}
                   tzLabel={tzLabel}
@@ -481,7 +496,7 @@ export function UsageOverviewPage({
                 includeMock={effectiveIncludeMock}
                 onIncludeMockChange={setIncludeMock}
                 showDevMockToggle={!isProduction}
-                loading={providerLoading}
+                loading={showProviderSkeleton}
                 error={providerError}
                 onRetry={() => void fetchByProvider()}
                 currentAsrProvider={settings.asr.provider}

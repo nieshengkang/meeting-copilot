@@ -1281,9 +1281,22 @@ export function MeetingPage({
         </div>
       </div>
 
-      <p className="mt-2.5 text-[11px] text-ink-muted">
-        提示：点击顶部「开始会议」或按 Alt+Shift+R 随时启动实时转写
-      </p>
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted">
+        <p>提示：点击顶部「开始会议」或按 Alt+Shift+R 随时启动实时转写</p>
+        {!isProduction ? (
+          <button
+            type="button"
+            data-testid="readiness-try-demo-btn"
+            onClick={() => {
+              clearReplayFeedback();
+              setReplayModalOpen(true);
+            }}
+            className="shrink-0 font-medium text-brand transition-opacity hover:opacity-80 dark:text-brand-hover"
+          >
+            试听模拟会议（DEV）
+          </button>
+        ) : null}
+      </div>
     </section>
   ) : null;
 
@@ -1738,12 +1751,30 @@ export function MeetingPage({
           >
             <div className="flex items-center gap-2">
               <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
-              <span>正在校验 WASAPI 双路设备并与当前实时 ASR 服务建立加密握手…</span>
+              <span>
+                正在校验 WASAPI 双路设备并与
+                {settings.asr.provider === 'volcengine'
+                  ? '火山豆包 Seed-ASR '
+                  : settings.asr.provider === 'dashscope' || settings.asr.provider === 'aliyun'
+                    ? '阿里云百炼千问 ASR '
+                    : settings.asr.provider === 'tencent'
+                      ? '腾讯云实时语音 '
+                      : '当前实时 ASR 服务'}
+                建立加密握手…
+              </span>
             </div>
-            <span className="tabular-nums-strict rounded-full bg-surface/80 px-2.5 py-0.5 text-[11px] font-normal text-ink-secondary">
-              他人 {formatAsrChannelStatus(asrStatus.loopback)} · 我{' '}
-              {micEnabled ? formatAsrChannelStatus(asrStatus.mic) : '已静音'}
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="tabular-nums-strict rounded-full bg-surface/80 px-2.5 py-0.5 text-[11px] font-normal text-ink-secondary">
+                他人 {formatAsrChannelStatus(asrStatus.loopback)} · 我{' '}
+                {micEnabled ? formatAsrChannelStatus(asrStatus.mic) : '已静音'}
+              </span>
+              <span
+                aria-disabled="true"
+                className="inline-flex cursor-not-allowed items-center rounded-[7px] bg-brand/85 px-2.5 py-1 text-[11px] font-medium text-white opacity-80"
+              >
+                启动中…（禁用防连点）
+              </span>
+            </div>
           </div>
         ) : null}
 

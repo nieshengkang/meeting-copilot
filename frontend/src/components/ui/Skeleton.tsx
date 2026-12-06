@@ -53,7 +53,7 @@ export function SkeletonText({ lines = 3, className }: SkeletonTextProps) {
  * Prevents empty-workbench flicker while initial settings and backend connection settle.
  */
 export function AppShellBootSkeleton({
-  message = '正在同步本机配置与知识库列表…',
+  message = '正在同步本机配置与知识库列表（已保持三栏等高占位，加载完无跳动）',
 }: {
   message?: string;
 }) {
@@ -77,10 +77,13 @@ export function AppShellBootSkeleton({
         </div>
       </div>
 
-      {/* Asymmetric 26% / 46% / 28% workbench columns matching MeetingPage */}
+      {/* Asymmetric 26% / 46% / 28% workbench columns matching MeetingPage (Figma Screen P1) */}
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-12">
         <div className="flex flex-col gap-3 rounded-[12px] border border-hairline bg-surface p-3.5 lg:col-span-3">
-          <Skeleton strong className="h-3.5 w-20" />
+          <div className="flex items-center justify-between">
+            <span className="text-[11.5px] font-medium text-ink-muted">实时转写</span>
+            <Skeleton className="h-3 w-12" />
+          </div>
           {[0, 1, 2].map((i) => (
             <div key={i} className="space-y-2 rounded-[10px] bg-canvas p-3">
               <Skeleton strong className="h-3 w-24" />
@@ -92,10 +95,8 @@ export function AppShellBootSkeleton({
 
         <div className="flex flex-col gap-3 rounded-[12px] border border-hairline bg-surface p-4 lg:col-span-6">
           <div className="flex items-center justify-between">
-            <Skeleton strong className="h-4 w-28" />
-            <span className="text-[11.5px] font-medium text-brand dark:text-brand-hover">
-              {message}
-            </span>
+            <span className="text-[11.5px] font-medium text-ink-muted">人话解释主栏</span>
+            <Skeleton className="h-3.5 w-20 rounded-full" />
           </div>
           {[0, 1].map((i) => (
             <div
@@ -116,7 +117,10 @@ export function AppShellBootSkeleton({
         </div>
 
         <div className="flex flex-col gap-3 rounded-[12px] border border-hairline bg-surface p-3.5 lg:col-span-3">
-          <Skeleton strong className="h-3.5 w-24" />
+          <div className="flex items-center justify-between">
+            <span className="text-[11.5px] font-medium text-ink-muted">上下文与追问</span>
+            <Skeleton className="h-3 w-10" />
+          </div>
           <div className="space-y-2 rounded-[10px] bg-canvas p-3">
             <Skeleton strong className="h-3 w-28" />
             <SkeletonText lines={2} />
@@ -124,6 +128,14 @@ export function AppShellBootSkeleton({
           <div className="mt-auto rounded-[10px] border border-hairline bg-canvas p-3">
             <Skeleton className="h-9 w-full rounded-[8px]" />
           </div>
+        </div>
+      </div>
+
+      {/* Screen P1 bottom live sync caption */}
+      <div className="flex shrink-0 items-center justify-between gap-2 px-1 text-[11.5px] text-brand dark:text-brand-hover">
+        <div className="flex items-center gap-2">
+          <span className="h-2 w-2 shrink-0 rounded-full bg-brand animate-pulse" aria-hidden="true" />
+          <span>{message}</span>
         </div>
       </div>
     </div>

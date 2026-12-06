@@ -28,6 +28,7 @@ import iconPaperclip from '../assets/figma/icon-paperclip.svg';
 import iconSearch from '../assets/figma/icon-search.svg';
 import { MarkdownChunkRenderer } from '../components/kb/MarkdownChunkRenderer';
 import { MockModeBadge } from '../components/MockModeBadge';
+import { useDeferredLoading } from '../hooks/useDeferredLoading';
 import {
   Badge,
   Button,
@@ -216,6 +217,10 @@ export function HistoryPage({
   const [segments, setSegments] = useState<MeetingSegment[]>([]);
   const [qas, setQas] = useState<MeetingQaItem[]>([]);
   const [summary, setSummary] = useState<MeetingSummaryDocument | null>(null);
+  const showDetailSkeleton = useDeferredLoading(loadingDetail, {
+    delayMs: 240,
+    immediate: !summary && utterances.length === 0 && segments.length === 0,
+  });
 
   // Summary actions (per-meeting-ID busy maps prevent lockout on switch)
   const [generatingIds, setGeneratingIds] = useState<Record<string, boolean>>({});
@@ -1173,7 +1178,7 @@ export function HistoryPage({
                     </div>
                   ) : null}
 
-                  {loadingDetail ? (
+                  {showDetailSkeleton ? (
                     <HistoryDetailPaperSkeleton label="正在加载会议详情…" />
                   ) : activeTab === 'summary' ? (
                     /* Tab 1: Reading-First Markdown Summary Dual-View */

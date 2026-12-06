@@ -29,6 +29,11 @@ export interface SidebarProps {
   onSelectTab: (tab: NavTab) => void;
   collapsed?: boolean;
   onToggleCollapse?: () => void;
+  /** Wave 15 (Screen O1): Highlight welcome pill on Meeting nav and show F1 help link */
+  welcomeMode?: boolean;
+  /** Wave 15 (Screen O1): Show subtle amber "待配" badge on Settings when models are unconfigured */
+  settingsPending?: boolean;
+  onOpenHelpCenter?: () => void;
 }
 
 interface NavItemConfig {
@@ -84,6 +89,9 @@ export function Sidebar({
   onSelectTab,
   collapsed,
   onToggleCollapse,
+  welcomeMode = false,
+  settingsPending = false,
+  onOpenHelpCenter,
 }: SidebarProps) {
   const storeCollapsed = useThemeStore((s) => s.sidebarCollapsed);
   const storeToggle = useThemeStore((s) => s.toggleSidebar);
@@ -143,7 +151,27 @@ export function Sidebar({
         )}
       >
         {renderNavIcon(item, active)}
-        {!isCollapsed ? <span className="truncate whitespace-nowrap">{item.label}</span> : null}
+        {!isCollapsed ? (
+          <span className="flex min-w-0 flex-1 items-center justify-between gap-1.5">
+            <span className="truncate whitespace-nowrap">{item.label}</span>
+            {item.id === 'meeting' && welcomeMode ? (
+              <span
+                data-testid="sidebar-badge-welcome"
+                className="shrink-0 rounded-full bg-surface/90 px-1.5 py-0.5 text-[10px] font-medium leading-none text-brand shadow-xs dark:bg-brand/20 dark:text-brand-hover"
+              >
+                欢迎
+              </span>
+            ) : null}
+            {item.id === 'settings' && settingsPending ? (
+              <span
+                data-testid="sidebar-badge-settings-pending"
+                className="shrink-0 rounded-full bg-status-warning/15 px-1.5 py-0.5 text-[10px] font-medium leading-none text-amber-700 dark:text-amber-300"
+              >
+                待配
+              </span>
+            ) : null}
+          </span>
+        ) : null}
       </button>
     );
 
@@ -199,9 +227,19 @@ export function Sidebar({
           </nav>
         </div>
 
-        {/* Bottom Utility Navigation (Matches Figma Screen A NavBottom) */}
+        {/* Bottom Utility Navigation (Matches Figma Screen A NavBottom + Screen O1 Help shortcut) */}
         <div className="flex w-full flex-col gap-[4px]">
           {UTILITY_NAV_ITEMS.map(renderNavItem)}
+          {!isCollapsed && welcomeMode && onOpenHelpCenter ? (
+            <button
+              type="button"
+              data-testid="sidebar-help-btn"
+              onClick={onOpenHelpCenter}
+              className="mt-1 flex w-full items-center justify-between rounded-[8px] px-[12px] py-[6px] text-[11.5px] leading-[16px] text-ink-muted transition-colors hover:bg-subtle/80 hover:text-ink-primary"
+            >
+              <span className="truncate">帮助中心 &amp; 导览 (F1)</span>
+            </button>
+          ) : null}
         </div>
 
         {/* Subtle Edge Collapse Toggle (revealed on hover/focus so resting state matches Figma 1:1) */}

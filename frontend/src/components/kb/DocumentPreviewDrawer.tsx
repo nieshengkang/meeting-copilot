@@ -3,6 +3,7 @@ import { AlertCircle, Minimize2 } from 'lucide-react';
 import iconCheckCircle from '../../assets/figma/icon-check-circle.svg';
 import iconClose from '../../assets/figma/icon-close.svg';
 import iconExpand from '../../assets/figma/icon-expand.svg';
+import { useDeferredLoading } from '../../hooks/useDeferredLoading';
 import type { KbDocumentPreviewResponse } from '../../types/contract';
 import {
   DocumentPreviewSkeleton,
@@ -72,6 +73,10 @@ export function DocumentPreviewDrawer({
 
   const doc = data?.document;
   const docId = doc?.id ?? null;
+  const showPreviewSkeleton = useDeferredLoading(loading, {
+    delayMs: 240,
+    immediate: !data,
+  });
   const formatMeta = doc ? getDocumentFormatMeta(doc.file_ext, doc.filename) : null;
   const isSpreadsheet = Boolean(formatMeta?.isSpreadsheet);
 
@@ -248,7 +253,7 @@ export function DocumentPreviewDrawer({
 
         {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto px-[20px] pb-[20px] pt-[6px]">
-          {loading ? (
+          {showPreviewSkeleton ? (
             <DocumentPreviewSkeleton label="正在加载文档原文与分块…" />
           ) : error ? (
             <div className="flex items-start gap-2.5 rounded-[10px] border border-status-danger/30 bg-danger-soft p-4 text-xs text-rose-700 dark:text-rose-300">

@@ -1478,6 +1478,11 @@ export function SettingsPage() {
                           <button
                             type="button"
                             data-testid="hub-volc-test-btn"
+                            aria-busy={
+                              hubVolcApplying ||
+                              Boolean(testingMap[connectivityKey('asr')]) ||
+                              undefined
+                            }
                             disabled={
                               !canCallApi ||
                               hubVolcApplying ||
@@ -1489,7 +1494,11 @@ export function SettingsPage() {
                             {hubVolcApplying || testingMap[connectivityKey('asr')] ? (
                               <Loader2 className="h-3.5 w-3.5 animate-spin text-brand" />
                             ) : null}
-                            <span>测试连通性</span>
+                            <span>
+                              {hubVolcApplying || testingMap[connectivityKey('asr')]
+                                ? '测试连通中…'
+                                : '测试连通性'}
+                            </span>
                           </button>
                         </div>
 
@@ -1863,6 +1872,7 @@ export function SettingsPage() {
                     <Button
                       variant="secondary"
                       size="xs"
+                      aria-busy={Boolean(testingMap[connectivityKey('asr')]) || undefined}
                       disabled={!canCallApi || Boolean(testingMap[connectivityKey('asr')])}
                       onClick={() => void handleTest('asr')}
                     >
@@ -1871,7 +1881,9 @@ export function SettingsPage() {
                       ) : (
                         <Sparkles className="h-3.5 w-3.5 text-brand dark:text-brand-hover" />
                       )}
-                      <span>测试 ASR 连接</span>
+                      <span>
+                        {testingMap[connectivityKey('asr')] ? '测试连通中…' : '测试 ASR 连接'}
+                      </span>
                     </Button>
                   </div>
 
@@ -2282,6 +2294,7 @@ export function SettingsPage() {
                               <Button
                                 variant="secondary"
                                 size="xs"
+                                aria-busy={isTesting || undefined}
                                 disabled={!canCallApi || isTesting}
                                 onClick={() => void handleTest('llm', profile.id)}
                               >
@@ -2290,7 +2303,7 @@ export function SettingsPage() {
                                 ) : (
                                   <Sparkles className="h-3.5 w-3.5 text-brand dark:text-brand-hover" />
                                 )}
-                                <span>测试连接</span>
+                                <span>{isTesting ? '测试连通中…' : '测试连接'}</span>
                               </Button>
 
                               <Button
@@ -2450,6 +2463,7 @@ export function SettingsPage() {
                     <Button
                       variant="secondary"
                       size="xs"
+                      aria-busy={Boolean(testingMap[connectivityKey('embedding')]) || undefined}
                       disabled={
                         !canCallApi ||
                         Boolean(testingMap[connectivityKey('embedding')])
@@ -2461,7 +2475,11 @@ export function SettingsPage() {
                       ) : (
                         <Sparkles className="h-3.5 w-3.5 text-brand dark:text-brand-hover" />
                       )}
-                      <span>测试 Embedding 连接</span>
+                      <span>
+                        {testingMap[connectivityKey('embedding')]
+                          ? '测试连通中…'
+                          : '测试 Embedding 连接'}
+                      </span>
                     </Button>
                   </div>
 

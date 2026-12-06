@@ -51,6 +51,7 @@ import {
   Button,
   EmptyState,
   ExplainSectionSkeleton,
+  Skeleton,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -534,7 +535,7 @@ export function ExplainCardStream({
                         data-testid={`streaming-badge-${segment.segment_id}`}
                       >
                         <Loader2 className="h-3 w-3 animate-spin" />
-                        <span>生成中…</span>
+                        <span>正在检索知识库并流式生成…</span>
                       </Badge>
                     ) : null}
                   </div>
@@ -594,8 +595,13 @@ export function ExplainCardStream({
                   data-testid={`segment-section-talk-${segment.segment_id}`}
                   className="flex flex-col gap-[6px]"
                 >
-                  <p className="text-[13.5px] font-bold leading-[20px] text-ink-primary">
-                    通俗讲了啥
+                  <p className="flex items-center gap-1.5 text-[13.5px] font-bold leading-[20px] text-ink-primary">
+                    <span>通俗讲了啥</span>
+                    {isStreaming ? (
+                      <span className="text-[11px] font-normal text-ink-muted">
+                        （正在流式输出）
+                      </span>
+                    ) : null}
                   </p>
                   <div className="text-[14px] font-normal leading-[23px] text-ink-primary">
                     {exp?.sections.talk ? (
@@ -667,7 +673,7 @@ export function ExplainCardStream({
                               />
                             ) : isStreaming ? (
                               <ExplainSectionSkeleton
-                                label="正在比对知识库历史需求…"
+                                label="和以往需求的关系 · 正在匹配本地知识库出处…"
                                 lines={2}
                               />
                             ) : (
@@ -772,9 +778,20 @@ export function ExplainCardStream({
                       highlightTerms={activeTerms}
                       className="text-[13.5px] leading-[22px] text-ink-secondary"
                     />
+                  ) : isStreaming ? (
+                    <div
+                      role="status"
+                      aria-busy="true"
+                      data-testid={`segment-questions-skeleton-${segment.segment_id}`}
+                      className="flex flex-wrap items-center gap-2"
+                    >
+                      <Skeleton className="h-7 w-28 rounded-full" />
+                      <Skeleton className="h-7 w-36 rounded-full" />
+                      <span className="sr-only">正在生成建议追问…</span>
+                    </div>
                   ) : (
                     <span className="text-[13px] italic text-ink-muted">
-                      {isStreaming ? '正在生成建议追问…' : '暂无建议追问'}
+                      暂无建议追问
                     </span>
                   )}
                 </div>

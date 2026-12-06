@@ -442,16 +442,29 @@ export function App() {
       <div className="flex h-full w-full flex-col overflow-hidden bg-surface text-ink-primary animate-mc-fade-in">
         {/* Figma Screen A MainSplit: LeftSidebar + RightWorkspace */}
         <div className="flex min-h-0 flex-1 overflow-hidden">
-          <Sidebar activeTab={activeTab} onSelectTab={handleSelectTab} />
+          <Sidebar
+            activeTab={activeTab}
+            onSelectTab={handleSelectTab}
+            welcomeMode={showOnboarding}
+            settingsPending={hasLoadedSettings && !modelsConfigured}
+            onOpenHelpCenter={() => setHelpCenterOpen(true)}
+          />
 
           <div className="flex min-w-0 flex-1 flex-col bg-surface">
-            {/* Unified 28px Frameless WindowControls across all pages (Figma Screen A / C / D / E / G + Screen I Cross-Page Recording Pill) */}
+            {/* Unified 28px Frameless WindowControls across all pages (Figma Screen A / C / D / E / G + Screen I Cross-Page Recording Pill + Screen O1 Welcome Caption) */}
             <div
               data-testid="meeting-window-controls"
               className="app-drag-region flex h-[28px] shrink-0 items-center justify-between gap-[16px] bg-surface pl-[18px] pr-[16px] pt-[6px]"
             >
               <div className="app-no-drag flex items-center gap-2">
-                {activeTab !== 'meeting' &&
+                {showOnboarding ? (
+                  <span
+                    data-testid="first-launch-titlebar-label"
+                    className="app-drag-region select-none text-[11.5px] font-medium leading-[16px] text-ink-muted"
+                  >
+                    首次启动引导 · Meeting Copilot v{appVersion ?? '1.7.1'}
+                  </span>
+                ) : activeTab !== 'meeting' &&
                 (meetingState === 'listening' || meetingState === 'paused') ? (
                   <button
                     type="button"

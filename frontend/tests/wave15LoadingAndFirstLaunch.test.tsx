@@ -12,6 +12,8 @@ import {
 } from '../electron/windowChrome';
 import { App } from '../src/App';
 import { FirstLaunchWelcome } from '../src/components/FirstLaunchWelcome';
+import { DocumentManagerTab } from '../src/components/kb/DocumentManagerTab';
+import { ExplainCardStream } from '../src/components/meeting/ExplainCardStream';
 import {
   AppShellBootSkeleton,
   DocumentListSkeleton,
@@ -24,6 +26,7 @@ import {
   UsageKpiSkeletonRow,
   UsageTableSkeleton,
 } from '../src/components/ui';
+import { useDeferredLoading } from '../src/hooks/useDeferredLoading';
 import { MeetingPage } from '../src/pages/MeetingPage';
 import { UsageOverviewPage } from '../src/pages/UsageOverviewPage';
 import { LocalCoreApiClient } from '../src/services/apiClient';
@@ -283,6 +286,12 @@ describe('Wave 15 — Desktop Splash (Screen N), First-Launch (Screen O) & Globa
 
     it('renders Screen P2 ASR handshake strip during connecting and Screen P5 KPI skeleton during UsageOverviewPage load', () => {
       useConnectionStore.setState({ wsState: 'connected' });
+      useSettingsStore.setState({
+        settings: {
+          ...structuredClone(DEFAULT_APP_SETTINGS),
+          asr: { ...DEFAULT_APP_SETTINGS.asr, provider: 'volcengine', engine: 'seedasr_twopass' },
+        },
+      });
       useMeetingStore.setState({
         meetingState: 'listening',
         asrStatus: { loopback: 'connecting', mic: 'idle' },
@@ -291,7 +300,8 @@ describe('Wave 15 — Desktop Splash (Screen N), First-Launch (Screen O) & Globa
       const { unmount } = render(<MeetingPage isActive />);
       const handshake = screen.getByTestId('meeting-asr-handshake-bar');
       expect(handshake).toHaveAttribute('aria-busy', 'true');
-      expect(handshake).toHaveTextContent('正在校验 WASAPI 双路设备并与当前实时 ASR 服务建立加密握手');
+      expect(handshake).toHaveTextContent('正在校验 WASAPI 双路设备并与火山豆包 Seed-ASR 建立加密握手');
+      expect(handshake).toHaveTextContent('启动中…（禁用防连点）');
       unmount();
 
       const pendingFetch = vi.fn(() => new Promise<Response>(() => undefined));
@@ -306,6 +316,135 @@ describe('Wave 15 — Desktop Splash (Screen N), First-Launch (Screen O) & Globa
       expect(screen.getByTestId('usage-kpi-loading')).toBeInTheDocument();
       expect(screen.getByTestId('usage-daily-loading')).toBeInTheDocument();
       expect(screen.getByTestId('usage-provider-loading')).toBeInTheDocument();
+    });
+
+    it('implements Screen P Tier 1 240ms anti-flicker deferral, P2 streaming card thinking & P3 spreadsheet stage bar', () => {
+      vi.useFakeTimers();
+
+      function DeferredProbe({ loading, immediate = false }: { loading: boolean; immediate?: boolean }) {
+        const shown = useDeferredLoading(loading, { delayMs: 240, immediate });
+        return <div data-testid="deferred-probe">{shown ? 'SKELETON' : 'IDLE'}</div>;
+      }
+
+      const { rerender, unmount } = render(<DeferredProbe loading />);
+      expect(screen.getByTestId('deferred-probe')).toHaveTextContent('IDLE');
+
+      // Fast < 240ms local query resolves silently with zero skeleton flash
+      act(() => {
+        vi.advanceTimersByTime(180);
+      });
+      expect(screen.getByTestId('deferred-probe')).toHaveTextContent('IDLE');
+      rerender(<DeferredProbe loading={false} />);
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+      expect(screen.getByTestId('deferred-probe')).toHaveTextContent('IDLE');
+
+      // Slow >= 240ms query reveals skeleton cleanly
+      rerender(<DeferredProbe loading />);
+      act(() => {
+        vi.advanceTimersByTime(250);
+      });
+      expect(screen.getByTestId('deferred-probe')).toHaveTextContent('SKELETON');
+      unmount();
+      vi.useRealTimers();
+
+      // Screen P2 streaming AI card thinking + suggestion pill skeletons
+      const { unmount: unmountExplain } = render(
+        <ExplainCardStream
+          segments={[
+            {
+              segment_id: 'seg-p2',
+              meeting_id: 'm-p2',
+              seq_num: 4,
+              speaker_id: 'spk-remote-a',
+              speaker_name: '远端 A',
+              speaker_color: '#3370FF',
+              start_ms: 0,
+              end_ms: 4200,
+              raw_text: '先按金额分档再走财务会签',
+              utterance_ids: [],
+              is_merged: false,
+              status: 'streaming',
+              explanation: {
+                segment_id: 'seg-p2',
+                verbosity: 'standard',
+                sections: {
+                  talk: '产品希望按金额分档触发会签',
+                  logic: '',
+                  relation: '',
+                  questions: '',
+                },
+                content_md: '产品希望按金额分档触发会签',
+                citations: [],
+                model: 'qwen-plus',
+                provider: 'dashscope',
+                used_fallback: false,
+                is_mock: false,
+                latency_ms: 320,
+                feedback: 0,
+              },
+            },
+          ]}
+          utterances={[]}
+          verbosity="standard"
+          explainingNow={false}
+          regeneratingSegmentIds={{}}
+          feedbackSubmittingIds={{}}
+          canTriggerExplain
+          onChangeVerbosity={vi.fn()}
+          onClickCitation={vi.fn()}
+          onRegenerate={vi.fn()}
+          onFeedback={vi.fn()}
+          onAskSegment={vi.fn()}
+          onExplainNow={vi.fn()}
+        />,
+      );
+      expect(screen.getByTestId('streaming-badge-seg-p2')).toHaveTextContent(
+        '正在检索知识库并流式生成',
+      );
+      expect(screen.getByText('（正在流式输出）')).toBeInTheDocument();
+      expect(
+        screen.getByText('和以往需求的关系 · 正在匹配本地知识库出处…'),
+      ).toBeInTheDocument();
+      expect(screen.getByTestId('segment-questions-skeleton-seg-p2')).toHaveAttribute(
+        'aria-busy',
+        'true',
+      );
+      unmountExplain();
+
+      // Screen P3 large-table upload/parse stage bar
+      render(
+        <DocumentManagerTab
+          kbId="kb-1"
+          kbName="资产权限知识库"
+          documents={[]}
+          loadingDocs={false}
+          docActionMap={{}}
+          uploadQueue={[
+            {
+              id: 'u-1',
+              kbId: 'kb-1',
+              file: new File(['sheet'], '资产权限矩阵-v3.xlsx'),
+              filename: '资产权限矩阵-v3.xlsx',
+              fileSize: 1024 * 640,
+              status: 'uploading',
+              progress: 62,
+            },
+          ]}
+          onRequestUpload={vi.fn()}
+          onClearFinishedUploads={vi.fn()}
+          onToggleEnabled={vi.fn(async () => undefined)}
+          onPreview={vi.fn(async () => undefined)}
+          onReparse={vi.fn(async () => undefined)}
+          onDelete={vi.fn(async () => undefined)}
+        />,
+      );
+      const stageCard = screen.getByTestId('kb-upload-active-stage');
+      expect(stageCard).toHaveAttribute('aria-busy', 'true');
+      expect(stageCard).toHaveTextContent('资产权限矩阵-v3.xlsx');
+      expect(stageCard).toHaveTextContent('62%');
+      expect(stageCard).toHaveTextContent('正在整行切块并复写表头');
     });
   });
 
@@ -368,7 +507,13 @@ describe('Wave 15 — Desktop Splash (Screen N), First-Launch (Screen O) & Globa
       render(<App />);
 
       // First-launch welcome appears immediately with no product tour behind it
+      // and matches Figma Screen O1 sidebar badges & top titlebar caption
       expect(screen.getByTestId('first-launch-welcome')).toBeInTheDocument();
+      expect(screen.getByTestId('sidebar-badge-welcome')).toHaveTextContent('欢迎');
+      expect(screen.getByTestId('sidebar-badge-settings-pending')).toHaveTextContent('待配');
+      expect(screen.getByTestId('first-launch-titlebar-label')).toHaveTextContent(
+        '首次启动引导 · Meeting Copilot v1.7.1',
+      );
       expect(screen.queryByTestId('product-tour-modal')).not.toBeInTheDocument();
 
       // Dismiss welcome -> enters meeting workspace WITHOUT chaining into ProductTourModal
@@ -391,6 +536,7 @@ describe('Wave 15 — Desktop Splash (Screen N), First-Launch (Screen O) & Globa
       expect(checklist).toBeInTheDocument();
       expect(checklist).toHaveTextContent('已完成 0 / 3');
       expect(checklist).toHaveTextContent('未导入亦可正常开会');
+      expect(screen.getByTestId('readiness-try-demo-btn')).toHaveTextContent('试听模拟会议（DEV）');
 
       // User can dismiss readiness checklist cleanly
       fireEvent.click(screen.getByTestId('meeting-readiness-dismiss-btn'));
