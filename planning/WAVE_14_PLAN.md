@@ -1,6 +1,6 @@
 # Wave 14 研发计划（用量洞察：服务商费用拆分 + 按日趋势）
 
-- **状态**：`IN_PROGRESS`（2026-12-06 人工 CTO 批准 Figma `Screen L / M`、17 号增量裁决、`OD-018 ~ OD-023`、`CCR-006`、Contract 05 同步并授权在 `feat/wave-14-usage-insights` 启动开发）
+- **状态**：`REVIEW`（2026-12-06 `M14-BE-001 / BE-002 / FE-001 / QA-001` 全部实现并通过全量本地门禁与 PyInstaller 11/11 冻结真冒烟，验收报告已归档至 [ACCEPTANCE_REPORT.md](progress/2026-12-06/wave-14-usage-insights/ACCEPTANCE_REPORT.md)；停在 `feat/wave-14-usage-insights` 等待人工 CTO 独立审批合并 `develop`）
 - **基线版本**：`v1.7.0`（`develop` / `main` = `8b6072b`，`DONE 48`，`OD-001 ~ OD-023` 全部关闭）
 - **视觉母本（Figma）**：
   - [Screen L · Wave 14 用量洞察主视图（Light · 1440×900）](https://www.figma.com/design/84iYANWc1KyiFAMAo1ToSP?node-id=57-88)
