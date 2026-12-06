@@ -110,6 +110,30 @@ class TotalUsageSummary:
     has_mock_usage: bool
 
 
+@dataclass(frozen=True)
+class ProviderUsageRow:
+    kind: str
+    provider: str
+    model: str
+    is_mock: bool
+    record_count: int
+    audio_ms: int
+    input_tokens: int
+    output_tokens: int
+    estimated_cost_cny: float
+
+
+@dataclass(frozen=True)
+class DailyUsageRow:
+    date: str
+    asr_audio_ms: int
+    llm_input_tokens: int
+    llm_output_tokens: int
+    embedding_tokens: int
+    estimated_cost_cny: float
+    has_mock_usage: bool
+
+
 def _escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
@@ -602,8 +626,9 @@ class V1EnhRepository:
         input_tokens: int = 0,
         output_tokens: int = 0,
         estimated_cost_cny: float = 0.0,
+        created_at: str | None = None,
     ) -> UsageRecord:
-        now = utc_now_iso()
+        now = created_at or utc_now_iso()
         with self._db.connection() as conn:
             conn.execute(
                 """
@@ -688,3 +713,103 @@ class V1EnhRepository:
                 estimated_cost_cny=round(float(row["cost_cny"]), 6),
                 has_mock_usage=bool(row["has_mock"]),
             )
+
+    def get_usage_by_provider(
+        self,
+        *,
+        start_iso: str | None = None,
+        end_iso: str | None = None,
+        include_mock: bool = False,
+    ) -> list[ProviderUsageRow]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if not include_mock:
+            clauses.append("is_mock = 0")
+        if start_iso is not None:
+            clauses.append("created_at >= ?")
+            params.append(start_iso)
+        if end_iso is not None:
+            clauses.append("created_at < ?")
+            params.append(end_iso)
+
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        sql = f"""
+            SELECT
+                kind,
+                provider,
+                model,
+                is_mock,
+                COUNT(*) AS record_count,
+                COALESCE(SUM(CASE WHEN kind = 'asr' THEN audio_ms ELSE 0 END), 0) AS audio_ms,
+                COALESCE(SUM(input_tokens), 0) AS input_tokens,
+                COALESCE(SUM(output_tokens), 0) AS output_tokens,
+                COALESCE(SUM(CASE WHEN is_mock = 0 THEN estimated_cost_cny ELSE 0.0 END), 0.0) AS cost_cny
+            FROM usage_records
+            {where_sql}
+            GROUP BY kind, provider, model, is_mock
+            ORDER BY is_mock ASC, cost_cny DESC, record_count DESC, kind ASC, provider ASC, model ASC
+        """
+        with self._db.connection() as conn:
+            rows = conn.execute(sql, tuple(params)).fetchall()
+            return [
+                ProviderUsageRow(
+                    kind=str(row["kind"]),
+                    provider=str(row["provider"]),
+                    model=str(row["model"]),
+                    is_mock=bool(row["is_mock"]),
+                    record_count=int(row["record_count"]),
+                    audio_ms=int(row["audio_ms"]),
+                    input_tokens=int(row["input_tokens"]),
+                    output_tokens=int(row["output_tokens"]),
+                    estimated_cost_cny=0.0 if bool(row["is_mock"]) else round(float(row["cost_cny"]), 6),
+                )
+                for row in rows
+            ]
+
+    def get_daily_usage_rows(
+        self,
+        *,
+        start_iso: str,
+        end_iso: str,
+        tz_offset_minutes: int = 0,
+        include_mock: bool = False,
+    ) -> dict[str, DailyUsageRow]:
+        clauses = ["created_at >= ?", "created_at < ?"]
+        params: list[Any] = [start_iso, end_iso]
+        if not include_mock:
+            clauses.append("is_mock = 0")
+
+        offset_mod = f"{int(tz_offset_minutes):+d} minutes"
+        where_sql = " AND ".join(clauses)
+        sql = f"""
+            SELECT
+                date(created_at, ?) AS local_date,
+                COALESCE(SUM(CASE WHEN kind = 'asr' THEN audio_ms ELSE 0 END), 0) AS asr_ms,
+                COALESCE(SUM(CASE WHEN kind = 'llm' THEN input_tokens ELSE 0 END), 0) AS llm_in,
+                COALESCE(SUM(CASE WHEN kind = 'llm' THEN output_tokens ELSE 0 END), 0) AS llm_out,
+                COALESCE(SUM(CASE WHEN kind = 'embedding' THEN input_tokens + output_tokens ELSE 0 END), 0) AS emb_tok,
+                COALESCE(SUM(CASE WHEN is_mock = 0 THEN estimated_cost_cny ELSE 0.0 END), 0.0) AS cost_cny,
+                COALESCE(MAX(CASE WHEN is_mock = 1 THEN 1 ELSE 0 END), 0) AS has_mock
+            FROM usage_records
+            WHERE {where_sql}
+            GROUP BY local_date
+            ORDER BY local_date ASC
+        """
+        with self._db.connection() as conn:
+            rows = conn.execute(sql, (offset_mod, *params)).fetchall()
+            out: dict[str, DailyUsageRow] = {}
+            for row in rows:
+                local_date = row["local_date"]
+                if local_date is None:
+                    continue
+                date_str = str(local_date)
+                out[date_str] = DailyUsageRow(
+                    date=date_str,
+                    asr_audio_ms=int(row["asr_ms"]),
+                    llm_input_tokens=int(row["llm_in"]),
+                    llm_output_tokens=int(row["llm_out"]),
+                    embedding_tokens=int(row["emb_tok"]),
+                    estimated_cost_cny=round(float(row["cost_cny"]), 6),
+                    has_mock_usage=bool(row["has_mock"]),
+                )
+            return out

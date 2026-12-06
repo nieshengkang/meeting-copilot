@@ -376,6 +376,27 @@ def main() -> int:
                 assert r_qwen_cfg.json()["asr"]["engine"] == "qwen3-asr-flash-realtime", r_qwen_cfg.json()
                 print("[PASS] PUT /api/v1/settings -> Volcengine Seed-ASR & DashScope Qwen3-Realtime verified")
 
+                # 8. Wave 14 usage insights endpoints (/usage/by-provider & /usage/daily)
+                r_bp = client.get(
+                    "/api/v1/usage/by-provider",
+                    params={"range": "30d", "tz_offset_minutes": 480, "include_mock": "true"},
+                    headers=headers,
+                )
+                assert r_bp.status_code == 200, r_bp.text
+                bp_payload = r_bp.json()
+                assert bp_payload.get("pricing_updated_at") == "2026-12-06", bp_payload
+                assert isinstance(bp_payload.get("items"), list), bp_payload
+
+                r_daily = client.get(
+                    "/api/v1/usage/daily",
+                    params={"range": "7d", "tz_offset_minutes": 480, "include_mock": "true"},
+                    headers=headers,
+                )
+                assert r_daily.status_code == 200, r_daily.text
+                daily_payload = r_daily.json()
+                assert len(daily_payload.get("days", [])) == 7, daily_payload
+                print("[PASS] GET /api/v1/usage/by-provider & /api/v1/usage/daily verified")
+
             print("[OK] Frozen PyInstaller backend passed all smoke checks!")
             return 0
         finally:

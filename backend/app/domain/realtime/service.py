@@ -131,6 +131,7 @@ class RealtimeService:
             match_threshold=0.54,
         )
         self._channel_timeline_ms: dict[AudioChannel, int] = {"loopback": 0, "mic": 0}
+        self._used_asr_channels: set[AudioChannel] = set()
         self._active_hotwords: list[str] = []
         self._level_broadcast_interval_s = max(0.05, float(level_broadcast_interval_s))
 
@@ -814,6 +815,7 @@ class RealtimeService:
                 status_code=502,
                 message=f"语音识别通道（{channel}）握手失败：{exc}",
             ) from exc
+        self._used_asr_channels.add(channel)
         return session
 
     def _start_capture_worker_if_live(
@@ -1027,6 +1029,7 @@ class RealtimeService:
             "loopback": "idle",
             "mic": "idle" if resolved_mic else "disabled",
         }
+        self._used_asr_channels = set()
         title = (meeting_title or "").strip() or "未命名会议"
         force_mock_asr = is_mock
         try:
@@ -1171,6 +1174,8 @@ class RealtimeService:
             else self._compute_elapsed_ms()
         )
         meeting_id = self._meeting_id
+        used_asr_channels = sorted(self._used_asr_channels)
+        channel_timelines = dict(self._channel_timeline_ms)
 
         await self._stop_all_channels()
 
@@ -1194,19 +1199,30 @@ class RealtimeService:
                     settings = self._settings_repo.get_settings()
                     asr_cfg = settings.get("asr", {}) if isinstance(settings, dict) else {}
                     asr_provider_name = (
-                        "mock" if self._is_mock else str(asr_cfg.get("provider", "tencent"))
+                        "mock"
+                        if self._is_mock
+                        else str(asr_cfg.get("provider", "tencent")).strip().lower()
                     )
                     asr_model_name = (
-                        "mock-asr" if self._is_mock else str(asr_cfg.get("engine", "16k_zh"))
+                        "mock-asr"
+                        if self._is_mock
+                        else str(asr_cfg.get("engine", "16k_zh")).strip()
                     )
-                    self._usage_recorder(
-                        meeting_id=meeting_id,
-                        kind="asr",
-                        provider=asr_provider_name,
-                        model=asr_model_name,
-                        is_mock=self._is_mock,
-                        audio_ms=int(elapsed_ms),
+                    # OD-020: record one ASR usage entry per active independent ASR channel
+                    channels_to_bill: list[AudioChannel | None] = (
+                        list(used_asr_channels) if used_asr_channels else [None]
                     )
+                    for ch in channels_to_bill:
+                        ch_ms = int(channel_timelines.get(ch, 0)) if ch is not None else 0
+                        audio_ms_for_ch = ch_ms if ch_ms > 0 else int(elapsed_ms)
+                        self._usage_recorder(
+                            meeting_id=meeting_id,
+                            kind="asr",
+                            provider=asr_provider_name,
+                            model=asr_model_name,
+                            is_mock=self._is_mock,
+                            audio_ms=audio_ms_for_ch,
+                        )
                 except Exception as exc:
                     logger.warning("Failed to record ASR usage for meeting=%s: %s", meeting_id, exc)
 
@@ -1222,6 +1238,7 @@ class RealtimeService:
         self._echo_dedup.reset()
         self._diarizer.clear_audio()
         self._channel_timeline_ms = {"loopback": 0, "mic": 0}
+        self._used_asr_channels = set()
         self._replay_resume_event.set()
 
     # ------------------------------------------------------------------
@@ -1304,6 +1321,7 @@ class RealtimeService:
             self._apply_diarization_settings(settings)
             self._diarizer.reset_meeting()
             self._channel_timeline_ms = {"loopback": 0, "mic": 0}
+            self._used_asr_channels = set()
             self._accumulated_active_ms = 0
             self._started_monotonic = time.monotonic()
             self._last_level_broadcast_monotonic = 0.0

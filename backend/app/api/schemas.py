@@ -767,3 +767,67 @@ class TotalUsageSummaryResponse(BaseModel):
 class UsageSummaryResponse(BaseModel):
     meeting: MeetingUsageSummaryResponse | None = None
     total: TotalUsageSummaryResponse
+
+
+class UsageWindowResponse(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    range: str
+    from_: str | None = Field(default=None, alias="from", serialization_alias="from")
+    to: str
+    tz_offset_minutes: int = Field(ge=-720, le=840)
+
+
+class UnitPriceRefResponse(BaseModel):
+    basis: Literal["provider_table", "generic", "mock"]
+    label: str
+    unit: Literal["hour", "1k_tokens", "mock"]
+    cny_per_unit: float | None = Field(default=None, ge=0.0)
+    input_cny_per_1k: float | None = Field(default=None, ge=0.0)
+    output_cny_per_1k: float | None = Field(default=None, ge=0.0)
+    updated_at: str
+
+
+class ProviderUsageItemResponse(BaseModel):
+    kind: Literal["asr", "llm", "embedding"]
+    provider: str
+    model: str
+    is_mock: bool
+    record_count: int = Field(ge=0)
+    audio_s: float = Field(ge=0.0)
+    input_tokens: int = Field(ge=0)
+    output_tokens: int = Field(ge=0)
+    estimated_cost_cny: float = Field(ge=0.0)
+    unit_price_ref: UnitPriceRefResponse
+
+
+class ProviderUsageTotalResponse(BaseModel):
+    record_count: int = Field(ge=0)
+    asr_duration_s: float = Field(ge=0.0)
+    llm_input_tokens: int = Field(ge=0)
+    llm_output_tokens: int = Field(ge=0)
+    embedding_tokens: int = Field(ge=0)
+    estimated_cost_cny: float = Field(ge=0.0)
+    has_mock_usage: bool
+
+
+class UsageByProviderResponse(BaseModel):
+    window: UsageWindowResponse
+    pricing_updated_at: str
+    items: list[ProviderUsageItemResponse]
+    total: ProviderUsageTotalResponse
+
+
+class DailyUsageItemResponse(BaseModel):
+    date: str
+    asr_audio_s: float = Field(ge=0.0)
+    llm_input_tokens: int = Field(ge=0)
+    llm_output_tokens: int = Field(ge=0)
+    embedding_tokens: int = Field(ge=0)
+    estimated_cost_cny: float = Field(ge=0.0)
+    has_mock_usage: bool
+
+
+class UsageDailyResponse(BaseModel):
+    window: UsageWindowResponse
+    days: list[DailyUsageItemResponse]
