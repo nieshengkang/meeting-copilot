@@ -4,13 +4,13 @@
 
 - **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.7.1 生产稳定版）`
 - **MODE**: `FULL`
-- **STATE_VERSION**: `47.4`
+- **STATE_VERSION**: `47.5`
 - **UPDATED_AT**: `2026-12-06`
-- **CURRENT_PHASE**: `W2_WAVE_15_PR_REVIEW（Wave 15 编码与 8 项自动化门禁全绿 · 停在 feat/wave-15-loading-and-first-launch-ui 待人工 CTO 桌面验收与批准合并 develop）`
-- **CURRENT_STATUS**: `WAVE_15_READY_FOR_MERGE_REVIEW（v1.7.1 稳定运行于 main/develop；专题分支 feat/wave-15-loading-and-first-launch-ui 已完成 M15-FE-001~QA-001 及 Figma Screen O/P 1:1 补齐：5/5 架构 0 违规 · 10/10 tools · 44 files / 204 FE · Vite/Electron build · 274 BE · 27 E2E 0 skip · PyInstaller 11/11 真冒烟全绿；未合并 develop，未发布 main）`
-- **VERIFIED_BASELINE**: `main = develop = v1.7.1（Wave 14 PR #89 + Figma UI 1:1 对齐 PR #90）；Meeting-Copilot-Setup-1.7.1-x64.exe（258.41 MB，SHA256 4D4E4A3C...52565）`
-- **NEXT_PHASE**: `等待人工 CTO 实机抽查桌面启动窗/首次引导/骨架屏效果，并独立决定是否批准合入 develop（或先推 PR）`
-- **CURRENT_AUTHORIZATION**: `2026-12-06 人工 CTO 批准 Figma Screen N/O/P 视觉稿并授权启动 Wave 15 开发（M15-FE-001 ~ QA-001）；尚未授权合并 develop 或发布 main`
+- **CURRENT_PHASE**: `W2_WAVE_15_MERGED_TO_DEVELOP（Wave 15 PR #93 已获人工 CTO 批准并合入 develop；尚未发布 main）`
+- **CURRENT_STATUS**: `WAVE_15_MERGED_ON_DEVELOP（v1.7.1 稳定运行于 main；Wave 15 PR #93 已完成 Screen N/O/P 1:1 视觉对齐与全量门禁校验并合入 develop：5/5 架构 0 违规 · 44 files / 204 FE · Vite/Electron build · 1440×900 视觉对照全绿；未发布 main）`
+- **VERIFIED_BASELINE**: `main = v1.7.1；develop = v1.7.1 + Wave 15 PR #93`
+- **NEXT_PHASE**: `待人工 CTO 决定是否进入 v1.8.0 发布流或开启下一波需求`
+- **CURRENT_AUTHORIZATION**: `2026-12-06 人工 CTO 批准推送并合入 develop（PR #93）；尚未授权发布 main`
 
 ---
 
@@ -28,8 +28,8 @@
 - **Wave 12 大模型实时 ASR 引擎升级与动态热词闭环（PR `#82` / `7fa2cea` + 火山新版 `X-Api-Key` 热修 PR `#83` / `2a9fa71`，已随 `v1.6.0` 发布 `main`）**：基于 [CCR-005](planning/ccr/CCR-005-volcengine-seed-asr-and-dynamic-hotwords.md) 与 [16 号增量裁决](docs/01-prd/16-Wave12-大模型实时ASR替换与动态热词增量裁决-v1.0.md)，交付 `M12-BE-001` / `M12-BE-002` / `M12-FE-001` / `M12-QA-001`（火山引擎豆包 `Seed-ASR` WebSocket v3 二遍精修、新版 `X-Api-Key` 单密钥与旧版双字段双兼容、真实 401/403 报错透传与字级时间戳、三级动态热词自动聚合且严禁外发知识库正文、百炼 `qwen3-asr-flash-realtime` 与词表缓存透传、腾讯内联热词与代理、前端推荐卡片与状态条、提交前 WS fail-closed 加固、跨进程 E2E 与 PyInstaller 冻结 10/10 真冒烟）；证据归档于 [Wave 12 验收报告](planning/progress/2026-12-03/wave-12-volcengine-asr-hotwords/ACCEPTANCE_REPORT.md)。
 - **Wave 13 前端视觉焕新（PR `#86` / `f131694`，已随 `v1.7.0` 发布 `main`）**：1:1 对齐 Figma A~K 全部 11 块概念稿与 `OD-015~017`（纯前端零后端/零 CCR、不恢复 360° 圆盘、33 个本地 SVG 资源、用量页严守 Anti-Fake 无虚构图表、DEV-only `figmaDemoSeed.ts` 生产态 fail-closed 关闭），完成 `M13-FE-001 ~ 003` 与 `M13-QA-001`；全量门禁与 `develop` 6/6 CI 通过（`5/5` 架构 `0` 违规、`10/10` tools、`typecheck`、`42 files / 187 FE`、`build`、`295 BE+E2E 0 skip`、PyInstaller 冻结 `10/10` 真冒烟），证据归档于 [Wave 13 验收报告](planning/progress/2026-12-05/wave-13-ui-visual-refresh/ACCEPTANCE_REPORT.md)。
 - **Wave 14 用量洞察与 Figma 全套 UI 1:1 还原（PR `#89` + PR `#90`，已随 `v1.7.1` 发布 `main`）**：基于 [17 号增量裁决](docs/01-prd/17-Wave14-用量洞察服务商费用拆分与按日趋势增量裁决-v1.0.md) 与 [CCR-006](planning/ccr/CCR-006-usage-provider-breakdown-and-daily-trend.md)（Figma [Screen L](https://www.figma.com/design/84iYANWc1KyiFAMAo1ToSP?node-id=57-88) / [Screen M](https://www.figma.com/design/84iYANWc1KyiFAMAo1ToSP?node-id=59-117)），交付 `M14-BE-001` / `M14-BE-002` / `M14-FE-001` / `M14-QA-001`（纯本地按日趋势与服务商费用拆分、内置参考单价表、双路 ASR 独立记账、生产态隔离 Mock），并经 PR `#90` 完成知识库三栏常驻预览、系统设置豆包主力卡/网络/音频声纹/快捷键、历史纪要与全局弹窗 1:1 还原；证据归档于 [Wave 14 验收报告](planning/progress/2026-12-06/wave-14-usage-insights/ACCEPTANCE_REPORT.md) 与 [v1.7.1 发布说明](planning/progress/2026-12-06/v1.7.1-release/RELEASE_NOTES_v1.7.1.md)。
-- **Wave 15 启动加载体验 × 首次加载页面 × 全局 Loading 体系（`REVIEW` · 分支 `feat/wave-15-loading-and-first-launch-ui`）**：基于 [18 号增量裁决](docs/01-prd/18-Wave15-启动加载与首次进入体验升级增量裁决-v1.0.md) 与 Figma [Screen N](https://www.figma.com/design/84iYANWc1KyiFAMAo1ToSP?node-id=75-132) / [O](https://www.figma.com/design/84iYANWc1KyiFAMAo1ToSP?node-id=77-139) / [P](https://www.figma.com/design/84iYANWc1KyiFAMAo1ToSP?node-id=79-153)，已完成 `M15-FE-001`（`520×340` 浅/暗启动窗、用户主题持久化防闪屏、真实 4 阶段、>4s 慢启安抚与失败可恢复闭环）、`M15-FE-002`（Tier 1 240ms 防闪延迟骨架、12 个 `aria-busy` 骨架原语、Frame-0 连核防闪、P2 豆包 ASR 握手条与流式胶囊骨架、P3 大表切块进度卡、P5 KPI 骨架与设置忙态）、`M15-FE-003`（Screen O1 侧栏「欢迎/待配」角标与顶栏引导文案、沉浸式首次欢迎页、不连弹 6 页导览、`F1`/`Ctrl+K` 手动重看入口与 O3 空态准备清单含 DEV 试听）与 `M15-QA-001`（新增 13 项测试，8 项门禁全绿，零后端/零 Schema 变更）；证据归档于 [Wave 15 验收报告](planning/progress/2026-12-06/wave-15-loading-first-launch/ACCEPTANCE_REPORT.md)，待人工 CTO 验收后批准合并 `develop`。
-- 总目录计数：**`DONE 53 / REVIEW 4 / READY 0 / IN_PROGRESS 0 / BLOCKED 0 / BACKLOG 0`**。
+- **Wave 15 启动加载体验 × 首次加载页面 × 全局 Loading 体系（PR `#93`，已合入 `develop`）**：基于 [18 号增量裁决](docs/01-prd/18-Wave15-启动加载与首次进入体验升级增量裁决-v1.0.md) 与 Figma [Screen N](https://www.figma.com/design/84iYANWc1KyiFAMAo1ToSP?node-id=75-132) / [O](https://www.figma.com/design/84iYANWc1KyiFAMAo1ToSP?node-id=77-139) / [P](https://www.figma.com/design/84iYANWc1KyiFAMAo1ToSP?node-id=79-153)，已完成 `M15-FE-001`（`520×340` 浅/暗启动窗、用户主题持久化防闪屏、真实 4 阶段、>4s 慢启安抚与失败可恢复闭环）、`M15-FE-002`（Tier 1 240ms 防闪延迟骨架、12 个 `aria-busy` 骨架原语、26/46/28 Frame-0 连核防闪、P2 豆包 ASR 呼吸点握手条与内联光标流式解释卡、P3 大表切块进度卡与独立列表卡片骨架、P4 历史纪要后台 Map-Reduce 纸张骨架、P5 KPI/Anti-Fake 柱状骨架与设置忙态）、`M15-FE-003`（Screen O1 侧栏/顶栏/底栏欢迎态 1:1 还原、沉浸式首次欢迎页、不连弹 6 页导览、`F1`/`Ctrl+K` 手动重看入口与 O3 层次化准备清单）与 `M15-QA-001`（新增 13 项测试，全量门禁与 1440×900 视觉复核全绿，零后端/零 Schema 变更）；证据归档于 [Wave 15 验收报告](planning/progress/2026-12-06/wave-15-loading-first-launch/ACCEPTANCE_REPORT.md)。
+- 总目录计数：**`DONE 57 / REVIEW 0 / READY 0 / IN_PROGRESS 0 / BLOCKED 0 / BACKLOG 0`**。
 
 ## 2. 已验证里程碑与证据索引
 
