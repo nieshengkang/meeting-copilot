@@ -11,6 +11,7 @@ import {
   safeStorage,
   screen,
   session,
+  shell,
   Tray,
 } from 'electron';
 import * as crypto from 'node:crypto';
@@ -32,6 +33,7 @@ import {
 } from './settingsTransfer';
 import {
   IPC_CHANNELS,
+  SPLASH_ACTION_CHANNEL,
   SPLASH_STATE_CHANNEL,
   type AppStatusSnapshot,
   type DesktopNotificationPayload,
@@ -52,6 +54,7 @@ import {
   type SettingsImportApplyRequest,
   type SettingsImportApplyResult,
   type SettingsImportPickResult,
+  type SplashActionName,
   type SplashStatePayload,
 } from './types';
 import {
@@ -66,8 +69,11 @@ import {
   type WindowBoundsRect,
 } from './windowPrefs';
 import {
+  buildSplashStages,
   getTitleBarThemeConfig,
   normalizeWindowTheme,
+  resolveInitialWindowTheme,
+  SPLASH_SLOW_BOOT_THRESHOLD_MS,
   SplashHandoffCoordinator,
   SplashStateBuffer,
 } from './windowChrome';
@@ -78,6 +84,8 @@ let startupCoordinator: SplashHandoffCoordinator | null = null;
 let splashStateBuffer: SplashStateBuffer | null = null;
 let splashRevealTimer: ReturnType<typeof setTimeout> | null = null;
 let splashDestroyTimer: ReturnType<typeof setTimeout> | null = null;
+let splashSlowTimer: ReturnType<typeof setInterval> | null = null;
+let backendStartInFlight = false;
 let isHandingOffSplash = false;
 let splashLoadFailed = false;
 let floatingWindow: BrowserWindow | null = null;
@@ -873,10 +881,54 @@ function registerIpcHandlers(): void {
     persistDesktopPrefs();
     return registerConfiguredGlobalShortcuts();
   });
+
+  ipcMain.on(SPLASH_ACTION_CHANNEL, (event, action: SplashActionName) => {
+    if (!splashWindow || splashWindow.isDestroyed() || event.sender !== splashWindow.webContents) {
+      return;
+    }
+    if (action === 'retry') {
+      if (backendStartInFlight) {
+        return;
+      }
+      if (splashStateBuffer) {
+        const resetPayload = splashStateBuffer.resetForRetry({
+          progress: 56,
+          mode: 'normal',
+          status: '第 2 / 4 步 · 正在重新启动本地语音与检索推理引擎…',
+          stages: buildSplashStages(1),
+        });
+        if (resetPayload) {
+          sendSplashPayload(resetPayload);
+        }
+      }
+      startupCoordinator?.resumeAfterRetry();
+      void startBackendWithSplashFeedback({ isRetry: true });
+    } else if (action === 'open-logs') {
+      try {
+        if (dataDir) {
+          fs.mkdirSync(dataDir, { recursive: true });
+          void shell.openPath(dataDir);
+        }
+      } catch {
+        // Best-effort folder open
+      }
+    } else if (action === 'enter-anyway') {
+      clearSplashSlowTimer();
+      if (startupCoordinator) {
+        startupCoordinator.forceEnterNow();
+      } else {
+        revealMainWindowFromSplash();
+      }
+    }
+  });
 }
 
 function applyMainWindowTheme(theme: ResolvedWindowTheme): void {
   currentWindowTheme = theme;
+  if (desktopPrefsPath && desktopPrefs.windowTheme !== theme) {
+    desktopPrefs.windowTheme = theme;
+    persistDesktopPrefs();
+  }
   if (!mainWindow || mainWindow.isDestroyed()) {
     return;
   }
@@ -925,7 +977,15 @@ function pushSplashState(payload: SplashStatePayload): void {
   }
 }
 
+function clearSplashSlowTimer(): void {
+  if (splashSlowTimer !== null) {
+    clearInterval(splashSlowTimer);
+    splashSlowTimer = null;
+  }
+}
+
 function clearSplashTimers(): void {
+  clearSplashSlowTimer();
   if (splashRevealTimer !== null) {
     clearTimeout(splashRevealTimer);
     splashRevealTimer = null;
@@ -941,14 +1001,16 @@ function createSplashWindow(theme: ResolvedWindowTheme): BrowserWindow {
   splashStateBuffer = new SplashStateBuffer({
     theme,
     version: app.getVersion(),
-    status: '正在初始化桌面工作区…',
+    status: '第 1 / 4 步 · 正在初始化桌面工作区…',
     progress: 24,
+    mode: 'normal',
+    stages: buildSplashStages(0),
   });
 
   const icon = resolveWindowIconPath();
   const win = new BrowserWindow({
-    width: 460,
-    height: 310,
+    width: 560,
+    height: 380,
     frame: false,
     transparent: true,
     resizable: false,
@@ -1045,8 +1107,10 @@ function revealMainWindowFromSplash(): void {
   }
 
   pushSplashState({
-    status: '准备就绪，正在进入工作区',
+    status: '本地核心服务 127.0.0.1 握手成功 · 正在平滑进入工作区',
     progress: 100,
+    mode: 'ready',
+    stages: buildSplashStages(4),
   });
 
   splashRevealTimer = setTimeout(() => {
@@ -1399,18 +1463,109 @@ function createMainWindow(options: { showImmediately?: boolean } = {}): BrowserW
   return win;
 }
 
+async function startBackendWithSplashFeedback(
+  options: { isRetry?: boolean } = {},
+): Promise<void> {
+  if (!backendManager || backendStartInFlight) {
+    return;
+  }
+  backendStartInFlight = true;
+  const startedAt = Date.now();
+  clearSplashSlowTimer();
+
+  pushSplashState({
+    status: options.isRetry
+      ? '第 2 / 4 步 · 正在重新启动本地语音与检索推理引擎…'
+      : '第 2 / 4 步 · 正在启动本地语音与检索推理引擎…',
+    progress: 56,
+    mode: 'normal',
+    stages: buildSplashStages(1),
+  });
+
+  if (splashWindow && !splashWindow.isDestroyed()) {
+    splashSlowTimer = setInterval(() => {
+      if (!splashWindow || splashWindow.isDestroyed() || isHandingOffSplash) {
+        clearSplashSlowTimer();
+        return;
+      }
+      const elapsedMs = Date.now() - startedAt;
+      if (elapsedMs >= SPLASH_SLOW_BOOT_THRESHOLD_MS) {
+        const elapsedSeconds = Math.floor(elapsedMs / 1000);
+        pushSplashState({
+          mode: 'slow',
+          elapsedSeconds,
+          status: '首次冷启动本地引擎耗时稍长，无需重复点击，请稍候…',
+          stages: buildSplashStages(1, { slowElapsedSec: elapsedSeconds }),
+        });
+      }
+    }, 1000);
+  }
+
+  let enteredErrorRecovery = false;
+  try {
+    const conn = options.isRetry ? await backendManager.restart() : await backendManager.start();
+    clearSplashSlowTimer();
+
+    if (conn.state === 'ready') {
+      if (secretStore && secretStore.isEncryptionAvailable()) {
+        pushSplashState({
+          status: '第 3 / 4 步 · 正在同步 Windows DPAPI 加密配置与知识库索引…',
+          progress: 86,
+          mode: 'normal',
+          stages: buildSplashStages(2),
+        });
+        await syncStoredSecretsToBackend();
+      }
+      return;
+    }
+
+    throw new Error(conn.error || '本地服务进程未能完成 127.0.0.1 本地握手');
+  } catch (err) {
+    clearSplashSlowTimer();
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    console.error('[MeetingCopilot] Backend startup failed:', rawMsg);
+
+    const elapsedSec = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+    if (
+      splashWindow &&
+      !splashWindow.isDestroyed() &&
+      startupCoordinator &&
+      !startupCoordinator.hasHandedOff()
+    ) {
+      enteredErrorRecovery = true;
+      startupCoordinator.pauseForErrorRecovery();
+      pushSplashState({
+        mode: 'error',
+        status: '本地引擎未能就绪 · 可一键重试或查看运行日志',
+        errorTitle: `本地语音与检索引擎启动失败（已耗时 ${elapsedSec}s）`,
+        errorDetail: `${rawMsg.slice(0, 140)}。您的知识库与加密密钥均完好无损，可尝试重新启动或查看日志。`,
+        stages: buildSplashStages(1, { failedAtIndex: 1 }),
+      });
+    }
+  } finally {
+    clearSplashSlowTimer();
+    backendStartInFlight = false;
+    if (!enteredErrorRecovery) {
+      startupCoordinator?.markBackendSettled();
+    }
+  }
+}
+
 async function bootstrap(): Promise<void> {
   if (process.platform !== 'darwin') {
     Menu.setApplicationMenu(null);
   }
 
-  currentWindowTheme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
   const splashDisabled = process.env.MC_DISABLE_SPLASH === '1';
 
   const userDataDir = app.getPath('userData');
   dataDir = process.env.MC_DATA_DIR ?? path.join(userDataDir, 'data');
   desktopPrefsPath = path.join(userDataDir, 'desktop-prefs.json');
   desktopPrefs = loadDesktopPrefs(desktopPrefsPath);
+  currentWindowTheme = resolveInitialWindowTheme(
+    desktopPrefs.windowTheme,
+    nativeTheme.shouldUseDarkColors,
+  );
   if (typeof desktopPrefs.floatingOpacity === 'number') {
     floatingOpacity = clampFloatingOpacity(desktopPrefs.floatingOpacity, 0.92);
   }
@@ -1450,7 +1605,7 @@ async function bootstrap(): Promise<void> {
     isHandingOffSplash = false;
     startupCoordinator = new SplashHandoffCoordinator({
       minDisplayMs: 1050,
-      maxWaitMs: 5500,
+      maxWaitMs: 15000,
       onHandoff: () => {
         revealMainWindowFromSplash();
       },
@@ -1463,8 +1618,9 @@ async function bootstrap(): Promise<void> {
   if (!splashDisabled) {
     mainWindow.once('ready-to-show', () => {
       pushSplashState({
-        status: '正在启动本地语音与检索推理引擎…',
+        status: '第 2 / 4 步 · 正在启动本地语音与检索推理引擎…',
         progress: 58,
+        stages: buildSplashStages(1),
       });
       startupCoordinator?.markMainReady();
     });
@@ -1473,28 +1629,7 @@ async function bootstrap(): Promise<void> {
   createSystemTray();
   registerConfiguredGlobalShortcuts();
 
-  try {
-    pushSplashState({
-      status: '正在启动本地语音与检索推理引擎…',
-      progress: 56,
-    });
-    const conn = await backendManager.start();
-    if (conn.state === 'ready' && secretStore.isEncryptionAvailable()) {
-      pushSplashState({
-        status: '正在同步加密配置与知识库索引…',
-        progress: 86,
-      });
-      await syncStoredSecretsToBackend();
-    }
-  } catch (err) {
-    // Error state is already recorded in BackendManager and pushed to renderer
-    console.error(
-      '[MeetingCopilot] Backend startup failed:',
-      err instanceof Error ? err.message : String(err),
-    );
-  } finally {
-    startupCoordinator?.markBackendSettled();
-  }
+  await startBackendWithSplashFeedback({ isRetry: false });
 }
 
 // Ensure Windows system/corporate proxies never intercept local loopback REST/WS traffic

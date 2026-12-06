@@ -252,12 +252,30 @@ export interface SettingsImportApplyResult {
   secretSyncResult?: SecretSyncResult;
 }
 
+export type SplashStageState = 'done' | 'active' | 'pending' | 'error';
+
+export interface SplashStageItem {
+  id: string;
+  label: string;
+  meta: string;
+  state: SplashStageState;
+}
+
+export type SplashMode = 'normal' | 'slow' | 'ready' | 'error';
+
+export type SplashActionName = 'retry' | 'open-logs' | 'enter-anyway';
+
 export interface SplashStatePayload {
   status?: string;
   progress?: number;
   version?: string;
   theme?: ResolvedWindowTheme;
   exiting?: boolean;
+  mode?: SplashMode;
+  elapsedSeconds?: number;
+  errorTitle?: string;
+  errorDetail?: string;
+  stages?: SplashStageItem[];
 }
 
 export interface CopilotBridgeApi {
@@ -296,6 +314,7 @@ export interface CopilotBridgeApi {
 }
 
 export const SPLASH_STATE_CHANNEL = 'copilot:splash-state' as const;
+export const SPLASH_ACTION_CHANNEL = 'copilot:splash-action' as const;
 
 export const IPC_CHANNELS = {
   GET_BACKEND_CONNECTION: 'copilot:get-backend-connection',
