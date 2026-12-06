@@ -23,6 +23,7 @@ import {
   DialogHeader,
   DialogTitle,
   EmptyState,
+  GlossaryListSkeleton,
   Input,
   Tooltip,
   TooltipContent,
@@ -355,10 +356,7 @@ export function GlossaryTab({
         </div>
 
         {loading ? (
-          <div className="flex items-center justify-center gap-2 py-14 text-xs text-ink-secondary">
-            <Loader2 className="h-4 w-4 animate-spin text-brand" />
-            <span>正在加载术语词典…</span>
-          </div>
+          <GlossaryListSkeleton rows={4} label="正在加载术语词典…" />
         ) : terms.length === 0 ? (
           <div className="p-6">
             <EmptyState

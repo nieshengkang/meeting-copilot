@@ -28,6 +28,7 @@ import iconPaperclip from '../assets/figma/icon-paperclip.svg';
 import iconSearch from '../assets/figma/icon-search.svg';
 import { MarkdownChunkRenderer } from '../components/kb/MarkdownChunkRenderer';
 import { MockModeBadge } from '../components/MockModeBadge';
+import { useDeferredLoading } from '../hooks/useDeferredLoading';
 import {
   Badge,
   Button,
@@ -42,6 +43,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   EmptyState,
+  HistoryDetailPaperSkeleton,
+  HistoryListSkeleton,
   Tooltip,
   TooltipContent,
   TooltipProvider,
@@ -214,6 +217,10 @@ export function HistoryPage({
   const [segments, setSegments] = useState<MeetingSegment[]>([]);
   const [qas, setQas] = useState<MeetingQaItem[]>([]);
   const [summary, setSummary] = useState<MeetingSummaryDocument | null>(null);
+  const showDetailSkeleton = useDeferredLoading(loadingDetail, {
+    delayMs: 240,
+    immediate: !summary && utterances.length === 0 && segments.length === 0,
+  });
 
   // Summary actions (per-meeting-ID busy maps prevent lockout on switch)
   const [generatingIds, setGeneratingIds] = useState<Record<string, boolean>>({});
@@ -786,10 +793,7 @@ export function HistoryPage({
               className="flex-1 overflow-y-auto p-2"
             >
               {loadingList && meetings.length === 0 ? (
-                <div className="flex items-center justify-center gap-2 py-12 text-xs text-ink-secondary">
-                  <Loader2 className="h-4 w-4 animate-spin text-brand" />
-                  <span>正在加载历史会议…</span>
-                </div>
+                <HistoryListSkeleton rows={4} label="正在加载历史会议…" />
               ) : meetings.length === 0 ? (
                 <div className="px-3 py-10 text-center text-xs leading-relaxed text-ink-muted">
                   暂无历史会议记录，可先在「实时会议」页开始监听或导入模拟会议。
@@ -1174,40 +1178,50 @@ export function HistoryPage({
                     </div>
                   ) : null}
 
-                  {loadingDetail ? (
-                    <div className="flex items-center justify-center gap-2 rounded-xl border border-hairline bg-surface py-16 text-xs text-ink-secondary shadow-soft">
-                      <Loader2 className="h-4 w-4 animate-spin text-brand" />
-                      <span>正在加载会议详情…</span>
-                    </div>
+                  {showDetailSkeleton ? (
+                    <HistoryDetailPaperSkeleton label="正在加载会议详情…" />
                   ) : activeTab === 'summary' ? (
                     /* Tab 1: Reading-First Markdown Summary Dual-View */
                     <div data-testid="history-summary-panel" className="space-y-4">
                       {!summary ? (
-                        <EmptyState
-                          icon={
-                            <FileText className="h-5 w-5 text-brand dark:text-brand-hover" />
-                          }
-                          title="该会议尚未生成会议纪要"
-                          description="点击下方按钮即可基于转写、语义解释与知识库引用出处，一键生成结构化 Markdown 会议纪要。"
-                          action={
-                            <Button
-                              variant="primary"
-                              size="md"
-                              data-testid="history-generate-summary-btn"
-                              disabled={!apiClient || generatingSummary}
-                              onClick={() => void handleGenerateSummary(false)}
-                            >
-                              {generatingSummary ? (
-                                <Loader2 className="h-4 w-4 animate-spin" />
-                              ) : (
+                        generatingSummary ? (
+                          <HistoryDetailPaperSkeleton
+                            label="正在生成结构化纪要…"
+                            bannerText="后台正在生成 7 段结构化纪要（Map-Reduce），完成后自动刷新"
+                            bannerAction={
+                              <Button
+                                variant="secondary"
+                                size="xs"
+                                data-testid="history-generate-summary-btn"
+                                aria-busy="true"
+                                disabled
+                              >
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                                <span>正在生成纪要…</span>
+                              </Button>
+                            }
+                          />
+                        ) : (
+                          <EmptyState
+                            icon={
+                              <FileText className="h-5 w-5 text-brand dark:text-brand-hover" />
+                            }
+                            title="该会议尚未生成会议纪要"
+                            description="点击下方按钮即可基于转写、语义解释与知识库引用出处，一键生成结构化 Markdown 会议纪要。"
+                            action={
+                              <Button
+                                variant="primary"
+                                size="md"
+                                data-testid="history-generate-summary-btn"
+                                disabled={!apiClient}
+                                onClick={() => void handleGenerateSummary(false)}
+                              >
                                 <Sparkles className="h-4 w-4" />
-                              )}
-                              <span>
-                                {generatingSummary ? '正在生成纪要…' : '一键生成会议纪要'}
-                              </span>
-                            </Button>
-                          }
-                        />
+                                <span>一键生成会议纪要</span>
+                              </Button>
+                            }
+                          />
+                        )
                       ) : (
                         /* Screen D: Pure-White Granola MinutesEditorialSheet (zero heavy gray header bar) */
                         <div className="rounded-[12px] border border-hairline bg-surface px-[30px] py-[26px] shadow-card">

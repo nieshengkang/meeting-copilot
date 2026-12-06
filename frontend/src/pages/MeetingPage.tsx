@@ -58,8 +58,10 @@ import {
 import {
   classifyMockStatus,
   evaluateLiveStartReadiness,
+  isAllDefaultMock,
   useSettingsStore,
 } from '../stores/settingsStore';
+import { useThemeStore } from '../stores/themeStore';
 import type {
   CitationItem,
   ControlAction,
@@ -77,6 +79,7 @@ export type MeetingFullscreenModule = 'transcript' | 'explain' | 'context';
 export interface MeetingPageProps {
   isActive?: boolean;
   onNavigateToSettings?: () => void;
+  onNavigateToKnowledge?: () => void;
   onNavigateToHistory?: (
     meetingId: string,
     tab?: 'transcript' | 'explain' | 'qa' | 'summary',
@@ -185,6 +188,7 @@ function readIsCompactViewport(): boolean {
 export function MeetingPage({
   isActive = true,
   onNavigateToSettings,
+  onNavigateToKnowledge,
   onNavigateToHistory,
 }: MeetingPageProps = {}) {
   const apiClient = useConnectionStore((s) => s.apiClient);
@@ -196,12 +200,20 @@ export function MeetingPage({
   const sendControl = useConnectionStore((s) => s.sendControl);
 
   const settings = useSettingsStore((s) => s.settings);
+  const hasLoadedSettings = useSettingsStore((s) => s.hasLoadedSettings);
   const audioDevices = useSettingsStore((s) => s.audioDevices);
   const connectivityResults = useSettingsStore((s) => s.connectivityResults);
   const loadAudioDevices = useSettingsStore((s) => s.loadAudioDevices);
   const verbosity = settings.explain.verbosity;
   const updateExplain = useSettingsStore((s) => s.updateExplain);
   const saveSettings = useSettingsStore((s) => s.saveSettings);
+
+  const readinessChecklistDismissed = useThemeStore(
+    (s) => s.readinessChecklistDismissed,
+  );
+  const setReadinessChecklistDismissed = useThemeStore(
+    (s) => s.setReadinessChecklistDismissed,
+  );
 
   const kbs = useKbStore((s) => s.kbs);
   const loadKnowledgeBases = useKbStore((s) => s.loadKnowledgeBases);
@@ -1116,6 +1128,214 @@ export function MeetingPage({
     </div>
   );
 
+  // Wave 15 (Screen O3): Gentle, dismissible pre-meeting readiness checklist when idle & empty.
+  // Strictly non-blocking (Decision 11 §1.3: empty KB never blocks starting a meeting).
+  const modelReady = !isAllDefaultMock(settings);
+  const docsReady = kbs.some((kb) => kb.enabled && (kb.doc_count ?? 0) > 0);
+  const detectedOutputs = audioDevices?.is_mock ? [] : (audioDevices?.outputs ?? []);
+  const loopbackReady = detectedOutputs.length > 0;
+  const readinessCompletedCount =
+    Number(modelReady) + Number(docsReady) + Number(loopbackReady);
+  const showReadinessChecklist =
+    hasLoadedSettings &&
+    meetingState === 'idle' &&
+    segments.length === 0 &&
+    !readinessChecklistDismissed &&
+    readinessCompletedCount < 3;
+
+  const readinessChecklistNode = showReadinessChecklist ? (
+    <section
+      data-testid="meeting-readiness-checklist"
+      aria-label="开会前准备清单"
+      className="flex flex-col gap-[12px] rounded-[14px] border border-hairline bg-surface px-[20px] pb-[16px] pt-[18px] shadow-card"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-[8px]">
+          <h3 className="text-[14.5px] font-bold leading-[21px] text-ink-primary">
+            开会前准备清单
+          </h3>
+          <span className="tabular-nums-strict rounded-full bg-brand-soft px-[8px] py-[2px] text-[11px] font-medium leading-[16px] text-brand dark:text-brand-hover">
+            已完成 {readinessCompletedCount} / 3
+          </span>
+        </div>
+        <button
+          type="button"
+          data-testid="meeting-readiness-dismiss-btn"
+          onClick={() => setReadinessChecklistDismissed(true)}
+          className="inline-flex items-center gap-1 rounded-[6px] px-1.5 py-0.5 text-[11.5px] leading-[17px] text-ink-muted transition-colors hover:bg-subtle hover:text-ink-primary"
+        >
+          <span>收起 ×</span>
+        </button>
+      </div>
+
+      <div className="flex flex-col gap-[12px]">
+        <div
+          className={cn(
+            'flex min-h-[56px] items-center justify-between gap-3 rounded-[10px] border border-hairline px-[14px] py-[12px]',
+            modelReady ? 'bg-canvas' : 'bg-surface',
+          )}
+        >
+          <div className="flex min-w-0 items-center gap-[10px]">
+            <span
+              className={cn(
+                'inline-flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-[8px] text-[11px] font-bold leading-[16px]',
+                modelReady
+                  ? 'bg-success-soft text-status-success'
+                  : 'bg-brand-soft text-brand dark:text-brand-hover',
+              )}
+            >
+              {modelReady ? <Check className="h-3.5 w-3.5" /> : '01'}
+            </span>
+            <div className="min-w-0">
+              <div
+                className={cn(
+                  'text-[13px] font-medium leading-[19px]',
+                  modelReady ? 'text-ink-secondary' : 'text-ink-primary',
+                )}
+              >
+                接入豆包 / 百炼模型密钥
+              </div>
+              <p
+                className={cn(
+                  'text-[11px] leading-[16px]',
+                  modelReady ? 'text-ink-muted' : 'text-ink-secondary',
+                )}
+              >
+                密钥仅由 Windows DPAPI 本机加密保护
+              </p>
+            </div>
+          </div>
+          {modelReady ? (
+            <span className="shrink-0 rounded-[6px] bg-success-soft px-[10px] py-[5px] text-[11.5px] font-medium leading-[17px] text-status-success">
+              ✓ 已配置
+            </span>
+          ) : (
+            <button
+              type="button"
+              data-testid="readiness-go-settings-btn"
+              onClick={() => onNavigateToSettings?.()}
+              className="shrink-0 rounded-[6px] bg-brand-soft px-[10px] py-[5px] text-[11.5px] font-medium leading-[17px] text-brand transition-colors hover:bg-brand/15 dark:text-brand-hover"
+            >
+              去配置 →
+            </button>
+          )}
+        </div>
+
+        <div
+          className={cn(
+            'flex items-center justify-between gap-3 rounded-[10px] border border-hairline px-[14px] py-[11px]',
+            docsReady ? 'bg-canvas' : 'bg-surface',
+          )}
+        >
+          <div className="flex min-w-0 items-center gap-[10px]">
+            <span
+              className={cn(
+                'inline-flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-[8px] text-[11px] font-bold leading-[16px]',
+                docsReady
+                  ? 'bg-success-soft text-status-success'
+                  : 'bg-subtle text-ink-secondary',
+              )}
+            >
+              {docsReady ? <Check className="h-3.5 w-3.5" /> : '02'}
+            </span>
+            <div className="min-w-0">
+              <div
+                className={cn(
+                  'text-[12.5px] font-medium leading-[19px]',
+                  docsReady ? 'text-ink-secondary' : 'text-ink-primary',
+                )}
+              >
+                导入项目 PRD / Excel 文档（可选）
+              </div>
+              <p className="text-[11px] leading-[16px] text-ink-muted">
+                未导入亦可正常开会，历史关系区块将诚实提示未找到相关内容
+              </p>
+            </div>
+          </div>
+          {docsReady ? (
+            <span className="shrink-0 rounded-[6px] bg-success-soft px-[10px] py-[5px] text-[11.5px] font-medium leading-[17px] text-status-success">
+              ✓ 已导入
+            </span>
+          ) : (
+            <button
+              type="button"
+              data-testid="readiness-go-kb-btn"
+              onClick={() => onNavigateToKnowledge?.()}
+              className="shrink-0 rounded-[6px] bg-subtle px-[10px] py-[5px] text-[11.5px] font-medium leading-[17px] text-ink-primary transition-colors hover:bg-border-hairline"
+            >
+              去导入 →
+            </button>
+          )}
+        </div>
+
+        <div
+          className={cn(
+            'flex items-center justify-between gap-3 rounded-[10px] border border-hairline px-[14px] py-[11px]',
+            loopbackReady ? 'bg-canvas' : 'bg-surface',
+          )}
+        >
+          <div className="flex min-w-0 items-center gap-[10px]">
+            <span
+              className={cn(
+                'inline-flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-[8px] text-[11px] font-bold leading-[16px]',
+                loopbackReady
+                  ? 'bg-success-soft text-status-success'
+                  : 'bg-subtle text-ink-secondary',
+              )}
+            >
+              {loopbackReady ? <Check className="h-3.5 w-3.5" /> : '03'}
+            </span>
+            <div className="min-w-0">
+              <div
+                className={cn(
+                  'text-[12.5px] font-medium leading-[19px]',
+                  loopbackReady ? 'text-ink-secondary' : 'text-ink-primary',
+                )}
+              >
+                Windows WASAPI 声卡回环探测
+              </div>
+              <p className="text-[11px] leading-[16px] text-ink-muted">
+                {loopbackReady
+                  ? `已检测到 ${detectedOutputs[0]?.name ?? '系统扬声器回环设备'}`
+                  : '可在系统设置中检测本机扬声器回环与麦克风设备'}
+              </p>
+            </div>
+          </div>
+          {loopbackReady ? (
+            <span className="shrink-0 rounded-[6px] bg-success-soft px-[10px] py-[5px] text-[11.5px] font-medium leading-[17px] text-status-success">
+              ✓ 已就绪
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onNavigateToSettings?.()}
+              className="shrink-0 rounded-[6px] bg-subtle px-[10px] py-[5px] text-[11.5px] font-medium leading-[17px] text-ink-primary transition-colors hover:bg-border-hairline"
+            >
+              去检测 →
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-[4px] text-[11px] leading-[16px] text-ink-muted">
+        <p>提示：点击顶部「开始会议」或按 Alt+Shift+R 随时启动实时转写</p>
+        {!isProduction ? (
+          <button
+            type="button"
+            data-testid="readiness-try-demo-btn"
+            onClick={() => {
+              clearReplayFeedback();
+              setReplayModalOpen(true);
+            }}
+            className="shrink-0 font-medium text-brand transition-opacity hover:opacity-80 dark:text-brand-hover"
+          >
+            试听模拟会议（DEV）
+          </button>
+        ) : null}
+      </div>
+    </section>
+  ) : null;
+
   const explainNode = (
     <div
       data-testid={
@@ -1161,6 +1381,7 @@ export function MeetingPage({
           onEnterFullscreen={() => enterFullscreen('explain')}
           onExitFullscreen={exitFullscreen}
           wsDisconnected={!isConnected}
+          emptyHeaderSlot={readinessChecklistNode}
         />
       </div>
     </div>
@@ -1407,12 +1628,14 @@ export function MeetingPage({
                 <button
                   type="button"
                   data-testid="explain-now-btn"
+                  aria-busy={explainingNow || undefined}
                   disabled={!canTriggerExplain || explainingNow}
                   onClick={() => void handleExplainNow()}
-                  className="inline-flex shrink-0 items-center rounded-[8px] border border-border-soft bg-surface px-[12px] py-[6px] text-[13px] font-medium leading-[18px] text-ink-primary transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-[8px] border border-border-soft bg-surface px-[12px] py-[6px] text-[13px] font-medium leading-[18px] text-ink-primary transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
                 >
+                  {explainingNow ? <Loader2 className="h-3.5 w-3.5 animate-spin text-brand dark:text-brand-hover" /> : null}
                   <span className="whitespace-nowrap">
-                    {explainingNow ? '⚡ 解释中…' : '⚡ 立即解释'}
+                    {explainingNow ? '解释中…' : '⚡ 立即解释'}
                   </span>
                 </button>
               </TooltipTrigger>
@@ -1447,6 +1670,7 @@ export function MeetingPage({
                 <button
                   type="button"
                   data-testid="meeting-start-btn"
+                  aria-busy={!isConnected || undefined}
                   disabled={!isConnected || (isProduction && !startReadiness.ready)}
                   title={
                     !isConnected
@@ -1550,6 +1774,48 @@ export function MeetingPage({
             {micEnabled ? formatAsrChannelStatus(asrStatus.mic) : '已静音'}
           </span>
         </div>
+
+        {/* Wave 15 (Screen P2): Live WASAPI / ASR Connecting Handshake Strip */}
+        {meetingState === 'listening' &&
+        (asrStatus.loopback === 'connecting' || asrStatus.mic === 'connecting') ? (
+          <div
+            data-testid="meeting-asr-handshake-bar"
+            role="status"
+            aria-busy="true"
+            aria-live="polite"
+            className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-[10px] border border-border-soft bg-callout px-[14px] py-[10px] text-[12px] font-medium leading-[17px] text-brand dark:text-brand-hover"
+          >
+            <div className="flex items-center gap-[8px]">
+              <span
+                className="h-[8px] w-[8px] shrink-0 rounded-full bg-brand animate-pulse"
+                aria-hidden="true"
+              />
+              <span>
+                正在校验 WASAPI 双路设备并与
+                {settings.asr.provider === 'volcengine'
+                  ? '火山豆包 Seed-ASR '
+                  : settings.asr.provider === 'dashscope' || settings.asr.provider === 'aliyun'
+                    ? '阿里云百炼千问 ASR '
+                    : settings.asr.provider === 'tencent'
+                      ? '腾讯云实时语音 '
+                      : '当前实时 ASR 服务'}
+                建立加密握手…
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="tabular-nums-strict rounded-full bg-surface/80 px-2.5 py-0.5 text-[11px] font-normal text-ink-secondary">
+                他人 {formatAsrChannelStatus(asrStatus.loopback)} · 我{' '}
+                {micEnabled ? formatAsrChannelStatus(asrStatus.mic) : '已静音'}
+              </span>
+              <span
+                aria-disabled="true"
+                className="inline-flex cursor-not-allowed items-center rounded-[7px] bg-brand px-[10px] py-[5px] text-[11px] font-medium leading-[16px] text-white"
+              >
+                启动中…（禁用防连点）
+              </span>
+            </div>
+          </div>
+        ) : null}
 
         {/* Production Pre-Start Readiness Blocker Banner */}
         {meetingState === 'idle' && isProduction && isConnected && !startReadiness.ready ? (

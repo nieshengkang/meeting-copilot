@@ -221,13 +221,60 @@
 
   .mc-streaming-cursor {
     display: inline-block;
-    width: 2px;
+    width: 3px;
     height: 1em;
     vertical-align: -0.14em;
     margin-left: 3px;
     border-radius: 1px;
     background-color: var(--brand-primary);
     animation: mc-cursor-blink 1s step-end infinite;
+  }
+
+  .mc-streaming-inline-text p:last-child::after,
+  .mc-streaming-inline-text li:last-child::after {
+    content: "";
+    display: inline-block;
+    width: 3px;
+    height: 1em;
+    vertical-align: -0.14em;
+    margin-left: 4px;
+    border-radius: 1px;
+    background-color: var(--brand-primary);
+    animation: mc-cursor-blink 1s step-end infinite;
+  }
+
+  /* Wave 15 (Screen P): Unified CLS-free skeleton shimmer with reduced-motion fallback */
+  .mc-skeleton {
+    position: relative;
+    overflow: hidden;
+    background-color: #E6E9EF;
+  }
+
+  .dark .mc-skeleton {
+    background-color: #272C36;
+  }
+
+  .mc-skeleton::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgb(var(--bg-surface-rgb) / 0.55) 50%,
+      transparent 100%
+    );
+    animation: mc-skeleton-shimmer 1.6s ease-in-out infinite;
+  }
+
+  .dark .mc-skeleton::after {
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(255, 255, 255, 0.06) 50%,
+      transparent 100%
+    );
   }
 }
 
@@ -253,9 +300,21 @@
   }
 }
 
+@keyframes mc-skeleton-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .mc-card-enter,
-  .mc-streaming-cursor {
+  .mc-streaming-cursor,
+  .mc-streaming-inline-text p:last-child::after,
+  .mc-streaming-inline-text li:last-child::after,
+  .mc-skeleton::after {
     animation: none !important;
     transition: none !important;
   }

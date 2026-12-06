@@ -3,11 +3,12 @@ import { useConnectionStore } from '../stores/connectionStore';
 import { useKbStore } from '../stores/kbStore';
 import { useMeetingStore } from '../stores/meetingStore';
 import { connectivityKey, useSettingsStore } from '../stores/settingsStore';
-import type {
-  KbDocumentPreviewResponse,
-  KbDocumentSummary,
-  KbTermItem,
-  KnowledgeBaseSummary,
+import {
+  DEFAULT_APP_SETTINGS,
+  type KbDocumentPreviewResponse,
+  type KbDocumentSummary,
+  type KbTermItem,
+  type KnowledgeBaseSummary,
 } from '../types/contract';
 
 export function isFigmaDemoRoute(search?: string): boolean {
@@ -537,7 +538,7 @@ export function seedFigmaScreenADemo(): void {
       token: 'demo-token',
       mode: 'managed',
       state: 'ready',
-      version: '1.7.1',
+      version: '1.8.0',
       runtimeProfile: 'production',
       error: null,
     },
@@ -546,7 +547,7 @@ export function seedFigmaScreenADemo(): void {
       backendState: 'ready',
       mode: 'managed',
       runtimeProfile: 'production',
-      version: '1.7.1',
+      version: '1.8.0',
       dataDir: 'local',
       encryptionAvailable: true,
       lastSecretSyncAt: Date.now(),
@@ -822,6 +823,127 @@ export function seedFigmaScreenADemo(): void {
             score: 0.95,
           },
         ],
+      },
+    ],
+  });
+}
+
+/** DEV-only preview seed for Figma Screen O1 / O2 (First-Launch Welcome: models unconfigured, 0 docs, WASAPI ready) */
+export function seedFigmaScreenODemo(): void {
+  seedFigmaScreenADemo();
+  const prevApi = useConnectionStore.getState().apiClient;
+  if (prevApi) {
+    const emptyKbApi = {
+      ...prevApi,
+      listKnowledgeBases: async () => ({
+        items: [],
+        active_embedding: {
+          provider: 'mock',
+          model: 'mock',
+          is_mock: true,
+        },
+      }),
+      listKbDocuments: async () => [],
+    } as unknown as LocalCoreApiClient;
+    useConnectionStore.setState({ apiClient: emptyKbApi });
+  }
+  useSettingsStore.setState({
+    hasLoadedSettings: true,
+    loading: false,
+    settings: structuredClone(DEFAULT_APP_SETTINGS),
+    audioDevices: {
+      backend: 'wasapi',
+      is_mock: false,
+      outputs: [
+        {
+          id: 'default',
+          name: 'Realtek 默认扬声器回环',
+          is_default: true,
+          is_loopback: true,
+          sample_rate: 48000,
+          channels: 2,
+        },
+      ],
+      inputs: [
+        {
+          id: 'default',
+          name: '麦克风',
+          is_default: true,
+          is_loopback: false,
+          sample_rate: 48000,
+          channels: 1,
+        },
+      ],
+    },
+  });
+  useKbStore.setState({ kbs: [], documents: [], selectedKbId: null });
+}
+
+/** DEV-only preview seed for Figma Screen O3 (Idle empty meeting workbench with 1/3 readiness checklist) */
+export function seedFigmaScreenO3Demo(): void {
+  seedFigmaScreenODemo();
+  const conn = useConnectionStore.getState();
+  useConnectionStore.setState({
+    connection: conn.connection
+      ? { ...conn.connection, runtimeProfile: 'development' }
+      : null,
+    appStatus: conn.appStatus
+      ? { ...conn.appStatus, runtimeProfile: 'development' }
+      : null,
+    serverStatus: conn.serverStatus
+      ? { ...conn.serverStatus, runtime_profile: 'development', state: 'idle' }
+      : null,
+  });
+  useMeetingStore.setState({
+    meetingId: null,
+    meetingState: 'idle',
+    elapsedMs: 0,
+    utterances: [],
+    partialsByChannel: {},
+    segments: [],
+    qas: [],
+    asrStatus: { loopback: 'idle', mic: 'idle' },
+  });
+}
+
+/** DEV-only preview seed for Figma Screen P2 (Live meeting WASAPI/Seed-ASR handshake + streaming explain card) */
+export function seedFigmaScreenP2Demo(): void {
+  seedFigmaScreenADemo();
+  useMeetingStore.setState({
+    meetingState: 'listening',
+    asrStatus: { loopback: 'connecting', mic: 'connecting' },
+    segments: [
+      {
+        segment_id: 'seg_p2_streaming',
+        meeting_id: 'mtg_figma_demo',
+        seq_num: 4,
+        speaker_id: 'spk_remote_a',
+        speaker_name: '远端 A (产品经理)',
+        speaker_color: '#14B8A6',
+        start_ms: 4 * 60_000 + 18_000,
+        end_ms: 4 * 60_000 + 18_000,
+        raw_text: '把资产权限审批流从部门长单签改成先按金额分档，5万以上追加财务会签',
+        utterance_ids: [],
+        is_merged: false,
+        status: 'streaming',
+        explanation: {
+          segment_id: 'seg_p2_streaming',
+          verbosity: 'standard',
+          content_md: '',
+          sections: {
+            talk: '产品经理希望把资产权限的审批流从“部门长单签”改成“先按金额分档，5 万以上追加财务会签”',
+            logic: '',
+            relation: '',
+            questions: '',
+          },
+          citations: [],
+          model: 'qwen-plus',
+          provider: 'qwen',
+          used_fallback: false,
+          is_mock: false,
+          latency_ms: 210,
+          feedback: 0,
+        },
       },
     ],
   });

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -25,6 +25,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DocumentListSkeleton,
   EmptyState,
   Switch,
   Tooltip,
@@ -96,6 +97,22 @@ function DocumentStatusBadge({ doc }: { doc: KbDocumentSummary }) {
       <span>解析失败</span>
     </Badge>
   );
+}
+
+function buildUploadStageCaption(item: UploadQueueItem, elapsedSec: number): string {
+  const formatMeta = getDocumentFormatMeta(undefined, item.filename);
+  const elapsedSuffix = elapsedSec >= 2 ? ` · 已耗时 ${elapsedSec}s` : '';
+  if (item.status === 'queued') {
+    return `排队等待解析中…（可切页后台继续）`;
+  }
+  if (formatMeta.isSpreadsheet) {
+    return item.progress < 40
+      ? `正在上传表格文件…${elapsedSuffix}（可切页后台继续）`
+      : `正在整行切块并复写表头…${elapsedSuffix}（可切页后台继续）`;
+  }
+  return item.progress < 40
+    ? `正在上传文档文件…${elapsedSuffix}（可切页后台继续）`
+    : `正在解析文档章节并建立本地向量索引…${elapsedSuffix}（可切页后台继续）`;
 }
 
 function UploadStatusBadge({ item }: { item: UploadQueueItem }) {
@@ -173,6 +190,35 @@ export function DocumentManagerTab({
     ? uploadQueue.filter((item) => item.kbId === kbId)
     : uploadQueue;
 
+  const hasActiveUpload = kbQueueItems.some(
+    (item) => item.status === 'uploading' || item.status === 'queued',
+  );
+  const activeStartMapRef = useRef<Record<string, number>>({});
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const activeIds = new Set<string>();
+    const now = Date.now();
+    for (const item of kbQueueItems) {
+      if (item.status === 'uploading' || item.status === 'queued') {
+        activeIds.add(item.id);
+        if (!activeStartMapRef.current[item.id]) {
+          activeStartMapRef.current[item.id] = now;
+        }
+      }
+    }
+    for (const key of Object.keys(activeStartMapRef.current)) {
+      if (!activeIds.has(key)) {
+        delete activeStartMapRef.current[key];
+      }
+    }
+    if (!hasActiveUpload) {
+      return undefined;
+    }
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [kbQueueItems, hasActiveUpload]);
+
   const hasFinishedQueueItems = kbQueueItems.some(
     (item) =>
       item.status === 'done' || item.status === 'failed' || item.status === 'cancelled',
@@ -243,57 +289,88 @@ export function DocumentManagerTab({
               </Button>
             ) : null}
           </div>
-          <div className="space-y-2">
-            {kbQueueItems.map((item) => (
-              <div
-                key={item.id}
-                className="rounded-lg border border-hairline bg-subtle/50 p-2.5"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <FileText className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
-                    <span className="truncate font-medium text-ink-primary">
-                      {item.filename}
-                    </span>
-                    <span className="tabular-nums-strict text-[11px] text-ink-muted">
-                      ({formatFileSize(item.fileSize)})
-                    </span>
-                  </div>
-                  <UploadStatusBadge item={item} />
-                </div>
-
-                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-subtle">
-                  <div
-                    className={cn(
-                      'h-full rounded-full transition-all',
-                      item.status === 'done'
-                        ? 'bg-status-success'
-                        : item.status === 'failed'
-                          ? 'bg-status-danger'
-                          : item.status === 'conflict'
-                            ? 'bg-status-warning'
-                            : 'bg-brand',
+          <div className="space-y-2.5">
+            {kbQueueItems.map((item) => {
+              const isActiveStage = item.status === 'uploading' || item.status === 'queued';
+              const startedAt = activeStartMapRef.current[item.id] ?? nowMs;
+              const elapsedSec = Math.max(0, Math.floor((nowMs - startedAt) / 1000));
+              return (
+                <div
+                  key={item.id}
+                  data-testid={isActiveStage ? 'kb-upload-active-stage' : undefined}
+                  role={isActiveStage ? 'status' : undefined}
+                  aria-busy={isActiveStage || undefined}
+                  className={cn(
+                    'rounded-[10px] border px-[14px] py-[12px] transition-colors',
+                    isActiveStage
+                      ? 'border-brand bg-surface dark:border-brand-hover'
+                      : 'border-hairline bg-subtle/50',
+                  )}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <FileText
+                        className={cn(
+                          'h-3.5 w-3.5 shrink-0',
+                          isActiveStage
+                            ? 'text-brand dark:text-brand-hover'
+                            : 'text-ink-muted',
+                        )}
+                      />
+                      <span className="truncate font-bold text-ink-primary">
+                        {item.filename}
+                      </span>
+                      <span className="tabular-nums-strict text-[11px] text-ink-muted">
+                        ({formatFileSize(item.fileSize)})
+                      </span>
+                    </div>
+                    {isActiveStage ? (
+                      <span className="tabular-nums-strict text-[11.5px] font-semibold text-brand dark:text-brand-hover">
+                        {Math.max(0, Math.min(100, Math.round(item.progress)))}%
+                      </span>
+                    ) : (
+                      <UploadStatusBadge item={item} />
                     )}
-                    style={{ width: `${item.progress}%` }}
-                  />
-                </div>
+                  </div>
 
-                {item.error ? (
-                  <p className="mt-1.5 text-[11px] text-rose-700 dark:text-rose-300">
-                    {item.error}
-                  </p>
-                ) : null}
-              </div>
-            ))}
+                  <div className="mt-[8px] h-[4px] w-full overflow-hidden rounded-full bg-subtle">
+                    <div
+                      className={cn(
+                        'h-full rounded-full transition-all duration-300',
+                        item.status === 'done'
+                          ? 'bg-status-success'
+                          : item.status === 'failed'
+                            ? 'bg-status-danger'
+                            : item.status === 'conflict'
+                              ? 'bg-status-warning'
+                              : 'bg-brand',
+                      )}
+                      style={{ width: `${Math.max(isActiveStage ? 8 : 0, item.progress)}%` }}
+                    />
+                  </div>
+
+                  {isActiveStage ? (
+                    <p className="mt-[8px] text-[10.5px] leading-[15px] text-ink-secondary">
+                      {buildUploadStageCaption(item, elapsedSec)}
+                    </p>
+                  ) : null}
+
+                  {item.error ? (
+                    <p className="mt-1.5 text-[11px] text-rose-700 dark:text-rose-300">
+                      {item.error}
+                    </p>
+                  ) : null}
+                </div>
+              );
+            })}
           </div>
         </div>
       ) : null}
 
       {/* Empty State vs Enterprise Document Table */}
       {loadingDocs && documents.length === 0 ? (
-        <div className="flex items-center justify-center gap-2 rounded-xl border border-hairline bg-surface py-16 text-xs text-ink-secondary shadow-soft">
-          <Loader2 className="h-4 w-4 animate-spin text-brand" />
-          <span>正在加载文档列表…</span>
+        <div>
+          <DocumentListSkeleton rows={4} label="正在加载文档列表…" />
         </div>
       ) : documents.length === 0 ? (
         <div data-testid="kb-empty-state">

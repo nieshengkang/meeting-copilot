@@ -10,53 +10,80 @@
     <title>Meeting Copilot</title>
     <style>
       :root {
-        --card-bg: rgba(255, 255, 255, 0.96);
-        --card-border: rgba(223, 227, 234, 0.95);
-        --card-shadow: 0 22px 48px rgba(15, 23, 42, 0.18), 0 4px 12px rgba(15, 23, 42, 0.08);
-        --aurora-primary: rgba(51, 112, 255, 0.14);
-        --aurora-secondary: rgba(99, 102, 241, 0.09);
+        --card-bg: #FFFFFF;
+        --card-border: #DFE3EA;
+        --card-shadow: 0 20px 44px rgba(15, 23, 42, 0.14), 0 4px 12px rgba(15, 23, 42, 0.06);
+        --inner-bg: #F5F6F8;
+        --inner-border: #E5E7EB;
+        --callout-bg: #F5F9FF;
         --ink-primary: #1F2329;
-        --ink-secondary: #646A73;
-        --ink-muted: #8F959E;
-        --pill-bg: rgba(51, 112, 255, 0.1);
-        --pill-border: rgba(51, 112, 255, 0.22);
-        --pill-text: #245BDB;
-        --track-bg: rgba(223, 227, 234, 0.85);
-        --ring-color: rgba(51, 112, 255, 0.28);
+        --ink-secondary: #525866;
+        --ink-muted: #646A73;
+        --brand: #3370FF;
+        --brand-hover: #245BDB;
+        --brand-soft: #EDF3FF;
+        --success: #00B365;
+        --success-soft: #E8F8F0;
+        --danger: #DC2626;
+        --danger-title: #B91C1C;
+        --danger-soft: #FFF2F1;
+        --danger-border: #FAC4C2;
+        --track-bg: #E8ECF2;
+        --dot-pending: #9CA3AF;
+        --btn-secondary-bg: #FFFFFF;
+        --btn-secondary-hover: #F5F6F8;
       }
 
       @media (prefers-color-scheme: dark) {
         :root:not([data-theme="light"]) {
-          --card-bg: rgba(24, 27, 34, 0.97);
-          --card-border: rgba(54, 60, 74, 0.9);
-          --card-shadow: 0 24px 56px rgba(0, 0, 0, 0.56), 0 6px 16px rgba(0, 0, 0, 0.34);
-          --aurora-primary: rgba(76, 130, 255, 0.22);
-          --aurora-secondary: rgba(99, 102, 241, 0.14);
+          --card-bg: #1C1F26;
+          --card-border: #363C4A;
+          --card-shadow: 0 24px 52px rgba(0, 0, 0, 0.56), 0 6px 16px rgba(0, 0, 0, 0.34);
+          --inner-bg: #14161A;
+          --inner-border: #2D323E;
+          --callout-bg: #182236;
           --ink-primary: #F3F4F6;
-          --ink-secondary: #A1A7B3;
-          --ink-muted: #7C8494;
-          --pill-bg: rgba(76, 130, 255, 0.16);
-          --pill-border: rgba(76, 130, 255, 0.3);
-          --pill-text: #8CB0FF;
-          --track-bg: rgba(45, 50, 62, 0.95);
-          --ring-color: rgba(76, 130, 255, 0.34);
+          --ink-secondary: #B8BECA;
+          --ink-muted: #9CA3AF;
+          --brand: #4C82FF;
+          --brand-hover: #6694FF;
+          --brand-soft: #1E2A45;
+          --success: #22C55E;
+          --success-soft: #133022;
+          --danger: #F87171;
+          --danger-title: #FCA5A5;
+          --danger-soft: #351D20;
+          --danger-border: #6B2D30;
+          --track-bg: #252932;
+          --dot-pending: #6B7280;
+          --btn-secondary-bg: #1C1F26;
+          --btn-secondary-hover: #252932;
         }
       }
 
       :root[data-theme="dark"] {
-        --card-bg: rgba(24, 27, 34, 0.97);
-        --card-border: rgba(54, 60, 74, 0.9);
-        --card-shadow: 0 24px 56px rgba(0, 0, 0, 0.56), 0 6px 16px rgba(0, 0, 0, 0.34);
-        --aurora-primary: rgba(76, 130, 255, 0.22);
-        --aurora-secondary: rgba(99, 102, 241, 0.14);
+        --card-bg: #1C1F26;
+        --card-border: #363C4A;
+        --card-shadow: 0 24px 52px rgba(0, 0, 0, 0.56), 0 6px 16px rgba(0, 0, 0, 0.34);
+        --inner-bg: #14161A;
+        --inner-border: #2D323E;
+        --callout-bg: #182236;
         --ink-primary: #F3F4F6;
-        --ink-secondary: #A1A7B3;
-        --ink-muted: #7C8494;
-        --pill-bg: rgba(76, 130, 255, 0.16);
-        --pill-border: rgba(76, 130, 255, 0.3);
-        --pill-text: #8CB0FF;
-        --track-bg: rgba(45, 50, 62, 0.95);
-        --ring-color: rgba(76, 130, 255, 0.34);
+        --ink-secondary: #B8BECA;
+        --ink-muted: #9CA3AF;
+        --brand: #4C82FF;
+        --brand-hover: #6694FF;
+        --brand-soft: #1E2A45;
+        --success: #22C55E;
+        --success-soft: #133022;
+        --danger: #F87171;
+        --danger-title: #FCA5A5;
+        --danger-soft: #351D20;
+        --danger-border: #6B2D30;
+        --track-bg: #252932;
+        --dot-pending: #6B7280;
+        --btn-secondary-bg: #1C1F26;
+        --btn-secondary-hover: #252932;
       }
 
       * {
@@ -71,7 +98,7 @@
         height: 100%;
         overflow: hidden;
         background: transparent;
-        font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
+        font-family: Inter, "PingFang SC", "Microsoft YaHei UI", "Segoe UI", system-ui, -apple-system, sans-serif;
         -webkit-font-smoothing: antialiased;
         user-select: none;
       }
@@ -87,113 +114,90 @@
 
       .card {
         position: relative;
-        width: 100%;
-        height: 100%;
-        border-radius: 20px;
+        width: 520px;
+        height: 340px;
+        border-radius: 18px;
         background: var(--card-bg);
         border: 1px solid var(--card-border);
         box-shadow: var(--card-shadow);
         overflow: hidden;
         display: flex;
         flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        padding: 28px 32px 24px;
+        justify-content: space-between;
+        padding: 22px 26px 20px;
         -webkit-app-region: drag;
-        animation: card-enter 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
-        transition: opacity 210ms ease-in, transform 210ms cubic-bezier(0.4, 0, 1, 1);
+        animation: card-enter 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+        transition: opacity 220ms ease-in, transform 220ms cubic-bezier(0.4, 0, 1, 1);
       }
 
       .card[data-exiting="true"] {
         opacity: 0;
-        transform: scale(0.96) translateY(-4px);
+        transform: scale(0.97) translateY(-3px);
       }
 
-      /* Subtle brand ambient aurora */
-      .aurora {
-        position: absolute;
-        inset: -35% -15% auto -15%;
-        height: 220px;
-        background:
-          radial-gradient(ellipse 60% 70% at 50% 42%, var(--aurora-primary), transparent 72%),
-          radial-gradient(ellipse 45% 55% at 62% 35%, var(--aurora-secondary), transparent 74%);
-        pointer-events: none;
-      }
-
-      /* Animated Brand Emblem */
-      .logo-wrap {
-        position: relative;
-        width: 72px;
-        height: 72px;
+      /* Top Brand Header (Figma Screen N) */
+      .brand-header {
         display: flex;
         align-items: center;
-        justify-content: center;
-        margin-bottom: 18px;
+        justify-content: space-between;
+        gap: 12px;
       }
 
-      .pulse-ring {
-        position: absolute;
-        inset: 2px;
-        border-radius: 22px;
-        border: 1.5px solid var(--ring-color);
-        opacity: 0;
-        animation: ring-expand 2.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
-      }
-
-      .pulse-ring.delay {
-        animation-delay: 1.3s;
+      .brand-left {
+        display: flex;
+        align-items: center;
+        gap: 14px;
       }
 
       .squircle {
-        position: relative;
-        z-index: 2;
-        width: 66px;
-        height: 66px;
-        border-radius: 18px;
-        background: linear-gradient(145deg, #4C82FF 0%, #3370FF 52%, #2052D4 100%);
-        box-shadow:
-          0 12px 26px rgba(51, 112, 255, 0.34),
-          inset 0 1px 0 rgba(255, 255, 255, 0.35);
+        width: 48px;
+        height: 48px;
+        border-radius: 13px;
+        background: linear-gradient(145deg, #4C82FF 0%, #3370FF 55%, #245BDB 100%);
+        box-shadow: 0 8px 20px rgba(51, 112, 255, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.28);
         display: flex;
         align-items: center;
         justify-content: center;
+        flex-shrink: 0;
       }
 
       .logo-svg {
-        width: 44px;
-        height: 44px;
+        width: 26px;
+        height: 26px;
         overflow: visible;
       }
 
-      .wave-bar {
+      /* Single-focus restrained wave animation (ui-ux-pro-max <= 2 motions) */
+      .wave-line {
         transform-box: fill-box;
         transform-origin: center;
-        animation: wave-pulse 1.35s ease-in-out infinite;
+        animation: wave-breathe 1.6s ease-in-out infinite;
+      }
+      .wave-line.w1 { animation-delay: 0ms; }
+      .wave-line.w2 { animation-delay: 140ms; }
+      .wave-line.w3 { animation-delay: 280ms; }
+      .wave-line.w4 { animation-delay: 420ms; }
+      .wave-line.w5 { animation-delay: 560ms; }
+
+      .card[data-mode="ready"] .wave-line,
+      .card[data-mode="error"] .wave-line {
+        animation: none;
       }
 
-      .wave-bar.b1 { animation-delay: 0ms; }
-      .wave-bar.b2 { animation-delay: 140ms; }
-      .wave-bar.b3 { animation-delay: 280ms; }
-      .wave-bar.b4 { animation-delay: 420ms; }
-      .wave-bar.b5 { animation-delay: 560ms; }
-
-      .sparkle {
-        transform-box: fill-box;
-        transform-origin: center;
-        animation: sparkle-twinkle 2.1s ease-in-out infinite;
+      .title-col {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
       }
 
-      /* Brand Typography */
       .title-row {
-        position: relative;
-        z-index: 2;
         display: flex;
         align-items: center;
         gap: 8px;
       }
 
       .title {
-        font-size: 20px;
+        font-size: 18px;
         font-weight: 700;
         letter-spacing: -0.02em;
         color: var(--ink-primary);
@@ -203,82 +207,296 @@
       .version-pill {
         font-size: 11px;
         font-weight: 600;
-        color: var(--pill-text);
-        background: var(--pill-bg);
-        border: 1px solid var(--pill-border);
+        color: var(--brand);
+        background: var(--brand-soft);
         border-radius: 999px;
-        padding: 1px 8px;
-        line-height: 1.45;
+        padding: 2px 8px;
+        line-height: 1.4;
         font-variant-numeric: tabular-nums;
       }
 
       .subtitle {
-        position: relative;
-        z-index: 2;
-        margin-top: 5px;
-        font-size: 12.5px;
+        font-size: 12px;
         color: var(--ink-secondary);
-        letter-spacing: 0.02em;
+        line-height: 1.4;
       }
 
-      /* Progress Bar + Live Stage Status */
-      .progress-block {
-        position: relative;
-        z-index: 2;
-        width: 100%;
-        max-width: 288px;
-        margin-top: 26px;
+      .trust-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 4px 9px;
+        border-radius: 999px;
+        background: var(--success-soft);
+        color: var(--success);
+        font-size: 10.5px;
+        font-weight: 600;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+
+      /* Middle: Real 4-Stage Stepper (N1 / N2 / N3) */
+      .stepper {
         display: flex;
         flex-direction: column;
+        gap: 4px;
+        padding: 10px;
+        border-radius: 12px;
+        background: var(--inner-bg);
+        border: 1px solid var(--inner-border);
+      }
+
+      .card[data-mode="error"] .stepper {
+        display: none;
+      }
+
+      .stage-row {
+        display: flex;
         align-items: center;
+        justify-content: space-between;
         gap: 10px;
+        padding: 5px 10px;
+        border-radius: 8px;
+        transition: background-color 180ms ease;
+      }
+
+      .stage-row[data-state="active"] {
+        background: var(--callout-bg);
+      }
+
+      .stage-left {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        min-width: 0;
+      }
+
+      .stage-icon {
+        width: 16px;
+        height: 16px;
+        border-radius: 999px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        background: var(--track-bg);
+      }
+
+      .stage-row[data-state="done"] .stage-icon {
+        background: var(--success-soft);
+      }
+
+      .stage-row[data-state="active"] .stage-icon {
+        background: var(--brand-soft);
+      }
+
+      .stage-icon svg {
+        display: none;
+      }
+
+      .stage-row[data-state="done"] .stage-icon .ic-done,
+      .stage-row[data-state="active"] .stage-icon .ic-active,
+      .stage-row[data-state="pending"] .stage-icon .ic-pending {
+        display: block;
+      }
+
+      .stage-label {
+        font-size: 12.5px;
+        line-height: 1.4;
+        color: var(--ink-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .stage-row[data-state="done"] .stage-label {
+        color: var(--ink-secondary);
+      }
+
+      .stage-row[data-state="active"] .stage-label {
+        color: var(--ink-primary);
+        font-weight: 500;
+      }
+
+      .stage-meta {
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--ink-muted);
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .stage-row[data-state="done"] .stage-meta {
+        color: var(--success);
+      }
+
+      .stage-row[data-state="active"] .stage-meta {
+        color: var(--brand);
+      }
+
+      /* Middle Alternate: Error Recovery Panel (N4) */
+      .error-panel {
+        display: none;
+        flex-direction: column;
+        gap: 10px;
+        padding: 14px 16px;
+        border-radius: 12px;
+        background: var(--danger-soft);
+        border: 1px solid var(--danger-border);
+      }
+
+      .card[data-mode="error"] .error-panel {
+        display: flex;
+      }
+
+      .error-title-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--danger-title);
+        font-size: 13px;
+        font-weight: 700;
+        line-height: 1.4;
+      }
+
+      .error-detail {
+        font-size: 12px;
+        line-height: 1.5;
+        color: var(--ink-primary);
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+
+      .error-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 2px;
+        -webkit-app-region: no-drag;
+      }
+
+      .action-btn {
+        font-family: inherit;
+        font-size: 12px;
+        font-weight: 500;
+        line-height: 1.4;
+        padding: 6px 13px;
+        border-radius: 8px;
+        cursor: pointer;
+        border: 1px solid transparent;
+        transition: background-color 150ms ease, opacity 150ms ease;
+      }
+
+      .action-btn:focus-visible {
+        outline: 2px solid var(--brand);
+        outline-offset: 2px;
+      }
+
+      .action-btn.primary {
+        background: var(--brand);
+        color: #FFFFFF;
+      }
+
+      .action-btn.primary:hover {
+        background: var(--brand-hover);
+      }
+
+      .action-btn.secondary {
+        background: var(--btn-secondary-bg);
+        color: var(--ink-primary);
+        border-color: var(--card-border);
+      }
+
+      .action-btn.secondary:hover {
+        background: var(--btn-secondary-hover);
+      }
+
+      .action-btn.ghost {
+        background: transparent;
+        color: var(--ink-secondary);
+        padding: 6px 10px;
+      }
+
+      .action-btn.ghost:hover {
+        color: var(--ink-primary);
+      }
+
+      /* Footer: Crisp 5px Progress Track + High-Contrast Status Caption */
+      .progress-footer {
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
       }
 
       .progress-track {
         position: relative;
         width: 100%;
-        height: 4px;
+        height: 5px;
         border-radius: 999px;
         background: var(--track-bg);
         overflow: hidden;
       }
 
       .progress-fill {
-        position: relative;
         height: 100%;
-        width: 22%;
+        width: 24%;
         border-radius: 999px;
-        background: linear-gradient(90deg, #3370FF 0%, #5B8FFF 60%, #7CA8FF 100%);
-        transition: width 420ms cubic-bezier(0.22, 1, 0.36, 1);
-        overflow: hidden;
+        background: linear-gradient(90deg, var(--brand) 0%, #7CA8FF 100%);
+        transition: width 360ms cubic-bezier(0.22, 1, 0.36, 1), background-color 200ms ease;
       }
 
-      .progress-fill::after {
-        content: "";
-        position: absolute;
-        inset: 0;
-        background: linear-gradient(
-          90deg,
-          transparent 0%,
-          rgba(255, 255, 255, 0.55) 50%,
-          transparent 100%
-        );
-        transform: translateX(-100%);
-        animation: shimmer-sweep 1.45s ease-in-out infinite;
+      .card[data-mode="ready"] .progress-fill {
+        background: var(--success);
+      }
+
+      .card[data-mode="error"] .progress-fill {
+        background: var(--danger);
+      }
+
+      .status-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
       }
 
       .status-text {
-        font-size: 11.5px;
-        color: var(--ink-muted);
-        letter-spacing: 0.01em;
-        min-height: 16px;
-        text-align: center;
+        font-size: 12px;
+        line-height: 1.4;
+        color: var(--ink-secondary);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .card[data-mode="slow"] .status-text {
+        font-weight: 500;
+        color: var(--ink-primary);
+      }
+
+      .metric-text {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--brand);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+
+      .card[data-mode="ready"] .metric-text {
+        color: var(--success);
+      }
+
+      .card[data-mode="error"] .metric-text {
+        color: var(--danger);
       }
 
       @keyframes card-enter {
         from {
           opacity: 0;
-          transform: scale(0.94) translateY(8px);
+          transform: scale(0.96) translateY(6px);
         }
         to {
           opacity: 1;
@@ -286,26 +504,11 @@
         }
       }
 
-      @keyframes ring-expand {
-        0% {
-          transform: scale(0.95);
-          opacity: 0.6;
-        }
-        75% {
-          transform: scale(1.32);
-          opacity: 0;
-        }
-        100% {
-          transform: scale(1.32);
-          opacity: 0;
-        }
-      }
-
-      @keyframes wave-pulse {
+      @keyframes wave-breathe {
         0%,
         100% {
-          transform: scaleY(0.58);
-          opacity: 0.82;
+          transform: scaleY(0.72);
+          opacity: 0.85;
         }
         50% {
           transform: scaleY(1.06);
@@ -313,76 +516,149 @@
         }
       }
 
-      @keyframes sparkle-twinkle {
-        0%,
-        100% {
-          transform: scale(0.86) rotate(0deg);
-          opacity: 0.82;
-        }
-        50% {
-          transform: scale(1.12) rotate(12deg);
-          opacity: 1;
-        }
-      }
-
-      @keyframes shimmer-sweep {
-        0% {
-          transform: translateX(-100%);
-        }
-        100% {
-          transform: translateX(220%);
-        }
-      }
-
       @media (prefers-reduced-motion: reduce) {
         .card,
-        .pulse-ring,
-        .wave-bar,
-        .sparkle,
-        .progress-fill::after {
+        .wave-line {
           animation: none !important;
+          transition: none !important;
+        }
+        .progress-fill {
+          transition: none !important;
         }
       }
     </style>
   </head>
   <body>
     <main class="stage">
-      <section id="splash-card" class="card" aria-label="Meeting Copilot 启动中">
-        <div class="aurora" aria-hidden="true"></div>
+      <section
+        id="splash-card"
+        class="card"
+        data-mode="normal"
+        aria-label="Meeting Copilot 启动中"
+        aria-busy="true"
+      >
+        <header class="brand-header">
+          <div class="brand-left">
+            <div class="squircle" aria-hidden="true">
+              <svg class="logo-svg" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <line class="wave-line w1" x1="3" y1="8.25" x2="3" y2="9.75" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" />
+                <line class="wave-line w2" x1="6" y1="5.25" x2="6" y2="12.75" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" />
+                <line class="wave-line w3" x1="9" y1="2.25" x2="9" y2="15.75" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" />
+                <line class="wave-line w4" x1="12" y1="5.25" x2="12" y2="12.75" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" />
+                <line class="wave-line w5" x1="15" y1="8.25" x2="15" y2="9.75" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" />
+              </svg>
+            </div>
+            <div class="title-col">
+              <div class="title-row">
+                <h1 class="title">Meeting Copilot</h1>
+                <span id="splash-version" class="version-pill">v1.8.0</span>
+              </div>
+              <p class="subtitle">实时会议需求评审助手</p>
+            </div>
+          </div>
 
-        <div class="logo-wrap" aria-hidden="true">
-          <span class="pulse-ring"></span>
-          <span class="pulse-ring delay"></span>
-          <div class="squircle">
-            <svg class="logo-svg" viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <!-- Live acoustic waveform bars -->
-              <rect class="wave-bar b1" x="7" y="18" width="3.6" height="12" rx="1.8" fill="#FFFFFF" />
-              <rect class="wave-bar b2" x="13.5" y="13" width="3.6" height="22" rx="1.8" fill="#FFFFFF" />
-              <rect class="wave-bar b3" x="20" y="9.5" width="3.8" height="27" rx="1.9" fill="#FFFFFF" />
-              <rect class="wave-bar b4" x="26.7" y="15" width="3.6" height="18" rx="1.8" fill="#FFFFFF" />
-              <rect class="wave-bar b5" x="33.2" y="19" width="3.6" height="10" rx="1.8" fill="#FFFFFF" />
-              <!-- AI 4-point sparkle -->
+          <div class="trust-pill" aria-hidden="true">
+            <svg width="12" height="12" viewBox="0 0 13 13" fill="none" xmlns="http://www.w3.org/2000/svg">
               <path
-                class="sparkle"
-                d="M35.5 5.5L36.7 8.8L40 10L36.7 11.2L35.5 14.5L34.3 11.2L31 10L34.3 8.8L35.5 5.5Z"
-                fill="#FFE082"
+                d="M6.5 11.9167C6.5 11.9167 10.8333 9.75 10.8333 6.5V2.70833L6.5 1.08333L2.16667 2.70833V6.5C2.16667 9.75 6.5 11.9167 6.5 11.9167Z"
+                fill="currentColor"
+              />
+              <path
+                d="M4.875 6.5L5.95833 7.58333L8.125 5.41667"
+                stroke="#FFFFFF"
+                stroke-width="1.2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
               />
             </svg>
+            <span>本机隐私加密</span>
           </div>
-        </div>
+        </header>
 
-        <div class="title-row">
-          <h1 class="title">Meeting Copilot</h1>
-          <span id="splash-version" class="version-pill">v1.1</span>
-        </div>
-        <p class="subtitle">实时会议需求评审助手</p>
+        <!-- Real 4-Stage Boot Stepper (N1 / N2 / N3) -->
+        <ol id="splash-stepper" class="stepper" aria-label="本地核心启动阶段">
+          <li id="splash-stage-0" class="stage-row" data-state="active">
+            <div class="stage-left">
+              <span class="stage-icon" aria-hidden="true">
+                <svg class="ic-done" width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M2.5 6.2L4.8 8.5L9.5 3.8" stroke="#00B365" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <svg class="ic-active" width="6" height="6" viewBox="0 0 6 6" fill="none"><circle cx="3" cy="3" r="3" fill="#3370FF"/></svg>
+                <svg class="ic-pending" width="4" height="4" viewBox="0 0 4 4" fill="none"><circle cx="2" cy="2" r="2" fill="#9CA3AF"/></svg>
+              </span>
+              <span id="splash-stage-label-0" class="stage-label">初始化桌面工作区与本地窗口</span>
+            </div>
+            <span id="splash-stage-meta-0" class="stage-meta">进行中</span>
+          </li>
+          <li id="splash-stage-1" class="stage-row" data-state="pending">
+            <div class="stage-left">
+              <span class="stage-icon" aria-hidden="true">
+                <svg class="ic-done" width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M2.5 6.2L4.8 8.5L9.5 3.8" stroke="#00B365" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <svg class="ic-active" width="6" height="6" viewBox="0 0 6 6" fill="none"><circle cx="3" cy="3" r="3" fill="#3370FF"/></svg>
+                <svg class="ic-pending" width="4" height="4" viewBox="0 0 4 4" fill="none"><circle cx="2" cy="2" r="2" fill="#9CA3AF"/></svg>
+              </span>
+              <span id="splash-stage-label-1" class="stage-label">启动本地语音与检索推理引擎</span>
+            </div>
+            <span id="splash-stage-meta-1" class="stage-meta">等待中</span>
+          </li>
+          <li id="splash-stage-2" class="stage-row" data-state="pending">
+            <div class="stage-left">
+              <span class="stage-icon" aria-hidden="true">
+                <svg class="ic-done" width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M2.5 6.2L4.8 8.5L9.5 3.8" stroke="#00B365" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <svg class="ic-active" width="6" height="6" viewBox="0 0 6 6" fill="none"><circle cx="3" cy="3" r="3" fill="#3370FF"/></svg>
+                <svg class="ic-pending" width="4" height="4" viewBox="0 0 4 4" fill="none"><circle cx="2" cy="2" r="2" fill="#9CA3AF"/></svg>
+              </span>
+              <span id="splash-stage-label-2" class="stage-label">同步 Windows DPAPI 加密配置与知识库索引</span>
+            </div>
+            <span id="splash-stage-meta-2" class="stage-meta">等待中</span>
+          </li>
+          <li id="splash-stage-3" class="stage-row" data-state="pending">
+            <div class="stage-left">
+              <span class="stage-icon" aria-hidden="true">
+                <svg class="ic-done" width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M2.5 6.2L4.8 8.5L9.5 3.8" stroke="#00B365" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <svg class="ic-active" width="6" height="6" viewBox="0 0 6 6" fill="none"><circle cx="3" cy="3" r="3" fill="#3370FF"/></svg>
+                <svg class="ic-pending" width="4" height="4" viewBox="0 0 4 4" fill="none"><circle cx="2" cy="2" r="2" fill="#9CA3AF"/></svg>
+              </span>
+              <span id="splash-stage-label-3" class="stage-label">就绪校验并进入工作区</span>
+            </div>
+            <span id="splash-stage-meta-3" class="stage-meta">等待中</span>
+          </li>
+        </ol>
 
-        <div class="progress-block">
-          <div class="progress-track" role="progressbar" aria-label="启动进度">
+        <!-- Error Recovery Panel (N4 — Anti-Fake Honest Recovery) -->
+        <section id="splash-error-panel" class="error-panel" role="alert" aria-live="assertive">
+          <div class="error-title-row">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <circle cx="8" cy="8" r="7" stroke="currentColor" stroke-width="1.5" />
+              <path d="M8 4.8V8.4M8 10.8H8.01" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            </svg>
+            <span id="splash-error-title">本地语音与检索引擎未能就绪</span>
+          </div>
+          <p id="splash-error-detail" class="error-detail">
+            本地服务进程未能完成 127.0.0.1 握手，可能是安全软件拦截或首次解压被中断。您的知识库与加密密钥均完好无损。
+          </p>
+          <div class="error-actions">
+            <button id="splash-retry-btn" type="button" class="action-btn primary">重新启动引擎</button>
+            <button id="splash-logs-btn" type="button" class="action-btn secondary">打开日志目录</button>
+            <button id="splash-enter-btn" type="button" class="action-btn ghost">仍进入界面</button>
+          </div>
+        </section>
+
+        <footer class="progress-footer">
+          <div
+            id="splash-bar-track"
+            class="progress-track"
+            role="progressbar"
+            aria-label="启动进度"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow="24"
+          >
             <div id="splash-bar-fill" class="progress-fill"></div>
           </div>
-          <p id="splash-status" class="status-text">正在初始化桌面工作区…</p>
-        </div>
+          <div class="status-row">
+            <p id="splash-status" class="status-text">第 1 / 4 步 · 正在初始化桌面工作区…</p>
+            <span id="splash-metric" class="metric-text">24%</span>
+          </div>
+        </footer>
       </section>
     </main>
   </body>
