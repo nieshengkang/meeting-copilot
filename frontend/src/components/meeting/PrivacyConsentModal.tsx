@@ -53,45 +53,46 @@ export function PrivacyConsentModal({
           </button>
         </div>
 
-        <div className="space-y-3 px-5 py-4 text-sm text-ink-secondary">
-          <div className="rounded-xl border border-status-success/25 bg-status-success/10 p-3.5 text-xs leading-relaxed text-ink-primary">
-            <div className="flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-300">
+        <div className="space-y-3 px-[24px] py-[18px] text-sm text-ink-secondary">
+          <div className="rounded-[10px] bg-success-soft px-[16px] py-[14px] text-[12.5px] leading-[20px] text-ink-primary">
+            <div className="flex items-center gap-1.5 font-bold text-[#059669] dark:text-[#34D399]">
               <ShieldCheck className="h-4 w-4 shrink-0 text-status-success" />
-              <span>本机优先与零原始音频留存</span>
+              <span>本机优先与零原始音频留存承诺</span>
             </div>
-            <ul className="mt-2 list-disc space-y-1.5 pl-4 text-ink-secondary">
+            <ul className="mt-2 space-y-1.5 text-[12px] leading-[19px] text-ink-secondary">
               <li>
-                <strong className="text-ink-primary">仅本机处理</strong>
-                ：音频采集、转写记录与知识库数据均运行并保存在您的本机，不做云端账号同步或多人共享。
+                · <strong className="text-ink-primary">仅本机处理</strong>
+                ：转写记录、声纹特征与知识库均保存在您的本机，不做云端同步或多人共享。
               </li>
               <li>
-                <strong className="text-ink-primary">默认不保存原始音频</strong>
-                ：实时监听流仅在内存中重采样并转写为文字，绝不默认向硬盘落盘保存原始会议录音文件。
+                · <strong className="text-ink-primary">默认不保存原始音频</strong>
+                ：监听流仅在内存中重采样并实时转写，绝不默认向硬盘保存录音文件。
               </li>
               <li>
-                <strong className="text-ink-primary">密钥与外发透明</strong>
-                ：如您配置了云端语音识别与大模型，仅会向对应服务商发送实时识别与解释所需片段；演示模式下全程本地模拟。
+                · <strong className="text-ink-primary">外发透明可控</strong>
+                ：仅向您主动配置的云端识别与大模型发送识别片段，热词严禁外发文档正文。
               </li>
             </ul>
           </div>
-
-          <p className="text-xs leading-relaxed text-ink-secondary">
-            请在启用会议监听前确保符合您所在团队与公司的会议录制/转写合规要求，并在必要时告知参会成员。
-          </p>
         </div>
 
-        <div className="flex items-center justify-end gap-2.5 rounded-b-2xl border-t border-hairline bg-subtle/50 px-5 py-3.5">
-          <Button variant="secondary" size="sm" onClick={onCancel}>
-            取消
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            data-testid="confirm-privacy-consent"
-            onClick={onConfirm}
-          >
-            我已知晓，开始监听
-          </Button>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-b-2xl border-t border-hairline px-[24px] py-[14px]">
+          <span className="text-[11.5px] text-ink-muted">
+            请确保符合您所在团队的会议录制/转写合规要求
+          </span>
+          <div className="flex items-center gap-2">
+            <Button variant="secondary" size="sm" onClick={onCancel}>
+              取消
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              data-testid="confirm-privacy-consent"
+              onClick={onConfirm}
+            >
+              我已知晓，开始监听
+            </Button>
+          </div>
         </div>
       </div>
     </div>

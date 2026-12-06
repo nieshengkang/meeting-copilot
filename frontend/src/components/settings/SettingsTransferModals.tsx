@@ -1,13 +1,10 @@
 import { useEffect, useState } from 'react';
 import {
   AlertCircle,
-  CheckCircle2,
   Download,
-  FileJson,
-  KeyRound,
+  FileText,
   Loader2,
   Lock,
-  ShieldCheck,
   Upload,
 } from 'lucide-react';
 import type {
@@ -16,7 +13,6 @@ import type {
 } from '../../types/bridge';
 import type { AppSettings } from '../../types/contract';
 import {
-  Badge,
   Button,
   Dialog,
   DialogContent,
@@ -25,7 +21,7 @@ import {
   DialogHeader,
   DialogTitle,
   Input,
-  Switch,
+  cn,
 } from '../ui';
 
 const MIN_PASSPHRASE_LENGTH = 6;
@@ -105,6 +101,25 @@ function formatExportTimestamp(iso: string): string {
   });
 }
 
+function getPassphraseStrength(passphrase: string): {
+  label: string;
+  toneClass: string;
+} {
+  if (passphrase.length === 0) {
+    return { label: '', toneClass: '' };
+  }
+  const hasDigit = /\d/.test(passphrase);
+  const hasAlpha = /[a-zA-Z]/.test(passphrase);
+  const hasMixed = /[a-z]/.test(passphrase) && /[A-Z]/.test(passphrase);
+  if (passphrase.length >= 10 && hasDigit && (hasMixed || /[^a-zA-Z0-9]/.test(passphrase))) {
+    return { label: '口令强度：高', toneClass: 'text-status-success' };
+  }
+  if (passphrase.length >= 6 && (hasDigit || hasAlpha)) {
+    return { label: '口令强度：中', toneClass: 'text-brand dark:text-brand-hover' };
+  }
+  return { label: '口令过短', toneClass: 'text-status-danger' };
+}
+
 export interface ExportSettingsModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -116,6 +131,10 @@ export interface ExportSettingsModalProps {
   onConfirmExport: (options: { includeSecrets: boolean; passphrase: string }) => Promise<void>;
 }
 
+/**
+ * Figma Screen H Panel 3: Dual-mode settings export modal
+ * (AES-256-GCM Encrypted Backup vs Sanitized Share Template).
+ */
 export function ExportSettingsModal({
   open,
   onOpenChange,
@@ -146,7 +165,8 @@ export function ExportSettingsModal({
     }
     setValidationError(null);
     onClearError?.();
-    if (includeSecrets) {
+    const effectiveIncludeSecrets = includeSecrets && canIncludeSecrets;
+    if (effectiveIncludeSecrets) {
       if (passphrase.length < MIN_PASSPHRASE_LENGTH) {
         setValidationError(`迁移口令至少需要 ${MIN_PASSPHRASE_LENGTH} 个字符`);
         return;
@@ -157,12 +177,14 @@ export function ExportSettingsModal({
       }
     }
     await onConfirmExport({
-      includeSecrets: includeSecrets && canIncludeSecrets,
-      passphrase: includeSecrets ? passphrase : '',
+      includeSecrets: effectiveIncludeSecrets,
+      passphrase: effectiveIncludeSecrets ? passphrase : '',
     });
   };
 
   const displayError = validationError ?? error;
+  const encryptedSelected = includeSecrets && canIncludeSecrets;
+  const strength = getPassphraseStrength(passphrase);
 
   return (
     <Dialog open={open} onOpenChange={(next) => (!busy ? onOpenChange(next) : undefined)}>
@@ -179,174 +201,224 @@ export function ExportSettingsModal({
             e.preventDefault();
           }
         }}
-        className="max-w-[480px] gap-4 p-6"
+        className="max-w-[540px] gap-4 rounded-[16px] p-[24px]"
       >
-        <DialogHeader>
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-callout text-brand dark:text-brand-hover">
-              <Download className="h-4.5 w-4.5" />
-            </div>
-            <div>
-              <DialogTitle>导出系统设置</DialogTitle>
-              <DialogDescription>
-                打包为便携配置文件，方便在另一台电脑一键还原使用
-              </DialogDescription>
-            </div>
-          </div>
+        <DialogHeader className="space-y-1 text-left">
+          <DialogTitle className="text-[16px] font-bold leading-[23px] text-ink-primary">
+            导出系统设置
+          </DialogTitle>
+          <DialogDescription className="text-[12.5px] leading-[18px] text-ink-secondary">
+            已自动剔除本机硬件音频设备 ID 与代理配置，保障跨电脑迁移安全
+          </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
-          {/* Export scope summary */}
-          <div className="space-y-1.5 rounded-xl border border-hairline bg-canvas/80 p-3.5 text-xs text-ink-secondary">
-            <div className="font-semibold text-ink-primary">将包含以下配置内容：</div>
-            <ul className="space-y-1.5 pl-1">
-              <li className="flex items-center gap-1.5">
-                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-status-success" />
-                <span>语音识别、主备大模型档案、向量模型及解释分段参数</span>
-              </li>
-              <li className="flex items-center gap-1.5">
-                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-status-success" />
-                <span>外观主题偏好与侧边栏展开状态</span>
-              </li>
-              <li className="flex items-center gap-1.5">
-                <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
-                <span>自动剔除本机硬件音频设备 ID，跨电脑导入不破坏录音设备</span>
-              </li>
-              <li className="flex items-center gap-1.5">
-                <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
-                <span>
-                  网络模式、代理地址、NO_PROXY 与代理密码属于本机配置，不会写入导出 JSON
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-[16px]">
+          {/* Screen H Panel 3: 2-Column Mode Selector Cards */}
+          <div className="grid grid-cols-1 gap-[12px] sm:grid-cols-2">
+            <button
+              type="button"
+              disabled={!canIncludeSecrets || busy}
+              onClick={() => {
+                setIncludeSecrets(true);
+                setValidationError(null);
+                onClearError?.();
+              }}
+              className={cn(
+                'rounded-[10px] border p-[14px] text-left transition-all disabled:cursor-not-allowed disabled:opacity-55',
+                encryptedSelected
+                  ? 'border-[1.5px] border-brand bg-callout'
+                  : 'border-hairline bg-canvas hover:border-border-soft',
+              )}
+            >
+              <div className="flex items-center gap-[7px]">
+                <span
+                  className={cn(
+                    'inline-flex h-[12px] w-[12px] shrink-0 rounded-full border',
+                    encryptedSelected
+                      ? 'border-brand bg-brand'
+                      : 'border-border-soft bg-surface',
+                  )}
+                />
+                <Lock className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                <span
+                  className={cn(
+                    'text-[13px] font-bold leading-[18px]',
+                    encryptedSelected
+                      ? 'text-brand dark:text-brand-hover'
+                      : 'text-ink-primary',
+                  )}
+                >
+                  加密备份（含 API Key）
                 </span>
-              </li>
-            </ul>
+              </div>
+              <p className="mt-[6px] text-[11.5px] leading-[17px] text-ink-secondary">
+                {canIncludeSecrets
+                  ? '采用 scrypt + AES-256-GCM 口令加密并绑定 AAD 防篡改，适合本人跨电脑一键迁移。'
+                  : encryptionAvailable
+                    ? '当前尚未保存任何云端 API 密钥，暂无需加密备份。'
+                    : '本机系统加密存储不可用，请使用脱敏模板导出。'}
+              </p>
+            </button>
+
+            <button
+              type="button"
+              data-testid="export-include-secrets-switch"
+              disabled={busy}
+              aria-pressed={!encryptedSelected}
+              aria-label="脱敏模板（不含密钥）"
+              onClick={() => {
+                setIncludeSecrets(false);
+                setValidationError(null);
+                onClearError?.();
+              }}
+              className={cn(
+                'rounded-[10px] border p-[14px] text-left transition-all',
+                !encryptedSelected
+                  ? 'border-[1.5px] border-brand bg-callout'
+                  : 'border-hairline bg-canvas hover:border-border-soft',
+              )}
+            >
+              <div className="flex items-center gap-[7px]">
+                <span
+                  className={cn(
+                    'inline-flex h-[12px] w-[12px] shrink-0 rounded-full border',
+                    !encryptedSelected
+                      ? 'border-brand bg-brand'
+                      : 'border-border-soft bg-surface',
+                  )}
+                />
+                <FileText className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+                <span
+                  className={cn(
+                    'text-[13px] font-bold leading-[18px]',
+                    !encryptedSelected
+                      ? 'text-brand dark:text-brand-hover'
+                      : 'text-ink-primary',
+                  )}
+                >
+                  脱敏模板（不含密钥）
+                </span>
+              </div>
+              <p className="mt-[6px] text-[11.5px] leading-[17px] text-ink-secondary">
+                仅保留服务商/模型、热词与外观参数，彻底移除全部 API Key，适合团队内部分享配置。
+              </p>
+            </button>
           </div>
 
-          {/* Encrypted secrets toggle */}
-          <div className="rounded-xl border border-callout-border bg-callout/70 p-3.5">
-            <div className="flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <KeyRound className="h-3.5 w-3.5 text-brand dark:text-brand-hover" />
-                  <span className="text-sm font-medium text-ink-primary">
-                    包含 API 密钥（加密保护）
+          {encryptedSelected ? (
+            <div className="space-y-[10px]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label
+                  htmlFor="export-passphrase-input"
+                  className="text-[12.5px] font-medium text-ink-primary"
+                >
+                  设置加密口令（至少 {MIN_PASSPHRASE_LENGTH} 位，导入时需输入同一口令）
+                </label>
+                <span className="rounded-[5px] bg-success-soft px-[8px] py-[2px] text-[11px] font-medium text-status-success">
+                  将加密封装 {savedSecretCount} 项本机密钥
+                </span>
+              </div>
+
+              <div className="relative">
+                <Input
+                  id="export-passphrase-input"
+                  data-testid="export-passphrase-input"
+                  type="password"
+                  autoComplete="new-password"
+                  value={passphrase}
+                  disabled={busy}
+                  onChange={(e) => {
+                    setPassphrase(e.target.value);
+                    setValidationError(null);
+                    onClearError?.();
+                  }}
+                  placeholder="请设置迁移口令，在新电脑导入时输入"
+                  className="h-[38px] pr-24"
+                />
+                {strength.label ? (
+                  <span
+                    className={cn(
+                      'pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11.5px] font-medium',
+                      strength.toneClass,
+                    )}
+                  >
+                    {strength.label}
                   </span>
-                  <Badge
-                    variant={canIncludeSecrets ? 'brand' : 'default'}
-                    size="sm"
-                    shape="pill"
-                  >
-                    {canIncludeSecrets ? `${savedSecretCount} 项已存密钥` : '暂无已存密钥'}
-                  </Badge>
-                </div>
-                <p className="mt-1 text-[11px] leading-relaxed text-ink-secondary">
-                  {canIncludeSecrets
-                    ? '使用 AES-256-GCM + 临时口令加密封装，永不明文落盘；关闭则导出脱敏配置。'
-                    : encryptionAvailable
-                      ? '当前尚未保存任何云端 API 密钥，将仅导出非敏感配置。'
-                      : '系统加密存储不可用，仅支持导出非敏感配置。'}
-                </p>
+                ) : null}
               </div>
-              <Switch
-                data-testid="export-include-secrets-switch"
-                checked={includeSecrets && canIncludeSecrets}
-                disabled={!canIncludeSecrets || busy}
-                onCheckedChange={(checked) => {
-                  setIncludeSecrets(checked);
-                  setValidationError(null);
-                  onClearError?.();
-                }}
-                aria-label="包含加密 API 密钥"
-              />
+
+              <div>
+                <label
+                  htmlFor="export-passphrase-confirm-input"
+                  className="block text-[12px] font-medium text-ink-secondary"
+                >
+                  确认加密口令
+                </label>
+                <Input
+                  id="export-passphrase-confirm-input"
+                  data-testid="export-passphrase-confirm-input"
+                  type="password"
+                  autoComplete="new-password"
+                  value={confirmPassphrase}
+                  disabled={busy}
+                  onChange={(e) => {
+                    setConfirmPassphrase(e.target.value);
+                    setValidationError(null);
+                    onClearError?.();
+                  }}
+                  placeholder="再次输入加密口令以防拼写失误"
+                  className="mt-1 h-[38px]"
+                />
+              </div>
             </div>
-
-            {includeSecrets && canIncludeSecrets ? (
-              <div className="mt-3.5 space-y-3 border-t border-hairline pt-3.5">
-                <div>
-                  <label
-                    htmlFor="export-passphrase-input"
-                    className="block text-xs font-medium text-ink-primary"
-                  >
-                    设置迁移口令（至少 {MIN_PASSPHRASE_LENGTH} 位）
-                  </label>
-                  <Input
-                    id="export-passphrase-input"
-                    data-testid="export-passphrase-input"
-                    type="password"
-                    autoComplete="new-password"
-                    value={passphrase}
-                    disabled={busy}
-                    onChange={(e) => {
-                      setPassphrase(e.target.value);
-                      setValidationError(null);
-                      onClearError?.();
-                    }}
-                    placeholder="请设置一个临时口令，在新电脑导入时输入"
-                    className="mt-1.5"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="export-passphrase-confirm-input"
-                    className="block text-xs font-medium text-ink-primary"
-                  >
-                    确认迁移口令
-                  </label>
-                  <Input
-                    id="export-passphrase-confirm-input"
-                    data-testid="export-passphrase-confirm-input"
-                    type="password"
-                    autoComplete="new-password"
-                    value={confirmPassphrase}
-                    disabled={busy}
-                    onChange={(e) => {
-                      setConfirmPassphrase(e.target.value);
-                      setValidationError(null);
-                      onClearError?.();
-                    }}
-                    placeholder="再次输入迁移口令以防拼写失误"
-                    className="mt-1.5"
-                  />
-                </div>
-              </div>
-            ) : null}
-          </div>
+          ) : null}
 
           {displayError ? (
             <div
               role="alert"
               data-testid="export-error-alert"
-              className="flex items-start gap-2 rounded-lg border border-status-danger/30 bg-status-danger/10 px-3 py-2.5 text-xs text-rose-700 dark:text-rose-300"
+              className="flex items-start gap-2 rounded-[8px] border border-status-danger/30 bg-danger-soft px-3 py-2.5 text-xs text-rose-700 dark:text-rose-300"
             >
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-status-danger" />
               <span>{displayError}</span>
             </div>
           ) : null}
 
-          <DialogFooter className="pt-1">
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              disabled={busy}
-              onClick={() => onOpenChange(false)}
-            >
-              取消
-            </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              size="sm"
-              data-testid="export-confirm-btn"
-              disabled={busy}
-            >
-              {busy ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Download className="h-3.5 w-3.5" />
-              )}
-              <span>{busy ? '正在导出…' : '选择位置并导出'}</span>
-            </Button>
+          <DialogFooter className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-[14px] sm:justify-between">
+            <span className="text-[11.5px] text-ink-muted">
+              永不明文落盘 · 导入任一步失败自动原子回滚
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={busy}
+                onClick={() => onOpenChange(false)}
+              >
+                取消
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                size="sm"
+                data-testid="export-confirm-btn"
+                disabled={busy}
+              >
+                {busy ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {busy
+                    ? '正在导出…'
+                    : encryptedSelected
+                      ? '生成加密备份 (.mc-settings.json)'
+                      : '导出脱敏配置'}
+                </span>
+              </Button>
+            </div>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -369,6 +441,10 @@ export interface ImportSettingsModalProps {
   onConfirmImport: (passphrase: string) => Promise<void>;
 }
 
+/**
+ * Figma Screen K Panel 5: Atomic settings import preview modal
+ * showing two-column diff ("将导入并生效项" vs "自动保留本机环境（不覆盖）").
+ */
 export function ImportSettingsModal({
   pending,
   onClose,
@@ -416,103 +492,86 @@ export function ImportSettingsModal({
             e.preventDefault();
           }
         }}
-        className="max-w-[500px] gap-4 p-6"
+        className="max-w-[540px] gap-4 rounded-[16px] p-[24px]"
       >
-        <DialogHeader>
-          <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-soft text-brand dark:text-brand-hover">
-              <Upload className="h-4 w-4" />
-            </div>
-            <div className="min-w-0">
-              <DialogTitle>确认导入系统设置</DialogTitle>
-              <DialogDescription className="truncate">
-                {pending?.fileName ?? '核对配置文件内容并应用到本机'}
-              </DialogDescription>
-            </div>
+        <DialogHeader className="text-left">
+          <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
+            <DialogTitle className="truncate text-[15.5px] font-bold leading-[22px] text-ink-primary">
+              确认导入系统配置{pending?.fileName ? `（${pending.fileName}）` : ''}
+            </DialogTitle>
+            {pending ? (
+              <span
+                data-testid="import-secrets-badge"
+                className={cn(
+                  'inline-flex shrink-0 items-center gap-1 rounded-[5px] px-[8px] py-[2px] text-[11px] font-medium leading-[16px]',
+                  pending.preview.includesSecrets
+                    ? 'bg-success-soft text-status-success'
+                    : 'bg-subtle text-ink-secondary',
+                )}
+              >
+                {pending.preview.includesSecrets
+                  ? '✓ 含加密 API 密钥 · AES-256-GCM'
+                  : '仅基础配置（不含密钥）'}
+              </span>
+            ) : null}
           </div>
+          {pending ? (
+            <DialogDescription className="text-[12px] text-ink-muted">
+              版本 v{pending.preview.appVersion} · 导出于{' '}
+              {formatExportTimestamp(pending.preview.exportedAt)}
+            </DialogDescription>
+          ) : null}
         </DialogHeader>
 
         {pending ? (
-          <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
-            {/* File preview summary */}
-            <div className="rounded-xl border border-hairline bg-subtle/50 p-4 text-xs">
-              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-2.5">
-                <span className="inline-flex items-center gap-1.5 font-medium text-ink-primary">
-                  <FileJson className="h-3.5 w-3.5 text-brand dark:text-brand-hover" />
-                  <span>v{pending.preview.appVersion}</span>
-                  <span className="text-ink-muted">·</span>
-                  <span className="text-ink-secondary">
-                    {formatExportTimestamp(pending.preview.exportedAt)}
-                  </span>
-                </span>
-                <Badge
-                  variant={pending.preview.includesSecrets ? 'brand' : 'default'}
-                  size="sm"
-                  shape="pill"
-                  data-testid="import-secrets-badge"
-                >
-                  {pending.preview.includesSecrets ? (
-                    <>
-                      <Lock className="h-3 w-3" />
-                      <span>含加密 API 密钥</span>
-                    </>
-                  ) : (
-                    <span>仅基础配置（不含密钥）</span>
-                  )}
-                </Badge>
-              </div>
-
-              <dl className="space-y-2">
-                <div className="flex items-center justify-between gap-4">
-                  <dt className="text-ink-muted">语音识别</dt>
-                  <dd className="truncate font-medium text-ink-primary">
-                    {pending.preview.asrProvider} / {pending.preview.asrEngine}
-                  </dd>
+          <form onSubmit={(e) => void handleSubmit(e)} className="space-y-[16px]">
+            {/* Screen K Panel 5: Two-Column Apply vs Preserve Comparison */}
+            <div className="grid grid-cols-1 gap-[12px] sm:grid-cols-2">
+              <div className="rounded-[10px] border border-callout-border/60 bg-callout p-[14px]">
+                <div className="text-[12.5px] font-bold leading-[18px] text-brand dark:text-brand-hover">
+                  将导入并生效项
                 </div>
-                <div className="flex items-center justify-between gap-4">
-                  <dt className="text-ink-muted">主解释模型</dt>
-                  <dd className="truncate font-medium text-ink-primary">
-                    {pending.preview.primaryLlmName}
+                <ul className="mt-[8px] space-y-[5px] text-[12px] leading-[18px] text-ink-secondary">
+                  <li>
+                    · 语音识别：{pending.preview.asrProvider} / {pending.preview.asrEngine}
+                  </li>
+                  <li>
+                    · 主模型：{pending.preview.primaryLlmName}
                     {pending.preview.primaryLlmModel
                       ? ` (${pending.preview.primaryLlmModel})`
                       : ''}{' '}
-                    · 共 {pending.preview.llmProfileCount} 个档案
-                  </dd>
-                </div>
-                <div className="flex items-center justify-between gap-4">
-                  <dt className="text-ink-muted">知识库向量</dt>
-                  <dd className="truncate font-medium text-ink-primary">
-                    {pending.preview.embeddingProvider}
-                    {pending.preview.embeddingModel
-                      ? ` / ${pending.preview.embeddingModel}`
-                      : ''}
-                  </dd>
-                </div>
-                <div className="flex items-center justify-between gap-4">
-                  <dt className="text-ink-muted">解释详略 / 主题</dt>
-                  <dd className="font-medium text-ink-primary">
+                    · 共 {pending.preview.llmProfileCount} 项
+                  </li>
+                  <li>
+                    · 向量与偏好：{pending.preview.embeddingModel || pending.preview.embeddingProvider} ·{' '}
                     {VERBOSITY_LABELS[pending.preview.verbosity] ?? pending.preview.verbosity} ·{' '}
                     {THEME_LABELS[pending.preview.theme] ?? pending.preview.theme}
-                  </dd>
-                </div>
-              </dl>
-            </div>
+                  </li>
+                </ul>
+              </div>
 
-            <div className="flex items-start gap-2 rounded-lg border border-brand/20 bg-brand-soft/50 px-3 py-2 text-[11px] text-ink-secondary">
-              <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
-              <span>
-                导入将保留本机当前的扬声器、麦克风与网络/代理配置；
-                {pending.preview.includesSecrets
-                  ? '解密后的 API 密钥将重新通过本机系统加密落盘。'
-                  : '不含密钥的配置不会清除本机已保存的 API 密钥。'}
-              </span>
+              <div className="rounded-[10px] border border-hairline bg-canvas p-[14px]">
+                <div className="text-[12.5px] font-bold leading-[18px] text-ink-primary">
+                  自动保留本机环境（不覆盖）
+                </div>
+                <ul className="mt-[8px] space-y-[5px] text-[12px] leading-[18px] text-ink-secondary">
+                  <li>· 本电脑 WASAPI 扬声器与麦克风设备 ID</li>
+                  <li>· 本电脑网络策略与系统代理密码</li>
+                  <li>
+                    ·{' '}
+                    {pending.preview.includesSecrets
+                      ? '解密密钥重新经本机系统加密落盘'
+                      : '不清除本机已保存的现有 API 密钥'}
+                  </li>
+                </ul>
+              </div>
             </div>
 
             {pending.preview.includesSecrets ? (
               <div>
                 <label
                   htmlFor="import-passphrase-input"
-                  className="block text-xs font-medium text-ink-primary"
+                  className="block text-[12.5px] font-medium text-ink-primary"
                 >
                   输入导出时设置的迁移口令
                 </label>
@@ -530,7 +589,7 @@ export function ImportSettingsModal({
                     onClearError?.();
                   }}
                   placeholder="请输入迁移口令以解密并同步 API 密钥"
-                  className="mt-1.5"
+                  className="mt-1.5 h-[38px]"
                 />
               </div>
             ) : null}
@@ -539,37 +598,42 @@ export function ImportSettingsModal({
               <div
                 role="alert"
                 data-testid="import-error-alert"
-                className="flex items-start gap-2 rounded-lg border border-status-danger/30 bg-status-danger/10 px-3 py-2.5 text-xs text-rose-700 dark:text-rose-300"
+                className="flex items-start gap-2 rounded-[8px] border border-status-danger/30 bg-danger-soft px-3 py-2.5 text-xs text-rose-700 dark:text-rose-300"
               >
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-status-danger" />
                 <span>{displayError}</span>
               </div>
             ) : null}
 
-            <DialogFooter className="pt-1">
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                disabled={busy}
-                onClick={onClose}
-              >
-                取消
-              </Button>
-              <Button
-                type="submit"
-                variant="primary"
-                size="sm"
-                data-testid="import-confirm-btn"
-                disabled={busy}
-              >
-                {busy ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Upload className="h-3.5 w-3.5" />
-                )}
-                <span>{busy ? '正在导入并应用…' : '确认导入并应用'}</span>
-              </Button>
+            <DialogFooter className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-[14px] sm:justify-between">
+              <span className="text-[11.5px] text-ink-muted">
+                一次性 importToken · 任意步骤失败自动原子回滚原配置
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={busy}
+                  onClick={onClose}
+                >
+                  取消
+                </Button>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  data-testid="import-confirm-btn"
+                  disabled={busy}
+                >
+                  {busy ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="h-3.5 w-3.5" />
+                  )}
+                  <span>{busy ? '正在导入并应用…' : '确认原子导入'}</span>
+                </Button>
+              </div>
             </DialogFooter>
           </form>
         ) : null}

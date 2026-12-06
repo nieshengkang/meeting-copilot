@@ -303,26 +303,34 @@ export function KnowledgeBaseSidebarPanel({
       </div>
 
       {/* Active Embedding Engine Card (Figma Screen C bottom card) */}
-      {activeEmbedding ? (
-        <div className="mt-3 flex flex-col gap-[4px] rounded-[8px] bg-canvas p-[12px]">
-          <div className="text-[11px] font-medium leading-[16px] text-ink-secondary">
-            当前索引引擎
+      {activeEmbedding ? (() => {
+        const selectedKb = kbs.find((kb) => kb.id === selectedKbId) ?? kbs[0] ?? null;
+        const dimSuffix =
+          selectedKb && selectedKb.embedding_dim > 0
+            ? ` · ${selectedKb.embedding_dim}d`
+            : '';
+        return (
+          <div className="mt-3 flex flex-col gap-[4px] rounded-[8px] bg-canvas p-[12px]">
+            <div className="text-[11px] font-medium leading-[16px] text-ink-secondary">
+              当前索引引擎
+            </div>
+            <div className="tabular-nums-strict truncate font-mono text-[11.5px] font-medium leading-[17px] text-ink-primary">
+              {activeEmbedding.model}
+              {dimSuffix}
+            </div>
+            <div className="truncate text-[11px] font-normal leading-[16px] text-ink-muted">
+              LanceDB 向量 + BM25 混合召回
+            </div>
+            {activeEmbedding.is_mock ? (
+              <MockModeBadge
+                compact
+                label="模拟模式（非真实云端 Embedding）"
+                className="mt-1 self-start"
+              />
+            ) : null}
           </div>
-          <div className="truncate font-mono text-[12px] font-medium leading-[17px] text-ink-primary">
-            {activeEmbedding.model}
-          </div>
-          <div className="truncate text-[11px] font-normal leading-[16px] text-ink-muted">
-            LanceDB 向量 + BM25 混合召回
-          </div>
-          {activeEmbedding.is_mock ? (
-            <MockModeBadge
-              compact
-              label="模拟模式（非真实云端 Embedding）"
-              className="mt-1 self-start"
-            />
-          ) : null}
-        </div>
-      ) : null}
+        );
+      })() : null}
 
       {/* Create KB Dialog */}
       <Dialog

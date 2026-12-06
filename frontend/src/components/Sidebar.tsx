@@ -97,7 +97,13 @@ export function Sidebar({
     if (useExactFigmaAsset) {
       return (
         <span className="inline-flex h-[16px] w-[16px] shrink-0 items-center justify-center">
-          <img src={item.figmaSrc} alt="" width={16} height={16} />
+          <img
+            src={item.figmaSrc}
+            alt=""
+            width={16}
+            height={16}
+            className={cn(!item.figmaIsBrandColored && 'dark:brightness-125')}
+          />
         </span>
       );
     }

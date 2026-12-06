@@ -155,7 +155,7 @@ export function PrdPreviewBody({
               </div>
 
               {preview.highlightChunkId ? (
-                <Badge variant="warning" size="sm" shape="pill">
+                <Badge variant="brand" size="sm" shape="pill">
                   <Sparkles className="h-3 w-3" />
                   <span>已高亮定位命中分块</span>
                 </Badge>
@@ -191,9 +191,9 @@ export function PrdPreviewBody({
                     data-highlighted={isHighlighted ? 'true' : 'false'}
                     onClick={() => onSelectChunk?.(chunk.id)}
                     className={cn(
-                      'rounded-[8px] border p-3 transition-all',
+                      'cursor-pointer rounded-[8px] border p-3 transition-all',
                       isHighlighted
-                        ? 'border-status-warning/60 bg-status-warning/10 shadow-card ring-2 ring-status-warning/35'
+                        ? 'border-callout-border bg-callout shadow-card ring-1 ring-brand/25'
                         : 'border-hairline bg-surface hover:border-border-soft',
                     )}
                   >
@@ -203,7 +203,7 @@ export function PrdPreviewBody({
                           className={cn(
                             'tabular-nums-strict inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold',
                             isHighlighted
-                              ? 'bg-status-warning/20 text-amber-800 dark:text-amber-200'
+                              ? 'bg-brand-soft text-brand dark:text-brand-hover'
                               : 'bg-subtle text-ink-secondary',
                           )}
                         >
@@ -221,7 +221,7 @@ export function PrdPreviewBody({
                       {isHighlighted ? (
                         <span
                           data-testid="highlighted-chunk-badge"
-                          className="rounded-full bg-status-warning px-2 py-0.5 text-[10px] font-semibold text-white"
+                          className="rounded-full bg-brand px-2 py-0.5 text-[10px] font-semibold text-white"
                         >
                           命中片段
                         </span>

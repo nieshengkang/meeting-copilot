@@ -28,6 +28,7 @@ import type {
 
 export interface UsageOverviewPageProps {
   onNavigateToSettings?: () => void;
+  onNavigateToMeeting?: () => void;
 }
 
 function isValidUsageSummary(val: unknown): val is UsageSummaryResponse {
@@ -60,6 +61,7 @@ function isValidUsageDaily(val: unknown): val is UsageDailyResponse {
 
 export function UsageOverviewPage({
   onNavigateToSettings,
+  onNavigateToMeeting,
 }: UsageOverviewPageProps) {
   const apiClient = useConnectionStore((s) => s.apiClient);
   const serverStatus = useConnectionStore((s) => s.serverStatus);
@@ -379,6 +381,7 @@ export function UsageOverviewPage({
                   onRetry={() => void fetchDaily()}
                   tzLabel={tzLabel}
                   onNavigateToSettings={onNavigateToSettings}
+                  onNavigateToMeeting={onNavigateToMeeting}
                 />
 
                 <section
