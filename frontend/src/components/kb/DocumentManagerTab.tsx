@@ -15,7 +15,7 @@ import iconSearch from '../../assets/figma/icon-search.svg';
 import iconUploadCloud from '../../assets/figma/icon-upload-cloud.svg';
 import type { UploadQueueItem } from '../../stores/kbStore';
 import { KB_ALLOWED_FILE_DISPLAY, type KbDocumentSummary } from '../../types/contract';
-import { getDocumentFormatMeta } from './docFormatMeta';
+import { DocumentFormat3DIcon, getDocumentFormatMeta } from './docFormatMeta';
 import {
   Badge,
   Button,
@@ -39,6 +39,7 @@ export interface DocumentManagerTabProps {
   kbName: string;
   documents: KbDocumentSummary[];
   selectedDocId?: string | null;
+  externalFilterText?: string;
   loadingDocs: boolean;
   docActionMap: Record<string, 'toggling' | 'reparsing' | 'deleting' | undefined>;
   uploadQueue: UploadQueueItem[];
@@ -157,6 +158,7 @@ export function DocumentManagerTab({
   kbName,
   documents,
   selectedDocId = null,
+  externalFilterText,
   loadingDocs,
   docActionMap,
   uploadQueue,
@@ -171,7 +173,8 @@ export function DocumentManagerTab({
   const [confirmDeleteDoc, setConfirmDeleteDoc] = useState<KbDocumentSummary | null>(
     null,
   );
-  const [filterText, setFilterText] = useState('');
+  const [localFilterText, setLocalFilterText] = useState('');
+  const filterText = externalFilterText ?? localFilterText;
 
   const filteredDocuments = useMemo(() => {
     const q = filterText.trim().toLowerCase();
@@ -225,45 +228,46 @@ export function DocumentManagerTab({
   );
 
   return (
-    <div className="space-y-[14px]">
-      {/* Screen C Top Search Row */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex h-[36px] w-full items-center gap-[8px] rounded-[8px] border border-border-soft bg-surface px-[12px] transition-colors focus-within:border-brand sm:w-[310px]">
-          <img
-            src={iconSearch}
-            alt=""
-            width={14}
-            height={14}
-            className="shrink-0 dark:brightness-125"
-          />
-          <input
-            type="text"
-            value={filterText}
-            onChange={(e) => setFilterText(e.target.value)}
-            aria-label="搜索文档名或格式"
-            placeholder="搜索文档名、章节或格式..."
-            className="w-full bg-transparent text-[13px] leading-[18px] text-ink-primary placeholder:text-ink-muted focus:outline-none"
-          />
+    <div className="space-y-[12px]">
+      {externalFilterText === undefined ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex h-[34px] w-full items-center gap-[8px] rounded-[8px] border border-border-soft bg-surface px-[12px] transition-colors focus-within:border-brand sm:w-[290px]">
+            <img
+              src={iconSearch}
+              alt=""
+              width={14}
+              height={14}
+              className="shrink-0 dark:brightness-125"
+            />
+            <input
+              type="text"
+              value={localFilterText}
+              onChange={(e) => setLocalFilterText(e.target.value)}
+              aria-label="搜索文档名或格式"
+              placeholder="搜索文档名、章节或格式..."
+              className="w-full bg-transparent text-[13px] leading-[18px] text-ink-primary placeholder:text-ink-muted focus:outline-none"
+            />
+          </div>
+
+          <span className="tabular-nums-strict text-[12px] leading-[18px] text-ink-secondary">
+            {kbName || '当前知识库'} · 展示 {filteredDocuments.length} / {documents.length} 篇
+          </span>
         </div>
+      ) : null}
 
-        <span className="tabular-nums-strict text-[12px] leading-[18px] text-ink-secondary">
-          {kbName || '当前知识库'} · 展示 {filteredDocuments.length} / {documents.length} 篇
-        </span>
-      </div>
-
-      {/* Screen C Compact Dashed Upload Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-dashed border-callout-border bg-surface px-[16px] py-[12px]">
-        <div className="flex min-w-0 items-center gap-[10px] text-[12.5px] leading-[18px] text-ink-secondary">
-          <img src={iconUploadCloud} alt="" width={18} height={18} className="shrink-0" />
+      {/* Screen C Compact Dashed Upload Bar (single-row crisp bar) */}
+      <div className="flex items-center justify-between gap-2 rounded-[12px] border border-dashed border-[#BFDBFE] bg-[#F8FAFF] px-[13px] py-[8.5px] dark:border-callout-border dark:bg-surface">
+        <div className="flex min-w-0 flex-1 items-center gap-[8px] text-[12px] leading-[17px] text-ink-secondary">
+          <img src={iconUploadCloud} alt="" width={16} height={16} className="shrink-0" />
           <span className="truncate">
-            拖拽文件上传 · 支持 .docx / .xlsx / .xls / .pdf / .md / .csv / .txt
+            拖拽文件上传 · 支持 .docx / .xlsx / .pdf / .md / .csv
           </span>
         </div>
         <button
           type="button"
           disabled={disabled || !kbId}
           onClick={onRequestUpload}
-          className="shrink-0 text-[12.5px] font-medium leading-[18px] text-brand transition-opacity hover:opacity-80 disabled:opacity-40 dark:text-brand-hover"
+          className="shrink-0 whitespace-nowrap rounded-full bg-[#EFF6FF] px-[10px] py-[3px] text-[11.5px] font-semibold leading-[16px] text-brand transition-opacity hover:opacity-85 disabled:opacity-40 dark:bg-brand-soft dark:text-brand-hover"
         >
           选择文件
         </button>
@@ -393,18 +397,18 @@ export function DocumentManagerTab({
           />
         </div>
       ) : (
-        <div className="overflow-hidden rounded-[12px] border border-hairline bg-surface shadow-card">
-          <div className="overflow-x-auto">
+        <div className="overflow-hidden rounded-[16px] border border-[#E2E9F5] bg-surface shadow-[0_2px_10px_rgba(37,99,235,0.03)] dark:border-hairline">
+          <div className="w-full overflow-x-auto">
             <table
               data-testid="kb-document-table"
-              className="min-w-full divide-y divide-hairline text-left text-xs"
+              className="w-full table-fixed divide-y divide-hairline text-left text-xs"
             >
-              <thead className="bg-canvas text-[12px] font-medium leading-[18px] text-ink-secondary">
+              <thead className="bg-[#F8FAFD] text-[11.5px] font-semibold leading-[17px] text-ink-secondary dark:bg-canvas">
                 <tr>
-                  <th className="px-[16px] py-[11px] font-medium">文档名称</th>
-                  <th className="w-[100px] px-[12px] py-[11px] font-medium">格式</th>
-                  <th className="w-[104px] px-[12px] py-[11px] font-medium">切片与规模</th>
-                  <th className="w-[96px] px-[16px] py-[11px] text-right font-medium">启用</th>
+                  <th className="px-[12px] py-[9px] font-semibold">文档名称</th>
+                  <th className="w-[66px] px-[4px] py-[9px] font-semibold">格式</th>
+                  <th className="w-[46px] px-[4px] py-[9px] font-semibold">切片</th>
+                  <th className="w-[48px] px-[8px] py-[9px] text-right font-semibold">启用</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-hairline bg-surface">
@@ -427,46 +431,51 @@ export function DocumentManagerTab({
                       onClick={() => void onPreview(doc.id)}
                       className={cn(
                         'group h-12 cursor-pointer transition-colors',
-                        isSelected ? 'bg-callout' : 'bg-surface hover:bg-subtle/45',
+                        isSelected
+                          ? 'bg-[#EFF6FF]/90 dark:bg-callout'
+                          : 'bg-surface hover:bg-[#F8FAFD] dark:hover:bg-subtle/45',
                       )}
                     >
-                      <td className="max-w-md px-[16px] py-[12px]">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-[8px]">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                void onPreview(doc.id);
-                              }}
-                              className={cn(
-                                'block max-w-full truncate text-left text-[13.5px] leading-[19px] transition-colors',
-                                isSelected
-                                  ? 'font-bold text-brand dark:text-brand-hover'
-                                  : 'font-medium text-ink-primary group-hover:text-brand dark:group-hover:text-brand-hover',
-                              )}
-                              title={doc.filename}
-                            >
-                              {doc.filename}
-                            </button>
-                            <DocumentStatusBadge doc={doc} />
-                          </div>
-                          <div className="mt-[2px] tabular-nums-strict text-[11.5px] leading-[16px] text-ink-muted">
-                            {subtitleParts.join(' · ')}
-                          </div>
-                          {doc.status === 'failed' && doc.error_message ? (
-                            <div className="mt-0.5 text-[11px] text-rose-700 dark:text-rose-300">
-                              {doc.error_message}
+                      <td className="px-[12px] py-[8px]">
+                        <div className="flex min-w-0 items-center gap-[9px]">
+                          <DocumentFormat3DIcon fileExt={doc.file_ext} filename={doc.filename} />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex min-w-0 items-center gap-[5px]">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void onPreview(doc.id);
+                                }}
+                                className={cn(
+                                  'block min-w-0 flex-1 truncate text-left text-[12.5px] leading-[17px] transition-colors',
+                                  isSelected
+                                    ? 'font-bold text-brand dark:text-brand-hover'
+                                    : 'font-medium text-ink-primary group-hover:text-brand dark:group-hover:text-brand-hover',
+                                )}
+                                title={doc.filename}
+                              >
+                                {doc.filename}
+                              </button>
+                              <DocumentStatusBadge doc={doc} />
                             </div>
-                          ) : null}
+                            <div className="mt-[1px] tabular-nums-strict truncate text-[10.5px] leading-[14px] text-ink-muted">
+                              {subtitleParts.join(' · ')}
+                            </div>
+                            {doc.status === 'failed' && doc.error_message ? (
+                              <div className="mt-0.5 text-[11px] text-rose-700 dark:text-rose-300">
+                                {doc.error_message}
+                              </div>
+                            ) : null}
+                          </div>
                         </div>
                       </td>
 
-                      <td className="whitespace-nowrap px-[12px] py-[12px]">
+                      <td className="whitespace-nowrap px-[4px] py-[8px]">
                         <span
                           data-testid={`doc-format-badge-${doc.id}`}
                           className={cn(
-                            'inline-flex items-center rounded-[5px] border px-[8px] py-[2px] text-[11.5px] font-medium leading-[16px]',
+                            'inline-flex items-center rounded-full border px-[6px] py-[1.5px] text-[10px] font-semibold leading-[14px]',
                             formatMeta.badgeClass,
                           )}
                         >
@@ -474,16 +483,16 @@ export function DocumentManagerTab({
                         </span>
                       </td>
 
-                      <td className="tabular-nums-strict whitespace-nowrap px-[12px] py-[12px] text-[13px] leading-[18px] text-ink-secondary">
+                      <td className="tabular-nums-strict whitespace-nowrap px-[4px] py-[8px] text-[11.5px] leading-[16px] text-ink-secondary">
                         {doc.chunk_count} 块
                       </td>
 
                       <td
-                        className="whitespace-nowrap px-[16px] py-[12px] text-right"
+                        className="relative whitespace-nowrap px-[8px] py-[8px] text-right"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <div className="inline-flex items-center justify-end gap-[6px]">
-                          <div className="inline-flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                        <div className="inline-flex items-center justify-end gap-[4px]">
+                          <div className="hidden items-center gap-0.5 rounded-full border border-[#DCE5F2] bg-surface/95 px-1 py-0.5 shadow-sm backdrop-blur-sm group-hover:inline-flex group-focus-within:inline-flex dark:border-border-soft absolute right-[48px] top-1/2 -translate-y-1/2 z-10">
                             <Tooltip>
                               <TooltipTrigger asChild>
                                 <Button

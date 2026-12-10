@@ -29,7 +29,12 @@ export function formatCostLabel(costCny: number, hasMock: boolean): string {
   if (hasMock && costCny === 0) {
     return '¥0.00（演示模式）';
   }
-  const formatted = costCny === 0 ? '¥0.00' : `¥${costCny.toFixed(4)}`;
+  const formatted =
+    costCny === 0
+      ? '¥0.00'
+      : Math.abs(costCny) >= 1
+        ? `¥${costCny.toFixed(2)}`
+        : `¥${costCny.toFixed(4)}`;
   return hasMock ? `${formatted}（含演示用量）` : formatted;
 }
 

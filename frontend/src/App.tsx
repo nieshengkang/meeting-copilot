@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Moon, Search, Sun } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
-import recDot from './assets/figma/rec-dot.svg';
-import winCloseIcon from './assets/figma/win-close.svg';
-import winMaxIcon from './assets/figma/win-max.svg';
-import winMinIcon from './assets/figma/win-min.svg';
+import s03RibbonHeader from './assets/xiaoqi/s03-ribbon-header.png';
 import { BottomStatusBar } from './components/BottomStatusBar';
 import { CommandPalette } from './components/CommandPalette';
 import { FirstLaunchWelcome } from './components/FirstLaunchWelcome';
@@ -11,7 +9,7 @@ import { HelpCenterModal } from './components/help/HelpCenterModal';
 import { ProductTourModal } from './components/help/ProductTourModal';
 import { FloatingOverlayView } from './components/meeting/FloatingOverlayView';
 import { Sidebar, type NavTab } from './components/Sidebar';
-import { AppShellBootSkeleton, TooltipProvider } from './components/ui';
+import { AppShellBootSkeleton, TooltipProvider, cn } from './components/ui';
 import { HistoryPage, type HistoryDetailTab } from './pages/HistoryPage';
 import { KnowledgeBasePage } from './pages/KnowledgeBasePage';
 import { MeetingPage } from './pages/MeetingPage';
@@ -93,6 +91,7 @@ export function App() {
   const kbs = useKbStore((s) => s.kbs);
 
   const resolvedTheme = useThemeStore((s) => s.resolvedTheme);
+  const setTheme = useThemeStore((s) => s.setTheme);
   const onboardingDismissed = useThemeStore((s) => s.onboardingDismissed);
   const setOnboardingDismissed = useThemeStore((s) => s.setOnboardingDismissed);
   const tourSeenVersion = useThemeStore((s) => s.tourSeenVersion);
@@ -150,6 +149,9 @@ export function App() {
           tabParam === 'usage' ||
           tabParam === 'settings'
         ) {
+          if (tabParam !== 'meeting') {
+            useMeetingStore.setState({ meetingState: 'idle' });
+          }
           setActiveTab(tabParam);
         }
       }
@@ -187,11 +189,11 @@ export function App() {
         })
         .catch(() => {
           if (!cancelled) {
-            setAppVersion('1.8.0');
+            setAppVersion('1.9.0');
           }
         });
     } else {
-      setAppVersion('1.8.0');
+      setAppVersion('1.9.0');
     }
     return () => {
       cancelled = true;
@@ -461,92 +463,173 @@ export function App() {
   };
 
   const mainContentHidden = isAppBootLoading || showOnboarding;
+  const isUsageShell = !mainContentHidden && activeTab === 'usage';
+  const showCrossPageRecordingPill =
+    activeTab !== 'meeting' && (meetingState === 'listening' || meetingState === 'paused');
   const detectedLoopback = audioDevices?.is_mock ? [] : (audioDevices?.outputs ?? []);
   const totalKbDocCount = kbs.reduce((sum, kb) => sum + (kb.doc_count ?? 0), 0);
   const modelsConfigured = !isAllDefaultMock(settings);
 
+  const renderWin11Controls = () => (
+    <div
+      aria-hidden="true"
+      className="flex items-center gap-[16px] text-[#475569] dark:text-ink-secondary"
+    >
+      <span className="inline-flex h-[11px] w-[11px] shrink-0 items-center justify-center opacity-85">
+        <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
+          <line x1="1" y1="6" x2="11" y2="6" stroke="currentColor" strokeWidth="1.4" />
+        </svg>
+      </span>
+      <span className="inline-flex h-[11px] w-[11px] shrink-0 items-center justify-center opacity-85">
+        <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
+          <rect x="1.5" y="1.5" width="9" height="9" stroke="currentColor" strokeWidth="1.3" />
+        </svg>
+      </span>
+      <span className="inline-flex h-[11px] w-[11px] shrink-0 items-center justify-center opacity-85">
+        <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
+          <path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.4" />
+        </svg>
+      </span>
+    </div>
+  );
+
+  const renderRecordingPill = () => (
+    <button
+      type="button"
+      data-testid="global-recording-pill"
+      onClick={() => handleSelectTab('meeting')}
+      className="inline-flex items-center gap-[6px] rounded-full bg-danger-soft px-[10px] py-[2px] text-[11.5px] font-medium leading-[16px] text-status-danger transition-opacity hover:opacity-85"
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          'h-[7px] w-[7px] shrink-0 rounded-full',
+          meetingState === 'listening' ? 'bg-[#EF4444]' : 'bg-status-warning',
+        )}
+      />
+      <span>
+        {meetingState === 'listening' ? '录音中' : '已暂停'}{' '}
+        {formatDurationMs(elapsedMs)} · 返回会议 →
+      </span>
+    </button>
+  );
+
   return (
     <TooltipProvider delayDuration={200}>
-      <div className="flex h-full w-full flex-col overflow-hidden bg-surface text-ink-primary animate-mc-fade-in">
-        {/* Figma Screen A MainSplit: LeftSidebar + RightWorkspace */}
-        <div className="flex min-h-0 flex-1 overflow-hidden">
+      <div className="flex h-full w-full flex-col overflow-hidden bg-canvas text-ink-primary">
+        {/* MainSplit: LeftSidebar + RightWorkspace (child slots stay fixed to keep Sidebar & keepalive mounted) */}
+        <div className="relative flex min-h-0 flex-1 overflow-hidden bg-[#F4F7FC] dark:bg-canvas">
+          {isUsageShell ? (
+            <img
+              src={s03RibbonHeader}
+              alt=""
+              aria-hidden="true"
+              className="pointer-events-none absolute left-0 top-0 z-0 h-[350px] w-full select-none object-cover object-top dark:opacity-25"
+            />
+          ) : null}
+
           <Sidebar
             activeTab={activeTab}
             onSelectTab={handleSelectTab}
             welcomeMode={showOnboarding}
             settingsPending={hasLoadedSettings && !modelsConfigured}
             onOpenHelpCenter={() => setHelpCenterOpen(true)}
+            floatingGlass
           />
 
-          <div className="flex min-w-0 flex-1 flex-col bg-surface">
-            {/* Unified Frameless WindowControls across all pages (Figma Screen A / C / D / E / G + Screen I Cross-Page Recording Pill + Screen O1 30px bordered Welcome Bar) */}
-            <div
-              data-testid="meeting-window-controls"
-              className={
-                showOnboarding
-                  ? 'app-drag-region flex h-[30px] shrink-0 items-center justify-between gap-[16px] border-b border-hairline bg-surface pl-[20px] pr-[16px]'
-                  : 'app-drag-region flex h-[28px] shrink-0 items-center justify-between gap-[16px] bg-surface pl-[18px] pr-[16px] pt-[6px]'
-              }
-            >
-              <div className="app-no-drag flex items-center gap-2">
-                {showOnboarding ? (
+          <div
+            className={cn(
+              'relative z-[2] flex min-w-0 flex-1 flex-col',
+              isUsageShell ? 'bg-transparent' : 'bg-[#F4F7FC] dark:bg-canvas',
+            )}
+          >
+            {/* Unified Frameless WindowControls across all pages */}
+            {showOnboarding ? (
+              <header
+                data-testid="meeting-window-controls"
+                className={cn(
+                  'app-drag-region flex h-[58px] shrink-0 items-center justify-between gap-4 bg-transparent pl-[24px]',
+                  bridgeAvailable ? 'pr-[152px]' : 'pr-[22px]',
+                )}
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="select-none text-[18px] font-bold leading-[24px] tracking-[-0.01em] text-[#0F172A] dark:text-ink-primary">
+                    欢迎引导
+                  </span>
                   <span
                     data-testid="first-launch-titlebar-label"
-                    className="app-drag-region select-none text-[11.5px] font-medium leading-[16px] text-ink-muted"
+                    className="sr-only"
                   >
-                    首次启动引导 · Meeting Copilot v{appVersion ?? '1.8.0'}
-                  </span>
-                ) : activeTab !== 'meeting' &&
-                (meetingState === 'listening' || meetingState === 'paused') ? (
-                  <button
-                    type="button"
-                    data-testid="global-recording-pill"
-                    onClick={() => handleSelectTab('meeting')}
-                    className="inline-flex items-center gap-[6px] rounded-full bg-danger-soft px-[10px] py-[2px] text-[11.5px] font-medium leading-[16px] text-status-danger transition-opacity hover:opacity-85"
-                  >
-                    <img src={recDot} alt="" width={7} height={7} />
-                    <span>
-                      {meetingState === 'listening' ? '录音中' : '已暂停'}{' '}
-                      {formatDurationMs(elapsedMs)} · 返回会议 →
-                    </span>
-                  </button>
-                ) : null}
-              </div>
-
-              {!bridgeAvailable ? (
-                <div className="flex items-center gap-[16px]">
-                  <span className="inline-flex h-[11px] w-[11px] shrink-0 items-center justify-center opacity-80">
-                    <img
-                      src={winMinIcon}
-                      alt=""
-                      width={11}
-                      height={11}
-                      className="dark:brightness-150"
-                    />
-                  </span>
-                  <span className="inline-flex h-[11px] w-[11px] shrink-0 items-center justify-center opacity-80">
-                    <img
-                      src={winMaxIcon}
-                      alt=""
-                      width={11}
-                      height={11}
-                      className="dark:brightness-150"
-                    />
-                  </span>
-                  <span className="inline-flex h-[11px] w-[11px] shrink-0 items-center justify-center opacity-80">
-                    <img
-                      src={winCloseIcon}
-                      alt=""
-                      width={11}
-                      height={11}
-                      className="dark:brightness-150"
-                    />
+                    首次启动引导 · Meeting Copilot v{appVersion ?? '1.9.0'}
                   </span>
                 </div>
-              ) : null}
-            </div>
 
-            <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-canvas">
+                <div className="app-no-drag flex shrink-0 items-center gap-[10px]">
+                  <div
+                    aria-hidden="true"
+                    className="hidden h-[34px] w-[244px] items-center gap-[8px] rounded-full border border-[#DCE5F2] bg-surface px-[13px] text-[12.5px] text-[#64748B] sm:flex dark:border-hairline"
+                  >
+                    <Search className="h-[15px] w-[15px] shrink-0" />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setHelpCenterOpen(true)}
+                    className="inline-flex h-[34px] items-center justify-center rounded-[8px] border border-[#D4DEEC] bg-surface px-[14px] text-[12.5px] font-medium text-[#1E293B] transition-colors hover:bg-subtle dark:border-hairline dark:text-ink-primary"
+                  >
+                    帮助
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="切换浅色或深色主题"
+                    title="切换主题"
+                    onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
+                    className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-[8px] text-[#475569] transition-colors hover:bg-subtle hover:text-ink-primary dark:text-ink-secondary"
+                  >
+                    {resolvedTheme === 'dark' ? (
+                      <Moon className="h-[17px] w-[17px]" />
+                    ) : (
+                      <Sun className="h-[17px] w-[17px]" />
+                    )}
+                  </button>
+                  {!bridgeAvailable ? (
+                    <div className="ml-[6px] border-l border-[#E2E8F0] pl-[10px] dark:border-hairline">
+                      {renderWin11Controls()}
+                    </div>
+                  ) : null}
+                </div>
+              </header>
+            ) : (
+              <div
+                data-testid="meeting-window-controls"
+                className={cn(
+                  'pointer-events-none absolute right-0 top-0 z-20 flex items-center justify-end gap-[10px] pr-[22px]',
+                  activeTab === 'meeting' ? 'h-[52px]' : 'h-[58px]',
+                )}
+              >
+                {showCrossPageRecordingPill ? (
+                  <div className="pointer-events-auto">{renderRecordingPill()}</div>
+                ) : null}
+                {!bridgeAvailable ? (
+                  <div
+                    className={cn(
+                      'pointer-events-auto flex items-center',
+                      activeTab !== 'meeting' &&
+                        activeTab !== 'usage' &&
+                        'ml-[2px] border-l border-[#E2E8F0] pl-[10px] dark:border-hairline',
+                    )}
+                  >
+                    {renderWin11Controls()}
+                  </div>
+                ) : null}
+              </div>
+            )}
+
+            <main
+              className={cn(
+                'flex min-h-0 flex-1 flex-col overflow-y-auto',
+                isUsageShell ? 'bg-transparent' : 'bg-canvas',
+              )}
+            >
               {isAppBootLoading ? (
                 <AppShellBootSkeleton
                   message={
@@ -596,6 +679,7 @@ export function App() {
               >
                 <MeetingPage
                   isActive={!mainContentHidden && activeTab === 'meeting'}
+                  onOpenCommandPalette={() => setCommandPaletteOpen(true)}
                   onNavigateToSettings={() => handleSelectTab('settings')}
                   onNavigateToKnowledge={() => handleSelectTab('knowledge')}
                   onNavigateToHistory={(meetingId, tab = 'summary') => {
@@ -605,12 +689,15 @@ export function App() {
                 />
               </div>
 
-              {!mainContentHidden && activeTab === 'knowledge' ? <KnowledgeBasePage /> : null}
+              {!mainContentHidden && activeTab === 'knowledge' ? (
+                <KnowledgeBasePage onOpenCommandPalette={() => setCommandPaletteOpen(true)} />
+              ) : null}
 
               {!mainContentHidden && activeTab === 'history' ? (
                 <HistoryPage
                   initialMeetingId={historyTarget?.meetingId ?? null}
                   initialTab={historyTarget?.tab ?? 'summary'}
+                  onOpenCommandPalette={() => setCommandPaletteOpen(true)}
                 />
               ) : null}
 
@@ -621,7 +708,9 @@ export function App() {
                 />
               ) : null}
 
-              {!mainContentHidden && activeTab === 'settings' ? <SettingsPage /> : null}
+              {!mainContentHidden && activeTab === 'settings' ? (
+                <SettingsPage onOpenCommandPalette={() => setCommandPaletteOpen(true)} />
+              ) : null}
             </main>
           </div>
         </div>

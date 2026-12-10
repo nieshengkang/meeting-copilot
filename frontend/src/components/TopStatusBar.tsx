@@ -121,13 +121,13 @@ export function TopStatusBar({
     <header
       data-testid="top-status-bar"
       className={cn(
-        'app-drag-region flex h-[52px] shrink-0 items-center justify-between gap-4 border-b border-hairline bg-surface pl-5',
+        'app-drag-region flex h-[52px] shrink-0 items-center justify-between gap-4 border-b border-[#E5ECF5] bg-surface/90 pl-5 backdrop-blur-md dark:border-hairline dark:bg-surface',
         bridgeAvailable ? 'pr-[152px]' : 'pr-5',
       )}
     >
       {/* Left: Contextual module title & subtitle */}
       <div className="flex min-w-0 items-baseline gap-2.5">
-        <h1 className="truncate text-[16px] font-semibold leading-6 text-ink-primary">
+        <h1 className="truncate text-[18px] font-bold leading-6 tracking-[-0.01em] text-ink-primary">
           {meta.title}
         </h1>
         <span className="hidden truncate text-xs text-ink-muted xl:inline">
@@ -141,19 +141,19 @@ export function TopStatusBar({
           type="button"
           data-testid="command-palette-trigger"
           onClick={onOpenCommandPalette}
-          className="app-no-drag flex h-8 w-full max-w-[360px] items-center justify-between gap-3 rounded-full border border-hairline bg-canvas/90 px-3.5 text-xs text-ink-muted transition-colors hover:border-border-soft hover:bg-subtle/80 hover:text-ink-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
+          className="app-no-drag flex h-[34px] w-full max-w-[360px] items-center justify-between gap-3 rounded-[8px] border border-[#DCE5F2] bg-surface px-3 text-[12.5px] text-[#94A3B8] transition-colors hover:border-border-soft hover:bg-subtle/70 hover:text-ink-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35 dark:border-hairline dark:bg-canvas/90 dark:text-ink-muted"
         >
           <span className="flex min-w-0 items-center gap-2">
-            <Search className="h-3.5 w-3.5 shrink-0" />
+            <Search className="h-[15px] w-[15px] shrink-0 text-[#64748B] dark:text-ink-muted" />
             <span className="truncate">搜索页面、功能或快捷操作...</span>
           </span>
-          <kbd className="shrink-0 rounded-md border border-hairline bg-surface px-1.5 py-0.5 font-sans text-[10px] font-medium text-ink-muted">
+          <kbd className="shrink-0 rounded-[5px] border border-[#E2E8F0] bg-[#F1F5F9] px-1.5 py-0.5 font-sans text-[11px] font-medium text-[#64748B] dark:border-hairline dark:bg-subtle dark:text-ink-muted">
             Ctrl K
           </kbd>
         </button>
       </div>
 
-      {/* Right: Cross-page Recording Pill (M8-FE-002) + Subtle demo badge + Help + Theme switcher */}
+      {/* Right: Cross-page Recording Pill (M8-FE-002) + Subtle demo badge + Help + Theme switcher + Win11 controls */}
       <div className="app-no-drag flex shrink-0 items-center gap-2">
         {showCrossPageRecordingPill ? (
           <button
@@ -205,7 +205,7 @@ export function TopStatusBar({
             aria-label="打开帮助中心与产品导览"
             title="帮助中心与产品导览"
             onClick={onOpenHelpCenter}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-surface px-2.5 text-xs font-medium text-ink-secondary shadow-soft transition-colors hover:bg-subtle hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
+            className="inline-flex h-[34px] items-center gap-1.5 rounded-[8px] border border-[#D4DEEC] bg-surface px-3 text-[12.5px] font-medium text-[#1E293B] shadow-soft transition-colors hover:bg-subtle hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35 dark:border-hairline dark:text-ink-secondary"
           >
             <HelpCircle className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">帮助</span>
@@ -219,7 +219,7 @@ export function TopStatusBar({
               data-testid="theme-switcher-trigger"
               aria-label={`切换主题（当前：${activeThemeOption.label}）`}
               title={`主题：${activeThemeOption.label}`}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-surface px-2.5 text-xs font-medium text-ink-secondary shadow-soft transition-colors hover:bg-subtle hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
+              className="inline-flex h-[34px] items-center gap-1.5 rounded-[8px] border border-[#D4DEEC] bg-surface px-3 text-[12.5px] font-medium text-[#1E293B] shadow-soft transition-colors hover:bg-subtle hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35 dark:border-hairline dark:text-ink-secondary"
             >
               <ActiveThemeIcon className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">{activeThemeOption.label}</span>
@@ -251,6 +251,29 @@ export function TopStatusBar({
             })}
           </DropdownMenuContent>
         </DropdownMenu>
+
+        {!bridgeAvailable ? (
+          <div
+            aria-hidden="true"
+            className="ml-[6px] flex items-center gap-[14px] border-l border-[#E2E8F0] pl-[10px] text-[#475569] dark:border-hairline dark:text-ink-secondary"
+          >
+            <span className="inline-flex h-[11px] w-[11px] shrink-0 items-center justify-center">
+              <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
+                <line x1="1" y1="6" x2="11" y2="6" stroke="currentColor" strokeWidth="1.4" />
+              </svg>
+            </span>
+            <span className="inline-flex h-[11px] w-[11px] shrink-0 items-center justify-center">
+              <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
+                <rect x="1.5" y="1.5" width="9" height="9" stroke="currentColor" strokeWidth="1.3" />
+              </svg>
+            </span>
+            <span className="inline-flex h-[11px] w-[11px] shrink-0 items-center justify-center">
+              <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
+                <path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.4" />
+              </svg>
+            </span>
+          </div>
+        ) : null}
       </div>
     </header>
   );

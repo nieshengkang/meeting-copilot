@@ -3,14 +3,13 @@ import {
   AlertCircle,
   AlertTriangle,
   FlaskConical,
+  Lock,
   RefreshCw,
   Server,
   Wifi,
   WifiOff,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import iconLock from '../assets/figma/icon-lock.svg';
-import statusDot from '../assets/figma/status-dot.svg';
 import {
   resolveActiveRuntimeProfile,
   useConnectionStore,
@@ -200,8 +199,8 @@ export function BottomStatusBar({
     <footer
       data-testid="bottom-status-bar"
       className={cn(
-        'flex h-[27px] shrink-0 items-center justify-between gap-4 border-t border-hairline text-[11px] leading-[16px] text-ink-secondary select-none',
-        welcomeMode ? 'bg-surface px-[16px]' : 'bg-canvas px-[18px] text-[11.5px]',
+        'flex h-[30px] shrink-0 items-center justify-between gap-4 border-t border-[#E4ECF5] bg-[#FAFCFF] text-[11.5px] leading-[16px] text-[#64748B] select-none dark:border-hairline dark:bg-canvas dark:text-ink-secondary',
+        welcomeMode ? 'px-[16px] text-[11px]' : 'px-[22px]',
       )}
     >
       {/* Left: Engine status dot & diagnostic Popover */}
@@ -222,11 +221,13 @@ export function BottomStatusBar({
               )}
             >
               {statusMeta.isReady ? (
-                <span className="inline-flex h-[7px] w-[7px] shrink-0 items-center justify-center">
-                  <img src={statusDot} alt="" width={7} height={7} />
-                </span>
+                <span
+                  aria-hidden="true"
+                  className="h-[7px] w-[7px] shrink-0 rounded-full bg-[#22C55E]"
+                />
               ) : (
                 <span
+                  aria-hidden="true"
                   className={cn('h-[7px] w-[7px] shrink-0 rounded-full', statusMeta.dotClass)}
                 />
               )}
@@ -386,15 +387,10 @@ export function BottomStatusBar({
               className="inline-flex items-center gap-[5px] text-[11.5px] font-normal leading-[16px] text-ink-secondary"
               title="密钥由本机系统加密保护，不上传、不明文保存"
             >
-              <span className="inline-flex h-[12px] w-[12px] shrink-0 items-center justify-center">
-                <img
-                  src={iconLock}
-                  alt=""
-                  width={12}
-                  height={12}
-                  className="dark:brightness-125"
-                />
-              </span>
+              <Lock
+                aria-hidden="true"
+                className="h-3 w-3 shrink-0 text-[#64748B] dark:text-ink-secondary"
+              />
               <span className="whitespace-nowrap">本机加密存储</span>
             </span>
           )}

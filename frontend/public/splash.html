@@ -4,86 +4,124 @@
     <meta charset="UTF-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; style-src 'unsafe-inline';"
+      content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:;"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Meeting Copilot</title>
     <style>
       :root {
-        --card-bg: #FFFFFF;
-        --card-border: #DFE3EA;
-        --card-shadow: 0 20px 44px rgba(15, 23, 42, 0.14), 0 4px 12px rgba(15, 23, 42, 0.06);
-        --inner-bg: #F5F6F8;
-        --inner-border: #E5E7EB;
-        --callout-bg: #F5F9FF;
-        --ink-primary: #1F2329;
-        --ink-secondary: #525866;
-        --ink-muted: #646A73;
-        --brand: #3370FF;
-        --brand-hover: #245BDB;
-        --brand-soft: #EDF3FF;
-        --success: #00B365;
-        --success-soft: #E8F8F0;
+        --card-bg: linear-gradient(
+          155deg,
+          rgba(255, 255, 255, 0.9) 0%,
+          rgba(247, 250, 255, 0.87) 58%,
+          rgba(255, 255, 255, 0.93) 100%
+        );
+        --card-border: rgba(255, 255, 255, 0.96);
+        --card-shadow:
+          0 0 0 1px rgba(217, 226, 240, 0.6),
+          0 14px 32px rgba(15, 23, 42, 0.13),
+          0 4px 12px rgba(37, 99, 235, 0.08);
+        --stepper-bg: rgba(248, 250, 252, 0.85);
+        --stepper-border: #E2E8F0;
+        --row-divider: #EDF2F7;
+        --active-row-bg: #EDF4FF;
+        --active-row-border: #BFDBFE;
+        --ink-primary: #0F172A;
+        --ink-secondary: #334155;
+        --ink-muted: #64748B;
+        --ink-light: #94A3B8;
+        --brand: #2563EB;
+        --brand-hover: #1D4ED8;
+        --brand-soft: #E0ECFF;
+        --halo-outer: #DBEAFE;
+        --success: #16A34A;
+        --success-ink: #15803D;
+        --success-soft: #ECFDF5;
+        --success-border: #BBF7D0;
         --danger: #DC2626;
         --danger-title: #B91C1C;
-        --danger-soft: #FFF2F1;
-        --danger-border: #FAC4C2;
-        --track-bg: #E8ECF2;
-        --dot-pending: #9CA3AF;
+        --danger-soft: rgba(254, 242, 242, 0.92);
+        --danger-border: #FECACA;
+        --track-bg: #E2E8F0;
+        --dot-pending: #CBD5E1;
         --btn-secondary-bg: #FFFFFF;
-        --btn-secondary-hover: #F5F6F8;
+        --btn-secondary-border: #DCE5F2;
+        --btn-secondary-hover: #F8FAFC;
+        --ribbon-opacity: 0.26;
       }
 
       @media (prefers-color-scheme: dark) {
         :root:not([data-theme="light"]) {
-          --card-bg: #1C1F26;
-          --card-border: #363C4A;
-          --card-shadow: 0 24px 52px rgba(0, 0, 0, 0.56), 0 6px 16px rgba(0, 0, 0, 0.34);
-          --inner-bg: #14161A;
-          --inner-border: #2D323E;
-          --callout-bg: #182236;
+          --card-bg: rgba(24, 28, 36, 0.92);
+          --card-border: rgba(255, 255, 255, 0.12);
+          --card-shadow:
+            0 0 0 1px rgba(54, 60, 74, 0.72),
+            0 18px 40px rgba(0, 0, 0, 0.56),
+            0 4px 14px rgba(0, 0, 0, 0.34);
+          --stepper-bg: rgba(20, 22, 26, 0.82);
+          --stepper-border: #2D323E;
+          --row-divider: #262B36;
+          --active-row-bg: #182236;
+          --active-row-border: #2B4570;
           --ink-primary: #F3F4F6;
-          --ink-secondary: #B8BECA;
-          --ink-muted: #9CA3AF;
+          --ink-secondary: #CBD5E1;
+          --ink-muted: #94A3B8;
+          --ink-light: #6E7582;
           --brand: #4C82FF;
           --brand-hover: #6694FF;
           --brand-soft: #1E2A45;
+          --halo-outer: rgba(76, 130, 255, 0.22);
           --success: #22C55E;
+          --success-ink: #4ADE80;
           --success-soft: #133022;
+          --success-border: #1E4D35;
           --danger: #F87171;
           --danger-title: #FCA5A5;
-          --danger-soft: #351D20;
+          --danger-soft: rgba(53, 29, 32, 0.94);
           --danger-border: #6B2D30;
           --track-bg: #252932;
-          --dot-pending: #6B7280;
+          --dot-pending: #4B5563;
           --btn-secondary-bg: #1C1F26;
+          --btn-secondary-border: #363C4A;
           --btn-secondary-hover: #252932;
+          --ribbon-opacity: 0.08;
         }
       }
 
       :root[data-theme="dark"] {
-        --card-bg: #1C1F26;
-        --card-border: #363C4A;
-        --card-shadow: 0 24px 52px rgba(0, 0, 0, 0.56), 0 6px 16px rgba(0, 0, 0, 0.34);
-        --inner-bg: #14161A;
-        --inner-border: #2D323E;
-        --callout-bg: #182236;
+        --card-bg: rgba(24, 28, 36, 0.92);
+        --card-border: rgba(255, 255, 255, 0.12);
+        --card-shadow:
+          0 0 0 1px rgba(54, 60, 74, 0.72),
+          0 18px 40px rgba(0, 0, 0, 0.56),
+          0 4px 14px rgba(0, 0, 0, 0.34);
+        --stepper-bg: rgba(20, 22, 26, 0.82);
+        --stepper-border: #2D323E;
+        --row-divider: #262B36;
+        --active-row-bg: #182236;
+        --active-row-border: #2B4570;
         --ink-primary: #F3F4F6;
-        --ink-secondary: #B8BECA;
-        --ink-muted: #9CA3AF;
+        --ink-secondary: #CBD5E1;
+        --ink-muted: #94A3B8;
+        --ink-light: #6E7582;
         --brand: #4C82FF;
         --brand-hover: #6694FF;
         --brand-soft: #1E2A45;
+        --halo-outer: rgba(76, 130, 255, 0.22);
         --success: #22C55E;
+        --success-ink: #4ADE80;
         --success-soft: #133022;
+        --success-border: #1E4D35;
         --danger: #F87171;
         --danger-title: #FCA5A5;
-        --danger-soft: #351D20;
+        --danger-soft: rgba(53, 29, 32, 0.94);
         --danger-border: #6B2D30;
         --track-bg: #252932;
-        --dot-pending: #6B7280;
+        --dot-pending: #4B5563;
         --btn-secondary-bg: #1C1F26;
+        --btn-secondary-border: #363C4A;
         --btn-secondary-hover: #252932;
+        --ribbon-opacity: 0.08;
       }
 
       * {
@@ -98,8 +136,9 @@
         height: 100%;
         overflow: hidden;
         background: transparent;
-        font-family: Inter, "PingFang SC", "Microsoft YaHei UI", "Segoe UI", system-ui, -apple-system, sans-serif;
+        font-family: "Inter", "Noto Sans SC", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
         -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
         user-select: none;
       }
 
@@ -116,15 +155,17 @@
         position: relative;
         width: 520px;
         height: 340px;
-        border-radius: 18px;
+        border-radius: 20px;
         background: var(--card-bg);
-        border: 1px solid var(--card-border);
+        backdrop-filter: blur(28px);
+        -webkit-backdrop-filter: blur(28px);
+        border: 1.5px solid var(--card-border);
         box-shadow: var(--card-shadow);
         overflow: hidden;
         display: flex;
         flex-direction: column;
         justify-content: space-between;
-        padding: 22px 26px 20px;
+        padding: 20px 24px 18px;
         -webkit-app-region: drag;
         animation: card-enter 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
         transition: opacity 220ms ease-in, transform 220ms cubic-bezier(0.4, 0, 1, 1);
@@ -135,7 +176,48 @@
         transform: scale(0.97) translateY(-3px);
       }
 
-      /* Top Brand Header (Figma Screen N) */
+      .card-atmosphere {
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        overflow: hidden;
+        pointer-events: none;
+        z-index: 0;
+        opacity: var(--ribbon-opacity);
+      }
+
+      .card-atmosphere::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: radial-gradient(
+          circle at 82% 16%,
+          rgba(56, 189, 248, 0.14) 0%,
+          rgba(99, 102, 241, 0.06) 42%,
+          rgba(255, 255, 255, 0) 72%
+        );
+      }
+
+      .card-ribbon-bg {
+        position: absolute;
+        width: 155%;
+        height: 155%;
+        left: -27%;
+        top: -24%;
+        object-fit: cover;
+        object-position: 54% 46%;
+        filter: saturate(1.12);
+      }
+
+      .brand-header,
+      .stepper,
+      .error-panel,
+      .progress-footer {
+        position: relative;
+        z-index: 1;
+      }
+
+      /* Top Brand Header (Xiaoqi Screen 08) */
       .brand-header {
         display: flex;
         align-items: center;
@@ -146,48 +228,24 @@
       .brand-left {
         display: flex;
         align-items: center;
-        gap: 14px;
+        gap: 12px;
+        min-width: 0;
       }
 
-      .squircle {
-        width: 48px;
-        height: 48px;
-        border-radius: 13px;
-        background: linear-gradient(145deg, #4C82FF 0%, #3370FF 55%, #245BDB 100%);
-        box-shadow: 0 8px 20px rgba(51, 112, 255, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.28);
-        display: flex;
-        align-items: center;
-        justify-content: center;
+      .brand-emblem {
+        width: 44px;
+        height: 44px;
+        border-radius: 12px;
+        object-fit: cover;
         flex-shrink: 0;
-      }
-
-      .logo-svg {
-        width: 26px;
-        height: 26px;
-        overflow: visible;
-      }
-
-      /* Single-focus restrained wave animation (ui-ux-pro-max <= 2 motions) */
-      .wave-line {
-        transform-box: fill-box;
-        transform-origin: center;
-        animation: wave-breathe 1.6s ease-in-out infinite;
-      }
-      .wave-line.w1 { animation-delay: 0ms; }
-      .wave-line.w2 { animation-delay: 140ms; }
-      .wave-line.w3 { animation-delay: 280ms; }
-      .wave-line.w4 { animation-delay: 420ms; }
-      .wave-line.w5 { animation-delay: 560ms; }
-
-      .card[data-mode="ready"] .wave-line,
-      .card[data-mode="error"] .wave-line {
-        animation: none;
+        box-shadow: 0 8px 18px rgba(37, 99, 235, 0.25);
       }
 
       .title-col {
         display: flex;
         flex-direction: column;
-        gap: 3px;
+        gap: 2px;
+        min-width: 0;
       }
 
       .title-row {
@@ -197,11 +255,11 @@
       }
 
       .title {
-        font-size: 18px;
+        font-size: 19px;
         font-weight: 700;
         letter-spacing: -0.02em;
         color: var(--ink-primary);
-        line-height: 1.25;
+        line-height: 1.2;
       }
 
       .version-pill {
@@ -217,33 +275,33 @@
 
       .subtitle {
         font-size: 12px;
-        color: var(--ink-secondary);
+        color: var(--ink-muted);
         line-height: 1.4;
       }
 
-      .trust-pill {
+      .privacy-pill {
+        height: 26px;
+        padding: 0 11px;
+        border-radius: 999px;
+        background: var(--success-soft);
+        border: 1px solid var(--success-border);
+        color: var(--success-ink);
+        font-size: 11px;
+        font-weight: 600;
         display: inline-flex;
         align-items: center;
         gap: 5px;
-        padding: 4px 9px;
-        border-radius: 999px;
-        background: var(--success-soft);
-        color: var(--success);
-        font-size: 10.5px;
-        font-weight: 600;
         white-space: nowrap;
         flex-shrink: 0;
       }
 
-      /* Middle: Real 4-Stage Stepper (N1 / N2 / N3) */
+      /* Middle: 4-Stage Boot Stepper */
       .stepper {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-        padding: 10px;
-        border-radius: 12px;
-        background: var(--inner-bg);
-        border: 1px solid var(--inner-border);
+        list-style: none;
+        border-radius: 14px;
+        background: var(--stepper-bg);
+        border: 1px solid var(--stepper-border);
+        overflow: hidden;
       }
 
       .card[data-mode="error"] .stepper {
@@ -251,17 +309,40 @@
       }
 
       .stage-row {
+        height: 37px;
+        padding: 0 14px;
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 10px;
-        padding: 5px 10px;
-        border-radius: 8px;
-        transition: background-color 180ms ease;
+        border-bottom: 1px solid var(--row-divider);
+        font-size: 12.5px;
+        color: var(--ink-secondary);
+        transition: background-color 180ms ease, border-color 180ms ease;
+      }
+
+      .stage-row:last-child {
+        border-bottom: none;
       }
 
       .stage-row[data-state="active"] {
-        background: var(--callout-bg);
+        background: var(--active-row-bg);
+        border-top: 1px solid var(--active-row-border);
+        border-bottom: 1px solid var(--active-row-border);
+        margin-top: -1px;
+      }
+
+      .stage-row:first-child[data-state="active"] {
+        border-top: none;
+        margin-top: 0;
+      }
+
+      .stage-row:last-child[data-state="active"] {
+        border-bottom: none;
+      }
+
+      .stage-row[data-state="error"] {
+        background: var(--danger-soft);
       }
 
       .stage-left {
@@ -274,36 +355,78 @@
       .stage-icon {
         width: 16px;
         height: 16px;
-        border-radius: 999px;
         display: inline-flex;
         align-items: center;
         justify-content: center;
         flex-shrink: 0;
-        background: var(--track-bg);
       }
 
-      .stage-row[data-state="done"] .stage-icon {
-        background: var(--success-soft);
-      }
-
-      .stage-row[data-state="active"] .stage-icon {
-        background: var(--brand-soft);
-      }
-
-      .stage-icon svg {
+      .ic-done,
+      .ic-active,
+      .ic-pending,
+      .ic-error {
         display: none;
       }
 
-      .stage-row[data-state="done"] .stage-icon .ic-done,
-      .stage-row[data-state="active"] .stage-icon .ic-active,
-      .stage-row[data-state="pending"] .stage-icon .ic-pending {
+      .stage-row[data-state="done"] .ic-done {
+        display: inline-flex;
+        width: 16px;
+        height: 16px;
+        border-radius: 999px;
+        background: var(--success);
+        align-items: center;
+        justify-content: center;
+      }
+
+      .stage-row[data-state="active"] .ic-active {
+        display: inline-flex;
+        width: 16px;
+        height: 16px;
+        border-radius: 999px;
+        background: var(--halo-outer);
+        align-items: center;
+        justify-content: center;
+        animation: halo-pulse 1.8s ease-in-out infinite;
+      }
+
+      .halo-core {
+        width: 7px;
+        height: 7px;
+        border-radius: 999px;
+        background: var(--brand);
+      }
+
+      .card[data-mode="ready"] .ic-active,
+      .card[data-mode="error"] .ic-active {
+        animation: none;
+      }
+
+      .stage-row[data-state="pending"] .ic-pending {
         display: block;
+        width: 9px;
+        height: 9px;
+        border-radius: 999px;
+        background: var(--dot-pending);
+      }
+
+      .stage-row[data-state="error"] .ic-error {
+        display: inline-flex;
+        width: 16px;
+        height: 16px;
+        border-radius: 999px;
+        background: var(--danger);
+        align-items: center;
+        justify-content: center;
+        color: #FFFFFF;
+        font-size: 10px;
+        font-weight: 700;
+        line-height: 1;
       }
 
       .stage-label {
         font-size: 12.5px;
         line-height: 1.4;
-        color: var(--ink-muted);
+        color: var(--ink-secondary);
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -315,13 +438,22 @@
 
       .stage-row[data-state="active"] .stage-label {
         color: var(--ink-primary);
-        font-weight: 500;
+        font-weight: 600;
+      }
+
+      .stage-row[data-state="pending"] .stage-label {
+        color: var(--ink-muted);
+      }
+
+      .stage-row[data-state="error"] .stage-label {
+        color: var(--danger-title);
+        font-weight: 600;
       }
 
       .stage-meta {
-        font-size: 11px;
+        font-size: 11.5px;
         font-weight: 500;
-        color: var(--ink-muted);
+        color: var(--ink-light);
         white-space: nowrap;
         font-variant-numeric: tabular-nums;
       }
@@ -332,15 +464,21 @@
 
       .stage-row[data-state="active"] .stage-meta {
         color: var(--brand);
+        font-weight: 600;
       }
 
-      /* Middle Alternate: Error Recovery Panel (N4) */
+      .stage-row[data-state="error"] .stage-meta {
+        color: var(--danger);
+        font-weight: 600;
+      }
+
+      /* Middle Alternate: Error Recovery Panel */
       .error-panel {
         display: none;
         flex-direction: column;
         gap: 10px;
         padding: 14px 16px;
-        border-radius: 12px;
+        border-radius: 14px;
         background: var(--danger-soft);
         border: 1px solid var(--danger-border);
       }
@@ -395,18 +533,19 @@
       }
 
       .action-btn.primary {
-        background: var(--brand);
+        background: linear-gradient(135deg, #3B82F6 0%, #1D5EF0 100%);
         color: #FFFFFF;
+        box-shadow: 0 4px 12px rgba(37, 99, 235, 0.24);
       }
 
       .action-btn.primary:hover {
-        background: var(--brand-hover);
+        opacity: 0.94;
       }
 
       .action-btn.secondary {
         background: var(--btn-secondary-bg);
         color: var(--ink-primary);
-        border-color: var(--card-border);
+        border-color: var(--btn-secondary-border);
       }
 
       .action-btn.secondary:hover {
@@ -415,7 +554,7 @@
 
       .action-btn.ghost {
         background: transparent;
-        color: var(--ink-secondary);
+        color: var(--ink-muted);
         padding: 6px 10px;
       }
 
@@ -423,17 +562,17 @@
         color: var(--ink-primary);
       }
 
-      /* Footer: Crisp 5px Progress Track + High-Contrast Status Caption */
+      /* Footer: 8px Gradient Progress Bar + Status Caption */
       .progress-footer {
         display: flex;
         flex-direction: column;
-        gap: 9px;
+        gap: 8px;
       }
 
       .progress-track {
         position: relative;
         width: 100%;
-        height: 5px;
+        height: 8px;
         border-radius: 999px;
         background: var(--track-bg);
         overflow: hidden;
@@ -443,12 +582,12 @@
         height: 100%;
         width: 24%;
         border-radius: 999px;
-        background: linear-gradient(90deg, var(--brand) 0%, #7CA8FF 100%);
+        background: linear-gradient(90deg, #2563EB 0%, #38BDF8 100%);
         transition: width 360ms cubic-bezier(0.22, 1, 0.36, 1), background-color 200ms ease;
       }
 
       .card[data-mode="ready"] .progress-fill {
-        background: var(--success);
+        background: linear-gradient(90deg, #16A34A 0%, #22C55E 100%);
       }
 
       .card[data-mode="error"] .progress-fill {
@@ -477,8 +616,8 @@
       }
 
       .metric-text {
-        font-size: 12px;
-        font-weight: 600;
+        font-size: 13px;
+        font-weight: 700;
         color: var(--brand);
         font-variant-numeric: tabular-nums;
         white-space: nowrap;
@@ -504,25 +643,24 @@
         }
       }
 
-      @keyframes wave-breathe {
+      @keyframes halo-pulse {
         0%,
         100% {
-          transform: scaleY(0.72);
-          opacity: 0.85;
+          box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.2);
         }
         50% {
-          transform: scaleY(1.06);
-          opacity: 1;
+          box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
         }
       }
 
       @media (prefers-reduced-motion: reduce) {
         .card,
-        .wave-line {
+        .ic-active {
           animation: none !important;
           transition: none !important;
         }
-        .progress-fill {
+        .progress-fill,
+        .stage-row {
           transition: none !important;
         }
       }
@@ -537,52 +675,66 @@
         aria-label="Meeting Copilot 启动中"
         aria-busy="true"
       >
+        <div class="card-atmosphere" aria-hidden="true">
+          <img class="card-ribbon-bg" src="./assets/s08-splash-ribbon-bg.png" alt="" />
+        </div>
+
         <header class="brand-header">
           <div class="brand-left">
-            <div class="squircle" aria-hidden="true">
-              <svg class="logo-svg" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <line class="wave-line w1" x1="3" y1="8.25" x2="3" y2="9.75" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" />
-                <line class="wave-line w2" x1="6" y1="5.25" x2="6" y2="12.75" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" />
-                <line class="wave-line w3" x1="9" y1="2.25" x2="9" y2="15.75" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" />
-                <line class="wave-line w4" x1="12" y1="5.25" x2="12" y2="12.75" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" />
-                <line class="wave-line w5" x1="15" y1="8.25" x2="15" y2="9.75" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" />
-              </svg>
-            </div>
+            <img
+              class="brand-emblem"
+              src="./assets/brand-emblem.png"
+              alt=""
+              aria-hidden="true"
+            />
             <div class="title-col">
               <div class="title-row">
                 <h1 class="title">Meeting Copilot</h1>
-                <span id="splash-version" class="version-pill">v1.8.0</span>
+                <span id="splash-version" class="version-pill">v1.9.0</span>
               </div>
               <p class="subtitle">实时会议需求评审助手</p>
             </div>
           </div>
 
-          <div class="trust-pill" aria-hidden="true">
-            <svg width="12" height="12" viewBox="0 0 13 13" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <div class="privacy-pill" aria-hidden="true">
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              xmlns="http://www.w3.org/2000/svg"
+            >
               <path
-                d="M6.5 11.9167C6.5 11.9167 10.8333 9.75 10.8333 6.5V2.70833L6.5 1.08333L2.16667 2.70833V6.5C2.16667 9.75 6.5 11.9167 6.5 11.9167Z"
-                fill="currentColor"
-              />
-              <path
-                d="M4.875 6.5L5.95833 7.58333L8.125 5.41667"
-                stroke="#FFFFFF"
-                stroke-width="1.2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
+                d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3zm-1.2 13.4l-3.2-3.2 1.1-1.1 2.1 2.1 4.6-4.6 1.1 1.1-5.7 5.7z"
               />
             </svg>
             <span>本机隐私加密</span>
           </div>
         </header>
 
-        <!-- Real 4-Stage Boot Stepper (N1 / N2 / N3) -->
+        <!-- Real 4-Stage Boot Stepper -->
         <ol id="splash-stepper" class="stepper" aria-label="本地核心启动阶段">
           <li id="splash-stage-0" class="stage-row" data-state="active">
             <div class="stage-left">
               <span class="stage-icon" aria-hidden="true">
-                <svg class="ic-done" width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M2.5 6.2L4.8 8.5L9.5 3.8" stroke="#00B365" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                <svg class="ic-active" width="6" height="6" viewBox="0 0 6 6" fill="none"><circle cx="3" cy="3" r="3" fill="#3370FF"/></svg>
-                <svg class="ic-pending" width="4" height="4" viewBox="0 0 4 4" fill="none"><circle cx="2" cy="2" r="2" fill="#9CA3AF"/></svg>
+                <span class="ic-done">
+                  <svg
+                    width="10"
+                    height="10"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#FFFFFF"
+                    stroke-width="3"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <polyline points="20 6 9 17 4 12" />
+                  </svg>
+                </span>
+                <span class="ic-active"><span class="halo-core"></span></span>
+                <span class="ic-pending"></span>
+                <span class="ic-error">!</span>
               </span>
               <span id="splash-stage-label-0" class="stage-label">初始化桌面工作区与本地窗口</span>
             </div>
@@ -591,9 +743,24 @@
           <li id="splash-stage-1" class="stage-row" data-state="pending">
             <div class="stage-left">
               <span class="stage-icon" aria-hidden="true">
-                <svg class="ic-done" width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M2.5 6.2L4.8 8.5L9.5 3.8" stroke="#00B365" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                <svg class="ic-active" width="6" height="6" viewBox="0 0 6 6" fill="none"><circle cx="3" cy="3" r="3" fill="#3370FF"/></svg>
-                <svg class="ic-pending" width="4" height="4" viewBox="0 0 4 4" fill="none"><circle cx="2" cy="2" r="2" fill="#9CA3AF"/></svg>
+                <span class="ic-done">
+                  <svg
+                    width="10"
+                    height="10"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#FFFFFF"
+                    stroke-width="3"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <polyline points="20 6 9 17 4 12" />
+                  </svg>
+                </span>
+                <span class="ic-active"><span class="halo-core"></span></span>
+                <span class="ic-pending"></span>
+                <span class="ic-error">!</span>
               </span>
               <span id="splash-stage-label-1" class="stage-label">启动本地语音与检索推理引擎</span>
             </div>
@@ -602,9 +769,24 @@
           <li id="splash-stage-2" class="stage-row" data-state="pending">
             <div class="stage-left">
               <span class="stage-icon" aria-hidden="true">
-                <svg class="ic-done" width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M2.5 6.2L4.8 8.5L9.5 3.8" stroke="#00B365" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                <svg class="ic-active" width="6" height="6" viewBox="0 0 6 6" fill="none"><circle cx="3" cy="3" r="3" fill="#3370FF"/></svg>
-                <svg class="ic-pending" width="4" height="4" viewBox="0 0 4 4" fill="none"><circle cx="2" cy="2" r="2" fill="#9CA3AF"/></svg>
+                <span class="ic-done">
+                  <svg
+                    width="10"
+                    height="10"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#FFFFFF"
+                    stroke-width="3"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <polyline points="20 6 9 17 4 12" />
+                  </svg>
+                </span>
+                <span class="ic-active"><span class="halo-core"></span></span>
+                <span class="ic-pending"></span>
+                <span class="ic-error">!</span>
               </span>
               <span id="splash-stage-label-2" class="stage-label">同步 Windows DPAPI 加密配置与知识库索引</span>
             </div>
@@ -613,9 +795,24 @@
           <li id="splash-stage-3" class="stage-row" data-state="pending">
             <div class="stage-left">
               <span class="stage-icon" aria-hidden="true">
-                <svg class="ic-done" width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M2.5 6.2L4.8 8.5L9.5 3.8" stroke="#00B365" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                <svg class="ic-active" width="6" height="6" viewBox="0 0 6 6" fill="none"><circle cx="3" cy="3" r="3" fill="#3370FF"/></svg>
-                <svg class="ic-pending" width="4" height="4" viewBox="0 0 4 4" fill="none"><circle cx="2" cy="2" r="2" fill="#9CA3AF"/></svg>
+                <span class="ic-done">
+                  <svg
+                    width="10"
+                    height="10"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#FFFFFF"
+                    stroke-width="3"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    xmlns="http://www.w3.org/2000/svg"
+                  >
+                    <polyline points="20 6 9 17 4 12" />
+                  </svg>
+                </span>
+                <span class="ic-active"><span class="halo-core"></span></span>
+                <span class="ic-pending"></span>
+                <span class="ic-error">!</span>
               </span>
               <span id="splash-stage-label-3" class="stage-label">就绪校验并进入工作区</span>
             </div>
@@ -623,10 +820,10 @@
           </li>
         </ol>
 
-        <!-- Error Recovery Panel (N4 — Anti-Fake Honest Recovery) -->
+        <!-- Error Recovery Panel -->
         <section id="splash-error-panel" class="error-panel" role="alert" aria-live="assertive">
           <div class="error-title-row">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
               <circle cx="8" cy="8" r="7" stroke="currentColor" stroke-width="1.5" />
               <path d="M8 4.8V8.4M8 10.8H8.01" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
             </svg>

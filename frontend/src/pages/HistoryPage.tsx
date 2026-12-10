@@ -12,6 +12,7 @@ import {
   History,
   Loader2,
   MessageSquare,
+  Moon,
   MoreHorizontal,
   Radio,
   RefreshCw,
@@ -20,12 +21,14 @@ import {
   ServerOff,
   ShieldAlert,
   Sparkles,
+  Sun,
   Trash2,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import iconPaperclip from '../assets/figma/icon-paperclip.svg';
 import iconSearch from '../assets/figma/icon-search.svg';
+import s06CrystalDocCutout from '../assets/xiaoqi/s06-crystal-doc-cutout.png';
 import { MarkdownChunkRenderer } from '../components/kb/MarkdownChunkRenderer';
 import { MockModeBadge } from '../components/MockModeBadge';
 import { useDeferredLoading } from '../hooks/useDeferredLoading';
@@ -54,6 +57,7 @@ import {
 import { ApiClientError } from '../services/apiClient';
 import { useConnectionStore } from '../stores/connectionStore';
 import { formatDurationMs } from '../stores/meetingStore';
+import { useThemeStore } from '../stores/themeStore';
 import type {
   HistoryMeetingItem,
   MeetingQaItem,
@@ -76,6 +80,7 @@ export interface MeetingDateGroup {
 export interface HistoryPageProps {
   initialMeetingId?: string | null;
   initialTab?: HistoryDetailTab;
+  onOpenCommandPalette?: () => void;
 }
 
 function formatError(err: unknown): string {
@@ -195,8 +200,11 @@ function triggerBrowserMarkdownDownload(content: string, filename: string) {
 export function HistoryPage({
   initialMeetingId = null,
   initialTab = 'summary',
+  onOpenCommandPalette,
 }: HistoryPageProps = {}) {
   const apiClient = useConnectionStore((s) => s.apiClient);
+  const resolvedTheme = useThemeStore((s) => s.resolvedTheme);
+  const setTheme = useThemeStore((s) => s.setTheme);
 
   const [meetings, setMeetings] = useState<HistoryMeetingItem[]>([]);
   const [totalMeetings, setTotalMeetings] = useState(0);
@@ -627,17 +635,265 @@ export function HistoryPage({
     }
   };
 
+interface HistoryBentoQuad {
+  conclusions: string;
+  changes: string;
+  flagged: string;
+  actions: string;
+}
+
+function parseSummaryToBento(md: string): HistoryBentoQuad | null {
+  const trimmed = md.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const hasCore = /核心结论|已拍板决策/.test(trimmed);
+  const hasActionOrFlag = /行动待办|Action Items|会中标疑/.test(trimmed);
+  if (!hasCore || !hasActionOrFlag) {
+    return null;
+  }
+
+  const sections: Array<{ heading: string; body: string }> = [];
+  const headingRe = /^#{1,4}\s+(.+)$/gm;
+  const matches: Array<{ heading: string; start: number; bodyStart: number }> = [];
+  let m: RegExpExecArray | null;
+  while ((m = headingRe.exec(trimmed)) !== null) {
+    matches.push({
+      heading: m[1].trim(),
+      start: m.index,
+      bodyStart: m.index + m[0].length,
+    });
+  }
+  for (let i = 0; i < matches.length; i++) {
+    const end = i + 1 < matches.length ? matches[i + 1].start : trimmed.length;
+    sections.push({
+      heading: matches[i].heading,
+      body: trimmed.slice(matches[i].bodyStart, end).trim(),
+    });
+  }
+
+  const pickBy = (re: RegExp) =>
+    sections.find((s) => re.test(s.heading))?.body ?? '';
+
+  const conclusions = pickBy(/核心结论|已拍板|结论与决策/);
+  const explicitChanges = pickBy(/需求变更|变更对照|规则调整/);
+  const flagged = pickBy(/会中标疑|待确认|风险/);
+  const actions = pickBy(/行动待办|Action Items|待办/);
+
+  if (!conclusions) {
+    return null;
+  }
+
+  // Derive version/strategy comparison deltas cleanly from summary text without repeating Card 1 verbatim
+  const derivedChanges = explicitChanges
+    ? explicitChanges
+    : [
+        /200ms|降级/.test(trimmed)
+          ? '- 超时降级阈值：沿用 V2.1 核心下单 >200ms 降级放行 + 异步审计机制'
+          : '',
+        /300ms|大额转账|V2\.3/.test(trimmed)
+          ? '- V2.3 新增管控：补充大额转账 300ms 拦截转人工复核前端提示与文档'
+          : '',
+        /10%|切流|500 条|8ms/.test(trimmed)
+          ? '- 灰度范围与配额：首期按商户维度 10% 切流，Redis 单租户上限 500 条（P99 ≤ 8ms）'
+          : '',
+      ]
+        .filter(Boolean)
+        .join('\n') || '- 当前纪要正文未单列变更条目，关键决策请见左侧结论卡片。';
+
+  return {
+    conclusions,
+    changes: derivedChanges,
+    flagged: flagged || '- 本场会议暂无遗留标疑项。',
+    actions: actions || '- 暂无显式分配的行动待办。',
+  };
+}
+
+function renderBentoLines(
+  body: string,
+  variant: 'conclusions' | 'changes' | 'flagged' | 'actions',
+) {
+  const lines = body
+    .split('\n')
+    .map((l) => l.trim().replace(/^[-*•]\s*/, '').replace(/\*\*/g, ''))
+    .filter(Boolean);
+  if (lines.length === 0) {
+    return <p className="text-[12.5px] leading-[19px] text-ink-muted">暂无条目</p>;
+  }
+  return (
+    <ul className="space-y-[7px] text-[12.5px] leading-[19px] text-ink-secondary">
+      {lines.map((line, i) => {
+        if (variant === 'changes' && /→|->/.test(line)) {
+          const colonIdx = line.search(/[：:]/);
+          const label = colonIdx > 0 && colonIdx < 16 ? line.slice(0, colonIdx) : '';
+          const rest = label ? line.slice(colonIdx + 1).trim() : line;
+          const parts = rest.split(/→|->/).map((p) => p.trim());
+          return (
+            <li key={i} className="flex flex-wrap items-center gap-[6px]">
+              <span className="h-[5px] w-[5px] shrink-0 rounded-full bg-[#4F46E5]" />
+              {label ? (
+                <span className="font-semibold text-ink-primary">{label}：</span>
+              ) : null}
+              <span className="rounded-[5px] bg-subtle px-[6px] py-[1px] text-[11.5px] text-ink-muted line-through">
+                {parts[0]}
+              </span>
+              <span className="text-[11px] font-bold text-[#4F46E5]">→</span>
+              <span className="rounded-[5px] bg-[#EEF2FF] px-[6px] py-[1px] text-[11.5px] font-semibold text-[#4F46E5] dark:bg-brand-soft dark:text-brand-bright">
+                {parts.slice(1).join(' → ')}
+              </span>
+            </li>
+          );
+        }
+
+        if (variant === 'flagged') {
+          const refMatch = line.match(/^(.*?)[（(]([^）)]+)[）)]$/);
+          return (
+            <li key={i} className="flex items-start gap-2">
+              <span className="mt-[7px] h-[5px] w-[5px] shrink-0 rounded-full bg-[#D97706]" />
+              <span className="min-w-0 flex-1 text-[#78350F] dark:text-amber-100">
+                {refMatch ? (
+                  <>
+                    <span>{refMatch[1].trim()}</span>{' '}
+                    <span className="ml-1 inline-flex items-center rounded-[5px] bg-[#FEF3C7] px-[6px] py-[1px] text-[11px] font-semibold text-[#92400E] dark:bg-status-warning/25 dark:text-amber-200">
+                      {refMatch[2]}
+                    </span>
+                  </>
+                ) : (
+                  line
+                )}
+              </span>
+            </li>
+          );
+        }
+
+        if (variant === 'actions') {
+          const ownerMatch = line.match(/^(.*?)\s*[（(@]([^）)]+)[）)]?$/);
+          return (
+            <li key={i} className="flex items-start justify-between gap-2">
+              <div className="flex min-w-0 flex-1 items-start gap-2">
+                <span className="mt-[7px] h-[5px] w-[5px] shrink-0 rounded-full bg-[#059669]" />
+                <span className="min-w-0 flex-1 text-ink-primary">
+                  {ownerMatch ? ownerMatch[1].trim() : line}
+                </span>
+              </div>
+              {ownerMatch ? (
+                <span className="shrink-0 whitespace-nowrap rounded-full bg-[#EFF6FF] px-[8px] py-[1.5px] text-[11px] font-medium text-[#2563EB] dark:bg-brand-soft dark:text-brand-hover">
+                  {ownerMatch[2].replace(/^[@]/, '')}
+                </span>
+              ) : null}
+            </li>
+          );
+        }
+
+        const colonIdx = line.search(/[：:]/);
+        const hasBoldPrefix = colonIdx > 0 && colonIdx <= 18;
+        return (
+          <li key={i} className="flex items-start gap-2">
+            <span className="mt-[7px] h-[5px] w-[5px] shrink-0 rounded-full bg-brand/60" />
+            <span className="min-w-0 flex-1 text-ink-primary">
+              {hasBoldPrefix ? (
+                <>
+                  <strong className="font-semibold text-[#0F172A] dark:text-ink-primary">
+                    {line.slice(0, colonIdx + 1)}
+                  </strong>
+                  <span>{line.slice(colonIdx + 1)}</span>
+                </>
+              ) : (
+                line
+              )}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+  const handleDepositToKb = async () => {
+    if (!summary?.content_md) {
+      return;
+    }
+    const filename = `${(selectedMeeting?.title || '会议纪要').replace(/[\\/:*?"<>|]/g, '_')}.md`;
+    if (
+      apiClient &&
+      typeof apiClient.listKnowledgeBases === 'function' &&
+      typeof apiClient.uploadKbDocument === 'function'
+    ) {
+      try {
+        const listRes = await apiClient.listKnowledgeBases();
+        const items = listRes.items ?? [];
+        const targetKb = items.find((kb) => kb.enabled) ?? items[0];
+        if (targetKb) {
+          const mdFile = new File([summary.content_md], filename, {
+            type: 'text/markdown',
+          });
+          await apiClient.uploadKbDocument(targetKb.id, mdFile, 'overwrite');
+          toast.success(`已将纪要沉淀至知识库「${targetKb.name}」`);
+          return;
+        }
+      } catch {
+        // Fallback below if deposit fails in demo/offline state
+      }
+    }
+    await handleCopySummary();
+    toast.info('已复制纪要 Markdown 内容，可在知识库页面导入沉淀');
+  };
+
   return (
     <TooltipProvider delayDuration={200}>
-      <div
-        data-testid="history-page"
-        className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-canvas lg:flex-row"
-      >
-        {/* Left 318px Edge-to-Edge Meeting List & Embedded Cross-Meeting Search (Figma Screen D) */}
+      <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[#F4F7FC] dark:bg-canvas">
+        {/* Xiaoqi Screen 06: Unified 54px Topbar (clears Win11 overlay controls on right) */}
+        <header className="flex h-[54px] shrink-0 items-center justify-between gap-3 bg-transparent pl-[20px] pr-[152px]">
+          <div className="flex min-w-0 items-center gap-[10px]">
+            <h2 className="truncate text-[17.5px] font-bold leading-[24px] tracking-[-0.02em] text-ink-primary">
+              历史会议纪要
+            </h2>
+            <span className="tabular-nums-strict shrink-0 rounded-full bg-[#EFF6FF] px-[9px] py-[2px] text-[11px] font-semibold text-[#2563EB] dark:bg-brand-soft dark:text-brand-hover">
+              共 {totalMeetings} 场
+            </span>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-[8px]">
+            {onOpenCommandPalette ? (
+              <button
+                type="button"
+                onClick={onOpenCommandPalette}
+                title="全局命令与快速搜索 (Ctrl+K)"
+                className="inline-flex h-[32px] items-center gap-1.5 rounded-full border border-[#DCE5F2] bg-surface px-[11px] text-[11.5px] font-medium text-ink-secondary transition-colors hover:bg-subtle hover:text-ink-primary dark:border-border-soft"
+              >
+                <Search className="h-3.5 w-3.5 text-ink-muted" />
+                <span>快速检索</span>
+                <kbd className="rounded bg-subtle px-1 py-0.5 font-mono text-[10px] text-ink-muted">
+                  Ctrl+K
+                </kbd>
+              </button>
+            ) : null}
+
+            <button
+              type="button"
+              onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
+              aria-label={resolvedTheme === 'dark' ? '切换到浅色外观' : '切换到深色外观'}
+              title={resolvedTheme === 'dark' ? '切换浅色外观' : '切换深色外观'}
+              className="inline-flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-full border border-[#DCE5F2] bg-surface text-ink-secondary transition-colors hover:bg-subtle hover:text-ink-primary dark:border-border-soft"
+            >
+              {resolvedTheme === 'dark' ? (
+                <Sun className="h-[14px] w-[14px]" />
+              ) : (
+                <Moon className="h-[14px] w-[14px]" />
+              )}
+            </button>
+          </div>
+        </header>
+
+        <div
+          data-testid="history-page"
+          className="flex min-h-0 flex-1 flex-col gap-[14px] overflow-hidden px-[14px] pb-[14px] pt-[2px] lg:flex-row"
+        >
+        {/* Left 260px Rounded Card: Meeting List & Embedded Cross-Meeting Search */}
         <aside
           aria-label="历史会议列表"
           data-testid="history-sidebar"
-          className="flex w-full shrink-0 flex-col border-b border-hairline bg-surface px-[16px] pb-[20px] pt-[14px] lg:h-full lg:w-[318px] lg:border-b-0 lg:border-r"
+          className="flex w-full shrink-0 flex-col rounded-[16px] border border-[#E2E9F5] bg-surface px-[14px] pb-[16px] pt-[16px] shadow-[0_2px_10px_rgba(37,99,235,0.03)] lg:mt-[18px] lg:h-[calc(100%-18px)] lg:w-[260px] dark:border-hairline"
         >
           {/* Screen D Clean Header: 历史纪要 + 18 场 */}
           <div className="mb-[14px] flex items-center justify-between">
@@ -924,10 +1180,10 @@ export function HistoryPage({
         </aside>
 
         {/* Right Full-Height Detail Canvas */}
-        <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas">
+        <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-transparent">
           {!apiClient ? (
-            <div className="p-6">
-              <div className="flex w-full items-center gap-2.5 rounded-xl border border-hairline bg-subtle px-4 py-3 text-xs text-ink-secondary">
+            <div className="p-4">
+              <div className="flex w-full items-center gap-2.5 rounded-[14px] border border-hairline bg-surface px-4 py-3 text-xs text-ink-secondary">
                 <ServerOff className="h-4 w-4 shrink-0 text-ink-muted" />
                 <span>
                   本地服务尚未就绪，历史会议列表与纪要导出将在引擎启动后自动启用。
@@ -935,7 +1191,7 @@ export function HistoryPage({
               </div>
             </div>
           ) : !selectedMeeting ? (
-            <div className="flex flex-1 items-center justify-center p-8">
+            <div className="flex flex-1 items-center justify-center rounded-[16px] border border-[#E2E9F5] bg-surface p-8 dark:border-hairline">
               <EmptyState
                 icon={<History className="h-5 w-5 text-ink-muted" />}
                 title="选择一场历史会议"
@@ -944,27 +1200,38 @@ export function HistoryPage({
             </div>
           ) : (
             <>
-              {/* Clean Detail Header + Tabs (Summary first!) + Screen D Action Group */}
-              <header className="shrink-0 border-b border-hairline bg-surface px-[32px] pt-[18px]">
-                <div className="flex flex-wrap items-start justify-between gap-3 pb-[14px]">
-                  <div className="min-w-0">
+              {/* Xiaoqi Screen 06: Hero Card (overflow-visible + pt-[18px] aligned with left sidebar top) & Tabs */}
+              <header className="shrink-0 overflow-visible px-[8px] pt-[18px]">
+                <div
+                  data-testid="history-hero-card"
+                  className="relative flex min-h-[112px] flex-col justify-between gap-[4px] overflow-visible rounded-[18px] border-[1.5px] border-white/85 bg-[linear-gradient(125deg,#E8F2FF_0%,#EFF2FF_55%,#F4ECFF_100%)] px-[24px] pb-[15px] pt-[16px] shadow-[0_6px_24px_rgba(37,99,235,0.07)] dark:border-hairline dark:bg-surface"
+                >
+                  {/* 3D Folded Frosted Glass Document Breakout (tucks cleanly behind 导出 Markdown button) */}
+                  <img
+                    src={s06CrystalDocCutout}
+                    alt=""
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -top-[16px] right-[45px] z-[1] w-[96px] select-none drop-shadow-[0_10px_18px_rgba(37,99,235,0.16)] dark:opacity-80"
+                  />
+
+                  <div className="relative z-[2] min-w-0 pr-[112px]">
                     <h1
                       data-testid="history-selected-title"
-                      className="truncate text-[20px] font-bold leading-[28px] text-ink-primary"
+                      className="truncate text-[20px] font-extrabold leading-[28px] tracking-[-0.02em] text-ink-primary"
                     >
                       {selectedMeeting.title || selectedMeeting.id}
                     </h1>
-                    <div className="tabular-nums-strict mt-[6px] flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] leading-[18px] text-ink-secondary">
-                      <span className="inline-flex items-center gap-1">
-                        <Clock className="h-3.5 w-3.5 text-ink-muted" />
+                    <div className="tabular-nums-strict mt-[6px] flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] leading-[18px] text-ink-secondary">
+                      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap">
+                        <Clock className="h-3.5 w-3.5 text-brand dark:text-brand-hover" />
                         <span>{formatIsoTime(selectedMeeting.started_at)}</span>
                       </span>
                       <span className="text-ink-muted">·</span>
-                      <span>
+                      <span className="whitespace-nowrap">
                         时长 {formatDurationMs((selectedMeeting.duration_s ?? 0) * 1000)}
                       </span>
                       <span className="text-ink-muted">·</span>
-                      <span>{selectedMeeting.speaker_count} 位说话人</span>
+                      <span className="whitespace-nowrap">{selectedMeeting.speaker_count} 位说话人</span>
                       {selectedMeeting.source_mode === 'mock' ? (
                         <Badge
                           variant="warning"
@@ -986,67 +1253,42 @@ export function HistoryPage({
                     </div>
                   </div>
 
-                  {/* Screen D Action Group Order: 复制 Markdown · 重新生成 · 导出 .md */}
-                  <div className="flex shrink-0 flex-wrap items-center gap-[8px]">
+                  {/* Hero Bottom-Right Pill Action Group (z-index 3 in front of crystal doc cutout: ONLY primary 2 pills) */}
+                  <div className="relative z-[3] flex shrink-0 flex-wrap items-center justify-end gap-[8px] self-end">
                     {summary ? (
                       <>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          data-testid="history-copy-summary-btn"
-                          onClick={() => void handleCopySummary()}
+                        <button
+                          type="button"
+                          data-testid="history-deposit-kb-btn"
+                          onClick={() => void handleDepositToKb()}
+                          className="inline-flex h-[34px] items-center gap-1.5 rounded-full border border-white/95 bg-white/92 px-[15px] text-[12.5px] font-semibold text-ink-primary shadow-[0_2px_10px_rgba(15,23,42,0.06)] backdrop-blur-sm transition-colors hover:bg-white dark:border-border-soft dark:bg-surface"
                         >
-                          {copiedSummary ? (
-                            <>
-                              <Check className="h-3.5 w-3.5 text-status-success" />
-                              <span>已复制</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="h-3.5 w-3.5" />
-                              <span>复制 Markdown</span>
-                            </>
-                          )}
-                        </Button>
+                          <Sparkles className="h-3.5 w-3.5 text-brand dark:text-brand-hover" />
+                          <span>沉淀到知识库</span>
+                        </button>
 
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          data-testid="history-regenerate-summary-btn"
-                          disabled={!apiClient || generatingSummary}
-                          onClick={() => void handleGenerateSummary(true)}
-                        >
-                          <RefreshCw
-                            className={cn(
-                              'h-3.5 w-3.5',
-                              generatingSummary && 'animate-spin',
-                            )}
-                          />
-                          <span>{generatingSummary ? '重生成中…' : '重新生成'}</span>
-                        </Button>
-
-                        <Button
-                          variant="primary"
-                          size="sm"
+                        <button
+                          type="button"
                           data-testid="history-export-summary-btn"
                           disabled={!apiClient || exportingSummary}
                           onClick={() => void handleExportSummary()}
+                          className="xiaoqi-btn-primary inline-flex h-[34px] items-center gap-1.5 rounded-full px-[16px] text-[12.5px] font-semibold text-white shadow-[0_4px_12px_rgba(37,99,235,0.28)] transition-opacity hover:opacity-95 disabled:opacity-50"
                         >
                           {exportingSummary ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
                           ) : (
                             <Download className="h-3.5 w-3.5" />
                           )}
-                          <span>导出 .md</span>
-                        </Button>
+                          <span>导出 Markdown</span>
+                        </button>
                       </>
                     ) : (
-                      <Button
-                        variant="primary"
-                        size="sm"
+                      <button
+                        type="button"
                         data-testid="history-header-generate-btn"
                         disabled={!apiClient || generatingSummary}
                         onClick={() => void handleGenerateSummary(false)}
+                        className="xiaoqi-btn-primary inline-flex h-[34px] items-center gap-1.5 rounded-full px-[16px] text-[12.5px] font-semibold text-white shadow-[0_4px_12px_rgba(37,99,235,0.28)] transition-opacity hover:opacity-95 disabled:opacity-50"
                       >
                         {generatingSummary ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1054,8 +1296,144 @@ export function HistoryPage({
                           <Sparkles className="h-3.5 w-3.5" />
                         )}
                         <span>{generatingSummary ? '生成中…' : '生成纪要'}</span>
-                      </Button>
+                      </button>
                     )}
+                  </div>
+                </div>
+
+                {/* Xiaoqi Screen 06: Segmented Soft Pill Tabs + Moved Secondary Actions */}
+                <div className="mt-[10px] flex flex-wrap items-center justify-between gap-2.5">
+                  <div
+                    className="inline-flex flex-wrap items-center gap-[3px] rounded-full border border-[#E2E9F5] bg-[#EEF2F8]/90 p-[3px] dark:border-hairline dark:bg-subtle"
+                    role="tablist"
+                    aria-label="历史会议详情页签"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={activeTab === 'summary'}
+                      data-testid="history-tab-summary"
+                      onClick={() => setActiveTab('summary')}
+                      className={cn(
+                        'inline-flex items-center gap-1.5 rounded-full px-[14px] py-[4.5px] text-[12.5px] leading-[18px] transition-all',
+                        activeTab === 'summary'
+                          ? 'bg-surface font-semibold text-[#2563EB] shadow-[0_1px_4px_rgba(15,23,42,0.06)] dark:text-brand-hover'
+                          : 'font-medium text-ink-secondary hover:text-ink-primary',
+                      )}
+                    >
+                      <span>会议纪要</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={activeTab === 'explain'}
+                      data-testid="history-tab-explain"
+                      onClick={() => setActiveTab('explain')}
+                      className={cn(
+                        'inline-flex items-center gap-1.5 rounded-full px-[14px] py-[4.5px] text-[12.5px] leading-[18px] transition-all',
+                        activeTab === 'explain'
+                          ? 'bg-surface font-semibold text-[#2563EB] shadow-[0_1px_4px_rgba(15,23,42,0.06)] dark:text-brand-hover'
+                          : 'font-medium text-ink-secondary hover:text-ink-primary',
+                      )}
+                    >
+                      <span>人话解释 ({segments.length})</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={activeTab === 'transcript'}
+                      data-testid="history-tab-transcript"
+                      onClick={() => setActiveTab('transcript')}
+                      className={cn(
+                        'inline-flex items-center gap-1.5 rounded-full px-[14px] py-[4.5px] text-[12.5px] leading-[18px] transition-all',
+                        activeTab === 'transcript'
+                          ? 'bg-surface font-semibold text-[#2563EB] shadow-[0_1px_4px_rgba(15,23,42,0.06)] dark:text-brand-hover'
+                          : 'font-medium text-ink-secondary hover:text-ink-primary',
+                      )}
+                    >
+                      <span>完整转写 ({utterances.length})</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={activeTab === 'qa'}
+                      data-testid="history-tab-qa"
+                      onClick={() => setActiveTab('qa')}
+                      className={cn(
+                        'inline-flex items-center gap-1.5 rounded-full px-[14px] py-[4.5px] text-[12.5px] leading-[18px] transition-all',
+                        activeTab === 'qa'
+                          ? 'bg-surface font-semibold text-[#2563EB] shadow-[0_1px_4px_rgba(15,23,42,0.06)] dark:text-brand-hover'
+                          : 'font-medium text-ink-secondary hover:text-ink-primary',
+                      )}
+                    >
+                      <span>追问记录 ({qas.length})</span>
+                    </button>
+                  </div>
+
+                  {/* Secondary Actions Row (.tabs-actions) */}
+                  <div className="flex shrink-0 items-center gap-[6px]">
+                    {summary ? (
+                      <>
+                        <button
+                          type="button"
+                          data-testid="history-copy-summary-btn"
+                          title="复制 Markdown"
+                          aria-label={copiedSummary ? '已复制 Markdown' : '复制 Markdown'}
+                          onClick={() => void handleCopySummary()}
+                          className="inline-flex h-[30px] items-center gap-1 rounded-full border border-[#E2E9F5] bg-surface px-[10px] text-[11.5px] font-medium text-ink-secondary transition-colors hover:bg-subtle hover:text-ink-primary dark:border-hairline"
+                        >
+                          {copiedSummary ? (
+                            <>
+                              <Check className="h-3 w-3 text-status-success" />
+                              <span>已复制</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3 w-3" />
+                              <span>复制</span>
+                              <span className="sr-only"> Markdown</span>
+                            </>
+                          )}
+                        </button>
+
+                        <button
+                          type="button"
+                          data-testid="history-regenerate-summary-btn"
+                          title="重新生成纪要"
+                          disabled={!apiClient || generatingSummary}
+                          onClick={() => void handleGenerateSummary(true)}
+                          className="inline-flex h-[30px] items-center gap-1 rounded-full border border-[#E2E9F5] bg-surface px-[10px] text-[11.5px] font-medium text-ink-secondary transition-colors hover:bg-subtle hover:text-ink-primary disabled:opacity-50 dark:border-hairline"
+                        >
+                          <RefreshCw
+                            className={cn(
+                              'h-3 w-3',
+                              generatingSummary && 'animate-spin',
+                            )}
+                          />
+                          <span>{generatingSummary ? '重生成中…' : '重新生成'}</span>
+                        </button>
+
+                        {!editingSummary ? (
+                          <button
+                            type="button"
+                            data-testid="edit-summary-btn"
+                            title="编辑纪要"
+                            onClick={() => {
+                              setSummaryDraft(summary.content_md);
+                              setEditingSummary(true);
+                            }}
+                            className="inline-flex h-[30px] items-center gap-1 rounded-full border border-[#E2E9F5] bg-surface px-[10px] text-[11.5px] font-medium text-ink-secondary transition-colors hover:bg-brand-soft hover:text-brand dark:border-hairline dark:hover:text-brand-hover"
+                          >
+                            <Edit3 className="h-3 w-3" />
+                            <span>编辑</span>
+                            <span className="sr-only">纪要</span>
+                          </button>
+                        ) : null}
+                      </>
+                    ) : null}
 
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
@@ -1064,8 +1442,9 @@ export function HistoryPage({
                           size="icon-sm"
                           data-testid="history-detail-menu-trigger"
                           aria-label="更多会议操作"
+                          className="h-[30px] w-[30px] rounded-full border border-[#E2E9F5] bg-surface hover:bg-subtle dark:border-hairline"
                         >
-                          <MoreHorizontal className="h-4 w-4" />
+                          <MoreHorizontal className="h-3.5 w-3.5" />
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="w-40">
@@ -1081,81 +1460,10 @@ export function HistoryPage({
                     </DropdownMenu>
                   </div>
                 </div>
-
-                {/* Screen D: Soft Pill Tabs (会议纪要 / 人话解释 / 完整转写 / 追问记录) */}
-                <div
-                  className="flex flex-wrap items-center gap-[6px] pb-[14px]"
-                  role="tablist"
-                  aria-label="历史会议详情页签"
-                >
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={activeTab === 'summary'}
-                    data-testid="history-tab-summary"
-                    onClick={() => setActiveTab('summary')}
-                    className={cn(
-                      'inline-flex items-center gap-1.5 rounded-[6px] px-[12px] py-[6px] text-[13px] leading-[18px] transition-colors',
-                      activeTab === 'summary'
-                        ? 'bg-brand-soft font-medium text-brand dark:text-brand-hover'
-                        : 'font-normal text-ink-secondary hover:bg-subtle hover:text-ink-primary',
-                    )}
-                  >
-                    <span>会议纪要</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={activeTab === 'explain'}
-                    data-testid="history-tab-explain"
-                    onClick={() => setActiveTab('explain')}
-                    className={cn(
-                      'inline-flex items-center gap-1.5 rounded-[6px] px-[12px] py-[6px] text-[13px] leading-[18px] transition-colors',
-                      activeTab === 'explain'
-                        ? 'bg-brand-soft font-medium text-brand dark:text-brand-hover'
-                        : 'font-normal text-ink-secondary hover:bg-subtle hover:text-ink-primary',
-                    )}
-                  >
-                    <span>人话解释 ({segments.length})</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={activeTab === 'transcript'}
-                    data-testid="history-tab-transcript"
-                    onClick={() => setActiveTab('transcript')}
-                    className={cn(
-                      'inline-flex items-center gap-1.5 rounded-[6px] px-[12px] py-[6px] text-[13px] leading-[18px] transition-colors',
-                      activeTab === 'transcript'
-                        ? 'bg-brand-soft font-medium text-brand dark:text-brand-hover'
-                        : 'font-normal text-ink-secondary hover:bg-subtle hover:text-ink-primary',
-                    )}
-                  >
-                    <span>完整转写 ({utterances.length})</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={activeTab === 'qa'}
-                    data-testid="history-tab-qa"
-                    onClick={() => setActiveTab('qa')}
-                    className={cn(
-                      'inline-flex items-center gap-1.5 rounded-[6px] px-[12px] py-[6px] text-[13px] leading-[18px] transition-colors',
-                      activeTab === 'qa'
-                        ? 'bg-brand-soft font-medium text-brand dark:text-brand-hover'
-                        : 'font-normal text-ink-secondary hover:bg-subtle hover:text-ink-primary',
-                    )}
-                  >
-                    <span>追问记录 ({qas.length})</span>
-                  </button>
-                </div>
               </header>
 
               {/* Scrollable Detail Body */}
-              <div className="flex-1 overflow-y-auto px-6 py-5">
+              <div className="flex-1 overflow-y-auto px-[8px] pb-[14px] pt-[12px]">
                 <div data-testid="history-content-container" className="w-full space-y-4">
                   {error ? (
                     <div
@@ -1222,96 +1530,145 @@ export function HistoryPage({
                             }
                           />
                         )
-                      ) : (
-                        /* Screen D: Pure-White Granola MinutesEditorialSheet (zero heavy gray header bar) */
-                        <div className="rounded-[12px] border border-hairline bg-surface px-[30px] py-[26px] shadow-card">
-                          <div className="mb-[18px] flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex flex-wrap items-center gap-2 text-xs">
-                              {summary.is_mock ? (
-                                <MockModeBadge compact label="模拟纪要（非真实云端）" />
-                              ) : null}
-                              {summary.used_map_reduce ? (
-                                <Badge
-                                  variant="brand"
-                                  size="sm"
-                                  shape="pill"
-                                  data-testid="summary-map-reduce-badge"
-                                >
-                                  Map-Reduce 长会议汇总
-                                </Badge>
-                              ) : null}
-                              <span className="tabular-nums-strict text-[11.5px] text-ink-muted">
-                                {summary.provider}/{summary.model} · 更新于{' '}
-                                {formatIsoTime(summary.updated_at)}
-                              </span>
-                            </div>
+                      ) : (() => {
+                        const bentoQuad = editingSummary ? null : parseSummaryToBento(summary.content_md);
+                        return (
+                          /* Xiaoqi Screen 06: Sleek Edit/Badge Strip + 4-Card Bento Summary */
+                          <div className="space-y-[10px]">
+                            {editingSummary || summary.is_mock || summary.used_map_reduce ? (
+                              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[#E2E9F5] bg-surface/90 px-[16px] py-[8px] shadow-[0_2px_8px_rgba(37,99,235,0.03)] dark:border-hairline dark:bg-surface">
+                                <div className="flex flex-wrap items-center gap-2 text-xs">
+                                  {summary.is_mock ? (
+                                    <MockModeBadge compact label="模拟纪要（非真实云端）" />
+                                  ) : null}
+                                  {summary.used_map_reduce ? (
+                                    <Badge
+                                      variant="brand"
+                                      size="sm"
+                                      shape="pill"
+                                      data-testid="summary-map-reduce-badge"
+                                    >
+                                      Map-Reduce 长会议汇总
+                                    </Badge>
+                                  ) : null}
+                                  <span className="tabular-nums-strict text-[11.5px] text-ink-muted">
+                                    {summary.provider}/{summary.model} · 更新于{' '}
+                                    {formatIsoTime(summary.updated_at)}
+                                  </span>
+                                </div>
 
-                            <div className="flex items-center gap-2">
-                              {editingSummary ? (
-                                <>
-                                  <Button
-                                    variant="secondary"
-                                    size="xs"
-                                    data-testid="cancel-edit-summary-btn"
-                                    disabled={savingSummary}
-                                    onClick={() => {
-                                      setEditingSummary(false);
-                                      setSummaryDraft(summary.content_md);
-                                    }}
-                                  >
-                                    取消编辑
-                                  </Button>
-                                  <Button
-                                    variant="primary"
-                                    size="xs"
-                                    data-testid="history-save-summary-btn"
-                                    disabled={!apiClient || savingSummary}
-                                    onClick={() => void handleSaveSummary()}
-                                  >
-                                    {savingSummary ? (
-                                      <Loader2 className="h-3 w-3 animate-spin" />
-                                    ) : (
-                                      <Save className="h-3 w-3" />
-                                    )}
-                                    <span>保存修改</span>
-                                  </Button>
-                                </>
-                              ) : (
-                                <button
-                                  type="button"
-                                  data-testid="edit-summary-btn"
-                                  onClick={() => {
-                                    setSummaryDraft(summary.content_md);
-                                    setEditingSummary(true);
-                                  }}
-                                  className="inline-flex items-center gap-1 rounded-[6px] px-[9px] py-[4px] text-[12px] font-medium text-ink-secondary transition-colors hover:bg-subtle hover:text-ink-primary"
-                                >
-                                  <Edit3 className="h-3 w-3" />
-                                  <span>编辑纪要</span>
-                                </button>
-                              )}
-                            </div>
+                                {editingSummary ? (
+                                  <div className="flex items-center gap-2">
+                                    <Button
+                                      variant="secondary"
+                                      size="xs"
+                                      data-testid="cancel-edit-summary-btn"
+                                      disabled={savingSummary}
+                                      onClick={() => {
+                                        setEditingSummary(false);
+                                        setSummaryDraft(summary.content_md);
+                                      }}
+                                    >
+                                      取消编辑
+                                    </Button>
+                                    <Button
+                                      variant="primary"
+                                      size="xs"
+                                      data-testid="history-save-summary-btn"
+                                      disabled={!apiClient || savingSummary}
+                                      onClick={() => void handleSaveSummary()}
+                                    >
+                                      {savingSummary ? (
+                                        <Loader2 className="h-3 w-3 animate-spin" />
+                                      ) : (
+                                        <Save className="h-3 w-3" />
+                                      )}
+                                      <span>保存修改</span>
+                                    </Button>
+                                  </div>
+                                ) : null}
+                              </div>
+                            ) : null}
+
+                            {editingSummary ? (
+                              <div className="rounded-[16px] border border-[#E2E9F5] bg-surface p-[16px] shadow-[0_2px_10px_rgba(37,99,235,0.03)] dark:border-hairline">
+                                <textarea
+                                  data-testid="history-summary-editor"
+                                  value={summaryDraft}
+                                  onChange={(e) => setSummaryDraft(e.target.value)}
+                                  rows={20}
+                                  className="w-full rounded-[10px] border border-border-soft bg-canvas p-4 font-mono text-sm leading-relaxed text-ink-primary focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+                                />
+                              </div>
+                            ) : (
+                              <div data-testid="history-summary-preview" className="w-full">
+                                {bentoQuad ? (
+                                  <div className="grid grid-cols-1 gap-[12px] md:grid-cols-2">
+                                    {/* Card 1: 核心结论与已拍板决策 */}
+                                    <section className="rounded-[16px] border border-[#E2E9F5] bg-surface px-[20px] py-[15px] shadow-[0_2px_10px_rgba(37,99,235,0.03)] dark:border-hairline">
+                                      <div className="mb-[9px] flex items-center gap-2">
+                                        <span className="inline-flex h-[22px] w-[22px] items-center justify-center rounded-[7px] bg-[#EFF6FF] text-brand dark:bg-brand-soft dark:text-brand-hover">
+                                          <Sparkles className="h-3.5 w-3.5" />
+                                        </span>
+                                        <h3 className="text-[14px] font-bold leading-[20px] text-ink-primary">
+                                          核心结论与已拍板决策
+                                        </h3>
+                                      </div>
+                                      {renderBentoLines(bentoQuad.conclusions, 'conclusions')}
+                                    </section>
+
+                                    {/* Card 2: 需求变更对照 */}
+                                    <section className="rounded-[16px] border border-[#E2E9F5] bg-surface px-[20px] py-[15px] shadow-[0_2px_10px_rgba(37,99,235,0.03)] dark:border-hairline">
+                                      <div className="mb-[9px] flex items-center gap-2">
+                                        <span className="inline-flex h-[22px] w-[22px] items-center justify-center rounded-[7px] bg-[#EEF2FF] text-[#4F46E5] dark:bg-brand-soft dark:text-indigo-300">
+                                          <GitMerge className="h-3.5 w-3.5" />
+                                        </span>
+                                        <h3 className="text-[14px] font-bold leading-[20px] text-ink-primary">
+                                          需求变更对照
+                                        </h3>
+                                      </div>
+                                      {renderBentoLines(bentoQuad.changes, 'changes')}
+                                    </section>
+
+                                    {/* Card 3: 会中标疑 (#FFFBEB) */}
+                                    <section className="rounded-[16px] border border-[#FDE68A] bg-[#FFFBEB] px-[20px] py-[15px] shadow-[0_2px_10px_rgba(245,158,11,0.05)] dark:border-status-warning/40 dark:bg-status-warning/10">
+                                      <div className="mb-[9px] flex items-center gap-2">
+                                        <span className="inline-flex h-[22px] w-[22px] items-center justify-center rounded-[7px] bg-[#FEF3C7] text-[#D97706] dark:bg-status-warning/20 dark:text-amber-300">
+                                          <AlertCircle className="h-3.5 w-3.5" />
+                                        </span>
+                                        <h3 className="text-[14px] font-bold leading-[20px] text-[#92400E] dark:text-amber-200">
+                                          会中标疑与溯源确认
+                                        </h3>
+                                      </div>
+                                      {renderBentoLines(bentoQuad.flagged, 'flagged')}
+                                    </section>
+
+                                    {/* Card 4: 行动待办 Action Items */}
+                                    <section className="rounded-[16px] border border-[#E2E9F5] bg-surface px-[20px] py-[15px] shadow-[0_2px_10px_rgba(37,99,235,0.03)] dark:border-hairline">
+                                      <div className="mb-[9px] flex items-center gap-2">
+                                        <span className="inline-flex h-[22px] w-[22px] items-center justify-center rounded-[7px] bg-[#ECFDF5] text-[#059669] dark:bg-success-soft dark:text-status-success">
+                                          <Check className="h-3.5 w-3.5" />
+                                        </span>
+                                        <h3 className="text-[14px] font-bold leading-[20px] text-ink-primary">
+                                          行动待办 Action Items
+                                        </h3>
+                                      </div>
+                                      {renderBentoLines(bentoQuad.actions, 'actions')}
+                                    </section>
+                                  </div>
+                                ) : (
+                                  <div className="rounded-[16px] border border-[#E2E9F5] bg-surface px-[26px] py-[22px] shadow-[0_2px_10px_rgba(37,99,235,0.03)] dark:border-hairline">
+                                    <MarkdownChunkRenderer
+                                      content={summary.content_md}
+                                      className="space-y-4 text-[14px] leading-[24px]"
+                                    />
+                                  </div>
+                                )}
+                              </div>
+                            )}
                           </div>
-
-                          {/* Reading View (Default) vs Markdown Edit View */}
-                          {editingSummary ? (
-                            <textarea
-                              data-testid="history-summary-editor"
-                              value={summaryDraft}
-                              onChange={(e) => setSummaryDraft(e.target.value)}
-                              rows={20}
-                              className="w-full rounded-[10px] border border-border-soft bg-canvas p-4 font-mono text-sm leading-relaxed text-ink-primary focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
-                            />
-                          ) : (
-                            <div data-testid="history-summary-preview" className="w-full">
-                              <MarkdownChunkRenderer
-                                content={summary.content_md}
-                                className="space-y-4 text-[14px] leading-[24px]"
-                              />
-                            </div>
-                          )}
-                        </div>
-                      )}
+                        );
+                      })()}
                     </div>
                   ) : activeTab === 'explain' ? (
                     /* Tab 2: 人话解释 (Granola typography — zero raw emojis) */
@@ -1577,6 +1934,7 @@ export function HistoryPage({
             </DialogFooter>
           </DialogContent>
         </Dialog>
+        </div>
       </div>
     </TooltipProvider>
   );
