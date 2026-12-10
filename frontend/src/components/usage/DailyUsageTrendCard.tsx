@@ -141,8 +141,8 @@ export function DailyUsageTrendCard({
       : null;
 
   const isDense = days.length > 10;
-  const plotHeightPx = 152;
-  const maxBarPx = isDense ? 132 : 122;
+  const plotHeightPx = 116;
+  const maxBarPx = isDense ? 100 : 92;
 
   const denseTicks = useMemo(() => {
     if (!isDense || days.length === 0) {
@@ -164,7 +164,7 @@ export function DailyUsageTrendCard({
   return (
     <section
       data-testid="usage-daily-trend-card"
-      className="flex min-w-0 flex-col justify-between gap-[12px] overflow-hidden rounded-[12px] border border-hairline bg-surface px-[20px] py-[16px] shadow-card lg:col-span-7"
+      className="flex min-w-0 flex-col justify-between gap-[12px] overflow-hidden rounded-[16px] border border-white/90 bg-white/90 px-[20px] py-[16px] shadow-[0_2px_12px_rgba(37,99,235,0.04)] backdrop-blur-md dark:border-hairline dark:bg-surface"
     >
       {/* Header: Title + Timezone badge + Range Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -174,7 +174,7 @@ export function DailyUsageTrendCard({
           </h3>
           <span
             data-testid="usage-daily-tz-badge"
-            className="rounded-[6px] bg-subtle px-[7px] py-[2px] text-[11px] leading-[15px] text-ink-muted"
+            className="rounded-full bg-[#EFF6FF] px-[8px] py-[2px] text-[11px] font-medium leading-[15px] text-brand dark:bg-subtle dark:text-ink-muted"
           >
             本机自然日 · {tzLabel}
           </span>
@@ -183,7 +183,7 @@ export function DailyUsageTrendCard({
         <div
           role="tablist"
           aria-label="趋势时间窗"
-          className="inline-flex items-center gap-[2px] rounded-[8px] bg-subtle p-[2px]"
+          className="inline-flex items-center gap-[2px] rounded-full bg-subtle p-[3px]"
         >
           {RANGE_OPTIONS.map((opt) => {
             const active = range === opt.value;
@@ -199,9 +199,9 @@ export function DailyUsageTrendCard({
                   onRangeChange(opt.value);
                 }}
                 className={cn(
-                  'rounded-[6px] px-[10px] py-[4px] text-[12px] leading-[16px] transition-colors',
+                  'rounded-full px-[10px] py-[3px] text-[11.5px] leading-[16px] transition-all',
                   active
-                    ? 'border border-hairline bg-surface font-medium text-ink-primary shadow-xs'
+                    ? 'bg-white font-semibold text-brand shadow-xs dark:bg-surface dark:text-brand-hover'
                     : 'font-normal text-ink-secondary hover:text-ink-primary',
                 )}
               >
@@ -230,10 +230,10 @@ export function DailyUsageTrendCard({
                 data-testid={`usage-daily-metric-${opt.value}`}
                 onClick={() => setMetric(opt.value)}
                 className={cn(
-                  'rounded-full px-[9px] py-[3px] text-[11.5px] leading-[16px] transition-colors',
+                  'rounded-full px-[10px] py-[3px] text-[11.5px] leading-[16px] transition-colors',
                   active
-                    ? 'bg-brand-soft font-medium text-brand dark:text-brand-hover'
-                    : 'bg-canvas font-normal text-ink-secondary hover:text-ink-primary',
+                    ? 'bg-[#2563EB] font-semibold text-white shadow-[0_2px_6px_rgba(37,99,235,0.22)]'
+                    : 'bg-subtle font-normal text-ink-secondary hover:text-ink-primary',
                 )}
               >
                 {opt.label}
@@ -429,15 +429,15 @@ export function DailyUsageTrendCard({
                       ) : null}
                       <div
                         className={cn(
-                          'shrink-0 transition-all',
+                          'bar-rect shrink-0 transition-all',
                           isDense
-                            ? 'w-full max-w-[12px] rounded-t-[3px]'
-                            : 'w-[34px] max-w-full rounded-t-[6px]',
+                            ? 'w-full max-w-[12px] rounded-t-[4px]'
+                            : 'w-[34px] max-w-full rounded-t-[8px]',
                           isZero
-                            ? 'rounded-[2px] bg-border-soft'
+                            ? 'rounded-[2px] bg-[#E2E8F0] dark:bg-border-soft'
                             : isActive
-                              ? 'bg-brand'
-                              : 'bg-brand/35 group-hover:bg-brand/60 dark:bg-brand/45',
+                              ? 'bg-gradient-to-b from-[#2563EB] to-[#60A5FA] shadow-[0_4px_12px_rgba(37,99,235,0.24)]'
+                              : 'bg-[#DCE6F3] group-hover:bg-[#93C5FD] dark:bg-brand/35',
                         )}
                         style={{ height: `${barHeightPx}px` }}
                       />

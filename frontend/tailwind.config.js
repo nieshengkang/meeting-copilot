@@ -6,11 +6,10 @@ module.exports = {
     extend: {
       fontFamily: {
         sans: [
-          '"Noto Sans SC"',
           'Inter',
+          '"Noto Sans SC"',
+          '"Microsoft YaHei"',
           '"PingFang SC"',
-          '"Segoe UI"',
-          '"Microsoft YaHei UI"',
           'system-ui',
           '-apple-system',
           'sans-serif',
@@ -18,6 +17,7 @@ module.exports = {
       },
       colors: {
         canvas: 'rgb(var(--bg-canvas-rgb) / <alpha-value>)',
+        'canvas-alt': 'rgb(var(--bg-canvas-alt-rgb) / <alpha-value>)',
         surface: 'rgb(var(--bg-surface-rgb) / <alpha-value>)',
         subtle: 'rgb(var(--bg-subtle-rgb) / <alpha-value>)',
         'brand-soft': 'rgb(var(--bg-brand-soft-rgb) / <alpha-value>)',
@@ -27,15 +27,19 @@ module.exports = {
         'warning-soft': 'rgb(var(--bg-warning-soft-rgb) / <alpha-value>)',
         'danger-soft': 'rgb(var(--bg-danger-soft-rgb) / <alpha-value>)',
         'border-danger-soft': 'rgb(var(--border-danger-soft-rgb) / <alpha-value>)',
+        'violet-soft': 'rgb(var(--bg-violet-soft-rgb) / <alpha-value>)',
         'speaker-teal': 'rgb(var(--speaker-teal-rgb) / <alpha-value>)',
         'speaker-purple': 'rgb(var(--speaker-purple-rgb) / <alpha-value>)',
         hairline: 'rgb(var(--border-hairline-rgb) / <alpha-value>)',
         'border-soft': 'rgb(var(--border-soft-rgb) / <alpha-value>)',
+        'shell-border': 'rgb(var(--border-shell-rgb) / <alpha-value>)',
         'ink-primary': 'rgb(var(--text-primary-rgb) / <alpha-value>)',
         'ink-secondary': 'rgb(var(--text-secondary-rgb) / <alpha-value>)',
         'ink-muted': 'rgb(var(--text-muted-rgb) / <alpha-value>)',
+        'ink-light': 'rgb(var(--text-light-rgb) / <alpha-value>)',
         brand: {
           DEFAULT: 'rgb(var(--brand-primary-rgb) / <alpha-value>)',
+          bright: 'rgb(var(--brand-bright-rgb) / <alpha-value>)',
           hover: 'rgb(var(--brand-hover-rgb) / <alpha-value>)',
           soft: 'rgb(var(--bg-brand-soft-rgb) / <alpha-value>)',
         },
@@ -46,11 +50,16 @@ module.exports = {
         },
       },
       boxShadow: {
-        soft: '0 1px 3px 0 rgba(31, 36, 41, 0.05)',
-        card: '0 1px 3px 0 rgba(31, 36, 41, 0.05)',
-        popover: '0 8px 24px rgba(31, 35, 41, 0.10)',
-        hud: '0 12px 36px -2px rgba(31, 35, 41, 0.14), 0 2px 6px rgba(31, 35, 41, 0.06)',
-        modal: '0 12px 32px rgba(31, 35, 41, 0.14)',
+        soft: '0 2px 8px rgba(15, 23, 42, 0.04)',
+        card: '0 4px 16px rgba(15, 23, 42, 0.035)',
+        popover: '0 8px 24px rgba(15, 23, 42, 0.10)',
+        hud: '0 24px 60px rgba(15, 23, 42, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.9)',
+        modal: '0 12px 32px rgba(15, 23, 42, 0.14)',
+        shell: '0 24px 64px rgba(15, 23, 42, 0.10), 0 6px 20px rgba(37, 99, 235, 0.05)',
+        glass: '0 8px 24px rgba(37, 99, 235, 0.06)',
+        'glass-panel': '0 8px 28px rgba(15, 23, 42, 0.06)',
+        'nav-active': '0 8px 18px rgba(37, 99, 235, 0.28)',
+        cta: '0 4px 12px rgba(37, 99, 235, 0.25)',
       },
       keyframes: {
         'mc-fade-in': {

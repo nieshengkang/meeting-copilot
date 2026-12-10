@@ -5,17 +5,22 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  Database,
   FileAudio,
   Loader2,
+  Moon,
   Play,
   Quote,
+  Search,
+  Send,
+  Sun,
   X,
+  Zap,
 } from 'lucide-react';
 import { Group, Panel, Separator } from 'react-resizable-panels';
 import { toast } from 'sonner';
-import iconMic from '../assets/figma/icon-mic.svg';
-import iconSend from '../assets/figma/icon-send.svg';
 import recDot from '../assets/figma/rec-dot.svg';
+import s01HeaderWave from '../assets/xiaoqi/s01-header-wave.png';
 import { AudioLevelMeter } from '../components/meeting/AudioLevelMeter';
 import { ExplainCardStream } from '../components/meeting/ExplainCardStream';
 import { PrivacyConsentModal } from '../components/meeting/PrivacyConsentModal';
@@ -78,6 +83,7 @@ export type MeetingFullscreenModule = 'transcript' | 'explain' | 'context';
 
 export interface MeetingPageProps {
   isActive?: boolean;
+  onOpenCommandPalette?: () => void;
   onNavigateToSettings?: () => void;
   onNavigateToKnowledge?: () => void;
   onNavigateToHistory?: (
@@ -187,11 +193,13 @@ function readIsCompactViewport(): boolean {
 
 export function MeetingPage({
   isActive = true,
+  onOpenCommandPalette,
   onNavigateToSettings,
   onNavigateToKnowledge,
   onNavigateToHistory,
 }: MeetingPageProps = {}) {
   const apiClient = useConnectionStore((s) => s.apiClient);
+  const bridgeAvailable = useConnectionStore((s) => s.bridgeAvailable);
   const connection = useConnectionStore((s) => s.connection);
   const appStatus = useConnectionStore((s) => s.appStatus);
   const serverStatus = useConnectionStore((s) => s.serverStatus);
@@ -208,6 +216,8 @@ export function MeetingPage({
   const updateExplain = useSettingsStore((s) => s.updateExplain);
   const saveSettings = useSettingsStore((s) => s.saveSettings);
 
+  const resolvedTheme = useThemeStore((s) => s.resolvedTheme);
+  const setTheme = useThemeStore((s) => s.setTheme);
   const readinessChecklistDismissed = useThemeStore(
     (s) => s.readinessChecklistDismissed,
   );
@@ -1023,8 +1033,8 @@ export function MeetingPage({
         </div>
       ) : null}
 
-      {/* Figma Screen A AskInputComposer: rounded-12px white card, border-soft, Alt+Shift+Q + 30x30 blue SendButton */}
-      <div className="flex w-full flex-col gap-[12px] rounded-[12px] border border-border-soft bg-surface pb-[10px] pl-[14px] pr-[10px] pt-[12px] transition-all focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/15">
+      {/* Xiaoqi Screen 01 AskInputComposer: 40px crisp single-row pill */}
+      <div className="flex h-[40px] w-full items-center justify-between gap-2 rounded-full border border-[#DCE5F2] bg-[#F8FAFC] pl-[14px] pr-[5px] transition-all focus-within:border-brand focus-within:bg-surface focus-within:ring-2 focus-within:ring-brand/15 dark:border-border-soft dark:bg-canvas">
         <input
           ref={askInputRef}
           type="text"
@@ -1038,36 +1048,31 @@ export function MeetingPage({
             }
           }}
           aria-label="会中追问输入框"
-          placeholder="针对本场会议或知识库提问..."
-          className="w-full bg-transparent text-[13px] font-normal leading-[19px] text-ink-primary placeholder:text-ink-muted focus:outline-none"
+          title="快捷键 Alt+Shift+Q 聚焦 · 回车发送"
+          placeholder="就当前讨论继续追问..."
+          className="min-w-0 flex-1 bg-transparent text-[12.5px] font-normal leading-[18px] text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none dark:text-ink-primary dark:placeholder:text-ink-muted"
         />
 
-        <div className="flex w-full items-center justify-between">
-          <span className="inline-flex items-center rounded-[6px] bg-subtle px-[7px] py-[2px] text-[11px] font-normal leading-[16px] text-ink-muted">
-            Alt+Shift+Q
-          </span>
-
-          <button
-            type="button"
-            data-testid="bottom-ask-submit-btn"
-            aria-label="发送追问"
-            title="发送追问 (Enter)"
-            disabled={
-              askingQuestion ||
-              !askDraft.question.trim() ||
-              !apiClient ||
-              !meetingId
-            }
-            onClick={() => void handleSubmitAsk()}
-            className="inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[8px] bg-brand transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-90"
-          >
-            {askingQuestion ? (
-              <Loader2 className="h-[14px] w-[14px] animate-spin text-white" />
-            ) : (
-              <img src={iconSend} alt="" width={14} height={14} />
-            )}
-          </button>
-        </div>
+        <button
+          type="button"
+          data-testid="bottom-ask-submit-btn"
+          aria-label="发送追问"
+          title="发送追问 (Enter)"
+          disabled={
+            askingQuestion ||
+            !askDraft.question.trim() ||
+            !apiClient ||
+            !meetingId
+          }
+          onClick={() => void handleSubmitAsk()}
+          className="inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-[#2563EB] text-white shadow-[0_3px_8px_rgba(37,99,235,0.3)] transition-colors hover:bg-[#1D4ED8] disabled:cursor-not-allowed disabled:opacity-75"
+        >
+          {askingQuestion ? (
+            <Loader2 className="h-[13.5px] w-[13.5px] animate-spin text-white" />
+          ) : (
+            <Send className="h-[13.5px] w-[13.5px] text-white" />
+          )}
+        </button>
       </div>
     </div>
   );
@@ -1419,20 +1424,60 @@ export function MeetingPage({
 
   return (
     <TooltipProvider delayDuration={250}>
-      <div className="flex h-full min-h-0 flex-1 flex-col bg-surface">
-        {/* Figma Screen A: Flush 54px MeetingControlBar */}
+      <div className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-[#F4F7FC] dark:bg-canvas">
+        {/* Xiaoqi Screen 01 Ambient Top Wave Background */}
+        <img
+          src={s01HeaderWave}
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute left-0 top-0 z-0 h-[224px] w-full select-none object-cover object-top dark:opacity-25"
+        />
+
+        {/* Xiaoqi Screen 01 Header Title Row */}
+        <div
+          className={cn(
+            'relative z-[2] flex shrink-0 items-center justify-between gap-4 pl-[20px] pb-[10px] pt-[14px]',
+            bridgeAvailable ? 'pr-[152px]' : 'pr-[106px]',
+          )}
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <label htmlFor="meeting-title-input" className="sr-only">
+              会议主题
+            </label>
+            <input
+              id="meeting-title-input"
+              type="text"
+              value={meetingTitle}
+              onChange={(e) => setMeetingTitle(e.target.value)}
+              placeholder="点击输入会议主题（如：风控引擎 V2.3 需求评审）"
+              className="h-[30px] w-full max-w-[520px] truncate rounded-[8px] border border-transparent bg-transparent px-1 text-[21px] font-bold leading-[28px] tracking-[-0.02em] text-[#0F172A] placeholder:font-normal placeholder:text-ink-muted transition-colors hover:bg-white/60 focus:border-brand focus:bg-white/95 focus:outline-none focus:ring-2 focus:ring-brand/20 dark:text-ink-primary dark:hover:bg-subtle/65 dark:focus:bg-surface"
+            />
+          </div>
+        </div>
+
+        {/* Xiaoqi Screen 01: Frosted Glass 54px MeetingControlBar */}
         <header
           data-testid="meeting-top-bar"
-          className="flex h-[54px] shrink-0 flex-nowrap items-center justify-between gap-3 border-b border-hairline bg-surface px-[20px]"
+          className="xiaoqi-glass-toolbar relative z-[2] mx-[20px] mb-[14px] flex h-[54px] shrink-0 flex-nowrap items-center justify-between gap-[8px] rounded-[14px] px-[12px]"
         >
-          {/* Left: RecordingPill + AudioLevelMeter (clickable mic toggle) + KbScopeSelector */}
-          <div className="flex shrink-0 items-center gap-[10px]">
-            <div
-              className={cn(
-                'inline-flex shrink-0 items-center gap-[7px] rounded-full px-[12px] py-[5px] text-[13px] font-medium leading-[18px]',
-                stateMeta.badgeClass,
-              )}
+          {/* Left: Command Search + RecordingPill + AudioLevelMeter */}
+          <div className="flex min-w-0 flex-1 items-center gap-[8px]">
+            <button
+              type="button"
+              onClick={onOpenCommandPalette}
+              title="打开全局命令面板 (Ctrl+K)"
+              className="hidden h-[34px] min-w-[140px] flex-1 items-center justify-between gap-2 rounded-[8px] border border-[#DCE5F2] bg-surface pl-[11px] pr-[9px] text-[12.5px] text-[#94A3B8] transition-colors hover:border-[#BFDBFE] hover:text-ink-secondary md:flex dark:border-hairline"
             >
+              <span className="flex min-w-0 items-center gap-[7px]">
+                <Search className="h-[14px] w-[14px] shrink-0 text-[#64748B]" />
+                <span className="truncate">搜索会议、术语或快捷操作</span>
+              </span>
+              <kbd className="shrink-0 rounded-[5px] border border-[#E2E8F0] bg-[#F1F5F9] px-[6px] py-[1px] font-sans text-[11px] font-medium text-[#64748B] dark:border-hairline dark:bg-subtle dark:text-ink-muted">
+                Ctrl+K
+              </kbd>
+            </button>
+
+            <div className="inline-flex h-[34px] shrink-0 items-center gap-[6px] rounded-[8px] border border-[#E2E8F0] bg-surface px-[11px] text-[12.5px] leading-[18px] text-[#334155] dark:border-hairline dark:text-ink-secondary">
               {meetingState === 'listening' ? (
                 <span className="inline-flex h-[8px] w-[8px] shrink-0 items-center justify-center">
                   <img src={recDot} alt="" width={8} height={8} />
@@ -1440,13 +1485,13 @@ export function MeetingPage({
               ) : (
                 <span className={cn('h-[8px] w-[8px] shrink-0 rounded-full', stateMeta.dotClass)} />
               )}
-              <span className="whitespace-nowrap">{stateMeta.label}</span>
+              <span className="whitespace-nowrap font-medium">{stateMeta.label}</span>
               <span data-testid="meeting-state-value" className="sr-only">
                 {meetingState}
               </span>
               <span
                 data-testid="meeting-timer"
-                className="tabular-nums-strict whitespace-nowrap text-[13px] font-medium leading-[18px]"
+                className="tabular-nums-strict whitespace-nowrap font-bold leading-[18px] text-[#0F172A] dark:text-ink-primary"
               >
                 {formatControlBarTimer(displayedElapsedMs, meetingState)}
               </span>
@@ -1460,13 +1505,12 @@ export function MeetingPage({
                   aria-label={micEnabled ? '关闭麦克风' : '开启麦克风'}
                   aria-pressed={micEnabled}
                   onClick={handleToggleMic}
-                  className="inline-flex shrink-0 items-center rounded-[6px] px-1 py-0.5 transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
+                  className="inline-flex shrink-0 items-center rounded-[8px] px-1 py-0.5 transition-colors hover:bg-white/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35 dark:hover:bg-subtle/60"
                 >
                   <AudioLevelMeter
                     loopbackLevel={audioLevels.loopback}
                     micLevel={audioLevels.mic}
                     micEnabled={micEnabled}
-                    compact
                   />
                 </button>
               </TooltipTrigger>
@@ -1474,6 +1518,35 @@ export function MeetingPage({
                 {micEnabled ? '麦克风已开启（点击静音）' : '麦克风已静音（点击开启）'}
               </TooltipContent>
             </Tooltip>
+          </div>
+
+          {/* Right: KbSelector + Action Buttons */}
+          <div className="flex shrink-0 items-center gap-[7px]">
+            {backgroundSummary.status === 'generating' ? (
+              <div
+                data-testid="background-summary-pill"
+                className="inline-flex h-7 items-center gap-1.5 rounded-full border border-brand/25 bg-brand-soft px-2.5 text-[11px] font-medium text-brand dark:text-brand-hover"
+              >
+                <Loader2 className="h-3 w-3 animate-spin" />
+                <span>后台生成纪要中…</span>
+              </div>
+            ) : backgroundSummary.status === 'done' ? (
+              <button
+                type="button"
+                data-testid="background-summary-pill"
+                onClick={handleOpenBackgroundSummary}
+                className="inline-flex h-7 items-center gap-1.5 rounded-full border border-status-success/35 bg-status-success/10 px-2.5 text-[11px] font-medium text-emerald-700 transition-colors hover:bg-status-success/20 dark:text-emerald-300"
+              >
+                <CheckCircle2 className="h-3 w-3 text-status-success" />
+                <span>纪要已就绪 · 查看</span>
+              </button>
+            ) : null}
+
+            {Boolean(meetingId) && sourceMode === 'replay' ? (
+              <MockModeBadge compact label="模拟回放" />
+            ) : mockStatus.kind !== 'none' ? (
+              <MockModeBadge compact label={mockStatus.label} />
+            ) : null}
 
             <Popover>
               <PopoverTrigger asChild>
@@ -1482,15 +1555,13 @@ export function MeetingPage({
                   data-testid="meeting-kb-selector"
                   aria-label="关联知识库选择"
                   className={cn(
-                    'inline-flex shrink-0 items-center gap-[6px] rounded-[8px] border py-[5px] pl-[10px] pr-[12px] text-[13px] font-medium leading-[18px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35',
+                    'inline-flex h-[32px] shrink-0 items-center gap-[5px] rounded-[8px] border px-[10px] text-[12px] font-medium leading-[18px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35',
                     noEnabledKbsWarning
                       ? 'border-status-warning/50 bg-status-warning/10 text-amber-800 dark:text-amber-200'
-                      : 'border-hairline bg-canvas text-ink-primary hover:bg-subtle',
+                      : 'border-[#D3DEEE] bg-surface text-[#1E293B] hover:bg-subtle dark:border-border-soft dark:text-ink-primary',
                   )}
                 >
-                  <span className="inline-flex h-[14px] w-[14px] shrink-0 items-center justify-center">
-                    <img src={iconMic} alt="" width={14} height={14} />
-                  </span>
+                  <Database className="h-[13px] w-[13px] shrink-0 text-brand dark:text-brand-hover" />
                   <span className="tabular-nums-strict whitespace-nowrap">
                     知识库 ({kbDisplayCount})
                   </span>
@@ -1498,7 +1569,7 @@ export function MeetingPage({
               </PopoverTrigger>
 
               <PopoverContent
-                align="start"
+                align="end"
                 data-testid="meeting-kb-popover"
                 className="w-72 p-3"
               >
@@ -1578,50 +1649,6 @@ export function MeetingPage({
                 </div>
               </PopoverContent>
             </Popover>
-          </div>
-
-          {/* Center: Inline Editable Meeting Title (Figma Screen A: 16px Bold centered) */}
-          <div className="flex min-w-0 flex-1 items-center justify-center px-2">
-            <label htmlFor="meeting-title-input" className="sr-only">
-              会议主题
-            </label>
-            <input
-              id="meeting-title-input"
-              type="text"
-              value={meetingTitle}
-              onChange={(e) => setMeetingTitle(e.target.value)}
-              placeholder="点击输入会议主题（如：风控引擎 V2.3 需求评审）"
-              className="h-8 w-full max-w-md truncate rounded-[8px] border border-transparent bg-transparent px-2.5 text-center text-[16px] font-bold leading-[22px] text-ink-primary placeholder:font-normal placeholder:text-ink-muted transition-colors hover:bg-subtle/65 focus:border-brand focus:bg-surface focus:text-left focus:outline-none focus:ring-2 focus:ring-brand/20"
-            />
-          </div>
-
-          {/* Right: Figma Screen A ControlRight ToolbarButtons */}
-          <div className="flex shrink-0 items-center gap-[8px]">
-            {backgroundSummary.status === 'generating' ? (
-              <div
-                data-testid="background-summary-pill"
-                className="inline-flex h-7 items-center gap-1.5 rounded-full border border-brand/25 bg-brand-soft px-2.5 text-[11px] font-medium text-brand dark:text-brand-hover"
-              >
-                <Loader2 className="h-3 w-3 animate-spin" />
-                <span>后台生成纪要中…</span>
-              </div>
-            ) : backgroundSummary.status === 'done' ? (
-              <button
-                type="button"
-                data-testid="background-summary-pill"
-                onClick={handleOpenBackgroundSummary}
-                className="inline-flex h-7 items-center gap-1.5 rounded-full border border-status-success/35 bg-status-success/10 px-2.5 text-[11px] font-medium text-emerald-700 transition-colors hover:bg-status-success/20 dark:text-emerald-300"
-              >
-                <CheckCircle2 className="h-3 w-3 text-status-success" />
-                <span>纪要已就绪 · 查看</span>
-              </button>
-            ) : null}
-
-            {Boolean(meetingId) && sourceMode === 'replay' ? (
-              <MockModeBadge compact label="模拟回放" />
-            ) : mockStatus.kind !== 'none' ? (
-              <MockModeBadge compact label={mockStatus.label} />
-            ) : null}
 
             <Tooltip>
               <TooltipTrigger asChild>
@@ -1631,11 +1658,15 @@ export function MeetingPage({
                   aria-busy={explainingNow || undefined}
                   disabled={!canTriggerExplain || explainingNow}
                   onClick={() => void handleExplainNow()}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-[8px] border border-border-soft bg-surface px-[12px] py-[6px] text-[13px] font-medium leading-[18px] text-ink-primary transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex h-[32px] shrink-0 items-center gap-1 rounded-[8px] border border-[#D3DEEE] bg-surface px-[10px] text-[12px] font-medium leading-[18px] text-[#1E293B] transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50 dark:border-border-soft dark:text-ink-primary"
                 >
-                  {explainingNow ? <Loader2 className="h-3.5 w-3.5 animate-spin text-brand dark:text-brand-hover" /> : null}
+                  {explainingNow ? (
+                    <Loader2 className="h-3 w-3 animate-spin text-brand dark:text-brand-hover" />
+                  ) : (
+                    <Zap className="h-3 w-3 text-brand dark:text-brand-hover" />
+                  )}
                   <span className="whitespace-nowrap">
-                    {explainingNow ? '解释中…' : '⚡ 立即解释'}
+                    {explainingNow ? '解释中…' : '立即解释'}
                   </span>
                 </button>
               </TooltipTrigger>
@@ -1651,13 +1682,13 @@ export function MeetingPage({
                   aria-pressed={floatingOpen}
                   onClick={() => void handleToggleFloatingWindow()}
                   className={cn(
-                    'inline-flex shrink-0 items-center rounded-[8px] border px-[12px] py-[6px] text-[13px] font-medium leading-[18px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35',
+                    'inline-flex h-[32px] shrink-0 items-center gap-1 rounded-[8px] border px-[11px] text-[12.5px] font-medium leading-[18px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35',
                     floatingOpen
                       ? 'border-brand/35 bg-brand-soft text-brand dark:text-brand-hover'
-                      : 'border-border-soft bg-surface text-ink-primary hover:bg-subtle',
+                      : 'border-[#D3DEEE] bg-surface text-[#1E293B] hover:bg-subtle dark:border-border-soft dark:text-ink-primary',
                   )}
                 >
-                  <span className="whitespace-nowrap">⧉ 悬浮窗</span>
+                  <span className="whitespace-nowrap">悬浮窗</span>
                 </button>
               </TooltipTrigger>
               <TooltipContent side="bottom">
@@ -1680,7 +1711,7 @@ export function MeetingPage({
                         : '启动双声道真实语音识别记录'
                   }
                   onClick={handleStartClick}
-                  className="inline-flex items-center gap-1.5 rounded-l-[8px] bg-brand px-[12px] py-[6px] text-[13px] font-medium leading-[18px] text-white transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
+                  className="xiaoqi-btn-primary inline-flex h-[32px] items-center gap-1.5 rounded-l-[8px] px-[12px] text-[12.5px] font-medium leading-[18px] transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Play className="h-3.5 w-3.5" />
                   <span className="whitespace-nowrap">开始实时记录</span>
@@ -1691,7 +1722,7 @@ export function MeetingPage({
                       type="button"
                       data-testid="meeting-start-more-btn"
                       aria-label="更多开始方式"
-                      className="inline-flex h-[32px] w-7 items-center justify-center rounded-r-[8px] border-l border-white/25 bg-brand text-white transition-colors hover:bg-brand-hover"
+                      className="inline-flex h-[32px] w-7 items-center justify-center rounded-r-[8px] border-l border-white/25 bg-[#1C5EE8] text-white transition-colors hover:bg-[#174EC6]"
                     >
                       <ChevronDown className="h-3.5 w-3.5" />
                     </button>
@@ -1722,30 +1753,42 @@ export function MeetingPage({
                     handleSimpleControl(meetingState === 'listening' ? 'pause' : 'resume')
                   }
                   className={cn(
-                    'inline-flex shrink-0 items-center rounded-[8px] border px-[12px] py-[6px] text-[13px] font-medium leading-[18px] transition-colors disabled:opacity-50',
+                    'inline-flex h-[32px] shrink-0 items-center gap-1 rounded-[8px] border px-[11px] text-[12.5px] font-medium leading-[18px] transition-colors disabled:opacity-50',
                     meetingState === 'listening'
-                      ? 'border-border-soft bg-surface text-ink-primary hover:bg-subtle'
+                      ? 'border-[#D3DEEE] bg-surface text-[#1E293B] hover:bg-subtle dark:border-border-soft dark:text-ink-primary'
                       : 'border-brand bg-brand text-white hover:bg-brand-hover',
                   )}
                 >
                   <span className="whitespace-nowrap">
-                    {meetingState === 'listening' ? '⏸ 暂停' : '▶ 继续'}
+                    {meetingState === 'listening' ? '暂停' : '继续'}
                   </span>
                 </button>
-
-                <span aria-hidden="true" className="h-[20px] w-px shrink-0 bg-hairline" />
 
                 <button
                   type="button"
                   data-testid="meeting-stop-btn"
                   disabled={!isConnected}
                   onClick={handleRequestStopMeeting}
-                  className="inline-flex shrink-0 items-center rounded-[8px] border border-border-danger-soft bg-danger-soft px-[12px] py-[6px] text-[13px] font-medium leading-[18px] text-status-danger transition-colors hover:bg-status-danger hover:text-white disabled:opacity-50"
+                  className="inline-flex h-[32px] shrink-0 items-center rounded-[8px] border-[1.3px] border-[#F87171] bg-surface px-[12px] text-[12.5px] font-semibold leading-[18px] text-[#DC2626] transition-colors hover:bg-[#FEF2F2] disabled:opacity-50 dark:border-border-danger-soft dark:bg-danger-soft dark:text-status-danger dark:hover:bg-status-danger dark:hover:text-white"
                 >
                   <span className="whitespace-nowrap">结束</span>
                 </button>
               </>
             )}
+
+            <button
+              type="button"
+              aria-label="切换深浅外观模式"
+              title="切换外观"
+              onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
+              className="hidden h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[8px] text-[#475569] transition-colors hover:bg-white/80 hover:text-ink-primary sm:inline-flex dark:text-ink-secondary dark:hover:bg-subtle"
+            >
+              {resolvedTheme === 'dark' ? (
+                <Moon className="h-[15px] w-[15px]" />
+              ) : (
+                <Sun className="h-[15px] w-[15px]" />
+              )}
+            </button>
           </div>
         </header>
 
@@ -1783,7 +1826,7 @@ export function MeetingPage({
             role="status"
             aria-busy="true"
             aria-live="polite"
-            className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-[10px] border border-border-soft bg-callout px-[14px] py-[10px] text-[12px] font-medium leading-[17px] text-brand dark:text-brand-hover"
+            className="relative z-[2] mx-[20px] mb-2 flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-[10px] border border-border-soft bg-callout px-[14px] py-[10px] text-[12px] font-medium leading-[17px] text-brand dark:text-brand-hover"
           >
             <div className="flex items-center gap-[8px]">
               <span
@@ -1822,7 +1865,7 @@ export function MeetingPage({
           <div
             data-testid="meeting-start-readiness-banner"
             role="status"
-            className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-xl border border-status-warning/35 bg-status-warning/10 px-4 py-2 text-xs font-medium text-amber-900 dark:text-amber-200"
+            className="relative z-[2] mx-[20px] mb-2 flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-xl border border-status-warning/35 bg-status-warning/10 px-4 py-2 text-xs font-medium text-amber-900 dark:text-amber-200"
           >
             <div className="flex items-center gap-2">
               <AlertTriangle className="h-4 w-4 shrink-0 text-status-warning" />
@@ -1846,7 +1889,7 @@ export function MeetingPage({
           <div
             data-testid="no-enabled-kb-banner"
             role="status"
-            className="flex shrink-0 items-center gap-2.5 rounded-xl border border-status-warning/35 bg-status-warning/10 px-4 py-2 text-xs font-medium text-amber-900 dark:text-amber-200"
+            className="relative z-[2] mx-[20px] mb-2 flex shrink-0 items-center gap-2.5 rounded-xl border border-status-warning/35 bg-status-warning/10 px-4 py-2 text-xs font-medium text-amber-900 dark:text-amber-200"
           >
             <AlertTriangle className="h-4 w-4 shrink-0 text-status-warning" />
             <span>当前没有启用中的知识库，解释将显示知识库中未找到相关内容</span>
@@ -1858,7 +1901,7 @@ export function MeetingPage({
           <div
             data-testid="silence-warning-banner"
             role="alert"
-            className="flex shrink-0 items-center gap-2.5 rounded-xl border border-status-warning/35 bg-status-warning/10 px-4 py-2.5 text-xs font-medium text-amber-900 dark:text-amber-200"
+            className="relative z-[2] mx-[20px] mb-2 flex shrink-0 items-center gap-2.5 rounded-xl border border-status-warning/35 bg-status-warning/10 px-4 py-2.5 text-xs font-medium text-amber-900 dark:text-amber-200"
           >
             <AlertTriangle className="h-4 w-4 shrink-0 text-status-warning" />
             <span>未检测到声音，请确认腾讯会议的扬声器是否为当前设备</span>
@@ -1870,7 +1913,7 @@ export function MeetingPage({
           <div
             data-testid="meeting-error-banner"
             role="alert"
-            className="flex shrink-0 items-center justify-between gap-2 rounded-xl border border-status-danger/30 bg-status-danger/10 px-4 py-2.5 text-xs font-medium text-rose-800 dark:text-rose-200"
+            className="relative z-[2] mx-[20px] mb-2 flex shrink-0 items-center justify-between gap-2 rounded-xl border border-status-danger/30 bg-status-danger/10 px-4 py-2.5 text-xs font-medium text-rose-800 dark:text-rose-200"
           >
             <div className="flex items-center gap-2">
               <AlertCircle className="h-4 w-4 shrink-0 text-status-danger" />
@@ -1894,7 +1937,7 @@ export function MeetingPage({
         {selectedTextCandidate ? (
           <div
             data-testid="selection-ask-bar"
-            className="flex shrink-0 items-center justify-between gap-2 rounded-xl border border-brand/25 bg-brand-soft px-3.5 py-2 text-xs text-ink-primary"
+            className="relative z-[2] mx-[20px] mb-2 flex shrink-0 items-center justify-between gap-2 rounded-xl border border-brand/25 bg-brand-soft px-3.5 py-2 text-xs text-ink-primary"
           >
             <div className="flex min-w-0 items-center gap-1.5">
               <Quote className="h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
@@ -1923,10 +1966,10 @@ export function MeetingPage({
           </div>
         ) : null}
 
-        {/* AC-4 & AC-2: Resizable Three-Column Desktop Workspace (26% / 46% / 28% Granola-inspired Hero Focus) or Compact Stack */}
+        {/* AC-4 & AC-2: Xiaoqi Floating 3-Column Bento Workspace */}
         <div
           onMouseUp={handleTextSelectionMouseUp}
-          className="flex min-h-0 flex-1 flex-col"
+          className="relative z-[2] flex min-h-0 flex-1 flex-col px-[20px] pb-[12px]"
         >
           {isCompactViewport ? (
             <div
@@ -1946,7 +1989,7 @@ export function MeetingPage({
             >
               <Panel
                 id="meeting-panel-transcript"
-                defaultSize="25%"
+                defaultSize="29%"
                 minSize="18%"
                 className="flex min-h-0 flex-col"
               >
@@ -1956,12 +1999,12 @@ export function MeetingPage({
               <Separator
                 id="meeting-sep-1"
                 data-testid="resize-handle-transcript-explain"
-                className="group relative flex w-px shrink-0 cursor-col-resize items-center justify-center bg-hairline transition-colors after:absolute after:inset-y-0 after:-left-1 after:-right-1 after:content-[''] hover:bg-brand data-[separator=active]:bg-brand"
+                className="group relative flex w-[10px] shrink-0 cursor-col-resize items-center justify-center bg-transparent transition-colors after:h-12 after:w-[3px] after:rounded-full after:bg-[#D5E1F2] after:opacity-0 after:transition-opacity after:content-[''] hover:after:bg-brand hover:after:opacity-100 data-[separator=active]:after:bg-brand data-[separator=active]:after:opacity-100"
               />
 
               <Panel
                 id="meeting-panel-explain"
-                defaultSize="47%"
+                defaultSize="44%"
                 minSize="28%"
                 className="flex min-h-0 flex-col"
               >
@@ -1971,12 +2014,12 @@ export function MeetingPage({
               <Separator
                 id="meeting-sep-2"
                 data-testid="resize-handle-explain-context"
-                className="group relative flex w-px shrink-0 cursor-col-resize items-center justify-center bg-hairline transition-colors after:absolute after:inset-y-0 after:-left-1 after:-right-1 after:content-[''] hover:bg-brand data-[separator=active]:bg-brand"
+                className="group relative flex w-[10px] shrink-0 cursor-col-resize items-center justify-center bg-transparent transition-colors after:h-12 after:w-[3px] after:rounded-full after:bg-[#D5E1F2] after:opacity-0 after:transition-opacity after:content-[''] hover:after:bg-brand hover:after:opacity-100 data-[separator=active]:after:bg-brand data-[separator=active]:after:opacity-100"
               />
 
               <Panel
                 id="meeting-panel-context"
-                defaultSize="28%"
+                defaultSize="27%"
                 minSize="18%"
                 className="flex min-h-0 flex-col"
               >
