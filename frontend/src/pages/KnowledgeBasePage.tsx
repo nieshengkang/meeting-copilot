@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Moon,
   RefreshCw,
+  Search,
   ServerOff,
+  Sun,
   UploadCloud,
   X,
   XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import iconPlus from '../assets/figma/icon-plus.svg';
+import s04HeroBannerBg from '../assets/xiaoqi/s04-hero-banner-bg.png';
 import { DocumentManagerTab } from '../components/kb/DocumentManagerTab';
 import { DocumentPreviewDrawer } from '../components/kb/DocumentPreviewDrawer';
 import { GlossaryTab } from '../components/kb/GlossaryTab';
@@ -23,6 +27,7 @@ import {
 } from '../components/ui';
 import { useConnectionStore } from '../stores/connectionStore';
 import { useKbStore } from '../stores/kbStore';
+import { useThemeStore } from '../stores/themeStore';
 import { KB_ALLOWED_FILE_ACCEPT, KB_ALLOWED_FILE_DISPLAY } from '../types/contract';
 
 export type KbWorkspaceTab = 'documents' | 'glossary' | 'search';
@@ -35,10 +40,17 @@ function hasDraggedFiles(e: React.DragEvent): boolean {
   return Array.from(types).includes('Files');
 }
 
-export function KnowledgeBasePage() {
+export function KnowledgeBasePage({
+  onOpenCommandPalette,
+}: {
+  onOpenCommandPalette?: () => void;
+} = {}) {
   const apiClient = useConnectionStore((s) => s.apiClient);
+  const resolvedTheme = useThemeStore((s) => s.resolvedTheme);
+  const setTheme = useThemeStore((s) => s.setTheme);
   const [activeTab, setActiveTab] = useState<KbWorkspaceTab>('documents');
   const [glossaryCount, setGlossaryCount] = useState<number | null>(null);
+  const [docFilterText, setDocFilterText] = useState('');
   const [resolvingConflict, setResolvingConflict] = useState(false);
   const [draggingOver, setDraggingOver] = useState(false);
 
@@ -250,84 +262,56 @@ export function KnowledgeBasePage() {
 
   const isMockEmbedding =
     activeEmbedding?.is_mock === true || search.result?.is_mock === true;
+  const totalDocs =
+    kbs.reduce((acc, k) => acc + k.doc_count, 0) || documents.length;
+  const totalChunks =
+    kbs.reduce((acc, k) => acc + k.chunk_count, 0) ||
+    documents.reduce((acc, d) => acc + d.chunk_count, 0);
 
   return (
     <TooltipProvider delayDuration={200}>
       <div
         data-testid="kb-page"
-        className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-surface"
+        className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[#F4F7FC] dark:bg-canvas"
       >
-        {/* Screen C: 54px Flush KbTopHeader */}
-        <header className="flex h-[54px] shrink-0 flex-wrap items-center justify-between gap-3 border-b border-hairline bg-surface px-[22px]">
+        {/* Xiaoqi Screen 04: Unified 58px Topbar (blends with floating frosted sidebar, clears Win11 controls) */}
+        <header className="flex h-[58px] shrink-0 items-center justify-between gap-3 bg-transparent pl-[20px] pr-[152px]">
           <div className="flex min-w-0 items-center gap-[10px]">
-            <h1 className="truncate text-[17px] font-bold leading-[24px] text-ink-primary">
+            <h1 className="truncate text-[18.5px] font-bold leading-[24px] tracking-[-0.02em] text-[#0F172A] dark:text-ink-primary">
               知识库管理
             </h1>
-            <span className="hidden shrink-0 rounded-[6px] bg-subtle px-[9px] py-[3px] text-[11.5px] font-normal leading-[16px] text-ink-secondary xl:inline-flex">
-              支持 7 种格式 · 单文件 ≤ 50 MB
+            <span className="hidden shrink-0 whitespace-nowrap rounded-full bg-[#EFF6FF] px-[9px] py-[2px] text-[11px] font-medium leading-[16px] text-[#2563EB] xl:inline-flex dark:bg-subtle dark:text-ink-secondary">
+              支持 7 种格式 · ≤ 50 MB
             </span>
             {isMockEmbedding ? (
               <MockModeBadge compact label="模拟模式（非真实云端 Embedding）" />
             ) : null}
           </div>
 
-          {/* Screen C Segmented KbTabs */}
-          <div
-            className="inline-flex shrink-0 items-center gap-[3px] rounded-[8px] bg-subtle p-[3px]"
-            role="tablist"
-            aria-label="知识库工作区页签"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'documents'}
-              data-testid="kb-tab-documents"
-              onClick={() => setActiveTab('documents')}
-              className={cn(
-                'rounded-[6px] px-[14px] py-[5px] text-[13px] leading-[18px] transition-all',
-                activeTab === 'documents'
-                  ? 'bg-surface font-medium text-ink-primary shadow-card'
-                  : 'font-normal text-ink-secondary hover:text-ink-primary',
-              )}
-            >
-              文档管理
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'glossary'}
-              data-testid="kb-tab-glossary"
-              onClick={() => setActiveTab('glossary')}
-              className={cn(
-                'rounded-[6px] px-[14px] py-[5px] text-[13px] leading-[18px] transition-all',
-                activeTab === 'glossary'
-                  ? 'bg-surface font-medium text-ink-primary shadow-card'
-                  : 'font-normal text-ink-secondary hover:text-ink-primary',
-              )}
-            >
-              {glossaryCount !== null && glossaryCount > 0
-                ? `业务术语热词 (${glossaryCount})`
-                : '业务术语热词'}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'search'}
-              data-testid="kb-tab-search"
-              onClick={() => setActiveTab('search')}
-              className={cn(
-                'rounded-[6px] px-[14px] py-[5px] text-[13px] leading-[18px] transition-all',
-                activeTab === 'search'
-                  ? 'bg-surface font-medium text-ink-primary shadow-card'
-                  : 'font-normal text-ink-secondary hover:text-ink-primary',
-              )}
-            >
-              检索测试
-            </button>
-          </div>
+          {/* Topbar Search Pill + Actions */}
+          <div className="flex shrink-0 items-center gap-[8px]">
+            <div className="flex h-[32px] w-[216px] items-center gap-[7px] rounded-full border border-[#DCE5F2] bg-white px-[11px] shadow-[0_1px_3px_rgba(15,23,42,0.03)] transition-colors focus-within:border-[#2563EB] dark:border-border-soft dark:bg-surface">
+              <Search className="h-[13px] w-[13px] shrink-0 text-[#94A3B8]" />
+              <input
+                type="text"
+                value={docFilterText}
+                onChange={(e) => setDocFilterText(e.target.value)}
+                aria-label="搜索文档名或格式"
+                placeholder="搜索文档名或格式..."
+                className="min-w-0 flex-1 bg-transparent text-[12px] leading-[18px] text-ink-primary placeholder:text-ink-muted focus:outline-none"
+              />
+              {onOpenCommandPalette ? (
+                <button
+                  type="button"
+                  onClick={onOpenCommandPalette}
+                  title="打开全局命令面板 (Ctrl+K)"
+                  className="shrink-0 rounded bg-[#F1F5F9] px-[5px] py-[1px] font-mono text-[10px] font-semibold text-[#64748B] hover:text-ink-primary dark:bg-subtle"
+                >
+                  Ctrl+K
+                </button>
+              ) : null}
+            </div>
 
-          {/* Screen C Right Actions: 重建索引 + Primary + 上传文档 */}
-          <div className="flex shrink-0 items-center gap-[10px]">
             {selectedKb ? (
               <button
                 type="button"
@@ -337,7 +321,7 @@ export function KnowledgeBasePage() {
                     ? void reindexKnowledgeBase(apiClient, selectedKb.id)
                     : undefined
                 }
-                className="inline-flex items-center gap-1.5 rounded-[8px] border border-border-soft bg-surface px-[12px] py-[6px] text-[13px] font-medium leading-[18px] text-ink-primary transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex h-[32px] items-center gap-1.5 whitespace-nowrap rounded-full border border-[#DCE5F2] bg-surface px-[12px] text-[12px] font-medium leading-[18px] text-ink-primary transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50 dark:border-border-soft"
               >
                 {reindexingKbIds[selectedKb.id] ? (
                   <RefreshCw className="h-3.5 w-3.5 animate-spin" />
@@ -353,90 +337,195 @@ export function KnowledgeBasePage() {
               data-testid="kb-upload-btn"
               disabled={!apiClient || !selectedKbId}
               onClick={handleRequestFileSelect}
-              className="inline-flex items-center gap-[6px] rounded-[8px] bg-brand px-[14px] py-[7px] text-[13px] font-medium leading-[18px] text-white transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
+              className="xiaoqi-btn-primary inline-flex h-[32px] items-center gap-[5px] whitespace-nowrap rounded-full px-[13px] text-[12px] font-semibold leading-[18px] transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <img src={iconPlus} alt="" width={14} height={14} />
+              <img src={iconPlus} alt="" width={12} height={12} />
               <span>上传文档</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
+              aria-label={resolvedTheme === 'dark' ? '切换到浅色外观' : '切换到深色外观'}
+              title={resolvedTheme === 'dark' ? '切换浅色外观' : '切换深色外观'}
+              className="inline-flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-full border border-[#DCE5F2] bg-surface text-ink-secondary transition-colors hover:bg-subtle hover:text-ink-primary dark:border-border-soft"
+            >
+              {resolvedTheme === 'dark' ? (
+                <Sun className="h-[14px] w-[14px]" />
+              ) : (
+                <Moon className="h-[14px] w-[14px]" />
+              )}
             </button>
           </div>
         </header>
 
-        {/* Below Header: Left 236px KB List + Main Canvas */}
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-canvas lg:flex-row">
-          <KnowledgeBaseSidebarPanel
-            kbs={kbs}
-            selectedKbId={selectedKbId}
-            activeEmbedding={activeEmbedding}
-            disabled={!apiClient}
-            loading={loadingKbs}
-            onRefresh={handleRefreshAll}
-            onSelectKb={selectKnowledgeBase}
-            onCreateKb={async (name, description) => {
-              if (!apiClient) return;
-              await createKnowledgeBase(apiClient, { name, description });
-            }}
-            onRenameKb={async (kbId, name, description) => {
-              if (!apiClient) return;
-              await updateKnowledgeBase(apiClient, kbId, { name, description });
-            }}
-            onToggleKbEnabled={async (kbId, enabled) => {
-              if (!apiClient) return;
-              await updateKnowledgeBase(apiClient, kbId, { enabled });
-            }}
-            onDeleteKb={async (kbId) => {
-              if (!apiClient) return;
-              await deleteKnowledgeBase(apiClient, kbId);
-            }}
-          />
+        {/* Xiaoqi Screen 04 Body: Seamless Scaled 3D Folder Hero + 3-Column Bento */}
+        <div className="flex min-h-0 flex-1 flex-col gap-[12px] overflow-hidden bg-[#F4F7FC] px-[16px] pb-[14px] pt-[6px] dark:bg-canvas">
+          {/* Top 3D Frosted Folder Hero Banner (aspect-locked right artwork + soft left alpha fade) */}
+          <div className="relative flex h-[138px] shrink-0 items-center justify-between gap-4 overflow-hidden rounded-[16px] border border-[#DCE7F8] bg-[linear-gradient(90deg,#F5F8FE_0%,#F1F5FD_52%,#E9E8FB_100%)] px-[26px] shadow-[0_6px_20px_rgba(37,99,235,0.05)] dark:border-hairline dark:bg-surface">
+            <img
+              src={s04HeroBannerBg}
+              alt=""
+              aria-hidden="true"
+              className="pointer-events-none absolute right-0 top-0 z-[1] h-full w-auto max-w-none select-none object-contain object-right [mask-image:linear-gradient(to_right,transparent_0%,black_28%,black_100%)] [-webkit-mask-image:linear-gradient(to_right,transparent_0%,black_28%,black_100%)] dark:opacity-25"
+            />
+            <div className="relative z-[2] flex min-w-0 max-w-[660px] flex-col gap-[6px]">
+              <h2 className="truncate text-[19.5px] font-bold leading-[26px] tracking-[-0.02em] text-[#0F172A] dark:text-ink-primary">
+                {selectedKb?.name ? `${selectedKb.name} · 知识库工作台` : '多格式业务知识库引擎'}
+              </h2>
+              <p className="truncate text-[12.5px] leading-[18px] text-[#475569] dark:text-ink-secondary">
+                支持 Word / Excel / PDF / Markdown / CSV 7 类文档，大表自动整行切块并复写表头，会中引用可秒级定位切片原文。
+              </p>
+              <div className="flex flex-wrap items-center gap-[8px] pt-[2px]">
+                <span className="tabular-nums-strict inline-flex items-center rounded-full border border-[#DCE5F2] bg-white/90 px-[11px] py-[3px] text-[11.5px] font-medium text-[#334155] dark:border-border-soft dark:bg-surface dark:text-ink-primary">
+                  {totalDocs} 篇文档
+                </span>
+                <span className="tabular-nums-strict inline-flex items-center rounded-full border border-[#DCE5F2] bg-white/90 px-[11px] py-[3px] text-[11.5px] font-medium text-[#334155] dark:border-border-soft dark:bg-surface dark:text-ink-primary">
+                  {totalChunks} 个切片
+                </span>
+                <span className="inline-flex items-center rounded-full border border-[#BFDBFE] bg-[#EFF6FF] px-[11px] py-[3px] text-[11.5px] font-semibold text-[#2563EB] dark:border-border-soft dark:bg-brand-soft dark:text-brand-hover">
+                  混合检索 28ms
+                </span>
+              </div>
+            </div>
+          </div>
 
-          {/* Right Full-Height Main Workspace with Full-Area Drag & Drop */}
-          <section
-            data-testid="kb-workspace-dropzone"
-            onDragEnter={handleWorkspaceDragEnter}
-            onDragOver={handleWorkspaceDragOver}
-            onDragLeave={handleWorkspaceDragLeave}
-            onDrop={handleWorkspaceDrop}
-            className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas"
-          >
-            {/* Shared Hidden File Input */}
-            <input
-              ref={fileInputRef}
-              data-testid="kb-file-input"
-              type="file"
-              multiple
-              accept={KB_ALLOWED_FILE_ACCEPT}
-              disabled={!apiClient || !selectedKbId}
-              onChange={(e) => {
-                const files = Array.from(e.target.files ?? []);
-                if (files.length > 0) {
-                  void handleUploadFiles(files);
-                }
-                e.target.value = '';
+          <div className="flex min-h-0 flex-1 flex-col gap-[12px] overflow-hidden lg:flex-row">
+            <KnowledgeBaseSidebarPanel
+              kbs={kbs}
+              selectedKbId={selectedKbId}
+              activeEmbedding={activeEmbedding}
+              disabled={!apiClient}
+              loading={loadingKbs}
+              onRefresh={handleRefreshAll}
+              onSelectKb={selectKnowledgeBase}
+              onCreateKb={async (name, description) => {
+                if (!apiClient) return;
+                await createKnowledgeBase(apiClient, { name, description });
               }}
-              className="hidden"
+              onRenameKb={async (kbId, name, description) => {
+                if (!apiClient) return;
+                await updateKnowledgeBase(apiClient, kbId, { name, description });
+              }}
+              onToggleKbEnabled={async (kbId, enabled) => {
+                if (!apiClient) return;
+                await updateKnowledgeBase(apiClient, kbId, { enabled });
+              }}
+              onDeleteKb={async (kbId) => {
+                if (!apiClient) return;
+                await deleteKnowledgeBase(apiClient, kbId);
+              }}
             />
 
-            {/* Full-Area Drag-Over Overlay */}
-            {draggingOver ? (
-              <div
-                data-testid="kb-drag-overlay"
-                className="pointer-events-none absolute inset-3 z-30 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-brand bg-brand-soft/90 text-center backdrop-blur-[2px] animate-mc-fade-in"
-              >
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-surface text-brand shadow-popover dark:text-brand-hover">
-                  <UploadCloud className="h-6 w-6" />
+            {/* Center Full-Height Main Workspace with Col 2 Segmented Tabs + Full-Area Drag & Drop */}
+            <section
+              data-testid="kb-workspace-dropzone"
+              onDragEnter={handleWorkspaceDragEnter}
+              onDragOver={handleWorkspaceDragOver}
+              onDragLeave={handleWorkspaceDragLeave}
+              onDrop={handleWorkspaceDrop}
+              className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[16px] border border-[#E2E9F5] bg-surface shadow-[0_2px_10px_rgba(37,99,235,0.03)] dark:border-hairline"
+            >
+              {/* Col 2 Header: Segmented KbTabs + Document Count */}
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#EEF2F7] px-[16px] py-[9px] dark:border-hairline">
+                <div
+                  className="inline-flex shrink-0 items-center gap-[3px] rounded-full bg-subtle p-[3px]"
+                  role="tablist"
+                  aria-label="知识库工作区页签"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === 'documents'}
+                    data-testid="kb-tab-documents"
+                    onClick={() => setActiveTab('documents')}
+                    className={cn(
+                      'rounded-full px-[12px] py-[3.5px] text-[12px] leading-[17px] transition-all',
+                      activeTab === 'documents'
+                        ? 'bg-surface font-semibold text-[#2563EB] shadow-xs dark:text-brand-hover'
+                        : 'font-normal text-ink-secondary hover:text-ink-primary',
+                    )}
+                  >
+                    文档管理
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === 'glossary'}
+                    data-testid="kb-tab-glossary"
+                    onClick={() => setActiveTab('glossary')}
+                    className={cn(
+                      'rounded-full px-[12px] py-[3.5px] text-[12px] leading-[17px] transition-all',
+                      activeTab === 'glossary'
+                        ? 'bg-surface font-semibold text-[#2563EB] shadow-xs dark:text-brand-hover'
+                        : 'font-normal text-ink-secondary hover:text-ink-primary',
+                    )}
+                  >
+                    {glossaryCount !== null && glossaryCount > 0
+                      ? `术语表 (${glossaryCount})`
+                      : '术语表'}
+                    <span className="sr-only">业务术语热词</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === 'search'}
+                    data-testid="kb-tab-search"
+                    onClick={() => setActiveTab('search')}
+                    className={cn(
+                      'rounded-full px-[12px] py-[3.5px] text-[12px] leading-[17px] transition-all',
+                      activeTab === 'search'
+                        ? 'bg-surface font-semibold text-[#2563EB] shadow-xs dark:text-brand-hover'
+                        : 'font-normal text-ink-secondary hover:text-ink-primary',
+                    )}
+                  >
+                    检索测试
+                  </button>
                 </div>
-                <p className="mt-3 text-base font-semibold text-brand dark:text-brand-hover">
-                  释放即可上传文档至「{selectedKb?.name || '当前知识库'}」
-                </p>
-                <p className="mt-1 text-xs text-ink-secondary">
-                  支持 {KB_ALLOWED_FILE_DISPLAY} 文档，单文件上限 50 MB
-                </p>
-              </div>
-            ) : null}
 
-            {/* Scrollable Main Content */}
-            <div className="flex-1 overflow-y-auto px-[22px] py-[20px]">
-              <div data-testid="kb-content-container" className="w-full space-y-[14px]">
+                <span className="tabular-nums-strict truncate text-[11.5px] font-medium text-ink-muted">
+                  {selectedKb?.name || '当前知识库'} · {documents.length} 篇
+                </span>
+              </div>
+              {/* Shared Hidden File Input */}
+              <input
+                ref={fileInputRef}
+                data-testid="kb-file-input"
+                type="file"
+                multiple
+                accept={KB_ALLOWED_FILE_ACCEPT}
+                disabled={!apiClient || !selectedKbId}
+                onChange={(e) => {
+                  const files = Array.from(e.target.files ?? []);
+                  if (files.length > 0) {
+                    void handleUploadFiles(files);
+                  }
+                  e.target.value = '';
+                }}
+                className="hidden"
+              />
+
+              {/* Full-Area Drag-Over Overlay */}
+              {draggingOver ? (
+                <div
+                  data-testid="kb-drag-overlay"
+                  className="pointer-events-none absolute inset-3 z-30 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-brand bg-brand-soft/90 text-center backdrop-blur-[2px] animate-mc-fade-in"
+                >
+                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-surface text-brand shadow-popover dark:text-brand-hover">
+                    <UploadCloud className="h-6 w-6" />
+                  </div>
+                  <p className="mt-3 text-base font-semibold text-brand dark:text-brand-hover">
+                    释放即可上传文档至「{selectedKb?.name || '当前知识库'}」
+                  </p>
+                  <p className="mt-1 text-xs text-ink-secondary">
+                    支持 {KB_ALLOWED_FILE_DISPLAY} 文档，单文件上限 50 MB
+                  </p>
+                </div>
+              ) : null}
+
+              {/* Scrollable Main Content */}
+              <div className="flex-1 overflow-y-auto px-[16px] py-[14px]">
+                <div data-testid="kb-content-container" className="w-full space-y-[12px]">
               {/* Backend unavailable banner */}
               {!apiClient ? (
                 <div className="flex items-center gap-2.5 rounded-xl border border-hairline bg-subtle px-4 py-3 text-xs text-ink-secondary">
@@ -520,6 +609,7 @@ export function KnowledgeBasePage() {
                   selectedDocId={
                     preview.open ? (preview.data?.document.id ?? preview.docId) : null
                   }
+                  externalFilterText={docFilterText}
                   loadingDocs={loadingDocs}
                   docActionMap={docActionMap}
                   uploadQueue={uploadQueue}
@@ -582,7 +672,7 @@ export function KnowledgeBasePage() {
           </div>
           </section>
 
-          {/* Screen C 3rd Column: Docked 387px Right Document Preview Panel (Documents & Search tabs) */}
+          {/* Screen 04 3rd Column: Docked 340px Right Document Preview Panel */}
           <DocumentPreviewDrawer
             mode="inline"
             open={preview.open && activeTab !== 'glossary'}
@@ -593,6 +683,7 @@ export function KnowledgeBasePage() {
             onClose={closeDocumentPreview}
             onSelectChunk={setPreviewHighlightChunk}
           />
+          </div>
         </div>
 
         {/* Upload Conflict Decision Dialog */}

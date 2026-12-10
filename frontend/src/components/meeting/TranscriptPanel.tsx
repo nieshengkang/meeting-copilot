@@ -8,12 +8,10 @@ import {
   Minimize2,
   MoreHorizontal,
   Radio,
+  Volume2,
   WifiOff,
   X,
 } from 'lucide-react';
-import dotRemoteA from '../../assets/figma/dot-remote-a.svg';
-import dotRemoteB from '../../assets/figma/dot-remote-b.svg';
-import dotSelf from '../../assets/figma/dot-self.svg';
 import { formatDurationMs } from '../../stores/meetingStore';
 import type {
   AsrChannelStatus,
@@ -65,7 +63,21 @@ export interface TranscriptPanelProps {
 const SCROLL_BOTTOM_THRESHOLD_PX = 40;
 
 function fallbackSpeakerColor(channel: AudioChannel): string {
-  return channel === 'mic' ? '#3370FF' : '#14B8A6';
+  return channel === 'mic' ? '#2563EB' : '#14B8A6';
+}
+
+function resolveSpeakerPillBg(channel: AudioChannel, rawColor?: string | null): string {
+  const norm = (rawColor || '').trim().toLowerCase();
+  if (channel === 'mic' || norm === '#3370ff' || norm === '#2563eb') {
+    return '#2563EB';
+  }
+  if (norm === '#14b8a6') {
+    return '#14B8A6';
+  }
+  if (norm === '#8b5cf6') {
+    return '#8B5CF6';
+  }
+  return rawColor?.trim() || fallbackSpeakerColor(channel);
 }
 
 function formatCompactTime(ms: number): string {
@@ -79,38 +91,6 @@ function formatCompactTime(ms: number): string {
     return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
   }
   return `${pad(minutes)}:${pad(seconds)}`;
-}
-
-function renderSpeakerDot(channel: AudioChannel, color: string) {
-  const normalized = color.trim().toLowerCase();
-  if (channel === 'mic' || normalized === '#3370ff') {
-    return (
-      <span className="inline-flex h-[7px] w-[7px] shrink-0 items-center justify-center" aria-hidden="true">
-        <img src={dotSelf} alt="" width={7} height={7} />
-      </span>
-    );
-  }
-  if (normalized === '#14b8a6') {
-    return (
-      <span className="inline-flex h-[7px] w-[7px] shrink-0 items-center justify-center" aria-hidden="true">
-        <img src={dotRemoteA} alt="" width={7} height={7} />
-      </span>
-    );
-  }
-  if (normalized === '#8b5cf6') {
-    return (
-      <span className="inline-flex h-[7px] w-[7px] shrink-0 items-center justify-center" aria-hidden="true">
-        <img src={dotRemoteB} alt="" width={7} height={7} />
-      </span>
-    );
-  }
-  return (
-    <span
-      className="inline-block h-[7px] w-[7px] shrink-0 rounded-full"
-      style={{ backgroundColor: color }}
-      aria-hidden="true"
-    />
-  );
 }
 
 function UtteranceSpeakerMenu({
@@ -354,18 +334,26 @@ export function TranscriptPanel({
   return (
     <section
       className={cn(
-        'group/transcript relative flex h-full min-h-0 flex-1 flex-col bg-surface',
+        'group/transcript relative flex h-full min-h-0 flex-1 flex-col rounded-[16px] border border-[#E2E9F5] bg-surface shadow-[0_4px_16px_rgba(15,23,42,0.035)] dark:border-hairline',
         isFullscreen && 'rounded-none md:rounded-2xl md:border md:border-hairline md:shadow-modal',
       )}
       aria-label="实时转写面板"
     >
-      {/* Panel Header (Figma Screen A: flush white, 16px Bold title + subtle 多人声纹 pill, zero bottom divider) */}
-      <div className="flex shrink-0 items-center justify-between gap-2 pb-[18px] pl-[22px] pr-[20px] pt-[20px]">
-        <h2 className="truncate text-[16px] font-bold leading-[22px] text-ink-primary">
-          实时转写
-        </h2>
+      {/* Panel Header (Xiaoqi Screen 01) */}
+      <div className="flex shrink-0 items-center justify-between gap-2 px-[16px] pb-[14px] pt-[14px]">
+        <div className="flex min-w-0 items-center gap-[9px]">
+          <h2 className="truncate text-[15.5px] font-bold leading-[22px] text-[#0F172A] dark:text-ink-primary">
+            实时转写
+          </h2>
+          <span
+            className="inline-flex shrink-0 items-center rounded-full border border-[#E2E8F0] bg-[#F1F5F9] px-[10px] py-[2px] text-[11px] font-medium leading-[16px] text-[#475569] dark:border-hairline dark:bg-subtle dark:text-ink-secondary"
+            title={`语音识别通道 — 他人：${asrStatus.loopback} · 我：${asrStatus.mic}`}
+          >
+            多人声纹已启用
+          </span>
+        </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1.5">
           {isFullscreen ? (
             <Button
               variant="secondary"
@@ -388,21 +376,14 @@ export function TranscriptPanel({
                   data-testid="fullscreen-btn-transcript"
                   aria-label="全屏查看实时转写"
                   onClick={onEnterFullscreen}
-                  className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] text-ink-muted opacity-0 transition-all hover:bg-subtle hover:text-ink-primary focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35 group-hover/transcript:opacity-100"
+                  className="xiaoqi-expand-circle inline-flex h-[28px] w-[28px] shrink-0 items-center justify-center transition-colors hover:border-brand/50 hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
                 >
-                  <Maximize2 className="h-3.5 w-3.5" />
+                  <Maximize2 className="h-[13px] w-[13px]" />
                 </button>
               </TooltipTrigger>
               <TooltipContent side="bottom">全屏查看实时转写</TooltipContent>
             </Tooltip>
           ) : null}
-
-          <span
-            className="inline-flex shrink-0 items-center rounded-[6px] bg-subtle px-[8px] py-[3px] text-[11px] font-medium leading-[16px] text-ink-secondary"
-            title={`语音识别通道 — 他人：${asrStatus.loopback} · 我：${asrStatus.mic}`}
-          >
-            多人声纹
-          </span>
         </div>
       </div>
 
@@ -411,20 +392,20 @@ export function TranscriptPanel({
         <div
           data-testid="fullscreen-ws-offline-banner"
           role="status"
-          className="mx-[20px] mb-3 flex shrink-0 items-center gap-2 rounded-lg border border-status-warning/25 bg-status-warning/10 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-200"
+          className="mx-[16px] mb-3 flex shrink-0 items-center gap-2 rounded-lg border border-status-warning/25 bg-status-warning/10 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-200"
         >
           <WifiOff className="h-3.5 w-3.5 shrink-0 text-status-warning" />
           <span>实时连接已断开，当前历史转写保持只读，恢复连接后自动继续同步。</span>
         </div>
       ) : null}
 
-      {/* Scrollable Stream (Figma Screen A: 22px vertical rhythm, zero card chrome) */}
+      {/* Scrollable Stream (Clean white background, NO nested utterance card boxes) */}
       <div
         ref={setScrollNode}
         onScroll={handleScroll}
         data-testid="transcript-scroll-container"
         className={cn(
-          'flex-1 space-y-[22px] overflow-y-auto pb-[20px] pl-[22px] pr-[20px]',
+          'flex-1 space-y-[20px] overflow-y-auto px-[16px] pb-[16px]',
           isFullscreen && 'px-6 py-4',
         )}
       >
@@ -445,10 +426,9 @@ export function TranscriptPanel({
 
         {/* Finalized utterances */}
         {utterances.map((item) => {
-          const color = item.speaker_color || fallbackSpeakerColor(item.channel);
+          const pillBg = resolveSpeakerPillBg(item.channel, item.speaker_color);
           const isEditingThis = editingKey === item.utterance_id;
           const isSavingThis = renamingSpeakerId === item.speaker_id;
-          const isSelf = item.channel === 'mic';
           const confidence =
             typeof item.speaker_confidence === 'number'
               ? item.speaker_confidence
@@ -461,7 +441,7 @@ export function TranscriptPanel({
               data-testid={`utterance-${item.utterance_id}`}
               data-speaker-confidence={confidence}
               className={cn(
-                'group flex flex-col gap-[6px] transition-colors',
+                'group flex flex-col gap-[7px] transition-colors',
                 lowConfidence &&
                   'rounded-lg border border-dashed border-amber-400/60 bg-amber-50/30 p-2.5 dark:border-amber-500/40 dark:bg-amber-500/5',
               )}
@@ -470,7 +450,11 @@ export function TranscriptPanel({
                 <div className="flex min-w-0 items-center gap-1.5">
                   {isEditingThis ? (
                     <span className="inline-flex items-center gap-1">
-                      {renderSpeakerDot(item.channel, color)}
+                      <span
+                        className="inline-block h-2 w-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: pillBg }}
+                        aria-hidden="true"
+                      />
                       <input
                         type="text"
                         value={draftSpeakerName}
@@ -524,19 +508,19 @@ export function TranscriptPanel({
                           item.speaker_name,
                         )
                       }
-                      className={cn(
-                        'inline-flex items-center gap-[6px] text-[13px] font-medium leading-[18px] transition-colors disabled:cursor-default',
-                        isSelf
-                          ? 'rounded-[6px] bg-brand-soft py-[2px] pl-[6px] pr-[8px] text-brand hover:bg-brand/15 dark:text-brand-hover'
-                          : 'rounded-[6px] text-ink-primary hover:text-brand',
-                      )}
+                      className="inline-flex items-center rounded-full transition-opacity hover:opacity-90 focus:outline-none disabled:cursor-default"
                       title={canRenameSpeaker ? '点击修改说话人名称' : undefined}
                     >
-                      {renderSpeakerDot(item.channel, color)}
-                      <span className="truncate whitespace-nowrap">{item.speaker_name}</span>
-                      {canRenameSpeaker ? (
-                        <Edit2 className="h-2.5 w-2.5 text-ink-muted opacity-0 transition-opacity group-hover:opacity-75" />
-                      ) : null}
+                      <span
+                        style={{ backgroundColor: pillBg }}
+                        className="inline-flex h-[24px] items-center gap-[5px] rounded-full px-[10px] text-[11.5px] font-semibold leading-[16px] text-white"
+                      >
+                        <Volume2 className="h-[11.5px] w-[11.5px] shrink-0" aria-hidden="true" />
+                        <span className="truncate whitespace-nowrap">{item.speaker_name}</span>
+                        {canRenameSpeaker ? (
+                          <Edit2 className="h-2.5 w-2.5 opacity-0 transition-opacity group-hover:opacity-85" />
+                        ) : null}
+                      </span>
                     </button>
                   )}
 
@@ -569,49 +553,47 @@ export function TranscriptPanel({
                 </div>
 
                 <span
-                  className="tabular-nums-strict shrink-0 text-[12px] font-normal leading-[16px] text-ink-muted"
+                  className="tabular-nums-strict shrink-0 text-[11.5px] font-normal leading-[16px] text-[#94A3B8]"
                   title={`[${formatDurationMs(item.start_ms)}]`}
                 >
                   {formatCompactTime(item.start_ms)}
                 </span>
               </div>
 
-              <p className="whitespace-pre-wrap text-[13.5px] font-normal leading-[22px] text-ink-primary">
+              <p className="whitespace-pre-wrap text-[13px] font-normal leading-[1.65] text-[#1E293B] dark:text-ink-primary">
                 <HighlightedTermText text={item.text} activeTerms={activeTerms} />
               </p>
             </article>
           );
         })}
 
-        {/* Mutable partial results (Figma Screen A: clean muted text without dashed box) */}
+        {/* Mutable partial results */}
         {activePartials.map((partial) => {
-          const color = partial.speaker_color || fallbackSpeakerColor(partial.channel);
-          const isSelf = partial.channel === 'mic';
+          const pillBg = resolveSpeakerPillBg(partial.channel, partial.speaker_color);
           return (
             <article
               key={`partial-${partial.channel}`}
               data-testid={`transcript-partial-${partial.channel}`}
-              className="flex flex-col gap-[6px]"
+              className="flex flex-col gap-[7px]"
             >
               <div className="flex items-center justify-between gap-1.5">
                 <span
-                  className={cn(
-                    'inline-flex items-center gap-[6px] text-[13px] font-medium leading-[18px]',
-                    isSelf
-                      ? 'rounded-[6px] bg-brand-soft py-[2px] pl-[6px] pr-[8px] text-brand dark:text-brand-hover'
-                      : 'text-ink-primary',
-                  )}
+                  style={{ backgroundColor: pillBg }}
+                  className="inline-flex h-[24px] items-center gap-[5px] rounded-full px-[10px] text-[11.5px] font-semibold leading-[16px] text-white"
                 >
-                  {renderSpeakerDot(partial.channel, color)}
+                  <Volume2 className="h-[11.5px] w-[11.5px] shrink-0" aria-hidden="true" />
                   <span className="whitespace-nowrap">{partial.speaker_name}</span>
                 </span>
-                <span className="tabular-nums-strict shrink-0 text-[12px] font-normal leading-[16px] text-ink-muted">
-                  {formatCompactTime(partial.start_ms)} · 精修中
+                <span className="tabular-nums-strict shrink-0 text-[11.5px] font-normal leading-[16px] text-[#94A3B8]">
+                  {formatCompactTime(partial.start_ms)}
                 </span>
               </div>
-              <p className="whitespace-pre-wrap text-[13.5px] font-normal leading-[22px] text-ink-muted">
+              <p className="whitespace-pre-wrap text-[13px] font-normal leading-[1.65] text-ink-secondary">
                 {partial.text}
-                <span className="mc-streaming-cursor" aria-hidden="true" />
+                <span
+                  className="mc-streaming-cursor ml-[2px] inline-block !h-[14px] !w-[2px] align-middle !bg-[#2563EB]"
+                  aria-hidden="true"
+                />
               </p>
             </article>
           );

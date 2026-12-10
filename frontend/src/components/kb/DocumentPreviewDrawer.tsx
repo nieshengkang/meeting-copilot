@@ -275,76 +275,74 @@ export function DocumentPreviewDrawer({
                 </div>
               ) : null}
 
-              {/* Sheet / View Filter Pills */}
-              <div className="flex flex-wrap items-center justify-between gap-[6px]">
-                <div className="flex flex-wrap items-center gap-[6px]">
-                  {isSpreadsheet && sheetNames.length >= 2 ? (
-                    <>
-                      {sheetNames.map((sheet) => {
-                        const isSelectedSheet = viewMode === 'chunks' && activeSheet === sheet;
-                        return (
-                          <button
-                            key={sheet}
-                            type="button"
-                            onClick={() => {
-                              setViewMode('chunks');
-                              setActiveSheet(sheet);
-                            }}
-                            className={cn(
-                              'rounded-[6px] px-[10px] py-[4px] text-[12px] leading-[17px] transition-colors',
-                              isSelectedSheet
-                                ? 'bg-brand-soft font-semibold text-brand dark:text-brand-hover'
-                                : 'bg-subtle font-normal text-ink-secondary hover:text-ink-primary',
-                            )}
-                          >
-                            {sheet}
-                          </button>
-                        );
-                      })}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setViewMode('chunks');
-                          setActiveSheet(null);
-                        }}
-                        className={cn(
-                          'rounded-[6px] px-[10px] py-[4px] text-[12px] leading-[17px] transition-colors',
-                          viewMode === 'chunks' && activeSheet === null
-                            ? 'bg-brand-soft font-semibold text-brand dark:text-brand-hover'
-                            : 'bg-subtle font-normal text-ink-secondary hover:text-ink-primary',
-                        )}
-                      >
-                        全部
-                      </button>
-                    </>
-                  ) : (
+              {/* Sheet / View Filter Pills (Single-line crisp filter bar, zero horizontal clip) */}
+              <div className="flex flex-nowrap items-center gap-[3.5px] overflow-x-auto whitespace-nowrap pb-0.5">
+                {isSpreadsheet && sheetNames.length >= 2 ? (
+                  <>
+                    {sheetNames.map((sheet) => {
+                      const isSelectedSheet = viewMode === 'chunks' && activeSheet === sheet;
+                      return (
+                        <button
+                          key={sheet}
+                          type="button"
+                          onClick={() => {
+                            setViewMode('chunks');
+                            setActiveSheet(sheet);
+                          }}
+                          className={cn(
+                            'shrink-0 whitespace-nowrap rounded-full px-[8px] py-[2.5px] text-[11px] leading-[15px] transition-colors',
+                            isSelectedSheet
+                              ? 'bg-[#EFF6FF] font-semibold text-[#2563EB] dark:bg-brand-soft dark:text-brand-hover'
+                              : 'bg-subtle font-normal text-ink-secondary hover:text-ink-primary',
+                          )}
+                        >
+                          {sheet}
+                        </button>
+                      );
+                    })}
                     <button
                       type="button"
-                      onClick={() => setViewMode('chunks')}
+                      onClick={() => {
+                        setViewMode('chunks');
+                        setActiveSheet(null);
+                      }}
                       className={cn(
-                        'rounded-[6px] px-[10px] py-[4px] text-[12px] leading-[17px] transition-colors',
-                        viewMode === 'chunks'
-                          ? 'bg-brand-soft font-semibold text-brand dark:text-brand-hover'
+                        'shrink-0 whitespace-nowrap rounded-full px-[8px] py-[2.5px] text-[11px] leading-[15px] transition-colors',
+                        viewMode === 'chunks' && activeSheet === null
+                          ? 'bg-[#EFF6FF] font-semibold text-[#2563EB] dark:bg-brand-soft dark:text-brand-hover'
                           : 'bg-subtle font-normal text-ink-secondary hover:text-ink-primary',
                       )}
                     >
-                      按分块 ({data.chunks.length})
+                      全部
                     </button>
-                  )}
-
+                  </>
+                ) : (
                   <button
                     type="button"
-                    onClick={() => setViewMode('full')}
+                    onClick={() => setViewMode('chunks')}
                     className={cn(
-                      'rounded-[6px] px-[10px] py-[4px] text-[12px] leading-[17px] transition-colors',
-                      viewMode === 'full'
-                        ? 'bg-brand-soft font-semibold text-brand dark:text-brand-hover'
+                      'shrink-0 whitespace-nowrap rounded-full px-[8px] py-[2.5px] text-[11px] leading-[15px] transition-colors',
+                      viewMode === 'chunks'
+                        ? 'bg-[#EFF6FF] font-semibold text-[#2563EB] dark:bg-brand-soft dark:text-brand-hover'
                         : 'bg-subtle font-normal text-ink-secondary hover:text-ink-primary',
                     )}
                   >
-                    完整原文
+                    按分块 ({data.chunks.length})
                   </button>
-                </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setViewMode('full')}
+                  className={cn(
+                    'shrink-0 whitespace-nowrap rounded-full px-[8px] py-[2.5px] text-[11px] leading-[15px] transition-colors',
+                    viewMode === 'full'
+                      ? 'bg-[#EFF6FF] font-semibold text-[#2563EB] dark:bg-brand-soft dark:text-brand-hover'
+                      : 'bg-subtle font-normal text-ink-secondary hover:text-ink-primary',
+                  )}
+                >
+                  完整原文
+                </button>
               </div>
 
               {/* Body: Full Markdown vs Chunk Cards */}
@@ -376,20 +374,20 @@ export function DocumentPreviewDrawer({
                         data-highlighted={isHighlighted ? 'true' : 'false'}
                         onClick={() => onSelectChunk?.(chunk.id)}
                         className={cn(
-                          'cursor-pointer rounded-[8px] border transition-colors',
+                          'cursor-pointer rounded-[12px] border transition-colors',
                           useBlueCallout
-                            ? 'border-callout-border bg-callout p-[14px]'
-                            : 'border-hairline bg-canvas px-[14px] pb-[14px] pt-[12px] hover:border-border-soft',
+                            ? 'border-[#BFDBFE] bg-[#EFF6FF] p-[13px] dark:border-callout-border dark:bg-callout'
+                            : 'border-[#E8EEF8] bg-[#F8FAFC] px-[13px] pb-[13px] pt-[11px] hover:border-[#D5E1F2] dark:border-hairline dark:bg-canvas',
                           isHighlighted && 'ring-1 ring-brand/35',
                         )}
                       >
-                        <div className="mb-[10px] flex flex-wrap items-center justify-between gap-2">
+                        <div className="mb-[8px] flex flex-wrap items-center justify-between gap-2">
                           <span
                             className={cn(
                               'min-w-0 flex-1 truncate text-[12px] leading-[17px]',
                               useBlueCallout
                                 ? 'font-bold text-brand dark:text-brand-hover'
-                                : 'font-medium text-ink-secondary',
+                                : 'font-semibold text-ink-secondary',
                             )}
                             title={headingText}
                           >
@@ -398,7 +396,7 @@ export function DocumentPreviewDrawer({
 
                           <div className="flex shrink-0 items-center gap-[6px]">
                             {hasTable && isSpreadsheet ? (
-                              <span className="text-[11px] font-medium leading-[16px] text-status-success">
+                              <span className="rounded-full bg-[#DCFCE7] px-[7px] py-[1px] text-[10.5px] font-semibold leading-[15px] text-[#059669] dark:bg-success-soft dark:text-[#34D399]">
                                 表头已复写
                               </span>
                             ) : null}
@@ -441,7 +439,7 @@ export function DocumentPreviewDrawer({
       <aside
         data-testid="document-preview-drawer"
         aria-label="文档原文预览"
-        className="flex h-full w-full shrink-0 flex-col border-t border-hairline bg-surface lg:w-[387px] lg:border-l lg:border-t-0"
+        className="flex h-full w-full shrink-0 flex-col overflow-hidden rounded-[16px] border border-[#E2E9F5] bg-surface shadow-[0_2px_10px_rgba(37,99,235,0.03)] lg:w-[324px] dark:border-hairline"
       >
         {renderInnerContent(false)}
       </aside>

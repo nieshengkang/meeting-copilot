@@ -116,9 +116,9 @@ describe('M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Pa
     expect(sidebar).not.toHaveTextContent('里程碑');
     expect(sidebar).not.toHaveTextContent('127.0.0.1');
 
-    // Toggle sidebar collapse <-> expand (Figma Screen A width: 188px)
+    // Toggle sidebar collapse <-> expand (Xiaoqi expanded width: 214px)
     expect(sidebar).toHaveAttribute('data-collapsed', 'false');
-    expect(sidebar.className).toContain('w-[188px]');
+    expect(sidebar.className).toContain('w-[214px]');
 
     fireEvent.click(screen.getByTestId('sidebar-collapse-toggle'));
     expect(sidebar).toHaveAttribute('data-collapsed', 'true');

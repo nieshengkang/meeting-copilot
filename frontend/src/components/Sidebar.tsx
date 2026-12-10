@@ -1,18 +1,14 @@
+import { useId } from 'react';
 import {
   BarChart3,
-  BookOpen,
+  Clock,
   FileText,
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
   Video,
 } from 'lucide-react';
-import iconBrandWave from '../assets/figma/icon-brand-wave.svg';
-import navHistoryIcon from '../assets/figma/nav-history.svg';
-import navKnowledgeIcon from '../assets/figma/nav-knowledge.svg';
-import navMeetingIcon from '../assets/figma/nav-meeting.svg';
-import navSettingsIcon from '../assets/figma/nav-settings.svg';
-import navUsageIcon from '../assets/figma/nav-usage.svg';
+import brandEmblem from '../assets/xiaoqi/brand-emblem.png';
 import { useThemeStore } from '../stores/themeStore';
 import {
   Tooltip,
@@ -34,53 +30,41 @@ export interface SidebarProps {
   /** Wave 15 (Screen O1): Show subtle amber "待配" badge on Settings when models are unconfigured */
   settingsPending?: boolean;
   onOpenHelpCenter?: () => void;
+  /** Screen 03: Floating frosted glass sidebar over top ribbon backdrop */
+  floatingGlass?: boolean;
 }
 
 interface NavItemConfig {
   id: NavTab;
   label: string;
-  figmaSrc: string;
-  figmaIsBrandColored?: boolean;
   icon: typeof Video;
-  isUtility?: boolean;
 }
 
-const MAIN_NAV_ITEMS: readonly NavItemConfig[] = [
+const NAV_ITEMS: readonly NavItemConfig[] = [
   {
     id: 'meeting',
     label: '实时会议',
-    figmaSrc: navMeetingIcon,
-    figmaIsBrandColored: true,
     icon: Video,
   },
   {
     id: 'knowledge',
     label: '知识库',
-    figmaSrc: navKnowledgeIcon,
-    icon: BookOpen,
+    icon: FileText,
   },
   {
     id: 'history',
     label: '历史纪要',
-    figmaSrc: navHistoryIcon,
-    icon: FileText,
+    icon: Clock,
   },
-];
-
-const UTILITY_NAV_ITEMS: readonly NavItemConfig[] = [
   {
     id: 'usage',
     label: '用量统计',
-    figmaSrc: navUsageIcon,
     icon: BarChart3,
-    isUtility: true,
   },
   {
     id: 'settings',
     label: '系统设置',
-    figmaSrc: navSettingsIcon,
     icon: Settings,
-    isUtility: true,
   },
 ];
 
@@ -92,54 +76,32 @@ export function Sidebar({
   welcomeMode = false,
   settingsPending = false,
   onOpenHelpCenter,
+  floatingGlass = true,
 }: SidebarProps) {
+  const shieldId = useId();
+  const shieldGradA = `${shieldId}-a`;
+  const shieldGradB = `${shieldId}-b`;
+
   const storeCollapsed = useThemeStore((s) => s.sidebarCollapsed);
   const storeToggle = useThemeStore((s) => s.toggleSidebar);
-  const themePref = useThemeStore((s) => s.theme);
-  const resolvedTheme = useThemeStore((s) => s.resolvedTheme);
-  const setTheme = useThemeStore((s) => s.setTheme);
 
   const isCollapsed = collapsed !== undefined ? collapsed : storeCollapsed;
   const handleToggleCollapse = onToggleCollapse ?? storeToggle;
-
-  const appearanceSummary =
-    themePref === 'system'
-      ? `${resolvedTheme === 'dark' ? '深色' : '浅色'} · 跟随系统`
-      : resolvedTheme === 'dark'
-        ? '深色'
-        : '浅色';
-
-  const handleCycleTheme = () => {
-    const next = resolvedTheme === 'dark' ? 'light' : 'dark';
-    setTheme(next);
-  };
+  void onOpenHelpCenter;
+  const singleLineBrand = floatingGlass || welcomeMode || activeTab === 'knowledge';
 
   const renderNavIcon = (item: NavItemConfig, active: boolean) => {
-    const useExactFigmaAsset =
-      (item.figmaIsBrandColored && active) || (!item.figmaIsBrandColored && !active);
-    if (useExactFigmaAsset) {
-      return (
-        <span className="inline-flex h-[16px] w-[16px] shrink-0 items-center justify-center">
-          <img
-            src={item.figmaSrc}
-            alt=""
-            width={16}
-            height={16}
-            className={cn(!item.figmaIsBrandColored && 'dark:brightness-125')}
-          />
-        </span>
-      );
-    }
     const Icon = item.icon;
     return (
       <Icon
+        aria-hidden="true"
         className={cn(
-          'h-[16px] w-[16px] shrink-0 transition-colors',
+          'h-[17px] w-[17px] shrink-0 transition-colors',
           active
-            ? 'text-brand dark:text-brand-hover'
-            : 'text-ink-secondary group-hover:text-ink-primary',
+            ? 'text-white'
+            : 'text-[#64748B] group-hover:text-ink-primary dark:text-ink-secondary dark:hover:text-ink-primary',
         )}
-        strokeWidth={1.65}
+        strokeWidth={2}
       />
     );
   };
@@ -156,13 +118,11 @@ export function Sidebar({
         aria-label={item.label}
         onClick={() => onSelectTab(item.id)}
         className={cn(
-          'group relative flex w-full items-center rounded-[8px] text-[13.5px] leading-[18px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35',
-          isCollapsed ? 'justify-center px-0 py-[9px]' : 'gap-[10px] px-[12px] py-[9px]',
+          'group relative flex h-[42px] w-full items-center rounded-[10px] text-[14px] leading-[20px] transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35',
+          isCollapsed ? 'justify-center px-0' : 'gap-[10px] px-[12px]',
           active
-            ? 'bg-brand-soft font-medium text-brand dark:text-brand-hover'
-            : item.isUtility
-              ? 'font-normal text-ink-secondary hover:bg-subtle/80 hover:text-ink-primary'
-              : 'font-normal text-ink-primary hover:bg-subtle/80',
+            ? 'bg-[linear-gradient(135deg,#2D7CFF_0%,#1C5EE8_100%)] font-semibold text-white shadow-[0_8px_18px_rgba(37,99,235,0.28)]'
+            : 'font-medium text-[#334155] hover:bg-[#EEF4FF]/75 hover:text-[#0F172A] dark:text-ink-secondary dark:hover:bg-subtle/80 dark:hover:text-ink-primary',
         )}
       >
         {renderNavIcon(item, active)}
@@ -172,7 +132,12 @@ export function Sidebar({
             {item.id === 'meeting' && welcomeMode ? (
               <span
                 data-testid="sidebar-badge-welcome"
-                className="shrink-0 rounded-full bg-surface px-[6px] py-[1px] text-[10px] font-medium leading-[15px] text-brand dark:bg-brand/20 dark:text-brand-hover"
+                className={cn(
+                  'shrink-0 rounded-full px-[8px] py-[2px] text-[11px] font-semibold leading-[14px]',
+                  active
+                    ? 'bg-white/[0.22] text-white'
+                    : 'bg-[#EEF4FF] text-[#2563EB] dark:bg-brand/20 dark:text-brand-bright',
+                )}
               >
                 欢迎
               </span>
@@ -180,7 +145,12 @@ export function Sidebar({
             {item.id === 'settings' && settingsPending ? (
               <span
                 data-testid="sidebar-badge-settings-pending"
-                className="shrink-0 rounded-full bg-callout px-[6px] py-[1px] text-[10px] font-medium leading-[15px] text-status-warning dark:bg-warning-soft dark:text-amber-300"
+                className={cn(
+                  'shrink-0 rounded-full px-[8px] py-[2px] text-[11px] font-semibold leading-[14px]',
+                  active
+                    ? 'bg-white/[0.22] text-white'
+                    : 'bg-[#FEF3C7] text-[#D97706] dark:bg-warning-soft dark:text-amber-300',
+                )}
               >
                 待配
               </span>
@@ -210,100 +180,138 @@ export function Sidebar({
         data-testid="app-sidebar"
         data-collapsed={isCollapsed ? 'true' : 'false'}
         className={cn(
-          'group/sidebar relative flex h-full shrink-0 flex-col justify-between border-r border-hairline pb-[16px] transition-[width] duration-200 ease-out select-none',
-          welcomeMode ? 'bg-surface pt-[18px]' : 'bg-canvas pt-[20px]',
-          isCollapsed ? 'w-[64px] px-[8px]' : 'w-[188px] px-[12px]',
+          'group/sidebar relative flex shrink-0 flex-col justify-between transition-[width] duration-200 ease-out select-none',
+          floatingGlass
+            ? 'z-[10] my-[10px] mb-[12px] ml-[12px] h-[calc(100%-22px)] rounded-[14px] border border-white/95 bg-white/[0.78] pt-[16px] pb-[14px] shadow-[0_8px_28px_rgba(15,23,42,0.06)] [backdrop-filter:blur(22px)] [-webkit-backdrop-filter:blur(22px)] dark:border-hairline dark:bg-surface/80'
+            : 'z-[10] h-full border-r border-hairline bg-surface pt-[20px] pb-[16px]',
+          isCollapsed ? 'w-[64px] px-[8px]' : 'w-[214px] px-[14px]',
         )}
       >
-        {/* Top Section: BrandLogo + Navigation (Screen O1 groups all 5 navs at top; regular workspace splits main/utility) */}
+        {/* Top Section: BrandLogo + Unified 5-Item Navigation */}
         <div
           className={cn(
             'flex w-full flex-col',
-            welcomeMode ? 'gap-[18px]' : 'gap-[22px]',
+            floatingGlass ? 'gap-[18px]' : 'gap-[22px]',
           )}
         >
           <div
             className={cn(
               'app-drag-region flex items-center',
               isCollapsed
-                ? 'justify-center pt-[4px]'
-                : welcomeMode
-                  ? 'gap-[9px] px-[6px]'
-                  : 'gap-[10px] pl-[8px] pt-[4px]',
+                ? 'justify-center pt-[2px]'
+                : 'gap-[10px] px-[4px] pt-[2px]',
             )}
           >
-            {welcomeMode ? (
-              <div className="flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-[8px] bg-gradient-to-br from-[#4C82FF] via-[#3370FF] to-[#245BDB] shadow-[0_4px_10px_rgba(51,112,255,0.28)]">
-                <img src={iconBrandWave} alt="" width={16} height={16} />
-              </div>
-            ) : (
-              <div className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[8px] bg-brand">
-                <img src={iconBrandWave} alt="" width={18} height={18} />
-              </div>
-            )}
+            <img
+              src={brandEmblem}
+              alt=""
+              aria-hidden="true"
+              className={cn(
+                'shrink-0 object-cover shadow-[0_6px_14px_rgba(37,99,235,0.24)]',
+                isCollapsed
+                  ? 'h-[36px] w-[36px] rounded-[10px]'
+                  : 'h-[40px] w-[40px] rounded-[11px]',
+              )}
+            />
             {!isCollapsed ? (
-              welcomeMode ? (
-                <div className="flex min-w-0 flex-col items-start gap-px">
-                  <div className="truncate text-[13px] font-bold leading-[19px] text-ink-primary">
-                    Meeting Copilot
-                  </div>
-                  <div className="truncate text-[10px] font-normal leading-[15px] text-ink-muted">
-                    实时需求评审副驾驶
-                  </div>
+              singleLineBrand ? (
+                <div className="whitespace-nowrap text-[15px] font-bold leading-[1.15] tracking-[-0.015em] text-ink-primary">
+                  Meeting Copilot
                 </div>
               ) : (
-                <div className="flex min-w-0 flex-col items-start">
-                  <div className="truncate text-[14px] font-bold leading-[18px] text-ink-primary">
-                    Meeting
-                  </div>
-                  <div className="truncate text-[13px] font-medium leading-[16px] text-ink-secondary">
-                    Copilot
-                  </div>
+                <div className="flex min-w-0 flex-col items-start text-[16.5px] font-bold leading-[1.15] tracking-[-0.015em] text-ink-primary">
+                  <span>Meeting</span>
+                  <span>Copilot</span>
                 </div>
               )
             ) : null}
           </div>
 
-          <nav className="flex w-full flex-col gap-[4px]" aria-label="主导航">
-            {MAIN_NAV_ITEMS.map(renderNavItem)}
-            {welcomeMode ? UTILITY_NAV_ITEMS.map(renderNavItem) : null}
+          <nav className="flex w-full flex-col gap-[6px]" aria-label="主导航">
+            {NAV_ITEMS.map(renderNavItem)}
           </nav>
         </div>
 
-        {/* Bottom Utility Section: Screen O1 Appearance + Help Footer vs Regular Utility Nav */}
-        {welcomeMode ? (
-          !isCollapsed ? (
-            <div className="flex w-full flex-col gap-[6px] border-t border-hairline px-[6px] pt-[12px] text-[11px] leading-[16px]">
-              <button
-                type="button"
-                data-testid="sidebar-appearance-toggle"
-                onClick={handleCycleTheme}
-                className="truncate text-left font-normal text-ink-muted transition-colors hover:text-ink-primary"
-                title="点击快速切换浅色 / 深色外观"
-              >
-                外观：{appearanceSummary}
-              </button>
-              {onOpenHelpCenter ? (
-                <button
-                  type="button"
-                  data-testid="sidebar-help-btn"
-                  onClick={onOpenHelpCenter}
-                  className="truncate text-left font-medium text-ink-secondary transition-colors hover:text-ink-primary"
+        {/* Bottom Section: DPAPI 3D Blue Shield Card */}
+        <div className="flex w-full flex-col">
+          <div
+            title={floatingGlass ? 'DPAPI 数据加密保护中' : 'DPAPI 本地加密'}
+            className={cn(
+              'flex h-[44px] w-full items-center rounded-[10px] border border-[#E2E8F0] bg-surface shadow-[0_2px_8px_rgba(15,23,42,0.04)] dark:border-hairline',
+              isCollapsed
+                ? 'justify-center px-0'
+                : floatingGlass
+                  ? 'gap-[8px] px-[10px]'
+                  : 'gap-[9px] px-[12px]',
+            )}
+          >
+            <svg
+              width="20"
+              height="22"
+              viewBox="0 0 24 26"
+              fill="none"
+              aria-hidden="true"
+              className="shrink-0"
+            >
+              <defs>
+                <linearGradient
+                  id={shieldGradA}
+                  x1="2"
+                  y1="2"
+                  x2="22"
+                  y2="24"
+                  gradientUnits="userSpaceOnUse"
                 >
-                  帮助中心 &amp; 导览 (F1)
-                </button>
-              ) : null}
-            </div>
-          ) : (
-            <div />
-          )
-        ) : (
-          <div className="flex w-full flex-col gap-[4px]">
-            {UTILITY_NAV_ITEMS.map(renderNavItem)}
+                  <stop offset="0%" stopColor="#60A5FA" />
+                  <stop offset="100%" stopColor="#2563EB" />
+                </linearGradient>
+                <linearGradient
+                  id={shieldGradB}
+                  x1="12"
+                  y1="2"
+                  x2="22"
+                  y2="24"
+                  gradientUnits="userSpaceOnUse"
+                >
+                  <stop offset="0%" stopColor="#3B82F6" />
+                  <stop offset="100%" stopColor="#1D4ED8" />
+                </linearGradient>
+              </defs>
+              <path
+                d="M12 1.5L3 5.2v6.4c0 5.9 3.84 11.2 9 12.9 5.16-1.7 9-7 9-12.9V5.2L12 1.5z"
+                fill={`url(#${shieldGradA})`}
+              />
+              <path
+                d="M12 1.5v23c5.16-1.7 9-7 9-12.9V5.2L12 1.5z"
+                fill={`url(#${shieldGradB})`}
+              />
+              <path
+                d="M12 2.4L4 5.7v5.9c0 5.3 3.35 10.1 8 11.7 4.65-1.6 8-6.4 8-11.7V5.7L12 2.4z"
+                stroke="rgba(255,255,255,0.45)"
+                strokeWidth="1"
+              />
+              <path
+                d="M9.2 12.5l2.1 2.1 4.1-4.3"
+                stroke="#FFFFFF"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            {!isCollapsed ? (
+              <span
+                className={cn(
+                  'whitespace-nowrap font-medium text-[#334155] dark:text-ink-secondary',
+                  floatingGlass ? 'text-[11.5px] tracking-[-0.01em]' : 'text-[12.5px]',
+                )}
+              >
+                {floatingGlass ? 'DPAPI 数据加密保护中' : 'DPAPI 本地加密'}
+              </span>
+            ) : null}
           </div>
-        )}
+        </div>
 
-        {/* Subtle Edge Collapse Toggle (revealed on hover/focus so resting state matches Figma 1:1) */}
+        {/* Subtle Edge Collapse Toggle */}
         <Tooltip>
           <TooltipTrigger asChild>
             <button
@@ -311,7 +319,7 @@ export function Sidebar({
               data-testid="sidebar-collapse-toggle"
               aria-label={isCollapsed ? '展开侧边栏' : '收起侧边栏'}
               onClick={handleToggleCollapse}
-              className="app-no-drag absolute right-[-11px] top-[28px] z-20 flex h-[22px] w-[22px] items-center justify-center rounded-full border border-hairline bg-surface text-ink-muted opacity-0 shadow-soft transition-opacity hover:border-border-soft hover:text-ink-primary focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35 group-hover/sidebar:opacity-100"
+              className="app-no-drag absolute right-[-12px] top-[56px] z-30 flex h-[24px] w-[24px] items-center justify-center rounded-full border border-[#DCE5F2] bg-white text-[#64748B] opacity-0 shadow-[0_2px_8px_rgba(15,23,42,0.10)] transition-all hover:border-[#93C5FD] hover:text-[#2563EB] focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35 group-hover/sidebar:opacity-100 dark:border-hairline dark:bg-surface dark:text-ink-secondary dark:hover:text-ink-primary"
             >
               {isCollapsed ? (
                 <PanelLeftOpen className="h-3 w-3" />

@@ -5,66 +5,85 @@
 :root {
   color-scheme: light;
 
-  /* Feishu / DingTalk soft enterprise palette — Light (Default) */
-  --bg-canvas: #F5F6F8;
-  --bg-canvas-rgb: 245 246 248;
+  /* Xiaoqi Desktop Redesign palette — Light (Default) */
+  --font-sans: 'Inter', 'Noto Sans SC', 'Microsoft YaHei', 'PingFang SC', system-ui, sans-serif;
+
+  --bg-desk: linear-gradient(135deg, #EDF2F9 0%, #F4F7FC 52%, #EAEFF8 100%);
+  --bg-canvas: #F5F8FD;
+  --bg-canvas-rgb: 245 248 253;
+  --bg-canvas-alt: #F4F7FC;
+  --bg-canvas-alt-rgb: 244 247 252;
 
   --bg-surface: #FFFFFF;
   --bg-surface-rgb: 255 255 255;
 
-  --bg-subtle: #F0F2F5;
-  --bg-subtle-rgb: 240 242 245;
+  --bg-subtle: #F7F9FC;
+  --bg-subtle-rgb: 247 249 252;
 
-  --bg-brand-soft: #EDF3FF;
-  --bg-brand-soft-rgb: 237 243 255;
+  --bg-hud-rgb: 235 242 250;
 
-  --bg-callout: #F5F9FF;
-  --bg-callout-rgb: 245 249 255;
+  --bg-brand-soft: #EEF4FF;
+  --bg-brand-soft-rgb: 238 244 255;
 
-  --border-callout: #C5D9FF;
-  --border-callout-rgb: 197 217 255;
+  --bg-callout: #EFF6FF;
+  --bg-callout-rgb: 239 246 255;
 
-  --border-hairline: #E5E7EB;
-  --border-hairline-rgb: 229 231 235;
+  --border-callout: #BFDBFE;
+  --border-callout-rgb: 191 219 254;
 
-  --border-soft: #DFE3EA;
-  --border-soft-rgb: 223 227 234;
+  --border-hairline: #E4ECF5;
+  --border-hairline-rgb: 228 236 245;
 
-  --text-primary: #1F2329;
-  --text-primary-rgb: 31 35 41;
+  --border-soft: #DCE5F2;
+  --border-soft-rgb: 220 229 242;
 
-  --text-secondary: #646A73;
-  --text-secondary-rgb: 100 106 115;
+  --border-shell: #D9E2F0;
+  --border-shell-rgb: 217 226 240;
 
-  --text-muted: #8F959E;
-  --text-muted-rgb: 143 149 158;
+  --text-primary: #0F172A;
+  --text-primary-rgb: 15 23 42;
 
-  --brand-primary: #3370FF;
-  --brand-primary-rgb: 51 112 255;
+  --text-secondary: #334155;
+  --text-secondary-rgb: 51 65 85;
 
-  --brand-hover: #245BDB;
-  --brand-hover-rgb: 36 91 219;
+  --text-muted: #64748B;
+  --text-muted-rgb: 100 116 139;
 
-  --status-success: #00B365;
-  --status-success-rgb: 0 179 101;
+  --text-light: #94A3B8;
+  --text-light-rgb: 148 163 184;
 
-  --status-warning: #FF8800;
-  --status-warning-rgb: 255 136 0;
+  --brand-primary: #2563EB;
+  --brand-primary-rgb: 37 99 235;
 
-  --status-danger: #F54A45;
-  --status-danger-rgb: 245 74 69;
+  --brand-bright: #3B82F6;
+  --brand-bright-rgb: 59 130 246;
 
-  --bg-success-soft: #E8F8F0;
-  --bg-success-soft-rgb: 232 248 240;
+  --brand-hover: #1D56E8;
+  --brand-hover-rgb: 29 86 232;
 
-  --bg-warning-soft: #FFF7E6;
-  --bg-warning-soft-rgb: 255 247 230;
+  --status-success: #10B981;
+  --status-success-rgb: 16 185 129;
 
-  --bg-danger-soft: #FFF2F1;
-  --bg-danger-soft-rgb: 255 242 241;
+  --status-warning: #D97706;
+  --status-warning-rgb: 217 119 6;
 
-  --border-danger-soft: #FAC4C2;
-  --border-danger-soft-rgb: 250 196 194;
+  --status-danger: #EF4444;
+  --status-danger-rgb: 239 68 68;
+
+  --bg-success-soft: #ECFDF5;
+  --bg-success-soft-rgb: 236 253 245;
+
+  --bg-warning-soft: #FEF3C7;
+  --bg-warning-soft-rgb: 254 243 199;
+
+  --bg-danger-soft: #FEF2F2;
+  --bg-danger-soft-rgb: 254 242 242;
+
+  --border-danger-soft: #FECACA;
+  --border-danger-soft-rgb: 254 202 202;
+
+  --bg-violet-soft: #F3E8FF;
+  --bg-violet-soft-rgb: 243 232 255;
 
   --speaker-teal: #14B8A6;
   --speaker-teal-rgb: 20 184 166;
@@ -72,8 +91,8 @@
   --speaker-purple: #8B5CF6;
   --speaker-purple-rgb: 139 92 246;
 
-  --scrollbar-thumb: rgba(143, 149, 158, 0.35);
-  --scrollbar-thumb-hover: rgba(100, 106, 115, 0.55);
+  --scrollbar-thumb: rgba(148, 163, 184, 0.35);
+  --scrollbar-thumb-hover: rgba(100, 116, 139, 0.55);
 }
 
 .dark {
@@ -82,12 +101,16 @@
   /* Feishu / DingTalk soft enterprise palette — Dark */
   --bg-canvas: #14161A;
   --bg-canvas-rgb: 20 22 26;
+  --bg-canvas-alt: #14161A;
+  --bg-canvas-alt-rgb: 20 22 26;
 
   --bg-surface: #1C1F26;
   --bg-surface-rgb: 28 31 38;
 
   --bg-subtle: #252932;
   --bg-subtle-rgb: 37 41 50;
+
+  --bg-hud-rgb: 28 31 38;
 
   --bg-brand-soft: #1E2A45;
   --bg-brand-soft-rgb: 30 42 69;
@@ -104,6 +127,9 @@
   --border-soft: #363C4A;
   --border-soft-rgb: 54 60 74;
 
+  --border-shell: #2D323E;
+  --border-shell-rgb: 45 50 62;
+
   --text-primary: #F3F4F6;
   --text-primary-rgb: 243 244 246;
 
@@ -113,8 +139,14 @@
   --text-muted: #6E7582;
   --text-muted-rgb: 110 117 130;
 
+  --text-light: #6E7582;
+  --text-light-rgb: 110 117 130;
+
   --brand-primary: #4C82FF;
   --brand-primary-rgb: 76 130 255;
+
+  --brand-bright: #60A5FA;
+  --brand-bright-rgb: 96 165 250;
 
   --brand-hover: #6694FF;
   --brand-hover-rgb: 102 148 255;
@@ -140,6 +172,9 @@
   --border-danger-soft: #6B2D30;
   --border-danger-soft-rgb: 107 45 48;
 
+  --bg-violet-soft: #2E1F4D;
+  --bg-violet-soft-rgb: 46 31 77;
+
   --speaker-teal: #2DD4BF;
   --speaker-teal-rgb: 45 212 191;
 
@@ -159,9 +194,12 @@
   }
 
   body {
+    font-family: var(--font-sans);
     background-color: var(--bg-canvas);
     color: var(--text-primary);
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     transition: background-color 150ms ease, color 150ms ease;
   }
 
@@ -214,9 +252,91 @@
   }
 
   .mc-glass-hud {
-    background-color: rgb(var(--bg-surface-rgb) / 0.93);
-    backdrop-filter: blur(18px) saturate(1.15);
-    -webkit-backdrop-filter: blur(18px) saturate(1.15);
+    background-color: rgb(var(--bg-hud-rgb) / 0.84);
+    backdrop-filter: blur(28px) saturate(1.15);
+    -webkit-backdrop-filter: blur(28px) saturate(1.15);
+  }
+
+  .dark .mc-glass-hud {
+    background-color: rgb(var(--bg-hud-rgb) / 0.92);
+  }
+
+  .xiaoqi-nav-active {
+    background: linear-gradient(135deg, #2D7CFF 0%, #1C5EE8 100%);
+    box-shadow: 0 8px 18px rgba(37, 99, 235, 0.28);
+    color: #FFFFFF;
+  }
+
+  .xiaoqi-btn-primary {
+    background: linear-gradient(135deg, #3B82F6 0%, #1D5EF0 100%);
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
+    color: #FFFFFF;
+  }
+
+  .xiaoqi-glass-toolbar {
+    background: rgba(255, 255, 255, 0.78);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(255, 255, 255, 0.96);
+    box-shadow: 0 8px 24px rgba(37, 99, 235, 0.06);
+  }
+
+  .dark .xiaoqi-glass-toolbar {
+    background: rgb(var(--bg-surface-rgb) / 0.84);
+    border-color: rgb(var(--border-hairline-rgb) / 0.9);
+  }
+
+  .xiaoqi-glass-sidebar {
+    background: rgba(255, 255, 255, 0.78);
+    backdrop-filter: blur(22px);
+    -webkit-backdrop-filter: blur(22px);
+    border: 1px solid rgba(255, 255, 255, 0.96);
+    box-shadow: 0 8px 28px rgba(15, 23, 42, 0.06);
+  }
+
+  .dark .xiaoqi-glass-sidebar {
+    background: rgb(var(--bg-surface-rgb) / 0.82);
+    border-color: rgb(var(--border-hairline-rgb) / 0.9);
+  }
+
+  .xiaoqi-glass-kpi {
+    background: rgba(255, 255, 255, 0.68);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border: 1px solid rgba(255, 255, 255, 0.95);
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.055);
+  }
+
+  .dark .xiaoqi-glass-kpi {
+    background: rgb(var(--bg-surface-rgb) / 0.82);
+    border-color: rgb(var(--border-hairline-rgb) / 0.9);
+  }
+
+  .xiaoqi-hero-gradient {
+    background: linear-gradient(112deg, #EAF2FE 0%, #EFF4FE 46%, #ECE8FE 100%);
+  }
+
+  .dark .xiaoqi-hero-gradient {
+    background: linear-gradient(112deg, rgb(var(--bg-brand-soft-rgb)) 0%, rgb(var(--bg-surface-rgb)) 100%);
+  }
+
+  .xiaoqi-cite-pill {
+    background: #EFF6FF;
+    border: 1px solid #BFDBFE;
+    color: #1D4ED8;
+  }
+
+  .dark .xiaoqi-cite-pill {
+    background: rgb(var(--bg-callout-rgb));
+    border-color: rgb(var(--border-callout-rgb));
+    color: var(--brand-bright);
+  }
+
+  .xiaoqi-expand-circle {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-soft);
+    color: var(--text-secondary);
+    border-radius: 9999px;
   }
 
   .mc-streaming-cursor {
