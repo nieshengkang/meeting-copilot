@@ -448,7 +448,7 @@ function createFigmaDemoApiClient(): LocalCoreApiClient {
       range: '30d',
       tz_offset_minutes: 480,
       include_mock: false,
-      pricing_updated_at: '2026-12-06',
+      pricing_updated_at: '2026-12-11',
       total: {
         meeting_count: 28,
         asr_duration_s: 59760,
@@ -480,7 +480,7 @@ function createFigmaDemoApiClient(): LocalCoreApiClient {
           input_tokens: 0,
           output_tokens: 0,
           estimated_cost_cny: 1.86,
-          unit_price_ref: { basis: 'provider_table', label: '¥0.86 / 小时' },
+          unit_price_ref: { basis: 'provider_table', label: '¥0.864 / 小时' },
           is_mock: false,
         },
         {
@@ -516,7 +516,7 @@ function createFigmaDemoApiClient(): LocalCoreApiClient {
           input_tokens: 124800,
           output_tokens: 0,
           estimated_cost_cny: 0.09,
-          unit_price_ref: { basis: 'provider_table', label: '¥0.0007 / 千 tok' },
+          unit_price_ref: { basis: 'provider_table', label: '¥0.0005 / 千 tok' },
           is_mock: false,
         },
       ],

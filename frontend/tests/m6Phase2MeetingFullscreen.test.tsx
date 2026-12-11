@@ -1,17 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  DIAL_CHILD_RADIUS,
-  DIAL_DESKTOP_RADIUS,
-  DIAL_EDGE_MARGIN,
-  DIAL_MOBILE_RADIUS,
-  RADIAL_DIAL_ITEMS,
-  computeDialItemPosition,
-  computeDockedCenter,
-  computeSafeExpandedCenter,
-  getDialRadius,
-  snapToNearestEdge,
-} from '../src/components/meeting/MeetingActionDial';
 import { MeetingPage } from '../src/pages/MeetingPage';
 import type { LocalCoreApiClient } from '../src/services/apiClient';
 import { useConnectionStore } from '../src/stores/connectionStore';
@@ -97,7 +85,7 @@ function createSamplePreview() {
   };
 }
 
-describe('M6-UI-002 Phase 2 — Slim Top Bar, 3-Module Independent Fullscreen & 360° Radial Action Dial', () => {
+describe('M6-UI-002 Phase 2 — Slim Top Bar & 3-Module Independent Fullscreen', () => {
   const originalRaf = window.requestAnimationFrame;
 
   beforeEach(() => {
@@ -135,64 +123,7 @@ describe('M6-UI-002 Phase 2 — Slim Top Bar, 3-Module Independent Fullscreen & 
   });
 
   // =========================================================================
-  // 1. Pure Geometry & Anti-Clip Math for 360° Radial Dial (AC-3)
-  // =========================================================================
-  it('computes exact 5-item 360° radial coordinates (0/72/144/216/288°), responsive radius, edge snap & auto-inset safe center', () => {
-    expect(RADIAL_DIAL_ITEMS).toHaveLength(5);
-    expect(RADIAL_DIAL_ITEMS.map((i) => i.angleDeg)).toEqual([0, 72, 144, 216, 288]);
-    expect(getDialRadius(1280)).toBe(DIAL_DESKTOP_RADIUS);
-    expect(getDialRadius(640)).toBe(DIAL_MOBILE_RADIUS);
-
-    // 0° = straight up (0, -R); 72° = upper-right; 144° = lower-right; 216° = lower-left; 288° = upper-left
-    const p0 = computeDialItemPosition(0, 5, 88);
-    expect(p0).toEqual({ angleDeg: 0, x: 0, y: -88 });
-
-    const p1 = computeDialItemPosition(1, 5, 88);
-    expect(p1.angleDeg).toBe(72);
-    expect(p1.x).toBeCloseTo(88 * Math.sin((72 * Math.PI) / 180), 2);
-    expect(p1.y).toBeCloseTo(-88 * Math.cos((72 * Math.PI) / 180), 2);
-
-    const p2 = computeDialItemPosition(2, 5, 88);
-    expect(p2.angleDeg).toBe(144);
-    expect(p2.x).toBeGreaterThan(0);
-    expect(p2.y).toBeGreaterThan(0);
-
-    const p3 = computeDialItemPosition(3, 5, 88);
-    expect(p3.angleDeg).toBe(216);
-    expect(p3.x).toBeCloseTo(-p2.x, 2);
-    expect(p3.y).toBeCloseTo(p2.y, 2);
-
-    const p4 = computeDialItemPosition(4, 5, 88);
-    expect(p4.angleDeg).toBe(288);
-    expect(p4.x).toBeCloseTo(-p1.x, 2);
-    expect(p4.y).toBeCloseTo(p1.y, 2);
-
-    // Auto-inset pop-out: docked at far right edge of 1280x800 must shift inward to safeMargin = 88+DIAL_CHILD_RADIUS+16
-    const rightDock = computeDockedCenter({ side: 'right', yRatio: 0.95 }, 1280, 800);
-    expect(rightDock.x).toBe(1280 - DIAL_EDGE_MARGIN - 26); // 1238
-    const safeRight = computeSafeExpandedCenter(rightDock, 1280, 800, 88);
-    const expectedSafeMargin = 88 + DIAL_CHILD_RADIUS + DIAL_EDGE_MARGIN;
-    expect(safeRight.safeMargin).toBe(expectedSafeMargin);
-    expect(safeRight.x).toBe(1280 - expectedSafeMargin);
-    expect(safeRight.y).toBe(800 - expectedSafeMargin);
-    // Verify EVERY single orbital child button (+ caption clearance) stays strictly inside viewport [16, W-16] x [16, H-16]
-    for (let i = 0; i < 5; i += 1) {
-      const offset = computeDialItemPosition(i, 5, 88);
-      const childX = safeRight.x + offset.x;
-      const childY = safeRight.y + offset.y;
-      expect(childX - DIAL_CHILD_RADIUS).toBeGreaterThanOrEqual(DIAL_EDGE_MARGIN);
-      expect(childX + DIAL_CHILD_RADIUS).toBeLessThanOrEqual(1280 - DIAL_EDGE_MARGIN);
-      expect(childY - DIAL_CHILD_RADIUS).toBeGreaterThanOrEqual(DIAL_EDGE_MARGIN);
-      expect(childY + DIAL_CHILD_RADIUS).toBeLessThanOrEqual(800 - DIAL_EDGE_MARGIN);
-    }
-
-    // Edge snapping
-    expect(snapToNearestEdge(120, 400, 1280, 800).side).toBe('left');
-    expect(snapToNearestEdge(900, 400, 1280, 800).side).toBe('right');
-  });
-
-  // =========================================================================
-  // 2. AC-1 Slim Single-Row Top Bar & Radix KB Popover + AC-4 Resizable Group
+  // 1. AC-1 Slim Single-Row Top Bar & Radix KB Popover + AC-4 Resizable Group
   // =========================================================================
   it('keeps Meeting top bar slim without the 5 moved control buttons, renders resizable split panes, and manages KB multi-selection via Popover', async () => {
     const mockApiClient = {
@@ -268,7 +199,7 @@ describe('M6-UI-002 Phase 2 — Slim Top Bar, 3-Module Independent Fullscreen & 
   });
 
   // =========================================================================
-  // 3. Wave 8 P0: 360° Dial Replaced by Fixed Top Meeting Control Bar
+  // 2. Wave 8 P0: 360° Dial Replaced by Fixed Top Meeting Control Bar
   // =========================================================================
   it('renders fixed top-bar controls directly without 360° floating dial (Wave 8 P0)', () => {
     render(<MeetingPage />);
@@ -282,7 +213,7 @@ describe('M6-UI-002 Phase 2 — Slim Top Bar, 3-Module Independent Fullscreen & 
   });
 
   // =========================================================================
-  // 4. AC-2 Independent Fullscreen for ALL 3 Modules + Scroll Restore + Citation Sheet + Pinned Ask
+  // 3. AC-2 Independent Fullscreen for ALL 3 Modules + Scroll Restore + Citation Sheet + Pinned Ask
   // =========================================================================
   it('supports independent fullscreen for transcript, explain (with citation Sheet & layered Esc), and context (with pinned Ask bar), preserving scrollTop and handling WS offline', async () => {
     const getDocumentDetailSpy = vi.fn(async () => createSamplePreview());
@@ -415,7 +346,7 @@ describe('M6-UI-002 Phase 2 — Slim Top Bar, 3-Module Independent Fullscreen & 
   });
 
   // =========================================================================
-  // 5. Reviewer Regressions: M-1 (defaultPrevented Esc)
+  // 4. Reviewer Regressions: M-1 (defaultPrevented Esc)
   // =========================================================================
   it('respects defaultPrevented on Escape in fullscreen (M-1)', () => {
     render(<MeetingPage />);
