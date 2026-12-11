@@ -1,8 +1,104 @@
 # 07-testing — 测试矩阵与验收标准
 
-## 核心铁律（Anti-Fake）
+> 权威链位置：SSOT > PRD 与裁决 > 技术基线 > Schema > API 契约 > **本目录** > 工程规范。
+> 本目录定义「测什么、怎么测、什么算通过、哪些只能算 Mock」。实测证据归档在 `planning/progress/<YYYY-MM-DD>/<topic>/`。
+
+## 1. Anti-Fake 铁律
+
 1. **Mock / Fixture 通过 ≠ 真实联调通过**；
 2. **模拟器 / 桌面浏览器通过 ≠ 物理真机通过**；
 3. **单测通过 ≠ 跨模块并发与幂等安全**。
 
-所有核心路径（认证、权限、状态机流转、资金/配额、并发互斥）必须落为自动化测试；每次重要专题的实测结果归档至 `planning/progress/<YYYY-MM-DD>/<topic>/`。
+所有核心路径（认证、状态机流转、并发互斥、密钥零明文、音频零落盘）必须落为自动化测试；报告中必须显式标注 `provider=mock` / `is_mock=true` 与 `NOT_EXECUTED` 范围。
+
+## 2. 门禁与命令
+
+| 检查 | 命令 | 范围 | CI Job |
+|---|---|---|---|
+| 架构静态门禁 | `python tools/check-architecture.py` | 5 条红线（`NO_WILDCARD_BIND` / `NO_CROSS_DOMAIN_IMPORT` / `NO_API_DIRECT_SQLITE` / `NO_PROVIDER_IMPORT_API` / `NO_RENDERER_NODE_IMPORT`） | `architecture-gate`（始终运行） |
+| 门禁自测 | `python -m unittest discover -s tools -p "test_*.py"` | 门禁脚本正反例 | `architecture-gate` |
+| 治理基线 | 仓库文件存在性与合并冲突标记扫描 | `AGENTS.md` / `WORK_STATE.md` / `WORK_EXECUTION_PROTOCOL.md` / `.ai/OWNERSHIP.md` | `governance-check` |
+| 后端测试 | `pytest backend/tests` | 单元 + 契约 + 集成（`TestClient`） | `backend`（Python 3.11） |
+| 前端检查 | `npm --prefix frontend run typecheck && npm --prefix frontend test && npm --prefix frontend run build` | TS 类型、Vitest、渲染层与 Electron 主进程构建 | `frontend`（Node 22） |
+| 跨进程契约冒烟 | `pytest e2e/ -v -rs` | 真实启动 Python 子进程 + REST / WS / KB / 回放 / 解释 / 追问 / 纪要 / 用量 | `contract-smoke` |
+
+CI 触发：PR 与 push 到 `develop` / `main`；PR 按改动路径分类（宁多跑不漏跑），push 到受保护分支跑全量。
+
+## 3. 测试套件矩阵
+
+### 3.1 `backend/tests/`（26 个文件）
+
+| 领域 | 文件 | 覆盖要点 |
+|---|---|---|
+| 启动 / 配置 / 安全 | `test_config_and_startup.py`、`test_security_and_logging.py`、`test_settings_and_secrets.py`、`test_connectivity.py`、`test_network_policy.py` | 环回强制、token 鉴权（401 / 4401）、`server.ready` 握手、日志脱敏、设置默认值与密钥零落盘、连通性测试、NetworkPolicy（auto / direct / system / custom、错误分类、上游错误透传） |
+| 知识库 | `test_kb_api.py`、`test_kb_parser_and_chunker.py`、`test_kb_multi_format_parser.py`、`test_kb_large_table_chunking.py`、`test_kb_embedding_and_search.py`、`test_meeting_kb_scope.py` | 多库 CRUD、7 种格式解析、10,000 行保护、`>1,200` 字表格整行切分 + 表头复写、冲突策略、RRF 混合检索、重建索引、会议知识库作用域 |
+| 实时链路 | `test_realtime_api_and_replay.py`、`test_realtime_audio_and_asr.py`、`test_audio_wasapi_lifecycle.py`、`test_production_realtime_mode.py`、`test_meeting_startup_recovery.py` | 双路会话、回放、30s 环形缓冲、去重、WASAPI 生命周期与 3 次重试、生产态禁止 Mock 降级、孤儿会议收口 |
+| ASR / 声纹 | `test_dashscope_asr_and_proxy.py`、`test_volcengine_asr.py`、`test_asr_hotwords_and_qwen3.py`、`test_wave10_diarization.py` | 百炼 / 火山 / 腾讯协议、热词三级聚合与上限、逐字时间戳、CAM++ 在线聚类与跨会议声纹 |
+| 解释 / 追问 | `test_explain_api_and_ws.py`、`test_explain_segmenter_and_rag.py` | 分段阈值、2 路并发、背压合并、超时与备用模型、反幻觉铁律、流式事件 |
+| 纪要 / 术语 / 用量 | `test_v1enh_api.py`、`test_v1enh_unit.py`、`test_wave14_usage_insights.py` | 7 段纪要与 Map-Reduce、术语抽取与冲突、按服务商拆分与按日趋势、单价表 |
+| WebSocket 网关 | `test_ws_events.py` | 信封校验、ping / pong、control 状态机、错误事件 |
+
+### 3.2 `e2e/`（9 个文件，跨进程契约冒烟）
+
+`test_m1_contract_smoke.py`（握手 / 鉴权 / 设置持久化 / 密钥 / 连通性） · `test_m2_kb_smoke.py`（知识库全链路） · `test_m3_realtime_smoke.py`（设备枚举 / 回放 / 转写 / 去重 / 零音频残留） · `test_m4_mvp_explain_ask_smoke.py`（分段 / 四块流式解释 / 出处 / 追问） · `test_m5_v1_enhancements_smoke.py`（纪要 / 历史搜索 / 术语 / 用量 / 级联删除） · `test_m7_kb_scope_smoke.py`（会议知识库作用域） · `test_wave11_multi_format_kb_smoke.py`（多格式与大表） · `test_wave12_volcengine_asr_and_hotwords_smoke.py`（火山 / 百炼协议与热词） · `test_wave14_usage_insights_smoke.py`（用量洞察）。
+
+### 3.3 `frontend/tests/`（44 个文件，Vitest + jsdom）
+
+| 分组 | 文件 |
+|---|---|
+| 契约与服务层 | `apiClient`、`kbApiClient`、`wsClient`、`realtimeContract`、`m4ExplainAskContract`、`m5Contract05Api` |
+| 状态仓库 | `kbStore`、`meetingStore`、`settingsStore`、`m4MeetingStore` |
+| Electron 主进程 / preload | `backendManager`、`secretStore`、`systemProxy`、`settingsImportMerge`、`settingsTransfer`、`settingsTransferUi`、`windowPrefs`、`preloadSandbox` |
+| 页面与组件 | `meetingPage`、`m4MeetingPage`、`m4FloatingOverlay`、`knowledgeBasePage`、`m5HistoryPage`、`m5GlossaryAndHighlight`、`m5UsageAndPolish`、`layoutAndPreviewWidth`、`streamingFollowScroll`、`meetingKbScope`、`settingsPageM3`、`v101SettingsUxAndDashScope`、`networkSettings`、`productTour` |
+| 阶段专题 | `m6Phase1ShellAndTheme`、`m6Phase2MeetingFullscreenAndDial`、`m6Phase2SettingsHub`、`m6Phase3KbAndHistory`、`wave8UxRedesign`、`wave10DiarizationUx`、`wave12AsrProvidersUx`、`wave13VisualRefresh`、`wave14UsageInsights`、`wave15LoadingAndFirstLaunch`、`windowChromeAndSplash`、`productionModeAndReadiness` |
+
+### 3.4 `tools/`
+
+`test_check_architecture.py`：门禁脚本的正例与反例夹具（10 项）。
+
+## 4. 验收标准（Definition of Done）
+
+1. 当前任务的 Acceptance Criteria 逐条满足；
+2. 第 2 节命令全部通过，并给出**精确命令与真实结果**；
+3. 明确标注 Mock / Replay 与真实链路边界（`is_mock`、CI Summary 的 Anti-Fake 披露）；
+4. 无未披露的 Contract / Schema / 开关变更；
+5. 关键验收证据归档至 `planning/progress/<YYYY-MM-DD>/<topic>/`；
+6. 测试未通过时不得声称完成；新增高风险能力默认 `fail-closed`。
+
+## 5. Mock / Real 边界
+
+| 能力 | Linux CI | Windows 真机 | 证据来源 |
+|---|---|---|---|
+| 进程握手 / 鉴权 / 设置持久化 / 密钥零明文 | **REAL**（真实子进程 + SQLite） | REAL | `e2e/test_m1_contract_smoke.py` |
+| 知识库解析 / 分块 / 混合检索 | REAL 解析 + **Mock Embedding**（64 维，`is_mock=true`） | REAL 解析 + 真实 Embedding（需 Key） | `e2e/test_m2_kb_smoke.py` 等 |
+| 音频采集 | **NOT_EXECUTED**（Mock 设备） | REAL（WASAPI Loopback / 麦克风） | `scripts/verify_windows_live_readiness.py` |
+| 实时 ASR | Replay / Mock ASR | REAL（需火山 / 百炼 / 腾讯 Key） | `e2e/test_m3_realtime_smoke.py`、`scripts/acceptance/` |
+| LLM 解释 / 追问 / 纪要 | **Mock LLM** | REAL（需 Key） | `e2e/test_m4_*`、`test_m5_*` |
+| 本地声纹分离 | 模型缺失时 `unavailable` | REAL（`sherpa-onnx` + Pyannote + CAM++） | `scripts/verify_diarization_real_models.py` |
+| Electron DPAPI / 悬浮窗 / 托盘 / 全局快捷键 | **NOT_EXECUTED** | REAL（人工验收 + Playwright 视觉校验） | `planning/progress/**/ACCEPTANCE_REPORT.md` |
+| 冻结后端与安装包 | **NOT_EXECUTED** | REAL（PyInstaller 冻结冒烟 11 项 + NSIS 打包 + SHA256） | `scripts/smoke_frozen_backend.py`、`scripts/build-win-installer.ps1` |
+
+`scripts/smoke_frozen_backend.py` 的 11 项冻结真冒烟：`server.ready` 握手 · `GET /api/v1/health` · `GET /api/v1/audio/devices` · `GET /api/v1/speakers` · WS `status.diarization_backend=sherpa_onnx` · `.docx` 上传 · 混合检索 Top-1 · `.pdf` 上传与检索 · `.xlsx` 上传与多块表格检索 · `PUT /api/v1/settings`（火山 Seed-ASR / 百炼 Qwen3-Realtime） · `GET /api/v1/usage/by-provider` 与 `/usage/daily`。
+
+## 6. 本机实测基线（2026-12-11，Windows 10/11 x64，Python 3.13.14，Node 22）
+
+| 检查 | 命令 | 结果 |
+|---|---|---|
+| 架构门禁 | `python tools/check-architecture.py` | 5/5 PASS，0 违规（66 / 24 / 12 / 12 / 70 文件） |
+| 门禁自测 | `python -m unittest discover -s tools -p "test_*.py" -q` | 10/10 OK |
+| 后端 | `pytest backend/tests -q` | 276 passed（含工作区在途的 3 项新增用例） |
+| 前端 | `npm --prefix frontend test` | 44 files / 203 passed，0 skipped（清理遗留组件后） |
+| 契约冒烟 | `pytest e2e -q` | 27 passed（本机代理环境变量保持不变） |
+
+> 以上为 2026-12-11 文档对齐（CCR-007）与 A1 / A2 / A5 维护后的实测快照；发布级门禁基线以 `planning/progress/**/RELEASE_NOTES_*.md` 为准。
+
+## 7. 证据归档约定
+
+- 每个专题的验收证据落在 `planning/progress/<YYYY-MM-DD>/<topic>/`（`ACCEPTANCE_REPORT.md` / `E2E-REPORT.md` / 截图 / 校验和）。
+- 报告必须写明：执行命令、真实结果、Mock / Real 边界、`NOT_EXECUTED` 清单、遗留风险与回滚方案。
+
+## 8. 已知缺口与已裁决项
+
+1. **已修复（2026-12-11）**：`e2e/test_wave14_usage_insights_smoke.py` 的 `httpx.Client` 已补 `trust_env=False`，本机 `NO_PROXY` 含 `[::1]` 时不再抛 `InvalidURL: Invalid port: ':1]'`。
+2. **已裁决暂不做**：PRD §9「本地日志按天滚动」与 SSOT §4.5「导出诊断包自动脱敏」、PRD §10 数据指标、Rerank、自定义 System Prompt 等 9 项文档承诺能力，由 [19 号增量裁决](../01-prd/19-文档承诺能力暂不实施增量裁决-v1.0.md)（2026-12-11）裁定 V1 暂不实施。现状为后端日志只写 `stderr`、Electron 仅保留内存环形日志、启动窗「打开日志目录」实际打开数据目录。
+3. **待人工决定**：用量通用兜底 ASR 价（¥0.144 / 小时）低于所有已知服务商；腾讯按日阶梯、火山资源包等阶梯价未建模（见 [CCR-008 §6](../../planning/ccr/CCR-008-usage-pricing-table-refresh.md)）。

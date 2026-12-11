@@ -1,6 +1,6 @@
 # 01 — Local Core Contract v0.1（M1 骨架通信契约）
 
-- **状态**：Draft（随 Wave 1 批准生效）
+- **状态**：Approved（随 Wave 1 批准生效；2026-12-11 依 [CCR-007](../../planning/ccr/CCR-007-docs-alignment-with-current-implementation.md) 修订，修订点见文末「修订记录」）
 - **适用阶段**：Wave 1（M1 骨架：子进程启动、鉴权、设置与密钥同步、连通性测试、WebSocket 基础通道）
 - **权威依据**：[01-SSOT-Meeting-Copilot-v1.0.md](../00-ssot/01-SSOT-Meeting-Copilot-v1.0.md)、[01-技术基线-v1.0.md](../02-architecture/01-技术基线-v1.0.md)
 
@@ -15,8 +15,8 @@ Electron 主进程启动 Python 后端子进程时，通过环境变量注入运
 | `MC_HOST` | 固定 `127.0.0.1`（后端如检测到非环回地址直接拒绝启动） | 是 |
 | `MC_PORT` | 监听端口（`0` 表示由 OS 分配随机可用端口；或由主进程探测空闲端口后传入） | 是 |
 | `MC_AUTH_TOKEN` | 32 字节以上高熵随机字符串，用于鉴权 | 是 |
-| `MC_DATA_DIR` | 本机应用数据目录（SQLite、日志存放位置） | 是 |
-| `MC_LOG_LEVEL` | `INFO` / `DEBUG`（默认 `INFO`） | 否 |
+| `MC_DATA_DIR` | 本机应用数据目录（`meeting_copilot.db`、`kb_files/`、`lancedb/` 存放位置；后端日志只写 `stderr`，由 Electron 主进程保留内存环形日志，不落盘） | 是 |
+| `MC_LOG_LEVEL` | `DEBUG` / `INFO` / `WARNING` / `ERROR` / `CRITICAL`（默认 `INFO`） | 否 |
 | `MC_RUNTIME_PROFILE` | `production` / `development`（Electron 打包版与默认桌面启动注入 `production`；裸进程/CI 默认 `development`，见 CCR-002） | 否 |
 | `MC_REAL_AUDIO_CAPTURE` | `true` / `false`（未传时由 `MC_RUNTIME_PROFILE` 派生：`production` 为 `true`，`development` 为 `false`） | 否 |
 | `MC_SYSTEM_PROXY_STATE` | `unavailable` / `direct` / `proxy`（由 Electron 在 spawn 前通过 Windows `session.resolveProxy` 解析；裸进程默认 `unavailable`，见 CCR-003） | 否 |
@@ -24,13 +24,28 @@ Electron 主进程启动 Python 后端子进程时，通过环境变量注入运
 
 > Electron 启动受管后端时必须显式剔除继承的 `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY`（含小写）。远端请求的代理路径仅由本机 `settings.network` 与上述显式系统代理状态决定，`trust_env=True` 不得作为运行时网络策略。
 
+Electron 主进程自身读取（不注入后端）与可选覆盖变量：
+
+| 环境变量 | 读取方 | 说明 |
+|---|---|---|
+| `MC_PYTHON_BIN` | Electron | 源码态指定 Python 解释器（缺省回退 `python`；打包态使用 sidecar exe） |
+| `MC_BACKEND_CWD` | Electron | 源码态后端工作目录（缺省 `<repo>/backend`） |
+| `MC_BACKEND_URL` | Electron | 外部后端模式：连接已启动的 `http://127.0.0.1:<port>`，不 spawn 子进程 |
+| `MC_AUTH_TOKEN` | Electron | 外部后端模式下复用的鉴权 token（≥ 32 字符）；受管模式下由主进程随机生成 |
+| `MC_DATA_DIR` | Electron | 覆盖数据目录（缺省 `<userData>/data`） |
+| `MC_RENDERER_URL` | Electron | 开发态渲染层 dev server 地址 |
+| `MC_DISABLE_SPLASH` | Electron | `=1` 时跳过启动加载窗 |
+| `MC_DIARIZATION_MODELS_DIR` | Python | 覆盖本地声纹模型目录（缺省 `backend/models/diarization`；冻结态为 `_MEIPASS/models/diarization`） |
+
 当 `MC_PORT=0` 时，Python 后端在监听就绪后，向 `stdout` 输出单行 JSON 握手信号并 flush：
 
 ```json
-{"event":"server.ready","host":"127.0.0.1","port":54321,"version":"0.1.0"}
+{"event":"server.ready","host":"127.0.0.1","port":54321,"version":"1.9.0"}
 ```
 
 Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确认服务存活。
+
+`version` 为产品版本号，与 `frontend/package.json` 保持一致（后端常量 `app.APP_VERSION` 与 `backend/pyproject.toml` 同步更新）；Electron 解析握手时对缺失 `version` 的兜底值同为当前产品版本。
 
 ---
 
@@ -75,7 +90,7 @@ Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确�
 ```json
 {
   "status": "ok",
-  "version": "0.1.0",
+  "version": "1.9.0",
   "uptime_ms": 1234
 }
 ```
@@ -149,6 +164,10 @@ Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确�
 - `remote_diarization_enabled`: 默认 `true`；关闭后所有 `loopback` 固定归入 `spk_other`，回退 v1.3.0 行为；
 - `diarization_match_threshold`: 余弦相似度匹配阈值，范围 `[0.40, 0.75]`，默认 `0.54`；
 - `asr_max_sentence_silence_ms`: 实时 ASR 断句静音阈值，范围 `[250, 1200]`，默认 `500`（同时启用标点预测、关闭语义断句）。
+
+`explain` 可选扩展字段（后端 `ExplainSettingsConfig` 读取；默认设置与设置页未暴露，仅 API 层可调）：
+- `min_chars`: 寒暄过滤最小字符数，默认 `15`；
+- `speaker_switch_min_chars`: 说话人切换成段阈值，默认 `90`。
 
 `asr` 新增 Wave 12（CCR-005 / v1.6.0）向后兼容扩展：
 - `provider`: `"mock" | "volcengine" | "dashscope" | "tencent"`（兼容 `"aliyun" | "alibaba"` 别名）；
@@ -280,13 +299,23 @@ Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确�
 |---|---|---|---|
 | `status` | BE → FE | `{ "state": "idle\|listening\|paused", "backend_ready": true, "ws_connected": true, "audio_levels": { "loopback": 0.0, "mic": 0.0 }, "error": null }` | 连接建立后立即推送一次，状态变化时推送 |
 | `ping` / `pong` | 双向 | `{ "client_ts_ms": ... }` | 心跳保活（每 15s） |
-| `control` | FE → BE | `{ "action": "start\|pause\|stop\|explain_now", "meeting_title": "..." }` | M1 实现状态机回执与 Mock 回放预留，不启动真实声卡 |
+| `control` | FE → BE | `{ "action": "start\|pause\|resume\|stop\|toggle_mic\|explain_now", "meeting_title": "...", "kb_ids": [...], "mic_enabled": true, "source_mode": "live\|replay\|mock" }` | 完整语义见 Contract 03 §5.4；M1 阶段仅实现状态机回执与 Mock 回放预留 |
 | `error` | BE → FE | `{ "code": "...", "message": "..." }` | 协议错误或业务异常通知 |
 
-### 4.2 预留后续阶段事件类型（M3~M4 启用，M1 仅做类型声明）
-- `transcript.partial`、`transcript.final`
-- `segment.created`
-- `explain.delta`、`explain.done`
-- `ask.delta`、`ask.done`
-- `utterance.speaker_updated`（Wave 10：单句改归属同步）
-- `speaker.updated`（Wave 10：说话人改名/声纹状态同步）
+### 4.2 后续阶段事件类型（M3~M5 已全部启用，v1.0.0 起为生产事件）
+- `transcript.partial`、`transcript.final`（Contract 03 §5.2~5.3）
+- `segment.created`（Contract 04 §4.1）
+- `explain.delta`、`explain.done`（Contract 04 §4.2~4.3）
+- `ask.delta`、`ask.done`（Contract 04 §4.4）
+- `utterance.speaker_updated`（Wave 10：单句改归属同步，Contract 03 §5.5）
+- `speaker.updated`（Wave 10：说话人改名/声纹状态同步，Contract 03 §5.6）
+
+> 解释生成失败不设独立的 `explain.error` 事件：后端通过通用 `error` 事件下发，`payload` 含 `code`、`message`、`segment_id`、`meeting_id`（Contract 04 §1.2）。
+
+---
+
+## 5. 修订记录
+
+| 日期 | 修订 | 依据 |
+|---|---|---|
+| 2026-12-11 | 状态 `Draft` → `Approved`；补齐 Electron 侧与声纹模型目录环境变量；`MC_LOG_LEVEL` 补全 5 级；`MC_DATA_DIR` 更正为「日志不落盘」；`control` 动作补全并指向 Contract 03 §5.4；§4.2 由「预留」改为「已启用」并说明解释失败走通用 `error`；`version` 示例由 `0.1.0` 对齐为产品版本 `1.9.0` | [CCR-007](../../planning/ccr/CCR-007-docs-alignment-with-current-implementation.md)（人工 CTO 2026-12-11 批准） |

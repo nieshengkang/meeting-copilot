@@ -196,7 +196,7 @@ jobs:
       - name: Build frontend & Electron main
         run: npm run build
 
-  # 跨进程契约冒烟测试（M1 + M2 + M3 + M4 + M5 V1.0 全链路：真实启动 Python 子进程 + REST/WS/KB/实时回放/分段解释/追问/纪要/历史搜索/术语表/本地用量校验；Mock LLM/Embedding & Replay 范围）
+  # 跨进程契约冒烟测试（M1~M5 + Wave 7/11/12/14 全链路：真实启动 Python 子进程 + REST/WS/KB/实时回放/分段解释/追问/纪要/历史搜索/术语表/本地用量校验；Mock LLM/Embedding & Replay 范围）
   contract-smoke:
     needs: [changes, inventory]
     if: >-
@@ -220,7 +220,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e "./backend[dev]"
-      - name: Run cross-process contract smoke tests (M1 + M2 + M3 + M4 + M5 V1.0)
+      - name: Run cross-process contract smoke tests (M1~M5 + Wave 7/11/12/14)
         run: pytest e2e/ -v -rs
       - name: Record Anti-Fake verification scope
         if: always()

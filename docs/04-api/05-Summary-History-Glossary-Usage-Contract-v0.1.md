@@ -1,6 +1,6 @@
 # 05 — Summary, History Search, Glossary & Usage Contract v0.1（M5 V1.0 增强收官契约）
 
-- **状态**：Draft（随 Wave 5 规划 PR 批准生效）
+- **状态**：Approved（随 Wave 5 规划 PR 批准生效；2026-12-11 依 [CCR-007](../../planning/ccr/CCR-007-docs-alignment-with-current-implementation.md) 修订，修订点见文末「修订记录」）
 - **适用阶段**：Wave 5（M5 V1.0 收官：会后一键纪要与 `.md` 导出、历史会议回看与跨会议全文搜索、术语表自动抽取/会中高亮/热词同步、本地用量与费用估算）
 - **权威依据**：[01-SSOT-Meeting-Copilot-v1.0.md](../00-ssot/01-SSOT-Meeting-Copilot-v1.0.md)、[01-PRD-Meeting-Copilot-v1.0.md §5.7, §5.9, §5.10, §9](../01-prd/01-PRD-Meeting-Copilot-v1.0.md)
 
@@ -29,19 +29,23 @@
 - 每个知识库维护独立术语表 `kb_terms`（`term`, `definition`, `source_chunk_id`, `source_doc_id`, `source_doc_name`, `source_heading_path`）；
 - 支持手动增删改及一键自动抽取 `POST /api/v1/kbs/{kb_id}/terms/extract`（Mock 模式基于业务词/括号释义/标题规则确定性抽取并标 `is_mock: true`，云端模式调用 LLM 抽取）；
 - 同库同名术语（忽略大小写与首尾空白）不允许重复（返回 `409 TERM_CONFLICT`）；
-- 当 `settings.asr.hotwords_enabled == true` 时，启动 ASR 会话自动拉取启用知识库的术语列表作为热词（上限 100 条），并在接口 `GET /api/v1/terms/active` 提供当前生效术语供前端在转写面板与解释卡片中实时高亮与悬浮释义。
+- 当 `settings.asr.hotwords_enabled == true` 时，开会建连按优先级聚合去重热词：① 启用术语表词条 → ② 当前会议标题核心专有词 → ③ 当前会议关联启用知识库的文档标题与 `heading_path` 核心专有词（上限 100 词，单条 2~32 字符，严禁外发知识库正文），聚合规则详见 Contract 03 §2.7；`GET /api/v1/terms/active` 仍返回当前生效术语与 `hotwords` 列表，供前端在转写面板与解释卡片中实时高亮与悬浮释义。
 
 ### 1.4 本地用量与费用估算（PRD §9 成本 & Wave 14 17 号增量裁决）
 - 仅在本地 SQLite 统计，绝不上报任何遥测；
 - 每次回放/监听、解释、追问、纪要生成、术语抽取、向量化记录一条 `usage_records`（记录 `asr` 音频毫秒数、`llm`/`embedding` 估算输入/输出 token 数与参考估算费用 CNY，并标注 `is_mock`；Mock 模式下 `estimated_cost_cny == 0.0` 但保留估算 token/时长便于评估真实用量）；
 - **Wave 14（`CCR-006` / 17 号增量裁决）**：
-  - 后端内置按 `(kind, provider, model 前缀)` 匹配的参考单价表（更新日期 `2026-12-06`，仅作用于新写入记录，不回算历史），未命中回退通用参考单价并标 `basis = generic`；
+  - 后端内置按 `(kind, provider, model 前缀)` 匹配的参考单价表（更新日期 `2026-12-11`，仅作用于新写入记录，不回算历史），未命中回退通用参考单价并标 `basis = generic`；现行条目与官方来源见 [CCR-008](../../planning/ccr/CCR-008-usage-pricing-table-refresh.md)；
   - 实时会议结束时按实际启用的每一路独立 ASR 通道分别记账（双路各记 1 条，单路/回放记 1 条）；
   - 新增 `GET /api/v1/usage/by-provider` 与 `GET /api/v1/usage/daily` 两个纯本地聚合只读接口，按本地时区自然日分桶、空日补零、默认隔离 Mock（`include_mock = false`）。
 
 ### 1.5 架构解耦铁律（防 `NO_CROSS_DOMAIN_IMPORT` 违规）
 - 新增领域包 `backend/app/domain/v1enh/`（含 `summary.py`、`glossary.py`、`usage.py`、`service.py`），**严禁**导入 `app.domain.kb` / `app.domain.realtime` / `app.domain.explain` / `app.domain.session_state`；
 - 所有跨领域协作与仓储注入统一在 `backend/app/main.py` 组装。
+
+### 1.6 会议沉淀回知识库（历史纪要页）
+- 历史纪要详情页「沉淀到知识库」将当前纪要 `content_md` 以 `.md` 文件、`conflict_policy=overwrite` 上传至首个 `enabled` 知识库（复用 Contract 02 §4.2 上传接口，无新增 REST / WS 契约）；
+- 上传失败或处于演示/离线态时降级为复制 Markdown 到剪贴板，并提示在知识库页手动导入。
 
 ---
 
@@ -157,7 +161,7 @@
       "to": "2026-12-06T16:00:00Z",
       "tz_offset_minutes": 480
     },
-    "pricing_updated_at": "2026-12-06",
+    "pricing_updated_at": "2026-12-11",
     "items": [
       {
         "kind": "asr",
@@ -176,7 +180,7 @@
           "cny_per_unit": 1.0,
           "input_cny_per_1k": null,
           "output_cny_per_1k": null,
-          "updated_at": "2026-12-06"
+          "updated_at": "2026-12-11"
         }
       }
     ],
@@ -220,3 +224,12 @@
 | `SUMMARY_NOT_FOUND` | 404 | 该会议尚未生成纪要 |
 | `TERM_NOT_FOUND` | 404 | 术语不存在 |
 | `TERM_CONFLICT` | 409 | 同知识库内已存在同名术语 |
+
+---
+
+## 4. 修订记录
+
+| 日期 | 修订 | 依据 |
+|---|---|---|
+| 2026-12-11 | 状态 `Draft` → `Approved`；§1.3 热词规则由「仅术语表」更新为 Wave 12 三级聚合并指向 Contract 03 §2.7；新增 §1.6 会议沉淀回知识库（复用 Contract 02 上传接口） | [CCR-007](../../planning/ccr/CCR-007-docs-alignment-with-current-implementation.md)（人工 CTO 2026-12-11 批准） |
+| 2026-12-11 | §1.4 与 §3.4 的单价表更新日期 `2026-12-06` → `2026-12-11`，并指向 [CCR-008](../../planning/ccr/CCR-008-usage-pricing-table-refresh.md) 的现行条目与官方来源 | [CCR-008](../../planning/ccr/CCR-008-usage-pricing-table-refresh.md)（人工 CTO 2026-12-11 批准） |

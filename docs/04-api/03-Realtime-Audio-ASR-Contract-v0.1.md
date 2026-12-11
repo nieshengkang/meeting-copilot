@@ -1,7 +1,7 @@
 # 03 — Realtime Audio & ASR Contract v0.1（M3 实时双路音频、转写与模拟回放契约）
 
-- **状态**：Draft（随 Wave 3 规划 PR 批准生效）
-- **适用阶段**：Wave 3（M3 实时链路：双路音频采集与重采样、腾讯云实时 ASR / Mock 回放、实时转写事件流与持久化、音频文件模拟会议）
+- **状态**：Approved（随 Wave 3 规划 PR 批准生效；2026-12-11 依 [CCR-007](../../planning/ccr/CCR-007-docs-alignment-with-current-implementation.md) 修订，修订点见文末「修订记录」）
+- **适用阶段**：Wave 3 起（M3 实时链路：双路音频采集与重采样、实时 ASR / Mock 回放、实时转写事件流与持久化、音频文件模拟会议；Wave 10 声纹与 Wave 12 火山引擎/动态热词增量见 §2.7、§5.5~5.6）
 - **权威依据**：[01-SSOT-Meeting-Copilot-v1.0.md](../00-ssot/01-SSOT-Meeting-Copilot-v1.0.md)、[01-PRD-Meeting-Copilot-v1.0.md §5.1~5.3 & §7.1](../01-prd/01-PRD-Meeting-Copilot-v1.0.md)、[01-Local-Core-Contract-v0.1.md](01-Local-Core-Contract-v0.1.md)
 
 ---
@@ -111,7 +111,7 @@ Wave 10 Schema v5→v6 使用 `PRAGMA table_info(...)` 检查并幂等 `ALTER TA
     - `channel`：默认 `loopback`（若 `.json` 剧本内自带 `channel`，以条目为准）；
     - `speed`：回放倍率，默认 `1.0`（范围 `0.5 ~ 20.0`，自动化测试可传 `20.0` 加速执行）。
   - 行为：
-    - 上传 `.wav` 时：真实经 `soxr` 重采样为 `16kHz / 16bit / mono PCM` 并切分 40ms 帧流式送入当前 `ASRProvider`（`mock` 或 `tencent`）与音量计量管道；
+    - 上传 `.wav` 时：真实经 `soxr` 重采样为 `16kHz / 16bit / mono PCM` 并切分 40ms 帧流式送入当前 `ASRProvider`（`volcengine` / `dashscope` / `tencent` / `mock`，由 `ProviderRegistry` 按设置解析）与音量计量管道；
     - 上传 `.json` 剧本时：按条目构造对应时长的合成测试波形帧（保证音量条真实跳动）并经同一管道推送 `partial` / `final` 事件；
     - 立即返回 `202 Accepted`：`{ "meeting_id": "mtg_xxx", "source_mode": "replay", "is_mock": true, "frame_count": 50, "duration_ms": 2000 }`，随后通过 `/ws/events` 实时流式推送 `status`、`transcript.partial`、`transcript.final`。
 
@@ -140,6 +140,7 @@ Wave 10 Schema v5→v6 使用 `PRAGMA table_info(...)` 检查并幂等 `ALTER TA
     "backend_ready": true,
     "ws_connected": true,
     "runtime_profile": "production | development",
+    "real_audio_capture": true,
     "audio_backend": "wasapi | mock",
     "asr_provider": "volcengine | dashscope | tencent | mock",
     "output_device_id": "default",
@@ -202,6 +203,8 @@ Wave 10 Schema v5→v6 使用 `PRAGMA table_info(...)` 检查并幂等 `ALTER TA
 
 `diarization_backend` 语义：`sherpa_onnx` 模型就绪；`disabled` 用户关闭远端声纹分离；`unavailable` 模型未下载或运行时不可用。后两者均回退单角色 `spk_other`，不阻断主转写、不伪造多人 ID。
 
+`real_audio_capture` 表示当前运行配置是否启用真实音频采集（由 `MC_REAL_AUDIO_CAPTURE` 显式覆盖或 `MC_RUNTIME_PROFILE` 派生），用于前端区分「真实声卡链路」与「模拟/回放链路」。
+
 单句若在句内检测到 `A → B → A` 换人，后端按子句顺序依次落库并发送多条标准 `transcript.final`，前端无需改变列表数据结构。
 
 ### 5.4 `control`（FE → BE，沿用并扩展）
@@ -243,9 +246,18 @@ Wave 10 Schema v5→v6 使用 `PRAGMA table_info(...)` 检查并幂等 `ALTER TA
     "meeting_id": null,
     "is_persistent": true,
     "has_voiceprint": true,
-    "sample_duration_ms": 12340
+    "sample_duration_ms": 12340,
+    "updated_at": "2026-11-26T09:00:00Z"
   }
 }
 ```
 
 主窗口与置顶悬浮窗都必须监听这两个事件并即时刷新已渲染气泡的名称、颜色与归属。
+
+---
+
+## 6. 修订记录
+
+| 日期 | 修订 | 依据 |
+|---|---|---|
+| 2026-12-11 | 状态 `Draft` → `Approved`；适用阶段去除「腾讯云」单厂商表述；§4.3 回放 provider 列表与 `ProviderRegistry` 对齐；§5.1 `status` 补 `real_audio_capture`；§5.6 `speaker.updated` 补 `updated_at` | [CCR-007](../../planning/ccr/CCR-007-docs-alignment-with-current-implementation.md)（人工 CTO 2026-12-11 批准） |

@@ -25,7 +25,7 @@ if /I "%~1"=="--dev" (
 
 if not exist "%MC_PYTHON_BIN%" (
   echo [ERROR] Python virtualenv not found: %MC_PYTHON_BIN%
-  echo Please run: python -m venv backend\.venv ^&^& backend\.venv\Scripts\pip install -r backend\requirements.txt
+  echo Please run: python -m venv backend\.venv ^&^& backend\.venv\Scripts\pip install -e .\backend[dev]
   pause
   exit /b 1
 )

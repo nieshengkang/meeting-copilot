@@ -1,4 +1,4 @@
-# AGENTS.md — Meeting Copilot（会议需求评审助手 V1.0）
+# AGENTS.md — Meeting Copilot（会议需求评审助手；规则基线 SSOT v1.0，现行产品版本以 `WORK_STATE.md` 为准）
 
 所有 AI Agent / Worker 开始任何任务前必须先读取本文件。
 
@@ -37,7 +37,7 @@ SSOT（docs/00-ssot/01-SSOT-Meeting-Copilot-v1.0.md）
   - `backend/app/api/*` 禁止直接操作底层 SQLite 连接；
   - `backend/app/providers/*` 禁止反向依赖 `api/`；
   - `frontend/src/*` 禁止直接导入 `electron` / `fs` / `child_process` 等 Node 原生模块，必须经 `preload` 暴露的 `window.copilotBridge` 访问；
-- **检查命令（随 M1 建立后生效）**：
+- **检查命令（M1 起已生效）**：
   - 架构门禁：`python tools/check-architecture.py`
   - 后端测试：`pytest backend/tests`
   - 前端检查：`npm --prefix frontend run typecheck && npm --prefix frontend test && npm --prefix frontend run build`
@@ -63,10 +63,13 @@ SSOT（docs/00-ssot/01-SSOT-Meeting-Copilot-v1.0.md）
 - [10-立项前置裁决补充-v1.0.md](docs/01-prd/10-立项前置裁决补充-v1.0.md)（2026-11-20）：确认 Full 模式建仓、M1→M4 MVP / M5 纪要顺序、Electron 原生 `safeStorage` 替换 `keytar`、Anti-Fake 模拟验证边界。
 - [11-Wave7-增量裁决-v1.0.md](docs/01-prd/11-Wave7-增量裁决-v1.0.md)（2026-11-24）：确认 Wave 7 会议知识库作用域、RAG 流式跟随与版本化产品导览；明确不做无知识库开会拦截、回放强制选库与默认库停用保护。
 - [12-Wave8-交互重设计P0增量裁决-v1.0.md](docs/01-prd/12-Wave8-交互重设计P0增量裁决-v1.0.md)（2026-11-24）：确认 Wave 8 P0 交互重设计——废除 360° 悬浮圆盘改为顶栏固定控制组+结束二次确认+后台自动生纪要、跨页录音胶囊与会议页保活、Electron 系统托盘防丢录、悬浮窗防共享隐身与交互闭环、`Alt+Shift+*` 全局快捷键。
-- [13-Wave9-生产化真实链路增量裁决-v1.0.md](docs/01-prd/13-Wave9-生产化真实链路增量裁决-v1.0.md)（2026-11-25）：确认生产构建与默认桌面启动启用 `MC_RUNTIME_PROFILE=production` 及真实音频采集、严禁生产环境静默降级到 Mock（Audio/ASR/LLM/Embedding）、严格校验 WASAPI 设备与百炼实时 ASR 模型（`paraformer-realtime-v2` / `fun-asr-realtime`），V1 保持不接腾讯会议官方 API。
+- [13-Wave9-生产化真实链路增量裁决-v1.0.md](docs/01-prd/13-Wave9-生产化真实链路增量裁决-v1.0.md)（2026-11-25）：确认生产构建与默认桌面启动启用 `MC_RUNTIME_PROFILE=production` 及真实音频采集、严禁生产环境静默降级到 Mock（Audio/ASR/LLM/Embedding）、严格校验 WASAPI 设备与百炼实时 ASR 模型（`paraformer-realtime-v2` / `fun-asr-realtime`；该模型范围已被 16 号裁决扩展），V1 保持不接腾讯会议官方 API。
 - [14-Wave10-跨电脑网络策略增量裁决-v1.0.md](docs/01-prd/14-Wave10-跨电脑网络策略增量裁决-v1.0.md)（2026-11-25）：确认网络配置本机化、导出保留模型 `base_url`/API Key 但不含代理、默认 `auto` 直连优先、LLM/Embedding/DashScope ASR 共用 NetworkPolicy、代理密码仅 `safeStorage` + Python 内存、错误区分 DNS/代理/TLS/超时/鉴权。
 - [14-Wave10-远端多人声纹分离与剧本化解释增量裁决-v1.0.md](docs/01-prd/14-Wave10-远端多人声纹分离与剧本化解释增量裁决-v1.0.md)（2026-11-26）：确认百炼字级时间戳、本地 CAM++ 声纹在线聚类与跨会议持久化、45s 内存时间轴、Schema v6、单句改归属/声纹清理 API、90 字说话人切换阈值与多人剧本化解释/纪要 Prompt。
 - [15-Wave11-多格式文档导入与大表分块增量裁决-v1.0.md](docs/01-prd/15-Wave11-多格式文档导入与大表分块增量裁决-v1.0.md)（2026-11-29）：确认知识库支持 `.docx/.md/.pdf/.xlsx/.xls/.csv/.txt` 共 7 种格式、旧版 `.doc` 提示另存转换、仅支持电子文字版 PDF（不做 OCR）、Excel 多 Sheet 章节映射与 `10,000` 非空行保护、`> 1,200` 字表格整行切分+表头自动复写、保持 `50 MB` 上限且零 Schema 迁移。
 - [16-Wave12-大模型实时ASR替换与动态热词增量裁决-v1.0.md](docs/01-prd/16-Wave12-大模型实时ASR替换与动态热词增量裁决-v1.0.md)（2026-12-03）：确认引入火山引擎豆包大模型流式 ASR（默认双向流式二遍精修）为主力推荐、修复百炼/腾讯热词漏传并开放 `qwen3-asr-flash-realtime`、开会自动聚合术语表与关联知识库标题/章节热词（上限 100 词，禁发正文）、继续由云端逐字时间戳驱动本地 `sherpa-onnx CAM++` 跨会议声纹分离且零 Schema 迁移。
 - [17-Wave14-用量洞察服务商费用拆分与按日趋势增量裁决-v1.0.md](docs/01-prd/17-Wave14-用量洞察服务商费用拆分与按日趋势增量裁决-v1.0.md)（2026-12-06）：确认纳入本地服务商/模型费用拆分（`/api/v1/usage/by-provider`）与按日用量趋势（`/api/v1/usage/daily`）、内置服务商参考单价表（仅作用于新记录，附来源与更新日期）、实时会议双路独立 ASR 分路记账、本地时区自然日空日补零、生产默认隔离 Mock、维持删除会议级联清除用量，且零 Schema 迁移（保持 `SCHEMA_VERSION = 6`）。
-- [18-Wave15-启动加载与首次进入体验升级增量裁决-v1.0.md](docs/01-prd/18-Wave15-启动加载与首次进入体验升级增量裁决-v1.0.md)（2026-12-06）：确认 Wave 15 三合一范围（启动加载窗重构 + 首次加载沉浸式欢迎页与空态准备清单 + 全应用统一骨架屏与 Loading 体系）、启动窗浅/暗双主题对齐用户偏好、首次安装不再连弹双弹窗（版本升级导览与帮助中心重看保留）、零后端/零 CCR/零 Schema 迁移且严守真实阶段与 `splash.html` 零脚本 CSP、授权窗口壳层 4 文件受控调整；Figma 出图先行，编码需另行批准。
+- [18-Wave15-启动加载与首次进入体验升级增量裁决-v1.0.md](docs/01-prd/18-Wave15-启动加载与首次进入体验升级增量裁决-v1.0.md)（2026-12-06）：确认 Wave 15 三合一范围（启动加载窗重构 + 首次加载沉浸式欢迎页与空态准备清单 + 全应用统一骨架屏与 Loading 体系）、启动窗浅/暗双主题对齐用户偏好、首次安装不再连弹双弹窗（版本升级导览与帮助中心重看保留）、零后端/零 CCR/零 Schema 迁移且严守真实阶段与 `splash.html` 零脚本 CSP、授权窗口壳层 4 文件受控调整；Figma 出图先行，编码需另行批准（已随 `v1.8.0` 发布落地）。
+- [19-文档承诺能力暂不实施增量裁决-v1.0.md](docs/01-prd/19-文档承诺能力暂不实施增量裁决-v1.0.md)（2026-12-11）：确认 9 项「文档已写明、代码未实现」的能力 V1 暂不实施——PRD §9 日志按天滚动与诊断包导出、§10 五项数据指标、§5.6 Rerank 与文件夹导入、§5.12 自定义 System Prompt 与「是否保留音频 / 一键清空业务数据」、§5.5 输出区块按块裁剪与余额不足全局横幅；SSOT §4.5「导出诊断包必须脱敏」约束保留；重新进入范围须新裁决。
+
+> SSOT §5 的增量裁决索引仅登记到 10 号，11~19 号以本节为准。契约与保护基线文档的修订记录见 `planning/ccr/`（`CCR-007` 为 2026-12-11 文档与实现对齐）。现行 UI 设计规范为 `docs/02-architecture/03-企业级UI设计规范-v1.2.md`（v1.1 已转为历史稿）。
