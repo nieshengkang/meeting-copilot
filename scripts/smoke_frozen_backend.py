@@ -7,6 +7,7 @@ import io
 import json
 import os
 import queue
+import re
 import secrets
 import subprocess
 import sys
@@ -20,6 +21,19 @@ from xml.sax.saxutils import escape as xml_escape
 import docx
 import httpx
 import websockets.sync.client
+
+
+def _expected_pricing_updated_at() -> str | None:
+    """Read `PRICING_UPDATED_AT` from the backend source so this smoke never goes stale."""
+    usage_py = (
+        Path(__file__).resolve().parents[1] / "backend" / "app" / "domain" / "v1enh" / "usage.py"
+    )
+    try:
+        text = usage_py.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    match = re.search(r'PRICING_UPDATED_AT\s*=\s*"(\d{4}-\d{2}-\d{2})"', text)
+    return match.group(1) if match else None
 
 
 def _make_sample_docx_bytes() -> bytes:
@@ -384,7 +398,11 @@ def main() -> int:
                 )
                 assert r_bp.status_code == 200, r_bp.text
                 bp_payload = r_bp.json()
-                assert bp_payload.get("pricing_updated_at") == "2026-12-06", bp_payload
+                expected_pricing_date = _expected_pricing_updated_at()
+                if expected_pricing_date is not None:
+                    assert bp_payload.get("pricing_updated_at") == expected_pricing_date, bp_payload
+                else:
+                    assert isinstance(bp_payload.get("pricing_updated_at"), str), bp_payload
                 assert isinstance(bp_payload.get("items"), list), bp_payload
 
                 r_daily = client.get(
