@@ -48,7 +48,10 @@ UsageRecorderCallback = Callable[..., Any]
 
 DEFAULT_MAX_CONCURRENT_EXPLAINS = 2
 DEFAULT_BACKPRESSURE_MERGE_THRESHOLD = 3
+# Idle timeout: abort when no token arrives for this long (Contract 04 §1.2, CCR-009).
 DEFAULT_EXPLAIN_TIMEOUT_MS = 15_000
+# Total duration cap: a generation that keeps producing tokens is never cut before this.
+DEFAULT_EXPLAIN_TOTAL_TIMEOUT_MS = 60_000
 
 
 def _make_id(prefix: str) -> str:
@@ -107,6 +110,7 @@ class ExplainService:
         max_concurrent_explains: int = DEFAULT_MAX_CONCURRENT_EXPLAINS,
         backpressure_merge_threshold: int = DEFAULT_BACKPRESSURE_MERGE_THRESHOLD,
         explain_timeout_ms: int = DEFAULT_EXPLAIN_TIMEOUT_MS,
+        explain_total_timeout_ms: int = DEFAULT_EXPLAIN_TOTAL_TIMEOUT_MS,
         enable_pause_timer: bool = True,
     ) -> None:
         self._explain_repo = explain_repo
@@ -121,6 +125,7 @@ class ExplainService:
         self._max_concurrent_explains = max(1, int(max_concurrent_explains))
         self._backpressure_merge_threshold = max(1, int(backpressure_merge_threshold))
         self._explain_timeout_ms = max(50, int(explain_timeout_ms))
+        self._explain_total_timeout_ms = max(50, int(explain_total_timeout_ms))
         self._enable_pause_timer = bool(enable_pause_timer)
 
         self._segmenter = SemanticSegmenter()
@@ -134,10 +139,19 @@ class ExplainService:
 
     @property
     def explain_timeout_ms(self) -> int:
+        """Idle timeout in ms: abort when no token arrives for this long."""
         return self._explain_timeout_ms
 
     def set_explain_timeout_ms(self, timeout_ms: int) -> None:
         self._explain_timeout_ms = max(50, int(timeout_ms))
+
+    @property
+    def explain_total_timeout_ms(self) -> int:
+        """Total duration cap in ms for one explanation attempt."""
+        return self._explain_total_timeout_ms
+
+    def set_explain_total_timeout_ms(self, timeout_ms: int) -> None:
+        self._explain_total_timeout_ms = max(50, int(timeout_ms))
 
     def set_kb_search_fn(self, fn: KBSearchFn | None) -> None:
         self._kb_search_fn = fn
@@ -476,7 +490,10 @@ class ExplainService:
         llm_cfg = settings.get("llm", {}) if isinstance(settings, dict) else {}
         primary_profile_id = llm_cfg.get("primary_profile_id")
         fallback_profile_id = llm_cfg.get("fallback_profile_id")
-        timeout_sec = max(0.05, self._explain_timeout_ms / 1000.0)
+        idle_timeout_ms = self._explain_timeout_ms
+        total_timeout_ms = self._explain_total_timeout_ms
+        total_timeout_sec = max(0.05, total_timeout_ms / 1000.0)
+        attempt_started = asyncio.get_running_loop().time()
 
         async def _emit_delta(
             section: ExplainSectionKey,
@@ -508,19 +525,23 @@ class ExplainService:
                 kb_result=kb_result,
                 verbosity=verbosity,
                 llm_provider=provider,
-                timeout_ms=self._explain_timeout_ms,
+                timeout_ms=idle_timeout_ms,
+                idle_timeout_ms=idle_timeout_ms,
                 on_delta=_emit_delta,
             )
 
         used_fallback = False
         generated: GeneratedExplanation | None = None
         failure_code = ErrorCode.EXPLAIN_TIMEOUT.value
-        failure_msg = f"LLM explanation timed out after {self._explain_timeout_ms}ms"
+        timeout_desc = (
+            f"idle: no token for {idle_timeout_ms}ms; total cap: {total_timeout_ms}ms"
+        )
+        failure_msg = f"LLM explanation timed out ({timeout_desc})"
 
         try:
             generated = await asyncio.wait_for(
                 _run_attempt(str(primary_profile_id) if primary_profile_id else None),
-                timeout=timeout_sec,
+                timeout=total_timeout_sec,
             )
         except Exception as primary_exc:
             is_timeout = isinstance(primary_exc, asyncio.TimeoutError) or (
@@ -550,7 +571,7 @@ class ExplainService:
                 try:
                     generated = await asyncio.wait_for(
                         _run_attempt(str(fallback_profile_id)),
-                        timeout=timeout_sec,
+                        timeout=total_timeout_sec,
                     )
                     used_fallback = True
                 except Exception as fb_exc:
@@ -563,7 +584,7 @@ class ExplainService:
                     else:
                         failure_code = ErrorCode.EXPLAIN_TIMEOUT.value
                         failure_msg = (
-                            f"Primary and fallback LLM profiles timed out after {self._explain_timeout_ms}ms"
+                            f"Primary and fallback LLM profiles timed out ({timeout_desc})"
                         )
 
         if generated is None:
@@ -581,7 +602,9 @@ class ExplainService:
                 provider="unknown",
                 is_mock=False,
                 used_fallback=used_fallback,
-                latency_ms=self._explain_timeout_ms,
+                latency_ms=max(
+                    1, int((asyncio.get_running_loop().time() - attempt_started) * 1000)
+                ),
                 error_message=failure_msg,
                 segment_status="failed",
             )

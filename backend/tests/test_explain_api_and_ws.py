@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sqlite3
+from collections.abc import AsyncIterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.domain.explain.explainer import NO_KB_CONTENT_EMPTY_MSG
+from app.providers.base import ConnectivityResult, LLMProvider
 from app.storage.database import SCHEMA_VERSION, Database
 
 
@@ -498,3 +501,169 @@ def test_explain_now_regenerate_feedback_and_followup_ask_lifecycle(
             "status",
             predicate=lambda m: m["payload"].get("state") == "idle",
         )
+
+
+# ---------------------------------------------------------------------------
+# M16-BE-001 (CCR-009): True streaming explain over REST + WS — `explain.delta` is
+# provisional and precedes `explain.done`; `explain.done.sections` is authoritative.
+# ---------------------------------------------------------------------------
+
+
+class _TokenStreamLLMProvider(LLMProvider):
+    """Non-mock LLM double yielding predefined tokens with a fixed inter-token delay."""
+
+    def __init__(self, tokens: Sequence[str], *, interval_s: float = 0.0) -> None:
+        self._tokens = list(tokens)
+        self._interval_s = interval_s
+        self.finished = False
+
+    @property
+    def provider_name(self) -> str:
+        return "token-stream"
+
+    @property
+    def model_name(self) -> str:
+        return "token-stream-model"
+
+    @property
+    def is_mock(self) -> bool:
+        return False
+
+    async def test_connectivity(self, timeout_ms: int = 5000) -> ConnectivityResult:
+        return ConnectivityResult(
+            target="llm",
+            provider=self.provider_name,
+            ok=True,
+            latency_ms=1,
+            message="ok",
+            is_mock=False,
+        )
+
+    async def stream_chat(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        timeout_ms: int = 15000,
+        temperature: float = 0.2,
+    ) -> AsyncIterator[str]:
+        for token in self._tokens:
+            if self._interval_s > 0:
+                await asyncio.sleep(self._interval_s)
+            yield token
+        self.finished = True
+
+
+def _tokenize(text: str, size: int) -> list[str]:
+    return [text[idx : idx + size] for idx in range(0, len(text), size)]
+
+
+def test_true_streaming_explain_delta_precedes_done_and_done_overrides_delta(
+    client: TestClient,
+    auth_token: str,
+    auth_headers: dict[str, str],
+) -> None:
+    registry = client.app.state.provider_registry  # type: ignore[union-attr]
+    marked = (
+        "<<<TALK>>>积分有效期从自然年清零改为滚动十二个月。"
+        "<<<LOGIC>>>- 每笔积分单独记录获得时间与过期时间"
+        "<<<RELATION>>>V2 PRD §3.2 规定自然年清零 [#1]。"
+        "<<<QUESTIONS>>>1. 存量积分如何迁移？"
+    )
+    provider = _TokenStreamLLMProvider(_tokenize(marked, 5), interval_s=0.02)
+    original_resolve = registry.resolve_llm
+    registry.resolve_llm = lambda settings, secrets, profile_id=None: provider  # type: ignore[method-assign]
+
+    try:
+        with client.websocket_connect(f"/ws/events?token={auth_token}") as ws:
+            assert ws.receive_json()["type"] == "status"
+            ws.send_json(
+                {
+                    "type": "control",
+                    "payload": {"action": "start", "meeting_title": "M16 真流式评审"},
+                }
+            )
+            started = ws.receive_json()
+            assert started["type"] == "status"
+            assert started["payload"]["state"] == "listening"
+            meeting_id = started["payload"]["meeting_id"]
+            assert meeting_id is not None
+
+            meeting_repo = client.app.state.meeting_repo  # type: ignore[union-attr]
+            meeting_repo.create_utterance(
+                utterance_id="utt_stream",
+                meeting_id=meeting_id,
+                speaker_id="spk_other",
+                channel="loopback",
+                text="这次积分过期改成滚动12个月，和V2的自然年清零不一样。",
+                start_ms=0,
+                end_ms=1500,
+            )
+
+            exp_resp = client.post(
+                f"/api/v1/meetings/{meeting_id}/explain-now",
+                headers=auth_headers,
+                json={},
+            )
+            assert exp_resp.status_code == 202
+            seg_id = exp_resp.json()["segment_id"]
+
+            events = _collect_ws_until_type(
+                ws,
+                "explain.done",
+                predicate=lambda m: m["payload"].get("segment_id") == seg_id,
+            )
+            assert provider.finished is True
+
+            ws.send_json({"type": "control", "payload": {"action": "stop"}})
+            _collect_ws_until_type(
+                ws,
+                "status",
+                predicate=lambda m: m["payload"].get("state") == "idle",
+            )
+    finally:
+        registry.resolve_llm = original_resolve
+
+    deltas = [
+        e
+        for e in events
+        if e["type"] == "explain.delta" and e["payload"].get("segment_id") == seg_id
+    ]
+    dones = [
+        e
+        for e in events
+        if e["type"] == "explain.done" and e["payload"].get("segment_id") == seg_id
+    ]
+    assert len(dones) == 1
+    assert len(deltas) >= 8
+    assert deltas[0]["seq"] < dones[0]["seq"]
+    assert deltas[0]["ts_ms"] <= dones[0]["ts_ms"]
+    assert all(d["payload"]["is_mock"] is False for d in deltas)
+
+    order: list[str] = []
+    for d in deltas:
+        section = d["payload"]["section"]
+        if section not in order:
+            order.append(section)
+    assert order == ["talk", "logic", "relation", "questions"]
+
+    # Provisional deltas carry the raw (fabricated) model text ...
+    streamed_relation = "".join(
+        d["payload"]["delta"] for d in deltas if d["payload"]["section"] == "relation"
+    )
+    assert "V2 PRD §3.2" in streamed_relation
+
+    # ... while `explain.done` is authoritative (empty KB -> mandatory no-hit message, citations == [])
+    done_payload = dones[0]["payload"]
+    assert done_payload["is_mock"] is False
+    assert done_payload["citations"] == []
+    assert NO_KB_CONTENT_EMPTY_MSG in done_payload["sections"]["relation"]
+    assert "V2 PRD §3.2" not in done_payload["sections"]["relation"]
+    assert done_payload["sections"]["talk"] == "积分有效期从自然年清零改为滚动十二个月。"
+
+    # Persisted explanation equals the authoritative `done` sections
+    segs = client.get(
+        f"/api/v1/meetings/{meeting_id}/segments",
+        headers=auth_headers,
+    ).json()["items"]
+    assert len(segs) == 1
+    assert segs[0]["explanation"]["sections"] == done_payload["sections"]
