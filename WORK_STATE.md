@@ -6,10 +6,10 @@
 - **MODE**: `FULL`
 - **STATE_VERSION**: `54.0`
 - **UPDATED_AT**: `2026-12-12`
-- **CURRENT_PHASE**: `WAVE_16_DONE_PENDING_PR（Wave 16 开发与收口验收完成；改动留在 worktree wt-wave-16 / 分支 feat/wave-16-streaming-export-eval，未提交）`
+- **CURRENT_PHASE**: `WAVE_16_PR_OPEN（PR #99 已提交至 develop，CI 运行中；等待独立 Reviewer 与人工 CTO 批准合入）`
 - **CURRENT_STATUS**: `V1_9_0_PRODUCTION_BASELINE（main = develop = v1.9.0；Meeting-Copilot-Setup-1.9.0-x64.exe 261.62 MB 已构建、11/11 冻结后端真冒烟并通过 SHA256 校验发布至 GitHub Release）`
 - **VERIFIED_BASELINE**: `main = develop = v1.9.0（PR #96 Xiaoqi Redesign）；Meeting-Copilot-Setup-1.9.0-x64.exe（261.62 MB，SHA256 6BFC398B...CF10167）`
-- **NEXT_PHASE**: `Wave 16 提 PR → 独立 Reviewer 审查 → 人工 CTO 批准合入 develop → 发布前真机与真实 Key 验收`
+- **NEXT_PHASE**: `PR #99 CI 全绿 → 独立 Reviewer 审查 → 人工 CTO 批准合入 develop → 发布前真机与真实 Key 验收`
 - **CURRENT_AUTHORIZATION**: `2026-12-12 用户批准 Wave 16 规划、CCR-009、CCR-010（转写/纪要多格式导出纳入 V1，见 20 号增量裁决），并授权在独立 worktree 开工`
 
 ---
@@ -35,7 +35,7 @@
 - **A1 / A2 / A5 工程维护（2026-12-11）**：A1 `e2e` wave14 补 `trust_env=False`（本机代理环境下 e2e 全绿）；A2 删除遗留组件 `MeetingActionDial.tsx`、`OnboardingModal.tsx` 及仅覆盖它们的单测（前端 44 files / 203 passed）；A5 用量参考单价表按官方定价页更新（[CCR-008](planning/ccr/CCR-008-usage-pricing-table-refresh.md)：火山 1.0 ¥4.50/h、百炼 paraformer ¥0.864/h、fun-asr / qwen3-asr ¥1.188/h、腾讯 ¥3.20/h、embedding v3/v4 ¥0.0005/千 tok，`PRICING_UPDATED_AT=2026-12-11`，历史记录不回算）。门禁实测：架构 5/5、后端 276 passed、前端 typecheck + 44 files / 203 passed + build、e2e 27 passed。零 Schema、零开关、零契约字段变更。
 - **落库状态（2026-12-11）**：CCR-007 文档对齐、19 号裁决、CCR-008 单价表、版本号对齐与 A1/A2/A5 共 3 个提交（`ed2bedd` / `fac66d4` / `f93beb1`，另加本条台账提交）已按人工 CTO 明确指示**直接 fast-forward 推送至 `develop`**，跳过 PR 与独立 Reviewer（流程例外；`AGENTS.md` §2 与 `WORK_EXECUTION_PROTOCOL.md` §3 的门禁规则本身不变）。push 到 `develop` 会触发 CI 全量门禁。
 - **Wave 16（2026-12-12 获批开工，worktree `wt-wave-16` / 分支 `feat/wave-16-streaming-export-eval`）**：范围为真流式解释（`M16-BE-001`）、转写与纪要多格式导出（`M16-BE-002` / `M16-FE-001`）、检索评测基线（`M16-QA-001`）、静音门控 Spike（`M16-BE-003`）与收口（`M16-QA-002`）；`CCR-009` / `CCR-010` 已获批并记入 [20 号增量裁决](docs/01-prd/20-Wave16-转写与纪要多格式导出增量裁决-v1.0.md)，`CCR-011 ~ CCR-014` 仍为草案；零 Schema 迁移、零新增依赖。
-- **Wave 16 收口（2026-12-12）**：门禁实测——架构 5/5、tools 38、后端 291 passed、e2e 30 passed（0 skip）、前端 typecheck + 48 files / 219 passed + build；证据归档于 [ACCEPTANCE_REPORT.md](planning/progress/2026-12-12/wave-16-acceptance/ACCEPTANCE_REPORT.md)。真实云端 LLM / Embedding / ASR、桌面真机 PDF、PyInstaller 冻结为 `NOT_EXECUTED`；`CCR-011` 按 Spike 结论保持草案（需先做时间映射 Issue）。
+- **Wave 16 收口（2026-12-12）**：门禁实测——架构 5/5、tools 38、后端 291 passed、e2e 30 passed（0 skip）、前端 typecheck + 48 files / 219 passed + build；证据归档于 [ACCEPTANCE_REPORT.md](planning/progress/2026-12-12/wave-16-acceptance/ACCEPTANCE_REPORT.md)。真实云端 LLM / Embedding / ASR、桌面真机 PDF、PyInstaller 冻结为 `NOT_EXECUTED`；`CCR-011` 按 Spike 结论保持草案（需先做时间映射 Issue）。已按分层提交推送并开 [PR #99](https://github.com/nieshengkang/meeting-copilot/pull/99)（裁决与契约 → 解释 → 导出 → 评测 → Spike → 收口 → 台账）。
 - 总目录计数：**`DONE 63 / READY 0 / BACKLOG 0 / REVIEW 0 / IN_PROGRESS 0 / BLOCKED 0`**。
 
 ## 2. 已验证里程碑与证据索引
