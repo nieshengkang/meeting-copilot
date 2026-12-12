@@ -1945,6 +1945,27 @@ def test_incremental_splitter_without_markers_keeps_raw_for_legacy_parse() -> No
     assert s3.mode == "marked"
 
 
+def test_incremental_splitter_holds_back_mixed_case_markers_split_across_tokens() -> None:
+    """Regression (independent review H1): markers are case-insensitive, so the holdback must be too."""
+    marked = "<<<Talk>>>甲<<<Logic>>>乙<<<Relation>>>丙<<<Questions>>>丁"
+    expected = {"talk": "甲", "logic": "乙", "relation": "丙", "questions": "丁"}
+    for step in (1, 3, 5):
+        splitter = IncrementalSectionSplitter()
+        emitted: list[tuple[str, str]] = []
+        for idx in range(0, len(marked), step):
+            emitted.extend(splitter.feed(marked[idx : idx + step]))
+        emitted.extend(splitter.finish())
+
+        assert splitter.mode == "marked", f"step={step}"
+        assert {
+            key: value.strip() for key, value in splitter.sections.items()
+        } == expected, f"step={step}"
+        assert "".join(delta for _, delta in emitted) == "甲乙丙丁", f"step={step}"
+        assert all(
+            "<<<" not in delta and ">>>" not in delta for _, delta in emitted
+        ), f"step={step}"
+
+
 def test_stream_explanation_marked_output_streams_deltas_and_done_is_authoritative() -> None:
     marked = (
         "好的，以下是解释：\n"
@@ -1985,14 +2006,17 @@ def test_stream_explanation_marked_output_streams_deltas_and_done_is_authoritati
                 order.append(section)
             joined[section] = joined.get(section, "") + delta
         assert order == ["talk", "logic", "relation", "questions"]
-        for section in ("talk", "logic", "relation", "questions"):
+        for section in ("talk", "logic", "questions"):
             assert sum(1 for s, _, _ in deltas if s == section) >= 2
+        # Zero citations: the model's raw relation text is never streamed; the authoritative
+        # no-hit message is emitted once, in place (anti-hallucination iron rule, SSOT §4.3).
+        assert [d for s, d, _ in deltas if s == "relation"] == [NO_KB_CONTENT_NO_HIT_MSG]
 
         # Provisional deltas carry the raw model text (preamble ignored, markers stripped)
         assert "好的，以下是解释" not in "".join(joined.values())
-        assert "V2 规定自然年清零" in joined["relation"]
+        assert "V2 规定自然年清零" not in "".join(joined.values())
 
-        # Authoritative final sections (anti-hallucination overrides the streamed relation)
+        # Authoritative final sections (anti-hallucination relation)
         assert res.sections.talk == "积分有效期改为滚动十二个月。"
         assert res.sections.logic == "- 每笔积分单独记录获得与过期时间"
         assert res.sections.relation == NO_KB_CONTENT_NO_HIT_MSG

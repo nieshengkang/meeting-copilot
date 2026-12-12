@@ -55,6 +55,9 @@ _MARKER_VARIANTS: tuple[str, ...] = tuple(
     for right in ("", " ")
 )
 _MAX_MARKER_LEN = max(len(variant) for variant in _MARKER_VARIANTS)
+# Case-insensitive holdback: `_MARKER_RE` accepts any casing, so a partial marker must be
+# matched case-insensitively as well (otherwise `<<<Log` + `ic>>>` leaks the marker as text).
+_MARKER_VARIANTS_UPPER: tuple[str, ...] = tuple(variant.upper() for variant in _MARKER_VARIANTS)
 # Text emitted before the first marker is treated as preamble and ignored in marked mode.
 # Beyond this limit we stop waiting for a marker and degrade to legacy parsing.
 _PREAMBLE_LIMIT_CHARS = 512
@@ -299,7 +302,8 @@ def _partial_marker_suffix_len(text: str) -> int:
         return 0
     for size in range(len(tail), 0, -1):
         suffix = tail[-size:]
-        if any(variant.startswith(suffix) for variant in _MARKER_VARIANTS):
+        suffix_upper = suffix.upper()
+        if any(variant.startswith(suffix_upper) for variant in _MARKER_VARIANTS_UPPER):
             return size
     return 0
 
@@ -552,8 +556,23 @@ async def stream_generate_explanation(
     splitter = IncrementalSectionSplitter()
     streamed_keys: set[str] = set()
 
+    mandatory_no_hit = (
+        NO_KB_CONTENT_EMPTY_MSG if kb_result.kb_empty else NO_KB_CONTENT_NO_HIT_MSG
+    )
+
     async def _push_streamed(section_key: ExplainSectionKey, delta: str) -> None:
         if section_key not in active_keys or not delta.strip():
+            return
+        if section_key == "relation" and not citations:
+            # Anti-hallucination iron rule (SSOT §4.3): with zero citations the authoritative
+            # `relation` is always the mandatory no-hit message, so the model's raw relation
+            # text (which may be fabricated) is never streamed. Emit the authoritative text
+            # once, in place, and drop any further relation deltas.
+            if "relation" in streamed_keys:
+                return
+            streamed_keys.add("relation")
+            if on_delta is not None:
+                await on_delta("relation", mandatory_no_hit, llm_provider.is_mock)
             return
         streamed_keys.add(section_key)
         if on_delta is not None:

@@ -646,17 +646,19 @@ def test_true_streaming_explain_delta_precedes_done_and_done_overrides_delta(
             order.append(section)
     assert order == ["talk", "logic", "relation", "questions"]
 
-    # Provisional deltas carry the raw (fabricated) model text ...
+    # Zero citations: the model's raw (fabricated) relation text is never streamed; the
+    # authoritative no-hit message is emitted once, in place (anti-hallucination iron rule).
     streamed_relation = "".join(
         d["payload"]["delta"] for d in deltas if d["payload"]["section"] == "relation"
     )
-    assert "V2 PRD §3.2" in streamed_relation
+    assert streamed_relation == NO_KB_CONTENT_EMPTY_MSG
+    assert "V2 PRD §3.2" not in "".join(d["payload"]["delta"] for d in deltas)
 
-    # ... while `explain.done` is authoritative (empty KB -> mandatory no-hit message, citations == [])
+    # `explain.done` is authoritative (empty KB -> mandatory no-hit message, citations == [])
     done_payload = dones[0]["payload"]
     assert done_payload["is_mock"] is False
     assert done_payload["citations"] == []
-    assert NO_KB_CONTENT_EMPTY_MSG in done_payload["sections"]["relation"]
+    assert done_payload["sections"]["relation"] == NO_KB_CONTENT_EMPTY_MSG
     assert "V2 PRD §3.2" not in done_payload["sections"]["relation"]
     assert done_payload["sections"]["talk"] == "积分有效期从自然年清零改为滚动十二个月。"
 
