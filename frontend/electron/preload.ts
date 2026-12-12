@@ -4,6 +4,8 @@ import type {
   BackendConnectionInfo,
   CopilotBridgeApi,
   DesktopNotificationPayload,
+  ExportSummaryPdfRequest,
+  ExportSummaryPdfResult,
   FloatingWindowOptionsPatch,
   FloatingWindowState,
   GlobalActionName,
@@ -55,6 +57,7 @@ const IPC_CHANNELS: typeof IpcChannelsType = {
   RESET_GLOBAL_SHORTCUTS: 'copilot:reset-global-shortcuts',
   GLOBAL_ACTION: 'copilot:global-action',
   OPEN_CITATION_EVENT: 'copilot:open-citation-event',
+  EXPORT_SUMMARY_PDF: 'copilot:export-summary-pdf',
 };
 
 const copilotBridge: CopilotBridgeApi = {
@@ -163,6 +166,9 @@ const copilotBridge: CopilotBridgeApi = {
       ipcRenderer.removeListener(IPC_CHANNELS.OPEN_CITATION_EVENT, handler);
     };
   },
+
+  exportSummaryPdf: (req: ExportSummaryPdfRequest) =>
+    ipcRenderer.invoke(IPC_CHANNELS.EXPORT_SUMMARY_PDF, req) as Promise<ExportSummaryPdfResult>,
 };
 
 contextBridge.exposeInMainWorld('copilotBridge', copilotBridge);

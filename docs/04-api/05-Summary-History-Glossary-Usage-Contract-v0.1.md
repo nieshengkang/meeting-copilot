@@ -76,6 +76,7 @@
 - `GET /api/v1/meetings/{meeting_id}/summary` — 返回已生成纪要（未生成返回 `404 SUMMARY_NOT_FOUND`）
 - `PUT /api/v1/meetings/{meeting_id}/summary` — Request: `{ "content_md": "..." }` → Response `200`（人工编辑保存）
 - `GET /api/v1/meetings/{meeting_id}/summary/export` — Response `200`（`Content-Type: text/markdown; charset=utf-8`，`Content-Disposition: attachment; filename="..."`）
+  - 新增可选 Query `format=md|docx|html`（默认 `md`，完全向后兼容）：`docx` 返回 `application/vnd.openxmlformats-officedocument.wordprocessingml.document`，`html` 返回零依赖自包含 `text/html; charset=utf-8`（正文全部 HTML 转义）；PDF 由客户端本地打印生成，不经后端（2026-12-12，[20 号增量裁决](../01-prd/20-Wave16-转写与纪要多格式导出增量裁决-v1.0.md) / [CCR-010](../../planning/ccr/CCR-010-transcript-and-summary-export.md)）
 
 ### 3.2 历史会议与全文搜索
 - `GET /api/v1/meetings` — Query: `limit=50&offset=0` → Response `200`:
@@ -119,6 +120,9 @@
   }
   ```
 - `DELETE /api/v1/meetings/{meeting_id}` — 级联删除整场会议（进行中会议返回 `409 MEETING_ALREADY_ACTIVE`） → Response `200` `{ "deleted": true, "meeting_id": "mtg_xxx" }`
+
+- `GET /api/v1/meetings/{meeting_id}/transcript/export` — Query: `format=srt|vtt|txt|md`（必填）、`channel=all|loopback|mic`（默认 `all`）；Response `200`（`text/plain; charset=utf-8`，`vtt` 为 `text/vtt; charset=utf-8`，`Content-Disposition: attachment`）；按 `utterances.start_ms / end_ms` 生成时间轴，一条 utterance 一个字幕 cue（2026-12-12，[20 号增量裁决](../01-prd/20-Wave16-转写与纪要多格式导出增量裁决-v1.0.md) / [CCR-010](../../planning/ccr/CCR-010-transcript-and-summary-export.md)）
+  - 错误码：会议不存在 → `404 MEETING_NOT_FOUND`；无转写 → `404 TRANSCRIPT_NOT_FOUND`；非法 `format` / `channel` → `400 VALIDATION_ERROR`
 
 ### 3.3 术语表与生效热词
 - `GET /api/v1/kbs/{kb_id}/terms` → `{ "kb_id": "...", "items": [TermItem] }`
@@ -224,6 +228,7 @@
 | `SUMMARY_NOT_FOUND` | 404 | 该会议尚未生成纪要 |
 | `TERM_NOT_FOUND` | 404 | 术语不存在 |
 | `TERM_CONFLICT` | 409 | 同知识库内已存在同名术语 |
+| `TRANSCRIPT_NOT_FOUND` | 404 | 该会议没有可导出的转写 |
 
 ---
 
@@ -233,3 +238,4 @@
 |---|---|---|
 | 2026-12-11 | 状态 `Draft` → `Approved`；§1.3 热词规则由「仅术语表」更新为 Wave 12 三级聚合并指向 Contract 03 §2.7；新增 §1.6 会议沉淀回知识库（复用 Contract 02 上传接口） | [CCR-007](../../planning/ccr/CCR-007-docs-alignment-with-current-implementation.md)（人工 CTO 2026-12-11 批准） |
 | 2026-12-11 | §1.4 与 §3.4 的单价表更新日期 `2026-12-06` → `2026-12-11`，并指向 [CCR-008](../../planning/ccr/CCR-008-usage-pricing-table-refresh.md) 的现行条目与官方来源 | [CCR-008](../../planning/ccr/CCR-008-usage-pricing-table-refresh.md)（人工 CTO 2026-12-11 批准） |
+| 2026-12-12 | §3.1 纪要导出新增 `format` 参数（`md` / `docx` / `html`）；§3.2 新增转写导出接口；§3.5 新增 `TRANSCRIPT_NOT_FOUND` | [20 号增量裁决](../01-prd/20-Wave16-转写与纪要多格式导出增量裁决-v1.0.md) / [CCR-010](../../planning/ccr/CCR-010-transcript-and-summary-export.md)（人工 CTO 2026-12-12 批准） |

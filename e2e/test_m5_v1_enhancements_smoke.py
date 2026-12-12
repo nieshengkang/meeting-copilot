@@ -617,6 +617,74 @@ def _extract_error_code(body: Any) -> str | None:
     return None
 
 
+def _parse_srt_timestamp_ms(value: str) -> int:
+    hours, minutes, rest = value.split(":")
+    seconds, millis = rest.split(",")
+    return ((int(hours) * 3600 + int(minutes) * 60 + int(seconds)) * 1000) + int(millis)
+
+
+def _parse_srt_cues(text: str) -> list[tuple[int, int, int, str]]:
+    """Parse SRT text into `(index, start_ms, end_ms, cue_text)` tuples."""
+    cues: list[tuple[int, int, int, str]] = []
+    for block in text.strip().split("\n\n"):
+        lines = block.splitlines()
+        start_ts, end_ts = lines[1].split(" --> ")
+        cues.append(
+            (
+                int(lines[0]),
+                _parse_srt_timestamp_ms(start_ts),
+                _parse_srt_timestamp_ms(end_ts),
+                "\n".join(lines[2:]),
+            )
+        )
+    return cues
+
+
+def _utf8_filename_from_disposition(disposition: str) -> str:
+    encoded = disposition.split("filename*=UTF-8''", 1)[1]
+    return urllib.parse.unquote(encoded)
+
+
+def _replay_custom_script_meeting(
+    backend: _BackendSubprocess,
+    *,
+    title: str,
+    utterances: list[dict[str, Any]],
+    filename: str = "m5_export_custom_script.json",
+) -> str:
+    """Replay an arbitrary JSON script meeting and wait until it has ended."""
+    script_payload = {"title": title, "utterances": utterances}
+    script_bytes = json.dumps(script_payload, ensure_ascii=False).encode("utf-8")
+
+    ws = _open_authenticated_ws(backend)
+    try:
+        with _WSEventCollector(ws) as collector:
+            status, replay_resp, raw = _http_multipart_upload(
+                f"{backend.base_url}/api/v1/meetings/replay",
+                token=backend.token,
+                filename=filename,
+                file_bytes=script_bytes,
+                content_type="application/json; charset=utf-8",
+                fields={"meeting_title": title, "speed": "20.0"},
+            )
+            assert status == 202, f"POST /api/v1/meetings/replay failed: {status} {raw}"
+            assert isinstance(replay_resp, dict), raw
+            meeting_id = str(replay_resp["meeting_id"])
+
+            _wait_for_replay_and_explain_done(
+                backend,
+                collector,
+                meeting_id,
+                min_finals=len(utterances),
+                min_explain_done=0,
+                timeout=25.0,
+            )
+    finally:
+        _ensure_session_idle(backend)
+
+    return meeting_id
+
+
 def _sample_points_v2_prd_markdown() -> str:
     return (
         "# 积分体系 PRD V2\n\n"
@@ -959,6 +1027,220 @@ def test_m5_summary_generate_edit_and_markdown_export(
         assert heading in export_text, (
             f"Exported Markdown missing section heading {heading!r}:\n{export_text}"
         )
+
+
+def test_m5_transcript_and_summary_multi_format_export(
+    m5_backend: _BackendSubprocess,
+) -> None:
+    """Verify transcript (srt/vtt/txt/md) and summary (md/docx/html) exports.
+
+    Covers: per-format 200 + Content-Type + Content-Disposition, SRT timeline parity with
+    `GET /utterances`, `channel` filtering, summary HTML escaping / self-containment, and
+    error codes (401 / 400 / 404 MEETING_NOT_FOUND / 404 TRANSCRIPT_NOT_FOUND).
+    """
+    if not m5_backend.seeded_meeting_id:
+        _replay_points_review_meeting(m5_backend)
+    assert m5_backend.seeded_meeting_id is not None
+    meeting_id = m5_backend.seeded_meeting_id
+
+    if not m5_backend.seeded_summary_generated:
+        status, _summary, raw = _http_json(
+            f"{m5_backend.base_url}/api/v1/meetings/{meeting_id}/summary",
+            method="POST",
+            token=m5_backend.token,
+            payload={},
+        )
+        assert status == 200, f"Fallback summary generation failed: {status} {raw}"
+        m5_backend.seeded_summary_generated = True
+
+    # 0. Reference transcript rows
+    status, utts_body, raw = _http_json(
+        f"{m5_backend.base_url}/api/v1/meetings/{meeting_id}/utterances",
+        token=m5_backend.token,
+    )
+    assert status == 200, f"GET /api/v1/meetings/{meeting_id}/utterances failed: {status} {raw}"
+    items = sorted(_extract_items(utts_body), key=lambda item: int(item.get("start_ms", 0)))
+    assert len(items) >= 2, items
+    loopback_items = [item for item in items if item.get("channel") == "loopback"]
+    mic_items = [item for item in items if item.get("channel") == "mic"]
+
+    # 1. Transcript exports: all four formats are downloadable attachments
+    for fmt, expected_media in (
+        ("srt", "text/plain"),
+        ("vtt", "text/vtt"),
+        ("txt", "text/plain"),
+        ("md", "text/plain"),
+    ):
+        export_status, export_headers, _parsed, export_text = _http_request(
+            f"{m5_backend.base_url}/api/v1/meetings/{meeting_id}/transcript/export?format={fmt}",
+            method="GET",
+            token=m5_backend.token,
+            headers={"Accept": "*/*"},
+        )
+        assert export_status == 200, (
+            f"GET transcript/export?format={fmt} failed: {export_status} {export_text}"
+        )
+        content_type = export_headers.get("content-type", "").lower()
+        assert expected_media in content_type, f"Unexpected Content-Type for {fmt}: {content_type!r}"
+        assert "charset=utf-8" in content_type, content_type
+        disposition = export_headers.get("content-disposition", "")
+        assert "attachment" in disposition.lower(), disposition
+        assert f'filename="{meeting_id}-transcript.{fmt}"' in disposition, disposition
+        assert _utf8_filename_from_disposition(disposition) == f"会员积分V3评审-会议转写.{fmt}"
+
+    # 2. SRT timeline parity with persisted utterances (one cue per utterance, end > start)
+    srt_status, _srt_headers, _srt_parsed, srt_text = _http_request(
+        f"{m5_backend.base_url}/api/v1/meetings/{meeting_id}/transcript/export?format=srt",
+        method="GET",
+        token=m5_backend.token,
+        headers={"Accept": "*/*"},
+    )
+    assert srt_status == 200, srt_text
+    cues = _parse_srt_cues(srt_text)
+    assert len(cues) == len(items), (cues, items)
+    for expected_index, (cue, item) in enumerate(zip(cues, items), start=1):
+        cue_index, cue_start, cue_end, cue_text = cue
+        assert cue_index == expected_index, cue
+        assert cue_start == int(item["start_ms"]), (cue, item)
+        assert cue_end == max(int(item["end_ms"]), int(item["start_ms"]) + 1), (cue, item)
+        assert cue_end > cue_start, cue
+        assert str(item["text"]) in cue_text, (cue, item)
+
+    # 3. channel filter
+    for channel, expected_items in (("loopback", loopback_items), ("mic", mic_items)):
+        if not expected_items:
+            continue
+        ch_status, _ch_headers, _ch_parsed, ch_text = _http_request(
+            f"{m5_backend.base_url}/api/v1/meetings/{meeting_id}/transcript/export"
+            f"?format=srt&channel={channel}",
+            method="GET",
+            token=m5_backend.token,
+            headers={"Accept": "*/*"},
+        )
+        assert ch_status == 200, ch_text
+        ch_cues = _parse_srt_cues(ch_text)
+        assert len(ch_cues) == len(expected_items), (channel, ch_cues, expected_items)
+        for cue, item in zip(ch_cues, expected_items):
+            assert str(item["text"]) in cue[3], (channel, cue, item)
+
+    # 4. Summary exports: md (default) / docx / html
+    md_status, md_headers, _md_parsed, md_text = _http_request(
+        f"{m5_backend.base_url}/api/v1/meetings/{meeting_id}/summary/export",
+        method="GET",
+        token=m5_backend.token,
+        headers={"Accept": "*/*"},
+    )
+    assert md_status == 200, md_text
+    assert "text/markdown" in md_headers.get("content-type", "").lower(), md_headers
+    assert f'filename="{meeting_id}-summary.md"' in md_headers.get("content-disposition", "")
+    for heading in _SUMMARY_SEVEN_HEADINGS:
+        assert heading in md_text, f"Exported Markdown missing heading {heading!r}"
+
+    docx_status, docx_headers, _docx_parsed, docx_raw = _http_request(
+        f"{m5_backend.base_url}/api/v1/meetings/{meeting_id}/summary/export?format=docx",
+        method="GET",
+        token=m5_backend.token,
+        headers={"Accept": "*/*"},
+    )
+    assert docx_status == 200, docx_raw
+    assert "officedocument.wordprocessingml.document" in docx_headers.get("content-type", "").lower()
+    assert docx_raw.startswith("PK"), "DOCX export is not a ZIP/OOXML payload"
+    assert f'filename="{meeting_id}-summary.docx"' in docx_headers.get("content-disposition", "")
+    assert _utf8_filename_from_disposition(
+        docx_headers.get("content-disposition", "")
+    ) == "会员积分V3评审-会议纪要.docx"
+
+    html_status, html_headers, _html_parsed, html_text = _http_request(
+        f"{m5_backend.base_url}/api/v1/meetings/{meeting_id}/summary/export?format=html",
+        method="GET",
+        token=m5_backend.token,
+        headers={"Accept": "*/*"},
+    )
+    assert html_status == 200, html_text
+    assert "text/html" in html_headers.get("content-type", "").lower(), html_headers
+    assert html_text.startswith("<!DOCTYPE html>"), html_text[:120]
+    assert "<h2>1. 会议信息</h2>" in html_text
+    for forbidden in ("http://", "https://", "<link", "<script", "@import", "url("):
+        assert forbidden not in html_text, f"HTML export must be self-contained ({forbidden!r})"
+
+    # 5. Error codes: 400 (format / channel), 404 MEETING_NOT_FOUND, 401 without token
+    bad_format_status, _bf_headers, bad_format_body, bad_format_raw = _http_request(
+        f"{m5_backend.base_url}/api/v1/meetings/{meeting_id}/transcript/export?format=xml",
+        method="GET",
+        token=m5_backend.token,
+    )
+    assert bad_format_status == 400, f"Expected 400 for invalid format, got: {bad_format_status} {bad_format_raw}"
+    assert _extract_error_code(bad_format_body) == "VALIDATION_ERROR", bad_format_body
+
+    bad_channel_status, _bc_headers, bad_channel_body, bad_channel_raw = _http_request(
+        f"{m5_backend.base_url}/api/v1/meetings/{meeting_id}/transcript/export"
+        "?format=srt&channel=both",
+        method="GET",
+        token=m5_backend.token,
+    )
+    assert bad_channel_status == 400, (
+        f"Expected 400 for invalid channel, got: {bad_channel_status} {bad_channel_raw}"
+    )
+    assert _extract_error_code(bad_channel_body) == "VALIDATION_ERROR", bad_channel_body
+
+    bad_summary_status, _bs_headers, bad_summary_body, bad_summary_raw = _http_request(
+        f"{m5_backend.base_url}/api/v1/meetings/{meeting_id}/summary/export?format=pdf",
+        method="GET",
+        token=m5_backend.token,
+    )
+    assert bad_summary_status == 400, (
+        f"Expected 400 for invalid summary format, got: {bad_summary_status} {bad_summary_raw}"
+    )
+    assert _extract_error_code(bad_summary_body) == "VALIDATION_ERROR", bad_summary_body
+
+    missing_status, _m_headers, missing_body, missing_raw = _http_request(
+        f"{m5_backend.base_url}/api/v1/meetings/mtg_does_not_exist/transcript/export?format=srt",
+        method="GET",
+        token=m5_backend.token,
+    )
+    assert missing_status == 404, f"Expected 404 for unknown meeting, got: {missing_status} {missing_raw}"
+    assert _extract_error_code(missing_body) == "MEETING_NOT_FOUND", missing_body
+
+    unauth_status, _u_headers, unauth_body, unauth_raw = _http_request(
+        f"{m5_backend.base_url}/api/v1/meetings/{meeting_id}/transcript/export?format=srt",
+        method="GET",
+        token=None,
+    )
+    assert unauth_status == 401, f"Expected 401 without token, got: {unauth_status} {unauth_raw}"
+    assert _extract_error_code(unauth_body) == "UNAUTHORIZED", unauth_body
+
+    # 6. 404 TRANSCRIPT_NOT_FOUND: loopback-only meeting exported with channel=mic
+    loopback_only_id = _replay_custom_script_meeting(
+        m5_backend,
+        title="导出渠道过滤会议",
+        utterances=[
+            {
+                "channel": "loopback",
+                "text": "这一场只有远端发言，用于验证渠道过滤后的空转写。",
+                "start_ms": 0,
+                "end_ms": 1800,
+            }
+        ],
+        filename="m5_export_loopback_only.json",
+    )
+    ok_status, _ok_headers, _ok_parsed, ok_text = _http_request(
+        f"{m5_backend.base_url}/api/v1/meetings/{loopback_only_id}/transcript/export"
+        "?format=srt&channel=loopback",
+        method="GET",
+        token=m5_backend.token,
+        headers={"Accept": "*/*"},
+    )
+    assert ok_status == 200, ok_text
+    assert len(_parse_srt_cues(ok_text)) == 1
+
+    empty_status, _e_headers, empty_body, empty_raw = _http_request(
+        f"{m5_backend.base_url}/api/v1/meetings/{loopback_only_id}/transcript/export"
+        "?format=srt&channel=mic",
+        method="GET",
+        token=m5_backend.token,
+    )
+    assert empty_status == 404, f"Expected 404 TRANSCRIPT_NOT_FOUND, got: {empty_status} {empty_raw}"
+    assert _extract_error_code(empty_body) == "TRANSCRIPT_NOT_FOUND", empty_body
 
 
 def test_m5_history_list_fulltext_search_usage_and_cascade_delete(

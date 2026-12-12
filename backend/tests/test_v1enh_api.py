@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+import urllib.parse
 from collections.abc import Callable
 from typing import Any
 
@@ -74,6 +75,7 @@ def test_v1enh_routes_require_auth_token(client: TestClient) -> None:
         ("GET", "/api/v1/meetings/mtg_1/summary"),
         ("PUT", "/api/v1/meetings/mtg_1/summary"),
         ("GET", "/api/v1/meetings/mtg_1/summary/export"),
+        ("GET", "/api/v1/meetings/mtg_1/transcript/export?format=srt"),
         ("GET", "/api/v1/kbs/default/terms"),
         ("POST", "/api/v1/kbs/default/terms"),
         ("POST", "/api/v1/kbs/default/terms/extract"),
@@ -461,3 +463,271 @@ def test_local_usage_summary_tracks_asr_llm_and_embedding(
         )
         assert bad.status_code == 404
         assert bad.json()["error"]["code"] == "MEETING_NOT_FOUND"
+
+
+def _parse_srt_timestamp(value: str) -> int:
+    hours, minutes, rest = value.split(":")
+    seconds, millis = rest.split(",")
+    return ((int(hours) * 3600 + int(minutes) * 60 + int(seconds)) * 1000) + int(millis)
+
+
+def _parse_srt_cues(text: str) -> list[tuple[int, int, int, str]]:
+    cues: list[tuple[int, int, int, str]] = []
+    for block in text.strip().split("\n\n"):
+        lines = block.splitlines()
+        start_ts, end_ts = lines[1].split(" --> ")
+        cues.append(
+            (
+                int(lines[0]),
+                _parse_srt_timestamp(start_ts),
+                _parse_srt_timestamp(end_ts),
+                "\n".join(lines[2:]),
+            )
+        )
+    return cues
+
+
+def _utf8_filename_from_disposition(disposition: str) -> str:
+    encoded = disposition.split("filename*=UTF-8''", 1)[1]
+    return urllib.parse.unquote(encoded)
+
+
+def test_transcript_and_summary_multi_format_export_and_errors(
+    app_factory: Callable[..., FastAPI],
+    auth_headers: dict[str, str],
+) -> None:
+    app = app_factory()
+    with TestClient(app) as client:
+        meeting_id = _replay_script_meeting(
+            client,
+            auth_headers,
+            title="导出测试会议",
+            utterances=[
+                {
+                    "channel": "loopback",
+                    "text": "积分过期改成滚动12个月，需要兼容老用户。",
+                    "start_ms": 0,
+                    "end_ms": 2200,
+                },
+                {
+                    "channel": "mic",
+                    "text": "收到，那退款回滚时怎么处理已消耗积分？",
+                    "start_ms": 2600,
+                    "end_ms": 4800,
+                },
+                {
+                    "channel": "loopback",
+                    "text": "存量积分统一在切换日按原规则清零一次。",
+                    "start_ms": 5000,
+                    "end_ms": 7200,
+                },
+            ],
+        )
+
+        utts_resp = client.get(f"/api/v1/meetings/{meeting_id}/utterances", headers=auth_headers)
+        assert utts_resp.status_code == 200, utts_resp.text
+        items = sorted(utts_resp.json()["items"], key=lambda item: item["start_ms"])
+        assert len(items) == 3
+        loopback_items = [item for item in items if item["channel"] == "loopback"]
+        mic_items = [item for item in items if item["channel"] == "mic"]
+        assert len(loopback_items) == 2 and len(mic_items) == 1
+
+        # --- Transcript exports (srt / vtt / txt / md) ---
+        for fmt, expected_media in (
+            ("srt", "text/plain"),
+            ("vtt", "text/vtt"),
+            ("txt", "text/plain"),
+            ("md", "text/plain"),
+        ):
+            resp = client.get(
+                f"/api/v1/meetings/{meeting_id}/transcript/export",
+                params={"format": fmt},
+                headers=auth_headers,
+            )
+            assert resp.status_code == 200, resp.text
+            assert resp.headers["content-type"].startswith(expected_media)
+            assert "charset=utf-8" in resp.headers["content-type"].lower()
+            disposition = resp.headers["content-disposition"]
+            assert disposition.startswith("attachment;")
+            assert f'filename="{meeting_id}-transcript.{fmt}"' in disposition
+            assert _utf8_filename_from_disposition(disposition) == f"导出测试会议-会议转写.{fmt}"
+
+        srt_resp = client.get(
+            f"/api/v1/meetings/{meeting_id}/transcript/export",
+            params={"format": "srt"},
+            headers=auth_headers,
+        )
+        cues = _parse_srt_cues(srt_resp.text)
+        assert len(cues) == len(items)
+        for expected_index, (cue, item) in enumerate(zip(cues, items), start=1):
+            cue_index, cue_start, cue_end, cue_text = cue
+            assert cue_index == expected_index
+            assert cue_start == item["start_ms"]
+            assert cue_end == max(item["end_ms"], item["start_ms"] + 1)
+            assert cue_end > cue_start
+            assert cue_text.startswith(f"{item['speaker_name']}：")
+            assert item["text"] in cue_text
+
+        vtt_resp = client.get(
+            f"/api/v1/meetings/{meeting_id}/transcript/export",
+            params={"format": "vtt"},
+            headers=auth_headers,
+        )
+        assert vtt_resp.text.startswith("WEBVTT\n\n1\n00:00:00.000 --> 00:00:02.200\n")
+
+        txt_resp = client.get(
+            f"/api/v1/meetings/{meeting_id}/transcript/export",
+            params={"format": "txt"},
+            headers=auth_headers,
+        )
+        assert txt_resp.text.splitlines()[0].startswith("[00:00:00] ")
+
+        md_resp = client.get(
+            f"/api/v1/meetings/{meeting_id}/transcript/export",
+            params={"format": "md"},
+            headers=auth_headers,
+        )
+        assert md_resp.text.splitlines()[0] == "# 会议转写：导出测试会议"
+
+        # --- channel filter ---
+        loopback_resp = client.get(
+            f"/api/v1/meetings/{meeting_id}/transcript/export",
+            params={"format": "srt", "channel": "loopback"},
+            headers=auth_headers,
+        )
+        assert loopback_resp.status_code == 200
+        loopback_cues = _parse_srt_cues(loopback_resp.text)
+        assert len(loopback_cues) == len(loopback_items)
+        assert all("收到，那退款回滚时怎么处理已消耗积分？" not in cue[3] for cue in loopback_cues)
+
+        mic_resp = client.get(
+            f"/api/v1/meetings/{meeting_id}/transcript/export",
+            params={"format": "srt", "channel": "mic"},
+            headers=auth_headers,
+        )
+        assert mic_resp.status_code == 200
+        mic_cues = _parse_srt_cues(mic_resp.text)
+        assert len(mic_cues) == len(mic_items)
+        assert "收到，那退款回滚时怎么处理已消耗积分？" in mic_cues[0][3]
+
+        # --- transcript export errors ---
+        bad_format = client.get(
+            f"/api/v1/meetings/{meeting_id}/transcript/export",
+            params={"format": "xml"},
+            headers=auth_headers,
+        )
+        assert bad_format.status_code == 400
+        assert bad_format.json()["error"]["code"] == "VALIDATION_ERROR"
+
+        bad_channel = client.get(
+            f"/api/v1/meetings/{meeting_id}/transcript/export",
+            params={"format": "srt", "channel": "both"},
+            headers=auth_headers,
+        )
+        assert bad_channel.status_code == 400
+        assert bad_channel.json()["error"]["code"] == "VALIDATION_ERROR"
+
+        missing_format = client.get(
+            f"/api/v1/meetings/{meeting_id}/transcript/export",
+            headers=auth_headers,
+        )
+        assert missing_format.status_code == 422
+        assert missing_format.json()["error"]["code"] == "VALIDATION_ERROR"
+
+        missing_meeting = client.get(
+            "/api/v1/meetings/mtg_does_not_exist/transcript/export",
+            params={"format": "srt"},
+            headers=auth_headers,
+        )
+        assert missing_meeting.status_code == 404
+        assert missing_meeting.json()["error"]["code"] == "MEETING_NOT_FOUND"
+
+        empty_meeting = app.state.meeting_repo.create_meeting(
+            meeting_id="mtg_empty_export",
+            title="空会议",
+            status="ended",
+        )
+        no_transcript = client.get(
+            f"/api/v1/meetings/{empty_meeting.id}/transcript/export",
+            params={"format": "srt"},
+            headers=auth_headers,
+        )
+        assert no_transcript.status_code == 404
+        assert no_transcript.json()["error"]["code"] == "TRANSCRIPT_NOT_FOUND"
+
+        no_transcript_summary = client.get(
+            f"/api/v1/meetings/{empty_meeting.id}/summary/export",
+            headers=auth_headers,
+        )
+        assert no_transcript_summary.status_code == 404
+        assert no_transcript_summary.json()["error"]["code"] == "SUMMARY_NOT_FOUND"
+
+        # --- Summary exports (md default / docx / html) ---
+        generated = client.post(
+            f"/api/v1/meetings/{meeting_id}/summary",
+            headers=auth_headers,
+            json={"force_regenerate": False},
+        )
+        assert generated.status_code == 200, generated.text
+        edited_md = generated.json()["content_md"] + "\n- 人工补充：<script>alert(1)</script>\n"
+        put_resp = client.put(
+            f"/api/v1/meetings/{meeting_id}/summary",
+            headers=auth_headers,
+            json={"content_md": edited_md},
+        )
+        assert put_resp.status_code == 200
+
+        default_export = client.get(
+            f"/api/v1/meetings/{meeting_id}/summary/export",
+            headers=auth_headers,
+        )
+        assert default_export.status_code == 200
+        assert default_export.headers["content-type"].startswith("text/markdown")
+        assert default_export.text == edited_md
+        assert f'filename="{meeting_id}-summary.md"' in default_export.headers["content-disposition"]
+
+        explicit_md = client.get(
+            f"/api/v1/meetings/{meeting_id}/summary/export",
+            params={"format": "md"},
+            headers=auth_headers,
+        )
+        assert explicit_md.status_code == 200
+        assert explicit_md.text == default_export.text
+
+        docx_export = client.get(
+            f"/api/v1/meetings/{meeting_id}/summary/export",
+            params={"format": "docx"},
+            headers=auth_headers,
+        )
+        assert docx_export.status_code == 200
+        assert docx_export.headers["content-type"] == (
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        )
+        assert docx_export.content[:2] == b"PK"
+        assert f'filename="{meeting_id}-summary.docx"' in docx_export.headers["content-disposition"]
+        assert _utf8_filename_from_disposition(
+            docx_export.headers["content-disposition"]
+        ) == "导出测试会议-会议纪要.docx"
+
+        html_export = client.get(
+            f"/api/v1/meetings/{meeting_id}/summary/export",
+            params={"format": "html"},
+            headers=auth_headers,
+        )
+        assert html_export.status_code == 200
+        assert html_export.headers["content-type"].startswith("text/html")
+        assert "charset=utf-8" in html_export.headers["content-type"].lower()
+        assert html_export.text.startswith("<!DOCTYPE html>")
+        assert "<h2>1. 会议信息</h2>" in html_export.text
+        assert "<script>alert(1)</script>" not in html_export.text
+        assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html_export.text
+        for forbidden in ("http://", "https://", "<link", "<script", "@import", "url("):
+            assert forbidden not in html_export.text
+
+        bad_summary_format = client.get(
+            f"/api/v1/meetings/{meeting_id}/summary/export",
+            params={"format": "pdf"},
+            headers=auth_headers,
+        )
+        assert bad_summary_format.status_code == 400
+        assert bad_summary_format.json()["error"]["code"] == "VALIDATION_ERROR"

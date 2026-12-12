@@ -128,6 +128,17 @@ export interface OpenMainCitationPayload {
   chunk_id: string;
 }
 
+/** Wave 16 / 20 号增量裁决：客户端本地打印纪要 PDF（不经后端） */
+export interface ExportSummaryPdfRequest {
+  html: string;
+  suggestedFilename: string;
+}
+
+export interface ExportSummaryPdfResult {
+  canceled: boolean;
+  filePath?: string;
+}
+
 export type PortableThemeMode = 'light' | 'dark' | 'system';
 
 export interface PortableLlmProfile {
@@ -256,6 +267,7 @@ export interface CopilotBridgeApi {
   onOpenCitationEvent?: (
     callback: (payload: OpenMainCitationPayload) => void,
   ) => () => void;
+  exportSummaryPdf?: (req: ExportSummaryPdfRequest) => Promise<ExportSummaryPdfResult>;
 }
 
 declare global {

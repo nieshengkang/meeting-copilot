@@ -809,10 +809,24 @@ def test_m4_empty_kb_anti_hallucination_and_greeting_filter(
         f"created={seg_created[0]['seq']}, delta={deltas[0]['seq']}, done={dones[0]['seq']}"
     )
 
+    # 3b. M16-BE-001 (CCR-009): deltas are provisional; `explain.done` is the authoritative final.
+    assert deltas[0]["ts_ms"] <= dones[0]["ts_ms"], (
+        f"Expected first explain.delta ts_ms <= explain.done ts_ms: "
+        f"delta={deltas[0]['ts_ms']}, done={dones[0]['ts_ms']}"
+    )
+
     # 4. Anti-hallucination red line on empty KB
     done_payload = dones[0]["payload"]
     sections = done_payload.get("sections")
     assert isinstance(sections, dict), done_payload
+    for section_key in ("talk", "logic", "relation", "questions"):
+        joined = "".join(
+            d["payload"]["delta"] for d in deltas if d["payload"]["section"] == section_key
+        )
+        assert joined == sections.get(section_key), (
+            f"Mock LLM deltas must concatenate to done section {section_key!r}: "
+            f"deltas={joined!r}, done={sections.get(section_key)!r}"
+        )
     assert "知识库中未找到相关内容" in sections.get("relation", ""), (
         f"Anti-hallucination violation: empty KB relation section must contain "
         f"'知识库中未找到相关内容', got: {sections}"
@@ -951,6 +965,33 @@ def test_m4_rag_explain_with_prd_citations_and_chunk_lookup(
 
     sections = done_payload.get("sections")
     assert isinstance(sections, dict), done_payload
+
+    # 1b. M16-BE-001 (CCR-009): provisional deltas precede `done` and concatenate to its sections.
+    delta_envelopes = [
+        ev
+        for ev in events
+        if ev.get("type") == "explain.delta"
+        and isinstance(ev.get("payload"), dict)
+        and ev["payload"].get("segment_id") == segment_id
+    ]
+    done_envelopes = [
+        ev
+        for ev in events
+        if ev.get("type") == "explain.done"
+        and isinstance(ev.get("payload"), dict)
+        and ev["payload"].get("segment_id") == segment_id
+    ]
+    assert delta_envelopes and done_envelopes
+    assert delta_envelopes[0]["seq"] < done_envelopes[0]["seq"]
+    assert delta_envelopes[0]["ts_ms"] <= done_envelopes[0]["ts_ms"]
+    for section_key in ("talk", "logic", "relation", "questions"):
+        joined = "".join(
+            ev["payload"]["delta"]
+            for ev in delta_envelopes
+            if ev["payload"]["section"] == section_key
+        )
+        assert joined == sections.get(section_key), section_key
+
     for section_key in ("talk", "logic", "relation", "questions"):
         val = sections.get(section_key)
         assert isinstance(val, str) and val.strip() != "", (
@@ -1107,6 +1148,21 @@ def test_m4_feedback_and_concise_regenerate(
     assert concise_sections.get("relation") == "", (
         f"Expected relation == '' in concise verbosity, got: {concise_sections}"
     )
+
+    # 3. M16-BE-001 (CCR-009): concise regeneration streams only talk/questions deltas,
+    #    and the authoritative `done` sections match the concatenated provisional deltas.
+    regen_deltas = [
+        ev["payload"]
+        for ev in collector.snapshot()
+        if ev.get("type") == "explain.delta"
+        and isinstance(ev.get("payload"), dict)
+        and ev["payload"].get("segment_id") == segment_id
+    ]
+    assert regen_deltas, "Expected explain.delta events for the concise regeneration"
+    assert {d["section"] for d in regen_deltas} == {"talk", "questions"}
+    for section_key in ("talk", "questions"):
+        joined = "".join(d["delta"] for d in regen_deltas if d["section"] == section_key)
+        assert joined == concise_sections.get(section_key), section_key
 
 
 def test_m4_followup_ask_streaming_and_persistence(

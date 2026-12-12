@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 import json
 from pathlib import Path
 import time
@@ -26,6 +26,7 @@ from app.domain.explain.evidence import (
 from app.domain.explain.explainer import (
     ExplainKBHit,
     ExplainKBSearchResult,
+    IncrementalSectionSplitter,
     NO_KB_CONTENT_EMPTY_MSG,
     NO_KB_CONTENT_NO_HIT_MSG,
     _build_explain_messages,
@@ -43,7 +44,11 @@ from app.domain.explain.segmenter import (
     is_trivial_or_greeting,
     normalize_for_segment,
 )
-from app.domain.explain.service import ExplainService
+from app.domain.explain.service import (
+    DEFAULT_EXPLAIN_TIMEOUT_MS,
+    DEFAULT_EXPLAIN_TOTAL_TIMEOUT_MS,
+    ExplainService,
+)
 from app.providers.base import ConnectivityResult, LLMProvider
 from app.providers.mock import MockLLMProvider
 from app.providers.openai_compat import OpenAICompatLLMProvider
@@ -1800,3 +1805,664 @@ def test_evidence_unquoted_compound_stems_negated_cues_and_boundary_guards() -> 
     assert _has_valid_ascii_or_digit_boundary("> quote", 0, 1, ">") is False
     assert _has_valid_ascii_or_digit_boundary("a < b", 2, 3, "<") is True
     assert _has_valid_ascii_or_digit_boundary("a > b", 2, 3, ">") is True
+
+
+# ---------------------------------------------------------------------------
+# M16-BE-001 (CCR-009): True streaming explain — incremental splitter, delta timing,
+# authoritative `explain.done`, legacy fallbacks, idle timeout vs total duration cap
+# ---------------------------------------------------------------------------
+
+
+def _tokenize(text: str, size: int) -> list[str]:
+    """Split text into fixed-size tokens so that markers are split across token boundaries."""
+    return [text[idx : idx + size] for idx in range(0, len(text), size)]
+
+
+class _TokenStreamLLMProvider(LLMProvider):
+    """Non-mock LLM double yielding predefined tokens with a fixed inter-token delay."""
+
+    def __init__(self, tokens: Sequence[str], *, interval_s: float = 0.0) -> None:
+        self._tokens = list(tokens)
+        self._interval_s = interval_s
+        self.total_tokens = len(self._tokens)
+        self.tokens_emitted = 0
+        self.finished = False
+        self.first_token_at: float | None = None
+        self.finished_at: float | None = None
+
+    @property
+    def provider_name(self) -> str:
+        return "token-stream"
+
+    @property
+    def model_name(self) -> str:
+        return "token-stream-model"
+
+    @property
+    def is_mock(self) -> bool:
+        return False
+
+    async def test_connectivity(self, timeout_ms: int = 5000) -> ConnectivityResult:
+        return ConnectivityResult(
+            target="llm",
+            provider=self.provider_name,
+            ok=True,
+            latency_ms=1,
+            message="ok",
+            is_mock=False,
+        )
+
+    async def stream_chat(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        timeout_ms: int = 15000,
+        temperature: float = 0.2,
+    ) -> AsyncIterator[str]:
+        for token in self._tokens:
+            if self._interval_s > 0:
+                await asyncio.sleep(self._interval_s)
+            if self.first_token_at is None:
+                self.first_token_at = time.perf_counter()
+            self.tokens_emitted += 1
+            yield token
+        self.finished = True
+        self.finished_at = time.perf_counter()
+
+
+class _SilentLLMProvider(_TokenStreamLLMProvider):
+    """LLM double that never yields a token (stalled upstream)."""
+
+    async def stream_chat(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        timeout_ms: int = 15000,
+        temperature: float = 0.2,
+    ) -> AsyncIterator[str]:
+        await asyncio.sleep(5.0)
+        yield "never"
+
+
+def test_incremental_splitter_marker_boundaries_cross_token_and_preamble() -> None:
+    splitter = IncrementalSectionSplitter()
+    marked = (
+        "好的，先说结论：\n"
+        "<<<TALK>>>他在说积分有效期。\n"
+        "<<<LOGIC>>>规则一\n"
+        "<<<RELATION>>>对比 [#1]\n"
+        "<<<QUESTIONS>>>问题？"
+    )
+    deltas: list[tuple[str, str]] = []
+    for ch in marked:  # one character per token: every marker is split across tokens
+        deltas.extend(splitter.feed(ch))
+    deltas.extend(splitter.finish())
+
+    assert splitter.mode == "marked"
+    assert all("<<<" not in delta and ">>>" not in delta for _, delta in deltas)
+    assert "好的，先说结论" not in "".join(delta for _, delta in deltas)
+
+    order: list[str] = []
+    joined: dict[str, str] = {}
+    for key, delta in deltas:
+        if key not in order:
+            order.append(key)
+        joined[key] = joined.get(key, "") + delta
+    assert order == ["talk", "logic", "relation", "questions"]
+    # Deltas never carry outer whitespace, so their concatenation equals the stripped section
+    assert joined == {
+        "talk": "他在说积分有效期。",
+        "logic": "规则一",
+        "relation": "对比 [#1]",
+        "questions": "问题？",
+    }
+    # Raw section content keeps the whitespace that separated the markers
+    assert splitter.sections["talk"] == "他在说积分有效期。\n"
+    assert splitter.sections["logic"] == "规则一\n"
+    assert splitter.sections["questions"] == "问题？"
+
+
+def test_incremental_splitter_without_markers_keeps_raw_for_legacy_parse() -> None:
+    short_json = '{"talk":"大白话"}'
+    s1 = IncrementalSectionSplitter()
+    for ch in short_json:
+        assert s1.feed(ch) == []
+    assert s1.mode == "detect"
+    assert s1.raw_text == short_json
+    assert s1.finish() == []
+
+    long_text = "x" * 600
+    s2 = IncrementalSectionSplitter()
+    for idx in range(0, len(long_text), 50):
+        assert s2.feed(long_text[idx : idx + 50]) == []
+    assert s2.mode == "legacy"
+    assert s2.raw_text == long_text
+
+    # A short preamble followed by a marker still switches to marked mode
+    s3 = IncrementalSectionSplitter()
+    assert s3.feed("说明：") == []
+    assert s3.feed("<<<TALK>>>正文") == [("talk", "正文")]
+    assert s3.mode == "marked"
+
+
+def test_incremental_splitter_holds_back_mixed_case_markers_split_across_tokens() -> None:
+    """Regression (independent review H1): markers are case-insensitive, so the holdback must be too."""
+    marked = "<<<Talk>>>甲<<<Logic>>>乙<<<Relation>>>丙<<<Questions>>>丁"
+    expected = {"talk": "甲", "logic": "乙", "relation": "丙", "questions": "丁"}
+    for step in (1, 3, 5):
+        splitter = IncrementalSectionSplitter()
+        emitted: list[tuple[str, str]] = []
+        for idx in range(0, len(marked), step):
+            emitted.extend(splitter.feed(marked[idx : idx + step]))
+        emitted.extend(splitter.finish())
+
+        assert splitter.mode == "marked", f"step={step}"
+        assert {
+            key: value.strip() for key, value in splitter.sections.items()
+        } == expected, f"step={step}"
+        assert "".join(delta for _, delta in emitted) == "甲乙丙丁", f"step={step}"
+        assert all(
+            "<<<" not in delta and ">>>" not in delta for _, delta in emitted
+        ), f"step={step}"
+
+
+def test_stream_explanation_marked_output_streams_deltas_and_done_is_authoritative() -> None:
+    marked = (
+        "好的，以下是解释：\n"
+        "<<<TALK>>>\n积分有效期改为滚动十二个月。\n"
+        "<<<LOGIC>>>\n- 每笔积分单独记录获得与过期时间\n"
+        "<<<RELATION>>>\nV2 规定自然年清零 [#1]，本次为修改。\n"
+        "<<<QUESTIONS>>>\n1. 存量积分怎么迁移？"
+    )
+    provider = _TokenStreamLLMProvider(_tokenize(marked, 6), interval_s=0.01)
+    deltas: list[tuple[str, str, bool]] = []
+    finished_flags: list[bool] = []
+
+    async def _on_delta(section: str, delta: str, is_mock: bool) -> None:
+        deltas.append((section, delta, is_mock))
+        finished_flags.append(provider.finished)
+
+    async def _run() -> None:
+        res = await stream_generate_explanation(
+            raw_text="这次积分过期改成滚动12个月，和V2的自然年清零不一样。",
+            speaker_name="他人",
+            meeting_title="积分评审",
+            prior_segments=[],
+            kb_result=ExplainKBSearchResult(hits=[], kb_empty=False),
+            verbosity="standard",
+            llm_provider=provider,
+            on_delta=_on_delta,
+        )
+        assert res.is_mock is False
+        assert res.citations == []
+        # Every delta was pushed while the stream was still running
+        assert finished_flags and all(flag is False for flag in finished_flags)
+
+        order: list[str] = []
+        joined: dict[str, str] = {}
+        for section, delta, is_mock in deltas:
+            assert is_mock is False
+            if section not in order:
+                order.append(section)
+            joined[section] = joined.get(section, "") + delta
+        assert order == ["talk", "logic", "relation", "questions"]
+        for section in ("talk", "logic", "questions"):
+            assert sum(1 for s, _, _ in deltas if s == section) >= 2
+        # Zero citations: the model's raw relation text is never streamed; the authoritative
+        # no-hit message is emitted once, in place (anti-hallucination iron rule, SSOT §4.3).
+        assert [d for s, d, _ in deltas if s == "relation"] == [NO_KB_CONTENT_NO_HIT_MSG]
+
+        # Provisional deltas carry the raw model text (preamble ignored, markers stripped)
+        assert "好的，以下是解释" not in "".join(joined.values())
+        assert "V2 规定自然年清零" not in "".join(joined.values())
+
+        # Authoritative final sections (anti-hallucination relation)
+        assert res.sections.talk == "积分有效期改为滚动十二个月。"
+        assert res.sections.logic == "- 每笔积分单独记录获得与过期时间"
+        assert res.sections.relation == NO_KB_CONTENT_NO_HIT_MSG
+        assert res.sections.questions == "1. 存量积分怎么迁移？"
+
+    asyncio.run(_run())
+
+
+def test_stream_explanation_no_hit_relation_with_fabricated_tail_is_replaced_wholesale() -> None:
+    """Regression (independent review, PR #99): with zero citations the final `relation` must be
+    exactly the mandatory no-hit message, even if the model reply merely contains the phrase and
+    appends a fabricated tail with a dangling `[#1]`."""
+    marked = (
+        "<<<TALK>>>积分有效期改为滚动十二个月。"
+        "<<<LOGIC>>>- 每笔积分单独记录获得与过期时间"
+        "<<<RELATION>>>知识库中未找到相关内容。不过据我记得 V2 PRD §3.2 规定自然年清零 [#1]。"
+        "<<<QUESTIONS>>>1. 存量积分怎么迁移？"
+    )
+    provider = _TokenStreamLLMProvider(_tokenize(marked, 5), interval_s=0.0)
+    deltas: list[tuple[str, str]] = []
+
+    async def _on_delta(section: str, delta: str, _is_mock: bool) -> None:
+        deltas.append((section, delta))
+
+    async def _run() -> None:
+        res = await stream_generate_explanation(
+            raw_text="这次积分过期改成滚动12个月，和V2的自然年清零不一样。",
+            speaker_name="他人",
+            meeting_title="积分评审",
+            prior_segments=[],
+            kb_result=ExplainKBSearchResult(hits=[], kb_empty=False),
+            verbosity="standard",
+            llm_provider=provider,
+            on_delta=_on_delta,
+        )
+        assert res.citations == []
+        assert res.sections.relation == NO_KB_CONTENT_NO_HIT_MSG
+        assert "V2 PRD" not in res.sections.relation
+        assert "[#1]" not in res.sections.relation
+        assert "".join(d for s, d in deltas if s == "relation") == NO_KB_CONTENT_NO_HIT_MSG
+
+    asyncio.run(_run())
+
+
+def test_stream_explanation_first_delta_arrives_within_500ms_of_first_token() -> None:
+    marked = (
+        "<<<TALK>>>积分有效期从每年底统一清零改成每笔积分满十二个月过期。"
+        "<<<LOGIC>>>- 每笔积分单独记录获得时间与过期时间\n- 抵扣优先消耗最早过期的积分"
+        "<<<RELATION>>>知识库中未找到相关内容"
+        "<<<QUESTIONS>>>1. 存量积分如何迁移？"
+    )
+    provider = _TokenStreamLLMProvider(_tokenize(marked, 5), interval_s=0.03)
+
+    async def _run() -> None:
+        first_delta_at: float | None = None
+        finished_at_first_delta: bool | None = None
+
+        async def _on_delta(_section: str, _delta: str, _is_mock: bool) -> None:
+            nonlocal first_delta_at, finished_at_first_delta
+            if first_delta_at is None:
+                first_delta_at = time.perf_counter()
+                finished_at_first_delta = provider.finished
+
+        await stream_generate_explanation(
+            raw_text="这次积分过期改成滚动12个月，和V2的自然年清零不一样。",
+            speaker_name="他人",
+            meeting_title="积分评审",
+            prior_segments=[],
+            kb_result=ExplainKBSearchResult(hits=[], kb_empty=False),
+            verbosity="standard",
+            llm_provider=provider,
+            on_delta=_on_delta,
+        )
+        assert provider.first_token_at is not None
+        assert provider.finished_at is not None
+        assert first_delta_at is not None
+        assert finished_at_first_delta is False
+        lag_ms = (first_delta_at - provider.first_token_at) * 1000.0
+        assert 0.0 <= lag_ms <= 500.0, f"first delta lagged {lag_ms:.1f}ms behind first token"
+        stream_ms = (provider.finished_at - provider.first_token_at) * 1000.0
+        assert stream_ms > 500.0, (
+            "stream must outlast the 500ms budget so a buffered implementation would fail"
+        )
+
+    asyncio.run(_run())
+
+
+def test_stream_explanation_legacy_json_markdown_and_plain_outputs_still_parse() -> None:
+    cases = [
+        (
+            '{"talk":"大白话","logic":"规则","relation":"编造引用","questions":"问题"}',
+            {"talk": "大白话", "logic": "规则", "questions": "问题"},
+        ),
+        (
+            "### 🗣 他在说什么\nOllama解读\n### 🧩 业务逻辑\n本地逻辑\n"
+            "### 📚 和以往需求的关系\n无\n### ❓ 你可以问\n问题A",
+            {"talk": "Ollama解读", "logic": "本地逻辑", "questions": "问题A"},
+        ),
+        (
+            "就是直接把积分有效期改成滚动十二个月。",
+            {"talk": "就是直接把积分有效期改成滚动十二个月。"},
+        ),
+    ]
+
+    async def _run() -> None:
+        for raw, expected in cases:
+            provider = _TokenStreamLLMProvider(_tokenize(raw, 7))
+            deltas: list[tuple[str, str, bool]] = []
+
+            async def _on_delta(section: str, delta: str, is_mock: bool) -> None:
+                deltas.append((section, delta, is_mock))
+
+            res = await stream_generate_explanation(
+                raw_text="这次积分过期改成滚动12个月。",
+                speaker_name="他人",
+                meeting_title="积分评审",
+                prior_segments=[],
+                kb_result=ExplainKBSearchResult(hits=[], kb_empty=False),
+                verbosity="standard",
+                llm_provider=provider,
+                on_delta=_on_delta,
+            )
+            for key, value in expected.items():
+                assert getattr(res.sections, key) == value
+            assert res.sections.relation == NO_KB_CONTENT_NO_HIT_MSG
+            # Legacy output cannot be streamed: final sections are emitted in chunks and match `done`
+            for key in ("talk", "logic", "relation", "questions"):
+                joined = "".join(delta for section, delta, _ in deltas if section == key)
+                assert joined == getattr(res.sections, key)
+
+    asyncio.run(_run())
+
+
+def test_stream_explanation_missing_marker_uses_fallback_and_concise_filters_deltas() -> None:
+    hit = ExplainKBHit(
+        chunk_id="chk_stream",
+        doc_id="doc_stream",
+        kb_id="default",
+        doc_name="01-PRD-积分体系-V2.0.md",
+        version="V2.0",
+        heading_path="积分体系 V2 › 3. 规则 › 3.2 过期策略",
+        content="V2 规定所有积分按自然年每年 12 月 31 日 24:00 统一清零。",
+        score=0.03,
+    )
+
+    async def _run() -> None:
+        # 1. standard: RELATION marker missing -> deterministic fallback relation (with [#1])
+        provider = _TokenStreamLLMProvider(
+            _tokenize("<<<TALK>>>大白话\n<<<LOGIC>>>规则\n<<<QUESTIONS>>>问题", 5)
+        )
+        deltas: list[tuple[str, str]] = []
+
+        async def _collect(section: str, delta: str, _is_mock: bool) -> None:
+            deltas.append((section, delta))
+
+        res = await stream_generate_explanation(
+            raw_text="这次积分过期改成滚动12个月，和V2的自然年清零不一样。",
+            speaker_name="他人",
+            meeting_title="积分评审",
+            prior_segments=[],
+            kb_result=ExplainKBSearchResult(hits=[hit], kb_empty=False),
+            verbosity="standard",
+            llm_provider=provider,
+            on_delta=_collect,
+        )
+        assert res.sections.talk == "大白话"
+        assert res.sections.logic == "规则"
+        assert res.sections.questions == "问题"
+        assert "[#1]" in res.sections.relation
+        assert "".join(d for s, d in deltas if s == "relation") == res.sections.relation
+        assert "".join(d for s, d in deltas if s == "talk") == res.sections.talk
+
+        # 2. concise: model emits all four markers, but only talk/questions deltas may be pushed
+        provider2 = _TokenStreamLLMProvider(
+            _tokenize(
+                "<<<TALK>>>大白话\n<<<LOGIC>>>规则\n<<<RELATION>>>对比 [#1]\n<<<QUESTIONS>>>问题",
+                5,
+            )
+        )
+        deltas2: list[tuple[str, str]] = []
+
+        async def _collect2(section: str, delta: str, _is_mock: bool) -> None:
+            deltas2.append((section, delta))
+
+        res2 = await stream_generate_explanation(
+            raw_text="这次积分过期改成滚动12个月，和V2的自然年清零不一样。",
+            speaker_name="他人",
+            meeting_title="积分评审",
+            prior_segments=[],
+            kb_result=ExplainKBSearchResult(hits=[hit], kb_empty=False),
+            verbosity="concise",
+            llm_provider=provider2,
+            on_delta=_collect2,
+        )
+        assert {section for section, _ in deltas2} == {"talk", "questions"}
+        assert res2.sections.talk == "大白话"
+        assert res2.sections.questions == "问题"
+        assert res2.sections.logic == ""
+        assert res2.sections.relation == ""
+
+    asyncio.run(_run())
+
+
+def test_stream_explanation_idle_timeout_raises_explain_timeout() -> None:
+    provider = _SilentLLMProvider([])
+
+    async def _run() -> None:
+        started = time.perf_counter()
+        with pytest.raises(AppError) as exc_info:
+            await stream_generate_explanation(
+                raw_text="这次积分过期改成滚动12个月。",
+                speaker_name="他人",
+                meeting_title="积分评审",
+                prior_segments=[],
+                kb_result=ExplainKBSearchResult(hits=[], kb_empty=False),
+                verbosity="standard",
+                llm_provider=provider,
+                timeout_ms=120,
+                idle_timeout_ms=120,
+            )
+        assert exc_info.value.code == ErrorCode.EXPLAIN_TIMEOUT
+        assert (time.perf_counter() - started) < 2.0
+
+    asyncio.run(_run())
+
+
+def _make_explain_service(
+    tmp_path: Path,
+    db_name: str,
+    **service_kwargs: Any,
+) -> tuple[ExplainService, dict[str, Any]]:
+    db = Database(tmp_path / db_name)
+    db.initialize()
+    settings_repo = SettingsRepository(db)
+    meeting_repo = MeetingRepository(db)
+    explain_repo = ExplainRepository(db)
+    secret_store = InMemorySecretStore()
+    registry = ProviderRegistry()
+    emitted: list[tuple[str, dict[str, Any]]] = []
+
+    async def _sink(event_type: str, payload: dict[str, Any]) -> None:
+        emitted.append((event_type, payload))
+
+    service = ExplainService(
+        explain_repo=explain_repo,
+        meeting_repo=meeting_repo,
+        settings_repo=settings_repo,
+        secret_store=secret_store,
+        provider_registry=registry,
+        event_sink=_sink,
+        enable_pause_timer=False,
+        **service_kwargs,
+    )
+    return service, {
+        "settings_repo": settings_repo,
+        "meeting_repo": meeting_repo,
+        "explain_repo": explain_repo,
+        "registry": registry,
+        "emitted": emitted,
+    }
+
+
+def _draft_for(meeting_id: str, utterance_id: str) -> SegmentDraft:
+    return SegmentDraft(
+        meeting_id=meeting_id,
+        speaker_id="spk_other",
+        speaker_name="他人",
+        speaker_color="#2563eb",
+        start_ms=0,
+        end_ms=2000,
+        raw_text="这次积分过期改成滚动12个月，和V2的自然年清零不一样。",
+        utterance_ids=[utterance_id],
+        trigger_reason="pause",
+    )
+
+
+_LONG_MARKED_OUTPUT = (
+    "<<<TALK>>>"
+    + ("积分有效期从自然年清零改为滚动十二个月。" * 4)
+    + "<<<LOGIC>>>- 每笔积分单独记录获得时间与过期时间"
+    + "<<<RELATION>>>知识库中未找到相关内容"
+    + "<<<QUESTIONS>>>1. 存量积分如何迁移？"
+)
+
+
+def test_explain_idle_timeout_does_not_cut_continuous_token_stream(tmp_path: Path) -> None:
+    service, ctx = _make_explain_service(
+        tmp_path,
+        "idle_stream.db",
+        explain_timeout_ms=400,
+        explain_total_timeout_ms=5000,
+    )
+    ctx["meeting_repo"].create_meeting(
+        meeting_id="mtg_idle",
+        title="空闲超时",
+        kb_ids=[],
+        source_mode="mock",
+    )
+    provider = _TokenStreamLLMProvider(_tokenize(_LONG_MARKED_OUTPUT, 4), interval_s=0.05)
+    ctx["registry"].resolve_llm = lambda *args, **kwargs: provider  # type: ignore[method-assign]
+
+    async def _run() -> None:
+        seg = await service.enqueue_segment_draft(_draft_for("mtg_idle", "utt_idle"))
+        await service.wait_for_meeting_tasks("mtg_idle", timeout_s=10.0)
+
+        loaded = ctx["explain_repo"].get_segment(seg.segment_id)
+        assert loaded is not None and loaded.status == "done"
+        assert loaded.explanation is not None
+        assert loaded.explanation.error_message is None
+        # Stream ran ~2s: far beyond the 400ms idle window, so only an idle timeout can pass this
+        assert loaded.explanation.latency_ms >= 1500
+
+        deltas = [payload for event_type, payload in ctx["emitted"] if event_type == "explain.delta"]
+        dones = [payload for event_type, payload in ctx["emitted"] if event_type == "explain.done"]
+        assert len(deltas) >= 10
+        assert len(dones) == 1
+        event_types = [event_type for event_type, _ in ctx["emitted"]]
+        assert event_types.index("explain.delta") < event_types.index("explain.done")
+
+    asyncio.run(_run())
+
+
+def test_explain_total_timeout_cap_triggers_fallback_profile(tmp_path: Path) -> None:
+    service, ctx = _make_explain_service(
+        tmp_path,
+        "total_cap.db",
+        explain_timeout_ms=5000,
+        explain_total_timeout_ms=300,
+    )
+    ctx["meeting_repo"].create_meeting(
+        meeting_id="mtg_total",
+        title="总时长兜底",
+        kb_ids=[],
+        source_mode="mock",
+    )
+    slow_stream = _TokenStreamLLMProvider(_tokenize(_LONG_MARKED_OUTPUT, 4), interval_s=0.05)
+    fast_fallback = MockLLMProvider(model="backup-mock-gpt")
+
+    def _resolve(
+        settings: dict[str, Any],
+        secrets: InMemorySecretStore,
+        profile_id: str | None = None,
+    ) -> LLMProvider:
+        return fast_fallback if profile_id == "fallback-fast" else slow_stream
+
+    ctx["registry"].resolve_llm = _resolve  # type: ignore[method-assign]
+    cfg = default_settings_dict()
+    cfg["llm"] = {
+        "primary_profile_id": "primary-stream",
+        "fallback_profile_id": "fallback-fast",
+        "profiles": [
+            {
+                "id": "primary-stream",
+                "name": "Stream",
+                "provider": "openai",
+                "base_url": "",
+                "model": "stream",
+            },
+            {
+                "id": "fallback-fast",
+                "name": "Fast",
+                "provider": "mock",
+                "base_url": "",
+                "model": "backup-mock-gpt",
+            },
+        ],
+    }
+    ctx["settings_repo"].save_settings(cfg)
+
+    async def _run() -> None:
+        seg = await service.enqueue_segment_draft(_draft_for("mtg_total", "utt_total"))
+        await service.wait_for_meeting_tasks("mtg_total", timeout_s=10.0)
+
+        loaded = ctx["explain_repo"].get_segment(seg.segment_id)
+        assert loaded is not None and loaded.status == "done"
+        assert loaded.explanation is not None
+        assert loaded.explanation.used_fallback is True
+        assert loaded.explanation.model == "backup-mock-gpt"
+        # The stream kept producing tokens (5000ms idle window never hit) but the 300ms total cap fired
+        assert slow_stream.tokens_emitted < slow_stream.total_tokens
+
+    asyncio.run(_run())
+
+
+def test_explain_idle_timeout_without_fallback_marks_segment_failed(tmp_path: Path) -> None:
+    service, ctx = _make_explain_service(
+        tmp_path,
+        "idle_failed.db",
+        explain_timeout_ms=200,
+        explain_total_timeout_ms=5000,
+    )
+    ctx["meeting_repo"].create_meeting(
+        meeting_id="mtg_stall",
+        title="无 token",
+        kb_ids=[],
+        source_mode="mock",
+    )
+    ctx["registry"].resolve_llm = lambda *args, **kwargs: _SilentLLMProvider([])  # type: ignore[method-assign]
+
+    async def _run() -> None:
+        started = time.perf_counter()
+        seg = await service.enqueue_segment_draft(_draft_for("mtg_stall", "utt_stall"))
+        await service.wait_for_meeting_tasks("mtg_stall", timeout_s=10.0)
+        elapsed = time.perf_counter() - started
+
+        loaded = ctx["explain_repo"].get_segment(seg.segment_id)
+        assert loaded is not None and loaded.status == "failed"
+        assert loaded.explanation is not None
+        assert loaded.explanation.error_message is not None
+        assert "idle: no token for 200ms" in loaded.explanation.error_message
+        errors = [payload for event_type, payload in ctx["emitted"] if event_type == "error"]
+        assert len(errors) == 1
+        assert errors[0]["code"] == "EXPLAIN_TIMEOUT"
+        assert elapsed < 2.0
+
+    asyncio.run(_run())
+
+
+def test_explain_default_timeouts_and_20s_continuous_stream_is_not_cut(tmp_path: Path) -> None:
+    assert DEFAULT_EXPLAIN_TIMEOUT_MS == 15_000
+    assert DEFAULT_EXPLAIN_TOTAL_TIMEOUT_MS == 60_000
+    service, ctx = _make_explain_service(tmp_path, "ac4_20s.db")
+    assert service.explain_timeout_ms == 15_000
+    assert service.explain_total_timeout_ms == 60_000
+    ctx["meeting_repo"].create_meeting(
+        meeting_id="mtg_ac4",
+        title="AC-4",
+        kb_ids=[],
+        source_mode="mock",
+    )
+    # 200 tokens x 100ms = 20s of continuous output: exceeds the old 15s total wall-clock timeout
+    provider = _TokenStreamLLMProvider(
+        ["<<<TALK>>>"] + ["积分"] * 198 + ["<<<QUESTIONS>>>问题"],
+        interval_s=0.1,
+    )
+    ctx["registry"].resolve_llm = lambda *args, **kwargs: provider  # type: ignore[method-assign]
+
+    async def _run() -> None:
+        seg = await service.enqueue_segment_draft(_draft_for("mtg_ac4", "utt_ac4"))
+        await service.wait_for_meeting_tasks("mtg_ac4", timeout_s=40.0)
+
+        loaded = ctx["explain_repo"].get_segment(seg.segment_id)
+        assert loaded is not None and loaded.status == "done"
+        assert loaded.explanation is not None
+        assert loaded.explanation.error_message is None
+        assert provider.tokens_emitted == provider.total_tokens
+        assert loaded.explanation.latency_ms >= 19_000
+
+    asyncio.run(_run())

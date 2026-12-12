@@ -155,6 +155,17 @@ export interface OpenMainCitationPayload {
   chunk_id: string;
 }
 
+/** Wave 16 / 20 号增量裁决：客户端本地打印纪要 PDF（不经后端） */
+export interface ExportSummaryPdfRequest {
+  html: string;
+  suggestedFilename: string;
+}
+
+export interface ExportSummaryPdfResult {
+  canceled: boolean;
+  filePath?: string;
+}
+
 export type ResolvedWindowTheme = 'light' | 'dark';
 
 export type PortableThemeMode = 'light' | 'dark' | 'system';
@@ -311,6 +322,7 @@ export interface CopilotBridgeApi {
   onOpenCitationEvent?: (
     callback: (payload: OpenMainCitationPayload) => void,
   ) => () => void;
+  exportSummaryPdf?: (req: ExportSummaryPdfRequest) => Promise<ExportSummaryPdfResult>;
 }
 
 export const SPLASH_STATE_CHANNEL = 'copilot:splash-state' as const;
@@ -341,4 +353,5 @@ export const IPC_CHANNELS = {
   RESET_GLOBAL_SHORTCUTS: 'copilot:reset-global-shortcuts',
   GLOBAL_ACTION: 'copilot:global-action',
   OPEN_CITATION_EVENT: 'copilot:open-citation-event',
+  EXPORT_SUMMARY_PDF: 'copilot:export-summary-pdf',
 } as const;
