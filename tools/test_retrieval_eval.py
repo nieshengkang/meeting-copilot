@@ -1,7 +1,9 @@
 """Unit tests for tools/eval/retrieval_eval.py (metrics + golden set + fixtures).
 
-Pure standard library on purpose: must run under
-``python -m unittest discover -s tools -p "test_*.py"`` without backend dependencies.
+Standard library on purpose: ``python -m unittest discover -s tools -p "test_*.py"`` must
+stay dependency-free. Tests that exercise the explain-path gate or the version metric need
+the backend modules (``app.domain.kb.relevance`` / ``app.domain.kb.versioning``) and are
+skipped when the backend dependencies are unavailable.
 """
 
 from __future__ import annotations
@@ -24,16 +26,35 @@ BACKEND_MAIN = REPO_ROOT / "backend" / "app" / "main.py"
 from eval import retrieval_eval as ev  # noqa: E402
 
 
+def _backend_available() -> bool:
+    try:
+        ev._backend_module("relevance")
+        ev._backend_module("versioning")
+    except Exception:  # pragma: no cover - environment without backend deps
+        return False
+    return True
+
+
+BACKEND_AVAILABLE = _backend_available()
+requires_backend = unittest.skipUnless(
+    BACKEND_AVAILABLE, "backend dependencies (jieba / rank_bm25) unavailable"
+)
+
+
 def _hit(
     doc: str,
     path: str,
     *,
     vector: float = 0.5,
     bm25: float = 1.0,
+    content: str = "",
+    version: str = "",
 ) -> dict[str, object]:
     return {
         "doc_name": doc,
         "heading_path": path,
+        "content": content,
+        "version": version,
         "score": 0.03,
         "vector_score": vector,
         "bm25_score": bm25,
@@ -75,23 +96,52 @@ class HitMatchingTest(unittest.TestCase):
         self.assertIsNone(ev.first_rank(hits[:1], target))
 
 
+@requires_backend
 class ExplainFilterTest(unittest.TestCase):
-    def test_thresholds(self) -> None:
-        self.assertTrue(ev.is_explain_eligible(_hit("A.md", "p", vector=0.10, bm25=0.01)))
-        self.assertFalse(ev.is_explain_eligible(_hit("A.md", "p", vector=0.10, bm25=0.0)))
-        self.assertFalse(ev.is_explain_eligible(_hit("A.md", "p", vector=0.27, bm25=0.0)))
-        self.assertTrue(ev.is_explain_eligible(_hit("A.md", "p", vector=0.28, bm25=0.0)))
+    """The gate is the backend CCR-016 rule; the eval only delegates to it."""
+
+    def test_vector_branch_threshold(self) -> None:
+        hit = _hit("A.md", "A › 1", vector=0.27, bm25=0.0, content="无关内容")
+        self.assertFalse(ev.is_explain_eligible(hit, query="积分 过期 策略", max_bm25_score=0.0))
+        hit["vector_score"] = 0.28
+        self.assertTrue(ev.is_explain_eligible(hit, query="积分 过期 策略", max_bm25_score=0.0))
+
+    def test_lexical_branch_requires_two_terms_and_score_ratio(self) -> None:
+        query = "积分 过期 策略"
+        self.assertEqual(len(ev._backend_module("relevance").extract_content_terms(query)), 3)
+        strong = _hit("A.md", "A › 1", vector=0.10, bm25=1.0, content="积分过期策略说明")
+        self.assertTrue(ev.is_explain_eligible(strong, query=query, max_bm25_score=1.0))
+        one_term = _hit("A.md", "A › 1", vector=0.10, bm25=1.0, content="积分说明")
+        self.assertFalse(ev.is_explain_eligible(one_term, query=query, max_bm25_score=1.0))
+        below_ratio = _hit("A.md", "A › 1", vector=0.10, bm25=0.34, content="积分过期策略说明")
+        self.assertFalse(ev.is_explain_eligible(below_ratio, query=query, max_bm25_score=1.0))
+        below_ratio["bm25_score"] = 0.35
+        self.assertTrue(ev.is_explain_eligible(below_ratio, query=query, max_bm25_score=1.0))
+        no_candidates = _hit("A.md", "A › 1", vector=0.10, bm25=0.0, content="积分过期策略说明")
+        self.assertFalse(ev.is_explain_eligible(no_candidates, query=query, max_bm25_score=0.0))
 
     def test_explain_view_preserves_order_and_drops_ineligible(self) -> None:
         hits = [
-            _hit("A.md", "A › 1", vector=0.9, bm25=2.0),
-            _hit("A.md", "A › 2", vector=0.05, bm25=0.0),
-            _hit("A.md", "A › 3", vector=0.4, bm25=0.0),
+            _hit("A.md", "A › 1", vector=0.9, bm25=2.0, content="积分过期策略"),
+            _hit("A.md", "A › 2", vector=0.05, bm25=0.0, content="无关"),
+            _hit("A.md", "A › 3", vector=0.4, bm25=0.0, content="无关"),
         ]
-        view = ev.explain_view(hits)
+        view = ev.explain_view(hits, query="积分 过期 策略")
         self.assertEqual([h["heading_path"] for h in view], ["A › 1", "A › 3"])
 
+    def test_decisions_expose_cause_and_term_hits(self) -> None:
+        hits = [
+            _hit("A.md", "A › 1", vector=0.9, bm25=0.0, content="无关"),
+            _hit("A.md", "A › 2", vector=0.1, bm25=2.0, content="积分过期策略"),
+        ]
+        decisions = ev.explain_decisions(hits, query="积分 过期 策略")
+        self.assertEqual(
+            [(d.effective, d.vector_pass, d.lexical_pass, d.term_hits) for d in decisions],
+            [(True, True, False, 0), (True, False, True, 3)],
+        )
 
+
+@requires_backend
 class MetricsTest(unittest.TestCase):
     def test_recall_counts_each_expected_target(self) -> None:
         query = _query("M", "multi_hop", (("A.md", "A › 1"), ("A.md", "A › 4")))
@@ -300,13 +350,82 @@ class FixturesTest(unittest.TestCase):
 
 class BackendMirrorTest(unittest.TestCase):
     @unittest.skipUnless(BACKEND_MAIN.is_file(), "backend/app/main.py not present")
-    def test_explain_threshold_matches_backend_main(self) -> None:
+    def test_main_uses_relevance_gate_and_not_the_old_inline_filter(self) -> None:
         source = BACKEND_MAIN.read_text(encoding="utf-8")
-        self.assertIn("h.bm25_score > 0.0 or h.vector_score >= 0.28", source)
-        self.assertEqual(ev.EXPLAIN_BM25_THRESHOLD, 0.0)
-        self.assertEqual(ev.EXPLAIN_VECTOR_THRESHOLD, 0.28)
+        self.assertIn("select_effective_hits(query, search_res.hits)", source)
+        self.assertNotIn("h.bm25_score > 0.0 or h.vector_score >= 0.28", source)
+
+    @unittest.skipUnless(BACKEND_MAIN.is_file(), "backend/app/main.py not present")
+    def test_eval_has_no_threshold_constants_of_its_own(self) -> None:
+        self.assertFalse(hasattr(ev, "EXPLAIN_BM25_THRESHOLD"))
+        self.assertFalse(hasattr(ev, "EXPLAIN_VECTOR_THRESHOLD"))
+
+    @requires_backend
+    def test_eval_delegates_to_backend_relevance(self) -> None:
+        relevance = ev._backend_module("relevance")
+        self.assertEqual(relevance.VECTOR_THRESHOLD, 0.28)
+        self.assertEqual(relevance.MIN_TERM_HITS, 2)
+        self.assertEqual(relevance.BM25_RATIO, 0.35)
+        hit = _hit("A.md", "A › 1", vector=0.10, bm25=1.0, content="积分过期策略")
+        terms = relevance.extract_content_terms("积分 过期 策略")
+        expected = relevance.is_effective_hit(
+            terms=terms,
+            text="A › 1 积分过期策略",
+            bm25_score=1.0,
+            vector_score=0.10,
+            max_bm25_score=1.0,
+        )
+        self.assertTrue(expected)
+        self.assertEqual(ev.is_explain_eligible(hit, query="积分 过期 策略", max_bm25_score=1.0), expected)
 
 
+@requires_backend
+class VersionMetricTest(unittest.TestCase):
+    def test_top1_version_match_and_first_rank(self) -> None:
+        query = ev.GoldenQuery(
+            id="S",
+            type="single_hop",
+            query="积分过期规则",
+            expected=(ev.ExpectedTarget(doc="积分体系-PRD-V2.0.md", heading_path="积分体系 › 2.2"),),
+        )
+        hits = [
+            _hit("积分体系-PRD-V3.0.md", "积分体系 › 2.2", content="积分过期规则", version="V3.0"),
+            _hit("积分体系-PRD-V2.0.md", "积分体系 › 2.2", content="积分过期规则", version="V2.0"),
+        ]
+        detail = ev.evaluate_query(query, hits)
+        self.assertFalse(detail["version"]["top1_matches"]["raw"])
+        self.assertEqual(detail["version"]["first_rank"]["raw"], 2)
+        metrics = ev.aggregate([detail], "raw")
+        self.assertEqual(metrics["version_count"], 1)
+        self.assertEqual(metrics["version_hit@1"], 0.0)
+
+        swapped = ev.evaluate_query(query, list(reversed(hits)))
+        self.assertTrue(swapped["version"]["top1_matches"]["raw"])
+        self.assertEqual(ev.aggregate([swapped], "raw")["version_hit@1"], 1.0)
+
+    def test_queries_without_expected_version_are_excluded(self) -> None:
+        detail = ev.evaluate_query(_query("S", "single_hop", (("A.md", "A › 1"),)), [_hit("A.md", "A › 1")])
+        self.assertIsNone(detail["version"]["top1_matches"]["raw"])
+        metrics = ev.aggregate([detail], "raw")
+        self.assertEqual(metrics["version_count"], 0)
+        self.assertEqual(metrics["version_hit@1"], 0.0)
+
+    def test_explicit_query_versions_are_reported(self) -> None:
+        detail = ev.evaluate_query(
+            _query("S", "single_hop", (("A.md", "A › 1"),)), [_hit("A.md", "A › 1")]
+        )
+        self.assertEqual(detail["version"]["explicit_query_versions"], [])
+        query = ev.GoldenQuery(
+            id="S2",
+            type="single_hop",
+            query="V2.0 的规则是什么",
+            expected=(ev.ExpectedTarget(doc="A.md", heading_path="A › 1"),),
+        )
+        detail2 = ev.evaluate_query(query, [_hit("A.md", "A › 1")])
+        self.assertEqual(detail2["version"]["explicit_query_versions"], ["2.0"])
+
+
+@requires_backend
 class ReportRenderingTest(unittest.TestCase):
     def test_render_markdown_contains_key_sections(self) -> None:
         good = ev.evaluate_query(

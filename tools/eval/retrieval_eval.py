@@ -18,12 +18,16 @@ Anti-Fake scope:
   temporary data directory; it does not start the packaged desktop app.
 
 Metrics/validation helpers are pure standard library so
-``python -m unittest discover -s tools -p "test_*.py"`` stays dependency-free.
+``python -m unittest discover -s tools -p "test_*.py"`` stays dependency-free. The
+explain-path gate and the version metric delegate to the backend modules
+(``app.domain.kb.relevance`` / ``app.domain.kb.versioning``) through a lazy import, so
+tests that exercise them are skipped when the backend dependencies are unavailable.
 """
 
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import os
 import re
@@ -51,11 +55,9 @@ KS = (1, 3, 5)
 VIEWS = ("raw", "explain")
 SYNTHETIC_MARKER = "合成语料"
 
-# Mirror of the explain-path relevance filter in backend/app/main.py
-# (`_kb_search_for_explain`): a hit is fed to the LLM only when
-# bm25_score > 0.0 or vector_score >= 0.28. Keep in sync with main.py.
-EXPLAIN_BM25_THRESHOLD = 0.0
-EXPLAIN_VECTOR_THRESHOLD = 0.28
+# The explain-path relevance gate (CCR-016 / Contract 04 §1.2) has a single source of truth:
+# backend/app/domain/kb/relevance.py. The eval never duplicates the rule; it imports the backend
+# module lazily (see `_backend_module`) so this file stays importable without backend deps.
 
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*$")
 _FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
@@ -260,19 +262,86 @@ def first_rank(hits: Sequence[Mapping[str, Any]], target: ExpectedTarget) -> int
     return None
 
 
-def is_explain_eligible(hit: Mapping[str, Any]) -> bool:
-    """Mirror of the explain-path filter in ``backend/app/main.py``."""
-    try:
-        bm25 = float(hit.get("bm25_score", 0.0))
-        vector = float(hit.get("vector_score", 0.0))
-    except (TypeError, ValueError):
-        return False
-    return bm25 > EXPLAIN_BM25_THRESHOLD or vector >= EXPLAIN_VECTOR_THRESHOLD
+def _backend_module(name: str) -> Any:
+    """Import ``app.domain.kb.<name>`` from this repository (lazy; keeps metrics stdlib-only)."""
+    backend_dir = REPO_ROOT / "backend"
+    if backend_dir.is_dir() and str(backend_dir) not in sys.path:
+        sys.path.insert(0, str(backend_dir))
+    return importlib.import_module(f"app.domain.kb.{name}")
 
 
-def explain_view(hits: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+def _hit_text(hit: Mapping[str, Any]) -> str:
+    return f"{hit.get('heading_path', '')} {hit.get('content', '')}"
+
+
+def explain_decisions(hits: Sequence[Mapping[str, Any]], *, query: str) -> list[Any]:
+    """Per-hit CCR-016 gate decisions for the explain / ask path (backend relevance module)."""
+    relevance = _backend_module("relevance")
+    terms = relevance.extract_content_terms(query)
+    max_bm25 = max((float(hit.get("bm25_score", 0.0)) for hit in hits), default=0.0)
+    return [
+        relevance.evaluate_hit(
+            terms=terms,
+            text=_hit_text(hit),
+            bm25_score=float(hit.get("bm25_score", 0.0)),
+            vector_score=float(hit.get("vector_score", 0.0)),
+            max_bm25_score=max_bm25,
+        )
+        for hit in hits
+    ]
+
+
+def is_explain_eligible(hit: Mapping[str, Any], *, query: str, max_bm25_score: float) -> bool:
+    """Whether one hit passes the explain-path gate (exactly the backend rule, never mirrored)."""
+    relevance = _backend_module("relevance")
+    return bool(
+        relevance.is_effective_hit(
+            terms=relevance.extract_content_terms(query),
+            text=_hit_text(hit),
+            bm25_score=float(hit.get("bm25_score", 0.0)),
+            vector_score=float(hit.get("vector_score", 0.0)),
+            max_bm25_score=max_bm25_score,
+        )
+    )
+
+
+def explain_view(hits: Sequence[Mapping[str, Any]], *, query: str) -> list[Mapping[str, Any]]:
     """Hits the explainer would actually receive (order preserved)."""
-    return [hit for hit in hits if is_explain_eligible(hit)]
+    decisions = explain_decisions(hits, query=query)
+    return [hit for hit, decision in zip(hits, decisions, strict=True) if decision.effective]
+
+
+def _version_key(versioning: Any, version: str) -> Any:
+    return versioning.canonical_version_key(versioning.parse_version_key(version))
+
+
+def _expected_version_keys(versioning: Any, query: GoldenQuery) -> set[tuple[str, Any]]:
+    """``(family, canonical version key)`` pairs expected by a query (from its doc filenames)."""
+    keys: set[tuple[str, Any]] = set()
+    for target in query.expected:
+        family = versioning.normalize_doc_family(target.doc)
+        for key in versioning.extract_query_versions(target.doc):
+            keys.add((family, versioning.canonical_version_key(key)))
+    return keys
+
+
+def version_first_rank(
+    hits: Sequence[Mapping[str, Any]],
+    expected_keys: set[tuple[str, Any]],
+    *,
+    versioning: Any,
+) -> int | None:
+    """1-based rank of the first hit whose ``(family, version)`` is expected (None when absent)."""
+    if not expected_keys:
+        return None
+    for idx, hit in enumerate(hits, start=1):
+        key = (
+            versioning.normalize_doc_family(str(hit.get("doc_name", ""))),
+            _version_key(versioning, str(hit.get("version", ""))),
+        )
+        if key in expected_keys:
+            return idx
+    return None
 
 
 def evaluate_query(
@@ -282,7 +351,8 @@ def evaluate_query(
     latency_ms: int = 0,
 ) -> dict[str, Any]:
     """Per-query evaluation detail for both the raw and explain-filtered views."""
-    eligible = explain_view(hits)
+    decisions = explain_decisions(hits, query=query.query)
+    eligible = [hit for hit, decision in zip(hits, decisions, strict=True) if decision.effective]
     explain_ranks = {id(hit): rank for rank, hit in enumerate(eligible, start=1)}
 
     expected_details: list[dict[str, Any]] = []
@@ -310,17 +380,34 @@ def evaluate_query(
         first_ranks[view] = best
         reciprocal_ranks[view] = round(1.0 / best, 6) if best else 0.0
 
+    versioning = _backend_module("versioning")
+    expected_version_keys = _expected_version_keys(versioning, query)
+    view_hits: dict[str, list[Mapping[str, Any]]] = {"raw": list(hits), "explain": eligible}
+    version_ranks = {
+        view: version_first_rank(view_hits[view], expected_version_keys, versioning=versioning)
+        for view in VIEWS
+    }
+    version_top1_match: dict[str, bool | None] = {
+        view: (version_ranks[view] == 1) if expected_version_keys else None for view in VIEWS
+    }
+
     hit_details: list[dict[str, Any]] = []
     for rank, hit in enumerate(hits, start=1):
+        decision = decisions[rank - 1]
         hit_details.append(
             {
                 "rank": rank,
                 "doc_name": str(hit.get("doc_name", "")),
+                "version": str(hit.get("version", "")),
                 "heading_path": str(hit.get("heading_path", "")),
                 "score": round(float(hit.get("score", 0.0)), 6),
                 "vector_score": round(float(hit.get("vector_score", 0.0)), 6),
                 "bm25_score": round(float(hit.get("bm25_score", 0.0)), 6),
-                "explain_eligible": is_explain_eligible(hit),
+                "explain_eligible": bool(decision.effective),
+                "explain_cause": (
+                    ("vector" if decision.vector_pass else "lexical") if decision.effective else None
+                ),
+                "explain_term_hits": int(decision.term_hits),
                 "explain_rank": explain_ranks.get(id(hit)),
                 "relevant": any(hit_matches(hit, target) for target in query.expected),
             }
@@ -334,6 +421,18 @@ def evaluate_query(
         "expected": expected_details,
         "first_rank": first_ranks,
         "reciprocal_rank": reciprocal_ranks,
+        "version": {
+            "expected": sorted(
+                f"{family}@{'.'.join(str(part) for part in key)}"
+                for family, key in expected_version_keys
+            ),
+            "explicit_query_versions": sorted(
+                ".".join(str(part) for part in key)
+                for key in versioning.extract_query_versions(query.query)
+            ),
+            "first_rank": version_ranks,
+            "top1_matches": version_top1_match,
+        },
         "hits": hit_details,
         "raw_hit_count": len(hits),
         "explain_hit_count": len(eligible),
@@ -351,6 +450,8 @@ def aggregate(details: Sequence[Mapping[str, Any]], view: str, ks: Sequence[int]
             result[f"hit_rate@{k}"] = 0.0
         result["mrr"] = 0.0
         result["citation_coverage"] = 0.0
+        result["version_count"] = 0
+        result["version_hit@1"] = 0.0
         return result
 
     for k in ks:
@@ -372,6 +473,20 @@ def aggregate(details: Sequence[Mapping[str, Any]], view: str, ks: Sequence[int]
         statistics.fmean(float(d["reciprocal_rank"][view]) for d in answerable), 4
     )
     result["citation_coverage"] = result[f"hit_rate@{max(ks)}"]
+    version_items = [
+        d for d in answerable if d["version"]["top1_matches"].get(view) is not None
+    ]
+    result["version_count"] = len(version_items)
+    result["version_hit@1"] = (
+        round(
+            statistics.fmean(
+                1.0 if d["version"]["top1_matches"][view] else 0.0 for d in version_items
+            ),
+            4,
+        )
+        if version_items
+        else 0.0
+    )
     return result
 
 
@@ -379,12 +494,29 @@ def no_hit_summary(details: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """Diagnostics for the no-hit class (never counted as a hit in recall/MRR)."""
     items = [d for d in details if d["type"] == "no_hit"]
     if not items:
-        return {"count": 0, "explain_leak_count": 0, "explain_leak_rate": 0.0, "leaked_ids": []}
+        return {
+            "count": 0,
+            "explain_leak_count": 0,
+            "explain_leak_rate": 0.0,
+            "lexical_leak_count": 0,
+            "lexical_leak_ids": [],
+            "vector_only_leak_count": 0,
+            "vector_only_leak_ids": [],
+            "leaked_ids": [],
+        }
     leaked = [d for d in items if d["explain_hit_count"] > 0]
+    lexical = [
+        d for d in leaked if any(h.get("explain_cause") == "lexical" for h in d["hits"])
+    ]
+    vector_only = [d for d in leaked if d not in lexical]
     return {
         "count": len(items),
         "explain_leak_count": len(leaked),
         "explain_leak_rate": round(len(leaked) / len(items), 4),
+        "lexical_leak_count": len(lexical),
+        "lexical_leak_ids": [d["id"] for d in lexical],
+        "vector_only_leak_count": len(vector_only),
+        "vector_only_leak_ids": [d["id"] for d in vector_only],
         "mean_raw_hits": round(statistics.fmean(d["raw_hit_count"] for d in items), 2),
         "mean_explain_hits": round(statistics.fmean(d["explain_hit_count"] for d in items), 2),
         "leaked_ids": [d["id"] for d in leaked],
@@ -483,18 +615,53 @@ def render_markdown(report: Mapping[str, Any]) -> str:
             lines.append(_metric_row(f"{view} / {qtype}", metrics, ks))
     lines.append("")
 
+    lines.append("## 版本感知（期望版本排第 1，OD-038）")
+    lines.append("")
+    lines.append("| 视图 | 样本数 | 期望版本排第 1 |")
+    lines.append("| --- | ---: | ---: |")
+    for view in VIEWS:
+        metrics = report["views"][view]["answerable"]
+        lines.append(
+            f"| {view} | {metrics.get('version_count', 0)} | "
+            f"{metrics.get('version_hit@1', 0.0):.3f} |"
+        )
+    lines.append("")
+    mismatched = [
+        d
+        for d in report["details"]
+        if d["type"] != "no_hit" and d["version"]["top1_matches"].get("raw") is False
+    ]
+    if mismatched:
+        lines.append("raw 视图 top1 的（文档族, 版本）与期望不一致：")
+        for detail in mismatched:
+            top1 = detail["hits"][0] if detail["hits"] else {}
+            lines.append(
+                f"- `{detail['id']}` 期望 `{', '.join(detail['version']['expected'])}`；"
+                f"top1 `{top1.get('doc_name', '')}`（{top1.get('version', '')}），"
+                f"期望版本首个排名 {detail['version']['first_rank'].get('raw')}"
+            )
+        lines.append("")
+
     no_hit = report["views"]["explain"]["no_hit"]
     lines.append("## 无命中类（诊断，不计入 recall / MRR）")
     lines.append("")
     lines.append(
-        f"- 样本 {no_hit['count']} 条；explain 视图仍有可用命中（bm25>0 或 vector>=0.28）的"
+        f"- 样本 {no_hit['count']} 条；explain 视图仍有「有效命中」（CCR-016）的"
         f" {no_hit['explain_leak_count']} 条（leak_rate={no_hit['explain_leak_rate']}）"
+    )
+    lines.append(
+        f"  - 词法分支泄漏 {no_hit.get('lexical_leak_count', 0)} 条"
+        f"（`{', '.join(no_hit.get('lexical_leak_ids', [])) or '无'}`）；"
+        f"仅向量分支泄漏 {no_hit.get('vector_only_leak_count', 0)} 条"
+        f"（`{', '.join(no_hit.get('vector_only_leak_ids', [])) or '无'}`）"
     )
     if no_hit.get("leaked_ids"):
         lines.append(f"- 泄漏样本：`{', '.join(no_hit['leaked_ids'])}`")
     lines.append("")
-    lines.append("| id | query | raw 命中 | explain 可用命中 | top1 vector | top1 bm25 |")
-    lines.append("| --- | --- | ---: | ---: | ---: | ---: |")
+    lines.append(
+        "| id | query | raw 命中 | explain 可用命中 | top1 vector | top1 bm25 | top1 判定 | top1 实词命中 |"
+    )
+    lines.append("| --- | --- | ---: | ---: | ---: | ---: | --- | ---: |")
     for detail in report["details"]:
         if detail["type"] != "no_hit":
             continue
@@ -509,6 +676,8 @@ def render_markdown(report: Mapping[str, Any]) -> str:
                     str(detail["explain_hit_count"]),
                     f"{top1.get('vector_score', 0.0):.3f}",
                     f"{top1.get('bm25_score', 0.0):.3f}",
+                    str(top1.get("explain_cause") or "-"),
+                    str(top1.get("explain_term_hits", 0)),
                 ]
             )
             + " |"
