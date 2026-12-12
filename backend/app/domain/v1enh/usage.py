@@ -17,8 +17,10 @@ ProviderUsageRange = Literal["30d", "month", "all"]
 DailyUsageRange = Literal["7d", "30d", "month"]
 
 # Approved reference pricing table effective date (Decision 17 / OD-019 / CCR-006 §3.4).
+# Re-verified against official pricing pages on 2026-12-11 (CCR-008); pay-as-you-go list prices,
+# lowest tier where the provider uses volume tiers.
 # Applies ONLY to newly recorded usage entries; historical records are never recalculated.
-PRICING_UPDATED_AT = "2026-12-06"
+PRICING_UPDATED_AT = "2026-12-11"
 
 # Generic fallback rates (CNY) for unrecognized providers/models; never reported externally.
 # - ASR: ~0.0024 CNY / minute (0.144 CNY / hour)
@@ -30,15 +32,24 @@ LLM_INPUT_CNY_PER_1K = 0.002
 LLM_OUTPUT_CNY_PER_1K = 0.006
 EMBEDDING_CNY_PER_1K = 0.0005
 
-# Provider-specific reference rates (CNY, Decision 17 §2.2 & CCR-006 §3.4).
-VOLCENGINE_ASR_CNY_PER_HOUR = 1.00
-DASHSCOPE_ASR_CNY_PER_HOUR = 0.86
+# Provider-specific reference rates (CNY, Decision 17 §2.2 & CCR-006 §3.4; sources in CCR-008).
+# Volcengine 豆包语音：豆包流式语音识别模型 2.0 后付费 1 元/小时；1.0（大模型流式语音识别，历史模型价格）4.5 元/小时
+VOLCENGINE_ASR_2_0_CNY_PER_HOUR = 1.00
+VOLCENGINE_ASR_1_0_CNY_PER_HOUR = 4.50
+# DashScope 实时 ASR（华北2 北京）：paraformer-realtime-v2 0.00024 元/秒；fun-asr-realtime 与 qwen3-asr-flash-realtime 0.00033 元/秒
+DASHSCOPE_ASR_PARAFORMER_CNY_PER_HOUR = 0.864
+DASHSCOPE_ASR_FUN_QWEN3_CNY_PER_HOUR = 1.188
+# Tencent 实时语音识别后付费最低阶梯（0~299 小时/日）3.20 元/小时
+TENCENT_ASR_CNY_PER_HOUR = 3.20
+# DashScope qwen-plus（华北2 北京，输入 ≤128k，非思考）：输入 0.8 元/百万 tokens，输出 2 元/百万 tokens
 DASHSCOPE_QWEN_PLUS_INPUT_CNY_PER_1K = 0.0008
 DASHSCOPE_QWEN_PLUS_OUTPUT_CNY_PER_1K = 0.002
-DASHSCOPE_EMBEDDING_CNY_PER_1K = 0.0007
+# DashScope text-embedding-v3 / v4：0.0005 元/千输入 tokens
+DASHSCOPE_EMBEDDING_CNY_PER_1K = 0.0005
 
 _VOLCENGINE_ALIASES = frozenset({"volcengine", "doubao", "bytedance"})
 _DASHSCOPE_ALIASES = frozenset({"dashscope", "aliyun", "alibaba", "qwen"})
+_TENCENT_ALIASES = frozenset({"tencent"})
 
 
 @dataclass(frozen=True)
@@ -74,19 +85,44 @@ def resolve_unit_price_ref(
 
     if kind == "asr":
         if prov in _VOLCENGINE_ALIASES:
+            # `bigmodel_*` engines map to 豆包流式语音识别 1.0（历史模型价格）; `seedasr_*` map to 2.0
+            if mod.startswith("bigmodel"):
+                return UnitPriceRef(
+                    basis="provider_table",
+                    label="¥4.50 / 小时",
+                    unit="hour",
+                    cny_per_unit=VOLCENGINE_ASR_1_0_CNY_PER_HOUR,
+                    updated_at=PRICING_UPDATED_AT,
+                )
             return UnitPriceRef(
                 basis="provider_table",
                 label="¥1.00 / 小时",
                 unit="hour",
-                cny_per_unit=VOLCENGINE_ASR_CNY_PER_HOUR,
+                cny_per_unit=VOLCENGINE_ASR_2_0_CNY_PER_HOUR,
                 updated_at=PRICING_UPDATED_AT,
             )
         if prov in _DASHSCOPE_ALIASES:
+            if mod.startswith("fun-asr") or mod.startswith("qwen3-asr"):
+                return UnitPriceRef(
+                    basis="provider_table",
+                    label="¥1.188 / 小时",
+                    unit="hour",
+                    cny_per_unit=DASHSCOPE_ASR_FUN_QWEN3_CNY_PER_HOUR,
+                    updated_at=PRICING_UPDATED_AT,
+                )
             return UnitPriceRef(
                 basis="provider_table",
-                label="¥0.86 / 小时",
+                label="¥0.864 / 小时",
                 unit="hour",
-                cny_per_unit=DASHSCOPE_ASR_CNY_PER_HOUR,
+                cny_per_unit=DASHSCOPE_ASR_PARAFORMER_CNY_PER_HOUR,
+                updated_at=PRICING_UPDATED_AT,
+            )
+        if prov in _TENCENT_ALIASES:
+            return UnitPriceRef(
+                basis="provider_table",
+                label="¥3.20 / 小时",
+                unit="hour",
+                cny_per_unit=TENCENT_ASR_CNY_PER_HOUR,
                 updated_at=PRICING_UPDATED_AT,
             )
         return UnitPriceRef(
@@ -122,7 +158,7 @@ def resolve_unit_price_ref(
         ):
             return UnitPriceRef(
                 basis="provider_table",
-                label="¥0.0007 / 千 tok",
+                label="¥0.0005 / 千 tok",
                 unit="1k_tokens",
                 cny_per_unit=DASHSCOPE_EMBEDDING_CNY_PER_1K,
                 updated_at=PRICING_UPDATED_AT,

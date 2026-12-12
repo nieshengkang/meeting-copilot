@@ -1,6 +1,6 @@
 # 02 — Knowledge Base Contract v0.1（M2 知识库与混合检索契约）
 
-- **状态**：Approved（随 Wave 2 落地，并于 2026-11-29 经 [CCR-004](../../planning/ccr/CCR-004-multi-format-kb-upload-and-table-chunking.md) 扩展多格式上传与超长表格分块规则）
+- **状态**：Approved（随 Wave 2 落地，并于 2026-11-29 经 [CCR-004](../../planning/ccr/CCR-004-multi-format-kb-upload-and-table-chunking.md) 扩展多格式上传与超长表格分块规则；2026-12-11 依 [CCR-007](../../planning/ccr/CCR-007-docs-alignment-with-current-implementation.md) 修订，修订点见文末「修订记录」）
 - **适用阶段**：Wave 2 ~ Wave 11（多知识库管理、`.docx`/`.md`/`.pdf`/`.xlsx`/`.xls`/`.csv`/`.txt` 解析分块、LanceDB + BM25 混合检索、预览与检索测试页）
 - **权威依据**：[01-SSOT-Meeting-Copilot-v1.0.md](../00-ssot/01-SSOT-Meeting-Copilot-v1.0.md)、[01-PRD-Meeting-Copilot-v1.0.md §5.6](../01-prd/01-PRD-Meeting-Copilot-v1.0.md)、[15-Wave11-多格式文档导入与大表分块增量裁决-v1.0.md](../01-prd/15-Wave11-多格式文档导入与大表分块增量裁决-v1.0.md)、[01-Local-Core-Contract-v0.1.md](01-Local-Core-Contract-v0.1.md)
 
@@ -40,7 +40,7 @@
    - 普通散文段落目标块长 **`300 ~ 800` 字符**，同一节超长切分时相邻块保留 **`50` 字符重叠**；
    - **表格完整性与表头复写铁律（`MAX_TABLE_CHUNK_CHARS = 1200`）**：
      - 单个 Markdown 表格总长 **`≤ 1,200` 字符** 时整体保留在同一个块内，严禁从表格中间切断；
-     - 单个 Markdown 表格总长 **`> 1,200` 字符** 时，按**完整数据行边界**拆分为多个连续表格子块（每子块目标 `≤ 1,200` 字符），且**每一个拆分子块顶部必须自动重复携带原表的表头行与分隔行**（`| ... |\n| --- |`）；若单行本身连同表头已超 `1,200` 字符，该行连同表头独占一块（极端超长单行做保列数安全截断，严禁破坏管道符列结构）；
+     - 单个 Markdown 表格总长 **`> 1,200` 字符** 时，按**完整数据行边界**拆分为多个连续表格子块（每子块目标 `≤ 1,200` 字符），且**每一个拆分子块顶部必须自动重复携带原表的表头行与分隔行**（`| ... |\n| --- |`）；若单行本身连同表头已超 `1,200` 字符，该行连同表头独占一块（极端超长单行做保列数安全截断，单行上限 `MAX_SINGLE_TABLE_ROW_CHARS = 6000` 字符，严禁破坏管道符列结构）；
    - 每块必带 `heading_path`（如 `积分体系 V2 › 3. 规则 › 3.2 过期策略`、`接口字典.xlsx` 中的 `错误码清单` 或 `第 3 页`）、`chunk_index`、`char_count`。
 3. **Embedding 与 LanceDB 索引**：
    - `EmbeddingProvider` 扩展 `embed_texts(texts: list[str]) -> EmbeddingBatchResult(vectors, dim, provider, model, is_mock)`；
@@ -99,7 +99,7 @@
   ```
 - `POST /api/v1/kbs` — Request: `{ "name": "积分项目", "description": "" }` → Response `201`（返回新建 KB 摘要）
 - `PATCH /api/v1/kbs/{kb_id}` — Request: `{ "name"?: "...", "description"?: "...", "enabled"?: true }` → Response `200`
-- `DELETE /api/v1/kbs/{kb_id}` — 删除知识库及下属文档、磁盘文件与向量表（不允许删除最后一个剩余知识库或 `default`？约定：`default` 不可删除，其余可删） → Response `200` `{ "deleted": true, "kb_id": "..." }`
+- `DELETE /api/v1/kbs/{kb_id}` — 删除知识库及下属文档、磁盘文件与向量表（`default` 不可删除，其余可删；实现仅保护 `default`，不额外保护「最后一个剩余知识库」） → Response `200` `{ "deleted": true, "kb_id": "..." }`
 - `POST /api/v1/kbs/{kb_id}/reindex` — 使用当前设置中的 Embedding 模型重新向量化该库下所有已解析文档 → Response `200` `{ "kb_id": "...", "reindexed_docs": 3, "reindexed_chunks": 42, "embedding_dim": 64, "is_mock": true }`
 
 ### 4.2 文档导入与管理
@@ -109,7 +109,7 @@
     - `file`：上传文件（`.docx` / `.md` / `.pdf` / `.xlsx` / `.xls` / `.csv` / `.txt`，≤ 50MB）
     - `conflict_policy`：`ask`（默认，同名返回 `409 DOC_CONFLICT` 并在 `details.existing_doc_id` 给出旧文档 ID）| `overwrite`（覆盖旧文档并重建其分块和向量）| `keep_new_version`（作为新文档保留，自动追加版本或时间戳区分）
   - Response `201`（返回文档对象，含 `status`, `chunk_count`, `version`, `is_mock`）
-  - 注：M2 先采用清晰可控的同步返回或协程内完成解析入库（单文件测试确定性强），若后续大文件需进度推送可在 M2.5/M3 复用 WS 事件 `kb.document.status`。
+  - 注：上传为同步解析入库（协程内完成，单文件测试确定性强）；截至 v1.9.0 未实现 WS 进度事件（`kb.document.status` 不存在）。
 - `GET /api/v1/documents/{doc_id}` — 文档预览接口，返回 `{ "document": {...}, "content_md": "...", "chunks": [{ "id", "chunk_index", "heading_path", "content", "char_count" }] }`（同时满足前端预览与 M4 点击出处高亮对应片段）
 - `PATCH /api/v1/documents/{doc_id}` — Request: `{ "enabled"?: true, "version"?: "V2.3" }` → Response `200`
 - `POST /api/v1/documents/{doc_id}/reparse` — 基于本地保存的原始文件重新解析、分块并向量化 → Response `200`
@@ -153,3 +153,11 @@
     ]
   }
   ```
+
+---
+
+## 5. 修订记录
+
+| 日期 | 修订 | 依据 |
+|---|---|---|
+| 2026-12-11 | 删除知识库条款去除草案问号并与实现对齐（仅保护 `default`）；超长单行补充 `MAX_SINGLE_TABLE_ROW_CHARS = 6000` 上限；上传进度说明改为「未实现 `kb.document.status`」 | [CCR-007](../../planning/ccr/CCR-007-docs-alignment-with-current-implementation.md)（人工 CTO 2026-12-11 批准） |

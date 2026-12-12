@@ -35,7 +35,9 @@ export type ApiErrorCode =
   // Contract 05 (M5 Summary, History Search, Glossary & Usage)
   | 'SUMMARY_NOT_FOUND'
   | 'TERM_NOT_FOUND'
-  | 'TERM_CONFLICT';
+  | 'TERM_CONFLICT'
+  // Contract 05 §3.5 (Wave 16 多格式导出 / 20 号增量裁决)
+  | 'TRANSCRIPT_NOT_FOUND';
 
 export interface ApiErrorDetail {
   code: ApiErrorCode | string;
@@ -920,6 +922,21 @@ export interface MeetingSummaryDocument {
 
 export interface ExportSummaryMarkdownResult {
   content: string;
+  filename: string;
+  contentType: string;
+}
+
+/** Wave 16 / 20 号增量裁决：纪要导出格式（PDF 由客户端本地打印，不经后端） */
+export type SummaryExportFormat = 'md' | 'docx' | 'html';
+
+/** Wave 16 / 20 号增量裁决：转写导出格式 */
+export type TranscriptExportFormat = 'srt' | 'vtt' | 'txt' | 'md';
+
+/** Wave 16 / 20 号增量裁决：转写导出通道过滤 */
+export type TranscriptExportChannel = 'all' | 'loopback' | 'mic';
+
+export interface ExportFileResult {
+  blob: Blob;
   filename: string;
   contentType: string;
 }

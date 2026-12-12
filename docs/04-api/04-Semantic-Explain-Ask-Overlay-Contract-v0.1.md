@@ -1,6 +1,6 @@
 # 04 — Semantic Segment, RAG Explain, Follow-up Ask & Overlay Contract v0.1（M4 MVP 核心契约）
 
-- **状态**：Draft（随 Wave 4 规划 PR 批准生效）
+- **状态**：Approved（随 Wave 4 规划 PR 批准生效；2026-12-11 依 [CCR-007](../../planning/ccr/CCR-007-docs-alignment-with-current-implementation.md) 修订，修订点见文末「修订记录」）
 - **适用阶段**：Wave 4（M4 MVP：语义分段器、RAG 四块流式人话解释、PRD 出处点击高亮跳转、会中追问、置顶悬浮窗）
 - **权威依据**：[01-SSOT-Meeting-Copilot-v1.0.md §4.2~4.4](../00-ssot/01-SSOT-Meeting-Copilot-v1.0.md)、[01-PRD-Meeting-Copilot-v1.0.md §5.4~5.5, §5.8, §5.11, §7.1, 附录 A](../01-prd/01-PRD-Meeting-Copilot-v1.0.md)
 
@@ -16,7 +16,7 @@
 - **成段触发条件（满足任一即切出 `segment`）**：
   1. **停顿触发**：距当前缓冲最后一条 `utterance.end_ms` 停顿 ≥ `settings.explain.pause_seconds`（默认 `2.0s`）；
   2. **字数触发**：当前缓冲累计字符数 ≥ `settings.explain.max_chars`（默认 `150` 字）；
-  3. **说话人切换触发**：新到达 `utterance.speaker_id` 与当前缓冲不同，且当前缓冲累计字符数 ≥ `90` 字（`DEFAULT_SPEAKER_SWITCH_MIN_CHARS=90`，可配置）；围绕同一业务细节的短促多轮问答保留在同一语义段内；
+  3. **说话人切换触发**：新到达 `utterance.speaker_id` 与当前缓冲不同，且当前缓冲累计字符数 ≥ `90` 字（`DEFAULT_SPEAKER_SWITCH_MIN_CHARS=90`；后端可经 `settings.explain.speaker_switch_min_chars` 覆盖，默认设置与设置页未暴露该字段，仅 API 层可调）；围绕同一业务细节的短促多轮问答保留在同一语义段内；
   4. **时长上限触发**：当前缓冲 `last_end_ms - first_start_ms` ≥ `settings.explain.max_seconds * 1000`（默认 `45000ms`）；
   5. **手动立即触发**：收到 WS `control(action="explain_now")` 或 `POST /api/v1/meetings/{meeting_id}/explain-now`（若缓冲非空则立即将缓冲切段解释；若缓冲为空则对最近一条尚未成段的 `utterance` 强制成段解释）。
 - **模拟回放自动冲刷**：在 `POST /api/v1/meetings/replay` 回放结束时，若分段缓冲中仍有满足过滤条件的待切分发言，自动 flush 成段并触发解释。
@@ -39,7 +39,7 @@
 - **并发限制、背压合并与超时降级（SSOT §4.4 & PRD §5.5）**：
   - 同一会议最多同时进行 **`2` 路**流式解释；
   - 当待解释队列中积压的未开始段落数 **> `3` 段**时，将积压队列中的待处理段落合并为一个新段落（标记 `is_merged: true`，合并 `utterance_ids` 与 `raw_text`），前端卡片显示「合并解释」徽标；
-  - 单次解释流式生成超时（默认 `15000ms` 无 token，支持测试注入缩短）：若已配置 `settings.llm.fallback_profile_id` 且备用档案可用，自动切换备用模型重试一次（标记 `used_fallback: true`）；否则将该段状态置为 `failed` 并推送 `explain.error`。
+  - 单次解释流式生成超时（默认 `15000ms` 无 token，支持测试注入缩短）：若已配置 `settings.llm.fallback_profile_id` 且备用档案可用，自动切换备用模型重试一次（标记 `used_fallback: true`）；否则将该段状态置为 `failed`，并通过通用 `error` 事件推送（`payload` 含 `code`、`message`、`segment_id`、`meeting_id`；不存在独立的 `explain.error` 事件类型）。**超时口径为空闲超时：连续 `15000ms` 无 token 即判定超时；另设总时长兜底（默认 `60000ms`，支持测试注入），持续出 token 的生成不会在 15 秒空闲窗口被掐断；超过 60 秒总时长兜底仍会被掐断并走备用模型**（2026-12-12，[CCR-009](../../planning/ccr/CCR-009-true-streaming-explain.md)）。
 
 ### 1.3 会中追问（Follow-up Q&A）
 - 输入：`question`（必填）、可选 `selected_text`、可选 `segment_id`；
@@ -222,6 +222,8 @@ Wave 10 起，`utterances.speaker_confidence` 与 `speakers` 声纹字段参与�
 }
 ```
 
+> **增量语义（2026-12-12，[CCR-009](../../planning/ccr/CCR-009-true-streaming-explain.md)）**：`explain.delta` 为**临时增量（provisional）**——同一区块可有多条增量，前端按区块追加渲染；`explain.done.sections` 为**权威终稿**，前端以 `done` 覆盖。反幻觉后处理（无命中强制文案、缺失 `[#1]` 时补出处）只在 `done` 生效，允许 `delta` 与 `done` 存在尾部差异。**无命中（`citations` 为空）时不推送 `relation` 的模型原文增量**：后端在模型进入 `relation` 区块时直接推送一次权威无命中文案，模型原文不进入增量；终稿 `relation` 亦无条件等于该权威文案，模型在文案后追加的内容一律丢弃（独立 Reviewer 审查 H2 及复审）。
+
 ### 4.3 `explain.done`（BE → FE，单段解释完成并已持久化）
 ```json
 {
@@ -270,7 +272,20 @@ Wave 10 起，`utterances.speaker_confidence` 与 `speakers` 声纹字段参与�
 ## 5. Electron 置顶悬浮窗契约（`window.copilotBridge` 扩展）
 
 在 `frontend/electron/preload.ts` 与 `frontend/src/types/bridge.ts` 中向后兼容扩展悬浮窗控制接口（Renderer 仍严禁直接导入 `electron`）：
-- `toggleFloatingWindow(): Promise<{ open: boolean; opacity: number; alwaysOnTop: boolean }>`（同时绑定全局快捷键 `CommandOrControl+Shift+M`）
-- `setFloatingWindowOptions(opts: { open?: boolean; opacity?: number; alwaysOnTop?: boolean }): Promise<{ open: boolean; opacity: number; alwaysOnTop: boolean }>`（透明度范围 `0.5 ~ 1.0`）
-- `getFloatingWindowState(): Promise<{ open: boolean; opacity: number; alwaysOnTop: boolean }>`
+- `FloatingWindowState`：`{ open: boolean; opacity: number; alwaysOnTop: boolean; contentProtection?: boolean; collapsed?: boolean }`
+- `FloatingWindowOptionsPatch`：`{ open?: boolean; opacity?: number; alwaysOnTop?: boolean; contentProtection?: boolean; collapsed?: boolean; focusMain?: boolean }`
+- `toggleFloatingWindow(): Promise<FloatingWindowState>`（默认全局快捷键 `Alt+Shift+M`，保留 `Ctrl+Shift+M` 兼容别名；可在「系统设置 → 外观与快捷键」自定义）
+- `setFloatingWindowOptions(opts: FloatingWindowOptionsPatch): Promise<FloatingWindowState>`（透明度范围 `0.5 ~ 1.0`，默认 `0.92`；`contentProtection` 默认 `true`（防共享隐身）；`collapsed` 切换折叠胶囊；`focusMain !== false` 时聚焦主窗口）
+- `getFloatingWindowState(): Promise<FloatingWindowState>`
+- 窗口尺寸：展开默认 `400×540`，最小 `340×320`；折叠态收敛为 `260×44` 胶囊条（不可缩放，展开后恢复原尺寸）。
 - 悬浮窗加载同一前端入口并带路由查询参数 `?window=floating`，与主窗口共享同一个本地后端 REST + WebSocket 实时事件流。
+
+---
+
+## 6. 修订记录
+
+| 日期 | 修订 | 依据 |
+|---|---|---|
+| 2026-12-11 | 状态 `Draft` → `Approved`；§1.1 说话人切换阈值「可配置」限定为 API 层；§1.2 解释失败事件由 `explain.error` 更正为通用 `error`；§5 悬浮窗契约按 Wave 8 实现更新（`Alt+Shift+M` 默认快捷键、`contentProtection` / `collapsed` / `focusMain`、尺寸与透明度默认值） | [CCR-007](../../planning/ccr/CCR-007-docs-alignment-with-current-implementation.md)（人工 CTO 2026-12-11 批准） |
+| 2026-12-12 | §1.2 超时口径明确为「连续 `15000ms` 无 token」空闲超时 + `60000ms` 总时长兜底；§4.2 明确 `explain.delta` 为临时增量、`explain.done.sections` 为权威终稿 | [CCR-009](../../planning/ccr/CCR-009-true-streaming-explain.md)（2026-12-12 批准） |
+| 2026-12-12 | §1.2 措辞与实现对齐（60 秒总兜底仍会掐断并走备用模型）；§4.2 补充「无命中时不推送 `relation` 模型原文增量，终稿无条件等于权威文案」 | PR #99 独立 Reviewer 审查（High H1 / H2 / Medium 2） |

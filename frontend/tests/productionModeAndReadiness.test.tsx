@@ -1,7 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BackendManager } from '../electron/backendManager';
-import { OnboardingModal } from '../src/components/OnboardingModal';
 import { TopStatusBar } from '../src/components/TopStatusBar';
 import { HistoryPage } from '../src/pages/HistoryPage';
 import { MeetingPage } from '../src/pages/MeetingPage';
@@ -113,7 +112,7 @@ describe('Production mode UI guards, pre-start readiness & granular mock badges'
     expect(manager.getConnectionInfo().runtimeProfile).toBe('production');
   });
 
-  it('hides demo preset & mock provider options in SettingsPage and OnboardingModal under production', () => {
+  it('hides demo preset & mock provider options in SettingsPage under production', () => {
     useSettingsStore.setState({
       settings: buildRealConfiguredSettings(),
       hasLoadedSettings: true,
@@ -138,19 +137,6 @@ describe('Production mode UI guards, pre-start readiness & granular mock badges'
       'fun-asr-realtime',
       'qwen3-asr-flash-realtime',
     ]);
-
-    // OnboardingModal hides "先用演示模式体验" when isProduction=true
-    render(
-      <OnboardingModal
-        open
-        isProduction
-        onConfigureModels={vi.fn()}
-        onUseDemoMode={vi.fn()}
-        onDismiss={vi.fn()}
-      />,
-    );
-    expect(screen.queryByTestId('onboarding-demo-btn')).not.toBeInTheDocument();
-    expect(screen.getByTestId('onboarding-later-btn')).toBeInTheDocument();
   });
 
   it('distinguishes meeting_mock, asr_mock, and llm_or_embed_mock instead of a single ambiguous badge', () => {

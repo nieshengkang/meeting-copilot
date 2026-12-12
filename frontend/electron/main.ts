@@ -37,6 +37,8 @@ import {
   SPLASH_STATE_CHANNEL,
   type AppStatusSnapshot,
   type DesktopNotificationPayload,
+  type ExportSummaryPdfRequest,
+  type ExportSummaryPdfResult,
   type FloatingWindowOptionsPatch,
   type FloatingWindowState,
   type GlobalActionName,
@@ -546,7 +548,98 @@ async function syncStoredSecretsToBackend(): Promise<SecretSyncResult> {
   }
 }
 
-function registerIpcHandlers(): void {
+/** Wave 16 / 20 号增量裁决：本地打印纪要 PDF 的 HTML 体积上限（8 MB） */
+const MAX_SUMMARY_PDF_HTML_BYTES = 8 * 1024 * 1024;
+
+/**
+ * Sanitize the renderer-supplied suggested filename into a single safe PDF basename.
+ * Path separators, Windows-reserved characters and control chars are replaced so the
+ * Save dialog default path can never escape the user's Documents directory.
+ */
+function sanitizePdfFilename(raw: unknown): string {
+  const cleaned = (typeof raw === 'string' ? raw : '')
+    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^\.+/, '');
+  const base = cleaned.slice(0, 120).trim();
+  return base.toLowerCase().endsWith('.pdf') ? base : `${base || '会议纪要'}.pdf`;
+}
+
+export function registerIpcHandlers(): void {
+  ipcMain.handle(
+    IPC_CHANNELS.EXPORT_SUMMARY_PDF,
+    async (_event, req: ExportSummaryPdfRequest): Promise<ExportSummaryPdfResult> => {
+      const html = typeof req?.html === 'string' ? req.html : '';
+      if (!html.trim()) {
+        throw new Error('导出内容为空，无法生成 PDF');
+      }
+      if (Buffer.byteLength(html, 'utf-8') > MAX_SUMMARY_PDF_HTML_BYTES) {
+        throw new Error('纪要内容过长，超出本地 PDF 导出上限（8 MB）');
+      }
+
+      const parentWin = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+      const dialogOptions: Electron.SaveDialogOptions = {
+        title: '导出会议纪要 PDF',
+        defaultPath: path.join(
+          app.getPath('documents'),
+          sanitizePdfFilename(req?.suggestedFilename),
+        ),
+        filters: [{ name: 'PDF 文档 (*.pdf)', extensions: ['pdf'] }],
+      };
+      const saveResult = parentWin
+        ? await dialog.showSaveDialog(parentWin, dialogOptions)
+        : await dialog.showSaveDialog(dialogOptions);
+
+      if (saveResult.canceled || !saveResult.filePath) {
+        return { canceled: true };
+      }
+
+      const targetPath = saveResult.filePath.toLowerCase().endsWith('.pdf')
+        ? saveResult.filePath
+        : `${saveResult.filePath}.pdf`;
+      const tempHtmlPath = path.join(
+        app.getPath('temp'),
+        `meeting-copilot-summary-${crypto.randomUUID()}.html`,
+      );
+      let printWindow: BrowserWindow | null = null;
+      try {
+        await fs.promises.writeFile(tempHtmlPath, html, { encoding: 'utf-8', mode: 0o600 });
+        printWindow = new BrowserWindow({
+          show: false,
+          width: 794,
+          height: 1123,
+          webPreferences: {
+            sandbox: true,
+            contextIsolation: true,
+            nodeIntegration: false,
+            javascript: false,
+            webviewTag: false,
+            devTools: false,
+          },
+        });
+        printWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+        printWindow.webContents.on('will-navigate', (event) => {
+          event.preventDefault();
+        });
+        await printWindow.loadFile(tempHtmlPath);
+        const pdfBuffer = await printWindow.webContents.printToPDF({
+          printBackground: true,
+          pageSize: 'A4',
+          margins: { top: 0.4, bottom: 0.4, left: 0.4, right: 0.4 },
+        });
+        await fs.promises.writeFile(targetPath, pdfBuffer);
+        return { canceled: false, filePath: targetPath };
+      } finally {
+        if (printWindow && !printWindow.isDestroyed()) {
+          printWindow.destroy();
+        }
+        // Temp HTML holds meeting content: always delete it, even on failure
+        await fs.promises.rm(tempHtmlPath, { force: true }).catch(() => undefined);
+      }
+    },
+  );
+
   ipcMain.handle(IPC_CHANNELS.GET_BACKEND_CONNECTION, () => {
     if (!backendManager) {
       throw new Error('BackendManager not initialized');

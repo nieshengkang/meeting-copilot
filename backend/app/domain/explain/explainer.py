@@ -2,17 +2,30 @@
 
 Architectural boundary:
 - Must NEVER import `app.domain.kb`, `app.domain.realtime`, `app.domain.session_state`, or `app.api.*`.
+
+Streaming (CCR-009, 2026-12-12):
+- The LLM is asked to emit plain text with explicit section markers
+  (`<<<TALK>>> ... <<<LOGIC>>> ... <<<RELATION>>> ... <<<QUESTIONS>>> ...`).
+- Tokens are split incrementally: as soon as a section marker is recognized its content is
+  pushed through `on_delta`; a partial marker split across tokens is held back until it resolves.
+- `explain.delta` payloads are provisional; the authoritative final sections are returned in
+  `GeneratedExplanation` (persisted and broadcast as `explain.done`).
+- If the model ignores the markers (JSON / Markdown headings / plain text), the raw output is
+  buffered and parsed by the legacy parser, then emitted section by section.
 """
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
 import re
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, cast
 
+from app.core.errors import AppError, ErrorCode
 from app.providers.base import LLMProvider
 from app.providers.mock import MockLLMProvider
 from app.storage.explain_repo import CitationRecord, SegmentRecord
@@ -24,6 +37,32 @@ ExplainSectionKey = Literal["talk", "logic", "relation", "questions"]
 
 NO_KB_CONTENT_EMPTY_MSG = "知识库中未找到相关内容（导入 PRD 可获得历史对比）"
 NO_KB_CONTENT_NO_HIT_MSG = "知识库中未找到相关内容"
+
+SECTION_KEYS: tuple[ExplainSectionKey, ...] = ("talk", "logic", "relation", "questions")
+SECTION_MARKERS: dict[ExplainSectionKey, str] = {
+    "talk": "<<<TALK>>>",
+    "logic": "<<<LOGIC>>>",
+    "relation": "<<<RELATION>>>",
+    "questions": "<<<QUESTIONS>>>",
+}
+
+# Marker grammar: `<<<KEY>>>` with at most one space on each side, case-insensitive.
+_MARKER_RE = re.compile(r"<<<( ?)(TALK|LOGIC|RELATION|QUESTIONS)( ?)>>>", re.IGNORECASE)
+_MARKER_VARIANTS: tuple[str, ...] = tuple(
+    f"<<<{left}{name}{right}>>>"
+    for name in sorted({key.upper() for key in SECTION_KEYS} | {key.lower() for key in SECTION_KEYS})
+    for left in ("", " ")
+    for right in ("", " ")
+)
+_MAX_MARKER_LEN = max(len(variant) for variant in _MARKER_VARIANTS)
+# Case-insensitive holdback: `_MARKER_RE` accepts any casing, so a partial marker must be
+# matched case-insensitively as well (otherwise `<<<Log` + `ic>>>` leaks the marker as text).
+_MARKER_VARIANTS_UPPER: tuple[str, ...] = tuple(variant.upper() for variant in _MARKER_VARIANTS)
+# Text emitted before the first marker is treated as preamble and ignored in marked mode.
+# Beyond this limit we stop waiting for a marker and degrade to legacy parsing.
+_PREAMBLE_LIMIT_CHARS = 512
+# Chunk size used when a section cannot be streamed (Mock provider / legacy output formats).
+_DELTA_CHUNK_CHARS = 24
 
 
 @dataclass(frozen=True)
@@ -197,6 +236,13 @@ def format_explanation_markdown(
     )
 
 
+def _active_section_keys(verbosity: VerbosityLevel) -> tuple[ExplainSectionKey, ...]:
+    """Sections allowed to appear in deltas / final output for the given verbosity."""
+    if verbosity == "concise":
+        return ("talk", "questions")
+    return SECTION_KEYS
+
+
 def _build_explain_messages(
     *,
     raw_text: str,
@@ -217,11 +263,13 @@ def _build_explain_messages(
         else:
             kb_block = NO_KB_CONTENT_EMPTY_MSG if kb_empty else NO_KB_CONTENT_NO_HIT_MSG
 
+    marker_order = " → ".join(SECTION_MARKERS[key] for key in _active_section_keys(verbosity))
     system_prompt = (
         "你是会议需求评审助手（业务翻译官）。输入可能包含多位远端参会者的多轮问答剧本"
         "（形如「[角色]：内容」），也可能残留单句内未切开的重叠抢话或反问。"
-        "请先辨析「谁提出疑问/诉求、谁给出确认/解答、哪些仍是未决争议」，再翻译成大白话，输出 JSON 对象，"
-        "包含键 talk, logic, relation, questions。\n"
+        "请先辨析「谁提出疑问/诉求、谁给出确认/解答、哪些仍是未决争议」，再翻译成大白话。\n"
+        "输出格式（必须严格遵守）：按固定顺序输出纯文本，每个区块以标记开头，依次为 "
+        f"{marker_order}；标记之后只写该区块正文，不要输出 JSON、Markdown 标题、代码块围栏或任何额外说明。\n"
         "反幻觉铁律：relation 区块只能依据提供的知识库检索片段并标注 [#编号]；"
         "若知识库无命中，relation 必须原样输出「知识库中未找到相关内容」。"
     )
@@ -237,6 +285,134 @@ def _build_explain_messages(
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": user_prompt},
     ]
+
+
+def _find_marker(text: str) -> tuple[int, int, ExplainSectionKey] | None:
+    """Return `(start, end, section_key)` of the first complete marker in `text`."""
+    match = _MARKER_RE.search(text)
+    if match is None:
+        return None
+    return match.start(), match.end(), cast(ExplainSectionKey, match.group(2).lower())
+
+
+def _partial_marker_suffix_len(text: str) -> int:
+    """Length of the longest suffix that could still grow into a complete marker."""
+    tail = text[-_MAX_MARKER_LEN:]
+    if "<" not in tail:
+        return 0
+    for size in range(len(tail), 0, -1):
+        suffix = tail[-size:]
+        suffix_upper = suffix.upper()
+        if any(variant.startswith(suffix_upper) for variant in _MARKER_VARIANTS_UPPER):
+            return size
+    return 0
+
+
+class IncrementalSectionSplitter:
+    """Incrementally split marked LLM output into per-section deltas (CCR-009).
+
+    - `feed(chunk)` returns `(section_key, delta)` pairs that are safe to emit immediately;
+    - a marker split across tokens is held back until it resolves (or the stream ends);
+    - if no marker ever appears, the splitter degrades to `legacy` mode and keeps the raw
+      text so the caller can fall back to JSON / Markdown / plain-text parsing.
+    """
+
+    def __init__(self) -> None:
+        self._mode: Literal["detect", "marked", "legacy"] = "detect"
+        self._raw = ""
+        self._pending = ""
+        self._current: ExplainSectionKey | None = None
+        self._sections: dict[str, str] = {}
+        self._emitted: dict[str, int] = {}
+
+    @property
+    def mode(self) -> str:
+        """`detect` (no marker yet) / `marked` / `legacy` (no markers, use fallback parser)."""
+        return self._mode
+
+    @property
+    def raw_text(self) -> str:
+        """Buffered output for legacy parsing (`detect` / `legacy` mode; preamble only once marked)."""
+        return self._raw
+
+    @property
+    def sections(self) -> dict[str, str]:
+        """Raw (unstripped) content collected per section in marked mode."""
+        return dict(self._sections)
+
+    def feed(self, chunk: str) -> list[tuple[ExplainSectionKey, str]]:
+        if not chunk:
+            return []
+        if self._mode == "legacy":
+            self._raw += chunk
+            return []
+        if self._mode == "detect":
+            self._raw += chunk
+            found = _find_marker(self._raw)
+            if found is None:
+                if len(self._raw) > _PREAMBLE_LIMIT_CHARS:
+                    self._mode = "legacy"
+                return []
+            start, end, key = found
+            preamble, rest = self._raw[:start], self._raw[end:]
+            self._mode = "marked"
+            self._current = key
+            self._raw = preamble
+            return self._consume_marked(rest)
+        return self._consume_marked(chunk)
+
+    def finish(self) -> list[tuple[ExplainSectionKey, str]]:
+        """Flush text held back as a possible partial marker at end of stream."""
+        if self._mode != "marked":
+            return []
+        pending, self._pending = self._pending, ""
+        self._append_to_current(pending)
+        return self._emit_current()
+
+    def _consume_marked(self, text: str) -> list[tuple[ExplainSectionKey, str]]:
+        emitted: list[tuple[ExplainSectionKey, str]] = []
+        self._pending += text
+        while True:
+            found = _find_marker(self._pending)
+            if found is None:
+                break
+            start, end, key = found
+            if start > 0:
+                self._append_to_current(self._pending[:start])
+                emitted.extend(self._emit_current())
+            self._current = key
+            self._pending = self._pending[end:]
+
+        if self._pending:
+            hold = _partial_marker_suffix_len(self._pending)
+            safe_text = self._pending[: len(self._pending) - hold]
+            self._pending = self._pending[len(self._pending) - hold :]
+            self._append_to_current(safe_text)
+            emitted.extend(self._emit_current())
+        return emitted
+
+    def _append_to_current(self, content: str) -> None:
+        if not content or self._current is None:
+            return
+        self._sections[self._current] = self._sections.get(self._current, "") + content
+
+    def _emit_current(self) -> list[tuple[ExplainSectionKey, str]]:
+        """Emit the not-yet-emitted content of the current section, without outer whitespace.
+
+        Leading whitespace is skipped and trailing whitespace is held back until more content
+        arrives (or the section ends), so the concatenated deltas equal the stripped section.
+        """
+        if self._current is None:
+            return []
+        content = self._sections.get(self._current, "")
+        start = self._emitted.get(self._current, 0)
+        if start == 0:
+            start = len(content) - len(content.lstrip())
+        safe_end = len(content.rstrip())
+        if safe_end <= start:
+            return []
+        self._emitted[self._current] = safe_end
+        return [(self._current, content[start:safe_end])]
 
 
 _HEADING_SPLIT_RE = re.compile(
@@ -305,13 +481,12 @@ def _parse_llm_sections_output(
     return result
 
 
-def _split_for_delta_stream(text: str) -> list[str]:
+def _chunk_for_delta_stream(text: str, max_chars: int = _DELTA_CHUNK_CHARS) -> list[str]:
+    """Split non-streamable section text into consecutive deltas without losing characters."""
     if not text:
         return []
-    if len(text) <= 12:
-        return [text]
-    mid = len(text) // 2
-    return [text[:mid], text[mid:]]
+    step = max(1, int(max_chars))
+    return [text[idx : idx + step] for idx in range(0, len(text), step)]
 
 
 async def stream_generate_explanation(
@@ -325,8 +500,15 @@ async def stream_generate_explanation(
     llm_provider: LLMProvider,
     timeout_ms: int = 15000,
     on_delta: ExplainDeltaFn | None = None,
+    idle_timeout_ms: int | None = None,
 ) -> GeneratedExplanation:
-    """Generate a 4-section RAG explanation, enforcing anti-hallucination & verbosity rules."""
+    """Generate a 4-section RAG explanation, enforcing anti-hallucination & verbosity rules.
+
+    Deltas are pushed through `on_delta` while tokens arrive (marked output format). The
+    returned `GeneratedExplanation` carries the authoritative final sections. An idle timeout
+    (`idle_timeout_ms`, defaulting to `timeout_ms`) aborts the stream when no token arrives
+    for that long; the total duration cap is enforced by the caller.
+    """
     start = time.perf_counter()
     citations = build_citations(kb_result.hits, query=raw_text)
     rolling_ctx = build_rolling_context(prior_segments)
@@ -367,30 +549,85 @@ async def stream_generate_explanation(
         kb_block=kb_block,
     )
 
-    # Always drive `llm_provider.stream_chat` so timeout / concurrency / custom mock hooks execute
-    raw_chunks: list[str] = []
-    async for piece in llm_provider.stream_chat(messages, timeout_ms=timeout_ms):
-        if piece:
-            raw_chunks.append(piece)
+    active_keys = _active_section_keys(verbosity)
+    is_mock_provider = isinstance(llm_provider, MockLLMProvider)
+    resolved_idle_ms = int(timeout_ms if idle_timeout_ms is None else idle_timeout_ms)
+    idle_timeout_s = max(0.001, resolved_idle_ms / 1000.0)
+    splitter = IncrementalSectionSplitter()
+    streamed_keys: set[str] = set()
 
-    if isinstance(llm_provider, MockLLMProvider):
-        resolved = fallback_sections
+    mandatory_no_hit = (
+        NO_KB_CONTENT_EMPTY_MSG if kb_result.kb_empty else NO_KB_CONTENT_NO_HIT_MSG
+    )
+
+    async def _push_streamed(section_key: ExplainSectionKey, delta: str) -> None:
+        if section_key not in active_keys or not delta.strip():
+            return
+        if section_key == "relation" and not citations:
+            # Anti-hallucination iron rule (SSOT §4.3): with zero citations the authoritative
+            # `relation` is always the mandatory no-hit message, so the model's raw relation
+            # text (which may be fabricated) is never streamed. Emit the authoritative text
+            # once, in place, and drop any further relation deltas.
+            if "relation" in streamed_keys:
+                return
+            streamed_keys.add("relation")
+            if on_delta is not None:
+                await on_delta("relation", mandatory_no_hit, llm_provider.is_mock)
+            return
+        streamed_keys.add(section_key)
+        if on_delta is not None:
+            await on_delta(section_key, delta, llm_provider.is_mock)
+
+    # Always drive `llm_provider.stream_chat` so timeout / concurrency / custom mock hooks execute
+    iterator = llm_provider.stream_chat(messages, timeout_ms=timeout_ms).__aiter__()
+    try:
+        while True:
+            try:
+                piece = await asyncio.wait_for(iterator.__anext__(), timeout=idle_timeout_s)
+            except StopAsyncIteration:
+                break
+            except asyncio.TimeoutError as exc:
+                raise AppError(
+                    code=ErrorCode.EXPLAIN_TIMEOUT,
+                    status_code=504,
+                    message=f"LLM explanation idle timeout: no token for {resolved_idle_ms}ms",
+                    details={"idle_timeout_ms": resolved_idle_ms},
+                ) from exc
+            if not piece or is_mock_provider:
+                # Mock LLM output is deterministic and comes from `fallback_sections`
+                continue
+            for section_key, delta in splitter.feed(piece):
+                await _push_streamed(section_key, delta)
+    finally:
+        aclose = getattr(iterator, "aclose", None)
+        if aclose is not None:
+            with contextlib.suppress(Exception):
+                await aclose()
+
+    if is_mock_provider:
+        resolved = dict(fallback_sections)
+    elif splitter.mode == "marked":
+        for section_key, delta in splitter.finish():
+            await _push_streamed(section_key, delta)
+        parsed_sections = splitter.sections
+        resolved = {
+            key: (parsed_sections.get(key) or "").strip() or fallback_sections[key]
+            for key in SECTION_KEYS
+        }
     else:
+        # No markers at all: keep the legacy JSON / Markdown / plain-text parsing
         resolved = _parse_llm_sections_output(
-            "".join(raw_chunks),
+            splitter.raw_text,
             fallback_sections=fallback_sections,
         )
 
     # Anti-Hallucination Iron Rule (Contract 04 §1.2 & AC-4):
     # When KB has 0 hits, relation MUST contain "知识库中未找到相关内容" and citations MUST be []
     if not citations:
-        mandatory_no_hit = (
-            NO_KB_CONTENT_EMPTY_MSG if kb_result.kb_empty else NO_KB_CONTENT_NO_HIT_MSG
-        )
-        if NO_KB_CONTENT_NO_HIT_MSG not in resolved["relation"]:
-            resolved["relation"] = mandatory_no_hit
-        elif kb_result.kb_empty and NO_KB_CONTENT_EMPTY_MSG not in resolved["relation"]:
-            resolved["relation"] = mandatory_no_hit
+        # Zero citations: the authoritative `relation` is exactly the mandatory no-hit message.
+        # A model reply that merely *contains* the phrase (e.g. followed by a fabricated tail
+        # or a dangling `[#n]`) is replaced wholesale (independent review, PR #99).
+        resolved["relation"] = mandatory_no_hit
     else:
         # Ensure at least [#1] citation reference is present when hits exist
         if "[#1]" not in resolved["relation"]:
@@ -408,7 +645,6 @@ async def stream_generate_explanation(
             relation="",
             questions=resolved["questions"],
         )
-        active_keys: tuple[ExplainSectionKey, ...] = ("talk", "questions")
     else:
         sections = ExplainSections(
             talk=resolved["talk"],
@@ -416,12 +652,15 @@ async def stream_generate_explanation(
             relation=resolved["relation"],
             questions=resolved["questions"],
         )
-        active_keys = ("talk", "logic", "relation", "questions")
 
     if on_delta is not None:
+        # Sections that could not be streamed (Mock / legacy formats / missing markers) are
+        # emitted from the authoritative final text so every active section gets at least one delta.
         sec_map = sections.to_dict()
         for sec_key in active_keys:
-            for delta_piece in _split_for_delta_stream(sec_map[sec_key]):
+            if sec_key in streamed_keys:
+                continue
+            for delta_piece in _chunk_for_delta_stream(sec_map[sec_key]):
                 await on_delta(sec_key, delta_piece, llm_provider.is_mock)
 
     content_md = format_explanation_markdown(sections, verbosity)

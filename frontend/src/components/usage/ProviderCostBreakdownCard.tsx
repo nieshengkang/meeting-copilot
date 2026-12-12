@@ -568,7 +568,7 @@ export function ProviderCostBreakdownCard({
                   data-testid="usage-pricing-footer-note"
                   className="px-[16px] text-[11.5px] text-ink-secondary"
                 >
-                  参考单价更新于 {data?.pricing_updated_at ?? '2026-12-06'}
+                  参考单价更新于 {data?.pricing_updated_at ?? '2026-12-11'}
                   （仅作用于新记录，不回算历史）· 最终以各云厂商控制台账单为准
                 </td>
                 <td

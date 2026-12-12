@@ -302,7 +302,7 @@ describe('M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Pa
     ).toHaveTextContent('¥0.00（演示模式）');
   });
 
-  it('shows first-run OnboardingModal when all providers are default mock after settings load, and dismisses cleanly', async () => {
+  it('shows first-run welcome page when all providers are default mock after settings load, and dismisses cleanly', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.endsWith('/api/v1/settings')) {
@@ -373,7 +373,7 @@ describe('M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Pa
 
     render(<App />);
 
-    // Onboarding modal appears after loadSettings completes
+    // First-launch welcome appears after loadSettings completes
     const modal = await screen.findByTestId('onboarding-modal');
     expect(modal).toHaveTextContent('欢迎使用 Meeting Copilot');
     expect(modal).toHaveTextContent('豆包 Seed-ASR');
@@ -394,7 +394,7 @@ describe('M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Pa
     });
   });
 
-  it('allows choosing demo mode in OnboardingModal to stay on meeting page without navigating away', async () => {
+  it('allows choosing demo mode in first-launch welcome to stay on meeting page without navigating away', async () => {
     useSettingsStore.setState({
       settings: DEFAULT_APP_SETTINGS,
       hasLoadedSettings: true,
@@ -420,7 +420,7 @@ describe('M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Pa
     });
   });
 
-  it('does not show OnboardingModal when a real cloud provider is already configured, and supports Ctrl+Shift+M floating shortcut', async () => {
+  it('does not show first-launch welcome when a real cloud provider is already configured, and supports Ctrl+Shift+M floating shortcut', async () => {
     const toggleFloatingSpy = vi.fn(async () => ({
       open: true,
       opacity: 0.92,
@@ -559,7 +559,7 @@ describe('M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Pa
     ).toHaveTextContent('暂无法加载本机累计统计，请点击右上角刷新重试。');
   });
 
-  it('suppresses Ctrl+K while OnboardingModal is open and ignores repeated Ctrl+K keydown events', async () => {
+  it('suppresses Ctrl+K while first-launch welcome is open and ignores repeated Ctrl+K keydown events', async () => {
     useSettingsStore.setState({
       settings: DEFAULT_APP_SETTINGS,
       hasLoadedSettings: true,
@@ -568,7 +568,7 @@ describe('M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Pa
 
     render(<App />);
 
-    // OnboardingModal is visible -> Ctrl+K must NOT open CommandPalette on top of it
+    // First-launch welcome is visible -> Ctrl+K must NOT open CommandPalette on top of it
     expect(await screen.findByTestId('onboarding-modal')).toBeInTheDocument();
     fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
     expect(

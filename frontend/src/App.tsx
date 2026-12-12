@@ -189,11 +189,11 @@ export function App() {
         })
         .catch(() => {
           if (!cancelled) {
-            setAppVersion('1.9.0');
+            setAppVersion('1.10.0');
           }
         });
     } else {
-      setAppVersion('1.9.0');
+      setAppVersion('1.10.0');
     }
     return () => {
       cancelled = true;
@@ -560,7 +560,7 @@ export function App() {
                     data-testid="first-launch-titlebar-label"
                     className="sr-only"
                   >
-                    首次启动引导 · Meeting Copilot v{appVersion ?? '1.9.0'}
+                    首次启动引导 · Meeting Copilot v{appVersion ?? '1.10.0'}
                   </span>
                 </div>
 

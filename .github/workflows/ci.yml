@@ -196,7 +196,7 @@ jobs:
       - name: Build frontend & Electron main
         run: npm run build
 
-  # 跨进程契约冒烟测试（M1 + M2 + M3 + M4 + M5 V1.0 全链路：真实启动 Python 子进程 + REST/WS/KB/实时回放/分段解释/追问/纪要/历史搜索/术语表/本地用量校验；Mock LLM/Embedding & Replay 范围）
+  # 跨进程契约冒烟测试（M1~M5 + Wave 7/11/12/14 全链路：真实启动 Python 子进程 + REST/WS/KB/实时回放/分段解释/追问/纪要/历史搜索/术语表/本地用量校验；Mock LLM/Embedding & Replay 范围）
   contract-smoke:
     needs: [changes, inventory]
     if: >-
@@ -220,7 +220,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e "./backend[dev]"
-      - name: Run cross-process contract smoke tests (M1 + M2 + M3 + M4 + M5 V1.0)
+      - name: Run cross-process contract smoke tests (M1~M5 + Wave 7/11/12/14)
         run: pytest e2e/ -v -rs
       - name: Record Anti-Fake verification scope
         if: always()
@@ -237,4 +237,59 @@ jobs:
             echo "- **Executed (M4 MVP Semantic Segment, RAG Explain & Follow-up Ask — mandatory, no 404 skip)**: Empty-KB anti-hallucination rule (\`relation\` contains \`知识库中未找到相关内容\`, \`citations=[]\`, \`is_mock=true\`) & short greeting filter (\`好的\` kept in transcript, not segmented), Chinese PRD upload + replay -> automatic semantic segmentation -> streaming 4-section RAG explanation (\`segment.created\` -> \`explain.delta\` covering \`talk\`/\`logic\`/\`relation\`/\`questions\` -> \`explain.done\`), real \`chunk_id\` citation lookup against \`GET /api/v1/documents/{doc_id}\`, SQLite v4 persistence (\`GET /api/v1/meetings/{id}/segments\`), card feedback (\`PATCH /api/v1/segments/{id}/feedback\`) & concise regeneration (\`POST /api/v1/segments/{id}/regenerate\` with \`verbosity=concise\`), and in-meeting follow-up Q&A streaming (\`POST /api/v1/meetings/{id}/ask\` -> WS \`ask.delta\`/\`ask.done\` + \`GET /api/v1/meetings/{id}/qas\`)."
             echo "- **Executed (M5 V1.0 Summary, History Search, Glossary & Local Usage — runs full when \`GET /api/v1/usage/summary\` is mounted; otherwise explicit \`pytest.skip\`)**: PRD glossary auto-extraction (\`POST /api/v1/kbs/default/terms/extract\`, \`is_mock=true\`, \`extracted_count >= 1\`), manual term CRUD (\`POST\`/\`PATCH\`/\`DELETE\`) with duplicate \`409 TERM_CONFLICT\` & active hotwords (\`GET /api/v1/terms/active\`), post-meeting 7-section summary generation (\`POST /api/v1/meetings/{id}/summary\`, \`is_mock=true\`), manual edit persistence (\`PUT /api/v1/meetings/{id}/summary\`), Markdown attachment export (\`GET /api/v1/meetings/{id}/summary/export\`, \`Content-Type: text/markdown\`, \`Content-Disposition: attachment\`), history list (\`GET /api/v1/meetings\`, \`has_summary=true\`), cross-meeting full-text search (\`GET /api/v1/meetings/search?q=滚动12个月\`), local usage summary (\`GET /api/v1/usage/summary?meeting_id=...\`, \`has_mock_usage=true\`, \`estimated_cost_cny=0.0\`), and cascade deletion (\`DELETE /api/v1/meetings/{id}\` -> \`404\` on \`utterances\`/\`segments\`/\`summary\`)."
             echo "- **NOT_EXECUTED**: Real Windows WASAPI Loopback/mic hardware audio capture, real Tencent Cloud ASR WebSocket v2 cloud keys, Electron Windows DPAPI (\`safeStorage\`), Electron desktop floating window UI, and real remote cloud LLM/Embedding API keys (non-mock LLM tokens & Embedding vectors)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Wave 16 检索评测基线（Mock Embedding 接线回归）：非阻断 job，失败只告警，不阻塞合并与发布
+  retrieval-eval-mock:
+    needs: [changes, inventory]
+    if: >-
+      ${{ !cancelled() &&
+      needs.changes.result != 'failure' &&
+      needs.inventory.result == 'success' &&
+      needs.inventory.outputs.backend == 'true' && (
+      needs.changes.result == 'skipped' ||
+      needs.changes.outputs.architecture == 'true' ||
+      needs.changes.outputs.ci == 'true' ||
+      needs.changes.outputs.backend == 'true' ||
+      needs.changes.outputs.other == 'true' ) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install backend with dev dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e "./backend[dev]"
+      - name: Run retrieval eval (Mock Embedding wiring regression)
+        run: python tools/eval/retrieval_eval.py --embedding mock --out-dir tools/eval/out
+      - name: Upload retrieval eval report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: retrieval-eval-mock-report
+          path: tools/eval/out/
+          if-no-files-found: warn
+      - name: Warn on retrieval eval failure (non-blocking)
+        if: failure()
+        shell: bash
+        run: |
+          echo "::warning title=Retrieval eval (mock) failed::Mock retrieval eval regression failed; see job logs. Non-blocking by design (M16-QA-001)."
+          {
+            echo "### Retrieval Eval (Mock) — FAILED (non-blocking)"
+            echo ""
+            echo "Mock Embedding wiring regression failed. This job never blocks merge/release; investigate before the next retrieval change."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Record Anti-Fake verification scope
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### Retrieval Eval Verification Scope (Anti-Fake Disclosure)"
+            echo ""
+            echo "- **Executed**: synthetic corpus upload (tools/eval/fixtures), golden set queries, hybrid search (LanceDB + BM25 + RRF) with deterministic 64-dim **Mock Embedding** (\`is_mock=true\`)."
+            echo "- **NOT_EXECUTED**: real remote cloud Embedding API keys; Mock metrics only verify wiring and the BM25 contribution, not real retrieval quality."
           } >> "$GITHUB_STEP_SUMMARY"

@@ -3,6 +3,7 @@ import {
   AlertCircle,
   ArrowLeft,
   Check,
+  ChevronDown,
   Clock,
   Copy,
   Download,
@@ -44,6 +45,9 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
   DropdownMenuTrigger,
   EmptyState,
   HistoryDetailPaperSkeleton,
@@ -65,6 +69,8 @@ import type {
   MeetingSegment,
   MeetingSummaryDocument,
   MeetingUtterance,
+  SummaryExportFormat,
+  TranscriptExportFormat,
 } from '../types/contract';
 
 export type HistoryDetailTab = 'summary' | 'explain' | 'transcript' | 'qa';
@@ -180,15 +186,14 @@ export function groupMeetingsByDate(
   return ordered.filter((group) => group.items.length > 0);
 }
 
-function triggerBrowserMarkdownDownload(content: string, filename: string) {
+function triggerBrowserDownload(blob: Blob, filename: string) {
   if (typeof document === 'undefined' || typeof URL === 'undefined') {
     return;
   }
-  const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = filename.endsWith('.md') ? filename : `${filename}.md`;
+  link.download = filename;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
@@ -196,6 +201,41 @@ function triggerBrowserMarkdownDownload(content: string, filename: string) {
     URL.revokeObjectURL(url);
   }, 500);
 }
+
+function triggerBrowserMarkdownDownload(content: string, filename: string) {
+  triggerBrowserDownload(
+    new Blob([content], { type: 'text/markdown;charset=utf-8' }),
+    filename.endsWith('.md') ? filename : `${filename}.md`,
+  );
+}
+
+/**
+ * Readable export error text: API errors keep their `[CODE] message` shape, while
+ * Electron IPC rejections are unwrapped from their
+ * `Error invoking remote method '<channel>': Error: <message>` wrapper.
+ */
+function formatExportError(err: unknown): string {
+  if (err instanceof ApiClientError) {
+    return `[${err.code}] ${err.message}`;
+  }
+  const raw = err instanceof Error ? err.message : String(err);
+  const stripped = raw.replace(/^Error invoking remote method '[^']+':\s*/, '');
+  const inner = stripped.match(/(?:^|:\s*)Error:\s*(.+)$/s);
+  return (inner?.[1] ?? stripped).trim() || '未知错误';
+}
+
+const SUMMARY_EXPORT_LABELS: Record<SummaryExportFormat, string> = {
+  md: 'Markdown',
+  docx: 'Word',
+  html: 'HTML',
+};
+
+const TRANSCRIPT_EXPORT_LABELS: Record<TranscriptExportFormat, string> = {
+  srt: 'SRT',
+  vtt: 'VTT',
+  txt: 'TXT',
+  md: 'Markdown',
+};
 
 export function HistoryPage({
   initialMeetingId = null,
@@ -236,11 +276,18 @@ export function HistoryPage({
   const [summaryDraft, setSummaryDraft] = useState('');
   const [savingIds, setSavingIds] = useState<Record<string, boolean>>({});
   const [exportingIds, setExportingIds] = useState<Record<string, boolean>>({});
+  const [exportingTranscriptIds, setExportingTranscriptIds] = useState<Record<string, boolean>>(
+    {},
+  );
   const [copiedSummary, setCopiedSummary] = useState(false);
 
   const generatingSummary = Boolean(selectedMeetingId && generatingIds[selectedMeetingId]);
   const savingSummary = Boolean(selectedMeetingId && savingIds[selectedMeetingId]);
   const exportingSummary = Boolean(selectedMeetingId && exportingIds[selectedMeetingId]);
+  const exportingTranscript = Boolean(
+    selectedMeetingId && exportingTranscriptIds[selectedMeetingId],
+  );
+  const exportBusy = exportingSummary || exportingTranscript;
 
   // Embedded cross-meeting search
   const [searchQuery, setSearchQuery] = useState('');
@@ -635,6 +682,121 @@ export function HistoryPage({
     }
   };
 
+  const handleExportSummaryAs = async (format: SummaryExportFormat) => {
+    if (!apiClient || !selectedMeetingId) {
+      return;
+    }
+    const targetMeetingId = selectedMeetingId;
+    const capturedDetailReqId = detailReqIdRef.current;
+    setExportingIds((prev) => ({ ...prev, [targetMeetingId]: true }));
+    setError(null);
+    try {
+      const exported = await apiClient.exportMeetingSummary(targetMeetingId, format);
+      triggerBrowserDownload(exported.blob, exported.filename);
+      toast.success(`已导出 ${SUMMARY_EXPORT_LABELS[format]} 纪要：${exported.filename}`);
+    } catch (err) {
+      const message = formatExportError(err);
+      toast.error(`导出失败：${message}`);
+      if (
+        mountedRef.current &&
+        activeMeetingIdRef.current === targetMeetingId &&
+        detailReqIdRef.current === capturedDetailReqId
+      ) {
+        setError(message);
+      }
+    } finally {
+      if (mountedRef.current) {
+        setExportingIds((prev) => {
+          const next = { ...prev };
+          delete next[targetMeetingId];
+          return next;
+        });
+      }
+    }
+  };
+
+  const handleExportSummaryPdf = async () => {
+    if (!apiClient || !selectedMeetingId) {
+      return;
+    }
+    const bridge = typeof window !== 'undefined' ? window.copilotBridge : undefined;
+    if (!bridge?.exportSummaryPdf) {
+      const message = '当前环境不支持本地 PDF 导出（仅桌面客户端可用）';
+      toast.error(message);
+      setError(message);
+      return;
+    }
+    const targetMeetingId = selectedMeetingId;
+    const capturedDetailReqId = detailReqIdRef.current;
+    setExportingIds((prev) => ({ ...prev, [targetMeetingId]: true }));
+    setError(null);
+    try {
+      const exported = await apiClient.exportMeetingSummaryHtml(targetMeetingId);
+      const suggestedFilename = `${exported.filename.replace(/\.html?$/i, '')}.pdf`;
+      const result = await bridge.exportSummaryPdf({
+        html: exported.html,
+        suggestedFilename,
+      });
+      if (result?.canceled) {
+        return;
+      }
+      const savedName =
+        (result?.filePath ?? suggestedFilename).split(/[\\/]/).pop() ?? suggestedFilename;
+      toast.success(`已导出 PDF 纪要：${savedName}`);
+    } catch (err) {
+      const message = formatExportError(err);
+      toast.error(`导出 PDF 失败：${message}`);
+      if (
+        mountedRef.current &&
+        activeMeetingIdRef.current === targetMeetingId &&
+        detailReqIdRef.current === capturedDetailReqId
+      ) {
+        setError(message);
+      }
+    } finally {
+      if (mountedRef.current) {
+        setExportingIds((prev) => {
+          const next = { ...prev };
+          delete next[targetMeetingId];
+          return next;
+        });
+      }
+    }
+  };
+
+  const handleExportTranscript = async (format: TranscriptExportFormat) => {
+    if (!apiClient || !selectedMeetingId) {
+      return;
+    }
+    const targetMeetingId = selectedMeetingId;
+    const capturedDetailReqId = detailReqIdRef.current;
+    setExportingTranscriptIds((prev) => ({ ...prev, [targetMeetingId]: true }));
+    setError(null);
+    try {
+      const exported = await apiClient.exportMeetingTranscript(targetMeetingId, format, 'all');
+      triggerBrowserDownload(exported.blob, exported.filename);
+      toast.success(`已导出 ${TRANSCRIPT_EXPORT_LABELS[format]} 转写：${exported.filename}`);
+    } catch (err) {
+      const message = formatExportError(err);
+      toast.error(`导出失败：${message}`);
+      if (
+        mountedRef.current &&
+        activeMeetingIdRef.current === targetMeetingId &&
+        detailReqIdRef.current === capturedDetailReqId
+      ) {
+        setError(message);
+      }
+    } finally {
+      if (mountedRef.current) {
+        setExportingTranscriptIds((prev) => {
+          const next = { ...prev };
+          delete next[targetMeetingId];
+          return next;
+        });
+      }
+    }
+  };
+
 interface HistoryBentoQuad {
   conclusions: string;
   changes: string;
@@ -838,6 +1000,92 @@ function renderBentoLines(
     await handleCopySummary();
     toast.info('已复制纪要 Markdown 内容，可在知识库页面导入沉淀');
   };
+
+  const hasSummary = Boolean(summary);
+  const exportMenu = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          data-testid="history-export-menu-trigger"
+          aria-label="更多导出格式"
+          disabled={!apiClient || exportBusy}
+          className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-full border border-white/95 bg-white/92 text-ink-primary shadow-[0_2px_10px_rgba(15,23,42,0.06)] backdrop-blur-sm transition-colors hover:bg-white disabled:opacity-50 dark:border-border-soft dark:bg-surface"
+        >
+          {exportBusy ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+          ) : (
+            <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+          )}
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-44" data-testid="history-export-menu">
+        <DropdownMenuLabel>{hasSummary ? '纪要' : '纪要（尚未生成）'}</DropdownMenuLabel>
+        <DropdownMenuItem
+          data-testid="history-export-summary-md"
+          disabled={!hasSummary}
+          onSelect={() => void handleExportSummaryAs('md')}
+        >
+          <span>Markdown</span>
+          <DropdownMenuShortcut>.md</DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          data-testid="history-export-summary-docx"
+          disabled={!hasSummary}
+          onSelect={() => void handleExportSummaryAs('docx')}
+        >
+          <span>Word</span>
+          <DropdownMenuShortcut>.docx</DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          data-testid="history-export-summary-html"
+          disabled={!hasSummary}
+          onSelect={() => void handleExportSummaryAs('html')}
+        >
+          <span>HTML</span>
+          <DropdownMenuShortcut>.html</DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          data-testid="history-export-summary-pdf"
+          disabled={!hasSummary}
+          onSelect={() => void handleExportSummaryPdf()}
+        >
+          <span>PDF（本地打印）</span>
+          <DropdownMenuShortcut>.pdf</DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel>转写</DropdownMenuLabel>
+        <DropdownMenuItem
+          data-testid="history-export-transcript-srt"
+          onSelect={() => void handleExportTranscript('srt')}
+        >
+          <span>SRT 字幕</span>
+          <DropdownMenuShortcut>.srt</DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          data-testid="history-export-transcript-vtt"
+          onSelect={() => void handleExportTranscript('vtt')}
+        >
+          <span>VTT 字幕</span>
+          <DropdownMenuShortcut>.vtt</DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          data-testid="history-export-transcript-txt"
+          onSelect={() => void handleExportTranscript('txt')}
+        >
+          <span>纯文本</span>
+          <DropdownMenuShortcut>.txt</DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          data-testid="history-export-transcript-md"
+          onSelect={() => void handleExportTranscript('md')}
+        >
+          <span>Markdown</span>
+          <DropdownMenuShortcut>.md</DropdownMenuShortcut>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 
   return (
     <TooltipProvider delayDuration={200}>
@@ -1253,7 +1501,7 @@ function renderBentoLines(
                     </div>
                   </div>
 
-                  {/* Hero Bottom-Right Pill Action Group (z-index 3 in front of crystal doc cutout: ONLY primary 2 pills) */}
+                  {/* Hero Bottom-Right Pill Action Group (z-index 3 in front of crystal doc cutout: primary pills + export menu trigger) */}
                   <div className="relative z-[3] flex shrink-0 flex-wrap items-center justify-end gap-[8px] self-end">
                     {summary ? (
                       <>
@@ -1298,6 +1546,7 @@ function renderBentoLines(
                         <span>{generatingSummary ? '生成中…' : '生成纪要'}</span>
                       </button>
                     )}
+                    {exportMenu}
                   </div>
                 </div>
 

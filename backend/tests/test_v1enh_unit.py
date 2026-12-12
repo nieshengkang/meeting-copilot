@@ -3,12 +3,25 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import sqlite3
 from collections.abc import AsyncIterator
 from pathlib import Path
 
+import docx
 import pytest
 
+from app.domain.v1enh.export import (
+    ExportArtifact,
+    build_summary_export_filename,
+    build_transcript_export_filename,
+    render_summary_docx,
+    render_summary_html,
+    render_transcript_md,
+    render_transcript_srt,
+    render_transcript_txt,
+    render_transcript_vtt,
+)
 from app.domain.v1enh.glossary import (
     MAX_ACTIVE_HOTWORDS,
     build_active_hotwords,
@@ -325,6 +338,197 @@ def test_build_export_filename_sanitizes_invalid_chars() -> None:
     name = build_export_filename('会员/积分:V3*评审?', "mtg_1")
     assert "/" not in name and ":" not in name and "*" not in name and "?" not in name
     assert name.endswith(".md")
+
+
+def _export_utterances() -> list[UtteranceView]:
+    return [
+        UtteranceView(
+            utterance_id="utt_0",
+            meeting_id="mtg_unit_1",
+            speaker_id="spk_other",
+            speaker_name="产品经理",
+            speaker_color="#2563eb",
+            channel="loopback",
+            text="积分过期改成滚动12个月。",
+            start_ms=0,
+            end_ms=2200,
+            created_at="2026-11-21T10:01:00Z",
+        ),
+        UtteranceView(
+            utterance_id="utt_1",
+            meeting_id="mtg_unit_1",
+            speaker_id="spk_self",
+            speaker_name="我",
+            speaker_color="#059669",
+            channel="mic",
+            text="收到，那退款回滚时\n怎么处理？",
+            start_ms=2600,
+            end_ms=4800,
+            created_at="2026-11-21T10:01:05Z",
+        ),
+        UtteranceView(
+            utterance_id="utt_2",
+            meeting_id="mtg_unit_1",
+            speaker_id="spk_other",
+            speaker_name="产品经理",
+            speaker_color="#2563eb",
+            channel="loopback",
+            text="零时长兜底",
+            start_ms=5000,
+            end_ms=5000,
+            created_at="2026-11-21T10:01:09Z",
+        ),
+    ]
+
+
+def test_transcript_export_srt_vtt_txt_md_generators() -> None:
+    utterances = _export_utterances()
+
+    srt = render_transcript_srt(utterances)
+    blocks = srt.strip().split("\n\n")
+    assert len(blocks) == 3
+    assert blocks[0].splitlines() == [
+        "1",
+        "00:00:00,000 --> 00:00:02,200",
+        "产品经理：积分过期改成滚动12个月。",
+    ]
+    # Multi-line utterance text is normalized into a single cue line
+    assert blocks[1].splitlines() == [
+        "2",
+        "00:00:02,600 --> 00:00:04,800",
+        "我：收到，那退款回滚时 怎么处理？",
+    ]
+    # Zero-length utterance still yields a syntactically valid cue (end > start)
+    assert blocks[2].splitlines() == [
+        "3",
+        "00:00:05,000 --> 00:00:05,001",
+        "产品经理：零时长兜底",
+    ]
+    for expected_index, block in enumerate(blocks, start=1):
+        lines = block.splitlines()
+        assert lines[0] == str(expected_index)
+        start_ts, end_ts = lines[1].split(" --> ")
+        assert len(start_ts) == len("00:00:00,000") and len(end_ts) == len("00:00:00,000")
+        assert end_ts > start_ts
+
+    vtt = render_transcript_vtt(utterances)
+    assert vtt.startswith("WEBVTT\n\n1\n00:00:00.000 --> 00:00:02.200\n")
+    assert "00:00:05.000 --> 00:00:05.001" in vtt
+
+    txt = render_transcript_txt(utterances)
+    assert txt.splitlines() == [
+        "[00:00:00] 产品经理：积分过期改成滚动12个月。",
+        "[00:00:02] 我：收到，那退款回滚时 怎么处理？",
+        "[00:00:05] 产品经理：零时长兜底",
+    ]
+
+    md = render_transcript_md("会员积分V3评审", utterances)
+    md_lines = md.splitlines()
+    assert md_lines[0] == "# 会议转写：会员积分V3评审"
+    assert "- [00:00:00] **产品经理**：积分过期改成滚动12个月。" in md_lines
+    assert "- [00:00:05] **产品经理**：零时长兜底" in md_lines
+
+    # Empty input must not raise
+    assert render_transcript_srt([]) == ""
+    assert render_transcript_txt([]) == ""
+    assert render_transcript_vtt([]).startswith("WEBVTT")
+    assert render_transcript_md("", []).startswith("# 会议转写：未命名会议")
+
+
+_EXPORT_SUMMARY_MD = (
+    "# 会议纪要：导出测试\n\n"
+    "## 1. 会议信息\n"
+    "- 主题：导出测试\n"
+    "- 时长：20 分钟\n\n"
+    "## 2. 议题列表\n"
+    "1. 积分过期策略\n"
+    "2. 存量迁移\n\n"
+    "## 3. 核心结论\n"
+    "> 引用：结论需人工确认\n\n"
+    "```text\n"
+    "raw <script>alert(1)</script>\n"
+    "```\n\n"
+    "## 4. 需求变更点\n"
+    "| 变更 | 说明 |\n"
+    "| --- | --- |\n"
+    "| 过期策略 | 滚动12个月 |\n\n"
+    "## 5. 待确认问题\n"
+    "正文包含 <script>alert('x')</script> 与 & 与 \"引号\"。\n"
+)
+
+
+def test_summary_export_docx_renders_headings_lists_code_and_table() -> None:
+    docx_bytes = render_summary_docx(_EXPORT_SUMMARY_MD, title="导出测试")
+    assert docx_bytes[:2] == b"PK"
+
+    document = docx.Document(io.BytesIO(docx_bytes))
+    headings = [(p.style.name, p.text) for p in document.paragraphs if p.style.name.startswith("Heading")]
+    assert ("Heading 1", "会议纪要：导出测试") in headings
+    assert ("Heading 2", "1. 会议信息") in headings
+    assert ("Heading 2", "5. 待确认问题") in headings
+
+    bullet_texts = [p.text for p in document.paragraphs if p.style.name == "List Bullet"]
+    assert "主题：导出测试" in bullet_texts
+    number_texts = [p.text for p in document.paragraphs if p.style.name == "List Number"]
+    assert "积分过期策略" in number_texts
+
+    all_text = "\n".join(p.text for p in document.paragraphs)
+    # Script-like content stays literal text (never executable markup)
+    assert "<script>alert('x')</script>" in all_text
+    assert "raw <script>alert(1)</script>" in all_text
+
+    assert len(document.tables) == 1
+    table = document.tables[0]
+    assert table.rows[0].cells[0].text == "变更"
+    assert table.rows[1].cells[1].text == "滚动12个月"
+
+
+def test_summary_export_html_is_self_contained_and_escaped() -> None:
+    html_doc = render_summary_html(_EXPORT_SUMMARY_MD, title="导出测试")
+    assert html_doc.startswith("<!DOCTYPE html>")
+    assert "<title>导出测试</title>" in html_doc
+    assert "<h1>会议纪要：导出测试</h1>" in html_doc
+    assert "<h2>1. 会议信息</h2>" in html_doc
+    assert "<ul><li>主题：导出测试</li>" in html_doc
+    assert "<ol><li>积分过期策略</li>" in html_doc
+    assert "<blockquote><p>引用：结论需人工确认</p></blockquote>" in html_doc
+    assert "<pre><code>raw &lt;script&gt;alert(1)&lt;/script&gt;</code></pre>" in html_doc
+    assert "<table><thead><tr><th>变更</th><th>说明</th></tr></thead>" in html_doc
+
+    # Every piece of body text is HTML-escaped
+    assert "<script>alert('x')</script>" not in html_doc
+    assert "&lt;script&gt;alert(&#x27;x&#x27;)&lt;/script&gt;" in html_doc
+    assert "&amp;" in html_doc
+    assert "&quot;引号&quot;" in html_doc
+
+    # Self-contained: no external resources / scripts / imports
+    for forbidden in ("http://", "https://", "<link", "<script", "@import", "url("):
+        assert forbidden not in html_doc
+
+    # Fallback title derives from the first heading when no explicit title is given
+    fallback = render_summary_html(_EXPORT_SUMMARY_MD)
+    assert "<title>会议纪要：导出测试</title>" in fallback
+
+
+def test_export_filenames_sanitize_and_use_expected_extensions() -> None:
+    for extension in (".md", ".docx", ".html"):
+        name = build_summary_export_filename('会员/积分:V3*评审?', "mtg_1", extension)
+        assert name.endswith(f"-会议纪要{extension}")
+        for forbidden in '<>:"/\\|?*':
+            assert forbidden not in name
+    for extension in (".srt", ".vtt", ".txt", ".md"):
+        name = build_transcript_export_filename('会员/积分:V3*评审?', "mtg_1", extension)
+        assert name.endswith(f"-会议转写{extension}")
+        for forbidden in '<>:"/\\|?*':
+            assert forbidden not in name
+
+    # Empty title falls back to meeting id; overlong titles are truncated
+    assert build_transcript_export_filename("   ", "mtg_1", ".srt") == "mtg_1-会议转写.srt"
+    long_name = build_summary_export_filename("评" * 200, "mtg_1", ".docx")
+    assert len(long_name) <= 64 + len("-会议纪要.docx")
+
+    artifact = ExportArtifact(filename="会议-会议转写.srt", content=b"x", media_type="text/plain")
+    assert artifact.extension == ".srt"
 
 
 def test_glossary_rule_based_extraction_and_hotword_cap() -> None:

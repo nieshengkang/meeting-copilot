@@ -66,7 +66,7 @@ def test_schema_version_unchanged_and_created_at_index_exists(tmp_path: Path) ->
 
 
 def test_provider_reference_pricing_table_and_fallback_rates() -> None:
-    # Volcengine ASR: ¥1.00 / hour
+    # Volcengine ASR 2.0 (`seedasr_*`): ¥1.00 / hour
     volc_ref = resolve_unit_price_ref(kind="asr", provider="volcengine", model="seedasr_twopass")
     assert volc_ref.basis == "provider_table"
     assert volc_ref.cny_per_unit == pytest.approx(1.0)
@@ -75,19 +75,44 @@ def test_provider_reference_pricing_table_and_fallback_rates() -> None:
         kind="asr", is_mock=False, audio_ms=3_600_000, provider="volcengine", model="seedasr_twopass"
     ) == pytest.approx(1.0, rel=1e-6)
 
-    # DashScope ASR: ¥0.86 / hour
+    # Volcengine ASR 1.0 (`bigmodel_*`, historical model price): ¥4.50 / hour
+    volc10_ref = resolve_unit_price_ref(kind="asr", provider="volcengine", model="bigmodel_twopass")
+    assert volc10_ref.basis == "provider_table"
+    assert volc10_ref.cny_per_unit == pytest.approx(4.5)
+    assert estimate_cost_cny(
+        kind="asr", is_mock=False, audio_ms=3_600_000, provider="volcengine", model="bigmodel_twopass"
+    ) == pytest.approx(4.5, rel=1e-6)
+
+    # DashScope paraformer-realtime-v2: ¥0.864 / hour (0.00024 CNY / second)
     ds_asr_ref = resolve_unit_price_ref(kind="asr", provider="dashscope", model="paraformer-realtime-v2")
     assert ds_asr_ref.basis == "provider_table"
-    assert ds_asr_ref.cny_per_unit == pytest.approx(0.86)
+    assert ds_asr_ref.cny_per_unit == pytest.approx(0.864)
     assert estimate_cost_cny(
-        kind="asr", is_mock=False, audio_ms=3_600_000, provider="dashscope", model="qwen3-asr-flash-realtime"
-    ) == pytest.approx(0.86, rel=1e-6)
+        kind="asr", is_mock=False, audio_ms=3_600_000, provider="dashscope", model="paraformer-realtime-v2"
+    ) == pytest.approx(0.864, rel=1e-6)
 
-    # Generic ASR fallback: ¥0.144 / hour
-    gen_asr_ref = resolve_unit_price_ref(kind="asr", provider="tencent", model="16k_zh")
-    assert gen_asr_ref.basis == "generic"
+    # DashScope fun-asr-realtime / qwen3-asr-flash-realtime: ¥1.188 / hour (0.00033 CNY / second)
+    for ds_model in ("fun-asr-realtime", "qwen3-asr-flash-realtime"):
+        assert resolve_unit_price_ref(
+            kind="asr", provider="dashscope", model=ds_model
+        ).cny_per_unit == pytest.approx(1.188)
+        assert estimate_cost_cny(
+            kind="asr", is_mock=False, audio_ms=3_600_000, provider="dashscope", model=ds_model
+        ) == pytest.approx(1.188, rel=1e-6)
+
+    # Tencent realtime ASR: ¥3.20 / hour (pay-as-you-go, 0~299 h/day tier)
+    tc_asr_ref = resolve_unit_price_ref(kind="asr", provider="tencent", model="16k_zh")
+    assert tc_asr_ref.basis == "provider_table"
+    assert tc_asr_ref.cny_per_unit == pytest.approx(3.2)
     assert estimate_cost_cny(
         kind="asr", is_mock=False, audio_ms=3_600_000, provider="tencent", model="16k_zh"
+    ) == pytest.approx(3.2, rel=1e-6)
+
+    # Generic ASR fallback for unrecognized providers: ¥0.144 / hour
+    gen_asr_ref = resolve_unit_price_ref(kind="asr", provider="acme-asr", model="unknown")
+    assert gen_asr_ref.basis == "generic"
+    assert estimate_cost_cny(
+        kind="asr", is_mock=False, audio_ms=3_600_000, provider="acme-asr", model="unknown"
     ) == pytest.approx(0.144, rel=1e-6)
 
     # DashScope qwen-plus LLM (both dashscope and qwen preset provider IDs): input 0.0008 / output 0.002 per 1K
@@ -106,14 +131,14 @@ def test_provider_reference_pricing_table_and_fallback_rates() -> None:
         kind="llm", is_mock=False, input_tokens=1000, output_tokens=500, provider="openai_compat", model="deepseek-chat"
     ) == pytest.approx(0.005, rel=1e-6)
 
-    # DashScope text-embedding-v3 / v4 (dashscope & qwen aliases): 0.0007 / 1K
+    # DashScope text-embedding-v3 / v4 (dashscope & qwen aliases): 0.0005 / 1K
     emb_ref = resolve_unit_price_ref(kind="embedding", provider="dashscope", model="text-embedding-v4")
     assert emb_ref.basis == "provider_table"
     emb_qwen_ref = resolve_unit_price_ref(kind="embedding", provider="qwen", model="text-embedding-v4")
     assert emb_qwen_ref.basis == "provider_table"
     assert estimate_cost_cny(
         kind="embedding", is_mock=False, input_tokens=10_000, provider="qwen", model="text-embedding-v4"
-    ) == pytest.approx(0.007, rel=1e-6)
+    ) == pytest.approx(0.005, rel=1e-6)
 
     # Generic embedding fallback: 0.0005 / 1K
     gen_emb_ref = resolve_unit_price_ref(kind="embedding", provider="ollama", model="bge-m3")

@@ -8,7 +8,7 @@ Anti-Fake scope note:
   usage persistence via real WebSocket session control, cascade deletion on `DELETE /api/v1/meetings/{id}`,
   and backward compatibility of `GET /api/v1/usage/summary`.
 - Real cloud vendor invoice reconciliation (Volcengine / DashScope console billing) is NOT
-  executed in automated CI; estimated CNY amounts use the approved local reference table (2026-12-06).
+  executed in automated CI; estimated CNY amounts use the approved local reference table (2026-12-11).
 """
 
 from __future__ import annotations
@@ -152,7 +152,9 @@ def w14_backend(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_BackendSu
 def test_wave14_usage_insights_end_to_end_smoke(w14_backend: _BackendSubprocess) -> None:
     headers = {"X-MC-Token": w14_backend.token}
 
-    with httpx.Client(base_url=w14_backend.base_url, timeout=10.0) as client:
+    # trust_env=False: local 127.0.0.1 backend must never go through HTTP_PROXY / NO_PROXY
+    # (httpx 0.28 raises InvalidURL when NO_PROXY contains a bracketed IPv6 literal such as `[::1]`).
+    with httpx.Client(base_url=w14_backend.base_url, timeout=10.0, trust_env=False) as client:
         # 1. Auth & validation gates
         assert client.get("/api/v1/usage/by-provider").status_code == 401
         assert client.get("/api/v1/usage/daily").status_code == 401
@@ -302,7 +304,7 @@ def test_wave14_usage_insights_end_to_end_smoke(w14_backend: _BackendSubprocess)
         )
         assert bp_real.status_code == 200
         bp_json = bp_real.json()
-        assert bp_json["pricing_updated_at"] == "2026-12-06"
+        assert bp_json["pricing_updated_at"] == "2026-12-11"
         assert [i["provider"] for i in bp_json["items"]] == [
             "volcengine",
             "dashscope",
