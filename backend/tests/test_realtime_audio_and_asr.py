@@ -439,6 +439,303 @@ def test_tencent_realtime_asr_session_reconnects_and_replays_buffered_frames() -
 
 
 # ---------------------------------------------------------------------------
+# M17-BE-003: Tencent ASR timeline anchoring across reconnect / resume / replay
+# ---------------------------------------------------------------------------
+
+_PCM_FRAME = b"\x00" * FRAME_BYTES  # 40ms @ 16kHz / 16bit / mono
+
+
+def _tencent_result_message(text: str, start_ms: int, end_ms: int, *, is_final: bool = True) -> str:
+    return json.dumps(
+        {
+            "code": 0,
+            "result": {
+                "slice_type": 2 if is_final else 1,
+                "voice_text_str": text,
+                "start_time": start_ms,
+                "end_time": end_ms,
+            },
+        }
+    )
+
+
+class _ScriptedTencentWS:
+    """Fake WS v2 socket that releases scripted results once N frames were sent."""
+
+    def __init__(
+        self,
+        *,
+        fail_on_send_index: int | None = None,
+        results_after_sends: list[tuple[int, str]] | None = None,
+    ) -> None:
+        self.sent: list[bytes | str] = []
+        self._fail_on_send_index = fail_on_send_index
+        self._results = list(results_after_sends or [])
+        self._incoming: asyncio.Queue[str | None] = asyncio.Queue()
+        self.closed = False
+
+    async def send(self, data: bytes | str) -> None:
+        if self._fail_on_send_index is not None and len(self.sent) == self._fail_on_send_index:
+            raise ConnectionError("simulated socket drop")
+        self.sent.append(data)
+        while self._results and len(self.sent) >= self._results[0][0]:
+            _, message = self._results.pop(0)
+            self._incoming.put_nowait(message)
+
+    def release(self, message: str) -> None:
+        """Deliver a server message without a preceding send (late / out-of-band result)."""
+        self._incoming.put_nowait(message)
+
+    async def recv(self) -> str | None:
+        return await self._incoming.get()
+
+    async def close(self) -> None:
+        self.closed = True
+        self._incoming.put_nowait(None)
+
+
+async def _wait_until(predicate, *, timeout_s: float = 3.0) -> None:
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout_s
+    while loop.time() < deadline:
+        if predicate():
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("timed out waiting for condition")
+
+
+def _make_tencent_session(
+    *,
+    on_transcript,
+    ws_connector,
+    ring_buffer_max_frames: int = DEFAULT_RING_BUFFER_MAX_FRAMES,
+) -> TencentRealtimeASRSession:
+    return TencentRealtimeASRSession(
+        channel="loopback",
+        app_id="1300123456",
+        secret_id="sid_test",
+        secret_key="skey_test",
+        on_transcript=on_transcript,
+        ws_connector=ws_connector,
+        ring_buffer_max_frames=ring_buffer_max_frames,
+        base_backoff_s=0.01,
+        max_backoff_s=0.02,
+    )
+
+
+def test_tencent_asr_reconnect_maps_results_onto_meeting_timeline() -> None:
+    """New WS session restarts the engine clock at 0; results must stay on the meeting timeline."""
+
+    async def _run() -> None:
+        ws1 = _ScriptedTencentWS(
+            fail_on_send_index=2,
+            results_after_sends=[(2, _tencent_result_message("第一批", 0, 80))],
+        )
+        ws2 = _ScriptedTencentWS(
+            results_after_sends=[(3, _tencent_result_message("第二批", 0, 120))],
+        )
+        sockets = [ws1, ws2]
+        gate = asyncio.Event()
+
+        async def _connector(url: str) -> Any:
+            ws = sockets.pop(0)
+            if ws is ws2:
+                await gate.wait()
+            return ws
+
+        events: list[ASRTranscriptEvent] = []
+
+        async def _on_tr(ev: ASRTranscriptEvent) -> None:
+            events.append(ev)
+
+        session = _make_tencent_session(on_transcript=_on_tr, ws_connector=_connector)
+
+        await session.start()
+        await session.send_frame(_PCM_FRAME, timeline_ms=1000)
+        await session.send_frame(_PCM_FRAME, timeline_ms=1040)
+        await _wait_until(lambda: len(events) >= 1)
+
+        # Third frame drops the socket -> buffered with its timeline; next frames buffer too
+        await session.send_frame(_PCM_FRAME, timeline_ms=1080)
+        await session.send_frame(_PCM_FRAME, timeline_ms=1120)
+        await session.send_frame(_PCM_FRAME, timeline_ms=1160)
+        gate.set()
+        await _wait_until(lambda: len(events) >= 2 and len(ws2.sent) >= 3)
+
+        await session.stop()
+
+        assert ws1.sent == [_PCM_FRAME, _PCM_FRAME]
+        assert ws2.sent[:3] == [_PCM_FRAME, _PCM_FRAME, _PCM_FRAME]
+        # Session 1: engine 0..80ms anchored at the first frame's timeline (1000)
+        assert (events[0].start_ms, events[0].end_ms) == (1000, 1080)
+        # Session 2 (engine clock restarts): the first replayed frame (1080) re-anchors the burst
+        assert (events[1].start_ms, events[1].end_ms) == (1080, 1200)
+        # Regression: timestamps used to reset to 0 after a reconnect
+        assert events[1].start_ms != 0
+        starts = [ev.start_ms for ev in events]
+        assert starts == sorted(starts)
+
+    asyncio.run(_run())
+
+
+def test_tencent_asr_resume_reanchors_timeline_without_drift() -> None:
+    """Frames during pause are dropped: the engine clock stops while the timeline advances."""
+
+    async def _run() -> None:
+        ws = _ScriptedTencentWS(
+            results_after_sends=[
+                (2, _tencent_result_message("暂停前", 0, 80)),
+                (4, _tencent_result_message("恢复后", 80, 160)),
+            ],
+        )
+
+        async def _connector(url: str) -> Any:
+            return ws
+
+        events: list[ASRTranscriptEvent] = []
+
+        async def _on_tr(ev: ASRTranscriptEvent) -> None:
+            events.append(ev)
+
+        session = _make_tencent_session(on_transcript=_on_tr, ws_connector=_connector)
+
+        await session.start()
+        await session.send_frame(_PCM_FRAME, timeline_ms=1000)
+        await session.send_frame(_PCM_FRAME, timeline_ms=1040)
+        await _wait_until(lambda: len(events) >= 1)
+
+        await session.pause()
+        for timeline_ms in (1080, 1120, 1160, 1200):
+            await session.send_frame(_PCM_FRAME, timeline_ms=timeline_ms)
+        assert len(ws.sent) == 2  # paused frames are never sent
+
+        await session.resume()
+        await session.send_frame(_PCM_FRAME, timeline_ms=1240)
+        await session.send_frame(_PCM_FRAME, timeline_ms=1280)
+        await _wait_until(lambda: len(events) >= 2)
+
+        await session.stop()
+
+        assert [item for item in ws.sent if isinstance(item, bytes)] == [_PCM_FRAME] * 4
+        assert (events[0].start_ms, events[0].end_ms) == (1000, 1080)
+        # Engine clock stayed at 80ms while the timeline jumped to 1240 -> base = 1240 - 80
+        assert (events[1].start_ms, events[1].end_ms) == (1240, 1320)
+        assert events[1].start_ms >= events[0].end_ms
+
+    asyncio.run(_run())
+
+
+def test_tencent_asr_late_pre_pause_result_keeps_previous_anchor_after_resume() -> None:
+    """A late result for pre-pause audio must keep the old anchor until the next frame re-anchors."""
+
+    async def _run() -> None:
+        ws = _ScriptedTencentWS(
+            results_after_sends=[(3, _tencent_result_message("恢复后", 80, 160))],
+        )
+
+        async def _connector(url: str) -> Any:
+            return ws
+
+        events: list[ASRTranscriptEvent] = []
+
+        async def _on_tr(ev: ASRTranscriptEvent) -> None:
+            events.append(ev)
+
+        session = _make_tencent_session(on_transcript=_on_tr, ws_connector=_connector)
+
+        await session.start()
+        await session.send_frame(_PCM_FRAME, timeline_ms=1000)
+        await session.send_frame(_PCM_FRAME, timeline_ms=1040)
+        await session.pause()
+        await session.resume()
+
+        # Late final for audio sent before the pause (engine 40..80ms), no new frame yet
+        ws.release(_tencent_result_message("暂停前迟到", 40, 80))
+        await _wait_until(lambda: len(events) >= 1)
+        assert (events[0].start_ms, events[0].end_ms) == (1040, 1080)
+
+        await session.send_frame(_PCM_FRAME, timeline_ms=1240)
+        await session.send_frame(_PCM_FRAME, timeline_ms=1280)
+        await _wait_until(lambda: len(events) >= 2)
+        await session.stop()
+
+        assert (events[1].start_ms, events[1].end_ms) == (1240, 1320)
+
+    asyncio.run(_run())
+
+
+def test_tencent_asr_replay_after_ring_buffer_overflow_anchors_on_first_surviving_frame() -> None:
+    """Evicted frames leave a gap before the replay: the burst anchors on the first survivor."""
+
+    async def _run() -> None:
+        ws1 = _ScriptedTencentWS(fail_on_send_index=1)
+        ws2 = _ScriptedTencentWS(results_after_sends=[(2, _tencent_result_message("补发", 0, 80))])
+        sockets = [ws1, ws2]
+        gate = asyncio.Event()
+
+        async def _connector(url: str) -> Any:
+            ws = sockets.pop(0)
+            if ws is ws2:
+                await gate.wait()
+            return ws
+
+        events: list[ASRTranscriptEvent] = []
+
+        async def _on_tr(ev: ASRTranscriptEvent) -> None:
+            events.append(ev)
+
+        session = _make_tencent_session(
+            on_transcript=_on_tr,
+            ws_connector=_connector,
+            ring_buffer_max_frames=2,
+        )
+
+        await session.start()
+        await session.send_frame(_PCM_FRAME, timeline_ms=1000)  # sent on ws1
+        await session.send_frame(_PCM_FRAME, timeline_ms=1040)  # drops ws1 -> buffered
+        await session.send_frame(_PCM_FRAME, timeline_ms=1080)  # buffered
+        await session.send_frame(_PCM_FRAME, timeline_ms=1120)  # buffered (evicts 1040)
+        await session.send_frame(_PCM_FRAME, timeline_ms=1160)  # buffered (evicts 1080)
+        assert session.ring_buffer.dropped_frames == 2
+
+        gate.set()
+        await _wait_until(lambda: len(events) >= 1 and len(ws2.sent) >= 2)
+        await session.stop()
+
+        assert ws2.sent[:2] == [_PCM_FRAME, _PCM_FRAME]
+        # Survivors are 1120 / 1160 -> base 1120, engine 0..80ms -> 1120..1200 (not 1040 / 1080)
+        assert (events[0].start_ms, events[0].end_ms) == (1120, 1200)
+
+    asyncio.run(_run())
+
+
+def test_tencent_asr_without_timeline_ms_keeps_engine_timestamps() -> None:
+    """Legacy callers without `timeline_ms` keep the previous (engine-relative) behaviour."""
+
+    async def _run() -> None:
+        ws = _ScriptedTencentWS(results_after_sends=[(1, _tencent_result_message("无时间轴", 100, 600))])
+
+        async def _connector(url: str) -> Any:
+            return ws
+
+        events: list[ASRTranscriptEvent] = []
+
+        async def _on_tr(ev: ASRTranscriptEvent) -> None:
+            events.append(ev)
+
+        session = _make_tencent_session(on_transcript=_on_tr, ws_connector=_connector)
+
+        await session.start()
+        await session.send_frame(_PCM_FRAME)
+        await _wait_until(lambda: len(events) >= 1)
+        await session.stop()
+
+        assert (events[0].start_ms, events[0].end_ms) == (100, 600)
+
+    asyncio.run(_run())
+
+
+# ---------------------------------------------------------------------------
 # AC-4: Echo Text Deduplication Boundaries
 # ---------------------------------------------------------------------------
 

@@ -42,6 +42,9 @@ DEFAULT_TENCENT_ASR_ENDPOINT = "https://asr.tencentcloudapi.com"
 TENCENT_ASR_WS_HOST = "asr.cloud.tencent.com"
 TENCENT_ASR_WS_PATH_PREFIX = "/asr/v2/"
 
+# 16 kHz / 16 bit / mono PCM -> 32 bytes per millisecond (engine clock accounting).
+PCM_BYTES_PER_MS = 32
+
 
 _HOTWORD_FORBIDDEN_CHARS_RE = re.compile(r"[,|&=\r\n\t]+")
 _CONNECT_PARAMS = inspect.signature(websockets.connect).parameters
@@ -240,6 +243,11 @@ class TencentRealtimeASRSession(ASRSession):
         self._recv_task: asyncio.Task[None] | None = None
         self._reconnect_task: asyncio.Task[None] | None = None
         self._reconnect_attempts = 0
+        # M17-BE-003: engine clock (audio ms sent in the current WS session) and the timeline
+        # offset that maps engine time 0 onto the meeting timeline for the current send burst.
+        self._sent_audio_ms = 0
+        self._burst_base_timeline_ms: int | None = None
+        self._reanchor_pending = False
 
     @property
     def channel(self) -> AudioChannel:
@@ -260,6 +268,37 @@ class TencentRealtimeASRSession(ASRSession):
     @property
     def hotwords(self) -> list[str]:
         return list(self._hotwords)
+
+    def _reset_engine_clock(self) -> None:
+        """New WS session: the engine clock restarts at 0 and no burst anchor exists yet."""
+        self._sent_audio_ms = 0
+        self._burst_base_timeline_ms = None
+        self._reanchor_pending = False
+
+    def _advance_engine_clock(
+        self, pcm_frame: bytes, timeline_ms: int | None
+    ) -> tuple[int, int | None, bool]:
+        """Account one frame that is about to be sent; returns the previous state for rollback."""
+        previous = (self._sent_audio_ms, self._burst_base_timeline_ms, self._reanchor_pending)
+        if timeline_ms is not None and (
+            self._burst_base_timeline_ms is None or self._reanchor_pending
+        ):
+            # First frame carrying a timeline offset in this burst: engine time 0 maps to
+            # (frame timeline - audio already sent in this session, e.g. after resume()).
+            self._burst_base_timeline_ms = int(timeline_ms) - self._sent_audio_ms
+            self._reanchor_pending = False
+        self._sent_audio_ms += max(1, len(pcm_frame) // PCM_BYTES_PER_MS)
+        return previous
+
+    def _restore_engine_clock(self, previous: tuple[int, int | None, bool]) -> None:
+        self._sent_audio_ms, self._burst_base_timeline_ms, self._reanchor_pending = previous
+
+    def _map_engine_time(self, engine_ms: int) -> int:
+        """Map an engine-relative timestamp onto the meeting timeline (degrades when unanchored)."""
+        base = self._burst_base_timeline_ms
+        if base is None:
+            return engine_ms
+        return max(0, base + engine_ms)
 
     async def _set_status(self, new_status: str) -> None:
         if self._status == new_status:
@@ -319,6 +358,7 @@ class TencentRealtimeASRSession(ASRSession):
             ws = await _invoke_tencent_ws_connector(self._ws_connector, signed.url, None)
         self._ws = ws
         self._reconnect_attempts = 0
+        self._reset_engine_clock()
         await self._set_status("connected")
         self._recv_task = asyncio.create_task(self._recv_loop(ws))
         await self._flush_ring_buffer()
@@ -326,26 +366,32 @@ class TencentRealtimeASRSession(ASRSession):
     async def _flush_ring_buffer(self) -> None:
         if self._ws is None or len(self._ring_buffer) == 0:
             return
-        buffered_frames = self._ring_buffer.drain()
-        for idx, frame in enumerate(buffered_frames):
+        # Replay starts a new burst: the first replayed frame re-anchors engine time 0 onto its
+        # own timeline offset (M17-BE-003).
+        buffered_frames = self._ring_buffer.drain_with_timeline()
+        for idx, (frame, timeline_ms) in enumerate(buffered_frames):
             try:
                 async with self._send_lock:
                     if self._ws is None:
                         raise ConnectionError("WebSocket closed during buffer replay")
-                    await self._ws.send(frame)
+                    previous = self._advance_engine_clock(frame, timeline_ms)
+                    try:
+                        await self._ws.send(frame)
+                    except Exception:
+                        self._restore_engine_clock(previous)
+                        raise
             except Exception:
-                # Re-buffer unsent frames in original order
-                for unsent in buffered_frames[idx:]:
-                    self._ring_buffer.push(unsent)
+                # Re-buffer unsent frames in original order (with their timeline offsets)
+                for unsent_frame, unsent_timeline in buffered_frames[idx:]:
+                    self._ring_buffer.push(unsent_frame, unsent_timeline)
                 self._schedule_reconnect("ASR connection interrupted while flushing buffered frames")
                 return
 
     async def send_frame(self, pcm_frame: bytes, *, timeline_ms: int | None = None) -> None:
-        _ = timeline_ms
         if self._stopped or self._paused:
             return
         if self._ws is None or self._status != "connected":
-            evicted = self._ring_buffer.push(pcm_frame)
+            evicted = self._ring_buffer.push(pcm_frame, timeline_ms)
             if evicted and self._ring_buffer.dropped_frames % 25 == 1:
                 logger.warning(
                     "ASR %s ring buffer overflow: dropped %d oldest PCM frame(s)",
@@ -358,10 +404,15 @@ class TencentRealtimeASRSession(ASRSession):
             async with self._send_lock:
                 if self._ws is None:
                     raise ConnectionError("ASR socket unavailable")
-                await self._ws.send(pcm_frame)
+                previous = self._advance_engine_clock(pcm_frame, timeline_ms)
+                try:
+                    await self._ws.send(pcm_frame)
+                except Exception:
+                    self._restore_engine_clock(previous)
+                    raise
         except Exception as exc:
             logger.warning("ASR %s send_frame failed (%s); buffering & reconnecting", self._channel, type(exc).__name__)
-            self._ring_buffer.push(pcm_frame)
+            self._ring_buffer.push(pcm_frame, timeline_ms)
             await self._close_ws_quietly()
             self._schedule_reconnect(f"ASR WebSocket disconnected: {type(exc).__name__}")
 
@@ -438,9 +489,12 @@ class TencentRealtimeASRSession(ASRSession):
             return
 
         slice_type = int(result.get("slice_type", 1))
-        start_ms = int(result.get("start_time", 0))
-        end_ms = int(result.get("end_time", start_ms))
+        engine_start_ms = int(result.get("start_time", 0))
+        engine_end_ms = int(result.get("end_time", engine_start_ms))
         is_final = slice_type == 2
+        # M17-BE-003: engine timestamps are session-relative; map them onto the meeting timeline.
+        start_ms = self._map_engine_time(engine_start_ms)
+        end_ms = self._map_engine_time(engine_end_ms)
 
         await self._on_transcript(
             ASRTranscriptEvent(
@@ -468,6 +522,11 @@ class TencentRealtimeASRSession(ASRSession):
 
     async def resume(self) -> None:
         self._paused = False
+        # Frames during pause are dropped, so the engine clock stopped while the meeting
+        # timeline advanced: the next frame carrying a timeline offset starts a new burst and
+        # re-anchors the base. The previous base stays valid for late results of pre-pause
+        # audio until that frame arrives (M17-BE-003).
+        self._reanchor_pending = True
         if self._ws is not None:
             await self._set_status("connected")
         elif not self._stopped:
@@ -502,6 +561,7 @@ class TencentRealtimeASRSession(ASRSession):
 
         await self._close_ws_quietly()
         self._ring_buffer.clear()
+        self._reset_engine_clock()
         await self._set_status("idle")
 
 
