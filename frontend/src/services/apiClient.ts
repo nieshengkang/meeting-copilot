@@ -19,6 +19,7 @@ import type {
   ExplainNowRequest,
   ExplainNowResponse,
   ExplanationFeedback,
+  ExportFileResult,
   ExportSummaryMarkdownResult,
   ExtractKbTermsResponse,
   GenerateMeetingSummaryRequest,
@@ -54,6 +55,9 @@ import type {
   SegmentFeedbackResponse,
   SpeakerInfo,
   SpeakerListResponse,
+  SummaryExportFormat,
+  TranscriptExportChannel,
+  TranscriptExportFormat,
   UpdateKbDocumentRequest,
   UpdateKbTermRequest,
   UpdateKnowledgeBaseRequest,
@@ -67,6 +71,48 @@ import type {
 } from '../types/contract';
 
 export type FetchImpl = typeof fetch;
+
+/** Wave 16 / 20 号增量裁决：各导出格式的 Accept 头 */
+const SUMMARY_EXPORT_ACCEPT: Record<SummaryExportFormat, string> = {
+  md: 'text/markdown, text/plain;q=0.9, */*;q=0.8',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document, */*;q=0.8',
+  html: 'text/html, text/plain;q=0.9, */*;q=0.8',
+};
+
+const TRANSCRIPT_EXPORT_ACCEPT: Record<TranscriptExportFormat, string> = {
+  srt: 'text/plain, */*;q=0.8',
+  vtt: 'text/vtt, text/plain;q=0.9, */*;q=0.8',
+  txt: 'text/plain, */*;q=0.8',
+  md: 'text/markdown, text/plain;q=0.9, */*;q=0.8',
+};
+
+interface DownloadedExportFile {
+  bytes: ArrayBuffer;
+  filename: string;
+  contentType: string;
+}
+
+/** 解析 `Content-Disposition`，优先 `filename*=UTF-8''`（保证中文文件名不乱码） */
+function parseContentDispositionFilename(disposition: string, fallback: string): string {
+  const utf8Match = disposition.match(/filename\*=UTF-8''([^;\r\n]+)/i);
+  const plainMatch = disposition.match(/filename="?([^";\r\n]+)"?/i);
+  if (utf8Match && utf8Match[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1]);
+    } catch {
+      return utf8Match[1];
+    }
+  }
+  if (plainMatch && plainMatch[1]) {
+    return plainMatch[1];
+  }
+  return fallback;
+}
+
+function ensureFileExtension(filename: string, extension: string): string {
+  const trimmed = filename.trim() || `export.${extension}`;
+  return trimmed.toLowerCase().endsWith(`.${extension}`) ? trimmed : `${trimmed}.${extension}`;
+}
 
 export class ApiClientError extends Error {
   readonly status: number;
@@ -677,12 +723,93 @@ export class LocalCoreApiClient {
     meetingId: string,
   ): Promise<ExportSummaryMarkdownResult> {
     const endpoint = `/api/v1/meetings/${encodeURIComponent(meetingId)}/summary/export`;
+    const file = await this.downloadExportFile(
+      endpoint,
+      SUMMARY_EXPORT_ACCEPT.md,
+      `meeting-summary-${meetingId}.md`,
+      'md',
+      'text/markdown; charset=utf-8',
+    );
+    return {
+      content: new TextDecoder('utf-8').decode(file.bytes),
+      filename: file.filename,
+      contentType: file.contentType,
+    };
+  }
+
+  /** Wave 16 / 20 号增量裁决：按格式导出纪要（`md` / `docx` / `html`） */
+  async exportMeetingSummary(
+    meetingId: string,
+    format: SummaryExportFormat = 'md',
+  ): Promise<ExportFileResult> {
+    const qs = new URLSearchParams({ format }).toString();
+    const endpoint = `/api/v1/meetings/${encodeURIComponent(meetingId)}/summary/export?${qs}`;
+    const file = await this.downloadExportFile(
+      endpoint,
+      SUMMARY_EXPORT_ACCEPT[format],
+      `meeting-summary-${meetingId}.${format}`,
+      format,
+    );
+    return {
+      blob: new Blob([file.bytes], { type: file.contentType }),
+      filename: file.filename,
+      contentType: file.contentType,
+    };
+  }
+
+  /** Wave 16 / 20 号增量裁决：导出纪要 HTML 文本（供客户端本地打印 PDF） */
+  async exportMeetingSummaryHtml(
+    meetingId: string,
+  ): Promise<{ html: string; filename: string }> {
+    const qs = new URLSearchParams({ format: 'html' }).toString();
+    const endpoint = `/api/v1/meetings/${encodeURIComponent(meetingId)}/summary/export?${qs}`;
+    const file = await this.downloadExportFile(
+      endpoint,
+      SUMMARY_EXPORT_ACCEPT.html,
+      `meeting-summary-${meetingId}.html`,
+      'html',
+      'text/html; charset=utf-8',
+    );
+    return {
+      html: new TextDecoder('utf-8').decode(file.bytes),
+      filename: file.filename,
+    };
+  }
+
+  /** Wave 16 / 20 号增量裁决：按格式导出转写（`srt` / `vtt` / `txt` / `md`） */
+  async exportMeetingTranscript(
+    meetingId: string,
+    format: TranscriptExportFormat,
+    channel: TranscriptExportChannel = 'all',
+  ): Promise<ExportFileResult> {
+    const qs = new URLSearchParams({ format, channel }).toString();
+    const endpoint = `/api/v1/meetings/${encodeURIComponent(meetingId)}/transcript/export?${qs}`;
+    const file = await this.downloadExportFile(
+      endpoint,
+      TRANSCRIPT_EXPORT_ACCEPT[format],
+      `meeting-transcript-${meetingId}.${format}`,
+      format,
+    );
+    return {
+      blob: new Blob([file.bytes], { type: file.contentType }),
+      filename: file.filename,
+      contentType: file.contentType,
+    };
+  }
+
+  private async downloadExportFile(
+    endpoint: string,
+    accept: string,
+    fallbackFilename: string,
+    extension: string,
+    defaultContentType = 'application/octet-stream',
+  ): Promise<DownloadedExportFile> {
     let response: Response;
     try {
       response = await this.fetchFn(`${this.baseUrl}${endpoint}`, {
         method: 'GET',
         headers: {
-          Accept: 'text/markdown, text/plain;q=0.9, */*;q=0.8',
+          Accept: accept,
           'X-MC-Token': this.token,
         },
       });
@@ -695,24 +822,15 @@ export class LocalCoreApiClient {
       throw await parseErrorResponse(response);
     }
 
-    const content = await response.text();
-    const contentType =
-      response.headers.get('content-type') ?? 'text/markdown; charset=utf-8';
+    const bytes = await response.arrayBuffer();
+    const contentType = response.headers.get('content-type') ?? defaultContentType;
     const disposition = response.headers.get('content-disposition') ?? '';
-    let filename = `meeting-summary-${meetingId}.md`;
-    const utf8Match = disposition.match(/filename\*=UTF-8''([^;\r\n]+)/i);
-    const plainMatch = disposition.match(/filename="?([^";\r\n]+)"?/i);
-    if (utf8Match && utf8Match[1]) {
-      try {
-        filename = decodeURIComponent(utf8Match[1]);
-      } catch {
-        filename = utf8Match[1];
-      }
-    } else if (plainMatch && plainMatch[1]) {
-      filename = plainMatch[1];
-    }
+    const filename = ensureFileExtension(
+      parseContentDispositionFilename(disposition, fallbackFilename),
+      extension,
+    );
 
-    return { content, filename, contentType };
+    return { bytes, filename, contentType };
   }
 
   async listMeetings(params?: {

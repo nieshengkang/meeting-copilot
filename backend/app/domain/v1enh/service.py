@@ -31,6 +31,25 @@ from app.storage.v1enh_repo import (
     V1EnhRepository,
 )
 
+from .export import (
+    DOCX_MEDIA_TYPE,
+    HTML_MEDIA_TYPE,
+    MARKDOWN_MEDIA_TYPE,
+    SUMMARY_EXPORT_FORMATS,
+    TEXT_PLAIN_MEDIA_TYPE,
+    TRANSCRIPT_EXPORT_CHANNELS,
+    TRANSCRIPT_EXPORT_FORMATS,
+    VTT_MEDIA_TYPE,
+    ExportArtifact,
+    build_summary_export_filename,
+    build_transcript_export_filename,
+    render_summary_docx,
+    render_summary_html,
+    render_transcript_md,
+    render_transcript_srt,
+    render_transcript_txt,
+    render_transcript_vtt,
+)
 from .glossary import (
     MAX_ACTIVE_HOTWORDS,
     build_active_hotwords,
@@ -40,7 +59,6 @@ from .glossary import (
 )
 from .summary import (
     DEFAULT_MAP_REDUCE_CHAR_THRESHOLD,
-    build_export_filename,
     generate_meeting_summary,
 )
 from .usage import (
@@ -272,8 +290,19 @@ class V1EnhService:
             )
         return updated
 
-    def export_summary(self, meeting_id: str) -> tuple[str, str]:
-        """Return `(filename, markdown_content)` for attachment download."""
+    def export_summary(self, meeting_id: str, *, format: str = "md") -> ExportArtifact:
+        """Return a downloadable summary artifact (`md` default; `docx` / `html` per 20 号裁决)."""
+        normalized = (format or "").strip().lower()
+        if normalized not in SUMMARY_EXPORT_FORMATS:
+            raise AppError(
+                code=ErrorCode.VALIDATION_ERROR,
+                status_code=400,
+                message=(
+                    f"Unsupported summary export format {format!r}; "
+                    f"expected one of {', '.join(SUMMARY_EXPORT_FORMATS)}"
+                ),
+                details={"format": format, "supported": list(SUMMARY_EXPORT_FORMATS)},
+            )
         meeting = self._require_meeting(meeting_id)
         summary = self._repo.get_summary(meeting_id)
         if summary is None:
@@ -283,8 +312,92 @@ class V1EnhService:
                 message=f"Summary not generated yet for meeting {meeting_id!r}",
                 details={"meeting_id": meeting_id},
             )
-        filename = build_export_filename(meeting.title, meeting.id)
-        return filename, summary.content_md
+        if normalized == "docx":
+            return ExportArtifact(
+                filename=build_summary_export_filename(meeting.title, meeting.id, ".docx"),
+                content=render_summary_docx(summary.content_md, title=meeting.title),
+                media_type=DOCX_MEDIA_TYPE,
+            )
+        if normalized == "html":
+            return ExportArtifact(
+                filename=build_summary_export_filename(meeting.title, meeting.id, ".html"),
+                content=render_summary_html(summary.content_md, title=meeting.title).encode("utf-8"),
+                media_type=HTML_MEDIA_TYPE,
+            )
+        return ExportArtifact(
+            filename=build_summary_export_filename(meeting.title, meeting.id, ".md"),
+            content=summary.content_md.encode("utf-8"),
+            media_type=MARKDOWN_MEDIA_TYPE,
+        )
+
+    def export_transcript(
+        self,
+        meeting_id: str,
+        *,
+        format: str,
+        channel: str = "all",
+    ) -> ExportArtifact:
+        """Return a downloadable transcript artifact (`srt` / `vtt` / `txt` / `md`).
+
+        One subtitle cue per utterance; `channel` filters `loopback` / `mic` (`all` by default).
+        """
+        normalized_format = (format or "").strip().lower()
+        if normalized_format not in TRANSCRIPT_EXPORT_FORMATS:
+            raise AppError(
+                code=ErrorCode.VALIDATION_ERROR,
+                status_code=400,
+                message=(
+                    f"Unsupported transcript export format {format!r}; "
+                    f"expected one of {', '.join(TRANSCRIPT_EXPORT_FORMATS)}"
+                ),
+                details={"format": format, "supported": list(TRANSCRIPT_EXPORT_FORMATS)},
+            )
+        normalized_channel = (channel or "all").strip().lower()
+        if normalized_channel not in TRANSCRIPT_EXPORT_CHANNELS:
+            raise AppError(
+                code=ErrorCode.VALIDATION_ERROR,
+                status_code=400,
+                message=(
+                    f"Unsupported transcript export channel {channel!r}; "
+                    f"expected one of {', '.join(TRANSCRIPT_EXPORT_CHANNELS)}"
+                ),
+                details={"channel": channel, "supported": list(TRANSCRIPT_EXPORT_CHANNELS)},
+            )
+
+        meeting = self._require_meeting(meeting_id)
+        utterances = self._meeting_repo.list_utterances(meeting_id)
+        if normalized_channel != "all":
+            utterances = [u for u in utterances if u.channel == normalized_channel]
+        if not utterances:
+            raise AppError(
+                code=ErrorCode.TRANSCRIPT_NOT_FOUND,
+                status_code=404,
+                message=f"No transcript utterances to export for meeting {meeting_id!r}",
+                details={"meeting_id": meeting_id, "channel": normalized_channel},
+            )
+
+        filename = build_transcript_export_filename(
+            meeting.title,
+            meeting.id,
+            f".{normalized_format}",
+        )
+        if normalized_format == "srt":
+            rendered = render_transcript_srt(utterances)
+            media_type = TEXT_PLAIN_MEDIA_TYPE
+        elif normalized_format == "vtt":
+            rendered = render_transcript_vtt(utterances)
+            media_type = VTT_MEDIA_TYPE
+        elif normalized_format == "txt":
+            rendered = render_transcript_txt(utterances)
+            media_type = TEXT_PLAIN_MEDIA_TYPE
+        else:
+            rendered = render_transcript_md(meeting.title, utterances)
+            media_type = TEXT_PLAIN_MEDIA_TYPE
+        return ExportArtifact(
+            filename=filename,
+            content=rendered.encode("utf-8"),
+            media_type=media_type,
+        )
 
     # ------------------------------------------------------------------
     # 3.2 History Meetings, Full-Text Search & Cascade Delete

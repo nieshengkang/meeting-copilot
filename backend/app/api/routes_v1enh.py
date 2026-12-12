@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import urllib.parse
 from typing import Literal
 
@@ -35,6 +36,7 @@ from app.api.schemas import (
     UsageWindowResponse,
 )
 from app.core.security import require_auth_token
+from app.domain.v1enh.export import ExportArtifact
 from app.domain.v1enh.service import V1EnhService
 from app.storage.v1enh_repo import KBTermRecord, SummaryRecord
 
@@ -44,9 +46,28 @@ router = APIRouter(
     dependencies=[Depends(require_auth_token)],
 )
 
+_UNSAFE_FILENAME_CHARS_RE = re.compile(r"[^A-Za-z0-9._-]+")
+
 
 def _get_v1enh_service(request: Request) -> V1EnhService:
     return request.app.state.v1enh_service
+
+
+def _attachment_response(artifact: ExportArtifact, *, ascii_stem: str) -> Response:
+    """Build an attachment Response using the ASCII fallback + `filename*=UTF-8''` pattern."""
+    safe_stem = _UNSAFE_FILENAME_CHARS_RE.sub("_", ascii_stem).strip("._") or "export"
+    ascii_fallback = f"{safe_stem}{artifact.extension}"
+    encoded_filename = urllib.parse.quote(artifact.filename, safe="")
+    headers = {
+        "Content-Disposition": (
+            f'attachment; filename="{ascii_fallback}"; filename*=UTF-8\'\'{encoded_filename}'
+        )
+    }
+    return Response(
+        content=artifact.content,
+        media_type=artifact.media_type,
+        headers=headers,
+    )
 
 
 def _to_summary_response(rec: SummaryRecord) -> SummaryResponse:
@@ -150,7 +171,7 @@ async def delete_meeting(
 
 
 # ---------------------------------------------------------------------------
-# 3.1 Post-Meeting Summary & Markdown Export
+# 3.1 Post-Meeting Summary & Multi-Format Export (md / docx / html)
 # ---------------------------------------------------------------------------
 
 
@@ -191,21 +212,23 @@ async def update_meeting_summary_route(
 async def export_meeting_summary_route(
     meeting_id: str,
     request: Request,
+    format: str = Query(default="md"),
 ) -> Response:
     service = _get_v1enh_service(request)
-    filename, content_md = service.export_summary(meeting_id)
-    ascii_fallback = f"{meeting_id}-summary.md"
-    encoded_filename = urllib.parse.quote(filename, safe="")
-    headers = {
-        "Content-Disposition": (
-            f'attachment; filename="{ascii_fallback}"; filename*=UTF-8\'\'{encoded_filename}'
-        )
-    }
-    return Response(
-        content=content_md.encode("utf-8"),
-        media_type="text/markdown; charset=utf-8",
-        headers=headers,
-    )
+    artifact = service.export_summary(meeting_id, format=format)
+    return _attachment_response(artifact, ascii_stem=f"{meeting_id}-summary")
+
+
+@router.get("/meetings/{meeting_id}/transcript/export")
+async def export_meeting_transcript_route(
+    meeting_id: str,
+    request: Request,
+    format: str = Query(...),
+    channel: str = Query(default="all"),
+) -> Response:
+    service = _get_v1enh_service(request)
+    artifact = service.export_transcript(meeting_id, format=format, channel=channel)
+    return _attachment_response(artifact, ascii_stem=f"{meeting_id}-transcript")
 
 
 # ---------------------------------------------------------------------------
