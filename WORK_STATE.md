@@ -4,13 +4,13 @@
 
 - **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.10.0 生产稳定版）`
 - **MODE**: `FULL`
-- **STATE_VERSION**: `58.0`
+- **STATE_VERSION**: `59.0`
 - **UPDATED_AT**: `2026-12-12`
-- **CURRENT_PHASE**: `WAVE_17_PR_OPEN（PR #103 已推送，首轮 CI 8/8 全绿；独立 Reviewer 首轮「修改后复审」，H1 / H2 已修复，H3 已量化并提 CCR-017（OD-040）；修复后门禁全绿，待复审与人工 CTO 批准合入 develop）`
+- **CURRENT_PHASE**: `WAVE_17_MERGED（PR #103 经独立 Reviewer 复审「建议合并」与人工 CTO 批准合入 develop；M17-BE-002 AC-1 未达成已获接受，CCR-017 / OD-040 待裁决）`
 - **CURRENT_STATUS**: `V1_10_0_PRODUCTION_BASELINE（main = develop = v1.10.0；Meeting-Copilot-Setup-1.10.0-x64.exe 261.64 MB 已构建、11/11 冻结后端真冒烟并通过 SHA256 校验发布至 GitHub Release）`
 - **VERIFIED_BASELINE**: `main = develop = v1.10.0（PR #99 Wave 16 + 发布 PR #100 / #101）；Meeting-Copilot-Setup-1.10.0-x64.exe（261.64 MB，SHA256 7BAD3D40...02E58DD）`
-- **NEXT_PHASE**: `PR #103 复审通过 → 人工 CTO 批准合入 develop；CCR-017（词法门槛随查询长度伸缩）与 OD-040 待裁决`
-- **CURRENT_AUTHORIZATION**: `2026-12-12 用户批准 Wave 17 规划、CCR-015、CCR-016、OD-038，并授权按执行顺序开工`
+- **NEXT_PHASE**: `CCR-017 裁决（词法门槛随查询长度伸缩）；下一波规划；发布 v1.11.0 需另行批准`
+- **CURRENT_AUTHORIZATION**: `2026-12-12 用户批准 Wave 17 规划、CCR-015、CCR-016、OD-038 并授权开工；同日批准合入 PR #103（接受 M17-BE-002 AC-1 未达成）`
 
 ---
 
