@@ -624,13 +624,10 @@ async def stream_generate_explanation(
     # Anti-Hallucination Iron Rule (Contract 04 §1.2 & AC-4):
     # When KB has 0 hits, relation MUST contain "知识库中未找到相关内容" and citations MUST be []
     if not citations:
-        mandatory_no_hit = (
-            NO_KB_CONTENT_EMPTY_MSG if kb_result.kb_empty else NO_KB_CONTENT_NO_HIT_MSG
-        )
-        if NO_KB_CONTENT_NO_HIT_MSG not in resolved["relation"]:
-            resolved["relation"] = mandatory_no_hit
-        elif kb_result.kb_empty and NO_KB_CONTENT_EMPTY_MSG not in resolved["relation"]:
-            resolved["relation"] = mandatory_no_hit
+        # Zero citations: the authoritative `relation` is exactly the mandatory no-hit message.
+        # A model reply that merely *contains* the phrase (e.g. followed by a fabricated tail
+        # or a dangling `[#n]`) is replaced wholesale (independent review, PR #99).
+        resolved["relation"] = mandatory_no_hit
     else:
         # Ensure at least [#1] citation reference is present when hits exist
         if "[#1]" not in resolved["relation"]:

@@ -2025,6 +2025,42 @@ def test_stream_explanation_marked_output_streams_deltas_and_done_is_authoritati
     asyncio.run(_run())
 
 
+def test_stream_explanation_no_hit_relation_with_fabricated_tail_is_replaced_wholesale() -> None:
+    """Regression (independent review, PR #99): with zero citations the final `relation` must be
+    exactly the mandatory no-hit message, even if the model reply merely contains the phrase and
+    appends a fabricated tail with a dangling `[#1]`."""
+    marked = (
+        "<<<TALK>>>积分有效期改为滚动十二个月。"
+        "<<<LOGIC>>>- 每笔积分单独记录获得与过期时间"
+        "<<<RELATION>>>知识库中未找到相关内容。不过据我记得 V2 PRD §3.2 规定自然年清零 [#1]。"
+        "<<<QUESTIONS>>>1. 存量积分怎么迁移？"
+    )
+    provider = _TokenStreamLLMProvider(_tokenize(marked, 5), interval_s=0.0)
+    deltas: list[tuple[str, str]] = []
+
+    async def _on_delta(section: str, delta: str, _is_mock: bool) -> None:
+        deltas.append((section, delta))
+
+    async def _run() -> None:
+        res = await stream_generate_explanation(
+            raw_text="这次积分过期改成滚动12个月，和V2的自然年清零不一样。",
+            speaker_name="他人",
+            meeting_title="积分评审",
+            prior_segments=[],
+            kb_result=ExplainKBSearchResult(hits=[], kb_empty=False),
+            verbosity="standard",
+            llm_provider=provider,
+            on_delta=_on_delta,
+        )
+        assert res.citations == []
+        assert res.sections.relation == NO_KB_CONTENT_NO_HIT_MSG
+        assert "V2 PRD" not in res.sections.relation
+        assert "[#1]" not in res.sections.relation
+        assert "".join(d for s, d in deltas if s == "relation") == NO_KB_CONTENT_NO_HIT_MSG
+
+    asyncio.run(_run())
+
+
 def test_stream_explanation_first_delta_arrives_within_500ms_of_first_token() -> None:
     marked = (
         "<<<TALK>>>积分有效期从每年底统一清零改成每笔积分满十二个月过期。"
