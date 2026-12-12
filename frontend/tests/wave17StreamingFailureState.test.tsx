@@ -217,7 +217,140 @@ describe('M17-FE-001 streaming explain failure state (store)', () => {
     expect(seg.explanation?.sections).toEqual(previous?.sections);
     expect(seg.explanation?.error_message).toContain('409');
     expect(state.regeneratingSegmentIds[SEGMENT_ID]).toBeUndefined();
+    // The backend may still have accepted the regenerate (lost response / timeout): keep the
+    // snapshot and the "next delta clears first" capability (review M2).
+    expect(state.regenerateSnapshots[SEGMENT_ID]).toBeDefined();
+    expect(state.regeneratePendingClear[SEGMENT_ID]).toBe(true);
+    expect(state.renderedAttempts[SEGMENT_ID]).toBeUndefined();
+  });
+
+  it('clears before the next delta when the regenerate HTTP call failed but the backend accepted', async () => {
+    seedDoneSegment();
+    const apiClient = makeApiClient(async () => {
+      throw new Error('response lost');
+    });
+    await expect(
+      useMeetingStore.getState().regenerateSegment(apiClient, SEGMENT_ID),
+    ).rejects.toThrow('response lost');
+
+    // The late-accepted run starts streaming: it must not append onto the restored explanation
+    useMeetingStore.getState().handleExplainDelta({
+      segment_id: SEGMENT_ID,
+      meeting_id: 'mtg_w17',
+      section: 'talk',
+      delta: '新一轮复述',
+      is_mock: true,
+      attempt: 1,
+    });
+    let seg = useMeetingStore.getState().segments[0];
+    expect(seg.explanation?.sections.talk).toBe('新一轮复述');
+    expect(seg.explanation?.sections.logic).toBe('');
+    expect(seg.explanation?.error_message).toBeNull();
+
+    useMeetingStore.getState().handleExplainDone({
+      segment_id: SEGMENT_ID,
+      meeting_id: 'mtg_w17',
+      verbosity: 'standard',
+      sections: { talk: '新一轮终稿', logic: '', relation: '', questions: '' },
+      content_md: '### 🗣 他在说什么\n新一轮终稿',
+      citations: [],
+      model: 'mock-gpt',
+      provider: 'mock',
+      is_mock: true,
+      used_fallback: false,
+      latency_ms: 20,
+      attempt: 1,
+    });
+
+    const state = useMeetingStore.getState();
+    seg = state.segments[0];
+    expect(seg.explanation?.sections.talk).toBe('新一轮终稿');
     expect(state.regenerateSnapshots[SEGMENT_ID]).toBeUndefined();
+    expect(state.regeneratePendingClear[SEGMENT_ID]).toBeUndefined();
+  });
+
+  it('restores the snapshot again when the late-accepted run fails', async () => {
+    seedDoneSegment();
+    const previous = useMeetingStore.getState().segments[0].explanation;
+    const apiClient = makeApiClient(async () => {
+      throw new Error('response lost');
+    });
+    await expect(
+      useMeetingStore.getState().regenerateSegment(apiClient, SEGMENT_ID),
+    ).rejects.toThrow('response lost');
+
+    useMeetingStore.getState().handleExplainDelta({
+      segment_id: SEGMENT_ID,
+      meeting_id: 'mtg_w17',
+      section: 'talk',
+      delta: '半截新内容',
+      is_mock: true,
+      attempt: 1,
+    });
+    useMeetingStore.getState().handleWsError({
+      code: 'EXPLAIN_TIMEOUT',
+      message: '新一轮也失败',
+      segment_id: SEGMENT_ID,
+      attempt: 1,
+    });
+
+    const seg = useMeetingStore.getState().segments[0];
+    expect(seg.status).toBe('done');
+    expect(seg.explanation?.sections).toEqual(previous?.sections);
+    expect(seg.explanation?.error_message).toBe('新一轮也失败');
+  });
+
+  it('keeps a hydrated completed explanation with a transient notice when an error arrives without a snapshot', () => {
+    // Backend H2: a failed regenerate keeps the persisted previous explanation (status done)
+    useMeetingStore.setState({
+      segments: [makeSegment({ status: 'streaming' })],
+      regenerateSnapshots: {},
+      renderedAttempts: {},
+      regeneratePendingClear: {},
+    });
+
+    useMeetingStore.getState().handleWsError({
+      code: 'EXPLAIN_TIMEOUT',
+      message: '重生成失败',
+      segment_id: SEGMENT_ID,
+      attempt: 1,
+    });
+
+    const seg = useMeetingStore.getState().segments[0];
+    expect(seg.status).toBe('done');
+    expect(seg.explanation?.sections.talk).toContain('滚动十二个月');
+    expect(seg.explanation?.error_message).toBe('重生成失败');
+  });
+
+  it('implicitly snapshots a completed explanation cleared by a new run so a later failure restores it', () => {
+    useMeetingStore.setState({
+      segments: [makeSegment({ status: 'streaming' })],
+      regenerateSnapshots: {},
+      renderedAttempts: {},
+      regeneratePendingClear: {},
+    });
+
+    useMeetingStore.getState().handleExplainDelta({
+      segment_id: SEGMENT_ID,
+      meeting_id: 'mtg_w17',
+      section: 'talk',
+      delta: '新一轮半截',
+      is_mock: true,
+      attempt: 1,
+    });
+    expect(useMeetingStore.getState().segments[0].explanation?.sections.talk).toBe('新一轮半截');
+
+    useMeetingStore.getState().handleWsError({
+      code: 'EXPLAIN_TIMEOUT',
+      message: '新一轮失败',
+      segment_id: SEGMENT_ID,
+      attempt: 1,
+    });
+
+    const seg = useMeetingStore.getState().segments[0];
+    expect(seg.status).toBe('done');
+    expect(seg.explanation?.sections.talk).toContain('滚动十二个月');
+    expect(seg.explanation?.error_message).toBe('新一轮失败');
   });
 
   it('never concatenates old and new text when the first delta of a regenerate arrives after a re-hydration', async () => {

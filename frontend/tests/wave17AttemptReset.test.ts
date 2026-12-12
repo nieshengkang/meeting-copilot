@@ -101,13 +101,59 @@ describe('M17-FE-002 attempt-based reset (meetingStore)', () => {
     expect(sections()?.talk).toBe('新尝试');
   });
 
-  it('resets when the attempt decreases (attempt numbering restarted)', () => {
+  it('ignores a stale delta from an older attempt (attempt < recorded), like stale errors', () => {
     createSegment();
     delta('talk', '第二次尝试', 2);
-    delta('talk', '重新开始', 1);
+    delta('talk', '陈旧增量', 1);
 
-    expect(sections()?.talk).toBe('重新开始');
+    expect(sections()?.talk).toBe('第二次尝试');
+    expect(useMeetingStore.getState().renderedAttempts[SEGMENT_ID]).toBe(2);
+  });
+
+  it('clears and renders when nothing was recorded yet, even if a completed explanation is on screen', () => {
+    // Hydrated while the backend was regenerating: server-side previous explanation, no local record
+    useMeetingStore.setState({
+      segments: [
+        {
+          segment_id: SEGMENT_ID,
+          meeting_id: MEETING_ID,
+          seq_num: 1,
+          speaker_id: 'spk_other',
+          speaker_name: '他人',
+          speaker_color: '#2563eb',
+          start_ms: 1000,
+          end_ms: 4000,
+          raw_text: '这次积分过期改成滚动12个月。',
+          utterance_ids: ['utt_1'],
+          is_merged: false,
+          status: 'streaming',
+          explanation: {
+            segment_id: SEGMENT_ID,
+            verbosity: 'standard',
+            sections: { talk: '上一版复述', logic: '- 上一版逻辑', relation: '', questions: '' },
+            content_md: '### 🗣 他在说什么\n上一版复述',
+            citations: [],
+            model: 'mock-gpt',
+            provider: 'mock',
+            is_mock: true,
+            used_fallback: false,
+            latency_ms: 20,
+            feedback: 0,
+            error_message: null,
+          },
+        },
+      ],
+      renderedAttempts: {},
+      regenerateSnapshots: {},
+      regeneratePendingClear: {},
+    });
+
+    delta('talk', '新一轮复述', 1);
+
+    expect(sections()).toEqual({ talk: '新一轮复述', logic: '', relation: '', questions: '' });
     expect(useMeetingStore.getState().renderedAttempts[SEGMENT_ID]).toBe(1);
+    // The completed explanation that was on screen is kept as an implicit snapshot (backend H2)
+    expect(useMeetingStore.getState().regenerateSnapshots[SEGMENT_ID]?.status).toBe('done');
   });
 
   it('does not use a section-order heuristic: out-of-order sections in one attempt are kept', () => {

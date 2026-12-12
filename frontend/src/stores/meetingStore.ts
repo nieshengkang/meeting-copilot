@@ -310,12 +310,29 @@ export interface RegenerateSnapshot {
   status: SegmentStatus;
 }
 
+/** A finalized / persisted explanation, as opposed to a half-streamed one (sections only). */
+function hasCompletedExplanation(
+  exp: SegmentExplanation | null | undefined,
+): exp is SegmentExplanation {
+  return Boolean(
+    exp &&
+      (exp.content_md.trim() !== '' || exp.model.trim() !== '' || exp.citations.length > 0),
+  );
+}
+
+function cloneExplanation(exp: SegmentExplanation): SegmentExplanation {
+  return { ...exp, sections: { ...exp.sections }, citations: [...exp.citations] };
+}
+
 /**
  * Apply a terminal failure to one segment (M17-FE-001).
  * - With a regenerate snapshot: restore the previous explanation so a usable one is never lost,
  *   and surface the failure through `error_message` as a non-blocking notice.
- * - Without a snapshot (first explain failed): drop the half-streamed sections and keep only the
- *   error message, restoring the pre-streaming "failed card is empty" behaviour.
+ * - Without a snapshot but with a completed explanation on screen (e.g. hydrated while the backend
+ *   was regenerating): keep it with a transient notice — the backend keeps the persisted previous
+ *   explanation on a failed regenerate (H2), so this must not become a failed card.
+ * - Otherwise (first explain failed): drop the half-streamed sections and keep only the error
+ *   message, restoring the pre-streaming "failed card is empty" behaviour.
  */
 function applySegmentFailure(
   segments: MeetingSegment[],
@@ -343,6 +360,13 @@ function applySegmentFailure(
           ...createEmptyExplanation(segmentId, 'standard', isMock),
           error_message: message,
         },
+      };
+    }
+    if (hasCompletedExplanation(seg.explanation)) {
+      return {
+        ...seg,
+        status: 'done',
+        explanation: { ...seg.explanation, error_message: message },
       };
     }
     return {
@@ -1153,15 +1177,37 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
       const segId = payload.segment_id;
       const attempt = normalizeAttempt(payload.attempt);
       const prevAttempt = state.renderedAttempts[segId];
-      // Start from empty sections when a new attempt begins (primary -> fallback, or a regenerate
-      // restart) or when the first delta of a regenerate arrives, so older content is never
-      // concatenated with the new attempt (M17-FE-001 / M17-FE-002).
+      // A delta from an older attempt than the one already rendered is stale (a newer attempt is
+      // in flight): ignore it, consistent with the stale-error policy (Contract 04 §4.2 / CCR-015).
+      if (prevAttempt !== undefined && attempt < prevAttempt) {
+        return state;
+      }
+      // Clear and render only when the attempt advances, when nothing was rendered for this
+      // segment yet, or when the first delta of a regenerate arrives; within the same attempt
+      // deltas are appended (M17-FE-001 / M17-FE-002).
       const shouldReset =
         state.regeneratePendingClear[segId] === true ||
-        (prevAttempt !== undefined && attempt !== prevAttempt);
+        prevAttempt === undefined ||
+        attempt > prevAttempt;
 
       const existingIdx = state.segments.findIndex((s) => s.segment_id === segId);
       const existingSeg = existingIdx >= 0 ? state.segments[existingIdx] : null;
+
+      // No local regenerate snapshot, yet a completed explanation is on screen (e.g. hydrated
+      // while the backend was regenerating): keep it so a failed run can be restored (H2).
+      let nextSnapshots = state.regenerateSnapshots;
+      if (
+        shouldReset &&
+        existingSeg &&
+        !nextSnapshots[segId] &&
+        hasCompletedExplanation(existingSeg.explanation)
+      ) {
+        nextSnapshots = {
+          ...state.regenerateSnapshots,
+          [segId]: { explanation: cloneExplanation(existingSeg.explanation), status: 'done' },
+        };
+      }
+
       const baseExplanation = shouldReset
         ? createEmptyExplanation(
             segId,
@@ -1217,6 +1263,7 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
         meetingId: payload.meeting_id || state.meetingId,
         segments: nextSegments,
         renderedAttempts: { ...state.renderedAttempts, [segId]: attempt },
+        regenerateSnapshots: nextSnapshots,
         regeneratePendingClear: nextPendingClear,
         isMock: payload.is_mock === true ? true : state.isMock,
       };
@@ -1836,19 +1883,20 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
       );
       return res;
     } catch (err) {
-      // The HTTP call itself failed: no WS `error` will arrive, so restore here.
+      // The HTTP call failed, but the backend may still have accepted the regenerate (lost
+      // response / timeout). Restore the previous explanation for display, yet keep the snapshot
+      // and the "next delta clears first" capability so a late run is neither concatenated onto
+      // the restored explanation nor lost when it fails (review M2).
       set((state) => {
         const nextMap = { ...state.regeneratingSegmentIds };
         delete nextMap[segmentId];
-        const nextSnapshots = { ...state.regenerateSnapshots };
-        delete nextSnapshots[segmentId];
-        const nextPendingClear = { ...state.regeneratePendingClear };
-        delete nextPendingClear[segmentId];
+        const nextRenderedAttempts = { ...state.renderedAttempts };
+        delete nextRenderedAttempts[segmentId];
         const message = formatError(err);
         return {
           regeneratingSegmentIds: nextMap,
-          regenerateSnapshots: nextSnapshots,
-          regeneratePendingClear: nextPendingClear,
+          regeneratePendingClear: { ...state.regeneratePendingClear, [segmentId]: true },
+          renderedAttempts: nextRenderedAttempts,
           lastError: message,
           segments: applySegmentFailure(
             state.segments,
