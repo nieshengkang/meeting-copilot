@@ -62,4 +62,13 @@ M16-FE-001,历史纪要导出菜单与PDF本地打印,frontend,16,P0,DONE,M16-BE
 M16-BE-003,静音门控(VAD)可行性Spike,backend,16,P1,DONE,无,planning/ccr/CCR-011-vad-gated-asr.md,PR#99 / planning/progress/2026-12-12/wave-16-vad-gating/SPIKE_REPORT.md,结论有条件推进;需先做时间映射Issue;CCR-011正式条款暂不提
 M16-QA-001,检索评测基线(合成语料+golden set+recall@k),qa,16,P0,DONE,无,docs/07-testing/README.md,PR#99 / planning/progress/2026-12-12/wave-16-retrieval-eval/M16-QA-001_REPORT.md,tools/eval+46条golden set+Mock基线;真实Embedding基线NOT_EXECUTED
 M16-QA-002,Wave16全量门禁回归与验收归档,qa,16,P0,DONE,M16-BE-001/M16-BE-002/M16-FE-001/M16-BE-003/M16-QA-001,planning/WAVE_16_PLAN.md,PR#99 / planning/progress/2026-12-12/wave-16-acceptance/ACCEPTANCE_REPORT.md,门禁全绿(架构5/5+tools38+BE293+E2E30+FE219+build);PR#99已合入develop(a6012ce)
-M16-FE-002,流式解释失败态与重试复位(需CCR),frontend,16,P1,BACKLOG,新CCR,PR#99独立Reviewer审查H3; planning/issues/wave-16/M16-FE-002.md,待开工,主备切换增量重复/全部失败半截正文/regenerate失败清空;需attempt或explain.reset契约
+M16-FE-002,流式解释失败态与重试复位(需CCR),frontend,16,P1,SUPERSEDED,新CCR,PR#99独立Reviewer审查H3; planning/issues/wave-16/M16-FE-002.md,已拆分至Wave17,已拆分为M17-FE-001/M17-BE-001/M17-FE-002
+M17-FE-001,流式解释失败态(纯前端:失败样式+regenerate快照),frontend,17,P0,READY,无,PR#99独立Reviewer审查H3; planning/issues/wave-17/M17-FE-001.md,待开工,首次失败清空sections并显示失败态;regenerate失败保留上一版;无契约变更
+M17-BE-001,解释尝试序号attempt(后端),backend,17,P0,READY,CCR-015,planning/ccr/CCR-015-explain-attempt-and-reset.md,待开工,explain.delta/done/error增可选attempt;主1备2;regenerate重置;CCR-015已批准
+M17-FE-002,前端按attempt复位增量,frontend,17,P0,READY,M17-BE-001,planning/issues/wave-17/M17-FE-002.md,待开工,主备切换不重复;无attempt视为1向后兼容
+M17-BE-002,无命中有效命中判定(词法门槛),backend,17,P0,READY,CCR-016,planning/ccr/CCR-016-effective-hit-definition.md,待开工,main.py过滤bm25>0或vector>=0.28泄漏;改为实词命中数+得分比;评测no_hit泄漏率归零;CCR-016已批准
+M17-BE-003,腾讯ASR重连与恢复后的时间锚点,backend,17,P0,READY,无,planning/issues/wave-17/M17-BE-003.md,待开工,send_frame丢弃timeline_ms且无base;重连后时间戳回退到0;暂停漂移
+M17-BE-004,版本感知检索,backend,17,P1,READY,OD-038,planning/issues/wave-17/M17-BE-004.md,待开工,同族多版本同名章节抢占;显式版本查询优先否则最高版本优先;零Schema零契约字段;OD-038已批准
+M17-QA-001,冻结冒烟第12项导出链路,qa,17,P0,READY,无,planning/issues/wave-17/M17-QA-001.md,待开工,回放+转写srt/vtt/txt/md+纪要md/docx/html+401;不依赖真实Key;待后端稳定后验证
+M17-QA-002,Wave17全量门禁回归与验收归档,qa,17,P0,PLANNING_REVIEW,M17-FE-001/M17-BE-001/M17-FE-002/M17-BE-002/M17-BE-003/M17-BE-004/M17-QA-001,planning/WAVE_17_PLAN.md,待开工,门禁全绿+Anti-Fake边界披露
+M17-QA-003,真机与真实Key补充验收,qa,17,P1,BACKLOG,人工CTO安排,planning/issues/wave-17/M17-QA-003.md,待开工,导出物人工目检+桌面真机PDF+真实LLM首token延迟+真实Embedding基线+腾讯时间语义与向量阈值标定
