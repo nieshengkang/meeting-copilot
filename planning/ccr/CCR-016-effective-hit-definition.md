@@ -1,4 +1,4 @@
-# CCR-016 解释链路「有效命中」定义 —— 草案，待 CTO 裁决
+# CCR-016 解释链路「有效命中」定义 —— 已批准（2026-12-12）
 
 - **提出方**：主控 AI（lead），2026-12-12
 - **关联任务 / Issue**：[M17-BE-002](../issues/wave-17/M17-BE-002.md)（Wave 17）
@@ -34,7 +34,7 @@
 
 ## 3. 验证（待实现后补全）
 
-`NOT_EXECUTED`。
+Wave 17 实现与门禁见 [验收报告](../progress/2026-12-12/wave-17-acceptance/ACCEPTANCE_REPORT.md)：架构 5/5、后端 318 passed、e2e 30 passed（0 skip）、前端 50 files / 237 passed、冻结冒烟 12/12；真实 Embedding 基线 `NOT_EXECUTED`（`M17-QA-003`）。
 
 ## 4. 回滚方案
 

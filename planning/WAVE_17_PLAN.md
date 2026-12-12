@@ -1,6 +1,6 @@
 # Wave 17 研发计划（流式失败态与重试复位 × 有效命中判定 × 腾讯时间锚点 × 版本感知检索 × 冻结冒烟导出项）
 
-- **状态**：`DONE`（2026-12-12 人工 CTO 批准本规划、CCR-015、CCR-016 与 OD-038；八项开发与收口验收完成，改动在 worktree `wt-wave-17`，未提交；证据见 [ACCEPTANCE_REPORT.md](progress/2026-12-12/wave-17-acceptance/ACCEPTANCE_REPORT.md)；`M17-BE-002` AC-1 未达成，见报告 §4 与 `OD-040`）
+- **状态**：`DONE`（2026-12-12 人工 CTO 批准本规划、CCR-015、CCR-016 与 OD-038；八项开发与收口验收完成，已推送并开 PR #103；证据见 [ACCEPTANCE_REPORT.md](progress/2026-12-12/wave-17-acceptance/ACCEPTANCE_REPORT.md)；`M17-BE-002` AC-1 未达成，见报告 §4 与 `OD-040`）
 - **基线版本**：`v1.10.0`（`main = develop = v1.10.0`；Wave 16 已发布，`DONE 63`）
 - **上位依据**：[SSOT §4.3 ~ §4.4](../docs/00-ssot/01-SSOT-Meeting-Copilot-v1.0.md) · [PRD §5.5 / §5.6 / §11](../docs/01-prd/01-PRD-Meeting-Copilot-v1.0.md) · [19 号增量裁决](../docs/01-prd/19-文档承诺能力暂不实施增量裁决-v1.0.md)（不变） · [Wave 16 验收报告 §8](progress/2026-12-12/wave-16-acceptance/ACCEPTANCE_REPORT.md)
 - **契约与后端影响**：Contract 04 新增可选字段 `attempt`（[CCR-015](ccr/CCR-015-explain-attempt-and-reset.md)）；解释链路「有效命中」规则变更（[CCR-016](ccr/CCR-016-effective-hit-definition.md)，产品裁决）；**零 SQLite Schema 迁移**（保持 `SCHEMA_VERSION = 6`）、零新增第三方依赖
@@ -39,14 +39,14 @@
 
 | Issue | 角色 | 优先级 | 状态 | Allowed Modules | Forbidden Modules | 依赖 | 核心交付物 |
 |---|---|---|---|---|---|---|---|
-| [M17-FE-001](issues/wave-17/M17-FE-001.md) | Frontend | P0 | `PLANNING_REVIEW` | `frontend/src/stores/meetingStore.ts`、`frontend/src/components/meeting/ExplainCardStream.tsx`、`frontend/src/types/contract.ts`、`frontend/tests/**` | `frontend/electron/**`、`backend/**` | 无 | 失败态 + regenerate 快照 |
-| [M17-BE-001](issues/wave-17/M17-BE-001.md) | Backend | P0 | `PLANNING_REVIEW` | `backend/app/domain/explain/**`、`backend/tests/test_explain_*.py`、`e2e/test_m4_*`、`docs/04-api/04-…`（按 CCR 修订） | `backend/app/api/**` 其余路由、`frontend/**`、`docs/00-ssot/**`、`docs/01-prd/**` | CCR-015 获批 | `attempt` 字段与递增 |
-| [M17-FE-002](issues/wave-17/M17-FE-002.md) | Frontend | P0 | `PLANNING_REVIEW` | 同 `M17-FE-001` | 同上 | `M17-BE-001` | 按 attempt 复位 |
-| [M17-BE-002](issues/wave-17/M17-BE-002.md) | Backend | P0 | `PLANNING_REVIEW` | `backend/app/main.py`、`backend/app/domain/kb/**`、`backend/tests/test_explain_segmenter_and_rag.py`、`backend/tests/test_kb_*.py`、`tools/eval/**`、`e2e/test_m4_*` | `backend/app/api/**`、`frontend/**`、`docs/00-ssot/**`、`docs/01-prd/**` | CCR-016 获批 | 有效命中判定 + 评测回归 |
-| [M17-BE-003](issues/wave-17/M17-BE-003.md) | Backend | P0 | `PLANNING_REVIEW` | `backend/app/providers/tencent_asr.py`、`backend/tests/test_realtime_audio_and_asr.py`、`backend/tests/test_asr_hotwords_and_qwen3.py` | `backend/app/api/**`、`frontend/**`、`backend/app/providers/{dashscope,volcengine}_asr.py` | 无 | 突发锚点 + 回归 |
-| [M17-BE-004](issues/wave-17/M17-BE-004.md) | Backend | P1 | `PLANNING_REVIEW` | `backend/app/domain/kb/{search,service,parser}.py`、`backend/app/storage/kb_repo.py`（只读辅助）、`backend/tests/test_kb_*.py`、`tools/eval/**`、`e2e/test_m2_*` | `backend/app/api/**`、`frontend/**`、`backend/app/storage/database.py`（Schema） | OD-038 裁决 | 版本键 / 文档族 / 加权 |
-| [M17-QA-001](issues/wave-17/M17-QA-001.md) | QA | P0 | `PLANNING_REVIEW` | `scripts/smoke_frozen_backend.py`、`scripts/acceptance/**`、`docs/07-testing/**` | `backend/app/**`、`frontend/src/**` | 无 | 冻结冒烟 12 项 |
-| [M17-QA-002](issues/wave-17/M17-QA-002.md) | QA | P0 | `PLANNING_REVIEW` | `planning/progress/<date>/wave-17-*/**`、`e2e/**`（仅补测试） | 业务代码实现 | 前 7 项 | 门禁全绿 + 验收报告 |
+| [M17-FE-001](issues/wave-17/M17-FE-001.md) | Frontend | P0 | `DONE` | `frontend/src/stores/meetingStore.ts`、`frontend/src/components/meeting/ExplainCardStream.tsx`、`frontend/src/types/contract.ts`、`frontend/tests/**` | `frontend/electron/**`、`backend/**` | 无 | 失败态 + regenerate 快照 |
+| [M17-BE-001](issues/wave-17/M17-BE-001.md) | Backend | P0 | `DONE` | `backend/app/domain/explain/**`、`backend/tests/test_explain_*.py`、`e2e/test_m4_*`、`docs/04-api/04-…`（按 CCR 修订） | `backend/app/api/**` 其余路由、`frontend/**`、`docs/00-ssot/**`、`docs/01-prd/**` | CCR-015 获批 | `attempt` 字段与递增 |
+| [M17-FE-002](issues/wave-17/M17-FE-002.md) | Frontend | P0 | `DONE` | 同 `M17-FE-001` | 同上 | `M17-BE-001` | 按 attempt 复位 |
+| [M17-BE-002](issues/wave-17/M17-BE-002.md) | Backend | P0 | `DONE` | `backend/app/main.py`、`backend/app/domain/kb/**`、`backend/tests/test_explain_segmenter_and_rag.py`、`backend/tests/test_kb_*.py`、`tools/eval/**`、`e2e/test_m4_*` | `backend/app/api/**`、`frontend/**`、`docs/00-ssot/**`、`docs/01-prd/**` | CCR-016 获批 | 有效命中判定 + 评测回归 |
+| [M17-BE-003](issues/wave-17/M17-BE-003.md) | Backend | P0 | `DONE` | `backend/app/providers/tencent_asr.py`、`backend/tests/test_realtime_audio_and_asr.py`、`backend/tests/test_asr_hotwords_and_qwen3.py` | `backend/app/api/**`、`frontend/**`、`backend/app/providers/{dashscope,volcengine}_asr.py` | 无 | 突发锚点 + 回归 |
+| [M17-BE-004](issues/wave-17/M17-BE-004.md) | Backend | P1 | `DONE` | `backend/app/domain/kb/{search,service,parser}.py`、`backend/app/storage/kb_repo.py`（只读辅助）、`backend/tests/test_kb_*.py`、`tools/eval/**`、`e2e/test_m2_*` | `backend/app/api/**`、`frontend/**`、`backend/app/storage/database.py`（Schema） | OD-038 裁决 | 版本键 / 文档族 / 加权 |
+| [M17-QA-001](issues/wave-17/M17-QA-001.md) | QA | P0 | `DONE` | `scripts/smoke_frozen_backend.py`、`scripts/acceptance/**`、`docs/07-testing/**` | `backend/app/**`、`frontend/src/**` | 无 | 冻结冒烟 12 项 |
+| [M17-QA-002](issues/wave-17/M17-QA-002.md) | QA | P0 | `DONE` | `planning/progress/<date>/wave-17-*/**`、`e2e/**`（仅补测试） | 业务代码实现 | 前 7 项 | 门禁全绿 + 验收报告 |
 | [M17-QA-003](issues/wave-17/M17-QA-003.md) | QA / 人工 CTO | P1 | `BACKLOG` | — | — | 人工安排 | 真机与真实 Key 验收 |
 
 **专题开发分支（获批后创建）**：`feat/wave-17-streaming-hit-anchor-version`（独立 worktree）
@@ -65,12 +65,13 @@
 
 | CCR / OD | 主题 | 产品裁决 | 状态 |
 |---|---|---|---|
-| [CCR-015](ccr/CCR-015-explain-attempt-and-reset.md) | `explain.delta` / `done` / `error` 增加 `attempt` | `YES`（契约字段） | 草案，待 CTO 裁决 |
-| [CCR-016](ccr/CCR-016-effective-hit-definition.md) | 解释链路「有效命中」定义 | `YES`（产品规则） | 草案，待 CTO 裁决 |
-| `OD-036` | attempt / reset 契约 | — | OPEN |
-| `OD-037` | 有效命中定义与阈值归属 | — | OPEN |
-| `OD-038` | 版本偏好语义（显式版本优先 / 否则最高版本优先） | — | OPEN |
+| [CCR-015](ccr/CCR-015-explain-attempt-and-reset.md) | `explain.delta` / `done` / `error` 增加 `attempt` | `YES`（契约字段） | 已批准（2026-12-12） |
+| [CCR-016](ccr/CCR-016-effective-hit-definition.md) | 解释链路「有效命中」定义 | `YES`（产品规则） | 已批准（2026-12-12） |
+| `OD-036` | attempt / reset 契约 | — | CLOSED |
+| `OD-037` | 有效命中定义与阈值归属 | — | CLOSED |
+| `OD-038` | 版本偏好语义（显式版本优先 / 否则最高版本优先） | — | CLOSED |
 | `OD-039` | 真机与真实 Key 验收排期 | — | OPEN（记录） |
+| [CCR-017](ccr/CCR-017-lexical-hit-ratio.md) | 词法命中门槛随查询实词数伸缩 | `YES`（产品规则） | 草案，待 CTO 裁决（`OD-040`） |
 
 ## 5. 后续波次候选（仅登记，不在本波）
 

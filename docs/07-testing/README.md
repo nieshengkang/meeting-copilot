@@ -91,7 +91,7 @@ CI 触发：PR 与 push 到 `develop` / `main`；PR 按改动路径分类（宁�
 | 前端 | `npm --prefix frontend test` | 44 files / 203 passed，0 skipped（清理遗留组件后） |
 | 契约冒烟 | `pytest e2e -q` | 27 passed（本机代理环境变量保持不变） |
 | Wave 16 收口（2026-12-12，worktree `wt-wave-16`） | 架构 + tools + BE + E2E + FE 全量 | 架构 5/5、tools 38、后端 293 passed、e2e 30 passed（0 skip）、前端 typecheck + 48 files / 219 passed + build；证据见 [Wave 16 验收报告](../planning/progress/2026-12-12/wave-16-acceptance/ACCEPTANCE_REPORT.md) |
-| Wave 17 收口（2026-12-12，worktree `wt-wave-17`） | 架构 + tools + BE + E2E + FE 全量 + 冻结冒烟 | 架构 5/5、tools 45、后端 318 passed、e2e 30 passed（0 skip）、前端 typecheck + 50 files / 237 passed + build、冻结冒烟 12/12；证据见 [Wave 17 验收报告](../planning/progress/2026-12-12/wave-17-acceptance/ACCEPTANCE_REPORT.md) |
+| Wave 17 收口（2026-12-12，worktree `wt-wave-17`） | 架构 + tools + BE + E2E + FE 全量 + 冻结冒烟 | 架构 5/5、tools 47、后端 321 passed、e2e 31 passed（0 skip）、前端 typecheck + 51 files / 245 passed + build、冻结冒烟 12/12；证据见 [Wave 17 验收报告](../planning/progress/2026-12-12/wave-17-acceptance/ACCEPTANCE_REPORT.md) |
 
 > 以上为 2026-12-11 文档对齐（CCR-007）与 A1 / A2 / A5 维护后的实测快照；发布级门禁基线以 `planning/progress/**/RELEASE_NOTES_*.md` 为准。
 
