@@ -13,6 +13,13 @@ These scripts are **local validation tools only**, not product runtime code.
   - Accepts secrets through stdin only.
 - `network_error_evidence.py`
   - Uses dummy keys to validate DNS / proxy / timeout / 401 error mapping.
+- `vad_gating_spike.py` + `test_vad_gating_spike.py`（M16-BE-003 Spike，实验脚本，非门禁）
+  - Synthetic-data prototype for VAD gating: `SpeechGate` + `EngineTimelineMapper`,
+    timestamp-error quantification, drift / cross-gap guards, ASR cost A/B, RMS VAD realism;
+  - No network, no secrets, no real provider sessions, no audio written to disk;
+  - Run from repository root: `python scripts/acceptance/vad_gating_spike.py` and
+    `python scripts/acceptance/test_vad_gating_spike.py`;
+  - Report: `planning/progress/2026-12-12/wave-16-vad-gating/SPIKE_REPORT.md`.
 
 Run (PowerShell, from repository root):
 
