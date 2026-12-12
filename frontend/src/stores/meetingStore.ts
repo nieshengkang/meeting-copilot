@@ -26,6 +26,7 @@ import {
   type ReplayMeetingResponse,
   type SegmentExplanation,
   type SegmentFeedbackResponse,
+  type SegmentStatus,
   type SpeakerInfo,
   type WsAskDeltaPayload,
   type WsAskDonePayload,
@@ -296,6 +297,68 @@ export function createEmptyExplanation(
   };
 }
 
+/** Normalize an optional `attempt` (Contract 04 §4.2 / CCR-015); absent or invalid means attempt 1. */
+export function normalizeAttempt(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 1
+    ? Math.floor(value)
+    : 1;
+}
+
+/** Segment state captured right before a regenerate starts, restored when the regenerate fails. */
+export interface RegenerateSnapshot {
+  explanation: SegmentExplanation | null;
+  status: SegmentStatus;
+}
+
+/**
+ * Apply a terminal failure to one segment (M17-FE-001).
+ * - With a regenerate snapshot: restore the previous explanation so a usable one is never lost,
+ *   and surface the failure through `error_message` as a non-blocking notice.
+ * - Without a snapshot (first explain failed): drop the half-streamed sections and keep only the
+ *   error message, restoring the pre-streaming "failed card is empty" behaviour.
+ */
+function applySegmentFailure(
+  segments: MeetingSegment[],
+  segmentId: string,
+  message: string,
+  snapshot: RegenerateSnapshot | undefined,
+  isMock: boolean,
+): MeetingSegment[] {
+  return segments.map((seg) => {
+    if (seg.segment_id !== segmentId) {
+      return seg;
+    }
+    if (snapshot) {
+      if (snapshot.status === 'done' && snapshot.explanation) {
+        return {
+          ...seg,
+          status: 'done',
+          explanation: { ...snapshot.explanation, error_message: message },
+        };
+      }
+      return {
+        ...seg,
+        status: 'failed',
+        explanation: {
+          ...createEmptyExplanation(segmentId, 'standard', isMock),
+          error_message: message,
+        },
+      };
+    }
+    return {
+      ...seg,
+      status: 'failed',
+      explanation: {
+        ...(seg.explanation ?? createEmptyExplanation(segmentId, 'standard', isMock)),
+        sections: { talk: '', logic: '', relation: '', questions: '' },
+        content_md: '',
+        citations: [],
+        error_message: message,
+      },
+    };
+  });
+}
+
 export function sortAndDedupeSegments(items: MeetingSegment[]): MeetingSegment[] {
   const byId = new Map<string, MeetingSegment>();
   for (const item of items) {
@@ -442,6 +505,12 @@ export interface MeetingStoreState {
   renamingSpeakerId: string | null;
   explainingNow: boolean;
   regeneratingSegmentIds: Record<string, boolean>;
+  /** Previous segment state captured when `regenerateSegment` starts (M17-FE-001). */
+  regenerateSnapshots: Record<string, RegenerateSnapshot>;
+  /** Regenerate started but no delta has arrived yet: clear sections before the first delta. */
+  regeneratePendingClear: Record<string, boolean>;
+  /** Last rendered `attempt` per segment (M17-FE-002); absent means nothing rendered yet. */
+  renderedAttempts: Record<string, number>;
   feedbackSubmittingIds: Record<string, boolean>;
   askingQuestion: boolean;
 
@@ -604,6 +673,9 @@ const INITIAL_STATE = {
   renamingSpeakerId: null as string | null,
   explainingNow: false,
   regeneratingSegmentIds: {} as Record<string, boolean>,
+  regenerateSnapshots: {} as Record<string, RegenerateSnapshot>,
+  regeneratePendingClear: {} as Record<string, boolean>,
+  renderedAttempts: {} as Record<string, number>,
   feedbackSubmittingIds: {} as Record<string, boolean>,
   askingQuestion: false,
   askDraft: createInitialAskDraft(),
@@ -669,6 +741,9 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
       segments: [],
       qas: [],
       regeneratingSegmentIds: {},
+      regenerateSnapshots: {},
+      regeneratePendingClear: {},
+      renderedAttempts: {},
       feedbackSubmittingIds: {},
       askDraft: createInitialAskDraft(),
       rightPreview: createInitialRightPreview(),
@@ -1075,20 +1150,41 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
 
   handleExplainDelta: (payload) => {
     set((state) => {
-      const existingIdx = state.segments.findIndex(
-        (s) => s.segment_id === payload.segment_id,
-      );
+      const segId = payload.segment_id;
+      const attempt = normalizeAttempt(payload.attempt);
+      const prevAttempt = state.renderedAttempts[segId];
+      // Start from empty sections when a new attempt begins (primary -> fallback, or a regenerate
+      // restart) or when the first delta of a regenerate arrives, so older content is never
+      // concatenated with the new attempt (M17-FE-001 / M17-FE-002).
+      const shouldReset =
+        state.regeneratePendingClear[segId] === true ||
+        (prevAttempt !== undefined && attempt !== prevAttempt);
+
+      const existingIdx = state.segments.findIndex((s) => s.segment_id === segId);
+      const existingSeg = existingIdx >= 0 ? state.segments[existingIdx] : null;
+      const baseExplanation = shouldReset
+        ? createEmptyExplanation(
+            segId,
+            existingSeg?.explanation?.verbosity ?? 'standard',
+            existingSeg?.explanation?.is_mock ?? Boolean(payload.is_mock),
+          )
+        : (existingSeg?.explanation ??
+          createEmptyExplanation(segId, 'standard', Boolean(payload.is_mock)));
+
+      const nextExplanation: SegmentExplanation = {
+        ...baseExplanation,
+        sections: {
+          ...baseExplanation.sections,
+          [payload.section]: (baseExplanation.sections[payload.section] ?? '') + payload.delta,
+        },
+        is_mock: payload.is_mock === true ? true : baseExplanation.is_mock,
+      };
+
       let nextSegments: MeetingSegment[];
 
       if (existingIdx < 0) {
-        const exp = createEmptyExplanation(
-          payload.segment_id,
-          'standard',
-          Boolean(payload.is_mock),
-        );
-        exp.sections[payload.section] = payload.delta;
         const placeholder: MeetingSegment = {
-          segment_id: payload.segment_id,
+          segment_id: segId,
           meeting_id: payload.meeting_id || state.meetingId || '',
           seq_num: state.segments.length + 1,
           speaker_id: 'spk_other',
@@ -1100,38 +1196,28 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
           utterance_ids: [],
           is_merged: false,
           status: 'streaming',
-          explanation: exp,
+          explanation: nextExplanation,
         };
         nextSegments = sortAndDedupeSegments([...state.segments, placeholder]);
       } else {
         const currentSeg = state.segments[existingIdx];
-        const prevExp =
-          currentSeg.explanation ??
-          createEmptyExplanation(
-            currentSeg.segment_id,
-            'standard',
-            Boolean(payload.is_mock),
-          );
-        const nextSections = {
-          ...prevExp.sections,
-          [payload.section]: (prevExp.sections[payload.section] ?? '') + payload.delta,
-        };
         const updatedSeg: MeetingSegment = {
           ...currentSeg,
           status: 'streaming',
-          explanation: {
-            ...prevExp,
-            sections: nextSections,
-            is_mock: payload.is_mock === true ? true : prevExp.is_mock,
-          },
+          explanation: nextExplanation,
         };
         nextSegments = [...state.segments];
         nextSegments[existingIdx] = updatedSeg;
       }
 
+      const nextPendingClear = { ...state.regeneratePendingClear };
+      delete nextPendingClear[segId];
+
       return {
         meetingId: payload.meeting_id || state.meetingId,
         segments: nextSegments,
+        renderedAttempts: { ...state.renderedAttempts, [segId]: attempt },
+        regeneratePendingClear: nextPendingClear,
         isMock: payload.is_mock === true ? true : state.isMock,
       };
     });
@@ -1197,10 +1283,23 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
       const nextRegenerating = { ...state.regeneratingSegmentIds };
       delete nextRegenerating[payload.segment_id];
 
+      // A completed attempt is authoritative: drop the regenerate snapshot / pending clear and
+      // remember the attempt that produced the final explanation (M17-FE-001 / M17-FE-002).
+      const nextSnapshots = { ...state.regenerateSnapshots };
+      delete nextSnapshots[payload.segment_id];
+      const nextPendingClear = { ...state.regeneratePendingClear };
+      delete nextPendingClear[payload.segment_id];
+
       return {
         meetingId: payload.meeting_id || state.meetingId,
         segments: nextSegments,
         regeneratingSegmentIds: nextRegenerating,
+        regenerateSnapshots: nextSnapshots,
+        regeneratePendingClear: nextPendingClear,
+        renderedAttempts: {
+          ...state.renderedAttempts,
+          [payload.segment_id]: normalizeAttempt(payload.attempt),
+        },
         isMock: payload.is_mock === true ? true : state.isMock,
       };
     });
@@ -1346,31 +1445,38 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
       let nextExplainingNow = state.explainingNow;
       let nextQas = state.qas;
       let nextAskingQuestion = state.askingQuestion;
+      let nextSnapshots = state.regenerateSnapshots;
+      let nextPendingClear = state.regeneratePendingClear;
 
       if (payload.segment_id) {
         const segId = payload.segment_id;
-        nextSegments = state.segments.map((seg) =>
-          seg.segment_id === segId
-            ? {
-                ...seg,
-                status: 'failed',
-                explanation: seg.explanation
-                  ? {
-                      ...seg.explanation,
-                      error_message: payload.message,
-                    }
-                  : {
-                      ...createEmptyExplanation(segId, 'standard', state.isMock),
-                      error_message: payload.message,
-                    },
-              }
-            : seg,
-        );
-        if (nextRegenerating[segId]) {
-          nextRegenerating = { ...nextRegenerating };
-          delete nextRegenerating[segId];
+        const attempt = normalizeAttempt(payload.attempt);
+        const renderedAttempt = state.renderedAttempts[segId];
+        // An error from an older attempt than the one already rendered is stale (a newer attempt
+        // is still in flight): leave the segment untouched.
+        const isStaleAttempt =
+          payload.attempt !== undefined &&
+          renderedAttempt !== undefined &&
+          attempt < renderedAttempt;
+
+        if (!isStaleAttempt) {
+          nextSegments = applySegmentFailure(
+            state.segments,
+            segId,
+            payload.message,
+            state.regenerateSnapshots[segId],
+            state.isMock,
+          );
+          nextSnapshots = { ...state.regenerateSnapshots };
+          delete nextSnapshots[segId];
+          nextPendingClear = { ...state.regeneratePendingClear };
+          delete nextPendingClear[segId];
+          if (nextRegenerating[segId]) {
+            nextRegenerating = { ...nextRegenerating };
+            delete nextRegenerating[segId];
+          }
+          nextExplainingNow = false;
         }
-        nextExplainingNow = false;
       }
 
       if (payload.ask_id) {
@@ -1391,6 +1497,8 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
         lastError: formatted,
         segments: nextSegments,
         regeneratingSegmentIds: nextRegenerating,
+        regenerateSnapshots: nextSnapshots,
+        regeneratePendingClear: nextPendingClear,
         explainingNow: nextExplainingNow,
         qas: nextQas,
         askingQuestion: nextAskingQuestion,
@@ -1679,23 +1787,47 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
   },
 
   regenerateSegment: async (apiClient, segmentId, verbosity) => {
-    set((state) => ({
-      regeneratingSegmentIds: { ...state.regeneratingSegmentIds, [segmentId]: true },
-      lastError: null,
-      segments: state.segments.map((s) =>
-        s.segment_id === segmentId
-          ? {
-              ...s,
-              status: 'streaming',
-              explanation: createEmptyExplanation(
-                segmentId,
-                verbosity ?? s.explanation?.verbosity ?? 'standard',
-                s.explanation?.is_mock ?? state.isMock,
-              ),
-            }
-          : s,
-      ),
-    }));
+    set((state) => {
+      const target = state.segments.find((s) => s.segment_id === segmentId);
+      const nextSnapshots = { ...state.regenerateSnapshots };
+      // Keep the earliest snapshot on rapid re-clicks so the last usable explanation survives
+      // even if the second attempt fails too (M17-FE-001).
+      if (target && !nextSnapshots[segmentId]) {
+        nextSnapshots[segmentId] = {
+          explanation: target.explanation
+            ? {
+                ...target.explanation,
+                sections: { ...target.explanation.sections },
+                citations: [...target.explanation.citations],
+              }
+            : null,
+          status: target.status,
+        };
+      }
+      const nextRenderedAttempts = { ...state.renderedAttempts };
+      delete nextRenderedAttempts[segmentId];
+
+      return {
+        regeneratingSegmentIds: { ...state.regeneratingSegmentIds, [segmentId]: true },
+        regenerateSnapshots: nextSnapshots,
+        regeneratePendingClear: { ...state.regeneratePendingClear, [segmentId]: true },
+        renderedAttempts: nextRenderedAttempts,
+        lastError: null,
+        segments: state.segments.map((s) =>
+          s.segment_id === segmentId
+            ? {
+                ...s,
+                status: 'streaming',
+                explanation: createEmptyExplanation(
+                  segmentId,
+                  verbosity ?? s.explanation?.verbosity ?? 'standard',
+                  s.explanation?.is_mock ?? state.isMock,
+                ),
+              }
+            : s,
+        ),
+      };
+    });
 
     try {
       const res = await apiClient.regenerateSegment(
@@ -1704,12 +1836,27 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
       );
       return res;
     } catch (err) {
+      // The HTTP call itself failed: no WS `error` will arrive, so restore here.
       set((state) => {
         const nextMap = { ...state.regeneratingSegmentIds };
         delete nextMap[segmentId];
+        const nextSnapshots = { ...state.regenerateSnapshots };
+        delete nextSnapshots[segmentId];
+        const nextPendingClear = { ...state.regeneratePendingClear };
+        delete nextPendingClear[segmentId];
+        const message = formatError(err);
         return {
           regeneratingSegmentIds: nextMap,
-          lastError: formatError(err),
+          regenerateSnapshots: nextSnapshots,
+          regeneratePendingClear: nextPendingClear,
+          lastError: message,
+          segments: applySegmentFailure(
+            state.segments,
+            segmentId,
+            message,
+            state.regenerateSnapshots[segmentId],
+            state.isMock,
+          ),
         };
       });
       throw err;

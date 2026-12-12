@@ -494,6 +494,9 @@ class ExplainService:
         total_timeout_ms = self._explain_total_timeout_ms
         total_timeout_sec = max(0.05, total_timeout_ms / 1000.0)
         attempt_started = asyncio.get_running_loop().time()
+        # M17-BE-001 (CCR-015): 1-based attempt counter for this explain run — primary = 1,
+        # fallback retry = 2. A `regenerate` starts a fresh run and therefore restarts at 1.
+        current_attempt = 0
 
         async def _emit_delta(
             section: ExplainSectionKey,
@@ -506,12 +509,15 @@ class ExplainService:
                     "segment_id": seg.segment_id,
                     "meeting_id": seg.meeting_id,
                     "section": section,
+                    "attempt": current_attempt,
                     "delta": delta,
                     "is_mock": is_mock,
                 },
             )
 
         async def _run_attempt(profile_id: str | None) -> GeneratedExplanation:
+            nonlocal current_attempt
+            current_attempt += 1
             provider = self._provider_registry.resolve_llm(
                 settings,
                 self._secret_store,
@@ -613,6 +619,7 @@ class ExplainService:
                 {
                     "code": failure_code,
                     "message": failure_msg,
+                    "attempt": current_attempt,
                     "segment_id": seg.segment_id,
                     "meeting_id": seg.meeting_id,
                 },
@@ -659,6 +666,7 @@ class ExplainService:
             {
                 "segment_id": seg.segment_id,
                 "meeting_id": seg.meeting_id,
+                "attempt": current_attempt,
                 "verbosity": generated.verbosity,
                 "sections": generated.sections.to_dict(),
                 "content_md": generated.content_md,

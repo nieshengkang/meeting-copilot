@@ -810,6 +810,9 @@ def test_m4_empty_kb_anti_hallucination_and_greeting_filter(
     )
 
     # 3b. M16-BE-001 (CCR-009): deltas are provisional; `explain.done` is the authoritative final.
+    # 3c. M17-BE-001 (CCR-015): every explain.delta / explain.done carries `attempt` (primary = 1).
+    assert all(d["payload"].get("attempt") == 1 for d in deltas), deltas
+    assert dones[0]["payload"].get("attempt") == 1, dones[0]["payload"]
     assert deltas[0]["ts_ms"] <= dones[0]["ts_ms"], (
         f"Expected first explain.delta ts_ms <= explain.done ts_ms: "
         f"delta={deltas[0]['ts_ms']}, done={dones[0]['ts_ms']}"
@@ -962,6 +965,9 @@ def test_m4_rag_explain_with_prd_citations_and_chunk_lookup(
     done_payload = dones[0]
     assert done_payload.get("is_mock") is True, done_payload
     assert done_payload.get("verbosity") == "standard", done_payload
+    # 1a. M17-BE-001 (CCR-015): attempt sequence — primary attempt = 1 for all deltas and `done`.
+    assert all(d.get("attempt") == 1 for d in deltas), deltas
+    assert done_payload.get("attempt") == 1, done_payload
 
     sections = done_payload.get("sections")
     assert isinstance(sections, dict), done_payload
@@ -1160,6 +1166,18 @@ def test_m4_feedback_and_concise_regenerate(
     ]
     assert regen_deltas, "Expected explain.delta events for the concise regeneration"
     assert {d["section"] for d in regen_deltas} == {"talk", "questions"}
+    # 3b. M17-BE-001 (CCR-015): `regenerate` starts a fresh run, so attempt restarts at 1.
+    assert all(d.get("attempt") == 1 for d in regen_deltas), regen_deltas
+    concise_dones = [
+        ev["payload"]
+        for ev in collector.snapshot()
+        if ev.get("type") == "explain.done"
+        and isinstance(ev.get("payload"), dict)
+        and ev["payload"].get("segment_id") == segment_id
+        and ev["payload"].get("verbosity") == "concise"
+    ]
+    assert concise_dones, "Expected explain.done for the concise regeneration"
+    assert all(p.get("attempt") == 1 for p in concise_dones), concise_dones
     for section_key in ("talk", "questions"):
         joined = "".join(d["delta"] for d in regen_deltas if d["section"] == section_key)
         assert joined == concise_sections.get(section_key), section_key
