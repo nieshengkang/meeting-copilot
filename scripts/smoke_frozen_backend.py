@@ -369,6 +369,7 @@ def main() -> int:
                 # 6.5 Wave 16 export endpoints (M17-QA-001): transcript SRT/VTT/TXT/MD + summary
                 #     MD/DOCX/HTML + 401. Runs before the ASR settings check so the replay keeps
                 #     the default Mock ASR / Mock LLM providers of this smoke.
+                export_started = time.perf_counter()
                 replay_script = {
                     "title": "冻结冒烟导出",
                     "utterances": [
@@ -448,7 +449,7 @@ def main() -> int:
                 assert r_unauth.status_code == 401, r_unauth.status_code
                 print(
                     "[PASS] GET transcript/export (srt/vtt/txt/md) & summary/export "
-                    "(md/docx/html) & 401 verified"
+                    f"(md/docx/html) & 401 verified in {time.perf_counter() - export_started:.2f}s"
                 )
 
                 # 7. Wave 12 ASR settings persistence & normalization (Volcengine Seed-ASR & DashScope Qwen3-Realtime)
