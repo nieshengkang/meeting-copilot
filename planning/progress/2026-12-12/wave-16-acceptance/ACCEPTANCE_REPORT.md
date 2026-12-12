@@ -13,7 +13,7 @@
 |---|---|---|
 | 架构门禁 | `python tools/check-architecture.py` | **5/5 PASS，0 违规** |
 | 门禁与评测单测 | `python -m unittest discover -s tools -p "test_*.py"` | **38 tests OK**（门禁自测 10 + 检索评测 28） |
-| 后端 | `pytest backend/tests -q` | **291 passed**（基线 274 + 本波 17） |
+| 后端 | `pytest backend/tests -q` | **293 passed**（基线 274 + 本波 19） |
 | 契约冒烟 | `pytest e2e -q -rs` | **30 passed，0 skip**（基线 27 + 导出 1 + 评测 2） |
 | 前端类型 | `npm --prefix frontend run typecheck` | **PASS** |
 | 前端单测 | `npm --prefix frontend test` | **48 files / 219 passed，0 failed** |
@@ -66,10 +66,12 @@
 - 真实 Embedding 评测基线；
 - PyInstaller 冻结冒烟 11 项 + NSIS 打包 + SHA256；
 - 独立 Reviewer 审查 → 人工 CTO 批准合入 `develop`。
+- 跟进 Issue `M16-FE-002`（流式失败态与重试复位）：AC-3 / AC-4 为纯前端改动、不依赖 CCR，可先行；AC-1 / AC-2 待 CCR。
 
 ## 8. 独立 Reviewer 审查（2026-12-12，PR #99）
 
 - **首轮结论**：无 Blocking；「修改后复审」。复审范围为本节所列修复。
+- **复审结论（2026-12-12）**：`建议合并`；H1 / H2 / M1 / M2 / M4 关闭，H3 由 `M16-FE-002` 承接。复审另指出 `done` 路径残留（模型在无命中文案后追加编造尾巴会被整段保留），已改为无命中时终稿无条件等于权威文案并补回归用例（后端 293 passed）。
 - **已修复**：
   - H1：标记扣留改为大小写不敏感（`explainer.py`），新增 Title Case 跨 token 回归用例；
   - H2：无命中时不推送 `relation` 模型原文增量，改为进入 `relation` 时直接推送一次权威无命中文案；更新两条回归断言与 Contract 04 §4.2；
