@@ -735,6 +735,118 @@ def test_tencent_asr_without_timeline_ms_keeps_engine_timestamps() -> None:
     asyncio.run(_run())
 
 
+def test_tencent_asr_resume_during_reconnect_reanchors_after_replay() -> None:
+    """Review H1: resume() while disconnected must re-anchor after the replay, not on the
+    first (pre-pause) buffered frame."""
+
+    async def _run() -> None:
+        ws1 = _ScriptedTencentWS(
+            fail_on_send_index=2,
+            results_after_sends=[(2, _tencent_result_message("第一批", 0, 80))],
+        )
+        ws2 = _ScriptedTencentWS(
+            results_after_sends=[(5, _tencent_result_message("恢复后", 120, 200))],
+        )
+        sockets = [ws1, ws2]
+        gate = asyncio.Event()
+
+        async def _connector(url: str) -> Any:
+            ws = sockets.pop(0)
+            if ws is ws2:
+                await gate.wait()
+            return ws
+
+        events: list[ASRTranscriptEvent] = []
+
+        async def _on_tr(ev: ASRTranscriptEvent) -> None:
+            events.append(ev)
+
+        session = _make_tencent_session(on_transcript=_on_tr, ws_connector=_connector)
+
+        await session.start()
+        await session.send_frame(_PCM_FRAME, timeline_ms=1000)
+        await session.send_frame(_PCM_FRAME, timeline_ms=1040)
+        await _wait_until(lambda: len(events) >= 1)
+
+        # Socket drops; frames buffered while reconnecting (all before the pause)
+        await session.send_frame(_PCM_FRAME, timeline_ms=1080)
+        await session.send_frame(_PCM_FRAME, timeline_ms=1120)
+        await session.send_frame(_PCM_FRAME, timeline_ms=1160)
+
+        # pause -> resume while disconnected (ws is None -> reconnect path)
+        await session.pause()
+        await session.resume()
+
+        gate.set()
+        await _wait_until(lambda: len(ws2.sent) >= 3)
+        # Post-resume frames arrive live after the replay (timeline jumped by the pause)
+        await session.send_frame(_PCM_FRAME, timeline_ms=5000)
+        await session.send_frame(_PCM_FRAME, timeline_ms=5040)
+        await _wait_until(lambda: len(events) >= 2)
+        await session.stop()
+
+        assert (events[0].start_ms, events[0].end_ms) == (1000, 1080)
+        # Regression: without preserving the resume intent these mapped to 1200..1280
+        assert (events[1].start_ms, events[1].end_ms) == (5000, 5080)
+
+    asyncio.run(_run())
+
+
+def test_tencent_asr_resume_during_reconnect_reanchors_inside_replay() -> None:
+    """Review H1 (buffered variant): post-resume frames that are still buffered when the
+    reconnect completes must re-anchor inside the replay."""
+
+    async def _run() -> None:
+        ws1 = _ScriptedTencentWS(
+            fail_on_send_index=2,
+            results_after_sends=[(2, _tencent_result_message("第一批", 0, 80))],
+        )
+        ws2 = _ScriptedTencentWS(
+            results_after_sends=[(5, _tencent_result_message("恢复后", 120, 200))],
+        )
+        sockets = [ws1, ws2]
+        gate = asyncio.Event()
+
+        async def _connector(url: str) -> Any:
+            ws = sockets.pop(0)
+            if ws is ws2:
+                await gate.wait()
+            return ws
+
+        events: list[ASRTranscriptEvent] = []
+
+        async def _on_tr(ev: ASRTranscriptEvent) -> None:
+            events.append(ev)
+
+        session = _make_tencent_session(on_transcript=_on_tr, ws_connector=_connector)
+
+        await session.start()
+        await session.send_frame(_PCM_FRAME, timeline_ms=1000)
+        await session.send_frame(_PCM_FRAME, timeline_ms=1040)
+        await _wait_until(lambda: len(events) >= 1)
+
+        await session.send_frame(_PCM_FRAME, timeline_ms=1080)  # drops ws1 -> buffered
+        await session.send_frame(_PCM_FRAME, timeline_ms=1120)  # buffered (pre-pause)
+        await session.send_frame(_PCM_FRAME, timeline_ms=1160)  # buffered (pre-pause)
+
+        await session.pause()
+        await session.resume()
+        # Post-resume frames are still buffered when the reconnect completes
+        await session.send_frame(_PCM_FRAME, timeline_ms=5000)
+        await session.send_frame(_PCM_FRAME, timeline_ms=5040)
+
+        gate.set()
+        await _wait_until(lambda: len(events) >= 2 and len(ws2.sent) >= 5)
+        await session.stop()
+
+        assert ws2.sent[:5] == [_PCM_FRAME] * 5
+        assert (events[0].start_ms, events[0].end_ms) == (1000, 1080)
+        # Replay 1080/1120/1160 anchors at 1080; the timeline gap at 5000 re-anchors mid-replay
+        assert (events[1].start_ms, events[1].end_ms) == (5000, 5080)
+
+    asyncio.run(_run())
+
+
 # ---------------------------------------------------------------------------
 # AC-4: Echo Text Deduplication Boundaries
 # ---------------------------------------------------------------------------

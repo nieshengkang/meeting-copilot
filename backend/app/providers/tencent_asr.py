@@ -44,6 +44,8 @@ TENCENT_ASR_WS_PATH_PREFIX = "/asr/v2/"
 
 # 16 kHz / 16 bit / mono PCM -> 32 bytes per millisecond (engine clock accounting).
 PCM_BYTES_PER_MS = 32
+# Timeline jitter tolerated inside one burst (half a 40ms frame); larger gaps re-anchor.
+TIMELINE_TOLERANCE_MS = 20
 
 
 _HOTWORD_FORBIDDEN_CHARS_RE = re.compile(r"[,|&=\r\n\t]+")
@@ -247,7 +249,9 @@ class TencentRealtimeASRSession(ASRSession):
         # offset that maps engine time 0 onto the meeting timeline for the current send burst.
         self._sent_audio_ms = 0
         self._burst_base_timeline_ms: int | None = None
+        self._burst_next_timeline_ms: int | None = None
         self._reanchor_pending = False
+        self._resume_during_disconnect = False
 
     @property
     def channel(self) -> AudioChannel:
@@ -270,28 +274,58 @@ class TencentRealtimeASRSession(ASRSession):
         return list(self._hotwords)
 
     def _reset_engine_clock(self) -> None:
-        """New WS session: the engine clock restarts at 0 and no burst anchor exists yet."""
+        """New WS session: the engine clock restarts at 0 and no burst anchor exists yet.
+
+        `_reanchor_pending` / `_resume_during_disconnect` are intentionally preserved: a resume
+        requested while disconnected must still re-anchor after the replay (review H1).
+        """
         self._sent_audio_ms = 0
         self._burst_base_timeline_ms = None
-        self._reanchor_pending = False
+        self._burst_next_timeline_ms = None
+
+    def _is_timeline_contiguous(self, timeline_ms: int) -> bool:
+        expected = self._burst_next_timeline_ms
+        return expected is not None and abs(timeline_ms - expected) <= TIMELINE_TOLERANCE_MS
 
     def _advance_engine_clock(
         self, pcm_frame: bytes, timeline_ms: int | None
-    ) -> tuple[int, int | None, bool]:
+    ) -> tuple[int, int | None, bool, int | None]:
         """Account one frame that is about to be sent; returns the previous state for rollback."""
-        previous = (self._sent_audio_ms, self._burst_base_timeline_ms, self._reanchor_pending)
-        if timeline_ms is not None and (
-            self._burst_base_timeline_ms is None or self._reanchor_pending
-        ):
-            # First frame carrying a timeline offset in this burst: engine time 0 maps to
-            # (frame timeline - audio already sent in this session, e.g. after resume()).
-            self._burst_base_timeline_ms = int(timeline_ms) - self._sent_audio_ms
-            self._reanchor_pending = False
-        self._sent_audio_ms += max(1, len(pcm_frame) // PCM_BYTES_PER_MS)
+        previous = (
+            self._sent_audio_ms,
+            self._burst_base_timeline_ms,
+            self._reanchor_pending,
+            self._burst_next_timeline_ms,
+        )
+        frame_ms = max(1, len(pcm_frame) // PCM_BYTES_PER_MS)
+        if timeline_ms is not None:
+            needs_anchor = self._burst_base_timeline_ms is None or self._reanchor_pending
+            if not needs_anchor and not self._is_timeline_contiguous(int(timeline_ms)):
+                # Discontinuity inside the burst (pause gap, evicted frames, post-resume frames
+                # inside a replay): the engine clock did not advance for the missing audio.
+                needs_anchor = True
+            if needs_anchor:
+                # Engine time 0 maps to (frame timeline - audio already sent in this session).
+                self._burst_base_timeline_ms = int(timeline_ms) - self._sent_audio_ms
+                self._reanchor_pending = False
+            self._burst_next_timeline_ms = int(timeline_ms) + frame_ms
+        self._sent_audio_ms += frame_ms
         return previous
 
-    def _restore_engine_clock(self, previous: tuple[int, int | None, bool]) -> None:
-        self._sent_audio_ms, self._burst_base_timeline_ms, self._reanchor_pending = previous
+    def _restore_engine_clock(self, previous: tuple[int, int | None, bool, int | None]) -> None:
+        (
+            self._sent_audio_ms,
+            self._burst_base_timeline_ms,
+            self._reanchor_pending,
+            self._burst_next_timeline_ms,
+        ) = previous
+
+    def _reanchor_after_flush(self) -> None:
+        """A resume requested while disconnected must re-anchor on the first live frame after
+        the replay (or immediately when the buffer was empty) — review H1."""
+        if self._resume_during_disconnect:
+            self._reanchor_pending = True
+            self._resume_during_disconnect = False
 
     def _map_engine_time(self, engine_ms: int) -> int:
         """Map an engine-relative timestamp onto the meeting timeline (degrades when unanchored)."""
@@ -364,7 +398,10 @@ class TencentRealtimeASRSession(ASRSession):
         await self._flush_ring_buffer()
 
     async def _flush_ring_buffer(self) -> None:
-        if self._ws is None or len(self._ring_buffer) == 0:
+        if self._ws is None:
+            return
+        if len(self._ring_buffer) == 0:
+            self._reanchor_after_flush()
             return
         # Replay starts a new burst: the first replayed frame re-anchors engine time 0 onto its
         # own timeline offset (M17-BE-003).
@@ -386,6 +423,8 @@ class TencentRealtimeASRSession(ASRSession):
                     self._ring_buffer.push(unsent_frame, unsent_timeline)
                 self._schedule_reconnect("ASR connection interrupted while flushing buffered frames")
                 return
+        # Replay finished: a resume requested while disconnected re-anchors on the next frame.
+        self._reanchor_after_flush()
 
     async def send_frame(self, pcm_frame: bytes, *, timeline_ms: int | None = None) -> None:
         if self._stopped or self._paused:
@@ -527,6 +566,10 @@ class TencentRealtimeASRSession(ASRSession):
         # re-anchors the base. The previous base stays valid for late results of pre-pause
         # audio until that frame arrives (M17-BE-003).
         self._reanchor_pending = True
+        if self._ws is None or self._status != "connected":
+            # Disconnected: the resume intent must survive the reconnect and its replay so the
+            # first post-resume frame re-anchors even when it arrives after the replay (review H1).
+            self._resume_during_disconnect = True
         if self._ws is not None:
             await self._set_status("connected")
         elif not self._stopped:
@@ -561,6 +604,8 @@ class TencentRealtimeASRSession(ASRSession):
 
         await self._close_ws_quietly()
         self._ring_buffer.clear()
+        self._reanchor_pending = False
+        self._resume_during_disconnect = False
         self._reset_engine_clock()
         await self._set_status("idle")
 

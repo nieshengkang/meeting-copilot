@@ -50,3 +50,24 @@
 3. **引擎时钟按字节估算**（`32 B/ms`，异常短帧以 `max(1, …)` 兜底）；非 40ms 标准帧时可能有累计偏差。
 4. **百炼 / 火山**未纳入本 Issue，各自的 `base_ms` 逻辑未复核。
 5. 未改 `docs/04-api/**`（按指示）；契约层面无变更。
+
+## 6. 复审修复（H1，2026-12-12）
+
+- **问题**（独立 Reviewer 复审，已复现）：断线期间 `pause()` → `resume()`（此时 `_ws is None`，走 `_schedule_reconnect`）→ 重连成功 → `_connect_once` 调 `_reset_engine_clock()` 把 `_reanchor_pending` 清回 `False` → 补发以首个缓冲帧（暂停前）锚定 base → 恢复后的新帧不再重锚，偏移 = 暂停时长，并持续到下一次重连 / 恢复。复现：补发 `1080..1200` 后，恢复后两帧 `timeline_ms` 为 `5000 / 5040`，被映射为 `1200..1280`（期望 `5000..5080`）。
+- **修复**（仅 `backend/app/providers/tencent_asr.py` 与 `backend/tests/test_realtime_audio_and_asr.py`；本节改动未 commit / push）：
+  1. `_reset_engine_clock()` 不再清除 `_reanchor_pending`——重连路径保留「resume 请求」的重锚意图。
+  2. 新增 `_resume_during_disconnect`（`resume()` 在未连接时置位）与 `_reanchor_after_flush()`：补发全部成功结束后（或缓冲为空时）把 `_reanchor_pending` 置 `True`，使恢复后的第一帧重新锚定；`stop()` 清零两者。
+  3. 新增突发内时间轴连续性检测（`_burst_next_timeline_ms` + `TIMELINE_TOLERANCE_MS = 20`）：突发内时间轴不连续（暂停缺口、缓冲淘汰、**补发中夹着恢复后的帧**）时在缺口处重新锚定，覆盖「恢复后的帧仍在缓冲、随补发一起发送」的变体；连续帧的 base 保持稳定，不引入抖动。
+- **新增用例**：
+  - `test_tencent_asr_resume_during_reconnect_reanchors_after_replay`（Reviewer 复现路径：补发 `1080..1200` 后，恢复后两帧 `5000 / 5040` → `5000..5080`，不再 `1200..1280`）
+  - `test_tencent_asr_resume_during_reconnect_reanchors_inside_replay`（恢复后的帧仍在缓冲 → 补发中在 `5000` 处重锚 → `5000..5080`）
+- **结果**（2026-12-12，Python 3.13.14）：
+
+| 检查 | 命令 | 结果 |
+|---|---|---|
+| Issue 指定用例 | `pytest backend/tests/test_realtime_audio_and_asr.py backend/tests/test_asr_hotwords_and_qwen3.py -q` | **26 passed**（原 24 + 新 2），1.70s |
+| 实时链路回归（附加） | `pytest backend/tests/test_realtime_api_and_replay.py backend/tests/test_realtime_audio_and_asr.py backend/tests/test_asr_hotwords_and_qwen3.py backend/tests/test_dashscope_asr_and_proxy.py backend/tests/test_volcengine_asr.py -q` | **57 passed**，10.36s |
+| 架构门禁 | `python tools/check-architecture.py` | **5/5 PASS，0 违规** |
+
+- **边界不变**：全部为假 WS；真实腾讯链路仍 `NOT_EXECUTED`。
+- **遗留**：跨突发迟到结果仍按最新锚点映射（偏差 = 突发间隔）；`TIMELINE_TOLERANCE_MS = 20` 意味着小于 20ms 的时间轴抖动按连续处理、不重锚。
