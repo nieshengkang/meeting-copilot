@@ -7,9 +7,11 @@ its version suffix) but carry different versions are re-weighted so that
   wins (boosted);
 * the other versions of that family are demoted but never dropped.
 
-Families with a single version among the hits, and documents without a parsable version, are
-left untouched. The weighted score replaces ``score`` so the exposed ranking score matches the
-final order; no field is added or removed.
+Families with a single version among the hits are left untouched. A document whose version cannot be
+parsed is treated as the lowest version: it is left untouched when no parsable version of the same
+family is among the hits, and demoted like any other non-preferred version otherwise. The weighted
+score replaces ``score`` so the exposed ranking score matches the final order; no field is added or
+removed.
 """
 
 from __future__ import annotations

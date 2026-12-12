@@ -211,6 +211,30 @@ class MetricsTest(unittest.TestCase):
         self.assertEqual(summary["explain_leak_count"], 1)
         self.assertEqual(summary["leaked_ids"], ["N"])
 
+    def test_no_hit_summary_splits_by_style(self) -> None:
+        short = ev.evaluate_query(
+            _query("N1", "no_hit", ()), [_hit("A.md", "A › 1", vector=0.9, bm25=2.0)]
+        )
+        transcript = ev.evaluate_query(
+            ev.GoldenQuery(
+                id="N2",
+                type="no_hit",
+                query="刚才运营同学讲，直播间里主播带货的佣金要按月结算，平台抽成比例和积分抵扣是不是要分开算？",
+                expected=(),
+                style="transcript",
+            ),
+            [_hit("A.md", "A › 1", vector=0.05, bm25=0.0, content="无关")],
+        )
+        self.assertEqual(short["style"], "short")
+        self.assertEqual(transcript["style"], "transcript")
+        summary = ev.no_hit_summary([short, transcript])
+        self.assertEqual(summary["count"], 2)
+        self.assertEqual(summary["explain_leak_count"], 1)
+        self.assertEqual(set(summary["by_style"]), {"short", "transcript"})
+        self.assertEqual(summary["by_style"]["short"]["explain_leak_count"], 1)
+        self.assertEqual(summary["by_style"]["short"]["vector_only_leak_count"], 1)
+        self.assertEqual(summary["by_style"]["transcript"]["explain_leak_count"], 0)
+
     def test_mixed_details_only_aggregate_answerable(self) -> None:
         good = ev.evaluate_query(
             _query("S", "single_hop", (("A.md", "A › 1"),)),
@@ -241,16 +265,23 @@ class GoldenSetValidationTest(unittest.TestCase):
     def test_real_golden_set_schema_and_coverage(self) -> None:
         golden = ev.load_golden_set(GOLDEN_PATH)
         self.assertGreaterEqual(len(golden), 30)
-        self.assertLessEqual(len(golden), 50)
+        self.assertLessEqual(len(golden), 60)
         types = {q.type for q in golden}
         self.assertEqual(types, set(ev.QUERY_TYPES))
         for query in golden:
+            self.assertIn(query.style, ev.STYLES, query.id)
             if query.type == "single_hop":
                 self.assertEqual(len(query.expected), 1, query.id)
             elif query.type == "multi_hop":
                 self.assertGreaterEqual(len(query.expected), 2, query.id)
             else:
                 self.assertEqual(query.expected, (), query.id)
+        # transcript-like no-hit utterances (H3): multi-sentence, 80~150 chars
+        transcript = [q for q in golden if q.type == "no_hit" and q.style == "transcript"]
+        self.assertGreaterEqual(len(transcript), 5)
+        for query in transcript:
+            self.assertGreaterEqual(len(query.query), 80, query.id)
+            self.assertLessEqual(len(query.query), 150, query.id)
 
     def test_real_golden_set_matches_fixtures(self) -> None:
         golden = ev.load_golden_set(GOLDEN_PATH)
@@ -267,6 +298,13 @@ class GoldenSetValidationTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = self._write(tmp, [json.dumps({"id": "X", "type": "other", "query": "q", "expected": []})])
             with self.assertRaisesRegex(ev.GoldenSetError, "'type' must be one of"):
+                ev.load_golden_set(path)
+
+    def test_rejects_invalid_style(self) -> None:
+        entry = {"id": "X", "type": "no_hit", "query": "q", "expected": [], "style": "long"}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._write(tmp, [json.dumps(entry)])
+            with self.assertRaisesRegex(ev.GoldenSetError, "'style' must be one of"):
                 ev.load_golden_set(path)
 
     def test_rejects_wrong_expected_arity(self) -> None:

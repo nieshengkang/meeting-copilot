@@ -51,6 +51,9 @@ DEFAULT_OUT_DIR = EVAL_DIR / "out"
 
 HEADING_SEPARATOR = " › "
 QUERY_TYPES = ("single_hop", "multi_hop", "no_hit")
+# Optional per-entry style, used to split the no-hit diagnostics: short question vs
+# transcript-like multi-sentence utterance (the explain path is fed transcript segments).
+STYLES = ("short", "transcript")
 KS = (1, 3, 5)
 VIEWS = ("raw", "explain")
 SYNTHETIC_MARKER = "合成语料"
@@ -88,6 +91,7 @@ class GoldenQuery:
     query: str
     expected: tuple[ExpectedTarget, ...]
     note: str = ""
+    style: str = "short"
 
 
 # ---------------------------------------------------------------------------
@@ -148,12 +152,17 @@ def _parse_golden_entry(
     if not isinstance(note, str):
         raise GoldenSetError(f"{where}: 'note' must be a string when present")
 
+    style = obj.get("style", "short")
+    if not isinstance(style, str) or style not in STYLES:
+        raise GoldenSetError(f"{where}: 'style' must be one of {list(STYLES)}, got {style!r}")
+
     return GoldenQuery(
         id=qid,
         type=qtype,
         query=query.strip(),
         expected=tuple(targets),
         note=note,
+        style=style,
     )
 
 
@@ -416,6 +425,7 @@ def evaluate_query(
     return {
         "id": query.id,
         "type": query.type,
+        "style": query.style,
         "query": query.query,
         "note": query.note,
         "expected": expected_details,
@@ -490,9 +500,8 @@ def aggregate(details: Sequence[Mapping[str, Any]], view: str, ks: Sequence[int]
     return result
 
 
-def no_hit_summary(details: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    """Diagnostics for the no-hit class (never counted as a hit in recall/MRR)."""
-    items = [d for d in details if d["type"] == "no_hit"]
+def _no_hit_stats(items: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Leak diagnostics for a set of no-hit query details."""
     if not items:
         return {
             "count": 0,
@@ -521,6 +530,22 @@ def no_hit_summary(details: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "mean_explain_hits": round(statistics.fmean(d["explain_hit_count"] for d in items), 2),
         "leaked_ids": [d["id"] for d in leaked],
     }
+
+
+def no_hit_summary(details: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Diagnostics for the no-hit class (never counted as a hit in recall/MRR).
+
+    ``by_style`` splits the same diagnostics into short questions and transcript-like
+    utterances (the explain path is fed transcript segments, not short questions).
+    """
+    items = [d for d in details if d["type"] == "no_hit"]
+    summary = _no_hit_stats(items)
+    summary["by_style"] = {
+        style: _no_hit_stats([d for d in items if d.get("style", "short") == style])
+        for style in STYLES
+        if any(d.get("style", "short") == style for d in items)
+    }
+    return summary
 
 
 def summarize(details: Sequence[Mapping[str, Any]], ks: Sequence[int] = KS) -> dict[str, Any]:
@@ -655,13 +680,19 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         f"仅向量分支泄漏 {no_hit.get('vector_only_leak_count', 0)} 条"
         f"（`{', '.join(no_hit.get('vector_only_leak_ids', [])) or '无'}`）"
     )
+    for style, stats in (no_hit.get("by_style") or {}).items():
+        lines.append(
+            f"  - `{style}`：样本 {stats['count']} 条，泄漏 {stats['explain_leak_count']} 条"
+            f"（leak_rate={stats['explain_leak_rate']}；词法 {stats['lexical_leak_count']} / "
+            f"仅向量 {stats['vector_only_leak_count']}）"
+        )
     if no_hit.get("leaked_ids"):
         lines.append(f"- 泄漏样本：`{', '.join(no_hit['leaked_ids'])}`")
     lines.append("")
     lines.append(
-        "| id | query | raw 命中 | explain 可用命中 | top1 vector | top1 bm25 | top1 判定 | top1 实词命中 |"
+        "| id | 风格 | query | raw 命中 | explain 可用命中 | top1 vector | top1 bm25 | top1 判定 | top1 实词命中 |"
     )
-    lines.append("| --- | --- | ---: | ---: | ---: | ---: | --- | ---: |")
+    lines.append("| --- | --- | --- | ---: | ---: | ---: | ---: | --- | ---: |")
     for detail in report["details"]:
         if detail["type"] != "no_hit":
             continue
@@ -671,6 +702,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
             + " | ".join(
                 [
                     detail["id"],
+                    str(detail.get("style", "short")),
                     _cell(detail["query"]),
                     str(detail["raw_hit_count"]),
                     str(detail["explain_hit_count"]),
