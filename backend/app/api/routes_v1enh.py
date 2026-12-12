@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 import urllib.parse
 from typing import Literal
@@ -215,7 +216,9 @@ async def export_meeting_summary_route(
     format: str = Query(default="md"),
 ) -> Response:
     service = _get_v1enh_service(request)
-    artifact = service.export_summary(meeting_id, format=format)
+    # Rendering (especially DOCX) is CPU-bound: keep it off the event loop so live audio
+    # ingestion and WS pushes are not stalled while a summary is exported.
+    artifact = await asyncio.to_thread(service.export_summary, meeting_id, format=format)
     return _attachment_response(artifact, ascii_stem=f"{meeting_id}-summary")
 
 
@@ -227,7 +230,9 @@ async def export_meeting_transcript_route(
     channel: str = Query(default="all"),
 ) -> Response:
     service = _get_v1enh_service(request)
-    artifact = service.export_transcript(meeting_id, format=format, channel=channel)
+    artifact = await asyncio.to_thread(
+        service.export_transcript, meeting_id, format=format, channel=channel
+    )
     return _attachment_response(artifact, ascii_stem=f"{meeting_id}-transcript")
 
 
