@@ -566,7 +566,7 @@ class TencentRealtimeASRSession(ASRSession):
         # re-anchors the base. The previous base stays valid for late results of pre-pause
         # audio until that frame arrives (M17-BE-003).
         self._reanchor_pending = True
-        if self._ws is None or self._status != "connected":
+        if self._ws is None:
             # Disconnected: the resume intent must survive the reconnect and its replay so the
             # first post-resume frame re-anchors even when it arrives after the replay (review H1).
             self._resume_during_disconnect = True
