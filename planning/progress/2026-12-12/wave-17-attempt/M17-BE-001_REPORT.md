@@ -3,7 +3,7 @@
 - **Worktree / 分支**：`F:\chongwu\wt-wave-17` / `feat/wave-17-streaming-hit-anchor-version`
 - **日期**：2026-12-12
 - **契约依据**：[CCR-015](../../ccr/CCR-015-explain-attempt-and-reset.md)（已获人工 CTO 批准）；[Contract 04 §4.2 / §4.3](../../docs/04-api/04-Semantic-Explain-Ask-Overlay-Contract-v0.1.md)（主控已修订，本任务未再改 `docs/04-api/**`）
-- **未 commit / push**；只改 Allowed Modules；未升 Schema、未加依赖、未加开关
+- 首轮改动已由主控提交（`481c3af` 等）；本次复审修复（H2，见 §6）未 commit / push；只改 Allowed Modules；未升 Schema、未加依赖、未加开关
 
 ## 1. 改动文件
 
@@ -50,3 +50,31 @@
 3. **e2e 未覆盖主→备切换**：m4 共享 fixture 的默认设置没有 fallback profile，为避免改动共享设置未新增该场景；该路径由 TestClient 集成测试覆盖。
 4. **前端尚未按 attempt 复位**（`M17-FE-002`）：在此之前主备切换仍会短暂重复，`explain.done` 覆盖后纠正。
 5. `ask.delta` / `ask.done` 不带 `attempt`（不在本 Issue 范围）。
+
+---
+
+## 6. 复审修复（H2，2026-12-12）
+
+**问题**（独立 Reviewer 复审）：regenerate 失败时后端走与首次解释相同的失败路径 `upsert_explanation(talk_md="", …, segment_status="failed")`，而 upsert 是 `ON CONFLICT DO UPDATE` → 已落库的上一版解释被清空并置 `failed`。前端「保留上一版」只在内存，重新 hydrate / 重启 / 切到历史回看后上一版解释不可恢复。
+
+**修复**（`backend/app/domain/explain/service.py`）：全部尝试失败时先用 `get_segment` 读取既有 explanation：
+
+- 既有 explanation **有内容**（regenerate 场景）→ **不再调用 `upsert_explanation`**：`talk / logic / relation / questions / content_md / citations / model / provider / feedback / is_mock / used_fallback / latency_ms / error_message` 全部保持原值，仅 `update_segment_status(segment_id, "done")` 恢复状态；仍通过带 `segment_id` 与 `attempt` 的 `error` 事件通知前端。
+- 既有 explanation 为空或不存在（首次解释失败，或对已失败的空解释再次 regenerate）→ 保持现状：空解释 + `failed`。
+
+**新增用例**
+
+- `backend/tests/test_explain_api_and_ws.py::test_regenerate_failure_preserves_previous_explanation_and_restores_done`：先成功解释（attempt `1`）→ `feedback=1` → regenerate 触发主、备全部失败 → `error.attempt == 2`、无 `explain.done`、增量 attempt `[1, 2]` → `GET /segments` 状态 `done`，且 `sections / content_md / citations / model / provider / is_mock / used_fallback / latency_ms / feedback / verbosity / error_message` 与 regenerate 前逐项相等。
+- 同文件首次失败用例补充断言：落库 sections 全为空 + `failed`（现状不变）。
+- `e2e/test_m4_mvp_explain_ask_smoke.py::test_m4_regenerate_failure_preserves_previous_explanation`：真实子进程；把唯一 LLM profile 指向无运行时密钥的 provider 使 regenerate 真实失败（`finally` 还原设置）→ `error.attempt == 1`、无 `explain.done` → `GET /segments` 仍为 `done` 且解释逐字段不变。
+
+**测试结果（2026-12-12，H2 修复后）**
+
+| 检查 | 命令 | 结果 |
+|---|---|---|
+| 架构门禁 | `python tools/check-architecture.py` | **5/5 PASS，0 违规** |
+| 后端 | `pytest backend/tests/test_explain_api_and_ws.py -q` | **14 passed**，6.20s |
+| E2E | `pytest e2e/test_m4_mvp_explain_ask_smoke.py -q -rs` | **5 passed，0 skip**，5.57s |
+| 附加：后端全量 | `pytest backend/tests -q` | **319 passed**，83.63s（含其他 Worker 在途改动） |
+
+**遗留**：regenerate 失败后前端仍会收到 `error` 事件（`M17-FE-001` / `M17-FE-002` 的内存快照恢复上一版）；持久层现在同样保留上一版，刷新 / 重启 / 历史回看一致。若上一版本身是空解释（此前首次失败），再次 regenerate 失败仍为 `failed` + 空解释（不覆盖既有语义）。

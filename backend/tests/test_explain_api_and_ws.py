@@ -998,3 +998,155 @@ def test_explain_error_event_carries_last_attempt_when_all_attempts_fail(
     ).json()["items"]
     assert len(segs) == 1
     assert segs[0]["status"] == "failed"
+    # First-time failure keeps the current behaviour: empty explanation + `failed`.
+    failed_sections = segs[0]["explanation"]["sections"]
+    assert all(
+        failed_sections.get(key, "") == ""
+        for key in ("talk", "logic", "relation", "questions")
+    ), failed_sections
+
+
+class _SucceedOnceThenFailProvider(_TokenStreamLLMProvider):
+    """First `stream_chat` call streams the full output; later calls yield one talk delta then raise."""
+
+    def __init__(self, tokens: Sequence[str], *, interval_s: float = 0.0) -> None:
+        super().__init__(tokens, interval_s=interval_s)
+        self.calls = 0
+
+    async def stream_chat(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        timeout_ms: int = 15000,
+        temperature: float = 0.2,
+    ) -> AsyncIterator[str]:
+        self.calls += 1
+        if self.calls == 1:
+            async for token in super().stream_chat(
+                messages, timeout_ms=timeout_ms, temperature=temperature
+            ):
+                yield token
+            return
+        yield "<<<TALK>>>"
+        yield "重新生成的部分输出"
+        raise RuntimeError("simulated regenerate LLM failure")
+
+
+def test_regenerate_failure_preserves_previous_explanation_and_restores_done(
+    client: TestClient,
+    auth_token: str,
+    auth_headers: dict[str, str],
+) -> None:
+    """Reviewer H2: a failed `regenerate` must not wipe the persisted previous explanation."""
+    registry = client.app.state.provider_registry  # type: ignore[union-attr]
+    marked = (
+        "<<<TALK>>>积分有效期从自然年清零改为滚动十二个月。"
+        "<<<LOGIC>>>- 每笔积分单独记录获得时间与过期时间"
+        "<<<RELATION>>>知识库中未找到相关内容"
+        "<<<QUESTIONS>>>1. 存量积分如何迁移？"
+    )
+    primary = _SucceedOnceThenFailProvider(_tokenize(marked, 5))
+    fallback = _AlwaysFailingTokenStreamLLMProvider(["<<<TALK>>>", "备用模型部分输出"])
+    original_resolve = registry.resolve_llm
+
+    def _resolve(settings: Any, secrets: Any, profile_id: str | None = None) -> LLMProvider:
+        return primary if profile_id == "p_primary" else fallback
+
+    registry.resolve_llm = _resolve  # type: ignore[method-assign]
+    try:
+        _configure_primary_and_fallback_profiles(client, auth_headers)
+        with client.websocket_connect(f"/ws/events?token={auth_token}") as ws:
+            assert ws.receive_json()["type"] == "status"
+            meeting_id = _start_meeting_and_seed_utterance(
+                client, ws, title="M17 regenerate 失败保留上一版", utterance_id="utt_regen_fail"
+            )
+
+            exp_resp = client.post(
+                f"/api/v1/meetings/{meeting_id}/explain-now",
+                headers=auth_headers,
+                json={},
+            )
+            assert exp_resp.status_code == 202
+            seg_id = exp_resp.json()["segment_id"]
+            _collect_ws_until_type(
+                ws,
+                "explain.done",
+                predicate=lambda m: m["payload"].get("segment_id") == seg_id,
+            )
+
+            fb_resp = client.patch(
+                f"/api/v1/segments/{seg_id}/feedback",
+                headers=auth_headers,
+                json={"feedback": 1},
+            )
+            assert fb_resp.status_code == 200
+
+            before = client.get(
+                f"/api/v1/meetings/{meeting_id}/segments",
+                headers=auth_headers,
+            ).json()["items"][0]
+            assert before["status"] == "done"
+            before_exp = before["explanation"]
+            assert before_exp["sections"]["talk"] != ""
+
+            regen_resp = client.post(
+                f"/api/v1/segments/{seg_id}/regenerate",
+                headers=auth_headers,
+                json={},
+            )
+            assert regen_resp.status_code == 202
+            regen_events = _collect_ws_until_type(
+                ws,
+                "error",
+                predicate=lambda m: m["payload"].get("segment_id") == seg_id,
+            )
+
+            ws.send_json({"type": "control", "payload": {"action": "stop"}})
+            _collect_ws_until_type(
+                ws,
+                "status",
+                predicate=lambda m: m["payload"].get("state") == "idle",
+            )
+    finally:
+        registry.resolve_llm = original_resolve
+
+    assert primary.calls == 2
+    assert fallback.calls == 1
+
+    # `error` still carries segment_id + attempt (last attempt = 2); no `explain.done`.
+    error_events = [
+        e["payload"]
+        for e in regen_events
+        if e["type"] == "error" and e["payload"].get("segment_id") == seg_id
+    ]
+    assert len(error_events) == 1
+    assert error_events[0]["attempt"] == 2
+    assert _segment_dones(regen_events, seg_id) == []
+    assert [d.get("attempt") for d in _segment_deltas(regen_events, seg_id)] == [1, 2]
+
+    # The persisted previous explanation is untouched and the segment is back to `done`.
+    after = client.get(
+        f"/api/v1/meetings/{meeting_id}/segments",
+        headers=auth_headers,
+    ).json()["items"][0]
+    assert after["status"] == "done"
+    after_exp = after["explanation"]
+    for key in (
+        "sections",
+        "content_md",
+        "citations",
+        "model",
+        "provider",
+        "is_mock",
+        "used_fallback",
+        "latency_ms",
+        "feedback",
+        "verbosity",
+        "error_message",
+    ):
+        assert after_exp.get(key) == before_exp.get(key), (
+            key,
+            after_exp.get(key),
+            before_exp.get(key),
+        )
+    assert after_exp.get("feedback") == 1

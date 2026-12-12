@@ -594,26 +594,50 @@ class ExplainService:
                         )
 
         if generated is None:
-            self._explain_repo.upsert_explanation(
-                segment_id=seg.segment_id,
-                meeting_id=seg.meeting_id,
-                verbosity=verbosity,
-                talk_md="",
-                logic_md="",
-                relation_md="",
-                questions_md="",
-                content_md="",
-                citations=[],
-                model="",
-                provider="unknown",
-                is_mock=False,
-                used_fallback=used_fallback,
-                latency_ms=max(
-                    1, int((asyncio.get_running_loop().time() - attempt_started) * 1000)
-                ),
-                error_message=failure_msg,
-                segment_status="failed",
+            previous_segment = self._explain_repo.get_segment(seg.segment_id)
+            previous_explanation = (
+                previous_segment.explanation if previous_segment is not None else None
             )
+            has_previous_content = bool(
+                previous_explanation is not None
+                and (
+                    previous_explanation.content_md.strip()
+                    or previous_explanation.talk_md.strip()
+                    or previous_explanation.logic_md.strip()
+                    or previous_explanation.relation_md.strip()
+                    or previous_explanation.questions_md.strip()
+                )
+            )
+            if has_previous_content:
+                # Reviewer H2 (PR #99 re-review): a failed `regenerate` must not wipe the
+                # persisted previous explanation. Keep it untouched (sections / content_md /
+                # citations / model / provider / feedback / is_mock / used_fallback /
+                # latency_ms / error_message) and restore the segment to `done`; the failure is
+                # reported through the `error` event (segment_id + attempt) only.
+                self._explain_repo.update_segment_status(seg.segment_id, "done")
+            else:
+                # First-time failure (or a retry of an already-failed empty explanation):
+                # persist the empty explanation and mark the segment `failed`.
+                self._explain_repo.upsert_explanation(
+                    segment_id=seg.segment_id,
+                    meeting_id=seg.meeting_id,
+                    verbosity=verbosity,
+                    talk_md="",
+                    logic_md="",
+                    relation_md="",
+                    questions_md="",
+                    content_md="",
+                    citations=[],
+                    model="",
+                    provider="unknown",
+                    is_mock=False,
+                    used_fallback=used_fallback,
+                    latency_ms=max(
+                        1, int((asyncio.get_running_loop().time() - attempt_started) * 1000)
+                    ),
+                    error_message=failure_msg,
+                    segment_status="failed",
+                )
             await self._emit(
                 "error",
                 {
