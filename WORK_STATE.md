@@ -2,14 +2,14 @@
 
 > 唯一当前状态入口。严禁靠聊天历史推测项目进度；本文件保持“一页纸”精简，历史版本归档至 `planning/history/`。
 
-- **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.9.0 生产稳定版）`
+- **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.10.0 生产稳定版）`
 - **MODE**: `FULL`
-- **STATE_VERSION**: `55.0`
+- **STATE_VERSION**: `56.0`
 - **UPDATED_AT**: `2026-12-12`
-- **CURRENT_PHASE**: `WAVE_16_MERGED（PR #99 已合入 develop = a6012ce，合入后全量 CI 通过；等待发布前真机与真实 Key 验收）`
-- **CURRENT_STATUS**: `V1_9_0_PRODUCTION_BASELINE（main = develop = v1.9.0；Meeting-Copilot-Setup-1.9.0-x64.exe 261.62 MB 已构建、11/11 冻结后端真冒烟并通过 SHA256 校验发布至 GitHub Release）`
-- **VERIFIED_BASELINE**: `main = develop = v1.9.0（PR #96 Xiaoqi Redesign）；Meeting-Copilot-Setup-1.9.0-x64.exe（261.62 MB，SHA256 6BFC398B...CF10167）`
-- **NEXT_PHASE**: `发布前验收（导出物人工目检、桌面真机 PDF、真实云端 LLM 首 token 延迟、真实 Embedding 评测基线、PyInstaller 冻结冒烟）→ 人工 CTO 批准发布`
+- **CURRENT_PHASE**: `V1_10_0_RELEASED（Wave 16 经 PR #99 合入 develop；发布分支 chore/v1.10.0-release 经 PR #100 / #101 同步 main 与 develop；v1.10.0 安装包已构建并发布至 GitHub Release）`
+- **CURRENT_STATUS**: `V1_10_0_PRODUCTION_BASELINE（main = develop = v1.10.0；Meeting-Copilot-Setup-1.10.0-x64.exe 261.64 MB 已构建、11/11 冻结后端真冒烟并通过 SHA256 校验发布至 GitHub Release）`
+- **VERIFIED_BASELINE**: `main = develop = v1.10.0（PR #99 Wave 16 + 发布 PR #100 / #101）；Meeting-Copilot-Setup-1.10.0-x64.exe（261.64 MB，SHA256 7BAD3D40...02E58DD）`
+- **NEXT_PHASE**: `生产基线稳定运行；发布前补充验收（导出物人工目检、桌面真机 PDF、真实云端 LLM 首 token 延迟、真实 Embedding 评测基线）与下一波需求规划`
 - **CURRENT_AUTHORIZATION**: `2026-12-12 用户批准 Wave 16 规划、CCR-009、CCR-010（转写/纪要多格式导出纳入 V1，见 20 号增量裁决），并授权在独立 worktree 开工`
 
 ---
@@ -38,6 +38,7 @@
 - **Wave 16 收口（2026-12-12）**：门禁实测——架构 5/5、tools 38、后端 293 passed、e2e 30 passed（0 skip）、前端 typecheck + 48 files / 219 passed + build；证据归档于 [ACCEPTANCE_REPORT.md](planning/progress/2026-12-12/wave-16-acceptance/ACCEPTANCE_REPORT.md)。真实云端 LLM / Embedding / ASR、桌面真机 PDF、PyInstaller 冻结为 `NOT_EXECUTED`；`CCR-011` 按 Spike 结论保持草案（需先做时间映射 Issue）。已按分层提交推送并开 [PR #99](https://github.com/nieshengkang/meeting-copilot/pull/99)（裁决与契约 → 解释 → 导出 → 评测 → Spike → 收口 → 台账）。
 - **Wave 16 独立 Reviewer 审查（2026-12-12）**：首轮「修改后复审」、无 Blocking；H1（标记扣留大小写不敏感）与 H2（无命中不推 `relation` 模型原文增量）已修复并补回归用例，M1（导出渲染移出事件循环）、M2 / M3 / M4（契约措辞与台账一致性）已修；H3（流式失败态与重试复位）登记为跟进 Issue `M16-FE-002`（需 CCR）；其余 Medium / Low 记录于验收报告 §8。
 - **Wave 16 落库状态（2026-12-12）**：PR `#99`（`feat/wave-16-streaming-export-eval`，12 个提交）经独立 Reviewer 审查（复审「建议合并」）与人工 CTO 批准，以 merge commit `a6012ce` 合入 `develop`；合入后 `develop` 全量 CI（run `48942289315`）通过。本条台账提交按人工 CTO 明确指示**直接推送 `develop`**，跳过 PR 与独立 Reviewer（流程例外；`AGENTS.md` §2 与 `WORK_EXECUTION_PROTOCOL.md` §3 的门禁规则本身不变）。
+- **`v1.10.0` 正式发布（2026-12-12）**：发布分支 `chore/v1.10.0-release`（版本号同步 + 冻结冒烟断言修复 + 发布说明）经 PR `#100` / `#101` 同步 `main` 与 `develop`；安装包 `Meeting-Copilot-Setup-1.10.0-x64.exe`（261.64 MB，SHA256 `7BAD3D40…02E58DD`）与 `SHA256SUMS.txt` 已发布至 [GitHub Release](https://github.com/nieshengkang/meeting-copilot/releases/tag/v1.10.0)；详见 [v1.10.0 发布说明](planning/progress/2026-12-12/v1.10.0-release/RELEASE_NOTES_v1.10.0.md)。
 - 总目录计数：**`DONE 63 / BACKLOG 1 / READY 0 / REVIEW 0 / IN_PROGRESS 0 / BLOCKED 0`**。
 
 ## 2. 已验证里程碑与证据索引
@@ -56,6 +57,7 @@
 - `2026-12-04`：**`v1.6.0` 正式发布（Wave 12 大模型实时 ASR 升级与三级动态热词闭环）** — [v1.6.0 发布说明](planning/progress/2026-12-04/v1.6.0-release/RELEASE_NOTES_v1.6.0.md) · [WAVE_12_PLAN](planning/WAVE_12_PLAN.md) · [16 号增量裁决](docs/01-prd/16-Wave12-大模型实时ASR替换与动态热词增量裁决-v1.0.md) · [CCR-005](planning/ccr/CCR-005-volcengine-seed-asr-and-dynamic-hotwords.md) · [Wave 12 验收报告](planning/progress/2026-12-03/wave-12-volcengine-asr-hotwords/ACCEPTANCE_REPORT.md)
 - `2026-12-05` / `2026-12-06`：**`v1.7.0` / `v1.7.1` / `v1.8.0` 正式发布（Wave 13/14/15 + Figma 全套 UI 1:1 还原）** — [v1.7.0](planning/progress/2026-12-05/v1.7.0-release/RELEASE_NOTES_v1.7.0.md) · [v1.7.1](planning/progress/2026-12-06/v1.7.1-release/RELEASE_NOTES_v1.7.1.md) · [v1.8.0](planning/progress/2026-12-06/v1.8.0-release/RELEASE_NOTES_v1.8.0.md) · [Wave 15 验收报告](planning/progress/2026-12-06/wave-15-loading-first-launch/ACCEPTANCE_REPORT.md)
 - `2026-12-10`：**`v1.9.0` 正式发布（Xiaoqi 全量 8 屏 1:1 UI 视觉重构）** — [v1.9.0](planning/progress/2026-12-10/v1.9.0-release/RELEASE_NOTES_v1.9.0.md) · PR `#96`
-- **终端用户安装**：`v1.9.0` 已发布至 [GitHub Release](https://github.com/nieshengkang/meeting-copilot/releases/tag/v1.9.0)，安装包 `Meeting-Copilot-Setup-1.9.0-x64.exe`（261.62 MB，SHA256 `6BFC398B0531EC39134BD26C99D7FA6B38A29CA680CC212CAC2F904CECF10167`），同时提供 `SHA256SUMS.txt`。
+- `2026-12-12`：**`v1.10.0` 正式发布（Wave 16：真流式解释 × 多格式导出 × 检索评测基线 × 静音门控 Spike）** — [v1.10.0](planning/progress/2026-12-12/v1.10.0-release/RELEASE_NOTES_v1.10.0.md) · PR `#99` / `#100` / `#101`
+- **终端用户安装**：`v1.10.0` 已发布至 [GitHub Release](https://github.com/nieshengkang/meeting-copilot/releases/tag/v1.10.0)，安装包 `Meeting-Copilot-Setup-1.10.0-x64.exe`（261.64 MB，SHA256 `7BAD3D40067377BF39CC04F55EAB5D1E6845553C79628CD8A689DAC4202E58DD`），同时提供 `SHA256SUMS.txt`。
 - **桌面启动 & 打包复现**：源码态生产模式双击 `start-desktop.bat`（开发调试模式运行 `start-desktop.bat --dev`）；Windows 本地一键重建安装包执行 `powershell -ExecutionPolicy Bypass -File scripts\build-win-installer.ps1`。
-- **分支策略**：`v1.9.0` 已由 `chore/v1.9.0-release` 通过 PR 同步 `main` 与 `develop`；后续新需求继续在 `develop` 通过 PR / CI / Reviewer / CTO 审批流推进。
+- **分支策略**：`v1.10.0` 已由 `chore/v1.10.0-release` 通过 PR 同步 `main` 与 `develop`；后续新需求继续在 `develop` 通过 PR / CI / Reviewer / CTO 审批流推进。
