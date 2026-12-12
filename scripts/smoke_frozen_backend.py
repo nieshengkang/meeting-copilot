@@ -451,7 +451,7 @@ def main() -> int:
                     "[PASS] GET transcript/export (srt/vtt/txt/md) & summary/export "
                     f"(md/docx/html) & 401 verified in {time.perf_counter() - export_started:.2f}s"
                 )
-
+                assert time.perf_counter() - export_started < 15.0, "export check exceeded 15s (AC-3)"
                 # 7. Wave 12 ASR settings persistence & normalization (Volcengine Seed-ASR & DashScope Qwen3-Realtime)
                 cur_settings = client.get("/api/v1/settings", headers=headers).json()
                 cur_settings["asr"] = {
