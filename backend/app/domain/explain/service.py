@@ -494,6 +494,9 @@ class ExplainService:
         total_timeout_ms = self._explain_total_timeout_ms
         total_timeout_sec = max(0.05, total_timeout_ms / 1000.0)
         attempt_started = asyncio.get_running_loop().time()
+        # M17-BE-001 (CCR-015): 1-based attempt counter for this explain run — primary = 1,
+        # fallback retry = 2. A `regenerate` starts a fresh run and therefore restarts at 1.
+        current_attempt = 0
 
         async def _emit_delta(
             section: ExplainSectionKey,
@@ -506,12 +509,15 @@ class ExplainService:
                     "segment_id": seg.segment_id,
                     "meeting_id": seg.meeting_id,
                     "section": section,
+                    "attempt": current_attempt,
                     "delta": delta,
                     "is_mock": is_mock,
                 },
             )
 
         async def _run_attempt(profile_id: str | None) -> GeneratedExplanation:
+            nonlocal current_attempt
+            current_attempt += 1
             provider = self._provider_registry.resolve_llm(
                 settings,
                 self._secret_store,
@@ -588,31 +594,56 @@ class ExplainService:
                         )
 
         if generated is None:
-            self._explain_repo.upsert_explanation(
-                segment_id=seg.segment_id,
-                meeting_id=seg.meeting_id,
-                verbosity=verbosity,
-                talk_md="",
-                logic_md="",
-                relation_md="",
-                questions_md="",
-                content_md="",
-                citations=[],
-                model="",
-                provider="unknown",
-                is_mock=False,
-                used_fallback=used_fallback,
-                latency_ms=max(
-                    1, int((asyncio.get_running_loop().time() - attempt_started) * 1000)
-                ),
-                error_message=failure_msg,
-                segment_status="failed",
+            previous_segment = self._explain_repo.get_segment(seg.segment_id)
+            previous_explanation = (
+                previous_segment.explanation if previous_segment is not None else None
             )
+            has_previous_content = bool(
+                previous_explanation is not None
+                and (
+                    previous_explanation.content_md.strip()
+                    or previous_explanation.talk_md.strip()
+                    or previous_explanation.logic_md.strip()
+                    or previous_explanation.relation_md.strip()
+                    or previous_explanation.questions_md.strip()
+                )
+            )
+            if has_previous_content:
+                # Reviewer H2 (PR #99 re-review): a failed `regenerate` must not wipe the
+                # persisted previous explanation. Keep it untouched (sections / content_md /
+                # citations / model / provider / feedback / is_mock / used_fallback /
+                # latency_ms / error_message) and restore the segment to `done`; the failure is
+                # reported through the `error` event (segment_id + attempt) only.
+                self._explain_repo.update_segment_status(seg.segment_id, "done")
+            else:
+                # First-time failure (or a retry of an already-failed empty explanation):
+                # persist the empty explanation and mark the segment `failed`.
+                self._explain_repo.upsert_explanation(
+                    segment_id=seg.segment_id,
+                    meeting_id=seg.meeting_id,
+                    verbosity=verbosity,
+                    talk_md="",
+                    logic_md="",
+                    relation_md="",
+                    questions_md="",
+                    content_md="",
+                    citations=[],
+                    model="",
+                    provider="unknown",
+                    is_mock=False,
+                    used_fallback=used_fallback,
+                    latency_ms=max(
+                        1, int((asyncio.get_running_loop().time() - attempt_started) * 1000)
+                    ),
+                    error_message=failure_msg,
+                    segment_status="failed",
+                )
             await self._emit(
                 "error",
                 {
                     "code": failure_code,
                     "message": failure_msg,
+                    "attempt": current_attempt,
                     "segment_id": seg.segment_id,
                     "meeting_id": seg.meeting_id,
                 },
@@ -659,6 +690,7 @@ class ExplainService:
             {
                 "segment_id": seg.segment_id,
                 "meeting_id": seg.meeting_id,
+                "attempt": current_attempt,
                 "verbosity": generated.verbosity,
                 "sections": generated.sections.to_dict(),
                 "content_md": generated.content_md,

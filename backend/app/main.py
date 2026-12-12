@@ -35,6 +35,7 @@ from app.core.logging import SecretRedactingFilter, configure_logging
 from app.core.secrets import InMemorySecretStore
 from app.domain.explain.explainer import ExplainKBHit, ExplainKBSearchResult
 from app.domain.explain.service import ExplainService
+from app.domain.kb.relevance import select_effective_hits
 from app.domain.kb.service import KBService
 from app.domain.realtime.service import RealtimeService
 from app.domain.session_state import SessionStateMachine
@@ -65,6 +66,49 @@ def build_ready_line(host: str, port: int, version: str = APP_VERSION) -> str:
         },
         separators=(",", ":"),
     )
+
+
+async def search_effective_hits_for_explain(
+    *,
+    kb_repo: KBRepository,
+    kb_service: KBService,
+    query: str,
+    kb_ids: Sequence[str] | None,
+    meeting_topic: str | None,
+    top_k: int,
+) -> ExplainKBSearchResult:
+    """Explain / ask retrieval path: hybrid search + CCR-016 effective-hit gate.
+
+    ``POST /api/v1/kb/search`` is unaffected and keeps returning every hit with its scores.
+    """
+    if kb_ids:
+        target_kb_ids = [kid for kid in kb_ids if kid]
+    else:
+        target_kb_ids = [kb.id for kb in kb_repo.list_kbs() if kb.enabled]
+    searchable = kb_repo.list_searchable_chunks(target_kb_ids)
+    if not searchable:
+        return ExplainKBSearchResult(hits=[], kb_empty=True)
+
+    search_res = await kb_service.search(
+        query=query,
+        kb_ids=target_kb_ids,
+        top_k=top_k,
+        meeting_topic=meeting_topic,
+    )
+    relevant = [
+        ExplainKBHit(
+            chunk_id=h.chunk_id,
+            doc_id=h.doc_id,
+            kb_id=h.kb_id,
+            doc_name=h.doc_name,
+            version=h.version,
+            heading_path=h.heading_path,
+            content=h.content,
+            score=h.score,
+        )
+        for h in select_effective_hits(query, search_res.hits)
+    ]
+    return ExplainKBSearchResult(hits=relevant, kb_empty=False)
 
 
 def create_app(
@@ -133,35 +177,14 @@ def create_app(
         meeting_topic: str | None,
         top_k: int,
     ) -> ExplainKBSearchResult:
-        if kb_ids:
-            target_kb_ids = [kid for kid in kb_ids if kid]
-        else:
-            target_kb_ids = [kb.id for kb in kb_repo.list_kbs() if kb.enabled]
-        searchable = kb_repo.list_searchable_chunks(target_kb_ids)
-        if not searchable:
-            return ExplainKBSearchResult(hits=[], kb_empty=True)
-
-        search_res = await kb_service.search(
+        return await search_effective_hits_for_explain(
+            kb_repo=kb_repo,
+            kb_service=kb_service,
             query=query,
-            kb_ids=target_kb_ids,
-            top_k=top_k,
+            kb_ids=kb_ids,
             meeting_topic=meeting_topic,
+            top_k=top_k,
         )
-        relevant = [
-            ExplainKBHit(
-                chunk_id=h.chunk_id,
-                doc_id=h.doc_id,
-                kb_id=h.kb_id,
-                doc_name=h.doc_name,
-                version=h.version,
-                heading_path=h.heading_path,
-                content=h.content,
-                score=h.score,
-            )
-            for h in search_res.hits
-            if h.bm25_score > 0.0 or h.vector_score >= 0.28
-        ]
-        return ExplainKBSearchResult(hits=relevant, kb_empty=False)
 
     explain_service = ExplainService(
         explain_repo=explain_repo,

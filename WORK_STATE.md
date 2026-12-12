@@ -4,13 +4,13 @@
 
 - **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.10.0 生产稳定版）`
 - **MODE**: `FULL`
-- **STATE_VERSION**: `58.0`
+- **STATE_VERSION**: `59.0`
 - **UPDATED_AT**: `2026-12-12`
-- **CURRENT_PHASE**: `WAVE_17_IN_PROGRESS（feat/wave-17-streaming-hit-anchor-version @ worktree wt-wave-17：M17-FE-001 → M17-FE-002、M17-BE-001、M17-BE-002 → M17-BE-004、M17-BE-003 并行；M17-QA-001 待后端稳定后；M17-QA-002 收口）`
+- **CURRENT_PHASE**: `WAVE_17_MERGED（PR #103 经独立 Reviewer 复审「建议合并」与人工 CTO 批准合入 develop；M17-BE-002 AC-1 未达成已获接受，CCR-017 / OD-040 待裁决）`
 - **CURRENT_STATUS**: `V1_10_0_PRODUCTION_BASELINE（main = develop = v1.10.0；Meeting-Copilot-Setup-1.10.0-x64.exe 261.64 MB 已构建、11/11 冻结后端真冒烟并通过 SHA256 校验发布至 GitHub Release）`
 - **VERIFIED_BASELINE**: `main = develop = v1.10.0（PR #99 Wave 16 + 发布 PR #100 / #101）；Meeting-Copilot-Setup-1.10.0-x64.exe（261.64 MB，SHA256 7BAD3D40...02E58DD）`
-- **NEXT_PHASE**: `Wave 17 收口：全量门禁 + 冻结冒烟 12 项 + 验收报告 + PR 评审合入 develop`
-- **CURRENT_AUTHORIZATION**: `2026-12-12 用户批准 Wave 17 规划、CCR-015、CCR-016、OD-038，并授权按执行顺序开工`
+- **NEXT_PHASE**: `CCR-017 裁决（词法门槛随查询长度伸缩）；下一波规划；发布 v1.11.0 需另行批准`
+- **CURRENT_AUTHORIZATION**: `2026-12-12 用户批准 Wave 17 规划、CCR-015、CCR-016、OD-038 并授权开工；同日批准合入 PR #103（接受 M17-BE-002 AC-1 未达成）`
 
 ---
 
@@ -41,7 +41,8 @@
 - **`v1.10.0` 正式发布（2026-12-12）**：发布分支 `chore/v1.10.0-release`（版本号同步 + 冻结冒烟断言修复 + 发布说明）经 PR `#100` / `#101` 同步 `main` 与 `develop`；安装包 `Meeting-Copilot-Setup-1.10.0-x64.exe`（261.64 MB，SHA256 `7BAD3D40…02E58DD`）与 `SHA256SUMS.txt` 已发布至 [GitHub Release](https://github.com/nieshengkang/meeting-copilot/releases/tag/v1.10.0)；详见 [v1.10.0 发布说明](planning/progress/2026-12-12/v1.10.0-release/RELEASE_NOTES_v1.10.0.md)。
 - **Wave 17 规划（2026-12-12，docs-only，待批准）**：B 组五项整理为 [WAVE_17_PLAN.md](planning/WAVE_17_PLAN.md) 与 8 个 Issue（`M17-FE-001` / `M17-BE-001` / `M17-FE-002` / `M17-BE-002` / `M17-BE-003` / `M17-BE-004` / `M17-QA-001` / `M17-QA-002`）；`M16-FE-002` 拆分并由 Wave 17 承接（`SUPERSEDED`）；真机与真实 Key 验收登记为 `M17-QA-003`（BACKLOG，人工 CTO 补充）；契约草案 `CCR-015` / `CCR-016` 与 `OD-036 ~ OD-039` 待裁决；零业务代码、零 Schema、零契约变更。
 - **Wave 17 规划获批（2026-12-12）**：人工 CTO 批准 [WAVE_17_PLAN.md](planning/WAVE_17_PLAN.md)、[CCR-015](planning/ccr/CCR-015-explain-attempt-and-reset.md)（`attempt` 契约字段）、[CCR-016](planning/ccr/CCR-016-effective-hit-definition.md)（有效命中定义）与 `OD-038`（版本偏好语义），并授权按执行顺序开工；`OD-036 ~ OD-038` 关闭，`OD-039`（真机与真实 Key 验收）保持记录；`M17-QA-003` 仍为 BACKLOG。
-- 总目录计数：**`DONE 63 / READY 7 / PLANNING_REVIEW 1 / BACKLOG 1 / SUPERSEDED 1 / REVIEW 0 / IN_PROGRESS 0 / BLOCKED 0`**。
+- **Wave 17 收口（2026-12-12）**：门禁实测（复审修复后）——架构 5/5、tools 47、后端 321 passed、e2e 31 passed（0 skip）、前端 typecheck + 51 files / 245 passed + build、PyInstaller 冻结冒烟 12/12；证据归档于 [ACCEPTANCE_REPORT.md](planning/progress/2026-12-12/wave-17-acceptance/ACCEPTANCE_REPORT.md)。独立 Reviewer 首轮「修改后复审」：H1（腾讯重连中 pause→resume）与 H2（regenerate 失败覆盖上一版）已修复，H3（转写风格长句仍泄漏）已量化并提 `CCR-017` / `OD-040`；`M17-BE-002` AC-1 未达成；真实腾讯 / LLM / Embedding 链路为 `NOT_EXECUTED`。
+- 总目录计数：**`DONE 71 / BACKLOG 1 / SUPERSEDED 1 / READY 0 / PLANNING_REVIEW 0 / REVIEW 0 / IN_PROGRESS 0 / BLOCKED 0`**。
 
 ## 2. 已验证里程碑与证据索引
 

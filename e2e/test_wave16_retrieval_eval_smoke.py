@@ -68,7 +68,7 @@ def test_wave16_retrieval_eval_mock_end_to_end(tmp_path: Path) -> None:
     assert all(doc["is_mock"] is True for doc in corpus["documents"])
 
     golden = report["golden_set"]
-    assert 30 <= golden["total"] <= 50
+    assert 30 <= golden["total"] <= 60
     assert set(golden["by_type"]) == {"single_hop", "multi_hop", "no_hit"}
     assert all(count > 0 for count in golden["by_type"].values())
 
@@ -86,6 +86,13 @@ def test_wave16_retrieval_eval_mock_end_to_end(tmp_path: Path) -> None:
         for key in ("recall@1", "recall@3", "recall@5", "hit_rate@1", "hit_rate@3", "hit_rate@5", "mrr", "citation_coverage"):
             assert 0.0 <= metrics[key] <= 1.0, f"{view}.{key}={metrics[key]}"
         assert report["views"][view]["no_hit"]["count"] == len(no_hit_details)
+
+    # Wave 17 (review H3): the no_hit summary is split by query style (short / transcript).
+    by_style = report["views"]["explain"]["no_hit"].get("by_style", {})
+    assert set(by_style) <= {"short", "transcript"}, by_style
+    assert sum(section["count"] for section in by_style.values()) == len(no_hit_details)
+    for section in by_style.values():
+        assert 0.0 <= section["explain_leak_rate"] <= 1.0
 
     # no_hit class must never contribute to recall / MRR denominators.
     assert report["views"]["raw"]["answerable"]["count"] == golden["total"] - golden["by_type"]["no_hit"]

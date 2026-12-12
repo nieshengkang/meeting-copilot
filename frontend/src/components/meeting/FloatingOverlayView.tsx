@@ -90,6 +90,7 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
     bookmarkedSegmentIds,
     hydrateCurrentMeeting,
     triggerExplainNow,
+    regenerateSegment,
     askQuestion,
     toggleBookmarkSegment,
     syncBookmarksFromStorage,
@@ -332,6 +333,16 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
       // surfaced via store
     }
   }, [quickQuestion, apiClient, meetingId, cardLayoutMode, orderedSingleSegments, segments, currentSingleIndex, askQuestion]);
+
+  const handleRegenerate = useCallback(
+    (segmentId: string) => {
+      if (!apiClient) {
+        return;
+      }
+      void regenerateSegment(apiClient, segmentId).catch(() => undefined);
+    },
+    [apiClient, regenerateSegment],
+  );
 
   const activePartials = (['loopback', 'mic'] as const)
     .map((ch) => partialsByChannel[ch])
@@ -879,6 +890,86 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
                 seg.status === 'streaming' || seg.status === 'pending';
               const isBookmarked = Boolean(bookmarkedSegmentIds[seg.segment_id]);
               const citations = exp?.citations ?? [];
+              const isFailed = seg.status === 'failed' && !isStreaming;
+              // A failed regenerate keeps the previous explanation and reports the failure through
+              // `error_message`; a first-explain failure has no sections left to show (M17-FE-001).
+              const regenerateNotice =
+                !isStreaming && seg.status !== 'failed' ? exp?.error_message ?? null : null;
+
+              if (isFailed) {
+                return (
+                  <article
+                    key={seg.segment_id}
+                    data-testid={`floating-segment-${seg.segment_id}`}
+                    data-failed="true"
+                    className={cn(
+                      'mc-card-enter text-xs',
+                      cardLayoutMode === 'stream' &&
+                        'rounded-[14px] border border-white/80 bg-white/40 p-[9px]',
+                    )}
+                  >
+                    <div className="rounded-[12px] border border-status-danger/25 bg-white/95 px-[12px] py-[9px] shadow-[0_2px_10px_rgba(15,23,42,0.04)] dark:border-border-soft dark:bg-surface">
+                      <div className="mb-1 flex items-center justify-between gap-1.5">
+                        <div className="flex items-center gap-1.5 text-[11.5px] font-bold text-[#0F172A] dark:text-ink-primary">
+                          <span className="inline-flex h-[16px] w-[16px] items-center justify-center rounded-[5px] bg-status-danger/10 text-status-danger">
+                            <AlertTriangle
+                              className="h-[10px] w-[10px] shrink-0"
+                              aria-hidden="true"
+                            />
+                          </span>
+                          <span>生成失败</span>
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <span className="tabular-nums-strict rounded-full bg-[#F1F5F9] px-[6px] py-[1px] text-[10px] font-medium text-[#64748B] dark:bg-subtle">
+                            第 {seg.seq_num} 段 · {seg.speaker_name}
+                          </span>
+                          <button
+                            type="button"
+                            data-testid={`floating-bookmark-${seg.segment_id}`}
+                            aria-pressed={isBookmarked}
+                            title={isBookmarked ? '取消标疑' : '标记为没听懂/重点 (Alt+Shift+B)'}
+                            onClick={() => toggleBookmarkSegment(seg.segment_id)}
+                            className={cn(
+                              'inline-flex h-5 items-center gap-0.5 rounded-full px-1.5 text-[10px] font-medium transition-colors',
+                              isBookmarked
+                                ? 'bg-status-warning/15 text-amber-800 dark:text-amber-200'
+                                : 'text-ink-muted hover:bg-subtle hover:text-ink-primary',
+                            )}
+                          >
+                            <Pin className="h-2.5 w-2.5" />
+                            {isBookmarked ? <span>已标疑</span> : null}
+                          </button>
+                        </div>
+                      </div>
+                      <div
+                        role="alert"
+                        data-testid={`floating-segment-failed-${seg.segment_id}`}
+                        className="flex items-start gap-[6px] rounded-[8px] border border-status-danger/25 bg-status-danger/10 px-2.5 py-2 text-[12px] leading-[18px] text-rose-700 dark:text-rose-300"
+                      >
+                        <AlertTriangle
+                          className="mt-[2px] h-[12px] w-[12px] shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span className="min-w-0 flex-1 break-words">
+                          {exp?.error_message || '解释生成失败，可重新生成。'}
+                        </span>
+                      </div>
+                      <div className="mt-2 flex items-center justify-end">
+                        <button
+                          type="button"
+                          data-testid={`floating-failed-regenerate-${seg.segment_id}`}
+                          disabled={!apiClient}
+                          onClick={() => handleRegenerate(seg.segment_id)}
+                          className="inline-flex items-center gap-1 rounded-full border border-status-danger/25 bg-status-danger/10 px-[9px] py-[3px] text-[11px] font-medium text-rose-700 transition-colors hover:bg-status-danger/15 disabled:opacity-50 dark:text-rose-300"
+                        >
+                          <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                          <span>重新生成</span>
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              }
 
               return (
                 <article
@@ -891,6 +982,30 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
                   )}
                 >
                   <div className="space-y-[7px] text-ink-primary">
+                    {regenerateNotice ? (
+                      <div
+                        role="alert"
+                        data-testid={`floating-regenerate-failed-${seg.segment_id}`}
+                        className="flex items-start gap-[6px] rounded-[8px] border border-status-danger/25 bg-status-danger/10 px-2.5 py-1.5 text-[11.5px] leading-[17px] text-rose-700 dark:text-rose-300"
+                      >
+                        <AlertTriangle
+                          className="mt-[1px] h-[12px] w-[12px] shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span className="min-w-0 flex-1 break-words">
+                          重新生成失败，已保留上一版解释：{regenerateNotice}
+                        </span>
+                        <button
+                          type="button"
+                          data-testid={`floating-regenerate-retry-${seg.segment_id}`}
+                          disabled={!apiClient}
+                          onClick={() => handleRegenerate(seg.segment_id)}
+                          className="shrink-0 font-medium underline underline-offset-2 hover:opacity-80 disabled:opacity-50"
+                        >
+                          重试
+                        </button>
+                      </div>
+                    ) : null}
                     {/* Sub-card 1: 他在说什么 */}
                     <div className="rounded-[12px] border border-white/95 bg-white/95 px-[12px] py-[9px] shadow-[0_2px_10px_rgba(15,23,42,0.04)] dark:border-border-soft dark:bg-surface">
                       <div className="mb-1 flex items-center justify-between gap-1.5">

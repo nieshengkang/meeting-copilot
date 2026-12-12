@@ -27,6 +27,7 @@ from app.storage.vector_store import LanceVectorStore, VectorHit, VectorRecord
 from .chunker import chunk_markdown
 from .parser import MAX_UPLOAD_BYTES, parse_document_bytes, sanitize_filename
 from .search import HybridSearchHit, bm25_rank, build_effective_query, rrf_fuse
+from .versioning import apply_version_weights
 
 logger = logging.getLogger(__name__)
 
@@ -882,6 +883,10 @@ class KBService:
             candidates_by_id=candidates_by_id,
             top_k=top_k,
         )
+
+        # OD-038: version-aware weighting after RRF fusion (explicit version wins, otherwise the
+        # highest version of a multi-version family wins; other versions are demoted, not dropped).
+        hits = apply_version_weights(hits, cleaned_query)
 
         latency_ms = max(0, int((time.perf_counter() - start) * 1000))
         return HybridSearchResult(
