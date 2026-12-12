@@ -1,6 +1,6 @@
 # M17-FE-002 前端按 `attempt` 复位增量 — 任务报告
 
-- **Worktree / 分支**：`F:\chongwu\wt-wave-17` / `feat/wave-17-streaming-hit-anchor-version`（未 commit / push）
+- **Worktree / 分支**：`F:\chongwu\wt-wave-17` / `feat/wave-17-streaming-hit-anchor-version`（已提交并推送（PR #103））
 - **日期**：2026-12-12（含独立 Reviewer 复审修复）
 - **依赖**：CCR-015 已获人工 CTO 批准；契约 `docs/04-api/04-…` §4.2 / §4.3 已由主控修订（本任务未再改动 `docs/04-api/**`）；后端 `M17-BE-001` 并行实现（`service.py`：`attempt` 主模型 `1` / 备用重试 `2` / `regenerate` 重新从 `1` 开始，`explain.delta` / `explain.done` / 带 `segment_id` 的 `error` 均携带）——前端按契约实现并用 mock 事件测试，未等后端。
 
@@ -53,6 +53,6 @@
 ## 6. 遗留与风险
 
 1. 前端用 mock 事件测试；与后端真实事件流的联调由 `M17-BE-001` 的 e2e / 集成验收覆盖（主控收口）。
-2. 陈旧 delta / error 的忽略规则依赖后端「同一段内 attempt 单调递增、`regenerate` 由前端发起并重置记录」；若后端在不经前端 `regenerateSegment` 的情况下重启 attempt 编号，新 run 的增量会被当作陈旧忽略（契约未定义该场景）。
+2. 陈旧 delta / error 的忽略规则依赖后端「同一段内 attempt 单调递增、`regenerate` 由前端发起并重置记录」；若后端在不经前端 `regenerateSegment` 的情况下重启 attempt 编号，新 run 的增量会被当作陈旧忽略（契约未定义该场景）。另：若新 run 首个增量的 `attempt` 与已记录值相等（常见均为 1）且未经 `regenerateSegment` 重置记录，`shouldReset` 为 false，增量会追加到上一版解释上——仅在不经前端 `regenerateSegment` 的重生成下可达（产品内 regenerate 均走 store 并清 `renderedAttempts`），属防御性缺口。
 3. `loadSegments` / `hydrateCurrentMeeting` 不裁剪 `renderedAttempts`（段 id 全局唯一，且 attempt 变化即复位）。
 4. 未改 `frontend/electron/**`、未改契约文档、未改 planning 台账、未新增依赖。

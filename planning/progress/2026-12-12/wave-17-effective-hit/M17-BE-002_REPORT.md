@@ -1,7 +1,7 @@
 # M17-BE-002 报告：无命中「有效命中」判定（CCR-016）
 
 - **日期**：2026-12-12
-- **worktree / 分支**：`F:\chongwu\wt-wave-17` / `feat/wave-17-streaming-hit-anchor-version`（未 commit / push）
+- **worktree / 分支**：`F:\chongwu\wt-wave-17` / `feat/wave-17-streaming-hit-anchor-version`（已提交并推送（PR #103））
 - **裁决依据**：[CCR-016](../../../ccr/CCR-016-effective-hit-definition.md)（已批准）；Contract 04 §1.2「有效命中定义」、Contract 02 §2.4（主控已修订，本任务未改 `docs/**`）
 
 ## 1. 改动文件
@@ -80,6 +80,7 @@
 | `tools/eval/retrieval_eval.py` | golden 条目新增可选 `style`（`short` 默认 / `transcript`）；`no_hit_summary` 新增 `by_style`；Markdown「无命中类」按风格分列并新增「风格」列 |
 | `tools/test_retrieval_eval.py` | 样本数上限 50 → 60；新增风格合法性、transcript 样本 ≥ 5 且 80~150 字、非法 `style` 拒绝、`by_style` 拆分共 4 项断言 |
 | `tools/eval/README.md` | 样本说明（52 条：single_hop 32 / multi_hop 8 / no_hit 12）、`style` 字段、指标表（词法 / 仅向量 / `by_style` / `version_hit@1`）、explain 视图口径改为 CCR-016 有效命中、解读条目补充 H3 局限 |
+| `e2e/test_wave16_retrieval_eval_smoke.py` | 样本数上限 50 → 60；新增 `by_style` 结构断言（主控补充；归属 `M17-QA-002` 的 `e2e/**`） |
 
 ### 7.2 结果（Mock，`python tools/eval/retrieval_eval.py --embedding mock --out-dir tools/eval/out`）
 

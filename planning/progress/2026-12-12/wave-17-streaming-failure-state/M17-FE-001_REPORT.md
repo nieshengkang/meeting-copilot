@@ -1,6 +1,6 @@
 # M17-FE-001 流式解释失败态（纯前端）— 任务报告
 
-- **Worktree / 分支**：`F:\chongwu\wt-wave-17` / `feat/wave-17-streaming-hit-anchor-version`（未 commit / push）
+- **Worktree / 分支**：`F:\chongwu\wt-wave-17` / `feat/wave-17-streaming-hit-anchor-version`（已提交并推送（PR #103））
 - **日期**：2026-12-12（含独立 Reviewer 复审修复）
 - **范围**：Issue 的 Allowed Modules + 复审授权的 `frontend/src/components/meeting/FloatingOverlayView.tsx`；未触碰 `frontend/electron/**`、`backend/**`、`docs/04-api/**`、planning 台账；未新增依赖
 

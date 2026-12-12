@@ -1,7 +1,7 @@
 # M17-BE-004 报告：版本感知检索（OD-038）
 
 - **日期**：2026-12-12
-- **worktree / 分支**：`F:\chongwu\wt-wave-17` / `feat/wave-17-streaming-hit-anchor-version`（未 commit / push）
+- **worktree / 分支**：`F:\chongwu\wt-wave-17` / `feat/wave-17-streaming-hit-anchor-version`（已提交并推送（PR #103））
 - **裁决依据**：`OD-038`（已批准）；Contract 02 §2.4「版本感知加权」（主控已修订，本任务未改 `docs/**`）
 
 ## 1. 改动文件

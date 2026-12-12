@@ -3,7 +3,7 @@
 - **Worktree / 分支**：`F:\chongwu\wt-wave-17` / `feat/wave-17-streaming-hit-anchor-version`
 - **日期**：2026-12-12
 - **契约依据**：[CCR-015](../../ccr/CCR-015-explain-attempt-and-reset.md)（已获人工 CTO 批准）；[Contract 04 §4.2 / §4.3](../../docs/04-api/04-Semantic-Explain-Ask-Overlay-Contract-v0.1.md)（主控已修订，本任务未再改 `docs/04-api/**`）
-- 首轮改动已由主控提交（`481c3af` 等）；本次复审修复（H2，见 §6）未 commit / push；只改 Allowed Modules；未升 Schema、未加依赖、未加开关
+- 首轮改动已由主控提交（`481c3af` 等）；本次复审修复（H2，见 §6）已提交并推送（PR #103）；只改 Allowed Modules；未升 Schema、未加依赖、未加开关
 
 ## 1. 改动文件
 

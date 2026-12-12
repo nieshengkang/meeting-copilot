@@ -1,6 +1,6 @@
 # M17-BE-003 报告：腾讯 ASR 重连 / 恢复后的时间锚点
 
-- **分支 / worktree**：`feat/wave-17-streaming-hit-anchor-version` @ `F:\chongwu\wt-wave-17`（未 commit / push）
+- **分支 / worktree**：`feat/wave-17-streaming-hit-anchor-version` @ `F:\chongwu\wt-wave-17`（已提交并推送（PR #103））
 - **Issue**：`planning/issues/wave-17/M17-BE-003.md`
 - **边界**：只改 Allowed Modules；未改百炼 / 火山 provider、热词协议与逐字时间戳；未改 planning 台账；未升 Schema；未新增依赖；未读用户密钥
 
@@ -54,7 +54,7 @@
 ## 6. 复审修复（H1，2026-12-12）
 
 - **问题**（独立 Reviewer 复审，已复现）：断线期间 `pause()` → `resume()`（此时 `_ws is None`，走 `_schedule_reconnect`）→ 重连成功 → `_connect_once` 调 `_reset_engine_clock()` 把 `_reanchor_pending` 清回 `False` → 补发以首个缓冲帧（暂停前）锚定 base → 恢复后的新帧不再重锚，偏移 = 暂停时长，并持续到下一次重连 / 恢复。复现：补发 `1080..1200` 后，恢复后两帧 `timeline_ms` 为 `5000 / 5040`，被映射为 `1200..1280`（期望 `5000..5080`）。
-- **修复**（仅 `backend/app/providers/tencent_asr.py` 与 `backend/tests/test_realtime_audio_and_asr.py`；本节改动未 commit / push）：
+- **修复**（仅 `backend/app/providers/tencent_asr.py` 与 `backend/tests/test_realtime_audio_and_asr.py`；本节改动已提交并推送（PR #103））：
   1. `_reset_engine_clock()` 不再清除 `_reanchor_pending`——重连路径保留「resume 请求」的重锚意图。
   2. 新增 `_resume_during_disconnect`（`resume()` 在未连接时置位）与 `_reanchor_after_flush()`：补发全部成功结束后（或缓冲为空时）把 `_reanchor_pending` 置 `True`，使恢复后的第一帧重新锚定；`stop()` 清零两者。
   3. 新增突发内时间轴连续性检测（`_burst_next_timeline_ms` + `TIMELINE_TOLERANCE_MS = 20`）：突发内时间轴不连续（暂停缺口、缓冲淘汰、**补发中夹着恢复后的帧**）时在缺口处重新锚定，覆盖「恢复后的帧仍在缓冲、随补发一起发送」的变体；连续帧的 base 保持稳定，不引入抖动。

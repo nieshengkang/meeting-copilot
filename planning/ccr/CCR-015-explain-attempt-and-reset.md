@@ -31,7 +31,7 @@
 
 ## 3. 验证（待实现后补全）
 
-Wave 17 实现与门禁见 [验收报告](../progress/2026-12-12/wave-17-acceptance/ACCEPTANCE_REPORT.md)：架构 5/5、后端 318 passed、e2e 30 passed（0 skip）、前端 50 files / 237 passed、冻结冒烟 12/12；真实云端 LLM 链路 `NOT_EXECUTED`。
+Wave 17 实现与门禁见 [验收报告](../progress/2026-12-12/wave-17-acceptance/ACCEPTANCE_REPORT.md)：架构 5/5、后端 321 passed、e2e 31 passed（0 skip）、前端 51 files / 245 passed、冻结冒烟 12/12；真实云端 LLM 链路 `NOT_EXECUTED`。
 
 ## 4. 回滚方案
 
