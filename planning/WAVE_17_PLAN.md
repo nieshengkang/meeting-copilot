@@ -1,6 +1,6 @@
 # Wave 17 研发计划（流式失败态与重试复位 × 有效命中判定 × 腾讯时间锚点 × 版本感知检索 × 冻结冒烟导出项）
 
-- **状态**：`PLANNING_REVIEW`（等待人工 CTO 批准本规划与 CCR-015 / CCR-016；**批准规划 ≠ 批准开发**）
+- **状态**：`DONE`（2026-12-12 人工 CTO 批准本规划、CCR-015、CCR-016 与 OD-038；八项开发与收口验收完成，改动在 worktree `wt-wave-17`，未提交；证据见 [ACCEPTANCE_REPORT.md](progress/2026-12-12/wave-17-acceptance/ACCEPTANCE_REPORT.md)；`M17-BE-002` AC-1 未达成，见报告 §4 与 `OD-040`）
 - **基线版本**：`v1.10.0`（`main = develop = v1.10.0`；Wave 16 已发布，`DONE 63`）
 - **上位依据**：[SSOT §4.3 ~ §4.4](../docs/00-ssot/01-SSOT-Meeting-Copilot-v1.0.md) · [PRD §5.5 / §5.6 / §11](../docs/01-prd/01-PRD-Meeting-Copilot-v1.0.md) · [19 号增量裁决](../docs/01-prd/19-文档承诺能力暂不实施增量裁决-v1.0.md)（不变） · [Wave 16 验收报告 §8](progress/2026-12-12/wave-16-acceptance/ACCEPTANCE_REPORT.md)
 - **契约与后端影响**：Contract 04 新增可选字段 `attempt`（[CCR-015](ccr/CCR-015-explain-attempt-and-reset.md)）；解释链路「有效命中」规则变更（[CCR-016](ccr/CCR-016-effective-hit-definition.md)，产品裁决）；**零 SQLite Schema 迁移**（保持 `SCHEMA_VERSION = 6`）、零新增第三方依赖
