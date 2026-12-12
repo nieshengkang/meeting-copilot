@@ -47,3 +47,4 @@
 ## 4. 遗留
 
 - `explain.done.latency_ms` 当前为整段生成耗时；真流式后建议在契约中补 `first_token_ms` 字段（另提 CCR，不在本 CCR 范围）。
+- 独立 Reviewer 审查（PR #99，2026-12-12）后修复：H1 标记扣留大小写不敏感；H2 无命中时不推送 `relation` 模型原文增量（见 Contract 04 §4.2）。

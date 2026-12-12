@@ -75,7 +75,8 @@
 3. **`explain.done.latency_ms` 仍是整段耗时**，未新增 `first_token_ms`（CCR-009 §4 已登记为遗留，需另提 CCR）。
 4. **总时长兜底 60000ms**：持续出 token 但超过 60 秒的生成会被掐断并走备用模型（契约规定行为）。
 5. 空闲超时只覆盖解释链路；追问链路仍沿用 provider 级 read timeout。
-6. 失败时已推送的临时增量由前端在 `done` / `error` 时覆盖或回滚为 `failed`（沿用现有 `error` 事件），本任务未改前端。
+6. 失败时前端仅把 segment 置为 `failed` 并保留已推送的 sections，`ExplainCardStream` 无 `failed` 分支，半截正文仍以正常样式展示（独立 Reviewer 审查 H3 已确认，改造前失败卡片为空）；需前端跟进 Issue `M16-FE-002`（含 `attempt` / `explain.reset` 契约设计），本任务未改前端。
+7. 独立 Reviewer 审查（PR #99，2026-12-12）后的修复：**H1** 标记扣留改为大小写不敏感（补 Title Case 跨 token 回归用例）；**H2** 无命中时不推送 `relation` 临时增量，改为在模型进入 `relation` 时直接推送一次权威无命中文案（更新两条回归断言）。
 
 ## 7. 回滚
 

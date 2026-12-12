@@ -42,7 +42,7 @@ CI 触发：PR 与 push 到 `develop` / `main`；PR 按改动路径分类（宁�
 
 `test_m1_contract_smoke.py`（握手 / 鉴权 / 设置持久化 / 密钥 / 连通性） · `test_m2_kb_smoke.py`（知识库全链路） · `test_m3_realtime_smoke.py`（设备枚举 / 回放 / 转写 / 去重 / 零音频残留） · `test_m4_mvp_explain_ask_smoke.py`（分段 / 四块流式解释 / 出处 / 追问） · `test_m5_v1_enhancements_smoke.py`（纪要 / 历史搜索 / 术语 / 用量 / 级联删除） · `test_m7_kb_scope_smoke.py`（会议知识库作用域） · `test_wave11_multi_format_kb_smoke.py`（多格式与大表） · `test_wave12_volcengine_asr_and_hotwords_smoke.py`（火山 / 百炼协议与热词） · `test_wave14_usage_insights_smoke.py`（用量洞察） · `test_wave16_retrieval_eval_smoke.py`（检索评测 Mock 端到端）。
 
-### 3.3 `frontend/tests/`（44 个文件，Vitest + jsdom）
+### 3.3 `frontend/tests/`（48 个文件，Vitest + jsdom）
 
 | 分组 | 文件 |
 |---|---|

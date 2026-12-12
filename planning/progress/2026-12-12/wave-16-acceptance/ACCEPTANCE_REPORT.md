@@ -1,7 +1,7 @@
 # Wave 16 验收报告（2026-12-12）
 
 - **范围**：`M16-BE-001` / `M16-BE-002` / `M16-FE-001` / `M16-BE-003` / `M16-QA-001` / `M16-QA-002`
-- **分支 / worktree**：`feat/wave-16-streaming-export-eval` @ `F:\chongwu\wt-wave-16`（基于 `26c6307` = `origin/develop`）；**全部改动未 commit / 未 push**
+- **分支 / worktree**：`feat/wave-16-streaming-export-eval` @ `F:\chongwu\wt-wave-16`（基于 `26c6307` = `origin/develop`）；**已按分层提交推送并开 PR #99**
 - **裁决与契约**：`CCR-009` / `CCR-010` 已获批；[20 号增量裁决](../../docs/01-prd/20-Wave16-转写与纪要多格式导出增量裁决-v1.0.md) 已落盘；Contract 04（§1.2 / §4.2 / §6）与 Contract 05（§3.1 / §3.2 / §3.5 / §4）已修订；`CCR-011 ~ CCR-014` 仍为草案
 - **Schema / 依赖**：`SCHEMA_VERSION = 6` 不变；零新增第三方依赖
 
@@ -56,8 +56,8 @@
 
 ## 6. 回滚
 
-- 全部改动未提交，可按 Issue 独立 revert；无 Schema / 数据迁移。
-- 放弃本波：`git worktree remove ..\wt-wave-16 --force`（未提交改动会丢失）。
+- 全部提交可整体或按 Issue revert；无 Schema / 数据迁移。
+- 放弃本波：revert PR #99 的合并提交即可。
 
 ## 7. 发布前待办
 
@@ -66,3 +66,18 @@
 - 真实 Embedding 评测基线；
 - PyInstaller 冻结冒烟 11 项 + NSIS 打包 + SHA256；
 - 独立 Reviewer 审查 → 人工 CTO 批准合入 `develop`。
+
+## 8. 独立 Reviewer 审查（2026-12-12，PR #99）
+
+- **首轮结论**：无 Blocking；「修改后复审」。复审范围为本节所列修复。
+- **已修复**：
+  - H1：标记扣留改为大小写不敏感（`explainer.py`），新增 Title Case 跨 token 回归用例；
+  - H2：无命中时不推送 `relation` 模型原文增量，改为进入 `relation` 时直接推送一次权威无命中文案；更新两条回归断言与 Contract 04 §4.2；
+  - H3（文档）：更正 `M16-BE-001_REPORT.md` §6.6 措辞；前端失败态与重试复位登记为跟进 Issue `M16-FE-002`（需 CCR）；
+  - M1：纪要 / 转写导出渲染移出事件循环（`asyncio.to_thread`）；
+  - M2：Contract 04 §1.2 措辞与实现对齐；M3：计划 / 验收报告 / `WORK_STATE` / 07-testing 台账一致性修正；M4：`M16-QA-001` Allowed Modules 补记 `tools/test_retrieval_eval.py`。
+- **记录后续（未改代码）**：
+  - M5：PDF 打印窗口加专用 partition + `onBeforeRequest` 仅放行 `file:`（当前后端 HTML 全转义，实际不可达）；
+  - M6：真实 provider 缺区块时用 Mock 模板补齐且 `is_mock=false`，建议在 `done` / 落库标记兜底区块；
+  - M7：单段最坏耗时约 120 秒（主、备各 60 秒总兜底），建议设单段整体预算或补用例；
+  - Low：缺 `format` 返回 422（已披露）；转写 `channel` 过滤未在 UI 暴露；Windows 保留设备名未特判；「自包含」断言会把正文中的合法网址误判为外链；导出菜单触发器无可见 Tooltip。

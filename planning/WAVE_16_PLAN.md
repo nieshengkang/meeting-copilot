@@ -1,6 +1,6 @@
 # Wave 16 研发计划（真流式解释 × 多格式导出 × 检索评测基线 × 静音门控验证）
 
-- **状态**：`DONE`（2026-12-12 人工 CTO 批准本规划、CCR-009 与 CCR-010；五项开发与收口验收完成，改动在 worktree `wt-wave-16` / 分支 `feat/wave-16-streaming-export-eval`，未提交；证据见 [ACCEPTANCE_REPORT.md](progress/2026-12-12/wave-16-acceptance/ACCEPTANCE_REPORT.md)）
+- **状态**：`DONE`（2026-12-12 人工 CTO 批准本规划、CCR-009 与 CCR-010；五项开发与收口验收完成，改动在 worktree `wt-wave-16` / 分支 `feat/wave-16-streaming-export-eval`，已提交 PR #99；证据见 [ACCEPTANCE_REPORT.md](progress/2026-12-12/wave-16-acceptance/ACCEPTANCE_REPORT.md)）
 - **基线版本**：`v1.9.0`（`main = develop = v1.9.0`，57 个历史 Issue 全绿收口，`OD-001 ~ OD-029` 全部关闭）
 - **上位依据**：[SSOT §4.3 ~ §4.4](../docs/00-ssot/01-SSOT-Meeting-Copilot-v1.0.md) · [PRD §5.5 / §5.9 / §5.10 / §9](../docs/01-prd/01-PRD-Meeting-Copilot-v1.0.md) · [19 号增量裁决](../docs/01-prd/19-文档承诺能力暂不实施增量裁决-v1.0.md)
 - **契约与后端影响**：Contract 04 修订 1 处（`explain.delta` 语义澄清 + 超时口径）、Contract 05 新增转写导出接口与纪要导出 `format` 参数；**零 SQLite Schema 迁移**（保持 `SCHEMA_VERSION = 6`）、**零新增第三方依赖**
@@ -57,8 +57,8 @@
 
 | CCR | 主题 | 产品裁决 | 状态 |
 |---|---|---|---|
-| [CCR-009](ccr/CCR-009-true-streaming-explain.md) | 真流式解释 + 超时口径 | `NO`（已封板规则的实现偏差） | 待契约审核人批准 |
-| [CCR-010](ccr/CCR-010-transcript-and-summary-export.md) | 转写 / 纪要多格式导出 | `YES`（新增能力） | 待 CTO 裁决 |
+| [CCR-009](ccr/CCR-009-true-streaming-explain.md) | 真流式解释 + 超时口径 | `NO`（已封板规则的实现偏差） | 已批准（2026-12-12） |
+| [CCR-010](ccr/CCR-010-transcript-and-summary-export.md) | 转写 / 纪要多格式导出 | `YES`（新增能力） | 已批准（2026-12-12，20 号裁决） |
 | [CCR-011](ccr/CCR-011-vad-gated-asr.md) | 静音门控（正式条款） | `YES` | 草案，待 `M16-BE-003` Spike 结论 |
 | [CCR-012](ccr/CCR-012-local-asr-fallback-draft.md) | 本地 ASR 兜底档 | `YES`（SSOT M6） | 草案，待 CTO 裁决 |
 | [CCR-013](ccr/CCR-013-local-mcp-server-draft.md) | 本地只读 MCP Server | `YES` | 草案，待 CTO 裁决 |

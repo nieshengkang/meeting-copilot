@@ -39,7 +39,7 @@
 - **并发限制、背压合并与超时降级（SSOT §4.4 & PRD §5.5）**：
   - 同一会议最多同时进行 **`2` 路**流式解释；
   - 当待解释队列中积压的未开始段落数 **> `3` 段**时，将积压队列中的待处理段落合并为一个新段落（标记 `is_merged: true`，合并 `utterance_ids` 与 `raw_text`），前端卡片显示「合并解释」徽标；
-  - 单次解释流式生成超时（默认 `15000ms` 无 token，支持测试注入缩短）：若已配置 `settings.llm.fallback_profile_id` 且备用档案可用，自动切换备用模型重试一次（标记 `used_fallback: true`）；否则将该段状态置为 `failed`，并通过通用 `error` 事件推送（`payload` 含 `code`、`message`、`segment_id`、`meeting_id`；不存在独立的 `explain.error` 事件类型）。**超时口径为空闲超时：连续 `15000ms` 无 token 即判定超时；另设总时长兜底（默认 `60000ms`，支持测试注入），持续出 token 的生成不会因总时长被掐断**（2026-12-12，[CCR-009](../../planning/ccr/CCR-009-true-streaming-explain.md)）。
+  - 单次解释流式生成超时（默认 `15000ms` 无 token，支持测试注入缩短）：若已配置 `settings.llm.fallback_profile_id` 且备用档案可用，自动切换备用模型重试一次（标记 `used_fallback: true`）；否则将该段状态置为 `failed`，并通过通用 `error` 事件推送（`payload` 含 `code`、`message`、`segment_id`、`meeting_id`；不存在独立的 `explain.error` 事件类型）。**超时口径为空闲超时：连续 `15000ms` 无 token 即判定超时；另设总时长兜底（默认 `60000ms`，支持测试注入），持续出 token 的生成不会在 15 秒空闲窗口被掐断；超过 60 秒总时长兜底仍会被掐断并走备用模型**（2026-12-12，[CCR-009](../../planning/ccr/CCR-009-true-streaming-explain.md)）。
 
 ### 1.3 会中追问（Follow-up Q&A）
 - 输入：`question`（必填）、可选 `selected_text`、可选 `segment_id`；
@@ -222,7 +222,7 @@ Wave 10 起，`utterances.speaker_confidence` 与 `speakers` 声纹字段参与�
 }
 ```
 
-> **增量语义（2026-12-12，[CCR-009](../../planning/ccr/CCR-009-true-streaming-explain.md)）**：`explain.delta` 为**临时增量（provisional）**——同一区块可有多条增量，前端按区块追加渲染；`explain.done.sections` 为**权威终稿**，前端以 `done` 覆盖。反幻觉后处理（无命中强制文案、缺失 `[#1]` 时补出处）只在 `done` 生效，允许 `delta` 与 `done` 存在尾部差异。
+> **增量语义（2026-12-12，[CCR-009](../../planning/ccr/CCR-009-true-streaming-explain.md)）**：`explain.delta` 为**临时增量（provisional）**——同一区块可有多条增量，前端按区块追加渲染；`explain.done.sections` 为**权威终稿**，前端以 `done` 覆盖。反幻觉后处理（无命中强制文案、缺失 `[#1]` 时补出处）只在 `done` 生效，允许 `delta` 与 `done` 存在尾部差异。**无命中（`citations` 为空）时不推送 `relation` 的模型原文增量**：后端在模型进入 `relation` 区块时直接推送一次权威无命中文案，模型原文不进入增量（独立 Reviewer 审查 H2）。
 
 ### 4.3 `explain.done`（BE → FE，单段解释完成并已持久化）
 ```json
@@ -288,3 +288,4 @@ Wave 10 起，`utterances.speaker_confidence` 与 `speakers` 声纹字段参与�
 |---|---|---|
 | 2026-12-11 | 状态 `Draft` → `Approved`；§1.1 说话人切换阈值「可配置」限定为 API 层；§1.2 解释失败事件由 `explain.error` 更正为通用 `error`；§5 悬浮窗契约按 Wave 8 实现更新（`Alt+Shift+M` 默认快捷键、`contentProtection` / `collapsed` / `focusMain`、尺寸与透明度默认值） | [CCR-007](../../planning/ccr/CCR-007-docs-alignment-with-current-implementation.md)（人工 CTO 2026-12-11 批准） |
 | 2026-12-12 | §1.2 超时口径明确为「连续 `15000ms` 无 token」空闲超时 + `60000ms` 总时长兜底；§4.2 明确 `explain.delta` 为临时增量、`explain.done.sections` 为权威终稿 | [CCR-009](../../planning/ccr/CCR-009-true-streaming-explain.md)（2026-12-12 批准） |
+| 2026-12-12 | §1.2 措辞与实现对齐（60 秒总兜底仍会掐断并走备用模型）；§4.2 补充「无命中时不推送 `relation` 模型原文增量」 | PR #99 独立 Reviewer 审查（High H1 / H2 / Medium 2） |
