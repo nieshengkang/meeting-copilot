@@ -1,0 +1,46 @@
+{"id": "S01", "type": "single_hop", "query": "V1.0 的积分过期是自然年清零还是滚动清零？", "expected": [{"doc": "积分体系-PRD-V1.0.md", "heading_path": "积分体系 PRD V1.0 › 2. 业务规则 › 2.2 过期策略"}], "note": "版本限定词用于区分 V1.0 与 V2.0/V3.0 的过期策略"}
+{"id": "S02", "type": "single_hop", "query": "滚动 12 个月过期是在哪个版本引入的，到期前多少天提醒？", "expected": [{"doc": "积分体系-PRD-V2.0.md", "heading_path": "积分体系 PRD V2.0 › 2. 业务规则 › 2.2 过期策略"}], "note": "V2.0 首次改为滚动 12 个月"}
+{"id": "S03", "type": "single_hop", "query": "积分抵扣按什么顺序消耗，先进先出还是按来源？", "expected": [{"doc": "积分体系-PRD-V2.0.md", "heading_path": "积分体系 PRD V2.0 › 2. 业务规则 › 2.3 抵扣顺序"}]}
+{"id": "S04", "type": "single_hop", "query": "V2.0 存量积分迁移时有效期怎么重新计算？", "expected": [{"doc": "积分体系-PRD-V2.0.md", "heading_path": "积分体系 PRD V2.0 › 3. 存量与兼容 › 3.1 存量积分迁移"}]}
+{"id": "S05", "type": "single_hop", "query": "V3.0 活动赠送积分的有效期上限是多少天？", "expected": [{"doc": "积分体系-PRD-V3.0.md", "heading_path": "积分体系 PRD V3.0 › 2. 业务规则 › 2.2 过期策略"}]}
+{"id": "S06", "type": "single_hop", "query": "积分过期提醒到期前 7 天用什么渠道，同一天最多发几条？", "expected": [{"doc": "积分体系-PRD-V3.0.md", "heading_path": "积分体系 PRD V3.0 › 2. 业务规则 › 2.3 过期提醒"}]}
+{"id": "S07", "type": "single_hop", "query": "黑金会员单笔订单最多能抵扣多少比例？", "expected": [{"doc": "积分体系-PRD-V3.0.md", "heading_path": "积分体系 PRD V3.0 › 2. 业务规则 › 2.4 积分抵扣"}]}
+{"id": "S08", "type": "single_hop", "query": "积分发放失败率多高会触发监控告警？", "expected": [{"doc": "积分体系-PRD-V3.0.md", "heading_path": "积分体系 PRD V3.0 › 3. 存量与兼容 › 3.2 监控与告警"}]}
+{"id": "S09", "type": "single_hop", "query": "会员等级多久评定一次，依据什么？", "expected": [{"doc": "会员等级-PRD-V1.0.md", "heading_path": "会员等级 PRD V1.0 › 2. 等级规则 › 2.1 等级评定"}]}
+{"id": "S10", "type": "single_hop", "query": "钻石会员的积分倍率和单日兑换上限是多少？", "expected": [{"doc": "会员等级-PRD-V1.0.md", "heading_path": "会员等级 PRD V1.0 › 2. 等级规则 › 2.2 等级权益表"}], "note": "表格行检索"}
+{"id": "S11", "type": "single_hop", "query": "黑金会员的升级门槛和生日礼是什么？", "expected": [{"doc": "会员等级-PRD-V2.0.md", "heading_path": "会员等级 PRD V2.0 › 2. 等级规则 › 2.2 等级权益表"}], "note": "黑金会员仅存在于 V2.0"}
+{"id": "S12", "type": "single_hop", "query": "降级保护期是多久，降级前多少天提醒？", "expected": [{"doc": "会员等级-PRD-V1.0.md", "heading_path": "会员等级 PRD V1.0 › 2. 等级规则 › 2.3 降级保护"}]}
+{"id": "S13", "type": "single_hop", "query": "满减券和折扣券哪个能和积分抵扣同时使用？", "expected": [{"doc": "优惠券-PRD-V1.0.md", "heading_path": "优惠券 PRD V1.0 › 2. 券规则 › 2.2 叠加规则"}]}
+{"id": "S14", "type": "single_hop", "query": "优惠券过期会自动失效吗，过期后还补发吗？", "expected": [{"doc": "优惠券-PRD-V1.0.md", "heading_path": "优惠券 PRD V1.0 › 2. 券规则 › 2.3 有效期与退券"}], "note": "限定在优惠券文档，避免与退款售后的优惠券退回条款混淆"}
+{"id": "S15", "type": "single_hop", "query": "全额退款后积分怎么退回，有效期怎么算？", "expected": [{"doc": "退款售后-PRD-V1.0.md", "heading_path": "退款售后 PRD V1.0 › 2. 退款规则 › 2.2 积分退回"}]}
+{"id": "S16", "type": "single_hop", "query": "售后申请多久内必须审核完，超时怎么办？", "expected": [{"doc": "退款售后-PRD-V1.0.md", "heading_path": "退款售后 PRD V1.0 › 3. 售后时效 › 3.1 审核时效"}]}
+{"id": "S17", "type": "single_hop", "query": "T+7 工作日结算是哪个版本，节假日怎么顺延？", "expected": [{"doc": "结算对账-PRD-V1.0.md", "heading_path": "结算对账 PRD V1.0 › 2. 结算规则 › 2.1 结算周期"}]}
+{"id": "S18", "type": "single_hop", "query": "跨境类目的平台佣金比例是多少？", "expected": [{"doc": "结算对账-PRD-V2.0.md", "heading_path": "结算对账 PRD V2.0 › 2. 结算规则 › 2.2 佣金比例"}], "note": "跨境类目仅在 V2.0 出现"}
+{"id": "S19", "type": "single_hop", "query": "T+0 实时结算试点资格由谁审批？", "expected": [{"doc": "结算对账-PRD-V2.0.md", "heading_path": "结算对账 PRD V2.0 › 2. 结算规则 › 2.1 结算周期"}]}
+{"id": "S20", "type": "single_hop", "query": "对账差异超过多少钱要进人工核查，V2.0 改成了多少？", "expected": [{"doc": "结算对账-PRD-V2.0.md", "heading_path": "结算对账 PRD V2.0 › 3. 异常处理 › 3.1 差异处理"}]}
+{"id": "S21", "type": "single_hop", "query": "H5 活动页渠道的日累计兑换上限和风控策略是什么？", "expected": [{"doc": "风控规则-PRD-V1.0.md", "heading_path": "风控规则 PRD V1.0 › 2. 风控规则 › 2.2 渠道限额对照表"}], "note": "表格行检索"}
+{"id": "S22", "type": "single_hop", "query": "同一设备指纹多久内触发几次高额兑换算异常？", "expected": [{"doc": "风控规则-PRD-V1.0.md", "heading_path": "风控规则 PRD V1.0 › 2. 风控规则 › 2.3 设备指纹"}]}
+{"id": "S23", "type": "single_hop", "query": "风控拦截后用户怎么申诉，多少天内处理？", "expected": [{"doc": "风控规则-PRD-V1.0.md", "heading_path": "风控规则 PRD V1.0 › 3. 处置与申诉 › 3.2 申诉通道"}]}
+{"id": "S24", "type": "single_hop", "query": "营销类通知同一用户一天最多发几条？", "expected": [{"doc": "消息通知-PRD-V1.0.md", "heading_path": "消息通知 PRD V1.0 › 2. 通知规则 › 2.2 发送频控"}]}
+{"id": "S25", "type": "single_hop", "query": "非交易类通知允许在几点到几点发送？", "expected": [{"doc": "消息通知-PRD-V1.0.md", "heading_path": "消息通知 PRD V1.0 › 2. 通知规则 › 2.3 触达时间"}]}
+{"id": "S26", "type": "single_hop", "query": "积分过期提醒发送对应哪个埋点事件，带哪些属性？", "expected": [{"doc": "数据埋点-PRD-V1.0.md", "heading_path": "数据埋点 PRD V1.0 › 2. 事件规范 › 2.3 核心事件清单"}], "note": "表格行检索"}
+{"id": "S27", "type": "single_hop", "query": "埋点必填属性缺失率多高会告警？", "expected": [{"doc": "数据埋点-PRD-V1.0.md", "heading_path": "数据埋点 PRD V1.0 › 3. 数据质量 › 3.1 校验规则"}]}
+{"id": "S28", "type": "single_hop", "query": "搜索无结果页能不能展示空白页，需要展示什么？", "expected": [{"doc": "搜索推荐-PRD-V1.0.md", "heading_path": "搜索推荐 PRD V1.0 › 2. 搜索规则 › 2.3 搜索无结果"}], "note": "空白页表述仅出现在 2.3"}
+{"id": "S29", "type": "single_hop", "query": "同一商品在首页推荐位 24 小时内最多曝光几次？", "expected": [{"doc": "搜索推荐-PRD-V1.0.md", "heading_path": "搜索推荐 PRD V1.0 › 3. 推荐位 › 3.2 推荐频控"}]}
+{"id": "S30", "type": "single_hop", "query": "密码连续输错几次会锁定账号，锁多久？", "expected": [{"doc": "账户安全-PRD-V1.0.md", "heading_path": "账户安全 PRD V1.0 › 2. 登录与设备 › 2.1 登录方式"}]}
+{"id": "S31", "type": "single_hop", "query": "异地登录后多久内的积分兑换需要二次验证？", "expected": [{"doc": "账户安全-PRD-V1.0.md", "heading_path": "账户安全 PRD V1.0 › 2. 登录与设备 › 2.2 异地登录"}]}
+{"id": "S32", "type": "single_hop", "query": "敏感操作日志要保留多少天？", "expected": [{"doc": "账户安全-PRD-V1.0.md", "heading_path": "账户安全 PRD V1.0 › 3. 敏感操作 › 3.2 操作日志"}]}
+{"id": "M01", "type": "multi_hop", "query": "积分过期提醒的发送渠道在消息通知里是怎么规定的？", "expected": [{"doc": "积分体系-PRD-V3.0.md", "heading_path": "积分体系 PRD V3.0 › 2. 业务规则 › 2.3 过期提醒"}, {"doc": "消息通知-PRD-V1.0.md", "heading_path": "消息通知 PRD V1.0 › 2. 通知规则 › 2.1 渠道选择"}]}
+{"id": "M02", "type": "multi_hop", "query": "黑金会员的积分倍率与单笔抵扣上限分别是多少？", "expected": [{"doc": "会员等级-PRD-V2.0.md", "heading_path": "会员等级 PRD V2.0 › 2. 等级规则 › 2.2 等级权益表"}, {"doc": "积分体系-PRD-V3.0.md", "heading_path": "积分体系 PRD V3.0 › 2. 业务规则 › 2.4 积分抵扣"}]}
+{"id": "M03", "type": "multi_hop", "query": "订单全额退款时积分和优惠券分别怎么退回？", "expected": [{"doc": "退款售后-PRD-V1.0.md", "heading_path": "退款售后 PRD V1.0 › 2. 退款规则 › 2.2 积分退回"}, {"doc": "退款售后-PRD-V1.0.md", "heading_path": "退款售后 PRD V1.0 › 2. 退款规则 › 2.3 优惠券退回"}], "note": "同文档相邻章节"}
+{"id": "M04", "type": "multi_hop", "query": "结算周期从 T+7 改成 T+3 后，对账差异阈值有什么变化？", "expected": [{"doc": "结算对账-PRD-V2.0.md", "heading_path": "结算对账 PRD V2.0 › 2. 结算规则 › 2.1 结算周期"}, {"doc": "结算对账-PRD-V2.0.md", "heading_path": "结算对账 PRD V2.0 › 3. 异常处理 › 3.1 差异处理"}]}
+{"id": "M05", "type": "multi_hop", "query": "积分抵扣与优惠券叠加规则在积分体系和优惠券两边的口径是否一致？", "expected": [{"doc": "积分体系-PRD-V2.0.md", "heading_path": "积分体系 PRD V2.0 › 2. 业务规则 › 2.4 积分抵扣"}, {"doc": "优惠券-PRD-V1.0.md", "heading_path": "优惠券 PRD V1.0 › 2. 券规则 › 2.2 叠加规则"}]}
+{"id": "M06", "type": "multi_hop", "query": "风控延迟复核冻结积分后，账户安全侧对高价值兑换有什么验证要求？", "expected": [{"doc": "风控规则-PRD-V1.0.md", "heading_path": "风控规则 PRD V1.0 › 3. 处置与申诉 › 3.1 处置措施"}, {"doc": "账户安全-PRD-V1.0.md", "heading_path": "账户安全 PRD V1.0 › 3. 敏感操作 › 3.1 二次验证范围"}]}
+{"id": "M07", "type": "multi_hop", "query": "积分过期提醒的埋点事件与通知触达埋点分别记录什么？", "expected": [{"doc": "数据埋点-PRD-V1.0.md", "heading_path": "数据埋点 PRD V1.0 › 2. 事件规范 › 2.3 核心事件清单"}, {"doc": "消息通知-PRD-V1.0.md", "heading_path": "消息通知 PRD V1.0 › 3. 模板与埋点 › 3.2 触达埋点"}]}
+{"id": "M08", "type": "multi_hop", "query": "会员等级权益生效时间与积分倍率应用时机是怎么衔接的？", "expected": [{"doc": "会员等级-PRD-V1.0.md", "heading_path": "会员等级 PRD V1.0 › 3. 权益发放 › 3.1 权益生效"}, {"doc": "积分体系-PRD-V1.0.md", "heading_path": "积分体系 PRD V1.0 › 2. 业务规则 › 2.1 积分发放"}]}
+{"id": "N01", "type": "no_hit", "query": "海外仓直邮的包裹多久能到，关税由谁承担？", "expected": [], "note": "语料中无跨境物流主题"}
+{"id": "N02", "type": "no_hit", "query": "直播间打赏礼物怎么分成，主播如何提现？", "expected": [], "note": "语料中无直播打赏主题"}
+{"id": "N03", "type": "no_hit", "query": "链上数字藏品的钱包私钥由谁保管？", "expected": [], "note": "语料中无数字藏品主题"}
+{"id": "N04", "type": "no_hit", "query": "企业客户对公开票支持哪些票种？", "expected": [], "note": "语料中无发票主题"}
+{"id": "N05", "type": "no_hit", "query": "员工内购资格如何开通，名额有多少？", "expected": [], "note": "语料中无员工内购主题"}
+{"id": "N06", "type": "no_hit", "query": "智能音箱的语音唤醒词能不能自定义？", "expected": [], "note": "语料中无智能硬件主题"}
