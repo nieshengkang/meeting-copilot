@@ -403,6 +403,7 @@ class BackendMirrorTest(unittest.TestCase):
         relevance = ev._backend_module("relevance")
         self.assertEqual(relevance.VECTOR_THRESHOLD, 0.28)
         self.assertEqual(relevance.MIN_TERM_HITS, 2)
+        self.assertEqual(relevance.TERM_HIT_RATIO, 0.25)
         self.assertEqual(relevance.BM25_RATIO, 0.35)
         hit = _hit("A.md", "A › 1", vector=0.10, bm25=1.0, content="积分过期策略")
         terms = relevance.extract_content_terms("积分 过期 策略")

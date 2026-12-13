@@ -3,7 +3,7 @@
 A retrieved chunk counts as an *effective hit* when at least one of the following holds:
 
 1. **Vector**: ``vector_score >= VECTOR_THRESHOLD``;
-2. **Lexical**: at least ``MIN_TERM_HITS`` distinct query *content terms* occur in the chunk
+2. **Lexical**: at least ``min_term_hits(len(terms)) = max(MIN_TERM_HITS, ceil(TERM_HIT_RATIO * len(terms)))`` distinct query *content terms* occur in the chunk
    and ``bm25_score >= BM25_RATIO * max_bm25_score`` (the maximum BM25 score among the
    candidate hits).
 
@@ -16,6 +16,7 @@ purpose (no settings surface). Only the explain / ask path uses this gate; ``POS
 from __future__ import annotations
 
 import logging
+import math
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -27,7 +28,8 @@ import jieba
 jieba.setLogLevel(logging.WARNING)
 
 VECTOR_THRESHOLD = 0.28  # θ_v
-MIN_TERM_HITS = 2  # N
+MIN_TERM_HITS = 2  # N（下限）
+TERM_HIT_RATIO = 0.25  # ρ（CCR-017：门槛随查询实词数伸缩）
 BM25_RATIO = 0.35  # α
 MIN_TERM_LENGTH = 2
 
@@ -102,6 +104,17 @@ class HitRelevance:
     term_hits: int
 
 
+def min_term_hits(term_count: int) -> int:
+    """Lexical hit threshold for a query with ``term_count`` content terms (CCR-017).
+
+    ``max(N, ceil(rho * term_count))``: short questions keep the fixed floor ``N = 2``;
+    transcript-style long queries must match a proportional share of their content terms.
+    """
+    if term_count <= 0:
+        return MIN_TERM_HITS
+    return max(MIN_TERM_HITS, math.ceil(TERM_HIT_RATIO * term_count))
+
+
 def evaluate_hit(
     *,
     terms: Sequence[str],
@@ -116,7 +129,7 @@ def evaluate_hit(
     lexical_pass = (
         float(max_bm25_score) > 0.0
         and float(bm25_score) >= BM25_RATIO * float(max_bm25_score)
-        and term_hits >= MIN_TERM_HITS
+        and term_hits >= min_term_hits(len(terms))
     )
     return HitRelevance(
         effective=vector_pass or lexical_pass,

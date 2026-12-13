@@ -389,3 +389,34 @@ def test_kb_search_response_fields_are_unchanged(
         "vector_score",
         "bm25_score",
     }
+def test_min_term_hits_scales_with_query_length() -> None:
+    """CCR-017: ``max(2, ceil(0.25 x term_count))``."""
+    assert relevance.min_term_hits(0) == 2
+    assert relevance.min_term_hits(1) == 2
+    assert relevance.min_term_hits(8) == 2
+    assert relevance.min_term_hits(9) == 3
+    assert relevance.min_term_hits(12) == 3
+    assert relevance.min_term_hits(20) == 5
+    assert relevance.min_term_hits(30) == 8
+
+
+def test_evaluate_hit_lexical_branch_scales_for_transcript_style_queries() -> None:
+    """CCR-017: a long query needs a proportional share of its content terms."""
+    terms = (
+        "积分", "过期", "清零", "抵扣", "退款", "迁移", "审核", "发放", "冻结", "解冻",
+        "订单", "支付", "渠道", "结算", "对账", "发票", "税率", "补贴", "活动", "库存",
+    )
+    assert relevance.min_term_hits(len(terms)) == 5
+    weak = relevance.evaluate_hit(
+        terms=terms, text=" ".join(terms[:3]), bm25_score=1.0, vector_score=0.1, max_bm25_score=1.0
+    )
+    assert (weak.effective, weak.lexical_pass, weak.term_hits) == (False, False, 3)
+    strong = relevance.evaluate_hit(
+        terms=terms, text=" ".join(terms[:5]), bm25_score=1.0, vector_score=0.1, max_bm25_score=1.0
+    )
+    assert (strong.effective, strong.lexical_pass, strong.term_hits) == (True, True, 5)
+    # The vector branch is unaffected by the lexical threshold.
+    vector_only = relevance.evaluate_hit(
+        terms=terms, text=" ".join(terms[:3]), bm25_score=1.0, vector_score=0.28, max_bm25_score=1.0
+    )
+    assert (vector_only.effective, vector_only.vector_pass, vector_only.lexical_pass) == (True, True, False)
