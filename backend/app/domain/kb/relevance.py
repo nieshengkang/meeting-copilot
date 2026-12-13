@@ -129,7 +129,7 @@ def evaluate_hit(
     lexical_pass = (
         float(max_bm25_score) > 0.0
         and float(bm25_score) >= BM25_RATIO * float(max_bm25_score)
-        and term_hits >= min_term_hits(len(terms))
+        and term_hits >= min_term_hits(len(set(terms)))
     )
     return HitRelevance(
         effective=vector_pass or lexical_pass,

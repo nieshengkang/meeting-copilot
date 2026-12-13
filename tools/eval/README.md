@@ -92,8 +92,8 @@ python tools/eval/retrieval_eval.py --embedding openai --out-dir tools/eval/out
 - 真实基线要在同一份语料、同一 `top_k` 下对比；换 Embedding 模型必须重跑并标注 provider / 模型 / 日期 / 样本数。
 - 单跳看 `recall@1`（首条出处是否正确），多跳看 `recall@5`（两个目标能否同时进入 top-5）。
 - `no_hit.explain_leak_rate` 偏高说明「无命中」问题被误判为有出处。词法门槛（实词命中 ≥ max(2, ceil(0.25 × 实词数)) 且得分比 ≥ 0.35）
-  对**短问句**基本能挡住泄漏；对**转写风格长句**（`style=transcript`，含大量常见业务词）仍会泄漏——
-  这是已批准规则的已知局限（独立 Reviewer H3），规则变更需新裁决。真实 Embedding 下还应结合 `vector_score` 分布再定阈值。
+  对**短问句**与**转写风格长句**（`style=transcript`）的词法泄漏均已归零（CCR-017）；剩余泄漏全部来自向量分支（`vector_score ≥ 0.28`），
+  是否消失取决于真实 Embedding 下的 `θ_v` 标定（`M17-QA-003`）。可回答类同时覆盖短问句与转写风格长句（`A01`~`A06`），用于守住长查询下词法门槛的召回。
 - 报告中的检索延迟（均值 / P95）仅作参考，Mock Embedding 不含网络耗时。
 
 ## CI

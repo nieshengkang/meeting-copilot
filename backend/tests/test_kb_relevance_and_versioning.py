@@ -389,6 +389,8 @@ def test_kb_search_response_fields_are_unchanged(
         "vector_score",
         "bm25_score",
     }
+
+
 def test_min_term_hits_scales_with_query_length() -> None:
     """CCR-017: ``max(2, ceil(0.25 x term_count))``."""
     assert relevance.min_term_hits(0) == 2
@@ -420,3 +422,13 @@ def test_evaluate_hit_lexical_branch_scales_for_transcript_style_queries() -> No
         terms=terms, text=" ".join(terms[:3]), bm25_score=1.0, vector_score=0.28, max_bm25_score=1.0
     )
     assert (vector_only.effective, vector_only.vector_pass, vector_only.lexical_pass) == (True, True, False)
+def test_select_effective_hits_scales_for_long_queries() -> None:
+    """CCR-017 end-to-end: a 20-term query needs 5 distinct content-term hits."""
+    query = "积分 过期 清零 抵扣 退款 迁移 审核 发放 冻结 解冻 订单 支付 渠道 结算 对账 发票 税率 补贴 活动 库存"
+    terms = relevance.extract_content_terms(query)
+    assert len(terms) == 20
+    weak = _hit("weak", content="积分 过期 清零", bm25=5.0, vector=0.1)
+    strong = _hit("strong", content="积分 过期 清零 抵扣 退款", bm25=6.0, vector=0.1)
+    noise = _hit("noise", content="无关内容", bm25=1.0, vector=0.1)
+    selected = relevance.select_effective_hits(query, [weak, strong, noise])
+    assert [h.chunk_id for h in selected] == ["strong"]
