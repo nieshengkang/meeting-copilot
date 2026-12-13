@@ -51,7 +51,7 @@
    - **查询扩写预留**：请求支持可选 `meeting_topic` 与 `terms: list[str]`，将主题与命中术语拼入检索查询词；
    - **融合算法**：向量相似度检索 Top-`(K*3)` + `rank_bm25`（基于 `jieba` 中文分词 + 英文小写词元）检索 Top-`(K*3)`，使用倒数排名融合（RRF，`k=60`）排序输出 Top-`K`（默认 `K=5`，范围 `1..20`）；
    - 每条命中结果必须返回 `chunk_id`、`doc_id`、`kb_id`、`doc_name`、`version`、`heading_path`、`content`、`score`、`vector_score`、`bm25_score`，且顶层返回 `is_mock` 标记。
-   - **有效命中过滤仅作用于解释 / 追问链路**（见 Contract 04 §1.2 与 [CCR-016](../../planning/ccr/CCR-016-effective-hit-definition.md)）；`POST /api/v1/kb/search` 返回全部命中与得分；
+   - **有效命中过滤仅作用于解释 / 追问链路**（见 Contract 04 §1.2 与 [CCR-016](../../planning/ccr/CCR-016-effective-hit-definition.md) / [CCR-017](../../planning/ccr/CCR-017-lexical-hit-ratio.md)）；`POST /api/v1/kb/search` 返回全部命中与得分；
    - **版本感知加权（Wave 17，`OD-038`）**：RRF 融合后对同族（文件名去版本后缀归一）多版本文档做版本加权——查询显式提到的版本优先，否则同族内最高版本优先，低版本降权但不剔除；加权后的得分覆盖 `score`（`score = RRF 融合得分 × 版本权重`），字段集合不变。
 
 ---

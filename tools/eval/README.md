@@ -65,7 +65,7 @@ python tools/eval/retrieval_eval.py --embedding openai --out-dir tools/eval/out
 
 - **raw**：`POST /api/v1/kb/search` 返回的 top-k 原样；
 - **explain**：按解释链路的「有效命中」规则（CCR-016 / Contract 04 §1.2，单一事实来源为
-  `backend/app/domain/kb/relevance.py`：向量得分 ≥ 0.28，**或** 查询实词命中 ≥ 2 且 BM25 ≥ 候选最高分的 0.35 倍）
+  `backend/app/domain/kb/relevance.py`：向量得分 ≥ 0.28，**或** 查询实词命中 ≥ max(2, ceil(0.25 × 实词数)) 且 BM25 ≥ 候选最高分的 0.35 倍）
   过滤后的结果——**这才是解释卡片实际喂给大模型的片段集合**，是产品有效口径。
 
 `no_hit` 类**不计入** recall / MRR / 引用覆盖率的分母，只在「无命中类」小节单独报告，并按 `style` 拆分。
@@ -91,9 +91,9 @@ python tools/eval/retrieval_eval.py --embedding openai --out-dir tools/eval/out
   指标波动不代表语义召回变化。
 - 真实基线要在同一份语料、同一 `top_k` 下对比；换 Embedding 模型必须重跑并标注 provider / 模型 / 日期 / 样本数。
 - 单跳看 `recall@1`（首条出处是否正确），多跳看 `recall@5`（两个目标能否同时进入 top-5）。
-- `no_hit.explain_leak_rate` 偏高说明「无命中」问题被误判为有出处。词法门槛（实词命中 ≥ 2 且得分比 ≥ 0.35）
-  对**短问句**基本能挡住泄漏；对**转写风格长句**（`style=transcript`，含大量常见业务词）仍会泄漏——
-  这是已批准规则的已知局限（独立 Reviewer H3），规则变更需新裁决。真实 Embedding 下还应结合 `vector_score` 分布再定阈值。
+- `no_hit.explain_leak_rate` 偏高说明「无命中」问题被误判为有出处。词法门槛（实词命中 ≥ max(2, ceil(0.25 × 实词数)) 且得分比 ≥ 0.35）
+  对**短问句**与**转写风格长句**（`style=transcript`）的词法泄漏均已归零（CCR-017）；剩余泄漏全部来自向量分支（`vector_score ≥ 0.28`），
+  是否消失取决于真实 Embedding 下的 `θ_v` 标定（`M17-QA-003`）。可回答类同时覆盖短问句与转写风格长句（`A01`~`A06`），用于守住长查询下词法门槛的召回。
 - 报告中的检索延迟（均值 / P95）仅作参考，Mock Embedding 不含网络耗时。
 
 ## CI
