@@ -42,7 +42,8 @@
 - **Wave 17 规划（2026-12-12，docs-only，待批准）**：B 组五项整理为 [WAVE_17_PLAN.md](planning/WAVE_17_PLAN.md) 与 8 个 Issue（`M17-FE-001` / `M17-BE-001` / `M17-FE-002` / `M17-BE-002` / `M17-BE-003` / `M17-BE-004` / `M17-QA-001` / `M17-QA-002`）；`M16-FE-002` 拆分并由 Wave 17 承接（`SUPERSEDED`）；真机与真实 Key 验收登记为 `M17-QA-003`（BACKLOG，人工 CTO 补充）；契约草案 `CCR-015` / `CCR-016` 与 `OD-036 ~ OD-039` 待裁决；零业务代码、零 Schema、零契约变更。
 - **Wave 17 规划获批（2026-12-12）**：人工 CTO 批准 [WAVE_17_PLAN.md](planning/WAVE_17_PLAN.md)、[CCR-015](planning/ccr/CCR-015-explain-attempt-and-reset.md)（`attempt` 契约字段）、[CCR-016](planning/ccr/CCR-016-effective-hit-definition.md)（有效命中定义）与 `OD-038`（版本偏好语义），并授权按执行顺序开工；`OD-036 ~ OD-038` 关闭，`OD-039`（真机与真实 Key 验收）保持记录；`M17-QA-003` 仍为 BACKLOG。
 - **Wave 17 收口（2026-12-12）**：门禁实测（复审修复后）——架构 5/5、tools 47、后端 321 passed、e2e 31 passed（0 skip）、前端 typecheck + 51 files / 245 passed + build、PyInstaller 冻结冒烟 12/12；证据归档于 [ACCEPTANCE_REPORT.md](planning/progress/2026-12-12/wave-17-acceptance/ACCEPTANCE_REPORT.md)。独立 Reviewer 首轮「修改后复审」：H1（腾讯重连中 pause→resume）与 H2（regenerate 失败覆盖上一版）已修复，H3（转写风格长句仍泄漏）已量化并提 `CCR-017` / `OD-040`；`M17-BE-002` AC-1 未达成；真实腾讯 / LLM / Embedding 链路为 `NOT_EXECUTED`。
-- 总目录计数：**`DONE 71 / BACKLOG 1 / SUPERSEDED 1 / READY 0 / PLANNING_REVIEW 0 / REVIEW 0 / IN_PROGRESS 0 / BLOCKED 0`**。
+- **CCR-017 词法门槛随查询长度伸缩（2026-12-13 获批实现，`M17-BE-005`）**：`min_term_hits(n) = max(2, ceil(0.25 × n))`；评测（Mock）转写风格 `no_hit` 词法泄漏 `5/6 → 0/6`，可回答类 recall@1/@3/@5 = `0.738 / 0.925 / 0.963`、MRR `0.884` 不变；剩余泄漏全部为 Mock Embedding 下的仅向量分支，`θ_v` 标定待 `M17-QA-003`；证据见 [报告](planning/progress/2026-12-13/ccr-017-lexical-hit-ratio/REPORT.md)。分支 `fix/ccr-017-lexical-hit-ratio` 待 PR 合入。
+- 总目录计数：**`DONE 72 / BACKLOG 1 / SUPERSEDED 1 / READY 0 / PLANNING_REVIEW 0 / REVIEW 0 / IN_PROGRESS 0 / BLOCKED 0`**。
 
 ## 2. 已验证里程碑与证据索引
 
