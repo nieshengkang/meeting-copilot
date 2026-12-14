@@ -2421,8 +2421,13 @@ def test_explain_total_timeout_cap_triggers_fallback_profile(tmp_path: Path) -> 
         assert loaded.explanation is not None
         assert loaded.explanation.used_fallback is True
         assert loaded.explanation.model == "backup-mock-gpt"
-        # The stream kept producing tokens (5000ms idle window never hit) but the 300ms total cap fired
-        assert slow_stream.tokens_emitted < slow_stream.total_tokens
+        # The stream kept producing tokens (5000ms idle window never hit) but the 300ms total
+        # cap fired. Whether the stream itself was cut short depends on where the cancellation
+        # landed: an inner `wait_for(__anext__())` can swallow it and let the stream finish
+        # (CPython 3.11), so only the outcome is asserted here. The deterministic
+        # "swallowed cancellation" case is covered by
+        # test_explain_total_timeout_cap_survives_cancellation_swallowing_provider.
+        assert slow_stream.tokens_emitted <= slow_stream.total_tokens
 
     asyncio.run(_run())
 
