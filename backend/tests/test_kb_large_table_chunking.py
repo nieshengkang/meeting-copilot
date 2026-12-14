@@ -311,6 +311,9 @@ def test_long_separator_row_never_pushes_a_chunk_past_the_cap() -> None:
     chunks = chunk_markdown(md)
     for chunk in chunks:
         assert chunk.char_count <= MAX_SINGLE_TABLE_ROW_CHARS
+    joined = "\n".join(chunk.content for chunk in chunks)
+    for cell in ("a1", "b1", "c1", "a2", "b2", "c2"):
+        assert cell in joined
 
 
 def test_malformed_separator_column_count_still_respects_the_cap() -> None:
@@ -323,6 +326,27 @@ def test_malformed_separator_column_count_still_respects_the_cap() -> None:
     chunks = chunk_markdown(md)
     for chunk in chunks:
         assert chunk.char_count <= MAX_SINGLE_TABLE_ROW_CHARS
+    joined = "\n".join(chunk.content for chunk in chunks)
+    assert "v000" in joined
+    assert f"v{num_cols - 1:03d}" in joined
+
+
+def test_rows_with_inconsistent_column_counts_are_padded_not_dropped() -> None:
+    num_cols = 300
+    header = "| " + " | ".join(f"列{i:03d}" for i in range(num_cols)) + " |"
+    sep = "| " + " | ".join("---" for _ in range(num_cols)) + " |"
+    short_row = "| " + " | ".join(f"s{i:03d}" for i in range(num_cols - 1)) + " |"
+    long_row = "| " + " | ".join(f"l{i:03d}" for i in range(num_cols + 1)) + " |"
+    md = "# 列数不一致\n\n" + "\n".join([header, sep, short_row, long_row])
+
+    chunks = chunk_markdown(md)
+    for chunk in chunks:
+        assert chunk.char_count <= MAX_SINGLE_TABLE_ROW_CHARS
+    joined = "\n".join(chunk.content for chunk in chunks)
+    for i in range(num_cols - 1):
+        assert f"s{i:03d}" in joined
+    for i in range(num_cols + 1):
+        assert f"l{i:03d}" in joined
 
 
 def test_first_chunk_keeps_the_full_header_when_the_first_row_is_short() -> None:
