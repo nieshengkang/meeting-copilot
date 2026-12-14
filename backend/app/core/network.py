@@ -280,14 +280,28 @@ class NetworkPolicy:
         # before it reaches the API response. Injected by the provider registry; never persisted.
         self._secret_values_provider = secret_values_provider
 
-    def _runtime_secrets(self) -> list[str]:
+    def _runtime_secrets(self) -> list[str] | None:
+        """Runtime secret values for redaction, or `None` when clean redaction is impossible.
+
+        Upstream error text is only passed through when every runtime secret can be scrubbed:
+        a missing provider, a raising provider, or a secret shorter than the 4 characters
+        `redact_text` requires all fail closed (no upstream detail at all).
+        """
         provider = self._secret_values_provider
         if provider is None:
-            return []
+            return None
         try:
-            return [value for value in provider() if isinstance(value, str) and value]
+            values = list(provider())
         except Exception:
-            return []
+            return None
+        secrets: list[str] = []
+        for value in values:
+            if not isinstance(value, str) or not value:
+                continue
+            if len(value) < 4:
+                return None
+            secrets.append(value)
+        return secrets
 
     @classmethod
     def from_settings(
@@ -583,25 +597,33 @@ class NetworkPolicy:
         attempt: NetworkAttempt,
         response_text: str | None = None,
     ) -> AppError:
-        upstream_code, upstream_message = _extract_upstream_error(
-            response_text,
-            secrets=self._runtime_secrets(),
-        )
-        upstream_detail = _format_upstream_detail(upstream_code, upstream_message)
+        # Fail closed: without a usable runtime-secret provider nothing from the provider body is
+        # passed through, so a non-`sk-` key or the proxy password can never reach the response.
+        secrets = self._runtime_secrets()
+        upstream_code: str | None = None
+        upstream_message: str | None = None
+        if secrets is not None:
+            upstream_code, upstream_message = _extract_upstream_error(
+                response_text,
+                secrets=secrets,
+            )
         if status_code in (401, 403):
             code = ErrorCode.PROVIDER_AUTH_FAILED
-            base_message = f"{target_label} 服务商拒绝凭据（HTTP {status_code}）"
+            message = f"{target_label} 服务商拒绝凭据（HTTP {status_code}）"
             mapped_status = 502
         elif status_code == 407:
             code = ErrorCode.NETWORK_PROXY_FAILED
-            base_message = f"{target_label} 代理要求认证或凭据无效（HTTP 407）"
+            message = f"{target_label} 代理要求认证或凭据无效（HTTP 407）"
             mapped_status = 502
         else:
             code = ErrorCode.PROVIDER_UNREACHABLE
-            base_message = f"{target_label} 服务商返回异常状态 HTTP {status_code}"
+            message = f"{target_label} 服务商返回异常状态 HTTP {status_code}"
             mapped_status = 502
 
-        message = f"{base_message}：{upstream_detail}" if upstream_detail else base_message
+        # The upstream detail stays in `details.network` only. `message` is rendered by the UI and
+        # is also what downstream `logger.warning("... %s", exc)` writes, and providers may echo
+        # the offending request text (content inspection), which must never reach the UI, the
+        # persisted `error_message`, or the diagnostics bundle (SSOT §4.5).
         advice = _resolve_http_status_advice(
             status_code=status_code,
             code=code,
@@ -782,8 +804,8 @@ def _extract_upstream_error(
 
     Only whitelisted structured fields are read: `error.code` / `error.type` / `code` /
     `error_code` for the code and `error.message` / `message` / `error_message` / `detail`
-    for the message. Non-JSON, HTML, or non-object bodies yield no upstream detail at all, so
-    arbitrary provider text never reaches the API response, the UI, or the logs.
+    for the message. A string `error`, non-JSON, HTML, or non-object bodies yield no upstream
+    detail at all, so arbitrary provider text never reaches the API response or the logs.
     """
     if not response_text or not response_text.strip():
         return None, None
@@ -795,14 +817,14 @@ def _extract_upstream_error(
         return None, None
 
     err_obj = parsed.get("error")
+    code_raw: Any = None
+    msg_raw: Any = None
     if isinstance(err_obj, dict):
-        code_raw = err_obj.get("code") or err_obj.get("type") or parsed.get("code")
-        msg_raw = err_obj.get("message") or parsed.get("message") or parsed.get("detail")
-    elif isinstance(err_obj, str):
-        code_raw = parsed.get("code")
-        msg_raw = err_obj
-    else:
+        code_raw = err_obj.get("code") or err_obj.get("type")
+        msg_raw = err_obj.get("message")
+    if not code_raw:
         code_raw = parsed.get("code") or parsed.get("error_code")
+    if not msg_raw:
         msg_raw = parsed.get("message") or parsed.get("error_message") or parsed.get("detail")
 
     code = _clean_upstream_snippet(
@@ -816,17 +838,6 @@ def _extract_upstream_error(
         secrets=secrets,
     )
     return code, message
-
-
-def _format_upstream_detail(
-    upstream_code: str | None,
-    upstream_message: str | None,
-) -> str:
-    if upstream_code and upstream_message:
-        if upstream_code.lower() in upstream_message.lower():
-            return upstream_message
-        return f"{upstream_code}: {upstream_message}"
-    return upstream_message or upstream_code or ""
 
 
 def _resolve_http_status_advice(

@@ -42,11 +42,13 @@ async def _read_error_body(
     streaming: bool = False,
     max_bytes: int = MAX_UPSTREAM_ERROR_BODY_BYTES,
 ) -> str | None:
-    """Return at most `max_bytes` of an error body.
+    """Return at most `max_bytes` bytes of an error body for parsing.
 
-    Never raises and never buffers a whole error page: a streaming error response is read
-    chunk by chunk and abandoned once the cap is reached, so an oversized HTML/text page from
-    a gateway cannot blow up memory or the parser.
+    Never raises. The streaming path also stops reading at the cap, so an oversized error page
+    from a gateway is abandoned early; for buffered responses httpx has already read the body,
+    so the cap bounds what is parsed and copied, not transport memory. Decoding uses
+    `errors="ignore"` so a byte cap that splits a multi-byte character can never inflate the
+    decoded text beyond the cap.
     """
     try:
         if streaming:
@@ -57,9 +59,9 @@ async def _read_error_body(
                     break
             if not buffer:
                 return None
-            return bytes(buffer[:max_bytes]).decode("utf-8", errors="replace")
-        text = response.text
-        return text[:max_bytes] if text else None
+            return bytes(buffer[:max_bytes]).decode("utf-8", errors="ignore")
+        raw = response.content[:max_bytes]
+        return raw.decode("utf-8", errors="ignore") or None
     except Exception:
         return None
 
