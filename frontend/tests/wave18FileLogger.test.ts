@@ -11,6 +11,7 @@ import {
   buildElectronLogFileName,
   ElectronFileLogger,
   formatLocalDate,
+  isFileLoggingEnabled,
   resolveLogsDir,
   sanitizeLogSnippet,
   type SpawnLike,
@@ -60,6 +61,16 @@ describe('Wave 18 main-process daily file log (M18-FE-001)', () => {
     const date = new Date(2026, 11, 14, 9, 55, 26);
     expect(formatLocalDate(date)).toBe('2026-12-14');
     expect(buildElectronLogFileName(date)).toBe('electron-2026-12-14.log');
+  });
+
+  it('parses MC_LOG_FILE_ENABLED exactly like the backend (0 / false / no / off)', () => {
+    expect(isFileLoggingEnabled(undefined)).toBe(true);
+    expect(isFileLoggingEnabled('')).toBe(true);
+    expect(isFileLoggingEnabled('true')).toBe(true);
+    expect(isFileLoggingEnabled('1')).toBe(true);
+    for (const raw of ['false', 'False', 'FALSE', ' false ', '0', 'no', 'NO', 'off', 'Off']) {
+      expect(isFileLoggingEnabled(raw)).toBe(false);
+    }
   });
 
   it('writes sanitized lines to the daily file and never persists tokens or keys', () => {

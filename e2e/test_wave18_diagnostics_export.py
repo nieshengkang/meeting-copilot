@@ -5,7 +5,8 @@ Anti-Fake scope note:
 - Real HTTP auth (401), real daily file logging + redaction, real WebSocket JSON replay
   (transcript.final), real knowledge-base upload, real SQLite rows, and a real zip download.
 - ASR / LLM / Embedding stay in Mock mode (development profile, `is_mock=true`); no real cloud
-  key, no real audio device, and no Electron main-process log is involved.
+  key and no real audio device. An Electron main-process log file is pre-created on disk to
+  verify it is exported (redacted) while unknown-prefix files are not.
 """
 
 from __future__ import annotations
@@ -284,6 +285,7 @@ def test_wave18_diagnostics_export_end_to_end(w18_backend: _BackendSubprocess) -
     expired = today - timedelta(days=8)
     today_log = f"backend-{today.isoformat()}.log"
     yesterday_log = f"backend-{yesterday.isoformat()}.log"
+    electron_log = f"electron-{today.isoformat()}.log"
 
     # trust_env=False: local 127.0.0.1 backend must never go through HTTP_PROXY / NO_PROXY
     with httpx.Client(base_url=w18_backend.base_url, timeout=30.0, trust_env=False) as client:
@@ -369,11 +371,19 @@ def test_wave18_diagnostics_export_end_to_end(w18_backend: _BackendSubprocess) -
         audio_dir.mkdir(parents=True, exist_ok=True)
         (audio_dir / "loopback.wav").write_bytes(AUDIO_MARKER + bytes(1024))
 
-        # 6. Log files: default-on daily file logging, a pre-sync raw leak, and an expired file
+        # 6. Log files: default-on daily file logging, a pre-sync raw leak, an Electron
+        #    main-process log, an unknown-prefix file, and an expired file
         assert w18_backend.logs_dir.is_dir(), "File logging must be enabled by default"
         (w18_backend.logs_dir / yesterday_log).write_text(
             f"old raw leak {FAKE_PROXY_PASSWORD} {FAKE_LLM_KEY} {w18_backend.token}\n",
             encoding="utf-8",
+        )
+        (w18_backend.logs_dir / electron_log).write_text(
+            f"main-process line MC_AUTH_TOKEN={w18_backend.token} {FAKE_LLM_KEY}\n",
+            encoding="utf-8",
+        )
+        (w18_backend.logs_dir / f"other-{today.isoformat()}.log").write_text(
+            "unknown writer must never be exported\n", encoding="utf-8"
         )
         (w18_backend.logs_dir / f"backend-{expired.isoformat()}.log").write_text(
             f"expired {KB_MARKER}\n", encoding="utf-8"
@@ -398,8 +408,15 @@ def test_wave18_diagnostics_export_end_to_end(w18_backend: _BackendSubprocess) -
 
         members = _zip_members(resp.content)
         assert sorted(members) == sorted(
-            ["diagnostics.json", "settings.json", f"logs/{today_log}", f"logs/{yesterday_log}"]
+            [
+                "diagnostics.json",
+                "settings.json",
+                f"logs/{today_log}",
+                f"logs/{yesterday_log}",
+                f"logs/{electron_log}",
+            ]
         )
+        assert not any(name.startswith("logs/other-") for name in members)
 
         # 8. No secret, transcript text, knowledge-base text, voiceprint, or audio anywhere
         forbidden = [
@@ -447,7 +464,13 @@ def test_wave18_diagnostics_export_end_to_end(w18_backend: _BackendSubprocess) -
         assert diagnostics["ws_events"]["total"] == sum(counts.values())
         assert isinstance(diagnostics["recent_errors"], list)
         assert diagnostics["logs"]["included"] is True
-        assert diagnostics["logs"]["count"] == 2
+        assert diagnostics["logs"]["count"] == 3
+        sources = {item["name"]: item["source"] for item in diagnostics["logs"]["files"]}
+        assert sources == {
+            today_log: "backend",
+            yesterday_log: "backend",
+            electron_log: "electron",
+        }
 
         # 10. settings.json content (redacted snapshot, no credentials)
         snapshot = json.loads(members["settings.json"])

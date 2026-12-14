@@ -689,16 +689,18 @@ def test_collect_log_files_and_zip_whitelist(tmp_path: Path) -> None:
         (tmp_path / f"backend-{(today - timedelta(days=offset)).isoformat()}.log").write_bytes(b"x")
     (tmp_path / "main-2026-12-14.log").write_bytes(b"x")
     (tmp_path / "backend-2026-12-14.log.bak").write_bytes(b"x")
+    (tmp_path / f"electron-{today.isoformat()}.log").write_bytes(b"x")
 
     files = collect_log_files(tmp_path)
-    assert len(files) == 7
-    assert all(path.name.startswith("backend-") for path in files)
+    assert len(files) == 8
+    assert {path.name.split("-")[0] for path in files} == {"backend", "electron"}
 
     content = build_diagnostics_zip(
         diagnostics={"app": {"version": "1.0.0"}},
         settings_snapshot={"asr": {"provider": "mock"}},
         log_files=[
             ("backend-2026-12-14.log", b"ok"),
+            ("electron-2026-12-14.log", b"ok"),
             ("../../evil.txt", b"evil"),
             ("audio.wav", b"evil"),
             ("main-2026-12-14.log", b"evil"),
@@ -708,9 +710,11 @@ def test_collect_log_files_and_zip_whitelist(tmp_path: Path) -> None:
         assert sorted(archive.namelist()) == [
             "diagnostics.json",
             "logs/backend-2026-12-14.log",
+            "logs/electron-2026-12-14.log",
             "settings.json",
         ]
         assert archive.read("logs/backend-2026-12-14.log") == b"ok"
+        assert archive.read("logs/electron-2026-12-14.log") == b"ok"
         assert json.loads(archive.read("diagnostics.json")) == {"app": {"version": "1.0.0"}}
 
     without_logs = build_diagnostics_zip(

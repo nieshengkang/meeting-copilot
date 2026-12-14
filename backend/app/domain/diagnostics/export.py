@@ -25,10 +25,11 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 from app.core.logging import (
-    LOG_FILE_PREFIX,
+    ELECTRON_LOG_FILE_PREFIX,
+    LOG_FILE_PREFIXES,
     LOG_MAX_TOTAL_BYTES,
     LOG_RETENTION_DAYS,
-    is_daily_log_file_name,
+    is_known_daily_log_file_name,
     iter_dated_log_files,
     redact_text,
 )
@@ -244,7 +245,11 @@ def build_diagnostics_payload(
     include_logs = bool(log_file_enabled) if logs_included is None else bool(logs_included)
     files = (
         [
-            {"name": str(item.get("name", "")), "bytes": int(item.get("bytes", 0))}
+            {
+                "name": str(item.get("name", "")),
+                "source": log_file_source(str(item.get("name", ""))),
+                "bytes": int(item.get("bytes", 0)),
+            }
             for item in log_files
         ]
         if include_logs
@@ -292,21 +297,32 @@ def build_diagnostics_payload(
     }
 
 
+def log_file_source(name: str) -> str:
+    """Classify a daily log file name as the backend or the Electron main process."""
+    return "electron" if name.startswith(f"{ELECTRON_LOG_FILE_PREFIX}-") else "backend"
+
+
 def collect_log_files(
     log_dir: str | Path,
     *,
-    prefix: str = LOG_FILE_PREFIX,
+    prefixes: Sequence[str] = LOG_FILE_PREFIXES,
     retention_days: int = LOG_RETENTION_DAYS,
     today: date | None = None,
 ) -> list[Path]:
-    """Return `<prefix>-YYYY-MM-DD.log` files dated within the retention window, oldest first."""
+    """Return `<prefix>-YYYY-MM-DD.log` files dated within the retention window, oldest first.
+
+    `prefixes` defaults to every known log writer (backend and Electron main process).
+    """
     current_day = today or datetime.now().date()
     keep_from = current_day - timedelta(days=max(1, retention_days) - 1)
-    return [
-        path
-        for day, path in iter_dated_log_files(log_dir, prefix=prefix)
-        if keep_from <= day <= current_day
-    ]
+    found: list[Path] = []
+    for prefix in prefixes:
+        found.extend(
+            path
+            for day, path in iter_dated_log_files(log_dir, prefix=prefix)
+            if keep_from <= day <= current_day
+        )
+    return sorted(found, key=lambda path: path.name)
 
 
 def load_log_file(
@@ -356,9 +372,10 @@ def build_diagnostics_zip(
 ) -> bytes:
     """Assemble the diagnostics zip: `diagnostics.json`, `settings.json`, `logs/*`.
 
-    Only log file names matching `<prefix>-YYYY-MM-DD.log` are accepted; anything else is
-    dropped so a caller cannot smuggle non-whitelisted files into the bundle. With
-    `include_logs=False` (file logging switched off) no `logs/` entry is written at all.
+    Only log file names matching a known `<prefix>-YYYY-MM-DD.log` (backend / electron) are
+    accepted; anything else is dropped so a caller cannot smuggle non-whitelisted files into
+    the bundle. With `include_logs=False` (file logging switched off) no `logs/` entry is
+    written at all.
     """
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, mode="w", compression=zipfile.ZIP_DEFLATED) as archive:
@@ -366,7 +383,7 @@ def build_diagnostics_zip(
         _write_entry(archive, SETTINGS_ENTRY, _json_bytes(settings_snapshot))
         if include_logs:
             for name, data in log_files:
-                if not is_daily_log_file_name(name):
+                if not is_known_daily_log_file_name(name):
                     continue
                 _write_entry(archive, f"{LOGS_DIR_ENTRY}/{name}", data)
     return buffer.getvalue()

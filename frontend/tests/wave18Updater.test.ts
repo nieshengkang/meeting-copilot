@@ -137,6 +137,8 @@ describe('update feed URL resolution (M18-FE-003)', () => {
     );
     expect(normalizeUpdateFeedUrl('http://updates.example.com/win')).toBeNull();
     expect(normalizeUpdateFeedUrl('ftp://updates.example.com')).toBeNull();
+    expect(normalizeUpdateFeedUrl('https://user:secret@updates.example.com/win')).toBeNull();
+    expect(normalizeUpdateFeedUrl('https://user@updates.example.com/win')).toBeNull();
     expect(normalizeUpdateFeedUrl('not a url')).toBeNull();
     expect(normalizeUpdateFeedUrl('')).toBeNull();
     expect(normalizeUpdateFeedUrl(undefined)).toBeNull();

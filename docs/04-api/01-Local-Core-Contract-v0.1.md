@@ -294,7 +294,7 @@ Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确�
 |---|---|
 | `diagnostics.json` | 应用版本 / Schema 版本、OS、Python 版本、运行时 profile、feature flags、ASR / LLM / Embedding 的 provider 与模型名（**无 Key**）、`ws_events`（按事件名计数，仅计数）、`recent_errors`（最近错误摘要，已脱敏）、`runtime.log_file_enabled` / `runtime.logs_included`、日志文件清单 |
 | `settings.json` | 设置快照（白名单字段 + 既有脱敏；无密钥 / 代理密码；URL 内嵌凭据剥离） |
-| `logs/backend-YYYY-MM-DD.log` | 后端最近 7 天日志（开关开启且尚无日志时可为空） |
+| `logs/backend-YYYY-MM-DD.log`、`logs/electron-YYYY-MM-DD.log` | 后端与 Electron 主进程最近 7 天日志（主进程写入前已脱敏；导出时两者都再做一次运行期密钥脱敏；开关开启且尚无日志时可为空）。其它前缀的日志文件一律不进包 |
 
 - **不得包含**（SSOT §4.5）：音频、转写正文、知识库正文、任何密钥、声纹向量。
 - **fail-closed**：`MC_LOG_FILE_ENABLED=false` 时诊断包**不含 `logs/` 目录**（磁盘上残留的历史日志也不导出），`diagnostics.json` 记录 `runtime.log_file_enabled=false`、`runtime.logs_included=false`、`logs.included=false`；开关开启时行为不变（`logs_included=true`）。

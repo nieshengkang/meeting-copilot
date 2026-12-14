@@ -16,6 +16,9 @@ REDACTED = "***"
 
 # Daily file logging (CCR-014): `<MC_DATA_DIR>/logs/backend-YYYY-MM-DD.log`
 LOG_FILE_PREFIX = "backend"
+# Electron main-process logs live in the same directory with their own prefix (CCR-014).
+ELECTRON_LOG_FILE_PREFIX = "electron"
+LOG_FILE_PREFIXES: tuple[str, ...] = (LOG_FILE_PREFIX, ELECTRON_LOG_FILE_PREFIX)
 LOG_RETENTION_DAYS = 7
 LOG_MAX_TOTAL_BYTES = 50 * 1024 * 1024
 # Re-run size pruning after this many bytes were written to the active file.
@@ -154,6 +157,11 @@ def is_daily_log_file_name(name: str, *, prefix: str = LOG_FILE_PREFIX) -> bool:
     except ValueError:
         return False
     return True
+
+
+def is_known_daily_log_file_name(name: str) -> bool:
+    """Return True for daily logs written by the backend or the Electron main process."""
+    return any(is_daily_log_file_name(name, prefix=prefix) for prefix in LOG_FILE_PREFIXES)
 
 
 def iter_dated_log_files(

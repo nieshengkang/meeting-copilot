@@ -17,7 +17,7 @@ import {
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { BackendManager, ElectronFileLogger, resolveLogsDir } from './backendManager';
+import { BackendManager, ElectronFileLogger, isFileLoggingEnabled, resolveLogsDir } from './backendManager';
 import { createElectronCryptoProvider, SecretStore, type SecretBundle } from './secretStore';
 import { mergeImportedSettingsPreservingMachineConfig } from './settingsImportMerge';
 import { resolveSystemProxy } from './systemProxy';
@@ -1845,7 +1845,7 @@ async function bootstrap(): Promise<void> {
   // `MC_LOG_FILE_ENABLED=false` 时与后端一致地关闭落盘（仅保留内存环形日志）。
   mainFileLogger = new ElectronFileLogger({
     logsDir: resolveLogsDir(dataDir),
-    enabled: process.env.MC_LOG_FILE_ENABLED !== 'false',
+    enabled: isFileLoggingEnabled(process.env.MC_LOG_FILE_ENABLED),
   });
   logMain(
     'info',

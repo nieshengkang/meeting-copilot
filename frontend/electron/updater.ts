@@ -100,7 +100,7 @@ export const DISABLED_MESSAGE = '未配置更新源，自动更新已关闭';
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
 
-/** 只接受 https；明文 http 仅允许本机回环（便于本地联调），避免更新源被中间人替换。 */
+/** 只接受 https；明文 http 仅允许本机回环（便于本地联调），且拒绝内嵌凭据的 URL。 */
 export function normalizeUpdateFeedUrl(raw: string | null | undefined): string | null {
   const trimmed = (raw ?? '').trim();
   if (!trimmed) {
@@ -115,6 +115,10 @@ export function normalizeUpdateFeedUrl(raw: string | null | undefined): string |
   const isHttps = parsed.protocol === 'https:';
   const isLoopbackHttp = parsed.protocol === 'http:' && LOOPBACK_HOSTS.has(parsed.hostname);
   if (!isHttps && !isLoopbackHttp) {
+    return null;
+  }
+  // Credentials in the feed URL would leak into logs / config files (Runbook §8).
+  if (parsed.username || parsed.password) {
     return null;
   }
   return trimmed.replace(/\/+$/, '');
