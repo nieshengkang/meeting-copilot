@@ -27,6 +27,7 @@ import {
   Sparkles,
   ThumbsDown,
   ThumbsUp,
+  TriangleAlert,
   WifiOff,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -438,6 +439,173 @@ export function ExplainCardStream({
               !exp?.sections.questions &&
               citations.length === 0;
 
+            const isFailed = segment.status === 'failed' && !isStreaming;
+            // A failed regenerate keeps the previous explanation and reports the failure through
+            // `error_message`; a first-explain failure has no sections left to show (M17-FE-001).
+            const regenerateNotice =
+              !isStreaming && segment.status !== 'failed' ? exp?.error_message ?? null : null;
+
+            const regenerateNoticeBlock = regenerateNotice ? (
+              <div
+                role="alert"
+                data-testid={`regenerate-failed-${segment.segment_id}`}
+                className="flex items-start gap-[8px] rounded-[8px] border border-status-danger/25 bg-status-danger/10 px-3 py-2 text-[12px] leading-[1.5] text-rose-700 dark:text-rose-300"
+              >
+                <TriangleAlert
+                  className="mt-[1px] h-[13px] w-[13px] shrink-0"
+                  aria-hidden="true"
+                />
+                <span className="min-w-0 flex-1 break-words">
+                  重新生成失败，已保留上一版解释：{regenerateNotice}
+                </span>
+                <button
+                  type="button"
+                  data-testid={`regenerate-retry-${segment.segment_id}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onRegenerate(segment.segment_id);
+                  }}
+                  className="shrink-0 font-medium underline underline-offset-2 hover:opacity-80"
+                >
+                  重试
+                </button>
+              </div>
+            ) : null;
+
+            const rawTranscriptBlock = isExpanded ? (
+              <div
+                data-testid={`segment-raw-transcript-${segment.segment_id}`}
+                className="rounded-[8px] border border-hairline bg-canvas px-3 py-2 text-xs text-ink-secondary"
+              >
+                <div className="mb-1 font-semibold text-ink-muted">关联原始转写句：</div>
+                {matchedUtterances.length > 0 ? (
+                  <ul className="space-y-1">
+                    {matchedUtterances.map((u) => (
+                      <li key={u.utterance_id} className="leading-relaxed">
+                        <span className="tabular-nums-strict font-mono text-[11px] text-ink-muted">
+                          [{formatDurationMs(u.start_ms)}]
+                        </span>{' '}
+                        <span className="font-semibold text-ink-primary">{u.speaker_name}：</span>
+                        <span>
+                          <HighlightedTermText text={u.text} activeTerms={activeTerms} />
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="whitespace-pre-wrap leading-relaxed">
+                    <HighlightedTermText text={segment.raw_text} activeTerms={activeTerms} />
+                  </p>
+                )}
+              </div>
+            ) : null;
+
+            if (isFailed) {
+              return (
+                <article
+                  key={segment.segment_id}
+                  ref={(el) => {
+                    cardRefs.current[segment.segment_id] = el;
+                  }}
+                  data-testid={`segment-card-${segment.segment_id}`}
+                  data-follow-target="false"
+                  data-failed="true"
+                  className="group/card mc-card-enter flex flex-col gap-[9px] rounded-[12px] border border-status-danger/25 bg-surface px-[16px] pb-[11px] pt-[14px] shadow-card dark:border-hairline"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-[8px]">
+                      <span className="text-[14.5px] font-bold leading-[20px] text-[#2563EB] dark:text-brand-bright">
+                        #{segment.seq_num} {speakerTagLabel || `第 ${segment.seq_num} 段`}
+                      </span>
+                      <span className="tabular-nums-strict text-[11.5px] font-medium text-[#94A3B8]">
+                        {timeRangeLabel}
+                      </span>
+                      <Badge
+                        variant="danger"
+                        size="sm"
+                        shape="pill"
+                        data-testid={`failed-badge-${segment.segment_id}`}
+                      >
+                        <TriangleAlert className="h-3 w-3" aria-hidden="true" />
+                        <span>生成失败</span>
+                      </Badge>
+                      {segment.is_merged ? (
+                        <Badge
+                          variant="brand"
+                          size="sm"
+                          shape="pill"
+                          data-testid={`merged-badge-${segment.segment_id}`}
+                          title="待解释队列积压超3段，已自动合并解释"
+                        >
+                          <GitMerge className="h-3 w-3" aria-hidden="true" />
+                          <span>合并解释</span>
+                        </Badge>
+                      ) : null}
+                      {exp?.is_mock ? (
+                        <MockModeBadge compact label="模拟解释（非真实云端）" />
+                      ) : null}
+                    </div>
+                  </div>
+
+                  <div
+                    role="alert"
+                    data-testid={`segment-failed-${segment.segment_id}`}
+                    className="flex items-start gap-[8px] rounded-[8px] border border-status-danger/25 bg-status-danger/10 px-3 py-2 text-[12.5px] leading-[1.55] text-rose-700 dark:text-rose-300"
+                  >
+                    <TriangleAlert
+                      className="mt-[2px] h-[14px] w-[14px] shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span className="min-w-0 flex-1 break-words">
+                      {exp?.error_message || '解释生成失败，可重新生成。'}
+                    </span>
+                  </div>
+
+                  {rawTranscriptBlock}
+
+                  <div className="flex flex-nowrap items-center justify-between gap-[4px] whitespace-nowrap border-t border-[#EEF2F7] pt-[9px] text-[11px] text-[#64748B] dark:border-hairline dark:text-ink-muted">
+                    <div className="flex shrink-0 flex-nowrap items-center gap-[6px]">
+                      <Button
+                        variant="danger-soft"
+                        size="xs"
+                        data-testid={`failed-regenerate-${segment.segment_id}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onRegenerate(segment.segment_id);
+                        }}
+                      >
+                        <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                        <span>重新生成</span>
+                      </Button>
+                    </div>
+                    <div className="flex shrink-0 flex-nowrap items-center gap-[2px]">
+                      <button
+                        type="button"
+                        data-testid={`toggle-raw-transcript-${segment.segment_id}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleExpandRaw(segment.segment_id);
+                        }}
+                        className="inline-flex shrink-0 items-center gap-[2px] rounded-[6px] px-[4px] py-[2px] font-medium transition-colors hover:bg-subtle hover:text-ink-primary"
+                      >
+                        {isExpanded ? (
+                          <>
+                            <ChevronUp className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            <span>收起原句</span>
+                          </>
+                        ) : (
+                          <>
+                            <ChevronDown className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            <span>原句</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              );
+            }
+
             if (isPeekCard) {
               return (
                 <article
@@ -457,6 +625,7 @@ export function ExplainCardStream({
                       第 {segment.seq_num} 段 · {timeRangeLabel}
                     </span>
                   </div>
+                  {regenerateNoticeBlock}
                   <div className="text-[12px] font-normal leading-[1.45] text-[#64748B] dark:text-ink-secondary">
                     <MarkdownChunkRenderer
                       content={exp?.sections.talk ?? ''}
@@ -549,6 +718,8 @@ export function ExplainCardStream({
                     ) : null}
                   </div>
                 </div>
+
+                {regenerateNoticeBlock}
 
                 {/* Block 1: 通俗讲了啥 */}
                 <div
@@ -793,43 +964,7 @@ export function ExplainCardStream({
                 </div>
 
                 {/* Collapsible Raw Transcript Section */}
-                {isExpanded ? (
-                  <div
-                    data-testid={`segment-raw-transcript-${segment.segment_id}`}
-                    className="rounded-[8px] border border-hairline bg-canvas px-3 py-2 text-xs text-ink-secondary"
-                  >
-                    <div className="mb-1 font-semibold text-ink-muted">
-                      关联原始转写句：
-                    </div>
-                    {matchedUtterances.length > 0 ? (
-                      <ul className="space-y-1">
-                        {matchedUtterances.map((u) => (
-                          <li key={u.utterance_id} className="leading-relaxed">
-                            <span className="tabular-nums-strict font-mono text-[11px] text-ink-muted">
-                              [{formatDurationMs(u.start_ms)}]
-                            </span>{' '}
-                            <span className="font-semibold text-ink-primary">
-                              {u.speaker_name}：
-                            </span>
-                            <span>
-                              <HighlightedTermText
-                                text={u.text}
-                                activeTerms={activeTerms}
-                              />
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p className="whitespace-pre-wrap leading-relaxed">
-                        <HighlightedTermText
-                          text={segment.raw_text}
-                          activeTerms={activeTerms}
-                        />
-                      </p>
-                    )}
-                  </div>
-                ) : null}
+                {rawTranscriptBlock}
 
                 {/* Clean Visible Feedback & Action Bar (Xiaoqi Screen 01: Zero-Clip Single Row) */}
                 <div className="flex flex-nowrap items-center justify-between gap-[4px] whitespace-nowrap border-t border-[#EEF2F7] pt-[9px] text-[11px] text-[#64748B] dark:border-hairline dark:text-ink-muted">

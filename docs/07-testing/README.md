@@ -77,9 +77,9 @@ CI 触发：PR 与 push 到 `develop` / `main`；PR 按改动路径分类（宁�
 | LLM 解释 / 追问 / 纪要 | **Mock LLM** | REAL（需 Key） | `e2e/test_m4_*`、`test_m5_*` |
 | 本地声纹分离 | 模型缺失时 `unavailable` | REAL（`sherpa-onnx` + Pyannote + CAM++） | `scripts/verify_diarization_real_models.py` |
 | Electron DPAPI / 悬浮窗 / 托盘 / 全局快捷键 | **NOT_EXECUTED** | REAL（人工验收 + Playwright 视觉校验） | `planning/progress/**/ACCEPTANCE_REPORT.md` |
-| 冻结后端与安装包 | **NOT_EXECUTED** | REAL（PyInstaller 冻结冒烟 11 项 + NSIS 打包 + SHA256） | `scripts/smoke_frozen_backend.py`、`scripts/build-win-installer.ps1` |
+| 冻结后端与安装包 | **NOT_EXECUTED** | REAL（PyInstaller 冻结冒烟 12 项 + NSIS 打包 + SHA256） | `scripts/smoke_frozen_backend.py`、`scripts/build-win-installer.ps1` |
 
-`scripts/smoke_frozen_backend.py` 的 11 项冻结真冒烟：`server.ready` 握手 · `GET /api/v1/health` · `GET /api/v1/audio/devices` · `GET /api/v1/speakers` · WS `status.diarization_backend=sherpa_onnx` · `.docx` 上传 · 混合检索 Top-1 · `.pdf` 上传与检索 · `.xlsx` 上传与多块表格检索 · `PUT /api/v1/settings`（火山 Seed-ASR / 百炼 Qwen3-Realtime） · `GET /api/v1/usage/by-provider` 与 `/usage/daily`。
+`scripts/smoke_frozen_backend.py` 的 12 项冻结真冒烟：`server.ready` 握手 · `GET /api/v1/health` · `GET /api/v1/audio/devices` · `GET /api/v1/speakers` · WS `status.diarization_backend=sherpa_onnx` · `.docx` 上传 · 混合检索 Top-1 · `.pdf` 上传与检索 · `.xlsx` 上传与多块表格检索 · 转写导出 `srt/vtt/txt/md` 与纪要导出 `md/docx/html` 及无 Token `401`（`M17-QA-001`） · `PUT /api/v1/settings`（火山 Seed-ASR / 百炼 Qwen3-Realtime） · `GET /api/v1/usage/by-provider` 与 `/usage/daily`。
 
 ## 6. 本机实测基线（2026-12-11，Windows 10/11 x64，Python 3.13.14，Node 22）
 
@@ -91,6 +91,7 @@ CI 触发：PR 与 push 到 `develop` / `main`；PR 按改动路径分类（宁�
 | 前端 | `npm --prefix frontend test` | 44 files / 203 passed，0 skipped（清理遗留组件后） |
 | 契约冒烟 | `pytest e2e -q` | 27 passed（本机代理环境变量保持不变） |
 | Wave 16 收口（2026-12-12，worktree `wt-wave-16`） | 架构 + tools + BE + E2E + FE 全量 | 架构 5/5、tools 38、后端 293 passed、e2e 30 passed（0 skip）、前端 typecheck + 48 files / 219 passed + build；证据见 [Wave 16 验收报告](../planning/progress/2026-12-12/wave-16-acceptance/ACCEPTANCE_REPORT.md) |
+| Wave 17 收口（2026-12-12，worktree `wt-wave-17`） | 架构 + tools + BE + E2E + FE 全量 + 冻结冒烟 | 架构 5/5、tools 47、后端 321 passed、e2e 31 passed（0 skip）、前端 typecheck + 51 files / 245 passed + build、冻结冒烟 12/12；证据见 [Wave 17 验收报告](../planning/progress/2026-12-12/wave-17-acceptance/ACCEPTANCE_REPORT.md) |
 
 > 以上为 2026-12-11 文档对齐（CCR-007）与 A1 / A2 / A5 维护后的实测快照；发布级门禁基线以 `planning/progress/**/RELEASE_NOTES_*.md` 为准。
 

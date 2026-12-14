@@ -35,6 +35,7 @@
   - `concise`（简洁档位）仅输出 `talk` 与 `questions` 两块（`logic` 与 `relation` 置空字符串 `""`）。
 - **反幻觉与出处铁律（SSOT §4.3）**：
   - 当关联知识库无任何已启用文档，或混合检索命中 `0` 条有效片段时，`relation` 区块**必须**输出包含 `知识库中未找到相关内容` 的明确说明（知识库为空时附引导 `知识库中未找到相关内容（导入 PRD 可获得历史对比）`），且 `citations` 数组必须为空 `[]`，**严禁编造历史 PRD 章节**；
+  - **有效命中定义（2026-12-12，[CCR-016](../../planning/ccr/CCR-016-effective-hit-definition.md)）**：解释 / 追问链路的检索结果需至少满足其一才算「有效命中」——① 向量得分 `vector_score ≥ 0.28`；② 词法命中：查询实词（去停用词后长度 ≥ 2 的中文词或字母数字串）在片段中命中数 `≥ max(2, ceil(0.25 × 查询实词数))`（[CCR-017](../../planning/ccr/CCR-017-lexical-hit-ratio.md)，2026-12-13 批准）且 `bm25_score ≥ 0.35 × 候选最高 bm25 得分`。无有效命中即按「命中 0 条」处理。阈值以代码常量集中管理（`backend/app/domain/kb/relevance.py`），不开放设置项；知识库检索测试页不受此过滤影响；
   - 当检索命中片段时，返回结构化 `citations: CitationItem[]`（含 `citation_index, chunk_id, doc_id, kb_id, doc_name, version, heading_path, snippet, score`），前端展示为可点击的 `📎 {doc_name} › {heading_path}`，点击后直接打开右侧 `DocumentPreviewDrawer` 并高亮 `chunk_id`。
 - **并发限制、背压合并与超时降级（SSOT §4.4 & PRD §5.5）**：
   - 同一会议最多同时进行 **`2` 路**流式解释；
@@ -216,13 +217,14 @@ Wave 10 起，`utterances.speaker_confidence` 与 `speakers` 声纹字段参与�
     "segment_id": "seg_xxx",
     "meeting_id": "mtg_xxx",
     "section": "talk | logic | relation | questions",
+    "attempt": 1,
     "delta": "积分有效期从每年底统一清零...",
     "is_mock": true
   }
 }
 ```
 
-> **增量语义（2026-12-12，[CCR-009](../../planning/ccr/CCR-009-true-streaming-explain.md)）**：`explain.delta` 为**临时增量（provisional）**——同一区块可有多条增量，前端按区块追加渲染；`explain.done.sections` 为**权威终稿**，前端以 `done` 覆盖。反幻觉后处理（无命中强制文案、缺失 `[#1]` 时补出处）只在 `done` 生效，允许 `delta` 与 `done` 存在尾部差异。**无命中（`citations` 为空）时不推送 `relation` 的模型原文增量**：后端在模型进入 `relation` 区块时直接推送一次权威无命中文案，模型原文不进入增量；终稿 `relation` 亦无条件等于该权威文案，模型在文案后追加的内容一律丢弃（独立 Reviewer 审查 H2 及复审）。
+> **增量语义（2026-12-12，[CCR-009](../../planning/ccr/CCR-009-true-streaming-explain.md)）**：`explain.delta` 为**临时增量（provisional）**——同一区块可有多条增量，前端按区块追加渲染；`explain.done.sections` 为**权威终稿**，前端以 `done` 覆盖。反幻觉后处理（无命中强制文案、缺失 `[#1]` 时补出处）只在 `done` 生效，允许 `delta` 与 `done` 存在尾部差异。**无命中（`citations` 为空）时不推送 `relation` 的模型原文增量**：后端在模型进入 `relation` 区块时直接推送一次权威无命中文案，模型原文不进入增量；终稿 `relation` 亦无条件等于该权威文案，模型在文案后追加的内容一律丢弃（独立 Reviewer 审查 H2 及复审）。**尝试序号 `attempt`（2026-12-12，[CCR-015](../../planning/ccr/CCR-015-explain-attempt-and-reset.md)）**：`explain.delta` / `explain.done` 与带 `segment_id` 的 `error` 事件 payload 含可选整数 `attempt`（主模型 `1`、备用模型重试 `2`、`regenerate` 重新从 `1` 开始，同一段内单调递增）；前端收到 `attempt` 大于已记录值时先清空该段增量再渲染，缺省视为 `1`。
 
 ### 4.3 `explain.done`（BE → FE，单段解释完成并已持久化）
 ```json
@@ -233,6 +235,7 @@ Wave 10 起，`utterances.speaker_confidence` 与 `speakers` 声纹字段参与�
   "payload": {
     "segment_id": "seg_xxx",
     "meeting_id": "mtg_xxx",
+    "attempt": 1,
     "verbosity": "standard",
     "sections": {
       "talk": "...",
@@ -289,3 +292,5 @@ Wave 10 起，`utterances.speaker_confidence` 与 `speakers` 声纹字段参与�
 | 2026-12-11 | 状态 `Draft` → `Approved`；§1.1 说话人切换阈值「可配置」限定为 API 层；§1.2 解释失败事件由 `explain.error` 更正为通用 `error`；§5 悬浮窗契约按 Wave 8 实现更新（`Alt+Shift+M` 默认快捷键、`contentProtection` / `collapsed` / `focusMain`、尺寸与透明度默认值） | [CCR-007](../../planning/ccr/CCR-007-docs-alignment-with-current-implementation.md)（人工 CTO 2026-12-11 批准） |
 | 2026-12-12 | §1.2 超时口径明确为「连续 `15000ms` 无 token」空闲超时 + `60000ms` 总时长兜底；§4.2 明确 `explain.delta` 为临时增量、`explain.done.sections` 为权威终稿 | [CCR-009](../../planning/ccr/CCR-009-true-streaming-explain.md)（2026-12-12 批准） |
 | 2026-12-12 | §1.2 措辞与实现对齐（60 秒总兜底仍会掐断并走备用模型）；§4.2 补充「无命中时不推送 `relation` 模型原文增量，终稿无条件等于权威文案」 | PR #99 独立 Reviewer 审查（High H1 / H2 / Medium 2） |
+| 2026-12-12 | §1.2 新增「有效命中」定义；§4.2 / §4.3 新增可选 `attempt` 字段与复位语义 | [CCR-015](../../planning/ccr/CCR-015-explain-attempt-and-reset.md) / [CCR-016](../../planning/ccr/CCR-016-effective-hit-definition.md)（人工 CTO 2026-12-12 批准） |
+| 2026-12-13 | §1.2 词法命中门槛改为随查询实词数伸缩 max(2, ceil(0.25 × 实词数)) | [CCR-017](../../planning/ccr/CCR-017-lexical-hit-ratio.md)（人工 CTO 2026-12-13 批准） |

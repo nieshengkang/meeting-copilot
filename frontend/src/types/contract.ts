@@ -315,6 +315,8 @@ export interface WsErrorPayload {
   code: string;
   message: string;
   segment_id?: string | null;
+  /** Attempt that failed (Contract 04 §4.2, CCR-015); absent means attempt 1. */
+  attempt?: number;
   ask_id?: string | null;
 }
 
@@ -857,6 +859,8 @@ export interface WsExplainDeltaPayload {
   section: ExplainSectionKey;
   delta: string;
   is_mock?: boolean;
+  /** Attempt this delta belongs to (Contract 04 §4.2, CCR-015); absent means attempt 1. */
+  attempt?: number;
 }
 
 export interface WsExplainDonePayload {
@@ -873,6 +877,8 @@ export interface WsExplainDonePayload {
   latency_ms: number;
   feedback?: ExplanationFeedback;
   error_message?: string | null;
+  /** Attempt that produced the final explanation (Contract 04 §4.2, CCR-015); absent means 1. */
+  attempt?: number;
 }
 
 export interface WsAskDeltaPayload {

@@ -1,0 +1,5465 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-12T12:36:18Z",
+  "ks": [
+    1,
+    3,
+    5
+  ],
+  "top_k": 5,
+  "embedding": {
+    "mode": "mock",
+    "provider": "mock",
+    "model": "mock-embed",
+    "is_mock": true,
+    "base_url_host": null
+  },
+  "corpus": {
+    "fixtures_dir": "F:\\chongwu\\wt-wave-17\\tools\\eval\\fixtures",
+    "document_count": 14,
+    "chunk_count": 100,
+    "documents": [
+      {
+        "filename": "优惠券-PRD-V1.0.md",
+        "version": "V1.0",
+        "chunk_count": 7,
+        "is_mock": true
+      },
+      {
+        "filename": "会员等级-PRD-V1.0.md",
+        "version": "V1.0",
+        "chunk_count": 7,
+        "is_mock": true
+      },
+      {
+        "filename": "会员等级-PRD-V2.0.md",
+        "version": "V2.0",
+        "chunk_count": 7,
+        "is_mock": true
+      },
+      {
+        "filename": "搜索推荐-PRD-V1.0.md",
+        "version": "V1.0",
+        "chunk_count": 7,
+        "is_mock": true
+      },
+      {
+        "filename": "数据埋点-PRD-V1.0.md",
+        "version": "V1.0",
+        "chunk_count": 7,
+        "is_mock": true
+      },
+      {
+        "filename": "消息通知-PRD-V1.0.md",
+        "version": "V1.0",
+        "chunk_count": 7,
+        "is_mock": true
+      },
+      {
+        "filename": "积分体系-PRD-V1.0.md",
+        "version": "V1.0",
+        "chunk_count": 7,
+        "is_mock": true
+      },
+      {
+        "filename": "积分体系-PRD-V2.0.md",
+        "version": "V2.0",
+        "chunk_count": 8,
+        "is_mock": true
+      },
+      {
+        "filename": "积分体系-PRD-V3.0.md",
+        "version": "V3.0",
+        "chunk_count": 8,
+        "is_mock": true
+      },
+      {
+        "filename": "结算对账-PRD-V1.0.md",
+        "version": "V1.0",
+        "chunk_count": 7,
+        "is_mock": true
+      },
+      {
+        "filename": "结算对账-PRD-V2.0.md",
+        "version": "V2.0",
+        "chunk_count": 7,
+        "is_mock": true
+      },
+      {
+        "filename": "账户安全-PRD-V1.0.md",
+        "version": "V1.0",
+        "chunk_count": 7,
+        "is_mock": true
+      },
+      {
+        "filename": "退款售后-PRD-V1.0.md",
+        "version": "V1.0",
+        "chunk_count": 7,
+        "is_mock": true
+      },
+      {
+        "filename": "风控规则-PRD-V1.0.md",
+        "version": "V1.0",
+        "chunk_count": 7,
+        "is_mock": true
+      }
+    ]
+  },
+  "golden_set": {
+    "path": "F:\\chongwu\\wt-wave-17\\tools\\eval\\golden_set.jsonl",
+    "total": 46,
+    "by_type": {
+      "single_hop": 32,
+      "multi_hop": 8,
+      "no_hit": 6
+    }
+  },
+  "latency_ms": {
+    "mean": 418.89,
+    "p95": 1343
+  },
+  "views": {
+    "raw": {
+      "answerable": {
+        "count": 40,
+        "recall@1": 0.6875,
+        "hit_rate@1": 0.75,
+        "recall@3": 0.925,
+        "hit_rate@3": 0.975,
+        "recall@5": 0.9625,
+        "hit_rate@5": 1.0,
+        "mrr": 0.8508,
+        "citation_coverage": 1.0,
+        "version_count": 40,
+        "version_hit@1": 0.875
+      },
+      "by_type": {
+        "single_hop": {
+          "count": 32,
+          "recall@1": 0.7812,
+          "hit_rate@1": 0.7812,
+          "recall@3": 1.0,
+          "hit_rate@3": 1.0,
+          "recall@5": 1.0,
+          "hit_rate@5": 1.0,
+          "mrr": 0.8802,
+          "citation_coverage": 1.0,
+          "version_count": 32,
+          "version_hit@1": 0.8438
+        },
+        "multi_hop": {
+          "count": 8,
+          "recall@1": 0.3125,
+          "hit_rate@1": 0.625,
+          "recall@3": 0.625,
+          "hit_rate@3": 0.875,
+          "recall@5": 0.8125,
+          "hit_rate@5": 1.0,
+          "mrr": 0.7333,
+          "citation_coverage": 1.0,
+          "version_count": 8,
+          "version_hit@1": 1.0
+        }
+      },
+      "no_hit": {
+        "count": 6,
+        "explain_leak_count": 4,
+        "explain_leak_rate": 0.6667,
+        "lexical_leak_count": 0,
+        "lexical_leak_ids": [],
+        "vector_only_leak_count": 4,
+        "vector_only_leak_ids": [
+          "N01",
+          "N02",
+          "N03",
+          "N04"
+        ],
+        "mean_raw_hits": 5.0,
+        "mean_explain_hits": 1.5,
+        "leaked_ids": [
+          "N01",
+          "N02",
+          "N03",
+          "N04"
+        ]
+      }
+    },
+    "explain": {
+      "answerable": {
+        "count": 40,
+        "recall@1": 0.6875,
+        "hit_rate@1": 0.75,
+        "recall@3": 0.925,
+        "hit_rate@3": 0.975,
+        "recall@5": 0.9625,
+        "hit_rate@5": 1.0,
+        "mrr": 0.8508,
+        "citation_coverage": 1.0,
+        "version_count": 40,
+        "version_hit@1": 0.875
+      },
+      "by_type": {
+        "single_hop": {
+          "count": 32,
+          "recall@1": 0.7812,
+          "hit_rate@1": 0.7812,
+          "recall@3": 1.0,
+          "hit_rate@3": 1.0,
+          "recall@5": 1.0,
+          "hit_rate@5": 1.0,
+          "mrr": 0.8802,
+          "citation_coverage": 1.0,
+          "version_count": 32,
+          "version_hit@1": 0.8438
+        },
+        "multi_hop": {
+          "count": 8,
+          "recall@1": 0.3125,
+          "hit_rate@1": 0.625,
+          "recall@3": 0.625,
+          "hit_rate@3": 0.875,
+          "recall@5": 0.8125,
+          "hit_rate@5": 1.0,
+          "mrr": 0.7333,
+          "citation_coverage": 1.0,
+          "version_count": 8,
+          "version_hit@1": 1.0
+        }
+      },
+      "no_hit": {
+        "count": 6,
+        "explain_leak_count": 4,
+        "explain_leak_rate": 0.6667,
+        "lexical_leak_count": 0,
+        "lexical_leak_ids": [],
+        "vector_only_leak_count": 4,
+        "vector_only_leak_ids": [
+          "N01",
+          "N02",
+          "N03",
+          "N04"
+        ],
+        "mean_raw_hits": 5.0,
+        "mean_explain_hits": 1.5,
+        "leaked_ids": [
+          "N01",
+          "N02",
+          "N03",
+          "N04"
+        ]
+      }
+    }
+  },
+  "details": [
+    {
+      "id": "S01",
+      "type": "single_hop",
+      "query": "V1.0 的积分过期是自然年清零还是滚动清零？",
+      "note": "版本限定词用于区分 V1.0 与 V2.0/V3.0 的过期策略",
+      "expected": [
+        {
+          "doc": "积分体系-PRD-V1.0.md",
+          "heading_path": "积分体系 PRD V1.0 › 2. 业务规则 › 2.2 过期策略",
+          "rank": {
+            "raw": 2,
+            "explain": 2
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 2,
+        "explain": 2
+      },
+      "reciprocal_rank": {
+        "raw": 0.5,
+        "explain": 0.5
+      },
+      "version": {
+        "expected": [
+          "积分体系-prd@1"
+        ],
+        "explicit_query_versions": [
+          "1.0"
+        ],
+        "first_rank": {
+          "raw": 2,
+          "explain": 2
+        },
+        "top1_matches": {
+          "raw": false,
+          "explain": false
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "积分体系-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "积分体系 PRD V2.0 › 2. 业务规则 › 2.2 过期策略",
+          "score": 0.032266,
+          "vector_score": 0.362623,
+          "bm25_score": 15.889506,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 5,
+          "explain_rank": 1,
+          "relevant": false
+        },
+        {
+          "rank": 2,
+          "doc_name": "积分体系-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "积分体系 PRD V1.0 › 2. 业务规则 › 2.2 过期策略",
+          "score": 0.032258,
+          "vector_score": 0.350684,
+          "bm25_score": 16.79064,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 5,
+          "explain_rank": 2,
+          "relevant": true
+        },
+        {
+          "rank": 3,
+          "doc_name": "积分体系-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "积分体系 PRD V2.0 › 1. 版本变更说明",
+          "score": 0.031778,
+          "vector_score": 0.298797,
+          "bm25_score": 17.210191,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 6,
+          "explain_rank": 3,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "积分体系-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "积分体系 PRD V2.0 › 3. 存量与兼容 › 3.1 存量积分迁移",
+          "score": 0.031258,
+          "vector_score": 0.347945,
+          "bm25_score": 14.461012,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 5,
+          "explain_rank": 4,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "积分体系-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "积分体系 PRD V1.0 › 1. 背景与目标",
+          "score": 0.028958,
+          "vector_score": 0.199765,
+          "bm25_score": 15.059853,
+          "explain_eligible": true,
+          "explain_cause": "lexical",
+          "explain_term_hits": 4,
+          "explain_rank": 5,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 5,
+      "latency_ms": 5227
+    },
+    {
+      "id": "S02",
+      "type": "single_hop",
+      "query": "滚动 12 个月过期是在哪个版本引入的，到期前多少天提醒？",
+      "note": "V2.0 首次改为滚动 12 个月",
+      "expected": [
+        {
+          "doc": "积分体系-PRD-V2.0.md",
+          "heading_path": "积分体系 PRD V2.0 › 2. 业务规则 › 2.2 过期策略",
+          "rank": {
+            "raw": 2,
+            "explain": 2
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 2,
+        "explain": 2
+      },
+      "reciprocal_rank": {
+        "raw": 0.5,
+        "explain": 0.5
+      },
+      "version": {
+        "expected": [
+          "积分体系-prd@2"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 2,
+          "explain": 2
+        },
+        "top1_matches": {
+          "raw": false,
+          "explain": false
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "积分体系-PRD-V3.0.md",
+          "version": "V3.0",
+          "heading_path": "积分体系 PRD V3.0 › 2. 业务规则 › 2.3 过期提醒",
+          "score": 0.031498,
+          "vector_score": 0.253056,
+          "bm25_score": 16.880193,
+          "explain_eligible": true,
+          "explain_cause": "lexical",
+          "explain_term_hits": 3,
+          "explain_rank": 1,
+          "relevant": false
+        },
+        {
+          "rank": 2,
+          "doc_name": "积分体系-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "积分体系 PRD V2.0 › 2. 业务规则 › 2.2 过期策略",
+          "score": 0.031099,
+          "vector_score": 0.215972,
+          "bm25_score": 20.259434,
+          "explain_eligible": true,
+          "explain_cause": "lexical",
+          "explain_term_hits": 5,
+          "explain_rank": 2,
+          "relevant": true
+        },
+        {
+          "rank": 3,
+          "doc_name": "积分体系-PRD-V3.0.md",
+          "version": "V3.0",
+          "heading_path": "积分体系 PRD V3.0 › 2. 业务规则 › 2.2 过期策略",
+          "score": 0.030777,
+          "vector_score": 0.251274,
+          "bm25_score": 14.946696,
+          "explain_eligible": true,
+          "explain_cause": "lexical",
+          "explain_term_hits": 3,
+          "explain_rank": 3,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "结算对账-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "结算对账 PRD V2.0 › 1. 版本变更说明",
+          "score": 0.029727,
+          "vector_score": 0.295447,
+          "bm25_score": 4.75737,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 1,
+          "explain_rank": 4,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "积分体系-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "积分体系 PRD V2.0 › 1. 版本变更说明",
+          "score": 0.029274,
+          "vector_score": 0.182278,
+          "bm25_score": 13.71738,
+          "explain_eligible": true,
+          "explain_cause": "lexical",
+          "explain_term_hits": 4,
+          "explain_rank": 5,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 5,
+      "latency_ms": 2395
+    },
+    {
+      "id": "S03",
+      "type": "single_hop",
+      "query": "积分抵扣按什么顺序消耗，先进先出还是按来源？",
+      "note": "",
+      "expected": [
+        {
+          "doc": "积分体系-PRD-V2.0.md",
+          "heading_path": "积分体系 PRD V2.0 › 2. 业务规则 › 2.3 抵扣顺序",
+          "rank": {
+            "raw": 1,
+            "explain": 1
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 1,
+        "explain": 1
+      },
+      "reciprocal_rank": {
+        "raw": 1.0,
+        "explain": 1.0
+      },
+      "version": {
+        "expected": [
+          "积分体系-prd@2"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "积分体系-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "积分体系 PRD V2.0 › 2. 业务规则 › 2.3 抵扣顺序",
+          "score": 0.032787,
+          "vector_score": 0.461751,
+          "bm25_score": 25.458068,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 6,
+          "explain_rank": 1,
+          "relevant": true
+        },
+        {
+          "rank": 2,
+          "doc_name": "积分体系-PRD-V3.0.md",
+          "version": "V3.0",
+          "heading_path": "积分体系 PRD V3.0 › 2. 业务规则 › 2.4 积分抵扣",
+          "score": 0.032002,
+          "vector_score": 0.342704,
+          "bm25_score": 7.168213,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 2,
+          "explain_rank": 2,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "积分体系-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "积分体系 PRD V2.0 › 3. 存量与兼容 › 3.2 对账口径",
+          "score": 0.031514,
+          "vector_score": 0.391504,
+          "bm25_score": 5.381743,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 2,
+          "explain_rank": 3,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "结算对账-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "结算对账 PRD V1.0 › 2. 结算规则 › 2.2 佣金比例",
+          "score": 0.029911,
+          "vector_score": 0.226931,
+          "bm25_score": 5.546287,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 2,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "积分体系-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "积分体系 PRD V1.0 › 2. 业务规则 › 2.3 积分抵扣",
+          "score": 0.029762,
+          "vector_score": 0.211294,
+          "bm25_score": 6.846513,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 2,
+          "explain_rank": null,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 3,
+      "latency_ms": 1343
+    },
+    {
+      "id": "S04",
+      "type": "single_hop",
+      "query": "V2.0 存量积分迁移时有效期怎么重新计算？",
+      "note": "",
+      "expected": [
+        {
+          "doc": "积分体系-PRD-V2.0.md",
+          "heading_path": "积分体系 PRD V2.0 › 3. 存量与兼容 › 3.1 存量积分迁移",
+          "rank": {
+            "raw": 2,
+            "explain": 2
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 2,
+        "explain": 2
+      },
+      "reciprocal_rank": {
+        "raw": 0.5,
+        "explain": 0.5
+      },
+      "version": {
+        "expected": [
+          "积分体系-prd@2"
+        ],
+        "explicit_query_versions": [
+          "2.0"
+        ],
+        "first_rank": {
+          "raw": 2,
+          "explain": 2
+        },
+        "top1_matches": {
+          "raw": false,
+          "explain": false
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "积分体系-PRD-V3.0.md",
+          "version": "V3.0",
+          "heading_path": "积分体系 PRD V3.0 › 3. 存量与兼容 › 3.1 存量积分迁移",
+          "score": 0.032522,
+          "vector_score": 0.595439,
+          "bm25_score": 18.197689,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 5,
+          "explain_rank": 1,
+          "relevant": false
+        },
+        {
+          "rank": 2,
+          "doc_name": "积分体系-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "积分体系 PRD V2.0 › 3. 存量与兼容 › 3.1 存量积分迁移",
+          "score": 0.032522,
+          "vector_score": 0.485357,
+          "bm25_score": 21.56019,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 7,
+          "explain_rank": 2,
+          "relevant": true
+        },
+        {
+          "rank": 3,
+          "doc_name": "积分体系-PRD-V3.0.md",
+          "version": "V3.0",
+          "heading_path": "积分体系 PRD V3.0 › 1. 版本变更说明",
+          "score": 0.031258,
+          "vector_score": 0.402379,
+          "bm25_score": 9.755848,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 3,
+          "explain_rank": 3,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "积分体系-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "积分体系 PRD V2.0 › 3. 存量与兼容 › 3.2 对账口径",
+          "score": 0.029644,
+          "vector_score": 0.374874,
+          "bm25_score": 5.114434,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 3,
+          "explain_rank": 4,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "退款售后-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "退款售后 PRD V1.0 › 2. 退款规则 › 2.2 积分退回",
+          "score": 0.02885,
+          "vector_score": 0.277311,
+          "bm25_score": 9.622135,
+          "explain_eligible": true,
+          "explain_cause": "lexical",
+          "explain_term_hits": 2,
+          "explain_rank": 5,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 5,
+      "latency_ms": 422
+    },
+    {
+      "id": "S05",
+      "type": "single_hop",
+      "query": "V3.0 活动赠送积分的有效期上限是多少天？",
+      "note": "",
+      "expected": [
+        {
+          "doc": "积分体系-PRD-V3.0.md",
+          "heading_path": "积分体系 PRD V3.0 › 2. 业务规则 › 2.2 过期策略",
+          "rank": {
+            "raw": 2,
+            "explain": 2
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 2,
+        "explain": 2
+      },
+      "reciprocal_rank": {
+        "raw": 0.5,
+        "explain": 0.5
+      },
+      "version": {
+        "expected": [
+          "积分体系-prd@3"
+        ],
+        "explicit_query_versions": [
+          "3.0"
+        ],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "积分体系-PRD-V3.0.md",
+          "version": "V3.0",
+          "heading_path": "积分体系 PRD V3.0 › 3. 存量与兼容 › 3.1 存量积分迁移",
+          "score": 0.032522,
+          "vector_score": 0.531705,
+          "bm25_score": 18.865916,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 5,
+          "explain_rank": 1,
+          "relevant": false
+        },
+        {
+          "rank": 2,
+          "doc_name": "积分体系-PRD-V3.0.md",
+          "version": "V3.0",
+          "heading_path": "积分体系 PRD V3.0 › 2. 业务规则 › 2.2 过期策略",
+          "score": 0.032522,
+          "vector_score": 0.420822,
+          "bm25_score": 22.078752,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 6,
+          "explain_rank": 2,
+          "relevant": true
+        },
+        {
+          "rank": 3,
+          "doc_name": "积分体系-PRD-V3.0.md",
+          "version": "V3.0",
+          "heading_path": "积分体系 PRD V3.0 › 1. 版本变更说明",
+          "score": 0.031258,
+          "vector_score": 0.375169,
+          "bm25_score": 15.16249,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 4,
+          "explain_rank": 3,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "积分体系-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "积分体系 PRD V2.0 › 3. 存量与兼容 › 3.1 存量积分迁移",
+          "score": 0.03101,
+          "vector_score": 0.407036,
+          "bm25_score": 10.394524,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 2,
+          "explain_rank": 4,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "风控规则-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "风控规则 PRD V1.0 › 2. 风控规则 › 2.2 渠道限额对照表",
+          "score": 0.02885,
+          "vector_score": 0.370756,
+          "bm25_score": 5.341845,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 3,
+          "explain_rank": 5,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 5,
+      "latency_ms": 1186
+    },
+    {
+      "id": "S06",
+      "type": "single_hop",
+      "query": "积分过期提醒到期前 7 天用什么渠道，同一天最多发几条？",
+      "note": "",
+      "expected": [
+        {
+          "doc": "积分体系-PRD-V3.0.md",
+          "heading_path": "积分体系 PRD V3.0 › 2. 业务规则 › 2.3 过期提醒",
+          "rank": {
+            "raw": 1,
+            "explain": 1
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 1,
+        "explain": 1
+      },
+      "reciprocal_rank": {
+        "raw": 1.0,
+        "explain": 1.0
+      },
+      "version": {
+        "expected": [
+          "积分体系-prd@3"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "积分体系-PRD-V3.0.md",
+          "version": "V3.0",
+          "heading_path": "积分体系 PRD V3.0 › 2. 业务规则 › 2.3 过期提醒",
+          "score": 0.032787,
+          "vector_score": 0.625228,
+          "bm25_score": 20.682987,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 5,
+          "explain_rank": 1,
+          "relevant": true
+        },
+        {
+          "rank": 2,
+          "doc_name": "积分体系-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "积分体系 PRD V2.0 › 2. 业务规则 › 2.2 过期策略",
+          "score": 0.031754,
+          "vector_score": 0.30257,
+          "bm25_score": 10.044127,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 4,
+          "explain_rank": 2,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "积分体系-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "积分体系 PRD V1.0 › 2. 业务规则 › 2.2 过期策略",
+          "score": 0.030536,
+          "vector_score": 0.275306,
+          "bm25_score": 7.060268,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 2,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "消息通知-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "消息通知 PRD V1.0 › 2. 通知规则 › 2.2 发送频控",
+          "score": 0.03031,
+          "vector_score": 0.279631,
+          "bm25_score": 7.006483,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 1,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "积分体系-PRD-V3.0.md",
+          "version": "V3.0",
+          "heading_path": "积分体系 PRD V3.0 › 1. 版本变更说明",
+          "score": 0.028992,
+          "vector_score": 0.258956,
+          "bm25_score": 4.703622,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 3,
+          "explain_rank": null,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 2,
+      "latency_ms": 1128
+    },
+    {
+      "id": "S07",
+      "type": "single_hop",
+      "query": "黑金会员单笔订单最多能抵扣多少比例？",
+      "note": "",
+      "expected": [
+        {
+          "doc": "积分体系-PRD-V3.0.md",
+          "heading_path": "积分体系 PRD V3.0 › 2. 业务规则 › 2.4 积分抵扣",
+          "rank": {
+            "raw": 1,
+            "explain": 1
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 1,
+        "explain": 1
+      },
+      "reciprocal_rank": {
+        "raw": 1.0,
+        "explain": 1.0
+      },
+      "version": {
+        "expected": [
+          "积分体系-prd@3"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "积分体系-PRD-V3.0.md",
+          "version": "V3.0",
+          "heading_path": "积分体系 PRD V3.0 › 2. 业务规则 › 2.4 积分抵扣",
+          "score": 0.032522,
+          "vector_score": 0.335264,
+          "bm25_score": 12.61453,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 5,
+          "explain_rank": 1,
+          "relevant": true
+        },
+        {
+          "rank": 2,
+          "doc_name": "积分体系-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "积分体系 PRD V1.0 › 2. 业务规则 › 2.3 积分抵扣",
+          "score": 0.032002,
+          "vector_score": 0.333523,
+          "bm25_score": 9.677703,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 4,
+          "explain_rank": 2,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "积分体系-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "积分体系 PRD V2.0 › 2. 业务规则 › 2.4 积分抵扣",
+          "score": 0.030798,
+          "vector_score": 0.258971,
+          "bm25_score": 9.140749,
+          "explain_eligible": true,
+          "explain_cause": "lexical",
+          "explain_term_hits": 4,
+          "explain_rank": 3,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "会员等级-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "会员等级 PRD V2.0 › 2. 等级规则 › 2.2 等级权益表",
+          "score": 0.02971,
+          "vector_score": 0.325541,
+          "bm25_score": 3.725046,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 2,
+          "explain_rank": 4,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "退款售后-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "退款售后 PRD V1.0 › 2. 退款规则 › 2.2 积分退回",
+          "score": 0.029199,
+          "vector_score": 0.254444,
+          "bm25_score": 4.078539,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 2,
+          "explain_rank": null,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 4,
+      "latency_ms": 1078
+    },
+    {
+      "id": "S08",
+      "type": "single_hop",
+      "query": "积分发放失败率多高会触发监控告警？",
+      "note": "",
+      "expected": [
+        {
+          "doc": "积分体系-PRD-V3.0.md",
+          "heading_path": "积分体系 PRD V3.0 › 3. 存量与兼容 › 3.2 监控与告警",
+          "rank": {
+            "raw": 1,
+            "explain": 1
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 1,
+        "explain": 1
+      },
+      "reciprocal_rank": {
+        "raw": 1.0,
+        "explain": 1.0
+      },
+      "version": {
+        "expected": [
+          "积分体系-prd@3"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "积分体系-PRD-V3.0.md",
+          "version": "V3.0",
+          "heading_path": "积分体系 PRD V3.0 › 3. 存量与兼容 › 3.2 监控与告警",
+          "score": 0.032787,
+          "vector_score": 0.65778,
+          "bm25_score": 27.892612,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 6,
+          "explain_rank": 1,
+          "relevant": true
+        },
+        {
+          "rank": 2,
+          "doc_name": "数据埋点-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "数据埋点 PRD V1.0 › 3. 数据质量 › 3.1 校验规则",
+          "score": 0.031514,
+          "vector_score": 0.359965,
+          "bm25_score": 6.956949,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 2,
+          "explain_rank": 2,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "积分体系-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "积分体系 PRD V1.0 › 2. 业务规则 › 2.1 积分发放",
+          "score": 0.031025,
+          "vector_score": 0.389389,
+          "bm25_score": 3.206063,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 2,
+          "explain_rank": 3,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "结算对账-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "结算对账 PRD V1.0 › 3. 异常处理 › 3.2 打款失败",
+          "score": 0.029572,
+          "vector_score": 0.280374,
+          "bm25_score": 5.407166,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 0,
+          "explain_rank": 4,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "积分体系-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "积分体系 PRD V1.0 › 3. 异常处理 › 3.1 退款扣减",
+          "score": 0.016129,
+          "vector_score": 0.407244,
+          "bm25_score": 0.0,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 1,
+          "explain_rank": 5,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 5,
+      "latency_ms": 361
+    },
+    {
+      "id": "S09",
+      "type": "single_hop",
+      "query": "会员等级多久评定一次，依据什么？",
+      "note": "",
+      "expected": [
+        {
+          "doc": "会员等级-PRD-V1.0.md",
+          "heading_path": "会员等级 PRD V1.0 › 2. 等级规则 › 2.1 等级评定",
+          "rank": {
+            "raw": 1,
+            "explain": 1
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 1,
+        "explain": 1
+      },
+      "reciprocal_rank": {
+        "raw": 1.0,
+        "explain": 1.0
+      },
+      "version": {
+        "expected": [
+          "会员等级-prd@1"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "会员等级-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "会员等级 PRD V1.0 › 2. 等级规则 › 2.1 等级评定",
+          "score": 0.032266,
+          "vector_score": 0.447693,
+          "bm25_score": 14.407964,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 5,
+          "explain_rank": 1,
+          "relevant": true
+        },
+        {
+          "rank": 2,
+          "doc_name": "会员等级-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "会员等级 PRD V1.0 › 2. 等级规则 › 2.3 降级保护",
+          "score": 0.032018,
+          "vector_score": 0.508469,
+          "bm25_score": 9.864949,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 4,
+          "explain_rank": 2,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "会员等级-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "会员等级 PRD V2.0 › 2. 等级规则 › 2.3 降级保护",
+          "score": 0.031054,
+          "vector_score": 0.489526,
+          "bm25_score": 6.684343,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 3,
+          "explain_rank": 3,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "会员等级-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "会员等级 PRD V2.0 › 1. 版本变更说明",
+          "score": 0.030777,
+          "vector_score": 0.363981,
+          "bm25_score": 6.864732,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 3,
+          "explain_rank": 4,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "会员等级-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "会员等级 PRD V2.0 › 2. 等级规则 › 2.1 等级评定",
+          "score": 0.030622,
+          "vector_score": 0.298679,
+          "bm25_score": 10.614368,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 4,
+          "explain_rank": 5,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 5,
+      "latency_ms": 337
+    },
+    {
+      "id": "S10",
+      "type": "single_hop",
+      "query": "钻石会员的积分倍率和单日兑换上限是多少？",
+      "note": "表格行检索",
+      "expected": [
+        {
+          "doc": "会员等级-PRD-V1.0.md",
+          "heading_path": "会员等级 PRD V1.0 › 2. 等级规则 › 2.2 等级权益表",
+          "rank": {
+            "raw": 1,
+            "explain": 1
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 1,
+        "explain": 1
+      },
+      "reciprocal_rank": {
+        "raw": 1.0,
+        "explain": 1.0
+      },
+      "version": {
+        "expected": [
+          "会员等级-prd@1"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "会员等级-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "会员等级 PRD V1.0 › 2. 等级规则 › 2.2 等级权益表",
+          "score": 0.032787,
+          "vector_score": 0.601881,
+          "bm25_score": 11.703779,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 7,
+          "explain_rank": 1,
+          "relevant": true
+        },
+        {
+          "rank": 2,
+          "doc_name": "会员等级-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "会员等级 PRD V2.0 › 2. 等级规则 › 2.2 等级权益表",
+          "score": 0.032258,
+          "vector_score": 0.531746,
+          "bm25_score": 10.509228,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 7,
+          "explain_rank": 2,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "积分体系-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "积分体系 PRD V2.0 › 2. 业务规则 › 2.1 积分发放",
+          "score": 0.031498,
+          "vector_score": 0.340885,
+          "bm25_score": 6.372085,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 3,
+          "explain_rank": 3,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "积分体系-PRD-V3.0.md",
+          "version": "V3.0",
+          "heading_path": "积分体系 PRD V3.0 › 2. 业务规则 › 2.1 积分发放",
+          "score": 0.029911,
+          "vector_score": 0.252119,
+          "bm25_score": 6.034177,
+          "explain_eligible": true,
+          "explain_cause": "lexical",
+          "explain_term_hits": 3,
+          "explain_rank": 4,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "积分体系-PRD-V3.0.md",
+          "version": "V3.0",
+          "heading_path": "积分体系 PRD V3.0 › 2. 业务规则 › 2.4 积分抵扣",
+          "score": 0.02967,
+          "vector_score": 0.313653,
+          "bm25_score": 4.613642,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 3,
+          "explain_rank": 5,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 5,
+      "latency_ms": 371
+    },
+    {
+      "id": "S11",
+      "type": "single_hop",
+      "query": "黑金会员的升级门槛和生日礼是什么？",
+      "note": "黑金会员仅存在于 V2.0",
+      "expected": [
+        {
+          "doc": "会员等级-PRD-V2.0.md",
+          "heading_path": "会员等级 PRD V2.0 › 2. 等级规则 › 2.2 等级权益表",
+          "rank": {
+            "raw": 1,
+            "explain": 1
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 1,
+        "explain": 1
+      },
+      "reciprocal_rank": {
+        "raw": 1.0,
+        "explain": 1.0
+      },
+      "version": {
+        "expected": [
+          "会员等级-prd@2"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "会员等级-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "会员等级 PRD V2.0 › 2. 等级规则 › 2.2 等级权益表",
+          "score": 0.032522,
+          "vector_score": 0.349574,
+          "bm25_score": 9.019632,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 5,
+          "explain_rank": 1,
+          "relevant": true
+        },
+        {
+          "rank": 2,
+          "doc_name": "会员等级-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "会员等级 PRD V1.0 › 2. 等级规则 › 2.2 等级权益表",
+          "score": 0.03125,
+          "vector_score": 0.323272,
+          "bm25_score": 6.288867,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 3,
+          "explain_rank": 2,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "搜索推荐-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "搜索推荐 PRD V1.0 › 3. 推荐位 › 3.1 首页推荐",
+          "score": 0.031099,
+          "vector_score": 0.39295,
+          "bm25_score": 4.303554,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 2,
+          "explain_rank": 3,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "会员等级-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "会员等级 PRD V2.0 › 3. 权益发放 › 3.1 权益生效",
+          "score": 0.031054,
+          "vector_score": 0.259229,
+          "bm25_score": 8.150129,
+          "explain_eligible": true,
+          "explain_cause": "lexical",
+          "explain_term_hits": 3,
+          "explain_rank": 4,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "会员等级-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "会员等级 PRD V2.0 › 1. 版本变更说明",
+          "score": 0.031025,
+          "vector_score": 0.332623,
+          "bm25_score": 4.751104,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 2,
+          "explain_rank": 5,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 5,
+      "latency_ms": 404
+    },
+    {
+      "id": "S12",
+      "type": "single_hop",
+      "query": "降级保护期是多久，降级前多少天提醒？",
+      "note": "",
+      "expected": [
+        {
+          "doc": "会员等级-PRD-V1.0.md",
+          "heading_path": "会员等级 PRD V1.0 › 2. 等级规则 › 2.3 降级保护",
+          "rank": {
+            "raw": 1,
+            "explain": 1
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 1,
+        "explain": 1
+      },
+      "reciprocal_rank": {
+        "raw": 1.0,
+        "explain": 1.0
+      },
+      "version": {
+        "expected": [
+          "会员等级-prd@1"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "会员等级-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "会员等级 PRD V1.0 › 2. 等级规则 › 2.3 降级保护",
+          "score": 0.032787,
+          "vector_score": 0.430919,
+          "bm25_score": 19.588991,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 2,
+          "explain_rank": 1,
+          "relevant": true
+        },
+        {
+          "rank": 2,
+          "doc_name": "会员等级-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "会员等级 PRD V2.0 › 2. 等级规则 › 2.3 降级保护",
+          "score": 0.032258,
+          "vector_score": 0.329881,
+          "bm25_score": 17.041931,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 2,
+          "explain_rank": 2,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "积分体系-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "积分体系 PRD V2.0 › 2. 业务规则 › 2.2 过期策略",
+          "score": 0.028485,
+          "vector_score": 0.107873,
+          "bm25_score": 7.043256,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 1,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "会员等级-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "会员等级 PRD V1.0 › 2. 等级规则 › 2.2 等级权益表",
+          "score": 0.015873,
+          "vector_score": 0.256483,
+          "bm25_score": 0.0,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 0,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "会员等级-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "会员等级 PRD V2.0 › 1. 版本变更说明",
+          "score": 0.015873,
+          "vector_score": 0.0,
+          "bm25_score": 12.717366,
+          "explain_eligible": true,
+          "explain_cause": "lexical",
+          "explain_term_hits": 2,
+          "explain_rank": 3,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 3,
+      "latency_ms": 262
+    },
+    {
+      "id": "S13",
+      "type": "single_hop",
+      "query": "满减券和折扣券哪个能和积分抵扣同时使用？",
+      "note": "",
+      "expected": [
+        {
+          "doc": "优惠券-PRD-V1.0.md",
+          "heading_path": "优惠券 PRD V1.0 › 2. 券规则 › 2.2 叠加规则",
+          "rank": {
+            "raw": 1,
+            "explain": 1
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 1,
+        "explain": 1
+      },
+      "reciprocal_rank": {
+        "raw": 1.0,
+        "explain": 1.0
+      },
+      "version": {
+        "expected": [
+          "优惠券-prd@1"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "优惠券-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "优惠券 PRD V1.0 › 2. 券规则 › 2.2 叠加规则",
+          "score": 0.032522,
+          "vector_score": 0.477306,
+          "bm25_score": 20.725701,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 5,
+          "explain_rank": 1,
+          "relevant": true
+        },
+        {
+          "rank": 2,
+          "doc_name": "积分体系-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "积分体系 PRD V2.0 › 2. 业务规则 › 2.4 积分抵扣",
+          "score": 0.032018,
+          "vector_score": 0.584861,
+          "bm25_score": 13.218681,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 4,
+          "explain_rank": 2,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "积分体系-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "积分体系 PRD V1.0 › 2. 业务规则 › 2.3 积分抵扣",
+          "score": 0.031258,
+          "vector_score": 0.434815,
+          "bm25_score": 9.122636,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 3,
+          "explain_rank": 3,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "积分体系-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "积分体系 PRD V1.0 › 2. 业务规则 › 2.2 过期策略",
+          "score": 0.029631,
+          "vector_score": 0.292263,
+          "bm25_score": 3.198609,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 1,
+          "explain_rank": 4,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "积分体系-PRD-V3.0.md",
+          "version": "V3.0",
+          "heading_path": "积分体系 PRD V3.0 › 2. 业务规则 › 2.4 积分抵扣",
+          "score": 0.029211,
+          "vector_score": 0.24181,
+          "bm25_score": 3.480214,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 2,
+          "explain_rank": null,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 4,
+      "latency_ms": 329
+    },
+    {
+      "id": "S14",
+      "type": "single_hop",
+      "query": "优惠券过期会自动失效吗，过期后还补发吗？",
+      "note": "限定在优惠券文档，避免与退款售后的优惠券退回条款混淆",
+      "expected": [
+        {
+          "doc": "优惠券-PRD-V1.0.md",
+          "heading_path": "优惠券 PRD V1.0 › 2. 券规则 › 2.3 有效期与退券",
+          "rank": {
+            "raw": 3,
+            "explain": 3
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 3,
+        "explain": 3
+      },
+      "reciprocal_rank": {
+        "raw": 0.333333,
+        "explain": 0.333333
+      },
+      "version": {
+        "expected": [
+          "优惠券-prd@1"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 3,
+          "explain": 3
+        },
+        "top1_matches": {
+          "raw": false,
+          "explain": false
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "退款售后-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "退款售后 PRD V1.0 › 2. 退款规则 › 2.3 优惠券退回",
+          "score": 0.03055,
+          "vector_score": 0.225124,
+          "bm25_score": 8.393435,
+          "explain_eligible": true,
+          "explain_cause": "lexical",
+          "explain_term_hits": 2,
+          "explain_rank": 1,
+          "relevant": false
+        },
+        {
+          "rank": 2,
+          "doc_name": "积分体系-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "积分体系 PRD V2.0 › 2. 业务规则 › 2.2 过期策略",
+          "score": 0.030214,
+          "vector_score": 0.188781,
+          "bm25_score": 10.21904,
+          "explain_eligible": true,
+          "explain_cause": "lexical",
+          "explain_term_hits": 3,
+          "explain_rank": 2,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "优惠券-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "优惠券 PRD V1.0 › 2. 券规则 › 2.3 有效期与退券",
+          "score": 0.030092,
+          "vector_score": 0.180022,
+          "bm25_score": 15.627958,
+          "explain_eligible": true,
+          "explain_cause": "lexical",
+          "explain_term_hits": 5,
+          "explain_rank": 3,
+          "relevant": true
+        },
+        {
+          "rank": 4,
+          "doc_name": "积分体系-PRD-V3.0.md",
+          "version": "V3.0",
+          "heading_path": "积分体系 PRD V3.0 › 2. 业务规则 › 2.3 过期提醒",
+          "score": 0.028595,
+          "vector_score": 0.186784,
+          "bm25_score": 4.923104,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 1,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "会员等级-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "会员等级 PRD V2.0 › 1. 版本变更说明",
+          "score": 0.016393,
+          "vector_score": 0.425734,
+          "bm25_score": 0.0,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 0,
+          "explain_rank": 4,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 4,
+      "latency_ms": 196
+    },
+    {
+      "id": "S15",
+      "type": "single_hop",
+      "query": "全额退款后积分怎么退回，有效期怎么算？",
+      "note": "",
+      "expected": [
+        {
+          "doc": "退款售后-PRD-V1.0.md",
+          "heading_path": "退款售后 PRD V1.0 › 2. 退款规则 › 2.2 积分退回",
+          "rank": {
+            "raw": 1,
+            "explain": 1
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 1,
+        "explain": 1
+      },
+      "reciprocal_rank": {
+        "raw": 1.0,
+        "explain": 1.0
+      },
+      "version": {
+        "expected": [
+          "退款售后-prd@1"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "退款售后-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "退款售后 PRD V1.0 › 2. 退款规则 › 2.2 积分退回",
+          "score": 0.032522,
+          "vector_score": 0.468516,
+          "bm25_score": 18.05553,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 5,
+          "explain_rank": 1,
+          "relevant": true
+        },
+        {
+          "rank": 2,
+          "doc_name": "退款售后-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "退款售后 PRD V1.0 › 2. 退款规则 › 2.3 优惠券退回",
+          "score": 0.031498,
+          "vector_score": 0.270444,
+          "bm25_score": 17.455254,
+          "explain_eligible": true,
+          "explain_cause": "lexical",
+          "explain_term_hits": 4,
+          "explain_rank": 2,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "积分体系-PRD-V3.0.md",
+          "version": "V3.0",
+          "heading_path": "积分体系 PRD V3.0 › 1. 版本变更说明",
+          "score": 0.031025,
+          "vector_score": 0.277354,
+          "bm25_score": 7.397453,
+          "explain_eligible": true,
+          "explain_cause": "lexical",
+          "explain_term_hits": 2,
+          "explain_rank": 3,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "优惠券-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "优惠券 PRD V1.0 › 2. 券规则 › 2.3 有效期与退券",
+          "score": 0.030282,
+          "vector_score": 0.18373,
+          "bm25_score": 19.540699,
+          "explain_eligible": true,
+          "explain_cause": "lexical",
+          "explain_term_hits": 4,
+          "explain_rank": 4,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "退款售后-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "退款售后 PRD V1.0 › 3. 售后时效 › 3.2 退款到账",
+          "score": 0.029877,
+          "vector_score": 0.212669,
+          "bm25_score": 8.384795,
+          "explain_eligible": true,
+          "explain_cause": "lexical",
+          "explain_term_hits": 3,
+          "explain_rank": 5,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 5,
+      "latency_ms": 185
+    },
+    {
+      "id": "S16",
+      "type": "single_hop",
+      "query": "售后申请多久内必须审核完，超时怎么办？",
+      "note": "",
+      "expected": [
+        {
+          "doc": "退款售后-PRD-V1.0.md",
+          "heading_path": "退款售后 PRD V1.0 › 3. 售后时效 › 3.1 审核时效",
+          "rank": {
+            "raw": 1,
+            "explain": 1
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 1,
+        "explain": 1
+      },
+      "reciprocal_rank": {
+        "raw": 1.0,
+        "explain": 1.0
+      },
+      "version": {
+        "expected": [
+          "退款售后-prd@1"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "退款售后-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "退款售后 PRD V1.0 › 3. 售后时效 › 3.1 审核时效",
+          "score": 0.032787,
+          "vector_score": 0.417801,
+          "bm25_score": 23.345723,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 4,
+          "explain_rank": 1,
+          "relevant": true
+        },
+        {
+          "rank": 2,
+          "doc_name": "退款售后-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "退款售后 PRD V1.0 › 3. 售后时效 › 3.2 退款到账",
+          "score": 0.031498,
+          "vector_score": 0.268177,
+          "bm25_score": 3.634289,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 1,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "退款售后-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "退款售后 PRD V1.0 › 1. 背景与目标",
+          "score": 0.029762,
+          "vector_score": 0.131257,
+          "bm25_score": 4.385804,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 1,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "退款售后-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "退款售后 PRD V1.0 › 2. 退款规则 › 2.2 积分退回",
+          "score": 0.02885,
+          "vector_score": 0.182064,
+          "bm25_score": 2.240169,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 1,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "积分体系-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "积分体系 PRD V2.0 › 2. 业务规则 › 2.3 抵扣顺序",
+          "score": 0.027826,
+          "vector_score": 0.149216,
+          "bm25_score": 1.988962,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 0,
+          "explain_rank": null,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 1,
+      "latency_ms": 198
+    },
+    {
+      "id": "S17",
+      "type": "single_hop",
+      "query": "T+7 工作日结算是哪个版本，节假日怎么顺延？",
+      "note": "",
+      "expected": [
+        {
+          "doc": "结算对账-PRD-V1.0.md",
+          "heading_path": "结算对账 PRD V1.0 › 2. 结算规则 › 2.1 结算周期",
+          "rank": {
+            "raw": 1,
+            "explain": 1
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 1,
+        "explain": 1
+      },
+      "reciprocal_rank": {
+        "raw": 1.0,
+        "explain": 1.0
+      },
+      "version": {
+        "expected": [
+          "结算对账-prd@1"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "结算对账-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "结算对账 PRD V1.0 › 2. 结算规则 › 2.1 结算周期",
+          "score": 0.032787,
+          "vector_score": 0.608172,
+          "bm25_score": 32.082367,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 4,
+          "explain_rank": 1,
+          "relevant": true
+        },
+        {
+          "rank": 2,
+          "doc_name": "结算对账-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "结算对账 PRD V2.0 › 1. 版本变更说明",
+          "score": 0.032258,
+          "vector_score": 0.53401,
+          "bm25_score": 21.14127,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 3,
+          "explain_rank": 2,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "结算对账-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "结算对账 PRD V2.0 › 2. 结算规则 › 2.1 结算周期",
+          "score": 0.031498,
+          "vector_score": 0.394084,
+          "bm25_score": 12.330775,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 2,
+          "explain_rank": 3,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "结算对账-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "结算对账 PRD V1.0 › 1. 背景与目标",
+          "score": 0.031498,
+          "vector_score": 0.344889,
+          "bm25_score": 13.940979,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 2,
+          "explain_rank": 4,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "风控规则-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "风控规则 PRD V1.0 › 3. 处置与申诉 › 3.2 申诉通道",
+          "score": 0.03031,
+          "vector_score": 0.237103,
+          "bm25_score": 7.732988,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 1,
+          "explain_rank": null,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 4,
+      "latency_ms": 164
+    },
+    {
+      "id": "S18",
+      "type": "single_hop",
+      "query": "跨境类目的平台佣金比例是多少？",
+      "note": "跨境类目仅在 V2.0 出现",
+      "expected": [
+        {
+          "doc": "结算对账-PRD-V2.0.md",
+          "heading_path": "结算对账 PRD V2.0 › 2. 结算规则 › 2.2 佣金比例",
+          "rank": {
+            "raw": 1,
+            "explain": 1
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 1,
+        "explain": 1
+      },
+      "reciprocal_rank": {
+        "raw": 1.0,
+        "explain": 1.0
+      },
+      "version": {
+        "expected": [
+          "结算对账-prd@2"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "结算对账-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "结算对账 PRD V2.0 › 2. 结算规则 › 2.2 佣金比例",
+          "score": 0.032787,
+          "vector_score": 0.479074,
+          "bm25_score": 13.187543,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 3,
+          "explain_rank": 1,
+          "relevant": true
+        },
+        {
+          "rank": 2,
+          "doc_name": "结算对账-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "结算对账 PRD V1.0 › 2. 结算规则 › 2.2 佣金比例",
+          "score": 0.032258,
+          "vector_score": 0.346093,
+          "bm25_score": 10.943187,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 3,
+          "explain_rank": 2,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "消息通知-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "消息通知 PRD V1.0 › 2. 通知规则 › 2.2 发送频控",
+          "score": 0.029631,
+          "vector_score": 0.110421,
+          "bm25_score": 3.242594,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 0,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "消息通知-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "消息通知 PRD V1.0 › 2. 通知规则 › 2.3 触达时间",
+          "score": 0.02904,
+          "vector_score": 0.089498,
+          "bm25_score": 3.282675,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 0,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "积分体系-PRD-V3.0.md",
+          "version": "V3.0",
+          "heading_path": "积分体系 PRD V3.0 › 2. 业务规则 › 2.4 积分抵扣",
+          "score": 0.027799,
+          "vector_score": 0.083521,
+          "bm25_score": 2.355275,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 1,
+          "explain_rank": null,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 2,
+      "latency_ms": 129
+    },
+    {
+      "id": "S19",
+      "type": "single_hop",
+      "query": "T+0 实时结算试点资格由谁审批？",
+      "note": "",
+      "expected": [
+        {
+          "doc": "结算对账-PRD-V2.0.md",
+          "heading_path": "结算对账 PRD V2.0 › 2. 结算规则 › 2.1 结算周期",
+          "rank": {
+            "raw": 1,
+            "explain": 1
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 1,
+        "explain": 1
+      },
+      "reciprocal_rank": {
+        "raw": 1.0,
+        "explain": 1.0
+      },
+      "version": {
+        "expected": [
+          "结算对账-prd@2"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "结算对账-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "结算对账 PRD V2.0 › 2. 结算规则 › 2.1 结算周期",
+          "score": 0.032787,
+          "vector_score": 0.548145,
+          "bm25_score": 26.374869,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 5,
+          "explain_rank": 1,
+          "relevant": true
+        },
+        {
+          "rank": 2,
+          "doc_name": "结算对账-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "结算对账 PRD V2.0 › 1. 版本变更说明",
+          "score": 0.032258,
+          "vector_score": 0.440865,
+          "bm25_score": 17.409719,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 3,
+          "explain_rank": 2,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "结算对账-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "结算对账 PRD V1.0",
+          "score": 0.029206,
+          "vector_score": 0.408177,
+          "bm25_score": 3.339657,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 1,
+          "explain_rank": 3,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "结算对账-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "结算对账 PRD V2.0",
+          "score": 0.029139,
+          "vector_score": 0.401338,
+          "bm25_score": 3.339657,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 1,
+          "explain_rank": 4,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "结算对账-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "结算对账 PRD V1.0 › 1. 背景与目标",
+          "score": 0.015873,
+          "vector_score": 0.0,
+          "bm25_score": 7.09271,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 1,
+          "explain_rank": null,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 4,
+      "latency_ms": 149
+    },
+    {
+      "id": "S20",
+      "type": "single_hop",
+      "query": "对账差异超过多少钱要进人工核查，V2.0 改成了多少？",
+      "note": "",
+      "expected": [
+        {
+          "doc": "结算对账-PRD-V2.0.md",
+          "heading_path": "结算对账 PRD V2.0 › 3. 异常处理 › 3.1 差异处理",
+          "rank": {
+            "raw": 1,
+            "explain": 1
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 1,
+        "explain": 1
+      },
+      "reciprocal_rank": {
+        "raw": 1.0,
+        "explain": 1.0
+      },
+      "version": {
+        "expected": [
+          "结算对账-prd@2"
+        ],
+        "explicit_query_versions": [
+          "2.0"
+        ],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "结算对账-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "结算对账 PRD V2.0 › 3. 异常处理 › 3.1 差异处理",
+          "score": 0.032787,
+          "vector_score": 0.389785,
+          "bm25_score": 20.929698,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 6,
+          "explain_rank": 1,
+          "relevant": true
+        },
+        {
+          "rank": 2,
+          "doc_name": "结算对账-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "结算对账 PRD V2.0",
+          "score": 0.031498,
+          "vector_score": 0.331539,
+          "bm25_score": 4.856912,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 2,
+          "explain_rank": 2,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "结算对账-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "结算对账 PRD V2.0 › 2. 结算规则 › 2.3 对账文件",
+          "score": 0.031498,
+          "vector_score": 0.31227,
+          "bm25_score": 5.011891,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 2,
+          "explain_rank": 3,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "结算对账-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "结算对账 PRD V1.0 › 3. 异常处理 › 3.1 差异处理",
+          "score": 0.031281,
+          "vector_score": 0.291401,
+          "bm25_score": 19.222455,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 5,
+          "explain_rank": 4,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "积分体系-PRD-V3.0.md",
+          "version": "V3.0",
+          "heading_path": "积分体系 PRD V3.0 › 2. 业务规则 › 2.2 过期策略",
+          "score": 0.029828,
+          "vector_score": 0.358153,
+          "bm25_score": 3.746792,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 1,
+          "explain_rank": 5,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 5,
+      "latency_ms": 134
+    },
+    {
+      "id": "S21",
+      "type": "single_hop",
+      "query": "H5 活动页渠道的日累计兑换上限和风控策略是什么？",
+      "note": "表格行检索",
+      "expected": [
+        {
+          "doc": "风控规则-PRD-V1.0.md",
+          "heading_path": "风控规则 PRD V1.0 › 2. 风控规则 › 2.2 渠道限额对照表",
+          "rank": {
+            "raw": 2,
+            "explain": 2
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 2,
+        "explain": 2
+      },
+      "reciprocal_rank": {
+        "raw": 0.5,
+        "explain": 0.5
+      },
+      "version": {
+        "expected": [
+          "风控规则-prd@1"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 2,
+          "explain": 2
+        },
+        "top1_matches": {
+          "raw": false,
+          "explain": false
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "积分体系-PRD-V3.0.md",
+          "version": "V3.0",
+          "heading_path": "积分体系 PRD V3.0 › 2. 业务规则 › 2.2 过期策略",
+          "score": 0.032266,
+          "vector_score": 0.312726,
+          "bm25_score": 8.352401,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 3,
+          "explain_rank": 1,
+          "relevant": false
+        },
+        {
+          "rank": 2,
+          "doc_name": "风控规则-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "风控规则 PRD V1.0 › 2. 风控规则 › 2.2 渠道限额对照表",
+          "score": 0.032018,
+          "vector_score": 0.237423,
+          "bm25_score": 22.096915,
+          "explain_eligible": true,
+          "explain_cause": "lexical",
+          "explain_term_hits": 8,
+          "explain_rank": 2,
+          "relevant": true
+        },
+        {
+          "rank": 3,
+          "doc_name": "积分体系-PRD-V3.0.md",
+          "version": "V3.0",
+          "heading_path": "积分体系 PRD V3.0 › 1. 版本变更说明",
+          "score": 0.030366,
+          "vector_score": 0.240995,
+          "bm25_score": 4.174785,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 1,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "风控规则-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "风控规则 PRD V1.0 › 3. 处置与申诉 › 3.2 申诉通道",
+          "score": 0.016129,
+          "vector_score": 0.288257,
+          "bm25_score": 0.0,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 1,
+          "explain_rank": 3,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "优惠券-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "优惠券 PRD V1.0 › 3. 发放与核销 › 3.1 发放渠道",
+          "score": 0.016129,
+          "vector_score": 0.0,
+          "bm25_score": 10.437703,
+          "explain_eligible": true,
+          "explain_cause": "lexical",
+          "explain_term_hits": 2,
+          "explain_rank": 4,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 4,
+      "latency_ms": 141
+    },
+    {
+      "id": "S22",
+      "type": "single_hop",
+      "query": "同一设备指纹多久内触发几次高额兑换算异常？",
+      "note": "",
+      "expected": [
+        {
+          "doc": "风控规则-PRD-V1.0.md",
+          "heading_path": "风控规则 PRD V1.0 › 2. 风控规则 › 2.3 设备指纹",
+          "rank": {
+            "raw": 1,
+            "explain": 1
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 1,
+        "explain": 1
+      },
+      "reciprocal_rank": {
+        "raw": 1.0,
+        "explain": 1.0
+      },
+      "version": {
+        "expected": [
+          "风控规则-prd@1"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "风控规则-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "风控规则 PRD V1.0 › 2. 风控规则 › 2.3 设备指纹",
+          "score": 0.032266,
+          "vector_score": 0.308941,
+          "bm25_score": 25.856635,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 7,
+          "explain_rank": 1,
+          "relevant": true
+        },
+        {
+          "rank": 2,
+          "doc_name": "账户安全-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "账户安全 PRD V1.0 › 2. 登录与设备 › 2.3 设备管理",
+          "score": 0.029958,
+          "vector_score": 0.13633,
+          "bm25_score": 7.142497,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 2,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "账户安全-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "账户安全 PRD V1.0 › 3. 敏感操作 › 3.1 二次验证范围",
+          "score": 0.028898,
+          "vector_score": 0.191965,
+          "bm25_score": 2.650085,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 1,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "积分体系-PRD-V3.0.md",
+          "version": "V3.0",
+          "heading_path": "积分体系 PRD V3.0 › 2. 业务规则 › 2.1 积分发放",
+          "score": 0.016393,
+          "vector_score": 0.351104,
+          "bm25_score": 0.0,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 0,
+          "explain_rank": 2,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "积分体系-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "积分体系 PRD V2.0 › 2. 业务规则 › 2.1 积分发放",
+          "score": 0.016129,
+          "vector_score": 0.318046,
+          "bm25_score": 0.0,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 0,
+          "explain_rank": 3,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 3,
+      "latency_ms": 165
+    },
+    {
+      "id": "S23",
+      "type": "single_hop",
+      "query": "风控拦截后用户怎么申诉，多少天内处理？",
+      "note": "",
+      "expected": [
+        {
+          "doc": "风控规则-PRD-V1.0.md",
+          "heading_path": "风控规则 PRD V1.0 › 3. 处置与申诉 › 3.2 申诉通道",
+          "rank": {
+            "raw": 1,
+            "explain": 1
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 1,
+        "explain": 1
+      },
+      "reciprocal_rank": {
+        "raw": 1.0,
+        "explain": 1.0
+      },
+      "version": {
+        "expected": [
+          "风控规则-prd@1"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "风控规则-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "风控规则 PRD V1.0 › 3. 处置与申诉 › 3.2 申诉通道",
+          "score": 0.032787,
+          "vector_score": 0.431653,
+          "bm25_score": 22.120191,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 5,
+          "explain_rank": 1,
+          "relevant": true
+        },
+        {
+          "rank": 2,
+          "doc_name": "风控规则-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "风控规则 PRD V1.0 › 3. 处置与申诉 › 3.1 处置措施",
+          "score": 0.031754,
+          "vector_score": 0.189077,
+          "bm25_score": 10.75138,
+          "explain_eligible": true,
+          "explain_cause": "lexical",
+          "explain_term_hits": 3,
+          "explain_rank": 2,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "结算对账-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "结算对账 PRD V1.0 › 3. 异常处理 › 3.1 差异处理",
+          "score": 0.028382,
+          "vector_score": 0.142193,
+          "bm25_score": 4.323042,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 1,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "积分体系-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "积分体系 PRD V2.0 › 2. 业务规则 › 2.2 过期策略",
+          "score": 0.026667,
+          "vector_score": 0.105577,
+          "bm25_score": 3.577135,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 1,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "积分体系-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "积分体系 PRD V2.0 › 3. 存量与兼容 › 3.1 存量积分迁移",
+          "score": 0.016129,
+          "vector_score": 0.245806,
+          "bm25_score": 0.0,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 0,
+          "explain_rank": null,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 2,
+      "latency_ms": 149
+    },
+    {
+      "id": "S24",
+      "type": "single_hop",
+      "query": "营销类通知同一用户一天最多发几条？",
+      "note": "",
+      "expected": [
+        {
+          "doc": "消息通知-PRD-V1.0.md",
+          "heading_path": "消息通知 PRD V1.0 › 2. 通知规则 › 2.2 发送频控",
+          "rank": {
+            "raw": 1,
+            "explain": 1
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 1,
+        "explain": 1
+      },
+      "reciprocal_rank": {
+        "raw": 1.0,
+        "explain": 1.0
+      },
+      "version": {
+        "expected": [
+          "消息通知-prd@1"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "消息通知-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "消息通知 PRD V1.0 › 2. 通知规则 › 2.2 发送频控",
+          "score": 0.032787,
+          "vector_score": 0.585988,
+          "bm25_score": 18.944619,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 5,
+          "explain_rank": 1,
+          "relevant": true
+        },
+        {
+          "rank": 2,
+          "doc_name": "消息通知-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "消息通知 PRD V1.0 › 2. 通知规则 › 2.1 渠道选择",
+          "score": 0.032258,
+          "vector_score": 0.428661,
+          "bm25_score": 14.677682,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 3,
+          "explain_rank": 2,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "搜索推荐-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "搜索推荐 PRD V1.0 › 3. 推荐位 › 3.2 推荐频控",
+          "score": 0.031258,
+          "vector_score": 0.332142,
+          "bm25_score": 8.57325,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 2,
+          "explain_rank": 3,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "积分体系-PRD-V3.0.md",
+          "version": "V3.0",
+          "heading_path": "积分体系 PRD V3.0 › 2. 业务规则 › 2.3 过期提醒",
+          "score": 0.031025,
+          "vector_score": 0.368037,
+          "bm25_score": 5.049943,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 3,
+          "explain_rank": 4,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "消息通知-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "消息通知 PRD V1.0 › 3. 模板与埋点 › 3.2 触达埋点",
+          "score": 0.030118,
+          "vector_score": 0.34234,
+          "bm25_score": 3.292348,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 1,
+          "explain_rank": 5,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 5,
+      "latency_ms": 139
+    },
+    {
+      "id": "S25",
+      "type": "single_hop",
+      "query": "非交易类通知允许在几点到几点发送？",
+      "note": "",
+      "expected": [
+        {
+          "doc": "消息通知-PRD-V1.0.md",
+          "heading_path": "消息通知 PRD V1.0 › 2. 通知规则 › 2.3 触达时间",
+          "rank": {
+            "raw": 1,
+            "explain": 1
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 1,
+        "explain": 1
+      },
+      "reciprocal_rank": {
+        "raw": 1.0,
+        "explain": 1.0
+      },
+      "version": {
+        "expected": [
+          "消息通知-prd@1"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "消息通知-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "消息通知 PRD V1.0 › 2. 通知规则 › 2.3 触达时间",
+          "score": 0.032522,
+          "vector_score": 0.314999,
+          "bm25_score": 14.486924,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 3,
+          "explain_rank": 1,
+          "relevant": true
+        },
+        {
+          "rank": 2,
+          "doc_name": "消息通知-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "消息通知 PRD V1.0 › 2. 通知规则 › 2.2 发送频控",
+          "score": 0.032266,
+          "vector_score": 0.322273,
+          "bm25_score": 10.140458,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 2,
+          "explain_rank": 2,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "消息通知-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "消息通知 PRD V1.0 › 3. 模板与埋点 › 3.2 触达埋点",
+          "score": 0.030536,
+          "vector_score": 0.182949,
+          "bm25_score": 5.61322,
+          "explain_eligible": true,
+          "explain_cause": "lexical",
+          "explain_term_hits": 2,
+          "explain_rank": 3,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "消息通知-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "消息通知 PRD V1.0 › 2. 通知规则 › 2.1 渠道选择",
+          "score": 0.030214,
+          "vector_score": 0.157674,
+          "bm25_score": 11.244186,
+          "explain_eligible": true,
+          "explain_cause": "lexical",
+          "explain_term_hits": 2,
+          "explain_rank": 4,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "积分体系-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "积分体系 PRD V2.0 › 2. 业务规则 › 2.4 积分抵扣",
+          "score": 0.028992,
+          "vector_score": 0.173784,
+          "bm25_score": 3.809115,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 1,
+          "explain_rank": null,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 4,
+      "latency_ms": 129
+    },
+    {
+      "id": "S26",
+      "type": "single_hop",
+      "query": "积分过期提醒发送对应哪个埋点事件，带哪些属性？",
+      "note": "表格行检索",
+      "expected": [
+        {
+          "doc": "数据埋点-PRD-V1.0.md",
+          "heading_path": "数据埋点 PRD V1.0 › 2. 事件规范 › 2.3 核心事件清单",
+          "rank": {
+            "raw": 3,
+            "explain": 3
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 3,
+        "explain": 3
+      },
+      "reciprocal_rank": {
+        "raw": 0.333333,
+        "explain": 0.333333
+      },
+      "version": {
+        "expected": [
+          "数据埋点-prd@1"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "数据埋点-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "数据埋点 PRD V1.0 › 1. 背景与目标",
+          "score": 0.031754,
+          "vector_score": 0.407014,
+          "bm25_score": 8.227873,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 3,
+          "explain_rank": 1,
+          "relevant": false
+        },
+        {
+          "rank": 2,
+          "doc_name": "积分体系-PRD-V3.0.md",
+          "version": "V3.0",
+          "heading_path": "积分体系 PRD V3.0 › 3. 存量与兼容 › 3.2 监控与告警",
+          "score": 0.031319,
+          "vector_score": 0.445554,
+          "bm25_score": 6.617363,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 4,
+          "explain_rank": 2,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "数据埋点-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "数据埋点 PRD V1.0 › 2. 事件规范 › 2.3 核心事件清单",
+          "score": 0.031099,
+          "vector_score": 0.255654,
+          "bm25_score": 13.290359,
+          "explain_eligible": true,
+          "explain_cause": "lexical",
+          "explain_term_hits": 7,
+          "explain_rank": 3,
+          "relevant": true
+        },
+        {
+          "rank": 4,
+          "doc_name": "数据埋点-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "数据埋点 PRD V1.0 › 3. 数据质量 › 3.1 校验规则",
+          "score": 0.031025,
+          "vector_score": 0.403461,
+          "bm25_score": 6.930434,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 2,
+          "explain_rank": 4,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "数据埋点-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "数据埋点 PRD V1.0 › 2. 事件规范 › 2.1 事件命名",
+          "score": 0.030769,
+          "vector_score": 0.365997,
+          "bm25_score": 7.634436,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 2,
+          "explain_rank": 5,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 5,
+      "latency_ms": 130
+    },
+    {
+      "id": "S27",
+      "type": "single_hop",
+      "query": "埋点必填属性缺失率多高会告警？",
+      "note": "",
+      "expected": [
+        {
+          "doc": "数据埋点-PRD-V1.0.md",
+          "heading_path": "数据埋点 PRD V1.0 › 3. 数据质量 › 3.1 校验规则",
+          "rank": {
+            "raw": 1,
+            "explain": 1
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 1,
+        "explain": 1
+      },
+      "reciprocal_rank": {
+        "raw": 1.0,
+        "explain": 1.0
+      },
+      "version": {
+        "expected": [
+          "数据埋点-prd@1"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "数据埋点-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "数据埋点 PRD V1.0 › 3. 数据质量 › 3.1 校验规则",
+          "score": 0.032787,
+          "vector_score": 0.40696,
+          "bm25_score": 21.028985,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 5,
+          "explain_rank": 1,
+          "relevant": true
+        },
+        {
+          "rank": 2,
+          "doc_name": "积分体系-PRD-V3.0.md",
+          "version": "V3.0",
+          "heading_path": "积分体系 PRD V3.0 › 2. 业务规则 › 2.2 过期策略",
+          "score": 0.016129,
+          "vector_score": 0.277878,
+          "bm25_score": 0.0,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 0,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "数据埋点-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "数据埋点 PRD V1.0 › 2. 事件规范 › 2.2 必填属性",
+          "score": 0.016129,
+          "vector_score": 0.0,
+          "bm25_score": 9.142208,
+          "explain_eligible": true,
+          "explain_cause": "lexical",
+          "explain_term_hits": 3,
+          "explain_rank": 2,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "会员等级-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "会员等级 PRD V1.0 › 2. 等级规则 › 2.1 等级评定",
+          "score": 0.015873,
+          "vector_score": 0.270044,
+          "bm25_score": 0.0,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 0,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "积分体系-PRD-V3.0.md",
+          "version": "V3.0",
+          "heading_path": "积分体系 PRD V3.0 › 3. 存量与兼容 › 3.2 监控与告警",
+          "score": 0.015873,
+          "vector_score": 0.0,
+          "bm25_score": 5.020035,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 1,
+          "explain_rank": null,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 2,
+      "latency_ms": 129
+    },
+    {
+      "id": "S28",
+      "type": "single_hop",
+      "query": "搜索无结果页能不能展示空白页，需要展示什么？",
+      "note": "空白页表述仅出现在 2.3",
+      "expected": [
+        {
+          "doc": "搜索推荐-PRD-V1.0.md",
+          "heading_path": "搜索推荐 PRD V1.0 › 2. 搜索规则 › 2.3 搜索无结果",
+          "rank": {
+            "raw": 1,
+            "explain": 1
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 1,
+        "explain": 1
+      },
+      "reciprocal_rank": {
+        "raw": 1.0,
+        "explain": 1.0
+      },
+      "version": {
+        "expected": [
+          "搜索推荐-prd@1"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "搜索推荐-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "搜索推荐 PRD V1.0 › 2. 搜索规则 › 2.3 搜索无结果",
+          "score": 0.032787,
+          "vector_score": 0.591271,
+          "bm25_score": 36.663006,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 4,
+          "explain_rank": 1,
+          "relevant": true
+        },
+        {
+          "rank": 2,
+          "doc_name": "搜索推荐-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "搜索推荐 PRD V1.0",
+          "score": 0.03055,
+          "vector_score": 0.247084,
+          "bm25_score": 3.362081,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 1,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "搜索推荐-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "搜索推荐 PRD V1.0 › 3. 推荐位 › 3.1 首页推荐",
+          "score": 0.029462,
+          "vector_score": 0.176966,
+          "bm25_score": 14.199797,
+          "explain_eligible": true,
+          "explain_cause": "lexical",
+          "explain_term_hits": 2,
+          "explain_rank": 2,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "会员等级-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "会员等级 PRD V1.0 › 2. 等级规则 › 2.1 等级评定",
+          "score": 0.016129,
+          "vector_score": 0.268583,
+          "bm25_score": 0.0,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 0,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "结算对账-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "结算对账 PRD V2.0",
+          "score": 0.015873,
+          "vector_score": 0.263077,
+          "bm25_score": 0.0,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 0,
+          "explain_rank": null,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 2,
+      "latency_ms": 140
+    },
+    {
+      "id": "S29",
+      "type": "single_hop",
+      "query": "同一商品在首页推荐位 24 小时内最多曝光几次？",
+      "note": "",
+      "expected": [
+        {
+          "doc": "搜索推荐-PRD-V1.0.md",
+          "heading_path": "搜索推荐 PRD V1.0 › 3. 推荐位 › 3.2 推荐频控",
+          "rank": {
+            "raw": 1,
+            "explain": 1
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 1,
+        "explain": 1
+      },
+      "reciprocal_rank": {
+        "raw": 1.0,
+        "explain": 1.0
+      },
+      "version": {
+        "expected": [
+          "搜索推荐-prd@1"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "搜索推荐-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "搜索推荐 PRD V1.0 › 3. 推荐位 › 3.2 推荐频控",
+          "score": 0.032787,
+          "vector_score": 0.675094,
+          "bm25_score": 41.928507,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 7,
+          "explain_rank": 1,
+          "relevant": true
+        },
+        {
+          "rank": 2,
+          "doc_name": "搜索推荐-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "搜索推荐 PRD V1.0 › 3. 推荐位 › 3.1 首页推荐",
+          "score": 0.032258,
+          "vector_score": 0.4794,
+          "bm25_score": 17.860021,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 3,
+          "explain_rank": 2,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "搜索推荐-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "搜索推荐 PRD V1.0 › 1. 背景与目标",
+          "score": 0.031258,
+          "vector_score": 0.305011,
+          "bm25_score": 14.135921,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 3,
+          "explain_rank": 3,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "退款售后-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "退款售后 PRD V1.0 › 2. 退款规则 › 2.1 退款类型",
+          "score": 0.029514,
+          "vector_score": 0.305077,
+          "bm25_score": 5.961646,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 1,
+          "explain_rank": 4,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "搜索推荐-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "搜索推荐 PRD V1.0 › 2. 搜索规则 › 2.1 召回策略",
+          "score": 0.029387,
+          "vector_score": 0.307259,
+          "bm25_score": 5.260486,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 2,
+          "explain_rank": 5,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 5,
+      "latency_ms": 136
+    },
+    {
+      "id": "S30",
+      "type": "single_hop",
+      "query": "密码连续输错几次会锁定账号，锁多久？",
+      "note": "",
+      "expected": [
+        {
+          "doc": "账户安全-PRD-V1.0.md",
+          "heading_path": "账户安全 PRD V1.0 › 2. 登录与设备 › 2.1 登录方式",
+          "rank": {
+            "raw": 1,
+            "explain": 1
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 1,
+        "explain": 1
+      },
+      "reciprocal_rank": {
+        "raw": 1.0,
+        "explain": 1.0
+      },
+      "version": {
+        "expected": [
+          "账户安全-prd@1"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "账户安全-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "账户安全 PRD V1.0 › 2. 登录与设备 › 2.1 登录方式",
+          "score": 0.032787,
+          "vector_score": 0.41284,
+          "bm25_score": 18.166111,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 4,
+          "explain_rank": 1,
+          "relevant": true
+        },
+        {
+          "rank": 2,
+          "doc_name": "积分体系-PRD-V3.0.md",
+          "version": "V3.0",
+          "heading_path": "积分体系 PRD V3.0 › 2. 业务规则 › 2.1 积分发放",
+          "score": 0.031514,
+          "vector_score": 0.260477,
+          "bm25_score": 2.708009,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 1,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "数据埋点-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "数据埋点 PRD V1.0 › 3. 数据质量 › 3.1 校验规则",
+          "score": 0.030777,
+          "vector_score": 0.150941,
+          "bm25_score": 2.852625,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 1,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "积分体系-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "积分体系 PRD V2.0 › 2. 业务规则 › 2.1 积分发放",
+          "score": 0.03009,
+          "vector_score": 0.211752,
+          "bm25_score": 2.430746,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 1,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "账户安全-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "账户安全 PRD V1.0 › 1. 背景与目标",
+          "score": 0.016129,
+          "vector_score": 0.0,
+          "bm25_score": 3.498918,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 1,
+          "explain_rank": null,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 1,
+      "latency_ms": 154
+    },
+    {
+      "id": "S31",
+      "type": "single_hop",
+      "query": "异地登录后多久内的积分兑换需要二次验证？",
+      "note": "",
+      "expected": [
+        {
+          "doc": "账户安全-PRD-V1.0.md",
+          "heading_path": "账户安全 PRD V1.0 › 2. 登录与设备 › 2.2 异地登录",
+          "rank": {
+            "raw": 1,
+            "explain": 1
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 1,
+        "explain": 1
+      },
+      "reciprocal_rank": {
+        "raw": 1.0,
+        "explain": 1.0
+      },
+      "version": {
+        "expected": [
+          "账户安全-prd@1"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "账户安全-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "账户安全 PRD V1.0 › 2. 登录与设备 › 2.2 异地登录",
+          "score": 0.032787,
+          "vector_score": 0.46475,
+          "bm25_score": 25.806841,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 6,
+          "explain_rank": 1,
+          "relevant": true
+        },
+        {
+          "rank": 2,
+          "doc_name": "风控规则-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "风控规则 PRD V1.0 › 2. 风控规则 › 2.2 渠道限额对照表",
+          "score": 0.030415,
+          "vector_score": 0.413535,
+          "bm25_score": 3.996938,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 3,
+          "explain_rank": 2,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "积分体系-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "积分体系 PRD V1.0 › 2. 业务规则 › 2.1 积分发放",
+          "score": 0.029469,
+          "vector_score": 0.239132,
+          "bm25_score": 5.025152,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 1,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "积分体系-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "积分体系 PRD V2.0 › 2. 业务规则 › 2.3 抵扣顺序",
+          "score": 0.027588,
+          "vector_score": 0.237775,
+          "bm25_score": 3.435557,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 1,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "账户安全-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "账户安全 PRD V1.0 › 1. 背景与目标",
+          "score": 0.016129,
+          "vector_score": 0.0,
+          "bm25_score": 12.570947,
+          "explain_eligible": true,
+          "explain_cause": "lexical",
+          "explain_term_hits": 5,
+          "explain_rank": 3,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 3,
+      "latency_ms": 132
+    },
+    {
+      "id": "S32",
+      "type": "single_hop",
+      "query": "敏感操作日志要保留多少天？",
+      "note": "",
+      "expected": [
+        {
+          "doc": "账户安全-PRD-V1.0.md",
+          "heading_path": "账户安全 PRD V1.0 › 3. 敏感操作 › 3.2 操作日志",
+          "rank": {
+            "raw": 1,
+            "explain": 1
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 1,
+        "explain": 1
+      },
+      "reciprocal_rank": {
+        "raw": 1.0,
+        "explain": 1.0
+      },
+      "version": {
+        "expected": [
+          "账户安全-prd@1"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "账户安全-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "账户安全 PRD V1.0 › 3. 敏感操作 › 3.2 操作日志",
+          "score": 0.032787,
+          "vector_score": 0.463082,
+          "bm25_score": 22.360827,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 4,
+          "explain_rank": 1,
+          "relevant": true
+        },
+        {
+          "rank": 2,
+          "doc_name": "账户安全-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "账户安全 PRD V1.0 › 3. 敏感操作 › 3.1 二次验证范围",
+          "score": 0.032002,
+          "vector_score": 0.253009,
+          "bm25_score": 6.862354,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 2,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "会员等级-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "会员等级 PRD V2.0 › 3. 权益发放 › 3.2 权益回收",
+          "score": 0.03055,
+          "vector_score": 0.181323,
+          "bm25_score": 3.365883,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 1,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "会员等级-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "会员等级 PRD V1.0 › 2. 等级规则 › 2.3 降级保护",
+          "score": 0.027212,
+          "vector_score": 0.130826,
+          "bm25_score": 1.740638,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 0,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "风控规则-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "风控规则 PRD V1.0 › 3. 处置与申诉 › 3.2 申诉通道",
+          "score": 0.027212,
+          "vector_score": 0.123114,
+          "bm25_score": 1.784208,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 0,
+          "explain_rank": null,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 1,
+      "latency_ms": 129
+    },
+    {
+      "id": "M01",
+      "type": "multi_hop",
+      "query": "积分过期提醒的发送渠道在消息通知里是怎么规定的？",
+      "note": "",
+      "expected": [
+        {
+          "doc": "积分体系-PRD-V3.0.md",
+          "heading_path": "积分体系 PRD V3.0 › 2. 业务规则 › 2.3 过期提醒",
+          "rank": {
+            "raw": 5,
+            "explain": 5
+          }
+        },
+        {
+          "doc": "消息通知-PRD-V1.0.md",
+          "heading_path": "消息通知 PRD V1.0 › 2. 通知规则 › 2.1 渠道选择",
+          "rank": {
+            "raw": null,
+            "explain": null
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 5,
+        "explain": 5
+      },
+      "reciprocal_rank": {
+        "raw": 0.2,
+        "explain": 0.2
+      },
+      "version": {
+        "expected": [
+          "消息通知-prd@1",
+          "积分体系-prd@3"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "消息通知-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "消息通知 PRD V1.0 › 2. 通知规则 › 2.3 触达时间",
+          "score": 0.032787,
+          "vector_score": 0.322613,
+          "bm25_score": 12.474933,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 3,
+          "explain_rank": 1,
+          "relevant": false
+        },
+        {
+          "rank": 2,
+          "doc_name": "消息通知-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "消息通知 PRD V1.0 › 1. 背景与目标",
+          "score": 0.032002,
+          "vector_score": 0.300274,
+          "bm25_score": 11.191306,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 3,
+          "explain_rank": 2,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "消息通知-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "消息通知 PRD V1.0 › 3. 模板与埋点 › 3.2 触达埋点",
+          "score": 0.031514,
+          "vector_score": 0.250467,
+          "bm25_score": 11.529015,
+          "explain_eligible": true,
+          "explain_cause": "lexical",
+          "explain_term_hits": 4,
+          "explain_rank": 3,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "消息通知-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "消息通知 PRD V1.0 › 3. 模板与埋点 › 3.1 模板管理",
+          "score": 0.031258,
+          "vector_score": 0.291923,
+          "bm25_score": 9.657669,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 4,
+          "explain_rank": 4,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "积分体系-PRD-V3.0.md",
+          "version": "V3.0",
+          "heading_path": "积分体系 PRD V3.0 › 2. 业务规则 › 2.3 过期提醒",
+          "score": 0.02971,
+          "vector_score": 0.166312,
+          "bm25_score": 9.976327,
+          "explain_eligible": true,
+          "explain_cause": "lexical",
+          "explain_term_hits": 4,
+          "explain_rank": 5,
+          "relevant": true
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 5,
+      "latency_ms": 127
+    },
+    {
+      "id": "M02",
+      "type": "multi_hop",
+      "query": "黑金会员的积分倍率与单笔抵扣上限分别是多少？",
+      "note": "",
+      "expected": [
+        {
+          "doc": "会员等级-PRD-V2.0.md",
+          "heading_path": "会员等级 PRD V2.0 › 2. 等级规则 › 2.2 等级权益表",
+          "rank": {
+            "raw": 4,
+            "explain": 4
+          }
+        },
+        {
+          "doc": "积分体系-PRD-V3.0.md",
+          "heading_path": "积分体系 PRD V3.0 › 2. 业务规则 › 2.4 积分抵扣",
+          "rank": {
+            "raw": 1,
+            "explain": 1
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 1,
+        "explain": 1
+      },
+      "reciprocal_rank": {
+        "raw": 1.0,
+        "explain": 1.0
+      },
+      "version": {
+        "expected": [
+          "会员等级-prd@2",
+          "积分体系-prd@3"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "积分体系-PRD-V3.0.md",
+          "version": "V3.0",
+          "heading_path": "积分体系 PRD V3.0 › 2. 业务规则 › 2.4 积分抵扣",
+          "score": 0.032787,
+          "vector_score": 0.565968,
+          "bm25_score": 13.883816,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 6,
+          "explain_rank": 1,
+          "relevant": true
+        },
+        {
+          "rank": 2,
+          "doc_name": "积分体系-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "积分体系 PRD V1.0 › 1. 背景与目标",
+          "score": 0.031754,
+          "vector_score": 0.470324,
+          "bm25_score": 7.675354,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 3,
+          "explain_rank": 2,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "积分体系-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "积分体系 PRD V2.0 › 2. 业务规则 › 2.4 积分抵扣",
+          "score": 0.031514,
+          "vector_score": 0.424942,
+          "bm25_score": 9.339293,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 4,
+          "explain_rank": 3,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "会员等级-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "会员等级 PRD V2.0 › 2. 等级规则 › 2.2 等级权益表",
+          "score": 0.03101,
+          "vector_score": 0.443037,
+          "bm25_score": 7.313502,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 5,
+          "explain_rank": 4,
+          "relevant": true
+        },
+        {
+          "rank": 5,
+          "doc_name": "会员等级-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "会员等级 PRD V1.0 › 2. 等级规则 › 2.2 等级权益表",
+          "score": 0.030798,
+          "vector_score": 0.460651,
+          "bm25_score": 6.345862,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 4,
+          "explain_rank": 5,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 5,
+      "latency_ms": 120
+    },
+    {
+      "id": "M03",
+      "type": "multi_hop",
+      "query": "订单全额退款时积分和优惠券分别怎么退回？",
+      "note": "同文档相邻章节",
+      "expected": [
+        {
+          "doc": "退款售后-PRD-V1.0.md",
+          "heading_path": "退款售后 PRD V1.0 › 2. 退款规则 › 2.2 积分退回",
+          "rank": {
+            "raw": 1,
+            "explain": 1
+          }
+        },
+        {
+          "doc": "退款售后-PRD-V1.0.md",
+          "heading_path": "退款售后 PRD V1.0 › 2. 退款规则 › 2.3 优惠券退回",
+          "rank": {
+            "raw": 2,
+            "explain": 2
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 1,
+        "explain": 1
+      },
+      "reciprocal_rank": {
+        "raw": 1.0,
+        "explain": 1.0
+      },
+      "version": {
+        "expected": [
+          "退款售后-prd@1"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "退款售后-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "退款售后 PRD V1.0 › 2. 退款规则 › 2.2 积分退回",
+          "score": 0.032522,
+          "vector_score": 0.462573,
+          "bm25_score": 15.775594,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 5,
+          "explain_rank": 1,
+          "relevant": true
+        },
+        {
+          "rank": 2,
+          "doc_name": "退款售后-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "退款售后 PRD V1.0 › 2. 退款规则 › 2.3 优惠券退回",
+          "score": 0.032522,
+          "vector_score": 0.345969,
+          "bm25_score": 16.101879,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 4,
+          "explain_rank": 2,
+          "relevant": true
+        },
+        {
+          "rank": 3,
+          "doc_name": "积分体系-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "积分体系 PRD V1.0 › 3. 异常处理 › 3.1 退款扣减",
+          "score": 0.031258,
+          "vector_score": 0.328717,
+          "bm25_score": 10.092684,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 4,
+          "explain_rank": 3,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "退款售后-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "退款售后 PRD V1.0 › 1. 背景与目标",
+          "score": 0.030777,
+          "vector_score": 0.272012,
+          "bm25_score": 10.270525,
+          "explain_eligible": true,
+          "explain_cause": "lexical",
+          "explain_term_hits": 4,
+          "explain_rank": 4,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "优惠券-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "优惠券 PRD V1.0 › 2. 券规则 › 2.3 有效期与退券",
+          "score": 0.030579,
+          "vector_score": 0.254354,
+          "bm25_score": 14.540511,
+          "explain_eligible": true,
+          "explain_cause": "lexical",
+          "explain_term_hits": 5,
+          "explain_rank": 5,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 5,
+      "latency_ms": 113
+    },
+    {
+      "id": "M04",
+      "type": "multi_hop",
+      "query": "结算周期从 T+7 改成 T+3 后，对账差异阈值有什么变化？",
+      "note": "",
+      "expected": [
+        {
+          "doc": "结算对账-PRD-V2.0.md",
+          "heading_path": "结算对账 PRD V2.0 › 2. 结算规则 › 2.1 结算周期",
+          "rank": {
+            "raw": 3,
+            "explain": 3
+          }
+        },
+        {
+          "doc": "结算对账-PRD-V2.0.md",
+          "heading_path": "结算对账 PRD V2.0 › 3. 异常处理 › 3.1 差异处理",
+          "rank": {
+            "raw": 4,
+            "explain": 4
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 3,
+        "explain": 3
+      },
+      "reciprocal_rank": {
+        "raw": 0.333333,
+        "explain": 0.333333
+      },
+      "version": {
+        "expected": [
+          "结算对账-prd@2"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "结算对账-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "结算对账 PRD V2.0 › 1. 版本变更说明",
+          "score": 0.032787,
+          "vector_score": 0.531644,
+          "bm25_score": 18.797875,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 3,
+          "explain_rank": 1,
+          "relevant": false
+        },
+        {
+          "rank": 2,
+          "doc_name": "结算对账-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "结算对账 PRD V1.0 › 2. 结算规则 › 2.1 结算周期",
+          "score": 0.032002,
+          "vector_score": 0.429582,
+          "bm25_score": 17.535553,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 3,
+          "explain_rank": 2,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "结算对账-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "结算对账 PRD V2.0 › 2. 结算规则 › 2.1 结算周期",
+          "score": 0.031754,
+          "vector_score": 0.449413,
+          "bm25_score": 15.360831,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 3,
+          "explain_rank": 3,
+          "relevant": true
+        },
+        {
+          "rank": 4,
+          "doc_name": "结算对账-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "结算对账 PRD V2.0 › 3. 异常处理 › 3.1 差异处理",
+          "score": 0.031258,
+          "vector_score": 0.331361,
+          "bm25_score": 15.788405,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 4,
+          "explain_rank": 4,
+          "relevant": true
+        },
+        {
+          "rank": 5,
+          "doc_name": "结算对账-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "结算对账 PRD V1.0 › 1. 背景与目标",
+          "score": 0.030536,
+          "vector_score": 0.310996,
+          "bm25_score": 13.730932,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 2,
+          "explain_rank": 5,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 5,
+      "latency_ms": 116
+    },
+    {
+      "id": "M05",
+      "type": "multi_hop",
+      "query": "积分抵扣与优惠券叠加规则在积分体系和优惠券两边的口径是否一致？",
+      "note": "",
+      "expected": [
+        {
+          "doc": "积分体系-PRD-V2.0.md",
+          "heading_path": "积分体系 PRD V2.0 › 2. 业务规则 › 2.4 积分抵扣",
+          "rank": {
+            "raw": 3,
+            "explain": 3
+          }
+        },
+        {
+          "doc": "优惠券-PRD-V1.0.md",
+          "heading_path": "优惠券 PRD V1.0 › 2. 券规则 › 2.2 叠加规则",
+          "rank": {
+            "raw": 1,
+            "explain": 1
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 1,
+        "explain": 1
+      },
+      "reciprocal_rank": {
+        "raw": 1.0,
+        "explain": 1.0
+      },
+      "version": {
+        "expected": [
+          "优惠券-prd@1",
+          "积分体系-prd@2"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "优惠券-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "优惠券 PRD V1.0 › 2. 券规则 › 2.2 叠加规则",
+          "score": 0.032787,
+          "vector_score": 0.516995,
+          "bm25_score": 18.650792,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 6,
+          "explain_rank": 1,
+          "relevant": true
+        },
+        {
+          "rank": 2,
+          "doc_name": "积分体系-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "积分体系 PRD V1.0 › 2. 业务规则 › 2.3 积分抵扣",
+          "score": 0.032002,
+          "vector_score": 0.500365,
+          "bm25_score": 14.074452,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 5,
+          "explain_rank": 2,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "积分体系-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "积分体系 PRD V2.0 › 2. 业务规则 › 2.4 积分抵扣",
+          "score": 0.031514,
+          "vector_score": 0.391444,
+          "bm25_score": 14.937059,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 6,
+          "explain_rank": 3,
+          "relevant": true
+        },
+        {
+          "rank": 4,
+          "doc_name": "积分体系-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "积分体系 PRD V1.0 › 2. 业务规则 › 2.1 积分发放",
+          "score": 0.030077,
+          "vector_score": 0.380489,
+          "bm25_score": 11.738228,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 5,
+          "explain_rank": 4,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "账户安全-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "账户安全 PRD V1.0 › 1. 背景与目标",
+          "score": 0.029206,
+          "vector_score": 0.414759,
+          "bm25_score": 8.320163,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 2,
+          "explain_rank": 5,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 5,
+      "latency_ms": 113
+    },
+    {
+      "id": "M06",
+      "type": "multi_hop",
+      "query": "风控延迟复核冻结积分后，账户安全侧对高价值兑换有什么验证要求？",
+      "note": "",
+      "expected": [
+        {
+          "doc": "风控规则-PRD-V1.0.md",
+          "heading_path": "风控规则 PRD V1.0 › 3. 处置与申诉 › 3.1 处置措施",
+          "rank": {
+            "raw": 3,
+            "explain": 3
+          }
+        },
+        {
+          "doc": "账户安全-PRD-V1.0.md",
+          "heading_path": "账户安全 PRD V1.0 › 3. 敏感操作 › 3.1 二次验证范围",
+          "rank": {
+            "raw": null,
+            "explain": null
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 3,
+        "explain": 3
+      },
+      "reciprocal_rank": {
+        "raw": 0.333333,
+        "explain": 0.333333
+      },
+      "version": {
+        "expected": [
+          "账户安全-prd@1",
+          "风控规则-prd@1"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "风控规则-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "风控规则 PRD V1.0 › 2. 风控规则 › 2.1 规则类型",
+          "score": 0.031498,
+          "vector_score": 0.376698,
+          "bm25_score": 14.181389,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 3,
+          "explain_rank": 1,
+          "relevant": false
+        },
+        {
+          "rank": 2,
+          "doc_name": "积分体系-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "积分体系 PRD V1.0 › 3. 异常处理 › 3.2 风控冻结",
+          "score": 0.03101,
+          "vector_score": 0.318518,
+          "bm25_score": 13.302523,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 4,
+          "explain_rank": 2,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "风控规则-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "风控规则 PRD V1.0 › 3. 处置与申诉 › 3.1 处置措施",
+          "score": 0.030622,
+          "vector_score": 0.276109,
+          "bm25_score": 15.361719,
+          "explain_eligible": true,
+          "explain_cause": "lexical",
+          "explain_term_hits": 5,
+          "explain_rank": 3,
+          "relevant": true
+        },
+        {
+          "rank": 4,
+          "doc_name": "账户安全-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "账户安全 PRD V1.0 › 1. 背景与目标",
+          "score": 0.03031,
+          "vector_score": 0.283805,
+          "bm25_score": 12.481398,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 5,
+          "explain_rank": 4,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "风控规则-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "风控规则 PRD V1.0 › 2. 风控规则 › 2.2 渠道限额对照表",
+          "score": 0.029857,
+          "vector_score": 0.308709,
+          "bm25_score": 8.718972,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 5,
+          "explain_rank": 5,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 5,
+      "latency_ms": 102
+    },
+    {
+      "id": "M07",
+      "type": "multi_hop",
+      "query": "积分过期提醒的埋点事件与通知触达埋点分别记录什么？",
+      "note": "",
+      "expected": [
+        {
+          "doc": "数据埋点-PRD-V1.0.md",
+          "heading_path": "数据埋点 PRD V1.0 › 2. 事件规范 › 2.3 核心事件清单",
+          "rank": {
+            "raw": 3,
+            "explain": 3
+          }
+        },
+        {
+          "doc": "消息通知-PRD-V1.0.md",
+          "heading_path": "消息通知 PRD V1.0 › 3. 模板与埋点 › 3.2 触达埋点",
+          "rank": {
+            "raw": 1,
+            "explain": 1
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 1,
+        "explain": 1
+      },
+      "reciprocal_rank": {
+        "raw": 1.0,
+        "explain": 1.0
+      },
+      "version": {
+        "expected": [
+          "数据埋点-prd@1",
+          "消息通知-prd@1"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "消息通知-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "消息通知 PRD V1.0 › 3. 模板与埋点 › 3.2 触达埋点",
+          "score": 0.032787,
+          "vector_score": 0.370929,
+          "bm25_score": 17.297614,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 4,
+          "explain_rank": 1,
+          "relevant": true
+        },
+        {
+          "rank": 2,
+          "doc_name": "数据埋点-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "数据埋点 PRD V1.0 › 1. 背景与目标",
+          "score": 0.032002,
+          "vector_score": 0.303928,
+          "bm25_score": 12.873527,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 3,
+          "explain_rank": 2,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "数据埋点-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "数据埋点 PRD V1.0 › 2. 事件规范 › 2.3 核心事件清单",
+          "score": 0.03055,
+          "vector_score": 0.275251,
+          "bm25_score": 10.917076,
+          "explain_eligible": true,
+          "explain_cause": "lexical",
+          "explain_term_hits": 5,
+          "explain_rank": 3,
+          "relevant": true
+        },
+        {
+          "rank": 4,
+          "doc_name": "积分体系-PRD-V3.0.md",
+          "version": "V3.0",
+          "heading_path": "积分体系 PRD V3.0 › 2. 业务规则 › 2.3 过期提醒",
+          "score": 0.030415,
+          "vector_score": 0.320956,
+          "bm25_score": 6.854522,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 3,
+          "explain_rank": 4,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "数据埋点-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "数据埋点 PRD V1.0 › 2. 事件规范 › 2.1 事件命名",
+          "score": 0.030303,
+          "vector_score": 0.275898,
+          "bm25_score": 10.016463,
+          "explain_eligible": true,
+          "explain_cause": "lexical",
+          "explain_term_hits": 2,
+          "explain_rank": 5,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 5,
+      "latency_ms": 109
+    },
+    {
+      "id": "M08",
+      "type": "multi_hop",
+      "query": "会员等级权益生效时间与积分倍率应用时机是怎么衔接的？",
+      "note": "",
+      "expected": [
+        {
+          "doc": "会员等级-PRD-V1.0.md",
+          "heading_path": "会员等级 PRD V1.0 › 3. 权益发放 › 3.1 权益生效",
+          "rank": {
+            "raw": 1,
+            "explain": 1
+          }
+        },
+        {
+          "doc": "积分体系-PRD-V1.0.md",
+          "heading_path": "积分体系 PRD V1.0 › 2. 业务规则 › 2.1 积分发放",
+          "rank": {
+            "raw": null,
+            "explain": null
+          }
+        }
+      ],
+      "first_rank": {
+        "raw": 1,
+        "explain": 1
+      },
+      "reciprocal_rank": {
+        "raw": 1.0,
+        "explain": 1.0
+      },
+      "version": {
+        "expected": [
+          "会员等级-prd@1",
+          "积分体系-prd@1"
+        ],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": 1,
+          "explain": 1
+        },
+        "top1_matches": {
+          "raw": true,
+          "explain": true
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "会员等级-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "会员等级 PRD V1.0 › 3. 权益发放 › 3.1 权益生效",
+          "score": 0.032787,
+          "vector_score": 0.435658,
+          "bm25_score": 19.732131,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 7,
+          "explain_rank": 1,
+          "relevant": true
+        },
+        {
+          "rank": 2,
+          "doc_name": "会员等级-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "会员等级 PRD V2.0 › 3. 权益发放 › 3.1 权益生效",
+          "score": 0.032258,
+          "vector_score": 0.419499,
+          "bm25_score": 13.595269,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 4,
+          "explain_rank": 2,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "会员等级-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "会员等级 PRD V1.0 › 2. 等级规则 › 2.2 等级权益表",
+          "score": 0.031498,
+          "vector_score": 0.381453,
+          "bm25_score": 8.6878,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 5,
+          "explain_rank": 3,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "会员等级-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "会员等级 PRD V2.0 › 2. 等级规则 › 2.2 等级权益表",
+          "score": 0.030769,
+          "vector_score": 0.337315,
+          "bm25_score": 8.006872,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 5,
+          "explain_rank": 4,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "会员等级-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "会员等级 PRD V2.0 › 2. 等级规则 › 2.3 降级保护",
+          "score": 0.029418,
+          "vector_score": 0.226249,
+          "bm25_score": 6.555942,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 3,
+          "explain_rank": null,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 4,
+      "latency_ms": 112
+    },
+    {
+      "id": "N01",
+      "type": "no_hit",
+      "query": "海外仓直邮的包裹多久能到，关税由谁承担？",
+      "note": "语料中无跨境物流主题",
+      "expected": [],
+      "first_rank": {
+        "raw": null,
+        "explain": null
+      },
+      "reciprocal_rank": {
+        "raw": 0.0,
+        "explain": 0.0
+      },
+      "version": {
+        "expected": [],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": null,
+          "explain": null
+        },
+        "top1_matches": {
+          "raw": null,
+          "explain": null
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "退款售后-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "退款售后 PRD V1.0 › 2. 退款规则 › 2.2 积分退回",
+          "score": 0.029324,
+          "vector_score": 0.247829,
+          "bm25_score": 1.531084,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 0,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 2,
+          "doc_name": "积分体系-PRD-V3.0.md",
+          "version": "V3.0",
+          "heading_path": "积分体系 PRD V3.0 › 2. 业务规则 › 2.1 积分发放",
+          "score": 0.029211,
+          "vector_score": 0.192665,
+          "bm25_score": 2.291458,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 0,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "风控规则-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "风控规则 PRD V1.0 › 2. 风控规则 › 2.2 渠道限额对照表",
+          "score": 0.016393,
+          "vector_score": 0.282753,
+          "bm25_score": 0.0,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 0,
+          "explain_rank": 1,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "退款售后-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "退款售后 PRD V1.0 › 3. 售后时效 › 3.2 退款到账",
+          "score": 0.016393,
+          "vector_score": 0.0,
+          "bm25_score": 5.580884,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 0,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "消息通知-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "消息通知 PRD V1.0 › 1. 背景与目标",
+          "score": 0.016129,
+          "vector_score": 0.264942,
+          "bm25_score": 0.0,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 0,
+          "explain_rank": null,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 1,
+      "latency_ms": 112
+    },
+    {
+      "id": "N02",
+      "type": "no_hit",
+      "query": "直播间打赏礼物怎么分成，主播如何提现？",
+      "note": "语料中无直播打赏主题",
+      "expected": [],
+      "first_rank": {
+        "raw": null,
+        "explain": null
+      },
+      "reciprocal_rank": {
+        "raw": 0.0,
+        "explain": 0.0
+      },
+      "version": {
+        "expected": [],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": null,
+          "explain": null
+        },
+        "top1_matches": {
+          "raw": null,
+          "explain": null
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "风控规则-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "风控规则 PRD V1.0 › 2. 风控规则 › 2.1 规则类型",
+          "score": 0.016393,
+          "vector_score": 0.33917,
+          "bm25_score": 0.0,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 0,
+          "explain_rank": 1,
+          "relevant": false
+        },
+        {
+          "rank": 2,
+          "doc_name": "优惠券-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "优惠券 PRD V1.0 › 2. 券规则 › 2.1 券类型与门槛",
+          "score": 0.016393,
+          "vector_score": 0.0,
+          "bm25_score": 3.724376,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 1,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "数据埋点-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "数据埋点 PRD V1.0 › 1. 背景与目标",
+          "score": 0.016129,
+          "vector_score": 0.330462,
+          "bm25_score": 0.0,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 0,
+          "explain_rank": 2,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "积分体系-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "积分体系 PRD V1.0",
+          "score": 0.015873,
+          "vector_score": 0.321566,
+          "bm25_score": 0.0,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 0,
+          "explain_rank": 3,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "积分体系-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "积分体系 PRD V2.0 › 2. 业务规则 › 2.1 积分发放",
+          "score": 0.015625,
+          "vector_score": 0.317702,
+          "bm25_score": 0.0,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 0,
+          "explain_rank": 4,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 4,
+      "latency_ms": 117
+    },
+    {
+      "id": "N03",
+      "type": "no_hit",
+      "query": "链上数字藏品的钱包私钥由谁保管？",
+      "note": "语料中无数字藏品主题",
+      "expected": [],
+      "first_rank": {
+        "raw": null,
+        "explain": null
+      },
+      "reciprocal_rank": {
+        "raw": 0.0,
+        "explain": 0.0
+      },
+      "version": {
+        "expected": [],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": null,
+          "explain": null
+        },
+        "top1_matches": {
+          "raw": null,
+          "explain": null
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "结算对账-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "结算对账 PRD V2.0 › 1. 版本变更说明",
+          "score": 0.031514,
+          "vector_score": 0.157866,
+          "bm25_score": 3.204786,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 0,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 2,
+          "doc_name": "退款售后-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "退款售后 PRD V1.0 › 2. 退款规则 › 2.2 积分退回",
+          "score": 0.029437,
+          "vector_score": 0.157247,
+          "bm25_score": 1.531084,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 0,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "积分体系-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "积分体系 PRD V2.0 › 1. 版本变更说明",
+          "score": 0.029418,
+          "vector_score": 0.133504,
+          "bm25_score": 2.033707,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 0,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "退款售后-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "退款售后 PRD V1.0 › 2. 退款规则 › 2.1 退款类型",
+          "score": 0.016393,
+          "vector_score": 0.299113,
+          "bm25_score": 0.0,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 0,
+          "explain_rank": 1,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "结算对账-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "结算对账 PRD V2.0 › 3. 异常处理 › 3.1 差异处理",
+          "score": 0.016393,
+          "vector_score": 0.0,
+          "bm25_score": 3.461503,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 0,
+          "explain_rank": null,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 1,
+      "latency_ms": 122
+    },
+    {
+      "id": "N04",
+      "type": "no_hit",
+      "query": "企业客户对公开票支持哪些票种？",
+      "note": "语料中无发票主题",
+      "expected": [],
+      "first_rank": {
+        "raw": null,
+        "explain": null
+      },
+      "reciprocal_rank": {
+        "raw": 0.0,
+        "explain": 0.0
+      },
+      "version": {
+        "expected": [],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": null,
+          "explain": null
+        },
+        "top1_matches": {
+          "raw": null,
+          "explain": null
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "优惠券-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "优惠券 PRD V1.0 › 1. 背景与目标",
+          "score": 0.032002,
+          "vector_score": 0.330496,
+          "bm25_score": 4.455792,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 0,
+          "explain_rank": 1,
+          "relevant": false
+        },
+        {
+          "rank": 2,
+          "doc_name": "结算对账-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "结算对账 PRD V1.0 › 1. 背景与目标",
+          "score": 0.03031,
+          "vector_score": 0.245928,
+          "bm25_score": 3.223783,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 0,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "积分体系-PRD-V3.0.md",
+          "version": "V3.0",
+          "heading_path": "积分体系 PRD V3.0 › 1. 版本变更说明",
+          "score": 0.016393,
+          "vector_score": 0.396611,
+          "bm25_score": 0.0,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 0,
+          "explain_rank": 2,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "搜索推荐-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "搜索推荐 PRD V1.0 › 3. 推荐位 › 3.2 推荐频控",
+          "score": 0.016393,
+          "vector_score": 0.0,
+          "bm25_score": 4.59286,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 0,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "结算对账-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "结算对账 PRD V2.0 › 1. 版本变更说明",
+          "score": 0.016129,
+          "vector_score": 0.384259,
+          "bm25_score": 0.0,
+          "explain_eligible": true,
+          "explain_cause": "vector",
+          "explain_term_hits": 0,
+          "explain_rank": 3,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 3,
+      "latency_ms": 111
+    },
+    {
+      "id": "N05",
+      "type": "no_hit",
+      "query": "员工内购资格如何开通，名额有多少？",
+      "note": "语料中无员工内购主题",
+      "expected": [],
+      "first_rank": {
+        "raw": null,
+        "explain": null
+      },
+      "reciprocal_rank": {
+        "raw": 0.0,
+        "explain": 0.0
+      },
+      "version": {
+        "expected": [],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": null,
+          "explain": null
+        },
+        "top1_matches": {
+          "raw": null,
+          "explain": null
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "积分体系-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "积分体系 PRD V2.0 › 2. 业务规则 › 2.4 积分抵扣",
+          "score": 0.016393,
+          "vector_score": 0.236353,
+          "bm25_score": 0.0,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 0,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 2,
+          "doc_name": "结算对账-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "结算对账 PRD V2.0 › 2. 结算规则 › 2.1 结算周期",
+          "score": 0.016393,
+          "vector_score": 0.0,
+          "bm25_score": 4.088164,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 1,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "优惠券-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "优惠券 PRD V1.0 › 2. 券规则 › 2.2 叠加规则",
+          "score": 0.016129,
+          "vector_score": 0.225553,
+          "bm25_score": 0.0,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 0,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "积分体系-PRD-V3.0.md",
+          "version": "V3.0",
+          "heading_path": "积分体系 PRD V3.0 › 1. 版本变更说明",
+          "score": 0.015873,
+          "vector_score": 0.219461,
+          "bm25_score": 0.0,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 0,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "会员等级-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "会员等级 PRD V1.0 › 2. 等级规则 › 2.3 降级保护",
+          "score": 0.015625,
+          "vector_score": 0.204082,
+          "bm25_score": 0.0,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 0,
+          "explain_rank": null,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 0,
+      "latency_ms": 114
+    },
+    {
+      "id": "N06",
+      "type": "no_hit",
+      "query": "智能音箱的语音唤醒词能不能自定义？",
+      "note": "语料中无智能硬件主题",
+      "expected": [],
+      "first_rank": {
+        "raw": null,
+        "explain": null
+      },
+      "reciprocal_rank": {
+        "raw": 0.0,
+        "explain": 0.0
+      },
+      "version": {
+        "expected": [],
+        "explicit_query_versions": [],
+        "first_rank": {
+          "raw": null,
+          "explain": null
+        },
+        "top1_matches": {
+          "raw": null,
+          "explain": null
+        }
+      },
+      "hits": [
+        {
+          "rank": 1,
+          "doc_name": "会员等级-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "会员等级 PRD V1.0 › 3. 权益发放 › 3.2 权益回收",
+          "score": 0.031281,
+          "vector_score": 0.068978,
+          "bm25_score": 1.455483,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 0,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 2,
+          "doc_name": "积分体系-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "积分体系 PRD V1.0 › 2. 业务规则 › 2.2 过期策略",
+          "score": 0.030536,
+          "vector_score": 0.080196,
+          "bm25_score": 1.218233,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 0,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 3,
+          "doc_name": "积分体系-PRD-V2.0.md",
+          "version": "V2.0",
+          "heading_path": "积分体系 PRD V2.0 › 3. 存量与兼容 › 3.1 存量积分迁移",
+          "score": 0.028898,
+          "vector_score": 0.017218,
+          "bm25_score": 1.247278,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 0,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 4,
+          "doc_name": "积分体系-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "积分体系 PRD V1.0 › 3. 异常处理 › 3.2 风控冻结",
+          "score": 0.027619,
+          "vector_score": 0.038317,
+          "bm25_score": 0.958132,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 0,
+          "explain_rank": null,
+          "relevant": false
+        },
+        {
+          "rank": 5,
+          "doc_name": "风控规则-PRD-V1.0.md",
+          "version": "V1.0",
+          "heading_path": "风控规则 PRD V1.0 › 2. 风控规则 › 2.3 设备指纹",
+          "score": 0.016393,
+          "vector_score": 0.090785,
+          "bm25_score": 0.0,
+          "explain_eligible": false,
+          "explain_cause": null,
+          "explain_term_hits": 0,
+          "explain_rank": null,
+          "relevant": false
+        }
+      ],
+      "raw_hit_count": 5,
+      "explain_hit_count": 0,
+      "latency_ms": 110
+    }
+  ]
+}

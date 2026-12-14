@@ -379,6 +379,14 @@ def test_explain_now_regenerate_feedback_and_followup_ask_lifecycle(
             for e in ws_events_1
         )
 
+        # M17-BE-001 (CCR-015): every explain.delta / explain.done carries `attempt` (primary = 1).
+        assert all(
+            e["payload"].get("attempt") == 1
+            for e in ws_events_1
+            if e["type"] == "explain.delta" and e["payload"].get("segment_id") == seg_id
+        )
+        assert ws_events_1[-1]["payload"].get("attempt") == 1
+
         # 5. PATCH /api/v1/segments/{segment_id}/feedback -> 200
         fb_resp = client.patch(
             f"/api/v1/segments/{seg_id}/feedback",
@@ -403,6 +411,8 @@ def test_explain_now_regenerate_feedback_and_followup_ask_lifecycle(
             predicate=lambda m: m["payload"].get("segment_id") == seg_id,
         )
         regen_done = ws_events_regen[-1]["payload"]
+        # M17-BE-001 (CCR-015): `regenerate` starts a fresh run, so attempt restarts at 1.
+        assert regen_done.get("attempt") == 1
         assert regen_done["verbosity"] == "concise"
         assert regen_done["sections"]["logic"] == ""
         assert regen_done["sections"]["relation"] == ""
@@ -638,6 +648,8 @@ def test_true_streaming_explain_delta_precedes_done_and_done_overrides_delta(
     assert deltas[0]["seq"] < dones[0]["seq"]
     assert deltas[0]["ts_ms"] <= dones[0]["ts_ms"]
     assert all(d["payload"]["is_mock"] is False for d in deltas)
+    # M17-BE-001 (CCR-015): primary attempt = 1 on every delta.
+    assert all(d["payload"]["attempt"] == 1 for d in deltas)
 
     order: list[str] = []
     for d in deltas:
@@ -657,6 +669,7 @@ def test_true_streaming_explain_delta_precedes_done_and_done_overrides_delta(
     # `explain.done` is authoritative (empty KB -> mandatory no-hit message, citations == [])
     done_payload = dones[0]["payload"]
     assert done_payload["is_mock"] is False
+    assert done_payload["attempt"] == 1
     assert done_payload["citations"] == []
     assert done_payload["sections"]["relation"] == NO_KB_CONTENT_EMPTY_MSG
     assert "V2 PRD §3.2" not in done_payload["sections"]["relation"]
@@ -669,3 +682,471 @@ def test_true_streaming_explain_delta_precedes_done_and_done_overrides_delta(
     ).json()["items"]
     assert len(segs) == 1
     assert segs[0]["explanation"]["sections"] == done_payload["sections"]
+
+
+# ---------------------------------------------------------------------------
+# M17-BE-001 (CCR-015): explain attempt id — primary = 1, fallback retry = 2,
+# `regenerate` restarts at 1, and `error` (with segment_id) carries the last attempt.
+# ---------------------------------------------------------------------------
+
+
+class _FailOnceTokenStreamLLMProvider(_TokenStreamLLMProvider):
+    """Primary double: the first `stream_chat` call yields `fail_tokens` then raises; later
+    calls stream the full marked output (primary failure -> fallback -> regenerate success)."""
+
+    def __init__(
+        self,
+        tokens: Sequence[str],
+        *,
+        fail_tokens: Sequence[str],
+        interval_s: float = 0.0,
+    ) -> None:
+        super().__init__(tokens, interval_s=interval_s)
+        self._fail_tokens = list(fail_tokens)
+        self.calls = 0
+
+    async def stream_chat(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        timeout_ms: int = 15000,
+        temperature: float = 0.2,
+    ) -> AsyncIterator[str]:
+        self.calls += 1
+        if self.calls == 1:
+            for token in self._fail_tokens:
+                yield token
+            raise RuntimeError("simulated primary LLM failure")
+        async for token in super().stream_chat(
+            messages, timeout_ms=timeout_ms, temperature=temperature
+        ):
+            yield token
+
+
+class _AlwaysFailingTokenStreamLLMProvider(_TokenStreamLLMProvider):
+    """LLM double that yields its tokens and then always raises (every attempt fails)."""
+
+    def __init__(self, tokens: Sequence[str], *, interval_s: float = 0.0) -> None:
+        super().__init__(tokens, interval_s=interval_s)
+        self.calls = 0
+
+    async def stream_chat(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        timeout_ms: int = 15000,
+        temperature: float = 0.2,
+    ) -> AsyncIterator[str]:
+        self.calls += 1
+        for token in self._tokens:
+            yield token
+        raise RuntimeError("simulated LLM failure")
+
+
+class _CountingTokenStreamLLMProvider(_TokenStreamLLMProvider):
+    """Token-stream double that counts `stream_chat` invocations."""
+
+    def __init__(self, tokens: Sequence[str], *, interval_s: float = 0.0) -> None:
+        super().__init__(tokens, interval_s=interval_s)
+        self.calls = 0
+
+    async def stream_chat(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        timeout_ms: int = 15000,
+        temperature: float = 0.2,
+    ) -> AsyncIterator[str]:
+        self.calls += 1
+        async for token in super().stream_chat(
+            messages, timeout_ms=timeout_ms, temperature=temperature
+        ):
+            yield token
+
+
+def _configure_primary_and_fallback_profiles(
+    client: TestClient,
+    auth_headers: dict[str, str],
+) -> None:
+    """Persist two LLM profiles (primary + fallback) so `ExplainService` can retry once."""
+    current = client.get("/api/v1/settings", headers=auth_headers).json()
+    current["llm"] = {
+        "primary_profile_id": "p_primary",
+        "fallback_profile_id": "p_fallback",
+        "profiles": [
+            {
+                "id": "p_primary",
+                "name": "Primary",
+                "provider": "openai",
+                "base_url": "http://127.0.0.1:1/v1",
+                "model": "primary-model",
+            },
+            {
+                "id": "p_fallback",
+                "name": "Fallback",
+                "provider": "openai",
+                "base_url": "http://127.0.0.1:1/v1",
+                "model": "fallback-model",
+            },
+        ],
+    }
+    resp = client.put("/api/v1/settings", headers=auth_headers, json=current)
+    assert resp.status_code == 200, resp.text
+
+
+def _start_meeting_and_seed_utterance(
+    client: TestClient,
+    ws: Any,
+    *,
+    title: str,
+    utterance_id: str,
+) -> str:
+    """Start a listening session over WS and seed one utterance; returns `meeting_id`."""
+    ws.send_json({"type": "control", "payload": {"action": "start", "meeting_title": title}})
+    started = ws.receive_json()
+    assert started["type"] == "status"
+    assert started["payload"]["state"] == "listening"
+    meeting_id = started["payload"]["meeting_id"]
+    assert meeting_id is not None
+
+    meeting_repo = client.app.state.meeting_repo  # type: ignore[union-attr]
+    meeting_repo.create_utterance(
+        utterance_id=utterance_id,
+        meeting_id=meeting_id,
+        speaker_id="spk_other",
+        channel="loopback",
+        text="这次积分过期改成滚动12个月，和V2的自然年清零不一样。",
+        start_ms=0,
+        end_ms=1500,
+    )
+    return meeting_id
+
+
+def _segment_deltas(events: list[dict[str, Any]], segment_id: str) -> list[dict[str, Any]]:
+    return [
+        e["payload"]
+        for e in events
+        if e["type"] == "explain.delta" and e["payload"].get("segment_id") == segment_id
+    ]
+
+
+def _segment_dones(events: list[dict[str, Any]], segment_id: str) -> list[dict[str, Any]]:
+    return [
+        e["payload"]
+        for e in events
+        if e["type"] == "explain.done" and e["payload"].get("segment_id") == segment_id
+    ]
+
+
+def _is_attempt_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 1
+
+
+def test_explain_attempt_increments_on_fallback_and_resets_on_regenerate(
+    client: TestClient,
+    auth_token: str,
+    auth_headers: dict[str, str],
+) -> None:
+    registry = client.app.state.provider_registry  # type: ignore[union-attr]
+    marked = (
+        "<<<TALK>>>积分有效期从自然年清零改为滚动十二个月。"
+        "<<<LOGIC>>>- 每笔积分单独记录获得时间与过期时间"
+        "<<<RELATION>>>知识库中未找到相关内容"
+        "<<<QUESTIONS>>>1. 存量积分如何迁移？"
+    )
+    primary = _FailOnceTokenStreamLLMProvider(
+        _tokenize(marked, 5),
+        fail_tokens=["<<<TALK>>>", "积分有效期从自然年清零"],
+    )
+    fallback = _CountingTokenStreamLLMProvider(_tokenize(marked, 5))
+    original_resolve = registry.resolve_llm
+
+    def _resolve(settings: Any, secrets: Any, profile_id: str | None = None) -> LLMProvider:
+        return primary if profile_id == "p_primary" else fallback
+
+    registry.resolve_llm = _resolve  # type: ignore[method-assign]
+    try:
+        _configure_primary_and_fallback_profiles(client, auth_headers)
+        with client.websocket_connect(f"/ws/events?token={auth_token}") as ws:
+            assert ws.receive_json()["type"] == "status"
+            meeting_id = _start_meeting_and_seed_utterance(
+                client, ws, title="M17 attempt 递增", utterance_id="utt_attempt"
+            )
+
+            exp_resp = client.post(
+                f"/api/v1/meetings/{meeting_id}/explain-now",
+                headers=auth_headers,
+                json={},
+            )
+            assert exp_resp.status_code == 202
+            seg_id = exp_resp.json()["segment_id"]
+
+            events = _collect_ws_until_type(
+                ws,
+                "explain.done",
+                predicate=lambda m: m["payload"].get("segment_id") == seg_id,
+            )
+
+            regen_resp = client.post(
+                f"/api/v1/segments/{seg_id}/regenerate",
+                headers=auth_headers,
+                json={},
+            )
+            assert regen_resp.status_code == 202
+            regen_events = _collect_ws_until_type(
+                ws,
+                "explain.done",
+                predicate=lambda m: m["payload"].get("segment_id") == seg_id,
+            )
+
+            ws.send_json({"type": "control", "payload": {"action": "stop"}})
+            _collect_ws_until_type(
+                ws,
+                "status",
+                predicate=lambda m: m["payload"].get("state") == "idle",
+            )
+    finally:
+        registry.resolve_llm = original_resolve
+
+    assert primary.calls == 2
+    assert fallback.calls == 1
+
+    # AC-1: primary fails after emitting -> attempt 1; fallback succeeds -> attempt 2.
+    first_deltas = _segment_deltas(events, seg_id)
+    first_dones = _segment_dones(events, seg_id)
+    assert len(first_dones) == 1
+    attempts = [d.get("attempt") for d in first_deltas]
+    assert attempts and all(_is_attempt_int(a) for a in attempts), attempts
+    assert attempts[0] == 1
+    assert attempts[-1] == 2
+    assert attempts == sorted(attempts), attempts
+    assert first_dones[0].get("attempt") == 2
+    assert first_dones[0].get("used_fallback") is True
+
+    # AC-3: `regenerate` restarts attempt at 1 (primary now succeeds).
+    regen_deltas = _segment_deltas(regen_events, seg_id)
+    regen_dones = _segment_dones(regen_events, seg_id)
+    assert len(regen_dones) == 1
+    assert regen_deltas and all(d.get("attempt") == 1 for d in regen_deltas)
+    assert regen_dones[0].get("attempt") == 1
+    assert regen_dones[0].get("used_fallback") is False
+
+
+def test_explain_error_event_carries_last_attempt_when_all_attempts_fail(
+    client: TestClient,
+    auth_token: str,
+    auth_headers: dict[str, str],
+) -> None:
+    registry = client.app.state.provider_registry  # type: ignore[union-attr]
+    primary = _AlwaysFailingTokenStreamLLMProvider(["<<<TALK>>>", "主模型部分输出"])
+    fallback = _AlwaysFailingTokenStreamLLMProvider(["<<<TALK>>>", "备用模型部分输出"])
+    original_resolve = registry.resolve_llm
+
+    def _resolve(settings: Any, secrets: Any, profile_id: str | None = None) -> LLMProvider:
+        return primary if profile_id == "p_primary" else fallback
+
+    registry.resolve_llm = _resolve  # type: ignore[method-assign]
+    try:
+        _configure_primary_and_fallback_profiles(client, auth_headers)
+        with client.websocket_connect(f"/ws/events?token={auth_token}") as ws:
+            assert ws.receive_json()["type"] == "status"
+            meeting_id = _start_meeting_and_seed_utterance(
+                client, ws, title="M17 attempt 全部失败", utterance_id="utt_attempt_fail"
+            )
+
+            exp_resp = client.post(
+                f"/api/v1/meetings/{meeting_id}/explain-now",
+                headers=auth_headers,
+                json={},
+            )
+            assert exp_resp.status_code == 202
+            seg_id = exp_resp.json()["segment_id"]
+
+            events = _collect_ws_until_type(
+                ws,
+                "error",
+                predicate=lambda m: m["payload"].get("segment_id") == seg_id,
+            )
+
+            ws.send_json({"type": "control", "payload": {"action": "stop"}})
+            _collect_ws_until_type(
+                ws,
+                "status",
+                predicate=lambda m: m["payload"].get("state") == "idle",
+            )
+    finally:
+        registry.resolve_llm = original_resolve
+
+    assert primary.calls == 1
+    assert fallback.calls == 1
+
+    # AC-2: `error` (with segment_id) carries the last attempt (2); no `explain.done` is sent.
+    error_events = [
+        e["payload"]
+        for e in events
+        if e["type"] == "error" and e["payload"].get("segment_id") == seg_id
+    ]
+    assert len(error_events) == 1
+    assert _is_attempt_int(error_events[0].get("attempt"))
+    assert error_events[0]["attempt"] == 2
+    assert _segment_dones(events, seg_id) == []
+    assert [d.get("attempt") for d in _segment_deltas(events, seg_id)] == [1, 2]
+
+    segs = client.get(
+        f"/api/v1/meetings/{meeting_id}/segments",
+        headers=auth_headers,
+    ).json()["items"]
+    assert len(segs) == 1
+    assert segs[0]["status"] == "failed"
+    # First-time failure keeps the current behaviour: empty explanation + `failed`.
+    failed_sections = segs[0]["explanation"]["sections"]
+    assert all(
+        failed_sections.get(key, "") == ""
+        for key in ("talk", "logic", "relation", "questions")
+    ), failed_sections
+
+
+class _SucceedOnceThenFailProvider(_TokenStreamLLMProvider):
+    """First `stream_chat` call streams the full output; later calls yield one talk delta then raise."""
+
+    def __init__(self, tokens: Sequence[str], *, interval_s: float = 0.0) -> None:
+        super().__init__(tokens, interval_s=interval_s)
+        self.calls = 0
+
+    async def stream_chat(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        timeout_ms: int = 15000,
+        temperature: float = 0.2,
+    ) -> AsyncIterator[str]:
+        self.calls += 1
+        if self.calls == 1:
+            async for token in super().stream_chat(
+                messages, timeout_ms=timeout_ms, temperature=temperature
+            ):
+                yield token
+            return
+        yield "<<<TALK>>>"
+        yield "重新生成的部分输出"
+        raise RuntimeError("simulated regenerate LLM failure")
+
+
+def test_regenerate_failure_preserves_previous_explanation_and_restores_done(
+    client: TestClient,
+    auth_token: str,
+    auth_headers: dict[str, str],
+) -> None:
+    """Reviewer H2: a failed `regenerate` must not wipe the persisted previous explanation."""
+    registry = client.app.state.provider_registry  # type: ignore[union-attr]
+    marked = (
+        "<<<TALK>>>积分有效期从自然年清零改为滚动十二个月。"
+        "<<<LOGIC>>>- 每笔积分单独记录获得时间与过期时间"
+        "<<<RELATION>>>知识库中未找到相关内容"
+        "<<<QUESTIONS>>>1. 存量积分如何迁移？"
+    )
+    primary = _SucceedOnceThenFailProvider(_tokenize(marked, 5))
+    fallback = _AlwaysFailingTokenStreamLLMProvider(["<<<TALK>>>", "备用模型部分输出"])
+    original_resolve = registry.resolve_llm
+
+    def _resolve(settings: Any, secrets: Any, profile_id: str | None = None) -> LLMProvider:
+        return primary if profile_id == "p_primary" else fallback
+
+    registry.resolve_llm = _resolve  # type: ignore[method-assign]
+    try:
+        _configure_primary_and_fallback_profiles(client, auth_headers)
+        with client.websocket_connect(f"/ws/events?token={auth_token}") as ws:
+            assert ws.receive_json()["type"] == "status"
+            meeting_id = _start_meeting_and_seed_utterance(
+                client, ws, title="M17 regenerate 失败保留上一版", utterance_id="utt_regen_fail"
+            )
+
+            exp_resp = client.post(
+                f"/api/v1/meetings/{meeting_id}/explain-now",
+                headers=auth_headers,
+                json={},
+            )
+            assert exp_resp.status_code == 202
+            seg_id = exp_resp.json()["segment_id"]
+            _collect_ws_until_type(
+                ws,
+                "explain.done",
+                predicate=lambda m: m["payload"].get("segment_id") == seg_id,
+            )
+
+            fb_resp = client.patch(
+                f"/api/v1/segments/{seg_id}/feedback",
+                headers=auth_headers,
+                json={"feedback": 1},
+            )
+            assert fb_resp.status_code == 200
+
+            before = client.get(
+                f"/api/v1/meetings/{meeting_id}/segments",
+                headers=auth_headers,
+            ).json()["items"][0]
+            assert before["status"] == "done"
+            before_exp = before["explanation"]
+            assert before_exp["sections"]["talk"] != ""
+
+            regen_resp = client.post(
+                f"/api/v1/segments/{seg_id}/regenerate",
+                headers=auth_headers,
+                json={},
+            )
+            assert regen_resp.status_code == 202
+            regen_events = _collect_ws_until_type(
+                ws,
+                "error",
+                predicate=lambda m: m["payload"].get("segment_id") == seg_id,
+            )
+
+            ws.send_json({"type": "control", "payload": {"action": "stop"}})
+            _collect_ws_until_type(
+                ws,
+                "status",
+                predicate=lambda m: m["payload"].get("state") == "idle",
+            )
+    finally:
+        registry.resolve_llm = original_resolve
+
+    assert primary.calls == 2
+    assert fallback.calls == 1
+
+    # `error` still carries segment_id + attempt (last attempt = 2); no `explain.done`.
+    error_events = [
+        e["payload"]
+        for e in regen_events
+        if e["type"] == "error" and e["payload"].get("segment_id") == seg_id
+    ]
+    assert len(error_events) == 1
+    assert error_events[0]["attempt"] == 2
+    assert _segment_dones(regen_events, seg_id) == []
+    assert [d.get("attempt") for d in _segment_deltas(regen_events, seg_id)] == [1, 2]
+
+    # The persisted previous explanation is untouched and the segment is back to `done`.
+    after = client.get(
+        f"/api/v1/meetings/{meeting_id}/segments",
+        headers=auth_headers,
+    ).json()["items"][0]
+    assert after["status"] == "done"
+    after_exp = after["explanation"]
+    for key in (
+        "sections",
+        "content_md",
+        "citations",
+        "model",
+        "provider",
+        "is_mock",
+        "used_fallback",
+        "latency_ms",
+        "feedback",
+        "verbosity",
+        "error_message",
+    ):
+        assert after_exp.get(key) == before_exp.get(key), (
+            key,
+            after_exp.get(key),
+            before_exp.get(key),
+        )
+    assert after_exp.get("feedback") == 1

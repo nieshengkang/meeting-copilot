@@ -810,6 +810,9 @@ def test_m4_empty_kb_anti_hallucination_and_greeting_filter(
     )
 
     # 3b. M16-BE-001 (CCR-009): deltas are provisional; `explain.done` is the authoritative final.
+    # 3c. M17-BE-001 (CCR-015): every explain.delta / explain.done carries `attempt` (primary = 1).
+    assert all(d["payload"].get("attempt") == 1 for d in deltas), deltas
+    assert dones[0]["payload"].get("attempt") == 1, dones[0]["payload"]
     assert deltas[0]["ts_ms"] <= dones[0]["ts_ms"], (
         f"Expected first explain.delta ts_ms <= explain.done ts_ms: "
         f"delta={deltas[0]['ts_ms']}, done={dones[0]['ts_ms']}"
@@ -962,6 +965,9 @@ def test_m4_rag_explain_with_prd_citations_and_chunk_lookup(
     done_payload = dones[0]
     assert done_payload.get("is_mock") is True, done_payload
     assert done_payload.get("verbosity") == "standard", done_payload
+    # 1a. M17-BE-001 (CCR-015): attempt sequence — primary attempt = 1 for all deltas and `done`.
+    assert all(d.get("attempt") == 1 for d in deltas), deltas
+    assert done_payload.get("attempt") == 1, done_payload
 
     sections = done_payload.get("sections")
     assert isinstance(sections, dict), done_payload
@@ -1160,9 +1166,162 @@ def test_m4_feedback_and_concise_regenerate(
     ]
     assert regen_deltas, "Expected explain.delta events for the concise regeneration"
     assert {d["section"] for d in regen_deltas} == {"talk", "questions"}
+    # 3b. M17-BE-001 (CCR-015): `regenerate` starts a fresh run, so attempt restarts at 1.
+    assert all(d.get("attempt") == 1 for d in regen_deltas), regen_deltas
+    concise_dones = [
+        ev["payload"]
+        for ev in collector.snapshot()
+        if ev.get("type") == "explain.done"
+        and isinstance(ev.get("payload"), dict)
+        and ev["payload"].get("segment_id") == segment_id
+        and ev["payload"].get("verbosity") == "concise"
+    ]
+    assert concise_dones, "Expected explain.done for the concise regeneration"
+    assert all(p.get("attempt") == 1 for p in concise_dones), concise_dones
     for section_key in ("talk", "questions"):
         joined = "".join(d["delta"] for d in regen_deltas if d["section"] == section_key)
         assert joined == concise_sections.get(section_key), section_key
+
+
+def test_m4_regenerate_failure_preserves_previous_explanation(
+    m4_backend: _BackendSubprocess,
+) -> None:
+    """M17-BE-001 (Reviewer H2): a failed `regenerate` keeps the persisted previous explanation."""
+    if not m4_backend.seeded_meeting_id or not m4_backend.seeded_segment_id:
+        _ensure_prd_uploaded_and_replayed(m4_backend)
+    assert m4_backend.seeded_meeting_id is not None
+    assert m4_backend.seeded_segment_id is not None
+    meeting_id = m4_backend.seeded_meeting_id
+    segment_id = m4_backend.seeded_segment_id
+
+    status, before_body, raw = _http_json(
+        f"{m4_backend.base_url}/api/v1/meetings/{meeting_id}/segments",
+        token=m4_backend.token,
+    )
+    assert status == 200, raw
+    before = next(
+        (s for s in _extract_items(before_body) if s.get("segment_id") == segment_id), None
+    )
+    assert isinstance(before, dict), before_body
+    assert before.get("status") == "done", before
+    before_exp = before.get("explanation")
+    assert isinstance(before_exp, dict), before
+    assert before_exp.get("sections", {}).get("talk"), before_exp
+
+    status, original_settings, raw = _http_json(
+        f"{m4_backend.base_url}/api/v1/settings",
+        token=m4_backend.token,
+    )
+    assert status == 200, raw
+    assert isinstance(original_settings, dict), raw
+
+    # Point the only LLM profile at a provider without a runtime key so the regenerate fails
+    # for real; the original settings are restored afterwards.
+    broken_settings = json.loads(json.dumps(original_settings))
+    broken_settings["llm"] = {
+        "primary_profile_id": "e2e_no_key",
+        "fallback_profile_id": None,
+        "profiles": [
+            {
+                "id": "e2e_no_key",
+                "name": "No Key",
+                "provider": "openai",
+                "base_url": "http://127.0.0.1:9/v1",
+                "model": "no-key-model",
+            }
+        ],
+    }
+    error_payload: dict[str, Any] | None = None
+    events: list[dict[str, Any]] = []
+    try:
+        status, _body, raw = _http_json(
+            f"{m4_backend.base_url}/api/v1/settings",
+            method="PUT",
+            token=m4_backend.token,
+            payload=broken_settings,
+        )
+        assert status == 200, f"PUT /api/v1/settings (no-key LLM) failed: {status} {raw}"
+
+        ws = _open_authenticated_ws(m4_backend)
+        with _WSEventCollector(ws) as collector:
+            status, regen_resp, raw = _http_json(
+                f"{m4_backend.base_url}/api/v1/segments/{segment_id}/regenerate",
+                method="POST",
+                token=m4_backend.token,
+                payload={},
+            )
+            assert status == 202, f"POST regenerate failed: {status} {raw}"
+
+            deadline = time.monotonic() + 20.0
+            while time.monotonic() < deadline:
+                if collector._error is not None:
+                    raise AssertionError(
+                        f"WS collector error: {collector._error}"
+                    ) from collector._error
+                errors = [
+                    ev["payload"]
+                    for ev in collector.snapshot()
+                    if ev.get("type") == "error"
+                    and isinstance(ev.get("payload"), dict)
+                    and ev["payload"].get("segment_id") == segment_id
+                ]
+                if errors:
+                    error_payload = errors[0]
+                    break
+                collector.wait_for_event(timeout=0.1)
+            events = collector.snapshot()
+    finally:
+        status, _body, raw = _http_json(
+            f"{m4_backend.base_url}/api/v1/settings",
+            method="PUT",
+            token=m4_backend.token,
+            payload=original_settings,
+        )
+        assert status == 200, f"Restoring /api/v1/settings failed: {status} {raw}"
+
+    assert error_payload is not None, (
+        f"Did not receive WS error for segment {segment_id!r} within timeout; events={events}"
+    )
+    # `error` carries `attempt` (only the primary was configured -> attempt 1); no `explain.done`.
+    assert error_payload.get("attempt") == 1, error_payload
+    assert not [
+        ev
+        for ev in events
+        if ev.get("type") == "explain.done"
+        and isinstance(ev.get("payload"), dict)
+        and ev["payload"].get("segment_id") == segment_id
+    ], events
+
+    status, after_body, raw = _http_json(
+        f"{m4_backend.base_url}/api/v1/meetings/{meeting_id}/segments",
+        token=m4_backend.token,
+    )
+    assert status == 200, raw
+    after = next(
+        (s for s in _extract_items(after_body) if s.get("segment_id") == segment_id), None
+    )
+    assert isinstance(after, dict), after_body
+    assert after.get("status") == "done", after
+    after_exp = after.get("explanation")
+    assert isinstance(after_exp, dict), after
+    for key in (
+        "sections",
+        "content_md",
+        "citations",
+        "model",
+        "provider",
+        "is_mock",
+        "used_fallback",
+        "latency_ms",
+        "feedback",
+        "verbosity",
+        "error_message",
+    ):
+        assert after_exp.get(key) == before_exp.get(key), (
+            key,
+            after_exp.get(key),
+            before_exp.get(key),
+        )
 
 
 def test_m4_followup_ask_streaming_and_persistence(

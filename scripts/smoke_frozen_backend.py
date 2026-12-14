@@ -366,6 +366,92 @@ def main() -> int:
                 assert any(h.get("doc_id") == xlsx_doc["id"] and h.get("heading_path") == "风控错误码" for h in xlsx_hits), xlsx_hits
                 print(f"[PASS] POST .xlsx upload & multi-chunk table search -> status=ready, chunks={xlsx_doc.get('chunk_count')}")
 
+                # 6.5 Wave 16 export endpoints (M17-QA-001): transcript SRT/VTT/TXT/MD + summary
+                #     MD/DOCX/HTML + 401. Runs before the ASR settings check so the replay keeps
+                #     the default Mock ASR / Mock LLM providers of this smoke.
+                export_started = time.perf_counter()
+                replay_script = {
+                    "title": "冻结冒烟导出",
+                    "utterances": [
+                        {
+                            "text": "这次积分过期改成滚动12个月，和V2的自然年清零不一样。",
+                            "channel": "loopback",
+                            "start_ms": 0,
+                            "end_ms": 1200,
+                        },
+                        {
+                            "text": "那存量积分怎么迁移？",
+                            "channel": "loopback",
+                            "start_ms": 1400,
+                            "end_ms": 2600,
+                        },
+                    ],
+                }
+                r_replay = client.post(
+                    "/api/v1/meetings/replay",
+                    headers=headers,
+                    files={
+                        "file": (
+                            "smoke_export.json",
+                            json.dumps(replay_script, ensure_ascii=False).encode("utf-8"),
+                            "application/json",
+                        )
+                    },
+                    data={"speed": "20.0"},
+                )
+                assert r_replay.status_code == 202, r_replay.text
+                export_meeting_id = r_replay.json()["meeting_id"]
+
+                export_utterances: list[dict] = []
+                export_deadline = time.perf_counter() + 30.0
+                while time.perf_counter() < export_deadline and len(export_utterances) < 2:
+                    r_utts = client.get(
+                        f"/api/v1/meetings/{export_meeting_id}/utterances", headers=headers
+                    )
+                    assert r_utts.status_code == 200, r_utts.text
+                    export_utterances = r_utts.json().get("items", [])
+                    if len(export_utterances) < 2:
+                        time.sleep(0.5)
+                assert len(export_utterances) >= 2, export_utterances
+
+                for export_fmt in ("srt", "vtt", "txt", "md"):
+                    r_exp = client.get(
+                        f"/api/v1/meetings/{export_meeting_id}/transcript/export",
+                        params={"format": export_fmt},
+                        headers=headers,
+                    )
+                    assert r_exp.status_code == 200, (export_fmt, r_exp.status_code, r_exp.text[:300])
+                    assert "滚动12个月" in r_exp.text, (export_fmt, r_exp.text[:200])
+                    if export_fmt in ("srt", "vtt"):
+                        assert "-->" in r_exp.text, (export_fmt, r_exp.text[:200])
+
+                r_sum = client.post(
+                    f"/api/v1/meetings/{export_meeting_id}/summary", headers=headers, json={}
+                )
+                assert r_sum.status_code == 200, r_sum.text[:400]
+                for export_fmt in ("md", "docx", "html"):
+                    r_exp = client.get(
+                        f"/api/v1/meetings/{export_meeting_id}/summary/export",
+                        params={"format": export_fmt},
+                        headers=headers,
+                    )
+                    assert r_exp.status_code == 200, (export_fmt, r_exp.status_code, r_exp.text[:300])
+                    if export_fmt == "docx":
+                        assert r_exp.content[:2] == b"PK", r_exp.content[:8]
+                        assert "wordprocessingml" in r_exp.headers.get("content-type", "")
+                    if export_fmt == "html":
+                        assert "<html" in r_exp.text and "<script" not in r_exp.text
+
+                r_unauth = client.get(
+                    f"/api/v1/meetings/{export_meeting_id}/transcript/export",
+                    params={"format": "srt"},
+                )
+                assert r_unauth.status_code == 401, r_unauth.status_code
+                print(
+                    "[PASS] GET transcript/export (srt/vtt/txt/md) & summary/export "
+                    f"(md/docx/html) & 401 verified in {time.perf_counter() - export_started:.2f}s"
+                )
+                assert time.perf_counter() - export_started < 15.0, "export check exceeded 15s (AC-3)"
                 # 7. Wave 12 ASR settings persistence & normalization (Volcengine Seed-ASR & DashScope Qwen3-Realtime)
                 cur_settings = client.get("/api/v1/settings", headers=headers).json()
                 cur_settings["asr"] = {
