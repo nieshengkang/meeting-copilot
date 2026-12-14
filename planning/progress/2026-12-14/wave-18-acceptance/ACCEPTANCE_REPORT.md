@@ -1,7 +1,7 @@
 # Wave 18 验收报告（2026-12-14）
 
 - **范围**：`M18-BE-001` / `M18-FE-001` / `M18-BE-002` / `M18-BE-003` / `M18-FE-002` / `M18-FE-003` / `M18-OPS-001` / `M18-QA-001`
-- **分支 / worktree**：`feat/wave-18-observability-recluster-update` @ `F:\chongwu\wt-wave-18`（基于 `develop` `9e96ea9`）；PR 待开
+- **分支 / worktree**：`feat/wave-18-observability-recluster-update` @ `F:\chongwu\wt-wave-18`（基于 `develop` `9e96ea9`）；PR [#108](https://github.com/nieshengkang/meeting-copilot/pull/108)
 - **裁决与契约**：`CCR-014`（日志滚动 + 脱敏诊断包重新入范围）与 `CCR-018`（Schema v7 逐句声纹 + 重聚类接口）已获人工 CTO 批准；`OD-034` 关闭；`OD-041`（更新源托管）与 `OD-042`（签名证书）为外部依赖
 - **Schema / 依赖**：`SCHEMA_VERSION = 7`（新增 `utterance_voiceprints`）；前端新增 `electron-updater@6.8.11`；后端零新增依赖
 
