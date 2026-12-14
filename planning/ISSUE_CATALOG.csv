@@ -73,3 +73,11 @@ M17-QA-001,冻结冒烟第12项导出链路,qa,17,P0,DONE,无,planning/issues/wa
 M17-QA-002,Wave17全量门禁回归与验收归档,qa,17,P0,DONE,M17-FE-001/M17-BE-001/M17-FE-002/M17-BE-002/M17-BE-003/M17-BE-004/M17-QA-001,planning/WAVE_17_PLAN.md,planning/progress/2026-12-12/wave-17-acceptance/ACCEPTANCE_REPORT.md,门禁全绿(架构5/5+tools45+BE318+E2E30+FE237+build+冻结12/12)
 M17-QA-003,真机与真实Key补充验收,qa,17,P1,BACKLOG,人工CTO安排,planning/issues/wave-17/M17-QA-003.md,待开工,导出物人工目检+桌面真机PDF+真实LLM首token延迟+真实Embedding基线+腾讯时间语义与向量阈值标定
 M17-BE-005,词法命中门槛随查询长度伸缩(CCR-017),backend,17,P0,DONE,CCR-017,planning/ccr/CCR-017-lexical-hit-ratio.md; planning/issues/wave-17/M17-BE-005.md,planning/progress/2026-12-13/ccr-017-lexical-hit-ratio/REPORT.md,门槛max(2;ceil(0.25×实词数));转写风格词法泄漏5/6→0/6;可回答类recall不变;剩余为Mock仅向量
+M18-BE-001,后端日志按天滚动与脱敏诊断包导出(CCR-014),backend,18,P0,READY,CCR-014,planning/ccr/CCR-014-observability-reentry-draft.md; planning/issues/wave-18/M18-BE-001.md,待开工,logs按天滚动7天50MB+诊断包zip白名单;假密钥不出现
+M18-FE-001,主进程日志与导出诊断包入口,frontend,18,P0,READY,M18-BE-001,planning/issues/wave-18/M18-FE-001.md,待开工,electron日志按天+打开日志目录+设置页导出
+M18-BE-002,逐句声纹存储与全局重聚类建议(Schema v7),backend,18,P0,READY,CCR-018,planning/ccr/CCR-018-utterance-voiceprints-and-recluster.md; planning/issues/wave-18/M18-BE-002.md,待开工,utterance_voiceprints表+平均链接聚类;仅向量不落音频
+M18-BE-003,重聚类建议与应用接口+声纹清理覆盖,backend,18,P0,READY,M18-BE-002,planning/issues/wave-18/M18-BE-003.md,待开工,建议只读幂等;应用需用户确认;清理与级联覆盖
+M18-FE-002,会议页重新聚类建议diff与接受,frontend,18,P1,READY,M18-BE-003,planning/issues/wave-18/M18-FE-002.md,待开工,建议diff展示+接受/放弃
+M18-FE-003,自动更新(electron-updater generic),frontend,18,P1,READY,OD-041,planning/issues/wave-18/M18-FE-003.md,待开工,MC_UPDATE_URL注入;不内置Token;SHA512校验;端到端安装待更新源
+M18-OPS-001,发布资产(latest.yml/blockmap)与签名接入,qa,18,P1,READY,M18-FE-003;OD-042,planning/issues/wave-18/M18-OPS-001.md,待开工,构建产出更新资产+Runbook;签名验证待证书
+M18-QA-001,Wave18全量门禁回归与验收归档,qa,18,P0,BACKLOG,M18-BE-001/M18-FE-001/M18-BE-002/M18-BE-003/M18-FE-002/M18-FE-003/M18-OPS-001,planning/WAVE_18_PLAN.md,待开工,门禁全绿+Anti-Fake边界披露
