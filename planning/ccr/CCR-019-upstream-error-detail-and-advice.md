@@ -3,12 +3,12 @@
 - **提出方**：主控 AI（lead），2026-12-14
 - **关联任务 / Issue**：[M19-BE-001](../issues/wave-19/M19-BE-001.md)
 - **当前 Contract**：[01-Local-Core-Contract-v0.1.md](../../docs/04-api/01-Local-Core-Contract-v0.1.md) §3.5（错误 `details.network` 字段集与脱敏红线）、§3.6（网络诊断 `advice` 语义）、§4.1（通用 `error` 事件）
-- **发现的问题**（人话）：LLM / Embedding 走 OpenAI 兼容接口时，服务商返回的业务性 4xx（百炼 `Arrearage` 账户欠费、`AllocationQuota.FreeTierOnly` 免费额度用尽、内容安全审核拦截、429 限流）目前只被折叠成「服务商返回异常状态 HTTP 400」+ 一句通用建议。用户在设置页与会议页看到的都是同一句话，无法判断是欠费、额度、参数还是内容问题，只能反复试错。
+- **发现的问题**（人话）：LLM / Embedding 走 OpenAI 兼容接口时，服务商返回的业务性 4xx（百炼 `Arrearage` 账户欠费、`AllocationQuota.FreeTierOnly` 免费额度用尽、内容安全审核拦截、429 限流）目前只被折叠成「服务商返回异常状态 HTTP 400」+ 一句通用建议。设置页只看到这句通用建议、会议页只看到基础文案，用户无法判断是欠费、额度、参数还是内容问题，只能反复试错。
 - **是否已有 SSOT / PRD 支撑**：部分——[14 号网络裁决](../../docs/01-prd/14-Wave10-跨电脑网络策略增量裁决-v1.0.md) 要求「错误区分 DNS / 代理 / TLS / 超时 / 鉴权」；SSOT §4.5 与 Contract 01 §3.5 要求错误与诊断**严禁包含密钥**、诊断包**不得包含转写 / 知识库正文**；19 号裁决暂缓的「余额不足全局横幅」不在本 CCR 范围（此处只是单次错误的建议文案，不是全局横幅）。
 - **建议变更**：
   1. `details.network` 字段集扩展：新增可选 `http_status`、`upstream_code`、`upstream_message`（仅 `stage = "http_status"` 且解析到白名单字段时出现）；
   2. **白名单提取**：`upstream_code` 只取 JSON 体的 `error.code` / `error.type` / `code` / `error_code`；`upstream_message` 只取 `error.message` / `message` / `error_message` / `detail`；**字符串 `error`、非 JSON、HTML、非对象 body、嵌套非标量字段一律不透传**；
-  3. **脱敏、上限与 fail-closed**：提取值先经 `redact_text(text, 运行期密钥值)` 脱敏，再折叠空白并截断（`upstream_code ≤ 80`、`upstream_message ≤ 240` 字符）；错误体**解析上限 `8 KB`（按字节）**——流式路径同时停止读取，缓冲路径只限解析与拷贝（传输内存由 httpx 决定）；**未注入运行期密钥提供者 / 提供者抛错 / 存在 `< 4` 字符密钥时完全不透传上游字段**（`redact_text` 无法保证清洗，宁可不透传）；
+  3. **脱敏、上限与 fail-closed**：提取值先按**原文**经 `redact_text(text, 运行期密钥值)` 脱敏 → 折叠空白 → **再脱敏一次** → 截断（`upstream_code ≤ 80`、`upstream_message ≤ 240` 字符）；两次脱敏是为了防止含空白的运行期密钥（如代理密码 `ab  cd`）被折叠破坏匹配；错误体**解析上限 `8 KB`（按字节）**——流式路径同时停止读取，缓冲路径只限解析与拷贝（传输内存由 httpx 决定）；**未注入运行期密钥提供者 / 提供者抛错 / 存在 `< 4` 字符密钥时完全不透传上游字段**（`redact_text` 无法保证清洗，宁可不透传），并在日志中以 `upstream_detail=suppressed`（不含内容）留痕；
   4. **`advice` 状态码限定**：动态建议仅对 HTTP `400 / 401 / 403 / 429` 生效，其余状态码一律保持 `ADVICE_BY_CODE` 静态建议；
   5. **`message` 保持不变**（不拼接上游详情）：上游详情只出现在 `details.network`。理由：`message` 会进 UI、落库 `error_message`，并被下游 `logger.warning("… %s", exc)` 写入日志与诊断包，而服务商可能回显输入正文（内容审核类错误会引用输入），SSOT §4.5 禁止诊断包含转写 / 知识库正文；
   6. 新增 `provider_http_status_error` WARNING 日志，**只记录已脱敏的 `upstream_code`，不记录 `upstream_message`**；日志侧另有 `SecretRedactingFilter` 二次兜底；
@@ -18,7 +18,7 @@
   - API 影响：仅错误信封 `details.network` 新增 3 个可选字段；**`message` 文案不变**；
   - Schema / DB 影响：无（`SCHEMA_VERSION` 保持 `7`）；无落库内容变化；
   - Event / 异步任务影响：无（通用 `error` 事件 `message` 不变，无新事件类型）；
-  - 前端 / 客户端影响：无代码改动、无展示变化；
+  - 前端 / 客户端影响：无代码改动；**设置页与连通性测试的 `advice` 文案会变化**；会议页无变化（通用 `error` 事件只携带 `code` + `message`，不带 `advice` / `upstream_*`）；
   - 测试影响：`backend/tests/test_network_policy.py`（+10 用例）。
 - **是否涉及产品裁决**：`YES`（共享契约字段扩展 + 用户可见 `advice` 文案）
 
@@ -57,6 +57,9 @@
 ## 6. 遗留
 
 - 启发式关键字可能误判（例如文案里偶然出现 `inappropriate`）；已通过状态码限定 + 仅作建议文案（不改变错误码、不阻断流程）降低影响。
+- **会议页无用户可见改进**：通用 `error` 事件只携带 `code` + `message`，不带 `advice` / `upstream_*`；如需在会议页展示上游原因，另开前端 Issue（不在本 CCR 范围）。
+- **非 UTF-8 字符集**（如 `gbk` / `gb18030`）的错误体按 UTF-8 + `errors="ignore"` 解码，不会产生上游详情（方向安全，属能力回退）。
+- **fail-closed 的耦合**：`iter_secret_values()` 覆盖 ASR / LLM / Embedding 密钥与代理密码，任一值 `< 4` 字符会让全部上游详情消失；抑制时日志记录 `upstream_detail=suppressed`（不含内容）便于排查。
 - ASR 三家（百炼 / 腾讯 / 火山）仍只走 `map_http_exception`，不透传上游错误体；若后续需要，按新 CCR 扩展。
 - `details.network.upstream_*` 目前无前端消费者；若未来要在设置页展示上游错误码，需另开前端 Issue。
 
