@@ -58,6 +58,12 @@ const IPC_CHANNELS: typeof IpcChannelsType = {
   GLOBAL_ACTION: 'copilot:global-action',
   OPEN_CITATION_EVENT: 'copilot:open-citation-event',
   EXPORT_SUMMARY_PDF: 'copilot:export-summary-pdf',
+  OPEN_LOGS_DIRECTORY: 'copilot:open-logs-directory',
+  GET_UPDATE_STATE: 'copilot:get-update-state',
+  CHECK_FOR_UPDATES: 'copilot:check-for-updates',
+  INSTALL_UPDATE_NOW: 'copilot:install-update-now',
+  DEFER_UPDATE_INSTALL: 'copilot:defer-update-install',
+  UPDATE_STATE_CHANGED: 'copilot:update-state-changed',
 };
 
 const copilotBridge: CopilotBridgeApi = {
@@ -169,6 +175,42 @@ const copilotBridge: CopilotBridgeApi = {
 
   exportSummaryPdf: (req: ExportSummaryPdfRequest) =>
     ipcRenderer.invoke(IPC_CHANNELS.EXPORT_SUMMARY_PDF, req) as Promise<ExportSummaryPdfResult>,
+
+  openLogsDirectory: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.OPEN_LOGS_DIRECTORY) as Promise<
+      import('./types').OpenLogsDirectoryResult
+    >,
+
+  getUpdateState: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.GET_UPDATE_STATE) as Promise<
+      import('./types').UpdateStateSnapshot
+    >,
+
+  checkForUpdates: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.CHECK_FOR_UPDATES) as Promise<
+      import('./types').UpdateStateSnapshot
+    >,
+
+  installUpdateNow: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.INSTALL_UPDATE_NOW) as Promise<boolean>,
+
+  deferUpdateInstall: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.DEFER_UPDATE_INSTALL) as Promise<boolean>,
+
+  onUpdateStateChange: (
+    callback: (state: import('./types').UpdateStateSnapshot) => void,
+  ) => {
+    const handler = (
+      _event: IpcRendererEvent,
+      state: import('./types').UpdateStateSnapshot,
+    ) => {
+      callback(state);
+    };
+    ipcRenderer.on(IPC_CHANNELS.UPDATE_STATE_CHANGED, handler);
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.UPDATE_STATE_CHANGED, handler);
+    };
+  },
 };
 
 contextBridge.exposeInMainWorld('copilotBridge', copilotBridge);

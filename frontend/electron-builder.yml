@@ -11,7 +11,8 @@ files:
   - dist/**/*
   - dist-electron/**/*
   - package.json
-  - "!node_modules/**/*"
+  # Wave 18 / M18-FE-003：`electron-updater` 是生产依赖，必须随包打入 asar，
+  # 因此不再整体排除 node_modules（electron-builder 只会收集 package.json 的 dependencies）。
 extraResources:
   - from: ../backend/dist/meeting-copilot-backend
     to: backend
@@ -40,3 +41,13 @@ nsis:
     - zh_CN
     - en_US
   language: "2052"
+# Wave 18 / M18-FE-003：自动更新源（generic provider，不内置任何 Token）。
+#   - `url: ""` = 未配置更新源：electron-builder 仍会写出 `resources/app-update.yml`（url 为空）并产出
+#     `latest.yml`（含 SHA512）与 `.blockmap`；客户端 `electron/updater.ts` 读到空 URL 时保持禁用，不发起任何请求。
+#   - 构建期注入：把 `MC_UPDATE_URL` 通过 CLI 传给 electron-builder（见 scripts/build-win-installer.ps1 / M18-OPS-001）：
+#       npx electron-builder --win nsis --config electron-builder.yml --config.publish.url="$env:MC_UPDATE_URL" --publish never
+#     electron-builder 会把该地址写入 `resources/app-update.yml`。
+#   - 运行时覆盖：`process.env.MC_UPDATE_URL` 优先于 `app-update.yml`。
+publish:
+  provider: generic
+  url: ""

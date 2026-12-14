@@ -17,7 +17,7 @@ import {
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { BackendManager } from './backendManager';
+import { BackendManager, ElectronFileLogger, resolveLogsDir } from './backendManager';
 import { createElectronCryptoProvider, SecretStore, type SecretBundle } from './secretStore';
 import { mergeImportedSettingsPreservingMachineConfig } from './settingsImportMerge';
 import { resolveSystemProxy } from './systemProxy';
@@ -45,6 +45,7 @@ import {
   type GlobalShortcutId,
   type GlobalShortcutStatus,
   type MeetingTrayStatePayload,
+  type OpenLogsDirectoryResult,
   type OpenMainCitationPayload,
   type ResolvedWindowTheme,
   type RuntimeProfile,
@@ -79,6 +80,13 @@ import {
   SplashHandoffCoordinator,
   SplashStateBuffer,
 } from './windowChrome';
+import {
+  AppUpdater,
+  DISABLED_MESSAGE,
+  resolveUpdateFeedUrl,
+  type InstallDecision,
+  type UpdateStateSnapshot,
+} from './updater';
 
 let mainWindow: BrowserWindow | null = null;
 let splashWindow: BrowserWindow | null = null;
@@ -120,6 +128,150 @@ let lastSecretSyncError: string | null = null;
 let isQuitting = false;
 let currentWindowTheme: ResolvedWindowTheme = 'light';
 let currentRuntimeProfile: RuntimeProfile = 'development';
+/** Wave 18 / M18-FE-001：主进程按天滚动文件日志（`<MC_DATA_DIR>/logs/electron-YYYY-MM-DD.log`） */
+let mainFileLogger: ElectronFileLogger | null = null;
+/** Wave 18 / M18-FE-003：自动更新（未配置更新源时保持禁用，不发起任何请求） */
+let appUpdater: AppUpdater | null = null;
+
+/**
+ * Writes one main-process log line to the console and to the sanitized daily file log.
+ * The file logger redacts Tokens / API keys / proxy passwords before anything hits the disk.
+ */
+function logMain(level: 'info' | 'warn' | 'error', message: string): void {
+  const line = `[MeetingCopilot] ${message}`;
+  if (level === 'error') {
+    console.error(line);
+  } else if (level === 'warn') {
+    console.warn(line);
+  } else {
+    console.log(line);
+  }
+  try {
+    mainFileLogger?.write(level, message, [
+      backendManager?.getConnectionInfo().token ?? '',
+      process.env.MC_AUTH_TOKEN ?? '',
+    ]);
+  } catch {
+    // Logging must never break the main process
+  }
+}
+
+/** Real log directory (`MC_DATA_DIR/logs`), shared with the backend daily logs. */
+function getLogsDirectory(): string {
+  return dataDir ? resolveLogsDir(dataDir) : '';
+}
+
+/**
+ * Opens the real log directory (`MC_DATA_DIR/logs`) in the OS file manager.
+ * Exported with an explicit `logsDir` parameter so the IPC path can be unit-tested
+ * without booting windows / the backend sidecar.
+ */
+export async function openLogsDirectory(
+  logsDir: string = getLogsDirectory(),
+): Promise<OpenLogsDirectoryResult> {
+  if (!logsDir) {
+    return { opened: false, path: '', error: '日志目录尚未初始化' };
+  }
+  try {
+    fs.mkdirSync(logsDir, { recursive: true });
+    const errorMessage = await shell.openPath(logsDir);
+    if (errorMessage) {
+      logMain('warn', `Failed to open logs directory: ${errorMessage}`);
+      return { opened: false, path: logsDir, error: errorMessage };
+    }
+    logMain('info', `Opened logs directory ${logsDir}`);
+    return { opened: true, path: logsDir };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    logMain('warn', `Failed to open logs directory: ${message}`);
+    return { opened: false, path: logsDir, error: message };
+  }
+}
+
+function buildUnconfiguredUpdateState(): UpdateStateSnapshot {
+  return {
+    phase: 'disabled',
+    configured: false,
+    feedUrl: null,
+    currentVersion: app.getVersion(),
+    availableVersion: null,
+    progressPercent: null,
+    message: DISABLED_MESSAGE,
+    error: null,
+    checkedAt: null,
+    installDeferred: false,
+    installOnQuit: false,
+  };
+}
+
+function broadcastUpdateState(snapshot: UpdateStateSnapshot): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed() && win !== splashWindow) {
+      try {
+        win.webContents.send(IPC_CHANNELS.UPDATE_STATE_CHANGED, snapshot);
+      } catch {
+        // ignore tearing down windows
+      }
+    }
+  }
+}
+
+/** 下载完成后的安装确认（仅在会议未进行时弹出）。 */
+async function showUpdateInstallPrompt(info: {
+  version: string;
+  currentVersion: string;
+}): Promise<InstallDecision> {
+  const parent =
+    mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() ? mainWindow : undefined;
+  const options: Electron.MessageBoxOptions = {
+    type: 'info',
+    title: 'Meeting Copilot 更新已下载完成',
+    message: info.version ? `新版本 v${info.version} 已下载完成` : '新版本已下载完成',
+    detail:
+      '「立即重启安装」将关闭应用并安装更新；「重启后安装」将在下次退出并重启时自动安装。当前会议数据不受影响。',
+    buttons: ['立即重启安装', '重启后安装'],
+    defaultId: 0,
+    cancelId: 1,
+  };
+  const result = parent
+    ? await dialog.showMessageBox(parent, options)
+    : await dialog.showMessageBox(options);
+  return result.response === 0 ? 'install-now' : 'later';
+}
+
+/**
+ * Wave 18 / M18-FE-003：初始化自动更新。
+ * `electron-updater` 在此惰性加载（避免未启动时进入模块图）；未配置 `MC_UPDATE_URL` /
+ * `app-update.yml` 时 `AppUpdater.start()` 直接返回，不发起任何请求。
+ */
+function initAppUpdater(): void {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { autoUpdater } = require('electron-updater') as typeof import('electron-updater');
+    appUpdater = new AppUpdater({
+      autoUpdater,
+      resolveFeedUrl: () =>
+        resolveUpdateFeedUrl({
+          env: process.env,
+          isPackaged: app.isPackaged,
+          resourcesPath: process.resourcesPath,
+        }),
+      currentVersion: () => app.getVersion(),
+      isMeetingActive: () =>
+        meetingTrayState.state === 'listening' || meetingTrayState.state === 'paused',
+      promptInstall: (info) => showUpdateInstallPrompt(info),
+      log: logMain,
+    });
+    appUpdater.onStateChange((snapshot) => broadcastUpdateState(snapshot));
+    appUpdater.start();
+  } catch (err) {
+    appUpdater = null;
+    logMain(
+      'error',
+      `Auto-update initialization failed: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+}
 
 export function resolveDesktopRuntimeProfile(
   rawEnvProfile: string | undefined,
@@ -387,6 +539,7 @@ async function requestAppQuit(): Promise<void> {
     }
   }
   isQuitting = true;
+  logMain('info', 'App quit confirmed');
   app.quit();
 }
 
@@ -651,6 +804,20 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle(IPC_CHANNELS.GET_APP_VERSION, () => app.getVersion());
 
+  ipcMain.handle(IPC_CHANNELS.OPEN_LOGS_DIRECTORY, () => openLogsDirectory());
+
+  ipcMain.handle(IPC_CHANNELS.GET_UPDATE_STATE, () =>
+    appUpdater ? appUpdater.getState() : buildUnconfiguredUpdateState(),
+  );
+
+  ipcMain.handle(IPC_CHANNELS.CHECK_FOR_UPDATES, async () =>
+    appUpdater ? appUpdater.checkNow() : buildUnconfiguredUpdateState(),
+  );
+
+  ipcMain.handle(IPC_CHANNELS.INSTALL_UPDATE_NOW, () => appUpdater?.installNow() ?? false);
+
+  ipcMain.handle(IPC_CHANNELS.DEFER_UPDATE_INSTALL, () => appUpdater?.deferInstall() ?? false);
+
   ipcMain.handle(IPC_CHANNELS.GET_SECRET_STATUS, () => {
     if (!secretStore) {
       throw new Error('SecretStore not initialized');
@@ -888,9 +1055,11 @@ export function registerIpcHandlers(): void {
               secretStore.save(previousSecrets);
               await syncStoredSecretsToBackend();
             } catch (rollbackErr) {
-              console.error(
-                '[MeetingCopilot] Failed to roll back secrets after import error:',
-                rollbackErr,
+              logMain(
+                'error',
+                `Failed to roll back secrets after import error: ${
+                  rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr)
+                }`,
               );
             }
           }
@@ -926,6 +1095,8 @@ export function registerIpcHandlers(): void {
           hasError: nextError,
         };
         updateTrayUi();
+        // Wave 18 / M18-FE-003：会议结束后补弹被推迟的更新安装提示
+        appUpdater?.notifyMeetingStateChanged();
         if (becameError) {
           showDesktopNotification({
             title: 'Meeting Copilot 连接异常',
@@ -997,14 +1168,8 @@ export function registerIpcHandlers(): void {
       startupCoordinator?.resumeAfterRetry();
       void startBackendWithSplashFeedback({ isRetry: true });
     } else if (action === 'open-logs') {
-      try {
-        if (dataDir) {
-          fs.mkdirSync(dataDir, { recursive: true });
-          void shell.openPath(dataDir);
-        }
-      } catch {
-        // Best-effort folder open
-      }
+      // Wave 18 / M18-FE-001：打开真实日志目录（MC_DATA_DIR/logs），不再是数据目录
+      void openLogsDirectory();
     } else if (action === 'enter-anyway') {
       clearSplashSlowTimer();
       if (startupCoordinator) {
@@ -1130,7 +1295,7 @@ function createSplashWindow(theme: ResolvedWindowTheme): BrowserWindow {
       return;
     }
     splashLoadFailed = true;
-    console.error('[MeetingCopilot] Splash screen failed to load:', reason);
+    logMain('error', `Splash screen failed to load: ${reason}`);
     if (!win.isDestroyed()) {
       win.destroy();
     }
@@ -1616,7 +1781,7 @@ async function startBackendWithSplashFeedback(
   } catch (err) {
     clearSplashSlowTimer();
     const rawMsg = err instanceof Error ? err.message : String(err);
-    console.error('[MeetingCopilot] Backend startup failed:', rawMsg);
+    logMain('error', `Backend startup failed: ${rawMsg}`);
 
     const elapsedSec = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
     if (
@@ -1676,6 +1841,17 @@ async function bootstrap(): Promise<void> {
     app.isPackaged,
   );
 
+  // Wave 18 / M18-FE-001：主进程按天滚动文件日志（保留 7 天 / 50 MB；写入前脱敏）。
+  // `MC_LOG_FILE_ENABLED=false` 时与后端一致地关闭落盘（仅保留内存环形日志）。
+  mainFileLogger = new ElectronFileLogger({
+    logsDir: resolveLogsDir(dataDir),
+    enabled: process.env.MC_LOG_FILE_ENABLED !== 'false',
+  });
+  logMain(
+    'info',
+    `App bootstrap (version=${app.getVersion()}, packaged=${String(app.isPackaged)}, profile=${currentRuntimeProfile}, dataDir=${dataDir}, logsDir=${getLogsDirectory()})`,
+  );
+
   backendManager = new BackendManager({
     dataDir,
     externalBackendUrl: process.env.MC_BACKEND_URL,
@@ -1686,6 +1862,7 @@ async function bootstrap(): Promise<void> {
     logLevel: process.env.MC_LOG_LEVEL ?? 'INFO',
     runtimeProfile: currentRuntimeProfile,
     resolveSystemProxy: () => resolveSystemProxy(session.defaultSession),
+    fileLogger: mainFileLogger,
   });
 
   backendManager.onChange(() => {
@@ -1723,6 +1900,9 @@ async function bootstrap(): Promise<void> {
   registerConfiguredGlobalShortcuts();
 
   await startBackendWithSplashFeedback({ isRetry: false });
+
+  // Wave 18 / M18-FE-003：启动后 30 秒静默检查一次，之后每 4 小时检查
+  initAppUpdater();
 }
 
 // Ensure Windows system/corporate proxies never intercept local loopback REST/WS traffic
@@ -1785,6 +1965,7 @@ if (!gotSingleInstanceLock) {
 
 app.on('before-quit', (event) => {
   startupCoordinator?.dispose();
+  appUpdater?.stop();
   clearSplashTimers();
   if (splashWindow && !splashWindow.isDestroyed()) {
     isHandingOffSplash = true;

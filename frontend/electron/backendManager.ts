@@ -38,6 +38,11 @@ export interface BackendManagerOptions {
   spawnFn?: SpawnLike;
   fetchFn?: FetchLike;
   resolveSystemProxy?: () => Promise<SystemProxyInfo>;
+  /**
+   * Wave 18 / M18-FE-001: daily rolling file log sink (`<dataDir>/logs/electron-YYYY-MM-DD.log`).
+   * Omitted / `null` keeps the legacy in-memory ring buffer only.
+   */
+  fileLogger?: FileLogSink | null;
 }
 
 export interface ResolvedBackendLaunch {
@@ -236,19 +241,264 @@ export function mergeNoProxyEnv(...existingValues: Array<string | undefined>): s
   return result.join(',');
 }
 
-function sanitizeLogSnippet(text: string, authToken: string): string {
+/**
+ * Redacts secrets from any text that may reach an in-memory log line or a log file
+ * (Wave 18 / M18-FE-001). Never write a Token / API key / proxy password to disk:
+ *  - the runtime auth token is replaced literally;
+ *  - `key=value` / `key: value` pairs for well-known secret names are masked;
+ *  - `Bearer <token>` and URL userinfo passwords (`http://user:pass@host`) are masked.
+ */
+export function sanitizeLogSnippet(text: string, authToken: string): string {
   let sanitized = text;
   if (authToken) {
     sanitized = sanitized.split(authToken).join('***');
   }
-  return sanitized.replace(
+  // `Authorization: Basic <base64>` / `Bearer <jwt>`: mask before AND after the key=value
+  // pass, because that pass turns `Authorization: Bearer x` into `Authorization: *** x`.
+  const maskAuthScheme = (input: string): string =>
+    input.replace(/((?:Bearer|Basic)\s+)[A-Za-z0-9._~+/=-]+/gi, '$1***');
+  sanitized = maskAuthScheme(sanitized);
+  sanitized = sanitized.replace(/([a-z][a-z0-9+.-]*:\/\/[^/\s:@]+:)[^@\s/]+@/gi, '$1***@');
+  sanitized = sanitized.replace(
     /((?:api[_-]?key|secret[_-]?key|secret[_-]?id|proxy[_-]?password|password|token|authorization)\s*[:=]\s*["']?)([^\s"',}]+)/gi,
     '$1***',
   );
+  return maskAuthScheme(sanitized);
 }
 
 const MAX_LOG_RING_LINES = 80;
 const MAX_STDERR_SNIPPET_CHARS = 1024;
+
+// ---------------------------------------------------------------------------
+// Wave 18 / M18-FE-001 — Electron main-process daily rolling file log
+// ---------------------------------------------------------------------------
+
+export const ELECTRON_LOG_FILE_PREFIX = 'electron-';
+export const ELECTRON_LOG_RETENTION_DAYS = 7;
+export const ELECTRON_LOG_MAX_TOTAL_BYTES = 50 * 1024 * 1024;
+const MAX_FILE_LOG_LINE_CHARS = 2048;
+const PRUNE_INTERVAL_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export type MainLogLevel = 'info' | 'warn' | 'error';
+
+export interface FileLogSink {
+  write(level: MainLogLevel, message: string, secrets?: readonly string[]): void;
+}
+
+export interface ElectronFileLoggerOptions {
+  logsDir: string;
+  enabled?: boolean;
+  now?: () => Date;
+  retentionDays?: number;
+  maxTotalBytes?: number;
+}
+
+/** `MC_DATA_DIR/logs` — shared with the backend daily logs (CCR-014). */
+export function resolveLogsDir(dataDir: string): string {
+  return path.join(dataDir, 'logs');
+}
+
+/** Local calendar date `YYYY-MM-DD` used for the daily log file name. */
+export function formatLocalDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function buildElectronLogFileName(date: Date): string {
+  return `${ELECTRON_LOG_FILE_PREFIX}${formatLocalDate(date)}.log`;
+}
+
+/**
+ * Append-only daily log writer for the Electron main process.
+ *
+ * - One file per local day: `<logsDir>/electron-YYYY-MM-DD.log`.
+ * - Keeps the last `retentionDays` days (default 7) and caps the total size of
+ *   `electron-*.log` files at `maxTotalBytes` (default 50 MB); oldest files are
+ *   removed first. The active file is never deleted: once it alone reaches the
+ *   cap, further lines are dropped so the total never exceeds the cap.
+ * - Every line is sanitized (`sanitizeLogSnippet` + literal secret replacement)
+ *   BEFORE it touches the disk.
+ * - Logging failures (read-only directory, disk full) disable the writer instead
+ *   of crashing the main process.
+ */
+export class ElectronFileLogger implements FileLogSink {
+  private readonly logsDir: string;
+  private readonly now: () => Date;
+  private readonly retentionDays: number;
+  private readonly maxTotalBytes: number;
+  private enabled: boolean;
+  private currentDate = '';
+  private currentPath = '';
+  private currentSize = 0;
+  private lastPruneAtMs = 0;
+  private droppedLines = 0;
+
+  constructor(options: ElectronFileLoggerOptions) {
+    this.logsDir = options.logsDir;
+    this.now = options.now ?? (() => new Date());
+    this.retentionDays = Math.max(1, options.retentionDays ?? ELECTRON_LOG_RETENTION_DAYS);
+    this.maxTotalBytes = Math.max(1024, options.maxTotalBytes ?? ELECTRON_LOG_MAX_TOTAL_BYTES);
+    this.enabled = options.enabled !== false && Boolean(options.logsDir);
+  }
+
+  get isEnabled(): boolean {
+    return this.enabled;
+  }
+
+  get filePath(): string {
+    return this.currentPath;
+  }
+
+  get dropped(): number {
+    return this.droppedLines;
+  }
+
+  write(level: MainLogLevel, message: string, secrets: readonly string[] = []): void {
+    if (!this.enabled) {
+      return;
+    }
+    const now = this.now();
+    const dateKey = formatLocalDate(now);
+    const line = this.formatLine(now, level, message, secrets);
+    if (!line) {
+      return;
+    }
+    const lineBytes = Buffer.byteLength(line, 'utf8');
+
+    try {
+      if (dateKey !== this.currentDate) {
+        this.currentDate = dateKey;
+        this.currentPath = path.join(this.logsDir, buildElectronLogFileName(now));
+        this.currentSize = this.readFileSize(this.currentPath);
+        this.pruneOldLogs(now);
+      } else if (now.getTime() - this.lastPruneAtMs >= PRUNE_INTERVAL_MS) {
+        this.pruneOldLogs(now);
+      }
+
+      if (this.currentSize + lineBytes > this.maxTotalBytes) {
+        this.pruneOldLogs(now);
+        if (this.currentSize + lineBytes > this.maxTotalBytes) {
+          this.droppedLines += 1;
+          return;
+        }
+      }
+
+      fs.mkdirSync(this.logsDir, { recursive: true });
+      fs.appendFileSync(this.currentPath, line, { encoding: 'utf8' });
+      this.currentSize += lineBytes;
+    } catch {
+      // Fail-soft: a read-only / full logs directory must never break the app
+      this.enabled = false;
+    }
+  }
+
+  /**
+   * Removes `electron-*.log` files older than the retention window, then trims the
+   * oldest remaining files until the total size fits the cap. Returns removed names.
+   */
+  pruneOldLogs(now: Date = this.now()): string[] {
+    this.lastPruneAtMs = now.getTime();
+    const removed: string[] = [];
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(this.logsDir, { withFileTypes: true });
+    } catch {
+      return removed;
+    }
+
+    const activeName = path.basename(this.currentPath);
+    const files: Array<{ name: string; fullPath: string; date: string; size: number }> = [];
+    for (const entry of entries) {
+      if (!entry.isFile()) {
+        continue;
+      }
+      const match = /^electron-(\d{4}-\d{2}-\d{2})\.log$/.exec(entry.name);
+      if (!match) {
+        continue;
+      }
+      const fullPath = path.join(this.logsDir, entry.name);
+      files.push({
+        name: entry.name,
+        fullPath,
+        date: match[1],
+        size: this.readFileSize(fullPath),
+      });
+    }
+    files.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
+
+    const cutoff = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    cutoff.setTime(cutoff.getTime() - (this.retentionDays - 1) * DAY_MS);
+    const cutoffDate = formatLocalDate(cutoff);
+
+    let total = 0;
+    const survivors: typeof files = [];
+    for (const file of files) {
+      if (file.date < cutoffDate && file.name !== activeName) {
+        if (this.removeFile(file.fullPath)) {
+          removed.push(file.name);
+          continue;
+        }
+      }
+      survivors.push(file);
+      total += file.size;
+    }
+
+    for (const file of survivors) {
+      if (total <= this.maxTotalBytes) {
+        break;
+      }
+      if (file.name === activeName) {
+        continue;
+      }
+      if (this.removeFile(file.fullPath)) {
+        removed.push(file.name);
+        total -= file.size;
+      }
+    }
+
+    return removed;
+  }
+
+  private formatLine(
+    now: Date,
+    level: MainLogLevel,
+    message: string,
+    secrets: readonly string[],
+  ): string {
+    let sanitized = String(message ?? '').replace(/\r?\n/g, ' ');
+    for (const secret of secrets) {
+      if (typeof secret === 'string' && secret.length > 0) {
+        sanitized = sanitized.split(secret).join('***');
+      }
+    }
+    sanitized = sanitizeLogSnippet(sanitized, '');
+    const text = sanitized.slice(0, MAX_FILE_LOG_LINE_CHARS);
+    if (!text.trim()) {
+      return '';
+    }
+    return `${now.toISOString()} [${level.toUpperCase()}] ${text}\n`;
+  }
+
+  private readFileSize(filePath: string): number {
+    try {
+      return fs.statSync(filePath).size;
+    } catch {
+      return 0;
+    }
+  }
+
+  private removeFile(filePath: string): boolean {
+    try {
+      fs.unlinkSync(filePath);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
 
 export class BackendManager {
   private readonly options: BackendManagerOptions;
@@ -265,6 +515,7 @@ export class BackendManager {
   private child: ChildProcess | null = null;
   private stopping = false;
   private recentLogs: string[] = [];
+  private readonly fileLogger: FileLogSink | null;
   private readonly listeners = new Set<(info: BackendConnectionInfo) => void>();
 
   constructor(options: BackendManagerOptions) {
@@ -279,6 +530,16 @@ export class BackendManager {
     this.token = options.authToken && options.authToken.length >= 32
       ? options.authToken
       : generateAuthToken(32);
+    this.fileLogger = options.fileLogger ?? null;
+  }
+
+  /** Writes one sanitized line to the main-process file log (never throws). */
+  private log(level: MainLogLevel, message: string): void {
+    try {
+      this.fileLogger?.write(level, message, [this.token, this.options.authToken ?? '']);
+    } catch {
+      // Logging must never break backend lifecycle handling
+    }
   }
 
   onChange(listener: (info: BackendConnectionInfo) => void): () => void {
@@ -305,20 +566,29 @@ export class BackendManager {
     return [...this.recentLogs];
   }
 
+  /** `<MC_DATA_DIR>/logs` — real log directory shared with the backend daily logs. */
+  getLogDirectory(): string {
+    return resolveLogsDir(this.options.dataDir);
+  }
+
   async start(): Promise<BackendConnectionInfo> {
     this.stopping = false;
     this.error = null;
     this.state = 'starting';
+    this.log('info', `Backend start requested (mode=${this.mode}, profile=${this.runtimeProfile})`);
     this.emitChange();
 
     try {
-      if (this.mode === 'external' && this.options.externalBackendUrl) {
-        return await this.connectExternal(this.options.externalBackendUrl);
-      }
-      return await this.spawnManaged();
+      const info =
+        this.mode === 'external' && this.options.externalBackendUrl
+          ? await this.connectExternal(this.options.externalBackendUrl)
+          : await this.spawnManaged();
+      this.log('info', `Backend ready at ${info.baseUrl} (version=${info.version ?? 'unknown'})`);
+      return info;
     } catch (err) {
       this.state = 'error';
       this.error = err instanceof Error ? err.message : String(err);
+      this.log('error', `Backend startup failed: ${this.error}`);
       this.emitChange();
       throw err;
     }
@@ -422,6 +692,7 @@ export class BackendManager {
 
   async stop(): Promise<void> {
     this.stopping = true;
+    this.log('info', 'Backend stop requested');
 
     if (!this.child) {
       this.state = 'stopped';
@@ -614,6 +885,7 @@ export class BackendManager {
       if (!this.stopping) {
         this.state = 'error';
         this.error = `Python backend exited unexpectedly (code=${String(code)}, signal=${String(signal)})`;
+        this.log('error', this.error);
         this.emitChange();
       }
     });
@@ -632,6 +904,8 @@ export class BackendManager {
     if (this.recentLogs.length > MAX_LOG_RING_LINES) {
       this.recentLogs.shift();
     }
+    // Wave 18 / M18-FE-001: same sanitized line also goes to the daily file log
+    this.log('info', `[backend:${stream}] ${sanitized}`);
   }
 
   private waitForServerReady(
