@@ -301,6 +301,12 @@ class NetworkPolicy:
             if len(value) < 4:
                 return None
             secrets.append(value)
+            # Upstream text is whitespace-folded before the second redaction pass, so a secret that
+            # contains whitespace must also be scrubbed in its folded form; otherwise an echo with a
+            # different amount of whitespace would survive both passes.
+            folded = " ".join(value.split())
+            if folded != value and len(folded) >= 4:
+                secrets.append(folded)
         return secrets
 
     @classmethod

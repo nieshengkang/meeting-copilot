@@ -555,6 +555,22 @@ def test_runtime_secret_with_internal_whitespace_is_redacted_before_folding() ->
     assert "***" in network["upstream_message"]
 
 
+def test_runtime_secret_with_different_whitespace_in_echo_is_redacted() -> None:
+    policy = _policy_with_secrets("ab  cd")
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        # The provider echoes the secret with a different amount of whitespace.
+        return httpx.Response(
+            400,
+            json={"error": {"code": "InvalidRequest", "message": "password ab   cd rejected"}},
+        )
+
+    network = _llm_error(policy, _handler).details["network"]
+    assert "ab   cd" not in network["upstream_message"]
+    assert "ab cd" not in network["upstream_message"]
+    assert "***" in network["upstream_message"]
+
+
 def test_upstream_code_is_redacted_in_details_and_logs(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
