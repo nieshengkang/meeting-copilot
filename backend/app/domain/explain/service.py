@@ -536,6 +536,21 @@ class ExplainService:
                 on_delta=_emit_delta,
             )
 
+        async def _run_attempt_with_cap(profile_id: str | None) -> GeneratedExplanation:
+            """Run one attempt under the total cap and fail closed when the cap is bypassed.
+
+            `asyncio.wait_for` only raises `TimeoutError` when the inner coroutine honours
+            cancellation. A provider (or the stream loop) that swallows `CancelledError` and
+            still returns a result makes `wait_for` return that result past the deadline
+            (observed on CPython 3.11 in CI). Re-checking the elapsed time closes that hole.
+            """
+            loop = asyncio.get_running_loop()
+            started = loop.time()
+            result = await asyncio.wait_for(_run_attempt(profile_id), timeout=total_timeout_sec)
+            if loop.time() - started > total_timeout_sec:
+                raise asyncio.TimeoutError
+            return result
+
         used_fallback = False
         generated: GeneratedExplanation | None = None
         failure_code = ErrorCode.EXPLAIN_TIMEOUT.value
@@ -545,9 +560,8 @@ class ExplainService:
         failure_msg = f"LLM explanation timed out ({timeout_desc})"
 
         try:
-            generated = await asyncio.wait_for(
-                _run_attempt(str(primary_profile_id) if primary_profile_id else None),
-                timeout=total_timeout_sec,
+            generated = await _run_attempt_with_cap(
+                str(primary_profile_id) if primary_profile_id else None
             )
         except Exception as primary_exc:
             is_timeout = isinstance(primary_exc, asyncio.TimeoutError) or (
@@ -575,10 +589,7 @@ class ExplainService:
                     can_fallback = False
             if can_fallback:
                 try:
-                    generated = await asyncio.wait_for(
-                        _run_attempt(str(fallback_profile_id)),
-                        timeout=total_timeout_sec,
-                    )
+                    generated = await _run_attempt_with_cap(str(fallback_profile_id))
                     used_fallback = True
                 except Exception as fb_exc:
                     if isinstance(fb_exc, AppError) and fb_exc.code not in {
