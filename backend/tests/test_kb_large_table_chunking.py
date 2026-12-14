@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import Counter
+
 from app.domain.kb.chunker import (
     HEADING_PATH_SEPARATOR,
     MAX_SINGLE_TABLE_ROW_CHARS,
@@ -254,26 +256,87 @@ def test_very_wide_table_is_split_into_column_groups() -> None:
     chunks = chunk_markdown(md)
     assert len(chunks) > 1
 
-    header_cells: list[str] = []
+    header_groups: list[list[str]] = []
+    group_row_keys: list[list[str]] = []
     data_cells: list[str] = []
-    seen_headers: list[str] = []
     for chunk in chunks:
         assert chunk.char_count <= MAX_SINGLE_TABLE_ROW_CHARS
         lines = chunk.content.split("\n")
         assert _columns(lines[0]) <= 99
         assert lines[1].startswith("| ---")
         assert 1 <= len(lines[2:]) <= len(rows)
-        if lines[0] not in seen_headers:
-            seen_headers.append(lines[0])
-            header_cells.extend(_split_escaped_pipe_cells(lines[0]))
+        header_cells = _split_escaped_pipe_cells(lines[0])
+        if not header_groups or header_groups[-1] != header_cells:
+            header_groups.append(header_cells)
+            group_row_keys.append([])
         for data_line in lines[2:]:
-            data_cells.extend(_split_escaped_pipe_cells(data_line))
+            cells = _split_escaped_pipe_cells(data_line)
+            group_row_keys[-1].append(cells[0])
+            data_cells.extend(cells)
 
-    # Columns are covered exactly once, in order; every cell of every row survives exactly once.
-    assert header_cells == [f"列{i:03d}_名称说明" for i in range(num_cols)]
-    expected_cells = [f"r{r}_c{i:03d}" for r in range(1, 4) for i in range(num_cols)]
-    assert sorted(data_cells) == sorted(expected_cells)
-    assert len(data_cells) == len(set(data_cells))
+    # Every group repeats the first column as the row identifier.
+    assert all(group[0] == "列000_名称说明" for group in header_groups)
+    # Every other column is covered exactly once, in order.
+    other_columns = [cell for group in header_groups for cell in group[1:]]
+    assert other_columns == [f"列{i:03d}_名称说明" for i in range(1, num_cols)]
+    # Row order inside each group is preserved and no row is lost.
+    assert all(keys == ["r1_c000", "r2_c000", "r3_c000"] for keys in group_row_keys)
+    # Key cells repeat per group; every other cell appears exactly once.
+    counts = Counter(data_cells)
+    for r in range(1, 4):
+        assert counts[f"r{r}_c000"] == len(header_groups)
+        for i in range(1, num_cols):
+            assert counts[f"r{r}_c{i:03d}"] == 1
+
+
+def test_header_only_wide_table_groups_are_capped() -> None:
+    num_cols = 1500
+    header = "| " + " | ".join("列" + "x" * 94 for _ in range(num_cols)) + " |"
+    sep = "| " + " | ".join("---" for _ in range(num_cols)) + " |"
+    md = f"# 仅表头宽表\n\n{header}\n{sep}"
+
+    chunks = chunk_markdown(md)
+    assert len(chunks) > 1
+    for chunk in chunks:
+        assert chunk.char_count <= MAX_SINGLE_TABLE_ROW_CHARS
+
+
+def test_long_separator_row_never_pushes_a_chunk_past_the_cap() -> None:
+    header = "| 列A | 列B | 列C |"
+    sep = "| " + " | ".join("-" * 2500 for _ in range(3)) + " |"
+    assert len(sep) > MAX_SINGLE_TABLE_ROW_CHARS
+    rows = ["| a1 | b1 | c1 |", "| a2 | b2 | c2 |"]
+    md = "# 长分隔行\n\n" + "\n".join([header, sep, *rows])
+
+    chunks = chunk_markdown(md)
+    for chunk in chunks:
+        assert chunk.char_count <= MAX_SINGLE_TABLE_ROW_CHARS
+
+
+def test_malformed_separator_column_count_still_respects_the_cap() -> None:
+    num_cols = 300
+    header = "| " + " | ".join(f"列{i:03d}" for i in range(num_cols)) + " |"
+    sep = "| " + " | ".join("---" for _ in range(num_cols - 1)) + " |"  # one column short
+    rows = ["| " + " | ".join(f"v{i:03d}" for i in range(num_cols)) + " |"]
+    md = "# 畸形分隔行\n\n" + "\n".join([header, sep, *rows])
+
+    chunks = chunk_markdown(md)
+    for chunk in chunks:
+        assert chunk.char_count <= MAX_SINGLE_TABLE_ROW_CHARS
+
+
+def test_first_chunk_keeps_the_full_header_when_the_first_row_is_short() -> None:
+    num_cols = 50
+    header = "| " + " | ".join("列" + "x" * 104 for _ in range(num_cols)) + " |"
+    sep = "| " + " | ".join("---" for _ in range(num_cols)) + " |"
+    assert len(f"{header}\n{sep}") > MAX_SINGLE_TABLE_ROW_CHARS // 2
+    first_row = "| " + " | ".join("v" for _ in range(num_cols)) + " |"
+    assert len(first_row) < 300
+    md = "# 短首行\n\n" + "\n".join([header, sep, first_row])
+
+    chunks = chunk_markdown(md)
+    assert chunks[0].content.split("\n")[0] == header
+    assert chunks[0].char_count <= MAX_SINGLE_TABLE_ROW_CHARS
 
 
 def test_compact_header_keeps_column_count_with_escaped_pipes() -> None:

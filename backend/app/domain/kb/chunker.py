@@ -314,17 +314,12 @@ def _min_row_chars(num_cols: int, *, min_cell_chars: int = MIN_CELL_CHARS) -> in
     return 4 + 3 * (num_cols - 1) + min_cell_chars * num_cols
 
 
-def _min_separator_chars(num_cols: int) -> int:
-    """Shortest `| --- | --- |` separator row for `num_cols` columns."""
-    return 4 + 3 * (num_cols - 1) + 3 * num_cols
-
-
 def _max_columns_per_group(*, max_single_row_chars: int, compact_budget: int) -> int:
     """Largest column count whose chunks can still honour the single-row cap.
 
     A data sub-chunk is `compact header + separator + one row`; its shortest possible form is
-    `_min_row_chars(n, MIN_HEADER_CELL_CHARS) + 1 + _min_separator_chars(n) + 1 + _min_row_chars(n)`,
-    and the compact header alone must fit `compact_budget`.
+    `15n + 1` (compact header) `+ 1 + 6n + 1` (separator) `+ 1 + 7n + 1` (row) `= 28n + 5`, and the
+    compact header alone must fit `compact_budget`.
     """
     per_col_compact = MIN_HEADER_CELL_CHARS + 3
     compact_limit = max(1, (compact_budget - 1) // per_col_compact)
@@ -336,16 +331,21 @@ def _max_columns_per_group(*, max_single_row_chars: int, compact_budget: int) ->
 def _split_table_by_columns(lines: list[str], *, max_cols: int) -> list[str] | None:
     """Split a table into column groups of at most `max_cols` columns.
 
-    Returns `None` when the table is already narrow enough or when its rows are not
-    column-consistent, so a malformed table is never silently reshaped.
+    Every group repeats the first column so a sub-chunk retrieved on its own still identifies the
+    row it belongs to; every other column is covered exactly once across the groups. Returns
+    `None` when the table is already narrow enough or when a data row's column count does not
+    match the header, so a malformed table is never silently reshaped. A separator row whose
+    column count does not match the header is rebuilt as a minimal `| --- |` row.
     """
     if len(lines) < 2:
         return None
     header_cells = _split_escaped_pipe_cells(lines[0])
     sep_cells = _split_escaped_pipe_cells(lines[1])
     num_cols = len(header_cells)
-    if num_cols <= max_cols or len(sep_cells) != num_cols:
+    if num_cols <= max_cols:
         return None
+    if len(sep_cells) != num_cols:
+        sep_cells = ["---"] * num_cols
 
     row_cells: list[list[str]] = []
     for row in lines[2:]:
@@ -354,9 +354,18 @@ def _split_table_by_columns(lines: list[str], *, max_cols: int) -> list[str] | N
             return None
         row_cells.append(cells)
 
+    if max_cols <= 1:
+        column_groups: list[list[int]] = [[i] for i in range(num_cols)]
+    else:
+        column_groups = [list(range(0, min(max_cols, num_cols)))]
+        start = max_cols
+        while start < num_cols:
+            end = min(start + max_cols - 1, num_cols)
+            column_groups.append([0, *range(start, end)])
+            start = end
+
     groups: list[str] = []
-    for start in range(0, num_cols, max_cols):
-        idx = range(start, min(start + max_cols, num_cols))
+    for idx in column_groups:
         group_lines = [
             _format_row([header_cells[i] for i in idx]),
             _format_row([sep_cells[i] for i in idx]),
@@ -364,6 +373,20 @@ def _split_table_by_columns(lines: list[str], *, max_cols: int) -> list[str] | N
         group_lines.extend(_format_row([cells[i] for i in idx]) for cells in row_cells)
         groups.append("\n".join(group_lines))
     return groups
+
+
+def _clamp_pieces(pieces: list[str], max_single_row_chars: int) -> list[str]:
+    """Last-resort hard cap for pathological tables.
+
+    Column-preserving truncation cannot shrink a row below `min_cell_chars` per column, so a
+    malformed table (inconsistent column counts) or an oversized separator row that could not be
+    grouped may still exceed the cap. Cutting the text keeps the embedding input bounded; it can
+    break the GFM row structure of that single chunk, which is why it is only the final fallback.
+    """
+    return [
+        piece if len(piece) <= max_single_row_chars else piece[:max_single_row_chars]
+        for piece in pieces
+    ]
 
 
 def _single_row_chunk(header_prefix: str, row_line: str, max_single_row_chars: int) -> str:
@@ -412,7 +435,7 @@ def _split_rows_with_header(
     return pieces
 
 
-def _split_oversized_table(
+def _split_oversized_table_impl(
     table_text: str,
     *,
     max_table_chars: int = MAX_TABLE_CHUNK_CHARS,
@@ -427,8 +450,11 @@ def _split_oversized_table(
     original behaviour of repeating the untouched header on every sub-chunk.
 
     Very wide tables whose column count makes the caps unreachable at any row length are first
-    split into column groups; each group is then split vertically. This only triggers when the
-    vertical split would exceed the single-row cap, so tables that already fit are untouched.
+    split into column groups (each group repeating the first column as the row identifier); each
+    group is then split vertically. This only triggers when the vertical split would exceed the
+    single-row cap, so tables that already fit are untouched. `max_single_row_chars` is an
+    internal/test parameter; a caller passing a very small cap can therefore trigger grouping on a
+    table that would fit under the default cap.
     """
     if len(table_text) <= max_table_chars:
         return [table_text]
@@ -446,7 +472,16 @@ def _split_oversized_table(
             return [table_text]
         groups = _split_table_by_columns(lines, max_cols=max_cols)
         if groups is not None:
-            return groups
+            pieces: list[str] = []
+            for group in groups:
+                pieces.extend(
+                    _split_oversized_table(
+                        group,
+                        max_table_chars=max_table_chars,
+                        max_single_row_chars=max_single_row_chars,
+                    )
+                )
+            return pieces
         sep_line = lines[1] if len(lines) == 2 else ""
         budget = max(1, max_single_row_chars - len(sep_line) - (1 if sep_line else 0))
         safe_header = _truncate_single_row_preserving_columns(
@@ -460,22 +495,31 @@ def _split_oversized_table(
     sep_line = lines[1]
     header_prefix = f"{header_line}\n{sep_line}"
     data_rows = lines[2:]
+    sep_len = len(sep_line)
     num_cols = max(1, len(_split_escaped_pipe_cells(header_line)))
     row_min = _min_row_chars(num_cols)
     header_min = _min_row_chars(num_cols, min_cell_chars=MIN_HEADER_CELL_CHARS)
     oversized = len(header_prefix) > max(1, max_single_row_chars // OVERSIZED_HEADER_DIVISOR)
 
-    needs_column_split = len(header_prefix) + 1 + row_min > max_single_row_chars or (
+    # The actual separator length is used (not the theoretical minimum) because it is emitted
+    # verbatim; otherwise a padded separator could push a chunk past the cap. The plain
+    # "header + shortest row" check only applies to the non-oversized path, where the header is
+    # repeated untouched; the oversized path shortens the header first and is covered by the
+    # compact / full-header bounds below.
+    needs_column_split = (
+        not oversized and len(header_prefix) + 1 + row_min > max_single_row_chars
+    ) or (
         oversized
         and (
             header_min > compact_budget
-            or header_min + 1 + _min_separator_chars(num_cols) + 1 + row_min > max_single_row_chars
+            or header_min + 1 + sep_len + 1 + row_min > max_single_row_chars
+            or compact_budget + 1 + sep_len + 1 + row_min > max_single_row_chars
         )
     )
     if needs_column_split:
         groups = _split_table_by_columns(lines, max_cols=max_cols)
         if groups is not None:
-            pieces: list[str] = []
+            pieces = []
             for group in groups:
                 pieces.extend(
                     _split_oversized_table(
@@ -495,9 +539,11 @@ def _split_oversized_table(
         )
 
     # Oversized header: the first data sub-chunk carries the full header (shortened only if it
-    # cannot share a chunk with a minimally long row), the rest repeat the compact header.
-    # The reserve is `len(sep) + 2 + row_min` because the chunk is `header + "\n" + sep + "\n" + row`.
-    first_header_budget = max(1, max_single_row_chars - len(sep_line) - 2 - row_min)
+    # cannot share a chunk with the first row), the rest repeat the compact header. The reserve is
+    # `len(sep) + 2 + min(row_min, len(first_row))` because the chunk is `header + "\n" + sep + "\n" + row`.
+    first_row, rest_rows = data_rows[0], data_rows[1:]
+    reserve = min(row_min, len(first_row))
+    first_header_budget = max(1, max_single_row_chars - sep_len - 2 - reserve)
     full_header = _truncate_single_row_preserving_columns(
         header_line,
         first_header_budget,
@@ -511,7 +557,6 @@ def _split_oversized_table(
     )
     compact_prefix = f"{compact_header}\n{sep_line}"
 
-    first_row, rest_rows = data_rows[0], data_rows[1:]
     pieces = [_single_row_chunk(full_prefix, first_row, max_single_row_chars)]
     pieces.extend(
         _split_rows_with_header(
@@ -522,6 +567,23 @@ def _split_oversized_table(
         )
     )
     return pieces
+
+
+def _split_oversized_table(
+    table_text: str,
+    *,
+    max_table_chars: int = MAX_TABLE_CHUNK_CHARS,
+    max_single_row_chars: int = MAX_SINGLE_TABLE_ROW_CHARS,
+) -> list[str]:
+    """`_split_oversized_table_impl` plus the last-resort hard cap (see `_clamp_pieces`)."""
+    return _clamp_pieces(
+        _split_oversized_table_impl(
+            table_text,
+            max_table_chars=max_table_chars,
+            max_single_row_chars=max_single_row_chars,
+        ),
+        max_single_row_chars,
+    )
 
 
 def chunk_markdown(
