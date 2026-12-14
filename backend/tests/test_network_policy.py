@@ -533,3 +533,136 @@ def test_error_body_read_is_capped_for_streaming_and_buffered_responses() -> Non
     )
     assert invalid is not None
     assert "X" in invalid
+
+
+def test_runtime_secret_with_internal_whitespace_is_redacted_before_folding() -> None:
+    policy = _policy_with_secrets("ab  cd")
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            400,
+            json={
+                "error": {
+                    "code": "InvalidRequest",
+                    "message": "proxy password ab  cd rejected",
+                }
+            },
+        )
+
+    network = _llm_error(policy, _handler).details["network"]
+    assert "ab  cd" not in network["upstream_message"]
+    assert "ab cd" not in network["upstream_message"]
+    assert "***" in network["upstream_message"]
+
+
+def test_upstream_code_is_redacted_in_details_and_logs(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    policy = _policy_with_secrets("tok-abc123456789")
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"error": {"code": "key-tok-abc123456789", "message": "x"}})
+
+    with caplog.at_level(logging.WARNING, logger="app.core.network"):
+        error = _llm_error(policy, _handler)
+
+    network = error.details["network"]
+    assert "tok-abc123456789" not in network["upstream_code"]
+    assert "***" in network["upstream_code"]
+    logged = "\n".join(record.getMessage() for record in caplog.records)
+    assert "tok-abc123456789" not in logged
+    assert "upstream_detail=extracted" in logged
+
+
+def test_suppressed_pass_through_is_logged_without_content(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    policy = NetworkPolicy.from_settings(_settings("direct"))
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            400,
+            json={"error": {"code": "Arrearage", "message": "客户手机号13800000000"}},
+        )
+
+    with caplog.at_level(logging.WARNING, logger="app.core.network"):
+        error = _llm_error(policy, _handler)
+
+    assert "upstream_code" not in error.details["network"]
+    logged = "\n".join(record.getMessage() for record in caplog.records)
+    assert "upstream_detail=suppressed" in logged
+    assert "13800000000" not in logged
+
+
+def test_empty_or_non_string_secret_provider_allows_pass_through() -> None:
+    def _handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"error": {"code": "Arrearage", "message": "in arrears"}})
+
+    empty_policy = NetworkPolicy.from_settings(
+        _settings("direct"),
+        secret_values_provider=lambda: [],
+    )
+    empty_network = _llm_error(empty_policy, _handler).details["network"]
+    assert empty_network["upstream_code"] == "Arrearage"
+
+    mixed_policy = NetworkPolicy.from_settings(
+        _settings("direct"),
+        secret_values_provider=lambda: [None, 123, "tok-abc123456789"],  # type: ignore[list-item]
+    )
+    mixed_network = _llm_error(mixed_policy, _handler).details["network"]
+    assert mixed_network["upstream_code"] == "Arrearage"
+
+
+def test_429_and_403_keyword_advice() -> None:
+    policy = _policy_with_secrets("sk-test-key")
+
+    def _rate_limit_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            429,
+            json={"error": {"code": "RateLimit", "message": "too many requests"}},
+        )
+
+    rate_network = _llm_error(policy, _rate_limit_handler).details["network"]
+    assert "429" in rate_network["advice"]
+
+    def _arrears_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            403,
+            json={"error": {"code": "Arrearage", "message": "account is in arrears"}},
+        )
+
+    arrears_error = _llm_error(policy, _arrears_handler)
+    assert arrears_error.code == ErrorCode.PROVIDER_AUTH_FAILED
+    assert "欠费" in arrears_error.details["network"]["advice"]
+
+
+def test_missing_response_text_keeps_base_message_and_field_whitelist() -> None:
+    policy = _policy_with_secrets("sk-test-key")
+    attempt = policy.iter_attempts("https://dashscope.aliyuncs.com/compatible-mode/v1/models")[0]
+    error = policy.map_http_status(400, target_label="LLM", attempt=attempt, response_text=None)
+    assert error.message == "LLM 服务商返回异常状态 HTTP 400"
+    assert set(error.details["network"]) == {
+        "mode",
+        "attempt",
+        "proxy_used",
+        "proxy_source",
+        "stage",
+        "http_status",
+        "advice",
+    }
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"error": {"code": "Arrearage", "message": "in arrears"}})
+
+    extracted = _llm_error(policy, _handler).details["network"]
+    assert set(extracted) == {
+        "mode",
+        "attempt",
+        "proxy_used",
+        "proxy_source",
+        "stage",
+        "http_status",
+        "advice",
+        "upstream_code",
+        "upstream_message",
+    }

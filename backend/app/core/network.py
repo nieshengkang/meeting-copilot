@@ -602,11 +602,14 @@ class NetworkPolicy:
         secrets = self._runtime_secrets()
         upstream_code: str | None = None
         upstream_message: str | None = None
+        # `suppressed` means redaction could not be guaranteed, so nothing was passed through.
+        upstream_state = "suppressed"
         if secrets is not None:
             upstream_code, upstream_message = _extract_upstream_error(
                 response_text,
                 secrets=secrets,
             )
+            upstream_state = "extracted" if (upstream_code or upstream_message) else "none"
         if status_code in (401, 403):
             code = ErrorCode.PROVIDER_AUTH_FAILED
             message = f"{target_label} 服务商拒绝凭据（HTTP {status_code}）"
@@ -647,16 +650,18 @@ class NetworkPolicy:
         # `upstream_message` is deliberately NOT logged: providers may echo the offending request
         # text (content-inspection errors quote the input), and log files are exported in the
         # diagnostics bundle, which must never contain transcript or knowledge-base text
-        # (SSOT §4.5). Only the short, redacted `upstream_code` is safe to persist.
+        # (SSOT §4.5). Only the short, redacted `upstream_code` and the state
+        # (`extracted` / `none` / `suppressed`) are safe to persist.
         logger.warning(
             "provider_http_status_error target=%s code=%s http_status=%s mode=%s attempt=%s "
-            "upstream_code=%s",
+            "upstream_code=%s upstream_detail=%s",
             target_label,
             code.value,
             status_code,
             self.mode,
             attempt.label,
             upstream_code or "",
+            upstream_state,
         )
         return AppError(
             code=code,
@@ -783,10 +788,17 @@ def _clean_upstream_snippet(
     max_len: int,
     secrets: Iterable[str] = (),
 ) -> str | None:
-    """Normalize one whitelisted upstream field: scalars only, redacted, length-capped."""
+    """Normalize one whitelisted upstream field: scalars only, redacted, length-capped.
+
+    Redaction runs twice on purpose: once on the raw value, so a runtime secret that itself
+    contains whitespace (e.g. a proxy password like `ab  cd`) is scrubbed before folding can
+    change it, and once after folding, so patterns that only match the normalized text are
+    caught as well.
+    """
     if isinstance(raw, bool) or not isinstance(raw, (str, int, float)):
         return None
-    text = " ".join(str(raw).split()).strip()
+    text = redact_text(str(raw), secrets)
+    text = " ".join(text.split()).strip()
     if not text:
         return None
     text = redact_text(text, secrets)
