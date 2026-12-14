@@ -4,12 +4,12 @@
 
 - **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.11.0 生产稳定版）`
 - **MODE**: `FULL`
-- **STATE_VERSION**: `62.0`
+- **STATE_VERSION**: `63.0`
 - **UPDATED_AT**: `2026-12-14`
-- **CURRENT_PHASE**: `WAVE_18_IN_PROGRESS（feat/wave-18-observability-recluster-update：可观测性 / 会议结束全局声纹重聚类 / 自动更新与签名；CCR-014 / CCR-018 已批准；OD-041 / OD-042 为外部依赖）`
+- **CURRENT_PHASE**: `WAVE_18_DONE_PENDING_PR（八项开发与收口验收完成；门禁全绿，PR 待独立 Reviewer 与人工 CTO 批准合入 develop）`
 - **CURRENT_STATUS**: `V1_11_0_PRODUCTION_BASELINE（main = develop = v1.11.0；Meeting-Copilot-Setup-1.11.0-x64.exe 261.66 MB 已构建、12/12 冻结后端真冒烟并通过 SHA256 校验发布至 GitHub Release）`
 - **VERIFIED_BASELINE**: `main = develop = v1.11.0（PR #103 Wave 17 + #104 CCR-017 + 发布 PR #105 / #106）；Meeting-Copilot-Setup-1.11.0-x64.exe（261.66 MB，SHA256 A4323804...B7287F0）`
-- **NEXT_PHASE**: `Wave 18 收口：全量门禁 + 验收报告 + PR 评审合入 develop`
+- **NEXT_PHASE**: `PR 评审 → 合入 develop；OD-041（更新源）/ OD-042（签名证书）为外部依赖；发布 v1.12.0 需另行批准`
 - **CURRENT_AUTHORIZATION**: `2026-12-12 用户批准 Wave 17 规划、CCR-015、CCR-016、OD-038 并授权开工，同日批准合入 PR #103（接受 M17-BE-002 AC-1 未达成）；2026-12-13 批准 CCR-017 并批准合入 PR #104；2026-12-14 批准发布 v1.11.0（合入 main）；同日指示开启 Wave 18（可观测性 / 声纹重聚类 / 自动更新与签名）并批准 CCR-014 与 CCR-018`
 
 ---
@@ -45,7 +45,8 @@
 - **CCR-017 词法门槛随查询长度伸缩（2026-12-13 获批实现，`M17-BE-005`）**：`min_term_hits(n) = max(2, ceil(0.25 × n))`；评测（Mock，58 条含 6 条转写风格可回答护栏样本）转写风格 `no_hit` 词法泄漏 `5/6 → 0/6`，可回答类 recall@1/@3/@5 = `0.761 / 0.935 / 0.967`、MRR `0.899` 前后不变；剩余泄漏全部来自向量分支，是否消失取决于真实 Embedding 下的 `θ_v` 标定（`M17-QA-003`）；证据见 [报告](planning/progress/2026-12-13/ccr-017-lexical-hit-ratio/REPORT.md)。PR #104 已合入 `develop`。
 - **`v1.11.0` 正式发布（2026-12-14）**：发布分支 `chore/v1.11.0-release`（版本号同步 + 发布说明）经 PR `#105` / `#106` 同步 `main` 与 `develop`；安装包 `Meeting-Copilot-Setup-1.11.0-x64.exe`（261.66 MB，SHA256 `A4323804…B7287F0`）与 `SHA256SUMS.txt` 已发布至 [GitHub Release](https://github.com/nieshengkang/meeting-copilot/releases/tag/v1.11.0)；详见 [v1.11.0 发布说明](planning/progress/2026-12-14/v1.11.0-release/RELEASE_NOTES_v1.11.0.md)。
 - **Wave 18 开启（2026-12-14）**：范围为可观测性（日志按天滚动 + 脱敏诊断包，CCR-014）、会议结束全局声纹重聚类（Schema v7，CCR-018）、自动更新与签名接入；见 [WAVE_18_PLAN.md](planning/WAVE_18_PLAN.md) 与 8 个 Issue；`OD-034` 关闭，`OD-041`（更新源托管）与 `OD-042`（签名证书）为外部依赖；规划阶段零业务代码。
-- 总目录计数：**`DONE 72 / READY 7 / BACKLOG 2 / SUPERSEDED 1 / PLANNING_REVIEW 0 / REVIEW 0 / IN_PROGRESS 0 / BLOCKED 0`**。
+- **Wave 18 收口（2026-12-14）**：门禁实测——架构 5/5、tools 47、后端 389 passed、e2e 34 passed（0 skip；首轮 1 条启动握手超时为偶发，重跑全绿）、前端 typecheck + 57 files / 297 passed + build；冻结冒烟 12/12；安装包脚本尾段（签名 / 更新资产 / 一致性核验）修复后复跑通过。`OD-041` / `OD-042` 未达成（真实更新安装与签名验证 `NOT_EXECUTED`）；证据见 [Wave 18 验收报告](planning/progress/2026-12-14/wave-18-acceptance/ACCEPTANCE_REPORT.md)。
+- 总目录计数：**`DONE 80 / BACKLOG 1 / SUPERSEDED 1 / READY 0 / PLANNING_REVIEW 0 / REVIEW 0 / IN_PROGRESS 0 / BLOCKED 0`**。
 
 ## 2. 已验证里程碑与证据索引
 

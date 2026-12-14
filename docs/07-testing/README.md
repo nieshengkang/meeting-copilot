@@ -26,11 +26,13 @@ CI 触发：PR 与 push 到 `develop` / `main`；PR 按改动路径分类（宁�
 
 ## 3. 测试套件矩阵
 
-### 3.1 `backend/tests/`（26 个文件）
+### 3.1 `backend/tests/`（30 个文件）
 
 | 领域 | 文件 | 覆盖要点 |
 |---|---|---|
 | 启动 / 配置 / 安全 | `test_config_and_startup.py`、`test_security_and_logging.py`、`test_settings_and_secrets.py`、`test_connectivity.py`、`test_network_policy.py` | 环回强制、token 鉴权（401 / 4401）、`server.ready` 握手、日志脱敏、设置默认值与密钥零落盘、连通性测试、NetworkPolicy（auto / direct / system / custom、错误分类、上游错误透传） |
+| 可观测性（Wave 18） | `test_diagnostics_logging.py`、`test_diagnostics_export.py` | 日志按天滚动、7 天保留与 50 MB 清理（删最旧 / 保留当日）、`MC_LOG_FILE_ENABLED=false` 不落盘、写入期脱敏、诊断包 zip 白名单与黑名单、注入假密钥后包内不出现、无 Token `401`、导出只读、WS 事件按名计数、最近错误摘要脱敏 |
+| 声纹重聚类（Wave 18） | `test_recluster.py` | 逐句声纹落库（仅 192 维向量）、Schema v7 迁移与级联、numpy 平均链接聚类、建议只读幂等、应用后归属 / 质心一致、空说话人移除规则（未改名才移除） |
 | 知识库 | `test_kb_api.py`、`test_kb_parser_and_chunker.py`、`test_kb_multi_format_parser.py`、`test_kb_large_table_chunking.py`、`test_kb_embedding_and_search.py`、`test_meeting_kb_scope.py` | 多库 CRUD、7 种格式解析、10,000 行保护、`>1,200` 字表格整行切分 + 表头复写、冲突策略、RRF 混合检索、重建索引、会议知识库作用域 |
 | 实时链路 | `test_realtime_api_and_replay.py`、`test_realtime_audio_and_asr.py`、`test_audio_wasapi_lifecycle.py`、`test_production_realtime_mode.py`、`test_meeting_startup_recovery.py` | 双路会话、回放、30s 环形缓冲、去重、WASAPI 生命周期与 3 次重试、生产态禁止 Mock 降级、孤儿会议收口 |
 | ASR / 声纹 | `test_dashscope_asr_and_proxy.py`、`test_volcengine_asr.py`、`test_asr_hotwords_and_qwen3.py`、`test_wave10_diarization.py` | 百炼 / 火山 / 腾讯协议、热词三级聚合与上限、逐字时间戳、CAM++ 在线聚类与跨会议声纹 |
@@ -38,11 +40,11 @@ CI 触发：PR 与 push 到 `develop` / `main`；PR 按改动路径分类（宁�
 | 纪要 / 术语 / 用量 | `test_v1enh_api.py`、`test_v1enh_unit.py`、`test_wave14_usage_insights.py` | 7 段纪要与 Map-Reduce、术语抽取与冲突、按服务商拆分与按日趋势、单价表 |
 | WebSocket 网关 | `test_ws_events.py` | 信封校验、ping / pong、control 状态机、错误事件 |
 
-### 3.2 `e2e/`（10 个文件，跨进程契约冒烟）
+### 3.2 `e2e/`（12 个文件，跨进程契约冒烟）
 
-`test_m1_contract_smoke.py`（握手 / 鉴权 / 设置持久化 / 密钥 / 连通性） · `test_m2_kb_smoke.py`（知识库全链路） · `test_m3_realtime_smoke.py`（设备枚举 / 回放 / 转写 / 去重 / 零音频残留） · `test_m4_mvp_explain_ask_smoke.py`（分段 / 四块流式解释 / 出处 / 追问） · `test_m5_v1_enhancements_smoke.py`（纪要 / 历史搜索 / 术语 / 用量 / 级联删除） · `test_m7_kb_scope_smoke.py`（会议知识库作用域） · `test_wave11_multi_format_kb_smoke.py`（多格式与大表） · `test_wave12_volcengine_asr_and_hotwords_smoke.py`（火山 / 百炼协议与热词） · `test_wave14_usage_insights_smoke.py`（用量洞察） · `test_wave16_retrieval_eval_smoke.py`（检索评测 Mock 端到端）。
+`test_m1_contract_smoke.py`（握手 / 鉴权 / 设置持久化 / 密钥 / 连通性） · `test_m2_kb_smoke.py`（知识库全链路） · `test_m3_realtime_smoke.py`（设备枚举 / 回放 / 转写 / 去重 / 零音频残留） · `test_m4_mvp_explain_ask_smoke.py`（分段 / 四块流式解释 / 出处 / 追问） · `test_m5_v1_enhancements_smoke.py`（纪要 / 历史搜索 / 术语 / 用量 / 级联删除） · `test_m7_kb_scope_smoke.py`（会议知识库作用域） · `test_wave11_multi_format_kb_smoke.py`（多格式与大表） · `test_wave12_volcengine_asr_and_hotwords_smoke.py`（火山 / 百炼协议与热词） · `test_wave14_usage_insights_smoke.py`（用量洞察） · `test_wave16_retrieval_eval_smoke.py`（检索评测 Mock 端到端） · `test_wave18_diagnostics_export.py`（诊断包导出：401 / zip 结构 / 假密钥与正文不出现 / 导出只读 / 关闭文件日志不落盘） · `test_wave18_recluster.py`（重聚类建议 / 应用 / 409 / 声纹清理覆盖）。
 
-### 3.3 `frontend/tests/`（48 个文件，Vitest + jsdom）
+### 3.3 `frontend/tests/`（57 个文件，Vitest + jsdom）
 
 | 分组 | 文件 |
 |---|---|
@@ -71,6 +73,8 @@ CI 触发：PR 与 push 到 `develop` / `main`；PR 按改动路径分类（宁�
 | 能力 | Linux CI | Windows 真机 | 证据来源 |
 |---|---|---|---|
 | 进程握手 / 鉴权 / 设置持久化 / 密钥零明文 | **REAL**（真实子进程 + SQLite） | REAL | `e2e/test_m1_contract_smoke.py` |
+| 文件日志按天滚动 / 诊断包导出（Wave 18） | **REAL** 子进程 + 真实 zip + 真实 SQLite / KB 上传 / JSON 回放；ASR / LLM / Embedding 为 **Mock**（`is_mock=true`）；Electron 主进程日志 **NOT_EXECUTED**（`M18-FE-001`） | REAL | `e2e/test_wave18_diagnostics_export.py` |
+| 逐句声纹 / 全局重聚类（Wave 18） | **REAL** 子进程 + 真实 SQLite / WebSocket；声纹向量为合成 192 维；真实 CAM++ 模型 **NOT_EXECUTED** | REAL | `e2e/test_wave18_recluster.py` |
 | 知识库解析 / 分块 / 混合检索 | REAL 解析 + **Mock Embedding**（64 维，`is_mock=true`） | REAL 解析 + 真实 Embedding（需 Key） | `e2e/test_m2_kb_smoke.py` 等 |
 | 音频采集 | **NOT_EXECUTED**（Mock 设备） | REAL（WASAPI Loopback / 麦克风） | `scripts/verify_windows_live_readiness.py` |
 | 实时 ASR | Replay / Mock ASR | REAL（需火山 / 百炼 / 腾讯 Key） | `e2e/test_m3_realtime_smoke.py`、`scripts/acceptance/` |
@@ -103,5 +107,5 @@ CI 触发：PR 与 push 到 `develop` / `main`；PR 按改动路径分类（宁�
 ## 8. 已知缺口与已裁决项
 
 1. **已修复（2026-12-11）**：`e2e/test_wave14_usage_insights_smoke.py` 的 `httpx.Client` 已补 `trust_env=False`，本机 `NO_PROXY` 含 `[::1]` 时不再抛 `InvalidURL: Invalid port: ':1]'`。
-2. **已裁决暂不做**：PRD §9「本地日志按天滚动」与 SSOT §4.5「导出诊断包自动脱敏」、PRD §10 数据指标、Rerank、自定义 System Prompt 等 9 项文档承诺能力，由 [19 号增量裁决](../01-prd/19-文档承诺能力暂不实施增量裁决-v1.0.md)（2026-12-11）裁定 V1 暂不实施。现状为后端日志只写 `stderr`、Electron 仅保留内存环形日志、启动窗「打开日志目录」实际打开数据目录。
+2. **已重新入范围（2026-12-14）**：[CCR-014](../../planning/ccr/CCR-014-observability-reentry-draft.md) 经人工 CTO 批准，19 号裁决第 1、2 项（PRD §9「本地日志按天滚动」、SSOT §4.5「导出诊断包自动脱敏」）重新进入范围。后端已落地（`M18-BE-001`）：日志按天滚动 + `GET /api/v1/diagnostics/export`；Electron 主进程日志按天滚动与启动窗「打开日志目录」入口由 `M18-FE-001` 落地。PRD §10 数据指标、Rerank、自定义 System Prompt 等其余暂缓项保持不变。
 3. **待人工决定**：用量通用兜底 ASR 价（¥0.144 / 小时）低于所有已知服务商；腾讯按日阶梯、火山资源包等阶梯价未建模（见 [CCR-008 §6](../../planning/ccr/CCR-008-usage-pricing-table-refresh.md)）。
