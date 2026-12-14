@@ -50,7 +50,7 @@
 
 ## 3. 验证（待实现后补全）
 
-`NOT_EXECUTED`。
+Wave 18 实现与门禁见 [M18-BE-002 报告](../progress/2026-12-14/wave-18-recluster/M18-BE-002_REPORT.md) / [M18-BE-003 报告](../progress/2026-12-14/wave-18-recluster/M18-BE-003_REPORT.md)：相关单测 44 passed、e2e 1 passed、架构 5/5、全量后端 389 passed；`N = 3000` 句建议耗时约 0.33s；应用后仅移除未改名的空说话人（改名的保留）。真实 CAM++ 声纹模型下的阈值校准 `NOT_EXECUTED`。
 
 ## 4. 回滚方案
 

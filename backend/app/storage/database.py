@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 DEFAULT_KB_ID = "default"
 DEFAULT_KB_NAME = "默认知识库"
 DEFAULT_SPEAKER_SELF_ID = "spk_self"
@@ -76,6 +76,33 @@ def _apply_schema_v6(conn: sqlite3.Connection) -> None:
         """
         CREATE INDEX IF NOT EXISTS idx_speakers_meeting_persistent
         ON speakers(meeting_id, is_persistent)
+        """
+    )
+
+
+def _apply_schema_v7(conn: sqlite3.Connection) -> None:
+    """Idempotently upgrade a v6 (or older) database to Schema v7 (CCR-018).
+
+    Adds per-utterance 192-d voiceprint vectors (768 bytes each, no audio) so a
+    finished meeting can be globally re-clustered. Cascades on utterance/meeting
+    deletion and is covered by the existing voiceprint clearing endpoints.
+    """
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS utterance_voiceprints (
+            utterance_id TEXT PRIMARY KEY REFERENCES utterances(id) ON DELETE CASCADE,
+            meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
+            speaker_id TEXT,
+            embedding_blob BLOB NOT NULL,
+            duration_ms INTEGER NOT NULL DEFAULT 0,
+            created_at_ms INTEGER NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_utterance_voiceprints_meeting
+        ON utterance_voiceprints(meeting_id)
         """
     )
 
@@ -259,6 +286,7 @@ class Database:
                 """
             )
             _apply_schema_v6(conn)
+            _apply_schema_v7(conn)
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS segments (
@@ -463,7 +491,7 @@ class Database:
                     now_iso,
                 ),
             )
-            for ver in (1, 2, 3, 4, 5, SCHEMA_VERSION):
+            for ver in range(1, SCHEMA_VERSION + 1):
                 conn.execute(
                     """
                     INSERT OR IGNORE INTO schema_migrations (version, applied_at_ms)

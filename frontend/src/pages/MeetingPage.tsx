@@ -24,6 +24,7 @@ import s01HeaderWave from '../assets/xiaoqi/s01-header-wave.png';
 import { AudioLevelMeter } from '../components/meeting/AudioLevelMeter';
 import { ExplainCardStream } from '../components/meeting/ExplainCardStream';
 import { PrivacyConsentModal } from '../components/meeting/PrivacyConsentModal';
+import { ReclusterPanel } from '../components/meeting/ReclusterPanel';
 import { ReplayUploadModal } from '../components/meeting/ReplayUploadModal';
 import {
   PrdPreviewBody,
@@ -293,6 +294,10 @@ export function MeetingPage({
     backgroundSummary,
     startBackgroundSummary,
     clearBackgroundSummary,
+    recluster,
+    requestReclusterSuggestions,
+    applyReclusterSuggestions,
+    discardReclusterSuggestions,
   } = useMeetingStore();
 
   const [replayModalOpen, setReplayModalOpen] = useState(false);
@@ -869,6 +874,42 @@ export function MeetingPage({
     void refreshSpeakerOptions();
   };
 
+  // M18-FE-002：重新聚类建议（只读）→ 用户确认接受 / 放弃
+  const handleRequestRecluster = useCallback(async () => {
+    if (!apiClient || !meetingId) {
+      return;
+    }
+    try {
+      await requestReclusterSuggestions(apiClient, meetingId);
+    } catch {
+      // Readable error is stored in recluster.error
+    }
+  }, [apiClient, meetingId, requestReclusterSuggestions]);
+
+  const handleAcceptRecluster = useCallback(async () => {
+    if (!apiClient || !meetingId) {
+      return;
+    }
+    try {
+      const result = await applyReclusterSuggestions(apiClient, meetingId);
+      await refreshSpeakerOptions();
+      toast.success(`已应用 ${result.updated_count} 条说话人归属调整`);
+    } catch {
+      // Readable error is stored in recluster.error
+    }
+  }, [apiClient, meetingId, applyReclusterSuggestions, refreshSpeakerOptions]);
+
+  const handleDiscardRecluster = useCallback(() => {
+    // No request, no data change: only the local suggestion diff is cleared
+    discardReclusterSuggestions();
+    toast.info('已放弃本次重聚类建议，未做任何更改');
+  }, [discardReclusterSuggestions]);
+
+  // A different meeting must never show a stale suggestion diff
+  useEffect(() => {
+    discardReclusterSuggestions();
+  }, [meetingId, discardReclusterSuggestions]);
+
   const handleReplaySubmit = async (file: File, options: ReplayMeetingOptions) => {
     if (!apiClient) {
       throw new Error('本地后端尚未就绪，无法启动模拟回放');
@@ -1112,6 +1153,20 @@ export function MeetingPage({
       className={transcriptSlot.outerClassName}
     >
       <div className={transcriptSlot.innerClassName}>
+        <ReclusterPanel
+          meetingId={meetingId}
+          meetingState={meetingState}
+          canCallApi={Boolean(apiClient)}
+          status={recluster.status}
+          suggestions={recluster.suggestions}
+          clusterCount={recluster.clusterCount}
+          utteranceCount={recluster.utteranceCount}
+          error={recluster.error}
+          appliedCount={recluster.appliedCount}
+          onRequest={() => void handleRequestRecluster()}
+          onAccept={() => void handleAcceptRecluster()}
+          onDiscard={handleDiscardRecluster}
+        />
         <TranscriptPanel
           utterances={utterances}
           partialsByChannel={partialsByChannel}

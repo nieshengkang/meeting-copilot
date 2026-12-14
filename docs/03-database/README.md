@@ -3,7 +3,7 @@
 > 本目录是 Schema 的权威来源（权威链：SSOT > PRD 与裁决 > 技术基线 > **本目录** > API 契约 > 测试 > 工程规范）。
 > 事实来源：`backend/app/storage/database.py`（唯一管理 SQLite）、`backend/app/storage/vector_store.py`（LanceDB）。文档与代码冲突时以代码为准，并提交 CCR 修订本文件。
 
-- **当前版本**：`SCHEMA_VERSION = 6`（Wave 10 / v1.4.0，CCR-003）
+- **当前版本**：`SCHEMA_VERSION = 7`（Wave 18 / CCR-018；上一版 v6 = Wave 10 / v1.4.0，CCR-003）
 - **SQLite 路径**：`MC_DATA_DIR/meeting_copilot.db`；`PRAGMA journal_mode=WAL`、`PRAGMA foreign_keys=ON`
 - **访问方式**：`Database.connection()` 每次打开独立连接（`timeout=10s`、`row_factory=sqlite3.Row`），成功提交、异常回滚、最终关闭；进程内 `RLock` 串行化；全部使用显式参数化 SQL
 - **时间格式**：`created_at` / `updated_at` 为 UTC ISO-8601（`YYYY-MM-DDTHH:MM:SSZ`，`utc_now_iso()`）；`*_at_ms` 为 epoch 毫秒
@@ -11,7 +11,7 @@
 
 ---
 
-## 1. 表清单（1 张迁移表 + 13 张业务表）
+## 1. 表清单（1 张迁移表 + 14 张业务表）
 
 | 表 | 用途 | 归属域 | 契约 |
 |---|---|---|---|
@@ -23,6 +23,7 @@
 | `meetings` | 会议 | realtime | Contract 03 §3 |
 | `speakers` | 说话人（含声纹向量） | realtime | Contract 03 §3 |
 | `utterances` | 转写句（`transcript.final`） | realtime | Contract 03 §3 |
+| `utterance_voiceprints` | 逐句声纹向量（Schema v7，仅向量不含音频） | realtime | Contract 03 §3 |
 | `segments` | 语义段 | explain | Contract 04 §2 |
 | `explanations` | 四块解释与出处 | explain | Contract 04 §2 |
 | `meeting_qas` | 会中追问 | explain | Contract 04 §2 |
@@ -96,6 +97,14 @@
 
 索引：`idx_usage_records_meeting(meeting_id)` · `idx_usage_records_kind(kind)` · `idx_usage_records_created_at(created_at)`
 
+### 2.15 `utterance_voiceprints`（Schema v7 / CCR-018）
+`utterance_id TEXT PK → utterances(id) ON DELETE CASCADE` · `meeting_id TEXT NOT NULL → meetings(id) ON DELETE CASCADE` · `speaker_id TEXT`（可空，写入时为该句当时的说话人；单句改归属与重聚类应用时同步，不设外键） · `embedding_blob BLOB NOT NULL`（L2 归一化 192 维 `float32` 小端向量，768 bytes，**不含任何音频**） · `duration_ms INTEGER NOT NULL DEFAULT 0`（该句时长） · `created_at_ms INTEGER NOT NULL`
+
+索引：`idx_utterance_voiceprints_meeting(meeting_id)`
+
+- 写入条件：仅当 `loopback` 真实音频（非 `mic`、非 Mock、非回放）的一句在在线聚类中算出了有效 192 维向量时，随 `create_utterance` 之后落 1 条；每句最多 1 条（`utterance_id` 主键，重复写入为覆盖）。
+- 用途：会议结束（或暂停）后的全局重聚类建议，见 Contract 03 §4.2.1。
+
 ## 3. 实体关系
 
 ```text
@@ -103,6 +112,8 @@ knowledge_bases 1─* kb_documents 1─* kb_chunks
 knowledge_bases 1─* kb_terms
 
 meetings 1─* utterances *─1 speakers
+utterances 1─1 utterance_voiceprints
+meetings 1─* utterance_voiceprints
 meetings 1─* segments 1─1 explanations
 meetings 1─* meeting_qas
 meetings 1─1 summaries
@@ -110,11 +121,12 @@ meetings 1─* usage_records
 ```
 
 - `utterances.speaker_id` 通过外键指向 `speakers`（无级联，删除说话人前需先处理转写）；`segments.speaker_id` 为逻辑引用（无外键），并冗余 `speaker_name` / `speaker_color` 以保证改名后历史卡片可回看。
-- 删除会议级联清除 `utterances` / `segments` / `explanations` / `meeting_qas` / `summaries` / `usage_records`；删除知识库级联清除 `kb_documents` / `kb_chunks` / `kb_terms` 并清理磁盘文件与 LanceDB 表。
+- `utterance_voiceprints.utterance_id` / `meeting_id` 均为 `ON DELETE CASCADE`；`speaker_id` 为逻辑引用（无外键），随 `utterances.speaker_id` 同步。
+- 删除会议级联清除 `utterances` / `utterance_voiceprints` / `segments` / `explanations` / `meeting_qas` / `summaries` / `usage_records`；删除知识库级联清除 `kb_documents` / `kb_chunks` / `kb_terms` 并清理磁盘文件与 LanceDB 表。
 
 ## 4. 初始化与迁移约定
 
-1. `Database.initialize()`：创建数据目录 → `WAL` + `foreign_keys=ON` → 全部 `CREATE TABLE IF NOT EXISTS` / `CREATE INDEX IF NOT EXISTS` → v6 幂等补丁 → 写入默认行 → `schema_migrations` 以 `INSERT OR IGNORE` 登记 `1..6`。
+1. `Database.initialize()`：创建数据目录 → `WAL` + `foreign_keys=ON` → 全部 `CREATE TABLE IF NOT EXISTS` / `CREATE INDEX IF NOT EXISTS` → v6 幂等补丁 → v7 幂等建表 → 写入默认行 → `schema_migrations` 以 `INSERT OR IGNORE` 登记 `1..7`。
 2. **默认行**：`knowledge_bases('default', '默认知识库', enabled=1, mock/mock-embed/64)`；`speakers('spk_self','我','self','#059669')` 与 `speakers('spk_other','他人','other','#2563eb')`。
 3. **只增不改**：新增能力只允许加表、加列、加索引；不删列、不改类型、不删历史数据。共享表结构或字段变更必须先走 CCR，说明兼容性与回滚策略。
 4. **跨版本兼容**：新增列通过 `PRAGMA table_info(...)` 幂等检查后 `ALTER TABLE ADD COLUMN`，旧库直接升级不丢数据。
@@ -138,6 +150,25 @@ meetings 1─* usage_records
 |---|---|---|---|
 | `speaker_confidence` | REAL | 1.0 | 声纹/启发式归属置信度 `[0,1]`；`mic` 恒为 `1.0` |
 
+### 4.2 Schema v7（Wave 18，CCR-018）
+
+`SCHEMA_VERSION = 7`。在 v6 幂等补丁之后执行 `_apply_schema_v7()`：仅新增 1 张表与 1 个索引（`CREATE TABLE IF NOT EXISTS` / `CREATE INDEX IF NOT EXISTS`），不改任何既有表结构，v6 及更早历史库直接升级不丢数据；重复初始化完全幂等。
+
+#### 新增表 `utterance_voiceprints`
+
+| 列 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `utterance_id` | TEXT PK | — | `→ utterances(id) ON DELETE CASCADE`，一句最多一条 |
+| `meeting_id` | TEXT NOT NULL | — | `→ meetings(id) ON DELETE CASCADE` |
+| `speaker_id` | TEXT | NULL | 写入时该句的说话人（逻辑引用，无外键） |
+| `embedding_blob` | BLOB NOT NULL | — | L2 归一化 192 维 `float32` 小端向量（768 bytes，不含音频） |
+| `duration_ms` | INTEGER | 0 | 该句时长（`end_ms - start_ms`） |
+| `created_at_ms` | INTEGER NOT NULL | — | epoch 毫秒 |
+
+索引：`idx_utterance_voiceprints_meeting(meeting_id)`。
+
+回滚：停用重聚类入口即可；表可保留（无业务依赖），如需回退 Schema 须另走 CCR。
+
 ## 5. LanceDB 向量存储
 
 - **路径**：`MC_DATA_DIR/lancedb/`；每个知识库一张表 `kb_vectors_<kb_id>`（`kb_id` 必须匹配 `^[A-Za-z0-9_-]+$`，`-` 替换为 `_`）。
@@ -148,6 +179,7 @@ meetings 1─* usage_records
 ## 6. 隐私与清理
 
 - 原始 `.wav` / `.pcm` 永不落盘；声纹切片仅存在于 `RealtimeService` 的 45 秒有界内存环形缓冲。
-- `DELETE /api/v1/speakers/{id}/voiceprint` 与 `DELETE /api/v1/speakers/voiceprints` 会将 `embedding_blob` 置空、`is_persistent=0`、`sample_duration_ms=0`，历史转写标签保留。
+- `utterance_voiceprints` 只保存 192 维向量（768 bytes / 句），**不保存任何原始音频**；向量仅存本机 SQLite，不进入诊断包、不外发。
+- `DELETE /api/v1/speakers/{id}/voiceprint` 与 `DELETE /api/v1/speakers/voiceprints` 会将 `embedding_blob` 置空、`is_persistent=0`、`sample_duration_ms=0`，并同步删除 `utterance_voiceprints` 中该说话人 / 全部的逐句向量（响应附 `utterance_voiceprint_count`），历史转写标签保留。
 - `rename_speaker` 对持有 `embedding_blob` 的角色自动升级为跨会议持久角色。
 - 密钥永不进入 SQLite（见 §2.2）；设置导出包不含代理密码与本机音频设备 ID。

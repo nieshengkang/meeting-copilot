@@ -26,13 +26,13 @@
 - **人工 CTO**：**2026-12-14 批准**（指示开启 Wave 18，范围含本 CCR 的裁决条款）。
 - **保护基线变更**：`docs/04-api/01-...md` 日志与诊断章节；19 号裁决需追加「重新入范围」记录。
 
-## 2. 建议裁决条款（草案）
+## 2. 裁决条款
 
 > 确认 19 号裁决第 1、2 项重新进入范围：后端与 Electron 日志按天滚动（保留 7 天 / 上限 50 MB）；提供一键导出脱敏诊断包，诊断包不得包含音频、转写正文、知识库正文与任何密钥（SSOT §4.5 约束作为验收项）。PRD §10 产品内指标、Rerank 等其余暂缓项保持不变。
 
 ## 3. 验证（待实现后补全）
 
-`NOT_EXECUTED`。
+Wave 18 实现与门禁见 [M18-BE-001 报告](../progress/2026-12-14/wave-18-observability/M18-BE-001_REPORT.md) / [M18-FE-001 报告](../progress/2026-12-14/wave-18-observability/M18-FE-001_REPORT.md)：后端单测 32 passed、e2e 2 passed、架构 5/5；全量门禁后端 389 passed、e2e 34 passed（0 skip）、前端 57 files / 297 passed。注入假密钥后诊断包内不出现；`MC_LOG_FILE_ENABLED=false` 时包内不含 `logs/`（fail-closed）。Electron 主进程日志与导出入口为主进程 / jsdom 单测，真实桌面 `NOT_EXECUTED`。
 
 ## 4. 回滚方案
 
@@ -41,3 +41,5 @@
 ## 5. 遗留
 
 - 诊断包是否包含崩溃 dump、是否允许用户附加截图由后续裁决决定。
+- 2026-12-14（Wave 18 落地，独立 Reviewer H-1 修复后）：诊断包 `logs/` 同时包含后端 `backend-*.log` 与 Electron 主进程 `electron-*.log` **两份日志**（其它前缀一律不进包），与本 CCR 条款一致。
+- 2026-12-14 主控裁决：文件日志**默认开启**（写入前脱敏、仅落本机、7 天保留、可一键关闭；真实桌面验证并入 `M17-QA-003`）。理由与回滚见 [Wave 18 验收报告](../progress/2026-12-14/wave-18-acceptance/ACCEPTANCE_REPORT.md) §6。

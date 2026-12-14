@@ -62,6 +62,20 @@ def _cosine(a: np.ndarray, b: np.ndarray) -> float:
     return float(np.clip(np.dot(a, b), -1.0, 1.0))
 
 
+def _embedding_to_blob(embedding: np.ndarray | None) -> bytes | None:
+    """Serialize a 192-d vector as L2-normalized little-endian float32 (768 bytes).
+
+    Returns `None` for missing, wrong-sized, non-finite, or zero-norm vectors so
+    callers never persist anything but a valid voiceprint (CCR-018).
+    """
+    if embedding is None:
+        return None
+    normalized = _normalize_vector(embedding)
+    if normalized is None:
+        return None
+    return np.asarray(normalized, dtype="<f4").tobytes()
+
+
 def _word_text(word: ASRWordTiming) -> str:
     text = word.text.strip()
     punct = (word.punctuation or "").strip()
@@ -111,6 +125,8 @@ class DiarizedChunk:
     speaker_name: str
     speaker_color: str
     speaker_confidence: float
+    # Optional 192-d voiceprint vector (768 bytes, no audio) for Schema v7 persistence.
+    embedding: bytes | None = None
 
 
 class AudioTimelineRingBuffer:
@@ -436,6 +452,7 @@ class SpeakerDiarizer:
         start_ms: int,
         end_ms: int,
         confidence: float,
+        embedding: np.ndarray | None = None,
     ) -> DiarizedChunk:
         return DiarizedChunk(
             text=text,
@@ -445,6 +462,7 @@ class SpeakerDiarizer:
             speaker_name=speaker.name,
             speaker_color=speaker.color,
             speaker_confidence=max(0.0, min(1.0, confidence)),
+            embedding=_embedding_to_blob(embedding),
         )
 
     def _short_response_speaker(
@@ -513,6 +531,7 @@ class SpeakerDiarizer:
                         start_ms=start_ms,
                         end_ms=end_ms,
                         confidence=0.65,
+                        embedding=embedding,
                     )
 
             speaker = self._short_response_speaker(meeting_id=meeting_id, gap_ms=gap_ms)
@@ -522,6 +541,7 @@ class SpeakerDiarizer:
                 start_ms=start_ms,
                 end_ms=end_ms,
                 confidence=0.5,
+                embedding=embedding,
             )
 
         if provider is None or not provider.is_available or not pcm:
@@ -561,6 +581,7 @@ class SpeakerDiarizer:
                 start_ms=start_ms,
                 end_ms=end_ms,
                 confidence=max(0.7, min(0.99, best[1])),
+                embedding=embedding,
             )
 
         if best is not None and best[1] >= self.new_speaker_threshold:
@@ -590,6 +611,7 @@ class SpeakerDiarizer:
                 start_ms=start_ms,
                 end_ms=end_ms,
                 confidence=0.6,
+                embedding=embedding,
             )
 
         created = self._create_temp_speaker(
@@ -603,6 +625,7 @@ class SpeakerDiarizer:
             start_ms=start_ms,
             end_ms=end_ms,
             confidence=0.85,
+            embedding=embedding,
         )
 
     def _update_state_after_chunk(

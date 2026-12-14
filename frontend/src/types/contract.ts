@@ -686,6 +686,55 @@ export interface VoiceprintClearResponse {
   cleared_count: number;
 }
 
+// ---------------------------------------------------------------------------
+// Wave 18 / CCR-018 — 会议结束全局声纹重聚类（建议只读、应用需用户确认）
+// ---------------------------------------------------------------------------
+
+export interface ReclusterSuggestion {
+  utterance_id: string;
+  current_speaker_id: string;
+  current_speaker_name?: string;
+  /** 既有说话人 = 真实 id；新说话人 = 占位 key `new_<n>`（后端按 key 创建说话人） */
+  suggested_speaker_id: string;
+  suggested_speaker_name?: string;
+  is_new_speaker: boolean;
+  /** 0~1：句向量与目标质心的余弦相似度 */
+  confidence: number;
+  text_snippet: string;
+}
+
+export interface ReclusterSuggestResponse {
+  meeting_id: string;
+  cluster_count: number;
+  utterance_count: number;
+  match_threshold?: number;
+  /** 含全部有声纹向量的句子（含无需变更的），前端按 `isReclusterChange` 过滤 */
+  suggestions: ReclusterSuggestion[];
+}
+
+export interface ReclusterAssignment {
+  utterance_id: string;
+  speaker_id: string;
+}
+
+export interface ReclusterApplyRequest {
+  assignments: ReclusterAssignment[];
+}
+
+export interface ReclusterApplyResponse {
+  meeting_id: string;
+  applied: boolean;
+  updated_count: number;
+  created_speakers: SpeakerInfo[];
+  removed_speaker_ids: string[];
+  speakers: SpeakerInfo[];
+}
+
+/** CCR-018：只有归属发生变化的句子才进入「建议 diff」 */
+export function isReclusterChange(suggestion: ReclusterSuggestion): boolean {
+  return suggestion.current_speaker_id !== suggestion.suggested_speaker_id;
+}
+
 export interface ReplayMeetingOptions {
   meetingTitle?: string;
   channel?: AudioChannel;

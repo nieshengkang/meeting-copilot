@@ -93,6 +93,20 @@
 ## 9. 发布流程
 
 1. 版本号同步：`frontend/package.json` + `package-lock.json` + `frontend/public/splash.html` + `frontend/src/App.tsx` 兜底版本 + **后端 `backend/app/__init__.py` 的 `APP_VERSION` 与 `backend/pyproject.toml`**（Contract 01 §1）。
-2. 构建：`powershell -ExecutionPolicy Bypass -File scripts\build-win-installer.ps1`（声纹模型校验 → PyInstaller 冻结 → 冻结真冒烟 11 项 → 前端构建 → electron-builder NSIS → 输出 SHA256）。
-3. 发布：GitHub Release 上传 `Meeting-Copilot-Setup-<version>-x64.exe` 与 `SHA256SUMS.txt`；发布说明归档 `planning/progress/<YYYY-MM-DD>/<version>-release/`。
+2. 构建：`powershell -ExecutionPolicy Bypass -File scripts\build-win-installer.ps1`，共 8 步：声纹模型校验 → PyInstaller 冻结 → 冻结真冒烟 → 冻结后端 exe 签名（仅证书已配置）→ 前端构建 + electron-builder NSIS（固定 `--publish never`；`MC_UPDATE_URL` 非空时注入 `generic` 更新源）→ 安装包签名校验 → 更新资产（`latest.yml` + `.blockmap`）确认/补齐 → 三者一致性核验（不一致即构建失败）；结尾输出 SHA256 / SHA512。
+3. 发布：
+   - GitHub Release（人工下载）：上传 `Meeting-Copilot-Setup-<version>-x64.exe` 与 `SHA256SUMS.txt`；发布说明归档 `planning/progress/<YYYY-MM-DD>/<version>-release/`；
+   - 更新源（自动更新，`OD-041`）：原子发布 `exe` + `.blockmap` + `latest.yml`（建议同带 `SHA256SUMS.txt`），发布前必须 `scripts\acceptance\verify-update-assets.ps1` 输出 `RESULT: PASS`；步骤、校验与回滚见 [部署 Runbook §8](../09-deployment/01-上线部署Runbook-v1.0.md)；
+   - 代码签名（`OD-042`）：证书环境变量、校验与轮换见 [部署 Runbook §9](../09-deployment/01-上线部署Runbook-v1.0.md)；未配置证书时构建打印「未签名（OD-042 待采购证书）」，验收报告标 `NOT_EXECUTED`。
 4. 分支同步：发布分支经 PR 合入 `main` 与 `develop`，并更新 `WORK_STATE.md` 与 `planning/ISSUE_CATALOG.csv`。
+
+## 10. 更新资产与签名门禁（脚本）
+
+| 脚本 | 作用 | 退出码 |
+|---|---|---|
+| `scripts/acceptance/verify-update-assets.ps1` | **只读**核验 `latest.yml` / `<installer>.blockmap` / 安装包三者一致（`sha512` Base64、`size`、版本与文件名、blockmap 结构与覆盖长度、`SHA256SUMS.txt`；可选 `-VerifyBlockChecksums` 逐块 blake2b-18），输出 `RESULT: PASS / FAIL` | `0` PASS · `1` FAIL · `2` 参数错误 |
+| `scripts/acceptance/ensure-update-assets.ps1` | NSIS 打包后确认 blockmap 存在；`latest.yml` 缺失或与当前安装包不一致时按真实产物生成（electron-builder 产物优先保留）；`-Strict` 时不生成、缺失即失败 | `0` 成功 · `1` 失败 · `2` 参数错误 |
+| `scripts/acceptance/update-assets-common.ps1` | 上述脚本与构建脚本共用的函数（Base64 SHA-512、latest.yml YAML 子集解析、blockmap gzip+JSON 读取、安装包解析、原生程序调用封装） | — |
+
+- 三个脚本均为 **UTF-8 with BOM** 保存：Windows PowerShell 5.1 读取无 BOM 文件按 ANSI 解析，中文会乱码并导致解析失败。
+- 兼容 Windows PowerShell 5.1 与 PowerShell 7（未使用三元、`??`、`&&`）。

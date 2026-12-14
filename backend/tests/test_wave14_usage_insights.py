@@ -56,7 +56,8 @@ def _build_v1enh_service(tmp_path: Path) -> tuple[Database, V1EnhRepository, Mee
 def test_schema_version_unchanged_and_created_at_index_exists(tmp_path: Path) -> None:
     db = Database(tmp_path / "idx_check.db")
     db.initialize()
-    assert SCHEMA_VERSION == 6
+    # Wave 14 introduced no migration (stays v6); Wave 18 / CCR-018 bumped it to v7.
+    assert SCHEMA_VERSION == 7
     with db.connection() as conn:
         indexes = {
             str(row["name"])

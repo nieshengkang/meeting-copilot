@@ -1,4 +1,4 @@
-"""Logging setup and automatic secret redaction filter."""
+"""Logging setup, daily file rotation, and automatic secret redaction filter."""
 
 from __future__ import annotations
 
@@ -6,10 +6,23 @@ import logging
 import re
 import sys
 import traceback
+from collections import deque
 from collections.abc import Callable, Iterable
+from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 REDACTED = "***"
+
+# Daily file logging (CCR-014): `<MC_DATA_DIR>/logs/backend-YYYY-MM-DD.log`
+LOG_FILE_PREFIX = "backend"
+# Electron main-process logs live in the same directory with their own prefix (CCR-014).
+ELECTRON_LOG_FILE_PREFIX = "electron"
+LOG_FILE_PREFIXES: tuple[str, ...] = (LOG_FILE_PREFIX, ELECTRON_LOG_FILE_PREFIX)
+LOG_RETENTION_DAYS = 7
+LOG_MAX_TOTAL_BYTES = 50 * 1024 * 1024
+# Re-run size pruning after this many bytes were written to the active file.
+_PRUNE_CHECK_INTERVAL_BYTES = 1 * 1024 * 1024
 
 # Patterns covering JSON fields, key=value pairs, HTTP headers, query tokens, and Bearer/sk- keys
 _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
@@ -125,28 +138,315 @@ class SecretRedactingFilter(logging.Filter):
         return True
 
 
+# ---------------------------------------------------------------------------
+# Daily rotating file logging (CCR-014)
+# ---------------------------------------------------------------------------
+
+
+def _log_file_pattern(prefix: str) -> re.Pattern[str]:
+    return re.compile(rf"^{re.escape(prefix)}-(\d{{4}}-\d{{2}}-\d{{2}})\.log$")
+
+
+def is_daily_log_file_name(name: str, *, prefix: str = LOG_FILE_PREFIX) -> bool:
+    """Return True when `name` is a `<prefix>-YYYY-MM-DD.log` daily log file name."""
+    match = _log_file_pattern(prefix).match(name)
+    if match is None:
+        return False
+    try:
+        date.fromisoformat(match.group(1))
+    except ValueError:
+        return False
+    return True
+
+
+def is_known_daily_log_file_name(name: str) -> bool:
+    """Return True for daily logs written by the backend or the Electron main process."""
+    return any(is_daily_log_file_name(name, prefix=prefix) for prefix in LOG_FILE_PREFIXES)
+
+
+def iter_dated_log_files(
+    log_dir: str | Path,
+    *,
+    prefix: str = LOG_FILE_PREFIX,
+) -> list[tuple[date, Path]]:
+    """Return `(day, path)` for every `<prefix>-YYYY-MM-DD.log` file, oldest first."""
+    pattern = _log_file_pattern(prefix)
+    try:
+        entries = list(Path(log_dir).iterdir())
+    except OSError:
+        return []
+    found: list[tuple[date, Path]] = []
+    for path in entries:
+        match = pattern.match(path.name)
+        if match is None or not path.is_file():
+            continue
+        try:
+            day = date.fromisoformat(match.group(1))
+        except ValueError:
+            continue
+        found.append((day, path))
+    found.sort(key=lambda item: (item[0], item[1].name))
+    return found
+
+
+def _unlink_quietly(path: Path) -> bool:
+    try:
+        path.unlink()
+    except OSError:
+        return False
+    return True
+
+
+def prune_log_files(
+    log_dir: str | Path,
+    *,
+    prefix: str = LOG_FILE_PREFIX,
+    retention_days: int = LOG_RETENTION_DAYS,
+    max_total_bytes: int = LOG_MAX_TOTAL_BYTES,
+    today: date | None = None,
+) -> list[Path]:
+    """Delete expired and over-budget daily log files; return the deleted paths.
+
+    - Files older than `retention_days` (counting `today`) are always deleted.
+    - While the remaining total exceeds `max_total_bytes`, the oldest files are deleted.
+    - The file for `today` is never deleted: it is the active log.
+    - Files that do not match `<prefix>-YYYY-MM-DD.log` are never touched.
+    """
+    current_day = today or datetime.now().date()
+    keep_from = current_day - timedelta(days=max(1, retention_days) - 1)
+
+    deleted: list[Path] = []
+    kept: list[tuple[date, Path, int]] = []
+    for day, path in iter_dated_log_files(log_dir, prefix=prefix):
+        if day < keep_from:
+            if _unlink_quietly(path):
+                deleted.append(path)
+            continue
+        try:
+            size = path.stat().st_size
+        except OSError:
+            size = 0
+        kept.append((day, path, size))
+
+    total = sum(size for _, _, size in kept)
+    for day, path, size in kept:
+        if total <= max_total_bytes:
+            break
+        if day == current_day:
+            continue
+        if _unlink_quietly(path):
+            deleted.append(path)
+            total -= size
+    return deleted
+
+
+class DailyRotatingFileHandler(logging.Handler):
+    """Append-only handler writing `<prefix>-YYYY-MM-DD.log` and rotating at local midnight.
+
+    Expired and over-budget files are pruned on every rotation and after every
+    `_PRUNE_CHECK_INTERVAL_BYTES` written. The file is opened lazily on the first record,
+    so a process that logs nothing never creates the log directory.
+    """
+
+    terminator = "\n"
+
+    def __init__(
+        self,
+        log_dir: str | Path,
+        *,
+        prefix: str = LOG_FILE_PREFIX,
+        retention_days: int = LOG_RETENTION_DAYS,
+        max_total_bytes: int = LOG_MAX_TOTAL_BYTES,
+        encoding: str = "utf-8",
+        now_fn: Callable[[], datetime] | None = None,
+    ) -> None:
+        super().__init__()
+        self.log_dir = Path(log_dir)
+        self.prefix = prefix
+        self.retention_days = retention_days
+        self.max_total_bytes = max_total_bytes
+        self.encoding = encoding
+        self._now_fn = now_fn or datetime.now
+        self._stream: Any = None
+        self._stream_day: date | None = None
+        self._bytes_since_prune = 0
+        self._consecutive_failures = 0
+
+    def path_for_day(self, day: date) -> Path:
+        return self.log_dir / f"{self.prefix}-{day.isoformat()}.log"
+
+    def _close_stream(self) -> None:
+        stream = self._stream
+        self._stream = None
+        self._stream_day = None
+        if stream is not None:
+            try:
+                stream.close()
+            except OSError:
+                pass
+
+    def _prune(self, day: date) -> None:
+        try:
+            prune_log_files(
+                self.log_dir,
+                prefix=self.prefix,
+                retention_days=self.retention_days,
+                max_total_bytes=self.max_total_bytes,
+                today=day,
+            )
+        except OSError:
+            pass
+
+    def _rotate(self, day: date) -> None:
+        self._close_stream()
+        self.log_dir.mkdir(parents=True, exist_ok=True)
+        self._stream = self.path_for_day(day).open(
+            "a",
+            encoding=self.encoding,
+            errors="backslashreplace",
+        )
+        self._stream_day = day
+        self._bytes_since_prune = 0
+        self._prune(day)
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            day = self._now_fn().date()
+            if self._stream is None or self._stream_day != day:
+                self._rotate(day)
+            message = self.format(record) + self.terminator
+            self._stream.write(message)
+            self._stream.flush()
+            self._bytes_since_prune += len(
+                message.encode(self.encoding, errors="backslashreplace")
+            )
+            self._consecutive_failures = 0
+            if self._bytes_since_prune >= _PRUNE_CHECK_INTERVAL_BYTES:
+                self._bytes_since_prune = 0
+                self._prune(day)
+        except Exception:
+            # Never let logging break the app. Report only the first failure of a streak
+            # so an unwritable disk does not flood stderr on every record.
+            self._close_stream()
+            self._consecutive_failures += 1
+            if self._consecutive_failures == 1:
+                self.handleError(record)
+
+    def close(self) -> None:
+        try:
+            self._close_stream()
+        finally:
+            super().close()
+
+
+class RecentErrorBufferHandler(logging.Handler):
+    """In-memory ring buffer of the most recent WARNING+ records for diagnostics export.
+
+    Attach a `SecretRedactingFilter` so buffered messages never hold secrets in memory.
+    Nothing is written to disk by this handler.
+    """
+
+    def __init__(
+        self,
+        maxlen: int = 50,
+        level: int = logging.WARNING,
+        max_message_chars: int = 1000,
+    ) -> None:
+        super().__init__(level=level)
+        self._entries: deque[dict[str, str]] = deque(maxlen=max(1, maxlen))
+        self._max_message_chars = max(1, max_message_chars)
+        self.setFormatter(logging.Formatter("%(message)s"))
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            message = self.format(record)
+        except Exception:
+            return
+        entry = {
+            "ts": datetime.fromtimestamp(record.created).astimezone().isoformat(timespec="seconds"),
+            "level": record.levelname,
+            "logger": record.name,
+            "message": message[: self._max_message_chars],
+        }
+        with self.lock:
+            self._entries.append(entry)
+
+    def snapshot(self, limit: int | None = None) -> list[dict[str, str]]:
+        """Return buffered entries oldest first (optionally only the last `limit`)."""
+        with self.lock:
+            entries = list(self._entries)
+        if limit is not None and limit >= 0:
+            entries = entries[-limit:]
+        return entries
+
+    def clear(self) -> None:
+        with self.lock:
+            self._entries.clear()
+
+
+def attach_handler_to_root(handler: logging.Handler) -> None:
+    """Attach `handler` to the root logger unless it is already attached."""
+    root_logger = logging.getLogger()
+    if handler not in root_logger.handlers:
+        root_logger.addHandler(handler)
+
+
+def _default_formatter() -> logging.Formatter:
+    return logging.Formatter(
+        fmt="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+        datefmt="%Y-%m-%dT%H:%M:%S",
+    )
+
+
 def configure_logging(
     level: str = "INFO",
     secret_filter: SecretRedactingFilter | None = None,
+    *,
+    file_enabled: bool = False,
+    log_dir: str | Path | None = None,
+    retention_days: int = LOG_RETENTION_DAYS,
+    max_total_bytes: int = LOG_MAX_TOTAL_BYTES,
+    extra_handlers: Iterable[logging.Handler] = (),
 ) -> SecretRedactingFilter:
-    """Configure application logging to stderr with mandatory secret redaction."""
+    """Configure application logging to stderr (plus optional daily file) with redaction.
+
+    `file_enabled` defaults to `False` so existing callers keep the stderr-only behavior;
+    the server entrypoint passes `RuntimeConfig.log_file_enabled` explicitly.
+    """
     active_filter = secret_filter or SecretRedactingFilter()
     numeric_level = getattr(logging, level.upper(), logging.INFO)
 
     handler = logging.StreamHandler(sys.stderr)
     handler.setLevel(numeric_level)
-    handler.setFormatter(
-        logging.Formatter(
-            fmt="%(asctime)s %(levelname)s [%(name)s] %(message)s",
-            datefmt="%Y-%m-%dT%H:%M:%S",
-        )
-    )
+    handler.setFormatter(_default_formatter())
     handler.addFilter(active_filter)
 
     root_logger = logging.getLogger()
     root_logger.setLevel(numeric_level)
     root_logger.handlers.clear()
     root_logger.addHandler(handler)
+
+    if file_enabled:
+        if log_dir is None:
+            sys.stderr.write("File logging requested without a log directory; stderr only\n")
+            sys.stderr.flush()
+        else:
+            try:
+                file_handler = DailyRotatingFileHandler(
+                    log_dir,
+                    retention_days=retention_days,
+                    max_total_bytes=max_total_bytes,
+                )
+                file_handler.setLevel(numeric_level)
+                file_handler.setFormatter(_default_formatter())
+                file_handler.addFilter(active_filter)
+                root_logger.addHandler(file_handler)
+            except Exception as exc:  # logging must never prevent startup
+                sys.stderr.write(f"File logging disabled ({type(exc).__name__}); stderr only\n")
+                sys.stderr.flush()
+
+    for extra in extra_handlers:
+        attach_handler_to_root(extra)
 
     for logger_name in ("uvicorn", "uvicorn.error", "uvicorn.access", "fastapi", "httpx"):
         target = logging.getLogger(logger_name)
