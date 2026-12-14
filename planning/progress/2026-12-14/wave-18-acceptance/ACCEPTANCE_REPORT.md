@@ -1,9 +1,9 @@
-# Wave 18 验收报告（2026-12-14）
+# Wave 18 验收报告（2026-12-14，独立 Reviewer 复审修复后）
 
 - **范围**：`M18-BE-001` / `M18-FE-001` / `M18-BE-002` / `M18-BE-003` / `M18-FE-002` / `M18-FE-003` / `M18-OPS-001` / `M18-QA-001`
 - **分支 / worktree**：`feat/wave-18-observability-recluster-update` @ `F:\chongwu\wt-wave-18`（基于 `develop` `9e96ea9`）；PR [#108](https://github.com/nieshengkang/meeting-copilot/pull/108)
 - **裁决与契约**：`CCR-014`（日志滚动 + 脱敏诊断包重新入范围）与 `CCR-018`（Schema v7 逐句声纹 + 重聚类接口）已获人工 CTO 批准；`OD-034` 关闭；`OD-041`（更新源托管）与 `OD-042`（签名证书）为外部依赖
-- **Schema / 依赖**：`SCHEMA_VERSION = 7`（新增 `utterance_voiceprints`）；前端新增 `electron-updater@6.8.11`；后端零新增依赖
+- **Schema / 依赖**：`SCHEMA_VERSION = 7`（新增 `utterance_voiceprints`）；前端新增 `electron-updater@6.8.11`（`dependencies` 仅此一项，渲染层依赖归入 `devDependencies`）；后端零新增依赖
 
 ---
 
@@ -16,10 +16,10 @@
 | 后端 | `pytest backend/tests -q` | **389 passed** |
 | 契约冒烟 | `pytest e2e -q -rs` | **34 passed，0 skip**（首轮 1 条 `test_m1_contract_smoke` 启动握手超时为偶发，单独与全量重跑均通过） |
 | 前端类型 | `npm --prefix frontend run typecheck` | **PASS** |
-| 前端单测 | `npm --prefix frontend test` | **57 files / 297 passed** |
+| 前端单测 | `npm --prefix frontend test` | **57 files / 297 passed**（复审修复后 298） |
 | 前端构建 | `npm --prefix frontend run build` | **PASS** |
-| PyInstaller 冻结后端真冒烟 | `scripts\build-win-installer.ps1` `[3/8]` | **12/12 PASS**（`version=1.11.0`，导出项 `0.91s`） |
-| 安装包尾段（签名 / 更新资产 / 一致性核验） | `… -SkipBackendBuild -SkipBackendSmoke` | **Build Succeeded**；`verify-update-assets` **PASS 11 / FAIL 0 / SKIP 3**（`latest.yml` 的 sha512 / size 与安装包一致，blockmap 13,279 块覆盖完整） |
+| PyInstaller 冻结后端真冒烟 | `scripts\build-win-installer.ps1` `[3/8]` | **12/12 PASS**（`version=1.11.0`，导出项 `0.91s`）— [证据](evidence/frozen-smoke-12-of-12.txt) |
+| 安装包尾段（签名 / 更新资产 / 一致性核验） | `… -SkipBackendBuild -SkipBackendSmoke` | **Build Succeeded**；`verify-update-assets` **PASS 11 / FAIL 0 / SKIP 3**；`app.asar` **10.8 MB**（依赖拆分前 46.1 MB；`v1.11.0` 为 8.5 MB），安装包 262.04 MB — [证据](evidence/installer-tail-build.txt) |
 
 ## 2. 逐 Issue 结论
 
@@ -36,15 +36,15 @@
 
 ## 3. 关键结果
 
-- **可观测性**：后端与 Electron 主进程日志按天滚动（7 天 / 50 MB，沿用脱敏过滤器）；`GET /api/v1/diagnostics/export` 以白名单组装 `diagnostics.json` / `settings.json` / `logs/`；注入假密钥后包内不出现（变异校验：关闭导出期脱敏后假密钥立即出现）；`MC_LOG_FILE_ENABLED=false` 时包内**不含** `logs/`（fail-closed）；启动窗「打开日志目录」指向真实日志目录。
-- **全局声纹重聚类**：逐句 192 维向量落库（768 字节 / 句，不存音频）；numpy 平均链接聚类，`N=3000` 建议耗时约 0.33s；建议只读幂等，应用后归属与质心一致；仅移除未改名的空说话人（改名的保留，fail-safe）；声纹清理与会议删除级联覆盖新表。
-- **自动更新**：`electron-updater` generic provider，更新源由构建期 `MC_UPDATE_URL` 注入，未配置时不发起任何请求、不内置 Token；后台下载校验 SHA512，会议中推迟安装提示。
+- **可观测性**：后端与 Electron 主进程日志按天滚动（7 天 / 50 MB，沿用脱敏过滤器）；`GET /api/v1/diagnostics/export` 以白名单组装 `diagnostics.json` / `settings.json` / `logs/`，其中 `logs/` 同时包含**后端 `backend-*.log` 与主进程 `electron-*.log` 两份日志**（其它前缀一律不进包）；注入假密钥后包内不出现（变异校验：关闭导出期脱敏后假密钥立即出现）；`MC_LOG_FILE_ENABLED=false` 时包内**不含** `logs/`（fail-closed）；主进程开关解析与后端同口径（`0 / false / no / off`）；启动窗「打开日志目录」指向真实日志目录；日志读取与打包在 `asyncio.to_thread` 中执行，不阻塞事件循环。
+- **全局声纹重聚类**：逐句 192 维向量落库（768 字节 / 句，不存音频）；numpy 平均链接聚类，`N=3000` 建议耗时约 0.33s（Reviewer 复测最坏情形 0.41s）；建议只读幂等，应用后归属与质心一致；仅移除未改名的空说话人（改名的保留，fail-safe）；声纹清理与会议删除级联覆盖新表。
+- **自动更新**：`electron-updater` generic provider，更新源由构建期 `MC_UPDATE_URL` 注入，未配置时不发起任何请求、不内置 Token；拒绝内嵌凭据的 URL；后台下载校验 SHA512，会议中推迟安装提示。
 - **发布资产**：构建产出并核验 `latest.yml` / `.blockmap`；签名步骤 fail-closed（未配置证书时明确标注未签名）。
 
 ## 4. 未达成与外部依赖
 
-- **`OD-041` 更新源托管**：仓库为私有，GitHub provider 需 Token 不能内置；实现按可配置地址先行，**真实更新下载 / 安装 `NOT_EXECUTED`**。
-- **`OD-042` 代码签名证书**：未采购，本机无 `signtool.exe`；**签名与验签 `NOT_EXECUTED`**。
+- **`OD-041` 更新源托管**：仓库为私有，GitHub provider 需 Token 不能内置；实现按可配置地址先行，**真实更新下载 / 安装 `NOT_EXECUTED`**。发布 `v1.12.0` 时不得注入 `MC_UPDATE_URL`，直到 `OD-041` 落地并完成一次端到端验证。
+- **`OD-042` 代码签名证书**：未采购，本机无 `signtool.exe`；**签名与验签 `NOT_EXECUTED`**（含签名兜底路径的 blockmap 重建）。
 - **真实声纹模型（sherpa-onnx CAM++）**：全部测试使用合成 192 维向量；阈值校准与误合并率 `NOT_EXECUTED`。
 - 前端与后端诊断包 / 重聚类接口的真实桌面联调 `NOT_EXECUTED`（接口契约已对齐，测试为 jsdom / mock）。
 
@@ -54,16 +54,30 @@
 - **MOCK / 替身**：LLM / Embedding / ASR（Mock 与回放）、声纹向量（合成 192 维）、前端 Vitest（jsdom + mock 事件 / mock `electron-updater`）。
 - **NOT_EXECUTED**：见 §4。
 
-## 6. 遗留与风险
+## 6. 主控裁决（复审后）
+
+1. **文件日志默认开启**（`MC_LOG_FILE_ENABLED` 默认 `true`）：保持开启。理由——写入前已脱敏、仅落本机数据目录、7 天保留、可一键关闭；后端链路由真实子进程 e2e 覆盖，主进程链路由真实文件系统单测覆盖；与既往主进程能力（托盘、全局快捷键、PDF 导出窗口）的验证口径一致。真实桌面验证并入 `M17-QA-003`。如需改为默认关闭，改一处默认值即可。
+2. **诊断包含两份日志**（CCR-014 条款）：已按条款落地，不再收窄为仅后端日志。
+3. **渲染层依赖归入 `devDependencies`**：仅 `electron-updater` 留在 `dependencies`，asar 由 46.1 MB 回到 10.8 MB。
+
+## 7. 遗留与风险
 
 1. 单日日志单独超过 50 MB 时总量会超限（当日文件不删）；后端日志量级下不预期发生。
 2. 命名判定为启发式：用户恰好把说话人改成默认形式（如「他人 3」）时，变空仍可能被移除。
-3. `N > 4000` 的超长会议走内存更省的实现（`N=5000` 约 6s），超出 AC 范围但功能正确。
+3. `N > 4000` 的超长会议走内存更省的实现（`N=5000` 约 5~6s），超出 AC 范围但功能正确。
 4. 主仓库开发环境需 `npm install` 才会带上 `electron-updater`（本 worktree 使用本地 node_modules）。
 5. `frontend/src/types/bridge.ts` 未同步渲染层新增的桥接方法（局部类型扩展），建议后续统一。
 6. 重聚类建议列表未做虚拟化；诊断包以前端 blob 下载，界面拿不到最终保存路径。
-7. 诊断包导出与重聚类的 WS 事件计数为进程内存计数，重启归零。
+7. WS 事件计数为进程内存计数，重启归零；`settings.json` 含本机音频设备 ID（非密钥，但属机器可识别信息）。
+8. Reviewer Low 观察项（未处理，已记录）：应用接口未校验目标说话人是否属于本会议（`L-3`）；渲染层未处理 `speaker.updated.removed`（`L-4`，apply 后有刷新兜底）；会议进行中陈旧 diff 的「接受」未禁用（`L-5`，点击得 409）；`apply_speaker_assignments` 的逐句读取与按说话人取向量未批量 / 未加索引（`L-2`，`N=3000` 量级可接受）；主进程日志保留窗口按「本地零点 − 6×24h」计算，夏令时切换日多保留一天（`L-10`）；核验脚本在多版本产物并存且未指定安装包时按最新文件核验（`L-8`）。
 
-## 7. 回滚
+## 8. 独立 Reviewer 审查（2026-12-14）
+
+- **首轮**：无 Blocking；**H-1** 诊断包未包含主进程日志（与 CCR-014「两份日志」条款不一致且未披露）；**M-1** asar 体积 8.5 → 46.1 MB；**M-2** 文件日志默认开启与「未完成验收默认 fail-closed」的张力；**M-3** 台账不一致与证据缺口；**M-4** 主进程与后端的开关解析不一致；另有 10 条 Low。
+- **已修复**：H-1（同时收集 `electron-*.log`，其它前缀不进包；Contract 01 §3.7、单测与 e2e 同步）；M-1（依赖拆分，asar 10.8 MB）；M-2（见 §6 裁决 1）；M-3（`ISSUE_CATALOG` 证据列、`WAVE_18_PLAN` 状态、Runbook 冒烟数 12/12、本报告证据归档）；M-4（`isFileLoggingEnabled` 同口径解析 + 单测）；`L-1`（导出组装移入 `asyncio.to_thread`）；`L-6`（更新源 URL 拒绝内嵌凭据 + 单测）。
+- **合并建议**：可在 `OD-041` / `OD-042` 未达成的前提下合入（两条链路均 fail-closed，未配置时不产生任何行为）。
+- **复审**：待独立 Reviewer 对本轮修复复审。
+
+## 9. 回滚
 
 - 提交可按 Issue revert；`utterance_voiceprints` 表可保留（无业务依赖）；关闭文件日志与清空 `MC_UPDATE_URL` 均为配置级回滚。

@@ -1,0 +1,37 @@
+Wave 18 安装包尾段复跑（-SkipBackendBuild -SkipBackendSmoke；依赖拆分后；2026-12-14）
+[1/8] Verifying local diarization ONNX models...
+[4/8] Signing frozen backend executable...
+[5/8] Building frontend renderer + Electron main/preload + NSIS installer...
+更新源    : 未配置 MC_UPDATE_URL（客户端不发起任何更新请求）
+[6/8] Verifying installer Authenticode signature...
+[7/8] Ensuring update assets (latest.yml + blockmap)...
+Installer  : F:\chongwu\wt-wave-18\frontend\release\Meeting-Copilot-Setup-1.11.0-x64.exe
+RESULT: OK（更新资产就绪）
+[8/8] Verifying update assets consistency (latest.yml / blockmap / installer)...
+Installer   : F:\chongwu\wt-wave-18\frontend\release\Meeting-Copilot-Setup-1.11.0-x64.exe
+Size        : 274770085 bytes
+[PASS] 01 安装包存在且非空
+       Meeting-Copilot-Setup-1.11.0-x64.exe（274770085 bytes）
+[PASS] 02 blockmap 存在
+       Meeting-Copilot-Setup-1.11.0-x64.exe.blockmap（287152 bytes）
+[PASS] 03 latest.yml 存在
+[PASS] 04 latest.yml 可解析且含必需字段
+[PASS] 05 latest.yml.version 与安装包版本一致
+[PASS] 06 latest.yml.path / files[].url 指向当前安装包
+       Meeting-Copilot-Setup-1.11.0-x64.exe
+[PASS] 07 latest.yml 顶层 sha512 与安装包一致
+[PASS] 08 latest.yml files[].sha512 与安装包一致
+[PASS] 09 latest.yml size 与安装包字节数一致
+[SKIP] 10 latest.yml blockMapSize 与 blockmap 字节数一致
+[PASS] 11 blockmap 结构可解析
+[PASS] 12 blockmap 覆盖长度与安装包字节数一致
+[SKIP] 13 逐块 blake2b-18 校验
+[SKIP] 14 SHA256SUMS.txt 与安装包一致
+RESULT: PASS（PASS 11 / FAIL 0 / WARN 0 / SKIP 3，共 14 项）
+=== Build Succeeded ===
+Installer : F:\chongwu\wt-wave-18\frontend\release\Meeting-Copilot-Setup-1.11.0-x64.exe
+Size      : 262.04 MB
+SHA256    : D9933D01CCBE292E5882D9377FEB39E80D62D0728C09689FEA463D5BBD35536D
+签名      : 未签名（OD-042 待采购证书）
+更新源    : 未配置
+app.asar bytes=10830973（拆分前 46091178；v1.11.0 为 8519782）

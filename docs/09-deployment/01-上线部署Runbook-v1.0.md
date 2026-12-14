@@ -68,7 +68,7 @@ Electron 侧与可选覆盖：`MC_PYTHON_BIN`、`MC_BACKEND_CWD`（源码态）�
 | 3 | 后端 | `pytest backend/tests` | 全绿，无未披露 skip |
 | 4 | 前端 | `npm --prefix frontend run typecheck && npm --prefix frontend test && npm --prefix frontend run build` | 全绿 |
 | 5 | 契约冒烟 | `pytest e2e/ -v -rs` | 全绿；CI Summary 含 Anti-Fake 披露 |
-| 6 | 冻结后端真冒烟 | `scripts\build-win-installer.ps1` 内 `[3/8]`（`scripts\smoke_frozen_backend.py`） | 11/11 PASS |
+| 6 | 冻结后端真冒烟 | `scripts\build-win-installer.ps1` 内 `[3/8]`（`scripts\smoke_frozen_backend.py`） | 12/12 PASS |
 | 7 | Windows 真机链路 | `backend\.venv\Scripts\python.exe scripts\verify_windows_live_readiness.py` | WASAPI 双路探测通过；数据目录零 `.wav`/`.pcm`；零密钥泄漏 |
 | 8 | 声纹真模型 | `backend\.venv\Scripts\python.exe scripts\verify_diarization_real_models.py` | 分割 + CAM++ 相似度与延迟证据输出 |
 | 9 | 安装包 | 安装 → 启动 → 导入回放开会 → 结束 → 纪要 → 卸载 | 全流程可用；卸载后数据目录保留 |
