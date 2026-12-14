@@ -12,7 +12,7 @@
 | `backend/app/core/network.py` | `map_http_status` 接受 `response_text`；`details.network` 扩展 `http_status` / `upstream_code` / `upstream_message`；白名单 JSON 提取（`_extract_upstream_error`，含顶层 `error_code` / `error_message`，**不透传字符串 `error`**）、标量-only + **两次脱敏**（原文 → 折叠空白 → 再脱敏）+ 截断（80 / 240 字符）、`advice` 状态码限定（`{400, 401, 403, 429}`）、`MAX_UPSTREAM_ERROR_BODY_BYTES = 8 KB`、`provider_http_status_error` WARNING（含 `upstream_detail=extracted\|none\|suppressed`，**不含 `upstream_message`**）、`NetworkPolicy.secret_values_provider` + **fail-closed**（缺提供者 / 抛错 / `< 4` 字符密钥 → 完全不透传）；**`message` 不变** |
 | `backend/app/providers/openai_compat.py` | `_read_error_body` 有界读取（流式按块、到 8 KB 即停；缓冲路径按**字节**截断、`errors="ignore"` 解码）；连通性探测 / LLM 流式 / Embedding 三处传入错误体 |
 | `backend/app/providers/registry.py` | `build_network_policy` 注入 `secrets.iter_secret_values` 供脱敏使用（密钥仅内存） |
-| `backend/tests/test_network_policy.py` | **+16 用例**（双通道 4xx 透传；非 JSON / HTML / 非标量 / 字符串 `error` / JSON 数组不透传；顶层 `error_code` / `error_message` / `detail`；状态码限定含 407 / 429 / 403 关键字；运行期密钥脱敏（含含空白密钥与 `upstream_code`）；fail-closed 三种情形 + `suppressed` 日志；空 / 非字符串密钥提供者；`> 8 KB` JSON 无详情；80 / 240 截断与控制字符折叠；上游 message 不进日志与下游 `%s` 日志；流式 / 缓冲 8 KB 字节上限 + 非 UTF-8 body；`response_text=None` 与字段白名单） |
+| `backend/tests/test_network_policy.py` | **+17 用例**（双通道 4xx 透传；非 JSON / HTML / 非标量 / 字符串 `error` / JSON 数组不透传；顶层 `error_code` / `error_message` / `detail`；状态码限定含 407 / 429 / 403 关键字；运行期密钥脱敏（含含空白密钥、**空白变体**与 `upstream_code`）；fail-closed 三种情形 + `suppressed` 日志；空 / 非字符串密钥提供者；`> 8 KB` JSON 无详情；80 / 240 截断与控制字符折叠；上游 message 不进日志与下游 `%s` 日志；流式 / 缓冲 8 KB 字节上限 + 非 UTF-8 body；`response_text=None` 与字段白名单） |
 | `planning/ccr/CCR-019-*.md`、`planning/issues/wave-19/M19-BE-001.md` | CCR 草案（含 §3 待确认文案、§6 遗留、§7 批准后落契约文本）与 Issue |
 | `docs/04-api/01-Local-Core-Contract-v0.1.md` | **本 PR 不改**（保护基线；批准后按 CCR-019 §7 以 docs-only 提交落地） |
 
@@ -21,7 +21,7 @@
 | 命令 | 结果 |
 |---|---|
 | `python tools/check-architecture.py` | **PASSED** — 5 规则 / 0 违规（74 / 31 / 13 / 12 / 69 文件） |
-| `pytest backend/tests -q` | **406 passed**（develop 基线 390 + 本 PR 16） |
+| `pytest backend/tests -q` | **407 passed**（develop 基线 390 + 本 PR 17） |
 | `python -m unittest discover -s tools -p "test_*.py"` | **Ran 47 tests — OK** |
 | `pytest e2e/ -q -rs` | **34 passed，0 skipped** |
 | `npm --prefix frontend run typecheck && test && build` | 未改动前端，**本地未执行**（CI 仍全量执行） |
@@ -34,7 +34,7 @@
 
 ## 4. 安全与隐私
 
-- **脱敏**：提取值按**原文**经 `redact_text(text, 运行期密钥值)` 脱敏 → 折叠空白 → **再脱敏一次** → 截断（防止含空白的运行期密钥被折叠破坏匹配）；单测证明 `sk-…`、非 `sk-` 前缀密钥、含双空格密钥都不出现在 `details`（含 `upstream_code`）与日志中。
+- **脱敏**：提取值按**原文**经 `redact_text(text, 运行期密钥值)` 脱敏 → 折叠空白 → **再脱敏一次** → 截断；运行期密钥的**折叠形态**一并加入脱敏列表（覆盖上游以不同空白数量回显的情况）；单测证明 `sk-…`、非 `sk-` 前缀密钥、含双空格密钥及其空白变体都不出现在 `details`（含 `upstream_code`）与日志中。
 - **fail-closed**：未注入运行期密钥提供者、提供者抛错、存在 `< 4` 字符密钥时**完全不透传**上游字段，并在日志中以 `upstream_detail=suppressed`（不含内容）留痕。
 - **`message` 不变**：上游详情只进 `details.network`，因此不会进入 UI、落库 `error_message`，也不会被下游 `logger.warning("… %s", exc)` 写入日志 / 诊断包（SSOT §4.5）；单测模拟下游 `%s` 日志断言无泄漏。
 - 日志仅记录已脱敏的 `upstream_code` + 状态；非 JSON / HTML / 非对象 / 字符串 `error` / 非标量字段一律不透传；解析上限 8 KB（按字节）。
@@ -63,6 +63,14 @@
 | Low | 非 UTF-8 字符集错误体不再产生详情 | 记为已知限制（CCR §6），保持 UTF-8 + `ignore` 的安全方向 |
 | Low | fail-closed 跨密钥耦合且静默 | 抑制时日志记录 `upstream_detail=suppressed`（不含内容）；补空 / 非字符串密钥提供者用例 |
 | Low | `upstream_code` 脱敏未覆盖 | 补 `upstream_code` 脱敏与日志断言 |
+
+**第三轮（结论「建议合并」，代码侧无 Blocking / High）**
+
+| 级别 | 问题 | 修复 |
+|---|---|---|
+| High | 代码已落地未批准的字段扩展与文案 | **流程门禁**：合并前须 CTO 批准 CCR-019 与 §3 文案，并按 §7 落地契约 docs-only |
+| Low | 含空白密钥的「空白变体」仍可逃逸（上游以不同空白数量回显） | 运行期密钥的折叠形态一并加入脱敏列表；补空白变体用例 |
+| Low | 台账数字未同步（`+10` / `21 passed`） | CCR / Issue / 验收报告统一为 `+17` / `28 passed` / `407 passed`，并补记 `upstream_detail` 状态 |
 
 ## 6. 遗留与回滚
 

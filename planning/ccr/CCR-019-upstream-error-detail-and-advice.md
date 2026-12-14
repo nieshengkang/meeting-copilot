@@ -8,10 +8,10 @@
 - **建议变更**：
   1. `details.network` 字段集扩展：新增可选 `http_status`、`upstream_code`、`upstream_message`（仅 `stage = "http_status"` 且解析到白名单字段时出现）；
   2. **白名单提取**：`upstream_code` 只取 JSON 体的 `error.code` / `error.type` / `code` / `error_code`；`upstream_message` 只取 `error.message` / `message` / `error_message` / `detail`；**字符串 `error`、非 JSON、HTML、非对象 body、嵌套非标量字段一律不透传**；
-  3. **脱敏、上限与 fail-closed**：提取值先按**原文**经 `redact_text(text, 运行期密钥值)` 脱敏 → 折叠空白 → **再脱敏一次** → 截断（`upstream_code ≤ 80`、`upstream_message ≤ 240` 字符）；两次脱敏是为了防止含空白的运行期密钥（如代理密码 `ab  cd`）被折叠破坏匹配；错误体**解析上限 `8 KB`（按字节）**——流式路径同时停止读取，缓冲路径只限解析与拷贝（传输内存由 httpx 决定）；**未注入运行期密钥提供者 / 提供者抛错 / 存在 `< 4` 字符密钥时完全不透传上游字段**（`redact_text` 无法保证清洗，宁可不透传），并在日志中以 `upstream_detail=suppressed`（不含内容）留痕；
+  3. **脱敏、上限与 fail-closed**：提取值先按**原文**经 `redact_text(text, 运行期密钥值)` 脱敏 → 折叠空白 → **再脱敏一次** → 截断（`upstream_code ≤ 80`、`upstream_message ≤ 240` 字符）；两次脱敏是为了防止含空白的运行期密钥（如代理密码 `ab  cd`）被折叠破坏匹配，且运行期密钥的**折叠形态**会一并加入脱敏列表（覆盖上游以不同空白数量回显的情况）；错误体**解析上限 `8 KB`（按字节）**——流式路径同时停止读取，缓冲路径只限解析与拷贝（传输内存由 httpx 决定）；**未注入运行期密钥提供者 / 提供者抛错 / 存在 `< 4` 字符密钥时完全不透传上游字段**（`redact_text` 无法保证清洗，宁可不透传），并在日志中以 `upstream_detail=suppressed`（不含内容）留痕；
   4. **`advice` 状态码限定**：动态建议仅对 HTTP `400 / 401 / 403 / 429` 生效，其余状态码一律保持 `ADVICE_BY_CODE` 静态建议；
   5. **`message` 保持不变**（不拼接上游详情）：上游详情只出现在 `details.network`。理由：`message` 会进 UI、落库 `error_message`，并被下游 `logger.warning("… %s", exc)` 写入日志与诊断包，而服务商可能回显输入正文（内容审核类错误会引用输入），SSOT §4.5 禁止诊断包含转写 / 知识库正文；
-  6. 新增 `provider_http_status_error` WARNING 日志，**只记录已脱敏的 `upstream_code`，不记录 `upstream_message`**；日志侧另有 `SecretRedactingFilter` 二次兜底；
+  6. 新增 `provider_http_status_error` WARNING 日志，**只记录已脱敏的 `upstream_code`，不记录 `upstream_message`**，另记 `upstream_detail=extracted|none|suppressed` 状态（不含内容）；日志侧另有 `SecretRedactingFilter` 二次兜底；
   7. 前端不展示 `upstream_code` / `upstream_message`（设置页仍为 `[code] message · advice`），不新增 UI；错误码映射不变（401/403 → `PROVIDER_AUTH_FAILED`，407 → `NETWORK_PROXY_FAILED`，其余 → `PROVIDER_UNREACHABLE`）。
 - **影响范围**：
   - 模块影响：`backend/app/core/network.py`、`backend/app/providers/openai_compat.py`、`backend/app/providers/registry.py`；
@@ -19,7 +19,7 @@
   - Schema / DB 影响：无（`SCHEMA_VERSION` 保持 `7`）；无落库内容变化；
   - Event / 异步任务影响：无（通用 `error` 事件 `message` 不变，无新事件类型）；
   - 前端 / 客户端影响：无代码改动；**设置页与连通性测试的 `advice` 文案会变化**；会议页无变化（通用 `error` 事件只携带 `code` + `message`，不带 `advice` / `upstream_*`）；
-  - 测试影响：`backend/tests/test_network_policy.py`（+10 用例）。
+  - 测试影响：`backend/tests/test_network_policy.py`（+17 用例）。
 - **是否涉及产品裁决**：`YES`（共享契约字段扩展 + 用户可见 `advice` 文案）
 
 ---
@@ -46,7 +46,7 @@
 
 ## 4. 验证（实现后补全）
 
-- 单测：`test_network_policy.py` 21 passed（白名单含顶层 `error_code` / `error_message`；非 JSON / HTML / 非标量 / 字符串 `error` / JSON 数组不透传；状态码限定含 407；运行期密钥脱敏；缺提供者 / 抛错 / 短密钥 fail-closed；> 8 KB JSON 无详情；80 / 240 截断与控制字符折叠；上游 message 不进日志与下游 `%s` 日志；流式与缓冲 8 KB 字节上限、非 UTF-8 body）。
+- 单测：`test_network_policy.py` 28 passed（白名单含顶层 `error_code` / `error_message`；非 JSON / HTML / 非标量 / 字符串 `error` / JSON 数组不透传；状态码限定含 407 / 429 / 403 关键字；运行期密钥脱敏（含含空白密钥、空白变体与 `upstream_code`）；缺提供者 / 抛错 / 短密钥 fail-closed + `suppressed` 日志；空 / 非字符串密钥提供者；> 8 KB JSON 无详情；80 / 240 截断与控制字符折叠；上游 message 不进日志与下游 `%s` 日志；流式与缓冲 8 KB 字节上限、非 UTF-8 body；`response_text=None` 与字段白名单）。
 - 全量门禁：见 PR 描述与 [验收报告](../progress/2026-12-14/ccr-019-upstream-error-detail/ACCEPTANCE_REPORT.md)。
 - **边界声明**：全部为 `httpx.MockTransport`；真实百炼 / OpenAI 兼容服务商的 4xx 响应体**未联调**（`NOT_EXECUTED`）。
 
