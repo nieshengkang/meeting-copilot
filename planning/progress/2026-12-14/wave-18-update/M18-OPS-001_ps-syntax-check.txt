@@ -1,0 +1,26 @@
+﻿== PowerShell 语法检查（[System.Management.Automation.Language.Parser]::ParseFile）==
+PSVersion: 5.1.26100.9818 (Desktop)
+Time     : 2026-12-14 10:18:49 +08:00
+备注     : 脚本以 UTF-8 with BOM 保存（Windows PowerShell 5.1 读取无 BOM 文件按 ANSI 解析，中文会乱码并导致解析失败）
+
+FILE: F:\chongwu\wt-wave-18\scripts\build-win-installer.ps1
+  UTF8_BOM    : True
+  ParseErrors : 0
+  Tokens      : 2266
+
+FILE: F:\chongwu\wt-wave-18\scripts\acceptance\update-assets-common.ps1
+  UTF8_BOM    : True
+  ParseErrors : 0
+  Tokens      : 1112
+
+FILE: F:\chongwu\wt-wave-18\scripts\acceptance\ensure-update-assets.ps1
+  UTF8_BOM    : True
+  ParseErrors : 0
+  Tokens      : 814
+
+FILE: F:\chongwu\wt-wave-18\scripts\acceptance\verify-update-assets.ps1
+  UTF8_BOM    : True
+  ParseErrors : 0
+  Tokens      : 2518
+
+TOTAL_PARSE_ERRORS: 0

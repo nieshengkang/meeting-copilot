@@ -17,6 +17,8 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
+import numpy as np
+
 from app.core.config import RuntimeProfileLiteral
 from app.core.errors import AppError, ErrorCode
 from app.core.feature_flags import FeatureFlags
@@ -44,7 +46,19 @@ from app.storage.meeting_repo import (
 from app.storage.settings_repo import SettingsRepository
 
 from .dedup import EchoDeduplicator
-from .diarizer import AudioTimelineRingBuffer, DiarizedChunk, SpeakerDiarizer
+from .diarizer import (
+    DEFAULT_MATCH_THRESHOLD,
+    AudioTimelineRingBuffer,
+    DiarizedChunk,
+    SpeakerDiarizer,
+)
+from .recluster import (
+    ReclusterResult,
+    SpeakerVoiceprint,
+    UtteranceVoiceprint,
+    build_recluster_result,
+    is_new_speaker_key,
+)
 from .replay import PreparedReplay, parse_replay_upload
 from .silence import SilenceMonitor
 
@@ -76,6 +90,26 @@ class ReplayAcceptedResult:
     is_mock: bool
     frame_count: int
     duration_ms: int
+
+
+@dataclass(frozen=True)
+class ReclusterApplyOutcome:
+    """Result of `POST /meetings/{id}/speakers/recluster/apply`."""
+
+    meeting_id: str
+    updated_count: int
+    created_speakers: list[SpeakerRecord]
+    updated_speakers: list[SpeakerRecord]
+    removed_speaker_ids: list[str]
+
+
+@dataclass(frozen=True)
+class VoiceprintClearOutcome:
+    """Result of the voiceprint clearing endpoints (speakers + utterance vectors)."""
+
+    speaker: SpeakerRecord | None
+    cleared_count: int
+    utterance_voiceprint_count: int
 
 
 def _make_id(prefix: str) -> str:
@@ -535,8 +569,8 @@ class RealtimeService:
             await self._emit("speaker.updated", self._speaker_payload(target))
         return updated
 
-    async def clear_speaker_voiceprint(self, speaker_id: str) -> SpeakerRecord:
-        cleared = self._meeting_repo.clear_speaker_voiceprint(speaker_id)
+    async def clear_speaker_voiceprint(self, speaker_id: str) -> VoiceprintClearOutcome:
+        cleared, utterance_count = self._meeting_repo.clear_speaker_voiceprint(speaker_id)
         if not cleared:
             raise AppError(
                 code=ErrorCode.SPEAKER_NOT_FOUND,
@@ -547,10 +581,211 @@ class RealtimeService:
         updated = self._meeting_repo.get_speaker(speaker_id)
         assert updated is not None
         await self._emit("speaker.updated", self._speaker_payload(updated))
-        return updated
+        return VoiceprintClearOutcome(
+            speaker=updated,
+            cleared_count=1,
+            utterance_voiceprint_count=utterance_count,
+        )
 
-    async def clear_all_speaker_voiceprints(self) -> int:
-        return self._meeting_repo.clear_all_voiceprints()
+    async def clear_all_speaker_voiceprints(self) -> VoiceprintClearOutcome:
+        cleared_count, utterance_count = self._meeting_repo.clear_all_voiceprints()
+        return VoiceprintClearOutcome(
+            speaker=None,
+            cleared_count=cleared_count,
+            utterance_voiceprint_count=utterance_count,
+        )
+
+    # ------------------------------------------------------------------
+    # Global Re-clustering (CCR-018 / Schema v7)
+    # ------------------------------------------------------------------
+
+    def _resolve_recluster_match_threshold(self) -> float:
+        try:
+            settings = self._settings_repo.get_settings()
+        except Exception:
+            settings = {}
+        audio_cfg = settings.get("audio", {}) if isinstance(settings, dict) else {}
+        try:
+            threshold = float(
+                audio_cfg.get("diarization_match_threshold", DEFAULT_MATCH_THRESHOLD)
+            )
+        except (TypeError, ValueError):
+            threshold = DEFAULT_MATCH_THRESHOLD
+        return max(0.40, min(0.75, threshold))
+
+    def _ensure_meeting_reclusterable(self, meeting_id: str) -> MeetingRecord:
+        """Resolve a meeting for re-clustering (404) and reject listening sessions (409)."""
+        meeting = self._meeting_repo.get_meeting(meeting_id)
+        if meeting is None:
+            raise AppError(
+                code=ErrorCode.MEETING_NOT_FOUND,
+                status_code=404,
+                message=f"Meeting {meeting_id!r} not found",
+                details={"meeting_id": meeting_id},
+            )
+        is_listening = self._state == "listening" and self._meeting_id == meeting_id
+        if meeting.status == "active" or is_listening:
+            raise AppError(
+                code=ErrorCode.MEETING_ALREADY_ACTIVE,
+                status_code=409,
+                message="会议仍在进行中，结束或暂停后才能重新聚类",
+                details={"meeting_id": meeting_id, "status": meeting.status},
+            )
+        return meeting
+
+    def _build_recluster_result(self, meeting_id: str) -> ReclusterResult:
+        records = self._meeting_repo.list_utterance_voiceprints(meeting_id)
+        utterances: list[UtteranceVoiceprint] = []
+        for record in records:
+            blob = record.embedding_blob
+            vector = (
+                np.frombuffer(blob, dtype="<f4")
+                if len(blob) % 4 == 0
+                else np.empty(0, dtype=np.float32)
+            )
+            utterances.append(
+                UtteranceVoiceprint(
+                    utterance_id=record.utterance_id,
+                    current_speaker_id=record.speaker_id,
+                    current_speaker_name=record.speaker_name,
+                    text=record.text,
+                    embedding=vector,
+                )
+            )
+        speakers = [
+            SpeakerVoiceprint(
+                speaker_id=speaker.id,
+                name=speaker.name,
+                is_persistent=speaker.is_persistent,
+                embedding=vector,
+            )
+            for speaker, vector in self._meeting_repo.list_voiceprint_candidates(
+                meeting_id=meeting_id
+            )
+        ]
+        return build_recluster_result(
+            utterances,
+            speakers,
+            match_threshold=self._resolve_recluster_match_threshold(),
+        )
+
+    async def suggest_recluster(self, meeting_id: str) -> ReclusterResult:
+        """Return read-only, idempotent re-clustering suggestions for one meeting."""
+        self._ensure_meeting_reclusterable(meeting_id)
+        return await asyncio.to_thread(self._build_recluster_result, meeting_id)
+
+    def _validate_recluster_assignments(
+        self,
+        meeting_id: str,
+        assignments: Sequence[tuple[str, str]],
+    ) -> list[tuple[str, str]]:
+        if not assignments:
+            raise AppError(
+                code=ErrorCode.VALIDATION_ERROR,
+                status_code=422,
+                message="assignments must not be empty",
+                details={"meeting_id": meeting_id},
+            )
+        known_utterances = {
+            utterance.utterance_id for utterance in self._meeting_repo.list_utterances(meeting_id)
+        }
+        speaker_exists: dict[str, bool] = {}
+        normalized: list[tuple[str, str]] = []
+        seen: set[str] = set()
+        for raw_utterance_id, raw_speaker_id in assignments:
+            utterance_id = str(raw_utterance_id).strip()
+            speaker_id = str(raw_speaker_id).strip()
+            if not utterance_id or not speaker_id:
+                raise AppError(
+                    code=ErrorCode.VALIDATION_ERROR,
+                    status_code=422,
+                    message="Each assignment needs a non-empty utterance_id and speaker_id",
+                    details={"utterance_id": utterance_id, "speaker_id": speaker_id},
+                )
+            if utterance_id in seen:
+                raise AppError(
+                    code=ErrorCode.VALIDATION_ERROR,
+                    status_code=422,
+                    message=f"Duplicate utterance_id in assignments: {utterance_id!r}",
+                    details={"utterance_id": utterance_id},
+                )
+            if utterance_id not in known_utterances:
+                raise AppError(
+                    code=ErrorCode.VALIDATION_ERROR,
+                    status_code=422,
+                    message=(
+                        f"Utterance {utterance_id!r} does not belong to meeting {meeting_id!r}"
+                    ),
+                    details={"meeting_id": meeting_id, "utterance_id": utterance_id},
+                )
+            if not is_new_speaker_key(speaker_id):
+                exists = speaker_exists.get(speaker_id)
+                if exists is None:
+                    exists = self._meeting_repo.get_speaker(speaker_id) is not None
+                    speaker_exists[speaker_id] = exists
+                if not exists:
+                    raise AppError(
+                        code=ErrorCode.VALIDATION_ERROR,
+                        status_code=422,
+                        message=f"Unknown speaker_id in assignments: {speaker_id!r}",
+                        details={"speaker_id": speaker_id},
+                    )
+            seen.add(utterance_id)
+            normalized.append((utterance_id, speaker_id))
+        return normalized
+
+    async def apply_recluster(
+        self,
+        meeting_id: str,
+        assignments: Sequence[tuple[str, str]],
+    ) -> ReclusterApplyOutcome:
+        """Apply user-confirmed `(utterance_id, speaker_id_or_new_key)` assignments.
+
+        Runs as one transaction in the repository: utterances and derived segments
+        are reassigned, affected centroids recomputed from member vectors, and
+        empty speakers pruned fail-safely — only never-renamed temporary speakers
+        (default names ``我`` / ``他人`` / ``他人 N``) that lost their last utterance
+        are removed; user-renamed, persistent, and segment-referenced speakers are
+        always kept (lead ruling 2026-12-14). Emits `utterance.speaker_updated`
+        per changed sentence and `speaker.updated` per created / recomputed /
+        removed speaker (`removed: true` for removed ones).
+        """
+        self._ensure_meeting_reclusterable(meeting_id)
+        normalized = self._validate_recluster_assignments(meeting_id, assignments)
+        result = await asyncio.to_thread(
+            self._meeting_repo.apply_speaker_assignments,
+            meeting_id=meeting_id,
+            assignments=normalized,
+        )
+        for utterance in result.updated_utterances:
+            await self._emit(
+                "utterance.speaker_updated",
+                {
+                    "utterance_id": utterance.utterance_id,
+                    "meeting_id": utterance.meeting_id,
+                    "channel": utterance.channel,
+                    "speaker_id": utterance.speaker_id,
+                    "speaker_name": utterance.speaker_name,
+                    "speaker_color": utterance.speaker_color,
+                    "speaker_confidence": utterance.speaker_confidence,
+                    "text": utterance.text,
+                    "start_ms": utterance.start_ms,
+                    "end_ms": utterance.end_ms,
+                },
+            )
+        for speaker in [*result.created_speakers, *result.updated_speakers]:
+            await self._emit("speaker.updated", self._speaker_payload(speaker))
+        for speaker in result.removed_speakers:
+            payload = self._speaker_payload(speaker)
+            payload["removed"] = True
+            await self._emit("speaker.updated", payload)
+        return ReclusterApplyOutcome(
+            meeting_id=meeting_id,
+            updated_count=len(result.updated_utterances),
+            created_speakers=result.created_speakers,
+            updated_speakers=result.updated_speakers,
+            removed_speaker_ids=[speaker.id for speaker in result.removed_speakers],
+        )
 
     # ------------------------------------------------------------------
     # Internal Channel Callbacks (ASR & Audio Workers)
@@ -642,6 +877,28 @@ class RealtimeService:
                 end_ms=chunk.end_ms,
                 speaker_confidence=chunk.speaker_confidence,
             )
+            # Schema v7: persist only the 192-d vector of real loopback audio
+            # (never mic, replay, mock, or sentences without a vector; no audio).
+            if (
+                chunk.embedding is not None
+                and event.channel == "loopback"
+                and not event.is_mock
+                and self._source_mode != "replay"
+            ):
+                try:
+                    self._meeting_repo.create_utterance_voiceprint(
+                        utterance_id=saved.utterance_id,
+                        meeting_id=meeting_id,
+                        speaker_id=saved.speaker_id,
+                        embedding_blob=chunk.embedding,
+                        duration_ms=max(0, saved.end_ms - saved.start_ms),
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "Utterance voiceprint persistence failed for %s: %s",
+                        saved.utterance_id,
+                        exc,
+                    )
             await self._emit(
                 "transcript.final",
                 {

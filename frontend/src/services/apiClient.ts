@@ -47,6 +47,9 @@ import type {
   NetworkDiagnoseRequest,
   NetworkDiagnoseResponse,
   ProviderUsageRange,
+  ReclusterApplyResponse,
+  ReclusterAssignment,
+  ReclusterSuggestResponse,
   RegenerateSegmentRequest,
   RegenerateSegmentResponse,
   ReindexKnowledgeBaseResponse,
@@ -112,6 +115,14 @@ function parseContentDispositionFilename(disposition: string, fallback: string):
 function ensureFileExtension(filename: string, extension: string): string {
   const trimmed = filename.trim() || `export.${extension}`;
   return trimmed.toLowerCase().endsWith(`.${extension}`) ? trimmed : `${trimmed}.${extension}`;
+}
+
+/** `meeting-copilot-diagnostics-YYYY-MM-DD.zip`（本机日期） */
+function buildDiagnosticsFallbackFilename(now: Date = new Date()): string {
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `meeting-copilot-diagnostics-${year}-${month}-${day}.zip`;
 }
 
 export class ApiClientError extends Error {
@@ -535,6 +546,39 @@ export class LocalCoreApiClient {
     });
   }
 
+  /**
+   * Wave 18 / CCR-018：会议结束全局重聚类建议（只读、幂等）。
+   * 会议进行中后端返回 `409 MEETING_ALREADY_ACTIVE`。
+   */
+  async suggestSpeakerRecluster(meetingId: string): Promise<ReclusterSuggestResponse> {
+    return this.request<ReclusterSuggestResponse>(
+      `/api/v1/meetings/${encodeURIComponent(meetingId)}/speakers/recluster`,
+      {
+        method: 'POST',
+        requiresAuth: true,
+        body: {},
+      },
+    );
+  }
+
+  /**
+   * Wave 18 / CCR-018：显式应用重聚类建议（必须由用户确认后调用）。
+   * `speaker_id` 为既有说话人 id 或建议接口返回的 `new_<n>` 占位 key。
+   */
+  async applySpeakerRecluster(
+    meetingId: string,
+    assignments: ReclusterAssignment[],
+  ): Promise<ReclusterApplyResponse> {
+    return this.request<ReclusterApplyResponse>(
+      `/api/v1/meetings/${encodeURIComponent(meetingId)}/speakers/recluster/apply`,
+      {
+        method: 'POST',
+        requiresAuth: true,
+        body: { assignments },
+      },
+    );
+  }
+
   async startReplayMeeting(
     file: File,
     options?: ReplayMeetingOptions,
@@ -789,6 +833,26 @@ export class LocalCoreApiClient {
       TRANSCRIPT_EXPORT_ACCEPT[format],
       `meeting-transcript-${meetingId}.${format}`,
       format,
+    );
+    return {
+      blob: new Blob([file.bytes], { type: file.contentType }),
+      filename: file.filename,
+      contentType: file.contentType,
+    };
+  }
+
+  /**
+   * Wave 18 / CCR-014：一键导出脱敏诊断包（`GET /api/v1/diagnostics/export`，需 `X-MC-Token`）。
+   * 后端返回 `application/zip`；文件名优先取 `Content-Disposition`
+   * （`meeting-copilot-diagnostics-YYYY-MM-DD.zip`），缺失时用本机日期兜底。
+   */
+  async exportDiagnosticsBundle(): Promise<ExportFileResult> {
+    const file = await this.downloadExportFile(
+      '/api/v1/diagnostics/export',
+      'application/zip, application/octet-stream;q=0.8',
+      buildDiagnosticsFallbackFilename(),
+      'zip',
+      'application/zip',
     );
     return {
       blob: new Blob([file.bytes], { type: file.contentType }),

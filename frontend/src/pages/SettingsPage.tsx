@@ -3,8 +3,10 @@ import {
   AlertTriangle,
   ArrowUpRight,
   CheckCircle2,
+  Download,
   Eye,
   EyeOff,
+  FolderOpen,
   Lock,
   Cpu,
   FlaskConical,
@@ -47,6 +49,7 @@ import {
   Switch,
   cn,
 } from '../components/ui';
+import { ApiClientError } from '../services/apiClient';
 import { getCopilotBridge } from '../services/bridgeClient';
 import {
   resolveActiveRuntimeProfile,
@@ -221,6 +224,87 @@ const KEYBOARD_SHORTCUTS: ReadonlyArray<{
 ];
 
 const AUTO_SAVE_DEBOUNCE_MS = 900;
+
+/**
+ * Wave 18 扩展的桌面桥接方法（`frontend/src/types/bridge.ts` 不在本 Issue 的 Allowed Modules 内，
+ * 这里用局部类型扩展声明；electron 侧真实类型见 `frontend/electron/types.ts`）。
+ */
+interface OpenLogsDirectoryResult {
+  opened: boolean;
+  path: string;
+  error?: string;
+}
+
+interface UpdateStateSnapshot {
+  phase:
+    | 'disabled'
+    | 'idle'
+    | 'checking'
+    | 'available'
+    | 'not-available'
+    | 'downloading'
+    | 'downloaded'
+    | 'error';
+  configured: boolean;
+  feedUrl: string | null;
+  currentVersion: string;
+  availableVersion: string | null;
+  progressPercent: number | null;
+  message: string;
+  error: string | null;
+  checkedAt: number | null;
+  installDeferred: boolean;
+  installOnQuit: boolean;
+}
+
+type DiagnosticsBridgeApi = NonNullable<ReturnType<typeof getCopilotBridge>> & {
+  openLogsDirectory?: () => Promise<OpenLogsDirectoryResult>;
+  getUpdateState?: () => Promise<UpdateStateSnapshot>;
+  checkForUpdates?: () => Promise<UpdateStateSnapshot>;
+  installUpdateNow?: () => Promise<boolean>;
+  deferUpdateInstall?: () => Promise<boolean>;
+  onUpdateStateChange?: (callback: (state: UpdateStateSnapshot) => void) => () => void;
+};
+
+/** 以浏览器下载方式落盘 blob（Electron 会弹出保存对话框） */
+function triggerBlobDownload(blob: Blob, filename: string): void {
+  if (
+    typeof document === 'undefined' ||
+    typeof URL === 'undefined' ||
+    typeof URL.createObjectURL !== 'function'
+  ) {
+    return;
+  }
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => {
+    if (typeof URL.revokeObjectURL === 'function') {
+      URL.revokeObjectURL(url);
+    }
+  }, 500);
+}
+
+/** 诊断包导出失败时的可读提示（401 / 404 / 网络 / 其它） */
+function formatDiagnosticsExportError(err: unknown): string {
+  if (err instanceof ApiClientError) {
+    if (err.status === 401 || err.code === 'UNAUTHORIZED') {
+      return '导出诊断包失败：本地引擎鉴权未通过（Token 无效或已过期），请重启客户端后重试';
+    }
+    if (err.status === 404) {
+      return '导出诊断包失败：当前本地引擎版本尚未提供诊断包导出接口';
+    }
+    if (err.code === 'NETWORK_ERROR' || err.status === 0) {
+      return '导出诊断包失败：未能连接本地引擎，请确认引擎已启动';
+    }
+    return `导出诊断包失败：${err.message}`;
+  }
+  return `导出诊断包失败：${err instanceof Error ? err.message : String(err)}`;
+}
 
 interface ConnectivityBannerProps {
   result?: ConnectivityTestResponse;
@@ -452,6 +536,18 @@ export function SettingsPage({
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [clearingAllSecrets, setClearingAllSecrets] = useState(false);
 
+  // Wave 18 / M18-FE-001：运行日志目录与诊断包导出
+  const [openingLogsDir, setOpeningLogsDir] = useState(false);
+  const [exportingDiagnostics, setExportingDiagnostics] = useState(false);
+  const [diagnosticsExportStatus, setDiagnosticsExportStatus] = useState<{
+    kind: 'success' | 'error';
+    message: string;
+  } | null>(null);
+
+  // Wave 18 / M18-FE-003：自动更新状态（主进程推送 + 手动检查）
+  const [updateState, setUpdateState] = useState<UpdateStateSnapshot | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+
   // Portable settings export / import modal state
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [exportingSettings, setExportingSettings] = useState(false);
@@ -467,7 +563,7 @@ export function SettingsPage({
   const latestApiClientRef = useRef(apiClient);
   latestApiClientRef.current = apiClient;
 
-  const bridge = getCopilotBridge();
+  const bridge = getCopilotBridge() as DiagnosticsBridgeApi | null;
   const canCallApi = Boolean(apiClient);
   const mockActive = isAnyMockActive(settings, connectivityResults);
 
@@ -493,6 +589,31 @@ export function SettingsPage({
       void loadVoiceprintSpeakers();
     }
   }, [activeCategory, loadVoiceprintSpeakers]);
+
+  // Wave 18 / M18-FE-003：订阅主进程更新状态（未配置更新源时为 disabled，不产生任何请求）
+  useEffect(() => {
+    if (!bridge?.getUpdateState) {
+      return;
+    }
+    let cancelled = false;
+    void bridge
+      .getUpdateState()
+      .then((state) => {
+        if (!cancelled) {
+          setUpdateState(state);
+        }
+      })
+      .catch(() => undefined);
+    const unsubscribe = bridge.onUpdateStateChange?.((state) => {
+      if (!cancelled) {
+        setUpdateState(state);
+      }
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
+  }, [bridge]);
 
   const cancelPendingAutoSave = useCallback(() => {
     if (autoSaveTimerRef.current !== null) {
@@ -1046,6 +1167,97 @@ export function SettingsPage({
       toast.error(err instanceof Error ? err.message : '清除密钥失败');
     } finally {
       setClearingAllSecrets(false);
+    }
+  };
+
+  // Wave 18 / M18-FE-001：打开真实日志目录（MC_DATA_DIR/logs）
+  const handleOpenLogsDirectory = async () => {
+    if (!bridge?.openLogsDirectory) {
+      toast.error('打开日志目录仅在桌面客户端中可用');
+      return;
+    }
+    setOpeningLogsDir(true);
+    try {
+      const result = await bridge.openLogsDirectory();
+      if (result?.opened) {
+        toast.success('已在文件管理器中打开日志目录');
+      } else {
+        toast.error(`打开日志目录失败：${result?.error ?? '未知原因'}`);
+      }
+    } catch (err) {
+      toast.error(`打开日志目录失败：${stripElectronIpcPrefix(err)}`);
+    } finally {
+      setOpeningLogsDir(false);
+    }
+  };
+
+  // Wave 18 / M18-FE-001：一键导出脱敏诊断包（GET /api/v1/diagnostics/export，blob 下载）
+  const handleExportDiagnostics = async () => {
+    if (!apiClient || typeof apiClient.exportDiagnosticsBundle !== 'function') {
+      setDiagnosticsExportStatus({
+        kind: 'error',
+        message: '导出诊断包失败：本地引擎尚未就绪，请等待底部状态栏就绪后重试',
+      });
+      return;
+    }
+    setExportingDiagnostics(true);
+    setDiagnosticsExportStatus(null);
+    try {
+      const file = await apiClient.exportDiagnosticsBundle();
+      triggerBlobDownload(file.blob, file.filename);
+      let clientVersion = '';
+      if (typeof bridge?.getAppVersion === 'function') {
+        clientVersion = await bridge.getAppVersion().catch(() => '');
+      }
+      const versionLabel = clientVersion.trim()
+        ? `v${clientVersion.trim().replace(/^v/i, '')}`
+        : '版本未知';
+      const message = `诊断包已开始下载：${file.filename}（客户端 ${versionLabel}），请在保存对话框中确认保存位置。`;
+      setDiagnosticsExportStatus({ kind: 'success', message });
+      toast.success(`诊断包已开始下载：${file.filename}`);
+    } catch (err) {
+      const message = formatDiagnosticsExportError(err);
+      setDiagnosticsExportStatus({ kind: 'error', message });
+      toast.error(message);
+    } finally {
+      setExportingDiagnostics(false);
+    }
+  };
+
+  // Wave 18 / M18-FE-003：手动检查更新 / 安装确认
+  const handleCheckForUpdates = async () => {
+    if (!bridge?.checkForUpdates) {
+      toast.error('检查更新仅在桌面客户端中可用');
+      return;
+    }
+    setCheckingUpdate(true);
+    try {
+      const next = await bridge.checkForUpdates();
+      setUpdateState(next);
+    } catch (err) {
+      toast.error(`检查更新失败：${stripElectronIpcPrefix(err)}`);
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  const handleInstallUpdateNow = async () => {
+    if (!bridge?.installUpdateNow) {
+      return;
+    }
+    const ok = await bridge.installUpdateNow().catch(() => false);
+    if (!ok) {
+      toast.warning('当前未执行安装：会议进行中或更新尚未下载完成');
+    }
+  };
+
+  const handleDeferUpdateInstall = async () => {
+    if (!bridge?.deferUpdateInstall) {
+      return;
+    }
+    const ok = await bridge.deferUpdateInstall().catch(() => false);
+    if (ok) {
+      toast.success('已设置：下次退出并重启后安装更新');
     }
   };
 
@@ -3533,6 +3745,205 @@ export function SettingsPage({
                   </dd>
                 </div>
               </dl>
+            </section>
+
+            {/* Wave 18 / M18-FE-001：运行日志与脱敏诊断包 */}
+            <section
+              data-testid="diagnostics-export-card"
+              className="rounded-xl border border-hairline bg-surface p-5 shadow-soft"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <FolderOpen className="h-4 w-4 text-brand dark:text-brand-hover" />
+                  <h2 className="text-[15px] font-semibold text-ink-primary">
+                    运行日志与诊断包
+                  </h2>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    size="xs"
+                    data-testid="open-logs-dir-btn"
+                    disabled={!bridge?.openLogsDirectory || openingLogsDir}
+                    title={
+                      bridge?.openLogsDirectory
+                        ? '在文件管理器中打开日志目录'
+                        : '打开日志目录仅在桌面客户端中可用'
+                    }
+                    onClick={() => void handleOpenLogsDirectory()}
+                  >
+                    {openingLogsDir ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <FolderOpen className="h-3.5 w-3.5" />
+                    )}
+                    <span>打开日志目录</span>
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="xs"
+                    data-testid="export-diagnostics-btn"
+                    disabled={!apiClient || exportingDiagnostics}
+                    title={
+                      apiClient
+                        ? '导出脱敏诊断包（zip）'
+                        : '本地引擎尚未就绪，稍后即可导出'
+                    }
+                    onClick={() => void handleExportDiagnostics()}
+                  >
+                    {exportingDiagnostics ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Download className="h-3.5 w-3.5" />
+                    )}
+                    <span>{exportingDiagnostics ? '正在生成…' : '导出诊断包'}</span>
+                  </Button>
+                </div>
+              </div>
+
+              <p className="mt-2 text-xs leading-relaxed text-ink-secondary">
+                日志按天滚动保存于本机日志目录（保留 7 天 / 上限 50 MB）。诊断包为脱敏
+                zip：仅含版本与环境信息、设置快照与最近日志（关闭文件日志时不带日志）；不含音频、转写正文、知识库正文与任何密钥。
+              </p>
+
+              {diagnosticsExportStatus ? (
+                <div
+                  data-testid="export-diagnostics-status"
+                  role="status"
+                  className={cn(
+                    'mt-3 flex items-start gap-2 rounded-lg border p-3 text-xs',
+                    diagnosticsExportStatus.kind === 'success'
+                      ? 'border-status-success/30 bg-status-success/10 text-emerald-800 dark:text-emerald-200'
+                      : 'border-status-danger/25 bg-status-danger/10 text-rose-700 dark:text-rose-300',
+                  )}
+                >
+                  {diagnosticsExportStatus.kind === 'success' ? (
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-status-success" />
+                  ) : (
+                    <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-status-danger" />
+                  )}
+                  <span className="break-all">{diagnosticsExportStatus.message}</span>
+                </div>
+              ) : null}
+            </section>
+
+            {/* Wave 18 / M18-FE-003：客户端自动更新 */}
+            <section
+              data-testid="update-card"
+              className="rounded-xl border border-hairline bg-surface p-5 shadow-soft"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <RefreshCw className="h-4 w-4 text-brand dark:text-brand-hover" />
+                  <h2 className="text-[15px] font-semibold text-ink-primary">
+                    客户端更新
+                  </h2>
+                </div>
+                <Button
+                  variant="secondary"
+                  size="xs"
+                  data-testid="check-update-btn"
+                  disabled={
+                    !bridge?.checkForUpdates ||
+                    checkingUpdate ||
+                    updateState?.phase === 'checking' ||
+                    updateState?.phase === 'downloading'
+                  }
+                  title={
+                    bridge?.checkForUpdates
+                      ? '立即向更新源检查新版本'
+                      : '检查更新仅在桌面客户端中可用'
+                  }
+                  onClick={() => void handleCheckForUpdates()}
+                >
+                  {checkingUpdate || updateState?.phase === 'checking' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    {checkingUpdate || updateState?.phase === 'checking'
+                      ? '正在检查…'
+                      : '检查更新'}
+                  </span>
+                </Button>
+              </div>
+
+              <p
+                data-testid="update-status-text"
+                role="status"
+                className={cn(
+                  'mt-2 text-xs leading-relaxed',
+                  updateState?.phase === 'error'
+                    ? 'text-rose-700 dark:text-rose-300'
+                    : 'text-ink-secondary',
+                )}
+              >
+                {updateState?.message ?? '检查更新仅在桌面客户端中可用'}
+              </p>
+
+              {updateState?.phase === 'downloading' &&
+              typeof updateState.progressPercent === 'number' ? (
+                <div
+                  data-testid="update-download-progress"
+                  className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-subtle"
+                  role="progressbar"
+                  aria-valuenow={updateState.progressPercent}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                >
+                  <div
+                    className="h-full rounded-full bg-brand transition-all"
+                    style={{ width: `${updateState.progressPercent}%` }}
+                  />
+                </div>
+              ) : null}
+
+              {updateState?.phase === 'downloaded' ? (
+                <div className="mt-3 space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="primary"
+                      size="xs"
+                      data-testid="install-update-now-btn"
+                      disabled={updateState.installDeferred}
+                      onClick={() => void handleInstallUpdateNow()}
+                    >
+                      <span>立即重启安装</span>
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="xs"
+                      data-testid="install-update-later-btn"
+                      disabled={updateState.installOnQuit}
+                      onClick={() => void handleDeferUpdateInstall()}
+                    >
+                      <span>重启后安装</span>
+                    </Button>
+                  </div>
+                  {updateState.installDeferred ? (
+                    <p
+                      data-testid="update-install-deferred"
+                      className="text-xs text-amber-800 dark:text-amber-200"
+                    >
+                      会议进行中，结束后再提示安装。
+                    </p>
+                  ) : null}
+                  {updateState.installOnQuit ? (
+                    <p
+                      data-testid="update-install-on-quit"
+                      className="text-xs text-emerald-800 dark:text-emerald-200"
+                    >
+                      已设置：下次退出并重启后安装。
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+
+              <p className="mt-2 text-[11px] leading-relaxed text-ink-muted">
+                更新源由构建期 MC_UPDATE_URL 注入；未配置时不发起任何更新请求。下载完成并通过
+                SHA512 校验后，需由你确认「立即重启安装」或「重启后安装」，不会静默安装。
+              </p>
             </section>
           </div>
         ) : null}

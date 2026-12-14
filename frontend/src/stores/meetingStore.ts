@@ -21,6 +21,10 @@ import {
   type MeetingSourceMode,
   type MeetingState,
   type MeetingUtterance,
+  type ReclusterApplyResponse,
+  type ReclusterAssignment,
+  type ReclusterSuggestion,
+  isReclusterChange,
   type RegenerateSegmentResponse,
   type ReplayMeetingOptions,
   type ReplayMeetingResponse,
@@ -206,6 +210,69 @@ export interface AskDraftState {
   question: string;
   selectedText: string | null;
   segmentId: string | null;
+}
+
+/**
+ * M18-FE-002 / CCR-018：会议结束全局重聚类的建议 diff 状态。
+ * 建议接口只读；只有用户点「接受」才会调用应用接口。
+ */
+export type ReclusterStatus = 'idle' | 'loading' | 'ready' | 'applying' | 'error';
+
+export interface ReclusterState {
+  status: ReclusterStatus;
+  /** 仅归属发生变化的句子（`current_speaker_id !== suggested_speaker_id`） */
+  suggestions: ReclusterSuggestion[];
+  clusterCount: number;
+  utteranceCount: number;
+  error: string | null;
+  /** 最近一次成功应用的条数；`null` 表示尚未应用 */
+  appliedCount: number | null;
+}
+
+export function createInitialRecluster(): ReclusterState {
+  return {
+    status: 'idle',
+    suggestions: [],
+    clusterCount: 0,
+    utteranceCount: 0,
+    error: null,
+    appliedCount: null,
+  };
+}
+
+/** 重聚类接口错误（409 / 404 / 422 / 401 / 网络）的可读提示 */
+export function formatReclusterError(err: unknown): string {
+  if (err instanceof ApiClientError) {
+    if (err.status === 409 || err.code === 'MEETING_ALREADY_ACTIVE') {
+      return '会议进行中，暂不可重新聚类，请先结束会议';
+    }
+    if (err.status === 404 || err.code === 'MEETING_NOT_FOUND') {
+      return '未找到该会议，可能已被删除';
+    }
+    if (err.status === 422 || err.code === 'VALIDATION_ERROR') {
+      return `重聚类请求校验未通过：${err.message}`;
+    }
+    if (err.status === 401 || err.code === 'UNAUTHORIZED') {
+      return '本地引擎鉴权未通过，请重启客户端后重试';
+    }
+    if (err.code === 'NETWORK_ERROR' || err.status === 0) {
+      return '未能连接本地引擎，请确认引擎已启动';
+    }
+    return `[${err.code}] ${err.message}`;
+  }
+  return err instanceof Error ? err.message : String(err);
+}
+
+/** 建议 diff → 应用接口的 `assignments`（新说话人传 `new_<n>` 占位 key） */
+export function buildReclusterAssignments(
+  suggestions: readonly ReclusterSuggestion[],
+): ReclusterAssignment[] {
+  return suggestions
+    .filter(isReclusterChange)
+    .map((item) => ({
+      utterance_id: item.utterance_id,
+      speaker_id: item.suggested_speaker_id,
+    }));
 }
 
 export const PRESET_QUICK_QUESTIONS: readonly string[] = [
@@ -564,6 +631,9 @@ export interface MeetingStoreState {
   bookmarkedSegmentIds: Record<string, boolean>;
   backgroundSummary: BackgroundSummaryState;
 
+  // M18-FE-002 speaker recluster suggestion diff (read-only until the user accepts)
+  recluster: ReclusterState;
+
   lastError: string | null;
 
   reset: () => void;
@@ -633,6 +703,18 @@ export interface MeetingStoreState {
     utteranceId: string,
     options: { targetSpeakerId?: string; newSpeakerName?: string; rebindVoiceprint?: boolean },
   ) => Promise<MeetingUtterance>;
+  /** M18-FE-002：拉取只读重聚类建议（幂等；失败时 `recluster.error` 为可读文案） */
+  requestReclusterSuggestions: (
+    apiClient: LocalCoreApiClient,
+    meetingId: string,
+  ) => Promise<ReclusterSuggestion[]>;
+  /** M18-FE-002：用户确认后应用建议，并刷新转写 / 解释（派生段）/ 追问 */
+  applyReclusterSuggestions: (
+    apiClient: LocalCoreApiClient,
+    meetingId: string,
+  ) => Promise<ReclusterApplyResponse>;
+  /** M18-FE-002：「放弃」仅清空本地建议，不产生任何请求或数据变更 */
+  discardReclusterSuggestions: () => void;
 
   triggerExplainNow: (
     apiClient: LocalCoreApiClient | null,
@@ -724,6 +806,7 @@ const INITIAL_STATE = {
     meetingTitle: '',
     error: null,
   } as BackgroundSummaryState,
+  recluster: createInitialRecluster(),
   lastError: null as string | null,
 };
 
@@ -771,6 +854,7 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
       feedbackSubmittingIds: {},
       askDraft: createInitialAskDraft(),
       rightPreview: createInitialRightPreview(),
+      recluster: createInitialRecluster(),
     }),
 
   setMeetingTitle: (title) => set({ meetingTitle: title }),
@@ -1808,6 +1892,100 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
       set({ lastError: formatError(err) });
       throw err;
     }
+  },
+
+  // M18-FE-002 / CCR-018：只读建议 → 用户确认 → 应用
+  requestReclusterSuggestions: async (apiClient, meetingId) => {
+    set({
+      recluster: {
+        ...createInitialRecluster(),
+        status: 'loading',
+      },
+    });
+    try {
+      const response = await apiClient.suggestSpeakerRecluster(meetingId);
+      const rawSuggestions = Array.isArray(response?.suggestions) ? response.suggestions : [];
+      const suggestions = rawSuggestions.filter(isReclusterChange);
+      set({
+        recluster: {
+          status: 'ready',
+          suggestions,
+          clusterCount: Number(response?.cluster_count ?? 0),
+          utteranceCount: Number(response?.utterance_count ?? 0),
+          error: null,
+          appliedCount: null,
+        },
+      });
+      return suggestions;
+    } catch (err) {
+      set({
+        recluster: {
+          ...createInitialRecluster(),
+          status: 'error',
+          error: formatReclusterError(err),
+        },
+      });
+      throw err;
+    }
+  },
+
+  applyReclusterSuggestions: async (apiClient, meetingId) => {
+    const { recluster } = get();
+    const assignments = buildReclusterAssignments(recluster.suggestions);
+    if (assignments.length === 0) {
+      throw new Error('当前没有需要应用的归属建议');
+    }
+    set({
+      recluster: {
+        ...recluster,
+        status: 'applying',
+        error: null,
+      },
+    });
+    try {
+      const response = await apiClient.applySpeakerRecluster(meetingId, assignments);
+      const appliedCount = Number(response?.updated_count ?? assignments.length);
+      // Applied: drop the diff immediately so it can never be applied twice
+      set({
+        recluster: {
+          ...createInitialRecluster(),
+          appliedCount,
+        },
+      });
+      // Refresh transcript, derived segments (explanations) and QAs so the UI matches the backend
+      try {
+        await Promise.all([
+          get().loadUtterances(apiClient, meetingId),
+          get().loadSegments(apiClient, meetingId),
+          get().loadQas(apiClient, meetingId),
+        ]);
+      } catch (refreshErr) {
+        set({
+          recluster: {
+            ...createInitialRecluster(),
+            appliedCount,
+            status: 'error',
+            error: `建议已应用，但刷新界面数据失败：${formatReclusterError(refreshErr)}`,
+          },
+        });
+      }
+      return response;
+    } catch (err) {
+      // Apply itself failed: keep the suggestion diff on screen so the user can retry or discard
+      set({
+        recluster: {
+          ...get().recluster,
+          status: 'error',
+          error: formatReclusterError(err),
+        },
+      });
+      throw err;
+    }
+  },
+
+  discardReclusterSuggestions: () => {
+    // Purely local: no request, no data change (CCR-018 §2.3)
+    set({ recluster: createInitialRecluster() });
   },
 
   triggerExplainNow: async (apiClient, sendControl, payload) => {

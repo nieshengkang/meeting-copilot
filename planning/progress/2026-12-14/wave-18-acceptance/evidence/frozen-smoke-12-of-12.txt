@@ -1,0 +1,16 @@
+Wave 18 冻结后端真冒烟（scripts\build-win-installer.ps1 [3/8]，2026-12-14，完整构建；含独立复审 H-1 修复后的后端）
+[OK] Pyannote segmentation: F:\chongwu\wt-wave-18\backend\models\diarization\pyannote-segmentation-3.0.onnx (5992913 bytes)
+[OK] CAM++ embedding: F:\chongwu\wt-wave-18\backend\models\diarization\3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx (28281139 bytes)
+[PASS] server.ready in 3.01s -> http://127.0.0.1:51263 (version=1.11.0)
+[PASS] GET /api/v1/health -> 200 ok
+[PASS] GET /api/v1/audio/devices -> 200 (backend=wasapi)
+[PASS] GET /api/v1/speakers -> 200 (items=2)
+[PASS] WS status.diarization_backend -> sherpa_onnx
+[PASS] POST .docx upload -> status=ready, chunks=1
+[PASS] POST /api/v1/kb/search -> 1 hit(s), Top-1 contains 15:00 rule
+[PASS] POST .pdf upload & search -> status=ready, chunks=1
+[PASS] POST .xlsx upload & multi-chunk table search -> status=ready, chunks=2
+[PASS] GET transcript/export (srt/vtt/txt/md) & summary/export (md/docx/html) & 401 verified in 0.78s
+[PASS] PUT /api/v1/settings -> Volcengine Seed-ASR & DashScope Qwen3-Realtime verified
+[PASS] GET /api/v1/usage/by-provider & /api/v1/usage/daily verified
+[OK] Frozen PyInstaller backend passed all smoke checks!

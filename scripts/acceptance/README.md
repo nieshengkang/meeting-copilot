@@ -1,6 +1,32 @@
-# Network Policy Acceptance Tools
+# Acceptance Tools
 
 These scripts are **local validation tools only**, not product runtime code.
+
+## 更新资产与代码签名（M18-OPS-001）
+
+- `verify-update-assets.ps1`
+  - **只读**核验 `latest.yml` / `<installer>.blockmap` / 安装包三者一致（14 项检查）；
+  - 覆盖 `sha512`（Base64）、`size`、版本与文件名、blockmap gzip+JSON v2 结构与覆盖长度、`SHA256SUMS.txt`；
+  - `-VerifyBlockChecksums` 可选：node + `frontend/node_modules/@noble/hashes` 逐块重算 blake2b-18；
+  - 输出 `RESULT: PASS / FAIL`，退出码 `0` PASS · `1` FAIL · `2` 参数错误。
+- `ensure-update-assets.ps1`
+  - NSIS 打包后确认 blockmap 存在；`latest.yml` 缺失或与当前安装包不一致时按真实产物生成（electron-builder 产物优先保留）；
+  - `-Strict`：不生成，缺失/不一致即失败。
+- `update-assets-common.ps1`
+  - 上述脚本与 `scripts/build-win-installer.ps1` 共用的函数（无副作用，点源加载）。
+- 三个脚本均为 **UTF-8 with BOM**（Windows PowerShell 5.1 读取无 BOM 文件按 ANSI 解析，中文会乱码并解析失败），兼容 5.1 与 7。
+
+```powershell
+# 发布前核验（只读）
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\acceptance\verify-update-assets.ps1 `
+    -ReleaseDir frontend\release
+
+# 深度校验（逐块 blake2b-18）
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\acceptance\verify-update-assets.ps1 `
+    -ReleaseDir frontend\release -VerifyBlockChecksums
+```
+
+## Network Policy Acceptance Tools
 
 - `electron_real_network_acceptance.cjs`
   - Runs under the installed Electron binary;

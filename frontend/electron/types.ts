@@ -166,6 +166,19 @@ export interface ExportSummaryPdfResult {
   filePath?: string;
 }
 
+/** Wave 18 / M18-FE-001：打开真实日志目录（`MC_DATA_DIR/logs`） */
+export interface OpenLogsDirectoryResult {
+  opened: boolean;
+  path: string;
+  error?: string;
+}
+
+export type {
+  UpdatePhase,
+  UpdateStateSnapshot,
+  InstallDecision,
+} from './updater';
+
 export type ResolvedWindowTheme = 'light' | 'dark';
 
 export type PortableThemeMode = 'light' | 'dark' | 'system';
@@ -323,6 +336,16 @@ export interface CopilotBridgeApi {
     callback: (payload: OpenMainCitationPayload) => void,
   ) => () => void;
   exportSummaryPdf?: (req: ExportSummaryPdfRequest) => Promise<ExportSummaryPdfResult>;
+  /** Wave 18 / M18-FE-001：打开 `MC_DATA_DIR/logs` */
+  openLogsDirectory?: () => Promise<OpenLogsDirectoryResult>;
+  /** Wave 18 / M18-FE-003：自动更新状态（未配置更新源时 `phase === 'disabled'`） */
+  getUpdateState?: () => Promise<import('./updater').UpdateStateSnapshot>;
+  checkForUpdates?: () => Promise<import('./updater').UpdateStateSnapshot>;
+  installUpdateNow?: () => Promise<boolean>;
+  deferUpdateInstall?: () => Promise<boolean>;
+  onUpdateStateChange?: (
+    callback: (state: import('./updater').UpdateStateSnapshot) => void,
+  ) => () => void;
 }
 
 export const SPLASH_STATE_CHANNEL = 'copilot:splash-state' as const;
@@ -354,4 +377,10 @@ export const IPC_CHANNELS = {
   GLOBAL_ACTION: 'copilot:global-action',
   OPEN_CITATION_EVENT: 'copilot:open-citation-event',
   EXPORT_SUMMARY_PDF: 'copilot:export-summary-pdf',
+  OPEN_LOGS_DIRECTORY: 'copilot:open-logs-directory',
+  GET_UPDATE_STATE: 'copilot:get-update-state',
+  CHECK_FOR_UPDATES: 'copilot:check-for-updates',
+  INSTALL_UPDATE_NOW: 'copilot:install-update-now',
+  DEFER_UPDATE_INSTALL: 'copilot:defer-update-install',
+  UPDATE_STATE_CHANGED: 'copilot:update-state-changed',
 } as const;

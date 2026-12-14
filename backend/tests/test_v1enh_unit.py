@@ -122,13 +122,13 @@ def test_sqlite_smooth_migration_from_v4_to_v6(tmp_path: Path) -> None:
     db = Database(db_path)
     db.initialize()
 
-    assert SCHEMA_VERSION == 6
+    assert SCHEMA_VERSION == 7
     with db.connection() as conn:
         versions = {
             int(r["version"])
             for r in conn.execute("SELECT version FROM schema_migrations").fetchall()
         }
-        assert {1, 2, 3, 4, 5, 6}.issubset(versions)
+        assert {1, 2, 3, 4, 5, 6, 7}.issubset(versions)
 
         tables = {
             str(r["name"])

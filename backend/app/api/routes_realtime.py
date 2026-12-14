@@ -11,6 +11,10 @@ from app.api.schemas import (
     MeetingKbScopeResponse,
     MeetingKbScopeUpdateRequest,
     MeetingSummaryResponse,
+    ReclusterApplyRequest,
+    ReclusterApplyResponse,
+    ReclusterSuggestResponse,
+    ReclusterSuggestionResponse,
     ReplayAcceptedResponse,
     SpeakerRenameRequest,
     SpeakerListResponse,
@@ -243,8 +247,13 @@ async def list_speakers(
 @router.delete("/speakers/voiceprints", response_model=VoiceprintClearResponse)
 async def clear_all_voiceprints(request: Request) -> VoiceprintClearResponse:
     service = _get_realtime_service(request)
-    count = await service.clear_all_speaker_voiceprints()
-    return VoiceprintClearResponse(cleared=True, speaker_id=None, cleared_count=count)
+    outcome = await service.clear_all_speaker_voiceprints()
+    return VoiceprintClearResponse(
+        cleared=True,
+        speaker_id=None,
+        cleared_count=outcome.cleared_count,
+        utterance_voiceprint_count=outcome.utterance_voiceprint_count,
+    )
 
 
 @router.delete(
@@ -256,8 +265,75 @@ async def clear_speaker_voiceprint(
     request: Request,
 ) -> VoiceprintClearResponse:
     service = _get_realtime_service(request)
-    await service.clear_speaker_voiceprint(speaker_id)
-    return VoiceprintClearResponse(cleared=True, speaker_id=speaker_id, cleared_count=1)
+    outcome = await service.clear_speaker_voiceprint(speaker_id)
+    return VoiceprintClearResponse(
+        cleared=True,
+        speaker_id=speaker_id,
+        cleared_count=outcome.cleared_count,
+        utterance_voiceprint_count=outcome.utterance_voiceprint_count,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 4.2.1 Global Re-clustering Suggestions & Apply (Wave 18 / CCR-018)
+# ---------------------------------------------------------------------------
+
+
+@router.post(
+    "/meetings/{meeting_id}/speakers/recluster",
+    response_model=ReclusterSuggestResponse,
+)
+async def suggest_meeting_recluster(
+    meeting_id: str,
+    request: Request,
+) -> ReclusterSuggestResponse:
+    service = _get_realtime_service(request)
+    result = await service.suggest_recluster(meeting_id)
+    return ReclusterSuggestResponse(
+        meeting_id=meeting_id,
+        cluster_count=result.cluster_count,
+        utterance_count=result.utterance_count,
+        match_threshold=result.match_threshold,
+        suggestions=[
+            ReclusterSuggestionResponse(
+                utterance_id=item.utterance_id,
+                current_speaker_id=item.current_speaker_id,
+                current_speaker_name=item.current_speaker_name,
+                suggested_speaker_id=item.suggested_speaker_id,
+                suggested_speaker_name=item.suggested_speaker_name,
+                is_new_speaker=item.is_new_speaker,
+                confidence=item.confidence,
+                text_snippet=item.text_snippet,
+            )
+            for item in result.suggestions
+        ],
+    )
+
+
+@router.post(
+    "/meetings/{meeting_id}/speakers/recluster/apply",
+    response_model=ReclusterApplyResponse,
+)
+async def apply_meeting_recluster(
+    meeting_id: str,
+    payload: ReclusterApplyRequest,
+    request: Request,
+) -> ReclusterApplyResponse:
+    service = _get_realtime_service(request)
+    outcome = await service.apply_recluster(
+        meeting_id,
+        [(item.utterance_id, item.speaker_id) for item in payload.assignments],
+    )
+    created = [_to_speaker_response(speaker) for speaker in outcome.created_speakers]
+    updated = [_to_speaker_response(speaker) for speaker in outcome.updated_speakers]
+    return ReclusterApplyResponse(
+        meeting_id=meeting_id,
+        applied=True,
+        updated_count=outcome.updated_count,
+        created_speakers=created,
+        removed_speaker_ids=outcome.removed_speaker_ids,
+        speakers=[*created, *updated],
+    )
 
 
 # ---------------------------------------------------------------------------

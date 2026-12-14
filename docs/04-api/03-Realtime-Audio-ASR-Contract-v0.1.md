@@ -51,11 +51,12 @@
 
 ---
 
-## 3. SQLite 持久化模型（Schema v6，`backend/app/storage/` 唯一管理）
+## 3. SQLite 持久化模型（Schema v7，`backend/app/storage/` 唯一管理）
 
 - `meetings`：`id`, `title`, `kb_ids_json`, `status` (`active|paused|ended`), `source_mode` (`live|replay|mock`), `started_at`, `ended_at`, `duration_s`, `created_at`
 - `speakers`：`id`, `name`, `role` (`self|other`), `color`, `meeting_id`, `is_persistent`, `embedding_blob`, `sample_duration_ms`, `created_at`, `updated_at`（初始化自动写入 `spk_self`「我」与 `spk_other`「他人」）
 - `utterances`：`id`, `meeting_id`, `speaker_id`, `channel` (`loopback|mic`), `text`, `start_ms`, `end_ms`, `speaker_confidence`, `created_at`
+- `utterance_voiceprints`（Schema v7 / CCR-018）：`utterance_id`（PK，`→ utterances(id) ON DELETE CASCADE`）, `meeting_id`（`→ meetings(id) ON DELETE CASCADE`）, `speaker_id`（可空，逻辑引用）, `embedding_blob`（L2 归一化 192 维 `float32` 小端向量，768 bytes，**不含任何音频**）, `duration_ms`, `created_at_ms`；索引 `idx_utterance_voiceprints_meeting(meeting_id)`
 
 Wave 10 Schema v5→v6 使用 `PRAGMA table_info(...)` 检查并幂等 `ALTER TABLE`，保留全部历史数据：
 - `speakers.meeting_id`：当场临时远端角色绑定 `meeting_id`；改名后若持有声纹则清空为跨会议角色；
@@ -63,6 +64,11 @@ Wave 10 Schema v5→v6 使用 `PRAGMA table_info(...)` 检查并幂等 `ALTER TA
 - `speakers.embedding_blob`：L2 归一化 192 维 `float32` 小端向量（768 bytes，不可逆还原语音）；
 - `speakers.sample_duration_ms`：累计参与声纹均值更新的有效语音毫秒数；
 - `utterances.speaker_confidence`：`[0,1]` 归属置信度，`mic` 恒为 `1.0`。
+
+Wave 18 Schema v6→v7（CCR-018）仅幂等新增 `utterance_voiceprints` 表与索引，不改既有表：
+- 写入条件：仅 `loopback` **真实音频**（非 `mic`、非 Mock、非回放）且在线聚类为该句算出有效 192 维向量时，在该句 `create_utterance` 之后落 1 条；每句最多 1 条；无向量句不落库；
+- `speaker_id` 随单句改归属与重聚类应用同步；删除会议 / 删除转写句级联删除；
+- 隐私：只存向量、不存音频；向量仅存本机 SQLite，不进入诊断包、不外发；纳入既有声纹清理接口（§4.2）。
 
 ---
 
@@ -100,8 +106,47 @@ Wave 10 Schema v5→v6 使用 `PRAGMA table_info(...)` 检查并幂等 `ALTER TA
   - `rebind_voiceprint=true` 时，仅当该句音频仍在活跃会议 45s 内存时间轴内且有效语音 ≥ `1.0s`，才把声纹并入目标角色
   - 错误码：`404 MEETING_NOT_FOUND` / `404 VALIDATION_ERROR`（转写不存在）/ `404 SPEAKER_NOT_FOUND`
 - `GET /api/v1/speakers?scope=persistent|meeting&meeting_id=...`（Wave 10）— 返回 `items[]`，字段含 `id, name, role, color, meeting_id, is_persistent, has_voiceprint, sample_duration_ms`
-- `DELETE /api/v1/speakers/{speaker_id}/voiceprint`（Wave 10）— 清除单个声纹向量，返回 `{ "cleared": true, "speaker_id": "...", "cleared_count": 1 }`
-- `DELETE /api/v1/speakers/voiceprints`（Wave 10）— 一键清空全部本地声纹向量，返回 `cleared_count`
+- `DELETE /api/v1/speakers/{speaker_id}/voiceprint`（Wave 10）— 清除单个声纹向量，返回 `{ "cleared": true, "speaker_id": "...", "cleared_count": 1 }`；Wave 18 起同步删除 `utterance_voiceprints` 中该说话人的逐句向量，并附加 `utterance_voiceprint_count`
+- `DELETE /api/v1/speakers/voiceprints`（Wave 10）— 一键清空全部本地声纹向量，返回 `cleared_count`（被清空的说话人数）；Wave 18 起同步清空 `utterance_voiceprints` 并附加 `utterance_voiceprint_count`
+
+### 4.2.1 会议结束全局重聚类（Wave 18 / CCR-018）
+
+- `POST /api/v1/meetings/{meeting_id}/speakers/recluster` — **只读、幂等**的建议接口
+  - 算法：对 `utterance_voiceprints` 中该会议全部有效 192 维向量做平均链接（UPGMA）层次聚类，余弦距离阈值 = `1 − audio.diarization_match_threshold`（纯 numpy，不引入 scipy）；簇质心与既有说话人质心余弦相似度 `≥ match_threshold` 时映射到该说话人，**持久声纹（`is_persistent=1`）优先**，否则标记为新说话人
+  - Response `200`：
+    ```json
+    {
+      "meeting_id": "mtg_xxx",
+      "cluster_count": 2,
+      "utterance_count": 6,
+      "match_threshold": 0.54,
+      "suggestions": [
+        {
+          "utterance_id": "utt_xxx",
+          "current_speaker_id": "spk_a",
+          "current_speaker_name": "他人 1",
+          "suggested_speaker_id": "new_1",
+          "suggested_speaker_name": "新说话人 1",
+          "is_new_speaker": true,
+          "confidence": 0.87,
+          "text_snippet": "这句其实是他人在说"
+        }
+      ]
+    }
+    ```
+  - `suggestions` 含全部有向量句（含无需变更的），前端以 `current_speaker_id !== suggested_speaker_id` 计算 diff；`utterance_count` 为参与聚类的有向量句数；无向量句（`mic` / 回放 / 未算出向量）不出现
+  - 新说话人：`suggested_speaker_id` 为占位 key `new_<n>`（`n` 从 1 起，按簇首句时间排序，同一输入恒定），`is_new_speaker=true`，`suggested_speaker_name` 为「新说话人 n」
+  - `confidence`：`[0,1]`，句向量与目标质心（新说话人为簇质心）的余弦相似度
+  - `text_snippet`：句文本摘要，最多 60 字符
+  - 错误码：`404 MEETING_NOT_FOUND`；`409 MEETING_ALREADY_ACTIVE`（会议 `status=active` 或实时会话正在监听该会议）；`401 UNAUTHORIZED`
+- `POST /api/v1/meetings/{meeting_id}/speakers/recluster/apply` — 用户显式确认后应用
+  - Request：`{ "assignments": [{ "utterance_id": "utt_xxx", "speaker_id": "new_1" }] }`；`speaker_id` 为既有说话人 id 或建议接口返回的 `new_<n>` 占位 key（相同 key 的句子归入同一个新建说话人，后端创建，命名为「他人 N」）
+  - 行为（单事务）：更新 `utterances.speaker_id`（`speaker_confidence` 置 `1.0`）并同步 `utterance_voiceprints.speaker_id`；派生段 `segments` 的说话人跟随该段**首句**的新说话人（不改写 `raw_text`）；按成员句向量均值重算受影响说话人的质心与 `sample_duration_ms`；移除因此变为空的当场临时说话人
+  - **空说话人移除规则（fail-safe）**：仅移除同时满足以下全部条件的说话人——`role=other`、`meeting_id=本会议`、`is_persistent=0`、非 `spk_self` / `spk_other`、在本次应用中失去最后一句转写、且无任何 `utterances` / `segments` 引用、**且名称仍为代码默认命名**（`我` / `他人` / `他人 N`，即从未被用户改名）。**被用户改过名的说话人即使变空也必须保留**（改名是用户显式输入，不得静默删除）；持久声纹说话人与仍被段引用的说话人同样保留
+  - Response `200`：`{ "meeting_id", "applied": true, "updated_count", "created_speakers": [Speaker], "removed_speaker_ids": [..], "speakers": [Speaker] }`（`speakers` = 新建 + 质心被重算的说话人；`Speaker` 字段同 `GET /api/v1/speakers` 的 item）
+  - 广播：每条被改归属的句发 `utterance.speaker_updated`；每个新建 / 质心重算的说话人发 `speaker.updated`；被移除的说话人发 `speaker.updated` 且 `removed: true`
+  - 错误码：`404 MEETING_NOT_FOUND`；`409 MEETING_ALREADY_ACTIVE`；`422 VALIDATION_ERROR`（`assignments` 为空、`utterance_id` 重复或不属于该会议、`speaker_id` 未知且不是 `new_<n>`、请求体缺字段）；`401 UNAUTHORIZED`
+  - 暂停（`paused`）与已结束（`ended`）的会议均可调用；会议进行中（`active` / 正在监听）不做重聚类
 
 ### 4.3 音频文件 / 剧本模拟会议（PRD §4 调试 P1 & §12 M3）
 - `POST /api/v1/meetings/replay`（`multipart/form-data`）
@@ -254,6 +299,17 @@ Wave 10 Schema v5→v6 使用 `PRAGMA table_info(...)` 检查并幂等 `ALTER TA
 
 主窗口与置顶悬浮窗都必须监听这两个事件并即时刷新已渲染气泡的名称、颜色与归属。
 
+Wave 18（CCR-018）重聚类应用（§4.2.1）广播的事件：
+
+| 触发 | 事件 | payload |
+|---|---|---|
+| 每条被改归属的转写句 | `utterance.speaker_updated` | 同 §5.5（`speaker_confidence` 恒为 `1.0`） |
+| 每个新建说话人 | `speaker.updated` | 同 §5.6 字段（`is_persistent=false`、`meeting_id=本会议`） |
+| 每个质心被重算的既有说话人 | `speaker.updated` | 同 §5.6 字段（`has_voiceprint` / `sample_duration_ms` 为重算后的值） |
+| 每个被移除的空临时说话人 | `speaker.updated` | §5.6 字段 + 附加 `"removed": true`（前端据此从说话人列表移除） |
+
+`speaker.updated` 的 `removed` 字段为**可选 boolean**：仅在重聚类应用移除空说话人时出现，其余场景不携带该字段。
+
 ---
 
 ## 6. 修订记录
@@ -261,3 +317,4 @@ Wave 10 Schema v5→v6 使用 `PRAGMA table_info(...)` 检查并幂等 `ALTER TA
 | 日期 | 修订 | 依据 |
 |---|---|---|
 | 2026-12-11 | 状态 `Draft` → `Approved`；适用阶段去除「腾讯云」单厂商表述；§4.3 回放 provider 列表与 `ProviderRegistry` 对齐；§5.1 `status` 补 `real_audio_capture`；§5.6 `speaker.updated` 补 `updated_at` | [CCR-007](../../planning/ccr/CCR-007-docs-alignment-with-current-implementation.md)（人工 CTO 2026-12-11 批准） |
+| 2026-12-14 | §3 持久化模型升级为 Schema v7（新增 `utterance_voiceprints`，仅 192 维向量、不含音频）；§4.2 声纹清理响应补 `utterance_voiceprint_count`；新增 §4.2.1 重聚类建议 / 应用接口（含空说话人移除的 fail-safe 规则：改过名的说话人永不移除）；§5.6 补重聚类应用的广播事件表与 `removed: true` | [CCR-018](../../planning/ccr/CCR-018-utterance-voiceprints-and-recluster.md)（人工 CTO 2026-12-14 批准） |

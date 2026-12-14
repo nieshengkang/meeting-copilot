@@ -495,6 +495,47 @@ class VoiceprintClearResponse(BaseModel):
     cleared: bool = True
     speaker_id: str | None = None
     cleared_count: int = Field(default=0, ge=0)
+    # Schema v7: number of per-utterance voiceprint vectors removed alongside.
+    utterance_voiceprint_count: int = Field(default=0, ge=0)
+
+
+class ReclusterSuggestionResponse(BaseModel):
+    """One read-only re-clustering suggestion for a single utterance (CCR-018)."""
+
+    utterance_id: str
+    current_speaker_id: str
+    current_speaker_name: str
+    suggested_speaker_id: str
+    suggested_speaker_name: str
+    is_new_speaker: bool
+    confidence: float = Field(ge=0.0, le=1.0)
+    text_snippet: str
+
+
+class ReclusterSuggestResponse(BaseModel):
+    meeting_id: str
+    cluster_count: int = Field(ge=0)
+    utterance_count: int = Field(ge=0)
+    match_threshold: float = Field(ge=0.0, le=1.0)
+    suggestions: list[ReclusterSuggestionResponse]
+
+
+class ReclusterAssignment(_IgnoreExtraModel):
+    utterance_id: str = Field(min_length=1)
+    speaker_id: str = Field(min_length=1)
+
+
+class ReclusterApplyRequest(_IgnoreExtraModel):
+    assignments: list[ReclusterAssignment] = Field(min_length=1)
+
+
+class ReclusterApplyResponse(BaseModel):
+    meeting_id: str
+    applied: bool = True
+    updated_count: int = Field(ge=0)
+    created_speakers: list[SpeakerResponse]
+    removed_speaker_ids: list[str]
+    speakers: list[SpeakerResponse]
 
 
 class ReplayAcceptedResponse(BaseModel):

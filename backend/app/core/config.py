@@ -51,6 +51,7 @@ class RuntimeConfig:
     real_audio_capture_override: bool | None = None
     system_proxy_state: SystemProxyStateLiteral = "unavailable"
     system_proxy_url: str | None = None
+    log_file_enabled: bool = True
 
     def __post_init__(self) -> None:
         if self.host != ALLOWED_HOST:
@@ -78,6 +79,8 @@ class RuntimeConfig:
             self.real_audio_capture_override, bool
         ):
             raise ConfigError("real_audio_capture_override must be bool or None")
+        if not isinstance(self.log_file_enabled, bool):
+            raise ConfigError("log_file_enabled must be bool")
         if self.system_proxy_state not in VALID_SYSTEM_PROXY_STATES:
             raise ConfigError(
                 f"MC_SYSTEM_PROXY_STATE must be one of {sorted(VALID_SYSTEM_PROXY_STATES)}, "
@@ -107,12 +110,18 @@ class RuntimeConfig:
             f"runtime_profile={self.runtime_profile!r}, "
             f"real_audio_capture_override={self.real_audio_capture_override!r}, "
             f"system_proxy_state={self.system_proxy_state!r}, "
-            f"system_proxy_url={self.system_proxy_url!r})"
+            f"system_proxy_url={self.system_proxy_url!r}, "
+            f"log_file_enabled={self.log_file_enabled!r})"
         )
 
     @property
     def db_path(self) -> Path:
         return self.data_dir / "meeting_copilot.db"
+
+    @property
+    def logs_dir(self) -> Path:
+        """Directory for daily-rotated backend log files (CCR-014)."""
+        return self.data_dir / "logs"
 
     @property
     def kb_files_dir(self) -> Path:
@@ -163,6 +172,12 @@ class RuntimeConfig:
             "MC_REAL_AUDIO_CAPTURE",
         )
 
+        raw_log_file_enabled = _parse_optional_bool_env(
+            env.get("MC_LOG_FILE_ENABLED"),
+            "MC_LOG_FILE_ENABLED",
+        )
+        log_file_enabled = True if raw_log_file_enabled is None else raw_log_file_enabled
+
         raw_system_proxy_state = env.get("MC_SYSTEM_PROXY_STATE", "unavailable").strip().lower()
         if raw_system_proxy_state not in VALID_SYSTEM_PROXY_STATES:
             raise ConfigError(
@@ -188,4 +203,5 @@ class RuntimeConfig:
             real_audio_capture_override=real_audio_override,
             system_proxy_state=system_proxy_state,
             system_proxy_url=raw_system_proxy_url,
+            log_file_enabled=log_file_enabled,
         )
