@@ -195,7 +195,7 @@ export function parseServerReadyLine(line: string): ServerReadyHandshake | null 
     throw new Error(`Invalid backend port in server.ready handshake: ${String(record.port)}`);
   }
 
-  const version = typeof record.version === 'string' ? record.version : '1.11.0';
+  const version = typeof record.version === 'string' ? record.version : '1.12.0';
   return {
     event: 'server.ready',
     host: '127.0.0.1',
