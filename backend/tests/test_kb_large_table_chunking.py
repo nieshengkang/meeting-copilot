@@ -118,3 +118,96 @@ def test_prose_mixed_with_oversized_table_preserves_order_and_escaped_pipes() ->
     for tc in table_chunks:
         assert tc.content.startswith(f"{header}\n{sep}\n")
         assert r"\|" in tc.content
+
+
+def _huge_header(repeat: int) -> str:
+    return "| 需求总览 | " + ("超长列名与口径说明内容；" * repeat) + " |"
+
+
+def test_oversized_header_is_emitted_once_and_rows_repeat_compact_header() -> None:
+    header = _huge_header(400)
+    sep = "| --- | --- |"
+    header_prefix = f"{header}\n{sep}"
+    assert MAX_SINGLE_TABLE_ROW_CHARS // 2 < len(header_prefix) < MAX_SINGLE_TABLE_ROW_CHARS
+    rows = [f"| R{i:02d} | 第 {i:02d} 条正常数据行 |" for i in range(1, 4)]
+    md = "# 巨型表头\n\n" + "\n".join([header, sep, *rows])
+
+    chunks = chunk_markdown(md)
+
+    # 1) The full header is preserved once, in its own chunk.
+    header_chunk = chunks[0]
+    header_lines = header_chunk.content.split("\n")
+    assert header_lines[0] == header
+    assert header_lines[1] == sep
+    assert header_chunk.char_count <= MAX_SINGLE_TABLE_ROW_CHARS
+
+    # 2) Every data sub-chunk repeats a compact column-label header and keeps its row intact.
+    data_chunks = chunks[1:]
+    assert len(data_chunks) == len(rows)
+    recovered_rows: list[str] = []
+    for chunk in data_chunks:
+        lines = chunk.content.split("\n")
+        compact_header = lines[0]
+        assert lines[1] == sep
+        assert chunk.char_count <= MAX_SINGLE_TABLE_ROW_CHARS
+        assert compact_header.count("|") == header.count("|")
+        assert len(compact_header) < len(header)
+        assert "..." in compact_header
+        assert compact_header.startswith("| 需求总览 |")
+        recovered_rows.extend(lines[2:])
+    assert recovered_rows == rows
+
+
+def test_header_longer_than_single_row_cap_is_capped_in_its_own_chunk() -> None:
+    header = _huge_header(600)
+    sep = "| --- | --- |"
+    assert len(f"{header}\n{sep}") > MAX_SINGLE_TABLE_ROW_CHARS
+    rows = ["| R01 | 正常数据行 |", "| R02 | 另一条数据行 |"]
+    md = "# 超上限表头\n\n" + "\n".join([header, sep, *rows])
+
+    chunks = chunk_markdown(md)
+
+    header_chunk = chunks[0]
+    assert header_chunk.char_count <= MAX_SINGLE_TABLE_ROW_CHARS
+    assert header_chunk.content.split("\n")[1] == sep
+    assert header_chunk.content.split("\n")[0].count("|") == header.count("|")
+
+    assert len(chunks) == 1 + len(rows)
+    for chunk in chunks[1:]:
+        assert chunk.char_count <= MAX_SINGLE_TABLE_ROW_CHARS
+        assert chunk.content.split("\n")[1] == sep
+    assert "正常数据行" in chunks[1].content
+    assert "另一条数据行" in chunks[2].content
+
+
+def test_header_only_table_is_capped_at_single_row_limit() -> None:
+    header = _huge_header(600)
+    sep = "| --- | --- |"
+    md = f"# 单行卡片\n\n{header}\n{sep}"
+
+    chunks = chunk_markdown(md)
+    assert len(chunks) == 1
+    assert chunks[0].char_count <= MAX_SINGLE_TABLE_ROW_CHARS
+    assert chunks[0].content.split("\n")[1] == sep
+    assert chunks[0].content.split("\n")[0].count("|") == header.count("|")
+
+
+def test_moderate_header_still_repeats_the_full_header() -> None:
+    header = "| " + " | ".join(f"col_{i:02d}_header_name_extra" for i in range(48)) + " |"
+    sep = "| " + " | ".join("---" for _ in range(48)) + " |"
+    header_prefix = f"{header}\n{sep}"
+    assert MAX_TABLE_CHUNK_CHARS < len(header_prefix) <= MAX_SINGLE_TABLE_ROW_CHARS // 2
+    rows = [
+        "| " + " | ".join(f"v1_{i}" for i in range(48)) + " |",
+        "| " + " | ".join(f"v2_{i}" for i in range(48)) + " |",
+    ]
+    md = "# 宽表\n\n" + "\n".join([header, sep, *rows])
+
+    chunks = chunk_markdown(md)
+    assert len(chunks) == 2
+    for chunk in chunks:
+        lines = chunk.content.split("\n")
+        assert lines[0] == header
+        assert lines[1] == sep
+    assert "v1_0" in chunks[0].content
+    assert "v2_0" in chunks[1].content
