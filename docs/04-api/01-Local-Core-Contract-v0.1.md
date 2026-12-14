@@ -15,8 +15,9 @@ Electron 主进程启动 Python 后端子进程时，通过环境变量注入运
 | `MC_HOST` | 固定 `127.0.0.1`（后端如检测到非环回地址直接拒绝启动） | 是 |
 | `MC_PORT` | 监听端口（`0` 表示由 OS 分配随机可用端口；或由主进程探测空闲端口后传入） | 是 |
 | `MC_AUTH_TOKEN` | 32 字节以上高熵随机字符串，用于鉴权 | 是 |
-| `MC_DATA_DIR` | 本机应用数据目录（`meeting_copilot.db`、`kb_files/`、`lancedb/` 存放位置；后端日志只写 `stderr`，由 Electron 主进程保留内存环形日志，不落盘） | 是 |
+| `MC_DATA_DIR` | 本机应用数据目录（`meeting_copilot.db`、`kb_files/`、`lancedb/`、`logs/` 存放位置；后端日志写 `stderr`，并按天滚动落盘到 `logs/backend-YYYY-MM-DD.log`，见 §3.7 与 [CCR-014](../../planning/ccr/CCR-014-observability-reentry-draft.md)） | 是 |
 | `MC_LOG_LEVEL` | `DEBUG` / `INFO` / `WARNING` / `ERROR` / `CRITICAL`（默认 `INFO`） | 否 |
+| `MC_LOG_FILE_ENABLED` | `true` / `false`（默认 `true`；`false` 时后端日志只写 `stderr`，不创建 `logs/` 目录、不落盘） | 否 |
 | `MC_RUNTIME_PROFILE` | `production` / `development`（Electron 打包版与默认桌面启动注入 `production`；裸进程/CI 默认 `development`，见 CCR-002） | 否 |
 | `MC_REAL_AUDIO_CAPTURE` | `true` / `false`（未传时由 `MC_RUNTIME_PROFILE` 派生：`production` 为 `true`，`development` 为 `false`） | 否 |
 | `MC_SYSTEM_PROXY_STATE` | `unavailable` / `direct` / `proxy`（由 Electron 在 spawn 前通过 Windows `session.resolveProxy` 解析；裸进程默认 `unavailable`，见 CCR-003） | 否 |
@@ -279,6 +280,27 @@ Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确�
 - `status`: `ok | failed | skipped`；`via`: `direct | proxy | none`。Mock 服务必须显示 `skipped`，不得伪装真实探测。
 - 诊断响应不得包含 API Key、代理密码或完整凭据 URL。
 
+### 3.7 诊断包导出（脱敏，CCR-014）
+
+- `GET /api/v1/diagnostics/export`（需鉴权；无 / 错 Token 返回 HTTP `401` `UNAUTHORIZED`）
+- 无查询参数、无请求体；**只读**，不改变会议、知识库或设置数据。
+- Response `200`：
+  - `Content-Type: application/zip`
+  - `Content-Disposition: attachment; filename="meeting-copilot-diagnostics-YYYY-MM-DD.zip"`（导出时的本机日期）
+  - `Cache-Control: no-store`
+- zip 内容（白名单组装，不读取任何业务正文）：
+
+| 路径 | 内容 |
+|---|---|
+| `diagnostics.json` | 应用版本 / Schema 版本、OS、Python 版本、运行时 profile、feature flags、ASR / LLM / Embedding 的 provider 与模型名（**无 Key**）、`ws_events`（按事件名计数，仅计数）、`recent_errors`（最近错误摘要，已脱敏）、`runtime.log_file_enabled` / `runtime.logs_included`、日志文件清单 |
+| `settings.json` | 设置快照（白名单字段 + 既有脱敏；无密钥 / 代理密码；URL 内嵌凭据剥离） |
+| `logs/backend-YYYY-MM-DD.log` | 后端最近 7 天日志（开关开启且尚无日志时可为空） |
+
+- **不得包含**（SSOT §4.5）：音频、转写正文、知识库正文、任何密钥、声纹向量。
+- **fail-closed**：`MC_LOG_FILE_ENABLED=false` 时诊断包**不含 `logs/` 目录**（磁盘上残留的历史日志也不导出），`diagnostics.json` 记录 `runtime.log_file_enabled=false`、`runtime.logs_included=false`、`logs.included=false`；开关开启时行为不变（`logs_included=true`）。
+- 后端文件日志：`MC_DATA_DIR/logs/backend-YYYY-MM-DD.log` 按本机自然日滚动，保留 7 天、总量上限 50 MB（超限删最旧；当日文件不删），沿用 `SecretRedactingFilter`；`stderr` 输出保留。导出时对日志再做一次运行期密钥脱敏，覆盖「密钥同步前写入」的漏网行。
+- WS 事件计数为进程内存计数器（进程重启归零），只统计事件名，不含 payload。
+
 ---
 
 ## 4. WebSocket 事件协议（`/ws/events`）
@@ -319,3 +341,4 @@ Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确�
 | 日期 | 修订 | 依据 |
 |---|---|---|
 | 2026-12-11 | 状态 `Draft` → `Approved`；补齐 Electron 侧与声纹模型目录环境变量；`MC_LOG_LEVEL` 补全 5 级；`MC_DATA_DIR` 更正为「日志不落盘」；`control` 动作补全并指向 Contract 03 §5.4；§4.2 由「预留」改为「已启用」并说明解释失败走通用 `error`；`version` 示例由 `0.1.0` 对齐为产品版本 `1.9.0` | [CCR-007](../../planning/ccr/CCR-007-docs-alignment-with-current-implementation.md)（人工 CTO 2026-12-11 批准） |
+| 2026-12-14 | 新增 `MC_LOG_FILE_ENABLED` 环境变量与 §3.7 诊断包导出（脱敏 zip）；`MC_DATA_DIR` 补 `logs/` 与按天滚动说明（19 号裁决 #1 / #2 重新入范围） | [CCR-014](../../planning/ccr/CCR-014-observability-reentry-draft.md)（人工 CTO 2026-12-14 批准） |

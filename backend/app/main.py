@@ -8,6 +8,7 @@ import logging
 import socket
 import sys
 import time
+import weakref
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 
@@ -18,6 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app import APP_VERSION
 from app.api.routes_connectivity import router as connectivity_router
+from app.api.routes_diagnostics import router as diagnostics_router
 from app.api.routes_explain import router as explain_router
 from app.api.routes_health import router as health_router
 from app.api.routes_kb import router as kb_router
@@ -31,8 +33,14 @@ from app.api.ws_events import router as ws_router
 from app.core.config import ConfigError, RuntimeConfig
 from app.core.errors import register_exception_handlers
 from app.core.feature_flags import FeatureFlags
-from app.core.logging import SecretRedactingFilter, configure_logging
+from app.core.logging import (
+    RecentErrorBufferHandler,
+    SecretRedactingFilter,
+    attach_handler_to_root,
+    configure_logging,
+)
 from app.core.secrets import InMemorySecretStore
+from app.domain.diagnostics.ws_counter import WSEventCounter
 from app.domain.explain.explainer import ExplainKBHit, ExplainKBSearchResult
 from app.domain.explain.service import ExplainService
 from app.domain.kb.relevance import select_effective_hits
@@ -53,6 +61,30 @@ from app.storage.v1enh_repo import V1EnhRepository
 from app.storage.vector_store import LanceVectorStore
 
 logger = logging.getLogger(__name__)
+
+
+class _CountingWSConnectionManager(WSConnectionManager):
+    """WSConnectionManager that counts every outgoing frame by event name (CCR-014).
+
+    `backend/app/api/ws_events.py` is outside M18-BE-001's Allowed Modules, so counting is
+    injected here at the single send choke point (`_WSClient.send_event`) instead of editing
+    the gateway module. Only event names are counted; payloads are never inspected.
+    """
+
+    def __init__(self, counter: WSEventCounter) -> None:
+        super().__init__()
+        self._counter = counter
+
+    def register(self, client: object) -> None:
+        original_send = client.send_event  # type: ignore[attr-defined]
+
+        async def _counted_send(event_type: object, payload: dict) -> object:
+            result = await original_send(event_type, payload)
+            self._counter.increment(event_type)
+            return result
+
+        client.send_event = _counted_send  # type: ignore[attr-defined]
+        super().register(client)  # type: ignore[arg-type]
 
 
 def build_ready_line(host: str, port: int, version: str = APP_VERSION) -> str:
@@ -162,7 +194,8 @@ def create_app(
         usage_recorder=v1enh_service.record_usage,
     )
     session_state = SessionStateMachine()
-    ws_manager = WSConnectionManager()
+    ws_event_counter = WSEventCounter()
+    ws_manager = _CountingWSConnectionManager(ws_event_counter)
     resolved_audio_provider: AudioCaptureProvider = audio_provider or WasapiAudioCaptureProvider()
     resolved_diarization_provider: SpeakerDiarizationProvider = (
         diarization_provider or SherpaOnnxDiarizationProvider()
@@ -225,6 +258,10 @@ def create_app(
             *secret_store.iter_secret_values(),
         ]
     )
+    # In-memory ring buffer of recent WARNING+ records for the diagnostics bundle.
+    error_buffer = RecentErrorBufferHandler()
+    error_buffer.addFilter(secret_filter)
+    attach_handler_to_root(error_buffer)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -259,6 +296,10 @@ def create_app(
     app.state.feature_flags = resolved_flags
     app.state.secret_store = secret_store
     app.state.secret_filter = secret_filter
+    app.state.error_buffer = error_buffer
+    app.state.ws_event_counter = ws_event_counter
+    # Detach the per-app buffer handler once the app object is garbage-collected.
+    weakref.finalize(app, logging.getLogger().removeHandler, error_buffer)
     app.state.database = database
     app.state.settings_repo = settings_repo
     app.state.kb_repo = kb_repo
@@ -296,6 +337,7 @@ def create_app(
     app.include_router(realtime_router)
     app.include_router(explain_router)
     app.include_router(v1enh_router)
+    app.include_router(diagnostics_router)
     app.include_router(ws_router)
 
     return app
@@ -336,6 +378,9 @@ def run_server(config: RuntimeConfig | None = None) -> None:
     configure_logging(
         level=runtime_config.log_level,
         secret_filter=app.state.secret_filter,
+        file_enabled=runtime_config.log_file_enabled,
+        log_dir=runtime_config.logs_dir,
+        extra_handlers=[app.state.error_buffer],
     )
 
     if len(runtime_config.auth_token) < 32:
