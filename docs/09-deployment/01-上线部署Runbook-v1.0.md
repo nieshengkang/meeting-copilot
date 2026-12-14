@@ -106,8 +106,8 @@ Electron 侧与可选覆盖：`MC_PYTHON_BIN`、`MC_BACKEND_CWD`（源码态）�
 
 **前置**
 
-- 更新源托管为 `OD-041`（OPEN）：必须是 **HTTPS 静态目录**（`electron-updater` 的 `generic` provider），客户端按 `<MC_UPDATE_URL>/latest.yml` 与 `<MC_UPDATE_URL>/<安装包文件名>` 取文件；**不内置任何 Token**，也不把私有仓库 Release 当作更新源。
-- 更新源地址在**构建期**注入：设置环境变量 `MC_UPDATE_URL` 后执行构建脚本（脚本以 `--config.publish.provider=generic --config.publish.url=<MC_UPDATE_URL>` 传给 electron-builder，并固定 `--publish never`，构建机绝不上传）；未设置时不注入，客户端不发起任何更新请求（fail-closed）。
+- 更新源托管为 `OD-041`（OPEN）：必须是 **HTTPS 静态目录**（`electron-updater` 的 `generic` provider），客户端按 `<MC_UPDATE_URL>/latest.yml` 与 `<MC_UPDATE_URL>/<安装包文件名>` 取文件；**不内置任何 Token**，也不把私有仓库 Release 当作更新源。客户端仅对本机回环地址（`127.0.0.1` / `localhost` / `::1`）放行明文 HTTP，用于本地联调。
+- 更新源地址在**构建期**注入：设置环境变量 `MC_UPDATE_URL` 后执行构建脚本（脚本以 `--config.publish.provider=generic --config.publish.url=<MC_UPDATE_URL>` 传给 electron-builder，并固定 `--publish never`，构建机绝不上传）；未设置时不注入，客户端不发起任何更新请求（fail-closed）。运行时若设置了环境变量 `MC_UPDATE_URL`，它**优先于**打包内 `resources/app-update.yml`（仅用于联调 / 应急；正式发布不设置）。
 
 **发布产物（必须同目录、同版本、原子发布）**
 
@@ -138,7 +138,7 @@ Electron 侧与可选覆盖：`MC_PYTHON_BIN`、`MC_BACKEND_CWD`（源码态）�
 
 **风险与约束**
 
-- 更新源必须 HTTPS；不得在 URL 中内嵌凭据（构建日志会隐去 userinfo 与查询串）。
+- 更新源必须 HTTPS（本机回环 HTTP 仅限联调）；不得在 URL 中内嵌凭据（客户端会拒绝带 userinfo 的地址；构建日志会隐去 userinfo 与查询串）。
 - `latest.yml` 与安装包必须同目录、同版本。
 - 签名会改变安装包字节，因此签名必须先于 blockmap / `latest.yml` 生成（构建脚本已保证顺序）；任何重新签名都必须重建 blockmap 与 `latest.yml`。
 

@@ -309,9 +309,11 @@ def collect_log_files(
     retention_days: int = LOG_RETENTION_DAYS,
     today: date | None = None,
 ) -> list[Path]:
-    """Return `<prefix>-YYYY-MM-DD.log` files dated within the retention window, oldest first.
+    """Return `<prefix>-YYYY-MM-DD.log` files dated within the retention window.
 
     `prefixes` defaults to every known log writer (backend and Electron main process).
+    The result is sorted by file name, i.e. grouped by prefix and oldest first inside each
+    prefix group.
     """
     current_day = today or datetime.now().date()
     keep_from = current_day - timedelta(days=max(1, retention_days) - 1)

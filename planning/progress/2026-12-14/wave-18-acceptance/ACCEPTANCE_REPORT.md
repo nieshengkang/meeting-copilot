@@ -18,8 +18,8 @@
 | 前端类型 | `npm --prefix frontend run typecheck` | **PASS** |
 | 前端单测 | `npm --prefix frontend test` | **57 files / 297 passed**（复审修复后 298） |
 | 前端构建 | `npm --prefix frontend run build` | **PASS** |
-| PyInstaller 冻结后端真冒烟 | `scripts\build-win-installer.ps1` `[3/8]` | **12/12 PASS**（`version=1.11.0`，导出项 `0.91s`）— [证据](evidence/frozen-smoke-12-of-12.txt) |
-| 安装包尾段（签名 / 更新资产 / 一致性核验） | `… -SkipBackendBuild -SkipBackendSmoke` | **Build Succeeded**；`verify-update-assets` **PASS 11 / FAIL 0 / SKIP 3**；`app.asar` **10.8 MB**（依赖拆分前 46.1 MB；`v1.11.0` 为 8.5 MB），安装包 262.04 MB — [证据](evidence/installer-tail-build.txt) |
+| PyInstaller 冻结后端真冒烟 | `scripts\build-win-installer.ps1` `[3/8]` | **12/12 PASS**（`version=1.11.0`，导出项 `0.78s`；完整构建，含复审修复后的后端）— [证据](evidence/frozen-smoke-12-of-12.txt) |
+| 完整构建（重新冻结 + 冒烟 + 打包 + 签名 / 更新资产 / 一致性核验） | `scripts\build-win-installer.ps1` | **Build Succeeded**；`verify-update-assets` **PASS 11 / FAIL 0 / SKIP 3**；`app.asar` **10.8 MB**（依赖拆分前 46.1 MB；`v1.11.0` 为 8.5 MB），安装包 262.04 MB（SHA256 `F6FA2D83…5DB80`，未签名）— [证据](evidence/installer-full-build.txt) |
 
 ## 2. 逐 Issue 结论
 
@@ -54,9 +54,9 @@
 - **MOCK / 替身**：LLM / Embedding / ASR（Mock 与回放）、声纹向量（合成 192 维）、前端 Vitest（jsdom + mock 事件 / mock `electron-updater`）。
 - **NOT_EXECUTED**：见 §4。
 
-## 6. 主控裁决（复审后）
+## 6. 主控裁决（复审后；第 1 条待人工 CTO 确认）
 
-1. **文件日志默认开启**（`MC_LOG_FILE_ENABLED` 默认 `true`）：保持开启。理由——写入前已脱敏、仅落本机数据目录、7 天保留、可一键关闭；后端链路由真实子进程 e2e 覆盖，主进程链路由真实文件系统单测覆盖；与既往主进程能力（托盘、全局快捷键、PDF 导出窗口）的验证口径一致。真实桌面验证并入 `M17-QA-003`。如需改为默认关闭，改一处默认值即可。
+1. **文件日志默认开启**（`MC_LOG_FILE_ENABLED` 默认 `true`）：保持开启。理由——写入前已脱敏、仅落本机数据目录、7 天保留、可通过环境变量 `MC_LOG_FILE_ENABLED` 关闭（不是界面开关）；后端链路由真实子进程 e2e 覆盖，主进程链路由真实文件系统单测覆盖；与既往主进程能力（托盘、全局快捷键、PDF 导出窗口）的验证口径一致。真实桌面验证已登记到 `M17-QA-003`（Issue 第 6 项 / AC-5 与台账）。如需改为默认关闭，需改后端默认值（`config.py` 两处）与主进程 `isFileLoggingEnabled` 的 `undefined → true`，并同步 Contract 01 §1 与两处默认开启断言。
 2. **诊断包含两份日志**（CCR-014 条款）：已按条款落地，不再收窄为仅后端日志。
 3. **渲染层依赖归入 `devDependencies`**：仅 `electron-updater` 留在 `dependencies`，asar 由 46.1 MB 回到 10.8 MB。
 
@@ -70,13 +70,15 @@
 6. 重聚类建议列表未做虚拟化；诊断包以前端 blob 下载，界面拿不到最终保存路径。
 7. WS 事件计数为进程内存计数，重启归零；`settings.json` 含本机音频设备 ID（非密钥，但属机器可识别信息）。
 8. Reviewer Low 观察项（未处理，已记录）：应用接口未校验目标说话人是否属于本会议（`L-3`）；渲染层未处理 `speaker.updated.removed`（`L-4`，apply 后有刷新兜底）；会议进行中陈旧 diff 的「接受」未禁用（`L-5`，点击得 409）；`apply_speaker_assignments` 的逐句读取与按说话人取向量未批量 / 未加索引（`L-2`，`N=3000` 量级可接受）；主进程日志保留窗口按「本地零点 − 6×24h」计算，夏令时切换日多保留一天（`L-10`）；核验脚本在多版本产物并存且未指定安装包时按最新文件核验（`L-8`）。
+9. 诊断包日志体积上限约为两个 50 MB（后端与主进程各自限额），`runtime.log_max_total_bytes` 仅表示后端上限；主进程日志的真实桌面样本尚未审阅（`NOT_EXECUTED`），发布前需人工抽查一份真实 `electron-*.log`。
 
 ## 8. 独立 Reviewer 审查（2026-12-14）
 
 - **首轮**：无 Blocking；**H-1** 诊断包未包含主进程日志（与 CCR-014「两份日志」条款不一致且未披露）；**M-1** asar 体积 8.5 → 46.1 MB；**M-2** 文件日志默认开启与「未完成验收默认 fail-closed」的张力；**M-3** 台账不一致与证据缺口；**M-4** 主进程与后端的开关解析不一致；另有 10 条 Low。
 - **已修复**：H-1（同时收集 `electron-*.log`，其它前缀不进包；Contract 01 §3.7、单测与 e2e 同步）；M-1（依赖拆分，asar 10.8 MB）；M-2（见 §6 裁决 1）；M-3（`ISSUE_CATALOG` 证据列、`WAVE_18_PLAN` 状态、Runbook 冒烟数 12/12、本报告证据归档）；M-4（`isFileLoggingEnabled` 同口径解析 + 单测）；`L-1`（导出组装移入 `asyncio.to_thread`）；`L-6`（更新源 URL 拒绝内嵌凭据 + 单测）。
 - **合并建议**：可在 `OD-041` / `OD-042` 未达成的前提下合入（两条链路均 fail-closed，未配置时不产生任何行为）。
-- **复审**：待独立 Reviewer 对本轮修复复审。
+- **复审期间另修复 1 处真实缺陷**：`3b70a35`（`wave18FileLogger` 断言硬编码 UTC+8 时间戳，CI 的 UTC 时区会失败）；前端用例数因此由 297 增至 298。
+- **复审（第二轮）**：无 Blocking / High；H-1、M-1、M-3、M-4、L-1、L-6 经独立复现确认修复；M-2 降级为「已裁决、待人工 CTO 确认」；新增 M-5（冻结产物与安装包证据来自修复前后端）→ 已补完整构建并重出证据；L-a / L-c / L-d / L-e / L-f / L-g 已处理。
 
 ## 9. 回滚
 

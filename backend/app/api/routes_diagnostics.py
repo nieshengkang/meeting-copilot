@@ -56,11 +56,6 @@ def build_diagnostics_filename(now: datetime | None = None) -> str:
     return f"{DIAGNOSTICS_FILENAME_PREFIX}-{moment.date().isoformat()}.zip"
 
 
-def _log_source(name: str) -> str:
-    """Classify a daily log file name as the backend or the Electron main process."""
-    return log_file_source(name)
-
-
 @router.get("/diagnostics/export")
 async def export_diagnostics(request: Request) -> Response:
     """Export the redacted diagnostics bundle (requires `X-MC-Token`)."""
@@ -98,7 +93,7 @@ async def export_diagnostics(request: Request) -> Response:
                 log_manifest.append(
                     {
                         "name": path.name,
-                        "source": _log_source(path.name),
+                        "source": log_file_source(path.name),
                         "bytes": len(data),
                     }
                 )

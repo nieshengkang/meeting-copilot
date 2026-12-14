@@ -294,7 +294,6 @@ export interface ElectronFileLoggerOptions {
   maxTotalBytes?: number;
 }
 
-/** `MC_DATA_DIR/logs` — shared with the backend daily logs (CCR-014). */
 /**
  * 与后端 `_parse_optional_bool_env` 同口径解析 `MC_LOG_FILE_ENABLED`：
  * `0` / `false` / `no` / `off`（大小写不敏感、忽略首尾空白）视为关闭，其余（含未设置）为开启。
@@ -307,6 +306,7 @@ export function isFileLoggingEnabled(raw: string | undefined): boolean {
   return !(value === '0' || value === 'false' || value === 'no' || value === 'off');
 }
 
+/** `MC_DATA_DIR/logs` — shared with the backend daily logs (CCR-014). */
 export function resolveLogsDir(dataDir: string): string {
   return path.join(dataDir, 'logs');
 }

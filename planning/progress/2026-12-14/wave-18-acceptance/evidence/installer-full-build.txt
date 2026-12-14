@@ -1,5 +1,19 @@
-Wave 18 安装包尾段复跑（-SkipBackendBuild -SkipBackendSmoke；依赖拆分后；2026-12-14）
+Wave 18 完整构建（[2/8] 重新冻结 + [3/8] 冒烟 + [5/8] 打包 + [6/8]~[8/8] 签名 / 更新资产 / 一致性核验；2026-12-14）
 [1/8] Verifying local diarization ONNX models...
+[2/8] Building PyInstaller standalone backend sidecar (--onedir)...
+[3/8] Running real smoke test against frozen backend executable...
+[PASS] server.ready in 3.01s -> http://127.0.0.1:51263 (version=1.11.0)
+[PASS] GET /api/v1/health -> 200 ok
+[PASS] GET /api/v1/audio/devices -> 200 (backend=wasapi)
+[PASS] GET /api/v1/speakers -> 200 (items=2)
+[PASS] WS status.diarization_backend -> sherpa_onnx
+[PASS] POST .docx upload -> status=ready, chunks=1
+[PASS] POST /api/v1/kb/search -> 1 hit(s), Top-1 contains 15:00 rule
+[PASS] POST .pdf upload & search -> status=ready, chunks=1
+[PASS] POST .xlsx upload & multi-chunk table search -> status=ready, chunks=2
+[PASS] GET transcript/export (srt/vtt/txt/md) & summary/export (md/docx/html) & 401 verified in 0.78s
+[PASS] PUT /api/v1/settings -> Volcengine Seed-ASR & DashScope Qwen3-Realtime verified
+[PASS] GET /api/v1/usage/by-provider & /api/v1/usage/daily verified
 [4/8] Signing frozen backend executable...
 [5/8] Building frontend renderer + Electron main/preload + NSIS installer...
 更新源    : 未配置 MC_UPDATE_URL（客户端不发起任何更新请求）
@@ -9,11 +23,11 @@ Installer  : F:\chongwu\wt-wave-18\frontend\release\Meeting-Copilot-Setup-1.11.0
 RESULT: OK（更新资产就绪）
 [8/8] Verifying update assets consistency (latest.yml / blockmap / installer)...
 Installer   : F:\chongwu\wt-wave-18\frontend\release\Meeting-Copilot-Setup-1.11.0-x64.exe
-Size        : 274770085 bytes
+Size        : 274772160 bytes
 [PASS] 01 安装包存在且非空
-       Meeting-Copilot-Setup-1.11.0-x64.exe（274770085 bytes）
+       Meeting-Copilot-Setup-1.11.0-x64.exe（274772160 bytes）
 [PASS] 02 blockmap 存在
-       Meeting-Copilot-Setup-1.11.0-x64.exe.blockmap（287152 bytes）
+       Meeting-Copilot-Setup-1.11.0-x64.exe.blockmap（287190 bytes）
 [PASS] 03 latest.yml 存在
 [PASS] 04 latest.yml 可解析且含必需字段
 [PASS] 05 latest.yml.version 与安装包版本一致
@@ -31,7 +45,7 @@ RESULT: PASS（PASS 11 / FAIL 0 / WARN 0 / SKIP 3，共 14 项）
 === Build Succeeded ===
 Installer : F:\chongwu\wt-wave-18\frontend\release\Meeting-Copilot-Setup-1.11.0-x64.exe
 Size      : 262.04 MB
-SHA256    : D9933D01CCBE292E5882D9377FEB39E80D62D0728C09689FEA463D5BBD35536D
+SHA256    : F6FA2D8349444C4EDC203DAF12EB0E86D2FEA3ED691C14C750A4CD2E6155DB80
 签名      : 未签名（OD-042 待采购证书）
 更新源    : 未配置
-app.asar bytes=10830973（拆分前 46091178；v1.11.0 为 8519782）
+app.asar bytes=10830973（依赖拆分前 46091178；v1.11.0 为 8519782）
