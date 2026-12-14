@@ -4,13 +4,13 @@
 
 - **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.12.0 生产稳定版）`
 - **MODE**: `FULL`
-- **STATE_VERSION**: `66.0`
+- **STATE_VERSION**: `67.0`
 - **UPDATED_AT**: `2026-12-14`
 - **CURRENT_PHASE**: `V1_12_0_RELEASED（Wave 18 经 PR #108 合入 develop；发布分支 chore/v1.12.0-release 经 PR #109 / #110 同步 main 与 develop；v1.12.0 安装包已构建并发布至 GitHub Release）`
 - **CURRENT_STATUS**: `V1_12_0_PRODUCTION_BASELINE（main = develop = v1.12.0；Meeting-Copilot-Setup-1.12.0-x64.exe 262.04 MB 已构建、12/12 冻结后端真冒烟与更新资产核验 PASS 11/0/3，并通过 SHA256 校验发布至 GitHub Release；未签名、未配置更新源）`
 - **VERIFIED_BASELINE**: `main = develop = v1.12.0（PR #108 Wave 18 + 发布 PR #109 / #110）；Meeting-Copilot-Setup-1.12.0-x64.exe（262.04 MB，SHA256 90B66941...D6EB78B）`
 - **NEXT_PHASE**: `OD-041（更新源）/ OD-042（签名证书）落地；M17-QA-003 真机验收（含 Wave 18 条目）；下一波需求规划`
-- **CURRENT_AUTHORIZATION**: `2026-12-12 用户批准 Wave 17 规划、CCR-015、CCR-016、OD-038 并授权开工，同日批准合入 PR #103（接受 M17-BE-002 AC-1 未达成）；2026-12-13 批准 CCR-017 并批准合入 PR #104；2026-12-14 批准发布 v1.11.0（合入 main）；同日指示开启 Wave 18（可观测性 / 声纹重聚类 / 自动更新与签名）并批准 CCR-014 与 CCR-018；同日批准合入 PR #108；同日批准发布 v1.12.0（合入 main）`
+- **CURRENT_AUTHORIZATION**: `2026-12-12 用户批准 Wave 17 规划、CCR-015、CCR-016、OD-038 并授权开工，同日批准合入 PR #103（接受 M17-BE-002 AC-1 未达成）；2026-12-13 批准 CCR-017 并批准合入 PR #104；2026-12-14 批准发布 v1.11.0（合入 main）；同日指示开启 Wave 18（可观测性 / 声纹重聚类 / 自动更新与签名）并批准 CCR-014 与 CCR-018；同日批准合入 PR #108；同日批准发布 v1.12.0（合入 main）；同日批准合入 PR #112`
 
 ---
 
@@ -48,6 +48,7 @@
 - **Wave 18 收口（2026-12-14）**：门禁实测——架构 5/5、tools 47、后端 389 passed、e2e 34 passed（0 skip；首轮 1 条启动握手超时为偶发，重跑全绿）、前端 typecheck + 57 files / 298 passed + build；完整构建复跑通过（冻结冒烟 12/12、更新资产核验 PASS 11 / FAIL 0 / SKIP 3）。`OD-041` / `OD-042` 未达成（真实更新安装与签名验证 `NOT_EXECUTED`）；证据见 [Wave 18 验收报告](planning/progress/2026-12-14/wave-18-acceptance/ACCEPTANCE_REPORT.md)。PR #108 已合入 `develop`。
 - **`v1.12.0` 正式发布（2026-12-14）**：发布分支 `chore/v1.12.0-release`（版本号同步 + 发布说明）经 PR `#109` / `#110` 同步 `main` 与 `develop`；安装包 `Meeting-Copilot-Setup-1.12.0-x64.exe`（262.04 MB，SHA256 `90B66941…D6EB78B`）、`SHA256SUMS.txt`、`latest.yml` 与 `.blockmap` 已发布至 [GitHub Release](https://github.com/nieshengkang/meeting-copilot/releases/tag/v1.12.0)；未签名（`OD-042`）、未配置更新源（`OD-041`）；详见 [v1.12.0 发布说明](planning/progress/2026-12-14/v1.12.0-release/RELEASE_NOTES_v1.12.0.md)。
 - **Wave 18 真机诊断包抽查（2026-12-14）**：人工 CTO 在真实 Windows 11 桌面安装 `v1.12.0` 后导出诊断包，主控只读扫描——两份日志齐全（后端 26 KB / 主进程 37 KB），Token 均为 `***`，无 API Key / 密码 / Bearer / JWT / 邮箱 / URL 凭据，无转写、知识库正文、音频、声纹；`M17-QA-003` AC-5 达成，其余项仍待人工验收；证据见 [真机诊断包抽查记录](planning/progress/2026-12-14/wave-18-real-acceptance/REAL_MACHINE_DIAGNOSTICS_CHECK.md)。重聚类界面尚未在真机验证（抽查时未开会）。
+- **解释总时长上限加固（2026-12-14，PR #112）**：`ExplainService` 在 `asyncio.wait_for` 返回后显式复核已用时长，超过上限按超时走兜底模型（修复 CPython 3.11 上内层 `wait_for` 吞掉外层取消导致上限被绕过、主模型结果照常落库）；新增回归用例 `test_explain_total_timeout_cap_survives_cancellation_swallowing_provider`（修复前失败、修复后通过）；残留限制见 `docs/07-testing/README.md` §8。PR #112 已合入 `develop`。
 - 总目录计数：**`DONE 80 / BACKLOG 1 / SUPERSEDED 1 / READY 0 / PLANNING_REVIEW 0 / REVIEW 0 / IN_PROGRESS 0 / BLOCKED 0`**。
 
 ## 2. 已验证里程碑与证据索引
