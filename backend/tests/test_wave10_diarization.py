@@ -187,17 +187,131 @@ def test_schema_v5_to_v6_idempotent_migration_preserves_data(tmp_path: Path) -> 
     db.initialize()
     db.initialize()
 
-    assert SCHEMA_VERSION == 6
+    assert SCHEMA_VERSION == 7
     with db.connection() as conn:
         speaker_cols = {r["name"] for r in conn.execute("PRAGMA table_info(speakers)")}
         utterance_cols = {r["name"] for r in conn.execute("PRAGMA table_info(utterances)")}
+        voiceprint_cols = {
+            r["name"] for r in conn.execute("PRAGMA table_info(utterance_voiceprints)")
+        }
+        voiceprint_indexes = {
+            r["name"] for r in conn.execute("PRAGMA index_list(utterance_voiceprints)")
+        }
         versions = {int(r["version"]) for r in conn.execute("SELECT version FROM schema_migrations")}
         row = conn.execute("SELECT text, speaker_confidence FROM utterances WHERE id='u1'").fetchone()
         assert {"meeting_id", "is_persistent", "embedding_blob", "sample_duration_ms"} <= speaker_cols
         assert "speaker_confidence" in utterance_cols
-        assert {5, 6}.issubset(versions)
+        assert voiceprint_cols == {
+            "utterance_id",
+            "meeting_id",
+            "speaker_id",
+            "embedding_blob",
+            "duration_ms",
+            "created_at_ms",
+        }
+        assert "idx_utterance_voiceprints_meeting" in voiceprint_indexes
+        assert {5, 6, 7}.issubset(versions)
         assert row["text"] == "旧数据"
         assert float(row["speaker_confidence"]) == 1.0
+
+
+def test_utterance_voiceprint_persisted_only_for_real_loopback_vectors(tmp_path: Path) -> None:
+    """Schema v7: only real loopback sentences with a computed 192-d vector are stored."""
+
+    async def _run() -> None:
+        provider = FakeDiarizationProvider()
+        service, repo, db = _make_service(tmp_path, provider=provider)
+        _prepare_meeting(service, repo)
+
+        # 1) Real loopback sentence with a computed vector -> exactly one 768-byte row
+        await _append_voice(service, sections=[(1520, 0.2)])
+        await service._on_transcript(
+            ASRTranscriptEvent(
+                channel="loopback",
+                is_final=True,
+                text="我们先把会员积分规则讲清楚。",
+                start_ms=0,
+                end_ms=1500,
+                is_mock=False,
+            )
+        )
+        records = repo.list_utterance_voiceprints("mtg_test")
+        assert len(records) == 1
+        record = records[0]
+        assert len(record.embedding_blob) == 768
+        assert record.speaker_id == repo.list_utterances("mtg_test")[0].speaker_id
+        assert record.stored_speaker_id == record.speaker_id
+        assert record.duration_ms == 1500
+        vector = np.frombuffer(record.embedding_blob, dtype="<f4")
+        assert vector.size == 192
+        assert float(np.linalg.norm(vector)) == pytest.approx(1.0, abs=1e-5)
+        with db.connection() as conn:
+            columns = {r["name"] for r in conn.execute("PRAGMA table_info(utterance_voiceprints)")}
+        assert columns == {
+            "utterance_id",
+            "meeting_id",
+            "speaker_id",
+            "embedding_blob",
+            "duration_ms",
+            "created_at_ms",
+        }
+
+        # 2) mic channel -> nothing
+        await service._on_transcript(
+            ASRTranscriptEvent(
+                channel="mic",
+                is_final=True,
+                text="这句是我自己说的。",
+                start_ms=1520,
+                end_ms=2500,
+                is_mock=False,
+            )
+        )
+        # 3) mock loopback transcript -> nothing
+        await service._on_transcript(
+            ASRTranscriptEvent(
+                channel="loopback",
+                is_final=True,
+                text="这是模拟转写出来的句子。",
+                start_ms=2500,
+                end_ms=3500,
+                is_mock=True,
+            )
+        )
+        # 4) replay meeting with a real-looking vector -> nothing
+        service._source_mode = "replay"
+        await _append_voice(service, sections=[(1520, -0.2)])
+        await service._on_transcript(
+            ASRTranscriptEvent(
+                channel="loopback",
+                is_final=True,
+                text="这是回放会议里的句子。",
+                start_ms=1520,
+                end_ms=3040,
+                is_mock=False,
+            )
+        )
+        service._source_mode = "live"
+        # 5) sentence without a computed vector (too short to embed) -> nothing
+        await _append_voice(service, sections=[(400, 0.2)])
+        await service._on_transcript(
+            ASRTranscriptEvent(
+                channel="loopback",
+                is_final=True,
+                text="对。",
+                start_ms=3040,
+                end_ms=3440,
+                is_mock=False,
+            )
+        )
+
+        assert len(repo.list_utterances("mtg_test")) == 5
+        assert repo.count_utterance_voiceprints("mtg_test") == 1
+        assert [r.utterance_id for r in repo.list_utterance_voiceprints("mtg_test")] == [
+            record.utterance_id
+        ]
+
+    asyncio.run(_run())
 
 
 def test_audio_timeline_ring_buffer_bounded_and_slice_aligned() -> None:

@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import re
+import time
+import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -63,6 +66,37 @@ class UtteranceView:
     speaker_confidence: float = 1.0
 
 
+@dataclass(frozen=True)
+class UtteranceVoiceprintRecord:
+    """One persisted per-utterance 192-d voiceprint vector (Schema v7, CCR-018)."""
+
+    utterance_id: str
+    meeting_id: str
+    speaker_id: str
+    stored_speaker_id: str | None
+    embedding_blob: bytes
+    duration_ms: int
+    created_at_ms: int
+    text: str
+    start_ms: int
+    end_ms: int
+    speaker_name: str
+    speaker_color: str
+
+
+@dataclass(frozen=True)
+class SpeakerAssignmentResult:
+    """Outcome of one atomic bulk speaker reassignment (recluster apply)."""
+
+    updated_utterances: list[UtteranceView]
+    created_speakers: list[SpeakerRecord]
+    updated_speakers: list[SpeakerRecord]
+    removed_speakers: list[SpeakerRecord]
+
+
+UTTERANCE_VOICEPRINT_BYTES = 192 * 4  # 192-d float32 little-endian
+
+
 SPEAKER_COLOR_PALETTE: tuple[str, ...] = (
     "#E5484D",
     "#8E4EC6",
@@ -85,6 +119,38 @@ def _parse_kb_ids(raw: str) -> list[str]:
     except json.JSONDecodeError:
         pass
     return []
+
+
+def _parse_str_list(raw: str) -> list[str]:
+    try:
+        loaded = json.loads(raw)
+        if isinstance(loaded, list):
+            return [str(item) for item in loaded]
+    except json.JSONDecodeError:
+        pass
+    return []
+
+
+def _make_speaker_id() -> str:
+    return f"spk_{uuid.uuid4().hex[:12]}"
+
+
+_AUTO_SPEAKER_NAME_RE = re.compile(r"^他人 \d+$")
+
+
+def _is_auto_generated_speaker_name(name: str) -> bool:
+    """Return True for default, never-renamed speaker names.
+
+    Auto-generated names are the seeded defaults (``我`` / ``他人``) and the
+    temporary remote speakers created by online clustering and by recluster
+    apply (``他人 N``, see `next_other_speaker_index`). Any other name was
+    typed by the user (rename or `new_speaker_name`) and must never be removed
+    silently by recluster apply, even when the speaker ends up empty.
+    """
+    cleaned = name.strip()
+    if cleaned in (DEFAULT_SPEAKER_SELF_NAME, DEFAULT_SPEAKER_OTHER_NAME):
+        return True
+    return bool(_AUTO_SPEAKER_NAME_RE.match(cleaned))
 
 
 def _row_to_meeting(row: Any) -> MeetingRecord:
@@ -393,13 +459,17 @@ class MeetingRepository:
 
     def next_other_speaker_index(self, meeting_id: str) -> int:
         with self._db.connection() as conn:
-            rows = conn.execute(
-                """
-                SELECT name FROM speakers
-                WHERE role = 'other' AND (meeting_id = ? OR is_persistent = 1)
-                """,
-                (meeting_id,),
-            ).fetchall()
+            return self._next_other_speaker_index_in_conn(conn, meeting_id)
+
+    @staticmethod
+    def _next_other_speaker_index_in_conn(conn: Any, meeting_id: str) -> int:
+        rows = conn.execute(
+            """
+            SELECT name FROM speakers
+            WHERE role = 'other' AND (meeting_id = ? OR is_persistent = 1)
+            """,
+            (meeting_id,),
+        ).fetchall()
         used: set[int] = set()
         for row in rows:
             name = str(row["name"])
@@ -490,7 +560,12 @@ class MeetingRepository:
                 return None
         return self.get_speaker(speaker_id)
 
-    def clear_speaker_voiceprint(self, speaker_id: str) -> bool:
+    def clear_speaker_voiceprint(self, speaker_id: str) -> tuple[bool, int]:
+        """Clear one speaker's centroid plus every utterance vector it owns (CCR-018).
+
+        Returns `(speaker_found, utterance_vectors_removed)`; both writes share
+        one transaction.
+        """
         now = utc_now_iso()
         with self._db.connection() as conn:
             cur = conn.execute(
@@ -502,9 +577,16 @@ class MeetingRepository:
                 """,
                 (now, speaker_id),
             )
-            return cur.rowcount > 0
+            if cur.rowcount == 0:
+                return False, 0
+            removed = self._delete_utterance_voiceprints_for_speaker_in_conn(conn, speaker_id)
+            return True, removed
 
-    def clear_all_voiceprints(self) -> int:
+    def clear_all_voiceprints(self) -> tuple[int, int]:
+        """Clear every speaker centroid and every utterance vector (CCR-018).
+
+        Returns `(speakers_cleared, utterance_vectors_removed)`.
+        """
         now = utc_now_iso()
         with self._db.connection() as conn:
             cur = conn.execute(
@@ -516,7 +598,8 @@ class MeetingRepository:
                 """,
                 (now,),
             )
-            return int(cur.rowcount)
+            removed = conn.execute("DELETE FROM utterance_voiceprints").rowcount
+            return int(cur.rowcount), int(removed)
 
     def rename_speaker(self, speaker_id: str, name: str) -> SpeakerRecord | None:
         now = utc_now_iso()
@@ -673,4 +756,370 @@ class MeetingRepository:
             )
             if cur.rowcount == 0:
                 return None
+            conn.execute(
+                "UPDATE utterance_voiceprints SET speaker_id = ? WHERE utterance_id = ?",
+                (speaker_id, utterance_id),
+            )
         return self.get_utterance(utterance_id)
+
+    # ------------------------------------------------------------------
+    # Utterance voiceprints (Schema v7 / CCR-018)
+    # ------------------------------------------------------------------
+
+    def create_utterance_voiceprint(
+        self,
+        *,
+        utterance_id: str,
+        meeting_id: str,
+        speaker_id: str,
+        embedding_blob: bytes,
+        duration_ms: int = 0,
+    ) -> None:
+        """Persist one 192-d voiceprint vector (768 bytes) for a finalized utterance.
+
+        Raw audio is never stored. Re-writing the same utterance keeps a single row.
+        """
+        blob = bytes(embedding_blob)
+        if len(blob) != UTTERANCE_VOICEPRINT_BYTES:
+            raise ValueError(
+                f"utterance voiceprint must be {UTTERANCE_VOICEPRINT_BYTES} bytes "
+                "(192-d float32 little-endian)"
+            )
+        now_ms = int(time.time() * 1000)
+        with self._db.connection() as conn:
+            conn.execute(
+                """
+                INSERT INTO utterance_voiceprints (
+                    utterance_id, meeting_id, speaker_id, embedding_blob,
+                    duration_ms, created_at_ms
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(utterance_id) DO UPDATE SET
+                    meeting_id = excluded.meeting_id,
+                    speaker_id = excluded.speaker_id,
+                    embedding_blob = excluded.embedding_blob,
+                    duration_ms = excluded.duration_ms,
+                    created_at_ms = excluded.created_at_ms
+                """,
+                (
+                    utterance_id,
+                    meeting_id,
+                    speaker_id,
+                    blob,
+                    max(0, int(duration_ms)),
+                    now_ms,
+                ),
+            )
+
+    def list_utterance_voiceprints(self, meeting_id: str) -> list[UtteranceVoiceprintRecord]:
+        """Return every stored utterance vector of one meeting in transcript order."""
+        with self._db.connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT
+                    v.utterance_id,
+                    v.meeting_id,
+                    v.speaker_id AS stored_speaker_id,
+                    v.embedding_blob,
+                    v.duration_ms,
+                    v.created_at_ms,
+                    u.speaker_id,
+                    u.text,
+                    u.start_ms,
+                    u.end_ms,
+                    s.name AS speaker_name,
+                    s.color AS speaker_color
+                FROM utterance_voiceprints v
+                INNER JOIN utterances u ON u.id = v.utterance_id
+                INNER JOIN speakers s ON s.id = u.speaker_id
+                WHERE u.meeting_id = ?
+                ORDER BY u.start_ms ASC, u.created_at ASC, u.rowid ASC
+                """,
+                (meeting_id,),
+            ).fetchall()
+            return [
+                UtteranceVoiceprintRecord(
+                    utterance_id=str(row["utterance_id"]),
+                    meeting_id=str(row["meeting_id"]),
+                    speaker_id=str(row["speaker_id"]),
+                    stored_speaker_id=(
+                        str(row["stored_speaker_id"])
+                        if row["stored_speaker_id"] is not None
+                        else None
+                    ),
+                    embedding_blob=bytes(row["embedding_blob"]),
+                    duration_ms=int(row["duration_ms"]),
+                    created_at_ms=int(row["created_at_ms"]),
+                    text=str(row["text"]),
+                    start_ms=int(row["start_ms"]),
+                    end_ms=int(row["end_ms"]),
+                    speaker_name=str(row["speaker_name"]),
+                    speaker_color=str(row["speaker_color"]),
+                )
+                for row in rows
+            ]
+
+    def count_utterance_voiceprints(self, meeting_id: str | None = None) -> int:
+        with self._db.connection() as conn:
+            if meeting_id is None:
+                row = conn.execute("SELECT COUNT(*) AS n FROM utterance_voiceprints").fetchone()
+            else:
+                row = conn.execute(
+                    "SELECT COUNT(*) AS n FROM utterance_voiceprints WHERE meeting_id = ?",
+                    (meeting_id,),
+                ).fetchone()
+            return int(row["n"]) if row is not None else 0
+
+    def clear_utterance_voiceprints_for_speaker(self, speaker_id: str) -> int:
+        """Delete every utterance vector currently or formerly owned by one speaker."""
+        with self._db.connection() as conn:
+            return self._delete_utterance_voiceprints_for_speaker_in_conn(conn, speaker_id)
+
+    @staticmethod
+    def _delete_utterance_voiceprints_for_speaker_in_conn(conn: Any, speaker_id: str) -> int:
+        cur = conn.execute(
+            """
+            DELETE FROM utterance_voiceprints
+            WHERE speaker_id = ?
+               OR utterance_id IN (SELECT id FROM utterances WHERE speaker_id = ?)
+            """,
+            (speaker_id, speaker_id),
+        )
+        return int(cur.rowcount)
+
+    def clear_all_utterance_voiceprints(self) -> int:
+        with self._db.connection() as conn:
+            cur = conn.execute("DELETE FROM utterance_voiceprints")
+            return int(cur.rowcount)
+
+    # ------------------------------------------------------------------
+    # Bulk speaker reassignment (recluster apply, CCR-018)
+    # ------------------------------------------------------------------
+
+    def apply_speaker_assignments(
+        self,
+        *,
+        meeting_id: str,
+        assignments: Sequence[tuple[str, str]],
+    ) -> SpeakerAssignmentResult:
+        """Atomically apply `(utterance_id, speaker_key)` assignments for one meeting.
+
+        - `speaker_key` is either an existing speaker id or a `new_<n>` key; every
+          occurrence of the same key resolves to one newly created speaker.
+        - Derived segments follow the speaker of their first utterance.
+        - Affected speaker centroids are recomputed as the L2-normalized mean of
+          their member utterance vectors.
+        - Empty-speaker removal is fail-safe: only meeting-scoped, non-persistent,
+          never-renamed speakers (default names ``我`` / ``他人`` / ``他人 N``) that
+          lost their last utterance in this apply and own no utterance or segment
+          reference are removed. User-renamed speakers, persistent voiceprint
+          speakers, and `spk_self` / `spk_other` are always kept.
+        """
+        now = utc_now_iso()
+        changed: list[str] = []
+        created_ids: list[str] = []
+        updated_ids: list[str] = []
+        removed_records: list[SpeakerRecord] = []
+        with self._db.connection() as conn:
+            # 1) Resolve targets, creating speakers for unseen `new_<n>` keys.
+            resolved: dict[str, str] = {}
+            for _utterance_id, speaker_key in assignments:
+                if speaker_key in resolved:
+                    continue
+                existing = conn.execute(
+                    "SELECT id FROM speakers WHERE id = ?", (speaker_key,)
+                ).fetchone()
+                if existing is not None:
+                    resolved[speaker_key] = str(existing["id"])
+                    continue
+                index = self._next_other_speaker_index_in_conn(conn, meeting_id)
+                new_id = _make_speaker_id()
+                conn.execute(
+                    """
+                    INSERT INTO speakers (
+                        id, name, role, color, meeting_id, is_persistent,
+                        embedding_blob, sample_duration_ms, created_at, updated_at
+                    )
+                    VALUES (?, ?, 'other', ?, ?, 0, NULL, 0, ?, ?)
+                    """,
+                    (
+                        new_id,
+                        f"他人 {index}",
+                        SPEAKER_COLOR_PALETTE[(index - 1) % len(SPEAKER_COLOR_PALETTE)],
+                        meeting_id,
+                        now,
+                        now,
+                    ),
+                )
+                resolved[speaker_key] = new_id
+                created_ids.append(new_id)
+
+            # 2) Reassign utterances (no-ops keep their original confidence).
+            source_ids: set[str] = set()
+            target_ids: set[str] = set()
+            for utterance_id, speaker_key in assignments:
+                target_id = resolved[speaker_key]
+                row = conn.execute(
+                    "SELECT speaker_id FROM utterances WHERE id = ? AND meeting_id = ?",
+                    (utterance_id, meeting_id),
+                ).fetchone()
+                if row is None:
+                    raise ValueError(
+                        f"Utterance {utterance_id!r} does not belong to meeting {meeting_id!r}"
+                    )
+                current_id = str(row["speaker_id"])
+                if current_id == target_id:
+                    continue
+                conn.execute(
+                    """
+                    UPDATE utterances
+                    SET speaker_id = ?, speaker_confidence = 1.0
+                    WHERE id = ? AND meeting_id = ?
+                    """,
+                    (target_id, utterance_id, meeting_id),
+                )
+                conn.execute(
+                    "UPDATE utterance_voiceprints SET speaker_id = ? WHERE utterance_id = ?",
+                    (target_id, utterance_id),
+                )
+                changed.append(utterance_id)
+                source_ids.add(current_id)
+                target_ids.add(target_id)
+
+            # 3) Derived segments: primary speaker follows the segment's first utterance.
+            if changed:
+                changed_ids = set(changed)
+                speaker_rows = {
+                    str(row["id"]): row
+                    for row in conn.execute(self._speaker_select_sql()).fetchall()
+                }
+                utterance_speakers = {
+                    str(row["id"]): str(row["speaker_id"])
+                    for row in conn.execute(
+                        "SELECT id, speaker_id FROM utterances WHERE meeting_id = ?",
+                        (meeting_id,),
+                    ).fetchall()
+                }
+                segment_rows = conn.execute(
+                    "SELECT id, speaker_id, utterance_ids_json FROM segments WHERE meeting_id = ?",
+                    (meeting_id,),
+                ).fetchall()
+                for segment in segment_rows:
+                    utterance_ids = _parse_str_list(str(segment["utterance_ids_json"]))
+                    if not utterance_ids or not any(uid in changed_ids for uid in utterance_ids):
+                        continue
+                    first_id = next(
+                        (uid for uid in utterance_ids if uid in utterance_speakers), None
+                    )
+                    if first_id is None:
+                        continue
+                    new_speaker_id = utterance_speakers[first_id]
+                    if new_speaker_id == str(segment["speaker_id"]):
+                        continue
+                    speaker_row = speaker_rows.get(new_speaker_id)
+                    if speaker_row is None:
+                        continue
+                    conn.execute(
+                        """
+                        UPDATE segments
+                        SET speaker_id = ?, speaker_name = ?, speaker_color = ?
+                        WHERE id = ?
+                        """,
+                        (
+                            new_speaker_id,
+                            str(speaker_row["name"]),
+                            str(speaker_row["color"]),
+                            str(segment["id"]),
+                        ),
+                    )
+
+            # 4) Recompute centroids of every affected speaker from member vectors.
+            affected_ids = [*created_ids, *sorted(source_ids | target_ids)]
+            for speaker_id in affected_ids:
+                rows = conn.execute(
+                    """
+                    SELECT v.embedding_blob, v.duration_ms
+                    FROM utterance_voiceprints v
+                    INNER JOIN utterances u ON u.id = v.utterance_id
+                    WHERE u.speaker_id = ?
+                    """,
+                    (speaker_id,),
+                ).fetchall()
+                total = np.zeros(192, dtype=np.float64)
+                count = 0
+                duration_ms = 0
+                for row in rows:
+                    vector = np.frombuffer(bytes(row["embedding_blob"]), dtype="<f4")
+                    if vector.size != 192 or not np.all(np.isfinite(vector)):
+                        continue
+                    total += vector.astype(np.float64)
+                    count += 1
+                    duration_ms += max(0, int(row["duration_ms"]))
+                if count == 0:
+                    continue
+                norm = float(np.linalg.norm(total))
+                if norm <= 1e-8:
+                    continue
+                centroid = (total / norm).astype("<f4")
+                conn.execute(
+                    """
+                    UPDATE speakers
+                    SET embedding_blob = ?, sample_duration_ms = ?, updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (centroid.tobytes(), duration_ms, now, speaker_id),
+                )
+                updated_ids.append(speaker_id)
+
+            # 5) Remove empty temporary speakers (fail-safe: never user-renamed ones).
+            for speaker_id in sorted(source_ids):
+                if speaker_id in (DEFAULT_SPEAKER_OTHER_ID, DEFAULT_SPEAKER_SELF_ID):
+                    continue
+                row = conn.execute(
+                    self._speaker_select_sql("WHERE id = ?"), (speaker_id,)
+                ).fetchone()
+                if row is None:
+                    continue
+                if (
+                    str(row["role"]) != "other"
+                    or row["meeting_id"] is None
+                    or str(row["meeting_id"]) != meeting_id
+                    or bool(row["is_persistent"])
+                ):
+                    continue
+                if not _is_auto_generated_speaker_name(str(row["name"])):
+                    # Renamed by the user: keep even when empty (lead ruling 2026-12-14).
+                    continue
+                has_utterances = conn.execute(
+                    "SELECT 1 FROM utterances WHERE speaker_id = ? LIMIT 1",
+                    (speaker_id,),
+                ).fetchone()
+                if has_utterances is not None:
+                    continue
+                has_segments = conn.execute(
+                    "SELECT 1 FROM segments WHERE speaker_id = ? LIMIT 1",
+                    (speaker_id,),
+                ).fetchone()
+                if has_segments is not None:
+                    continue
+                removed_records.append(_row_to_speaker(row))
+                conn.execute("DELETE FROM speakers WHERE id = ?", (speaker_id,))
+
+        updated_utterances = [
+            view for view in (self.get_utterance(uid) for uid in changed) if view is not None
+        ]
+        created_speakers = [
+            record for record in (self.get_speaker(sid) for sid in created_ids) if record is not None
+        ]
+        created_set = set(created_ids)
+        updated_speakers = [
+            record
+            for record in (self.get_speaker(sid) for sid in updated_ids if sid not in created_set)
+            if record is not None
+        ]
+        return SpeakerAssignmentResult(
+            updated_utterances=updated_utterances,
+            created_speakers=created_speakers,
+            updated_speakers=updated_speakers,
+            removed_speakers=removed_records,
+        )
