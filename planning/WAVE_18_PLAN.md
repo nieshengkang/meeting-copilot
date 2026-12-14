@@ -1,6 +1,6 @@
 # Wave 18 研发计划（可观测性 × 会议结束全局声纹重聚类 × 自动更新与签名）
 
-- **状态**：`DONE`（八项完成；PR #108 待独立 Reviewer 复审与人工 CTO 批准合入 `develop`；`OD-041` / `OD-042` 为外部依赖）
+- **状态**：`DONE`（八项完成；PR #108 经两轮独立 Reviewer 复审与人工 CTO 批准，已合入 `develop`；`OD-041` / `OD-042` 为外部依赖）
 - **基线版本**：`v1.11.0`（`main = develop = v1.11.0`；`DONE 72`）
 - **上位依据**：[SSOT §4.5](../docs/00-ssot/01-SSOT-Meeting-Copilot-v1.0.md)（诊断包脱敏） · [19 号裁决](../docs/01-prd/19-文档承诺能力暂不实施增量裁决-v1.0.md)（#1 / #2 经 CCR-014 重新入范围） · [Contract 03](../docs/04-api/03-Realtime-Audio-ASR-Contract-v0.1.md) · [03-database](../docs/03-database/README.md)（Schema v7）
 - **契约与后端影响**：Contract 01 新增诊断包导出接口（CCR-014）；Contract 03 新增重聚类接口、03-database 升 `SCHEMA_VERSION = 7`（CCR-018）；前端新增 `electron-updater` 依赖
