@@ -79,7 +79,7 @@ describe('Wave 18 main-process daily file log (M18-FE-001)', () => {
     expect(logger.filePath).toBe(filePath);
     const content = fs.readFileSync(filePath, 'utf8');
 
-    expect(content).toContain('2026-12-14T01:55:26.000Z [INFO] Backend ready; MC_AUTH_TOKEN=***');
+    expect(content).toContain(`${now.toISOString()} [INFO] Backend ready; MC_AUTH_TOKEN=***`);
     expect(content).toContain('[WARN] ASR config api_key=***');
     expect(content).toContain('[ERROR] Authorization: *** ***');
     expect(content).toContain('http://corpuser:***@proxy.corp:8080');
