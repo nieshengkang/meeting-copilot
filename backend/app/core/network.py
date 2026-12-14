@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import json
 import logging
 import socket
 import ssl
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any, Literal
 from urllib.parse import quote, urlparse, urlunparse
@@ -19,6 +21,7 @@ from urllib.parse import quote, urlparse, urlunparse
 import httpx
 
 from app.core.errors import AppError, ErrorCode
+from app.core.logging import redact_text
 
 logger = logging.getLogger(__name__)
 
@@ -252,6 +255,7 @@ class NetworkPolicy:
         no_proxy: tuple[str, ...] | None = None,
         system_proxy_state: SystemProxyState = "unavailable",
         system_proxy_url: str | None = None,
+        secret_values_provider: Callable[[], Iterable[str]] | None = None,
     ) -> None:
         self.mode = mode if mode in VALID_NETWORK_MODES else "auto"
         self.proxy_url = (
@@ -272,6 +276,18 @@ class NetworkPolicy:
             if self.system_proxy_state == "proxy"
             else None
         )
+        # Runtime secret values (API keys, proxy password) used to redact upstream error text
+        # before it reaches the API response. Injected by the provider registry; never persisted.
+        self._secret_values_provider = secret_values_provider
+
+    def _runtime_secrets(self) -> list[str]:
+        provider = self._secret_values_provider
+        if provider is None:
+            return []
+        try:
+            return [value for value in provider() if isinstance(value, str) and value]
+        except Exception:
+            return []
 
     @classmethod
     def from_settings(
@@ -281,6 +297,7 @@ class NetworkPolicy:
         system_proxy_state: SystemProxyState = "unavailable",
         system_proxy_url: str | None = None,
         proxy_password: str | None = None,
+        secret_values_provider: Callable[[], Iterable[str]] | None = None,
     ) -> NetworkPolicy:
         raw = settings.get("network") if isinstance(settings.get("network"), dict) else {}
         raw_mode = str((raw or {}).get("mode", "auto")).strip().lower()
@@ -296,6 +313,7 @@ class NetworkPolicy:
             no_proxy=tuple(part.strip() for part in raw_no_proxy.split(",") if part.strip()),
             system_proxy_state=system_proxy_state,
             system_proxy_url=system_proxy_url,
+            secret_values_provider=secret_values_provider,
         )
 
     @property
@@ -563,34 +581,66 @@ class NetworkPolicy:
         *,
         target_label: str,
         attempt: NetworkAttempt,
+        response_text: str | None = None,
     ) -> AppError:
+        upstream_code, upstream_message = _extract_upstream_error(
+            response_text,
+            secrets=self._runtime_secrets(),
+        )
+        upstream_detail = _format_upstream_detail(upstream_code, upstream_message)
         if status_code in (401, 403):
             code = ErrorCode.PROVIDER_AUTH_FAILED
-            message = f"{target_label} 服务商拒绝凭据（HTTP {status_code}）"
+            base_message = f"{target_label} 服务商拒绝凭据（HTTP {status_code}）"
             mapped_status = 502
         elif status_code == 407:
             code = ErrorCode.NETWORK_PROXY_FAILED
-            message = f"{target_label} 代理要求认证或凭据无效（HTTP 407）"
+            base_message = f"{target_label} 代理要求认证或凭据无效（HTTP 407）"
             mapped_status = 502
         else:
             code = ErrorCode.PROVIDER_UNREACHABLE
-            message = f"{target_label} 服务商返回异常状态 HTTP {status_code}"
+            base_message = f"{target_label} 服务商返回异常状态 HTTP {status_code}"
             mapped_status = 502
+
+        message = f"{base_message}：{upstream_detail}" if upstream_detail else base_message
+        advice = _resolve_http_status_advice(
+            status_code=status_code,
+            code=code,
+            upstream_code=upstream_code,
+            upstream_message=upstream_message,
+        )
+        network_details: dict[str, Any] = {
+            "mode": self.mode,
+            "attempt": attempt.label,
+            "proxy_used": attempt.kind == "proxy",
+            "proxy_source": attempt.source,
+            "stage": "http_status",
+            "http_status": status_code,
+            "advice": advice,
+        }
+        if upstream_code:
+            network_details["upstream_code"] = upstream_code
+        if upstream_message:
+            network_details["upstream_message"] = upstream_message
+
+        # `upstream_message` is deliberately NOT logged: providers may echo the offending request
+        # text (content-inspection errors quote the input), and log files are exported in the
+        # diagnostics bundle, which must never contain transcript or knowledge-base text
+        # (SSOT §4.5). Only the short, redacted `upstream_code` is safe to persist.
+        logger.warning(
+            "provider_http_status_error target=%s code=%s http_status=%s mode=%s attempt=%s "
+            "upstream_code=%s",
+            target_label,
+            code.value,
+            status_code,
+            self.mode,
+            attempt.label,
+            upstream_code or "",
+        )
         return AppError(
             code=code,
             status_code=mapped_status,
             message=message,
-            details={
-                "network": {
-                    "mode": self.mode,
-                    "attempt": attempt.label,
-                    "proxy_used": attempt.kind == "proxy",
-                    "proxy_source": attempt.source,
-                    "stage": "http_status",
-                    "http_status": status_code,
-                    "advice": ADVICE_BY_CODE[code],
-                }
-            },
+            details={"network": network_details},
         )
 
     def map_websocket_exception(
@@ -693,3 +743,110 @@ def _extract_status_code(exc: BaseException) -> int | None:
     if isinstance(status, int):
         return status
     return None
+
+
+UPSTREAM_CODE_MAX_CHARS = 80
+UPSTREAM_MESSAGE_MAX_CHARS = 240
+# Bound how much of a provider error body is parsed; huge HTML/text error pages are never useful.
+MAX_UPSTREAM_ERROR_BODY_BYTES = 8 * 1024
+# Dynamic advice is limited to status codes where providers return actionable business errors
+# (arrears / free-tier exhaustion / content inspection / rate limiting). Every other status keeps
+# the static per-code advice so a heuristic can never mislabel a server or gateway failure.
+DYNAMIC_ADVICE_STATUS_CODES = frozenset({400, 401, 403, 429})
+
+
+def _clean_upstream_snippet(
+    raw: Any,
+    *,
+    max_len: int,
+    secrets: Iterable[str] = (),
+) -> str | None:
+    """Normalize one whitelisted upstream field: scalars only, redacted, length-capped."""
+    if isinstance(raw, bool) or not isinstance(raw, (str, int, float)):
+        return None
+    text = " ".join(str(raw).split()).strip()
+    if not text:
+        return None
+    text = redact_text(text, secrets)
+    if len(text) > max_len:
+        text = text[: max_len - 3].rstrip() + "..."
+    return text
+
+
+def _extract_upstream_error(
+    response_text: str | None,
+    *,
+    secrets: Iterable[str] = (),
+) -> tuple[str | None, str | None]:
+    """Extract sanitized (upstream_code, upstream_message) from a JSON error body.
+
+    Only whitelisted structured fields are read: `error.code` / `error.type` / `code` /
+    `error_code` for the code and `error.message` / `message` / `error_message` / `detail`
+    for the message. Non-JSON, HTML, or non-object bodies yield no upstream detail at all, so
+    arbitrary provider text never reaches the API response, the UI, or the logs.
+    """
+    if not response_text or not response_text.strip():
+        return None, None
+    try:
+        parsed = json.loads(response_text.strip())
+    except (json.JSONDecodeError, ValueError):
+        return None, None
+    if not isinstance(parsed, dict):
+        return None, None
+
+    err_obj = parsed.get("error")
+    if isinstance(err_obj, dict):
+        code_raw = err_obj.get("code") or err_obj.get("type") or parsed.get("code")
+        msg_raw = err_obj.get("message") or parsed.get("message") or parsed.get("detail")
+    elif isinstance(err_obj, str):
+        code_raw = parsed.get("code")
+        msg_raw = err_obj
+    else:
+        code_raw = parsed.get("code") or parsed.get("error_code")
+        msg_raw = parsed.get("message") or parsed.get("error_message") or parsed.get("detail")
+
+    code = _clean_upstream_snippet(
+        code_raw,
+        max_len=UPSTREAM_CODE_MAX_CHARS,
+        secrets=secrets,
+    )
+    message = _clean_upstream_snippet(
+        msg_raw,
+        max_len=UPSTREAM_MESSAGE_MAX_CHARS,
+        secrets=secrets,
+    )
+    return code, message
+
+
+def _format_upstream_detail(
+    upstream_code: str | None,
+    upstream_message: str | None,
+) -> str:
+    if upstream_code and upstream_message:
+        if upstream_code.lower() in upstream_message.lower():
+            return upstream_message
+        return f"{upstream_code}: {upstream_message}"
+    return upstream_message or upstream_code or ""
+
+
+def _resolve_http_status_advice(
+    *,
+    status_code: int,
+    code: ErrorCode,
+    upstream_code: str | None,
+    upstream_message: str | None,
+) -> str:
+    if status_code not in DYNAMIC_ADVICE_STATUS_CODES:
+        return ADVICE_BY_CODE[code]
+    combined = f"{upstream_code or ''} {upstream_message or ''}".lower()
+    if "arrearage" in combined or "good standing" in combined or "insufficient_balance" in combined:
+        return "服务商账户可能已欠费或余额不足，请检查账户费用状态或核对当前 API Key 是否已更新"
+    if "freetier" in combined or "free tier" in combined or "allocationquota" in combined:
+        return "该模型免费额度可能已用尽或过期，请在服务商控制台关闭「仅使用免费额度」或检查配额"
+    if "datainspection" in combined or "inappropriate" in combined or "content_filter" in combined:
+        return "部分输入内容触发了服务商内容安全审核，请检查或精简对应文本后重试"
+    if status_code == 400:
+        return "服务商拒绝了本次请求参数（HTTP 400），请检查模型名称、API Key 所属账户配额/余额及输入长度"
+    if status_code == 429:
+        return "服务商触发频率或额度限流（HTTP 429），请稍后重试或检查配额上限"
+    return ADVICE_BY_CODE[code]

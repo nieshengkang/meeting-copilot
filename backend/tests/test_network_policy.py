@@ -10,8 +10,12 @@ import httpx
 import pytest
 
 from app.core.errors import AppError, ErrorCode
-from app.core.network import NetworkPolicy
-from app.providers.openai_compat import OpenAICompatLLMProvider
+from app.core.network import ADVICE_BY_CODE, MAX_UPSTREAM_ERROR_BODY_BYTES, NetworkPolicy
+from app.providers.openai_compat import (
+    OpenAICompatEmbeddingProvider,
+    OpenAICompatLLMProvider,
+    _read_error_body,
+)
 
 
 def _settings(mode: str = "auto") -> dict[str, Any]:
@@ -247,3 +251,172 @@ def test_proxy_url_with_embedded_credentials_is_rejected() -> None:
             }
         )
     assert exc.value.code == ErrorCode.NETWORK_PROXY_FAILED
+
+
+def test_http_400_surfaces_redacted_upstream_error_for_llm_and_embedding() -> None:
+    policy = NetworkPolicy.from_settings(_settings("direct"))
+
+    def _llm_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            400,
+            json={
+                "error": {
+                    "code": "Arrearage",
+                    "message": "Access denied for key sk-secret1234567890, account is in arrears.",
+                }
+            },
+        )
+
+    llm = _provider(policy, httpx.MockTransport(_llm_handler))
+    with pytest.raises(AppError) as llm_exc:
+        asyncio.run(llm.complete_chat([{"role": "user", "content": "hi"}], timeout_ms=2000))
+    assert llm_exc.value.code == ErrorCode.PROVIDER_UNREACHABLE
+    assert "Arrearage" in llm_exc.value.message
+    assert "sk-secret1234567890" not in llm_exc.value.message
+    assert llm_exc.value.details["network"]["upstream_code"] == "Arrearage"
+    assert "欠费" in llm_exc.value.details["network"]["advice"]
+
+    def _embed_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            400,
+            json={
+                "error": {
+                    "code": "AllocationQuota.FreeTierOnly",
+                    "message": "The free tier of text-embedding-v4 has been exhausted.",
+                }
+            },
+        )
+
+    embedder = OpenAICompatEmbeddingProvider(
+        provider="qwen",
+        base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
+        model="text-embedding-v4",
+        api_key="sk-test-key",
+        network_policy=policy,
+        transport=httpx.MockTransport(_embed_handler),
+    )
+    with pytest.raises(AppError) as emb_exc:
+        asyncio.run(embedder.embed_texts(["hello"], timeout_ms=2000))
+    assert emb_exc.value.code == ErrorCode.PROVIDER_UNREACHABLE
+    assert "AllocationQuota.FreeTierOnly" in emb_exc.value.message
+    assert "免费额度" in emb_exc.value.details["network"]["advice"]
+
+
+def test_non_json_and_non_scalar_error_bodies_yield_no_upstream_detail() -> None:
+    policy = NetworkPolicy.from_settings(_settings("direct"))
+
+    def _html_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, text="<!DOCTYPE html><html><body>gateway error</body></html>")
+
+    llm = _provider(policy, httpx.MockTransport(_html_handler))
+    with pytest.raises(AppError) as html_exc:
+        asyncio.run(llm.complete_chat([{"role": "user", "content": "hi"}], timeout_ms=2000))
+    network = html_exc.value.details["network"]
+    assert html_exc.value.message == "LLM 服务商返回异常状态 HTTP 400"
+    assert "upstream_code" not in network
+    assert "upstream_message" not in network
+    assert network["http_status"] == 400
+
+    def _nested_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, json={"error": {"code": 4001, "message": {"nested": "x"}}})
+
+    llm_nested = _provider(policy, httpx.MockTransport(_nested_handler))
+    with pytest.raises(AppError) as nested_exc:
+        asyncio.run(llm_nested.complete_chat([{"role": "user", "content": "hi"}], timeout_ms=2000))
+    nested_network = nested_exc.value.details["network"]
+    assert nested_network["upstream_code"] == "4001"
+    assert "upstream_message" not in nested_network
+
+
+def test_dynamic_advice_is_limited_to_client_status_codes() -> None:
+    policy = NetworkPolicy.from_settings(_settings("direct"))
+
+    def _server_error_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            500,
+            json={"error": {"code": "Arrearage", "message": "account is in arrears"}},
+        )
+
+    llm = _provider(policy, httpx.MockTransport(_server_error_handler))
+    with pytest.raises(AppError) as exc:
+        asyncio.run(llm.complete_chat([{"role": "user", "content": "hi"}], timeout_ms=2000))
+    network = exc.value.details["network"]
+    assert network["upstream_code"] == "Arrearage"
+    assert network["advice"] == ADVICE_BY_CODE[ErrorCode.PROVIDER_UNREACHABLE]
+    assert "欠费" not in network["advice"]
+
+
+def test_runtime_secret_values_are_redacted_from_upstream_detail() -> None:
+    policy = NetworkPolicy.from_settings(
+        _settings("direct"),
+        secret_values_provider=lambda: ["tok-abc123456789"],
+    )
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            403,
+            json={
+                "error": {
+                    "code": "InvalidApiKey",
+                    "message": "key tok-abc123456789 and sk-secret1234567890 are rejected",
+                }
+            },
+        )
+
+    llm = _provider(policy, httpx.MockTransport(_handler))
+    with pytest.raises(AppError) as exc:
+        asyncio.run(llm.complete_chat([{"role": "user", "content": "hi"}], timeout_ms=2000))
+    network = exc.value.details["network"]
+    assert exc.value.code == ErrorCode.PROVIDER_AUTH_FAILED
+    assert "tok-abc123456789" not in exc.value.message
+    assert "sk-secret1234567890" not in exc.value.message
+    assert "tok-abc123456789" not in network["upstream_message"]
+    assert "sk-secret1234567890" not in network["upstream_message"]
+    assert "***" in network["upstream_message"]
+
+
+def test_upstream_message_is_not_written_to_logs(caplog: pytest.LogCaptureFixture) -> None:
+    policy = NetworkPolicy.from_settings(_settings("direct"))
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            400,
+            json={
+                "error": {
+                    "code": "DataInspectionFailed",
+                    "message": "输入文本包含敏感片段：客户手机号13800000000",
+                }
+            },
+        )
+
+    llm = _provider(policy, httpx.MockTransport(_handler))
+    with caplog.at_level("WARNING", logger="app.core.network"):
+        with pytest.raises(AppError):
+            asyncio.run(llm.complete_chat([{"role": "user", "content": "hi"}], timeout_ms=2000))
+
+    logged = "\n".join(record.getMessage() for record in caplog.records)
+    assert "provider_http_status_error" in logged
+    assert "DataInspectionFailed" in logged
+    # The provider may echo the offending input; log files are exported in the diagnostics bundle.
+    assert "客户手机号" not in logged
+    assert "13800000000" not in logged
+
+
+def test_error_body_read_is_capped_for_streaming_and_buffered_responses() -> None:
+    async def _chunks():
+        for _ in range(32):
+            yield b"x" * 1024
+
+    streamed = asyncio.run(
+        _read_error_body(httpx.Response(400, content=_chunks()), streaming=True)
+    )
+    assert streamed is not None
+    assert len(streamed.encode("utf-8")) <= MAX_UPSTREAM_ERROR_BODY_BYTES
+
+    buffered = asyncio.run(
+        _read_error_body(
+            httpx.Response(400, content=b"y" * (MAX_UPSTREAM_ERROR_BODY_BYTES * 3))
+        )
+    )
+    assert buffered is not None
+    assert len(buffered) <= MAX_UPSTREAM_ERROR_BODY_BYTES
