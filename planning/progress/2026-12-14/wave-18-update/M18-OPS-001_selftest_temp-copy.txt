@@ -1,0 +1,213 @@
+﻿== 更新资产脚本自测（临时副本，非真实构建；源目录只读未改动）==
+时间      : 2026-12-14 10:15:54 +08:00
+源目录    : F:\chongwu\wt-release-1.11.0\frontend\release
+临时目录  : C:\Users\Lenovo\AppData\Local\Temp\mc-update-assets-selftest（installer + blockmap + SHA256SUMS.txt 的副本）
+备注      : -VerifyBlockChecksums 依赖 node 与 <repo>/frontend/node_modules/@noble/hashes；
+            若并行 Worker 正在执行 npm install，node_modules 可能瞬时不可用（首轮 B 步即因此失败，重跑后通过）。
+
+### A) ensure-update-assets.ps1：latest.yml 缺失 → 按真实产物生成
+命令: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File F:\chongwu\wt-wave-18\scripts\acceptance\ensure-update-assets.ps1 -ReleaseDir C:\Users\Lenovo\AppData\Local\Temp\mc-update-assets-selftest
+退出码: 0
+---- 输出 ----
+== ensure-update-assets ==
+Installer  : C:\Users\Lenovo\AppData\Local\Temp\mc-update-assets-selftest\Meeting-Copilot-Setup-1.11.0-x64.exe
+  size     : 274371131 bytes
+  SHA512   : 2WU0tebuNDwbtASkoa8WxGujRennjxMFOp54JzcPEiQI4ezGuXa37OcIw/iRKHj+yJGCfsXEYDF9czunRh5tHg==
+  SHA256   : A4323804BCD862139436C51F81BA4FE28F4787A8D669904AA384C5157B7287F0
+BlockMap   : C:\Users\Lenovo\AppData\Local\Temp\mc-update-assets-selftest\Meeting-Copilot-Setup-1.11.0-x64.exe.blockmap
+  size     : 286717 bytes
+  SHA512   : ZCLBbmTOvM8dxC7USbqCuTcAMXrTYfBMb5kpQa7UENZ8UGQUSYEn+ao/6a1Wa49N67pHEbmOZZi+x2+pfhaSgA==
+LatestYml  : C:\Users\Lenovo\AppData\Local\Temp\mc-update-assets-selftest\latest.yml
+  action   : 生成（electron-builder 未产出 latest.yml）
+  SHA512   : cDm73WCeCjlR34aReFTlr+GD6yY7ymjgI3aKELfa/Ko+lH0dHNpMFuvJFPhvicas3GtQK2xYmak42RM+v98iYw==
+
+RESULT: OK（更新资产就绪）
+---- STDERR: <空> ----
+
+### B) verify-update-assets.ps1 -VerifyBlockChecksums：生成后三者一致 → 期望 PASS
+命令: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File F:\chongwu\wt-wave-18\scripts\acceptance\verify-update-assets.ps1 -ReleaseDir C:\Users\Lenovo\AppData\Local\Temp\mc-update-assets-selftest -VerifyBlockChecksums
+退出码: 0
+---- 输出 ----
+== verify-update-assets ==
+ReleaseDir  : C:\Users\Lenovo\AppData\Local\Temp\mc-update-assets-selftest
+Installer   : C:\Users\Lenovo\AppData\Local\Temp\mc-update-assets-selftest\Meeting-Copilot-Setup-1.11.0-x64.exe
+Size        : 274371131 bytes
+SHA512(b64) : 2WU0tebuNDwbtASkoa8WxGujRennjxMFOp54JzcPEiQI4ezGuXa37OcIw/iRKHj+yJGCfsXEYDF9czunRh5tHg==
+SHA256(hex) : A4323804BCD862139436C51F81BA4FE28F4787A8D669904AA384C5157B7287F0
+BlockMap    : C:\Users\Lenovo\AppData\Local\Temp\mc-update-assets-selftest\Meeting-Copilot-Setup-1.11.0-x64.exe.blockmap
+LatestYml   : C:\Users\Lenovo\AppData\Local\Temp\mc-update-assets-selftest\latest.yml
+
+[PASS] 01 安装包存在且非空
+       Meeting-Copilot-Setup-1.11.0-x64.exe（274371131 bytes）
+[PASS] 02 blockmap 存在
+       Meeting-Copilot-Setup-1.11.0-x64.exe.blockmap（286717 bytes）
+[PASS] 03 latest.yml 存在
+       C:\Users\Lenovo\AppData\Local\Temp\mc-update-assets-selftest\latest.yml
+[PASS] 04 latest.yml 可解析且含必需字段
+       version / path / sha512 / files[1]
+[PASS] 05 latest.yml.version 与安装包版本一致
+       version=1.11.0
+[PASS] 06 latest.yml.path / files[].url 指向当前安装包
+       Meeting-Copilot-Setup-1.11.0-x64.exe
+[PASS] 07 latest.yml 顶层 sha512 与安装包一致
+       2WU0tebuNDwbtASkoa8WxGujRennjxMFOp54JzcPEiQI4ezGuXa37OcIw/iRKHj+yJGCfsXEYDF9czunRh5tHg==
+[PASS] 08 latest.yml files[].sha512 与安装包一致
+       1 个条目均匹配
+[PASS] 09 latest.yml size 与安装包字节数一致
+       files[0].size = 274371131
+[SKIP] 10 latest.yml blockMapSize 与 blockmap 字节数一致
+       latest.yml 未写 blockMapSize（NSIS sidecar blockmap 的 electron-builder 默认行为）
+[PASS] 11 blockmap 结构可解析
+       version=2，files=1，blocks=13099，name=file
+[PASS] 12 blockmap 覆盖长度与安装包字节数一致
+       offset=0 + sum(sizes)=274371131 = 274371131 bytes
+[PASS] 13 逐块 blake2b-18 校验
+       13099 块全部匹配（覆盖 274371131 bytes）
+[PASS] 14 SHA256SUMS.txt 与安装包一致
+       A4323804BCD862139436C51F81BA4FE28F4787A8D669904AA384C5157B7287F0
+
+RESULT: PASS（PASS 13 / FAIL 0 / WARN 0 / SKIP 1，共 14 项）
+---- STDERR: <空> ----
+
+### 篡改（仅临时副本）：latest.yml 顶层与 files[0] 的 sha512 首字符 2→3
+
+### C) verify-update-assets.ps1：sha512 不一致 → 期望 FAIL
+命令: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File F:\chongwu\wt-wave-18\scripts\acceptance\verify-update-assets.ps1 -ReleaseDir C:\Users\Lenovo\AppData\Local\Temp\mc-update-assets-selftest
+退出码: 1
+---- 输出 ----
+== verify-update-assets ==
+ReleaseDir  : C:\Users\Lenovo\AppData\Local\Temp\mc-update-assets-selftest
+Installer   : C:\Users\Lenovo\AppData\Local\Temp\mc-update-assets-selftest\Meeting-Copilot-Setup-1.11.0-x64.exe
+Size        : 274371131 bytes
+SHA512(b64) : 2WU0tebuNDwbtASkoa8WxGujRennjxMFOp54JzcPEiQI4ezGuXa37OcIw/iRKHj+yJGCfsXEYDF9czunRh5tHg==
+SHA256(hex) : A4323804BCD862139436C51F81BA4FE28F4787A8D669904AA384C5157B7287F0
+BlockMap    : C:\Users\Lenovo\AppData\Local\Temp\mc-update-assets-selftest\Meeting-Copilot-Setup-1.11.0-x64.exe.blockmap
+LatestYml   : C:\Users\Lenovo\AppData\Local\Temp\mc-update-assets-selftest\latest.yml
+
+[PASS] 01 安装包存在且非空
+       Meeting-Copilot-Setup-1.11.0-x64.exe（274371131 bytes）
+[PASS] 02 blockmap 存在
+       Meeting-Copilot-Setup-1.11.0-x64.exe.blockmap（286717 bytes）
+[PASS] 03 latest.yml 存在
+       C:\Users\Lenovo\AppData\Local\Temp\mc-update-assets-selftest\latest.yml
+[PASS] 04 latest.yml 可解析且含必需字段
+       version / path / sha512 / files[1]
+[PASS] 05 latest.yml.version 与安装包版本一致
+       version=1.11.0
+[PASS] 06 latest.yml.path / files[].url 指向当前安装包
+       Meeting-Copilot-Setup-1.11.0-x64.exe
+[FAIL] 07 latest.yml 顶层 sha512 与安装包一致
+       latest.yml=3WU0tebuNDwbtASkoa8WxGujRennjxMFOp54JzcPEiQI4ezGuXa37OcIw/iRKHj+yJGCfsXEYDF9czunRh5tHg==；实际=2WU0tebuNDwbtASkoa8WxGujRennjxMFOp54JzcPEiQI4ezGuXa37OcIw/iRKHj+yJGCfsXEYDF9czunRh5tHg==
+[FAIL] 08 latest.yml files[].sha512 与安装包一致
+       实际=2WU0tebuNDwbtASkoa8WxGujRennjxMFOp54JzcPEiQI4ezGuXa37OcIw/iRKHj+yJGCfsXEYDF9czunRh5tHg==；files[0].sha512=3WU0tebuNDwbtASkoa8WxGujRennjxMFOp54JzcPEiQI4ezGuXa37OcIw/iRKHj+yJGCfsXEYDF9czunRh5tHg==
+[PASS] 09 latest.yml size 与安装包字节数一致
+       files[0].size = 274371131
+[SKIP] 10 latest.yml blockMapSize 与 blockmap 字节数一致
+       latest.yml 未写 blockMapSize（NSIS sidecar blockmap 的 electron-builder 默认行为）
+[PASS] 11 blockmap 结构可解析
+       version=2，files=1，blocks=13099，name=file
+[PASS] 12 blockmap 覆盖长度与安装包字节数一致
+       offset=0 + sum(sizes)=274371131 = 274371131 bytes
+[SKIP] 13 逐块 blake2b-18 校验
+       未指定 -VerifyBlockChecksums
+[PASS] 14 SHA256SUMS.txt 与安装包一致
+       A4323804BCD862139436C51F81BA4FE28F4787A8D669904AA384C5157B7287F0
+
+RESULT: FAIL（PASS 10 / FAIL 2 / WARN 0 / SKIP 2，共 14 项）
+---- STDERR: <空> ----
+
+### D) ensure-update-assets.ps1：检测到与当前安装包不一致 → 替换
+命令: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File F:\chongwu\wt-wave-18\scripts\acceptance\ensure-update-assets.ps1 -ReleaseDir C:\Users\Lenovo\AppData\Local\Temp\mc-update-assets-selftest
+退出码: 0
+---- 输出 ----
+== ensure-update-assets ==
+Installer  : C:\Users\Lenovo\AppData\Local\Temp\mc-update-assets-selftest\Meeting-Copilot-Setup-1.11.0-x64.exe
+  size     : 274371131 bytes
+  SHA512   : 2WU0tebuNDwbtASkoa8WxGujRennjxMFOp54JzcPEiQI4ezGuXa37OcIw/iRKHj+yJGCfsXEYDF9czunRh5tHg==
+  SHA256   : A4323804BCD862139436C51F81BA4FE28F4787A8D669904AA384C5157B7287F0
+BlockMap   : C:\Users\Lenovo\AppData\Local\Temp\mc-update-assets-selftest\Meeting-Copilot-Setup-1.11.0-x64.exe.blockmap
+  size     : 286717 bytes
+  SHA512   : ZCLBbmTOvM8dxC7USbqCuTcAMXrTYfBMb5kpQa7UENZ8UGQUSYEn+ao/6a1Wa49N67pHEbmOZZi+x2+pfhaSgA==
+LatestYml  : C:\Users\Lenovo\AppData\Local\Temp\mc-update-assets-selftest\latest.yml
+  action   : 替换（原有文件与当前安装包不一致：sha512 与当前安装包不一致（同一版本重构建的旧产物））
+  SHA512   : efKZ12aEbfhEAhzFAB8ViJSN+RgByx8EQZonqQ6zf/GUs5XE3qVAMkKd1NjSjkJCKs21aCb3i6oUofFYJ9ZMcw==
+
+RESULT: OK（更新资产就绪）
+---- STDERR: <空> ----
+
+### E) verify-update-assets.ps1：替换后恢复一致 → 期望 PASS
+命令: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File F:\chongwu\wt-wave-18\scripts\acceptance\verify-update-assets.ps1 -ReleaseDir C:\Users\Lenovo\AppData\Local\Temp\mc-update-assets-selftest
+退出码: 0
+---- 输出 ----
+== verify-update-assets ==
+ReleaseDir  : C:\Users\Lenovo\AppData\Local\Temp\mc-update-assets-selftest
+Installer   : C:\Users\Lenovo\AppData\Local\Temp\mc-update-assets-selftest\Meeting-Copilot-Setup-1.11.0-x64.exe
+Size        : 274371131 bytes
+SHA512(b64) : 2WU0tebuNDwbtASkoa8WxGujRennjxMFOp54JzcPEiQI4ezGuXa37OcIw/iRKHj+yJGCfsXEYDF9czunRh5tHg==
+SHA256(hex) : A4323804BCD862139436C51F81BA4FE28F4787A8D669904AA384C5157B7287F0
+BlockMap    : C:\Users\Lenovo\AppData\Local\Temp\mc-update-assets-selftest\Meeting-Copilot-Setup-1.11.0-x64.exe.blockmap
+LatestYml   : C:\Users\Lenovo\AppData\Local\Temp\mc-update-assets-selftest\latest.yml
+
+[PASS] 01 安装包存在且非空
+       Meeting-Copilot-Setup-1.11.0-x64.exe（274371131 bytes）
+[PASS] 02 blockmap 存在
+       Meeting-Copilot-Setup-1.11.0-x64.exe.blockmap（286717 bytes）
+[PASS] 03 latest.yml 存在
+       C:\Users\Lenovo\AppData\Local\Temp\mc-update-assets-selftest\latest.yml
+[PASS] 04 latest.yml 可解析且含必需字段
+       version / path / sha512 / files[1]
+[PASS] 05 latest.yml.version 与安装包版本一致
+       version=1.11.0
+[PASS] 06 latest.yml.path / files[].url 指向当前安装包
+       Meeting-Copilot-Setup-1.11.0-x64.exe
+[PASS] 07 latest.yml 顶层 sha512 与安装包一致
+       2WU0tebuNDwbtASkoa8WxGujRennjxMFOp54JzcPEiQI4ezGuXa37OcIw/iRKHj+yJGCfsXEYDF9czunRh5tHg==
+[PASS] 08 latest.yml files[].sha512 与安装包一致
+       1 个条目均匹配
+[PASS] 09 latest.yml size 与安装包字节数一致
+       files[0].size = 274371131
+[SKIP] 10 latest.yml blockMapSize 与 blockmap 字节数一致
+       latest.yml 未写 blockMapSize（NSIS sidecar blockmap 的 electron-builder 默认行为）
+[PASS] 11 blockmap 结构可解析
+       version=2，files=1，blocks=13099，name=file
+[PASS] 12 blockmap 覆盖长度与安装包字节数一致
+       offset=0 + sum(sizes)=274371131 = 274371131 bytes
+[SKIP] 13 逐块 blake2b-18 校验
+       未指定 -VerifyBlockChecksums
+[PASS] 14 SHA256SUMS.txt 与安装包一致
+       A4323804BCD862139436C51F81BA4FE28F4787A8D669904AA384C5157B7287F0
+
+RESULT: PASS（PASS 12 / FAIL 0 / WARN 0 / SKIP 2，共 14 项）
+---- STDERR: <空> ----
+
+### F) ensure-update-assets.ps1：已一致 → 保留既有文件
+命令: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File F:\chongwu\wt-wave-18\scripts\acceptance\ensure-update-assets.ps1 -ReleaseDir C:\Users\Lenovo\AppData\Local\Temp\mc-update-assets-selftest
+退出码: 0
+---- 输出 ----
+== ensure-update-assets ==
+Installer  : C:\Users\Lenovo\AppData\Local\Temp\mc-update-assets-selftest\Meeting-Copilot-Setup-1.11.0-x64.exe
+  size     : 274371131 bytes
+  SHA512   : 2WU0tebuNDwbtASkoa8WxGujRennjxMFOp54JzcPEiQI4ezGuXa37OcIw/iRKHj+yJGCfsXEYDF9czunRh5tHg==
+  SHA256   : A4323804BCD862139436C51F81BA4FE28F4787A8D669904AA384C5157B7287F0
+BlockMap   : C:\Users\Lenovo\AppData\Local\Temp\mc-update-assets-selftest\Meeting-Copilot-Setup-1.11.0-x64.exe.blockmap
+  size     : 286717 bytes
+  SHA512   : ZCLBbmTOvM8dxC7USbqCuTcAMXrTYfBMb5kpQa7UENZ8UGQUSYEn+ao/6a1Wa49N67pHEbmOZZi+x2+pfhaSgA==
+LatestYml  : C:\Users\Lenovo\AppData\Local\Temp\mc-update-assets-selftest\latest.yml
+  action   : 保留（electron-builder 产出，指向当前安装包）
+  SHA512   : efKZ12aEbfhEAhzFAB8ViJSN+RgByx8EQZonqQ6zf/GUs5XE3qVAMkKd1NjSjkJCKs21aCb3i6oUofFYJ9ZMcw==
+
+RESULT: OK（更新资产就绪）
+---- STDERR: <空> ----
+
+### 删除临时副本的 latest.yml（模拟 electron-builder 未产出）
+
+### G) ensure-update-assets.ps1 -Strict：缺失且不生成 → 期望失败（exit≠0）
+命令: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File F:\chongwu\wt-wave-18\scripts\acceptance\ensure-update-assets.ps1 -ReleaseDir C:\Users\Lenovo\AppData\Local\Temp\mc-update-assets-selftest -Strict
+退出码: 1
+---- 输出 ----
+== ensure-update-assets ==
+latest.yml 缺失且已指定 -Strict：不生成，构建失败
+---- STDERR: <空> ----
+
+== 汇总（退出码）：A=0 B=0 C=1 D=0 E=0 F=0 G=1 ==
+期望：A=0 B=0 C=1 D=0 E=0 F=0 G=1

@@ -1,0 +1,47 @@
+﻿== verify-update-assets 实跑（真实 v1.11.0 产物目录，只读；含 -VerifyBlockChecksums） ==
+时间     : 2026-12-14 10:14:36 +08:00
+命令     : powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File F:\chongwu\wt-wave-18\scripts\acceptance\verify-update-assets.ps1 -ReleaseDir F:\chongwu\wt-release-1.11.0\frontend\release -VerifyBlockChecksums
+退出码   : 1
+----------------------------------------------------------------
+== verify-update-assets ==
+ReleaseDir  : F:\chongwu\wt-release-1.11.0\frontend\release
+Installer   : F:\chongwu\wt-release-1.11.0\frontend\release\Meeting-Copilot-Setup-1.11.0-x64.exe
+Size        : 274371131 bytes
+SHA512(b64) : 2WU0tebuNDwbtASkoa8WxGujRennjxMFOp54JzcPEiQI4ezGuXa37OcIw/iRKHj+yJGCfsXEYDF9czunRh5tHg==
+SHA256(hex) : A4323804BCD862139436C51F81BA4FE28F4787A8D669904AA384C5157B7287F0
+BlockMap    : F:\chongwu\wt-release-1.11.0\frontend\release\Meeting-Copilot-Setup-1.11.0-x64.exe.blockmap
+LatestYml   : F:\chongwu\wt-release-1.11.0\frontend\release\latest.yml
+
+[PASS] 01 安装包存在且非空
+       Meeting-Copilot-Setup-1.11.0-x64.exe（274371131 bytes）
+[PASS] 02 blockmap 存在
+       Meeting-Copilot-Setup-1.11.0-x64.exe.blockmap（286717 bytes）
+[FAIL] 03 latest.yml 存在
+       缺失：F:\chongwu\wt-release-1.11.0\frontend\release\latest.yml
+[SKIP] 04 latest.yml 可解析且含必需字段
+       latest.yml 缺失
+[SKIP] 05 latest.yml.version 与安装包版本一致
+       latest.yml 缺失或不可解析
+[SKIP] 06 latest.yml.path / files[].url 指向当前安装包
+       latest.yml 缺失或不可解析
+[SKIP] 07 latest.yml 顶层 sha512 与安装包一致
+       latest.yml 缺失或不可解析
+[SKIP] 08 latest.yml files[].sha512 与安装包一致
+       latest.yml 缺失或不可解析
+[SKIP] 09 latest.yml size 与安装包字节数一致
+       latest.yml 缺失或不可解析
+[SKIP] 10 latest.yml blockMapSize 与 blockmap 字节数一致
+       latest.yml 缺失或不可解析
+[PASS] 11 blockmap 结构可解析
+       version=2，files=1，blocks=13099，name=file
+[PASS] 12 blockmap 覆盖长度与安装包字节数一致
+       offset=0 + sum(sizes)=274371131 = 274371131 bytes
+[PASS] 13 逐块 blake2b-18 校验
+       13099 块全部匹配（覆盖 274371131 bytes）
+[PASS] 14 SHA256SUMS.txt 与安装包一致
+       A4323804BCD862139436C51F81BA4FE28F4787A8D669904AA384C5157B7287F0
+
+RESULT: FAIL（PASS 6 / FAIL 1 / WARN 0 / SKIP 7，共 14 项）
+----------------------------------------------------------------
+STDERR: <空>
+EXITCODE: 1
