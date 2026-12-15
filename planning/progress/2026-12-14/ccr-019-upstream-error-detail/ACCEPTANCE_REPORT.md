@@ -3,7 +3,7 @@
 - **日期**：2026-12-14
 - **分支**：`fix/ccr-019-upstream-error-detail`（base `develop` @ `430f25f`）
 - **Issue**：[M19-BE-001](../../../issues/wave-19/M19-BE-001.md) · **CCR**：[CCR-019](../../../ccr/CCR-019-upstream-error-detail-and-advice.md)
-- **状态**：实现完成并完成**两轮**独立 Reviewer 审查与修复，**待人工 CTO 批准 CCR-019（含 §3 `advice` 文案确认）后方可合入 `develop`**
+- **状态**：实现完成并完成**三轮**独立 Reviewer 审查与修复；**CCR-019 已于 2026-12-15 获人工 CTO 批准（含 §3 文案）**，Contract 01 §3.5 / §5 已随本 PR 的 docs-only 提交落地，待人工批准合入 `develop`
 
 ## 1. 交付内容
 
@@ -14,7 +14,7 @@
 | `backend/app/providers/registry.py` | `build_network_policy` 注入 `secrets.iter_secret_values` 供脱敏使用（密钥仅内存） |
 | `backend/tests/test_network_policy.py` | **+17 用例**（双通道 4xx 透传；非 JSON / HTML / 非标量 / 字符串 `error` / JSON 数组不透传；顶层 `error_code` / `error_message` / `detail`；状态码限定含 407 / 429 / 403 关键字；运行期密钥脱敏（含含空白密钥、**空白变体**与 `upstream_code`）；fail-closed 三种情形 + `suppressed` 日志；空 / 非字符串密钥提供者；`> 8 KB` JSON 无详情；80 / 240 截断与控制字符折叠；上游 message 不进日志与下游 `%s` 日志；流式 / 缓冲 8 KB 字节上限 + 非 UTF-8 body；`response_text=None` 与字段白名单） |
 | `planning/ccr/CCR-019-*.md`、`planning/issues/wave-19/M19-BE-001.md` | CCR 草案（含 §3 待确认文案、§6 遗留、§7 批准后落契约文本）与 Issue |
-| `docs/04-api/01-Local-Core-Contract-v0.1.md` | **本 PR 不改**（保护基线；批准后按 CCR-019 §7 以 docs-only 提交落地） |
+| `docs/04-api/01-Local-Core-Contract-v0.1.md` | §3.5 字段枚举与白名单 / 脱敏 / fail-closed / 上限 / 状态码限定 / 日志 / 前端不展示；§5 修订记录（**2026-12-15 获批后随本 PR 的 docs-only 提交落地**） |
 
 ## 2. 门禁实测（本机，Windows）
 

@@ -1,4 +1,4 @@
-# CCR-019 服务商上游错误详情透传与状态码限定建议（Upstream Error Detail & Advice）—— 待人工 CTO 批准
+# CCR-019 服务商上游错误详情透传与状态码限定建议（Upstream Error Detail & Advice）—— 已批准（2026-12-15）
 
 - **提出方**：主控 AI（lead），2026-12-14
 - **关联任务 / Issue**：[M19-BE-001](../issues/wave-19/M19-BE-001.md)
@@ -26,14 +26,14 @@
 
 ## 1. 审批
 
-- **人工 CTO**：**待批准**。2026-12-14 口头指示已确认方向：① 拆成独立 PR；② 脱敏策略由主控定；③ `advice` 限定状态码且**文案须人工确认**；④ 前端不展示上游字段。
-- **保护基线变更**：`docs/04-api/01-Local-Core-Contract-v0.1.md` §3.5 字段枚举与脱敏红线、§5 修订记录 —— **本 PR 不含契约正文改动**，批准后按 §7 以 docs-only 提交落地。
+- **人工 CTO**：**2026-12-15 批准**（采纳 §2 建议裁决条款，§3 `advice` 文案按原文生效）。2026-12-14 口头指示已确认方向：① 拆成独立 PR；② 脱敏策略由主控定；③ `advice` 限定状态码且文案须人工确认；④ 前端不展示上游字段。
+- **保护基线变更**：`docs/04-api/01-Local-Core-Contract-v0.1.md` §3.5 字段枚举与脱敏红线、§5 修订记录 —— 已按 §7 以 docs-only 提交随本 PR 落地（2026-12-15）。
 
 ## 2. 建议裁决条款
 
 > 允许 `details.network` 在 HTTP 状态错误上扩展 `http_status` / `upstream_code` / `upstream_message`，前提是：只取 JSON 白名单字段、先脱敏（含运行期密钥值）再截断、无法保证清洗时 fail-closed 不透传、解析上限 `8 KB`、非 JSON 与字符串 `error` 不透传；`advice` 动态文案仅对 `400 / 401 / 403 / 429` 生效；`message`、错误码映射与前端展示均不变；上游 `message` 不写日志。
 
-## 3. `advice` 文案（**待人工确认**）
+## 3. `advice` 文案（**已人工确认，2026-12-15**）
 
 | 触发条件（仅 400/401/403/429） | 文案 |
 |---|---|
@@ -63,12 +63,12 @@
 - ASR 三家（百炼 / 腾讯 / 火山）仍只走 `map_http_exception`，不透传上游错误体；若后续需要，按新 CCR 扩展。
 - `details.network.upstream_*` 目前无前端消费者；若未来要在设置页展示上游错误码，需另开前端 Issue。
 
-## 7. 批准后需落地的契约修订（docs-only，不在本 PR）
+## 7. 契约修订（已于 2026-12-15 随本 PR 的 docs-only 提交落地）
 
 `docs/04-api/01-Local-Core-Contract-v0.1.md` §3.5 末尾追加：
 
-> `http_status` / `upstream_code` / `upstream_message` 仅出现在 HTTP 状态错误（`stage = "http_status"`）且仅适用于 OpenAI 兼容的 LLM / Embedding 通道（CCR-019）：`upstream_code` 只取 JSON 错误体的 `error.code` / `error.type` / `code` / `error_code`，`upstream_message` 只取 `error.message` / `message` / `error_message` / `detail`，字符串 `error`、非 JSON、HTML、非对象错误体与嵌套非标量字段一律不透传；提取值先经 `redact_text(text, 运行期密钥值)` 脱敏再截断（`upstream_code ≤ 80`、`upstream_message ≤ 240` 字符），解析上限 `8 KB`（按字节），未注入运行期密钥提供者或无法保证清洗时 fail-closed 不透传；`message` 与错误码映射不变；`advice` 动态文案仅对 `400 / 401 / 403 / 429` 生效，其余保持 `ADVICE_BY_CODE`；前端不展示 `upstream_code` / `upstream_message`。
+> `http_status` / `upstream_code` / `upstream_message` 仅出现在 HTTP 状态错误（`stage = "http_status"`）且仅适用于 OpenAI 兼容的 LLM / Embedding 通道（CCR-019）：`upstream_code` 只取 JSON 错误体的 `error.code` / `error.type` / `code` / `error_code`，`upstream_message` 只取 `error.message` / `message` / `error_message` / `detail`，字符串 `error`、非 JSON、HTML、非对象错误体与嵌套非标量字段一律不透传；提取值按原文经 `redact_text(text, 运行期密钥值)` 脱敏 → 折叠空白 → 再脱敏一次 → 截断（`upstream_code ≤ 80`、`upstream_message ≤ 240` 字符），运行期密钥的折叠形态一并加入脱敏列表，解析上限 `8 KB`（按字节），未注入运行期密钥提供者 / 提供者抛错 / 存在 `< 4` 字符密钥时 fail-closed 完全不透传并以 `upstream_detail=suppressed`（不含内容）留痕；`message` 与错误码映射不变；`advice` 动态文案仅对 `400 / 401 / 403 / 429` 生效，其余保持 `ADVICE_BY_CODE`；日志只记录已脱敏的 `upstream_code` 与 `upstream_detail` 状态、不记录 `upstream_message`；前端不展示 `upstream_code` / `upstream_message`。
 
 §5 修订记录追加一行：
 
-> | 2026-12-14 | §3.5 错误 `details.network` 扩展 `http_status` / `upstream_code` / `upstream_message`（白名单 + 运行期密钥脱敏 + fail-closed + 8 KB 解析上限），`advice` 动态文案限定 `400 / 401 / 403 / 429`，`message` / 错误码映射 / 前端展示不变 | [CCR-019](../../planning/ccr/CCR-019-upstream-error-detail-and-advice.md)（人工 CTO 批准） |
+> | 2026-12-15 | §3.5 错误 `details.network` 扩展 `http_status` / `upstream_code` / `upstream_message`（JSON 白名单 + 运行期密钥两次脱敏 + fail-closed + 8 KB 解析上限），`advice` 动态文案限定 `400 / 401 / 403 / 429`，`message` / 错误码映射 / 前端展示不变 | [CCR-019](../../planning/ccr/CCR-019-upstream-error-detail-and-advice.md)（人工 CTO 2026-12-15 批准） |

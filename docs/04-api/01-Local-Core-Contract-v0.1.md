@@ -240,7 +240,16 @@ Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确�
 ```
 > **Anti-Fake 约束**：当使用 Mock Provider 时，`is_mock` 必须为 `true`，且 `message` 必须明确标注为模拟模式，前端 UI 须展示「模拟模式」徽标，不得伪装为真实云端连通。
 
-网络异常必须按 §2.3 区分为 `NETWORK_DNS_FAILED` / `NETWORK_PROXY_FAILED` / `NETWORK_TLS_FAILED` / `PROVIDER_TIMEOUT` / `PROVIDER_AUTH_FAILED`；禁止一律返回 `PROVIDER_UNREACHABLE`。错误 `details.network` 可包含 `mode`、`attempt`、`proxy_used`、`proxy_source`、`stage`、`exception_type`、`advice`，严禁包含 API Key、代理密码或带凭据代理 URL。
+网络异常必须按 §2.3 区分为 `NETWORK_DNS_FAILED` / `NETWORK_PROXY_FAILED` / `NETWORK_TLS_FAILED` / `PROVIDER_TIMEOUT` / `PROVIDER_AUTH_FAILED`；禁止一律返回 `PROVIDER_UNREACHABLE`。错误 `details.network` 可包含 `mode`、`attempt`、`proxy_used`、`proxy_source`、`stage`、`exception_type`、`advice`、`http_status`、`upstream_code`、`upstream_message`，严禁包含 API Key、代理密码或带凭据代理 URL。
+
+`http_status` / `upstream_code` / `upstream_message` 仅出现在 HTTP 状态错误（`stage = "http_status"`）且仅适用于 OpenAI 兼容的 LLM / Embedding 通道（[CCR-019](../../planning/ccr/CCR-019-upstream-error-detail-and-advice.md)）：
+- `upstream_code` 只取 JSON 错误体的 `error.code` / `error.type` / `code` / `error_code`；`upstream_message` 只取 `error.message` / `message` / `error_message` / `detail`；字符串 `error`、非 JSON、HTML、非对象错误体与嵌套非标量字段**一律不透传**；
+- 提取值按原文经 `redact_text(text, 运行期密钥值)` 脱敏 → 折叠空白 → **再脱敏一次** → 截断（`upstream_code ≤ 80`、`upstream_message ≤ 240` 字符）；运行期密钥的**折叠形态**一并加入脱敏列表；解析上限 `8 KB`（按字节；流式路径同时停止读取，缓冲路径仅限解析与拷贝）；
+- **fail-closed**：未注入运行期密钥提供者 / 提供者抛错 / 存在 `< 4` 字符密钥时**完全不透传**上游字段，并在日志中以 `upstream_detail=suppressed`（不含内容）留痕；
+- **`message` 不变**（上游详情只在 `details.network`，因此不进入 UI、落库 `error_message` 与下游 `%s` 日志）；错误码映射不变（401/403 → `PROVIDER_AUTH_FAILED`，407 → `NETWORK_PROXY_FAILED`，其余 → `PROVIDER_UNREACHABLE`）；
+- `advice` 动态文案仅对 HTTP `400 / 401 / 403 / 429` 生效，其余状态码保持 `ADVICE_BY_CODE` 静态建议；文案清单见 CCR-019 §3；
+- 日志 `provider_http_status_error` 只记录已脱敏的 `upstream_code` 与 `upstream_detail` 状态（`extracted` / `none` / `suppressed`），**不记录 `upstream_message`**；
+- 前端不展示 `upstream_code` / `upstream_message`（设置页仍为 `[code] message · advice`），不新增 UI。
 
 ### 3.6 网络诊断
 - `POST /api/v1/network/diagnose`（需鉴权）
@@ -343,3 +352,4 @@ Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确�
 |---|---|---|
 | 2026-12-11 | 状态 `Draft` → `Approved`；补齐 Electron 侧与声纹模型目录环境变量；`MC_LOG_LEVEL` 补全 5 级；`MC_DATA_DIR` 更正为「日志不落盘」；`control` 动作补全并指向 Contract 03 §5.4；§4.2 由「预留」改为「已启用」并说明解释失败走通用 `error`；`version` 示例由 `0.1.0` 对齐为产品版本 `1.9.0` | [CCR-007](../../planning/ccr/CCR-007-docs-alignment-with-current-implementation.md)（人工 CTO 2026-12-11 批准） |
 | 2026-12-14 | 新增 `MC_LOG_FILE_ENABLED` 环境变量与 §3.7 诊断包导出（脱敏 zip）；`MC_DATA_DIR` 补 `logs/` 与按天滚动说明（19 号裁决 #1 / #2 重新入范围） | [CCR-014](../../planning/ccr/CCR-014-observability-reentry-draft.md)（人工 CTO 2026-12-14 批准） |
+| 2026-12-15 | §3.5 错误 `details.network` 扩展 `http_status` / `upstream_code` / `upstream_message`（JSON 白名单 + 运行期密钥两次脱敏 + fail-closed + 8 KB 解析上限），`advice` 动态文案限定 `400 / 401 / 403 / 429`，`message` / 错误码映射 / 前端展示不变 | [CCR-019](../../planning/ccr/CCR-019-upstream-error-detail-and-advice.md)（人工 CTO 2026-12-15 批准） |
