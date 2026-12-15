@@ -3,7 +3,7 @@
 - **日期**：2026-12-14
 - **分支**：`fix/kb-table-header-oversized-header`（base `develop` @ `430f25f`）
 - **Issue**：[M19-BE-002](../../../issues/wave-19/M19-BE-002.md) · **裁决**：[21 号增量裁决](../../../../docs/01-prd/21-Wave19-超长表头分块增量裁决-v1.0.md)
-- **状态**：实现完成并完成**三轮**独立 Reviewer 审查与修复（第三轮结论「建议合并」），**待人工 CTO 批准 21 号裁决后方可合入 `develop`**
+- **状态**：实现完成并完成**三轮**独立 Reviewer 审查与修复（第三轮结论「建议合并」）；**21 号裁决已于 2026-12-15 获人工 CTO 批准**，Contract 02 §2.2 / §5 与 `AGENTS.md` §6 索引已随本 PR 的 docs-only 提交落地，待人工批准合入 `develop`
 
 ## 1. 交付内容
 
@@ -13,7 +13,7 @@
 | `backend/tests/test_kb_large_table_chunking.py` | **+12 用例**（超长表头首块完整表头 + 摘要表头 / 表头超单行上限 / 仅表头表封顶 / 中等表头回归 / 阈值边界 3000 与 3001 / 500 列分组 + 首列重复 + 组内行序 / 仅表头宽表封顶 / 超长分隔行归一化且数据行保留 / 畸形分隔行且数据行保留 / 列数不一致行补齐不丢 / 短首行不截断表头 / 转义管道列数不变量） |
 | `docs/01-prd/21-Wave19-超长表头分块增量裁决-v1.0.md` | 新增裁决（`PROPOSED`，含 §6 批准后落契约文本） |
 | `planning/issues/wave-19/M19-BE-002.md` | Issue（AC / DoD / Allowed & Forbidden Modules） |
-| `docs/04-api/02-Knowledge-Base-Contract-v0.1.md`、`AGENTS.md` | **本 PR 不改**（保护基线；批准后按裁决 §6 以 docs-only 提交落地） |
+| `docs/04-api/02-Knowledge-Base-Contract-v0.1.md`、`AGENTS.md` | §2.2「超长表头与超宽表例外」+ §5 修订记录；`AGENTS.md` §6 索引新增 21 号、尾注 `11~21`（**2026-12-15 获批后随本 PR 的 docs-only 提交落地**） |
 
 ## 2. 门禁实测（本机，Windows）
 
