@@ -10,7 +10,11 @@ from urllib.parse import urlparse
 import httpx
 
 from app.core.errors import AppError, ErrorCode
-from app.core.network import NetworkAttempt, NetworkPolicy
+from app.core.network import (
+    MAX_UPSTREAM_ERROR_BODY_BYTES,
+    NetworkAttempt,
+    NetworkPolicy,
+)
 from app.providers.base import (
     ConnectivityResult,
     ConnectivityTarget,
@@ -30,6 +34,36 @@ def _resolve_embedding_batch_size(provider: str, base_url: str) -> int:
     if norm_provider in {"qwen", "dashscope", "aliyun", "alibaba"} or "dashscope.aliyuncs.com" in norm_url:
         return DASHSCOPE_EMBEDDING_BATCH_SIZE
     return EMBEDDING_BATCH_SIZE
+
+
+async def _read_error_body(
+    response: httpx.Response,
+    *,
+    streaming: bool = False,
+    max_bytes: int = MAX_UPSTREAM_ERROR_BODY_BYTES,
+) -> str | None:
+    """Return at most `max_bytes` bytes of an error body for parsing.
+
+    Never raises. The streaming path also stops reading at the cap, so an oversized error page
+    from a gateway is abandoned early; for buffered responses httpx has already read the body,
+    so the cap bounds what is parsed and copied, not transport memory. Decoding uses
+    `errors="ignore"` so a byte cap that splits a multi-byte character can never inflate the
+    decoded text beyond the cap.
+    """
+    try:
+        if streaming:
+            buffer = bytearray()
+            async for chunk in response.aiter_bytes():
+                buffer.extend(chunk)
+                if len(buffer) >= max_bytes:
+                    break
+            if not buffer:
+                return None
+            return bytes(buffer[:max_bytes]).decode("utf-8", errors="ignore")
+        raw = response.content[:max_bytes]
+        return raw.decode("utf-8", errors="ignore") or None
+    except Exception:
+        return None
 
 
 def _build_auth_headers(cleaned_key: str, label: str, *, json_content: bool = False) -> dict[str, str]:
@@ -129,6 +163,7 @@ async def _probe_openai_compat(
                 response.status_code,
                 target_label=label,
                 attempt=attempt,
+                response_text=await _read_error_body(response),
             )
 
         latency_ms = max(1, int((time.perf_counter() - start) * 1000))
@@ -249,6 +284,7 @@ class OpenAICompatLLMProvider(LLMProvider):
                                 response.status_code,
                                 target_label="LLM",
                                 attempt=attempt,
+                                response_text=await _read_error_body(response, streaming=True),
                             )
 
                         saw_sse = False
@@ -449,6 +485,7 @@ class OpenAICompatEmbeddingProvider(EmbeddingProvider):
                                 response.status_code,
                                 target_label="Embedding",
                                 attempt=attempt,
+                                response_text=await _read_error_body(response),
                             )
 
                         try:

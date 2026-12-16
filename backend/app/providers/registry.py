@@ -57,6 +57,9 @@ class ProviderRegistry:
             system_proxy_state=self._system_proxy_state,
             system_proxy_url=self._system_proxy_url,
             proxy_password=secrets.get_proxy_password(),
+            # Lets the policy redact runtime secret values out of upstream error text before it
+            # reaches the API response (CCR-019). Secrets stay in memory only.
+            secret_values_provider=secrets.iter_secret_values,
         )
 
     def resolve_asr(

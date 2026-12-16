@@ -1884,6 +1884,32 @@ class _SilentLLMProvider(_TokenStreamLLMProvider):
         yield "never"
 
 
+class _CancellationSwallowingLLMProvider(_TokenStreamLLMProvider):
+    """LLM double that ignores `CancelledError` and still completes.
+
+    `asyncio.wait_for` returns the result of a coroutine that suppressed the cancellation
+    instead of raising `TimeoutError` (CPython 3.11 and 3.13), so the total cap must also be
+    enforced by an explicit elapsed-time check.
+    """
+
+    async def stream_chat(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        timeout_ms: int = 15000,
+        temperature: float = 0.2,
+    ) -> AsyncIterator[str]:
+        for token in self._tokens:
+            try:
+                await asyncio.sleep(self._interval_s)
+            except asyncio.CancelledError:
+                pass  # deliberately swallow the total-cap cancellation
+            self.tokens_emitted += 1
+            yield token
+        self.finished = True
+        self.finished_at = time.perf_counter()
+
+
 def test_incremental_splitter_marker_boundaries_cross_token_and_preamble() -> None:
     splitter = IncrementalSectionSplitter()
     marked = (
@@ -2395,8 +2421,78 @@ def test_explain_total_timeout_cap_triggers_fallback_profile(tmp_path: Path) -> 
         assert loaded.explanation is not None
         assert loaded.explanation.used_fallback is True
         assert loaded.explanation.model == "backup-mock-gpt"
-        # The stream kept producing tokens (5000ms idle window never hit) but the 300ms total cap fired
-        assert slow_stream.tokens_emitted < slow_stream.total_tokens
+        # The stream kept producing tokens (5000ms idle window never hit) but the 300ms total
+        # cap fired. Whether the stream itself was cut short depends on where the cancellation
+        # landed: an inner `wait_for(__anext__())` can swallow it and let the stream finish
+        # (CPython 3.11), so only the outcome is asserted here. The deterministic
+        # "swallowed cancellation" case is covered by
+        # test_explain_total_timeout_cap_survives_cancellation_swallowing_provider.
+        assert slow_stream.tokens_emitted <= slow_stream.total_tokens
+
+    asyncio.run(_run())
+
+
+def test_explain_total_timeout_cap_survives_cancellation_swallowing_provider(
+    tmp_path: Path,
+) -> None:
+    """A provider that swallows the cancellation must not bypass the total cap."""
+    service, ctx = _make_explain_service(
+        tmp_path,
+        "total_cap_swallow.db",
+        explain_timeout_ms=5000,
+        explain_total_timeout_ms=300,
+    )
+    ctx["meeting_repo"].create_meeting(
+        meeting_id="mtg_swallow",
+        title="吞掉取消",
+        kb_ids=[],
+        source_mode="mock",
+    )
+    stubborn = _CancellationSwallowingLLMProvider(
+        _tokenize(_LONG_MARKED_OUTPUT, 4), interval_s=0.05
+    )
+    fast_fallback = MockLLMProvider(model="backup-mock-gpt")
+
+    def _resolve(
+        settings: dict[str, Any],
+        secrets: InMemorySecretStore,
+        profile_id: str | None = None,
+    ) -> LLMProvider:
+        return fast_fallback if profile_id == "fallback-fast" else stubborn
+
+    ctx["registry"].resolve_llm = _resolve  # type: ignore[method-assign]
+    cfg = default_settings_dict()
+    cfg["llm"] = {
+        "primary_profile_id": "primary-stream",
+        "fallback_profile_id": "fallback-fast",
+        "profiles": [
+            {
+                "id": "primary-stream",
+                "name": "Stream",
+                "provider": "openai",
+                "base_url": "",
+                "model": "stream",
+            },
+            {
+                "id": "fallback-fast",
+                "name": "Fast",
+                "provider": "mock",
+                "base_url": "",
+                "model": "backup-mock-gpt",
+            },
+        ],
+    }
+    ctx["settings_repo"].save_settings(cfg)
+
+    async def _run() -> None:
+        seg = await service.enqueue_segment_draft(_draft_for("mtg_swallow", "utt_swallow"))
+        await service.wait_for_meeting_tasks("mtg_swallow", timeout_s=10.0)
+
+        loaded = ctx["explain_repo"].get_segment(seg.segment_id)
+        assert loaded is not None and loaded.status == "done"
+        assert loaded.explanation is not None
+        assert loaded.explanation.used_fallback is True
+        assert loaded.explanation.model == "backup-mock-gpt"
 
     asyncio.run(_run())
 
