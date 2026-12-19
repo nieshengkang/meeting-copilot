@@ -1,6 +1,6 @@
 # Wave 20 研发计划（本地只读 MCP Server）
 
-- **状态**：`PLANNING_REVIEW`（待人工 CTO 批准 `22 号裁决` / `CCR-013` 后开工）
+- **状态**：`READY`（2026-12-19 人工 CTO 批准 `22 号裁决` / `CCR-013`；待开工）
 - **基线版本**：`v1.12.1`（`main = develop = v1.12.1`；`DONE 82 / BACKLOG 1 / SUPERSEDED 1`）
 - **上位依据**：`OD-033`（2026-12-12 CTO 认可方向）· [CCR-013](../ccr/CCR-013-local-mcp-server-draft.md) · [22 号增量裁决](../docs/01-prd/22-Wave20-本地只读MCP-Server增量裁决-v1.0.md) · [Contract 01](../docs/04-api/01-Local-Core-Contract-v0.1.md) §2.1
 - **契约与后端影响**：Contract 01 新增 §3.8（本地只读 MCP 进程 stdio）+ §5 修订记录；**零 Schema 变更**（`SCHEMA_VERSION = 7`）；**零新增依赖**；**零前端改动**
@@ -38,9 +38,9 @@
 
 | Issue | 角色 | 优先级 | 状态 | 核心交付物 | 依赖 |
 |---|---|---|---|---|---|
-| [M20-BE-001](issues/wave-20/M20-BE-001.md) | Backend | P0 | `PLANNING_REVIEW` | `backend/app/mcp/**`：stdio 入口 + 8 个只读工具 + 只读连接 | CCR-013 / 22 号裁决 |
-| [M20-BE-002](issues/wave-20/M20-BE-002.md) | Backend / Docs | P1 | `PLANNING_REVIEW` | `meeting-copilot-mcp.cmd` 启动器 + `docs/09-deployment/` 配置示例 + Contract 01 §3.8 | `M20-BE-001` |
-| [M20-QA-001](issues/wave-20/M20-QA-001.md) | QA | P0 | `PLANNING_REVIEW` | 只读断言 / 不暴露字段断言 / WAL 并发冒烟 / 全量门禁 / 验收报告 | 前两项 |
+| [M20-BE-001](issues/wave-20/M20-BE-001.md) | Backend | P0 | `READY` | `backend/app/mcp/**`：stdio 入口 + 8 个只读工具 + 只读连接 | CCR-013 / 22 号裁决 |
+| [M20-BE-002](issues/wave-20/M20-BE-002.md) | Backend / Docs | P1 | `READY` | `meeting-copilot-mcp.cmd` 启动器 + `docs/09-deployment/` 配置示例 + Contract 01 §3.8 | `M20-BE-001` |
+| [M20-QA-001](issues/wave-20/M20-QA-001.md) | QA | P0 | `READY` | 只读断言 / 不暴露字段断言 / WAL 并发冒烟 / 全量门禁 / 验收报告 | 前两项 |
 
 **专题开发分支**：`feat/wave-20-local-mcp-server`（独立 worktree）
 
