@@ -2,15 +2,15 @@
 
 > 唯一当前状态入口。严禁靠聊天历史推测项目进度；本文件保持“一页纸”精简，历史版本归档至 `planning/history/`。
 
-- **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.12.1 生产稳定版）`
+- **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.12.2 生产稳定版）`
 - **MODE**: `FULL`
-- **STATE_VERSION**: `70.0`
+- **STATE_VERSION**: `71.0`
 - **UPDATED_AT**: `2026-12-19`
-- **CURRENT_PHASE**: `WAVE_20_MERGED（Wave 20 本地只读 MCP Server 经 PR #119 合入 develop（三轮独立 Reviewer「建议合并」+ 人工 CTO 批准））`
-- **CURRENT_STATUS**: `V1_12_1_PRODUCTION_BASELINE + Wave 20 on develop（main = v1.12.1；develop 含 Wave 20：本地只读 MCP Server）`
-- **VERIFIED_BASELINE**: `main = v1.12.1（v1.12.1 发布）；develop = dcc31c6（含 Wave 20 PR #119）；Meeting-Copilot-Setup-1.12.1-x64.exe（262.05 MB，SHA256 21B97FCE...5CB62066）`
-- **NEXT_PHASE**: `OD-041（更新源）/ OD-042（签名证书）落地；M17-QA-003 真机验收；是否发布 v1.12.2（带 Wave 20）待定`
-- **CURRENT_AUTHORIZATION**: `2026-12-12 用户批准 Wave 17 规划、CCR-015、CCR-016、OD-038 并授权开工，同日批准合入 PR #103（接受 M17-BE-002 AC-1 未达成）；2026-12-13 批准 CCR-017 并批准合入 PR #104；2026-12-14 批准发布 v1.11.0（合入 main）；同日指示开启 Wave 18（可观测性 / 声纹重聚类 / 自动更新与签名）并批准 CCR-014 与 CCR-018；同日批准合入 PR #108；同日批准发布 v1.12.0（合入 main）；同日批准合入 PR #112；2026-12-15 批准 CCR-019 与 21 号增量裁决并批准合入 PR #113、PR #114；2026-12-16 批准发布 v1.12.1（合入 main）；2026-12-19 批准 22 号裁决 / CCR-013（本地只读 MCP Server）并批准合入 PR #119`
+- **CURRENT_PHASE**: `V1_12_2_RELEASED（Wave 20 本地只读 MCP Server 经 PR #119 合入 develop；发布分支 chore/v1.12.2-release 经 PR 同步 main 与 develop；v1.12.2 安装包已构建并发布至 GitHub Release）`
+- **CURRENT_STATUS**: `V1_12_2_PRODUCTION_BASELINE（main = develop = v1.12.2；Meeting-Copilot-Setup-1.12.2-x64.exe 262.07 MB 已构建、12/12 冻结后端真冒烟与更新资产核验 PASS 11/0/3，并通过 SHA256 校验发布至 GitHub Release；未签名、未配置更新源）`
+- **VERIFIED_BASELINE**: `main = develop = v1.12.2（Wave 20 PR #119 + 发布 PR）；Meeting-Copilot-Setup-1.12.2-x64.exe（262.07 MB，SHA256 1A6B288D...3F3C89B64）`
+- **NEXT_PHASE**: `OD-041（更新源）/ OD-042（签名证书）落地；M17-QA-003 真机验收（含 Wave 20 条目）；下一波需求规划`
+- **CURRENT_AUTHORIZATION**: `2026-12-12 用户批准 Wave 17 规划、CCR-015、CCR-016、OD-038 并授权开工，同日批准合入 PR #103（接受 M17-BE-002 AC-1 未达成）；2026-12-13 批准 CCR-017 并批准合入 PR #104；2026-12-14 批准发布 v1.11.0（合入 main）；同日指示开启 Wave 18（可观测性 / 声纹重聚类 / 自动更新与签名）并批准 CCR-014 与 CCR-018；同日批准合入 PR #108；同日批准发布 v1.12.0（合入 main）；同日批准合入 PR #112；2026-12-15 批准 CCR-019 与 21 号增量裁决并批准合入 PR #113、PR #114；2026-12-16 批准发布 v1.12.1（合入 main）；2026-12-19 批准 22 号裁决 / CCR-013（本地只读 MCP Server）并批准合入 PR #119；同日批准发布 v1.12.2（合入 main）`
 
 ---
 
@@ -75,6 +75,7 @@
 - `2026-12-14`：**`v1.12.0` 正式发布（Wave 18：可观测性 × 会议结束全局声纹重聚类 × 自动更新与签名接入）** — [v1.12.0](planning/progress/2026-12-14/v1.12.0-release/RELEASE_NOTES_v1.12.0.md) · PR `#108` / `#109` / `#110`
 - `2026-12-16`：**`v1.12.1` 正式发布（Wave 19 补丁批次：CCR-019 上游错误详情 + 21 号裁决 超长表头 / 超宽表分块）** — [v1.12.1](planning/progress/2026-12-16/v1.12.1-release/RELEASE_NOTES_v1.12.1.md) · PR `#113` / `#114`
 - `2026-12-19`：**Wave 20 本地只读 MCP Server 合入 develop（PR #119）** — [WAVE_20_PLAN](planning/WAVE_20_PLAN.md) · [22 号裁决](docs/01-prd/22-Wave20-本地只读MCP-Server增量裁决-v1.0.md) · [CCR-013](planning/ccr/CCR-013-local-mcp-server-draft.md) · [验收报告](planning/progress/2026-12-19/wave-20-local-mcp/ACCEPTANCE_REPORT.md)
-- **终端用户安装**：`v1.12.1` 已发布至 [GitHub Release](https://github.com/nieshengkang/meeting-copilot/releases/tag/v1.12.1)，安装包 `Meeting-Copilot-Setup-1.12.1-x64.exe`（262.05 MB，SHA256 `21B97FCE9AF276A4C88643BEA1A02701022020CAF40836A4578F0FEA5CB62066`），同时提供 `SHA256SUMS.txt`（未签名，安装时 SmartScreen 可能拦截）。
+- `2026-12-19`：**`v1.12.2` 正式发布（Wave 20：本地只读 MCP Server）** — [v1.12.2](planning/progress/2026-12-19/v1.12.2-release/RELEASE_NOTES_v1.12.2.md) · PR `#119`
+- **终端用户安装**：`v1.12.2` 已发布至 [GitHub Release](https://github.com/nieshengkang/meeting-copilot/releases/tag/v1.12.2)，安装包 `Meeting-Copilot-Setup-1.12.2-x64.exe`（262.07 MB，SHA256 `1A6B288DE470C5B43613B049B0756EBDF9BD7F1E526C132C56966F36F3C89B64`），同时提供 `SHA256SUMS.txt`（未签名，安装时 SmartScreen 可能拦截）。
 - **桌面启动 & 打包复现**：源码态生产模式双击 `start-desktop.bat`（开发调试模式运行 `start-desktop.bat --dev`）；Windows 本地一键重建安装包执行 `powershell -ExecutionPolicy Bypass -File scripts\build-win-installer.ps1`。
-- **分支策略**：`v1.12.1` 已由 `chore/v1.12.1-release` 通过 PR 同步 `main` 与 `develop`；后续新需求继续在 `develop` 通过 PR / CI / Reviewer / CTO 审批流推进。
+- **分支策略**：`v1.12.2` 已由 `chore/v1.12.2-release` 通过 PR 同步 `main` 与 `develop`；后续新需求继续在 `develop` 通过 PR / CI / Reviewer / CTO 审批流推进。
