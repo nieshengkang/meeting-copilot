@@ -1,0 +1,54 @@
+# Wave 20 本地只读 MCP Server — 验收报告（CCR-013 / 22 号裁决）
+
+- **日期**：2026-12-19
+- **分支**：`feat/wave-20-local-mcp-server`（base `develop` @ `e0b2998`）
+- **Issue**：`M20-BE-001` · `M20-BE-002` · `M20-QA-001`
+- **裁决**：[22 号裁决](../../../docs/01-prd/22-Wave20-本地只读MCP-Server增量裁决-v1.0.md)（2026-12-19 批准） · [CCR-013](../../../planning/ccr/CCR-013-local-mcp-server-draft.md)
+- **状态**：实现完成，待独立 Reviewer 审查与人工 CTO 批准后合入 `develop`
+
+## 1. 交付内容
+
+| 模块 | 变更 |
+|---|---|
+| `backend/app/mcp/__init__.py` | 包入口（导出 `TOOL_NAMES` / `TOOL_DEFINITIONS` / `McpServer` / 上限常量） |
+| `backend/app/mcp/server.py` | **stdio JSON-RPC 2.0** 帧：`initialize` / `tools/list` / `tools/call`（+ `ping` / `notifications/initialized`）；`TOOL_DEFINITIONS` 8 个工具 schema；`McpServer.handle` / `serve`；`main(argv)`；UTF-8 stdio 重配置；`--db` 或 `$MC_DATA_DIR/meeting_copilot.db` |
+| `backend/app/mcp/tools.py` | 8 个只读工具（`list_meetings` / `get_meeting` / `get_transcript` / `get_summary` / `search_meetings` / `search_kb` / `list_terms` / `get_usage`）；`open_readonly`（`mode=ro` URI + `PRAGMA query_only=ON`）；`MCP_MAX_CONTENT_CHARS=4000`、`MCP_TRANSCRIPT_PAGE_SIZE=200`；`MCP_FORBIDDEN_TABLES` |
+| `backend/app/mcp_server.py` | `python -m app.mcp_server` 薄入口（module 形式，非包 `__main__`） |
+| `backend/entry_packaged.py` | frozen 后端支持 `--mcp`：走 `app.mcp.server.main` 而不是 HTTP 后端 |
+| `scripts/acceptance/meeting-copilot-mcp.cmd` | 启动器（冻结 exe `--mcp` 优先，源码布局 `python -m app.mcp_server`），`MC_DATA_DIR` 默认 `%APPDATA%\Meeting Copilot\data` |
+| `docs/09-deployment/02-本地只读MCP-Server配置指南-v1.0.md` | Claude Desktop / Cursor `mcpServers` 配置示例 + 8 工具表 + 边界 |
+| `docs/07-testing/README.md` | §3.1 新增 Wave 20 行（30 → 32 文件） |
+| `backend/tests/test_mcp_server.py` | 14 用例（协议帧 / 8 工具 / 只读断言 / 不暴露 / BM25 / 上限） |
+| `backend/tests/test_mcp_wal_concurrency.py` | 4 用例（WAL 并发 / 子进程 stdio 冒烟 / 启动器存在） |
+
+## 2. 门禁实测（本机，Windows）
+
+| 命令 | 结果 |
+|---|---|
+| `python tools/check-architecture.py` | **PASSED** 5 规则 / 0 违规（78 文件） |
+| `pytest backend/tests -q` | **437 passed**（develop 基线 419 + 本 PR 18） |
+| `pytest e2e -q -rs` | **34 passed，0 skip** |
+| `python -m unittest discover -s tools -p "test_*.py"` | **47 OK** |
+| 前端 typecheck / test / build | 未改动前端，本地未执行（CI 全量执行）；PyInstaller 冻结冒烟 **NOT_EXECUTED** |
+| `python -m app.mcp_server --help` | 正常（argparse） |
+
+## 3. 边界 / 安全（对照 22 号裁决）
+
+- **只读**：`open_readonly()` 用 `file:...?mode=ro` URI + `PRAGMA query_only=ON`；`test_readonly_connection_rejects_writes` 断言 DELETE / UPDATE / CREATE 都会 `sqlite3.OperationalError`；DB 未被改动。
+- **不监听端口、不需要 `MC_AUTH_TOKEN`、无网络**：`test_no_network_calls_made_by_tools` monkeypatch `socket.socket` 为爆炸；`search_kb` 只 `bm25_rank`。
+- **不暴露**：`TOOL_DEFINITIONS` 与 8 个工具返回 json dump 都断言不含 `explanations` / `meeting_qas` / `utterance_voiceprints` / `app_settings` / `sk-secret`。
+- **上限**：`get_transcript` 分页 200 句/页（clamp）；`content` 截断至 4,000 字符。
+- **零新依赖**：未引入 `mcp` SDK；JSON-RPC 帧自实现。
+- **WAL 并发**：只读连接 + 50 条写入 / 并发读线程通过；`total == 100` 一致。
+
+## 4. Mock / Real 边界
+
+- **REAL**：本机 SQLite（临时库）、`python -m app.mcp_server` 子进程 stdio 冒烟、架构门禁。
+- **MOCK / SYNTHETIC**：示例数据为测试构造。
+- **NOT_EXECUTED**：真实 Claude Desktop / Cursor 客户端联调、真实安装包内 `meeting-copilot-backend.exe --mcp` 冻结路径验证、PyInstaller 冻结冒烟。
+
+## 5. 遗留
+
+- 真实 MCP 客户端握手 `NOT_EXECUTED`（未装 Claude Desktop / Cursor）。
+- `entry_packaged.py --mcp` 的冻结路径未在本机冻结冒烟（下次 `build-win-installer.ps1` 时覆盖）。
+- 22 号裁决 §6 遗留：不暴露解释卡片/追问记录（已按默认）。
