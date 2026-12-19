@@ -1,4 +1,4 @@
-# Wave 20 本地只读 MCP Server — 验收报告（CCR-013 / 22 号裁决）
+﻿# Wave 20 本地只读 MCP Server — 验收报告（CCR-013 / 22 号裁决）
 
 - **日期**：2026-12-19
 - **分支**：`feat/wave-20-local-mcp-server`（base `develop` @ `e0b2998`）
@@ -16,7 +16,7 @@
 | `backend/app/mcp_server.py` | `python -m app.mcp_server` 薄入口（module 形式，非包 `__main__`） |
 | `backend/entry_packaged.py` | frozen 后端支持 `--mcp`：走 `app.mcp.server.main` 而不是 HTTP 后端 |
 | `scripts/acceptance/meeting-copilot-mcp.cmd` | 启动器（冻结 exe `--mcp` 优先，源码布局 `python -m app.mcp_server`），`MC_DATA_DIR` 默认 `%APPDATA%\Meeting Copilot\data` |
-| `docs/09-deployment/02-本地只读MCP-Server配置指南-v1.0.md` | Claude Desktop / Cursor `mcpServers` 配置示例 + 8 工具表 + 边界 |
+| `docs/09-deployment/02-本地只读MCP-Server配置指南-v1.0.md` | Claude Desktop / Cursor / **DeepSeek Harness**（`@deepseek-ai/dsh-mcp-client`）配置示例 + 8 工具表 + 边界 |
 | `docs/07-testing/README.md` | §3.1 新增 Wave 20 行（30 → 32 文件） |
 | `backend/tests/test_mcp_server.py` | 23 用例（协议帧 / 8 工具 / 只读断言 / 不暴露 + 禁表哨兵 / BM25 / 上限 clamp / 协议边界帧 / range 过滤 / LIKE 转义 / entry_packaged --mcp） |
 | `backend/tests/test_mcp_wal_concurrency.py` | 4 用例（WAL 并发 / 子进程 stdio 冒烟 / 启动器存在） |
@@ -45,11 +45,11 @@
 
 - **REAL**：本机 SQLite（临时库）、`python -m app.mcp_server` 子进程 stdio 冒烟、架构门禁。
 - **MOCK / SYNTHETIC**：示例数据为测试构造。
-- **NOT_EXECUTED**：真实 Claude Desktop / Cursor 客户端联调、真实安装包内 `meeting-copilot-backend.exe --mcp` 冻结路径验证、PyInstaller 冻结冒烟。
+- **NOT_EXECUTED**：真实 Claude Desktop / Cursor / DeepSeek Harness 客户端联调、真实安装包内 `meeting-copilot-backend.exe --mcp` 冻结路径验证、PyInstaller 冻结冒烟。
 
 ## 5. 遗留
 
-- 真实 MCP 客户端握手 `NOT_EXECUTED`（未装 Claude Desktop / Cursor）。
+- 真实 MCP 客户端握手 `NOT_EXECUTED`（未装 Claude Desktop / Cursor；DeepSeek Harness 已装在 `E:\softWare\DeepSeekHarness` 并自带 `dsh-mcp-client`，但未实际接入验证）。
 - `entry_packaged.py --mcp` 的冻结路径未在本机冻结冒烟（下次 `build-win-installer.ps1` 时覆盖）。
 - 22 号裁决 §6 遗留：不暴露解释卡片/追问记录（已按默认）。
 
