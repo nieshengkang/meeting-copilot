@@ -1,6 +1,6 @@
 # Wave 20 研发计划（本地只读 MCP Server）
 
-- **状态**：`READY`（2026-12-19 人工 CTO 批准 `22 号裁决` / `CCR-013`；待开工）
+- **状态**：`DONE`（三项完成；PR #119 经三轮独立 Reviewer 复审「建议合并」与人工 CTO 批准，已合入 `develop`（`dcc31c6`））
 - **基线版本**：`v1.12.1`（`main = develop = v1.12.1`；`DONE 82 / BACKLOG 1 / SUPERSEDED 1`）
 - **上位依据**：`OD-033`（2026-12-12 CTO 认可方向）· [CCR-013](../ccr/CCR-013-local-mcp-server-draft.md) · [22 号增量裁决](../docs/01-prd/22-Wave20-本地只读MCP-Server增量裁决-v1.0.md) · [Contract 01](../docs/04-api/01-Local-Core-Contract-v0.1.md) §2.1
 - **契约与后端影响**：Contract 01 新增 §3.8（本地只读 MCP 进程 stdio）+ §5 修订记录；**零 Schema 变更**（`SCHEMA_VERSION = 7`）；**零新增依赖**；**零前端改动**
