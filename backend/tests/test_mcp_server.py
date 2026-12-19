@@ -1,4 +1,4 @@
-"""Wave 20 tests: local read-only MCP server (CCR-013 / 22 号裁决, M20-BE-001).
+﻿"""Wave 20 tests: local read-only MCP server (CCR-013 / 22 号裁决, M20-BE-001).
 
 Covers the stdio JSON-RPC 2.0 frames (initialize / tools/list / tools/call), the 8
 read-only tools, the read-only guarantee (write SQL must fail), the forbidden-field
@@ -397,3 +397,192 @@ def test_no_network_calls_made_by_tools(tmp_path: Path, monkeypatch: pytest.Monk
     server = McpServer(_toolbox(db_path))
     assert _call(server, "search_kb", {"query": "积分过期"})["is_mock"] is True
     assert _call(server, "get_usage")["totals"]["records"] == 1
+
+
+# ---------------------------------------------------------------------------
+# Wave 20 复审修复新增测试（reviewer-119 反馈）
+# ---------------------------------------------------------------------------
+
+
+def _seed_forbidden_sentinels(db_path: Path) -> dict[str, str]:
+    """Insert one sentinel row in every forbidden table; return {table: sentinel}."""
+    sentinels = {
+        "explanations": "LEAK_ANCHOR_EXPL",
+        "meeting_qas": "LEAK_ANCHOR_QA",
+        "utterance_voiceprints": "LEAK_ANCHOR_VP",
+        "app_settings": "LEAK_ANCHOR_SET",
+    }
+    with sqlite3.connect(str(db_path)) as conn:
+        conn.execute(
+            "INSERT INTO segments (id, meeting_id, seq_num, speaker_id, speaker_name, speaker_color, "
+            "start_ms, end_ms, raw_text, created_at) "
+            "VALUES ('seg_s', 'mtg_1', 1, 'spk_other', '他人', '#2563eb', 0, 1000, 'raw', '2026-12-19T00:00:00Z')"
+        )
+        conn.execute(
+            "INSERT INTO explanations (segment_id, meeting_id, content_md, updated_at) VALUES ('seg_s', 'mtg_1', ?, '2026-12-19T00:00:00Z')",
+            (sentinels["explanations"],),
+        )
+        conn.execute(
+            "INSERT INTO meeting_qas (id, meeting_id, question, answer_md, created_at) VALUES (?, 'mtg_1', ?, ?, '2026-12-19T00:00:00Z')",
+            (sentinels["meeting_qas"], sentinels["meeting_qas"], sentinels["meeting_qas"]),
+        )
+        utt = conn.execute("SELECT id FROM utterances LIMIT 1").fetchone()
+        if utt is not None:
+            conn.execute(
+                "INSERT OR REPLACE INTO utterance_voiceprints "
+                "(utterance_id, meeting_id, speaker_id, embedding_blob, duration_ms, created_at_ms) "
+                "VALUES (?, 'mtg_1', 'spk_other', ?, 1, 1)",
+                (utt[0], sentinels["utterance_voiceprints"].encode()),
+            )
+        conn.execute(
+            "INSERT OR REPLACE INTO app_settings (key, value_json, updated_at_ms) VALUES (?, ?, 1)",
+            (sentinels["app_settings"], sentinels["app_settings"]),
+        )
+    return sentinels
+
+
+def test_forbidden_tables_sentinel_rows_never_leak(tmp_path: Path) -> None:
+    """Seed a sentinel row in EVERY forbidden table; no tool may return the sentinel."""
+    db_path, _ = _seed_db(tmp_path)
+    sentinels = _seed_forbidden_sentinels(db_path)
+
+    server = McpServer(_toolbox(db_path))
+    calls = {
+        "list_meetings": {"limit": 10},
+        "get_meeting": {"meeting_id": "mtg_1"},
+        "get_transcript": {"meeting_id": "mtg_1"},
+        "get_summary": {"meeting_id": "mtg_1"},
+        "search_meetings": {"q": "积分", "limit": 10},
+        "search_kb": {"query": "积分过期", "top_k": 5},
+        "list_terms": {},
+        "get_usage": {},
+    }
+    for name, args in calls.items():
+        blob = json.dumps(_call(server, name, args), ensure_ascii=False)
+        for anchor in sentinels.values():
+            assert anchor not in blob, (name, anchor)
+
+
+def test_get_transcript_real_page_size_cap_and_clamps(tmp_path: Path) -> None:
+    db_path, _ = _seed_db(tmp_path)
+    with sqlite3.connect(str(db_path)) as conn:
+        for i in range(250):
+            conn.execute(
+                "INSERT INTO utterances (id, meeting_id, speaker_id, channel, text, start_ms, end_ms, created_at) "
+                "VALUES (?, 'mtg_1', 'spk_other', 'loopback', ?, ?, ?, '2026-12-19T00:00:00Z')",
+                (f"u_p{i}", f"句子{i}", 10000 + i, 10000 + i + 1),
+            )
+    toolbox = _toolbox(db_path)
+    page = toolbox.get_transcript(meeting_id="mtg_1")
+    assert page["limit"] == MCP_TRANSCRIPT_PAGE_SIZE
+    assert len(page["utterances"]) == MCP_TRANSCRIPT_PAGE_SIZE
+    assert page["total"] == 252
+    big = toolbox.get_transcript(meeting_id="mtg_1", limit=100000)
+    assert big["limit"] == MCP_TRANSCRIPT_PAGE_SIZE
+    assert len(big["utterances"]) == MCP_TRANSCRIPT_PAGE_SIZE
+    neg = toolbox.get_transcript(meeting_id="mtg_1", limit=-1)
+    assert neg["limit"] == 1
+    assert len(neg["utterances"]) == 1
+    assert toolbox.list_meetings(limit=100000)["limit"] == 100
+
+
+def test_search_kb_top_k_clamp(tmp_path: Path) -> None:
+    db_path, _ = _seed_db(tmp_path)
+    toolbox = _toolbox(db_path)
+    assert toolbox.search_kb(query="积分过期", top_k=999)["top_k"] == 20
+    assert toolbox.search_kb(query="积分过期", top_k=0)["top_k"] == 1
+
+
+def test_protocol_boundary_frames(tmp_path: Path) -> None:
+    db_path, _ = _seed_db(tmp_path)
+    server = McpServer(_toolbox(db_path))
+
+    r = server.handle(["hello"])  # type: ignore[arg-type]
+    assert r is not None and r["error"]["code"] == -32600
+
+    stdout = io.StringIO()
+    serve(server, stdin=io.StringIO("not json\n"), stdout=stdout)
+    payload = json.loads(stdout.getvalue().splitlines()[0])
+    assert payload["error"]["code"] == -32700
+
+    stdout2 = io.StringIO()
+    batch = [
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
+        {"jsonrpc": "2.0", "id": 2, "method": "initialize", "params": {}},
+    ]
+    serve(server, stdin=io.StringIO(json.dumps(batch) + "\n"), stdout=stdout2)
+    parsed = json.loads(stdout2.getvalue().splitlines()[0])
+    assert isinstance(parsed, list) and len(parsed) == 2
+
+    r2 = server.handle(
+        {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "get_meeting", "arguments": {}}}
+    )
+    assert r2 is not None and r2["error"]["code"] == -32602
+
+
+def test_get_usage_range_actually_filters(tmp_path: Path) -> None:
+    db_path, _ = _seed_db(tmp_path)
+    with sqlite3.connect(str(db_path)) as conn:
+        conn.execute(
+            "INSERT INTO usage_records (id, meeting_id, kind, provider, model, is_mock, audio_ms, "
+            "input_tokens, output_tokens, estimated_cost_cny, created_at) "
+            "VALUES ('usg_old', NULL, 'asr', 'volcengine', 'seedasr_twopass', 0, 1000, 0, 0, 0.01, "
+            "'2020-01-01T00:00:00Z')"
+        )
+    toolbox = _toolbox(db_path)
+    assert toolbox.get_usage(range="all")["totals"]["records"] == 2
+    assert toolbox.get_usage(range="7d")["totals"]["records"] == 1
+    assert toolbox.get_usage(range="7d")["window"]["start_iso"] is not None
+    assert toolbox.get_usage(range="30d")["totals"]["records"] == 1
+
+
+def test_search_meetings_escapes_backslash_and_wildcards(tmp_path: Path) -> None:
+    db_path, _ = _seed_db(tmp_path)
+    with sqlite3.connect(str(db_path)) as conn:
+        conn.execute(
+            "INSERT INTO utterances (id, meeting_id, speaker_id, channel, text, start_ms, end_ms, created_at) "
+            "VALUES ('utt_bs', 'mtg_1', 'spk_other', 'loopback', ?, 9000, 9500, '2026-12-19T00:00:00Z')",
+            ("路径 C:\\temp\\a 100% _x",),
+        )
+    toolbox = _toolbox(db_path)
+    hit = toolbox.search_meetings(q="C:\\temp", limit=10)
+    assert any(h["utterance_id"] == "utt_bs" for h in hit["hits"]), hit
+    wc = toolbox.search_meetings(q="100%", limit=10)
+    assert any(h["utterance_id"] == "utt_bs" for h in wc["hits"])
+    star = toolbox.search_meetings(q="%", limit=10)
+    assert all(h["utterance_id"] == "utt_bs" for h in star["hits"])
+
+
+def test_entry_packaged_mcp_flag_present() -> None:
+    entry = (Path(__file__).resolve().parents[1] / "entry_packaged.py").read_text(encoding="utf-8")
+    assert '"--mcp"' in entry
+    assert "app.mcp.server" in entry
+
+
+def test_launcher_included_in_electron_builder_and_is_crlf() -> None:
+    root = Path(__file__).resolve().parents[2]
+    builder = (root / "frontend" / "electron-builder.yml").read_text(encoding="utf-8")
+    assert "meeting-copilot-mcp.cmd" in builder
+    cmd = (root / "scripts" / "acceptance" / "meeting-copilot-mcp.cmd").read_bytes()
+    assert b"\r\n" in cmd, "launcher must be CRLF for cmd.exe"
+    assert cmd.decode("utf-8").count("\r\n") > 10
+
+def test_entry_packaged_mcp_strips_flag_and_forwards_db(monkeypatch) -> None:
+    """`entry_packaged.main()` with `--mcp --db X` delegates to app.mcp.server.main with the
+    --mcp flag removed; without --mcp it must NOT import the mcp server."""
+    import sys as _sys
+
+    import entry_packaged
+
+    captured: dict[str, object] = {}
+
+    def fake_mcp_main(argv):
+        captured["argv"] = list(argv)
+        return 0
+
+    monkeypatch.setattr(_sys, "argv", ["meeting-copilot-backend.exe", "--mcp", "--db", "C:/x/mc.db"])
+    monkeypatch.setattr("app.mcp.server.main", fake_mcp_main)
+    with pytest.raises(SystemExit) as exc:
+        entry_packaged.main()
+    assert exc.value.code == 0
+    assert captured["argv"] == ["--db", "C:/x/mc.db"]

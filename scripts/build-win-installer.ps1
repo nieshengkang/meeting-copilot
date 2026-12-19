@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Builds the standalone Meeting Copilot Windows NSIS installer (.exe) with bundled Python backend.
 .DESCRIPTION
@@ -407,6 +407,18 @@ if (Test-Path -LiteralPath $ShippedBackendExe) {
     }
 } else {
     Write-Host "（未找到 win-unpacked 副本，跳过包内后端 exe 签名核验）"
+}
+
+# ---- Wave 20 / CCR-013：本地只读 MCP Server 启动器必须随安装包（extraResources）----
+$ShippedMcpLauncher = Join-Path $ReleaseDir "win-unpacked\resources\meeting-copilot-mcp.cmd"
+if (Test-Path -LiteralPath $ShippedMcpLauncher) {
+    Write-Host "包内 MCP 启动器 : $ShippedMcpLauncher"
+} else {
+    throw "包内缺少 MCP 启动器（win-unpacked\resources\meeting-copilot-mcp.cmd）：CCR-013 / 22 号裁决要求随安装包提供。"
+}
+$ShippedMcpBackendExe = Join-Path $ReleaseDir "win-unpacked\resources\backend\meeting-copilot-backend.exe"
+if (-not (Test-Path -LiteralPath $ShippedMcpBackendExe)) {
+    Write-Host "（未找到包内后端 exe，MCP 启动器将回退到源码布局）"
 }
 
 # ---- 更新资产：确认 / 补齐 latest.yml 与 blockmap ----

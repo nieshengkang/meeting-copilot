@@ -254,7 +254,12 @@ class McpToolbox:
             raise McpToolError("q (query) is required")
         safe_limit = self._clamp(limit, default=20, low=1, high=MCP_MAX_LIMIT)
         cleaned = q.strip()
-        escaped = cleaned.lower().replace("%", "\\%").replace("_", "\\_")
+        escaped = (
+            cleaned.lower()
+            .replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        )
         like_pattern = "%" + escaped + "%"
         with self._connect() as conn:
             rows = conn.execute(
@@ -393,9 +398,22 @@ class McpToolbox:
     def get_usage(self, *, range: str = "all") -> dict[str, Any]:
         valid = {"all", "30d", "7d"}
         rng = range if isinstance(range, str) and range in valid else "all"
+
+        # Apply the same local-calendar window as `compute_usage_window` (7d / 30d / all):
+        # `[start_iso, end_iso)` in UTC.  `all` has no lower bound.
+        from app.domain.v1enh.usage import compute_usage_window
+
+        start_iso, end_iso, _dates = compute_usage_window(range_key=rng, tz_offset_minutes=0)
+        where_parts: list[str] = ["created_at < ?"]
+        params: list[Any] = [end_iso]
+        if start_iso is not None:
+            where_parts.insert(0, "created_at >= ?")
+            params.insert(0, start_iso)
+        where_sql = " AND ".join(where_parts)
+
         with self._connect() as conn:
             row = conn.execute(
-                """
+                f"""
                 SELECT COUNT(*) AS total_records,
                        COALESCE(SUM(CASE WHEN kind = 'asr' THEN audio_ms ELSE 0 END), 0) AS asr_ms,
                        COALESCE(SUM(CASE WHEN kind = 'llm' THEN input_tokens ELSE 0 END), 0) AS llm_in,
@@ -403,10 +421,12 @@ class McpToolbox:
                        COALESCE(SUM(CASE WHEN kind = 'embedding' THEN input_tokens + output_tokens ELSE 0 END), 0) AS emb_tok,
                        COALESCE(SUM(CASE WHEN is_mock = 0 THEN estimated_cost_cny ELSE 0.0 END), 0.0) AS cost_cny
                 FROM usage_records
-                """
+                WHERE {where_sql}
+                """,
+                tuple(params),
             ).fetchone()
             by_provider = conn.execute(
-                """
+                f"""
                 SELECT kind, provider, model,
                        COUNT(*) AS records,
                        COALESCE(SUM(audio_ms), 0) AS audio_ms,
@@ -414,21 +434,26 @@ class McpToolbox:
                        COALESCE(SUM(output_tokens), 0) AS output_tokens,
                        COALESCE(SUM(estimated_cost_cny), 0.0) AS estimated_cost_cny
                 FROM usage_records
+                WHERE {where_sql}
                 GROUP BY kind, provider, model
                 ORDER BY kind, provider, model
-                """
+                """,
+                tuple(params),
             ).fetchall()
             by_day = conn.execute(
-                """
+                f"""
                 SELECT substr(created_at, 1, 10) AS day,
                        COALESCE(SUM(estimated_cost_cny), 0.0) AS estimated_cost_cny,
                        COUNT(*) AS records
                 FROM usage_records
+                WHERE {where_sql}
                 GROUP BY day ORDER BY day
-                """
+                """,
+                tuple(params),
             ).fetchall()
         return {
             "range": rng,
+            "window": {"start_iso": start_iso, "end_iso": end_iso},
             "totals": {
                 "records": int(row["total_records"] or 0),
                 "asr_ms": int(row["asr_ms"] or 0),

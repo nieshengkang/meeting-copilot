@@ -28,8 +28,13 @@ set "MC_DATA_DIR=%MC_DATA_DIR%"
 set "MCP_DB=%MC_DATA_DIR%\meeting_copilot.db"
 
 rem 2) Locate the backend entry.  Prefer the bundled frozen sidecar if one is next to us
-rem    (installed layout: resources\backend\meeting-copilot-backend.exe), else the source
-rem    layout (python -m app.mcp_server with MC_PYTHON_BIN or python on PATH).
+rem    (installed layout: the launcher sits in resources\ → resources\backend\..., or in the
+rem    app root → resources\backend\...), else the source layout (python -m app.mcp_server
+rem    with MC_PYTHON_BIN or python on PATH).
+if exist "%~dp0backend\meeting-copilot-backend.exe" (
+  set "MCP_EXE=%~dp0backend\meeting-copilot-backend.exe"
+  goto :run_exe
+)
 if exist "%~dp0resources\backend\meeting-copilot-backend.exe" (
   set "MCP_EXE=%~dp0resources\backend\meeting-copilot-backend.exe"
   goto :run_exe

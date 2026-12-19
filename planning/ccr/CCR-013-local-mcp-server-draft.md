@@ -39,7 +39,7 @@
 | `list_meetings` | `limit?`（默认 20，≤ 100）、`offset?` | 会议列表：`meeting_id`、`title`、`started_at`、`ended_at`、`status`、说话人数 | `meetings` |
 | `get_meeting` | `meeting_id` | 会议元信息 + 说话人列表 | `meetings`、`speakers` |
 | `get_transcript` | `meeting_id`、`limit?`、`offset?` | 转写逐句（`utterance_id`、`speaker`、`start_ms`、`end_ms`、`text`） | `utterances` |
-| `get_summary` | `meeting_id` | 纪要（`summary_md` / `sections`、`generated_at`、`is_mock`） | `summaries` |
+| `get_summary` | `meeting_id` | 纪要（`content_md`、`is_mock`、`created_at`、`updated_at`） | `summaries` |
 | `search_meetings` | `q`、`limit?` | 跨会议全文命中（会议 + 片段） | `meetings`（like + 现有 search 口径） |
 | `search_kb` | `query`、`kb_ids?`、`top_k?`（默认 5，≤ 20） | 本地 BM25 命中：`chunk_id`、`doc_id`、`kb_id`、`doc_name`、`version`、`heading_path`、`content`、`bm25_score`、`is_mock: true` | `kb_chunks`、`kb_documents`（仅 `enabled` 且 `status='ready'`） |
 | `list_terms` | `kb_id?` | 术语表（`term`、`definition`、`kb_id`） | `kb_terms` |
