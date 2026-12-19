@@ -26,10 +26,11 @@ CI 触发：PR 与 push 到 `develop` / `main`；PR 按改动路径分类（宁�
 
 ## 3. 测试套件矩阵
 
-### 3.1 `backend/tests/`（30 个文件）
+### 3.1 `backend/tests/`（32 个文件）
 
 | 领域 | 文件 | 覆盖要点 |
 |---|---|---|
+| 本地只读 MCP（Wave 20） | `test_mcp_server.py`、`test_mcp_wal_concurrency.py` | JSON-RPC 2.0 stdio 帧（initialize / tools/list / tools/call）、8 个只读工具、只读断言（写 SQL 必须失败）、不暴露字段（explanations / meeting_qas / utterance_voiceprints / app_settings / 密钥）、本地 BM25 仅限、零网络、返回上限、WAL 并发、`python -m app.mcp_server` 子进程 stdio 冒烟 |
 | 启动 / 配置 / 安全 | `test_config_and_startup.py`、`test_security_and_logging.py`、`test_settings_and_secrets.py`、`test_connectivity.py`、`test_network_policy.py` | 环回强制、token 鉴权（401 / 4401）、`server.ready` 握手、日志脱敏、设置默认值与密钥零落盘、连通性测试、NetworkPolicy（auto / direct / system / custom、错误分类、上游错误透传） |
 | 可观测性（Wave 18） | `test_diagnostics_logging.py`、`test_diagnostics_export.py` | 日志按天滚动、7 天保留与 50 MB 清理（删最旧 / 保留当日）、`MC_LOG_FILE_ENABLED=false` 不落盘、写入期脱敏、诊断包 zip 白名单与黑名单、注入假密钥后包内不出现、无 Token `401`、导出只读、WS 事件按名计数、最近错误摘要脱敏 |
 | 声纹重聚类（Wave 18） | `test_recluster.py` | 逐句声纹落库（仅 192 维向量）、Schema v7 迁移与级联、numpy 平均链接聚类、建议只读幂等、应用后归属 / 质心一致、空说话人移除规则（未改名才移除） |

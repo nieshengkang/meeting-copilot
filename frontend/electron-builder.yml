@@ -20,6 +20,9 @@ extraResources:
       - "**/*"
   - from: resources/icon.ico
     to: icon.ico
+  # Wave 20 / CCR-013：本地只读 MCP Server 启动器（与 resources\backend\ 同级，启动器按 %~dp0resources\backend\ 找冻结 exe）。
+  - from: ../scripts/acceptance/meeting-copilot-mcp.cmd
+    to: meeting-copilot-mcp.cmd
 win:
   target:
     - target: nsis
