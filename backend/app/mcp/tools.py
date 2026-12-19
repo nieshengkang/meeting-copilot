@@ -254,7 +254,8 @@ class McpToolbox:
             raise McpToolError("q (query) is required")
         safe_limit = self._clamp(limit, default=20, low=1, high=MCP_MAX_LIMIT)
         cleaned = q.strip()
-        like_pattern = f"%{cleaned.lower().replace('%', '\\%').replace('_', '\\_')}%"
+        escaped = cleaned.lower().replace("%", "\\%").replace("_", "\\_")
+        like_pattern = "%" + escaped + "%"
         with self._connect() as conn:
             rows = conn.execute(
                 """
