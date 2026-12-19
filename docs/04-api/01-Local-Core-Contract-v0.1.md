@@ -311,6 +311,17 @@ Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确�
 - WS 事件计数为进程内存计数器（进程重启归零），只统计事件名，不含 payload。
 - 包内日志体积上限约为两个 50 MB（后端与主进程各自限额）；`runtime.log_max_total_bytes` 仅表示后端上限。
 
+### 3.8 本地只读 MCP 进程（stdio，CCR-013）
+
+- 入口：`python -m app.mcp_server`，**stdio** 传输（JSON-RPC 2.0 帧：`initialize` / `tools/list` / `tools/call`），由外部 MCP 客户端（Claude Desktop / Cursor / Codex）自行拉起；**不随桌面端启动**、**不监听任何端口**、**不需要 `MC_AUTH_TOKEN`**。
+- 以 `mode=ro` **只读**打开 `MC_DATA_DIR/meeting_copilot.db`（`PRAGMA query_only=ON`）、不写数据、不读取密钥、**不发任何网络请求**（不调 provider / Embedding / LLM）。
+- **与 §2.1 鉴权红线的关系**：§2.1 约束的是监听 TCP 的 REST / WS 服务；stdio 进程无端口、无网络面、只读，不构成新的鉴权面。
+- **只读工具集（8 个）**：`list_meetings`、`get_meeting`、`get_transcript`、`get_summary`、`search_meetings`、`search_kb`、`list_terms`、`get_usage`（入参 / 返回见 CCR-013 §3）。
+- **禁止暴露**：`explanations`、`meeting_qas`、`utterance_voiceprints`、`app_settings` 原文、密钥、原始音频路径。
+- `search_kb` 仅本地 BM25（`jieba` + `rank_bm25`），返回 `is_mock: true`；**不做向量检索**。
+- 返回上限：`get_transcript` 默认 200 句/页；单条 `content` ≤ 4,000 字符。
+- 配套：安装包附 `meeting-copilot-mcp.cmd` 启动器 + `docs/09-deployment/` 配置示例；**零新增依赖**（不引官方 `mcp` SDK）。
+
 ---
 
 ## 4. WebSocket 事件协议（`/ws/events`）
@@ -353,3 +364,4 @@ Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确�
 | 2026-12-11 | 状态 `Draft` → `Approved`；补齐 Electron 侧与声纹模型目录环境变量；`MC_LOG_LEVEL` 补全 5 级；`MC_DATA_DIR` 更正为「日志不落盘」；`control` 动作补全并指向 Contract 03 §5.4；§4.2 由「预留」改为「已启用」并说明解释失败走通用 `error`；`version` 示例由 `0.1.0` 对齐为产品版本 `1.9.0` | [CCR-007](../../planning/ccr/CCR-007-docs-alignment-with-current-implementation.md)（人工 CTO 2026-12-11 批准） |
 | 2026-12-14 | 新增 `MC_LOG_FILE_ENABLED` 环境变量与 §3.7 诊断包导出（脱敏 zip）；`MC_DATA_DIR` 补 `logs/` 与按天滚动说明（19 号裁决 #1 / #2 重新入范围） | [CCR-014](../../planning/ccr/CCR-014-observability-reentry-draft.md)（人工 CTO 2026-12-14 批准） |
 | 2026-12-15 | §3.5 错误 `details.network` 扩展 `http_status` / `upstream_code` / `upstream_message`（JSON 白名单 + 运行期密钥两次脱敏 + fail-closed + 8 KB 解析上限），`advice` 动态文案限定 `400 / 401 / 403 / 429`，`message` / 错误码映射 / 前端展示不变 | [CCR-019](../../planning/ccr/CCR-019-upstream-error-detail-and-advice.md)（人工 CTO 2026-12-15 批准） |
+| 2026-12-19 | 新增 §3.8 本地只读 MCP 进程（stdio）：`python -m app.mcp_server`，只读 SQLite、不监听端口、不要 `MC_AUTH_TOKEN`、8 个只读工具、`search_kb` 仅本地 BM25；禁止暴露 `explanations` / `meeting_qas` / `utterance_voiceprints` / `app_settings` 原文 / 密钥 / 原始音频路径 | [CCR-013](../../planning/ccr/CCR-013-local-mcp-server-draft.md) / [22 号裁决](../01-prd/22-Wave20-本地只读MCP-Server增量裁决-v1.0.md)（人工 CTO 2026-12-19 批准） |
