@@ -1,4 +1,4 @@
-﻿"""Wave 20 tests: local read-only MCP server (CCR-013 / 22 号裁决, M20-BE-001).
+"""Wave 20 tests: local read-only MCP server (CCR-013 / 22 号裁决, M20-BE-001).
 
 Covers the stdio JSON-RPC 2.0 frames (initialize / tools/list / tools/call), the 8
 read-only tools, the read-only guarantee (write SQL must fail), the forbidden-field
@@ -135,9 +135,16 @@ def _seed_db(tmp_path: Path) -> tuple[Path, Database]:
         is_mock=False,
         audio_ms=60_000,
         estimated_cost_cny=0.075,
-        created_at="2026-12-19T01:00:00Z",
+        created_at=_recent_iso(),
     )
     return db.db_path, db
+
+
+def _recent_iso() -> str:
+    """A timestamp inside the 7d/30d windows relative to now (avoids a test time bomb)."""
+    from datetime import datetime, timedelta, timezone
+
+    return (datetime.now(timezone.utc) - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _toolbox(db_path: Path) -> McpToolbox:
@@ -353,7 +360,11 @@ def test_list_terms_and_get_usage(tmp_path: Path) -> None:
     assert usage["totals"]["records"] == 1
     assert usage["totals"]["asr_ms"] == 60_000
     assert usage["by_provider"][0]["provider"] == "volcengine"
-    assert usage["by_day"][0]["day"] == "2026-12-19"
+    with sqlite3.connect(str(db_path)) as conn:
+        seeded_day = conn.execute(
+            "SELECT substr(created_at, 1, 10) FROM usage_records WHERE id = 'usg_1'"
+        ).fetchone()[0]
+    assert usage["by_day"][0]["day"] == seeded_day
 
 
 # ---------------------------------------------------------------------------

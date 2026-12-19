@@ -57,7 +57,7 @@
 
 | 级别 | 问题 | 修复 |
 |---|---|---|
-| Blocking | 启动器 .cmd 是 LF 行尾（cmd.exe 无法解析） | 转 CRLF + 新增 .gitattributes（*.cmd text eol=crlf）；fresh clone 验证 CR 71 个 |
+| Blocking | 启动器 .cmd 是 LF 行尾（cmd.exe 无法解析） | 转 CRLF + 新增 .gitattributes（*.cmd text eol=crlf）；fresh clone 验证 CR 83 个（含 ../../backend 源码候选修复后） |
 | Blocking | 安装包未打启动器（extraResources 缺） | electron-builder.yml extraResources 加 ../scripts/acceptance/meeting-copilot-mcp.cmd → meeting-copilot-mcp.cmd；uild-win-installer.ps1 加包内存在性断言；启动器补 %~dp0backend\... 路径 |
 | High | get_usage(range) 未过滤（三查询全表聚合） | 复用 compute_usage_window 加 WHERE created_at >= ? AND created_at < ?（all 无下限）；返回 window；补 7d/30d/all 过滤测试 |
 | High | search_meetings LIKE 转义漏反斜杠 | 补齐 \\ → \\\\（同 _escape_like）；补反斜杠/通配符测试 |
@@ -68,3 +68,15 @@
 | Low | 验收报告 78 文件 → 实为 79 | 已改 79 |
 | Low | 09-deployment README 未列新指南 | 已加链接 |
 | Low | entry_packaged --mcp 无单测 | 补 	est_entry_packaged_mcp_strips_flag_and_forwards_db |
+
+## 7. 第二轮复审修复（结论：建议合并）
+
+| 级别 | 问题 | 修复 |
+|---|---|---|
+| Medium | uild-win-installer.ps1 被改为 UTF-8 丢了 BOM（原为 UTF-16 LE） | 恢复 UTF-16 LE 编码（含 BOM），仅保留 Wave 20 block 的 10 行新增 |
+| Medium | 启动器源码路径 %~dp0backend\... 与 %~dp0..\backend\... 从 scripts\acceptance\ 都够不着 | 加 %~dp0..\..\backend\app\mcp\__main__.py 候选（repo 根） |
+| Medium | 	est_get_usage_range_actually_filters 是时间炸弹（seed 固定 2026-12-19） | 改 _recent_iso()（now-1h）为 seed；y_day 断言从 DB 读实际 day |
+| Low | 	est_mcp_server.py 有 UTF-8 BOM | 已移除 |
+| Low | 验收报告（CR 71 → 83、uild/	est 拼写）| 已改 |
+| Low | CCR-013 get_usage 行未提 window | 已补 |
+| Low | list_terms(kb_id=...) 不过滤 .enabled=1 | 已加（与无 kb_id 分支一致） |

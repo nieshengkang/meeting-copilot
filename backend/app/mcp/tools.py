@@ -375,7 +375,7 @@ class McpToolbox:
                     """
                     SELECT t.kb_id, t.term, t.definition
                     FROM kb_terms t JOIN knowledge_bases b ON b.id = t.kb_id
-                    WHERE t.kb_id = ? ORDER BY t.term
+                    WHERE t.kb_id = ? AND b.enabled = 1 ORDER BY t.term
                     """,
                     (kb_id,),
                 ).fetchall()

@@ -65,6 +65,13 @@ if exist "%~dp0backend\app\mcp\__main__.py" (
   popd >nul
   exit /b %MCP_EXIT%
 )
+if exist "%~dp0..\..\backend\app\mcp\__main__.py" (
+  pushd "%~dp0..\..\backend" >nul
+  "%MCP_PY%" -m app.mcp_server --db "%MCP_DB%" %*
+  set "MCP_EXIT=%ERRORLEVEL%"
+  popd >nul
+  exit /b %MCP_EXIT%
+)
 if exist "%~dp0..\backend\app\mcp\__main__.py" (
   pushd "%~dp0..\backend" >nul
   "%MCP_PY%" -m app.mcp_server --db "%MCP_DB%" %*
