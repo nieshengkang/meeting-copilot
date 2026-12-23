@@ -1,0 +1,4 @@
+﻿exit_code=0
+duration_s=146.06
+command=python -m pytest backend/tests -q -rs
+

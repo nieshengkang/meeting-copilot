@@ -4,13 +4,13 @@
 
 - **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.12.2 生产稳定版）`
 - **MODE**: `FULL`
-- **STATE_VERSION**: `71.0`
-- **UPDATED_AT**: `2026-12-19`
-- **CURRENT_PHASE**: `V1_12_2_RELEASED（Wave 20 本地只读 MCP Server 经 PR #119 合入 develop；发布分支 chore/v1.12.2-release 经 PR 同步 main 与 develop；v1.12.2 安装包已构建并发布至 GitHub Release）`
-- **CURRENT_STATUS**: `V1_12_2_PRODUCTION_BASELINE（main = develop = v1.12.2；Meeting-Copilot-Setup-1.12.2-x64.exe 262.07 MB 已构建、12/12 冻结后端真冒烟与更新资产核验 PASS 11/0/3，并通过 SHA256 校验发布至 GitHub Release；未签名、未配置更新源）`
+- **STATE_VERSION**: `73.0`
+- **UPDATED_AT**: `2026-12-22`
+- **CURRENT_PHASE**: `WAVE_21_IN_PROGRESS / WAVE_21_R1_REWORK（codex 核对需返工，本轮返工命名为 Wave 21-R1；基线 develop@f337d8e / v1.12.2 / Schema v7）`
+- **CURRENT_STATUS**: `WAVE_21_R1_REWORK（返工后总账：backend 593 passed / frontend 386 passed / e2e 34 passed / 架构 5/5；含 M21-BE-007/009、M21-FE-004/007 四卡交付与 R1-01~07 整改；待独立复核）`
 - **VERIFIED_BASELINE**: `main = develop = v1.12.2（Wave 20 PR #119 + 发布 PR）；Meeting-Copilot-Setup-1.12.2-x64.exe（262.07 MB，SHA256 1A6B288D...3F3C89B64）`
-- **NEXT_PHASE**: `OD-041（更新源）/ OD-042（签名证书）落地；M17-QA-003 真机验收（含 Wave 20 条目）；下一波需求规划`
-- **CURRENT_AUTHORIZATION**: `2026-12-12 用户批准 Wave 17 规划、CCR-015、CCR-016、OD-038 并授权开工，同日批准合入 PR #103（接受 M17-BE-002 AC-1 未达成）；2026-12-13 批准 CCR-017 并批准合入 PR #104；2026-12-14 批准发布 v1.11.0（合入 main）；同日指示开启 Wave 18（可观测性 / 声纹重聚类 / 自动更新与签名）并批准 CCR-014 与 CCR-018；同日批准合入 PR #108；同日批准发布 v1.12.0（合入 main）；同日批准合入 PR #112；2026-12-15 批准 CCR-019 与 21 号增量裁决并批准合入 PR #113、PR #114；2026-12-16 批准发布 v1.12.1（合入 main）；2026-12-19 批准 22 号裁决 / CCR-013（本地只读 MCP Server）并批准合入 PR #119；同日批准发布 v1.12.2（合入 main）`
+- **NEXT_PHASE**: `Wave 21 批次 0–2（M21-OPS-001 基线 → M21-BE-001 → M21-BE-002 → M21-BE-003 → M21-BE-004 → M21-INT-001 …）；OD-041（更新源）/ OD-042（签名证书）保持未决`
+- **CURRENT_AUTHORIZATION**: `2026-12-12 用户批准 Wave 17 规划、CCR-015、CCR-016、OD-038 并授权开工，同日批准合入 PR #103（接受 M17-BE-002 AC-1 未达成）；2026-12-13 批准 CCR-017 并批准合入 PR #104；2026-12-14 批准发布 v1.11.0（合入 main）；同日指示开启 Wave 18（可观测性 / 声纹重聚类 / 自动更新与签名）并批准 CCR-014 与 CCR-018；同日批准合入 PR #108；同日批准发布 v1.12.0（合入 main）；同日批准合入 PR #112；2026-12-15 批准 CCR-019 与 21 号增量裁决并批准合入 PR #113、PR #114；2026-12-16 批准发布 v1.12.1（合入 main）；2026-12-19 批准 22 号裁决 / CCR-013（本地只读 MCP Server）并批准合入 PR #119；同日批准发布 v1.12.2（合入 main）；2026-12-22 用户指示按 WAVE_21_PLAN 开始工作（Wave 21 开工）；同日 codex 核对需返工，本轮返工命名为 Wave 21-R1`
 
 ---
 
@@ -52,7 +52,9 @@
 - **CCR-019 上游错误详情白名单透传与状态码限定建议（2026-12-15，PR #113 → merge `8e0e29f`）**：`details.network` 扩展 `http_status` / `upstream_code` / `upstream_message`（JSON 白名单字段；原文 → 折叠空白 → 再脱敏 + 运行期密钥折叠形态；fail-closed；8 KB 字节解析上限），`advice` 动态文案限定 `400 / 401 / 403 / 429`，`message` / 错误码映射 / 前端展示不变，`upstream_message` 不写日志；Contract 01 §3.5 / §5 已落；后端 407 passed、架构 5/5、e2e 34；详见 [验收报告](planning/progress/2026-12-14/ccr-019-upstream-error-detail/ACCEPTANCE_REPORT.md)。`M19-BE-001`。
 - **21 号裁决 超长表头与超宽表分块（2026-12-15，PR #114 → merge `eb97811`）**：表头 + 分隔行 > `3,000` 字符时首个数据子块携带完整表头、其余子块复写列名摘要表头（预算 `1,500`、被截断列名约 ≥ 12 字符），**不产生纯表头分块**；列数 > 99 时按列分组（每组 ≤ 99 列、每组重复首列、列数不一致的行按空单元格补齐）；分隔行超长时归一化为最短 `| --- |`；保证每块 ≤ `6000` 且数据行不丢；Contract 02 §2.2 / §5 与 `AGENTS.md` §6 索引已落；后端 402 passed、架构 5/5、e2e 34、检索评测与基线一致；详见 [验收报告](planning/progress/2026-12-14/kb-oversized-table-header/ACCEPTANCE_REPORT.md)。`M19-BE-002`。
 - **Wave 20 本地只读 MCP Server（2026-12-19，PR #119 → merge `dcc31c6`）**：`python -m app.mcp_server`（stdio JSON-RPC 2.0，`initialize` / `tools/list` / `tools/call`）、8 个只读工具（`list_meetings` / `get_meeting` / `get_transcript` / `get_summary` / `search_meetings` / `search_kb` / `list_terms` / `get_usage`）、`mode=ro` + `query_only=ON`、`search_kb` 仅本地 BM25、不暴露 `explanations` / `meeting_qas` / `utterance_voiceprints` / `app_settings`；含 `meeting-copilot-mcp.cmd` 启动器 + `entry_packaged --mcp` + `docs/09-deployment/02-…配置指南`（含 Claude Desktop / Cursor / DeepSeek Harness）；**三轮独立 Reviewer「建议合并」**；后端 446 passed、架构 5/5、e2e 34；详见 [验收报告](planning/progress/2026-12-19/wave-20-local-mcp/ACCEPTANCE_REPORT.md)。`M20-BE-001` / `M20-BE-002` / `M20-QA-001`。
-- 总目录计数：**`DONE 85 / BACKLOG 1 / SUPERSEDED 1 / READY 0 / PLANNING_REVIEW 0 / REVIEW 0 / IN_PROGRESS 0 / BLOCKED 0`**。
+- **Wave 21 开工（2026-12-22，用户指示按 [WAVE_21_PLAN](planning/WAVE_21_PLAN.md) 开始工作）**：覆盖上轮审查 21 项问题，21 张问题卡 + 1 张独立集成验收卡（P0 8 / P1 11 / P2 3）；基线 `develop@f337d8e` / v1.12.2 / Schema v7。批次 0 基线已核：架构 5/5、后端 446 passed、e2e 34 passed、tools 47 passed；M21-OPS-001 红测复现（frontend typecheck TS2307）并完成 `frontend/package-lock.json` 8 条 HTTP→HTTPS 最小修正；D1–D6 记录见 [D1-D6_SCREENING.md](planning/progress/2026-12-22/wave-21/D1-D6_SCREENING.md)，证据见 [STARTUP_REPORT.md](planning/progress/2026-12-22/wave-21/STARTUP_REPORT.md)。
+- **Wave 21-R1 返工（2026-12-22，codex 核对需返工）**：本轮返工命名为 **Wave 21-R1**；独立复核 7 条（R1-01~07）已逐条整改（见 [REVIEW_FINDINGS.md](planning/progress/2026-12-22/wave-21-r1/REVIEW_FINDINGS.md) / [WAVE_21_R1_REWORK_REPORT.md](planning/progress/2026-12-22/wave-21-r1/WAVE_21_R1_REWORK_REPORT.md)）；返工后全量复验 **backend 593 passed / frontend 386 passed / e2e 34 passed / 架构 5/5 / tools 47**（原始输出见 `wave-21-r1/R1_VERIFICATION.md`）。
+- 总目录计数：**`DONE 85 / BACKLOG 1 / SUPERSEDED 1 / READY 22 / PLANNING_REVIEW 0 / REVIEW 0 / IN_PROGRESS 0 / BLOCKED 0`**。
 
 ## 2. 已验证里程碑与证据索引
 

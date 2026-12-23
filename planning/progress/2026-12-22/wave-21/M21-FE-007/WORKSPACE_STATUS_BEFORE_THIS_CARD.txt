@@ -1,0 +1,48 @@
+﻿ M WORK_STATE.md
+ M backend/app/domain/explain/asker.py
+ M backend/app/domain/explain/explainer.py
+ M backend/app/domain/kb/service.py
+ M backend/app/domain/realtime/service.py
+ M backend/app/domain/v1enh/glossary.py
+ M backend/app/domain/v1enh/service.py
+ M backend/app/domain/v1enh/summary.py
+ M backend/app/main.py
+ M backend/app/providers/base.py
+ M backend/app/providers/dashscope_asr.py
+ M backend/app/providers/openai_compat.py
+ M backend/app/providers/tencent_asr.py
+ M backend/app/providers/volcengine_asr.py
+ M backend/app/storage/vector_store.py
+ M backend/tests/test_explain_segmenter_and_rag.py
+ M backend/tests/test_kb_api.py
+ M frontend/electron/backendManager.ts
+ M frontend/electron/main.ts
+ M frontend/package-lock.json
+ M frontend/src/App.tsx
+ M frontend/src/components/meeting/FloatingOverlayView.tsx
+ M frontend/src/pages/HistoryPage.tsx
+ M frontend/src/pages/MeetingPage.tsx
+ M frontend/src/stores/meetingStore.ts
+ M frontend/tests/m5HistoryPage.test.tsx
+ M frontend/tests/meetingStore.test.ts
+ M planning/ISSUE_CATALOG.csv
+?? backend/tests/test_kb_consistency_matrix.py
+?? backend/tests/test_wave21_asr_stop_final.py
+?? backend/tests/test_wave21_be001_empty_response_isolation.py
+?? backend/tests/test_wave21_be002_summary_coverage.py
+?? backend/tests/test_wave21_be009_audio_backlog_queue.py
+?? backend/tests/test_wave21_dual_channel_timeline.py
+?? backend/tests/test_wave21_int001_stop_summary.py
+?? design-system/
+?? docs/diagram/
+?? frontend/tests/wave21DepositFeedback.test.tsx
+?? frontend/tests/wave21MeetingStateIsolation.test.ts
+?? frontend/tests/wave21QuitStopMeeting.test.tsx
+?? frontend/tests/wave21StopThenSummary.test.tsx
+?? frontend/tests/wave21TrayEndQuitCleanup.test.ts
+?? frontend/tests/wave21UnifiedStartConsent.test.tsx
+?? planning/WAVE_21_PLAN.md
+?? planning/history/WORK_STATE_v71.0_BEFORE_WAVE21_START.md
+?? planning/issues/wave-21/
+?? planning/progress/2026-12-12/ppm-ui-mockups/
+?? planning/progress/2026-12-22/

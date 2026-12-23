@@ -1,0 +1,2 @@
+
+[RED PROOF] Killed after 3000ms timeout (ReDoS catastrophic backtracking at N=60).

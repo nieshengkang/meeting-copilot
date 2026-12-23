@@ -1,0 +1,767 @@
+﻿node.exe : (node:48460) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+所在位置 E:\softWare\nodejs\npm.ps1:15 字符: 14
++ $NPM_PREFIX=(& $NODE_EXE $NPM_PREFIX_JS)
++              ~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ((node:48460) [U...ge at any time.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+(Use `node --trace-warnings ...` to show where the warning was created)
+node.exe : (node:22104) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+所在位置 行:1 字符: 1
++ & "E:\softWare\nodejs/node.exe" "E:\softWare\nodejs/node_modules/npm/ ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ((node:22104) [U...ge at any time.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+> meeting-copilot-frontend@1.12.2 test
+> vitest run
+
+(node:14988) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+ RUN  v3.2.7 F:/chongwu-projects/meeting-copilot/frontend
+
+(node:45812) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:13356) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:18164) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:13264) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:16392) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:32352) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:46096) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:39764) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:37376) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:29468) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:8432) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/wave21DepositFeedback.test.tsx (13 tests) 6185ms
+   ✓ Wave 21 M21-FE-005 A — 纪要沉淀防误覆盖与复制反馈 > AC-1 无启用库时上传次数为 0，按既有约定尝试复制并只反馈一条成功信息  698ms
+   ✓ Wave 21 M21-FE-005 A — 纪要沉淀防误覆盖与复制反馈 > AC-1 有停用库时不把停用库当上传目标，改为尝试复制  347ms
+   ✓ Wave 21 M21-FE-005 A — 纪要沉淀防误覆盖与复制反馈 > AC-1 剪贴板不可用时明确反馈不可用，不提示成功  684ms
+   ✓ Wave 21 M21-FE-005 A — 纪要沉淀防误覆盖与复制反馈 > AC-1 剪贴板拒绝时明确反馈被拒绝，不提示成功  509ms
+   ✓ Wave 21 M21-FE-005 A — 纪要沉淀防误覆盖与复制反馈 > AC-1 上传成功要等 write 确认后才提示，且不同时报两种成功  364ms
+   ✓ Wave 21 M21-FE-005 A — 纪要沉淀防误覆盖与复制反馈 > AC-1 上传失败原因可见并给出手动选择；手动选择复制成功只报复制反馈  419ms
+   ✓ Wave 21 M21-FE-005 A — 纪要沉淀防误覆盖与复制反馈 > AC-1 上传失败后可手动选择重试并成功  372ms
+   ✓ Wave 21 M21-FE-005 A — 纪要沉淀防误覆盖与复制反馈 > AC-1 上传在飞时重复点击只上传一次  406ms
+   ✓ Wave 21 M21-FE-005 A — 纪要沉淀防误覆盖与复制反馈 > AC-1 单独点「复制」时剪贴板不可用/拒绝/成功分别反馈  795ms
+   ✓ Wave 21 M21-FE-005 A — 纪要沉淀防误覆盖与复制反馈 > AC-2 保存期间切换历史会议：上传的标题与正文仍归属原会议  568ms
+   ✓ Wave 21 M21-FE-005 A — 纪要沉淀防误覆盖与复制反馈 > AC-2 上传在飞期间切换历史会议，提交的仍是原会议快照  556ms
+stderr | tests/wave18Recluster.test.tsx > Wave 18 speaker recluster suggestion diff (M18-FE-002) > disables the entry w
+hile the meeting is listening and explains why
+Warning: An update to MeetingPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link
+/wrap-tests-with-act
+    at MeetingPage (F:\chongwu-projects\meeting-copilot\frontend\src\pages\MeetingPage.tsx:168:66)
+Warning: An update to MeetingPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link
+/wrap-tests-with-act
+    at MeetingPage (F:\chongwu-projects\meeting-copilot\frontend\src\pages\MeetingPage.tsx:168:66)
+Warning: An update to MeetingPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link
+/wrap-tests-with-act
+    at MeetingPage (F:\chongwu-projects\meeting-copilot\frontend\src\pages\MeetingPage.tsx:168:66)
+Warning: An update to MeetingPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link
+/wrap-tests-with-act
+    at MeetingPage (F:\chongwu-projects\meeting-copilot\frontend\src\pages\MeetingPage.tsx:168:66)
+
+stderr | tests/wave18Recluster.test.tsx > Wave 18 speaker recluster suggestion diff (M18-FE-002) > disables the entry w
+hile the meeting is listening and explains why
+Warning: An update to MeetingPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link
+/wrap-tests-with-act
+    at MeetingPage (F:\chongwu-projects\meeting-copilot\frontend\src\pages\MeetingPage.tsx:168:66)
+
+(node:27928) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/wave12AsrProvidersUx.test.tsx (2 tests) 6946ms
+   ✓ Wave 12 Frontend UX: Volcengine Seed-ASR & DashScope Qwen3 Realtime (M12-FE-001) > configures Volcengine Seed-ASR APP ID, 3 engine tiers, and DPAPI Access Token via copilotBridge  5829ms
+   ✓ Wave 12 Frontend UX: Volcengine Seed-ASR & DashScope Qwen3 Realtime (M12-FE-001) > allows Volcengine new-console X-Api-Key mode without APP ID in production readiness and displays telemetry badge  1113ms
+ ✓ tests/wave18Recluster.test.tsx (12 tests) 7587ms
+   ✓ Wave 18 speaker recluster suggestion diff (M18-FE-002) > renders only changed suggestions with original → suggested speaker, confidence, snippet and new-speaker marker  1296ms
+   ✓ Wave 18 speaker recluster suggestion diff (M18-FE-002) > shows 无需调整 when the backend returns no changed suggestions  610ms
+   ✓ Wave 18 speaker recluster suggestion diff (M18-FE-002) > accept applies the changed assignments and refreshes transcript, explanations and speakers  1263ms
+   ✓ Wave 18 speaker recluster suggestion diff (M18-FE-002) > discard closes the suggestion diff without any request or data change  657ms
+   ✓ Wave 18 speaker recluster suggestion diff (M18-FE-002) > disables the entry while the meeting is listening and explains why  530ms
+   ✓ Wave 18 speaker recluster suggestion diff (M18-FE-002) > keeps the entry available for an ended meeting  644ms
+   ✓ Wave 18 speaker recluster suggestion diff (M18-FE-002) > shows a readable error for HTTP 409  379ms
+   ✓ Wave 18 speaker recluster suggestion diff (M18-FE-002) > shows a readable error for HTTP 404  650ms
+   ✓ Wave 18 speaker recluster suggestion diff (M18-FE-002) > shows a readable error for HTTP 422  533ms
+   ✓ Wave 18 speaker recluster suggestion diff (M18-FE-002) > keeps the diff and shows a readable error when apply fails with 409  554ms
+   ✓ Wave 18 speaker recluster suggestion diff (M18-FE-002) > collapses long suggestion lists and can expand them  445ms
+ ✓ tests/wave16ExportMenu.test.tsx (5 tests) 11107ms
+   ✓ HistoryPage — Wave 16 export menu & local PDF print (M16-FE-001) > keeps the default Markdown button behavior and lists all 8 export formats  1516ms
+   ✓ HistoryPage — Wave 16 export menu & local PDF print (M16-FE-001) > downloads summary DOCX/HTML and transcript SRT/VTT/TXT/MD with meeting-title filenames  3633ms
+   ✓ HistoryPage — Wave 16 export menu & local PDF print (M16-FE-001) > prints PDF locally through copilotBridge and surfaces readable failures  4414ms
+   ✓ HistoryPage — Wave 16 export menu & local PDF print (M16-FE-001) > shows a readable error when transcript export fails with TRANSCRIPT_NOT_FOUND  898ms
+   ✓ HistoryPage — Wave 16 export menu & local PDF print (M16-FE-001) > disables summary items when no summary exists but keeps transcript export available  635ms
+(node:48032) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/wave21CloudDataScope.test.tsx (14 tests) 7826ms
+   ✓ M21-FE-007 首次监听前的数据发送范围（PrivacyConsentModal） > 逐项列出 7 类发送内容，并明确本地保存不等于本地处理  634ms
+   ✓ M21-FE-007 首次监听前的数据发送范围（PrivacyConsentModal） > 自定义地址（无凭据）也标为自定义地址，不冒充云端或本地  427ms
+   ✓ M21-FE-007 首次导入前的数据发送说明（KnowledgeBasePage / DocumentManagerTab） > 未开会直接进入知识库页：导入前可见说明，点击上传先出说明且未点文件选择器  2569ms
+   ✓ M21-FE-007 首次导入前的数据发送说明（KnowledgeBasePage / DocumentManagerTab） > 取消首次导入说明不进入选择文件；再次点击仍会提示  1120ms
+   ✓ M21-FE-007 首次导入前的数据发送说明（KnowledgeBasePage / DocumentManagerTab） > 拖拽悬停时先看到发送说明；说明与当前 Embedding 配置一致（本地）  508ms
+   ✓ M21-FE-007 首次导入前的数据发送说明（KnowledgeBasePage / DocumentManagerTab） > 导入说明不写 localStorage、不新增同意开关；换页重新出现（无持久化）  1005ms
+   ✓ M21-FE-007 设置页与帮助中心的完整发送范围 > 系统设置 → 系统诊断与安全：数据发送范围卡片逐项列出并显示当前目标（云端）  370ms
+stderr | tests/v101SettingsUxAndDashScope.test.tsx > V1.0.1 SettingsPage UX & DashScope ASR > falls back to total usage
+ summary when active meeting_id returns 404 MEETING_NOT_FOUND
+Warning: An update to UsageOverviewPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link
+/wrap-tests-with-act
+    at UsageOverviewPage (F:\chongwu-projects\meeting-copilot\frontend\src\pages\UsageOverviewPage.tsx:197:3)
+Warning: An update to UsageOverviewPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link
+/wrap-tests-with-act
+    at UsageOverviewPage (F:\chongwu-projects\meeting-copilot\frontend\src\pages\UsageOverviewPage.tsx:197:3)
+Warning: An update to UsageOverviewPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link
+/wrap-tests-with-act
+    at UsageOverviewPage (F:\chongwu-projects\meeting-copilot\frontend\src\pages\UsageOverviewPage.tsx:197:3)
+
+stderr | tests/v101SettingsUxAndDashScope.test.tsx > V1.0.1 SettingsPage UX & DashScope ASR > falls back to total usage
+ summary when active meeting_id returns 404 MEETING_NOT_FOUND
+Warning: An update to UsageOverviewPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link
+/wrap-tests-with-act
+    at UsageOverviewPage (F:\chongwu-projects\meeting-copilot\frontend\src\pages\UsageOverviewPage.tsx:197:3)
+Warning: An update to UsageOverviewPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link
+/wrap-tests-with-act
+    at UsageOverviewPage (F:\chongwu-projects\meeting-copilot\frontend\src\pages\UsageOverviewPage.tsx:197:3)
+Warning: An update to UsageOverviewPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link
+/wrap-tests-with-act
+    at UsageOverviewPage (F:\chongwu-projects\meeting-copilot\frontend\src\pages\UsageOverviewPage.tsx:197:3)
+
+ ✓ tests/m6Phase3KbAndHistory.test.tsx (7 tests) 10122ms
+   ✓ M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign > KnowledgeBasePage renders EmptyState for 0 docs, handles full-area drag-and-drop upload into enterprise table, and opens Radix Sheet preview  2355ms
+   ✓ M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign > GlossaryTab guards against async race conditions when rapidly switching between KBs  1548ms
+   ✓ M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign > HistoryPage groups meetings by 今天/本周/更早, defaults to reading-first Markdown summary with Edit/Save toggle, and switches left pane for embedded search  3096ms
+   ✓ M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign > HistoryPage guards against async race conditions when rapidly switching between meetings  422ms
+   ✓ M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign > HistoryPage does not lock out Generate button on Meeting B when switching away from in-flight generateMeetingSummary on Meeting A (HIGH #2)  733ms
+   ✓ M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign > GlossaryTab does not lock out Extract button on KB switch and blocks A -> B -> A stale extract overwrite (HIGH #3)  1071ms
+   ✓ M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign > HistoryPage restores the date-grouped meeting list seamlessly when Backspacing search input to empty (LOW #8)  891ms
+(node:22568) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:8728) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:43812) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/v101SettingsUxAndDashScope.test.tsx (2 tests | 1 failed) 9915ms
+   × V1.0.1 SettingsPage UX & DashScope ASR > auto-saves dirty settings before connectivity test and supports DashScope ASR single-key input 5699ms
+     → Test timed out in 5000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+   ✓ V1.0.1 SettingsPage UX & DashScope ASR > falls back to total usage summary when active meeting_id returns 404 MEETING_NOT_FOUND  4211ms
+(node:15376) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:47800) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/knowledgeBasePage.test.tsx (7 tests) 15008ms
+   ✓ KnowledgeBasePage — workspace, conflict modal, preview highlight & search test > renders KB workspace, protects default KB, shows MockModeBadge and triggers one-click reindex banner  3853ms
+   ✓ KnowledgeBasePage — workspace, conflict modal, preview highlight & search test > shows 409 DOC_CONFLICT modal on duplicate upload and resolves via overwrite  2653ms
+   ✓ KnowledgeBasePage — workspace, conflict modal, preview highlight & search test > runs hybrid search, shows scores + citation + MockModeBadge, and opens highlighted preview drawer with Markdown table on hit click  2625ms
+   ✓ KnowledgeBasePage — workspace, conflict modal, preview highlight & search test > displays 409 KB_REINDEX_REQUIRED alert in search tab and triggers reindex on button click  2197ms
+   ✓ KnowledgeBasePage — workspace, conflict modal, preview highlight & search test > supports creating KB, client-side rejecting unsupported files, toggling enabled, reparsing, and deleting documents  2963ms
+   ✓ KnowledgeBasePage — workspace, conflict modal, preview highlight & search test > renders distinct format badges for PDF, Excel, CSV, Markdown, and TXT documents  476ms
+ ✓ tests/wave21UnifiedStartConsent.test.tsx (13 tests) 5973ms
+   ✓ M21-FE-001 所有实时监听入口统一授权 > AC-1 首次从 main 入口触发：确认前 start=0，确认后只发一次 start  1252ms
+   ✓ M21-FE-001 所有实时监听入口统一授权 > AC-1 取消 / 关闭隐私弹窗：start=0 且同意不落状态  1696ms
+   ✓ M21-FE-001 所有实时监听入口统一授权 > AC-1 未就绪（WS 断线）：主窗按钮禁用、统一入口拒绝、start=0  859ms
+   ✓ M21-FE-001 所有实时监听入口统一授权 > AC-1 主窗口不可达：悬浮窗拒绝并提示，不发出 start  348ms
+   ✓ M21-FE-001 所有实时监听入口统一授权 > AC-2 同一会话双击 / 两个窗口同时申请：最多确认一次、只发一次 start  1220ms
+(node:27456) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:14344) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/wave15LoadingAndFirstLaunch.test.tsx (13 tests) 10047ms
+   ✓ Wave 15 — Desktop Splash (Screen N), First-Launch (Screen O) & Global Skeletons (Screen P) > M15-FE-002: Global Skeleton & Boot Transition System (Screen P) > renders accessible aria-busy skeletons across all 5 product surfaces with Anti-Fake usage label  753ms
+   ✓ Wave 15 — Desktop Splash (Screen N), First-Launch (Screen O) & Global Skeletons (Screen P) > M15-FE-002: Global Skeleton & Boot Transition System (Screen P) > shows AppShellBootSkeleton while App is syncing initial settings before revealing FirstLaunchWelcome  2307ms
+   ✓ Wave 15 — Desktop Splash (Screen N), First-Launch (Screen O) & Global Skeletons (Screen P) > M15-FE-002: Global Skeleton & Boot Transition System (Screen P) > shows AppShellBootSkeleton immediately on Frame 0 in desktop mode and releases cleanly on backend error  1591ms
+   ✓ Wave 15 — Desktop Splash (Screen N), First-Launch (Screen O) & Global Skeletons (Screen P) > M15-FE-002: Global Skeleton & Boot Transition System (Screen P) > renders Screen P2 ASR handshake strip during connecting and Screen P5 KPI skeleton during UsageOverviewPage load  1190ms
+   ✓ Wave 15 — Desktop Splash (Screen N), First-Launch (Screen O) & Global Skeletons (Screen P) > M15-FE-002: Global Skeleton & Boot Transition System (Screen P) > implements Screen P Tier 1 240ms anti-flicker deferral, P2 streaming card thinking & P3 spreadsheet stage bar  488ms
+   ✓ Wave 15 — Desktop Splash (Screen N), First-Launch (Screen O) & Global Skeletons (Screen P) > M15-FE-003: Immersive First-Launch Welcome & Empty Readiness Checklist (Screen O) > suppresses chained 6-page ProductTourModal after dismissing FirstLaunchWelcome while preserving version-upgrade tour (OD-026)  1189ms
+   ✓ Wave 15 — Desktop Splash (Screen N), First-Launch (Screen O) & Global Skeletons (Screen P) > M15-FE-003: Immersive First-Launch Welcome & Empty Readiness Checklist (Screen O) > allows already-configured users to open Screen O FirstLaunchWelcome via F1 Help Center without mutating onboarding flags  2099ms
+stderr | tests/m6Phase1ShellAndTheme.test.tsx > M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Palet
+te & Onboarding > shows first-run welcome page when all providers are default mock after settings load, and dismisses c
+leanly
+Warning: An update to ForwardRef(Toaster) inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link
+/wrap-tests-with-act
+    at Toaster (file:///F:/chongwu-projects/meeting-copilot/frontend/node_modules/sonner/dist/index.mjs:980:13)
+    at Provider (file:///F:/chongwu-projects/meeting-copilot/frontend/node_modules/@radix-ui/react-context/dist/index.m
+js:38:15)
+    at TooltipProvider (file:///F:/chongwu-projects/meeting-copilot/frontend/node_modules/@radix-ui/react-tooltip/dist/
+index.mjs:33:5)
+    at App (F:\chongwu-projects\meeting-copilot\frontend\src\App.tsx:159:71)
+Warning: An update to Toast inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link
+/wrap-tests-with-act
+    at Toast (file:///F:/chongwu-projects/meeting-copilot/frontend/node_modules/sonner/dist/index.mjs:495:21)
+    at ol
+    at section
+    at Toaster (file:///F:/chongwu-projects/meeting-copilot/frontend/node_modules/sonner/dist/index.mjs:980:13)
+    at Provider (file:///F:/chongwu-projects/meeting-copilot/frontend/node_modules/@radix-ui/react-context/dist/index.m
+js:38:15)
+    at TooltipProvider (file:///F:/chongwu-projects/meeting-copilot/frontend/node_modules/@radix-ui/react-tooltip/dist/
+index.mjs:33:5)
+    at App (F:\chongwu-projects\meeting-copilot\frontend\src\App.tsx:159:71)
+Warning: An update to Toast inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link
+/wrap-tests-with-act
+    at Toast (file:///F:/chongwu-projects/meeting-copilot/frontend/node_modules/sonner/dist/index.mjs:495:21)
+    at ol
+    at section
+    at Toaster (file:///F:/chongwu-projects/meeting-copilot/frontend/node_modules/sonner/dist/index.mjs:980:13)
+    at Provider (file:///F:/chongwu-projects/meeting-copilot/frontend/node_modules/@radix-ui/react-context/dist/index.m
+js:38:15)
+    at TooltipProvider (file:///F:/chongwu-projects/meeting-copilot/frontend/node_modules/@radix-ui/react-tooltip/dist/
+index.mjs:33:5)
+    at App (F:\chongwu-projects\meeting-copilot\frontend\src\App.tsx:159:71)
+Warning: An update to ForwardRef(Toaster) inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link
+/wrap-tests-with-act
+    at Toaster (file:///F:/chongwu-projects/meeting-copilot/frontend/node_modules/sonner/dist/index.mjs:980:13)
+    at Provider (file:///F:/chongwu-projects/meeting-copilot/frontend/node_modules/@radix-ui/react-context/dist/index.m
+js:38:15)
+    at TooltipProvider (file:///F:/chongwu-projects/meeting-copilot/frontend/node_modules/@radix-ui/react-tooltip/dist/
+index.mjs:33:5)
+    at App (F:\chongwu-projects\meeting-copilot\frontend\src\App.tsx:159:71)
+Warning: An update to ForwardRef(Toaster) inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link
+/wrap-tests-with-act
+    at Toaster (file:///F:/chongwu-projects/meeting-copilot/frontend/node_modules/sonner/dist/index.mjs:980:13)
+    at Provider (file:///F:/chongwu-projects/meeting-copilot/frontend/node_modules/@radix-ui/react-context/dist/index.m
+js:38:15)
+    at TooltipProvider (file:///F:/chongwu-projects/meeting-copilot/frontend/node_modules/@radix-ui/react-tooltip/dist/
+index.mjs:33:5)
+    at App (F:\chongwu-projects\meeting-copilot\frontend\src\App.tsx:159:71)
+
+(node:16364) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/m6Phase1ShellAndTheme.test.tsx (11 tests | 1 failed) 15609ms
+   ✓ M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Palette & Onboarding > lands on meeting tab by default, removes dev/milestone badges, and collapses/expands sidebar with persistence  2004ms
+   ✓ M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Palette & Onboarding > switches light -> dark -> system theme and synchronizes .dark class on documentElement  2005ms
+   ✓ M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Palette & Onboarding > shows engine readiness in BottomStatusBar, opens diagnostic Popover with WS/latency/restart, and surfaces honest mock badge  396ms
+   × M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Palette & Onboarding > opens Command Palette on Ctrl+K, navigates to settings and usage, and switches theme 5361ms
+     → Test timed out in 5000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+   ✓ M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Palette & Onboarding > shows first-run welcome page when all providers are default mock after settings load, and dismisses cleanly  2281ms
+   ✓ M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Palette & Onboarding > allows choosing demo mode in first-launch welcome to stay on meeting page without navigating away  639ms
+   ✓ M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Palette & Onboarding > does not show first-launch welcome when a real cloud provider is already configured, and supports Ctrl+Shift+M floating shortcut  785ms
+   ✓ M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Palette & Onboarding > renders reusable Phase 1 UI primitives (Button, Input, Badge, Switch, Tabs, EmptyState) 227ms
+   ✓ M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Palette & Onboarding > UsageOverviewPage falls back to total usage on 404 MEETING_NOT_FOUND and renders retry error copy on failure  960ms
+   ✓ M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Palette & Onboarding > suppresses Ctrl+K while first-launch welcome is open and ignores repeated Ctrl+K keydown events  923ms
+   ✓ M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Palette & Onboarding > shows amber encryption warning in BottomStatusBar when appStatus.encryptionAvailable is false and syncs theme on storage event 22ms
+(node:32444) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/settingsTransfer.test.ts (7 tests) 4847ms
+   ✓ Portable Settings Export/Import & AES-256-GCM Encryption > round-trips encrypted settings + secrets while stripping hardware audio IDs and leaking zero plaintext keys  444ms
+   ✓ Portable Settings Export/Import & AES-256-GCM Encryption > round-trips all allowed scrypt N values (16384, 32768, 65536) without memory-limit errors  3264ms
+   ✓ Portable Settings Export/Import & AES-256-GCM Encryption > rejects wrong passphrase, short passphrase, tampered ciphertext, and abusive scrypt N DoS parameters  1120ms
+(node:46752) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/wave14UsageInsights.test.tsx (4 tests) 4591ms
+   ✓ Wave 14 Usage Insights UI (Screen L & Screen M) > renders real daily trend chart with zero-filled days, metric/range switchers, and provider breakdown with historical switch tags  1591ms
+   ✓ Wave 14 Usage Insights UI (Screen L & Screen M) > renders Anti-Fake honest empty states (no placeholder bars) and error retry states when APIs fail  1688ms
+   ✓ Wave 14 Usage Insights UI (Screen L & Screen M) > isolates DEV mock toggle (hidden fail-closed in production, functional in development)  1023ms
+ ✓ tests/meetingPage.test.tsx (5 tests) 6953ms
+   ✓ MeetingPage (M3 three-column realtime transcript & controls) > renders PRD §6 three-column layout and gates first start behind privacy compliance modal  1272ms
+   ✓ MeetingPage (M3 three-column realtime transcript & controls) > supports pause, resume, stop confirm, toggle_mic and disables controls when WS is disconnected  860ms
+   ✓ MeetingPage (M3 three-column realtime transcript & controls) > renders dual-channel audio meters, 60s silence warning banner, and MockModeBadge  663ms
+   ✓ MeetingPage (M3 three-column realtime transcript & controls) > renders final & partial transcripts, supports inline speaker rename, and shows scroll-to-latest on manual scroll up  2346ms
+   ✓ MeetingPage (M3 three-column realtime transcript & controls) > uploads .json/.wav file via mock meeting replay modal and emits sonner toast notice + MockModeBadge  1805ms
+(node:35040) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:42632) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/settingsTransferUi.test.tsx (4 tests) 5640ms
+   ✓ SettingsPage One-Click Import & Export Flow > validates export passphrase rules and invokes exportSettingsBundle without machine audio IDs  2120ms
+   ✓ SettingsPage One-Click Import & Export Flow > handles wrong passphrase retry on import, preserves target PC hardware audio IDs, and applies theme + sidebar  1801ms
+   ✓ SettingsPage One-Click Import & Export Flow > disables import and export buttons gracefully in browser preview mode and when settings failed to load  456ms
+   ✓ SettingsPage One-Click Import & Export Flow > supports sanitized non-secret export and non-secret atomic import via appliedSettings without passphrase  1257ms
+(node:14732) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/m5GlossaryAndHighlight.test.tsx (3 tests) 4323ms
+   ✓ Glossary Tab & In-Meeting Term Highlighting (M5 AC-4) > supports KnowledgeBasePage Glossary tab: auto-extract, add, edit, and delete terms  2671ms
+   ✓ Glossary Tab & In-Meeting Term Highlighting (M5 AC-4) > highlights active terms in MeetingPage TranscriptPanel and ExplainCardStream with hover definition  1424ms
+(node:16772) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/wave21StopThenSummary.test.tsx (8 tests) 7255ms
+   ✓ M21-INT-001 结束确认后再生成纪要 > AC-1 前端顺序：确认后只发 stop，不先发 HTTP；idle + 按会议 ID 核验 ended 后才按 ID 生成一次  1816ms
+   ✓ M21-INT-001 结束确认后再生成纪要 > AC-2：取消不停止；取消自动纪要只停止不生成；默认勾选自动纪要为 true  2645ms
+   ✓ M21-INT-001 结束确认后再生成纪要 > AC-2：双击确认只发一次 stop、只生成一次、只通知一次  1310ms
+   ✓ M21-INT-001 结束确认后再生成纪要 > AC-3：A 结束紧接 B 开始——A 的收敛只按 A 的会议 ID 核验与生成，不取错会议  465ms
+   ✓ M21-INT-001 结束确认后再生成纪要 > AC-2：托盘结束入口只在主窗打开同一个确认框（不直接 stop）  651ms
+ ✓ tests/m6Phase2MeetingFullscreen.test.tsx (4 tests) 7928ms
+   ✓ M6-UI-002 Phase 2 — Slim Top Bar & 3-Module Independent Fullscreen > keeps Meeting top bar slim without the 5 moved control buttons, renders resizable split panes, and manages KB multi-selection via Popover  2961ms
+   ✓ M6-UI-002 Phase 2 — Slim Top Bar & 3-Module Independent Fullscreen > renders fixed top-bar controls directly without 360° floating dial (Wave 8 P0)  301ms
+   ✓ M6-UI-002 Phase 2 — Slim Top Bar & 3-Module Independent Fullscreen > supports independent fullscreen for transcript, explain (with citation Sheet & layered Esc), and context (with pinned Ask bar), preserving scrollTop and handling WS offline  4073ms
+   ✓ M6-UI-002 Phase 2 — Slim Top Bar & 3-Module Independent Fullscreen > respects defaultPrevented on Escape in fullscreen (M-1)  588ms
+ ✓ tests/m6Phase2SettingsHub.test.tsx (6 tests) 9030ms
+   ✓ M6-UI-002 Phase 2 — Master-Detail Settings Center & Alibaba DashScope One-Stop Provider Hub > navigates all 5 Master-Detail categories, keeps DPAPI/safeStorage jargon out of normal tabs, and wires Appearance theme/sidebar controls  3200ms
+   ✓ M6-UI-002 Phase 2 — Master-Detail Settings Center & Alibaba DashScope One-Stop Provider Hub > saves all 3 DashScope secrets in ONE bridge.saveSecrets call, updates settings, and runs 3 connectivity checks in parallel  1674ms
+   ✓ M6-UI-002 Phase 2 — Master-Detail Settings Center & Alibaba DashScope One-Stop Provider Hub > toggles between Provider Hub and Advanced Mix-and-Match mode and supports clearing all secrets in Diagnostics tab  2122ms
+   ✓ M6-UI-002 Phase 2 — Master-Detail Settings Center & Alibaba DashScope One-Stop Provider Hub > breaks infinite 900ms auto-save retry loop when PUT /api/v1/settings fails and only retries on a new edit (H-1)  785ms
+   ✓ M6-UI-002 Phase 2 — Master-Detail Settings Center & Alibaba DashScope One-Stop Provider Hub > preserves concurrent local edits during in-flight saveSettings and flushes pending debounced edit on unmount (H-2)  613ms
+   ✓ M6-UI-002 Phase 2 — Master-Detail Settings Center & Alibaba DashScope One-Stop Provider Hub > guards DashScope Hub apply when API key is empty and no existing DashScope secrets exist (Low #6)  631ms
+(node:45308) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:32904) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:44344) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/productionModeAndReadiness.test.tsx (5 tests) 7484ms
+   ✓ Production mode UI guards, pre-start readiness & granular mock badges > hides demo preset & mock provider options in SettingsPage under production  4044ms
+   ✓ Production mode UI guards, pre-start readiness & granular mock badges > disables start button with actionable reason when pre-checks fail, and sends source_mode="live" when ready  2040ms
+   ✓ Production mode UI guards, pre-start readiness & granular mock badges > retains historical mock meetings in HistoryPage and explicitly labels them 演示模式数据  1296ms
+(node:33388) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/wave18UpdateUi.test.tsx (6 tests) 6137ms
+   ✓ Wave 18 update status UI (M18-FE-003) > shows the unconfigured state and never asks the backend when no feed is configured  1647ms
+   ✓ Wave 18 update status UI (M18-FE-003) > shows 已是最新 after a manual check  1371ms
+   ✓ Wave 18 update status UI (M18-FE-003) > follows main-process state pushes: 发现新版本 → 下载中 xx% → 下载完成 with install choices  1434ms
+   ✓ Wave 18 update status UI (M18-FE-003) > shows 检查失败 for an error state  885ms
+   ✓ Wave 18 update status UI (M18-FE-003) > disables the check button outside the desktop client  554ms
+(node:9548) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/settingsPageM3.test.tsx (2 tests) 2692ms
+   ✓ SettingsPage (M3 audio device dropdowns & Tencent ASR AppID) > loads GET /api/v1/audio/devices into dropdowns, supports refresh, and shows mock audio notice when is_mock is true  1089ms
+   ✓ SettingsPage (M3 audio device dropdowns & Tencent ASR AppID) > edits and saves non-sensitive Tencent ASR AppID via PUT /api/v1/settings without touching localStorage  1599ms
+ ✓ tests/m5HistoryPage.test.tsx (2 tests) 2738ms
+   ✓ HistoryPage & Post-Meeting Summary Modal (M5 AC-2 & AC-3) > renders meeting list, runs cross-meeting search to jump to hit, edits/copies/exports summary, and deletes with confirmation  1918ms
+   ✓ HistoryPage & Post-Meeting Summary Modal (M5 AC-2 & AC-3) > opens post-meeting summary modal on Stop in MeetingPage, generates summary, and navigates to History Summary tab  792ms
+(node:10464) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/m4MeetingPage.test.tsx (2 tests) 4127ms
+   ✓ MeetingPage (M4 four-block explain cards, citation click-through highlight, follow-up ask & KB selector) > renders 4-block explanation card, merged & fallback badges, switches verbosity to concise, and opens highlighted PRD chunk on citation click  2412ms
+   ✓ MeetingPage (M4 four-block explain cards, citation click-through highlight, follow-up ask & KB selector) > supports follow-up ask via segment card, 3 preset quick question capsules, Ctrl+Shift+Q shortcut, and top KB multi-selector  1709ms
+(node:14972) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:35068) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/m4FloatingOverlay.test.tsx (3 tests) 813ms
+   ✓ FloatingOverlayView & M4 Milestone Sidebar (AC-5 & AC-6) > defaults to explain_only mode, toggles transcript_and_explain, adjusts opacity via copilotBridge, switches verbosity and returns to main window  339ms
+(node:28240) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/layoutAndPreviewWidth.test.tsx (5 tests) 2779ms
+   ✓ Full-Width Workspace Layouts & 65% Document Preview Drawer > HistoryPage stretches detail body full-width without centered max-w constraints  318ms
+   ✓ Full-Width Workspace Layouts & 65% Document Preview Drawer > UsageOverviewPage uses edge-to-edge full-width layout without centered max-w-5xl gutters  789ms
+   ✓ Full-Width Workspace Layouts & 65% Document Preview Drawer > DocumentPreviewDrawer opens at 65vw width without default max-w-md constraint  989ms
+(node:17520) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/wave8UxRedesign.test.tsx (3 tests) 1463ms
+   ✓ Wave 8 P0 UX Redesign (M8-FE-002 / M8-FE-004 / M8-FE-005) > M8-FE-004: FloatingOverlayView supports screen-share shield, history paging + unseen jump, bookmark, inline citation preview, quick ask, and collapse capsule  951ms
+(node:9924) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/wave18DiagnosticsUi.test.tsx (6 tests) 5378ms
+   ✓ Wave 18 diagnostics export & logs UI (M18-FE-001) > downloads the diagnostics zip with the auth token and shows filename + client version  1121ms
+   ✓ Wave 18 diagnostics export & logs UI (M18-FE-001) > falls back to a local-date filename when Content-Disposition is absent  746ms
+   ✓ Wave 18 diagnostics export & logs UI (M18-FE-001) > shows a readable error on 401 and downloads nothing  1095ms
+   ✓ Wave 18 diagnostics export & logs UI (M18-FE-001) > shows a readable error on 404 / 500 / network failure  1768ms
+   ✓ Wave 18 diagnostics export & logs UI (M18-FE-001) > opens the real logs directory through the desktop bridge  459ms
+stderr | tests/wave10DiarizationUx.test.tsx > Wave 10 speaker diarization UX > renders diarization telemetry and low-co
+nfidence speaker warning
+Warning: An update to MeetingPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link
+/wrap-tests-with-act
+    at MeetingPage (F:\chongwu-projects\meeting-copilot\frontend\src\pages\MeetingPage.tsx:168:66)
+
+stderr | tests/wave10DiarizationUx.test.tsx > Wave 10 speaker diarization UX > renders diarization telemetry and low-co
+nfidence speaker warning
+Warning: An update to MeetingPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link
+/wrap-tests-with-act
+    at MeetingPage (F:\chongwu-projects\meeting-copilot\frontend\src\pages\MeetingPage.tsx:168:66)
+
+(node:17552) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/networkSettings.test.tsx (1 test) 1584ms
+   ✓ Settings network policy and diagnostics UI > configures custom proxy and renders actionable LLM/DNS diagnostics  1579ms
+ ✓ tests/wave10DiarizationUx.test.tsx (3 tests) 2984ms
+   ✓ Wave 10 speaker diarization UX > renders diarization telemetry and low-confidence speaker warning  1372ms
+   ✓ Wave 10 speaker diarization UX > shows persisted voiceprint speakers and supports one-click clear in settings  1577ms
+ ✓ tests/wave17StreamingFailureState.test.tsx (12 tests) 432ms
+(node:45356) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:1448) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/windowChromeAndSplash.test.tsx (9 tests) 1797ms
+   ✓ Frameless Desktop Chrome & Startup Splash Animation > App syncs resolvedTheme to desktop bridge setTitleBarTheme on mount and theme change  1068ms
+(node:27864) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:34928) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/m5UsageAndPolish.test.tsx (3 tests) 2299ms
+   ✓ SettingsPage Usage Card & Wave 4 Reviewer Polish (M5 AC-5 & AC-6) > renders local usage & cost estimation card in SettingsPage with mock mode ¥0.00 label and refresh support  2030ms
+ ✓ tests/productTour.test.tsx (4 tests) 1407ms
+   ✓ M7-FE-003: Versioned Product Tour & Help Center > navigates all 6 tour pages via buttons and keyboard arrows, and fires skip/complete  1175ms
+ ✓ tests/streamingFollowScroll.test.tsx (3 tests) 573ms
+   ✓ M7-FE-002: RAG streaming follow scroll (jsdom unit/DOM behavior) > aligns new streaming card header, follows section switch, pauses on scroll up, resumes on button click, and stops when done  342ms
+(node:48872) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:36060) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/wave21QuitStopMeeting.test.tsx (6 tests) 1314ms
+   ✓ M21-FE-002 退出停会桥 > AC-2 托盘结束：同一结束确认框，取消继续记录，确认只停会  1082ms
+(node:4268) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:45716) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/wave21ReconnectCatchup.test.tsx (12 tests) 1270ms
+   ✓ M21-FE-004 WebSocket 重连后补齐会议记录 — 主窗与悬浮窗的失败提示 > AC-3 补拉失败在主窗与悬浮窗各自可见，并可点击重试  903ms
+(node:36828) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/settingsStore.test.tsx (5 tests) 556ms
+   ✓ settingsStore & Mock Mode indicator > detects mock mode when connectivity test returns is_mock: true and renders prominent badge in SettingsPage  512ms
+ ✓ tests/wave21MeetingStateIsolation.test.ts (10 tests) 112ms
+ ✓ tests/realtimeContract.test.ts (6 tests) 235ms
+ ✓ tests/kbStore.test.ts (7 tests) 81ms
+ ✓ tests/m5Contract05Api.test.ts (3 tests) 65ms
+(node:21256) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:23912) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:48436) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/m4ExplainAskContract.test.ts (4 tests) 80ms
+(node:12452) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:8696) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:14304) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/wave16ExportApi.test.ts (4 tests) 273ms
+(node:25556) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/kbApiClient.test.ts (6 tests) 246ms
+ ✓ tests/meetingStore.test.ts (5 tests) 76ms
+ ✓ tests/m4MeetingStore.test.ts (3 tests) 158ms
+ ✓ tests/wave17FloatingOverlayFailureState.test.tsx (3 tests) 1316ms
+   ✓ M17-FE-001 floating overlay failure state > renders a failed card with the error message and a regenerate entry, never "暂无" or a fake no-hit  720ms
+   ✓ M17-FE-001 floating overlay failure state > renders the regenerate failure notice on a restored card while keeping the previous explanation  343ms
+(node:44360) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:23048) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:7472) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/wave17AttemptReset.test.ts (11 tests) 70ms
+(node:28700) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:21844) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/backendManager.test.ts (12 tests) 1531ms
+   ✓ BackendManager & helpers > continuously drains stdout/stderr pipes after server.ready to prevent Windows pipe buffer deadlock  899ms
+ ✓ tests/wsClient.test.ts (3 tests) 93ms
+stdout | tests/wave21TrayEndQuitCleanup.test.ts > M21-FE-002 主进程退出状态机 > AC-1 监听中确认退出：stop 一次 → 等会议 ended（executeJavaScript 返回 done）→ 才 backend.stop → 才 app.quit
+[MeetingCopilot] App quit intent confirmed (electronPid=28700 backendPid=43210 port=55123 meetingState=paused)
+[MeetingCopilot] App quit cleanup started (electronPid=28700 backendPid=43210 port=55123 meetingState=paused)
+
+stdout | tests/wave21TrayEndQuitCleanup.test.ts > M21-FE-002 主进程退出状态机 > AC-1 监听中确认退出：stop 一次 → 等会议 ended（executeJavaScript 返回 done）→ 才 backend.stop → 才 app.quit
+[MeetingCopilot] App quit cleanup complete (electronPid=28700 backendPid=43210 port=55123 meetingState=paused)
+
+stdout | tests/wave21TrayEndQuitCleanup.test.ts > M21-FE-002 主进程退出状态机 > AC-1 空闲退出：不弹确认，直接 backend.stop 一次 → app.quit
+[MeetingCopilot] App quit intent confirmed (electronPid=28700 backendPid=43210 port=55123 meetingState=idle)
+[MeetingCopilot] App quit cleanup started (electronPid=28700 backendPid=43210 port=55123 meetingState=idle)
+
+stdout | tests/wave21TrayEndQuitCleanup.test.ts > M21-FE-002 主进程退出状态机 > AC-1 空闲退出：不弹确认，直接 backend.stop 一次 → app.quit
+[MeetingCopilot] App quit cleanup complete (electronPid=28700 backendPid=43210 port=55123 meetingState=idle)
+
+stdout | tests/wave21TrayEndQuitCleanup.test.ts > M21-FE-002 主进程退出状态机 > AC-1 重复退出与 before-quit 重入：stop 仍只一次，不死循环
+[MeetingCopilot] App quit intent confirmed (electronPid=28700 backendPid=43210 port=55123 meetingState=idle)
+[MeetingCopilot] App quit cleanup started (electronPid=28700 backendPid=43210 port=55123 meetingState=idle)
+
+stdout | tests/wave21TrayEndQuitCleanup.test.ts > M21-FE-002 主进程退出状态机 > AC-1 重复退出与 before-quit 重入：stop 仍只一次，不死循环
+[MeetingCopilot] App quit cleanup complete (electronPid=28700 backendPid=43210 port=55123 meetingState=idle)
+
+stdout | tests/wave21TrayEndQuitCleanup.test.ts > M21-FE-002 主进程退出状态机 > AC-1 重复退出与 before-quit 重入：stop 仍只一次，不死循环
+[MeetingCopilot] App quit intent confirmed (electronPid=28700 backendPid=43210 port=55123 meetingState=idle)
+[MeetingCopilot] App quit cleanup started (electronPid=28700 backendPid=43210 port=55123 meetingState=idle)
+
+stdout | tests/wave21TrayEndQuitCleanup.test.ts > M21-FE-002 主进程退出状态机 > AC-1 重复退出与 before-quit 重入：stop 仍只一次，不死循环
+[MeetingCopilot] App quit cleanup complete (electronPid=28700 backendPid=43210 port=55123 meetingState=idle)
+
+stdout | tests/wave18OpenLogsIpc.test.ts > main process — OPEN_LOGS_DIRECTORY IPC (M18-FE-001) > creates and opens the real logs directory (not the data directory)
+[MeetingCopilot] Opened logs directory C:\Users\Lenovo\AppData\Local\Temp\mc-open-logs-Pji00D\logs
+
+(node:43468) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+stdout | tests/wave21TrayEndQuitCleanup.test.ts > M21-FE-002 主进程退出状态机 > AC-2 确认超时：明确提示并取消退出（phase 回 idle、不 backend.stop、不 app.quit）
+[MeetingCopilot] App quit intent confirmed (electronPid=28700 backendPid=43210 port=55123 meetingState=listening)
+[MeetingCopilot] App quit cleanup started (electronPid=28700 backendPid=43210 port=55123 meetingState=listening)
+
+stderr | tests/wave21TrayEndQuitCleanup.test.ts > M21-FE-002 主进程退出状态机 > AC-2 确认超时：明确提示并取消退出（phase 回 idle、不 backend.stop
+、不 app.quit）
+[MeetingCopilot] App quit cancelled: 等待会议结束确认超时，已取消退出。请返回主窗口确认会议状态后重试。
+
+stdout | tests/wave21TrayEndQuitCleanup.test.ts > M21-FE-002 主进程退出状态机 > AC-2 异常：executeJavaScript 抛错 → 明确提示并取消退出，不 backend.stop
+[MeetingCopilot] App quit intent confirmed (electronPid=28700 backendPid=43210 port=55123 meetingState=listening)
+[MeetingCopilot] App quit cleanup started (electronPid=28700 backendPid=43210 port=55123 meetingState=listening)
+
+stderr | tests/wave21TrayEndQuitCleanup.test.ts > M21-FE-002 主进程退出状态机 > AC-2 异常：executeJavaScript 抛错 → 明确提示并取消退出，不 back
+end.stop
+[MeetingCopilot] Quit meeting stop request failed: renderer gone
+
+stderr | tests/wave21TrayEndQuitCleanup.test.ts > M21-FE-002 主进程退出状态机 > AC-2 异常：executeJavaScript 抛错 → 明确提示并取消退出，不 back
+end.stop
+[MeetingCopilot] App quit cancelled: 会议结束请求失败，已取消退出。
+
+stderr | tests/wave18OpenLogsIpc.test.ts > main process — OPEN_LOGS_DIRECTORY IPC (M18-FE-001) > reports a readable err
+or when the OS refuses to open the folder
+[MeetingCopilot] Failed to open logs directory: Failed to open path
+
+(node:32632) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+stdout | tests/wave21TrayEndQuitCleanup.test.ts > M21-FE-002 主进程退出状态机 > AC-2 后端已退出：stop 空转仍调用一次并完成退出；已清理后重复调用不重复清理
+[MeetingCopilot] App quit intent confirmed (electronPid=28700 backendPid=43210 port=55123 meetingState=idle)
+[MeetingCopilot] App quit cleanup started (electronPid=28700 backendPid=43210 port=55123 meetingState=idle)
+
+stdout | tests/wave21TrayEndQuitCleanup.test.ts > M21-FE-002 主进程退出状态机 > AC-2 后端已退出：stop 空转仍调用一次并完成退出；已清理后重复调用不重复清理
+[MeetingCopilot] App quit cleanup complete (electronPid=28700 backendPid=43210 port=55123 meetingState=idle)
+
+ ✓ tests/wave21TrayEndQuitCleanup.test.ts (9 tests) 452ms
+stderr | tests/wave18OpenLogsIpc.test.ts > main process — OPEN_LOGS_DIRECTORY IPC (M18-FE-001) > reports a readable err
+or when shell.openPath throws
+[MeetingCopilot] Failed to open logs directory: EACCES
+
+ ✓ tests/wave18OpenLogsIpc.test.ts (5 tests) 2557ms
+(node:7152) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/meetingKbScope.test.ts (6 tests) 64ms
+ ✓ tests/apiClient.test.ts (5 tests) 158ms
+ ✓ tests/wave16ExportPdfIpc.test.ts (6 tests) 214ms
+(node:27276) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/secretStore.test.ts (4 tests) 131ms
+(node:17848) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:29092) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/windowPrefs.test.ts (2 tests) 100ms
+(node:16976) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/wave18FileLogger.test.ts (10 tests) 3881ms
+   ✓ Wave 18 main-process daily file log (M18-FE-001) > writes sanitized lines to the daily file and never persists tokens or keys  413ms
+   ✓ Wave 18 main-process daily file log (M18-FE-001) > rolls to a new file on the next local day  360ms
+   ✓ Wave 18 main-process daily file log (M18-FE-001) > keeps 7 days and deletes older electron-*.log files  1022ms
+   ✓ Wave 18 main-process daily file log (M18-FE-001) > enforces the total size cap by deleting the oldest files first  670ms
+   ✓ Wave 18 BackendManager file logging (M18-FE-001) > mirrors sanitized backend stdout/stderr into the daily file and keeps the ring buffer  929ms
+(node:41892) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:7372) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/systemProxy.test.ts (4 tests) 20ms
+ ✓ tests/wave18Updater.test.ts (14 tests) 122ms
+(node:48636) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/wave16ExportPdfPreload.test.ts (1 test) 302ms
+ ✓ tests/settingsImportMerge.test.ts (2 tests) 15ms
+(node:28588) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:10912) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/wave13VisualRefresh.test.tsx (4 tests) 499ms
+ ✓ tests/preloadSandbox.test.ts (2 tests) 15ms
+(node:8456) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/m6Phase1ShellAndTheme.test.tsx > M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Palette
+ & Onboarding > opens Command Palette on Ctrl+K, navigates to settings and usage, and switches theme
+Error: Test timed out in 5000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/m6Phase1ShellAndTheme.test.tsx:231:3
+    229|   });
+    230| 
+    231|   it('opens Command Palette on Ctrl+K, navigates to settings and usage…
+       |   ^
+    232|     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    233|       const url = String(input);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  tests/v101SettingsUxAndDashScope.test.tsx > V1.0.1 SettingsPage UX & DashScope ASR > auto-saves dirty settings b
+efore connectivity test and supports DashScope ASR single-key input
+Error: Test timed out in 5000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/v101SettingsUxAndDashScope.test.tsx:24:3
+     22|   });
+     23| 
+     24|   it('auto-saves dirty settings before connectivity test and supports …
+       |   ^
+     25|     let savedSettings: AppSettings = structuredClone(DEFAULT_APP_SETTI…
+     26|     const callOrder: string[] = [];
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  2 failed | 63 passed (65)
+      Tests  2 failed | 381 passed (383)
+   Start at  16:06:13
+   Duration  147.59s (transform 41.23s, setup 65.02s, collect 721.76s, tests 217.58s, environment 362.69s, prepare 68.98s)
+
+(node:6452) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:40636) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:20764) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
