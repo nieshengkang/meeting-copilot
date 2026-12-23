@@ -76,11 +76,11 @@ def test_count_term_hits_uses_word_boundaries_for_alphanumeric_terms() -> None:
 def test_evaluate_hit_vector_branch_threshold() -> None:
     terms = relevance.extract_content_terms("积分 过期 策略")
     below = relevance.evaluate_hit(
-        terms=terms, text="无关", bm25_score=0.0, vector_score=0.279, max_bm25_score=0.0
+        terms=terms, text="无关", bm25_score=0.0, vector_score=0.599, max_bm25_score=0.0
     )
     assert (below.effective, below.vector_pass, below.lexical_pass) == (False, False, False)
     at = relevance.evaluate_hit(
-        terms=terms, text="无关", bm25_score=0.0, vector_score=0.28, max_bm25_score=0.0
+        terms=terms, text="无关", bm25_score=0.0, vector_score=0.60, max_bm25_score=0.0
     )
     assert (at.effective, at.vector_pass, at.lexical_pass) == (True, True, False)
 
@@ -419,7 +419,7 @@ def test_evaluate_hit_lexical_branch_scales_for_transcript_style_queries() -> No
     assert (strong.effective, strong.lexical_pass, strong.term_hits) == (True, True, 5)
     # The vector branch is unaffected by the lexical threshold.
     vector_only = relevance.evaluate_hit(
-        terms=terms, text=" ".join(terms[:3]), bm25_score=1.0, vector_score=0.28, max_bm25_score=1.0
+        terms=terms, text=" ".join(terms[:3]), bm25_score=1.0, vector_score=0.60, max_bm25_score=1.0
     )
     assert (vector_only.effective, vector_only.vector_pass, vector_only.lexical_pass) == (True, True, False)
 def test_select_effective_hits_scales_for_long_queries() -> None:
