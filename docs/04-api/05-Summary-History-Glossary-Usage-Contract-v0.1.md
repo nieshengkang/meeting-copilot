@@ -44,8 +44,9 @@
 - 所有跨领域协作与仓储注入统一在 `backend/app/main.py` 组装。
 
 ### 1.6 会议沉淀回知识库（历史纪要页）
-- 历史纪要详情页「沉淀到知识库」将当前纪要 `content_md` 以 `.md` 文件、`conflict_policy=overwrite` 上传至首个 `enabled` 知识库（复用 Contract 02 §4.2 上传接口，无新增 REST / WS 契约）；
-- 上传失败或处于演示/离线态时降级为复制 Markdown 到剪贴板，并提示在知识库页手动导入。
+- 历史纪要详情页「沉淀到知识库」将当前纪要 `content_md` 以 `.md` 文件上传至用户选定的已启用知识库（仅 1 个启用库时默认使用该库；存在 ≥ 2 个启用库时先弹窗让用户选择目标库）；复用 Contract 02 §4.2 上传接口，无新增 REST / WS 契约；
+- 默认以 **`conflict_policy=ask`** 提交；若目标库已存在同名文档（返回 `409 DOC_CONFLICT`），弹出冲突确认对话框由用户明确选择「覆盖旧文档」（`overwrite`）、「作为新版本保留」（`keep_new_version`）或「取消」，**严禁未经用户确认静默覆盖同名文档**（2026-12-23，[CCR-021](../../planning/ccr/CCR-021-summary-deposit-collision-policy.md)）；
+- 无启用知识库、读取库列表失败或处于演示/离线态时降级为复制 Markdown 到剪贴板并给出准确反馈（不可用/拒绝/成功分别提示）；上传失败时弹窗显示原因并保留重试/复制/取消入口。
 
 ---
 
@@ -239,3 +240,4 @@
 | 2026-12-11 | 状态 `Draft` → `Approved`；§1.3 热词规则由「仅术语表」更新为 Wave 12 三级聚合并指向 Contract 03 §2.7；新增 §1.6 会议沉淀回知识库（复用 Contract 02 上传接口） | [CCR-007](../../planning/ccr/CCR-007-docs-alignment-with-current-implementation.md)（人工 CTO 2026-12-11 批准） |
 | 2026-12-11 | §1.4 与 §3.4 的单价表更新日期 `2026-12-06` → `2026-12-11`，并指向 [CCR-008](../../planning/ccr/CCR-008-usage-pricing-table-refresh.md) 的现行条目与官方来源 | [CCR-008](../../planning/ccr/CCR-008-usage-pricing-table-refresh.md)（人工 CTO 2026-12-11 批准） |
 | 2026-12-12 | §3.1 纪要导出新增 `format` 参数（`md` / `docx` / `html`）；§3.2 新增转写导出接口；§3.5 新增 `TRANSCRIPT_NOT_FOUND` | [20 号增量裁决](../01-prd/20-Wave16-转写与纪要多格式导出增量裁决-v1.0.md) / [CCR-010](../../planning/ccr/CCR-010-transcript-and-summary-export.md)（人工 CTO 2026-12-12 批准） |
+| 2026-12-23 | §1.6 纪要沉淀改为支持选择目标已启用知识库，默认 `conflict_policy=ask`，同名 `409 DOC_CONFLICT` 时弹窗询问覆盖 / 另存新版本 / 取消，禁止静默覆盖 | [CCR-021](../../planning/ccr/CCR-021-summary-deposit-collision-policy.md) / `M21-FE-005 B` |
