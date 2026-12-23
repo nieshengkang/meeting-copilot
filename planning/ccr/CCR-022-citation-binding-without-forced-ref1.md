@@ -1,7 +1,7 @@
-# CCR-022 引用编号绑定规则（不再强制追加 `[#1]`）—— 已批准并实施（待复核合并）
+# CCR-022 引用编号绑定规则（不再强制追加 `[#1]`）—— 已实施合并（2026-12-23）
 
 - **提出方**：主控 AI，2026-12-23（承接 Wave 21 `D5` 方案 A）
-- **状态**：`IMPLEMENTED_PENDING_REVIEW`（代码已随 PR `#122` 合入 `develop`，分支 `feat/wave-21-ready-cards` 已完成 Contract 04 §1.2 同步与核验，待独立复核与合并）
+- **状态**：`MERGED`（代码已随 PR `#122` 合入 `develop`，Contract 04 §1.2 同步与核验已随 PR `#126` 合入 `develop@dc2020a`，CI 8/8 绿）
 - **关联任务 / Issue**：[M21-BE-007](../issues/wave-21/M21-BE-007.md) · `D5`
 - **当前 Contract**：[04-Semantic-Explain-Ask-Overlay-Contract-v0.1.md](../../docs/04-api/04-Semantic-Explain-Ask-Overlay-Contract-v0.1.md) §1.2
 - **裁决依据**：[CLOSEOUT_AND_D1_D6_OPTIONS.md](../progress/2026-12-23/wave-21-closeout/CLOSEOUT_AND_D1_D6_OPTIONS.md)（人工 CTO 2026-12-23 批准推荐方案 A）
