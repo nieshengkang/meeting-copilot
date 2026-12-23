@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable, Sequence
+import contextlib
 from dataclasses import dataclass
 import gzip
 import inspect
@@ -55,6 +56,8 @@ def resolve_default_volcengine_ws_url() -> str:
     return DEFAULT_VOLCENGINE_ASR_WS_URL
 DEFAULT_VOLCENGINE_ASR_ENGINE = "seedasr_twopass"
 DEFAULT_MAX_SENTENCE_SILENCE_MS = 500
+DEFAULT_VOLCENGINE_KEEPALIVE_INTERVAL_S = 3.0
+_SILENCE_KEEPALIVE_FRAME = b"\x00" * 1280  # 40ms @ 16kHz / 16bit / mono PCM
 
 # Engine -> (X-Api-Resource-Id, enable_nonstream two-pass refinement)
 VOLCENGINE_ENGINE_SPECS: dict[str, tuple[str, bool]] = {
@@ -634,6 +637,7 @@ class VolcengineRealtimeASRSession(ASRSession):
         handshake_grace_s: float = 0.06,
         max_sentence_silence_ms: int | None = DEFAULT_MAX_SENTENCE_SILENCE_MS,
         stop_drain_timeout_s: float = DEFAULT_ASR_STOP_DRAIN_TIMEOUT_S,
+        keepalive_interval_s: float = DEFAULT_VOLCENGINE_KEEPALIVE_INTERVAL_S,
     ) -> None:
         self._channel = channel
         self._app_id, self._access_key = _validate_volcengine_credentials(
@@ -683,6 +687,10 @@ class VolcengineRealtimeASRSession(ASRSession):
         self._stop_completed = False
         self._last_stop_complete = True
         self._last_stop_reason = "idle"
+        self._keepalive_interval_s = max(0.0, float(keepalive_interval_s))
+        self._keepalive_task: asyncio.Task[None] | None = None
+        self._last_audio_send_monotonic: float = 0.0
+        self._paused_idle_closed: bool = False
 
     @property
     def last_stop_complete(self) -> bool:
@@ -726,7 +734,69 @@ class VolcengineRealtimeASRSession(ASRSession):
         self._stop_draining = False
         await self._connect_once()
 
+    def _cancel_keepalive(self) -> None:
+        task = self._keepalive_task
+        self._keepalive_task = None
+        if task is not None and not task.done():
+            task.cancel()
+
+    def _start_keepalive(self) -> None:
+        self._cancel_keepalive()
+        if self._keepalive_interval_s <= 0 or self._stopped or self._paused or self._stop_draining:
+            return
+        self._keepalive_task = asyncio.create_task(self._keepalive_loop())
+
+    async def _keepalive_loop(self) -> None:
+        try:
+            poll_s = min(0.5, max(0.01, self._keepalive_interval_s / 2.0))
+            while not self._stopped and not self._paused and not self._stop_draining:
+                await asyncio.sleep(poll_s)
+                if (
+                    self._ws is None
+                    or self._status != "connected"
+                    or self._paused
+                    or self._stopped
+                    or self._stop_draining
+                ):
+                    continue
+                if (time.monotonic() - self._last_audio_send_monotonic) < self._keepalive_interval_s:
+                    continue
+                try:
+                    async with self._send_lock:
+                        if (
+                            self._ws is None
+                            or self._status != "connected"
+                            or self._paused
+                            or self._stopped
+                            or self._stop_draining
+                        ):
+                            continue
+                        await self._ws.send(
+                            encode_volcengine_audio_frame(_SILENCE_KEEPALIVE_FRAME, is_last=False)
+                        )
+                        self._last_audio_send_monotonic = time.monotonic()
+                    self._note_sent_frame_timeline(_SILENCE_KEEPALIVE_FRAME, None)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    if self._stopped or self._paused or self._stop_draining:
+                        return
+                    logger.warning(
+                        "Volcengine ASR %s keepalive send failed (%s); reconnecting",
+                        self._channel,
+                        type(exc).__name__,
+                    )
+                    await self._close_ws_quietly()
+                    self._schedule_reconnect(
+                        f"Volcengine ASR keepalive disconnected: {type(exc).__name__}"
+                    )
+                    return
+        except asyncio.CancelledError:
+            return
+
     async def _connect_once(self) -> None:
+        self._paused_idle_closed = False
+        self._cancel_keepalive()
         await self._set_status("connecting")
         self._session_base_timeline_ms = None
         self._sent_audio_ms = 0
@@ -758,6 +828,7 @@ class VolcengineRealtimeASRSession(ASRSession):
             uid=f"mc-{self._channel}",
         )
         await ws.send(init_packet)
+        self._last_audio_send_monotonic = time.monotonic()
         self._recv_task = asyncio.create_task(self._recv_loop(ws))
 
         # Allow immediate server-side parameter/resource error frame to surface before marking live
@@ -787,6 +858,7 @@ class VolcengineRealtimeASRSession(ASRSession):
             )
         self._reconnect_attempts = 0
         await self._set_status("connected")
+        self._start_keepalive()
 
     def _note_sent_frame_timeline(self, pcm_frame: bytes, timeline_ms: int | None) -> None:
         """Advance the session engine clock; re-anchor on a timeline discontinuity."""
@@ -814,6 +886,7 @@ class VolcengineRealtimeASRSession(ASRSession):
                     if self._ws is None:
                         raise ConnectionError("WebSocket closed during buffer replay")
                     await self._ws.send(encode_volcengine_audio_frame(frame, is_last=False))
+                    self._last_audio_send_monotonic = time.monotonic()
                 self._note_sent_frame_timeline(frame, frame_timeline_ms)
             except Exception:
                 for unsent_frame, unsent_ts in buffered[idx:]:
@@ -840,6 +913,7 @@ class VolcengineRealtimeASRSession(ASRSession):
                 if self._ws is None:
                     raise ConnectionError("Volcengine ASR socket unavailable")
                 await self._ws.send(encode_volcengine_audio_frame(pcm_frame, is_last=False))
+                self._last_audio_send_monotonic = time.monotonic()
             self._note_sent_frame_timeline(pcm_frame, timeline_ms)
         except Exception as exc:
             logger.warning(
@@ -897,6 +971,15 @@ class VolcengineRealtimeASRSession(ASRSession):
         except Exception as exc:
             if self._stopped:
                 return
+            if self._paused:
+                self._paused_idle_closed = True
+                logger.debug(
+                    "Volcengine ASR %s receive loop closed while paused: %s",
+                    self._channel,
+                    type(exc).__name__,
+                )
+                await self._close_ws_quietly()
+                return
             if self._status == "connecting" and self._startup_failure is None:
                 self._startup_failure = AppError(
                     code=ErrorCode.PROVIDER_UNREACHABLE,
@@ -916,6 +999,15 @@ class VolcengineRealtimeASRSession(ASRSession):
         if decoded is None:
             return
         if decoded.is_error:
+            if self._paused and decoded.error_code == 45000081:
+                logger.debug(
+                    "Volcengine ASR %s closed by server idle timeout while paused (45000081); suppressing error",
+                    self._channel,
+                )
+                self._paused_idle_closed = True
+                self._stop_terminal.set()
+                await self._close_ws_quietly()
+                return
             mapped = _map_volcengine_error(decoded.error_code, decoded.error_message)
             if self._status == "connecting":
                 self._startup_failure = mapped
@@ -1021,16 +1113,28 @@ class VolcengineRealtimeASRSession(ASRSession):
 
     async def pause(self) -> None:
         self._paused = True
+        self._cancel_keepalive()
         await self._set_status("paused")
 
     async def resume(self) -> None:
         self._paused = False
         if self._ws is not None:
+            self._last_audio_send_monotonic = time.monotonic()
             await self._set_status("connected")
+            self._start_keepalive()
         elif not self._stopped:
-            self._schedule_reconnect("Resuming Volcengine ASR session")
+            try:
+                await self._connect_once()
+            except Exception as exc:
+                logger.warning(
+                    "Volcengine ASR %s reconnect on resume failed (%s); scheduling retry",
+                    self._channel,
+                    type(exc).__name__,
+                )
+                self._schedule_reconnect("Resuming Volcengine ASR session")
 
     async def _close_ws_quietly(self) -> None:
+        self._cancel_keepalive()
         ws = self._ws
         self._ws = None
         if ws is not None:
@@ -1046,6 +1150,12 @@ class VolcengineRealtimeASRSession(ASRSession):
         self._stopped = True
         self._paused = False
         self._stop_draining = True
+        keepalive_task = self._keepalive_task
+        self._keepalive_task = None
+        if keepalive_task is not None and not keepalive_task.done():
+            keepalive_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await keepalive_task
         self._stop_terminal.clear()
         self._stop_terminal_received = False
         self._stop_error_received = False
@@ -1064,7 +1174,7 @@ class VolcengineRealtimeASRSession(ASRSession):
                 terminal_received_fn=lambda: self._stop_terminal_received,
                 error_received_fn=lambda: self._stop_error_received,
                 budget_s=self._stop_drain_timeout_s,
-                was_connected=was_connected,
+                was_connected=(was_connected and not self._paused_idle_closed),
                 reconnect_task=reconnect_task,
             )
         finally:

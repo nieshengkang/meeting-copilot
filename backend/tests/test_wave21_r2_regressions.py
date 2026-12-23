@@ -1153,3 +1153,72 @@ def test_r8_f7_qwen3_empty_completed_marks_terminal_during_stop() -> None:
         assert session.last_stop_reason == "terminal"
 
     asyncio.run(_run())
+
+
+@pytest.mark.parametrize("fence_tag", ["markdown", "md", "MARKDOWN"])
+def test_r10_outer_markdown_fence_wrapper_is_unwrapped_and_validated(fence_tag: str) -> None:
+    """Real qwen-plus may wrap an entire valid 7-section summary in ```markdown ... ```."""
+    inner = _build_valid_summary("外层围栏")
+    wrapped = f"```{fence_tag}\n{inner}\n```"
+    out = _validate_summary_sections(wrapped, stage="reduce")
+    assert not out.startswith("```")
+    assert not out.rstrip().endswith("```")
+    for heading in SUMMARY_SECTION_HEADINGS:
+        assert heading in out
+
+
+@pytest.mark.parametrize(
+    "case_name,bad_md",
+    [
+        (
+            "markdown_fence_bare_headings",
+            "```markdown\n" + "\n".join(SUMMARY_SECTION_HEADINGS) + "\n```",
+        ),
+        (
+            "bare_backtick_fence_all_headings",
+            "```\n" + _build_valid_summary("无标签围栏") + "\n```",
+        ),
+        (
+            "bare_tilde_fence_all_headings",
+            "~~~\n" + _build_valid_summary("波浪号无标签围栏") + "\n~~~",
+        ),
+        (
+            "markdown_fence_closed_early",
+            "```markdown\n"
+            + "\n".join(SUMMARY_SECTION_HEADINGS[:2])
+            + "\n```\n正文\n```",
+        ),
+    ],
+)
+def test_r10_outer_fence_unwrapping_stays_strict(case_name: str, bad_md: str) -> None:
+    """Only explicit outer ```markdown/```md wrappers with valid bodies are unwrapped."""
+    with pytest.raises(AppError) as exc_info:
+        _validate_summary_sections(bad_md, stage="reduce")
+    assert exc_info.value.code == ErrorCode.PROVIDER_UNREACHABLE, case_name
+    assert exc_info.value.status_code == 502, case_name
+
+
+def test_r10_benign_h2_heading_variants_canonicalized() -> None:
+    """Minor H2 punctuation/annotation variants normalize to exact SUMMARY_SECTION_HEADINGS."""
+    md = "\n\n".join(
+        [
+            "## 1.会议信息\n- 会议：订单超时评审",
+            "## 2、议题列表\n- 确认 30 分钟超时",
+            "## 3. 核心结论：\n- 维持现行规则",
+            "## **4. 需求变更点**\n- 暂无",
+            "## 5. 待确认问题:\n- 暂无",
+            "## 6. Action Items（行动项）\n- [ ] 完成全量回归验证",
+            "## 7. 风险与依赖\n- 暂无明显风险",
+        ]
+    )
+    out = _validate_summary_sections(md, stage="reduce")
+    for heading in SUMMARY_SECTION_HEADINGS:
+        assert heading in out.splitlines()
+
+    # H3 headings must still be rejected
+    h3_md = md.replace("## 1.会议信息", "### 1. 会议信息")
+    with pytest.raises(AppError) as exc_info:
+        _validate_summary_sections(h3_md, stage="reduce")
+    assert exc_info.value.code == ErrorCode.PROVIDER_UNREACHABLE
+    assert exc_info.value.status_code == 502
+

@@ -1,0 +1,89 @@
+{
+  "generated_at": "2026-12-23T23:42:44",
+  "mode": "source_build_production_profile_real_wasapi_and_cloud",
+  "electron_exe": "C:\\Users\\Lenovo\\AppData\\Local\\Temp\\mc-fe-gate-v1131\\node_modules\\electron\\dist\\electron.exe",
+  "isolation_mode": "temp_user_data_dir_and_mc_data_dir_dpapi_copy",
+  "protected_installed_pids_before": [],
+  "providers_non_secret": {
+    "asr": {
+      "provider": "volcengine",
+      "app_id": "",
+      "engine": "seedasr_twopass",
+      "hotwords_enabled": true
+    },
+    "llm_model": "qwen-plus",
+    "embedding_model": "text-embedding-v4",
+    "mic_enabled": true,
+    "network_mode": "auto"
+  },
+  "boot": {
+    "backend_ready": true,
+    "runtime_profile": "production",
+    "version": "1.13.0",
+    "last_secret_sync_error": null
+  },
+  "fix1_volcengine_keepalive": {
+    "ok": true,
+    "silence_gaps_s": [
+      13,
+      13
+    ],
+    "pause_duration_s": 15,
+    "error_45000081_count": 0,
+    "asr_reconnecting_count": 0,
+    "all_ws_errors": []
+  },
+  "fix3_grounded_citations": {
+    "ok": true,
+    "explanation_count": 4,
+    "explanations_with_citations": 4,
+    "explanations_with_valid_marker": 4,
+    "false_unverified_note_count": 0,
+    "flagged_segment_details": [],
+    "any_mock_explain": false
+  },
+  "fix2_auto_summary": {
+    "ok": true,
+    "stop_to_idle_ms": 11415.5,
+    "stop_to_summary_ready_ms": 36590.2,
+    "summary_http_status": 200,
+    "post_summary_status": null,
+    "post_summary_error": null,
+    "summary_is_mock": false,
+    "summary_model": "qwen-plus",
+    "summary_chars": 1524,
+    "has_outer_code_fence": false,
+    "missing_headings": [],
+    "final_decision_in_summary": true,
+    "summary_exports": {
+      "md": {
+        "status": 200,
+        "bytes": 3673,
+        "zip_magic": null,
+        "no_script": null
+      },
+      "docx": {
+        "status": 200,
+        "bytes": 38637,
+        "zip_magic": true,
+        "no_script": null
+      },
+      "html": {
+        "status": 200,
+        "bytes": 5465,
+        "zip_magic": null,
+        "no_script": true
+      }
+    }
+  },
+  "meeting_summary_info": {
+    "meeting_id": "mtg_7a36f58076c4",
+    "utterance_count": 4,
+    "utterance_start_ms_monotonic": true
+  },
+  "cleanup": {
+    "leftover_isolated_pids": [],
+    "protected_installed_pids_alive": true,
+    "prod_appdata_untouched": true
+  }
+}

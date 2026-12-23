@@ -14,7 +14,11 @@ from app.providers.base import LLMProvider
 from app.providers.mock import MockLLMProvider
 from app.storage.explain_repo import CitationRecord, SegmentRecord
 
-from .evidence import build_prompt_kb_block, validate_citation_references
+from .evidence import (
+    build_citation_source_text,
+    build_prompt_kb_block,
+    validate_citation_references,
+)
 from .explainer import (
     ExplainKBSearchResult,
     NO_KB_CONTENT_EMPTY_MSG,
@@ -59,7 +63,8 @@ def _build_ask_messages(
     system_prompt = (
         "你是会议需求评审助手。会议上下文可能是多位远端参会者的多轮问答剧本，也可能残留单句内未切开的重叠抢话；"
         "请先判断谁提出疑问/诉求、谁给出确认/解答、哪些仍是未决争议，再结合知识库检索片段简洁清晰、严谨准确地回答用户的会中追问。\n"
-        "1. 反幻觉铁律：只能依据知识库已命中的片段回答并标注 [#编号]；若知识库无命中，必须说明「知识库中未找到相关内容」，严禁编造。\n"
+        "1. 反幻觉铁律：只能依据知识库已命中的片段回答并标注 [#编号]；若知识库无命中，必须说明「知识库中未找到相关内容」，严禁编造。"
+        "每条分句尽量只标注与该分句事实直接对应的单个 [#编号]，涉及多条片段时拆分为多个分句分别标注。\n"
         "2. 口径冲突披露铁律：若不同片段或章节对同一规则的边界条件、比较符号（如「低于/<」与「≤/小于等于」、「高于/>」与「≥/大于等于」）或阈值存在不一致，"
         "且该差异直接影响当前问题的结论（例如所问取值恰好落在冲突边界点上），严禁自行消解、合并或强行给出单一结论；必须分别引用出处 [#编号] 如实列出各方原文差异，并明确输出「文档口径存在冲突，需人工确认」。"
         "若差异仅属概述与细则补充且对当前取值的结论一致，则正常给出结论并可简注细则口径。\n"
@@ -167,7 +172,7 @@ async def stream_generate_ask_answer(
         citation_audit = validate_citation_references(
             answer_md,
             citations,
-            source_texts=[hit.content for hit in kb_result.hits],
+            source_texts=[build_citation_source_text(hit) for hit in kb_result.hits],
         )
         answer_md = citation_audit.text
 

@@ -413,3 +413,46 @@ def test_blocked_final_never_released_leaves_no_summary_success(tmp_path: Path) 
             pass
 
     asyncio.run(_run())
+
+
+def test_stop_all_channels_stops_capture_workers_concurrently(tmp_path: Path) -> None:
+    """并发停止 loopback 与 mic 采集线程，避免顺序等待叠加逼近前端 15s 超时。"""
+    import time
+
+    class _SlowStopWorker:
+        def __init__(self, delay_s: float = 0.25) -> None:
+            self._delay_s = delay_s
+            self.stopped = False
+
+        def stop(self) -> None:
+            time.sleep(self._delay_s)
+            self.stopped = True
+
+    llm = _RecordingLLM()
+    _service, ctx = _make_v1enh(tmp_path, llm)
+    gate = asyncio.Event()
+    gate.set()
+    provider = _GatedFinalProvider(gate)
+    realtime = RealtimeService(
+        meeting_repo=ctx["meeting_repo"],
+        settings_repo=ctx["settings_repo"],
+        secret_store=InMemorySecretStore(),
+        provider_registry=_StubAsrRegistry(provider),
+        audio_provider=MockAudioCaptureProvider(),
+        feature_flags=FeatureFlags(),
+        runtime_profile="development",
+    )
+
+    async def _run() -> None:
+        w_lb = _SlowStopWorker(0.25)
+        w_mic = _SlowStopWorker(0.25)
+        realtime._capture_workers["loopback"] = w_lb  # type: ignore[assignment]
+        realtime._capture_workers["mic"] = w_mic  # type: ignore[assignment]
+        t0 = time.perf_counter()
+        await realtime._stop_all_channels()
+        elapsed = time.perf_counter() - t0
+        assert w_lb.stopped and w_mic.stopped
+        assert elapsed < 0.42, f"Expected concurrent worker stop (<0.42s), got {elapsed:.3f}s"
+
+    asyncio.run(_run())
+

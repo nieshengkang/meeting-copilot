@@ -8,7 +8,11 @@ import { FloatingOverlayView } from '../src/components/meeting/FloatingOverlayVi
 import { MeetingPage } from '../src/pages/MeetingPage';
 import type { LocalCoreApiClient } from '../src/services/apiClient';
 import { useConnectionStore } from '../src/stores/connectionStore';
-import { STOP_FLOW_CLAIM_STORAGE_KEY, useMeetingStore } from '../src/stores/meetingStore';
+import {
+  STOP_END_CONFIRM_TIMEOUT_MS,
+  STOP_FLOW_CLAIM_STORAGE_KEY,
+  useMeetingStore,
+} from '../src/stores/meetingStore';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import type { WsStatusPayload } from '../src/types/contract';
 
@@ -279,11 +283,40 @@ describe('M21-INT-001 结束确认后再生成纪要', () => {
     expect(started).toBe(true);
 
     await act(async () => {
-      vi.advanceTimersByTime(15_000);
+      vi.advanceTimersByTime(STOP_END_CONFIRM_TIMEOUT_MS);
     });
     expect(useMeetingStore.getState().stopFlow.phase).toBe('error');
     expect(generateMeetingSummary).not.toHaveBeenCalled();
     expect(useMeetingStore.getState().backgroundSummary.status).not.toBe('done');
+  });
+
+  it('AC-3 回归：idle 在 18s 到达（晚于旧 15s、早于新 25s）仍正常触发一次自动纪要', async () => {
+    vi.useFakeTimers();
+    const events: string[] = [];
+    const { api, generateMeetingSummary } = makeApi(events);
+    const sendControl = vi.fn();
+    setConn(api, sendControl);
+    setListeningState();
+
+    const started = useMeetingStore
+      .getState()
+      .confirmStopMeeting(sendControl, api, { autoGenerateSummary: true });
+    expect(started).toBe(true);
+
+    await act(async () => {
+      vi.advanceTimersByTime(18_000);
+    });
+    expect(useMeetingStore.getState().stopFlow.phase).toBe('stopping');
+    expect(generateMeetingSummary).not.toHaveBeenCalled();
+
+    await act(async () => {
+      useMeetingStore.getState().handleStatusEvent(idleStatus());
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(generateMeetingSummary).toHaveBeenCalledTimes(1);
+    expect(generateMeetingSummary).toHaveBeenCalledWith('mtg_int_1');
   });
 
   it('AC-2：悬浮窗确认走同一个结束协调入口（stop 一次 → idle 核验 → 生成一次）', async () => {

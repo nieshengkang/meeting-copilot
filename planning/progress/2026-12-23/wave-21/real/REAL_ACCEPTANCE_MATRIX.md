@@ -1,30 +1,48 @@
-# M21-QA-002 — Windows 真机与发布缺口验收矩阵（2026-12-23）
+# M21-QA-002 — Windows 真机与发布缺口验收矩阵（2026-12-23 安装版 `v1.13.0` 实测更新）
 
 - **任务卡**：[M21-QA-002](../../../../issues/wave-21/M21-QA-002.md)
-- **分支**：`feat/wave-21-ready-cards`
-- **环境探测（本机实测，未触碰生产密钥与用户数据）**：
-  - OS：Windows（PowerShell 5.1）
-  - Node / npm：`v22.23.2` / `10.9.8`
-  - Python：`3.13.14`
-  - `C:\Users\Lenovo\AppData\Local\Programs`：未安装 `Meeting Copilot` 桌面版
-  - 仓库内 `frontend/release/win-unpacked`：构建时间 `2026-12-10`（旧版 `v1.9.0` 产物，不含 Wave 20 `--mcp` 与 Wave 21 变更）
+- **完整验收报告**：[REAL_ACCEPTANCE_REPORT.md](REAL_ACCEPTANCE_REPORT.md)
+- **实测版本**：已安装 `Meeting Copilot v1.13.0`（`F:\meeting-copilot\Meeting Copilot\Meeting Copilot.exe`，`NotSigned`）
+- **环境信息**：
+  - OS：`Microsoft Windows 11 家庭版` `10.0.26200`（Build `26200`）
+  - Node / Python：`v22.23.2` / `3.13.14`（`backend\.venv`）
+  - WASAPI 默认输出：`Realtek HD Audio 2nd output (Realtek(R) Audio) [Loopback]`（`48000 Hz / 2ch`）
+  - WASAPI 默认输入：`麦克风 (Realtek(R) Audio)`（`48000 Hz / 2ch`）
+  - 真实云端模型：ASR `volcengine / seedasr_twopass` · LLM `qwen-plus`（`dashscope.aliyuncs.com`）· Embedding `text-embedding-v4`（`dashscope.aliyuncs.com`）
+  - 隔离方式：独立 `--user-data-dir` 与 `MC_DATA_DIR`（`%TEMP%\mc-qa002-*`，结束后已全量销毁）；正式实例 PID `26080` / `45508` 全程未触碰
   - `OD-041`（自动更新源 `MC_UPDATE_URL`）：**OPEN（未决）**
   - `OD-042`（代码签名证书 `CSC_LINK`）：**OPEN（未决）**
 
-> **Anti-Fake 声明**：本表严格区分「已验证」「源码态临时库冒烟」与「`NOT_EXECUTED`」。模拟响应、回放与源码态冒烟均**不得**替代真实 Windows 声卡、真实云端 Key 与 `v1.12.2+` 安装包验收。
+> **Anti-Fake 声明**：本表严格区分 **`PASS（REAL）`**、**`FAIL / 实测缺陷`**、**`PARTIAL`**、**`NOT_EXECUTED`** 与 **`DEFERRED`**。所有测试均未修改业务代码或生产数据，真实发现的缺陷（火山 `45000081` 静音超时断流、结束确认后未自动生纪要、合法引用被标注「待核对」、首次导览 z-index 遮挡及端到端 TTFT `P90 > 5s`）均如实记录，**不得**将整卡标为通过。
 
 ## 1. 验收矩阵
 
-| 项 | AC | 范围 / 场景 | 状态 | 已有证据或阻断原因 | 补测方式 |
+| 项 | AC | 范围 / 场景 | 状态 | 实测结果与证据 | 补测 / 后续建议 |
 |---|---|---|---|---|---|
-| 1 | AC-1 | 安装版（`v1.12.2+`）四入口授权、双路音频采集（Loopback + 麦）、暂停恢复、晚开麦 | **`NOT_EXECUTED`** | 本机无 `v1.12.2+` 安装包，且自动化环境无法替代真人说话与真实 WASAPI 硬件 | 使用安装版 + 真实耳麦/会议音频逐入口录屏计时 |
-| 2 | AC-1 | 弱网中断恢复、停录末句接收、连续两场会议隔离、真双窗口并发 | **`NOT_EXECUTED`** | 需双窗口人工操作与真实豆包 ASR 连接 | 在隔离测试配置下开两场会议 + 主/悬浮双窗并发记录 |
-| 3 | AC-1 | 托盘结束会议、退出清理、进程与设备句柄释放（PID 核查） | **`NOT_EXECUTED`** | 需安装版真机进程核查 | 任务管理器 / `Get-Process` 记录退出前后 PID 与音频设备占用 |
-| 4 | AC-2 | 真实 LLM `qwen-plus`：标记服从度、TTFT P50/P90 | **`PASS（沿用 M17-QA-003 AC-2）`** | 2026-12-23 `dashscope.aliyuncs.com` 5/5、`100%` 标记服从、`P50=2.51s` / `P90=5.45s`（冷连接口径获人工 CTO 接受）；详见 [REAL_CLOUD_EVAL_SUMMARY.md](../../v1.10.0-real-acceptance/REAL_CLOUD_EVAL_SUMMARY.md) | 若需端到端 `segment.created → explain.delta` 真机计时，随安装版一并复测 |
-| 5 | AC-2 | 真实 Embedding `text-embedding-v4`：58 问检索基线与 `θ_v` 标定 | **`PASS（沿用 M17-QA-003 AC-3 / CCR-020）`** | `recall@5=0.989`、`MRR=0.935`、`引用覆盖率=1.000`；`VECTOR_THRESHOLD` 已校准至 `0.60`（PR `#124`） | 换用其他 Embedding 模型时必须重跑 `retrieval_eval.py` |
-| 6 | AC-3 | 导出物（SRT/VTT/TXT/MD/DOCX/HTML）与桌面 PDF 目检 | **`PASS（沿用 M17-QA-003 AC-1）`** | 2026-12-23 人工 CTO 目测通过（样本校验 6/6；未归档 PDF 截图） | 建议补存 1 张桌面 PDF 截图完善证据链 |
-| 7 | AC-3 | 腾讯 ASR 时间语义标定 | **`DEFERRED / NOT_EXECUTED`** | 主力使用豆包 ASR，人工 CTO 2026-12-23 裁决暂缓 | 如后续切换主力至腾讯 ASR，按 `M17-QA-003` AC-4 补测 |
-| 8 | AC-3 | **源码态** `python -m app.mcp_server` 只读临时库握手（`initialize` + `tools/list`） | **`PASS（源码态临时库冒烟）`** | 2026-12-23 本机 `MC_DATA_DIR=%TEMP%\mc-qa002-mcp` 实测 `exit 0`，返回 8 个只读工具且协议版本 `2025-06-18`（**不代表**安装版 `--mcp` 已验） | 见下项 |
-| 9 | AC-3 | **安装版** `meeting-copilot-mcp.cmd` / `entry_packaged --mcp` + 真实客户端（Claude Desktop / Cursor）握手 | **`NOT_EXECUTED`** | 本机无 `v1.12.2+` 安装包 | 安装新版 `.exe` 后仅挂载临时测试库执行握手并留存脱敏输出 |
-| 10 | AC-3 | 诊断包脱敏抽查 | **`PASS（沿用 2026-12-14 抽查）`** | 见 [REAL_MACHINE_DIAGNOSTICS_CHECK.md](../../../2026-12-14/wave-18-real-acceptance/REAL_MACHINE_DIAGNOSTICS_CHECK.md)（本轮不重复计入） | — |
-| 11 | AC-3 | 自动更新（`OD-041`）与代码签名（`OD-042`） | **`NOT_EXECUTED`（外部未决）** | 公开静态更新源与代码签名证书均未就绪 | 外部依赖裁决并配置 `MC_UPDATE_URL` / `CSC_LINK` 后再验 |
+| 1 | AC-1 | 安装版 `v1.13.0` 冻结后端全量冒烟（12 项） | **`PASS（REAL 冻结包）`** | `scripts/smoke_frozen_backend.py` 12/12 通过（`version=1.13.0`、`wasapi`、`sherpa_onnx`、`.docx/.pdf/.xlsx`、全格式导出与 `401`、火山/百炼配置、用量接口） | — |
+| 2 | AC-1 | 真实 WASAPI 双路并发采集 + 系统 TTS | **`PASS（REAL 硬件）`** | `loopback` `117` 帧（`88` 非零、`max_rms=0.3911`）、`mic` `205` 帧无错，均为 `1280` B/40ms；见 [wasapi_hardware_probe.json](wasapi_hardware_probe.json) | — |
+| 3 | AC-1 | 主窗 & 悬浮窗统一隐私授权与外发披露（取消 = 0 采集） | **`PASS（REAL 安装版）`** | 主窗/悬浮窗均弹出 `PrivacyConsentModal` 且展示真实云端目标（豆包/`dashscope.aliyuncs.com`），取消后 `meetings=0`；见 [02-consent-modal.png](02-consent-modal.png)、[03-floating-window.png](03-floating-window.png) | 首跑另发现 `产品导览 (v1.13.0)` 弹窗 z-index 覆盖在授权弹窗上方（UX P2） |
+| 4 | AC-1 | 全局快捷键（`Alt+Shift+*`）与托盘菜单入口 | **`NOT_EXECUTED`** | 正式实例 `PID 26080` 已占用全部 6 个全局快捷键（隔离实例正确上报 `conflict: true`），为避免影响用户正在运行的实例未发送 OS 级按键或点击托盘 | 关闭正式实例后单独人工核验托盘菜单与 6 个快捷键 |
+| 5 | AC-1 | 实时双路：火山豆包 `seedasr_twopass` 静音/停顿保活 | **`FAIL（REAL 缺陷 P1）`** | 3 分钟会议出现 **10 次** `45000081 Timed out waiting for the next audio packet` + `Volcengine ASR receive closed: ConnectionClosedOK`（loopback 9 次、mic 1 次），横幅反复报红并重连（重连后可继续转写）；见 [04-live-meeting.png](04-live-meeting.png)、[desktop_e2e_real_evidence.json](desktop_e2e_real_evidence.json) | 已在 `fix/v1.13.1-real-acceptance-p1` 源码生产态修复并真云端复验通过（`0` 次 `45000081`），见 [v1.13.1 修复复验报告](../../v1.13.1-real-acceptance-fixes/ACCEPTANCE_REPORT.md)（待合入重建安装包） |
+| 6 | AC-1 | 暂停 / 恢复（暂停期间不转写，恢复后继续） | **`PASS（REAL 安装版）`** | `finals_at_pause=5` → 播放 TTS 后 `5` → 恢复后播放新句 `6`；见 [desktop_e2e_real_evidence.json](desktop_e2e_real_evidence.json) | — |
+| 7 | AC-1 | 晚开麦（会中开启麦克风） | **`PARTIAL（无崩溃 / 无真人发声）`** | 会中开启无报错、无崩溃；因自动化环境无真人对着物理麦克风说话，`mic_utterances_captured=0`（时间轴单调递增 `True`） | 真人耳麦实测「我」声道发声与混音时间轴 |
+| 8 | AC-1 | 双窗并发（悬浮窗同步卡片 + 标重点 + 快问追问） | **`PASS（REAL 安装版）`** | 悬浮窗同步 `6` 张卡片、标记成功、快问触发真实 `qwen-plus` 返回 `60` 分钟答案并附 `2` 条引用（`is_mock=false`）；注：`05-dual-window-floating.png` CDP 截图超时未落盘 | 人工目检悬浮窗实时渲染与防共享隐身效果 |
+| 9 | AC-1 | 停录末句接收 + 结束二次确认（取消继续录 / 确认结束） | **`PASS（REAL 安装版）`** | 取消后保持 `listening`；确认后 `8/8` 句单调落库，含末句决策「下周五/回归验证」与结束句；见 [desktop_e2e_real_evidence.json](desktop_e2e_real_evidence.json) | — |
+| 10 | AC-1 | 结束后自动生成 7 段式会议纪要 | **`FAIL（REAL 缺陷 P1）`** | `auto-summary-checkbox` 已确认勾选，但等待 `75s` 后 `GET /api/v1/meetings/{id}/summary` 仍 `404`（导致 `summary` 导出 `404`），历史页显示「该会议尚未生成会议纪要」；见 [06-history-summary.png](06-history-summary.png) | 已在 `fix/v1.13.1-real-acceptance-p1` 定位并修复（`qwen-plus` 外层 ` ```markdown ` 围栏与标题变体），源码生产态复验 `200` + `md/docx/html` 导出通过，见 [v1.13.1 修复复验报告](../../v1.13.1-real-acceptance-fixes/ACCEPTANCE_REPORT.md) |
+| 11 | AC-1 | 连续两场会议状态隔离 & 同会话不重复弹窗 | **`PASS（REAL 安装版）`** | Meeting 2 未重弹授权、生成新 `meeting_id`（`mtg_426e1fd152c4`）、0 条 Meeting 1 串入 | — |
+| 12 | AC-1 | 关闭主窗最小化到托盘、优雅退出清理、PID/端口/设备释放与重启 | **`PASS（REAL 安装版）`** | 关窗后进程保留；退出日志完整记录 `intent confirmed → cleanup started → cleanup complete`；隔离 Electron/后端 PID 与端口全清、`secrets` 零泄漏；正式 PID `26080` / `45508` 完好；退出后 WASAPI `loopback` / `mic` 可立即重开；重启后历史保留（`2` 场）且授权重新弹窗 | — |
+| 13 | AC-1 | 弱网中断恢复（OS 级断网） | **`NOT_EXECUTED`** | 未执行 OS 级断网以免中断本机网络与当前会话 | 隔离环境模拟断网/重连后核验重连补拉 |
+| 14 | AC-2 | 真实 `qwen-plus` 端到端 TTFT（`segment.created → 首个有效 explain.delta`）与格式服从度 | **`PARTIAL（格式 100% / P90 超标）`** | `8/8` 成功（`0` 失败、`0` Mock）、4 区块服从度 **`100%`**；样本 `[4272.1 ~ 6011.7] ms`，**`P50 = 4,710.2 ms`**、**`P90 = 5,541.2 ms`**（含远端 `text-embedding-v4` 检索），超出 PRD G1 `≤ 5,000 ms` 门槛 `541.2 ms`（纯 LLM 侧 `M17-QA-003` 热态约 `2.5s`） | 考虑检索预取/流式解耦或并行化以压低端到端 P90 |
+| 15 | AC-2 | 真实 `qwen-plus` 解释中合法引用校验提示 | **`WARN（REAL 观察 P1）`** | `04-live-meeting.png` 中准确引用 `订单超时自动取消需求-V2.0.md` 的 3 段正文末尾均被追加 **`（引用校验未通过，待核对）`** | 已在 `fix/v1.13.1-real-acceptance-p1` 源码生产态修复（头部版本可见性、极性词与互补多引用联合校验），复验 `4/4` 零误标，见 [v1.13.1 修复复验报告](../../v1.13.1-real-acceptance-fixes/ACCEPTANCE_REPORT.md) |
+| 16 | AC-2 | 真实 `text-embedding-v4` 58 问检索基线与 `θ_v` 标定 | **`PASS（沿用 M17-QA-003 AC-3 / CCR-020）`** | `recall@5=0.989`、`MRR=0.935`、`引用覆盖率=1.000`；`VECTOR_THRESHOLD=0.60`（PR `#124`） | 换用其他 Embedding 模型时必须重跑 `retrieval_eval.py` |
+| 17 | AC-3 | 导出物（`srt/vtt/txt/md` 实测 `200`；`docx/html` 沿用冒烟与 `M17-QA-003`） | **`PASS（转写实测 / 纪要沿用）`** | 本轮安装版真实会议 `transcript_srt/vtt/txt/md` 全部 `200`（`976–1159 B`）；`summary_md/docx/html` 因 #10 未自动生成纪要返回 `404`（`smoke_frozen_backend.py` 合成会议已验 `200`） | 修复分支源码生产态已补验真实会议自动纪要 `md/docx/html` 全 `200`（见 [v1.13.1 修复复验报告](../../v1.13.1-real-acceptance-fixes/ACCEPTANCE_REPORT.md)）；安装包重建后复核桌面 PDF 打印 |
+| 18 | AC-3 | 腾讯 ASR 时间语义标定 | **`DEFERRED / NOT_EXECUTED`** | 主力使用豆包 ASR，2026-12-23 CTO 裁决暂缓 | 如切换主力至腾讯 ASR 按 `M17-QA-003` AC-4 补测 |
+| 19 | AC-3 | **安装版** `meeting-copilot-mcp.cmd`（`--mcp`）直接 stdio + 真实 `claude` CLI 握手（临时合成库） | **`PASS（REAL 安装版）`** | `protocol_version="2025-06-18"`、`8/8` 工具、`search_kb` `is_mock: true`、`2` 命中、`sentinel_leaked: false`、`db_readonly_preserved: true`（SHA256 全程未变）；真实 `claude` CLI `exit_code=0` 准确返回合成会议标题、纪要标题与检索结果；见 [mcp_installed_and_claude_evidence.json](mcp_installed_and_claude_evidence.json) | — |
+| 20 | AC-3 | 诊断包脱敏抽查 | **`PASS（沿用 2026-12-14 抽查）`** | 见 [REAL_MACHINE_DIAGNOSTICS_CHECK.md](../../../2026-12-14/wave-18-real-acceptance/REAL_MACHINE_DIAGNOSTICS_CHECK.md) | — |
+| 21 | AC-3 | 自动更新（`OD-041`）与代码签名（`OD-042`） | **`NOT_EXECUTED`（外部未决）** | `Meeting Copilot.exe` 实测 `Status: NotSigned`；`resources/app-update.yml` `url: ''`（fail-closed） | 外部依赖裁决并配置 `MC_UPDATE_URL` / `CSC_LINK` 后再验 |
+
+## 2. 后续修复复验索引（2026-12-23）
+
+- **3 项 P1 缺陷修复分支**：`fix/v1.13.1-real-acceptance-p1`（PR `#131` 已合入 `develop@897fdcf`；源码态 `production` 模式已通过 7/7 门禁与真实 WASAPI + 真实云端复验），详见 [v1.13.1-real-acceptance-fixes/ACCEPTANCE_REPORT.md](../../v1.13.1-real-acceptance-fixes/ACCEPTANCE_REPORT.md)。
+- **`v1.13.1` 打包 `.exe` 抽检（2026-12-24）**：已对新打包的 `v1.13.1` `win-unpacked\Meeting Copilot.exe`（内置冻结后端、`production` 模式）完成真机 WASAPI + 真云端 3 项修复抽检（**3/3 `PASS`**）及内置 MCP 握手（`8/8` 工具、`db_readonly_preserved=true`），详见 [RELEASE_NOTES_v1.13.1.md](../../../2026-12-24/v1.13.1-release/RELEASE_NOTES_v1.13.1.md) 与 [packaged_exe_spotcheck_evidence.json](../../../2026-12-24/v1.13.1-release/packaged_exe_spotcheck_evidence.json)。
+- **口径说明**：上表各项状态保持为已发布安装版 `v1.13.0` 的真实实测结论；`v1.13.1` 抽检覆盖 3 项 P1 修复与 MCP 握手，其余 `NOT_EXECUTED` 缺口仍在，`M21-QA-002` 保持 `READY`。

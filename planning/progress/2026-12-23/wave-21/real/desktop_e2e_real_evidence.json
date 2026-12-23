@@ -1,0 +1,418 @@
+{
+  "generated_at": "2026-12-23T21:39:46",
+  "installed_exe": "F:\\meeting-copilot\\Meeting Copilot\\Meeting Copilot.exe",
+  "isolation_mode": "temp_user_data_dir_and_mc_data_dir_dpapi_copy",
+  "production_pids_baseline": {
+    "electron": 26080,
+    "backend": 45508
+  },
+  "steps": {
+    "global_shortcuts_status": [
+      {
+        "id": "toggle_floating",
+        "label": "显示 / 隐藏悬浮窗",
+        "accelerator": "Alt+Shift+M",
+        "registered": false,
+        "conflict": true
+      },
+      {
+        "id": "toggle_recording",
+        "label": "开始 / 暂停 / 继续记录",
+        "accelerator": "Alt+Shift+R",
+        "registered": false,
+        "conflict": true
+      },
+      {
+        "id": "explain_now",
+        "label": "立即解释当前这段",
+        "accelerator": "Alt+Shift+E",
+        "registered": false,
+        "conflict": true
+      },
+      {
+        "id": "focus_ask",
+        "label": "呼出悬浮窗并聚焦追问",
+        "accelerator": "Alt+Shift+Q",
+        "registered": false,
+        "conflict": true
+      },
+      {
+        "id": "bookmark_latest",
+        "label": "盲操标记最新卡片「没听懂 / 重点」",
+        "accelerator": "Alt+Shift+B",
+        "registered": false,
+        "conflict": true
+      },
+      {
+        "id": "boss_hide",
+        "label": "老板键（瞬间隐藏全部窗口）",
+        "accelerator": "Alt+Shift+H",
+        "registered": false,
+        "conflict": true
+      }
+    ],
+    "entry_main_consent_cancel": {
+      "ok": true,
+      "has_data_scope_disclosure": true,
+      "data_scope_excerpt": "数据发送范围（按当前服务配置）当前服务配置：云端语音识别（音频流、热词）火山引擎豆包 ASR（云端）解释大模型（问题、证据、转写 / 阶段摘要、术语抽取）通义千问 Plus（云端 · dashscope.aliyuncs.com）向量模型（文档分块）通义千问 Embedding（云端 · dashscope.aliyuncs.com）本次监听相关的发送项：音频流发送至 火山引擎豆包 ASR（云端）开始监听后，系统回采（他人）与麦克风（我）两路音频按 16 kHz / 16 bit / 单声道 PCM、40 ms 帧持续发送至语音识别服务。热词发送至 火山引擎豆包 ASR（云端）热词增强已开启：发送启用术语表词条、会议标题、关联知识库文档名与章节标题（最多 100 词、单条 2–32 字）；不发送文档正文。问题发送至 通义千问 Plus（云端 · dashscope.aliyuncs.com",
+      "meetings_count_after_cancel": 0
+    },
+    "entry_floating_consent_cancel": {
+      "ok": true,
+      "routed_to_main_consent_modal": true,
+      "meetings_count_after_cancel": 0
+    },
+    "pause_resume": {
+      "ok": true,
+      "finals_at_pause": 5,
+      "finals_during_pause_after_tts": 5,
+      "finals_after_resume": 6
+    },
+    "late_mic_enable": {
+      "ok_no_error": true,
+      "mic_button_label_after": "系统声卡麦克风",
+      "error_banner": "",
+      "mic_utterances_captured": 0,
+      "note": "Real mic stream toggled on mid-meeting without error; no human speech spoken into physical mic so mic_utterances_captured reflects ambient quiet room."
+    },
+    "dual_window_concurrency": {
+      "ok": true,
+      "floating_screenshot_captured": false,
+      "floating_segment_cards": 6,
+      "floating_bookmark_clicked": true,
+      "qa_count": 1,
+      "qa_status": "done",
+      "qa_is_mock": false,
+      "qa_model": "qwen-plus",
+      "qa_has_60_min": true,
+      "qa_citation_count": 2
+    },
+    "final_sentence_and_auto_summary": {
+      "ok": false,
+      "state_after_stop_cancel": "listening",
+      "meeting1_id": "mtg_0f7a611f729d",
+      "utterance_count": 8,
+      "utterance_start_ms_monotonic": true,
+      "final_decision_in_transcript": true,
+      "closing_sentence_in_transcript": true,
+      "summary_generated": false,
+      "summary_is_mock": null,
+      "summary_model": null,
+      "summary_chars": 0,
+      "final_decision_in_summary": false
+    },
+    "exports_installed_backend": {
+      "transcript_srt": {
+        "status": 200,
+        "bytes": 1151
+      },
+      "transcript_vtt": {
+        "status": 200,
+        "bytes": 1159
+      },
+      "transcript_txt": {
+        "status": 200,
+        "bytes": 976
+      },
+      "transcript_md": {
+        "status": 200,
+        "bytes": 1058
+      },
+      "summary_md": {
+        "status": 404,
+        "bytes": 151,
+        "zip_magic": null
+      },
+      "summary_docx": {
+        "status": 404,
+        "bytes": 151,
+        "zip_magic": false
+      },
+      "summary_html": {
+        "status": 404,
+        "bytes": 151,
+        "zip_magic": null
+      }
+    },
+    "consecutive_meetings_isolation": {
+      "ok": true,
+      "re_prompted_consent_same_session": false,
+      "meeting1_id": "mtg_0f7a611f729d",
+      "meeting2_id": "mtg_426e1fd152c4",
+      "meeting2_utterance_count": 1,
+      "meeting1_leaked_into_meeting2": false
+    },
+    "tray_hide_and_quit_cleanup": {
+      "hid_to_tray_kept_alive": true,
+      "isolated_electron_pids_after_quit": [],
+      "isolated_backend_pids_after_quit": [],
+      "isolated_ports_after_quit": [],
+      "prod_pids_untouched": true,
+      "wasapi_reopen_after_quit_ok": false,
+      "wasapi_reopen_error": "WasapiAudioCaptureProvider.create_capture_worker() takes 1 positional argument but 5 were given",
+      "logs_check": {
+        "log_files": [
+          "backend-2026-12-23.log",
+          "electron-2026-12-23.log"
+        ],
+        "quit_lifecycle_lines": [
+          "electron-2026-12-23.log: 2026-12-23T13:45:21.201Z [INFO] App quit intent confirmed (electronPid=36944 backendPid=48728 port=64064 meetingState=idle)",
+          "electron-2026-12-23.log: 2026-12-23T13:45:21.202Z [INFO] App quit cleanup started (electronPid=36944 backendPid=48728 port=64064 meetingState=idle)",
+          "electron-2026-12-23.log: 2026-12-23T13:45:21.260Z [INFO] App quit cleanup complete (electronPid=36944 backendPid=null port=64064 meetingState=idle)"
+        ],
+        "secret_leak_hits": []
+      }
+    },
+    "restart_verification": {
+      "ok": true,
+      "persisted_meetings_count": 2,
+      "consent_reprompted_after_restart": true
+    }
+  },
+  "configured_providers_non_secret": {
+    "asr": {
+      "provider": "volcengine",
+      "app_id": "",
+      "engine": "seedasr_twopass",
+      "hotwords_enabled": true
+    },
+    "llm_model": "qwen-plus",
+    "llm_host": "dashscope.aliyuncs.com",
+    "embedding_model": "text-embedding-v4",
+    "network_mode": "auto"
+  },
+  "isolated_instance_boot": {
+    "ok": true,
+    "version": "1.13.0",
+    "runtime_profile": "production",
+    "encryption_available": true,
+    "last_secret_sync_error": null,
+    "electron_pids": [
+      9264,
+      21984,
+      23984,
+      36944,
+      49604
+    ],
+    "backend_pids": [
+      48728
+    ],
+    "backend_listening_ports": [
+      {
+        "LocalAddress": "127.0.0.1",
+        "LocalPort": 64064,
+        "OwningProcess": 48728
+      }
+    ],
+    "distinct_from_prod": true
+  },
+  "secret_sync_status_booleans": {
+    "encryptionAvailable": true,
+    "asrConfigured": true,
+    "llmKeyProfileIds": [
+      "qwen-1"
+    ],
+    "embeddingConfigured": true,
+    "proxyPasswordConfigured": false
+  },
+  "kb_seed_upload": {
+    "ok": true,
+    "filename": "订单超时自动取消需求-V2.0.md",
+    "status": "ready",
+    "chunk_count": 3
+  },
+  "ws_error_events": [
+    {
+      "ts_iso": "2026-12-23T21:40:36.207",
+      "code": "45000081",
+      "channel": "loopback",
+      "message": "火山引擎实时语音识别服务返回异常（45000081）：Timed out waiting for the next audio packet. The session has ended. Check audio delivery and start a new session."
+    },
+    {
+      "ts_iso": "2026-12-23T21:40:36.272",
+      "code": "ASR_RECONNECTING",
+      "channel": "loopback",
+      "message": "Volcengine ASR receive closed: ConnectionClosedOK"
+    },
+    {
+      "ts_iso": "2026-12-23T21:40:59.986",
+      "code": "45000081",
+      "channel": "loopback",
+      "message": "火山引擎实时语音识别服务返回异常（45000081）：Timed out waiting for the next audio packet. The session has ended. Check audio delivery and start a new session."
+    },
+    {
+      "ts_iso": "2026-12-23T21:41:00.032",
+      "code": "ASR_RECONNECTING",
+      "channel": "loopback",
+      "message": "Volcengine ASR receive closed: ConnectionClosedOK"
+    },
+    {
+      "ts_iso": "2026-12-23T21:41:21.759",
+      "code": "45000081",
+      "channel": "loopback",
+      "message": "火山引擎实时语音识别服务返回异常（45000081）：Timed out waiting for the next audio packet. The session has ended. Check audio delivery and start a new session."
+    },
+    {
+      "ts_iso": "2026-12-23T21:41:21.806",
+      "code": "ASR_RECONNECTING",
+      "channel": "loopback",
+      "message": "Volcengine ASR receive closed: ConnectionClosedOK"
+    },
+    {
+      "ts_iso": "2026-12-23T21:41:45.535",
+      "code": "45000081",
+      "channel": "loopback",
+      "message": "火山引擎实时语音识别服务返回异常（45000081）：Timed out waiting for the next audio packet. The session has ended. Check audio delivery and start a new session."
+    },
+    {
+      "ts_iso": "2026-12-23T21:41:45.573",
+      "code": "ASR_RECONNECTING",
+      "channel": "loopback",
+      "message": "Volcengine ASR receive closed: ConnectionClosedOK"
+    },
+    {
+      "ts_iso": "2026-12-23T21:42:12.257",
+      "code": "45000081",
+      "channel": "loopback",
+      "message": "火山引擎实时语音识别服务返回异常（45000081）：Timed out waiting for the next audio packet. The session has ended. Check audio delivery and start a new session."
+    },
+    {
+      "ts_iso": "2026-12-23T21:42:12.287",
+      "code": "ASR_RECONNECTING",
+      "channel": "loopback",
+      "message": "Volcengine ASR receive closed: ConnectionClosedOK"
+    },
+    {
+      "ts_iso": "2026-12-23T21:42:21.019",
+      "code": "45000081",
+      "channel": "loopback",
+      "message": "火山引擎实时语音识别服务返回异常（45000081）：Timed out waiting for the next audio packet. The session has ended. Check audio delivery and start a new session."
+    },
+    {
+      "ts_iso": "2026-12-23T21:42:21.067",
+      "code": "ASR_RECONNECTING",
+      "channel": "loopback",
+      "message": "Volcengine ASR receive closed: ConnectionClosedOK"
+    },
+    {
+      "ts_iso": "2026-12-23T21:42:29.790",
+      "code": "45000081",
+      "channel": "loopback",
+      "message": "火山引擎实时语音识别服务返回异常（45000081）：Timed out waiting for the next audio packet. The session has ended. Check audio delivery and start a new session."
+    },
+    {
+      "ts_iso": "2026-12-23T21:42:29.835",
+      "code": "ASR_RECONNECTING",
+      "channel": "loopback",
+      "message": "Volcengine ASR receive closed: ConnectionClosedOK"
+    },
+    {
+      "ts_iso": "2026-12-23T21:42:31.262",
+      "code": "45000081",
+      "channel": "mic",
+      "message": "火山引擎实时语音识别服务返回异常（45000081）：Timed out waiting for the next audio packet. The session has ended. Check audio delivery and start a new session."
+    },
+    {
+      "ts_iso": "2026-12-23T21:42:31.306",
+      "code": "ASR_RECONNECTING",
+      "channel": "mic",
+      "message": "Volcengine ASR receive closed: ConnectionClosedOK"
+    },
+    {
+      "ts_iso": "2026-12-23T21:42:47.547",
+      "code": "45000081",
+      "channel": "loopback",
+      "message": "火山引擎实时语音识别服务返回异常（45000081）：Timed out waiting for the next audio packet. The session has ended. Check audio delivery and start a new session."
+    },
+    {
+      "ts_iso": "2026-12-23T21:42:47.596",
+      "code": "ASR_RECONNECTING",
+      "channel": "loopback",
+      "message": "Volcengine ASR receive closed: ConnectionClosedOK"
+    },
+    {
+      "ts_iso": "2026-12-23T21:42:59.269",
+      "code": "45000081",
+      "channel": "loopback",
+      "message": "火山引擎实时语音识别服务返回异常（45000081）：Timed out waiting for the next audio packet. The session has ended. Check audio delivery and start a new session."
+    },
+    {
+      "ts_iso": "2026-12-23T21:42:59.301",
+      "code": "ASR_RECONNECTING",
+      "channel": "loopback",
+      "message": "Volcengine ASR receive closed: ConnectionClosedOK"
+    }
+  ],
+  "ac2_real_llm_metrics": {
+    "meeting_id": "mtg_0f7a611f729d",
+    "segment_count": 8,
+    "explain_completed_count": 8,
+    "explain_failed_count": 0,
+    "explanation_rows": 8,
+    "format_compliant_4_sections": 8,
+    "format_compliance_rate": 1.0,
+    "ttft_samples_ms": [
+      5339.6,
+      4534.8,
+      6011.7,
+      4553.8,
+      4459.9,
+      4272.1,
+      4866.7,
+      4876.9
+    ],
+    "first_delta_details": [
+      {
+        "segment_id": "seg_f4ed089d9b7b",
+        "section": "talk",
+        "ttft_ms": 5339.6
+      },
+      {
+        "segment_id": "seg_617e39246efa",
+        "section": "talk",
+        "ttft_ms": 4534.8
+      },
+      {
+        "segment_id": "seg_33d816ff3265",
+        "section": "talk",
+        "ttft_ms": 6011.7
+      },
+      {
+        "segment_id": "seg_ce067283f060",
+        "section": "talk",
+        "ttft_ms": 4553.8
+      },
+      {
+        "segment_id": "seg_18684d85e500",
+        "section": "talk",
+        "ttft_ms": 4459.9
+      },
+      {
+        "segment_id": "seg_f417b45a64a0",
+        "section": "talk",
+        "ttft_ms": 4272.1
+      },
+      {
+        "segment_id": "seg_03454b45fb9b",
+        "section": "talk",
+        "ttft_ms": 4866.7
+      },
+      {
+        "segment_id": "seg_ef7fe5071a31",
+        "section": "talk",
+        "ttft_ms": 4876.9
+      }
+    ],
+    "ttft_p50_ms": 4710.2,
+    "ttft_p90_ms": 5541.2,
+    "ttft_max_ms": 6011.7,
+    "prd_g1_p90_le_5000ms": false,
+    "models_seen": [
+      "qwen-plus"
+    ],
+    "providers_seen": [
+      "qwen"
+    ],
+    "any_mock_explain": false
+  }
+}

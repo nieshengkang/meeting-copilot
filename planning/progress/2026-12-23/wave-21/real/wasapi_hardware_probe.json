@@ -1,0 +1,74 @@
+{
+  "generated_at": "2026-12-23T21:26:49",
+  "platform": "win32",
+  "backend": "wasapi",
+  "is_mock": false,
+  "output_devices": [
+    {
+      "id": "default",
+      "name": "跟随系统默认输出设备 (Realtek HD Audio 2nd output (Realtek(R) Audio) [Loopback])",
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    {
+      "id": "wasapi-loopback-16",
+      "name": "扬声器 (Realtek(R) Audio) [Loopback]",
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    {
+      "id": "wasapi-loopback-17",
+      "name": "Realtek HD Audio 2nd output (Realtek(R) Audio) [Loopback]",
+      "sample_rate": 48000,
+      "channels": 2
+    }
+  ],
+  "input_devices": [
+    {
+      "id": "default",
+      "name": "跟随系统默认麦克风 (麦克风 (Realtek(R) Audio))",
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    {
+      "id": "wasapi-mic-14",
+      "name": "阵列麦克风 (AMD Audio Device)",
+      "sample_rate": 48000,
+      "channels": 2
+    },
+    {
+      "id": "wasapi-mic-15",
+      "name": "麦克风 (Realtek(R) Audio)",
+      "sample_rate": 48000,
+      "channels": 2
+    }
+  ],
+  "tts_phrase": "今天评审订单超时自动取消需求。",
+  "concurrent_capture": {
+    "loopback": {
+      "ok": true,
+      "device_name": "跟随系统默认输出设备 (Realtek HD Audio 2nd output (Realtek(R) Audio) [Loopback])",
+      "frames_captured_40ms": 117,
+      "nonzero_frames": 88,
+      "frame_byte_lengths": [
+        1280
+      ],
+      "max_rms": 0.3911,
+      "errors": []
+    },
+    "mic": {
+      "ok": true,
+      "device_name": "跟随系统默认麦克风 (麦克风 (Realtek(R) Audio))",
+      "frames_captured_40ms": 205,
+      "nonzero_frames": 13,
+      "frame_byte_lengths": [
+        1280
+      ],
+      "max_rms": 0.0008,
+      "errors": []
+    }
+  },
+  "elapsed_s": 8.451,
+  "tts_status": "exit=0 stderr=",
+  "loopback_has_real_speech_audio": true
+}
