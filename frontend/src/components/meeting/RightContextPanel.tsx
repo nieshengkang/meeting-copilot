@@ -469,7 +469,21 @@ export function RightContextPanel({
                         data-testid={`qa-answer-${qa.ask_id}`}
                         className="flex flex-col gap-[9px] rounded-[12px] border border-[#E2E8F0] bg-[#F8FAFC] p-[12px_13px] text-[12.5px] leading-[1.6] text-[#1E293B] dark:border-hairline dark:bg-subtle/60 dark:text-ink-primary"
                       >
-                        {qa.answer_md ? (
+                        {qa.status === 'failed' && !qa.answer_md ? (
+                          <div
+                            role="alert"
+                            data-testid={`qa-failed-${qa.ask_id}`}
+                            className="flex items-start gap-[6px] rounded-[8px] border border-status-danger/25 bg-status-danger/10 px-2.5 py-2 text-[12px] leading-[18px] text-rose-700 dark:text-rose-300"
+                          >
+                            <AlertCircle
+                              className="mt-[2px] h-[13px] w-[13px] shrink-0"
+                              aria-hidden="true"
+                            />
+                            <span className="min-w-0 flex-1 break-words">
+                              {qa.error_message || '追问生成失败，请稍后重试。'}
+                            </span>
+                          </div>
+                        ) : qa.answer_md ? (
                           <MarkdownChunkRenderer
                             content={qa.answer_md}
                             className="w-full text-[12.5px] leading-[1.6] text-[#1E293B] dark:text-ink-primary"
@@ -482,6 +496,22 @@ export function RightContextPanel({
                         ) : (
                           <span className="italic text-ink-muted">（暂无回答）</span>
                         )}
+
+                        {qa.status === 'failed' && qa.answer_md ? (
+                          <div
+                            role="alert"
+                            data-testid={`qa-failed-${qa.ask_id}`}
+                            className="flex items-start gap-[6px] rounded-[8px] border border-status-danger/25 bg-status-danger/10 px-2.5 py-2 text-[12px] leading-[18px] text-rose-700 dark:text-rose-300"
+                          >
+                            <AlertCircle
+                              className="mt-[2px] h-[13px] w-[13px] shrink-0"
+                              aria-hidden="true"
+                            />
+                            <span className="min-w-0 flex-1 break-words">
+                              {qa.error_message || '追问生成失败，请稍后重试。'}
+                            </span>
+                          </div>
+                        ) : null}
 
                         {qa.status === 'streaming' && qa.answer_md ? (
                           <div className="inline-flex items-center gap-1 text-[11px] font-medium text-brand dark:text-brand-hover">
