@@ -118,7 +118,7 @@ jobs:
       - name: Reject unresolved git merge conflict markers
         shell: bash
         run: |
-          if git grep -nE '^(<{7}|={7}|>{7})' -- ':!.github/workflows/ci.yml'; then
+          if git grep -nE '^(<{7}( |$)|={7}[[:space:]]*$|>{7}( |$))' -- ':!.github/workflows/ci.yml'; then
             echo "Found unresolved merge conflict markers!"
             exit 1
           fi
