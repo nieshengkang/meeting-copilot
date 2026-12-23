@@ -2,15 +2,15 @@
 
 > 唯一当前状态入口。严禁靠聊天历史推测项目进度；本文件保持“一页纸”精简，历史版本归档至 `planning/history/`。
 
-- **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.12.2 生产稳定版）`
+- **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.13.0 生产稳定版）`
 - **MODE**: `FULL`
-- **STATE_VERSION**: `74.4`
+- **STATE_VERSION**: `75.0`
 - **UPDATED_AT**: `2026-12-23`
-- **CURRENT_PHASE**: `WAVE_21_PR126_MERGED（PR #126 已合入 develop@dc2020a；M21-OPS-001 / BE-007 / FE-005 B / INT-002 已结案，22 卡为 18 DONE / 1 READY / 3 BACKLOG）`
-- **CURRENT_STATUS**: `WAVE_21_PR126_VERIFIED（独立 Reviewer「建议合并」，修复 1989ad3 后 PR #126 CI run 51264310170 8/8 全绿；仅限 MOCK/合成桩/临时库/源码态 MCP 冒烟范围，M21-QA-002 真机与安装包验收仍为 NOT_EXECUTED）`
-- **VERIFIED_BASELINE**: `main = v1.12.2（Wave 20 PR #119 + 发布 PR）；develop = dc2020a（含 Wave 21 PR #122、CCR-020 PR #124、D1-D6 裁决 PR #125、PR #126）；Meeting-Copilot-Setup-1.12.2-x64.exe（262.07 MB，SHA256 1A6B288D...3F3C89B64）`
-- **NEXT_PHASE**: `M21-QA-002 Windows 真机与安装版缺口验收（豆包双路含麦 / 真双窗并发 / 安装版 --mcp / 进程与设备释放）、P2 遗留顺延（M21-BE-008 / M21-BE-010 / M21-FE-006）；OD-041（更新源）/ OD-042（签名证书）保持未决`
-- **CURRENT_AUTHORIZATION**: `2026-12-12 用户批准 Wave 17 规划、CCR-015、CCR-016、OD-038 并授权开工，同日批准合入 PR #103（接受 M17-BE-002 AC-1 未达成）；2026-12-13 批准 CCR-017 并批准合入 PR #104；2026-12-14 批准发布 v1.11.0（合入 main）；同日指示开启 Wave 18（可观测性 / 声纹重聚类 / 自动更新与签名）并批准 CCR-014 与 CCR-018；同日批准合入 PR #108；同日批准发布 v1.12.0（合入 main）；同日批准合入 PR #112；2026-12-15 批准 CCR-019 与 21 号增量裁决并批准合入 PR #113、PR #114；2026-12-16 批准发布 v1.12.1（合入 main）；2026-12-19 批准 22 号裁决 / CCR-013（本地只读 MCP Server）并批准合入 PR #119；同日批准发布 v1.12.2（合入 main）；2026-12-22 用户指示按 WAVE_21_PLAN 开始工作（Wave 21 开工）；同日 codex 核对需返工，完成 Wave 21-R1 及 Wave 21-R2（R1–R10 四轮独立复核「建议合并」）；2026-12-23 用户批准开 PR 并合入 develop（PR #122 → 3fbd8bc），同日批准 CCR-020（PR #124）、D1–D6 方案 A（OD-043 / PR #125）及 PR #126 合入 develop（dc2020a）`
+- **CURRENT_PHASE**: `V1_13_0_RELEASE_PREP（PR #128 已合入 develop@9310f7b；Wave 21 全部 22 卡为 21 DONE / 1 READY（M21-QA-002）/ 0 BACKLOG；v1.13.0 发版分支已切出）`
+- **CURRENT_STATUS**: `V1_13_0_RELEASE_READY（PR #122/#124/#125/#126/#127/#128 全部合入 develop@9310f7b；Meeting-Copilot-Setup-1.13.0-x64.exe 构建与更新资产校验通过 PASS 11 / FAIL 0，262.15 MB，SHA256 D80D861E...5BA3DB47C；未签名、未配置更新源）`
+- **VERIFIED_BASELINE**: `main = v1.12.2（待合入 v1.13.0 发版 PR）；develop = 9310f7b（含 Wave 21 全量 21 张 DONE 卡 + CCR-020/021/022）；Meeting-Copilot-Setup-1.13.0-x64.exe（262.15 MB，SHA256 D80D861E625C2FD846C9A23436705B4E869C2E462C801873068A1A95BA3DB47C）`
+- **NEXT_PHASE**: `合并 v1.13.0 发版 PR（main）与同步 PR（develop）并发布安装包；M21-QA-002 Windows 真机与安装版缺口验收；OD-041（更新源）/ OD-042（签名证书）保持未决`
+- **CURRENT_AUTHORIZATION**: `2026-12-12 用户批准 Wave 17 规划、CCR-015、CCR-016、OD-038 并授权开工，同日批准合入 PR #103（接受 M17-BE-002 AC-1 未达成）；2026-12-13 批准 CCR-017 并批准合入 PR #104；2026-12-14 批准发布 v1.11.0（合入 main）；同日指示开启 Wave 18（可观测性 / 声纹重聚类 / 自动更新与签名）并批准 CCR-014 与 CCR-018；同日批准合入 PR #108；同日批准发布 v1.12.0（合入 main）；同日批准合入 PR #112；2026-12-15 批准 CCR-019 与 21 号增量裁决并批准合入 PR #113、PR #114；2026-12-16 批准发布 v1.12.1（合入 main）；2026-12-19 批准 22 号裁决 / CCR-013（本地只读 MCP Server）并批准合入 PR #119；同日批准发布 v1.12.2（合入 main）；2026-12-22 用户指示按 WAVE_21_PLAN 开始工作（Wave 21 开工）；同日 codex 核对需返工，完成 Wave 21-R1 及 Wave 21-R2（R1–R10 四轮独立复核「建议合并」）；2026-12-23 用户批准 PR #122（3fbd8bc）、CCR-020（PR #124）、D1–D6 方案 A（OD-043 / PR #125）、PR #126（dc2020a）、PR #127（6f2fc99）、PR #128（9310f7b）并授权准备 v1.13.0 发版及本地构建 Windows 安装包`
 
 ---
 
@@ -59,7 +59,8 @@
 - **CCR-020 向量相似度门槛校准（2026-12-23 批准落地，PR `#124` → `3ddb7e1`）**：人工 CTO 批准 [CCR-020](planning/ccr/CCR-020-vector-threshold-calibration.md) 方案 A，`VECTOR_THRESHOLD` 由 `0.28` 校准至 `0.60`（Contract 04 §1.2 同步）；架构 `5/5`、工具单测 `47 OK`、后端+检索 E2E `640 passed`、CI **8/8 全绿**、Mock 评测 `short no_hit 0/6` / 向量泄漏 `0/12`（仅 `N07` 词法 `1/12`）。换用其他 Embedding 模型须重跑标定。
 - **Wave 21 结案与 D1–D6 方案 A 批准（2026-12-23）**：人工 CTO 批准 `D1–D6` 推荐方案 A（`OD-043` 关闭）：`D1/D2/D3/D6` 零 Schema / 零契约变更固化（`F6` 记为已知限制暂缓），`D4` → [CCR-021](planning/ccr/CCR-021-summary-deposit-collision-policy.md)（待实施 `M21-FE-005 B`），`D5` → [CCR-022](planning/ccr/CCR-022-citation-binding-without-forced-ref1.md)（待实施 `M21-BE-007`）。`ISSUE_CATALOG.csv` 22 张 `M21-*` 卡收口为 **`14 DONE / 5 READY（FE-005、BE-007、INT-002、OPS-001、QA-002）/ 3 BACKLOG（P2 顺延）`**。
 - **Wave 21 五张 READY 卡推进与合入（2026-12-23，PR `#126` → merge `dc2020a`）**：完成 **`M21-OPS-001`**（隔离干净目录 `npm ci`/`electron-updater@6.8.11`/`typecheck`/`build`/`test` 全部 exit `0`，详见 [OPS_001_REPORT.md](planning/progress/2026-12-23/wave-21/M21-OPS-001/OPS_001_REPORT.md)）、**`M21-BE-007`（[CCR-022](planning/ccr/CCR-022-citation-binding-without-forced-ref1.md)）**（Contract 04 §1.2 同步）、**`M21-FE-005 B`（[CCR-021](planning/ccr/CCR-021-summary-deposit-collision-policy.md)）**（默认 `conflict_policy='ask'`、多启用库选库、`409 DOC_CONFLICT` 复用 `UploadConflictModal`、Contract 05 §1.6 同步）、**`M21-INT-002`**（解释与追问严格区分空库/无命中与 `KB_REINDEX_REQUIRED`/`KB_NOT_FOUND`/超时/不可达/存储异常，脱敏不调 LLM，前端三端显式告警）及 **`M21-QA-002`** 矩阵归档（含源码态 MCP 临时库握手冒烟，真机/安装版仍为 `NOT_EXECUTED`，详见 [REAL_ACCEPTANCE_MATRIX.md](planning/progress/2026-12-23/wave-21/real/REAL_ACCEPTANCE_MATRIX.md)）。独立 Reviewer 结论 **`建议合并`**；修复 `1989ad3` 后 PR `#126` CI（run `51264310170`）**8/8 全绿**。`ISSUE_CATALOG.csv` 22 张 `M21-*` 卡收口为 **`18 DONE / 1 READY（M21-QA-002）/ 3 BACKLOG（P2 顺延）`**。
-- 总目录计数：**`DONE 104 / READY 1 / BACKLOG 3 / SUPERSEDED 1 / PLANNING_REVIEW 0 / REVIEW 0 / IN_PROGRESS 0 / BLOCKED 0`**。
+- **Wave 21 三张 P2 卡合入（2026-12-23，PR `#128` → merge `9310f7b`）**：完成 **`M21-BE-008`**（`BoundedBM25Cache` + `_invalidation_epoch` + SQLite 代次指纹，1,000 块热查询 P95 **`1.58 ms`**，58 问 Mock 检索基线完全一致）、**`M21-BE-010`**（`list_prior_segments(..., limit=11)`，1,000 段查询行数 `-98.9%`、P50 `42.63ms → 7.24ms`、Prompt 逐字节一致）与 **`M21-FE-006`**（抽离纯模块 `meetingStoreHelpers.ts`，`meetingStore.ts` 净减 232 行并全量再导出兼容）。独立 Reviewer 复审 **`建议合并`**；PR `#128` CI（run `51274950386`）**8/8 全绿**。`ISSUE_CATALOG.csv` 22 张 `M21-*` 卡收口为 **`21 DONE / 1 READY（M21-QA-002）/ 0 BACKLOG`**。
+- 总目录计数：**`DONE 107 / READY 1 / BACKLOG 0 / SUPERSEDED 1 / PLANNING_REVIEW 0 / REVIEW 0 / IN_PROGRESS 0 / BLOCKED 0`**。
 
 ## 2. 已验证里程碑与证据索引
 
@@ -83,6 +84,7 @@
 - `2026-12-16`：**`v1.12.1` 正式发布（Wave 19 补丁批次：CCR-019 上游错误详情 + 21 号裁决 超长表头 / 超宽表分块）** — [v1.12.1](planning/progress/2026-12-16/v1.12.1-release/RELEASE_NOTES_v1.12.1.md) · PR `#113` / `#114`
 - `2026-12-19`：**Wave 20 本地只读 MCP Server 合入 develop（PR #119）** — [WAVE_20_PLAN](planning/WAVE_20_PLAN.md) · [22 号裁决](docs/01-prd/22-Wave20-本地只读MCP-Server增量裁决-v1.0.md) · [CCR-013](planning/ccr/CCR-013-local-mcp-server-draft.md) · [验收报告](planning/progress/2026-12-19/wave-20-local-mcp/ACCEPTANCE_REPORT.md)
 - `2026-12-19`：**`v1.12.2` 正式发布（Wave 20：本地只读 MCP Server）** — [v1.12.2](planning/progress/2026-12-19/v1.12.2-release/RELEASE_NOTES_v1.12.2.md) · PR `#119`
+- **`v1.13.0` 正式发布准备（2026-12-23，Wave 21 全量收口）** — [v1.13.0](planning/progress/2026-12-23/v1.13.0-release/RELEASE_NOTES_v1.13.0.md) · `Meeting-Copilot-Setup-1.13.0-x64.exe`（262.15 MB，SHA256 `D80D861E625C2FD846C9A23436705B4E869C2E462C801873068A1A95BA3DB47C`，未签名/未配更新源）
 - **终端用户安装**：`v1.12.2` 已发布至 [GitHub Release](https://github.com/nieshengkang/meeting-copilot/releases/tag/v1.12.2)，安装包 `Meeting-Copilot-Setup-1.12.2-x64.exe`（262.07 MB，SHA256 `1A6B288DE470C5B43613B049B0756EBDF9BD7F1E526C132C56966F36F3C89B64`），同时提供 `SHA256SUMS.txt`（未签名，安装时 SmartScreen 可能拦截）。
 - **桌面启动 & 打包复现**：源码态生产模式双击 `start-desktop.bat`（开发调试模式运行 `start-desktop.bat --dev`）；Windows 本地一键重建安装包执行 `powershell -ExecutionPolicy Bypass -File scripts\build-win-installer.ps1`。
 - **分支策略**：`v1.12.2` 已由 `chore/v1.12.2-release` 通过 PR 同步 `main` 与 `develop`；后续新需求继续在 `develop` 通过 PR / CI / Reviewer / CTO 审批流推进。
