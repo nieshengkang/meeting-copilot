@@ -587,3 +587,136 @@ def test_ac3_ask_answer_persisted_sanitized_too(tmp_path: Path) -> None:
     assert CITATION_UNVERIFIED_NOTE in qas[0].answer_md
     done = [p for t, p in ctx["emitted"] if t == "ask.done"]
     assert done and done[0]["answer_md"] == qas[0].answer_md
+
+
+def test_real_versioned_doc_header_echo_is_not_falsely_flagged() -> None:
+    """真机回归：正文不含 V2.0 但标题/version 含 V2.0 时，复述 V2.0 不得误标待核对；错版本/错时长仍须拦截。"""
+    hit = _hit(
+        chunk_id="chk_order_timeout",
+        doc_name="订单超时自动取消需求-V2.0.md",
+        version="V2.0",
+        heading_path="订单超时自动取消需求 V2.0 › 1. 超时时长规则",
+        content="普通用户未支付订单30分钟自动取消，VIP会员延长至60分钟自动取消。",
+    )
+    good_relation = (
+        "订单超时自动取消需求-V2.0.md (V2.0) › 1. 超时时长规则："
+        "普通用户未支付订单30分钟自动取消，VIP会员延长至60分钟自动取消。 [#1]"
+    )
+    result, _deltas = _run(_run_explain(good_relation, [hit]))
+    assert "[#1]" in result.sections.relation
+    assert CITATION_UNVERIFIED_NOTE not in result.sections.relation
+
+    # Ask path must behave identically when echoing the versioned document header
+    provider_ask = _ChunkedLLMProvider([good_relation])
+
+    async def _ask() -> Any:
+        return await stream_generate_ask_answer(
+            question="VIP会员订单超时时间是多久？",
+            selected_text=None,
+            segment_text=None,
+            meeting_title="订单超时评审",
+            prior_segments=[],
+            kb_result=ExplainKBSearchResult(hits=[hit], kb_empty=False),
+            llm_provider=provider_ask,
+        )
+
+    ask_res = _run(_ask())
+    assert "[#1]" in ask_res.answer_md
+    assert CITATION_UNVERIFIED_NOTE not in ask_res.answer_md
+
+    # Wrong version V1.0 MUST still be flagged
+    bad_ver = "订单超时自动取消需求-V1.0.md (V1.0)：普通用户30分钟自动取消 [#1]。"
+    ver_res, _ = _run(_run_explain(bad_ver, [hit]))
+    assert "[#1]" not in ver_res.sections.relation
+    assert CITATION_UNVERIFIED_NOTE in ver_res.sections.relation
+
+    # Wrong duration 90分钟 MUST still be flagged
+    bad_dur = "普通用户未支付订单90分钟自动取消 [#1]。"
+    dur_res, _ = _run(_run_explain(bad_dur, [hit]))
+    assert "[#1]" not in dur_res.sections.relation
+    assert CITATION_UNVERIFIED_NOTE in dur_res.sections.relation
+
+
+def test_polarity_stem_absent_from_source_is_not_false_conflict() -> None:
+    """原文根本未出现某极性词（如「支持」）时，结论写「不支持」不应被误判为极性冲突。"""
+    assert (
+        claim_conflicts_with_source(
+            "系统不支持超时后继续支付",
+            "普通用户未支付订单30分钟自动取消。",
+        )
+        is False
+    )
+    assert (
+        claim_conflicts_with_source(
+            "定制类商品支持7天无理由退货",
+            "定制类商品不支持7天无理由退货。",
+        )
+        is True
+    )
+
+
+def test_multi_citation_clause_joint_evidence_not_falsely_flagged() -> None:
+    """单分句同时引用多出处（[#2][#1]）时，跨来源事实合并支撑不得误标待核对；真冲突/越界仍须拦截。"""
+    coupon_hit = _hit(
+        chunk_id="chk_coupon",
+        doc_name="订单超时自动取消需求-V2.0.md",
+        version="V2.0",
+        heading_path="订单超时自动取消需求 V2.0 › 2. 取消后联动处理",
+        content="订单超时自动取消后，系统自动退还已使用的优惠券（含满减券，5分钟内退回原账户），并立刻同步释放锁定库存。",
+    )
+    timeout_hit = _hit(
+        chunk_id="chk_timeout",
+        doc_name="订单超时自动取消需求-V2.0.md",
+        version="V2.0",
+        heading_path="订单超时自动取消需求 V2.0 › 1. 超时时长规则",
+        content="普通用户未支付订单30分钟自动取消，VIP会员延长至60分钟自动取消。",
+    )
+
+    # Positive: 30分钟 comes from [#2], 退还优惠券 comes from [#1]
+    good_rel = "普通用户30分钟自动取消并退还优惠券对应知识库[#2][#1]；"
+    good_res, _ = _run(_run_explain(good_rel, [coupon_hit, timeout_hit]))
+    assert "[#2]" in good_res.sections.relation
+    assert "[#1]" in good_res.sections.relation
+    assert CITATION_UNVERIFIED_NOTE not in good_res.sections.relation
+
+    # Positive: two-quantity complementary synthesis (30分钟 from [#2], 5分钟 from [#1])
+    two_qty_rel = "普通用户30分钟自动取消并在5分钟内退还优惠券[#2][#1]；"
+    two_qty_res, _ = _run(_run_explain(two_qty_rel, [coupon_hit, timeout_hit]))
+    assert "[#2]" in two_qty_res.sections.relation
+    assert "[#1]" in two_qty_res.sections.relation
+    assert CITATION_UNVERIFIED_NOTE not in two_qty_res.sections.relation
+
+    # Negative: redundant/contradictory tag-along source (R9 invariant preserved)
+    r9_c1 = _cite(1, snippet="退款期限为7天")
+    r9_c2 = _cite(2, snippet="退款期限为30天")
+    r9_res = validate_citation_references("退款期限为30天 [#1][#2]", [r9_c1, r9_c2])
+    assert r9_res.unsupported_indices == (1,)
+    assert "[#1]" not in r9_res.text
+    assert "[#2]" in r9_res.text
+    assert CITATION_UNVERIFIED_NOTE in r9_res.text
+
+    # Negative: wrong quantity (45分钟) absent from both sources
+    bad_qty_rel = "普通用户45分钟自动取消并退还优惠券对应知识库[#2][#1]；"
+    bad_qty_res, _ = _run(_run_explain(bad_qty_rel, [coupon_hit, timeout_hit]))
+    assert "[#1]" not in bad_qty_res.sections.relation
+    assert "[#2]" not in bad_qty_res.sections.relation
+    assert CITATION_UNVERIFIED_NOTE in bad_qty_res.sections.relation
+
+    # Negative: mixed valid + out-of-range marker
+    mixed_rel = "普通用户30分钟自动取消 [#2][#99]。"
+    mixed_res, _ = _run(_run_explain(mixed_rel, [coupon_hit, timeout_hit]))
+    assert "[#99]" not in mixed_res.sections.relation
+    assert CITATION_UNVERIFIED_NOTE in mixed_res.sections.relation
+
+    # Negative: polarity conflict on one source while the other is silent on that stem
+    c1 = _cite(1, snippet="定制商品不支持退货。")
+    c2 = _cite(2, snippet="VIP会员60分钟取消。")
+    pol_res = validate_citation_references(
+        "定制商品支持60分钟退货 [#1][#2]。",
+        [c1, c2],
+        source_texts=["定制商品不支持退货。", "VIP会员60分钟取消。"],
+    )
+    assert pol_res.flagged is True
+    assert CITATION_UNVERIFIED_NOTE in pol_res.text
+
+

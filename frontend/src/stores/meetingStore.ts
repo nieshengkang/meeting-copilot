@@ -235,7 +235,7 @@ export function createInitialStopFlow(): StopFlowState {
 export const STOP_FLOW_CLAIM_STORAGE_KEY = 'mc.meeting.stopFlowClaim';
 export const STOP_FLOW_CLAIM_TTL_MS = 30_000;
 /** 内部兜底等待上限（工程实现值，不是 D1 的「末句确认超时预算」契约值）。 */
-export const STOP_END_CONFIRM_TIMEOUT_MS = 15_000;
+export const STOP_END_CONFIRM_TIMEOUT_MS = 25_000;
 
 /**
  * R7: Error codes emitted by `ws_events.py` when `handle_control('start', ...)` fails

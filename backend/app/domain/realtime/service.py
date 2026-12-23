@@ -1492,10 +1492,13 @@ class RealtimeService:
             ingress = self._audio_ingress.get(ch)
             if ingress is not None:
                 ingress.close_for_drain()
-        for ch in ("loopback", "mic"):
-            worker = self._capture_workers.pop(ch, None)
-            if worker is not None:
-                await asyncio.to_thread(worker.stop)
+        workers = [
+            w
+            for ch in ("loopback", "mic")
+            if (w := self._capture_workers.pop(ch, None)) is not None
+        ]
+        if workers:
+            await asyncio.gather(*(asyncio.to_thread(w.stop) for w in workers))
 
         deadline = time.monotonic() + max(0.0, float(self._audio_ingress_drain_timeout_s))
         ch_reports: dict[str, dict[str, Any]] = {}
