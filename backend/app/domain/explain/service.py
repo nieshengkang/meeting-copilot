@@ -590,12 +590,12 @@ class ExplainService:
         else:
             kb_result = ExplainKBSearchResult(hits=[], kb_empty=True)
 
-        all_segments = self._explain_repo.list_segments(seg.meeting_id)
-        prior_segments = [
-            s
-            for s in all_segments
-            if s.seq_num < seg.seq_num and s.segment_id != seg.segment_id
-        ]
+        prior_segments = self._explain_repo.list_prior_segments(
+            seg.meeting_id,
+            before_seq_num=seg.seq_num,
+            exclude_segment_id=seg.segment_id,
+            limit=11,
+        )
 
         llm_cfg = settings.get("llm", {}) if isinstance(settings, dict) else {}
         primary_profile_id = llm_cfg.get("primary_profile_id")
@@ -1070,7 +1070,7 @@ class ExplainService:
             else:
                 kb_result = ExplainKBSearchResult(hits=[], kb_empty=True)
 
-            prior_segments = self._explain_repo.list_segments(meeting.id)
+            prior_segments = self._explain_repo.list_prior_segments(meeting.id, limit=11)
             segment_text = target_seg.raw_text if target_seg is not None else None
 
             async def _emit_ask_delta(delta: str, is_mock: bool) -> None:

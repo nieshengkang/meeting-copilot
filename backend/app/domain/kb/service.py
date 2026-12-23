@@ -29,7 +29,15 @@ from app.storage.vector_store import LanceVectorStore, VectorHit, VectorRecord
 
 from .chunker import chunk_markdown
 from .parser import MAX_UPLOAD_BYTES, parse_document_bytes, sanitize_filename
-from .search import HybridSearchHit, bm25_rank, build_effective_query, rrf_fuse
+from .search import (
+    BoundedBM25Cache,
+    HybridSearchHit,
+    bm25_rank,
+    build_bm25_entry,
+    build_effective_query,
+    rrf_fuse,
+    score_bm25_entry,
+)
 from .versioning import apply_version_weights
 
 logger = logging.getLogger(__name__)
@@ -177,6 +185,7 @@ class KBService:
         self._kb_sync_locks: dict[str, threading.RLock] = {}
         self._kb_epochs: dict[str, int] = {}
         self._meta_lock = threading.Lock()
+        self._bm25_cache = BoundedBM25Cache()
 
     def _record_embedding_usage(
         self,
@@ -223,10 +232,15 @@ class KBService:
             return lock
 
     def _bump_kb_epoch(self, kb_id: str) -> int:
+        self._bm25_cache.invalidate()
         with self._meta_lock:
             next_val = self._kb_epochs.get(kb_id, 0) + 1
             self._kb_epochs[kb_id] = next_val
             return next_val
+
+    def bm25_cache_stats(self) -> dict[str, int]:
+        """Expose bounded BM25 cache counters for diagnostics and regression tests (M21-BE-008)."""
+        return self._bm25_cache.stats()
 
     @staticmethod
     def _file_sha256(path: Path) -> str:
@@ -663,6 +677,8 @@ class KBService:
                 message=f"Knowledge base {kb_id!r} not found",
                 details={"kb_id": kb_id},
             )
+        if enabled is not None:
+            self._bump_kb_epoch(kb_id)
         active = self._active_embedding_info()
         return KBSummaryView(
             kb=updated,
@@ -680,12 +696,12 @@ class KBService:
         async with self._get_kb_lock(kb_id):
             with self._get_kb_sync_lock(kb_id):
                 self._require_kb(kb_id)
-                self._bump_kb_epoch(kb_id)
                 self._vector_store.drop_kb_table(kb_id)
                 kb_dir = self._kb_files_dir / kb_id
                 if kb_dir.exists():
                     shutil.rmtree(kb_dir, ignore_errors=True)
                 self._kb_repo.delete_kb(kb_id)
+                self._bump_kb_epoch(kb_id)
 
     async def reindex_kb(self, kb_id: str) -> ReindexResult:
         async with self._get_kb_lock(kb_id):
@@ -1019,6 +1035,7 @@ class KBService:
                     # M21-BE-004: same-process compensating restore to the pre-mutation generation.
                     self._restore_document_generation(kb_id, target_doc_id, generation_before)
                     self._restore_kb_embedding_meta(kb_id, kb_meta_before)
+                    self._bump_kb_epoch(kb_id)
                     raise
 
             # Clean up stale file path if an overwrite changed extension
@@ -1201,6 +1218,7 @@ class KBService:
                         current_doc.kb_id, current_doc.id, generation_before
                     )
                     self._restore_kb_embedding_meta(current_doc.kb_id, kb_meta_before)
+                    self._bump_kb_epoch(current_doc.kb_id)
                     raise
             return UploadDocumentResult(document=saved, is_mock=embed_result.is_mock)
 
@@ -1218,6 +1236,7 @@ class KBService:
                 self._bump_kb_epoch(doc.kb_id)
             except Exception:
                 self._restore_document_generation(doc.kb_id, doc.id, generation_before)
+                self._bump_kb_epoch(doc.kb_id)
                 raise
 
     # ------------------------------------------------------------------
@@ -1277,9 +1296,9 @@ class KBService:
                 details={"kb_ids": mismatched_kbs},
             )
 
-        target_kb_ids = [kb.id for kb in target_kbs]
-        candidates = self._kb_repo.list_searchable_chunks(target_kb_ids)
-        if not candidates:
+        target_kb_ids = tuple(sorted({kb.id for kb in target_kbs}))
+        chunk_count, gen_fingerprint = self._kb_repo.get_searchable_generation(target_kb_ids)
+        if chunk_count == 0:
             latency_ms = max(0, int((time.perf_counter() - start) * 1000))
             return HybridSearchResult(
                 query=cleaned_query,
@@ -1319,14 +1338,34 @@ class KBService:
             )
 
         recall_n = top_k * 3
-        allowed_docs_by_kb: dict[str, set[str]] = {}
-        candidates_by_id = {}
-        for cand in candidates:
-            candidates_by_id[cand.chunk_id] = cand
-            allowed_docs_by_kb.setdefault(cand.kb_id, set()).add(cand.doc_id)
+        # Re-read the generation key right after `await embed_texts(...)` so an interleaved write
+        # cannot pair a fresh chunk snapshot with a stale pre-await fingerprint.
+        post_chunk_count, post_gen_fingerprint = self._kb_repo.get_searchable_generation(
+            target_kb_ids
+        )
+        if post_chunk_count == 0:
+            latency_ms = max(0, int((time.perf_counter() - start) * 1000))
+            return HybridSearchResult(
+                query=cleaned_query,
+                effective_query=effective_query,
+                latency_ms=latency_ms,
+                is_mock=embed_result.is_mock,
+                embedding_provider=embed_result.provider,
+                embedding_model=embed_result.model,
+                hits=[],
+            )
+        cache_key = (target_kb_ids, post_gen_fingerprint)
+
+        def _build_cached_entry():
+            loaded_candidates = self._kb_repo.list_searchable_chunks(target_kb_ids)
+            return build_bm25_entry(loaded_candidates)
+
+        bm25_entry = await asyncio.to_thread(
+            self._bm25_cache.get_or_build, cache_key, _build_cached_entry
+        )
 
         all_vector_hits: list[VectorHit] = []
-        for kb_id, allowed_docs in allowed_docs_by_kb.items():
+        for kb_id, allowed_docs in bm25_entry.allowed_docs_by_kb.items():
             kb_hits = self._vector_store.search(
                 kb_id,
                 query_vector,
@@ -1339,13 +1378,13 @@ class KBService:
         top_vector_hits = all_vector_hits[:recall_n]
 
         top_bm25_hits = await asyncio.to_thread(
-            bm25_rank, effective_query, candidates, top_n=recall_n
+            score_bm25_entry, effective_query, bm25_entry, top_n=recall_n
         )
 
         hits = rrf_fuse(
             vector_hits=top_vector_hits,
             bm25_hits=top_bm25_hits,
-            candidates_by_id=candidates_by_id,
+            candidates_by_id=bm25_entry.candidates_by_id,
             top_k=top_k,
         )
 

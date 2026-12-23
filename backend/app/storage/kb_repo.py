@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+import hashlib
 from typing import Any
 
 from app.storage.database import Database, utc_now_iso
@@ -503,6 +504,55 @@ class KBRepository:
                     (kb_id, exclude_doc_id),
                 ).fetchone()
             return int(row["cnt"]) if row is not None else 0
+
+    def get_searchable_generation(self, kb_ids: Sequence[str]) -> tuple[int, str]:
+        """Return ``(chunk_count, fingerprint)`` for enabled & ready chunks in ``kb_ids`` (M21-BE-008).
+
+        Used as an authoritative, cheap SQLite generation key so BM25/token caches never serve
+        stale results after upload, overwrite, reindex, delete, toggle, or rollback.
+        """
+        if not kb_ids:
+            return (0, "")
+        ordered_ids = tuple(sorted({kid for kid in kb_ids if kid}))
+        if not ordered_ids:
+            return (0, "")
+        placeholders = ", ".join("?" for _ in ordered_ids)
+        with self._db.connection() as conn:
+            doc_rows = conn.execute(
+                f"""
+                SELECT id, kb_id, filename, version, updated_at, chunk_count
+                FROM kb_documents
+                WHERE kb_id IN ({placeholders})
+                  AND enabled = 1
+                  AND status = 'ready'
+                ORDER BY kb_id ASC, id ASC
+                """,
+                ordered_ids,
+            ).fetchall()
+            chunk_rows = conn.execute(
+                f"""
+                SELECT c.id, LENGTH(c.heading_path) AS hlen, c.char_count
+                FROM kb_chunks c
+                INNER JOIN kb_documents d ON d.id = c.doc_id
+                WHERE c.kb_id IN ({placeholders})
+                  AND d.enabled = 1
+                  AND d.status = 'ready'
+                ORDER BY c.kb_id ASC, c.doc_id ASC, c.chunk_index ASC, c.id ASC
+                """,
+                ordered_ids,
+            ).fetchall()
+        chunk_count = len(chunk_rows)
+        if chunk_count == 0:
+            return (0, "")
+        h = hashlib.sha256()
+        h.update(f"kbs:{','.join(ordered_ids)}|c:{chunk_count}\n".encode())
+        for row in doc_rows:
+            h.update(
+                f"{row['kb_id']}|{row['id']}|{row['filename']}|{row['version']}|{row['updated_at']}|{row['chunk_count']}\n".encode()
+            )
+        for row in chunk_rows:
+            h.update(f"{row['id']}:{row['hlen']}:{row['char_count']}\n".encode())
+        return (chunk_count, h.hexdigest()[:24])
 
     def list_searchable_chunks(self, kb_ids: Sequence[str]) -> list[SearchCandidateChunk]:
         """List all chunks from enabled & ready documents inside the target KBs."""

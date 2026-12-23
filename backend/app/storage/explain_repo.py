@@ -392,6 +392,42 @@ class ExplainRepository:
                 for row in seg_rows
             ]
 
+    def list_prior_segments(
+        self,
+        meeting_id: str,
+        *,
+        before_seq_num: int | None = None,
+        exclude_segment_id: str | None = None,
+        limit: int = 11,
+    ) -> list[SegmentRecord]:
+        """Return at most ``limit`` prior segments in ascending order without loading explanations (M21-BE-010).
+
+        ``build_rolling_context`` only uses the latest 3 segments plus up to 8 earlier ones (11 total),
+        reading only ``speaker_name`` and ``raw_text``. Querying DESC LIMIT N then reversing keeps
+        prompts byte-identical to filtering ``list_segments()`` while avoiding full-meeting scans.
+        """
+        safe_limit = max(0, int(limit))
+        if safe_limit == 0:
+            return []
+        clauses = ["seg.meeting_id = ?"]
+        params: list[Any] = [meeting_id]
+        if before_seq_num is not None:
+            clauses.append("seg.seq_num < ?")
+            params.append(int(before_seq_num))
+        if exclude_segment_id is not None:
+            clauses.append("seg.id != ?")
+            params.append(exclude_segment_id)
+        params.append(safe_limit)
+        sql = (
+            _SEGMENT_SELECT_SQL
+            + " WHERE "
+            + " AND ".join(clauses)
+            + " ORDER BY seg.seq_num DESC, seg.created_at DESC, seg.rowid DESC LIMIT ?"
+        )
+        with self._db.connection() as conn:
+            rows = conn.execute(sql, tuple(params)).fetchall()
+        return [_row_to_segment(row, explanation=None) for row in reversed(rows)]
+
     def list_segmented_utterance_ids(self, meeting_id: str) -> set[str]:
         with self._db.connection() as conn:
             rows = conn.execute(
