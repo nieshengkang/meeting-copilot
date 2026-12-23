@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+import hashlib
 from typing import Any
 
 from app.storage.database import Database, utc_now_iso
@@ -528,28 +529,29 @@ class KBRepository:
                 """,
                 ordered_ids,
             ).fetchall()
-            chunk_row = conn.execute(
+            chunk_rows = conn.execute(
                 f"""
-                SELECT COUNT(*) AS cnt, COALESCE(MAX(c.rowid), 0) AS max_rowid, COALESCE(SUM(c.char_count), 0) AS sum_chars
+                SELECT c.id, LENGTH(c.heading_path) AS hlen, c.char_count
                 FROM kb_chunks c
                 INNER JOIN kb_documents d ON d.id = c.doc_id
                 WHERE c.kb_id IN ({placeholders})
                   AND d.enabled = 1
                   AND d.status = 'ready'
+                ORDER BY c.kb_id ASC, c.doc_id ASC, c.chunk_index ASC, c.id ASC
                 """,
                 ordered_ids,
-            ).fetchone()
-        chunk_count = int(chunk_row["cnt"]) if chunk_row is not None else 0
+            ).fetchall()
+        chunk_count = len(chunk_rows)
         if chunk_count == 0:
             return (0, "")
-        import hashlib
-
         h = hashlib.sha256()
-        h.update(f"kbs:{','.join(ordered_ids)}|c:{chunk_count}|r:{chunk_row['max_rowid']}|s:{chunk_row['sum_chars']}\n".encode())
+        h.update(f"kbs:{','.join(ordered_ids)}|c:{chunk_count}\n".encode())
         for row in doc_rows:
             h.update(
                 f"{row['kb_id']}|{row['id']}|{row['filename']}|{row['version']}|{row['updated_at']}|{row['chunk_count']}\n".encode()
             )
+        for row in chunk_rows:
+            h.update(f"{row['id']}:{row['hlen']}:{row['char_count']}\n".encode())
         return (chunk_count, h.hexdigest()[:24])
 
     def list_searchable_chunks(self, kb_ids: Sequence[str]) -> list[SearchCandidateChunk]:

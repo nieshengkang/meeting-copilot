@@ -158,3 +158,75 @@ def test_kb_service_search_reuses_cache_and_invalidates_on_all_mutations(tmp_pat
     svc.delete_document(doc1.document.id)
     res_deleted = asyncio.run(svc.search(query="闪电退货", kb_ids=["default"], top_k=3))
     assert res_deleted.hits == []
+
+
+def test_bm25_cache_drops_stale_write_on_concurrent_invalidate_and_cleans_up_on_error() -> None:
+    cache = BoundedBM25Cache(max_entries=4, max_bytes=10 * 1024 * 1024)
+    sample = [_cand("c1", "d1", "k1", "初始规则文本")]
+    started = threading.Event()
+    release = threading.Event()
+
+    def _stale_builder():
+        started.set()
+        release.wait(timeout=2.0)
+        return build_bm25_entry(sample)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        fut = pool.submit(cache.get_or_build, (("k1",), "gen_race"), _stale_builder)
+        assert started.wait(timeout=2.0)
+        cache.invalidate()
+        release.set()
+        res = fut.result(timeout=2.0)
+
+    assert len(res.chunk_ids) == 1
+    assert cache.stats()["entries"] == 0
+
+    # Exception in builder cleans up inflight and wakes waiters cleanly
+    fail_event = threading.Event()
+
+    def _failing_builder():
+        fail_event.set()
+        time.sleep(0.03)
+        raise RuntimeError("boom")
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        futs = [
+            pool.submit(cache.get_or_build, (("k1",), "gen_err"), _failing_builder)
+            for _ in range(3)
+        ]
+        assert fail_event.wait(timeout=2.0)
+        errors = 0
+        for f in futs:
+            try:
+                f.result(timeout=2.0)
+            except RuntimeError:
+                errors += 1
+    assert errors >= 1
+    # Subsequent call for the same key succeeds (no deadlock / leaked inflight)
+    recovered = cache.get_or_build((("k1",), "gen_err"), lambda: build_bm25_entry(sample))
+    assert len(recovered.chunk_ids) == 1
+
+
+def test_searchable_generation_changes_on_same_second_equal_length_overwrite(tmp_path: Path) -> None:
+    svc = _make_kb_service(tmp_path)
+    repo = svc._kb_repo
+    asyncio.run(
+        svc.upload_document(
+            kb_id="default",
+            raw_filename="same_len.md",
+            file_bytes="# 标题甲\n\n退款期限为七天内。".encode("utf-8"),
+            conflict_policy="overwrite",
+        )
+    )
+    cnt1, fp1 = repo.get_searchable_generation(("default",))
+    asyncio.run(
+        svc.upload_document(
+            kb_id="default",
+            raw_filename="same_len.md",
+            file_bytes="# 标题乙\n\n退款期限为十天内。".encode("utf-8"),
+            conflict_policy="overwrite",
+        )
+    )
+    cnt2, fp2 = repo.get_searchable_generation(("default",))
+    assert cnt1 == cnt2 == 1
+    assert fp1 != fp2

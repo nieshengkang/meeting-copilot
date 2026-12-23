@@ -17,19 +17,6 @@ import {
   type RegenerateSnapshot,
   type ReplayFileValidationResult,
 } from './meetingStoreHelpers';
-export {
-  buildExplanationMarkdown,
-  clampAudioLevel,
-  createEmptyExplanation,
-  formatDurationMs,
-  mergeAndDedupeQas,
-  normalizeAttempt,
-  sortAndDedupeSegments,
-  sortAndDedupeUtterances,
-  validateReplayFile,
-  type RegenerateSnapshot,
-  type ReplayFileValidationResult,
-};
 import {
   type AskMeetingQuestionResponse,
   type AsrChannelStatus,
@@ -57,7 +44,6 @@ import {
   type ReplayMeetingResponse,
   type SegmentExplanation,
   type SegmentFeedbackResponse,
-  type SegmentStatus,
   type SpeakerInfo,
   type WsAskDeltaPayload,
   type WsAskDonePayload,
@@ -71,6 +57,20 @@ import {
   type WsTranscriptPartialPayload,
   type WsUtteranceSpeakerUpdatedPayload,
 } from '../types/contract';
+
+export {
+  buildExplanationMarkdown,
+  clampAudioLevel,
+  createEmptyExplanation,
+  formatDurationMs,
+  mergeAndDedupeQas,
+  normalizeAttempt,
+  sortAndDedupeSegments,
+  sortAndDedupeUtterances,
+  validateReplayFile,
+  type RegenerateSnapshot,
+  type ReplayFileValidationResult,
+};
 
 export const LAST_KB_SCOPE_STORAGE_KEY = 'mc.meeting.lastKbScope';
 export const BOOKMARKED_SEGMENTS_STORAGE_KEY = 'mc.meeting.bookmarkedSegments';

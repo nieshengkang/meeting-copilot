@@ -677,6 +677,8 @@ class KBService:
                 message=f"Knowledge base {kb_id!r} not found",
                 details={"kb_id": kb_id},
             )
+        if enabled is not None:
+            self._bump_kb_epoch(kb_id)
         active = self._active_embedding_info()
         return KBSummaryView(
             kb=updated,
@@ -694,12 +696,12 @@ class KBService:
         async with self._get_kb_lock(kb_id):
             with self._get_kb_sync_lock(kb_id):
                 self._require_kb(kb_id)
-                self._bump_kb_epoch(kb_id)
                 self._vector_store.drop_kb_table(kb_id)
                 kb_dir = self._kb_files_dir / kb_id
                 if kb_dir.exists():
                     shutil.rmtree(kb_dir, ignore_errors=True)
                 self._kb_repo.delete_kb(kb_id)
+                self._bump_kb_epoch(kb_id)
 
     async def reindex_kb(self, kb_id: str) -> ReindexResult:
         async with self._get_kb_lock(kb_id):
@@ -1033,6 +1035,7 @@ class KBService:
                     # M21-BE-004: same-process compensating restore to the pre-mutation generation.
                     self._restore_document_generation(kb_id, target_doc_id, generation_before)
                     self._restore_kb_embedding_meta(kb_id, kb_meta_before)
+                    self._bump_kb_epoch(kb_id)
                     raise
 
             # Clean up stale file path if an overwrite changed extension
@@ -1215,6 +1218,7 @@ class KBService:
                         current_doc.kb_id, current_doc.id, generation_before
                     )
                     self._restore_kb_embedding_meta(current_doc.kb_id, kb_meta_before)
+                    self._bump_kb_epoch(current_doc.kb_id)
                     raise
             return UploadDocumentResult(document=saved, is_mock=embed_result.is_mock)
 
@@ -1232,6 +1236,7 @@ class KBService:
                 self._bump_kb_epoch(doc.kb_id)
             except Exception:
                 self._restore_document_generation(doc.kb_id, doc.id, generation_before)
+                self._bump_kb_epoch(doc.kb_id)
                 raise
 
     # ------------------------------------------------------------------
@@ -1333,7 +1338,23 @@ class KBService:
             )
 
         recall_n = top_k * 3
-        cache_key = (target_kb_ids, gen_fingerprint)
+        # Re-read the generation key right after `await embed_texts(...)` so an interleaved write
+        # cannot pair a fresh chunk snapshot with a stale pre-await fingerprint.
+        post_chunk_count, post_gen_fingerprint = self._kb_repo.get_searchable_generation(
+            target_kb_ids
+        )
+        if post_chunk_count == 0:
+            latency_ms = max(0, int((time.perf_counter() - start) * 1000))
+            return HybridSearchResult(
+                query=cleaned_query,
+                effective_query=effective_query,
+                latency_ms=latency_ms,
+                is_mock=embed_result.is_mock,
+                embedding_provider=embed_result.provider,
+                embedding_model=embed_result.model,
+                hits=[],
+            )
+        cache_key = (target_kb_ids, post_gen_fingerprint)
 
         def _build_cached_entry():
             loaded_candidates = self._kb_repo.list_searchable_chunks(target_kb_ids)

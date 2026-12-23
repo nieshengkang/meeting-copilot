@@ -73,9 +73,9 @@ describe('M21-FE-006 — meetingStoreHelpers 纯模块职责与兼容性', () =>
 
   it('sortAndDedupeUtterances / Segments 与 mergeAndDedupeQas 幂等去重且保留已有解释', () => {
     const utts = sortAndDedupeUtterances([
-      { utterance_id: 'u2', meeting_id: 'm', channel: 'loopback', speaker_id: 's', speaker_name: 'a', speaker_color: '#000', start_ms: 200, end_ms: 400, text: '二', is_final: true },
-      { utterance_id: 'u1', meeting_id: 'm', channel: 'mic', speaker_id: 's', speaker_name: 'b', speaker_color: '#000', start_ms: 100, end_ms: 200, text: '一', is_final: true },
-      { utterance_id: 'u1', meeting_id: 'm', channel: 'mic', speaker_id: 's', speaker_name: 'b', speaker_color: '#000', start_ms: 100, end_ms: 200, text: '一新', is_final: true },
+      { utterance_id: 'u2', meeting_id: 'm', channel: 'loopback', speaker_id: 's', speaker_name: 'a', speaker_color: '#000', start_ms: 200, end_ms: 400, text: '二' },
+      { utterance_id: 'u1', meeting_id: 'm', channel: 'mic', speaker_id: 's', speaker_name: 'b', speaker_color: '#000', start_ms: 100, end_ms: 200, text: '一' },
+      { utterance_id: 'u1', meeting_id: 'm', channel: 'mic', speaker_id: 's', speaker_name: 'b', speaker_color: '#000', start_ms: 100, end_ms: 200, text: '一新' },
     ]);
     expect(utts.map((u) => u.utterance_id)).toEqual(['u1', 'u2']);
     expect(utts[0].text).toBe('一新');

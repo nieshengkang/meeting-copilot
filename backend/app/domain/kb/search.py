@@ -157,6 +157,7 @@ class BoundedBM25Cache:
         self._entries: OrderedDict[tuple[tuple[str, ...], str], BM25CacheEntry] = OrderedDict()
         self._total_bytes = 0
         self._inflight: dict[tuple[tuple[str, ...], str], threading.Event] = {}
+        self._invalidation_epoch = 0
         self.hits = 0
         self.misses = 0
         self.builds = 0
@@ -167,8 +168,10 @@ class BoundedBM25Cache:
         key: tuple[tuple[str, ...], str],
         builder: Callable[[], BM25CacheEntry],
     ) -> BM25CacheEntry:
+        start_epoch = 0
         while True:
             wait_event: threading.Event | None = None
+            is_builder = False
             with self._lock:
                 existing = self._entries.get(key)
                 if existing is not None:
@@ -180,10 +183,9 @@ class BoundedBM25Cache:
                     wait_event = inflight
                 else:
                     self.misses += 1
-                    wait_event = threading.Event()
-                    self._inflight[key] = wait_event
+                    start_epoch = self._invalidation_epoch
+                    self._inflight[key] = threading.Event()
                     is_builder = True
-                    wait_event = None
             if wait_event is not None:
                 wait_event.wait()
                 continue
@@ -194,16 +196,23 @@ class BoundedBM25Cache:
             entry = builder()
             with self._lock:
                 self.builds += 1
-                self._entries[key] = entry
-                self._entries.move_to_end(key)
-                self._total_bytes += entry.estimated_bytes
-                while (
-                    len(self._entries) > self._max_entries
-                    or (self._total_bytes > self._max_bytes and len(self._entries) > 1)
-                ):
-                    _, evicted = self._entries.popitem(last=False)
-                    self._total_bytes = max(0, self._total_bytes - evicted.estimated_bytes)
-                    self.evictions += 1
+                # Guard against concurrent invalidate() while builder() was running: never write
+                # a potentially stale snapshot back into the cache.
+                if self._invalidation_epoch == start_epoch:
+                    old = self._entries.pop(key, None)
+                    if old is not None:
+                        self._total_bytes = max(0, self._total_bytes - old.estimated_bytes)
+                    self._entries[key] = entry
+                    self._entries.move_to_end(key)
+                    self._total_bytes += entry.estimated_bytes
+                    # Keep at least 1 entry if a single corpus exceeds max_bytes to avoid thrashing
+                    while (
+                        len(self._entries) > self._max_entries
+                        or (self._total_bytes > self._max_bytes and len(self._entries) > 1)
+                    ):
+                        _, evicted = self._entries.popitem(last=False)
+                        self._total_bytes = max(0, self._total_bytes - evicted.estimated_bytes)
+                        self.evictions += 1
             return entry
         finally:
             with self._lock:
@@ -213,6 +222,7 @@ class BoundedBM25Cache:
 
     def invalidate(self) -> None:
         with self._lock:
+            self._invalidation_epoch += 1
             self._entries.clear()
             self._total_bytes = 0
 
