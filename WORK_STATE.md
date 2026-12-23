@@ -4,7 +4,7 @@
 
 - **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.12.2 生产稳定版）`
 - **MODE**: `FULL`
-- **STATE_VERSION**: `74.0`
+- **STATE_VERSION**: `74.2`
 - **UPDATED_AT**: `2026-12-23`
 - **CURRENT_PHASE**: `WAVE_21_R2_MERGED（PR #122 已合入 develop@3fbd8bc；基线 v1.12.2 / Schema v7；真机验收 M21-QA-002 与 D1–D6 裁决待办）`
 - **CURRENT_STATUS**: `WAVE_21_R2_MERGED（R1–R10 四轮独立复核「建议合并」；PR #122 CI 8/8 通过，backend 638 passed / frontend 397 passed / e2e 34 passed / 架构 5/5；仅限 MOCK/协议桩/临时库范围，D1/D3/D4/D5/D6 保持 BLOCKED，真机/真实 Key 仍为 NOT_EXECUTED）`
@@ -55,7 +55,10 @@
 - **Wave 21 开工（2026-12-22，用户指示按 [WAVE_21_PLAN](planning/WAVE_21_PLAN.md) 开始工作）**：覆盖上轮审查 21 项问题，21 张问题卡 + 1 张独立集成验收卡（P0 8 / P1 11 / P2 3）；基线 `develop@f337d8e` / v1.12.2 / Schema v7。批次 0 基线已核：架构 5/5、后端 446 passed、e2e 34 passed、tools 47 passed；M21-OPS-001 红测复现（frontend typecheck TS2307）并完成 `frontend/package-lock.json` 8 条 HTTP→HTTPS 最小修正；D1–D6 记录见 [D1-D6_SCREENING.md](planning/progress/2026-12-22/wave-21/D1-D6_SCREENING.md)，证据见 [STARTUP_REPORT.md](planning/progress/2026-12-22/wave-21/STARTUP_REPORT.md)。
 - **Wave 21-R1 返工（2026-12-22，codex 核对需返工）**：本轮返工命名为 **Wave 21-R1**；独立复核 7 条（R1-01~07）已逐条整改（见 [REVIEW_FINDINGS.md](planning/progress/2026-12-22/wave-21-r1/REVIEW_FINDINGS.md) / [WAVE_21_R1_REWORK_REPORT.md](planning/progress/2026-12-22/wave-21-r1/WAVE_21_R1_REWORK_REPORT.md)）；返工后全量复验 **backend 593 passed / frontend 386 passed / e2e 34 passed / 架构 5/5 / tools 47**（原始输出见 `wave-21-r1/R1_VERIFICATION.md`）。
 - **Wave 21-R2 返工与合入（2026-12-22 ~ 2026-12-23，PR #122 → merge `3fbd8bc`）**：以首次独立复核 `R1–R10` 为唯一编号并纳入二审独立反例，逐项修复 `R1–R10` 及四轮复审新缺陷 `F1–F8` / `F2-b` / `F2-c`（最终结论 **`建议合并`**，见 [WAVE_21_R2_REWORK_REPORT.md](planning/progress/2026-12-22/wave-21-r2/WAVE_21_R2_REWORK_REPORT.md) / [R2_INDEPENDENT_REVIEW.md](planning/progress/2026-12-22/wave-21-r2/R2_INDEPENDENT_REVIEW.md)）；PR #122 期间收紧 `.github/workflows/ci.yml` 冲突标记正则（`4874143`）并修复 DashScope `task-failed`/`error` 提前唤醒导致的 Python 3.11 回调竞态（`f720560`）。PR #122 CI（run `51219754711`）**8/8 全绿**（`backend` Linux Py3.11 **638 passed, 2 warnings in 78.51s**；本地终版 `frontend` 66 files / **397 passed**、`e2e` **34 passed**、架构 **5/5**、`tools` **47 OK**；`typecheck` 仅既有 `M21-OPS-001` 2 条 `electron-updater` TS2307）。零 Schema 迁移、零新增 REST/WS 字段与开关；`D1/D3/D4/D5/D6`（含 `F6` 无 `.tmp` 二进制等长覆盖）保持 `BLOCKED`，真实声卡/云端 Key/安装包/双窗口并发（`M21-QA-002`）仍为 `NOT_EXECUTED`。
-- 总目录计数：**`DONE 85 / BACKLOG 1 / SUPERSEDED 1 / READY 22 / PLANNING_REVIEW 0 / REVIEW 0 / IN_PROGRESS 0 / BLOCKED 0`**。
+- **M17-QA-003 真机与真实 Key 补充验收收口（2026-12-23）**：人工 CTO 确认 **AC-1**（导出物与桌面 PDF 目测通过，样本校验 6/6，未归档 PDF 截图）、**AC-2**（`qwen-plus` 5/5、标记服从率 `100%`、首区块 TTFT `P50 = 2.51s` / `P90 = 5.45s` 冷连接口径获接受）、**AC-3**（`text-embedding-v4` 58 问 `recall@5 = 0.989`、`MRR = 0.935`、`引用覆盖率 = 1.000`）、**AC-5**（2026-12-14 诊断包抽查）通过；**AC-4** 中 `θ_v` 标定分析已完成，主力使用豆包 ASR 故**腾讯 ASR 时间语义标定暂缓（`DEFERRED / NOT_EXECUTED`）**。`OD-039` 关闭；证据见 [REAL_CLOUD_EVAL_SUMMARY.md](planning/progress/2026-12-23/v1.10.0-real-acceptance/REAL_CLOUD_EVAL_SUMMARY.md)。
+- **CCR-020 向量相似度门槛校准（2026-12-23 批准落地）**：人工 CTO 批准 [CCR-020](planning/ccr/CCR-020-vector-threshold-calibration.md) 方案 A，`VECTOR_THRESHOLD` 由 `0.28` 校准至 `0.60`（Contract 04 §1.2 同步）；架构 `5/5`、工具单测 `47 OK`、相关后端测试 `59 passed`、Mock 评测 `short no_hit 0/6` / 向量泄漏 `0/12`（仅 `N07` 词法 `1/12`）。换用其他 Embedding 模型须重跑标定。
+- **Wave 21 结案对照表与 D1–D6 裁决选项（2026-12-23，待拍板）**：已起草 [CLOSEOUT_AND_D1_D6_OPTIONS.md](planning/progress/2026-12-23/wave-21-closeout/CLOSEOUT_AND_D1_D6_OPTIONS.md)，未改 `ISSUE_CATALOG.csv` 中 22 张 `M21-*` 的 `READY` 状态。
+- 总目录计数：**`DONE 86 / BACKLOG 0 / SUPERSEDED 1 / READY 22 / PLANNING_REVIEW 0 / REVIEW 0 / IN_PROGRESS 0 / BLOCKED 0`**。
 
 ## 2. 已验证里程碑与证据索引
 
