@@ -269,7 +269,7 @@ describe('Wave 21 M21-FE-005 A — 纪要沉淀防误覆盖与复制反馈', () 
     expect(uploadedFile.name).toBe('会员积分V3评审.md');
     expect(await readFileText(uploadedFile)).toBe(SUMMARY_A.content_md);
     expect(upload.mock.calls[0][0]).toBe('kb_enabled');
-    expect(upload.mock.calls[0][2]).toBe('overwrite');
+    expect(upload.mock.calls[0][2]).toBe('ask');
   });
 
   it('AC-1 临时知识库桩：上传成功后原文摘要、目标库与版本数一致', async () => {
@@ -279,7 +279,7 @@ describe('Wave 21 M21-FE-005 A — 纪要沉淀防误覆盖与复制反馈', () 
     };
     const upload = vi.fn(async (kbId: string, file: File, policy: string) => {
       expect(kbId).toBe('kb_enabled');
-      expect(policy).toBe('overwrite');
+      expect(policy).toBe('ask');
       const text = await readFileText(file);
       tempKb.docs = [{ filename: file.name, contentMd: text, version: 'V1' }];
       return UPLOADED_DOC;
@@ -470,5 +470,147 @@ describe('Wave 21 M21-FE-005 A — 纪要沉淀防误覆盖与复制反馈', () 
     const uploadFile = upload.mock.calls[0][1] as File;
     expect(uploadFile.name).toBe('会员积分V3评审.md');
     expect(await readFileText(uploadFile)).toBe(SUMMARY_A.content_md);
+  });
+});
+
+describe('Wave 21 M21-FE-005 B (CCR-021) — 同名询问 / 另存新版本 / 选择目标库', () => {
+  const KB_SECOND = {
+    ...KB_ENABLED,
+    id: 'kb_second',
+    name: '产品知识库 B',
+    doc_count: 3,
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+    useSettingsStore.getState().reset();
+    useMeetingStore.getState().reset();
+    useConnectionStore.setState({
+      bridgeAvailable: true,
+      wsState: 'connected',
+      apiClient: null,
+      lastWsError: null,
+    });
+    setClipboard(undefined);
+  });
+
+  it('AC-3 存在同名文档（409 DOC_CONFLICT）时弹窗询问，取消则绝不覆盖', async () => {
+    const upload = vi.fn(async (..._args: unknown[]) => {
+      throw new ApiClientError('已存在同名文档', 409, 'DOC_CONFLICT', {
+        existing_doc_id: 'doc_prd_1',
+      });
+    });
+    const api = makeApiClient({ uploadKbDocument: upload });
+    useConnectionStore.setState({ apiClient: api });
+
+    render(<HistoryPage initialMeetingId="mtg_a" />);
+    await clickDepositAndWaitForReady();
+
+    const modal = await screen.findByTestId('upload-conflict-modal');
+    expect(modal).toHaveTextContent('会员积分V3评审.md');
+    expect(modal).toHaveTextContent('doc_prd_1');
+    expect(toastMock.success).not.toHaveBeenCalled();
+
+    fireEvent.click(within(modal).getByRole('button', { name: '取消上传' }));
+    await waitFor(() =>
+      expect(screen.queryByTestId('upload-conflict-modal')).not.toBeInTheDocument(),
+    );
+    expect(upload).toHaveBeenCalledTimes(1);
+    expect(upload.mock.calls[0][2]).toBe('ask');
+    expect(toastMock.success).not.toHaveBeenCalled();
+  });
+
+  it('AC-3 同名冲突选择「作为新版本保留」时传 keep_new_version 且不覆盖原文档', async () => {
+    const upload = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new ApiClientError('同名会议或同名 PRD 已存在', 409, 'DOC_CONFLICT', {
+          existing_doc_id: 'doc_old',
+        }),
+      )
+      .mockResolvedValueOnce({ ...UPLOADED_DOC, id: 'doc_v2', filename: '会员积分V3评审_v2.md' });
+    const api = makeApiClient({ uploadKbDocument: upload });
+    useConnectionStore.setState({ apiClient: api });
+
+    render(<HistoryPage initialMeetingId="mtg_a" />);
+    await clickDepositAndWaitForReady();
+
+    const modal = await screen.findByTestId('upload-conflict-modal');
+    fireEvent.click(within(modal).getByRole('button', { name: '作为新版本保留' }));
+
+    await waitFor(() => expect(upload).toHaveBeenCalledTimes(2));
+    expect(upload.mock.calls[0][2]).toBe('ask');
+    expect(upload.mock.calls[1][2]).toBe('keep_new_version');
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalledTimes(1));
+  });
+
+  it('AC-3 同名冲突明确选择「覆盖旧文档」时传 overwrite', async () => {
+    const upload = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new ApiClientError('同名文档', 409, 'DOC_CONFLICT', { existing_doc_id: 'doc_old' }),
+      )
+      .mockResolvedValueOnce(UPLOADED_DOC);
+    const api = makeApiClient({ uploadKbDocument: upload });
+    useConnectionStore.setState({ apiClient: api });
+
+    render(<HistoryPage initialMeetingId="mtg_a" />);
+    await clickDepositAndWaitForReady();
+
+    const modal = await screen.findByTestId('upload-conflict-modal');
+    fireEvent.click(within(modal).getByRole('button', { name: '覆盖旧文档' }));
+
+    await waitFor(() => expect(upload).toHaveBeenCalledTimes(2));
+    expect(upload.mock.calls[1][2]).toBe('overwrite');
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalledTimes(1));
+  });
+
+  it('AC-3 文件名清洗后碰撞（A/B 与 A:B）同样触发 ask 冲突询问', async () => {
+    const meetingSlash = { ...MEETING_A, id: 'mtg_slash', title: 'A/B评审' };
+    const upload = vi.fn(async (_kbId: string, file: File, policy: string) => {
+      expect(file.name).toBe('A_B评审.md');
+      expect(policy).toBe('ask');
+      throw new ApiClientError('清洗后同名碰撞', 409, 'DOC_CONFLICT', {
+        existing_doc_id: 'doc_colon',
+      });
+    });
+    const api = makeApiClient({
+      listMeetings: vi.fn(async () => ({ items: [meetingSlash], total: 1 })),
+      uploadKbDocument: upload,
+    });
+    useConnectionStore.setState({ apiClient: api });
+
+    render(<HistoryPage initialMeetingId="mtg_slash" />);
+    await clickDepositAndWaitForReady();
+
+    const modal = await screen.findByTestId('upload-conflict-modal');
+    expect(modal).toHaveTextContent('A_B评审.md');
+    expect(modal).toHaveTextContent('doc_colon');
+  });
+
+  it('AC-3 存在多个启用知识库时先弹窗让用户选择目标库，不盲写首库', async () => {
+    const upload = vi.fn(async (..._args: unknown[]) => ({ ...UPLOADED_DOC, kb_id: 'kb_second' }));
+    const api = makeApiClient({
+      listKnowledgeBases: vi.fn(async () => ({ items: [KB_ENABLED, KB_SECOND] })),
+      uploadKbDocument: upload,
+    });
+    useConnectionStore.setState({ apiClient: api });
+
+    render(<HistoryPage initialMeetingId="mtg_a" />);
+    await clickDepositAndWaitForReady();
+
+    const picker = await screen.findByTestId('history-deposit-target-kb-dialog');
+    expect(upload).not.toHaveBeenCalled();
+
+    const optionB = within(picker).getByTestId('history-deposit-target-option-kb_second');
+    fireEvent.click(optionB.querySelector('input[type="radio"]') as HTMLInputElement);
+    fireEvent.click(within(picker).getByTestId('history-deposit-target-confirm-btn'));
+
+    await waitFor(() => expect(upload).toHaveBeenCalledTimes(1));
+    expect(upload.mock.calls[0][0]).toBe('kb_second');
+    expect(upload.mock.calls[0][2]).toBe('ask');
+    await waitFor(() =>
+      expect(toastMock.success).toHaveBeenCalledWith('已将纪要沉淀至知识库「产品知识库 B」'),
+    );
   });
 });
