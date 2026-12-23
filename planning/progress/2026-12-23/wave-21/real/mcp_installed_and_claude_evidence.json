@@ -1,0 +1,79 @@
+{
+  "generated_at": "2026-12-23T21:29:33",
+  "installed_launcher": "F:\\meeting-copilot\\Meeting Copilot\\resources\\meeting-copilot-mcp.cmd",
+  "db_isolation": "temp_synthetic_only",
+  "db_sha256_before": "acf36c1f66b7678124db47276c38cbf9f7749caa173b32cf07c470600967876a",
+  "db_sha256_after_direct": "acf36c1f66b7678124db47276c38cbf9f7749caa173b32cf07c470600967876a",
+  "db_sha256_after_claude": "acf36c1f66b7678124db47276c38cbf9f7749caa173b32cf07c470600967876a",
+  "db_readonly_preserved": true,
+  "direct_stdio_test": {
+    "ok": true,
+    "launcher": "F:\\meeting-copilot\\Meeting Copilot\\resources\\meeting-copilot-mcp.cmd",
+    "protocol_version": "2025-06-18",
+    "server_info": {
+      "name": "meeting-copilot-mcp",
+      "version": "1.0.0"
+    },
+    "tool_names": [
+      "list_meetings",
+      "get_meeting",
+      "get_transcript",
+      "get_summary",
+      "search_meetings",
+      "search_kb",
+      "list_terms",
+      "get_usage"
+    ],
+    "tool_calls": {
+      "list_meetings": {
+        "ok": true,
+        "count": 0
+      },
+      "get_meeting": {
+        "ok": true
+      },
+      "get_transcript": {
+        "ok": true,
+        "count": 0
+      },
+      "get_summary": {
+        "ok": true,
+        "has_content": true
+      },
+      "search_meetings": {
+        "ok": true,
+        "count": 0
+      },
+      "search_kb": {
+        "ok": true,
+        "is_mock": true,
+        "hit_count": 2
+      },
+      "list_terms": {
+        "ok": true,
+        "count": 1
+      },
+      "get_usage": {
+        "ok": true
+      }
+    },
+    "sentinel_leaked": false,
+    "elapsed_ms": 3571.6,
+    "exit_code": 0,
+    "stderr_tail": ""
+  },
+  "claude_cli_handshake": {
+    "ok": true,
+    "client": "claude-code-cli",
+    "exit_code": 0,
+    "subtype": "success",
+    "num_turns": 6,
+    "is_error": false,
+    "elapsed_ms": 23232.6,
+    "contains_meeting_title": true,
+    "contains_summary_headline": true,
+    "sentinel_leaked": false,
+    "response_excerpt": "- 会议标题：`M21-QA-002 订单超时取消评审`\n- 摘要标题：`订单超时取消评审纪要`（is_mock: false）\n- search_kb「订单超时」：命中 2 条（chk_1、chk_2），**is_mock: true**（返回的是模拟数据，来源 `订单超时规则-V2.md`）",
+    "stderr_tail": "Warning: no stdin data received in 3s, proceeding without it. If piping from a slow command, redirect stdin explicitly: < /dev/null to skip, or wait longer.\n[claude-code:unrecognized_model] {\"model\":\"workbuddy/deepseek-v4.1-flash[1m]\",\"query_source\":\"sdk\"}"
+  }
+}

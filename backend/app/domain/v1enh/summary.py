@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -12,6 +13,8 @@ from app.storage.explain_repo import CitationRecord, MeetingQARecord, SegmentRec
 from app.storage.meeting_repo import MeetingRecord, UtteranceView
 
 from .usage import estimate_tokens
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_MAP_REDUCE_CHAR_THRESHOLD = 6000
 
@@ -360,11 +363,79 @@ def _build_mock_summary(
 
 
 _FENCE_OPEN_RE = re.compile(r"^[ ]{0,3}(`{3,}|~{3,})(.*)$")
+_OUTER_MD_FENCE_OPEN_RE = re.compile(
+    r"^[ ]{0,3}(`{3,}|~{3,})[ \t]*(?:markdown|md)[ \t]*$", re.IGNORECASE
+)
 _TOP_HEADING_RE = re.compile(r"^\s*#{1,2}\s+\S")
 _HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 _HTML_UNCLOSED_COMMENT_RE = re.compile(r"<!--.*$", re.DOTALL)
 _BULLET_PREFIX_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s*(?:\[[ xX]\]\s*)?")
 _SUBSTANTIVE_BODY_RE = re.compile(r"[0-9A-Za-z\u4e00-\u9fff]")
+_NUMBERED_H2_RE = re.compile(r"^(\d+)\s*[.、]\s*(.+?)\s*$")
+_CANONICAL_H2_BY_NUMBER: dict[str, tuple[str, str]] = {
+    "1": ("会议信息", SUMMARY_SECTION_HEADINGS[0]),
+    "2": ("议题列表", SUMMARY_SECTION_HEADINGS[1]),
+    "3": ("核心结论", SUMMARY_SECTION_HEADINGS[2]),
+    "4": ("需求变更点", SUMMARY_SECTION_HEADINGS[3]),
+    "5": ("待确认问题", SUMMARY_SECTION_HEADINGS[4]),
+    "6": ("action items", SUMMARY_SECTION_HEADINGS[5]),
+    "7": ("风险与依赖", SUMMARY_SECTION_HEADINGS[6]),
+}
+
+
+def _unwrap_outer_markdown_fence(text: str) -> str:
+    """Strip an outer ```markdown / ```md fence wrapping the entire summary document.
+
+    Strictly requires an explicit ``markdown`` or ``md`` info string and verifies that no
+    intermediate closing fence splits the document, so bare ``` or ~~~ fences hiding fake
+    headings inside a response still fail validation.
+    """
+    stripped = text.strip()
+    lines = stripped.splitlines()
+    if len(lines) < 3:
+        return stripped
+    open_match = _OUTER_MD_FENCE_OPEN_RE.match(lines[0])
+    if not open_match:
+        return stripped
+    marker = open_match.group(1)
+    fence_char = marker[0]
+    fence_len = len(marker)
+    close_re = re.compile(rf"^[ ]{{0,3}}{re.escape(fence_char)}{{{fence_len},}}[ \t]*$")
+    if not close_re.match(lines[-1]):
+        return stripped
+    if any(close_re.match(line) for line in lines[1:-1]):
+        return stripped
+    return "\n".join(lines[1:-1]).strip()
+
+
+def _match_required_heading(stripped_line: str) -> str | None:
+    """Match a real H2 line (outside fences/comments) to its canonical summary heading."""
+    normalized = re.sub(r"\s+", " ", stripped_line.strip())
+    if normalized in SUMMARY_SECTION_HEADINGS:
+        return normalized
+    h2_match = re.match(r"^##\s+(.+?)\s*$", normalized)
+    if not h2_match:
+        return None
+    title_raw = h2_match.group(1).strip()
+    if len(title_raw) >= 4 and title_raw.startswith("**") and title_raw.endswith("**"):
+        title_raw = title_raw[2:-2].strip()
+    title_raw = re.sub(r"[:：]\s*$", "", title_raw).strip()
+    num_match = _NUMBERED_H2_RE.match(title_raw)
+    if not num_match:
+        return None
+    num, label = num_match.group(1), num_match.group(2).strip()
+    entry = _CANONICAL_H2_BY_NUMBER.get(num)
+    if entry is None:
+        return None
+    expected_label, canonical = entry
+    if num == "6":
+        stripped_label = re.sub(r"\s*(?:[（(][^）)]*[）)])\s*$", "", label).strip()
+        if stripped_label.casefold() == expected_label:
+            return canonical
+        return None
+    if label == expected_label:
+        return canonical
+    return None
 
 
 def _strip_html_comments_line(line: str, in_comment: bool) -> tuple[str, bool]:
@@ -424,8 +495,11 @@ def _validate_summary_sections(markdown_text: str, *, stage: str) -> str:
     sections with no substantive body (R10 / F3).
     Explicit statements like "无" / "暂无" / "本次会议无新增需求变更点" are valid content.
     """
-    cleaned = markdown_text.strip()
+    cleaned = _unwrap_outer_markdown_fence(markdown_text)
     if not cleaned:
+        logger.warning(
+            "Summary validation failed: stage=%s reason=empty_response lines=0", stage
+        )
         raise AppError(
             code=ErrorCode.PROVIDER_UNREACHABLE,
             status_code=502,
@@ -433,15 +507,17 @@ def _validate_summary_sections(markdown_text: str, *, stage: str) -> str:
             details={"stage": stage, "reason": "empty_response"},
         )
 
-    expected_set = set(SUMMARY_SECTION_HEADINGS)
+    lines = cleaned.splitlines()
+    line_count = len(lines)
     section_bodies: dict[str, list[str]] = {}
     duplicates: list[str] = []
+    output_lines: list[str] = []
     current_heading: str | None = None
     fence_char: str | None = None
     fence_len = 0
     in_comment = False
 
-    for line in cleaned.splitlines():
+    for line in lines:
         if fence_char is not None:
             close_match = re.match(rf"^[ ]{{0,3}}({re.escape(fence_char)}{{{fence_len},}})\s*$", line)
             if close_match:
@@ -449,10 +525,12 @@ def _validate_summary_sections(markdown_text: str, *, stage: str) -> str:
                 fence_len = 0
             if current_heading is not None:
                 section_bodies[current_heading].append(line)
+            output_lines.append(line)
             continue
 
         stripped_line, in_comment = _strip_html_comments_line(line, in_comment)
         if not stripped_line.strip() and stripped_line != line:
+            output_lines.append(line)
             continue
 
         open_match = _FENCE_OPEN_RE.match(stripped_line)
@@ -465,24 +543,34 @@ def _validate_summary_sections(markdown_text: str, *, stage: str) -> str:
                 fence_len = len(marker)
                 if current_heading is not None:
                     section_bodies[current_heading].append(stripped_line)
+                output_lines.append(line)
                 continue
 
-        normalized = re.sub(r"\s+", " ", stripped_line.strip())
-        if normalized in expected_set:
-            if normalized in section_bodies:
-                duplicates.append(normalized)
+        matched_heading = _match_required_heading(stripped_line)
+        if matched_heading is not None:
+            if matched_heading in section_bodies:
+                duplicates.append(matched_heading)
             else:
-                section_bodies[normalized] = []
-            current_heading = normalized
+                section_bodies[matched_heading] = []
+            current_heading = matched_heading
+            output_lines.append(matched_heading)
             continue
         if _TOP_HEADING_RE.match(stripped_line):
             current_heading = None
+            output_lines.append(line)
             continue
         if current_heading is not None:
             section_bodies[current_heading].append(stripped_line)
+        output_lines.append(line)
 
     if duplicates:
         dup_list = sorted(set(duplicates))
+        logger.warning(
+            "Summary validation failed: stage=%s reason=duplicate_sections detail=%s lines=%d",
+            stage,
+            dup_list,
+            line_count,
+        )
         raise AppError(
             code=ErrorCode.PROVIDER_UNREACHABLE,
             status_code=502,
@@ -492,6 +580,12 @@ def _validate_summary_sections(markdown_text: str, *, stage: str) -> str:
 
     missing = [heading for heading in SUMMARY_SECTION_HEADINGS if heading not in section_bodies]
     if missing:
+        logger.warning(
+            "Summary validation failed: stage=%s reason=missing_sections detail=%s lines=%d",
+            stage,
+            missing,
+            line_count,
+        )
         raise AppError(
             code=ErrorCode.PROVIDER_UNREACHABLE,
             status_code=502,
@@ -505,6 +599,12 @@ def _validate_summary_sections(markdown_text: str, *, stage: str) -> str:
         if not _has_substantive_section_body("\n".join(section_bodies[heading]))
     ]
     if empty_sections:
+        logger.warning(
+            "Summary validation failed: stage=%s reason=empty_sections detail=%s lines=%d",
+            stage,
+            empty_sections,
+            line_count,
+        )
         raise AppError(
             code=ErrorCode.PROVIDER_UNREACHABLE,
             status_code=502,
@@ -512,14 +612,14 @@ def _validate_summary_sections(markdown_text: str, *, stage: str) -> str:
             details={"stage": stage, "reason": "empty_sections", "empty": empty_sections},
         )
 
-    return cleaned + "\n"
+    return "\n".join(output_lines).strip() + "\n"
 
 
 async def _collect_llm_text(
     llm_provider: LLMProvider,
     messages: list[dict[str, str]],
     *,
-    timeout_ms: int = 30_000,
+    timeout_ms: int = 60_000,
 ) -> tuple[str, int, int]:
     parts: list[str] = []
     async for delta in llm_provider.stream_chat(messages, timeout_ms=timeout_ms, temperature=0.2):
@@ -538,7 +638,7 @@ async def generate_meeting_summary(
     qas: Sequence[MeetingQARecord],
     llm_provider: LLMProvider,
     map_reduce_threshold: int = DEFAULT_MAP_REDUCE_CHAR_THRESHOLD,
-    timeout_ms: int = 30_000,
+    timeout_ms: int = 60_000,
 ) -> SummaryGenerationResult:
     """Generate a 7-section Markdown meeting summary, using Map-Reduce for long meetings."""
     threshold = max(100, int(map_reduce_threshold))
@@ -634,6 +734,8 @@ async def generate_meeting_summary(
             "content": (
                 "你是专业的需求评审会后纪要生成助手。请严格输出包含以下全部 7 个二级标题的 Markdown 纪要：\n"
                 f"{headings_spec}\n"
+                "请直接输出纯 Markdown 正文，严禁使用 ```markdown 或 ``` 代码块围栏包裹整篇纪要；\n"
+                "上述 7 个二级标题必须保持逐字一致（不要改为三级标题、不要加粗或附加括号后缀），且每个标题下都必须有具体正文（若某项确无内容请明确写「- 暂无」，不得留空）。\n"
                 "输入材料可能包含多位远端参会者的对话剧本（如「[角色]：内容」）或残留抢话。"
                 "请按「谁提出疑问/诉求、谁给出确认/解答、哪些仍未决」梳理，避免把多人问答误判为单人发言。\n"
                 "需求变更点仅可引用提供材料中存在的 `📎 文档名 › 章节` 出处，严禁编造。"

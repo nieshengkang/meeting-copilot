@@ -32,6 +32,7 @@ from app.storage.explain_repo import CitationRecord, SegmentRecord
 
 from .evidence import (
     CITATION_UNVERIFIED_NOTE,
+    build_citation_source_text,
     build_prompt_kb_block,
     build_ui_snippet,
     claim_conflicts_with_source,
@@ -315,6 +316,7 @@ def _build_explain_messages(
         f"{marker_order}；标记之后只写该区块正文，不要输出 JSON、Markdown 标题、代码块围栏或任何额外说明。\n"
         "反幻觉铁律：relation 区块只能依据提供的知识库检索片段并标注 [#编号]；"
         "若知识库无命中，relation 必须原样输出「知识库中未找到相关内容」。"
+        "每条分句只标注与该分句事实直接对应的单个 [#编号]；若同时涉及多条知识库片段，请拆分为多个用分号隔开的分句分别标注。"
     )
     user_prompt = (
         f"会议主题：{meeting_title or '未命名会议'}\n"
@@ -697,7 +699,7 @@ async def stream_generate_explanation(
         # M21-BE-007: a citation number is only meaningful inside this round's evidence set.
         # Validate the final relation (the authoritative text): out-of-range numbers are removed
         # and the sentence is flagged 待核对; a hard conflict with the cited source is not bound.
-        source_texts = [hit.content for hit in kb_result.hits]
+        source_texts = [build_citation_source_text(hit) for hit in kb_result.hits]
         if not is_mock_provider:
             citation_audit = validate_citation_references(
                 resolved["relation"], citations, source_texts=source_texts

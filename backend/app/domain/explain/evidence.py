@@ -1167,6 +1167,114 @@ _DATE_RE = re.compile(r"(?<!\d)(\d{4})[年/-](\d{1,2})[月/-](\d{1,2})日?")
 _VERSION_TOKEN_RE = re.compile(r"(?:v\d+(?:\.\d+)*|第\d+版)")
 _POLARITY_STEMS = ("支持", "允许", "可以", "包含", "适用", "享受", "提供", "生效", "计入")
 _NEG_PREFIXES = ("不", "未", "无", "没", "非", "禁止", "不得", "不可", "不能")
+_CITATION_BOILERPLATE_TERMS = frozenset(
+    {
+        "知识库",
+        "对应",
+        "文档",
+        "原文",
+        "出处",
+        "规则",
+        "条款",
+        "内容",
+        "如下",
+        "规定",
+        "说明",
+        "参考",
+        "参见",
+        "详见",
+        "来源",
+        "依据",
+        "出自",
+        "部分",
+        "方面",
+        "原则",
+        "机制",
+        "策略",
+        "功能",
+        "系统",
+        "分钟",
+        "小时",
+        "万元",
+        "亿元",
+        "个月",
+    }
+)
+
+
+def _extract_claim_domain_terms(text: str) -> set[str]:
+    terms: set[str] = set()
+    for raw_tok in jieba.cut(_compact_text(text)):
+        for tok in _VALID_TOKEN_RE.findall(raw_tok):
+            if (
+                len(tok) < 2
+                or tok.isdigit()
+                or tok in _FILLER_PHRASES
+                or tok in _ENGLISH_STOPWORDS
+                or tok in _CITATION_BOILERPLATE_TERMS
+            ):
+                continue
+            terms.add(tok)
+    return terms
+
+
+def _is_complementary_citation_source(
+    claim: str,
+    source: str,
+    other_sources: Sequence[str],
+    passing_sources: Sequence[str],
+) -> bool:
+    """Return True only when an individually-flagged citation complements sibling citations.
+
+    Prevents flagging grounded multi-source syntheses (e.g. ``30分钟取消并退还优惠券[#2][#1]``)
+    while keeping strict R9 rejection for redundant/contradictory tag-alongs (e.g.
+    ``退款期限为30天[#1][#2]`` where ``[#1]`` says ``7天`` and adds no unique domain term).
+    """
+    compact_claim = _compact_text(claim)
+    compact_src = _compact_text(source)
+
+    # Guard 1: no direct polarity contradiction with the claim
+    for stem in _POLARITY_STEMS:
+        if stem in compact_claim and stem in compact_src:
+            if _is_negated(compact_claim, stem) != _is_negated(compact_src, stem):
+                return False
+
+    # Guard 2: no explicit date/version contradiction with the claim
+    claim_dates = _date_anchors(claim)
+    src_dates = _date_anchors(source)
+    if claim_dates and src_dates and claim_dates.isdisjoint(src_dates):
+        return False
+
+    claim_versions = _version_anchors(claim)
+    src_versions = _version_anchors(source)
+    if claim_versions and src_versions and claim_versions.isdisjoint(src_versions):
+        return False
+
+    # Condition 3a: contributes a unique factual anchor absent from other cited sources
+    other_quantities: set[tuple[str, str]] = set()
+    other_dates: set[tuple[str, str, str]] = set()
+    other_versions: set[str] = set()
+    for other in other_sources:
+        other_quantities.update(_quantity_anchors(other))
+        other_dates.update(_date_anchors(other))
+        other_versions.update(_version_anchors(other))
+
+    claim_quantities = _quantity_anchors(claim)
+    src_quantities = _quantity_anchors(source)
+    if (
+        ((claim_quantities & src_quantities) - other_quantities)
+        or ((claim_dates & src_dates) - other_dates)
+        or ((claim_versions & src_versions) - other_versions)
+    ):
+        return True
+
+    # Condition 3b: contributes a unique non-numeric domain term absent from all passing sources
+    claim_terms = _extract_claim_domain_terms(claim)
+    passing_compact = [_compact_text(ps) for ps in passing_sources]
+    return any(
+        (term in compact_src) and not any(term in pc for pc in passing_compact)
+        for term in claim_terms
+    )
 
 
 @dataclass(frozen=True)
@@ -1212,6 +1320,22 @@ def _is_negated(compact_text: str, stem: str) -> bool:
     return any(f"{prefix}{stem}" in compact_text for prefix in _NEG_PREFIXES)
 
 
+def build_citation_source_text(hit: EvidenceHitLike) -> str:
+    """Assemble the exact source text visible to the LLM for citation verification.
+
+    ``build_prompt_kb_block`` exposes ``doc_name``, ``version``, and ``heading_path``
+    alongside ``content`` in the prompt header, so verifying against ``content`` alone
+    falsely flags grounded references that echo the document's own version (e.g. V2.0).
+    """
+    parts = [
+        str(getattr(hit, "doc_name", "") or "").strip(),
+        str(getattr(hit, "version", "") or "").strip(),
+        str(getattr(hit, "heading_path", "") or "").strip(),
+        str(getattr(hit, "content", "") or "").strip(),
+    ]
+    return "\n".join(p for p in parts if p)
+
+
 def claim_conflicts_with_source(claim: str, source: str) -> bool:
     """Return True when a claim's hard facts visibly contradict the cited source.
 
@@ -1238,9 +1362,53 @@ def claim_conflicts_with_source(claim: str, source: str) -> bool:
             return True
 
     for stem in _POLARITY_STEMS:
-        if stem not in compact_claim and stem not in compact_source:
+        if stem not in compact_claim or stem not in compact_source:
             continue
         if _is_negated(compact_claim, stem) != _is_negated(compact_source, stem):
+            return True
+    return False
+
+
+def claim_conflicts_with_sources(claim: str, sources: Sequence[str]) -> bool:
+    """Return True when a claim visibly contradicts the union of cited sources in one clause.
+
+    A multi-citation clause such as ``普通用户30分钟自动取消并退还优惠券[#2][#1]`` may draw
+    ``30分钟`` from ``[#2]`` and ``退还优惠券`` from ``[#1]``.  Validating against each source
+    alone falsely flags grounded synthesis.
+    """
+    compact_claim = _compact_text(claim)
+    if not compact_claim or not sources:
+        return False
+    if len(sources) == 1:
+        return claim_conflicts_with_source(claim, sources[0])
+
+    union_quantities: set[tuple[str, str]] = set()
+    union_dates: set[tuple[str, str, str]] = set()
+    union_versions: set[str] = set()
+    compact_sources: list[str] = []
+    for src in sources:
+        union_quantities.update(_quantity_anchors(src))
+        union_dates.update(_date_anchors(src))
+        union_versions.update(_version_anchors(src))
+        compact_sources.append(_compact_text(src))
+
+    for anchor in _quantity_anchors(claim):
+        if anchor not in union_quantities:
+            return True
+    for date_anchor in _date_anchors(claim):
+        if date_anchor not in union_dates:
+            return True
+    for version_anchor in _version_anchors(claim):
+        if version_anchor not in union_versions:
+            return True
+
+    for stem in _POLARITY_STEMS:
+        if stem not in compact_claim:
+            continue
+        present_in = [cs for cs in compact_sources if stem in cs]
+        if present_in and not any(
+            _is_negated(cs, stem) == _is_negated(compact_claim, stem) for cs in present_in
+        ):
             return True
     return False
 
@@ -1301,14 +1469,56 @@ def validate_citation_references(
         # "30天。\n[#1]") must be checked against the immediately preceding claim.
         claim_text = own_claim if has_own_claim else last_claim_text
         bad_indices: set[int] = set()
+        in_range_indices: list[int] = []
         for match in matches:
             index = int(match.group(1))
             if index not in source_by_index:
                 invalid_indices.append(index)
                 bad_indices.add(index)
-            elif claim_conflicts_with_source(claim_text, source_by_index[index]):
-                unsupported_indices.append(index)
-                bad_indices.add(index)
+            else:
+                in_range_indices.append(index)
+
+        unique_in_range = list(dict.fromkeys(in_range_indices))
+        if len(unique_in_range) == 1:
+            only_index = unique_in_range[0]
+            if claim_conflicts_with_source(claim_text, source_by_index[only_index]):
+                unsupported_indices.append(only_index)
+                bad_indices.add(only_index)
+        elif len(unique_in_range) >= 2:
+            joint_conflict = claim_conflicts_with_sources(
+                claim_text, [source_by_index[idx] for idx in unique_in_range]
+            )
+            if joint_conflict:
+                flagged_any = False
+                for idx in unique_in_range:
+                    if claim_conflicts_with_source(claim_text, source_by_index[idx]):
+                        unsupported_indices.append(idx)
+                        bad_indices.add(idx)
+                        flagged_any = True
+                if not flagged_any:
+                    for idx in unique_in_range:
+                        unsupported_indices.append(idx)
+                        bad_indices.add(idx)
+            else:
+                passing = [
+                    idx
+                    for idx in unique_in_range
+                    if not claim_conflicts_with_source(claim_text, source_by_index[idx])
+                ]
+                failing = [idx for idx in unique_in_range if idx not in passing]
+                passing_sources = [source_by_index[p] for p in passing]
+                for idx in failing:
+                    other_sources = [
+                        source_by_index[o] for o in unique_in_range if o != idx
+                    ]
+                    if not _is_complementary_citation_source(
+                        claim_text,
+                        source_by_index[idx],
+                        other_sources,
+                        passing_sources,
+                    ):
+                        unsupported_indices.append(idx)
+                        bad_indices.add(idx)
         if bad_indices:
             cleaned = _CITATION_REF_RE.sub(
                 lambda m: "" if int(m.group(1)) in bad_indices else m.group(0), part

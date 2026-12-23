@@ -496,3 +496,156 @@ def test_ws_url_override_fail_closed_in_production_and_non_loopback(monkeypatch)
     assert resolve_default_volcengine_ws_url() == DEFAULT_VOLCENGINE_ASR_WS_URL
     assert resolve_default_dashscope_realtime_ws_url() == DEFAULT_DASHSCOPE_REALTIME_WS_URL
 
+
+def test_volcengine_keepalive_sends_silence_and_reanchors_timeline() -> None:
+    async def _run() -> None:
+        ws = _FakeVolcWS([])
+        transcripts: list[ASRTranscriptEvent] = []
+        errors: list[tuple[str, str, str]] = []
+
+        async def connector(url: str, headers: dict[str, str], open_timeout: float, proxy_url: str | None = None):
+            return ws
+
+        async def on_transcript(ev: ASRTranscriptEvent) -> None:
+            transcripts.append(ev)
+
+        async def on_error(ch: str, code: str, msg: str) -> None:
+            errors.append((ch, code, msg))
+
+        session = VolcengineRealtimeASRSession(
+            channel="loopback",
+            access_key="tok-secret-keepalive",
+            on_transcript=on_transcript,
+            on_error=on_error,
+            ws_connector=connector,
+            handshake_grace_s=0.01,
+            keepalive_interval_s=0.04,
+        )
+        await session.start()
+        try:
+            # Stay completely idle longer than keepalive_interval_s
+            await asyncio.sleep(0.11)
+            # sent[0] is Full Client Request; subsequent frames must be 1280-byte zero-PCM keepalives
+            assert len(ws.sent) >= 2, f"Expected keepalive frame(s), got {len(ws.sent)} total"
+            keepalive_pkt = ws.sent[1]
+            assert (keepalive_pkt[1] >> 4) == 0x2  # audio-only frame
+            body_len = struct.unpack_from(">I", keepalive_pkt, 4)[0]
+            pcm = gzip.decompress(keepalive_pkt[8 : 8 + body_len])
+            assert pcm == b"\x00" * 1280
+            assert session.status == "connected"
+            assert errors == []
+
+            # Subsequent real frame with jumped meeting timeline must re-anchor cleanly
+            await session.send_frame(b"\x01\x00" * 640, timeline_ms=10_000)
+            ws.push_incoming(
+                _make_server_response_frame(
+                    {
+                        "result": {
+                            "utterances": [
+                                {"text": "保活后正常识别", "definite": True, "start_time": 120, "end_time": 620}
+                            ]
+                        }
+                    },
+                    sequence=1,
+                )
+            )
+            await asyncio.sleep(0.05)
+            assert transcripts, "Expected transcript after keepalive"
+            # Server relative 120ms mapped onto re-anchored base around 10,000ms (not stuck near 0ms)
+            assert transcripts[0].start_ms >= 9_900
+            assert transcripts[0].end_ms >= 10_400
+        finally:
+            ws.push_incoming(_make_server_response_frame({"result": {"utterances": []}}, sequence=-2, is_last=True))
+            await session.stop()
+
+    asyncio.run(_run())
+
+
+def test_volcengine_pause_suppresses_45000081_and_reconnects_on_resume() -> None:
+    async def _run() -> None:
+        ws_list: list[_FakeVolcWS] = []
+        errors: list[tuple[str, str, str]] = []
+        statuses: list[str] = []
+
+        async def connector(url: str, headers: dict[str, str], open_timeout: float, proxy_url: str | None = None):
+            w = _FakeVolcWS([])
+            ws_list.append(w)
+            return w
+
+        async def on_transcript(ev: ASRTranscriptEvent) -> None:
+            return None
+
+        async def on_error(ch: str, code: str, msg: str) -> None:
+            errors.append((ch, code, msg))
+
+        async def on_status(ch: str, st: str) -> None:
+            statuses.append(st)
+
+        # Case A: paused -> server sends 45000081 -> resume reconnects cleanly with 0 errors
+        session = VolcengineRealtimeASRSession(
+            channel="loopback",
+            access_key="tok-secret-pause",
+            on_transcript=on_transcript,
+            on_error=on_error,
+            on_status=on_status,
+            ws_connector=connector,
+            handshake_grace_s=0.01,
+            keepalive_interval_s=0.04,
+        )
+        await session.start()
+        assert len(ws_list) == 1
+        await session.pause()
+        assert session.status == "paused"
+
+        sent_at_pause = len(ws_list[0].sent)
+        await asyncio.sleep(0.08)
+        assert len(ws_list[0].sent) == sent_at_pause, "Keepalive must stop while paused"
+
+        ws_list[0].push_incoming(
+            _make_server_error_frame(45000081, "Timed out waiting for the next audio packet.")
+        )
+        await asyncio.sleep(0.05)
+        assert errors == [], f"Paused 45000081 must not emit error, got {errors}"
+        assert session.status == "paused"
+        assert len(ws_list) == 1, "Must not reconnect while paused"
+
+        await session.resume()
+        assert len(ws_list) == 2
+        assert session.status == "connected"
+        ws_list[1].push_incoming(_make_server_response_frame({"result": {"utterances": []}}, sequence=-2, is_last=True))
+        await session.stop()
+
+        # Case B: paused -> server sends 45000081 -> direct stop() reports complete=True
+        errors_b: list[tuple[str, str, str]] = []
+        ws_b: list[_FakeVolcWS] = []
+
+        async def connector_b(url: str, headers: dict[str, str], open_timeout: float, proxy_url: str | None = None):
+            w = _FakeVolcWS([])
+            ws_b.append(w)
+            return w
+
+        async def on_error_b(ch: str, code: str, msg: str) -> None:
+            errors_b.append((ch, code, msg))
+
+        session_b = VolcengineRealtimeASRSession(
+            channel="mic",
+            access_key="tok-secret-pause-stop",
+            on_transcript=on_transcript,
+            on_error=on_error_b,
+            ws_connector=connector_b,
+            handshake_grace_s=0.01,
+            keepalive_interval_s=0.0,
+        )
+        await session_b.start()
+        await session_b.pause()
+        ws_b[0].push_incoming(
+            _make_server_error_frame(45000081, "Timed out waiting for the next audio packet.")
+        )
+        await asyncio.sleep(0.05)
+        await session_b.stop()
+        assert errors_b == []
+        assert session_b.last_stop_complete is True
+
+    asyncio.run(_run())
+
+
