@@ -1,0 +1,50 @@
+{
+  "verified_at": "2026-12-23",
+  "script": "scripts/verify_diarization_real_models.py",
+  "exit_code": 0,
+  "scope": "REAL ONNX inference on official sherpa-onnx 4-speaker Chinese sample (single clip A->B->A and short A->B->A). Does NOT verify real multi-speaker meeting false-merge rate or Wave 18 recluster UI.",
+  "models": {
+    "pyannote-segmentation-3.0.onnx": "220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079",
+    "3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx": "e6af4d4c444f3dab01d991bb9b7d5af98eb979e329f6c8880a19d5553561ed25",
+    "embedding_dim": 192
+  },
+  "sample": {
+    "source": "official sherpa-onnx 0-four-speakers-zh.wav",
+    "sample_rate": 16000,
+    "channels": 1,
+    "sample_width_bits": 16,
+    "duration_s": 56.861,
+    "aba_duration_s": 10.36,
+    "short_aba_duration_s": 4.92
+  },
+  "aba_segmentation": {
+    "turns_ms_label": [
+      [31, 3710, 0],
+      [3659, 7321, 1],
+      [7405, 9447, 0]
+    ],
+    "distinct_label_sequence": [0, 1, 0],
+    "aba_detected": true
+  },
+  "short_aba_segmentation": {
+    "turns_ms_label": [
+      [284, 1752, 1],
+      [1752, 2765, 2],
+      [2832, 4942, 1]
+    ],
+    "distinct_label_sequence": [1, 2, 1],
+    "aba_detected": true
+  },
+  "cosine_similarity": {
+    "A_vs_A2": 0.776215,
+    "A_vs_B": 0.205079,
+    "A2_vs_B": 0.185008
+  },
+  "cpu_latency_ms": {
+    "cold_first_embedding_includes_model_load": 3099.5,
+    "embedding_B": 89.2,
+    "embedding_A2": 71.2,
+    "segment_turns_on_aba": 515.0,
+    "segment_turns_on_short_aba": 71.9
+  }
+}

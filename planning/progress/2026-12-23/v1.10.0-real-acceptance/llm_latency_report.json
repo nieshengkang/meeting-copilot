@@ -1,0 +1,117 @@
+{
+  "evaluated_at": "2026-12-23T11:29:10",
+  "model": "qwen-plus",
+  "base_url_host": "dashscope.aliyuncs.com",
+  "prd_g1_target_ms": 5000.0,
+  "summary": {
+    "normal_samples": 5,
+    "succeeded": 5,
+    "marker_compliant": 5,
+    "marker_compliance_rate": 1.0,
+    "ttft_raw_p50_ms": 2427.4,
+    "ttft_raw_p90_ms": 5361.8,
+    "ttft_section_p50_ms": 2514.3,
+    "ttft_section_p90_ms": 5447.8,
+    "g1_p90_within_5s": false,
+    "off_format_fallback_safe": true
+  },
+  "normal_results": [
+    {
+      "label": "normal_1",
+      "ok": true,
+      "error": null,
+      "splitter_mode": "marked",
+      "sections_seen": [
+        "logic",
+        "questions",
+        "relation",
+        "talk"
+      ],
+      "ttft_raw_ms": 5361.8,
+      "ttft_section_ms": 5447.8,
+      "total_ms": 9257.2,
+      "raw_chars": 296,
+      "section_delta_count": 38
+    },
+    {
+      "label": "normal_2",
+      "ok": true,
+      "error": null,
+      "splitter_mode": "marked",
+      "sections_seen": [
+        "logic",
+        "questions",
+        "relation",
+        "talk"
+      ],
+      "ttft_raw_ms": 2528.7,
+      "ttft_section_ms": 2616.1,
+      "total_ms": 6777.7,
+      "raw_chars": 351,
+      "section_delta_count": 40
+    },
+    {
+      "label": "normal_3",
+      "ok": true,
+      "error": null,
+      "splitter_mode": "marked",
+      "sections_seen": [
+        "logic",
+        "questions",
+        "relation",
+        "talk"
+      ],
+      "ttft_raw_ms": 2427.0,
+      "ttft_section_ms": 2514.3,
+      "total_ms": 6292.8,
+      "raw_chars": 341,
+      "section_delta_count": 37
+    },
+    {
+      "label": "normal_4",
+      "ok": true,
+      "error": null,
+      "splitter_mode": "marked",
+      "sections_seen": [
+        "logic",
+        "questions",
+        "relation",
+        "talk"
+      ],
+      "ttft_raw_ms": 2416.9,
+      "ttft_section_ms": 2503.9,
+      "total_ms": 7131.2,
+      "raw_chars": 366,
+      "section_delta_count": 45
+    },
+    {
+      "label": "normal_5",
+      "ok": true,
+      "error": null,
+      "splitter_mode": "marked",
+      "sections_seen": [
+        "logic",
+        "questions",
+        "relation",
+        "talk"
+      ],
+      "ttft_raw_ms": 2427.4,
+      "ttft_section_ms": 2513.5,
+      "total_ms": 6489.5,
+      "raw_chars": 324,
+      "section_delta_count": 38
+    }
+  ],
+  "off_format_result": {
+    "label": "off_format_guard",
+    "ok": true,
+    "error": null,
+    "splitter_mode": "detect",
+    "sections_seen": [],
+    "ttft_raw_ms": 2304.7,
+    "ttft_section_ms": null,
+    "total_ms": 2952.4,
+    "raw_chars": 45,
+    "section_delta_count": 0
+  }
+}
