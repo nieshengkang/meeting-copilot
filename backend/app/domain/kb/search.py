@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 import logging
 import re
-from collections.abc import Sequence
-from dataclasses import dataclass
+import threading
 
 import jieba
 from rank_bm25 import BM25Okapi
@@ -66,6 +68,166 @@ def tokenize_text(text: str) -> list[str]:
     return tokens
 
 
+@dataclass(frozen=True)
+class BM25CacheEntry:
+    """Immutable generation-keyed BM25 index + chunk lookup snapshot (M21-BE-008)."""
+
+    chunk_ids: tuple[str, ...]
+    corpus_tokens: tuple[tuple[str, ...], ...]
+    bm25: BM25Okapi
+    candidates_by_id: dict[str, SearchCandidateChunk]
+    allowed_docs_by_kb: dict[str, set[str]]
+    estimated_bytes: int
+
+
+def build_bm25_entry(candidates: Sequence[SearchCandidateChunk]) -> BM25CacheEntry:
+    """Tokenize candidate chunks and construct an immutable BM25Okapi snapshot."""
+    chunk_ids: list[str] = []
+    corpus_tokens_list: list[list[str]] = []
+    corpus_tokens_frozen: list[tuple[str, ...]] = []
+    candidates_by_id: dict[str, SearchCandidateChunk] = {}
+    allowed_docs_by_kb: dict[str, set[str]] = {}
+    estimated_bytes = 0
+
+    for cand in candidates:
+        chunk_ids.append(cand.chunk_id)
+        candidates_by_id[cand.chunk_id] = cand
+        allowed_docs_by_kb.setdefault(cand.kb_id, set()).add(cand.doc_id)
+        combined = f"{cand.heading_path} {cand.content}" if cand.heading_path else cand.content
+        toks = tokenize_text(combined)
+        safe_toks = toks if toks else ["__empty__"]
+        corpus_tokens_list.append(safe_toks)
+        corpus_tokens_frozen.append(tuple(safe_toks))
+        estimated_bytes += len(combined) * 2 + sum(len(t) + 16 for t in safe_toks) + 128
+
+    bm25 = BM25Okapi(corpus_tokens_list)
+    return BM25CacheEntry(
+        chunk_ids=tuple(chunk_ids),
+        corpus_tokens=tuple(corpus_tokens_frozen),
+        bm25=bm25,
+        candidates_by_id=candidates_by_id,
+        allowed_docs_by_kb=allowed_docs_by_kb,
+        estimated_bytes=estimated_bytes,
+    )
+
+
+def score_bm25_entry(
+    effective_query: str,
+    entry: BM25CacheEntry,
+    *,
+    top_n: int,
+) -> list[tuple[str, float]]:
+    """Score ``effective_query`` against a pre-tokenized :class:`BM25CacheEntry`."""
+    if not entry.chunk_ids or top_n <= 0:
+        return []
+    query_tokens = tokenize_text(effective_query)
+    if not query_tokens:
+        return []
+
+    raw_scores = entry.bm25.get_scores(query_tokens)
+    query_token_set = set(query_tokens)
+    total = len(entry.chunk_ids)
+    scored: list[tuple[str, float]] = []
+    for idx, chunk_id in enumerate(entry.chunk_ids):
+        score = float(raw_scores[idx])
+        # Handle tiny-corpus BM25Okapi IDF edge case (when N <= 2 and query terms appear in all docs)
+        if score <= 0.0 and total <= 2:
+            overlap = sum(1 for tok in entry.corpus_tokens[idx] if tok in query_token_set)
+            if overlap > 0:
+                score = overlap / (len(query_tokens) + 1.0)
+        if score > 0.0:
+            scored.append((chunk_id, score))
+
+    scored.sort(key=lambda item: item[1], reverse=True)
+    return scored[:top_n]
+
+
+class BoundedBM25Cache:
+    """Thread-safe LRU cache with cold-build coalescing per generation key (M21-BE-008)."""
+
+    def __init__(
+        self,
+        *,
+        max_entries: int = 8,
+        max_bytes: int = 64 * 1024 * 1024,
+    ) -> None:
+        self._max_entries = max(1, int(max_entries))
+        self._max_bytes = max(1, int(max_bytes))
+        self._lock = threading.Lock()
+        self._entries: OrderedDict[tuple[tuple[str, ...], str], BM25CacheEntry] = OrderedDict()
+        self._total_bytes = 0
+        self._inflight: dict[tuple[tuple[str, ...], str], threading.Event] = {}
+        self.hits = 0
+        self.misses = 0
+        self.builds = 0
+        self.evictions = 0
+
+    def get_or_build(
+        self,
+        key: tuple[tuple[str, ...], str],
+        builder: Callable[[], BM25CacheEntry],
+    ) -> BM25CacheEntry:
+        while True:
+            wait_event: threading.Event | None = None
+            with self._lock:
+                existing = self._entries.get(key)
+                if existing is not None:
+                    self._entries.move_to_end(key)
+                    self.hits += 1
+                    return existing
+                inflight = self._inflight.get(key)
+                if inflight is not None:
+                    wait_event = inflight
+                else:
+                    self.misses += 1
+                    wait_event = threading.Event()
+                    self._inflight[key] = wait_event
+                    is_builder = True
+                    wait_event = None
+            if wait_event is not None:
+                wait_event.wait()
+                continue
+            if is_builder:
+                break
+
+        try:
+            entry = builder()
+            with self._lock:
+                self.builds += 1
+                self._entries[key] = entry
+                self._entries.move_to_end(key)
+                self._total_bytes += entry.estimated_bytes
+                while (
+                    len(self._entries) > self._max_entries
+                    or (self._total_bytes > self._max_bytes and len(self._entries) > 1)
+                ):
+                    _, evicted = self._entries.popitem(last=False)
+                    self._total_bytes = max(0, self._total_bytes - evicted.estimated_bytes)
+                    self.evictions += 1
+            return entry
+        finally:
+            with self._lock:
+                ev = self._inflight.pop(key, None)
+                if ev is not None:
+                    ev.set()
+
+    def invalidate(self) -> None:
+        with self._lock:
+            self._entries.clear()
+            self._total_bytes = 0
+
+    def stats(self) -> dict[str, int]:
+        with self._lock:
+            return {
+                "hits": self.hits,
+                "misses": self.misses,
+                "builds": self.builds,
+                "evictions": self.evictions,
+                "entries": len(self._entries),
+                "bytes": self._total_bytes,
+            }
+
+
 def bm25_rank(
     effective_query: str,
     candidates: Sequence[SearchCandidateChunk],
@@ -75,34 +237,7 @@ def bm25_rank(
     """Rank candidate chunks with BM25Okapi over jieba-tokenized text."""
     if not candidates or top_n <= 0:
         return []
-
-    query_tokens = tokenize_text(effective_query)
-    if not query_tokens:
-        return []
-
-    corpus_tokens: list[list[str]] = []
-    for cand in candidates:
-        combined = f"{cand.heading_path} {cand.content}" if cand.heading_path else cand.content
-        toks = tokenize_text(combined)
-        corpus_tokens.append(toks if toks else ["__empty__"])
-
-    bm25 = BM25Okapi(corpus_tokens)
-    raw_scores = bm25.get_scores(query_tokens)
-
-    query_token_set = set(query_tokens)
-    scored: list[tuple[str, float]] = []
-    for idx, cand in enumerate(candidates):
-        score = float(raw_scores[idx])
-        # Handle tiny-corpus BM25Okapi IDF edge case (when N <= 2 and query terms appear in all docs)
-        if score <= 0.0 and len(candidates) <= 2:
-            overlap = sum(1 for tok in corpus_tokens[idx] if tok in query_token_set)
-            if overlap > 0:
-                score = overlap / (len(query_tokens) + 1.0)
-        if score > 0.0:
-            scored.append((cand.chunk_id, score))
-
-    scored.sort(key=lambda item: item[1], reverse=True)
-    return scored[:top_n]
+    return score_bm25_entry(effective_query, build_bm25_entry(candidates), top_n=top_n)
 
 
 def rrf_fuse(

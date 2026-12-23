@@ -574,7 +574,7 @@ def test_kb_service_offloads_parse_and_bm25_to_worker_thread(
     parse_threads: list[int] = []
     bm25_threads: list[int] = []
     orig_parse = kb_service_mod.parse_document_bytes
-    orig_bm25 = kb_service_mod.bm25_rank
+    orig_bm25 = kb_service_mod.score_bm25_entry
 
     def _wrapped_parse(*args: Any, **kwargs: Any) -> Any:
         parse_threads.append(threading.get_ident())
@@ -585,7 +585,7 @@ def test_kb_service_offloads_parse_and_bm25_to_worker_thread(
         return orig_bm25(*args, **kwargs)
 
     monkeypatch.setattr(kb_service_mod, "parse_document_bytes", _wrapped_parse)
-    monkeypatch.setattr(kb_service_mod, "bm25_rank", _wrapped_bm25)
+    monkeypatch.setattr(kb_service_mod, "score_bm25_entry", _wrapped_bm25)
 
     async def _run() -> None:
         loop_thread = threading.get_ident()
