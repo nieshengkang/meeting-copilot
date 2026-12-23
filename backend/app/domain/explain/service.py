@@ -70,6 +70,12 @@ def _classify_kb_search_error(exc: Exception) -> tuple[str, str, str]:
                 "reindex_required",
                 "知识库向量索引需重建，请前往「知识库」页面执行「重建索引」后重试。",
             )
+        if exc.code == ErrorCode.KB_NOT_FOUND:
+            return (
+                ErrorCode.KB_NOT_FOUND.value,
+                "kb_not_found",
+                "关联的知识库不存在或已被删除，请重新关联已启用知识库后重试。",
+            )
         if exc.code in {ErrorCode.PROVIDER_TIMEOUT, ErrorCode.EXPLAIN_TIMEOUT}:
             return (
                 exc.code.value,

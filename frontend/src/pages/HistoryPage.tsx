@@ -1111,7 +1111,11 @@ function renderBentoLines(
       if (!mountedRef.current) {
         return;
       }
-      if (err instanceof ApiClientError && err.code === 'DOC_CONFLICT') {
+      if (
+        conflictPolicy === 'ask' &&
+        err instanceof ApiClientError &&
+        err.code === 'DOC_CONFLICT'
+      ) {
         const existingDocId =
           typeof err.details?.existing_doc_id === 'string' ? err.details.existing_doc_id : null;
         setDepositConflict({

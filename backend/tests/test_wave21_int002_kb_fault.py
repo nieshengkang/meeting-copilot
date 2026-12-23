@@ -328,10 +328,14 @@ def test_recovery_retry_updates_only_target_segment_and_keeps_other_segment_unto
     assert s1_before.status == "done" and len(s1_before.explanation.citations) == 1
     assert s2_failed.status == "failed" and s2_failed.explanation.citations == []
 
-    # Recover and retry ONLY seg2
+    # Recover and retry ONLY seg2 (must share a single event loop so the spawned task completes)
     state["fail_next"] = False
-    asyncio.run(service.regenerate_segment(seg2.segment_id))
-    asyncio.run(service.wait_for_meeting_tasks("mtg_int002", timeout_s=5.0))
+
+    async def _retry() -> None:
+        await service.regenerate_segment(seg2.segment_id)
+        await service.wait_for_meeting_tasks("mtg_int002", timeout_s=5.0)
+
+    asyncio.run(_retry())
 
     s1_after = ctx["explain_repo"].get_segment(seg1.segment_id)
     s2_after = ctx["explain_repo"].get_segment(seg2.segment_id)

@@ -612,5 +612,6 @@ describe('Wave 21 M21-FE-005 B (CCR-021) — 同名询问 / 另存新版本 / �
     await waitFor(() =>
       expect(toastMock.success).toHaveBeenCalledWith('已将纪要沉淀至知识库「产品知识库 B」'),
     );
+    await waitFor(() => expect(screen.getByTestId('history-deposit-kb-btn')).not.toBeDisabled());
   });
 });
