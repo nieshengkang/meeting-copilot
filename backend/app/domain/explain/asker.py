@@ -9,11 +9,12 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
+from app.core.errors import AppError, ErrorCode
 from app.providers.base import LLMProvider
 from app.providers.mock import MockLLMProvider
 from app.storage.explain_repo import CitationRecord, SegmentRecord
 
-from .evidence import build_prompt_kb_block
+from .evidence import build_prompt_kb_block, validate_citation_references
 from .explainer import (
     ExplainKBSearchResult,
     NO_KB_CONTENT_EMPTY_MSG,
@@ -152,15 +153,23 @@ async def stream_generate_ask_answer(
                     await on_delta(piece, llm_provider.is_mock)
         answer_md = "".join(streamed_parts).strip()
         if not answer_md:
-            answer_md = MockLLMProvider.build_ask_answer(
-                question=question,
-                selected_text=selected_text,
-                segment_text=segment_text,
-                kb_hits=citations,
-                kb_empty=kb_result.kb_empty,
+            # M21-BE-001: a real provider that yields no usable text is an explicit failure.
+            # Never substitute the deterministic Mock answer (that would be is_mock=false template).
+            raise AppError(
+                code=ErrorCode.PROVIDER_UNREACHABLE,
+                status_code=502,
+                message="LLM follow-up answer returned an empty response",
+                details={"reason": "empty_response"},
             )
-            if on_delta is not None:
-                await on_delta(answer_md, llm_provider.is_mock)
+
+        # M21-BE-007 / R9: validate citation references even when citations is empty so
+        # fabricated markers like [#99] are never left verbatim in zero-evidence answers.
+        citation_audit = validate_citation_references(
+            answer_md,
+            citations,
+            source_texts=[hit.content for hit in kb_result.hits],
+        )
+        answer_md = citation_audit.text
 
     return GeneratedAskAnswer(
         answer_md=answer_md,

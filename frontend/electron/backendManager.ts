@@ -574,6 +574,24 @@ export class BackendManager {
     };
   }
 
+  /** M21-FE-002: 本实例子进程 PID（仅 managed 子进程；无子进程返回 null，不枚举其他进程）。 */
+  getChildPid(): number | null {
+    return this.child?.pid ?? null;
+  }
+
+  /** M21-FE-002: 本实例后端监听端口（来自 baseUrl；无则 null）。 */
+  getListeningPort(): number | null {
+    if (!this.baseUrl) {
+      return null;
+    }
+    try {
+      const parsed = new URL(this.baseUrl);
+      return parsed.port ? Number(parsed.port) : null;
+    } catch {
+      return null;
+    }
+  }
+
   getRecentLogs(): string[] {
     return [...this.recentLogs];
   }
@@ -704,7 +722,11 @@ export class BackendManager {
 
   async stop(): Promise<void> {
     this.stopping = true;
-    this.log('info', 'Backend stop requested');
+    // M21-FE-002: 记录本实例的诊断三元组（PID / 监听端口 / 会议态由调用方日志并排记录）。
+    this.log(
+      'info',
+      `Backend stop requested (pid=${this.child?.pid ?? 'null'}, port=${this.getListeningPort() ?? 'null'})`,
+    );
 
     if (!this.child) {
       this.state = 'stopped';
@@ -745,6 +767,10 @@ export class BackendManager {
 
       const timer = setTimeout(() => {
         if (proc.exitCode === null) {
+          this.log(
+            'warn',
+            `Backend stop timeout after ${shutdownTimeoutMs}ms; terminating only this instance tree (pid=${String(proc.pid)})`,
+          );
           if (process.platform === 'win32' && proc.pid) {
             try {
               const killer = this.spawnFn('taskkill', ['/pid', String(proc.pid), '/T', '/F'], {

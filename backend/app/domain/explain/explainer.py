@@ -23,14 +23,22 @@ import re
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from typing import Literal, cast
+from typing import Literal, NoReturn, cast
 
 from app.core.errors import AppError, ErrorCode
 from app.providers.base import LLMProvider
 from app.providers.mock import MockLLMProvider
 from app.storage.explain_repo import CitationRecord, SegmentRecord
 
-from .evidence import build_prompt_kb_block, build_ui_snippet, extract_query_terms
+from .evidence import (
+    CITATION_UNVERIFIED_NOTE,
+    build_prompt_kb_block,
+    build_ui_snippet,
+    claim_conflicts_with_source,
+    extract_query_terms,
+    find_citation_indices,
+    validate_citation_references,
+)
 
 VerbosityLevel = Literal["concise", "standard", "detailed"]
 ExplainSectionKey = Literal["talk", "logic", "relation", "questions"]
@@ -243,6 +251,41 @@ def _active_section_keys(verbosity: VerbosityLevel) -> tuple[ExplainSectionKey, 
     return SECTION_KEYS
 
 
+def _raise_empty_explanation_response() -> NoReturn:
+    raise AppError(
+        code=ErrorCode.PROVIDER_UNREACHABLE,
+        status_code=502,
+        message="LLM explanation returned an empty response",
+        details={"reason": "empty_response"},
+    )
+
+
+def _validate_explanation_sections(
+    sections: dict[str, str],
+    *,
+    active_keys: tuple[ExplainSectionKey, ...],
+    has_citations: bool,
+) -> None:
+    """Reject a real (non-mock) explanation whose required sections are missing.
+
+    `relation` is only required when the prompt actually contains KB evidence: with zero
+    citations the system-designated no-hit text is authoritative and replaces the block.
+    """
+    missing = [
+        key
+        for key in active_keys
+        if not (key == "relation" and not has_citations)
+        and not (sections.get(key) or "").strip()
+    ]
+    if missing:
+        raise AppError(
+            code=ErrorCode.PROVIDER_UNREACHABLE,
+            status_code=502,
+            message="LLM explanation response is missing required sections: " + ", ".join(missing),
+            details={"reason": "missing_sections", "missing": missing},
+        )
+
+
 def _build_explain_messages(
     *,
     raw_text: str,
@@ -421,14 +464,16 @@ _HEADING_SPLIT_RE = re.compile(
 )
 
 
-def _parse_llm_sections_output(
-    raw_output: str,
-    *,
-    fallback_sections: dict[str, str],
-) -> dict[str, str]:
+def _parse_llm_sections_output(raw_output: str) -> dict[str, str] | None:
+    """Parse legacy (non-marker) LLM output into sections without any template fallback.
+
+    Returns None when the text has no recognizable structured shape (parse failure). Only what
+    the model actually produced is returned; missing keys stay empty so the caller's section
+    validation can fail explicitly instead of filling in Mock template text.
+    """
     cleaned = raw_output.strip()
     if not cleaned:
-        return dict(fallback_sections)
+        return None
 
     # 1. Try JSON object (with optional markdown code fence)
     json_candidate = cleaned
@@ -441,10 +486,10 @@ def _parse_llm_sections_output(
                 k in parsed for k in ("talk", "logic", "relation", "questions")
             ):
                 return {
-                    "talk": str(parsed.get("talk") or fallback_sections["talk"]).strip(),
-                    "logic": str(parsed.get("logic") or fallback_sections["logic"]).strip(),
-                    "relation": str(parsed.get("relation") or fallback_sections["relation"]).strip(),
-                    "questions": str(parsed.get("questions") or fallback_sections["questions"]).strip(),
+                    "talk": str(parsed.get("talk") or "").strip(),
+                    "logic": str(parsed.get("logic") or "").strip(),
+                    "relation": str(parsed.get("relation") or "").strip(),
+                    "questions": str(parsed.get("questions") or "").strip(),
                 }
         except json.JSONDecodeError:
             pass
@@ -469,16 +514,14 @@ def _parse_llm_sections_output(
             idx += 2
         if extracted:
             return {
-                "talk": extracted.get("talk") or fallback_sections["talk"],
-                "logic": extracted.get("logic") or fallback_sections["logic"],
-                "relation": extracted.get("relation") or fallback_sections["relation"],
-                "questions": extracted.get("questions") or fallback_sections["questions"],
+                "talk": extracted.get("talk", ""),
+                "logic": extracted.get("logic", ""),
+                "relation": extracted.get("relation", ""),
+                "questions": extracted.get("questions", ""),
             }
 
-    # 3. Fallback: treat plain text output as `talk`
-    result = dict(fallback_sections)
-    result["talk"] = cleaned
-    return result
+    # 3. No recognizable structured shape: a plain text answer is not a complete explanation.
+    return None
 
 
 def _chunk_for_delta_stream(text: str, max_chars: int = _DELTA_CHUNK_CHARS) -> list[str]:
@@ -525,18 +568,24 @@ async def stream_generate_explanation(
         total_budget_chars=2150,
     )
 
-    fallback_sections = MockLLMProvider.build_explain_sections(
-        raw_text=raw_text,
-        speaker_name=speaker_name,
-        meeting_title=meeting_title,
-        kb_hits=citations,
-        kb_empty=kb_result.kb_empty,
-    )
-    if verbosity == "detailed":
-        fallback_sections["logic"] = (
-            fallback_sections["logic"]
-            + "\n- 详细实现关注点：建议核对状态机幂等性、监控埋点与灰度开关策略"
+    active_keys = _active_section_keys(verbosity)
+    is_mock_provider = isinstance(llm_provider, MockLLMProvider)
+    fallback_sections: dict[str, str] = {}
+    if is_mock_provider:
+        # Mock template content exists for EXPLICIT mock providers only. A real provider
+        # path must never call MockLLMProvider content builders (M21-BE-001 AC-3).
+        fallback_sections = MockLLMProvider.build_explain_sections(
+            raw_text=raw_text,
+            speaker_name=speaker_name,
+            meeting_title=meeting_title,
+            kb_hits=citations,
+            kb_empty=kb_result.kb_empty,
         )
+        if verbosity == "detailed":
+            fallback_sections["logic"] = (
+                fallback_sections["logic"]
+                + "\n- 详细实现关注点：建议核对状态机幂等性、监控埋点与灰度开关策略"
+            )
 
     messages = _build_explain_messages(
         raw_text=raw_text,
@@ -549,8 +598,6 @@ async def stream_generate_explanation(
         kb_block=kb_block,
     )
 
-    active_keys = _active_section_keys(verbosity)
-    is_mock_provider = isinstance(llm_provider, MockLLMProvider)
     resolved_idle_ms = int(timeout_ms if idle_timeout_ms is None else idle_timeout_ms)
     idle_timeout_s = max(0.001, resolved_idle_ms / 1000.0)
     splitter = IncrementalSectionSplitter()
@@ -610,16 +657,34 @@ async def stream_generate_explanation(
         for section_key, delta in splitter.finish():
             await _push_streamed(section_key, delta)
         parsed_sections = splitter.sections
-        resolved = {
-            key: (parsed_sections.get(key) or "").strip() or fallback_sections[key]
-            for key in SECTION_KEYS
-        }
-    else:
-        # No markers at all: keep the legacy JSON / Markdown / plain-text parsing
-        resolved = _parse_llm_sections_output(
-            splitter.raw_text,
-            fallback_sections=fallback_sections,
+        if not any((value or "").strip() for value in parsed_sections.values()):
+            _raise_empty_explanation_response()
+        _validate_explanation_sections(
+            parsed_sections,
+            active_keys=active_keys,
+            has_citations=bool(citations),
         )
+        resolved = {key: (parsed_sections.get(key) or "").strip() for key in SECTION_KEYS}
+    else:
+        # No markers at all: keep the legacy JSON / Markdown / plain-text parsing.
+        # The real path never borrows Mock template text for sections the model did not emit.
+        raw_output = splitter.raw_text.strip()
+        if not raw_output:
+            _raise_empty_explanation_response()
+        parsed_sections = _parse_llm_sections_output(raw_output)
+        if parsed_sections is None:
+            raise AppError(
+                code=ErrorCode.PROVIDER_UNREACHABLE,
+                status_code=502,
+                message="LLM explanation response could not be parsed into required sections",
+                details={"reason": "parse_error"},
+            )
+        _validate_explanation_sections(
+            parsed_sections,
+            active_keys=active_keys,
+            has_citations=bool(citations),
+        )
+        resolved = {key: (parsed_sections.get(key) or "").strip() for key in SECTION_KEYS}
 
     # Anti-Hallucination Iron Rule (Contract 04 §1.2 & AC-4):
     # When KB has 0 hits, relation MUST contain "知识库中未找到相关内容" and citations MUST be []
@@ -629,12 +694,38 @@ async def stream_generate_explanation(
         # or a dangling `[#n]`) is replaced wholesale (independent review, PR #99).
         resolved["relation"] = mandatory_no_hit
     else:
-        # Ensure at least [#1] citation reference is present when hits exist
-        if "[#1]" not in resolved["relation"]:
-            first = citations[0]
-            resolved["relation"] = (
-                f"{resolved['relation'].rstrip()}（关联出处：{first.doc_name} › {first.heading_path} [#1]）"
+        # M21-BE-007: a citation number is only meaningful inside this round's evidence set.
+        # Validate the final relation (the authoritative text): out-of-range numbers are removed
+        # and the sentence is flagged 待核对; a hard conflict with the cited source is not bound.
+        source_texts = [hit.content for hit in kb_result.hits]
+        if not is_mock_provider:
+            citation_audit = validate_citation_references(
+                resolved["relation"], citations, source_texts=source_texts
             )
+            resolved["relation"] = citation_audit.text
+            citation_flagged = citation_audit.flagged
+            citation_had_reference = citation_audit.had_reference
+        else:
+            # Explicit Mock templates are deterministic and keep their established text.
+            citation_flagged = False
+            citation_had_reference = bool(find_citation_indices(resolved["relation"]))
+
+        # The pre-existing "缺 [#1] 补出处" convention applies only when the block has no
+        # citation-shaped reference at all (not when it already carries a valid [#2], and
+        # never after a failed citation check — otherwise a fabricated number would be
+        # whitewashed by an unrelated [#1]).
+        if not citation_flagged and not citation_had_reference:
+            first = citations[0]
+            if not is_mock_provider and claim_conflicts_with_source(
+                resolved["relation"], source_texts[0]
+            ):
+                resolved["relation"] = (
+                    f"{resolved['relation'].rstrip()}{CITATION_UNVERIFIED_NOTE}"
+                )
+            elif "[#1]" not in resolved["relation"]:
+                resolved["relation"] = (
+                    f"{resolved['relation'].rstrip()}（关联出处：{first.doc_name} › {first.heading_path} [#1]）"
+                )
 
     # Verbosity Iron Rule (Contract 04 §1.2 & AC-4):
     # `concise` outputs ONLY `talk` and `questions` (`logic` and `relation` are strictly "")

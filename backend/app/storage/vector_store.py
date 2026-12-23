@@ -153,6 +153,34 @@ class LanceVectorStore:
             table = db.open_table(table_name)
             table.delete(f"doc_id = '{safe_doc_id}'")
 
+    def list_all_vectors(self, kb_id: str) -> list[VectorRecord]:
+        """Read every vector record of a knowledge base (read-only snapshot helper)."""
+        table_name = _table_name_for_kb(kb_id)
+        with self._lock:
+            db = self._connect()
+            if table_name not in self._table_names(db):
+                return []
+            rows = db.open_table(table_name).to_arrow().to_pylist()
+        return [
+            VectorRecord(
+                chunk_id=str(row["chunk_id"]),
+                kb_id=str(row["kb_id"]),
+                doc_id=str(row["doc_id"]),
+                vector=[float(x) for x in row["vector"]],
+                heading_path=str(row["heading_path"]),
+                content=str(row["content"]),
+            )
+            for row in rows
+        ]
+
+    def list_document_vectors(self, kb_id: str, doc_id: str) -> list[VectorRecord]:
+        """Read the vector records for one document without modifying the table."""
+        return [record for record in self.list_all_vectors(kb_id) if record.doc_id == doc_id]
+
+    def list_vector_chunk_ids(self, kb_id: str) -> set[str]:
+        """Return every chunk_id currently present in the KB vector table."""
+        return {record.chunk_id for record in self.list_all_vectors(kb_id)}
+
     def replace_kb_vectors(
         self,
         kb_id: str,

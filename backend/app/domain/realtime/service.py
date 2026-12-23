@@ -11,8 +11,10 @@ import asyncio
 import inspect
 import logging
 import math
+import threading
 import time
 import uuid
+from collections import deque
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -26,6 +28,8 @@ from app.core.secrets import InMemorySecretStore
 from app.providers.audio_resampler import FRAME_DURATION_MS, compute_pcm_rms
 from app.providers.audio_wasapi import DeviceCaptureWorker, WasapiAudioCaptureProvider
 from app.providers.base import (
+    DEFAULT_ASR_STOP_DRAIN_TIMEOUT_S,
+    DEFAULT_RING_BUFFER_MAX_FRAMES,
     ASRSession,
     ASRTranscriptEvent,
     AudioCaptureProvider,
@@ -112,6 +116,194 @@ class VoiceprintClearOutcome:
     utterance_voiceprint_count: int
 
 
+class _ChannelAudioIngress:
+    """Per-channel bounded frame ingress with one sequential consumer (M21-BE-009).
+
+    The capture worker used to call ``asyncio.create_task(ingest_pcm_frame(...))``
+    once per 40ms frame.  When ``send_frame`` was blocked by the network, those
+    waiting tasks had no common ceiling.  This object is the only hand-off point
+    from the capture thread: a bounded thread-safe deque plus one consumer task per
+    channel.  Its capacity is shared with the provider's existing reconnect ring
+    buffer (``DEFAULT_RING_BUFFER_MAX_FRAMES`` = 750 frames = 30s per channel).
+
+    Counters are internal test/diagnostic values only; no contract or telemetry
+    field is added (D6 boundary).
+    """
+
+    def __init__(self, channel: AudioChannel, *, max_frames: int = DEFAULT_RING_BUFFER_MAX_FRAMES) -> None:
+        self.channel = channel
+        self.max_frames = max(1, int(max_frames))
+        self._lock = threading.Lock()
+        self._frames: deque[tuple[bytes, float, int, float]] = deque()
+        self._wake = asyncio.Event()
+        self._wake_scheduled = False
+        self._closed = False
+        self._abort = False
+        self._task: asyncio.Task[None] | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._collected = 0
+        self._sent = 0
+        self._in_flight = 0
+        self._dropped = 0
+        self._dropped_on_close = 0
+        self._high_watermark = 0
+        self._max_buffered = 0
+        self._wait_ms_total = 0.0
+        self._wait_ms_max = 0.0
+        self._wake_calls = 0
+
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
+    def start(self, handler: Callable[[bytes, float, int], Awaitable[None]]) -> None:
+        if self._task is not None and not self._task.done():
+            return
+        self._loop = asyncio.get_running_loop()
+        self._task = asyncio.create_task(
+            self._consume(handler), name=f"mc-audio-ingress-{self.channel}"
+        )
+
+    def submit(self, pcm_frame: bytes, rms: float, timeline_ms: int, other_buffered: int = 0) -> bool:
+        """Thread-safe bounded enqueue. Returns True when accepted (not dropped)."""
+        schedule = False
+        with self._lock:
+            self._collected += 1
+            occupancy = len(self._frames) + self._in_flight + max(0, int(other_buffered))
+            if self._closed or occupancy >= self.max_frames:
+                self._dropped += 1
+                return False
+            self._frames.append((pcm_frame, rms, timeline_ms, time.monotonic()))
+            if len(self._frames) > self._high_watermark:
+                self._high_watermark = len(self._frames)
+            if occupancy + 1 > self._max_buffered:
+                self._max_buffered = occupancy + 1
+            if not self._wake_scheduled:
+                self._wake_scheduled = True
+                schedule = True
+        if schedule:
+            loop = self._loop
+            if loop is not None and not loop.is_closed():
+                loop.call_soon_threadsafe(self._wake.set)
+                with self._lock:
+                    self._wake_calls += 1
+        return True
+
+    def close_for_drain(self) -> None:
+        """Freeze ingress (reject new frames) while preserving accepted frames for draining."""
+        loop: asyncio.AbstractEventLoop | None = None
+        with self._lock:
+            self._closed = True
+            loop = self._loop
+        if loop is not None and not loop.is_closed():
+            loop.call_soon_threadsafe(self._wake.set)
+
+    def close(self) -> None:
+        """Abort immediately and drop any remaining queued frames from accounting."""
+        with self._lock:
+            self._closed = True
+            self._abort = True
+            remaining = len(self._frames)
+            if remaining:
+                self._dropped += remaining
+                self._dropped_on_close += remaining
+                self._frames.clear()
+            self._wake_scheduled = False
+
+    async def drain(self, timeout_s: float) -> dict[str, float | int]:
+        """Freeze ingress, wait up to `timeout_s` for accepted frames to drain FIFO, then clean up."""
+        self.close_for_drain()
+        task = self._task
+        if task is not None and not task.done():
+            try:
+                await asyncio.wait_for(task, timeout=max(0.0, float(timeout_s)))
+            except (TimeoutError, asyncio.TimeoutError):
+                self.close()
+                if not task.done():
+                    task.cancel()
+                    try:
+                        await task
+                    except (asyncio.CancelledError, Exception):
+                        pass
+            except (asyncio.CancelledError, Exception):
+                self.close()
+                raise
+        return self.snapshot()
+
+    def snapshot(self) -> dict[str, float | int]:
+        with self._lock:
+            avg = self._wait_ms_total / self._sent if self._sent else 0.0
+            return {
+                "collected": self._collected,
+                "sent": self._sent,
+                "in_flight": self._in_flight,
+                "queued": len(self._frames),
+                "dropped": self._dropped,
+                "dropped_on_close": self._dropped_on_close,
+                "high_watermark": self._high_watermark,
+                "max_buffered": self._max_buffered,
+                "wait_ms_avg": avg,
+                "wait_ms_max": self._wait_ms_max,
+                "wake_calls": self._wake_calls,
+                "wake_scheduled": 1 if self._wake_scheduled else 0,
+            }
+
+    async def _consume(self, handler: Callable[[bytes, float, int], Awaitable[None]]) -> None:
+        try:
+            while True:
+                with self._lock:
+                    if self._abort:
+                        return
+                    has_frames = bool(self._frames)
+                    if not has_frames:
+                        self._wake_scheduled = False
+                        if self._closed:
+                            return
+                if not has_frames:
+                    await self._wake.wait()
+                    self._wake.clear()
+                while True:
+                    with self._lock:
+                        if self._abort:
+                            return
+                        if not self._frames:
+                            self._wake_scheduled = False
+                            if self._closed:
+                                return
+                            break
+                        pcm_frame, rms, timeline_ms, queued_at = self._frames.popleft()
+                        self._in_flight = 1
+                        waited_ms = max(0.0, (time.monotonic() - queued_at) * 1000.0)
+                        self._wait_ms_total += waited_ms
+                        if waited_ms > self._wait_ms_max:
+                            self._wait_ms_max = waited_ms
+                    try:
+                        await handler(pcm_frame, rms, timeline_ms)
+                    except asyncio.CancelledError:
+                        with self._lock:
+                            self._in_flight = 0
+                            self._dropped += 1
+                            self._dropped_on_close += 1
+                        raise
+                    except Exception:
+                        logger.warning(
+                            "Audio ingress consumer failed for channel=%s: %s",
+                            self.channel,
+                            "handler_error",
+                        )
+                        with self._lock:
+                            self._in_flight = 0
+                            self._dropped += 1
+                    else:
+                        with self._lock:
+                            self._in_flight = 0
+                            self._sent += 1
+        except asyncio.CancelledError:
+            with self._lock:
+                self._in_flight = 0
+            raise
+
+
 def _make_id(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex[:12]}"
 
@@ -165,6 +357,9 @@ class RealtimeService:
             match_threshold=0.54,
         )
         self._channel_timeline_ms: dict[AudioChannel, int] = {"loopback": 0, "mic": 0}
+        # Independent per-channel accounting of the audio actually handed to ASR (billing).
+        # Never derived from the meeting timeline position, which includes wall-time gaps.
+        self._channel_sent_ms: dict[AudioChannel, int] = {"loopback": 0, "mic": 0}
         self._used_asr_channels: set[AudioChannel] = set()
         self._active_hotwords: list[str] = []
         self._level_broadcast_interval_s = max(0.05, float(level_broadcast_interval_s))
@@ -198,6 +393,13 @@ class RealtimeService:
         self._echo_dedup = EchoDeduplicator(window_ms=echo_window_ms)
 
         self._asr_sessions: dict[AudioChannel, ASRSession] = {}
+        self._asr_callback_tokens: dict[AudioChannel, object] = {}
+        self._audio_ingress: dict[AudioChannel, _ChannelAudioIngress] = {}
+        self._audio_queue_stats_last: dict[AudioChannel, dict[str, float | int]] = {}
+        # Internal safety ceiling for draining accepted audio frames on stop/pause/mic-off.
+        # Shares the existing provider guard constant; D1 has not set a contract timeout budget.
+        self._audio_ingress_drain_timeout_s: float = DEFAULT_ASR_STOP_DRAIN_TIMEOUT_S
+        self._last_stop_report: dict[str, Any] = {"complete": True, "channels": {}}
         self._capture_workers: dict[AudioChannel, DeviceCaptureWorker] = {}
         self._replay_task: asyncio.Task[None] | None = None
         self._replay_resume_event = asyncio.Event()
@@ -252,6 +454,20 @@ class RealtimeService:
             delta = int(max(0.0, (time.monotonic() - self._started_monotonic) * 1000.0))
             return self._accumulated_active_ms + delta
         return self._accumulated_active_ms
+
+    def _next_channel_timeline_ms(self, channel: AudioChannel) -> int:
+        """Return this frame's meeting-timeline offset and advance the channel cursor.
+
+        The meeting effective time is the monotonic active clock behind
+        `status.elapsed_ms` (paused intervals are not accumulated). A channel's first
+        frame after open / pause-resume / reconnect starts at that position instead
+        of a stale per-channel frame counter. Replay keeps its own prepared timeline.
+        """
+        cursor = self._channel_timeline_ms[channel]
+        if self._source_mode != "replay":
+            cursor = max(cursor, self._compute_elapsed_ms())
+        self._channel_timeline_ms[channel] = cursor + FRAME_DURATION_MS
+        return cursor
 
     def _sync_diagnostic_snapshot(
         self,
@@ -928,6 +1144,7 @@ class RealtimeService:
         *,
         rms: float | None = None,
         force_status_broadcast: bool = False,
+        timeline_ms: int | None = None,
     ) -> None:
         """Process a single 40ms 16kHz/16bit/mono PCM frame for one channel."""
         if self._state != "listening":
@@ -935,8 +1152,9 @@ class RealtimeService:
 
         level = compute_pcm_rms(pcm_frame) if rms is None else rms
         self._audio_levels[channel] = level
-        timeline_ms = self._channel_timeline_ms[channel]
-        self._channel_timeline_ms[channel] = timeline_ms + FRAME_DURATION_MS
+        if timeline_ms is None:
+            timeline_ms = self._next_channel_timeline_ms(channel)
+        frame_ms = max(1, len(pcm_frame) // 32)
 
         silence_changed = False
         if channel == "loopback":
@@ -953,6 +1171,10 @@ class RealtimeService:
         if session is not None:
             await session.send_frame(pcm_frame, timeline_ms=timeline_ms)
 
+        # Billing counts only frames whose handoff to ASR actually completed (same unit as
+        # the PCM bytes), never frames cancelled or dropped during stop/pause/mic-off (R1).
+        self._channel_sent_ms[channel] += frame_ms
+
         now = time.monotonic()
         if (
             force_status_broadcast
@@ -961,6 +1183,74 @@ class RealtimeService:
         ):
             self._last_level_broadcast_monotonic = now
             await self._emit("status", self.status_payload())
+
+    def _provider_ring_buffer_len(self, channel: AudioChannel) -> int:
+        session = self._asr_sessions.get(channel)
+        if session is None:
+            return 0
+        ring = getattr(session, "ring_buffer", None)
+        if ring is None:
+            ring = getattr(session, "_ring_buffer", None)
+        try:
+            return int(len(ring))
+        except Exception:
+            return 0
+
+    def _ensure_audio_ingress(self, channel: AudioChannel) -> _ChannelAudioIngress:
+        ingress = self._audio_ingress.get(channel)
+        if ingress is not None and not ingress.closed:
+            return ingress
+        ingress = _ChannelAudioIngress(channel)
+        self._audio_ingress[channel] = ingress
+        ingress.start(
+            lambda pcm_frame, rms, timeline_ms: self.ingest_pcm_frame(
+                channel, pcm_frame, rms=rms, timeline_ms=timeline_ms
+            )
+        )
+        return ingress
+
+    async def _stop_audio_ingress(
+        self,
+        channel: AudioChannel,
+        *,
+        timeout_s: float | None = None,
+    ) -> dict[str, float | int] | None:
+        ingress = self._audio_ingress.pop(channel, None)
+        if ingress is None:
+            return None
+        drain_budget = (
+            self._audio_ingress_drain_timeout_s
+            if timeout_s is None
+            else max(0.0, float(timeout_s))
+        )
+        stats = await ingress.drain(drain_budget)
+        self._audio_queue_stats_last[channel] = stats
+        return stats
+
+    def audio_queue_stats(self) -> dict[str, dict[str, float | int]]:
+        """Internal snapshot of per-channel ingress counters (test/report only)."""
+        out: dict[str, dict[str, float | int]] = {}
+        for ch in ("loopback", "mic"):
+            ingress = self._audio_ingress.get(ch)
+            if ingress is not None:
+                out[ch] = ingress.snapshot()
+            elif ch in self._audio_queue_stats_last:
+                out[ch] = dict(self._audio_queue_stats_last[ch])
+            else:
+                out[ch] = {
+                    "collected": 0,
+                    "sent": 0,
+                    "in_flight": 0,
+                    "queued": 0,
+                    "dropped": 0,
+                    "high_watermark": 0,
+                    "max_buffered": 0,
+                    "wait_ms_avg": 0.0,
+                    "wait_ms_max": 0.0,
+                    "wake_calls": 0,
+                    "wake_scheduled": 0,
+                }
+        return out
 
     def _on_worker_frame_threadsafe(
         self,
@@ -971,9 +1261,13 @@ class RealtimeService:
         loop = self._loop
         if loop is None or loop.is_closed():
             return
-        loop.call_soon_threadsafe(
-            lambda: asyncio.create_task(self.ingest_pcm_frame(channel, pcm_frame, rms=rms))
-        )
+        if self._state != "listening":
+            return
+        ingress = self._audio_ingress.get(channel)
+        if ingress is None:
+            return
+        timeline_ms = self._next_channel_timeline_ms(channel)
+        ingress.submit(pcm_frame, rms, timeline_ms, self._provider_ring_buffer_len(channel))
 
     def _on_worker_error_threadsafe(
         self,
@@ -1044,11 +1338,30 @@ class RealtimeService:
                 hotwords = []
         self._active_hotwords = hotwords
 
+        # Per-session callback token: a stopped session's late callback must not write the next meeting.
+        callback_token = object()
+        self._asr_callback_tokens[channel] = callback_token
+
+        async def _guarded_on_transcript(event: ASRTranscriptEvent) -> None:
+            if self._asr_callback_tokens.get(event.channel) is not callback_token:
+                return
+            await self._on_transcript(event)
+
+        async def _guarded_on_status(ch: AudioChannel, new_status: str) -> None:
+            if self._asr_callback_tokens.get(ch) is not callback_token:
+                return
+            await self._on_asr_status(ch, new_status)
+
+        async def _guarded_on_error(ch: AudioChannel, code: str, message: str) -> None:
+            if self._asr_callback_tokens.get(ch) is not callback_token:
+                return
+            await self._on_asr_error(ch, code, message)
+
         session = asr_provider.create_session(
             channel=channel,
-            on_transcript=self._on_transcript,
-            on_status=self._on_asr_status,
-            on_error=self._on_asr_error,
+            on_transcript=_guarded_on_transcript,
+            on_status=_guarded_on_status,
+            on_error=_guarded_on_error,
             emit_frame_transcripts=emit_frame_transcripts,
             hotwords=hotwords if hotwords else None,
         )
@@ -1057,9 +1370,11 @@ class RealtimeService:
             await session.start()
         except AppError:
             self._asr_sessions.pop(channel, None)
+            self._asr_callback_tokens.pop(channel, None)
             raise
         except TimeoutError as exc:
             self._asr_sessions.pop(channel, None)
+            self._asr_callback_tokens.pop(channel, None)
             raise AppError(
                 code=ErrorCode.PROVIDER_TIMEOUT,
                 status_code=504,
@@ -1067,6 +1382,7 @@ class RealtimeService:
             ) from exc
         except Exception as exc:
             self._asr_sessions.pop(channel, None)
+            self._asr_callback_tokens.pop(channel, None)
             raise AppError(
                 code=ErrorCode.PROVIDER_UNREACHABLE,
                 status_code=502,
@@ -1101,34 +1417,125 @@ class RealtimeService:
         self._capture_workers[channel] = worker
         worker.start()
 
-    async def _stop_channel(self, channel: AudioChannel) -> None:
+    async def _report_incomplete_drain_or_asr(
+        self,
+        ch_reports: dict[str, dict[str, Any]],
+        *,
+        context: str,
+    ) -> dict[str, Any]:
+        """Log and emit an error event whenever stop/pause/mic-off drops audio or ASR stop fails (R1/F4)."""
+        incomplete_details: list[str] = []
+        for ch, rep in ch_reports.items():
+            dropped = int(rep.get("ingress_dropped_on_close", 0))
+            collected = int(rep.get("ingress_collected", 0))
+            if dropped > 0:
+                incomplete_details.append(f"{ch}: dropped={dropped}/{collected}")
+            if not rep.get("asr_complete", True):
+                incomplete_details.append(f"{ch}: asr={rep.get('asr_reason', 'incomplete')}")
+        report = {
+            "complete": not incomplete_details,
+            "channels": ch_reports,
+        }
+        if incomplete_details:
+            summary = "; ".join(incomplete_details)
+            logger.warning("Realtime %s completed with incomplete drain/ASR: %s", context, summary)
+            label = {"stop": "会议结束", "pause": "暂停监听", "toggle_mic": "关闭麦克风"}.get(
+                context, context
+            )
+            await self._emit(
+                "error",
+                {
+                    "code": ErrorCode.PROVIDER_TIMEOUT.value,
+                    "message": f"{label}收尾未完全收齐（{summary}），末段转写可能不完整",
+                },
+            )
+        return report
+
+    async def _stop_channel(self, channel: AudioChannel) -> dict[str, Any]:
+        # Freeze ingress first so no new frames enter while capture stops, then drain FIFO.
+        ingress = self._audio_ingress.get(channel)
+        if ingress is not None:
+            ingress.close_for_drain()
         worker = self._capture_workers.pop(channel, None)
         if worker is not None:
             await asyncio.to_thread(worker.stop)
+        ingress_stats = await self._stop_audio_ingress(channel)
 
+        ch_report: dict[str, Any] = {
+            "ingress_dropped_on_close": int((ingress_stats or {}).get("dropped_on_close", 0)),
+            "ingress_sent": int((ingress_stats or {}).get("sent", 0)),
+            "ingress_collected": int((ingress_stats or {}).get("collected", 0)),
+            "asr_complete": True,
+            "asr_reason": "no_session",
+        }
         session = self._asr_sessions.pop(channel, None)
         if session is not None:
             try:
                 await session.stop()
             except Exception as exc:
                 logger.warning("Error stopping ASR session for %s: %s", channel, exc)
+                ch_report["asr_complete"] = False
+                ch_report["asr_reason"] = f"stop_error:{type(exc).__name__}"
+            else:
+                ch_report["asr_complete"] = bool(getattr(session, "last_stop_complete", True))
+                ch_report["asr_reason"] = str(getattr(session, "last_stop_reason", "terminal"))
+        self._asr_callback_tokens.pop(channel, None)
+        await self._report_incomplete_drain_or_asr({channel: ch_report}, context="toggle_mic")
 
         self._audio_levels[channel] = 0.0
         self._asr_status[channel] = "disabled" if (channel == "mic" and not self._mic_enabled) else "idle"
+        return ch_report
 
-    async def _stop_all_channels(self) -> None:
+    async def _stop_all_channels(self) -> dict[str, Any]:
+        # Freeze both ingress queues before stopping workers so accepted frames drain in FIFO order.
+        for ch in ("loopback", "mic"):
+            ingress = self._audio_ingress.get(ch)
+            if ingress is not None:
+                ingress.close_for_drain()
         for ch in ("loopback", "mic"):
             worker = self._capture_workers.pop(ch, None)
             if worker is not None:
                 await asyncio.to_thread(worker.stop)
 
-        sessions = list(self._asr_sessions.values())
+        deadline = time.monotonic() + max(0.0, float(self._audio_ingress_drain_timeout_s))
+        ch_reports: dict[str, dict[str, Any]] = {}
+        for ch in ("loopback", "mic"):
+            remaining = max(0.0, deadline - time.monotonic())
+            stats = await self._stop_audio_ingress(ch, timeout_s=remaining)
+            ch_reports[ch] = {
+                "ingress_dropped_on_close": int((stats or {}).get("dropped_on_close", 0)),
+                "ingress_sent": int((stats or {}).get("sent", 0)),
+                "ingress_collected": int((stats or {}).get("collected", 0)),
+                "asr_complete": True,
+                "asr_reason": "no_session",
+            }
+
+        session_items = list(self._asr_sessions.items())
         self._asr_sessions.clear()
-        if sessions:
-            await asyncio.gather(*(s.stop() for s in sessions), return_exceptions=True)
+        if session_items:
+            results = await asyncio.gather(
+                *(s.stop() for _, s in session_items), return_exceptions=True
+            )
+            for (ch, session), res in zip(session_items, results, strict=True):
+                if isinstance(res, BaseException):
+                    logger.warning("Error stopping ASR session for %s: %s", ch, res)
+                    ch_reports[ch]["asr_complete"] = False
+                    ch_reports[ch]["asr_reason"] = f"stop_error:{type(res).__name__}"
+                else:
+                    ch_reports[ch]["asr_complete"] = bool(
+                        getattr(session, "last_stop_complete", True)
+                    )
+                    ch_reports[ch]["asr_reason"] = str(
+                        getattr(session, "last_stop_reason", "terminal")
+                    )
+        self._asr_callback_tokens.clear()
+
+        report = await self._report_incomplete_drain_or_asr(ch_reports, context="stop")
+        self._last_stop_report = report
 
         self._audio_levels = {"loopback": 0.0, "mic": 0.0}
         self._asr_status = {"loopback": "idle", "mic": "idle"}
+        return report
 
     # ------------------------------------------------------------------
     # WebSocket Control Actions (Contract 03 Section 5.4)
@@ -1336,11 +1743,15 @@ class RealtimeService:
         self._apply_diarization_settings(settings)
         self._diarizer.reset_meeting()
         self._channel_timeline_ms = {"loopback": 0, "mic": 0}
+        self._channel_sent_ms = {"loopback": 0, "mic": 0}
         self._accumulated_active_ms = 0
         self._started_monotonic = time.monotonic()
         self._last_level_broadcast_monotonic = time.monotonic()
         self._state = "listening"
 
+        self._ensure_audio_ingress("loopback")
+        if resolved_mic:
+            self._ensure_audio_ingress("mic")
         self._start_capture_worker_if_live("loopback", settings=settings)
         if resolved_mic:
             self._start_capture_worker_if_live("mic", settings=settings)
@@ -1351,13 +1762,31 @@ class RealtimeService:
             self._accumulated_active_ms += delta
             self._started_monotonic = None
 
-        self._state = "paused"
         self._error = None
         self._replay_resume_event.clear()
-        self._diarizer.clear_audio()
-
         for worker in self._capture_workers.values():
             worker.pause()
+        # Drain accepted frames while state is still 'listening' so pause does not drop queued audio (R1).
+        for ch in ("loopback", "mic"):
+            ingress = self._audio_ingress.get(ch)
+            if ingress is not None:
+                ingress.close_for_drain()
+        pause_deadline = time.monotonic() + max(0.0, float(self._audio_ingress_drain_timeout_s))
+        pause_reports: dict[str, dict[str, Any]] = {}
+        for ch in ("loopback", "mic"):
+            stats = await self._stop_audio_ingress(ch, timeout_s=max(0.0, pause_deadline - time.monotonic()))
+            if stats is not None:
+                pause_reports[ch] = {
+                    "ingress_dropped_on_close": int(stats.get("dropped_on_close", 0)),
+                    "ingress_sent": int(stats.get("sent", 0)),
+                    "ingress_collected": int(stats.get("collected", 0)),
+                    "asr_complete": True,
+                    "asr_reason": "paused",
+                }
+        if pause_reports:
+            await self._report_incomplete_drain_or_asr(pause_reports, context="pause")
+        self._state = "paused"
+        self._diarizer.clear_audio()
         if self._asr_sessions:
             await asyncio.gather(
                 *(s.pause() for s in self._asr_sessions.values()),
@@ -1372,6 +1801,9 @@ class RealtimeService:
         self._started_monotonic = time.monotonic()
         self._last_level_broadcast_monotonic = time.monotonic()
         self._replay_resume_event.set()
+        for ch in ("loopback", "mic"):
+            if ch in self._asr_sessions:
+                self._ensure_audio_ingress(ch)
 
         for worker in self._capture_workers.values():
             worker.resume()
@@ -1407,6 +1839,8 @@ class RealtimeService:
                 if self._state == "paused":
                     await session.pause()
                 self._start_capture_worker_if_live("mic", settings=settings)
+                if self._state == "listening":
+                    self._ensure_audio_ingress("mic")
 
     async def _stop_locked(
         self,
@@ -1432,9 +1866,10 @@ class RealtimeService:
         )
         meeting_id = self._meeting_id
         used_asr_channels = sorted(self._used_asr_channels)
-        channel_timelines = dict(self._channel_timeline_ms)
+        channel_sent_ms = dict(self._channel_sent_ms)
 
-        await self._stop_all_channels()
+        stop_report = await self._stop_all_channels()
+        channel_sent_ms = dict(self._channel_sent_ms)
 
         if meeting_id is not None:
             if self._on_session_ending is not None:
@@ -1470,8 +1905,19 @@ class RealtimeService:
                         list(used_asr_channels) if used_asr_channels else [None]
                     )
                     for ch in channels_to_bill:
-                        ch_ms = int(channel_timelines.get(ch, 0)) if ch is not None else 0
-                        audio_ms_for_ch = ch_ms if ch_ms > 0 else int(elapsed_ms)
+                        ch_ms = int(channel_sent_ms.get(ch, 0)) if ch is not None else 0
+                        ch_collected = (
+                            int(stop_report.get("channels", {}).get(ch, {}).get("ingress_collected", 0))
+                            if ch is not None
+                            else 0
+                        )
+                        if ch_ms > 0:
+                            audio_ms_for_ch = ch_ms
+                        elif ch_collected > 0:
+                            # Frames were collected but none completed sending: never bill elapsed wall time.
+                            continue
+                        else:
+                            audio_ms_for_ch = int(elapsed_ms)
                         self._usage_recorder(
                             meeting_id=meeting_id,
                             kind="asr",
@@ -1495,6 +1941,7 @@ class RealtimeService:
         self._echo_dedup.reset()
         self._diarizer.clear_audio()
         self._channel_timeline_ms = {"loopback": 0, "mic": 0}
+        self._channel_sent_ms = {"loopback": 0, "mic": 0}
         self._used_asr_channels = set()
         self._replay_resume_event.set()
 
@@ -1578,6 +2025,7 @@ class RealtimeService:
             self._apply_diarization_settings(settings)
             self._diarizer.reset_meeting()
             self._channel_timeline_ms = {"loopback": 0, "mic": 0}
+            self._channel_sent_ms = {"loopback": 0, "mic": 0}
             self._used_asr_channels = set()
             self._accumulated_active_ms = 0
             self._started_monotonic = time.monotonic()

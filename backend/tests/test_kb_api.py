@@ -607,6 +607,21 @@ def test_overwrite_preserves_original_file_on_persistence_failure(
         doc_id = up1.json()["id"]
         disk_file = runtime_config.kb_files_dir / "default" / f"{doc_id}.md"
         assert disk_file.read_bytes() == original_bytes
+        old_chunk_ids = sorted(
+            c["id"] for c in client.get(f"/api/v1/documents/{doc_id}", headers=auth_headers).json()["chunks"]
+        )
+
+        def _vector_ids() -> list[str]:
+            import lancedb
+
+            db = lancedb.connect(str(runtime_config.lancedb_dir))
+            return sorted(
+                str(row["chunk_id"])
+                for row in db.open_table("kb_vectors_default").to_arrow().to_pylist()
+                if str(row["doc_id"]) == doc_id
+            )
+
+        assert _vector_ids() == old_chunk_ids
 
         # Simulate failure during SQLite commit after temp staging & vector update
         def _boom(*args: object, **kwargs: object) -> object:
@@ -631,6 +646,10 @@ def test_overwrite_preserves_original_file_on_persistence_failure(
         preview = client.get(f"/api/v1/documents/{doc_id}", headers=auth_headers)
         assert preview.status_code == 200
         assert "原始磁盘内容必须保持完好" in preview.json()["content_md"]
+
+        # M21-BE-004: LanceDB must NOT be left on the new generation. The SQLite chunk_id
+        # set and the LanceDB chunk_id set must still intersect (same generation).
+        assert _vector_ids() == old_chunk_ids
 
 
 def test_concurrent_same_filename_uploads_serialized_by_per_kb_lock(

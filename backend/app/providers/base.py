@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
+import time
 from abc import ABC, abstractmethod
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 
@@ -17,6 +19,121 @@ ConnectivityTarget = Literal["asr", "llm", "embedding"]
 AudioChannel = Literal["loopback", "mic"]
 
 DEFAULT_RING_BUFFER_MAX_FRAMES = 750  # 30 seconds at 40ms/frame (~960KB)
+# Internal safety ceiling for waiting for a provider terminal response after the stop signal.
+# Implementation guard only: D1 has not set a contract-level「末句确认超时预算」.
+DEFAULT_ASR_STOP_DRAIN_TIMEOUT_S = 1.0
+# Short internal bound for task cancel / ws.close cleanup after the stop deadline expires (R8).
+DEFAULT_ASR_STOP_CLOSE_GRACE_S = 0.05
+
+
+async def bounded_asr_stop_sequence(
+    *,
+    ws: Any,
+    send_lock: asyncio.Lock,
+    send_payload: Any | None,
+    recv_task: asyncio.Task[Any] | None,
+    terminal_event: asyncio.Event,
+    terminal_received_fn: Callable[[], bool],
+    error_received_fn: Callable[[], bool],
+    budget_s: float,
+    was_connected: bool,
+    reconnect_task: asyncio.Task[Any] | None = None,
+    close_grace_s: float = DEFAULT_ASR_STOP_CLOSE_GRACE_S,
+) -> tuple[bool, str]:
+    """Run ASR stop under a single monotonic deadline covering lock, send, wait, and cancel (R8)."""
+    deadline = time.monotonic() + max(0.0, float(budget_s))
+
+    def _remaining() -> float:
+        return max(0.0, deadline - time.monotonic())
+
+    if reconnect_task is not None and not reconnect_task.done():
+        reconnect_task.cancel()
+        try:
+            await asyncio.wait_for(reconnect_task, timeout=max(_remaining(), close_grace_s))
+        except (asyncio.CancelledError, TimeoutError, Exception):
+            pass
+
+    stop_complete = False
+    stop_reason = "disconnected"
+
+    if ws is None:
+        if not was_connected:
+            stop_complete = True
+            stop_reason = "not_connected"
+        elif terminal_received_fn():
+            stop_complete = True
+            stop_reason = "terminal"
+        elif error_received_fn():
+            stop_complete = False
+            stop_reason = "provider_error"
+        else:
+            stop_complete = False
+            stop_reason = "disconnected"
+    elif send_payload is None:
+        stop_complete = terminal_received_fn()
+        stop_reason = "terminal" if stop_complete else "disconnected"
+    else:
+        sent_ok = False
+        rem_send = _remaining()
+        if rem_send <= 0.0:
+            stop_complete = False
+            stop_reason = "send_timeout"
+        else:
+            try:
+                async def _send_locked() -> None:
+                    async with send_lock:
+                        await ws.send(send_payload)
+
+                await asyncio.wait_for(_send_locked(), timeout=rem_send)
+                sent_ok = True
+            except (TimeoutError, asyncio.TimeoutError):
+                stop_complete = False
+                stop_reason = "send_timeout"
+            except Exception:
+                stop_complete = False
+                stop_reason = "send_error"
+
+        if sent_ok:
+            if recv_task is not None and not recv_task.done():
+                rem_wait = _remaining()
+                if rem_wait <= 0.0:
+                    stop_complete = False
+                    stop_reason = "terminal_timeout"
+                else:
+                    try:
+                        await asyncio.wait_for(terminal_event.wait(), timeout=rem_wait)
+                    except (TimeoutError, asyncio.TimeoutError):
+                        stop_complete = False
+                        stop_reason = "terminal_timeout"
+                    else:
+                        if terminal_received_fn():
+                            stop_complete = True
+                            stop_reason = "terminal"
+                        elif error_received_fn():
+                            stop_complete = False
+                            stop_reason = "provider_error"
+                        else:
+                            stop_complete = False
+                            stop_reason = "disconnected"
+            else:
+                if terminal_received_fn():
+                    stop_complete = True
+                    stop_reason = "terminal"
+                elif error_received_fn():
+                    stop_complete = False
+                    stop_reason = "provider_error"
+                else:
+                    stop_complete = False
+                    stop_reason = "disconnected"
+
+    if recv_task is not None and not recv_task.done():
+        recv_task.cancel()
+        try:
+            await asyncio.wait_for(recv_task, timeout=max(0.01, close_grace_s))
+        except (asyncio.CancelledError, TimeoutError, Exception):
+            pass
+
+    return stop_complete, stop_reason
 
 
 @dataclass(frozen=True)
@@ -180,7 +297,12 @@ class ASRSession(ABC):
 
     @abstractmethod
     async def stop(self) -> None:
-        """Gracefully flush and close the streaming session."""
+        """Gracefully flush and close the streaming session.
+
+        Stop accepting new frames, send the provider's end-of-stream signal, and keep the
+        receive loop alive until the provider's terminal response (or the bounded drain)
+        before releasing the receive/reconnect tasks. Must not schedule a reconnect.
+        """
 
 
 class ConnectivityTestable(ABC):

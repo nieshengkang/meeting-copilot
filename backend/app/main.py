@@ -266,6 +266,15 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         database.initialize()
+        try:
+            kb_consistency = kb_service.recover_after_restart()
+            if not kb_consistency.ok:
+                logger.warning(
+                    "Knowledge base consistency audit found %d issue(s) at startup; reindex required",
+                    len(kb_consistency.issues),
+                )
+        except Exception:
+            logger.exception("Knowledge base startup recovery failed")
         orphaned_meetings = meeting_repo.finalize_orphaned_meetings()
         if orphaned_meetings:
             logger.warning(

@@ -1,6 +1,368 @@
 import { ShieldCheck, X } from 'lucide-react';
 import iconShield from '../../assets/figma/icon-shield.svg';
+import { useSettingsStore } from '../../stores/settingsStore';
+import type { AppSettings, LlmProfile } from '../../types/contract';
 import { Button } from '../ui';
+
+export type DataSendTargetKind = 'cloud' | 'local' | 'custom' | 'mock' | 'unset';
+
+export interface DataSendTargetSummary {
+  kind: DataSendTargetKind;
+  kindLabel: string;
+  name: string;
+  host: string | null;
+  label: string;
+}
+
+export type DataSendScopeId =
+  | 'audio-stream'
+  | 'hotwords'
+  | 'document-chunks'
+  | 'questions'
+  | 'evidence'
+  | 'transcript-stage-summary'
+  | 'term-extraction';
+
+export interface DataSendScopeRow {
+  id: DataSendScopeId;
+  label: string;
+  detail: string;
+  target: DataSendTargetSummary;
+  group: 'listening' | 'knowledge';
+}
+
+const TARGET_KIND_LABEL: Record<DataSendTargetKind, string> = {
+  cloud: '云端',
+  local: '本机服务',
+  custom: '自定义地址',
+  mock: '本地模拟（不外发）',
+  unset: '未配置（不发送）',
+};
+
+const KNOWN_CLOUD_HOST_SUFFIXES = [
+  'dashscope.aliyuncs.com',
+  'api.deepseek.com',
+  'generativelanguage.googleapis.com',
+];
+
+function parseHost(raw: string | null | undefined): { hostname: string; display: string } | null {
+  const value = (raw ?? '').trim();
+  if (!value) {
+    return null;
+  }
+  try {
+    const url = new URL(value);
+    if (!url.hostname) {
+      return null;
+    }
+    const hostname = url.hostname.toLowerCase();
+    return { hostname, display: url.port ? `${hostname}:${url.port}` : hostname };
+  } catch {
+    return null;
+  }
+}
+
+function isLoopbackHostname(hostname: string): boolean {
+  return (
+    hostname === 'localhost' ||
+    hostname === '::1' ||
+    hostname === '[::1]' ||
+    hostname === '0.0.0.0' ||
+    hostname.startsWith('127.') ||
+    hostname.endsWith('.localhost')
+  );
+}
+
+function classifyHostname(hostname: string): 'cloud' | 'local' | 'custom' {
+  if (isLoopbackHostname(hostname)) {
+    return 'local';
+  }
+  if (KNOWN_CLOUD_HOST_SUFFIXES.some((suffix) => hostname === suffix || hostname.endsWith(`.${suffix}`))) {
+    return 'cloud';
+  }
+  return 'custom';
+}
+
+function makeTarget(
+  kind: DataSendTargetKind,
+  name: string,
+  host: string | null = null,
+): DataSendTargetSummary {
+  const suffix = host ? ` · ${host}` : '';
+  const label =
+    kind === 'mock' || kind === 'unset' ? name : `${name}（${TARGET_KIND_LABEL[kind]}${suffix}）`;
+  return { kind, kindLabel: TARGET_KIND_LABEL[kind], name, host, label };
+}
+
+const ASR_PROVIDER_NAMES: Record<string, string> = {
+  volcengine: '火山引擎豆包 ASR',
+  dashscope: '阿里云百炼 ASR',
+  tencent: '腾讯云 ASR',
+};
+
+const CLOUD_LLM_PROVIDERS = new Set(['qwen', 'dashscope', 'deepseek', 'gemini']);
+const CLOUD_EMBEDDING_PROVIDERS = new Set(['qwen', 'dashscope']);
+
+export function resolveAsrTarget(settings: AppSettings): DataSendTargetSummary {
+  const provider = (settings.asr.provider || '').trim().toLowerCase();
+  if (provider === 'mock') {
+    return makeTarget('mock', '演示模式（本地模拟，不外发）');
+  }
+  if (ASR_PROVIDER_NAMES[provider]) {
+    return makeTarget('cloud', ASR_PROVIDER_NAMES[provider]);
+  }
+  if (!provider) {
+    return makeTarget('unset', '未配置（不发送）');
+  }
+  return makeTarget('custom', provider);
+}
+
+function describeLlmProfile(profile: LlmProfile): DataSendTargetSummary {
+  const provider = (profile.provider || '').trim().toLowerCase();
+  if (provider === 'mock') {
+    return makeTarget('mock', '演示模式（本地模拟，不外发）');
+  }
+  const host = parseHost(profile.base_url);
+  if (host) {
+    return makeTarget(classifyHostname(host.hostname), profile.name || profile.model || provider, host.display);
+  }
+  if (provider === 'ollama') {
+    return makeTarget('local', profile.name || 'Ollama 本地模型');
+  }
+  if (CLOUD_LLM_PROVIDERS.has(provider)) {
+    return makeTarget('cloud', profile.name || profile.model || provider);
+  }
+  return makeTarget('unset', '未配置（不发送）');
+}
+
+export function resolveLlmTarget(settings: AppSettings): DataSendTargetSummary {
+  const profile =
+    settings.llm.profiles.find((item) => item.id === settings.llm.primary_profile_id) ??
+    settings.llm.profiles[0];
+  if (!profile) {
+    return makeTarget('unset', '未配置（不发送）');
+  }
+  return describeLlmProfile(profile);
+}
+
+export function resolveLlmFallbackTarget(settings: AppSettings): DataSendTargetSummary | null {
+  if (!settings.llm.fallback_profile_id) {
+    return null;
+  }
+  const profile = settings.llm.profiles.find((item) => item.id === settings.llm.fallback_profile_id);
+  return profile ? describeLlmProfile(profile) : null;
+}
+
+export function resolveEmbeddingTarget(settings: AppSettings): DataSendTargetSummary {
+  const provider = (settings.embedding.provider || '').trim().toLowerCase();
+  if (provider === 'mock') {
+    return makeTarget('mock', '演示模式（本地模拟，不外发）');
+  }
+  const host = parseHost(settings.embedding.base_url);
+  const displayName =
+    provider === 'qwen'
+      ? '通义千问 Embedding'
+      : provider === 'ollama'
+        ? 'Ollama 本地 Embedding'
+        : provider === 'openai_compatible'
+          ? 'OpenAI 兼容 Embedding'
+          : provider || '向量模型';
+  if (host) {
+    return makeTarget(classifyHostname(host.hostname), displayName, host.display);
+  }
+  if (provider === 'ollama') {
+    return makeTarget('local', displayName);
+  }
+  if (CLOUD_EMBEDDING_PROVIDERS.has(provider)) {
+    return makeTarget('cloud', displayName);
+  }
+  return makeTarget('unset', '未配置（不发送）');
+}
+
+export type ServiceConfigurationKind = 'cloud' | 'local' | 'mixed' | 'custom' | 'mock' | 'unset';
+
+export function classifyServiceConfiguration(settings: AppSettings): ServiceConfigurationKind {
+  const kinds = [
+    resolveAsrTarget(settings).kind,
+    resolveLlmTarget(settings).kind,
+    resolveEmbeddingTarget(settings).kind,
+  ].filter((kind) => kind !== 'mock' && kind !== 'unset');
+  if (kinds.includes('custom')) {
+    return 'custom';
+  }
+  if (kinds.includes('cloud') && kinds.includes('local')) {
+    return 'mixed';
+  }
+  if (kinds.includes('cloud')) {
+    return 'cloud';
+  }
+  if (kinds.includes('local')) {
+    return 'local';
+  }
+  return kinds.length === 0 && resolveAsrTarget(settings).kind === 'mock' ? 'mock' : 'unset';
+}
+
+export function serviceConfigurationKindLabel(kind: ServiceConfigurationKind): string {
+  switch (kind) {
+    case 'cloud':
+      return '云端';
+    case 'local':
+      return '本地';
+    case 'mixed':
+      return '混合（云端 + 本机服务）';
+    case 'custom':
+      return '含自定义地址';
+    case 'mock':
+      return '演示模式（本地模拟）';
+    default:
+      return '未配置';
+  }
+}
+
+export function buildDataSendScopeRows(settings: AppSettings): DataSendScopeRow[] {
+  const asr = resolveAsrTarget(settings);
+  const llm = resolveLlmTarget(settings);
+  const embedding = resolveEmbeddingTarget(settings);
+
+  return [
+    {
+      id: 'audio-stream',
+      label: '音频流',
+      group: 'listening',
+      detail:
+        '开始监听后，系统回采（他人）与麦克风（我）两路音频按 16 kHz / 16 bit / 单声道 PCM、40 ms 帧持续发送至语音识别服务。',
+      target: asr,
+    },
+    {
+      id: 'hotwords',
+      label: '热词',
+      group: 'listening',
+      detail: settings.asr.hotwords_enabled
+        ? '热词增强已开启：发送启用术语表词条、会议标题、关联知识库文档名与章节标题（最多 100 词、单条 2–32 字）；不发送文档正文。'
+        : '热词增强已关闭：不发送热词。开启后只发送术语 / 标题级词条，不发送文档正文。',
+      target: asr,
+    },
+    {
+      id: 'document-chunks',
+      label: '文档分块',
+      group: 'knowledge',
+      detail:
+        '导入、重建索引或重新解析时，逐块发送分块正文（含章节路径）至 Embedding 服务；检索测试输入的查询文本也会发送。',
+      target: embedding,
+    },
+    {
+      id: 'questions',
+      label: '问题',
+      group: 'listening',
+      detail: '会中追问时，发送追问文本、划词选中内容、所在段原文与会议标题至解释大模型。',
+      target: llm,
+    },
+    {
+      id: 'evidence',
+      label: '证据',
+      group: 'listening',
+      detail:
+        '解释与追问时，发送知识库检索命中的片段（文档名、版本、章节路径、原文摘录、引用编号）至解释大模型。',
+      target: llm,
+    },
+    {
+      id: 'transcript-stage-summary',
+      label: '转写 / 阶段摘要',
+      group: 'listening',
+      detail:
+        '解释时发送当前段原文、说话人名称、会议主题与前序上下文（最近 3 段原文与更早段摘要，约 600 字）；生成纪要时发送完整转写、会议主题与时长，长会议按时间窗生成阶段摘要后再汇总。',
+      target: llm,
+    },
+    {
+      id: 'term-extraction',
+      label: '术语抽取',
+      group: 'knowledge',
+      detail:
+        '点击自动抽取术语时，发送文档分块摘录（每块最多 500 字、总预算 6000 字）及文档名、章节路径至解释大模型。',
+      target: llm,
+    },
+  ];
+}
+
+export interface DataSendScopeListProps {
+  settings: AppSettings;
+  mode?: 'all' | 'listening' | 'knowledge';
+  testIdPrefix?: string;
+  className?: string;
+}
+
+export function DataSendScopeList({
+  settings,
+  mode = 'all',
+  testIdPrefix = 'data-send-scope',
+  className,
+}: DataSendScopeListProps) {
+  const rows = buildDataSendScopeRows(settings).filter(
+    (row) => mode === 'all' || row.group === mode,
+  );
+  return (
+    <ul className={className ?? 'space-y-2'}>
+      {rows.map((row) => (
+        <li
+          key={row.id}
+          data-testid={`${testIdPrefix}-${row.id}`}
+          data-target-kind={row.target.kind}
+          className="rounded-lg border border-hairline bg-surface px-3 py-2 text-[11.5px] leading-[18px]"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <span className="font-semibold text-ink-primary">{row.label}</span>
+            <span className="text-[11px] text-ink-secondary">
+              发送至 <span data-testid={`${testIdPrefix}-${row.id}-target`}>{row.target.label}</span>
+            </span>
+          </div>
+          <p className="mt-0.5 text-ink-secondary">{row.detail}</p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export interface DataSendTargetSummaryListProps {
+  settings: AppSettings;
+  testIdPrefix?: string;
+}
+
+export function DataSendTargetSummaryList({
+  settings,
+  testIdPrefix = 'data-send-target',
+}: DataSendTargetSummaryListProps) {
+  const rows = [
+    { id: 'asr', label: '语音识别（音频流、热词）', target: resolveAsrTarget(settings) },
+    {
+      id: 'llm',
+      label: '解释大模型（问题、证据、转写 / 阶段摘要、术语抽取）',
+      target: resolveLlmTarget(settings),
+    },
+    { id: 'embedding', label: '向量模型（文档分块）', target: resolveEmbeddingTarget(settings) },
+  ];
+  const fallback = resolveLlmFallbackTarget(settings);
+  return (
+    <div className="space-y-1 rounded-lg border border-hairline bg-subtle/45 px-3 py-2 text-[11.5px] leading-[18px]">
+      {rows.map((row) => (
+        <div key={row.id} className="flex flex-wrap items-center justify-between gap-1.5">
+          <span className="text-ink-secondary">{row.label}</span>
+          <span
+            data-testid={`${testIdPrefix}-${row.id}`}
+            data-target-kind={row.target.kind}
+            className="font-medium text-ink-primary"
+          >
+            {row.target.label}
+          </span>
+        </div>
+      ))}
+      {fallback ? (
+        <div className="text-[11px] text-ink-muted">
+          备用解释大模型（主模型超时重试时同样会收到上述数据）：{fallback.label}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 export interface PrivacyConsentModalProps {
   open: boolean;
@@ -13,9 +375,14 @@ export function PrivacyConsentModal({
   onConfirm,
   onCancel,
 }: PrivacyConsentModalProps) {
+  const settings = useSettingsStore((state) => state.settings);
+
   if (!open) {
     return null;
   }
+
+  const configKind = classifyServiceConfiguration(settings);
+  const configKindLabel = serviceConfigurationKindLabel(configKind);
 
   return (
     <div
@@ -25,7 +392,7 @@ export function PrivacyConsentModal({
       aria-labelledby="privacy-consent-title"
       data-testid="privacy-consent-modal"
     >
-      <div className="w-full max-w-lg rounded-2xl border border-hairline bg-surface text-ink-primary shadow-modal">
+      <div className="flex max-h-[92vh] w-full max-w-lg flex-col rounded-2xl border border-hairline bg-surface text-ink-primary shadow-modal">
         <div className="flex items-center justify-between border-b border-hairline px-6 py-4">
           <div className="flex items-center gap-3">
             <div className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[10px] bg-brand-soft">
@@ -53,27 +420,54 @@ export function PrivacyConsentModal({
           </button>
         </div>
 
-        <div className="space-y-3 px-[24px] py-[18px] text-sm text-ink-secondary">
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-[24px] py-[18px] text-sm text-ink-secondary">
           <div className="rounded-[10px] bg-success-soft px-[16px] py-[14px] text-[12.5px] leading-[20px] text-ink-primary">
             <div className="flex items-center gap-1.5 font-bold text-[#059669] dark:text-[#34D399]">
               <ShieldCheck className="h-4 w-4 shrink-0 text-status-success" />
-              <span>本机优先与零原始音频留存承诺</span>
+              <span>先看清数据发送范围，再开始监听</span>
             </div>
             <ul className="mt-2 space-y-1.5 text-[12px] leading-[19px] text-ink-secondary">
               <li>
-                · <strong className="text-ink-primary">仅本机处理</strong>
-                ：转写记录、声纹特征与知识库均保存在您的本机，不做云端同步或多人共享。
+                · <strong className="text-ink-primary">本地保存不等于本地处理</strong>
+                ：转写记录、声纹特征与知识库文件保存在您的本机，不做云端同步或多人共享；但下面的发送目标会按当前服务配置把相应内容发送出去。
               </li>
               <li>
                 · <strong className="text-ink-primary">默认不保存原始音频</strong>
-                ：监听流仅在内存中重采样并实时转写，绝不默认向硬盘保存录音文件。
+                ：监听流仅在内存中重采样并实时转写，绝不默认向硬盘保存录音文件；音频流仍会发送至当前语音识别服务。
               </li>
               <li>
-                · <strong className="text-ink-primary">外发透明可控</strong>
-                ：仅向您主动配置的云端识别与大模型发送识别片段，热词严禁外发文档正文。
+                · <strong className="text-ink-primary">按当前服务配置发送</strong>
+                ：目标与内容以本页「数据发送范围」为准，可在「系统设置 → 模型与服务商」修改服务商与 Base URL。
               </li>
             </ul>
           </div>
+
+          <div data-testid="privacy-consent-data-scope" className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-[12.5px] font-semibold text-ink-primary">
+                数据发送范围（按当前服务配置）
+              </h3>
+              <span
+                data-testid="privacy-config-kind"
+                className="rounded-full border border-hairline bg-subtle px-2 py-0.5 text-[10.5px] text-ink-secondary"
+              >
+                当前服务配置：{configKindLabel}
+              </span>
+            </div>
+            <DataSendTargetSummaryList settings={settings} testIdPrefix="privacy-target" />
+            <p className="text-[11px] leading-[17px] text-ink-muted">
+              本次监听相关的发送项：
+            </p>
+            <DataSendScopeList settings={settings} mode="listening" testIdPrefix="privacy-send-scope" />
+            <p className="text-[11px] leading-[17px] text-ink-muted">
+              知识库操作（不在本次监听中发生）：
+            </p>
+            <DataSendScopeList settings={settings} mode="knowledge" testIdPrefix="privacy-send-scope" />
+          </div>
+
+          <p className="text-[11px] leading-[17px] text-ink-muted">
+            完整说明见「帮助中心 → 隐私与安全」与「系统设置 → 系统诊断与安全 → 数据发送范围」。本说明不改变既有确认范围：仅在本次应用会话内有效，不持久化。
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-b-2xl border-t border-hairline px-[24px] py-[14px]">

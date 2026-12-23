@@ -1,5 +1,12 @@
 import { useState } from 'react';
 import { BookOpen, HelpCircle, Keyboard, ShieldCheck, Sparkles } from 'lucide-react';
+import { useSettingsStore } from '../../stores/settingsStore';
+import {
+  DataSendScopeList,
+  DataSendTargetSummaryList,
+  classifyServiceConfiguration,
+  serviceConfigurationKindLabel,
+} from '../meeting/PrivacyConsentModal';
 import {
   Badge,
   Button,
@@ -56,6 +63,7 @@ export function HelpCenterModal({
   onOpenWelcome,
 }: HelpCenterModalProps) {
   const [activeTab, setActiveTab] = useState<HelpTab>('tour');
+  const settings = useSettingsStore((state) => state.settings);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -178,12 +186,28 @@ export function HelpCenterModal({
           ) : null}
 
           {activeTab === 'privacy' ? (
-            <ul className="space-y-2 rounded-xl border border-hairline bg-subtle/45 p-4 text-ink-secondary">
-              <li>• 本地后端仅监听 <code className="rounded bg-surface px-1 py-0.5 text-ink-primary">127.0.0.1</code> 随机端口，全部受控接口均校验会话令牌。</li>
-              <li>• 云端 API Key 使用本机系统原生加密（Windows DPAPI）落盘保护，严禁明文写入配置或日志。</li>
-              <li>• 监听会议时默认不保存原始录音文件，转写与纪要均存储在本地工作目录。</li>
-              <li>• 未配置云端密钥或处于模拟回放时，界面始终透明展示「演示模式」提示。</li>
-            </ul>
+            <div className="space-y-3">
+              <ul className="space-y-2 rounded-xl border border-hairline bg-subtle/45 p-4 text-ink-secondary">
+                <li>• 本地后端仅监听 <code className="rounded bg-surface px-1 py-0.5 text-ink-primary">127.0.0.1</code> 随机端口，全部受控接口均校验会话令牌。</li>
+                <li>• 云端 API Key 使用本机系统原生加密（Windows DPAPI）落盘保护，严禁明文写入配置或日志。</li>
+                <li>• 监听会议时默认不保存原始录音文件，转写与纪要均存储在本地工作目录。</li>
+                <li>• 未配置云端密钥或处于模拟回放时，界面始终透明展示「演示模式」提示。</li>
+              </ul>
+              <div data-testid="help-privacy-data-scope" className="space-y-2 rounded-xl border border-hairline bg-subtle/45 p-4 text-ink-secondary">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-ink-primary">数据发送范围（按当前服务配置）</h3>
+                  <span className="text-[11px] text-ink-muted">
+                    当前服务配置：{serviceConfigurationKindLabel(classifyServiceConfiguration(settings))}
+                  </span>
+                </div>
+                <p>本地保存不等于本地处理：转写、纪要与知识库文件保存在本机，但下列内容会按当前服务配置发送至对应目标。</p>
+                <DataSendTargetSummaryList settings={settings} testIdPrefix="help-target" />
+                <DataSendScopeList settings={settings} mode="all" testIdPrefix="help-send-scope" />
+                <p className="text-[11px] text-ink-muted">
+                  热词只发送术语 / 标题级词条且不发送文档正文；文档分块、证据等其它链路仍会发送正文，不能把热词边界扩大为所有链路都不发正文。
+                </p>
+              </div>
+            </div>
           ) : null}
 
           {activeTab === 'faq' ? (

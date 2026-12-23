@@ -21,7 +21,10 @@ import websockets
 from app.core.errors import AppError, ErrorCode
 from app.core.network import NetworkPolicy, is_loopback_host
 from app.providers.base import (
+    DEFAULT_ASR_STOP_CLOSE_GRACE_S,
+    DEFAULT_ASR_STOP_DRAIN_TIMEOUT_S,
     DEFAULT_RING_BUFFER_MAX_FRAMES,
+    bounded_asr_stop_sequence,
     ASRErrorCallback,
     ASRProvider,
     ASRSession,
@@ -417,6 +420,7 @@ class DashScopeRealtimeASRSession(ASRSession):
         max_sentence_silence_ms: int | None = DEFAULT_MAX_SENTENCE_SILENCE_MS,
         http_transport: httpx.AsyncBaseTransport | None = None,
         customization_url: str = DEFAULT_DASHSCOPE_CUSTOMIZATION_URL,
+        stop_drain_timeout_s: float = DEFAULT_ASR_STOP_DRAIN_TIMEOUT_S,
     ) -> None:
         self._channel = channel
         self._api_key = _validate_dashscope_api_key(api_key)
@@ -434,6 +438,7 @@ class DashScopeRealtimeASRSession(ASRSession):
         self._max_backoff_s = max(self._base_backoff_s, float(max_backoff_s))
         self._hotwords: list[str] = [str(w).strip() for w in (hotwords or ()) if str(w).strip()][:100]
         self._start_timeout_s = max(1.0, float(start_timeout_s))
+        self._stop_drain_timeout_s = max(0.0, float(stop_drain_timeout_s))
         self._max_sentence_silence_ms = (
             max(250, min(1200, int(max_sentence_silence_ms)))
             if max_sentence_silence_ms is not None
@@ -452,6 +457,24 @@ class DashScopeRealtimeASRSession(ASRSession):
         self._reconnect_task: asyncio.Task[None] | None = None
         self._reconnect_attempts = 0
         self._task_base_timeline_ms: int | None = None
+        self._sent_audio_ms: int = 0
+        self._next_timeline_ms: int | None = None
+        self._stop_terminal = asyncio.Event()
+        self._stop_terminal_received = False
+        self._stop_error_received = False
+        self._stop_draining = False
+        self._stop_completed = False
+        self._last_stop_complete = True
+        self._last_stop_reason = "idle"
+        self._emitted_finals: set[tuple[int, str]] = set()
+
+    @property
+    def last_stop_complete(self) -> bool:
+        return self._last_stop_complete
+
+    @property
+    def last_stop_reason(self) -> str:
+        return self._last_stop_reason
 
     @property
     def channel(self) -> AudioChannel:
@@ -483,13 +506,18 @@ class DashScopeRealtimeASRSession(ASRSession):
     async def start(self) -> None:
         self._stopped = False
         self._paused = False
+        self._stop_completed = False
+        self._stop_draining = False
         await self._connect_once()
 
     async def _connect_once(self) -> None:
         await self._set_status("connecting")
         self._task_started.clear()
+        self._stop_terminal.clear()
         self._last_task_failure = None
         self._task_base_timeline_ms = None
+        self._sent_audio_ms = 0
+        self._next_timeline_ms = None
         task_id = uuid.uuid4().hex
         headers = {
             "Authorization": f"bearer {self._api_key}",
@@ -570,18 +598,39 @@ class DashScopeRealtimeASRSession(ASRSession):
         self._reconnect_attempts = 0
         await self._set_status("connected")
 
+    def _note_sent_frame_timeline(self, pcm_frame: bytes, timeline_ms: int | None) -> None:
+        """Advance the session engine clock; re-anchor on a timeline discontinuity.
+
+        DashScope reports sentence times relative to the audio sent in this task. A
+        pause/resume or a service-side channel anchor can leave a gap between the next
+        frame's meeting timeline and the previous burst, so a new burst maps engine 0 to
+        `timeline_ms - 已发送音频时长` instead of the first frame's original anchor.
+        """
+        frame_ms = max(1, len(pcm_frame) // 32)
+        if timeline_ms is not None:
+            needs_anchor = self._task_base_timeline_ms is None
+            if (
+                not needs_anchor
+                and self._next_timeline_ms is not None
+                and abs(int(timeline_ms) - self._next_timeline_ms) > 20
+            ):
+                needs_anchor = True
+            if needs_anchor:
+                self._task_base_timeline_ms = int(timeline_ms) - self._sent_audio_ms
+            self._next_timeline_ms = int(timeline_ms) + frame_ms
+        self._sent_audio_ms += frame_ms
+
     async def _flush_ring_buffer(self) -> bool:
         if self._ws is None or len(self._ring_buffer) == 0:
             return True
         buffered_frames = self._ring_buffer.drain_with_timeline()
         for idx, (frame, frame_timeline_ms) in enumerate(buffered_frames):
-            if self._task_base_timeline_ms is None and frame_timeline_ms is not None:
-                self._task_base_timeline_ms = frame_timeline_ms
             try:
                 async with self._send_lock:
                     if self._ws is None:
                         raise ConnectionError("WebSocket closed during buffer replay")
                     await self._ws.send(frame)
+                self._note_sent_frame_timeline(frame, frame_timeline_ms)
             except Exception:
                 for unsent in buffered_frames[idx:]:
                     self._ring_buffer.push(unsent[0], unsent[1])
@@ -602,13 +651,12 @@ class DashScopeRealtimeASRSession(ASRSession):
                 )
             return
 
-        if self._task_base_timeline_ms is None and timeline_ms is not None:
-            self._task_base_timeline_ms = timeline_ms
         try:
             async with self._send_lock:
                 if self._ws is None:
                     raise ConnectionError("DashScope ASR socket unavailable")
                 await self._ws.send(pcm_frame)
+            self._note_sent_frame_timeline(pcm_frame, timeline_ms)
         except Exception as exc:
             logger.warning(
                 "DashScope ASR %s send_frame failed (%s); buffering & reconnecting",
@@ -652,7 +700,7 @@ class DashScopeRealtimeASRSession(ASRSession):
 
     async def _recv_loop(self, ws: Any) -> None:
         try:
-            while not self._stopped:
+            while not self._stopped or self._stop_draining:
                 raw_msg = await ws.recv()
                 if raw_msg is None:
                     break
@@ -667,6 +715,8 @@ class DashScopeRealtimeASRSession(ASRSession):
             logger.warning("DashScope ASR %s receive loop disconnected: %s", self._channel, type(exc).__name__)
             await self._close_ws_quietly()
             self._schedule_reconnect(f"DashScope ASR receive closed: {type(exc).__name__}")
+        finally:
+            self._stop_terminal.set()
 
     async def _handle_server_message(self, raw_text: str) -> None:
         try:
@@ -690,12 +740,17 @@ class DashScopeRealtimeASRSession(ASRSession):
             err_msg = str(header.get("error_message", "DashScope ASR task failed")).strip()
             self._last_task_failure = (err_code, err_msg)
             self._task_started.set()
+            self._stop_error_received = True
+            self._stop_terminal.set()
             await self._close_ws_quietly()
             if self._on_error is not None:
                 await self._on_error(self._channel, err_code, err_msg)
             return
 
         if event == "task-finished":
+            # DashScope Paraformer 终态
+            self._stop_terminal_received = True
+            self._stop_terminal.set()
             return
 
         if event != "result-generated":
@@ -721,6 +776,12 @@ class DashScopeRealtimeASRSession(ASRSession):
         base_ms = self._task_base_timeline_ms or 0
         raw_start_ms = max(0, int(begin_time)) if isinstance(begin_time, (int, float)) else 0
         raw_end_ms = max(raw_start_ms, int(end_time)) if isinstance(end_time, (int, float)) else raw_start_ms
+
+        if is_final:
+            dedupe_key = (raw_start_ms, text)
+            if dedupe_key in self._emitted_finals:
+                return
+            self._emitted_finals.add(dedupe_key)
 
         words: list[ASRWordTiming] = []
         raw_words = sentence.get("words")
@@ -777,41 +838,53 @@ class DashScopeRealtimeASRSession(ASRSession):
         self._ws = None
         if ws is not None:
             try:
-                await ws.close()
+                await asyncio.wait_for(ws.close(), timeout=DEFAULT_ASR_STOP_CLOSE_GRACE_S)
             except Exception:
                 pass
 
     async def stop(self) -> None:
+        if self._stop_completed:
+            return
+        was_connected = self._status != "idle"
         self._stopped = True
         self._paused = False
-        if self._reconnect_task is not None and not self._reconnect_task.done():
-            self._reconnect_task.cancel()
-            try:
-                await self._reconnect_task
-            except asyncio.CancelledError:
-                pass
+        self._stop_draining = True
+        self._stop_terminal.clear()
+        self._stop_terminal_received = False
+        self._stop_error_received = False
+        reconnect_task = self._reconnect_task
         self._reconnect_task = None
-
+        recv_task = self._recv_task
         ws = self._ws
         task_id = self._task_id
-        if ws is not None and task_id is not None:
-            try:
-                async with self._send_lock:
-                    await ws.send(_build_finish_task_message(task_id=task_id))
-            except Exception:
-                pass
-            await asyncio.sleep(0.05)
 
-        if self._recv_task is not None and not self._recv_task.done():
-            self._recv_task.cancel()
-            try:
-                await self._recv_task
-            except asyncio.CancelledError:
-                pass
+        try:
+            complete, reason = await bounded_asr_stop_sequence(
+                ws=ws,
+                send_lock=self._send_lock,
+                send_payload=_build_finish_task_message(task_id=task_id)
+                if (ws is not None and task_id is not None)
+                else None,
+                recv_task=recv_task,
+                terminal_event=self._stop_terminal,
+                terminal_received_fn=lambda: self._stop_terminal_received,
+                error_received_fn=lambda: self._stop_error_received,
+                budget_s=self._stop_drain_timeout_s,
+                was_connected=was_connected,
+                reconnect_task=reconnect_task,
+            )
+        finally:
+            self._stop_draining = False
+
         self._recv_task = None
+        self._last_stop_complete = complete
+        self._last_stop_reason = reason
+        if not complete and reason != "not_connected":
+            logger.warning("DashScope ASR %s stop incomplete: reason=%s", self._channel, reason)
 
         await self._close_ws_quietly()
         await self._set_status("closed")
+        self._stop_completed = True
 
 
 class DashScopeQwenRealtimeASRSession(ASRSession):
@@ -834,6 +907,7 @@ class DashScopeQwenRealtimeASRSession(ASRSession):
         hotwords: Sequence[str] | None = None,
         start_timeout_s: float = 10.0,
         max_sentence_silence_ms: int | None = DEFAULT_MAX_SENTENCE_SILENCE_MS,
+        stop_drain_timeout_s: float = DEFAULT_ASR_STOP_DRAIN_TIMEOUT_S,
     ) -> None:
         self._channel = channel
         self._api_key = _validate_dashscope_api_key(api_key)
@@ -848,6 +922,7 @@ class DashScopeQwenRealtimeASRSession(ASRSession):
         self._max_backoff_s = max(self._base_backoff_s, float(max_backoff_s))
         self._hotwords: list[str] = [str(w).strip() for w in (hotwords or ()) if str(w).strip()][:100]
         self._start_timeout_s = max(1.0, float(start_timeout_s))
+        self._stop_drain_timeout_s = max(0.0, float(stop_drain_timeout_s))
         self._max_sentence_silence_ms = (
             max(250, min(1200, int(max_sentence_silence_ms)))
             if max_sentence_silence_ms is not None
@@ -865,9 +940,26 @@ class DashScopeQwenRealtimeASRSession(ASRSession):
         self._reconnect_task: asyncio.Task[None] | None = None
         self._reconnect_attempts = 0
         self._task_base_timeline_ms: int | None = None
+        self._stop_terminal = asyncio.Event()
+        self._stop_terminal_received = False
+        self._stop_error_received = False
+        self._stop_draining = False
+        self._stop_completed = False
+        self._last_stop_complete = True
+        self._last_stop_reason = "idle"
+        self._emitted_finals: set[tuple[int, str]] = set()
         self._sent_audio_ms: int = 0
+        self._next_timeline_ms: int | None = None
         self._current_utt_start_ms: int = 0
         self._partial_delta_buffer: str = ""
+
+    @property
+    def last_stop_complete(self) -> bool:
+        return self._last_stop_complete
+
+    @property
+    def last_stop_reason(self) -> str:
+        return self._last_stop_reason
 
     @property
     def channel(self) -> AudioChannel:
@@ -899,14 +991,18 @@ class DashScopeQwenRealtimeASRSession(ASRSession):
     async def start(self) -> None:
         self._stopped = False
         self._paused = False
+        self._stop_completed = False
+        self._stop_draining = False
         await self._connect_once()
 
     async def _connect_once(self) -> None:
         await self._set_status("connecting")
         self._session_ready.clear()
+        self._stop_terminal.clear()
         self._last_session_failure = None
         self._task_base_timeline_ms = None
         self._sent_audio_ms = 0
+        self._next_timeline_ms = None
         self._current_utt_start_ms = 0
         self._partial_delta_buffer = ""
 
@@ -981,19 +1077,33 @@ class DashScopeQwenRealtimeASRSession(ASRSession):
             }
         )
 
+    def _note_sent_frame_timeline(self, pcm_frame: bytes, timeline_ms: int | None) -> None:
+        """Advance the session engine clock; re-anchor on a timeline discontinuity."""
+        frame_ms = max(1, len(pcm_frame) // 32)
+        if timeline_ms is not None:
+            needs_anchor = self._task_base_timeline_ms is None
+            if (
+                not needs_anchor
+                and self._next_timeline_ms is not None
+                and abs(int(timeline_ms) - self._next_timeline_ms) > 20
+            ):
+                needs_anchor = True
+            if needs_anchor:
+                self._task_base_timeline_ms = int(timeline_ms) - self._sent_audio_ms
+            self._next_timeline_ms = int(timeline_ms) + frame_ms
+        self._sent_audio_ms += frame_ms
+
     async def _flush_ring_buffer(self) -> bool:
         if self._ws is None or len(self._ring_buffer) == 0:
             return True
         buffered_frames = self._ring_buffer.drain_with_timeline()
         for idx, (frame, frame_timeline_ms) in enumerate(buffered_frames):
-            if self._task_base_timeline_ms is None and frame_timeline_ms is not None:
-                self._task_base_timeline_ms = frame_timeline_ms
             try:
                 async with self._send_lock:
                     if self._ws is None:
                         raise ConnectionError("WebSocket closed during buffer replay")
                     await self._ws.send(self._encode_append_event(frame))
-                self._sent_audio_ms += max(1, len(frame) // 32)
+                self._note_sent_frame_timeline(frame, frame_timeline_ms)
             except Exception:
                 for unsent in buffered_frames[idx:]:
                     self._ring_buffer.push(unsent[0], unsent[1])
@@ -1014,14 +1124,12 @@ class DashScopeQwenRealtimeASRSession(ASRSession):
                 )
             return
 
-        if self._task_base_timeline_ms is None and timeline_ms is not None:
-            self._task_base_timeline_ms = timeline_ms
         try:
             async with self._send_lock:
                 if self._ws is None:
                     raise ConnectionError("DashScope Qwen3 ASR socket unavailable")
                 await self._ws.send(self._encode_append_event(pcm_frame))
-            self._sent_audio_ms += max(1, len(pcm_frame) // 32)
+            self._note_sent_frame_timeline(pcm_frame, timeline_ms)
         except Exception as exc:
             logger.warning(
                 "DashScope Qwen3 ASR %s send_frame failed (%s); buffering & reconnecting",
@@ -1065,7 +1173,7 @@ class DashScopeQwenRealtimeASRSession(ASRSession):
 
     async def _recv_loop(self, ws: Any) -> None:
         try:
-            while not self._stopped:
+            while not self._stopped or self._stop_draining:
                 raw_msg = await ws.recv()
                 if raw_msg is None:
                     break
@@ -1080,6 +1188,8 @@ class DashScopeQwenRealtimeASRSession(ASRSession):
             logger.warning("DashScope Qwen3 ASR %s receive loop disconnected: %s", self._channel, type(exc).__name__)
             await self._close_ws_quietly()
             self._schedule_reconnect(f"DashScope Qwen3 ASR receive closed: {type(exc).__name__}")
+        finally:
+            self._stop_terminal.set()
 
     async def _handle_server_message(self, raw_text: str) -> None:
         try:
@@ -1100,6 +1210,8 @@ class DashScopeQwenRealtimeASRSession(ASRSession):
             err_msg = str(err_obj.get("message") or "DashScope Qwen3 Realtime error").strip()
             self._last_session_failure = (err_code, err_msg)
             self._session_ready.set()
+            self._stop_error_received = True
+            self._stop_terminal.set()
             await self._close_ws_quietly()
             if self._on_error is not None:
                 await self._on_error(self._channel, err_code, err_msg)
@@ -1155,11 +1267,23 @@ class DashScopeQwenRealtimeASRSession(ASRSession):
             final_text = str(data.get("transcript") or data.get("text") or "").strip()
             self._partial_delta_buffer = ""
             if not final_text:
+                # F7: silent commit still terminates stop draining cleanly instead of timing out.
+                if self._stop_draining:
+                    self._stop_terminal_received = True
+                    self._stop_terminal.set()
                 return
             raw_start = data.get("begin_time", data.get("audio_start_ms", self._current_utt_start_ms))
             raw_end = data.get("end_time", data.get("audio_end_ms", self._sent_audio_ms))
             start_ms = max(0, int(raw_start)) if isinstance(raw_start, (int, float)) else self._current_utt_start_ms
             end_ms = max(start_ms, int(raw_end)) if isinstance(raw_end, (int, float)) else max(start_ms, self._sent_audio_ms)
+
+            dedupe_key = (start_ms, final_text)
+            if dedupe_key in self._emitted_finals:
+                if self._stop_draining:
+                    self._stop_terminal_received = True
+                    self._stop_terminal.set()
+                return
+            self._emitted_finals.add(dedupe_key)
 
             words: list[ASRWordTiming] = []
             raw_words = data.get("words")
@@ -1194,6 +1318,9 @@ class DashScopeQwenRealtimeASRSession(ASRSession):
                     words=tuple(words),
                 )
             )
+            # DashScope Qwen3-Realtime 终态：commit 后的 transcription.completed
+            self._stop_terminal_received = True
+            self._stop_terminal.set()
 
     async def pause(self) -> None:
         self._paused = True
@@ -1211,47 +1338,60 @@ class DashScopeQwenRealtimeASRSession(ASRSession):
         self._ws = None
         if ws is not None:
             try:
-                await ws.close()
+                await asyncio.wait_for(ws.close(), timeout=DEFAULT_ASR_STOP_CLOSE_GRACE_S)
             except Exception:
                 pass
 
     async def stop(self) -> None:
+        if self._stop_completed:
+            return
+        was_connected = self._status != "idle"
         self._stopped = True
         self._paused = False
-        if self._reconnect_task is not None and not self._reconnect_task.done():
-            self._reconnect_task.cancel()
-            try:
-                await self._reconnect_task
-            except asyncio.CancelledError:
-                pass
+        self._stop_draining = True
+        self._stop_terminal.clear()
+        self._stop_terminal_received = False
+        self._stop_error_received = False
+        reconnect_task = self._reconnect_task
         self._reconnect_task = None
-
+        recv_task = self._recv_task
         ws = self._ws
-        if ws is not None:
-            try:
-                async with self._send_lock:
-                    await ws.send(
-                        json.dumps(
-                            {
-                                "event_id": f"evt_{uuid.uuid4().hex[:12]}",
-                                "type": "input_audio_buffer.commit",
-                            }
-                        )
-                    )
-            except Exception:
-                pass
-            await asyncio.sleep(0.05)
+        commit_payload = (
+            json.dumps(
+                {
+                    "event_id": f"evt_{uuid.uuid4().hex[:12]}",
+                    "type": "input_audio_buffer.commit",
+                }
+            )
+            if ws is not None
+            else None
+        )
 
-        if self._recv_task is not None and not self._recv_task.done():
-            self._recv_task.cancel()
-            try:
-                await self._recv_task
-            except asyncio.CancelledError:
-                pass
+        try:
+            complete, reason = await bounded_asr_stop_sequence(
+                ws=ws,
+                send_lock=self._send_lock,
+                send_payload=commit_payload,
+                recv_task=recv_task,
+                terminal_event=self._stop_terminal,
+                terminal_received_fn=lambda: self._stop_terminal_received,
+                error_received_fn=lambda: self._stop_error_received,
+                budget_s=self._stop_drain_timeout_s,
+                was_connected=was_connected,
+                reconnect_task=reconnect_task,
+            )
+        finally:
+            self._stop_draining = False
+
         self._recv_task = None
+        self._last_stop_complete = complete
+        self._last_stop_reason = reason
+        if not complete and reason != "not_connected":
+            logger.warning("DashScope Qwen3 ASR %s stop incomplete: reason=%s", self._channel, reason)
 
         await self._close_ws_quietly()
         await self._set_status("closed")
+        self._stop_completed = True
 
 
 class DashScopeASRProvider(ASRProvider):

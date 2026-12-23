@@ -13,6 +13,7 @@ Design separation:
 from __future__ import annotations
 
 from bisect import bisect_left
+from dataclasses import dataclass
 import logging
 import re
 from collections.abc import Sequence
@@ -1136,3 +1137,192 @@ def build_prompt_kb_block(
             blocks.append(header)
 
     return "\n".join(blocks)
+
+
+# ---------------------------------------------------------------------------
+# M21-BE-007: Citation validity & evidence consistency guard (Contract 04 §1.2)
+#
+# These helpers only enforce the *existing* contract boundary that a relation
+# statement may cite only numbers in this round's evidence set.  They are a
+# deterministic, deliberately narrow check (numbers/units/dates/negation/version
+# tokens), not a semantic entailment score; semantic support is left to blind
+# review.
+# ---------------------------------------------------------------------------
+
+CITATION_UNVERIFIED_NOTE = "（引用校验未通过，待核对）"
+
+_CITATION_REF_RE = re.compile(r"\[#(\d+)\]")
+# Capture group keeps the separator in re.split's result: without it re.split drops
+# newline separators and a multi-line relation/answer loses its line breaks (R1-06).
+_CLAUSE_SPLIT_RE = re.compile(r"((?<=[。！？!?；;])|\n+)")
+_SEPARATOR_ONLY_RE = re.compile(r"^\n+$")
+_SUBSTANTIVE_TEXT_RE = re.compile(r"[0-9A-Za-z\u4e00-\u9fff]")
+_LEAD_IN_ONLY_RE = re.compile(
+    r"^\s*(?:[-*+•]|\d+[.)])?\s*(?:(?:参见|详见|来源|依据|参考|出自|见上|见)(?:\s*[:：])?\s*)+$"
+)
+_QUANTITY_RE = re.compile(
+    r"(?<![0-9.])(\d+(?:\.\d+)?)(个月|万元|亿元|分钟|小时|%|元|块|天|日|月|年|秒|次|倍|条|项|个)"
+)
+_DATE_RE = re.compile(r"(?<!\d)(\d{4})[年/-](\d{1,2})[月/-](\d{1,2})日?")
+_VERSION_TOKEN_RE = re.compile(r"(?:v\d+(?:\.\d+)*|第\d+版)")
+_POLARITY_STEMS = ("支持", "允许", "可以", "包含", "适用", "享受", "提供", "生效", "计入")
+_NEG_PREFIXES = ("不", "未", "无", "没", "非", "禁止", "不得", "不可", "不能")
+
+
+@dataclass(frozen=True)
+class CitationValidationResult:
+    """Result of validating ``[#n]`` references in one relation/answer text."""
+
+    text: str
+    invalid_indices: tuple[int, ...] = ()
+    unsupported_indices: tuple[int, ...] = ()
+    had_reference: bool = False
+
+    @property
+    def flagged(self) -> bool:
+        return bool(self.invalid_indices or self.unsupported_indices)
+
+
+def _compact_text(text: str) -> str:
+    return re.sub(r"\s+", "", text or "").casefold().replace("％", "%")
+
+
+def _quantity_anchors(text: str) -> set[tuple[str, str]]:
+    anchors: set[tuple[str, str]] = set()
+    for match in _QUANTITY_RE.finditer(_compact_text(text)):
+        unit = match.group(2)
+        if unit == "日":
+            unit = "天"
+        anchors.add((match.group(1), unit))
+    return anchors
+
+
+def _date_anchors(text: str) -> set[tuple[str, str, str]]:
+    return {
+        (match.group(1), match.group(2).zfill(2), match.group(3).zfill(2))
+        for match in _DATE_RE.finditer(_compact_text(text))
+    }
+
+
+def _version_anchors(text: str) -> set[str]:
+    return set(_VERSION_TOKEN_RE.findall(_compact_text(text)))
+
+
+def _is_negated(compact_text: str, stem: str) -> bool:
+    return any(f"{prefix}{stem}" in compact_text for prefix in _NEG_PREFIXES)
+
+
+def claim_conflicts_with_source(claim: str, source: str) -> bool:
+    """Return True when a claim's hard facts visibly contradict the cited source.
+
+    Covers the narrow conflict classes required by M21-BE-007: amount/unit, date,
+    version, and negation.  A return value of False is *not* a claim of semantic
+    support — only that this deterministic check found no contradiction.
+    """
+    compact_claim = _compact_text(claim)
+    compact_source = _compact_text(source)
+    if not compact_claim:
+        return False
+
+    source_quantities = _quantity_anchors(source)
+    for anchor in _quantity_anchors(claim):
+        if anchor not in source_quantities:
+            return True
+    source_dates = _date_anchors(source)
+    for date_anchor in _date_anchors(claim):
+        if date_anchor not in source_dates:
+            return True
+    source_versions = _version_anchors(source)
+    for version_anchor in _version_anchors(claim):
+        if version_anchor not in source_versions:
+            return True
+
+    for stem in _POLARITY_STEMS:
+        if stem not in compact_claim and stem not in compact_source:
+            continue
+        if _is_negated(compact_claim, stem) != _is_negated(compact_source, stem):
+            return True
+    return False
+
+
+def find_citation_indices(text: str) -> list[int]:
+    """Return every well-formed ``[#n]`` index in appearance order."""
+    return [int(match.group(1)) for match in _CITATION_REF_RE.finditer(text or "")]
+
+
+def validate_citation_references(
+    text: str,
+    citations: Sequence[CitationRecord],
+    *,
+    source_texts: Sequence[str] | None = None,
+) -> CitationValidationResult:
+    """Validate ``[#n]`` references against the current evidence set.
+
+    - an index outside the current ``citations`` set is invalid (``[#0]``/``[#99]``);
+    - an in-range index whose sentence's number/unit/date/version/negation
+      conflicts with the cited source is marked unsupported;
+    - invalid/unsupported markers are removed from the text and the sentence gets
+      :data:`CITATION_UNVERIFIED_NOTE` so a human can tell it is "待核对".
+    """
+    if not text:
+        return CitationValidationResult(text=text)
+
+    source_by_index: dict[int, str] = {}
+    for position, citation in enumerate(citations):
+        if source_texts is not None and position < len(source_texts):
+            source = source_texts[position] or ""
+        else:
+            source = citation.snippet or ""
+        source_by_index[citation.citation_index] = source or citation.snippet or ""
+
+    invalid_indices: list[int] = []
+    unsupported_indices: list[int] = []
+    had_reference = False
+    pieces: list[str] = []
+    last_claim_text = ""
+
+    for part in _CLAUSE_SPLIT_RE.split(text):
+        if not part or _SEPARATOR_ONLY_RE.match(part):
+            pieces.append(part)
+            continue
+        matches = list(_CITATION_REF_RE.finditer(part))
+        if not matches:
+            pieces.append(part)
+            if _SUBSTANTIVE_TEXT_RE.search(part):
+                last_claim_text = part.strip()
+            continue
+        had_reference = True
+        own_claim = _CITATION_REF_RE.sub("", part).strip()
+        # F2: bare lead-ins like "见", "详见", "来源：" carry no factual claim of their own
+        # and must backtrack to the immediately preceding valid claim.
+        claim_without_lead_in = _LEAD_IN_ONLY_RE.sub("", own_claim).strip()
+        has_own_claim = bool(_SUBSTANTIVE_TEXT_RE.search(claim_without_lead_in))
+        # R9: a standalone marker after punctuation or newline (e.g. "30天。[#1]" or
+        # "30天。\n[#1]") must be checked against the immediately preceding claim.
+        claim_text = own_claim if has_own_claim else last_claim_text
+        bad_indices: set[int] = set()
+        for match in matches:
+            index = int(match.group(1))
+            if index not in source_by_index:
+                invalid_indices.append(index)
+                bad_indices.add(index)
+            elif claim_conflicts_with_source(claim_text, source_by_index[index]):
+                unsupported_indices.append(index)
+                bad_indices.add(index)
+        if bad_indices:
+            cleaned = _CITATION_REF_RE.sub(
+                lambda m: "" if int(m.group(1)) in bad_indices else m.group(0), part
+            ).rstrip()
+            cleaned = f"{cleaned}{CITATION_UNVERIFIED_NOTE}"
+            pieces.append(cleaned)
+        else:
+            pieces.append(part)
+        if has_own_claim:
+            last_claim_text = own_claim
+
+    return CitationValidationResult(
+        text="".join(pieces),
+        invalid_indices=tuple(sorted(set(invalid_indices))),
+        unsupported_indices=tuple(sorted(set(unsupported_indices))),
+        had_reference=had_reference,
+    )

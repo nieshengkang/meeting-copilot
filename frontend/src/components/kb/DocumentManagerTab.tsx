@@ -13,8 +13,14 @@ import {
 } from 'lucide-react';
 import iconSearch from '../../assets/figma/icon-search.svg';
 import iconUploadCloud from '../../assets/figma/icon-upload-cloud.svg';
+import { useSettingsStore } from '../../stores/settingsStore';
 import type { UploadQueueItem } from '../../stores/kbStore';
 import { KB_ALLOWED_FILE_DISPLAY, type KbDocumentSummary } from '../../types/contract';
+import {
+  DataSendScopeList,
+  resolveEmbeddingTarget,
+  resolveLlmTarget,
+} from '../meeting/PrivacyConsentModal';
 import { DocumentFormat3DIcon, getDocumentFormatMeta } from './docFormatMeta';
 import {
   Badge,
@@ -170,6 +176,7 @@ export function DocumentManagerTab({
   onReparse,
   onDelete,
 }: DocumentManagerTabProps) {
+  const settings = useSettingsStore((state) => state.settings);
   const [confirmDeleteDoc, setConfirmDeleteDoc] = useState<KbDocumentSummary | null>(
     null,
   );
@@ -229,6 +236,24 @@ export function DocumentManagerTab({
 
   return (
     <div className="space-y-[12px]">
+      <div
+        data-testid="kb-import-scope-card"
+        className="rounded-[10px] border border-hairline bg-subtle/45 px-3 py-2 text-[11.5px] leading-[18px] text-ink-secondary"
+      >
+        <p className="font-semibold text-ink-primary">导入前请知悉（数据发送范围）</p>
+        <p className="mt-0.5">
+          导入、重建索引或重新解析会逐块发送文档分块正文（含章节路径）至当前 Embedding 服务；自动抽取术语会发送文档分块摘录至当前解释大模型。热词不发送文档正文，不代表其它链路也不发送。
+        </p>
+        <p className="mt-0.5 text-[11px] text-ink-muted">
+          当前目标：向量模型 {resolveEmbeddingTarget(settings).label} · 解释大模型 {resolveLlmTarget(settings).label}
+        </p>
+        <DataSendScopeList
+          settings={settings}
+          mode="knowledge"
+          testIdPrefix="kb-import-scope"
+          className="mt-1.5 space-y-1.5"
+        />
+      </div>
       {externalFilterText === undefined ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex h-[34px] w-full items-center gap-[8px] rounded-[8px] border border-border-soft bg-surface px-[12px] transition-colors focus-within:border-brand sm:w-[290px]">

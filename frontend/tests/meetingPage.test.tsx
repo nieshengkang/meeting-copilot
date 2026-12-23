@@ -49,7 +49,8 @@ describe('MeetingPage (M3 three-column realtime transcript & controls)', () => {
     fireEvent.click(screen.getByTestId('meeting-start-btn'));
 
     expect(screen.getByTestId('privacy-consent-modal')).toBeInTheDocument();
-    expect(screen.getByText(/仅本机处理/)).toBeInTheDocument();
+    expect(screen.getByTestId('privacy-consent-data-scope')).toBeInTheDocument();
+    expect(screen.getByText(/本地保存不等于本地处理/)).toBeInTheDocument();
     expect(screen.getByText(/默认不保存原始音频/)).toBeInTheDocument();
     expect(sendControlSpy).not.toHaveBeenCalled();
 
