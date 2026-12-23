@@ -19,14 +19,26 @@ import { GlossaryTab } from '../components/kb/GlossaryTab';
 import { KnowledgeBaseSidebarPanel } from '../components/kb/KnowledgeBaseSidebarPanel';
 import { SearchTestTab } from '../components/kb/SearchTestTab';
 import { UploadConflictModal } from '../components/kb/UploadConflictModal';
+import {
+  DataSendScopeList,
+  resolveEmbeddingTarget,
+  resolveLlmTarget,
+} from '../components/meeting/PrivacyConsentModal';
 import { MockModeBadge } from '../components/MockModeBadge';
 import {
   Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   TooltipProvider,
   cn,
 } from '../components/ui';
 import { useConnectionStore } from '../stores/connectionStore';
 import { useKbStore } from '../stores/kbStore';
+import { useSettingsStore } from '../stores/settingsStore';
 import { useThemeStore } from '../stores/themeStore';
 import { KB_ALLOWED_FILE_ACCEPT, KB_ALLOWED_FILE_DISPLAY } from '../types/contract';
 
@@ -46,6 +58,7 @@ export function KnowledgeBasePage({
   onOpenCommandPalette?: () => void;
 } = {}) {
   const apiClient = useConnectionStore((s) => s.apiClient);
+  const settings = useSettingsStore((s) => s.settings);
   const resolvedTheme = useThemeStore((s) => s.resolvedTheme);
   const setTheme = useThemeStore((s) => s.setTheme);
   const [activeTab, setActiveTab] = useState<KbWorkspaceTab>('documents');
@@ -53,6 +66,10 @@ export function KnowledgeBasePage({
   const [docFilterText, setDocFilterText] = useState('');
   const [resolvingConflict, setResolvingConflict] = useState(false);
   const [draggingOver, setDraggingOver] = useState(false);
+  const [importScopeNotice, setImportScopeNotice] = useState<
+    { kind: 'pick' } | { kind: 'drop'; files: File[] } | null
+  >(null);
+  const [importScopeAcknowledged, setImportScopeAcknowledged] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const dragDepthRef = useRef(0);
@@ -186,7 +203,26 @@ export function KnowledgeBasePage({
     if (!apiClient || !selectedKbId) {
       return;
     }
+    if (!importScopeAcknowledged) {
+      setImportScopeNotice({ kind: 'pick' });
+      return;
+    }
     fileInputRef.current?.click();
+  };
+
+  const handleImportScopeContinue = () => {
+    const notice = importScopeNotice;
+    setImportScopeNotice(null);
+    setImportScopeAcknowledged(true);
+    if (notice?.kind === 'pick') {
+      fileInputRef.current?.click();
+    } else if (notice?.kind === 'drop') {
+      void handleUploadFiles(notice.files);
+    }
+  };
+
+  const handleImportScopeCancel = () => {
+    setImportScopeNotice(null);
   };
 
   // Reset drag-over overlay if a drag is canceled or window loses focus
@@ -520,6 +556,9 @@ export function KnowledgeBasePage({
                   <p className="mt-1 text-xs text-ink-secondary">
                     支持 {KB_ALLOWED_FILE_DISPLAY} 文档，单文件上限 50 MB
                   </p>
+                  <p className="mt-1 text-[11px] text-ink-secondary">
+                    释放前请知悉：文档分块将发送至 {resolveEmbeddingTarget(settings).label}；术语抽取将发送文档分块摘录至 {resolveLlmTarget(settings).label}。
+                  </p>
                 </div>
               ) : null}
 
@@ -692,6 +731,57 @@ export function KnowledgeBasePage({
           busy={resolvingConflict}
           onResolve={(choice) => void handleResolveConflict(choice)}
         />
+
+        {/* M21-FE-007：首次导入前的数据发送说明（仅本次页面会话内存态，不持久化） */}
+        <Dialog
+          open={importScopeNotice !== null}
+          onOpenChange={(open) => {
+            if (!open) {
+              setImportScopeNotice(null);
+            }
+          }}
+        >
+          <DialogContent data-testid="kb-import-scope-notice" className="max-w-lg">
+            <DialogHeader>
+              <DialogTitle>首次导入前的数据发送说明</DialogTitle>
+              <DialogDescription className="text-xs leading-relaxed">
+                导入前请核对当前服务配置下的发送目标。本地保存不等于本地处理。
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-2 text-xs text-ink-secondary">
+              <p>
+                当前向量模型：{resolveEmbeddingTarget(settings).label} · 当前解释大模型：{resolveLlmTarget(settings).label}
+              </p>
+              <p>
+                导入、重建索引或重新解析会逐块发送文档分块正文（含章节路径）到 Embedding 服务；自动抽取术语会发送文档分块摘录到解释大模型。
+              </p>
+              <p>热词不发送文档正文；但文档分块正文会发送至向量模型，其他链路见下。</p>
+              <DataSendScopeList
+                settings={settings}
+                mode="knowledge"
+                testIdPrefix="kb-import-scope-notice"
+              />
+            </div>
+            <DialogFooter>
+              <Button
+                variant="secondary"
+                size="sm"
+                data-testid="kb-import-scope-cancel"
+                onClick={handleImportScopeCancel}
+              >
+                取消
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                data-testid="kb-import-scope-confirm"
+                onClick={handleImportScopeContinue}
+              >
+                我已知晓，继续选择文件
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </div>
     </TooltipProvider>
   );

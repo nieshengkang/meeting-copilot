@@ -86,3 +86,25 @@ M19-BE-002,超长表头与超宽表分块(21号裁决),backend,19,P1,DONE,21号�
 M20-BE-001,本地只读MCP Server stdio入口与8个只读工具(CCR-013),backend,20,P0,DONE,CCR-013/22号裁决,planning/issues/wave-20/M20-BE-001.md,PR#119 (dcc31c6) / planning/progress/2026-12-19/wave-20-local-mcp/ACCEPTANCE_REPORT.md,后端446 passed+架构5/5+e2e34;3轮独立复审建议合并;真实客户端联调NOT_EXECUTED
 M20-BE-002,MCP启动器/配置示例与Contract01 §3.8,backend,20,P1,DONE,M20-BE-001,planning/issues/wave-20/M20-BE-002.md,PR#119 (dcc31c6) / planning/progress/2026-12-19/wave-20-local-mcp/ACCEPTANCE_REPORT.md,meeting-copilot-mcp.cmd+extraResources+DeepSeek Harness配置指南
 M20-QA-001,Wave20全量门禁与验收归档,qa,20,P0,DONE,M20-BE-001/M20-BE-002,planning/WAVE_20_PLAN.md,PR#119 (dcc31c6) / planning/progress/2026-12-19/wave-20-local-mcp/ACCEPTANCE_REPORT.md,只读/不暴露哨兵/WAL并发/全量门禁全绿
+M21-BE-001,模型空响应与模板隔离,backend,21,P0,READY,,planning/issues/wave-21/M21-BE-001.md,,2026-12-22 开工；待执行
+M21-BE-002,纪要覆盖所有有效转写,backend,21,P0,READY,M21-BE-001,planning/issues/wave-21/M21-BE-002.md,,2026-12-22 开工；待执行
+M21-INT-001,结束确认后再生成纪要,backend+frontend,21,P0,READY,M21-BE-002/M21-BE-003/M21-FE-003/D1,planning/issues/wave-21/M21-INT-001.md,,2026-12-22 开工；D1 待裁决
+M21-FE-001,所有实时监听入口统一授权,frontend,21,P0,READY,M21-OPS-001/D2,planning/issues/wave-21/M21-FE-001.md,,2026-12-22 开工；D2 待裁决
+M21-BE-004,原文件、SQLite 和 LanceDB 一致性,backend,21,P0,READY,D3,planning/issues/wave-21/M21-BE-004.md,,2026-12-22 开工；D3 待裁决
+M21-BE-003,ASR 停止时接收末句,backend,21,P0,READY,D1,planning/issues/wave-21/M21-BE-003.md,,2026-12-22 开工；D1 待裁决
+M21-FE-002,托盘结束会议与退出清理,frontend,21,P0,READY,M21-FE-001/M21-INT-001,planning/issues/wave-21/M21-FE-002.md,,2026-12-22 开工；待执行
+M21-QA-003,独立回归与集成验收,qa,21,P0,READY,,planning/issues/wave-21/M21-QA-003.md,,2026-12-22 开工；S1–S7 场景已固化
+M21-BE-005,双路音频共用会议时间轴,backend,21,P1,READY,M21-BE-003,planning/issues/wave-21/M21-BE-005.md,,2026-12-22 开工；待执行
+M21-FE-003,连续会议状态隔离,frontend,21,P1,READY,M21-FE-001,planning/issues/wave-21/M21-FE-003.md,,2026-12-22 开工；待执行
+M21-FE-004,WebSocket 重连后补齐会议记录,frontend,21,P1,READY,M21-FE-002,planning/issues/wave-21/M21-FE-004.md,,2026-12-22 开工；待执行
+M21-FE-005,纪要入库防误覆盖与复制反馈,frontend,21,P1,READY,M21-OPS-001/D4,planning/issues/wave-21/M21-FE-005.md,,2026-12-22 开工；D4 B 待裁决
+M21-QA-001,检索误命中评测与阈值标定,qa,21,P1,READY,,planning/issues/wave-21/M21-QA-001.md,,2026-12-22 开工；原 58 问 Mock 基线已复跑
+M21-BE-007,引用合法性与证据一致性,backend,21,P1,READY,M21-INT-001/D5,planning/issues/wave-21/M21-BE-007.md,,2026-12-22 开工；D5 待裁决
+M21-INT-002,区分知识库故障和正常无结果,backend+frontend,21,P1,READY,M21-BE-007/M21-FE-004/D5,planning/issues/wave-21/M21-INT-002.md,,2026-12-22 开工；待执行
+M21-BE-009,双路音频积压与有界队列,backend,21,P1,READY,M21-BE-005/M21-INT-001/D6,planning/issues/wave-21/M21-BE-009.md,,2026-12-22 开工；D6 待裁决
+M21-FE-007,明确云端数据发送范围,frontend,21,P1,READY,M21-FE-001/M21-FE-005/D2,planning/issues/wave-21/M21-FE-007.md,,2026-12-22 开工；D2 待裁决
+M21-OPS-001,恢复可复现的前端构建,frontend,21,P1,READY,,planning/issues/wave-21/M21-OPS-001.md,planning/progress/2026-12-22/wave-21/M21-OPS-001/REPORT.md,2026-12-22 基线红测复现+锁文件最小修正（待复核）
+M21-QA-002,Windows 真机与发布缺口验收,qa,21,P1,READY,按模块验收,planning/issues/wave-21/M21-QA-002.md,,2026-12-22 开工；真机条件待安排
+M21-BE-008,缓存分词和 BM25 索引,backend,21,P2,READY,M21-BE-004/M21-QA-001/M21-INT-002,planning/issues/wave-21/M21-BE-008.md,,2026-12-22 开工；待前置
+M21-BE-010,限制长会议上下文查询,backend,21,P2,READY,M21-INT-002,planning/issues/wave-21/M21-BE-010.md,,2026-12-22 开工；待前置
+M21-FE-006,收敛会议状态职责,frontend,21,P2,READY,M21-INT-002,planning/issues/wave-21/M21-FE-006.md,,2026-12-22 开工；最后执行

@@ -24,7 +24,10 @@ import websockets
 from app.core.errors import AppError, ErrorCode
 from app.core.network import NetworkPolicy
 from app.providers.base import (
+    DEFAULT_ASR_STOP_CLOSE_GRACE_S,
+    DEFAULT_ASR_STOP_DRAIN_TIMEOUT_S,
     DEFAULT_RING_BUFFER_MAX_FRAMES,
+    bounded_asr_stop_sequence,
     ASRErrorCallback,
     ASRProvider,
     ASRSession,
@@ -221,6 +224,7 @@ class TencentRealtimeASRSession(ASRSession):
         base_backoff_s: float = 0.5,
         max_backoff_s: float = 10.0,
         hotwords: Sequence[str] | None = None,
+        stop_drain_timeout_s: float = DEFAULT_ASR_STOP_DRAIN_TIMEOUT_S,
     ) -> None:
         self._channel = channel
         self._app_id = app_id
@@ -236,6 +240,7 @@ class TencentRealtimeASRSession(ASRSession):
         self._base_backoff_s = max(0.0, float(base_backoff_s))
         self._max_backoff_s = max(self._base_backoff_s, float(max_backoff_s))
         self._hotwords: list[str] = [str(w).strip() for w in (hotwords or ()) if str(w).strip()][:100]
+        self._stop_drain_timeout_s = max(0.0, float(stop_drain_timeout_s))
 
         self._status = "idle"
         self._paused = False
@@ -252,6 +257,22 @@ class TencentRealtimeASRSession(ASRSession):
         self._burst_next_timeline_ms: int | None = None
         self._reanchor_pending = False
         self._resume_during_disconnect = False
+        self._stop_terminal = asyncio.Event()
+        self._stop_terminal_received = False
+        self._stop_error_received = False
+        self._stop_draining = False
+        self._stop_completed = False
+        self._last_stop_complete = True
+        self._last_stop_reason = "idle"
+        self._emitted_finals: set[tuple[int, str]] = set()
+
+    @property
+    def last_stop_complete(self) -> bool:
+        return self._last_stop_complete
+
+    @property
+    def last_stop_reason(self) -> str:
+        return self._last_stop_reason
 
     @property
     def channel(self) -> AudioChannel:
@@ -344,6 +365,8 @@ class TencentRealtimeASRSession(ASRSession):
     async def start(self) -> None:
         self._stopped = False
         self._paused = False
+        self._stop_completed = False
+        self._stop_draining = False
         await self._connect_once()
 
     async def _connect_once(self) -> None:
@@ -392,6 +415,8 @@ class TencentRealtimeASRSession(ASRSession):
             ws = await _invoke_tencent_ws_connector(self._ws_connector, signed.url, None)
         self._ws = ws
         self._reconnect_attempts = 0
+        self._stop_terminal.clear()
+        self._emitted_finals.clear()
         self._reset_engine_clock()
         await self._set_status("connected")
         self._recv_task = asyncio.create_task(self._recv_loop(ws))
@@ -488,7 +513,7 @@ class TencentRealtimeASRSession(ASRSession):
 
     async def _recv_loop(self, ws: Any) -> None:
         try:
-            while not self._stopped:
+            while not self._stopped or self._stop_draining:
                 raw_msg = await ws.recv()
                 if raw_msg is None:
                     break
@@ -503,6 +528,8 @@ class TencentRealtimeASRSession(ASRSession):
             logger.warning("ASR %s receive loop disconnected: %s", self._channel, type(exc).__name__)
             await self._close_ws_quietly()
             self._schedule_reconnect(f"ASR WebSocket receive closed: {type(exc).__name__}")
+        finally:
+            self._stop_terminal.set()
 
     async def _handle_server_message(self, raw_text: str) -> None:
         try:
@@ -512,19 +539,31 @@ class TencentRealtimeASRSession(ASRSession):
         if not isinstance(data, dict):
             return
 
+        final_flag = data.get("final")
+        is_stream_final = final_flag is True or str(final_flag).strip().lower() in {"1", "true"}
+
         code = int(data.get("code", 0))
         if code != 0:
             msg = str(data.get("message", "Tencent ASR error"))
             if self._on_error is not None:
                 await self._on_error(self._channel, "ASR_UPSTREAM_ERROR", msg)
+            if is_stream_final:
+                self._stop_error_received = True
+                self._stop_terminal.set()
             return
 
         result = data.get("result")
         if not isinstance(result, dict):
+            if is_stream_final:
+                self._stop_terminal_received = True
+                self._stop_terminal.set()
             return
 
         text = str(result.get("voice_text_str", "")).strip()
         if not text:
+            if is_stream_final:
+                self._stop_terminal_received = True
+                self._stop_terminal.set()
             return
 
         slice_type = int(result.get("slice_type", 1))
@@ -534,6 +573,15 @@ class TencentRealtimeASRSession(ASRSession):
         # M17-BE-003: engine timestamps are session-relative; map them onto the meeting timeline.
         start_ms = self._map_engine_time(engine_start_ms)
         end_ms = self._map_engine_time(engine_end_ms)
+
+        if is_final:
+            dedupe_key = (start_ms, text)
+            if dedupe_key in self._emitted_finals:
+                if is_stream_final:
+                    self._stop_terminal_received = True
+                    self._stop_terminal.set()
+                return
+            self._emitted_finals.add(dedupe_key)
 
         await self._on_transcript(
             ASRTranscriptEvent(
@@ -545,13 +593,16 @@ class TencentRealtimeASRSession(ASRSession):
                 is_mock=False,
             )
         )
+        if is_stream_final:
+            self._stop_terminal_received = True
+            self._stop_terminal.set()
 
     async def _close_ws_quietly(self) -> None:
         ws = self._ws
         self._ws = None
         if ws is not None:
             try:
-                await ws.close()
+                await asyncio.wait_for(ws.close(), timeout=DEFAULT_ASR_STOP_CLOSE_GRACE_S)
             except Exception:
                 pass
 
@@ -576,31 +627,41 @@ class TencentRealtimeASRSession(ASRSession):
             self._schedule_reconnect("Resuming ASR session")
 
     async def stop(self) -> None:
+        if self._stop_completed:
+            return
+        was_connected = self._status != "idle"
         self._stopped = True
         self._paused = False
-        if self._reconnect_task is not None and not self._reconnect_task.done():
-            self._reconnect_task.cancel()
-            try:
-                await self._reconnect_task
-            except (asyncio.CancelledError, Exception):
-                pass
+        self._stop_draining = True
+        self._stop_terminal.clear()
+        self._stop_terminal_received = False
+        self._stop_error_received = False
+        reconnect_task = self._reconnect_task
         self._reconnect_task = None
+        recv_task = self._recv_task
+        ws = self._ws
 
-        if self._ws is not None:
-            try:
-                async with self._send_lock:
-                    if self._ws is not None:
-                        await self._ws.send(json.dumps({"type": "end"}))
-            except Exception:
-                pass
+        try:
+            complete, reason = await bounded_asr_stop_sequence(
+                ws=ws,
+                send_lock=self._send_lock,
+                send_payload=json.dumps({"type": "end"}) if ws is not None else None,
+                recv_task=recv_task,
+                terminal_event=self._stop_terminal,
+                terminal_received_fn=lambda: self._stop_terminal_received,
+                error_received_fn=lambda: self._stop_error_received,
+                budget_s=self._stop_drain_timeout_s,
+                was_connected=was_connected,
+                reconnect_task=reconnect_task,
+            )
+        finally:
+            self._stop_draining = False
 
-        if self._recv_task is not None and not self._recv_task.done():
-            self._recv_task.cancel()
-            try:
-                await self._recv_task
-            except (asyncio.CancelledError, Exception):
-                pass
         self._recv_task = None
+        self._last_stop_complete = complete
+        self._last_stop_reason = reason
+        if not complete and reason != "not_connected":
+            logger.warning("Tencent ASR %s stop incomplete: reason=%s", self._channel, reason)
 
         await self._close_ws_quietly()
         self._ring_buffer.clear()
@@ -608,6 +669,7 @@ class TencentRealtimeASRSession(ASRSession):
         self._resume_during_disconnect = False
         self._reset_engine_clock()
         await self._set_status("idle")
+        self._stop_completed = True
 
 
 class TencentASRProvider(ASRProvider):

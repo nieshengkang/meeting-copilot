@@ -1,0 +1,166 @@
+﻿node.exe : (node:23096) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+所在位置 E:\softWare\nodejs\npm.ps1:15 字符: 14
++ $NPM_PREFIX=(& $NODE_EXE $NPM_PREFIX_JS)
++              ~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ((node:23096) [U...ge at any time.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+(Use `node --trace-warnings ...` to show where the warning was created)
+node.exe : (node:15856) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+所在位置 行:1 字符: 1
++ & "E:\softWare\nodejs/node.exe" "E:\softWare\nodejs/node_modules/npm/ ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ((node:15856) [U...ge at any time.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+> meeting-copilot-frontend@1.12.2 test
+> vitest run tests/meetingStore.test.ts tests/m4MeetingStore.test.ts tests/meetingKbScope.test.ts tests/wave17AttemptReset.test.ts tests/wave17StreamingFailureState.test.tsx tests/wave18Recluster.test.tsx tests/m4MeetingPage.test.tsx tests/m4FloatingOverlay.test.tsx tests/meetingPage.test.tsx tests/productionModeAndReadiness.test.tsx tests/wave21UnifiedStartConsent.test.tsx
+
+(node:13744) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+ RUN  v3.2.7 F:/chongwu-projects/meeting-copilot/frontend
+
+(node:33260) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:10812) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:49796) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:48992) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:17024) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:3212) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:13472) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:12716) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:37552) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:5184) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:33284) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/meetingKbScope.test.ts (6 tests) 48ms
+ ✓ tests/m4MeetingStore.test.ts (3 tests) 66ms
+ ✓ tests/meetingStore.test.ts (5 tests) 61ms
+ ✓ tests/wave17AttemptReset.test.ts (11 tests) 67ms
+(node:4800) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:42092) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:34324) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:12204) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/wave17StreamingFailureState.test.tsx (12 tests) 304ms
+(node:19396) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/m4MeetingPage.test.tsx (2 tests) 2022ms
+   ✓ MeetingPage (M4 four-block explain cards, citation click-through highlight, follow-up ask & KB selector) > renders 4-block explanation card, merged & fallback badges, switches verbosity to concise, and opens highlighted PRD chunk on citation click  1158ms
+   ✓ MeetingPage (M4 four-block explain cards, citation click-through highlight, follow-up ask & KB selector) > supports follow-up ask via segment card, 3 preset quick question capsules, Ctrl+Shift+Q shortcut, and top KB multi-selector  854ms
+(node:17020) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+stderr | tests/wave18Recluster.test.tsx > Wave 18 speaker recluster suggestion diff (M18-FE-002) > disables the entry w
+hile the meeting is listening and explains why
+Warning: An update to MeetingPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link
+/wrap-tests-with-act
+    at MeetingPage (F:\chongwu-projects\meeting-copilot\frontend\src\pages\MeetingPage.tsx:168:66)
+Warning: An update to MeetingPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link
+/wrap-tests-with-act
+    at MeetingPage (F:\chongwu-projects\meeting-copilot\frontend\src\pages\MeetingPage.tsx:168:66)
+Warning: An update to MeetingPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link
+/wrap-tests-with-act
+    at MeetingPage (F:\chongwu-projects\meeting-copilot\frontend\src\pages\MeetingPage.tsx:168:66)
+Warning: An update to MeetingPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link
+/wrap-tests-with-act
+    at MeetingPage (F:\chongwu-projects\meeting-copilot\frontend\src\pages\MeetingPage.tsx:168:66)
+
+stderr | tests/wave18Recluster.test.tsx > Wave 18 speaker recluster suggestion diff (M18-FE-002) > disables the entry w
+hile the meeting is listening and explains why
+Warning: An update to MeetingPage inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://reactjs.org/link
+/wrap-tests-with-act
+    at MeetingPage (F:\chongwu-projects\meeting-copilot\frontend\src\pages\MeetingPage.tsx:168:66)
+
+ ✓ tests/m4FloatingOverlay.test.tsx (3 tests) 609ms
+ ✓ tests/productionModeAndReadiness.test.tsx (5 tests) 1973ms
+   ✓ Production mode UI guards, pre-start readiness & granular mock badges > hides demo preset & mock provider options in SettingsPage under production  1187ms
+   ✓ Production mode UI guards, pre-start readiness & granular mock badges > disables start button with actionable reason when pre-checks fail, and sends source_mode="live" when ready  501ms
+ ✓ tests/meetingPage.test.tsx (5 tests) 2976ms
+   ✓ MeetingPage (M3 three-column realtime transcript & controls) > renders PRD §6 three-column layout and gates first start behind privacy compliance modal  720ms
+   ✓ MeetingPage (M3 three-column realtime transcript & controls) > supports pause, resume, stop confirm, toggle_mic and disables controls when WS is disconnected  440ms
+   ✓ MeetingPage (M3 three-column realtime transcript & controls) > renders final & partial transcripts, supports inline speaker rename, and shows scroll-to-latest on manual scroll up  953ms
+   ✓ MeetingPage (M3 three-column realtime transcript & controls) > uploads .json/.wav file via mock meeting replay modal and emits sonner toast notice + MockModeBadge  631ms
+(node:44656) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:27284) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:2884) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/wave21UnifiedStartConsent.test.tsx (13 tests) 1633ms
+   ✓ M21-FE-001 所有实时监听入口统一授权 > AC-1 首次从 main 入口触发：确认前 start=0，确认后只发一次 start  566ms
+   ✓ M21-FE-001 所有实时监听入口统一授权 > AC-1 取消 / 关闭隐私弹窗：start=0 且同意不落状态  558ms
+ ✓ tests/wave18Recluster.test.tsx (12 tests) 3995ms
+   ✓ Wave 18 speaker recluster suggestion diff (M18-FE-002) > renders only changed suggestions with original → suggested speaker, confidence, snippet and new-speaker marker  949ms
+   ✓ Wave 18 speaker recluster suggestion diff (M18-FE-002) > shows 无需调整 when the backend returns no changed suggestions  464ms
+   ✓ Wave 18 speaker recluster suggestion diff (M18-FE-002) > accept applies the changed assignments and refreshes transcript, explanations and speakers  626ms
+   ✓ Wave 18 speaker recluster suggestion diff (M18-FE-002) > discard closes the suggestion diff without any request or data change  342ms
+(node:39456) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+ Test Files  11 passed (11)
+      Tests  77 passed (77)
+   Start at  14:23:17
+   Duration  16.50s (transform 5.91s, setup 5.45s, collect 58.51s, tests 13.75s, environment 28.82s, prepare 4.56s)
+
+(node:44540) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)

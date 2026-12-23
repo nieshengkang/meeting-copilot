@@ -125,7 +125,22 @@ let secretStore: SecretStore | null = null;
 let dataDir = '';
 let lastSecretSyncAt: number | null = null;
 let lastSecretSyncError: string | null = null;
-let isQuitting = false;
+
+/**
+ * M21-FE-002 — app quit three-stage state:
+ *   idle → quit-intent（退出意图已确认）→ cleaning（正在清理：等目标会议结束 → 后端回收）→ cleaned（已清理）
+ * Only 'cleaned' lets before-quit pass; every earlier stage is intercepted exactly once.
+ * Replaces the old single isQuitting latch whose early-set made before-quit skip backendManager.stop().
+ */
+export type AppQuitPhase = 'idle' | 'quit-intent' | 'cleaning' | 'cleaned';
+let appQuitPhase: AppQuitPhase = 'idle';
+let appQuitFlowPromise: Promise<void> | null = null;
+let quitPromptInFlight = false;
+
+function isAppQuitActive(): boolean {
+  return appQuitPhase !== 'idle';
+}
+
 let currentWindowTheme: ResolvedWindowTheme = 'light';
 let currentRuntimeProfile: RuntimeProfile = 'development';
 /** Wave 18 / M18-FE-001：主进程按天滚动文件日志（`<MC_DATA_DIR>/logs/electron-YYYY-MM-DD.log`） */
@@ -506,41 +521,155 @@ function createSystemTray(): void {
   }
 }
 
-async function requestAppQuit(): Promise<void> {
-  if (isQuitting) {
+const QUIT_MEETING_STOP_TIMEOUT_MS = 25_000;
+
+function appQuitDiagnostics(): string {
+  return (
+    `electronPid=${process.pid} backendPid=${backendManager?.getChildPid() ?? 'null'} ` +
+    `port=${backendManager?.getListeningPort() ?? 'null'} meetingState=${meetingTrayState.state}`
+  );
+}
+
+/**
+ * M21-FE-002: after the quit confirmation, ask the renderer to run the same
+ * confirmStopMeeting flow (stop once → idle → verify ended by meeting id).
+ * No new IPC/preload channel: the renderer installs `window.__mcQuitStopMeeting`
+ * (App.tsx) and this reads its result via Electron's built-in executeJavaScript.
+ */
+async function requestRendererQuitStop(
+  timeoutMs: number = QUIT_MEETING_STOP_TIMEOUT_MS,
+): Promise<'done' | 'error' | 'timeout' | 'unavailable'> {
+  const win = mainWindow;
+  if (!win || win.isDestroyed()) {
+    return 'unavailable';
+  }
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    const outcome = await Promise.race<unknown>([
+      win.webContents.executeJavaScript(
+        'window.__mcQuitStopMeeting ? window.__mcQuitStopMeeting() : "unavailable"',
+      ) as Promise<unknown>,
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), timeoutMs);
+      }),
+    ]);
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (outcome === 'done' || outcome === 'idle') return 'done';
+    if (outcome === 'error') return 'error';
+    if (outcome === null) return 'timeout';
+    return 'unavailable';
+  } catch (err) {
+    if (timer !== null) clearTimeout(timer);
+    logMain(
+      'error',
+      `Quit meeting stop request failed: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return 'error';
+  }
+}
+
+async function failAppQuitFlow(detail: string): Promise<void> {
+  appQuitPhase = 'idle';
+  appQuitFlowPromise = null;
+  logMain('warn', `App quit cancelled: ${detail}`);
+  try {
+    await dialog.showMessageBox({
+      type: 'warning',
+      title: '退出未完成',
+      message: '未能确认当前会议已结束，已取消退出。',
+      detail,
+      buttons: ['知道了'],
+      defaultId: 0,
+    });
+  } catch {
+    // Ignore dialog failures in headless environments
+  }
+}
+
+async function runAppQuitFlow(): Promise<void> {
+  try {
+    appQuitPhase = 'cleaning';
+    logMain('info', `App quit cleanup started (${appQuitDiagnostics()})`);
+    if (meetingTrayState.state === 'listening' || meetingTrayState.state === 'paused') {
+      const outcome = await requestRendererQuitStop();
+      if (outcome !== 'done') {
+        const detail =
+          outcome === 'timeout'
+            ? '等待会议结束确认超时，已取消退出。请返回主窗口确认会议状态后重试。'
+            : outcome === 'unavailable'
+              ? '主窗口不可用，未能确认会议结束，已取消退出。'
+              : '会议结束请求失败，已取消退出。';
+        await failAppQuitFlow(detail);
+        return;
+      }
+    }
+    if (backendManager) {
+      await backendManager.stop();
+    }
+    appQuitPhase = 'cleaned';
+    logMain('info', `App quit cleanup complete (${appQuitDiagnostics()})`);
+    app.quit();
+  } catch (err) {
+    await failAppQuitFlow(
+      `退出清理异常：${err instanceof Error ? err.message : String(err)}，已取消退出。`,
+    );
+  }
+}
+
+async function beginAppQuitFlow(): Promise<void> {
+  if (appQuitFlowPromise) {
+    return appQuitFlowPromise;
+  }
+  if (appQuitPhase !== 'idle') {
     return;
   }
-  if (meetingTrayState.state === 'listening' || meetingTrayState.state === 'paused') {
-    const parent =
-      mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()
-        ? mainWindow
-        : undefined;
-    const result = parent
-      ? await dialog.showMessageBox(parent, {
-          type: 'warning',
-          title: '正在记录会议',
-          message: '当前会议仍在录音/暂停中，确定要退出 Meeting Copilot 吗？',
-          detail: '退出将中断当前会议转写。建议先结束会议或保持最小化到托盘运行。',
-          buttons: ['继续录音', '结束并退出'],
-          defaultId: 0,
-          cancelId: 0,
-        })
-      : await dialog.showMessageBox({
-          type: 'warning',
-          title: '正在记录会议',
-          message: '当前会议仍在录音/暂停中，确定要退出 Meeting Copilot 吗？',
-          detail: '退出将中断当前会议转写。建议先结束会议或保持最小化到托盘运行。',
-          buttons: ['继续录音', '结束并退出'],
-          defaultId: 0,
-          cancelId: 0,
-        });
-    if (result.response !== 1) {
-      return;
-    }
+  appQuitPhase = 'quit-intent';
+  logMain('info', `App quit intent confirmed (${appQuitDiagnostics()})`);
+  appQuitFlowPromise = runAppQuitFlow();
+  await appQuitFlowPromise;
+}
+
+export async function requestAppQuit(): Promise<void> {
+  if (appQuitPhase !== 'idle' || quitPromptInFlight) {
+    return;
   }
-  isQuitting = true;
-  logMain('info', 'App quit confirmed');
-  app.quit();
+  quitPromptInFlight = true;
+  try {
+    if (meetingTrayState.state === 'listening' || meetingTrayState.state === 'paused') {
+      const parent =
+        mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()
+          ? mainWindow
+          : undefined;
+      const result = parent
+        ? await dialog.showMessageBox(parent, {
+            type: 'warning',
+            title: '正在记录会议',
+            message: '当前会议仍在录音/暂停中，确定要退出 Meeting Copilot 吗？',
+            detail: '退出将中断当前会议转写。建议先结束会议或保持最小化到托盘运行。',
+            buttons: ['继续录音', '结束并退出'],
+            defaultId: 0,
+            cancelId: 0,
+          })
+        : await dialog.showMessageBox({
+            type: 'warning',
+            title: '正在记录会议',
+            message: '当前会议仍在录音/暂停中，确定要退出 Meeting Copilot 吗？',
+            detail: '退出将中断当前会议转写。建议先结束会议或保持最小化到托盘运行。',
+            buttons: ['继续录音', '结束并退出'],
+            defaultId: 0,
+            cancelId: 0,
+          });
+      if (result.response !== 1) {
+        return;
+      }
+    }
+    await beginAppQuitFlow();
+  } finally {
+    quitPromptInFlight = false;
+  }
 }
 
 function handleBossHideAll(): void {
@@ -1317,7 +1446,7 @@ function createSplashWindow(theme: ResolvedWindowTheme): BrowserWindow {
   });
 
   win.once('ready-to-show', () => {
-    if (!isQuitting && !isHandingOffSplash && !splashLoadFailed && !win.isDestroyed()) {
+    if (!isAppQuitActive() && !isHandingOffSplash && !splashLoadFailed && !win.isDestroyed()) {
       win.show();
       startupCoordinator?.markSplashShown();
     }
@@ -1332,7 +1461,7 @@ function createSplashWindow(theme: ResolvedWindowTheme): BrowserWindow {
     // Ignore close events caused by handoff, shutdown, or splash load failure.
     if (
       !isHandingOffSplash &&
-      !isQuitting &&
+      !isAppQuitActive() &&
       !splashLoadFailed &&
       (!mainWindow || !mainWindow.isVisible())
     ) {
@@ -1349,7 +1478,7 @@ function createSplashWindow(theme: ResolvedWindowTheme): BrowserWindow {
 }
 
 function revealMainWindowFromSplash(): void {
-  if (isQuitting) {
+  if (isAppQuitActive()) {
     return;
   }
   isHandingOffSplash = true;
@@ -1373,13 +1502,13 @@ function revealMainWindowFromSplash(): void {
 
   splashRevealTimer = setTimeout(() => {
     splashRevealTimer = null;
-    if (isQuitting) {
+    if (isAppQuitActive()) {
       return;
     }
     pushSplashState({ exiting: true });
     splashDestroyTimer = setTimeout(() => {
       splashDestroyTimer = null;
-      if (isQuitting) {
+      if (isAppQuitActive()) {
         return;
       }
       focusMainWindow();
@@ -1689,7 +1818,7 @@ function createMainWindow(options: { showImmediately?: boolean } = {}): BrowserW
 
   // Wave 8 P0 (M8-FE-003): Closing main window hides to System Tray instead of killing recording
   win.on('close', (event) => {
-    if (isQuitting || !tray || tray.isDestroyed()) {
+    if (isAppQuitActive() || !tray || tray.isDestroyed()) {
       return;
     }
     event.preventDefault();
@@ -1929,7 +2058,7 @@ if (!gotSingleInstanceLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (isQuitting) {
+    if (isAppQuitActive()) {
       return;
     }
     if (app.isReady()) {
@@ -1953,7 +2082,7 @@ if (!gotSingleInstanceLock) {
     void bootstrap();
 
     app.on('activate', () => {
-      if (isQuitting) {
+      if (isAppQuitActive()) {
         return;
       }
       if (BrowserWindow.getAllWindows().length === 0) {
@@ -1972,14 +2101,19 @@ app.on('before-quit', (event) => {
     splashWindow.destroy();
     splashWindow = null;
   }
-  if (isQuitting || !backendManager) {
+  // M21-FE-002: only 'cleaned' lets the quit complete. Every earlier phase is
+  // intercepted exactly once and routed through the same single-flight quit flow
+  // (退出意图 → 正在清理 → 已清理), so repeated re-entry never loops or double-stops.
+  if (appQuitPhase === 'cleaned') {
+    return;
+  }
+  if (!backendManager) {
     return;
   }
   event.preventDefault();
-  isQuitting = true;
-  void backendManager.stop().finally(() => {
-    app.quit();
-  });
+  if (appQuitPhase === 'idle') {
+    void requestAppQuit();
+  }
 });
 
 app.on('will-quit', () => {
@@ -1996,7 +2130,30 @@ app.on('will-quit', () => {
 
 app.on('window-all-closed', () => {
   // Stay alive in System Tray unless explicit quit was requested
-  if (isQuitting && process.platform !== 'darwin') {
+  if (isAppQuitActive() && process.platform !== 'darwin') {
     app.quit();
   }
 });
+
+/** M21-FE-002 test seams — small accessors for the quit state machine tests only. */
+export function __resetAppQuitStateForTest(): void {
+  appQuitPhase = 'idle';
+  appQuitFlowPromise = null;
+  quitPromptInFlight = false;
+}
+
+export function __getAppQuitPhaseForTest(): AppQuitPhase {
+  return appQuitPhase;
+}
+
+export function __setBackendManagerForTest(manager: unknown): void {
+  backendManager = manager as BackendManager | null;
+}
+
+export function __setMainWindowForTest(win: unknown): void {
+  mainWindow = win as BrowserWindow | null;
+}
+
+export function __setMeetingTrayStateForTest(state: MeetingTrayStatePayload): void {
+  meetingTrayState = state;
+}

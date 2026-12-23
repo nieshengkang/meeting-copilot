@@ -46,6 +46,12 @@ export type WebSocketFactory = (url: string) => WebSocketLike;
 
 export interface WsClientCallbacks {
   onConnectionStateChange?: (state: WsConnectionState) => void;
+  /**
+   * M21-FE-004: 每次成功建立连接（首次连接也计）后触发。
+   * generation 从 1 递增，每次成功重连必为新代次；isReconnect 表示此前已有成功连接。
+   * envelope.seq 只在单连接内有效（重连后重新计数），不可当作跨连接游标。
+   */
+  onConnectionOpened?: (generation: number, isReconnect: boolean) => void;
   onStatus?: (payload: WsStatusPayload, envelope: WsEnvelope<'status', WsStatusPayload>) => void;
   onTranscriptPartial?: (
     payload: WsTranscriptPartialPayload,
@@ -139,6 +145,9 @@ export class LocalCoreWsClient {
   private reconnectAttempts = 0;
   private clientSeq = 0;
   private manuallyClosed = false;
+  /** M21-FE-004: 连接代次（每次成功 onopen 自增，1 起）。 */
+  private connectionGeneration = 0;
+  private hasOpenedOnce = false;
 
   constructor(options: WsClientOptions) {
     this.wsUrl = options.wsUrl;
@@ -153,6 +162,11 @@ export class LocalCoreWsClient {
 
   getState(): WsConnectionState {
     return this.connectionState;
+  }
+
+  /** M21-FE-004: 当前连接代次。每次成功 onopen 自增；不得把单连接 seq 当跨连接游标。 */
+  getConnectionGeneration(): number {
+    return this.connectionGeneration;
   }
 
   connect(): void {
@@ -248,8 +262,12 @@ export class LocalCoreWsClient {
         return;
       }
       this.reconnectAttempts = 0;
+      this.connectionGeneration += 1;
+      const isReconnect = this.hasOpenedOnce;
+      this.hasOpenedOnce = true;
       this.setState('connected');
       this.startHeartbeat();
+      this.callbacks.onConnectionOpened?.(this.connectionGeneration, isReconnect);
     };
 
     ws.onmessage = (event) => {

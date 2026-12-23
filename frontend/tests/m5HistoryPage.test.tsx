@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HistoryPage } from '../src/pages/HistoryPage';
 import { MeetingPage } from '../src/pages/MeetingPage';
@@ -257,7 +257,10 @@ describe('HistoryPage & Post-Meeting Summary Modal (M5 AC-2 & AC-3)', () => {
     const onNavigateToHistory = vi.fn();
 
     const mockApiClient = {
-      getCurrentMeeting: vi.fn(async () => ({ meeting: null })),
+      // M21-INT-001：结束需按会议 ID 核验 ended 后才生成
+      getCurrentMeeting: vi.fn(async () => ({
+        meeting: { id: 'mtg_live_99', title: 'V3 积分评审', status: 'ended', source_mode: 'mock' },
+      })),
       generateMeetingSummary: generateSummarySpy,
     } as unknown as LocalCoreApiClient;
 
@@ -283,6 +286,16 @@ describe('HistoryPage & Post-Meeting Summary Modal (M5 AC-2 & AC-3)', () => {
 
     fireEvent.click(screen.getByTestId('confirm-stop-meeting-btn'));
     expect(sendControlSpy).toHaveBeenCalledWith('stop');
+    // M21-INT-001：stop 后先等权威 status idle，再按会议 ID 核验 ended，然后才生成
+    act(() => {
+      useMeetingStore.getState().handleStatusEvent({
+        state: 'idle',
+        backend_ready: true,
+        ws_connected: true,
+        audio_levels: { loopback: 0, mic: 0 },
+        error: null,
+      });
+    });
     await waitFor(() => {
       expect(generateSummarySpy).toHaveBeenCalledWith('mtg_live_99');
     });

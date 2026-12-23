@@ -1,0 +1,23 @@
+﻿node.exe : (node:12812) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+所在位置 E:\softWare\nodejs\npm.ps1:15 字符: 14
++ $NPM_PREFIX=(& $NODE_EXE $NPM_PREFIX_JS)
++              ~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ((node:12812) [U...ge at any time.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+(Use `node --trace-warnings ...` to show where the warning was created)
+node.exe : (node:40216) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+所在位置 行:1 字符: 1
++ & "E:\softWare\nodejs/node.exe" "E:\softWare\nodejs/node_modules/npm/ ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ((node:40216) [U...ge at any time.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+> meeting-copilot-frontend@1.12.2 typecheck
+> tsc -p tsconfig.json --noEmit && tsc -p tsconfig.electron.json --noEmit
+
+electron/main.ts(265,74): error TS2307: Cannot find module 'electron-updater' or its corresponding type declarations.
+tests/wave18Updater.test.ts(3,50): error TS2307: Cannot find module 'electron-updater' or its corresponding type declarations.
+

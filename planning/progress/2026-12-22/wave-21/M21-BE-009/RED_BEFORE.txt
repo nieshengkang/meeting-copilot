@@ -1,0 +1,813 @@
+FFFFFFFFFFF                                                              [100%]
+================================== FAILURES ===================================
+___________ test_dual_channel_isolation_under_blocked_sender[1000] ____________
+
+tmp_path = WindowsPath('C:/Users/Lenovo/AppData/Local/Temp/pytest-of-Lenovo/pytest-4/test_dual_channel_isolation_un0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000025D90256C40>
+blocked_ms = 1000
+
+    @pytest.mark.parametrize("blocked_ms", [1000, 10000, 35000])
+    def test_dual_channel_isolation_under_blocked_sender(tmp_path, monkeypatch, blocked_ms: int) -> None:
+        clock = _patch_clock(monkeypatch)
+        provider = _BlockingProvider()
+        svc = _new_service(tmp_path, provider)
+        n = blocked_ms // 40
+    
+        async def _run() -> None:
+            await svc.handle_control(
+                action="start", meeting_title="M21-BE-009 isolation", source_mode="mock", mic_enabled=True
+            )
+            provider.sessions["loopback"].block = True
+            for i in range(n):
+                svc._on_worker_frame_threadsafe("loopback", _frame(i), 0.0)
+                svc._on_worker_frame_threadsafe("mic", _frame(i), 0.0)
+                await asyncio.sleep(0)
+                clock.advance(40)
+    
+            await _wait_until(lambda: len(provider.sessions["mic"].received) == n)
+            st = _stats(svc, "loopback")
+            assert st["collected"] == n
+            assert st["queued"] + st["in_flight"] <= MAX_FRAMES
+            assert st["max_buffered"] <= MAX_FRAMES
+            assert st["high_watermark"] <= MAX_FRAMES
+            _assert_reconciles(st)
+    
+            # ��һͨ��û�б���ͣ��ȫ��֡�ʹ���ʱ���������ƽ�
+            mic_timelines = [t for _, t in provider.sessions["mic"].received]
+            assert len(mic_timelines) == n
+            assert mic_timelines == [i * 40 for i in range(n)]
+    
+            if blocked_ms < 35000:
+                assert st["dropped"] == 0
+                assert st["sent"] == 0
+            else:
+                assert st["dropped"] == n - MAX_FRAMES
+                assert st["sent"] == 0
+    
+            provider.sessions["loopback"].release.set()
+            await _wait_until(
+                lambda: _stats(svc, "loopback")["queued"] == 0
+                and _stats(svc, "loopback")["in_flight"] == 0
+            )
+            st2 = _stats(svc, "loopback")
+            assert st2["sent"] == min(n, MAX_FRAMES)
+            assert st2["dropped"] == max(0, n - MAX_FRAMES)
+            assert st2["sent"] + st2["dropped"] == st2["collected"]
+            _assert_reconciles(st2)
+    
+            got = provider.sessions["loopback"].received
+            assert len(got) == min(n, MAX_FRAMES)
+            assert len({bytes(f) for f, _ in got}) == len(got)  # ���ظ�
+            tl = [t for _, t in got]
+            assert tl == sorted(tl)
+            assert tl[: min(n, MAX_FRAMES)] == [i * 40 for i in range(len(tl))]
+            # �ָ���ʱ�䲻ѹ����������֡�԰�ԭ֡ʱ������
+            svc._on_worker_frame_threadsafe("loopback", _frame(9999), 0.0)
+            await asyncio.sleep(0)
+            await _wait_until(lambda: len(provider.sessions["loopback"].received) == min(n, MAX_FRAMES) + 1)
+            assert provider.sessions["loopback"].received[-1][1] == n * 40
+    
+            await svc.handle_control(action="stop")
+    
+>       asyncio.run(_run())
+
+tests\test_wave21_be009_audio_backlog_queue.py:252: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+E:\softWare\Python313\Lib\asyncio\runners.py:196: in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+E:\softWare\Python313\Lib\asyncio\runners.py:119: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E:\softWare\Python313\Lib\asyncio\base_events.py:725: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+tests\test_wave21_be009_audio_backlog_queue.py:208: in _run
+    st = _stats(svc, "loopback")
+         ^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+svc = <app.domain.realtime.service.RealtimeService object at 0x0000025D902FB620>
+channel = 'loopback'
+
+    def _stats(svc: RealtimeService, channel: str = "loopback") -> dict[str, float | int]:
+>       return svc.audio_queue_stats()[channel]
+               ^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'RealtimeService' object has no attribute 'audio_queue_stats'
+
+tests\test_wave21_be009_audio_backlog_queue.py:177: AttributeError
+___________ test_dual_channel_isolation_under_blocked_sender[10000] ___________
+
+tmp_path = WindowsPath('C:/Users/Lenovo/AppData/Local/Temp/pytest-of-Lenovo/pytest-4/test_dual_channel_isolation_un1')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000025D90256D70>
+blocked_ms = 10000
+
+    @pytest.mark.parametrize("blocked_ms", [1000, 10000, 35000])
+    def test_dual_channel_isolation_under_blocked_sender(tmp_path, monkeypatch, blocked_ms: int) -> None:
+        clock = _patch_clock(monkeypatch)
+        provider = _BlockingProvider()
+        svc = _new_service(tmp_path, provider)
+        n = blocked_ms // 40
+    
+        async def _run() -> None:
+            await svc.handle_control(
+                action="start", meeting_title="M21-BE-009 isolation", source_mode="mock", mic_enabled=True
+            )
+            provider.sessions["loopback"].block = True
+            for i in range(n):
+                svc._on_worker_frame_threadsafe("loopback", _frame(i), 0.0)
+                svc._on_worker_frame_threadsafe("mic", _frame(i), 0.0)
+                await asyncio.sleep(0)
+                clock.advance(40)
+    
+            await _wait_until(lambda: len(provider.sessions["mic"].received) == n)
+            st = _stats(svc, "loopback")
+            assert st["collected"] == n
+            assert st["queued"] + st["in_flight"] <= MAX_FRAMES
+            assert st["max_buffered"] <= MAX_FRAMES
+            assert st["high_watermark"] <= MAX_FRAMES
+            _assert_reconciles(st)
+    
+            # ��һͨ��û�б���ͣ��ȫ��֡�ʹ���ʱ���������ƽ�
+            mic_timelines = [t for _, t in provider.sessions["mic"].received]
+            assert len(mic_timelines) == n
+            assert mic_timelines == [i * 40 for i in range(n)]
+    
+            if blocked_ms < 35000:
+                assert st["dropped"] == 0
+                assert st["sent"] == 0
+            else:
+                assert st["dropped"] == n - MAX_FRAMES
+                assert st["sent"] == 0
+    
+            provider.sessions["loopback"].release.set()
+            await _wait_until(
+                lambda: _stats(svc, "loopback")["queued"] == 0
+                and _stats(svc, "loopback")["in_flight"] == 0
+            )
+            st2 = _stats(svc, "loopback")
+            assert st2["sent"] == min(n, MAX_FRAMES)
+            assert st2["dropped"] == max(0, n - MAX_FRAMES)
+            assert st2["sent"] + st2["dropped"] == st2["collected"]
+            _assert_reconciles(st2)
+    
+            got = provider.sessions["loopback"].received
+            assert len(got) == min(n, MAX_FRAMES)
+            assert len({bytes(f) for f, _ in got}) == len(got)  # ���ظ�
+            tl = [t for _, t in got]
+            assert tl == sorted(tl)
+            assert tl[: min(n, MAX_FRAMES)] == [i * 40 for i in range(len(tl))]
+            # �ָ���ʱ�䲻ѹ����������֡�԰�ԭ֡ʱ������
+            svc._on_worker_frame_threadsafe("loopback", _frame(9999), 0.0)
+            await asyncio.sleep(0)
+            await _wait_until(lambda: len(provider.sessions["loopback"].received) == min(n, MAX_FRAMES) + 1)
+            assert provider.sessions["loopback"].received[-1][1] == n * 40
+    
+            await svc.handle_control(action="stop")
+    
+>       asyncio.run(_run())
+
+tests\test_wave21_be009_audio_backlog_queue.py:252: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+E:\softWare\Python313\Lib\asyncio\runners.py:196: in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+E:\softWare\Python313\Lib\asyncio\runners.py:119: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E:\softWare\Python313\Lib\asyncio\base_events.py:725: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+tests\test_wave21_be009_audio_backlog_queue.py:208: in _run
+    st = _stats(svc, "loopback")
+         ^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+svc = <app.domain.realtime.service.RealtimeService object at 0x0000025D9034A850>
+channel = 'loopback'
+
+    def _stats(svc: RealtimeService, channel: str = "loopback") -> dict[str, float | int]:
+>       return svc.audio_queue_stats()[channel]
+               ^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'RealtimeService' object has no attribute 'audio_queue_stats'
+
+tests\test_wave21_be009_audio_backlog_queue.py:177: AttributeError
+___________ test_dual_channel_isolation_under_blocked_sender[35000] ___________
+
+tmp_path = WindowsPath('C:/Users/Lenovo/AppData/Local/Temp/pytest-of-Lenovo/pytest-4/test_dual_channel_isolation_un2')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000025D903620F0>
+blocked_ms = 35000
+
+    @pytest.mark.parametrize("blocked_ms", [1000, 10000, 35000])
+    def test_dual_channel_isolation_under_blocked_sender(tmp_path, monkeypatch, blocked_ms: int) -> None:
+        clock = _patch_clock(monkeypatch)
+        provider = _BlockingProvider()
+        svc = _new_service(tmp_path, provider)
+        n = blocked_ms // 40
+    
+        async def _run() -> None:
+            await svc.handle_control(
+                action="start", meeting_title="M21-BE-009 isolation", source_mode="mock", mic_enabled=True
+            )
+            provider.sessions["loopback"].block = True
+            for i in range(n):
+                svc._on_worker_frame_threadsafe("loopback", _frame(i), 0.0)
+                svc._on_worker_frame_threadsafe("mic", _frame(i), 0.0)
+                await asyncio.sleep(0)
+                clock.advance(40)
+    
+            await _wait_until(lambda: len(provider.sessions["mic"].received) == n)
+            st = _stats(svc, "loopback")
+            assert st["collected"] == n
+            assert st["queued"] + st["in_flight"] <= MAX_FRAMES
+            assert st["max_buffered"] <= MAX_FRAMES
+            assert st["high_watermark"] <= MAX_FRAMES
+            _assert_reconciles(st)
+    
+            # ��һͨ��û�б���ͣ��ȫ��֡�ʹ���ʱ���������ƽ�
+            mic_timelines = [t for _, t in provider.sessions["mic"].received]
+            assert len(mic_timelines) == n
+            assert mic_timelines == [i * 40 for i in range(n)]
+    
+            if blocked_ms < 35000:
+                assert st["dropped"] == 0
+                assert st["sent"] == 0
+            else:
+                assert st["dropped"] == n - MAX_FRAMES
+                assert st["sent"] == 0
+    
+            provider.sessions["loopback"].release.set()
+            await _wait_until(
+                lambda: _stats(svc, "loopback")["queued"] == 0
+                and _stats(svc, "loopback")["in_flight"] == 0
+            )
+            st2 = _stats(svc, "loopback")
+            assert st2["sent"] == min(n, MAX_FRAMES)
+            assert st2["dropped"] == max(0, n - MAX_FRAMES)
+            assert st2["sent"] + st2["dropped"] == st2["collected"]
+            _assert_reconciles(st2)
+    
+            got = provider.sessions["loopback"].received
+            assert len(got) == min(n, MAX_FRAMES)
+            assert len({bytes(f) for f, _ in got}) == len(got)  # ���ظ�
+            tl = [t for _, t in got]
+            assert tl == sorted(tl)
+            assert tl[: min(n, MAX_FRAMES)] == [i * 40 for i in range(len(tl))]
+            # �ָ���ʱ�䲻ѹ����������֡�԰�ԭ֡ʱ������
+            svc._on_worker_frame_threadsafe("loopback", _frame(9999), 0.0)
+            await asyncio.sleep(0)
+            await _wait_until(lambda: len(provider.sessions["loopback"].received) == min(n, MAX_FRAMES) + 1)
+            assert provider.sessions["loopback"].received[-1][1] == n * 40
+    
+            await svc.handle_control(action="stop")
+    
+>       asyncio.run(_run())
+
+tests\test_wave21_be009_audio_backlog_queue.py:252: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+E:\softWare\Python313\Lib\asyncio\runners.py:196: in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+E:\softWare\Python313\Lib\asyncio\runners.py:119: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E:\softWare\Python313\Lib\asyncio\base_events.py:725: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+tests\test_wave21_be009_audio_backlog_queue.py:208: in _run
+    st = _stats(svc, "loopback")
+         ^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+svc = <app.domain.realtime.service.RealtimeService object at 0x0000025D9043C190>
+channel = 'loopback'
+
+    def _stats(svc: RealtimeService, channel: str = "loopback") -> dict[str, float | int]:
+>       return svc.audio_queue_stats()[channel]
+               ^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'RealtimeService' object has no attribute 'audio_queue_stats'
+
+tests\test_wave21_be009_audio_backlog_queue.py:177: AttributeError
+____________ test_queue_high_watermark_memory_bound_and_accounting ____________
+
+tmp_path = WindowsPath('C:/Users/Lenovo/AppData/Local/Temp/pytest-of-Lenovo/pytest-4/test_queue_high_watermark_memo0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000025D9036CE20>
+
+    def test_queue_high_watermark_memory_bound_and_accounting(tmp_path, monkeypatch) -> None:
+        clock = _patch_clock(monkeypatch)
+        provider = _BlockingProvider()
+        svc = _new_service(tmp_path, provider)
+        n = 3000
+    
+        async def _run() -> None:
+            await svc.handle_control(
+                action="start", meeting_title="M21-BE-009 high watermark", source_mode="mock", mic_enabled=True
+            )
+            sess = provider.sessions["loopback"]
+            sess.block = True
+            peak_occupancy = 0
+            for i in range(n):
+                svc._on_worker_frame_threadsafe("loopback", _frame(i), 0.0)
+                await asyncio.sleep(0)
+                clock.advance(40)
+                st = _stats(svc, "loopback")
+                peak_occupancy = max(peak_occupancy, st["queued"] + st["in_flight"] + len(sess.ring_buffer))
+    
+            st = _stats(svc, "loopback")
+            assert st["collected"] == n
+            assert st["high_watermark"] <= MAX_FRAMES
+            assert st["max_buffered"] <= MAX_FRAMES
+            assert peak_occupancy <= MAX_FRAMES
+            assert st["dropped"] == n - MAX_FRAMES
+            # �ڴ������Ͻ磺750 ֡ x 1280 B = 960,000 B��Լ 0.92 MiB��
+            assert MAX_FRAMES * FRAME_BYTES == 960_000
+            assert st["high_watermark"] * FRAME_BYTES <= MAX_FRAMES * FRAME_BYTES
+            _assert_reconciles(st)
+    
+            sess.release.set()
+            await _wait_until(
+                lambda: _stats(svc, "loopback")["queued"] == 0
+                and _stats(svc, "loopback")["in_flight"] == 0
+            )
+            st2 = _stats(svc, "loopback")
+            assert st2["sent"] == MAX_FRAMES
+            assert st2["dropped"] == n - MAX_FRAMES
+            assert st2["sent"] + st2["dropped"] == n
+    
+            await svc.handle_control(action="stop")
+    
+>       asyncio.run(_run())
+
+tests\test_wave21_be009_audio_backlog_queue.py:303: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+E:\softWare\Python313\Lib\asyncio\runners.py:196: in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+E:\softWare\Python313\Lib\asyncio\runners.py:119: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E:\softWare\Python313\Lib\asyncio\base_events.py:725: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+tests\test_wave21_be009_audio_backlog_queue.py:277: in _run
+    st = _stats(svc, "loopback")
+         ^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+svc = <app.domain.realtime.service.RealtimeService object at 0x0000025D9043FD90>
+channel = 'loopback'
+
+    def _stats(svc: RealtimeService, channel: str = "loopback") -> dict[str, float | int]:
+>       return svc.audio_queue_stats()[channel]
+               ^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'RealtimeService' object has no attribute 'audio_queue_stats'
+
+tests\test_wave21_be009_audio_backlog_queue.py:177: AttributeError
+___________ test_shared_budget_with_provider_reconnect_ring_buffer ____________
+
+tmp_path = WindowsPath('C:/Users/Lenovo/AppData/Local/Temp/pytest-of-Lenovo/pytest-4/test_shared_budget_with_provid0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000025D9036D590>
+
+    def test_shared_budget_with_provider_reconnect_ring_buffer(tmp_path, monkeypatch) -> None:
+        """Queue capacity and provider reconnect buffer share one 750-frame budget."""
+        clock = _patch_clock(monkeypatch)
+        provider = _BlockingProvider()
+        svc = _new_service(tmp_path, provider)
+    
+        async def _run() -> None:
+            await svc.handle_control(
+                action="start", meeting_title="M21-BE-009 shared budget", source_mode="mock", mic_enabled=True
+            )
+            sess = provider.sessions["loopback"]
+            sess.fail_all = True
+            for i in range(600):
+                sess.ring_buffer.push(b"seed-frame", None)
+    
+            for i in range(500):
+                svc._on_worker_frame_threadsafe("loopback", _frame(i), 0.0)
+                await asyncio.sleep(0)
+                clock.advance(40)
+                st = _stats(svc, "loopback")
+                total = st["queued"] + st["in_flight"] + len(sess.ring_buffer)
+                assert total <= MAX_FRAMES, f"total buffered exceeded 750: {total}"
+    
+            st = _stats(svc, "loopback")
+            assert st["max_buffered"] <= MAX_FRAMES
+            assert len(sess.ring_buffer) <= MAX_FRAMES
+            assert st["collected"] == 500
+            assert st["dropped"] == 500 - 150  # 600 seed + 150 accepted = 750 total
+            _assert_reconciles(st)
+    
+            # ��������� ring buffer ԭ�����طţ�����ʧԭʱ�䣩
+            drained = sess.drain_ring_to_received()
+            assert len(drained) == MAX_FRAMES
+            assert all(t is not None for _, t in drained)
+    
+            await svc.handle_control(action="stop")
+    
+>       asyncio.run(_run())
+
+tests\test_wave21_be009_audio_backlog_queue.py:343: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+E:\softWare\Python313\Lib\asyncio\runners.py:196: in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+E:\softWare\Python313\Lib\asyncio\runners.py:119: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E:\softWare\Python313\Lib\asyncio\base_events.py:725: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+tests\test_wave21_be009_audio_backlog_queue.py:325: in _run
+    st = _stats(svc, "loopback")
+         ^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+svc = <app.domain.realtime.service.RealtimeService object at 0x0000025D9043F890>
+channel = 'loopback'
+
+    def _stats(svc: RealtimeService, channel: str = "loopback") -> dict[str, float | int]:
+>       return svc.audio_queue_stats()[channel]
+               ^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'RealtimeService' object has no attribute 'audio_queue_stats'
+
+tests\test_wave21_be009_audio_backlog_queue.py:177: AttributeError
+________ test_normal_path_no_loss_no_duplicate_and_sequential_consumer ________
+
+tmp_path = WindowsPath('C:/Users/Lenovo/AppData/Local/Temp/pytest-of-Lenovo/pytest-4/test_normal_path_no_loss_no_du0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000025D9030AF50>
+
+    def test_normal_path_no_loss_no_duplicate_and_sequential_consumer(tmp_path, monkeypatch) -> None:
+        clock = _patch_clock(monkeypatch)
+        provider = _BlockingProvider()
+        svc = _new_service(tmp_path, provider)
+        n = 200
+    
+        async def _run() -> None:
+            await svc.handle_control(
+                action="start", meeting_title="M21-BE-009 normal", source_mode="mock", mic_enabled=True
+            )
+            for i in range(n):
+                svc._on_worker_frame_threadsafe("loopback", _frame(i), 0.0)
+                await asyncio.sleep(0)
+                clock.advance(40)
+            await _wait_until(lambda: len(provider.sessions["loopback"].received) == n)
+    
+            st = _stats(svc, "loopback")
+            assert st["collected"] == n
+            assert st["sent"] == n
+            assert st["dropped"] == 0
+            assert st["in_flight"] == 0 and st["queued"] == 0
+            got = provider.sessions["loopback"].received
+            assert [bytes(f) for f, _ in got] == [_frame(i) for i in range(n)]
+            assert [t for _, t in got] == [i * 40 for i in range(n)]
+            assert provider.sessions["loopback"].max_active == 1  # ˳�������ߣ�ͬһʱ������ 1 ����;
+    
+            await svc.handle_control(action="stop")
+    
+>       asyncio.run(_run())
+
+tests\test_wave21_be009_audio_backlog_queue.py:379: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+E:\softWare\Python313\Lib\asyncio\runners.py:196: in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+E:\softWare\Python313\Lib\asyncio\runners.py:119: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E:\softWare\Python313\Lib\asyncio\base_events.py:725: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+tests\test_wave21_be009_audio_backlog_queue.py:367: in _run
+    st = _stats(svc, "loopback")
+         ^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+svc = <app.domain.realtime.service.RealtimeService object at 0x0000025D9043F750>
+channel = 'loopback'
+
+    def _stats(svc: RealtimeService, channel: str = "loopback") -> dict[str, float | int]:
+>       return svc.audio_queue_stats()[channel]
+               ^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'RealtimeService' object has no attribute 'audio_queue_stats'
+
+tests\test_wave21_be009_audio_backlog_queue.py:177: AttributeError
+_____________ test_blocked_sender_does_not_create_task_per_frame ______________
+
+tmp_path = WindowsPath('C:/Users/Lenovo/AppData/Local/Temp/pytest-of-Lenovo/pytest-4/test_blocked_sender_does_not_c0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000025D90470250>
+
+    def test_blocked_sender_does_not_create_task_per_frame(tmp_path, monkeypatch) -> None:
+        """Before the fix, every worker frame called asyncio.create_task; now task count stays flat."""
+        _patch_clock(monkeypatch)
+        provider = _BlockingProvider()
+        svc = _new_service(tmp_path, provider)
+    
+        async def _run() -> None:
+            await svc.handle_control(
+                action="start", meeting_title="M21-BE-009 no fan-out", source_mode="mock", mic_enabled=True
+            )
+            provider.sessions["loopback"].block = True
+            baseline = len(asyncio.all_tasks())
+            for i in range(400):
+                svc._on_worker_frame_threadsafe("loopback", _frame(i), 0.0)
+                await asyncio.sleep(0)
+            active = [t for t in asyncio.all_tasks() if not t.done()]
+            assert len(active) <= baseline + 5, f"task count grew by {len(active) - baseline}"
+            consumer_tasks = [t for t in active if "audio-ingress" in (t.get_name() or "")]
+            assert len(consumer_tasks) == 2  # loopback + mic ��һ��
+            await svc.handle_control(action="stop")
+    
+>       asyncio.run(_run())
+
+tests\test_wave21_be009_audio_backlog_queue.py:403: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+E:\softWare\Python313\Lib\asyncio\runners.py:196: in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+E:\softWare\Python313\Lib\asyncio\runners.py:119: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E:\softWare\Python313\Lib\asyncio\base_events.py:725: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+    async def _run() -> None:
+        await svc.handle_control(
+            action="start", meeting_title="M21-BE-009 no fan-out", source_mode="mock", mic_enabled=True
+        )
+        provider.sessions["loopback"].block = True
+        baseline = len(asyncio.all_tasks())
+        for i in range(400):
+            svc._on_worker_frame_threadsafe("loopback", _frame(i), 0.0)
+            await asyncio.sleep(0)
+        active = [t for t in asyncio.all_tasks() if not t.done()]
+>       assert len(active) <= baseline + 5, f"task count grew by {len(active) - baseline}"
+E       AssertionError: task count grew by 400
+E       assert 401 <= (1 + 5)
+E        +  where 401 = len([<Task pending name='Task-2529' coro=<RealtimeService.ingest_pcm_frame() running at F:\chongwu-projects\meeting-copilo...ts\meeting-copilot\backend\app\domain\realtime\service.py:974> wait_for=<Future pending cb=[Task.task_wakeup()]>>, ...])
+
+tests\test_wave21_be009_audio_backlog_queue.py:398: AssertionError
+_____________ test_pause_resume_reclaims_and_recreates_consumers ______________
+
+tmp_path = WindowsPath('C:/Users/Lenovo/AppData/Local/Temp/pytest-of-Lenovo/pytest-4/test_pause_resume_reclaims_and0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000025D9047CF50>
+
+    def test_pause_resume_reclaims_and_recreates_consumers(tmp_path, monkeypatch) -> None:
+        clock = _patch_clock(monkeypatch)
+        provider = _BlockingProvider()
+        svc = _new_service(tmp_path, provider)
+    
+        async def _run() -> None:
+            await svc.handle_control(
+                action="start", meeting_title="M21-BE-009 pause", source_mode="mock", mic_enabled=True
+            )
+            sess = provider.sessions["loopback"]
+            sess.block = True
+            for i in range(300):
+                svc._on_worker_frame_threadsafe("loopback", _frame(i), 0.0)
+                await asyncio.sleep(0)
+                clock.advance(40)
+            assert _stats(svc, "loopback")["queued"] > 0
+    
+            await svc.handle_control(action="pause")
+            assert svc._audio_ingress == {}
+            assert not [t for t in asyncio.all_tasks() if "audio-ingress" in (t.get_name() or "") and not t.done()]
+            st = _stats(svc, "loopback")
+            assert st["queued"] == 0 and st["in_flight"] == 0
+            _assert_reconciles(st)
+    
+            # ��ͣ�ڼ� worker �ص��������½�������
+            before = _stats(svc, "loopback")["collected"]
+            svc._on_worker_frame_threadsafe("loopback", _frame(1), 0.0)
+            await asyncio.sleep(0)
+            assert _stats(svc, "loopback")["collected"] == before
+    
+            sess.block = False
+            await svc.handle_control(action="resume")
+            assert "loopback" in svc._audio_ingress
+            svc._on_worker_frame_threadsafe("loopback", _frame(777), 0.0)
+            await asyncio.sleep(0)
+            await _wait_until(lambda: provider.sessions["loopback"].received[-1][0] == _frame(777))
+            await svc.handle_control(action="stop")
+    
+>       asyncio.run(_run())
+
+tests\test_wave21_be009_audio_backlog_queue.py:449: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+E:\softWare\Python313\Lib\asyncio\runners.py:196: in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+E:\softWare\Python313\Lib\asyncio\runners.py:119: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E:\softWare\Python313\Lib\asyncio\base_events.py:725: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+tests\test_wave21_be009_audio_backlog_queue.py:426: in _run
+    assert _stats(svc, "loopback")["queued"] > 0
+           ^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+svc = <app.domain.realtime.service.RealtimeService object at 0x0000025D9081EAD0>
+channel = 'loopback'
+
+    def _stats(svc: RealtimeService, channel: str = "loopback") -> dict[str, float | int]:
+>       return svc.audio_queue_stats()[channel]
+               ^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'RealtimeService' object has no attribute 'audio_queue_stats'
+
+tests\test_wave21_be009_audio_backlog_queue.py:177: AttributeError
+__________ test_stop_during_backlog_reclaims_consumers_and_all_tasks __________
+
+tmp_path = WindowsPath('C:/Users/Lenovo/AppData/Local/Temp/pytest-of-Lenovo/pytest-4/test_stop_during_backlog_recla0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000025D9047E210>
+
+    def test_stop_during_backlog_reclaims_consumers_and_all_tasks(tmp_path, monkeypatch) -> None:
+        _patch_clock(monkeypatch)
+        provider = _BlockingProvider()
+        svc = _new_service(tmp_path, provider)
+    
+        async def _run() -> None:
+            await svc.handle_control(
+                action="start", meeting_title="M21-BE-009 stop backlog", source_mode="mock", mic_enabled=True
+            )
+            sess = provider.sessions["loopback"]
+            sess.block = True
+            for i in range(800):
+                svc._on_worker_frame_threadsafe("loopback", _frame(i), 0.0)
+                await asyncio.sleep(0)
+            assert _stats(svc, "loopback")["queued"] > 0
+    
+            await asyncio.wait_for(svc.handle_control(action="stop"), timeout=2.0)
+            assert svc._audio_ingress == {}
+            assert not [t for t in asyncio.all_tasks() if "audio-ingress" in (t.get_name() or "") and not t.done()]
+            pending = [t for t in asyncio.all_tasks() if t is not asyncio.current_task() and not t.done()]
+            assert pending == []
+            st = _stats(svc, "loopback")
+            assert st["queued"] == 0 and st["in_flight"] == 0
+            _assert_reconciles(st)
+            assert st["collected"] == 800
+    
+            files = [p for p in tmp_path.rglob("*") if p.is_file() and p.suffix in {".wav", ".pcm", ".raw"}]
+            assert files == []
+    
+>       asyncio.run(_run())
+
+tests\test_wave21_be009_audio_backlog_queue.py:481: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+E:\softWare\Python313\Lib\asyncio\runners.py:196: in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+E:\softWare\Python313\Lib\asyncio\runners.py:119: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E:\softWare\Python313\Lib\asyncio\base_events.py:725: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+tests\test_wave21_be009_audio_backlog_queue.py:466: in _run
+    assert _stats(svc, "loopback")["queued"] > 0
+           ^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+svc = <app.domain.realtime.service.RealtimeService object at 0x0000025D9081FD90>
+channel = 'loopback'
+
+    def _stats(svc: RealtimeService, channel: str = "loopback") -> dict[str, float | int]:
+>       return svc.audio_queue_stats()[channel]
+               ^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'RealtimeService' object has no attribute 'audio_queue_stats'
+
+tests\test_wave21_be009_audio_backlog_queue.py:177: AttributeError
+______ test_twenty_mic_toggles_leave_no_consumer_callback_or_audio_file _______
+
+tmp_path = WindowsPath('C:/Users/Lenovo/AppData/Local/Temp/pytest-of-Lenovo/pytest-4/test_twenty_mic_toggles_leave_0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000025D90331550>
+
+    def test_twenty_mic_toggles_leave_no_consumer_callback_or_audio_file(tmp_path, monkeypatch) -> None:
+        _patch_clock(monkeypatch)
+        provider = _BlockingProvider()
+        svc = _new_service(tmp_path, provider)
+    
+        async def _run() -> None:
+            await svc.handle_control(
+                action="start", meeting_title="M21-BE-009 toggle", source_mode="mock", mic_enabled=True
+            )
+            for i in range(20):
+                await svc.handle_control(action="toggle_mic", mic_enabled=False)
+                assert "mic" not in svc._audio_ingress
+                assert not [t for t in asyncio.all_tasks() if "audio-ingress-mic" in (t.get_name() or "") and not t.done()]
+                await svc.handle_control(action="toggle_mic", mic_enabled=True)
+                assert "mic" in svc._audio_ingress
+                svc._on_worker_frame_threadsafe("mic", _frame(i), 0.0)
+                await asyncio.sleep(0)
+            assert len(provider.created) >= 2 + 20  # initial loopback + initial mic + 20 mic rebuilds
+            await svc.handle_control(action="stop")
+            assert svc._audio_ingress == {}
+            assert not [t for t in asyncio.all_tasks() if "audio-ingress" in (t.get_name() or "") and not t.done()]
+            files = [p for p in tmp_path.rglob("*") if p.is_file() and p.suffix in {".wav", ".pcm", ".raw"}]
+            assert files == []
+    
+>       asyncio.run(_run())
+
+tests\test_wave21_be009_audio_backlog_queue.py:508: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+E:\softWare\Python313\Lib\asyncio\runners.py:196: in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+E:\softWare\Python313\Lib\asyncio\runners.py:119: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E:\softWare\Python313\Lib\asyncio\base_events.py:725: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+    async def _run() -> None:
+        await svc.handle_control(
+            action="start", meeting_title="M21-BE-009 toggle", source_mode="mock", mic_enabled=True
+        )
+        for i in range(20):
+            await svc.handle_control(action="toggle_mic", mic_enabled=False)
+>           assert "mic" not in svc._audio_ingress
+                                ^^^^^^^^^^^^^^^^^^
+E           AttributeError: 'RealtimeService' object has no attribute '_audio_ingress'. Did you mean: '_audio_levels'?
+
+tests\test_wave21_be009_audio_backlog_queue.py:495: AttributeError
+________ test_consumer_survives_handler_exception_and_still_reconciles ________
+
+tmp_path = WindowsPath('C:/Users/Lenovo/AppData/Local/Temp/pytest-of-Lenovo/pytest-4/test_consumer_survives_handler0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000025D90376430>
+
+    def test_consumer_survives_handler_exception_and_still_reconciles(tmp_path, monkeypatch) -> None:
+        """A raise inside the consumer must not leave a zombie task; later frames still flow."""
+        _patch_clock(monkeypatch)
+        provider = _BlockingProvider()
+        svc = _new_service(tmp_path, provider)
+    
+        async def _run() -> None:
+            await svc.handle_control(
+                action="start", meeting_title="M21-BE-009 exception", source_mode="mock", mic_enabled=True
+            )
+            sess = provider.sessions["loopback"]
+            orig = sess.send_frame
+    
+            async def boom(pcm_frame: bytes, *, timeline_ms: int | None = None) -> None:
+                if bytes(pcm_frame) == _frame(0):
+                    raise ValueError("synthetic send failure")
+                await orig(pcm_frame, timeline_ms=timeline_ms)
+    
+            sess.send_frame = boom  # type: ignore[method-assign]
+            for i in range(3):
+                svc._on_worker_frame_threadsafe("loopback", _frame(i), 0.0)
+                await asyncio.sleep(0)
+            await _wait_until(lambda: len(sess.received) == 2)
+            st = _stats(svc, "loopback")
+            assert st["collected"] == 3 and st["sent"] == 2 and st["dropped"] == 1
+            _assert_reconciles(st)
+            await svc.handle_control(action="stop")
+    
+>       asyncio.run(_run())
+
+tests\test_wave21_be009_audio_backlog_queue.py:539: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+E:\softWare\Python313\Lib\asyncio\runners.py:196: in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+E:\softWare\Python313\Lib\asyncio\runners.py:119: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E:\softWare\Python313\Lib\asyncio\base_events.py:725: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+tests\test_wave21_be009_audio_backlog_queue.py:534: in _run
+    st = _stats(svc, "loopback")
+         ^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+svc = <app.domain.realtime.service.RealtimeService object at 0x0000025D9081EE90>
+channel = 'loopback'
+
+    def _stats(svc: RealtimeService, channel: str = "loopback") -> dict[str, float | int]:
+>       return svc.audio_queue_stats()[channel]
+               ^^^^^^^^^^^^^^^^^^^^^
+E       AttributeError: 'RealtimeService' object has no attribute 'audio_queue_stats'
+
+tests\test_wave21_be009_audio_backlog_queue.py:177: AttributeError
+------------------------------ Captured log call ------------------------------
+ERROR    asyncio:base_events.py:1889 Task exception was never retrieved
+future: <Task finished name='Task-4034' coro=<RealtimeService.ingest_pcm_frame() done, defined at F:\chongwu-projects\meeting-copilot\backend\app\domain\realtime\service.py:942> exception=ValueError('synthetic send failure')>
+Traceback (most recent call last):
+  File "F:\chongwu-projects\meeting-copilot\backend\app\domain\realtime\service.py", line 974, in ingest_pcm_frame
+    await session.send_frame(pcm_frame, timeline_ms=timeline_ms)
+  File "F:\chongwu-projects\meeting-copilot\backend\tests\test_wave21_be009_audio_backlog_queue.py", line 526, in boom
+    raise ValueError("synthetic send failure")
+ValueError: synthetic send failure
+============================== warnings summary ===============================
+.venv\Lib\site-packages\fastapi\testclient.py:1
+  F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+11 failed, 1 warning in 4.73s

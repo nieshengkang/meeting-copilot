@@ -1,0 +1,253 @@
+﻿node.exe : (node:39116) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+所在位置 E:\softWare\nodejs\npm.ps1:15 字符: 14
++ $NPM_PREFIX=(& $NODE_EXE $NPM_PREFIX_JS)
++              ~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ((node:39116) [U...ge at any time.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+(Use `node --trace-warnings ...` to show where the warning was created)
+node.exe : (node:40628) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+所在位置 行:1 字符: 1
++ & "E:\softWare\nodejs/node.exe" "E:\softWare\nodejs/node_modules/npm/ ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ((node:40628) [U...ge at any time.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+> meeting-copilot-frontend@1.12.2 test
+> vitest run tests/wave21MeetingStateIsolation.test.ts
+
+(node:29788) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+ RUN  v3.2.7 F:/chongwu-projects/meeting-copilot/frontend
+
+(node:49468) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:18020) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:15424) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:25624) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:27284) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:33992) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:17148) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:17300) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:40512) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:14672) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:45484) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/wave21MeetingStateIsolation.test.ts (10 tests | 8 failed) 86ms
+   × M21-FE-003 连续会议状态隔离 > AC-1 A → idle → B：进入新会即清空 A 的转写 / partial / 分段 / 问答，B 未完成加载不显示 A 23ms
+     → expected [ { utterance_id: 'utt_a1', …(10) } ] to deeply equal []
+   × M21-FE-003 连续会议状态隔离 > AC-1 A 迟到的转写 / 解释 / 问答 / 错误 / 说话人事件不改 B 19ms
+     → expected '{"meetingId":"mtg_a","meetingState":"…' to be '{"meetingId":"mtg_b","meetingState":"…' // Object.is equality
+   × M21-FE-003 连续会议状态隔离 > AC-2 B 的异步加载晚于 C 返回：C 的 ID、文本及加载状态均正确 6ms
+     → expected 'mtg_b' to be 'mtg_c' // Object.is equality
+   × M21-FE-003 连续会议状态隔离 > AC-2 说话人更新响应晚于 C 返回：不改 C 的转写与说话人 3ms
+     → expected 'B 的转写' to be 'C 的转写' // Object.is equality
+   × M21-FE-003 连续会议状态隔离 > AC-2 重聚类响应晚于 C 返回：C 的重聚类状态不被 B 的建议覆盖 3ms
+     → expected 'loading' to be 'idle' // Object.is equality
+   × M21-FE-003 连续会议状态隔离 > AC-2 追问响应晚于 C 返回：不写 C 的 qas，也不改 C 的加载状态 3ms
+     → expected true to be false // Object.is equality
+   × M21-FE-003 连续会议状态隔离 > 相同会议重复加载：只有最新一代结果落盘，旧一代晚到被丢弃 23ms
+     → expected [ '最新一次加载', '旧一次加载' ] to deeply equal [ '最新一次加载' ]
+   × M21-FE-003 连续会议状态隔离 > 真实事件乱序：B 的 explain.done 先于 segment.created 到达仍生效；夹带的 A 迟到事件被忽略 2ms
+     → expected '先到的终稿A 的迟到增量' to be '先到的终稿' // Object.is equality
+   ✓ M21-FE-003 连续会议状态隔离 > AC-3 保留：空闲查阅、跨会偏好与后台纪要通知不受清场影响 3ms
+   ✓ M21-FE-003 连续会议状态隔离 > 同一会议重复 status 不清空其内容（只对真正的上下文切换清场） 1ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 8 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/wave21MeetingStateIsolation.test.ts > M21-FE-003 连续会议状态隔离 > AC-1 A → idle → B：进入新会即清空 A 的转写 / partial / 分段
+ / 问答，B 未完成加载不显示 A
+AssertionError: expected [ { utterance_id: 'utt_a1', …(10) } ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   {
++     "channel": "loopback",
++     "end_ms": 1000,
++     "is_mock": undefined,
++     "meeting_id": "mtg_a",
++     "speaker_color": "#2563eb",
++     "speaker_confidence": 1,
++     "speaker_id": "spk_other",
++     "speaker_name": "他人",
++     "start_ms": 0,
++     "text": "A 的转写",
++     "utterance_id": "utt_a1",
++   },
++ ]
+
+ ❯ tests/wave21MeetingStateIsolation.test.ts:166:31
+    164|     const afterB = useMeetingStore.getState();
+    165|     expect(afterB.meetingId).toBe('mtg_b');
+    166|     expect(afterB.utterances).toEqual([]);
+       |                               ^
+    167|     expect(afterB.segments).toEqual([]);
+    168|     expect(afterB.qas).toEqual([]);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/8]⎯
+
+ FAIL  tests/wave21MeetingStateIsolation.test.ts > M21-FE-003 连续会议状态隔离 > AC-1 A 迟到的转写 / 解释 / 问答 / 错误 / 说话人事件不改 B
+AssertionError: expected '{"meetingId":"mtg_a","meetingState":"…' to be '{"meetingId":"mtg_b","meetingState":"…' // Obj
+ect.is equality
+
+Expected: "{"meetingId":"mtg_b","meetingState":"listening","utterances":[{"utterance_id":"utt_b1","meeting_id":"mtg_b",
+"speaker_id":"spk_other","speaker_name":"他人","speaker_color":"#2563eb","channel":"loopback","text":"B 的转写","start_ms":0
+,"end_ms":1000,"speaker_confidence":1}],"segments":[{"segment_id":"seg_b1","meeting_id":"mtg_b","seq_num":1,"speaker_id
+":"spk_other","speaker_name":"他人","speaker_color":"#2563eb","start_ms":0,"end_ms":1000,"raw_text":"B 的段","utterance_ids
+":[],"is_merged":false,"status":"done","explanation":null}],"qas":[{"ask_id":"ask_b1","meeting_id":"mtg_b","segment_id"
+:null,"selected_text":null,"question":"B 的问题","answer_md":"B 的答案","citations":[],"model":"m","provider":"p","is_mock":t
+rue,"status":"done","error_message":null}],"partialsByChannel":{},"renderedAttempts":{},"lastError":null,"rightDrawerTa
+b":"ask","rightPreview":{"loading":false,"docId":null,"highlightChunkId":null,"data":null,"error":null},"askDraft":{"qu
+estion":"","selectedText":null,"segmentId":null},"recluster":{"status":"idle","suggestions":[],"clusterCount":0,"uttera
+nceCount":0,"error":null,"appliedCount":null}}"
+Received: "{"meetingId":"mtg_a","meetingState":"listening","utterances":[{"utterance_id":"utt_a_late","meeting_id":"mtg
+_a","speaker_id":"spk_other","speaker_name":"A 的全局名字","speaker_color":"#000000","channel":"loopback","text":"A 迟到转写","s
+tart_ms":0,"end_ms":1000,"speaker_confidence":1}],"segments":[{"segment_id":"seg_a_late","meeting_id":"mtg_a","seq_num"
+:1,"speaker_id":"spk_other","speaker_name":"A 的全局名字","speaker_color":"#000000","start_ms":0,"end_ms":0,"raw_text":"","u
+tterance_ids":[],"is_merged":false,"status":"failed","explanation":{"segment_id":"seg_a_late","verbosity":"standard","s
+ections":{"talk":"","logic":"","relation":"","questions":""},"content_md":"","citations":[],"model":"","provider":"","i
+s_mock":false,"used_fallback":false,"latency_ms":0,"feedback":0,"error_message":"A 迟到错误"}}],"qas":[{"ask_id":"ask_a_lat
+e","meeting_id":"mtg_a","question":"q","answer_md":"a","citations":[],"is_mock":false,"status":"done","model":"","provi
+der":"","error_message":null}],"partialsByChannel":{},"renderedAttempts":{"seg_a_late":1},"lastError":"[EXPLAIN_FAILED]
+ A 迟到错误","rightDrawerTab":"ask","rightPreview":{"loading":false,"docId":null,"highlightChunkId":null,"data":null,"error
+":null},"askDraft":{"question":"","selectedText":null,"segmentId":null},"recluster":{"status":"idle","suggestions":[],"
+clusterCount":0,"utteranceCount":0,"error":null,"appliedCount":null}}"
+
+ ❯ tests/wave21MeetingStateIsolation.test.ts:305:7
+    303|         recluster: useMeetingStore.getState().recluster,
+    304|       }),
+    305|     ).toBe(snapshot);
+       |       ^
+    306|   });
+    307| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/8]⎯
+
+ FAIL  tests/wave21MeetingStateIsolation.test.ts > M21-FE-003 连续会议状态隔离 > AC-2 B 的异步加载晚于 C 返回：C 的 ID、文本及加载状态均正确
+AssertionError: expected 'mtg_b' to be 'mtg_c' // Object.is equality
+
+Expected: "mtg_c"
+Received: "mtg_b"
+
+ ❯ tests/wave21MeetingStateIsolation.test.ts:329:50
+    327|     dB.resolve([utterance('mtg_b', 'utt_b1', 'B 的旧加载')]);
+    328|     await pB;
+    329|     expect(useMeetingStore.getState().meetingId).toBe('mtg_c');
+       |                                                  ^
+    330|     expect(useMeetingStore.getState().utterances.map((u) => u.text)).t…
+    331|     expect(useMeetingStore.getState().loadingHistory).toBe(false);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/8]⎯
+
+ FAIL  tests/wave21MeetingStateIsolation.test.ts > M21-FE-003 连续会议状态隔离 > AC-2 说话人更新响应晚于 C 返回：不改 C 的转写与说话人
+AssertionError: expected 'B 的转写' to be 'C 的转写' // Object.is equality
+
+Expected: "C 的转写"
+Received: "B 的转写"
+
+ ❯ tests/wave21MeetingStateIsolation.test.ts:362:38
+    360|     expect(state.meetingId).toBe('mtg_c');
+    361|     expect(state.utterances).toHaveLength(1);
+    362|     expect(state.utterances[0].text).toBe('C 的转写');
+       |                                      ^
+    363|     expect(state.utterances[0].speaker_name).toBe('他人');
+    364|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/8]⎯
+
+ FAIL  tests/wave21MeetingStateIsolation.test.ts > M21-FE-003 连续会议状态隔离 > AC-2 重聚类响应晚于 C 返回：C 的重聚类状态不被 B 的建议覆盖
+AssertionError: expected 'loading' to be 'idle' // Object.is equality
+
+Expected: "idle"
+Received: "loading"
+
+ ❯ tests/wave21MeetingStateIsolation.test.ts:376:57
+    374| 
+    375|     emitStatus('mtg_c', 'listening', '评审 C');
+    376|     expect(useMeetingStore.getState().recluster.status).toBe('idle');
+       |                                                         ^
+    377| 
+    378|     d.resolve({
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/8]⎯
+
+ FAIL  tests/wave21MeetingStateIsolation.test.ts > M21-FE-003 连续会议状态隔离 > AC-2 追问响应晚于 C 返回：不写 C 的 qas，也不改 C 的加载状态
+AssertionError: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ tests/wave21MeetingStateIsolation.test.ts:412:55
+    410| 
+    411|     emitStatus('mtg_c', 'listening', '评审 C');
+    412|     expect(useMeetingStore.getState().askingQuestion).toBe(false);
+       |                                                       ^
+    413| 
+    414|     d.resolve({
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/8]⎯
+
+ FAIL  tests/wave21MeetingStateIsolation.test.ts > M21-FE-003 连续会议状态隔离 > 相同会议重复加载：只有最新一代结果落盘，旧一代晚到被丢弃
+AssertionError: expected [ '最新一次加载', '旧一次加载' ] to deeply equal [ '最新一次加载' ]
+
+- Expected
++ Received
+
+  [
+
+    "最新一次加载",
++   "旧一次加载",
+  ]
+
+ Test Files  1 failed (1)
+      Tests  8 failed | 2 passed (10)
+   Start at  14:18:43
+   Duration  3.23s (transform 211ms, setup 171ms, collect 226ms, tests 86ms, environment 926ms, prepare 152ms)
+
+ ❯ tests/wave21MeetingStateIsolation.test.ts:450:70
+    448|     await p1;
+    449| 
+    450|     expect(useMeetingStore.getState().utterances.map((u) => u.text)).t…
+       |                                                                      ^
+    451|     expect(useMeetingStore.getState().loadingHistory).toBe(false);
+    452|     expect(useMeetingStore.getState().meetingId).toBe('mtg_b');
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/8]⎯
+
+ FAIL  tests/wave21MeetingStateIsolation.test.ts > M21-FE-003 连续会议状态隔离 > 真实事件乱序：B 的 explain.done 先于 segment.created 到达仍
+生效；夹带的 A 迟到事件被忽略
+AssertionError: expected '先到的终稿A 的迟到增量' to be '先到的终稿' // Object.is equality
+
+Expected: "先到的终稿"
+Received: "先到的终稿A 的迟到增量"
+
+ ❯ tests/wave21MeetingStateIsolation.test.ts:486:79
+    484|       delta: 'A 的迟到增量',
+    485|     });
+    486|     expect(useMeetingStore.getState().segments[0].explanation?.section…
+       |                                                                               ^
+    487|   });
+    488| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/8]⎯
+
+(node:2064) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)

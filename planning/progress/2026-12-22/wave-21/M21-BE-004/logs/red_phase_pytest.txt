@@ -1,0 +1,847 @@
+﻿.FFFF.FFFF                                                               [100%]
+================================== FAILURES ===================================
+_ test_upload_overwrite_fault_matrix_restores_previous_generation[vector_add_after_delete] _
+
+app_factory = <function app_factory.<locals>._make at 0x00000224EE8B8CC0>
+auth_headers = {'X-MC-Token': 'mc-test-high-entropy-token-0123456789abcdef0123456789abcdef'}
+runtime_config = RuntimeConfig(host='127.0.0.1', port=0, auth_token='***', data_dir=WindowsPath('C:/Users/Lenovo/AppData/Local/Temp/pyt...ent', real_audio_capture_override=None, system_proxy_state='unavailable', system_proxy_url=None, log_file_enabled=True)
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x00000224EE7FAFD0>
+fault = 'vector_add_after_delete'
+
+    @pytest.mark.parametrize(
+        "fault",
+        ["stage_write", "vector_add_after_delete", "sqlite_save", "file_replace"],
+    )
+    def test_upload_overwrite_fault_matrix_restores_previous_generation(
+        app_factory: Callable[..., FastAPI],
+        auth_headers: dict[str, str],
+        runtime_config: RuntimeConfig,
+        monkeypatch: pytest.MonkeyPatch,
+        fault: str,
+    ) -> None:
+        app, client = _setup_two_docs(app_factory, auth_headers)
+        try:
+            docs = app.state.kb_repo.list_documents("default")
+            target = next(d for d in docs if d.filename == "alpha.md")
+            before = _generation_fingerprint(app, runtime_config)
+            disk_path = Path(target.file_path)
+    
+            if fault == "stage_write":
+                _install_stage_write_failure(monkeypatch)
+            elif fault == "vector_add_after_delete":
+                _install_vector_add_failure(monkeypatch)
+            elif fault == "sqlite_save":
+                _install_sqlite_save_failure(monkeypatch, app)
+            elif fault == "file_replace":
+                _install_file_replace_failure(monkeypatch, disk_path)
+    
+            resp = client.post(
+                "/api/v1/kbs/default/documents/upload",
+                headers=auth_headers,
+                files={
+                    "file": (
+                        "alpha.md",
+                        "# 甲文档\n\n甲文档第二版完全是新内容。\n".encode("utf-8"),
+                        "text/markdown",
+                    )
+                },
+                data={"conflict_policy": "overwrite"},
+            )
+            assert resp.status_code == 500, (fault, resp.status_code, resp.text)
+    
+>           _assert_same_generation(app, runtime_config, before)
+
+tests\test_kb_consistency_matrix.py:249: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+app = <fastapi.applications.FastAPI object at 0x00000224EECC6D50>
+runtime_config = RuntimeConfig(host='127.0.0.1', port=0, auth_token='***', data_dir=WindowsPath('C:/Users/Lenovo/AppData/Local/Temp/pyt...ent', real_audio_capture_override=None, system_proxy_state='unavailable', system_proxy_url=None, log_file_enabled=True)
+before = {'docs': {'doc_f1e22dbadbad': {'file_sha256': 'ffa421b4011df22a43ec335fd53283111386e415850bc7ab1c7a609cc9240c62', 'ver...rovider': 'mock', 'embedding_model': 'mock-embed', ...}, 'vector_table_rows': ['chk_904414f73d39', 'chk_b2c529e9bfe4']}
+
+    def _assert_same_generation(app: FastAPI, runtime_config: RuntimeConfig, before: dict[str, Any]) -> None:
+        after = _generation_fingerprint(app, runtime_config)
+>       assert after == before, "failed operation must leave every store on the same (previous) generation"
+E       AssertionError: failed operation must leave every store on the same (previous) generation
+E       assert {'docs': {'do...04414f73d39']} == {'docs': {'do...2c529e9bfe4']}
+E         
+E         Omitting 1 identical items, use -vv to show
+E         Differing items:
+E         {'vector_table_rows': ['chk_904414f73d39']} != {'vector_table_rows': ['chk_904414f73d39', 'chk_b2c529e9bfe4']}
+E         {'docs': {'doc_f1e22dbadbad': {'file_sha256': 'ffa421b4011df22a43ec335fd53283111386e415850bc7ab1c7a609cc9240c62', 'ver...on': '', 'content_sha256': '377409ee37749f6e8b9b9edd48d0fee8ed86017a7b21df9db5e25cf58a81f23c', 'chunk_count': 1, ...}}} != {'docs': {'doc_f1e22dbadbad': {'file_sha256': 'ffa421b4011df22a43ec335fd53283111386e415850bc7ab1c7a609cc9240c62', 'ver...on': '', 'content_sha256': '377409ee37749f...
+E         
+E         ...Full output truncated, use '-vv' to show
+
+tests\test_kb_consistency_matrix.py:116: AssertionError
+------------------------------ Captured log call ------------------------------
+ERROR    app.core.errors:errors.py:173 Unhandled internal error: RuntimeError
+Traceback (most recent call last):
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\middleware\errors.py", line 164, in __call__
+    await self.app(scope, receive, _send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\telemetry\_asgi.py", line 151, in __call__
+    await self.app(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\_body_limit.py", line 80, in __call__
+    await self.app(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\middleware\cors.py", line 91, in __call__
+    await self.simple_response(scope, receive, send, request_headers=headers)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\middleware\cors.py", line 149, in simple_response
+    await self.app(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\middleware\exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\middleware\asyncexitstack.py", line 18, in __call__
+    await self.app(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\routing.py", line 683, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 2929, in app
+    await route.handle(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 1916, in handle
+    await self.original_router.handle(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 3015, in handle
+    await included_router._handle_selected(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 1945, in _handle_selected
+    await original_route.handle(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 1373, in handle
+    await effective_context.app(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 175, in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 161, in app
+    response = await f(request)
+               ^^^^^^^^^^^^^^^^
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 762, in app
+    raw_response = await run_endpoint_function(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<3 lines>...
+    )
+    ^
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 381, in run_endpoint_function
+    return await dependant.call(**values)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "F:\chongwu-projects\meeting-copilot\backend\app\api\routes_kb.py", line 205, in upload_document
+    result = await service.upload_document(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<4 lines>...
+    )
+    ^
+  File "F:\chongwu-projects\meeting-copilot\backend\app\domain\kb\service.py", line 552, in upload_document
+    self._vector_store.upsert_document_vectors(
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+        kb_id, target_doc_id, vector_records, embed_result.dim
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "F:\chongwu-projects\meeting-copilot\backend\app\storage\vector_store.py", line 143, in upsert_document_vectors
+    table.add(arrow_table)
+    ~~~~~~~~~^^^^^^^^^^^^^
+  File "F:\chongwu-projects\meeting-copilot\backend\tests\test_kb_consistency_matrix.py", line 163, in _add
+    raise RuntimeError("injected vector add failure after delete")
+RuntimeError: injected vector add failure after delete
+_ test_upload_overwrite_fault_matrix_restores_previous_generation[sqlite_save] _
+
+app_factory = <function app_factory.<locals>._make at 0x00000224EE8BA2A0>
+auth_headers = {'X-MC-Token': 'mc-test-high-entropy-token-0123456789abcdef0123456789abcdef'}
+runtime_config = RuntimeConfig(host='127.0.0.1', port=0, auth_token='***', data_dir=WindowsPath('C:/Users/Lenovo/AppData/Local/Temp/pyt...ent', real_audio_capture_override=None, system_proxy_state='unavailable', system_proxy_url=None, log_file_enabled=True)
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x00000224EE8B5FD0>
+fault = 'sqlite_save'
+
+    @pytest.mark.parametrize(
+        "fault",
+        ["stage_write", "vector_add_after_delete", "sqlite_save", "file_replace"],
+    )
+    def test_upload_overwrite_fault_matrix_restores_previous_generation(
+        app_factory: Callable[..., FastAPI],
+        auth_headers: dict[str, str],
+        runtime_config: RuntimeConfig,
+        monkeypatch: pytest.MonkeyPatch,
+        fault: str,
+    ) -> None:
+        app, client = _setup_two_docs(app_factory, auth_headers)
+        try:
+            docs = app.state.kb_repo.list_documents("default")
+            target = next(d for d in docs if d.filename == "alpha.md")
+            before = _generation_fingerprint(app, runtime_config)
+            disk_path = Path(target.file_path)
+    
+            if fault == "stage_write":
+                _install_stage_write_failure(monkeypatch)
+            elif fault == "vector_add_after_delete":
+                _install_vector_add_failure(monkeypatch)
+            elif fault == "sqlite_save":
+                _install_sqlite_save_failure(monkeypatch, app)
+            elif fault == "file_replace":
+                _install_file_replace_failure(monkeypatch, disk_path)
+    
+            resp = client.post(
+                "/api/v1/kbs/default/documents/upload",
+                headers=auth_headers,
+                files={
+                    "file": (
+                        "alpha.md",
+                        "# 甲文档\n\n甲文档第二版完全是新内容。\n".encode("utf-8"),
+                        "text/markdown",
+                    )
+                },
+                data={"conflict_policy": "overwrite"},
+            )
+            assert resp.status_code == 500, (fault, resp.status_code, resp.text)
+    
+>           _assert_same_generation(app, runtime_config, before)
+
+tests\test_kb_consistency_matrix.py:249: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+app = <fastapi.applications.FastAPI object at 0x00000224EE8D1090>
+runtime_config = RuntimeConfig(host='127.0.0.1', port=0, auth_token='***', data_dir=WindowsPath('C:/Users/Lenovo/AppData/Local/Temp/pyt...ent', real_audio_capture_override=None, system_proxy_state='unavailable', system_proxy_url=None, log_file_enabled=True)
+before = {'docs': {'doc_86de6f0ec3e0': {'file_sha256': '9ee8c367afd4074470e96aca82ec05647b854aa0ea8f80a9c91182c47744aa96', 'ver...rovider': 'mock', 'embedding_model': 'mock-embed', ...}, 'vector_table_rows': ['chk_0e0f9ea83ae0', 'chk_af158587013d']}
+
+    def _assert_same_generation(app: FastAPI, runtime_config: RuntimeConfig, before: dict[str, Any]) -> None:
+        after = _generation_fingerprint(app, runtime_config)
+>       assert after == before, "failed operation must leave every store on the same (previous) generation"
+E       AssertionError: failed operation must leave every store on the same (previous) generation
+E       assert {'docs': {'do...f158587013d']} == {'docs': {'do...f158587013d']}
+E         
+E         Omitting 1 identical items, use -vv to show
+E         Differing items:
+E         {'vector_table_rows': ['chk_60197abb6b92', 'chk_af158587013d']} != {'vector_table_rows': ['chk_0e0f9ea83ae0', 'chk_af158587013d']}
+E         {'docs': {'doc_86de6f0ec3e0': {'file_sha256': '9ee8c367afd4074470e96aca82ec05647b854aa0ea8f80a9c91182c47744aa96', 'ver...on': '', 'content_sha256': 'b4a8db391bb546d7f11571edc9bac5644124e4e37a049342229956d06f3a8439', 'chunk_count': 1, ...}}} != {'docs': {'doc_86de6f0ec3e0': {'file_sha256': '9ee8c367afd4074470e96aca82ec05647b854aa0ea8f80a9c91182c47744aa96', 'ver...on': '', 'content_sha2...
+E         
+E         ...Full output truncated, use '-vv' to show
+
+tests\test_kb_consistency_matrix.py:116: AssertionError
+------------------------------ Captured log call ------------------------------
+ERROR    app.core.errors:errors.py:173 Unhandled internal error: RuntimeError
+Traceback (most recent call last):
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\middleware\errors.py", line 164, in __call__
+    await self.app(scope, receive, _send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\telemetry\_asgi.py", line 151, in __call__
+    await self.app(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\_body_limit.py", line 80, in __call__
+    await self.app(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\middleware\cors.py", line 91, in __call__
+    await self.simple_response(scope, receive, send, request_headers=headers)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\middleware\cors.py", line 149, in simple_response
+    await self.app(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\middleware\exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\middleware\asyncexitstack.py", line 18, in __call__
+    await self.app(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\routing.py", line 683, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 2929, in app
+    await route.handle(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 1916, in handle
+    await self.original_router.handle(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 3015, in handle
+    await included_router._handle_selected(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 1945, in _handle_selected
+    await original_route.handle(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 1373, in handle
+    await effective_context.app(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 175, in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 161, in app
+    response = await f(request)
+               ^^^^^^^^^^^^^^^^
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 762, in app
+    raw_response = await run_endpoint_function(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<3 lines>...
+    )
+    ^
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 381, in run_endpoint_function
+    return await dependant.call(**values)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "F:\chongwu-projects\meeting-copilot\backend\app\api\routes_kb.py", line 205, in upload_document
+    result = await service.upload_document(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<4 lines>...
+    )
+    ^
+  File "F:\chongwu-projects\meeting-copilot\backend\app\domain\kb\service.py", line 557, in upload_document
+    saved_doc = self._kb_repo.save_document_with_chunks(
+        doc_id=target_doc_id,
+    ...<11 lines>...
+        overwrite=is_overwrite,
+    )
+  File "F:\chongwu-projects\meeting-copilot\backend\tests\test_kb_consistency_matrix.py", line 177, in _save
+    raise RuntimeError("injected sqlite save failure")
+RuntimeError: injected sqlite save failure
+_ test_upload_overwrite_fault_matrix_restores_previous_generation[file_replace] _
+
+app_factory = <function app_factory.<locals>._make at 0x00000224EE8BA660>
+auth_headers = {'X-MC-Token': 'mc-test-high-entropy-token-0123456789abcdef0123456789abcdef'}
+runtime_config = RuntimeConfig(host='127.0.0.1', port=0, auth_token='***', data_dir=WindowsPath('C:/Users/Lenovo/AppData/Local/Temp/pyt...ent', real_audio_capture_override=None, system_proxy_state='unavailable', system_proxy_url=None, log_file_enabled=True)
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x00000224EEB6FDF0>
+fault = 'file_replace'
+
+    @pytest.mark.parametrize(
+        "fault",
+        ["stage_write", "vector_add_after_delete", "sqlite_save", "file_replace"],
+    )
+    def test_upload_overwrite_fault_matrix_restores_previous_generation(
+        app_factory: Callable[..., FastAPI],
+        auth_headers: dict[str, str],
+        runtime_config: RuntimeConfig,
+        monkeypatch: pytest.MonkeyPatch,
+        fault: str,
+    ) -> None:
+        app, client = _setup_two_docs(app_factory, auth_headers)
+        try:
+            docs = app.state.kb_repo.list_documents("default")
+            target = next(d for d in docs if d.filename == "alpha.md")
+            before = _generation_fingerprint(app, runtime_config)
+            disk_path = Path(target.file_path)
+    
+            if fault == "stage_write":
+                _install_stage_write_failure(monkeypatch)
+            elif fault == "vector_add_after_delete":
+                _install_vector_add_failure(monkeypatch)
+            elif fault == "sqlite_save":
+                _install_sqlite_save_failure(monkeypatch, app)
+            elif fault == "file_replace":
+                _install_file_replace_failure(monkeypatch, disk_path)
+    
+            resp = client.post(
+                "/api/v1/kbs/default/documents/upload",
+                headers=auth_headers,
+                files={
+                    "file": (
+                        "alpha.md",
+                        "# 甲文档\n\n甲文档第二版完全是新内容。\n".encode("utf-8"),
+                        "text/markdown",
+                    )
+                },
+                data={"conflict_policy": "overwrite"},
+            )
+            assert resp.status_code == 500, (fault, resp.status_code, resp.text)
+    
+>           _assert_same_generation(app, runtime_config, before)
+
+tests\test_kb_consistency_matrix.py:249: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+app = <fastapi.applications.FastAPI object at 0x00000224EEB925D0>
+runtime_config = RuntimeConfig(host='127.0.0.1', port=0, auth_token='***', data_dir=WindowsPath('C:/Users/Lenovo/AppData/Local/Temp/pyt...ent', real_audio_capture_override=None, system_proxy_state='unavailable', system_proxy_url=None, log_file_enabled=True)
+before = {'docs': {'doc_b1904b172af2': {'file_sha256': 'ffa421b4011df22a43ec335fd53283111386e415850bc7ab1c7a609cc9240c62', 'ver...rovider': 'mock', 'embedding_model': 'mock-embed', ...}, 'vector_table_rows': ['chk_42be364af390', 'chk_ab3480d01516']}
+
+    def _assert_same_generation(app: FastAPI, runtime_config: RuntimeConfig, before: dict[str, Any]) -> None:
+        after = _generation_fingerprint(app, runtime_config)
+>       assert after == before, "failed operation must leave every store on the same (previous) generation"
+E       AssertionError: failed operation must leave every store on the same (previous) generation
+E       assert {'docs': {'do...71497e3a6c2']} == {'docs': {'do...b3480d01516']}
+E         
+E         Omitting 1 identical items, use -vv to show
+E         Differing items:
+E         {'vector_table_rows': ['chk_42be364af390', 'chk_771497e3a6c2']} != {'vector_table_rows': ['chk_42be364af390', 'chk_ab3480d01516']}
+E         {'docs': {'doc_b1904b172af2': {'file_sha256': 'ffa421b4011df22a43ec335fd53283111386e415850bc7ab1c7a609cc9240c62', 'ver...on': '', 'content_sha256': '377409ee37749f6e8b9b9edd48d0fee8ed86017a7b21df9db5e25cf58a81f23c', 'chunk_count': 1, ...}}} != {'docs': {'doc_b1904b172af2': {'file_sha256': 'ffa421b4011df22a43ec335fd53283111386e415850bc7ab1c7a609cc9240c62', 'ver...on': '', 'content_sha2...
+E         
+E         ...Full output truncated, use '-vv' to show
+
+tests\test_kb_consistency_matrix.py:116: AssertionError
+------------------------------ Captured log call ------------------------------
+ERROR    app.core.errors:errors.py:173 Unhandled internal error: OSError
+Traceback (most recent call last):
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\middleware\errors.py", line 164, in __call__
+    await self.app(scope, receive, _send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\telemetry\_asgi.py", line 151, in __call__
+    await self.app(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\_body_limit.py", line 80, in __call__
+    await self.app(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\middleware\cors.py", line 91, in __call__
+    await self.simple_response(scope, receive, send, request_headers=headers)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\middleware\cors.py", line 149, in simple_response
+    await self.app(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\middleware\exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\middleware\asyncexitstack.py", line 18, in __call__
+    await self.app(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\routing.py", line 683, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 2929, in app
+    await route.handle(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 1916, in handle
+    await self.original_router.handle(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 3015, in handle
+    await included_router._handle_selected(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 1945, in _handle_selected
+    await original_route.handle(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 1373, in handle
+    await effective_context.app(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 175, in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 161, in app
+    response = await f(request)
+               ^^^^^^^^^^^^^^^^
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 762, in app
+    raw_response = await run_endpoint_function(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<3 lines>...
+    )
+    ^
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 381, in run_endpoint_function
+    return await dependant.call(**values)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "F:\chongwu-projects\meeting-copilot\backend\app\api\routes_kb.py", line 205, in upload_document
+    result = await service.upload_document(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<4 lines>...
+    )
+    ^
+  File "F:\chongwu-projects\meeting-copilot\backend\app\domain\kb\service.py", line 581, in upload_document
+    os.replace(tmp_path, disk_path)
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "F:\chongwu-projects\meeting-copilot\backend\tests\test_kb_consistency_matrix.py", line 202, in _replace
+    raise OSError("injected file replace failure")
+OSError: injected file replace failure
+_______ test_embedding_meta_write_failure_restores_previous_generation ________
+
+app_factory = <function app_factory.<locals>._make at 0x00000224EECE5DA0>
+auth_headers = {'X-MC-Token': 'mc-test-high-entropy-token-0123456789abcdef0123456789abcdef'}
+runtime_config = RuntimeConfig(host='127.0.0.1', port=0, auth_token='***', data_dir=WindowsPath('C:/Users/Lenovo/AppData/Local/Temp/pyt...ent', real_audio_capture_override=None, system_proxy_state='unavailable', system_proxy_url=None, log_file_enabled=True)
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x00000224EECB2CF0>
+
+    def test_embedding_meta_write_failure_restores_previous_generation(
+        app_factory: Callable[..., FastAPI],
+        auth_headers: dict[str, str],
+        runtime_config: RuntimeConfig,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """单文档 KB（other_chunk_count == 0）的 update_kb_embedding_meta 故障点。"""
+        app = app_factory()
+        with TestClient(app, raise_server_exceptions=False) as client:
+            up = _upload(client, auth_headers, "solo.md", "# 单独文档\n\n单独文档第一版。\n")
+            doc_id = up["id"]
+            before = _generation_fingerprint(app, runtime_config)
+            _install_embedding_meta_failure(monkeypatch, app)
+    
+            resp = client.post(
+                "/api/v1/kbs/default/documents/upload",
+                headers=auth_headers,
+                files={
+                    "file": (
+                        "solo.md",
+                        "# 单独文档\n\n单独文档第二版新内容。\n".encode("utf-8"),
+                        "text/markdown",
+                    )
+                },
+                data={"conflict_policy": "overwrite"},
+            )
+            assert resp.status_code == 500
+>           _assert_same_generation(app, runtime_config, before)
+
+tests\test_kb_consistency_matrix.py:282: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+app = <fastapi.applications.FastAPI object at 0x00000224EED987D0>
+runtime_config = RuntimeConfig(host='127.0.0.1', port=0, auth_token='***', data_dir=WindowsPath('C:/Users/Lenovo/AppData/Local/Temp/pyt...ent', real_audio_capture_override=None, system_proxy_state='unavailable', system_proxy_url=None, log_file_enabled=True)
+before = {'docs': {'doc_894683daddf4': {'file_sha256': '58c7a1d118a7824ff3210f4d368130228f6d73c2a502e08a8ab72853b98570bb', 'ver...nt': 1, 'embedding_provider': 'mock', 'embedding_model': 'mock-embed', ...}, 'vector_table_rows': ['chk_f3fab1075eb2']}
+
+    def _assert_same_generation(app: FastAPI, runtime_config: RuntimeConfig, before: dict[str, Any]) -> None:
+        after = _generation_fingerprint(app, runtime_config)
+>       assert after == before, "failed operation must leave every store on the same (previous) generation"
+E       AssertionError: failed operation must leave every store on the same (previous) generation
+E       assert {'docs': {'do...3c334f6e977']} == {'docs': {'do...3fab1075eb2']}
+E         
+E         Omitting 1 identical items, use -vv to show
+E         Differing items:
+E         {'vector_table_rows': ['chk_e3c334f6e977']} != {'vector_table_rows': ['chk_f3fab1075eb2']}
+E         {'docs': {'doc_894683daddf4': {'file_sha256': '58c7a1d118a7824ff3210f4d368130228f6d73c2a502e08a8ab72853b98570bb', 'version': '', 'content_sha256': '9ed506c4c00911dcda9e13ea6334962995c334d0f0ec293f811b1ddc5adf55e5', 'chunk_count': 1, ...}}} != {'docs': {'doc_894683daddf4': {'file_sha256': '58c7a1d118a7824ff3210f4d368130228f6d73c2a502e08a8ab72853b98570bb', 'version': '', 'content_sha256': '01fdec6698e0b0003f516e2f5036c9a3aeb6...
+E         
+E         ...Full output truncated, use '-vv' to show
+
+tests\test_kb_consistency_matrix.py:116: AssertionError
+------------------------------ Captured log call ------------------------------
+ERROR    app.core.errors:errors.py:173 Unhandled internal error: RuntimeError
+Traceback (most recent call last):
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\middleware\errors.py", line 164, in __call__
+    await self.app(scope, receive, _send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\telemetry\_asgi.py", line 151, in __call__
+    await self.app(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\_body_limit.py", line 80, in __call__
+    await self.app(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\middleware\cors.py", line 91, in __call__
+    await self.simple_response(scope, receive, send, request_headers=headers)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\middleware\cors.py", line 149, in simple_response
+    await self.app(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\middleware\exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\middleware\asyncexitstack.py", line 18, in __call__
+    await self.app(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\routing.py", line 683, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 2929, in app
+    await route.handle(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 1916, in handle
+    await self.original_router.handle(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 3015, in handle
+    await included_router._handle_selected(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 1945, in _handle_selected
+    await original_route.handle(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 1373, in handle
+    await effective_context.app(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 175, in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 161, in app
+    response = await f(request)
+               ^^^^^^^^^^^^^^^^
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 762, in app
+    raw_response = await run_endpoint_function(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<3 lines>...
+    )
+    ^
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 381, in run_endpoint_function
+    return await dependant.call(**values)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "F:\chongwu-projects\meeting-copilot\backend\app\api\routes_kb.py", line 205, in upload_document
+    result = await service.upload_document(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<4 lines>...
+    )
+    ^
+  File "F:\chongwu-projects\meeting-copilot\backend\app\domain\kb\service.py", line 574, in upload_document
+    self._kb_repo.update_kb_embedding_meta(
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+        kb_id,
+        ^^^^^^
+    ...<2 lines>...
+        embedding_dim=embed_result.dim,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "F:\chongwu-projects\meeting-copilot\backend\tests\test_kb_consistency_matrix.py", line 191, in _update
+    raise RuntimeError("injected embedding metadata write failure")
+RuntimeError: injected embedding metadata write failure
+__________ test_reparse_sqlite_failure_restores_previous_generation ___________
+
+app_factory = <function app_factory.<locals>._make at 0x00000224EED71080>
+auth_headers = {'X-MC-Token': 'mc-test-high-entropy-token-0123456789abcdef0123456789abcdef'}
+runtime_config = RuntimeConfig(host='127.0.0.1', port=0, auth_token='***', data_dir=WindowsPath('C:/Users/Lenovo/AppData/Local/Temp/pyt...ent', real_audio_capture_override=None, system_proxy_state='unavailable', system_proxy_url=None, log_file_enabled=True)
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x00000224EEC14B50>
+
+    def test_reparse_sqlite_failure_restores_previous_generation(
+        app_factory: Callable[..., FastAPI],
+        auth_headers: dict[str, str],
+        runtime_config: RuntimeConfig,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        app = app_factory()
+        with TestClient(app, raise_server_exceptions=False) as client:
+            up = _upload(client, auth_headers, "reparse.md", "# 重解析\n\n重解析第一版。\n")
+            doc_id = up["id"]
+            before = _generation_fingerprint(app, runtime_config)
+            _install_sqlite_save_failure(monkeypatch, app)
+    
+            resp = client.post(f"/api/v1/documents/{doc_id}/reparse", headers=auth_headers)
+            assert resp.status_code == 500
+>           _assert_same_generation(app, runtime_config, before)
+
+tests\test_kb_consistency_matrix.py:322: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+app = <fastapi.applications.FastAPI object at 0x00000224EED9B890>
+runtime_config = RuntimeConfig(host='127.0.0.1', port=0, auth_token='***', data_dir=WindowsPath('C:/Users/Lenovo/AppData/Local/Temp/pyt...ent', real_audio_capture_override=None, system_proxy_state='unavailable', system_proxy_url=None, log_file_enabled=True)
+before = {'docs': {'doc_82750ad1f9c6': {'file_sha256': '2f746e40a65cb4cde3b468041efe08ea8bb9900a50ca942968a4eda376b28159', 'ver...nt': 1, 'embedding_provider': 'mock', 'embedding_model': 'mock-embed', ...}, 'vector_table_rows': ['chk_440f4d3f7f4d']}
+
+    def _assert_same_generation(app: FastAPI, runtime_config: RuntimeConfig, before: dict[str, Any]) -> None:
+        after = _generation_fingerprint(app, runtime_config)
+>       assert after == before, "failed operation must leave every store on the same (previous) generation"
+E       AssertionError: failed operation must leave every store on the same (previous) generation
+E       assert {'docs': {'do...07b4521d77a']} == {'docs': {'do...40f4d3f7f4d']}
+E         
+E         Omitting 1 identical items, use -vv to show
+E         Differing items:
+E         {'vector_table_rows': ['chk_d07b4521d77a']} != {'vector_table_rows': ['chk_440f4d3f7f4d']}
+E         {'docs': {'doc_82750ad1f9c6': {'file_sha256': '2f746e40a65cb4cde3b468041efe08ea8bb9900a50ca942968a4eda376b28159', 'version': '', 'content_sha256': 'cd738033c3f1d5236a1bed9df9c82b3369d2266cbfe749f4210572ba7aae5fe9', 'chunk_count': 1, ...}}} != {'docs': {'doc_82750ad1f9c6': {'file_sha256': '2f746e40a65cb4cde3b468041efe08ea8bb9900a50ca942968a4eda376b28159', 'version': '', 'content_sha256': 'cd738033c3f1d5236a1bed9df9c82b3369d2...
+E         
+E         ...Full output truncated, use '-vv' to show
+
+tests\test_kb_consistency_matrix.py:116: AssertionError
+------------------------------ Captured log call ------------------------------
+ERROR    app.core.errors:errors.py:173 Unhandled internal error: RuntimeError
+Traceback (most recent call last):
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\middleware\errors.py", line 164, in __call__
+    await self.app(scope, receive, _send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\telemetry\_asgi.py", line 151, in __call__
+    await self.app(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\_body_limit.py", line 80, in __call__
+    await self.app(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\middleware\cors.py", line 91, in __call__
+    await self.simple_response(scope, receive, send, request_headers=headers)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\middleware\cors.py", line 149, in simple_response
+    await self.app(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\middleware\exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\middleware\asyncexitstack.py", line 18, in __call__
+    await self.app(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\routing.py", line 683, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 2929, in app
+    await route.handle(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 1916, in handle
+    await self.original_router.handle(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 3015, in handle
+    await included_router._handle_selected(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 1945, in _handle_selected
+    await original_route.handle(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 1373, in handle
+    await effective_context.app(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 175, in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 161, in app
+    response = await f(request)
+               ^^^^^^^^^^^^^^^^
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 762, in app
+    raw_response = await run_endpoint_function(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<3 lines>...
+    )
+    ^
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 381, in run_endpoint_function
+    return await dependant.call(**values)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "F:\chongwu-projects\meeting-copilot\backend\app\api\routes_kb.py", line 252, in reparse_document
+    result = await service.reparse_document(doc_id)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "F:\chongwu-projects\meeting-copilot\backend\app\domain\kb\service.py", line 733, in reparse_document
+    saved = self._kb_repo.save_document_with_chunks(
+        doc_id=doc.id,
+    ...<11 lines>...
+        overwrite=True,
+    )
+  File "F:\chongwu-projects\meeting-copilot\backend\tests\test_kb_consistency_matrix.py", line 177, in _save
+    raise RuntimeError("injected sqlite save failure")
+RuntimeError: injected sqlite save failure
+____ test_consistency_audit_detects_orphan_vectors_without_deleting_files _____
+
+app_factory = <function app_factory.<locals>._make at 0x00000224EEA88B80>
+auth_headers = {'X-MC-Token': 'mc-test-high-entropy-token-0123456789abcdef0123456789abcdef'}
+runtime_config = RuntimeConfig(host='127.0.0.1', port=0, auth_token='***', data_dir=WindowsPath('C:/Users/Lenovo/AppData/Local/Temp/pyt...ent', real_audio_capture_override=None, system_proxy_state='unavailable', system_proxy_url=None, log_file_enabled=True)
+
+    def test_consistency_audit_detects_orphan_vectors_without_deleting_files(
+        app_factory: Callable[..., FastAPI],
+        auth_headers: dict[str, str],
+        runtime_config: RuntimeConfig,
+    ) -> None:
+        """已有不一致可被集合对账检测到；不得自动删除原文。"""
+        app = app_factory()
+        with TestClient(app) as client:
+            up = _upload(client, auth_headers, "audit.md", "# 对账文档\n\n对账正文。\n")
+            doc_id = up["id"]
+    
+>           report = app.state.kb_service.audit_consistency()
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E           AttributeError: 'KBService' object has no attribute 'audit_consistency'
+
+tests\test_kb_consistency_matrix.py:336: AttributeError
+_______ test_startup_recovery_cleans_orphan_staging_files_idempotently ________
+
+app_factory = <function app_factory.<locals>._make at 0x00000224EEA88540>
+auth_headers = {'X-MC-Token': 'mc-test-high-entropy-token-0123456789abcdef0123456789abcdef'}
+runtime_config = RuntimeConfig(host='127.0.0.1', port=0, auth_token='***', data_dir=WindowsPath('C:/Users/Lenovo/AppData/Local/Temp/pyt...ent', real_audio_capture_override=None, system_proxy_state='unavailable', system_proxy_url=None, log_file_enabled=True)
+
+    def test_startup_recovery_cleans_orphan_staging_files_idempotently(
+        app_factory: Callable[..., FastAPI],
+        auth_headers: dict[str, str],
+        runtime_config: RuntimeConfig,
+    ) -> None:
+        app = app_factory()
+        with TestClient(app) as client:
+            up = _upload(client, auth_headers, "stage.md", "# 暂存\n\n暂存清理测试。\n")
+            doc_id = up["id"]
+            kb_dir = runtime_config.kb_files_dir / "default"
+            leftover = kb_dir / f".{doc_id}.md.deadbeef.tmp"
+            leftover.write_bytes(b"leftover")
+    
+>           first = app.state.kb_service.recover_after_restart()
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E           AttributeError: 'KBService' object has no attribute 'recover_after_restart'
+
+tests\test_kb_consistency_matrix.py:366: AttributeError
+________ test_overwrite_preserves_original_file_on_persistence_failure ________
+
+app_factory = <function app_factory.<locals>._make at 0x00000224EEA89E40>
+auth_headers = {'X-MC-Token': 'mc-test-high-entropy-token-0123456789abcdef0123456789abcdef'}
+runtime_config = RuntimeConfig(host='127.0.0.1', port=0, auth_token='***', data_dir=WindowsPath('C:/Users/Lenovo/AppData/Local/Temp/pyt...ent', real_audio_capture_override=None, system_proxy_state='unavailable', system_proxy_url=None, log_file_enabled=True)
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x00000224EEB01B80>
+
+    def test_overwrite_preserves_original_file_on_persistence_failure(
+        app_factory: Callable[..., FastAPI],
+        auth_headers: dict[str, str],
+        runtime_config: RuntimeConfig,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        app = app_factory()
+        original_bytes = "# 原始规范 V1.0\n\n原始磁盘内容必须保持完好。\n".encode("utf-8")
+        new_bytes = "# 新版规范 V2.0\n\n写入异常时不得覆盖旧磁盘文件。\n".encode("utf-8")
+    
+        with TestClient(app, raise_server_exceptions=False) as client:
+            up1 = client.post(
+                "/api/v1/kbs/default/documents/upload",
+                headers=auth_headers,
+                files={"file": ("atomic-test.md", original_bytes, "text/markdown")},
+            )
+            assert up1.status_code == 201
+            doc_id = up1.json()["id"]
+            disk_file = runtime_config.kb_files_dir / "default" / f"{doc_id}.md"
+            assert disk_file.read_bytes() == original_bytes
+            old_chunk_ids = sorted(
+                c["id"] for c in client.get(f"/api/v1/documents/{doc_id}", headers=auth_headers).json()["chunks"]
+            )
+    
+            def _vector_ids() -> list[str]:
+                import lancedb
+    
+                db = lancedb.connect(str(runtime_config.lancedb_dir))
+                return sorted(
+                    str(row["chunk_id"])
+                    for row in db.open_table("kb_vectors_default").to_arrow().to_pylist()
+                    if str(row["doc_id"]) == doc_id
+                )
+    
+            assert _vector_ids() == old_chunk_ids
+    
+            # Simulate failure during SQLite commit after temp staging & vector update
+            def _boom(*args: object, **kwargs: object) -> object:
+                raise RuntimeError("simulated sqlite commit failure")
+    
+            monkeypatch.setattr(app.state.kb_repo, "save_document_with_chunks", _boom)
+    
+            up2 = client.post(
+                "/api/v1/kbs/default/documents/upload",
+                headers=auth_headers,
+                files={"file": ("atomic-test.md", new_bytes, "text/markdown")},
+                data={"conflict_policy": "overwrite"},
+            )
+            assert up2.status_code == 500
+    
+            # Original disk file must remain completely untouched, with zero leftover .tmp files
+            assert disk_file.read_bytes() == original_bytes
+            leftover_tmps = list((runtime_config.kb_files_dir / "default").glob("*.tmp"))
+            assert leftover_tmps == []
+    
+            # Original preview record in SQLite is still intact
+            preview = client.get(f"/api/v1/documents/{doc_id}", headers=auth_headers)
+            assert preview.status_code == 200
+            assert "原始磁盘内容必须保持完好" in preview.json()["content_md"]
+    
+            # M21-BE-004: LanceDB must NOT be left on the new generation. The SQLite chunk_id
+            # set and the LanceDB chunk_id set must still intersect (same generation).
+>           assert _vector_ids() == old_chunk_ids
+E           AssertionError: assert ['chk_83ab1a388673'] == ['chk_4e857732f8e3']
+E             
+E             At index 0 diff: 'chk_83ab1a388673' != 'chk_4e857732f8e3'
+E             Use -v to get more diff
+
+tests\test_kb_api.py:652: AssertionError
+------------------------------ Captured log call ------------------------------
+ERROR    app.core.errors:errors.py:173 Unhandled internal error: RuntimeError
+Traceback (most recent call last):
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\middleware\errors.py", line 164, in __call__
+    await self.app(scope, receive, _send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\telemetry\_asgi.py", line 151, in __call__
+    await self.app(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\_body_limit.py", line 80, in __call__
+    await self.app(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\middleware\cors.py", line 91, in __call__
+    await self.simple_response(scope, receive, send, request_headers=headers)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\middleware\cors.py", line 149, in simple_response
+    await self.app(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\middleware\exceptions.py", line 63, in __call__
+    await wrap_app_handling_exceptions(self.app, conn)(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\middleware\asyncexitstack.py", line 18, in __call__
+    await self.app(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\routing.py", line 683, in __call__
+    await self.middleware_stack(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 2929, in app
+    await route.handle(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 1916, in handle
+    await self.original_router.handle(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 3015, in handle
+    await included_router._handle_selected(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 1945, in _handle_selected
+    await original_route.handle(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 1373, in handle
+    await effective_context.app(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 175, in app
+    await wrap_app_handling_exceptions(app, request)(scope, receive, send)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\_exception_handler.py", line 53, in wrapped_app
+    raise exc
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\starlette\_exception_handler.py", line 42, in wrapped_app
+    await app(scope, receive, sender)
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 161, in app
+    response = await f(request)
+               ^^^^^^^^^^^^^^^^
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 762, in app
+    raw_response = await run_endpoint_function(
+                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<3 lines>...
+    )
+    ^
+  File "F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\routing.py", line 381, in run_endpoint_function
+    return await dependant.call(**values)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "F:\chongwu-projects\meeting-copilot\backend\app\api\routes_kb.py", line 205, in upload_document
+    result = await service.upload_document(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<4 lines>...
+    )
+    ^
+  File "F:\chongwu-projects\meeting-copilot\backend\app\domain\kb\service.py", line 557, in upload_document
+    saved_doc = self._kb_repo.save_document_with_chunks(
+        doc_id=target_doc_id,
+    ...<11 lines>...
+        overwrite=is_overwrite,
+    )
+  File "F:\chongwu-projects\meeting-copilot\backend\tests\test_kb_api.py", line 628, in _boom
+    raise RuntimeError("simulated sqlite commit failure")
+RuntimeError: simulated sqlite commit failure
+============================== warnings summary ===============================
+.venv\Lib\site-packages\fastapi\testclient.py:1
+  F:\chongwu-projects\meeting-copilot\backend\.venv\Lib\site-packages\fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+8 failed, 2 passed, 1 warning in 9.19s

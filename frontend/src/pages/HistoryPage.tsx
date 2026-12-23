@@ -64,6 +64,7 @@ import { formatDurationMs } from '../stores/meetingStore';
 import { useThemeStore } from '../stores/themeStore';
 import type {
   HistoryMeetingItem,
+  KnowledgeBaseSummary,
   MeetingQaItem,
   MeetingSearchHit,
   MeetingSegment,
@@ -87,6 +88,60 @@ export interface HistoryPageProps {
   initialMeetingId?: string | null;
   initialTab?: HistoryDetailTab;
   onOpenCommandPalette?: () => void;
+}
+
+type ClipboardCopyOutcome =
+  | { ok: true }
+  | { ok: false; reason: 'unavailable' | 'denied' | 'error'; message: string };
+
+async function writeTextToClipboard(text: string): Promise<ClipboardCopyOutcome> {
+  if (
+    typeof navigator === 'undefined' ||
+    !navigator.clipboard ||
+    typeof navigator.clipboard.writeText !== 'function'
+  ) {
+    return { ok: false, reason: 'unavailable', message: '当前环境不支持访问剪贴板' };
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    return { ok: true };
+  } catch (err) {
+    const name = err instanceof Error ? err.name : '';
+    if (name === 'NotAllowedError' || name === 'SecurityError') {
+      return { ok: false, reason: 'denied', message: '剪贴板访问被拒绝' };
+    }
+    return {
+      ok: false,
+      reason: 'error',
+      message: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+function clipboardCopyFailureMessage(
+  outcome: Exclude<ClipboardCopyOutcome, { ok: true }>,
+): string {
+  if (outcome.reason === 'unavailable') {
+    return '剪贴板不可用，未复制纪要；请手动选择纪要正文复制。';
+  }
+  if (outcome.reason === 'denied') {
+    return '剪贴板访问被拒绝，未复制纪要；请允许剪贴板权限后重试，或手动选择纪要正文复制。';
+  }
+  return `复制纪要失败：${outcome.message}`;
+}
+
+interface DepositSnapshot {
+  meetingId: string;
+  title: string;
+  contentMd: string;
+  filename: string;
+}
+
+interface DepositFailurePrompt {
+  snapshot: DepositSnapshot;
+  stage: 'upload' | 'copy';
+  kbName: string | null;
+  message: string;
 }
 
 function formatError(err: unknown): string {
@@ -280,6 +335,8 @@ export function HistoryPage({
     {},
   );
   const [copiedSummary, setCopiedSummary] = useState(false);
+  const [depositBusyIds, setDepositBusyIds] = useState<Record<string, boolean>>({});
+  const [depositFailure, setDepositFailure] = useState<DepositFailurePrompt | null>(null);
 
   const generatingSummary = Boolean(selectedMeetingId && generatingIds[selectedMeetingId]);
   const savingSummary = Boolean(selectedMeetingId && savingIds[selectedMeetingId]);
@@ -288,6 +345,7 @@ export function HistoryPage({
     selectedMeetingId && exportingTranscriptIds[selectedMeetingId],
   );
   const exportBusy = exportingSummary || exportingTranscript;
+  const depositBusy = Boolean(selectedMeetingId && depositBusyIds[selectedMeetingId]);
 
   // Embedded cross-meeting search
   const [searchQuery, setSearchQuery] = useState('');
@@ -309,6 +367,7 @@ export function HistoryPage({
   const searchReqIdRef = useRef(0);
   const mountedRef = useRef(true);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const depositInFlightRef = useRef<Set<string>>(new Set());
   const activeMeetingIdRef = useRef<string | null>(selectedMeetingId);
   activeMeetingIdRef.current = selectedMeetingId;
   const meetingsRef = useRef<HistoryMeetingItem[]>(meetings);
@@ -628,14 +687,13 @@ export function HistoryPage({
     if (!content) {
       return;
     }
-    try {
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(content);
-      }
-    } catch {
-      // Clipboard may be unavailable in headless tests
-    }
+    const outcome = await writeTextToClipboard(content);
     if (!mountedRef.current) {
+      return;
+    }
+    if (!outcome.ok) {
+      setCopiedSummary(false);
+      toast.error(clipboardCopyFailureMessage(outcome));
       return;
     }
     setCopiedSummary(true);
@@ -971,34 +1029,120 @@ function renderBentoLines(
   );
 }
 
-  const handleDepositToKb = async () => {
-    if (!summary?.content_md) {
+  const captureDepositSnapshot = (): DepositSnapshot | null => {
+    if (!selectedMeetingId || !summary?.content_md) {
+      return null;
+    }
+    const title = selectedMeeting?.title || selectedMeeting?.id || '会议纪要';
+    return {
+      meetingId: selectedMeetingId,
+      title,
+      contentMd: summary.content_md,
+      filename: `${title.replace(/[\\/:*?"<>|]/g, '_')}.md`,
+    };
+  };
+
+  const handleDepositCopyFallback = async (snapshot: DepositSnapshot, cause?: string) => {
+    const outcome = await writeTextToClipboard(snapshot.contentMd);
+    if (!mountedRef.current) {
       return;
     }
-    const filename = `${(selectedMeeting?.title || '会议纪要').replace(/[\\/:*?"<>|]/g, '_')}.md`;
-    if (
-      apiClient &&
-      typeof apiClient.listKnowledgeBases === 'function' &&
-      typeof apiClient.uploadKbDocument === 'function'
-    ) {
+    if (outcome.ok) {
+      setDepositFailure(null);
+      toast.info('已复制纪要 Markdown 内容，可在知识库页面导入沉淀');
+      return;
+    }
+    const detail = clipboardCopyFailureMessage(outcome);
+    setDepositFailure({
+      snapshot,
+      stage: 'copy',
+      kbName: null,
+      message: cause ? `${cause}：${detail}` : detail,
+    });
+    toast.error(detail);
+  };
+
+  const handleDepositToKb = async (presetSnapshot?: DepositSnapshot) => {
+    const snapshot = presetSnapshot ?? captureDepositSnapshot();
+    if (!snapshot) {
+      return;
+    }
+    if (depositInFlightRef.current.has(snapshot.meetingId)) {
+      return;
+    }
+    depositInFlightRef.current.add(snapshot.meetingId);
+    setDepositBusyIds((prev) => ({ ...prev, [snapshot.meetingId]: true }));
+    setDepositFailure(null);
+
+    try {
+      if (
+        !apiClient ||
+        typeof apiClient.listKnowledgeBases !== 'function' ||
+        typeof apiClient.uploadKbDocument !== 'function'
+      ) {
+        await handleDepositCopyFallback(snapshot);
+        return;
+      }
+
+      let listItems: KnowledgeBaseSummary[] = [];
       try {
         const listRes = await apiClient.listKnowledgeBases();
-        const items = listRes.items ?? [];
-        const targetKb = items.find((kb) => kb.enabled) ?? items[0];
-        if (targetKb) {
-          const mdFile = new File([summary.content_md], filename, {
-            type: 'text/markdown',
-          });
-          await apiClient.uploadKbDocument(targetKb.id, mdFile, 'overwrite');
-          toast.success(`已将纪要沉淀至知识库「${targetKb.name}」`);
+        listItems = Array.isArray(listRes.items) ? listRes.items : [];
+      } catch (err) {
+        await handleDepositCopyFallback(snapshot, `读取知识库列表失败：${formatError(err)}`);
+        return;
+      }
+
+      const targetKb = listItems.find((kb) => kb.enabled === true);
+      if (!targetKb) {
+        await handleDepositCopyFallback(snapshot, '没有启用的知识库');
+        return;
+      }
+
+      try {
+        const mdFile = new File([snapshot.contentMd], snapshot.filename, {
+          type: 'text/markdown',
+        });
+        const uploaded = await apiClient.uploadKbDocument(targetKb.id, mdFile, 'overwrite');
+        if (uploaded && uploaded.status === 'failed') {
+          throw new Error(uploaded.error_message || '文档解析失败');
+        }
+        if (uploaded && uploaded.status && uploaded.status !== 'ready') {
+          throw new Error(uploaded.error_message || `文档尚未就绪：${uploaded.status}`);
+        }
+        if (!mountedRef.current) {
           return;
         }
-      } catch {
-        // Fallback below if deposit fails in demo/offline state
+        toast.success(`已将纪要沉淀至知识库「${targetKb.name}」`);
+        return;
+      } catch (err) {
+        if (!mountedRef.current) {
+          return;
+        }
+        const message = formatError(err);
+        setDepositFailure({ snapshot, stage: 'upload', kbName: targetKb.name, message });
+        toast.error(`沉淀失败：${message}`);
+        return;
+      }
+    } finally {
+      depositInFlightRef.current.delete(snapshot.meetingId);
+      if (mountedRef.current) {
+        setDepositBusyIds((prev) => {
+          const next = { ...prev };
+          delete next[snapshot.meetingId];
+          return next;
+        });
       }
     }
-    await handleCopySummary();
-    toast.info('已复制纪要 Markdown 内容，可在知识库页面导入沉淀');
+  };
+
+  const handleDepositRetry = () => {
+    const snapshot = depositFailure?.snapshot;
+    if (!snapshot) {
+      return;
+    }
+    setDepositFailure(null);
+    void handleDepositToKb(snapshot);
   };
 
   const hasSummary = Boolean(summary);
@@ -1508,8 +1652,10 @@ function renderBentoLines(
                         <button
                           type="button"
                           data-testid="history-deposit-kb-btn"
+                          disabled={depositBusy}
+                          aria-busy={depositBusy || undefined}
                           onClick={() => void handleDepositToKb()}
-                          className="inline-flex h-[34px] items-center gap-1.5 rounded-full border border-white/95 bg-white/92 px-[15px] text-[12.5px] font-semibold text-ink-primary shadow-[0_2px_10px_rgba(15,23,42,0.06)] backdrop-blur-sm transition-colors hover:bg-white dark:border-border-soft dark:bg-surface"
+                          className="inline-flex h-[34px] items-center gap-1.5 rounded-full border border-white/95 bg-white/92 px-[15px] text-[12.5px] font-semibold text-ink-primary shadow-[0_2px_10px_rgba(15,23,42,0.06)] backdrop-blur-sm transition-colors hover:bg-white disabled:opacity-50 dark:border-border-soft dark:bg-surface"
                         >
                           <Sparkles className="h-3.5 w-3.5 text-brand dark:text-brand-hover" />
                           <span>沉淀到知识库</span>
@@ -2180,6 +2326,74 @@ function renderBentoLines(
                   <span>确认删除</span>
                 </Button>
               ) : null}
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* M21-FE-005 A: 沉淀失败后的手动选择 Dialog */}
+        <Dialog
+          open={Boolean(depositFailure)}
+          onOpenChange={(open) => {
+            if (!open) {
+              setDepositFailure(null);
+            }
+          }}
+        >
+          <DialogContent data-testid="history-deposit-failure-dialog" className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>
+                {depositFailure?.stage === 'copy' ? '纪要未复制到剪贴板' : '沉淀到知识库失败'}
+              </DialogTitle>
+              <DialogDescription className="text-xs leading-relaxed">
+                {depositFailure?.stage === 'copy'
+                  ? depositFailure.message
+                  : `上传到知识库「${depositFailure?.kbName ?? ''}」未成功：${depositFailure?.message ?? ''}`}
+              </DialogDescription>
+            </DialogHeader>
+            {depositFailure?.stage === 'copy' ? (
+              <textarea
+                data-testid="history-deposit-manual-text"
+                aria-label="纪要 Markdown 正文"
+                readOnly
+                value={depositFailure.snapshot.contentMd}
+                rows={8}
+                className="w-full rounded-[10px] border border-border-soft bg-canvas p-3 font-mono text-xs leading-relaxed text-ink-primary"
+              />
+            ) : (
+              <p className="text-xs leading-relaxed text-ink-secondary">
+                你可以重试上传，或复制 Markdown 到剪贴板后到知识库页面手动导入。
+              </p>
+            )}
+            <DialogFooter>
+              <Button
+                variant="secondary"
+                size="sm"
+                data-testid="history-deposit-cancel-btn"
+                onClick={() => setDepositFailure(null)}
+              >
+                取消
+              </Button>
+              <Button
+                variant="subtle"
+                size="sm"
+                data-testid="history-deposit-copy-btn"
+                onClick={() => {
+                  if (depositFailure) {
+                    void handleDepositCopyFallback(depositFailure.snapshot);
+                  }
+                }}
+              >
+                复制 Markdown 手动导入
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                data-testid="history-deposit-retry-btn"
+                disabled={depositBusy}
+                onClick={() => void handleDepositRetry()}
+              >
+                重试上传
+              </Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>

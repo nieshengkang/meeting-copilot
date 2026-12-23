@@ -174,7 +174,24 @@ describe('meetingStore (M3 real-time transcript, speaker rename, consent gate & 
     });
     expect(localStorage.length).toBe(0);
 
-    // Subsequent start sends immediately without reopening modal
+    // After the start is acknowledged by a status event, a later start sends immediately
+    // without reopening the consent modal (M21-FE-001 keeps the in-flight duplicate lock).
+    useMeetingStore.getState().handleStatusEvent({
+      state: 'listening',
+      backend_ready: true,
+      ws_connected: true,
+      audio_levels: { loopback: 0, mic: 0 },
+      error: null,
+      meeting_id: 'mtg_consent_1',
+      meeting_title: '会员积分 V3',
+    });
+    useMeetingStore.getState().handleStatusEvent({
+      state: 'idle',
+      backend_ready: true,
+      ws_connected: true,
+      audio_levels: { loopback: 0, mic: 0 },
+      error: null,
+    });
     const startedSecond = useMeetingStore.getState().requestStartListening(sendControl);
     expect(startedSecond).toBe(true);
     expect(useMeetingStore.getState().privacyModalOpen).toBe(false);
