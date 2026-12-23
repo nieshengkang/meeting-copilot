@@ -1,0 +1,18 @@
+﻿# Wave 21 进度证据目录（2026-12-22）
+
+- [STARTUP_REPORT.md](STARTUP_REPORT.md) — 开工与基线核验报告
+- [BOARD.md](BOARD.md) — 执行看板
+- [BATCH1_INTEGRATION_REPORT.md](BATCH1_INTEGRATION_REPORT.md) — 批次 1 集成复验记录
+- [BATCH2_INTEGRATION_REPORT.md](BATCH2_INTEGRATION_REPORT.md) — 批次 2 集成复验记录
+- [BATCH3_INTEGRATION_REPORT.md](BATCH3_INTEGRATION_REPORT.md) — 批次 3 集成复验记录
+- [BATCH4_INTEGRATION_REPORT.md](BATCH4_INTEGRATION_REPORT.md) — 批次 4 集成复验记录
+- [D1-D6_SCREENING.md](D1-D6_SCREENING.md) — D1–D6 边界核对记录
+- [M21-OPS-001/REPORT.md](M21-OPS-001/REPORT.md) — 前端构建可复现基线
+- [M21-QA-001/REPORT.md](M21-QA-001/REPORT.md) — 检索评测基线复跑（附 report.md/report.json）
+- [M21-QA-003/S1-S7_SCENARIOS.md](M21-QA-003/S1-S7_SCENARIOS.md) — S1–S7 场景设计
+
+> 未实测项按 WAVE_21_PLAN §6 标注 `NOT_EXECUTED`；本目录不以 Mock 充真。
+
+
+- [Wave 21-R1 返工记录](../wave-21-r1/WAVE_21_R1_REWORK_REPORT.md)
+

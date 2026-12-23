@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { toast } from 'sonner';
 import {
   AlertTriangle,
   ArrowDown,
@@ -32,7 +33,10 @@ import { getCopilotBridge } from '../../services/bridgeClient';
 import { useConnectionStore } from '../../stores/connectionStore';
 import {
   BOOKMARKED_SEGMENTS_STORAGE_KEY,
+  clearStartIntent,
   formatDurationMs,
+  issueStartIntent,
+  readStartIntentAck,
   useMeetingStore,
 } from '../../stores/meetingStore';
 import { useSettingsStore } from '../../stores/settingsStore';
@@ -74,9 +78,6 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
   const {
     meetingId,
     hydratedMeetingId,
-    meetingTitle,
-    selectedKbIds,
-    micEnabled,
     meetingState,
     elapsedMs,
     sourceMode,
@@ -87,6 +88,8 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
     qas,
     askingQuestion,
     lastError,
+    reconnectSync,
+    retryReconnectSync,
     bookmarkedSegmentIds,
     hydrateCurrentMeeting,
     triggerExplainNow,
@@ -94,6 +97,7 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
     askQuestion,
     toggleBookmarkSegment,
     syncBookmarksFromStorage,
+    confirmStopMeeting,
   } = useMeetingStore();
 
   const [displayMode, setDisplayMode] = useState<FloatingDisplayMode>('explain_only');
@@ -105,6 +109,8 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
   const [collapsed, setCollapsed] = useState<boolean>(false);
   const [controlsActive, setControlsActive] = useState<boolean>(false);
   const [stopConfirmOpen, setStopConfirmOpen] = useState<boolean>(false);
+  // M21-FE-001：悬浮窗的“开始”只转交主窗口统一确认，不直接发 start。
+  const startIntentTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Single-card history paging: null means pinned to latest segment
   const [pinnedCardIndex, setPinnedCardIndex] = useState<number | null>(null);
@@ -132,6 +138,14 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
         })
         .catch(() => undefined);
     }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (startIntentTimerRef.current !== null) {
+        clearTimeout(startIntentTimerRef.current);
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -267,14 +281,47 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
   };
 
   const handleToggleListen = () => {
-    try {
-      if (meetingState === 'idle') {
-        sendControl('start', {
-          meeting_title: meetingTitle.trim() || undefined,
-          mic_enabled: micEnabled,
-          ...(selectedKbIds.length > 0 ? { kb_ids: selectedKbIds } : {}),
+    if (meetingState === 'idle') {
+      // M21-FE-001：悬浮窗不直发 start。只向主窗口转交一次性开始意图，由主窗口
+      // 统一读取当前选择 / 麦克风 / 标题 / 运行模式 / 同意状态并走同意门。
+      const bridge = getCopilotBridge();
+      if (!bridge?.setFloatingWindowOptions) {
+        toast.error('主窗口不可用，无法发起开始，请在主窗口重试');
+        return;
+      }
+      const intent = issueStartIntent('floating');
+      if (!intent) {
+        toast.error('主窗口不可用，无法发起开始，请在主窗口重试');
+        return;
+      }
+      try {
+        void bridge.setFloatingWindowOptions({ open: false }).catch(() => {
+          clearStartIntent();
+          toast.error('主窗口不可用，无法发起开始，请在主窗口重试');
         });
-      } else if (meetingState === 'listening') {
+      } catch {
+        clearStartIntent();
+        toast.error('主窗口不可用，无法发起开始，请在主窗口重试');
+        return;
+      }
+      if (startIntentTimerRef.current !== null) {
+        clearTimeout(startIntentTimerRef.current);
+      }
+      startIntentTimerRef.current = setTimeout(() => {
+        const ack = readStartIntentAck();
+        if (!ack || ack.id !== intent.id) {
+          clearStartIntent();
+          toast.error('主窗口未响应，无法发起开始，请在主窗口重试');
+          return;
+        }
+        if (!ack.handled && ack.reason) {
+          toast.error(ack.reason);
+        }
+      }, 800);
+      return;
+    }
+    try {
+      if (meetingState === 'listening') {
         sendControl('pause');
       } else if (meetingState === 'paused') {
         sendControl('resume');
@@ -287,9 +334,10 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
   const handleConfirmInlineStop = () => {
     setStopConfirmOpen(false);
     try {
-      sendControl('stop');
+      // M21-INT-001：与主窗同一个结束协调入口（默认自动纪要，与主窗默认勾选一致）。
+      confirmStopMeeting(sendControl, apiClient, { autoGenerateSummary: true });
     } catch {
-      // ignore
+      // ignore if WS not connected
     }
   };
 
@@ -685,6 +733,32 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
         </div>
       ) : null}
 
+      {/* M21-FE-004: 重连后会议记录补拉失败 — 可见且可重试（只重做 REST 读，不重放写命令） */}
+      {reconnectSync.phase === 'error' ? (
+        <div
+          data-testid="floating-reconnect-sync-error"
+          role="alert"
+          className="flex shrink-0 items-center justify-between gap-2 border-b border-status-warning/30 bg-status-warning/10 px-3 py-1.5 text-[11px] text-amber-900 dark:text-amber-200"
+        >
+          <span className="flex min-w-0 items-center gap-1.5 truncate">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-status-warning" />
+            <span className="truncate">
+              重连后会议记录补拉失败：{reconnectSync.error ?? '未知错误'}
+            </span>
+          </span>
+          <button
+            type="button"
+            data-testid="floating-reconnect-sync-retry"
+            onClick={() => {
+              if (apiClient) void retryReconnectSync(apiClient);
+            }}
+            className="shrink-0 rounded border border-hairline bg-surface px-1.5 py-0.5 text-ink-secondary hover:bg-subtle"
+          >
+            重试
+          </button>
+        </div>
+      ) : null}
+
       {/* Hover-Reveal Secondary Controls Toolbar (collapsed out of sight at rest to match Figma B) */}
       <div
         data-testid="floating-secondary-toolbar"
@@ -952,6 +1026,14 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
                         />
                         <span className="min-w-0 flex-1 break-words">
                           {exp?.error_message || '解释生成失败，可重新生成。'}
+                          {exp?.error_message && exp.error_message.includes('重建索引') ? (
+                            <span
+                              data-testid={`floating-segment-kb-reindex-hint-${seg.segment_id}`}
+                              className="ml-1 inline-flex items-center rounded bg-status-warning/20 px-1 py-0.5 text-[10px] font-medium text-amber-800 dark:text-amber-200"
+                            >
+                              需重建索引
+                            </span>
+                          ) : null}
                         </span>
                       </div>
                       <div className="mt-2 flex items-center justify-end">

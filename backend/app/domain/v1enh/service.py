@@ -7,6 +7,7 @@ Architectural boundary:
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -181,6 +182,8 @@ class V1EnhService:
         self._provider_registry = provider_registry
         self._is_meeting_active_fn = is_meeting_active_fn
         self._map_reduce_threshold = max(100, int(map_reduce_threshold))
+        # M21-INT-001: same-meeting concurrent summary requests share one in-flight generation.
+        self._summary_inflight: dict[str, asyncio.Task[SummaryRecord]] = {}
 
     def set_map_reduce_threshold(self, threshold: int) -> None:
         """Adjust Map-Reduce character threshold (useful for tests)."""
@@ -207,6 +210,24 @@ class V1EnhService:
                 details={"kb_id": kb_id},
             )
 
+    def _ensure_meeting_ended(self, meeting: MeetingRecord) -> None:
+        """Reject summary generation while a meeting is still active/paused (R4).
+
+        Prevents caching an incomplete in-meeting snapshot as the final summary and
+        prevents sharing an active-phase in-flight task with post-end requests.
+        Whether in-meeting uncached drafts should exist is a D1 decision (BLOCKED).
+        """
+        is_active = bool(
+            self._is_meeting_active_fn is not None and self._is_meeting_active_fn(meeting.id)
+        )
+        if meeting.status != "ended" or is_active:
+            raise AppError(
+                code=ErrorCode.MEETING_ALREADY_ACTIVE,
+                status_code=409,
+                message="会议尚未结束，请等待结束确认后再生成纪要",
+                details={"meeting_id": meeting.id, "status": meeting.status},
+            )
+
     # ------------------------------------------------------------------
     # 3.1 Post-Meeting Summary & Markdown Export
     # ------------------------------------------------------------------
@@ -217,11 +238,45 @@ class V1EnhService:
         *,
         force_regenerate: bool = False,
     ) -> SummaryRecord:
+        """Generate (or fetch) a meeting summary.
+
+        M21-INT-001: same-meeting concurrent requests share one in-flight generation
+        (single-flight), so a double-click / two-window race costs one LLM call and
+        every caller receives the same record. No new contract fields.
+        """
         meeting = self._require_meeting(meeting_id)
+        self._ensure_meeting_ended(meeting)
+
+        inflight = self._summary_inflight.get(meeting_id)
+        if inflight is not None and not inflight.done():
+            return await asyncio.shield(inflight)
+
         if not force_regenerate:
             existing = self._repo.get_summary(meeting_id)
             if existing is not None:
                 return existing
+
+        task = asyncio.create_task(
+            self._generate_summary_impl(meeting_id, force_regenerate=force_regenerate)
+        )
+        self._summary_inflight[meeting_id] = task
+        try:
+            return await asyncio.shield(task)
+        finally:
+            if self._summary_inflight.get(meeting_id) is task and task.done():
+                self._summary_inflight.pop(meeting_id, None)
+
+    async def _generate_summary_impl(
+        self,
+        meeting_id: str,
+        *,
+        force_regenerate: bool,
+    ) -> SummaryRecord:
+        meeting = self._require_meeting(meeting_id)
+        self._ensure_meeting_ended(meeting)
+        baseline = self._repo.get_summary(meeting_id)
+        if not force_regenerate and baseline is not None:
+            return baseline
 
         utterances = self._meeting_repo.list_utterances(meeting_id)
         segments = self._explain_repo.list_segments(meeting_id)
@@ -238,6 +293,18 @@ class V1EnhService:
             llm_provider=llm_provider,
             map_reduce_threshold=self._map_reduce_threshold,
         )
+
+        # Re-verify meeting is still ended before persisting (R4).
+        self._ensure_meeting_ended(self._require_meeting(meeting_id))
+
+        # M21-INT-001: a manual edit saved while the model is running must not be
+        # overwritten by the in-flight generation (no schema change: compare content).
+        current = self._repo.get_summary(meeting_id)
+        if baseline is not None and current is not None:
+            if current.content_md != baseline.content_md or current.updated_at != baseline.updated_at:
+                return current
+        if baseline is None and current is not None:
+            return current
 
         saved = self._repo.upsert_summary(
             meeting_id=meeting_id,

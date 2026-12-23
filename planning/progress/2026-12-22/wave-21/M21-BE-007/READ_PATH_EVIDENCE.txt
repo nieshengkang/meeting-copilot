@@ -1,0 +1,7 @@
+﻿F:\chongwu-projects\meeting-copilot\frontend\src\components\meeting\ExplainCardStream.tsx:189:if (verbosity !== 'concise' && sections.relation) return 'relation';
+F:\chongwu-projects\meeting-copilot\frontend\src\components\meeting\ExplainCardStream.tsx:438:!exp?.sections.relation &&
+F:\chongwu-projects\meeting-copilot\frontend\src\components\meeting\ExplainCardStream.tsx:802:{!isStreaming || exp?.sections.relation ? (
+F:\chongwu-projects\meeting-copilot\frontend\src\components\meeting\ExplainCardStream.tsx:814:{exp?.sections.relation ? (
+F:\chongwu-projects\meeting-copilot\frontend\src\components\meeting\ExplainCardStream.tsx:816:content={exp.sections.relation}
+F:\chongwu-projects\meeting-copilot\frontend\src\components\meeting\FloatingOverlayView.tsx:1168:{exp?.sections.relation || '知识库中未找到相关内容'}
+F:\chongwu-projects\meeting-copilot\frontend\src\pages\HistoryPage.tsx:2148:exp?.sections.relation || '知识库中未找到相关内容'

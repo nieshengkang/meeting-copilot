@@ -58,6 +58,62 @@ def _make_id(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex[:12]}"
 
 
+def _classify_kb_search_error(exc: Exception) -> tuple[str, str, str]:
+    """Classify KB search failures without leaking keys, internal URLs, or raw text (M21-INT-002).
+
+    Returns ``(error_code, kb_fault_kind, safe_user_message)``.
+    """
+    if isinstance(exc, AppError):
+        if exc.code == ErrorCode.KB_REINDEX_REQUIRED:
+            return (
+                ErrorCode.KB_REINDEX_REQUIRED.value,
+                "reindex_required",
+                "知识库向量索引需重建，请前往「知识库」页面执行「重建索引」后重试。",
+            )
+        if exc.code == ErrorCode.KB_NOT_FOUND:
+            return (
+                ErrorCode.KB_NOT_FOUND.value,
+                "kb_not_found",
+                "关联的知识库不存在或已被删除，请重新关联已启用知识库后重试。",
+            )
+        if exc.code in {ErrorCode.PROVIDER_TIMEOUT, ErrorCode.EXPLAIN_TIMEOUT}:
+            return (
+                exc.code.value,
+                "timeout",
+                "知识库检索超时，请检查网络或服务状态后重试。",
+            )
+        if exc.code in {
+            ErrorCode.PROVIDER_UNREACHABLE,
+            ErrorCode.NETWORK_DNS_FAILED,
+            ErrorCode.NETWORK_PROXY_FAILED,
+            ErrorCode.NETWORK_TLS_FAILED,
+            ErrorCode.PROVIDER_AUTH_FAILED,
+            ErrorCode.PROVIDER_NOT_CONFIGURED,
+        }:
+            return (
+                exc.code.value,
+                "unreachable",
+                "知识库检索服务暂不可达，请检查网络或向量模型配置后重试。",
+            )
+    if isinstance(exc, (asyncio.TimeoutError, TimeoutError)):
+        return (
+            ErrorCode.PROVIDER_TIMEOUT.value,
+            "timeout",
+            "知识库检索超时，请检查网络或服务状态后重试。",
+        )
+    if isinstance(exc, ConnectionError):
+        return (
+            ErrorCode.PROVIDER_UNREACHABLE.value,
+            "unreachable",
+            "知识库检索服务暂不可达，请检查网络或向量模型配置后重试。",
+        )
+    return (
+        ErrorCode.INTERNAL_ERROR.value,
+        "storage_error",
+        "知识库读取或检索发生异常，请重试或前往「知识库」页面检查索引状态。",
+    )
+
+
 def _estimate_local_tokens(text: str) -> int:
     cleaned = text.strip()
     if not cleaned:
@@ -475,17 +531,71 @@ class ExplainService:
                     5,
                 )
             except Exception as exc:
-                logger.warning("KB search failed during explain for segment=%s: %s", seg.segment_id, exc)
-                kb_result = ExplainKBSearchResult(hits=[], kb_empty=False)
+                err_code, fault_kind, safe_msg = _classify_kb_search_error(exc)
+                logger.warning(
+                    "KB search failed during explain for segment=%s code=%s kind=%s exc_type=%s",
+                    seg.segment_id,
+                    err_code,
+                    fault_kind,
+                    type(exc).__name__,
+                )
+                previous_segment = self._explain_repo.get_segment(seg.segment_id)
+                previous_explanation = (
+                    previous_segment.explanation if previous_segment is not None else None
+                )
+                has_previous_content = bool(
+                    previous_explanation is not None
+                    and (
+                        previous_explanation.content_md.strip()
+                        or previous_explanation.talk_md.strip()
+                        or previous_explanation.logic_md.strip()
+                        or previous_explanation.relation_md.strip()
+                        or previous_explanation.questions_md.strip()
+                    )
+                )
+                if has_previous_content:
+                    self._explain_repo.update_segment_status(seg.segment_id, "done")
+                else:
+                    self._explain_repo.upsert_explanation(
+                        segment_id=seg.segment_id,
+                        meeting_id=seg.meeting_id,
+                        verbosity=verbosity,
+                        talk_md="",
+                        logic_md="",
+                        relation_md="",
+                        questions_md="",
+                        content_md="",
+                        citations=[],
+                        model="",
+                        provider="kb_search",
+                        is_mock=False,
+                        used_fallback=False,
+                        latency_ms=1,
+                        error_message=safe_msg,
+                        segment_status="failed",
+                    )
+                await self._emit(
+                    "error",
+                    {
+                        "code": err_code,
+                        "message": safe_msg,
+                        "attempt": 1,
+                        "segment_id": seg.segment_id,
+                        "meeting_id": seg.meeting_id,
+                        "source": "kb_search",
+                        "kb_fault_kind": fault_kind,
+                    },
+                )
+                return
         else:
             kb_result = ExplainKBSearchResult(hits=[], kb_empty=True)
 
-        all_segments = self._explain_repo.list_segments(seg.meeting_id)
-        prior_segments = [
-            s
-            for s in all_segments
-            if s.seq_num < seg.seq_num and s.segment_id != seg.segment_id
-        ]
+        prior_segments = self._explain_repo.list_prior_segments(
+            seg.meeting_id,
+            before_seq_num=seg.seq_num,
+            exclude_segment_id=seg.segment_id,
+            limit=11,
+        )
 
         llm_cfg = settings.get("llm", {}) if isinstance(settings, dict) else {}
         primary_profile_id = llm_cfg.get("primary_profile_id")
@@ -936,12 +1046,31 @@ class ExplainService:
                         5,
                     )
                 except Exception as exc:
-                    logger.warning("KB search failed during ask_id=%s: %s", qa_record.ask_id, exc)
-                    kb_result = ExplainKBSearchResult(hits=[], kb_empty=False)
+                    err_code, fault_kind, safe_msg = _classify_kb_search_error(exc)
+                    logger.warning(
+                        "KB search failed during ask_id=%s code=%s kind=%s exc_type=%s",
+                        qa_record.ask_id,
+                        err_code,
+                        fault_kind,
+                        type(exc).__name__,
+                    )
+                    self._explain_repo.fail_qa(ask_id=qa_record.ask_id, error_message=safe_msg)
+                    await self._emit(
+                        "error",
+                        {
+                            "code": err_code,
+                            "message": safe_msg,
+                            "ask_id": qa_record.ask_id,
+                            "meeting_id": qa_record.meeting_id,
+                            "source": "kb_search",
+                            "kb_fault_kind": fault_kind,
+                        },
+                    )
+                    return
             else:
                 kb_result = ExplainKBSearchResult(hits=[], kb_empty=True)
 
-            prior_segments = self._explain_repo.list_segments(meeting.id)
+            prior_segments = self._explain_repo.list_prior_segments(meeting.id, limit=11)
             segment_text = target_seg.raw_text if target_seg is not None else None
 
             async def _emit_ask_delta(delta: str, is_mock: bool) -> None:

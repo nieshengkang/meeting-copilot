@@ -27,7 +27,7 @@ import jieba
 
 jieba.setLogLevel(logging.WARNING)
 
-VECTOR_THRESHOLD = 0.28  # θ_v
+VECTOR_THRESHOLD = 0.60  # θ_v（CCR-020：2026-12-23 依 text-embedding-v4 实测分布由 0.28 校准至 0.60）
 MIN_TERM_HITS = 2  # N（下限）
 TERM_HIT_RATIO = 0.25  # ρ（CCR-017：门槛随查询实词数伸缩）
 BM25_RATIO = 0.35  # α

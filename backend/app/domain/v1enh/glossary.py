@@ -7,6 +7,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from app.core.errors import AppError, ErrorCode
 from app.providers.base import LLMProvider
 from app.storage.kb_repo import SearchCandidateChunk
 
@@ -227,6 +228,13 @@ async def extract_terms_with_llm(
     async for delta in llm_provider.stream_chat(messages, timeout_ms=timeout_ms, temperature=0.1):
         output_parts.append(delta)
     raw_output = "".join(output_parts).strip()
+    if not raw_output:
+        raise AppError(
+            code=ErrorCode.PROVIDER_UNREACHABLE,
+            status_code=502,
+            message="LLM glossary extraction returned an empty response",
+            details={"stage": "glossary_extract", "reason": "empty_response"},
+        )
 
     input_tokens = estimate_tokens(messages[0]["content"] + "\n" + user_prompt)
     output_tokens = estimate_tokens(raw_output)
@@ -241,38 +249,53 @@ async def extract_terms_with_llm(
     if start_idx >= 0 and end_idx > start_idx:
         json_str = json_str[start_idx : end_idx + 1]
 
-    parsed_candidates: list[ExtractedTermCandidate] = []
-    seen: set[str] = set()
     try:
         data = json.loads(json_str)
-        if isinstance(data, list):
-            for entry in data:
-                if not isinstance(entry, dict) or len(parsed_candidates) >= max_terms:
-                    continue
-                t_val = str(entry.get("term", "")).strip()
-                d_val = _clean_definition(str(entry.get("definition", "")))
-                cid = str(entry.get("chunk_id", "")).strip() or None
-                if not _is_valid_term(t_val) or t_val.lower() in seen:
-                    continue
-                seen.add(t_val.lower())
-                src = chunk_map.get(cid) if cid else chunks[0]
-                parsed_candidates.append(
-                    ExtractedTermCandidate(
-                        term=t_val,
-                        definition=d_val or f"出自《{src.doc_name}》的业务术语",
-                        source_chunk_id=src.chunk_id if src else None,
-                        source_doc_id=src.doc_id if src else None,
-                        source_doc_name=src.doc_name if src else "",
-                        source_heading_path=src.heading_path if src else "",
-                    )
-                )
-    except (json.JSONDecodeError, TypeError, ValueError):
-        parsed_candidates = []
+    except (json.JSONDecodeError, TypeError, ValueError) as exc:
+        raise AppError(
+            code=ErrorCode.PROVIDER_UNREACHABLE,
+            status_code=502,
+            message="LLM glossary extraction returned a malformed JSON payload",
+            details={"stage": "glossary_extract", "reason": "parse_error"},
+        ) from exc
+    if not isinstance(data, list):
+        raise AppError(
+            code=ErrorCode.PROVIDER_UNREACHABLE,
+            status_code=502,
+            message="LLM glossary extraction returned a non-array JSON payload",
+            details={"stage": "glossary_extract", "reason": "parse_error"},
+        )
 
-    if not parsed_candidates:
-        # Safe fallback to deterministic rule extraction so user always gets usable terms
-        parsed_candidates = extract_terms_rule_based(chunks, max_terms=max_terms)
+    parsed_candidates: list[ExtractedTermCandidate] = []
+    seen: set[str] = set()
+    for entry in data:
+        if not isinstance(entry, dict) or len(parsed_candidates) >= max_terms:
+            continue
+        t_val = str(entry.get("term", "")).strip()
+        d_val = _clean_definition(str(entry.get("definition", "")))
+        cid = str(entry.get("chunk_id", "")).strip() or None
+        if not _is_valid_term(t_val) or t_val.lower() in seen:
+            continue
+        if cid is not None and cid not in chunk_map:
+            # A source id that does not exist in the supplied chunks is not a valid source mark.
+            continue
+        src = chunk_map.get(cid) if cid else chunks[0]
+        if src is None:
+            continue
+        seen.add(t_val.lower())
+        parsed_candidates.append(
+            ExtractedTermCandidate(
+                term=t_val,
+                definition=d_val or f"出自《{src.doc_name}》的业务术语",
+                source_chunk_id=src.chunk_id,
+                source_doc_id=src.doc_id,
+                source_doc_name=src.doc_name,
+                source_heading_path=src.heading_path,
+            )
+        )
 
+    # No silent rule-based fallback on the real LLM path: the deterministic rule extractor is
+    # a Mock-mode capability only (`extract_kb_terms` calls it when llm_provider.is_mock).
     return parsed_candidates, input_tokens, output_tokens
 
 

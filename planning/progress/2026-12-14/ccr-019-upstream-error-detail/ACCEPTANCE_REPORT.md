@@ -76,3 +76,15 @@
 
 - 遗留：关键字启发式可能误判（已限定状态码，且只影响建议文案）；ASR 三家未透传上游错误体；`details.network.upstream_*` 暂无前端消费者；会议页无用户可见改进；非 UTF-8 字符集错误体无详情；fail-closed 跨密钥耦合（任一 `< 4` 字符密钥会抑制全部上游详情）。
 - 回滚：还原 `map_http_status` / `_read_error_body` / `registry` 注入；无 Schema / 数据迁移。
+
+## 7. 补充真实证据（2026-12-23）
+
+- **脚本修复与百炼真实 `401` 实测（`scripts/acceptance/network_error_evidence.py`，exit `0`）**：证据归档于 [real-network-error-evidence.json](../../2026-12-23/ccr-019-upstream-error-detail/real-network-error-evidence.json)（未覆盖 2026-11-25 历史证据）。
+  - 脚本补齐：`backend` `sys.path` 引导、注入 `secret_values_provider`（仅限该探测假 Key）、`_capture()` 输出 `http_status / upstream_code / upstream_message`、新增 `--out` 可选输出路径。
+  - **百炼真实 `401`（假 Key `sk-invalid-acceptance-key`）**：
+    - `code = PROVIDER_AUTH_FAILED`、`http_status = 401`、`stage = http_status`、`proxy_used = false`；
+    - `message = "LLM 服务商拒绝凭据（HTTP 401）"`（未污染用户可见消息）；
+    - `details.network.upstream_code = "invalid_api_key"`，`upstream_message` 已提取且仅存于 `details.network`；
+    - 告警日志仅输出 `upstream_code=invalid_api_key upstream_detail=extracted`，未打印 `upstream_message`（符合 SSOT §4.5）。
+  - **同批其余探测**：`proxy_failure` → `NETWORK_PROXY_FAILED`（`stage=timeout`）；`timeout_failure` → `PROVIDER_TIMEOUT`（`500ms`）；`dns_failure` 在当前本机网络环境下返回 `NETWORK_TLS_FAILED`（`SSLEOFError`，未返回 `NETWORK_DNS_FAILED`，如实记录）。
+- **仍未执行（`NOT_EXECUTED`）**：真实服务商 `400 / 403 / 429` 响应体透传与含真实密钥场景。

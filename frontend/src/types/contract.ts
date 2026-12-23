@@ -318,6 +318,9 @@ export interface WsErrorPayload {
   /** Attempt that failed (Contract 04 §4.2, CCR-015); absent means attempt 1. */
   attempt?: number;
   ask_id?: string | null;
+  /** Optional additive fault classification for M21-INT-002 (ignored by legacy clients). */
+  source?: 'kb_search' | string;
+  kb_fault_kind?: 'reindex_required' | 'timeout' | 'unreachable' | 'storage_error' | string;
 }
 
 export interface LlmProfilePreset {

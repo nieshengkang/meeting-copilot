@@ -101,9 +101,9 @@ class ExplainFilterTest(unittest.TestCase):
     """The gate is the backend CCR-016 rule; the eval only delegates to it."""
 
     def test_vector_branch_threshold(self) -> None:
-        hit = _hit("A.md", "A › 1", vector=0.27, bm25=0.0, content="无关内容")
+        hit = _hit("A.md", "A › 1", vector=0.59, bm25=0.0, content="无关内容")
         self.assertFalse(ev.is_explain_eligible(hit, query="积分 过期 策略", max_bm25_score=0.0))
-        hit["vector_score"] = 0.28
+        hit["vector_score"] = 0.60
         self.assertTrue(ev.is_explain_eligible(hit, query="积分 过期 策略", max_bm25_score=0.0))
 
     def test_lexical_branch_requires_two_terms_and_score_ratio(self) -> None:
@@ -124,7 +124,7 @@ class ExplainFilterTest(unittest.TestCase):
         hits = [
             _hit("A.md", "A › 1", vector=0.9, bm25=2.0, content="积分过期策略"),
             _hit("A.md", "A › 2", vector=0.05, bm25=0.0, content="无关"),
-            _hit("A.md", "A › 3", vector=0.4, bm25=0.0, content="无关"),
+            _hit("A.md", "A › 3", vector=0.7, bm25=0.0, content="无关"),
         ]
         view = ev.explain_view(hits, query="积分 过期 策略")
         self.assertEqual([h["heading_path"] for h in view], ["A › 1", "A › 3"])
@@ -187,7 +187,7 @@ class MetricsTest(unittest.TestCase):
         hits = [
             _hit("B.md", "B › 1", vector=0.9, bm25=3.0),
             _hit("A.md", "A › 2", vector=0.1, bm25=0.0),  # filtered out in explain view
-            _hit("C.md", "C › 1", vector=0.5, bm25=1.0),
+            _hit("C.md", "C › 1", vector=0.7, bm25=1.0),
         ]
         detail = ev.evaluate_query(query, hits)
         self.assertEqual(detail["first_rank"]["raw"], 2)
@@ -401,7 +401,7 @@ class BackendMirrorTest(unittest.TestCase):
     @requires_backend
     def test_eval_delegates_to_backend_relevance(self) -> None:
         relevance = ev._backend_module("relevance")
-        self.assertEqual(relevance.VECTOR_THRESHOLD, 0.28)
+        self.assertEqual(relevance.VECTOR_THRESHOLD, 0.60)
         self.assertEqual(relevance.MIN_TERM_HITS, 2)
         self.assertEqual(relevance.TERM_HIT_RATIO, 0.25)
         self.assertEqual(relevance.BM25_RATIO, 0.35)

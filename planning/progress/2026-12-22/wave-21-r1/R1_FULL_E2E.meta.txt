@@ -1,0 +1,4 @@
+﻿exit_code=0
+duration_s=105.24
+command=python -m pytest e2e -q -rs
+

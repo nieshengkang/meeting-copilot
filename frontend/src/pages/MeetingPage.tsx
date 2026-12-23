@@ -261,6 +261,8 @@ export function MeetingPage({
     replayNotice,
     replayError,
     lastError,
+    reconnectSync,
+    retryReconnectSync,
     setMeetingTitle,
     setSelectedKbIds,
     toggleSelectedKbId,
@@ -292,8 +294,9 @@ export function MeetingPage({
     toggleBookmarkSegment,
     syncBookmarksFromStorage,
     backgroundSummary,
-    startBackgroundSummary,
     clearBackgroundSummary,
+    stopConfirmRequestSeq,
+    confirmStopMeeting,
     recluster,
     requestReclusterSuggestions,
     applyReclusterSuggestions,
@@ -322,6 +325,52 @@ export function MeetingPage({
   const [stopConfirmOpen, setStopConfirmOpen] = useState(false);
   const [autoGenerateSummaryOnStop, setAutoGenerateSummaryOnStop] = useState(true);
   const cancelStopBtnRef = useRef<HTMLButtonElement | null>(null);
+  const lastBackgroundSummaryNoticeRef = useRef<string | null>(null);
+
+  // M21-INT-001: 托盘/全局入口 → 打开同一个结束确认框（与主窗按钮同一条确认路径）
+  useEffect(() => {
+    if (stopConfirmRequestSeq === 0) {
+      return;
+    }
+    useMeetingStore.setState({ stopConfirmRequestSeq: 0 });
+    setStopConfirmOpen(true);
+  }, [stopConfirmRequestSeq]);
+
+  // M21-INT-001: 纪要成功/失败通知统一由 backgroundSummary 的终态触发（只通知一次）
+  useEffect(() => {
+    if (backgroundSummary.status === 'done' && backgroundSummary.meetingId) {
+      if (lastBackgroundSummaryNoticeRef.current === backgroundSummary.meetingId) {
+        return;
+      }
+      lastBackgroundSummaryNoticeRef.current = backgroundSummary.meetingId;
+      const doneMeetingId = backgroundSummary.meetingId;
+      toast.success(`「${backgroundSummary.meetingTitle}」纪要已生成`, {
+        action: {
+          label: '立即查看',
+          onClick: () => {
+            clearBackgroundSummary();
+            onNavigateToHistory?.(doneMeetingId, 'summary');
+          },
+        },
+      });
+      const bridge = getCopilotBridge();
+      if (bridge?.showNotification) {
+        void bridge
+          .showNotification({
+            title: '会议纪要已生成',
+            body: `《${backgroundSummary.meetingTitle}》结构化纪要已就绪，点击查看。`,
+          })
+          .catch(() => undefined);
+      }
+    } else if (backgroundSummary.status === 'error' && backgroundSummary.meetingId) {
+      const errorKey = `error:${backgroundSummary.meetingId}`;
+      if (lastBackgroundSummaryNoticeRef.current === errorKey) {
+        return;
+      }
+      lastBackgroundSummaryNoticeRef.current = errorKey;
+      toast.error(`后台生成纪要失败：${backgroundSummary.error ?? '未知错误'}`);
+    }
+  }, [backgroundSummary, clearBackgroundSummary, onNavigateToHistory]);
 
   const askInputRef = useRef<HTMLInputElement | null>(null);
   const transcriptScrollRef = useRef<HTMLDivElement | null>(null);
@@ -757,7 +806,7 @@ export function MeetingPage({
 
   const handleStartClick = () => {
     setActionError(null);
-    if (isProduction && !startReadiness.ready) {
+    if (!startReadiness.ready) {
       setActionError(startReadiness.reason ?? '当前未满足真实实时会议启动条件');
       return;
     }
@@ -797,40 +846,20 @@ export function MeetingPage({
   };
 
   const handleConfirmStopMeeting = () => {
-    const targetId = meetingId;
-    const targetTitle = meetingTitle.trim() || '当前会议';
     const shouldSummarize = autoGenerateSummaryOnStop;
+    const displayTitle = meetingTitle.trim() || '当前会议';
     setStopConfirmOpen(false);
-    handleSimpleControl('stop');
-
-    if (shouldSummarize && apiClient && targetId) {
-      toast.info(`会议已结束，正在后台生成「${targetTitle}」的会议纪要…`);
-      void startBackgroundSummary(apiClient, targetId, targetTitle)
-        .then(() => {
-          toast.success(`「${targetTitle}」纪要已生成`, {
-            action: {
-              label: '立即查看',
-              onClick: () => {
-                clearBackgroundSummary();
-                onNavigateToHistory?.(targetId, 'summary');
-              },
-            },
-          });
-          const bridge = getCopilotBridge();
-          if (bridge?.showNotification) {
-            void bridge
-              .showNotification({
-                title: '会议纪要已生成',
-                body: `《${targetTitle}》结构化纪要已就绪，点击查看。`,
-              })
-              .catch(() => undefined);
-          }
-        })
-        .catch((err) => {
-          toast.error(
-            `后台生成纪要失败：${err instanceof Error ? err.message : String(err)}`,
-          );
-        });
+    try {
+      // M21-INT-001：统一结束协调入口——锁目标会议/自动生成选项，只发一次 stop；
+      // 等 status idle + 按会议 ID 核验 ended 之后才按会议 ID 触发一次生成。
+      const started = confirmStopMeeting(sendControl, apiClient, {
+        autoGenerateSummary: shouldSummarize,
+      });
+      if (started && shouldSummarize) {
+        toast.info(`会议已结束，正在等待会议收尾并生成「${displayTitle}」的会议纪要…`);
+      }
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -1985,6 +2014,30 @@ export function MeetingPage({
             >
               <X className="h-3.5 w-3.5" />
             </button>
+          </div>
+        ) : null}
+
+        {/* M21-FE-004: 重连后会议记录补拉失败 — 可见且可重试（只重做 REST 读，不重放写命令） */}
+        {reconnectSync.phase === 'error' ? (
+          <div
+            data-testid="meeting-reconnect-sync-error"
+            role="alert"
+            className="relative z-[2] mx-[20px] mb-2 flex shrink-0 items-center justify-between gap-2 rounded-xl border border-status-warning/35 bg-status-warning/10 px-4 py-2.5 text-xs font-medium text-amber-900 dark:text-amber-200"
+          >
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-status-warning" />
+              <span>重连后会议记录补拉失败：{reconnectSync.error ?? '未知错误'}</span>
+            </div>
+            <Button
+              variant="secondary"
+              size="xs"
+              data-testid="meeting-reconnect-sync-retry"
+              onClick={() => {
+                if (apiClient) void retryReconnectSync(apiClient);
+              }}
+            >
+              重试
+            </Button>
           </div>
         ) : null}
 

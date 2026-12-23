@@ -2131,6 +2131,8 @@ def test_stream_explanation_first_delta_arrives_within_500ms_of_first_token() ->
 
 
 def test_stream_explanation_legacy_json_markdown_and_plain_outputs_still_parse() -> None:
+    # M21-BE-001: complete legacy structured outputs (all required blocks present) still parse;
+    # unmarked plain text can only fill `talk` and must now fail as a partial response.
     cases = [
         (
             '{"talk":"大白话","logic":"规则","relation":"编造引用","questions":"问题"}',
@@ -2140,10 +2142,6 @@ def test_stream_explanation_legacy_json_markdown_and_plain_outputs_still_parse()
             "### 🗣 他在说什么\nOllama解读\n### 🧩 业务逻辑\n本地逻辑\n"
             "### 📚 和以往需求的关系\n无\n### ❓ 你可以问\n问题A",
             {"talk": "Ollama解读", "logic": "本地逻辑", "questions": "问题A"},
-        ),
-        (
-            "就是直接把积分有效期改成滚动十二个月。",
-            {"talk": "就是直接把积分有效期改成滚动十二个月。"},
         ),
     ]
 
@@ -2173,6 +2171,22 @@ def test_stream_explanation_legacy_json_markdown_and_plain_outputs_still_parse()
                 joined = "".join(delta for section, delta, _ in deltas if section == key)
                 assert joined == getattr(res.sections, key)
 
+        plain_provider = _TokenStreamLLMProvider(
+            _tokenize("就是直接把积分有效期改成滚动十二个月。", 7)
+        )
+        with pytest.raises(AppError) as exc_info:
+            await stream_generate_explanation(
+                raw_text="这次积分过期改成滚动12个月。",
+                speaker_name="他人",
+                meeting_title="积分评审",
+                prior_segments=[],
+                kb_result=ExplainKBSearchResult(hits=[], kb_empty=False),
+                verbosity="standard",
+                llm_provider=plain_provider,
+            )
+        assert exc_info.value.code == ErrorCode.PROVIDER_UNREACHABLE
+        assert "parsed" in exc_info.value.message
+
     asyncio.run(_run())
 
 
@@ -2189,31 +2203,23 @@ def test_stream_explanation_missing_marker_uses_fallback_and_concise_filters_del
     )
 
     async def _run() -> None:
-        # 1. standard: RELATION marker missing -> deterministic fallback relation (with [#1])
+        # 1. standard: RELATION marker missing -> required section missing -> explicit failure.
+        # M21-BE-001: 不再用 Mock 模板补缺段。
         provider = _TokenStreamLLMProvider(
             _tokenize("<<<TALK>>>大白话\n<<<LOGIC>>>规则\n<<<QUESTIONS>>>问题", 5)
         )
-        deltas: list[tuple[str, str]] = []
-
-        async def _collect(section: str, delta: str, _is_mock: bool) -> None:
-            deltas.append((section, delta))
-
-        res = await stream_generate_explanation(
-            raw_text="这次积分过期改成滚动12个月，和V2的自然年清零不一样。",
-            speaker_name="他人",
-            meeting_title="积分评审",
-            prior_segments=[],
-            kb_result=ExplainKBSearchResult(hits=[hit], kb_empty=False),
-            verbosity="standard",
-            llm_provider=provider,
-            on_delta=_collect,
-        )
-        assert res.sections.talk == "大白话"
-        assert res.sections.logic == "规则"
-        assert res.sections.questions == "问题"
-        assert "[#1]" in res.sections.relation
-        assert "".join(d for s, d in deltas if s == "relation") == res.sections.relation
-        assert "".join(d for s, d in deltas if s == "talk") == res.sections.talk
+        with pytest.raises(AppError) as exc_info:
+            await stream_generate_explanation(
+                raw_text="这次积分过期改成滚动12个月，和V2的自然年清零不一样。",
+                speaker_name="他人",
+                meeting_title="积分评审",
+                prior_segments=[],
+                kb_result=ExplainKBSearchResult(hits=[hit], kb_empty=False),
+                verbosity="standard",
+                llm_provider=provider,
+            )
+        assert exc_info.value.code == ErrorCode.PROVIDER_UNREACHABLE
+        assert "relation" in exc_info.value.message
 
         # 2. concise: model emits all four markers, but only talk/questions deltas may be pushed
         provider2 = _TokenStreamLLMProvider(
@@ -2545,7 +2551,9 @@ def test_explain_default_timeouts_and_20s_continuous_stream_is_not_cut(tmp_path:
     )
     # 200 tokens x 100ms = 20s of continuous output: exceeds the old 15s total wall-clock timeout
     provider = _TokenStreamLLMProvider(
-        ["<<<TALK>>>"] + ["积分"] * 198 + ["<<<QUESTIONS>>>问题"],
+        ["<<<TALK>>>"]
+        + ["积分"] * 196
+        + ["<<<LOGIC>>>规则", "<<<RELATION>>>知识库中未找到相关内容", "<<<QUESTIONS>>>问题"],
         interval_s=0.1,
     )
     ctx["registry"].resolve_llm = lambda *args, **kwargs: provider  # type: ignore[method-assign]

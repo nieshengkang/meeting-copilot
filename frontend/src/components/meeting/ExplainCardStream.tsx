@@ -558,6 +558,14 @@ export function ExplainCardStream({
                     />
                     <span className="min-w-0 flex-1 break-words">
                       {exp?.error_message || '解释生成失败，可重新生成。'}
+                      {exp?.error_message && exp.error_message.includes('重建索引') ? (
+                        <span
+                          data-testid={`segment-kb-reindex-hint-${segment.segment_id}`}
+                          className="ml-1.5 inline-flex items-center rounded bg-status-warning/20 px-1.5 py-0.5 text-[10.5px] font-medium text-amber-800 dark:text-amber-200"
+                        >
+                          需重建知识库索引
+                        </span>
+                      ) : null}
                     </span>
                   </div>
 

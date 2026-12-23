@@ -32,6 +32,12 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { MockModeBadge } from '../components/MockModeBadge';
+import {
+  DataSendScopeList,
+  DataSendTargetSummaryList,
+  classifyServiceConfiguration,
+  serviceConfigurationKindLabel,
+} from '../components/meeting/PrivacyConsentModal';
 import { GlobalShortcutsCard } from '../components/settings/GlobalShortcutsCard';
 import { NetworkSettingsPanel } from '../components/settings/NetworkSettingsPanel';
 import {
@@ -2444,7 +2450,7 @@ export function SettingsPage({
                         启用业务术语与关联知识库热词增强
                       </div>
                       <p className="mt-0.5 text-[11px] leading-relaxed text-ink-secondary">
-                        开会自动聚合「启用术语表 + 会议标题 + 关联知识库文档/章节标题」（上限 100 词，绝不外发文档正文），提升中英混说与专有名词识别率
+                        开会自动聚合「启用术语表 + 会议标题 + 关联知识库文档/章节标题」（上限 100 词）；仅热词链路不发送文档正文，导入分块等其他链路仍会发送文档内容（见「系统诊断与安全 → 数据发送范围」）
                       </p>
                     </div>
                     <Switch
@@ -3610,6 +3616,34 @@ export function SettingsPage({
             data-testid="settings-panel-diagnostics"
             className="space-y-5"
           >
+            {/* M21-FE-007：数据发送范围（按当前服务配置） */}
+            <section
+              data-testid="settings-data-send-scope"
+              className="rounded-xl border border-hairline bg-surface p-5 shadow-soft"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="h-4 w-4 text-brand dark:text-brand-hover" />
+                  <h2 className="text-[15px] font-semibold text-ink-primary">
+                    数据发送范围（按当前服务配置）
+                  </h2>
+                </div>
+                <Badge variant="default" size="sm" shape="pill">
+                  当前服务配置：{serviceConfigurationKindLabel(classifyServiceConfiguration(settings))}
+                </Badge>
+              </div>
+              <p className="mt-2 text-xs leading-relaxed text-ink-secondary">
+                本清单按「模型与服务商」当前配置生成。本地保存不等于本地处理：转写记录、纪要与知识库文件保存在本机，但下列内容会按当前配置发送至对应目标；修改服务商或 Base URL 后，目标会随之变化。
+              </p>
+              <div className="mt-3 space-y-2">
+                <DataSendTargetSummaryList settings={settings} testIdPrefix="settings-target" />
+                <DataSendScopeList settings={settings} mode="all" testIdPrefix="settings-send-scope" />
+              </div>
+              <p className="mt-2 text-[11px] leading-relaxed text-ink-muted">
+                热词只发送术语 / 标题级词条且不发送文档正文；文档分块、证据等其它链路仍会发送正文，不能把热词边界扩大为所有链路都不发正文。
+              </p>
+            </section>
+
             {/* Encryption & Security Card */}
             <section className="rounded-xl border border-hairline bg-surface p-5 shadow-soft">
               <div className="flex flex-wrap items-center justify-between gap-2">

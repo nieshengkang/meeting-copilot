@@ -1,0 +1,63 @@
+﻿node.exe : (node:43056) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+所在位置 E:\softWare\nodejs\npm.ps1:15 字符: 14
++ $NPM_PREFIX=(& $NODE_EXE $NPM_PREFIX_JS)
++              ~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ((node:43056) [U...ge at any time.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+(Use `node --trace-warnings ...` to show where the warning was created)
+node.exe : (node:28556) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+所在位置 行:1 字符: 1
++ & "E:\softWare\nodejs/node.exe" "E:\softWare\nodejs/node_modules/npm/ ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ((node:28556) [U...ge at any time.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+> meeting-copilot-frontend@1.12.2 test
+> vitest run tests/wave21CloudDataScope.test.tsx
+
+(node:24500) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+ RUN  v3.2.7 F:/chongwu-projects/meeting-copilot/frontend
+
+(node:5412) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:34824) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:35532) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:9320) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:11728) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:2068) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:30424) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:37432) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:48820) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:17948) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:15472) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/wave21CloudDataScope.test.tsx (14 tests) 5922ms
+   ✓ M21-FE-007 首次监听前的数据发送范围（PrivacyConsentModal） > 逐项列出 7 类发送内容，并明确本地保存不等于本地处理  408ms
+   ✓ M21-FE-007 首次导入前的数据发送说明（KnowledgeBasePage / DocumentManagerTab） > 未开会直接进入知识库页：导入前可见说明，点击上传先出说明且未点文件选择器  1450ms
+   ✓ M21-FE-007 首次导入前的数据发送说明（KnowledgeBasePage / DocumentManagerTab） > 取消首次导入说明不进入选择文件；再次点击仍会提示  1061ms
+   ✓ M21-FE-007 首次导入前的数据发送说明（KnowledgeBasePage / DocumentManagerTab） > 拖拽悬停时先看到发送说明；说明与当前 Embedding 配置一致（本地）  821ms
+   ✓ M21-FE-007 首次导入前的数据发送说明（KnowledgeBasePage / DocumentManagerTab） > 导入说明不写 localStorage、不新增同意开关；换页重新出现（无持久化）  944ms
+   ✓ M21-FE-007 设置页与帮助中心的完整发送范围 > 系统设置 → 系统诊断与安全：数据发送范围卡片逐项列出并显示当前目标（云端）  349ms
+
+ Test Files  1 passed (1)
+      Tests  14 passed (14)
+   Start at  16:03:18
+   Duration  50.97s (transform 12.04s, setup 1.42s, collect 30.70s, tests 5.92s, environment 5.55s, prepare 3.97s)
+
+(node:25624) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+

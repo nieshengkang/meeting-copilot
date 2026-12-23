@@ -6,6 +6,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from app.core.errors import AppError, ErrorCode
 from app.providers.base import LLMProvider
 from app.storage.explain_repo import CitationRecord, MeetingQARecord, SegmentRecord
 from app.storage.meeting_repo import MeetingRecord, UtteranceView
@@ -45,6 +46,8 @@ class _WindowItem:
     explanation_relation: str = ""
     explanation_questions: str = ""
     citations: tuple[CitationRecord, ...] = ()
+    utterance_id: str = ""
+    segment_id: str = ""
 
 
 def compute_meeting_char_count(
@@ -85,8 +88,17 @@ def _collect_window_items(
     utterances: Sequence[UtteranceView],
     segments: Sequence[SegmentRecord],
 ) -> list[_WindowItem]:
-    items: list[_WindowItem] = []
-    if segments:
+    """Build the summary fact input from the final transcript.
+
+    ``utterances`` (the final transcript rows) is the fact backbone: every valid
+    ``utterance_id`` becomes exactly one window item in stable time order.
+    Semantic segments only supplement the utterances they reference: their
+    explanation fields and citations are attached once to the segment's first
+    covered utterance, never as a second copy of the same speech text.
+    Legacy meetings with no utterance rows fall back to their existing segments.
+    """
+    if not utterances:
+        items: list[_WindowItem] = []
         for seg in segments:
             exp = seg.explanation
             items.append(
@@ -98,18 +110,49 @@ def _collect_window_items(
                     explanation_relation=exp.relation_md.strip() if exp else "",
                     explanation_questions=exp.questions_md.strip() if exp else "",
                     citations=tuple(exp.citations) if exp else (),
+                    segment_id=seg.segment_id,
                 )
             )
-    else:
-        for utt in utterances:
-            items.append(
-                _WindowItem(
-                    start_ms=utt.start_ms,
-                    speaker_name=utt.speaker_name,
-                    text=utt.text.strip(),
-                )
+        items.sort(key=lambda item: item.start_ms)
+        return items
+
+    ordered_utterances = [
+        utt
+        for _, utt in sorted(
+            enumerate(utterances),
+            key=lambda pair: (
+                int(pair[1].start_ms),
+                str(pair[1].created_at or ""),
+                pair[0],
+            ),
+        )
+    ]
+    segment_by_utterance: dict[str, SegmentRecord] = {}
+    for seg in sorted(segments, key=lambda s: (int(s.seq_num), int(s.start_ms), s.segment_id)):
+        for utterance_id in seg.utterance_ids:
+            segment_by_utterance.setdefault(utterance_id, seg)
+
+    items = []
+    anchored_segment_ids: set[str] = set()
+    for utt in ordered_utterances:
+        seg = segment_by_utterance.get(utt.utterance_id)
+        anchor = seg is not None and seg.segment_id not in anchored_segment_ids
+        if anchor:
+            anchored_segment_ids.add(seg.segment_id)
+        exp = seg.explanation if anchor else None
+        items.append(
+            _WindowItem(
+                start_ms=utt.start_ms,
+                speaker_name=utt.speaker_name,
+                text=(utt.text or "").strip(),
+                explanation_talk=exp.talk_md.strip() if exp else "",
+                explanation_relation=exp.relation_md.strip() if exp else "",
+                explanation_questions=exp.questions_md.strip() if exp else "",
+                citations=tuple(exp.citations) if exp else (),
+                utterance_id=utt.utterance_id,
+                segment_id=seg.segment_id if seg is not None else "",
             )
-    items.sort(key=lambda item: item.start_ms)
+        )
     return items
 
 
@@ -316,20 +359,160 @@ def _build_mock_summary(
     return "\n".join(blocks).strip() + "\n"
 
 
-def _ensure_seven_sections(markdown_text: str, fallback_md: str) -> str:
-    """Ensure LLM output contains all 7 mandatory section headings."""
+_FENCE_OPEN_RE = re.compile(r"^[ ]{0,3}(`{3,}|~{3,})(.*)$")
+_TOP_HEADING_RE = re.compile(r"^\s*#{1,2}\s+\S")
+_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+_HTML_UNCLOSED_COMMENT_RE = re.compile(r"<!--.*$", re.DOTALL)
+_BULLET_PREFIX_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s*(?:\[[ xX]\]\s*)?")
+_SUBSTANTIVE_BODY_RE = re.compile(r"[0-9A-Za-z\u4e00-\u9fff]")
+
+
+def _strip_html_comments_line(line: str, in_comment: bool) -> tuple[str, bool]:
+    """Strip single-line, multi-line, and unclosed HTML comments outside code fences (F3)."""
+    out: list[str] = []
+    pos = 0
+    while pos < len(line):
+        if in_comment:
+            end_idx = line.find("-->", pos)
+            if end_idx == -1:
+                return "".join(out), True
+            pos = end_idx + 3
+            in_comment = False
+        else:
+            start_idx = line.find("<!--", pos)
+            if start_idx == -1:
+                out.append(line[pos:])
+                break
+            out.append(line[pos:start_idx])
+            pos = start_idx + 4
+            in_comment = True
+    return "".join(out), in_comment
+
+
+def _has_substantive_section_body(body: str) -> bool:
+    """Return True when a section contains real body text (including explicit '无/暂无').
+
+    Rejects empty text, whitespace, HTML comments (including unclosed `<!-- ...`), empty
+    bullets/checkboxes, horizontal rules, punctuation-only placeholders, and empty subheadings.
+    """
+    without_comments = _HTML_COMMENT_RE.sub("", body or "")
+    without_comments = _HTML_UNCLOSED_COMMENT_RE.sub("", without_comments)
+    for raw_line in without_comments.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if re.match(r"^(?:---+|\*\*\*+|___+)$", line):
+            continue
+        if re.match(r"^#{3,6}\s*$", line):
+            continue
+        if re.match(r"^#{3,6}\s+\S", line):
+            # Subheading alone does not count as generated content unless another line carries body.
+            continue
+        stripped = _BULLET_PREFIX_RE.sub("", line)
+        # Remove common Markdown emphasis / inline code delimiters before checking content.
+        stripped = re.sub(r"[*_`~]+", "", stripped).strip()
+        if _SUBSTANTIVE_BODY_RE.search(stripped):
+            return True
+    return False
+
+
+def _validate_summary_sections(markdown_text: str, *, stage: str) -> str:
+    """Validate a real LLM summary by parsing each required H2 section outside code fences/comments.
+
+    Rejects empty output, missing required headings (including ones only mentioned in prose,
+    CommonMark backtick/tilde code blocks, or HTML comments), duplicate required headings, and
+    sections with no substantive body (R10 / F3).
+    Explicit statements like "无" / "暂无" / "本次会议无新增需求变更点" are valid content.
+    """
     cleaned = markdown_text.strip()
     if not cleaned:
-        return fallback_md
-    missing = [h for h in SUMMARY_SECTION_HEADINGS if h not in cleaned]
-    if not missing:
-        return cleaned + "\n"
-    appended = [cleaned, ""]
-    for heading in missing:
-        appended.append(heading)
-        appended.append("- 暂无补充内容。")
-        appended.append("")
-    return "\n".join(appended).strip() + "\n"
+        raise AppError(
+            code=ErrorCode.PROVIDER_UNREACHABLE,
+            status_code=502,
+            message=f"LLM summary {stage} returned an empty response",
+            details={"stage": stage, "reason": "empty_response"},
+        )
+
+    expected_set = set(SUMMARY_SECTION_HEADINGS)
+    section_bodies: dict[str, list[str]] = {}
+    duplicates: list[str] = []
+    current_heading: str | None = None
+    fence_char: str | None = None
+    fence_len = 0
+    in_comment = False
+
+    for line in cleaned.splitlines():
+        if fence_char is not None:
+            close_match = re.match(rf"^[ ]{{0,3}}({re.escape(fence_char)}{{{fence_len},}})\s*$", line)
+            if close_match:
+                fence_char = None
+                fence_len = 0
+            if current_heading is not None:
+                section_bodies[current_heading].append(line)
+            continue
+
+        stripped_line, in_comment = _strip_html_comments_line(line, in_comment)
+        if not stripped_line.strip() and stripped_line != line:
+            continue
+
+        open_match = _FENCE_OPEN_RE.match(stripped_line)
+        if open_match:
+            marker = open_match.group(1)
+            info = open_match.group(2)
+            # CommonMark: backtick fence info strings may not contain backticks.
+            if marker[0] == "~" or "`" not in info:
+                fence_char = marker[0]
+                fence_len = len(marker)
+                if current_heading is not None:
+                    section_bodies[current_heading].append(stripped_line)
+                continue
+
+        normalized = re.sub(r"\s+", " ", stripped_line.strip())
+        if normalized in expected_set:
+            if normalized in section_bodies:
+                duplicates.append(normalized)
+            else:
+                section_bodies[normalized] = []
+            current_heading = normalized
+            continue
+        if _TOP_HEADING_RE.match(stripped_line):
+            current_heading = None
+            continue
+        if current_heading is not None:
+            section_bodies[current_heading].append(stripped_line)
+
+    if duplicates:
+        dup_list = sorted(set(duplicates))
+        raise AppError(
+            code=ErrorCode.PROVIDER_UNREACHABLE,
+            status_code=502,
+            message=f"LLM summary {stage} contains duplicate required sections: {', '.join(dup_list)}",
+            details={"stage": stage, "reason": "duplicate_sections", "duplicates": dup_list},
+        )
+
+    missing = [heading for heading in SUMMARY_SECTION_HEADINGS if heading not in section_bodies]
+    if missing:
+        raise AppError(
+            code=ErrorCode.PROVIDER_UNREACHABLE,
+            status_code=502,
+            message=f"LLM summary {stage} is missing required sections: {', '.join(missing)}",
+            details={"stage": stage, "reason": "missing_sections", "missing": missing},
+        )
+
+    empty_sections = [
+        heading
+        for heading in SUMMARY_SECTION_HEADINGS
+        if not _has_substantive_section_body("\n".join(section_bodies[heading]))
+    ]
+    if empty_sections:
+        raise AppError(
+            code=ErrorCode.PROVIDER_UNREACHABLE,
+            status_code=502,
+            message=f"LLM summary {stage} has empty required sections: {', '.join(empty_sections)}",
+            details={"stage": stage, "reason": "empty_sections", "empty": empty_sections},
+        )
+
+    return cleaned + "\n"
 
 
 async def _collect_llm_text(
@@ -363,16 +546,15 @@ async def generate_meeting_summary(
     used_map_reduce = total_chars > threshold
     window_budget = max(200, threshold // 2)
 
-    mock_md = _build_mock_summary(
-        meeting=meeting,
-        utterances=utterances,
-        segments=segments,
-        qas=qas,
-        used_map_reduce=used_map_reduce,
-        window_char_budget=window_budget,
-    )
-
     if llm_provider.is_mock:
+        mock_md = _build_mock_summary(
+            meeting=meeting,
+            utterances=utterances,
+            segments=segments,
+            qas=qas,
+            used_map_reduce=used_map_reduce,
+            window_char_budget=window_budget,
+        )
         in_tok = max(1, estimate_tokens(f"{meeting.title}\n" + "\n".join(u.text for u in utterances)))
         out_tok = estimate_tokens(mock_md)
         return SummaryGenerationResult(
@@ -421,6 +603,13 @@ async def generate_meeting_summary(
             stage_text, in_t, out_t = await _collect_llm_text(
                 llm_provider, map_messages, timeout_ms=timeout_ms
             )
+            if not stage_text.strip():
+                raise AppError(
+                    code=ErrorCode.PROVIDER_UNREACHABLE,
+                    status_code=502,
+                    message=f"LLM summary map stage {idx}/{len(windows)} returned an empty response",
+                    details={"stage": "summary_map", "stage_index": idx, "reason": "empty_response"},
+                )
             total_in_tokens += in_t
             total_out_tokens += out_t
             stage_summaries.append(f"### 阶段 {idx}\n{stage_text}")
@@ -466,7 +655,7 @@ async def generate_meeting_summary(
     )
     total_in_tokens += in_t
     total_out_tokens += out_t
-    final_md = _ensure_seven_sections(final_raw, mock_md)
+    final_md = _validate_summary_sections(final_raw, stage="reduce")
 
     return SummaryGenerationResult(
         content_md=final_md,

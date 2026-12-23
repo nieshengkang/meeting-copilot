@@ -1,0 +1,124 @@
+﻿node.exe : (node:10920) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+所在位置 E:\softWare\nodejs\npm.ps1:15 字符: 14
++ $NPM_PREFIX=(& $NODE_EXE $NPM_PREFIX_JS)
++              ~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ((node:10920) [U...ge at any time.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+(Use `node --trace-warnings ...` to show where the warning was created)
+node.exe : (node:12252) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+所在位置 行:1 字符: 1
++ & "E:\softWare\nodejs/node.exe" "E:\softWare\nodejs/node_modules/npm/ ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ((node:12252) [U...ge at any time.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+> meeting-copilot-frontend@1.12.2 test
+> vitest run tests/wave21CloudDataScope.test.tsx tests/meetingPage.test.tsx tests/productTour.test.tsx tests/knowledgeBasePage.test.tsx tests/m6Phase3KbAndHistory.test.tsx tests/wave15LoadingAndFirstLaunch.test.tsx
+
+(node:16132) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+ RUN  v3.2.7 F:/chongwu-projects/meeting-copilot/frontend
+
+(node:38772) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:18088) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:7412) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:31588) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:40008) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:35624) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:47556) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:4500) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:19400) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:12604) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:15884) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/productTour.test.tsx (4 tests) 2102ms
+   ✓ M7-FE-003: Versioned Product Tour & Help Center > navigates all 6 tour pages via buttons and keyboard arrows, and fires skip/complete  1413ms
+   ✓ M7-FE-003: Versioned Product Tour & Help Center > opens Help Center tabs and replays tour without changing tourSeenVersion  553ms
+(node:35688) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/m6Phase3KbAndHistory.test.tsx (7 tests) 7068ms
+   ✓ M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign > KnowledgeBasePage renders EmptyState for 0 docs, handles full-area drag-and-drop upload into enterprise table, and opens Radix Sheet preview  1715ms
+   ✓ M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign > GlossaryTab guards against async race conditions when rapidly switching between KBs  782ms
+   ✓ M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign > HistoryPage groups meetings by 今天/本周/更早, defaults to reading-first Markdown summary with Edit/Save toggle, and switches left pane for embedded search  1327ms
+   ✓ M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign > HistoryPage guards against async race conditions when rapidly switching between meetings  597ms
+   ✓ M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign > HistoryPage does not lock out Generate button on Meeting B when switching away from in-flight generateMeetingSummary on Meeting A (HIGH #2)  1097ms
+   ✓ M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign > GlossaryTab does not lock out Extract button on KB switch and blocks A -> B -> A stale extract overwrite (HIGH #3)  1121ms
+   ✓ M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign > HistoryPage restores the date-grouped meeting list seamlessly when Backspacing search input to empty (LOW #8)  422ms
+(node:19256) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/meetingPage.test.tsx (5 tests) 9689ms
+   ✓ MeetingPage (M3 three-column realtime transcript & controls) > renders PRD §6 three-column layout and gates first start behind privacy compliance modal  1912ms
+   ✓ MeetingPage (M3 three-column realtime transcript & controls) > supports pause, resume, stop confirm, toggle_mic and disables controls when WS is disconnected  1808ms
+   ✓ MeetingPage (M3 three-column realtime transcript & controls) > renders dual-channel audio meters, 60s silence warning banner, and MockModeBadge  591ms
+   ✓ MeetingPage (M3 three-column realtime transcript & controls) > renders final & partial transcripts, supports inline speaker rename, and shows scroll-to-latest on manual scroll up  3641ms
+   ✓ MeetingPage (M3 three-column realtime transcript & controls) > uploads .json/.wav file via mock meeting replay modal and emits sonner toast notice + MockModeBadge  1710ms
+(node:17952) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/wave21CloudDataScope.test.tsx (14 tests) 4885ms
+   ✓ M21-FE-007 首次监听前的数据发送范围（PrivacyConsentModal） > 逐项列出 7 类发送内容，并明确本地保存不等于本地处理  406ms
+   ✓ M21-FE-007 首次导入前的数据发送说明（KnowledgeBasePage / DocumentManagerTab） > 未开会直接进入知识库页：导入前可见说明，点击上传先出说明且未点文件选择器  1408ms
+   ✓ M21-FE-007 首次导入前的数据发送说明（KnowledgeBasePage / DocumentManagerTab） > 取消首次导入说明不进入选择文件；再次点击仍会提示  720ms
+   ✓ M21-FE-007 首次导入前的数据发送说明（KnowledgeBasePage / DocumentManagerTab） > 拖拽悬停时先看到发送说明；说明与当前 Embedding 配置一致（本地）  302ms
+   ✓ M21-FE-007 首次导入前的数据发送说明（KnowledgeBasePage / DocumentManagerTab） > 导入说明不写 localStorage、不新增同意开关；换页重新出现（无持久化）  934ms
+   ✓ M21-FE-007 设置页与帮助中心的完整发送范围 > 系统设置 → 系统诊断与安全：数据发送范围卡片逐项列出并显示当前目标（云端）  355ms
+(node:46440) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ tests/knowledgeBasePage.test.tsx (7 tests | 1 failed) 17810ms
+   × KnowledgeBasePage — workspace, conflict modal, preview highlight & search test > renders KB workspace, protects default KB, shows MockModeBadge and triggers one-click reindex banner 6450ms
+     → Test timed out in 5000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+   ✓ KnowledgeBasePage — workspace, conflict modal, preview highlight & search test > shows 409 DOC_CONFLICT modal on duplicate upload and resolves via overwrite  2874ms
+   ✓ KnowledgeBasePage — workspace, conflict modal, preview highlight & search test > runs hybrid search, shows scores + citation + MockModeBadge, and opens highlighted preview drawer with Markdown table on hit click  2352ms
+   ✓ KnowledgeBasePage — workspace, conflict modal, preview highlight & search test > displays 409 KB_REINDEX_REQUIRED alert in search tab and triggers reindex on button click  2287ms
+   ✓ KnowledgeBasePage — workspace, conflict modal, preview highlight & search test > supports creating KB, client-side rejecting unsupported files, toggling enabled, reparsing, and deleting documents  2974ms
+   ✓ KnowledgeBasePage — workspace, conflict modal, preview highlight & search test > renders Markdown table cells containing escaped pipes (\|) without shifting columns 119ms
+   ✓ KnowledgeBasePage — workspace, conflict modal, preview highlight & search test > renders distinct format badges for PDF, Excel, CSV, Markdown, and TXT documents  737ms
+(node:42404) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/wave15LoadingAndFirstLaunch.test.tsx (13 tests) 6873ms
+   ✓ Wave 15 — Desktop Splash (Screen N), First-Launch (Screen O) & Global Skeletons (Screen P) > M15-FE-002: Global Skeleton & Boot Transition System (Screen P) > renders accessible aria-busy skeletons across all 5 product surfaces with Anti-Fake usage label  462ms
+   ✓ Wave 15 — Desktop Splash (Screen N), First-Launch (Screen O) & Global Skeletons (Screen P) > M15-FE-002: Global Skeleton & Boot Transition System (Screen P) > shows AppShellBootSkeleton while App is syncing initial settings before revealing FirstLaunchWelcome  1559ms
+   ✓ Wave 15 — Desktop Splash (Screen N), First-Launch (Screen O) & Global Skeletons (Screen P) > M15-FE-002: Global Skeleton & Boot Transition System (Screen P) > shows AppShellBootSkeleton immediately on Frame 0 in desktop mode and releases cleanly on backend error  624ms
+   ✓ Wave 15 — Desktop Splash (Screen N), First-Launch (Screen O) & Global Skeletons (Screen P) > M15-FE-002: Global Skeleton & Boot Transition System (Screen P) > renders Screen P2 ASR handshake strip during connecting and Screen P5 KPI skeleton during UsageOverviewPage load  743ms
+   ✓ Wave 15 — Desktop Splash (Screen N), First-Launch (Screen O) & Global Skeletons (Screen P) > M15-FE-003: Immersive First-Launch Welcome & Empty Readiness Checklist (Screen O) > suppresses chained 6-page ProductTourModal after dismissing FirstLaunchWelcome while preserving version-upgrade tour (OD-026)  1314ms
+   ✓ Wave 15 — Desktop Splash (Screen N), First-Launch (Screen O) & Global Skeletons (Screen P) > M15-FE-003: Immersive First-Launch Welcome & Empty Readiness Checklist (Screen O) > allows already-configured users to open Screen O FirstLaunchWelcome via F1 Help Center without mutating onboarding flags  1559ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/knowledgeBasePage.test.tsx > KnowledgeBasePage — workspace, conflict modal, preview highlight & search tes
+t > renders KB workspace, protects default KB, shows MockModeBadge and triggers one-click reindex banner
+Error: Test timed out in 5000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ tests/knowledgeBasePage.test.tsx:123:3
+    121|   });
+    122| 
+    123|   it('renders KB workspace, protects default KB, shows MockModeBadge a…
+       |   ^
+    124|     const reindexSpy = vi.fn(async () => ({
+    125|       kb_id: 'default',
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 5 passed (6)
+      Tests  1 failed | 49 passed (50)
+   Start at  16:04:17
+   Duration  82.12s (transform 52.78s, setup 7.44s, collect 256.20s, tests 48.43s, environment 62.12s, prepare 29.06s)
+
+(node:43688) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+

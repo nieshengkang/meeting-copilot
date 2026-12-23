@@ -1,0 +1,4 @@
+﻿exit_code=0
+duration_s=78.84
+command=npm --prefix frontend test
+

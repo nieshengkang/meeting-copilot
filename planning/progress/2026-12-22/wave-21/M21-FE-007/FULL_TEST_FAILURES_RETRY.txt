@@ -1,0 +1,72 @@
+﻿node.exe : (node:17884) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+所在位置 E:\softWare\nodejs\npm.ps1:15 字符: 14
++ $NPM_PREFIX=(& $NODE_EXE $NPM_PREFIX_JS)
++              ~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ((node:17884) [U...ge at any time.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+(Use `node --trace-warnings ...` to show where the warning was created)
+node.exe : (node:11688) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+所在位置 行:1 字符: 1
++ & "E:\softWare\nodejs/node.exe" "E:\softWare\nodejs/node_modules/npm/ ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ((node:11688) [U...ge at any time.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+> meeting-copilot-frontend@1.12.2 test
+> vitest run tests/knowledgeBasePage.test.tsx tests/m5HistoryPage.test.tsx tests/v101SettingsUxAndDashScope.test.tsx
+
+(node:37524) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+ RUN  v3.2.7 F:/chongwu-projects/meeting-copilot/frontend
+
+(node:2144) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:31428) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:17968) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:43456) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:27040) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:12236) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:6084) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:41688) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:34636) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:44556) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:18588) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/m5HistoryPage.test.tsx (2 tests) 2788ms
+   ✓ HistoryPage & Post-Meeting Summary Modal (M5 AC-2 & AC-3) > renders meeting list, runs cross-meeting search to jump to hit, edits/copies/exports summary, and deletes with confirmation  1968ms
+   ✓ HistoryPage & Post-Meeting Summary Modal (M5 AC-2 & AC-3) > opens post-meeting summary modal on Stop in MeetingPage, generates summary, and navigates to History Summary tab  811ms
+ ✓ tests/v101SettingsUxAndDashScope.test.tsx (2 tests) 3365ms
+   ✓ V1.0.1 SettingsPage UX & DashScope ASR > auto-saves dirty settings before connectivity test and supports DashScope ASR single-key input  2837ms
+   ✓ V1.0.1 SettingsPage UX & DashScope ASR > falls back to total usage summary when active meeting_id returns 404 MEETING_NOT_FOUND  517ms
+(node:48800) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+(node:46760) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/knowledgeBasePage.test.tsx (7 tests) 7003ms
+   ✓ KnowledgeBasePage — workspace, conflict modal, preview highlight & search test > renders KB workspace, protects default KB, shows MockModeBadge and triggers one-click reindex banner  2053ms
+   ✓ KnowledgeBasePage — workspace, conflict modal, preview highlight & search test > shows 409 DOC_CONFLICT modal on duplicate upload and resolves via overwrite  991ms
+   ✓ KnowledgeBasePage — workspace, conflict modal, preview highlight & search test > runs hybrid search, shows scores + citation + MockModeBadge, and opens highlighted preview drawer with Markdown table on hit click  1277ms
+   ✓ KnowledgeBasePage — workspace, conflict modal, preview highlight & search test > displays 409 KB_REINDEX_REQUIRED alert in search tab and triggers reindex on button click  1001ms
+   ✓ KnowledgeBasePage — workspace, conflict modal, preview highlight & search test > supports creating KB, client-side rejecting unsupported files, toggling enabled, reparsing, and deleting documents  1378ms
+
+ Test Files  3 passed (3)
+      Tests  11 passed (11)
+   Start at  16:02:39
+   Duration  22.88s (transform 5.77s, setup 1.31s, collect 30.70s, tests 13.16s, environment 6.93s, prepare 4.89s)
+
+(node:6684) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+

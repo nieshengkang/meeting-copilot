@@ -288,6 +288,7 @@ class OpenAICompatLLMProvider(LLMProvider):
                             )
 
                         saw_sse = False
+                        saw_done = False
                         non_sse_lines: list[str] = []
 
                         async for raw_line in response.aiter_lines():
@@ -298,6 +299,7 @@ class OpenAICompatLLMProvider(LLMProvider):
                                 saw_sse = True
                                 data_str = line[5:].strip()
                                 if data_str == "[DONE]":
+                                    saw_done = True
                                     break
                                 try:
                                     chunk_obj = json.loads(data_str)
@@ -305,6 +307,20 @@ class OpenAICompatLLMProvider(LLMProvider):
                                     continue
                                 if not isinstance(chunk_obj, dict):
                                     continue
+                                if chunk_obj.get("error") is not None:
+                                    err_obj = chunk_obj.get("error")
+                                    err_text = ""
+                                    if isinstance(err_obj, dict):
+                                        err_text = str(err_obj.get("message") or err_obj.get("type") or "")
+                                    elif isinstance(err_obj, str):
+                                        err_text = err_obj
+                                    suffix = f": {err_text[:200]}" if err_text else ""
+                                    raise AppError(
+                                        code=ErrorCode.PROVIDER_UNREACHABLE,
+                                        status_code=502,
+                                        message=f"LLM provider returned an error frame in the stream{suffix}",
+                                        details={"reason": "provider_error_frame"},
+                                    )
                                 choices = chunk_obj.get("choices")
                                 if isinstance(choices, list) and choices and isinstance(choices[0], dict):
                                     delta_obj = choices[0].get("delta") or choices[0].get("message") or {}
@@ -335,6 +351,14 @@ class OpenAICompatLLMProvider(LLMProvider):
                                         if isinstance(content, str) and content:
                                             emitted_any = True
                                             yield content
+
+                        if saw_sse and not saw_done and emitted_any:
+                            raise AppError(
+                                code=ErrorCode.PROVIDER_UNREACHABLE,
+                                status_code=502,
+                                message="LLM provider stream ended before the [DONE] marker",
+                                details={"reason": "incomplete_stream"},
+                            )
                 return
             except AppError:
                 raise

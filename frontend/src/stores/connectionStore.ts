@@ -54,6 +54,8 @@ export interface ConnectionStoreState {
   connection: BackendConnectionInfo | null;
   appStatus: AppStatusSnapshot | null;
   wsState: WsConnectionState;
+  /** M21-FE-004: 成功连接代次（每次 onopen 递增，含重连）；0 = 尚未连接。 */
+  connectionGeneration: number;
   serverStatus: WsStatusPayload | null;
   heartbeatLatencyMs: number | null;
   lastWsError: WsErrorPayload | null;
@@ -173,10 +175,26 @@ export const useConnectionStore = create<ConnectionStoreState>((set, get) => {
       callbacks: {
         onConnectionStateChange: (wsState) => {
           set({ wsState });
+          if (wsState === 'disconnected') {
+            useMeetingStore.getState().handleConnectionLost();
+          }
+        },
+        onConnectionOpened: () => {
+          // M21-FE-004: 每次成功 onopen 建立连接代次（跨 LocalCoreWsClient 重建也单调）。
+          const nextGeneration = get().connectionGeneration + 1;
+          set({ connectionGeneration: nextGeneration });
+          useMeetingStore.getState().handleConnectionOpened(nextGeneration);
         },
         onStatus: (payload) => {
           set({ serverStatus: payload, lastWsError: null });
-          useMeetingStore.getState().handleStatusEvent(payload);
+          const meetingStore = useMeetingStore.getState();
+          const previous = {
+            meetingId: meetingStore.meetingId,
+            meetingState: meetingStore.meetingState,
+          };
+          meetingStore.handleStatusEvent(payload);
+          // M21-FE-004: 连接恢复先收到 status — 只有重连 pending 时才由 meetingStore 校验当前会议并补拉。
+          void meetingStore.reconcileAfterReconnect(payload, apiClient, previous);
         },
         onTranscriptPartial: (payload) => {
           useMeetingStore.getState().handleTranscriptPartial(payload);
@@ -242,6 +260,7 @@ export const useConnectionStore = create<ConnectionStoreState>((set, get) => {
     connection: null,
     appStatus: null,
     wsState: 'disconnected',
+    connectionGeneration: 0,
     serverStatus: null,
     heartbeatLatencyMs: null,
     lastWsError: null,
