@@ -1,8 +1,8 @@
-# Wave 21 收口对照表（22 张 `READY` 卡）与 D1–D6 裁决选项（待人工 CTO 拍板）
+# Wave 21 收口对照表（22 张卡）与 D1–D6 裁决结果（已批准方案 A，2026-12-23）
 
 - **日期**：2026-12-23
-- **依据**：PR `#122`（`3fbd8bc`，CI 8/8 绿；四轮独立复核最终结论 **`建议合并`**，仅限 MOCK / 协议桩 / 合成数据 / 临时库范围） · [WAVE_21_R2_REWORK_REPORT.md](../../2026-12-22/wave-21-r2/WAVE_21_R2_REWORK_REPORT.md) · [R2_INDEPENDENT_REVIEW.md](../../2026-12-22/wave-21-r2/R2_INDEPENDENT_REVIEW.md) · [D1-D6_SCREENING.md](../../2026-12-22/wave-21/D1-D6_SCREENING.md)
-- **说明**：本表为**拟结案对照建议**，尚未修改 `planning/ISSUE_CATALOG.csv` 中任何 `M21-*` 卡的状态；待人工 CTO 逐项确认后再正式更新台账。
+- **依据**：PR `#122`（`3fbd8bc`）+ PR `#124`（`3ddb7e1`，CI 8/8 绿；四轮独立复核最终结论 **`建议合并`**，仅限 MOCK / 协议桩 / 合成数据 / 临时库范围） · [WAVE_21_R2_REWORK_REPORT.md](../../2026-12-22/wave-21-r2/WAVE_21_R2_REWORK_REPORT.md) · [R2_INDEPENDENT_REVIEW.md](../../2026-12-22/wave-21-r2/R2_INDEPENDENT_REVIEW.md) · [D1-D6_SCREENING.md](../../2026-12-22/wave-21/D1-D6_SCREENING.md)
+- **裁决状态**：**2026-12-23 人工 CTO 批准全部采纳推荐方案 A（`OD-043`）**；已按结论更新 `ISSUE_CATALOG.csv`（**`14 DONE / 5 READY / 3 BACKLOG`**）、起草 `CCR-021`（`D4`）与 `CCR-022`（`D5`）并同步 `WORK_STATE.md` 至 `v74.3`。
 
 ---
 
