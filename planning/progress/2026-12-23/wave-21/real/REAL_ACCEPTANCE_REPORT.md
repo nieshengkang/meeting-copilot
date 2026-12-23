@@ -91,5 +91,6 @@
 
 ## 6. 后续修复复验索引（`fix/v1.13.1-real-acceptance-p1`）
 
-- 上述 3 项 P1 缺陷（#1 火山 `45000081` 断流、#2 自动纪要未生成、#3 合法引用误标「待核对」）已在分支 `fix/v1.13.1-real-acceptance-p1` 上完成根因定位与修复，并通过全部 7 项自动化门禁及源码态 `production` 模式真实 WASAPI / 真云端复验（3/3 `PASS`），详见 [v1.13.1-real-acceptance-fixes/ACCEPTANCE_REPORT.md](../../v1.13.1-real-acceptance-fixes/ACCEPTANCE_REPORT.md)。
-- *Anti-Fake 边界*：本报告记录的 `v1.13.0` 安装版实测结论原样保留不覆盖；`v1.13.1` 需经 PR 合入并重建安装包后再次复核。
+- 上述 3 项 P1 缺陷（#1 火山 `45000081` 断流、#2 自动纪要未生成、#3 合法引用误标「待核对」）已在分支 `fix/v1.13.1-real-acceptance-p1`（PR `#131` → `develop@897fdcf`）完成根因定位与修复，并通过全部 7 项自动化门禁及源码态复验，详见 [v1.13.1-real-acceptance-fixes/ACCEPTANCE_REPORT.md](../../v1.13.1-real-acceptance-fixes/ACCEPTANCE_REPORT.md)。
+- **2026-12-24 打包 `.exe` 抽检**：`v1.13.1` 新打包 `Meeting Copilot.exe`（内置 PyInstaller 后端）已完成真实 WASAPI + 真云端 3 项修复抽检（**3/3 `PASS`**）与内置 MCP 握手验证，详见 [RELEASE_NOTES_v1.13.1.md](../../../2026-12-24/v1.13.1-release/RELEASE_NOTES_v1.13.1.md) 与 [packaged_exe_spotcheck_evidence.json](../../../2026-12-24/v1.13.1-release/packaged_exe_spotcheck_evidence.json)。
+- *Anti-Fake 边界*：本报告记录的 `v1.13.0` 安装版实测结论原样保留不覆盖；`M21-QA-002` 剩余真人入麦、OS 快捷键/托盘、弱网断连及 `OD-041`/`OD-042` 仍未关闭，保持 `READY`。

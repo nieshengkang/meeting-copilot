@@ -43,5 +43,6 @@
 
 ## 2. 后续修复复验索引（2026-12-23）
 
-- **3 项 P1 缺陷修复分支**：`fix/v1.13.1-real-acceptance-p1`（源码态 `production` 模式已通过 7/7 门禁与真实 WASAPI + 真实云端复验），详见 [v1.13.1-real-acceptance-fixes/ACCEPTANCE_REPORT.md](../../v1.13.1-real-acceptance-fixes/ACCEPTANCE_REPORT.md)。
-- **口径说明**：上表各项状态保持为已发布安装版 `v1.13.0` 的真实实测结论；`v1.13.1` 安装包重建并复验前，不改写安装版实测状态，且 `M21-QA-002` 保持 `READY`。
+- **3 项 P1 缺陷修复分支**：`fix/v1.13.1-real-acceptance-p1`（PR `#131` 已合入 `develop@897fdcf`；源码态 `production` 模式已通过 7/7 门禁与真实 WASAPI + 真实云端复验），详见 [v1.13.1-real-acceptance-fixes/ACCEPTANCE_REPORT.md](../../v1.13.1-real-acceptance-fixes/ACCEPTANCE_REPORT.md)。
+- **`v1.13.1` 打包 `.exe` 抽检（2026-12-24）**：已对新打包的 `v1.13.1` `win-unpacked\Meeting Copilot.exe`（内置冻结后端、`production` 模式）完成真机 WASAPI + 真云端 3 项修复抽检（**3/3 `PASS`**）及内置 MCP 握手（`8/8` 工具、`db_readonly_preserved=true`），详见 [RELEASE_NOTES_v1.13.1.md](../../../2026-12-24/v1.13.1-release/RELEASE_NOTES_v1.13.1.md) 与 [packaged_exe_spotcheck_evidence.json](../../../2026-12-24/v1.13.1-release/packaged_exe_spotcheck_evidence.json)。
+- **口径说明**：上表各项状态保持为已发布安装版 `v1.13.0` 的真实实测结论；`v1.13.1` 抽检覆盖 3 项 P1 修复与 MCP 握手，其余 `NOT_EXECUTED` 缺口仍在，`M21-QA-002` 保持 `READY`。
