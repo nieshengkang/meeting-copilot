@@ -1,7 +1,7 @@
 # CCR-021 纪要沉淀同名覆盖策略（重名询问 / 另存新版本 / 选目标库）—— 已批准（2026-12-23，待实施）
 
 - **提出方**：主控 AI，2026-12-23（承接 Wave 21 `D4` 方案 A）
-- **状态**：`APPROVED`（**待代码实施 `M21-FE-005 B` 与独立复核后，再同步修订 Contract 05 §1.6 正文**）
+- **状态**：`IMPLEMENTED_PENDING_REVIEW`（分支 `feat/wave-21-ready-cards` 已完成 `M21-FE-005 B` 与 Contract 05 §1.6 同步，待独立复核与合并）
 - **关联任务 / Issue**：[M21-FE-005](../issues/wave-21/M21-FE-005.md)（B 部分） · `D4`
 - **当前 Contract**：[05-Summary-History-Glossary-Usage-Contract-v0.1.md](../../docs/04-api/05-Summary-History-Glossary-Usage-Contract-v0.1.md) §1.6
 - **裁决依据**：[CLOSEOUT_AND_D1_D6_OPTIONS.md](../progress/2026-12-23/wave-21-closeout/CLOSEOUT_AND_D1_D6_OPTIONS.md)（人工 CTO 2026-12-23 批准推荐方案 A）
