@@ -1,0 +1,44 @@
+{
+  "generated_at": "2026-12-23",
+  "scope": "SYNTHETIC export samples for manual visual inspection (M17-QA-003 AC-1). PDF print requires desktop Electron.",
+  "out_dir": "F:\\chongwu-projects\\meeting-copilot\\planning\\progress\\2026-12-23\\v1.10.0-real-acceptance\\export-samples",
+  "checks": {
+    "srt": {
+      "bytes": 846,
+      "cue_count": 5,
+      "expected_cues": 5,
+      "ok": true
+    },
+    "vtt": {
+      "bytes": 854,
+      "header_ok": true,
+      "cue_count": 5,
+      "ok": true
+    },
+    "txt": {
+      "bytes": 737,
+      "lines": 5,
+      "ok": true
+    },
+    "md": {
+      "bytes": 840,
+      "has_title": true,
+      "ok": true
+    },
+    "docx": {
+      "bytes": 37836,
+      "zip_entries": 17,
+      "bad_zip_member": null,
+      "has_document_xml": true,
+      "contains_title": true,
+      "ok": true
+    },
+    "html": {
+      "bytes": 3130,
+      "has_raw_script_tag": false,
+      "xss_escaped": true,
+      "has_table": true,
+      "ok": true
+    }
+  }
+}

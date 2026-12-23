@@ -1,0 +1,37 @@
+{
+  "dns_failure": {
+    "ok": false,
+    "code": "NETWORK_TLS_FAILED",
+    "message": "LLM TLS 握手失败",
+    "stage": "tls",
+    "proxy_used": false,
+    "advice": "检查系统时间、证书链、企业网络拦截或代理的 TLS 设置"
+  },
+  "proxy_failure": {
+    "ok": false,
+    "code": "NETWORK_PROXY_FAILED",
+    "message": "LLM 代理连接或转发超时",
+    "stage": "timeout",
+    "proxy_used": true,
+    "advice": "检查代理程序是否运行、地址端口与凭据是否正确；也可先切换直连"
+  },
+  "timeout_failure": {
+    "ok": false,
+    "code": "PROVIDER_TIMEOUT",
+    "message": "LLM 网络请求超时（500ms）",
+    "stage": "timeout",
+    "proxy_used": false,
+    "advice": "检查网络质量与服务商状态，或适当增大超时时间"
+  },
+  "dashscope_auth_failure": {
+    "ok": false,
+    "code": "PROVIDER_AUTH_FAILED",
+    "message": "LLM 服务商拒绝凭据（HTTP 401）",
+    "stage": "http_status",
+    "proxy_used": false,
+    "advice": "检查 API Key 是否有效、是否属于当前服务商与环境",
+    "http_status": 401,
+    "upstream_code": "invalid_api_key",
+    "upstream_message": "Incorrect API key provided. For details, see: https://help.aliyun.com/zh/model-studio/error-code#apikey-error"
+  }
+}

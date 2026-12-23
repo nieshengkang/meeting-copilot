@@ -86,3 +86,12 @@
 ## 9. 回滚
 
 - 提交可按 Issue revert；`utterance_voiceprints` 表可保留（无业务依赖）；关闭文件日志与清空 `MC_UPDATE_URL` 均为配置级回滚。
+
+## 10. 补充真实证据（2026-12-23）
+
+- **真实 ONNX 官方样本推理校验（`scripts/verify_diarization_real_models.py`，exit `0`）**：证据归档于 [verification.json](../../2026-12-23/diarization-real-models/verification.json)。
+  - 本地 `pyannote-segmentation-3.0.onnx` 与 `3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx`（192 维）通过 SHA-256 校验；
+  - 官方 4 人中文样本 A→B→A（`[0, 1, 0]`，`aba_detected=true`）与短句 A→B→A（`[1, 2, 1]`，`short_aba_detected=true`）均检出交替说话人；
+  - 余弦相似度：`A_vs_A2 = 0.776215`、`A_vs_B = 0.205079`、`A2_vs_B = 0.185008`；
+  - CPU 耗时：首次冷启提取（含模型加载）`3099.5 ms`，后续 `embedding_B = 89.2 ms`、`embedding_A2 = 71.2 ms`，`segment_turns_on_aba = 515.0 ms`、`segment_turns_on_short_aba = 71.9 ms`。
+- **仍未执行（`NOT_EXECUTED`）**：真实多人会议误合并率与切分阈值校准、Wave 18 会后重聚类界面（`M18-FE-002`）真实桌面联调。

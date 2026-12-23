@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>会员积分规则 V2.0 评审（合成验收样本）</title>
+<style>
+:root { color-scheme: light; }
+body {
+  margin: 0;
+  padding: 32px 16px;
+  background: #f5f6f8;
+  color: #1f2329;
+  font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  line-height: 1.7;
+}
+.doc {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 32px 40px;
+  background: #ffffff;
+  border: 1px solid #e5e6eb;
+  border-radius: 8px;
+}
+h1 { font-size: 24px; margin: 0 0 20px; }
+h2 { font-size: 19px; margin: 28px 0 12px; border-bottom: 1px solid #e5e6eb; padding-bottom: 6px; }
+h3 { font-size: 16px; margin: 20px 0 8px; }
+h4, h5, h6 { font-size: 14px; margin: 16px 0 8px; }
+p { margin: 8px 0; }
+ul, ol { margin: 8px 0; padding-left: 24px; }
+li { margin: 4px 0; }
+blockquote {
+  margin: 12px 0;
+  padding: 8px 14px;
+  border-left: 3px solid #c9cdd4;
+  color: #4e5969;
+  background: #f7f8fa;
+}
+pre {
+  margin: 12px 0;
+  padding: 12px 14px;
+  background: #f7f8fa;
+  border: 1px solid #e5e6eb;
+  border-radius: 4px;
+  overflow-x: auto;
+  font-family: "Consolas", "Courier New", monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+code { font-family: "Consolas", "Courier New", monospace; }
+table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+th, td { border: 1px solid #e5e6eb; padding: 6px 10px; text-align: left; vertical-align: top; }
+th { background: #f2f3f5; }
+</style>
+</head>
+<body>
+<main class="doc">
+<h1>会员积分规则 V2.0 评审（合成验收样本）</h1>
+<h2>1. 会议概况</h2>
+<ul><li><strong>性质</strong>：合成测试样本（用于 M17-QA-003 AC-1 导出物人工目检，不含真实业务数据）</li><li><strong>日期</strong>：2026-12-23</li></ul>
+<h2>2. 核心结论</h2>
+<ol><li><strong>积分有效期</strong>由 12 个月调整为 <strong>24 个月</strong>，兼容 V1.0 已发放老积分。</li><li>退款积分按原到期时间回滚，结算表新增 <code>orig_expire_at</code> 字段，防止刷单延期。</li></ol>
+<h2>3. 规则对比表</h2>
+<table><thead><tr><th>规则项</th><th>V1.0（原）</th><th>V2.0（新）</th><th>备注</th></tr></thead><tbody><tr><td>有效期</td><td>12 个月</td><td>24 个月</td><td>老积分兼容</td></tr><tr><td>退款回滚</td><td>重新计算</td><td>按 <code>orig_expire_at</code></td><td>防延期漏洞</td></tr></tbody></table>
+<h2>4. 安全与边界示例</h2>
+<blockquote><p>包含特殊字符的文本：<code>&lt;script&gt;alert(&#x27;xss&#x27;)&lt;/script&gt;</code> &amp; <code>a &lt; b &amp;&amp; c &gt; d</code> 必须安全转义，不可执行。</p></blockquote>
+<h2>5. 待办与行动项</h2>
+<ul><li>[ ] 本周五前补齐跨版本回归用例（负责人：我）</li><li>[ ] 下周一评审灰度名单（负责人：产品经理）</li></ul>
+<h2>6. 风险与未决问题</h2>
+<ul><li>无新增阻断风险。</li></ul>
+<h2>7. 参考出处</h2>
+<ul><li>合成语料 <code>积分体系-PRD-V2.0.md</code>（仅示例）。</li></ul>
+</main>
+</body>
+</html>
