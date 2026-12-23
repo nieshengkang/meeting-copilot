@@ -739,12 +739,16 @@ class DashScopeRealtimeASRSession(ASRSession):
             err_code = str(header.get("error_code", "ASR_TASK_FAILED")).strip() or "ASR_TASK_FAILED"
             err_msg = str(header.get("error_message", "DashScope ASR task failed")).strip()
             self._last_task_failure = (err_code, err_msg)
-            self._task_started.set()
             self._stop_error_received = True
-            self._stop_terminal.set()
-            await self._close_ws_quietly()
-            if self._on_error is not None:
-                await self._on_error(self._channel, err_code, err_msg)
+            try:
+                await self._close_ws_quietly()
+                if self._on_error is not None:
+                    await self._on_error(self._channel, err_code, err_msg)
+            finally:
+                # Signal waiters only after close and _on_error dispatch so callers that
+                # clear the callback token on failure cannot race ahead (Py 3.11 CI).
+                self._task_started.set()
+                self._stop_terminal.set()
             return
 
         if event == "task-finished":
@@ -1209,12 +1213,16 @@ class DashScopeQwenRealtimeASRSession(ASRSession):
             err_code = str(err_obj.get("code") or err_obj.get("type") or "ASR_ERROR").strip()
             err_msg = str(err_obj.get("message") or "DashScope Qwen3 Realtime error").strip()
             self._last_session_failure = (err_code, err_msg)
-            self._session_ready.set()
             self._stop_error_received = True
-            self._stop_terminal.set()
-            await self._close_ws_quietly()
-            if self._on_error is not None:
-                await self._on_error(self._channel, err_code, err_msg)
+            try:
+                await self._close_ws_quietly()
+                if self._on_error is not None:
+                    await self._on_error(self._channel, err_code, err_msg)
+            finally:
+                # Signal waiters only after close and _on_error dispatch so callers that
+                # clear the callback token on failure cannot race ahead (Py 3.11 CI).
+                self._session_ready.set()
+                self._stop_terminal.set()
             return
 
         if event_type == "input_audio_buffer.speech_started":
