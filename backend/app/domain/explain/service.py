@@ -521,6 +521,15 @@ class ExplainService:
         meeting = self._meeting_repo.get_meeting(seg.meeting_id)
         meeting_title = meeting.title if meeting is not None else ""
         kb_ids = meeting.kb_ids if meeting is not None else []
+        explain_started = asyncio.get_running_loop().time()
+
+        # Fetch prior context before KB network await so it overlaps cleanly with local work.
+        prior_segments = self._explain_repo.list_prior_segments(
+            seg.meeting_id,
+            before_seq_num=seg.seq_num,
+            exclude_segment_id=seg.segment_id,
+            limit=11,
+        )
 
         if self._kb_search_fn is not None:
             try:
@@ -590,12 +599,7 @@ class ExplainService:
         else:
             kb_result = ExplainKBSearchResult(hits=[], kb_empty=True)
 
-        prior_segments = self._explain_repo.list_prior_segments(
-            seg.meeting_id,
-            before_seq_num=seg.seq_num,
-            exclude_segment_id=seg.segment_id,
-            limit=11,
-        )
+        kb_search_ms = max(0, int((asyncio.get_running_loop().time() - explain_started) * 1000))
 
         llm_cfg = settings.get("llm", {}) if isinstance(settings, dict) else {}
         primary_profile_id = llm_cfg.get("primary_profile_id")
@@ -607,12 +611,16 @@ class ExplainService:
         # M17-BE-001 (CCR-015): 1-based attempt counter for this explain run — primary = 1,
         # fallback retry = 2. A `regenerate` starts a fresh run and therefore restarts at 1.
         current_attempt = 0
+        first_delta_at: float | None = None
 
         async def _emit_delta(
             section: ExplainSectionKey,
             delta: str,
             is_mock: bool,
         ) -> None:
+            nonlocal first_delta_at
+            if first_delta_at is None and delta.strip():
+                first_delta_at = asyncio.get_running_loop().time()
             await self._emit(
                 "explain.delta",
                 {
@@ -806,6 +814,29 @@ class ExplainService:
                 )
             except Exception as exc:
                 logger.warning("Failed to record explain LLM usage for %s: %s", seg.segment_id, exc)
+        total_elapsed_ms = max(
+            0, int((asyncio.get_running_loop().time() - explain_started) * 1000)
+        )
+        llm_ttft_ms = (
+            max(0, int((first_delta_at - attempt_started) * 1000))
+            if first_delta_at is not None
+            else -1
+        )
+        total_ttft_ms = (
+            max(0, int((first_delta_at - explain_started) * 1000))
+            if first_delta_at is not None
+            else -1
+        )
+        # Structural-only timing telemetry (no raw text, no secrets).
+        logger.debug(
+            "Explain timing segment=%s kb_search_ms=%d llm_ttft_ms=%d total_ttft_ms=%d total_ms=%d used_fallback=%s",
+            seg.segment_id,
+            kb_search_ms,
+            llm_ttft_ms,
+            total_ttft_ms,
+            total_elapsed_ms,
+            used_fallback,
+        )
         await self._emit(
             "explain.done",
             {

@@ -2161,7 +2161,7 @@ export function MeetingPage({
           </SheetContent>
         </Sheet>
 
-        {/* First-Time Privacy Compliance Modal (z-[60]) */}
+        {/* First-Time Privacy Compliance Modal (z-[65], portaled) */}
         <PrivacyConsentModal
           open={privacyModalOpen}
           onConfirm={handleConfirmPrivacy}

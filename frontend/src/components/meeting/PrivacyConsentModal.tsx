@@ -1,4 +1,5 @@
 import { ShieldCheck, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import iconShield from '../../assets/figma/icon-shield.svg';
 import { useSettingsStore } from '../../stores/settingsStore';
 import type { AppSettings, LlmProfile } from '../../types/contract';
@@ -384,9 +385,9 @@ export function PrivacyConsentModal({
   const configKind = classifyServiceConfiguration(settings);
   const configKindLabel = serviceConfigurationKindLabel(configKind);
 
-  return (
+  const modalNode = (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px] dark:bg-black/60"
+      className="fixed inset-0 z-[65] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px] dark:bg-black/60"
       role="dialog"
       aria-modal="true"
       aria-labelledby="privacy-consent-title"
@@ -491,4 +492,6 @@ export function PrivacyConsentModal({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalNode, document.body) : modalNode;
 }
