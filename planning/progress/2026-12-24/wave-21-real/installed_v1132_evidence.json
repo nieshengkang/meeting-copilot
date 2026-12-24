@@ -1,0 +1,176 @@
+{
+  "generated_at": "2026-12-24T13:50:43",
+  "mode": "installed_v1.13.2_real_wasapi_and_cloud_isolated",
+  "installed_exe": "F:\\meeting-copilot\\Meeting Copilot\\Meeting Copilot.exe",
+  "protected_installed_pids_before": [
+    15296,
+    30052,
+    30148,
+    35236,
+    42808
+  ],
+  "boot": {
+    "backend_ready": true,
+    "runtime_profile": "production",
+    "version": "1.13.2",
+    "last_secret_sync_error": null
+  },
+  "tour_privacy_layering": {
+    "tour_visible_before_consent": true,
+    "consent_present": true,
+    "consent_in_body": true,
+    "consent_z_index": "65",
+    "tour_present_during_consent": false,
+    "confirm_btn_hit_test_ok": true,
+    "screenshot_path": "08-v1132-installed-consent-above-tour.png",
+    "screenshot_saved": true,
+    "ok": true
+  },
+  "summary_and_exports": {
+    "stop_to_idle_ms": 336.4,
+    "stop_to_summary_ready_ms": 25887.3,
+    "summary_http_status": 200,
+    "summary_is_mock": false,
+    "summary_chars": 1625,
+    "has_outer_fence": false,
+    "missing_headings": [],
+    "transcript_exports": {
+      "srt": {
+        "status": 200,
+        "bytes": 277
+      },
+      "vtt": {
+        "status": 200,
+        "bytes": 285
+      },
+      "txt": {
+        "status": 200,
+        "bytes": 212
+      },
+      "md": {
+        "status": 200,
+        "bytes": 264
+      }
+    },
+    "summary_exports": {
+      "md": {
+        "status": 200,
+        "bytes": 3927,
+        "zip_magic": null,
+        "no_script": null
+      },
+      "docx": {
+        "status": 200,
+        "bytes": 38464,
+        "zip_magic": true,
+        "no_script": null
+      },
+      "html": {
+        "status": 200,
+        "bytes": 5688,
+        "zip_magic": null,
+        "no_script": true
+      }
+    },
+    "ok": true
+  },
+  "wasapi_volcengine_keepalive": {
+    "asr_utterances_captured": 3,
+    "utterance_texts": [
+      "啊啊啊啊",
+      "大家好，不审订单超时自动取消需求。",
+      "普通用户未支付订单30分钟自动取消，VIP 会员延长到60分钟。"
+    ],
+    "error_45000081_count": 0,
+    "asr_reconnecting_count": 0,
+    "ws_error_count": 0,
+    "ok": true
+  },
+  "ttft_and_citations": {
+    "count": 8,
+    "any_mock_explain": false,
+    "format_compliance_ratio": 1.0,
+    "false_unverified_note_count": 0,
+    "ws_ttft_samples_ms": [
+      958.9,
+      669.5,
+      673.5,
+      731.4,
+      930.1,
+      716.6
+    ],
+    "ws_ttft_p50_ms": 724.0,
+    "ws_ttft_p90_ms": 944.5,
+    "ws_ttft_max_ms": 958.9,
+    "warm_ttft_p50_ms": 716.6,
+    "warm_ttft_p90_ms": 850.6,
+    "prd_g1_p90_le_5000ms": true,
+    "ok": true
+  },
+  "stage_timings": [
+    {
+      "segment_id": "seg_09e84a33c45d",
+      "kb_search_ms": 387,
+      "llm_ttft_ms": 554,
+      "total_ttft_ms": 942,
+      "total_ms": 5694
+    },
+    {
+      "segment_id": "seg_81cb49741107",
+      "kb_search_ms": 328,
+      "llm_ttft_ms": 326,
+      "total_ttft_ms": 655,
+      "total_ms": 3804
+    },
+    {
+      "segment_id": "seg_92d895fd9ac5",
+      "kb_search_ms": 308,
+      "llm_ttft_ms": 351,
+      "total_ttft_ms": 659,
+      "total_ms": 5980
+    },
+    {
+      "segment_id": "seg_a669e9bf8ed1",
+      "kb_search_ms": 344,
+      "llm_ttft_ms": 371,
+      "total_ttft_ms": 716,
+      "total_ms": 4170
+    },
+    {
+      "segment_id": "seg_50d7b38a4357",
+      "kb_search_ms": 360,
+      "llm_ttft_ms": 554,
+      "total_ttft_ms": 914,
+      "total_ms": 8381
+    },
+    {
+      "segment_id": "seg_a29f0830ae7e",
+      "kb_search_ms": 350,
+      "llm_ttft_ms": 347,
+      "total_ttft_ms": 698,
+      "total_ms": 7744
+    }
+  ],
+  "installed_mcp_check": {
+    "ok": true,
+    "exit_code": 0,
+    "protocol_version": "2025-06-18",
+    "tool_count": 8,
+    "tools": [
+      "list_meetings",
+      "get_meeting",
+      "get_transcript",
+      "get_summary",
+      "search_meetings",
+      "search_kb",
+      "list_terms",
+      "get_usage"
+    ],
+    "db_readonly_preserved": true
+  },
+  "cleanup": {
+    "leftover_isolated_pids": [],
+    "protected_installed_pids_alive": true,
+    "prod_appdata_untouched": true
+  }
+}
