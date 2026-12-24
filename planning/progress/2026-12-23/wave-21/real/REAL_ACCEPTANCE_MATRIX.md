@@ -46,3 +46,17 @@
 - **3 项 P1 缺陷修复分支**：`fix/v1.13.1-real-acceptance-p1`（PR `#131` 已合入 `develop@897fdcf`；源码态 `production` 模式已通过 7/7 门禁与真实 WASAPI + 真实云端复验），详见 [v1.13.1-real-acceptance-fixes/ACCEPTANCE_REPORT.md](../../v1.13.1-real-acceptance-fixes/ACCEPTANCE_REPORT.md)。
 - **`v1.13.1` 打包 `.exe` 抽检（2026-12-24）**：已对新打包的 `v1.13.1` `win-unpacked\Meeting Copilot.exe`（内置冻结后端、`production` 模式）完成真机 WASAPI + 真云端 3 项修复抽检（**3/3 `PASS`**）及内置 MCP 握手（`8/8` 工具、`db_readonly_preserved=true`），详见 [RELEASE_NOTES_v1.13.1.md](../../../2026-12-24/v1.13.1-release/RELEASE_NOTES_v1.13.1.md) 与 [packaged_exe_spotcheck_evidence.json](../../../2026-12-24/v1.13.1-release/packaged_exe_spotcheck_evidence.json)。
 - **口径说明**：上表各项状态保持为已发布安装版 `v1.13.0` 的真实实测结论；`v1.13.1` 抽检覆盖 3 项 P1 修复与 MCP 握手，其余 `NOT_EXECUTED` 缺口仍在，`M21-QA-002` 保持 `READY`。
+
+## 3. `v1.13.1` 安装版实测补验索引（2026-12-24）
+
+- **完整补验报告**：[REAL_ACCEPTANCE_V1131_REPORT.md](../../../2026-12-24/wave-21-real/REAL_ACCEPTANCE_V1131_REPORT.md)（已安装 `F:\meeting-copilot\Meeting Copilot\Meeting Copilot.exe`，`FileVersion=1.13.1`）
+- **本轮新增/复验通过**：
+  - 安装版冻结后端冒烟 `12/12 PASS`（`version=1.13.1`）；
+  - 安装版 `meeting-copilot-mcp.cmd` 直连 stdio **`8/8` 工具 `ok: true`** + 真实 `claude.exe` CLI 握手通过（`db_readonly_preserved=true`，[mcp_v1131_installed_evidence.json](../../../2026-12-24/wave-21-real/mcp_v1131_installed_evidence.json)）；
+  - **`6/6` 全局快捷键无冲突注册**（`registered=6, conflict=0`）；
+  - **悬浮窗防共享属性实测** `GetWindowDisplayAffinity=1`（`WDA_MONITOR`）+ 实时截图 [05-v1131-dual-window-floating.png](../../../2026-12-24/wave-21-real/05-v1131-dual-window-floating.png) + 书签/快问 `qwen-plus` 通过；
+  - **Fix 1 / Fix 2 / Fix 3 安装版全通过**：`0` 次 `45000081`、暂停拦截 TTS、自动 7 段式 `qwen-plus` 纪要 `HTTP 200` + `srt/vtt/txt/md/docx/html` 全 `200`、`5/5` 解释零误标；
+  - **桌面本地 PDF 导出（`EXPORT_SUMMARY_PDF`）**：原生保存弹窗实测落盘 `202,326 B / 3 页 / 7 章关键词 0 缺失`（[07-v1131-summary-pdf-preview.png](../../../2026-12-24/wave-21-real/07-v1131-summary-pdf-preview.png)、[pdf_export_verification.json](../../../2026-12-24/wave-21-real/pdf_export_verification.json)）；
+  - **TTFT（`n=5`）**：`P50=4,037.8 ms`、`P90=4,918.7 ms`（小样本达成 `≤ 5s`，仍建议后续优化余量）；
+  - **托盘保活、`Browser.close` 退出无残留 PID、WASAPI 重开 `ok: true`、正式库零改动**。
+- **仍未关闭项（`M21-QA-002` 保持 `READY`）**：OS 级 `SendInput` 按键触发（当前会话 `ERROR_ACCESS_DENIED`）、真人对着物理麦克风发声（`mic_utterances=0`）、宿主机 OS 级断开 Wi-Fi（仅完成 CDP 渲染层离线重连，`dups=0`）、首次导览 `z-index=60` 遮挡、`OD-041`/`OD-042` 外部未决及腾讯 ASR `DEFERRED`。
