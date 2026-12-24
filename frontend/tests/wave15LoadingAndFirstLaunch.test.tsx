@@ -512,7 +512,7 @@ describe('Wave 15 — Desktop Splash (Screen N), First-Launch (Screen O) & Globa
       expect(screen.getByTestId('sidebar-badge-welcome')).toHaveTextContent('欢迎');
       expect(screen.getByTestId('sidebar-badge-settings-pending')).toHaveTextContent('待配');
       expect(screen.getByTestId('first-launch-titlebar-label')).toHaveTextContent(
-        '首次启动引导 · Meeting Copilot v1.13.1',
+        '首次启动引导 · Meeting Copilot v1.13.2',
       );
       expect(screen.queryByTestId('product-tour-modal')).not.toBeInTheDocument();
 
@@ -523,7 +523,7 @@ describe('Wave 15 — Desktop Splash (Screen N), First-Launch (Screen O) & Globa
         expect(screen.queryByTestId('first-launch-welcome')).not.toBeInTheDocument();
       });
       expect(screen.queryByTestId('product-tour-modal')).not.toBeInTheDocument();
-      expect(useThemeStore.getState().tourSeenVersion).toBe('1.13.1');
+      expect(useThemeStore.getState().tourSeenVersion).toBe('1.13.2');
 
       // Future version upgrade still triggers auto product tour (Decision 11 §3.2 preserved)
       expect(shouldAutoShowProductTour('2.0.0', useThemeStore.getState().tourSeenVersion)).toBe(
@@ -547,7 +547,7 @@ describe('Wave 15 — Desktop Splash (Screen N), First-Launch (Screen O) & Globa
     it('allows already-configured users to open Screen O FirstLaunchWelcome via F1 Help Center without mutating onboarding flags', async () => {
       vi.spyOn(useConnectionStore.getState(), 'initialize').mockResolvedValue(undefined);
       useThemeStore.getState().setOnboardingDismissed(true);
-      useThemeStore.getState().setTourSeenVersion('1.13.1');
+      useThemeStore.getState().setTourSeenVersion('1.13.2');
       useSettingsStore.setState({
         settings: {
           ...structuredClone(DEFAULT_APP_SETTINGS),
@@ -592,7 +592,7 @@ describe('Wave 15 — Desktop Splash (Screen N), First-Launch (Screen O) & Globa
         expect(screen.queryByTestId('first-launch-welcome')).not.toBeInTheDocument();
       });
       expect(useThemeStore.getState().onboardingDismissed).toBe(true);
-      expect(useThemeStore.getState().tourSeenVersion).toBe('1.13.1');
+      expect(useThemeStore.getState().tourSeenVersion).toBe('1.13.2');
     });
   });
 });
