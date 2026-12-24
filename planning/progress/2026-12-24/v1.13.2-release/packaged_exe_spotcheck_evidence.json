@@ -1,0 +1,102 @@
+{
+  "generated_at": "2026-12-24T10:18:13",
+  "mode": "packaged_v1.13.2_exe_bundled_backend_real_wasapi_and_cloud",
+  "packaged_exe": "C:\\Users\\Lenovo\\AppData\\Local\\Temp\\mc-build-v1132\\frontend\\release\\win-unpacked\\Meeting Copilot.exe",
+  "protected_installed_pids_before": [
+    16876
+  ],
+  "boot": {
+    "backend_ready": true,
+    "runtime_profile": "production",
+    "version": "1.13.2",
+    "last_secret_sync_error": null
+  },
+  "tour_privacy_layering": {
+    "tour_visible_before_consent": true,
+    "consent_present": true,
+    "consent_in_body": true,
+    "consent_z_index": "65",
+    "tour_present_during_consent": false,
+    "confirm_btn_hit_test_ok": true,
+    "screenshot_saved": true,
+    "ok": true
+  },
+  "ttft_and_citations": {
+    "count": 6,
+    "any_mock_explain": false,
+    "format_compliance_ratio": 1.0,
+    "false_unverified_note_count": 0,
+    "error_45000081_count": 0,
+    "ws_ttft_samples_ms": [
+      1825.8,
+      943.8,
+      603.6,
+      664.2,
+      721.1,
+      813.7
+    ],
+    "ws_ttft_p50_ms": 767.4,
+    "ws_ttft_p90_ms": 1384.8,
+    "ws_ttft_max_ms": 1825.8,
+    "warm_ttft_p50_ms": 721.1,
+    "warm_ttft_p90_ms": 891.8,
+    "prd_g1_p90_le_5000ms": true,
+    "ok": true
+  },
+  "stage_timings": [
+    {
+      "segment_id": "seg_ebe3498d06f6",
+      "kb_search_ms": 1340,
+      "llm_ttft_ms": 464,
+      "total_ttft_ms": 1805,
+      "total_ms": 5227
+    },
+    {
+      "segment_id": "seg_e109b8299010",
+      "kb_search_ms": 603,
+      "llm_ttft_ms": 323,
+      "total_ttft_ms": 927,
+      "total_ms": 3994
+    },
+    {
+      "segment_id": "seg_735a69cbb9a3",
+      "kb_search_ms": 267,
+      "llm_ttft_ms": 322,
+      "total_ttft_ms": 590,
+      "total_ms": 6899
+    },
+    {
+      "segment_id": "seg_764497c083f0",
+      "kb_search_ms": 300,
+      "llm_ttft_ms": 349,
+      "total_ttft_ms": 649,
+      "total_ms": 6250
+    },
+    {
+      "segment_id": "seg_e671bfeea59e",
+      "kb_search_ms": 318,
+      "llm_ttft_ms": 382,
+      "total_ttft_ms": 701,
+      "total_ms": 3987
+    },
+    {
+      "segment_id": "seg_83126a36250f",
+      "kb_search_ms": 333,
+      "llm_ttft_ms": 462,
+      "total_ttft_ms": 795,
+      "total_ms": 6069
+    }
+  ],
+  "bundled_mcp_check": {
+    "ok": true,
+    "exit_code": 0,
+    "protocol_version": "2025-06-18",
+    "tool_count": 8,
+    "db_readonly_preserved": true
+  },
+  "cleanup": {
+    "leftover_isolated_pids": [],
+    "protected_installed_pids_alive": true,
+    "prod_appdata_untouched": true
+  }
+}
