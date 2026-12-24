@@ -72,6 +72,7 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
   const sendControl = useConnectionStore((s) => s.sendControl);
 
   const verbosity = useSettingsStore((s) => s.settings.explain.verbosity);
+  const autoExplain = useSettingsStore((s) => Boolean(s.settings.explain.auto_explain));
   const updateExplain = useSettingsStore((s) => s.updateExplain);
   const saveSettings = useSettingsStore((s) => s.saveSettings);
 
@@ -87,6 +88,7 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
     segments,
     qas,
     askingQuestion,
+    explainingNow,
     lastError,
     reconnectSync,
     retryReconnectSync,
@@ -554,12 +556,27 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
               type="button"
               data-testid="floating-explain-now-btn"
               style={NO_DRAG_REGION_STYLE}
-              disabled={!isConnected}
-              onClick={() => void triggerExplainNow(apiClient, sendControl).catch(() => undefined)}
-              title="立即解释当前段 (Alt+Shift+E)"
+              aria-busy={explainingNow || undefined}
+              disabled={!isConnected || explainingNow}
+              onClick={() =>
+                void triggerExplainNow(apiClient, sendControl).catch((err) => {
+                  const code =
+                    typeof err === 'object' && err !== null && 'code' in err
+                      ? (err as { code?: string }).code
+                      : undefined;
+                  if (code === 'NO_UTTERANCE_TO_EXPLAIN') {
+                    toast.info(err instanceof Error && err.message ? err.message : '暂无新内容可解释');
+                  }
+                })
+              }
+              title={explainingNow ? '正在生成解释…' : '立即解释当前新增发言 (Alt+Shift+E)'}
               className="inline-flex h-6 w-6 items-center justify-center rounded-full text-ink-secondary transition-colors hover:bg-white/85 hover:text-brand disabled:opacity-45 dark:hover:bg-subtle"
             >
-              <Zap className="h-3.5 w-3.5 text-brand dark:text-brand-hover" />
+              {explainingNow ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-brand dark:text-brand-hover" />
+              ) : (
+                <Zap className="h-3.5 w-3.5 text-brand dark:text-brand-hover" />
+              )}
             </button>
           ) : null}
 
@@ -955,7 +972,9 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
             <div className="rounded-xl border border-dashed border-border-soft bg-surface/70 p-4 text-center text-xs text-ink-muted">
               {meetingState === 'idle'
                 ? '准备就绪：按 Alt+Shift+R 或点击下方「开始」启动实时记录'
-                : '正在聆听会议发言… 对方发言成段后将自动输出人话解释，也可按 Alt+Shift+E 立即解释'}
+                : autoExplain
+                  ? '正在聆听会议发言… 已开启自动解释，也可按 Alt+Shift+E 立即解释'
+                  : '正在聆听会议发言… 人话解释默认暂停，点击上方闪电按钮或按 Alt+Shift+E 解读当前新增内容'}
             </div>
           ) : (
             visibleSegments.map((seg) => {

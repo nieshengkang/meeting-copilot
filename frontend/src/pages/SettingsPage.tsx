@@ -18,6 +18,7 @@ import {
   Monitor,
   Moon,
   Palette,
+  PlugZap,
   Plus,
   RefreshCw,
   Search,
@@ -39,6 +40,7 @@ import {
   serviceConfigurationKindLabel,
 } from '../components/meeting/PrivacyConsentModal';
 import { GlobalShortcutsCard } from '../components/settings/GlobalShortcutsCard';
+import { McpSettingsPanel } from '../components/settings/McpSettingsPanel';
 import { NetworkSettingsPanel } from '../components/settings/NetworkSettingsPanel';
 import {
   ExportSettingsModal,
@@ -82,7 +84,8 @@ export type SettingsCategoryId =
   | 'audio'
   | 'explain'
   | 'appearance'
-  | 'diagnostics';
+  | 'diagnostics'
+  | 'mcp';
 
 const SETTINGS_CATEGORIES: ReadonlyArray<{
   id: SettingsCategoryId;
@@ -132,6 +135,13 @@ const SETTINGS_CATEGORIES: ReadonlyArray<{
     description: '查看本地引擎运行状态、加密保护详情与密钥管理',
     shortDesc: '本地引擎状态与密钥加密管理',
     icon: ShieldCheck,
+  },
+  {
+    id: 'mcp',
+    label: 'MCP / 智能体接入',
+    description: '查看本地只读 MCP Server 配置片段、工具列表并执行连接自检',
+    shortDesc: 'stdio 只读接入与连接自检',
+    icon: PlugZap,
   },
 ];
 
@@ -3395,6 +3405,23 @@ export function SettingsPage({
               </div>
             </div>
 
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-hairline bg-brand-soft/40 px-4 py-3">
+              <div>
+                <div className="text-sm font-medium text-ink-primary">
+                  自动生成人话解释
+                </div>
+                <p className="text-xs text-ink-secondary">
+                  默认关闭。开启后将按停顿、字数、说话人切换等规则自动流式解释；关闭时仅在点击「立即解释」或按 Alt+Shift+E 时解读新增发言（不影响实时转写与录音暂停/继续）
+                </p>
+              </div>
+              <Switch
+                data-testid="settings-auto-explain-switch"
+                checked={Boolean(settings.explain.auto_explain)}
+                onCheckedChange={(checked) => updateExplain({ auto_explain: checked })}
+                aria-label="自动生成人话解释"
+              />
+            </div>
+
             <div className="flex items-center justify-between gap-3 rounded-xl bg-subtle/50 px-4 py-3">
               <div>
                 <div className="text-sm font-medium text-ink-primary">
@@ -3981,6 +4008,8 @@ export function SettingsPage({
             </section>
           </div>
         ) : null}
+
+        {activeCategory === 'mcp' ? <McpSettingsPanel /> : null}
             </div>
           </div>
         </section>

@@ -97,6 +97,7 @@ export interface EmbeddingSettings {
 export type ExplainVerbosity = 'concise' | 'standard' | 'detailed';
 
 export interface ExplainSettings {
+  auto_explain?: boolean;
   verbosity: ExplainVerbosity;
   explain_self: boolean;
   pause_seconds: number;
@@ -424,6 +425,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     has_api_key: false,
   },
   explain: {
+    auto_explain: false,
     verbosity: 'standard',
     explain_self: false,
     pause_seconds: 2.0,

@@ -30,7 +30,7 @@ export const DEFAULT_GLOBAL_SHORTCUTS: Record<GlobalShortcutId, string> = {
 export const GLOBAL_SHORTCUT_LABELS: Record<GlobalShortcutId, string> = {
   toggle_floating: '显示 / 隐藏悬浮窗',
   toggle_recording: '开始 / 暂停 / 继续记录',
-  explain_now: '立即解释当前这段',
+  explain_now: '立即解释当前新增发言',
   focus_ask: '呼出悬浮窗并聚焦追问',
   bookmark_latest: '盲操标记最新卡片「没听懂 / 重点」',
   boss_hide: '老板键（瞬间隐藏全部窗口）',

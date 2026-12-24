@@ -438,7 +438,15 @@ export function App() {
               sendControl('resume');
             }
           } else if (action === 'explain-now') {
-            void store.triggerExplainNow(apiClient, sendControl).catch(() => undefined);
+            void store.triggerExplainNow(apiClient, sendControl).catch((err) => {
+              const code =
+                typeof err === 'object' && err !== null && 'code' in err
+                  ? (err as { code?: string }).code
+                  : undefined;
+              if (code === 'NO_UTTERANCE_TO_EXPLAIN') {
+                toast.info(err instanceof Error && err.message ? err.message : '暂无新内容可解释');
+              }
+            });
           } else if (action === 'bookmark-latest') {
             const latestSeg = store.segments[store.segments.length - 1];
             if (latestSeg) {

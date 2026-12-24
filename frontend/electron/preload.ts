@@ -64,6 +64,8 @@ const IPC_CHANNELS: typeof IpcChannelsType = {
   INSTALL_UPDATE_NOW: 'copilot:install-update-now',
   DEFER_UPDATE_INSTALL: 'copilot:defer-update-install',
   UPDATE_STATE_CHANGED: 'copilot:update-state-changed',
+  GET_MCP_CONFIG_INFO: 'copilot:get-mcp-config-info',
+  TEST_MCP_CONNECTION: 'copilot:test-mcp-connection',
 };
 
 const copilotBridge: CopilotBridgeApi = {
@@ -211,6 +213,16 @@ const copilotBridge: CopilotBridgeApi = {
       ipcRenderer.removeListener(IPC_CHANNELS.UPDATE_STATE_CHANGED, handler);
     };
   },
+
+  getMcpConfigInfo: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.GET_MCP_CONFIG_INFO) as Promise<
+      import('./types').McpConfigInfo
+    >,
+
+  testMcpConnection: (opts?: { overrideLauncherPath?: string; overrideDbPath?: string }) =>
+    ipcRenderer.invoke(IPC_CHANNELS.TEST_MCP_CONNECTION, opts) as Promise<
+      import('./types').McpProbeResult
+    >,
 };
 
 contextBridge.exposeInMainWorld('copilotBridge', copilotBridge);

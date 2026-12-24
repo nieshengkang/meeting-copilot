@@ -2251,6 +2251,12 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
       if (payload.ask_id && !state.qas.some((q) => q.ask_id === payload.ask_id)) {
         return state;
       }
+      if (payload.code === 'NO_UTTERANCE_TO_EXPLAIN') {
+        return {
+          explainingNow: false,
+          lastError: payload.message || '暂无新内容可解释',
+        };
+      }
       const formatted = `[${payload.code}] ${payload.message}`;
       let nextSegments = state.segments;
       let nextRegenerating = state.regeneratingSegmentIds;
@@ -3053,9 +3059,16 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
       return null;
     } catch (err) {
       if (get().meetingEpoch === startEpoch && get().meetingId === meetingId) {
+        const isNoNewContent =
+          typeof err === 'object' &&
+          err !== null &&
+          'code' in err &&
+          (err as { code?: string }).code === 'NO_UTTERANCE_TO_EXPLAIN';
         set({
           explainingNow: false,
-          lastError: formatError(err),
+          lastError: isNoNewContent
+            ? (err instanceof Error && err.message ? err.message : '暂无新内容可解释')
+            : formatError(err),
         });
       }
       throw err;
