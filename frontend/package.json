@@ -1,6 +1,6 @@
 {
   "name": "meeting-copilot-frontend",
-  "version": "1.13.1",
+  "version": "1.13.2",
   "private": true,
   "author": "Meeting Copilot",
   "description": "Meeting Copilot — Windows Electron + React desktop client",

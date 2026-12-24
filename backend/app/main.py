@@ -117,8 +117,8 @@ async def search_effective_hits_for_explain(
         target_kb_ids = [kid for kid in kb_ids if kid]
     else:
         target_kb_ids = [kb.id for kb in kb_repo.list_kbs() if kb.enabled]
-    searchable = kb_repo.list_searchable_chunks(target_kb_ids)
-    if not searchable:
+    chunk_count, _ = kb_repo.get_searchable_generation(target_kb_ids)
+    if chunk_count == 0:
         return ExplainKBSearchResult(hits=[], kb_empty=True)
 
     search_res = await kb_service.search(
@@ -291,6 +291,7 @@ def create_app(
             except Exception:
                 logger.exception("Audio capture provider shutdown failed")
             await explain_service.shutdown()
+            await provider_registry.aclose()
 
     app = FastAPI(
         title="Meeting Copilot Local Core",

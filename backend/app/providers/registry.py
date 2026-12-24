@@ -7,7 +7,7 @@ from typing import Any
 import httpx
 
 from app.core.errors import AppError, ErrorCode
-from app.core.network import NetworkPolicy, SystemProxyState
+from app.core.network import NetworkPolicy, SharedHttpClientPool, SystemProxyState
 from app.core.secrets import InMemorySecretStore
 from app.providers.base import ASRProvider, EmbeddingProvider, LLMProvider
 from app.providers.dashscope_asr import (
@@ -38,6 +38,11 @@ class ProviderRegistry:
         self._allow_mock = bool(allow_mock)
         self._system_proxy_state = system_proxy_state
         self._system_proxy_url = system_proxy_url
+        self._http_client_pool = SharedHttpClientPool()
+
+    async def aclose(self) -> None:
+        """Close pooled HTTP clients owned by the current event loop."""
+        await self._http_client_pool.aclose()
 
     @property
     def allow_mock(self) -> bool:
@@ -60,6 +65,7 @@ class ProviderRegistry:
             # Lets the policy redact runtime secret values out of upstream error text before it
             # reaches the API response (CCR-019). Secrets stay in memory only.
             secret_values_provider=secrets.iter_secret_values,
+            http_client_pool=self._http_client_pool if self._http_transport is None else None,
         )
 
     def resolve_asr(

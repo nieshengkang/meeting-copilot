@@ -93,4 +93,5 @@
 
 - 上述 3 项 P1 缺陷（#1 火山 `45000081` 断流、#2 自动纪要未生成、#3 合法引用误标「待核对」）已在分支 `fix/v1.13.1-real-acceptance-p1`（PR `#131` → `develop@897fdcf`）完成根因定位与修复，并通过全部 7 项自动化门禁及源码态复验，详见 [v1.13.1-real-acceptance-fixes/ACCEPTANCE_REPORT.md](../../v1.13.1-real-acceptance-fixes/ACCEPTANCE_REPORT.md)。
 - **2026-12-24 打包 `.exe` 抽检**：`v1.13.1` 新打包 `Meeting Copilot.exe`（内置 PyInstaller 后端）已完成真实 WASAPI + 真云端 3 项修复抽检（**3/3 `PASS`**）与内置 MCP 握手验证，详见 [RELEASE_NOTES_v1.13.1.md](../../../2026-12-24/v1.13.1-release/RELEASE_NOTES_v1.13.1.md) 与 [packaged_exe_spotcheck_evidence.json](../../../2026-12-24/v1.13.1-release/packaged_exe_spotcheck_evidence.json)。
-- *Anti-Fake 边界*：本报告记录的 `v1.13.0` 安装版实测结论原样保留不覆盖；`M21-QA-002` 剩余真人入麦、OS 快捷键/托盘、弱网断连及 `OD-041`/`OD-042` 仍未关闭，保持 `READY`。
+- **2026-12-24 安装版 `v1.13.1` 全量补验**：用户覆盖升级 `F:\meeting-copilot\Meeting Copilot\Meeting Copilot.exe` 至 `1.13.1` 后完成补验（升级日志健康、冻结冒烟 `12/12`、安装版 MCP `8/8` + 真实 `claude.exe` CLI、`6/6` 热键无冲突注册、悬浮窗 `WDA_MONITOR` 防捕获与截图、Fix 1/2/3 全通过、CDP 离线重连零重复、TTFT `n=5` `P90=4,918.7 ms`、桌面 PDF 导出 `3` 页 `0` 缺章、托盘保活与退出硬件释放），详见 [REAL_ACCEPTANCE_V1131_REPORT.md](../../../2026-12-24/wave-21-real/REAL_ACCEPTANCE_V1131_REPORT.md)。
+- *Anti-Fake 边界*：本报告记录的 `v1.13.0` 安装版实测结论原样保留不覆盖；`M21-QA-002` 剩余真人入麦、OS 按键触发/宿主机断网、导览 `z-index=60` 及 `OD-041`/`OD-042` 仍未关闭，保持 `READY`。

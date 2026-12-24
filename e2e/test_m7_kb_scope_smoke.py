@@ -118,12 +118,14 @@ def live_backend(tmp_path: Path) -> Iterator[tuple[str, dict[str, str]]]:
         }
     )
 
+    stderr_path = tmp_path / "backend_stderr.log"
+    stderr_file = stderr_path.open("w+", encoding="utf-8")
     proc = subprocess.Popen(
         [sys.executable, "-m", "app.main"],
         cwd=str(BACKEND_DIR),
         env=env,
         stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        stderr=stderr_file,
         text=True,
     )
     try:
@@ -134,7 +136,8 @@ def live_backend(tmp_path: Path) -> Iterator[tuple[str, dict[str, str]]]:
             line = proc.stdout.readline()
             if not line:
                 if proc.poll() is not None:
-                    err = proc.stderr.read() if proc.stderr else ""
+                    stderr_file.flush()
+                    err = stderr_path.read_text(encoding="utf-8", errors="replace")
                     raise RuntimeError(f"Backend exited early ({proc.returncode}): {err}")
                 time.sleep(0.05)
                 continue
@@ -151,6 +154,7 @@ def live_backend(tmp_path: Path) -> Iterator[tuple[str, dict[str, str]]]:
             proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
             proc.kill()
+        stderr_file.close()
 
 
 def _wait_segment_done(

@@ -1,0 +1,219 @@
+{
+  "generated_at": "2026-12-24T08:53:48",
+  "mode": "installed_v1.13.1_real_qa002_no_sendinput",
+  "installed_exe": "F:\\meeting-copilot\\Meeting Copilot\\Meeting Copilot.exe",
+  "isolation_mode": "temp_user_data_dir_and_mc_data_dir_dpapi_copy",
+  "prod_db_before": {
+    "size": 880640,
+    "mtime_ns": 1797816982545740000
+  },
+  "providers_non_secret": {
+    "asr": {
+      "provider": "volcengine",
+      "app_id": "",
+      "engine": "seedasr_twopass",
+      "hotwords_enabled": true
+    },
+    "llm_model": "qwen-plus",
+    "embedding_model": "text-embedding-v4",
+    "network_mode": "auto"
+  },
+  "boot": {
+    "backend_ready": true,
+    "runtime_profile": "production",
+    "version": "1.13.1",
+    "last_secret_sync_error": null
+  },
+  "offline_reconnect_cdp": {
+    "scope": "cdp_renderer_offline_only_not_host_os_wifi",
+    "utts_pre_offline": 3,
+    "utts_after_reconnect_db": 5,
+    "offline_new_utts_saved": 2,
+    "ui_utt_count": 10,
+    "ui_seg_card_count": 6,
+    "ui_seg_duplicates": 0,
+    "ok": true
+  },
+  "hotkeys_and_modal": {
+    "shortcuts_registered_count": 6,
+    "shortcuts_conflict_count": 0,
+    "shortcuts": [
+      {
+        "id": "toggle_floating",
+        "label": "显示 / 隐藏悬浮窗",
+        "accelerator": "Alt+Shift+M",
+        "registered": true,
+        "conflict": false
+      },
+      {
+        "id": "toggle_recording",
+        "label": "开始 / 暂停 / 继续记录",
+        "accelerator": "Alt+Shift+R",
+        "registered": true,
+        "conflict": false
+      },
+      {
+        "id": "explain_now",
+        "label": "立即解释当前这段",
+        "accelerator": "Alt+Shift+E",
+        "registered": true,
+        "conflict": false
+      },
+      {
+        "id": "focus_ask",
+        "label": "呼出悬浮窗并聚焦追问",
+        "accelerator": "Alt+Shift+Q",
+        "registered": true,
+        "conflict": false
+      },
+      {
+        "id": "bookmark_latest",
+        "label": "盲操标记最新卡片「没听懂 / 重点」",
+        "accelerator": "Alt+Shift+B",
+        "registered": true,
+        "conflict": false
+      },
+      {
+        "id": "boss_hide",
+        "label": "老板键（瞬间隐藏全部窗口）",
+        "accelerator": "Alt+Shift+H",
+        "registered": true,
+        "conflict": false
+      }
+    ],
+    "os_hotkey_sendinput_status": "NOT_EXECUTED_DESKTOP_SESSION_ACCESS_DENIED",
+    "boss_hide_behavior_note": "hide_only_no_toggle_restore_in_main_ts_675",
+    "first_launch_tour_present": true,
+    "first_launch_tour_z_index": "60",
+    "meetings_before_consent": 0
+  },
+  "floating_window": {
+    "ipc_toggle_open1": true,
+    "ipc_toggle_hide": false,
+    "ipc_toggle_open2": true,
+    "display_affinity_raw": 1,
+    "display_affinity_name": "WDA_MONITOR",
+    "wda_exclude_from_capture_ok": true,
+    "screenshot_saved": true,
+    "bookmark_clicked": true,
+    "ask_drawer_opened": true,
+    "quick_ask_ok": true,
+    "quick_ask_model": "qwen-plus",
+    "quick_ask_is_mock": false,
+    "quick_ask_citations": 3
+  },
+  "fix1_volcengine_keepalive": {
+    "ok": true,
+    "error_45000081_count": 0,
+    "asr_reconnecting_count": 0,
+    "pause_blocked_tts": true,
+    "utts_at_pause": 2,
+    "utts_during_pause": 2,
+    "all_ws_errors": []
+  },
+  "late_mic_check": {
+    "enabled_mid_meeting": true,
+    "mic_utterances_captured": 0,
+    "total_utterances": 5,
+    "start_ms_monotonic": true,
+    "honest_note": "no_mic_speech_captured_no_human_voice"
+  },
+  "ttft_and_citations": {
+    "explanation_count": 5,
+    "explanations_with_citations": 5,
+    "explanations_with_valid_marker": 5,
+    "false_unverified_note_count": 0,
+    "flagged_segments": [],
+    "any_mock_explain": false,
+    "format_compliance_ratio": 1.0,
+    "ttft_samples_ms": [
+      5056.0,
+      4712.7,
+      3778.3,
+      3914.5,
+      4037.8
+    ],
+    "ttft_p50_ms": 4037.8,
+    "ttft_p90_ms": 4918.7,
+    "ttft_max_ms": 5056.0,
+    "prd_g1_p90_le_5000ms": true,
+    "live_screenshot_saved": true
+  },
+  "summary_and_exports": {
+    "stop_to_idle_ms": 2423.8,
+    "stop_to_summary_ready_ms": 31324.2,
+    "summary_http_status": 200,
+    "summary_is_mock": false,
+    "summary_model": "qwen-plus",
+    "summary_chars": 1679,
+    "has_outer_code_fence": false,
+    "missing_headings": [],
+    "final_decision_in_summary": true,
+    "transcript_exports": {
+      "srt": {
+        "status": 200,
+        "bytes": 777
+      },
+      "vtt": {
+        "status": 200,
+        "bytes": 785
+      },
+      "txt": {
+        "status": 200,
+        "bytes": 668
+      },
+      "md": {
+        "status": 200,
+        "bytes": 732
+      }
+    },
+    "summary_exports": {
+      "md": {
+        "status": 200,
+        "bytes": 4216,
+        "zip_magic": null,
+        "no_script": null
+      },
+      "docx": {
+        "status": 200,
+        "bytes": 38736,
+        "zip_magic": true,
+        "no_script": null
+      },
+      "html": {
+        "status": 200,
+        "bytes": 5998,
+        "zip_magic": null,
+        "no_script": true
+      }
+    },
+    "history_screenshot_saved": true,
+    "desktop_pdf_export": {
+      "ok": false,
+      "save_dialog": {
+        "dialog_found": true,
+        "edit_count": 1,
+        "button_texts": [
+          "",
+          "保存(&S)",
+          "取消",
+          "帮助(&H)"
+        ],
+        "submitted_via": "wm_settext_bm_click",
+        "dialog_closed_after_click": true
+      },
+      "exists": false,
+      "bytes": 0
+    }
+  },
+  "tray_and_cleanup": {
+    "tray_keepalive_on_close_ok": true,
+    "leftover_isolated_pids": [],
+    "wasapi_reopen_after_quit": {
+      "ok": true,
+      "loopback": "Realtek HD Audio 2nd output (Realtek(R) Audio) [Loopback]",
+      "mic": "麦克风 (Realtek(R) Audio)"
+    },
+    "prod_appdata_untouched": true
+  }
+}

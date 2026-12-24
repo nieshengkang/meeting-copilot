@@ -1310,8 +1310,35 @@ class KBService:
                 hits=[],
             )
 
+        recall_n = top_k * 3
+
+        def _prepare_bm25_snapshot(expected_fp: str):
+            cache_key = (target_kb_ids, expected_fp)
+            entry = self._bm25_cache.get_or_build(
+                cache_key,
+                lambda: build_bm25_entry(self._kb_repo.list_searchable_chunks(target_kb_ids)),
+            )
+            return entry, score_bm25_entry(effective_query, entry, top_n=recall_n)
+
         provider = self._resolve_embedding_provider()
-        embed_result = await provider.embed_texts([effective_query])
+        bm25_task = asyncio.create_task(
+            asyncio.to_thread(_prepare_bm25_snapshot, gen_fingerprint)
+        )
+        bm25_prepared = None
+        try:
+            embed_result = await provider.embed_texts([effective_query])
+            try:
+                bm25_prepared = await bm25_task
+            except Exception:
+                bm25_prepared = None
+        finally:
+            if not bm25_task.done():
+                bm25_task.cancel()
+                try:
+                    await bm25_task
+                except BaseException:
+                    pass
+
         self._record_embedding_usage(
             texts=[effective_query],
             provider=embed_result.provider,
@@ -1337,7 +1364,6 @@ class KBService:
                 details={"kb_ids": dim_mismatched, "actual_dim": embed_result.dim},
             )
 
-        recall_n = top_k * 3
         # Re-read the generation key right after `await embed_texts(...)` so an interleaved write
         # cannot pair a fresh chunk snapshot with a stale pre-await fingerprint.
         post_chunk_count, post_gen_fingerprint = self._kb_repo.get_searchable_generation(
@@ -1354,32 +1380,27 @@ class KBService:
                 embedding_model=embed_result.model,
                 hits=[],
             )
-        cache_key = (target_kb_ids, post_gen_fingerprint)
-
-        def _build_cached_entry():
-            loaded_candidates = self._kb_repo.list_searchable_chunks(target_kb_ids)
-            return build_bm25_entry(loaded_candidates)
-
-        bm25_entry = await asyncio.to_thread(
-            self._bm25_cache.get_or_build, cache_key, _build_cached_entry
-        )
-
-        all_vector_hits: list[VectorHit] = []
-        for kb_id, allowed_docs in bm25_entry.allowed_docs_by_kb.items():
-            kb_hits = self._vector_store.search(
-                kb_id,
-                query_vector,
-                limit=recall_n,
-                allowed_doc_ids=allowed_docs,
+        if bm25_prepared is not None and post_gen_fingerprint == gen_fingerprint:
+            bm25_entry, top_bm25_hits = bm25_prepared
+        else:
+            bm25_entry, top_bm25_hits = await asyncio.to_thread(
+                _prepare_bm25_snapshot, post_gen_fingerprint
             )
-            all_vector_hits.extend(kb_hits)
 
-        all_vector_hits.sort(key=lambda h: h.vector_score, reverse=True)
-        top_vector_hits = all_vector_hits[:recall_n]
+        def _run_vector_search() -> list[VectorHit]:
+            hits_acc: list[VectorHit] = []
+            for kb_id, allowed_docs in bm25_entry.allowed_docs_by_kb.items():
+                kb_hits = self._vector_store.search(
+                    kb_id,
+                    query_vector,
+                    limit=recall_n,
+                    allowed_doc_ids=allowed_docs,
+                )
+                hits_acc.extend(kb_hits)
+            hits_acc.sort(key=lambda h: h.vector_score, reverse=True)
+            return hits_acc[:recall_n]
 
-        top_bm25_hits = await asyncio.to_thread(
-            score_bm25_entry, effective_query, bm25_entry, top_n=recall_n
-        )
+        top_vector_hits = await asyncio.to_thread(_run_vector_search)
 
         hits = rrf_fuse(
             vector_hits=top_vector_hits,

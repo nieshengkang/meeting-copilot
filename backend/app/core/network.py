@@ -8,15 +8,19 @@ network settings or from Electron's explicit Windows system-proxy resolution.
 from __future__ import annotations
 
 import asyncio
+from collections import OrderedDict
+from collections.abc import AsyncIterator, Callable, Iterable
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+import hashlib
 import ipaddress
 import json
 import logging
 import socket
 import ssl
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass
 from typing import Any, Literal
 from urllib.parse import quote, urlparse, urlunparse
+import weakref
 
 import httpx
 
@@ -242,6 +246,121 @@ def _exception_type_name(exc: BaseException) -> str:
     return type(exc).__name__
 
 
+class SharedHttpClientPool:
+    """Bounded per-event-loop httpx.AsyncClient pool for TLS/HTTP keep-alive reuse."""
+
+    def __init__(
+        self,
+        *,
+        max_clients: int = 8,
+        keepalive_expiry: float = 45.0,
+        max_connections: int = 20,
+        max_keepalive_connections: int = 10,
+    ) -> None:
+        self._max_clients = max(1, int(max_clients))
+        self._limits = httpx.Limits(
+            max_connections=max(1, int(max_connections)),
+            max_keepalive_connections=max(0, int(max_keepalive_connections)),
+            keepalive_expiry=max(0.0, float(keepalive_expiry)),
+        )
+        self._entries: OrderedDict[
+            tuple[int, str, str, str, str],
+            tuple[weakref.ref[asyncio.AbstractEventLoop], httpx.AsyncClient],
+        ] = OrderedDict()
+
+    @staticmethod
+    def _build_key(
+        loop: asyncio.AbstractEventLoop,
+        policy: NetworkPolicy,
+        attempt: NetworkAttempt,
+    ) -> tuple[int, str, str, str, str]:
+        auth_digest = ""
+        if attempt.kind == "proxy" and attempt.source == "custom" and (
+            policy.proxy_username or policy.proxy_password
+        ):
+            payload = f"{policy.proxy_username}\x00{policy.proxy_password or ''}".encode("utf-8")
+            auth_digest = hashlib.sha256(payload).hexdigest()
+        return (id(loop), attempt.kind, attempt.source, attempt.proxy_url or "", auth_digest)
+
+    def _prune_dead_loops(self) -> None:
+        stale_keys: list[tuple[int, str, str, str, str]] = []
+        for key, (loop_ref, client) in self._entries.items():
+            loop = loop_ref()
+            if loop is None or loop.is_closed() or client.is_closed:
+                stale_keys.append(key)
+        for key in stale_keys:
+            self._entries.pop(key, None)
+
+    async def get_client(
+        self,
+        policy: NetworkPolicy,
+        attempt: NetworkAttempt,
+        *,
+        timeout_sec: float,
+    ) -> httpx.AsyncClient:
+        loop = asyncio.get_running_loop()
+        self._prune_dead_loops()
+        key = self._build_key(loop, policy, attempt)
+        existing = self._entries.get(key)
+        if existing is not None:
+            loop_ref, client = existing
+            if loop_ref() is loop and not client.is_closed:
+                self._entries.move_to_end(key)
+                return client
+            self._entries.pop(key, None)
+
+        client = httpx.AsyncClient(
+            timeout=httpx.Timeout(timeout_sec),
+            trust_env=False,
+            proxy=policy.httpx_proxy(attempt),
+            limits=self._limits,
+        )
+        self._entries[key] = (weakref.ref(loop), client)
+        self._entries.move_to_end(key)
+
+        evicted_to_close: list[httpx.AsyncClient] = []
+        while len(self._entries) > self._max_clients:
+            _old_key, (old_loop_ref, old_client) = self._entries.popitem(last=False)
+            old_loop = old_loop_ref()
+            if old_loop is loop and not old_client.is_closed:
+                evicted_to_close.append(old_client)
+        for old_client in evicted_to_close:
+            try:
+                await old_client.aclose()
+            except Exception:
+                pass
+        return client
+
+    async def discard_client(self, policy: NetworkPolicy, attempt: NetworkAttempt) -> None:
+        loop = asyncio.get_running_loop()
+        key = self._build_key(loop, policy, attempt)
+        entry = self._entries.pop(key, None)
+        if entry is None:
+            return
+        loop_ref, client = entry
+        if loop_ref() is loop and not client.is_closed:
+            try:
+                await client.aclose()
+            except Exception:
+                pass
+
+    async def aclose(self) -> None:
+        current_loop = asyncio.get_running_loop()
+        entries = list(self._entries.values())
+        self._entries.clear()
+        for loop_ref, client in entries:
+            loop = loop_ref()
+            if loop is current_loop and not client.is_closed:
+                try:
+                    await client.aclose()
+                except Exception:
+                    pass
+
+    def cached_count(self) -> int:
+        self._prune_dead_loops()
+        return len(self._entries)
+
+
 class NetworkPolicy:
     """Immutable per-resolution network policy shared by all outbound providers."""
 
@@ -256,6 +375,7 @@ class NetworkPolicy:
         system_proxy_state: SystemProxyState = "unavailable",
         system_proxy_url: str | None = None,
         secret_values_provider: Callable[[], Iterable[str]] | None = None,
+        http_client_pool: SharedHttpClientPool | None = None,
     ) -> None:
         self.mode = mode if mode in VALID_NETWORK_MODES else "auto"
         self.proxy_url = (
@@ -279,6 +399,11 @@ class NetworkPolicy:
         # Runtime secret values (API keys, proxy password) used to redact upstream error text
         # before it reaches the API response. Injected by the provider registry; never persisted.
         self._secret_values_provider = secret_values_provider
+        self._http_client_pool = http_client_pool
+
+    @property
+    def has_http_client_pool(self) -> bool:
+        return self._http_client_pool is not None
 
     def _runtime_secrets(self) -> list[str] | None:
         """Runtime secret values for redaction, or `None` when clean redaction is impossible.
@@ -318,6 +443,7 @@ class NetworkPolicy:
         system_proxy_url: str | None = None,
         proxy_password: str | None = None,
         secret_values_provider: Callable[[], Iterable[str]] | None = None,
+        http_client_pool: SharedHttpClientPool | None = None,
     ) -> NetworkPolicy:
         raw = settings.get("network") if isinstance(settings.get("network"), dict) else {}
         raw_mode = str((raw or {}).get("mode", "auto")).strip().lower()
@@ -334,6 +460,7 @@ class NetworkPolicy:
             system_proxy_state=system_proxy_state,
             system_proxy_url=system_proxy_url,
             secret_values_provider=secret_values_provider,
+            http_client_pool=http_client_pool,
         )
 
     @property
@@ -540,6 +667,67 @@ class NetworkPolicy:
                     }
                 },
             ) from exc
+
+    @asynccontextmanager
+    async def acquire_async_client(
+        self,
+        attempt: NetworkAttempt,
+        *,
+        timeout_sec: float,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> AsyncIterator[httpx.AsyncClient]:
+        """Borrow a pooled AsyncClient when no custom transport is injected, else create one."""
+        if transport is None and self._http_client_pool is not None:
+            try:
+                client = await self._http_client_pool.get_client(
+                    self, attempt, timeout_sec=timeout_sec
+                )
+            except ImportError as exc:
+                raise AppError(
+                    code=ErrorCode.NETWORK_PROXY_FAILED,
+                    status_code=502,
+                    message="当前代理类型缺少可选依赖（SOCKS 需要 socksio），请安装依赖或改用 HTTP 代理",
+                    details={
+                        "network": {
+                            "mode": self.mode,
+                            "attempt": attempt.label,
+                            "proxy_used": attempt.kind == "proxy",
+                            "proxy_source": attempt.source,
+                            "stage": "config",
+                            "exception_type": type(exc).__name__,
+                            "advice": ADVICE_BY_CODE[ErrorCode.NETWORK_PROXY_FAILED],
+                        }
+                    },
+                ) from exc
+            except ValueError as exc:
+                raise AppError(
+                    code=ErrorCode.NETWORK_PROXY_FAILED,
+                    status_code=502,
+                    message="代理或 HTTP 客户端配置无效，请检查代理地址",
+                    details={
+                        "network": {
+                            "mode": self.mode,
+                            "attempt": attempt.label,
+                            "proxy_used": attempt.kind == "proxy",
+                            "proxy_source": attempt.source,
+                            "stage": "config",
+                            "exception_type": type(exc).__name__,
+                            "advice": ADVICE_BY_CODE[ErrorCode.NETWORK_PROXY_FAILED],
+                        }
+                    },
+                ) from exc
+            yield client
+            return
+        async with self.async_client(
+            attempt,
+            timeout_sec=timeout_sec,
+            transport=transport,
+        ) as client:
+            yield client
+
+    async def discard_pooled_client(self, attempt: NetworkAttempt) -> None:
+        if self._http_client_pool is not None:
+            await self._http_client_pool.discard_client(self, attempt)
 
     def map_http_exception(
         self,

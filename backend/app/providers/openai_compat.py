@@ -139,12 +139,16 @@ async def _probe_openai_compat(
     for attempt in attempts:
         start = time.perf_counter()
         try:
-            async with network_policy.async_client(
+            async with network_policy.acquire_async_client(
                 attempt,
                 timeout_sec=timeout_sec,
                 transport=transport,
             ) as client:
-                response = await client.get(probe_url, headers=headers)
+                response = await client.get(
+                    probe_url,
+                    headers=headers,
+                    timeout=httpx.Timeout(timeout_sec),
+                )
         except httpx.HTTPError as exc:
             error = network_policy.map_http_exception(
                 exc,
@@ -259,121 +263,139 @@ class OpenAICompatLLMProvider(LLMProvider):
         headers = _build_auth_headers(cleaned_key, "LLM", json_content=True)
 
         attempts = self._network_policy.iter_attempts(endpoint_url)
+        use_pool = self._transport is None and self._network_policy.has_http_client_pool
         last_error: AppError | None = None
         for attempt in attempts:
-            emitted_any = False
-            try:
-                async with self._network_policy.async_client(
-                    attempt,
-                    timeout_sec=timeout_sec,
-                    transport=self._transport,
-                ) as client:
-                    async with client.stream(
-                        "POST",
-                        endpoint_url,
-                        headers=headers,
-                        json={
-                            "model": cleaned_model,
-                            "messages": messages,
-                            "stream": True,
-                            "temperature": temperature,
-                        },
-                    ) as response:
-                        if not (200 <= response.status_code < 300):
-                            raise self._network_policy.map_http_status(
-                                response.status_code,
-                                target_label="LLM",
-                                attempt=attempt,
-                                response_text=await _read_error_body(response, streaming=True),
-                            )
+            for stale_retry in range(2 if use_pool else 1):
+                emitted_any = False
+                try:
+                    async with self._network_policy.acquire_async_client(
+                        attempt,
+                        timeout_sec=timeout_sec,
+                        transport=self._transport,
+                    ) as client:
+                        async with client.stream(
+                            "POST",
+                            endpoint_url,
+                            headers=headers,
+                            timeout=httpx.Timeout(timeout_sec),
+                            json={
+                                "model": cleaned_model,
+                                "messages": messages,
+                                "stream": True,
+                                "temperature": temperature,
+                            },
+                        ) as response:
+                            if not (200 <= response.status_code < 300):
+                                raise self._network_policy.map_http_status(
+                                    response.status_code,
+                                    target_label="LLM",
+                                    attempt=attempt,
+                                    response_text=await _read_error_body(response, streaming=True),
+                                )
 
-                        saw_sse = False
-                        saw_done = False
-                        non_sse_lines: list[str] = []
+                            saw_sse = False
+                            saw_done = False
+                            non_sse_lines: list[str] = []
 
-                        async for raw_line in response.aiter_lines():
-                            line = raw_line.strip()
-                            if not line or line.startswith(":"):
-                                continue
-                            if line.startswith("data:"):
-                                saw_sse = True
-                                data_str = line[5:].strip()
-                                if data_str == "[DONE]":
-                                    saw_done = True
-                                    break
+                            async for raw_line in response.aiter_lines():
+                                line = raw_line.strip()
+                                if not line or line.startswith(":"):
+                                    continue
+                                if line.startswith("data:"):
+                                    saw_sse = True
+                                    data_str = line[5:].strip()
+                                    if data_str == "[DONE]":
+                                        saw_done = True
+                                        break
+                                    try:
+                                        chunk_obj = json.loads(data_str)
+                                    except json.JSONDecodeError:
+                                        continue
+                                    if not isinstance(chunk_obj, dict):
+                                        continue
+                                    if chunk_obj.get("error") is not None:
+                                        err_obj = chunk_obj.get("error")
+                                        err_text = ""
+                                        if isinstance(err_obj, dict):
+                                            err_text = str(err_obj.get("message") or err_obj.get("type") or "")
+                                        elif isinstance(err_obj, str):
+                                            err_text = err_obj
+                                        suffix = f": {err_text[:200]}" if err_text else ""
+                                        raise AppError(
+                                            code=ErrorCode.PROVIDER_UNREACHABLE,
+                                            status_code=502,
+                                            message=f"LLM provider returned an error frame in the stream{suffix}",
+                                            details={"reason": "provider_error_frame"},
+                                        )
+                                    choices = chunk_obj.get("choices")
+                                    if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+                                        delta_obj = choices[0].get("delta") or choices[0].get("message") or {}
+                                        if isinstance(delta_obj, dict):
+                                            piece = delta_obj.get("content")
+                                            if isinstance(piece, str) and piece:
+                                                emitted_any = True
+                                                yield piece
+                                else:
+                                    non_sse_lines.append(line)
+
+                            if not saw_sse and non_sse_lines:
+                                raw_body = "\n".join(non_sse_lines)
                                 try:
-                                    chunk_obj = json.loads(data_str)
-                                except json.JSONDecodeError:
-                                    continue
-                                if not isinstance(chunk_obj, dict):
-                                    continue
-                                if chunk_obj.get("error") is not None:
-                                    err_obj = chunk_obj.get("error")
-                                    err_text = ""
-                                    if isinstance(err_obj, dict):
-                                        err_text = str(err_obj.get("message") or err_obj.get("type") or "")
-                                    elif isinstance(err_obj, str):
-                                        err_text = err_obj
-                                    suffix = f": {err_text[:200]}" if err_text else ""
+                                    payload = json.loads(raw_body)
+                                except json.JSONDecodeError as exc:
                                     raise AppError(
                                         code=ErrorCode.PROVIDER_UNREACHABLE,
                                         status_code=502,
-                                        message=f"LLM provider returned an error frame in the stream{suffix}",
-                                        details={"reason": "provider_error_frame"},
-                                    )
-                                choices = chunk_obj.get("choices")
-                                if isinstance(choices, list) and choices and isinstance(choices[0], dict):
-                                    delta_obj = choices[0].get("delta") or choices[0].get("message") or {}
-                                    if isinstance(delta_obj, dict):
-                                        piece = delta_obj.get("content")
-                                        if isinstance(piece, str) and piece:
-                                            emitted_any = True
-                                            yield piece
-                            else:
-                                non_sse_lines.append(line)
+                                        message="LLM provider returned malformed chat completion payload",
+                                    ) from exc
+                                if isinstance(payload, dict):
+                                    choices = payload.get("choices")
+                                    if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+                                        msg_obj = choices[0].get("message") or choices[0].get("delta") or {}
+                                        if isinstance(msg_obj, dict):
+                                            content = msg_obj.get("content")
+                                            if isinstance(content, str) and content:
+                                                emitted_any = True
+                                                yield content
 
-                        if not saw_sse and non_sse_lines:
-                            raw_body = "\n".join(non_sse_lines)
-                            try:
-                                payload = json.loads(raw_body)
-                            except json.JSONDecodeError as exc:
+                            if saw_sse and not saw_done and emitted_any:
                                 raise AppError(
                                     code=ErrorCode.PROVIDER_UNREACHABLE,
                                     status_code=502,
-                                    message="LLM provider returned malformed chat completion payload",
-                                ) from exc
-                            if isinstance(payload, dict):
-                                choices = payload.get("choices")
-                                if isinstance(choices, list) and choices and isinstance(choices[0], dict):
-                                    msg_obj = choices[0].get("message") or choices[0].get("delta") or {}
-                                    if isinstance(msg_obj, dict):
-                                        content = msg_obj.get("content")
-                                        if isinstance(content, str) and content:
-                                            emitted_any = True
-                                            yield content
-
-                        if saw_sse and not saw_done and emitted_any:
-                            raise AppError(
-                                code=ErrorCode.PROVIDER_UNREACHABLE,
-                                status_code=502,
-                                message="LLM provider stream ended before the [DONE] marker",
-                                details={"reason": "incomplete_stream"},
-                            )
-                return
-            except AppError:
-                raise
-            except httpx.HTTPError as exc:
-                error = self._network_policy.map_http_exception(
-                    exc,
-                    target_label="LLM",
-                    attempt=attempt,
-                    timeout_ms=timeout_ms,
-                )
-                self._network_policy.log_network_failure(error, target_label="LLM")
-                last_error = error
-                if not emitted_any and self._network_policy.should_retry(attempt, attempts, error):
-                    continue
-                raise error from exc
+                                    message="LLM provider stream ended before the [DONE] marker",
+                                    details={"reason": "incomplete_stream"},
+                                )
+                    return
+                except AppError:
+                    raise
+                except httpx.RemoteProtocolError as exc:
+                    if use_pool and not emitted_any and stale_retry == 0:
+                        await self._network_policy.discard_pooled_client(attempt)
+                        continue
+                    error = self._network_policy.map_http_exception(
+                        exc,
+                        target_label="LLM",
+                        attempt=attempt,
+                        timeout_ms=timeout_ms,
+                    )
+                    self._network_policy.log_network_failure(error, target_label="LLM")
+                    last_error = error
+                    if not emitted_any and self._network_policy.should_retry(attempt, attempts, error):
+                        break
+                    raise error from exc
+                except httpx.HTTPError as exc:
+                    error = self._network_policy.map_http_exception(
+                        exc,
+                        target_label="LLM",
+                        attempt=attempt,
+                        timeout_ms=timeout_ms,
+                    )
+                    self._network_policy.log_network_failure(error, target_label="LLM")
+                    last_error = error
+                    if not emitted_any and self._network_policy.should_retry(attempt, attempts, error):
+                        break
+                    raise error from exc
 
         if last_error is not None:
             raise last_error
@@ -485,79 +507,101 @@ class OpenAICompatEmbeddingProvider(EmbeddingProvider):
         all_vectors: list[list[float]] = []
         dim: int | None = None
         attempts = self._network_policy.iter_attempts(endpoint_url)
+        use_pool = self._transport is None and self._network_policy.has_http_client_pool
         last_error: AppError | None = None
 
         for attempt in attempts:
-            all_vectors = []
-            dim = None
-            try:
-                async with self._network_policy.async_client(
-                    attempt,
-                    timeout_sec=timeout_sec,
-                    transport=self._transport,
-                ) as client:
-                    for offset in range(0, len(texts), batch_size):
-                        batch = texts[offset : offset + batch_size]
-                        response = await client.post(
-                            endpoint_url,
-                            headers=headers,
-                            json={"model": cleaned_model, "input": batch},
-                        )
-
-                        if not (200 <= response.status_code < 300):
-                            raise self._network_policy.map_http_status(
-                                response.status_code,
-                                target_label="Embedding",
-                                attempt=attempt,
-                                response_text=await _read_error_body(response),
+            done = False
+            for stale_retry in range(2 if use_pool else 1):
+                all_vectors = []
+                dim = None
+                try:
+                    async with self._network_policy.acquire_async_client(
+                        attempt,
+                        timeout_sec=timeout_sec,
+                        transport=self._transport,
+                    ) as client:
+                        for offset in range(0, len(texts), batch_size):
+                            batch = texts[offset : offset + batch_size]
+                            response = await client.post(
+                                endpoint_url,
+                                headers=headers,
+                                timeout=httpx.Timeout(timeout_sec),
+                                json={"model": cleaned_model, "input": batch},
                             )
 
-                        try:
-                            payload = response.json()
-                            raw_data = payload.get("data")
-                            if not isinstance(raw_data, list) or len(raw_data) != len(batch):
-                                raise ValueError("Mismatched embedding batch length")
-                            ordered = sorted(
-                                enumerate(raw_data),
-                                key=lambda pair: int(pair[1].get("index", pair[0])),
-                            )
-                            for _pos, item in ordered:
-                                raw_vec = item.get("embedding")
-                                if not isinstance(raw_vec, list) or not raw_vec:
-                                    raise ValueError("Invalid embedding vector payload")
-                                vec = [float(x) for x in raw_vec]
-                                if dim is None:
-                                    dim = len(vec)
-                                elif len(vec) != dim:
-                                    raise ValueError("Inconsistent embedding vector dimensions")
-                                all_vectors.append(vec)
-                        except (ValueError, TypeError, AttributeError) as exc:
-                            raise AppError(
-                                code=ErrorCode.PROVIDER_UNREACHABLE,
-                                status_code=502,
-                                message="Embedding provider returned malformed embedding payload",
-                            ) from exc
+                            if not (200 <= response.status_code < 300):
+                                raise self._network_policy.map_http_status(
+                                    response.status_code,
+                                    target_label="Embedding",
+                                    attempt=attempt,
+                                    response_text=await _read_error_body(response),
+                                )
+
+                            try:
+                                payload = response.json()
+                                raw_data = payload.get("data")
+                                if not isinstance(raw_data, list) or len(raw_data) != len(batch):
+                                    raise ValueError("Mismatched embedding batch length")
+                                ordered = sorted(
+                                    enumerate(raw_data),
+                                    key=lambda pair: int(pair[1].get("index", pair[0])),
+                                )
+                                for _pos, item in ordered:
+                                    raw_vec = item.get("embedding")
+                                    if not isinstance(raw_vec, list) or not raw_vec:
+                                        raise ValueError("Invalid embedding vector payload")
+                                    vec = [float(x) for x in raw_vec]
+                                    if dim is None:
+                                        dim = len(vec)
+                                    elif len(vec) != dim:
+                                        raise ValueError("Inconsistent embedding vector dimensions")
+                                    all_vectors.append(vec)
+                            except (ValueError, TypeError, AttributeError) as exc:
+                                raise AppError(
+                                    code=ErrorCode.PROVIDER_UNREACHABLE,
+                                    status_code=502,
+                                    message="Embedding provider returned malformed embedding payload",
+                                ) from exc
+                    done = True
+                    break
+                except AppError as exc:
+                    if (
+                        not all_vectors
+                        and self._network_policy.should_retry(attempt, attempts, exc)
+                    ):
+                        last_error = exc
+                        break
+                    raise
+                except httpx.RemoteProtocolError as exc:
+                    if use_pool and not all_vectors and stale_retry == 0:
+                        await self._network_policy.discard_pooled_client(attempt)
+                        continue
+                    error = self._network_policy.map_http_exception(
+                        exc,
+                        target_label="Embedding",
+                        attempt=attempt,
+                        timeout_ms=timeout_ms,
+                    )
+                    self._network_policy.log_network_failure(error, target_label="Embedding")
+                    last_error = error
+                    if not all_vectors and self._network_policy.should_retry(attempt, attempts, error):
+                        break
+                    raise error from exc
+                except httpx.HTTPError as exc:
+                    error = self._network_policy.map_http_exception(
+                        exc,
+                        target_label="Embedding",
+                        attempt=attempt,
+                        timeout_ms=timeout_ms,
+                    )
+                    self._network_policy.log_network_failure(error, target_label="Embedding")
+                    last_error = error
+                    if not all_vectors and self._network_policy.should_retry(attempt, attempts, error):
+                        break
+                    raise error from exc
+            if done:
                 break
-            except AppError as exc:
-                if (
-                    not all_vectors
-                    and self._network_policy.should_retry(attempt, attempts, exc)
-                ):
-                    last_error = exc
-                    continue
-                raise
-            except httpx.HTTPError as exc:
-                error = self._network_policy.map_http_exception(
-                    exc,
-                    target_label="Embedding",
-                    attempt=attempt,
-                    timeout_ms=timeout_ms,
-                )
-                self._network_policy.log_network_failure(error, target_label="Embedding")
-                last_error = error
-                if not all_vectors and self._network_policy.should_retry(attempt, attempts, error):
-                    continue
-                raise error from exc
         else:
             if last_error is not None:
                 raise last_error

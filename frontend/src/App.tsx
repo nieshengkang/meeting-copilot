@@ -246,6 +246,7 @@ export function App() {
   const isProduction = runtimeProfile === 'production';
 
   const meetingState = useMeetingStore((s) => s.meetingState);
+  const privacyModalOpen = useMeetingStore((s) => s.privacyModalOpen);
   const elapsedMs = useMeetingStore((s) => s.elapsedMs);
   const meetingLastError = useMeetingStore((s) => s.lastError);
 
@@ -356,11 +357,11 @@ export function App() {
         })
         .catch(() => {
           if (!cancelled) {
-            setAppVersion('1.13.1');
+            setAppVersion('1.13.2');
           }
         });
     } else {
-      setAppVersion('1.13.1');
+      setAppVersion('1.13.2');
     }
     return () => {
       cancelled = true;
@@ -571,14 +572,16 @@ export function App() {
         !onboardingSessionDismissed));
 
   // M7-FE-003 AC-5: Setup wizard has priority; product tour auto-shows only after wizard finishes/closes
+  // and never interrupts an active/paused meeting or the privacy consent modal.
   const showAutoProductTour =
     !isFloating &&
     !showOnboarding &&
     hasLoadedSettings &&
+    meetingState === 'idle' &&
     !tourSessionDismissed &&
     shouldAutoShowProductTour(appVersion, tourSeenVersion);
 
-  const productTourOpen = manualTourOpen || showAutoProductTour;
+  const productTourOpen = !privacyModalOpen && (manualTourOpen || showAutoProductTour);
   const productTourMode: 'auto' | 'manual' = manualTourOpen ? 'manual' : 'auto';
 
   useEffect(() => {
@@ -762,7 +765,7 @@ export function App() {
                     data-testid="first-launch-titlebar-label"
                     className="sr-only"
                   >
-                    首次启动引导 · Meeting Copilot v{appVersion ?? '1.13.1'}
+                    首次启动引导 · Meeting Copilot v{appVersion ?? '1.13.2'}
                   </span>
                 </div>
 
