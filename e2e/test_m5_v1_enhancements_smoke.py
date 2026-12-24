@@ -808,6 +808,35 @@ def _replay_points_review_meeting(backend: _BackendSubprocess) -> str:
             assert isinstance(replay_resp, dict), raw
             meeting_id = str(replay_resp["meeting_id"])
 
+            deadline = time.monotonic() + 20.0
+            while time.monotonic() < deadline:
+                snap = collector.snapshot()
+                finals = [
+                    ev
+                    for ev in snap
+                    if ev.get("type") == "transcript.final"
+                    and isinstance(ev.get("payload"), dict)
+                    and ev["payload"].get("meeting_id") == meeting_id
+                ]
+                saw_idle = any(
+                    ev.get("type") == "status"
+                    and isinstance(ev.get("payload"), dict)
+                    and ev["payload"].get("state") == "idle"
+                    for ev in snap
+                )
+                if len(finals) >= 2 and saw_idle:
+                    break
+                collector.wait_for_event(timeout=0.1)
+
+            # CCR-023: auto_explain defaults to false; trigger explain-now explicitly.
+            st_exp, _, raw_exp = _http_json(
+                f"{backend.base_url}/api/v1/meetings/{meeting_id}/explain-now",
+                method="POST",
+                token=backend.token,
+                payload={},
+            )
+            assert st_exp == 202, f"POST explain-now failed: {st_exp} {raw_exp}"
+
             _wait_for_replay_and_explain_done(
                 backend,
                 collector,

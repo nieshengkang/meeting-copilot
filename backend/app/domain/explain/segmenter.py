@@ -103,6 +103,7 @@ def is_trivial_or_greeting(text: str, *, min_chars: int = DEFAULT_MIN_CHARS) -> 
 
 @dataclass(frozen=True)
 class ExplainSettingsConfig:
+    auto_explain: bool = False
     verbosity: Literal["concise", "standard", "detailed"] = "standard"
     explain_self: bool = False
     pause_seconds: float = DEFAULT_PAUSE_SECONDS
@@ -125,6 +126,7 @@ class ExplainSettingsConfig:
             else "standard"
         )
         return cls(
+            auto_explain=bool(raw.get("auto_explain", False)),
             verbosity=verbosity,
             explain_self=bool(raw.get("explain_self", False)),
             pause_seconds=float(raw.get("pause_seconds", DEFAULT_PAUSE_SECONDS)),
@@ -262,6 +264,10 @@ class SemanticSegmenter:
         state = self._states.get(meeting_id)
         return bool(state and state.buffer)
 
+    def has_unsegmented(self, meeting_id: str) -> bool:
+        state = self._states.get(meeting_id)
+        return bool(state and state.unsegmented)
+
     def clear_meeting(self, meeting_id: str) -> None:
         self._states.pop(meeting_id, None)
 
@@ -318,10 +324,20 @@ class SemanticSegmenter:
         cfg = settings or ExplainSettingsConfig()
         state = self._get_state(utterance.meeting_id)
 
-        # Track every utterance so manual `explain_now` can always segment it even if filtered
+        # Track every utterance so manual `explain_now` can always include all new utterances
+        # since the previous explanation (even greetings / short fragments / mic when requested).
         state.latest_utterance = utterance
         if not any(u.utterance_id == utterance.utterance_id for u in state.unsegmented):
             state.unsegmented.append(utterance)
+
+        # When auto_explain is paused (default), accumulate transcripts only — never auto-emit drafts.
+        if not cfg.auto_explain:
+            if (
+                (utterance.channel != "mic" or cfg.explain_self)
+                and not is_greeting_only(utterance.text)
+            ):
+                state.buffer.append(utterance)
+            return []
 
         # Filtering Rule 1: `mic` ("我") channel excluded from auto-buffer unless explain_self=True
         if utterance.channel == "mic" and not cfg.explain_self:
@@ -393,6 +409,8 @@ class SemanticSegmenter:
     ) -> SegmentDraft | None:
         """Flush buffered utterances when a pause >= pause_seconds has elapsed."""
         cfg = settings or ExplainSettingsConfig()
+        if not cfg.auto_explain:
+            return None
         state = self._states.get(meeting_id)
         if state is None or not state.buffer:
             return None
@@ -417,6 +435,8 @@ class SemanticSegmenter:
     ) -> SegmentDraft | None:
         """Auto-flush non-trivial buffered utterances when replay finishes or listening stops."""
         cfg = settings or ExplainSettingsConfig()
+        if not cfg.auto_explain:
+            return None
         state = self._states.get(meeting_id)
         if state is None or not state.buffer:
             return None
@@ -434,8 +454,14 @@ class SemanticSegmenter:
         specific_utterance: UtteranceInput | None = None,
         override_text: str | None = None,
         fallback_utterance: UtteranceInput | None = None,
+        fallback_utterances: list[UtteranceInput] | None = None,
     ) -> SegmentDraft | None:
-        """Force immediate segment creation (bypasses <15 chars, greeting, and mic filters)."""
+        """Force immediate segment creation over new utterances since the last explanation.
+
+        Bypasses <15 chars, greeting, and mic filters. Returns None when there is no new
+        content to explain (never re-explains an already-explained utterance unless explicitly
+        requested via `specific_utterance`, `override_text`, or `fallback_utterance`).
+        """
         state = self._get_state(meeting_id)
         cleaned_override = override_text.strip() if override_text and override_text.strip() else None
 
@@ -458,6 +484,26 @@ class SemanticSegmenter:
                 trigger_reason="explain_now",
             )
 
+        if state.unsegmented:
+            items = list(state.unsegmented)
+            state.unsegmented.clear()
+            state.buffer.clear()
+            first = items[0]
+            start_ms = min(u.start_ms for u in items)
+            end_ms = max(u.end_ms for u in items)
+            raw_text = cleaned_override or format_segment_text(items)
+            return SegmentDraft(
+                meeting_id=meeting_id,
+                speaker_id=first.speaker_id,
+                speaker_name=first.speaker_name,
+                speaker_color=first.speaker_color,
+                start_ms=start_ms,
+                end_ms=max(start_ms, end_ms),
+                raw_text=raw_text,
+                utterance_ids=[u.utterance_id for u in items],
+                trigger_reason="explain_now",
+            )
+
         if state.buffer:
             return self._pop_buffer_as_draft(
                 meeting_id,
@@ -468,34 +514,37 @@ class SemanticSegmenter:
                 override_text=cleaned_override,
             )
 
-        if state.unsegmented:
-            utt = state.unsegmented.pop()
+        if fallback_utterances:
+            items = list(fallback_utterances)
+            first = items[0]
+            start_ms = min(u.start_ms for u in items)
+            end_ms = max(u.end_ms for u in items)
+            raw_text = cleaned_override or format_segment_text(items)
             return SegmentDraft(
                 meeting_id=meeting_id,
-                speaker_id=utt.speaker_id,
-                speaker_name=utt.speaker_name,
-                speaker_color=utt.speaker_color,
-                start_ms=utt.start_ms,
-                end_ms=max(utt.start_ms, utt.end_ms),
-                raw_text=cleaned_override or utt.text.strip(),
-                utterance_ids=[utt.utterance_id],
+                speaker_id=first.speaker_id,
+                speaker_name=first.speaker_name,
+                speaker_color=first.speaker_color,
+                start_ms=start_ms,
+                end_ms=max(start_ms, end_ms),
+                raw_text=raw_text,
+                utterance_ids=[u.utterance_id for u in items],
                 trigger_reason="explain_now",
             )
 
-        target_utt = fallback_utterance or state.latest_utterance
-        if target_utt is not None:
+        if fallback_utterance is not None:
             state.unsegmented = [
-                u for u in state.unsegmented if u.utterance_id != target_utt.utterance_id
+                u for u in state.unsegmented if u.utterance_id != fallback_utterance.utterance_id
             ]
             return SegmentDraft(
                 meeting_id=meeting_id,
-                speaker_id=target_utt.speaker_id,
-                speaker_name=target_utt.speaker_name,
-                speaker_color=target_utt.speaker_color,
-                start_ms=target_utt.start_ms,
-                end_ms=max(target_utt.start_ms, target_utt.end_ms),
-                raw_text=cleaned_override or target_utt.text.strip(),
-                utterance_ids=[target_utt.utterance_id],
+                speaker_id=fallback_utterance.speaker_id,
+                speaker_name=fallback_utterance.speaker_name,
+                speaker_color=fallback_utterance.speaker_color,
+                start_ms=fallback_utterance.start_ms,
+                end_ms=max(fallback_utterance.start_ms, fallback_utterance.end_ms),
+                raw_text=cleaned_override or fallback_utterance.text.strip(),
+                utterance_ids=[fallback_utterance.utterance_id],
                 trigger_reason="explain_now",
             )
 

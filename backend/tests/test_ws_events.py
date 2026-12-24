@@ -100,32 +100,37 @@ def test_ws_ping_pong_and_control_state_transitions(
         assert listening["seq"] == 4
         assert listening["payload"]["state"] == "listening"
 
-        # explain_now while listening -> status ack
+        # explain_now while listening -> status ack + NO_UTTERANCE_TO_EXPLAIN notice (CCR-023)
         ws.send_json({"type": "control", "payload": {"action": "explain_now"}})
         explain_ack = ws.receive_json()
         assert explain_ack["type"] == "status"
         assert explain_ack["seq"] == 5
         assert explain_ack["payload"]["state"] == "listening"
 
+        explain_empty = ws.receive_json()
+        assert explain_empty["type"] == "error"
+        assert explain_empty["seq"] == 6
+        assert explain_empty["payload"]["code"] == "NO_UTTERANCE_TO_EXPLAIN"
+
         # pause -> paused
         ws.send_json({"type": "control", "payload": {"action": "pause"}})
         paused = ws.receive_json()
         assert paused["type"] == "status"
-        assert paused["seq"] == 6
+        assert paused["seq"] == 7
         assert paused["payload"]["state"] == "paused"
 
         # resume via start -> listening
         ws.send_json({"type": "control", "payload": {"action": "start"}})
         resumed = ws.receive_json()
         assert resumed["type"] == "status"
-        assert resumed["seq"] == 7
+        assert resumed["seq"] == 8
         assert resumed["payload"]["state"] == "listening"
 
         # stop -> idle
         ws.send_json({"type": "control", "payload": {"action": "stop"}})
         stopped = ws.receive_json()
         assert stopped["type"] == "status"
-        assert stopped["seq"] == 8
+        assert stopped["seq"] == 9
         assert stopped["payload"]["state"] == "idle"
 
 

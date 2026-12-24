@@ -695,11 +695,136 @@ def m4_backend(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_BackendSub
         backend.stop()
 
 
+def _set_auto_explain(backend: _BackendSubprocess, enabled: bool) -> None:
+    status, settings, raw = _http_json(
+        f"{backend.base_url}/api/v1/settings",
+        token=backend.token,
+    )
+    assert status == 200 and isinstance(settings, dict), raw
+    settings.setdefault("explain", {})["auto_explain"] = enabled
+    put_status, _, put_raw = _http_json(
+        f"{backend.base_url}/api/v1/settings",
+        method="PUT",
+        token=backend.token,
+        payload=settings,
+    )
+    assert put_status == 200, put_raw
+
+
+def test_m4_default_paused_auto_explain_and_manual_explain_now(
+    m4_backend: _BackendSubprocess,
+) -> None:
+    """CCR-023: auto_explain defaults to false; manual explain-now explains all new utterances."""
+    _clear_default_kb_documents(m4_backend)
+    _set_auto_explain(m4_backend, False)
+
+    script_payload = {
+        "title": "默认暂停自动解释E2E验证",
+        "utterances": [
+            {
+                "channel": "loopback",
+                "text": "本次评审第一条：积分过期从自然年清零改成滚动12个月。",
+                "start_ms": 0,
+                "end_ms": 1500,
+            },
+            {
+                "channel": "loopback",
+                "text": "第二条：过期前30天通过站内信和短信提前通知用户。",
+                "start_ms": 4200,
+                "end_ms": 6000,
+            },
+        ],
+    }
+    script_bytes = json.dumps(script_payload, ensure_ascii=False).encode("utf-8")
+
+    ws = _open_authenticated_ws(m4_backend)
+    try:
+        with _WSEventCollector(ws) as collector:
+            status, replay_resp, raw = _http_multipart_upload(
+                f"{m4_backend.base_url}/api/v1/meetings/replay",
+                token=m4_backend.token,
+                filename="m4_default_paused.json",
+                file_bytes=script_bytes,
+                content_type="application/json; charset=utf-8",
+                fields={"meeting_title": "默认暂停自动解释E2E验证", "speed": "20.0"},
+            )
+            assert status == 202 and isinstance(replay_resp, dict), raw
+            meeting_id = str(replay_resp["meeting_id"])
+
+            deadline = time.monotonic() + 20.0
+            while time.monotonic() < deadline:
+                snap = collector.snapshot()
+                finals = [
+                    e
+                    for e in snap
+                    if e.get("type") == "transcript.final"
+                    and isinstance(e.get("payload"), dict)
+                    and e["payload"].get("meeting_id") == meeting_id
+                ]
+                saw_idle = any(
+                    e.get("type") == "status"
+                    and isinstance(e.get("payload"), dict)
+                    and e["payload"].get("state") == "idle"
+                    for e in snap
+                )
+                if len(finals) >= 2 and saw_idle:
+                    break
+                collector.wait_for_event(timeout=0.1)
+
+            snap = collector.snapshot()
+            assert [
+                e
+                for e in snap
+                if e.get("type") in {"segment.created", "explain.delta", "explain.done"}
+                and isinstance(e.get("payload"), dict)
+                and e["payload"].get("meeting_id") == meeting_id
+            ] == []
+
+            # Explicit manual explain-now generates 1 card with empty-KB anti-hallucination
+            st_exp, exp_body, raw_exp = _http_json(
+                f"{m4_backend.base_url}/api/v1/meetings/{meeting_id}/explain-now",
+                method="POST",
+                token=m4_backend.token,
+                payload={},
+            )
+            assert st_exp == 202 and isinstance(exp_body, dict), raw_exp
+            events = _wait_for_replay_and_explain_done(
+                m4_backend,
+                collector,
+                meeting_id,
+                min_finals=2,
+                min_explain_done=1,
+                timeout=20.0,
+            )
+            done = [
+                e["payload"]
+                for e in events
+                if e.get("type") == "explain.done"
+                and isinstance(e.get("payload"), dict)
+                and e["payload"].get("meeting_id") == meeting_id
+            ][0]
+            assert "知识库中未找到相关内容" in done["sections"]["relation"]
+            assert done["citations"] == []
+
+            # Second explain-now with no new utterances returns 400 NO_UTTERANCE_TO_EXPLAIN
+            st_rep, rep_body, _ = _http_json(
+                f"{m4_backend.base_url}/api/v1/meetings/{meeting_id}/explain-now",
+                method="POST",
+                token=m4_backend.token,
+                payload={},
+            )
+            assert st_rep == 400
+            assert rep_body["error"]["code"] == "NO_UTTERANCE_TO_EXPLAIN"
+    finally:
+        _ensure_session_idle(m4_backend)
+
+
 def test_m4_empty_kb_anti_hallucination_and_greeting_filter(
     m4_backend: _BackendSubprocess,
 ) -> None:
     """Verify short greetings are filtered and empty KB enforces anti-hallucination rule."""
     _clear_default_kb_documents(m4_backend)
+    _set_auto_explain(m4_backend, True)
 
     status, docs_body, raw = _http_json(
         f"{m4_backend.base_url}/api/v1/kbs/default/documents",
@@ -861,6 +986,7 @@ def _ensure_prd_uploaded_and_replayed(
 ) -> tuple[str, str, str, list[dict[str, Any]]]:
     """Upload Points V2 PRD into default KB and replay V3 review utterance once."""
     _clear_default_kb_documents(m4_backend)
+    _set_auto_explain(m4_backend, True)
 
     prd_bytes = _sample_points_v2_prd_markdown().encode("utf-8")
     status, uploaded_doc, raw = _http_multipart_upload(
@@ -937,6 +1063,7 @@ def test_m4_rag_explain_with_prd_citations_and_chunk_lookup(
     m4_backend: _BackendSubprocess,
 ) -> None:
     """Verify 4-section RAG explanation streaming, real chunk_id citation lookup, and DB persistence."""
+    _set_auto_explain(m4_backend, True)
     doc_id, meeting_id, segment_id, events = _ensure_prd_uploaded_and_replayed(m4_backend)
 
     # 1. Verify WS events: segment.created -> explain.delta (4 sections) -> explain.done

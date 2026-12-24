@@ -274,6 +274,8 @@ class ExplainService:
             try:
                 await asyncio.sleep(delay_s)
                 cfg = self._load_explain_settings()
+                if not cfg.auto_explain:
+                    return
                 draft = self._segmenter.flush_if_paused(meeting_id, settings=cfg)
                 if draft is not None:
                     await self.enqueue_segment_draft(draft)
@@ -291,6 +293,9 @@ class ExplainService:
         utt_input = _utterance_view_to_input(utterance)
         drafts = self._segmenter.ingest(utt_input, cfg)
 
+        if not cfg.auto_explain:
+            return []
+
         created: list[SegmentRecord] = []
         for draft in drafts:
             seg = await self.enqueue_segment_draft(draft)
@@ -302,12 +307,13 @@ class ExplainService:
         return created
 
     async def on_session_ending(self, meeting_id: str) -> None:
-        """Callback invoked when replay finishes or meeting stops: auto-flushes buffer & awaits active tasks."""
+        """Callback invoked when replay finishes or meeting stops: auto-flushes (when auto_explain=True) & awaits active tasks."""
         self._cancel_pause_timer(meeting_id)
         cfg = self._load_explain_settings()
-        draft = self._segmenter.flush_on_stop(meeting_id, settings=cfg)
-        if draft is not None:
-            await self.enqueue_segment_draft(draft)
+        if cfg.auto_explain:
+            draft = self._segmenter.flush_on_stop(meeting_id, settings=cfg)
+            if draft is not None:
+                await self.enqueue_segment_draft(draft)
         await self.wait_for_meeting_tasks(meeting_id, timeout_s=10.0)
 
     async def wait_for_meeting_tasks(self, meeting_id: str, *, timeout_s: float = 10.0) -> None:
@@ -884,22 +890,33 @@ class ExplainService:
                 )
             specific_utt = _utterance_view_to_input(found)
 
-        # Look for unsegmented or latest utterance in SQLite if segmenter memory has none
-        fallback_utt: UtteranceInput | None = None
-        if specific_utt is None and not self._segmenter.has_pending_buffer(meeting_id):
+        # Look for unsegmented utterances in SQLite when segmenter memory is empty (e.g. restart).
+        # Never re-explain already-segmented utterances when there is no new content.
+        fallback_utts: list[UtteranceInput] | None = None
+        if (
+            specific_utt is None
+            and not self._segmenter.has_unsegmented(meeting_id)
+            and not self._segmenter.has_pending_buffer(meeting_id)
+        ):
             all_utts = self._meeting_repo.list_utterances(meeting_id)
             if all_utts:
                 segmented_ids = self._explain_repo.list_segmented_utterance_ids(meeting_id)
                 unsegmented = [u for u in all_utts if u.utterance_id not in segmented_ids]
-                chosen = unsegmented[-1] if unsegmented else all_utts[-1]
-                fallback_utt = _utterance_view_to_input(chosen)
+                if unsegmented:
+                    fallback_utts = [_utterance_view_to_input(u) for u in unsegmented]
 
         return self._segmenter.explain_now(
             meeting_id,
             specific_utterance=specific_utt,
             override_text=text,
-            fallback_utterance=fallback_utt,
+            fallback_utterances=fallback_utts,
         )
+
+    def _no_new_content_message(self, meeting_id: str) -> tuple[str, str]:
+        has_any_utts = bool(self._meeting_repo.list_utterances(meeting_id))
+        if has_any_utts:
+            return ("暂无新内容可解释", "no_new_content")
+        return ("当前会议尚无可用于解释的发言", "empty_meeting")
 
     async def explain_now(
         self,
@@ -916,21 +933,32 @@ class ExplainService:
             text=text,
         )
         if draft is None:
+            msg, reason = self._no_new_content_message(meeting_id)
             raise AppError(
                 code=ErrorCode.NO_UTTERANCE_TO_EXPLAIN,
                 status_code=400,
-                message="当前会议尚无可用于解释的发言",
-                details={"meeting_id": meeting_id},
+                message=msg,
+                details={"meeting_id": meeting_id, "reason": reason},
             )
         return await self.enqueue_segment_draft(draft)
 
     async def explain_now_if_available(self, meeting_id: str) -> SegmentRecord | None:
-        """WS `control(action="explain_now")` handler (no-op if meeting has zero utterances)."""
+        """WS `control(action="explain_now")` handler (emits NO_UTTERANCE_TO_EXPLAIN if no new content)."""
         meeting = self._meeting_repo.get_meeting(meeting_id)
         if meeting is None:
             return None
         draft = self._resolve_manual_draft(meeting_id)
         if draft is None:
+            msg, reason = self._no_new_content_message(meeting_id)
+            await self._emit(
+                "error",
+                {
+                    "code": ErrorCode.NO_UTTERANCE_TO_EXPLAIN.value,
+                    "message": msg,
+                    "meeting_id": meeting_id,
+                    "reason": reason,
+                },
+            )
             return None
         return await self.enqueue_segment_draft(draft)
 
