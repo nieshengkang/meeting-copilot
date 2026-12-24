@@ -75,14 +75,18 @@ class LanceVectorStore:
     def __init__(self, root_dir: Path) -> None:
         self._root_dir = root_dir
         self._lock = RLock()
+        self._db: lancedb.DBConnection | None = None
 
     @property
     def root_dir(self) -> Path:
         return self._root_dir
 
     def _connect(self) -> lancedb.DBConnection:
-        self._root_dir.mkdir(parents=True, exist_ok=True)
-        return lancedb.connect(str(self._root_dir))
+        with self._lock:
+            if self._db is None:
+                self._root_dir.mkdir(parents=True, exist_ok=True)
+                self._db = lancedb.connect(str(self._root_dir))
+            return self._db
 
     def _table_names(self, db: lancedb.DBConnection) -> set[str]:
         result = db.list_tables()
@@ -225,8 +229,6 @@ class LanceVectorStore:
             if table_name not in self._table_names(db):
                 return []
             table = db.open_table(table_name)
-            if table.count_rows() == 0:
-                return []
 
             query = table.search([float(x) for x in query_vector]).metric("cosine")
             if allowed_doc_ids is not None:
