@@ -1,0 +1,14 @@
+{
+  "verified_at": "2026-12-24T08:58:00",
+  "source_ipc": "EXPORT_SUMMARY_PDF",
+  "note": "Windows 11 Common Item Dialog ignored WM_SETTEXT on inner Edit control and saved cleanly using the app default filename in Documents.",
+  "saved_filename": "未命名会议-会议纪要.pdf",
+  "bytes": 202326,
+  "pdf_magic": true,
+  "page_count": 3,
+  "extracted_chars": 1571,
+  "missing_heading_keywords": [],
+  "leftover_temp_html_count": 0,
+  "preview_png": "07-v1131-summary-pdf-preview.png",
+  "stray_documents_file_deleted": true
+}
