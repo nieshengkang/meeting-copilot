@@ -28,7 +28,7 @@ meeting-copilot-mcp.cmd --db D:\MeetingCopilotData\meeting_copilot.db
 {
   "mcpServers": {
     "meeting-copilot": {
-      "command": "C:\\Users\\<you>\\AppData\\Local\\Programs\\Meeting Copilot\\meeting-copilot-mcp.cmd",
+      "command": "C:\\Users\\<you>\\AppData\\Local\\Programs\\Meeting Copilot\\resources\\meeting-copilot-mcp.cmd",
       "args": [],
       "env": { "MC_DATA_DIR": "C:\\Users\\<you>\\AppData\\Roaming\\Meeting Copilot\\data" }
     }
@@ -46,7 +46,7 @@ Cursor → Settings → MCP → Add New MCP Server（或 `~/.cursor/mcp.json`）
 {
   "mcpServers": {
     "meeting-copilot": {
-      "command": "C:\\Users\\<you>\\AppData\\Local\\Programs\\Meeting Copilot\\meeting-copilot-mcp.cmd",
+      "command": "C:\\Users\\<you>\\AppData\\Local\\Programs\\Meeting Copilot\\resources\\meeting-copilot-mcp.cmd",
       "args": [],
       "env": { "MC_DATA_DIR": "C:\\Users\\<you>\\AppData\\Roaming\\Meeting Copilot\\data" }
     }
@@ -65,7 +65,7 @@ DeepSeek Harness（`@deepseek-ai/dsh-desktop`）通过其内置的 `@deepseek-ai
       config:
         serverName: meeting-copilot
         transport: stdio
-        command: 'C:\Users\<you>\AppData\Local\Programs\Meeting Copilot\meeting-copilot-mcp.cmd'
+        command: 'C:\Users\<you>\AppData\Local\Programs\Meeting Copilot\resources\meeting-copilot-mcp.cmd'
         args: []
         env:
           MC_DATA_DIR: 'C:\Users\<you>\AppData\Roaming\Meeting Copilot\data'
