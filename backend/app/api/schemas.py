@@ -679,12 +679,39 @@ class MeetingQAListResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class SummaryGenerateRequest(_IgnoreExtraModel):
+SummaryTemplateId = Literal["prd_review", "weekly_sync", "tech_design", "brief_followup"]
+
+
+class _StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class SummaryGenerateRequest(_StrictModel):
     force_regenerate: bool = False
+    template_id: SummaryTemplateId | None = None
+    expected_revision: int | None = None
+    confirm_overwrite: bool = False
+
+    @field_validator("expected_revision", mode="before")
+    @classmethod
+    def _validate_expected_revision(cls, value: Any) -> Any:
+        if value is None:
+            return None
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ValueError("expected_revision must be a non-negative integer")
+        return value
 
 
-class SummaryUpdateRequest(_IgnoreExtraModel):
+class SummaryUpdateRequest(_StrictModel):
     content_md: str = Field(min_length=1)
+    expected_revision: int
+
+    @field_validator("expected_revision", mode="before")
+    @classmethod
+    def _validate_expected_revision(cls, value: Any) -> Any:
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise ValueError("expected_revision must be a positive integer")
+        return value
 
 
 class SummaryResponse(BaseModel):
@@ -694,6 +721,8 @@ class SummaryResponse(BaseModel):
     provider: str
     is_mock: bool
     used_map_reduce: bool
+    template_id: str
+    revision: int = Field(ge=1)
     created_at: str
     updated_at: str
 

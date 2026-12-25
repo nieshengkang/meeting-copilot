@@ -92,6 +92,8 @@ def _to_summary_response(rec: SummaryRecord) -> SummaryResponse:
         provider=rec.provider,
         is_mock=rec.is_mock,
         used_map_reduce=rec.used_map_reduce,
+        template_id=rec.template_id,
+        revision=rec.revision,
         created_at=rec.created_at,
         updated_at=rec.updated_at,
     )
@@ -196,8 +198,13 @@ async def generate_meeting_summary_route(
     payload: SummaryGenerateRequest | None = None,
 ) -> SummaryResponse:
     service = _get_v1enh_service(request)
-    force = payload.force_regenerate if payload is not None else False
-    rec = await service.generate_summary(meeting_id, force_regenerate=force)
+    rec = await service.generate_summary(
+        meeting_id,
+        force_regenerate=payload.force_regenerate if payload is not None else False,
+        template_id=payload.template_id if payload is not None else None,
+        expected_revision=payload.expected_revision if payload is not None else None,
+        confirm_overwrite=payload.confirm_overwrite if payload is not None else False,
+    )
     return _to_summary_response(rec)
 
 
@@ -218,7 +225,11 @@ async def update_meeting_summary_route(
     request: Request,
 ) -> SummaryResponse:
     service = _get_v1enh_service(request)
-    rec = service.update_summary(meeting_id, content_md=payload.content_md)
+    rec = service.update_summary(
+        meeting_id,
+        content_md=payload.content_md,
+        expected_revision=payload.expected_revision,
+    )
     return _to_summary_response(rec)
 
 

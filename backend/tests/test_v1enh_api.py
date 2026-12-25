@@ -126,15 +126,17 @@ def test_summary_lifecycle_generate_edit_export_and_map_reduce(
         assert fetched.status_code == 200
         assert fetched.json()["content_md"] == data["content_md"]
 
-        # PUT edits summary
+        # PUT edits summary (Wave 22 CAS requires expected_revision)
         edited_md = data["content_md"] + "\n- 人工补充：下周一评审终稿。\n"
         put_resp = client.put(
             f"/api/v1/meetings/{meeting_id}/summary",
             headers=auth_headers,
-            json={"content_md": edited_md},
+            json={"content_md": edited_md, "expected_revision": data["revision"]},
         )
         assert put_resp.status_code == 200
         assert "人工补充：下周一评审终稿" in put_resp.json()["content_md"]
+        assert put_resp.json()["revision"] == data["revision"] + 1
+        assert put_resp.json()["template_id"] == "prd_review"
 
         # Export returns text/markdown; charset=utf-8 + Content-Disposition attachment
         exp_resp = client.get(
@@ -147,12 +149,16 @@ def test_summary_lifecycle_generate_edit_export_and_map_reduce(
         assert "attachment" in exp_resp.headers["content-disposition"].lower()
         assert "人工补充：下周一评审终稿" in exp_resp.text
 
-        # Shrink threshold and force_regenerate -> triggers Map-Reduce
+        # Shrink threshold and force_regenerate -> triggers Map-Reduce (Wave 22 CAS)
         app.state.v1enh_service.set_map_reduce_threshold(100)
         regen = client.post(
             f"/api/v1/meetings/{meeting_id}/summary",
             headers=auth_headers,
-            json={"force_regenerate": True},
+            json={
+                "force_regenerate": True,
+                "expected_revision": put_resp.json()["revision"],
+                "confirm_overwrite": True,
+            },
         )
         assert regen.status_code == 200
         assert regen.json()["used_map_reduce"] is True
@@ -677,7 +683,7 @@ def test_transcript_and_summary_multi_format_export_and_errors(
         put_resp = client.put(
             f"/api/v1/meetings/{meeting_id}/summary",
             headers=auth_headers,
-            json={"content_md": edited_md},
+            json={"content_md": edited_md, "expected_revision": generated.json()["revision"]},
         )
         assert put_resp.status_code == 200
 

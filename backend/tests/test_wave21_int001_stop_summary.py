@@ -18,6 +18,7 @@ from typing import Any
 
 import pytest
 
+from app.core.errors import AppError, ErrorCode
 from app.core.feature_flags import FeatureFlags
 from app.core.secrets import InMemorySecretStore
 from app.domain.realtime.service import RealtimeService
@@ -252,11 +253,21 @@ def test_concurrent_force_regenerate_same_meeting_does_not_double_generate(tmp_p
     _add_meeting(ctx["meeting_repo"])
 
     async def _run() -> None:
-        await service.generate_summary("mtg_int_001")
+        first = await service.generate_summary("mtg_int_001")
         llm.calls.clear()
         results = await asyncio.gather(
-            service.generate_summary("mtg_int_001", force_regenerate=True),
-            service.generate_summary("mtg_int_001", force_regenerate=True),
+            service.generate_summary(
+                "mtg_int_001",
+                force_regenerate=True,
+                expected_revision=first.revision,
+                confirm_overwrite=True,
+            ),
+            service.generate_summary(
+                "mtg_int_001",
+                force_regenerate=True,
+                expected_revision=first.revision,
+                confirm_overwrite=True,
+            ),
         )
         assert len(llm.calls) == 1
         assert results[0].content_md == results[1].content_md
@@ -280,18 +291,32 @@ def test_force_regenerate_does_not_overwrite_manual_edit_saved_during_generation
     async def _run() -> None:
         original = await service.generate_summary("mtg_int_001")
         manual = original.content_md + "\n- 人工编辑：M21INT001-MANUAL。\n"
-        service.update_summary("mtg_int_001", content_md=manual)
+        edited = service.update_summary(
+            "mtg_int_001", content_md=manual, expected_revision=original.revision
+        )
 
         gate.clear()
         calls_before = len(llm.calls)
-        task = asyncio.create_task(service.generate_summary("mtg_int_001", force_regenerate=True))
+        task = asyncio.create_task(
+            service.generate_summary(
+                "mtg_int_001",
+                force_regenerate=True,
+                expected_revision=edited.revision,
+                confirm_overwrite=True,
+            )
+        )
         while len(llm.calls) == calls_before:  # let the generation reach the LLM gate
             await asyncio.sleep(0.001)
         # 用户在生成在途时又保存了一版
         manual2 = manual + "- 人工编辑更新：M21INT001-MANUAL-2。\n"
-        service.update_summary("mtg_int_001", content_md=manual2)
+        service.update_summary(
+            "mtg_int_001", content_md=manual2, expected_revision=edited.revision
+        )
         gate.set()
-        await task
+        with pytest.raises(AppError) as exc_info:
+            await task
+        assert exc_info.value.code == ErrorCode.SUMMARY_CONFLICT
+        assert exc_info.value.status_code == 409
 
         assert service.get_summary("mtg_int_001").content_md == manual2
 
@@ -307,7 +332,9 @@ def test_existing_summary_is_not_silently_rewritten_by_ordinary_generate(tmp_pat
     async def _run() -> None:
         first = await service.generate_summary("mtg_int_001")
         manual = "人工确认稿：旧库记录不静默重写。\n"
-        service.update_summary("mtg_int_001", content_md=manual)
+        service.update_summary(
+            "mtg_int_001", content_md=manual, expected_revision=first.revision
+        )
         again = await service.generate_summary("mtg_int_001")
         assert again.content_md == manual
         assert len(llm.calls) == 1

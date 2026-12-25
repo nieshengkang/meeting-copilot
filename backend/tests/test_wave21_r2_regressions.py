@@ -429,7 +429,12 @@ def test_r4_generate_summary_rejected_while_meeting_active_during_stop(tmp_path:
 
         first = await service.generate_summary(meeting_id)
         refetch = await service.generate_summary(meeting_id)
-        forced = await service.generate_summary(meeting_id, force_regenerate=True)
+        forced = await service.generate_summary(
+            meeting_id,
+            force_regenerate=True,
+            expected_revision=first.revision,
+            confirm_overwrite=True,
+        )
         assert "FINAL_DECISION" in first.content_md
         assert "FINAL_DECISION" in refetch.content_md
         assert "FINAL_DECISION" in forced.content_md
@@ -968,7 +973,12 @@ def test_r10_empty_shell_regenerate_preserves_saved_summary(tmp_path: Path) -> N
         bad_llm = _ScriptedLLM(["\n".join(SUMMARY_SECTION_HEADINGS)])
         service._provider_registry.resolve_llm = lambda *args, **kwargs: bad_llm  # type: ignore[method-assign]
         with pytest.raises(AppError):
-            await service.generate_summary("mtg_r10", force_regenerate=True)
+            await service.generate_summary(
+                "mtg_r10",
+                force_regenerate=True,
+                expected_revision=saved.revision,
+                confirm_overwrite=True,
+            )
         assert service.get_summary("mtg_r10").content_md == saved.content_md
 
     asyncio.run(_run())

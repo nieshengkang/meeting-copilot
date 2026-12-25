@@ -34,6 +34,7 @@ from app.storage.v1enh_repo import (
     MeetingNotFoundRepoError,
     MeetingSearchHit,
     MeetingUsageSummary,
+    SummaryConflictError,
     SummaryRecord,
     TermConflictError,
     TotalUsageSummary,
@@ -91,7 +92,10 @@ from .glossary import (
 )
 from .summary import (
     DEFAULT_MAP_REDUCE_CHAR_THRESHOLD,
+    DEFAULT_SUMMARY_TEMPLATE_ID,
+    SummaryUsageTracker,
     generate_meeting_summary,
+    get_summary_template,
 )
 from .usage import (
     PRICING_UPDATED_AT,
@@ -238,8 +242,8 @@ class V1EnhService:
         self._provider_registry = provider_registry
         self._is_meeting_active_fn = is_meeting_active_fn
         self._map_reduce_threshold = max(100, int(map_reduce_threshold))
-        # M21-INT-001: same-meeting concurrent summary requests share one in-flight generation.
-        self._summary_inflight: dict[str, asyncio.Task[SummaryRecord]] = {}
+        # Wave 22 (CCR-024 G1-07): same-meeting, same-intent summary requests share one in-flight task.
+        self._summary_inflight: dict[str, tuple[tuple[str, bool, int], asyncio.Task[SummaryRecord]]] = {}
         # Wave 22 (CCR-024 §3.4 / NEW-B-01): instance-scoped single-flight extract tasks.
         self._owner_instance_id = owner_instance_id or f"inst_{uuid.uuid4().hex}"
         self._is_instance_alive_fn = is_instance_alive_fn
@@ -299,46 +303,99 @@ class V1EnhService:
         meeting_id: str,
         *,
         force_regenerate: bool = False,
+        template_id: str | None = None,
+        expected_revision: int | None = None,
+        confirm_overwrite: bool = False,
     ) -> SummaryRecord:
-        """Generate (or fetch) a meeting summary.
+        """Generate (or fetch) a meeting summary under the Wave 22 single-version CAS state machine."""
+        if template_id is not None:
+            get_summary_template(template_id)
+        if expected_revision is not None:
+            if isinstance(expected_revision, bool) or not isinstance(expected_revision, int) or expected_revision < 0:
+                raise AppError(
+                    code=ErrorCode.VALIDATION_ERROR,
+                    status_code=422,
+                    message="expected_revision must be a non-negative integer",
+                    details={},
+                )
 
-        M21-INT-001: same-meeting concurrent requests share one in-flight generation
-        (single-flight), so a double-click / two-window race costs one LLM call and
-        every caller receives the same record. No new contract fields.
-        """
         meeting = self._require_meeting(meeting_id)
         self._ensure_meeting_ended(meeting)
 
-        inflight = self._summary_inflight.get(meeting_id)
-        if inflight is not None and not inflight.done():
-            return await asyncio.shield(inflight)
+        existing = self._repo.get_summary(meeting_id)
+        if existing is not None and not force_regenerate:
+            # Cache-first: return real template_id & revision with zero LLM call,
+            # never joining an in-flight regeneration (even if another valid template_id was passed).
+            return existing
 
-        if not force_regenerate:
-            existing = self._repo.get_summary(meeting_id)
-            if existing is not None:
-                return existing
+        if existing is None:
+            if expected_revision is not None and expected_revision > 0:
+                raise AppError(
+                    code=ErrorCode.SUMMARY_CONFLICT,
+                    status_code=409,
+                    message="Summary does not exist yet for the requested revision",
+                    details={"reason": "stale_revision", "current_revision": 0},
+                )
+            target_template_id = template_id or DEFAULT_SUMMARY_TEMPLATE_ID
+            cas_expected_rev = 0
+        else:
+            if expected_revision is None or expected_revision < 1 or confirm_overwrite is not True:
+                raise AppError(
+                    code=ErrorCode.VALIDATION_ERROR,
+                    status_code=422,
+                    message="Overwriting an existing summary requires expected_revision and confirm_overwrite=true",
+                    details={},
+                )
+            if expected_revision != existing.revision:
+                raise AppError(
+                    code=ErrorCode.SUMMARY_CONFLICT,
+                    status_code=409,
+                    message="Summary revision conflict; reload before regenerating",
+                    details={"reason": "stale_revision", "current_revision": existing.revision},
+                )
+            target_template_id = template_id or existing.template_id
+            cas_expected_rev = expected_revision
+
+        intent_key = (target_template_id, bool(force_regenerate), cas_expected_rev)
+        inflight = self._summary_inflight.get(meeting_id)
+        if inflight is not None and not inflight[1].done():
+            if inflight[0] == intent_key:
+                return await asyncio.shield(inflight[1])
+            raise AppError(
+                code=ErrorCode.SUMMARY_CONFLICT,
+                status_code=409,
+                message="Another summary generation is already running for this meeting",
+                details={"reason": "inflight_conflict"},
+            )
 
         task = asyncio.create_task(
-            self._generate_summary_impl(meeting_id, force_regenerate=force_regenerate)
+            self._generate_summary_impl(
+                meeting_id,
+                target_template_id=target_template_id,
+                cas_expected_rev=cas_expected_rev,
+            )
         )
-        self._summary_inflight[meeting_id] = task
-        try:
-            return await asyncio.shield(task)
-        finally:
-            if self._summary_inflight.get(meeting_id) is task and task.done():
+        self._summary_inflight[meeting_id] = (intent_key, task)
+
+        def _cleanup(done_task: asyncio.Task[SummaryRecord]) -> None:
+            current = self._summary_inflight.get(meeting_id)
+            if current is not None and current[1] is done_task:
                 self._summary_inflight.pop(meeting_id, None)
+            if not done_task.cancelled():
+                _ = done_task.exception()
+
+        task.add_done_callback(_cleanup)
+        return await asyncio.shield(task)
 
     async def _generate_summary_impl(
         self,
         meeting_id: str,
         *,
-        force_regenerate: bool,
+        target_template_id: str,
+        cas_expected_rev: int,
     ) -> SummaryRecord:
         meeting = self._require_meeting(meeting_id)
         self._ensure_meeting_ended(meeting)
-        baseline = self._repo.get_summary(meeting_id)
-        if not force_regenerate and baseline is not None:
-            return baseline
 
         utterances = self._meeting_repo.list_utterances(meeting_id)
         segments = self._explain_repo.list_segments(meeting_id)
@@ -346,47 +403,115 @@ class V1EnhService:
 
         settings = self._settings_repo.get_settings()
         llm_provider = self._provider_registry.resolve_llm(settings, self._secret_store)
+        norm_provider = normalize_provider_name(llm_provider.provider_name)
+        model_name = llm_provider.model_name
+        is_mock = bool(llm_provider.is_mock)
+        run_id = uuid.uuid4().hex
+        usage_tracker = SummaryUsageTracker()
 
-        generated = await generate_meeting_summary(
-            meeting=meeting,
-            utterances=utterances,
-            segments=segments,
-            qas=qas,
-            llm_provider=llm_provider,
-            map_reduce_threshold=self._map_reduce_threshold,
-        )
+        def _build_usage_spec() -> UsageWriteSpec | None:
+            if not usage_tracker.consumed_any:
+                return None
+            return compute_llm_usage_spec(
+                run_id=run_id,
+                meeting_id=meeting_id,
+                provider=norm_provider,
+                model=model_name,
+                is_mock=is_mock,
+                input_tokens=usage_tracker.input_tokens,
+                output_tokens=usage_tracker.output_tokens,
+            )
 
-        # Re-verify meeting is still ended before persisting (R4).
-        self._ensure_meeting_ended(self._require_meeting(meeting_id))
+        def _settle_partial_usage() -> None:
+            spec = _build_usage_spec()
+            if spec is not None:
+                try:
+                    self._repo.record_usage_if_meeting_exists(spec)
+                except Exception:
+                    pass
 
-        # M21-INT-001: a manual edit saved while the model is running must not be
-        # overwritten by the in-flight generation (no schema change: compare content).
-        current = self._repo.get_summary(meeting_id)
-        if baseline is not None and current is not None:
-            if current.content_md != baseline.content_md or current.updated_at != baseline.updated_at:
-                return current
-        if baseline is None and current is not None:
-            return current
+        try:
+            generated = await generate_meeting_summary(
+                meeting=meeting,
+                utterances=utterances,
+                segments=segments,
+                qas=qas,
+                llm_provider=llm_provider,
+                template_id=target_template_id,
+                map_reduce_threshold=self._map_reduce_threshold,
+                usage_tracker=usage_tracker,
+            )
 
-        saved = self._repo.upsert_summary(
-            meeting_id=meeting_id,
-            content_md=generated.content_md,
-            model=generated.model,
-            provider=generated.provider,
-            is_mock=generated.is_mock,
-            used_map_reduce=generated.used_map_reduce,
-        )
+            # Re-verify meeting still exists (404 zero usage) and is still ended (409 settle usage).
+            refreshed = self._meeting_repo.get_meeting(meeting_id)
+            if refreshed is None:
+                raise AppError(
+                    code=ErrorCode.MEETING_NOT_FOUND,
+                    status_code=404,
+                    message=f"Meeting {meeting_id!r} not found",
+                    details={"meeting_id": meeting_id},
+                )
+            is_active = bool(
+                self._is_meeting_active_fn is not None and self._is_meeting_active_fn(meeting_id)
+            )
+            if refreshed.status != "ended" or is_active:
+                _settle_partial_usage()
+                raise AppError(
+                    code=ErrorCode.MEETING_ALREADY_ACTIVE,
+                    status_code=409,
+                    message="会议尚未结束，请等待结束确认后再生成纪要",
+                    details={"meeting_id": meeting_id, "status": refreshed.status},
+                )
 
-        self.record_usage(
-            meeting_id=meeting_id,
-            kind="llm",
-            provider=generated.provider,
-            model=generated.model,
-            is_mock=generated.is_mock,
-            input_tokens=generated.input_tokens,
-            output_tokens=generated.output_tokens,
-        )
-        return saved
+            usage_spec = compute_llm_usage_spec(
+                run_id=run_id,
+                meeting_id=meeting_id,
+                provider=normalize_provider_name(generated.provider),
+                model=generated.model,
+                is_mock=generated.is_mock,
+                input_tokens=generated.input_tokens,
+                output_tokens=generated.output_tokens,
+            )
+            try:
+                saved = self._repo.upsert_summary_cas(
+                    meeting_id=meeting_id,
+                    content_md=generated.content_md,
+                    template_id=target_template_id,
+                    model=generated.model,
+                    provider=generated.provider,
+                    is_mock=generated.is_mock,
+                    used_map_reduce=generated.used_map_reduce,
+                    expected_revision=(None if cas_expected_rev == 0 else cas_expected_rev),
+                    usage_spec=usage_spec,
+                )
+            except MeetingNotFoundRepoError as exc:
+                raise AppError(
+                    code=ErrorCode.MEETING_NOT_FOUND,
+                    status_code=404,
+                    message=f"Meeting {meeting_id!r} not found",
+                    details={"meeting_id": meeting_id},
+                ) from exc
+            except SummaryConflictError as exc:
+                _settle_partial_usage()
+                raise AppError(
+                    code=ErrorCode.SUMMARY_CONFLICT,
+                    status_code=409,
+                    message="Summary revision conflict; reload before saving",
+                    details={
+                        "reason": exc.reason,
+                        "current_revision": exc.current_revision,
+                    },
+                ) from exc
+            return saved
+        except asyncio.CancelledError:
+            _settle_partial_usage()
+            raise
+        except AppError:
+            _settle_partial_usage()
+            raise
+        except Exception:
+            _settle_partial_usage()
+            raise
 
     def get_summary(self, meeting_id: str) -> SummaryRecord:
         self._require_meeting(meeting_id)
@@ -400,7 +525,20 @@ class V1EnhService:
             )
         return summary
 
-    def update_summary(self, meeting_id: str, *, content_md: str) -> SummaryRecord:
+    def update_summary(
+        self,
+        meeting_id: str,
+        *,
+        content_md: str,
+        expected_revision: int,
+    ) -> SummaryRecord:
+        if isinstance(expected_revision, bool) or not isinstance(expected_revision, int) or expected_revision < 1:
+            raise AppError(
+                code=ErrorCode.VALIDATION_ERROR,
+                status_code=422,
+                message="expected_revision must be a positive integer",
+                details={},
+            )
         self._require_meeting(meeting_id)
         cleaned = content_md.strip()
         if not cleaned:
@@ -408,8 +546,24 @@ class V1EnhService:
                 code=ErrorCode.VALIDATION_ERROR,
                 status_code=422,
                 message="Summary content_md must not be empty",
+                details={},
             )
-        updated = self._repo.update_summary_content(meeting_id, content_md)
+        try:
+            updated = self._repo.update_summary_content_cas(
+                meeting_id,
+                content_md,
+                expected_revision=expected_revision,
+            )
+        except SummaryConflictError as exc:
+            raise AppError(
+                code=ErrorCode.SUMMARY_CONFLICT,
+                status_code=409,
+                message="Summary revision conflict; reload before saving",
+                details={
+                    "reason": exc.reason,
+                    "current_revision": exc.current_revision,
+                },
+            ) from exc
         if updated is None:
             raise AppError(
                 code=ErrorCode.SUMMARY_NOT_FOUND,
@@ -568,10 +722,13 @@ class V1EnhService:
                 message=f"Meeting {meeting_id!r} not found",
                 details={"meeting_id": meeting_id},
             )
-        # Cancel & drop any in-flight extract task for the deleted meeting; late writes are skipped.
+        # Cancel & drop any in-flight extract/summary tasks for the deleted meeting; late writes are skipped.
         inflight = self._action_extract_inflight.pop(meeting_id, None)
         if inflight is not None and not inflight[1].done():
             inflight[1].cancel()
+        sum_inflight = self._summary_inflight.pop(meeting_id, None)
+        if sum_inflight is not None and not sum_inflight[1].done():
+            sum_inflight[1].cancel()
 
     # ------------------------------------------------------------------
     # 3.3 Glossary Terms & Active Hotwords

@@ -17,16 +17,178 @@ from .usage import estimate_tokens
 logger = logging.getLogger(__name__)
 
 DEFAULT_MAP_REDUCE_CHAR_THRESHOLD = 6000
-
-SUMMARY_SECTION_HEADINGS: tuple[str, ...] = (
-    "## 1. 会议信息",
-    "## 2. 议题列表",
-    "## 3. 核心结论",
-    "## 4. 需求变更点",
-    "## 5. 待确认问题",
-    "## 6. Action Items",
-    "## 7. 风险与依赖",
+DEFAULT_SUMMARY_TEMPLATE_ID = "prd_review"
+VALID_SUMMARY_TEMPLATE_IDS: tuple[str, ...] = (
+    "prd_review",
+    "weekly_sync",
+    "tech_design",
+    "brief_followup",
 )
+
+
+@dataclass(frozen=True)
+class SummarySectionSpec:
+    role: str
+    title: str
+    canonical_heading: str
+    case_insensitive: bool = False
+    allow_paren_suffix: bool = False
+
+
+@dataclass(frozen=True)
+class SummaryTemplateSpec:
+    id: str
+    display_name: str
+    sections: tuple[SummarySectionSpec, ...]
+    action_items_index: int  # 1-based position of Action Items H2
+    map_system_prompt: str
+    reduce_rules: str
+
+    @property
+    def headings(self) -> tuple[str, ...]:
+        return tuple(s.canonical_heading for s in self.sections)
+
+
+def _make_sections(specs: Sequence[tuple[str, str, bool, bool]]) -> tuple[SummarySectionSpec, ...]:
+    return tuple(
+        SummarySectionSpec(
+            role=role,
+            title=title,
+            canonical_heading=f"## {idx}. {title}",
+            case_insensitive=ci,
+            allow_paren_suffix=allow_paren,
+        )
+        for idx, (role, title, ci, allow_paren) in enumerate(specs, start=1)
+    )
+
+
+SUMMARY_TEMPLATES: dict[str, SummaryTemplateSpec] = {
+    "prd_review": SummaryTemplateSpec(
+        id="prd_review",
+        display_name="需求评审",
+        sections=_make_sections(
+            [
+                ("meeting_info", "会议信息", False, False),
+                ("topics", "议题列表", False, False),
+                ("conclusions", "核心结论", False, False),
+                ("prd_changes", "需求变更点", False, False),
+                ("open_questions", "待确认问题", False, False),
+                ("action_items", "Action Items", True, True),
+                ("risks", "风险与依赖", False, False),
+            ]
+        ),
+        action_items_index=6,
+        map_system_prompt=(
+            "你是严谨的需求评审会议记录整理专家。输入可能是多位远端参会者的多轮问答/抢话记录，"
+            "请先区分提问方诉求、解答方结论与未决争议，再提炼该时间段的议题、结论、"
+            "变更点（保留📎出处）与待确认项。"
+        ),
+        reduce_rules=(
+            "需求变更点仅可引用提供材料中存在的 `📎 文档名 › 章节` 出处，严禁编造；"
+            "若无历史 PRD 出处请明确写明。"
+        ),
+    ),
+    "weekly_sync": SummaryTemplateSpec(
+        id="weekly_sync",
+        display_name="周会同步",
+        sections=_make_sections(
+            [
+                ("meeting_info", "会议信息", False, False),
+                ("progress", "进展同步", False, False),
+                ("conclusions", "关键结论", False, False),
+                ("risks", "阻塞与风险", False, False),
+                ("action_items", "Action Items", True, True),
+            ]
+        ),
+        action_items_index=5,
+        map_system_prompt=(
+            "你是严谨的团队周会记录整理专家。请区分各参会者的进展汇报、关键结论、"
+            "阻塞/风险与待办事项，避免混淆发言人与责任人。"
+        ),
+        reduce_rules=(
+            "聚焦本周进展同步、关键结论、阻塞与风险和后续 Action Items，仅依据输入材料整理，严禁编造出处。"
+        ),
+    ),
+    "tech_design": SummaryTemplateSpec(
+        id="tech_design",
+        display_name="技术方案",
+        sections=_make_sections(
+            [
+                ("meeting_info", "会议信息", False, False),
+                ("topics", "方案议题", False, False),
+                ("architecture_conclusions", "架构与接口结论", False, False),
+                ("risks", "风险与折中", False, False),
+                ("open_questions", "待确认问题", False, False),
+                ("action_items", "Action Items", True, True),
+            ]
+        ),
+        action_items_index=6,
+        map_system_prompt=(
+            "你是严谨的技术方案评审记录专家。请提取方案议题、架构与接口结论、"
+            "关键风险与权衡折中、未决技术问题与后续跟进事项。"
+        ),
+        reduce_rules=(
+            "准确保留接口/架构约束与折中依据，仅依据输入材料整理，严禁编造出处或结论。"
+        ),
+    ),
+    "brief_followup": SummaryTemplateSpec(
+        id="brief_followup",
+        display_name="短报跟进",
+        sections=_make_sections(
+            [
+                ("one_liner", "一句话结论", False, False),
+                ("decisions", "关键决定", False, False),
+                ("action_items", "Action Items", True, True),
+                ("open_questions", "待确认问题", False, False),
+            ]
+        ),
+        action_items_index=3,
+        map_system_prompt=(
+            "你是严谨的会议短报整理专家。请提炼本段最核心的一句话结论、关键决定、"
+            "待办事项与待确认问题，保持精炼。"
+        ),
+        reduce_rules=(
+            "输出精炼短报，严禁扩写未在会议中提及的内容，严禁编造出处。"
+        ),
+    ),
+}
+
+# Backward-compatible constant for the default `prd_review` 7-section layout.
+SUMMARY_SECTION_HEADINGS: tuple[str, ...] = SUMMARY_TEMPLATES[DEFAULT_SUMMARY_TEMPLATE_ID].headings
+
+
+def get_summary_template(template_id: str) -> SummaryTemplateSpec:
+    """Resolve a built-in summary template or raise 422 with zero raw input echo."""
+    if not isinstance(template_id, str):
+        raise AppError(
+            code=ErrorCode.VALIDATION_ERROR,
+            status_code=422,
+            message="Unsupported summary template_id",
+            details={},
+        )
+    spec = SUMMARY_TEMPLATES.get(template_id)
+    if spec is None:
+        raise AppError(
+            code=ErrorCode.VALIDATION_ERROR,
+            status_code=422,
+            message="Unsupported summary template_id",
+            details={},
+        )
+    return spec
+
+
+@dataclass
+class SummaryUsageTracker:
+    """Accumulates confirmed LLM token consumption across Mock / Map / Reduce stages."""
+
+    input_tokens: int = 0
+    output_tokens: int = 0
+    consumed_any: bool = False
+
+    def record(self, in_tokens: int, out_tokens: int) -> None:
+        self.input_tokens += max(0, int(in_tokens))
+        self.output_tokens += max(0, int(out_tokens))
+        self.consumed_any = True
 
 
 @dataclass(frozen=True)
@@ -38,6 +200,7 @@ class SummaryGenerationResult:
     used_map_reduce: bool
     input_tokens: int
     output_tokens: int
+    template_id: str = DEFAULT_SUMMARY_TEMPLATE_ID
 
 
 @dataclass(frozen=True)
@@ -235,7 +398,9 @@ def _build_mock_summary(
     qas: Sequence[MeetingQARecord],
     used_map_reduce: bool,
     window_char_budget: int,
+    template_id: str = DEFAULT_SUMMARY_TEMPLATE_ID,
 ) -> str:
+    template = get_summary_template(template_id)
     items = _collect_window_items(utterances, segments)
 
     # Collect unique speakers preserving order
@@ -261,37 +426,33 @@ def _build_mock_summary(
                 f"- **阶段 {idx}（{t_start} ~ {t_end}，共 {len(win)} 段）**：围绕「{lead_text}」展开讨论"
             )
 
-    # Section 1: 会议信息
-    sec1_lines = [
+    meeting_info_lines = [
         f"- **会议主题**：{meeting.title or '未命名会议'}",
         f"- **开始时间**：{meeting.started_at}",
         f"- **会议时长**：{_format_duration_s(meeting.duration_s)}",
         f"- **参会说话人**：{speaker_str}",
-        f"- **生成模式**：Mock 模拟纪要（{'Map-Reduce 分段汇总' if used_map_reduce else '单次汇总'}）",
+        f"- **生成模式**：Mock 模拟纪要（{template.display_name} · {'Map-Reduce 分段汇总' if used_map_reduce else '单次汇总'}）",
     ]
 
-    # Section 2: 议题列表
-    sec2_lines: list[str] = []
+    topic_lines: list[str] = []
     if used_map_reduce and map_stage_notes:
-        sec2_lines.extend(map_stage_notes)
+        topic_lines.extend(map_stage_notes)
     elif items:
         for idx, item in enumerate(items[:12], start=1):
             brief = item.text[:60] + ("…" if len(item.text) > 60 else "")
-            sec2_lines.append(f"{idx}. `[{_format_ms(item.start_ms)}]` **{item.speaker_name}**：{brief}")
+            topic_lines.append(f"{idx}. `[{_format_ms(item.start_ms)}]` **{item.speaker_name}**：{brief}")
     else:
-        sec2_lines.append("- 本次会议暂无转写发言记录。")
+        topic_lines.append("- 本次会议暂无转写发言记录。")
 
-    # Section 3: 核心结论
-    sec3_lines: list[str] = []
+    conclusion_lines: list[str] = []
     for item in items[:6]:
         summary_line = item.explanation_talk or item.text
         short_line = summary_line[:100] + ("…" if len(summary_line) > 100 else "")
-        sec3_lines.append(f"- {short_line}")
-    if not sec3_lines:
-        sec3_lines.append("- 暂无明确会议结论。")
+        conclusion_lines.append(f"- {short_line}")
+    if not conclusion_lines:
+        conclusion_lines.append("- 暂无明确会议结论。")
 
-    # Section 4: 需求变更点 (strictly citation-grounded)
-    sec4_lines: list[str] = []
+    prd_change_lines: list[str] = []
     seen_cites: set[str] = set()
     for item in items:
         if not item.citations:
@@ -306,59 +467,55 @@ def _build_mock_summary(
             continue
         seen_cites.add(cite_key)
         change_desc = item.text[:80] + ("…" if len(item.text) > 80 else "")
-        sec4_lines.append(f"- {change_desc}（{'；'.join(cite_labels)}）")
-    if not sec4_lines:
-        sec4_lines.append("- 知识库中未找到历史 PRD 对比出处，本次需求变更点以现场讨论口径为准。")
+        prd_change_lines.append(f"- {change_desc}（{'；'.join(cite_labels)}）")
+    if not prd_change_lines:
+        prd_change_lines.append("- 知识库中未找到历史 PRD 对比出处，本次需求变更点以现场讨论口径为准。")
 
-    # Section 5: 待确认问题
     unanswered_qs = _extract_unanswered_questions(segments, qas)
-    sec5_lines: list[str] = []
-    for q_text in unanswered_qs[:8]:
-        sec5_lines.append(f"- {q_text}")
-    if not sec5_lines:
-        sec5_lines.append("- 暂无遗留待确认问题。")
+    open_q_lines: list[str] = [f"- {q_text}" for q_text in unanswered_qs[:8]]
+    if not open_q_lines:
+        open_q_lines.append("- 暂无遗留待确认问题。")
 
-    # Section 6: Action Items
-    sec6_lines: list[str] = []
+    action_lines: list[str] = []
     for spk in speakers[:4]:
         spk_items = [it for it in items if it.speaker_name == spk]
         if spk_items:
             focus = spk_items[-1].text[:50] + ("…" if len(spk_items[-1].text) > 50 else "")
-            sec6_lines.append(f"- [ ] **@{spk}**：跟进并确认「{focus}」的落地细则与验收口径")
-    if not sec6_lines:
-        sec6_lines.append("- [ ] **@参会人**：会后核对需求评审结论并同步排期")
+            action_lines.append(f"- [ ] **@{spk}**：跟进并确认「{focus}」的落地细则与验收口径")
+    if not action_lines:
+        action_lines.append("- [ ] **@参会人**：会后核对会议结论并同步排期")
 
-    # Section 7: 风险与依赖
-    sec7_lines = [
+    risk_lines = [
         "- **存量数据与兼容性风险**：需确认新老规则切换时的存量数据迁移与灰度策略。",
         "- **逆向与异常依赖**：需提前评估退款、撤销或第三方接口超时的回滚与兜底方案。",
     ]
 
-    title = meeting.title or "未命名会议"
-    blocks = [
-        f"# 会议纪要：{title}",
-        "",
-        SUMMARY_SECTION_HEADINGS[0],
-        *sec1_lines,
-        "",
-        SUMMARY_SECTION_HEADINGS[1],
-        *sec2_lines,
-        "",
-        SUMMARY_SECTION_HEADINGS[2],
-        *sec3_lines,
-        "",
-        SUMMARY_SECTION_HEADINGS[3],
-        *sec4_lines,
-        "",
-        SUMMARY_SECTION_HEADINGS[4],
-        *sec5_lines,
-        "",
-        SUMMARY_SECTION_HEADINGS[5],
-        *sec6_lines,
-        "",
-        SUMMARY_SECTION_HEADINGS[6],
-        *sec7_lines,
+    one_liner_lines = [
+        f"- 围绕「{meeting.title or '未命名会议'}」完成对齐，"
+        + (f"核心结论：{(items[0].explanation_talk or items[0].text)[:80]}" if items else "暂无转写发言记录。")
     ]
+
+    role_bodies: dict[str, list[str]] = {
+        "meeting_info": meeting_info_lines,
+        "topics": topic_lines,
+        "progress": topic_lines,
+        "conclusions": conclusion_lines,
+        "architecture_conclusions": conclusion_lines,
+        "decisions": conclusion_lines,
+        "prd_changes": prd_change_lines,
+        "open_questions": open_q_lines,
+        "action_items": action_lines,
+        "risks": risk_lines,
+        "one_liner": one_liner_lines,
+    }
+
+    title = meeting.title or "未命名会议"
+    blocks: list[str] = [f"# 会议纪要：{title}", ""]
+    for idx, sec in enumerate(template.sections):
+        if idx > 0:
+            blocks.append("")
+        blocks.append(sec.canonical_heading)
+        blocks.extend(role_bodies[sec.role])
     return "\n".join(blocks).strip() + "\n"
 
 
@@ -366,21 +523,13 @@ _FENCE_OPEN_RE = re.compile(r"^[ ]{0,3}(`{3,}|~{3,})(.*)$")
 _OUTER_MD_FENCE_OPEN_RE = re.compile(
     r"^[ ]{0,3}(`{3,}|~{3,})[ \t]*(?:markdown|md)[ \t]*$", re.IGNORECASE
 )
-_TOP_HEADING_RE = re.compile(r"^\s*#{1,2}\s+\S")
+_TOP_HEADING_RE = re.compile(r"^[ ]{0,3}#{1,2}\s+\S")
+_ATX_H2_RE = re.compile(r"^[ ]{0,3}##\s+(.+?)\s*$")
 _HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 _HTML_UNCLOSED_COMMENT_RE = re.compile(r"<!--.*$", re.DOTALL)
 _BULLET_PREFIX_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s*(?:\[[ xX]\]\s*)?")
 _SUBSTANTIVE_BODY_RE = re.compile(r"[0-9A-Za-z\u4e00-\u9fff]")
 _NUMBERED_H2_RE = re.compile(r"^(\d+)\s*[.、]\s*(.+?)\s*$")
-_CANONICAL_H2_BY_NUMBER: dict[str, tuple[str, str]] = {
-    "1": ("会议信息", SUMMARY_SECTION_HEADINGS[0]),
-    "2": ("议题列表", SUMMARY_SECTION_HEADINGS[1]),
-    "3": ("核心结论", SUMMARY_SECTION_HEADINGS[2]),
-    "4": ("需求变更点", SUMMARY_SECTION_HEADINGS[3]),
-    "5": ("待确认问题", SUMMARY_SECTION_HEADINGS[4]),
-    "6": ("action items", SUMMARY_SECTION_HEADINGS[5]),
-    "7": ("风险与依赖", SUMMARY_SECTION_HEADINGS[6]),
-}
 
 
 def _unwrap_outer_markdown_fence(text: str) -> str:
@@ -408,33 +557,48 @@ def _unwrap_outer_markdown_fence(text: str) -> str:
     return "\n".join(lines[1:-1]).strip()
 
 
-def _match_required_heading(stripped_line: str) -> str | None:
-    """Match a real H2 line (outside fences/comments) to its canonical summary heading."""
-    normalized = re.sub(r"\s+", " ", stripped_line.strip())
-    if normalized in SUMMARY_SECTION_HEADINGS:
-        return normalized
-    h2_match = re.match(r"^##\s+(.+?)\s*$", normalized)
+def _match_required_heading(
+    raw_line: str,
+    template: SummaryTemplateSpec | None = None,
+) -> str | None:
+    """Match a real ATX H2 line (at most 3 leading spaces, outside fences/comments)
+    to its canonical template heading by semantic role (no hardcoded section index)."""
+    spec = template if template is not None else SUMMARY_TEMPLATES[DEFAULT_SUMMARY_TEMPLATE_ID]
+    # CommonMark: lines indented >= 4 spaces or starting with a tab are indented code blocks.
+    if raw_line.startswith("\t") or raw_line.startswith("    "):
+        return None
+    h2_match = _ATX_H2_RE.match(raw_line)
     if not h2_match:
         return None
-    title_raw = h2_match.group(1).strip()
+    normalized_full = re.sub(r"\s+", " ", raw_line.strip())
+    if normalized_full in spec.headings:
+        return normalized_full
+
+    title_raw = re.sub(r"\s+", " ", h2_match.group(1)).strip()
     if len(title_raw) >= 4 and title_raw.startswith("**") and title_raw.endswith("**"):
         title_raw = title_raw[2:-2].strip()
     title_raw = re.sub(r"[:：]\s*$", "", title_raw).strip()
+
     num_match = _NUMBERED_H2_RE.match(title_raw)
-    if not num_match:
+    if num_match:
+        num = int(num_match.group(1))
+        label = num_match.group(2).strip()
+        if num < 1 or num > len(spec.sections):
+            return None
+        candidates = (spec.sections[num - 1],)
+    else:
         return None
-    num, label = num_match.group(1), num_match.group(2).strip()
-    entry = _CANONICAL_H2_BY_NUMBER.get(num)
-    if entry is None:
-        return None
-    expected_label, canonical = entry
-    if num == "6":
-        stripped_label = re.sub(r"\s*(?:[（(][^）)]*[）)])\s*$", "", label).strip()
-        if stripped_label.casefold() == expected_label:
-            return canonical
-        return None
-    if label == expected_label:
-        return canonical
+
+    for sec in candidates:
+        cand_label = label
+        if sec.allow_paren_suffix:
+            cand_label = re.sub(r"\s*(?:[（(][^）)]*[）)])\s*$", "", cand_label).strip()
+        if sec.case_insensitive:
+            if cand_label.casefold() == sec.title.casefold():
+                return sec.canonical_heading
+        else:
+            if cand_label == sec.title:
+                return sec.canonical_heading
     return None
 
 
@@ -487,18 +651,27 @@ def _has_substantive_section_body(body: str) -> bool:
     return False
 
 
-def _validate_summary_sections(markdown_text: str, *, stage: str) -> str:
-    """Validate a real LLM summary by parsing each required H2 section outside code fences/comments.
+def _validate_summary_sections(
+    markdown_text: str,
+    *,
+    stage: str,
+    template_id: str = DEFAULT_SUMMARY_TEMPLATE_ID,
+) -> str:
+    """Validate a real LLM summary against the selected built-in template.
 
     Rejects empty output, missing required headings (including ones only mentioned in prose,
-    CommonMark backtick/tilde code blocks, or HTML comments), duplicate required headings, and
-    sections with no substantive body (R10 / F3).
-    Explicit statements like "无" / "暂无" / "本次会议无新增需求变更点" are valid content.
+    CommonMark backtick/tilde code blocks, 4-space/tab indented code blocks, or HTML comments),
+    duplicate required headings, extra H2 headings, out-of-order H2 headings, and sections
+    with no substantive body. Explicit statements like "无" / "暂无" remain valid.
     """
+    template = get_summary_template(template_id)
+    expected_headings = template.headings
     cleaned = _unwrap_outer_markdown_fence(markdown_text)
     if not cleaned:
         logger.warning(
-            "Summary validation failed: stage=%s reason=empty_response lines=0", stage
+            "Summary validation failed: template=%s stage=%s reason=empty_response lines=0",
+            template.id,
+            stage,
         )
         raise AppError(
             code=ErrorCode.PROVIDER_UNREACHABLE,
@@ -510,7 +683,9 @@ def _validate_summary_sections(markdown_text: str, *, stage: str) -> str:
     lines = cleaned.splitlines()
     line_count = len(lines)
     section_bodies: dict[str, list[str]] = {}
+    seen_order: list[str] = []
     duplicates: list[str] = []
+    extra_headings: list[str] = []
     output_lines: list[str] = []
     current_heading: str | None = None
     fence_char: str | None = None
@@ -546,16 +721,30 @@ def _validate_summary_sections(markdown_text: str, *, stage: str) -> str:
                 output_lines.append(line)
                 continue
 
-        matched_heading = _match_required_heading(stripped_line)
+        matched_heading = _match_required_heading(stripped_line, template)
         if matched_heading is not None:
             if matched_heading in section_bodies:
                 duplicates.append(matched_heading)
             else:
                 section_bodies[matched_heading] = []
+                seen_order.append(matched_heading)
             current_heading = matched_heading
             output_lines.append(matched_heading)
             continue
-        if _TOP_HEADING_RE.match(stripped_line):
+        if (
+            not stripped_line.startswith("\t")
+            and not stripped_line.startswith("    ")
+            and _ATX_H2_RE.match(stripped_line)
+        ):
+            extra_headings.append(re.sub(r"\s+", " ", stripped_line.strip()))
+            current_heading = None
+            output_lines.append(line)
+            continue
+        if (
+            not stripped_line.startswith("\t")
+            and not stripped_line.startswith("    ")
+            and _TOP_HEADING_RE.match(stripped_line)
+        ):
             current_heading = None
             output_lines.append(line)
             continue
@@ -566,7 +755,8 @@ def _validate_summary_sections(markdown_text: str, *, stage: str) -> str:
     if duplicates:
         dup_list = sorted(set(duplicates))
         logger.warning(
-            "Summary validation failed: stage=%s reason=duplicate_sections detail=%s lines=%d",
+            "Summary validation failed: template=%s stage=%s reason=duplicate_sections detail=%s lines=%d",
+            template.id,
             stage,
             dup_list,
             line_count,
@@ -578,10 +768,26 @@ def _validate_summary_sections(markdown_text: str, *, stage: str) -> str:
             details={"stage": stage, "reason": "duplicate_sections", "duplicates": dup_list},
         )
 
-    missing = [heading for heading in SUMMARY_SECTION_HEADINGS if heading not in section_bodies]
+    if extra_headings:
+        logger.warning(
+            "Summary validation failed: template=%s stage=%s reason=extra_sections count=%d lines=%d",
+            template.id,
+            stage,
+            len(extra_headings),
+            line_count,
+        )
+        raise AppError(
+            code=ErrorCode.PROVIDER_UNREACHABLE,
+            status_code=502,
+            message=f"LLM summary {stage} contains unexpected H2 sections",
+            details={"stage": stage, "reason": "extra_sections", "extra_count": len(extra_headings)},
+        )
+
+    missing = [heading for heading in expected_headings if heading not in section_bodies]
     if missing:
         logger.warning(
-            "Summary validation failed: stage=%s reason=missing_sections detail=%s lines=%d",
+            "Summary validation failed: template=%s stage=%s reason=missing_sections detail=%s lines=%d",
+            template.id,
             stage,
             missing,
             line_count,
@@ -593,14 +799,29 @@ def _validate_summary_sections(markdown_text: str, *, stage: str) -> str:
             details={"stage": stage, "reason": "missing_sections", "missing": missing},
         )
 
+    if tuple(seen_order) != expected_headings:
+        logger.warning(
+            "Summary validation failed: template=%s stage=%s reason=out_of_order_sections lines=%d",
+            template.id,
+            stage,
+            line_count,
+        )
+        raise AppError(
+            code=ErrorCode.PROVIDER_UNREACHABLE,
+            status_code=502,
+            message=f"LLM summary {stage} sections are out of order for template {template.id}",
+            details={"stage": stage, "reason": "out_of_order_sections"},
+        )
+
     empty_sections = [
         heading
-        for heading in SUMMARY_SECTION_HEADINGS
+        for heading in expected_headings
         if not _has_substantive_section_body("\n".join(section_bodies[heading]))
     ]
     if empty_sections:
         logger.warning(
-            "Summary validation failed: stage=%s reason=empty_sections detail=%s lines=%d",
+            "Summary validation failed: template=%s stage=%s reason=empty_sections detail=%s lines=%d",
+            template.id,
             stage,
             empty_sections,
             line_count,
@@ -637,10 +858,13 @@ async def generate_meeting_summary(
     segments: Sequence[SegmentRecord],
     qas: Sequence[MeetingQARecord],
     llm_provider: LLMProvider,
+    template_id: str = DEFAULT_SUMMARY_TEMPLATE_ID,
     map_reduce_threshold: int = DEFAULT_MAP_REDUCE_CHAR_THRESHOLD,
     timeout_ms: int = 60_000,
+    usage_tracker: SummaryUsageTracker | None = None,
 ) -> SummaryGenerationResult:
-    """Generate a 7-section Markdown meeting summary, using Map-Reduce for long meetings."""
+    """Generate a Markdown meeting summary using one of the 4 built-in templates."""
+    template = get_summary_template(template_id)
     threshold = max(100, int(map_reduce_threshold))
     total_chars = compute_meeting_char_count(utterances, segments)
     used_map_reduce = total_chars > threshold
@@ -654,9 +878,12 @@ async def generate_meeting_summary(
             qas=qas,
             used_map_reduce=used_map_reduce,
             window_char_budget=window_budget,
+            template_id=template.id,
         )
         in_tok = max(1, estimate_tokens(f"{meeting.title}\n" + "\n".join(u.text for u in utterances)))
         out_tok = estimate_tokens(mock_md)
+        if usage_tracker is not None:
+            usage_tracker.record(in_tok, out_tok)
         return SummaryGenerationResult(
             content_md=mock_md,
             model=llm_provider.model_name,
@@ -665,6 +892,7 @@ async def generate_meeting_summary(
             used_map_reduce=used_map_reduce,
             input_tokens=in_tok,
             output_tokens=out_tok,
+            template_id=template.id,
         )
 
     items = _collect_window_items(utterances, segments)
@@ -686,14 +914,7 @@ async def generate_meeting_summary(
                 for it in win
             ]
             map_messages = [
-                {
-                    "role": "system",
-                    "content": (
-                        "你是严谨的需求评审会议记录整理专家。输入可能是多位远端参会者的多轮问答/抢话记录，"
-                        "请先区分提问方诉求、解答方结论与未决争议，再提炼该时间段的议题、结论、"
-                        "变更点（保留📎出处）与待确认项。"
-                    ),
-                },
+                {"role": "system", "content": template.map_system_prompt},
                 {
                     "role": "user",
                     "content": f"会议主题：{meeting.title}\n阶段 {idx}/{len(windows)} 发言记录：\n"
@@ -703,6 +924,10 @@ async def generate_meeting_summary(
             stage_text, in_t, out_t = await _collect_llm_text(
                 llm_provider, map_messages, timeout_ms=timeout_ms
             )
+            total_in_tokens += in_t
+            total_out_tokens += out_t
+            if usage_tracker is not None:
+                usage_tracker.record(in_t, out_t)
             if not stage_text.strip():
                 raise AppError(
                     code=ErrorCode.PROVIDER_UNREACHABLE,
@@ -710,8 +935,6 @@ async def generate_meeting_summary(
                     message=f"LLM summary map stage {idx}/{len(windows)} returned an empty response",
                     details={"stage": "summary_map", "stage_index": idx, "reason": "empty_response"},
                 )
-            total_in_tokens += in_t
-            total_out_tokens += out_t
             stage_summaries.append(f"### 阶段 {idx}\n{stage_text}")
         context_body = "\n\n".join(stage_summaries)
     else:
@@ -726,19 +949,22 @@ async def generate_meeting_summary(
         ]
         context_body = "\n".join(lines) or "（无发言记录）"
 
-    headings_spec = "\n".join(SUMMARY_SECTION_HEADINGS)
+    headings_spec = "\n".join(template.headings)
+    section_count = len(template.sections)
     unanswered_hint = "\n".join(f"- {q}" for q in unanswered_qs[:10]) or "无"
     reduce_messages = [
         {
             "role": "system",
             "content": (
-                "你是专业的需求评审会后纪要生成助手。请严格输出包含以下全部 7 个二级标题的 Markdown 纪要：\n"
+                f"你是专业的会议纪要生成助手（当前模板：{template.display_name}）。"
+                f"请严格按顺序输出以下全部 {section_count} 个二级标题的 Markdown 纪要：\n"
                 f"{headings_spec}\n"
                 "请直接输出纯 Markdown 正文，严禁使用 ```markdown 或 ``` 代码块围栏包裹整篇纪要；\n"
-                "上述 7 个二级标题必须保持逐字一致（不要改为三级标题、不要加粗或附加括号后缀），且每个标题下都必须有具体正文（若某项确无内容请明确写「- 暂无」，不得留空）。\n"
+                f"上述 {section_count} 个二级标题必须逐字一致、顺序不变且不得新增多余二级标题"
+                "（不要改为三级标题、不要加粗或附加括号后缀），且每个标题下都必须有具体正文（若某项确无内容请明确写「- 暂无」，不得留空）。\n"
                 "输入材料可能包含多位远端参会者的对话剧本（如「[角色]：内容」）或残留抢话。"
                 "请按「谁提出疑问/诉求、谁给出确认/解答、哪些仍未决」梳理，避免把多人问答误判为单人发言。\n"
-                "需求变更点仅可引用提供材料中存在的 `📎 文档名 › 章节` 出处，严禁编造。"
+                f"{template.reduce_rules}"
             ),
         },
         {
@@ -757,7 +983,9 @@ async def generate_meeting_summary(
     )
     total_in_tokens += in_t
     total_out_tokens += out_t
-    final_md = _validate_summary_sections(final_raw, stage="reduce")
+    if usage_tracker is not None:
+        usage_tracker.record(in_t, out_t)
+    final_md = _validate_summary_sections(final_raw, stage="reduce", template_id=template.id)
 
     return SummaryGenerationResult(
         content_md=final_md,
@@ -767,6 +995,7 @@ async def generate_meeting_summary(
         used_map_reduce=used_map_reduce,
         input_tokens=total_in_tokens,
         output_tokens=total_out_tokens,
+        template_id=template.id,
     )
 
 
