@@ -63,7 +63,7 @@
 | `mock_providers` | `true` | `false` | 生产态禁止 Mock ASR / LLM / Embedding（CCR-002） |
 | `real_audio_capture` | `false` | `true` | 可由 `MC_REAL_AUDIO_CAPTURE` 显式覆盖 |
 
-原则：新增高风险或未完成验收的能力默认 `fail-closed`（关闭）；生产态严禁静默降级到 Mock。运行模式与全部环境变量见 [Contract 01 §1](../04-api/01-Local-Core-Contract-v0.1.md) 与 [部署 Runbook](../09-deployment/01-上线部署Runbook-v1.0.md)。
+原则：新增高风险或未完成验收的能力默认 `fail-closed`（关闭）；生产态严禁静默降级到 Mock。**Wave 22 随审签方案 A（2026-12-25）**：桌面核心能力在后续隔离专题分支完成核心全量验收（S1～S6、S8、S9、S10-A、S11～S13）后再整体合入 `develop`，**不新增桌面运行期开关或新环境变量**；未验收代码不合入 `develop`、不打入生产包。MCP 第 9 工具由 `backend/app/mcp/tools.py` 代码级门控常量 `MCP_ACTION_ITEMS_BUILD_ENABLED: bool = False`（默认关闭、严禁环境变量覆盖；正式启用须 CTO 单独批准改常量）与独立进程显式参数 `--enable-action-items`（`allow_abbrev=False`）双重控制。运行模式与全部环境变量见 [Contract 01 §1](../04-api/01-Local-Core-Contract-v0.1.md) 与 [部署 Runbook](../09-deployment/01-上线部署Runbook-v1.0.md)。
 
 ## 6. 所有权与并行
 
@@ -76,7 +76,7 @@
 
 1. 用 `.ai/templates/ccr-template.md` 写清：人话问题、是否已有 SSOT / PRD 支撑、建议变更、影响范围（模块 / API / Schema / Event / 前端 / 测试）、是否涉及产品裁决。
 2. `YES`（新产品行为或规则冲突）→ 人工 CTO 裁决 → 记入 `docs/01-prd/` 编号裁决 → 再落契约；`NO`（已封板规则的技术契约遗漏）→ 审核人批准后同步契约文档。
-3. 编号顺延：现有 `CCR-001` ~ `CCR-006`（会议知识库作用域、生产禁 Mock、网络策略、声纹分离、多格式知识库、火山 ASR 与热词、用量洞察），`CCR-007` 为 2026-12-11 文档与实现对齐，`CCR-008` 为 2026-12-11 用量参考单价表更新。
+3. 编号顺延：现有 `CCR-001` ~ `CCR-006`（会议知识库作用域、生产禁 Mock、网络策略、声纹分离、多格式知识库、火山 ASR 与热词、用量洞察），`CCR-007` 文档与实现对齐，`CCR-008` 用量参考单价表更新，`CCR-009` ~ `CCR-023` 为 Wave 16～21 契约演进；`CCR-024`（2026-12-25，Wave 22 会后行动项与四套纪要模板，**`技术契约已按复审整改待终审 · 尚未实施`**，含 [03-database §4](../03-database/README.md#4-初始化与迁移约定) 规定的 **10 个行动项一致性触发器有限例外**，明文禁止泛化至其他业务域）；`CCR-025`（2026-12-25，Wave 22 可选第 9 个只读 MCP 工具 `list_action_items`，**`技术契约已按复审整改待终审 · 尚未实施`**，承接 GOV-001 交接，冻结 `MCP_ACTION_ITEMS_BUILD_ENABLED: bool = False` 常量与 `allow_abbrev=False` 等 4 条硬契约）。
 4. 契约修订后在本目录与对应契约文末「修订记录」留痕。
 
 ## 8. 设计稿来源映射
