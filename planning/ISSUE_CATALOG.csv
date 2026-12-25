@@ -1,4 +1,4 @@
-issue_id,title,owner_role,wave,priority,status,dependencies,source,pr_or_evidence,notes
+﻿issue_id,title,owner_role,wave,priority,status,dependencies,source,pr_or_evidence,notes
 M1-BE-001,Python FastAPI本地服务骨架与M1核心契约实现,backend,1,P0,DONE,Contract-01,docs/04-api/01-Local-Core-Contract-v0.1.md,PR#2 (f28a201) / CI 44710861357,59/59 pytest + 5/5 contract-smoke通过;Mock边界已注明
 M1-FE-001,Electron桌面壳/子进程管理/safeStorage密钥与设置页,frontend,1,P0,DONE,Contract-01,docs/04-api/01-Local-Core-Contract-v0.1.md,PR#3 (a3e6b3a) / CI 44710861357,27/27 Vitest + typecheck/build + BackendManager实测拉起Python通过
 M1-QA-001,架构静态门禁/跨进程契约冒烟与真实CI流水线,qa,1,P0,DONE,M1-BE-001/M1-FE-001(CI接入段),docs/02-architecture/01-技术基线-v1.0.md,PR#1 (dd89bc8) / CI 44710861357,8/8门禁反例单测 + 5/5规则全仓0违规 + 6/6 CI绿灯
@@ -114,7 +114,7 @@ M22-BE-001,兼容既有接口的非流式模型调用,backend,22,P0,DONE,M22-GOV
 M22-BE-002,v8 存储与行动项接口及本机导出,backend,22,P0,DONE,M22-BE-001,planning/issues/wave-22/M22-BE-002.md,planning/progress/2026-12-25/wave-22/core/M22_BE_002_ACCEPTANCE_REPORT.md,783d52c + a779a14 + 1c9716c（feat/wave-22-action-items-templates）；H-1/H-2/M-1~M-5/L-1~L-7 及 M-NEW-1 全闭环；独立 Code Review APPROVE_FOR_HANDOFF（0B/0H/0M）；19/19 新测、766/766 后端全绿、架构 5/5；实云 NOT_EXECUTED
 M22-BE-003,四套内置纪要模板与版本保护,backend,22,P0,DONE,M22-BE-002,planning/issues/wave-22/M22-BE-003.md,planning/progress/2026-12-25/wave-22/core/M22_BE_003_ACCEPTANCE_REPORT.md,f08de90 + aab1107（feat/wave-22-action-items-templates）；独立 Code Review APPROVE_FOR_HANDOFF（0B/0H）并收敛严格 bool/删会404/正则加固；8/8 新测、774/774 后端全绿、架构 5/5；实云 NOT_EXECUTED
 M22-BE-004,MCP 只读行动项查询,backend,22,P0,BLOCKED,M22-GOV-002/M22-BE-002,planning/issues/wave-22/M22-BE-004.md,,OD-045 CLOSED；契约已按复审整改待终审，仍待 BE-002 v8 交付及 CTO 独立开工授权；MCP_ACTION_ITEMS_BUILD_ENABLED 默认 False
-M22-FE-001,历史待办与模板交互及本机导出,frontend,22,P0,READY,M22-BE-002/M22-BE-003,planning/issues/wave-22/M22-FE-001.md,,M22-BE-002 与 M22-BE-003 均已交付并移交（wt-wave-22@aab1107）；彻底删除 HistoryPage.tsx:926-941；桌面自检不扩权
+M22-FE-001,历史待办与模板交互及本机导出,frontend,22,P0,DONE,M22-BE-002/M22-BE-003,planning/issues/wave-22/M22-FE-001.md,planning/progress/2026-12-25/wave-22/core/M22_FE_001_ACCEPTANCE_REPORT.md,2e31056 + 0b9e880（feat/wave-22-action-items-templates）；彻底删除 HistoryPage.tsx:926-941；Round-1 审查 H-1~H-3/M-1~M-8/L-1~L-5/L-7 全闭环，Round-2 APPROVE_FOR_HANDOFF（0B/0H/0M）；typecheck/build/架构 5/5 全绿，vitest 综合 72/72 文件 432/432 通过（v101 并行超时单跑复核通过）；实云与真桌面 NOT_EXECUTED
 M22-OPS-001,Windows 安装器进程占用保护,frontend,22,P1,BLOCKED,,planning/issues/wave-22/M22-OPS-001.md,,待独立开工许可；先验证钩子可行性；S7 单列放行或顺延
-M22-QA-001,会后功能集成与八工具回归,qa,22,P0,BLOCKED,M22-BE-002/M22-BE-003/M22-FE-001,planning/issues/wave-22/M22-QA-001.md,,S1～S6、S8、S9、S10-A、S11～S13 全部 NOT_EXECUTED；未授权开工
+M22-QA-001,会后功能集成与八工具回归,qa,22,P0,READY,M22-BE-002/M22-BE-003/M22-FE-001,planning/issues/wave-22/M22-QA-001.md,,前置 BE-001/BE-002/BE-003/FE-001 均已 DONE 并移交（wt-wave-22@0b9e880）；S1～S6、S8、S9、S10-A、S11～S13 全部 NOT_EXECUTED
 M22-QA-002,MCP 只读扩展独立验收与回退,qa,22,P0,BLOCKED,M22-BE-004/M22-QA-001,planning/issues/wave-22/M22-QA-002.md,,OD-045 CLOSED；待扩展和核心验收交接；须重跑 S10-A 并独立验 S10-B（均 NOT_EXECUTED）；未授权开工
