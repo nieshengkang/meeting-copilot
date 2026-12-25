@@ -2,13 +2,13 @@
 
 > 唯一当前状态入口。严禁靠聊天历史推测项目进度；本文件保持“一页纸”精简，历史版本归档至 `planning/history/`。
 
-- **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.13.2 生产稳定版）`
+- **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.13.3 生产稳定版）`
 - **MODE**: `FULL`
-- **STATE_VERSION**: `80.0`
-- **UPDATED_AT**: `2026-12-24`
-- **CURRENT_PHASE**: `V1_13_2_RELEASED & WAVE_21_CLOSED（v1.13.2 已发布 GitHub Release Latest；M21-QA-002 有条件收口，Wave 21 全量 22/22 DONE；本轮 docs-only PR 合入 develop 后进入 Wave 22 规划）`
-- **CURRENT_STATUS**: `STABLE_V1_13_2（Meeting-Copilot-Setup-1.13.2-x64.exe 274,903,284 B / 262.17 MB，SHA256 C1CBB900FF9680C3808BDE62FE25772ADF5245FFDF84A6FFB9AF4D177C033A74，已上线 GitHub Release Latest；安装版终验 TTFT P50=724.0ms / P90=944.5ms、热态 P90=850.6ms、导览/授权 z-[65] 无遮挡、MCP 8/8、人工 3 项物理动作通过；OD-041/042 保持 OPEN、腾讯 ASR 保持 DEFERRED）`
-- **VERIFIED_BASELINE**: `main = b9457fb（tag v1.13.2，GitHub Release Latest）；develop = dd0c759（含 PR #134/#135/#137）；Meeting-Copilot-Setup-1.13.2-x64.exe（274,903,284 B，SHA256 C1CBB900FF9680C3808BDE62FE25772ADF5245FFDF84A6FFB9AF4D177C033A74）`
+- **STATE_VERSION**: `81.0`
+- **UPDATED_AT**: `2026-12-25`
+- **CURRENT_PHASE**: `V1_13_3_RELEASED（PR #139/#140/#141 已合入 develop 并发布至 main；本地已构建 Meeting-Copilot-Setup-1.13.3-x64.exe）`
+- **CURRENT_STATUS**: `STABLE_V1_13_3（Meeting-Copilot-Setup-1.13.3-x64.exe 274,938,199 B / 262.20 MB，SHA256 9CFC0A61CC5D3ED075D7807FD13D3CF70C738E5D6E76B54945BA12272711A246；verify-update-assets PASS 12 / FAIL 0；未签名 / 未配更新源；本次不自动上传 GitHub Release）`
+- **VERIFIED_BASELINE**: `develop = 7cdd843（含 PR #139/#140/#141，三条 CI 全绿）；Meeting-Copilot-Setup-1.13.3-x64.exe（274,938,199 B，SHA256 9CFC0A61CC5D3ED075D7807FD13D3CF70C738E5D6E76B54945BA12272711A246）`
 - **NEXT_PHASE**: `合并 M21-QA-002 收口 PR → 规划 Wave 22（OD-031/032/035）、外部缺口（OD-041/042）及安装包 MCP 占用提示优化`
 - **CURRENT_AUTHORIZATION**: `2026-12-12 用户批准 Wave 17 规划、CCR-015、CCR-016、OD-038 并授权开工，同日批准合入 PR #103（接受 M17-BE-002 AC-1 未达成）；2026-12-13 批准 CCR-017 并批准合入 PR #104；2026-12-14 批准发布 v1.11.0（合入 main）；同日指示开启 Wave 18（可观测性 / 声纹重聚类 / 自动更新与签名）并批准 CCR-014 与 CCR-018；同日批准合入 PR #108；同日批准发布 v1.12.0（合入 main）；同日批准合入 PR #112；2026-12-15 批准 CCR-019 与 21 号增量裁决并批准合入 PR #113、PR #114；2026-12-16 批准发布 v1.12.1（合入 main）；2026-12-19 批准 22 号裁决 / CCR-013（本地只读 MCP Server）并批准合入 PR #119；同日批准发布 v1.12.2（合入 main）；2026-12-22 用户指示按 WAVE_21_PLAN 开始工作（Wave 21 开工）；同日 codex 核对需返工，完成 Wave 21-R1 及 Wave 21-R2（R1–R10 四轮独立复核「建议合并」）；2026-12-23 用户批准 PR #122（3fbd8bc）、CCR-020（PR #124）、D1–D6 方案 A（OD-043 / PR #125）、PR #126（dc2020a）、PR #127（6f2fc99）、PR #128（9310f7b），批准发布 v1.13.0（PR #129 main / PR #130 develop + Release 上传），并指示完成真机验收、排查修复 3 项 P1 缺陷及同步验收台账；2026-12-24 授权推送合并 PR #131、重建并发布 v1.13.1/v1.13.2 安装包、确认完成 v1.13.2 人工 3 项物理动作补测并豁免 OD-041/OD-042/腾讯 ASR 外部项收口 M21-QA-002`
 
@@ -93,6 +93,7 @@
 - **`v1.13.0` 正式发布（2026-12-23，Wave 21 全量收口）** — [v1.13.0](planning/progress/2026-12-23/v1.13.0-release/RELEASE_NOTES_v1.13.0.md) · [GitHub Release](https://github.com/nieshengkang/meeting-copilot/releases/tag/v1.13.0)（PR `#129` `main@341ee75` / PR `#130` `develop@1648c68`）· `Meeting-Copilot-Setup-1.13.0-x64.exe`（274,887,097 B，SHA256 `d80d861e625c2fd846c9a23436705b4e869c2e462c801873068a1a95ba3db47c`，未签名/未配更新源）
 - **`v1.13.1` 正式发布（2026-12-24，PR `#131` / `#132` / `#133`）** — [v1.13.1](planning/progress/2026-12-24/v1.13.1-release/RELEASE_NOTES_v1.13.1.md) · [GitHub Release Latest](https://github.com/nieshengkang/meeting-copilot/releases/tag/v1.13.1) · [安装版真机补验报告](planning/progress/2026-12-24/wave-21-real/REAL_ACCEPTANCE_V1131_REPORT.md) · `Meeting-Copilot-Setup-1.13.1-x64.exe`（274,896,189 B / 262.16 MB，SHA256 `9BBCD0ACA660384BCB597100B9E45290F6809B07D201CA1D9B90C564E04D8673`，未签名/未配更新源）
 - **`v1.13.2` 正式发布（2026-12-24，PR `#134` / `#135` / `#136` / `#137`）** — [v1.13.2](planning/progress/2026-12-24/v1.13.2-release/RELEASE_NOTES_v1.13.2.md) · [GitHub Release Latest](https://github.com/nieshengkang/meeting-copilot/releases/tag/v1.13.2) · [安装版终验报告](planning/progress/2026-12-24/wave-21-real/REAL_ACCEPTANCE_V1132_FINAL_REPORT.md) · `Meeting-Copilot-Setup-1.13.2-x64.exe`（274,903,284 B / 262.17 MB，SHA256 `C1CBB900FF9680C3808BDE62FE25772ADF5245FFDF84A6FFB9AF4D177C033A74`，未签名/未配更新源）
-- **终端用户安装**：下载并安装已上线 Latest Release `v1.13.2`（[GitHub Release](https://github.com/nieshengkang/meeting-copilot/releases/tag/v1.13.2)）。
+- **`v1.13.3` 本地发布（2026-12-25，PR `#139` / `#140` / `#141`）** — [v1.13.3](planning/progress/2026-12-25/v1.13.3-release/RELEASE_NOTES_v1.13.3.md) · `Meeting-Copilot-Setup-1.13.3-x64.exe`（274,938,199 B / 262.20 MB，SHA256 `9CFC0A61CC5D3ED075D7807FD13D3CF70C738E5D6E76B54945BA12272711A246`，未签名/未配更新源，本地构建未上传 GitHub Release）
+- **终端用户安装**：下载并安装已上线 Latest Release `v1.13.2`（[GitHub Release](https://github.com/nieshengkang/meeting-copilot/releases/tag/v1.13.2)），或使用本地打包 `frontend/release/Meeting-Copilot-Setup-1.13.3-x64.exe`。
 - **桌面启动 & 打包复现**：源码态生产模式双击 `start-desktop.bat`（开发调试模式运行 `start-desktop.bat --dev`）；Windows 本地一键重建安装包执行 `powershell -ExecutionPolicy Bypass -File scripts\build-win-installer.ps1`。
 - **分支策略**：`v1.12.2` 已由 `chore/v1.12.2-release` 通过 PR 同步 `main` 与 `develop`；后续新需求继续在 `develop` 通过 PR / CI / Reviewer / CTO 审批流推进。
