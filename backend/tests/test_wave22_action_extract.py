@@ -494,22 +494,192 @@ def test_rework_h1_h2_m3_m4_m5_tool_calls_cancel_owner_grounding_and_reconcile(t
 
     asyncio.run(_test_cancel())
 
-    # M-5: Different input_digest or base_url under concurrent same-process call causes 409 inflight_conflict.
+    # M-5: Real end-to-end request_digest sensitivity (input_digest, primary_profile_id, base_url + normalization).
     async def _test_m5() -> None:
+        srepo = SettingsRepository(db)
+        base_settings = srepo.get_settings()
+
+        def _set_profile(profile_id: str, base_url: str) -> None:
+            st = json.loads(json.dumps(base_settings))
+            st["llm"]["primary_profile_id"] = profile_id
+            st["llm"]["profiles"] = [
+                {
+                    "id": profile_id,
+                    "name": "P",
+                    "provider": "dashscope",
+                    "base_url": base_url,
+                    "model": "qwen-plus",
+                }
+            ]
+            srepo.save_settings(st)
+
+        started = asyncio.Event()
+        release = asyncio.Event()
+
+        async def _blocking_handler(_call: int, _msgs: Any) -> LLMCompletionResponse:
+            started.set()
+            await release.wait()
+            return LLMCompletionResponse(
+                content=_ok_items_json([]), tool_calls=(), finish_reason="stop",
+                usage={"prompt_tokens": 10, "completion_tokens": 5},
+                provider="dashscope", model="qwen-plus", is_mock=False,
+            )
+
+        _llm._handler = _blocking_handler
+        _set_profile("prof_a", "https://example.com/v1")
         m_row = mrepo.get_meeting("mtg_e")
         assert m_row is not None
-        adm_x = vrepo.register_extract_leader_or_joiner(
-            meeting_id="mtg_e", request_id=str(uuid.uuid4()), request_digest="different_profile_digest",
-            expected_revision=m_row.action_revision, run_id="run_other_prof",
-            owner_instance_id="inst_main", lease_ttl_ms=30_000,
+        req_leader = str(uuid.uuid4())
+        leader = asyncio.create_task(
+            service.extract_action_items(
+                "mtg_e", request_id=req_leader, expected_revision=m_row.action_revision,
+            )
         )
-        assert adm_x.role == "leader"
-        with pytest.raises(AppError) as ei_m5:
+        await asyncio.wait_for(started.wait(), timeout=2.0)
+
+        with db.connection() as conn:
+            d_base = str(conn.execute(
+                "SELECT request_digest FROM action_item_requests WHERE request_id = ?", (req_leader,)
+            ).fetchone()["request_digest"])
+
+        # (a) Equivalent base_url (uppercase + trailing slash) produces IDENTICAL digest and joins cleanly.
+        _set_profile("prof_a", "HTTPS://EXAMPLE.COM/v1/")
+        req_norm_join = str(uuid.uuid4())
+        norm_join = asyncio.create_task(
+            service.extract_action_items(
+                "mtg_e", request_id=req_norm_join, expected_revision=m_row.action_revision,
+            )
+        )
+        await asyncio.sleep(0.05)
+        with db.connection() as conn:
+            row_j = conn.execute(
+                "SELECT state, request_digest FROM action_item_requests WHERE request_id = ?",
+                (req_norm_join,),
+            ).fetchone()
+            assert row_j is not None
+            assert str(row_j["state"]) == "joined"
+            assert str(row_j["request_digest"]) == d_base
+
+        # (b) Different base_url => 409 inflight_conflict.
+        _set_profile("prof_a", "https://other.example.com/v1")
+        with pytest.raises(AppError) as ei_url:
             await service.extract_action_items(
                 "mtg_e", request_id=str(uuid.uuid4()), expected_revision=m_row.action_revision,
             )
-        assert ei_m5.value.status_code == 409
-        assert ei_m5.value.details.get("reason") == "inflight_conflict"
-        vrepo.finalize_extract_terminal(meeting_id="mtg_e", run_id="run_other_prof", state="failed")
+        assert ei_url.value.status_code == 409 and ei_url.value.details.get("reason") == "inflight_conflict"
+
+        # (c) Different primary_profile_id => 409 inflight_conflict.
+        _set_profile("prof_b", "https://example.com/v1")
+        with pytest.raises(AppError) as ei_prof:
+            await service.extract_action_items(
+                "mtg_e", request_id=str(uuid.uuid4()), expected_revision=m_row.action_revision,
+            )
+        assert ei_prof.value.status_code == 409 and ei_prof.value.details.get("reason") == "inflight_conflict"
+
+        # (d) Mutated input_digest (speaker rename) => 409 inflight_conflict.
+        _set_profile("prof_a", "https://example.com/v1")
+        mrepo.rename_speaker(spk.id, "张三新名")
+        with pytest.raises(AppError) as ei_inp:
+            await service.extract_action_items(
+                "mtg_e", request_id=str(uuid.uuid4()), expected_revision=m_row.action_revision,
+            )
+        assert ei_inp.value.status_code == 409 and ei_inp.value.details.get("reason") == "inflight_conflict"
+
+        release.set()
+        # Leader finishes; stale_input expected because speaker was renamed mid-flight.
+        with pytest.raises(AppError) as ei_stale:
+            await leader
+        assert ei_stale.value.status_code == 409 and ei_stale.value.details.get("reason") == "stale_input"
+        with pytest.raises(AppError) as ei_join_stale:
+            await norm_join
+        assert ei_join_stale.value.status_code == 409 and ei_join_stale.value.details.get("reason") == "stale_input"
 
     asyncio.run(_test_m5())
+
+    # H-1 end-to-end via service.extract_action_items + L-6 joiner cleanup & delete_meeting cancel.
+    async def _test_h1_and_l6() -> None:
+        m_row = mrepo.get_meeting("mtg_e")
+        assert m_row is not None
+
+        async def _tool_call_handler(_call: int, _msgs: Any) -> LLMCompletionResponse:
+            return LLMCompletionResponse(
+                content=_ok_items_json([]),
+                tool_calls=(LLMToolCall(id="tc_e2e", name="bad", arguments="{}"),),
+                finish_reason="stop",
+                usage={"prompt_tokens": 9, "completion_tokens": 3},
+                provider="dashscope", model="qwen-plus", is_mock=False,
+            )
+
+        _llm._handler = _tool_call_handler
+        with pytest.raises(AppError) as ei_h1:
+            await service.extract_action_items(
+                "mtg_e", request_id=str(uuid.uuid4()), expected_revision=m_row.action_revision,
+            )
+        assert ei_h1.value.status_code == 502 and ei_h1.value.details.get("reason") == "unexpected_tool_calls"
+
+        # L-6a: Joiner that passes DB admission when in-memory task is missing closes its 'joined' row to 'failed'.
+        srepo = SettingsRepository(db)
+        st = srepo.get_settings()
+        st["llm"]["primary_profile_id"] = "prof_a"
+        st["llm"]["profiles"] = [
+            {"id": "prof_a", "name": "P", "provider": "dashscope", "base_url": "https://example.com/v1", "model": "qwen-plus"}
+        ]
+        srepo.save_settings(st)
+        from app.domain.v1enh.action_items import compute_input_snapshot_digest, compute_request_digest
+        snap_now = compute_input_snapshot_digest(m_row, mrepo.list_utterances("mtg_e"))
+        dig_now = compute_request_digest(
+            {
+                "op": "extract",
+                "meeting_id": "mtg_e",
+                "expected_revision": int(m_row.action_revision),
+                "input_digest": snap_now,
+                "replace_mode": "keep_edited",
+                "confirm_replace": False,
+                "primary_profile_id": "prof_a",
+                "base_url": "https://example.com/v1",
+                "provider": "dashscope",
+                "model": "qwen-plus",
+                "is_mock": False,
+            }
+        )
+        vrepo.register_extract_leader_or_joiner(
+            meeting_id="mtg_e", request_id=str(uuid.uuid4()), request_digest=dig_now,
+            expected_revision=m_row.action_revision, run_id="run_orphan_ldr",
+            owner_instance_id="inst_main", lease_ttl_ms=30_000,
+        )
+        req_join_fail = str(uuid.uuid4())
+        with pytest.raises(AppError) as ei_j:
+            await service.extract_action_items(
+                "mtg_e", request_id=req_join_fail, expected_revision=m_row.action_revision,
+            )
+        assert ei_j.value.status_code == 409 and ei_j.value.details.get("reason") == "inflight_conflict"
+        with db.connection() as conn:
+            jrow = conn.execute(
+                "SELECT state FROM action_item_requests WHERE request_id = ?", (req_join_fail,)
+            ).fetchone()
+            assert jrow is not None and str(jrow["state"]) == "failed"
+        vrepo.finalize_extract_terminal(meeting_id="mtg_e", run_id="run_orphan_ldr", state="failed")
+
+        # L-6b: delete_meeting cancels running leader task and leaves zero usage_records for deleted meeting.
+        started2 = asyncio.Event()
+        never = asyncio.Event()
+
+        async def _hang(_call: int, _msgs: Any) -> LLMCompletionResponse:
+            started2.set()
+            await never.wait()
+            raise AssertionError("unreachable")
+
+        _llm._handler = _hang
+        ldr2 = asyncio.create_task(
+            service.extract_action_items(
+                "mtg_e", request_id=str(uuid.uuid4()), expected_revision=m_row.action_revision,
+            )
+        )
+        await asyncio.wait_for(started2.wait(), timeout=2.0)
+        service.delete_meeting("mtg_e")
+        with pytest.raises(asyncio.CancelledError):
+            await ldr2
+        with db.connection() as conn:
+            assert conn.execute("SELECT COUNT(*) FROM usage_records WHERE meeting_id = 'mtg_e'").fetchone()[0] == 0
+
+    asyncio.run(_test_h1_and_l6())

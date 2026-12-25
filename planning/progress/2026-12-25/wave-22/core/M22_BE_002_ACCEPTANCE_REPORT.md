@@ -149,3 +149,11 @@
 - `& $py -m pytest ((Get-ChildItem -Path backend/tests -Filter "test_wave22_action*.py").FullName) -q -rs` → **`19 passed, 1 warning in 6.08s`**（0 failed / 0 skipped，exit `0`）
 - `& $py -m pytest backend/tests -q -rs` → **`766 passed, 1 warning in 274.14s (0:04:34)`**（基线 747 + 新增 19，0 failed / 0 skipped，exit `0`）
 - 真实云端调用仍保持 **`NOT_EXECUTED`**。
+
+### 二轮复核（`M-NEW-1`）补强（仅测试文件，零生产代码变更）
+- 将 `test_wave22_action_extract.py` 中的 `_test_m5` 替换为通过 `service.extract_action_items()` 端到端验证 `request_digest` 敏感性：
+  - 等价规范化 `base_url`（`HTTPS://EXAMPLE.COM/v1/` vs `https://example.com/v1`）生成同一摘要并成功 `joined`；
+  - 变更 `base_url`、`primary_profile_id` 或 `rename_speaker`（变更 `input_digest`）均返回 `409 inflight_conflict`；
+  - leader 与 joiner 在途改名后双双收到 `409 stale_input`。
+- 补充 `H-1` 端到端（`extract_action_items` 遇 `tool_calls` 返 `502 unexpected_tool_calls`）及 `L-6`（孤儿 joiner 收口为 `failed`、`delete_meeting` 取消在途 leader 且 `usage_records` 为 `0`）。
+- 复测：`tools/check-architecture.py` `5/5 PASS`；`test_wave22_action*.py` → **`19 passed, 1 warning in 3.52s`**（0 failed / 0 skipped，exit `0`）。因零生产代码改动，全量 `766 passed` 基线有效。
