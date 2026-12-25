@@ -47,7 +47,6 @@ _RESPONSE_FORMAT_UNSUPPORTED_MARKERS = (
     "unsupported parameter",
     "not allow",
     "not allowed",
-    "invalid parameter",
     "不支持",
     "无法识别",
 )
@@ -89,6 +88,18 @@ def _is_response_format_unsupported_error(error: AppError) -> bool:
     if not _RESPONSE_FORMAT_PARAM_RE.search(combined):
         return False
     return any(marker in combined for marker in _RESPONSE_FORMAT_UNSUPPORTED_MARKERS)
+
+
+def _sanitize_usage(raw: Any) -> dict[str, int] | None:
+    """Extract only valid non-bool, non-negative integer token counts from upstream usage."""
+    if not isinstance(raw, dict):
+        return None
+    cleaned: dict[str, int] = {}
+    for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
+        val = raw.get(key)
+        if isinstance(val, int) and not isinstance(val, bool) and val >= 0:
+            cleaned[key] = val
+    return cleaned or None
 
 
 def _parse_completion_tool_calls(raw: Any) -> tuple[LLMToolCall, ...]:
@@ -197,8 +208,14 @@ def _parse_non_stream_completion_payload(
 
     finish_raw = choice.get("finish_reason")
     finish_reason = finish_raw if isinstance(finish_raw, str) else None
+    finish_norm = (finish_reason or "").strip().lower()
     refusal = message.get("refusal")
-    if (isinstance(refusal, str) and refusal.strip()) or finish_reason in {"refusal", "content_filter"}:
+    has_refusal = (
+        refusal is not None
+        and refusal is not False
+        and (not isinstance(refusal, str) or bool(refusal.strip()))
+    )
+    if has_refusal or finish_norm in {"refusal", "content_filter"}:
         raise AppError(
             code=ErrorCode.PROVIDER_UNREACHABLE,
             status_code=502,
@@ -230,8 +247,7 @@ def _parse_non_stream_completion_payload(
             details={"reason": "empty_content"},
         )
 
-    usage_raw = payload.get("usage")
-    usage = dict(usage_raw) if isinstance(usage_raw, dict) else None
+    usage = _sanitize_usage(payload.get("usage"))
     content = raw_content if isinstance(raw_content, str) and raw_content else None
     return LLMCompletionResponse(
         content=content,
@@ -787,19 +803,32 @@ class OpenAICompatLLMProvider(LLMProvider):
                 max(0.001, float(timeout_ms) / 1000.0),
                 remaining_s,
             )
-            budget.connect_attempts += 1
+            # Keep pre-connect timers strictly shorter than wait_for so real ConnectTimeout/
+            # PoolTimeout surface into except httpx.HTTPError for safe auto proxy fallback,
+            # while wait_for still enforces the hard wall-clock cap on slow-drip bodies.
+            connect_timeout_sec = max(
+                0.001,
+                per_req_timeout_sec - min(0.05, per_req_timeout_sec * 0.1),
+            )
+            httpx_timeout = httpx.Timeout(
+                per_req_timeout_sec,
+                connect=connect_timeout_sec,
+                pool=connect_timeout_sec,
+            )
+            use_pool = self._transport is None and self._network_policy.has_http_client_pool
             try:
                 async with self._network_policy.acquire_async_client(
                     attempt,
                     timeout_sec=per_req_timeout_sec,
                     transport=self._transport,
                 ) as client:
+                    budget.connect_attempts += 1
                     # Monotonic deadline also bounds slow/trickling bodies, not just socket idle gaps.
                     response = await asyncio.wait_for(
                         client.post(
                             endpoint_url,
                             headers=headers,
-                            timeout=httpx.Timeout(per_req_timeout_sec),
+                            timeout=httpx_timeout,
                             json=payload,
                         ),
                         timeout=per_req_timeout_sec,
@@ -807,25 +836,16 @@ class OpenAICompatLLMProvider(LLMProvider):
             except AppError:
                 raise
             except (TimeoutError, asyncio.TimeoutError) as exc:
-                error = AppError(
-                    code=ErrorCode.PROVIDER_TIMEOUT,
-                    status_code=504,
-                    message=f"LLM 网络请求超时（{int(per_req_timeout_sec * 1000)}ms）",
-                    details={
-                        "network": {
-                            "mode": self._network_policy.mode,
-                            "attempt": attempt.label,
-                            "proxy_used": attempt.kind == "proxy",
-                            "proxy_source": attempt.source,
-                            "stage": "timeout",
-                            "exception_type": "TimeoutError",
-                            "advice": ADVICE_BY_CODE[ErrorCode.PROVIDER_TIMEOUT],
-                        }
-                    },
+                error = self._network_policy.map_http_exception(
+                    exc,
+                    target_label="LLM",
+                    attempt=attempt,
+                    timeout_ms=max(1, int(per_req_timeout_sec * 1000)),
                 )
                 self._network_policy.log_network_failure(error, target_label="LLM")
-                await self._network_policy.discard_pooled_client(attempt)
-                budget.pool_discards += 1
+                if use_pool:
+                    await self._network_policy.discard_pooled_client(attempt)
+                    budget.pool_discards += 1
                 raise error from exc
             except httpx.HTTPError as exc:
                 error = self._network_policy.map_http_exception(
@@ -836,8 +856,9 @@ class OpenAICompatLLMProvider(LLMProvider):
                 )
                 self._network_policy.log_network_failure(error, target_label="LLM")
                 # Evict bad pooled connection, then NEVER replay post-send failures.
-                await self._network_policy.discard_pooled_client(attempt)
-                budget.pool_discards += 1
+                if use_pool:
+                    await self._network_policy.discard_pooled_client(attempt)
+                    budget.pool_discards += 1
                 if is_pre_connect_exception(exc):
                     should_fallback = self._network_policy.should_retry(attempt, attempts, error)
                     if (

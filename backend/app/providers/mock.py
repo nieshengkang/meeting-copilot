@@ -10,6 +10,7 @@ import re
 import time
 from typing import Any
 
+from app.core.errors import AppError, ErrorCode
 from app.providers.audio_resampler import FRAME_DURATION_MS, compute_pcm_rms
 from app.providers.base import (
     ASRErrorCallback,
@@ -422,11 +423,33 @@ class MockLLMProvider(LLMProvider):
     ) -> LLMCompletionResponse:
         """Deterministic non-streaming Mock response (`is_mock=True`, never runs tools)."""
         _ = (tools, tool_choice, timeout_ms, temperature)
+        clean_contents: list[str] = []
+        for item in messages:
+            if not isinstance(item, Mapping):
+                raise AppError(
+                    code=ErrorCode.VALIDATION_ERROR,
+                    status_code=422,
+                    message="Non-streaming chat messages require string role and plain text content",
+                )
+            role = item.get("role")
+            content = item.get("content")
+            if not isinstance(role, str) or not role.strip() or not isinstance(content, str):
+                raise AppError(
+                    code=ErrorCode.VALIDATION_ERROR,
+                    status_code=422,
+                    message="Non-streaming chat messages require string role and plain text content",
+                )
+            clean_contents.append(content)
         if budget is not None:
+            if budget.remaining_seconds() <= 0.0:
+                raise AppError(
+                    code=ErrorCode.PROVIDER_TIMEOUT,
+                    status_code=504,
+                    message="LLM non-streaming total budget exhausted before request",
+                    details={"network": {"mode": "mock", "stage": "total_budget"}},
+                )
             budget.window_requests += 1
-        user_content = "\n".join(
-            str(m.get("content", "")) for m in messages if isinstance(m, Mapping)
-        ).strip()
+        user_content = "\n".join(clean_contents).strip()
         if isinstance(response_format, Mapping) and response_format.get("type") == "json_object":
             content = json.dumps({"items": []}, ensure_ascii=False)
         else:

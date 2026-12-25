@@ -97,3 +97,22 @@
    - 正文 256 KiB 上限、严格唯一 UTF-8 JSON 对象（`extra=forbid`、拒绝重复键 / NaN / 围栏 / 前后赘文）、七键精确 schema、每窗 0–100 项、20 窗上限（超限 `422 VALIDATION_ERROR`）；
    - `task_span` 唯一定位 / `evidence_quote` / 来源代号映射与跨窗合并、`utterances` 空时 `404 TRANSCRIPT_NOT_FOUND`。
 5. **用量与计费幂等**：网络层失败或部分窗口失败时 Provider 已抛错；BE-002 按 CCR-024 §2 对已知消耗（含已成功的窗口与格式重试窗口）结算单条 `usage_records` 并保证全窗通过才进替换事务。
+
+## 7. 独立 Code Review 返工闭环（H-1 / H-2 / M-1 / M-2 / L-1 / L-2）
+
+首轮零上下文独立 Code Review 结论 `NEEDS_REWORK`（0B / 2H / 2M / 2L），已全部精准修复并通过二轮独立复核（结论 **`APPROVE_FOR_HANDOFF`**，0B / 0H / 0M）：
+
+| 编号 | 级别 | 修复摘要 | 落点 |
+|---|---|---|---|
+| **H-1** | High | `except (TimeoutError, asyncio.TimeoutError)` 改调 `self._network_policy.map_http_exception(..., timeout_ms=max(1, int(per_req_timeout_sec * 1000)))`，代理超时返 `502 NETWORK_PROXY_FAILED`、直连超时返 `504 PROVIDER_TIMEOUT`，绝不输出 `0ms` | `openai_compat.py:838-849`、`test_h1_proxy_timeout_maps_to_502_network_proxy_failed` |
+| **H-2** | High | 保持 `asyncio.wait_for` 硬上限 `per_req_timeout_sec`，将 `httpx.Timeout` 的 `connect`/`pool` 设为严格短于 `wait_for`（`max(0.001, per_req_timeout_sec - min(0.05, per_req_timeout_sec * 0.1))`），让真实 `ConnectTimeout`/`PoolTimeout` 先于 `wait_for` 抛出触发 `auto` 代理回退 | `openai_compat.py:806-817,850-878`、`test_h2_delayed_connect_timeout_surfaces_before_wait_for_and_falls_back_to_proxy` |
+| **M-1** | Medium | 从 `_RESPONSE_FORMAT_UNSUPPORTED_MARKERS` 移除泛化的 `"invalid parameter"`，防 DashScope 缺 `"json"` 词 400 误触发格式重试 | `openai_compat.py:39-52`、`test_m1_dashscope_missing_json_word_400_does_not_trigger_format_retry` |
+| **M-2** | Medium | 新增 `_sanitize_usage(raw)`，仅提取 `prompt_tokens`/`completion_tokens`/`total_tokens` 中非 `bool` 且 `>= 0` 的 `int`，无合法字段返 `None` | `openai_compat.py:93-102,250`、`test_m2_usage_sanitization_drops_invalid_token_values` |
+| **L-1** | Low | `finish_reason` 大小写不敏感拦截 `refusal`/`content_filter`；非 `None`/`False`/空白串的 `refusal` 均判 `502` | `openai_compat.py:209-224`、`test_l1_case_insensitive_finish_reason_and_non_string_refusal_rejected` |
+| **L-2** | Low | `pool_discards` 仅实际有池（`transport is None and has_http_client_pool`）时递增；`connect_attempts` 移至 `acquire_async_client` 成功后递增；`MockLLMProvider` 补齐纯文本 `422` 与总预算 `504` | `openai_compat.py:818-861`、`mock.py:423-452`、`test_l2_pool_discards_connect_attempts_and_mock_parity` |
+
+### 返工后最终门禁实测（`F:\chongwu-projects\wt-wave-22`）
+- `& $Python tools/check-architecture.py` → **`PASSED: 5 checked rule(s), 0 skipped, 0 violations.`**（exit `0`）
+- `& $Python -m pytest backend/tests/test_wave22_provider_non_stream.py -q -rs` → **`64 passed, 1 warning in 22.28s`**（0 failed / 0 skipped，exit `0`）
+- `& $Python -m pytest backend/tests -q -rs` → **`747 passed, 1 warning in 268.90s (0:04:28)`**（基线 683 + 新增 64，0 failed / 0 skipped，exit `0`）
+- 真实云端调用仍保持 **`NOT_EXECUTED`**（未获付费 API 调用授权）。

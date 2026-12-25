@@ -928,7 +928,9 @@ def test_single_request_timeout_capped_at_60_and_remaining_budget(monkeypatch: p
             budget = LLMCompletionBudget(total_budget_s=2.5)
             await p.complete_chat_response(MESSAGES, timeout_ms=120000, budget=budget)
             assert 1.5 < timeouts_seen[-1].read < 2.5
-            assert timeouts_seen[-1].connect == timeouts_seen[-1].read
+            # [H-2] Pre-connect timer is strictly shorter than wall-clock/read cap so ConnectTimeout surfaces first.
+            assert timeouts_seen[-1].connect < timeouts_seen[-1].read
+            assert timeouts_seen[-1].connect == pytest.approx(timeouts_seen[-1].read - 0.05, abs=0.005)
         finally:
             await pool.aclose()
 
@@ -1169,7 +1171,7 @@ def test_loopback_real_http_timeout_is_504_and_loopback_bypasses_custom_proxy() 
             network_policy=policy,
         )
         try:
-            # Request 1: server sleeps 0.4s while per-request timeout is 0.12s -> ReadTimeout 504, 1 send.
+            # Request 1: server sleeps 0.4s while per-request timeout is 0.12s -> TimeoutError / ReadTimeout 504, 1 send.
             with pytest.raises(AppError) as exc_info:
                 await provider.complete_chat_response(MESSAGES, timeout_ms=120)
             assert exc_info.value.status_code == 504
@@ -1257,3 +1259,277 @@ def test_monotonic_budget_cuts_off_trickling_body_over_loopback() -> None:
             await server.wait_closed()
 
     _run(_go())
+
+
+# ---------------------------------------------------------------------------
+# Round-2 Review Rework Regressions (H-1, H-2, M-1, M-2, L-1, L-2)
+# ---------------------------------------------------------------------------
+
+
+def test_h1_proxy_timeout_maps_to_502_network_proxy_failed() -> None:
+    """Hanging custom proxy timeout must return 502 NETWORK_PROXY_FAILED, never 504 PROVIDER_TIMEOUT."""
+
+    async def _go() -> None:
+        connections = 0
+
+        async def _hang_proxy(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+            nonlocal connections
+            connections += 1
+            try:
+                await reader.read(4096)
+                await asyncio.sleep(1.0)
+            except Exception:
+                pass
+            finally:
+                writer.close()
+
+        proxy_server = await asyncio.start_server(_hang_proxy, "127.0.0.1", 0)
+        proxy_port = proxy_server.sockets[0].getsockname()[1] if proxy_server.sockets else 0
+        pool = SharedHttpClientPool()
+        policy = NetworkPolicy(
+            mode="custom",
+            proxy_url=f"http://127.0.0.1:{proxy_port}",
+            http_client_pool=pool,
+            secret_values_provider=lambda: [TEST_KEY],
+        )
+        provider = OpenAICompatLLMProvider(
+            provider="qwen",
+            base_url="https://api.non-loopback-llm.example.com/v1",
+            model="qwen-plus",
+            api_key=TEST_KEY,
+            network_policy=policy,
+        )
+        budget = LLMCompletionBudget()
+        try:
+            with pytest.raises(AppError) as exc_info:
+                await provider.complete_chat_response(MESSAGES, timeout_ms=100, budget=budget)
+            err = exc_info.value
+            assert err.status_code == 502
+            assert err.code == ErrorCode.NETWORK_PROXY_FAILED
+            assert err.details["network"]["proxy_used"] is True
+            assert err.details["network"]["stage"] == "timeout"
+            assert "0ms" not in err.message
+            assert connections == 1  # zero replay
+            assert budget.connect_attempts == 1
+            assert budget.pool_discards == 1
+        finally:
+            await pool.aclose()
+            proxy_server.close()
+            await proxy_server.wait_closed()
+
+    _run(_go())
+
+
+def test_h2_delayed_connect_timeout_surfaces_before_wait_for_and_falls_back_to_proxy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When connect hangs past httpx connect timeout (< wait_for cap), ConnectTimeout triggers auto proxy fallback."""
+    attempts_seen: list[str] = []
+
+    class _DelayedConnectClient:
+        def __init__(self, is_proxy: bool) -> None:
+            self._is_proxy = is_proxy
+
+        async def post(self, _url: str, *, headers: Any, timeout: Any, json: Any) -> httpx.Response:
+            _ = (headers, json)
+            attempts_seen.append("proxy" if self._is_proxy else "direct")
+            if not self._is_proxy:
+                # Honor the connect timeout passed by complete_chat_response (strictly < wait_for).
+                assert isinstance(timeout, httpx.Timeout)
+                assert timeout.connect is not None and timeout.read is not None
+                assert timeout.connect < timeout.read
+                await asyncio.sleep(timeout.connect)
+                raise httpx.ConnectTimeout("simulated delayed TCP connect timeout")
+            return httpx.Response(200, json=_ok_payload('{"items":[]}'))
+
+    async def _fake_get_client(self: SharedHttpClientPool, policy: NetworkPolicy, attempt: Any, *, timeout_sec: float) -> Any:
+        _ = (self, policy, timeout_sec)
+        return _DelayedConnectClient(is_proxy=(attempt.kind == "proxy"))
+
+    async def _fake_discard(self: SharedHttpClientPool, policy: NetworkPolicy, attempt: Any) -> None:
+        _ = (self, policy, attempt)
+
+    monkeypatch.setattr(SharedHttpClientPool, "get_client", _fake_get_client)
+    monkeypatch.setattr(SharedHttpClientPool, "discard_client", _fake_discard)
+
+    pool = SharedHttpClientPool()
+    policy = NetworkPolicy(
+        mode="auto",
+        system_proxy_state="proxy",
+        system_proxy_url="http://127.0.0.1:7890",
+        http_client_pool=pool,
+        secret_values_provider=lambda: [TEST_KEY],
+    )
+    provider = OpenAICompatLLMProvider(
+        provider="qwen",
+        base_url="https://api.non-loopback-llm.example.com/v1",
+        model="qwen-plus",
+        api_key=TEST_KEY,
+        network_policy=policy,
+    )
+    budget = LLMCompletionBudget()
+    res = _run(provider.complete_chat_response(MESSAGES, timeout_ms=200, budget=budget))
+    assert res.content == '{"items":[]}'
+    assert attempts_seen == ["direct", "proxy"]
+    assert budget.connect_attempts == 2
+    assert budget.pool_discards == 1
+
+
+def _make_provider(transport: httpx.AsyncBaseTransport) -> OpenAICompatLLMProvider:
+    policy = NetworkPolicy(
+        mode="direct",
+        secret_values_provider=lambda: [TEST_KEY],
+    )
+    return OpenAICompatLLMProvider(
+        provider="qwen",
+        base_url="https://api.non-loopback-llm.example.com/v1",
+        model="qwen-plus",
+        api_key=TEST_KEY,
+        network_policy=policy,
+        transport=transport,
+    )
+
+
+def test_m1_dashscope_missing_json_word_400_does_not_trigger_format_retry() -> None:
+    """Generic 'Invalid parameter' with response_format mention must NOT trigger format retry."""
+    calls = 0
+
+    def _handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(
+            400,
+            json={
+                "error": {
+                    "code": "InvalidParameter",
+                    "message": (
+                        "Invalid parameter: messages must contain the word 'json' in some form, "
+                        "to use response_format of type json_object."
+                    ),
+                }
+            },
+        )
+
+    provider = _make_provider(httpx.MockTransport(_handler))
+    budget = LLMCompletionBudget()
+    with pytest.raises(AppError) as exc_info:
+        _run(
+            provider.complete_chat_response(
+                MESSAGES,
+                response_format={"type": "json_object"},
+                budget=budget,
+            )
+        )
+    assert exc_info.value.status_code == 502
+    assert calls == 1
+    assert budget.format_retries == 0
+    assert budget.plain_format_mode is False
+
+
+@pytest.mark.parametrize(
+    "raw_usage,expected",
+    [
+        ({"prompt_tokens": 12, "completion_tokens": 8, "total_tokens": 20}, {"prompt_tokens": 12, "completion_tokens": 8, "total_tokens": 20}),
+        ({"prompt_tokens": True, "completion_tokens": False, "total_tokens": 5}, {"total_tokens": 5}),
+        ({"prompt_tokens": -1, "completion_tokens": "10", "total_tokens": 3.5}, None),
+        ({"prompt_tokens": True, "extra": {"nested": 1}}, None),
+        ("not-a-dict", None),
+        (None, None),
+    ],
+)
+def test_m2_usage_sanitization_drops_invalid_token_values(
+    raw_usage: Any, expected: dict[str, int] | None
+) -> None:
+    def _handler(_request: httpx.Request) -> httpx.Response:
+        payload = _ok_payload('{"items":[]}')
+        payload["usage"] = raw_usage
+        return httpx.Response(200, json=payload)
+
+    provider = _make_provider(httpx.MockTransport(_handler))
+    res = _run(provider.complete_chat_response(MESSAGES))
+    assert res.usage == expected
+
+
+@pytest.mark.parametrize(
+    "finish_reason,refusal",
+    [
+        ("CONTENT_FILTER", None),
+        ("REFUSAL", None),
+        ("stop", True),
+        ("stop", {"reason": "policy"}),
+    ],
+)
+def test_l1_case_insensitive_finish_reason_and_non_string_refusal_rejected(
+    finish_reason: str, refusal: Any
+) -> None:
+    def _handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": finish_reason,
+                        "message": {"role": "assistant", "content": '{"items":[]}', "refusal": refusal},
+                    }
+                ]
+            },
+        )
+
+    provider = _make_provider(httpx.MockTransport(_handler))
+    with pytest.raises(AppError) as exc_info:
+        _run(provider.complete_chat_response(MESSAGES))
+    assert exc_info.value.status_code == 502
+    assert exc_info.value.code == ErrorCode.PROVIDER_UNREACHABLE
+    assert exc_info.value.details.get("reason") == "provider_refusal"
+
+
+def test_l2_pool_discards_connect_attempts_and_mock_parity() -> None:
+    # 1. Custom transport (no real pool) must NOT increment pool_discards.
+    def _boom(_request: httpx.Request) -> httpx.Response:
+        raise httpx.RemoteProtocolError("drop")
+
+    provider = _make_provider(httpx.MockTransport(_boom))
+    budget = LLMCompletionBudget()
+    with pytest.raises(AppError):
+        _run(provider.complete_chat_response(MESSAGES, budget=budget))
+    assert budget.connect_attempts == 1
+    assert budget.pool_discards == 0
+
+    # 2. Invalid proxy configuration failing in acquire_async_client must NOT increment connect_attempts.
+    bad_policy = NetworkPolicy(
+        mode="custom",
+        proxy_url="",
+        secret_values_provider=lambda: [TEST_KEY],
+    )
+    bad_provider = OpenAICompatLLMProvider(
+        provider="qwen",
+        base_url="https://api.non-loopback-llm.example.com/v1",
+        model="qwen-plus",
+        api_key=TEST_KEY,
+        network_policy=bad_policy,
+    )
+    bad_budget = LLMCompletionBudget()
+    with pytest.raises(AppError) as bad_exc:
+        _run(bad_provider.complete_chat_response(MESSAGES, budget=bad_budget))
+    assert bad_exc.value.status_code in (400, 502)
+    assert bad_budget.connect_attempts == 0
+    assert bad_budget.pool_discards == 0
+
+    # 3. MockLLMProvider parity: multimodal array -> 422; exhausted budget -> 504.
+    mock = MockLLMProvider()
+    with pytest.raises(AppError) as mm_exc:
+        _run(
+            mock.complete_chat_response(
+                [{"role": "user", "content": [{"type": "text", "text": "hi"}]}]
+            )
+        )
+    assert mm_exc.value.status_code == 422
+    assert mm_exc.value.code == ErrorCode.VALIDATION_ERROR
+
+    expired_budget = LLMCompletionBudget(total_budget_s=0.0)
+    with pytest.raises(AppError) as exp_exc:
+        _run(mock.complete_chat_response(MESSAGES, budget=expired_budget))
+    assert exp_exc.value.status_code == 504
+    assert exp_exc.value.code == ErrorCode.PROVIDER_TIMEOUT
+    assert expired_budget.window_requests == 0
