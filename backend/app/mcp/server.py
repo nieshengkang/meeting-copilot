@@ -241,8 +241,9 @@ class McpServer:
             if name == MCP_ACTION_ITEMS_TOOL_NAME:
                 if not self._toolbox.is_action_items_enabled():
                     raise McpToolError(f"unknown tool: {name}")
-                # Pass raw arguments BEFORE any `or {}` normalization (CCR-025 §3).
-                payload = self._toolbox.dispatch(name, params.get("arguments"))
+                # Preserve distinction between omitted `arguments` ({}) and explicit `null` (-32602).
+                raw_args = params["arguments"] if "arguments" in params else {}
+                payload = self._toolbox.dispatch(name, raw_args)
                 text = serialize_mcp_json(payload)
                 if len(text) > MCP_MAX_CONTENT_CHARS:
                     raise McpInternalError("action items page exceeds size limit")

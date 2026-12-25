@@ -5,8 +5,9 @@
 `MC_AUTH_TOKEN`, opens `MC_DATA_DIR/meeting_copilot.db` **read-only** (`mode=ro` +
 `PRAGMA query_only=ON`), writes nothing, reads no secrets and makes no network calls.
 
-Only the 8 read-only tools listed in `TOOL_NAMES` are exposed.  Explanation cards
-(`explanations`), follow-up Q&A (`meeting_qas`), voiceprint vectors
+Only the 8 read-only tools listed in `TOOL_NAMES` are exposed by default; a conditional
+9th read-only tool (`list_action_items`, CCR-025) stays disabled behind
+`MCP_ACTION_ITEMS_BUILD_ENABLED = False`.  Explanation cards (`explanations`), follow-up Q&A (`meeting_qas`), voiceprint vectors
 (`utterance_voiceprints`), `app_settings` raw values, secrets and raw audio paths are
 deliberately never exposed.
 """

@@ -50,3 +50,17 @@
 - `backend/tests/test_wave22_mcp_action_items.py`（新增）
 - `planning/progress/2026-12-25/wave-22/mcp/M22_BE_004_ACCEPTANCE_REPORT.md`（本报告）
 - **Forbidden Modules 核验**：`backend/app/storage/**`、`backend/app/api/**`、`backend/app/domain/**`、`backend/app/providers/**`、`frontend/**`、`scripts/**`、`tools/**`、`docs/**`、`AGENTS.md` 均**零改动**。
+
+## 5. Round-1 独立审查返工与复验（基线 `732ddbc` 之上）
+
+首轮只读独立审查（`5356b2d2-120e-4192-bbd8-6245433844c1`）结论为 `NEEDS_REWORK`（`0B / 0H / 2M / 5L`）。已逐项闭环：
+
+- **`M-1`**（`server.py` / `tools.py` / `test_wave22_mcp_action_items.py`）：`server.py` 改为 `"arguments" in params` 区分缺省（`{}`）与显式 `"arguments": null`（传入 `None`）；`_validate_action_items_args` 移除 `None → {}` 回退，显式 `null` 严格返 `-32602`；单测补入 `None` 反例。
+- **`M-2`**（`test_wave22_mcp_action_items.py`）：新增独立游标溢出用例（monkeypatch `MCP_ACTION_ITEMS_MAX_OFFSET = 1` 查询 `offset=1, limit=1`），实测返 `-32603` 且 `"cursor overflow"` 零回显；修正原误导注释。
+- **`L-4`**（`tools.py`）：`open_readonly` 在 `PRAGMA query_only` 异常路径中补齐 `conn.close()` 防连接泄漏。
+- **`L-5`**（`tools.py` / `test_wave22_mcp_action_items.py`）：抽离 `build_readonly_uri()` 并显式断言 `?`→`%3F`、`#`→`%23`、`%`→`%25`。
+- **`L-7`**（`tools.py` / `__init__.py` / `test_wave22_mcp_action_items.py`）：`finally` 中 `conn.close()` 补 `try/except`，更新 `__init__.py` 文档注释与单测 `25 items` 注释。
+- **返工后精确复验（`task-1107`）**：
+  - `git diff --check` → exit `0`
+  - `pytest backend/tests/test_wave22_mcp_action_items.py backend/tests/test_mcp_server.py -v -rs` → **`29 passed, 1 warning in 8.31s`**（`0 failed / 0 skipped`，exit `0`）
+  - `python tools/check-architecture.py` → **`PASS 5/5`**（`0 skipped / 0 violations`，exit `0`）

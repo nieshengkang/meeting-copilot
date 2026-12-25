@@ -35,7 +35,7 @@ from app.mcp import (
     build_parser,
     serialize_mcp_json,
 )
-from app.mcp.tools import McpInternalError, McpToolbox, open_readonly
+from app.mcp.tools import McpInternalError, McpToolbox, build_readonly_uri, open_readonly
 from app.storage.database import Database
 from app.storage.meeting_repo import MeetingRepository
 from app.storage.v1enh_repo import V1EnhRepository
@@ -332,7 +332,9 @@ def test_s10b_instance_isolation_schema_guards_and_no_auto_reenable(tmp_path: Pa
 
 def test_s10b_filtering_10_keys_wildcards_and_uri_special_chars(tmp_path: Path) -> None:
     # Special URI characters (#, %, spaces) valid on Windows NTFS MUST open safely read-only.
-    # (Literal '?' is forbidden in Windows filenames; verify '?' percent-encoding on a pure path string too.)
+    # Also verify `?` percent-encoding directly via `build_readonly_uri` (NTFS forbids literal `?`).
+    encoded_q = build_readonly_uri(tmp_path / "a?b#c%d.db")
+    assert "%3F" in encoded_q and "%23" in encoded_q and "%25" in encoded_q
     special_dir = tmp_path / "dir #1 %20 test"
     special_dir.mkdir(parents=True)
     db_path = special_dir / "meeting#copilot%v8 1.db"
@@ -422,8 +424,9 @@ def test_s10b_strict_params_validation_notifications_and_batch_isolation(tmp_pat
         notif = server.handle({"jsonrpc": "2.0", "method": "tools/list", "params": bad_params})
         assert notif is None
 
-    # Invalid arguments for list_action_items (checked BEFORE `or {}` normalization).
+    # Invalid arguments for list_action_items (checked strictly; explicit `null` MUST be rejected).
     bad_args_list: list[Any] = [
+        None,
         [],
         False,
         0,
@@ -477,7 +480,7 @@ def test_s10b_exact_4000_char_budget_shrink_and_overflow_error(tmp_path: Path) -
             "is_mock": False,
         }
 
-    # Build 20 items of ~220 chars each -> > 4000 chars total, shrinks cleanly by whole items.
+    # Build 25 items of ~220 chars each -> > 4000 chars total, shrinks cleanly by whole items.
     with db.connection() as conn:
         for idx in range(25):
             title = f"任务{idx:02d}_" + ("中" * 200)
@@ -590,7 +593,18 @@ def test_s10b_exact_4000_char_budget_shrink_and_overflow_error(tmp_path: Path) -
         )
         assert r_ov["error"]["code"] == -32603
 
-    # Cursor overflow (offset=2147483647 with has_more=True) -> -32603 (tested via corrupted row check below).
+    # Cursor overflow (offset == max_offset with has_more=True) -> -32603 with safe fixed message.
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("app.mcp.tools.MCP_ACTION_ITEMS_MAX_OFFSET", 1)
+        r_cur = _call(
+            server,
+            99,
+            "tools/call",
+            {"name": "list_action_items", "arguments": {"limit": 1, "offset": 1}},
+        )
+        assert r_cur["error"]["code"] == -32603
+        assert "cursor overflow" in r_cur["error"]["message"]
+
     # Corrupted stored enum value -> -32603 with zero raw echo.
     corrupt_db = tmp_path / "corrupt.db"
     _seed_v8_db(corrupt_db)

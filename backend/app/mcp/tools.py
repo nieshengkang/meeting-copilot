@@ -139,21 +139,29 @@ class McpInternalError(RuntimeError):
     """Fixed safe internal error (-32603) that never echoes SQL, paths, or caller input."""
 
 
+def build_readonly_uri(db_path: Path) -> str:
+    """Build a safe SQLite `file:` read-only URI percent-encoding `?`, `#`, `%`, etc."""
+    encoded_path = urllib.parse.quote(db_path.resolve().as_posix(), safe="/:")
+    return f"file:{encoded_path}?mode=ro"
+
+
 def open_readonly(db_path: Path, *, isolation_level: str | None = "") -> sqlite3.Connection:
     """Open `db_path` read-only; any write on the connection fails.
 
     Percent-encodes `?`, `#`, `%` (and other reserved URI chars) before building the
     `file:<encoded>?mode=ro` URI, and enforces `PRAGMA query_only=ON`.
     """
-    encoded_path = urllib.parse.quote(db_path.resolve().as_posix(), safe="/:")
-    uri = f"file:{encoded_path}?mode=ro"
+    uri = build_readonly_uri(db_path)
     conn = sqlite3.connect(uri, uri=True, timeout=5.0, isolation_level=isolation_level)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA query_only=ON;")
-    row = conn.execute("PRAGMA query_only;").fetchone()
-    if row is None or int(row[0]) != 1:
+    try:
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA query_only=ON;")
+        row = conn.execute("PRAGMA query_only;").fetchone()
+        if row is None or int(row[0]) != 1:
+            raise McpInternalError("read-only mode could not be verified")
+    except Exception:
         conn.close()
-        raise McpInternalError("read-only mode could not be verified")
+        raise
     return conn
 
 
@@ -217,13 +225,10 @@ def _strict_int_arg(value: Any, *, name: str, low: int, high: int) -> int:
 
 
 def _validate_action_items_args(raw_arguments: Any) -> tuple[str | None, str, str | None, int, int]:
-    """Validate raw `arguments` BEFORE any `or {}` normalization (CCR-025 §3)."""
-    if raw_arguments is None:
-        args: dict[str, Any] = {}
-    elif isinstance(raw_arguments, dict):
-        args = raw_arguments
-    else:
+    """Validate raw `arguments` strictly (CCR-025 §3: explicit null MUST be rejected)."""
+    if not isinstance(raw_arguments, dict):
         raise McpToolError("invalid arguments for list_action_items")
+    args = raw_arguments
 
     if any(not isinstance(k, str) or k not in _ACTION_ITEM_ALLOWED_ARGS for k in args.keys()):
         raise McpToolError("invalid arguments for list_action_items")
@@ -813,7 +818,10 @@ class McpToolbox:
                     conn.execute("ROLLBACK")
                 except Exception:
                     pass
-                conn.close()
+                try:
+                    conn.close()
+                except Exception:
+                    pass
 
         has_more_from_db = len(rows) > limit
         candidates = rows[:limit]
