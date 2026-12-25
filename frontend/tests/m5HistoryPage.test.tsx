@@ -78,13 +78,15 @@ describe('HistoryPage & Post-Meeting Summary Modal (M5 AC-2 & AC-3)', () => {
       ],
     }));
 
-    const updateSummarySpy = vi.fn(async (_id: string, payload: { content_md: string }) => ({
+    const updateSummarySpy = vi.fn(async (_id: string, payload: { content_md: string; expected_revision: number }) => ({
       meeting_id: 'mtg_1',
       content_md: payload.content_md,
       model: 'mock-gpt',
       provider: 'mock',
       is_mock: true,
       used_map_reduce: true,
+      template_id: 'prd_review',
+      revision: payload.expected_revision + 1,
       created_at: '2026-11-21T10:11:00Z',
       updated_at: '2026-11-21T10:15:00Z',
     }));
@@ -170,6 +172,8 @@ describe('HistoryPage & Post-Meeting Summary Modal (M5 AC-2 & AC-3)', () => {
         provider: 'mock',
         is_mock: true,
         used_map_reduce: true,
+        template_id: 'prd_review',
+        revision: 1,
         created_at: '2026-11-21T10:11:00Z',
         updated_at: '2026-11-21T10:11:00Z',
       })),
@@ -222,6 +226,7 @@ describe('HistoryPage & Post-Meeting Summary Modal (M5 AC-2 & AC-3)', () => {
     await waitFor(() => {
       expect(updateSummarySpy).toHaveBeenCalledWith('mtg_1', {
         content_md: '# 会议纪要：会员积分V3评审\n\n## 1. 会议信息\n- 已人工修订',
+        expected_revision: 1,
       });
     });
 
@@ -251,6 +256,8 @@ describe('HistoryPage & Post-Meeting Summary Modal (M5 AC-2 & AC-3)', () => {
       provider: 'mock',
       is_mock: true,
       used_map_reduce: false,
+      template_id: 'prd_review',
+      revision: 1,
       created_at: '2026-11-21T12:00:00Z',
       updated_at: '2026-11-21T12:00:00Z',
     }));

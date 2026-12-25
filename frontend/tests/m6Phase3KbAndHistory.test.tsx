@@ -317,13 +317,15 @@ describe('M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign', ()
     const grouped = groupMeetingsByDate(meetings, now);
     expect(grouped.map((g) => g.label)).toEqual(['今天', '本周', '更早']);
 
-    const updateSummarySpy = vi.fn(async (_id: string, payload: { content_md: string }) => ({
+    const updateSummarySpy = vi.fn(async (_id: string, payload: { content_md: string; expected_revision: number }) => ({
       meeting_id: 'mtg_today',
       content_md: payload.content_md,
       model: 'qwen-plus',
       provider: 'qwen',
       is_mock: false,
       used_map_reduce: false,
+      template_id: 'prd_review',
+      revision: (payload.expected_revision ?? 1) + 1,
       created_at: todayIso,
       updated_at: todayIso,
     }));
@@ -353,6 +355,8 @@ describe('M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign', ()
         provider: 'qwen',
         is_mock: true,
         used_map_reduce: false,
+        template_id: 'prd_review',
+        revision: 1,
         created_at: todayIso,
         updated_at: todayIso,
       })),
@@ -400,6 +404,7 @@ describe('M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign', ()
     await waitFor(() => {
       expect(updateSummarySpy).toHaveBeenCalledWith('mtg_today', {
         content_md: '# 纪要：mtg_today\n\n- 修订结论：提前两天发布',
+        expected_revision: 1,
       });
     });
     expect(await screen.findByTestId('history-summary-preview')).toHaveTextContent(
@@ -476,6 +481,8 @@ describe('M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign', ()
         provider: 'qwen',
         is_mock: false,
         used_map_reduce: false,
+        template_id: 'prd_review',
+        revision: 1,
         created_at: '2026-11-23T09:00:00Z',
         updated_at: '2026-11-23T09:00:00Z',
       });
@@ -494,6 +501,8 @@ describe('M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign', ()
         provider: 'qwen',
         is_mock: false,
         used_map_reduce: false,
+        template_id: 'prd_review',
+        revision: 1,
         created_at: '2026-11-23T08:00:00Z',
         updated_at: '2026-11-23T08:00:00Z',
       });
@@ -526,6 +535,8 @@ describe('M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign', ()
         provider: 'qwen',
         is_mock: false,
         used_map_reduce: false,
+        template_id: 'prd_review',
+        revision: 1,
         created_at: '2026-11-23T10:00:00Z',
         updated_at: '2026-11-23T10:00:00Z',
       });
@@ -548,7 +559,12 @@ describe('M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign', ()
     // Trigger generate on Meeting A (stays in-flight)
     const genBtnA = await screen.findByTestId('history-generate-summary-btn');
     fireEvent.click(genBtnA);
-    expect(generateSummarySpy).toHaveBeenCalledWith('mtg_a', { force_regenerate: false });
+    expect(generateSummarySpy).toHaveBeenCalledWith('mtg_a', {
+      force_regenerate: false,
+      template_id: 'prd_review',
+      expected_revision: undefined,
+      confirm_overwrite: undefined,
+    });
     expect(screen.getByTestId('history-generate-summary-btn')).toBeDisabled();
 
     // Switch to Meeting B while Meeting A's generation is still in-flight -> Meeting B MUST NOT be locked out!
@@ -567,6 +583,8 @@ describe('M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign', ()
         provider: 'qwen',
         is_mock: false,
         used_map_reduce: false,
+        template_id: 'prd_review',
+        revision: 1,
         created_at: '2026-11-23T10:00:00Z',
         updated_at: '2026-11-23T10:00:00Z',
       });
@@ -721,6 +739,8 @@ describe('M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign', ()
         provider: 'mock',
         is_mock: true,
         used_map_reduce: false,
+        template_id: 'prd_review',
+        revision: 1,
         created_at: todayIso,
         updated_at: todayIso,
       })),

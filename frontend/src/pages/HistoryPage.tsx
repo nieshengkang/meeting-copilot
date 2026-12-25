@@ -3,6 +3,7 @@ import {
   AlertCircle,
   ArrowLeft,
   Check,
+  CheckSquare,
   ChevronDown,
   Clock,
   Copy,
@@ -30,6 +31,13 @@ import { toast } from 'sonner';
 import iconPaperclip from '../assets/figma/icon-paperclip.svg';
 import iconSearch from '../assets/figma/icon-search.svg';
 import s06CrystalDocCutout from '../assets/xiaoqi/s06-crystal-doc-cutout.png';
+import { CrossMeetingActionItemsView } from '../components/history/CrossMeetingActionItemsView';
+import { MeetingActionItemsPanel } from '../components/history/MeetingActionItemsPanel';
+import {
+  SUMMARY_TEMPLATE_OPTIONS,
+  formatConflictReasonMessage,
+  getSummaryTemplateLabel,
+} from '../components/history/summaryHelpers';
 import { MarkdownChunkRenderer } from '../components/kb/MarkdownChunkRenderer';
 import { UploadConflictModal } from '../components/kb/UploadConflictModal';
 import { MockModeBadge } from '../components/MockModeBadge';
@@ -63,8 +71,10 @@ import { ApiClientError } from '../services/apiClient';
 import { useConnectionStore } from '../stores/connectionStore';
 import type { UploadConflictState } from '../stores/kbStore';
 import { formatDurationMs } from '../stores/meetingStore';
+import { useSettingsStore } from '../stores/settingsStore';
 import { useThemeStore } from '../stores/themeStore';
 import type {
+  ActionItemRecord,
   HistoryMeetingItem,
   KnowledgeBaseSummary,
   MeetingQaItem,
@@ -73,10 +83,11 @@ import type {
   MeetingSummaryDocument,
   MeetingUtterance,
   SummaryExportFormat,
+  SummaryTemplateId,
   TranscriptExportFormat,
 } from '../types/contract';
 
-export type HistoryDetailTab = 'summary' | 'explain' | 'transcript' | 'qa';
+export type HistoryDetailTab = 'summary' | 'explain' | 'transcript' | 'qa' | 'actions';
 
 export type MeetingDateGroupKey = 'today' | 'week' | 'earlier';
 
@@ -323,6 +334,8 @@ export function HistoryPage({
   const [selectedMeetingId, setSelectedMeetingId] = useState<string | null>(
     initialMeetingId,
   );
+  const [viewMode, setViewMode] = useState<'meetings' | 'all_actions'>('meetings');
+  const [externalMeetingMeta, setExternalMeetingMeta] = useState<HistoryMeetingItem | null>(null);
   const [activeTab, setActiveTab] = useState<HistoryDetailTab>(initialTab);
   const [highlightedUtteranceId, setHighlightedUtteranceId] = useState<string | null>(
     null,
@@ -335,10 +348,33 @@ export function HistoryPage({
   const [segments, setSegments] = useState<MeetingSegment[]>([]);
   const [qas, setQas] = useState<MeetingQaItem[]>([]);
   const [summary, setSummary] = useState<MeetingSummaryDocument | null>(null);
+  const [actionItems, setActionItems] = useState<ActionItemRecord[]>([]);
+  const [actionRevision, setActionRevision] = useState(0);
+  const [loadingActionItems, setLoadingActionItems] = useState(false);
+  const [selectedTemplateId, setSelectedTemplateId] = useState<SummaryTemplateId>('prd_review');
+  const [overwritePrompt, setOverwritePrompt] = useState<{
+    meetingId: string;
+    targetTemplateId: SummaryTemplateId;
+    expectedRevision: number;
+    hasDirtyDraft: boolean;
+  } | null>(null);
+  const [confirmOverwriteChecked, setConfirmOverwriteChecked] = useState(false);
+  const [summaryConflict, setSummaryConflict] = useState<string | null>(null);
   const showDetailSkeleton = useDeferredLoading(loadingDetail, {
     delayMs: 240,
     immediate: !summary && utterances.length === 0 && segments.length === 0,
   });
+
+  const llmSettings = useSettingsStore((s) => s.settings.llm);
+  const activeTargetModelLabel = useMemo(() => {
+    const profile =
+      llmSettings.profiles.find((p) => p.id === llmSettings.primary_profile_id) ??
+      llmSettings.profiles[0];
+    if (!profile) {
+      return '未配置模型';
+    }
+    return `${profile.provider}/${profile.model || profile.name}`;
+  }, [llmSettings]);
 
   // Summary actions (per-meeting-ID busy maps prevent lockout on switch)
   const [generatingIds, setGeneratingIds] = useState<Record<string, boolean>>({});
@@ -455,6 +491,7 @@ export function HistoryPage({
     const reqId = ++detailReqIdRef.current;
 
     setEditingSummary(false);
+    setSummaryConflict(null);
 
     if (!selectedMeetingId || !apiClient) {
       setUtterances([]);
@@ -462,6 +499,8 @@ export function HistoryPage({
       setQas([]);
       setSummary(null);
       setSummaryDraft('');
+      setActionItems([]);
+      setActionRevision(0);
       setLoadingDetail(false);
       return () => {
         cancelled = true;
@@ -469,16 +508,19 @@ export function HistoryPage({
     }
 
     setLoadingDetail(true);
+    setLoadingActionItems(true);
     setUtterances([]);
     setSegments([]);
     setQas([]);
     setSummary(null);
     setSummaryDraft('');
+    setActionItems([]);
+    setActionRevision(0);
     setError(null);
 
     void (async () => {
       try {
-        const [utts, segs, qaList, summaryResult] = await Promise.all([
+        const [utts, segs, qaList, summaryResult, actionRes] = await Promise.all([
           typeof apiClient.getMeetingUtterances === 'function'
             ? apiClient.getMeetingUtterances(selectedMeetingId)
             : Promise.resolve([] as MeetingUtterance[]),
@@ -499,6 +541,17 @@ export function HistoryPage({
                 throw err;
               })
             : Promise.resolve(null),
+          typeof apiClient.getMeetingActionItems === 'function'
+            ? apiClient.getMeetingActionItems(selectedMeetingId).catch(() => ({
+                meeting_id: selectedMeetingId,
+                action_revision: 0,
+                items: [] as ActionItemRecord[],
+              }))
+            : Promise.resolve({
+                meeting_id: selectedMeetingId,
+                action_revision: 0,
+                items: [] as ActionItemRecord[],
+              }),
         ]);
 
         if (cancelled || detailReqIdRef.current !== reqId) {
@@ -510,6 +563,16 @@ export function HistoryPage({
         setQas(qaList);
         setSummary(summaryResult);
         setSummaryDraft(summaryResult?.content_md ?? '');
+        if (summaryResult?.template_id) {
+          const valid = SUMMARY_TEMPLATE_OPTIONS.some((o) => o.id === summaryResult.template_id);
+          if (valid) {
+            setSelectedTemplateId(summaryResult.template_id as SummaryTemplateId);
+          }
+        } else {
+          setSelectedTemplateId('prd_review');
+        }
+        setActionItems(Array.isArray(actionRes.items) ? actionRes.items : []);
+        setActionRevision(typeof actionRes.action_revision === 'number' ? actionRes.action_revision : 0);
       } catch (err) {
         if (cancelled || detailReqIdRef.current !== reqId) {
           return;
@@ -518,6 +581,7 @@ export function HistoryPage({
       } finally {
         if (!cancelled && detailReqIdRef.current === reqId) {
           setLoadingDetail(false);
+          setLoadingActionItems(false);
         }
       }
     })();
@@ -527,8 +591,116 @@ export function HistoryPage({
     };
   }, [selectedMeetingId, apiClient]);
 
-  const selectedMeeting = meetings.find((m) => m.id === selectedMeetingId) ?? null;
+  const refreshActionItems = useCallback(async () => {
+    if (!apiClient || !selectedMeetingId || typeof apiClient.getMeetingActionItems !== 'function') {
+      return;
+    }
+    const targetMeetingId = selectedMeetingId;
+    const capturedReqId = detailReqIdRef.current;
+    setLoadingActionItems(true);
+    try {
+      const res = await apiClient.getMeetingActionItems(targetMeetingId);
+      if (
+        !mountedRef.current ||
+        activeMeetingIdRef.current !== targetMeetingId ||
+        detailReqIdRef.current !== capturedReqId
+      ) {
+        return;
+      }
+      setActionItems(Array.isArray(res.items) ? res.items : []);
+      setActionRevision(typeof res.action_revision === 'number' ? res.action_revision : 0);
+    } finally {
+      if (mountedRef.current && activeMeetingIdRef.current === targetMeetingId) {
+        setLoadingActionItems(false);
+      }
+    }
+  }, [apiClient, selectedMeetingId]);
+
+  const reloadCurrentSummary = useCallback(async () => {
+    if (!apiClient || !selectedMeetingId || typeof apiClient.getMeetingSummary !== 'function') {
+      return;
+    }
+    const targetMeetingId = selectedMeetingId;
+    const capturedReqId = detailReqIdRef.current;
+    try {
+      const latest = await apiClient.getMeetingSummary(targetMeetingId);
+      if (
+        !mountedRef.current ||
+        activeMeetingIdRef.current !== targetMeetingId ||
+        detailReqIdRef.current !== capturedReqId
+      ) {
+        return;
+      }
+      setSummary(latest);
+      setSummaryDraft(latest.content_md);
+      if (SUMMARY_TEMPLATE_OPTIONS.some((o) => o.id === latest.template_id)) {
+        setSelectedTemplateId(latest.template_id as SummaryTemplateId);
+      }
+      setSummaryConflict(null);
+      setEditingSummary(false);
+      toast.info('已重新加载最新纪要版本');
+    } catch (err) {
+      if (mountedRef.current) {
+        setError(formatError(err));
+      }
+    }
+  }, [apiClient, selectedMeetingId]);
+
+  // Cross-page jump highlight & scrollIntoView + missing utterance warning
+  useEffect(() => {
+    if (activeTab !== 'transcript' || !highlightedUtteranceId || loadingDetail) {
+      return;
+    }
+    const exists = utterances.some((u) => u.utterance_id === highlightedUtteranceId);
+    if (!exists) {
+      toast.warning('关联的转写原句已不存在或已被删除，无法精确高亮定位。');
+      return;
+    }
+    const el = document.querySelector(`[data-testid="history-utterance-${highlightedUtteranceId}"]`);
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [activeTab, highlightedUtteranceId, loadingDetail, utterances]);
+
+  const selectedMeeting =
+    meetings.find((m) => m.id === selectedMeetingId) ??
+    (externalMeetingMeta && externalMeetingMeta.id === selectedMeetingId
+      ? externalMeetingMeta
+      : null);
   const dateGroups = useMemo(() => groupMeetingsByDate(meetings), [meetings]);
+
+  const handleJumpToMeetingUtterance = useCallback(
+    (
+      meetingId: string,
+      utteranceId: string | null,
+      meta?: { title: string; started_at: string | null; source_mode: string },
+    ) => {
+      if (meta && !meetingsRef.current.some((m) => m.id === meetingId)) {
+        setExternalMeetingMeta({
+          id: meetingId,
+          title: meta.title || meetingId,
+          status: 'ended',
+          source_mode: meta.source_mode || 'live',
+          started_at: meta.started_at,
+          ended_at: null,
+          duration_s: 0,
+          speaker_count: 0,
+          utterance_count: 0,
+          segment_count: 0,
+          has_summary: false,
+        });
+      }
+      setViewMode('meetings');
+      setSelectedMeetingId(meetingId);
+      setActiveTab('transcript');
+      setHighlightedSegmentId(null);
+      setHighlightedUtteranceId(utteranceId);
+      if (!utteranceId) {
+        toast.info('该行动项未关联具体转写原句，已跳转至该场会议转写。');
+      }
+    },
+    [],
+  );
 
   const handleRunSearch = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -611,17 +783,41 @@ export function HistoryPage({
     }
   };
 
-  const handleGenerateSummary = async (forceRegenerate: boolean) => {
+  const handleGenerateSummary = async (
+    forceRegenerate: boolean,
+    opts?: {
+      templateId?: SummaryTemplateId;
+      expectedRevision?: number;
+      confirmOverwrite?: boolean;
+    },
+  ) => {
     if (!apiClient || !selectedMeetingId) {
       return;
     }
     const targetMeetingId = selectedMeetingId;
+    const targetTemplate = opts?.templateId ?? selectedTemplateId;
+    // Existing summary overwrite MUST go through explicit versioned confirmation dialog.
+    if (forceRegenerate && summary && !opts?.confirmOverwrite) {
+      setConfirmOverwriteChecked(false);
+      setOverwritePrompt({
+        meetingId: targetMeetingId,
+        targetTemplateId: targetTemplate,
+        expectedRevision: summary.revision,
+        hasDirtyDraft: editingSummary && summaryDraft !== summary.content_md,
+      });
+      return;
+    }
     const capturedDetailReqId = detailReqIdRef.current;
     setGeneratingIds((prev) => ({ ...prev, [targetMeetingId]: true }));
     setError(null);
+    setSummaryConflict(null);
     try {
       const doc = await apiClient.generateMeetingSummary(targetMeetingId, {
         force_regenerate: forceRegenerate,
+        template_id: targetTemplate,
+        expected_revision:
+          forceRegenerate && summary ? (opts?.expectedRevision ?? summary.revision) : undefined,
+        confirm_overwrite: forceRegenerate && summary ? Boolean(opts?.confirmOverwrite) : undefined,
       });
       if (!mountedRef.current) {
         return;
@@ -637,16 +833,31 @@ export function HistoryPage({
       }
       setSummary(doc);
       setSummaryDraft(doc.content_md);
+      if (SUMMARY_TEMPLATE_OPTIONS.some((o) => o.id === doc.template_id)) {
+        setSelectedTemplateId(doc.template_id as SummaryTemplateId);
+      }
       setEditingSummary(false);
+      setOverwritePrompt(null);
       setActiveTab('summary');
-      toast.success(forceRegenerate ? '会议纪要已重新生成' : '会议纪要生成完成');
+      toast.success(
+        forceRegenerate
+          ? `会议纪要已按「${getSummaryTemplateLabel(doc.template_id)}」重新生成${typeof doc.revision === 'number' ? `（v${doc.revision}）` : ''}`
+          : `会议纪要生成完成（${getSummaryTemplateLabel(doc.template_id)}${typeof doc.revision === 'number' ? ` · v${doc.revision}` : ''}）`,
+      );
     } catch (err) {
       if (
         mountedRef.current &&
         activeMeetingIdRef.current === targetMeetingId &&
         detailReqIdRef.current === capturedDetailReqId
       ) {
-        setError(formatError(err));
+        if (err instanceof ApiClientError && (err.code === 'SUMMARY_CONFLICT' || err.status === 409)) {
+          const msg = formatConflictReasonMessage(err.details?.reason, err.message);
+          setSummaryConflict(msg);
+          setError(msg);
+          toast.error(msg);
+        } else {
+          setError(formatError(err));
+        }
       }
     } finally {
       if (mountedRef.current) {
@@ -660,16 +871,18 @@ export function HistoryPage({
   };
 
   const handleSaveSummary = async () => {
-    if (!apiClient || !selectedMeetingId) {
+    if (!apiClient || !selectedMeetingId || !summary) {
       return;
     }
     const targetMeetingId = selectedMeetingId;
     const capturedDetailReqId = detailReqIdRef.current;
     setSavingIds((prev) => ({ ...prev, [targetMeetingId]: true }));
     setError(null);
+    setSummaryConflict(null);
     try {
       const updated = await apiClient.updateMeetingSummary(targetMeetingId, {
         content_md: summaryDraft,
+        expected_revision: summary.revision,
       });
       if (
         !mountedRef.current ||
@@ -688,7 +901,14 @@ export function HistoryPage({
         activeMeetingIdRef.current === targetMeetingId &&
         detailReqIdRef.current === capturedDetailReqId
       ) {
-        setError(formatError(err));
+        if (err instanceof ApiClientError && (err.code === 'SUMMARY_CONFLICT' || err.status === 409)) {
+          const msg = formatConflictReasonMessage(err.details?.reason, err.message);
+          setSummaryConflict(msg);
+          setError(msg);
+          toast.error(msg);
+        } else {
+          setError(formatError(err));
+        }
       }
     } finally {
       if (mountedRef.current) {
@@ -923,26 +1143,11 @@ function parseSummaryToBento(md: string): HistoryBentoQuad | null {
     return null;
   }
 
-  // Derive version/strategy comparison deltas cleanly from summary text without repeating Card 1 verbatim
-  const derivedChanges = explicitChanges
-    ? explicitChanges
-    : [
-        /200ms|降级/.test(trimmed)
-          ? '- 超时降级阈值：沿用 V2.1 核心下单 >200ms 降级放行 + 异步审计机制'
-          : '',
-        /300ms|大额转账|V2\.3/.test(trimmed)
-          ? '- V2.3 新增管控：补充大额转账 300ms 拦截转人工复核前端提示与文档'
-          : '',
-        /10%|切流|500 条|8ms/.test(trimmed)
-          ? '- 灰度范围与配额：首期按商户维度 10% 切流，Redis 单租户上限 500 条（P99 ≤ 8ms）'
-          : '',
-      ]
-        .filter(Boolean)
-        .join('\n') || '- 当前纪要正文未单列变更条目，关键决策请见左侧结论卡片。';
-
+  // Wave 22 (REV-H-06): Hardcoded keyword threshold inference permanently deleted.
+  // Only render explicit sections present in prd_review summaries without heuristic guessing.
   return {
     conclusions,
-    changes: derivedChanges,
+    changes: explicitChanges || '- 当前纪要正文未单列变更条目，关键决策请见左侧结论卡片。',
     flagged: flagged || '- 本场会议暂无遗留标疑项。',
     actions: actions || '- 暂无显式分配的行动待办。',
   };
@@ -1441,6 +1646,35 @@ function renderBentoLines(
           </div>
 
           {/* Screen D Embedded Cross-Meeting Search Box (unified single box) */}
+          <div className="mb-2 flex items-center gap-1 rounded-[8px] border border-hairline bg-canvas p-[3px] text-[11.5px]">
+            <button
+              type="button"
+              data-testid="history-sidebar-mode-meetings"
+              onClick={() => setViewMode('meetings')}
+              className={cn(
+                'flex-1 rounded-[6px] py-1 font-medium transition-colors',
+                viewMode === 'meetings'
+                  ? 'bg-surface font-semibold text-brand shadow-sm dark:text-brand-hover'
+                  : 'text-ink-secondary hover:text-ink-primary',
+              )}
+            >
+              历史会议
+            </button>
+            <button
+              type="button"
+              data-testid="history-sidebar-mode-actions"
+              onClick={() => setViewMode('all_actions')}
+              className={cn(
+                'flex flex-1 items-center justify-center gap-1 rounded-[6px] py-1 font-medium transition-colors',
+                viewMode === 'all_actions'
+                  ? 'bg-surface font-semibold text-brand shadow-sm dark:text-brand-hover'
+                  : 'text-ink-secondary hover:text-ink-primary',
+              )}
+            >
+              <CheckSquare className="h-3 w-3" />
+              <span>跨会待办</span>
+            </button>
+          </div>
           <form
             onSubmit={(e) => void handleRunSearch(e)}
             className="mb-[16px]"
@@ -1696,7 +1930,12 @@ function renderBentoLines(
 
         {/* Right Full-Height Detail Canvas */}
         <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-transparent">
-          {!apiClient ? (
+          {viewMode === 'all_actions' ? (
+            <CrossMeetingActionItemsView
+              apiClient={apiClient}
+              onJumpToMeetingUtterance={handleJumpToMeetingUtterance}
+            />
+          ) : !apiClient ? (
             <div className="p-4">
               <div className="flex w-full items-center gap-2.5 rounded-[14px] border border-hairline bg-surface px-4 py-3 text-xs text-ink-secondary">
                 <ServerOff className="h-4 w-4 shrink-0 text-ink-muted" />
@@ -1889,6 +2128,23 @@ function renderBentoLines(
                     >
                       <span>追问记录 ({qas.length})</span>
                     </button>
+
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={activeTab === 'actions'}
+                      data-testid="history-tab-actions"
+                      onClick={() => setActiveTab('actions')}
+                      className={cn(
+                        'inline-flex items-center gap-1.5 rounded-full px-[14px] py-[4.5px] text-[12.5px] leading-[18px] transition-all',
+                        activeTab === 'actions'
+                          ? 'bg-surface font-semibold text-[#2563EB] shadow-[0_1px_4px_rgba(15,23,42,0.06)] dark:text-brand-hover'
+                          : 'font-medium text-ink-secondary hover:text-ink-primary',
+                      )}
+                    >
+                      <CheckSquare className="h-3.5 w-3.5" />
+                      <span>行动项 ({actionItems.length})</span>
+                    </button>
                   </div>
 
                   {/* Secondary Actions Row (.tabs-actions) */}
@@ -2033,47 +2289,122 @@ function renderBentoLines(
                               <FileText className="h-5 w-5 text-brand dark:text-brand-hover" />
                             }
                             title="该会议尚未生成会议纪要"
-                            description="点击下方按钮即可基于转写、语义解释与知识库引用出处，一键生成结构化 Markdown 会议纪要。"
+                            description="选择内置纪要模板后，基于转写、语义解释与知识库引用出处生成结构化 Markdown 会议纪要。"
                             action={
-                              <Button
-                                variant="primary"
-                                size="md"
-                                data-testid="history-generate-summary-btn"
-                                disabled={!apiClient}
-                                onClick={() => void handleGenerateSummary(false)}
-                              >
-                                <Sparkles className="h-4 w-4" />
-                                <span>一键生成会议纪要</span>
-                              </Button>
+                              <div className="flex flex-wrap items-center justify-center gap-2">
+                                <select
+                                  aria-label="选择纪要模板"
+                                  data-testid="history-summary-template-select"
+                                  value={selectedTemplateId}
+                                  onChange={(e) =>
+                                    setSelectedTemplateId(e.target.value as SummaryTemplateId)
+                                  }
+                                  className="h-9 rounded-md border border-hairline bg-surface px-2.5 text-xs text-ink-primary"
+                                >
+                                  {SUMMARY_TEMPLATE_OPTIONS.map((opt) => (
+                                    <option key={opt.id} value={opt.id}>
+                                      {opt.label}（{opt.sectionCount} 节）
+                                    </option>
+                                  ))}
+                                </select>
+                                <Button
+                                  variant="primary"
+                                  size="md"
+                                  data-testid="history-generate-summary-btn"
+                                  disabled={!apiClient}
+                                  onClick={() => void handleGenerateSummary(false)}
+                                >
+                                  <Sparkles className="h-4 w-4" />
+                                  <span>一键生成会议纪要</span>
+                                </Button>
+                              </div>
                             }
                           />
                         )
                       ) : (() => {
-                        const bentoQuad = editingSummary ? null : parseSummaryToBento(summary.content_md);
+                        const bentoQuad =
+                          editingSummary || summary.template_id !== 'prd_review'
+                            ? null
+                            : parseSummaryToBento(summary.content_md);
                         return (
                           /* Xiaoqi Screen 06: Sleek Edit/Badge Strip + 4-Card Bento Summary */
                           <div className="space-y-[10px]">
-                            {editingSummary || summary.is_mock || summary.used_map_reduce ? (
-                              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[#E2E9F5] bg-surface/90 px-[16px] py-[8px] shadow-[0_2px_8px_rgba(37,99,235,0.03)] dark:border-hairline dark:bg-surface">
-                                <div className="flex flex-wrap items-center gap-2 text-xs">
-                                  {summary.is_mock ? (
-                                    <MockModeBadge compact label="模拟纪要（非真实云端）" />
-                                  ) : null}
-                                  {summary.used_map_reduce ? (
-                                    <Badge
-                                      variant="brand"
-                                      size="sm"
-                                      shape="pill"
-                                      data-testid="summary-map-reduce-badge"
-                                    >
-                                      Map-Reduce 长会议汇总
-                                    </Badge>
-                                  ) : null}
-                                  <span className="tabular-nums-strict text-[11.5px] text-ink-muted">
-                                    {summary.provider}/{summary.model} · 更新于{' '}
-                                    {formatIsoTime(summary.updated_at)}
-                                  </span>
-                                </div>
+                            {summaryConflict ? (
+                              <div
+                                role="alert"
+                                data-testid="history-summary-conflict-banner"
+                                className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-status-warning/40 bg-status-warning/10 px-4 py-2 text-xs text-amber-800 dark:text-amber-200"
+                              >
+                                <span>{summaryConflict}</span>
+                                <Button
+                                  variant="secondary"
+                                  size="xs"
+                                  data-testid="history-summary-reload-btn"
+                                  onClick={() => void reloadCurrentSummary()}
+                                >
+                                  <RefreshCw className="h-3 w-3" />
+                                  <span>重新加载最新版本</span>
+                                </Button>
+                              </div>
+                            ) : null}
+
+                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[#E2E9F5] bg-surface/90 px-[16px] py-[8px] shadow-[0_2px_8px_rgba(37,99,235,0.03)] dark:border-hairline dark:bg-surface">
+                              <div className="flex flex-wrap items-center gap-2 text-xs">
+                                <Badge
+                                  variant="default"
+                                  size="sm"
+                                  shape="pill"
+                                  data-testid="summary-template-badge"
+                                >
+                                  {getSummaryTemplateLabel(summary.template_id)}
+                                </Badge>
+                                <span
+                                  data-testid="summary-revision-badge"
+                                  className="tabular-nums-strict font-mono text-[11px] text-ink-muted"
+                                >
+                                  v{summary.revision}
+                                </span>
+                                {summary.is_mock ? (
+                                  <MockModeBadge compact label="模拟纪要（非真实云端）" />
+                                ) : null}
+                                {summary.used_map_reduce ? (
+                                  <Badge
+                                    variant="brand"
+                                    size="sm"
+                                    shape="pill"
+                                    data-testid="summary-map-reduce-badge"
+                                  >
+                                    Map-Reduce 长会议汇总
+                                  </Badge>
+                                ) : null}
+                                <span className="tabular-nums-strict text-[11.5px] text-ink-muted">
+                                  {summary.provider}/{summary.model} · 更新于{' '}
+                                  {formatIsoTime(summary.updated_at)}
+                                </span>
+                              </div>
+
+                              <div className="flex items-center gap-2">
+                                {!editingSummary ? (
+                                  <select
+                                    aria-label="切换纪要模板"
+                                    data-testid="history-summary-template-select"
+                                    value={selectedTemplateId}
+                                    onChange={(e) => {
+                                      const nextTpl = e.target.value as SummaryTemplateId;
+                                      setSelectedTemplateId(nextTpl);
+                                      if (nextTpl !== summary.template_id) {
+                                        void handleGenerateSummary(true, { templateId: nextTpl });
+                                      }
+                                    }}
+                                    className="h-7 rounded-md border border-hairline bg-surface px-2 text-[11.5px] text-ink-primary"
+                                  >
+                                    {SUMMARY_TEMPLATE_OPTIONS.map((opt) => (
+                                      <option key={opt.id} value={opt.id}>
+                                        {opt.label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                ) : null}
 
                                 {editingSummary ? (
                                   <div className="flex items-center gap-2">
@@ -2085,6 +2416,7 @@ function renderBentoLines(
                                       onClick={() => {
                                         setEditingSummary(false);
                                         setSummaryDraft(summary.content_md);
+                                        setSummaryConflict(null);
                                       }}
                                     >
                                       取消编辑
@@ -2106,7 +2438,7 @@ function renderBentoLines(
                                   </div>
                                 ) : null}
                               </div>
-                            ) : null}
+                            </div>
 
                             {editingSummary ? (
                               <div className="rounded-[16px] border border-[#E2E9F5] bg-surface p-[16px] shadow-[0_2px_10px_rgba(37,99,235,0.03)] dark:border-hairline">
@@ -2361,6 +2693,28 @@ function renderBentoLines(
                         })
                       )}
                     </div>
+                  ) : activeTab === 'actions' ? (
+                    /* Tab 5: 结构化行动项（Wave 22） */
+                    <MeetingActionItemsPanel
+                      apiClient={apiClient}
+                      meetingId={selectedMeeting.id}
+                      meetingTitle={selectedMeeting.title || selectedMeeting.id}
+                      sourceMode={selectedMeeting.source_mode}
+                      actionRevision={actionRevision}
+                      items={actionItems}
+                      utterances={utterances}
+                      summary={summary}
+                      hasUnsavedSummaryDraft={
+                        Boolean(summary) && editingSummary && summaryDraft !== summary?.content_md
+                      }
+                      targetModelLabel={activeTargetModelLabel}
+                      loading={loadingActionItems}
+                      onRefresh={refreshActionItems}
+                      onJumpToUtterance={(mid, uid) =>
+                        handleJumpToMeetingUtterance(mid, uid)
+                      }
+                      onCopyText={writeTextToClipboard}
+                    />
                   ) : (
                     /* Tab 4: 追问记录 */
                     <div data-testid="history-qa-panel" className="space-y-3">
@@ -2598,6 +2952,80 @@ function renderBentoLines(
           )}
           onResolve={(choice) => void handleResolveDepositConflict(choice)}
         />
+
+        {/* Wave 22 (CCR-024 G1-07): 模板切换 / 重新生成覆盖确认（含脏草稿保护） */}
+        <Dialog
+          open={overwritePrompt !== null}
+          onOpenChange={(open) => {
+            if (!open) {
+              if (summary && SUMMARY_TEMPLATE_OPTIONS.some((o) => o.id === summary.template_id)) {
+                setSelectedTemplateId(summary.template_id as SummaryTemplateId);
+              }
+              setOverwritePrompt(null);
+            }
+          }}
+        >
+          <DialogContent data-testid="summary-overwrite-dialog" className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>确认重新生成并覆盖纪要</DialogTitle>
+              <DialogDescription className="text-xs leading-relaxed">
+                将按模板「
+                {getSummaryTemplateLabel(overwritePrompt?.targetTemplateId)}
+                」重新生成并覆盖当前纪要（版本 v{overwritePrompt?.expectedRevision ?? 1}），旧版本不会自动保留历史副本。
+              </DialogDescription>
+            </DialogHeader>
+            {overwritePrompt?.hasDirtyDraft ? (
+              <div
+                role="alert"
+                data-testid="summary-dirty-draft-warning"
+                className="rounded-lg border border-status-warning/40 bg-status-warning/10 p-2.5 text-xs text-amber-800 dark:text-amber-200"
+              >
+                当前编辑器存在未保存的人工修改草稿。继续覆盖将丢弃该草稿；如需保留请先取消并保存修改。
+              </div>
+            ) : null}
+            <label className="flex items-center gap-2 text-xs text-ink-primary cursor-pointer">
+              <input
+                type="checkbox"
+                data-testid="summary-confirm-overwrite-checkbox"
+                checked={confirmOverwriteChecked}
+                onChange={(e) => setConfirmOverwriteChecked(e.target.checked)}
+              />
+              我已了解覆盖风险，确认重新生成纪要
+            </label>
+            <DialogFooter>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  if (summary && SUMMARY_TEMPLATE_OPTIONS.some((o) => o.id === summary.template_id)) {
+                    setSelectedTemplateId(summary.template_id as SummaryTemplateId);
+                  }
+                  setOverwritePrompt(null);
+                }}
+              >
+                取消
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                data-testid="summary-confirm-overwrite-btn"
+                disabled={!confirmOverwriteChecked || generatingSummary}
+                onClick={() => {
+                  if (!overwritePrompt) {
+                    return;
+                  }
+                  void handleGenerateSummary(true, {
+                    templateId: overwritePrompt.targetTemplateId,
+                    expectedRevision: overwritePrompt.expectedRevision,
+                    confirmOverwrite: true,
+                  });
+                }}
+              >
+                确认覆盖生成
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
         </div>
       </div>
     </TooltipProvider>
