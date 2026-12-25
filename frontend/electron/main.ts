@@ -21,6 +21,7 @@ import { BackendManager, ElectronFileLogger, isFileLoggingEnabled, resolveLogsDi
 import { createElectronCryptoProvider, SecretStore, type SecretBundle } from './secretStore';
 import { mergeImportedSettingsPreservingMachineConfig } from './settingsImportMerge';
 import { resolveSystemProxy } from './systemProxy';
+import { resolveMcpConfigInfo, runMcpSelfCheck } from './mcpProbe';
 import {
   buildDefaultExportFilename,
   countSecretsInBundle,
@@ -946,6 +947,29 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.INSTALL_UPDATE_NOW, () => appUpdater?.installNow() ?? false);
 
   ipcMain.handle(IPC_CHANNELS.DEFER_UPDATE_INSTALL, () => appUpdater?.deferInstall() ?? false);
+
+  ipcMain.handle(IPC_CHANNELS.GET_MCP_CONFIG_INFO, () =>
+    resolveMcpConfigInfo({
+      isPackaged: app.isPackaged,
+      resourcesPath: process.resourcesPath,
+      dataDir,
+    }),
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.TEST_MCP_CONNECTION,
+    async (
+      _event,
+      opts?: { overrideLauncherPath?: string; overrideDbPath?: string },
+    ) =>
+      runMcpSelfCheck({
+        isPackaged: app.isPackaged,
+        resourcesPath: process.resourcesPath,
+        dataDir,
+        overrideLauncherPath: opts?.overrideLauncherPath,
+        overrideDbPath: opts?.overrideDbPath,
+      }),
+  );
 
   ipcMain.handle(IPC_CHANNELS.GET_SECRET_STATUS, () => {
     if (!secretStore) {

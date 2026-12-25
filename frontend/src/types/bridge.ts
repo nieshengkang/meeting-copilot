@@ -234,6 +234,84 @@ export interface SettingsImportApplyResult {
   secretSyncResult?: SecretSyncResult;
 }
 
+export type McpLaunchMode = 'packaged' | 'development';
+
+export type McpProbeErrorKind =
+  | 'launcher_not_found'
+  | 'db_not_found'
+  | 'db_unreadable'
+  | 'unsafe_path'
+  | 'spawn_failed'
+  | 'handshake_timeout'
+  | 'protocol_error'
+  | 'process_exited';
+
+export type McpProbeStepId = 'spawn' | 'initialize' | 'tools_list' | 'close';
+
+export type McpProbeStepState = 'ok' | 'error' | 'skipped';
+
+export interface McpProbeStepResult {
+  id: McpProbeStepId;
+  label: string;
+  state: McpProbeStepState;
+  durationMs: number;
+  detail?: string;
+}
+
+export interface McpToolInfo {
+  name: string;
+  description: string;
+  inputSchema?: Record<string, unknown>;
+}
+
+export interface McpServerMeta {
+  name: string;
+  version: string;
+  protocolVersion: string;
+}
+
+export interface McpConfigSnippets {
+  claudeDesktop: string;
+  cursor: string;
+  deepseekHarness: string;
+}
+
+export interface McpConfigInfo {
+  mode: McpLaunchMode;
+  command: string;
+  args: string[];
+  cwd: string;
+  dataDir: string;
+  dbPath: string;
+  dbExists: boolean;
+  dbReadable: boolean;
+  launcherPath: string;
+  launcherExists: boolean;
+  docsPath: string;
+  serverMeta: McpServerMeta;
+  configSnippets: McpConfigSnippets;
+}
+
+export interface McpProbeResult {
+  ok: boolean;
+  checkedAt: number;
+  durationMs: number;
+  mode: McpLaunchMode;
+  command: string;
+  dbPath: string;
+  serverInfo?: {
+    name: string;
+    version: string;
+  };
+  protocolVersion?: string;
+  tools: McpToolInfo[];
+  toolCount: number;
+  errorKind?: McpProbeErrorKind;
+  errorMessage?: string;
+  stderrSnippet?: string;
+  steps: McpProbeStepResult[];
+}
+
 export interface CopilotBridgeApi {
   getBackendConnection(): Promise<BackendConnectionInfo>;
   getAppStatus(): Promise<AppStatusSnapshot>;
@@ -268,6 +346,11 @@ export interface CopilotBridgeApi {
     callback: (payload: OpenMainCitationPayload) => void,
   ) => () => void;
   exportSummaryPdf?: (req: ExportSummaryPdfRequest) => Promise<ExportSummaryPdfResult>;
+  getMcpConfigInfo?: () => Promise<McpConfigInfo>;
+  testMcpConnection?: (opts?: {
+    overrideLauncherPath?: string;
+    overrideDbPath?: string;
+  }) => Promise<McpProbeResult>;
 }
 
 declare global {

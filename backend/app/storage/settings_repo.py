@@ -91,6 +91,7 @@ def default_settings_dict() -> dict[str, Any]:
                 "model": "mock-embed",
             },
             "explain": {
+                "auto_explain": False,
                 "verbosity": "standard",
                 "explain_self": False,
                 "pause_seconds": 2.0,

@@ -174,6 +174,19 @@ export interface OpenLogsDirectoryResult {
 }
 
 export type {
+  McpConfigInfo,
+  McpConfigSnippets,
+  McpLaunchMode,
+  McpProbeErrorKind,
+  McpProbeResult,
+  McpProbeStepId,
+  McpProbeStepResult,
+  McpProbeStepState,
+  McpServerMeta,
+  McpToolInfo,
+} from './mcpProbe';
+
+export type {
   UpdatePhase,
   UpdateStateSnapshot,
   InstallDecision,
@@ -346,6 +359,12 @@ export interface CopilotBridgeApi {
   onUpdateStateChange?: (
     callback: (state: import('./updater').UpdateStateSnapshot) => void,
   ) => () => void;
+  /** 本地只读 MCP Server 配置信息与 stdio 握手自检（22 号裁决 / CCR-023） */
+  getMcpConfigInfo?: () => Promise<import('./mcpProbe').McpConfigInfo>;
+  testMcpConnection?: (opts?: {
+    overrideLauncherPath?: string;
+    overrideDbPath?: string;
+  }) => Promise<import('./mcpProbe').McpProbeResult>;
 }
 
 export const SPLASH_STATE_CHANNEL = 'copilot:splash-state' as const;
@@ -383,4 +402,6 @@ export const IPC_CHANNELS = {
   INSTALL_UPDATE_NOW: 'copilot:install-update-now',
   DEFER_UPDATE_INSTALL: 'copilot:defer-update-install',
   UPDATE_STATE_CHANGED: 'copilot:update-state-changed',
+  GET_MCP_CONFIG_INFO: 'copilot:get-mcp-config-info',
+  TEST_MCP_CONNECTION: 'copilot:test-mcp-connection',
 } as const;

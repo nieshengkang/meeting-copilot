@@ -214,6 +214,7 @@ export function MeetingPage({
   const connectivityResults = useSettingsStore((s) => s.connectivityResults);
   const loadAudioDevices = useSettingsStore((s) => s.loadAudioDevices);
   const verbosity = settings.explain.verbosity;
+  const autoExplain = Boolean(settings.explain.auto_explain);
   const updateExplain = useSettingsStore((s) => s.updateExplain);
   const saveSettings = useSettingsStore((s) => s.saveSettings);
 
@@ -955,8 +956,14 @@ export function MeetingPage({
 
   const handleExplainNow = () => {
     setActionError(null);
-    void triggerExplainNow(apiClient, isConnected ? sendControl : null).catch(() => {
-      // Error surfaced via store.lastError
+    void triggerExplainNow(apiClient, isConnected ? sendControl : null).catch((err) => {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? (err as { code?: string }).code
+          : undefined;
+      if (code === 'NO_UTTERANCE_TO_EXPLAIN') {
+        toast.info(err instanceof Error && err.message ? err.message : '暂无新内容可解释');
+      }
     });
   };
 
@@ -1443,6 +1450,7 @@ export function MeetingPage({
           utterances={utterances}
           verbosity={verbosity}
           explainingNow={explainingNow}
+          autoExplain={autoExplain}
           regeneratingSegmentIds={regeneratingSegmentIds}
           feedbackSubmittingIds={feedbackSubmittingIds}
           canTriggerExplain={Boolean((apiClient && meetingId) || isConnected)}
