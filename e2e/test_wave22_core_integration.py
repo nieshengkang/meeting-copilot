@@ -20,7 +20,6 @@ import os
 import queue
 import re
 import secrets
-import shutil
 import sqlite3
 import subprocess
 import sys
@@ -254,18 +253,19 @@ def _seed_v7_db_with_wal(db_path: Path, meeting_id: str = "mtg_v7_legacy") -> Pa
         raw.execute("DROP TABLE IF EXISTS action_item_suppressions")
         raw.execute("DELETE FROM schema_migrations WHERE version >= 8")
 
-        # Rebuild summaries without template_id/revision.
+        # Rebuild summaries without template_id/revision (keeping real v7 FK).
         raw.execute(
             """
             CREATE TABLE summaries_v7 (
               meeting_id TEXT PRIMARY KEY,
               content_md TEXT NOT NULL DEFAULT '',
               model TEXT NOT NULL DEFAULT '',
-              provider TEXT NOT NULL DEFAULT '',
+              provider TEXT NOT NULL DEFAULT 'mock',
               is_mock INTEGER NOT NULL DEFAULT 1,
               used_map_reduce INTEGER NOT NULL DEFAULT 0,
               created_at TEXT NOT NULL,
-              updated_at TEXT NOT NULL
+              updated_at TEXT NOT NULL,
+              FOREIGN KEY (meeting_id) REFERENCES meetings(id) ON DELETE CASCADE
             )
             """
         )
@@ -278,17 +278,17 @@ def _seed_v7_db_with_wal(db_path: Path, meeting_id: str = "mtg_v7_legacy") -> Pa
         raw.execute("DROP TABLE summaries")
         raw.execute("ALTER TABLE summaries_v7 RENAME TO summaries")
 
-        # Rebuild meetings without action_revision.
+        # Rebuild meetings without action_revision (keeping real v7 defaults and indexes).
         cols = [r[1] for r in raw.execute("PRAGMA table_info(meetings)").fetchall() if r[1] != "action_revision"]
         col_list = ", ".join(cols)
         raw.execute(
             """
             CREATE TABLE meetings_v7 (
               id TEXT PRIMARY KEY,
-              title TEXT NOT NULL,
-              kb_ids_json TEXT NOT NULL DEFAULT '["default"]',
+              title TEXT NOT NULL DEFAULT '',
+              kb_ids_json TEXT NOT NULL DEFAULT '[]',
+              status TEXT NOT NULL DEFAULT 'active',
               source_mode TEXT NOT NULL DEFAULT 'mock',
-              status TEXT NOT NULL DEFAULT 'ended',
               started_at TEXT NOT NULL,
               ended_at TEXT,
               duration_s INTEGER NOT NULL DEFAULT 0,
@@ -299,6 +299,8 @@ def _seed_v7_db_with_wal(db_path: Path, meeting_id: str = "mtg_v7_legacy") -> Pa
         raw.execute(f"INSERT INTO meetings_v7 ({col_list}) SELECT {col_list} FROM meetings")
         raw.execute("DROP TABLE meetings")
         raw.execute("ALTER TABLE meetings_v7 RENAME TO meetings")
+        raw.execute("CREATE INDEX IF NOT EXISTS idx_meetings_created_at ON meetings(created_at DESC)")
+        raw.execute("CREATE INDEX IF NOT EXISTS idx_meetings_status ON meetings(status)")
         raw.execute("PRAGMA foreign_keys = ON;")
         raw.execute("PRAGMA wal_checkpoint(TRUNCATE);")
     finally:
@@ -498,10 +500,8 @@ def test_s1_s13_v7_to_v8_migration_wal_backup_cascade_and_downgrade_hazard(tmp_p
             item_id = r_create.json()["id"]
             assert r_create.json()["evidence_status"] == "verified"
 
-            # S13: copy v8 DB and simulate bare-v7 writer overwriting summary without revision/template_id.
+            # S13: switch summary to brief_followup v2 first via API, then snapshot an isolated copy.
             bare_v7_copy = tmp_path / "bare_v7_downgrade_copy.db"
-            shutil.copy2(backend.db_path, bare_v7_copy)
-            # Switch summary to brief_followup v2 first via API.
             r_brief = client.post(
                 "/api/v1/meetings/mtg_v7_legacy/summary",
                 headers=backend.headers,
@@ -552,7 +552,6 @@ def test_s1_s13_v7_to_v8_migration_wal_backup_cascade_and_downgrade_hazard(tmp_p
                 cnt = chk_conn.execute(f"SELECT COUNT(*) FROM {tbl} WHERE meeting_id = 'mtg_v7_legacy'").fetchone()[0]
                 assert cnt == 0, f"{tbl} left {cnt} rows after meeting delete"
             assert chk_conn.execute("PRAGMA foreign_key_check").fetchall() == []
-            assert item_id is not None
         finally:
             chk_conn.close()
     finally:
@@ -831,13 +830,17 @@ def test_s5_cross_meeting_filters_wildcards_and_export_security(w22_backend: _Ba
         parsed_rows = list(csv.reader(io.StringIO(r_csv.text.lstrip("\ufeff"))))
         assert len(parsed_rows) == 4  # 1 header + 3 items.
         # Formula cells must be neutralized with leading single-quote prefix.
+        # Note: REST input strips leading \t and \u200b before persistence (raw Cc/Cf export
+        # neutralization is tested directly in backend/tests/test_wave22_action_api_export.py).
         flat_data = [cell for row in parsed_rows[1:] for cell in row]
         assert any(c.startswith("'=1+1") for c in flat_data), flat_data
         assert any(c.startswith("'+1") for c in flat_data), flat_data
         assert any(c.startswith("'-1") for c in flat_data), flat_data
         assert any(c.startswith("'@SUM") for c in flat_data), flat_data
+        assert any(c == "'=2+2" for c in flat_data), flat_data
+        assert any(c == "'=3+3" for c in flat_data), flat_data
 
-        # MD export: UTF-8 filename, escapes pipe/brackets/angle brackets/backticks, zero private quote.
+        # MD export: UTF-8 filename, escapes pipe/brackets/angle brackets/backticks, flattens newline, whitelist headers only.
         r_md = client.get("/api/v1/action-items/export?status=open&format=md", headers=w22_backend.headers)
         assert r_md.status_code == 200, r_md.text
         assert "text/markdown" in r_md.headers["content-type"].lower()
@@ -845,8 +848,12 @@ def test_s5_cross_meeting_filters_wildcards_and_export_security(w22_backend: _Ba
         assert "PRIVATE_QUOTE_MUST_NOT_EXPORT_999" not in r_md.text
         for cid in created_ids:
             assert cid not in r_md.text
+        assert len(parsed_rows[0]) == 10, parsed_rows[0]
         assert "\\|" in r_md.text
         assert "<tag>" not in r_md.text
+        assert "\\[link\\]\\(x\\)" in r_md.text, r_md.text
+        assert "\\`code\\`" in r_md.text, r_md.text
+        assert "-1 dash newline\\|pipe" in r_md.text, r_md.text
 
 
 # ---------------------------------------------------------------------------
@@ -1123,7 +1130,7 @@ def test_s10a_mcp_stdio_8_tools_v8_isolation_and_log_redaction(w22_backend: _Bac
         {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "get_meeting", "arguments": {"meeting_id": "mtg_mcp"}}},
         {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "get_transcript", "arguments": {"meeting_id": "mtg_mcp"}}},
         {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "get_summary", "arguments": {"meeting_id": "mtg_mcp"}}},
-        {"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "search_meetings", "arguments": {"query": "积分"}}},
+        {"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "search_meetings", "arguments": {"q": "积分"}}},
         {"jsonrpc": "2.0", "id": 8, "method": "tools/call", "params": {"name": "search_kb", "arguments": {"query": "积分"}}},
         {"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": "list_terms", "arguments": {}}},
         {"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "get_usage", "arguments": {}}},
@@ -1140,26 +1147,68 @@ def test_s10a_mcp_stdio_8_tools_v8_isolation_and_log_redaction(w22_backend: _Bac
     # Guessing list_action_items MUST fail with -32602.
     assert by_id[11]["error"]["code"] == -32602
 
-    # All 8 tool payloads must leak ZERO sentinels and ZERO v8-only metadata keys.
-    combined_payload = json.dumps([by_id[i] for i in range(2, 11)], ensure_ascii=False)
+    # Every one of the 8 approved tool calls must succeed without error and parse cleanly.
+    def _collect_keys(obj: Any, acc: set[str]) -> None:
+        if isinstance(obj, dict):
+            for k, v in obj.items():
+                acc.add(str(k))
+                _collect_keys(v, acc)
+        elif isinstance(obj, list):
+            for item in obj:
+                _collect_keys(item, acc)
+
+    inner_keys: set[str] = set()
+    inner_texts: list[str] = []
+    parsed_by_id: dict[int, Any] = {}
+    for req_id in range(3, 11):
+        resp = by_id[req_id]
+        assert "error" not in resp, f"MCP tool call id={req_id} errored: {resp}"
+        res = resp["result"]
+        assert res.get("isError") is False, f"MCP tool call id={req_id} returned isError: {res}"
+        text = res["content"][0]["text"]
+        inner_texts.append(text)
+        parsed = json.loads(text)
+        parsed_by_id[req_id] = parsed
+        _collect_keys(parsed, inner_keys)
+
+    # Confirm search_meetings actually queried v8 DB and matched mtg_mcp.
+    search_payload = parsed_by_id[7]
+    assert json.dumps(search_payload, ensure_ascii=False).find("mtg_mcp") >= 0, search_payload
+    assert json.dumps(parsed_by_id[3], ensure_ascii=False).find("mtg_mcp") >= 0, parsed_by_id[3]
+    assert json.dumps(parsed_by_id[6], ensure_ascii=False).find("mtg_mcp") >= 0, parsed_by_id[6]
+
+    # All 8 tool payloads must leak ZERO sentinels and ZERO v8-only metadata keys (parsed JSON dicts!).
+    combined_inner = "\n".join(inner_texts)
+    tools_json = json.dumps(tools, ensure_ascii=False)
     for key in ("explain", "qa", "voiceprint", "settings", "action_title", "action_req", "action_supp"):
-        assert sentinels[key] not in combined_payload, f"MCP leaked sentinel {key}"
-    for forbidden_key in ('"template_id"', '"action_revision"', '"revision"'):
-        assert forbidden_key not in combined_payload, f"MCP leaked v8 key {forbidden_key}"
+        assert sentinels[key] not in combined_inner, f"MCP leaked sentinel {key}"
+        assert sentinels[key] not in tools_json, f"MCP tools/list leaked sentinel {key}"
+    for forbidden_key in ("template_id", "action_revision", "revision"):
+        assert forbidden_key not in inner_keys, f"MCP leaked v8 dict key {forbidden_key}: {inner_keys}"
 
     # search_kb MUST stay local BM25 only (is_mock: true).
-    kb_inner = json.loads(by_id[8]["result"]["content"][0]["text"])
-    assert kb_inner.get("is_mock") is True
+    assert parsed_by_id[8].get("is_mock") is True
 
-    # Log redaction check across backend stderr AND daily log file (if created).
-    logs_text = w22_backend.stderr_text
+    # Stop backend FIRST so stderr reader thread drains completely and log file flushes.
+    w22_backend.stop()
+    stderr_logs = w22_backend.stderr_text
     log_dir = w22_backend.data_dir / "logs"
-    if log_dir.exists():
-        for log_file in log_dir.glob("backend-*.log"):
-            logs_text += "\n" + log_file.read_text(encoding="utf-8", errors="replace")
-    assert sentinels["query_q"] not in logs_text, "Backend logs leaked q sentinel!"
-    assert sentinels["query_owner"] not in logs_text, "Backend logs leaked owner sentinel!"
-    assert sentinels["action_title"] not in logs_text, "Backend logs leaked action_title sentinel!"
+    assert log_dir.exists(), f"Expected daily log directory at {log_dir}"
+    log_files = sorted(log_dir.glob("backend-*.log"))
+    assert len(log_files) >= 1, f"Expected at least one backend-*.log under {log_dir}"
+    file_logs = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in log_files)
+
+    # Verify BOTH sinks actually recorded action-items access logs for 200/401/405/422 (non-vacuous).
+    for sink_name, sink_text in (("stderr", stderr_logs), ("daily_log", file_logs)):
+        assert "/api/v1/action-items" in sink_text, f"{sink_name} missing /api/v1/action-items logs"
+        assert "/api/v1/action-items/export" in sink_text, f"{sink_name} missing /export logs"
+        for code in ("200", "401", "405", "422"):
+            assert re.search(rf"/api/v1/action-items[^\n]*\b{code}\b", sink_text), (
+                f"{sink_name} missing status {code} access log line:\n{sink_text}"
+            )
+        assert sentinels["query_q"] not in sink_text, f"{sink_name} leaked q sentinel!"
+        assert sentinels["query_owner"] not in sink_text, f"{sink_name} leaked owner sentinel!"
+        assert sentinels["action_title"] not in sink_text, f"{sink_name} leaked action_title sentinel!"
 
     # Also verify MCP server does NOT activate 9th tool on default build if --enable-action-items is passed.
     flag_resps, _flag_err, flag_rc = _stdio_mcp_session(

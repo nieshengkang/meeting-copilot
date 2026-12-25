@@ -21,7 +21,7 @@
 | 真实 Windows WASAPI 声卡采集与麦克风硬件 | **`NOT_EXECUTED`** | 本次不含真机声卡联调 |
 | 真实 Electron 桌面 GUI 交互 / 剪贴板粘贴 / 打包安装器 | **`NOT_EXECUTED`** | 桌面渲染与打包安装器验收不在本卡范围 |
 | **S7** Windows 安装器进程占用保护（`M22-OPS-001`） | **`NOT_EXECUTED`** | 另案放行，未启动 |
-| **S10-B** MCP 第 9 工具 `list_action_items`（`M22-BE-004` / `M22-QA-002`） | **`NOT_EXECUTED`** | 另案放行，未启动；`MCP_ACTION_ITEMS_BUILD_ENABLED` 保持 `False` |
+| **S10-B** MCP 第 9 工具 `list_action_items`（`M22-BE-004` / `M22-QA-002`） | **`NOT_EXECUTED`** | 另案放行，未启动；尚未在 `backend/app/mcp/*.py` 定义 `MCP_ACTION_ITEMS_BUILD_ENABLED` 常量（现行 MCP 仅含 8 工具且无该开关） |
 
 ## 2. 场景追踪矩阵（S1～S6、S8、S9、S10-A、S11～S13）
 
@@ -31,11 +31,11 @@
 | **S2** Anti-Fake、空结果与兼容重试 | PASS（`MOCK` / 协议桩） | `e2e::test_s2_s3_s4_s8_s11_action_items_lifecycle_auth_and_usage`（空转写 `404 TRANSCRIPT_NOT_FOUND`、Mock `{"items":[]}` 返回 `empty` 并保留人工项）+ `backend/tests/test_wave22_action_extract.py` + `test_wave22_provider_non_stream.py` |
 | **S3** 同会证据与长会议 | PASS（`MOCK` / 本地 `REAL`） | `e2e::test_s2_s3_s4_s8_s11`（跨会原句 `422`、合法原句 `verified` 且前缀 ≤ 400 字无 `...`、实质 `PATCH` 确定性降 `unverified` 并保留 `source_utterance_id`）+ `backend/tests/test_wave22_action_extract.py`（`task_span` 出现 ≠ 1、假设/否定/改派反例） |
 | **S4** 并发、幂等与人工保护 | PASS（`MOCK` / 本地 `REAL`） | `e2e::test_s2_s3_s4_s8_s11`（同 `request_id` 同载荷返 `409 already_processed`、异载荷返 `409 policy_conflict`、陈旧版本 `409`、`replace_all` 缺 `confirm_replace` 返 `422`）+ `backend/tests/test_wave22_action_storage.py`（部分唯一索引租约与 `joined` 状态） |
-| **S5** 删会级联、交叉筛选与导出安全 | PASS（本地 `REAL`） | `e2e::test_s5_cross_meeting_filters_wildcards_and_export_security`（`%`/`_`/`\` 字面转义、不存在 `meeting_id` 返 `200 []` 与空 CSV 表头、`=1+1`/`+1`/`-1`/`@SUM`/`\t=2+2`/`\u200b=3+3` 公式中和、`csv.reader` 回读行列一致、MD `\|` 转义与无 `<tag>`、无 `evidence_quote`/内部 ID/请求 ID、UTF-8 `Content-Disposition` + CORS `Access-Control-Expose-Headers`） |
+| **S5** 删会级联、交叉筛选与导出安全 | PASS（本地 `REAL`） | `e2e::test_s5_cross_meeting_filters_wildcards_and_export_security`（`%`/`_`/`\` 字面转义、不存在 `meeting_id` 返 `200 []` 与空 CSV 表头、`=1+1`/`+1`/`-1`/`@SUM` 与经 REST 归一化后的 `'=2+2`/`'=3+3` 公式中和、`csv.reader` 回读行列一致与 10 列白名单、MD `\|`/`\[link\]\(x\)`/`` \`code\` `` 转义与换行压平、无 `<tag>`/`evidence_quote`/内部 ID/请求 ID、UTF-8 `Content-Disposition` + CORS `Access-Control-Expose-Headers`）+ `backend/tests/test_wave22_action_api_export.py`（未剥离原始 `\t`/`\u200b`/`Cc`/`Cf` 直测导出中和） |
 | **S6** 四套内置模板、缓存优先、`extra="forbid"` 与 CAS | PASS（`MOCK` / 本地 `REAL`） | `e2e::test_s6_summary_templates_cache_first_strict_schema_and_cas`（默认 `prd_review` 7 H2、`weekly_sync` 5、`tech_design` 6、`brief_followup` 4；缓存优先不切换；`force_regenerate` 缺 `confirm_overwrite` 返 `422`、旧版本 `409`；`extra="forbid"` 拒 `system_prompt`/`tools`；未知模板 `422` 无回显；`PUT` 缺版本 `422`、旧版本 `409`、合法递增；纪要操作不改看板）+ `e2e/test_m5_v1_enhancements_smoke.py::test_m5_summary_generate_edit_and_markdown_export`（已按 D-9 适配 `expected_revision`） |
 | **S8** REST 契约与鉴权 | PASS（本地 `REAL`） | `e2e::test_s2_s3_s4_s8_s11`（无 Token 返 `401` 先于 `405`；鉴权后非 GET `/action-items/export` 直返 `405` + `Allow: GET`；非法 `format` 返 `400` 且禁回显；多余查询参数 `422`；删后重复删 `404`、重放创建 `409 already_processed` 不重建）+ `backend/tests/test_wave22_action_api_export.py` |
 | **S9** Provider 兼容与连接复用 | PASS（替身 / 本地回环 HTTP） | `backend/tests/test_wave22_provider_non_stream.py`（11 个既有子类实例化兼容、原生 `stream=False`、禁 `RemoteProtocolError` 重放、60s/300s 预算与连接复用） |
-| **S10-A** 默认 8 工具 MCP 只读隔离与日志脱敏 | PASS（本地 stdio `REAL`） | `e2e::test_s10a_mcp_stdio_8_tools_v8_isolation_and_log_redaction`（4 张禁表 `explanations`/`meeting_qas`/`utterance_voiceprints`/`app_settings` + 3 张 v8 表全植入哨兵；真实 stdio `tools/list` 恰为 8 工具；猜名 `list_action_items` 返 `-32602`；`--enable-action-items` 不扩权或安全非零退出；零哨兵及零 `template_id`/`action_revision`/`revision` 泄漏；`search_kb` `is_mock=true`；后端 `stderr` + 日志文件对 `200/401/405/422` 剥离 `q`/`owner` 哨兵）+ `backend/tests/test_mcp_server.py` |
+| **S10-A** 默认 8 工具 MCP 只读隔离与日志脱敏 | PASS（本地 stdio `REAL`） | `e2e::test_s10a_mcp_stdio_8_tools_v8_isolation_and_log_redaction`（4 张禁表 `explanations`/`meeting_qas`/`utterance_voiceprints`/`app_settings` + 3 张 v8 表全植入哨兵；真实 stdio `tools/list` 恰为 8 工具；8 个获批工具全部 `isError=false` 且 `search_meetings(q="积分")` / `list_meetings` / `get_summary` 实测命中 `mtg_mcp`；递归解析内层 JSON dict 键断言零 `template_id`/`action_revision`/`revision` 与零哨兵泄漏；猜名 `list_action_items` 返 `-32602`；`--enable-action-items` 不扩权或安全非零退出；`search_kb` `is_mock=true`；先 `stop()` 排空后分别校验后端 `stderr` 与 `backend-*.log` 双出口均含 `200/401/405/422` 访问日志且剥离 `q`/`owner`/`action_title` 哨兵）+ `backend/tests/test_wave22_action_api_export.py`（第 3 出口 `RecentErrorBufferHandler` 脱敏单测）+ `backend/tests/test_mcp_server.py` |
 | **S11** 费用、来源与失败一致性 | PASS（`MOCK` / 本地 `REAL`） | `e2e::test_s2_s3_s4_s8_s11`（Mock 提取 `estimated_cost_cny == 0.0`、`has_mock_usage == true`）+ `backend/tests/test_wave22_action_extract.py` + `test_wave22_summary_templates.py`（同事务用量结算、删会 `404` 零补账） |
 | **S12** 历史页端到端与静态防回归 | PASS（`MOCK` jsdom + 静态） | `frontend/tests/wave22ActionItemsAndTemplates.test.tsx`（8 tests）+ `e2e::test_s12_static_regression_rev_h06_deleted_and_no_electron_mcp_expansion`（`HistoryPage.tsx` 已彻底删除硬编码阈值猜测且零 `dangerouslySetInnerHTML`；`frontend/electron/**` 无 `list_action_items` / `enable-action-items`） |
 | **S13** 真实副本 WAL 备份、升级、裸 v7 写风险与回滚 | PASS（隔离副本 `REAL`） | `e2e::test_s1_s13_v7_to_v8_migration_wal_backup_cascade_and_downgrade_hazard`（未检查点 WAL 在线 `backup()` `integrity_check=ok` / `foreign_key_check=[]`；v7→v8 回填 `prd_review v1` 保留正文；隔离副本演示裸 v7 忽略 `template_id`/`revision` 导致的正文/标签错位风险，确认正式回滚须通过停写或兼容版保护） |
@@ -68,3 +68,16 @@
   1. `M22-FE-001` Round-2 非阻断备注：`frontend/src/components/history/summaryHelpers.ts:283` 短报头部 `> 数据来源：来源：模拟会议数据` 重复字样（纯文案细节）。
   2. `M22-GOV-002`（`REVIEW`）、`M22-BE-004` / `M22-QA-002`（MCP 第 9 工具 `S10-B`）与 `M22-OPS-001`（安装器 `S7`）均保持未放行/未执行状态。
   3. 真实云端 Key、真实 Windows WASAPI 与真实 Electron 桌面 GUI/安装包终验仍须在合入及发版前另案执行。
+
+## 5. Round-1 独立审查返工与复验（基线 `c52fd07` 之上）
+
+首轮零上下文只读独立审查（`d90f346b-c26c-440c-8d03-bbf084e6db33`）结论为 `NEEDS_REWORK`（`0B / 2H / 2M / 4L`，零产品缺陷、零禁改越界）。已逐项闭环：
+
+- **`H-1`**（`test_wave22_core_integration.py`）：修复双层 JSON 转义盲区，改为逐一 `json.loads(content[0].text)` 后递归收集所有字典键名，严格断言零 `template_id` / `action_revision` / `revision` 键泄漏。
+- **`H-2`**（`test_wave22_core_integration.py`）：`search_meetings` 入参由 `{"query": "积分"}` 修正为契约参数 `{"q": "积分"}`；并对 8 个工具调用（`id=3..10`）全部显式断言无 `error`、`isError is False`，以及 `search_meetings` / `list_meetings` / `get_summary` 实际命中 `mtg_mcp`。
+- **`M-1`**（`test_wave22_core_integration.py` + 本报告 §2）：在校验日志前显式 `w22_backend.stop()` 排空 `stderr` 线程与刷盘日志文件；强制断言 `log_dir.exists()` 且存在 `backend-*.log`；对 `stderr` 与 `daily_log` 两个出口分别断言非空且含 `/api/v1/action-items` 与 `/export` 的 `200/401/405/422` 访问日志行，再分别校验无哨兵泄漏；并明确第 3 出口 `RecentErrorBufferHandler` 由后端单测 `test_wave22_action_api_export.py` 覆盖。
+- **`M-2`**（`test_wave22_core_integration.py` + 本报告 §2）：`test_s5` 补全对经 REST 归一化后的 `'=2+2` / `'=3+3` 断言，并在报告中准确将未剥离原始 `\t`/`\u200b`/`Cc`/`Cf` 导出中和归因于 `backend/tests/test_wave22_action_api_export.py`。
+- **`L-1`~`L-4`**：修正 §1 `MCP_ACTION_ITEMS_BUILD_ENABLED` 尚未定义措辞；补齐 `_seed_v7_db_with_wal` 的 `summaries` 外键、真实默认值与 `idx_meetings_*` 索引；删除冗余 `shutil.copy2` 与 `assert item_id is not None` 及未使用 `shutil` 导入；强化 `test_s5` MD 导出 `\[link\]\(x\)`、`` \`code\` ``、换行压平与 10 列白名单表头断言。
+- **返工后精确复验（`task-982`）**：
+  - `git diff --check` → exit `0`
+  - `python -m pytest e2e/test_wave22_core_integration.py -v -rs`（`APP_OK` 指向 `wt-wave-22`）→ **`6 passed in 34.51s`**（`0 failed / 0 skipped`，exit `0`）
