@@ -63,7 +63,10 @@ _ACTION_ITEMS_SYSTEM_PROMPT = (
     "仅输出一个严格的 UTF-8 JSON 对象，不要包含代码围栏或额外文字。"
     '根对象仅包含键 "items"（数组，每项恰好包含 event、title、source_ref、task_span、owner_ref、due_text、priority 七个键）。'
     'event 取 "task" / "reassign" / "cancel"；priority 取 "high" / "medium" / "low"；'
-    "source_ref 与 owner_ref 只能取本窗提供的代号或 null；task_span 必须是原句中唯一出现的连续原文片段；"
+    'source_ref 取本窗行首方括号编号（如 "u1"）或 null；'
+    'owner_ref 取本窗提供的说话人代号（如 "s1"）或 null；'
+    'due_text 必须为字符串，若原句未提及明确截止时间必须填 ""（不要填 null），且不超过 120 字符；若提及截止时间须逐字摘自原句；'
+    "task_span 必须是该原句中逐字连续且唯一出现的原文片段；"
     "若没有明确行动项，请返回 {\"items\":[]}。"
 )
 
@@ -119,10 +122,11 @@ def compute_input_snapshot_digest_from_conn(conn: sqlite3.Connection, meeting_id
     status = str(mtg["status"]) if mtg is not None else ""
     utt_rows = conn.execute(
         """
-        SELECT id, speaker_id, start_ms, end_ms, text
-        FROM utterances
-        WHERE meeting_id = ?
-        ORDER BY start_ms ASC, created_at ASC, id ASC
+        SELECT u.id, u.speaker_id, u.start_ms, u.end_ms, u.text
+        FROM utterances u
+        INNER JOIN speakers s ON s.id = u.speaker_id
+        WHERE u.meeting_id = ?
+        ORDER BY u.start_ms ASC, u.created_at ASC, u.rowid ASC
         """,
         (meeting_id,),
     ).fetchall()
@@ -466,21 +470,24 @@ def parse_action_items_json_v1(
 
         source_ref = item["source_ref"]
         if source_ref is not None:
-            if not isinstance(source_ref, str) or not (1 <= len(source_ref.strip()) <= ACTION_ITEMS_MAX_REF_CHARS):
+            if not isinstance(source_ref, str) or len(source_ref.strip()) > ACTION_ITEMS_MAX_REF_CHARS:
                 raise _bad_schema_error("invalid_source_ref")
-            source_ref = source_ref.strip()
+            source_ref = source_ref.strip() or None
 
         owner_ref = item["owner_ref"]
         if owner_ref is not None:
-            if not isinstance(owner_ref, str) or not (1 <= len(owner_ref.strip()) <= ACTION_ITEMS_MAX_REF_CHARS):
+            if not isinstance(owner_ref, str) or len(owner_ref.strip()) > ACTION_ITEMS_MAX_REF_CHARS:
                 raise _bad_schema_error("invalid_owner_ref")
-            owner_ref = owner_ref.strip()
+            owner_ref = owner_ref.strip() or None
 
         due_text = item["due_text"]
-        if not isinstance(due_text, str):
-            raise _bad_schema_error("invalid_due_text")
-        clean_due = strip_unicode_whitespace(due_text)
-        if len(clean_due) > ACTION_ITEMS_MAX_DUE_CHARS:
+        if due_text is None:
+            clean_due = ""
+        elif isinstance(due_text, str):
+            clean_due = strip_unicode_whitespace(due_text)
+            if len(clean_due) > ACTION_ITEMS_MAX_DUE_CHARS:
+                raise _bad_schema_error("invalid_due_text")
+        else:
             raise _bad_schema_error("invalid_due_text")
 
         priority = item["priority"]
