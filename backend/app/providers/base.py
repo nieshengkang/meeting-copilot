@@ -6,10 +6,10 @@ import asyncio
 import time
 from abc import ABC, abstractmethod
 from collections import deque
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict
 
 import numpy as np
 
@@ -340,6 +340,63 @@ class ASRProvider(ConnectivityTestable, ABC):
         """Create an independent streaming ASR session for one audio channel."""
 
 
+class LLMTextMessage(TypedDict):
+    """Plain-text chat message for non-streaming completion (no multimodal arrays)."""
+
+    role: str
+    content: str
+
+
+@dataclass(frozen=True)
+class LLMToolCall:
+    """One structured tool call requested by the model (never executed by the provider)."""
+
+    id: str
+    name: str
+    arguments: str
+
+
+@dataclass(frozen=True)
+class LLMCompletionResponse:
+    """Non-streaming chat completion result with provenance taken from the Provider."""
+
+    content: str | None
+    tool_calls: tuple[LLMToolCall, ...] = ()
+    finish_reason: str | None = None
+    usage: dict[str, Any] | None = None
+    provider: str = ""
+    model: str = ""
+    is_mock: bool = False
+
+
+# CCR-024 §3.1: every window shares one 300s logical-task budget; single send capped at 60s.
+LLM_COMPLETION_TOTAL_BUDGET_S = 300.0
+LLM_COMPLETION_SINGLE_TIMEOUT_CAP_S = 60.0
+
+
+@dataclass
+class LLMCompletionBudget:
+    """Monotonic total budget and per-logical-task compatibility state.
+
+    Share one instance across all windows of a logical extraction task so total budget,
+    the single `response_format` compatibility retry, and sticky plain-format mode apply
+    per logical task. Independent counters are tracked separately.
+    """
+
+    total_budget_s: float = LLM_COMPLETION_TOTAL_BUDGET_S
+    started_monotonic: float = field(default_factory=time.monotonic)
+    format_retry_used: bool = False
+    plain_format_mode: bool = False
+    logical_tasks: int = 1
+    window_requests: int = 0
+    format_retries: int = 0
+    connect_attempts: int = 0
+    pool_discards: int = 0
+
+    def remaining_seconds(self) -> float:
+        return max(0.0, float(self.total_budget_s) - (time.monotonic() - self.started_monotonic))
+
+
 class LLMProvider(ConnectivityTestable, ABC):
     """Large language model provider abstraction (M4 streaming explain & follow-up Q&A)."""
 
@@ -362,6 +419,30 @@ class LLMProvider(ConnectivityTestable, ABC):
         temperature: float = 0.2,
     ) -> AsyncIterator[str]:
         """Stream chat completion text deltas for the given messages."""
+
+    async def complete_chat_response(
+        self,
+        messages: Sequence[Mapping[str, Any]],
+        *,
+        response_format: dict[str, Any] | None = None,
+        tools: list[dict[str, Any]] | None = None,
+        tool_choice: str | dict[str, Any] | None = None,
+        timeout_ms: int = 60000,
+        temperature: float = 0.1,
+        budget: LLMCompletionBudget | None = None,
+    ) -> LLMCompletionResponse:
+        """Non-streaming chat completion (`stream=False`) for structured extraction.
+
+        Non-abstract default explicitly fails for stream-only legacy doubles: it never
+        calls Mock and never concatenates `stream_chat` deltas as a structured result.
+        """
+        _ = (messages, response_format, tools, tool_choice, timeout_ms, temperature, budget)
+        raise AppError(
+            code=ErrorCode.PROVIDER_UNREACHABLE,
+            status_code=502,
+            message="LLM provider does not support non-streaming chat completion responses",
+            details={"reason": "non_stream_not_supported"},
+        )
 
 
 class EmbeddingProvider(ConnectivityTestable, ABC):

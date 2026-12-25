@@ -9,9 +9,11 @@ Architectural boundary:
 
 from __future__ import annotations
 
+import csv
 import html as html_lib
 import io
 import re
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -19,18 +21,37 @@ from docx import Document
 from docx.oxml.ns import qn
 
 from app.storage.meeting_repo import UtteranceView
+from app.storage.v1enh_repo import ActionItemWithMeetingRecord
 
 from .summary import build_export_filename
 
 TRANSCRIPT_EXPORT_FORMATS: tuple[str, ...] = ("srt", "vtt", "txt", "md")
 SUMMARY_EXPORT_FORMATS: tuple[str, ...] = ("md", "docx", "html")
+ACTION_ITEMS_EXPORT_FORMATS: tuple[str, ...] = ("md", "csv")
 TRANSCRIPT_EXPORT_CHANNELS: tuple[str, ...] = ("all", "loopback", "mic")
 
 TEXT_PLAIN_MEDIA_TYPE = "text/plain; charset=utf-8"
 VTT_MEDIA_TYPE = "text/vtt; charset=utf-8"
 MARKDOWN_MEDIA_TYPE = "text/markdown; charset=utf-8"
+CSV_MEDIA_TYPE = "text/csv; charset=utf-8"
 HTML_MEDIA_TYPE = "text/html; charset=utf-8"
 DOCX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@")
+_CSV_CTRL_PREFIXES = ("\t", "\r", "\n")
+_MD_ESCAPE_RE = re.compile(r"([\\|\[\]()<>`])")
+_ACTION_ITEMS_EXPORT_HEADERS: tuple[str, ...] = (
+    "会议名称",
+    "会议日期",
+    "任务",
+    "负责人",
+    "截止时间",
+    "优先级",
+    "状态",
+    "原句时间",
+    "证据状态",
+    "数据来源",
+)
 
 _MONO_FONT = "Consolas"
 _SUMMARY_FILENAME_SUFFIX = "-会议纪要.md"
@@ -534,3 +555,89 @@ def render_summary_html(content_md: str, *, title: str = "") -> str:
         "</body>\n"
         "</html>\n"
     )
+
+
+# ---------------------------------------------------------------------------
+# Wave 22 Action Items local export (MD / CSV, strict 10-column whitelist, REV-H-04)
+# ---------------------------------------------------------------------------
+
+
+def _escape_csv_formula(value: str) -> str:
+    """Dual-condition CSV formula-injection defense (`[REV-H-04]`).
+
+    Prepend `'` to the ORIGINAL value if:
+    1. raw value starts with Tab / CR / LF; OR
+    2. after skipping leading Unicode whitespace and `Cc`/`Cf` chars (incl. BOM & `\\u200b`),
+       the first remaining char is one of `= + - @`.
+    """
+    if not value:
+        return ""
+    if value.startswith(_CSV_CTRL_PREFIXES):
+        return f"'{value}"
+    idx = 0
+    length = len(value)
+    while idx < length:
+        ch = value[idx]
+        if ch.isspace() or unicodedata.category(ch) in ("Cc", "Cf"):
+            idx += 1
+            continue
+        if ch in _CSV_FORMULA_PREFIXES:
+            return f"'{value}"
+        break
+    return value
+
+
+def _escape_md_cell(value: str) -> str:
+    """Replace newlines with spaces and escape `\\ | [ ] ( ) < >` and backticks (`[REV-H-04]`)."""
+    flat = (value or "").replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
+    return _MD_ESCAPE_RE.sub(r"\\\1", flat)
+
+
+def _action_item_source_label(record: ActionItemWithMeetingRecord) -> str:
+    item = record.item
+    parts = [record.source_mode, item.origin]
+    if item.is_mock:
+        parts.append("mock")
+    return "/".join(parts)
+
+
+def _action_item_export_row(record: ActionItemWithMeetingRecord) -> tuple[str, ...]:
+    """Build exact 10-column whitelist row (NO quote text, NO internal IDs, NO request metadata)."""
+    item = record.item
+    meeting_date = (record.started_at or "")[:10]
+    src_time = _format_clock(item.source_start_ms) if item.source_start_ms is not None else ""
+    evidence_label = "原文已定位" if item.evidence_status == "verified" else "待核对"
+    return (
+        record.meeting_title,
+        meeting_date,
+        item.title,
+        item.owner_name,
+        item.due_text,
+        item.priority,
+        item.status,
+        src_time,
+        evidence_label,
+        _action_item_source_label(record),
+    )
+
+
+def render_action_items_csv(records: Sequence[ActionItemWithMeetingRecord]) -> bytes:
+    """Render UTF-8 BOM + CRLF CSV with dual-condition formula injection defense."""
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\r\n", quoting=csv.QUOTE_MINIMAL)
+    writer.writerow(_ACTION_ITEMS_EXPORT_HEADERS)
+    for rec in records:
+        row = _action_item_export_row(rec)
+        writer.writerow([_escape_csv_formula(cell) for cell in row])
+    return b"\xef\xbb\xbf" + buf.getvalue().encode("utf-8")
+
+
+def render_action_items_md(records: Sequence[ActionItemWithMeetingRecord]) -> str:
+    """Render a safe local Markdown table with escaped cell content (no raw HTML/links)."""
+    header_line = "| " + " | ".join(_ACTION_ITEMS_EXPORT_HEADERS) + " |"
+    sep_line = "| " + " | ".join("---" for _ in _ACTION_ITEMS_EXPORT_HEADERS) + " |"
+    lines = ["# 行动项清单", "", header_line, sep_line]
+    for rec in records:
+        row = _action_item_export_row(rec)
+        lines.append("| " + " | ".join(_escape_md_cell(cell) for cell in row) + " |")
+    return "\n".join(lines) + "\n"

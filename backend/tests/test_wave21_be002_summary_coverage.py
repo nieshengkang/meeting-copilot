@@ -706,7 +706,9 @@ def test_ac3_manual_edit_and_export_keep_all_fields(tmp_path: Path) -> None:
         assert all(h in original.content_md for h in SUMMARY_SECTION_HEADINGS)
 
         edited_md = original.content_md + "\n- 人工编辑：M21BE002-MANUAL 保留。\n"
-        updated = service.update_summary("mtg_w21_be002_edit", content_md=edited_md)
+        updated = service.update_summary(
+            "mtg_w21_be002_edit", content_md=edited_md, expected_revision=original.revision
+        )
         assert updated.content_md == edited_md
         for field in ("model", "provider", "is_mock", "used_map_reduce"):
             assert getattr(updated, field) == getattr(original, field)

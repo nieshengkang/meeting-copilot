@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 import hashlib
+import json
 import math
 import re
 import time
 from typing import Any
 
+from app.core.errors import AppError, ErrorCode
 from app.providers.audio_resampler import FRAME_DURATION_MS, compute_pcm_rms
 from app.providers.base import (
     ASRErrorCallback,
@@ -25,6 +27,8 @@ from app.providers.base import (
     ConnectivityResult,
     EmbeddingBatchResult,
     EmbeddingProvider,
+    LLMCompletionBudget,
+    LLMCompletionResponse,
     LLMProvider,
 )
 
@@ -405,6 +409,60 @@ class MockLLMProvider(LLMProvider):
         mid = max(1, len(text) // 2)
         yield text[:mid]
         yield text[mid:]
+
+    async def complete_chat_response(
+        self,
+        messages: Sequence[Mapping[str, Any]],
+        *,
+        response_format: dict[str, Any] | None = None,
+        tools: list[dict[str, Any]] | None = None,
+        tool_choice: str | dict[str, Any] | None = None,
+        timeout_ms: int = 60000,
+        temperature: float = 0.1,
+        budget: LLMCompletionBudget | None = None,
+    ) -> LLMCompletionResponse:
+        """Deterministic non-streaming Mock response (`is_mock=True`, never runs tools)."""
+        _ = (tools, tool_choice, timeout_ms, temperature)
+        clean_contents: list[str] = []
+        for item in messages:
+            if not isinstance(item, Mapping):
+                raise AppError(
+                    code=ErrorCode.VALIDATION_ERROR,
+                    status_code=422,
+                    message="Non-streaming chat messages require string role and plain text content",
+                )
+            role = item.get("role")
+            content = item.get("content")
+            if not isinstance(role, str) or not role.strip() or not isinstance(content, str):
+                raise AppError(
+                    code=ErrorCode.VALIDATION_ERROR,
+                    status_code=422,
+                    message="Non-streaming chat messages require string role and plain text content",
+                )
+            clean_contents.append(content)
+        if budget is not None:
+            if budget.remaining_seconds() <= 0.0:
+                raise AppError(
+                    code=ErrorCode.PROVIDER_TIMEOUT,
+                    status_code=504,
+                    message="LLM non-streaming total budget exhausted before request",
+                    details={"network": {"mode": "mock", "stage": "total_budget"}},
+                )
+            budget.window_requests += 1
+        user_content = "\n".join(clean_contents).strip()
+        if isinstance(response_format, Mapping) and response_format.get("type") == "json_object":
+            content = json.dumps({"items": []}, ensure_ascii=False)
+        else:
+            content = f"[模拟回答] 已收到问题并基于本地上下文完成分析：{user_content[:80]}"
+        return LLMCompletionResponse(
+            content=content,
+            tool_calls=(),
+            finish_reason="stop",
+            usage=None,
+            provider=self.provider_name,
+            model=self.model_name,
+            is_mock=True,
+        )
 
 
 class MockEmbeddingProvider(EmbeddingProvider):

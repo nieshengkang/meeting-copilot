@@ -37,7 +37,12 @@ export type ApiErrorCode =
   | 'TERM_NOT_FOUND'
   | 'TERM_CONFLICT'
   // Contract 05 §3.5 (Wave 16 多格式导出 / 20 号增量裁决)
-  | 'TRANSCRIPT_NOT_FOUND';
+  | 'TRANSCRIPT_NOT_FOUND'
+  // Wave 22 (CCR-024: Action Items & Summary Templates CAS)
+  | 'METHOD_NOT_ALLOWED'
+  | 'ACTION_ITEM_NOT_FOUND'
+  | 'ACTION_ITEM_CONFLICT'
+  | 'SUMMARY_CONFLICT';
 
 export interface ApiErrorDetail {
   code: ApiErrorCode | string;
@@ -961,12 +966,31 @@ export interface WsAskDonePayload {
 // Contract 05 — Summary, History Search, Glossary & Usage (M5 V1.0)
 // ============================================================================
 
+export type ConflictReason =
+  | 'stale_revision'
+  | 'stale_input'
+  | 'already_processed'
+  | 'inflight_conflict'
+  | 'policy_conflict'
+  | 'evidence_conflict'
+  | 'replace_not_eligible';
+
+export type SummaryTemplateId =
+  | 'prd_review'
+  | 'weekly_sync'
+  | 'tech_design'
+  | 'brief_followup';
+
 export interface GenerateMeetingSummaryRequest {
   force_regenerate?: boolean;
+  template_id?: SummaryTemplateId;
+  expected_revision?: number;
+  confirm_overwrite?: boolean;
 }
 
 export interface UpdateMeetingSummaryRequest {
   content_md: string;
+  expected_revision: number;
 }
 
 export interface MeetingSummaryDocument {
@@ -976,8 +1000,124 @@ export interface MeetingSummaryDocument {
   provider: string;
   is_mock: boolean;
   used_map_reduce: boolean;
+  template_id: SummaryTemplateId | string;
+  revision: number;
   created_at: string;
   updated_at: string;
+}
+
+// ============================================================================
+// Wave 22 — Structured Action Items (Contract 05 §1.7 & §3.6, CCR-024)
+// ============================================================================
+
+export type ActionItemPriority = 'high' | 'medium' | 'low';
+export type ActionItemStatus = 'open' | 'done' | 'cancelled';
+export type ActionItemStatusFilter = 'open' | 'done' | 'cancelled' | 'all';
+export type ActionItemEvidenceStatus = 'verified' | 'unverified';
+export type ActionItemOrigin = 'ai' | 'manual';
+export type ActionItemReplaceMode = 'keep_edited' | 'replace_all';
+export type ActionItemExtractOutcome = 'updated' | 'unchanged' | 'empty';
+export type ActionItemsExportFormat = 'md' | 'csv';
+
+export interface ActionItemRecord {
+  id: string;
+  meeting_id: string;
+  title: string;
+  owner_speaker_id: string | null;
+  owner_name: string;
+  due_text: string;
+  priority: ActionItemPriority;
+  status: ActionItemStatus;
+  source_utterance_id: string | null;
+  source_start_ms: number | null;
+  evidence_quote: string;
+  evidence_status: ActionItemEvidenceStatus;
+  origin: ActionItemOrigin;
+  edited_by_user: boolean;
+  model: string;
+  provider: string;
+  is_mock: boolean;
+  created_at: string;
+  updated_at: string;
+  action_revision: number;
+}
+
+export interface ActionItemWithMeeting extends ActionItemRecord {
+  meeting_title: string;
+  started_at: string | null;
+  source_mode: MeetingSourceMode | string;
+}
+
+export interface MeetingActionItemsResponse {
+  meeting_id: string;
+  action_revision: number;
+  items: ActionItemRecord[];
+}
+
+export interface ActionItemExtractRequest {
+  request_id: string;
+  expected_revision: number;
+  replace_mode?: ActionItemReplaceMode;
+  confirm_replace?: boolean;
+}
+
+export interface ActionItemsExtractResponse {
+  meeting_id: string;
+  action_revision: number;
+  outcome: ActionItemExtractOutcome;
+  extracted_count: number;
+  kept_count: number;
+  is_mock: boolean;
+  items: ActionItemRecord[];
+}
+
+export interface ActionItemCreateRequest {
+  request_id: string;
+  expected_revision: number;
+  title: string;
+  owner_name?: string;
+  owner_speaker_id?: string | null;
+  due_text?: string;
+  priority?: ActionItemPriority;
+  source_utterance_id?: string | null;
+}
+
+export interface ActionItemPatchRequest {
+  expected_revision: number;
+  title?: string;
+  owner_name?: string;
+  owner_speaker_id?: string | null;
+  due_text?: string;
+  priority?: ActionItemPriority;
+  status?: ActionItemStatus;
+}
+
+export interface ActionItemDeleteResponse {
+  deleted: boolean;
+  id: string;
+  action_revision: number;
+}
+
+export interface ActionItemsListQuery {
+  meeting_id?: string;
+  status?: ActionItemStatusFilter;
+  owner?: string;
+  q?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface ActionItemsListResponse {
+  items: ActionItemWithMeeting[];
+  total: number;
+}
+
+export interface ActionItemsExportQuery {
+  meeting_id?: string;
+  status?: ActionItemStatusFilter;
+  owner?: string;
+  q?: string;
+  format?: ActionItemsExportFormat;
 }
 
 export interface ExportSummaryMarkdownResult {

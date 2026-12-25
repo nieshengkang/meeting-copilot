@@ -35,6 +35,7 @@ nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
+  include: installer-mcp.nsh
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: Meeting Copilot

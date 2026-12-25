@@ -388,11 +388,11 @@ export function App() {
         })
         .catch(() => {
           if (!cancelled) {
-            setAppVersion('1.13.3');
+            setAppVersion('1.14.0');
           }
         });
     } else {
-      setAppVersion('1.13.3');
+      setAppVersion('1.14.0');
     }
     return () => {
       cancelled = true;
@@ -823,7 +823,7 @@ export function App() {
                     data-testid="first-launch-titlebar-label"
                     className="sr-only"
                   >
-                    首次启动引导 · Meeting Copilot v{appVersion ?? '1.13.3'}
+                    首次启动引导 · Meeting Copilot v{appVersion ?? '1.14.0'}
                   </span>
                 </div>
 
