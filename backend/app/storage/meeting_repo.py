@@ -35,6 +35,7 @@ class MeetingRecord:
     ended_at: str | None
     duration_s: int
     created_at: str
+    action_revision: int = 0
 
 
 @dataclass(frozen=True)
@@ -154,6 +155,7 @@ def _is_auto_generated_speaker_name(name: str) -> bool:
 
 
 def _row_to_meeting(row: Any) -> MeetingRecord:
+    keys = set(row.keys())
     return MeetingRecord(
         id=str(row["id"]),
         title=str(row["title"]),
@@ -164,6 +166,11 @@ def _row_to_meeting(row: Any) -> MeetingRecord:
         ended_at=str(row["ended_at"]) if row["ended_at"] is not None else None,
         duration_s=int(row["duration_s"]),
         created_at=str(row["created_at"]),
+        action_revision=(
+            int(row["action_revision"])
+            if "action_revision" in keys and row["action_revision"] is not None
+            else 0
+        ),
     )
 
 
@@ -920,7 +927,28 @@ class MeetingRepository:
         created_ids: list[str] = []
         updated_ids: list[str] = []
         removed_records: list[SpeakerRecord] = []
-        with self._db.connection() as conn:
+        with self._db.write_transaction() as conn:
+            # [REV-M-05] Step 1: snapshot action_items(id, owner_speaker_id) before reassigning utterances.
+            has_ai_table = (
+                conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'action_items'"
+                ).fetchone()
+                is not None
+            )
+            action_owner_snapshot: list[tuple[str, str]] = []
+            if has_ai_table:
+                action_owner_snapshot = [
+                    (str(r["id"]), str(r["owner_speaker_id"]))
+                    for r in conn.execute(
+                        """
+                        SELECT id, owner_speaker_id
+                        FROM action_items
+                        WHERE meeting_id = ? AND owner_speaker_id IS NOT NULL
+                        """,
+                        (meeting_id,),
+                    ).fetchall()
+                ]
+
             # 1) Resolve targets, creating speakers for unseen `new_<n>` keys.
             resolved: dict[str, str] = {}
             for _utterance_id, speaker_key in assignments:
@@ -1070,6 +1098,28 @@ class MeetingRepository:
                     (centroid.tobytes(), duration_ms, now, speaker_id),
                 )
                 updated_ids.append(speaker_id)
+
+            # [REV-M-05] Step 3: BEFORE cleaning empty temporary speakers, restore still-valid
+            # owner_speaker_id bindings against the final participating speakers set (e.g. s1 <-> s2 swaps).
+            if has_ai_table and action_owner_snapshot:
+                final_participants = {
+                    str(r["speaker_id"])
+                    for r in conn.execute(
+                        "SELECT DISTINCT speaker_id FROM utterances WHERE meeting_id = ?",
+                        (meeting_id,),
+                    ).fetchall()
+                }
+                for item_id, orig_speaker_id in action_owner_snapshot:
+                    if orig_speaker_id not in final_participants:
+                        continue
+                    conn.execute(
+                        """
+                        UPDATE action_items
+                        SET owner_speaker_id = ?, evidence_status = 'unverified', updated_at = ?
+                        WHERE id = ? AND meeting_id = ? AND owner_speaker_id IS NULL
+                        """,
+                        (orig_speaker_id, now, item_id, meeting_id),
+                    )
 
             # 5) Remove empty temporary speakers (fail-safe: never user-renamed ones).
             for speaker_id in sorted(source_ids):

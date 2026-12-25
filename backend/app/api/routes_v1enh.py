@@ -10,6 +10,14 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 
 from app.api.schemas import (
+    ActionItemCreateRequest,
+    ActionItemDeleteResponse,
+    ActionItemExtractRequest,
+    ActionItemPatchRequest,
+    ActionItemResponse,
+    ActionItemsExtractResponse,
+    ActionItemsListResponse,
+    ActionItemWithMeetingResponse,
     ActiveTermsResponse,
     DailyUsageItemResponse,
     KBTermCreateRequest,
@@ -18,6 +26,7 @@ from app.api.schemas import (
     KBTermItemResponse,
     KBTermListResponse,
     KBTermUpdateRequest,
+    MeetingActionItemsResponse,
     MeetingDeleteResponse,
     MeetingHistoryItemResponse,
     MeetingHistoryListResponse,
@@ -36,10 +45,11 @@ from app.api.schemas import (
     UsageSummaryResponse,
     UsageWindowResponse,
 )
+from app.core.errors import AppError, ErrorCode
 from app.core.security import require_auth_token
 from app.domain.v1enh.export import ExportArtifact
 from app.domain.v1enh.service import V1EnhService
-from app.storage.v1enh_repo import KBTermRecord, SummaryRecord
+from app.storage.v1enh_repo import ActionItemRecord, KBTermRecord, SummaryRecord
 
 router = APIRouter(
     prefix="/api/v1",
@@ -48,6 +58,9 @@ router = APIRouter(
 )
 
 _UNSAFE_FILENAME_CHARS_RE = re.compile(r"[^A-Za-z0-9._-]+")
+_ACTION_ITEM_ID_RE = re.compile(r"^act_[0-9a-f]{32}$")
+_ALLOWED_EXPORT_QUERY_KEYS = frozenset({"meeting_id", "status", "owner", "q", "format"})
+_ALLOWED_DELETE_QUERY_KEYS = frozenset({"expected_revision"})
 
 
 def _get_v1enh_service(request: Request) -> V1EnhService:
@@ -459,3 +472,239 @@ async def get_usage_daily_route(
             for day in result.days
         ],
     )
+
+
+# ---------------------------------------------------------------------------
+# Wave 22 Structured Action Items REST Routes (Contract 05 §3.6, CCR-024 G1-08)
+# IMPORTANT: static `/action-items/export` MUST be registered BEFORE `/action-items/{item_id}`!
+# ---------------------------------------------------------------------------
+
+
+def _to_action_item_response(rec: ActionItemRecord) -> ActionItemResponse:
+    return ActionItemResponse(
+        id=rec.id,
+        meeting_id=rec.meeting_id,
+        title=rec.title,
+        owner_speaker_id=rec.owner_speaker_id,
+        owner_name=rec.owner_name,
+        due_text=rec.due_text,
+        priority=rec.priority,  # type: ignore[arg-type]
+        status=rec.status,  # type: ignore[arg-type]
+        source_utterance_id=rec.source_utterance_id,
+        source_start_ms=rec.source_start_ms,
+        evidence_quote=rec.evidence_quote,
+        evidence_status=rec.evidence_status,  # type: ignore[arg-type]
+        origin=rec.origin,  # type: ignore[arg-type]
+        edited_by_user=rec.edited_by_user,
+        model=rec.model,
+        provider=rec.provider,
+        is_mock=rec.is_mock,
+        created_at=rec.created_at,
+        updated_at=rec.updated_at,
+        action_revision=rec.action_revision,
+    )
+
+
+def _validate_action_item_id(item_id: str) -> None:
+    if not _ACTION_ITEM_ID_RE.match(item_id):
+        raise AppError(
+            code=ErrorCode.VALIDATION_ERROR,
+            status_code=422,
+            message="Invalid action item identifier",
+            details={},
+        )
+
+
+@router.get("/meetings/{meeting_id}/action-items", response_model=MeetingActionItemsResponse)
+async def list_meeting_action_items_route(
+    meeting_id: str,
+    request: Request,
+) -> MeetingActionItemsResponse:
+    service = _get_v1enh_service(request)
+    rev, items = service.list_meeting_action_items(meeting_id)
+    return MeetingActionItemsResponse(
+        meeting_id=meeting_id,
+        action_revision=rev,
+        items=[_to_action_item_response(item) for item in items],
+    )
+
+
+@router.post(
+    "/meetings/{meeting_id}/action-items/extract",
+    response_model=ActionItemsExtractResponse,
+)
+async def extract_meeting_action_items_route(
+    meeting_id: str,
+    payload: ActionItemExtractRequest,
+    request: Request,
+) -> ActionItemsExtractResponse:
+    service = _get_v1enh_service(request)
+    result = await service.extract_action_items(
+        meeting_id,
+        request_id=payload.request_id,
+        expected_revision=payload.expected_revision,
+        replace_mode=payload.replace_mode,
+        confirm_replace=payload.confirm_replace,
+    )
+    return ActionItemsExtractResponse(
+        meeting_id=result.meeting_id,
+        action_revision=result.action_revision,
+        outcome=result.outcome,  # type: ignore[arg-type]
+        extracted_count=result.extracted_count,
+        kept_count=result.kept_count,
+        is_mock=result.is_mock,
+        items=[_to_action_item_response(item) for item in result.items],
+    )
+
+
+@router.post(
+    "/meetings/{meeting_id}/action-items",
+    response_model=ActionItemResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_meeting_action_item_route(
+    meeting_id: str,
+    payload: ActionItemCreateRequest,
+    request: Request,
+) -> ActionItemResponse:
+    service = _get_v1enh_service(request)
+    rec = service.create_action_item(
+        meeting_id,
+        request_id=payload.request_id,
+        expected_revision=payload.expected_revision,
+        title=payload.title,
+        owner_name=payload.owner_name,
+        owner_speaker_id=payload.owner_speaker_id,
+        due_text=payload.due_text,
+        priority=payload.priority,
+        source_utterance_id=payload.source_utterance_id,
+    )
+    return _to_action_item_response(rec)
+
+
+@router.get("/action-items", response_model=ActionItemsListResponse)
+async def list_action_items_route(
+    request: Request,
+    meeting_id: str | None = Query(default=None),
+    status_filter: str = Query(default="open", alias="status"),
+    owner: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+) -> ActionItemsListResponse:
+    service = _get_v1enh_service(request)
+    rows, total = service.list_action_items(
+        meeting_id=meeting_id,
+        status=status_filter,
+        owner=owner,
+        q=q,
+        limit=limit,
+        offset=offset,
+    )
+    return ActionItemsListResponse(
+        items=[
+            ActionItemWithMeetingResponse(
+                **_to_action_item_response(r.item).model_dump(),
+                meeting_title=r.meeting_title,
+                started_at=r.started_at,
+                source_mode=r.source_mode,
+            )
+            for r in rows
+        ],
+        total=total,
+    )
+
+
+@router.get("/action-items/export")
+async def export_action_items_route(
+    request: Request,
+    meeting_id: str | None = Query(default=None),
+    status_filter: str = Query(default="open", alias="status"),
+    owner: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+    format: str = Query(default="md"),
+) -> Response:
+    # Reject pagination or unexpected query params explicitly (FastAPI ignores unknown params).
+    extra_keys = set(request.query_params.keys()) - _ALLOWED_EXPORT_QUERY_KEYS
+    if extra_keys:
+        raise AppError(
+            code=ErrorCode.VALIDATION_ERROR,
+            status_code=422,
+            message="Unexpected query parameters for action-items export",
+            details={},
+        )
+    service = _get_v1enh_service(request)
+    artifact = await asyncio.to_thread(
+        service.export_action_items,
+        format=format,
+        meeting_id=meeting_id,
+        status=status_filter,
+        owner=owner,
+        q=q,
+    )
+    return _attachment_response(artifact, ascii_stem="action-items")
+
+
+# [NEW-H-01] Explicit authenticated non-GET handler on static `/action-items/export`
+# registered BEFORE `/action-items/{item_id}` (does NOT intercept CORS OPTIONS).
+@router.api_route(
+    "/action-items/export",
+    methods=["POST", "PUT", "PATCH", "DELETE"],
+)
+async def reject_non_get_action_items_export_route() -> Response:
+    raise AppError(
+        code=ErrorCode.METHOD_NOT_ALLOWED,
+        status_code=405,
+        message="Method not allowed; use GET for action-items export",
+        details={},
+        headers={"Allow": "GET"},
+    )
+
+
+@router.patch("/action-items/{item_id}", response_model=ActionItemResponse)
+async def update_action_item_route(
+    item_id: str,
+    payload: ActionItemPatchRequest,
+    request: Request,
+) -> ActionItemResponse:
+    _validate_action_item_id(item_id)
+    service = _get_v1enh_service(request)
+    fields: dict[str, object] = {}
+    for key in payload.model_fields_set:
+        if key == "expected_revision":
+            continue
+        fields[key] = getattr(payload, key)
+    rec = service.update_action_item(
+        item_id,
+        expected_revision=payload.expected_revision,
+        fields=fields,
+    )
+    return _to_action_item_response(rec)
+
+
+@router.delete("/action-items/{item_id}", response_model=ActionItemDeleteResponse)
+async def delete_action_item_route(
+    item_id: str,
+    request: Request,
+) -> ActionItemDeleteResponse:
+    _validate_action_item_id(item_id)
+    extra_keys = set(request.query_params.keys()) - _ALLOWED_DELETE_QUERY_KEYS
+    rev_values = request.query_params.getlist("expected_revision")
+    if extra_keys or len(rev_values) != 1:
+        raise AppError(
+            code=ErrorCode.VALIDATION_ERROR,
+            status_code=422,
+            message="DELETE requires only expected_revision query parameter",
+            details={},
+        )
+    raw_rev = rev_values[0]
+    if not raw_rev.isdigit():
+        raise AppError(
+            code=ErrorCode.VALIDATION_ERROR,
+            status_code=422,
+            message="expected_revision must be a non-negative integer",
+            details={},
+        )
+    service = _get_v1enh_service(request)
+    deleted_id, new_rev = service.delete_action_item(item_id, expected_revision=int(raw_rev))
+    return ActionItemDeleteResponse(deleted=True, id=deleted_id, action_revision=new_rev)

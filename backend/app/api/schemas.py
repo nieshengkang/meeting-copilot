@@ -873,3 +873,146 @@ class DailyUsageItemResponse(BaseModel):
 class UsageDailyResponse(BaseModel):
     window: UsageWindowResponse
     days: list[DailyUsageItemResponse]
+
+
+# ---------------------------------------------------------------------------
+# Wave 22 Structured Action Items Schemas (Contract 05 §3.6, CCR-024 G1-08)
+# Strict validation: forbid extra fields, reject bool-as-int, never echo raw input.
+# ---------------------------------------------------------------------------
+
+
+def _require_non_bool_nonneg_int(val: Any) -> int:
+    if isinstance(val, bool) or not isinstance(val, int) or val < 0:
+        raise ValueError("must be a non-negative integer")
+    return val
+
+
+class _StrictActionModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class ActionItemResponse(BaseModel):
+    id: str
+    meeting_id: str
+    title: str
+    owner_speaker_id: str | None = None
+    owner_name: str
+    due_text: str
+    priority: Literal["high", "medium", "low"]
+    status: Literal["open", "done", "cancelled"]
+    source_utterance_id: str | None = None
+    source_start_ms: int | None = None
+    evidence_quote: str
+    evidence_status: Literal["verified", "unverified"]
+    origin: Literal["ai", "manual"]
+    edited_by_user: bool
+    model: str
+    provider: str
+    is_mock: bool
+    created_at: str
+    updated_at: str
+    action_revision: int = Field(ge=0)
+
+
+class ActionItemWithMeetingResponse(ActionItemResponse):
+    meeting_title: str
+    started_at: str
+    source_mode: str
+
+
+class MeetingActionItemsResponse(BaseModel):
+    meeting_id: str
+    action_revision: int = Field(ge=0)
+    items: list[ActionItemResponse]
+
+
+class ActionItemsListResponse(BaseModel):
+    items: list[ActionItemWithMeetingResponse]
+    total: int = Field(ge=0)
+
+
+class ActionItemExtractRequest(_StrictActionModel):
+    request_id: str
+    expected_revision: int
+    replace_mode: Literal["keep_edited", "replace_all"] = "keep_edited"
+    confirm_replace: bool = False
+
+    @field_validator("expected_revision", mode="before")
+    @classmethod
+    def _validate_expected_revision(cls, v: Any) -> int:
+        return _require_non_bool_nonneg_int(v)
+
+    @field_validator("confirm_replace", mode="before")
+    @classmethod
+    def _validate_confirm_replace(cls, v: Any) -> bool:
+        if not isinstance(v, bool):
+            raise ValueError("must be a boolean")
+        return v
+
+    @field_validator("request_id", mode="before")
+    @classmethod
+    def _validate_request_id(cls, v: Any) -> str:
+        if not isinstance(v, str) or not v.strip():
+            raise ValueError("must be a valid UUID string")
+        return v
+
+
+class ActionItemsExtractResponse(BaseModel):
+    meeting_id: str
+    action_revision: int = Field(ge=0)
+    outcome: Literal["updated", "unchanged", "empty"]
+    extracted_count: int = Field(ge=0)
+    kept_count: int = Field(ge=0)
+    is_mock: bool
+    items: list[ActionItemResponse]
+
+
+class ActionItemCreateRequest(_StrictActionModel):
+    request_id: str
+    expected_revision: int
+    title: str
+    owner_name: str = ""
+    owner_speaker_id: str | None = None
+    due_text: str = ""
+    priority: Literal["high", "medium", "low"] = "medium"
+    source_utterance_id: str | None = None
+
+    @field_validator("expected_revision", mode="before")
+    @classmethod
+    def _validate_expected_revision(cls, v: Any) -> int:
+        return _require_non_bool_nonneg_int(v)
+
+    @field_validator("request_id", "title", mode="before")
+    @classmethod
+    def _validate_required_str(cls, v: Any) -> str:
+        if not isinstance(v, str) or not v.strip():
+            raise ValueError("must be a non-empty string")
+        return v
+
+    @field_validator("owner_name", "due_text", mode="before")
+    @classmethod
+    def _validate_optional_str(cls, v: Any) -> str:
+        if not isinstance(v, str):
+            raise ValueError("must be a string")
+        return v
+
+
+class ActionItemPatchRequest(_StrictActionModel):
+    expected_revision: int
+    title: str | None = None
+    owner_name: str | None = None
+    owner_speaker_id: str | None = None
+    due_text: str | None = None
+    priority: Literal["high", "medium", "low"] | None = None
+    status: Literal["open", "done", "cancelled"] | None = None
+
+    @field_validator("expected_revision", mode="before")
+    @classmethod
+    def _validate_expected_revision(cls, v: Any) -> int:
+        return _require_non_bool_nonneg_int(v)
+
+
+class ActionItemDeleteResponse(BaseModel):
+    deleted: bool = True
+    id: str
+    action_revision: int = Field(ge=0)

@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 DEFAULT_KB_ID = "default"
 DEFAULT_KB_NAME = "默认知识库"
 DEFAULT_SPEAKER_SELF_ID = "spk_self"
@@ -107,6 +107,348 @@ def _apply_schema_v7(conn: sqlite3.Connection) -> None:
     )
 
 
+_V8_EXPLICIT_INDEXES: tuple[str, ...] = (
+    "idx_action_items_meeting_status",
+    "idx_action_items_status_updated",
+    "idx_action_items_owner",
+    "idx_action_items_source",
+    "idx_action_items_identity",
+    "idx_action_item_requests_run",
+    "idx_action_item_requests_active_extract",
+)
+
+_V8_TRIGGERS: tuple[str, ...] = (
+    "ai_guard_insert",
+    "ai_guard_update",
+    "ai_source_remove",
+    "ai_source_identity",
+    "ai_source_edit",
+    "ai_speaker_change",
+    "ai_revision_insert",
+    "ai_revision_update",
+    "ai_revision_delete",
+    "ai_meeting_state",
+)
+
+_V8_STATEMENTS: tuple[str, ...] = (
+    """
+    CREATE TABLE IF NOT EXISTS action_items (
+      id TEXT PRIMARY KEY NOT NULL,
+      meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
+      title TEXT NOT NULL CHECK (title = trim(title) AND length(title) BETWEEN 1 AND 240),
+      owner_speaker_id TEXT REFERENCES speakers(id) ON DELETE SET NULL,
+      owner_name TEXT NOT NULL DEFAULT '' CHECK (length(owner_name) <= 120),
+      due_text TEXT NOT NULL DEFAULT '' CHECK (length(due_text) <= 120),
+      priority TEXT NOT NULL DEFAULT 'medium' CHECK (priority IN ('high','medium','low')),
+      status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','done','cancelled')),
+      source_utterance_id TEXT REFERENCES utterances(id) ON DELETE SET NULL,
+      source_start_ms INTEGER CHECK (source_start_ms >= 0),
+      evidence_quote TEXT NOT NULL DEFAULT '',
+      evidence_status TEXT NOT NULL DEFAULT 'unverified' CHECK (evidence_status IN ('verified','unverified')),
+      origin TEXT NOT NULL CHECK (origin IN ('ai','manual')),
+      edited_by_user INTEGER NOT NULL CHECK (edited_by_user IN (0,1)),
+      model TEXT NOT NULL DEFAULT '',
+      provider TEXT NOT NULL,
+      is_mock INTEGER NOT NULL CHECK (is_mock IN (0,1)),
+      identity_key TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      CHECK ((origin = 'manual' AND edited_by_user = 1 AND is_mock = 0
+              AND provider = 'manual' AND model = '')
+          OR (origin = 'ai' AND length(model) > 0 AND identity_key IS NOT NULL
+              AND ((is_mock = 1 AND lower(provider) = 'mock')
+                OR (is_mock = 0 AND lower(provider) NOT IN ('','mock','manual')))))
+    )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_action_items_meeting_status
+      ON action_items(meeting_id, status, created_at, id)
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_action_items_status_updated
+      ON action_items(status, updated_at DESC, id)
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_action_items_owner ON action_items(owner_speaker_id)
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_action_items_source ON action_items(source_utterance_id)
+    """,
+    """
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_action_items_identity
+      ON action_items(meeting_id, identity_key) WHERE identity_key IS NOT NULL
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS action_item_requests (
+      meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
+      request_id TEXT NOT NULL,
+      operation TEXT NOT NULL CHECK (operation IN ('create','extract')),
+      run_id TEXT NOT NULL,
+      request_digest TEXT NOT NULL,
+      state TEXT NOT NULL CHECK (state IN ('pending','joined','committed','failed','unknown')),
+      owner_instance_id TEXT NOT NULL,
+      created_at_ms INTEGER NOT NULL,
+      lease_expires_at_ms INTEGER NOT NULL,
+      PRIMARY KEY (meeting_id, request_id)
+    )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_action_item_requests_run
+      ON action_item_requests(meeting_id, run_id)
+    """,
+    """
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_action_item_requests_active_extract
+      ON action_item_requests(meeting_id) WHERE operation = 'extract' AND state = 'pending'
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS action_item_suppressions (
+      meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
+      identity_key TEXT NOT NULL,
+      PRIMARY KEY (meeting_id, identity_key)
+    )
+    """,
+    # 10 finite-exception triggers (CCR-024 G1-02; strictly scoped to action_items consistency).
+    """
+    CREATE TRIGGER IF NOT EXISTS ai_guard_insert BEFORE INSERT ON action_items
+    WHEN (NEW.source_utterance_id IS NULL AND
+           (NEW.source_start_ms IS NOT NULL OR NEW.evidence_quote <> '' OR NEW.evidence_status <> 'unverified'))
+       OR (NEW.source_utterance_id IS NOT NULL AND NOT EXISTS (
+           SELECT 1 FROM utterances u WHERE u.id = NEW.source_utterance_id
+           AND u.meeting_id = NEW.meeting_id AND u.start_ms = NEW.source_start_ms
+           AND length(trim(NEW.evidence_quote)) > 0 AND instr(u.text, NEW.evidence_quote) > 0))
+       OR (NEW.owner_speaker_id IS NOT NULL AND NOT EXISTS (
+           SELECT 1 FROM utterances u WHERE u.meeting_id = NEW.meeting_id
+           AND u.speaker_id = NEW.owner_speaker_id))
+    BEGIN
+      SELECT RAISE(ABORT, 'invalid_action_reference');
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS ai_guard_update BEFORE UPDATE ON action_items
+    WHEN NEW.meeting_id <> OLD.meeting_id OR NEW.id <> OLD.id
+       OR (NEW.source_utterance_id IS NULL AND
+           (NEW.source_start_ms IS NOT NULL OR NEW.evidence_quote <> '' OR NEW.evidence_status <> 'unverified'))
+       OR (NEW.source_utterance_id IS NOT NULL AND NOT EXISTS (
+           SELECT 1 FROM utterances u WHERE u.id = NEW.source_utterance_id
+           AND u.meeting_id = NEW.meeting_id AND u.start_ms = NEW.source_start_ms
+           AND length(trim(NEW.evidence_quote)) > 0 AND instr(u.text, NEW.evidence_quote) > 0))
+       OR (NEW.owner_speaker_id IS NOT NULL AND NOT EXISTS (
+           SELECT 1 FROM utterances u WHERE u.meeting_id = NEW.meeting_id
+           AND u.speaker_id = NEW.owner_speaker_id))
+    BEGIN
+      SELECT RAISE(ABORT, 'invalid_action_reference');
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS ai_source_remove BEFORE DELETE ON utterances
+    BEGIN
+      UPDATE action_items SET source_utterance_id = NULL, source_start_ms = NULL,
+        evidence_quote = '', evidence_status = 'unverified',
+        updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+        WHERE source_utterance_id = OLD.id;
+      UPDATE action_items SET owner_speaker_id = NULL, evidence_status = 'unverified',
+        updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+        WHERE meeting_id = OLD.meeting_id AND owner_speaker_id = OLD.speaker_id
+        AND NOT EXISTS (SELECT 1 FROM utterances u WHERE u.meeting_id = OLD.meeting_id
+                        AND u.speaker_id = OLD.speaker_id AND u.id <> OLD.id);
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS ai_source_identity BEFORE UPDATE OF id, meeting_id ON utterances
+    WHEN (NEW.id <> OLD.id OR NEW.meeting_id <> OLD.meeting_id)
+      AND (EXISTS (SELECT 1 FROM action_items WHERE source_utterance_id = OLD.id)
+        OR EXISTS (SELECT 1 FROM action_items WHERE meeting_id = OLD.meeting_id
+                   AND owner_speaker_id = OLD.speaker_id))
+    BEGIN
+      SELECT RAISE(ABORT, 'referenced_utterance_identity');
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS ai_source_edit BEFORE UPDATE OF text, start_ms ON utterances
+    WHEN NEW.text <> OLD.text OR NEW.start_ms <> OLD.start_ms
+    BEGIN
+      UPDATE action_items SET source_utterance_id = NULL, source_start_ms = NULL,
+        evidence_quote = '', evidence_status = 'unverified',
+        updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+        WHERE source_utterance_id = OLD.id;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS ai_speaker_change AFTER UPDATE OF speaker_id ON utterances
+    WHEN NEW.speaker_id <> OLD.speaker_id
+    BEGIN
+      UPDATE action_items SET evidence_status = 'unverified',
+        owner_speaker_id = CASE WHEN owner_speaker_id = OLD.speaker_id AND NOT EXISTS (
+          SELECT 1 FROM utterances u WHERE u.meeting_id = OLD.meeting_id
+          AND u.speaker_id = OLD.speaker_id) THEN NULL ELSE owner_speaker_id END,
+        updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+        WHERE meeting_id = OLD.meeting_id
+          AND (source_utterance_id = OLD.id OR owner_speaker_id = OLD.speaker_id);
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS ai_revision_insert AFTER INSERT ON action_items
+    BEGIN
+      UPDATE meetings SET action_revision = action_revision + 1 WHERE id = NEW.meeting_id;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS ai_revision_update AFTER UPDATE ON action_items
+    BEGIN
+      UPDATE meetings SET action_revision = action_revision + 1 WHERE id = NEW.meeting_id;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS ai_revision_delete AFTER DELETE ON action_items
+    BEGIN
+      UPDATE meetings SET action_revision = action_revision + 1 WHERE id = OLD.meeting_id;
+    END
+    """,
+    """
+    CREATE TRIGGER IF NOT EXISTS ai_meeting_state AFTER UPDATE OF status ON meetings
+    WHEN OLD.status <> NEW.status
+    BEGIN
+      UPDATE meetings SET action_revision = action_revision + 1 WHERE id = NEW.id;
+    END
+    """,
+)
+
+
+def _apply_schema_v8(conn: sqlite3.Connection) -> None:
+    """Idempotently upgrade a v7 (or older) database to Schema v8 (CCR-024)."""
+    _add_column_if_missing(
+        conn,
+        table="summaries",
+        column="template_id",
+        ddl="TEXT NOT NULL DEFAULT 'prd_review'",
+    )
+    _add_column_if_missing(
+        conn,
+        table="summaries",
+        column="revision",
+        ddl="INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1)",
+    )
+    _add_column_if_missing(
+        conn,
+        table="meetings",
+        column="action_revision",
+        ddl="INTEGER NOT NULL DEFAULT 0 CHECK (action_revision >= 0)",
+    )
+    for stmt in _V8_STATEMENTS:
+        conn.execute(stmt)
+
+
+def _verify_schema_v8(conn: sqlite3.Connection) -> None:
+    """Verify Schema v8 tables, columns, explicit indexes, triggers, FKs, and row integrity."""
+    required_cols = {
+        "summaries": {"template_id", "revision"},
+        "meetings": {"action_revision"},
+        "action_items": {
+            "id",
+            "meeting_id",
+            "title",
+            "owner_speaker_id",
+            "owner_name",
+            "due_text",
+            "priority",
+            "status",
+            "source_utterance_id",
+            "source_start_ms",
+            "evidence_quote",
+            "evidence_status",
+            "origin",
+            "edited_by_user",
+            "model",
+            "provider",
+            "is_mock",
+            "identity_key",
+            "created_at",
+            "updated_at",
+        },
+        "action_item_requests": {
+            "meeting_id",
+            "request_id",
+            "operation",
+            "run_id",
+            "request_digest",
+            "state",
+            "owner_instance_id",
+            "created_at_ms",
+            "lease_expires_at_ms",
+        },
+        "action_item_suppressions": {"meeting_id", "identity_key"},
+    }
+    for table, expected in required_cols.items():
+        actual = _table_columns(conn, table)
+        missing = expected - actual
+        if missing:
+            raise RuntimeError(f"Schema v8 verification failed: {table} missing columns {sorted(missing)}")
+
+    # Ensure existing tables are genuine tables (not spoofed views).
+    for table in ("meetings", "summaries", "action_items", "action_item_requests", "action_item_suppressions"):
+        row = conn.execute(
+            "SELECT type FROM sqlite_master WHERE name = ?",
+            (table,),
+        ).fetchone()
+        if row is None or str(row["type"]) != "table":
+            raise RuntimeError(f"Schema v8 verification failed: {table} is not a real table")
+
+    indexes = {
+        str(r["name"])
+        for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index'").fetchall()
+    }
+    missing_idx = set(_V8_EXPLICIT_INDEXES) - indexes
+    if missing_idx:
+        raise RuntimeError(f"Schema v8 verification failed: missing indexes {sorted(missing_idx)}")
+
+    triggers = {
+        str(r["name"])
+        for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'").fetchall()
+    }
+    missing_trg = set(_V8_TRIGGERS) - triggers
+    if missing_trg:
+        raise RuntimeError(f"Schema v8 verification failed: missing triggers {sorted(missing_trg)}")
+
+    # Verify foreign keys exist on action_items (meeting_id CASCADE, owner_speaker_id SET NULL, source_utterance_id SET NULL).
+    fks = {
+        (str(r["from"]), str(r["table"]), str(r["on_delete"]).upper())
+        for r in conn.execute("PRAGMA foreign_key_list(action_items)").fetchall()
+    }
+    expected_fks = {
+        ("meeting_id", "meetings", "CASCADE"),
+        ("owner_speaker_id", "speakers", "SET NULL"),
+        ("source_utterance_id", "utterances", "SET NULL"),
+    }
+    if not expected_fks.issubset(fks):
+        raise RuntimeError(f"Schema v8 verification failed: unexpected action_items FKs {sorted(fks)}")
+
+    # Reject pre-existing cross-meeting or invalid references.
+    bad_ref = conn.execute(
+        """
+        SELECT 1 FROM action_items a
+        WHERE (a.source_utterance_id IS NOT NULL AND NOT EXISTS (
+                 SELECT 1 FROM utterances u
+                 WHERE u.id = a.source_utterance_id
+                   AND u.meeting_id = a.meeting_id
+                   AND u.start_ms = a.source_start_ms
+                   AND length(trim(a.evidence_quote)) > 0
+                   AND instr(u.text, a.evidence_quote) > 0))
+           OR (a.owner_speaker_id IS NOT NULL AND NOT EXISTS (
+                 SELECT 1 FROM utterances u
+                 WHERE u.meeting_id = a.meeting_id
+                   AND u.speaker_id = a.owner_speaker_id))
+        LIMIT 1
+        """
+    ).fetchone()
+    if bad_ref is not None:
+        raise RuntimeError("Schema v8 verification failed: cross-meeting or invalid action_items reference detected")
+
+    # Verify foreign key integrity across the database.
+    fk_errors = conn.execute("PRAGMA foreign_key_check").fetchall()
+    if fk_errors:
+        raise RuntimeError(f"Schema v8 verification failed: foreign_key_check returned {len(fk_errors)} row(s)")
+
+
 class Database:
     """Thread-safe SQLite wrapper using explicit parameterized SQL."""
 
@@ -119,386 +461,426 @@ class Database:
         return self._db_path
 
     def initialize(self) -> None:
-        """Create data directory, open DB, configure pragmas, and apply M1/M2 schema."""
+        """Create data directory, open DB, verify WAL/FK, and migrate atomically (isolation_level=None)."""
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
         now_ms = int(time.time() * 1000)
         now_iso = utc_now_iso()
-        with self.connection() as conn:
-            conn.execute("PRAGMA journal_mode=WAL;")
-            conn.execute("PRAGMA foreign_keys=ON;")
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS schema_migrations (
-                    version INTEGER PRIMARY KEY,
-                    applied_at_ms INTEGER NOT NULL
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS app_settings (
-                    key TEXT PRIMARY KEY,
-                    value_json TEXT NOT NULL,
-                    updated_at_ms INTEGER NOT NULL
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS knowledge_bases (
-                    id TEXT PRIMARY KEY,
-                    name TEXT NOT NULL,
-                    description TEXT NOT NULL DEFAULT '',
-                    enabled INTEGER NOT NULL DEFAULT 1,
-                    embedding_provider TEXT NOT NULL DEFAULT 'mock',
-                    embedding_model TEXT NOT NULL DEFAULT 'mock-embed',
-                    embedding_dim INTEGER NOT NULL DEFAULT 64,
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS kb_documents (
-                    id TEXT PRIMARY KEY,
-                    kb_id TEXT NOT NULL,
-                    filename TEXT NOT NULL,
-                    version TEXT NOT NULL DEFAULT '',
-                    file_ext TEXT NOT NULL,
-                    file_size INTEGER NOT NULL DEFAULT 0,
-                    file_path TEXT NOT NULL,
-                    content_md TEXT NOT NULL DEFAULT '',
-                    status TEXT NOT NULL DEFAULT 'processing',
-                    error_message TEXT NOT NULL DEFAULT '',
-                    chunk_count INTEGER NOT NULL DEFAULT 0,
-                    enabled INTEGER NOT NULL DEFAULT 1,
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL,
-                    FOREIGN KEY (kb_id) REFERENCES knowledge_bases(id) ON DELETE CASCADE
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE INDEX IF NOT EXISTS idx_kb_documents_kb_filename
-                ON kb_documents(kb_id, filename)
-                """
-            )
-            conn.execute(
-                """
-                CREATE INDEX IF NOT EXISTS idx_kb_documents_kb_enabled_status
-                ON kb_documents(kb_id, enabled, status)
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS kb_chunks (
-                    id TEXT PRIMARY KEY,
-                    kb_id TEXT NOT NULL,
-                    doc_id TEXT NOT NULL,
-                    chunk_index INTEGER NOT NULL,
-                    heading_path TEXT NOT NULL DEFAULT '',
-                    content TEXT NOT NULL,
-                    char_count INTEGER NOT NULL DEFAULT 0,
-                    created_at TEXT NOT NULL,
-                    FOREIGN KEY (kb_id) REFERENCES knowledge_bases(id) ON DELETE CASCADE,
-                    FOREIGN KEY (doc_id) REFERENCES kb_documents(id) ON DELETE CASCADE
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE INDEX IF NOT EXISTS idx_kb_chunks_doc_idx
-                ON kb_chunks(doc_id, chunk_index)
-                """
-            )
-            conn.execute(
-                """
-                CREATE INDEX IF NOT EXISTS idx_kb_chunks_kb
-                ON kb_chunks(kb_id)
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS meetings (
-                    id TEXT PRIMARY KEY,
-                    title TEXT NOT NULL DEFAULT '',
-                    kb_ids_json TEXT NOT NULL DEFAULT '[]',
-                    status TEXT NOT NULL DEFAULT 'active',
-                    source_mode TEXT NOT NULL DEFAULT 'mock',
-                    started_at TEXT NOT NULL,
-                    ended_at TEXT,
-                    duration_s INTEGER NOT NULL DEFAULT 0,
-                    created_at TEXT NOT NULL
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE INDEX IF NOT EXISTS idx_meetings_created_at
-                ON meetings(created_at DESC)
-                """
-            )
-            conn.execute(
-                """
-                CREATE INDEX IF NOT EXISTS idx_meetings_status
-                ON meetings(status)
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS speakers (
-                    id TEXT PRIMARY KEY,
-                    name TEXT NOT NULL,
-                    role TEXT NOT NULL,
-                    color TEXT NOT NULL,
-                    meeting_id TEXT DEFAULT NULL,
-                    is_persistent INTEGER NOT NULL DEFAULT 0,
-                    embedding_blob BLOB DEFAULT NULL,
-                    sample_duration_ms INTEGER NOT NULL DEFAULT 0,
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS utterances (
-                    id TEXT PRIMARY KEY,
-                    meeting_id TEXT NOT NULL,
-                    speaker_id TEXT NOT NULL,
-                    channel TEXT NOT NULL,
-                    text TEXT NOT NULL,
-                    start_ms INTEGER NOT NULL DEFAULT 0,
-                    end_ms INTEGER NOT NULL DEFAULT 0,
-                    speaker_confidence REAL NOT NULL DEFAULT 1.0,
-                    created_at TEXT NOT NULL,
-                    FOREIGN KEY (meeting_id) REFERENCES meetings(id) ON DELETE CASCADE,
-                    FOREIGN KEY (speaker_id) REFERENCES speakers(id)
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE INDEX IF NOT EXISTS idx_utterances_meeting_start
-                ON utterances(meeting_id, start_ms ASC, created_at ASC)
-                """
-            )
-            _apply_schema_v6(conn)
-            _apply_schema_v7(conn)
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS segments (
-                    id TEXT PRIMARY KEY,
-                    meeting_id TEXT NOT NULL,
-                    seq_num INTEGER NOT NULL,
-                    speaker_id TEXT NOT NULL,
-                    speaker_name TEXT NOT NULL,
-                    speaker_color TEXT NOT NULL,
-                    start_ms INTEGER NOT NULL DEFAULT 0,
-                    end_ms INTEGER NOT NULL DEFAULT 0,
-                    raw_text TEXT NOT NULL,
-                    utterance_ids_json TEXT NOT NULL DEFAULT '[]',
-                    is_merged INTEGER NOT NULL DEFAULT 0,
-                    status TEXT NOT NULL DEFAULT 'pending',
-                    created_at TEXT NOT NULL,
-                    FOREIGN KEY (meeting_id) REFERENCES meetings(id) ON DELETE CASCADE
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE INDEX IF NOT EXISTS idx_segments_meeting_seq
-                ON segments(meeting_id, seq_num ASC, created_at ASC)
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS explanations (
-                    segment_id TEXT PRIMARY KEY,
-                    meeting_id TEXT NOT NULL,
-                    verbosity TEXT NOT NULL DEFAULT 'standard',
-                    talk_md TEXT NOT NULL DEFAULT '',
-                    logic_md TEXT NOT NULL DEFAULT '',
-                    relation_md TEXT NOT NULL DEFAULT '',
-                    questions_md TEXT NOT NULL DEFAULT '',
-                    content_md TEXT NOT NULL DEFAULT '',
-                    citations_json TEXT NOT NULL DEFAULT '[]',
-                    model TEXT NOT NULL DEFAULT '',
-                    provider TEXT NOT NULL DEFAULT 'mock',
-                    is_mock INTEGER NOT NULL DEFAULT 1,
-                    used_fallback INTEGER NOT NULL DEFAULT 0,
-                    latency_ms INTEGER NOT NULL DEFAULT 0,
-                    feedback INTEGER NOT NULL DEFAULT 0,
-                    error_message TEXT,
-                    updated_at TEXT NOT NULL,
-                    FOREIGN KEY (segment_id) REFERENCES segments(id) ON DELETE CASCADE,
-                    FOREIGN KEY (meeting_id) REFERENCES meetings(id) ON DELETE CASCADE
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE INDEX IF NOT EXISTS idx_explanations_meeting
-                ON explanations(meeting_id)
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS meeting_qas (
-                    id TEXT PRIMARY KEY,
-                    meeting_id TEXT NOT NULL,
-                    segment_id TEXT,
-                    selected_text TEXT,
-                    question TEXT NOT NULL,
-                    answer_md TEXT NOT NULL DEFAULT '',
-                    citations_json TEXT NOT NULL DEFAULT '[]',
-                    model TEXT NOT NULL DEFAULT '',
-                    provider TEXT NOT NULL DEFAULT 'mock',
-                    is_mock INTEGER NOT NULL DEFAULT 1,
-                    status TEXT NOT NULL DEFAULT 'streaming',
-                    error_message TEXT,
-                    created_at TEXT NOT NULL,
-                    FOREIGN KEY (meeting_id) REFERENCES meetings(id) ON DELETE CASCADE
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE INDEX IF NOT EXISTS idx_meeting_qas_meeting_created
-                ON meeting_qas(meeting_id, created_at ASC)
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS summaries (
-                    meeting_id TEXT PRIMARY KEY,
-                    content_md TEXT NOT NULL DEFAULT '',
-                    model TEXT NOT NULL DEFAULT '',
-                    provider TEXT NOT NULL DEFAULT 'mock',
-                    is_mock INTEGER NOT NULL DEFAULT 1,
-                    used_map_reduce INTEGER NOT NULL DEFAULT 0,
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL,
-                    FOREIGN KEY (meeting_id) REFERENCES meetings(id) ON DELETE CASCADE
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS kb_terms (
-                    id TEXT PRIMARY KEY,
-                    kb_id TEXT NOT NULL,
-                    term TEXT NOT NULL,
-                    definition TEXT NOT NULL DEFAULT '',
-                    source_chunk_id TEXT,
-                    source_doc_id TEXT,
-                    source_doc_name TEXT NOT NULL DEFAULT '',
-                    source_heading_path TEXT NOT NULL DEFAULT '',
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL,
-                    FOREIGN KEY (kb_id) REFERENCES knowledge_bases(id) ON DELETE CASCADE
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE UNIQUE INDEX IF NOT EXISTS idx_kb_terms_kb_lower_term
-                ON kb_terms(kb_id, lower(term))
-                """
-            )
-            conn.execute(
-                """
-                CREATE INDEX IF NOT EXISTS idx_kb_terms_kb
-                ON kb_terms(kb_id)
-                """
-            )
-            conn.execute(
-                """
-                CREATE TABLE IF NOT EXISTS usage_records (
-                    id TEXT PRIMARY KEY,
-                    meeting_id TEXT,
-                    kind TEXT NOT NULL,
-                    provider TEXT NOT NULL DEFAULT 'mock',
-                    model TEXT NOT NULL DEFAULT '',
-                    is_mock INTEGER NOT NULL DEFAULT 1,
-                    audio_ms INTEGER NOT NULL DEFAULT 0,
-                    input_tokens INTEGER NOT NULL DEFAULT 0,
-                    output_tokens INTEGER NOT NULL DEFAULT 0,
-                    estimated_cost_cny REAL NOT NULL DEFAULT 0.0,
-                    created_at TEXT NOT NULL,
-                    FOREIGN KEY (meeting_id) REFERENCES meetings(id) ON DELETE CASCADE
-                )
-                """
-            )
-            conn.execute(
-                """
-                CREATE INDEX IF NOT EXISTS idx_usage_records_meeting
-                ON usage_records(meeting_id)
-                """
-            )
-            conn.execute(
-                """
-                CREATE INDEX IF NOT EXISTS idx_usage_records_kind
-                ON usage_records(kind)
-                """
-            )
-            conn.execute(
-                """
-                CREATE INDEX IF NOT EXISTS idx_usage_records_created_at
-                ON usage_records(created_at)
-                """
-            )
-            conn.execute(
-                """
-                INSERT OR IGNORE INTO knowledge_bases (
-                    id, name, description, enabled,
-                    embedding_provider, embedding_model, embedding_dim,
-                    created_at, updated_at
-                )
-                VALUES (?, ?, '', 1, 'mock', 'mock-embed', 64, ?, ?)
-                """,
-                (DEFAULT_KB_ID, DEFAULT_KB_NAME, now_iso, now_iso),
-            )
-            conn.execute(
-                """
-                INSERT OR IGNORE INTO speakers (
-                    id, name, role, color, created_at, updated_at
-                )
-                VALUES (?, ?, 'self', ?, ?, ?)
-                """,
-                (
-                    DEFAULT_SPEAKER_SELF_ID,
-                    DEFAULT_SPEAKER_SELF_NAME,
-                    DEFAULT_SPEAKER_SELF_COLOR,
-                    now_iso,
-                    now_iso,
-                ),
-            )
-            conn.execute(
-                """
-                INSERT OR IGNORE INTO speakers (
-                    id, name, role, color, created_at, updated_at
-                )
-                VALUES (?, ?, 'other', ?, ?, ?)
-                """,
-                (
-                    DEFAULT_SPEAKER_OTHER_ID,
-                    DEFAULT_SPEAKER_OTHER_NAME,
-                    DEFAULT_SPEAKER_OTHER_COLOR,
-                    now_iso,
-                    now_iso,
-                ),
-            )
-            for ver in range(1, SCHEMA_VERSION + 1):
+        with self._lock:
+            conn = sqlite3.connect(str(self._db_path), timeout=10.0, isolation_level=None)
+            conn.row_factory = sqlite3.Row
+            in_tx = False
+            try:
+                wal_row = conn.execute("PRAGMA journal_mode=WAL;").fetchone()
+                wal_mode = str(wal_row[0]).lower() if wal_row is not None else ""
+                if str(self._db_path) != ":memory:" and wal_mode != "wal":
+                    raise RuntimeError(f"Failed to enable WAL journal mode (got {wal_mode!r})")
+                conn.execute("PRAGMA foreign_keys=ON;")
+                fk_row = conn.execute("PRAGMA foreign_keys;").fetchone()
+                if fk_row is None or int(fk_row[0]) != 1:
+                    raise RuntimeError("Failed to enable SQLite foreign_keys enforcement")
+
+                conn.execute("BEGIN IMMEDIATE")
+                in_tx = True
+
+                # Refuse unknown higher schema versions before touching any table.
+                mig_tbl = conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'"
+                ).fetchone()
+                if mig_tbl is not None:
+                    max_row = conn.execute("SELECT MAX(version) AS max_ver FROM schema_migrations").fetchone()
+                    if max_row is not None and max_row["max_ver"] is not None:
+                        if int(max_row["max_ver"]) > SCHEMA_VERSION:
+                            raise RuntimeError(
+                                f"Unsupported higher database schema version {int(max_row['max_ver'])} "
+                                f"(expected <= {SCHEMA_VERSION})"
+                            )
+
                 conn.execute(
                     """
-                    INSERT OR IGNORE INTO schema_migrations (version, applied_at_ms)
-                    VALUES (?, ?)
-                    """,
-                    (ver, now_ms),
+                    CREATE TABLE IF NOT EXISTS schema_migrations (
+                        version INTEGER PRIMARY KEY,
+                        applied_at_ms INTEGER NOT NULL
+                    )
+                    """
                 )
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS app_settings (
+                        key TEXT PRIMARY KEY,
+                        value_json TEXT NOT NULL,
+                        updated_at_ms INTEGER NOT NULL
+                    )
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS knowledge_bases (
+                        id TEXT PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        description TEXT NOT NULL DEFAULT '',
+                        enabled INTEGER NOT NULL DEFAULT 1,
+                        embedding_provider TEXT NOT NULL DEFAULT 'mock',
+                        embedding_model TEXT NOT NULL DEFAULT 'mock-embed',
+                        embedding_dim INTEGER NOT NULL DEFAULT 64,
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    )
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS kb_documents (
+                        id TEXT PRIMARY KEY,
+                        kb_id TEXT NOT NULL,
+                        filename TEXT NOT NULL,
+                        version TEXT NOT NULL DEFAULT '',
+                        file_ext TEXT NOT NULL,
+                        file_size INTEGER NOT NULL DEFAULT 0,
+                        file_path TEXT NOT NULL,
+                        content_md TEXT NOT NULL DEFAULT '',
+                        status TEXT NOT NULL DEFAULT 'processing',
+                        error_message TEXT NOT NULL DEFAULT '',
+                        chunk_count INTEGER NOT NULL DEFAULT 0,
+                        enabled INTEGER NOT NULL DEFAULT 1,
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL,
+                        FOREIGN KEY (kb_id) REFERENCES knowledge_bases(id) ON DELETE CASCADE
+                    )
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_kb_documents_kb_filename
+                    ON kb_documents(kb_id, filename)
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_kb_documents_kb_enabled_status
+                    ON kb_documents(kb_id, enabled, status)
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS kb_chunks (
+                        id TEXT PRIMARY KEY,
+                        kb_id TEXT NOT NULL,
+                        doc_id TEXT NOT NULL,
+                        chunk_index INTEGER NOT NULL,
+                        heading_path TEXT NOT NULL DEFAULT '',
+                        content TEXT NOT NULL,
+                        char_count INTEGER NOT NULL DEFAULT 0,
+                        created_at TEXT NOT NULL,
+                        FOREIGN KEY (kb_id) REFERENCES knowledge_bases(id) ON DELETE CASCADE,
+                        FOREIGN KEY (doc_id) REFERENCES kb_documents(id) ON DELETE CASCADE
+                    )
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_kb_chunks_doc_idx
+                    ON kb_chunks(doc_id, chunk_index)
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_kb_chunks_kb
+                    ON kb_chunks(kb_id)
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS meetings (
+                        id TEXT PRIMARY KEY,
+                        title TEXT NOT NULL DEFAULT '',
+                        kb_ids_json TEXT NOT NULL DEFAULT '[]',
+                        status TEXT NOT NULL DEFAULT 'active',
+                        source_mode TEXT NOT NULL DEFAULT 'mock',
+                        started_at TEXT NOT NULL,
+                        ended_at TEXT,
+                        duration_s INTEGER NOT NULL DEFAULT 0,
+                        created_at TEXT NOT NULL
+                    )
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_meetings_created_at
+                    ON meetings(created_at DESC)
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_meetings_status
+                    ON meetings(status)
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS speakers (
+                        id TEXT PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        role TEXT NOT NULL,
+                        color TEXT NOT NULL,
+                        meeting_id TEXT DEFAULT NULL,
+                        is_persistent INTEGER NOT NULL DEFAULT 0,
+                        embedding_blob BLOB DEFAULT NULL,
+                        sample_duration_ms INTEGER NOT NULL DEFAULT 0,
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    )
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS utterances (
+                        id TEXT PRIMARY KEY,
+                        meeting_id TEXT NOT NULL,
+                        speaker_id TEXT NOT NULL,
+                        channel TEXT NOT NULL,
+                        text TEXT NOT NULL,
+                        start_ms INTEGER NOT NULL DEFAULT 0,
+                        end_ms INTEGER NOT NULL DEFAULT 0,
+                        speaker_confidence REAL NOT NULL DEFAULT 1.0,
+                        created_at TEXT NOT NULL,
+                        FOREIGN KEY (meeting_id) REFERENCES meetings(id) ON DELETE CASCADE,
+                        FOREIGN KEY (speaker_id) REFERENCES speakers(id)
+                    )
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_utterances_meeting_start
+                    ON utterances(meeting_id, start_ms ASC, created_at ASC)
+                    """
+                )
+                _apply_schema_v6(conn)
+                _apply_schema_v7(conn)
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS segments (
+                        id TEXT PRIMARY KEY,
+                        meeting_id TEXT NOT NULL,
+                        seq_num INTEGER NOT NULL,
+                        speaker_id TEXT NOT NULL,
+                        speaker_name TEXT NOT NULL,
+                        speaker_color TEXT NOT NULL,
+                        start_ms INTEGER NOT NULL DEFAULT 0,
+                        end_ms INTEGER NOT NULL DEFAULT 0,
+                        raw_text TEXT NOT NULL,
+                        utterance_ids_json TEXT NOT NULL DEFAULT '[]',
+                        is_merged INTEGER NOT NULL DEFAULT 0,
+                        status TEXT NOT NULL DEFAULT 'pending',
+                        created_at TEXT NOT NULL,
+                        FOREIGN KEY (meeting_id) REFERENCES meetings(id) ON DELETE CASCADE
+                    )
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_segments_meeting_seq
+                    ON segments(meeting_id, seq_num ASC, created_at ASC)
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS explanations (
+                        segment_id TEXT PRIMARY KEY,
+                        meeting_id TEXT NOT NULL,
+                        verbosity TEXT NOT NULL DEFAULT 'standard',
+                        talk_md TEXT NOT NULL DEFAULT '',
+                        logic_md TEXT NOT NULL DEFAULT '',
+                        relation_md TEXT NOT NULL DEFAULT '',
+                        questions_md TEXT NOT NULL DEFAULT '',
+                        content_md TEXT NOT NULL DEFAULT '',
+                        citations_json TEXT NOT NULL DEFAULT '[]',
+                        model TEXT NOT NULL DEFAULT '',
+                        provider TEXT NOT NULL DEFAULT 'mock',
+                        is_mock INTEGER NOT NULL DEFAULT 1,
+                        used_fallback INTEGER NOT NULL DEFAULT 0,
+                        latency_ms INTEGER NOT NULL DEFAULT 0,
+                        feedback INTEGER NOT NULL DEFAULT 0,
+                        error_message TEXT,
+                        updated_at TEXT NOT NULL,
+                        FOREIGN KEY (segment_id) REFERENCES segments(id) ON DELETE CASCADE,
+                        FOREIGN KEY (meeting_id) REFERENCES meetings(id) ON DELETE CASCADE
+                    )
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_explanations_meeting
+                    ON explanations(meeting_id)
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS meeting_qas (
+                        id TEXT PRIMARY KEY,
+                        meeting_id TEXT NOT NULL,
+                        segment_id TEXT,
+                        selected_text TEXT,
+                        question TEXT NOT NULL,
+                        answer_md TEXT NOT NULL DEFAULT '',
+                        citations_json TEXT NOT NULL DEFAULT '[]',
+                        model TEXT NOT NULL DEFAULT '',
+                        provider TEXT NOT NULL DEFAULT 'mock',
+                        is_mock INTEGER NOT NULL DEFAULT 1,
+                        status TEXT NOT NULL DEFAULT 'streaming',
+                        error_message TEXT,
+                        created_at TEXT NOT NULL,
+                        FOREIGN KEY (meeting_id) REFERENCES meetings(id) ON DELETE CASCADE
+                    )
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_meeting_qas_meeting_created
+                    ON meeting_qas(meeting_id, created_at ASC)
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS summaries (
+                        meeting_id TEXT PRIMARY KEY,
+                        content_md TEXT NOT NULL DEFAULT '',
+                        model TEXT NOT NULL DEFAULT '',
+                        provider TEXT NOT NULL DEFAULT 'mock',
+                        is_mock INTEGER NOT NULL DEFAULT 1,
+                        used_map_reduce INTEGER NOT NULL DEFAULT 0,
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL,
+                        FOREIGN KEY (meeting_id) REFERENCES meetings(id) ON DELETE CASCADE
+                    )
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS kb_terms (
+                        id TEXT PRIMARY KEY,
+                        kb_id TEXT NOT NULL,
+                        term TEXT NOT NULL,
+                        definition TEXT NOT NULL DEFAULT '',
+                        source_chunk_id TEXT,
+                        source_doc_id TEXT,
+                        source_doc_name TEXT NOT NULL DEFAULT '',
+                        source_heading_path TEXT NOT NULL DEFAULT '',
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL,
+                        FOREIGN KEY (kb_id) REFERENCES knowledge_bases(id) ON DELETE CASCADE
+                    )
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE UNIQUE INDEX IF NOT EXISTS idx_kb_terms_kb_lower_term
+                    ON kb_terms(kb_id, lower(term))
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_kb_terms_kb
+                    ON kb_terms(kb_id)
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS usage_records (
+                        id TEXT PRIMARY KEY,
+                        meeting_id TEXT,
+                        kind TEXT NOT NULL,
+                        provider TEXT NOT NULL DEFAULT 'mock',
+                        model TEXT NOT NULL DEFAULT '',
+                        is_mock INTEGER NOT NULL DEFAULT 1,
+                        audio_ms INTEGER NOT NULL DEFAULT 0,
+                        input_tokens INTEGER NOT NULL DEFAULT 0,
+                        output_tokens INTEGER NOT NULL DEFAULT 0,
+                        estimated_cost_cny REAL NOT NULL DEFAULT 0.0,
+                        created_at TEXT NOT NULL,
+                        FOREIGN KEY (meeting_id) REFERENCES meetings(id) ON DELETE CASCADE
+                    )
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_usage_records_meeting
+                    ON usage_records(meeting_id)
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_usage_records_kind
+                    ON usage_records(kind)
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE INDEX IF NOT EXISTS idx_usage_records_created_at
+                    ON usage_records(created_at)
+                    """
+                )
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO knowledge_bases (
+                        id, name, description, enabled,
+                        embedding_provider, embedding_model, embedding_dim,
+                        created_at, updated_at
+                    )
+                    VALUES (?, ?, '', 1, 'mock', 'mock-embed', 64, ?, ?)
+                    """,
+                    (DEFAULT_KB_ID, DEFAULT_KB_NAME, now_iso, now_iso),
+                )
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO speakers (
+                        id, name, role, color, created_at, updated_at
+                    )
+                    VALUES (?, ?, 'self', ?, ?, ?)
+                    """,
+                    (
+                        DEFAULT_SPEAKER_SELF_ID,
+                        DEFAULT_SPEAKER_SELF_NAME,
+                        DEFAULT_SPEAKER_SELF_COLOR,
+                        now_iso,
+                        now_iso,
+                    ),
+                )
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO speakers (
+                        id, name, role, color, created_at, updated_at
+                    )
+                    VALUES (?, ?, 'other', ?, ?, ?)
+                    """,
+                    (
+                        DEFAULT_SPEAKER_OTHER_ID,
+                        DEFAULT_SPEAKER_OTHER_NAME,
+                        DEFAULT_SPEAKER_OTHER_COLOR,
+                        now_iso,
+                        now_iso,
+                    ),
+                )
+                _apply_schema_v8(conn)
+                _verify_schema_v8(conn)
+                for ver in range(1, SCHEMA_VERSION + 1):
+                    conn.execute(
+                        """
+                        INSERT OR IGNORE INTO schema_migrations (version, applied_at_ms)
+                        VALUES (?, ?)
+                        """,
+                        (ver, now_ms),
+                    )
+                conn.execute("COMMIT")
+                in_tx = False
+            except Exception:
+                if in_tx:
+                    try:
+                        conn.execute("ROLLBACK")
+                    except sqlite3.Error:
+                        pass
+                raise
+            finally:
+                conn.close()
 
     @contextmanager
     def connection(self) -> Iterator[sqlite3.Connection]:
@@ -511,6 +893,30 @@ class Database:
                 conn.commit()
             except Exception:
                 conn.rollback()
+                raise
+            finally:
+                conn.close()
+
+    @contextmanager
+    def write_transaction(self) -> Iterator[sqlite3.Connection]:
+        """Open an explicit `isolation_level=None` + `BEGIN IMMEDIATE` write transaction."""
+        with self._lock:
+            conn = sqlite3.connect(str(self._db_path), timeout=10.0, isolation_level=None)
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA foreign_keys=ON;")
+            in_tx = False
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                in_tx = True
+                yield conn
+                conn.execute("COMMIT")
+                in_tx = False
+            except Exception:
+                if in_tx:
+                    try:
+                        conn.execute("ROLLBACK")
+                    except sqlite3.Error:
+                        pass
                 raise
             finally:
                 conn.close()

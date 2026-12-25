@@ -367,16 +367,47 @@ def test_schema_v6_to_v7_migration_is_idempotent_and_preserves_data(tmp_path: Pa
         start_ms=0,
         end_ms=1200,
     )
-    # Simulate a v6 database: no utterance_voiceprints table, no version 7 row.
+    # Build a true v6 database fixture: no v7 utterance_voiceprints, no v8 tables/triggers/columns/rows.
     with db.connection() as conn:
+        for trg in (
+            "ai_guard_insert",
+            "ai_guard_update",
+            "ai_source_remove",
+            "ai_source_identity",
+            "ai_source_edit",
+            "ai_speaker_change",
+            "ai_revision_insert",
+            "ai_revision_update",
+            "ai_revision_delete",
+            "ai_meeting_state",
+        ):
+            conn.execute(f"DROP TRIGGER IF EXISTS {trg}")
         conn.execute("DROP INDEX IF EXISTS idx_utterance_voiceprints_meeting")
         conn.execute("DROP TABLE IF EXISTS utterance_voiceprints")
-        conn.execute("DELETE FROM schema_migrations WHERE version = 7")
+        conn.execute("DROP TABLE IF EXISTS action_item_requests")
+        conn.execute("DROP TABLE IF EXISTS action_item_suppressions")
+        conn.execute("DROP TABLE IF EXISTS action_items")
+        conn.execute("DELETE FROM schema_migrations WHERE version IN (7, 8)")
+        # Note: SQLite ALTER TABLE DROP COLUMN requires removing triggers/indexes first.
+        conn.execute("ALTER TABLE meetings DROP COLUMN action_revision")
+        conn.execute("ALTER TABLE summaries DROP COLUMN template_id")
+        conn.execute("ALTER TABLE summaries DROP COLUMN revision")
+
+    # Verify v6 fixture has zero v7/v8 artifacts before upgrading.
+    with db.connection() as conn:
+        pre_tables = {
+            str(row["name"])
+            for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+        }
+        pre_vers = {int(row["version"]) for row in conn.execute("SELECT version FROM schema_migrations")}
+        assert "utterance_voiceprints" not in pre_tables
+        assert "action_items" not in pre_tables
+        assert 7 not in pre_vers and 8 not in pre_vers
 
     db.initialize()
     db.initialize()
 
-    assert SCHEMA_VERSION == 7
+    assert SCHEMA_VERSION == 8
     with db.connection() as conn:
         tables = {
             str(row["name"])

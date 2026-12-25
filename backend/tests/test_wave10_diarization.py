@@ -187,7 +187,7 @@ def test_schema_v5_to_v6_idempotent_migration_preserves_data(tmp_path: Path) -> 
     db.initialize()
     db.initialize()
 
-    assert SCHEMA_VERSION == 7
+    assert SCHEMA_VERSION == 8
     with db.connection() as conn:
         speaker_cols = {r["name"] for r in conn.execute("PRAGMA table_info(speakers)")}
         utterance_cols = {r["name"] for r in conn.execute("PRAGMA table_info(utterances)")}
@@ -210,7 +210,7 @@ def test_schema_v5_to_v6_idempotent_migration_preserves_data(tmp_path: Path) -> 
             "created_at_ms",
         }
         assert "idx_utterance_voiceprints_meeting" in voiceprint_indexes
-        assert {5, 6, 7}.issubset(versions)
+        assert {5, 6, 7, 8}.issubset(versions)
         assert row["text"] == "旧数据"
         assert float(row["speaker_confidence"]) == 1.0
 
