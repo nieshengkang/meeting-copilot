@@ -327,6 +327,19 @@ export function MeetingPage({
   const [autoGenerateSummaryOnStop, setAutoGenerateSummaryOnStop] = useState(true);
   const cancelStopBtnRef = useRef<HTMLButtonElement | null>(null);
   const lastBackgroundSummaryNoticeRef = useRef<string | null>(null);
+  const prevMeetingIdRef = useRef<string | null>(meetingId);
+
+  // Clear per-meeting local UI overlays when the ended meeting view resets back to idle default
+  useEffect(() => {
+    const prevId = prevMeetingIdRef.current;
+    prevMeetingIdRef.current = meetingId;
+    if (prevId !== null && meetingId === null && meetingState === 'idle') {
+      setActionError(null);
+      setSelectedTextCandidate(null);
+      setCitationSheetOpen(false);
+      setFullscreenModule(null);
+    }
+  }, [meetingId, meetingState]);
 
   // M21-INT-001: 托盘/全局入口 → 打开同一个结束确认框（与主窗按钮同一条确认路径）
   useEffect(() => {

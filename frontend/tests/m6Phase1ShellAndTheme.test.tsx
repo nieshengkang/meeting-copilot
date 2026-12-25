@@ -448,7 +448,13 @@ describe('M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Pa
 
     render(<App />);
 
+    // Already-configured users see the welcome page in manualPreview mode ("返回工作台")
+    // without mutating persisted onboardingDismissed state.
+    expect(screen.getByTestId('onboarding-modal')).toBeInTheDocument();
+    expect(screen.getByTestId('onboarding-later-btn')).toHaveTextContent('返回工作台');
+    fireEvent.click(screen.getByTestId('onboarding-later-btn'));
     expect(screen.queryByTestId('onboarding-modal')).not.toBeInTheDocument();
+    expect(useThemeStore.getState().onboardingDismissed).toBe(false);
 
     fireEvent.keyDown(window, { key: 'M', ctrlKey: true, shiftKey: true });
     await waitFor(() => {

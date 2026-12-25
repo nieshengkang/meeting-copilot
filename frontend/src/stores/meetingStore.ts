@@ -1181,6 +1181,26 @@ function createMeetingViewReset(): Partial<MeetingStoreState> {
   };
 }
 
+/**
+ * 会议结束流程完成后重置实时会议页展示态为默认初始页。
+ * - `hydratedMeetingId` 设为 `'__idle_checked__'`，避免 MeetingPage / FloatingOverlayView
+ *   与重连补拉因后端 `GET /api/v1/meetings/current` 回退最近结束会议而重新拉回旧内容；
+ * - 递增 `meetingEpoch`，让上一场的迟到异步响应失效；
+ * - 保留 `backgroundSummary`、`selectedKbIds`、`bookmarkedSegmentIds`、`micEnabled`、`privacyConsentAccepted`。
+ */
+function createEndedMeetingViewReset(currentEpoch: number): Partial<MeetingStoreState> {
+  return {
+    ...createMeetingViewReset(),
+    meetingId: null,
+    hydratedMeetingId: '__idle_checked__',
+    meetingTitle: '',
+    meetingEpoch: currentEpoch + 1,
+    sourceMode: null,
+    isMock: false,
+    loadingHistory: false,
+  };
+}
+
 // M21-INT-001 / R2: per-flow runtime map so meeting A's summary never clobbers B's stop claim/client.
 let stopFlowSeq = 0;
 let stopFlowTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1501,9 +1521,19 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
       return;
     }
     if (!flow.autoGenerateSummary) {
-      set((state) =>
-        state.stopFlow.flowId === flowId ? { stopFlow: { ...state.stopFlow, phase: 'done' } } : state,
-      );
+      set((state) => {
+        if (state.stopFlow.flowId !== flowId) {
+          return state;
+        }
+        const shouldClearEndedView =
+          state.meetingState === 'idle' &&
+          state.activeMeetingId === null &&
+          (state.meetingId === targetMeetingId || state.meetingId === null);
+        return {
+          stopFlow: { ...state.stopFlow, phase: 'done' },
+          ...(shouldClearEndedView ? createEndedMeetingViewReset(state.meetingEpoch) : {}),
+        };
+      });
       stopFlowRuntimes.delete(flowId);
       releaseStopFlowClaim(claimId, targetMeetingId);
       return;
@@ -1527,9 +1557,19 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
       );
       return;
     }
-    set((state) =>
-      state.stopFlow.flowId === flowId ? { stopFlow: { ...state.stopFlow, phase: 'done' } } : state,
-    );
+    set((state) => {
+      if (state.stopFlow.flowId !== flowId) {
+        return state;
+      }
+      const shouldClearEndedView =
+        state.meetingState === 'idle' &&
+        state.activeMeetingId === null &&
+        (state.meetingId === targetMeetingId || state.meetingId === null);
+      return {
+        stopFlow: { ...state.stopFlow, phase: 'done' },
+        ...(shouldClearEndedView ? createEndedMeetingViewReset(state.meetingEpoch) : {}),
+      };
+    });
   },
 
   requestStopMeetingConfirmation: () =>
@@ -2521,6 +2561,23 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
     }
 
     if (!targetMeetingId) {
+      if (start.hydratedMeetingId === '__idle_checked__') {
+        set((state) =>
+          state.connectionGeneration === generation &&
+          state.reconnectSync.generation === generation &&
+          state.meetingEpoch === startEpoch
+            ? {
+                reconnectSync: {
+                  ...state.reconnectSync,
+                  phase: 'done',
+                  outcome: 'no_activity',
+                  error: null,
+                },
+              }
+            : state,
+        );
+        return;
+      }
       try {
         const current =
           typeof apiClient.getCurrentMeeting === 'function'
