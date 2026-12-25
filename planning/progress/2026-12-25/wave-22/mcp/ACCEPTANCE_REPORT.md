@@ -31,3 +31,11 @@
 - `planning/progress/2026-12-25/wave-22/mcp/ACCEPTANCE_REPORT.md`（本报告）
 - **Forbidden Modules 核验**：`backend/app/**`、`frontend/**`、`scripts/**`、`tools/**`、`docs/**`、`AGENTS.md` 均**零改动**。
 - **回滚方案**：本卡仅含测试与验收文档；默认 `MCP_ACTION_ITEMS_BUILD_ENABLED = False`，现行桌面端与默认 MCP 进程仍严格保持 8 个只读工具。
+
+## 4. Round-1 独立审查返工与复验（基线 `7b24a91` 之上）
+
+首轮只读独立审查（`6fbae398-79d3-4847-b82f-0b0f4bacc82a`）结论为 `NEEDS_REWORK`（`0B / 0H / 1M / 6L`）。已闭环：
+
+- **`M-1`**（`e2e/test_wave22_mcp_e2e.py`）：补充 `action_items` 9 个禁列 `set_authorizer` 断言（`evidence_quote`、`source_utterance_id`、`source_start_ms`、`owner_speaker_id`、`identity_key`、`model`、`provider`、`edited_by_user`、`created_at`）。
+- **`L-1` / `L-3` / `L-4`**：修正 docstring（本文件仅测 v8，v7 由 `test_wave22_mcp_action_items.py` 覆盖）；socket 阻断扩展至 `socket.getaddrinfo` 与 `socket.socket.connect`；补充 S10-A 非空命中校验与 `r_after` `isError is False` 断言。
+- **返工后精确复验（`task-1212`）**：`pytest e2e/test_wave22_mcp_e2e.py -v -rs` → **`2 passed in 10.35s`**（`0 failed / 0 skipped`，exit `0`）。

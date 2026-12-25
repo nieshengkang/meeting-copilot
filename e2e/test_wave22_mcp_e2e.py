@@ -1,8 +1,8 @@
 """Cross-process Wave 22 M22-QA-002 Tier 1 E2E acceptance suite (S10-A rerun + S10-B #1-#4).
 
 Anti-Fake scope note:
-- Tier 1 REAL subprocess checks run `python -m app.mcp_server` over stdio against isolated
-  temporary SQLite v7 and v8 databases (`tmp_path`), proving the default `False` build gate
+- Tier 1 REAL subprocess checks run `python -m app.mcp_server` over stdio against an isolated
+  temporary SQLite v8 database (`tmp_path`), proving the default `False` build gate
   cannot be bypassed by `--enable-action-items` or forged environment variables, and verifying
   `allow_abbrev=False` rejects flag abbreviations.
 - Tier 1 in-process checks (`McpToolbox(action_items_build_enabled=True, enable_action_items=True)`)
@@ -322,6 +322,9 @@ def test_qa002_s10a_rerun_and_default_false_fail_closed_subprocess(tmp_path: Pat
     for v8_key in ("template_id", "action_revision", "revision"):
         assert v8_key not in inner_keys, f"S10-A leaked key {v8_key}"
     assert json.loads(by_id[8]["result"]["content"][0]["text"])["is_mock"] is True
+    assert "mtg_live_1" in by_id[3]["result"]["content"][0]["text"]
+    assert "mtg_live_1" in by_id[7]["result"]["content"][0]["text"]
+    assert len(json.loads(by_id[8]["result"]["content"][0]["text"])["hits"]) >= 1
 
     # 2. Abbreviated flags MUST be rejected (allow_abbrev=False).
     for abbrev in ("--enable-act", "--enable-action"):
@@ -345,11 +348,13 @@ def test_qa002_s10b_tier1_snapshot_budget_zero_network_and_isolation(
     uri = build_readonly_uri(tmp_path / "a?b#c%d.db")
     assert "%3F" in uri and "%23" in uri and "%25" in uri
 
-    # Block outbound sockets to prove zero network access during MCP execution.
+    # Block outbound sockets & DNS to prove zero network access during MCP execution.
     def _deny_socket(*_args: Any, **_kwargs: Any) -> Any:
         raise AssertionError("MCP must not open any network socket")
 
     monkeypatch.setattr(socket, "create_connection", _deny_socket)
+    monkeypatch.setattr(socket, "getaddrinfo", _deny_socket)
+    monkeypatch.setattr(socket.socket, "connect", _deny_socket)
 
     # Track SQLite reads & verify single snapshot + no forbidden table/column reads.
     reads: list[tuple[str, str]] = []
@@ -407,10 +412,23 @@ def test_qa002_s10b_tier1_snapshot_budget_zero_network_and_isolation(
         assert set(inner["items"][0].keys()) == EXPECTED_10_KEYS
         assert inner["items"][0]["title"] == "SENTINEL_ACT_555"
 
-        # Verify zero forbidden table reads & zero forbidden column reads.
+        # Verify zero forbidden table reads & zero forbidden column reads on action_items.
         read_tables = {t for t, _ in reads}
         for forbidden in (*MCP_FORBIDDEN_TABLES, "action_item_requests", "action_item_suppressions", "utterances", "summaries"):
             assert forbidden not in read_tables, reads
+        ai_cols_read = {c for t, c in reads if t == "action_items"}
+        for forbidden_col in (
+            "evidence_quote",
+            "source_utterance_id",
+            "source_start_ms",
+            "owner_speaker_id",
+            "identity_key",
+            "model",
+            "provider",
+            "edited_by_user",
+            "created_at",
+        ):
+            assert forbidden_col not in ai_cols_read, f"unexpected read of action_items.{forbidden_col}"
 
         # Concurrent WAL write committed -> visible to next fresh query snapshot.
         writer.execute(
@@ -429,7 +447,7 @@ def test_qa002_s10b_tier1_snapshot_budget_zero_network_and_isolation(
         r_after = server.handle(
             {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "list_action_items"}}
         )
-        assert r_after is not None
+        assert r_after is not None and r_after["result"]["isError"] is False
         titles_after = [i["title"] for i in json.loads(r_after["result"]["content"][0]["text"])["items"]]
         assert "WAL_NEW_ITEM" in titles_after
         assert "MOCK_EXCLUDED" not in titles_after
