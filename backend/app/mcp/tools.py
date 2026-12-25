@@ -8,9 +8,11 @@ tables listed in `MCP_FORBIDDEN_TABLES`.
 
 from __future__ import annotations
 
+import json
 import sqlite3
+import urllib.parse
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
@@ -32,7 +34,7 @@ MCP_FORBIDDEN_TABLES = (
     "app_settings",
 )
 
-# Tool names (必须与 CCR-013 §3 表一致).
+# Tool names (必须与 CCR-013 §3 表一致; 保持默认 8 工具常量不变).
 TOOL_NAMES: tuple[str, ...] = (
     "list_meetings",
     "get_meeting",
@@ -44,22 +46,236 @@ TOOL_NAMES: tuple[str, ...] = (
     "get_usage",
 )
 
+# Wave 22 / CCR-025 (24 号裁决): conditional 9th read-only tool.
+# Unique code-level build gate: MUST default to False and MUST NOT support any env override.
+MCP_ACTION_ITEMS_BUILD_ENABLED: bool = False
+MCP_ACTION_ITEMS_TOOL_NAME = "list_action_items"
+MCP_ACTION_ITEMS_DEFAULT_LIMIT = 20
+MCP_ACTION_ITEMS_MAX_LIMIT = 100
+MCP_ACTION_ITEMS_MAX_OFFSET = 2147483647
+_ACTION_ITEM_ALLOWED_STATUSES = frozenset({"open", "done", "cancelled", "all"})
+_ACTION_ITEM_ROW_STATUSES = frozenset({"open", "done", "cancelled"})
+_ACTION_ITEM_PRIORITIES = frozenset({"high", "medium", "low"})
+_ACTION_ITEM_ORIGINS = frozenset({"ai", "manual"})
+_ACTION_ITEM_EVIDENCE = frozenset({"verified", "unverified"})
+_ACTION_ITEM_ALLOWED_ARGS = frozenset({"meeting_id", "status", "owner", "limit", "offset"})
+_ACTION_ITEM_REQUIRED_TABLES = (
+    "meetings",
+    "summaries",
+    "action_items",
+    "action_item_requests",
+    "action_item_suppressions",
+)
+_ACTION_ITEM_EXPECTED_COL_SPECS: dict[str, dict[str, tuple[str, int, int]]] = {
+    "summaries": {
+        "template_id": ("TEXT", 1, 0),
+        "revision": ("INTEGER", 1, 0),
+    },
+    "meetings": {
+        "id": ("TEXT", 0, 1),
+        "status": ("TEXT", 1, 0),
+        "source_mode": ("TEXT", 1, 0),
+        "action_revision": ("INTEGER", 1, 0),
+    },
+    "action_items": {
+        "id": ("TEXT", 1, 1),
+        "meeting_id": ("TEXT", 1, 0),
+        "title": ("TEXT", 1, 0),
+        "owner_speaker_id": ("TEXT", 0, 0),
+        "owner_name": ("TEXT", 1, 0),
+        "due_text": ("TEXT", 1, 0),
+        "priority": ("TEXT", 1, 0),
+        "status": ("TEXT", 1, 0),
+        "source_utterance_id": ("TEXT", 0, 0),
+        "source_start_ms": ("INTEGER", 0, 0),
+        "evidence_quote": ("TEXT", 1, 0),
+        "evidence_status": ("TEXT", 1, 0),
+        "origin": ("TEXT", 1, 0),
+        "edited_by_user": ("INTEGER", 1, 0),
+        "model": ("TEXT", 1, 0),
+        "provider": ("TEXT", 1, 0),
+        "is_mock": ("INTEGER", 1, 0),
+        "identity_key": ("TEXT", 0, 0),
+        "created_at": ("TEXT", 1, 0),
+        "updated_at": ("TEXT", 1, 0),
+    },
+    "action_item_requests": {
+        "meeting_id": ("TEXT", 1, 1),
+        "request_id": ("TEXT", 1, 2),
+        "operation": ("TEXT", 1, 0),
+        "run_id": ("TEXT", 1, 0),
+        "request_digest": ("TEXT", 1, 0),
+        "state": ("TEXT", 1, 0),
+        "owner_instance_id": ("TEXT", 1, 0),
+        "created_at_ms": ("INTEGER", 1, 0),
+        "lease_expires_at_ms": ("INTEGER", 1, 0),
+    },
+    "action_item_suppressions": {
+        "meeting_id": ("TEXT", 1, 1),
+        "identity_key": ("TEXT", 1, 2),
+    },
+}
+_ACTION_ITEM_EXPECTED_INDEXES: dict[str, tuple[str, int]] = {
+    "idx_action_items_meeting_status": ("action_items", 0),
+    "idx_action_items_status_updated": ("action_items", 0),
+    "idx_action_items_owner": ("action_items", 0),
+    "idx_action_items_source": ("action_items", 0),
+    "idx_action_items_identity": ("action_items", 1),
+    "idx_action_item_requests_run": ("action_item_requests", 0),
+    "idx_action_item_requests_active_extract": ("action_item_requests", 1),
+}
+
+
+def serialize_mcp_json(payload: Any) -> str:
+    """Single compact JSON serializer shared by paging budget checks and server framing."""
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+
 
 class McpToolError(ValueError):
-    """A caller-visible tool error (bad arguments / missing row)."""
+    """A caller-visible tool error (bad arguments / missing row / -32602)."""
 
 
-def open_readonly(db_path: Path) -> sqlite3.Connection:
+class McpInternalError(RuntimeError):
+    """Fixed safe internal error (-32603) that never echoes SQL, paths, or caller input."""
+
+
+def open_readonly(db_path: Path, *, isolation_level: str | None = "") -> sqlite3.Connection:
     """Open `db_path` read-only; any write on the connection fails.
 
-    Uses a SQLite URI with `mode=ro` and additionally sets `PRAGMA query_only=ON` so a
-    write statement raises `sqlite3.OperationalError` even if the URI were bypassed.
+    Percent-encodes `?`, `#`, `%` (and other reserved URI chars) before building the
+    `file:<encoded>?mode=ro` URI, and enforces `PRAGMA query_only=ON`.
     """
-    uri = f"file:{db_path.as_posix()}?mode=ro"
-    conn = sqlite3.connect(uri, uri=True, timeout=5.0)
+    encoded_path = urllib.parse.quote(db_path.resolve().as_posix(), safe="/:")
+    uri = f"file:{encoded_path}?mode=ro"
+    conn = sqlite3.connect(uri, uri=True, timeout=5.0, isolation_level=isolation_level)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA query_only=ON;")
+    row = conn.execute("PRAGMA query_only;").fetchone()
+    if row is None or int(row[0]) != 1:
+        conn.close()
+        raise McpInternalError("read-only mode could not be verified")
     return conn
+
+
+def _verify_schema_v8_readonly(conn: sqlite3.Connection) -> bool:
+    """Validate Schema v8 metadata ONLY (never reads auxiliary table contents)."""
+    mig_tbl = conn.execute(
+        "SELECT type FROM sqlite_master WHERE name = 'schema_migrations'"
+    ).fetchone()
+    if mig_tbl is None or str(mig_tbl["type"]) != "table":
+        return False
+
+    ver_row = conn.execute(
+        "SELECT MAX(version) AS max_ver, SUM(CASE WHEN version = 8 THEN 1 ELSE 0 END) AS has_v8 "
+        "FROM schema_migrations"
+    ).fetchone()
+    if ver_row is None or ver_row["max_ver"] is None:
+        return False
+    if int(ver_row["max_ver"]) != 8 or int(ver_row["has_v8"] or 0) != 1:
+        return False
+
+    for table in _ACTION_ITEM_REQUIRED_TABLES:
+        row = conn.execute(
+            "SELECT type FROM sqlite_master WHERE name = ?",
+            (table,),
+        ).fetchone()
+        if row is None or str(row["type"]) != "table":
+            return False
+
+    for table, specs in _ACTION_ITEM_EXPECTED_COL_SPECS.items():
+        actual_info = {
+            str(r["name"]): (str(r["type"]).upper(), int(r["notnull"]), int(r["pk"]))
+            for r in conn.execute(f"PRAGMA table_info({table})").fetchall()
+        }
+        for col_name, exp in specs.items():
+            if actual_info.get(col_name) != exp:
+                return False
+
+    for idx_name, (tbl, exp_unique) in _ACTION_ITEM_EXPECTED_INDEXES.items():
+        idx_row = conn.execute(
+            "SELECT tbl_name FROM sqlite_master WHERE type = 'index' AND name = ?",
+            (idx_name,),
+        ).fetchone()
+        if idx_row is None or str(idx_row["tbl_name"]) != tbl:
+            return False
+        idx_list = {
+            str(r["name"]): int(r["unique"])
+            for r in conn.execute(f"PRAGMA index_list({tbl})").fetchall()
+        }
+        if idx_list.get(idx_name) != exp_unique:
+            return False
+
+    return True
+
+
+def _strict_int_arg(value: Any, *, name: str, low: int, high: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise McpToolError(f"invalid {name} for list_action_items")
+    if value < low or value > high:
+        raise McpToolError(f"invalid {name} for list_action_items")
+    return value
+
+
+def _validate_action_items_args(raw_arguments: Any) -> tuple[str | None, str, str | None, int, int]:
+    """Validate raw `arguments` BEFORE any `or {}` normalization (CCR-025 §3)."""
+    if raw_arguments is None:
+        args: dict[str, Any] = {}
+    elif isinstance(raw_arguments, dict):
+        args = raw_arguments
+    else:
+        raise McpToolError("invalid arguments for list_action_items")
+
+    if any(not isinstance(k, str) or k not in _ACTION_ITEM_ALLOWED_ARGS for k in args.keys()):
+        raise McpToolError("invalid arguments for list_action_items")
+
+    meeting_id: str | None = None
+    if "meeting_id" in args:
+        raw_mid = args["meeting_id"]
+        if not isinstance(raw_mid, str):
+            raise McpToolError("invalid meeting_id for list_action_items")
+        cleaned_mid = raw_mid.strip()
+        if not cleaned_mid or len(cleaned_mid) > 128:
+            raise McpToolError("invalid meeting_id for list_action_items")
+        meeting_id = cleaned_mid
+
+    status_filter = "open"
+    if "status" in args:
+        raw_status = args["status"]
+        if not isinstance(raw_status, str) or raw_status not in _ACTION_ITEM_ALLOWED_STATUSES:
+            raise McpToolError("invalid status for list_action_items")
+        status_filter = raw_status
+
+    owner: str | None = None
+    if "owner" in args:
+        raw_owner = args["owner"]
+        if not isinstance(raw_owner, str):
+            raise McpToolError("invalid owner for list_action_items")
+        cleaned_owner = raw_owner.strip()
+        if not cleaned_owner or len(cleaned_owner) > 120:
+            raise McpToolError("invalid owner for list_action_items")
+        owner = cleaned_owner
+
+    limit = (
+        _strict_int_arg(
+            args["limit"],
+            name="limit",
+            low=1,
+            high=MCP_ACTION_ITEMS_MAX_LIMIT,
+        )
+        if "limit" in args
+        else MCP_ACTION_ITEMS_DEFAULT_LIMIT
+    )
+    offset = (
+        _strict_int_arg(
+            args["offset"],
+            name="offset",
+            low=0,
+            high=MCP_ACTION_ITEMS_MAX_OFFSET,
+        )
+        if "offset" in args
+        else 0
+    )
+    return meeting_id, status_filter, owner, limit, offset
 
 
 @dataclass
@@ -67,6 +283,53 @@ class McpToolbox:
     """Read-only tool implementations bound to one SQLite database path."""
 
     db_path: Path
+    enable_action_items: bool = False
+    action_items_build_enabled: bool | None = None
+    _action_items_revoked: bool = field(default=False, init=False, repr=False)
+    _action_items_gate: bool = field(default=False, init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        build_enabled = (
+            MCP_ACTION_ITEMS_BUILD_ENABLED
+            if self.action_items_build_enabled is None
+            else bool(self.action_items_build_enabled)
+        )
+        self._action_items_gate = bool(build_enabled and self.enable_action_items)
+        if self._action_items_gate:
+            # Startup probe: fail closed & permanently revoke on this instance if DB is not valid v8.
+            if not self._probe_action_items_schema():
+                self._action_items_revoked = True
+
+    def _probe_action_items_schema(self) -> bool:
+        try:
+            conn = open_readonly(self.db_path, isolation_level=None)
+        except Exception:
+            return False
+        try:
+            conn.execute("BEGIN")
+            return _verify_schema_v8_readonly(conn)
+        except Exception:
+            return False
+        finally:
+            try:
+                conn.execute("ROLLBACK")
+            except Exception:
+                pass
+            conn.close()
+
+    def is_action_items_enabled(self) -> bool:
+        """Unified gate check shared by tools/list, tools/call, and dispatch."""
+        if not self._action_items_gate or self._action_items_revoked:
+            return False
+        if not self._probe_action_items_schema():
+            self._action_items_revoked = True
+            return False
+        return True
+
+    def active_tool_names(self) -> tuple[str, ...]:
+        if self.is_action_items_enabled():
+            return (*TOOL_NAMES, MCP_ACTION_ITEMS_TOOL_NAME)
+        return TOOL_NAMES
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -485,8 +748,150 @@ class McpToolbox:
             ],
         }
 
+    def list_action_items(self, raw_arguments: Any = None) -> dict[str, Any]:
+        """Conditional 9th read-only tool (CCR-025 / 24 号裁决).
+
+        Runs schema v8 verification and the fixed-column SELECT inside ONE read-only
+        `isolation_level=None` transaction snapshot (`BEGIN` / `finally: ROLLBACK`).
+        All unexpected exceptions are mapped to fixed safe errors with zero echo.
+        """
+        if not self._action_items_gate or self._action_items_revoked:
+            raise McpToolError(f"unknown tool: {MCP_ACTION_ITEMS_TOOL_NAME}")
+
+        meeting_id, status_filter, owner, limit, offset = _validate_action_items_args(raw_arguments)
+
+        conn: sqlite3.Connection | None = None
+        try:
+            conn = open_readonly(self.db_path, isolation_level=None)
+            conn.execute("BEGIN")
+            if not _verify_schema_v8_readonly(conn):
+                self._action_items_revoked = True
+                raise McpToolError(f"unknown tool: {MCP_ACTION_ITEMS_TOOL_NAME}")
+
+            where_parts = [
+                "m.status = 'ended'",
+                "m.source_mode = 'live'",
+                "a.is_mock = 0",
+            ]
+            params: list[Any] = []
+            if meeting_id is not None:
+                where_parts.append("a.meeting_id = ?")
+                params.append(meeting_id)
+            if status_filter != "all":
+                where_parts.append("a.status = ?")
+                params.append(status_filter)
+            if owner is not None:
+                where_parts.append("a.owner_name = ?")
+                params.append(owner)
+            where_sql = " AND ".join(where_parts)
+            params.extend((limit + 1, offset))
+
+            rows = conn.execute(
+                f"""
+                SELECT
+                    a.meeting_id, a.title, a.owner_name, a.due_text,
+                    a.priority, a.status, a.origin, a.evidence_status,
+                    m.source_mode, a.is_mock
+                FROM action_items a
+                INNER JOIN meetings m ON m.id = a.meeting_id
+                WHERE {where_sql}
+                ORDER BY a.updated_at DESC, a.id ASC
+                LIMIT ? OFFSET ?
+                """,
+                tuple(params),
+            ).fetchall()
+        except McpToolError:
+            raise
+        except McpInternalError:
+            raise
+        except Exception:
+            self._action_items_revoked = True
+            raise McpInternalError("action items query failed") from None
+        finally:
+            if conn is not None:
+                try:
+                    conn.execute("ROLLBACK")
+                except Exception:
+                    pass
+                conn.close()
+
+        has_more_from_db = len(rows) > limit
+        candidates = rows[:limit]
+        formatted_items: list[dict[str, Any]] = []
+        for r in candidates:
+            mid_val = r["meeting_id"]
+            title_val = r["title"]
+            owner_val = r["owner_name"]
+            due_val = r["due_text"]
+            prio_val = r["priority"]
+            st_val = r["status"]
+            orig_val = r["origin"]
+            ev_val = r["evidence_status"]
+            src_val = r["source_mode"]
+            mock_val = r["is_mock"]
+            if (
+                not isinstance(mid_val, str)
+                or not mid_val
+                or not isinstance(title_val, str)
+                or not isinstance(owner_val, str)
+                or not isinstance(due_val, str)
+                or prio_val not in _ACTION_ITEM_PRIORITIES
+                or st_val not in _ACTION_ITEM_ROW_STATUSES
+                or orig_val not in _ACTION_ITEM_ORIGINS
+                or ev_val not in _ACTION_ITEM_EVIDENCE
+                or src_val != "live"
+                or mock_val != 0
+                or isinstance(mock_val, bool)
+            ):
+                raise McpInternalError("action items data integrity error")
+            formatted_items.append(
+                {
+                    "meeting_id": mid_val,
+                    "title": title_val,
+                    "owner_name": owner_val,
+                    "due_text": due_val,
+                    "priority": prio_val,
+                    "status": st_val,
+                    "origin": orig_val,
+                    "evidence_status": ev_val,
+                    "source_mode": "live",
+                    "is_mock": False,
+                }
+            )
+
+        if not formatted_items:
+            payload: dict[str, Any] = {"items": [], "has_more": False, "next_offset": None}
+            if len(serialize_mcp_json(payload)) > MCP_MAX_CONTENT_CHARS:
+                raise McpInternalError("action items page exceeds size limit")
+            return payload
+
+        # Shrink by whole items until the shared compact JSON fits within 4,000 Unicode chars.
+        count = len(formatted_items)
+        while count > 0:
+            page_items = formatted_items[:count]
+            has_more = has_more_from_db or (count < len(formatted_items))
+            if has_more:
+                next_off = offset + count
+                if next_off > MCP_ACTION_ITEMS_MAX_OFFSET or next_off <= offset:
+                    raise McpInternalError("action items cursor overflow")
+            else:
+                next_off = None
+            candidate_payload: dict[str, Any] = {
+                "items": page_items,
+                "has_more": has_more,
+                "next_offset": next_off,
+            }
+            if len(serialize_mcp_json(candidate_payload)) <= MCP_MAX_CONTENT_CHARS:
+                return candidate_payload
+            count -= 1
+
+        # Single item still exceeds 4,000 chars -> fail explicitly with -32603 (never truncate JSON).
+        raise McpInternalError("action items page exceeds size limit")
+
     # ------------------------------------------------------------------ dispatch
-    def dispatch(self, name: str, arguments: dict[str, Any] | None) -> dict[str, Any]:
+    def dispatch(self, name: str, arguments: Any) -> dict[str, Any]:
+        if name == MCP_ACTION_ITEMS_TOOL_NAME:
+            return self.list_action_items(arguments)
         args = arguments or {}
         handlers: dict[str, Callable[..., dict[str, Any]]] = {
             "list_meetings": self.list_meetings,

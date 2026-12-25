@@ -14,6 +14,7 @@ deliberately never exposed.
 from __future__ import annotations
 
 from .server import (
+    ACTION_ITEMS_TOOL_DEFINITION,
     PROTOCOL_VERSION,
     SERVER_NAME,
     TOOL_NAMES,
@@ -22,9 +23,19 @@ from .server import (
     build_parser,
     main,
 )
-from .tools import MCP_FORBIDDEN_TABLES, MCP_MAX_CONTENT_CHARS, MCP_TRANSCRIPT_PAGE_SIZE
+from .tools import (
+    MCP_ACTION_ITEMS_BUILD_ENABLED,
+    MCP_ACTION_ITEMS_TOOL_NAME,
+    MCP_FORBIDDEN_TABLES,
+    MCP_MAX_CONTENT_CHARS,
+    MCP_TRANSCRIPT_PAGE_SIZE,
+    serialize_mcp_json,
+)
 
 __all__ = [
+    "ACTION_ITEMS_TOOL_DEFINITION",
+    "MCP_ACTION_ITEMS_BUILD_ENABLED",
+    "MCP_ACTION_ITEMS_TOOL_NAME",
     "MCP_FORBIDDEN_TABLES",
     "MCP_MAX_CONTENT_CHARS",
     "MCP_TRANSCRIPT_PAGE_SIZE",
@@ -35,4 +46,5 @@ __all__ = [
     "McpServer",
     "build_parser",
     "main",
+    "serialize_mcp_json",
 ]
