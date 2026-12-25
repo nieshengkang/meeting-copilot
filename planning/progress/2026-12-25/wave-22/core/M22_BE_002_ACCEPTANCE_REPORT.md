@@ -118,3 +118,34 @@
 ### 交接给 `M22-BE-004`（MCP 只读行动项查询，另案放行）
 - Schema v8 夹具与验证入口：`backend/app/storage/database.py` + `backend/tests/test_wave22_action_storage.py`（及 `test_s10a_original_8_mcp_tools_never_read_v8_tables_or_columns`）。
 - 原八工具未作任何修改。
+
+## 7. 首轮独立 Code Review 返工闭环（H-1/H-2、M-1～M-5、L-1～L-7）
+
+首轮零上下文独立 Code Review 结论为 `NEEDS_REWORK`（0B / 2H / 5M / 7L + 测试缺口），已在 `F:\chongwu-projects\wt-wave-22` 逐条精准修复并通过全量回归：
+
+| 编号 | 级别 | 修复摘要 | 落点 |
+|---|---|---|---|
+| **H-1** | High | `parse_action_items_json_v1` 新增 `tool_calls` 入参并拒绝任何非空 `tool_calls`（`502 PROVIDER_UNREACHABLE`, `details.reason="unexpected_tool_calls"`）；`_run_extract_leader` 传入 `response.tool_calls` | `action_items.py`、`service.py`、`test_wave22_action_extract.py` |
+| **H-2** | High | `_run_extract_leader` 增加 `except asyncio.CancelledError:` 分支：若已消耗任意窗口 token 则结算已知消耗，调用 `finalize_extract_terminal(..., state="unknown", usage_spec=usage_spec)` 后重抛 `CancelledError` | `service.py`、`test_wave22_action_extract.py` |
+| **M-1** | Medium | `_verify_schema_v8` 升级为严格结构校验：核验列 `(type, notnull, pk)`、表 `CHECK` 约束（含 `state IN ('pending','joined','committed','failed','unknown')` 与 `title = trim(title)`）、7 个显式索引的 `unique`/列序/部分 `WHERE`、全部 3 张新表外键、10 个触发器规范化定义 SQL | `database.py`、`test_wave22_action_storage.py` |
+| **M-2** | Medium | `export_action_items_route` 显式检查 `_ALLOWED_EXPORT_QUERY_KEYS` 重复参数（`len(getlist(k)) > 1`），返 `422 VALIDATION_ERROR` 且零回显 | `routes_v1enh.py`、`test_wave22_action_api_export.py` |
+| **M-3** | Medium | `verify_window_candidate` 要求 `cand_spk_id == sl.speaker_id` 或 `cand_spk_name in sl.full_text`，否则清空 `owner_speaker_id`/`owner_name` 并降为 `unverified` | `action_items.py`、`test_wave22_action_extract.py` |
+| **M-4** | Medium | `reconcile_candidates` 对未核验的 `reassign`（命中已有任务）与未关联的未核验 `cancel` 均抛 `409 ACTION_ITEM_CONFLICT`（`details.reason="evidence_conflict"`），严禁静默覆盖或忽略 | `action_items.py`、`test_wave22_action_extract.py` |
+| **M-5** | Medium | 提取单飞 `request_digest` 纳入 `input_digest`、`primary_profile_id` 与规范化 `base_url` | `service.py`、`test_wave22_action_extract.py` |
+| **L-1** | Low | `DELETE /action-items/{item_id}` 校验 `raw_rev.isascii() and raw_rev.isdigit()`，防 Unicode 上标数字（如 `%C2%B2`）引发 `500` | `routes_v1enh.py`、`test_wave22_action_api_export.py` |
+| **L-2** | Low | `logging.py` 查询串脱敏正则扩展覆盖 `/api/v1/meetings/{id}/action-items*` | `logging.py`、`test_wave22_action_api_export.py` |
+| **L-3** | Low | `PATCH` 传入 `owner_speaker_id` 且 `owner_name=""` 时对齐 `POST`，解析为权威 `auth_name` | `v1enh_repo.py`、`test_wave22_action_storage.py` |
+| **L-4** | Low | 手工 `source_utterance_id` 空白句校验改用 `_strip_unicode_ws()`，拦截纯零宽/BOM（`"\u200b\ufeff "`）句子 | `v1enh_repo.py`、`test_wave22_action_storage.py` |
+| **L-5** | Low | `keep_edited` 删除 SQL 增加 `AND origin = 'ai' AND edited_by_user = 0` 纵深守卫 | `v1enh_repo.py` |
+| **L-6** | Low | `delete_meeting` 取消并移除在途 leader 任务；joiner 无法挂载内存任务时调 `finalize_extract_terminal_request(..., state="failed")` 收口 `'joined'` 行 | `service.py`、`v1enh_repo.py` |
+| **L-7** | Low | `register_extract_leader_or_joiner` 初始 `lease_ttl_ms` 封顶 `MAX_ACTION_EXTRACT_LEASE_MS`（`300_000` ms） | `v1enh_repo.py`、`test_wave22_action_storage.py` |
+| **测试补强** | Low | 补齐真实有数据 `v7 → v8` 升级默认值断言、`tampered` 索引拒启、`DailyRotatingFileHandler` + `StreamHandler` 三出口脱敏、绕过 strip 直接测 `render_action_items_csv` 对 `\ufeff\u200b=1+1` / `\t@SUM(A1)` / `\r+1` / `\n-1` / `\u00a0-1` 的双条件公式防御 | `test_wave22_action_{storage,extract,api_export}.py` |
+
+*注：未改动 `HEAD /api/v1/action-items/export`（契约要求覆盖 `POST/PUT/PATCH/DELETE`）。*
+
+### 返工后最终门禁实测（`F:\chongwu-projects\wt-wave-22`）
+- `git diff --check` → exit `0`（仅修改 9 个 Allowed-Module 文件，零 Forbidden Module 变更）
+- `& $py tools/check-architecture.py` → **`Architecture gate PASSED: 5 checked rule(s), 0 skipped, 0 violations.`**（exit `0`）
+- `& $py -m pytest ((Get-ChildItem -Path backend/tests -Filter "test_wave22_action*.py").FullName) -q -rs` → **`19 passed, 1 warning in 6.08s`**（0 failed / 0 skipped，exit `0`）
+- `& $py -m pytest backend/tests -q -rs` → **`766 passed, 1 warning in 274.14s (0:04:34)`**（基线 747 + 新增 19，0 failed / 0 skipped，exit `0`）
+- 真实云端调用仍保持 **`NOT_EXECUTED`**。

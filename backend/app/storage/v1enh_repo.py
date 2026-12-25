@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 import time
+import unicodedata
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -12,6 +13,18 @@ from app.storage.database import Database, utc_now_iso
 
 MAX_ACTION_ITEMS_EXPORT_ROWS = 10_000
 MAX_ACTION_ITEM_QUOTE_CHARS = 400
+MAX_ACTION_EXTRACT_LEASE_MS = 300_000
+
+
+def _strip_unicode_ws(value: str) -> str:
+    """Strip leading/trailing Unicode whitespace and Cc/Cf characters (incl. BOM/ZWSP)."""
+    start = 0
+    end = len(value)
+    while start < end and (value[start].isspace() or unicodedata.category(value[start]) in ("Cc", "Cf")):
+        start += 1
+    while end > start and (value[end - 1].isspace() or unicodedata.category(value[end - 1]) in ("Cc", "Cf")):
+        end -= 1
+    return value[start:end]
 
 
 class TermConflictError(Exception):
@@ -1069,11 +1082,11 @@ class V1EnhRepository:
                 if utt is None:
                     raise ActionItemValidationError("Referenced utterance does not belong to this meeting")
                 utt_text = str(utt["text"])
-                if not utt_text.strip():
+                if not _strip_unicode_ws(utt_text):
                     raise ActionItemValidationError("Referenced utterance text must not be blank")
                 # Pure contiguous prefix <= 400 chars without appending "..." (REV-L-02).
                 prefix = utt_text[:MAX_ACTION_ITEM_QUOTE_CHARS]
-                if not prefix.strip():
+                if not _strip_unicode_ws(prefix):
                     raise ActionItemValidationError("Referenced utterance prefix must not be blank")
                 src_start_ms = int(utt["start_ms"])
                 evidence_quote = prefix
@@ -1177,7 +1190,7 @@ class V1EnhRepository:
                 auth_name = self._verify_owner_speaker_in_meeting(conn, meeting_id, new_spk)
                 if has_name_key and new_name and new_name != auth_name:
                     raise ActionItemValidationError("Owner name conflicts with owner_speaker_id")
-                if has_spk_key and not has_name_key:
+                if not new_name:
                     new_name = auth_name
                 elif new_name != auth_name:
                     raise ActionItemValidationError("Owner name conflicts with owner_speaker_id")
@@ -1310,7 +1323,8 @@ class V1EnhRepository:
           and fail with `ActionItemConflictError("inflight_conflict")`.
         """
         ts = int(time.time() * 1000) if now_ms is None else int(now_ms)
-        expires_at = ts + max(1_000, int(lease_ttl_ms))
+        clamped_ttl = min(max(1_000, int(lease_ttl_ms)), MAX_ACTION_EXTRACT_LEASE_MS)
+        expires_at = ts + clamped_ttl
         with self._db.write_transaction() as conn:
             cur_rev = self._check_meeting_writable(
                 conn, meeting_id, is_meeting_active_fn=is_meeting_active_fn
@@ -1483,7 +1497,10 @@ class V1EnhRepository:
                 else:
                     for item_id in ids_to_delete:
                         conn.execute(
-                            "DELETE FROM action_items WHERE id = ? AND meeting_id = ?",
+                            """
+                            DELETE FROM action_items
+                            WHERE id = ? AND meeting_id = ? AND origin = 'ai' AND edited_by_user = 0
+                            """,
                             (item_id, meeting_id),
                         )
 
@@ -1605,6 +1622,25 @@ class V1EnhRepository:
             )
             if usage_spec is not None:
                 _insert_usage_in_conn(conn, usage_spec)
+
+    def finalize_extract_terminal_request(
+        self,
+        *,
+        meeting_id: str,
+        request_id: str,
+        state: str = "failed",
+    ) -> None:
+        """Close a single joiner request row if it could not attach to an in-memory task."""
+        final_state = state if state in ("failed", "unknown") else "failed"
+        with self._db.write_transaction() as conn:
+            conn.execute(
+                """
+                UPDATE action_item_requests
+                SET state = ?
+                WHERE meeting_id = ? AND request_id = ? AND state = 'joined'
+                """,
+                (final_state, meeting_id, request_id),
+            )
 
     # ------------------------------------------------------------------
     # Glossary Terms (`kb_terms`)

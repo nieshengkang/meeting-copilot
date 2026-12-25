@@ -400,8 +400,11 @@ def parse_action_items_json_v1(
     content: str | None,
     *,
     finish_reason: str | None,
+    tool_calls: Sequence[Any] = (),
 ) -> list[RawCandidate]:
     """Strictly parse and validate one extraction window's JSON v1 payload."""
+    if tool_calls:
+        raise _bad_schema_error("unexpected_tool_calls")
     if finish_reason is None or finish_reason.strip().lower() != "stop":
         raise _bad_schema_error("incomplete_completion")
     if content is None or not isinstance(content, str):
@@ -581,8 +584,15 @@ def verify_window_candidate(raw: RawCandidate, window: ExtractionWindow) -> Veri
             owner_name = ""
             evidence_status = "unverified"
         elif span_unique and sl is not None:
-            owner_spk_id = cand_spk_id
-            owner_name = cand_spk_name
+            # Require speaker match or explicit name mention in the source utterance;
+            # otherwise refuse ungrounded owner assignment and downgrade.
+            if cand_spk_id == sl.speaker_id or (cand_spk_name and cand_spk_name in sl.full_text):
+                owner_spk_id = cand_spk_id
+                owner_name = cand_spk_name
+            else:
+                owner_spk_id = None
+                owner_name = ""
+                evidence_status = "unverified"
         else:
             # Without verifiable source utterance, do not claim confirmed owner binding.
             owner_spk_id = None
@@ -662,10 +672,17 @@ def reconcile_candidates(candidates: Sequence[VerifiedCandidate]) -> list[Verifi
                         details={"reason": "evidence_conflict"},
                     )
             if target_key is None:
-                # Unlinked cancel/reassign: keep as unverified candidate instead of dropping silently.
+                # Unlinked cancel/reassign: keep unverified reassign as candidate; unverified unlinked cancel conflicts.
                 if cand.event == "reassign":
                     by_key[cand.identity_key] = VerifiedCandidate(
                         **{**cand.__dict__, "evidence_status": "unverified"}
+                    )
+                elif cand.evidence_status != "verified":
+                    raise AppError(
+                        code=ErrorCode.ACTION_ITEM_CONFLICT,
+                        status_code=409,
+                        message="Unlinked unverified cancel candidate conflicts with extraction",
+                        details={"reason": "evidence_conflict"},
                     )
                 continue
             if cand.event == "cancel":
@@ -680,6 +697,13 @@ def reconcile_candidates(candidates: Sequence[VerifiedCandidate]) -> list[Verifi
                     )
             else:
                 prev = by_key[target_key]
+                if cand.evidence_status != "verified":
+                    raise AppError(
+                        code=ErrorCode.ACTION_ITEM_CONFLICT,
+                        status_code=409,
+                        message="Unverified reassign candidate conflicts with extracted task",
+                        details={"reason": "evidence_conflict"},
+                    )
                 by_key[target_key] = VerifiedCandidate(
                     event="task",
                     title=prev.title,

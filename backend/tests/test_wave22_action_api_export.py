@@ -307,3 +307,91 @@ def test_s10a_original_8_mcp_tools_never_read_v8_tables_or_columns(tmp_path: Pat
         assert read_violations == [], f"Original 8 MCP tools read v8 artifacts: {read_violations}"
     finally:
         mcp_tools_mod.open_readonly = orig_ref
+
+
+def test_rework_export_dup_query_unicode_rev_csv_formula_and_logging_sinks(tmp_path: Path) -> None:
+    """Covers review M-2 (dup query), L-1 (Unicode digit rev), L-2 (/meetings/*/action-items),
+    and direct non-hollow CSV formula-injection defense for BOM/ZWSP/Tab/CR/LF/NBSP."""
+    client, app = _make_client(tmp_path)
+    _seed_meeting(app)
+
+    # M-2: Duplicate query keys on GET /export return 422 with zero echo.
+    dup = client.get("/api/v1/action-items/export?format=csv&format=md", headers=HEADERS)
+    assert dup.status_code == 422
+    assert "csv" not in dup.text and "md" not in dup.text
+
+    # L-1: Unicode superscript digit on DELETE expected_revision returns 422 (NOT 500!).
+    created = client.post(
+        "/api/v1/meetings/mtg_api_1/action-items",
+        headers=HEADERS,
+        json={"request_id": str(uuid.uuid4()), "expected_revision": 0, "title": "测试删"},
+    )
+    assert created.status_code == 201
+    item_id = created.json()["id"]
+    bad_rev = client.delete(f"/api/v1/action-items/{item_id}?expected_revision=%C2%B2", headers=HEADERS)
+    assert bad_rev.status_code == 422
+
+    # L-2: Query-string redaction covers /meetings/{id}/action-items* and all sinks incl. file & stderr.
+    from app.core.logging import DailyRotatingFileHandler
+    sample_line = (
+        'GET /api/v1/meetings/mtg_1/action-items?owner=SECRET_O&q=SECRET_Q HTTP/1.1 404 '
+        'GET /api/v1/action-items/export?q=SECRET_E HTTP/1.1 405'
+    )
+    redacted = redact_text(sample_line)
+    assert "SECRET_O" not in redacted and "SECRET_Q" not in redacted and "SECRET_E" not in redacted
+    assert "/api/v1/meetings/mtg_1/action-items" in redacted
+    assert "/api/v1/action-items/export" in redacted
+
+    log_dir = tmp_path / "logs"
+    fh = DailyRotatingFileHandler(log_dir)
+    fh.addFilter(SecretRedactingFilter())
+    buf = io.StringIO()
+    sh = logging.StreamHandler(buf)
+    sh.addFilter(SecretRedactingFilter())
+    lg = logging.getLogger("test_w22_rework_sinks")
+    lg.setLevel(logging.INFO)
+    lg.propagate = False
+    lg.handlers = [fh, sh]
+    lg.info(sample_line)
+    fh.flush()
+    fh.close()
+    assert "SECRET_O" not in buf.getvalue() and "SECRET_E" not in buf.getvalue()
+    log_files = list(log_dir.glob("*.log"))
+    assert len(log_files) == 1
+    file_text = log_files[0].read_text(encoding="utf-8")
+    assert "SECRET_O" not in file_text and "SECRET_E" not in file_text
+
+    # Direct non-hollow CSV formula defense tests (bypassing strip_unicode_whitespace).
+    for payload in ("\ufeff\u200b=1+1", "\t@SUM(A1)", "\r+1", "\n-1", "\u00a0-1"):
+        rec = ActionItemWithMeetingRecord(
+            item=ActionItemRecord(
+                id="act_" + "1" * 32,
+                meeting_id="mtg_api_1",
+                action_revision=1,
+                title=payload,
+                owner_speaker_id=None,
+                owner_name="张三",
+                due_text="",
+                priority="medium",
+                status="open",
+                source_utterance_id=None,
+                source_start_ms=None,
+                evidence_quote="",
+                evidence_status="unverified",
+                origin="manual",
+                edited_by_user=True,
+                model="",
+                provider="manual",
+                is_mock=False,
+                identity_key=None,
+                created_at="2026-12-25T00:00:00Z",
+                updated_at="2026-12-25T00:00:00Z",
+            ),
+            meeting_title="周评审",
+            started_at="2026-12-25T00:00:00Z",
+            source_mode="live",
+        )
+        raw_csv = render_action_items_csv([rec])
+        assert raw_csv.startswith(b"\xef\xbb\xbf")
+        rows = list(csv.reader(io.StringIO(raw_csv[3:].decode("utf-8"))))
+        assert rows[1][2] == f"'{payload}", repr(rows[1][2])

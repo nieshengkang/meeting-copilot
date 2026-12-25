@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 import time
+import uuid
 from pathlib import Path
 
 import pytest
@@ -450,3 +451,99 @@ def test_rev_l02_manual_utterance_binding_and_s13_wal_backup(tmp_path: Path) -> 
         assert chk.execute("SELECT COUNT(*) FROM action_items").fetchone()[0] == 1
     finally:
         chk.close()
+
+
+def test_rework_m1_verify_rejects_tampered_index_and_populated_v7_upgrade(tmp_path: Path) -> None:
+    """Covers M-1 (strict _verify_schema_v8 checks uniqueness/cols/WHERE/FKs/triggers)
+    plus populated v7 -> v8 default backfill (template_id, revision, action_revision)."""
+    # 1. Build a populated v7 DB by opening v8 then downgrading v8 artifacts.
+    db_path = tmp_path / "v7_pop.db"
+    db = Database(db_path)
+    db.initialize()
+    mrepo = MeetingRepository(db)
+    vrepo = V1EnhRepository(db)
+    mrepo.create_meeting(meeting_id="m_v7", title="老会议", source_mode="live", status="ended")
+    vrepo.upsert_summary(
+        meeting_id="m_v7", content_md="# 老纪要", model="qwen-plus", provider="dashscope",
+        is_mock=False, used_map_reduce=False,
+    )
+    conn = sqlite3.connect(str(db_path), isolation_level=None)
+    try:
+        conn.execute("PRAGMA foreign_keys = OFF")
+        for trg in db_mod._V8_TRIGGERS:
+            conn.execute(f"DROP TRIGGER IF EXISTS {trg}")
+        conn.execute("DROP TABLE action_item_suppressions")
+        conn.execute("DROP TABLE action_item_requests")
+        conn.execute("DROP TABLE action_items")
+        conn.execute("ALTER TABLE summaries DROP COLUMN template_id")
+        conn.execute("ALTER TABLE summaries DROP COLUMN revision")
+        conn.execute("ALTER TABLE meetings DROP COLUMN action_revision")
+        conn.execute("DELETE FROM schema_migrations WHERE version = 8")
+        assert conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0] == 7
+    finally:
+        conn.close()
+
+    # Re-initialize upgrades v7 -> v8 with exact defaults.
+    Database(db_path).initialize()
+    with Database(db_path).connection() as c:
+        srow = c.execute("SELECT template_id, revision FROM summaries WHERE meeting_id = 'm_v7'").fetchone()
+        mrow = c.execute("SELECT action_revision FROM meetings WHERE id = 'm_v7'").fetchone()
+        assert srow is not None and str(srow["template_id"]) == "prd_review" and int(srow["revision"]) == 1
+        assert mrow is not None and int(mrow["action_revision"]) == 0
+
+    # 2. Tamper partial unique index into a non-unique index with the same name => MUST fail _verify_schema_v8.
+    tampered = tmp_path / "tampered.db"
+    Database(tampered).initialize()
+    tconn = sqlite3.connect(str(tampered), isolation_level=None)
+    try:
+        tconn.row_factory = sqlite3.Row
+        tconn.execute("DROP INDEX idx_action_item_requests_active_extract")
+        tconn.execute("CREATE INDEX idx_action_item_requests_active_extract ON action_item_requests(meeting_id)")
+        with pytest.raises(RuntimeError, match="idx_action_item_requests_active_extract"):
+            db_mod._verify_schema_v8(tconn)
+    finally:
+        tconn.close()
+
+    # 3. L-4: ZWSP/BOM-only utterance rejected on manual source_utterance_id.
+    db3 = Database(tmp_path / "zwsp.db")
+    db3.initialize()
+    m3 = MeetingRepository(db3)
+    v3 = V1EnhRepository(db3)
+    m3.create_meeting(meeting_id="m_zw", title="ZWSP", source_mode="live", status="ended")
+    m3.create_utterance(
+        utterance_id="utt_zw", meeting_id="m_zw", speaker_id="spk_other",
+        channel="loopback", text="\u200b\ufeff ", start_ms=0, end_ms=100,
+    )
+    with pytest.raises(ActionItemValidationError):
+        v3.create_action_item_atomic(
+            item_id="act_" + "9" * 32, meeting_id="m_zw",
+            request_id=str(uuid.uuid4()), request_digest="d_zw", expected_revision=0,
+            owner_instance_id="inst_1", title="零宽绑定", owner_name="", owner_speaker_id=None,
+            due_text="", priority="medium", source_utterance_id="utt_zw",
+        )
+
+    # 4. L-7: initial lease_ttl_ms clamped to MAX_ACTION_EXTRACT_LEASE_MS (300s).
+    adm = v3.register_extract_leader_or_joiner(
+        meeting_id="m_zw", request_id=str(uuid.uuid4()), request_digest="d_cl",
+        expected_revision=0, run_id="run_clamp", owner_instance_id="inst_1",
+        lease_ttl_ms=9_999_999, now_ms=1_000_000,
+    )
+    assert adm.lease_expires_at_ms == 1_000_000 + 300_000
+
+    # 5. L-3: PATCH with owner_speaker_id and empty owner_name resolves to auth_name (matches POST).
+    m3.create_speaker(speaker_id="spk_p", name="李四", role="other", color="#333333", meeting_id="m_zw", is_persistent=False)
+    m3.create_utterance(
+        utterance_id="utt_p", meeting_id="m_zw", speaker_id="spk_p",
+        channel="loopback", text="我来做", start_ms=200, end_ms=500,
+    )
+    created = v3.create_action_item_atomic(
+        item_id="act_" + "8" * 32, meeting_id="m_zw",
+        request_id=str(uuid.uuid4()), request_digest="d_p", expected_revision=0,
+        owner_instance_id="inst_1", title="待指派", owner_name="", owner_speaker_id=None,
+        due_text="", priority="medium", source_utterance_id=None,
+    )
+    patched = v3.update_action_item_atomic(
+        item_id=created.id, expected_revision=created.action_revision,
+        updates={"owner_speaker_id": "spk_p", "owner_name": ""},
+    )
+    assert patched is not None and patched.owner_speaker_id == "spk_p" and patched.owner_name == "李四"

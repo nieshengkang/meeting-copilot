@@ -350,3 +350,166 @@ def test_s4_delete_suppression_prevents_resurrection(tmp_path: Path) -> None:
         assert r2.items == []
 
     asyncio.run(_go())
+
+
+def test_rework_h1_h2_m3_m4_m5_tool_calls_cancel_owner_grounding_and_reconcile(tmp_path: Path) -> None:
+    """Covers H-1 (tool_calls rejection), H-2 (CancelledError billing+state),
+    M-3 (ungrounded owner downgrade), M-4 (unverified reassign/cancel conflict),
+    and M-5 (request_digest includes input_digest + profile/base_url)."""
+    from app.domain.v1enh.action_items import (
+        VerifiedCandidate,
+        reconcile_candidates,
+    )
+    from app.providers.base import LLMToolCall
+
+    # H-1: non-empty tool_calls with finish_reason="stop" and empty items MUST fail 502.
+    with pytest.raises(AppError) as ei_tc:
+        parse_action_items_json_v1(
+            '{"items": []}',
+            finish_reason="stop",
+            tool_calls=(LLMToolCall(id="tc_1", name="evil", arguments="{}"),),
+        )
+    assert ei_tc.value.status_code == 502
+    assert ei_tc.value.details.get("reason") == "unexpected_tool_calls"
+
+    # M-3: owner_ref pointing to a different speaker in the same window whose name is NOT in text => downgrade & clear.
+    utts = [
+        UtteranceView(
+            utterance_id="u1", meeting_id="m", speaker_id="s1", speaker_name="甲",
+            speaker_color="#000", channel="loopback", text="我明天提交报告", start_ms=0, end_ms=1000,
+            created_at="2026-12-25T00:00:00Z",
+        ),
+        UtteranceView(
+            utterance_id="u2", meeting_id="m", speaker_id="s2", speaker_name="乙",
+            speaker_color="#111", channel="loopback", text="好的收到", start_ms=1000, end_ms=2000,
+            created_at="2026-12-25T00:00:01Z",
+        ),
+    ]
+    win = build_extraction_windows(utts)[0]
+    raw_bad_owner = parse_action_items_json_v1(
+        _ok_items_json([{
+            "event": "task", "title": "提交报告", "source_ref": "u1",
+            "task_span": "提交报告", "owner_ref": "s2", "due_text": "明天", "priority": "medium",
+        }]),
+        finish_reason="stop",
+    )[0]
+    v_bad = verify_window_candidate(raw_bad_owner, win)
+    assert v_bad.owner_speaker_id is None
+    assert v_bad.owner_name == ""
+    assert v_bad.evidence_status == "unverified"
+
+    # M-4: unverified reassign targeting an existing verified task MUST raise 409 evidence_conflict.
+    base_task = VerifiedCandidate(
+        event="task", title="上线配置", owner_speaker_id="s1", owner_name="甲",
+        due_text="明天", priority="high", source_utterance_id="u1", source_start_ms=0,
+        evidence_quote="上线配置", evidence_status="verified", identity_key="k1",
+        abs_start_ms=0, order_key=(0, 0, "u1"),
+    )
+    bad_reassign = VerifiedCandidate(
+        event="reassign", title="上线配置", owner_speaker_id=None, owner_name="",
+        due_text="", priority="medium", source_utterance_id=None, source_start_ms=None,
+        evidence_quote="", evidence_status="unverified", identity_key="k_r",
+        abs_start_ms=100, order_key=(100, 0, "u2"),
+    )
+    with pytest.raises(AppError) as ei_r:
+        reconcile_candidates([base_task, bad_reassign])
+    assert ei_r.value.status_code == 409 and ei_r.value.details.get("reason") == "evidence_conflict"
+
+    bad_unlinked_cancel = VerifiedCandidate(
+        event="cancel", title="无关任务", owner_speaker_id=None, owner_name="",
+        due_text="", priority="medium", source_utterance_id=None, source_start_ms=None,
+        evidence_quote="", evidence_status="unverified", identity_key="k_c",
+        abs_start_ms=200, order_key=(200, 0, "u2"),
+    )
+    with pytest.raises(AppError) as ei_c:
+        reconcile_candidates([base_task, bad_unlinked_cancel])
+    assert ei_c.value.status_code == 409 and ei_c.value.details.get("reason") == "evidence_conflict"
+
+    # H-2: Direct cancellation of leader task after window 1 settles known usage & marks state='unknown'.
+    big_utts = [
+        UtteranceView(
+            utterance_id=f"ub{i}", meeting_id="mtg_e", speaker_id="spk_e1", speaker_name="张三",
+            speaker_color="#2563eb", channel="loopback",
+            text=f"张三处理事项{i} " + ("背景" * 1600), start_ms=i * 1000, end_ms=i * 1000 + 500,
+            created_at="2026-12-25T00:00:00Z",
+        )
+        for i in range(3)
+    ]
+    win2_started = asyncio.Event()
+    gate = asyncio.Event()
+
+    async def _cancel_handler(call: int, _msgs: Any) -> LLMCompletionResponse:
+        if call == 1:
+            return LLMCompletionResponse(
+                content=_ok_items_json([]), tool_calls=(), finish_reason="stop",
+                usage={"prompt_tokens": 55, "completion_tokens": 11},
+                provider="dashscope", model="qwen-plus", is_mock=False,
+            )
+        win2_started.set()
+        await gate.wait()
+        raise AssertionError("should have been cancelled")
+
+    db, mrepo, vrepo, service, _llm, spk = _build_env(tmp_path, _cancel_handler)
+    for u in big_utts:
+        mrepo.create_utterance(
+            utterance_id=u.utterance_id, meeting_id="mtg_e", speaker_id=spk.id,
+            channel="loopback", text=u.text, start_ms=u.start_ms, end_ms=u.end_ms,
+        )
+
+    async def _test_cancel() -> None:
+        m_row = mrepo.get_meeting("mtg_e")
+        assert m_row is not None
+        wins = build_extraction_windows(mrepo.list_utterances("mtg_e"))
+        assert len(wins) >= 2
+        from app.domain.v1enh.action_items import compute_input_snapshot_digest
+        snap = compute_input_snapshot_digest(m_row, mrepo.list_utterances("mtg_e"))
+        req_id = str(uuid.uuid4())
+        adm = vrepo.register_extract_leader_or_joiner(
+            meeting_id="mtg_e", request_id=req_id, request_digest="dig_cancel",
+            expected_revision=m_row.action_revision, run_id="run_cancel_1",
+            owner_instance_id="inst_main", lease_ttl_ms=30_000,
+        )
+        assert adm.role == "leader"
+        leader_task = asyncio.create_task(
+            service._run_extract_leader(
+                meeting_id="mtg_e", run_id="run_cancel_1",
+                expected_revision=m_row.action_revision, expected_input_digest=snap,
+                replace_mode="keep_edited", windows=wins, llm_provider=_llm,
+            )
+        )
+        await asyncio.wait_for(win2_started.wait(), timeout=2.0)
+        leader_task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await leader_task
+        with db.connection() as conn:
+            st = conn.execute(
+                "SELECT state FROM action_item_requests WHERE request_id = ?", (req_id,)
+            ).fetchone()
+            assert st is not None and str(st["state"]) == "unknown"
+            usg = conn.execute(
+                "SELECT input_tokens, output_tokens FROM usage_records WHERE id = ?",
+                ("usg_run_cancel_1",),
+            ).fetchone()
+            assert usg is not None and int(usg["input_tokens"]) == 55 and int(usg["output_tokens"]) == 11
+
+    asyncio.run(_test_cancel())
+
+    # M-5: Different input_digest or base_url under concurrent same-process call causes 409 inflight_conflict.
+    async def _test_m5() -> None:
+        m_row = mrepo.get_meeting("mtg_e")
+        assert m_row is not None
+        adm_x = vrepo.register_extract_leader_or_joiner(
+            meeting_id="mtg_e", request_id=str(uuid.uuid4()), request_digest="different_profile_digest",
+            expected_revision=m_row.action_revision, run_id="run_other_prof",
+            owner_instance_id="inst_main", lease_ttl_ms=30_000,
+        )
+        assert adm_x.role == "leader"
+        with pytest.raises(AppError) as ei_m5:
+            await service.extract_action_items(
+                "mtg_e", request_id=str(uuid.uuid4()), expected_revision=m_row.action_revision,
+            )
+        assert ei_m5.value.status_code == 409
+        assert ei_m5.value.details.get("reason") == "inflight_conflict"
+        vrepo.finalize_extract_terminal(meeting_id="mtg_e", run_id="run_other_prof", state="failed")
+
+    asyncio.run(_test_m5())

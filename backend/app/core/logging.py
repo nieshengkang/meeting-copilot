@@ -58,10 +58,12 @@ _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
         REDACTED,
     ),
     # Wave 22 (REV-H-04 / NEW-L-02): strip complete query strings from action-items routes
-    # across all HTTP status codes and all three logging sinks (covers optional trailing slash
-    # and subpaths such as /export and /{item_id}).
+    # across all HTTP status codes and all three logging sinks (covers optional trailing slash,
+    # subpaths such as /export and /{item_id}, and /meetings/{id}/action-items*).
     (
-        re.compile(r"""(/api/v1/action-items(?:/[^\s?"'#]*)?)\?[^\s"'#]+"""),
+        re.compile(
+            r"""(/api/v1/(?:action-items|meetings/[^\s/"'?#]+/action-items)(?:/[^\s?"'#]*)?)\?[^\s"'#]+"""
+        ),
         r"\1",
     ),
 )

@@ -624,9 +624,10 @@ async def export_action_items_route(
     q: str | None = Query(default=None),
     format: str = Query(default="md"),
 ) -> Response:
-    # Reject pagination or unexpected query params explicitly (FastAPI ignores unknown params).
+    # Reject pagination, unexpected, or duplicate query params explicitly.
     extra_keys = set(request.query_params.keys()) - _ALLOWED_EXPORT_QUERY_KEYS
-    if extra_keys:
+    has_dup = any(len(request.query_params.getlist(k)) > 1 for k in _ALLOWED_EXPORT_QUERY_KEYS)
+    if extra_keys or has_dup:
         raise AppError(
             code=ErrorCode.VALIDATION_ERROR,
             status_code=422,
@@ -698,7 +699,7 @@ async def delete_action_item_route(
             details={},
         )
     raw_rev = rev_values[0]
-    if not raw_rev.isdigit():
+    if not (raw_rev.isascii() and raw_rev.isdigit()):
         raise AppError(
             code=ErrorCode.VALIDATION_ERROR,
             status_code=422,

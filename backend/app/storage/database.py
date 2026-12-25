@@ -338,89 +338,196 @@ def _apply_schema_v8(conn: sqlite3.Connection) -> None:
         conn.execute(stmt)
 
 
-def _verify_schema_v8(conn: sqlite3.Connection) -> None:
-    """Verify Schema v8 tables, columns, explicit indexes, triggers, FKs, and row integrity."""
-    required_cols = {
-        "summaries": {"template_id", "revision"},
-        "meetings": {"action_revision"},
-        "action_items": {
-            "id",
-            "meeting_id",
-            "title",
-            "owner_speaker_id",
-            "owner_name",
-            "due_text",
-            "priority",
-            "status",
-            "source_utterance_id",
-            "source_start_ms",
-            "evidence_quote",
-            "evidence_status",
-            "origin",
-            "edited_by_user",
-            "model",
-            "provider",
-            "is_mock",
-            "identity_key",
-            "created_at",
-            "updated_at",
-        },
-        "action_item_requests": {
-            "meeting_id",
-            "request_id",
-            "operation",
-            "run_id",
-            "request_digest",
-            "state",
-            "owner_instance_id",
-            "created_at_ms",
-            "lease_expires_at_ms",
-        },
-        "action_item_suppressions": {"meeting_id", "identity_key"},
-    }
-    for table, expected in required_cols.items():
-        actual = _table_columns(conn, table)
-        missing = expected - actual
-        if missing:
-            raise RuntimeError(f"Schema v8 verification failed: {table} missing columns {sorted(missing)}")
+def _norm_sql(sql: str) -> str:
+    """Normalize SQL whitespace and case for structural DDL comparison."""
+    return " ".join((sql or "").lower().split())
 
+
+def _verify_schema_v8(conn: sqlite3.Connection) -> None:
+    """Verify Schema v8 tables, column specs, CHECKs, indexes, triggers, FKs, and row integrity."""
     # Ensure existing tables are genuine tables (not spoofed views).
     for table in ("meetings", "summaries", "action_items", "action_item_requests", "action_item_suppressions"):
         row = conn.execute(
-            "SELECT type FROM sqlite_master WHERE name = ?",
+            "SELECT type, sql FROM sqlite_master WHERE name = ?",
             (table,),
         ).fetchone()
         if row is None or str(row["type"]) != "table":
             raise RuntimeError(f"Schema v8 verification failed: {table} is not a real table")
 
-    indexes = {
-        str(r["name"])
-        for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index'").fetchall()
+    # Verify column types, notnull, default values, and primary keys.
+    expected_col_specs: dict[str, dict[str, tuple[str, int, int]]] = {
+        "summaries": {
+            "template_id": ("TEXT", 1, 0),
+            "revision": ("INTEGER", 1, 0),
+        },
+        "meetings": {
+            "action_revision": ("INTEGER", 1, 0),
+        },
+        "action_items": {
+            "id": ("TEXT", 1, 1),
+            "meeting_id": ("TEXT", 1, 0),
+            "title": ("TEXT", 1, 0),
+            "owner_speaker_id": ("TEXT", 0, 0),
+            "owner_name": ("TEXT", 1, 0),
+            "due_text": ("TEXT", 1, 0),
+            "priority": ("TEXT", 1, 0),
+            "status": ("TEXT", 1, 0),
+            "source_utterance_id": ("TEXT", 0, 0),
+            "source_start_ms": ("INTEGER", 0, 0),
+            "evidence_quote": ("TEXT", 1, 0),
+            "evidence_status": ("TEXT", 1, 0),
+            "origin": ("TEXT", 1, 0),
+            "edited_by_user": ("INTEGER", 1, 0),
+            "model": ("TEXT", 1, 0),
+            "provider": ("TEXT", 1, 0),
+            "is_mock": ("INTEGER", 1, 0),
+            "identity_key": ("TEXT", 0, 0),
+            "created_at": ("TEXT", 1, 0),
+            "updated_at": ("TEXT", 1, 0),
+        },
+        "action_item_requests": {
+            "meeting_id": ("TEXT", 1, 1),
+            "request_id": ("TEXT", 1, 2),
+            "operation": ("TEXT", 1, 0),
+            "run_id": ("TEXT", 1, 0),
+            "request_digest": ("TEXT", 1, 0),
+            "state": ("TEXT", 1, 0),
+            "owner_instance_id": ("TEXT", 1, 0),
+            "created_at_ms": ("INTEGER", 1, 0),
+            "lease_expires_at_ms": ("INTEGER", 1, 0),
+        },
+        "action_item_suppressions": {
+            "meeting_id": ("TEXT", 1, 1),
+            "identity_key": ("TEXT", 1, 2),
+        },
     }
-    missing_idx = set(_V8_EXPLICIT_INDEXES) - indexes
-    if missing_idx:
-        raise RuntimeError(f"Schema v8 verification failed: missing indexes {sorted(missing_idx)}")
+    for table, specs in expected_col_specs.items():
+        actual_info = {
+            str(r["name"]): (str(r["type"]).upper(), int(r["notnull"]), int(r["pk"]))
+            for r in conn.execute(f"PRAGMA table_info({table})").fetchall()
+        }
+        for col_name, exp in specs.items():
+            if col_name not in actual_info:
+                raise RuntimeError(f"Schema v8 verification failed: {table} missing column {col_name}")
+            if actual_info[col_name] != exp:
+                raise RuntimeError(
+                    f"Schema v8 verification failed: {table}.{col_name} spec {actual_info[col_name]} != {exp}"
+                )
 
-    triggers = {
-        str(r["name"])
-        for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'").fetchall()
-    }
-    missing_trg = set(_V8_TRIGGERS) - triggers
-    if missing_trg:
-        raise RuntimeError(f"Schema v8 verification failed: missing triggers {sorted(missing_trg)}")
+    # Verify required CHECK constraints in table DDL (incl. 'joined' in action_item_requests.state).
+    req_table_sql_row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'action_item_requests'"
+    ).fetchone()
+    req_sql = _norm_sql(str(req_table_sql_row["sql"]) if req_table_sql_row else "")
+    for snippet in (
+        "state in ('pending','joined','committed','failed','unknown')",
+        "operation in ('create','extract')",
+    ):
+        if snippet not in req_sql.replace(", ", ","):
+            raise RuntimeError(f"Schema v8 verification failed: action_item_requests missing check {snippet!r}")
 
-    # Verify foreign keys exist on action_items (meeting_id CASCADE, owner_speaker_id SET NULL, source_utterance_id SET NULL).
-    fks = {
-        (str(r["from"]), str(r["table"]), str(r["on_delete"]).upper())
-        for r in conn.execute("PRAGMA foreign_key_list(action_items)").fetchall()
+    ai_table_sql_row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'action_items'"
+    ).fetchone()
+    ai_sql = _norm_sql(str(ai_table_sql_row["sql"]) if ai_table_sql_row else "")
+    for snippet in (
+        "title = trim(title)",
+        "length(title) between 1 and 240",
+        "length(owner_name) <= 120",
+        "length(due_text) <= 120",
+        "lower(provider) = 'mock'",
+        "provider = 'manual'",
+    ):
+        if snippet not in ai_sql:
+            raise RuntimeError(f"Schema v8 verification failed: action_items missing check {snippet!r}")
+
+    # Verify all 7 explicit indexes: name, uniqueness, columns, and partial WHERE clauses.
+    expected_idx_specs: dict[str, tuple[str, int, tuple[str, ...], str | None]] = {
+        "idx_action_items_meeting_status": (
+            "action_items", 0, ("meeting_id", "status", "created_at", "id"), None
+        ),
+        "idx_action_items_status_updated": (
+            "action_items", 0, ("status", "updated_at", "id"), None
+        ),
+        "idx_action_items_owner": ("action_items", 0, ("owner_speaker_id",), None),
+        "idx_action_items_source": ("action_items", 0, ("source_utterance_id",), None),
+        "idx_action_items_identity": (
+            "action_items", 1, ("meeting_id", "identity_key"), "where identity_key is not null"
+        ),
+        "idx_action_item_requests_run": (
+            "action_item_requests", 0, ("meeting_id", "run_id"), None
+        ),
+        "idx_action_item_requests_active_extract": (
+            "action_item_requests", 1, ("meeting_id",), "where operation = 'extract' and state = 'pending'"
+        ),
     }
-    expected_fks = {
-        ("meeting_id", "meetings", "CASCADE"),
-        ("owner_speaker_id", "speakers", "SET NULL"),
-        ("source_utterance_id", "utterances", "SET NULL"),
+    for idx_name, (tbl, exp_unique, exp_cols, exp_where) in expected_idx_specs.items():
+        idx_sql_row = conn.execute(
+            "SELECT tbl_name, sql FROM sqlite_master WHERE type = 'index' AND name = ?",
+            (idx_name,),
+        ).fetchone()
+        if idx_sql_row is None or str(idx_sql_row["tbl_name"]) != tbl:
+            raise RuntimeError(f"Schema v8 verification failed: missing index {idx_name} on {tbl}")
+        idx_list = {
+            str(r["name"]): int(r["unique"])
+            for r in conn.execute(f"PRAGMA index_list({tbl})").fetchall()
+        }
+        if idx_list.get(idx_name) != exp_unique:
+            raise RuntimeError(
+                f"Schema v8 verification failed: index {idx_name} unique={idx_list.get(idx_name)} != {exp_unique}"
+            )
+        idx_cols = tuple(
+            str(r["name"])
+            for r in sorted(
+                conn.execute(f"PRAGMA index_info({idx_name})").fetchall(),
+                key=lambda x: int(x["seqno"]),
+            )
+        )
+        if idx_cols != exp_cols:
+            raise RuntimeError(f"Schema v8 verification failed: index {idx_name} cols {idx_cols} != {exp_cols}")
+        if exp_where is not None and exp_where not in _norm_sql(str(idx_sql_row["sql"])):
+            raise RuntimeError(f"Schema v8 verification failed: index {idx_name} missing clause {exp_where!r}")
+
+    # Verify all 10 triggers exist with matching normalized SQL bodies.
+    expected_trigger_sql: dict[str, str] = {}
+    for stmt in _V8_STATEMENTS:
+        ns = _norm_sql(stmt)
+        if ns.startswith("create trigger if not exists "):
+            rest = ns[len("create trigger if not exists "):]
+            tname = rest.split(" ", 1)[0]
+            expected_trigger_sql[tname] = ns.replace("create trigger if not exists ", "create trigger ", 1)
+    for tname in _V8_TRIGGERS:
+        trow = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = ?",
+            (tname,),
+        ).fetchone()
+        if trow is None:
+            raise RuntimeError(f"Schema v8 verification failed: missing trigger {tname}")
+        actual_tsql = _norm_sql(str(trow["sql"]))
+        if actual_tsql != expected_trigger_sql[tname]:
+            raise RuntimeError(f"Schema v8 verification failed: trigger {tname} definition mismatch")
+
+    # Verify foreign keys on ALL 3 new tables.
+    expected_fks_by_table = {
+        "action_items": {
+            ("meeting_id", "meetings", "CASCADE"),
+            ("owner_speaker_id", "speakers", "SET NULL"),
+            ("source_utterance_id", "utterances", "SET NULL"),
+        },
+        "action_item_requests": {
+            ("meeting_id", "meetings", "CASCADE"),
+        },
+        "action_item_suppressions": {
+            ("meeting_id", "meetings", "CASCADE"),
+        },
     }
-    if not expected_fks.issubset(fks):
-        raise RuntimeError(f"Schema v8 verification failed: unexpected action_items FKs {sorted(fks)}")
+    for tbl, exp_fks in expected_fks_by_table.items():
+        actual_fks = {
+            (str(r["from"]), str(r["table"]), str(r["on_delete"]).upper())
+            for r in conn.execute(f"PRAGMA foreign_key_list({tbl})").fetchall()
+        }
+        if not exp_fks.issubset(actual_fks):
+            raise RuntimeError(f"Schema v8 verification failed: unexpected {tbl} FKs {sorted(actual_fks)}")
 
     # Reject pre-existing cross-meeting or invalid references.
     bad_ref = conn.execute(

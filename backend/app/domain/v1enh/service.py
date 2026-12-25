@@ -568,8 +568,10 @@ class V1EnhService:
                 message=f"Meeting {meeting_id!r} not found",
                 details={"meeting_id": meeting_id},
             )
-        # Drop any in-flight extract reference for the deleted meeting; late writes are skipped.
-        self._action_extract_inflight.pop(meeting_id, None)
+        # Cancel & drop any in-flight extract task for the deleted meeting; late writes are skipped.
+        inflight = self._action_extract_inflight.pop(meeting_id, None)
+        if inflight is not None and not inflight[1].done():
+            inflight[1].cancel()
 
     # ------------------------------------------------------------------
     # 3.3 Glossary Terms & Active Hotwords
@@ -1334,15 +1336,27 @@ class V1EnhService:
         # Fail fast before acquiring lease if window count exceeds cap (20).
         windows = build_extraction_windows(utterances)
         settings = self._settings_repo.get_settings()
+        llm_cfg = settings.get("llm") if isinstance(settings, dict) else {}
+        primary_profile_id = str(llm_cfg.get("primary_profile_id") or "") if isinstance(llm_cfg, dict) else ""
+        base_url = ""
+        if isinstance(llm_cfg, dict) and isinstance(llm_cfg.get("profiles"), list):
+            for prof in llm_cfg["profiles"]:
+                if isinstance(prof, dict) and str(prof.get("id") or "") == primary_profile_id:
+                    base_url = str(prof.get("base_url") or "").strip().rstrip("/").lower()
+                    break
         llm_provider = self._provider_registry.resolve_llm(settings, self._secret_store)
         norm_provider = normalize_provider_name(llm_provider.provider_name)
+        input_digest = compute_input_snapshot_digest(meeting, utterances)
         digest = compute_request_digest(
             {
                 "op": "extract",
                 "meeting_id": meeting_id,
                 "expected_revision": int(expected_revision),
+                "input_digest": input_digest,
                 "replace_mode": replace_mode,
                 "confirm_replace": bool(confirm_replace),
+                "primary_profile_id": primary_profile_id,
+                "base_url": base_url,
                 "provider": norm_provider,
                 "model": llm_provider.model_name,
                 "is_mock": bool(llm_provider.is_mock),
@@ -1369,6 +1383,14 @@ class V1EnhService:
             if entry is not None and entry[0] == admission.run_id and not entry[1].done():
                 # Single waiter cancellation must NOT cancel the shared leader task.
                 return await asyncio.shield(entry[1])
+            try:
+                self._repo.finalize_extract_terminal_request(
+                    meeting_id=meeting_id,
+                    request_id=norm_req_id,
+                    state="failed",
+                )
+            except Exception:
+                pass
             raise AppError(
                 code=ErrorCode.ACTION_ITEM_CONFLICT,
                 status_code=409,
@@ -1377,7 +1399,6 @@ class V1EnhService:
             )
 
         run_id = admission.run_id
-        input_digest = compute_input_snapshot_digest(meeting, utterances)
         task = asyncio.create_task(
             self._run_extract_leader(
                 meeting_id=meeting_id,
@@ -1473,6 +1494,7 @@ class V1EnhService:
                 raw_candidates = parse_action_items_json_v1(
                     response.content,
                     finish_reason=response.finish_reason,
+                    tool_calls=response.tool_calls,
                 )
                 if raw_candidates:
                     all_windows_empty = False
@@ -1529,6 +1551,28 @@ class V1EnhService:
                 is_mock=is_mock,
                 items=final_items,
             )
+        except asyncio.CancelledError:
+            usage_spec = None
+            if consumed_any:
+                usage_spec = compute_llm_usage_spec(
+                    run_id=run_id,
+                    meeting_id=meeting_id,
+                    provider=norm_provider,
+                    model=model_name,
+                    is_mock=is_mock,
+                    input_tokens=total_in_tokens,
+                    output_tokens=total_out_tokens,
+                )
+            try:
+                self._repo.finalize_extract_terminal(
+                    meeting_id=meeting_id,
+                    run_id=run_id,
+                    state="unknown",
+                    usage_spec=usage_spec,
+                )
+            except Exception:
+                pass
+            raise
         except Exception as exc:
             usage_spec = None
             if consumed_any:
