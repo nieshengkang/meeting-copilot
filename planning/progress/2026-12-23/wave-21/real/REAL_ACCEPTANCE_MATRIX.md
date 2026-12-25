@@ -60,3 +60,10 @@
   - **TTFT（`n=5`）**：`P50=4,037.8 ms`、`P90=4,918.7 ms`（小样本达成 `≤ 5s`，仍建议后续优化余量）；
   - **托盘保活、`Browser.close` 退出无残留 PID、WASAPI 重开 `ok: true`、正式库零改动**。
 - **仍未关闭项（`M21-QA-002` 保持 `READY`）**：OS 级 `SendInput` 按键触发（当前会话 `ERROR_ACCESS_DENIED`）、真人对着物理麦克风发声（`mic_utterances=0`）、宿主机 OS 级断开 Wi-Fi（仅完成 CDP 渲染层离线重连，`dups=0`）、首次导览 `z-index=60` 遮挡、`OD-041`/`OD-042` 外部未决及腾讯 ASR `DEFERRED`。
+
+## 4. `v1.13.2` 安装版终验与有条件收口索引（2026-12-24）
+
+- **终验报告**：[REAL_ACCEPTANCE_V1132_FINAL_REPORT.md](../../../2026-12-24/wave-21-real/REAL_ACCEPTANCE_V1132_FINAL_REPORT.md)（已安装 `F:\meeting-copilot\Meeting Copilot\Meeting Copilot.exe`，`FileVersion=1.13.2`，[GitHub Release v1.13.2 Latest](https://github.com/nieshengkang/meeting-copilot/releases/tag/v1.13.2)）
+- **自动化实测全部通过**：升级启动健康、安装版冻结后端冒烟 `12/12`（`version=1.13.2`）、P2 导览/隐私弹窗 `z-index=65` 无遮挡（[08-v1132-installed-consent-above-tour.png](../../../2026-12-24/wave-21-real/08-v1132-installed-consent-above-tour.png)）、真实 WASAPI + 豆包 `seedasr_twopass` 静音保活 `0` `45000081`、实云 TTFT `n=6` **`P50=724.0 ms / P90=944.5 ms`（热态 `P90=850.6 ms`）** 且 `0` 误标、自动 7 段式 `qwen-plus` 纪要 `HTTP 200` + `srt/vtt/txt/md/docx/html` 全 `200`、安装版 MCP `8/8` 工具只读、隔离清理零污染。
+- **人工真机补测通过（2026-12-24 用户实测确认）**：晚开麦真人发声（#7）、物理键盘 `Alt+Shift+M/R/E/Q/B/H` 全局快捷键（#4）、宿主机断开 Wi-Fi 再恢复（#13）。
+- **整卡状态与外部豁免**：`M21-QA-002` 于 `2026-12-24` **有条件收口为 `DONE`**；`OD-041`（自动更新源）、`OD-042`（代码签名证书）**仍保持 `OPEN`（未通过）**，腾讯 ASR 时间语义标定**仍保持 `DEFERRED / NOT_EXECUTED`**，三项均不标为通过，经人工 CTO 豁免单列跟踪。

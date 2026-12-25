@@ -165,6 +165,11 @@ def test_replay_auto_flush_rag_explain_with_kb_citations_and_empty_kb(
     auth_token: str,
     auth_headers: dict[str, str],
 ) -> None:
+    # Opt in to auto_explain for this legacy auto-segmentation test
+    cur_settings = client.get("/api/v1/settings", headers=auth_headers).json()
+    cur_settings.setdefault("explain", {})["auto_explain"] = True
+    assert client.put("/api/v1/settings", headers=auth_headers, json=cur_settings).status_code == 200
+
     # 1. Replay with empty KB first -> verify anti-hallucination empty KB message & citations=[]
     script_empty_kb = {
         "title": "空知识库评审测试",
@@ -511,6 +516,95 @@ def test_explain_now_regenerate_feedback_and_followup_ask_lifecycle(
             "status",
             predicate=lambda m: m["payload"].get("state") == "idle",
         )
+
+
+def test_default_auto_explain_off_suppresses_auto_cards_and_manual_explain_is_incremental(
+    client: TestClient,
+    auth_token: str,
+    auth_headers: dict[str, str],
+) -> None:
+    # Default setting must be auto_explain=False
+    settings = client.get("/api/v1/settings", headers=auth_headers).json()
+    assert settings["explain"]["auto_explain"] is False
+
+    script = {
+        "title": "默认暂停自动解释验证",
+        "utterances": [
+            {
+                "channel": "loopback",
+                "text": "第一句需求：这次积分过期改成滚动12个月，不再按自然年清零。",
+                "start_ms": 0,
+                "end_ms": 1500,
+            },
+            {
+                "channel": "loopback",
+                "text": "第二句补充：过期前30天通过站内信和短信提前通知用户。",
+                "start_ms": 4500,
+                "end_ms": 6200,
+            },
+        ],
+    }
+
+    with client.websocket_connect(f"/ws/events?token={auth_token}") as ws:
+        assert ws.receive_json()["type"] == "status"
+        resp = client.post(
+            "/api/v1/meetings/replay",
+            headers=auth_headers,
+            files={
+                "file": (
+                    "manual_only_replay.json",
+                    json.dumps(script, ensure_ascii=False).encode("utf-8"),
+                    "application/json",
+                )
+            },
+            data={"speed": "20.0"},
+        )
+        assert resp.status_code == 202
+        meeting_id = resp.json()["meeting_id"]
+        events = _collect_ws_until_idle(ws)
+
+        # Zero auto segments, deltas, or done events when auto_explain=False
+        assert [e for e in events if e["type"] == "segment.created"] == []
+        assert [e for e in events if e["type"] == "explain.delta"] == []
+        assert [e for e in events if e["type"] == "explain.done"] == []
+
+        # Zero LLM usage recorded automatically
+        usage = client.get("/api/v1/usage/summary", headers=auth_headers).json()
+        assert usage["total"]["llm_input_tokens"] == 0
+        assert usage["total"]["llm_output_tokens"] == 0
+
+        # Manual REST explain-now covers ALL new utterances since meeting start
+        exp_resp = client.post(
+            f"/api/v1/meetings/{meeting_id}/explain-now",
+            headers=auth_headers,
+            json={},
+        )
+        assert exp_resp.status_code == 202
+        seg_id = exp_resp.json()["segment_id"]
+        done_events = _collect_ws_until_type(
+            ws,
+            "explain.done",
+            predicate=lambda e: e["payload"].get("segment_id") == seg_id,
+        )
+        done_payload = done_events[-1]["payload"]
+        assert NO_KB_CONTENT_EMPTY_MSG in done_payload["sections"]["relation"]
+        assert done_payload["citations"] == []
+
+        # Verify both utterances are included in the single manual segment
+        segs = client.get(f"/api/v1/meetings/{meeting_id}/segments", headers=auth_headers).json()["items"]
+        assert len(segs) == 1
+        assert len(segs[0]["utterance_ids"]) == 2
+
+        # Repeating explain-now with NO new utterances -> 400 NO_UTTERANCE_TO_EXPLAIN ("暂无新内容可解释")
+        repeat_resp = client.post(
+            f"/api/v1/meetings/{meeting_id}/explain-now",
+            headers=auth_headers,
+            json={},
+        )
+        assert repeat_resp.status_code == 400
+        err_body = repeat_resp.json()["error"]
+        assert err_body["code"] == "NO_UTTERANCE_TO_EXPLAIN"
+        assert "暂无新内容" in err_body["message"]
 
 
 # ---------------------------------------------------------------------------

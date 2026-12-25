@@ -214,6 +214,7 @@ export function MeetingPage({
   const connectivityResults = useSettingsStore((s) => s.connectivityResults);
   const loadAudioDevices = useSettingsStore((s) => s.loadAudioDevices);
   const verbosity = settings.explain.verbosity;
+  const autoExplain = Boolean(settings.explain.auto_explain);
   const updateExplain = useSettingsStore((s) => s.updateExplain);
   const saveSettings = useSettingsStore((s) => s.saveSettings);
 
@@ -326,6 +327,19 @@ export function MeetingPage({
   const [autoGenerateSummaryOnStop, setAutoGenerateSummaryOnStop] = useState(true);
   const cancelStopBtnRef = useRef<HTMLButtonElement | null>(null);
   const lastBackgroundSummaryNoticeRef = useRef<string | null>(null);
+  const prevMeetingIdRef = useRef<string | null>(meetingId);
+
+  // Clear per-meeting local UI overlays when the ended meeting view resets back to idle default
+  useEffect(() => {
+    const prevId = prevMeetingIdRef.current;
+    prevMeetingIdRef.current = meetingId;
+    if (prevId !== null && meetingId === null && meetingState === 'idle') {
+      setActionError(null);
+      setSelectedTextCandidate(null);
+      setCitationSheetOpen(false);
+      setFullscreenModule(null);
+    }
+  }, [meetingId, meetingState]);
 
   // M21-INT-001: 托盘/全局入口 → 打开同一个结束确认框（与主窗按钮同一条确认路径）
   useEffect(() => {
@@ -955,8 +969,14 @@ export function MeetingPage({
 
   const handleExplainNow = () => {
     setActionError(null);
-    void triggerExplainNow(apiClient, isConnected ? sendControl : null).catch(() => {
-      // Error surfaced via store.lastError
+    void triggerExplainNow(apiClient, isConnected ? sendControl : null).catch((err) => {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? (err as { code?: string }).code
+          : undefined;
+      if (code === 'NO_UTTERANCE_TO_EXPLAIN') {
+        toast.info(err instanceof Error && err.message ? err.message : '暂无新内容可解释');
+      }
     });
   };
 
@@ -1443,6 +1463,7 @@ export function MeetingPage({
           utterances={utterances}
           verbosity={verbosity}
           explainingNow={explainingNow}
+          autoExplain={autoExplain}
           regeneratingSegmentIds={regeneratingSegmentIds}
           feedbackSubmittingIds={feedbackSubmittingIds}
           canTriggerExplain={Boolean((apiClient && meetingId) || isConnected)}

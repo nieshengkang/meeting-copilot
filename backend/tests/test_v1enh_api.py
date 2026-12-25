@@ -96,6 +96,10 @@ def test_summary_lifecycle_generate_edit_export_and_map_reduce(
 ) -> None:
     app = app_factory()
     with TestClient(app) as client:
+        # Opt in to auto_explain so replay produces segment context exceeding map-reduce threshold
+        cur_settings = client.get("/api/v1/settings", headers=auth_headers).json()
+        cur_settings.setdefault("explain", {})["auto_explain"] = True
+        assert client.put("/api/v1/settings", headers=auth_headers, json=cur_settings).status_code == 200
         meeting_id = _replay_script_meeting(client, auth_headers)
 
         # Before generation -> 404 SUMMARY_NOT_FOUND

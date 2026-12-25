@@ -4,16 +4,19 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { toast } from 'sonner';
+import { App } from '../src/App';
 import { FloatingOverlayView } from '../src/components/meeting/FloatingOverlayView';
 import { MeetingPage } from '../src/pages/MeetingPage';
 import type { LocalCoreApiClient } from '../src/services/apiClient';
 import { useConnectionStore } from '../src/stores/connectionStore';
+import { useKbStore } from '../src/stores/kbStore';
 import {
   STOP_END_CONFIRM_TIMEOUT_MS,
   STOP_FLOW_CLAIM_STORAGE_KEY,
   useMeetingStore,
 } from '../src/stores/meetingStore';
 import { useSettingsStore } from '../src/stores/settingsStore';
+import { useThemeStore } from '../src/stores/themeStore';
 import type { WsStatusPayload } from '../src/types/contract';
 
 function idleStatus(overrides: Partial<WsStatusPayload> = {}): WsStatusPayload {
@@ -109,6 +112,8 @@ function setConn(api: LocalCoreApiClient | null, sendControl: (action: string, o
 describe('M21-INT-001 结束确认后再生成纪要', () => {
   beforeEach(() => {
     localStorage.clear();
+    useThemeStore.getState().reset();
+    useKbStore.getState().reset();
     useSettingsStore.getState().reset();
     useMeetingStore.getState().reset();
     useConnectionStore.setState({
@@ -353,5 +358,371 @@ describe('M21-INT-001 结束确认后再生成纪要', () => {
     });
     expect(screen.getByTestId('stop-meeting-confirm-modal')).toBeInTheDocument();
     expect(sendControl).not.toHaveBeenCalledWith('stop');
+  });
+
+  it('结束后生成纪要成功立即恢复默认页（保留纪要通知条与偏好），再开始新会议不混入旧内容', async () => {
+    let resolveSummary!: (value: ReturnType<typeof summaryDoc>) => void;
+    const summaryPromise = new Promise<ReturnType<typeof summaryDoc>>((resolve) => {
+      resolveSummary = resolve;
+    });
+    const generateMeetingSummary = vi.fn(() => summaryPromise);
+    const listMeetings = vi.fn(async () => ({ items: [endedMeeting('mtg_old')], total: 1 }));
+    const getCurrentMeeting = vi.fn(async () => ({ meeting: endedMeeting('mtg_old') }));
+    const api = {
+      generateMeetingSummary,
+      listMeetings,
+      getCurrentMeeting,
+      getMeetingUtterances: vi.fn(async () => []),
+      getMeetingSegments: vi.fn(async () => []),
+      getMeetingQas: vi.fn(async () => []),
+    } as unknown as LocalCoreApiClient;
+    const sendControl = vi.fn();
+    setConn(api, sendControl);
+
+    // 模拟三项会前准备均已就绪
+    const baseSettings = useSettingsStore.getState().settings;
+    useSettingsStore.setState({
+      settings: {
+        ...baseSettings,
+        asr: { ...baseSettings.asr, provider: 'volcengine' },
+      },
+      hasLoadedSettings: true,
+      audioDevices: {
+        backend: 'wasapi',
+        is_mock: false,
+        outputs: [
+          {
+            id: 'out_1',
+            name: '扬声器 (Realtek Audio)',
+            is_default: true,
+            is_loopback: true,
+            sample_rate: 48000,
+            channels: 2,
+          },
+        ],
+        inputs: [],
+      },
+    });
+    useKbStore.setState({
+      kbs: [
+        {
+          id: 'kb_keep',
+          name: '项目PRD库',
+          description: '',
+          enabled: true,
+          doc_count: 2,
+          chunk_count: 10,
+          embedding_provider: 'dashscope',
+          embedding_model: 'text-embedding-v3',
+          embedding_dim: 1024,
+          needs_reindex: false,
+          created_at: '2026-12-25T00:00:00Z',
+          updated_at: '2026-12-25T00:00:00Z',
+        },
+      ],
+    });
+
+    setListeningState({
+      meetingId: 'mtg_old',
+      hydratedMeetingId: 'mtg_old',
+      activeMeetingId: 'mtg_old',
+      meetingTitle: '上一次评审会',
+      elapsedMs: 125_000,
+      selectedKbIds: ['kb_keep'],
+      kbScopeInitialized: true,
+      bookmarkedSegmentIds: { seg_old: true },
+      rightDrawerTab: 'preview',
+      askDraft: { question: '旧草稿', selectedText: '旧片段', segmentId: 'seg_old' },
+      utterances: [
+        {
+          utterance_id: 'utt_old',
+          meeting_id: 'mtg_old',
+          speaker_id: 'spk_other',
+          speaker_name: '他人',
+          speaker_color: '#2563eb',
+          channel: 'loopback',
+          text: '这是上一次会议的转写内容',
+          start_ms: 1000,
+          end_ms: 2500,
+        },
+      ],
+      segments: [
+        {
+          segment_id: 'seg_old',
+          meeting_id: 'mtg_old',
+          seq_num: 1,
+          speaker_id: 'spk_other',
+          speaker_name: '他人',
+          speaker_color: '#2563eb',
+          start_ms: 1000,
+          end_ms: 2500,
+          raw_text: '这是上一次会议的原文段落',
+          utterance_ids: ['utt_old'],
+          is_merged: false,
+          status: 'done',
+          explanation: {
+            segment_id: 'seg_old',
+            verbosity: 'standard',
+            sections: {
+              talk: '这是上一次会议的人话解释',
+              logic: '旧逻辑',
+              relation: '知识库中未找到相关内容',
+              questions: '旧问题？',
+            },
+            content_md: '这是上一次会议的人话解释',
+            citations: [],
+            model: 'stub',
+            provider: 'stub',
+            is_mock: true,
+            used_fallback: false,
+            latency_ms: 10,
+            feedback: 0,
+            error_message: null,
+          },
+        },
+      ],
+      qas: [
+        {
+          ask_id: 'ask_old',
+          meeting_id: 'mtg_old',
+          question: '旧追问',
+          answer_md: '旧回答',
+          citations: [],
+          is_mock: true,
+          status: 'done',
+        },
+      ],
+    });
+
+    render(<MeetingPage />);
+    expect(screen.getByText('这是上一次会议的转写内容')).toBeInTheDocument();
+    expect(screen.getByText('这是上一次会议的人话解释')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('meeting-stop-btn'));
+    fireEvent.click(screen.getByTestId('confirm-stop-meeting-btn'));
+
+    act(() => {
+      useMeetingStore.getState().handleStatusEvent(idleStatus({ meeting_id: null }));
+    });
+    await waitFor(() => expect(generateMeetingSummary).toHaveBeenCalledWith('mtg_old'));
+
+    // 纪要仍在生成中：先保留当前内容，不提前清屏
+    expect(useMeetingStore.getState().stopFlow.phase).toBe('generating');
+    expect(screen.getByText('这是上一次会议的转写内容')).toBeInTheDocument();
+    expect(screen.getByTestId('background-summary-pill')).toHaveTextContent('后台生成纪要中…');
+
+    // 纪要生成成功：立即恢复默认页，且不因 getCurrentMeeting 返回旧会议而重新拉回
+    await act(async () => {
+      resolveSummary(summaryDoc('mtg_old'));
+      await summaryPromise;
+    });
+    await waitFor(() => expect(useMeetingStore.getState().stopFlow.phase).toBe('done'));
+
+    const resetState = useMeetingStore.getState();
+    expect(resetState.meetingId).toBeNull();
+    expect(resetState.hydratedMeetingId).toBe('__idle_checked__');
+    expect(resetState.meetingTitle).toBe('');
+    expect(resetState.elapsedMs).toBe(0);
+    expect(resetState.utterances).toEqual([]);
+    expect(resetState.segments).toEqual([]);
+    expect(resetState.qas).toEqual([]);
+    expect(resetState.rightDrawerTab).toBe('ask');
+    expect(resetState.askDraft).toEqual({ question: '', selectedText: null, segmentId: null });
+    expect(resetState.selectedKbIds).toEqual(['kb_keep']);
+    expect(resetState.bookmarkedSegmentIds).toEqual({ seg_old: true });
+
+    expect(screen.queryByText('这是上一次会议的转写内容')).not.toBeInTheDocument();
+    expect(screen.queryByText('这是上一次会议的人话解释')).not.toBeInTheDocument();
+    expect(screen.getByTestId('meeting-timer')).toHaveTextContent('00:00:00');
+    expect(screen.getByTestId('meeting-state-value')).toHaveTextContent('idle');
+    expect(screen.getByTestId('background-summary-pill')).toHaveTextContent('纪要已就绪 · 查看');
+    expect(getCurrentMeeting).not.toHaveBeenCalled();
+
+    // 重置后开始新会议：从空白开始，只显示新会议内容
+    act(() => {
+      useMeetingStore.getState().handleStatusEvent({
+        ...idleStatus(),
+        state: 'listening',
+        meeting_id: 'mtg_new',
+        meeting_title: '新评审会',
+      });
+      useMeetingStore.getState().handleTranscriptFinal({
+        utterance_id: 'utt_new',
+        meeting_id: 'mtg_new',
+        channel: 'loopback',
+        speaker_id: 'spk_other',
+        speaker_name: '他人',
+        speaker_color: '#2563eb',
+        text: '这是新会议的第一句发言',
+        start_ms: 0,
+        end_ms: 1500,
+      });
+    });
+
+    expect(screen.queryByText('这是上一次会议的转写内容')).not.toBeInTheDocument();
+    expect(screen.getByText('这是新会议的第一句发言')).toBeInTheDocument();
+    expect(useMeetingStore.getState().meetingId).toBe('mtg_new');
+    expect(useMeetingStore.getState().meetingTitle).toBe('新评审会');
+  });
+
+  it('取消自动纪要并在核验结束后同样恢复默认页，且空闲重连不重新拉回旧会议', async () => {
+    const events: string[] = [];
+    const { api, generateMeetingSummary, getCurrentMeeting } = makeApi(events, 'mtg_no_sum');
+    (getCurrentMeeting as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+      meeting: endedMeeting('mtg_no_sum'),
+    });
+    const sendControl = vi.fn();
+    setConn(api, sendControl);
+    setListeningState({
+      meetingId: 'mtg_no_sum',
+      hydratedMeetingId: 'mtg_no_sum',
+      activeMeetingId: 'mtg_no_sum',
+      meetingTitle: '无纪要会议',
+      utterances: [
+        {
+          utterance_id: 'utt_ns',
+          meeting_id: 'mtg_no_sum',
+          speaker_id: 'spk_other',
+          speaker_name: '他人',
+          speaker_color: '#2563eb',
+          channel: 'loopback',
+          text: '无纪要会议残留文本',
+          start_ms: 0,
+          end_ms: 1000,
+        },
+      ],
+    });
+
+    render(<MeetingPage />);
+    fireEvent.click(screen.getByTestId('meeting-stop-btn'));
+    fireEvent.click(screen.getByTestId('auto-summary-checkbox'));
+    fireEvent.click(screen.getByTestId('confirm-stop-meeting-btn'));
+
+    act(() => {
+      useMeetingStore.getState().handleStatusEvent(idleStatus({ meeting_id: null }));
+    });
+    await waitFor(() => expect(useMeetingStore.getState().stopFlow.phase).toBe('done'));
+
+    expect(generateMeetingSummary).not.toHaveBeenCalled();
+    expect(useMeetingStore.getState().meetingId).toBeNull();
+    expect(useMeetingStore.getState().hydratedMeetingId).toBe('__idle_checked__');
+    expect(useMeetingStore.getState().utterances).toEqual([]);
+    expect(screen.queryByText('无纪要会议残留文本')).not.toBeInTheDocument();
+
+    // 结束后若 WS 断线重连且仍为 idle，不应把刚才结束的会议重新拉回实时页
+    await act(async () => {
+      useMeetingStore.getState().handleConnectionOpened(1);
+      useMeetingStore.getState().handleConnectionOpened(2);
+      await useMeetingStore
+        .getState()
+        .reconcileAfterReconnect(idleStatus({ meeting_id: null }), api, {
+          meetingId: null,
+          meetingState: 'idle',
+        });
+    });
+    expect(useMeetingStore.getState().reconnectSync.outcome).toBe('no_activity');
+    expect(useMeetingStore.getState().meetingId).toBeNull();
+    expect(useMeetingStore.getState().utterances).toEqual([]);
+    expect(getCurrentMeeting).not.toHaveBeenCalled();
+  });
+
+  it('App：会议结束并生成纪要后自动回到首次欢迎页，返回工作台为空态且开新会自动收起欢迎页', async () => {
+    const initSpy = vi.spyOn(useConnectionStore.getState(), 'initialize').mockResolvedValue(undefined);
+    const events: string[] = [];
+    const { api, generateMeetingSummary } = makeApi(events, 'mtg_welcome_1');
+    const sendControl = vi.fn();
+    setConn(api, sendControl);
+
+    useThemeStore.getState().setOnboardingDismissed(true);
+    useThemeStore.getState().setTourSeenVersion('1.13.3');
+    const baseSettings = useSettingsStore.getState().settings;
+    useSettingsStore.setState({
+      settings: {
+        ...baseSettings,
+        asr: { ...baseSettings.asr, provider: 'volcengine' },
+      },
+      hasLoadedSettings: true,
+      loading: false,
+    });
+    setListeningState({
+      meetingId: 'mtg_welcome_1',
+      hydratedMeetingId: 'mtg_welcome_1',
+      activeMeetingId: 'mtg_welcome_1',
+      meetingTitle: '欢迎页回归会',
+      utterances: [
+        {
+          utterance_id: 'utt_w1',
+          meeting_id: 'mtg_welcome_1',
+          speaker_id: 'spk_other',
+          speaker_name: '他人',
+          speaker_color: '#2563eb',
+          channel: 'loopback',
+          text: '旧会议内容不应留在工作台',
+          start_ms: 0,
+          end_ms: 1000,
+        },
+      ],
+    });
+
+    try {
+      render(<App />);
+      // Active meeting automatically suppresses the startup welcome page
+      expect(screen.queryByTestId('first-launch-welcome')).not.toBeInTheDocument();
+      expect(screen.getByText('旧会议内容不应留在工作台')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId('meeting-stop-btn'));
+      fireEvent.click(screen.getByTestId('confirm-stop-meeting-btn'));
+      act(() => {
+        useMeetingStore.getState().handleStatusEvent(idleStatus({ meeting_id: null }));
+      });
+      await waitFor(() => expect(generateMeetingSummary).toHaveBeenCalledWith('mtg_welcome_1'));
+      await waitFor(() => expect(useMeetingStore.getState().stopFlow.phase).toBe('done'));
+
+      // 自动展示首次欢迎页（manualPreview 模式：不改写已持久化标记）
+      expect(await screen.findByTestId('first-launch-welcome')).toBeInTheDocument();
+      expect(screen.getByTestId('onboarding-later-btn')).toHaveTextContent('返回工作台');
+      expect(useThemeStore.getState().onboardingDismissed).toBe(true);
+      expect(useThemeStore.getState().tourSeenVersion).toBe('1.13.3');
+
+      // 点击「返回工作台」看到干净的空会议页，不残留旧会议内容
+      fireEvent.click(screen.getByTestId('onboarding-later-btn'));
+      expect(screen.queryByTestId('first-launch-welcome')).not.toBeInTheDocument();
+      expect(screen.queryByText('旧会议内容不应留在工作台')).not.toBeInTheDocument();
+      expect(screen.getByTestId('meeting-timer')).toHaveTextContent('00:00:00');
+      expect(screen.getByTestId('meeting-state-value')).toHaveTextContent('idle');
+
+      // 再次结束（无自动纪要）回到欢迎页后，直接开始新会议会自动收起欢迎页
+      const { api: api2 } = makeApi([], 'mtg_welcome_2');
+      useConnectionStore.setState({ apiClient: api2 });
+      act(() => {
+        useMeetingStore.getState().handleStatusEvent({
+          ...idleStatus(),
+          state: 'listening',
+          meeting_id: 'mtg_welcome_2',
+          meeting_title: '新会议 2',
+        });
+      });
+      fireEvent.click(screen.getByTestId('meeting-stop-btn'));
+      fireEvent.click(screen.getByTestId('auto-summary-checkbox'));
+      fireEvent.click(screen.getByTestId('confirm-stop-meeting-btn'));
+      act(() => {
+        useMeetingStore.getState().handleStatusEvent(idleStatus({ meeting_id: null }));
+      });
+      await waitFor(() => expect(useMeetingStore.getState().stopFlow.phase).toBe('done'));
+      expect(await screen.findByTestId('first-launch-welcome')).toBeInTheDocument();
+
+      act(() => {
+        useMeetingStore.getState().handleStatusEvent({
+          ...idleStatus(),
+          state: 'listening',
+          meeting_id: 'mtg_welcome_3',
+          meeting_title: '新会议 3',
+        });
+      });
+      expect(screen.queryByTestId('first-launch-welcome')).not.toBeInTheDocument();
+      expect(useMeetingStore.getState().meetingId).toBe('mtg_welcome_3');
+    } finally {
+      initSpy.mockRestore();
+    }
   });
 });

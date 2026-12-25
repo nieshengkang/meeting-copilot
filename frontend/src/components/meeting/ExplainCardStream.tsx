@@ -64,6 +64,7 @@ export interface ExplainCardStreamProps {
   utterances: MeetingUtterance[];
   verbosity: ExplainVerbosity;
   explainingNow: boolean;
+  autoExplain?: boolean;
   regeneratingSegmentIds: Record<string, boolean>;
   feedbackSubmittingIds: Record<string, boolean>;
   canTriggerExplain: boolean;
@@ -123,6 +124,7 @@ export function ExplainCardStream({
   utterances,
   verbosity,
   explainingNow: _explainingNow,
+  autoExplain = false,
   regeneratingSegmentIds,
   feedbackSubmittingIds,
   canTriggerExplain: _canTriggerExplain,
@@ -359,8 +361,16 @@ export function ExplainCardStream({
               <EmptyState
                 compact
                 icon={<Sparkles className="h-5 w-5 text-brand dark:text-brand-hover" />}
-                title="等待发言成段或点击「立即解释」"
-                description="当停顿 ≥ 2.0s、字数达标或手动触发后，系统将结合实时转写与知识库检索，流式输出大白话解读。"
+                title={
+                  autoExplain
+                    ? '已开启自动解释 · 等待发言成段或点击「立即解释」'
+                    : '默认暂停自动解释 · 点击「立即解释」解读当前进度'
+                }
+                description={
+                  autoExplain
+                    ? '当前已在设置中开启自动解释；你也可以随时点击「立即解释」或按 Alt+Shift+E 立即生成解读卡片。'
+                    : '会议中默认只转写不自动调用解释模型；点击「立即解释」或按 Alt+Shift+E 后，将针对新增发言流式生成通俗解读、底层逻辑与知识库关系。'
+                }
                 className="my-auto min-h-[240px] rounded-[12px] border border-hairline bg-canvas/70"
                 action={
                   <ul className="mt-2 grid w-full max-w-md grid-cols-1 gap-2 text-left text-xs text-ink-secondary">

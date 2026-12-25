@@ -13,13 +13,14 @@
 - **过滤规则**：
   - `channel == "mic"`（「我」）的发言默认仅落转写，**不进入自动分段解释缓冲**（当 `settings.explain.explain_self == true` 时才纳入）；
   - 规范化后（去标点与空白）少于 `15` 个字符或命中常见寒暄词（如 `好的`、`收到`、`嗯嗯`、`能听到吗`、`看得到屏幕吗`、`下一页`、`没问题`）的碎句，在单独成段时**不自动触发解释**（保留在转写中；但用户显式调用 `explain_now` 手动触发时必须立即成段并解释）。
+- **默认开关（2026-12-24，[CCR-023](../../planning/ccr/CCR-023-manual-explain-default-and-mcp-panel.md)）**：`settings.explain.auto_explain` 默认 **`false`**（默认暂停自动解释，仅不影响实时转写采集）。关闭时分段器仅累积未解释转写，不自动切段、不调度停顿定时器、不自动生成 `explain.delta`、不消耗 LLM 用量，会议/回放结束亦不自动冲刷。用户可在设置页「解释与分段」手动开启自动解释。
 - **成段触发条件（满足任一即切出 `segment`）**：
-  1. **停顿触发**：距当前缓冲最后一条 `utterance.end_ms` 停顿 ≥ `settings.explain.pause_seconds`（默认 `2.0s`）；
-  2. **字数触发**：当前缓冲累计字符数 ≥ `settings.explain.max_chars`（默认 `150` 字）；
-  3. **说话人切换触发**：新到达 `utterance.speaker_id` 与当前缓冲不同，且当前缓冲累计字符数 ≥ `90` 字（`DEFAULT_SPEAKER_SWITCH_MIN_CHARS=90`；后端可经 `settings.explain.speaker_switch_min_chars` 覆盖，默认设置与设置页未暴露该字段，仅 API 层可调）；围绕同一业务细节的短促多轮问答保留在同一语义段内；
-  4. **时长上限触发**：当前缓冲 `last_end_ms - first_start_ms` ≥ `settings.explain.max_seconds * 1000`（默认 `45000ms`）；
-  5. **手动立即触发**：收到 WS `control(action="explain_now")` 或 `POST /api/v1/meetings/{meeting_id}/explain-now`（若缓冲非空则立即将缓冲切段解释；若缓冲为空则对最近一条尚未成段的 `utterance` 强制成段解释）。
-- **模拟回放自动冲刷**：在 `POST /api/v1/meetings/replay` 回放结束时，若分段缓冲中仍有满足过滤条件的待切分发言，自动 flush 成段并触发解释。
+  1. **停顿触发**（仅 `auto_explain == true`）：距当前缓冲最后一条 `utterance.end_ms` 停顿 ≥ `settings.explain.pause_seconds`（默认 `2.0s`）；
+  2. **字数触发**（仅 `auto_explain == true`）：当前缓冲累计字符数 ≥ `settings.explain.max_chars`（默认 `150` 字）；
+  3. **说话人切换触发**（仅 `auto_explain == true`）：新到达 `utterance.speaker_id` 与当前缓冲不同，且当前缓冲累计字符数 ≥ `90` 字（`DEFAULT_SPEAKER_SWITCH_MIN_CHARS=90`；后端可经 `settings.explain.speaker_switch_min_chars` 覆盖，默认设置与设置页未暴露该字段，仅 API 层可调）；围绕同一业务细节的短促多轮问答保留在同一语义段内；
+  4. **时长上限触发**（仅 `auto_explain == true`）：当前缓冲 `last_end_ms - first_start_ms` ≥ `settings.explain.max_seconds * 1000`（默认 `45000ms`）；
+  5. **手动立即触发**（始终可用）：收到 WS `control(action="explain_now")` 或 `POST /api/v1/meetings/{meeting_id}/explain-now`。未传 `utterance_id` / `text` 时，取**自上次解释以来的全部新增转写**（多人自动按剧本格式拼接）强制成段解释；若期间无新转写，REST 返回 `400 NO_UTTERANCE_TO_EXPLAIN`（`"暂无新内容可解释"`），WS 推送 `error` 事件（`code="NO_UTTERANCE_TO_EXPLAIN"`，`"暂无新内容可解释"`），不重复生成。
+- **模拟回放自动冲刷**：仅在 `auto_explain == true` 时，在 `POST /api/v1/meetings/replay` 回放结束时自动 flush 缓冲成段并触发解释；默认 `auto_explain == false` 时回放结束不自动解释，等待用户手动触发 `explain_now`。
 
 ### 1.2 人话解释（RAG Explainer）与反幻觉铁律
 - **上下文组装**：
@@ -298,3 +299,4 @@ Wave 10 起，`utterances.speaker_confidence` 与 `speakers` 声纹字段参与�
 | 2026-12-13 | §1.2 词法命中门槛改为随查询实词数伸缩 max(2, ceil(0.25 × 实词数)) | [CCR-017](../../planning/ccr/CCR-017-lexical-hit-ratio.md)（人工 CTO 2026-12-13 批准） |
 | 2026-12-23 | §1.2 向量相似度门槛 `θ_v` 由 `0.28` 校准至 `0.60`（基于真实 `text-embedding-v4` 58 问评测；换用其他模型需重跑标定） | [CCR-020](../../planning/ccr/CCR-020-vector-threshold-calibration.md)（人工 CTO 2026-12-23 批准） |
 | 2026-12-23 | §1.2 明确引用编号绑定规则（已有合法 `[#2]` 不再强制追加 `[#1]`）及知识库检索故障与正常无结果严格区分（`error` 可选 `source` / `kb_fault_kind` 字段） | [CCR-022](../../planning/ccr/CCR-022-citation-binding-without-forced-ref1.md) / `M21-BE-007` / `M21-INT-002` |
+| 2026-12-24 | §1.1 新增 `settings.explain.auto_explain`（默认 `false`），默认暂停自动解释；手动 `explain_now` 改为解释自上次解释以来的全部新增转写，无新转写返回 `NO_UTTERANCE_TO_EXPLAIN`（`"暂无新内容可解释"`） | [CCR-023](../../planning/ccr/CCR-023-manual-explain-default-and-mcp-panel.md)（用户 2026-12-24 确认） |

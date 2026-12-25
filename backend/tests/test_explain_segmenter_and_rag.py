@@ -138,8 +138,8 @@ def test_segmenter_mic_channel_ignored_by_default_and_enabled_by_explain_self() 
     seg = SemanticSegmenter()
     long_mic_text = "我觉得退款扣减积分应该优先扣减最早过期的那一笔积分批次。"
 
-    # Default explain_self=False -> mic ignored by auto-segmentation
-    cfg_default = ExplainSettingsConfig(explain_self=False)
+    # Default explain_self=False -> mic ignored by auto-segmentation when auto_explain=True
+    cfg_default = ExplainSettingsConfig(auto_explain=True, explain_self=False)
     assert (
         seg.ingest(
             _make_utt(
@@ -165,7 +165,7 @@ def test_segmenter_mic_channel_ignored_by_default_and_enabled_by_explain_self() 
     assert draft_manual.speaker_id == "spk_self"
 
     # When explain_self=True -> mic enters auto-buffer and flushes normally
-    cfg_self = ExplainSettingsConfig(explain_self=True)
+    cfg_self = ExplainSettingsConfig(auto_explain=True, explain_self=True)
     assert (
         seg.ingest(
             _make_utt(
@@ -189,7 +189,7 @@ def test_segmenter_mic_channel_ignored_by_default_and_enabled_by_explain_self() 
 
 
 def test_segmenter_five_trigger_conditions() -> None:
-    cfg = ExplainSettingsConfig(pause_seconds=2.0, max_chars=150, max_seconds=45)
+    cfg = ExplainSettingsConfig(auto_explain=True, pause_seconds=2.0, max_chars=150, max_seconds=45)
 
     # 1. Pause trigger (gap >= 2000ms between utterances)
     seg_pause = SemanticSegmenter()
@@ -255,6 +255,7 @@ def test_segmenter_five_trigger_conditions() -> None:
 
 def test_segmenter_multi_speaker_script_format_and_single_speaker_compat() -> None:
     cfg = ExplainSettingsConfig(
+        auto_explain=True,
         pause_seconds=2.0,
         max_chars=150,
         max_seconds=45,
@@ -302,6 +303,42 @@ def test_segmenter_multi_speaker_script_format_and_single_speaker_compat() -> No
     single_draft = single.flush_on_stop("mtg_unit", settings=cfg)
     assert single_draft is not None
     assert single_draft.raw_text == "那你就说这个还是要加到特殊证券类别里。"
+
+
+def test_segmenter_auto_explain_disabled_by_default_and_incremental_explain_now() -> None:
+    cfg_default = ExplainSettingsConfig()
+    assert cfg_default.auto_explain is False
+
+    seg = SemanticSegmenter()
+    u1 = _make_utt("n1", "这次积分过期规则改成滚动十二个月有效期，不再按自然年清零。", start_ms=0, end_ms=1500)
+    u2 = _make_utt("n2", "同时在积分过期前三十天需要给用户发送站内信和短信提醒通知。", start_ms=5000, end_ms=7000, speaker_id="spk_b", speaker_name="研发-李四")
+    u3 = _make_utt("n3", "第三条补充：退款场景下优先回滚最早过期的那一批积分明细。", start_ms=12000, end_ms=65000)
+
+    # Even with pause >= 2s, speaker switch, max_chars and max_seconds exceeded -> zero auto drafts
+    assert seg.ingest(u1, cfg_default) == []
+    assert seg.ingest(u2, cfg_default) == []
+    assert seg.ingest(u3, cfg_default) == []
+    assert seg.flush_if_paused("mtg_unit", now_ms=100_000, settings=cfg_default) is None
+    assert seg.flush_on_stop("mtg_unit", settings=cfg_default) is None
+
+    # Manual explain_now explains ALL new utterances since the previous explanation (scripted multi-speaker)
+    draft1 = seg.explain_now("mtg_unit")
+    assert draft1 is not None
+    assert draft1.utterance_ids == ["n1", "n2", "n3"]
+    assert draft1.trigger_reason == "explain_now"
+    assert "[他人]：" in draft1.raw_text
+    assert "[研发-李四]：" in draft1.raw_text
+
+    # No new utterances -> explain_now returns None (does NOT re-explain u3)
+    assert seg.explain_now("mtg_unit") is None
+
+    # New utterance arrives -> explain_now returns ONLY the new utterance
+    u4 = _make_utt("n4", "好的，下周一我们再对齐灰度发布方案和监控告警阈值。", start_ms=66000, end_ms=68000)
+    assert seg.ingest(u4, cfg_default) == []
+    draft2 = seg.explain_now("mtg_unit")
+    assert draft2 is not None
+    assert draft2.utterance_ids == ["n4"]
+    assert seg.explain_now("mtg_unit") is None
 
 
 # ---------------------------------------------------------------------------
