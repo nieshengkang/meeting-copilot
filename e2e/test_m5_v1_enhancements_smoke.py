@@ -1000,6 +1000,9 @@ def test_m5_summary_generate_edit_and_markdown_export(
     assert isinstance(summary_resp, dict), raw
     assert summary_resp.get("meeting_id") == meeting_id, summary_resp
     assert summary_resp.get("is_mock") is True, summary_resp
+    assert summary_resp.get("template_id") == "prd_review", summary_resp
+    initial_revision = summary_resp.get("revision")
+    assert isinstance(initial_revision, int) and initial_revision >= 1, summary_resp
     content_md = summary_resp.get("content_md")
     assert isinstance(content_md, str) and content_md.strip() != "", summary_resp
     for heading in _SUMMARY_SEVEN_HEADINGS:
@@ -1009,18 +1012,19 @@ def test_m5_summary_generate_edit_and_markdown_export(
 
     m5_backend.seeded_summary_generated = True
 
-    # 2. PUT /api/v1/meetings/{id}/summary -> append manual remark and persist
+    # 2. PUT /api/v1/meetings/{id}/summary -> append manual remark and persist (versioned CAS per D-9)
     manual_note = "> 人工备注：会后已与风控团队复核滚动12个月边界。"
     edited_md = f"{content_md.rstrip()}\n\n{manual_note}\n"
     status, put_resp, raw = _http_json(
         f"{m5_backend.base_url}/api/v1/meetings/{meeting_id}/summary",
         method="PUT",
         token=m5_backend.token,
-        payload={"content_md": edited_md},
+        payload={"content_md": edited_md, "expected_revision": initial_revision},
     )
     assert status == 200, f"PUT /api/v1/meetings/{meeting_id}/summary failed: {status} {raw}"
     assert isinstance(put_resp, dict), raw
     assert manual_note in str(put_resp.get("content_md", "")), put_resp
+    assert put_resp.get("revision") == initial_revision + 1, put_resp
 
     # Verify persisted via GET
     status, get_resp, raw = _http_json(
