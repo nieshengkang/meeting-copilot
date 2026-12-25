@@ -238,6 +238,18 @@ def _classify_exception(exc: BaseException) -> str:
     return "unknown"
 
 
+def is_pre_connect_exception(exc: BaseException) -> bool:
+    """Return True only for pre-send connection establishment failures.
+
+    ConnectError / ConnectTimeout / PoolTimeout happen before request bytes are sent to the
+    model endpoint, so pool rebuild or `auto` proxy fallback cannot double-bill the model.
+    ReadTimeout / ReadError / WriteError / RemoteProtocolError are deliberately excluded.
+    """
+    if isinstance(exc, httpx.ProxyError):
+        return False
+    return isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout))
+
+
 def _exception_type_name(exc: BaseException) -> str:
     chain = _exception_chain(exc)
     for item in chain:
