@@ -385,7 +385,17 @@ class V1EnhService:
                 _ = done_task.exception()
 
         task.add_done_callback(_cleanup)
-        return await asyncio.shield(task)
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            if self._meeting_repo.get_meeting(meeting_id) is None:
+                raise AppError(
+                    code=ErrorCode.MEETING_NOT_FOUND,
+                    status_code=404,
+                    message=f"Meeting {meeting_id!r} not found",
+                    details={"meeting_id": meeting_id},
+                ) from None
+            raise
 
     async def _generate_summary_impl(
         self,
@@ -455,7 +465,6 @@ class V1EnhService:
                 self._is_meeting_active_fn is not None and self._is_meeting_active_fn(meeting_id)
             )
             if refreshed.status != "ended" or is_active:
-                _settle_partial_usage()
                 raise AppError(
                     code=ErrorCode.MEETING_ALREADY_ACTIVE,
                     status_code=409,
@@ -492,7 +501,6 @@ class V1EnhService:
                     details={"meeting_id": meeting_id},
                 ) from exc
             except SummaryConflictError as exc:
-                _settle_partial_usage()
                 raise AppError(
                     code=ErrorCode.SUMMARY_CONFLICT,
                     status_code=409,

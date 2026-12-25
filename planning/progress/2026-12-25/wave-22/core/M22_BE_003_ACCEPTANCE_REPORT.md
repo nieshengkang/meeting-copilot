@@ -87,3 +87,20 @@
 - `GET /api/v1/meetings/{meeting_id}/summary`：必返 `template_id` 与 `revision`。
 - `PUT /api/v1/meetings/{meeting_id}/summary`：必传 `content_md` 与 `expected_revision >= 1`（`extra="forbid"`）；过期返 `409 SUMMARY_CONFLICT`（`details.reason="stale_revision"`、`current_revision`）。
 - 行动项 7 个接口与导出接口契约见 `M22_BE_002_ACCEPTANCE_REPORT.md`。
+
+## 6. 独立 Code Review 复核与加固闭环
+
+独立零上下文 Code Review 结论为 **`APPROVE_FOR_HANDOFF`**（0 Blocking / 0 High）。已一并收敛以下审查建议并完成全量复测：
+
+- **严格布尔校验（Medium #1）**：`SummaryGenerateRequest` 对 `force_regenerate` 与 `confirm_overwrite` 增加 `mode="before"` 校验，拒绝 `1` / `"true"` 等宽松布尔转换（返 `422`）。
+- **删会取消竞态返 `404` 信封（Medium #2）**：`generate_summary` 捕获 `asyncio.shield(task)` 传播的 `CancelledError`——若会议已删则抛出 `404 MEETING_NOT_FOUND` JSON 信封（零补账），否则原样重抛。
+- **单次结算去重与正则收紧（Low）**：移除 `service.py` 中 `MEETING_ALREADY_ACTIVE` / `SUMMARY_CONFLICT` 处重复的 `_settle_partial_usage()` 调用（统一由外层 `except AppError:` 结算一次）；`_NUMBERED_H2_RE` 收紧为 `([1-9]\d*)` 并支持加粗标题外侧冒号剥离。
+- **测试补强**：`test_wave22_summary_templates.py` 补齐严格布尔 `422`、首创传 `expected_revision > 0` 返 `409 stale_revision`、非法模板零回显、部分 Map-Reduce 失败 `usage_records` token `> 0` 与删会 `404 MEETING_NOT_FOUND`。
+- **已知限制披露（Medium #3，跨模块）**：因 `backend/app/storage/**` 属 `M22-BE-003` 禁改模块，`upsert_summary_cas` 当前未接收 `input_digest`；若后续需在纪要生成在途检测 `rename_speaker` / 转写变更（`stale_input`），须在 `M22-BE-002` 存储接口另行扩参。
+
+### 加固后最终门禁实测（`F:\chongwu-projects\wt-wave-22`）
+- `git diff --check` → exit `0`
+- `& $py tools/check-architecture.py` → **`Architecture gate PASSED: 5 checked rule(s), 0 skipped, 0 violations.`**（exit `0`）
+- `& $py -m pytest backend/tests/test_wave22_summary_templates.py -q -rs` → **`8 passed, 1 warning in 1.96s`**（0 failed / 0 skipped，exit `0`）
+- `& $py -m pytest backend/tests -q -rs` → **`774 passed, 1 warning in 220.17s (0:03:40)`**（0 failed / 0 skipped，exit `0`）
+- 真实云端调用仍保持 **`NOT_EXECUTED`**。

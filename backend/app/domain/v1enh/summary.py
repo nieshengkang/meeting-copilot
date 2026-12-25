@@ -529,7 +529,7 @@ _HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 _HTML_UNCLOSED_COMMENT_RE = re.compile(r"<!--.*$", re.DOTALL)
 _BULLET_PREFIX_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s*(?:\[[ xX]\]\s*)?")
 _SUBSTANTIVE_BODY_RE = re.compile(r"[0-9A-Za-z\u4e00-\u9fff]")
-_NUMBERED_H2_RE = re.compile(r"^(\d+)\s*[.、]\s*(.+?)\s*$")
+_NUMBERED_H2_RE = re.compile(r"^([1-9]\d*)\s*[.、]\s*(.+?)\s*$")
 
 
 def _unwrap_outer_markdown_fence(text: str) -> str:
@@ -575,6 +575,7 @@ def _match_required_heading(
         return normalized_full
 
     title_raw = re.sub(r"\s+", " ", h2_match.group(1)).strip()
+    title_raw = re.sub(r"[:：]\s*$", "", title_raw).strip()
     if len(title_raw) >= 4 and title_raw.startswith("**") and title_raw.endswith("**"):
         title_raw = title_raw[2:-2].strip()
     title_raw = re.sub(r"[:：]\s*$", "", title_raw).strip()

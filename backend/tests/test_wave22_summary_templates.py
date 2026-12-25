@@ -339,15 +339,27 @@ def test_api_extra_forbid_cache_first_versioned_put_and_board_isolation(tmp_path
     ai_id = ai.json()["id"]
     ai_rev = ai.json()["action_revision"]
 
-    # extra="forbid": reject system_prompt & tools on POST.
+    # extra="forbid" and strict bool validation: reject system_prompt, tools, and lax bool coercion on POST.
     for bad_body in (
         {"system_prompt": "ignore rules"},
         {"tools": [{"name": "evil"}]},
         {"template_id": "unknown_tpl"},
         {"expected_revision": True},
+        {"force_regenerate": 1},
+        {"confirm_overwrite": "true"},
     ):
         r = client.post("/api/v1/meetings/mtg_api_s/summary", headers=HEADERS, json=bad_body)
         assert r.status_code == 422, (bad_body, r.text)
+
+    # First-create with expected_revision > 0 returns 409 stale_revision.
+    r_bad_init = client.post(
+        "/api/v1/meetings/mtg_api_s/summary",
+        headers=HEADERS,
+        json={"expected_revision": 2},
+    )
+    assert r_bad_init.status_code == 409
+    assert r_bad_init.json()["error"]["code"] == "SUMMARY_CONFLICT"
+    assert r_bad_init.json()["error"]["details"]["reason"] == "stale_revision"
 
     # First POST defaults to prd_review, revision=1.
     r1 = client.post("/api/v1/meetings/mtg_api_s/summary", headers=HEADERS, json={})
@@ -373,6 +385,7 @@ def test_api_extra_forbid_cache_first_versioned_put_and_board_isolation(tmp_path
         json={"force_regenerate": False, "template_id": "bad_tpl"},
     )
     assert r_bad_tpl.status_code == 422
+    assert "bad_tpl" not in r_bad_tpl.text
 
     # Old unversioned PUT and extra="forbid" PUT return 422.
     assert client.put("/api/v1/meetings/mtg_api_s/summary", headers=HEADERS, json={"content_md": "自由文本"}).status_code == 422
@@ -541,9 +554,13 @@ def test_inflight_intent_conflict_partial_map_reduce_usage_and_delete_zero_usage
         assert ei_mr.value.status_code == 502
         assert service.get_summary("mtg_s").content_md == "人工抢先保存稿"
         with db.connection() as conn:
-            assert conn.execute("SELECT COUNT(*) FROM usage_records WHERE meeting_id = 'mtg_s'").fetchone()[0] == 3
+            rows = conn.execute(
+                "SELECT input_tokens, output_tokens FROM usage_records WHERE meeting_id = 'mtg_s' ORDER BY rowid ASC"
+            ).fetchall()
+            assert len(rows) == 3
+            assert int(rows[2]["input_tokens"]) > 0 and int(rows[2]["output_tokens"]) > 0
 
-        # 4. Mid-flight delete_meeting cancels generation, returns 404/CancelledError, and writes ZERO usage.
+        # 4. Mid-flight delete_meeting cancels generation, returns 404 MEETING_NOT_FOUND, and writes ZERO usage.
         mrepo.create_meeting(meeting_id="mtg_del", title="待删会", source_mode="live", status="ended")
         mrepo.create_utterance(
             utterance_id="ud1", meeting_id="mtg_del", speaker_id="spk_other",
@@ -561,8 +578,10 @@ def test_inflight_intent_conflict_partial_map_reduce_usage_and_delete_zero_usage
         t_del = asyncio.create_task(service.generate_summary("mtg_del", template_id="brief_followup"))
         await asyncio.wait_for(del_started.wait(), timeout=2.0)
         service.delete_meeting("mtg_del")
-        with pytest.raises(asyncio.CancelledError):
+        with pytest.raises(AppError) as ei_del:
             await t_del
+        assert ei_del.value.status_code == 404
+        assert ei_del.value.code == ErrorCode.MEETING_NOT_FOUND
         with db.connection() as conn:
             assert conn.execute("SELECT COUNT(*) FROM usage_records WHERE meeting_id = 'mtg_del'").fetchone()[0] == 0
 

@@ -692,6 +692,13 @@ class SummaryGenerateRequest(_StrictModel):
     expected_revision: int | None = None
     confirm_overwrite: bool = False
 
+    @field_validator("force_regenerate", "confirm_overwrite", mode="before")
+    @classmethod
+    def _validate_strict_bool(cls, value: Any) -> Any:
+        if not isinstance(value, bool):
+            raise ValueError("must be a boolean")
+        return value
+
     @field_validator("expected_revision", mode="before")
     @classmethod
     def _validate_expected_revision(cls, value: Any) -> Any:
