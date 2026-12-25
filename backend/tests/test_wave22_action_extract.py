@@ -683,3 +683,113 @@ def test_rework_h1_h2_m3_m4_m5_tool_calls_cancel_owner_grounding_and_reconcile(t
             assert conn.execute("SELECT COUNT(*) FROM usage_records WHERE meeting_id = 'mtg_e'").fetchone()[0] == 0
 
     asyncio.run(_test_h1_and_l6())
+
+
+def test_v1141_def01_real_llm_null_and_blank_ref_normalization() -> None:
+    """DEF-01 (v1.14.1): accept null due_text / blank source_ref & owner_ref from real LLMs."""
+    raw_ok = _ok_items_json(
+        [
+            {
+                "event": "task",
+                "title": "补全接口文档",
+                "source_ref": "",
+                "task_span": "把信用V2.3接口文档补全一下",
+                "owner_ref": "   ",
+                "due_text": None,
+                "priority": "medium",
+            },
+            {
+                "event": "task",
+                "title": "提交评审文档",
+                "source_ref": " U1 ",
+                "task_span": "本周五前提交",
+                "owner_ref": " S1 ",
+                "due_text": " 本周五前 ",
+                "priority": "high",
+            },
+        ]
+    )
+    parsed = parse_action_items_json_v1(raw_ok, finish_reason="stop")
+    assert len(parsed) == 2
+    assert parsed[0].source_ref is None
+    assert parsed[0].owner_ref is None
+    assert parsed[0].due_text == ""
+    assert parsed[1].source_ref == "U1"
+    assert parsed[1].owner_ref == "S1"
+    assert parsed[1].due_text == "本周五前"
+
+    # Still strictly reject non-string/non-null types and overlong values with 502.
+    invalid_items = [
+        {"event": "task", "title": "t", "source_ref": None, "task_span": "x", "owner_ref": None, "due_text": 123, "priority": "low"},
+        {"event": "task", "title": "t", "source_ref": None, "task_span": "x", "owner_ref": None, "due_text": [], "priority": "low"},
+        {"event": "task", "title": "t", "source_ref": None, "task_span": "x", "owner_ref": None, "due_text": "x" * 121, "priority": "low"},
+        {"event": "task", "title": "t", "source_ref": 42, "task_span": "x", "owner_ref": None, "due_text": "", "priority": "low"},
+        {"event": "task", "title": "t", "source_ref": None, "task_span": "x", "owner_ref": True, "due_text": "", "priority": "low"},
+    ]
+    for bad_item in invalid_items:
+        with pytest.raises(AppError) as bad:
+            parse_action_items_json_v1(_ok_items_json([bad_item]), finish_reason="stop")
+        assert bad.value.status_code == 502, bad_item
+
+
+def test_v1141_def02_snapshot_digest_matches_with_orphaned_speaker_row(tmp_path: Path) -> None:
+    """DEF-02 (v1.14.1): orphaned speaker_id utterance must not cause 409 stale_input."""
+    from app.domain.v1enh.action_items import (
+        compute_input_snapshot_digest,
+        compute_input_snapshot_digest_from_conn,
+    )
+
+    async def _llm_handler(_call: int, _msgs: Any) -> LLMCompletionResponse:
+        return LLMCompletionResponse(
+            content=_ok_items_json(
+                [
+                    {
+                        "event": "task",
+                        "title": "完成接口联调测试",
+                        "source_ref": "u1",
+                        "task_span": "完成接口联调测试",
+                        "owner_ref": "s1",
+                        "due_text": None,
+                        "priority": "high",
+                    }
+                ]
+            ),
+            finish_reason="stop",
+            usage={"prompt_tokens": 10, "completion_tokens": 10},
+        )
+
+    import sqlite3
+
+    db, mrepo, _vrepo, service, _llm, _spk = _build_env(tmp_path, _llm_handler)
+    raw_conn = sqlite3.connect(str(tmp_path / "extract.db"))
+    try:
+        raw_conn.execute("PRAGMA foreign_keys=OFF;")
+        raw_conn.execute(
+            """
+            INSERT INTO utterances (id, meeting_id, speaker_id, channel, text, start_ms, end_ms, created_at, speaker_confidence)
+            VALUES ('utt_orphan', 'mtg_e', 'spk_missing_orphan', 'mic', '孤立说话人句子', 5000, 6000, '2026-12-25T10:00:05Z', 1.0)
+            """
+        )
+        raw_conn.commit()
+    finally:
+        raw_conn.close()
+    with db.connection() as conn:
+        conn_digest = compute_input_snapshot_digest_from_conn(conn, "mtg_e")
+
+    m_row = mrepo.get_meeting("mtg_e")
+    assert m_row is not None
+    mem_digest = compute_input_snapshot_digest(m_row, mrepo.list_utterances("mtg_e"))
+    assert mem_digest == conn_digest
+
+    res = asyncio.run(
+        service.extract_action_items(
+            "mtg_e",
+            request_id=str(uuid.uuid4()),
+            expected_revision=0,
+            replace_mode="keep_edited",
+        )
+    )
+    assert res.outcome == "updated"
+    assert res.extracted_count == 1
+    assert res.items[0].due_text == ""
+
