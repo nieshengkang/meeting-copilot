@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Moon, Search, Sun } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
 import s03RibbonHeader from './assets/xiaoqi/s03-ribbon-header.png';
@@ -245,10 +245,12 @@ export function App() {
   );
   const isProduction = runtimeProfile === 'production';
 
+  const meetingId = useMeetingStore((s) => s.meetingId);
   const meetingState = useMeetingStore((s) => s.meetingState);
   const privacyModalOpen = useMeetingStore((s) => s.privacyModalOpen);
   const elapsedMs = useMeetingStore((s) => s.elapsedMs);
   const meetingLastError = useMeetingStore((s) => s.lastError);
+  const prevMeetingIdRef = useRef<string | null>(meetingId);
 
   const settings = useSettingsStore((s) => s.settings);
   const audioDevices = useSettingsStore((s) => s.audioDevices);
@@ -268,6 +270,35 @@ export function App() {
 
   const isFloating = isFloatingWindowRoute();
   const isFigmaDemo = isFigmaDemoRoute();
+
+  // After an ended meeting resets back to idle default, reopen FirstLaunchWelcome (manualPreview)
+  // without mutating persisted onboarding/tour flags. Close it automatically when a new meeting starts.
+  useEffect(() => {
+    const prevId = prevMeetingIdRef.current;
+    prevMeetingIdRef.current = meetingId;
+    if (isFloating || isFigmaDemo) {
+      return;
+    }
+    if (
+      prevId !== null &&
+      meetingId === null &&
+      meetingState === 'idle' &&
+      activeTab === 'meeting'
+    ) {
+      setManualWelcomeOpen(true);
+    } else if (meetingState !== 'idle' && (manualWelcomeOpen || !onboardingSessionDismissed)) {
+      setManualWelcomeOpen(false);
+      setOnboardingSessionDismissed(true);
+    }
+  }, [
+    isFloating,
+    isFigmaDemo,
+    meetingId,
+    meetingState,
+    activeTab,
+    manualWelcomeOpen,
+    onboardingSessionDismissed,
+  ]);
 
   useEffect(() => {
     const cleanup = initThemeListener();
@@ -418,6 +449,8 @@ export function App() {
             if (store.meetingState === 'idle') {
               const result = requestStartFromMainWindowEntry();
               if (result.allowed) {
+                setManualWelcomeOpen(false);
+                setOnboardingSessionDismissed(true);
                 setActiveTab('meeting');
               } else if (result.reason) {
                 toast.error(result.reason);
@@ -499,6 +532,8 @@ export function App() {
       }
       const result = handleStartIntentFromMainWindow(raw);
       if (result.allowed) {
+        setManualWelcomeOpen(false);
+        setOnboardingSessionDismissed(true);
         setActiveTab('meeting');
       } else if (result.reason) {
         toast.error(result.reason);
@@ -570,14 +605,16 @@ export function App() {
             !settingsError &&
             (connection === null || connection.state === 'starting' || settingsLoading)))));
 
+  const isConfiguredWelcome =
+    manualWelcomeOpen || onboardingDismissed || !isAllDefaultMock(settings);
+
+  // Show FirstLaunchWelcome on every startup while idle (until dismissed for the current session
+  // or a meeting starts), as well as when manually reopened or after an ended meeting resets.
   const showOnboarding =
     !isFloating &&
     !isAppBootLoading &&
     (manualWelcomeOpen ||
-      (hasLoadedSettings &&
-        isAllDefaultMock(settings) &&
-        !onboardingDismissed &&
-        !onboardingSessionDismissed));
+      (hasLoadedSettings && meetingState === 'idle' && !onboardingSessionDismissed));
 
   // M7-FE-003 AC-5: Setup wizard has priority; product tour auto-shows only after wizard finishes/closes
   // and never interrupts an active/paused meeting or the privacy consent modal.
@@ -605,7 +642,12 @@ export function App() {
         return;
       }
       const key = event.key.toLowerCase();
-      if (!event.shiftKey && !event.altKey && key === 'k' && !showOnboarding) {
+      if (
+        !event.shiftKey &&
+        !event.altKey &&
+        key === 'k' &&
+        (!showOnboarding || isConfiguredWelcome)
+      ) {
         event.preventDefault();
         setCommandPaletteOpen((prev) => !prev);
       } else if (!event.shiftKey && !event.altKey && key === '1') {
@@ -640,7 +682,14 @@ export function App() {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keydown', handleGlobalKey);
     };
-  }, [isFloating, activeTab, showOnboarding, handleSelectTab, handleToggleFloatingWindow]);
+  }, [
+    isFloating,
+    activeTab,
+    showOnboarding,
+    isConfiguredWelcome,
+    handleSelectTab,
+    handleToggleFloatingWindow,
+  ]);
 
   if (isFloating) {
     return (
@@ -658,8 +707,9 @@ export function App() {
   }
 
   const dismissOnboarding = (persist: boolean) => {
-    if (manualWelcomeOpen) {
+    if (manualWelcomeOpen || isConfiguredWelcome) {
       setManualWelcomeOpen(false);
+      setOnboardingSessionDismissed(true);
       return;
     }
     if (persist) {
@@ -858,7 +908,7 @@ export function App() {
                   kbDocCount={totalKbDocCount}
                   audioReady={detectedLoopback.length > 0}
                   audioDeviceHint={detectedLoopback[0]?.name}
-                  manualPreview={manualWelcomeOpen}
+                  manualPreview={isConfiguredWelcome}
                   onConfigureModels={(persist) => {
                     dismissOnboarding(persist);
                     setActiveTab('settings');
@@ -895,8 +945,10 @@ export function App() {
                   onOpenCommandPalette={() => setCommandPaletteOpen(true)}
                   onNavigateToSettings={() => handleSelectTab('settings')}
                   onNavigateToKnowledge={() => handleSelectTab('knowledge')}
-                  onNavigateToHistory={(meetingId, tab = 'summary') => {
-                    setHistoryTarget({ meetingId, tab });
+                  onNavigateToHistory={(historyMeetingId, tab = 'summary') => {
+                    setManualWelcomeOpen(false);
+                    setOnboardingSessionDismissed(true);
+                    setHistoryTarget({ meetingId: historyMeetingId, tab });
                     setActiveTab('history');
                   }}
                 />

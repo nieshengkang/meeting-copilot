@@ -576,7 +576,12 @@ describe('Wave 15 — Desktop Splash (Screen N), First-Launch (Screen O) & Globa
       });
 
       render(<App />);
-      expect(screen.queryByTestId('first-launch-welcome')).not.toBeInTheDocument();
+      // Already-configured users also see the welcome page on startup in preview mode
+      expect(screen.getByTestId('first-launch-welcome')).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('onboarding-later-btn'));
+      await waitFor(() => {
+        expect(screen.queryByTestId('first-launch-welcome')).not.toBeInTheDocument();
+      });
 
       fireEvent.keyDown(window, { key: 'F1' });
       const openWelcomeBtn = await screen.findByTestId('help-open-welcome-btn');

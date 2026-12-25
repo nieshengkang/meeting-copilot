@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
 import { PrivacyConsentModal } from '../src/components/meeting/PrivacyConsentModal';
@@ -49,6 +49,10 @@ describe('P2 ProductTourModal vs PrivacyConsentModal layering & yield', () => {
   it('yields auto ProductTourModal while PrivacyConsentModal is open or meeting is active, and restores on cancel', async () => {
     vi.spyOn(useConnectionStore.getState(), 'initialize').mockResolvedValue(undefined);
     render(<App />);
+
+    // Dismiss the startup welcome page first (it shows on every cold boot while idle)
+    const backBtn = await screen.findByTestId('onboarding-later-btn');
+    fireEvent.click(backBtn);
 
     // Version upgrade triggers auto product tour (tourSeenVersion='1.0.0' vs current appVersion)
     await waitFor(() => {
