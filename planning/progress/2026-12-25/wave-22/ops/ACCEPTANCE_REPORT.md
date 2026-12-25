@@ -3,13 +3,13 @@
 - **日期**：2026-12-25
 - **岗位**：Frontend / Electron 打包负责人（`M22-OPS-001`，P1，选项 A）
 - **工作区 / 分支 / 基准**：`F:\chongwu-projects\wt-wave-22-ops` / `feat/wave-22-ops-installer-mcp-guard` / `c7cafb9`（`origin/develop`）
-- **安装包产物（返工重编，`task-1293`，`build-win-installer.ps1 -SkipBackendBuild -SkipBackendSmoke`）**：
-  - `Meeting-Copilot-Setup-1.13.3-x64.exe`：`275,054,994 bytes`（`262.31 MB`）
-  - `SHA256`：`8509A1FD2FDC797667CA8D7A0B399C73DAD07DDC38C72D5AF15E4438003CAEB2`
-  - `SHA512`：`G0msoVX3Qg81rClqPx10IepLi8BVRx+Z6ZJNuvPLsfTkTVX9vXqQDSj3hqdlnm+Z8j7FgrlFYKWGZQKVSrJ/Dw==`
+- **安装包产物（Round-2 返工重编，`task-1315`，`build-win-installer.ps1 -SkipBackendBuild -SkipBackendSmoke`）**：
+  - `Meeting-Copilot-Setup-1.13.3-x64.exe`：`275,055,295 bytes`（`262.31 MB`）
+  - `SHA256`：`038C528B2B47C516A4189AD13AE239F384BB9C6637D41EEBD47ECC9FAD54F1DA`
+  - `SHA512`：`5vQiPSfx5fOLhlyvBCgw5Wo1VQPi8fBgjHIwhvZ+L3QTMmuj117/3Mq6vfgGunaU/6PVV9v7syCyqAYF6+3VXA==`
   - `makensis`：零错误、零警告；`verify-update-assets.ps1`：**`PASS 11 / FAIL 0 / WARN 0 / SKIP 3`**
   - 签名状态：未签名（`OD-042` 待采购证书）；更新源：未配置（`OD-041`）
-  - *（注：首轮 `task-1165` 全量构建含后端 PyInstaller 冻结与冒烟，产物 SHA256 `38217416...3F355`；本轮未修改任何后端代码，故重编跳过后端阶段。）*
+  - *（注：首轮 `task-1165` 全量构建含后端 PyInstaller 冻结与冒烟，产物 SHA256 `38217416...3F355`；Round-1 返工 `task-1293` 产物 SHA256 `8509A1FD...CAEB2`；本轮未修改任何后端代码，故重编跳过后端阶段。）*
 
 ## 1. 实现摘要（严格仅 2 个 Allowed Modules）
 
@@ -77,4 +77,5 @@
 - **修改文件**：`frontend/resources/installer-mcp.nsh`、`frontend/electron-builder.yml`、`planning/progress/2026-12-25/wave-22/ops/ACCEPTANCE_REPORT.md`。
 - **Forbidden Modules 核验**：`backend/**`、`frontend/src/**`、`frontend/electron/**`、`node_modules/**`、更新源、签名策略、`docs/**`、`AGENTS.md` **零改动**。
 - **回滚方案**：移除 `electron-builder.yml` 中的 `include: installer-mcp.nsh` 并删除 `frontend/resources/installer-mcp.nsh`，重新执行 `build-win-installer.ps1` 并复核更新资产即可。
-- **放行建议**：待 Round-2 审查通过后，**在补齐干净 VM 覆盖/卸载往返与真实 UAC/GUI 弹窗点击实测前，建议保持 `REVIEW` / 条件完成（不直接合入 `main` 发布）**。
+- **`M-3`（Round-2 审查发现，静默双安装 `HKLM + HKCU` 提权）**：在 `customInit` 内调用 `_MC_RUN_OCCUPANCY_CHECK` 前补入幂等的 `!insertmacro setInstallModePerAllUsers`（已核实 `multiUser.nsh:93-97` 会保留 `/D=`），确保 `HKLM` 必被检测。v3 重编（`task-1315`）及真实 `/currentuser /S` 拦截冒烟（`task-1320`，目标 `--mcp` `PID 18476`、`V3_COMPLETED_MS=4027`、`V3_INSTALLER_EXIT_CODE=2`、`V3_MCP_ALIVE_AFTER=True`、`V3_APP_EXE_CREATED=False`、`V3_HKCU_CREATED=False`、`V3_HOST_48288_ALIVE=True`）已全部通过。
+- **放行建议**：待 Round-3 审查通过后，**在补齐干净 VM 覆盖/卸载往返与真实 UAC/GUI 弹窗点击实测前，建议保持 `REVIEW` / 条件完成（不直接合入 `main` 发布）**。

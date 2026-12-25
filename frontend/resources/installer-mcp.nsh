@@ -210,6 +210,11 @@
   !macro customInit
     ${if} ${UAC_IsInnerInstance}
     ${andIf} ${Silent}
+      ; M-3 fix: In dual-install (HKLM + HKCU) silent upgrades, `initMultiUser` leaves
+      ; `$installMode = "CurrentUser"` and `$INSTDIR = HKCU` until `installer.nsi:117` runs.
+      ; Calling `setInstallModePerAllUsers` (safe & idempotent; preserves `/D=`) ensures HKLM
+      ; is always checked before `Section "install"` / `uninstallOldVersion`.
+      !insertmacro setInstallModePerAllUsers
       !insertmacro _MC_RUN_OCCUPANCY_CHECK "$INSTDIR"
     ${endIf}
   !macroend
