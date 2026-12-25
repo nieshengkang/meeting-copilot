@@ -1,5 +1,5 @@
 # Blocked Queue（阻断队列）
 
 当前无整卡阻断项（`BLOCKED = 0`）。注：
-- `M22-QA-002` **Tier 1** 默认 `False` 构建验收已 `DONE`（`7b24a91` + `7917c42`）；其 **Tier 2**（隔离分支改常量为 `True` 构建测试/发布包、冻结 `.exe` 与真实外部客户端 9 工具握手）仍为 `NOT_EXECUTED`，须人工 CTO 单独授权后执行。
-- `M22-OPS-001` 处于 `REVIEW`（`aaf1d45`，已构建安装包并完成宿主机 `PID 48288` 拦截与 7/7 冻结 `--mcp` 路径矩阵，待独立复核；干净 VM 覆盖/卸载往返与交互式 GUI/UAC S7 仍为 `NOT_EXECUTED`）。
+- `M22-QA-002` **Tier 1** 已随 PR #145 合入 `develop@738ff94`（默认 `False`）；授权隔离 **Tier 2**（`wt-wave-22-mcp-tier2`，不推不合 `True`）已完成源码 / 冻结 `.exe --mcp` / 安装布局 `meeting-copilot-mcp.cmd` 9→8 回退、`claude.exe` `2.1.268` 握手 9→8 与 DB SHA256 不可变核验（见 `planning/progress/2026-12-25/wave-22/mcp/TIER2_ACCEPTANCE_REPORT.md`）；`origin/develop` 保持 `False`，登录态 Claude Code `tools/call` 与完整 `True` NSIS GUI 仍为 `NOT_EXECUTED`。
+- `M22-OPS-001` 处于 `REVIEW`（已随 PR #146 合入 `develop@79f001b`，CI `51784338028` 全绿，Round-3 独立复核 **`APPROVE_FOR_HANDOFF`** `0B/0H/0M`，v3 安装包 `verify-update-assets PASS 11/FAIL 0`、`/currentuser /S` 拦截 `EXIT 2`、8/8 冻结 `--mcp` 矩阵通过；干净 VM 覆盖/卸载往返与交互式 GUI/UAC S7 仍为 `NOT_EXECUTED`，发布 `main` 前须补测）。
