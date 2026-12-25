@@ -134,6 +134,8 @@ export type BriefReportResult =
 /**
  * Strip the Action Items H2 section from saved summary markdown (across all 4 built-in templates)
  * without ever duplicating old Action Items text.
+ * Handles fenced blocks, 4-space/tab indents, HTML comments, numbering, bold wrappers, colons,
+ * ATX closing hashes, and parenthetical suffixes.
  */
 function stripActionItemsSection(contentMd: string): { ok: true; body: string } | { ok: false } {
   const lines = contentMd.replace(/\r\n/g, '\n').split('\n');
@@ -141,14 +143,44 @@ function stripActionItemsSection(contentMd: string): { ok: true; body: string } 
   let inFence = false;
   let fenceChar = '';
   let fenceLen = 0;
+  let inComment = false;
+
+  const stripCommentsOnLine = (raw: string): string => {
+    let out = '';
+    let pos = 0;
+    while (pos < raw.length) {
+      if (inComment) {
+        const endIdx = raw.indexOf('-->', pos);
+        if (endIdx === -1) {
+          return out;
+        }
+        pos = endIdx + 3;
+        inComment = false;
+      } else {
+        const startIdx = raw.indexOf('<!--', pos);
+        if (startIdx === -1) {
+          out += raw.slice(pos);
+          break;
+        }
+        out += raw.slice(pos, startIdx);
+        pos = startIdx + 4;
+        inComment = true;
+      }
+    }
+    return out;
+  };
 
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
+    const rawLine = lines[i];
     if (inFence) {
       const closeRe = new RegExp(`^[ ]{0,3}${fenceChar}{${fenceLen},}\\s*$`);
-      if (closeRe.test(line)) {
+      if (closeRe.test(rawLine)) {
         inFence = false;
       }
+      continue;
+    }
+    const line = stripCommentsOnLine(rawLine);
+    if (!line.trim() && line !== rawLine) {
       continue;
     }
     const openMatch = line.match(/^[ ]{0,3}(`{3,}|~{3,})/);
@@ -163,13 +195,23 @@ function stripActionItemsSection(contentMd: string): { ok: true; body: string } 
     }
     const h2Match = line.match(/^[ ]{0,3}##\s+(.+?)\s*$/);
     if (h2Match) {
-      const rawTitle = h2Match[1]
-        .replace(/^\*\*|\*\*$/g, '')
-        .replace(/^\d+\s*[.、]\s*/, '')
+      let title = h2Match[1].trim();
+      // Strip optional ATX closing hashes (e.g. "## 6. Action Items ##")
+      title = title.replace(/\s+#+\s*$/, '').trim();
+      // Strip trailing colons outside bold, outer bold wrappers, leading numbering, inner colons, paren suffix
+      title = title.replace(/[:：]\s*$/, '').trim();
+      if (title.length >= 4 && title.startsWith('**') && title.endsWith('**')) {
+        title = title.slice(2, -2).trim();
+      }
+      title = title.replace(/^\d+\s*[.、]\s*/, '').trim();
+      if (title.length >= 4 && title.startsWith('**') && title.endsWith('**')) {
+        title = title.slice(2, -2).trim();
+      }
+      title = title
         .replace(/[:：]\s*$/, '')
         .replace(/\s*(?:[（(][^）)]*[）)])\s*$/, '')
         .trim();
-      const isAction = rawTitle.toLowerCase() === 'action items' || rawTitle === '行动待办';
+      const isAction = title.toLowerCase() === 'action items' || title === '行动待办';
       h2Indices.push({ idx: i, isActionItems: isAction });
     }
   }
@@ -236,6 +278,10 @@ export function buildBriefReportMarkdown(params: {
         reason: 'unsafe_split',
         message: '已保存纪要缺少可安全拆分的二级标题结构或包含重复行动项章节，请手动复制以避免重复。',
       };
+    }
+    if (sourceHeader) {
+      parts.push(`> 数据来源：${sourceHeader.replace(/^[（(]|[）)]$/g, '')}`);
+      parts.push('');
     }
     if (stripped.body) {
       parts.push(stripped.body);

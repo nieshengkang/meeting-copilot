@@ -63,3 +63,42 @@
 | `frontend/tests/m6Phase3KbAndHistory.test.tsx` | 适配 `template_id`/`revision`/`expected_revision` |
 
 - **Forbidden Modules 检查**：`frontend/electron/**`、`backend/**`、`e2e/**`、`scripts/**`、`tools/**`、`docs/00-ssot/**`、`docs/01-prd/**`、`AGENTS.md` 均**零改动**。
+
+## 5. Round-1 独立审查返工与最终门禁（基线 `2e31056` 之上）
+
+首轮只读独立 Code Review（`33e47fcc-f238-42f9-a2fc-28f5fad998a1`）结论为 `NEEDS_REWORK`（`0B / 3H / 8M / 7L`）。本轮返工已在 Allowed Modules 内逐项闭环：
+
+- **High 全部闭环（`H-1`~`H-3`）**：
+  - `H-1`（`MeetingActionItemsPanel.tsx`）：`handleSaveEdit` 改为最小 `PATCH` 差异构造；绑定说话人的行动项修改 `owner_name` 时显式携带 `owner_speaker_id: null`（避免触发 `422` 冲突）；无变更直接跳过请求；仅当实质字段（`title`/`owner_name`/`due_text`）变更时在 Toast 中提示证据降级。
+  - `H-2`（`HistoryPage.tsx`）：新增 `loadedMeetingId` 状态，并在 `handleJumpToMeetingUtterance` 切会时同步 `setLoadingDetail(true); setUtterances([]); setLoadedMeetingId(null)`，消除有效 51+ 场跨页跳转时的误报 `toast.warning` 竞态。
+  - `H-3`（`MeetingActionItemsPanel.tsx`）：为全部异步回调补充 `mountedRef` + `activeMeetingIdRef` 守卫；切换 `meetingId` 时重置弹窗、错误横幅与 busy 状态；在新建/编辑/删除遇到 `409` 时同步调用 `onRefresh()`。
+- **Medium 全部闭环（`M-1`~`M-8`）**：
+  - `M-1`（`summaryHelpers.ts`）：`stripActionItemsSection` 支持剥离 HTML 注释、ATX 闭合 `#`、外/内层 `**...**` 加粗包裹、序号、冒号与括号后缀。
+  - `M-2`（`summaryHelpers.ts`）：`buildBriefReportMarkdown` 在存在纪要且未完成行动项为 0 时仍固定输出模拟/回放来源提示横幅。
+  - `M-3`（`HistoryPage.tsx`）：切换 `selectedMeetingId` 时清空 `overwritePrompt` 与 `confirmOverwriteChecked`，并在提交前校验 `overwritePrompt.meetingId === selectedMeetingId`。
+  - `M-4`（`HistoryPage.tsx`）：定位高亮原句 DOM 节点改用 `CSS.escape`（并提供 `[data-testid]` 循环兜底）。
+  - `M-5`（`CrossMeetingActionItemsView.tsx`）：`load()` 增加单调递增 `reqIdRef` 与 `mountedRef` 竞态守卫。
+  - `M-6`（`HistoryPage.tsx`）：`reloadCurrentSummary` 的 `catch` 分支补齐 `activeMeetingIdRef` 与 `detailReqIdRef` 守卫。
+  - `M-7`（`MeetingActionItemsPanel.tsx`）：打开提取弹窗时快照 `extractSnapshotRev` 与 `extractSnapshotCount`，`replace_all` 提交使用快照版本号。
+  - `M-8`（`wave22ActionItemsAndTemplates.test.tsx`）：新增 4 条回归测试（总计 **8 tests**），覆盖 `M-1`/`M-2` 变体、`M-5`/`L-5` 导出参数剥离分页与文件名清洗、`H-1` 最小 PATCH 差异与 `owner_speaker_id: null`、`H-2` 有效跳转零误报与缺失原句告警、非 PRD `weekly_sync` 跳过 Bento Quad、取消覆盖恢复 `selectedTemplateId`、以及 `> 20` 窗口禁用提交。
+- **Low 闭环（`L-1`~`L-5`, `L-7`）**：
+  - `L-1`：`getMeetingActionItems` 显式透出非 `404` 错误（`HistoryPage.tsx`）。
+  - `L-2`：`loadMeetings` 保留 `externalMeetingMetaRef`（`HistoryPage.tsx`）。
+  - `L-3`：`handleClickSearchHit` 切回 `viewMode='meetings'`（`HistoryPage.tsx`）。
+  - `L-4`：生成中横幅使用动态模板标签与分区数量（`HistoryPage.tsx`）。
+  - `L-5`：`parseContentDispositionFilename` 清洗控制字符及 `/` `\`（`apiClient.ts`）。
+  - `L-7`：`handleCopyBrief` 成功后清空 `panelError`（`MeetingActionItemsPanel.tsx`）。
+
+### 返工后精确门禁结果
+
+工作目录：`F:\chongwu-projects\wt-wave-22`
+
+- `git diff --check` → exit `0`（仅 LF/CRLF 警告，无空白错误）
+- `npm --prefix frontend run typecheck` → exit `0`（renderer + electron 双 tsconfig 零错误）
+- `npm --prefix frontend test`（全量，`task-801`）→ `Test Files 71 passed | 1 failed (72) / Tests 431 passed | 1 failed (432)`（唯一失败为无关既有测试 `tests/v101SettingsUxAndDashScope.test.tsx` 在高并发下触发默认 `5000ms` 超时；本卡全部测试含新增 `wave22ActionItemsAndTemplates.test.tsx` 8/8 均一次通过）
+- `npm --prefix frontend test -- tests/v101SettingsUxAndDashScope.test.tsx`（单跑复核，`task-820`）→ **`Test Files 1 passed (1) / Tests 2 passed (2)`**（`909ms`，目标用例 `748ms`，exit `0`）→ 综合 **72 / 72 文件、432 / 432 用例全部通过**（`0 failed / 0 skipped`）
+- `npm --prefix frontend run build` → exit `0`（Vite `1774 modules`, `11.77s` + `tsc -p tsconfig.electron.json`）
+- `python tools/check-architecture.py` → **`Architecture gate PASSED: 5 checked rule(s), 0 skipped, 0 violations.`**（`NO_RENDERER_NODE_IMPORT: checked 79 file(s), 0 violation(s)`，exit `0`）
+- `dangerouslySetInnerHTML` 扫描 → `0` 命中
+- Forbidden Modules (`frontend/electron/**`, `backend/**`, `e2e/**`, `scripts/**`, `tools/**`, `docs/00-ssot/**`, `docs/01-prd/**`, `AGENTS.md`) → **零改动**
+- **边界再次声明**：以上均为 Mock/jsdom 与本地构建/静态门禁结果；真实 Electron 桌面联调与真实云端 Key 联调状态为 **`NOT_EXECUTED`**。

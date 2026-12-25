@@ -37,6 +37,7 @@ import {
   SUMMARY_TEMPLATE_OPTIONS,
   formatConflictReasonMessage,
   getSummaryTemplateLabel,
+  getSummaryTemplateOption,
 } from '../components/history/summaryHelpers';
 import { MarkdownChunkRenderer } from '../components/kb/MarkdownChunkRenderer';
 import { UploadConflictModal } from '../components/kb/UploadConflictModal';
@@ -336,6 +337,9 @@ export function HistoryPage({
   );
   const [viewMode, setViewMode] = useState<'meetings' | 'all_actions'>('meetings');
   const [externalMeetingMeta, setExternalMeetingMeta] = useState<HistoryMeetingItem | null>(null);
+  const externalMeetingMetaRef = useRef<HistoryMeetingItem | null>(null);
+  externalMeetingMetaRef.current = externalMeetingMeta;
+  const [loadedMeetingId, setLoadedMeetingId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<HistoryDetailTab>(initialTab);
   const [highlightedUtteranceId, setHighlightedUtteranceId] = useState<string | null>(
     null,
@@ -465,7 +469,7 @@ export function HistoryPage({
       setMeetings(items);
       setTotalMeetings(typeof res.total === 'number' ? res.total : items.length);
       setSelectedMeetingId((prev) => {
-        if (prev && items.some((m) => m.id === prev)) {
+        if (prev && (items.some((m) => m.id === prev) || externalMeetingMetaRef.current?.id === prev)) {
           return prev;
         }
         return items[0]?.id ?? null;
@@ -492,6 +496,9 @@ export function HistoryPage({
 
     setEditingSummary(false);
     setSummaryConflict(null);
+    setOverwritePrompt(null);
+    setConfirmOverwriteChecked(false);
+    setLoadedMeetingId(null);
 
     if (!selectedMeetingId || !apiClient) {
       setUtterances([]);
@@ -542,11 +549,16 @@ export function HistoryPage({
               })
             : Promise.resolve(null),
           typeof apiClient.getMeetingActionItems === 'function'
-            ? apiClient.getMeetingActionItems(selectedMeetingId).catch(() => ({
-                meeting_id: selectedMeetingId,
-                action_revision: 0,
-                items: [] as ActionItemRecord[],
-              }))
+            ? apiClient.getMeetingActionItems(selectedMeetingId).catch((err) => {
+                if (err instanceof ApiClientError && err.status === 404) {
+                  return {
+                    meeting_id: selectedMeetingId,
+                    action_revision: 0,
+                    items: [] as ActionItemRecord[],
+                  };
+                }
+                throw err;
+              })
             : Promise.resolve({
                 meeting_id: selectedMeetingId,
                 action_revision: 0,
@@ -573,6 +585,7 @@ export function HistoryPage({
         }
         setActionItems(Array.isArray(actionRes.items) ? actionRes.items : []);
         setActionRevision(typeof actionRes.action_revision === 'number' ? actionRes.action_revision : 0);
+        setLoadedMeetingId(selectedMeetingId);
       } catch (err) {
         if (cancelled || detailReqIdRef.current !== reqId) {
           return;
@@ -640,15 +653,24 @@ export function HistoryPage({
       setEditingSummary(false);
       toast.info('已重新加载最新纪要版本');
     } catch (err) {
-      if (mountedRef.current) {
+      if (
+        mountedRef.current &&
+        activeMeetingIdRef.current === targetMeetingId &&
+        detailReqIdRef.current === capturedReqId
+      ) {
         setError(formatError(err));
       }
     }
   }, [apiClient, selectedMeetingId]);
 
-  // Cross-page jump highlight & scrollIntoView + missing utterance warning
+  // Cross-page jump highlight & scrollIntoView + missing utterance warning (H-2, M-4)
   useEffect(() => {
-    if (activeTab !== 'transcript' || !highlightedUtteranceId || loadingDetail) {
+    if (
+      activeTab !== 'transcript' ||
+      !highlightedUtteranceId ||
+      loadingDetail ||
+      loadedMeetingId !== selectedMeetingId
+    ) {
       return;
     }
     const exists = utterances.some((u) => u.utterance_id === highlightedUtteranceId);
@@ -656,11 +678,23 @@ export function HistoryPage({
       toast.warning('关联的转写原句已不存在或已被删除，无法精确高亮定位。');
       return;
     }
-    const el = document.querySelector(`[data-testid="history-utterance-${highlightedUtteranceId}"]`);
+    const targetTestId = `history-utterance-${highlightedUtteranceId}`;
+    let el: Element | null = null;
+    if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+      el = document.querySelector(`[data-testid="${CSS.escape(targetTestId)}"]`);
+    } else {
+      const candidates = document.querySelectorAll('[data-testid]');
+      for (const node of candidates) {
+        if (node.getAttribute('data-testid') === targetTestId) {
+          el = node;
+          break;
+        }
+      }
+    }
     if (el && typeof el.scrollIntoView === 'function') {
       el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
-  }, [activeTab, highlightedUtteranceId, loadingDetail, utterances]);
+  }, [activeTab, highlightedUtteranceId, loadingDetail, loadedMeetingId, selectedMeetingId, utterances]);
 
   const selectedMeeting =
     meetings.find((m) => m.id === selectedMeetingId) ??
@@ -691,6 +725,11 @@ export function HistoryPage({
         });
       }
       setViewMode('meetings');
+      if (meetingId !== activeMeetingIdRef.current) {
+        setLoadingDetail(true);
+        setUtterances([]);
+        setLoadedMeetingId(null);
+      }
       setSelectedMeetingId(meetingId);
       setActiveTab('transcript');
       setHighlightedSegmentId(null);
@@ -740,6 +779,7 @@ export function HistoryPage({
   };
 
   const handleClickSearchHit = (hit: MeetingSearchHit) => {
+    setViewMode('meetings');
     setSelectedMeetingId(hit.meeting_id);
     if (hit.hit_type === 'explanation') {
       setActiveTab('explain');
@@ -2269,7 +2309,7 @@ function renderBentoLines(
                         generatingSummary ? (
                           <HistoryDetailPaperSkeleton
                             label="正在生成结构化纪要…"
-                            bannerText="后台正在生成 7 段结构化纪要（Map-Reduce），完成后自动刷新"
+                            bannerText={`后台正在生成 ${getSummaryTemplateOption(selectedTemplateId)?.sectionCount ?? 7} 段「${getSummaryTemplateLabel(selectedTemplateId)}」纪要，完成后自动刷新`}
                             bannerAction={
                               <Button
                                 variant="secondary"
@@ -3011,7 +3051,8 @@ function renderBentoLines(
                 data-testid="summary-confirm-overwrite-btn"
                 disabled={!confirmOverwriteChecked || generatingSummary}
                 onClick={() => {
-                  if (!overwritePrompt) {
+                  if (!overwritePrompt || overwritePrompt.meetingId !== selectedMeetingId) {
+                    setOverwritePrompt(null);
                     return;
                   }
                   void handleGenerateSummary(true, {

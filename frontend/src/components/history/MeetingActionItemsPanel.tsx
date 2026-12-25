@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Check,
@@ -94,6 +94,8 @@ export function MeetingActionItemsPanel({
   onCopyText,
 }: MeetingActionItemsPanelProps) {
   const [extractDialogOpen, setExtractDialogOpen] = useState(false);
+  const [extractSnapshotRev, setExtractSnapshotRev] = useState(0);
+  const [extractSnapshotCount, setExtractSnapshotCount] = useState(0);
   const [replaceMode, setReplaceMode] = useState<ActionItemReplaceMode>('keep_edited');
   const [confirmReplaceChecked, setConfirmReplaceChecked] = useState(false);
   const [extracting, setExtracting] = useState(false);
@@ -120,6 +122,32 @@ export function MeetingActionItemsPanel({
   const [exportingFormat, setExportingFormat] = useState<ActionItemsExportFormat | null>(null);
   const [panelError, setPanelError] = useState<string | null>(null);
 
+  const mountedRef = useRef(true);
+  const activeMeetingIdRef = useRef(meetingId);
+  activeMeetingIdRef.current = meetingId;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  // Reset open dialogs, error banners, and transient flags when switching meetings (H-3).
+  useEffect(() => {
+    setExtractDialogOpen(false);
+    setConfirmReplaceChecked(false);
+    setCreateDialogOpen(false);
+    setEditingItem(null);
+    setDeletingItem(null);
+    setPanelError(null);
+    setExtracting(false);
+    setCreating(false);
+    setSavingEdit(false);
+    setDeleting(false);
+    setExportingFormat(null);
+  }, [meetingId]);
+
   const estimatedWindows = estimateActionExtractWindowCount(utterances);
   const exceedsWindowCap = estimatedWindows > ACTION_ITEMS_MAX_WINDOWS;
   const openCount = items.filter((it) => it.status === 'open').length;
@@ -134,6 +162,9 @@ export function MeetingActionItemsPanel({
     return err instanceof Error ? err.message : String(err);
   };
 
+  const isCurrent = (targetMeetingId: string) =>
+    mountedRef.current && activeMeetingIdRef.current === targetMeetingId;
+
   const handleConfirmExtract = async () => {
     if (!apiClient || exceedsWindowCap) {
       return;
@@ -141,15 +172,20 @@ export function MeetingActionItemsPanel({
     if (replaceMode === 'replace_all' && !confirmReplaceChecked) {
       return;
     }
+    const targetMeetingId = meetingId;
+    const expectedRev = replaceMode === 'replace_all' ? extractSnapshotRev : actionRevision;
     setExtracting(true);
     setPanelError(null);
     try {
-      const res = await apiClient.extractMeetingActionItems(meetingId, {
+      const res = await apiClient.extractMeetingActionItems(targetMeetingId, {
         request_id: generateRequestId(),
-        expected_revision: actionRevision,
+        expected_revision: expectedRev,
         replace_mode: replaceMode,
         confirm_replace: replaceMode === 'replace_all' ? true : undefined,
       });
+      if (!isCurrent(targetMeetingId)) {
+        return;
+      }
       setExtractDialogOpen(false);
       setConfirmReplaceChecked(false);
       await onRefresh();
@@ -163,6 +199,9 @@ export function MeetingActionItemsPanel({
         );
       }
     } catch (err) {
+      if (!isCurrent(targetMeetingId)) {
+        return;
+      }
       const msg = formatApiError(err);
       setPanelError(msg);
       toast.error(msg);
@@ -170,7 +209,9 @@ export function MeetingActionItemsPanel({
         await onRefresh();
       }
     } finally {
-      setExtracting(false);
+      if (isCurrent(targetMeetingId)) {
+        setExtracting(false);
+      }
     }
   };
 
@@ -178,10 +219,11 @@ export function MeetingActionItemsPanel({
     if (!apiClient || !createTitle.trim()) {
       return;
     }
+    const targetMeetingId = meetingId;
     setCreating(true);
     setPanelError(null);
     try {
-      await apiClient.createMeetingActionItem(meetingId, {
+      await apiClient.createMeetingActionItem(targetMeetingId, {
         request_id: generateRequestId(),
         expected_revision: actionRevision,
         title: createTitle.trim(),
@@ -190,6 +232,9 @@ export function MeetingActionItemsPanel({
         priority: createPriority,
         source_utterance_id: createSourceUttId || null,
       });
+      if (!isCurrent(targetMeetingId)) {
+        return;
+      }
       setCreateDialogOpen(false);
       setCreateTitle('');
       setCreateOwner('');
@@ -199,11 +244,19 @@ export function MeetingActionItemsPanel({
       await onRefresh();
       toast.success('已新增人工行动项');
     } catch (err) {
+      if (!isCurrent(targetMeetingId)) {
+        return;
+      }
       const msg = formatApiError(err);
       setPanelError(msg);
       toast.error(msg);
+      if (err instanceof ApiClientError && err.status === 409) {
+        await onRefresh();
+      }
     } finally {
-      setCreating(false);
+      if (isCurrent(targetMeetingId)) {
+        setCreating(false);
+      }
     }
   };
 
@@ -211,6 +264,7 @@ export function MeetingActionItemsPanel({
     if (!apiClient) {
       return;
     }
+    const targetMeetingId = meetingId;
     const nextStatus: ActionItemStatus = item.status === 'done' ? 'open' : 'done';
     setPanelError(null);
     try {
@@ -218,8 +272,14 @@ export function MeetingActionItemsPanel({
         expected_revision: actionRevision,
         status: nextStatus,
       });
+      if (!isCurrent(targetMeetingId)) {
+        return;
+      }
       await onRefresh();
     } catch (err) {
+      if (!isCurrent(targetMeetingId)) {
+        return;
+      }
       const msg = formatApiError(err);
       setPanelError(msg);
       toast.error(msg);
@@ -242,26 +302,75 @@ export function MeetingActionItemsPanel({
     if (!apiClient || !editingItem || !editTitle.trim()) {
       return;
     }
+    const nextTitle = editTitle.trim();
+    const nextOwner = editOwner.trim();
+    const nextDue = editDue.trim();
+    // Build minimal PATCH diff (H-1): avoid sending unchanged fields or conflicting owner_speaker_id.
+    const patchPayload: Parameters<LocalCoreApiClient['updateActionItem']>[1] = {
+      expected_revision: actionRevision,
+    };
+    let changedSubstantive = false;
+    let changedAny = false;
+    if (nextTitle !== editingItem.title) {
+      patchPayload.title = nextTitle;
+      changedSubstantive = true;
+      changedAny = true;
+    }
+    if (nextOwner !== editingItem.owner_name) {
+      patchPayload.owner_name = nextOwner;
+      if (editingItem.owner_speaker_id !== null) {
+        patchPayload.owner_speaker_id = null;
+      }
+      changedSubstantive = true;
+      changedAny = true;
+    }
+    if (nextDue !== editingItem.due_text) {
+      patchPayload.due_text = nextDue;
+      changedSubstantive = true;
+      changedAny = true;
+    }
+    if (editPriority !== editingItem.priority) {
+      patchPayload.priority = editPriority;
+      changedAny = true;
+    }
+    if (editStatus !== editingItem.status) {
+      patchPayload.status = editStatus;
+      changedAny = true;
+    }
+    if (!changedAny) {
+      setEditingItem(null);
+      return;
+    }
+
+    const targetMeetingId = meetingId;
     setSavingEdit(true);
     setPanelError(null);
     try {
-      await apiClient.updateActionItem(editingItem.id, {
-        expected_revision: actionRevision,
-        title: editTitle.trim(),
-        owner_name: editOwner.trim(),
-        due_text: editDue.trim(),
-        priority: editPriority,
-        status: editStatus,
-      });
+      await apiClient.updateActionItem(editingItem.id, patchPayload);
+      if (!isCurrent(targetMeetingId)) {
+        return;
+      }
       setEditingItem(null);
       await onRefresh();
-      toast.success('行动项已更新（修改内容后证据状态将标记为待核对）');
+      toast.success(
+        changedSubstantive
+          ? '行动项已更新（修改内容后证据状态已标记为待核对）'
+          : '行动项已更新',
+      );
     } catch (err) {
+      if (!isCurrent(targetMeetingId)) {
+        return;
+      }
       const msg = formatApiError(err);
       setPanelError(msg);
       toast.error(msg);
+      if (err instanceof ApiClientError && err.status === 409) {
+        await onRefresh();
+      }
     } finally {
-      setSavingEdit(false);
+      if (isCurrent(targetMeetingId)) {
+        setSavingEdit(false);
+      }
     }
   };
 
@@ -269,19 +378,31 @@ export function MeetingActionItemsPanel({
     if (!apiClient || !deletingItem) {
       return;
     }
+    const targetMeetingId = meetingId;
     setDeleting(true);
     setPanelError(null);
     try {
       await apiClient.deleteActionItem(deletingItem.id, actionRevision);
+      if (!isCurrent(targetMeetingId)) {
+        return;
+      }
       setDeletingItem(null);
       await onRefresh();
       toast.success('行动项已删除（普通重提取不会复活该项）');
     } catch (err) {
+      if (!isCurrent(targetMeetingId)) {
+        return;
+      }
       const msg = formatApiError(err);
       setPanelError(msg);
       toast.error(msg);
+      if (err instanceof ApiClientError && err.status === 409) {
+        await onRefresh();
+      }
     } finally {
-      setDeleting(false);
+      if (isCurrent(targetMeetingId)) {
+        setDeleting(false);
+      }
     }
   };
 
@@ -289,22 +410,31 @@ export function MeetingActionItemsPanel({
     if (!apiClient) {
       return;
     }
+    const targetMeetingId = meetingId;
     setExportingFormat(format);
     setPanelError(null);
     try {
       const exported = await apiClient.exportActionItems({
-        meeting_id: meetingId,
+        meeting_id: targetMeetingId,
         status: 'all',
         format,
       });
+      if (!isCurrent(targetMeetingId)) {
+        return;
+      }
       triggerBlobDownload(exported.blob, exported.filename);
       toast.success(`已导出行动项（${format.toUpperCase()}）：${exported.filename}`);
     } catch (err) {
+      if (!isCurrent(targetMeetingId)) {
+        return;
+      }
       const msg = formatApiError(err);
       setPanelError(msg);
       toast.error(`导出失败：${msg}`);
     } finally {
-      setExportingFormat(null);
+      if (isCurrent(targetMeetingId)) {
+        setExportingFormat(null);
+      }
     }
   };
 
@@ -332,6 +462,7 @@ export function MeetingActionItemsPanel({
       }
       return;
     }
+    setPanelError(null);
     toast.success('已复制会议短报到剪贴板（未拼接旧纪要行动项段）');
   };
 
@@ -401,6 +532,8 @@ export function MeetingActionItemsPanel({
             onClick={() => {
               setReplaceMode('keep_edited');
               setConfirmReplaceChecked(false);
+              setExtractSnapshotRev(actionRevision);
+              setExtractSnapshotCount(items.length);
               setExtractDialogOpen(true);
             }}
           >
@@ -619,7 +752,7 @@ export function MeetingActionItemsPanel({
                 <span>
                   <span className="font-semibold text-ink-primary">全部替换</span>
                   <span className="block text-[11px] text-ink-muted">
-                    将覆盖当前 {items.length} 条记录（版本 v{actionRevision}）；仅在结果完整、非空且无待核对冲突时允许。
+                    将覆盖当前 {extractSnapshotCount} 条记录（版本 v{extractSnapshotRev}）；仅在结果完整、非空且无待核对冲突时允许。
                   </span>
                 </span>
               </label>
@@ -631,7 +764,7 @@ export function MeetingActionItemsPanel({
                     checked={confirmReplaceChecked}
                     onChange={(e) => setConfirmReplaceChecked(e.target.checked)}
                   />
-                  我已确认替换当前 {items.length} 项（含人工记录与删除标记）
+                  我已确认替换当前 {extractSnapshotCount} 项（含人工记录与删除标记）
                 </label>
               ) : null}
             </div>

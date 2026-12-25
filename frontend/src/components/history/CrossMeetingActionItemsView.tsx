@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, Download, ExternalLink, Loader2, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import type { LocalCoreApiClient } from '../../services/apiClient';
@@ -40,11 +40,21 @@ export function CrossMeetingActionItemsView({
   const [exportingFormat, setExportingFormat] = useState<ActionItemsExportFormat | null>(null);
 
   const limit = 50;
+  const reqIdRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const load = useCallback(async () => {
     if (!apiClient) {
       return;
     }
+    const reqId = ++reqIdRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -55,12 +65,19 @@ export function CrossMeetingActionItemsView({
         limit,
         offset,
       });
+      if (!mountedRef.current || reqIdRef.current !== reqId) {
+        return;
+      }
       setItems(Array.isArray(res.items) ? res.items : []);
       setTotal(typeof res.total === 'number' ? res.total : 0);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (mountedRef.current && reqIdRef.current === reqId) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
     } finally {
-      setLoading(false);
+      if (mountedRef.current && reqIdRef.current === reqId) {
+        setLoading(false);
+      }
     }
   }, [apiClient, statusFilter, appliedOwner, appliedQ, offset]);
 

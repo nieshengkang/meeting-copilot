@@ -358,3 +358,218 @@ describe('Wave 22 M22-FE-001 — HistoryPage UI, templates CAS, 5th tab & 51+ cr
     expect(screen.getByTestId('history-utterance-utt_deep_55')).toHaveAttribute('data-highlighted', 'true');
   }, 15000);
 });
+
+describe('Wave 22 M22-FE-001 — Review rework regressions (H-1..H-3, M-1..M-8, L-5)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    useSettingsStore.getState().reset();
+    useConnectionStore.setState({
+      bridgeAvailable: true,
+      wsState: 'connected',
+      apiClient: null,
+      lastWsError: null,
+    });
+  });
+
+  it('M-1 & M-2: strips bold/colon/closing-hash/comment Action Items headings and always emits mock/replay source label', () => {
+    const variants = [
+      '## 1. 会议信息\n- A\n\n## 6. **Action Items**：\n- [ ] OLD_TASK\n\n## 7. 风险\n- 无',
+      '## 1. 会议信息\n- A\n\n## 6. Action Items ##\n- [ ] OLD_TASK\n',
+      '## 1. 会议信息\n- A\n\n<!-- ## 6. Action Items -->\n## 6. **Action Items**\n- [ ] OLD_TASK\n',
+      '## 1. 会议信息\n- A\n\n```\n## 6. Action Items\n- [ ] FENCED\n```\n## 6. Action Items\n- [ ] OLD_TASK\n',
+    ];
+    for (const md of variants) {
+      const built = buildBriefReportMarkdown({
+        meetingTitle: '测试',
+        sourceMode: 'mock',
+        summary: makeSummary({ content_md: md }),
+        actionItems: [],
+        hasUnsavedDraft: false,
+      });
+      expect(built.ok).toBe(true);
+      if (built.ok) {
+        expect(built.text).not.toContain('OLD_TASK');
+        expect(built.text).toContain('模拟会议数据');
+        expect(built.text).toContain('当前暂无未完成的结构化行动项');
+      }
+    }
+  });
+
+  it('M-5/L-5: exportActionItems omits pagination params and sanitizes Content-Disposition filename', async () => {
+    let seenUrl = '';
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      seenUrl = String(input);
+      return new Response('\ufeff会议名称\r\n', {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': "attachment; filename*=UTF-8''..%2Fevil%0D%0Aname.csv",
+        },
+      });
+    });
+    const client = new LocalCoreApiClient({
+      baseUrl: 'http://127.0.0.1:54321',
+      token: 'c'.repeat(64),
+      fetchFn: fetchMock,
+    });
+    const out = await client.exportActionItems({
+      status: 'open',
+      owner: '张三',
+      q: '评审',
+      format: 'csv',
+    });
+    expect(seenUrl).not.toContain('limit=');
+    expect(seenUrl).not.toContain('offset=');
+    expect(out.filename).not.toContain('/');
+    expect(out.filename).not.toContain('\r');
+    expect(out.filename).not.toContain('\n');
+  });
+
+  it('H-1: edit dialog sends minimal PATCH diff and clears owner_speaker_id when owner_name changes', async () => {
+    const { MeetingActionItemsPanel } = await import(
+      '../src/components/history/MeetingActionItemsPanel'
+    );
+    const updateSpy = vi.fn(async () => makeItem({ action_revision: 2 }));
+    const onRefresh = vi.fn(async () => undefined);
+    const onCopyText = vi.fn(async () => ({ ok: false as const, reason: 'denied' as const, message: 'denied' }));
+    const apiClient = { updateActionItem: updateSpy } as unknown as LocalCoreApiClient;
+
+    render(
+      <MeetingActionItemsPanel
+        apiClient={apiClient}
+        meetingId="mtg_1"
+        meetingTitle="编辑测试"
+        sourceMode="live"
+        actionRevision={1}
+        items={[makeItem({ id: 'act_b', owner_speaker_id: 'spk_1', owner_name: '张三' })]}
+        utterances={[]}
+        summary={makeSummary()}
+        hasUnsavedSummaryDraft={false}
+        targetModelLabel="dashscope/qwen-plus"
+        loading={false}
+        onRefresh={onRefresh}
+        onJumpToUtterance={vi.fn()}
+        onCopyText={onCopyText}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('action-item-edit-act_b'));
+    const inputs = screen.getAllByRole('textbox');
+    // inputs: [title, owner, due]
+    fireEvent.change(inputs[1], { target: { value: '李四' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存修改' }));
+    await waitFor(() =>
+      expect(updateSpy).toHaveBeenCalledWith('act_b', {
+        expected_revision: 1,
+        owner_name: '李四',
+        owner_speaker_id: null,
+      }),
+    );
+
+    // Editing only priority must NOT send owner_speaker_id or owner_name.
+    updateSpy.mockClear();
+    fireEvent.click(screen.getByTestId('action-item-edit-act_b'));
+    const selects = screen.getAllByRole('combobox');
+    fireEvent.change(selects[0], { target: { value: 'low' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存修改' }));
+    await waitFor(() =>
+      expect(updateSpy).toHaveBeenCalledWith('act_b', {
+        expected_revision: 1,
+        priority: 'low',
+      }),
+    );
+  });
+
+  it('H-2 & M-8: valid 51+ cross-page jump fires zero warning toast; missing utterance fires warning; >20 windows blocks extract', async () => {
+    const { toast } = await import('sonner');
+    const warnSpy = vi.spyOn(toast, 'warning').mockImplementation(() => '');
+
+    const weeklySummary = makeSummary({
+      template_id: 'weekly_sync',
+      content_md: '## 1. 会议信息\n- 周会\n\n## 2. 进展同步\n- 推进中\n\n## 3. 关键结论\n- 稳定\n\n## 4. 阻塞与风险\n- 无\n\n## 5. Action Items\n- 无\n',
+    });
+
+    const apiClient = {
+      listMeetings: vi.fn(async () => ({
+        items: [
+          {
+            id: 'mtg_1', title: '周会同步', status: 'ended', source_mode: 'live',
+            started_at: '2026-12-25T10:00:00Z', ended_at: '2026-12-25T10:30:00Z',
+            duration_s: 1800, speaker_count: 1, utterance_count: 25, segment_count: 0, has_summary: true,
+          },
+        ],
+        total: 60,
+      })),
+      getMeetingUtterances: vi.fn(async (mid: string) =>
+        mid === 'mtg_55'
+          ? [
+              {
+                utterance_id: 'utt_55', meeting_id: 'mtg_55', speaker_id: 's1', speaker_name: '王五',
+                speaker_color: '#2563eb', channel: 'loopback' as const,
+                text: '目标原句存在', start_ms: 1000, end_ms: 2000, created_at: '2026-12-01T10:00:00Z',
+              },
+            ]
+          : Array.from({ length: 25 }, (_, i) => ({
+              utterance_id: `u_${i}`, meeting_id: 'mtg_1', speaker_id: 's1', speaker_name: '张三',
+              speaker_color: '#2563eb', channel: 'loopback' as const,
+              text: '超长转写'.repeat(1200), start_ms: i * 1000, end_ms: i * 1000 + 500, created_at: '2026-12-25T10:00:00Z',
+            })),
+      ),
+      getMeetingSegments: vi.fn(async () => []),
+      getMeetingQas: vi.fn(async () => []),
+      getMeetingSummary: vi.fn(async (mid: string) =>
+        mid === 'mtg_1' ? weeklySummary : Promise.reject(new ApiClientError('404', 404, 'SUMMARY_NOT_FOUND')),
+      ),
+      getMeetingActionItems: vi.fn(async () => ({ meeting_id: 'mtg_1', action_revision: 1, items: [] })),
+      listActionItems: vi.fn(async () => ({
+        items: [
+          {
+            ...makeItem({ id: 'act_ok', meeting_id: 'mtg_55', source_utterance_id: 'utt_55' }),
+            meeting_title: '第55场', started_at: '2026-12-01T10:00:00Z', source_mode: 'live',
+          },
+          {
+            ...makeItem({ id: 'act_gone', meeting_id: 'mtg_55', source_utterance_id: 'utt_deleted' }),
+            meeting_title: '第55场', started_at: '2026-12-01T10:00:00Z', source_mode: 'live',
+          },
+        ],
+        total: 2,
+      })),
+    } as unknown as LocalCoreApiClient;
+
+    useConnectionStore.setState({ apiClient });
+    render(<HistoryPage />);
+
+    // Non-PRD weekly_sync renders Markdown directly (no Bento Quad cards).
+    await waitFor(() => expect(screen.getByTestId('history-summary-preview')).toBeInTheDocument());
+    expect(screen.getByTestId('summary-template-badge')).toHaveTextContent('周会同步');
+    expect(screen.getByTestId('history-summary-preview').textContent).not.toContain('核心结论与已拍板决策');
+
+    // Cancel template overwrite dialog restores selectedTemplateId back to weekly_sync.
+    const tplSelect = screen.getByTestId('history-summary-template-select');
+    fireEvent.change(tplSelect, { target: { value: 'tech_design' } });
+    await waitFor(() => expect(screen.getByTestId('summary-overwrite-dialog')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+    await waitFor(() => expect(tplSelect).toHaveValue('weekly_sync'));
+
+    // >20 windows blocks extraction submit button.
+    fireEvent.click(screen.getByTestId('history-tab-actions'));
+    fireEvent.click(screen.getByTestId('action-items-extract-btn'));
+    await waitFor(() => expect(screen.getByTestId('action-extract-disclosure-dialog')).toBeInTheDocument());
+    expect(screen.getByTestId('confirm-extract-submit-btn')).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+
+    // Valid cross-page jump does NOT fire spurious missing-utterance warning (H-2).
+    fireEvent.click(screen.getByTestId('history-sidebar-mode-actions'));
+    await waitFor(() => expect(screen.getByTestId('cross-jump-act_ok')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('cross-jump-act_ok'));
+    await waitFor(() => expect(screen.getByTestId('history-utterance-utt_55')).toBeInTheDocument());
+    expect(warnSpy).not.toHaveBeenCalled();
+
+    // Missing/deleted utterance DOES fire warning toast.
+    fireEvent.click(screen.getByTestId('history-sidebar-mode-actions'));
+    await waitFor(() => expect(screen.getByTestId('cross-jump-act_gone')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('cross-jump-act_gone'));
+    await waitFor(() => expect(warnSpy).toHaveBeenCalledTimes(1));
+    warnSpy.mockRestore();
+  }, 15000);
+});

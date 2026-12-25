@@ -111,19 +111,27 @@ interface DownloadedExportFile {
   contentType: string;
 }
 
+function sanitizeDownloadFilename(name: string, fallback: string): string {
+  const cleaned = name
+    .replace(/[\x00-\x1f\x7f]+/g, '')
+    .replace(/[\\/]+/g, '_')
+    .trim();
+  return cleaned || fallback;
+}
+
 /** 解析 `Content-Disposition`，优先 `filename*=UTF-8''`（保证中文文件名不乱码） */
 function parseContentDispositionFilename(disposition: string, fallback: string): string {
   const utf8Match = disposition.match(/filename\*=UTF-8''([^;\r\n]+)/i);
   const plainMatch = disposition.match(/filename="?([^";\r\n]+)"?/i);
   if (utf8Match && utf8Match[1]) {
     try {
-      return decodeURIComponent(utf8Match[1]);
+      return sanitizeDownloadFilename(decodeURIComponent(utf8Match[1]), fallback);
     } catch {
-      return utf8Match[1];
+      return sanitizeDownloadFilename(utf8Match[1], fallback);
     }
   }
   if (plainMatch && plainMatch[1]) {
-    return plainMatch[1];
+    return sanitizeDownloadFilename(plainMatch[1], fallback);
   }
   return fallback;
 }
