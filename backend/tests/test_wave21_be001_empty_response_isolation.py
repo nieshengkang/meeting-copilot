@@ -828,20 +828,37 @@ def test_summary_empty_regenerate_does_not_overwrite_previous_or_manual(tmp_path
         # A failed force_regenerate must not replace the previous successful summary.
         ctx["registry"].resolve_llm = lambda *args, **kwargs: _ScriptedLLMProvider([])  # type: ignore[method-assign]
         with pytest.raises(AppError) as exc_info:
-            await service.generate_summary("mtg_w21_sum", force_regenerate=True)
+            await service.generate_summary(
+                "mtg_w21_sum",
+                force_regenerate=True,
+                expected_revision=first.revision,
+                confirm_overwrite=True,
+            )
         _assert_app_error(exc_info)
         assert service.get_summary("mtg_w21_sum").content_md == first_content
 
         # A manual edit is likewise preserved by a later failed regenerate.
         manual = "人工纪要：这一份是人工确认稿。\n"
-        service.update_summary("mtg_w21_sum", content_md=manual)
+        edited = service.update_summary(
+            "mtg_w21_sum", content_md=manual, expected_revision=first.revision
+        )
         with pytest.raises(AppError):
-            await service.generate_summary("mtg_w21_sum", force_regenerate=True)
+            await service.generate_summary(
+                "mtg_w21_sum",
+                force_regenerate=True,
+                expected_revision=edited.revision,
+                confirm_overwrite=True,
+            )
         assert service.get_summary("mtg_w21_sum").content_md == manual
 
         # Still retryable: once a real source returns a valid seven-section summary it saves.
         ctx["registry"].resolve_llm = lambda *args, **kwargs: _ScriptedLLMProvider([_VALID_SUMMARY_MD])  # type: ignore[method-assign]
-        retried = await service.generate_summary("mtg_w21_sum", force_regenerate=True)
+        retried = await service.generate_summary(
+            "mtg_w21_sum",
+            force_regenerate=True,
+            expected_revision=edited.revision,
+            confirm_overwrite=True,
+        )
         assert retried.is_mock is False
         assert all(h in retried.content_md for h in SUMMARY_SECTION_HEADINGS)
 

@@ -95,3 +95,61 @@ DeepSeek Harness（`@deepseek-ai/dsh-desktop`）通过其内置的 `@deepseek-ai
 - **只读**：`mode=ro` + `PRAGMA query_only=ON`，任何写 SQL 都会报错。
 - **无网络**：`search_kb` 只做本地 BM25，不调用任何 Embedding / LLM。
 - **不随桌面端启动**：需要你自己在客户端里配置并拉起。
+
+## 7. 可选扩展：`list_action_items`（Wave 22 / CCR-025 / 24 号裁决，`技术契约已按复审整改待终审 · 当前安装版尚未实施`）
+
+> **重要提示**：当前已安装版本（`v1.12.2 ~ v1.13.3`，Schema v7）**不含** `list_action_items`，向当前安装版传入 `--enable-action-items` 会被拒绝或无法启动。下文仅描述 2026-12-25 按人工 CTO 批复完成独立复审整改的目标契约，**待未来获准构建发布且完成独立验收后方可配置使用**。
+
+### 7.1 启用条件与边界
+- 仅当 **① 代码级门控常量启用**（`backend/app/mcp/tools.py` 中 `MCP_ACTION_ITEMS_BUILD_ENABLED: bool = False`，默认关闭、**严禁提供任何环境变量覆盖**，生产启用须人工 CTO 单独批准改常量）**+ ② 有效 Schema v8 数据库 + ③ 在可信客户端配置中显式传入完整参数 `--enable-action-items`**（`build_parser(allow_abbrev=False)`，拒绝缩写）三者同时满足时，该独立进程才会暴露第 9 个只读工具 `list_action_items`（默认仍为 8 个工具）。
+- 不随桌面端启动，无桌面开关与常驻进程；桌面端「系统设置 → MCP / 智能体接入」自检面板维持默认 8 工具。
+- 仍保持 `mode=ro` + `PRAGMA query_only=ON`、零监听端口、零网络、不读密钥、不写库、不建库不升级、不解析纪要兜底。
+
+### 7.2 未来获准版本配置示例（当前不可用）
+
+Claude Desktop / Cursor（`args` 追加完整参数 `"--enable-action-items"`）：
+
+```json
+{
+  "mcpServers": {
+    "meeting-copilot-action-items": {
+      "command": "C:\\Users\\<you>\\AppData\\Local\\Programs\\Meeting Copilot\\resources\\meeting-copilot-mcp.cmd",
+      "args": ["--enable-action-items"],
+      "env": { "MC_DATA_DIR": "C:\\Users\\<you>\\AppData\\Roaming\\Meeting Copilot\\data" }
+    }
+  }
+}
+```
+
+DeepSeek Harness（`args` 追加 `'--enable-action-items'`）：
+
+```yaml
+- insert:
+    - id: mcp-meeting-copilot-action-items
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: meeting-copilot-actions
+        transport: stdio
+        command: 'C:\Users\<you>\AppData\Local\Programs\Meeting Copilot\resources\meeting-copilot-mcp.cmd'
+        args: ['--enable-action-items']
+        env:
+          MC_DATA_DIR: 'C:\Users\<you>\AppData\Roaming\Meeting Copilot\data'
+```
+
+### 7.3 查询范围、十字段白名单与分页
+- **行范围**：仅查询已结束的真实会议（`status='ended' AND source_mode='live'`）中的非模拟项（`is_mock=0`）；省略 `meeting_id` 时跨会议查询，默认 `status="open"`，支持 `owner` 姓名快照精确匹配。
+- **严格 10 字段返回白名单**：`meeting_id`、`title`、`owner_name`、`due_text`、`priority`、`status`、`origin`、`evidence_status`、`source_mode`、`is_mock`。禁出原句、引文、任务/说话人/原句内部 ID、时间戳、模板、模型、版本、请求与删除标记。
+- **分页上限**：`limit` 默认 `20`、最大 `100`；单页内层 JSON 文本 **≤ `4,000` 个 Unicode 码点**，超出时按完整记录缩页（禁截断 JSON），通过 `items` / `has_more` / `next_offset` 按实际返回条数推进。
+
+### 7.4 外部信任边界与安全风险告知（配置前必读）
+1. **无客户端身份认证**：`--enable-action-items` 仅是进程级显式选择，无法鉴别调用者身份，也不能抵御拥有本机文件权限的其他进程。
+2. **外部转发与留存**：外部 MCP 客户端可能将查询结果（含跨会任务标题、负责人姓名与截止原文）转发至云端服务或写入自身会话历史。
+3. **外部模型费用**：本机 MCP 查询不调用模型、不产生本应用推理费；但外部客户端将内容交给云端模型处理时，可能产生外部模型费用。
+4. **已交付副本不可撤回**：关闭扩展或删除本地会议后，已交付给外部客户端的数据副本**无法由本应用撤回**。
+5. **证据含义**：`evidence_status="verified"` 仅表示原文片段已定位，不保证承诺已在业务上确认成立；任务文本一律按不可信数据处理。
+
+### 7.5 禁用与回退步骤
+1. 从对应客户端配置中移除 `"--enable-action-items"` 参数（或移除整个 server 条目）。
+2. 完全停止并重启相关外部客户端/MCP 子进程。
+3. 刷新客户端工具列表，确认仅剩原 8 个工具，且旧缓存调用 `list_action_items` 返回 `-32602`。
+4. 如需降级桌面端业务版本，务必先完成上述停用与复验，再按 [上线部署 Runbook §7.2](01-上线部署Runbook-v1.0.md#72-schema-v8-升级降级保护与灾难恢复wave-22-目标规范--ccr-024-g1-10技术契约已按复审整改待终审--尚未实施) 处理。禁用扩展不修改数据库。

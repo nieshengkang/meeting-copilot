@@ -1,4 +1,14 @@
 import type {
+  ActionItemCreateRequest,
+  ActionItemDeleteResponse,
+  ActionItemExtractRequest,
+  ActionItemPatchRequest,
+  ActionItemRecord,
+  ActionItemsExportFormat,
+  ActionItemsExportQuery,
+  ActionItemsExtractResponse,
+  ActionItemsListQuery,
+  ActionItemsListResponse,
   ActiveTermsResponse,
   ApiErrorCode,
   ApiErrorEnvelope,
@@ -34,6 +44,7 @@ import type {
   KbTermListResponse,
   KnowledgeBaseListResponse,
   KnowledgeBaseSummary,
+  MeetingActionItemsResponse,
   MeetingKbScopeResponse,
   MeetingListResponse,
   MeetingQaItem,
@@ -89,10 +100,23 @@ const TRANSCRIPT_EXPORT_ACCEPT: Record<TranscriptExportFormat, string> = {
   md: 'text/markdown, text/plain;q=0.9, */*;q=0.8',
 };
 
+const ACTION_ITEMS_EXPORT_ACCEPT: Record<ActionItemsExportFormat, string> = {
+  md: 'text/markdown, text/plain;q=0.9, */*;q=0.8',
+  csv: 'text/csv, text/plain;q=0.9, */*;q=0.8',
+};
+
 interface DownloadedExportFile {
   bytes: ArrayBuffer;
   filename: string;
   contentType: string;
+}
+
+function sanitizeDownloadFilename(name: string, fallback: string): string {
+  const cleaned = name
+    .replace(/[\x00-\x1f\x7f]+/g, '')
+    .replace(/[\\/]+/g, '_')
+    .trim();
+  return cleaned || fallback;
 }
 
 /** 解析 `Content-Disposition`，优先 `filename*=UTF-8''`（保证中文文件名不乱码） */
@@ -101,13 +125,13 @@ function parseContentDispositionFilename(disposition: string, fallback: string):
   const plainMatch = disposition.match(/filename="?([^";\r\n]+)"?/i);
   if (utf8Match && utf8Match[1]) {
     try {
-      return decodeURIComponent(utf8Match[1]);
+      return sanitizeDownloadFilename(decodeURIComponent(utf8Match[1]), fallback);
     } catch {
-      return utf8Match[1];
+      return sanitizeDownloadFilename(utf8Match[1], fallback);
     }
   }
   if (plainMatch && plainMatch[1]) {
-    return plainMatch[1];
+    return sanitizeDownloadFilename(plainMatch[1], fallback);
   }
   return fallback;
 }
@@ -725,14 +749,24 @@ export class LocalCoreApiClient {
     meetingId: string,
     payload?: GenerateMeetingSummaryRequest,
   ): Promise<MeetingSummaryDocument> {
+    const body: Record<string, unknown> = {
+      force_regenerate: Boolean(payload?.force_regenerate),
+    };
+    if (payload?.template_id !== undefined) {
+      body.template_id = payload.template_id;
+    }
+    if (payload?.expected_revision !== undefined) {
+      body.expected_revision = payload.expected_revision;
+    }
+    if (payload?.confirm_overwrite !== undefined) {
+      body.confirm_overwrite = Boolean(payload.confirm_overwrite);
+    }
     return this.request<MeetingSummaryDocument>(
       `/api/v1/meetings/${encodeURIComponent(meetingId)}/summary`,
       {
         method: 'POST',
         requiresAuth: true,
-        body: {
-          force_regenerate: Boolean(payload?.force_regenerate),
-        },
+        body,
       },
     );
   }
@@ -758,7 +792,145 @@ export class LocalCoreApiClient {
         requiresAuth: true,
         body: {
           content_md: payload.content_md,
+          expected_revision: payload.expected_revision,
         },
+      },
+    );
+  }
+
+  // --------------------------------------------------------------------------
+  // Wave 22 — Structured Action Items (Contract 05 §3.6, CCR-024 G1-08)
+  // --------------------------------------------------------------------------
+
+  async getMeetingActionItems(meetingId: string): Promise<MeetingActionItemsResponse> {
+    return this.request<MeetingActionItemsResponse>(
+      `/api/v1/meetings/${encodeURIComponent(meetingId)}/action-items`,
+      {
+        method: 'GET',
+        requiresAuth: true,
+      },
+    );
+  }
+
+  async extractMeetingActionItems(
+    meetingId: string,
+    payload: ActionItemExtractRequest,
+  ): Promise<ActionItemsExtractResponse> {
+    const body: Record<string, unknown> = {
+      request_id: payload.request_id,
+      expected_revision: payload.expected_revision,
+      replace_mode: payload.replace_mode ?? 'keep_edited',
+    };
+    if (payload.confirm_replace !== undefined) {
+      body.confirm_replace = Boolean(payload.confirm_replace);
+    }
+    return this.request<ActionItemsExtractResponse>(
+      `/api/v1/meetings/${encodeURIComponent(meetingId)}/action-items/extract`,
+      {
+        method: 'POST',
+        requiresAuth: true,
+        body,
+      },
+    );
+  }
+
+  async createMeetingActionItem(
+    meetingId: string,
+    payload: ActionItemCreateRequest,
+  ): Promise<ActionItemRecord> {
+    return this.request<ActionItemRecord>(
+      `/api/v1/meetings/${encodeURIComponent(meetingId)}/action-items`,
+      {
+        method: 'POST',
+        requiresAuth: true,
+        body: payload,
+      },
+    );
+  }
+
+  async listActionItems(query?: ActionItemsListQuery): Promise<ActionItemsListResponse> {
+    const params = new URLSearchParams();
+    if (query?.meeting_id) {
+      params.set('meeting_id', query.meeting_id);
+    }
+    if (query?.status) {
+      params.set('status', query.status);
+    }
+    if (query?.owner && query.owner.trim()) {
+      params.set('owner', query.owner.trim());
+    }
+    if (query?.q && query.q.trim()) {
+      params.set('q', query.q.trim());
+    }
+    if (typeof query?.limit === 'number' && Number.isFinite(query.limit)) {
+      params.set('limit', String(Math.trunc(query.limit)));
+    }
+    if (typeof query?.offset === 'number' && Number.isFinite(query.offset)) {
+      params.set('offset', String(Math.trunc(query.offset)));
+    }
+    const qs = params.toString();
+    const endpoint = qs ? `/api/v1/action-items?${qs}` : '/api/v1/action-items';
+    return this.request<ActionItemsListResponse>(endpoint, {
+      method: 'GET',
+      requiresAuth: true,
+    });
+  }
+
+  async exportActionItems(query?: ActionItemsExportQuery): Promise<ExportFileResult> {
+    const format: ActionItemsExportFormat = query?.format ?? 'md';
+    const params = new URLSearchParams();
+    if (query?.meeting_id) {
+      params.set('meeting_id', query.meeting_id);
+    }
+    if (query?.status) {
+      params.set('status', query.status);
+    }
+    if (query?.owner && query.owner.trim()) {
+      params.set('owner', query.owner.trim());
+    }
+    if (query?.q && query.q.trim()) {
+      params.set('q', query.q.trim());
+    }
+    params.set('format', format);
+    const endpoint = `/api/v1/action-items/export?${params.toString()}`;
+    const file = await this.downloadExportFile(
+      endpoint,
+      ACTION_ITEMS_EXPORT_ACCEPT[format],
+      `action-items.${format}`,
+      format,
+      format === 'csv' ? 'text/csv; charset=utf-8' : 'text/markdown; charset=utf-8',
+    );
+    return {
+      blob: new Blob([file.bytes], { type: file.contentType }),
+      filename: file.filename,
+      contentType: file.contentType,
+    };
+  }
+
+  async updateActionItem(
+    itemId: string,
+    payload: ActionItemPatchRequest,
+  ): Promise<ActionItemRecord> {
+    return this.request<ActionItemRecord>(
+      `/api/v1/action-items/${encodeURIComponent(itemId)}`,
+      {
+        method: 'PATCH',
+        requiresAuth: true,
+        body: payload,
+      },
+    );
+  }
+
+  async deleteActionItem(
+    itemId: string,
+    expectedRevision: number,
+  ): Promise<ActionItemDeleteResponse> {
+    const qs = new URLSearchParams({ expected_revision: String(expectedRevision) }).toString();
+    return this.request<ActionItemDeleteResponse>(
+      `/api/v1/action-items/${encodeURIComponent(itemId)}?${qs}`,
+      {
+        method: 'DELETE',
+        requiresAuth: true,
       },
     );
   }

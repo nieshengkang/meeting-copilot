@@ -24,6 +24,8 @@ Electron 主进程启动 Python 后端子进程时，通过环境变量注入运
 | `MC_SYSTEM_PROXY_URL` | 仅 `MC_SYSTEM_PROXY_STATE=proxy` 时必填；不含凭据 | 否 |
 
 > Electron 启动受管后端时必须显式剔除继承的 `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY`（含小写）。远端请求的代理路径仅由本机 `settings.network` 与上述显式系统代理状态决定，`trust_env=True` 不得作为运行时网络策略。
+>
+> **Wave 22 约束（CCR-024，2026-12-25，技术契约已按复审整改待终审 · 尚未实施）**：采用随审签方案 A——桌面核心能力在隔离专题分支完成核心全量验收（S1～S6、S8、S9、S10-A、S11～S13）后再整体合入 `develop`，**不新增桌面运行期开关或新环境变量**；未验收代码不合入 `develop`、不打入生产包。`CORSMiddleware` 仅对既有允许本机来源新增 `expose_headers=["Content-Disposition"]`（不放宽来源、方法与鉴权）；查询串剥离须在 `SecretRedactingFilter` 中实现（覆盖 `stderr`、`DailyRotatingFileHandler`、`RecentErrorBufferHandler` 三处出口），对 `/api/v1/action-items` 及 `/api/v1/action-items/export` 的全部 HTTP 状态码（含 `401/405/422/500`）移除完整查询串（防 `q` / `owner` 隐私泄漏）。
 
 Electron 主进程自身读取（不注入后端）与可选覆盖变量：
 
@@ -80,6 +82,9 @@ Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确�
 | `NETWORK_TLS_FAILED` | 502 | TLS 握手、证书或企业网络拦截错误 |
 | `PROVIDER_UNREACHABLE` | 502 | 其他连接/协议/HTTP 业务错误的最后兜底 |
 | `INTERNAL_ERROR` | 500 | 未预期内部错误（严禁泄露密钥或堆栈敏感信息） |
+| `METHOD_NOT_ALLOWED` | 405 | HTTP 方法不被允许（如非 `GET` 访问静态保留路径 `/api/v1/action-items/export`，鉴权后直返 `405` 并附 `Allow: GET`；`400/422` 禁回显用户输入原值） |
+
+> 跨契约错误码引用：Wave 22（[CCR-024](../../planning/ccr/CCR-024-structured-action-items-and-summary-templates-draft.md)，尚未实施）在 [Contract 05 §3.5](05-Summary-History-Glossary-Usage-Contract-v0.1.md#35-m5-及-wave-22-新增标准错误码) 新增 `ACTION_ITEM_NOT_FOUND`（404）、`ACTION_ITEM_CONFLICT`（409）、`SUMMARY_CONFLICT`（409），并复用 `TRANSCRIPT_NOT_FOUND`（404）与 `VALIDATION_ERROR`（导出格式 400 / 参数校验与超限 422）。
 
 ---
 
@@ -250,6 +255,7 @@ Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确�
 - `advice` 动态文案仅对 HTTP `400 / 401 / 403 / 429` 生效，其余状态码保持 `ADVICE_BY_CODE` 静态建议；文案清单见 CCR-019 §3；
 - 日志 `provider_http_status_error` 只记录已脱敏的 `upstream_code` 与 `upstream_detail` 状态（`extracted` / `none` / `suppressed`），**不记录 `upstream_message`**；
 - 前端不展示 `upstream_code` / `upstream_message`（设置页仍为 `[code] message · advice`），不新增 UI。
+- **Wave 22 行动项非流式调用兼容重试约束（CCR-024 G1-04，尚未实施）**：行动项提取沿用上述 CCR-019 白名单、`8 KB` 上限、两次脱敏与 fail-closed 机制；**严禁复制 `openai_compat.py:372-375` 对 `httpx.RemoteProtocolError` 的 `stale_retry` 重放**（`RemoteProtocolError` / `ReadError` / `WriteError` / `ReadTimeout` 仅淘汰坏连接后立刻报错，仅建连前错误 `ConnectError` / `ConnectTimeout` / `PoolTimeout` 允许池重建或代理回退）；单次超时取 `min(60s, remaining_total_300s)`，每窗发送前检查总预算耗尽即抛 `504 PROVIDER_TIMEOUT`；仅当 `details.network.stage == "http_status"`、`http_status in {400, 422}` 且白名单脱敏证据明确指出不支持 `response_format` 时，允许同一真实 Provider 每逻辑提取任务执行**一次**去除 `response_format` 的兼容重试；禁止扫描原始响应体或透传 `error.param`，其余错误均不重试。
 
 ### 3.6 网络诊断
 - `POST /api/v1/network/diagnose`（需鉴权）
@@ -318,9 +324,29 @@ Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确�
 - **与 §2.1 鉴权红线的关系**：§2.1 约束的是监听 TCP 的 REST / WS 服务；stdio 进程无端口、无网络面、只读，不构成新的鉴权面。
 - **只读工具集（8 个）**：`list_meetings`、`get_meeting`、`get_transcript`、`get_summary`、`search_meetings`、`search_kb`、`list_terms`、`get_usage`（入参 / 返回见 CCR-013 §3）。
 - **禁止暴露**：`explanations`、`meeting_qas`、`utterance_voiceprints`、`app_settings` 原文、密钥、原始音频路径。
+  - **Wave 22 目标 Schema v8 隔离守卫（CCR-024 S10-A，尚未实施）**：数据库升级至目标 v8 后，上述原 8 个工具**继续严格隔离** `action_items`、`action_item_requests`、`action_item_suppressions`、`summaries.template_id`、`summaries.revision` 及 `meetings.action_revision`（保留 `search_kb` 原有知识库文档 `version`）。
 - `search_kb` 仅本地 BM25（`jieba` + `rank_bm25`），返回 `is_mock: true`；**不做向量检索**。
 - 返回上限：`get_transcript` 默认 200 句/页；单条 `content` ≤ 4,000 字符。
 - 配套：安装包附 `meeting-copilot-mcp.cmd` 启动器 + `docs/09-deployment/` 配置示例；**零新增依赖**（不引官方 `mcp` SDK）。
+
+#### 3.8.1 可选第 9 个只读工具 `list_action_items`（Wave 22 / CCR-025 / 24 号裁决，`技术契约已按复审整改待终审 · 尚未实施`）
+
+> 本节为 2026-12-25 承接 GOV-001 交接并按人工 CTO 批复完成独立复审整改的目标契约（G2-01～G2-05），**现行 `v1.13.3` 安装版仍只有上述 8 个只读工具，尚未实施、未授权开工。**
+
+- **三重准入、唯一构建门控常量与默认关闭（`REV-B-03`）**：仅当**① 代码级门控常量启用**（`backend/app/mcp/tools.py` 中 `MCP_ACTION_ITEMS_BUILD_ENABLED: bool = False`，默认 `False`、**严禁提供环境变量覆盖**，单测经构造参数注入验证，未来正式生产启用须人工 CTO 单独批准改常量）**+ ② 有效 Schema v8**（`schema_migrations.version=8`，真实表 `meetings`/`action_items` 及关键元数据校验通过）**+ ③ 显式完整启动参数 `--enable-action-items`**（`build_parser()` 强制 `allow_abbrev=False`）三者同时满足时，该独立进程才追加 `list_action_items`。拒绝参数缩写及工具参数注入；不随桌面端启动、不新增桌面开关/常驻进程/REST/WS/Schema/第三方依赖。
+- **实例级隔离、单只读快照与统一鉴权（`REV-B-03`）**：禁止修改全局 `TOOL_DEFINITIONS` / `TOOL_NAMES`，须按进程实例构造有效工具列表；`tools/list`、`tools/call` 与底层 `dispatch` 共享同一权限校验，`list_action_items` 必须使用 `isolation_level=None` + 显式 `BEGIN`（`finally` 中 `ROLLBACK`），确保 v8 复核与查询在同一只读事务快照完成，失效即本进程撤权且不可自动升权。猜名、缓存调用、批量请求、直调分发及另一进程的授权状态均不得绕过（拒绝返回 `-32602`）。
+- **只读、安全 URI 与行范围隔离（`REV-M-02`）**：`open_readonly` 对路径中的 `?`/`#`/`%` 做安全 URI 百分号编码；沿用 `mode=ro` + `PRAGMA query_only=ON`，不监听端口、不联网、不读取密钥、不建库不迁移不解析纪要兜底。仅查询 `action_items a INNER JOIN meetings m ON m.id=a.meeting_id` 中满足 `m.status='ended' AND m.source_mode='live' AND a.is_mock=0` 的行。
+- **入参约束**（`additionalProperties=false`，在 `arguments or {}` 归一化前校验；拒绝显式 `null`/布尔/数组/标量/额外键）：
+  - `meeting_id?`：字符串（去空白 `1–128` 字符，省略则跨会议）；
+  - `status?`：`open | done | cancelled | all`（默认 `open`）；
+  - `owner?`：字符串（去空白 `1–120` 字符，负责人姓名快照精确匹配，通配符作字面量）；
+  - `limit?`：JSON 整数 `1–100`（默认 `20`）；
+  - `offset?`：JSON 整数 `0–2147483647`（默认 `0`）。
+- **严格 10 字段返回白名单**（禁止扩充其他字段；`evidence_status="verified"` 仅表原文已定位，不证明承诺成立）：
+  `meeting_id`、`title`、`owner_name`、`due_text`、`priority`、`status`、`origin`、`evidence_status`、`source_mode`、`is_mock`。
+  - 禁出任务 ID、说话人 ID、原句 ID、时间和引文、模板、模型、服务商、版本、稳定键、请求、删除标记及 §3.8 原有禁止内容。
+- **分页、协议、容错与脱敏错误（`REV-B-03`、`REV-M-02`、`F-3`）**：沿用 JSON-RPC 2.0 换行帧；`McpServer.handle()` 校验 `params` 缺省/`None` 或为 `dict`（非对象对带 `id` 请求统一返 **`-32602`**，顶层非对象 `message` 保持 `-32600`；无 `id` 通知即使 `params` 非法也一律静默返回 `None`）；单 `text` 块（`isError=false`），内层唯一键为 `items`、`has_more`、`next_offset`，按 `a.updated_at DESC, a.id ASC` 排序（排序键不外露）；`tools.py` 与 `server.py` 共享唯一紧凑序列化函数（`separators=(",",":")`、`ensure_ascii=False`），装页与回帧共用该函数并硬断言 `len(text) <= 4000`（按 Unicode 码点计），超出按完整记录缩页（禁截断 JSON）；`has_more=true` 时 `next_offset = offset + len(items)` 且严格递增，末页 `false / null`。错误码沿用 `-32700` / `-32600` / `-32601` / `-32602` / `-32603`（其中单条仍超限、存储值不合契约或下一游标溢出时整页返 `-32603`，禁伪空页、死循环或跳行）；批量逐项隔离；`list_action_items` 与权限复核的所有异常均在进入 `server.py:172` 前截断并映射为固定安全文案，**严禁回显 `str(exc)`、异常堆栈、SQL、数据库路径或敏感参数**。
+- **禁用与回退**：移除 `--enable-action-items` → 停止并重启外部客户端进程 → 刷新确认仅剩原 8 工具且缓存调用返回 `-32602`；降级业务前须先停扩展，不修改数据库。详见 [CCR-025](../../planning/ccr/CCR-025-mcp-readonly-action-items-draft.md) 与 [本地只读 MCP 配置指南 §7](../09-deployment/02-本地只读MCP-Server配置指南-v1.0.md#7-可选扩展list_action_itemswave-22--ccr-025--24-号裁决技术契约已按复审整改待终审--当前安装版尚未实施)。
 
 ---
 
@@ -365,3 +391,5 @@ Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确�
 | 2026-12-14 | 新增 `MC_LOG_FILE_ENABLED` 环境变量与 §3.7 诊断包导出（脱敏 zip）；`MC_DATA_DIR` 补 `logs/` 与按天滚动说明（19 号裁决 #1 / #2 重新入范围） | [CCR-014](../../planning/ccr/CCR-014-observability-reentry-draft.md)（人工 CTO 2026-12-14 批准） |
 | 2026-12-15 | §3.5 错误 `details.network` 扩展 `http_status` / `upstream_code` / `upstream_message`（JSON 白名单 + 运行期密钥两次脱敏 + fail-closed + 8 KB 解析上限），`advice` 动态文案限定 `400 / 401 / 403 / 429`，`message` / 错误码映射 / 前端展示不变 | [CCR-019](../../planning/ccr/CCR-019-upstream-error-detail-and-advice.md)（人工 CTO 2026-12-15 批准） |
 | 2026-12-19 | 新增 §3.8 本地只读 MCP 进程（stdio）：`python -m app.mcp_server`，只读 SQLite、不监听端口、不要 `MC_AUTH_TOKEN`、8 个只读工具、`search_kb` 仅本地 BM25；禁止暴露 `explanations` / `meeting_qas` / `utterance_voiceprints` / `app_settings` 原文 / 密钥 / 原始音频路径 | [CCR-013](../../planning/ccr/CCR-013-local-mcp-server-draft.md) / [22 号裁决](../01-prd/22-Wave20-本地只读MCP-Server增量裁决-v1.0.md)（人工 CTO 2026-12-19 批准） |
+| 2026-12-25 | **GOV-001**（含独立复审整改）：§1 补方案 A（不新增桌面运行期开关/环境变量）、CORS `expose_headers=["Content-Disposition"]` 与 `SecretRedactingFilter` 三出口全 HTTP 状态码（含 `401/405/422/500`）剥离查询串；§2.3 补 `METHOD_NOT_ALLOWED`（405 + `Allow: GET`）及 `400/422` 禁回显用户输入原值；§3.5 补禁 `RemoteProtocolError` 重放、单次 `min(60s, remaining_total_300s)` 与总预算 `504` 及单次去 `response_format` 兼容重试约束；§3.8 补原 8 工具对目标 v8 表/列隔离守卫（目标契约，尚未实施） | [CCR-024](../../planning/ccr/CCR-024-structured-action-items-and-summary-templates-draft.md) / [23 号裁决](../01-prd/23-Wave22-结构化行动项与内置纪要模板增量裁决-v1.0.md)（人工 CTO 2026-12-25 批复） |
+| 2026-12-25 | **GOV-002**（承接 GOV-001 交接，含独立复审整改）：更新 §3.8.1 可选第 9 个只读工具 `list_action_items`（冻结 `MCP_ACTION_ITEMS_BUILD_ENABLED: bool = False` 禁环境变量覆盖、`build_parser(allow_abbrev=False)`、`isolation_level=None` + `BEGIN`/`ROLLBACK` 单只读快照、`open_readonly` `?/#/%` 安全 URI 编码、唯一紧凑序列化器硬断言 `<= 4000`、非对象 `params` 对带 `id` 请求统一返 `-32602` 且无 `id` 通知静默、与 `server.py:172` 前零回显截断；标明目标契约、尚未实施） | [CCR-025](../../planning/ccr/CCR-025-mcp-readonly-action-items-draft.md) / [24 号裁决](../01-prd/24-Wave22-MCP只读行动项查询增量裁决-v1.0.md)（人工 CTO 2026-12-25 批复） |

@@ -34,7 +34,7 @@
 | `…\secrets.enc` | DPAPI 加密密钥库 | 严禁明文；导出设置包不含代理密码 |
 | `…\desktop-prefs.json` | 窗口边界、悬浮窗透明度 / 防共享、快捷键、窗口主题 | 非敏感 |
 | `…\data\`（或 `MC_DATA_DIR`） | `meeting_copilot.db`（SQLite，WAL）、`kb_files/<kb_id>/<doc_id><ext>`、`lancedb/` | 业务数据；卸载不删除 |
-| 日志 | **不落盘**：后端写 `stderr`，Electron 保留内存环形日志 | 启动窗「打开日志目录」实际打开数据目录 |
+| 日志 | `logs/backend-YYYY-MM-DD.log`、`logs/electron-YYYY-MM-DD.log`（按本机自然日滚动，各保留 7 天、上限 50 MB；同时写 `stderr`；`MC_LOG_FILE_ENABLED=false` 时关闭落盘） | 启动窗「打开日志目录」打开 `logs/`（未落盘时回退数据目录） |
 
 ## 4. 环境变量
 
@@ -47,6 +47,7 @@
 | `MC_AUTH_TOKEN` | 32 字节以上高熵随机串（主进程生成） |
 | `MC_DATA_DIR` | `<userData>/data` |
 | `MC_LOG_LEVEL` | `DEBUG` / `INFO` / `WARNING` / `ERROR` / `CRITICAL`（默认 `INFO`） |
+| `MC_LOG_FILE_ENABLED` | `true` / `false`（默认 `true`；`false` 时后端日志仅写 `stderr`，不落盘且诊断包不含 `logs/`） |
 | `MC_RUNTIME_PROFILE` | `production`（打包态与 `start-desktop.bat` 默认）/ `development`（`--dev`、CI） |
 | `MC_REAL_AUDIO_CAPTURE` | 可选显式覆盖；缺省由运行模式派生（production=`true`，development=`false`） |
 | `MC_SYSTEM_PROXY_STATE` / `MC_SYSTEM_PROXY_URL` | `unavailable` / `direct` / `proxy`；URL 不得含凭据 |
@@ -81,25 +82,50 @@ Electron 侧与可选覆盖：`MC_PYTHON_BIN`、`MC_BACKEND_CWD`（源码态）�
 
 ## 7. 升级与回滚
 
+### 7.1 现行兼容期（Schema v7 及更早，当前 `v1.13.3`）
+
 **升级**
-1. 备份（建议）：复制 `%APPDATA%\Meeting Copilot\data\` 与 `secrets.enc`。
+1. 备份（建议）：停写后复制 `%APPDATA%\Meeting Copilot\data\` 与 `secrets.enc`。
 2. 直接安装新版本覆盖旧版本（同一 `appId`）；数据目录与密钥库不变。
-3. Schema 只增不改：`Database.initialize()` 幂等执行 `CREATE TABLE IF NOT EXISTS` 与 `PRAGMA table_info` 检查后的 `ALTER TABLE ADD COLUMN`，旧库自动升级，不删数据。
+3. v7 及更早版本只增不改：`Database.initialize()` 幂等执行 `CREATE TABLE IF NOT EXISTS` 与 `PRAGMA table_info` 检查后的 `ALTER TABLE ADD COLUMN`，旧库自动升级，不删数据。
 4. 升级后执行第 6 节第 9 项冒烟。
 
-**回滚**
-1. 卸载新版本（不勾选删除数据）→ 安装旧版本安装包。
-2. 旧版本会忽略新版本新增的表 / 列；若未来引入破坏性迁移，必须在 CCR 中写明回滚脚本与数据备份步骤。
-3. 密钥库格式变更需单独评估（当前为单一 `secrets.enc` + DPAPI）。
+**回滚（仅限 v7 及更早兼容版本之间）**
+1. 卸载当前版本（不勾选删除数据）→ 安装目标兼容旧版本安装包（**此快捷步骤不适用于已升级至 Schema v8 的数据库，见 §7.2**）。
+2. 密钥库格式变更需单独评估（当前为单一 `secrets.enc` + DPAPI）。
+
+### 7.2 Schema v8 升级、降级保护与灾难恢复（Wave 22 目标规范 / CCR-024 G1-10，`技术契约已按复审整改待终审 · 尚未实施`）
+
+> **严重警告**：本节**适用于未来获准的 v8 升级**。**原“卸载新版直接安装旧版本即可回滚”的笼统描述对 v8 不再成立。** 未经兼容验证的旧版本（如裸 v7）**不得写入 v8 数据库**。
+
+**升级前强制一致性备份**
+1. 停止所有桌面写者，识别并停止可能读取同一数据库的外部 MCP 进程。
+2. 通过 SQLite 在线备份 API 或停写并完成 WAL checkpoint 后生成完整一致性副本（含 `secrets.enc`）；**严禁直接复制正在写入的主库文件**。
+3. 对副本执行：`PRAGMA integrity_check`（必须返回 `ok`）、`PRAGMA foreign_key_check`（必须 0 行）、`schema_migrations` 版本及关键表行数快照核对。**任一校验失败立即阻断升级迁移。** 副本按本机敏感数据管理。
+
+**迁移失败保护**
+- v8 迁移在 `isolation_level=None` 初始化连接上通过唯一一次 `BEGIN IMMEDIATE` 事务执行（核验 `PRAGMA journal_mode=WAL` 与 `PRAGMA foreign_keys=ON` 后按「基线建表 → v6/v7 补丁 → `_apply_schema_v8` → 默认行写入 → 全量结构与 `foreign_key_check` 核验 → `schema_migrations` 登记 → `COMMIT`」顺序执行）；任一步失败必须**完整 `ROLLBACK`** 并阻断业务写入，禁止虚报 v8 或带病继续启动。
+
+**降级与回滚规则**
+1. **旧版写入风险**：裸 v7 旧 `UPSERT` 会把 7 节正文覆盖进 `weekly_sync / tech_design / brief_followup` 等模板并保留旧 `template_id` 标签，旧 `PUT` 不推进 `summaries.revision`，且旧包无 v8 触发器/业务写保护，直接写 v8 会导致数据损坏。
+2. **安全降级顺序**：如已启用获准的 MCP 扩展（CCR-025），先按 [本地只读 MCP 配置指南 §7](02-本地只读MCP-Server配置指南-v1.0.md#7-可选扩展list_action_itemswave-22--ccr-025--24-号裁决技术契约已按复审整改待终审--当前安装版尚未实施) 移除 `--enable-action-items`、停止并重启相关外部进程并复验原 8 工具；再关闭新入口与写入、排空在途任务并另存 v8 一致性副本；按 `FE-001 → BE-003 → BE-002 → BE-001` 逆序回退。
+3. **停写兜底**：无经过验证的 v8 兼容版本时**立即停止写入**。
+4. **两项严禁**：回滚流程**不得自动删除新增表或列**，**不得自动覆盖现有数据库**。
+
+**灾难恢复（物理恢复升级前备份）**
+- 物理覆盖恢复仅作为最后手段，**必须另获人工明确授权**。
+- 执行前必须列出时间窗与差异，明确披露：**将丢失升级后全部新增、编辑和删除的数据，且可能重新出现用户已删除的内容（含行动项、纪要修改及删除记录）**。
+- 恢复前须先保留当前 v8 库的可逆副本，恢复后复核隐私与一致性，禁止清空用户数据目录。
 
 **不可逆操作预警**
 
 | 操作 | 影响 |
 |---|---|
-| 删除会议 | 级联删除转写、语义段、解释、追问、纪要与该会议用量记录 |
+| 删除会议 | 级联删除转写、语义段、解释、追问、纪要与该会议用量记录（**Wave 22 目标 v8**：同事务一并清除本会行动项、请求摘要及删除标记） |
 | 删除知识库 | 级联删除文档、分块、术语，并清理磁盘文件与 LanceDB 向量表（`default` 不可删除） |
 | 清空声纹 | 全部 `embedding_blob` 置空，历史转写标签保留 |
 | 一键清空密钥 | `secrets.enc` 清空，不可恢复，需重新配置全部服务商密钥 |
+| 物理恢复旧备份（v8） | 丢失升级后新增/编辑/删除数据，可能恢复已删数据；须另获人工授权 |
 | 手动删除数据目录 | 全部业务数据丢失 |
 
 ## 8. 更新源发布（自动更新资产）
@@ -192,6 +218,7 @@ Electron 侧与可选覆盖：`MC_PYTHON_BIN`、`MC_BACKEND_CWD`（源码态）�
 - 生产模式（`MC_RUNTIME_PROFILE=production`）：`mock_providers=false`、`real_audio_capture=true`；生产 UI 隐藏演示入口与 Mock Provider 选项。
 - 生产态禁止静默降级：真实采集被禁用、设备不可用或 ASR 未配置时，必须返回 `REAL_CAPTURE_DISABLED` / `AUDIO_DEVICE_UNAVAILABLE` / `PROVIDER_NOT_CONFIGURED` / `PROVIDER_AUTH_FAILED` / `PROVIDER_UNREACHABLE`，不得创建 `mock` 会议。
 - 新增高风险或未完成验收的能力默认 `fail-closed`（关闭）。
+- **Wave 22 开关约束（随审签方案 A，2026-12-25，尚未实施）**：桌面核心能力在后续隔离专题分支完成核心全量验收（S1～S6、S8、S9、S10-A、S11～S13）后再整体合入 `develop`，**不新增桌面运行期开关或新环境变量**；未验收代码不合入 `develop`、不打入生产包。MCP 第 9 工具由代码级门控常量 `MCP_ACTION_ITEMS_BUILD_ENABLED: bool = False`（禁环境变量覆盖）+ 独立进程显式参数 `--enable-action-items` 双重控制（见 [MCP 配置指南 §7](02-本地只读MCP-Server配置指南-v1.0.md#7-可选扩展list_action_itemswave-22--ccr-025--24-号裁决技术契约已按复审整改待终审--当前安装版尚未实施)）。
 - 网络：禁止 `trust_env=True` 隐式继承环境代理；`auto` 先直连，仅在 DNS / 连接 / TLS 失败时回退系统代理。
 
 ## 11. 故障排查

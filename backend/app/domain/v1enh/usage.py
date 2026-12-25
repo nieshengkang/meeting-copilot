@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
-from app.storage.v1enh_repo import UsageRecord, V1EnhRepository
+from app.storage.v1enh_repo import UsageRecord, UsageWriteSpec, V1EnhRepository
 
 UsageKind = Literal["asr", "llm", "embedding"]
 PricingBasis = Literal["provider_table", "generic", "mock"]
@@ -332,5 +332,41 @@ def record_usage_entry(
         input_tokens=input_tokens,
         output_tokens=output_tokens,
         estimated_cost_cny=cost,
+        created_at=created_at,
+    )
+
+
+def compute_llm_usage_spec(
+    *,
+    run_id: str,
+    meeting_id: str | None,
+    provider: str,
+    model: str,
+    is_mock: bool,
+    input_tokens: int,
+    output_tokens: int,
+    created_at: str | None = None,
+) -> UsageWriteSpec:
+    """Build a deterministic `UsageWriteSpec` (`id=usg_<run_id>`) for atomic single-tx billing."""
+    cost = estimate_cost_cny(
+        kind="llm",
+        is_mock=is_mock,
+        audio_ms=0,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        provider=provider,
+        model=model,
+    )
+    return UsageWriteSpec(
+        record_id=f"usg_{run_id}",
+        meeting_id=meeting_id,
+        kind="llm",
+        provider=provider,
+        model=model,
+        is_mock=is_mock,
+        audio_ms=0,
+        input_tokens=max(0, int(input_tokens)),
+        output_tokens=max(0, int(output_tokens)),
+        estimated_cost_cny=0.0 if is_mock else cost,
         created_at=created_at,
     )

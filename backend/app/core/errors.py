@@ -76,6 +76,25 @@ class ErrorCode(str, Enum):
     TERM_CONFLICT = "TERM_CONFLICT"
     TRANSCRIPT_NOT_FOUND = "TRANSCRIPT_NOT_FOUND"
 
+    # Wave 22 Action Items & Summary Revision error codes (Contract 05 Section 3.5, CCR-024)
+    ACTION_ITEM_NOT_FOUND = "ACTION_ITEM_NOT_FOUND"
+    ACTION_ITEM_CONFLICT = "ACTION_ITEM_CONFLICT"
+    SUMMARY_CONFLICT = "SUMMARY_CONFLICT"
+
+
+# Frozen 7-value `details.reason` enum for ACTION_ITEM_CONFLICT / SUMMARY_CONFLICT (REV-M-01).
+CONFLICT_REASONS: frozenset[str] = frozenset(
+    {
+        "stale_revision",
+        "stale_input",
+        "already_processed",
+        "inflight_conflict",
+        "policy_conflict",
+        "evidence_conflict",
+        "replace_not_eligible",
+    }
+)
+
 
 class AppError(Exception):
     """Structured application error mapped directly to Contract 01 error envelope."""
@@ -86,12 +105,14 @@ class AppError(Exception):
         status_code: int,
         message: str,
         details: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
         self.status_code = status_code
         self.message = message
         self.details = details or {}
+        self.headers = dict(headers) if headers else None
 
 
 def error_payload(
@@ -135,6 +156,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         return JSONResponse(
             status_code=exc.status_code,
             content=error_payload(exc.code, exc.message, exc.details),
+            headers=exc.headers,
         )
 
     @app.exception_handler(RequestValidationError)
@@ -166,6 +188,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         return JSONResponse(
             status_code=exc.status_code,
             content=error_payload(code, detail, {}),
+            headers=dict(exc.headers) if exc.headers else None,
         )
 
     @app.exception_handler(Exception)

@@ -39,6 +39,8 @@ describe('LocalCoreApiClient — Contract 05 (M5 Summary, History, Glossary & Us
         provider: 'mock',
         is_mock: true,
         used_map_reduce: false,
+        template_id: 'prd_review',
+        revision: 1,
         created_at: '2026-11-21T10:00:00Z',
         updated_at: '2026-11-21T10:01:00Z',
       });
@@ -48,13 +50,23 @@ describe('LocalCoreApiClient — Contract 05 (M5 Summary, History, Glossary & Us
 
     const generated = await client.generateMeetingSummary('mtg_1', {
       force_regenerate: true,
+      template_id: 'weekly_sync',
+      expected_revision: 1,
+      confirm_overwrite: true,
     });
     expect(generated.meeting_id).toBe('mtg_1');
     expect(generated.is_mock).toBe(true);
+    expect(generated.template_id).toBe('prd_review');
+    expect(generated.revision).toBe(1);
     expect(calls[0].method).toBe('POST');
     expect(calls[0].url).toBe(`${baseUrl}/api/v1/meetings/mtg_1/summary`);
     expect(calls[0].headers.get('X-MC-Token')).toBe(token);
-    expect(calls[0].body).toEqual({ force_regenerate: true });
+    expect(calls[0].body).toEqual({
+      force_regenerate: true,
+      template_id: 'weekly_sync',
+      expected_revision: 1,
+      confirm_overwrite: true,
+    });
 
     const fetched = await client.getMeetingSummary('mtg_1');
     expect(fetched.content_md).toBe('# 会议纪要：积分V3');
@@ -62,10 +74,11 @@ describe('LocalCoreApiClient — Contract 05 (M5 Summary, History, Glossary & Us
 
     const updated = await client.updateMeetingSummary('mtg_1', {
       content_md: '# 修改后的纪要',
+      expected_revision: 1,
     });
     expect(updated.meeting_id).toBe('mtg_1');
     expect(calls[2].method).toBe('PUT');
-    expect(calls[2].body).toEqual({ content_md: '# 修改后的纪要' });
+    expect(calls[2].body).toEqual({ content_md: '# 修改后的纪要', expected_revision: 1 });
 
     const exported = await client.exportMeetingSummaryMarkdown('mtg_1');
     expect(exported.filename).toBe('会议纪要.md');

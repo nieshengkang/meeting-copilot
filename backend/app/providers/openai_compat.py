@@ -2,29 +2,262 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+import asyncio
+from collections.abc import AsyncIterator, Mapping, Sequence
 import json
+import re
 import time
+from typing import Any
 from urllib.parse import urlparse
 
 import httpx
 
 from app.core.errors import AppError, ErrorCode
 from app.core.network import (
+    ADVICE_BY_CODE,
     MAX_UPSTREAM_ERROR_BODY_BYTES,
     NetworkAttempt,
     NetworkPolicy,
+    is_pre_connect_exception,
 )
 from app.providers.base import (
+    LLM_COMPLETION_SINGLE_TIMEOUT_CAP_S,
     ConnectivityResult,
     ConnectivityTarget,
     EmbeddingBatchResult,
     EmbeddingProvider,
+    LLMCompletionBudget,
+    LLMCompletionResponse,
     LLMProvider,
+    LLMToolCall,
 )
 
 EMBEDDING_BATCH_SIZE = 64
 DASHSCOPE_EMBEDDING_BATCH_SIZE = 10
+
+_RESPONSE_FORMAT_PARAM_RE = re.compile(r"response[_\s-]?format", re.IGNORECASE)
+_RESPONSE_FORMAT_UNSUPPORTED_MARKERS = (
+    "not supported",
+    "unsupported",
+    "does not support",
+    "do not support",
+    "not support",
+    "unknown parameter",
+    "unrecognized",
+    "unsupported parameter",
+    "not allow",
+    "not allowed",
+    "不支持",
+    "无法识别",
+)
+_RESPONSE_FORMAT_EXCLUDED_MARKERS = (
+    "arrearage",
+    "good standing",
+    "insufficient_balance",
+    "insufficient balance",
+    "freetier",
+    "free tier",
+    "allocationquota",
+    "datainspection",
+    "data_inspection",
+    "content_filter",
+    "inappropriate",
+)
+
+
+def _is_response_format_unsupported_error(error: AppError) -> bool:
+    """Decide format-compatibility eligibility using CCR-019 whitelisted, redacted details only.
+
+    Never scans the raw upstream body or `error.param`, and never triggers when upstream
+    detail was suppressed (fail-closed without runtime secrets) or evidence is ambiguous.
+    """
+    if not isinstance(error.details, dict):
+        return False
+    network = error.details.get("network")
+    if not isinstance(network, dict):
+        return False
+    if network.get("stage") != "http_status" or network.get("http_status") not in (400, 422):
+        return False
+    upstream_message = network.get("upstream_message")
+    if not isinstance(upstream_message, str) or not upstream_message.strip():
+        return False
+    upstream_code = network.get("upstream_code")
+    combined = f"{upstream_code or ''} {upstream_message}".lower()
+    if any(marker in combined for marker in _RESPONSE_FORMAT_EXCLUDED_MARKERS):
+        return False
+    if not _RESPONSE_FORMAT_PARAM_RE.search(combined):
+        return False
+    return any(marker in combined for marker in _RESPONSE_FORMAT_UNSUPPORTED_MARKERS)
+
+
+def _sanitize_usage(raw: Any) -> dict[str, int] | None:
+    """Extract only valid non-bool, non-negative integer token counts from upstream usage."""
+    if not isinstance(raw, dict):
+        return None
+    cleaned: dict[str, int] = {}
+    for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
+        val = raw.get(key)
+        if isinstance(val, int) and not isinstance(val, bool) and val >= 0:
+            cleaned[key] = val
+    return cleaned or None
+
+
+def _parse_completion_tool_calls(raw: Any) -> tuple[LLMToolCall, ...]:
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise AppError(
+            code=ErrorCode.PROVIDER_UNREACHABLE,
+            status_code=502,
+            message="LLM provider returned malformed tool_calls payload",
+            details={"reason": "malformed_tool_calls"},
+        )
+    calls: list[LLMToolCall] = []
+    for item in raw:
+        if not isinstance(item, dict) or not isinstance(item.get("function"), dict):
+            raise AppError(
+                code=ErrorCode.PROVIDER_UNREACHABLE,
+                status_code=502,
+                message="LLM provider returned malformed tool_calls entry",
+                details={"reason": "malformed_tool_calls"},
+            )
+        fn = item["function"]
+        name = fn.get("name")
+        if not isinstance(name, str) or not name.strip():
+            raise AppError(
+                code=ErrorCode.PROVIDER_UNREACHABLE,
+                status_code=502,
+                message="LLM provider returned tool call without function name",
+                details={"reason": "malformed_tool_calls"},
+            )
+        raw_args = fn.get("arguments", "")
+        if isinstance(raw_args, str):
+            arguments = raw_args
+        elif raw_args is None:
+            arguments = ""
+        else:
+            try:
+                arguments = json.dumps(raw_args, ensure_ascii=False)
+            except (TypeError, ValueError) as exc:
+                raise AppError(
+                    code=ErrorCode.PROVIDER_UNREACHABLE,
+                    status_code=502,
+                    message="LLM provider returned malformed tool call arguments",
+                    details={"reason": "malformed_tool_calls"},
+                ) from exc
+        call_id = item.get("id")
+        calls.append(
+            LLMToolCall(
+                id=call_id if isinstance(call_id, str) else "",
+                name=name,
+                arguments=arguments,
+            )
+        )
+    return tuple(calls)
+
+
+def _parse_non_stream_completion_payload(
+    response: httpx.Response,
+    *,
+    tools_requested: bool,
+    provider_name: str,
+    model_name: str,
+    is_mock: bool,
+) -> LLMCompletionResponse:
+    try:
+        payload = response.json()
+    except (ValueError, json.JSONDecodeError) as exc:
+        raise AppError(
+            code=ErrorCode.PROVIDER_UNREACHABLE,
+            status_code=502,
+            message="LLM provider returned non-JSON chat completion payload",
+            details={"reason": "invalid_json"},
+        ) from exc
+    if not isinstance(payload, dict):
+        raise AppError(
+            code=ErrorCode.PROVIDER_UNREACHABLE,
+            status_code=502,
+            message="LLM provider returned non-object chat completion payload",
+            details={"reason": "invalid_payload"},
+        )
+    if payload.get("error") is not None:
+        raise AppError(
+            code=ErrorCode.PROVIDER_UNREACHABLE,
+            status_code=502,
+            message="LLM provider returned an error object with HTTP 200",
+            details={"reason": "error_payload"},
+        )
+
+    choices = payload.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        raise AppError(
+            code=ErrorCode.PROVIDER_UNREACHABLE,
+            status_code=502,
+            message="LLM provider returned empty or invalid choices",
+            details={"reason": "empty_choices"},
+        )
+    choice = choices[0]
+    message = choice.get("message")
+    if not isinstance(message, dict):
+        raise AppError(
+            code=ErrorCode.PROVIDER_UNREACHABLE,
+            status_code=502,
+            message="LLM provider response is missing message object",
+            details={"reason": "missing_message"},
+        )
+
+    finish_raw = choice.get("finish_reason")
+    finish_reason = finish_raw if isinstance(finish_raw, str) else None
+    finish_norm = (finish_reason or "").strip().lower()
+    refusal = message.get("refusal")
+    has_refusal = (
+        refusal is not None
+        and refusal is not False
+        and (not isinstance(refusal, str) or bool(refusal.strip()))
+    )
+    if has_refusal or finish_norm in {"refusal", "content_filter"}:
+        raise AppError(
+            code=ErrorCode.PROVIDER_UNREACHABLE,
+            status_code=502,
+            message="LLM provider refused or filtered the completion",
+            details={"reason": "provider_refusal"},
+        )
+
+    tool_calls = _parse_completion_tool_calls(message.get("tool_calls"))
+    raw_content = message.get("content")
+    if raw_content is not None and not isinstance(raw_content, str):
+        raise AppError(
+            code=ErrorCode.PROVIDER_UNREACHABLE,
+            status_code=502,
+            message="LLM provider returned non-text message content",
+            details={"reason": "non_text_content"},
+        )
+    if tool_calls and not tools_requested:
+        raise AppError(
+            code=ErrorCode.PROVIDER_UNREACHABLE,
+            status_code=502,
+            message="LLM provider returned unexpected tool calls when no tools were requested",
+            details={"reason": "unexpected_tool_calls"},
+        )
+    if not tool_calls and (raw_content is None or not raw_content.strip()):
+        raise AppError(
+            code=ErrorCode.PROVIDER_UNREACHABLE,
+            status_code=502,
+            message="LLM provider returned empty completion content",
+            details={"reason": "empty_content"},
+        )
+
+    usage = _sanitize_usage(payload.get("usage"))
+    content = raw_content if isinstance(raw_content, str) and raw_content else None
+    return LLMCompletionResponse(
+        content=content,
+        tool_calls=tool_calls,
+        finish_reason=finish_reason,
+        usage=usage,
+        provider=provider_name,
+        model=model_name,
+        is_mock=is_mock,
+    )
 
 
 def _resolve_embedding_batch_size(provider: str, base_url: str) -> int:
@@ -420,6 +653,253 @@ class OpenAICompatLLMProvider(LLMProvider):
         ):
             parts.append(piece)
         return "".join(parts)
+
+    async def complete_chat_response(
+        self,
+        messages: Sequence[Mapping[str, Any]],
+        *,
+        response_format: dict[str, Any] | None = None,
+        tools: list[dict[str, Any]] | None = None,
+        tool_choice: str | dict[str, Any] | None = None,
+        timeout_ms: int = 60000,
+        temperature: float = 0.1,
+        budget: LLMCompletionBudget | None = None,
+    ) -> LLMCompletionResponse:
+        """Native non-streaming (`stream=False`) completion without tool execution.
+
+        Never replays after request-send failures (`RemoteProtocolError` / `ReadError` /
+        `WriteError` / `ReadTimeout` only evict the pooled connection and fail immediately).
+        Only pre-connect failures may fall back via `NetworkPolicy` in `auto` mode, and at
+        most one `response_format` compatibility retry is allowed per logical task budget.
+        """
+        normalized_url = _validate_http_url(self._base_url, "LLM")
+        cleaned_model = self._model.strip()
+        if not cleaned_model:
+            raise AppError(
+                code=ErrorCode.PROVIDER_NOT_CONFIGURED,
+                status_code=400,
+                message="LLM model is not configured",
+            )
+        is_ollama = self._provider.strip().lower() == "ollama"
+        cleaned_key = (self._api_key or "").strip()
+        if not is_ollama and not cleaned_key:
+            raise AppError(
+                code=ErrorCode.PROVIDER_NOT_CONFIGURED,
+                status_code=400,
+                message="LLM API key is not configured in runtime memory",
+            )
+        if isinstance(messages, (str, bytes)) or not isinstance(messages, Sequence):
+            raise AppError(
+                code=ErrorCode.VALIDATION_ERROR,
+                status_code=422,
+                message="Non-streaming chat messages must be a sequence of text messages",
+            )
+        clean_messages: list[dict[str, Any]] = []
+        for item in messages:
+            if not isinstance(item, Mapping):
+                raise AppError(
+                    code=ErrorCode.VALIDATION_ERROR,
+                    status_code=422,
+                    message="Non-streaming chat message must be an object",
+                )
+            role = item.get("role")
+            content = item.get("content")
+            if not isinstance(role, str) or not role.strip() or not isinstance(content, str):
+                raise AppError(
+                    code=ErrorCode.VALIDATION_ERROR,
+                    status_code=422,
+                    message="Non-streaming chat messages require string role and plain text content",
+                )
+            clean_messages.append({"role": role, "content": content})
+
+        task_budget = budget if budget is not None else LLMCompletionBudget()
+        task_budget.window_requests += 1
+
+        first_response_format = None if task_budget.plain_format_mode else response_format
+        for format_pass in (0, 1):
+            current_rf = first_response_format if format_pass == 0 else None
+            try:
+                result = await self._send_non_stream_once(
+                    endpoint_url=f"{normalized_url}/chat/completions",
+                    messages=clean_messages,
+                    response_format=current_rf,
+                    tools=tools,
+                    tool_choice=tool_choice,
+                    timeout_ms=timeout_ms,
+                    temperature=temperature,
+                    api_key=cleaned_key,
+                    budget=task_budget,
+                )
+            except AppError as exc:
+                if (
+                    format_pass == 1
+                    or current_rf is None
+                    or task_budget.format_retry_used
+                    or not _is_response_format_unsupported_error(exc)
+                ):
+                    raise
+                task_budget.format_retry_used = True
+                task_budget.format_retries += 1
+                continue
+            if format_pass == 1:
+                task_budget.plain_format_mode = True
+            return result
+
+        raise AppError(  # pragma: no cover - defensive fallback, loop returns or raises
+            code=ErrorCode.PROVIDER_UNREACHABLE,
+            status_code=502,
+            message="LLM non-streaming completion failed",
+        )
+
+    async def _send_non_stream_once(
+        self,
+        *,
+        endpoint_url: str,
+        messages: list[dict[str, Any]],
+        response_format: dict[str, Any] | None,
+        tools: list[dict[str, Any]] | None,
+        tool_choice: str | dict[str, Any] | None,
+        timeout_ms: int,
+        temperature: float,
+        api_key: str,
+        budget: LLMCompletionBudget,
+    ) -> LLMCompletionResponse:
+        headers = _build_auth_headers(api_key, "LLM", json_content=True)
+        payload: dict[str, Any] = {
+            "model": self._model.strip(),
+            "messages": messages,
+            "stream": False,
+            "temperature": temperature,
+        }
+        if response_format is not None:
+            payload["response_format"] = response_format
+        if tools is not None:
+            payload["tools"] = tools
+        if tool_choice is not None:
+            payload["tool_choice"] = tool_choice
+
+        attempts = self._network_policy.iter_attempts(endpoint_url)
+        last_error: AppError | None = None
+        for attempt_index, attempt in enumerate(attempts):
+            remaining_s = budget.remaining_seconds()
+            if remaining_s <= 0.0:
+                raise AppError(
+                    code=ErrorCode.PROVIDER_TIMEOUT,
+                    status_code=504,
+                    message="LLM non-streaming total budget exhausted before request",
+                    details={
+                        "network": {
+                            "mode": self._network_policy.mode,
+                            "attempt": attempt.label,
+                            "proxy_used": attempt.kind == "proxy",
+                            "proxy_source": attempt.source,
+                            "stage": "total_budget",
+                            "advice": ADVICE_BY_CODE[ErrorCode.PROVIDER_TIMEOUT],
+                        }
+                    },
+                )
+            per_req_timeout_sec = min(
+                LLM_COMPLETION_SINGLE_TIMEOUT_CAP_S,
+                max(0.001, float(timeout_ms) / 1000.0),
+                remaining_s,
+            )
+            # Keep pre-connect timers strictly shorter than wait_for so real ConnectTimeout/
+            # PoolTimeout surface into except httpx.HTTPError for safe auto proxy fallback,
+            # while wait_for still enforces the hard wall-clock cap on slow-drip bodies.
+            connect_timeout_sec = max(
+                0.001,
+                per_req_timeout_sec - min(0.05, per_req_timeout_sec * 0.1),
+            )
+            httpx_timeout = httpx.Timeout(
+                per_req_timeout_sec,
+                connect=connect_timeout_sec,
+                pool=connect_timeout_sec,
+            )
+            use_pool = self._transport is None and self._network_policy.has_http_client_pool
+            try:
+                async with self._network_policy.acquire_async_client(
+                    attempt,
+                    timeout_sec=per_req_timeout_sec,
+                    transport=self._transport,
+                ) as client:
+                    budget.connect_attempts += 1
+                    # Monotonic deadline also bounds slow/trickling bodies, not just socket idle gaps.
+                    response = await asyncio.wait_for(
+                        client.post(
+                            endpoint_url,
+                            headers=headers,
+                            timeout=httpx_timeout,
+                            json=payload,
+                        ),
+                        timeout=per_req_timeout_sec,
+                    )
+            except AppError:
+                raise
+            except (TimeoutError, asyncio.TimeoutError) as exc:
+                error = self._network_policy.map_http_exception(
+                    exc,
+                    target_label="LLM",
+                    attempt=attempt,
+                    timeout_ms=max(1, int(per_req_timeout_sec * 1000)),
+                )
+                self._network_policy.log_network_failure(error, target_label="LLM")
+                if use_pool:
+                    await self._network_policy.discard_pooled_client(attempt)
+                    budget.pool_discards += 1
+                raise error from exc
+            except httpx.HTTPError as exc:
+                error = self._network_policy.map_http_exception(
+                    exc,
+                    target_label="LLM",
+                    attempt=attempt,
+                    timeout_ms=max(1, int(per_req_timeout_sec * 1000)),
+                )
+                self._network_policy.log_network_failure(error, target_label="LLM")
+                # Evict bad pooled connection, then NEVER replay post-send failures.
+                if use_pool:
+                    await self._network_policy.discard_pooled_client(attempt)
+                    budget.pool_discards += 1
+                if is_pre_connect_exception(exc):
+                    should_fallback = self._network_policy.should_retry(attempt, attempts, error)
+                    if (
+                        not should_fallback
+                        and isinstance(exc, (httpx.ConnectTimeout, httpx.PoolTimeout))
+                        and self._network_policy.mode == "auto"
+                        and attempt.kind == "direct"
+                        and attempt_index + 1 < len(attempts)
+                    ):
+                        # network.py classifies ConnectTimeout/PoolTimeout as stage="timeout",
+                        # which `should_retry` excludes; they are strictly pre-connect so
+                        # auto direct->proxy fallback is safe without touching ReadTimeout.
+                        should_fallback = True
+                    if should_fallback:
+                        last_error = error
+                        continue
+                raise error from exc
+
+            if not (200 <= response.status_code < 300):
+                raise self._network_policy.map_http_status(
+                    response.status_code,
+                    target_label="LLM",
+                    attempt=attempt,
+                    response_text=await _read_error_body(response),
+                )
+
+            return _parse_non_stream_completion_payload(
+                response,
+                tools_requested=bool(tools),
+                provider_name=self.provider_name,
+                model_name=self.model_name,
+                is_mock=self.is_mock,
+            )
+
+        if last_error is not None:
+            raise last_error
+        raise AppError(
+            code=ErrorCode.PROVIDER_UNREACHABLE,
+            status_code=502,
+            message="LLM provider endpoint is unreachable",
+        )
 
 
 class OpenAICompatEmbeddingProvider(EmbeddingProvider):

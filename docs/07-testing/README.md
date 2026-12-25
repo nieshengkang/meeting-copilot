@@ -95,8 +95,8 @@ CI 触发：PR 与 push 到 `develop` / `main`；PR 按改动路径分类（宁�
 | 后端 | `pytest backend/tests -q` | 276 passed（含工作区在途的 3 项新增用例） |
 | 前端 | `npm --prefix frontend test` | 44 files / 203 passed，0 skipped（清理遗留组件后） |
 | 契约冒烟 | `pytest e2e -q` | 27 passed（本机代理环境变量保持不变） |
-| Wave 16 收口（2026-12-12，worktree `wt-wave-16`） | 架构 + tools + BE + E2E + FE 全量 | 架构 5/5、tools 38、后端 293 passed、e2e 30 passed（0 skip）、前端 typecheck + 48 files / 219 passed + build；证据见 [Wave 16 验收报告](../planning/progress/2026-12-12/wave-16-acceptance/ACCEPTANCE_REPORT.md) |
-| Wave 17 收口（2026-12-12，worktree `wt-wave-17`） | 架构 + tools + BE + E2E + FE 全量 + 冻结冒烟 | 架构 5/5、tools 47、后端 321 passed、e2e 31 passed（0 skip）、前端 typecheck + 51 files / 245 passed + build、冻结冒烟 12/12；证据见 [Wave 17 验收报告](../planning/progress/2026-12-12/wave-17-acceptance/ACCEPTANCE_REPORT.md) |
+| Wave 16 收口（2026-12-12，worktree `wt-wave-16`） | 架构 + tools + BE + E2E + FE 全量 | 架构 5/5、tools 38、后端 293 passed、e2e 30 passed（0 skip）、前端 typecheck + 48 files / 219 passed + build；证据见 [Wave 16 验收报告](../../planning/progress/2026-12-12/wave-16-acceptance/ACCEPTANCE_REPORT.md) |
+| Wave 17 收口（2026-12-12，worktree `wt-wave-17`） | 架构 + tools + BE + E2E + FE 全量 + 冻结冒烟 | 架构 5/5、tools 47、后端 321 passed、e2e 31 passed（0 skip）、前端 typecheck + 51 files / 245 passed + build、冻结冒烟 12/12；证据见 [Wave 17 验收报告](../../planning/progress/2026-12-12/wave-17-acceptance/ACCEPTANCE_REPORT.md) |
 
 > 以上为 2026-12-11 文档对齐（CCR-007）与 A1 / A2 / A5 维护后的实测快照；发布级门禁基线以 `planning/progress/**/RELEASE_NOTES_*.md` 为准。
 
@@ -111,3 +111,26 @@ CI 触发：PR 与 push 到 `develop` / `main`；PR 按改动路径分类（宁�
 2. **已重新入范围（2026-12-14）**：[CCR-014](../../planning/ccr/CCR-014-observability-reentry-draft.md) 经人工 CTO 批准，19 号裁决第 1、2 项（PRD §9「本地日志按天滚动」、SSOT §4.5「导出诊断包自动脱敏」）重新进入范围。后端已落地（`M18-BE-001`）：日志按天滚动 + `GET /api/v1/diagnostics/export`；Electron 主进程日志按天滚动与启动窗「打开日志目录」入口由 `M18-FE-001` 落地。PRD §10 数据指标、Rerank、自定义 System Prompt 等其余暂缓项保持不变。
 3. **待人工决定**：用量通用兜底 ASR 价（¥0.144 / 小时）低于所有已知服务商；腾讯按日阶梯、火山资源包等阶梯价未建模（见 [CCR-008 §6](../../planning/ccr/CCR-008-usage-pricing-table-refresh.md)）。
 4. **已修复（2026-12-14）**：`test_explain_total_timeout_cap_triggers_fallback_profile` 在 CI（CPython 3.11）偶发失败。根因：`explainer.py` 的内层 `asyncio.wait_for(iterator.__anext__(), …)` 在 `__anext__` 任务恰好完成时会吞掉外层取消并直接返回 token，外层 `asyncio.wait_for` 因而对被取消的尝试返回结果，解释的「总时长上限」被绕过、主模型结果照常落库（测试替身本身不捕获 `CancelledError`）。`ExplainService` 现在在 `wait_for` 返回后显式复核已用时长（超过上限按超时走兜底模型），并新增回归用例 `test_explain_total_timeout_cap_survives_cancellation_swallowing_provider`（修复前失败、修复后通过）。**残留**：若协程吞掉取消后永不返回，`wait_for` 会一直等待，总上限仍被绕过（既有行为，留待后续波次）；原用例的「流被切断」断言已改为与竞态无关。
+
+## 9. Wave 22 验收标准基线（CCR-024 / CCR-025，全部 `NOT_EXECUTED`）
+
+> **状态声明**：技术契约已于 2026-12-25 按人工 CTO 批复完成独立复审整改（待终审），**所有业务开发尚未开工，下列 S1～S13 验收标准当前全部为 `NOT_EXECUTED`，严禁标记为 `PASS`。** 详细断言步骤见 [WAVE_22_PLAN.md §3](../../planning/WAVE_22_PLAN.md#3-验收标准-s1s13)。
+
+| 场景 | 负责 / 类型 | 核心验收要点 | 状态 |
+|---|---|---|---|
+| S1 | BE-002 / 自动化 | 空库/v6/v7/v8 双次 `initialize()` 幂等、`isolation_level=None` + 唯一 `BEGIN IMMEDIATE` 故障回滚、`recursive_triggers=ON`、`action_item_requests` 4 新列与 `state` 含 `'joined'` 及部分唯一索引、`title=trim(title)`/`owner_name<=120`/`due_text<=120`/`lower(provider)`、`trim(evidence_quote)`、触发器刷新 `updated_at`、4 步重聚类恢复、删除查询计划命中外键索引 | `NOT_EXECUTED` |
+| S2 | BE-001/002 / 协议桩+实云分列 | Anti-Fake（200 空体/坏 JSON/围栏/额外键/截断/仅工具调用均返 502 不回退 Mock）、合法空结果不清旧项、`20` 窗上限返 `422` 及调用前告知预估窗数、单次去 `response_format` 兼容重试严格边界、实云与桩分列 | `NOT_EXECUTED` |
+| S3 | BE-002/FE-001 / 仓储+桩+UI | 同会证据、禁跨会引用与篡改、`verified` 仅表原文定位、`task_span` 出现次数 ≠ 1 降标清来源三字段、`evidence_quote` 连续子串 ≤ 400 字不拼 `...`、手工 `source_utterance_id` 纯前缀与空白原句 `422`、`PATCH` 实质改字段不调 LLM 降标、`rename_speaker` 等待期触发 `409 stale_input`、否定/假设/嵌入指令不自动确认 | `NOT_EXECUTED` |
+| S4 | BE-002/003 / 异步屏障+双连接 | 同会 single-flight（leader `'pending'` / 同进程 joiner `'joined'`）、15–30s 续租与 DB 部分唯一索引跨进程互斥、租约未过期不破坏其他活跃进程 `pending`/`joined`（仅过期或确认本机旧实例退出时原子将 `('pending','joined')` 转 `unknown`）、异模式/旧版本/同键异载荷 409、人工编辑与完成态保护、删除标记防复活、`replace_all` 绑版本二次确认 | `NOT_EXECUTED` |
+| S5 | BE-002/FE-001 / 事务+下载回读 | 删会显式清理与回滚、跨会筛选（`%`/`_`/`\\`）与导出 10,000 行上限一致、不存在 `meeting_id` 列表与导出均返 `200` 空列表/空表头、CSV 跳过 Unicode 空白及 `Cc`/`Cf`（含 BOM 与 `\u200b`）公式防护 + BOM + CRLF、MD 单元格换行转空格并转义 `|\[]()<>` 与反引号、`Content-Disposition` 跨源读取 | `NOT_EXECUTED` |
+| S6 | BE-003/FE-001 / 单测+契约+双窗 | 四套内置模板（7/5/6/4 节，AI 位置 6/5/6/3）、`SummaryGenerateRequest`/`SummaryUpdateRequest` `extra="forbid"` 拒 `system_prompt`/`tools`、`POST /summary` 同事务用量与部分失败/`409` 结算、删会 `404` 零补账、彻底删除 `HistoryPage.tsx:926-941`（覆盖全部 4 套模板）、缓存优先、覆盖确认、PUT 过期 409、旧无版本覆盖 422、纪要与看板隔离 | `NOT_EXECUTED` |
+| S7 | OPS-001 / Windows x64 实测 | 安装器先检后卸、精确映像路径比对（区分桌面后端与 `--mcp`）、中文重试/取消、静默不确定非零退出；独立评估与放行 | `NOT_EXECUTED` |
+| S8 | BE-002/003、FE-001、QA / 接口+E2E | 7 个行动项 + 3 个纪要路由鉴权 401、`act_<32-hex>` ID、静态 `/export` 非 GET 鉴权后直返 `405`（附 `Allow: GET`）、`format: str` 非法返 `400` 且 `400/422` 禁回显用户输入原值、7 值 `details.reason` 枚举、重复创建/删除幂等、错误信封对齐 | `NOT_EXECUTED` |
+| S9 | BE-001 / 替身+桩+本地 HTTP | 既有 9 文件 11 直接子类兼容、旧 `complete_chat -> str` 不变、原生 `stream=False`、`RemoteProtocolError`/`ReadError`/`WriteError`/`ReadTimeout` 仅淘汰坏连接禁重放（仅建连前错误重试）、单次 `min(60s, remaining_total_300s)` 与每窗前检查总预算 `504`、CCR-019 脱敏边界 | `NOT_EXECUTED` |
+| S10-A | BE-002、FE-001、QA-001 / 核心必验 | v7 与升级后 v8 默认 stdio 均恰为原 8 工具、禁读禁表与 v8 新表/新列（保留 KB 原 `version`）、猜名 `-32602`、`mode=ro + query_only=ON`、`SecretRedactingFilter` 在 `stderr`/日滚动文件/`RecentErrorBufferHandler` 三处对 `/api/v1/action-items` 及 `/export` 全 HTTP 状态码（含 `401/405/422/500`）剥离查询串、桌面自检 8 工具 | `NOT_EXECUTED` |
+| S10-B | BE-004、QA-002 / 独立扩展验收 | （**依赖 GOV-002 + BE-002 + QA-001，并须重跑 S10-A；按两层拆分验证**）**Tier 1（默认 `False` 构建）**：`MCP_ACTION_ITEMS_BUILD_ENABLED: bool = False`（禁环境变量绕过，真实子进程/启动器传 `--enable-action-items` 仍 fail-closed 仅 8 工具；`build_parser(allow_abbrev=False)` 拒参数缩写）+ Python 进程内构造参数注入验证 `S10-B #1–#4`（有效 v8、三重准入、`isolation_level=None` + `BEGIN`/`ROLLBACK` 单只读快照、`open_readonly` `?/#/%` URI 安全编码、失效撤权不可自动升权、防猜名/缩写/批量/缓存/直调绕过、已结束 `live` 非模拟跨会与姓名精确筛选、严格 10 字段白名单、默认 20/上限 100/共享紧凑序列化器 `<= 4,000` 字符 3,999/4,000/4,001 整条缩页与 `next_offset` 推进、`McpServer.handle()` 非对象 `params` 对带 `id` 请求统一返 `-32602` 且无 `id` 通知静默、`server.py:172` 前零回显截断）；**Tier 2（仅人工 CTO 单独授权隔离分支 `True` 测试/发布构建，禁合入 `develop`）**：`S10-B #5` 真实子进程/冻结/安装版启动器与外部客户端 9 工具握手及撤参重启回退 8 工具（未获授权前诚实记 `NOT_EXECUTED`） | `NOT_EXECUTED` |
+| S11 | BE-002、QA / 事务故障注入 | `run_id` 唯一单条 `usage_records`、含重试与空结果、部分失败/取消/CAS 冲突及纪要冲突独立结算已知消耗、删会不补账、主动触发前置零额外调用、方案 A（隔离专题分支全量验收后整体合入 `develop`，不新增桌面运行期开关） | `NOT_EXECUTED` |
+| S12 | FE-001、QA / Vitest+桌面 | 51+ 场会议跨页定位原句、脏草稿保护、短报只取纪要非行动段+结构化未完成待办、剪贴板三态反馈、零外发 | `NOT_EXECUTED` |
+| S13 | BE-002/003、QA / 隔离脱敏副本 | 未检查点 WAL 一致性备份、`integrity_check`/`foreign_key_check`、裸 v7 写 v8 损坏反例、正式停写/兼容降级路径、模拟恢复差异披露 | `NOT_EXECUTED` |
+
+> S13 严禁在真实用户数据目录执行破坏性演练；所有协议桩测试不得归类为 `REAL`。

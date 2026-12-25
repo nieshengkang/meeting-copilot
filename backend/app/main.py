@@ -335,6 +335,7 @@ def create_app(
         allow_credentials=False,
         allow_methods=["GET", "PUT", "PATCH", "POST", "DELETE", "OPTIONS"],
         allow_headers=["Content-Type", "X-MC-Token", "Accept"],
+        expose_headers=["Content-Disposition"],
     )
 
     register_exception_handlers(app)
