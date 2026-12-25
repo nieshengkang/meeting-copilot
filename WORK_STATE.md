@@ -2,15 +2,15 @@
 
 > 唯一当前状态入口。严禁靠聊天历史推测项目进度；本文件保持“一页纸”精简，历史版本归档至 `planning/history/`。
 
-- **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.13.3 生产稳定版）`
+- **PROJECT**: `Meeting Copilot（会议需求评审助手 V1.14.0 发版准备）`
 - **MODE**: `FULL`
-- **STATE_VERSION**: `95.0`
+- **STATE_VERSION**: `96.0`
 - **UPDATED_AT**: `2026-12-25`
-- **CURRENT_PHASE**: `W2_WAVE_22_DEVELOP_MERGED（Wave 22 三条专题 PR 全部合入 develop：PR #144 核心主线 c7cafb9 / PR #145 MCP Tier 1 738ff94 / PR #146 OPS 安装器保护 79f001b；授权隔离 Tier 2 S10-B #5 实测通过且 origin/develop 保持 MCP_ACTION_ITEMS_BUILD_ENABLED=False；develop@79f001b 全量预览安装包已在 wt-wave-22-preview 构建核验（262.32 MB，SHA256 6C276D3C...A879，包内二进制 fail-closed 8 工具）；M22-OPS-001 保留 REVIEW 待发 main 前补干净 VM 与 GUI/UAC 实测；v1.13.3 仍为当前本地生产基线）`
-- **CURRENT_STATUS**: `STABLE_V1_13_3（Meeting-Copilot-Setup-1.13.3-x64.exe 274,938,199 B / 262.20 MB，SHA256 9CFC0A61CC5D3ED075D7807FD13D3CF70C738E5D6E76B54945BA12272711A246；verify-update-assets PASS 12 / FAIL 0；未签名 / 未配更新源；本次不自动上传 GitHub Release）`
+- **CURRENT_PHASE**: `V1_14_0_RELEASE_PREP（Wave 22 全部 4 条 PR 已合入 develop@12491c5；v1.14.0 候选安装包已在 wt-v1.14.0-release 构建核验（262.32 MB，SHA256 FB46172D...B9821D9，冒烟 12/12，verify-update-assets PASS 12/FAIL 0，包内 MCP fail-closed 8 工具）；待人工 CTO 终审合入 chore/v1.14.0-release → develop & main）`
+- **CURRENT_STATUS**: `RELEASE_CANDIDATE_V1_14_0（Meeting-Copilot-Setup-1.14.0-x64.exe 275,064,043 B / 262.32 MB，SHA256 FB46172DA7F5F991B926E40A1CB62B5F480621F102E4AAD83C748C327B9821D9；verify-update-assets PASS 12 / FAIL 0；未签名 / 未配更新源；本次不自动上传 GitHub Release）`
 - **VERIFIED_BASELINE**: `develop = 6e809b6（含 PR #139/#140/#141/#143，同步 v1.13.3）；Meeting-Copilot-Setup-1.13.3-x64.exe（274,938,199 B，SHA256 9CFC0A61CC5D3ED075D7807FD13D3CF70C738E5D6E76B54945BA12272711A246）`
-- **NEXT_PHASE**: `待人工 CTO 决策：① 批准合入 Wave 22 收口文档 PR（docs/wave-22-closeout-ledgers → develop）；② 启动 v1.14.0 发版准备（合入 main 前补干净 VM 覆盖/卸载往返与交互式 GUI/UAC S7 收口 M22-OPS-001，以及真云/真声卡/真桌面验收，或明确豁免）；③ 开启 Wave 23 规划（OD-031/032/035/041/042 择项立项）；预览包保留于 wt-wave-22-preview`
-- **CURRENT_AUTHORIZATION**: 2026-12-25 人工 CTO 确认 [23 号裁决](docs/01-prd/23-Wave22-结构化行动项与内置纪要模板增量裁决-v1.0.md)与 [24 号裁决](docs/01-prd/24-Wave22-MCP只读行动项查询增量裁决-v1.0.md)，已批准并完成：① 核心主线 PR #144 合入 `develop@c7cafb9`；② MCP Tier 1 PR #145 合入 `develop@738ff94`（默认 `False`）；③ `M22-OPS-001` PR #146 合入 `develop@79f001b`；④ 隔离分支 **Tier 2（`S10-B #5`）实测**（`wt-wave-22-mcp-tier2`，不推不合 `True`）。**仍未授权合并 `main`、将 `True` 合入 `develop` 或执行生产数据库迁移。**
+- **NEXT_PHASE**: `待人工 CTO 终审：① 确认/豁免 M22-OPS-001 干净 VM 与 GUI/UAC S7 及真云/真声卡/真桌面实测；② 批准合入 chore/v1.14.0-release → develop 与 → main（及是否上传 GitHub Release）；③ 后续开启 Wave 23 规划（OD-031/032/035/041/042）`
+- **CURRENT_AUTHORIZATION**: 2026-12-25 人工 CTO 批准合入 PR #147（`develop@12491c5`）并**启动 `v1.14.0` 发版准备**（`chore/v1.14.0-release`，`wt-v1.14.0-release`）。已完成版本升号、安装包构建与校验及发布说明编写；**仍未授权合并 `main`、将 MCP 门控改为 `True` 或上传 GitHub Release。**
 - **WAVE_22**: [计划](planning/WAVE_22_PLAN.md) · [决策台账](planning/OPEN_DECISIONS.md)（OD-044/045 CLOSED） · [任务目录](planning/ISSUE_CATALOG.csv) · [阻断队列](planning/BLOCKED_QUEUE.md) · [Tier 2 报告](planning/progress/2026-12-25/wave-22/mcp/TIER2_ACCEPTANCE_REPORT.md) · [OPS 报告](planning/progress/2026-12-25/wave-22/ops/ACCEPTANCE_REPORT.md)。OD-031/032/035/041/042 仍 OPEN。`origin/develop` 保持 `MCP_ACTION_ITEMS_BUILD_ENABLED=False`（默认 8 工具）。`M22-OPS-001` 干净 VM/GUI/UAC、真云/真声卡/真桌面与登录态外部 LLM `tools/call` 仍为 `NOT_EXECUTED`。
 - **PREVIOUS_AUTHORIZATION**: `2026-12-12 用户批准 Wave 17 规划、CCR-015、CCR-016、OD-038 并授权开工，同日批准合入 PR #103（接受 M17-BE-002 AC-1 未达成）；2026-12-13 批准 CCR-017 并批准合入 PR #104；2026-12-14 批准发布 v1.11.0（合入 main）；同日指示开启 Wave 18（可观测性 / 声纹重聚类 / 自动更新与签名）并批准 CCR-014 与 CCR-018；同日批准合入 PR #108；同日批准发布 v1.12.0（合入 main）；同日批准合入 PR #112；2026-12-15 批准 CCR-019 与 21 号增量裁决并批准合入 PR #113、PR #114；2026-12-16 批准发布 v1.12.1（合入 main）；2026-12-19 批准 22 号裁决 / CCR-013（本地只读 MCP Server）并批准合入 PR #119；同日批准发布 v1.12.2（合入 main）；2026-12-22 用户指示按 WAVE_21_PLAN 开始工作（Wave 21 开工）；同日 codex 核对需返工，完成 Wave 21-R1 及 Wave 21-R2（R1–R10 四轮独立复核「建议合并」）；2026-12-23 用户批准 PR #122（3fbd8bc）、CCR-020（PR #124）、D1–D6 方案 A（OD-043 / PR #125）、PR #126（dc2020a）、PR #127（6f2fc99）、PR #128（9310f7b），批准发布 v1.13.0（PR #129 main / PR #130 develop + Release 上传），并指示完成真机验收、排查修复 3 项 P1 缺陷及同步验收台账；2026-12-24 授权推送合并 PR #131、重建并发布 v1.13.1/v1.13.2 安装包、确认完成 v1.13.2 人工 3 项物理动作补测并豁免 OD-041/OD-042/腾讯 ASR 外部项收口 M21-QA-002`
 
