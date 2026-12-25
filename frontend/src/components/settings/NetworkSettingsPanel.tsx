@@ -4,10 +4,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Loader2,
-  Lock,
-  PlugZap,
   RefreshCw,
-  ShieldCheck,
   Wifi,
   XCircle,
 } from 'lucide-react';
@@ -18,6 +15,14 @@ import { getCopilotBridge } from '../../services/bridgeClient';
 import { useConnectionStore } from '../../stores/connectionStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { Badge, Button, Input, cn } from '../ui';
+import {
+  SETTINGS_SELECT_CLASS,
+  SettingsGroup,
+  SettingsNoticeStrip,
+  SettingsPageHeader,
+  SettingsRow,
+  SettingsSurface,
+} from './SettingsSectionLayout';
 
 const NETWORK_MODES: ReadonlyArray<{
   value: NetworkMode;
@@ -26,23 +31,23 @@ const NETWORK_MODES: ReadonlyArray<{
 }> = [
   {
     value: 'auto',
-    label: '自动（推荐）',
-    desc: '先直连；仅 DNS、TCP/TLS 网络失败时回退到 Windows 系统代理。401/403 不重试。',
+    label: '自动推荐',
+    desc: '优先直连，网络异常时自动回退系统代理（鉴权失败不重试）。',
   },
   {
     value: 'direct',
     label: '强制直连',
-    desc: '忽略所有环境代理变量，直接连接服务商。适合公司网络不限制出站的电脑。',
+    desc: '直接连接服务商，忽略系统与环境变量代理。',
   },
   {
     value: 'system',
     label: '系统代理',
-    desc: '使用 Electron 解析的 Windows 系统代理/PAC。系统代理不可用时会明确报错。',
+    desc: '使用操作系统代理设置，修改后需重启本地引擎生效。',
   },
   {
     value: 'custom',
     label: '自定义代理',
-    desc: '使用本机填写的 HTTP/HTTPS/SOCKS 代理；代理密码由本机系统加密保存。',
+    desc: '使用下方填写的代理服务器，密码仅在本机加密保存。',
   },
 ];
 
@@ -52,6 +57,21 @@ const PROXY_PROTOCOLS = [
   { value: 'socks5', label: 'SOCKS5' },
   { value: 'socks5h', label: 'SOCKS5H' },
 ] as const;
+
+const SERVICE_LABELS: Record<string, string> = {
+  llm: '解释大模型',
+  embedding: '向量模型',
+  asr: '语音识别',
+};
+
+const STAGE_LABELS: Record<string, string> = {
+  dns: '域名解析',
+  tcp: '连接建立',
+  tls: '安全握手',
+  https: '接口连通',
+  http: '接口连通',
+  ws: '实时通道',
+};
 
 function parseProxyEndpoint(raw: string): { protocol: string; host: string; port: string } {
   const fallback = { protocol: 'http', host: '', port: '' };
@@ -83,24 +103,20 @@ function composeProxyUrl(protocol: string, host: string, port: string): string {
   return `${protocol}://${hostPart}${cleanedPort ? `:${cleanedPort}` : ''}`;
 }
 
-function checkStatusTone(check: NetworkCheck): string {
-  if (check.status === 'ok') {
-    return 'border-status-success/25 bg-status-success/10 text-emerald-800 dark:text-emerald-200';
-  }
-  if (check.status === 'failed') {
-    return 'border-status-danger/25 bg-status-danger/10 text-rose-800 dark:text-rose-200';
-  }
-  return 'border-hairline bg-subtle/50 text-ink-secondary';
-}
-
-function CheckStatusIcon({ check }: { check: NetworkCheck }) {
-  if (check.status === 'ok') {
-    return <CheckCircle2 className="h-4 w-4 text-status-success" />;
-  }
-  if (check.status === 'failed') {
-    return <XCircle className="h-4 w-4 text-status-danger" />;
-  }
-  return <AlertTriangle className="h-4 w-4 text-ink-muted" />;
+function CheckStatusDot({ check }: { check: NetworkCheck }) {
+  return (
+    <span
+      className={cn(
+        'h-[7px] w-[7px] shrink-0 rounded-full',
+        check.status === 'ok'
+          ? 'bg-status-success'
+          : check.status === 'failed'
+            ? 'bg-status-danger'
+            : 'bg-ink-muted',
+      )}
+      aria-hidden="true"
+    />
+  );
 }
 
 export function NetworkSettingsPanel() {
@@ -161,7 +177,7 @@ export function NetworkSettingsPanel() {
         proxyUrl: null,
         raw: '',
         source: 'none',
-        message: '当前预览环境无法访问 Electron 系统代理解析接口',
+        message: '当前预览环境无法读取系统代理设置',
       });
       return;
     }
@@ -201,7 +217,7 @@ export function NetworkSettingsPanel() {
       setProxyPasswordDraft('');
       toast.success(
         result.synced
-          ? '代理密码已加密保存并同步到本地引擎内存'
+          ? '代理密码已加密保存并同步到本地引擎'
           : '代理密码已加密保存，将在本地引擎就绪后同步',
       );
     } catch {
@@ -228,7 +244,7 @@ export function NetworkSettingsPanel() {
     setRestartingEngine(true);
     try {
       await restartBackend();
-      toast.success('本地引擎已重启；Windows 系统代理将按当前设置重新解析');
+      toast.success('本地引擎已重启，代理设置已按当前配置重新加载');
       void refreshSystemProxy();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : String(err));
@@ -249,394 +265,395 @@ export function NetworkSettingsPanel() {
     }
   };
 
-  const needsSystemProxy = settings.network.mode === 'system' || settings.network.mode === 'auto';
+  const activeModeMeta =
+    NETWORK_MODES.find((item) => item.value === settings.network.mode) ?? NETWORK_MODES[0];
+  const needsSystemProxy =
+    settings.network.mode === 'system' || settings.network.mode === 'auto';
   const customMissingUrl =
     settings.network.mode === 'custom' && !settings.network.proxy_url.trim();
 
   return (
-    <div className="space-y-[18px]" data-testid="settings-panel-network">
-      <section className="rounded-[12px] border border-hairline bg-surface px-[24px] py-[22px] shadow-card">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-[10px]">
-            <h2 className="text-[15.5px] font-bold leading-[22px] text-ink-primary">
-              跨电脑网络策略（仅本机生效）
-            </h2>
-            <span className="rounded-[5px] bg-subtle px-[8px] py-[2px] text-[11px] font-medium leading-[16px] text-ink-secondary">
-              不随配置导出
-            </span>
-          </div>
-
-          <button
-            type="button"
+    <div className="space-y-4" data-testid="settings-panel-network">
+      <SettingsPageHeader
+        title="网络"
+        description="配置联网方式与代理，仅对本机生效且不随导出包迁移"
+        actions={
+          <Button
+            variant="secondary"
+            size="sm"
             data-testid="settings-network-diagnose-btn"
             disabled={!apiClient || networkDiagnosticsLoading}
             onClick={() => void handleDiagnose()}
-            className="inline-flex items-center gap-1.5 rounded-[8px] border border-border-soft bg-surface px-[12px] py-[6px] text-[12.5px] font-medium leading-[18px] text-ink-primary transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
           >
             {networkDiagnosticsLoading ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin text-brand" />
             ) : (
-              <Activity className="h-3.5 w-3.5 text-brand" />
+              <Activity className="h-3.5 w-3.5 text-ink-secondary" />
             )}
-            <span>{networkDiagnosticsLoading ? '诊断中…' : '一键网络诊断'}</span>
-          </button>
-        </div>
+            <span>{networkDiagnosticsLoading ? '诊断中…' : '网络诊断'}</span>
+          </Button>
+        }
+      />
 
-        <p className="mt-1.5 text-[12px] leading-[18px] text-ink-secondary">
-          LLM、Embedding 与云端实时 ASR 共用同一策略；环境变量中的 HTTP_PROXY / HTTPS_PROXY 不会被子进程继承。
-        </p>
-
-        {/* Screen J Panel 1: 2x2 Radio-Dot Mode Cards */}
-        <div className="mt-[16px] grid grid-cols-1 gap-[12px] sm:grid-cols-2">
-          {NETWORK_MODES.map((mode) => {
-            const active = settings.network.mode === mode.value;
-            return (
-              <button
-                key={mode.value}
-                type="button"
-                data-testid={`settings-network-mode-${mode.value}`}
-                aria-pressed={active}
-                onClick={() => updateNetwork({ mode: mode.value })}
-                className={cn(
-                  'rounded-[10px] border p-[14px] text-left transition-all',
-                  active
-                    ? 'border-[1.5px] border-brand bg-callout'
-                    : 'border-hairline bg-canvas hover:border-border-soft',
-                )}
-              >
-                <div className="flex items-center gap-[8px]">
+      <SettingsSurface>
+        {/* Group 1: 连接方式 */}
+        <SettingsGroup title="连接方式">
+          <div
+            role="group"
+            aria-label="网络连接方式"
+            className="grid grid-cols-2 gap-1 rounded-[8px] bg-subtle p-[3px] sm:grid-cols-4"
+          >
+            {NETWORK_MODES.map((mode) => {
+              const active = settings.network.mode === mode.value;
+              return (
+                <button
+                  key={mode.value}
+                  type="button"
+                  data-testid={`settings-network-mode-${mode.value}`}
+                  aria-pressed={active}
+                  onClick={() => updateNetwork({ mode: mode.value })}
+                  className={cn(
+                    'flex h-[34px] items-center justify-center gap-2 rounded-[6px] px-3 text-[12.5px] leading-[18px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40',
+                    active
+                      ? 'bg-surface font-medium text-brand shadow-soft'
+                      : 'font-normal text-ink-secondary hover:text-ink-primary',
+                  )}
+                >
                   <span
                     className={cn(
                       'inline-flex h-[12px] w-[12px] shrink-0 items-center justify-center rounded-full border-[1.5px]',
-                      active
-                        ? 'border-brand bg-brand'
-                        : 'border-[#C9CDD4] bg-surface dark:border-[#4B5263]',
+                      active ? 'border-brand' : 'border-border-soft bg-surface',
                     )}
                     aria-hidden="true"
-                  />
-                  <span
-                    className={cn(
-                      'text-[13.5px] font-bold leading-[19px]',
-                      active ? 'text-brand dark:text-brand-hover' : 'text-ink-primary',
-                    )}
                   >
-                    {mode.label}
+                    {active ? (
+                      <span className="h-[6px] w-[6px] rounded-full bg-brand" />
+                    ) : null}
                   </span>
-                </div>
-                <p className="mt-[6px] text-[12px] leading-[18px] text-ink-secondary">
-                  {mode.desc}
-                </p>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Screen J Panel 1: Compact Green Diagnostic Summary Strip */}
-        {networkDiagnostics ? (
-          <div
-            className={cn(
-              'mt-[14px] flex flex-wrap items-center gap-x-[20px] gap-y-1.5 rounded-[8px] px-[14px] py-[9px] text-[12px] font-medium leading-[17px]',
-              networkDiagnostics.ok
-                ? 'bg-success-soft text-[#059669] dark:text-[#34D399]'
-                : 'bg-danger-soft text-status-danger',
-            )}
-          >
-            {networkDiagnostics.checks.map((check) => (
-              <span
-                key={check.id}
-                className="tabular-nums-strict inline-flex items-center gap-[6px]"
-              >
-                <span
-                  className={cn(
-                    'h-[7px] w-[7px] rounded-full',
-                    check.status === 'ok'
-                      ? 'bg-status-success'
-                      : check.status === 'failed'
-                        ? 'bg-status-danger'
-                        : 'bg-ink-muted',
-                  )}
-                />
-                <span>
-                  {check.service.toUpperCase()} {check.stage.toUpperCase()} {check.latency_ms}ms
-                </span>
-              </span>
-            ))}
+                  <span className="truncate">{mode.label}</span>
+                </button>
+              );
+            })}
           </div>
-        ) : null}
+          <p className="mt-2.5 text-[12px] leading-[18px] text-ink-secondary">
+            {activeModeMeta.desc}
+          </p>
+        </SettingsGroup>
 
+        {/* Group 2a: 系统代理检测（auto / system 模式） */}
         {needsSystemProxy ? (
-          <div className="mt-4 rounded-xl border border-hairline bg-subtle/40 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <div className="text-xs font-semibold text-ink-primary">Windows 系统代理</div>
-                <p className="mt-0.5 text-[11px] text-ink-secondary">
-                  Electron 通过 Chromium session.resolveProxy 解析 WinINET/PAC；
-                  修改 Windows 代理后需重启本地引擎生效。PAC 当前以 DashScope
-                  目标为主进行解析；若企业 PAC 按域名返回不同代理，请优先使用自定义代理。
-                </p>
-              </div>
-              <Button
-                variant="secondary"
-                size="xs"
-                data-testid="settings-network-refresh-system-proxy"
-                disabled={resolvingSystemProxy}
-                onClick={() => void refreshSystemProxy()}
-              >
-                <RefreshCw
-                  className={cn('h-3.5 w-3.5', resolvingSystemProxy && 'animate-spin')}
-                />
-                <span>{resolvingSystemProxy ? '解析中…' : '检测系统代理'}</span>
-              </Button>
-            </div>
+          <SettingsGroup title="系统代理" contentClassName="mt-1">
+            <SettingsRow
+              label="检测当前系统代理"
+              description="读取操作系统代理配置；若企业按域名分流，建议改用自定义代理。"
+              control={
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  data-testid="settings-network-refresh-system-proxy"
+                  disabled={resolvingSystemProxy}
+                  onClick={() => void refreshSystemProxy()}
+                >
+                  <RefreshCw
+                    className={cn('h-3.5 w-3.5', resolvingSystemProxy && 'animate-spin')}
+                  />
+                  <span>{resolvingSystemProxy ? '检测中…' : '检测系统代理'}</span>
+                </Button>
+              }
+            />
             {systemProxyInfo ? (
-              <div
-                className={cn(
-                  'mt-3 flex items-start gap-2 rounded-lg border px-3 py-2 text-[11px]',
+              <SettingsNoticeStrip
+                className="mb-1"
+                tone={
                   systemProxyInfo.state === 'proxy'
-                    ? 'border-status-success/25 bg-status-success/10 text-emerald-800 dark:text-emerald-200'
+                    ? 'success'
                     : systemProxyInfo.state === 'direct'
-                      ? 'border-hairline bg-surface text-ink-secondary'
-                      : 'border-status-danger/25 bg-status-danger/10 text-rose-700 dark:text-rose-300',
-                )}
+                      ? 'info'
+                      : 'danger'
+                }
+                icon={
+                  systemProxyInfo.state === 'proxy' ? (
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                  ) : systemProxyInfo.state === 'direct' ? (
+                    <Wifi className="h-3.5 w-3.5 text-ink-muted" />
+                  ) : (
+                    <XCircle className="h-3.5 w-3.5" />
+                  )
+                }
               >
-                {systemProxyInfo.state === 'proxy' ? (
-                  <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-status-success" />
-                ) : systemProxyInfo.state === 'direct' ? (
-                  <Wifi className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-muted" />
-                ) : (
-                  <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-status-danger" />
-                )}
-                <span>{systemProxyInfo.message}</span>
-              </div>
+                <span className="text-ink-primary">{systemProxyInfo.message}</span>
+              </SettingsNoticeStrip>
             ) : null}
-          </div>
+          </SettingsGroup>
         ) : null}
 
+        {/* Group 2b: 自定义代理服务器（custom 模式） */}
         {settings.network.mode === 'custom' ? (
-          <div className="mt-4 space-y-4 rounded-xl border border-hairline bg-subtle/40 p-4">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-              <div className="sm:col-span-3">
-                <label className="block text-xs font-medium text-ink-secondary">协议</label>
-                <select
-                  data-testid="settings-network-proxy-protocol"
-                  value={proxyProtocol}
-                  onChange={(e) => applyProxyEndpoint({ protocol: e.target.value })}
-                  className="mt-1.5 h-9 w-full rounded-lg border border-border-soft bg-surface px-2.5 text-xs text-ink-primary"
-                >
-                  {PROXY_PROTOCOLS.map((item) => (
-                    <option key={item.value} value={item.value}>
-                      {item.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="sm:col-span-6">
-                <label className="block text-xs font-medium text-ink-secondary">代理地址</label>
-                <Input
-                  data-testid="settings-network-proxy-host"
-                  value={proxyHost}
-                  onChange={(e) => applyProxyEndpoint({ host: e.target.value })}
-                  placeholder="127.0.0.1 或 proxy.company.local"
-                  className="mt-1.5"
-                />
-              </div>
-              <div className="sm:col-span-3">
-                <label className="block text-xs font-medium text-ink-secondary">端口</label>
-                <Input
-                  data-testid="settings-network-proxy-port"
-                  inputMode="numeric"
-                  value={proxyPort}
-                  onChange={(e) =>
-                    applyProxyEndpoint({ port: e.target.value.replace(/[^\d]/g, '') })
-                  }
-                  placeholder="7890"
-                  className="mt-1.5"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label className="block text-xs font-medium text-ink-secondary">
-                  代理用户名（可选）
-                </label>
-                <Input
-                  data-testid="settings-network-proxy-username"
-                  value={settings.network.proxy_username}
-                  onChange={(e) => updateNetwork({ proxy_username: e.target.value })}
-                  placeholder="仅自定义代理需要时填写"
-                  autoComplete="off"
-                  className="mt-1.5"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-ink-secondary">
-                  代理密码（仅本机加密保存）
-                </label>
-                <div className="mt-1.5 flex gap-2">
-                  <Input
-                    data-testid="settings-network-proxy-password"
-                    type="password"
-                    autoComplete="new-password"
-                    value={proxyPasswordDraft}
-                    onChange={(e) => setProxyPasswordDraft(e.target.value)}
-                    placeholder={
-                      settings.network.has_proxy_password
-                        ? '已加密保存；留空表示不修改'
-                        : '未保存代理密码'
-                    }
-                  />
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    data-testid="settings-network-save-proxy-password"
-                    disabled={savingProxyPassword || !bridge}
-                    onClick={() => void handleSaveProxyPassword()}
+          <SettingsGroup title="代理服务器" contentClassName="mt-1">
+            <div className="divide-y divide-hairline">
+              <SettingsRow
+                htmlFor="network-proxy-protocol"
+                label="协议"
+                description="支持常见 HTTP 与 SOCKS 代理协议。"
+                control={
+                  <select
+                    id="network-proxy-protocol"
+                    data-testid="settings-network-proxy-protocol"
+                    value={proxyProtocol}
+                    onChange={(e) => applyProxyEndpoint({ protocol: e.target.value })}
+                    className={cn(SETTINGS_SELECT_CLASS, 'sm:w-[320px]')}
                   >
-                    {savingProxyPassword ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Lock className="h-3.5 w-3.5" />
-                    )}
-                    <span>保存</span>
-                  </Button>
-                </div>
-                <div className="mt-1.5 flex items-center gap-2 text-[11px] text-ink-secondary">
-                  <span>
-                    {settings.network.has_proxy_password
-                      ? '本机已保存代理密码'
-                      : '未保存代理密码'}
+                    {PROXY_PROTOCOLS.map((item) => (
+                      <option key={item.value} value={item.value}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </select>
+                }
+              />
+
+              <SettingsRow
+                htmlFor="network-proxy-host"
+                label="地址"
+                description="填写代理服务器主机名或内网地址。"
+                control={
+                  <Input
+                    id="network-proxy-host"
+                    inputSize="sm"
+                    data-testid="settings-network-proxy-host"
+                    value={proxyHost}
+                    onChange={(e) => applyProxyEndpoint({ host: e.target.value })}
+                    placeholder="例如 proxy.company.local"
+                    className="h-[34px] w-full sm:w-[320px]"
+                  />
+                }
+              />
+
+              <SettingsRow
+                htmlFor="network-proxy-port"
+                label="端口"
+                description="代理服务监听端口号。"
+                control={
+                  <Input
+                    id="network-proxy-port"
+                    inputSize="sm"
+                    data-testid="settings-network-proxy-port"
+                    inputMode="numeric"
+                    value={proxyPort}
+                    onChange={(e) =>
+                      applyProxyEndpoint({ port: e.target.value.replace(/[^\d]/g, '') })
+                    }
+                    placeholder="7890"
+                    className="tabular-nums-strict h-[34px] w-full sm:w-[320px]"
+                  />
+                }
+              />
+
+              <SettingsRow
+                htmlFor="network-proxy-username"
+                label="用户名"
+                description="可选，仅在代理需要认证时填写。"
+                control={
+                  <Input
+                    id="network-proxy-username"
+                    inputSize="sm"
+                    data-testid="settings-network-proxy-username"
+                    value={settings.network.proxy_username}
+                    onChange={(e) => updateNetwork({ proxy_username: e.target.value })}
+                    placeholder="可选"
+                    autoComplete="off"
+                    className="h-[34px] w-full sm:w-[320px]"
+                  />
+                }
+              />
+
+              <SettingsRow
+                htmlFor="network-proxy-password"
+                label="密码"
+                description={
+                  <span className="inline-flex flex-wrap items-center gap-2">
+                    <span>
+                      {settings.network.has_proxy_password
+                        ? '已加密保存，留空表示不修改。'
+                        : '可选，仅在本机加密保存。'}
+                    </span>
+                    {settings.network.has_proxy_password ? (
+                      <button
+                        type="button"
+                        data-testid="settings-network-clear-proxy-password"
+                        className="font-medium text-status-danger hover:underline disabled:opacity-50"
+                        disabled={clearingProxyPassword}
+                        onClick={() => void handleClearProxyPassword()}
+                      >
+                        清除密码
+                      </button>
+                    ) : null}
                   </span>
-                  {settings.network.has_proxy_password ? (
-                    <button
-                      type="button"
-                      data-testid="settings-network-clear-proxy-password"
-                      className="text-status-danger hover:underline"
-                      disabled={clearingProxyPassword}
-                      onClick={() => void handleClearProxyPassword()}
+                }
+                control={
+                  <div className="flex w-full items-center gap-2 sm:w-[320px]">
+                    <Input
+                      id="network-proxy-password"
+                      inputSize="sm"
+                      data-testid="settings-network-proxy-password"
+                      type="password"
+                      autoComplete="new-password"
+                      value={proxyPasswordDraft}
+                      onChange={(e) => setProxyPasswordDraft(e.target.value)}
+                      placeholder={
+                        settings.network.has_proxy_password ? '留空不修改' : '可选'
+                      }
+                      className="h-[34px] min-w-0 flex-1"
+                    />
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      data-testid="settings-network-save-proxy-password"
+                      disabled={savingProxyPassword || !bridge}
+                      onClick={() => void handleSaveProxyPassword()}
                     >
-                      清除
-                    </button>
-                  ) : null}
-                </div>
-              </div>
+                      {savingProxyPassword ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : null}
+                      <span>保存</span>
+                    </Button>
+                  </div>
+                }
+              />
             </div>
 
             {customMissingUrl ? (
-              <div className="flex items-start gap-2 rounded-lg border border-status-warning/30 bg-status-warning/10 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-200">
-                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                <span>自定义代理模式需要填写协议、地址与端口，否则连通性测试会返回 NETWORK_PROXY_FAILED。</span>
-              </div>
+              <SettingsNoticeStrip
+                tone="warning"
+                className="mt-2"
+                icon={<AlertTriangle className="h-3.5 w-3.5" />}
+              >
+                <span className="text-ink-primary">
+                  请填写协议、代理地址与端口后再进行网络检测。
+                </span>
+              </SettingsNoticeStrip>
             ) : null}
-          </div>
+          </SettingsGroup>
         ) : null}
 
-        <div className="mt-4">
-          <label className="block text-xs font-medium text-ink-secondary">
-            NO_PROXY 直连列表
-          </label>
-          <Input
-            data-testid="settings-network-no-proxy"
-            value={settings.network.no_proxy}
-            onChange={(e) => updateNetwork({ no_proxy: e.target.value })}
-            placeholder="localhost,127.0.0.1,.company.internal"
-            className="mt-1.5"
-          />
-          <p className="mt-1 text-[11px] text-ink-muted">
-            localhost、127.0.0.1 与 ::1 永远直连；支持域名后缀与单条 IP/CIDR。
-          </p>
-        </div>
-
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-4">
-          <span className="inline-flex items-center gap-1.5 text-[11.5px] text-ink-muted">
-            <ShieldCheck className="h-3.5 w-3.5 text-status-success" />
-            <span>
-              代理地址与密码属于本机配置，不会进入设置导出包 ·{' '}
-              {saving ? '正在保存' : dirty ? '待自动保存' : '已保存'}
-            </span>
-          </span>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              data-testid="settings-network-restart-engine"
-              disabled={restartingEngine}
-              onClick={() => void handleRestartEngine()}
-            >
-              <RefreshCw
-                className={cn('h-3.5 w-3.5', restartingEngine && 'animate-spin')}
+        {/* Group 3: 直连例外 */}
+        <SettingsGroup title="直连例外" contentClassName="mt-1">
+          <SettingsRow
+            htmlFor="network-no-proxy"
+            label="直连地址列表"
+            description="本地回环地址始终直连；支持域名后缀与内网网段，以逗号分隔。"
+            control={
+              <Input
+                id="network-no-proxy"
+                inputSize="sm"
+                data-testid="settings-network-no-proxy"
+                value={settings.network.no_proxy}
+                onChange={(e) => updateNetwork({ no_proxy: e.target.value })}
+                placeholder="例如 .company.internal"
+                className="h-[34px] w-full sm:w-[320px]"
               />
-              <span>{restartingEngine ? '重启中…' : '重启引擎使系统代理生效'}</span>
-            </Button>
-          </div>
-        </div>
-      </section>
+            }
+          />
+        </SettingsGroup>
 
-      {networkDiagnosticsError ? (
-        <div
-          role="alert"
-          className="flex items-start gap-2 rounded-xl border border-status-danger/25 bg-status-danger/10 p-4 text-xs text-rose-700 dark:text-rose-300"
-        >
-          <XCircle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{networkDiagnosticsError}</span>
-        </div>
-      ) : null}
-
-      {networkDiagnostics ? (
-        <section className="rounded-xl border border-hairline bg-surface p-5 shadow-soft">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <PlugZap className="h-4 w-4 text-brand dark:text-brand-hover" />
-              <h2 className="text-[15px] font-semibold text-ink-primary">网络诊断结果</h2>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="default" size="sm" shape="pill">
-                模式：{networkDiagnostics.mode}
-              </Badge>
-              <Badge
-                variant={networkDiagnostics.ok ? 'success' : 'danger'}
-                size="sm"
-                shape="pill"
+        {/* Group 4: 诊断结果（仅在发起诊断或出错后显示，合并为单组无重复） */}
+        {networkDiagnosticsError || networkDiagnostics ? (
+          <SettingsGroup
+            title="连通性诊断结果"
+            description={
+              networkDiagnostics
+                ? networkDiagnostics.proxy.configured
+                  ? `当前路径：${networkDiagnostics.proxy.source} ${networkDiagnostics.proxy.url}`
+                  : '当前路径：未使用代理（直连）'
+                : undefined
+            }
+            badge={
+              networkDiagnostics ? (
+                <Badge
+                  variant={networkDiagnostics.ok ? 'success' : 'danger'}
+                  size="sm"
+                  shape="pill"
+                >
+                  {networkDiagnostics.ok ? '核心链路可达' : '存在失败项'}
+                </Badge>
+              ) : undefined
+            }
+          >
+            {networkDiagnosticsError ? (
+              <SettingsNoticeStrip
+                tone="danger"
+                role="alert"
+                icon={<XCircle className="h-3.5 w-3.5" />}
+                className="mb-2"
               >
-                {networkDiagnostics.ok ? '核心链路可达' : '存在失败项'}
-              </Badge>
-            </div>
-          </div>
+                <span className="text-ink-primary">{networkDiagnosticsError}</span>
+              </SettingsNoticeStrip>
+            ) : null}
 
-          <div className="mt-3 rounded-lg bg-subtle/50 px-3 py-2 text-[11px] text-ink-secondary">
-            代理：{networkDiagnostics.proxy.configured
-              ? `${networkDiagnostics.proxy.source} ${networkDiagnostics.proxy.url}`
-              : '未使用代理'}
-          </div>
-
-          <div className="mt-4 space-y-2" data-testid="settings-network-diagnostics-list">
-            {networkDiagnostics.checks.map((check) => (
+            {networkDiagnostics ? (
               <div
-                key={check.id}
-                className={cn('rounded-lg border px-3 py-2.5 text-xs', checkStatusTone(check))}
+                className="divide-y divide-hairline"
+                data-testid="settings-network-diagnostics-list"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 font-medium">
-                    <CheckStatusIcon check={check} />
-                    <span>
-                      {check.service.toUpperCase()} · {check.stage.toUpperCase()} ·{' '}
-                      {check.via === 'proxy' ? '代理路径' : check.via === 'direct' ? '直连路径' : '未发起请求'}
-                    </span>
+                {networkDiagnostics.checks.map((check) => (
+                  <div key={check.id} className="py-3 text-[12px] leading-[18px]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 font-medium text-ink-primary">
+                        <CheckStatusDot check={check} />
+                        <span>
+                          {SERVICE_LABELS[check.service] ?? check.service} ·{' '}
+                          {STAGE_LABELS[check.stage] ?? check.stage}
+                        </span>
+                        <span className="text-[11.5px] font-normal text-ink-muted">
+                          {check.via === 'proxy'
+                            ? '经代理'
+                            : check.via === 'direct'
+                              ? '直连'
+                              : '未发起'}
+                        </span>
+                      </div>
+                      <span className="tabular-nums-strict text-[11.5px] text-ink-secondary">
+                        {check.latency_ms} ms
+                        {check.code ? (
+                          <span className="ml-2 font-mono text-[11px] text-status-danger">
+                            {check.code}
+                          </span>
+                        ) : null}
+                      </span>
+                    </div>
+                    <p className="mt-1 pl-[15px] text-ink-secondary">{check.message}</p>
+                    {check.advice ? (
+                      <p className="mt-0.5 pl-[15px] text-[11.5px] text-ink-muted">
+                        建议：{check.advice}
+                      </p>
+                    ) : null}
                   </div>
-                  <span className="tabular-nums-strict text-[11px] opacity-80">
-                    {check.status} · {check.latency_ms}ms
-                    {check.code ? ` · ${check.code}` : ''}
-                  </span>
-                </div>
-                <p className="mt-1 leading-relaxed">{check.message}</p>
-                {check.advice ? (
-                  <p className="mt-1 text-[11px] opacity-80">建议：{check.advice}</p>
-                ) : null}
+                ))}
               </div>
-            ))}
-          </div>
-        </section>
-      ) : null}
+            ) : null}
+          </SettingsGroup>
+        ) : null}
+
+        {/* Surface Footer: 保存状态 + 重启引擎 */}
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-subtle/40 px-6 py-3.5">
+          <span className="text-[12px] text-ink-secondary">
+            仅本机生效，不随配置导出 ·{' '}
+            {saving ? '正在保存…' : dirty ? '待自动保存' : '已保存'}
+          </span>
+          <Button
+            variant="secondary"
+            size="sm"
+            data-testid="settings-network-restart-engine"
+            disabled={restartingEngine}
+            onClick={() => void handleRestartEngine()}
+          >
+            <RefreshCw
+              className={cn('h-3.5 w-3.5', restartingEngine && 'animate-spin')}
+            />
+            <span>{restartingEngine ? '重启中…' : '重启引擎生效'}</span>
+          </Button>
+        </div>
+      </SettingsSurface>
     </div>
   );
 }

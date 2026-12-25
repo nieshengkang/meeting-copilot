@@ -290,6 +290,7 @@ export interface DataSendScopeListProps {
   mode?: 'all' | 'listening' | 'knowledge';
   testIdPrefix?: string;
   className?: string;
+  variant?: 'cards' | 'rows';
 }
 
 export function DataSendScopeList({
@@ -297,10 +298,33 @@ export function DataSendScopeList({
   mode = 'all',
   testIdPrefix = 'data-send-scope',
   className,
+  variant = 'cards',
 }: DataSendScopeListProps) {
   const rows = buildDataSendScopeRows(settings).filter(
     (row) => mode === 'all' || row.group === mode,
   );
+  if (variant === 'rows') {
+    return (
+      <ul className={className ?? 'divide-y divide-hairline'}>
+        {rows.map((row) => (
+          <li
+            key={row.id}
+            data-testid={`${testIdPrefix}-${row.id}`}
+            data-target-kind={row.target.kind}
+            className="py-2.5 text-[12px] leading-[18px]"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-medium text-ink-primary">{row.label}</span>
+              <span className="text-[11.5px] text-ink-secondary">
+                发送至 <span data-testid={`${testIdPrefix}-${row.id}-target`} className="font-medium text-ink-primary">{row.target.label}</span>
+              </span>
+            </div>
+            <p className="mt-0.5 text-ink-secondary">{row.detail}</p>
+          </li>
+        ))}
+      </ul>
+    );
+  }
   return (
     <ul className={className ?? 'space-y-2'}>
       {rows.map((row) => (
@@ -326,11 +350,13 @@ export function DataSendScopeList({
 export interface DataSendTargetSummaryListProps {
   settings: AppSettings;
   testIdPrefix?: string;
+  variant?: 'cards' | 'rows';
 }
 
 export function DataSendTargetSummaryList({
   settings,
   testIdPrefix = 'data-send-target',
+  variant = 'cards',
 }: DataSendTargetSummaryListProps) {
   const rows = [
     { id: 'asr', label: '语音识别（音频流、热词）', target: resolveAsrTarget(settings) },
@@ -342,6 +368,31 @@ export function DataSendTargetSummaryList({
     { id: 'embedding', label: '向量模型（文档分块）', target: resolveEmbeddingTarget(settings) },
   ];
   const fallback = resolveLlmFallbackTarget(settings);
+  if (variant === 'rows') {
+    return (
+      <div className="rounded-[8px] bg-subtle/60 px-3.5 py-1.5 text-[12px] leading-[18px]">
+        <div className="divide-y divide-hairline">
+          {rows.map((row) => (
+            <div key={row.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+              <span className="text-ink-secondary">{row.label}</span>
+              <span
+                data-testid={`${testIdPrefix}-${row.id}`}
+                data-target-kind={row.target.kind}
+                className="font-medium text-ink-primary"
+              >
+                {row.target.label}
+              </span>
+            </div>
+          ))}
+        </div>
+        {fallback ? (
+          <div className="border-t border-hairline py-2 text-[11.5px] text-ink-muted">
+            备用解释大模型（主模型超时重试时同步接收上述数据）：{fallback.label}
+          </div>
+        ) : null}
+      </div>
+    );
+  }
   return (
     <div className="space-y-1 rounded-lg border border-hairline bg-subtle/45 px-3 py-2 text-[11.5px] leading-[18px]">
       {rows.map((row) => (

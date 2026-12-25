@@ -3,26 +3,20 @@ import {
   AlertTriangle,
   ArrowUpRight,
   CheckCircle2,
-  Download,
+  Cpu,
   Eye,
   EyeOff,
-  FolderOpen,
-  Lock,
-  Cpu,
   FlaskConical,
   Globe2,
   KeyRound,
-  Keyboard,
   Loader2,
+  Lock,
   Mic,
-  Monitor,
   Moon,
   Palette,
   PlugZap,
   Plus,
-  RefreshCw,
   Search,
-  Server,
   ShieldCheck,
   Sliders,
   Sparkles,
@@ -33,13 +27,13 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { MockModeBadge } from '../components/MockModeBadge';
+import { AppearanceSettingsPanel } from '../components/settings/AppearanceSettingsPanel';
+import { AudioSettingsPanel } from '../components/settings/AudioSettingsPanel';
 import {
-  DataSendScopeList,
-  DataSendTargetSummaryList,
-  classifyServiceConfiguration,
-  serviceConfigurationKindLabel,
-} from '../components/meeting/PrivacyConsentModal';
-import { GlobalShortcutsCard } from '../components/settings/GlobalShortcutsCard';
+  DiagnosticsSettingsPanel,
+  type DiagnosticsUpdateStateSnapshot,
+} from '../components/settings/DiagnosticsSettingsPanel';
+import { ExplainSettingsPanel } from '../components/settings/ExplainSettingsPanel';
 import { McpSettingsPanel } from '../components/settings/McpSettingsPanel';
 import { NetworkSettingsPanel } from '../components/settings/NetworkSettingsPanel';
 import {
@@ -53,7 +47,6 @@ import {
   Badge,
   Button,
   Input,
-  Slider,
   Switch,
   cn,
 } from '../components/ui';
@@ -68,13 +61,12 @@ import {
   isAnyMockActive,
   useSettingsStore,
 } from '../stores/settingsStore';
-import { type ThemeMode, useThemeStore } from '../stores/themeStore';
+import { useThemeStore } from '../stores/themeStore';
 import { isFigmaDemoRoute } from '../utils/figmaDemoSeed';
 import {
   LLM_PROFILE_PRESETS,
   type AppSettings,
   type ConnectivityTestResponse,
-  type ExplainVerbosity,
   type SpeakerInfo,
 } from '../types/contract';
 
@@ -104,36 +96,36 @@ const SETTINGS_CATEGORIES: ReadonlyArray<{
   {
     id: 'network',
     label: '网络',
-    description: '配置本机直连/系统代理/自定义代理与网络诊断',
-    shortDesc: '直连优先 / 系统代理 / 诊断',
+    description: '配置联网方式与代理，仅本机生效',
+    shortDesc: '自动回退、系统代理与自定义代理',
     icon: Globe2,
   },
   {
     id: 'audio',
     label: '音频与采集',
-    description: '选择会议扬声器回采设备与个人麦克风输入通道',
-    shortDesc: '双路扬声器回采与麦克风通道',
+    description: '选择会议声音输入输出设备与声纹识别',
+    shortDesc: '输入输出设备与多人声纹识别',
     icon: Volume2,
   },
   {
     id: 'explain',
     label: '解释与分段',
-    description: '自定义人话解释详略档位与语义切分触发灵敏度',
-    shortDesc: '详略档位与 90 字切分阈值',
+    description: '控制解释触发方式、详略档位与分段节奏',
+    shortDesc: '自动解释开关、详略档位与分段',
     icon: Sliders,
   },
   {
     id: 'appearance',
     label: '外观与快捷键',
-    description: '切换浅色/暗黑办公主题、导航形态与常用快捷键',
-    shortDesc: '浅色/暗黑主题与 Alt+Shift+* 热键',
+    description: '调整明暗外观、侧栏布局与常用快捷键',
+    shortDesc: '主题外观、侧栏布局与快捷键',
     icon: Palette,
   },
   {
     id: 'diagnostics',
     label: '系统诊断与安全',
-    description: '查看本地引擎运行状态、加密保护详情与密钥管理',
-    shortDesc: '本地引擎状态与密钥加密管理',
+    description: '查看引擎运行状态、日志诊断与本机密钥',
+    shortDesc: '运行状态、诊断导出与密钥安全',
     icon: ShieldCheck,
   },
   {
@@ -180,65 +172,6 @@ const DASHSCOPE_EMBED_MODELS = [
   { value: 'text-embedding-v3', label: 'text-embedding-v3' },
 ] as const;
 
-const VERBOSITY_CARDS: ReadonlyArray<{
-  value: ExplainVerbosity;
-  title: string;
-  desc: string;
-}> = [
-  {
-    value: 'concise',
-    title: '简洁模式',
-    desc: '只保留「他在说什么」与「你可以问」，适合高节奏会议快速扫读',
-  },
-  {
-    value: 'standard',
-    title: '标准模式',
-    desc: '完整输出四块结构：复述、业务逻辑、历史需求关系与追问建议',
-  },
-  {
-    value: 'detailed',
-    title: '详细模式',
-    desc: '深度拆解业务边界、角色流转与潜在风险推演',
-  },
-];
-
-const THEME_CARDS: ReadonlyArray<{
-  value: ThemeMode;
-  label: string;
-  desc: string;
-  icon: typeof Sun;
-}> = [
-  {
-    value: 'light',
-    label: '浅色模式',
-    desc: '飞书柔和暖灰浅色办公界面（默认）',
-    icon: Sun,
-  },
-  {
-    value: 'dark',
-    label: '暗黑模式',
-    desc: '低眩光深灰暗色界面，适合长时间参会',
-    icon: Moon,
-  },
-  {
-    value: 'system',
-    label: '跟随系统',
-    desc: '自动同步操作系统深浅外观切换',
-    icon: Monitor,
-  },
-];
-
-const KEYBOARD_SHORTCUTS: ReadonlyArray<{
-  keys: string[];
-  action: string;
-  scope: string;
-}> = [
-  { keys: ['Ctrl', 'K'], action: '打开全局命令面板（跳转页面 / 切主题）', scope: '全局' },
-  { keys: ['Ctrl', 'Shift', 'M'], action: '切换置顶半透明悬浮窗', scope: '全局' },
-  { keys: ['Ctrl', 'Shift', 'Q'], action: '快速聚焦会中追问输入框', scope: '实时会议' },
-  { keys: ['Esc'], action: '逐层关闭弹窗、抽屉或退出全屏', scope: '实时会议' },
-];
-
 const AUTO_SAVE_DEBOUNCE_MS = 900;
 
 /**
@@ -251,27 +184,7 @@ interface OpenLogsDirectoryResult {
   error?: string;
 }
 
-interface UpdateStateSnapshot {
-  phase:
-    | 'disabled'
-    | 'idle'
-    | 'checking'
-    | 'available'
-    | 'not-available'
-    | 'downloading'
-    | 'downloaded'
-    | 'error';
-  configured: boolean;
-  feedUrl: string | null;
-  currentVersion: string;
-  availableVersion: string | null;
-  progressPercent: number | null;
-  message: string;
-  error: string | null;
-  checkedAt: number | null;
-  installDeferred: boolean;
-  installOnQuit: boolean;
-}
+type UpdateStateSnapshot = DiagnosticsUpdateStateSnapshot;
 
 type DiagnosticsBridgeApi = NonNullable<ReturnType<typeof getCopilotBridge>> & {
   openLogsDirectory?: () => Promise<OpenLogsDirectoryResult>;
@@ -1477,9 +1390,9 @@ export function SettingsPage({
   return (
     <div
       data-testid="settings-page"
-      className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[#F4F7FC] dark:bg-canvas"
+      className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-canvas-alt dark:bg-canvas"
     >
-      {/* Xiaoqi Screen 07: Transparent Top Header (centered Ctrl+K search + right export/import + theme toggle, clears Win11 controls) */}
+      {/* Top Header (centered Ctrl+K search + right export/import + theme toggle, clears Win11 controls) */}
       <header className="relative flex h-[58px] shrink-0 items-center justify-between gap-3 bg-transparent pl-[20px] pr-[152px]">
         <div className="flex min-w-0 items-center gap-[10px]">
           <h1 className="truncate text-[19px] font-bold leading-[24px] tracking-[-0.02em] text-ink-primary">
@@ -1496,13 +1409,13 @@ export function SettingsPage({
               type="button"
               onClick={onOpenCommandPalette}
               title="打开全局命令面板 (Ctrl+K)"
-              className="pointer-events-auto inline-flex h-[34px] w-[256px] items-center justify-between rounded-full border border-[#E2E9F5] bg-white/85 px-[13px] text-[12px] font-medium text-[#64748B] shadow-[0_1px_4px_rgba(15,23,42,0.03)] backdrop-blur-sm transition-colors hover:border-[#BFD4F7] hover:bg-white hover:text-ink-primary dark:border-border-soft dark:bg-surface"
+              className="pointer-events-auto inline-flex h-[34px] w-[256px] items-center justify-between rounded-full border border-border-soft bg-surface px-[13px] text-[12px] font-medium text-ink-muted transition-colors hover:border-brand/40 hover:text-ink-primary"
             >
               <span className="inline-flex items-center gap-[7px]">
-                <Search className="h-[13.5px] w-[13.5px] shrink-0 text-[#94A3B8]" />
+                <Search className="h-[13.5px] w-[13.5px] shrink-0 text-ink-light" />
                 <span>搜索设置项</span>
               </span>
-              <kbd className="rounded-[6px] bg-[#F1F5F9] px-[6px] py-[1px] font-mono text-[10px] font-medium text-[#64748B] dark:bg-subtle dark:text-ink-muted">
+              <kbd className="rounded-[6px] bg-subtle px-[6px] py-[1px] font-mono text-[10px] font-medium text-ink-muted">
                 Ctrl+K
               </kbd>
             </button>
@@ -1529,7 +1442,7 @@ export function SettingsPage({
               importingSettings
             }
             onClick={() => void handleStartImportSettings()}
-            className="inline-flex h-[32px] items-center gap-1.5 whitespace-nowrap rounded-full border border-[#E2E9F5] bg-white px-[13px] text-[12px] font-medium leading-[18px] text-ink-primary shadow-[0_1px_3px_rgba(15,23,42,0.03)] transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50 dark:border-border-soft dark:bg-surface"
+            className="inline-flex h-[32px] items-center gap-1.5 whitespace-nowrap rounded-full border border-border-soft bg-surface px-[13px] text-[12px] font-medium leading-[18px] text-ink-primary transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
           >
             {pickingImportFile ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
             <span>导入配置</span>
@@ -1557,9 +1470,9 @@ export function SettingsPage({
               setExportError(null);
               setExportModalOpen(true);
             }}
-            className="inline-flex h-[32px] items-center gap-1.5 whitespace-nowrap rounded-full border border-[#E2E9F5] bg-white px-[13px] text-[12px] font-medium leading-[18px] text-ink-primary shadow-[0_1px_3px_rgba(15,23,42,0.03)] transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50 dark:border-border-soft dark:bg-surface"
+            className="inline-flex h-[32px] items-center gap-1.5 whitespace-nowrap rounded-full border border-border-soft bg-surface px-[13px] text-[12px] font-medium leading-[18px] text-ink-primary transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <Lock className="h-[12px] w-[12px] shrink-0 text-[#475569] dark:text-ink-secondary" />
+            <Lock className="h-[12px] w-[12px] shrink-0 text-ink-secondary" />
             <span>加密导出</span>
           </button>
 
@@ -1581,7 +1494,7 @@ export function SettingsPage({
             onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
             aria-label={resolvedTheme === 'dark' ? '切换到浅色外观' : '切换到深色外观'}
             title={resolvedTheme === 'dark' ? '切换浅色外观' : '切换深色外观'}
-            className="inline-flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-full border border-[#E2E9F5] bg-white text-ink-secondary shadow-[0_1px_3px_rgba(15,23,42,0.03)] transition-colors hover:bg-subtle hover:text-ink-primary dark:border-border-soft dark:bg-surface"
+            className="inline-flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-full border border-border-soft bg-surface text-ink-secondary transition-colors hover:bg-subtle hover:text-ink-primary"
           >
             {resolvedTheme === 'dark' ? (
               <Sun className="h-[14px] w-[14px]" />
@@ -1592,14 +1505,14 @@ export function SettingsPage({
         </div>
       </header>
 
-      {/* Xiaoqi Screen 07 Split Body: Floating 206px Left Category Card + Right Config Canvas */}
-      <div className="flex min-h-0 flex-1 flex-col gap-[16px] overflow-hidden bg-[#F4F7FC] px-[20px] pb-[16px] pt-[6px] md:flex-row dark:bg-canvas">
+      {/* Master-Detail Split Body: Floating 206px Left Category Card + Right Config Canvas */}
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden bg-canvas-alt px-5 pb-4 pt-1.5 md:flex-row dark:bg-canvas">
         <aside
           aria-label="设置分类导航"
           data-testid="settings-sidebar"
-          className="flex w-full shrink-0 flex-col rounded-[14px] border border-[#E2E9F5] bg-surface p-[10px] shadow-[0_4px_14px_rgba(15,23,42,0.03)] md:h-full md:w-[206px] md:border-r md:border-[#E2E9F5] dark:border-hairline"
+          className="flex w-full shrink-0 flex-col rounded-[14px] border border-hairline bg-surface p-2 md:h-full md:w-[206px] md:border-r md:border-hairline"
         >
-          <nav className="flex flex-row gap-[4px] overflow-x-auto md:flex-1 md:flex-col md:overflow-y-auto">
+          <nav className="flex flex-row gap-1 overflow-x-auto md:flex-1 md:flex-col md:overflow-y-auto">
             {SETTINGS_CATEGORIES.map((cat) => {
               const active = activeCategory === cat.id;
               const CatIcon = cat.icon;
@@ -1611,37 +1524,27 @@ export function SettingsPage({
                   aria-current={active ? 'page' : undefined}
                   onClick={() => setActiveCategory(cat.id)}
                   className={cn(
-                    'flex shrink-0 items-center justify-between gap-2 rounded-[10px] border px-[11px] py-[9.5px] text-left transition-all',
+                    'flex shrink-0 items-center gap-[9px] rounded-[8px] px-[11px] py-[9px] text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30',
                     active
-                      ? 'border-[#D1E3FE] bg-[#EDF4FF] text-[#1D4ED8] shadow-[0_1px_4px_rgba(37,99,235,0.06)] dark:border-brand/40 dark:bg-brand-soft dark:text-brand-hover'
-                      : 'border-transparent text-ink-primary hover:bg-[#F8FAFC] dark:hover:bg-subtle/70',
+                      ? 'bg-brand-soft text-brand'
+                      : 'text-ink-primary hover:bg-subtle',
                   )}
                 >
-                  <div className="flex min-w-0 items-center gap-[9px]">
-                    <CatIcon
-                      className={cn(
-                        'h-[15px] w-[15px] shrink-0',
-                        active ? 'text-[#2563EB] dark:text-brand-hover' : 'text-ink-muted',
-                      )}
-                      aria-hidden="true"
-                    />
-                    <span
-                      className={cn(
-                        'whitespace-nowrap text-[13px] leading-[18px]',
-                        active
-                          ? 'font-bold text-[#1D4ED8] dark:text-brand-hover'
-                          : 'font-semibold text-ink-primary',
-                      )}
-                    >
-                      {cat.label}
-                    </span>
-                  </div>
-                  {active ? (
-                    <span
-                      className="hidden h-[6px] w-[6px] shrink-0 rounded-full bg-[#2563EB] md:inline-block"
-                      aria-hidden="true"
-                    />
-                  ) : null}
+                  <CatIcon
+                    className={cn(
+                      'h-[15px] w-[15px] shrink-0',
+                      active ? 'text-brand' : 'text-ink-muted',
+                    )}
+                    aria-hidden="true"
+                  />
+                  <span
+                    className={cn(
+                      'whitespace-nowrap text-[13px] leading-[18px]',
+                      active ? 'font-semibold text-brand' : 'font-medium text-ink-primary',
+                    )}
+                  >
+                    {cat.label}
+                  </span>
                   <span className="sr-only">{cat.shortDesc}</span>
                 </button>
               );
@@ -1653,7 +1556,7 @@ export function SettingsPage({
         <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-transparent">
           {/* Scrollable Full-Width Settings Content */}
           <div className="flex flex-1 flex-col overflow-y-auto pr-[2px]">
-            <div data-testid="settings-content-container" className="flex min-h-full w-full flex-col space-y-[14px] pb-1">
+            <div data-testid="settings-content-container" className="flex min-h-full w-full flex-col space-y-4 pb-2">
 
         {!bridgeAvailable &&
         !isFigmaDemoRoute() &&
@@ -3036,977 +2939,83 @@ export function SettingsPage({
         {activeCategory === 'network' ? <NetworkSettingsPanel /> : null}
 
         {/* ================================================================ */}
-        {/* TAB 2: 音频与采集 (Figma Screen J Panel 2)                         */}
+        {/* TAB 2: 音频与采集                                                 */}
         {/* ================================================================ */}
         {activeCategory === 'audio' ? (
-          <section
-            data-testid="settings-panel-audio"
-            className="rounded-[12px] border border-hairline bg-surface px-[24px] py-[22px] shadow-card"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-[10px]">
-                <h2 className="text-[15.5px] font-bold leading-[22px] text-ink-primary">
-                  双路 WASAPI 采集与本地 CAM++ 声纹库
-                </h2>
-                {audioDevices?.is_mock ? (
-                  <MockModeBadge compact label="模拟音频设备" />
-                ) : (
-                  <span className="rounded-[5px] bg-success-soft px-[9px] py-[2px] text-[11px] font-medium leading-[16px] text-status-success">
-                    16kHz / 40ms PCM 正常
-                  </span>
-                )}
-              </div>
-
-              <button
-                type="button"
-                data-testid="refresh-audio-devices-btn"
-                disabled={!canCallApi || loadingAudioDevices}
-                onClick={() => void handleRefreshAudioDevices()}
-                className="inline-flex items-center gap-1.5 rounded-[8px] border border-border-soft bg-surface px-[12px] py-[6px] text-[12.5px] font-medium leading-[18px] text-ink-primary transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <RefreshCw
-                  className={cn('h-3.5 w-3.5', loadingAudioDevices && 'animate-spin')}
-                />
-                <span>刷新设备</span>
-              </button>
-            </div>
-
-            <p className="mt-1.5 text-[12px] leading-[18px] text-ink-secondary">
-              系统扬声器回采（Loopback）固定识别为「他人」，麦克风固定识别为「我」。所有音频流仅在内存中实时处理，默认不落盘留存原始录音。
-            </p>
-
-            {audioDevices?.is_mock ? (
-              <div
-                data-testid="mock-audio-devices-notice"
-                className="mt-3 flex items-center gap-2 rounded-[8px] border border-status-warning/30 bg-status-warning/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200"
-              >
-                <AlertTriangle className="h-4 w-4 shrink-0 text-status-warning" />
-                <span>
-                  当前音频采集处于模拟设备列表（{audioDevices.backend}
-                  ），未检测到真实系统音频硬件；您仍可在实时会议页通过「导入录音」或模拟会议进行演练。
-                </span>
-              </div>
-            ) : null}
-
-            {audioDevicesError ? (
-              <div className="mt-3 flex items-center gap-2 rounded-[8px] border border-status-danger/30 bg-danger-soft px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
-                <XCircle className="h-4 w-4 shrink-0 text-status-danger" />
-                <span>获取音频设备列表失败：{audioDevicesError}</span>
-              </div>
-            ) : null}
-
-            <div className="mt-[16px] grid grid-cols-1 gap-[14px] md:grid-cols-2">
-              <div>
-                <label
-                  htmlFor="audio-output-device"
-                  className="block text-[12px] font-medium leading-[17px] text-ink-secondary"
-                >
-                  系统输出设备（他人 · Loopback）
-                </label>
-                <select
-                  id="audio-output-device"
-                  value={settings.audio.output_device_id}
-                  onChange={(e) => updateAudio({ output_device_id: e.target.value })}
-                  className="mt-[6px] h-[38px] w-full rounded-[8px] border border-hairline bg-canvas px-[12px] text-[13px] text-ink-primary transition-colors focus:border-brand focus:bg-surface focus:outline-none focus:ring-2 focus:ring-brand/20"
-                >
-                  {!hasCurrentOutputOption && settings.audio.output_device_id ? (
-                    <option value={settings.audio.output_device_id}>
-                      {settings.audio.output_device_id}（当前配置 / 未检测到）
-                    </option>
-                  ) : null}
-                  {outputDeviceOptions.map((device) => (
-                    <option key={device.id} value={device.id}>
-                      {device.name}
-                      {device.is_default ? ' [默认]' : ''}
-                      {device.sample_rate
-                        ? ` (${device.sample_rate}Hz / ${device.channels}ch)`
-                        : ''}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="audio-input-device"
-                  className="block text-[12px] font-medium leading-[17px] text-ink-secondary"
-                >
-                  麦克风输入设备（我 · Mic）
-                </label>
-                <select
-                  id="audio-input-device"
-                  value={settings.audio.input_device_id}
-                  onChange={(e) => updateAudio({ input_device_id: e.target.value })}
-                  className="mt-[6px] h-[38px] w-full rounded-[8px] border border-hairline bg-canvas px-[12px] text-[13px] text-ink-primary transition-colors focus:border-brand focus:bg-surface focus:outline-none focus:ring-2 focus:ring-brand/20"
-                >
-                  {!hasCurrentInputOption && settings.audio.input_device_id ? (
-                    <option value={settings.audio.input_device_id}>
-                      {settings.audio.input_device_id}（当前配置 / 未检测到）
-                    </option>
-                  ) : null}
-                  {inputDeviceOptions.map((device) => (
-                    <option key={device.id} value={device.id}>
-                      {device.name}
-                      {device.is_default ? ' [默认]' : ''}
-                      {device.sample_rate
-                        ? ` (${device.sample_rate}Hz / ${device.channels}ch)`
-                        : ''}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="mt-[16px] flex items-center justify-between gap-3 rounded-[8px] bg-canvas px-[16px] py-[12px]">
-              <div>
-                <div className="text-[13px] font-semibold text-ink-primary">
-                  默认开启麦克风采集
-                </div>
-                <p className="mt-0.5 text-[11.5px] text-ink-secondary">
-                  关闭后仅采集参会他人的扬声器声音（会中也可在顶部控制条随时开关）
-                </p>
-              </div>
-              <Switch
-                data-testid="settings-mic-enabled-switch"
-                checked={settings.audio.mic_enabled}
-                onCheckedChange={(checked) => updateAudio({ mic_enabled: checked })}
-                aria-label="启用麦克风采集通道"
-              />
-            </div>
-
-            <div className="mt-[16px] space-y-4 border-t border-hairline pt-[16px]">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <div className="text-[13.5px] font-bold text-ink-primary">
-                    本地持久声纹库（跨会议实名认人 · 零录音落盘）
-                  </div>
-                  <p className="mt-0.5 text-[11.5px] text-ink-secondary">
-                    开启 CAM++ 后仅在内存中保留最近 45 秒音频用于声纹切分，SQLite 仅保存 192 维不可逆归一化特征向量。
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-3">
-                  <button
-                    type="button"
-                    data-testid="refresh-voiceprints-btn"
-                    disabled={!canCallApi || voiceprintLoading}
-                    onClick={() => void loadVoiceprintSpeakers()}
-                    aria-label="刷新声纹库"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] border border-hairline bg-surface text-ink-muted transition-colors hover:bg-subtle hover:text-ink-primary disabled:opacity-40"
-                  >
-                    <RefreshCw
-                      className={cn(
-                        'h-3.5 w-3.5',
-                        voiceprintLoading && 'animate-spin',
-                      )}
-                    />
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="clear-all-voiceprints-btn"
-                    disabled={!canCallApi || voiceprintSpeakers.length === 0}
-                    onClick={() => {
-                      if (!apiClient) {
-                        return;
-                      }
-                      void apiClient
-                        .clearAllSpeakerVoiceprints()
-                        .then((res) => {
-                          toast.success(
-                            `已清空 ${res.cleared_count} 个本地声纹档案`,
-                          );
-                          void loadVoiceprintSpeakers();
-                        })
-                        .catch((err) =>
-                          toast.error(
-                            err instanceof Error ? err.message : String(err),
-                          ),
-                        );
-                    }}
-                    className="text-[12px] font-medium text-status-danger transition-opacity hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    清空全部声纹
-                  </button>
-                  <Switch
-                    data-testid="settings-remote-diarization-switch"
-                    checked={settings.audio.remote_diarization_enabled !== false}
-                    onCheckedChange={(checked) =>
-                      updateAudio({ remote_diarization_enabled: checked })
-                    }
-                    aria-label="启用远端多人声纹分离"
-                  />
-                </div>
-              </div>
-
-              {voiceprintError ? (
-                <p className="text-[11.5px] text-rose-600 dark:text-rose-300">
-                  {voiceprintError}
-                </p>
-              ) : null}
-
-              <div className="space-y-[8px]" data-testid="voiceprint-speaker-list">
-                {voiceprintSpeakers.length === 0 ? (
-                  <p className="rounded-[8px] bg-canvas px-[14px] py-[11px] text-[12px] text-ink-muted">
-                    暂无已记忆的跨会议声纹角色。将「他人 1」改名为真实姓名后会自动升级为跨会议角色。
-                  </p>
-                ) : (
-                  voiceprintSpeakers.map((speaker) => (
-                    <div
-                      key={speaker.id}
-                      data-testid={`voiceprint-speaker-${speaker.id}`}
-                      className="flex items-center justify-between gap-3 rounded-[8px] bg-canvas px-[14px] py-[10px]"
-                    >
-                      <div className="flex min-w-0 items-center gap-[8px]">
-                        <span
-                          className="h-[7px] w-[7px] shrink-0 rounded-full"
-                          style={{ backgroundColor: speaker.color || '#14B8A6' }}
-                          aria-hidden="true"
-                        />
-                        <span className="truncate text-[13px] font-semibold text-ink-primary">
-                          {speaker.name}
-                        </span>
-                        <span className="tabular-nums-strict truncate text-[11.5px] text-ink-muted">
-                          {(speaker.sample_duration_ms ?? 0) / 1000 > 0
-                            ? `已采集 ${Math.round((speaker.sample_duration_ms ?? 0) / 1000)}s · 192 维特征`
-                            : '192 维特征 · 已记忆'}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        aria-label={`删除 ${speaker.name} 的声纹`}
-                        data-testid={`delete-voiceprint-${speaker.id}`}
-                        disabled={!apiClient}
-                        onClick={() => {
-                          if (!apiClient) {
-                            return;
-                          }
-                          void apiClient
-                            .clearSpeakerVoiceprint(speaker.id)
-                            .then(() => {
-                              toast.success(`已删除「${speaker.name}」的声纹`);
-                              void loadVoiceprintSpeakers();
-                            })
-                            .catch((err) =>
-                              toast.error(
-                                err instanceof Error ? err.message : String(err),
-                              ),
-                            );
-                        }}
-                        className="shrink-0 text-[12px] font-medium text-ink-muted transition-colors hover:text-status-danger disabled:opacity-40"
-                      >
-                        移除
-                      </button>
-                    </div>
-                  ))
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 border-t border-hairline pt-[14px] md:grid-cols-2">
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-medium text-ink-primary">声纹匹配灵敏度</span>
-                    <span className="tabular-nums-strict rounded-md bg-canvas px-2 py-0.5 font-mono font-semibold text-brand dark:text-brand-hover">
-                      {Number(
-                        settings.audio.diarization_match_threshold ?? 0.54,
-                      ).toFixed(2)}
-                    </span>
-                  </div>
-                  <Slider
-                    aria-label="声纹匹配阈值"
-                    min={0.4}
-                    max={0.75}
-                    step={0.01}
-                    value={[
-                      Number(settings.audio.diarization_match_threshold ?? 0.54),
-                    ]}
-                    onValueChange={([value]) =>
-                      updateAudio({
-                        diarization_match_threshold: Number(value.toFixed(2)),
-                      })
-                    }
-                  />
-                  <p className="text-[11px] text-ink-muted">
-                    数值越高越不易误认，但新角色更容易被拆分；默认 0.54。
-                  </p>
-                </div>
-
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-medium text-ink-primary">ASR 断句静音时长</span>
-                    <span className="tabular-nums-strict rounded-md bg-canvas px-2 py-0.5 font-mono font-semibold text-brand dark:text-brand-hover">
-                      {Number(
-                        settings.audio.asr_max_sentence_silence_ms ?? 500,
-                      )}{' '}
-                      ms
-                    </span>
-                  </div>
-                  <Slider
-                    aria-label="ASR 断句静音时长"
-                    min={250}
-                    max={1200}
-                    step={50}
-                    value={[
-                      Number(settings.audio.asr_max_sentence_silence_ms ?? 500),
-                    ]}
-                    onValueChange={([value]) =>
-                      updateAudio({
-                        asr_max_sentence_silence_ms: Math.round(value),
-                      })
-                    }
-                  />
-                  <p className="text-[11px] text-ink-muted">
-                    越短越容易在多人接话处断开；默认 500ms（仅对阿里云百炼实时 ASR 生效）。
-                  </p>
-                </div>
-              </div>
-            </div>
-          </section>
+          <AudioSettingsPanel
+            apiClient={apiClient}
+            canCallApi={canCallApi}
+            audioSettings={settings.audio}
+            audioDevices={audioDevices}
+            loadingAudioDevices={loadingAudioDevices}
+            audioDevicesError={audioDevicesError}
+            outputDeviceOptions={outputDeviceOptions}
+            inputDeviceOptions={inputDeviceOptions}
+            hasCurrentOutputOption={hasCurrentOutputOption}
+            hasCurrentInputOption={hasCurrentInputOption}
+            voiceprintSpeakers={voiceprintSpeakers}
+            voiceprintLoading={voiceprintLoading}
+            voiceprintError={voiceprintError}
+            onRefreshAudioDevices={() => void handleRefreshAudioDevices()}
+            onUpdateAudio={updateAudio}
+            onRefreshVoiceprints={() => void loadVoiceprintSpeakers()}
+          />
         ) : null}
 
         {/* ================================================================ */}
         {/* TAB 3: 解释与分段                                                 */}
         {/* ================================================================ */}
         {activeCategory === 'explain' ? (
-          <section
-            data-testid="settings-panel-explain"
-            className="space-y-5 rounded-xl border border-hairline bg-surface p-5 shadow-soft"
-          >
-            <div>
-              <h2 className="text-[15px] font-semibold text-ink-primary">
-                默认解释详略档位
-              </h2>
-              <p className="mt-1 text-xs text-ink-secondary">
-                会中可随时在「人话解释」面板顶栏一键切换
-              </p>
-              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-                {VERBOSITY_CARDS.map((card) => {
-                  const selected = settings.explain.verbosity === card.value;
-                  return (
-                    <button
-                      key={card.value}
-                      type="button"
-                      data-testid={`settings-verbosity-${card.value}`}
-                      onClick={() => updateExplain({ verbosity: card.value })}
-                      className={cn(
-                        'rounded-xl border p-3.5 text-left transition-all',
-                        selected
-                          ? 'border-brand bg-brand-soft/60 ring-1 ring-brand/30'
-                          : 'border-hairline bg-surface hover:border-border-soft hover:bg-subtle/40',
-                      )}
-                    >
-                      <div className="text-sm font-semibold text-ink-primary">
-                        {card.title}
-                      </div>
-                      <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
-                        {card.desc}
-                      </p>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-hairline bg-brand-soft/40 px-4 py-3">
-              <div>
-                <div className="text-sm font-medium text-ink-primary">
-                  自动生成人话解释
-                </div>
-                <p className="text-xs text-ink-secondary">
-                  默认关闭。开启后将按停顿、字数、说话人切换等规则自动流式解释；关闭时仅在点击「立即解释」或按 Alt+Shift+E 时解读新增发言（不影响实时转写与录音暂停/继续）
-                </p>
-              </div>
-              <Switch
-                data-testid="settings-auto-explain-switch"
-                checked={Boolean(settings.explain.auto_explain)}
-                onCheckedChange={(checked) => updateExplain({ auto_explain: checked })}
-                aria-label="自动生成人话解释"
-              />
-            </div>
-
-            <div className="flex items-center justify-between gap-3 rounded-xl bg-subtle/50 px-4 py-3">
-              <div>
-                <div className="text-sm font-medium text-ink-primary">
-                  同时解释「我（麦克风）」的发言
-                </div>
-                <p className="text-xs text-ink-secondary">
-                  默认仅对参会他人发言生成人话解读，开启后也会对自己的发言触发解释
-                </p>
-              </div>
-              <Switch
-                data-testid="settings-explain-self-switch"
-                checked={settings.explain.explain_self}
-                onCheckedChange={(checked) => updateExplain({ explain_self: checked })}
-                aria-label="同时解释我的发言"
-              />
-            </div>
-
-            {/* Sliders for semantic segmentation thresholds */}
-            <div className="space-y-4 border-t border-hairline pt-4">
-              <h3 className="text-sm font-semibold text-ink-primary">
-                语义分段触发阈值
-              </h3>
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-ink-primary">
-                    发言停顿切分阈值
-                  </span>
-                  <span className="tabular-nums-strict rounded-md bg-subtle px-2 py-0.5 font-mono font-semibold text-brand dark:text-brand-hover">
-                    {settings.explain.pause_seconds.toFixed(1)} 秒
-                  </span>
-                </div>
-                <Slider
-                  aria-label="停顿切分阈值"
-                  min={0.5}
-                  max={10}
-                  step={0.5}
-                  value={[settings.explain.pause_seconds]}
-                  onValueChange={([val]) =>
-                    updateExplain({ pause_seconds: Number(val.toFixed(1)) })
-                  }
-                />
-              </div>
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-ink-primary">
-                    单段最大累计字数
-                  </span>
-                  <span className="tabular-nums-strict rounded-md bg-subtle px-2 py-0.5 font-mono font-semibold text-brand dark:text-brand-hover">
-                    {settings.explain.max_chars} 字
-                  </span>
-                </div>
-                <Slider
-                  aria-label="单段最大累计字数"
-                  min={30}
-                  max={1000}
-                  step={10}
-                  value={[settings.explain.max_chars]}
-                  onValueChange={([val]) => updateExplain({ max_chars: Math.round(val) })}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-ink-primary">
-                    单段最长累计时长
-                  </span>
-                  <span className="tabular-nums-strict rounded-md bg-subtle px-2 py-0.5 font-mono font-semibold text-brand dark:text-brand-hover">
-                    {settings.explain.max_seconds} 秒
-                  </span>
-                </div>
-                <Slider
-                  aria-label="单段最长累计时长"
-                  min={10}
-                  max={300}
-                  step={5}
-                  value={[settings.explain.max_seconds]}
-                  onValueChange={([val]) =>
-                    updateExplain({ max_seconds: Math.round(val) })
-                  }
-                />
-              </div>
-            </div>
-          </section>
+          <ExplainSettingsPanel
+            explainSettings={settings.explain}
+            onUpdateExplain={updateExplain}
+          />
         ) : null}
 
         {/* ================================================================ */}
-        {/* TAB 4: 外观与快捷键 (Figma Screen J Panels 3 & 4)                  */}
+        {/* TAB 4: 外观与快捷键                                               */}
         {/* ================================================================ */}
         {activeCategory === 'appearance' ? (
-          <div
-            data-testid="settings-panel-appearance"
-            className="space-y-[18px]"
-          >
-            <section className="rounded-[12px] border border-hairline bg-surface px-[24px] py-[22px] shadow-card">
-              <h2 className="text-[15.5px] font-bold leading-[22px] text-ink-primary">
-                外观主题与窗口防误退策略
-              </h2>
-              <p className="mt-1 text-[12px] text-ink-secondary">
-                主题偏好实时同步至主窗口与置顶悬浮窗
-              </p>
-
-              {/* Screen J Panel 3 Horizontal Theme Swatch Cards */}
-              <div className="mt-[16px] grid grid-cols-1 gap-[12px] sm:grid-cols-3">
-                {THEME_CARDS.map((card) => {
-                  const active = theme === card.value;
-                  const swatchBg =
-                    card.value === 'light'
-                      ? 'bg-[#F5F6F8] border-[#E5E6EB]'
-                      : card.value === 'dark'
-                        ? 'bg-[#1C1F26] border-[#2E323D]'
-                        : 'bg-gradient-to-br from-[#F5F6F8] via-[#DFE3EA] to-[#1C1F26] border-[#C9CDD4]';
-                  return (
-                    <button
-                      key={card.value}
-                      type="button"
-                      data-testid={`settings-theme-${card.value}`}
-                      aria-pressed={active}
-                      onClick={() => setTheme(card.value)}
-                      className={cn(
-                        'flex items-center gap-[12px] rounded-[10px] border px-[14px] py-[13px] text-left transition-all',
-                        active
-                          ? 'border-[1.5px] border-brand bg-callout'
-                          : 'border-hairline bg-canvas hover:border-border-soft',
-                      )}
-                    >
-                      <span
-                        className={cn(
-                          'h-[26px] w-[26px] shrink-0 rounded-[6px] border',
-                          swatchBg,
-                        )}
-                        aria-hidden="true"
-                      />
-                      <div className="min-w-0">
-                        <div
-                          className={cn(
-                            'text-[13px] font-bold leading-[18px]',
-                            active
-                              ? 'text-brand dark:text-brand-hover'
-                              : 'text-ink-primary',
-                          )}
-                        >
-                          {card.label}
-                        </div>
-                        <p className="mt-0.5 truncate text-[11.5px] leading-[16px] text-ink-secondary">
-                          {card.desc}
-                        </p>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="mt-[14px] flex items-center justify-between gap-3 rounded-[8px] bg-canvas px-[16px] py-[12px]">
-                <div>
-                  <div className="text-[13px] font-semibold text-ink-primary">
-                    收起左侧主导航栏
-                  </div>
-                  <p className="mt-0.5 text-[11.5px] text-ink-secondary">
-                    将左侧栏折叠为紧凑图标栏，为实时会议三栏工作区留出更宽视野
-                  </p>
-                </div>
-                <Switch
-                  data-testid="settings-sidebar-collapse-switch"
-                  checked={sidebarCollapsed}
-                  onCheckedChange={setSidebarCollapsed}
-                  aria-label="收起左侧主导航栏"
-                />
-              </div>
-            </section>
-
-            <GlobalShortcutsCard />
-
-            <section className="rounded-[12px] border border-hairline bg-surface px-[24px] py-[20px] shadow-card">
-              <div className="flex items-center gap-2">
-                <Keyboard className="h-4 w-4 text-brand dark:text-brand-hover" />
-                <h2 className="text-[14.5px] font-bold text-ink-primary">
-                  应用内快捷键速查
-                </h2>
-              </div>
-
-              <div className="mt-3 divide-y divide-hairline">
-                {KEYBOARD_SHORTCUTS.map((sc) => (
-                  <div
-                    key={sc.action}
-                    className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
-                  >
-                    <div>
-                      <span className="font-medium text-ink-primary">
-                        {sc.action}
-                      </span>
-                      <Badge variant="default" size="sm" className="ml-2">
-                        {sc.scope}
-                      </Badge>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      {sc.keys.map((k) => (
-                        <kbd
-                          key={k}
-                          className="rounded-[6px] border border-border-soft bg-canvas px-2 py-0.5 font-mono text-[11px] font-medium text-ink-primary"
-                        >
-                          {k}
-                        </kbd>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          </div>
+          <AppearanceSettingsPanel
+            theme={theme}
+            sidebarCollapsed={sidebarCollapsed}
+            onChangeTheme={setTheme}
+            onChangeSidebarCollapsed={setSidebarCollapsed}
+          />
         ) : null}
 
         {/* ================================================================ */}
         {/* TAB 5: 系统诊断与安全 (Technical details live ONLY here)           */}
         {/* ================================================================ */}
         {activeCategory === 'diagnostics' ? (
-          <div
-            data-testid="settings-panel-diagnostics"
-            className="space-y-5"
-          >
-            {/* M21-FE-007：数据发送范围（按当前服务配置） */}
-            <section
-              data-testid="settings-data-send-scope"
-              className="rounded-xl border border-hairline bg-surface p-5 shadow-soft"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <ShieldCheck className="h-4 w-4 text-brand dark:text-brand-hover" />
-                  <h2 className="text-[15px] font-semibold text-ink-primary">
-                    数据发送范围（按当前服务配置）
-                  </h2>
-                </div>
-                <Badge variant="default" size="sm" shape="pill">
-                  当前服务配置：{serviceConfigurationKindLabel(classifyServiceConfiguration(settings))}
-                </Badge>
-              </div>
-              <p className="mt-2 text-xs leading-relaxed text-ink-secondary">
-                本清单按「模型与服务商」当前配置生成。本地保存不等于本地处理：转写记录、纪要与知识库文件保存在本机，但下列内容会按当前配置发送至对应目标；修改服务商或 Base URL 后，目标会随之变化。
-              </p>
-              <div className="mt-3 space-y-2">
-                <DataSendTargetSummaryList settings={settings} testIdPrefix="settings-target" />
-                <DataSendScopeList settings={settings} mode="all" testIdPrefix="settings-send-scope" />
-              </div>
-              <p className="mt-2 text-[11px] leading-relaxed text-ink-muted">
-                热词只发送术语 / 标题级词条且不发送文档正文；文档分块、证据等其它链路仍会发送正文，不能把热词边界扩大为所有链路都不发正文。
-              </p>
-            </section>
-
-            {/* Encryption & Security Card */}
-            <section className="rounded-xl border border-hairline bg-surface p-5 shadow-soft">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <ShieldCheck className="h-4 w-4 text-status-success" />
-                  <h2 className="text-[15px] font-semibold text-ink-primary">
-                    本机密钥安全存储
-                  </h2>
-                </div>
-                <Badge
-                  variant={encryptionEnabled ? 'success' : 'warning'}
-                  size="sm"
-                  shape="pill"
-                >
-                  {encryptionEnabled
-                    ? 'Windows DPAPI / safeStorage 加密就绪'
-                    : '安全存储未就绪（只读）'}
-                </Badge>
-              </div>
-
-              <p className="mt-2 text-xs leading-relaxed text-ink-secondary">
-                所有 API Key 与 SecretKey 均经 Electron{' '}
-                <code className="rounded bg-subtle px-1 py-0.5 font-mono text-[11px]">
-                  safeStorage
-                </code>
-                （Windows DPAPI）加密保存于本机，渲染进程与本地数据库均不留存明文密钥。
-              </p>
-
-              <dl className="mt-4 space-y-2 border-t border-hairline pt-3 text-xs">
-                <div className="flex items-center justify-between gap-4">
-                  <dt className="text-ink-muted">本地数据目录</dt>
-                  <dd className="truncate font-mono text-[11px] text-ink-primary">
-                    {appStatus?.dataDir || '—'}
-                  </dd>
-                </div>
-                <div className="flex items-center justify-between gap-4">
-                  <dt className="text-ink-muted">已加密配置项</dt>
-                  <dd className="tabular-nums-strict text-ink-primary">
-                    ASR：{settings.asr.has_credentials ? '已配置' : '未配置'} · LLM：
-                    {settings.llm.profiles.filter((p) => p.has_api_key).length} 个 ·
-                    Embedding：{settings.embedding.has_api_key ? '已配置' : '未配置'}
-                  </dd>
-                </div>
-              </dl>
-
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-4">
-                <span className="text-xs text-ink-secondary">
-                  如需交接设备或重置凭证，可一键清空本机保存的全部加密密钥。
-                </span>
-                {confirmClearAll ? (
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="secondary"
-                      size="xs"
-                      onClick={() => setConfirmClearAll(false)}
-                    >
-                      取消
-                    </Button>
-                    <Button
-                      variant="danger"
-                      size="xs"
-                      data-testid="confirm-clear-all-secrets-btn"
-                      disabled={!bridge || clearingAllSecrets}
-                      onClick={() => void handleClearAllSecrets()}
-                    >
-                      {clearingAllSecrets ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : null}
-                      <span>确认清空全部密钥</span>
-                    </Button>
-                  </div>
-                ) : (
-                  <Button
-                    variant="danger-soft"
-                    size="xs"
-                    data-testid="clear-all-secrets-btn"
-                    disabled={!bridge}
-                    onClick={() => setConfirmClearAll(true)}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>清除全部加密密钥</span>
-                  </Button>
-                )}
-              </div>
-            </section>
-
-            {/* Backend Engine Diagnostics Card */}
-            <section className="rounded-xl border border-hairline bg-surface p-5 shadow-soft">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Server className="h-4 w-4 text-brand dark:text-brand-hover" />
-                  <h2 className="text-[15px] font-semibold text-ink-primary">
-                    本地推理引擎健康状态
-                  </h2>
-                </div>
-                <Button
-                  variant="secondary"
-                  size="xs"
-                  data-testid="settings-restart-backend-btn"
-                  disabled={!bridgeAvailable || restartingEngine}
-                  onClick={() => void handleRestartEngine()}
-                >
-                  <RefreshCw
-                    className={cn('h-3.5 w-3.5', restartingEngine && 'animate-spin')}
-                  />
-                  <span>{restartingEngine ? '重启中…' : '重启本地引擎'}</span>
-                </Button>
-              </div>
-
-              <dl className="mt-4 space-y-2.5 text-xs">
-                <div className="flex items-center justify-between gap-4">
-                  <dt className="text-ink-muted">服务地址（仅限本机回环）</dt>
-                  <dd className="font-mono text-[11px] text-ink-primary">
-                    {connection?.baseUrl ?? '未连接'}
-                  </dd>
-                </div>
-                <div className="flex items-center justify-between gap-4">
-                  <dt className="text-ink-muted">引擎版本</dt>
-                  <dd className="tabular-nums-strict font-mono text-[11px] text-ink-primary">
-                    {connection?.version ?? appStatus?.version
-                      ? `v${connection?.version ?? appStatus?.version}`
-                      : '—'}
-                  </dd>
-                </div>
-                <div className="flex items-center justify-between gap-4">
-                  <dt className="text-ink-muted">实时通道（WebSocket）</dt>
-                  <dd className="text-ink-primary">{wsState}</dd>
-                </div>
-                <div className="flex items-center justify-between gap-4">
-                  <dt className="text-ink-muted">托管模式</dt>
-                  <dd className="text-ink-primary">
-                    {connection?.mode ?? appStatus?.mode ?? '未接入桌面桥接'}
-                  </dd>
-                </div>
-              </dl>
-            </section>
-
-            {/* Wave 18 / M18-FE-001：运行日志与脱敏诊断包 */}
-            <section
-              data-testid="diagnostics-export-card"
-              className="rounded-xl border border-hairline bg-surface p-5 shadow-soft"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <FolderOpen className="h-4 w-4 text-brand dark:text-brand-hover" />
-                  <h2 className="text-[15px] font-semibold text-ink-primary">
-                    运行日志与诊断包
-                  </h2>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    variant="secondary"
-                    size="xs"
-                    data-testid="open-logs-dir-btn"
-                    disabled={!bridge?.openLogsDirectory || openingLogsDir}
-                    title={
-                      bridge?.openLogsDirectory
-                        ? '在文件管理器中打开日志目录'
-                        : '打开日志目录仅在桌面客户端中可用'
-                    }
-                    onClick={() => void handleOpenLogsDirectory()}
-                  >
-                    {openingLogsDir ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <FolderOpen className="h-3.5 w-3.5" />
-                    )}
-                    <span>打开日志目录</span>
-                  </Button>
-                  <Button
-                    variant="primary"
-                    size="xs"
-                    data-testid="export-diagnostics-btn"
-                    disabled={!apiClient || exportingDiagnostics}
-                    title={
-                      apiClient
-                        ? '导出脱敏诊断包（zip）'
-                        : '本地引擎尚未就绪，稍后即可导出'
-                    }
-                    onClick={() => void handleExportDiagnostics()}
-                  >
-                    {exportingDiagnostics ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Download className="h-3.5 w-3.5" />
-                    )}
-                    <span>{exportingDiagnostics ? '正在生成…' : '导出诊断包'}</span>
-                  </Button>
-                </div>
-              </div>
-
-              <p className="mt-2 text-xs leading-relaxed text-ink-secondary">
-                日志按天滚动保存于本机日志目录（保留 7 天 / 上限 50 MB）。诊断包为脱敏
-                zip：仅含版本与环境信息、设置快照与最近日志（关闭文件日志时不带日志）；不含音频、转写正文、知识库正文与任何密钥。
-              </p>
-
-              {diagnosticsExportStatus ? (
-                <div
-                  data-testid="export-diagnostics-status"
-                  role="status"
-                  className={cn(
-                    'mt-3 flex items-start gap-2 rounded-lg border p-3 text-xs',
-                    diagnosticsExportStatus.kind === 'success'
-                      ? 'border-status-success/30 bg-status-success/10 text-emerald-800 dark:text-emerald-200'
-                      : 'border-status-danger/25 bg-status-danger/10 text-rose-700 dark:text-rose-300',
-                  )}
-                >
-                  {diagnosticsExportStatus.kind === 'success' ? (
-                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-status-success" />
-                  ) : (
-                    <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-status-danger" />
-                  )}
-                  <span className="break-all">{diagnosticsExportStatus.message}</span>
-                </div>
-              ) : null}
-            </section>
-
-            {/* Wave 18 / M18-FE-003：客户端自动更新 */}
-            <section
-              data-testid="update-card"
-              className="rounded-xl border border-hairline bg-surface p-5 shadow-soft"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <RefreshCw className="h-4 w-4 text-brand dark:text-brand-hover" />
-                  <h2 className="text-[15px] font-semibold text-ink-primary">
-                    客户端更新
-                  </h2>
-                </div>
-                <Button
-                  variant="secondary"
-                  size="xs"
-                  data-testid="check-update-btn"
-                  disabled={
-                    !bridge?.checkForUpdates ||
-                    checkingUpdate ||
-                    updateState?.phase === 'checking' ||
-                    updateState?.phase === 'downloading'
-                  }
-                  title={
-                    bridge?.checkForUpdates
-                      ? '立即向更新源检查新版本'
-                      : '检查更新仅在桌面客户端中可用'
-                  }
-                  onClick={() => void handleCheckForUpdates()}
-                >
-                  {checkingUpdate || updateState?.phase === 'checking' ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <RefreshCw className="h-3.5 w-3.5" />
-                  )}
-                  <span>
-                    {checkingUpdate || updateState?.phase === 'checking'
-                      ? '正在检查…'
-                      : '检查更新'}
-                  </span>
-                </Button>
-              </div>
-
-              <p
-                data-testid="update-status-text"
-                role="status"
-                className={cn(
-                  'mt-2 text-xs leading-relaxed',
-                  updateState?.phase === 'error'
-                    ? 'text-rose-700 dark:text-rose-300'
-                    : 'text-ink-secondary',
-                )}
-              >
-                {updateState?.message ?? '检查更新仅在桌面客户端中可用'}
-              </p>
-
-              {updateState?.phase === 'downloading' &&
-              typeof updateState.progressPercent === 'number' ? (
-                <div
-                  data-testid="update-download-progress"
-                  className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-subtle"
-                  role="progressbar"
-                  aria-valuenow={updateState.progressPercent}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                >
-                  <div
-                    className="h-full rounded-full bg-brand transition-all"
-                    style={{ width: `${updateState.progressPercent}%` }}
-                  />
-                </div>
-              ) : null}
-
-              {updateState?.phase === 'downloaded' ? (
-                <div className="mt-3 space-y-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      variant="primary"
-                      size="xs"
-                      data-testid="install-update-now-btn"
-                      disabled={updateState.installDeferred}
-                      onClick={() => void handleInstallUpdateNow()}
-                    >
-                      <span>立即重启安装</span>
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      size="xs"
-                      data-testid="install-update-later-btn"
-                      disabled={updateState.installOnQuit}
-                      onClick={() => void handleDeferUpdateInstall()}
-                    >
-                      <span>重启后安装</span>
-                    </Button>
-                  </div>
-                  {updateState.installDeferred ? (
-                    <p
-                      data-testid="update-install-deferred"
-                      className="text-xs text-amber-800 dark:text-amber-200"
-                    >
-                      会议进行中，结束后再提示安装。
-                    </p>
-                  ) : null}
-                  {updateState.installOnQuit ? (
-                    <p
-                      data-testid="update-install-on-quit"
-                      className="text-xs text-emerald-800 dark:text-emerald-200"
-                    >
-                      已设置：下次退出并重启后安装。
-                    </p>
-                  ) : null}
-                </div>
-              ) : null}
-
-              <p className="mt-2 text-[11px] leading-relaxed text-ink-muted">
-                更新源由构建期 MC_UPDATE_URL 注入；未配置时不发起任何更新请求。下载完成并通过
-                SHA512 校验后，需由你确认「立即重启安装」或「重启后安装」，不会静默安装。
-              </p>
-            </section>
-          </div>
+          <DiagnosticsSettingsPanel
+            settings={settings}
+            connection={connection}
+            appStatus={appStatus}
+            wsState={wsState}
+            bridgeAvailable={bridgeAvailable}
+            hasBridge={Boolean(bridge)}
+            hasApiClient={Boolean(apiClient)}
+            canOpenLogsDir={Boolean(bridge?.openLogsDirectory)}
+            canCheckUpdates={Boolean(bridge?.checkForUpdates)}
+            encryptionEnabled={encryptionEnabled}
+            restartingEngine={restartingEngine}
+            confirmClearAll={confirmClearAll}
+            clearingAllSecrets={clearingAllSecrets}
+            openingLogsDir={openingLogsDir}
+            exportingDiagnostics={exportingDiagnostics}
+            diagnosticsExportStatus={diagnosticsExportStatus}
+            updateState={updateState}
+            checkingUpdate={checkingUpdate}
+            onRestartEngine={() => void handleRestartEngine()}
+            onOpenLogsDirectory={() => void handleOpenLogsDirectory()}
+            onExportDiagnostics={() => void handleExportDiagnostics()}
+            onSetConfirmClearAll={setConfirmClearAll}
+            onClearAllSecrets={() => void handleClearAllSecrets()}
+            onCheckForUpdates={() => void handleCheckForUpdates()}
+            onInstallUpdateNow={() => void handleInstallUpdateNow()}
+            onDeferUpdateInstall={() => void handleDeferUpdateInstall()}
+          />
         ) : null}
 
         {activeCategory === 'mcp' ? <McpSettingsPanel /> : null}

@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, RotateCcw } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
 import { getCopilotBridge } from '../../services/bridgeClient';
 import type { GlobalShortcutId, GlobalShortcutStatus } from '../../types/bridge';
-import { cn } from '../ui';
+import { Button, cn } from '../ui';
 
 const FALLBACK_SHORTCUTS: GlobalShortcutStatus[] = [
   {
@@ -36,21 +36,23 @@ const FALLBACK_SHORTCUTS: GlobalShortcutStatus[] = [
   },
   {
     id: 'bookmark_latest',
-    label: '盲操标记最新卡片「没听懂 / 重点」',
+    label: '标记最新卡片为重点',
     accelerator: 'Alt+Shift+B',
     registered: true,
     conflict: false,
   },
   {
     id: 'boss_hide',
-    label: '老板键（瞬间隐藏全部窗口）',
+    label: '快速隐藏全部窗口',
     accelerator: 'Alt+Shift+H',
     registered: true,
     conflict: false,
   },
 ];
 
-export function formatKeyboardEventToAccelerator(event: KeyboardEvent): string | null {
+export function formatKeyboardEventToAccelerator(
+  event: KeyboardEvent,
+): string | null {
   const key = event.key;
   if (
     key === 'Control' ||
@@ -69,11 +71,22 @@ export function formatKeyboardEventToAccelerator(event: KeyboardEvent): string |
     return null;
   }
   const normalizedKey =
-    key.length === 1 ? key.toUpperCase() : key.startsWith('Arrow') ? key.slice(5) : key;
+    key.length === 1
+      ? key.toUpperCase()
+      : key.startsWith('Arrow')
+        ? key.slice(5)
+        : key;
   return [...mods, normalizedKey].join('+');
 }
 
-export function GlobalShortcutsCard() {
+export interface GlobalShortcutsCardProps {
+  /** When embedded inside AppearanceSettingsPanel's single SettingsSurface, omits its outer card border. */
+  embedded?: boolean;
+}
+
+export function GlobalShortcutsCard({
+  embedded = false,
+}: GlobalShortcutsCardProps = {}) {
   const [items, setItems] = useState<GlobalShortcutStatus[]>(FALLBACK_SHORTCUTS);
   const [recordingId, setRecordingId] = useState<GlobalShortcutId | null>(null);
   const [saving, setSaving] = useState(false);
@@ -132,7 +145,9 @@ export function GlobalShortcutsCard() {
           setItems(next);
           const updated = next.find((s) => s.id === targetId);
           if (updated?.conflict) {
-            toast.warning(`快捷键 ${accelerator} 已被系统或其他程序占用，请换一组组合键`);
+            toast.warning(
+              `快捷键 ${accelerator} 已被系统或其他程序占用，请换一组组合键`,
+            );
           } else {
             toast.success(`全局快捷键已更新为 ${accelerator}`);
           }
@@ -165,33 +180,35 @@ export function GlobalShortcutsCard() {
       .finally(() => setSaving(false));
   };
 
-  return (
-    <section
-      data-testid="global-shortcuts-card"
-      className="overflow-hidden rounded-[12px] border border-hairline bg-surface shadow-card"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-[24px] py-[16px]">
-        <div>
-          <h2 className="text-[15.5px] font-bold leading-[22px] text-ink-primary">
-            系统级全局快捷键与 OS 冲突检测
-          </h2>
-          <p className="mt-0.5 text-[12px] text-ink-secondary">
-            焦点在腾讯会议时同样生效；点击右侧键帽重新录入组合键（按 Esc 取消）。
+  const innerContent = (
+    <>
+      <div
+        className={cn(
+          'flex flex-wrap items-start justify-between gap-4',
+          embedded ? 'px-6 pb-2 pt-5' : 'border-b border-hairline px-6 py-4',
+        )}
+      >
+        <div className="min-w-0 flex-1">
+          <h3 className="text-[13.5px] font-semibold leading-[20px] text-ink-primary">
+            全局快捷键
+          </h3>
+          <p className="mt-1 text-[12px] leading-[18px] text-ink-secondary">
+            焦点在其他应用时同样生效；点击右侧键帽重新录制，按 Esc 取消。
           </p>
         </div>
-        <button
-          type="button"
+        <Button
+          variant="secondary"
+          size="xs"
           data-testid="reset-global-shortcuts-btn"
           disabled={saving}
           onClick={handleReset}
-          className="inline-flex items-center gap-1.5 rounded-[8px] border border-border-soft bg-surface px-[12px] py-[6px] text-[12.5px] font-medium leading-[18px] text-ink-primary transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
         >
           <RotateCcw className="h-3 w-3" />
           <span>恢复默认</span>
-        </button>
+        </Button>
       </div>
 
-      <div className="divide-y divide-hairline">
+      <div className={cn('divide-y divide-hairline', embedded ? 'px-6 pb-3' : '')}>
         {items.map((item) => {
           const isRecording = recordingId === item.id;
           return (
@@ -199,14 +216,13 @@ export function GlobalShortcutsCard() {
               key={item.id}
               data-testid={`global-shortcut-row-${item.id}`}
               className={cn(
-                'flex flex-wrap items-center justify-between gap-3 px-[24px] py-[13px] transition-colors',
-                item.conflict
-                  ? 'bg-danger-soft'
-                  : 'bg-surface hover:bg-subtle/45',
+                'flex flex-wrap items-center justify-between gap-3 py-3 transition-colors',
+                embedded ? '' : 'px-6',
+                item.conflict ? 'bg-danger-soft/50' : '',
               )}
             >
-              <div className="min-w-0">
-                <div className="text-[13.5px] font-medium leading-[19px] text-ink-primary">
+              <div className="min-w-0 flex-1">
+                <div className="text-[13px] font-medium leading-[19px] text-ink-primary">
                   {item.label}
                 </div>
                 {item.conflict ? (
@@ -216,19 +232,19 @@ export function GlobalShortcutsCard() {
                 ) : null}
               </div>
 
-              <div className="flex shrink-0 items-center gap-[12px]">
+              <div className="flex shrink-0 items-center gap-3">
                 <button
                   type="button"
                   data-testid={`record-shortcut-${item.id}`}
                   disabled={saving}
                   onClick={() => setRecordingId(isRecording ? null : item.id)}
                   className={cn(
-                    'rounded-[6px] border px-[10px] py-[4px] font-mono text-[12px] font-medium leading-[17px] transition-colors',
+                    'inline-flex h-[26px] items-center rounded-[6px] border px-2.5 font-mono text-[11.5px] font-medium leading-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30',
                     isRecording
-                      ? 'border-brand bg-brand-soft text-brand ring-2 ring-brand/25 dark:text-brand-hover'
+                      ? 'border-brand bg-brand-soft text-brand'
                       : item.conflict
-                        ? 'border-status-danger/50 bg-surface text-status-danger hover:border-status-danger'
-                        : 'border-border-soft bg-canvas text-ink-primary hover:border-brand/40',
+                        ? 'border-border-danger-soft bg-surface text-status-danger hover:border-status-danger'
+                        : 'border-border-soft bg-subtle text-ink-primary hover:border-brand/40',
                   )}
                 >
                   {isRecording
@@ -239,14 +255,20 @@ export function GlobalShortcutsCard() {
                 {item.conflict ? (
                   <span
                     data-testid={`shortcut-conflict-${item.id}`}
-                    className="inline-flex w-[74px] items-center justify-center gap-[4px] text-[11.5px] font-medium text-status-danger"
+                    className="inline-flex min-w-[66px] items-center justify-center gap-1.5 rounded-[5px] bg-danger-soft px-2 py-[3px] text-[11px] font-medium leading-[14px] text-status-danger"
                   >
-                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                    <span
+                      className="h-[6px] w-[6px] shrink-0 rounded-full bg-status-danger"
+                      aria-hidden="true"
+                    />
                     <span>热键冲突</span>
                   </span>
                 ) : (
-                  <span className="inline-flex w-[74px] items-center justify-center gap-[5px] rounded-[5px] bg-success-soft px-[8px] py-[2px] text-[11px] font-medium leading-[16px] text-status-success">
-                    <span className="h-[6px] w-[6px] rounded-full bg-status-success" />
+                  <span className="inline-flex min-w-[66px] items-center justify-center gap-1.5 rounded-[5px] bg-success-soft px-2 py-[3px] text-[11px] font-medium leading-[14px] text-status-success">
+                    <span
+                      className="h-[6px] w-[6px] shrink-0 rounded-full bg-status-success"
+                      aria-hidden="true"
+                    />
                     <span>已生效</span>
                   </span>
                 )}
@@ -255,6 +277,19 @@ export function GlobalShortcutsCard() {
           );
         })}
       </div>
+    </>
+  );
+
+  if (embedded) {
+    return <div data-testid="global-shortcuts-card">{innerContent}</div>;
+  }
+
+  return (
+    <section
+      data-testid="global-shortcuts-card"
+      className="overflow-hidden rounded-[12px] border border-hairline bg-surface"
+    >
+      {innerContent}
     </section>
   );
 }
