@@ -93,11 +93,13 @@ describe('H11 / M03 / M04 · 历史页选会与本地草稿的生存期', () => 
     const { reads, analyzed } = await fixture();
     await openReview();
     expect(screen.getByLabelText('评审会议')).toHaveValue('A');
+    reads.length = 0;
     pick('B');
     expect(sidebar('B')).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(sidebar('A'));
     expect(screen.getByLabelText('评审会议')).toHaveValue('A');
-    reads.length = 0;
+    expect(screen.getByTestId('history-sidebar-mode-review')).toHaveAttribute('aria-pressed', 'true');
+    expect(reads).toEqual([]);
     submit();
     expect(await screen.findByText(/合成会议A · 全场评审/)).toBeVisible();
     expect(reads.map(x => x.id)).toEqual(['A', 'A']);
@@ -140,6 +142,36 @@ describe('H11 / M03 / M04 · 历史页选会与本地草稿的生存期', () => 
     submit();
     await screen.findByText('需求对照');
     expect(analyzed).toEqual([action === '换会' ? 'A' : 'B']);
+  });
+
+  it('从跨会待办点左栏回到会议详情，编辑纪要期间不切入评审', async () => {
+    const { finishSummary } = await fixture();
+    fireEvent.click(screen.getByTestId('history-sidebar-mode-actions'));
+    expect(await screen.findByTestId('cross-meeting-action-items-view')).toBeVisible();
+    expect(sidebar('A')).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(sidebar('B'));
+    expect(await screen.findByTestId('history-selected-title')).toHaveTextContent('合成会议B');
+    expect(screen.getByTestId('history-sidebar-mode-meetings')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(await screen.findByTestId('history-generate-summary-btn'));
+    await act(async () => { finishSummary(); });
+    fireEvent.click(await screen.findByTestId('edit-summary-btn'));
+    expect(screen.getByTestId('history-sidebar-mode-review')).toBeDisabled();
+    fireEvent.click(screen.getByTestId('cancel-edit-summary-btn'));
+    await openReview();
+    expect(screen.getByLabelText('评审会议')).toHaveValue('B');
+  });
+
+  it('刷新发现评审目标已移除时清空选择，不能自动改用第一场', async () => {
+    const { rows } = await fixture();
+    await openReview();
+    pick('B');
+    submit();
+    await screen.findByText('需求对照');
+    rows.pop();
+    fireEvent.click(screen.getByTestId('refresh-history-btn'));
+    expect(await screen.findByLabelText('评审会议')).toHaveValue('');
+    expect(sidebar('A')).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: '生成评审草稿' })).toBeDisabled();
   });
 
   it('在历史页删除正在评审的记录时清掉草稿，不自动改用下一场', async () => {

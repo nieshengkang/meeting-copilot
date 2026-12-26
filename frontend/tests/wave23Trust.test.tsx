@@ -279,6 +279,24 @@ describe('Wave 23 终态与恢复', () => {
     expect(screen.getByTestId('floating-ask-drawer')).toHaveTextContent('模型响应超时');
   });
 
+  it('浮窗核对期间不提前报无命中，零命中本地提示保留模拟标识', () => {
+    useMeetingStore.setState({ segments: [{ ...segment(), status: 'streaming', explanation: null }] });
+    state().handleAskDone({
+      ...done, provider: 'local_rule', model: '', is_mock: true, citations: [],
+      answer_md: '知识库中未找到相关内容',
+    });
+    render(<FloatingOverlayView />);
+    const card = screen.getByTestId('floating-segment-A');
+    expect(card).toHaveTextContent('正在核对历史出处');
+    expect(card).not.toHaveTextContent('知识库中未找到相关内容');
+    fireEvent.focus(screen.getByLabelText('快速追问'));
+    const drawer = screen.getByTestId('floating-ask-drawer');
+    expect(drawer).toHaveTextContent('本地提示');
+    expect(drawer).toHaveTextContent('模拟回答');
+    expect(drawer).toHaveTextContent('知识库中未找到相关内容');
+    expect(drawer).not.toHaveTextContent('流式回答中');
+  });
+
   it('W23D05 先于 202 的检索失败不丢，已展示残片在失败时清空', async () => {
     const pending = defer<AskMeetingQuestionResponse>();
     const sent = state().askQuestion(client({ askMeetingQuestion: () => pending.promise }), question);
@@ -361,8 +379,13 @@ describe('Wave 23 终态与恢复', () => {
 describe('Wave 23 提问来源', () => {
   async function checkFloating(single: boolean) {
     render(<FloatingOverlayView />);
-    if (single) fireEvent.click(screen.getByTestId('floating-layout-single'));
-    fireEvent.click(screen.getByText(question));
+    if (single) {
+      fireEvent.click(screen.getByTestId('floating-options-btn'));
+      fireEvent.click(screen.getByTestId('floating-layout-single'));
+      fireEvent.click(screen.getByTestId('floating-options-btn'));
+    }
+    fireEvent.click(screen.getByRole('button', { name: question }));
+    expect(screen.getByTestId('floating-ask-drawer')).toBeVisible();
     act(() => useMeetingStore.setState({ segments: [segment(), segment('B', 2)] }));
     expect(screen.getByLabelText('清除追问上下文')).toHaveTextContent('原文A');
     fireEvent.click(screen.getByTestId('floating-quick-ask-submit-btn'));
@@ -371,6 +394,43 @@ describe('Wave 23 提问来源', () => {
   }
   it('W23C05 悬浮窗单卡锁定建议所属 A 段', () => checkFloating(true));
   it('W23C06 悬浮窗多卡新增 B 后仍提交 A', () => checkFloating(false));
+
+  it('悬浮窗显示设置不泄露关联段，回到快问时可清除来源并只发问题', async () => {
+    render(<FloatingOverlayView />);
+    fireEvent.click(screen.getByRole('button', { name: question }));
+    fireEvent.click(screen.getByTestId('floating-options-btn'));
+    expect(screen.queryByLabelText('清除追问上下文')).toBeNull();
+    expect(screen.queryByTestId('floating-ask-drawer')).toBeNull();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    const input = screen.getByLabelText('快速追问');
+    fireEvent.focus(input);
+    expect(input).toHaveValue(question);
+    expect(screen.getByLabelText('清除追问上下文')).toHaveTextContent('原文A');
+    fireEvent.click(screen.getByLabelText('清除追问上下文'));
+    fireEvent.click(screen.getByTestId('floating-quick-ask-submit-btn'));
+    await waitFor(() => expect(ask).toHaveBeenCalledWith(meeting_id, { question }));
+  });
+
+  it('悬浮窗切会后清空草稿并收起问答和已展开的同号出处', () => {
+    render(<FloatingOverlayView />);
+    fireEvent.click(screen.getByTestId('floating-citation-A-chunk2'));
+    expect(screen.getByTestId('floating-citation-inline-chunk2')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: question }));
+    const input = screen.getByLabelText('快速追问');
+    expect(input).toHaveFocus();
+    act(() => {
+      state().handleStatusEvent({ meeting_id: 'next', state: 'listening', backend_ready: true,
+        ws_connected: true, audio_levels: { mic: 0, loopback: 0 }, error: null });
+      useMeetingStore.setState({ hydratedMeetingId: 'next', segments: [{ ...segment(), meeting_id: 'next' }] });
+    });
+    expect(input).toHaveValue('');
+    expect(input).not.toHaveFocus();
+    expect(screen.queryByLabelText('清除追问上下文')).toBeNull();
+    expect(screen.queryByTestId('floating-ask-drawer')).toBeNull();
+    expect(screen.getByTestId('floating-citation-A-chunk2')).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('floating-citation-inline-chunk2')).toBeNull();
+    expect(ask).not.toHaveBeenCalled();
+  });
 
   it('W23C07 主窗原卡只发段号，选文不继承旧段，清除后只发问题', async () => {
     render(<MeetingPage />);

@@ -141,6 +141,10 @@ describe('FloatingOverlayView & M4 Milestone Sidebar (AC-5 & AC-6)', () => {
     );
 
     // 2. Switch to "转写+解释" mode -> transcript section appears
+    const displayOptions = screen.getByTestId('floating-options-btn');
+    expect(displayOptions).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(displayOptions);
+    expect(displayOptions).toHaveAttribute('aria-expanded', 'true');
     fireEvent.click(screen.getByTestId('floating-mode-both'));
     expect(screen.getByTestId('floating-transcript-section')).toHaveTextContent(
       '积分改成滚动12个月失效。',
@@ -167,6 +171,9 @@ describe('FloatingOverlayView & M4 Milestone Sidebar (AC-5 & AC-6)', () => {
     });
 
     // 5. Pause listening button sends pause control
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(displayOptions).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByTestId('floating-secondary-toolbar')).toHaveAttribute('hidden');
     fireEvent.click(screen.getByTestId('floating-toggle-listen-btn'));
     expect(sendControlSpy).toHaveBeenCalledWith('pause');
 
@@ -253,13 +260,17 @@ describe('FloatingOverlayView & M4 Milestone Sidebar (AC-5 & AC-6)', () => {
     expect(toolbar).toHaveAttribute('data-controls-faded', 'false');
 
     // Switch to single_card focus mode -> only latest segment is rendered
+    fireEvent.click(screen.getByTestId('floating-options-btn'));
     fireEvent.click(screen.getByTestId('floating-layout-single'));
+    fireEvent.click(screen.getByTestId('floating-options-btn'));
     expect(screen.getByTestId('floating-single-card-indicator')).toHaveTextContent('第 2 / 2 段');
     expect(screen.queryByTestId('floating-segment-seg_old')).not.toBeInTheDocument();
     expect(screen.getByTestId('floating-segment-seg_latest')).toHaveTextContent('最新卡片复述');
 
     // Switch back to stream -> both return
+    fireEvent.click(screen.getByTestId('floating-options-btn'));
     fireEvent.click(screen.getByTestId('floating-layout-stream'));
+    fireEvent.click(screen.getByTestId('floating-options-btn'));
     expect(screen.getByTestId('floating-segment-seg_old')).toBeInTheDocument();
     expect(screen.getByTestId('floating-segment-seg_latest')).toBeInTheDocument();
   });

@@ -504,6 +504,8 @@ export type SendControlFn = (
 ) => void;
 
 export interface RightPreviewState {
+  /** Local display intent, unchanged when loading completes. */
+  openSeq?: number;
   loading: boolean;
   docId: string | null;
   highlightChunkId: string | null;
@@ -3369,6 +3371,7 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
 
   openCitationPreview: async (apiClient, citation, origin) => {
     const pending: RightPreviewState = {
+      openSeq: (get().rightPreview.openSeq ?? 0) + 1,
       loading: true, docId: citation.doc_id, highlightChunkId: citation.chunk_id,
       data: null, error: null,
     };

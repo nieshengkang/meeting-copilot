@@ -1,126 +1,110 @@
+import { useEffect, useState, type CSSProperties } from 'react';
+import { Mic, MicOff, Volume2 } from 'lucide-react';
 import { clampAudioLevel } from '../../stores/meetingStore';
-import { cn } from '../ui';
+import './audioLevelMeter.css';
 
 export interface AudioLevelMeterProps {
   loopbackLevel: number;
   micLevel: number;
   micEnabled: boolean;
+  listening: boolean;
+  connected: boolean;
+  /** Null for a static snapshot, e.g. the design preview. */
+  lastStatusAtMs: number | null;
+  onToggleMic?: () => void;
   compact?: boolean;
 }
 
-const LOOPBACK_PATTERN = [0.45, 0.72, 0.36, 0.92, 0.65, 0.42, 0.84, 0.58, 0.34, 0.25] as const;
-const MIC_PATTERN = [0.38, 0.54, 0.82, 0.66, 0.36, 0.9, 0.48, 0.28, 0.4, 0.24] as const;
-const BAR_XS = [1, 5.5, 10, 14.5, 19, 23.5, 28, 32.5, 37, 41.5] as const;
+// The backend publishes RMS about every 150 ms. A missing stream must not look live.
+const STALE_AFTER_MS = 850;
+const LEVEL_FLOOR = 0.005;
+const ENVELOPE = [0.21, 0.42, 0.84, 0.54, 1, 0.68, 0.32, 0.61, 0.24];
 
-function computeEqualizerBars(
-  pattern: readonly number[],
-  level: number,
-  muted = false,
-): Array<{ x: number; y: number; height: number; active: boolean }> {
-  const clamped = muted ? 0 : clampAudioLevel(level);
-  const activeCount = muted
-    ? 0
-    : clamped <= 0.02
-      ? 2
-      : Math.min(10, Math.max(2, Math.round(2 + clamped * 8)));
+type ChannelProps = {
+  source: 'loopback' | 'mic';
+  level: number;
+  muted?: boolean;
+  stopped: boolean;
+  live: boolean;
+  compact: boolean;
+  onToggleMic?: () => void;
+};
 
-  return BAR_XS.map((x, idx) => {
-    const base = pattern[idx] ?? 0.4;
-    const scale = muted ? 0.28 : 0.38 + clamped * 0.62;
-    const height = Math.max(3.5, Math.min(14, Number((base * 14 * scale + 1.8).toFixed(1))));
-    const y = Number((16 - height).toFixed(1));
-    return {
-      x,
-      y,
-      height,
-      active: idx < activeCount,
-    };
-  });
-}
-
-/**
- * Xiaoqi Screen 01 — Dual 10-bar rounded SVG equalizer (`系统声卡` & `麦克风`)
- * preserving `dual-audio-level-meter`, `audio-level-loopback`, `audio-level-mic`,
- * and `role="progressbar"` telemetry contracts.
- */
-export function AudioLevelMeter({
-  loopbackLevel,
-  micLevel,
-  micEnabled,
-  compact = false,
-}: AudioLevelMeterProps) {
-  const loopbackPct = Math.round(clampAudioLevel(loopbackLevel) * 100);
-  const micPct = micEnabled ? Math.round(clampAudioLevel(micLevel) * 100) : 0;
-
-  const loopbackBars = computeEqualizerBars(LOOPBACK_PATTERN, loopbackLevel, false);
-  const micBars = computeEqualizerBars(MIC_PATTERN, micLevel, !micEnabled);
-
+function Channel({ source, level, muted, stopped, live, compact, onToggleMic }: ChannelProps) {
+  const isMic = source === 'mic';
+  const volume = stopped || muted ? 0 : clampAudioLevel(level);
+  const percent = Math.round(volume * 100);
+  const audible = volume >= LEVEL_FLOOR;
+  // Log compression keeps ordinary speech legible without changing the reported percentage.
+  const energy = audible ? Math.log1p(volume * 180) / Math.log(181) : 0;
+  const label = isMic ? (muted ? '已静音' : '麦克风') : '系统声';
+  const Icon = isMic ? (muted ? MicOff : Mic) : Volume2;
+  const action = muted ? '开启麦克风' : '关闭麦克风';
+  const status = muted ? '已静音' : stopped ? '无实时信号' : `${percent}%`;
+  const face = (
+    <>
+      <span className="mc-audio-icon" aria-hidden="true">
+        <Icon size={compact ? 13 : 16} strokeWidth={2} />
+      </span>
+      {!compact && <span className="mc-audio-label">{label}</span>}
+    </>
+  );
   return (
     <div
-      className="flex shrink-0 items-center gap-[8px]"
-      data-testid="dual-audio-level-meter"
-      title={`系统声卡 ${loopbackPct}% · 麦克风 ${micEnabled ? `${micPct}%` : '已静音'}`}
+      className="mc-audio-channel"
+      data-source={source}
+      data-state={muted ? 'muted' : stopped ? 'stopped' : audible ? 'active' : 'quiet'}
+      data-live={live && audible}
+      style={{ '--energy': energy } as CSSProperties}
+      title={`${isMic ? '麦克风' : '系统声'} · ${status}${onToggleMic ? ' · 点击' + action : ''}`}
     >
-      <div
-        className="flex flex-col items-center justify-center gap-[2px] px-[2px]"
+      {onToggleMic ? (
+        <button type="button" className="mc-audio-toggle" data-testid="meeting-mic-toggle-btn"
+          onClick={onToggleMic} aria-label={action} aria-pressed={!muted}>
+          {face}
+        </button>
+      ) : (
+        <span className="mc-audio-source">{face}</span>
+      )}
+      <span
         role="progressbar"
-        aria-label="他人音量"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={loopbackPct}
-        data-testid="audio-level-loopback"
+        className="mc-audio-bars"
+        data-testid={`audio-level-${source}`}
+        aria-label={isMic ? '我音量' : '他人音量'}
+        aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-valuetext={status}
       >
-        <svg width="46" height="16" viewBox="0 0 46 16" fill="none" aria-hidden="true">
-          {loopbackBars.map((bar, idx) => (
-            <rect
-              key={`lb-${idx}`}
-              x={bar.x}
-              y={bar.y}
-              width="2.5"
-              height={bar.height}
-              rx="1"
-              fill={bar.active ? '#10B981' : '#CBD5E1'}
-            />
-          ))}
-        </svg>
-        {!compact ? (
-          <span className="whitespace-nowrap text-[9.5px] font-medium leading-[11px] text-[#64748B] dark:text-ink-muted">
-            系统声卡
-          </span>
-        ) : null}
-      </div>
+        {ENVELOPE.map((amplitude, index) => (
+          <i key={index} style={{
+            '--amplitude': amplitude,
+            '--lag': `${Math.abs(4 - index) * 21}ms`,
+          } as CSSProperties} />
+        ))}
+      </span>
+    </div>
+  );
+}
 
-      <div
-        className={cn(
-          'flex flex-col items-center justify-center gap-[2px] px-[2px]',
-          !micEnabled && 'opacity-45',
-        )}
-        role="progressbar"
-        aria-label="我音量"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={micPct}
-        data-testid="audio-level-mic"
-      >
-        <svg width="46" height="16" viewBox="0 0 46 16" fill="none" aria-hidden="true">
-          {micBars.map((bar, idx) => (
-            <rect
-              key={`mic-${idx}`}
-              x={bar.x}
-              y={bar.y}
-              width="2.5"
-              height={bar.height}
-              rx="1"
-              fill={micEnabled && bar.active ? '#3B82F6' : '#CBD5E1'}
-            />
-          ))}
-        </svg>
-        {!compact ? (
-          <span className="whitespace-nowrap text-[9.5px] font-medium leading-[11px] text-[#64748B] dark:text-ink-muted">
-            麦克风
-          </span>
-        ) : null}
-      </div>
+export function AudioLevelMeter({
+  loopbackLevel, micLevel, micEnabled, compact = false,
+  lastStatusAtMs, listening, connected, onToggleMic,
+}: AudioLevelMeterProps) {
+  const enabled = listening && connected;
+  const [expired, setExpired] = useState<number | null>(null);
+  useEffect(() => {
+    if (!enabled || lastStatusAtMs == null) return;
+    const remaining = STALE_AFTER_MS - (Date.now() - lastStatusAtMs);
+    if (remaining <= 0) return;
+    const timeout = window.setTimeout(() => setExpired(lastStatusAtMs), remaining);
+    return () => window.clearTimeout(timeout);
+  }, [enabled, lastStatusAtMs]);
+
+  const stale = lastStatusAtMs != null &&
+    (lastStatusAtMs === expired || Date.now() - lastStatusAtMs >= STALE_AFTER_MS);
+  const shared = { stopped: !enabled || stale, live: lastStatusAtMs != null, compact };
+  return (
+    <div className="mc-audio-meter" data-compact={compact} data-testid="dual-audio-level-meter">
+      <Channel {...shared} source="loopback" level={loopbackLevel} />
+      <Channel {...shared} source="mic" level={micLevel} muted={!micEnabled} onToggleMic={onToggleMic} />
     </div>
   );
 }

@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../src/App';
+import type { OpenMainCitationPayload } from '../src/types/bridge';
 import { MeetingPage } from '../src/pages/MeetingPage';
 import type { LocalCoreApiClient } from '../src/services/apiClient';
 import { useConnectionStore } from '../src/stores/connectionStore';
@@ -119,6 +121,7 @@ describe('M6-UI-002 Phase 2 — Slim Top Bar & 3-Module Independent Fullscreen',
 
   afterEach(() => {
     window.requestAnimationFrame = originalRaf;
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
@@ -166,8 +169,13 @@ describe('M6-UI-002 Phase 2 — Slim Top Bar & 3-Module Independent Fullscreen',
     useConnectionStore.setState({ apiClient: mockApiClient });
 
     render(<MeetingPage />);
+    // Only a new idle session initializes the default book. Check it before switching to live.
+    await waitFor(() => {
+      expect(screen.getByTestId('meeting-kb-selector')).toHaveTextContent('知识库 (1)');
+    });
+    act(() => { useMeetingStore.setState({ meetingState: 'listening' }); });
 
-    // Top bar has timer, audio meter, title input, KB popover trigger — ZERO of the 5 dial control buttons!
+    // The active bar keeps the selected book and adds the live meters.
     const topBar = screen.getByTestId('meeting-top-bar');
     expect(within(topBar).getByTestId('meeting-timer')).toBeInTheDocument();
     expect(within(topBar).getByTestId('dual-audio-level-meter')).toBeInTheDocument();
@@ -345,10 +353,119 @@ describe('M6-UI-002 Phase 2 — Slim Top Bar & 3-Module Independent Fullscreen',
     expect(screen.queryByTestId('fullscreen-container-context')).not.toBeInTheDocument();
   });
 
+  it.each(['compact', 'explain', 'transcript'] as const)(
+    'opens verified overlay citations in %s, ignores late completion after dismiss and accepts a repeat',
+    async (layout) => {
+      vi.stubGlobal('matchMedia', (media: string) => ({
+        matches: layout === 'compact' && media.includes('max-width'),
+        media, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+      }));
+      let receive!: (payload: OpenMainCitationPayload) => void;
+      vi.stubGlobal('copilotBridge', {
+        onOpenCitationEvent(callback: typeof receive) {
+          receive = callback;
+          return () => {};
+        },
+      });
+      const seg = createSampleSegment();
+      const message = {
+        ...seg.explanation.citations[0], meeting_id: seg.meeting_id, segment_id: seg.segment_id,
+      };
+      let finish!: (value: ReturnType<typeof createSamplePreview>) => void;
+      const slow = new Promise<ReturnType<typeof createSamplePreview>>(resolve => { finish = resolve; });
+      const getDocumentDetail = vi.fn(async () => createSamplePreview()).mockReturnValueOnce(slow);
+      useMeetingStore.setState({
+        meetingId: seg.meeting_id, activeMeetingId: seg.meeting_id, hydratedMeetingId: seg.meeting_id,
+        meetingState: 'listening', segments: [seg],
+      });
+      const { initialize } = useConnectionStore.getState();
+      useConnectionStore.setState({
+        initialize: vi.fn(async () => undefined),
+        apiClient: { getDocumentDetail } as unknown as LocalCoreApiClient,
+      });
+      const drawer = layout === 'compact' ? 'compact-context-drawer' : 'fullscreen-citation-sheet';
+      const panel = layout === 'compact' ? 'right' : 'sheet';
+      const app = render(<App />);
+      try {
+        if (layout !== 'compact') fireEvent.click(screen.getByTestId('fullscreen-btn-' + layout));
+        act(() => receive(message));
+        expect(await screen.findByTestId(drawer)).toBeVisible();
+        fireEvent.keyDown(document, { key: 'Escape' });
+        await waitFor(() => expect(screen.queryByTestId(drawer)).toBeNull());
+        await act(async () => { finish(createSamplePreview()); await slow; });
+        expect(screen.queryByTestId(drawer)).toBeNull();
+        act(() => receive(message));
+        const reopened = await screen.findByTestId(drawer);
+        expect(await within(reopened).findByTestId(panel + '-preview-doc-name')).toHaveTextContent(message.doc_name);
+        if (layout !== 'compact') expect(screen.getByTestId('fullscreen-container-' + layout)).toBeInTheDocument();
+        act(() => receive({ ...message, meeting_id: 'different' }));
+        expect(within(reopened).getByText(/无法确定原出处版本或归属/)).toBeVisible();
+        expect(screen.queryByTestId(panel + '-preview-doc-name')).toBeNull();
+        expect(getDocumentDetail).toHaveBeenCalledTimes(2);
+      } finally {
+        app.unmount();
+        useConnectionStore.setState({ initialize });
+      }
+    },
+  );
+
+  it('opens the narrow drawer for a linked question without sending the original card as selected text', async () => {
+    vi.stubGlobal('matchMedia', (media: string) => ({
+      matches: media.includes('max-width'), media, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    }));
+    const seg = createSampleSegment();
+    const ask = vi.fn(async () => ({
+      ask_id: 'qa', meeting_id: seg.meeting_id, question: '旧规则？', status: 'streaming', is_mock: true,
+    }));
+    useConnectionStore.setState({ apiClient: { askMeetingQuestion: ask } as unknown as LocalCoreApiClient });
+    useMeetingStore.setState({
+      meetingId: seg.meeting_id, hydratedMeetingId: seg.meeting_id, meetingState: 'listening', segments: [seg],
+    });
+    useMeetingStore.getState().setAskContext({ selectedText: '上次选文' });
+    render(<MeetingPage />);
+    fireEvent.click(screen.getByTestId('ask-segment-' + seg.segment_id));
+    const drawer = await screen.findByTestId('compact-context-drawer');
+    expect(drawer).toHaveTextContent(seg.raw_text);
+    const input = within(drawer).getByTestId('bottom-ask-input');
+    fireEvent.change(input, { target: { value: '旧规则？' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(ask).toHaveBeenCalledWith(seg.meeting_id, {
+      question: '旧规则？', segment_id: seg.segment_id,
+    }));
+  });
+
+  it('keeps the draft when leaving the narrow-window drawer for the three-column layout', async () => {
+    let narrow = true;
+    vi.stubGlobal('matchMedia', (media: string) => ({
+      matches: narrow && media.includes('max-width'),
+      media,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    useMeetingStore.setState({ meetingState: 'listening' });
+    render(<MeetingPage />);
+    expect(screen.getByTestId('meeting-module-transcript')).toBeVisible();
+    expect(screen.getByTestId('meeting-module-explain')).toBeVisible();
+    expect(screen.queryByTestId('meeting-module-context')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('open-compact-context'));
+    const drawer = await screen.findByTestId('compact-context-drawer');
+    fireEvent.change(within(drawer).getByTestId('bottom-ask-input'), {
+      target: { value: '确认一下灰度范围' },
+    });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('compact-context-drawer')).toBeNull());
+    narrow = false;
+    fireEvent.resize(window);
+    expect(screen.queryByTestId('open-compact-context')).toBeNull();
+    expect(screen.getByTestId('bottom-ask-input')).toHaveValue('确认一下灰度范围');
+  });
+
   // =========================================================================
   // 4. Reviewer Regressions: M-1 (defaultPrevented Esc)
   // =========================================================================
   it('respects defaultPrevented on Escape in fullscreen (M-1)', () => {
+    useMeetingStore.setState({ meetingState: 'listening' });
     render(<MeetingPage />);
 
     // M-1: Enter transcript fullscreen, then fire an Escape event already consumed by a higher layer (e.g. CommandPalette)

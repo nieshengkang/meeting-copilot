@@ -347,6 +347,7 @@ describe('Wave 18 speaker recluster suggestion diff (M18-FE-002)', () => {
   it('disables the entry while the meeting is listening and explains why', () => {
     const mocks = setup({ meetingState: 'listening' });
     render(<MeetingPage />);
+    fireEvent.click(screen.getByTestId('speaker-status'));
 
     const button = screen.getByTestId('recluster-btn');
     expect(button).toBeDisabled();

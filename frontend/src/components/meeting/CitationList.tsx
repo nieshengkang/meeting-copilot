@@ -29,7 +29,7 @@ export function CitationList({
             aria-expanded={expandedChunkId === undefined ? undefined : expandedChunkId === cit.chunk_id}
             title={`${label} [#${cit.citation_index}] ${cit.doc_name} ${cit.version} · ${cit.heading_path}\n${cit.snippet}`}
             onClick={(event) => { event.stopPropagation(); onSelect(cit); }}
-            className="inline-flex max-w-full items-center gap-1 rounded-full border border-hairline bg-subtle px-2 py-1 text-left text-[11px] leading-4 text-ink-secondary transition-colors hover:border-brand/40 hover:bg-brand-soft aria-expanded:bg-brand-soft"
+            className="xiaoqi-cite-pill inline-flex max-w-full items-center gap-1 border border-transparent px-2 py-1 text-left leading-4 transition-colors hover:border-brand/40 aria-expanded:border-brand"
           >
             <FileText className="h-3 w-3 shrink-0" aria-hidden="true" />
             <span className={label === '检索候选' ? 'shrink-0' : 'shrink-0 font-medium text-brand'}>

@@ -1,3 +1,4 @@
+import { within } from '@testing-library/react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { toast } from 'sonner';
@@ -29,18 +30,17 @@ describe('MeetingPage (M3 three-column realtime transcript & controls)', () => {
     });
   });
 
-  it('renders PRD §6 three-column layout and gates first start behind privacy compliance modal', () => {
+  it('shows preparation before the three-column layout and gates first start behind privacy compliance modal', () => {
     const sendControlSpy = vi.fn();
     useConnectionStore.setState({ sendControl: sendControlSpy });
 
     render(<MeetingPage />);
 
-    // Three-column layout + M4 placeholders + timer + state indicator
+    // Keep the workspace out of the preparation flow until start succeeds.
     expect(screen.getByTestId('meeting-state-value')).toHaveTextContent('idle');
     expect(screen.getByTestId('meeting-timer')).toHaveTextContent('00:00:00');
-    expect(screen.getByTestId('m4-explain-placeholder')).toBeInTheDocument();
-    expect(screen.getByTestId('m4-ask-placeholder')).toBeInTheDocument();
-    expect(screen.getByTestId('bottom-ask-placeholder')).toBeInTheDocument();
+    expect(screen.getByText('准备开始会议')).toBeVisible();
+    expect(screen.queryByTestId('meeting-resizable-group')).not.toBeInTheDocument();
 
     // Enter meeting topic and click top-bar Start -> privacy modal appears, start NOT yet sent
     fireEvent.change(screen.getByLabelText(/主题/), {
@@ -51,7 +51,7 @@ describe('MeetingPage (M3 three-column realtime transcript & controls)', () => {
     expect(screen.getByTestId('privacy-consent-modal')).toBeInTheDocument();
     expect(screen.getByTestId('privacy-consent-data-scope')).toBeInTheDocument();
     expect(screen.getByText(/本地保存不等于本地处理/)).toBeInTheDocument();
-    expect(screen.getByText(/默认不保存原始音频/)).toBeInTheDocument();
+    expect(within(screen.getByTestId('privacy-consent-modal')).getByText(/默认不保存原始音频/)).toBeInTheDocument();
     expect(sendControlSpy).not.toHaveBeenCalled();
 
     // Confirm privacy modal -> emits start with topic & mic_enabled
@@ -74,6 +74,9 @@ describe('MeetingPage (M3 three-column realtime transcript & controls)', () => {
 
     const { rerender } = render(<MeetingPage />);
 
+    expect(screen.getByTestId('m4-explain-placeholder')).toBeInTheDocument();
+    expect(screen.getByTestId('m4-ask-placeholder')).toBeInTheDocument();
+    expect(screen.getByTestId('bottom-ask-placeholder')).toBeInTheDocument();
     expect(screen.getByTestId('meeting-state-value')).toHaveTextContent('listening');
     fireEvent.click(screen.getByTestId('meeting-mic-toggle-btn'));
     expect(sendControlSpy).toHaveBeenCalledWith('toggle_mic', { mic_enabled: false });

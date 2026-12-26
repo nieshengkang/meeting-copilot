@@ -293,6 +293,17 @@ describe('KnowledgeBasePage — workspace, conflict modal, preview highlight & s
 
     const otherChunk = within(drawer).getByTestId('preview-chunk-chk_1');
     expect(otherChunk).toHaveAttribute('data-highlighted', 'false');
+
+    fireEvent.click(within(drawer).getByRole('button', { name: '展开宽屏预览' }));
+    const wide = await screen.findByTestId('document-preview-drawer');
+    fireEvent.click(within(wide).getByText('完整原文'));
+    const outline = within(wide).getByRole('navigation', { name: '文档目录' });
+    fireEvent.click(within(outline).getByRole('button', { name: '3.2 过期策略' }));
+    expect(scrollIntoViewMock).toHaveBeenCalledWith({ block: 'start', behavior: 'auto' });
+    expect(within(wide).getByRole('table')).toHaveTextContent('12个月');
+    fireEvent.click(within(wide).getByText('按片段查看'));
+    fireEvent.click(within(wide).getByRole('button', { name: '还原为右侧分栏预览' }));
+    expect(await screen.findByTestId('preview-chunk-chk_2')).toHaveAttribute('data-highlighted', 'true');
   });
 
   it('displays 409 KB_REINDEX_REQUIRED alert in search tab and triggers reindex on button click', async () => {
@@ -398,13 +409,15 @@ describe('KnowledgeBasePage — workspace, conflict modal, preview highlight & s
     });
 
     // Reparse document
-    fireEvent.click(within(docRow).getByRole('button', { name: /重解析/ }));
+    fireEvent.keyDown(within(docRow).getByTestId('doc-menu-doc_points_v2'), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: /重解析/ }));
     await waitFor(() => {
       expect(reparseDocSpy).toHaveBeenCalledWith('doc_points_v2');
     });
 
     // Delete document via Radix Dialog confirmation
-    fireEvent.click(within(docRow).getByRole('button', { name: /删除/ }));
+    fireEvent.keyDown(within(docRow).getByTestId('doc-menu-doc_points_v2'), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: /删除/ }));
     const deleteDocDialog = await screen.findByTestId('delete-doc-dialog');
     fireEvent.click(within(deleteDocDialog).getByRole('button', { name: '确认删除' }));
     await waitFor(() => {

@@ -449,7 +449,7 @@ export function PrivacyConsentModal({
       aria-labelledby="privacy-consent-title"
       data-testid="privacy-consent-modal"
     >
-      <div className="flex max-h-[92vh] w-full max-w-lg flex-col rounded-2xl border border-hairline bg-surface text-ink-primary shadow-modal">
+      <div className="flex max-h-[92vh] w-full max-w-[680px] flex-col rounded-2xl border border-hairline bg-surface text-ink-primary shadow-modal">
         <div className="flex items-center justify-between border-b border-hairline px-6 py-4">
           <div className="flex items-center gap-3">
             <div className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[10px] bg-brand-soft">
@@ -477,13 +477,13 @@ export function PrivacyConsentModal({
           </button>
         </div>
 
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-[24px] py-[18px] text-sm text-ink-secondary">
-          <div className="rounded-[10px] bg-success-soft px-[16px] py-[14px] text-[12.5px] leading-[20px] text-ink-primary">
-            <div className="flex items-center gap-1.5 font-bold text-[#059669] dark:text-[#34D399]">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-7 py-5 text-sm text-ink-secondary">
+          <div className="rounded-xl bg-brand-soft px-4 py-3.5 text-sm leading-5 text-ink-primary">
+            <div className="flex items-center gap-1.5 font-semibold text-brand-bright">
               <ShieldCheck className="h-4 w-4 shrink-0 text-status-success" />
               <span>先看清数据发送范围，再开始监听</span>
             </div>
-            <ul className="mt-2 space-y-1.5 text-[12px] leading-[19px] text-ink-secondary">
+            <ul className="mt-2 space-y-1.5 text-[13px] leading-[21px] text-ink-secondary">
               <li>
                 · <strong className="text-ink-primary">本地保存不等于本地处理</strong>
                 ：转写记录、声纹特征与知识库文件保存在您的本机，不做云端同步或多人共享；但下面的发送目标会按当前服务配置把相应内容发送出去。
@@ -501,7 +501,7 @@ export function PrivacyConsentModal({
 
           <div data-testid="privacy-consent-data-scope" className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-[12.5px] font-semibold text-ink-primary">
+              <h3 className="text-sm font-semibold text-ink-primary">
                 数据发送范围（按当前服务配置）
               </h3>
               <span

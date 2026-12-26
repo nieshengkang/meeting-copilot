@@ -1,3 +1,4 @@
+import { VoiceWave } from '../VoiceWave';
 import {
   useCallback,
   useMemo,
@@ -253,14 +254,15 @@ export function ExplainCardStream({
       aria-label="人话解释卡片流"
       data-testid="m4-explain-placeholder"
       className={cn(
-        'flex h-full min-h-0 flex-1 flex-col rounded-[16px] border border-[#E2E9F5] bg-surface shadow-[0_4px_16px_rgba(15,23,42,0.035)] dark:border-hairline',
+        'flex h-full min-h-0 flex-1 flex-col bg-canvas',
         isFullscreen && 'rounded-none md:rounded-2xl md:border md:border-hairline md:shadow-modal',
       )}
     >
       {/* Header Toolbar (Xiaoqi Screen 01) */}
-      <div className="flex shrink-0 items-center justify-between gap-2 px-[16px] pb-[12px] pt-[14px]">
+      <div className="flex shrink-0 items-center justify-between gap-2 px-[clamp(14px,1.65vw,24px)] h-[66px]">
         <div className="flex min-w-0 items-center gap-[9px]">
-          <h2 className="text-[15.5px] font-bold leading-[22px] text-[#0F172A] dark:text-ink-primary">
+          <Sparkles size={19} className="shrink-0 text-brand-bright"/>
+          <h2 className="whitespace-nowrap text-[16px] font-bold leading-[22px] text-[#0F172A] dark:text-ink-primary">
             人话解释
           </h2>
           <span className="sr-only">实时跟随</span>
@@ -269,7 +271,7 @@ export function ExplainCardStream({
         <div className="flex shrink-0 items-center gap-[8px]">
           <div
             data-testid="explain-verbosity-switcher"
-            className="inline-flex items-center gap-[2px] rounded-[8px] bg-[#F1F5F9] p-[3px] dark:bg-subtle"
+            className="inline-flex items-center gap-[2px] rounded-[8px] bg-subtle p-1"
             role="group"
             aria-label="解释详略档位"
           >
@@ -351,7 +353,7 @@ export function ExplainCardStream({
           onScroll={onContainerScroll}
           data-testid="explain-card-list"
           className={cn(
-            'flex-1 space-y-[12px] overflow-y-auto px-[16px] pb-[14px]',
+            'min-h-0 flex-1 space-y-3 overflow-y-auto px-[clamp(14px,1.65vw,24px)] pb-4',
             isFullscreen && 'px-6 pb-6',
           )}
         >
@@ -524,10 +526,10 @@ export function ExplainCardStream({
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-[8px]">
-                      <span className="text-[14.5px] font-bold leading-[20px] text-[#2563EB] dark:text-brand-bright">
+                      <span className="text-[13px] font-semibold text-brand-bright">
                         #{segment.seq_num} {speakerTagLabel || `第 ${segment.seq_num} 段`}
                       </span>
-                      <span className="tabular-nums-strict text-[11.5px] font-medium text-[#94A3B8]">
+                      <span className="tabular-nums-strict text-xs font-medium text-ink-muted">
                         {timeRangeLabel}
                       </span>
                       <Badge
@@ -560,7 +562,7 @@ export function ExplainCardStream({
                   <div
                     role="alert"
                     data-testid={`segment-failed-${segment.segment_id}`}
-                    className="flex items-start gap-[8px] rounded-[8px] border border-status-danger/25 bg-status-danger/10 px-3 py-2 text-[12.5px] leading-[1.55] text-rose-700 dark:text-rose-300"
+                    className="flex items-start gap-[8px] rounded-[8px] border border-status-danger/25 bg-status-danger/10 px-3 py-2 text-[15px] leading-[1.75] text-ink-secondary"
                   >
                     <TriangleAlert
                       className="mt-[2px] h-[14px] w-[14px] shrink-0"
@@ -581,8 +583,8 @@ export function ExplainCardStream({
 
                   {rawTranscriptBlock}
 
-                  <div className="flex flex-nowrap items-center justify-between gap-[4px] whitespace-nowrap border-t border-[#EEF2F7] pt-[9px] text-[11px] text-[#64748B] dark:border-hairline dark:text-ink-muted">
-                    <div className="flex shrink-0 flex-nowrap items-center gap-[6px]">
+                  <div className="flex flex-wrap items-center justify-between gap-[4px] whitespace-nowrap border-t border-[#EEF2F7] pt-[9px] text-xs text-ink-muted dark:border-hairline">
+                    <div className="flex shrink-0 flex-wrap items-center gap-[6px]">
                       <Button
                         variant="danger-soft"
                         size="xs"
@@ -596,7 +598,7 @@ export function ExplainCardStream({
                         <span>重新生成</span>
                       </Button>
                     </div>
-                    <div className="flex shrink-0 flex-nowrap items-center gap-[2px]">
+                    <div className="flex shrink-0 flex-wrap items-center gap-[2px]">
                       <button
                         type="button"
                         data-testid={`toggle-raw-transcript-${segment.segment_id}`}
@@ -673,19 +675,17 @@ export function ExplainCardStream({
                   activeStreamingSegment?.segment_id === segment.segment_id ? 'true' : 'false'
                 }
                 className={cn(
-                  'group/card mc-card-enter flex flex-col gap-[11px] bg-surface px-[16px] pb-[11px] pt-[14px]',
-                  isPrimaryFocus
-                    ? 'rounded-[14px] border-[1.5px] border-[#4A89F3] shadow-[0_6px_20px_rgba(37,99,235,0.08)] dark:border-brand'
-                    : 'rounded-[12px] border border-[#E2E8F0] shadow-card dark:border-hairline',
+                  'group/card mc-card-enter relative isolate flex flex-col gap-4 overflow-hidden rounded-2xl border bg-surface px-[clamp(16px,1.8vw,28px)] py-5 shadow-sm',
+                  isPrimaryFocus && isStreaming && 'border-brand-bright/60',
                 )}
               >
-                {/* Card Header: #N Speaker + Status Pills */}
+                {isPrimaryFocus && <VoiceWave className="-right-[3%] -top-5 -z-10 h-[134px] w-[42%] opacity-20"/>}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-[8px]">
                     <span className="text-[14.5px] font-bold leading-[20px] text-[#2563EB] dark:text-brand-bright">
                       #{segment.seq_num} {speakerTagLabel || `第 ${segment.seq_num} 段`}
                     </span>
-                    <span className="tabular-nums-strict text-[11.5px] font-medium text-[#94A3B8]">
+                    <span className="tabular-nums-strict text-xs font-medium text-ink-muted">
                       {timeRangeLabel}
                     </span>
 
@@ -745,11 +745,11 @@ export function ExplainCardStream({
                     sectionRefs.current[`${segment.segment_id}:talk`] = el;
                   }}
                   data-testid={`segment-section-talk-${segment.segment_id}`}
-                  className="flex flex-col gap-[4px]"
+                  className="flex flex-col gap-[7px]"
                 >
-                  <p className="flex items-center gap-[7px] text-[13px] font-bold leading-[19px] text-[#0F172A] dark:text-ink-primary">
+                  <p className="flex items-center gap-[7px] text-[14px] font-semibold leading-[22px] text-ink-primary">
                     <MessageCircle
-                      className="h-[14px] w-[14px] shrink-0 text-[#475569] dark:text-ink-secondary"
+                      className="h-[15px] w-[15px] shrink-0 text-brand-bright"
                       aria-hidden="true"
                     />
                     <span>通俗讲了啥</span>
@@ -759,13 +759,13 @@ export function ExplainCardStream({
                       </span>
                     ) : null}
                   </p>
-                  <div className="pl-[21px] text-[12.5px] font-normal leading-[1.55] text-[#334155] dark:text-ink-primary">
+                  <div className=" text-[15px] leading-[1.75] text-ink-secondary">
                     {exp?.sections.talk ? (
                       <div className={cn(isStreaming && 'mc-streaming-inline-text')}>
                         <MarkdownChunkRenderer
                           content={exp.sections.talk}
                           highlightTerms={activeTerms}
-                          className="text-[12.5px] leading-[1.55] text-[#334155] dark:text-ink-primary"
+                          className="text-[15px] leading-[1.75] text-ink-secondary"
                         />
                       </div>
                     ) : isStreaming ? (
@@ -785,21 +785,21 @@ export function ExplainCardStream({
                         sectionRefs.current[`${segment.segment_id}:logic`] = el;
                       }}
                       data-testid={`segment-section-logic-${segment.segment_id}`}
-                      className="flex flex-col gap-[4px]"
+                      className="flex flex-col gap-[7px]"
                     >
-                      <p className="flex items-center gap-[7px] text-[13px] font-bold leading-[19px] text-[#0F172A] dark:text-ink-primary">
+                      <p className="flex items-center gap-[7px] text-[14px] font-semibold leading-[22px] text-ink-primary">
                         <GitBranch
-                          className="h-[14px] w-[14px] shrink-0 text-[#475569] dark:text-ink-secondary"
+                          className="h-[15px] w-[15px] shrink-0 text-brand-bright"
                           aria-hidden="true"
                         />
                         <span>底层逻辑</span>
                       </p>
-                      <div className="pl-[21px] text-[12.5px] font-normal leading-[1.55] text-[#334155] dark:text-ink-secondary">
+                      <div className=" text-[15px] leading-[1.75] text-ink-secondary">
                         {exp?.sections.logic ? (
                           <MarkdownChunkRenderer
                             content={exp.sections.logic}
                             highlightTerms={activeTerms}
-                            className="text-[12.5px] leading-[1.55] text-[#334155] dark:text-ink-secondary"
+                            className="text-[15px] leading-[1.75] text-ink-secondary"
                           />
                         ) : isStreaming ? (
                           <ExplainSectionSkeleton label="正在拆解底层业务逻辑…" lines={2} />
@@ -818,22 +818,22 @@ export function ExplainCardStream({
                       className="flex flex-col gap-[5px]"
                     >
                       {!isStreaming || exp?.sections.relation ? (
-                        <p className="flex items-center gap-[7px] text-[13px] font-bold leading-[19px] text-[#0F172A] dark:text-ink-primary">
+                        <p className="flex items-center gap-[7px] text-[14px] font-semibold leading-[22px] text-ink-primary">
                           <Link2
-                            className="h-[14px] w-[14px] shrink-0 text-[#475569] dark:text-ink-secondary"
+                            className="h-[15px] w-[15px] shrink-0 text-brand-bright"
                             aria-hidden="true"
                           />
                           <span>和以往需求的关系</span>
                         </p>
                       ) : null}
 
-                      <div className="flex flex-col gap-[6px] pl-[21px]">
-                        <div className="text-[12.5px] font-normal leading-[1.55] text-[#334155] dark:text-ink-primary">
+                      <div className="flex flex-col gap-[6px] ">
+                        <div className="text-[15px] leading-[1.75] text-ink-secondary">
                           {exp?.sections.relation ? (
                             <MarkdownChunkRenderer
                               content={exp.sections.relation}
                               highlightTerms={activeTerms}
-                              className="text-[12.5px] leading-[1.55] text-[#334155] dark:text-ink-primary"
+                              className="text-[15px] leading-[1.75] text-ink-secondary"
                             />
                           ) : isStreaming ? (
                             <div
@@ -897,16 +897,16 @@ export function ExplainCardStream({
                     </>
                   ) : (
                     <>
-                      <p className="flex items-center gap-[7px] text-[13px] font-bold leading-[19px] text-[#0F172A] dark:text-ink-primary">
+                      <p className="flex items-center gap-[7px] text-[14px] font-semibold leading-[22px] text-ink-primary">
                         <HelpCircle
-                          className="h-[14px] w-[14px] shrink-0 text-[#475569] dark:text-ink-secondary"
+                          className="h-[15px] w-[15px] shrink-0 text-brand-bright"
                           aria-hidden="true"
                         />
                         <span>建议追问</span>
                       </p>
-                      <div className="pl-[21px]">
+                      <div className="">
                         {suggestedChips.length > 0 ? (
-                          <div className="flex flex-wrap gap-[8px]">
+                          <div className="flex flex-col gap-1.5">
                             {suggestedChips.map((chip, idx) => (
                               <button
                                 key={`${segment.segment_id}-chip-${idx}`}
@@ -919,9 +919,9 @@ export function ExplainCardStream({
                                     onAskSegment(segment);
                                   }
                                 }}
-                                className="inline-flex min-h-[27px] items-center rounded-[8px] border border-[#DCE5F2] bg-[#F8FAFC] px-[11px] py-[3px] text-[11.5px] font-normal text-[#334155] transition-colors hover:border-callout-border hover:bg-brand-soft hover:text-brand dark:border-hairline dark:bg-subtle dark:text-ink-primary dark:hover:text-brand-hover"
+                                className="inline-flex min-h-9 w-full items-center justify-between rounded-lg bg-canvas px-3 py-1.5 text-left text-sm leading-6 text-ink-secondary hover:bg-brand-soft hover:text-brand-bright"
                               >
-                                {chip}
+                                {chip}<span aria-hidden="true" className="ml-2">↪</span>
                               </button>
                             ))}
                           </div>
@@ -929,7 +929,7 @@ export function ExplainCardStream({
                           <MarkdownChunkRenderer
                             content={exp.sections.questions}
                             highlightTerms={activeTerms}
-                            className="text-[12.5px] leading-[1.55] text-ink-secondary"
+                            className="text-[15px] leading-[1.75] text-ink-secondary"
                           />
                         ) : (
                           <span className="text-[12px] italic text-ink-muted">
@@ -945,8 +945,8 @@ export function ExplainCardStream({
                 {rawTranscriptBlock}
 
                 {/* Clean Visible Feedback & Action Bar (Xiaoqi Screen 01: Zero-Clip Single Row) */}
-                <div className="flex flex-nowrap items-center justify-between gap-[4px] whitespace-nowrap border-t border-[#EEF2F7] pt-[9px] text-[11px] text-[#64748B] dark:border-hairline dark:text-ink-muted">
-                  <div className="flex shrink-0 flex-nowrap items-center gap-[2px]">
+                <div className="flex flex-wrap items-center justify-between gap-[4px] whitespace-nowrap border-t border-[#EEF2F7] pt-[9px] text-[11px] text-[#64748B] dark:border-hairline dark:text-ink-muted">
+                  <div className="flex shrink-0 flex-wrap items-center gap-[2px]">
                     <button
                       type="button"
                       data-testid={`feedback-up-${segment.segment_id}`}
@@ -1049,7 +1049,7 @@ export function ExplainCardStream({
                     ) : null}
                   </div>
 
-                  <div className="flex shrink-0 flex-nowrap items-center gap-[2px]">
+                  <div className="flex shrink-0 flex-wrap items-center gap-[2px]">
                     <button
                       type="button"
                       data-testid={`toggle-raw-transcript-${segment.segment_id}`}

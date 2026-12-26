@@ -4,7 +4,6 @@ import {
   SettingsGroup,
   SettingsPageHeader,
   SettingsRow,
-  SettingsSegmented,
   SettingsSurface,
 } from './SettingsSectionLayout';
 
@@ -13,22 +12,22 @@ const VERBOSITY_OPTIONS: ReadonlyArray<{
   label: string;
   desc: string;
 }> = [
-  {
-    value: 'concise',
-    label: '简洁',
-    desc: '只保留「他在说什么」与「你可以问」，适合高节奏会议快速扫读。',
-  },
-  {
-    value: 'standard',
-    label: '标准',
-    desc: '完整输出复述、业务逻辑、历史需求关系与追问建议四部分。',
-  },
-  {
-    value: 'detailed',
-    label: '详细',
-    desc: '进一步补充业务边界、角色流转与潜在风险提示。',
-  },
-];
+    {
+      value: 'concise',
+      label: '简洁',
+      desc: '只保留「他在说什么」与「你可以问」，适合高节奏会议快速扫读。',
+    },
+    {
+      value: 'standard',
+      label: '标准',
+      desc: '完整输出复述、业务逻辑、历史需求关系与追问建议四部分。',
+    },
+    {
+      value: 'detailed',
+      label: '详细',
+      desc: '进一步补充业务边界、角色流转与潜在风险提示。',
+    },
+  ];
 
 export interface ExplainSettingsPanelProps {
   explainSettings: ExplainSettings;
@@ -39,15 +38,12 @@ export function ExplainSettingsPanel({
   explainSettings,
   onUpdateExplain,
 }: ExplainSettingsPanelProps) {
-  const activeVerbosity =
-    VERBOSITY_OPTIONS.find((item) => item.value === explainSettings.verbosity) ??
-    VERBOSITY_OPTIONS[1];
 
   return (
     <div className="space-y-4" data-testid="settings-panel-explain">
       <SettingsPageHeader
         title="解释与分段"
-        description="控制实时解释的触发方式、内容详略与分段节奏"
+        description="设置实时解释的触发方式和阅读详略。会议中可随时切换详略档位。"
       />
 
       <SettingsSurface>
@@ -56,7 +52,7 @@ export function ExplainSettingsPanel({
           <div className="divide-y divide-hairline">
             <SettingsRow
               label="自动生成人话解释"
-              description="默认关闭；开启后按停顿与字数自动解读，关闭时请点击「立即解释」触发。"
+              description="默认关闭。开启后按停顿与字数自动解读，关闭时请点击「立即解释」。"
               control={
                 <Switch
                   data-testid="settings-auto-explain-switch"
@@ -87,26 +83,19 @@ export function ExplainSettingsPanel({
         </SettingsGroup>
 
         {/* Group 2: 解释详略 */}
-        <SettingsGroup title="解释详略" contentClassName="mt-1">
-          <SettingsRow
-            label="默认详略档位"
-            description="会中可随时在人话解释面板顶部切换。"
-            control={
-              <SettingsSegmented
-                ariaLabel="默认解释详略档位"
-                value={explainSettings.verbosity}
-                onChange={(verbosity) => onUpdateExplain({ verbosity })}
-                options={VERBOSITY_OPTIONS.map((item) => ({
-                  value: item.value,
-                  label: item.label,
-                  testId: `settings-verbosity-${item.value}`,
-                }))}
-              />
-            }
-          />
-          <p className="pb-1 text-[12px] leading-[18px] text-ink-muted">
-            {activeVerbosity.label}：{activeVerbosity.desc}
-          </p>
+        <SettingsGroup title="解释详略">
+          <div role="group" aria-label="默认解释详略档位" className="grid grid-cols-3 gap-3">
+            {VERBOSITY_OPTIONS.map(({ value, label, desc }) => (
+              <button key={value} data-testid={`settings-verbosity-${value}`}
+                className="group flex items-start gap-2.5 rounded-xl border border-hairline p-4 text-left hover:border-brand/50 aria-pressed:border-brand aria-pressed:bg-brand-soft"
+                type="button" aria-pressed={explainSettings.verbosity === value} onClick={() => onUpdateExplain({ verbosity: value })}>
+                <span className="mt-1 h-4 w-4 shrink-0 rounded-full border border-ink-muted bg-surface group-aria-pressed:border-[5px] group-aria-pressed:border-brand" />
+                <span><strong className="text-sm font-semibold group-aria-pressed:text-brand">{label}</strong>
+                  <span className="mt-1 block text-[13px] leading-5 text-ink-secondary">{desc}</span>
+                </span>
+              </button>
+            ))}
+          </div>
         </SettingsGroup>
 
         {/* Group 3: 分段触发阈值 */}

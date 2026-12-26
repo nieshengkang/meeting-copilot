@@ -1,0 +1,77 @@
+.mc-wave-rig, .mc-wave-face, .mc-wave-glint {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.mc-wave-face, .mc-wave-glint {
+  position: absolute;
+  inset: 0;
+  mask-image: linear-gradient(to right, transparent, black 26%);
+}
+.mc-wave-glint { display: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Only two depth planes, both compositor transforms. Never animate the text or form. */
+  .mc-wave-rig {
+    transform-style: preserve-3d;
+    transform: perspective(1400px) rotateX(var(--pitch, 0deg)) rotateY(var(--turn, 0deg));
+    transition: transform 370ms cubic-bezier(.17,.74,.3,1);
+    animation: mc-wave-arrive 380ms ease-out;
+  }
+  .mc-wave-glint {
+    display: block;
+    opacity: .32;
+    transform: translateZ(76px) scale(.946);
+  }
+  .mc-action-icon {
+    transform: perspective(340px);
+    transition: transform 180ms ease-out, box-shadow 200ms ease-out;
+    transform-style: preserve-3d;
+  }
+  .mc-action-icon svg { transition: transform 180ms ease-out; }
+  .mc-action:where(:hover, :focus-visible, :focus-within) .mc-action-icon {
+    transform: perspective(340px) translateY(-2px) rotateX(13deg) rotateY(-19deg);
+    box-shadow: 3px 6px 12px -6px color-mix(in srgb, currentColor 45%, transparent);
+  }
+  .mc-action:where(:hover, :focus-visible, :focus-within) .mc-action-icon svg {
+    transform: translateZ(9px);
+  }
+  .mc-action:active .mc-action-icon { transform: perspective(340px) translateZ(-15px); }
+  .mc-prep-switch { transition: background-color 155ms ease-out; }
+  .mc-prep-switch > span { transition: transform 170ms cubic-bezier(.2,.78,.25,1.13); }
+  .mc-press {
+    transition: transform 130ms ease-out, box-shadow 160ms ease-out, filter 160ms ease-out;
+  }
+  .mc-press:enabled:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 14px -6px rgb(var(--brand-primary-rgb) / .45);
+  }
+  .mc-press:enabled:active { transform: translateY(1px) scale(.985); box-shadow: none; }
+  .mc-citation-target { animation: mc-citation-locate 380ms ease-out; }
+  .mc-stop-dialog { animation: mc-stop-enter 200ms cubic-bezier(.17,.84,.32,1); }
+}
+
+@keyframes mc-wave-arrive {
+  from { opacity: .35; transform: perspective(1400px) rotateX(9deg) translateY(9px); }
+  to { opacity: 1; }
+}
+@keyframes mc-citation-locate {
+  from { box-shadow: inset 4px 0 var(--brand-bright), 0 0 0 3px rgb(var(--brand-primary-rgb) / .18); }
+  to { box-shadow: inset 0 0 transparent, 0 0 0 1px rgb(var(--brand-primary-rgb) / .25); }
+}
+@keyframes mc-stop-enter {
+  from { opacity: 0; transform: perspective(900px) translateY(6px) rotateX(-4deg) scale(.985); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Reserve a single row for live controls when the rail is expanded. */
+.meeting-controls { container: live-controls / inline-size; }
+@container live-controls (max-width: 960px) {
+  .mc-live-actions { gap: 5px; }
+  .mc-live-actions > button { padding-inline: 9px; }
+  .mc-context-label > span { display: none; }
+  .mc-scope-label { max-width: 5.5em; }
+}
+@container live-controls (max-width: 815px) {
+  .mc-floating-label, .mc-context-label, .mc-scope-label { display: none; }
+}

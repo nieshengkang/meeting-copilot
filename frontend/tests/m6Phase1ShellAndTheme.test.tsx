@@ -116,18 +116,18 @@ describe('M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Pa
     expect(sidebar).not.toHaveTextContent('里程碑');
     expect(sidebar).not.toHaveTextContent('127.0.0.1');
 
-    // Toggle sidebar collapse <-> expand (Xiaoqi expanded width: 214px)
+    // Fresh installs use the compact rail. Both states persist across launches.
+    expect(sidebar).toHaveAttribute('data-collapsed', 'true');
+    expect(sidebar.className).toContain('w-[80px]');
+
+    fireEvent.click(screen.getByTestId('sidebar-collapse-toggle'));
     expect(sidebar).toHaveAttribute('data-collapsed', 'false');
-    expect(sidebar.className).toContain('w-[214px]');
+    expect(sidebar.className).toContain('w-[205px]');
+    expect(localStorage.getItem(UI_PREF_KEYS.sidebarCollapsed)).toBe('0');
 
     fireEvent.click(screen.getByTestId('sidebar-collapse-toggle'));
     expect(sidebar).toHaveAttribute('data-collapsed', 'true');
-    expect(sidebar.className).toContain('w-[64px]');
     expect(localStorage.getItem(UI_PREF_KEYS.sidebarCollapsed)).toBe('1');
-
-    fireEvent.click(screen.getByTestId('sidebar-collapse-toggle'));
-    expect(sidebar).toHaveAttribute('data-collapsed', 'false');
-    expect(localStorage.getItem(UI_PREF_KEYS.sidebarCollapsed)).toBe('0');
   });
 
   it('switches light -> dark -> system theme and synchronizes .dark class on documentElement', async () => {
