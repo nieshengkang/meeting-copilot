@@ -1,3 +1,4 @@
+import { AudioLevelMeter } from './AudioLevelMeter';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { toast } from 'sonner';
 import {
@@ -77,6 +78,9 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
     meetingId,
     hydratedMeetingId,
     meetingState,
+    lastStatusAtMs,
+    audioLevels,
+    micEnabled,
     elapsedMs,
     sourceMode,
     isMock,
@@ -1206,6 +1210,17 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
       <div className="flex h-14 shrink-0 items-center gap-2 border-t border-hairline max-[360px]:h-12">
         {dot}
         <span className="flex-1 font-semibold tabular-nums" data-testid="floating-timer">{status}　{formatDurationMs(elapsedMs)}</span>
+        {meetingState !== 'idle' && (
+          <AudioLevelMeter
+            compact
+            loopbackLevel={audioLevels.loopback}
+            micLevel={audioLevels.mic}
+            micEnabled={micEnabled}
+            lastStatusAtMs={lastStatusAtMs}
+            listening={meetingState === 'listening'}
+            connected={isConnected}
+          />
+        )}
         {listenButton}
         {meetingState !== 'idle' ? (
           <button

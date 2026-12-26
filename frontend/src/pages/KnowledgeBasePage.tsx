@@ -339,6 +339,7 @@ export function KnowledgeBasePage(_props: {
 
         <section
           data-testid="kb-workspace-dropzone"
+          data-dragging={draggingOver}
           onDragEnter={handleWorkspaceDragEnter}
           onDragOver={handleWorkspaceDragOver}
           onDragLeave={handleWorkspaceDragLeave}
@@ -361,7 +362,8 @@ export function KnowledgeBasePage(_props: {
               {activeTab === 'documents' && (
                 <Button
                   variant="primary"
-                      data-testid="kb-upload-btn"
+                  className="kb-import-trigger"
+                  data-testid="kb-upload-btn"
                   disabled={!apiClient || !selectedKbId}
                   onClick={handleRequestFileSelect}
                 >
@@ -419,11 +421,11 @@ export function KnowledgeBasePage(_props: {
             className="hidden"
           />
 
-          {/* Full-Area Drag-Over Overlay */}
+          {/* Keep the destination folder visible while the whole workspace accepts drops. */}
           {draggingOver ? (
             <div
               data-testid="kb-drag-overlay"
-              className="pointer-events-none absolute inset-3 z-30 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-brand bg-surface/95 px-8 text-center backdrop-blur-sm animate-mc-fade-in"
+              className="kb-drop-hint pointer-events-none absolute inset-x-3 bottom-3 z-30 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-brand bg-surface/95 px-8 text-center backdrop-blur-sm motion-safe:animate-mc-fade-in"
             >
               <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-brand-soft text-brand shadow-popover dark:text-brand-hover">
                 <UploadCloud className="h-6 w-6" />

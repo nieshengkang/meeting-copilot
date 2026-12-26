@@ -192,7 +192,7 @@ export function PrdPreviewBody({
                     className={cn(
                       'cursor-pointer rounded-[10px] border p-3 transition-all',
                       isHighlighted
-                        ? 'border-callout-border bg-callout shadow-card ring-1 ring-brand/25'
+                        ? 'mc-citation-target border-callout-border bg-callout shadow-card ring-1 ring-brand/25'
                         : 'border-hairline bg-surface hover:border-border-soft',
                     )}
                   >

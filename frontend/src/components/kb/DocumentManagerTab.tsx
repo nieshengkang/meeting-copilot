@@ -351,7 +351,13 @@ export function DocumentManagerTab({
             将文件拖到这里，或从电脑中批量选择。<br />
             支持 {KB_ALLOWED_FILE_DISPLAY}，单个文件不超过 50 MB。PDF 需包含可复制文字。
           </p>
-          <Button variant="primary" data-testid="kb-empty-upload-btn" disabled={disabled || !kbId} onClick={onRequestUpload}>
+          <Button
+            variant="primary"
+            className="kb-import-trigger"
+            data-testid="kb-empty-upload-btn"
+            disabled={disabled || !kbId}
+            onClick={onRequestUpload}
+          >
             <FileUp size={16} />选择文件
           </Button>
         </div>

@@ -1316,7 +1316,7 @@ export function MeetingPage({
         >
           <LibraryBig size={16} className="shrink-0"/>
           <span className="sr-only">知识库 ({kbDisplayCount})</span>
-          <span className="max-w-[9em] truncate" title={scopeName}>{scopeName}</span>
+          <span className="mc-scope-label max-w-[9em] truncate" title={scopeName}>{scopeName}</span>
           <ChevronDown size={13}/>
         </button>
       </PopoverTrigger>
@@ -1419,7 +1419,7 @@ export function MeetingPage({
               : 'border-[#D3DEEE] bg-surface text-[#1E293B] hover:bg-subtle dark:border-border-soft dark:text-ink-primary',
           )}
         >
-          <PanelsTopLeft size={15}/><span className="whitespace-nowrap">悬浮窗</span>
+          <PanelsTopLeft size={15}/><span className="mc-floating-label whitespace-nowrap">悬浮窗</span>
         </button>
       </TooltipTrigger>
       <TooltipContent side="bottom">
@@ -1463,7 +1463,7 @@ export function MeetingPage({
               : '开始实时记录 (Alt+Shift+R)'
         }
         onClick={handleStartClick}
-        className="inline-flex h-11 items-center gap-2 rounded-l-[10px] bg-brand px-4 text-sm font-semibold text-white hover:brightness-95 disabled:opacity-50"
+        className="mc-press inline-flex h-11 items-center gap-2 rounded-l-[10px] bg-brand px-4 text-sm font-semibold text-white hover:brightness-95 disabled:opacity-50"
       >
         <AudioLines className="h-3.5 w-3.5" />
         <span className="whitespace-nowrap">开始实时记录</span>
@@ -1500,7 +1500,7 @@ export function MeetingPage({
   const prepareNode = (
     <div className="relative isolate flex min-h-0 flex-1 flex-col overflow-auto bg-[radial-gradient(ellipse_at_top,var(--bg-brand-soft),transparent_60%)]">
       <div className="relative my-auto shrink-0 overflow-hidden px-6 py-[clamp(16px,4vh,48px)]">
-        <VoiceWave className="-right-[12%] top-[4%] -z-10 h-[99%] w-[130%] -rotate-[8deg] opacity-[0.22]"/>
+        <VoiceWave interactive className="-right-[12%] top-[4%] -z-10 h-[99%] w-[130%] -rotate-[8deg] opacity-[0.22]"/>
         <div className="mb-[clamp(14px,3vh,28px)] text-center">
           <div className="mb-2 flex items-center justify-center gap-[3px] text-brand-bright" aria-hidden="true">
             {[4,22,31,20,7,5,9,16,11,9,27,33,19,5,16,13].map((h,i) => (
@@ -1529,8 +1529,8 @@ export function MeetingPage({
                   className="rounded-md p-1.5 text-ink-muted hover:bg-subtle" onClick={() => setReadinessChecklistDismissed(true)}><X size={14}/></button>
               </div>
             )}
-            <div className="flex items-center gap-3 border-b py-[clamp(10px,2vh,18px)]">
-              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[11px] bg-brand-soft text-brand-bright"><AudioLines size={20}/></span>
+            <div className="mc-action flex items-center gap-3 border-b py-[clamp(10px,2vh,18px)]">
+              <span className="mc-action-icon grid h-10 w-10 shrink-0 place-items-center rounded-[11px] bg-brand-soft text-brand-bright"><AudioLines size={20}/></span>
               <button type="button" className="min-w-0 flex-1 text-left hover:text-brand-bright" onClick={onCheckAudio ?? onNavigateToSettings}>
                 <strong>系统声与麦克风</strong>
                 <span className="mt-1 block truncate text-[13px] text-ink-muted" title={resolvedOutputDeviceName}>
@@ -1540,14 +1540,14 @@ export function MeetingPage({
               <button type="button" data-testid="meeting-mic-toggle-btn" aria-label={micEnabled ? '关闭麦克风' : '开启麦克风'}
                 aria-pressed={micEnabled} onClick={handleToggleMic} className="flex items-center gap-2 rounded-lg px-2 py-2 hover:bg-subtle">
                 {micEnabled ? <Mic size={17}/> : <MicOff size={17}/>}
-                <span className={cn('flex h-5 w-9 rounded-full p-[3px]',micEnabled ? 'justify-end bg-brand' : 'bg-ink-muted')}>
-                  <span className="h-3.5 w-3.5 rounded-full bg-white" />
+                <span className={cn('mc-prep-switch flex h-5 w-9 rounded-full p-[3px]', micEnabled ? 'bg-brand' : 'bg-ink-muted')}>
+                  <span className={cn('h-3.5 w-3.5 rounded-full bg-white', micEnabled && 'translate-x-4')} />
                 </span>
               </button>
             </div>
             <button type="button" data-testid="readiness-go-settings-btn" onClick={onNavigateToSettings}
-              className="flex w-full items-center gap-3 border-b py-[clamp(10px,2vh,18px)] text-left hover:text-brand-bright">
-              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[11px] bg-violet-soft text-violet-700 dark:text-violet-300"><Sparkles size={19}/></span>
+              className="mc-action flex w-full items-center gap-3 border-b py-[clamp(10px,2vh,18px)] text-left hover:text-brand-bright">
+              <span className="mc-action-icon grid h-10 w-10 shrink-0 place-items-center rounded-[11px] bg-violet-soft text-violet-700 dark:text-violet-300"><Sparkles size={19}/></span>
               <span className="min-w-0 flex-1">
                 <strong>语音识别与解释</strong>
                 <span className="mt-1 block truncate text-[13px] text-ink-muted">
@@ -1558,8 +1558,8 @@ export function MeetingPage({
                 {modelReady ? '查看配置' : '去配置'}
               </span><ChevronRight size={15}/>
             </button>
-            <div className="flex items-center gap-3 py-[clamp(10px,2vh,18px)]">
-              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[11px] bg-success-soft text-status-success"><LibraryBig size={20}/></span>
+            <div className="mc-action flex items-center gap-3 py-[clamp(10px,2vh,18px)]">
+              <span className="mc-action-icon grid h-10 w-10 shrink-0 place-items-center rounded-[11px] bg-success-soft text-status-success"><LibraryBig size={20}/></span>
               <button type="button" data-testid="readiness-go-kb-btn" onClick={onNavigateToKnowledge}
                 className="min-w-0 flex-1 text-left hover:text-brand-bright">
                 <strong>关联知识库</strong>
@@ -1668,34 +1668,24 @@ export function MeetingPage({
     <TooltipProvider delayDuration={250}>
       <div className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-surface">
         {!preparation && (
-          <header data-testid="meeting-top-bar" className="meeting-controls flex min-h-[68px] shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b bg-surface px-5 py-2">
+          <header data-testid="meeting-top-bar" className="meeting-controls flex min-h-[68px] shrink-0 flex-wrap items-center gap-x-2 gap-y-2 border-b bg-surface px-3 py-2 xl:gap-x-3 xl:px-5">
             {recording}
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  data-testid="meeting-mic-toggle-btn"
-                  aria-label={micEnabled ? '关闭麦克风' : '开启麦克风'}
-                  aria-pressed={micEnabled}
-                  onClick={handleToggleMic}
-                  className="inline-flex items-center border-x px-2 hover:bg-subtle"
-                >
-                  <AudioLevelMeter
-                    loopbackLevel={audioLevels.loopback}
-                    micLevel={audioLevels.mic}
-                    micEnabled={micEnabled}
-                  />
-                </button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">
-                {micEnabled ? '麦克风已开启（点击静音）' : '麦克风已静音（点击开启）'}
-              </TooltipContent>
-            </Tooltip>
+            <AudioLevelMeter
+              loopbackLevel={audioLevels.loopback}
+              micLevel={audioLevels.mic}
+              micEnabled={micEnabled}
+              lastStatusAtMs={lastStatusAtMs}
+              listening={isActive && meetingState === 'listening'}
+              connected={isConnected}
+              onToggleMic={handleToggleMic}
+            />
             {scopeTrigger}
             {summaryStatus}
-            <div className="ml-auto flex items-center gap-2">
+            <div className="mc-live-actions ml-auto flex items-center gap-2">
             {isCompactViewport && <button type="button" className="flex h-9 items-center gap-2 rounded-lg border px-3 text-[13px] hover:bg-subtle"
-              data-testid="open-compact-context" onClick={() => setContextOpen(true)}><MessagesSquare size={15}/>追问与原文</button>}
+              data-testid="open-compact-context" aria-label="追问与原文" title="追问与原文" onClick={() => setContextOpen(true)}>
+                <MessagesSquare size={15}/><span className="mc-context-label">追问<span>与原文</span></span>
+              </button>}
             <Tooltip>
               <TooltipTrigger asChild>
                 <button
@@ -2065,7 +2055,7 @@ export function MeetingPage({
             aria-labelledby="stop-meeting-confirm-title"
             className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px] dark:bg-black/60"
           >
-            <div className="w-full max-w-md rounded-2xl border border-border-soft bg-surface p-6 text-ink-primary shadow-modal">
+            <div className="mc-stop-dialog w-full max-w-md rounded-2xl border border-border-soft bg-surface p-6 text-ink-primary shadow-modal">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-start gap-3">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-status-danger/10 text-status-danger">

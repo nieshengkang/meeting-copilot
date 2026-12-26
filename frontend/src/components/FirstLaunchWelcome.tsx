@@ -48,7 +48,7 @@ export function FirstLaunchWelcome({
   return (
     <section data-testid="onboarding-modal" className="relative flex min-h-full flex-col overflow-auto bg-surface">
       <div data-testid="first-launch-welcome" className="relative isolate my-auto shrink-0 overflow-hidden px-[7%] py-10">
-        <VoiceWave className="-right-[12%] top-[6%] -z-10 h-[64%] w-[70%] -rotate-6 opacity-75 dark:opacity-95" />
+        <VoiceWave interactive className="-right-[12%] top-[6%] -z-10 h-[64%] w-[70%] -rotate-6 opacity-75 dark:opacity-95" />
         <div className="flex items-center gap-3 text-[21px] font-bold tracking-tight">
           <img src={brandEmblem} alt="" width="36" height="36"/><span><span className="sr-only">欢迎使用 </span>Meeting Copilot</span>
         </div>
@@ -63,7 +63,7 @@ export function FirstLaunchWelcome({
           type="button"
           data-testid="onboarding-configure-btn"
           onClick={() => onConfigureModels(dontShowAgain)}
-          className="inline-flex h-11 items-center gap-3 rounded-[10px] bg-brand px-5 text-sm font-semibold text-white hover:brightness-95"
+          className="mc-press inline-flex h-11 items-center gap-3 rounded-[10px] bg-brand px-5 text-sm font-semibold text-white hover:brightness-95"
         >
           <span>{modelsReady ? '前往系统设置' : '前往配置云端 / 本地模型'}</span>
           <ArrowRight className="h-[16px] w-[16px]" aria-hidden="true" />
@@ -102,9 +102,9 @@ export function FirstLaunchWelcome({
         <div className="mt-[clamp(40px,7vh,96px)] grid grid-cols-3 border-t pt-7">
           {links.map(({ id, tone, action, label, hint, ready, icon: Icon }) => (
             <button type="button" key={id} data-testid={id} onClick={() => action(dontShowAgain)}
-              className="group flex min-w-0 flex-col border-l px-[9%] text-left first:border-0 first:pl-0 last:pr-0">
+              className="mc-action group flex min-w-0 flex-col border-l px-[9%] text-left first:border-0 first:pl-0 last:pr-0">
               <span className="flex w-full items-center justify-between">
-                <span className={`grid h-11 w-11 place-items-center rounded-xl ${tone}`}><Icon size={22}/></span>
+                <span className={`mc-action-icon grid h-11 w-11 place-items-center rounded-xl ${tone}`}><Icon size={22}/></span>
                 {ready ? <Check size={19} className="text-status-success"/> : <ArrowUpRight size={19} className="text-ink-muted group-hover:text-brand-bright"/>}
               </span>
               <strong className="mb-2 mt-4 text-base group-hover:text-brand-bright">{label}</strong>
