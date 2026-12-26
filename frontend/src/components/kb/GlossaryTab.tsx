@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useSettingsStore } from '../../stores/settingsStore';
+import { resolveLlmTarget } from '../meeting/PrivacyConsentModal';
 import {
   AlertCircle,
+  AudioLines,
   BookMarked,
   Edit2,
   Loader2,
@@ -10,7 +14,6 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import iconPaperclip from '../../assets/figma/icon-paperclip.svg';
-import iconPlus from '../../assets/figma/icon-plus.svg';
 import { ApiClientError, type LocalCoreApiClient } from '../../services/apiClient';
 import type { KbTermItem } from '../../types/contract';
 import { MockModeBadge } from '../MockModeBadge';
@@ -34,6 +37,7 @@ export interface GlossaryTabProps {
   apiClient: LocalCoreApiClient | null;
   kbId: string | null;
   kbName: string;
+  actionsContainer?: HTMLElement | null;
   onTermsCountChange?: (count: number) => void;
 }
 
@@ -48,8 +52,11 @@ export function GlossaryTab({
   apiClient,
   kbId,
   kbName,
+  actionsContainer,
   onTermsCountChange,
 }: GlossaryTabProps) {
+  const [extractConfirmOpen, setExtractConfirmOpen] = useState(false);
+  const settings = useSettingsStore((s) => s.settings);
   const [terms, setTerms] = useState<KbTermItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [extractingKbIds, setExtractingKbIds] = useState<Record<string, boolean>>({});
@@ -91,6 +98,7 @@ export function GlossaryTab({
 
     setError(null);
     setExtractIsMock(false);
+    setExtractConfirmOpen(false);
     setEditingTerm(null);
     setAddDialogOpen(false);
     setNewTerm('');
@@ -290,6 +298,31 @@ export function GlossaryTab({
     );
   }
 
+  const actions = (
+    <div className="flex shrink-0 items-center gap-2">
+      <Button
+        variant="secondary"
+        data-testid="extract-terms-btn"
+        disabled={!apiClient || extracting}
+        onClick={() => setExtractConfirmOpen(true)}
+      >
+        {extracting ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
+        {extracting ? '正在抽取…' : '自动提取'}
+      </Button>
+      <Button
+        variant="primary"
+        data-testid="open-add-term-dialog-btn"
+        disabled={!apiClient}
+        onClick={() => {
+          setNewTerm('');
+          setNewDefinition('');
+          setAddDialogOpen(true);
+        }}
+      >
+        <Plus size={16} />新增术语
+      </Button>
+    </div>
+  );
   return (
     <div data-testid="glossary-tab-panel" className="space-y-[14px]">
       {error ? (
@@ -303,56 +336,12 @@ export function GlossaryTab({
         </div>
       ) : null}
 
-      {/* Screen I Panel 3: Single Clean Card with Header + Flush Wave 12 Callout + Term Rows */}
-      <div className="overflow-hidden rounded-[12px] border border-hairline bg-surface shadow-card">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline px-[18px] py-[14px]">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h3 className="text-[14px] font-bold leading-[20px] text-ink-primary">
-              业务术语热词（{terms.length} 条）
-            </h3>
-            <span className="hidden text-[12px] text-ink-muted sm:inline">
-              · {kbName || kbId}
-            </span>
-            {extractIsMock ? (
-              <MockModeBadge compact label="模拟抽取（规则引擎）" />
-            ) : null}
-          </div>
-
-          <div className="flex shrink-0 items-center gap-[8px]">
-            <button
-              type="button"
-              data-testid="extract-terms-btn"
-              disabled={!apiClient || extracting}
-              onClick={() => void handleExtractTerms()}
-              className="inline-flex items-center gap-[6px] rounded-[8px] border border-border-soft bg-surface px-[12px] py-[6px] text-[12.5px] font-medium leading-[18px] text-ink-primary transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {extracting ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-brand" />
-              ) : (
-                <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-              )}
-              <span>{extracting ? '正在抽取…' : 'AI 自动提取'}</span>
-            </button>
-            <button
-              type="button"
-              data-testid="open-add-term-dialog-btn"
-              disabled={!apiClient}
-              onClick={() => {
-                setNewTerm('');
-                setNewDefinition('');
-                setAddDialogOpen(true);
-              }}
-              className="inline-flex items-center gap-[5px] rounded-[8px] bg-brand px-[12px] py-[6px] text-[12.5px] font-medium leading-[18px] text-white transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <img src={iconPlus} alt="" width={13} height={13} />
-              <span>新增术语</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Flush Wave 12 Hotword Sync Banner */}
-        <div className="border-b border-hairline bg-callout px-[18px] py-[10px] text-[12px] font-medium leading-[18px] text-brand dark:text-brand-hover">
-          已联动 Wave 12 动态热词：开会自动同步启用术语至豆包/百炼 ASR（上限 100 词，严禁外发正文）
+      <div>
+        {actionsContainer ? createPortal(actions, actionsContainer) : actions}
+        <div className="flex min-h-[80px] items-center gap-3 py-3 text-[13px] leading-6 text-ink-secondary">
+          <AudioLines aria-hidden="true" size={17} className="shrink-0" />
+          开启热词后，术语会与会议及文档标题一起参与语音识别，合计最多 100 个词。
+          {extractIsMock && <MockModeBadge compact label="模拟抽取（规则引擎）" />}
         </div>
 
         {loading ? (
@@ -363,40 +352,17 @@ export function GlossaryTab({
               compact
               icon={<BookMarked className="h-5 w-5 text-brand dark:text-brand-hover" />}
               title="当前知识库暂无术语"
-              description="可从已导入的需求文档一键自动提取专有名词，或手动录入业务黑话与大白话释义。"
-              action={
-                <div className="flex items-center gap-2">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={!apiClient}
-                    onClick={() => {
-                      setNewTerm('');
-                      setNewDefinition('');
-                      setAddDialogOpen(true);
-                    }}
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>手动新增</span>
-                  </Button>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    disabled={!apiClient || extracting}
-                    onClick={() => void handleExtractTerms()}
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    <span>AI 自动提取</span>
-                  </Button>
-                </div>
-              }
+              description="从已导入的文档中自动提取，或点击「新增术语」手动录入名称和释义。"
             />
           </div>
         ) : (
           <div
             data-testid="glossary-term-list"
-            className="divide-y divide-hairline bg-surface"
+            className="bg-surface"
           >
+            <div className="kb-term-row kb-terms-head rounded-lg bg-subtle text-xs font-medium text-ink-muted">
+              <span>术语</span><span>通俗释义</span><span>来源</span><span className="text-center">操作</span>
+            </div>
             {terms.map((item) => {
               const isDeleting = deletingTermId === item.id;
               const sourceLabel = item.source_doc_name
@@ -409,21 +375,13 @@ export function GlossaryTab({
                 <div
                   key={item.id}
                   data-testid={`term-row-${item.id}`}
-                  className="group flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-[18px] py-[13px] transition-colors hover:bg-subtle/45"
+                  className="kb-term-row group min-h-[71px] border-b border-hairline hover:bg-subtle/50"
                 >
-                  <div className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-5">
-                    <div className="w-full shrink-0 truncate text-[13.5px] font-bold leading-[19px] text-ink-primary sm:w-[140px]">
-                      {item.term}
-                    </div>
-                    <div className="min-w-0 flex-1 text-[13px] leading-[19px] text-ink-secondary">
-                      {item.definition}
-                    </div>
-                  </div>
-
-                  <div className="flex shrink-0 items-center gap-[10px]">
-                    <span
+                  <strong className="break-words text-sm font-semibold text-ink-primary">{item.term}</strong>
+                  <div className="break-words text-sm leading-6 text-ink-secondary">{item.definition}</div>
+                  <span
                       data-testid={`term-source-${item.id}`}
-                      className="inline-flex max-w-[220px] items-center gap-[5px] rounded-[6px] bg-subtle px-[8px] py-[3px] text-[11px] leading-[16px] text-ink-secondary"
+                      className="inline-flex min-w-0 items-center gap-1.5 text-xs leading-5 text-ink-secondary"
                       title={sourceLabel}
                     >
                       <img
@@ -445,7 +403,7 @@ export function GlossaryTab({
                             data-testid={`edit-term-btn-${item.id}`}
                             onClick={() => openEditDialog(item)}
                             aria-label={`编辑术语 ${item.term}`}
-                            className="h-7 w-7 text-ink-muted hover:text-brand"
+                            className="h-7 w-7 text-ink-muted hover:text-brand dark:hover:text-brand-hover"
                           >
                             <Edit2 className="h-3.5 w-3.5" />
                           </Button>
@@ -474,7 +432,6 @@ export function GlossaryTab({
                         <TooltipContent side="top">删除术语</TooltipContent>
                       </Tooltip>
                     </div>
-                  </div>
                 </div>
               );
             })}
@@ -482,9 +439,38 @@ export function GlossaryTab({
         )}
       </div>
 
+      <Dialog open={extractConfirmOpen} onOpenChange={setExtractConfirmOpen}>
+        <DialogContent className="max-h-[90vh] max-w-[544px] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="break-all pr-6">从「{kbName || kbId}」提取术语？</DialogTitle>
+            <DialogDescription>新词将直接加入当前术语表。已有词条会跳过。</DialogDescription>
+          </DialogHeader>
+          <div className="flex items-center gap-3 rounded-xl border border-hairline bg-subtle p-4 text-sm">
+            <Sparkles size={20} className="shrink-0 text-brand dark:text-brand-hover" />
+            <span className="break-all">{resolveLlmTarget(settings).label}</span>
+          </div>
+          <p className="text-sm leading-6 text-ink-secondary">
+            提取时，解释大模型会收到文件名、章节路径和正文摘录。每段最多 500 字，合计最多 6,000 字。调用模型可能产生费用。
+          </p>
+          <DialogFooter>
+            <Button variant="secondary" onClick={() => setExtractConfirmOpen(false)}>取消</Button>
+            <Button
+              variant="primary"
+              data-testid="confirm-extract-terms-btn"
+              disabled={!apiClient || extracting}
+              onClick={() => {
+                setExtractConfirmOpen(false);
+                void handleExtractTerms();
+              }}
+            >
+              开始提取
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       {/* Add Term Radix Dialog */}
       <Dialog open={addDialogOpen} onOpenChange={setAddDialogOpen}>
-        <DialogContent data-testid="add-term-dialog" className="max-w-md">
+        <DialogContent data-testid="add-term-dialog" className="max-h-[90vh] max-w-[526px] overflow-y-auto">
           <form
             data-testid="add-term-form"
             onSubmit={(e) => void handleAddTerm(e)}
@@ -521,7 +507,7 @@ export function GlossaryTab({
                   htmlFor="glossary-new-def"
                   className="block text-xs font-medium text-ink-primary"
                 >
-                  大白话释义
+                  通俗释义
                 </label>
                 <textarea
                   id="glossary-new-def"
@@ -576,7 +562,7 @@ export function GlossaryTab({
           }
         }}
       >
-        <DialogContent data-testid="edit-term-dialog" className="max-w-md">
+        <DialogContent data-testid="edit-term-dialog" className="max-h-[90vh] max-w-[526px] overflow-y-auto">
           {editingTerm ? (
             <form onSubmit={(e) => void handleSaveEdit(e)} className="space-y-4">
               <DialogHeader>

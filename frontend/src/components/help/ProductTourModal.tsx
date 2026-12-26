@@ -1,20 +1,7 @@
 import { useEffect, useState } from 'react';
-import {
-  BookOpen,
-  ChevronLeft,
-  ChevronRight,
-  Mic,
-  ShieldCheck,
-  Sparkles,
-  Users,
-} from 'lucide-react';
+import { AudioLines, CheckCircle2, ChevronLeft, ChevronRight, FileText, Mic, ShieldCheck, Volume2 } from 'lucide-react';
 import tourManifest from '../../assets/onboarding/tour-manifest.json';
-import slide01Url from '../../assets/onboarding/01-welcome.svg';
-import slide02Url from '../../assets/onboarding/02-workbench.svg';
-import slide03Url from '../../assets/onboarding/03-knowledge-base.svg';
-import slide04Url from '../../assets/onboarding/04-start-privacy.svg';
-import slide05Url from '../../assets/onboarding/05-explain-ask.svg';
-import slide06Url from '../../assets/onboarding/06-history-security.svg';
+import art from '../../assets/xiaoqi/s05-hero-orb-art.png';
 import {
   Badge,
   Button,
@@ -53,16 +40,87 @@ export interface TourManifestData {
   pages: TourPageItem[];
 }
 
-export const TOUR_IMAGE_MAP: Record<string, string> = {
-  '01-welcome.svg': slide01Url,
-  '02-workbench.svg': slide02Url,
-  '03-knowledge-base.svg': slide03Url,
-  '04-start-privacy.svg': slide04Url,
-  '05-explain-ask.svg': slide05Url,
-  '06-history-security.svg': slide06Url,
+const LESSONS = [
+  ['欢迎使用 Meeting Copilot', '开会时看懂讨论，会后找到原话。先检查声音与模型，再按需要补充资料。'],
+  ['左边听，中间看，右边问', '转写、解释、追问和原文相互配合。每栏都能独立放大，按 Esc 返回。'],
+  ['让解释有据可查', '导入本次评审涉及的文档。会上可以调整检索范围，之前生成的内容保留原样。'],
+  ['先确认，再开始记录', '征得参会人同意，核对声音和数据去向。关闭麦克风后，仍可转写系统声。'],
+  ['一键解释，点开核对', '按默认快捷键 Alt + Shift + E 解释新增发言。点击文档名核对原文，选中转写文字还能继续提问。'],
+  ['散会后继续跟进', '历史纪要可以编辑和导出。行动项须单独提取或录入。跨设备迁移设置时可选择加密导出。'],
+] as const;
+
+export const PRODUCT_TOUR_MANIFEST: TourManifestData = {
+  ...tourManifest,
+  pages: tourManifest.pages.map((page, index) => ({
+    ...page, title: LESSONS[index][0], description: LESSONS[index][1]
+  }))
 };
 
-export const PRODUCT_TOUR_MANIFEST: TourManifestData = tourManifest as TourManifestData;
+// Compact, non-interactive examples stay readable at the minimum desktop size.
+function TourPreview({ index }: { index: number; }) {
+  const sections = [
+    <div className="relative isolate flex h-full flex-col justify-center overflow-hidden bg-brand-soft px-9">
+      <img src={art} alt="" className="absolute -right-9 -z-10 h-full w-[53%] object-contain" />
+      <span className="mb-2 flex items-center gap-2 text-sm font-semibold text-brand"><AudioLines size={18} />Meeting Copilot</span>
+      <strong className="mb-6 text-2xl">准备好下一场评审</strong>
+      {['检查声音来源', '连接语音和解释模型', '导入参考文档（可选）'].map(label => <span key={label} className="my-1 flex items-center gap-2 text-sm"><CheckCircle2 size={16} className="text-status-success" />{label}</span>)}
+    </div>,
+    <div className="grid h-full grid-cols-3 divide-x divide-hairline">
+      <div className="space-y-3 p-4"><h4 className="font-semibold">实时转写</h4>
+        <p className="text-speaker-purple">林晓　18:32</p>
+        <p>灰度只开 10%，超时改走白名单吗？</p>
+        <p className="text-speaker-teal">陈远　18:42</p>
+        <p>我周五前补一组压测数据。</p>
+      </div>
+      <div className="space-y-3 p-4"><h4 className="font-semibold">人话解释</h4>
+        <strong className="block text-base">灰度期间的超时处理</strong>
+        <p>是否改用白名单，还需要看压测结果。</p>
+        <p className="rounded-lg bg-brand-soft p-2 text-brand">订单风控规则 v2.1<br />§3.2 超时处理</p>
+      </div>
+      <div className="space-y-3 p-4"><h4 className="font-semibold">追问　<span className="text-ink-muted">原文</span></h4>
+        <p className="rounded-lg bg-brand-soft p-3 text-brand">原来的规则怎么写？</p>
+        <p>超过 200 ms 先放行，再异步告警。</p>
+      </div>
+    </div>,
+    <div className="p-6">
+      <div className="flex items-center justify-between"><h4 className="text-lg font-semibold">交易平台</h4><span className="rounded-lg bg-brand px-3 py-2 text-white">＋ 导入文档</span></div>
+      <div className="mt-4 flex gap-6 border-b border-hairline pb-3"><strong className="text-brand">文档管理</strong><span>术语表</span><span>检索测试</span></div>
+      {['订单风控规则 v2.1.docx', '灰度名单字段.xlsx', '接口超时说明.md'].map(name => (
+        <div key={name} className="flex items-center gap-3 border-b border-hairline py-4"><FileText size={16} className="text-brand" />{name}<span className="ml-auto text-status-success">已就绪</span></div>
+      ))}
+    </div>,
+    <div className="flex h-full items-center justify-center bg-subtle p-5">
+      <div className="w-full max-w-md space-y-4 rounded-xl border border-hairline bg-surface p-5">
+        <h4 className="flex items-center gap-2 text-base font-semibold"><ShieldCheck size={18} className="text-brand" />开始监听前</h4>
+        <p>请征得参会人同意，并核对数据发送范围。</p>
+        <p className="flex items-center gap-3"><Volume2 size={16} />系统声音 · 他人<span className="ml-auto text-status-success">开启</span></p>
+        <p className="flex items-center gap-3"><Mic size={16} />麦克风 · 我<span className="ml-auto text-ink-muted">关闭</span></p>
+        <div className="flex justify-end border-t border-hairline pt-3"><span className="rounded-lg bg-brand px-3 py-2 text-white">我已知晓，开始监听</span></div>
+      </div>
+    </div>,
+    <div className="grid h-full grid-cols-2 divide-x divide-hairline">
+      <div className="space-y-4 p-5"><h4 className="font-semibold">和以往需求的关系</h4>
+        <p>旧版规定超时后先放行。白名单机制仍在讨论中。</p>
+        <div className="rounded-lg bg-brand-soft p-3 text-brand"><FileText size={16} className="mb-2" />订单风控规则 v2.1.docx<br />§3.2 超时处理</div>
+      </div>
+      <div className="space-y-4 p-5"><h4 className="font-semibold">原文</h4><p className="text-ink-muted">交易平台 · 订单风控规则 v2.1.docx</p><strong className="block">§3.2 超时处理</strong>
+        <p className="border-l-2 border-brand bg-brand-soft p-3">超过 200 ms 先放行，异步告警。</p>
+      </div>
+    </div>,
+    <div className="p-6">
+      <div className="flex items-center justify-between"><h4 className="text-lg font-semibold">订单风控 v2.3 需求评审</h4><span className="rounded-lg border border-hairline px-3 py-1.5">导出纪要</span></div>
+      <div className="my-5 flex gap-6 border-b border-hairline pb-3"><strong className="text-brand">纪要</strong> <span>行动项</span><span>逐句转写</span></div>
+      <strong>待确认事项</strong><p className="mb-5 mt-1.5">10% 灰度期间超时是否改用白名单，尚未确定。</p>
+      <strong>后续安排</strong><p className="mt-1.5">陈远周五前补压测数据。</p>
+    </div>
+  ];
+  return <div className="overflow-hidden rounded-xl border border-hairline text-[13px] leading-[1.6]">
+    <div className="flex items-center gap-2 border-b border-hairline bg-subtle px-4 py-2 text-xs text-ink-muted">
+      <AudioLines size={15} className="text-brand" />Meeting Copilot<span className="ml-auto">操作示例</span>
+    </div>
+    <div className="h-[275px] overflow-auto">{sections[index]}</div>
+  </div>;
+}
 
 export interface ProductTourModalProps {
   open: boolean;
@@ -109,7 +167,6 @@ export function ProductTourModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [open, pages.length]);
 
-  const imageSrc = TOUR_IMAGE_MAP[currentPage.imageFile] ?? '';
 
   return (
     <Dialog
@@ -122,127 +179,22 @@ export function ProductTourModal({
     >
       <DialogContent
         data-testid="product-tour-modal"
-        className="max-w-3xl gap-4 p-6"
+        className="max-h-[92vh] max-w-[700px] gap-4 overflow-y-auto p-[26px]"
       >
-        <DialogHeader className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="brand" size="sm" shape="pill">
-              <Sparkles className="h-3 w-3" />
-              <span>产品导览 · 第 {pageIndex + 1} / {pages.length} 页</span>
-            </Badge>
-            {appVersion ? (
-              <Badge variant="default" size="sm" shape="pill" className="tabular-nums-strict">
-                v{appVersion}
-              </Badge>
-            ) : null}
-            {mode === 'manual' ? (
-              <Badge variant="default" size="sm" shape="pill">
-                帮助中心重看
-              </Badge>
-            ) : null}
+        <DialogHeader>
+          <div className="flex items-center gap-3">
+            <span className="text-xl font-semibold">产品导览</span>
+            <Badge>{pageIndex + 1} / {pages.length}</Badge>
+            {mode === 'manual' && appVersion ? <span className="text-xs text-ink-muted">v{appVersion}</span> : null}
           </div>
-          <DialogTitle data-testid="product-tour-title" className="text-lg font-semibold text-ink-primary">
-            {currentPage.title}
-          </DialogTitle>
-          <DialogDescription className="text-xs leading-relaxed text-ink-secondary">
-            {currentPage.description}
-          </DialogDescription>
         </DialogHeader>
-
-        {/* Screen H Panel 1: Welcome Hero Feature Cards on Page 1; Annotated SVG Slides on Pages 2..6 */}
-        {pageIndex === 0 ? (
-          <div className="space-y-[14px]">
-            <div className="grid grid-cols-1 gap-[12px] sm:grid-cols-2">
-              <div className="rounded-[10px] border border-hairline bg-canvas p-[14px]">
-                <div className="flex items-center gap-2 text-[13px] font-bold text-ink-primary">
-                  <Mic className="h-4 w-4 text-brand dark:text-brand-hover" />
-                  <span>无 Bot 本地双路采集</span>
-                </div>
-                <p className="mt-[6px] text-[12px] leading-[18px] text-ink-secondary">
-                  Windows 原生声卡分离「他人」与「我」两路音频，零机器人入会，默认不留存原始录音。
-                </p>
-              </div>
-              <div className="rounded-[10px] border border-hairline bg-canvas p-[14px]">
-                <div className="flex items-center gap-2 text-[13px] font-bold text-ink-primary">
-                  <Users className="h-4 w-4 text-brand dark:text-brand-hover" />
-                  <span>豆包精修 + 本地声纹</span>
-                </div>
-                <p className="mt-[6px] text-[12px] leading-[18px] text-ink-secondary">
-                  火山豆包二遍精修叠加 100 词动态热词，本地 CAM++ 自动区分多位远端发言人并支持跨会认人。
-                </p>
-              </div>
-              <div className="rounded-[10px] border border-hairline bg-canvas p-[14px]">
-                <div className="flex items-center gap-2 text-[13px] font-bold text-ink-primary">
-                  <BookOpen className="h-4 w-4 text-brand dark:text-brand-hover" />
-                  <span>本地知识库反幻觉解释</span>
-                </div>
-                <p className="mt-[6px] text-[12px] leading-[18px] text-ink-secondary">
-                  支持 Word / Excel / PDF 等 7 类文档与大表切块；历史需求关系严格依据知识库并附可点击出处。
-                </p>
-              </div>
-              <div className="rounded-[10px] border border-hairline bg-canvas p-[14px]">
-                <div className="flex items-center gap-2 text-[13px] font-bold text-ink-primary">
-                  <ShieldCheck className="h-4 w-4 text-brand dark:text-brand-hover" />
-                  <span>防共享隐身悬浮窗</span>
-                </div>
-                <p className="mt-[6px] text-[12px] leading-[18px] text-ink-secondary">
-                  默认开启系统级防共享隐身，支持极简贴边胶囊、原文就地展开、快问抽屉与 Alt+Shift+* 盲操。
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-center gap-x-[12px] gap-y-1.5 rounded-[10px] bg-callout px-[16px] py-[11px] text-[12px] font-medium text-brand dark:text-brand-hover">
-              <span>① 会前导入 PRD / 表格</span>
-              <span className="text-ink-muted">→</span>
-              <span>② 会中隐身悬浮看人话解释</span>
-              <span className="text-ink-muted">→</span>
-              <span>③ 会后自动后台生纪要</span>
-            </div>
-          </div>
-        ) : (
-          <>
-            {/* Visual Slide with Numbered Callout Pins */}
-            <div className="relative overflow-hidden rounded-2xl border border-hairline bg-canvas shadow-card">
-              <img
-                src={imageSrc}
-                alt={currentPage.alt}
-                data-testid={`product-tour-image-${currentPage.id}`}
-                className="block h-auto max-h-[300px] w-full object-contain"
-              />
-              {currentPage.callouts.map((pin) => (
-                <span
-                  key={pin.number}
-                  aria-hidden="true"
-                  style={{ left: `${pin.xPct}%`, top: `${pin.yPct}%` }}
-                  className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 inline-flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-brand text-[11px] font-bold text-white shadow-popover"
-                >
-                  {pin.number}
-                </span>
-              ))}
-            </div>
-
-            {/* Numbered Callout Legend */}
-            <ol className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-              {currentPage.callouts.map((pin) => (
-                <li
-                  key={pin.number}
-                  className="flex items-start gap-2.5 rounded-xl border border-callout-border/80 bg-callout/55 p-3 text-xs"
-                >
-                  <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand text-[11px] font-bold text-white">
-                    {pin.number}
-                  </span>
-                  <div className="min-w-0">
-                    <div className="font-semibold text-ink-primary">{pin.label}</div>
-                    <p className="mt-0.5 text-[11px] leading-snug text-ink-secondary">
-                      {pin.detail}
-                    </p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          </>
-        )}
-
+        <div data-testid={`product-tour-image-${currentPage.id}`}>
+          <TourPreview index={pageIndex} />
+        </div>
+        <div className="space-y-2" aria-live="polite">
+          <DialogTitle data-testid="product-tour-title" className="text-xl font-semibold">{currentPage.title}</DialogTitle>
+          <DialogDescription className="min-h-[45px] text-sm leading-relaxed">{currentPage.description}</DialogDescription>
+        </div>
         {/* Footer: Progress Dots + Skip / Prev / Next / Finish */}
         <DialogFooter className="flex flex-col gap-3 border-t border-hairline pt-3 sm:flex-row sm:items-center sm:justify-between">
           <div

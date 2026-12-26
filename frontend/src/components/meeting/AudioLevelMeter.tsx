@@ -62,7 +62,7 @@ export function AudioLevelMeter({
       title={`系统声卡 ${loopbackPct}% · 麦克风 ${micEnabled ? `${micPct}%` : '已静音'}`}
     >
       <div
-        className="flex flex-col items-center justify-center gap-[2px] px-[2px]"
+        className="flex flex-col items-center justify-center gap-1 px-1 xl:flex-row-reverse xl:gap-2"
         role="progressbar"
         aria-label="他人音量"
         aria-valuemin={0}
@@ -84,15 +84,15 @@ export function AudioLevelMeter({
           ))}
         </svg>
         {!compact ? (
-          <span className="whitespace-nowrap text-[9.5px] font-medium leading-[11px] text-[#64748B] dark:text-ink-muted">
-            系统声卡
+          <span className="whitespace-nowrap text-[11px] font-medium text-ink-secondary xl:text-[13px]">
+            系统声
           </span>
         ) : null}
       </div>
 
       <div
         className={cn(
-          'flex flex-col items-center justify-center gap-[2px] px-[2px]',
+          'flex flex-col items-center justify-center gap-1 px-1 xl:flex-row-reverse xl:gap-2',
           !micEnabled && 'opacity-45',
         )}
         role="progressbar"
@@ -116,8 +116,8 @@ export function AudioLevelMeter({
           ))}
         </svg>
         {!compact ? (
-          <span className="whitespace-nowrap text-[9.5px] font-medium leading-[11px] text-[#64748B] dark:text-ink-muted">
-            麦克风
+          <span className="whitespace-nowrap text-[11px] font-medium text-ink-secondary xl:text-[13px]">
+            {micEnabled ? '麦克风' : '已静音'}
           </span>
         ) : null}
       </div>

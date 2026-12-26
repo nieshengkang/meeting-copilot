@@ -469,9 +469,9 @@ export function MeetingActionItemsPanel({
   return (
     <div data-testid="meeting-action-items-panel" className="space-y-3">
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline bg-surface px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
         <div className="flex flex-wrap items-center gap-2 text-xs text-ink-secondary">
-          <span className="font-semibold text-ink-primary">结构化行动项</span>
+          <span className="text-base font-semibold text-ink-primary">本场待办</span>
           <Badge variant="default" size="sm" shape="pill">
             共 {items.length} 项 · 未完成 {openCount}
           </Badge>
@@ -484,7 +484,7 @@ export function MeetingActionItemsPanel({
           <Button
             type="button"
             size="sm"
-            variant="secondary"
+            variant="ghost"
             data-testid="action-items-copy-brief-btn"
             onClick={() => void handleCopyBrief()}
           >
@@ -494,7 +494,7 @@ export function MeetingActionItemsPanel({
           <Button
             type="button"
             size="sm"
-            variant="secondary"
+            variant="ghost"
             data-testid="action-items-export-md-btn"
             disabled={!apiClient || exportingFormat !== null}
             onClick={() => void handleExport('md')}
@@ -505,7 +505,7 @@ export function MeetingActionItemsPanel({
           <Button
             type="button"
             size="sm"
-            variant="secondary"
+            variant="ghost"
             data-testid="action-items-export-csv-btn"
             disabled={!apiClient || exportingFormat !== null}
             onClick={() => void handleExport('csv')}
@@ -515,7 +515,7 @@ export function MeetingActionItemsPanel({
           </Button>
           <Button
             type="button"
-            size="sm"
+            size="md"
             variant="secondary"
             data-testid="action-items-add-btn"
             disabled={!apiClient}
@@ -526,7 +526,8 @@ export function MeetingActionItemsPanel({
           </Button>
           <Button
             type="button"
-            size="sm"
+            variant="primary"
+            size="md"
             data-testid="action-items-extract-btn"
             disabled={!apiClient || extracting || utterances.length === 0}
             onClick={() => {
@@ -555,8 +556,8 @@ export function MeetingActionItemsPanel({
       ) : null}
 
       {/* Evidence semantics note */}
-      <p className="px-1 text-[11px] text-ink-muted">
-        说明：「原文已定位」仅表示引文片段可在对应转写原句中逐字核对，不代表承诺一定成立；待办看板与纪要正文互不回写。
+      <p className="rounded-lg bg-brand-soft px-4 py-3 text-[13px] leading-relaxed text-brand">
+        行动项和纪要正文分开维护。「原文已定位」只表示能找到对应的转写片段，是否构成承诺仍需核对。
       </p>
 
       {/* Items List */}
@@ -568,9 +569,9 @@ export function MeetingActionItemsPanel({
       ) : items.length === 0 ? (
         <div
           data-testid="action-items-empty"
-          className="rounded-xl border border-dashed border-hairline bg-surface px-6 py-10 text-center text-xs text-ink-muted"
+          className="px-6 py-20 text-center text-sm text-ink-muted"
         >
-          当前暂无结构化行动项。可点击「提取行动项」从最终转写中提取，或点击「新建待办」手工录入。
+          <h3 className="mb-3 text-xl font-semibold text-ink-primary">还没有行动项</h3>可点击「新建待办」手动录入，或从本场最终转写中提取。<br/>提取前会请你确认发送内容和费用。
         </div>
       ) : (
         <div className="space-y-2">
@@ -578,7 +579,7 @@ export function MeetingActionItemsPanel({
             <div
               key={item.id}
               data-testid={`action-item-row-${item.id}`}
-              className="flex flex-col gap-2 rounded-xl border border-hairline bg-surface p-3.5"
+              className="flex flex-col gap-2 border-b border-hairline py-4"
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="flex min-w-0 flex-1 items-start gap-2.5">
@@ -588,7 +589,7 @@ export function MeetingActionItemsPanel({
                     data-testid={`action-item-toggle-${item.id}`}
                     onClick={() => void handleQuickToggleStatus(item)}
                     className={cn(
-                      'mt-0.5 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded border transition-colors',
+                      'mt-0.5 flex h-[18px] w-[18px] accent-brand shrink-0 items-center justify-center rounded border transition-colors',
                       item.status === 'done'
                         ? 'border-status-success bg-status-success text-white'
                         : 'border-border-soft bg-surface hover:border-brand',
@@ -599,13 +600,13 @@ export function MeetingActionItemsPanel({
                   <div className="min-w-0 flex-1">
                     <div
                       className={cn(
-                        'text-[13px] font-medium leading-snug text-ink-primary',
+                        'break-words text-[15px] font-semibold leading-snug text-ink-primary',
                         item.status === 'done' && 'text-ink-muted line-through',
                       )}
                     >
                       {item.title}
                     </div>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <div className="mt-2 flex flex-wrap items-center gap-2.5 text-[13px]">
                       <Badge
                         variant={item.evidence_status === 'verified' ? 'success' : 'warning'}
                         size="sm"
@@ -636,7 +637,7 @@ export function MeetingActionItemsPanel({
                       </span>
                     </div>
                     {item.evidence_quote ? (
-                      <blockquote className="mt-2 rounded-md border-l-2 border-brand/40 bg-subtle px-2.5 py-1.5 text-[11.5px] leading-relaxed text-ink-secondary">
+                      <blockquote className="mt-3 break-words border-l-2 border-hairline px-3 text-[13px] leading-relaxed text-ink-muted">
                         {item.evidence_quote}
                       </blockquote>
                     ) : null}
@@ -685,15 +686,15 @@ export function MeetingActionItemsPanel({
 
       {/* Pre-extraction Disclosure Dialog */}
       <Dialog open={extractDialogOpen} onOpenChange={setExtractDialogOpen}>
-        <DialogContent data-testid="action-extract-disclosure-dialog" className="max-w-lg">
+        <DialogContent data-testid="action-extract-disclosure-dialog" className="max-h-[90vh] max-w-[590px] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>确认提取结构化行动项</DialogTitle>
             <DialogDescription>
               本次操作仅在您主动确认后调用模型，不会在结束会议或切换模板时自动触发。
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-3 text-xs text-ink-secondary">
-            <div className="rounded-lg border border-hairline bg-subtle p-3 space-y-1.5">
+          <div className="space-y-3 text-[13px] text-ink-secondary">
+            <div className="rounded-xl bg-canvas p-4 space-y-2">
               <div>
                 <span className="font-semibold text-ink-primary">发送字段：</span>
                 仅发送本场最终转写原句、相对时间与必要的参会说话人显示名（不含其他会议、知识库正文、声纹、解释、追问或密钥）。
@@ -725,7 +726,7 @@ export function MeetingActionItemsPanel({
             ) : null}
 
             <div className="space-y-2">
-              <label className="flex items-start gap-2 rounded-lg border border-hairline p-2.5 cursor-pointer">
+              <label className="flex items-start gap-3 rounded-xl border border-hairline p-3.5 cursor-pointer has-[:checked]:border-brand has-[:checked]:bg-brand-soft [&>input]:mt-0.5 [&>input]:h-4 [&>input]:w-4 [&>input]:accent-brand">
                 <input
                   type="radio"
                   name="extract-replace-mode"
@@ -737,12 +738,12 @@ export function MeetingActionItemsPanel({
                 />
                 <span>
                   <span className="font-semibold text-ink-primary">保留人工项（默认）</span>
-                  <span className="block text-[11px] text-ink-muted">
+                  <span className="mt-1 block text-[13px] text-ink-secondary">
                     保留全部手工录入或已人工编辑项，已删除项不会复活。
                   </span>
                 </span>
               </label>
-              <label className="flex items-start gap-2 rounded-lg border border-hairline p-2.5 cursor-pointer">
+              <label className="flex items-start gap-3 rounded-xl border border-hairline p-3.5 cursor-pointer has-[:checked]:border-brand has-[:checked]:bg-brand-soft [&>input]:mt-0.5 [&>input]:h-4 [&>input]:w-4 [&>input]:accent-brand">
                 <input
                   type="radio"
                   name="extract-replace-mode"
@@ -751,7 +752,7 @@ export function MeetingActionItemsPanel({
                 />
                 <span>
                   <span className="font-semibold text-ink-primary">全部替换</span>
-                  <span className="block text-[11px] text-ink-muted">
+                  <span className="mt-1 block text-[13px] text-ink-secondary">
                     将覆盖当前 {extractSnapshotCount} 条记录（版本 v{extractSnapshotRev}）；仅在结果完整、非空且无待核对冲突时允许。
                   </span>
                 </span>
@@ -774,6 +775,7 @@ export function MeetingActionItemsPanel({
               取消
             </Button>
             <Button
+              variant={replaceMode==='replace_all'?'danger':'primary'}
               data-testid="confirm-extract-submit-btn"
               disabled={
                 extracting ||

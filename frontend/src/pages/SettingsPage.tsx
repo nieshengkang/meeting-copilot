@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowUpRight,
+  AudioLines,
+  ChevronRight,
+  FileInput,
+  FileOutput,
+  Info,
+  Laptop,
+  Layers,
+  Workflow,
+  Zap,
   CheckCircle2,
   Cpu,
   Eye,
@@ -12,20 +20,19 @@ import {
   Loader2,
   Lock,
   Mic,
-  Moon,
   Palette,
   PlugZap,
   Plus,
-  Search,
   ShieldCheck,
   Sliders,
   Sparkles,
-  Sun,
   Trash2,
   Volume2,
   XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { SettingsNoticeStrip, SettingsPageHeader, SettingsTabs } from '../components/settings/SettingsSectionLayout';
+import '../components/settings/settings.css';
 import { MockModeBadge } from '../components/MockModeBadge';
 import { AppearanceSettingsPanel } from '../components/settings/AppearanceSettingsPanel';
 import { AudioSettingsPanel } from '../components/settings/AudioSettingsPanel';
@@ -86,56 +93,56 @@ const SETTINGS_CATEGORIES: ReadonlyArray<{
   shortDesc: string;
   icon: typeof Cpu;
 }> = [
-  {
-    id: 'providers',
-    label: '模型与服务商',
-    description: '一站式配置语音识别、实时解释与知识库向量化服务',
-    shortDesc: '语音识别、实时解释与向量化',
-    icon: Cpu,
-  },
-  {
-    id: 'network',
-    label: '网络',
-    description: '配置联网方式与代理，仅本机生效',
-    shortDesc: '自动回退、系统代理与自定义代理',
-    icon: Globe2,
-  },
-  {
-    id: 'audio',
-    label: '音频与采集',
-    description: '选择会议声音输入输出设备与声纹识别',
-    shortDesc: '输入输出设备与多人声纹识别',
-    icon: Volume2,
-  },
-  {
-    id: 'explain',
-    label: '解释与分段',
-    description: '控制解释触发方式、详略档位与分段节奏',
-    shortDesc: '自动解释开关、详略档位与分段',
-    icon: Sliders,
-  },
-  {
-    id: 'appearance',
-    label: '外观与快捷键',
-    description: '调整明暗外观、侧栏布局与常用快捷键',
-    shortDesc: '主题外观、侧栏布局与快捷键',
-    icon: Palette,
-  },
-  {
-    id: 'diagnostics',
-    label: '系统诊断与安全',
-    description: '查看引擎运行状态、日志诊断与本机密钥',
-    shortDesc: '运行状态、诊断导出与密钥安全',
-    icon: ShieldCheck,
-  },
-  {
-    id: 'mcp',
-    label: 'MCP / 智能体接入',
-    description: '查看本地只读 MCP Server 配置片段、工具列表并执行连接自检',
-    shortDesc: 'stdio 只读接入与连接自检',
-    icon: PlugZap,
-  },
-];
+    {
+      id: 'providers',
+      label: '模型与服务商',
+      description: '一站式配置语音识别、实时解释与知识库向量化服务',
+      shortDesc: '语音识别、实时解释与向量化',
+      icon: Cpu,
+    },
+    {
+      id: 'network',
+      label: '网络',
+      description: '配置联网方式与代理，仅本机生效',
+      shortDesc: '自动回退、系统代理与自定义代理',
+      icon: Globe2,
+    },
+    {
+      id: 'audio',
+      label: '音频与采集',
+      description: '选择会议声音输入输出设备与声纹识别',
+      shortDesc: '输入输出设备与多人声纹识别',
+      icon: Volume2,
+    },
+    {
+      id: 'explain',
+      label: '解释与分段',
+      description: '控制解释触发方式、详略档位与分段节奏',
+      shortDesc: '自动解释开关、详略档位与分段',
+      icon: Sliders,
+    },
+    {
+      id: 'appearance',
+      label: '外观与快捷键',
+      description: '调整明暗外观、侧栏布局与常用快捷键',
+      shortDesc: '主题外观、侧栏布局与快捷键',
+      icon: Palette,
+    },
+    {
+      id: 'diagnostics',
+      label: '系统诊断与安全',
+      description: '查看引擎运行状态、日志诊断与本机密钥',
+      shortDesc: '运行状态、诊断导出与密钥安全',
+      icon: ShieldCheck,
+    },
+    {
+      id: 'mcp',
+      label: 'MCP / 智能体接入',
+      description: '查看本地只读 MCP Server 配置片段、工具列表并执行连接自检',
+      shortDesc: 'stdio 只读接入与连接自检',
+      icon: PlugZap,
+    },
+  ];
 
 const DASHSCOPE_COMPAT_BASE_URL =
   'https://dashscope.aliyuncs.com/compatible-mode/v1';
@@ -293,6 +300,7 @@ function ConnectivityResultBanner({ result, error }: ConnectivityBannerProps) {
 }
 
 interface HubServiceStatusPillProps {
+  simulated?: boolean;
   testId: string;
   label: string;
   testing: boolean;
@@ -302,6 +310,7 @@ interface HubServiceStatusPillProps {
 }
 
 function HubServiceStatusPill({
+  simulated,
   testId,
   label,
   testing,
@@ -309,11 +318,12 @@ function HubServiceStatusPill({
   result,
   error,
 }: HubServiceStatusPillProps) {
+  if (simulated) return <Badge variant="warning" size="sm" data-testid={testId}>模拟数据</Badge>;
   if (testing) {
     return (
       <Badge variant="brand" size="sm" shape="pill" data-testid={testId}>
         <Loader2 className="h-3 w-3 animate-spin" />
-        <span>{label}：测通中…</span>
+        <span>{label}连接中…</span>
       </Badge>
     );
   }
@@ -321,7 +331,7 @@ function HubServiceStatusPill({
     return (
       <Badge variant="danger" size="sm" shape="pill" data-testid={testId} title={error}>
         <XCircle className="h-3 w-3" />
-        <span>{label}：失败</span>
+        <span>{label}连接失败</span>
       </Badge>
     );
   }
@@ -341,28 +351,53 @@ function HubServiceStatusPill({
           <XCircle className="h-3 w-3" />
         )}
         <span>
-          {label}：{result.ok ? `已连通 ${result.latency_ms}ms` : '连接异常'}
+          {result.ok ? `已连通 ${result.latency_ms}ms` : '连接异常'}
         </span>
       </Badge>
     );
   }
   return (
     <Badge
-      variant={configured ? 'success' : 'default'}
+      variant={configured ? 'brand' : 'default'}
       size="sm"
       shape="pill"
       data-testid={testId}
     >
       <span>
-        {label}：{configured ? '已配置' : '待配置'}
+        {configured ? '已配置' : '待配置'}
       </span>
     </Badge>
   );
 }
 
-export function SettingsPage({
-  onOpenCommandPalette,
-}: {
+type ProviderSection = 'asr' | 'llm' | 'embedding';
+
+interface ProviderKeyProps {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  configured: boolean;
+}
+
+function ProviderKey({ id, label, value, onChange, configured }: ProviderKeyProps) {
+  const [visible, setVisible] = useState(false);
+  return <div className="min-w-0 flex-1">
+    <label htmlFor={id} className="text-[13px] font-medium text-ink-secondary">{label}</label>
+    <div className="mt-1.5 flex h-[38px] items-center gap-2 rounded-lg border border-border-soft bg-surface pl-3 pr-1.5 focus-within:border-brand">
+      <KeyRound size={15} className="shrink-0 text-ink-muted" />
+      <input id={id} type={visible ? 'text' : 'password'} autoComplete="off" data-testid={`${id}-input`} value={value}
+        className="min-w-0 flex-1 bg-transparent text-sm placeholder:text-ink-muted focus:outline-none"
+        placeholder={configured ? '已加密保存，输入新值以替换' : `粘贴${label}`} onChange={e => onChange(e.target.value)} />
+      <Button size="icon-sm" variant="ghost" aria-label={`${visible ? '隐藏' : '显示'}${label}`} onClick={() => setVisible(!visible)}>
+        {visible ? <EyeOff size={16} /> : <Eye size={16} />}
+      </Button>
+    </div>
+  </div>;
+}
+
+export function SettingsPage({ initialSection }: {
+  initialSection?: 'appearance' | 'scope' | 'diagnostics' | 'audio';
   onOpenCommandPalette?: () => void;
 } = {}) {
   const apiClient = useConnectionStore((s) => s.apiClient);
@@ -380,7 +415,7 @@ export function SettingsPage({
   const isProduction = runtimeProfile === 'production';
 
   const theme = useThemeStore((s) => s.theme);
-  const resolvedTheme = useThemeStore((s) => s.resolvedTheme);
+
   const setTheme = useThemeStore((s) => s.setTheme);
   const sidebarCollapsed = useThemeStore((s) => s.sidebarCollapsed);
   const setSidebarCollapsed = useThemeStore((s) => s.setSidebarCollapsed);
@@ -419,7 +454,15 @@ export function SettingsPage({
   } = useSettingsStore();
 
   const [activeCategory, setActiveCategory] =
-    useState<SettingsCategoryId>('providers');
+    useState<SettingsCategoryId>(initialSection === 'scope' ? 'diagnostics' : initialSection ?? 'providers');
+  const [scopeOpen, setScopeOpen] = useState(initialSection === 'scope');
+  const [providerSection, setProviderSection] = useState<ProviderSection>('asr');
+  useEffect(() => {
+    if (initialSection) {
+      setActiveCategory(initialSection === 'scope' ? 'diagnostics' : initialSection);
+      setScopeOpen(initialSection === 'scope');
+    }
+  }, [initialSection]);
   const [advancedMode, setAdvancedMode] = useState(false);
   const [voiceprintSpeakers, setVoiceprintSpeakers] = useState<SpeakerInfo[]>([]);
   const [voiceprintLoading, setVoiceprintLoading] = useState(false);
@@ -429,17 +472,15 @@ export function SettingsPage({
   const [hubVolcKey, setHubVolcKey] = useState('');
   const [hubVolcEngine, setHubVolcEngine] = useState<string>(() =>
     settings.asr.provider === 'volcengine' &&
-    VOLCENGINE_ASR_MODELS.some((m) => m.value === settings.asr.engine)
+      VOLCENGINE_ASR_MODELS.some((m) => m.value === settings.asr.engine)
       ? settings.asr.engine
       : 'seedasr_twopass',
   );
   const [hubVolcApplying, setHubVolcApplying] = useState(false);
   const [hubDashscopeKey, setHubDashscopeKey] = useState('');
-  const [showVolcKey, setShowVolcKey] = useState(false);
-  const [showDashscopeKey, setShowDashscopeKey] = useState(false);
   const [hubAsrModel, setHubAsrModel] = useState<string>(() =>
     settings.asr.provider === 'dashscope' &&
-    DASHSCOPE_ASR_MODELS.some((m) => m.value === settings.asr.engine)
+      DASHSCOPE_ASR_MODELS.some((m) => m.value === settings.asr.engine)
       ? settings.asr.engine
       : 'paraformer-realtime-v2',
   );
@@ -867,11 +908,12 @@ export function SettingsPage({
       engine: 'seedasr_twopass',
       hotwords_enabled: true,
     });
+    setProviderSection('asr');
     setAdvancedMode(true);
     if (apiClient) {
       await saveSettings(apiClient).catch(() => undefined);
     }
-    toast.info('已切换为「火山引擎豆包大模型流式 ASR（二遍精修）」，请填写 APP ID 与 Access Token');
+    toast.info('已切换为「火山引擎豆包大模型流式 ASR（二遍精修）」，请填写 API Key，使用旧版令牌时再填 APP ID');
   };
 
   const handleApplyTencentDeepSeekPreset = async () => {
@@ -884,6 +926,7 @@ export function SettingsPage({
     }
     setPrimaryLlmProfile(deepseek.id);
     updateAsr({ provider: 'tencent', engine: '16k_zh' });
+    setProviderSection('asr');
     setAdvancedMode(true);
     if (apiClient) {
       await saveSettings(apiClient).catch(() => undefined);
@@ -1194,29 +1237,29 @@ export function SettingsPage({
     audioDevices && audioDevices.outputs.length > 0
       ? audioDevices.outputs
       : [
-          {
-            id: 'default',
-            name: '跟随系统默认输出设备',
-            is_default: true,
-            is_loopback: true,
-            sample_rate: 48000,
-            channels: 2,
-          },
-        ];
+        {
+          id: 'default',
+          name: '跟随系统默认输出设备',
+          is_default: true,
+          is_loopback: true,
+          sample_rate: 48000,
+          channels: 2,
+        },
+      ];
 
   const inputDeviceOptions =
     audioDevices && audioDevices.inputs.length > 0
       ? audioDevices.inputs
       : [
-          {
-            id: 'default',
-            name: '跟随系统默认麦克风',
-            is_default: true,
-            is_loopback: false,
-            sample_rate: 48000,
-            channels: 1,
-          },
-        ];
+        {
+          id: 'default',
+          name: '跟随系统默认麦克风',
+          is_default: true,
+          is_loopback: false,
+          sample_rate: 48000,
+          channels: 1,
+        },
+      ];
 
   const hasCurrentOutputOption = outputDeviceOptions.some(
     (d) => d.id === settings.audio.output_device_id,
@@ -1230,18 +1273,18 @@ export function SettingsPage({
 
   const savedSecretCount = secretStatus
     ? (secretStatus.asrConfigured ? 1 : 0) +
-      (Array.isArray(secretStatus.llmKeyProfileIds)
-        ? secretStatus.llmKeyProfileIds.length
-        : 0) +
-      (secretStatus.embeddingConfigured ? 1 : 0)
+    (Array.isArray(secretStatus.llmKeyProfileIds)
+      ? secretStatus.llmKeyProfileIds.length
+      : 0) +
+    (secretStatus.embeddingConfigured ? 1 : 0)
     : (settings.asr.has_credentials ? 1 : 0) +
-      settings.llm.profiles.filter((p) => p.has_api_key).length +
-      (settings.embedding.has_api_key ? 1 : 0);
+    settings.llm.profiles.filter((p) => p.has_api_key).length +
+    (settings.embedding.has_api_key ? 1 : 0);
 
   const canTransferSettings = Boolean(
     bridge?.exportSettingsBundle &&
-      bridge?.pickSettingsImportBundle &&
-      bridge?.applySettingsImportBundle,
+    bridge?.pickSettingsImportBundle &&
+    bridge?.applySettingsImportBundle,
   );
 
   const handleConfirmExportSettings = async (options: {
@@ -1380,424 +1423,343 @@ export function SettingsPage({
     settings.llm.profiles.find(
       (p) => p.id === settings.llm.primary_profile_id && p.provider === 'qwen',
     ) ?? settings.llm.profiles.find((p) => p.provider === 'qwen');
-  const dashscopeLlmTestKey = qwenProfile
-    ? connectivityKey('llm', qwenProfile.id)
-    : connectivityKey('llm', settings.llm.primary_profile_id);
-
-  const selectClass =
-    'mt-1.5 h-9 w-full rounded-lg border border-border-soft bg-surface px-3 text-sm text-ink-primary shadow-soft transition-colors focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20';
-
+  const primary = settings.llm.profiles.find((p) => p.id === settings.llm.primary_profile_id);
+  const transferDisabled = !canTransferSettings || !canCallApi || !hasLoadedSettings || loading ||
+    saving || exportingSettings || pickingImportFile || importingSettings;
+  const openAdvanced = (section: ProviderSection) => {
+    setProviderSection(section);
+    setAdvancedMode(true);
+  };
+  const selectClass = 'mt-1.5 h-[38px] w-full min-w-0 rounded-lg border border-border-soft bg-surface px-3 text-sm text-ink-primary transition-colors focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20';
+  const needsVolcKey = settings.asr.provider !== 'volcengine' || !settings.asr.has_credentials;
+  const asrNames: Record<string, string> = { volcengine: '火山引擎 · 豆包', dashscope: '阿里云百炼', tencent: '腾讯云' };
+  const serviceList = [
+    { id: 'asr', icon: AudioLines, color: 'bg-brand-soft text-brand', title: '实时语音识别', desc: '实时转写与动态热词', name: asrNames[settings.asr.provider], provider: settings.asr.provider, configured: settings.asr.has_credentials, key: connectivityKey('asr') },
+    { id: 'llm', icon: Sparkles, color: 'bg-violet-500/10 text-violet-600 dark:text-violet-300', title: '解释与纪要', desc: '人话解释、追问与会议纪要', name: primary?.name, provider: primary?.provider, configured: primary?.provider === 'ollama' || !!primary?.has_api_key, key: connectivityKey('llm', settings.llm.primary_profile_id) },
+    { id: 'embedding', icon: Layers, color: 'bg-success-soft text-status-success', title: '知识库向量化', desc: '生成文档与查询向量', name: settings.embedding.model, provider: settings.embedding.provider, configured: settings.embedding.provider === 'ollama' || settings.embedding.has_api_key, key: connectivityKey('embedding') }
+  ] as const;
   return (
-    <div
-      data-testid="settings-page"
-      className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-canvas-alt dark:bg-canvas"
-    >
-      {/* Top Header (centered Ctrl+K search + right export/import + theme toggle, clears Win11 controls) */}
-      <header className="relative flex h-[58px] shrink-0 items-center justify-between gap-3 bg-transparent pl-[20px] pr-[152px]">
-        <div className="flex min-w-0 items-center gap-[10px]">
-          <h1 className="truncate text-[19px] font-bold leading-[24px] tracking-[-0.02em] text-ink-primary">
-            系统设置
-          </h1>
-          {activeCategory === 'providers' && mockActive ? (
-            <MockModeBadge compact />
-          ) : null}
+    <div data-testid="settings-page" className="mc-settings flex h-full min-h-0 w-full overflow-hidden bg-surface text-ink-primary">
+      <aside aria-label="设置分类导航" data-testid="settings-sidebar" className="mc-settings-rail flex shrink-0 flex-col overflow-y-auto border-hairline bg-surface md:border-r">
+        <h1 className="px-3 text-xl font-semibold">系统设置</h1>
+        <nav className="flex flex-col gap-1">
+          {SETTINGS_CATEGORIES.map(({ id, label, icon: Icon, description }) => (
+            <div key={id}>
+              {id === 'providers' || id === 'explain' || id === 'diagnostics' ? (
+                <h2 className="mb-2 mt-5 px-3 text-xs font-medium text-ink-muted">
+                  {id === 'providers' ? '基础配置' : id === 'explain' ? '使用偏好' : '系统与接入'}
+                </h2>
+              ) : null}
+              <button type="button" className="mc-settings-nav" data-testid={`settings-nav-${id}`}
+                title={description} aria-current={activeCategory === id ? 'page' : undefined}
+                onClick={() => { setActiveCategory(id); setScopeOpen(false); }}>
+                <Icon size={18} aria-hidden />{label}
+              </button>
+            </div>
+          ))}
+        </nav>
+        <div className="mt-auto pt-5">
+          <div className="border-t border-hairline pt-3">
+            <button type="button" className="mc-settings-nav" data-testid="settings-import-btn"
+              title={canTransferSettings ? '保留本机的音频与网络设置' : '配置导入仅在桌面客户端中可用'}
+              disabled={transferDisabled} onClick={() => void handleStartImportSettings()}>
+              {pickingImportFile ? <Loader2 size={18} className="animate-spin" /> : <FileInput size={18} />}导入配置
+            </button>
+            <button type="button" className="mc-settings-nav" data-testid="settings-export-btn"
+              title={canTransferSettings ? '导出加密备份或脱敏模板' : '配置导出仅在桌面客户端中可用'}
+              disabled={transferDisabled} onClick={() => { setExportError(null); setExportModalOpen(true); }}>
+              <FileOutput size={18} />导出配置
+            </button>
+          </div>
         </div>
+      </aside>
+      <section key={activeCategory} className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+        <div data-testid="settings-content-container" className="mc-settings-content flex min-h-full w-full flex-col gap-5">
 
-        {onOpenCommandPalette ? (
-          <div className="pointer-events-none hidden flex-1 items-center justify-center md:flex">
-            <button
-              type="button"
-              onClick={onOpenCommandPalette}
-              title="打开全局命令面板 (Ctrl+K)"
-              className="pointer-events-auto inline-flex h-[34px] w-[256px] items-center justify-between rounded-full border border-border-soft bg-surface px-[13px] text-[12px] font-medium text-ink-muted transition-colors hover:border-brand/40 hover:text-ink-primary"
-            >
-              <span className="inline-flex items-center gap-[7px]">
-                <Search className="h-[13.5px] w-[13.5px] shrink-0 text-ink-light" />
-                <span>搜索设置项</span>
+
+          {!bridgeAvailable &&
+            !isFigmaDemoRoute() &&
+            (activeCategory === 'providers' || activeCategory === 'network') ? (
+            <div className="flex items-start gap-2.5 rounded-xl border border-status-warning/30 bg-status-warning/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-200">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-status-warning" />
+              <span>
+                当前处于浏览器预览模式，您可以在界面中体验配置项，密钥加密存储与本地引擎联动需在桌面客户端中运行。
               </span>
-              <kbd className="rounded-[6px] bg-subtle px-[6px] py-[1px] font-mono text-[10px] font-medium text-ink-muted">
-                Ctrl+K
-              </kbd>
-            </button>
-          </div>
-        ) : null}
-
-        <div className="flex shrink-0 items-center gap-[8px]">
-          <button
-            type="button"
-            data-testid="settings-import-btn"
-            title={
-              canTransferSettings
-                ? '从配置文件一键导入系统设置（自动保留本机音频设备）'
-                : '配置导入仅在桌面客户端中可用'
-            }
-            disabled={
-              !canTransferSettings ||
-              !canCallApi ||
-              !hasLoadedSettings ||
-              loading ||
-              saving ||
-              exportingSettings ||
-              pickingImportFile ||
-              importingSettings
-            }
-            onClick={() => void handleStartImportSettings()}
-            className="inline-flex h-[32px] items-center gap-1.5 whitespace-nowrap rounded-full border border-border-soft bg-surface px-[13px] text-[12px] font-medium leading-[18px] text-ink-primary transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {pickingImportFile ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-            <span>导入配置</span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="settings-export-btn"
-            title={
-              canTransferSettings
-                ? '导出当前系统设置（支持 AES-256-GCM 口令加密携带 API 密钥）'
-                : '配置导出仅在桌面客户端中可用'
-            }
-            disabled={
-              !canTransferSettings ||
-              !canCallApi ||
-              !hasLoadedSettings ||
-              loading ||
-              saving ||
-              exportingSettings ||
-              pickingImportFile ||
-              importingSettings
-            }
-            onClick={() => {
-              setExportError(null);
-              setExportModalOpen(true);
-            }}
-            className="inline-flex h-[32px] items-center gap-1.5 whitespace-nowrap rounded-full border border-border-soft bg-surface px-[13px] text-[12px] font-medium leading-[18px] text-ink-primary transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Lock className="h-[12px] w-[12px] shrink-0 text-ink-secondary" />
-            <span>加密导出</span>
-          </button>
-
-          {activeCategory !== 'providers' || advancedMode ? (
-            <button
-              type="button"
-              aria-busy={saving}
-              disabled={!canCallApi || saving}
-              onClick={() => void handleSaveNonSensitive()}
-              className="xiaoqi-btn-primary inline-flex h-[32px] items-center gap-1.5 whitespace-nowrap rounded-full px-[15px] text-[12px] font-semibold leading-[18px] text-white transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-              <span>{saving ? '保存中…' : dirty ? '保存更改 *' : '保存更改'}</span>
-            </button>
+            </div>
           ) : null}
 
-          <button
-            type="button"
-            onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
-            aria-label={resolvedTheme === 'dark' ? '切换到浅色外观' : '切换到深色外观'}
-            title={resolvedTheme === 'dark' ? '切换浅色外观' : '切换深色外观'}
-            className="inline-flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-full border border-border-soft bg-surface text-ink-secondary transition-colors hover:bg-subtle hover:text-ink-primary"
-          >
-            {resolvedTheme === 'dark' ? (
-              <Sun className="h-[14px] w-[14px]" />
-            ) : (
-              <Moon className="h-[14px] w-[14px]" />
-            )}
-          </button>
-        </div>
-      </header>
+          {error ? (
+            <div
+              role="alert"
+              className="flex items-center gap-2 rounded-xl border border-status-danger/30 bg-status-danger/10 px-4 py-3 text-xs font-medium text-rose-700 dark:text-rose-300"
+            >
+              <XCircle className="h-4 w-4 shrink-0 text-status-danger" />
+              <span>{error}</span>
+            </div>
+          ) : null}
 
-      {/* Master-Detail Split Body: Floating 206px Left Category Card + Right Config Canvas */}
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden bg-canvas-alt px-5 pb-4 pt-1.5 md:flex-row dark:bg-canvas">
-        <aside
-          aria-label="设置分类导航"
-          data-testid="settings-sidebar"
-          className="flex w-full shrink-0 flex-col rounded-[14px] border border-hairline bg-surface p-2 md:h-full md:w-[206px] md:border-r md:border-hairline"
-        >
-          <nav className="flex flex-row gap-1 overflow-x-auto md:flex-1 md:flex-col md:overflow-y-auto">
-            {SETTINGS_CATEGORIES.map((cat) => {
-              const active = activeCategory === cat.id;
-              const CatIcon = cat.icon;
-              return (
-                <button
-                  key={cat.id}
-                  type="button"
-                  data-testid={`settings-nav-${cat.id}`}
-                  aria-current={active ? 'page' : undefined}
-                  onClick={() => setActiveCategory(cat.id)}
-                  className={cn(
-                    'flex shrink-0 items-center gap-[9px] rounded-[8px] px-[11px] py-[9px] text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30',
-                    active
-                      ? 'bg-brand-soft text-brand'
-                      : 'text-ink-primary hover:bg-subtle',
-                  )}
-                >
-                  <CatIcon
-                    className={cn(
-                      'h-[15px] w-[15px] shrink-0',
-                      active ? 'text-brand' : 'text-ink-muted',
-                    )}
-                    aria-hidden="true"
-                  />
-                  <span
-                    className={cn(
-                      'whitespace-nowrap text-[13px] leading-[18px]',
-                      active ? 'font-semibold text-brand' : 'font-medium text-ink-primary',
-                    )}
-                  >
-                    {cat.label}
-                  </span>
-                  <span className="sr-only">{cat.shortDesc}</span>
-                </button>
-              );
-            })}
-          </nav>
-        </aside>
-
-        {/* Right Full-Width Workspace */}
-        <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-transparent">
-          {/* Scrollable Full-Width Settings Content */}
-          <div className="flex flex-1 flex-col overflow-y-auto pr-[2px]">
-            <div data-testid="settings-content-container" className="flex min-h-full w-full flex-col space-y-4 pb-2">
-
-        {!bridgeAvailable &&
-        !isFigmaDemoRoute() &&
-        (activeCategory === 'providers' || activeCategory === 'network') ? (
-          <div className="flex items-start gap-2.5 rounded-xl border border-status-warning/30 bg-status-warning/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-200">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-status-warning" />
-            <span>
-              当前处于浏览器预览模式，您可以在界面中体验配置项，密钥加密存储与本地引擎联动需在桌面客户端中运行。
-            </span>
-          </div>
-        ) : null}
-
-        {error ? (
-          <div
-            role="alert"
-            className="flex items-center gap-2 rounded-xl border border-status-danger/30 bg-status-danger/10 px-4 py-3 text-xs font-medium text-rose-700 dark:text-rose-300"
-          >
-            <XCircle className="h-4 w-4 shrink-0 text-status-danger" />
-            <span>{error}</span>
-          </div>
-        ) : null}
-
-        {/* ================================================================ */}
-        {/* TAB 1: 模型与服务商 (Figma Screen E Provider Hub + Advanced Mode) */}
-        {/* ================================================================ */}
-        {activeCategory === 'providers' ? (
-          <div
-            className="flex min-h-full flex-1 flex-col gap-[12px]"
-            data-testid="settings-panel-providers"
-          >
-            {advancedMode ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-hairline bg-surface px-[20px] py-[14px] shadow-card">
-                <div>
-                  <div className="text-[14px] font-bold text-ink-primary">
-                    高级混搭模式
+          {activeCategory === 'providers' ? (
+            <div className="flex flex-1 flex-col gap-5" data-testid="settings-panel-providers">
+              <SettingsPageHeader title="模型与服务商"
+                description={advancedMode ? '为语音识别、主备解释模型和向量服务分别选择提供商。' : '按会议任务选择服务，分别确认每条连接。'}
+                badge={mockActive && !isProduction ? <MockModeBadge compact /> : undefined}
+                actions={<div className="inline-flex gap-1 rounded-lg bg-subtle p-1">
+                  {['推荐组合', '高级混搭'].map((name, idx) => {
+                    const selected = advancedMode === (idx === 1);
+                    return <button type="button" key={name}
+                      data-testid={!selected ? 'settings-advanced-mode-toggle' : undefined}
+                      aria-pressed={selected} className={cn('rounded-md px-3 py-1.5 text-[13px] font-medium', selected ? 'bg-surface text-ink-primary shadow-soft' : 'text-ink-muted hover:text-ink-primary')}
+                      onClick={() => { if (idx === 1) openAdvanced('asr'); else setAdvancedMode(false); }}>{name}</button>;
+                  })}
+                </div>}
+              />
+              {!advancedMode ? (
+                <div className="space-y-6" data-testid="provider-hub-view">
+                  {isProduction && (!serviceList[0].configured || !serviceList[1].configured || serviceList.slice(0, 2).some(s => s.provider === 'mock')) ? (
+                    <SettingsNoticeStrip tone="info" icon={<Info size={16} />}>先完成语音识别和解释模型配置。需要检索知识库时，再配置向量模型。</SettingsNoticeStrip>
+                  ) : null}
+                  <div>
+                    <div className="mb-3 flex items-center justify-between">
+                      <h3 className="text-base font-semibold">当前服务</h3>
+                      <button type="button" className="flex items-center gap-1 text-[13px] font-medium text-brand" onClick={() => setActiveCategory('network')}>网络诊断<ChevronRight size={15} /></button>
+                    </div>
+                    <div className="divide-y divide-hairline rounded-xl border border-hairline px-5">
+                      {serviceList.map(({ id, icon: Icon, color, title, desc, name, provider, configured, key }) => {
+                        const simulated = provider === 'mock';
+                        const result = connectivityResults[key];
+                        const matched = result?.provider === provider;
+                        return <section key={id} className="py-4">
+                          <div className="mc-service">
+                            <span className={cn('grid h-10 w-10 place-items-center rounded-xl', color)}><Icon size={21} /></span>
+                            <div><h4 className="text-base font-semibold">{title}</h4><p className="mt-1 text-[13px] text-ink-secondary">{desc}</p></div>
+                            <div className="mc-service-name truncate" title={name}>{simulated ? (isProduction ? '未选择服务商' : '本地模拟') : name || '未选择服务商'}</div>
+                            <div className="mc-service-status">
+                              <HubServiceStatusPill testId={`hub-service-status-${id}`} label={title}
+                                testing={!!testingMap[key]} configured={!simulated && configured}
+                                simulated={!isProduction && simulated}
+                                result={matched && !(isProduction && simulated) ? result : undefined} error={connectivityErrors[key]} />
+                            </div>
+                            <button type="button" className="inline-flex items-center gap-1 text-[13px] font-medium text-ink-secondary hover:text-brand" aria-label={`管理${title}`} onClick={() => openAdvanced(id)}>管理<ChevronRight size={15} /></button>
+                          </div>
+                          {id === 'asr' && (
+                            <div data-testid="provider-hub-volcengine" className="mc-service-form mt-5">
+                              <div className="mc-formline">
+                                <label className="min-w-0 text-[13px] font-medium text-ink-secondary">豆包识别模型
+                                  <select id="hub-volc-engine" className={selectClass} data-testid="hub-volc-engine-select" aria-label="豆包识别模型与精修模式"
+                                    value={settings.asr.provider === 'volcengine' && VOLCENGINE_ASR_MODELS.some(m => m.value === settings.asr.engine) ? settings.asr.engine : hubVolcEngine}
+                                    onChange={e => { setHubVolcEngine(e.target.value); if (settings.asr.provider === 'volcengine') updateAsr({ engine: e.target.value }); }}>
+                                    {VOLCENGINE_ASR_MODELS.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
+                                  </select>
+                                </label>
+                                <ProviderKey id="hub-volc-key" label="豆包语音 API Key" value={hubVolcKey} onChange={setHubVolcKey} configured={!needsVolcKey} />
+                                <Button disabled={!canCallApi || hubVolcApplying || hubApplying || !!testingMap[key]} aria-busy={hubVolcApplying}
+                                  variant={needsVolcKey ? 'primary' : 'secondary'} data-testid="hub-volc-test-btn" onClick={() => void handleApplyVolcengineHub()}>
+                                  {hubVolcApplying ? <Loader2 size={15} className="animate-spin" /> : <Zap size={15} />}
+                                  {hubVolcApplying ? '测试中…' : settings.asr.provider !== 'volcengine' ? '切换至豆包并测试' : hubVolcKey || needsVolcKey ? '保存并测试' : '测试连通'}
+                                </Button>
+                              </div>
+                              <div className="mt-4 flex flex-wrap items-center gap-2.5">
+                                <Switch data-testid="hub-hotwords-enabled-switch" checked={settings.asr.hotwords_enabled !== false} onCheckedChange={checked => updateAsr({ hotwords_enabled: checked })} aria-label="动态热词注入" />
+                                <span className="text-sm font-medium">动态热词</span>
+                                <span className="text-[13px] text-ink-secondary">最多 100 个术语和标题词条，不含文档正文。</span>
+                              </div>
+                            </div>
+                          )}
+                        </section>;
+                      })}
+                    </div>
                   </div>
-                  <p className="mt-0.5 text-[12px] text-ink-secondary">
-                    可分别为语音识别、主备大模型与知识库向量化独立指定不同服务商
-                  </p>
+                  <div>
+                    <h3 className="mb-3 text-base font-semibold">快速预设</h3>
+                    <div className="mc-presets">
+                      <button type="button" data-testid="provider-preset-volcengine" onClick={() => void handleApplyVolcengineAsrPreset()}><AudioLines size={19} className="text-brand" /><span>切换至豆包流式 ASR<small>优先使用二遍精修</small></span><ChevronRight size={15} /></button>
+                      <button type="button" data-testid="provider-preset-tencent-deepseek" onClick={() => void handleApplyTencentDeepSeekPreset()}><Workflow size={19} className="text-violet-500" /><span>腾讯云 + DeepSeek<small>分别配置识别与解释</small></span><ChevronRight size={15} /></button>
+                      <button type="button" data-testid="provider-preset-ollama" onClick={() => void handleApplyOllamaPreset()}><Laptop size={19} className="text-status-success" /><span>Ollama 本地离线<small>本机解释与向量服务</small></span><ChevronRight size={15} /></button>
+                    </div>
+                    <details className="mt-3 rounded-xl border border-hairline px-4" data-testid="provider-hub-dashscope">
+                      <summary className="cursor-pointer py-3 text-[13px] font-medium">阿里云百炼 · 用一个 API Key 配置三项服务</summary>
+                      <div className="space-y-4 pb-4">
+                        <SettingsNoticeStrip tone="warning" icon={<AlertTriangle size={16} />}>应用后会将语音识别、解释模型和知识库向量服务全部切换到百炼。只需修改某项时，请使用高级混搭。</SettingsNoticeStrip>
+                        <div className="mc-presets">
+                          <label>语音识别<select className={selectClass} data-testid="hub-dashscope-asr-model" value={hubAsrModel} onChange={e => setHubAsrModel(e.target.value)}>{DASHSCOPE_ASR_MODELS.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}</select></label>
+                          <label>实时解释与纪要模型<select className={selectClass} data-testid="hub-dashscope-llm-model" value={hubLlmModel} onChange={e => setHubLlmModel(e.target.value)}>{DASHSCOPE_LLM_MODELS.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}</select></label>
+                          <label>知识库向量化模型<select className={selectClass} data-testid="hub-dashscope-embed-model" value={hubEmbedModel} onChange={e => setHubEmbedModel(e.target.value)}>{DASHSCOPE_EMBED_MODELS.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}</select></label>
+                        </div>
+                        <div className="flex flex-wrap items-end gap-4">
+                          <ProviderKey id="hub-dashscope-key" label="百炼统一 API Key" value={hubDashscopeKey} onChange={setHubDashscopeKey} configured={!!qwenProfile?.has_api_key} />
+                          <Button variant="primary" data-testid="hub-dashscope-apply-btn" disabled={!canCallApi || hubApplying || hubVolcApplying} onClick={() => void handleApplyDashScopeHub()}>{hubApplying ? '测试中…' : '应用并测试三项服务'}</Button>
+                        </div>
+                      </div>
+                    </details>
+                    {!isProduction && <Button size="sm" variant="ghost" className="mt-2" data-testid="provider-preset-mock" onClick={() => void handleApplyMockPreset()}><FlaskConical size={16} />启用演示模式</Button>}
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  data-testid="settings-advanced-mode-toggle"
-                  onClick={() => setAdvancedMode(false)}
-                  aria-label="切换高级混搭模式"
-                  className="inline-flex items-center gap-1.5 rounded-[8px] border border-border-soft bg-surface px-[12px] py-[6px] text-[12.5px] font-medium text-brand transition-colors hover:bg-brand-soft dark:text-brand-hover"
-                >
-                  <span>返回服务商聚合推荐</span>
-                </button>
-              </div>
-            ) : null}
+              ) : (
+                <div data-testid="provider-advanced-view">
+                  <SettingsTabs value={providerSection} onChange={setProviderSection} label="高级混搭" options={[['asr', '语音识别'], ['llm', '解释大模型'], ['embedding', '知识库向量化']]} />
 
-            {!advancedMode ? (
-              /* ---------- Provider Hub Mode (Xiaoqi Screen 07 1:1 Fidelity) ---------- */
-              <div
-                className="flex min-h-full flex-1 flex-col gap-[14px]"
-                data-testid="provider-hub-view"
-              >
-                {(() => {
-                  const asrTestResult = connectivityResults[connectivityKey('asr')];
-                  const volcConfigured =
-                    settings.asr.provider === 'volcengine' && settings.asr.has_credentials;
-                  const volcConnected =
-                    volcConfigured &&
-                    asrTestResult?.ok &&
-                    asrTestResult.provider === 'volcengine';
-                  const networkModeLabel =
-                    settings.network.mode === 'auto'
-                      ? '直连优先 (Auto)'
-                      : settings.network.mode === 'direct'
-                        ? '强制直连'
-                        : settings.network.mode === 'system'
-                          ? '系统代理'
-                          : '自定义代理';
-
-                  return (
-                    <>
-                      {/* Card 1: Volcengine Seed-ASR 2.0 Hero Card + 82x82 Tilted 12deg Crystal Acoustic Chip */}
-                      <section
-                        data-testid="provider-hub-volcengine"
-                        className="relative overflow-hidden rounded-[16px] border-[1.3px] border-[#BDD6FB] bg-[linear-gradient(112deg,#E8F2FF_0%,#EEF4FE_52%,#E3ECFD_78%,#EAE8FE_100%)] px-[22px] pb-[16px] pt-[18px] shadow-[0_6px_22px_rgba(37,99,235,0.06)] dark:border-callout-border dark:bg-surface dark:bg-none"
+                  {/* Advanced 1: ASR */}
+                  <section hidden={providerSection !== 'asr'} className="py-5">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        <Mic className="h-4 w-4 text-brand dark:text-brand-hover" />
+                        <h2 className="text-[15px] font-semibold text-ink-primary">
+                          语音识别（ASR）
+                        </h2>
+                        {settings.asr.provider === 'mock' ? (
+                          <MockModeBadge compact />
+                        ) : null}
+                      </div>
+                      <Button
+                        variant="secondary"
+                        size="xs"
+                        aria-busy={Boolean(testingMap[connectivityKey('asr')]) || undefined}
+                        disabled={!canCallApi || Boolean(testingMap[connectivityKey('asr')])}
+                        onClick={() => void handleTest('asr')}
                       >
-                        {/* Studio-Grade Tilted 3D Crystal Acoustic Chip Stage (pure CSS/SVG, zero raster PNG, clear of buttons) */}
-                        <div
-                          className="pointer-events-none absolute right-[68px] top-[14px] z-0 hidden select-none md:block"
-                          aria-hidden="true"
+                        {testingMap[connectivityKey('asr')] ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="h-3.5 w-3.5 text-brand dark:text-brand-hover" />
+                        )}
+                        <span>
+                          {testingMap[connectivityKey('asr')] ? '测试连通中…' : '测试 ASR 连接'}
+                        </span>
+                      </Button>
+                    </div>
+
+                    <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
+                      <div>
+                        <label
+                          htmlFor="asr-provider"
+                          className="block text-xs font-medium text-ink-secondary"
                         >
-                          <div className="pointer-events-none absolute -inset-5 rounded-full bg-[radial-gradient(circle,rgba(59,130,246,0.28)_0%,rgba(99,102,241,0.10)_42%,rgba(59,130,246,0)_74%)]" />
-                          <div className="pointer-events-none relative flex h-[82px] w-[82px] rotate-[12deg] items-center justify-center rounded-[20px] border-[1.5px] border-white/95 bg-[linear-gradient(145deg,rgba(255,255,255,0.92)_0%,rgba(235,244,255,0.82)_55%,rgba(214,230,255,0.72)_100%)] shadow-[0_14px_30px_-6px_rgba(37,99,235,0.24),0_4px_10px_rgba(59,130,246,0.12),inset_0_1.5px_2px_rgba(255,255,255,0.95),inset_0_-3px_6px_rgba(147,197,253,0.38)] backdrop-blur-md">
-                            <div className="pointer-events-none absolute inset-[2px] rounded-[18px] bg-[linear-gradient(135deg,rgba(255,255,255,0.75)_0%,rgba(255,255,255,0)_48%)]" />
-                            <svg
-                              viewBox="0 0 46 44"
-                              className="relative z-[1] h-[44px] w-[46px]"
-                              aria-hidden="true"
-                            >
-                              <defs>
-                                <linearGradient id="st-chip-wave" x1="0%" y1="0%" x2="0%" y2="100%">
-                                  <stop offset="0%" stopColor="#1D4ED8" />
-                                  <stop offset="100%" stopColor="#60A5FA" />
-                                </linearGradient>
-                              </defs>
-                              <rect x="3" y="16" width="3.5" height="12" rx="1.75" fill="#93C5FD" />
-                              <rect x="9.5" y="10" width="3.5" height="24" rx="1.75" fill="#60A5FA" />
-                              <rect x="16" y="4" width="3.5" height="36" rx="1.75" fill="url(#st-chip-wave)" />
-                              <rect x="22.5" y="8" width="3.5" height="28" rx="1.75" fill="#2563EB" />
-                              <rect x="29" y="3" width="3.5" height="38" rx="1.75" fill="url(#st-chip-wave)" />
-                              <rect x="35.5" y="12" width="3.5" height="20" rx="1.75" fill="#60A5FA" />
-                              <rect x="42" y="17" width="3.5" height="10" rx="1.75" fill="#93C5FD" />
-                            </svg>
-                          </div>
-                        </div>
-
-                        {/* Top Badge Row + Corner Circular Arrow */}
-                        <div className="relative z-[2] flex items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-[7px] pr-[96px]">
-                            <span className="rounded-full bg-[#E0ECFE] px-[10px] py-[2.5px] text-[10.5px] font-bold leading-[15px] text-[#1D4ED8] dark:bg-brand-soft dark:text-brand-hover">
-                              豆包 · 语音识别
-                            </span>
-                            <span className="rounded-full bg-[#EDE9FE] px-[10px] py-[2.5px] text-[10.5px] font-bold leading-[15px] text-[#6D28D9] dark:bg-purple-500/20 dark:text-purple-200">
-                              主力推荐 · 极速流式
-                            </span>
-                            {volcConnected ? (
-                              <span className="tabular-nums-strict inline-flex items-center gap-[5px] rounded-full bg-[#DCFCE7] px-[9px] py-[2.5px] text-[10.5px] font-bold leading-[15px] text-[#15803D] dark:bg-success-soft dark:text-status-success">
-                                <span className="h-[6px] w-[6px] rounded-full bg-[#15803D] dark:bg-status-success" />
-                                已连通 · {asrTestResult.latency_ms}ms
-                              </span>
-                            ) : volcConfigured ? (
-                              <span className="inline-flex items-center gap-[5px] rounded-full bg-[#DCFCE7] px-[9px] py-[2.5px] text-[10.5px] font-bold leading-[15px] text-[#15803D] dark:bg-success-soft dark:text-status-success">
-                                <span className="h-[6px] w-[6px] rounded-full bg-[#15803D] dark:bg-status-success" />
-                                已配置
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-[5px] rounded-full bg-white/80 px-[9px] py-[2.5px] text-[10.5px] font-medium leading-[15px] text-[#64748B] dark:bg-subtle dark:text-ink-muted">
-                                待配置
-                              </span>
-                            )}
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={() => setAdvancedMode(true)}
-                            aria-label="展开语音识别高级参数"
-                            title="切换高级混搭模式"
-                            className="inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full border border-[#D4E2FA] bg-white/90 text-[#475569] shadow-[0_1px_4px_rgba(15,23,42,0.04)] transition-colors hover:border-brand hover:text-brand dark:border-border-soft dark:bg-canvas dark:text-ink-secondary"
-                          >
-                            <ArrowUpRight className="h-[14px] w-[14px]" />
-                          </button>
-                        </div>
-
-                        {/* Title + 1-Line Subtitle */}
-                        <div className="relative z-[2] mt-[8px] pr-[112px]">
-                          <h2 className="text-[20px] font-bold leading-[27px] tracking-[-0.02em] text-[#0F172A] dark:text-ink-primary">
-                            火山引擎 · 豆包 Seed-ASR 2.0
-                          </h2>
-                          <p className="mt-[2px] truncate text-[12px] leading-[17px] text-[#475569] dark:text-ink-secondary">
-                            超低延迟全双工语音识别，支持中英混合与业务热词实时注入
-                          </p>
-                        </div>
-
-                        {/* Single-Row Compact .asr-controls */}
-                        <div className="relative z-[2] mt-[16px] flex flex-wrap items-center gap-[9px] lg:flex-nowrap">
-                          <div className="relative flex h-[38px] min-w-[180px] flex-1 items-center gap-[6px] rounded-[10px] border border-[#CFE0FA] bg-white/95 pl-[12px] pr-[8px] shadow-[0_1px_3px_rgba(37,99,235,0.04)] transition-colors focus-within:border-brand dark:border-border-soft dark:bg-canvas">
-                            <label
-                              htmlFor="hub-volc-key"
-                              className="absolute -top-[8px] left-[10px] rounded bg-[#EDF4FF] px-[5px] text-[10px] font-semibold leading-[14px] text-[#2563EB] dark:bg-surface dark:text-brand-hover"
-                            >
-                              API Key
-                            </label>
-                            <input
-                              id="hub-volc-key"
-                              type={showVolcKey ? 'text' : 'password'}
-                              autoComplete="off"
-                              data-testid="hub-volc-key-input"
-                              value={hubVolcKey}
-                              onChange={(e) => setHubVolcKey(e.target.value)}
-                              placeholder={
-                                volcConfigured
-                                  ? 'ak-••••••••••••••••••••••••••••'
-                                  : '粘贴豆包语音 API Key'
-                              }
-                              className="w-full min-w-0 bg-transparent text-[12.5px] text-ink-primary placeholder:text-ink-muted focus:outline-none"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => setShowVolcKey((prev) => !prev)}
-                              aria-label={showVolcKey ? '隐藏豆包 API Key' : '显示豆包 API Key'}
-                              className="inline-flex h-[24px] w-[24px] shrink-0 items-center justify-center rounded-md text-[#64748B] transition-colors hover:bg-[#F1F5F9] hover:text-ink-primary dark:text-ink-muted dark:hover:bg-subtle"
-                            >
-                              {showVolcKey ? (
-                                <EyeOff className="h-[13.5px] w-[13.5px]" />
-                              ) : (
-                                <Eye className="h-[13.5px] w-[13.5px]" />
-                              )}
-                            </button>
-                          </div>
-
-                          <button
-                            type="button"
-                            data-testid="hub-volc-test-btn"
-                            aria-busy={
-                              hubVolcApplying ||
-                              Boolean(testingMap[connectivityKey('asr')]) ||
-                              undefined
+                          ASR 服务商
+                        </label>
+                        <select
+                          id="asr-provider"
+                          value={settings.asr.provider}
+                          onChange={(e) => {
+                            const nextProvider = e.target.value;
+                            const currentEngine = settings.asr.engine.trim();
+                            if (nextProvider === 'volcengine') {
+                              const validVolc = VOLCENGINE_ASR_MODELS.some(
+                                (m) => m.value === currentEngine,
+                              );
+                              updateAsr({
+                                provider: nextProvider,
+                                ...(validVolc ? {} : { engine: 'seedasr_twopass' }),
+                              });
+                            } else if (nextProvider === 'dashscope') {
+                              const validDash = DASHSCOPE_ASR_MODELS.some(
+                                (m) => m.value === currentEngine,
+                              );
+                              updateAsr({
+                                provider: nextProvider,
+                                ...(validDash
+                                  ? {}
+                                  : { engine: 'paraformer-realtime-v2' }),
+                              });
+                            } else if (nextProvider === 'tencent') {
+                              const shouldSwitchEngine =
+                                !currentEngine ||
+                                currentEngine.startsWith('paraformer') ||
+                                currentEngine.startsWith('fun-asr') ||
+                                currentEngine.startsWith('qwen3') ||
+                                currentEngine.startsWith('seedasr') ||
+                                currentEngine.startsWith('bigmodel');
+                              updateAsr({
+                                provider: nextProvider,
+                                ...(shouldSwitchEngine ? { engine: '16k_zh' } : {}),
+                              });
+                            } else {
+                              updateAsr({ provider: nextProvider });
                             }
-                            disabled={
-                              !canCallApi ||
-                              hubVolcApplying ||
-                              Boolean(testingMap[connectivityKey('asr')])
-                            }
-                            onClick={() => void handleApplyVolcengineHub()}
-                            className="inline-flex h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] border border-[#CFE0FA] bg-white px-[13px] text-[12px] font-semibold leading-[18px] text-[#1D4ED8] shadow-[0_1px_3px_rgba(37,99,235,0.04)] transition-colors hover:bg-[#EFF6FF] disabled:cursor-not-allowed disabled:opacity-50 dark:border-border-soft dark:bg-canvas dark:text-brand-hover"
-                          >
-                            {hubVolcApplying || testingMap[connectivityKey('asr')] ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin text-brand" />
-                            ) : null}
-                            <span>
-                              {hubVolcApplying || testingMap[connectivityKey('asr')]
-                                ? '测试中…'
-                                : '测试连通'}
-                            </span>
-                          </button>
+                          }}
+                          className={selectClass}
+                        >
+                          {!isProduction ? (
+                            <option value="mock">演示模式（本地模拟）</option>
+                          ) : settings.asr.provider === 'mock' ? (
+                            <option value="mock" disabled>
+                              未配置（请选择真实 ASR 服务商）
+                            </option>
+                          ) : null}
+                          <option value="volcengine">
+                            火山引擎豆包大模型流式识别（Seed-ASR · 推荐）
+                          </option>
+                          <option value="dashscope">
+                            阿里云百炼实时语音识别（Qwen3 / Paraformer）
+                          </option>
+                          <option value="tencent">腾讯云实时语音识别</option>
+                        </select>
+                      </div>
 
+                      {settings.asr.provider === 'dashscope' ? (
+                        <div>
+                          <span className="block text-xs font-medium text-ink-secondary">
+                            鉴权方式
+                          </span>
+                          <div className="mt-1.5 rounded-lg bg-brand-soft px-3 py-2 text-xs text-brand dark:text-brand-hover">
+                            无需 AppID，填写阿里云百炼 API Key（sk-...）即可。
+                          </div>
+                        </div>
+                      ) : settings.asr.provider === 'volcengine' ? (
+                        <div>
+                          <label
+                            htmlFor="asr-app-id"
+                            className="block text-xs font-medium text-ink-secondary"
+                          >
+                            火山引擎 APP ID（新版 API Key 留空）
+                          </label>
+                          <Input
+                            id="asr-app-id"
+                            data-testid="asr-app-id-input"
+                            value={settings.asr.app_id ?? ''}
+                            onChange={(e) => updateAsr({ app_id: e.target.value })}
+                            placeholder="新版豆包语音控制台用 API Key 时留空；仅旧版 Access Token 填写"
+                            className="mt-1.5"
+                          />
+                        </div>
+                      ) : (
+                        <div>
+                          <label
+                            htmlFor="asr-app-id"
+                            className="block text-xs font-medium text-ink-secondary"
+                          >
+                            腾讯云 AppID
+                          </label>
+                          <Input
+                            id="asr-app-id"
+                            data-testid="asr-app-id-input"
+                            value={settings.asr.app_id ?? ''}
+                            onChange={(e) => updateAsr({ app_id: e.target.value })}
+                            placeholder="例如：1250000000"
+                            className="mt-1.5"
+                          />
+                        </div>
+                      )}
+
+                      <div>
+                        <label
+                          htmlFor="asr-engine"
+                          className="block text-xs font-medium text-ink-secondary"
+                        >
+                          识别引擎模型
+                        </label>
+                        {settings.asr.provider === 'volcengine' ? (
                           <select
-                            id="hub-volc-engine"
-                            data-testid="hub-volc-engine-select"
-                            aria-label="豆包识别模型与精修模式"
+                            id="asr-engine"
+                            data-testid="asr-volcengine-engine-select"
                             value={
-                              settings.asr.provider === 'volcengine' &&
                               VOLCENGINE_ASR_MODELS.some(
                                 (m) => m.value === settings.asr.engine,
                               )
                                 ? settings.asr.engine
-                                : hubVolcEngine
+                                : 'seedasr_twopass'
                             }
-                            onChange={(e) => {
-                              setHubVolcEngine(e.target.value);
-                              if (settings.asr.provider === 'volcengine') {
-                                updateAsr({ engine: e.target.value });
-                              }
-                            }}
-                            className="h-[38px] w-[176px] shrink-0 rounded-[10px] border border-[#CFE0FA] bg-white/95 px-[10px] text-[12px] font-medium text-ink-primary transition-colors focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 xl:w-[205px] dark:border-border-soft dark:bg-canvas"
+                            onChange={(e) => updateAsr({ engine: e.target.value })}
+                            className={selectClass}
                           >
                             {VOLCENGINE_ASR_MODELS.map((m) => (
                               <option key={m.value} value={m.value}>
@@ -1805,1224 +1767,681 @@ export function SettingsPage({
                               </option>
                             ))}
                           </select>
-
-                          <div className="flex h-[38px] shrink-0 items-center gap-[8px] rounded-[10px] border border-[#CFE0FA] bg-white/75 px-[11px] dark:border-border-soft dark:bg-canvas/80">
-                            <Switch
-                              data-testid="hub-hotwords-enabled-switch"
-                              checked={settings.asr.hotwords_enabled !== false}
-                              onCheckedChange={(checked) =>
-                                updateAsr({ hotwords_enabled: checked })
-                              }
-                              aria-label="动态热词注入"
-                            />
-                            <span className="whitespace-nowrap text-[12px] font-semibold text-[#1E293B] dark:text-ink-primary">
-                              动态热词注入
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* Bottom Security Footnote (zero DPAPI/safeStorage wording inside providers panel) */}
-                        <div className="relative z-[2] mt-[10px] flex items-center gap-[5px] text-[11px] font-medium leading-[15px] text-[#64748B] dark:text-ink-muted">
-                          <Lock className="h-[11.5px] w-[11.5px] shrink-0 text-[#64748B] dark:text-ink-muted" />
-                          <span>密钥由本机系统加密保护，永不明文落盘</span>
-                        </div>
-                      </section>
-
-                      {/* Card 2 Container: Side-by-Side Equal-Height LLM & Embedding Cards + Pinned Footer Bar */}
-                      <div
-                        data-testid="provider-hub-dashscope"
-                        className="flex flex-1 flex-col gap-[14px]"
-                      >
-                        <div className="grid grid-cols-1 gap-[14px] lg:grid-cols-2">
-                          {/* Left Card: 语义解释大模型 LLM（严格隔离：不含 Embedding/向量） */}
-                          <section className="flex min-h-[242px] flex-col justify-between gap-[12px] rounded-[14px] border border-[#E2E9F5] bg-surface p-[18px] shadow-[0_2px_10px_rgba(15,23,42,0.03)] dark:border-hairline">
-                            <div>
-                              <div className="flex items-center justify-between gap-2">
-                                <h3 className="text-[15px] font-bold leading-[20px] text-ink-primary">
-                                  语义解释大模型 LLM
-                                </h3>
-                                <button
-                                  type="button"
-                                  data-testid="settings-advanced-mode-toggle"
-                                  aria-label="切换高级混搭模式"
-                                  title="切换高级混搭模式"
-                                  onClick={() => setAdvancedMode(true)}
-                                  className="inline-flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-full border border-[#E2E9F5] bg-[#F8FAFC] text-[#475569] transition-colors hover:border-brand hover:text-brand dark:border-border-soft dark:bg-canvas dark:text-ink-secondary"
-                                >
-                                  <ArrowUpRight className="h-[13.5px] w-[13.5px]" />
-                                </button>
-                              </div>
-                              <div className="mt-[4px] flex flex-wrap items-center justify-between gap-2">
-                                <p className="text-[12px] leading-[17px] text-[#64748B] dark:text-ink-secondary">
-                                  阿里云百炼（通义千问）
-                                </p>
-                                <HubServiceStatusPill
-                                  testId="hub-service-status-llm"
-                                  label="实时解释"
-                                  testing={Boolean(testingMap[dashscopeLlmTestKey])}
-                                  configured={Boolean(qwenProfile?.has_api_key)}
-                                  result={connectivityResults[dashscopeLlmTestKey]}
-                                  error={connectivityErrors[dashscopeLlmTestKey]}
-                                />
-                              </div>
-                            </div>
-
-                            <div className="space-y-[10px]">
-                              <div>
-                                <label
-                                  htmlFor="hub-dashscope-llm-model"
-                                  className="sr-only"
-                                >
-                                  实时解释与纪要模型
-                                </label>
-                                <select
-                                  id="hub-dashscope-llm-model"
-                                  data-testid="hub-dashscope-llm-model"
-                                  value={hubLlmModel}
-                                  onChange={(e) => setHubLlmModel(e.target.value)}
-                                  className="h-[36px] w-full rounded-[10px] border border-[#DCE5F2] bg-white px-[12px] text-[12.5px] font-medium text-ink-primary transition-colors focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 dark:border-border-soft dark:bg-canvas"
-                                >
-                                  {DASHSCOPE_LLM_MODELS.map((m) => (
-                                    <option key={m.value} value={m.value}>
-                                      {m.label}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-
-                              <div className="flex items-center gap-[8px]">
-                                <div className="flex h-[36px] min-w-0 flex-1 items-center gap-[6px] rounded-[10px] border border-[#DCE5F2] bg-white pl-[12px] pr-[8px] transition-colors focus-within:border-brand dark:border-border-soft dark:bg-canvas">
-                                  <label htmlFor="hub-dashscope-key" className="sr-only">
-                                    百炼统一 API Key
-                                  </label>
-                                  <input
-                                    id="hub-dashscope-key"
-                                    type={showDashscopeKey ? 'text' : 'password'}
-                                    autoComplete="off"
-                                    data-testid="hub-dashscope-key-input"
-                                    value={hubDashscopeKey}
-                                    onChange={(e) => setHubDashscopeKey(e.target.value)}
-                                    placeholder={
-                                      (settings.asr.provider === 'dashscope' &&
-                                        settings.asr.has_credentials) ||
-                                      Boolean(qwenProfile?.has_api_key)
-                                        ? 'sk-••••••••••••••••••••'
-                                        : '粘贴百炼 API Key（sk-...）'
-                                    }
-                                    className="w-full min-w-0 bg-transparent text-[12.5px] text-ink-primary placeholder:text-ink-muted focus:outline-none"
-                                  />
-                                  <button
-                                    type="button"
-                                    onClick={() => setShowDashscopeKey((prev) => !prev)}
-                                    aria-label={
-                                      showDashscopeKey ? '隐藏百炼 API Key' : '显示百炼 API Key'
-                                    }
-                                    className="inline-flex h-[24px] w-[24px] shrink-0 items-center justify-center rounded-md text-[#64748B] transition-colors hover:bg-[#F1F5F9] hover:text-ink-primary dark:text-ink-muted dark:hover:bg-subtle"
-                                  >
-                                    {showDashscopeKey ? (
-                                      <EyeOff className="h-[13.5px] w-[13.5px]" />
-                                    ) : (
-                                      <Eye className="h-[13.5px] w-[13.5px]" />
-                                    )}
-                                  </button>
-                                </div>
-
-                                <button
-                                  type="button"
-                                  data-testid="hub-dashscope-apply-btn"
-                                  disabled={!canCallApi || hubApplying}
-                                  onClick={() => void handleApplyDashScopeHub()}
-                                  className="inline-flex h-[36px] shrink-0 items-center gap-[5px] whitespace-nowrap rounded-[10px] border border-[#DCE5F2] bg-[#F8FAFC] px-[12px] text-[12px] font-semibold leading-[17px] text-[#1D4ED8] transition-colors hover:bg-[#EFF6FF] disabled:cursor-not-allowed disabled:opacity-50 dark:border-border-soft dark:bg-canvas dark:text-brand-hover"
-                                >
-                                  {hubApplying || testingMap[dashscopeLlmTestKey] ? (
-                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                  ) : null}
-                                  <span>{hubApplying ? '测试中…' : '测试连通'}</span>
-                                </button>
-                              </div>
-                            </div>
-
-                            <p className="text-[11.5px] leading-[16px] text-[#64748B] dark:text-ink-muted">
-                              支持 DeepSeek / OpenAI 兼容 / 本机 Ollama 混搭
-                            </p>
-                          </section>
-
-                          {/* Right Card: 知识库向量化 Embedding（严格隔离：不含 LLM/大模型） */}
-                          <section className="flex min-h-[242px] flex-col justify-between gap-[12px] rounded-[14px] border border-[#E2E9F5] bg-surface p-[18px] shadow-[0_2px_10px_rgba(15,23,42,0.03)] dark:border-hairline">
-                            <div>
-                              <div className="flex items-center justify-between gap-2">
-                                <h3 className="text-[15px] font-bold leading-[20px] text-ink-primary">
-                                  知识库向量化 Embedding
-                                </h3>
-                                <button
-                                  type="button"
-                                  aria-label="单独配置向量化服务商"
-                                  title="切换高级混搭模式"
-                                  onClick={() => setAdvancedMode(true)}
-                                  className="inline-flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-full border border-[#E2E9F5] bg-[#F8FAFC] text-[#475569] transition-colors hover:border-brand hover:text-brand dark:border-border-soft dark:bg-canvas dark:text-ink-secondary"
-                                >
-                                  <ArrowUpRight className="h-[13.5px] w-[13.5px]" />
-                                </button>
-                              </div>
-                              <div className="mt-[4px] flex flex-wrap items-center justify-between gap-2">
-                                <p className="text-[12px] leading-[17px] text-[#64748B] dark:text-ink-secondary">
-                                  阿里云百炼
-                                </p>
-                                <HubServiceStatusPill
-                                  testId="hub-service-status-embedding"
-                                  label="知识库向量"
-                                  testing={Boolean(testingMap[connectivityKey('embedding')])}
-                                  configured={
-                                    settings.embedding.provider === 'qwen' &&
-                                    settings.embedding.has_api_key
-                                  }
-                                  result={connectivityResults[connectivityKey('embedding')]}
-                                  error={connectivityErrors[connectivityKey('embedding')]}
-                                />
-                              </div>
-                            </div>
-
-                            <div className="space-y-[10px]">
-                              <div>
-                                <label
-                                  htmlFor="hub-dashscope-embed-model"
-                                  className="sr-only"
-                                >
-                                  知识库向量化模型
-                                </label>
-                                <select
-                                  id="hub-dashscope-embed-model"
-                                  data-testid="hub-dashscope-embed-model"
-                                  value={hubEmbedModel}
-                                  onChange={(e) => setHubEmbedModel(e.target.value)}
-                                  className="h-[36px] w-full rounded-[10px] border border-[#DCE5F2] bg-white px-[12px] text-[12.5px] font-medium text-ink-primary transition-colors focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 dark:border-border-soft dark:bg-canvas"
-                                >
-                                  {DASHSCOPE_EMBED_MODELS.map((m) => (
-                                    <option key={m.value} value={m.value}>
-                                      {m.label}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-
-                              <div className="flex h-[36px] items-center gap-[8px] rounded-[10px] border border-[#BBF7D0] bg-[#ECFDF5] px-[12px] text-[12px] font-semibold leading-[17px] text-[#15803D] dark:border-status-success/30 dark:bg-success-soft dark:text-status-success">
-                                <CheckCircle2 className="h-[15px] w-[15px] shrink-0" />
-                                <span className="truncate">本地 LanceDB + BM25 混合索引已就绪</span>
-                              </div>
-                            </div>
-
-                            <p className="text-[11.5px] leading-[16px] text-[#64748B] dark:text-ink-muted">
-                              知识库切块检索与引用溯源由本地索引直接加速
-                            </p>
-                          </section>
-                        </div>
-
-                        {/* Pinned Bottom Action Bar (.st-footer-bar — Screen 07 1:1 Fidelity) */}
-                        <div className="mt-auto flex min-h-[54px] shrink-0 flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[#DCE5F2] bg-surface px-[18px] py-[8px] shadow-[0_2px_8px_rgba(37,99,235,0.03)] dark:border-hairline">
-                          <div className="flex items-center gap-[8px] text-[12px] font-medium text-[#334155] dark:text-ink-secondary">
-                            <ShieldCheck className="h-[15px] w-[15px] shrink-0 text-[#2563EB] dark:text-brand-hover" />
-                            <span>本机系统加密已激活 · 支持加密跨机迁移</span>
-                          </div>
-                          <div className="flex items-center gap-[8px]">
-                            <button
-                              type="button"
-                              disabled={!canCallApi || loading}
-                              onClick={() => {
-                                setHubVolcKey('');
-                                setHubDashscopeKey('');
-                                if (apiClient) {
-                                  void loadSettings(apiClient);
-                                }
-                                toast.info('已恢复为已保存配置');
-                              }}
-                              className="rounded-full border border-[#DCE5F2] bg-white px-[14px] py-[6px] text-[12px] font-medium text-[#475569] transition-colors hover:bg-subtle hover:text-ink-primary disabled:opacity-50 dark:border-border-soft dark:bg-canvas dark:text-ink-secondary"
-                            >
-                              恢复默认
-                            </button>
-                            <button
-                              type="button"
-                              aria-busy={saving}
-                              disabled={!canCallApi || saving}
-                              onClick={() => void handleSaveNonSensitive()}
-                              className="xiaoqi-btn-primary rounded-full px-[17px] py-[6px] text-[12px] font-semibold text-white transition-opacity hover:opacity-95 disabled:opacity-50"
-                            >
-                              {saving ? '保存中…' : '保存设置'}
-                              <span className="sr-only"> 保存更改</span>
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* Collapsed Secondary Disclosure: Backup ASR, Runtime Indicators & Quick Presets (preserved for Vitest & power users) */}
-                        <details className="rounded-[10px] border border-transparent px-[4px] py-[2px] text-[11px] text-ink-muted open:border-[#DCE5F2] open:bg-white/75 open:px-[14px] open:py-[8px] dark:open:border-hairline dark:open:bg-surface/80">
-                          <summary className="cursor-pointer select-none font-medium text-ink-secondary hover:text-ink-primary">
-                            备选 ASR 引擎、能力状态与快速预设方案
-                          </summary>
-                          <div className="mt-2.5 space-y-2.5 border-t border-hairline pt-2.5">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <label
-                                  htmlFor="hub-dashscope-asr-model"
-                                  className="text-[12px] font-medium text-ink-secondary"
-                                >
-                                  双云互备 ASR：
-                                </label>
-                                <select
-                                  id="hub-dashscope-asr-model"
-                                  data-testid="hub-dashscope-asr-model"
-                                  value={hubAsrModel}
-                                  onChange={(e) => setHubAsrModel(e.target.value)}
-                                  className="h-[32px] rounded-[8px] border border-border-soft bg-canvas px-[10px] text-[12px] text-ink-primary focus:border-brand focus:outline-none"
-                                >
-                                  {DASHSCOPE_ASR_MODELS.map((m) => (
-                                    <option key={m.value} value={m.value}>
-                                      {m.label}
-                                    </option>
-                                  ))}
-                                </select>
-                                <HubServiceStatusPill
-                                  testId="hub-service-status-asr"
-                                  label="备用语音识别"
-                                  testing={Boolean(testingMap[connectivityKey('asr')])}
-                                  configured={
-                                    settings.asr.provider === 'dashscope' &&
-                                    settings.asr.has_credentials
-                                  }
-                                  result={connectivityResults[connectivityKey('asr')]}
-                                  error={connectivityErrors[connectivityKey('asr')]}
-                                />
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => setActiveCategory('appearance')}
-                                className="shrink-0 text-[12px] font-medium text-brand hover:opacity-80 dark:text-brand-hover"
-                              >
-                                管理全局快捷键 →
-                              </button>
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-x-[16px] gap-y-1 text-[12px] text-ink-secondary">
-                              <span>
-                                本地 CAM++ 声纹分离：
-                                {settings.audio.remote_diarization_enabled !== false
-                                  ? '已就绪'
-                                  : '已关闭'}
-                              </span>
-                              <span>网络策略：{networkModeLabel}</span>
-                              <span>悬浮窗共享隐身：默认开启</span>
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-[8px]">
-                              <span className="text-[11.5px] text-ink-muted">快速预设方案：</span>
-                              <button
-                                type="button"
-                                data-testid="provider-preset-volcengine"
-                                onClick={() => void handleApplyVolcengineAsrPreset()}
-                                className="rounded-[7px] border border-callout-border bg-callout px-[10px] py-[4px] text-[11.5px] font-medium text-brand hover:bg-brand-soft dark:text-brand-hover"
-                              >
-                                切换至豆包流式 ASR
-                              </button>
-                              <button
-                                type="button"
-                                data-testid="provider-preset-tencent-deepseek"
-                                onClick={() => void handleApplyTencentDeepSeekPreset()}
-                                className="rounded-[7px] border border-hairline bg-canvas px-[10px] py-[4px] text-[11.5px] font-medium text-ink-secondary hover:border-border-soft hover:text-ink-primary"
-                              >
-                                腾讯云 + DeepSeek
-                              </button>
-                              <button
-                                type="button"
-                                data-testid="provider-preset-ollama"
-                                onClick={() => void handleApplyOllamaPreset()}
-                                className="rounded-[7px] border border-hairline bg-canvas px-[10px] py-[4px] text-[11.5px] font-medium text-ink-secondary hover:border-border-soft hover:text-ink-primary"
-                              >
-                                Ollama 本地离线
-                              </button>
-                              {!isProduction ? (
-                                <button
-                                  type="button"
-                                  data-testid="provider-preset-mock"
-                                  onClick={() => void handleApplyMockPreset()}
-                                  className="inline-flex items-center gap-1 rounded-[7px] border border-hairline bg-canvas px-[10px] py-[4px] text-[11.5px] font-medium text-ink-secondary hover:border-border-soft hover:text-ink-primary"
-                                >
-                                  <FlaskConical className="h-3 w-3 text-status-warning" />
-                                  <span>启用演示模式</span>
-                                </button>
-                              ) : null}
-                            </div>
-                          </div>
-                        </details>
+                        ) : settings.asr.provider === 'dashscope' ? (
+                          <select
+                            id="asr-engine"
+                            value={
+                              DASHSCOPE_ASR_MODELS.some((m) => m.value === settings.asr.engine)
+                                ? settings.asr.engine
+                                : 'paraformer-realtime-v2'
+                            }
+                            onChange={(e) => updateAsr({ engine: e.target.value })}
+                            className={selectClass}
+                          >
+                            {DASHSCOPE_ASR_MODELS.map((m) => (
+                              <option key={m.value} value={m.value}>
+                                {m.label} ({m.value})
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <Input
+                            id="asr-engine"
+                            value={settings.asr.engine}
+                            onChange={(e) => updateAsr({ engine: e.target.value })}
+                            placeholder="16k_zh"
+                            className="mt-1.5"
+                          />
+                        )}
                       </div>
-                    </>
-                  );
-                })()}
-              </div>
-            ) : (
-              /* ---------- Advanced Mix-and-Match Mode ---------- */
-              <div className="space-y-5" data-testid="provider-advanced-view">
-                {/* Advanced 1: ASR */}
-                <section className="rounded-xl border border-hairline bg-surface p-5 shadow-soft">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2">
-                      <Mic className="h-4 w-4 text-brand dark:text-brand-hover" />
-                      <h2 className="text-[15px] font-semibold text-ink-primary">
-                        语音识别（ASR）
-                      </h2>
-                      {settings.asr.provider === 'mock' ? (
-                        <MockModeBadge compact />
-                      ) : null}
-                    </div>
-                    <Button
-                      variant="secondary"
-                      size="xs"
-                      aria-busy={Boolean(testingMap[connectivityKey('asr')]) || undefined}
-                      disabled={!canCallApi || Boolean(testingMap[connectivityKey('asr')])}
-                      onClick={() => void handleTest('asr')}
-                    >
-                      {testingMap[connectivityKey('asr')] ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Sparkles className="h-3.5 w-3.5 text-brand dark:text-brand-hover" />
-                      )}
-                      <span>
-                        {testingMap[connectivityKey('asr')] ? '测试连通中…' : '测试 ASR 连接'}
-                      </span>
-                    </Button>
-                  </div>
-
-                  <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
-                    <div>
-                      <label
-                        htmlFor="asr-provider"
-                        className="block text-xs font-medium text-ink-secondary"
-                      >
-                        ASR 服务商
-                      </label>
-                      <select
-                        id="asr-provider"
-                        value={settings.asr.provider}
-                        onChange={(e) => {
-                          const nextProvider = e.target.value;
-                          const currentEngine = settings.asr.engine.trim();
-                          if (nextProvider === 'volcengine') {
-                            const validVolc = VOLCENGINE_ASR_MODELS.some(
-                              (m) => m.value === currentEngine,
-                            );
-                            updateAsr({
-                              provider: nextProvider,
-                              ...(validVolc ? {} : { engine: 'seedasr_twopass' }),
-                            });
-                          } else if (nextProvider === 'dashscope') {
-                            const validDash = DASHSCOPE_ASR_MODELS.some(
-                              (m) => m.value === currentEngine,
-                            );
-                            updateAsr({
-                              provider: nextProvider,
-                              ...(validDash
-                                ? {}
-                                : { engine: 'paraformer-realtime-v2' }),
-                            });
-                          } else if (nextProvider === 'tencent') {
-                            const shouldSwitchEngine =
-                              !currentEngine ||
-                              currentEngine.startsWith('paraformer') ||
-                              currentEngine.startsWith('fun-asr') ||
-                              currentEngine.startsWith('qwen3') ||
-                              currentEngine.startsWith('seedasr') ||
-                              currentEngine.startsWith('bigmodel');
-                            updateAsr({
-                              provider: nextProvider,
-                              ...(shouldSwitchEngine ? { engine: '16k_zh' } : {}),
-                            });
-                          } else {
-                            updateAsr({ provider: nextProvider });
-                          }
-                        }}
-                        className={selectClass}
-                      >
-                        {!isProduction ? (
-                          <option value="mock">演示模式（本地模拟）</option>
-                        ) : settings.asr.provider === 'mock' ? (
-                          <option value="mock" disabled>
-                            未配置（请选择真实 ASR 服务商）
-                          </option>
-                        ) : null}
-                        <option value="volcengine">
-                          火山引擎豆包大模型流式识别（Seed-ASR · 推荐）
-                        </option>
-                        <option value="dashscope">
-                          阿里云百炼实时语音识别（Qwen3 / Paraformer）
-                        </option>
-                        <option value="tencent">腾讯云实时语音识别</option>
-                      </select>
                     </div>
 
-                    {settings.asr.provider === 'dashscope' ? (
+                    <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-callout-border bg-callout px-4 py-3">
                       <div>
-                        <span className="block text-xs font-medium text-ink-secondary">
-                          鉴权方式
-                        </span>
-                        <div className="mt-1.5 rounded-lg bg-brand-soft px-3 py-2 text-xs text-brand dark:text-brand-hover">
-                          无需 AppID，填写阿里云百炼 API Key（sk-...）即可。
+                        <div className="text-xs font-semibold text-ink-primary">
+                          启用业务术语与关联知识库热词增强
                         </div>
-                      </div>
-                    ) : settings.asr.provider === 'volcengine' ? (
-                      <div>
-                        <label
-                          htmlFor="asr-app-id"
-                          className="block text-xs font-medium text-ink-secondary"
-                        >
-                          火山引擎 APP ID（新版 API Key 留空）
-                        </label>
-                        <Input
-                          id="asr-app-id"
-                          data-testid="asr-app-id-input"
-                          value={settings.asr.app_id ?? ''}
-                          onChange={(e) => updateAsr({ app_id: e.target.value })}
-                          placeholder="新版豆包语音控制台用 API Key 时留空；仅旧版 Access Token 填写"
-                          className="mt-1.5"
-                        />
-                      </div>
-                    ) : (
-                      <div>
-                        <label
-                          htmlFor="asr-app-id"
-                          className="block text-xs font-medium text-ink-secondary"
-                        >
-                          腾讯云 AppID
-                        </label>
-                        <Input
-                          id="asr-app-id"
-                          data-testid="asr-app-id-input"
-                          value={settings.asr.app_id ?? ''}
-                          onChange={(e) => updateAsr({ app_id: e.target.value })}
-                          placeholder="例如：1250000000"
-                          className="mt-1.5"
-                        />
-                      </div>
-                    )}
-
-                    <div>
-                      <label
-                        htmlFor="asr-engine"
-                        className="block text-xs font-medium text-ink-secondary"
-                      >
-                        识别引擎模型
-                      </label>
-                      {settings.asr.provider === 'volcengine' ? (
-                        <select
-                          id="asr-engine"
-                          data-testid="asr-volcengine-engine-select"
-                          value={
-                            VOLCENGINE_ASR_MODELS.some(
-                              (m) => m.value === settings.asr.engine,
-                            )
-                              ? settings.asr.engine
-                              : 'seedasr_twopass'
-                          }
-                          onChange={(e) => updateAsr({ engine: e.target.value })}
-                          className={selectClass}
-                        >
-                          {VOLCENGINE_ASR_MODELS.map((m) => (
-                            <option key={m.value} value={m.value}>
-                              {m.label}
-                            </option>
-                          ))}
-                        </select>
-                      ) : settings.asr.provider === 'dashscope' ? (
-                        <select
-                          id="asr-engine"
-                          value={
-                            DASHSCOPE_ASR_MODELS.some((m) => m.value === settings.asr.engine)
-                              ? settings.asr.engine
-                              : 'paraformer-realtime-v2'
-                          }
-                          onChange={(e) => updateAsr({ engine: e.target.value })}
-                          className={selectClass}
-                        >
-                          {DASHSCOPE_ASR_MODELS.map((m) => (
-                            <option key={m.value} value={m.value}>
-                              {m.label} ({m.value})
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <Input
-                          id="asr-engine"
-                          value={settings.asr.engine}
-                          onChange={(e) => updateAsr({ engine: e.target.value })}
-                          placeholder="16k_zh"
-                          className="mt-1.5"
-                        />
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-callout-border bg-callout px-4 py-3">
-                    <div>
-                      <div className="text-xs font-semibold text-ink-primary">
-                        启用业务术语与关联知识库热词增强
-                      </div>
-                      <p className="mt-0.5 text-[11px] leading-relaxed text-ink-secondary">
-                        开会自动聚合「启用术语表 + 会议标题 + 关联知识库文档/章节标题」（上限 100 词）；仅热词链路不发送文档正文，导入分块等其他链路仍会发送文档内容（见「系统诊断与安全 → 数据发送范围」）
-                      </p>
-                    </div>
-                    <Switch
-                      checked={settings.asr.hotwords_enabled}
-                      onCheckedChange={(checked) =>
-                        updateAsr({ hotwords_enabled: checked })
-                      }
-                      aria-label="启用业务术语热词增强"
-                    />
-                  </div>
-
-                  {/* Encrypted ASR Credentials */}
-                  <div className="mt-4 rounded-xl border border-hairline bg-canvas/75 p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 text-xs font-medium text-ink-primary">
-                        <KeyRound className="h-3.5 w-3.5 text-ink-muted" />
-                        <span>
-                          {settings.asr.provider === 'volcengine'
-                            ? '火山引擎 API Key / Access Token（本机加密保护）'
-                            : settings.asr.provider === 'dashscope'
-                              ? '阿里云百炼 API Key（本机加密保护）'
-                              : '语音识别密钥凭证（本机加密保护）'}
-                        </span>
-                      </div>
-                      <Badge
-                        variant={settings.asr.has_credentials ? 'success' : 'default'}
-                        size="sm"
-                        shape="pill"
-                      >
-                        {settings.asr.has_credentials ? '已加密配置' : '未配置密钥'}
-                      </Badge>
-                    </div>
-
-                    {settings.asr.provider === 'volcengine' ? (
-                      <div className="mt-3 space-y-1.5">
-                        <Input
-                          type="password"
-                          autoComplete="off"
-                          inputSize="sm"
-                          data-testid="asr-volcengine-token-input"
-                          value={asrSecretKey}
-                          onChange={(e) => setAsrSecretKey(e.target.value)}
-                          placeholder="输入新版豆包语音控制台 API Key（推荐，APP ID 留空）或旧版 Access Token"
-                        />
-                        <p className="text-[11px] text-ink-muted">
-                          新版豆包语音控制台请从「控制台 → API Key 管理」复制 API Key 并保持上方 APP ID 留空；切换 ASR 服务商后请重新粘贴密钥并点击「加密保存并同步」。
+                        <p className="mt-0.5 text-[11px] leading-relaxed text-ink-secondary">
+                          开会自动聚合「启用术语表 + 会议标题 + 关联知识库文档/章节标题」（上限 100 词）；仅热词链路不发送文档正文，导入分块等其他链路仍会发送文档内容（见「系统诊断与安全 → 数据发送范围」）
                         </p>
                       </div>
-                    ) : settings.asr.provider === 'dashscope' ? (
-                      <div className="mt-3">
-                        <Input
-                          type="password"
-                          autoComplete="off"
-                          inputSize="sm"
-                          data-testid="asr-dashscope-key-input"
-                          value={asrSecretKey}
-                          onChange={(e) => setAsrSecretKey(e.target.value)}
-                          placeholder="输入阿里云百炼 API Key（sk-...，保存后不回显明文）"
-                        />
-                      </div>
-                    ) : (
-                      <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
-                        <Input
-                          type="password"
-                          autoComplete="off"
-                          inputSize="sm"
-                          value={asrSecretId}
-                          onChange={(e) => setAsrSecretId(e.target.value)}
-                          placeholder="输入 SecretId（保存后不回显明文）"
-                        />
-                        <Input
-                          type="password"
-                          autoComplete="off"
-                          inputSize="sm"
-                          value={asrSecretKey}
-                          onChange={(e) => setAsrSecretKey(e.target.value)}
-                          placeholder="输入 SecretKey（保存后不回显明文）"
-                        />
-                      </div>
-                    )}
-
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <Button
-                        variant="primary"
-                        size="xs"
-                        disabled={
-                          !bridge ||
-                          !asrSecretKey.trim() ||
-                          (settings.asr.provider !== 'dashscope' &&
-                            settings.asr.provider !== 'volcengine' &&
-                            !asrSecretId.trim())
+                      <Switch
+                        checked={settings.asr.hotwords_enabled}
+                        onCheckedChange={(checked) =>
+                          updateAsr({ hotwords_enabled: checked })
                         }
-                        onClick={() => void handleSaveAsrSecret()}
-                      >
-                        加密保存并同步
-                      </Button>
-                      {settings.asr.has_credentials ? (
-                        <Button
-                          variant="danger-soft"
-                          size="xs"
-                          disabled={!bridge}
-                          onClick={() => void handleClearAsrSecret()}
+                        aria-label="启用业务术语热词增强"
+                      />
+                    </div>
+
+                    {/* Encrypted ASR Credentials */}
+                    <div className="mt-4 rounded-xl border border-hairline bg-canvas/75 p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-xs font-medium text-ink-primary">
+                          <KeyRound className="h-3.5 w-3.5 text-ink-muted" />
+                          <span>
+                            {settings.asr.provider === 'volcengine'
+                              ? '火山引擎 API Key / Access Token（本机加密保护）'
+                              : settings.asr.provider === 'dashscope'
+                                ? '阿里云百炼 API Key（本机加密保护）'
+                                : '语音识别密钥凭证（本机加密保护）'}
+                          </span>
+                        </div>
+                        <Badge
+                          variant={settings.asr.has_credentials ? 'success' : 'default'}
+                          size="sm"
+                          shape="pill"
                         >
-                          清除 ASR 密钥
-                        </Button>
-                      ) : null}
-                    </div>
-                  </div>
+                          {settings.asr.has_credentials ? '已加密配置' : '未配置密钥'}
+                        </Badge>
+                      </div>
 
-                  <ConnectivityResultBanner
-                    result={connectivityResults[connectivityKey('asr')]}
-                    error={connectivityErrors[connectivityKey('asr')]}
-                  />
-                </section>
+                      {settings.asr.provider === 'volcengine' ? (
+                        <div className="mt-3 space-y-1.5">
+                          <Input
+                            type="password"
+                            autoComplete="off"
+                            inputSize="sm"
+                            data-testid="asr-volcengine-token-input"
+                            value={asrSecretKey}
+                            onChange={(e) => setAsrSecretKey(e.target.value)}
+                            placeholder="输入新版豆包语音控制台 API Key（推荐，APP ID 留空）或旧版 Access Token"
+                          />
+                          <p className="text-[11px] text-ink-muted">
+                            新版豆包语音控制台请从「控制台 → API Key 管理」复制 API Key 并保持上方 APP ID 留空；切换 ASR 服务商后请重新粘贴密钥并点击「加密保存并同步」。
+                          </p>
+                        </div>
+                      ) : settings.asr.provider === 'dashscope' ? (
+                        <div className="mt-3">
+                          <Input
+                            type="password"
+                            autoComplete="off"
+                            inputSize="sm"
+                            data-testid="asr-dashscope-key-input"
+                            value={asrSecretKey}
+                            onChange={(e) => setAsrSecretKey(e.target.value)}
+                            placeholder="输入阿里云百炼 API Key（sk-...，保存后不回显明文）"
+                          />
+                        </div>
+                      ) : (
+                        <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+                          <Input
+                            type="password"
+                            autoComplete="off"
+                            inputSize="sm"
+                            value={asrSecretId}
+                            onChange={(e) => setAsrSecretId(e.target.value)}
+                            placeholder="输入 SecretId（保存后不回显明文）"
+                          />
+                          <Input
+                            type="password"
+                            autoComplete="off"
+                            inputSize="sm"
+                            value={asrSecretKey}
+                            onChange={(e) => setAsrSecretKey(e.target.value)}
+                            placeholder="输入 SecretKey（保存后不回显明文）"
+                          />
+                        </div>
+                      )}
 
-                {/* Advanced 2: Multi-LLM Profiles */}
-                <section className="rounded-xl border border-hairline bg-surface p-5 shadow-soft">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2">
-                      <Cpu className="h-4 w-4 text-brand dark:text-brand-hover" />
-                      <h2 className="text-[15px] font-semibold text-ink-primary">
-                        多 LLM 模型档案
-                      </h2>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {LLM_PROFILE_PRESETS.filter(
-                        (preset) => !isProduction || preset.templateKey !== 'mock',
-                      ).map((preset) => (
+                      <div className="mt-3 flex flex-wrap gap-2">
                         <Button
-                          key={preset.templateKey}
-                          variant="secondary"
+                          variant="primary"
                           size="xs"
-                          onClick={() => addLlmProfileFromPreset(preset.templateKey)}
-                          title={preset.description}
+                          disabled={
+                            !bridge ||
+                            !asrSecretKey.trim() ||
+                            (settings.asr.provider !== 'dashscope' &&
+                              settings.asr.provider !== 'volcengine' &&
+                              !asrSecretId.trim())
+                          }
+                          onClick={() => void handleSaveAsrSecret()}
                         >
-                          <Plus className="h-3 w-3" />
-                          <span>{preset.label}</span>
+                          加密保存并同步
                         </Button>
-                      ))}
+                        {settings.asr.has_credentials ? (
+                          <Button
+                            variant="danger-soft"
+                            size="xs"
+                            disabled={!bridge}
+                            onClick={() => void handleClearAsrSecret()}
+                          >
+                            清除 ASR 密钥
+                          </Button>
+                        ) : null}
+                      </div>
                     </div>
-                  </div>
 
-                  <div className="mt-4 grid grid-cols-1 gap-4 rounded-xl bg-subtle/50 p-4 md:grid-cols-2">
-                    <div>
-                      <label
-                        htmlFor="llm-primary-profile"
-                        className="block text-xs font-medium text-ink-secondary"
-                      >
-                        主用模型档案（Primary）
-                      </label>
-                      <select
-                        id="llm-primary-profile"
-                        value={settings.llm.primary_profile_id}
-                        onChange={(e) => setPrimaryLlmProfile(e.target.value)}
-                        className={selectClass}
-                      >
-                        {settings.llm.profiles.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name} ({p.provider})
-                          </option>
+                    <ConnectivityResultBanner
+                      result={connectivityResults[connectivityKey('asr')]}
+                      error={connectivityErrors[connectivityKey('asr')]}
+                    />
+                  </section>
+
+                  {/* Advanced 2: Multi-LLM Profiles */}
+                  <section hidden={providerSection !== 'llm'} className="py-5">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        <Cpu className="h-4 w-4 text-brand dark:text-brand-hover" />
+                        <h2 className="text-[15px] font-semibold text-ink-primary">
+                          多 LLM 模型档案
+                        </h2>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {LLM_PROFILE_PRESETS.filter(
+                          (preset) => !isProduction || preset.templateKey !== 'mock',
+                        ).map((preset) => (
+                          <Button
+                            key={preset.templateKey}
+                            variant="secondary"
+                            size="xs"
+                            onClick={() => addLlmProfileFromPreset(preset.templateKey)}
+                            title={preset.description}
+                          >
+                            <Plus className="h-3 w-3" />
+                            <span>{preset.label}</span>
+                          </Button>
                         ))}
-                      </select>
+                      </div>
                     </div>
 
-                    <div>
-                      <label
-                        htmlFor="llm-fallback-profile"
-                        className="block text-xs font-medium text-ink-secondary"
-                      >
-                        备选切换档案（Fallback）
-                      </label>
-                      <select
-                        id="llm-fallback-profile"
-                        value={settings.llm.fallback_profile_id ?? ''}
-                        onChange={(e) =>
-                          setFallbackLlmProfile(e.target.value ? e.target.value : null)
-                        }
-                        className={selectClass}
-                      >
-                        <option value="">不设置备选模型</option>
-                        {settings.llm.profiles
-                          .filter((p) => p.id !== settings.llm.primary_profile_id)
-                          .map((p) => (
+                    <div className="mt-4 grid grid-cols-1 gap-4 rounded-xl bg-subtle/50 p-4 md:grid-cols-2">
+                      <div>
+                        <label
+                          htmlFor="llm-primary-profile"
+                          className="block text-xs font-medium text-ink-secondary"
+                        >
+                          主用模型档案（Primary）
+                        </label>
+                        <select
+                          id="llm-primary-profile"
+                          value={settings.llm.primary_profile_id}
+                          onChange={(e) => setPrimaryLlmProfile(e.target.value)}
+                          className={selectClass}
+                        >
+                          {settings.llm.profiles.map((p) => (
                             <option key={p.id} value={p.id}>
                               {p.name} ({p.provider})
                             </option>
                           ))}
-                      </select>
-                    </div>
-                  </div>
+                        </select>
+                      </div>
 
-                  <div className="mt-4 space-y-3">
-                    {settings.llm.profiles.map((profile) => {
-                      const isPrimary = profile.id === settings.llm.primary_profile_id;
-                      const isFallback = profile.id === settings.llm.fallback_profile_id;
-                      const testKey = connectivityKey('llm', profile.id);
-                      const isTesting = Boolean(testingMap[testKey]);
-
-                      return (
-                        <div
-                          key={profile.id}
-                          className={cn(
-                            'rounded-xl border p-4',
-                            isPrimary
-                              ? 'border-brand/35 bg-brand-soft/20'
-                              : 'border-hairline bg-surface',
-                          )}
+                      <div>
+                        <label
+                          htmlFor="llm-fallback-profile"
+                          className="block text-xs font-medium text-ink-secondary"
                         >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-mono text-xs text-ink-muted">
-                                #{profile.id}
-                              </span>
-                              {isPrimary ? (
-                                <Badge variant="brand" size="sm" shape="pill">
-                                  主用
-                                </Badge>
-                              ) : null}
-                              {isFallback ? (
-                                <Badge variant="default" size="sm" shape="pill">
-                                  备选
-                                </Badge>
-                              ) : null}
-                              {profile.provider === 'mock' ? (
-                                <MockModeBadge compact />
-                              ) : null}
-                            </div>
+                          备选切换档案（Fallback）
+                        </label>
+                        <select
+                          id="llm-fallback-profile"
+                          value={settings.llm.fallback_profile_id ?? ''}
+                          onChange={(e) =>
+                            setFallbackLlmProfile(e.target.value ? e.target.value : null)
+                          }
+                          className={selectClass}
+                        >
+                          <option value="">不设置备选模型</option>
+                          {settings.llm.profiles
+                            .filter((p) => p.id !== settings.llm.primary_profile_id)
+                            .map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name} ({p.provider})
+                              </option>
+                            ))}
+                        </select>
+                      </div>
+                    </div>
 
-                            <div className="flex items-center gap-1.5">
-                              <Button
-                                variant="secondary"
-                                size="xs"
-                                aria-busy={isTesting || undefined}
-                                disabled={!canCallApi || isTesting}
-                                onClick={() => void handleTest('llm', profile.id)}
-                              >
-                                {isTesting ? (
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                ) : (
-                                  <Sparkles className="h-3.5 w-3.5 text-brand dark:text-brand-hover" />
-                                )}
-                                <span>{isTesting ? '测试连通中…' : '测试连接'}</span>
-                              </Button>
+                    <div className="mt-4 space-y-3">
+                      {settings.llm.profiles.map((profile) => {
+                        const isPrimary = profile.id === settings.llm.primary_profile_id;
+                        const isFallback = profile.id === settings.llm.fallback_profile_id;
+                        const testKey = connectivityKey('llm', profile.id);
+                        const isTesting = Boolean(testingMap[testKey]);
 
-                              <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                disabled={settings.llm.profiles.length <= 1}
-                                onClick={() => removeLlmProfile(profile.id)}
-                                title="删除该模型档案"
-                                aria-label={`删除模型档案 ${profile.name}`}
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </Button>
-                            </div>
-                          </div>
-
-                          <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
-                            <div>
-                              <label className="block text-[11px] font-medium text-ink-secondary">
-                                档案名称
-                              </label>
-                              <Input
-                                inputSize="sm"
-                                value={profile.name}
-                                onChange={(e) =>
-                                  updateLlmProfile(profile.id, { name: e.target.value })
-                                }
-                                className="mt-1"
-                              />
-                            </div>
-
-                            <div>
-                              <label className="block text-[11px] font-medium text-ink-secondary">
-                                Provider 类型
-                              </label>
-                              <select
-                                value={profile.provider}
-                                onChange={(e) =>
-                                  updateLlmProfile(profile.id, {
-                                    provider: e.target.value,
-                                  })
-                                }
-                                className="mt-1 h-[30px] w-full rounded-lg border border-border-soft bg-surface px-2.5 text-xs text-ink-primary focus:border-brand focus:outline-none"
-                              >
-                                {!isProduction ? (
-                                  <option value="mock">mock (演示)</option>
-                                ) : profile.provider === 'mock' ? (
-                                  <option value="mock" disabled>
-                                    未配置（请选择真实模型）
-                                  </option>
+                        return (
+                          <div
+                            key={profile.id}
+                            className={cn(
+                              'rounded-xl border p-4',
+                              isPrimary
+                                ? 'border-brand/35 bg-brand-soft/20'
+                                : 'border-hairline bg-surface',
+                            )}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-mono text-xs text-ink-muted">
+                                  #{profile.id}
+                                </span>
+                                {isPrimary ? (
+                                  <Badge variant="brand" size="sm" shape="pill">
+                                    主用
+                                  </Badge>
                                 ) : null}
-                                <option value="deepseek">deepseek</option>
-                                <option value="qwen">qwen (通义千问)</option>
-                                <option value="gemini">gemini</option>
-                                <option value="ollama">ollama (本机)</option>
-                                <option value="openai_compatible">openai_compatible</option>
-                              </select>
+                                {isFallback ? (
+                                  <Badge variant="default" size="sm" shape="pill">
+                                    备选
+                                  </Badge>
+                                ) : null}
+                                {profile.provider === 'mock' ? (
+                                  <MockModeBadge compact />
+                                ) : null}
+                              </div>
+
+                              <div className="flex items-center gap-1.5">
+                                <Button
+                                  variant="secondary"
+                                  size="xs"
+                                  aria-busy={isTesting || undefined}
+                                  disabled={!canCallApi || isTesting}
+                                  onClick={() => void handleTest('llm', profile.id)}
+                                >
+                                  {isTesting ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <Sparkles className="h-3.5 w-3.5 text-brand dark:text-brand-hover" />
+                                  )}
+                                  <span>{isTesting ? '测试连通中…' : '测试连接'}</span>
+                                </Button>
+
+                                <Button
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  disabled={settings.llm.profiles.length <= 1}
+                                  onClick={() => removeLlmProfile(profile.id)}
+                                  title="删除该模型档案"
+                                  aria-label={`删除模型档案 ${profile.name}`}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </Button>
+                              </div>
                             </div>
 
-                            <div>
-                              <label className="block text-[11px] font-medium text-ink-secondary">
-                                Base URL
-                              </label>
-                              <Input
-                                inputSize="sm"
-                                value={profile.base_url}
-                                onChange={(e) =>
-                                  updateLlmProfile(profile.id, {
-                                    base_url: e.target.value,
-                                  })
-                                }
-                                placeholder="https://api.deepseek.com/v1"
-                                className="mt-1"
-                              />
+                            <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
+                              <div>
+                                <label className="block text-[11px] font-medium text-ink-secondary">
+                                  档案名称
+                                </label>
+                                <Input
+                                  inputSize="sm"
+                                  value={profile.name}
+                                  onChange={(e) =>
+                                    updateLlmProfile(profile.id, { name: e.target.value })
+                                  }
+                                  className="mt-1"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block text-[11px] font-medium text-ink-secondary">
+                                  Provider 类型
+                                </label>
+                                <select
+                                  value={profile.provider}
+                                  onChange={(e) =>
+                                    updateLlmProfile(profile.id, {
+                                      provider: e.target.value,
+                                    })
+                                  }
+                                  className="mt-1 h-[30px] w-full rounded-lg border border-border-soft bg-surface px-2.5 text-xs text-ink-primary focus:border-brand focus:outline-none"
+                                >
+                                  {!isProduction ? (
+                                    <option value="mock">mock (演示)</option>
+                                  ) : profile.provider === 'mock' ? (
+                                    <option value="mock" disabled>
+                                      未配置（请选择真实模型）
+                                    </option>
+                                  ) : null}
+                                  <option value="deepseek">deepseek</option>
+                                  <option value="qwen">qwen (通义千问)</option>
+                                  <option value="gemini">gemini</option>
+                                  <option value="ollama">ollama (本机)</option>
+                                  <option value="openai_compatible">openai_compatible</option>
+                                </select>
+                              </div>
+
+                              <div>
+                                <label className="block text-[11px] font-medium text-ink-secondary">
+                                  Base URL
+                                </label>
+                                <Input
+                                  inputSize="sm"
+                                  value={profile.base_url}
+                                  onChange={(e) =>
+                                    updateLlmProfile(profile.id, {
+                                      base_url: e.target.value,
+                                    })
+                                  }
+                                  placeholder="https://api.deepseek.com/v1"
+                                  className="mt-1"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block text-[11px] font-medium text-ink-secondary">
+                                  Model 名称
+                                </label>
+                                <Input
+                                  inputSize="sm"
+                                  value={profile.model}
+                                  onChange={(e) =>
+                                    updateLlmProfile(profile.id, { model: e.target.value })
+                                  }
+                                  placeholder="deepseek-chat"
+                                  className="mt-1"
+                                />
+                              </div>
                             </div>
 
-                            <div>
-                              <label className="block text-[11px] font-medium text-ink-secondary">
-                                Model 名称
-                              </label>
-                              <Input
-                                inputSize="sm"
-                                value={profile.model}
-                                onChange={(e) =>
-                                  updateLlmProfile(profile.id, { model: e.target.value })
-                                }
-                                placeholder="deepseek-chat"
-                                className="mt-1"
-                              />
-                            </div>
-                          </div>
-
-                          <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-subtle/50 px-3 py-2">
-                            <KeyRound className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
-                            <Badge
-                              variant={profile.has_api_key ? 'success' : 'default'}
-                              size="sm"
-                              shape="pill"
-                            >
-                              {profile.has_api_key ? 'API Key 已加密存储' : '未设置 API Key'}
-                            </Badge>
-                            <Input
-                              type="password"
-                              autoComplete="off"
-                              inputSize="sm"
-                              value={llmKeyDrafts[profile.id] ?? ''}
-                              onChange={(e) =>
-                                setLlmKeyDrafts((prev) => ({
-                                  ...prev,
-                                  [profile.id]: e.target.value,
-                                }))
-                              }
-                              placeholder="输入新 API Key（仅加密保存）"
-                              className="min-w-[180px] flex-1"
-                            />
-                            <Button
-                              variant="primary"
-                              size="xs"
-                              disabled={!bridge || !(llmKeyDrafts[profile.id] ?? '').trim()}
-                              onClick={() => void handleSaveLlmKey(profile.id)}
-                            >
-                              加密保存
-                            </Button>
-                            {profile.has_api_key ? (
-                              <Button
-                                variant="danger-soft"
-                                size="xs"
-                                disabled={!bridge}
-                                onClick={() => void handleClearLlmKey(profile.id)}
+                            <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-subtle/50 px-3 py-2">
+                              <KeyRound className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+                              <Badge
+                                variant={profile.has_api_key ? 'success' : 'default'}
+                                size="sm"
+                                shape="pill"
                               >
-                                清除
+                                {profile.has_api_key ? 'API Key 已加密存储' : '未设置 API Key'}
+                              </Badge>
+                              <Input
+                                type="password"
+                                autoComplete="off"
+                                inputSize="sm"
+                                value={llmKeyDrafts[profile.id] ?? ''}
+                                onChange={(e) =>
+                                  setLlmKeyDrafts((prev) => ({
+                                    ...prev,
+                                    [profile.id]: e.target.value,
+                                  }))
+                                }
+                                placeholder="输入新 API Key（仅加密保存）"
+                                className="min-w-[180px] flex-1"
+                              />
+                              <Button
+                                variant="primary"
+                                size="xs"
+                                disabled={!bridge || !(llmKeyDrafts[profile.id] ?? '').trim()}
+                                onClick={() => void handleSaveLlmKey(profile.id)}
+                              >
+                                加密保存
                               </Button>
-                            ) : null}
+                              {profile.has_api_key ? (
+                                <Button
+                                  variant="danger-soft"
+                                  size="xs"
+                                  disabled={!bridge}
+                                  onClick={() => void handleClearLlmKey(profile.id)}
+                                >
+                                  清除
+                                </Button>
+                              ) : null}
+                            </div>
+
+                            <ConnectivityResultBanner
+                              result={connectivityResults[testKey]}
+                              error={connectivityErrors[testKey]}
+                            />
                           </div>
+                        );
+                      })}
+                    </div>
+                  </section>
 
-                          <ConnectivityResultBanner
-                            result={connectivityResults[testKey]}
-                            error={connectivityErrors[testKey]}
-                          />
-                        </div>
-                      );
-                    })}
-                  </div>
-                </section>
+                  {/* Advanced 3: Embedding */}
+                  <section hidden={providerSection !== 'embedding'} className="py-5">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        <Sparkles className="h-4 w-4 text-brand dark:text-brand-hover" />
+                        <h2 className="text-[15px] font-semibold text-ink-primary">
+                          Embedding 向量模型
+                        </h2>
+                        {settings.embedding.provider === 'mock' ? (
+                          <MockModeBadge compact />
+                        ) : null}
+                      </div>
+                      <Button
+                        variant="secondary"
+                        size="xs"
+                        aria-busy={Boolean(testingMap[connectivityKey('embedding')]) || undefined}
+                        disabled={
+                          !canCallApi ||
+                          Boolean(testingMap[connectivityKey('embedding')])
+                        }
+                        onClick={() => void handleTest('embedding')}
+                      >
+                        {testingMap[connectivityKey('embedding')] ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="h-3.5 w-3.5 text-brand dark:text-brand-hover" />
+                        )}
+                        <span>
+                          {testingMap[connectivityKey('embedding')]
+                            ? '测试连通中…'
+                            : '测试 Embedding 连接'}
+                        </span>
+                      </Button>
+                    </div>
 
-                {/* Advanced 3: Embedding */}
-                <section className="rounded-xl border border-hairline bg-surface p-5 shadow-soft">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2">
-                      <Sparkles className="h-4 w-4 text-brand dark:text-brand-hover" />
-                      <h2 className="text-[15px] font-semibold text-ink-primary">
-                        Embedding 向量模型
-                      </h2>
-                      {settings.embedding.provider === 'mock' ? (
-                        <MockModeBadge compact />
+                    <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
+                      <div>
+                        <label
+                          htmlFor="embed-provider"
+                          className="block text-xs font-medium text-ink-secondary"
+                        >
+                          Embedding 服务商
+                        </label>
+                        <select
+                          id="embed-provider"
+                          value={settings.embedding.provider}
+                          onChange={(e) =>
+                            updateEmbedding({ provider: e.target.value })
+                          }
+                          className={selectClass}
+                        >
+                          {!isProduction ? (
+                            <option value="mock">演示模式（本地模拟）</option>
+                          ) : settings.embedding.provider === 'mock' ? (
+                            <option value="mock" disabled>
+                              未配置（请选择真实向量服务）
+                            </option>
+                          ) : null}
+                          <option value="qwen">通义千问 Embedding</option>
+                          <option value="openai_compatible">OpenAI 兼容接口</option>
+                          <option value="ollama">Ollama 本地 Embedding</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="embed-base-url"
+                          className="block text-xs font-medium text-ink-secondary"
+                        >
+                          Base URL
+                        </label>
+                        <Input
+                          id="embed-base-url"
+                          value={settings.embedding.base_url}
+                          onChange={(e) =>
+                            updateEmbedding({ base_url: e.target.value })
+                          }
+                          placeholder={DASHSCOPE_COMPAT_BASE_URL}
+                          className="mt-1.5"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="embed-model"
+                          className="block text-xs font-medium text-ink-secondary"
+                        >
+                          模型名称
+                        </label>
+                        <Input
+                          id="embed-model"
+                          value={settings.embedding.model}
+                          onChange={(e) =>
+                            updateEmbedding({ model: e.target.value })
+                          }
+                          placeholder="text-embedding-v4"
+                          className="mt-1.5"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="mt-4 flex flex-wrap items-center gap-2 rounded-lg bg-subtle/50 px-3 py-2.5">
+                      <KeyRound className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
+                      <Badge
+                        variant={settings.embedding.has_api_key ? 'success' : 'default'}
+                        size="sm"
+                        shape="pill"
+                      >
+                        {settings.embedding.has_api_key
+                          ? 'Embedding Key 已加密存储'
+                          : '未配置 API Key'}
+                      </Badge>
+                      <Input
+                        type="password"
+                        autoComplete="off"
+                        inputSize="sm"
+                        value={embeddingKeyDraft}
+                        onChange={(e) => setEmbeddingKeyDraft(e.target.value)}
+                        placeholder="输入 Embedding API Key（加密保存不回显）"
+                        className="min-w-[200px] flex-1"
+                      />
+                      <Button
+                        variant="primary"
+                        size="xs"
+                        disabled={!bridge || !embeddingKeyDraft.trim()}
+                        onClick={() => void handleSaveEmbeddingKey()}
+                      >
+                        加密保存
+                      </Button>
+                      {settings.embedding.has_api_key ? (
+                        <Button
+                          variant="danger-soft"
+                          size="xs"
+                          disabled={!bridge}
+                          onClick={() => void handleClearEmbeddingKey()}
+                        >
+                          清除
+                        </Button>
                       ) : null}
                     </div>
-                    <Button
-                      variant="secondary"
-                      size="xs"
-                      aria-busy={Boolean(testingMap[connectivityKey('embedding')]) || undefined}
-                      disabled={
-                        !canCallApi ||
-                        Boolean(testingMap[connectivityKey('embedding')])
-                      }
-                      onClick={() => void handleTest('embedding')}
-                    >
-                      {testingMap[connectivityKey('embedding')] ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Sparkles className="h-3.5 w-3.5 text-brand dark:text-brand-hover" />
-                      )}
-                      <span>
-                        {testingMap[connectivityKey('embedding')]
-                          ? '测试连通中…'
-                          : '测试 Embedding 连接'}
-                      </span>
-                    </Button>
-                  </div>
 
-                  <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
-                    <div>
-                      <label
-                        htmlFor="embed-provider"
-                        className="block text-xs font-medium text-ink-secondary"
-                      >
-                        Embedding 服务商
-                      </label>
-                      <select
-                        id="embed-provider"
-                        value={settings.embedding.provider}
-                        onChange={(e) =>
-                          updateEmbedding({ provider: e.target.value })
-                        }
-                        className={selectClass}
-                      >
-                        {!isProduction ? (
-                          <option value="mock">演示模式（本地模拟）</option>
-                        ) : settings.embedding.provider === 'mock' ? (
-                          <option value="mock" disabled>
-                            未配置（请选择真实向量服务）
-                          </option>
-                        ) : null}
-                        <option value="qwen">通义千问 Embedding</option>
-                        <option value="openai_compatible">OpenAI 兼容接口</option>
-                        <option value="ollama">Ollama 本地 Embedding</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="embed-base-url"
-                        className="block text-xs font-medium text-ink-secondary"
-                      >
-                        Base URL
-                      </label>
-                      <Input
-                        id="embed-base-url"
-                        value={settings.embedding.base_url}
-                        onChange={(e) =>
-                          updateEmbedding({ base_url: e.target.value })
-                        }
-                        placeholder={DASHSCOPE_COMPAT_BASE_URL}
-                        className="mt-1.5"
-                      />
-                    </div>
-
-                    <div>
-                      <label
-                        htmlFor="embed-model"
-                        className="block text-xs font-medium text-ink-secondary"
-                      >
-                        模型名称
-                      </label>
-                      <Input
-                        id="embed-model"
-                        value={settings.embedding.model}
-                        onChange={(e) =>
-                          updateEmbedding({ model: e.target.value })
-                        }
-                        placeholder="text-embedding-v4"
-                        className="mt-1.5"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="mt-4 flex flex-wrap items-center gap-2 rounded-lg bg-subtle/50 px-3 py-2.5">
-                    <KeyRound className="h-3.5 w-3.5 shrink-0 text-ink-muted" />
-                    <Badge
-                      variant={settings.embedding.has_api_key ? 'success' : 'default'}
-                      size="sm"
-                      shape="pill"
-                    >
-                      {settings.embedding.has_api_key
-                        ? 'Embedding Key 已加密存储'
-                        : '未配置 API Key'}
-                    </Badge>
-                    <Input
-                      type="password"
-                      autoComplete="off"
-                      inputSize="sm"
-                      value={embeddingKeyDraft}
-                      onChange={(e) => setEmbeddingKeyDraft(e.target.value)}
-                      placeholder="输入 Embedding API Key（加密保存不回显）"
-                      className="min-w-[200px] flex-1"
+                    <ConnectivityResultBanner
+                      result={connectivityResults[connectivityKey('embedding')]}
+                      error={connectivityErrors[connectivityKey('embedding')]}
                     />
-                    <Button
-                      variant="primary"
-                      size="xs"
-                      disabled={!bridge || !embeddingKeyDraft.trim()}
-                      onClick={() => void handleSaveEmbeddingKey()}
-                    >
-                      加密保存
-                    </Button>
-                    {settings.embedding.has_api_key ? (
-                      <Button
-                        variant="danger-soft"
-                        size="xs"
-                        disabled={!bridge}
-                        onClick={() => void handleClearEmbeddingKey()}
-                      >
-                        清除
-                      </Button>
-                    ) : null}
-                  </div>
-
-                  <ConnectivityResultBanner
-                    result={connectivityResults[connectivityKey('embedding')]}
-                    error={connectivityErrors[connectivityKey('embedding')]}
-                  />
-                </section>
-              </div>
-            )}
-
-            {/* Xiaoqi Screen 07 Footer Action Bar for Advanced Mode (Hub mode shows above-the-fold footer bar) */}
-            {advancedMode ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[#E2E9F5] bg-surface px-[20px] py-[12px] shadow-[0_2px_8px_rgba(37,99,235,0.03)] dark:border-hairline">
-                <span className="text-[12px] text-ink-muted">
-                  密钥仅在本机安全存储保护，支持按场景随时切换主力模型与备用线路。
-                </span>
-                <div className="flex items-center gap-[8px]">
-                  <button
-                    type="button"
-                    disabled={!canCallApi || loading}
-                    onClick={() => {
-                      setHubVolcKey('');
-                      setHubDashscopeKey('');
-                      if (apiClient) {
-                        void loadSettings(apiClient);
-                      }
-                      toast.info('已恢复为已保存配置');
-                    }}
-                    className="rounded-full border border-[#DCE5F2] bg-surface px-[14px] py-[6px] text-[12.5px] font-medium text-ink-secondary transition-colors hover:bg-subtle hover:text-ink-primary disabled:opacity-50 dark:border-border-soft"
-                  >
-                    恢复默认
-                  </button>
-                  <button
-                    type="button"
-                    aria-busy={saving}
-                    disabled={!canCallApi || saving}
-                    onClick={() => void handleSaveNonSensitive()}
-                    className="xiaoqi-btn-primary rounded-full px-[16px] py-[6px] text-[12.5px] font-semibold text-white transition-opacity hover:opacity-95 disabled:opacity-50"
-                  >
-                    {saving ? '保存中…' : '保存设置'}
-                  </button>
+                  </section>
                 </div>
+              )}
+              <div className="mt-auto flex flex-wrap items-center gap-3 border-t border-hairline pt-4 text-[13px] text-ink-secondary">
+                <Lock size={15} />密钥由本机系统加密保存
+                <button type="button" className="mr-auto text-brand" onClick={() => { setScopeOpen(true); setActiveCategory('diagnostics'); }}>查看数据发送范围</button>
+                <Button variant="ghost" size="sm" disabled={!canCallApi || loading} onClick={() => {
+                  setHubVolcKey(''); setHubDashscopeKey('');
+                  if (apiClient) void loadSettings(apiClient);
+                }}>重新加载配置</Button>
+                <Button size="sm" aria-busy={saving} disabled={!canCallApi || saving} onClick={() => void handleSaveNonSensitive()}>
+                  {saving ? '保存中…' : dirty ? '保存更改 *' : '保存更改'}
+                </Button>
               </div>
-            ) : null}
-          </div>
-        ) : null}
-
-        {activeCategory === 'network' ? <NetworkSettingsPanel /> : null}
-
-        {/* ================================================================ */}
-        {/* TAB 2: 音频与采集                                                 */}
-        {/* ================================================================ */}
-        {activeCategory === 'audio' ? (
-          <AudioSettingsPanel
-            apiClient={apiClient}
-            canCallApi={canCallApi}
-            audioSettings={settings.audio}
-            audioDevices={audioDevices}
-            loadingAudioDevices={loadingAudioDevices}
-            audioDevicesError={audioDevicesError}
-            outputDeviceOptions={outputDeviceOptions}
-            inputDeviceOptions={inputDeviceOptions}
-            hasCurrentOutputOption={hasCurrentOutputOption}
-            hasCurrentInputOption={hasCurrentInputOption}
-            voiceprintSpeakers={voiceprintSpeakers}
-            voiceprintLoading={voiceprintLoading}
-            voiceprintError={voiceprintError}
-            onRefreshAudioDevices={() => void handleRefreshAudioDevices()}
-            onUpdateAudio={updateAudio}
-            onRefreshVoiceprints={() => void loadVoiceprintSpeakers()}
-          />
-        ) : null}
-
-        {/* ================================================================ */}
-        {/* TAB 3: 解释与分段                                                 */}
-        {/* ================================================================ */}
-        {activeCategory === 'explain' ? (
-          <ExplainSettingsPanel
-            explainSettings={settings.explain}
-            onUpdateExplain={updateExplain}
-          />
-        ) : null}
-
-        {/* ================================================================ */}
-        {/* TAB 4: 外观与快捷键                                               */}
-        {/* ================================================================ */}
-        {activeCategory === 'appearance' ? (
-          <AppearanceSettingsPanel
-            theme={theme}
-            sidebarCollapsed={sidebarCollapsed}
-            onChangeTheme={setTheme}
-            onChangeSidebarCollapsed={setSidebarCollapsed}
-          />
-        ) : null}
-
-        {/* ================================================================ */}
-        {/* TAB 5: 系统诊断与安全 (Technical details live ONLY here)           */}
-        {/* ================================================================ */}
-        {activeCategory === 'diagnostics' ? (
-          <DiagnosticsSettingsPanel
-            settings={settings}
-            connection={connection}
-            appStatus={appStatus}
-            wsState={wsState}
-            bridgeAvailable={bridgeAvailable}
-            hasBridge={Boolean(bridge)}
-            hasApiClient={Boolean(apiClient)}
-            canOpenLogsDir={Boolean(bridge?.openLogsDirectory)}
-            canCheckUpdates={Boolean(bridge?.checkForUpdates)}
-            encryptionEnabled={encryptionEnabled}
-            restartingEngine={restartingEngine}
-            confirmClearAll={confirmClearAll}
-            clearingAllSecrets={clearingAllSecrets}
-            openingLogsDir={openingLogsDir}
-            exportingDiagnostics={exportingDiagnostics}
-            diagnosticsExportStatus={diagnosticsExportStatus}
-            updateState={updateState}
-            checkingUpdate={checkingUpdate}
-            onRestartEngine={() => void handleRestartEngine()}
-            onOpenLogsDirectory={() => void handleOpenLogsDirectory()}
-            onExportDiagnostics={() => void handleExportDiagnostics()}
-            onSetConfirmClearAll={setConfirmClearAll}
-            onClearAllSecrets={() => void handleClearAllSecrets()}
-            onCheckForUpdates={() => void handleCheckForUpdates()}
-            onInstallUpdateNow={() => void handleInstallUpdateNow()}
-            onDeferUpdateInstall={() => void handleDeferUpdateInstall()}
-          />
-        ) : null}
-
-        {activeCategory === 'mcp' ? <McpSettingsPanel /> : null}
             </div>
-          </div>
-        </section>
-      </div>
+          ) : null}
+
+          {activeCategory === 'network' ? <NetworkSettingsPanel /> : null}
+
+          {/* ================================================================ */}
+          {/* TAB 2: 音频与采集                                                 */}
+          {/* ================================================================ */}
+          {activeCategory === 'audio' ? (
+            <AudioSettingsPanel
+              apiClient={apiClient}
+              canCallApi={canCallApi}
+              audioSettings={settings.audio}
+              audioDevices={audioDevices}
+              loadingAudioDevices={loadingAudioDevices}
+              audioDevicesError={audioDevicesError}
+              outputDeviceOptions={outputDeviceOptions}
+              inputDeviceOptions={inputDeviceOptions}
+              hasCurrentOutputOption={hasCurrentOutputOption}
+              hasCurrentInputOption={hasCurrentInputOption}
+              voiceprintSpeakers={voiceprintSpeakers}
+              voiceprintLoading={voiceprintLoading}
+              voiceprintError={voiceprintError}
+              onRefreshAudioDevices={() => void handleRefreshAudioDevices()}
+              onUpdateAudio={updateAudio}
+              onRefreshVoiceprints={() => void loadVoiceprintSpeakers()}
+            />
+          ) : null}
+
+          {/* ================================================================ */}
+          {/* TAB 3: 解释与分段                                                 */}
+          {/* ================================================================ */}
+          {activeCategory === 'explain' ? (
+            <ExplainSettingsPanel
+              explainSettings={settings.explain}
+              onUpdateExplain={updateExplain}
+            />
+          ) : null}
+
+          {/* ================================================================ */}
+          {/* TAB 4: 外观与快捷键                                               */}
+          {/* ================================================================ */}
+          {activeCategory === 'appearance' ? (
+            <AppearanceSettingsPanel
+              theme={theme}
+              sidebarCollapsed={sidebarCollapsed}
+              onChangeTheme={setTheme}
+              onChangeSidebarCollapsed={setSidebarCollapsed}
+            />
+          ) : null}
+
+          {/* ================================================================ */}
+          {/* TAB 5: 系统诊断与安全 (Technical details live ONLY here)           */}
+          {/* ================================================================ */}
+          {activeCategory === 'diagnostics' ? (
+            <DiagnosticsSettingsPanel
+              scopeOpen={scopeOpen}
+              settings={settings}
+              connection={connection}
+              appStatus={appStatus}
+              wsState={wsState}
+              bridgeAvailable={bridgeAvailable}
+              hasBridge={Boolean(bridge)}
+              hasApiClient={Boolean(apiClient)}
+              canOpenLogsDir={Boolean(bridge?.openLogsDirectory)}
+              canCheckUpdates={Boolean(bridge?.checkForUpdates)}
+              encryptionEnabled={encryptionEnabled}
+              restartingEngine={restartingEngine}
+              confirmClearAll={confirmClearAll}
+              clearingAllSecrets={clearingAllSecrets}
+              openingLogsDir={openingLogsDir}
+              exportingDiagnostics={exportingDiagnostics}
+              diagnosticsExportStatus={diagnosticsExportStatus}
+              updateState={updateState}
+              checkingUpdate={checkingUpdate}
+              onRestartEngine={() => void handleRestartEngine()}
+              onOpenLogsDirectory={() => void handleOpenLogsDirectory()}
+              onExportDiagnostics={() => void handleExportDiagnostics()}
+              onSetConfirmClearAll={setConfirmClearAll}
+              onClearAllSecrets={() => void handleClearAllSecrets()}
+              onCheckForUpdates={() => void handleCheckForUpdates()}
+              onInstallUpdateNow={() => void handleInstallUpdateNow()}
+              onDeferUpdateInstall={() => void handleDeferUpdateInstall()}
+            />
+          ) : null}
+
+          {activeCategory === 'mcp' ? <McpSettingsPanel /> : null}
+          {activeCategory !== 'providers' && activeCategory !== 'network' && activeCategory !== 'mcp' && (saving || dirty) ? (
+            <div className="flex justify-end">
+              <Button size="sm" disabled={!canCallApi || saving} onClick={() => void handleSaveNonSensitive()}>{saving ? '保存中…' : '保存更改'}</Button>
+            </div>
+          ) : null}
+        </div>
+      </section>
 
       <ExportSettingsModal
         open={exportModalOpen}

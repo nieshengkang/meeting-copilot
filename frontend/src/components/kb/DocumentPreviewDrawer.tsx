@@ -17,6 +17,55 @@ import {
 import { MarkdownChunkRenderer } from './MarkdownChunkRenderer';
 import { getDocumentFormatMeta } from './docFormatMeta';
 
+/** Keep the original Markdown for every section, including text before the first heading. */
+function FullDocument({ content, wide }: { content: string; wide: boolean }) {
+  const sections = useMemo(() => {
+    if (!wide) return [];
+    const pieces = content.split(/(?=^#{1,4}\s+\S)/m);
+    return pieces.map((body) => {
+      const heading = /^(#{1,4})\s+(.+)/.exec(body);
+      return { body, title: heading?.[2] ?? '正文', depth: heading?.[1].length ?? 1 };
+    });
+  }, [content, wide]);
+  const sectionRefs = useRef<(HTMLElement | null)[]>([]);
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  if (sections.length < 2) {
+    return <MarkdownChunkRenderer content={content} className="kb-wide-preview min-w-0 flex-1 break-words" />;
+  }
+  return (
+    <>
+      <nav aria-label="文档目录" className="sticky top-0 max-h-[65vh] w-[190px] shrink-0 overflow-y-auto border-r border-hairline pr-4">
+        <h4 className="mb-2 px-3 text-xs font-medium text-ink-muted">文档目录</h4>
+        {sections.map(({ title, depth }, index) => (
+          <button
+            key={index}
+            type="button"
+            title={title}
+            onClick={() => {
+              setActiveIndex(index);
+              sectionRefs.current[index]?.scrollIntoView({ block: 'start', behavior: 'auto' });
+            }}
+            aria-current={activeIndex === index ? 'location' : undefined}
+            className={cn('block w-full truncate rounded-lg py-2 pr-3 text-left text-sm',
+              activeIndex === index ? 'bg-brand-soft font-semibold text-brand dark:text-brand-hover' : 'text-ink-secondary hover:bg-subtle')}
+            style={{ paddingLeft: 12 * depth }}
+          >
+            {title}
+          </button>
+        ))}
+      </nav>
+      <div className="min-w-0 flex-1 space-y-6">
+        {sections.map(({ body }, index) => (
+          <section key={index} ref={(node) => { sectionRefs.current[index] = node; }}>
+            <MarkdownChunkRenderer content={body} className="kb-wide-preview break-words" />
+          </section>
+        ))}
+      </div>
+    </>
+  );
+}
+
 export interface DocumentPreviewDrawerProps {
   open: boolean;
   loading: boolean;
@@ -123,7 +172,7 @@ export function DocumentPreviewDrawer({
     if (targetEl && typeof targetEl.scrollIntoView === 'function') {
       targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
-  }, [open, viewMode, highlightChunkId, data, activeSheet]);
+  }, [open, expandedToSheet, viewMode, highlightChunkId, data, activeSheet]);
 
   const visibleChunks = useMemo(() => {
     if (!data) {
@@ -141,9 +190,9 @@ export function DocumentPreviewDrawer({
   const renderInnerContent = (isSheetShell: boolean) => {
     const metaParts: string[] = [];
     if (doc) {
-      metaParts.push(`${doc.chunk_count} 切片`);
+      metaParts.push(`${doc.chunk_count} 个片段`);
       if (isSpreadsheet && sheetNames.length > 0) {
-        metaParts.push(`${sheetNames.length} Sheet`);
+        metaParts.push(`${sheetNames.length} 个工作表`);
       }
       metaParts.push(formatFileSize(doc.file_size));
       if (doc.version) {
@@ -191,8 +240,8 @@ export function DocumentPreviewDrawer({
             </SheetDescription>
           </SheetHeader>
         ) : (
-          <div className="shrink-0 px-[20px] pb-[12px] pt-[18px]">
-            <div className="flex items-start justify-between gap-2">
+          <div className="shrink-0 px-6 pb-4 pt-6">
+            <div className="flex items-center justify-between gap-2">
               <h3
                 className="min-w-0 flex-1 truncate text-[15px] font-bold leading-[22px] text-ink-primary"
                 title={doc?.filename ?? '加载文档原文…'}
@@ -252,7 +301,7 @@ export function DocumentPreviewDrawer({
         )}
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto px-[20px] pb-[20px] pt-[6px]">
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6 pt-3">
           {showPreviewSkeleton ? (
             <DocumentPreviewSkeleton label="正在加载文档原文与分块…" />
           ) : error ? (
@@ -266,102 +315,61 @@ export function DocumentPreviewDrawer({
           ) : !data ? (
             <div className="py-12 text-center text-xs text-ink-muted">暂无文档内容</div>
           ) : (
-            <div className="space-y-[12px]">
-              {/* Screen C Green Spreadsheet Notice */}
-              {isSpreadsheet ? (
+            <div className="space-y-5">
+              {isSpreadsheet && viewMode === 'chunks' ? (
                 <div className="flex items-center gap-[8px] rounded-[8px] bg-success-soft px-[12px] py-[9px] text-[12px] font-medium leading-[17px] text-[#059669] dark:text-[#34D399]">
                   <img src={iconCheckCircle} alt="" width={15} height={15} className="shrink-0" />
-                  <span>大表已按 1,200 字整行切块，每个子块自动复写表头</span>
+                  <span>大表按整行切分，每个片段都带有列名。</span>
                 </div>
               ) : null}
 
-              {/* Sheet / View Filter Pills (Single-line crisp filter bar, zero horizontal clip) */}
-              <div className="flex flex-nowrap items-center gap-[3.5px] overflow-x-auto whitespace-nowrap pb-0.5">
-                {isSpreadsheet && sheetNames.length >= 2 ? (
-                  <>
-                    {sheetNames.map((sheet) => {
-                      const isSelectedSheet = viewMode === 'chunks' && activeSheet === sheet;
-                      return (
-                        <button
-                          key={sheet}
-                          type="button"
-                          onClick={() => {
-                            setViewMode('chunks');
-                            setActiveSheet(sheet);
-                          }}
-                          className={cn(
-                            'shrink-0 whitespace-nowrap rounded-full px-[8px] py-[2.5px] text-[11px] leading-[15px] transition-colors',
-                            isSelectedSheet
-                              ? 'bg-[#EFF6FF] font-semibold text-[#2563EB] dark:bg-brand-soft dark:text-brand-hover'
-                              : 'bg-subtle font-normal text-ink-secondary hover:text-ink-primary',
-                          )}
-                        >
-                          {sheet}
-                        </button>
-                      );
-                    })}
+              <div className="flex flex-wrap gap-2">
+                <div role="group" aria-label="文档显示模式" className="inline-flex gap-1 rounded-lg bg-subtle p-[3px]">
+                  {(['chunks', 'full'] as const).map((id) => (
                     <button
-                      type="button"
-                      onClick={() => {
-                        setViewMode('chunks');
-                        setActiveSheet(null);
-                      }}
-                      className={cn(
-                        'shrink-0 whitespace-nowrap rounded-full px-[8px] py-[2.5px] text-[11px] leading-[15px] transition-colors',
-                        viewMode === 'chunks' && activeSheet === null
-                          ? 'bg-[#EFF6FF] font-semibold text-[#2563EB] dark:bg-brand-soft dark:text-brand-hover'
-                          : 'bg-subtle font-normal text-ink-secondary hover:text-ink-primary',
-                      )}
+                      key={id} type="button"
+                      aria-pressed={viewMode === id}
+                      onClick={() => setViewMode(id)}
+                      className={cn('rounded-md px-3 py-1.5 text-[13px]', viewMode === id
+                        ? 'bg-surface font-medium text-ink-primary shadow-xs' : 'text-ink-muted hover:text-ink-primary')}
                     >
-                      全部
+                      {id === 'chunks' ? '按片段查看' : '完整原文'}
                     </button>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setViewMode('chunks')}
-                    className={cn(
-                      'shrink-0 whitespace-nowrap rounded-full px-[8px] py-[2.5px] text-[11px] leading-[15px] transition-colors',
-                      viewMode === 'chunks'
-                        ? 'bg-[#EFF6FF] font-semibold text-[#2563EB] dark:bg-brand-soft dark:text-brand-hover'
-                        : 'bg-subtle font-normal text-ink-secondary hover:text-ink-primary',
-                    )}
-                  >
-                    按分块 ({data.chunks.length})
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => setViewMode('full')}
-                  className={cn(
-                    'shrink-0 whitespace-nowrap rounded-full px-[8px] py-[2.5px] text-[11px] leading-[15px] transition-colors',
-                    viewMode === 'full'
-                      ? 'bg-[#EFF6FF] font-semibold text-[#2563EB] dark:bg-brand-soft dark:text-brand-hover'
-                      : 'bg-subtle font-normal text-ink-secondary hover:text-ink-primary',
-                  )}
-                >
-                  完整原文
-                </button>
+                  ))}
+                </div>
               </div>
+              <div className={cn('min-w-0', isSheetShell && 'flex gap-8')}>
+                {viewMode === 'chunks' && sheetNames.length >= 2 && (
+                  <nav aria-label="工作表" className={cn('flex gap-1', isSheetShell
+                    ? 'sticky top-0 max-h-[65vh] w-[180px] shrink-0 flex-col self-start overflow-y-auto border-r border-hairline pr-3'
+                    : 'mb-4 flex-wrap')}>
+                    {[null, ...sheetNames].map((sheet) => (
+                      <button
+                        key={sheet ?? ''}
+                        type="button"
+                        aria-pressed={activeSheet === sheet}
+                        onClick={() => setActiveSheet(sheet)}
+                        className={cn('max-w-full truncate rounded-lg px-3 py-2 text-left text-[13px]',
+                          activeSheet === sheet ? 'bg-brand-soft font-medium text-brand dark:text-brand-hover' : 'text-ink-secondary hover:bg-subtle')}
+                      >
+                        {sheet ?? '全部工作表'}
+                      </button>
+                    ))}
+                  </nav>
+                )}
 
               {/* Body: Full Markdown vs Chunk Cards */}
               {viewMode === 'full' ? (
-                <div className="rounded-[8px] border border-hairline bg-canvas p-[14px]">
-                  <MarkdownChunkRenderer content={data.content_md} />
-                </div>
+                <FullDocument key={docId} content={data.content_md} wide={isSheetShell} />
               ) : visibleChunks.length === 0 ? (
                 <div className="py-12 text-center text-xs text-ink-muted">
                   该文档暂无已切分片段
                 </div>
               ) : (
-                <div className="space-y-[12px]">
-                  {visibleChunks.map((chunk, idx) => {
+                <div className="min-w-0 flex-1 space-y-5">
+                  {visibleChunks.map((chunk) => {
                     const isHighlighted = highlightChunkId === chunk.id;
                     const hasTable = chunkHasMarkdownTable(chunk.content);
-                    const isFeaturedTableCard =
-                      !highlightChunkId && isSpreadsheet && hasTable && idx === 0;
-                    const useBlueCallout = isHighlighted || isFeaturedTableCard;
                     const headingText = chunk.heading_path || '正文';
 
                     return (
@@ -373,26 +381,24 @@ export function DocumentPreviewDrawer({
                         data-testid={`preview-chunk-${chunk.id}`}
                         data-highlighted={isHighlighted ? 'true' : 'false'}
                         onClick={() => onSelectChunk?.(chunk.id)}
+                        role={onSelectChunk ? 'button' : undefined}
+                        tabIndex={onSelectChunk ? 0 : undefined}
+                        onKeyDown={(event) => {
+                          if (onSelectChunk && (event.key === 'Enter' || event.key === ' ')) {
+                            event.preventDefault();
+                            onSelectChunk(chunk.id);
+                          }
+                        }}
                         className={cn(
-                          'cursor-pointer rounded-[12px] border transition-colors',
-                          useBlueCallout
-                            ? 'border-[#BFDBFE] bg-[#EFF6FF] p-[13px] dark:border-callout-border dark:bg-callout'
-                            : 'border-[#E8EEF8] bg-[#F8FAFC] px-[13px] pb-[13px] pt-[11px] hover:border-[#D5E1F2] dark:border-hairline dark:bg-canvas',
-                          isHighlighted && 'ring-1 ring-brand/35',
+                          'rounded-xl border py-3 transition-colors',
+                          onSelectChunk && 'cursor-pointer',
+                          isHighlighted
+                            ? 'border-callout-border bg-brand-soft px-4'
+                            : 'border-transparent hover:border-hairline',
                         )}
                       >
                         <div className="mb-[8px] flex flex-wrap items-center justify-between gap-2">
-                          <span
-                            className={cn(
-                              'min-w-0 flex-1 truncate text-[12px] leading-[17px]',
-                              useBlueCallout
-                                ? 'font-bold text-brand dark:text-brand-hover'
-                                : 'font-semibold text-ink-secondary',
-                            )}
-                            title={headingText}
-                          >
-                            切片 #{chunk.chunk_index + 1} · {headingText}
-                          </span>
+                          <span className="text-xs text-ink-muted">片段 {chunk.chunk_index + 1} / {doc?.chunk_count || data.chunks.length}</span>
 
                           <div className="flex shrink-0 items-center gap-[6px]">
                             {hasTable && isSpreadsheet ? (
@@ -414,16 +420,14 @@ export function DocumentPreviewDrawer({
                             ) : null}
                           </div>
                         </div>
-
-                        <MarkdownChunkRenderer
-                          content={chunk.content}
-                          className="text-[12.5px] leading-[20px]"
-                        />
+                        <h3 className="mb-2 break-words text-[15px] font-semibold leading-6 text-ink-primary">{headingText}</h3>
+                        <MarkdownChunkRenderer content={chunk.content} className="kb-preview-chunk break-words" />
                       </div>
                     );
                   })}
                 </div>
               )}
+              </div>
             </div>
           )}
         </div>
@@ -439,7 +443,7 @@ export function DocumentPreviewDrawer({
       <aside
         data-testid="document-preview-drawer"
         aria-label="文档原文预览"
-        className="flex h-full w-full shrink-0 flex-col overflow-hidden rounded-[16px] border border-[#E2E9F5] bg-surface shadow-[0_2px_10px_rgba(37,99,235,0.03)] lg:w-[324px] dark:border-hairline"
+        className="kb-doc-drawer flex h-full shrink-0 flex-col overflow-hidden border-l border-hairline bg-surface"
       >
         {renderInnerContent(false)}
       </aside>

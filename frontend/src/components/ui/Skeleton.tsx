@@ -53,7 +53,7 @@ export function SkeletonText({ lines = 3, className }: SkeletonTextProps) {
  * Prevents empty-workbench flicker while initial settings and backend connection settle.
  */
 export function AppShellBootSkeleton({
-  message = '正在同步本机配置与知识库列表（已保持三栏等高占位，加载完无跳动）',
+  message = '正在读取本机配置和知识库…',
 }: {
   message?: string;
 }) {
@@ -65,9 +65,9 @@ export function AppShellBootSkeleton({
       data-testid="app-shell-boot-skeleton"
       className="flex min-h-0 flex-1 flex-col bg-canvas"
     >
-      <div className="flex min-h-0 flex-1 flex-col gap-[12px] px-[16px] py-[14px]">
+      <div className="flex min-h-0 flex-1 flex-col">
         {/* Top command bar proportional placeholder (Figma Screen P1) */}
-        <div className="flex h-[46px] shrink-0 items-center justify-between rounded-[10px] border border-hairline bg-surface px-[14px]">
+        <div className="flex h-[68px] shrink-0 items-center justify-between border-b bg-surface px-6">
           <Skeleton strong className="h-[14px] w-[180px] rounded-[5px]" />
           <div className="flex items-center gap-[8px]">
             <Skeleton className="h-[24px] w-[84px] rounded-[6px]" />
@@ -76,10 +76,10 @@ export function AppShellBootSkeleton({
         </div>
 
         {/* Exact 26% / 46% / 28% asymmetric workbench columns matching MeetingPage (Figma Screen P1) */}
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-[12px] lg:grid-cols-[26fr_46fr_28fr]">
-          <div className="flex flex-col gap-[10px] rounded-[10px] border border-hairline bg-surface p-[12px]">
-            <span className="text-[11px] font-medium leading-[15px] text-ink-muted">
-              转写栏 26%
+        <div className="grid min-h-0 flex-1 grid-cols-[39fr_61fr] divide-x overflow-hidden lg:grid-cols-[26fr_46fr_28fr]">
+          <div className="flex flex-col gap-4 bg-surface p-5">
+            <span className="mb-2 text-base font-semibold text-ink-secondary">
+              实时转写
             </span>
             {[0, 1, 2].map((i) => (
               <div key={i} className="space-y-[6px] rounded-[8px] bg-canvas p-[10px]">
@@ -89,9 +89,9 @@ export function AppShellBootSkeleton({
             ))}
           </div>
 
-          <div className="flex flex-col gap-[10px] rounded-[10px] border border-hairline bg-surface p-[12px]">
-            <span className="text-[11px] font-medium leading-[15px] text-ink-muted">
-              解释主栏 46%
+          <div className="flex flex-col gap-4 bg-surface p-5">
+            <span className="mb-2 text-base font-semibold text-ink-secondary">
+              人话解释
             </span>
             {[0, 1].map((i) => (
               <div key={i} className="space-y-[8px] rounded-[8px] bg-canvas p-[12px]">
@@ -103,9 +103,9 @@ export function AppShellBootSkeleton({
             ))}
           </div>
 
-          <div className="flex flex-col gap-[10px] rounded-[10px] border border-hairline bg-surface p-[12px]">
-            <span className="text-[11px] font-medium leading-[15px] text-ink-muted">
-              追问栏 28%
+          <div className="hidden flex-col gap-4 bg-surface p-5 lg:flex">
+            <span className="mb-2 text-base font-semibold text-ink-secondary">
+              随行追问
             </span>
             {[0, 1].map((i) => (
               <div key={i} className="space-y-[6px] rounded-[8px] bg-canvas p-[10px]">
@@ -126,9 +126,6 @@ export function AppShellBootSkeleton({
           />
           <span>{message}</span>
         </div>
-        <span className="font-mono text-[10px] font-medium text-ink-muted">
-          aria-busy=&quot;true&quot;
-        </span>
       </div>
     </div>
   );

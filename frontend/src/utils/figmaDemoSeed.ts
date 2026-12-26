@@ -831,6 +831,8 @@ export function seedFigmaScreenADemo(): void {
 /** DEV-only preview seed for Figma Screen O1 / O2 (First-Launch Welcome: models unconfigured, 0 docs, WASAPI ready) */
 export function seedFigmaScreenODemo(): void {
   seedFigmaScreenADemo();
+  // The welcome preview starts before a meeting, without the active demo session.
+  useMeetingStore.getState().reset();
   const prevApi = useConnectionStore.getState().apiClient;
   if (prevApi) {
     const emptyKbApi = {

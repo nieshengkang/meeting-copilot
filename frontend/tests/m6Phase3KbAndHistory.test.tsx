@@ -691,6 +691,7 @@ describe('M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign', ()
 
     // Start slow extract on kb_a -> button disabled on kb_a
     fireEvent.click(screen.getByTestId('extract-terms-btn'));
+    fireEvent.click(screen.getByTestId('confirm-extract-terms-btn'));
     expect(screen.getByTestId('extract-terms-btn')).toBeDisabled();
 
     // Switch to kb_b -> Extract button MUST immediately be enabled (not locked out by kb_a!)

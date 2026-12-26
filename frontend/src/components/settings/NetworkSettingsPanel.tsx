@@ -29,27 +29,27 @@ const NETWORK_MODES: ReadonlyArray<{
   label: string;
   desc: string;
 }> = [
-  {
-    value: 'auto',
-    label: '自动推荐',
-    desc: '优先直连，网络异常时自动回退系统代理（鉴权失败不重试）。',
-  },
-  {
-    value: 'direct',
-    label: '强制直连',
-    desc: '直接连接服务商，忽略系统与环境变量代理。',
-  },
-  {
-    value: 'system',
-    label: '系统代理',
-    desc: '使用操作系统代理设置，修改后需重启本地引擎生效。',
-  },
-  {
-    value: 'custom',
-    label: '自定义代理',
-    desc: '使用下方填写的代理服务器，密码仅在本机加密保存。',
-  },
-];
+    {
+      value: 'auto',
+      label: '自动推荐',
+      desc: '优先直连，网络异常时自动回退系统代理（鉴权失败不重试）。',
+    },
+    {
+      value: 'direct',
+      label: '强制直连',
+      desc: '直接连接服务商，忽略系统与环境变量代理。',
+    },
+    {
+      value: 'system',
+      label: '系统代理',
+      desc: '使用操作系统代理设置，修改后需重启本地引擎生效。',
+    },
+    {
+      value: 'custom',
+      label: '自定义代理',
+      desc: '使用下方填写的代理服务器，密码仅在本机加密保存。',
+    },
+  ];
 
 const PROXY_PROTOCOLS = [
   { value: 'http', label: 'HTTP' },
@@ -73,7 +73,7 @@ const STAGE_LABELS: Record<string, string> = {
   ws: '实时通道',
 };
 
-function parseProxyEndpoint(raw: string): { protocol: string; host: string; port: string } {
+function parseProxyEndpoint(raw: string): { protocol: string; host: string; port: string; } {
   const fallback = { protocol: 'http', host: '', port: '' };
   if (!raw.trim()) {
     return fallback;
@@ -103,7 +103,7 @@ function composeProxyUrl(protocol: string, host: string, port: string): string {
   return `${protocol}://${hostPart}${cleanedPort ? `:${cleanedPort}` : ''}`;
 }
 
-function CheckStatusDot({ check }: { check: NetworkCheck }) {
+function CheckStatusDot({ check }: { check: NetworkCheck; }) {
   return (
     <span
       className={cn(
@@ -276,11 +276,10 @@ export function NetworkSettingsPanel() {
     <div className="space-y-4" data-testid="settings-panel-network">
       <SettingsPageHeader
         title="网络"
-        description="配置联网方式与代理，仅对本机生效且不随导出包迁移"
+        description={activeModeMeta.desc}
         actions={
           <Button
-            variant="secondary"
-            size="sm"
+            variant="primary"
             data-testid="settings-network-diagnose-btn"
             disabled={!apiClient || networkDiagnosticsLoading}
             onClick={() => void handleDiagnose()}
@@ -288,7 +287,7 @@ export function NetworkSettingsPanel() {
             {networkDiagnosticsLoading ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin text-brand" />
             ) : (
-              <Activity className="h-3.5 w-3.5 text-ink-secondary" />
+              <Activity size={16} />
             )}
             <span>{networkDiagnosticsLoading ? '诊断中…' : '网络诊断'}</span>
           </Button>
@@ -297,11 +296,11 @@ export function NetworkSettingsPanel() {
 
       <SettingsSurface>
         {/* Group 1: 连接方式 */}
-        <SettingsGroup title="连接方式">
+        <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="text-base font-semibold">连接方式</h3>
           <div
             role="group"
             aria-label="网络连接方式"
-            className="grid grid-cols-2 gap-1 rounded-[8px] bg-subtle p-[3px] sm:grid-cols-4"
+            className="inline-flex gap-1 rounded-lg bg-subtle p-[3px]"
           >
             {NETWORK_MODES.map((mode) => {
               const active = settings.network.mode === mode.value;
@@ -319,33 +318,19 @@ export function NetworkSettingsPanel() {
                       : 'font-normal text-ink-secondary hover:text-ink-primary',
                   )}
                 >
-                  <span
-                    className={cn(
-                      'inline-flex h-[12px] w-[12px] shrink-0 items-center justify-center rounded-full border-[1.5px]',
-                      active ? 'border-brand' : 'border-border-soft bg-surface',
-                    )}
-                    aria-hidden="true"
-                  >
-                    {active ? (
-                      <span className="h-[6px] w-[6px] rounded-full bg-brand" />
-                    ) : null}
-                  </span>
                   <span className="truncate">{mode.label}</span>
                 </button>
               );
             })}
           </div>
-          <p className="mt-2.5 text-[12px] leading-[18px] text-ink-secondary">
-            {activeModeMeta.desc}
-          </p>
-        </SettingsGroup>
+        </div>
 
         {/* Group 2a: 系统代理检测（auto / system 模式） */}
         {needsSystemProxy ? (
           <SettingsGroup title="系统代理" contentClassName="mt-1">
             <SettingsRow
               label="检测当前系统代理"
-              description="读取操作系统代理配置；若企业按域名分流，建议改用自定义代理。"
+              description="读取系统代理配置。若企业按域名分流，建议改用自定义代理。"
               control={
                 <Button
                   variant="secondary"
@@ -389,8 +374,8 @@ export function NetworkSettingsPanel() {
 
         {/* Group 2b: 自定义代理服务器（custom 模式） */}
         {settings.network.mode === 'custom' ? (
-          <SettingsGroup title="代理服务器" contentClassName="mt-1">
-            <div className="divide-y divide-hairline">
+          <SettingsGroup title="代理服务器">
+            <div className="mc-proxy">
               <SettingsRow
                 htmlFor="network-proxy-protocol"
                 label="协议"
@@ -541,7 +526,7 @@ export function NetworkSettingsPanel() {
           <SettingsRow
             htmlFor="network-no-proxy"
             label="直连地址列表"
-            description="本地回环地址始终直连；支持域名后缀与内网网段，以逗号分隔。"
+            description="本地回环地址始终直连。支持域名后缀和内网网段，多个地址用逗号分隔。"
             control={
               <Input
                 id="network-no-proxy"

@@ -52,7 +52,7 @@ describe('M6-UI-002 Phase 2 — Master-Detail Settings Center & Alibaba DashScop
     fireEvent.click(screen.getByTestId('settings-verbosity-concise'));
     expect(useSettingsStore.getState().settings.explain.verbosity).toBe('concise');
 
-    // Switch to 'appearance' -> switch theme to dark & collapse sidebar + verify shortcuts table
+    // Switch to 'appearance' -> switch theme to dark & expand the compact sidebar + verify shortcuts table
     fireEvent.click(screen.getByTestId('settings-nav-appearance'));
     const appearancePanel = screen.getByTestId('settings-panel-appearance');
     expect(appearancePanel).toBeInTheDocument();
@@ -63,7 +63,11 @@ describe('M6-UI-002 Phase 2 — Master-Detail Settings Center & Alibaba DashScop
     expect(useThemeStore.getState().theme).toBe('dark');
     expect(document.documentElement.classList.contains('dark')).toBe(true);
 
-    fireEvent.click(screen.getByTestId('settings-sidebar-collapse-switch'));
+    const sidebarSwitch = screen.getByTestId('settings-sidebar-collapse-switch');
+    expect(sidebarSwitch).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(sidebarSwitch);
+    expect(useThemeStore.getState().sidebarCollapsed).toBe(false);
+    fireEvent.click(sidebarSwitch);
     expect(useThemeStore.getState().sidebarCollapsed).toBe(true);
 
     // Switch to 'diagnostics' -> technical DPAPI/safeStorage details live cleanly here

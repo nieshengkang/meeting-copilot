@@ -140,8 +140,14 @@ describe('Glossary Tab & In-Meeting Term Highlighting (M5 AC-4)', () => {
     fireEvent.click(glossaryTabBtn);
     expect(await screen.findByTestId('glossary-tab-panel')).toBeInTheDocument();
 
-    // 1. One-click auto extract
+    // 1. Review the target and confirm before extracting any term
     fireEvent.click(screen.getByTestId('extract-terms-btn'));
+    expect(extractSpy).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toHaveTextContent('正文摘录');
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+    expect(extractSpy).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('extract-terms-btn'));
+    fireEvent.click(screen.getByTestId('confirm-extract-terms-btn'));
     await waitFor(() => {
       expect(extractSpy).toHaveBeenCalledWith('default');
     });
