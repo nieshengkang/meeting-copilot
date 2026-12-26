@@ -1,0 +1,156 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { analyze } from '../src/review/report';
+import type { ReviewSnapshot } from '../src/review/sources';
+import { LocalCoreApiClient } from '../src/services/apiClient';
+import { useConnectionStore } from '../src/stores/connectionStore';
+import type { HistoryMeetingItem } from '../src/types/contract';
+
+let HistoryPage: typeof import('../src/pages/HistoryPage').HistoryPage;
+beforeAll(async () => {
+  vi.stubEnv('MODE', 'review');
+  ({ HistoryPage } = await import('../src/pages/HistoryPage'));
+});
+afterAll(() => vi.unstubAllEnvs());
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  useConnectionStore.setState({ apiClient: null });
+});
+
+function meeting(id: string, day: number): HistoryMeetingItem {
+  return {
+    id, status: 'ended', source_mode: 'live', title: '合成会议' + id,
+    started_at: '2025-01-0' + day + 'T10:00:00Z', ended_at: '2025-01-0' + day + 'T11:00:00Z',
+    duration_s: 3600, utterance_count: 1, speaker_count: 1, has_summary: false, segment_count: 0,
+  };
+}
+
+/** Exercise the actual HistoryPage and client. Transport and worker scheduling are local doubles. */
+async function fixture() {
+  const rows = [meeting('A', 2), meeting('B', 1)];
+  const reads: { id: string; signal?: AbortSignal | null }[] = [];
+  const analyzed: string[] = [];
+  const pause = { next: false };
+  let finishSummary!: () => void;
+  let releaseRead!: () => void;
+  const summary = new Promise<void>(resolve => { finishSummary = resolve; });
+  const delayed = new Promise<void>(resolve => { releaseRead = resolve; });
+  vi.stubGlobal('Worker', class {
+    onmessage?: (event: { data: ReturnType<typeof analyze> }) => void;
+    terminate = vi.fn();
+    postMessage(snapshot: ReviewSnapshot) {
+      analyzed.push(snapshot.scope.current.id);
+      queueMicrotask(() => this.onmessage?.({ data: analyze(snapshot) }));
+    }
+  });
+  const api = new LocalCoreApiClient({
+    baseUrl: 'http://127.0.0.1:1', token: 'local-fixture',
+    fetchFn: async (input, init) => {
+      const [, id, field] = new URL(String(input)).pathname.split('/').slice(3);
+      if (!id) return Response.json({ items: String(input).includes('/kbs') ? [] : rows, total: rows.length });
+      if (init?.method === 'DELETE') {
+        rows.splice(rows.findIndex(row => row.id === id), 1);
+        return Response.json({ meeting_id: id, deleted: true });
+      }
+      if (field === 'summary') {
+        if (init?.method === 'GET') return Response.json({}, { status: 404 });
+        await summary;
+        return Response.json({ meeting_id: id, content_md: '迟到的纪要', revision: 1, template_id: 'prd_review' });
+      }
+      if (field === 'utterances') {
+        reads.push({ id, signal: init?.signal });
+        if (pause.next) {
+          pause.next = false;
+          await delayed; // Simulate a host that delivers a response despite cancellation.
+        }
+        return Response.json({ items: [{
+          meeting_id: id, utterance_id: 'u', speaker_id: 'spk', speaker_name: '甲',
+          start_ms: 0, end_ms: 1000, text: '决定退款上限为' + (id === 'A' ? '100' : '200') + '元。',
+        }] });
+      }
+      return Response.json({ items: [] });
+    },
+  });
+  useConnectionStore.setState({ apiClient: api, bridgeAvailable: true, wsState: 'connected' });
+  render(<HistoryPage />);
+  await screen.findByTestId('history-generate-summary-btn');
+  await waitFor(() => expect(reads.length).toBeGreaterThan(0));
+  return { finishSummary, releaseRead, reads, pause, rows, analyzed };
+}
+
+async function openReview() {
+  fireEvent.click(screen.getByTestId('history-sidebar-mode-review'));
+  await screen.findByLabelText('评审会议', {}, { timeout: 3000 });
+}
+const pick = (id: string) => fireEvent.change(screen.getByLabelText('评审会议'), { target: { value: id } });
+const sidebar = (id: string) => within(screen.getByTestId('history-meeting-item-' + id))
+  .getByRole('button', { name: /^合成会议/ });
+const submit = () => fireEvent.click(screen.getByRole('button', { name: '生成评审草稿' }));
+
+describe('H11 / M03 / M04 · 历史页选会与本地草稿的生存期', () => {
+  it('左栏 A 到下拉 B 再点左栏 A，实际初读、复核和展示均使用 A', async () => {
+    const { reads, analyzed } = await fixture();
+    await openReview();
+    expect(screen.getByLabelText('评审会议')).toHaveValue('A');
+    pick('B');
+    expect(sidebar('B')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(sidebar('A'));
+    expect(screen.getByLabelText('评审会议')).toHaveValue('A');
+    reads.length = 0;
+    submit();
+    expect(await screen.findByText(/合成会议A · 全场评审/)).toBeVisible();
+    expect(reads.map(x => x.id)).toEqual(['A', 'A']);
+    expect(analyzed).toEqual(['A']);
+  });
+
+  it('A 的纪要迟到不清空 B 的草稿，B 的转写发生变化才清空', async () => {
+    const { finishSummary, rows, analyzed } = await fixture();
+    fireEvent.click(screen.getByTestId('history-generate-summary-btn'));
+    await openReview();
+    pick('B');
+    submit();
+    await screen.findByText('需求对照');
+    await act(async () => { finishSummary(); });
+    await screen.findByTestId('summary-badge-A');
+    expect(screen.getByText(/合成会议B · 全场评审/)).toBeVisible();
+    expect(sidebar('B')).toHaveAttribute('aria-pressed', 'true');
+    expect(analyzed).toEqual(['B']);
+    rows[1].utterance_count++;
+    fireEvent.click(screen.getByTestId('refresh-history-btn'));
+    expect(await screen.findByLabelText('评审会议')).toHaveValue('B');
+    expect(screen.queryByText('需求对照')).not.toBeInTheDocument();
+  });
+
+  it.each(['换会', '关闭'] as const)('%s 中止正在读取的请求，迟到结果不能恢复，重开仍能生成', async action => {
+    const { reads, pause, releaseRead, analyzed } = await fixture();
+    await openReview();
+    pick('B');
+    pause.next = true;
+    submit();
+    await waitFor(() => expect(reads.at(-1)?.id).toBe('B'));
+    const signal = reads.at(-1)?.signal;
+    expect(signal?.aborted).toBe(false);
+    if (action === '换会') fireEvent.click(sidebar('A'));
+    else fireEvent.click(screen.getByTestId('history-sidebar-mode-meetings'));
+    expect(signal?.aborted).toBe(true);
+    await act(async () => { releaseRead(); });
+    expect(analyzed).toEqual([]);
+    if (action === '关闭') await openReview();
+    submit();
+    await screen.findByText('需求对照');
+    expect(analyzed).toEqual([action === '换会' ? 'A' : 'B']);
+  });
+
+  it('在历史页删除正在评审的记录时清掉草稿，不自动改用下一场', async () => {
+    await fixture();
+    await openReview();
+    submit();
+    await screen.findByText('需求对照');
+    fireEvent.click(screen.getByTestId('delete-meeting-btn-A'));
+    fireEvent.click(await screen.findByTestId('confirm-delete-meeting-btn-A'));
+    expect(await screen.findByLabelText('评审会议')).toHaveValue('');
+    expect(screen.queryByText('需求对照')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '生成评审草稿' })).toBeDisabled();
+  });
+});

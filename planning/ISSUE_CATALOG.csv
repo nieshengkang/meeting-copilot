@@ -132,3 +132,10 @@ M23-QA-002,集成回归与失败恢复,qa,23,P0,REVIEW,M23-QA-001/M23-BE-004/M23
 M23-QA-003,Windows 和实云验收,qa,23,P0,BLOCKED,M23-QA-002,planning/issues/wave-23/M23-QA-003.md,planning/progress/2026-12-26/wave-23/ACCEPTANCE_REPORT.md,S14 等待独立实测范围与费用授权
 M23-BE-007,重生成与新段隔离,backend,23,P0,REVIEW,M23-GOV-001,planning/issues/wave-23/M23-BE-007.md,planning/progress/2026-12-26/wave-23/M23-BE-007/EVIDENCE.md,CCR-026 第一批 S05、S06
 M23-INT-001,敏感信息及发送保护,integration,23,P0,REVIEW,M23-GOV-001,planning/issues/wave-23/M23-INT-001.md,planning/progress/2026-12-26/wave-23/M23-INT-001/EVIDENCE.md,CCR-026 第一批 S01、S08、S10
+M23-QA-004,第一批独立交叉复核与反例闭环,qa,23,P0,REVIEW,M23-QA-002,planning/WAVE_24_27_PLAN.md,planning/progress/2026-12-26/wave-24-27/REVIEW.md,原 12 项与补充反例离线复验
+M24-FE-001,需求变更对照与业务风险,frontend,24,P0,REVIEW,M23-QA-002,planning/WAVE_24_27_PLAN.md,planning/progress/2026-12-26/wave-24-27/ACCEPTANCE.md,CCR-027 本地候选
+M25-FE-001,决策变化撤回及未决追踪,frontend,25,P0,REVIEW,M24-FE-001,planning/WAVE_24_27_PLAN.md,planning/progress/2026-12-26/wave-24-27/ACCEPTANCE.md,CCR-027 本地候选
+M26-FE-001,技术影响及验收用例草稿,frontend,26,P0,REVIEW,M24-FE-001,planning/WAVE_24_27_PLAN.md,planning/progress/2026-12-26/wave-24-27/ACCEPTANCE.md,CCR-027 本地候选
+M27-FE-001,会前准备与跨会议追踪,frontend,27,P0,REVIEW,M25-FE-001,planning/WAVE_24_27_PLAN.md,planning/progress/2026-12-26/wave-24-27/ACCEPTANCE.md,CCR-027 本地候选
+M27-BE-001,独立只读 MCP 提示流程,backend,27,P0,REVIEW,M23-QA-002,planning/WAVE_24_27_PLAN.md,planning/progress/2026-12-26/wave-24-27/ACCEPTANCE.md,CCR-027 显式启用的源码入口
+M27-INT-001,历史页整合与候选交付核查,integration,27,P0,REVIEW,M23-QA-004/M24-FE-001/M25-FE-001/M26-FE-001/M27-FE-001/M27-BE-001,planning/WAVE_24_27_PLAN.md,planning/progress/2026-12-26/wave-24-27/ACCEPTANCE.md,CCR-027 离线门禁和构建隔离

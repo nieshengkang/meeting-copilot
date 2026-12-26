@@ -2,18 +2,19 @@
 
 > 唯一当前状态入口。严禁靠聊天历史推测项目进度；本文件保持“一页纸”精简，历史版本归档至 `planning/history/`。
 
-- **PROJECT** · `Meeting Copilot（Wave 23 第一批）`
+- **PROJECT** · `Meeting Copilot（Wave 23 第一批及 Wave 24～27 本地候选）`
 - **MODE**: `FULL`
-- **STATE_VERSION**: `101.0`
+- **STATE_VERSION**: `102.0`
 - **UPDATED_AT**: `2026-12-26`
 - **CURRENT_PHASE** · `W2 WAVE_IN_PROGRESS` · `feat/wave23-agent-trust-core`，基于 `develop@b35d638`。
 - **V1_14_1_PHASE_SNAPSHOT**: `V1_14_1_HOTFIX_PREP（v1.14.0 实机验收捕获 DEF-01 实云 502 invalid_due_text 后，已在 chore/v1.14.1-release 修复 DEF-01/DEF-02 并补回归测试；Meeting-Copilot-Setup-1.14.1-x64.exe 已构建核验（262.32 MB，SHA256 4187DA52...76D6BBA，冒烟 12/12，verify-update-assets PASS 12/FAIL 0，MCP fail-closed 8 工具，实云复验真实会议 mtg_2b9abdac875a HTTP 200 提取 13 条）；待人工 CTO 批准合并 PR 并打 v1.14.1 tag）`
-- **CURRENT_STATUS** · Wave 23-R1 [交付核查](planning/progress/2026-12-26/wave-23/M23-QA-002/EVIDENCE.md)已补修 H01 跨包尾注遗漏。受测树 `d87fc8a`。离线后端 969、前端 456、E2E 44 项通过，冻结集 64/64。13 项 REVIEW，M23-QA-003 BLOCKED。[本地 PR 草稿](planning/progress/2026-12-26/wave-23/M23-QA-002/PR_DRAFT.md)未提交远端。
+- **CURRENT_STATUS** · [本地交付核查](planning/progress/2026-12-26/wave-24-27/ACCEPTANCE.md)受测树 `2e1632e`。原 12 项及补充反例通过[独立复审](planning/progress/2026-12-26/wave-24-27/REVIEW.md)。后端 1,120、前端 647、E2E 44 通过，冻结集 64/64。Wave 23～27 共 20 项 REVIEW，M23-QA-003 BLOCKED。[本地 PR 草稿](planning/progress/2026-12-26/wave-24-27/PR_DRAFT.md)未提交远端。
 - **V1_14_1_STATUS_SNAPSHOT**: `RELEASE_CANDIDATE_V1_14_1（Meeting-Copilot-Setup-1.14.1-x64.exe 275,065,671 B / 262.32 MB，SHA256 4187DA52D2941E8BA11C679DD681537D28FD7F13960D6AEDB7E47FE3976D6BBA；verify-update-assets PASS 12 / FAIL 0；未签名 / 未配更新源；本次不自动上传 GitHub Release）`
 - **VERIFIED_BASELINE**: `develop = 6e809b6（含 PR #139/#140/#141/#143，同步 v1.13.3）；Meeting-Copilot-Setup-1.13.3-x64.exe（274,938,199 B，SHA256 9CFC0A61CC5D3ED075D7807FD13D3CF70C738E5D6E76B54945BA12272711A246）`
-- **NEXT_PHASE** · 核心交付评审。S14 真机与实云对照、T5、启用、合入与发布另批。
+- **NEXT_PHASE** · 第一批交付及新增本地候选评审。S14 真机与实云对照、T5、正式纳入产品、启用、合入与发布另批。
 - **V1_14_1_NEXT_SNAPSHOT**: `待人工 CTO 批准：① 合并 chore/v1.14.1-release → develop 与 → main；② 打 v1.14.1 tag（及是否上传 GitHub Release）；③ 后续干净 VM GUI/UAC S7 与真人口播腾讯会议实测`
-- **CURRENT_AUTHORIZATION** · 2026-12-26 人工 CTO 批准 Wave 23 第一批 T1～T4、T6～T8 全 A，批准 CCR、技术契约、规划及验收文档同步并直接开工。 同日批准 R1、R2、R3 全 A 及相应技术契约、文件范围、全部 12 项修复、回归和复审。S14 未授权。
+- **CURRENT_AUTHORIZATION** · 2026-12-26 人工 CTO 批准 Wave 23 第一批 T1～T4、T6～T8 全 A，批准 CCR、技术契约、规划及验收文档同步并直接开工。同日批准 R1、R2、R3 全 A 及相应技术契约、文件范围、全部 12 项修复、回归和复审。随后要求连续完成 Wave 23～27 路线并允许并行，智能体上限 10。S14 未授权。
+- **WAVE_24_27** · [任务与验收](planning/WAVE_24_27_PLAN.md) · [CCR-027 隔离范围](planning/ccr/CCR-027-local-review-candidate.md) · [使用说明](planning/progress/2026-12-26/wave-24-27/GUIDE.md)。Vite review 和独立 MCP 提示均显式选择，默认关闭，无新增持久化或对外模型调用。
 - **V1_14_1_AUTHORIZATION_SNAPSHOT**: 2026-12-25 人工 CTO 已批准并完成 `v1.14.0` 合入与打 tag（未上传 Release），随后授权实机测试并指示**切隔离分支修复 `DEF-01`（及 `DEF-02`）、补充真实 JSON 回归测试并准备 `v1.14.1`**。**仍未授权合并 `v1.14.1` 至 `develop`/`main`、打 `v1.14.1` tag 或上传 GitHub Release。**
 - **WAVE_23** · [25 号产品裁决](docs/01-prd/25-Wave23-会中回答与纪要引用增量裁决-v1.0.md) · [OD-046](planning/OPEN_DECISIONS.md) CLOSED（2026-12-26，D1～D5 全部选 A）。[规划](planning/WAVE_23_PLAN.md) 第一批共 14 项，含独立实测卡。[CCR-026](planning/ccr/CCR-026-wave23-agent-trust-draft.md) 的 T5 五项候选不派发。
 - **WAVE_22**: [计划](planning/WAVE_22_PLAN.md) · [决策台账](planning/OPEN_DECISIONS.md)（OD-044/045 CLOSED） · [任务目录](planning/ISSUE_CATALOG.csv) · [阻断队列](planning/BLOCKED_QUEUE.md) · [Tier 2 报告](planning/progress/2026-12-25/wave-22/mcp/TIER2_ACCEPTANCE_REPORT.md) · [OPS 报告](planning/progress/2026-12-25/wave-22/ops/ACCEPTANCE_REPORT.md)。OD-031/032/035/041/042 仍 OPEN。`origin/develop` 保持 `MCP_ACTION_ITEMS_BUILD_ENABLED=False`（默认 8 工具）。`M22-OPS-001` 干净 VM/GUI/UAC、真云/真声卡/真桌面与登录态外部 LLM `tools/call` 仍为 `NOT_EXECUTED`。

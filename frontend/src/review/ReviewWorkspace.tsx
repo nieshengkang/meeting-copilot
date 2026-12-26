@@ -1,0 +1,202 @@
+import { useEffect, useRef, useState } from 'react';
+import { Loader2, RotateCcw, ScanSearch, ShieldCheck, SlidersHorizontal } from 'lucide-react';
+import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '../components/ui';
+import type { HistoryMeetingItem } from '../types/contract';
+import type { AcceptanceDraft } from './model';
+import { ReviewResults, sourceLabel, type ReviewOutput } from './ReviewResults';
+import { reviewRequest, SourcePicker } from './SourcePicker';
+import { runAnalysis } from './run';
+import {
+  checkSnapshot, eligibleMeeting, readSnapshot, ScopeError,
+  type MeetingChoice, type ReviewReader, type ReviewScope, type Source,
+} from './sources';
+
+interface Props {
+  api: ReviewReader;
+  meetings: HistoryMeetingItem[];
+  total: number;
+  selectedId: string | null;
+  onSelect?: (meeting?: MeetingChoice) => void;
+  onJump: (meetingId: string, utteranceId: string, meta: {
+    title: string; started_at: string; source_mode: string;
+  }) => void;
+}
+
+export default function ReviewWorkspace(props: Props) {
+  // Only inputs of this draft own its lifetime. A late summary badge for an
+  // unrelated meeting changes the list identity without changing our evidence.
+  const [owner, setOwner] = useState({ api: props.api, meetings: [] as MeetingChoice[], generation: 0 });
+  const changed = owner.meetings.some((selected, index) => {
+    if (!index && props.onSelect && props.selectedId !== selected.id) return true;
+    const row = props.meetings.find(m => m.id === selected.id);
+    if (selected.offset > 0) return !!row || selected.offset >= props.total;
+    return !row || !eligibleMeeting(row) || row.title !== selected.title ||
+      row.started_at !== selected.started_at || row.ended_at !== selected.ended_at ||
+      row.utterance_count !== selected.utterance_count;
+  });
+  if (props.api !== owner.api || changed) {
+    setOwner({ api: props.api, meetings: [], generation: owner.generation + 1 });
+    return null;
+  }
+  return <Workspace key={owner.generation} {...props}
+    track={scope => setOwner({ ...owner, meetings: scope ? [scope.current, ...scope.prior] : [] })} />;
+}
+
+function Workspace({ api, meetings, selectedId, onSelect, total, onJump, track }: Props & {
+  track: (scope?: ReviewScope) => void;
+}) {
+  const pending = useRef<ReturnType<typeof reviewRequest>>();
+  const [busy, setBusy] = useState(false);
+  const [initial, setInitial] = useState<ReviewScope>();
+  const [result, setResult] = useState<ReviewOutput>();
+  const [error, setError] = useState('');
+  const [preview, setPreview] = useState<Source | 'checking'>();
+  const [pickerId, setPickerId] = useState(0);
+  useEffect(() => () => pending.current?.abort(), []);
+
+  function nextRequest() {
+    pending.current?.abort();
+    pending.current = reviewRequest(() => {
+      clear();
+      setError('读取资料或分析超时，已取消本次操作。请缩小范围后重试。');
+    });
+    return pending.current;
+  }
+  function cancel() {
+    pending.current?.abort();
+    if (!result) track();
+    setPreview(undefined);
+    setBusy(false);
+  }
+  function clear(restore?: ReviewScope) {
+    cancel();
+    track(restore);
+    setError('');
+    setInitial(restore);
+    setResult(undefined);
+    setPickerId(n => n + 1);
+  }
+  function expire() {
+    clear();
+    setError('原资料已变更、已删除或暂时无法读取。已清除草稿，请刷新列表后重新选择。');
+  }
+  async function start(scope: ReviewScope) {
+    const { signal, finish } = nextRequest();
+    track(scope);
+    setBusy(true);
+    setError('');
+    try {
+      const snapshot = await readSnapshot(api, scope, signal);
+      const report = await runAnalysis(snapshot, signal);
+      await checkSnapshot(api, snapshot, signal);
+      if (signal.aborted) return;
+      const sources = new Map<string, Source>();
+      for (const source of [...snapshot.speeches, ...snapshot.baseline]) sources.set(source.id, source);
+      setResult({ ...report, snapshot, sources });
+      setInitial(undefined);
+    } catch (err) {
+      if (!signal.aborted) {
+        track();
+        setError(err instanceof ScopeError
+          ? err.message : '无法读取完整资料或完成本地分析，未保留部分结果。请刷新后重试。');
+      }
+    } finally {
+      finish();
+      if (!signal.aborted) setBusy(false);
+    }
+  }
+  async function inspect(source: Source) {
+    if (!result) return;
+    const { signal, finish } = nextRequest();
+    setPreview('checking');
+    try {
+      await checkSnapshot(api, result.snapshot, signal);
+      if (!signal.aborted) setPreview(source);
+    } catch {
+      if (!signal.aborted) expire();
+    } finally {
+      finish();
+    }
+  }
+  async function copy(draft: AcceptanceDraft) {
+    if (!result || !navigator.clipboard?.writeText) return false;
+    const { signal, finish } = nextRequest();
+    const notes = draft.sourceIds.map(key => result.sources.get(key)!);
+    try {
+      await checkSnapshot(api, result.snapshot, signal);
+    } catch {
+      if (!signal.aborted) expire();
+      return false;
+    } finally {
+      finish();
+    }
+    if (signal.aborted) return false;
+    try {
+      await navigator.clipboard.writeText([
+        '【验收草稿 · 待核对】' + draft.title, '前提　' + draft.given,
+        '操作　' + draft.when, '预期　' + draft.then, ...notes.map(s => '出处　' + sourceLabel(s)),
+      ].join('\n'));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  return (
+    <section aria-label="本地需求评审" className="min-h-0 flex-1 overflow-y-auto rounded-2xl border border-hairline bg-surface p-5 text-ink-primary lg:mt-[18px] xl:p-6">
+      <div className="mx-auto max-w-4xl space-y-5">
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="rounded-xl bg-brand-soft p-2.5 text-brand dark:text-brand-hover"><ScanSearch className="h-5 w-5" /></div>
+            <div>
+              <h2 className="text-[17px] font-bold">需求评审</h2>
+              <span className="flex items-center gap-1 text-xs text-ink-muted">
+                <ShieldCheck className="h-3.5 w-3.5" />本机分析 · 草稿仅在本页保留
+              </span>
+            </div>
+          </div>
+          {result && (
+            <div className="flex items-center gap-1">
+              <Button size="sm" onClick={() => clear(result.snapshot.scope)}>
+                <SlidersHorizontal className="h-3.5 w-3.5" />调整资料
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => clear()}>
+                <RotateCcw className="h-3.5 w-3.5" />清空
+              </Button>
+            </div>
+          )}
+        </header>
+        {error && <p role="alert" className="rounded-lg bg-status-danger/10 p-3 text-xs text-status-danger">{error}</p>}
+        {result ? (
+          <ReviewResults result={result} inspect={inspect} copy={copy} />
+        ) : (
+          <>
+            <p className="rounded-xl bg-subtle p-3 text-[13px] leading-6 text-ink-secondary">
+              对照需求变更、追踪决策，起草技术检查项和验收用例。只在本机读取所选会议双方的定稿发言和对照文档，不调用云模型，不改写纪要或待办。
+            </p>
+            <SourcePicker key={pickerId} api={api} meetings={meetings} total={total} selectedId={selectedId}
+              onSelect={onSelect} initial={initial} loading={busy} onStart={start} onCancel={cancel} />
+          </>
+        )}
+      </div>
+      <Dialog open={!!preview} onOpenChange={open => { if (!open) cancel(); }}>
+        <DialogContent className="max-w-[min(620px,92vw)]">
+          <DialogTitle>核对原始出处</DialogTitle>
+          <DialogDescription className="break-words">
+            {preview && preview !== 'checking' ? sourceLabel(preview) : '正在核对原记录…'}
+          </DialogDescription>
+          {preview && preview !== 'checking' ? (
+            <>
+              <blockquote className="max-h-[50vh] overflow-y-auto whitespace-pre-wrap break-words rounded-xl bg-subtle p-4 text-sm leading-7">{preview.text}</blockquote>
+              {'utteranceId' in preview && (
+                <Button className="justify-self-end" onClick={() => onJump(preview.meetingId, preview.utteranceId, {
+                  title: preview.meetingTitle, started_at: preview.startedAt, source_mode: 'live',
+                })}>离开草稿并定位转写</Button>
+              )}
+            </>
+          ) : <Loader2 className="h-5 w-5 animate-spin text-brand" />}
+        </DialogContent>
+      </Dialog>
+    </section>
+  );
+}

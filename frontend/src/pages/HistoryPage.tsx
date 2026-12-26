@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -93,6 +93,11 @@ import type {
 } from '../types/contract';
 
 export type HistoryDetailTab = 'summary' | 'explain' | 'transcript' | 'qa' | 'actions';
+
+// The isolated review build is opt-in. No renderer setting can enable it in a normal build.
+const ReviewWorkspace = import.meta.env.MODE === 'review'
+  ? lazy(() => import('../review/ReviewWorkspace'))
+  : null;
 
 export type MeetingDateGroupKey = 'today' | 'week' | 'earlier';
 
@@ -339,7 +344,8 @@ export function HistoryPage({
   const [selectedMeetingId, setSelectedMeetingId] = useState<string | null>(
     initialMeetingId,
   );
-  const [viewMode, setViewMode] = useState<'meetings' | 'all_actions'>('meetings');
+  const [viewMode, setViewMode] = useState<'meetings' | 'all_actions' | 'review'>('meetings');
+  const reviewing = viewMode === 'review';
   const [externalMeetingMeta, setExternalMeetingMeta] = useState<HistoryMeetingItem | null>(null);
   const externalMeetingMetaRef = useRef<HistoryMeetingItem | null>(null);
   externalMeetingMetaRef.current = externalMeetingMeta;
@@ -522,6 +528,7 @@ export function HistoryPage({
 
   // Selection-driven detail loading with strict async cancellation & monotonic request ID guard
   useEffect(() => {
+    if (reviewing) return;
     let cancelled = false;
     const reqId = ++detailReqIdRef.current;
 
@@ -633,7 +640,7 @@ export function HistoryPage({
     return () => {
       cancelled = true;
     };
-  }, [selectedMeetingId, apiClient]);
+  }, [selectedMeetingId, apiClient, reviewing]);
 
   const refreshActionItems = useCallback(async () => {
     if (!apiClient || !selectedMeetingId || typeof apiClient.getMeetingActionItems !== 'function') {
@@ -838,8 +845,9 @@ export function HistoryPage({
       setConfirmDeleteMeeting(null);
       const remaining = meetingsRef.current.filter((m) => m.id !== meetingId);
       setMeetings(remaining);
+      if (externalMeetingMetaRef.current?.id === meetingId) setExternalMeetingMeta(null);
       if (activeMeetingIdRef.current === meetingId) {
-        setSelectedMeetingId(remaining[0]?.id ?? null);
+        setSelectedMeetingId(reviewing ? null : remaining[0]?.id ?? null);
       }
       setSearchHits((prev) => prev.filter((hit) => hit.meeting_id !== meetingId));
       setTotalMeetings((prev) => Math.max(0, prev - 1));
@@ -1746,6 +1754,24 @@ function renderBentoLines(
               <CheckSquare className="h-3 w-3" />
               <span>跨会待办</span>
             </button>
+            {ReviewWorkspace && (
+              <button
+                type="button"
+                data-testid="history-sidebar-mode-review"
+                disabled={editingSummary}
+                title={editingSummary ? '请先保存或取消纪要编辑' : '本地需求评审'}
+                aria-pressed={viewMode === 'review'}
+                onClick={() => setViewMode('review')}
+                className={cn(
+                  'flex-1 rounded-[6px] py-1 font-medium transition-colors',
+                  viewMode === 'review'
+                    ? 'bg-surface font-semibold text-brand shadow-sm dark:text-brand-hover'
+                    : 'text-ink-secondary hover:text-ink-primary',
+                )}
+              >
+                需求评审
+              </button>
+            )}
           </div>
           <form
             onSubmit={(e) => void handleRunSearch(e)}
@@ -1904,6 +1930,7 @@ function renderBentoLines(
                             >
                               <button
                                 type="button"
+                                aria-pressed={selected}
                                 onClick={() => {
                                   setSelectedMeetingId(item.id);
                                   setHighlightedUtteranceId(null);
@@ -2016,6 +2043,22 @@ function renderBentoLines(
                 </span>
               </div>
             </div>
+          ) : viewMode === 'review' && ReviewWorkspace ? (
+            <Suspense fallback={<div role="status" className="p-6 text-sm text-ink-secondary">正在加载本地评审…</div>}>
+              <ReviewWorkspace
+                api={apiClient}
+                meetings={meetings}
+                total={totalMeetings}
+                selectedId={selectedMeetingId}
+                onSelect={meeting => {
+                  setExternalMeetingMeta(meeting?.offset ? meeting : null);
+                  setSelectedMeetingId(meeting?.id ?? null);
+                  setHighlightedUtteranceId(null);
+                  setHighlightedSegmentId(null);
+                }}
+                onJump={handleJumpToMeetingUtterance}
+              />
+            </Suspense>
           ) : !selectedMeeting ? (
             <div className="flex flex-1 items-center justify-center rounded-[16px] border border-[#E2E9F5] bg-surface p-8 dark:border-hairline">
               <EmptyState
