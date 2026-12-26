@@ -45,6 +45,7 @@ import {
   cn,
 } from '../components/ui';
 import { getCopilotBridge } from '../services/bridgeClient';
+import { useStopMeetingConfirmation } from '../hooks/useStopMeetingConfirmation';
 import {
   resolveActiveRuntimeProfile,
   useConnectionStore,
@@ -228,6 +229,7 @@ export function MeetingPage({
     meetingId,
     hydratedMeetingId,
     meetingTitle,
+    startTitleDraft,
     selectedKbIds,
     meetingState,
     elapsedMs,
@@ -290,8 +292,6 @@ export function MeetingPage({
     syncBookmarksFromStorage,
     backgroundSummary,
     clearBackgroundSummary,
-    stopConfirmRequestSeq,
-    confirmStopMeeting,
     recluster,
     requestReclusterSuggestions,
     applyReclusterSuggestions,
@@ -318,7 +318,7 @@ export function MeetingPage({
   );
 
   // Wave 8 P0 (M8-FE-001): Stop confirmation modal (does NOT stop recording until confirmed)
-  const [stopConfirmOpen, setStopConfirmOpen] = useState(false);
+  const { canRequestStop, stopConfirmOpen, setStopConfirmOpen, confirmStopMeeting } = useStopMeetingConfirmation('main');
   const [autoGenerateSummaryOnStop, setAutoGenerateSummaryOnStop] = useState(true);
   const cancelStopBtnRef = useRef<HTMLButtonElement | null>(null);
   const lastBackgroundSummaryNoticeRef = useRef<string | null>(null);
@@ -336,15 +336,6 @@ export function MeetingPage({
       setContextOpen(false);
     }
   }, [meetingId, meetingState]);
-
-  // M21-INT-001: 托盘/全局入口 → 打开同一个结束确认框（与主窗按钮同一条确认路径）
-  useEffect(() => {
-    if (stopConfirmRequestSeq === 0) {
-      return;
-    }
-    useMeetingStore.setState({ stopConfirmRequestSeq: 0 });
-    setStopConfirmOpen(true);
-  }, [stopConfirmRequestSeq]);
 
   // M21-INT-001: 纪要成功/失败通知统一由 backgroundSummary 的终态触发（只通知一次）
   useEffect(() => {
@@ -781,6 +772,7 @@ export function MeetingPage({
     isActive,
     showAsk,
     stopConfirmOpen,
+    setStopConfirmOpen,
     replayModalOpen,
     privacyModalOpen,
     citationSheetOpen,
@@ -836,7 +828,6 @@ export function MeetingPage({
     }
     try {
       requestStartListening(sendControl, {
-        meeting_title: meetingTitle.trim() || undefined,
         mic_enabled: micEnabled,
         ...(isProduction ? { source_mode: 'live' } : {}),
         ...(selectedKbIds.length > 0 ? { kb_ids: selectedKbIds } : {}),
@@ -872,7 +863,6 @@ export function MeetingPage({
   const handleConfirmStopMeeting = () => {
     const shouldSummarize = autoGenerateSummaryOnStop;
     const displayTitle = meetingTitle.trim() || '当前会议';
-    setStopConfirmOpen(false);
     try {
       // M21-INT-001：统一结束协调入口——锁目标会议/自动生成选项，只发一次 stop；
       // 等 status idle + 按会议 ID 核验 ended 之后才按会议 ID 触发一次生成。
@@ -1061,7 +1051,7 @@ export function MeetingPage({
 
   const handleSubmitAsk = async (questionOverride?: string) => {
     const q = (questionOverride ?? askDraft.question).trim();
-    if (!q) {
+    if (!q || !isConnected) {
       return;
     }
     if (!apiClient) {
@@ -1130,7 +1120,7 @@ export function MeetingPage({
                 key={preset}
                 type="button"
                 data-testid={`quick-ask-capsule-${idx}`}
-                disabled={askingQuestion}
+                disabled={askingQuestion || !isConnected}
                 onClick={() => handleQuickCapsuleClick(preset)}
                 className="rounded-full border border-hairline bg-subtle px-2.5 py-0.5 text-[11px] font-normal text-ink-primary transition-colors hover:border-callout-border hover:bg-brand-soft hover:text-brand disabled:opacity-50 dark:hover:text-brand-hover"
               >
@@ -1156,18 +1146,21 @@ export function MeetingPage({
           }}
           aria-label="会中追问输入框"
           title="快捷键 Alt+Shift+Q 聚焦 · 回车发送"
-          placeholder="输入问题，或选中左侧原句…"
+          placeholder="查历史需求，或选中左侧原句…"
           className="h-8 min-w-0 bg-transparent text-sm text-ink-primary outline-none placeholder:text-ink-muted"
         />
 
         <div className="flex items-center justify-between">
-          <span className="flex items-center gap-2 text-xs text-ink-muted"><CornerDownLeft size={13}/> Enter 发送</span>
+          <span className="flex items-center gap-2 text-xs text-ink-muted">
+            {isConnected ? <><CornerDownLeft size={13}/> Enter 发送</> : '连接已断开，草稿已保留'}
+          </span>
         <button
           type="button"
           data-testid="bottom-ask-submit-btn"
           aria-label="发送追问"
           title="发送追问 (Enter)"
           disabled={
+            !isConnected ||
             askingQuestion ||
             !askDraft.question.trim() ||
             !apiClient ||
@@ -1528,7 +1521,7 @@ export function MeetingPage({
           </label>
           <div className="mt-3 flex h-10 items-center gap-2 rounded-[9px] border border-border-soft px-3 focus-within:border-brand-bright focus-within:ring-2 focus-within:ring-brand/15">
             <PencilLine size={15} className="text-ink-muted"/>
-            <input id="meeting-title-input" type="text" value={meetingTitle} onChange={e => setMeetingTitle(e.target.value)}
+            <input id="meeting-title-input" type="text" value={startTitleDraft} onChange={e => setMeetingTitle(e.target.value)}
               placeholder="输入会议主题" className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-ink-muted"/>
           </div>
           <div className="mt-5" data-testid={showReadinessChecklist ? 'meeting-readiness-checklist' : undefined}>
@@ -1680,6 +1673,14 @@ export function MeetingPage({
         {!preparation && (
           <header data-testid="meeting-top-bar" className="meeting-controls flex min-h-[68px] shrink-0 flex-wrap items-center gap-x-2 gap-y-2 border-b bg-surface px-3 py-2 xl:gap-x-3 xl:px-5">
             {recording}
+            {meetingState === 'idle' && (
+              <label className="flex h-9 min-w-36 flex-1 items-center gap-2 rounded-lg border border-border-soft px-3 focus-within:border-brand-bright">
+                <PencilLine size={15} className="shrink-0 text-ink-muted" aria-hidden="true" />
+                <input id="meeting-title-input" type="text" aria-label="新会议主题" placeholder="新会议主题（选填）"
+                  value={startTitleDraft} onChange={e => setMeetingTitle(e.target.value)}
+                  className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-ink-muted" />
+              </label>
+            )}
             <AudioLevelMeter
               loopbackLevel={audioLevels.loopback}
               micLevel={audioLevels.mic}
@@ -1744,7 +1745,7 @@ export function MeetingPage({
                 <button
                   type="button"
                   data-testid="meeting-stop-btn"
-                  disabled={!isConnected}
+                  disabled={!isConnected || !canRequestStop}
                   onClick={handleRequestStopMeeting}
                   className="inline-flex h-[37px] shrink-0 items-center gap-1 rounded-[8px] border border-border-soft bg-surface px-[12px] text-[12.5px] font-semibold leading-[18px] text-[#DC2626] transition-colors hover:bg-[#FEF2F2] disabled:opacity-50 dark:border-border-danger-soft dark:bg-danger-soft dark:text-status-danger dark:hover:bg-status-danger dark:hover:text-white"
                 >
@@ -2050,7 +2051,7 @@ export function MeetingPage({
         <ReplayUploadModal
           open={replayModalOpen}
           replaying={replaying}
-          defaultTitle={meetingTitle}
+          defaultTitle={startTitleDraft}
           error={replayError}
           onClose={() => setReplayModalOpen(false)}
           onSubmit={handleReplaySubmit}

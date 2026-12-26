@@ -93,7 +93,6 @@ export function requestStartFromMainWindowEntry(): MainWindowStartEntryResult {
   }
 
   store.requestStartListening(connState.sendControl, {
-    meeting_title: store.meetingTitle.trim() || undefined,
     mic_enabled: store.micEnabled,
     ...(activeProfile === 'production' ? { source_mode: 'live' } : {}),
     ...(store.selectedKbIds.length > 0 ? { kb_ids: store.selectedKbIds } : {}),

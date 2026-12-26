@@ -23,9 +23,9 @@ import type { CopilotBridgeApi } from '../src/types/bridge';
 const originalBridge = window.copilotBridge;
 
 function setMeetingDefaults(overrides: Record<string, unknown> = {}) {
+  const { meetingTitle = '季度评审会', ...rest } = overrides;
   useMeetingStore.setState({
     meetingState: 'idle',
-    meetingTitle: '季度评审会',
     micEnabled: true,
     selectedKbIds: ['kb_a'],
     kbScopeInitialized: true,
@@ -33,8 +33,10 @@ function setMeetingDefaults(overrides: Record<string, unknown> = {}) {
     privacyModalOpen: false,
     pendingStartOptions: null,
     startRequestPending: false,
-    ...overrides,
+    ...rest,
   });
+  // Simulate the preparation page input, independently of any restored meeting title.
+  useMeetingStore.getState().setMeetingTitle(String(meetingTitle));
 }
 
 function installFloatingBridge() {

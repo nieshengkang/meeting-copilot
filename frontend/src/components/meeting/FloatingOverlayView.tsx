@@ -27,6 +27,7 @@ import {
   Square,
 } from 'lucide-react';
 import { getCopilotBridge } from '../../services/bridgeClient';
+import { useStopMeetingConfirmation } from '../../hooks/useStopMeetingConfirmation';
 import { useConnectionStore } from '../../stores/connectionStore';
 import {
   BOOKMARKED_SEGMENTS_STORAGE_KEY,
@@ -72,7 +73,7 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
   const verbosity = useSettingsStore((s) => s.settings.explain.verbosity);
   const autoExplain = useSettingsStore((s) => Boolean(s.settings.explain.auto_explain));
   const updateExplain = useSettingsStore((s) => s.updateExplain);
-  const saveSettings = useSettingsStore((s) => s.saveSettings);
+  const [savingVerbosity, setSavingVerbosity] = useState(false);
 
   const {
     meetingId,
@@ -104,7 +105,6 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
     askQuestion,
     toggleBookmarkSegment,
     syncBookmarksFromStorage,
-    confirmStopMeeting,
   } = useMeetingStore();
 
   const [displayMode, setDisplayMode] = useState<FloatingDisplayMode>('explain_only');
@@ -116,7 +116,7 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<boolean>(false);
   const [controlsActive, setControlsActive] = useState<boolean>(false);
-  const [stopConfirmOpen, setStopConfirmOpen] = useState<boolean>(false);
+  const { canRequestStop, stopConfirmOpen, setStopConfirmOpen, confirmStopMeeting } = useStopMeetingConfirmation('floating');
   // M21-FE-001：悬浮窗的“开始”只转交主窗口统一确认，不直接发 start。
   const startIntentTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -292,10 +292,22 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
     }
   };
 
-  const handleVerbosityChange = (nextVerbosity: ExplainVerbosity) => {
-    updateExplain({ verbosity: nextVerbosity });
-    if (apiClient && typeof apiClient.updateSettings === 'function') {
-      void saveSettings(apiClient).catch(() => undefined);
+  const handleVerbosityChange = async (nextVerbosity: ExplainVerbosity) => {
+    if (!apiClient) {
+      updateExplain({ verbosity: nextVerbosity });
+      return;
+    }
+    if (savingVerbosity) return;
+    setSavingVerbosity(true);
+    try {
+      const settings = await apiClient.updateOverlayVerbosity(nextVerbosity);
+      if (useConnectionStore.getState().apiClient === apiClient) {
+        useSettingsStore.setState({ settings, dirty: false });
+      }
+    } catch {
+      toast.error('未能保存解释详略，请在主窗口重试。');
+    } finally {
+      setSavingVerbosity(false);
     }
   };
 
@@ -351,7 +363,6 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
   };
 
   const handleConfirmInlineStop = () => {
-    setStopConfirmOpen(false);
     try {
       // M21-INT-001：与主窗同一个结束协调入口（默认自动纪要，与主窗默认勾选一致）。
       confirmStopMeeting(sendControl, apiClient, { autoGenerateSummary: true });
@@ -391,7 +402,7 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
 
   const handleSubmitQuickAsk = useCallback(async () => {
     const q = quickQuestion.trim();
-    if (!q || !apiClient || !meetingId || askingQuestion) {
+    if (!q || !apiClient || !meetingId || askingQuestion || wsState !== 'connected') {
       return;
     }
     setAskDrawerOpen(true);
@@ -400,7 +411,7 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
     } catch {
       // surfaced via store
     }
-  }, [quickQuestion, apiClient, meetingId, askingQuestion, askQuestion]);
+  }, [quickQuestion, apiClient, meetingId, askingQuestion, askQuestion, wsState]);
 
   const handleRegenerate = useCallback(
     (segmentId: string) => {
@@ -631,7 +642,7 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
           <div role="group" aria-label="悬浮窗详略档位" className="inline-flex rounded-lg bg-subtle p-[3px]">
             {VERBOSITY_OPTIONS.map((opt) => (
               <button key={opt.value} type="button" data-testid={`floating-verbosity-${opt.value}`}
-                aria-pressed={verbosity === opt.value} onClick={() => handleVerbosityChange(opt.value)}
+                disabled={savingVerbosity} aria-pressed={verbosity === opt.value} onClick={() => void handleVerbosityChange(opt.value)}
                 className={segmentButton}>{opt.label}</button>
             ))}
           </div>
@@ -963,14 +974,16 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
                         <div>
                           <h4 className="mb-1 font-semibold">和以往需求的关系</h4>
                           <div className="text-sm leading-6 text-ink-secondary">
-                            {exp?.sections.relation || (isStreaming ? '正在核对历史出处…' : '知识库中未找到相关内容')}
+                            {exp?.verbosity === 'concise' && !isStreaming
+                              ? '简洁模式未生成历史关系'
+                              : exp?.sections.relation || (isStreaming ? '正在核对历史出处…' : '知识库中未找到相关内容')}
                           </div>
 
                           {citations.length > 0 ? (
                             <div className="mt-2 space-y-2">
                               <CitationList
                                 citations={citations}
-                                text={exp?.sections.relation ?? ''}
+                                text={exp?.verbosity === 'concise' ? '' : exp?.sections.relation ?? ''}
                                 livePolicy={exp?.liveCitationPolicy}
                                 testIdPrefix={`floating-citation-${seg.segment_id}`}
                                 expandedChunkId={citations.find((cit) => expandedCitationKey === `${seg.segment_id}:${cit.chunk_id}`)?.chunk_id ?? ''}
@@ -1247,8 +1260,8 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
             type="button"
             data-testid="floating-stop-btn"
             style={NO_DRAG_REGION_STYLE}
-            disabled={!isConnected}
-            onClick={() => setStopConfirmOpen((v) => !v)}
+            disabled={!isConnected || !canRequestStop}
+            onClick={() => setStopConfirmOpen(true)}
             title="结束当前会议"
             className="inline-flex h-8 shrink-0 items-center gap-2 rounded-lg border border-border-soft px-3 text-xs font-medium text-ink-secondary hover:bg-danger-soft hover:text-status-danger disabled:opacity-50"
           >

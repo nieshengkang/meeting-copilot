@@ -68,6 +68,8 @@ describe('MeetingPage (M3 three-column realtime transcript & controls)', () => {
     useConnectionStore.setState({ sendControl: sendControlSpy });
     useMeetingStore.setState({
       meetingState: 'listening',
+      meetingId: 'mtg_controls',
+      activeMeetingId: 'mtg_controls',
       micEnabled: true,
       elapsedMs: 12_000,
     });

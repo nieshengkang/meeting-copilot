@@ -8,7 +8,7 @@ import { RightContextPanel } from '../src/components/meeting/RightContextPanel';
 import { HistoryPage } from '../src/pages/HistoryPage';
 import { MeetingPage } from '../src/pages/MeetingPage';
 import { SettingsPage } from '../src/pages/SettingsPage';
-import type { LocalCoreApiClient } from '../src/services/apiClient';
+import { LocalCoreApiClient } from '../src/services/apiClient';
 import { useConnectionStore } from '../src/stores/connectionStore';
 import { mergeReconnectQas, mergeReconnectSegments, useMeetingStore } from '../src/stores/meetingStore';
 import { useSettingsStore } from '../src/stores/settingsStore';
@@ -598,4 +598,70 @@ it('B02 原会已删除且没有最近会议时，清除选文和旧问答，不
   expect(state().qas).toEqual([]);
   expect(state().meetingId).toBeNull();
   expect(ask).not.toHaveBeenCalled();
+});
+
+describe('UI v2 与 Wave 23 的双窗边界', () => {
+  it.each(['主窗口', '悬浮窗'])('%s 切回标准档不把简洁稿的检索候选说成零命中', (windowName) => {
+    const card = segment();
+    const exp = card.explanation!;
+    exp.verbosity = 'concise';
+    exp.sections.relation = '';
+    exp.sections.logic = '';
+    useMeetingStore.setState({ segments: [card] });
+    useSettingsStore.getState().updateExplain({ verbosity: 'concise' });
+    render(windowName === '主窗口' ? <MeetingPage /> : <FloatingOverlayView />);
+    act(() => useSettingsStore.getState().updateExplain({ verbosity: 'standard' }));
+    expect(screen.getByText('简洁模式未生成历史关系')).toBeVisible();
+    expect(screen.queryByText('知识库中未找到相关内容')).toBeNull();
+    expect(screen.getByText('检索候选 [#2]')).toBeVisible();
+  });
+
+  it('WS 断线时 REST 仍在线，快捷问题、建议、回车和按钮均不提交，重连后手动发出原草稿', async () => {
+    render(<MeetingPage />);
+    fireEvent.click(screen.getByTestId('ask-segment-A'));
+    const input = screen.getByTestId('bottom-ask-input');
+    fireEvent.change(input, { target: { value: '草稿' } });
+    act(() => useConnectionStore.setState({ wsState: 'disconnected' }));
+    fireEvent.keyDown(input, { key: 'Enter' });
+    for (const button of [
+      screen.getByTestId('quick-ask-capsule-1'),
+      screen.getByTestId('bottom-ask-submit-btn'),
+      screen.getByText(question).closest('button')!,
+    ]) {
+      expect(button).toBeDisabled();
+      fireEvent.click(button);
+    }
+    expect(ask).not.toHaveBeenCalled();
+    act(() => useConnectionStore.setState({ wsState: 'connected' }));
+    expect(input).toHaveValue('草稿');
+    expect(ask).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('bottom-ask-submit-btn'));
+    await waitFor(() => expect(ask).toHaveBeenCalledWith(meeting_id, { question: '草稿', segment_id: 'A' }));
+  });
+
+  it('浮窗调整详略仅基于主窗最新配置，绝不回写旧发送目标', async () => {
+    const current = structuredClone(DEFAULT_APP_SETTINGS);
+    current.llm.primary_profile_id = 'new-local';
+    current.embedding.base_url = 'http://127.0.0.1:11434';
+    const methods: string[] = [];
+    const api = new LocalCoreApiClient({
+      baseUrl: 'http://127.0.0.1:1234', token: 'mock',
+      fetchFn: async (_, init) => {
+        methods.push(init!.method!);
+        return new Response(init!.body ?? JSON.stringify(current));
+      },
+    });
+    const request = vi.fn((_name: string, operation: () => Promise<unknown>) => operation());
+    vi.stubGlobal('navigator', { locks: { request } });
+    useConnectionStore.setState({ apiClient: api });
+    render(<FloatingOverlayView />);
+    fireEvent.click(screen.getByTestId('floating-options-btn'));
+    fireEvent.click(screen.getByTestId('floating-verbosity-detailed'));
+    await waitFor(() => expect(useSettingsStore.getState().settings.explain.verbosity).toBe('detailed'));
+    expect(methods).toEqual(['GET', 'PUT']);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(useSettingsStore.getState().settings).toEqual({
+      ...current, explain: { ...current.explain, verbosity: 'detailed' },
+    });
+  });
 });

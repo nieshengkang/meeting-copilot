@@ -427,8 +427,8 @@ export function RightContextPanel({
                 <EmptyState
                   compact
                   icon={<MessageSquare className="h-5 w-5" />}
-                  title="会中上下文追问与原文定位"
-                  description="点击解释卡片中的建议追问、划选任意转写文本，或在下方输入问题，即可结合知识库实时流式解答。"
+                  title="查历史需求与原文"
+                  description="输入问题，或选中转写、关联解释卡片后提问。回答依据知识库中的历史资料，找不到有效出处时会给出本地提示。"
                   className="my-auto min-h-[220px]"
                 />
               ) : (
@@ -499,7 +499,7 @@ export function RightContextPanel({
                         ) : qa.status === 'streaming' ? (
                           <div className="flex items-center gap-1.5 text-ink-muted">
                             <Loader2 className="h-3.5 w-3.5 animate-spin text-brand" />
-                            <span>正在结合会议上下文与知识库生成回答…</span>
+                            <span>正在检索历史需求并核对出处…</span>
                           </div>
                         ) : (
                           <span className="italic text-ink-muted">（暂无回答）</span>
