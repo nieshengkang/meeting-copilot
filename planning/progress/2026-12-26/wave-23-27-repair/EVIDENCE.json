@@ -1,0 +1,114 @@
+{
+  "Wave23.zip": {
+    "tree": "c431167be7aff8094ee0bdc16f3491b4418a0efd",
+    "requires_tree": "b35d638bb39d6b5257d3319b2ac7a5750c1d4668",
+    "sha256": "9f557a567764ace6b6cb5564276d0e72c8ce1d90ced826848901516680be2dd4",
+    "paths": 102,
+    "frontend_tree": "13877fb8ab8be2becf93fcf773be0b5d3906ccb7",
+    "frontend_run_source": "adb8bdaaeec939778d8b9baf98a156d029a38867",
+    "architecture": 5,
+    "tools": 48,
+    "frozen": "64/64",
+    "be": {
+      "tests": 1421,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "sha256": "fa14dd2da3b0f1e7675409b6146e72165b3b76c655c88efa3fd95cf7e143359b"
+    },
+    "fe": {
+      "tests": 456,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "sha256": "afc5dd478a72633716dc825c8c5c03a9d68b80b44111ec4471bb64a180fcda20"
+    },
+    "e2e": {
+      "tests": 44,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "sha256": "742350a64b22669b8f22da1dc1d4194d1d35211aa97e51fe01161da70185960a"
+    },
+    "total": 1969,
+    "renderer_markers": {
+      "production": [],
+      "review": []
+    }
+  },
+  "Wave24-27.zip": {
+    "tree": "223bb653f45bcdb74c1e7ea13266881153c2a98a",
+    "requires_tree": "c431167be7aff8094ee0bdc16f3491b4418a0efd",
+    "sha256": "7eddcc4b95a8d68a986bae0f001ba874b2547f104db529536b3fcd7f86222de7",
+    "paths": 140,
+    "frontend_tree": "11acc894e517462d621446ff4ee682804f758484",
+    "frontend_run_source": "f5909710fba1dcc83ad10ef8aaaf9b77a2e434a1",
+    "architecture": 5,
+    "tools": 48,
+    "frozen": "64/64",
+    "be": {
+      "tests": 1463,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "sha256": "ca1106cbd25e1a6d6e3f0e4d20cf6f19e963a3bbd84b721d11de1ac05ae3cda0"
+    },
+    "fe": {
+      "tests": 787,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "sha256": "f5e424e8961cec68d84378c889e7ea43adc940eba20e7bcdd6a39d8d0ca75fba"
+    },
+    "e2e": {
+      "tests": 44,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "sha256": "29af5c3a3e2750d87b39c11ee63f5c7d07ad7dc1e62daa463893c3269134b0c5"
+    },
+    "total": 2342,
+    "renderer_markers": {
+      "production": [],
+      "review": [
+        "ReviewWorkspace-",
+        "engine.worker-",
+        "history-sidebar-mode-review",
+        "生成评审草稿",
+        "评审视图"
+      ]
+    }
+  },
+  "other_checks": {
+    "heldout_old": {
+      "tests": 170,
+      "failures": 130,
+      "errors": 0,
+      "skipped": 0,
+      "sha256": "5c215474cef20805e69608f5a467062c59ccb6d43c8f76a58baaf32a7bc469a0"
+    },
+    "heldout_repaired": {
+      "tests": 170,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "sha256": "5a02daa0c0283658a5c2648f63a5e1f8d179625df44f0b9933d72b3974fbac74"
+    },
+    "combined_first_attempt": {
+      "tests": 1463,
+      "failures": 1,
+      "errors": 0,
+      "skipped": 0,
+      "sha256": "d19b55b9f49447b0093fd22a9eafdeac29546b5f397b3df08539e08719968e6f"
+    },
+    "startup_recheck": {
+      "tests": 16,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "sha256": "5e0d4102bafa3d795a60a1983b87344ea668348454373d826d3318c939539a62"
+    },
+    "browser": "PASS HistoryPage + FastAPI + SQLite + Worker, switch, cancel, copy, delete, reopen",
+    "retrieval_mock": "[eval] explain view: recall@1=0.761 recall@3=0.924 recall@5=0.957 mrr=0.899 citation_coverage=1.000"
+  }
+}
