@@ -674,6 +674,8 @@ export interface MeetingStoreState {
   historyLoadSeq: number;
   /** M21-FE-004: 最近一次成功建立的连接代次（onopen 递增；只接受最新代次）。 */
   connectionGeneration: number;
+  /** An open socket alone does not identify the meeting that a stop command would affect. */
+  awaitingSessionStatus: boolean;
   /** M21-FE-004: 重连后 REST 补拉状态（界面可见、失败可重试）。 */
   reconnectSync: ReconnectSyncState;
   meetingTitle: string;
@@ -903,6 +905,7 @@ const INITIAL_STATE = {
   meetingEpoch: 0,
   historyLoadSeq: 0,
   connectionGeneration: 0,
+  awaitingSessionStatus: false,
   reconnectSync: createInitialReconnectSync(),
   meetingTitle: '',
   startTitleDraft: '',
@@ -1406,7 +1409,7 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
 
   confirmStopMeeting: (sendControl, apiClient = null, options) => {
     const state = get();
-    if (state.meetingState === 'idle') {
+    if (state.meetingState === 'idle' || state.awaitingSessionStatus) {
       return false;
     }
     const targetMeetingId = state.activeMeetingId ?? state.meetingId ?? null;
@@ -1587,7 +1590,7 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
   requestStopMeetingConfirmation: (surface = 'main') =>
     set((state) => {
       const meetingId = state.activeMeetingId ?? state.meetingId;
-      if (!meetingId || state.meetingState === 'idle') return state;
+      if (!meetingId || state.meetingState === 'idle' || state.awaitingSessionStatus) return state;
       return { stopConfirmation: { surface, meetingId, meetingEpoch: state.meetingEpoch } };
     }),
 
@@ -1784,6 +1787,7 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
         meetingId: incomingMeetingId,
         activeMeetingId: nextActiveMeetingId,
         meetingEpoch: nextEpoch,
+        awaitingSessionStatus: payload.state !== 'idle' && !payload.meeting_id && state.awaitingSessionStatus,
         ...(payload.state === 'idle' ? { stopConfirmation: null } : { startTitleDraft: '' }),
         hydratedMeetingId: enteringNewSession ? null : state.hydratedMeetingId,
         meetingTitle: nextTitle,
@@ -2523,6 +2527,8 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
     set({
       ...(isReconnect ? clearLiveCitationPolicy(state) : {}),
       connectionGeneration: generation,
+      awaitingSessionStatus: true,
+      stopConfirmation: null,
       reconnectSync: isReconnect
         ? { ...createInitialReconnectSync(), generation, phase: 'pending' }
         : createInitialReconnectSync(),
@@ -2533,6 +2539,8 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
   handleConnectionLost: () => {
     set((state) => ({
       ...clearLiveCitationPolicy(state),
+      awaitingSessionStatus: true,
+      stopConfirmation: null,
       ...(state.meetingState === 'idle' && state.startRequestPending
         ? { startRequestPending: false, pendingStartKbIds: null }
         : {}),

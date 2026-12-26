@@ -853,7 +853,8 @@ export function HistoryPage({
       }, 15_000);
       try {
         let end = totalMeetings;
-        for (let offset = HISTORY_PAGE_SIZE; offset < end; offset += HISTORY_PAGE_SIZE) {
+        // A local deletion shortens the first page before the next refresh.
+        for (let offset = meetings.length; offset < end; offset += HISTORY_PAGE_SIZE) {
           const page = await apiClient.listMeetings({ limit: HISTORY_PAGE_SIZE, offset }, signal);
           if (signal.aborted) return;
           target = page.items.find(row => row.id === hit.meeting_id);

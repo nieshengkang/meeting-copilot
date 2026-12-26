@@ -3,7 +3,7 @@ import { useMeetingStore, type MeetingStoreState, type StopConfirmation } from '
 
 function currentConfirmation(state: MeetingStoreState, surface: StopConfirmation['surface']) {
   const target = state.stopConfirmation;
-  return target?.surface === surface && state.meetingState !== 'idle' &&
+  return target?.surface === surface && !state.awaitingSessionStatus && state.meetingState !== 'idle' &&
     target.meetingId === (state.activeMeetingId ?? state.meetingId) &&
     target.meetingEpoch === state.meetingEpoch ? target : null;
 }
@@ -11,7 +11,7 @@ function currentConfirmation(state: MeetingStoreState, surface: StopConfirmation
 /** The tray and main toolbar share one request. A stale click must not stop a newer meeting. */
 export function useStopMeetingConfirmation(surface: StopConfirmation['surface']) {
   const canRequestStop = useMeetingStore((state) =>
-    state.meetingState !== 'idle' && Boolean(state.activeMeetingId ?? state.meetingId));
+    !state.awaitingSessionStatus && state.meetingState !== 'idle' && Boolean(state.activeMeetingId ?? state.meetingId));
   const target = useMeetingStore((state) => currentConfirmation(state, surface));
   const setStopConfirmOpen = useCallback((open: boolean) => {
     if (open) {

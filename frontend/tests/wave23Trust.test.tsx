@@ -11,6 +11,7 @@ import { SettingsPage } from '../src/pages/SettingsPage';
 import { LocalCoreApiClient } from '../src/services/apiClient';
 import { useConnectionStore } from '../src/stores/connectionStore';
 import { mergeReconnectQas, mergeReconnectSegments, useMeetingStore } from '../src/stores/meetingStore';
+import { buildExplanationMarkdown } from '../src/stores/meetingStoreHelpers';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import {
   DEFAULT_APP_SETTINGS,
@@ -614,6 +615,19 @@ describe('UI v2 与 Wave 23 的双窗边界', () => {
     expect(screen.getByText('简洁模式未生成历史关系')).toBeVisible();
     expect(screen.queryByText('知识库中未找到相关内容')).toBeNull();
     expect(screen.getByText('检索候选 [#2]')).toBeVisible();
+  });
+
+  it('简洁稿切换到标准档后，复制内容与界面同样区分未生成、无命中与候选', () => {
+    const card = segment();
+    const exp = card.explanation!;
+    exp.verbosity = 'concise';
+    exp.sections.relation = '';
+    const copied = buildExplanationMarkdown(card, 'standard');
+    expect(copied).toContain('简洁模式未生成历史关系');
+    expect(copied).not.toContain('知识库中未找到相关内容');
+    expect(copied).toContain('检索候选 [#2]');
+    exp.sections.relation = '过期结果 [#2]';
+    expect(buildExplanationMarkdown(card, 'standard')).not.toContain('历史引用');
   });
 
   it('WS 断线时 REST 仍在线，快捷问题、建议、回车和按钮均不提交，重连后手动发出原草稿', async () => {

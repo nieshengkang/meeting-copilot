@@ -79,6 +79,34 @@ describe('结束确认仅对打开时的会议生效', () => {
     expect(sendControl).toHaveBeenCalledExactlyOnceWith('stop');
   });
 
+  it.each(['main', 'floating'] as const)('%s 重连后先等权威会议状态，旧确认与托盘不能误停新会', (surface) => {
+    state().handleConnectionOpened(1);
+    status('A');
+    const { result } = renderHook(() => useStopMeetingConfirmation(surface));
+    act(() => result.current.setStopConfirmOpen(true));
+    const staleClick = result.current.confirmStopMeeting;
+    // Automatic reconnect can skip the 'disconnected' state entirely.
+    act(() => state().handleConnectionOpened(2));
+    expect(result.current.canRequestStop).toBe(false);
+    expect(result.current.stopConfirmOpen).toBe(false);
+    act(() => {
+      expect(staleClick(sendControl)).toBe(false);
+      result.current.setStopConfirmOpen(true);
+      state().requestStopMeetingConfirmation();
+      expect(state().confirmStopMeeting(sendControl)).toBe(false);
+    });
+    expect(state().stopConfirmation).toBeNull();
+    act(() => status('B'));
+    expect(result.current.canRequestStop).toBe(true);
+    act(() => result.current.setStopConfirmOpen(true));
+    act(() => { expect(staleClick(sendControl)).toBe(false); });
+    expect(sendControl).not.toHaveBeenCalled();
+    expect(result.current.stopConfirmOpen).toBe(true);
+    act(() => state().handleConnectionLost());
+    expect(result.current.stopConfirmOpen).toBe(false);
+    expect(result.current.canRequestStop).toBe(false);
+  });
+
   it('托盘请求在主窗挂载前已绑定会议，同 ID 再次进入也不能继承', () => {
     status('A');
     state().requestStopMeetingConfirmation();

@@ -407,6 +407,33 @@ describe('M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign', ()
     expect(getMeetingUtterances.mock.calls.map(([id]) => id)).toEqual(['recent0', 'old']);
   });
 
+  it('首页删除一场后仍能定位原第 51 场，不跳过缩短后的第一页末尾', async () => {
+    const rows = Array.from({ length: 51 }, (_, i) => makeMeeting({ id: 'm' + i, title: '会议' + i }));
+    const old = rows[50];
+    const listMeetings = vi.fn(async ({ offset, limit }: { offset: number; limit: number }) =>
+      ({ items: rows.slice(offset, offset + limit), total: rows.length }));
+    useConnectionStore.setState({ apiClient: {
+      listMeetings,
+      deleteMeeting: async (id: string) => { rows.splice(rows.findIndex(m => m.id === id), 1); },
+      getMeetingUtterances: async (id: string) => [{
+        meeting_id: id, utterance_id: 'u-' + id, speaker_name: '甲', start_ms: 0, text: '原话',
+      }],
+      searchMeetings: async () => ({ query: '原话', items: [{
+        meeting_id: old.id, meeting_title: old.title, started_at: old.started_at,
+        hit_type: 'utterance', utterance_id: 'u-m50', snippet: '原话', start_ms: 0,
+      }] }),
+    } as unknown as LocalCoreApiClient });
+    render(<HistoryPage />);
+    fireEvent.click(await screen.findByTestId('delete-meeting-btn-m1'));
+    fireEvent.click(await screen.findByTestId('confirm-delete-meeting-btn-m1'));
+    await waitFor(() => expect(screen.queryByTestId('history-meeting-item-m1')).toBeNull());
+    fireEvent.change(screen.getByTestId('history-search-input'), { target: { value: '原话' } });
+    fireEvent.click(screen.getByTestId('history-search-btn'));
+    fireEvent.click(await screen.findByTestId('search-hit-0'));
+    expect(await screen.findByTestId('history-utterance-u-m50')).toHaveAttribute('data-highlighted', 'true');
+    expect(listMeetings).toHaveBeenLastCalledWith({ limit: 50, offset: 49 }, expect.any(AbortSignal));
+  });
+
   it('HistoryPage groups meetings by 今天/本周/更早, defaults to reading-first Markdown summary with Edit/Save toggle, and switches left pane for embedded search', async () => {
     const toastSuccessSpy = vi.spyOn(toast, 'success').mockImplementation(() => 'toast-hist-1');
 
