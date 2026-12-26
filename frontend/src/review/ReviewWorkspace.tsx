@@ -157,6 +157,16 @@ function Workspace({ api, meetings, selectedId, onSelect, total, onJump, track }
               </span>
             </div>
           </div>
+          {!result && import.meta.env.MODE === 'j4' && window.copilotBridge?.decisionMemory && (
+            <Button size="sm" disabled={busy} onClick={async () => {
+              setBusy(true);
+              try {
+                const state = await window.copilotBridge!.decisionMemory!.openCleanup();
+                if (state === 'refresh') setError('请重新授权查阅，以核对清理结果。');
+              } catch { setError('本机清理不可用，请稍后重新授权核对。'); }
+              finally { setBusy(false); }
+            }}>清理本机已确认记录</Button>
+          )}
           {result && (
             <div className="flex items-center gap-1">
               <Button size="sm" onClick={() => clear(result.snapshot.scope)}>

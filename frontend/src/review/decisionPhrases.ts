@@ -155,6 +155,9 @@ function* qualifiedClauses(sentence: string, guarded: boolean) {
     }
     clauses.push({ start, phrase, restriction });
   }
+  const positions: number[] = [];
+  let length = 0;
+  for (const piece of pieces) { positions.push(length); length += piece.length; }
   const heads = clauses.flatMap((clause, i) => clause.phrase ? [i] : []);
   for (let i = 0; i < heads.length; i++) {
     const head = heads[i];
@@ -162,28 +165,32 @@ function* qualifiedClauses(sentence: string, guarded: boolean) {
     const next = heads[i + 1] ?? clauses.length;
     const quote = pieces.slice(clauses[first].start, clauses[next] ? clauses[next].start - 1 : undefined).join('').trim();
     const scope = clauses.slice(first, next).map((clause) => clause.restriction).filter(Boolean).join('，');
-    yield { phrase: clauses[head].phrase!, quote, scope };
+    const prefix = positions[clauses[first].start];
+    const start = prefix + sentence.slice(prefix).search(/\S/);
+    yield { phrase: clauses[head].phrase!, quote, scope, start };
   }
 }
 
 // Check the complete sentence before topic filtering or extracting a value.
 export function* decisionPhrases(text: string, topic: string) {
-  for (const sentence of text.match(/[^。！？!?；;\r\n]+[？?]?/g) ?? []) {
+  for (const match of text.matchAll(/[^。！？!?；;\r\n]+[？?]?/g)) {
+    const sentence = match[0];
     const status = sentenceStatus(sentence);
     const { context } = status;
     if (status.blocked || tentative.test(context)) continue;
     const guarded = status.guarded || objection.test(context);
     const revoked = revocation.test(context);
     const keepTogether = (change.test(context) || marker.test(context)) && guarded;
-    const groups = keepTogether ? [{ phrase: parse(sentence, guarded), quote: sentence, scope: '' }]
+    const groups = keepTogether ? [{ phrase: parse(sentence, guarded), quote: sentence, scope: '', start: 0 }]
       : qualifiedClauses(sentence, guarded);
-    for (const { phrase, quote, scope } of groups) {
+    for (const { phrase, quote, scope, start } of groups) {
+      const offset = match.index! + start;
       if (!phrase?.subject || generic.test(phrase.subject) || !mentions(quote, topic)) continue;
       if (revoked && phrase.kind === 'changed') continue;
       const suffix = scope ? '（' + scope + '）' : '';
       const subject = phrase.subject + suffix;
-      if ('assertion' in phrase) yield { ...phrase, quote, subject, scope, assertion: phrase.assertion + suffix };
-      else yield { ...phrase, quote, subject, scope };
+      if ('assertion' in phrase) yield { ...phrase, quote, subject, offset, scope, assertion: phrase.assertion + suffix };
+      else yield { ...phrase, quote, subject, offset, scope };
     }
   }
 }

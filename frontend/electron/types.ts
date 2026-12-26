@@ -323,6 +323,7 @@ export interface SplashStatePayload {
 }
 
 export interface CopilotBridgeApi {
+  decisionMemory?: import('./decisionMemoryTypes').DecisionMemory;
   getBackendConnection(): Promise<BackendConnectionInfo>;
   getAppStatus(): Promise<AppStatusSnapshot>;
   getAppVersion?: () => Promise<string>;

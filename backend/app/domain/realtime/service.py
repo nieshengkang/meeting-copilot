@@ -334,6 +334,9 @@ class RealtimeService:
         level_broadcast_interval_s: float = 0.15,
     ) -> None:
         self._meeting_repo = meeting_repo
+        self._trusted_capture = False
+        self._captured_channels: set[AudioChannel] = set()
+        self._pending_finals: dict[object, int] = {}
         self._settings_repo = settings_repo
         self._secret_store = secret_store
         self._provider_registry = provider_registry
@@ -1008,11 +1011,14 @@ class RealtimeService:
     # ------------------------------------------------------------------
 
     async def _on_asr_status(self, channel: AudioChannel, new_status: str) -> None:
+        if new_status in {"error", "reconnecting", "disconnected", "failed"}:
+            self._trusted_capture = False
         self._asr_status[channel] = new_status
         if not self._suppress_status_push:
             await self._emit("status", self.status_payload())
 
     async def _on_asr_error(self, channel: AudioChannel, code: str, message: str) -> None:
+        self._trusted_capture = False
         self._error = message
         await self._emit(
             "error",
@@ -1021,7 +1027,9 @@ class RealtimeService:
         if not self._suppress_status_push:
             await self._emit("status", self.status_payload())
 
-    async def _on_transcript(self, event: ASRTranscriptEvent) -> None:
+    async def _on_transcript(
+        self, event: ASRTranscriptEvent, *, callback_token: object | None = None,
+    ) -> None:
         meeting_id = self._meeting_id
         if meeting_id is None:
             return
@@ -1083,6 +1091,19 @@ class RealtimeService:
             ]
 
         for chunk in chunks:
+            # Diarization and earlier chunks can yield across stop/start or a mic replacement.
+            if self._meeting_id != meeting_id:
+                return
+            if (callback_token is not None
+                    and self._asr_callback_tokens.get(event.channel) is not callback_token):
+                self._trusted_capture = False
+                return
+            trusted_final = (
+                self._trusted_capture and self._runtime_profile == "production"
+                and self._source_mode == "live" and self._is_mock is False
+                and callback_token is not None and event.channel in self._captured_channels
+                and event.is_mock is False and event.is_final is True
+            )
             saved = self._meeting_repo.create_utterance(
                 utterance_id=_make_id("utt"),
                 meeting_id=meeting_id,
@@ -1092,6 +1113,7 @@ class RealtimeService:
                 start_ms=chunk.start_ms,
                 end_ms=chunk.end_ms,
                 speaker_confidence=chunk.speaker_confidence,
+                trusted_final=trusted_final,
             )
             # Schema v7: persist only the 192-d vector of real loopback audio
             # (never mic, replay, mock, or sentences without a vector; no audio).
@@ -1224,6 +1246,8 @@ class RealtimeService:
             else max(0.0, float(timeout_s))
         )
         stats = await ingress.drain(drain_budget)
+        if stats["dropped"] or stats["sent"] != stats["collected"]:
+            self._trusted_capture = False
         self._audio_queue_stats_last[channel] = stats
         return stats
 
@@ -1267,7 +1291,8 @@ class RealtimeService:
         if ingress is None:
             return
         timeline_ms = self._next_channel_timeline_ms(channel)
-        ingress.submit(pcm_frame, rms, timeline_ms, self._provider_ring_buffer_len(channel))
+        if ingress.submit(pcm_frame, rms, timeline_ms, self._provider_ring_buffer_len(channel)):
+            self._captured_channels.add(channel)
 
     def _on_worker_error_threadsafe(
         self,
@@ -1275,6 +1300,7 @@ class RealtimeService:
         code: str,
         message: str,
     ) -> None:
+        self._trusted_capture = False
         loop = self._loop
         if loop is None or loop.is_closed():
             return
@@ -1339,13 +1365,30 @@ class RealtimeService:
         self._active_hotwords = hotwords
 
         # Per-session callback token: a stopped session's late callback must not write the next meeting.
+        if force_mock or asr_provider.is_mock is not False:
+            self._trusted_capture = False
+        self._captured_channels.discard(channel)
         callback_token = object()
         self._asr_callback_tokens[channel] = callback_token
 
         async def _guarded_on_transcript(event: ASRTranscriptEvent) -> None:
             if self._asr_callback_tokens.get(event.channel) is not callback_token:
                 return
-            await self._on_transcript(event)
+            if event.is_mock is not False:
+                self._trusted_capture = False
+            if event.is_final:
+                self._pending_finals[callback_token] = self._pending_finals.get(callback_token, 0) + 1
+            try:
+                await self._on_transcript(event, callback_token=callback_token)
+            except (Exception, asyncio.CancelledError):
+                if self._asr_callback_tokens.get(event.channel) is callback_token:
+                    self._trusted_capture = False
+                raise
+            finally:
+                if event.is_final:
+                    self._pending_finals[callback_token] -= 1
+                    if not self._pending_finals[callback_token]:
+                        del self._pending_finals[callback_token]
 
         async def _guarded_on_status(ch: AudioChannel, new_status: str) -> None:
             if self._asr_callback_tokens.get(ch) is not callback_token:
@@ -1407,10 +1450,14 @@ class RealtimeService:
             if channel == "mic"
             else audio_cfg.get("output_device_id", "default")
         )
+        def on_frame(ch: AudioChannel, frame: bytes, rms: float) -> None:
+            if self._capture_workers.get(ch) is worker:
+                self._on_worker_frame_threadsafe(ch, frame, rms)
+
         worker = self._audio_provider.create_capture_worker(
             channel=channel,
             device_id=device_id,
-            on_frame=self._on_worker_frame_threadsafe,
+            on_frame=on_frame,
             on_error=self._on_worker_error_threadsafe,
             max_retries=3,
         )
@@ -1437,6 +1484,7 @@ class RealtimeService:
             "channels": ch_reports,
         }
         if incomplete_details:
+            self._trusted_capture = False
             summary = "; ".join(incomplete_details)
             logger.warning("Realtime %s completed with incomplete drain/ASR: %s", context, summary)
             label = {"stop": "会议结束", "pause": "暂停监听", "toggle_mic": "关闭麦克风"}.get(
@@ -1458,7 +1506,9 @@ class RealtimeService:
             ingress.close_for_drain()
         worker = self._capture_workers.pop(channel, None)
         if worker is not None:
-            await asyncio.to_thread(worker.stop)
+            await self._stop_capture(worker)
+        elif channel in self._asr_sessions:
+            self._trusted_capture = False
         ingress_stats = await self._stop_audio_ingress(channel)
 
         ch_report: dict[str, Any] = {
@@ -1479,12 +1529,37 @@ class RealtimeService:
             else:
                 ch_report["asr_complete"] = bool(getattr(session, "last_stop_complete", True))
                 ch_report["asr_reason"] = str(getattr(session, "last_stop_reason", "terminal"))
-        self._asr_callback_tokens.pop(channel, None)
+        if session is not None:
+            self._check_asr_stop(session)
+        if self._asr_callback_tokens.pop(channel, None) in self._pending_finals:
+            self._trusted_capture = False
         await self._report_incomplete_drain_or_asr({channel: ch_report}, context="toggle_mic")
 
         self._audio_levels[channel] = 0.0
         self._asr_status[channel] = "disabled" if (channel == "mic" and not self._mic_enabled) else "idle"
         return ch_report
+
+    def _check_asr_stop(self, session: ASRSession) -> None:
+        ring = getattr(session, "ring_buffer", None)
+        if ring is None:
+            ring = getattr(session, "_ring_buffer", None)
+        if (getattr(session, "last_stop_complete", None) is not True
+                or getattr(ring, "dropped_frames", 0)):
+            self._trusted_capture = False
+
+    async def _stop_capture(self, worker: Any) -> None:
+        # WASAPI clears its thread field even when join reaches the timeout.
+        thread = getattr(worker, "_thread", None)
+        await asyncio.to_thread(worker.stop)
+        if thread is not None and thread.is_alive():
+            self._trusted_capture = False
+        self._check_capture_stop(worker)
+
+    def _check_capture_stop(self, worker: Any) -> None:
+        if (getattr(worker, "attempts_made", None) != 1
+                or getattr(worker, "failed_permanently", None) is not False
+                or worker.channel not in self._captured_channels):
+            self._trusted_capture = False
 
     async def _stop_all_channels(self) -> dict[str, Any]:
         # Freeze both ingress queues before stopping workers so accepted frames drain in FIFO order.
@@ -1492,13 +1567,18 @@ class RealtimeService:
             ingress = self._audio_ingress.get(ch)
             if ingress is not None:
                 ingress.close_for_drain()
+        if (set(self._capture_workers) != set(self._asr_sessions)
+                or set(self._asr_callback_tokens) != set(self._asr_sessions)
+                or "loopback" not in self._asr_sessions
+                or self._mic_enabled != ("mic" in self._asr_sessions)):
+            self._trusted_capture = False
         workers = [
             w
             for ch in ("loopback", "mic")
             if (w := self._capture_workers.pop(ch, None)) is not None
         ]
         if workers:
-            await asyncio.gather(*(asyncio.to_thread(w.stop) for w in workers))
+            await asyncio.gather(*(self._stop_capture(w) for w in workers))
 
         deadline = time.monotonic() + max(0.0, float(self._audio_ingress_drain_timeout_s))
         ch_reports: dict[str, dict[str, Any]] = {}
@@ -1520,6 +1600,7 @@ class RealtimeService:
                 *(s.stop() for _, s in session_items), return_exceptions=True
             )
             for (ch, session), res in zip(session_items, results, strict=True):
+                self._check_asr_stop(session)
                 if isinstance(res, BaseException):
                     logger.warning("Error stopping ASR session for %s: %s", ch, res)
                     ch_reports[ch]["asr_complete"] = False
@@ -1531,6 +1612,8 @@ class RealtimeService:
                     ch_reports[ch]["asr_reason"] = str(
                         getattr(session, "last_stop_reason", "terminal")
                     )
+        if any(token in self._pending_finals for token in self._asr_callback_tokens.values()):
+            self._trusted_capture = False
         self._asr_callback_tokens.clear()
 
         report = await self._report_incomplete_drain_or_asr(ch_reports, context="stop")
@@ -1587,7 +1670,7 @@ class RealtimeService:
                         )
                     await self._resume_locked()
                 elif action == "stop":
-                    await self._stop_locked(cancel_replay=True)
+                    await self._stop_locked(cancel_replay=True, explicit_stop=True)
                 elif action == "toggle_mic":
                     await self._toggle_mic_locked(mic_enabled)
                 elif action == "explain_now":
@@ -1698,6 +1781,14 @@ class RealtimeService:
         }
         self._used_asr_channels = set()
         title = (meeting_title or "").strip() or "未命名会议"
+        self._trusted_capture = (
+            self._runtime_profile == "production" and resolved_mode == "live" and not is_mock
+            and self._meeting_repo.can_sign_sources and self._feature_flags.real_audio_capture
+            and isinstance(self._audio_provider, WasapiAudioCaptureProvider)
+            and self._audio_provider.is_mock is False and inv.is_mock is False
+            and asr_provider.is_mock is False
+        )
+        self._captured_channels.clear()
         force_mock_asr = is_mock
         try:
             await self._open_asr_channel(
@@ -1791,10 +1882,12 @@ class RealtimeService:
         self._state = "paused"
         self._diarizer.clear_audio()
         if self._asr_sessions:
-            await asyncio.gather(
+            results = await asyncio.gather(
                 *(s.pause() for s in self._asr_sessions.values()),
                 return_exceptions=True,
             )
+            if any(isinstance(result, BaseException) for result in results):
+                self._trusted_capture = False
         if self._meeting_id is not None:
             self._meeting_repo.update_meeting_status(self._meeting_id, status="paused")
 
@@ -1811,10 +1904,12 @@ class RealtimeService:
         for worker in self._capture_workers.values():
             worker.resume()
         if self._asr_sessions:
-            await asyncio.gather(
+            results = await asyncio.gather(
                 *(s.resume() for s in self._asr_sessions.values()),
                 return_exceptions=True,
             )
+            if any(isinstance(result, BaseException) for result in results):
+                self._trusted_capture = False
         if self._meeting_id is not None:
             self._meeting_repo.update_meeting_status(self._meeting_id, status="active")
 
@@ -1850,6 +1945,7 @@ class RealtimeService:
         *,
         cancel_replay: bool,
         final_duration_ms: int | None = None,
+        explicit_stop: bool = False,
     ) -> None:
         if cancel_replay and self._replay_task is not None:
             task = self._replay_task
@@ -1879,6 +1975,7 @@ class RealtimeService:
                 try:
                     await self._on_session_ending(meeting_id)
                 except Exception as exc:
+                    self._trusted_capture = False
                     logger.warning("Session ending callback failed for meeting=%s: %s", meeting_id, exc)
             duration_s = max(0, int(round(elapsed_ms / 1000.0)))
             if elapsed_ms > 0 and duration_s == 0:
@@ -1888,6 +1985,8 @@ class RealtimeService:
                 status="ended",
                 ended_at=utc_now_iso(),
                 duration_s=duration_s,
+                trusted_stop=(explicit_stop and self._trusted_capture and self._source_mode == "live"
+                              and stop_report["complete"] is True),
             )
             if self._usage_recorder is not None and elapsed_ms > 0:
                 try:
@@ -1933,6 +2032,7 @@ class RealtimeService:
                     logger.warning("Failed to record ASR usage for meeting=%s: %s", meeting_id, exc)
 
         self._state = "idle"
+        self._trusted_capture = False
         self._meeting_id = None
         self._meeting_title = None
         self._source_mode = "live" if self._runtime_profile == "production" else "mock"

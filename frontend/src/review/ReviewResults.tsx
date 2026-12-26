@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { BookOpen, Check, ChevronRight, Clipboard, FileText, ListChecks, MessagesSquare, Milestone, ScanSearch } from 'lucide-react';
 import { Badge, Button, cn } from '../components/ui';
 import type { DecisionEvent } from './decisions';
 import type { AcceptanceDraft, Finding } from './model';
 import type { Report } from './report';
 import type { ReviewSnapshot, Source } from './sources';
+
+const MemoryPanel = import.meta.env.MODE === 'j4' ? lazy(() => import('./memory/MemoryPanel')) : null;
 
 export interface ReviewOutput extends Report {
   snapshot: ReviewSnapshot;
@@ -187,6 +189,12 @@ export function ReviewResults({ result, inspect, copy }: {
         {view === 2 && '仅依据会议原话起草，未读取代码或接口依赖，也未执行用例。请由研发核实影响范围，补齐预期后再执行。'}
         {view === 3 && '仅回顾选定会议中的线索。请先确认这些决定是否仍然有效。'}
       </p>
+      {view === 1 && MemoryPanel && window.copilotBridge?.decisionMemory && <>
+        <Suspense fallback={<p role="status">正在加载本机查阅工具…</p>}>
+          <MemoryPanel bridge={window.copilotBridge.decisionMemory} result={result} inspect={inspect} />
+        </Suspense>
+        <h3 className="mb-3 text-sm font-semibold">本次重建</h3>
+      </>}
       <div className="space-y-6">
         {sections[view].map(([title, rows, empty]) => <Section
           key={title} title={title} rows={rows} empty={empty} result={result} inspect={inspect} copy={copy} />)}

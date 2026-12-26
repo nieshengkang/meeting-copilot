@@ -149,3 +149,7 @@ CI 触发：PR 与 push 到 `develop` / `main`；PR 按改动路径分类（宁�
 | S13、S14 | 核心 64 条离线合成样例分开计分。实云与 Windows 真机另审，离线通过不可代替。 |
 
 **Wave 23-R1** 按[复审清单](../../planning/progress/2026-12-26/wave-23/REVIEW_FINDINGS.md)追加 B01～03、H01～05、M01～04 正反例，分别核对首次可见输出、完整回答、模型调用、日志、计费、重连、浮窗报文和纪要。保留原 64 例单独评分。
+
+## J4 隔离候选（CCR-029）
+
+按 [A01～A36](../../planning/ccr/CCR-029/ACCEPTANCE.md) 区分离线测试和真机。 详见[接口及存储规范](../04-api/06-Confirmed-Decision-Memory-Contract-v0.1.md)。

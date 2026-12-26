@@ -455,3 +455,7 @@
 | 2026-12-23 | §1.6 纪要沉淀改为支持选择目标已启用知识库，默认 `conflict_policy=ask`，同名 `409 DOC_CONFLICT` 时弹窗询问覆盖 / 另存新版本 / 取消，禁止静默覆盖 | [CCR-021](../../planning/ccr/CCR-021-summary-deposit-collision-policy.md) / `M21-FE-005 B` |
 | 2026-12-25 | 增补并按独立复审整改 Wave 22 目标契约（`技术契约已按复审整改待终审 · 尚未实施 · 未授权开工`）：§1.1 四套内置模板、`extra="forbid"` 与 `POST /summary` 同事务用量；§1.2/§1.4/§1.5/§1.6 删会/用量/解耦/隔离；§1.7 禁 `RemoteProtocolError` 重放、20 窗上限、`task_span` 唯一命中与不拼 `...`、进程租约与 DB 互斥、`Cc`/`Cf` 公式防护、MD 转义、三出口全状态码脱敏、删 `HistoryPage.tsx:926-941`；§2 区分 v7 与目标 v8（7 索引）；§3.1/§3.5 7 值 `details.reason` 与禁回显原值；§3.6 7 接口（`act_<32-hex>`、`/export` 非 GET `405` + `Allow: GET`、不存在会议 `200` 空、手工原句纯前缀） | [CCR-024](../../planning/ccr/CCR-024-structured-action-items-and-summary-templates-draft.md) / [23 号裁决](../01-prd/23-Wave22-结构化行动项与内置纪要模板增量裁决-v1.0.md)（人工 CTO 2026-12-25 批复） |
 | 2026-12-26 | §1.1 纪要来源与 §1.4 计量例外 | [CCR-026](../../planning/ccr/CCR-026-wave23-agent-trust-draft.md) 第一批 |
+
+## J4 隔离候选（CCR-029）
+
+删会同步删除直接依赖版本和后继，保留前史不恢复生效。 详见[接口及存储规范](../04-api/06-Confirmed-Decision-Memory-Contract-v0.1.md)。

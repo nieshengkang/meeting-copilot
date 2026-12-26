@@ -384,3 +384,7 @@ END;
 - `rename_speaker` 对持有 `embedding_blob` 的角色自动升级为跨会议持久角色。
 - 密钥永不进入 SQLite（见 §2.2）；设置导出包不含代理密码与本机音频设备 ID。
 - **Wave 22 目标隐私约束（Schema v8，未实施）**：`action_item_requests` 仅存非正文最小元数据（`operation`、`request_digest`、`owner_instance_id`、`created_at_ms`、`lease_expires_at_ms`），不存密钥、原始请求正文或模型响应；`action_item_suppressions` 仅存最小哈希键 `identity_key`（不拼入原文、不作可外发匿名数据），随删会或有效 `replace_all` 清除；`identity_key`、请求摘要与删除标记严禁对外返回。
+
+## J4 隔离候选（CCR-029）
+
+常规 v8 不变。仅隔离候选显式初始化 v9，启动只验不升，关闭后仍执行删会级联。 详见[接口及存储规范](../04-api/06-Confirmed-Decision-Memory-Contract-v0.1.md)。

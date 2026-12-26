@@ -1,8 +1,10 @@
 # J4 已确认决定持久化任务计划
 
+> 2026-12-26 · OD-048 CLOSED。K1～K8 全选 A，批准 CCR-029 v0.2、三份附件、G-DOC 和隔离实现范围。以 develop 5840a1b 为开工基线。未授权真实库操作、S14 或发行。 下文保留审批前的计划和估算。
+
 2026-12-26 ｜ [CCR-029 主文](ccr/CCR-029-confirmed-memory-draft.md) · [存储](ccr/CCR-029/STORAGE.md) · [接口](ccr/CCR-029/PROTOCOL.md) · [验收](ccr/CCR-029/ACCEPTANCE.md) · [OD-048](OPEN_DECISIONS.md)
 
-**当前状态为提案待审。** 本表即 12 张候选任务卡，暂不在正式 Issue 队列发放编号或更改原有 20 项 REVIEW。已有直接推进指令，先完成不依赖 K1～K8 结果的资料核验、方案设计、任务排程、验收和静态复核。涉及数据库、共享契约、主进程权限和新增产品细则部分按 [执行协议](../WORK_EXECUTION_PROTOCOL.md) 及 [所有权](../.ai/OWNERSHIP.md) 审签后推进。所有方案按推荐组合估算，非工期承诺。
+**执行状态见 [J4-01～12 离线验收](progress/2026-12-27/j4-confirmed-memory/GATES.md) 和 [独立复审](progress/2026-12-27/j4-confirmed-memory/REVIEW.md)。以下保留原计划。** 本表即 12 张候选任务卡，暂不在正式 Issue 队列发放编号或更改原有 20 项 REVIEW。已有直接推进指令，先完成不依赖 K1～K8 结果的资料核验、方案设计、任务排程、验收和静态复核。涉及数据库、共享契约、主进程权限和新增产品细则部分按 [执行协议](../WORK_EXECUTION_PROTOCOL.md) 及 [所有权](../.ai/OWNERSHIP.md) 审签后推进。所有方案按推荐组合估算，非工期承诺。
 
 ## 一　准入及保护范围
 

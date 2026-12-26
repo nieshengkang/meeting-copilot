@@ -95,7 +95,7 @@ import type {
 export type HistoryDetailTab = 'summary' | 'explain' | 'transcript' | 'qa' | 'actions';
 
 // The isolated review build is opt-in. No renderer setting can enable it in a normal build.
-const ReviewWorkspace = import.meta.env.MODE === 'review'
+const ReviewWorkspace = (import.meta.env.MODE === 'review' || import.meta.env.MODE === 'j4')
   ? lazy(() => import('../review/ReviewWorkspace'))
   : null;
 
@@ -2541,6 +2541,7 @@ export function HistoryPage({
               <DialogTitle>确认永久删除此会议？</DialogTitle>
               <DialogDescription className="text-xs leading-relaxed">
                 删除「{confirmDeleteMeeting?.title || confirmDeleteMeeting?.id}」后，关联的全部语音转写、人话解释、追问记录、会议纪要、行动项与用量记录将被永久移除，且无法恢复。
+                {import.meta.env.MODE === 'j4' && '以此会议为依据的本机决定版本及后续修订和回执也会一并清除，旧版本不会恢复生效。'}
               </DialogDescription>
             </DialogHeader>
             {confirmDeleteMeeting?.error && !deletingId && (

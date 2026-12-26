@@ -112,3 +112,7 @@
 
 - 三个脚本均为 **UTF-8 with BOM** 保存：Windows PowerShell 5.1 读取无 BOM 文件按 ANSI 解析，中文会乱码并导致解析失败。
 - 兼容 Windows PowerShell 5.1 与 PowerShell 7（未使用三元、`??`、`&&`）。
+
+## J4 隔离候选（CCR-029）
+
+普通、review、候选分树构建，禁止复用资料。 详见[接口及存储规范](../04-api/06-Confirmed-Decision-Memory-Contract-v0.1.md)。

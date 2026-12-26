@@ -318,3 +318,7 @@ Wave 18（CCR-018）重聚类应用（§4.2.1）广播的事件：
 |---|---|---|
 | 2026-12-11 | 状态 `Draft` → `Approved`；适用阶段去除「腾讯云」单厂商表述；§4.3 回放 provider 列表与 `ProviderRegistry` 对齐；§5.1 `status` 补 `real_audio_capture`；§5.6 `speaker.updated` 补 `updated_at` | [CCR-007](../../planning/ccr/CCR-007-docs-alignment-with-current-implementation.md)（人工 CTO 2026-12-11 批准） |
 | 2026-12-14 | §3 持久化模型升级为 Schema v7（新增 `utterance_voiceprints`，仅 192 维向量、不含音频）；§4.2 声纹清理响应补 `utterance_voiceprint_count`；新增 §4.2.1 重聚类建议 / 应用接口（含空说话人移除的 fail-safe 规则：改过名的说话人永不移除）；§5.6 补重聚类应用的广播事件表与 `removed: true` | [CCR-018](../../planning/ccr/CCR-018-utterance-voiceprints-and-recluster.md)（人工 CTO 2026-12-14 批准） |
+
+## J4 隔离候选（CCR-029）
+
+仅受信生产 live 正常收尾及可信 final 可标记来源。 详见[接口及存储规范](../04-api/06-Confirmed-Decision-Memory-Contract-v0.1.md)。

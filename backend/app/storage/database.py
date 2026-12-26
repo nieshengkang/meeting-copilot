@@ -559,7 +559,11 @@ def _verify_schema_v8(conn: sqlite3.Connection) -> None:
 class Database:
     """Thread-safe SQLite wrapper using explicit parameterized SQL."""
 
-    def __init__(self, db_path: Path) -> None:
+    def __init__(
+        self, db_path: Path, *, decision_memory: bool = False, sign_sources: bool = False,
+    ) -> None:
+        self.decision_memory = decision_memory
+        self.sign_sources = decision_memory and sign_sources
         self._db_path = db_path
         self._lock = RLock()
 
@@ -569,6 +573,12 @@ class Database:
 
     def initialize(self) -> None:
         """Create data directory, open DB, verify WAL/FK, and migrate atomically (isolation_level=None)."""
+        if self.decision_memory:
+            from .decision_memory_schema import verify_startup
+
+            with self._lock:
+                verify_startup(self._db_path)
+            return
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
         now_ms = int(time.time() * 1000)
         now_iso = utc_now_iso()
@@ -989,10 +999,17 @@ class Database:
             finally:
                 conn.close()
 
+    def _connect(self, *, explicit: bool = False) -> sqlite3.Connection:
+        # Never silently create an empty replacement if the verified file disappears.
+        path = self._db_path.as_uri() + "?mode=rw" if self.decision_memory else str(self._db_path)
+        return sqlite3.connect(
+            path, timeout=10.0, uri=self.decision_memory, isolation_level=None if explicit else ""
+        )
+
     @contextmanager
     def connection(self) -> Iterator[sqlite3.Connection]:
         with self._lock:
-            conn = sqlite3.connect(str(self._db_path), timeout=10.0)
+            conn = self._connect()
             conn.row_factory = sqlite3.Row
             conn.execute("PRAGMA foreign_keys=ON;")
             try:
@@ -1008,13 +1025,17 @@ class Database:
     def write_transaction(self) -> Iterator[sqlite3.Connection]:
         """Open an explicit `isolation_level=None` + `BEGIN IMMEDIATE` write transaction."""
         with self._lock:
-            conn = sqlite3.connect(str(self._db_path), timeout=10.0, isolation_level=None)
+            conn = self._connect(explicit=True)
             conn.row_factory = sqlite3.Row
             conn.execute("PRAGMA foreign_keys=ON;")
             in_tx = False
             try:
                 conn.execute("BEGIN IMMEDIATE")
                 in_tx = True
+                if self.decision_memory:
+                    from .decision_memory_repo import prune_receipts
+
+                    prune_receipts(conn)
                 yield conn
                 conn.execute("COMMIT")
                 in_tx = False

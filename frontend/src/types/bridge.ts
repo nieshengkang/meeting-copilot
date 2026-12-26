@@ -320,6 +320,7 @@ export interface McpProbeResult {
 }
 
 export interface CopilotBridgeApi {
+  decisionMemory?: import('../review/memory/contract').DecisionMemory;
   getBackendConnection(): Promise<BackendConnectionInfo>;
   getAppStatus(): Promise<AppStatusSnapshot>;
   getAppVersion?: () => Promise<string>;
