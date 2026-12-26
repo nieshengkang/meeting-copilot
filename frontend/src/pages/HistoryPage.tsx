@@ -328,6 +328,12 @@ const TRANSCRIPT_EXPORT_LABELS: Record<TranscriptExportFormat, string> = {
   md: 'Markdown',
 };
 
+// Cross-meeting action items supply a partial header. Never invent counts or recording mode.
+type MeetingHeader = Pick<HistoryMeetingItem, 'id' | 'title' | 'started_at' | 'source_mode'> &
+  Partial<Pick<HistoryMeetingItem, 'duration_s' | 'speaker_count'>>;
+
+const HISTORY_PAGE_SIZE = 50;
+
 export function HistoryPage({
   initialMeetingId = null,
   initialTab = 'summary',
@@ -345,8 +351,8 @@ export function HistoryPage({
   const reviewing = viewMode === 'review';
   const reviewingRef = useRef(reviewing);
   reviewingRef.current = reviewing;
-  const [externalMeetingMeta, setExternalMeetingMeta] = useState<HistoryMeetingItem | null>(null);
-  const externalMeetingMetaRef = useRef<HistoryMeetingItem | null>(null);
+  const [externalMeetingMeta, setExternalMeetingMeta] = useState<MeetingHeader | null>(null);
+  const externalMeetingMetaRef = useRef<MeetingHeader | null>(null);
   externalMeetingMetaRef.current = externalMeetingMeta;
   const [loadedMeetingId, setLoadedMeetingId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<HistoryDetailTab>(initialTab);
@@ -420,10 +426,21 @@ export function HistoryPage({
   const [searching, setSearching] = useState(false);
   const [searchSubmittedQuery, setSearchSubmittedQuery] = useState<string | null>(null);
   const [searchHits, setSearchHits] = useState<MeetingSearchHit[]>([]);
+  const [hitStatus, setHitStatus] = useState<'loading' | 'failed' | null>(null);
+  const hitRequest = useRef<AbortController | null>(null);
+  const cancelHitLookup = useCallback(() => {
+    hitRequest.current?.abort();
+    hitRequest.current = null;
+    setHitStatus(null);
+  }, []);
+  useEffect(() => {
+    cancelHitLookup();
+    return () => hitRequest.current?.abort();
+  }, [apiClient, selectedMeetingId, viewMode, cancelHitLookup]);
 
   // Delete confirmation Dialog
   const [confirmDeleteMeeting, setConfirmDeleteMeeting] =
-    useState<HistoryMeetingItem | null>(null);
+    useState<(Pick<MeetingHeader, 'id' | 'title'> & { error?: string }) | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   // Critical error banner
@@ -502,11 +519,12 @@ export function HistoryPage({
     if (!apiClient || typeof apiClient.listMeetings !== 'function') {
       return;
     }
+    cancelHitLookup();
     const reqId = ++listReqIdRef.current;
     setLoadingList(true);
     setError(null);
     try {
-      const res = await apiClient.listMeetings({ limit: 50, offset: 0 });
+      const res = await apiClient.listMeetings({ limit: HISTORY_PAGE_SIZE, offset: 0 });
       if (!mountedRef.current || listReqIdRef.current !== reqId) {
         return;
       }
@@ -529,7 +547,7 @@ export function HistoryPage({
         setLoadingList(false);
       }
     }
-  }, [apiClient]);
+  }, [apiClient, cancelHitLookup]);
 
   useEffect(() => {
     void loadMeetings();
@@ -754,22 +772,11 @@ export function HistoryPage({
     (
       meetingId: string,
       utteranceId: string | null,
-      meta?: { title: string; started_at: string | null; source_mode: string },
+      meta?: Omit<MeetingHeader, 'id'>,
     ) => {
+      cancelHitLookup();
       if (meta && !meetingsRef.current.some((m) => m.id === meetingId)) {
-        setExternalMeetingMeta({
-          id: meetingId,
-          title: meta.title || meetingId,
-          status: 'ended',
-          source_mode: meta.source_mode || 'live',
-          started_at: meta.started_at,
-          ended_at: null,
-          duration_s: 0,
-          speaker_count: 0,
-          utterance_count: 0,
-          segment_count: 0,
-          has_summary: false,
-        });
+        setExternalMeetingMeta({ ...meta, id: meetingId });
       }
       setViewMode('meetings');
       if (meetingId !== activeMeetingIdRef.current) {
@@ -785,7 +792,7 @@ export function HistoryPage({
         toast.info('该行动项未关联具体转写原句，已跳转至该场会议转写。');
       }
     },
-    [],
+    [cancelHitLookup],
   );
 
   const handleRunSearch = async (e?: React.FormEvent) => {
@@ -794,6 +801,7 @@ export function HistoryPage({
     if (!trimmed || !apiClient) {
       return;
     }
+    cancelHitLookup();
     const reqId = ++searchReqIdRef.current;
     setSearching(true);
     setError(null);
@@ -816,6 +824,7 @@ export function HistoryPage({
   };
 
   const handleClearSearch = () => {
+    cancelHitLookup();
     searchReqIdRef.current += 1;
     setSearchQuery('');
     setSearchSubmittedQuery(null);
@@ -825,7 +834,47 @@ export function HistoryPage({
     setHighlightedSegmentId(null);
   };
 
-  const handleClickSearchHit = (hit: MeetingSearchHit) => {
+  const handleClickSearchHit = async (hit: MeetingSearchHit) => {
+    if (!apiClient || searching) return;
+    cancelHitLookup();
+    const listed = meetings.find(row => row.id === hit.meeting_id);
+    let target = listed;
+    if (!target) {
+      // Search hits omit source_mode. Read only catalog pages, bounded by the
+      // original total and a deadline. Never issue detail reads for bystanders.
+      const controller = new AbortController();
+      hitRequest.current = controller;
+      const { signal } = controller;
+      setHitStatus('loading');
+      const timeout = setTimeout(() => {
+        if (signal.aborted) return;
+        controller.abort();
+        setHitStatus('failed');
+      }, 15_000);
+      try {
+        let end = totalMeetings;
+        for (let offset = HISTORY_PAGE_SIZE; offset < end; offset += HISTORY_PAGE_SIZE) {
+          const page = await apiClient.listMeetings({ limit: HISTORY_PAGE_SIZE, offset }, signal);
+          if (signal.aborted) return;
+          target = page.items.find(row => row.id === hit.meeting_id);
+          if (target || !page.items.length) break;
+          end = Math.min(end, page.total);
+        }
+      } catch {
+        if (!signal.aborted) setHitStatus('failed');
+        return;
+      } finally {
+        clearTimeout(timeout);
+        if (hitRequest.current === controller) hitRequest.current = null;
+      }
+    }
+    if (!target || !['live', 'mock', 'replay'].includes(target.source_mode) ||
+        (hit.started_at && target.started_at !== hit.started_at)) {
+      setHitStatus('failed');
+      return;
+    }
+    setHitStatus(null);
+    setExternalMeetingMeta(listed ? null : target);
     setViewMode('meetings');
     setSelectedMeetingId(hit.meeting_id);
     if (hit.hit_type === 'explanation') {
@@ -843,6 +892,7 @@ export function HistoryPage({
     if (!apiClient) {
       return;
     }
+    cancelHitLookup();
     setDeletingId(meetingId);
     setError(null);
     try {
@@ -863,7 +913,13 @@ export function HistoryPage({
       toast.success('历史会议及相关转写、解释与纪要已永久删除');
     } catch (err) {
       if (mountedRef.current) {
-        setError(formatError(err));
+        const message = err instanceof ApiClientError && err.status === 409
+          ? '会议正在进行或已暂停，请先结束会议再删除。'
+          : err instanceof ApiClientError && err.status === 404
+            ? '未找到该会议，请关闭对话框并刷新列表。'
+            : '删除会议失败，请检查本地服务后重试。';
+        setConfirmDeleteMeeting(current => current?.id === meetingId
+          ? { ...current, error: message } : current);
       }
     } finally {
       if (mountedRef.current) {
@@ -1594,6 +1650,7 @@ export function HistoryPage({
                 value={searchQuery}
                 onChange={(e) => {
                   const nextValue = e.target.value;
+                  cancelHitLookup();
                   setSearchQuery(nextValue);
                   if (nextValue === '' && searchSubmittedQuery !== null) {
                     handleClearSearch();
@@ -1650,6 +1707,14 @@ export function HistoryPage({
                 </button>
               </div>
 
+              {hitStatus === 'loading' && (
+                <p role="status" className="px-3 py-2 text-xs text-ink-muted">正在定位历史会议…</p>
+              )}
+              {hitStatus === 'failed' && (
+                <p role="alert" className="px-3 py-2 text-xs text-status-danger">
+                  无法核对该场会议，请刷新列表后重新搜索。
+                </p>
+              )}
               <div className="flex-1 space-y-1.5 overflow-y-auto p-2">
                 {searchHits.length === 0 ? (
                   <div className="px-3 py-10 text-center text-xs text-ink-muted">
@@ -1661,7 +1726,8 @@ export function HistoryPage({
                       key={`${hit.meeting_id}-${hit.hit_type}-${hit.utterance_id ?? hit.segment_id ?? idx}`}
                       type="button"
                       data-testid={`search-hit-${idx}`}
-                      onClick={() => handleClickSearchHit(hit)}
+                      disabled={!apiClient || searching}
+                      onClick={() => void handleClickSearchHit(hit)}
                       className="flex w-full flex-col gap-1 rounded-lg p-3 text-left text-[13px] transition-colors hover:bg-brand-soft focus:bg-brand-soft"
                     >
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -1882,8 +1948,12 @@ export function HistoryPage({
                     </h1>
                     <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px] text-ink-muted [&>span]:inline-flex [&>span]:items-center [&>span]:gap-1.5">
                       <span><CalendarDays size={15}/>{formatIsoTime(selectedMeeting.started_at)}</span>
-                      <span><Clock size={15}/>{formatDurationMs((selectedMeeting.duration_s ?? 0) * 1000)}</span>
-                      <span><Users size={15}/>{selectedMeeting.speaker_count} 位说话人</span>
+                      {selectedMeeting.duration_s != null && (
+                        <span><Clock size={15}/>{formatDurationMs(selectedMeeting.duration_s * 1000)}</span>
+                      )}
+                      {selectedMeeting.speaker_count != null && (
+                        <span><Users size={15}/>{selectedMeeting.speaker_count} 位说话人</span>
+                      )}
                       {selectedMeeting.source_mode === 'mock' ? (
                         <Badge
                           variant="warning"
@@ -1898,7 +1968,9 @@ export function HistoryPage({
                           导入回放数据
                         </Badge>
                       ) : (
-                        <span><AudioLines size={15}/>实时采集</span>
+                        selectedMeeting.source_mode === 'live'
+                          ? <span><AudioLines size={15}/>实时采集</span>
+                          : <span>来源未知</span>
                       )}
                     </div>
                   </div>
@@ -2470,6 +2542,9 @@ export function HistoryPage({
                 删除「{confirmDeleteMeeting?.title || confirmDeleteMeeting?.id}」后，关联的全部语音转写、人话解释、追问记录、会议纪要、行动项与用量记录将被永久移除，且无法恢复。
               </DialogDescription>
             </DialogHeader>
+            {confirmDeleteMeeting?.error && !deletingId && (
+              <p role="alert" className="text-sm text-status-danger">{confirmDeleteMeeting.error}</p>
+            )}
             <DialogFooter>
               <Button
                 variant="secondary"

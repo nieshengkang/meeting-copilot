@@ -356,6 +356,57 @@ describe('M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign', ()
     expect(replacementRead).not.toHaveBeenCalled();
   });
 
+  it('跨页搜索仅加载命中会议详情，取消迟到的定位并在资料不可用时安全提示', async () => {
+    const meetings = Array.from({ length: 50 }, (_, i) => makeMeeting({ id: 'recent' + i }));
+    const old = makeMeeting({ id: 'old', title: '第 51 场', source_mode: 'replay', duration_s: 121 });
+    const catalog = { items: [old], total: 51 };
+    const slow = makeDeferred<typeof catalog>();
+    const nextPage = vi.fn(async (_signal?: AbortSignal) => catalog)
+      .mockReturnValueOnce(slow.promise)
+      .mockRejectedValueOnce(new Error('INTERNAL_SENTINEL'))
+      .mockResolvedValueOnce({ items: [], total: 50 });
+    const listMeetings = vi.fn(async ({ offset }: { offset: number }, signal?: AbortSignal) =>
+      offset ? nextPage(signal) : { items: meetings, total: 51 });
+    const getMeetingUtterances = vi.fn(async (id: string) => [{
+      meeting_id: id, utterance_id: 'u-' + id, speaker_name: '甲', start_ms: 0, text: id + ' 的原话',
+    }]);
+    useConnectionStore.setState({ apiClient: {
+      listMeetings, getMeetingUtterances,
+      searchMeetings: async () => ({
+        query: '原话', items: [old, meetings[0]].map(m => ({
+          meeting_id: m.id, meeting_title: m.title, started_at: m.started_at,
+          hit_type: 'utterance', utterance_id: 'u-' + m.id, snippet: '原话', start_ms: 0,
+        })),
+      }),
+    } as unknown as LocalCoreApiClient });
+    render(<HistoryPage />);
+    await screen.findByTestId('history-meeting-item-recent0');
+    fireEvent.change(screen.getByTestId('history-search-input'), { target: { value: '原话' } });
+    fireEvent.click(screen.getByTestId('history-search-btn'));
+    const oldHit = await screen.findByTestId('search-hit-0');
+    fireEvent.click(oldHit);
+    expect(listMeetings).toHaveBeenCalledWith({ limit: 50, offset: 50 }, expect.any(AbortSignal));
+    fireEvent.click(screen.getByTestId('search-hit-1'));
+    expect(nextPage.mock.calls[0][0]?.aborted).toBe(true);
+    await act(async () => { slow.resolve(catalog); });
+    expect(await screen.findByTestId('history-utterance-u-recent0')).toHaveAttribute('data-highlighted', 'true');
+
+    for (let attempt = 0; attempt < 2; ++attempt) {
+      fireEvent.click(oldHit);
+      expect(await screen.findByRole('alert')).toHaveTextContent('无法核对该场会议');
+      expect(screen.queryByText(/INTERNAL_SENTINEL/)).toBeNull();
+      expect(getMeetingUtterances).not.toHaveBeenCalledWith('old');
+    }
+    fireEvent.click(oldHit);
+    expect(await screen.findByTestId('history-utterance-u-old')).toHaveAttribute('data-highlighted', 'true');
+    const header = screen.getByTestId('history-hero-card');
+    expect(header).toHaveTextContent('第 51 场');
+    expect(header).toHaveTextContent('导入回放数据');
+    expect(header).not.toHaveTextContent('实时采集');
+    expect(header).toHaveTextContent('00:02:01');
+    expect(getMeetingUtterances.mock.calls.map(([id]) => id)).toEqual(['recent0', 'old']);
+  });
+
   it('HistoryPage groups meetings by 今天/本周/更早, defaults to reading-first Markdown summary with Edit/Save toggle, and switches left pane for embedded search', async () => {
     const toastSuccessSpy = vi.spyOn(toast, 'success').mockImplementation(() => 'toast-hist-1');
 

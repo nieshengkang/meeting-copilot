@@ -17,9 +17,7 @@ interface Props {
   total: number;
   selectedId: string | null;
   onSelect?: (meeting?: MeetingChoice) => void;
-  onJump: (meetingId: string, utteranceId: string, meta: {
-    title: string; started_at: string; source_mode: string;
-  }) => void;
+  onJump: (meetingId: string, utteranceId: string, meta: HistoryMeetingItem) => void;
 }
 
 export default function ReviewWorkspace(props: Props) {
@@ -142,6 +140,10 @@ function Workspace({ api, meetings, selectedId, onSelect, total, onJump, track }
     }
   }
 
+  const previewMeeting = result && preview && preview !== 'checking' && 'utteranceId' in preview
+    ? [result.snapshot.scope.current, ...result.snapshot.scope.prior].find(row => row.id === preview.meetingId)
+    : undefined;
+
   return (
     <section aria-label="本地需求评审" className="min-h-0 flex-1 overflow-y-auto rounded-2xl border border-hairline bg-surface p-5 text-ink-primary lg:mt-[18px] xl:p-6">
       <div className="mx-auto max-w-4xl space-y-5">
@@ -188,10 +190,11 @@ function Workspace({ api, meetings, selectedId, onSelect, total, onJump, track }
           {preview && preview !== 'checking' ? (
             <>
               <blockquote className="max-h-[50vh] overflow-y-auto whitespace-pre-wrap break-words rounded-xl bg-subtle p-4 text-sm leading-7">{preview.text}</blockquote>
-              {'utteranceId' in preview && (
-                <Button className="justify-self-end" onClick={() => onJump(preview.meetingId, preview.utteranceId, {
-                  title: preview.meetingTitle, started_at: preview.startedAt, source_mode: 'live',
-                })}>离开草稿并定位转写</Button>
+              {'utteranceId' in preview && previewMeeting && (
+                <Button className="justify-self-end"
+                  onClick={() => onJump(preview.meetingId, preview.utteranceId, previewMeeting)}>
+                  离开草稿并定位转写
+                </Button>
               )}
             </>
           ) : <Loader2 className="h-5 w-5 animate-spin text-brand" />}
