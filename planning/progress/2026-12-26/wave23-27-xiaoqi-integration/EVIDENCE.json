@@ -1,0 +1,86 @@
+{
+  "date": "2026-12-26",
+  "scope": "offline local integration only",
+  "branch": "integration/wave23-27-xiaoqi-ui-v2",
+  "code_commit": "0078283d329165a4b9918e130fd2e28d570954c1",
+  "merge": "105874856be9caca7071abf76f60ec19fb40eb86",
+  "parents": [
+    "3bae5524e1c50e859702d497670d425f16f7663f",
+    "44b96f7403554dc3c8f549da80ff2a060f964562"
+  ],
+  "agent_tree": "223bb653f45bcdb74c1e7ea13266881153c2a98a",
+  "common_base": "b35d638bb39d6b5257d3319b2ac7a5750c1d4668",
+  "review": {
+    "initial": {
+      "P0": 0,
+      "P1": 3,
+      "P2": 4,
+      "P3": 1
+    },
+    "closed": 8
+  },
+  "suites": {
+    "backend": {
+      "passed": 1463,
+      "failed": 0,
+      "skipped": 0,
+      "junit_sha256": "5a854383a36a074c92023be2c1ec1a50d7e8c4bc61e1bb2ee932be8a92d52572"
+    },
+    "frontend": {
+      "passed": 827,
+      "failed": 0,
+      "skipped": 0,
+      "junit_sha256": "32d2e36e5b38cc9137cb211ac4ee2a1661c129088c9e650a9fdbaae18899aedf"
+    },
+    "e2e": {
+      "passed": 44,
+      "failed": 0,
+      "skipped": 0,
+      "junit_sha256": "47afc0963d5181f067b1cfa12a2b9d1c84612b87107e5cf5875a534e9fe7282f"
+    },
+    "tools": {
+      "passed": 48,
+      "failed": 0,
+      "skipped": 0
+    }
+  },
+  "total_passed": 2382,
+  "additional_checks_not_summed": {
+    "architecture": 5,
+    "wave23_frozen": 64,
+    "retrieval_mock_queries": 58,
+    "history_source_e2e_rerun": {
+      "passed": 6,
+      "failed": 0,
+      "skipped": 0,
+      "junit_sha256": "46e4a4fbd37d27fba22a4048e5535adf04c28548fd9af9609a4db12be6bc4d13"
+    },
+    "typecheck": true,
+    "production_build": {
+      "found": [],
+      "javascript": {
+        "index-sa3bztST.js": "5070c4448c30104079a463b83d39edebdd06ae957b4308ce714f805857cf2eb9"
+      }
+    },
+    "review_build": {
+      "found": [
+        "history-sidebar-mode-review",
+        "生成评审草稿",
+        "评审视图",
+        "ReviewWorkspace-",
+        "engine.worker-"
+      ],
+      "javascript": {
+        "engine.worker-DWb8Pa3b.js": "b8cc6173ce41044ebf9748ed741953f8ff209cb572109912bbffc8c22a6f1482",
+        "index-D4qSMGjL.js": "4ad1502e259d2572a62a2e5712019607ca98e8757aac4b9f07467b2360c00be5",
+        "ReviewWorkspace-BsFyt5yt.js": "aeedcb5bc4257589f48fce4c2feaad85602f7b8b5638426c162e0fe030e17c92"
+      }
+    },
+    "compatibility": "legacy + current, one delta and one terminal each",
+    "browser_history": "PASS HistoryPage + FastAPI + SQLite + Worker, switch, cancel, copy, delete, reopen",
+    "browser_dual_window": "PASS shared file-window lock, concurrent saves, fresh target, zero network"
+  },
+  "S14": "NOT_EXECUTED",
+  "CCR-029": "PENDING_APPROVAL",
+  "pushed": false
+}
