@@ -12,7 +12,6 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
-  FileText,
   Flag,
   GitBranch,
   GitMerge,
@@ -31,6 +30,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { CitationList } from './CitationList';
 import { useStreamingFollowScroll } from '../../hooks/useStreamingFollowScroll';
 import {
   buildExplanationMarkdown,
@@ -708,7 +708,7 @@ export function ExplainCardStream({
                         size="sm"
                         shape="pill"
                         data-testid={`fallback-badge-${segment.segment_id}`}
-                        title="主模型超时，已自动切换备用模型完成生成"
+                        title="已自动切换至备用模型完成生成"
                       >
                         <ShieldAlert className="h-3 w-3" />
                         <span>备用模型</span>
@@ -854,58 +854,18 @@ export function ExplainCardStream({
                           )}
                         </div>
 
-                        {citations.length > 0 ? (
-                          <div
-                            data-testid={`segment-citations-${segment.segment_id}`}
-                            className="flex flex-wrap gap-[6px]"
-                          >
-                            {citations.map((cit) => (
-                              <button
-                                key={`${cit.chunk_id}-${cit.citation_index}`}
-                                type="button"
-                                data-testid={`citation-capsule-${segment.segment_id}-${cit.chunk_id}`}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onClickCitation(cit);
-                                }}
-                                className="xiaoqi-cite-pill inline-flex max-w-full items-center gap-[5px] rounded-full px-[10px] py-[3px] text-left text-[11.5px] font-medium leading-[16px] transition-opacity hover:opacity-85"
-                                title={cit.snippet || `${cit.doc_name} · ${cit.heading_path}`}
-                              >
-                                <FileText className="h-[11px] w-[11px] shrink-0" aria-hidden="true" />
-                                <span className="truncate">
-                                  {cit.doc_name} · {cit.heading_path}
-                                </span>
-                              </button>
-                            ))}
-                          </div>
-                        ) : null}
                       </div>
                     </div>
                   </>
-                ) : citations.length > 0 ? (
-                  <div
-                    data-testid={`segment-citations-${segment.segment_id}`}
-                    className="flex flex-wrap gap-[6px] pl-[21px]"
-                  >
-                    {citations.map((cit) => (
-                      <button
-                        key={`${cit.chunk_id}-${cit.citation_index}`}
-                        type="button"
-                        data-testid={`citation-capsule-${segment.segment_id}-${cit.chunk_id}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onClickCitation(cit);
-                        }}
-                        className="xiaoqi-cite-pill inline-flex max-w-full items-center gap-[5px] rounded-full px-[10px] py-[3px] text-left text-[11.5px] font-medium leading-[16px] transition-opacity hover:opacity-85"
-                      >
-                        <FileText className="h-[11px] w-[11px] shrink-0" aria-hidden="true" />
-                        <span className="truncate">
-                          {cit.doc_name} · {cit.heading_path}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
                 ) : null}
+                <CitationList
+                  citations={citations}
+                  text={exp?.verbosity === 'concise' ? '' : exp?.sections.relation ?? ''}
+                  livePolicy={exp?.liveCitationPolicy}
+                  testId={`segment-citations-${segment.segment_id}`}
+                  testIdPrefix={`citation-capsule-${segment.segment_id}`}
+                  onSelect={onClickCitation}
+                />
 
                 {/* Block 4: 建议追问 */}
                 <div

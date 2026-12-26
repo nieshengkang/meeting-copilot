@@ -123,10 +123,17 @@ export interface DesktopNotificationPayload {
   body: string;
 }
 
-export interface OpenMainCitationPayload {
+/** Identity only. The main window re-checks the exact source record. */
+export type OpenMainCitationPayload = {
+  meeting_id: string;
   doc_id: string;
   chunk_id: string;
-}
+  kb_id: string;
+  version: string;
+} & (
+  | { segment_id: string; ask_id?: never }
+  | { ask_id: string; segment_id?: never }
+);
 
 /** Wave 16 / 20 号增量裁决：客户端本地打印纪要 PDF（不经后端） */
 export interface ExportSummaryPdfRequest {

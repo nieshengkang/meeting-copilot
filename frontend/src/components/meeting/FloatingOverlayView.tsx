@@ -6,7 +6,6 @@ import {
   ChevronLeft,
   ChevronRight,
   ExternalLink,
-  FileText,
   GitBranch,
   HelpCircle,
   Layers,
@@ -49,6 +48,7 @@ import { isFigmaDemoRoute } from '../../utils/figmaDemoSeed';
 import { MarkdownChunkRenderer } from '../kb/MarkdownChunkRenderer';
 import { MockModeBadge } from '../MockModeBadge';
 import { Badge, cn } from '../ui';
+import { CitationList } from './CitationList';
 
 export type FloatingDisplayMode = 'explain_only' | 'transcript_and_explain';
 export type FloatingCardLayoutMode = 'stream' | 'single_card';
@@ -88,6 +88,10 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
     segments,
     qas,
     askingQuestion,
+    askDraft,
+    setAskDraftQuestion,
+    setAskContext,
+    clearAskContext,
     explainingNow,
     lastError,
     reconnectSync,
@@ -121,7 +125,13 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
 
   // Slide-up inline Quick-Ask drawer state
   const [askDrawerOpen, setAskDrawerOpen] = useState<boolean>(false);
-  const [quickQuestion, setQuickQuestion] = useState<string>('');
+  const quickQuestion = askDraft.question;
+  const quickSource = segments.find((seg) => seg.segment_id === askDraft.segmentId);
+  useEffect(() => {
+    setExpandedCitationKey(null);
+    setPinnedCardIndex(null);
+    setAskDrawerOpen(false);
+  }, [meetingId]);
   const quickAskInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -355,34 +365,35 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
     onBackToMain?.();
   };
 
-  const handleOpenCitationInMain = (cit: CitationItem) => {
+  const handleOpenCitationInMain = (
+    cit: CitationItem,
+    origin: { segment_id: string } | { ask_id: string },
+    owner: string,
+  ) => {
+    if (!meetingId || owner !== meetingId) return;
     const bridge = getCopilotBridge();
     if (bridge?.openMainCitation) {
       void bridge
-        .openMainCitation({ doc_id: cit.doc_id, chunk_id: cit.chunk_id })
+        .openMainCitation({
+          ...origin, meeting_id: owner, doc_id: cit.doc_id, chunk_id: cit.chunk_id,
+          kb_id: cit.kb_id, version: cit.version,
+        })
         .catch(() => undefined);
     }
   };
 
   const handleSubmitQuickAsk = useCallback(async () => {
     const q = quickQuestion.trim();
-    if (!q || !apiClient || !meetingId) {
+    if (!q || !apiClient || !meetingId || askingQuestion) {
       return;
     }
     setAskDrawerOpen(true);
-    setQuickQuestion('');
-    const currentSeg =
-      cardLayoutMode === 'single_card'
-        ? orderedSingleSegments[currentSingleIndex]
-        : segments[segments.length - 1];
     try {
-      await askQuestion(apiClient, q, {
-        segmentId: currentSeg?.segment_id ?? null,
-      });
+      await askQuestion(apiClient, q);
     } catch {
       // surfaced via store
     }
-  }, [quickQuestion, apiClient, meetingId, cardLayoutMode, orderedSingleSegments, segments, currentSingleIndex, askQuestion]);
+  }, [quickQuestion, apiClient, meetingId, askingQuestion, askQuestion]);
 
   const handleRegenerate = useCallback(
     (segmentId: string) => {
@@ -1192,39 +1203,22 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
                             <span>和以往需求的关系</span>
                           </div>
                           <div className="text-[12px] leading-[18px] text-[#334155] dark:text-ink-primary">
-                            {exp?.sections.relation || '知识库中未找到相关内容'}
+                            {exp?.sections.relation || (isStreaming ? '正在核对历史出处…' : '知识库中未找到相关内容')}
                           </div>
 
                           {citations.length > 0 ? (
                             <div className="mt-2 space-y-2">
-                              <div className="flex flex-wrap gap-1.5">
-                                {citations.map((cit) => {
+                              <CitationList
+                                citations={citations}
+                                text={exp?.sections.relation ?? ''}
+                                livePolicy={exp?.liveCitationPolicy}
+                                testIdPrefix={`floating-citation-${seg.segment_id}`}
+                                expandedChunkId={citations.find((cit) => expandedCitationKey === `${seg.segment_id}:${cit.chunk_id}`)?.chunk_id ?? ''}
+                                onSelect={(cit) => {
                                   const key = `${seg.segment_id}:${cit.chunk_id}`;
-                                  const expanded = expandedCitationKey === key;
-                                  return (
-                                    <button
-                                      key={`${cit.chunk_id}-${cit.citation_index}`}
-                                      type="button"
-                                      data-testid={`floating-citation-${seg.segment_id}-${cit.chunk_id}`}
-                                      onClick={() =>
-                                        setExpandedCitationKey(expanded ? null : key)
-                                      }
-                                      className={cn(
-                                        'inline-flex max-w-full items-center gap-[5px] rounded-full border px-[9px] py-[3px] text-left text-[11.5px] font-medium leading-[16px] transition-colors',
-                                        expanded
-                                          ? 'border-brand bg-brand text-white'
-                                          : 'xiaoqi-cite-pill hover:border-brand/40',
-                                      )}
-                                      title={`${cit.doc_name} · ${cit.heading_path}`}
-                                    >
-                                      <FileText className="h-[11.5px] w-[11.5px] shrink-0" />
-                                      <span className="truncate">
-                                        {cit.doc_name} · {cit.heading_path}
-                                      </span>
-                                    </button>
-                                  );
-                                })}
-                              </div>
+                                  setExpandedCitationKey(expandedCitationKey === key ? null : key);
+                                }}
+                              />
 
                               {citations.map((cit) => {
                                 const key = `${seg.segment_id}:${cit.chunk_id}`;
@@ -1246,7 +1240,7 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
                                         <button
                                           type="button"
                                           data-testid={`floating-open-main-citation-${cit.chunk_id}`}
-                                          onClick={() => handleOpenCitationInMain(cit)}
+                                          onClick={() => handleOpenCitationInMain(cit, { segment_id: seg.segment_id }, seg.meeting_id)}
                                           className="inline-flex shrink-0 items-center gap-0.5 text-[11.5px] font-semibold leading-[16px] text-brand hover:underline dark:text-brand-hover"
                                         >
                                           <span>在主窗看全文 ↗</span>
@@ -1281,7 +1275,8 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
                                 key={qIdx}
                                 type="button"
                                 onClick={() => {
-                                  setQuickQuestion(qText);
+                                  if (seg.meeting_id !== meetingId) return;
+                                  setAskContext({ question: qText, segmentId: seg.segment_id });
                                   quickAskInputRef.current?.focus();
                                 }}
                                 className="inline-flex items-center rounded-full border border-[#DCE8FE] bg-[#EEF4FF] px-[9px] py-[3px] text-left text-[11px] font-medium leading-[16px] text-[#2563EB] transition-colors hover:border-[#93C5FD] hover:bg-[#DBEAFE] dark:border-border-soft dark:bg-brand-soft dark:text-brand-hover"
@@ -1333,7 +1328,7 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
                     <button
                       key={preset}
                       type="button"
-                      onClick={() => setQuickQuestion(preset)}
+                      onClick={() => setAskContext({ question: preset })}
                       className="rounded-full border border-hairline bg-subtle px-2.5 py-1 text-[11.5px] text-ink-primary transition-colors hover:border-callout-border hover:bg-brand-soft hover:text-brand dark:hover:text-brand-hover"
                     >
                       {preset}
@@ -1354,28 +1349,26 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
                       <Sparkles className="h-[11px] w-[11px]" />
                     </span>
                     <div className="flex min-w-0 flex-1 flex-col items-start gap-[8px] text-[12.5px] leading-[19px] text-ink-primary">
-                      {qa.answer_md ? (
+                      {qa.provider === 'local_rule' ? <span className="text-xs text-ink-secondary">本地提示</span> : null}
+                      {qa.is_mock ? <span className="text-xs text-ink-secondary">模拟回答</span> : null}
+                      {qa.status === 'failed' ? (
+                        <span role="alert" className="text-status-danger">{qa.error_message || '追问生成失败，请稍后重试。'}</span>
+                      ) : qa.answer_md ? (
                         <MarkdownChunkRenderer content={qa.answer_md} className="text-[12.5px] leading-[19px]" />
-                      ) : (
+                      ) : qa.status === 'streaming' ? (
                         <span className="inline-flex items-center gap-1 text-brand">
                           <Loader2 className="h-3 w-3 animate-spin" />
                           <span>流式回答中…</span>
                         </span>
-                      )}
-                      {qa.citations && qa.citations.length > 0 ? (
-                        <div className="flex flex-wrap gap-1.5">
-                          {qa.citations.map((cit) => (
-                            <span
-                              key={`${qa.ask_id}-${cit.chunk_id}`}
-                              className="xiaoqi-cite-pill inline-flex items-center gap-[5px] rounded-full px-[8px] py-[3px] text-[11px] font-medium leading-[15px]"
-                            >
-                              <FileText className="h-[11px] w-[11px] shrink-0" />
-                              <span className="truncate">
-                                {cit.doc_name} · {cit.heading_path}
-                              </span>
-                            </span>
-                          ))}
-                        </div>
+                      ) : <span>（暂无回答）</span>}
+                      {qa.status === 'done' ? (
+                        <CitationList
+                          citations={qa.citations}
+                          text={qa.answer_md}
+                          livePolicy={qa.liveCitationPolicy}
+                          testIdPrefix={`floating-qa-citation-${qa.ask_id}`}
+                          onSelect={(cit) => handleOpenCitationInMain(cit, { ask_id: qa.ask_id }, qa.meeting_id)}
+                        />
                       ) : null}
                     </div>
                   </div>
@@ -1387,6 +1380,18 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
       ) : null}
 
       {/* Pinned Bottom Quick-Ask Input Bar (Xiaoqi Screen 02 Frameless HUD Bottom Row) */}
+      {askDraft.segmentId ? (
+        <button
+          type="button"
+          style={NO_DRAG_REGION_STYLE}
+          aria-label="清除追问上下文"
+          onClick={clearAskContext}
+          className="mx-3 flex items-center justify-between rounded-lg bg-brand-soft px-2 py-1 text-left text-[11px] text-brand"
+        >
+          <span className="truncate">{quickSource ? `关联第 ${quickSource.seq_num} 段 · ${quickSource.raw_text.slice(0, 60)}` : '原段已失效'}</span>
+          <span aria-hidden="true">×</span>
+        </button>
+      ) : null}
       <div
         style={NO_DRAG_REGION_STYLE}
         className="flex shrink-0 items-center gap-[6px] px-[12px] pb-[11px] pt-[5px] transition-all"
@@ -1407,7 +1412,7 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
             value={quickQuestion}
             disabled={!isConnected || !meetingId}
             onFocus={() => setAskDrawerOpen(true)}
-            onChange={(e) => setQuickQuestion(e.target.value)}
+            onChange={(e) => setAskDraftQuestion(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
@@ -1420,7 +1425,7 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
                 : !meetingId
                   ? '开始后可追问…'
                   : askDrawerOpen
-                    ? '继续追问...'
+                    ? '查历史需求…'
                     : '快问一句...'
             }
             className="min-w-0 flex-1 bg-transparent text-[12px] leading-[18px] text-ink-primary placeholder:text-ink-muted focus:outline-none disabled:opacity-50"

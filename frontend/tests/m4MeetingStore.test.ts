@@ -58,6 +58,7 @@ describe('meetingStore (M4 segments, streaming explain/ask, feedback, regenerate
       segment_id: 'seg_10',
       meeting_id: 'mtg_1',
       section: 'relation',
+      citation_policy: 'checked_v1',
       delta: '对比历史 PRD 为规则修改 [#1]。',
       is_mock: true,
     });
@@ -349,12 +350,14 @@ describe('meetingStore (M4 segments, streaming explain/ask, feedback, regenerate
     useMeetingStore.getState().handleAskDelta({
       ask_id: 'ask_99',
       meeting_id: 'mtg_active',
+      citation_policy: 'checked_v1',
       delta: '例如用户在2026年3月获得100积分，',
       is_mock: true,
     });
     useMeetingStore.getState().handleAskDelta({
       ask_id: 'ask_99',
       meeting_id: 'mtg_active',
+      citation_policy: 'checked_v1',
       delta: '将在2027年3月过期。',
       is_mock: true,
     });
@@ -392,7 +395,7 @@ describe('meetingStore (M4 segments, streaming explain/ask, feedback, regenerate
     // 5. Open Citation Preview switches rightDrawerTab to 'preview' & highlights chunk
     await useMeetingStore
       .getState()
-      .openCitationPreview(apiClient, { doc_id: 'doc_1', chunk_id: 'chk_target' });
+      .openCitationPreview(apiClient, useMeetingStore.getState().qas[0].citations[0]);
     expect(getDocumentDetailSpy).toHaveBeenCalledWith('doc_1');
     expect(useMeetingStore.getState().rightDrawerTab).toBe('preview');
     expect(useMeetingStore.getState().rightPreview.highlightChunkId).toBe(

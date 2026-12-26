@@ -14,18 +14,11 @@ import type {
 } from '../types/bridge';
 import type {
   ControlAction,
-  WsAskDeltaPayload,
-  WsAskDonePayload,
-  WsEnvelope,
   WsErrorPayload,
-  WsExplainDeltaPayload,
-  WsExplainDonePayload,
-  WsSegmentCreatedPayload,
   WsStatusPayload,
-  WsTranscriptFinalPayload,
-  WsTranscriptPartialPayload,
 } from '../types/contract';
 import { useMeetingStore } from './meetingStore';
+import { safeRagMessage } from './meetingStoreHelpers';
 
 export function resolveActiveRuntimeProfile(
   serverStatus?: WsStatusPayload | null,
@@ -45,8 +38,6 @@ export interface WsEventLogEntry {
   type: string;
   ts_ms: number;
   seq: number;
-  summary: string;
-  raw: unknown;
 }
 
 export interface ConnectionStoreState {
@@ -89,48 +80,12 @@ function appendLog(
   return [next, ...current].slice(0, MAX_LOG_ENTRIES);
 }
 
-function summarizeIncoming(envelope: WsEnvelope): string {
-  if (envelope.type === 'status') {
-    const p = envelope.payload as Partial<WsStatusPayload>;
-    return `状态回执: state=${String(p.state ?? 'unknown')}, backend_ready=${String(p.backend_ready)}`;
-  }
-  if (envelope.type === 'transcript.partial') {
-    const p = envelope.payload as Partial<WsTranscriptPartialPayload>;
-    return `转写草稿 [${String(p.channel ?? '')}] ${String(p.speaker_name ?? '')}: ${String(p.text ?? '').slice(0, 40)}`;
-  }
-  if (envelope.type === 'transcript.final') {
-    const p = envelope.payload as Partial<WsTranscriptFinalPayload>;
-    return `转写定稿 [${String(p.channel ?? '')}] ${String(p.speaker_name ?? '')}: ${String(p.text ?? '').slice(0, 40)}`;
-  }
-  if (envelope.type === 'segment.created') {
-    const p = envelope.payload as Partial<WsSegmentCreatedPayload>;
-    return `语义成段 #${String(p.seq_num ?? '')} (${String(p.segment_id ?? '')}): ${String(p.raw_text ?? '').slice(0, 32)}`;
-  }
-  if (envelope.type === 'explain.delta') {
-    const p = envelope.payload as Partial<WsExplainDeltaPayload>;
-    return `解释流式 [${String(p.section ?? '')}] (${String(p.segment_id ?? '')}): ${String(p.delta ?? '').slice(0, 32)}`;
-  }
-  if (envelope.type === 'explain.done') {
-    const p = envelope.payload as Partial<WsExplainDonePayload>;
-    return `解释定稿 (${String(p.segment_id ?? '')})`;
-  }
-  if (envelope.type === 'ask.delta') {
-    const p = envelope.payload as Partial<WsAskDeltaPayload>;
-    return `追问流式 (${String(p.ask_id ?? '')}): ${String(p.delta ?? '').slice(0, 32)}`;
-  }
-  if (envelope.type === 'ask.done') {
-    const p = envelope.payload as Partial<WsAskDonePayload>;
-    return `追问完成 (${String(p.ask_id ?? '')})`;
-  }
-  if (envelope.type === 'pong') {
-    return '心跳响应 (pong)';
-  }
-  if (envelope.type === 'error') {
-    const p = envelope.payload as Partial<WsErrorPayload>;
-    return `错误 [${String(p.code ?? 'ERROR')}]: ${String(p.message ?? '')}`;
-  }
-  return `事件: ${envelope.type}`;
-}
+// Event diagnostics are metadata only. Never retain a server-supplied event name or payload.
+const LOG_EVENT_TYPES = new Set([
+  'status', 'transcript.partial', 'transcript.final', 'segment.created',
+  'explain.delta', 'explain.done', 'ask.delta', 'ask.done', 'error', 'pong',
+  'utterance.speaker_updated', 'speaker.updated',
+]);
 
 export const useConnectionStore = create<ConnectionStoreState>((set, get) => {
   const connectClientsIfReady = (conn: BackendConnectionInfo) => {
@@ -227,6 +182,25 @@ export const useConnectionStore = create<ConnectionStoreState>((set, get) => {
           set({ heartbeatLatencyMs: latencyMs });
         },
         onServerError: (payload) => {
+          if (payload.code === 'NO_UTTERANCE_TO_EXPLAIN') {
+            useMeetingStore.getState().handleWsError({
+              code: payload.code, meeting_id: payload.meeting_id, message: '暂无新内容可解释',
+            });
+            return;
+          }
+          if (payload.ask_id || payload.segment_id || payload.source === 'kb_search') {
+            // The meeting store handles scoped failures. Never surface them as global errors.
+            useMeetingStore.getState().handleWsError({
+              meeting_id: payload.meeting_id,
+              segment_id: payload.segment_id,
+              ask_id: payload.ask_id,
+              attempt: payload.attempt,
+              code: /^(?:KB_REINDEX_REQUIRED|KB_NOT_FOUND|EXPLAIN_TIMEOUT|PROVIDER_(?:TIMEOUT|AUTH_FAILED|NOT_CONFIGURED|UNREACHABLE)|NETWORK_(?:DNS|PROXY|TLS)_FAILED)$/.test(payload.code)
+                ? payload.code : 'INTERNAL_ERROR',
+              message: safeRagMessage(payload.message, payload.code) ?? '模型请求失败，请稍后重试。',
+            });
+            return;
+          }
           set({ lastWsError: payload });
           useMeetingStore.getState().handleWsError(payload);
         },
@@ -234,11 +208,9 @@ export const useConnectionStore = create<ConnectionStoreState>((set, get) => {
           set((state) => ({
             eventLog: appendLog(state.eventLog, {
               direction: 'in',
-              type: envelope.type,
+              type: LOG_EVENT_TYPES.has(envelope.type) ? envelope.type : 'unknown',
               ts_ms: envelope.ts_ms,
               seq: envelope.seq,
-              summary: summarizeIncoming(envelope),
-              raw: envelope,
             }),
           }));
         },
@@ -332,18 +304,12 @@ export const useConnectionStore = create<ConnectionStoreState>((set, get) => {
         throw new Error('WebSocket 客户端尚未就绪');
       }
       const env = wsClient.sendControl(action, meetingTitleOrOptions);
-      const detailTitle =
-        typeof meetingTitleOrOptions === 'string'
-          ? meetingTitleOrOptions.trim()
-          : meetingTitleOrOptions?.meeting_title?.trim();
       set((state) => ({
         eventLog: appendLog(state.eventLog, {
           direction: 'out',
           type: env.type,
           ts_ms: env.ts_ms,
           seq: env.seq,
-          summary: `发送控制指令: action=${action}${detailTitle ? ` (${detailTitle})` : ''}`,
-          raw: env,
         }),
       }));
     },
@@ -360,8 +326,6 @@ export const useConnectionStore = create<ConnectionStoreState>((set, get) => {
           type: env.type,
           ts_ms: env.ts_ms,
           seq: env.seq,
-          summary: '发送心跳 (ping)',
-          raw: env,
         }),
       }));
     },

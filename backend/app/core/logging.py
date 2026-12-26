@@ -457,10 +457,13 @@ def configure_logging(
     for extra in extra_handlers:
         attach_handler_to_root(extra)
 
-    for logger_name in ("uvicorn", "uvicorn.error", "uvicorn.access", "fastapi", "httpx"):
+    for logger_name in ("uvicorn", "uvicorn.error", "uvicorn.access", "fastapi", "httpx", "httpcore"):
         target = logging.getLogger(logger_name)
         target.handlers.clear()
         target.propagate = True
-        target.setLevel(numeric_level)
+        # Transport INFO includes full request URLs. DEBUG can include headers.
+        # Keep the application's structured error categories instead.
+        target.setLevel(max(numeric_level, logging.WARNING)
+                        if logger_name in {"httpx", "httpcore"} else numeric_level)
 
     return active_filter

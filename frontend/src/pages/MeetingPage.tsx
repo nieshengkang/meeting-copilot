@@ -333,7 +333,7 @@ export function MeetingPage({
   useEffect(() => {
     const prevId = prevMeetingIdRef.current;
     prevMeetingIdRef.current = meetingId;
-    if (prevId !== null && meetingId === null && meetingState === 'idle') {
+    if (prevId !== meetingId) {
       setActionError(null);
       setSelectedTextCandidate(null);
       setCitationSheetOpen(false);
@@ -1000,10 +1000,9 @@ export function MeetingPage({
   };
 
   const handleAskSegment = (segment: MeetingSegment) => {
-    setAskContext({
-      segmentId: segment.segment_id,
-      selectedText: segment.raw_text.slice(0, 120),
-    });
+    if (segment.meeting_id !== meetingId) return;
+    setSelectedTextCandidate(null);
+    setAskContext({ segmentId: segment.segment_id });
     if (fullscreenModule === 'explain') {
       exitFullscreen();
     }
@@ -1091,7 +1090,7 @@ export function MeetingPage({
                 <span className="truncate">
                   {askDraft.selectedText
                     ? `针对：「${askDraft.selectedText}」`
-                    : `关联段落：${askDraft.segmentId}`}
+                    : `关联段落：${segments.find((seg) => seg.segment_id === askDraft.segmentId)?.raw_text.slice(0, 120) ?? '原段已失效'}`}
                 </span>
               </span>
               <button
@@ -1479,10 +1478,9 @@ export function MeetingPage({
           onFeedback={handleFeedbackSegment}
           onAskSegment={handleAskSegment}
           onAskSuggestedQuestion={(question, segment) => {
-            setAskContext({
-              segmentId: segment.segment_id,
-              selectedText: segment.raw_text.slice(0, 120),
-            });
+            if (segment.meeting_id !== meetingId) return;
+            setSelectedTextCandidate(null);
+            setAskContext({ segmentId: segment.segment_id });
             handleQuickCapsuleClick(question);
           }}
           onClickCitation={handleClickCitation}

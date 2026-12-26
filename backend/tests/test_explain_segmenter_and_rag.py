@@ -1041,7 +1041,7 @@ def test_ask_rag_evidence_preserves_late_chunk_rule_in_long_kv_table() -> None:
     question = "每日默认在15:00之前（包含15:00）选择‘盘中口径’，15:00之后选择‘盘后口径’这个你能找到嘛"
     stub_llm = _EvidenceCapturingLLMProvider(
         required_terms=("15:00", "盘中口径", "盘后口径"),
-        grounded_reply="可以找到：每日默认在15:00之前（包含15:00）选择“盘中口径”，15:00之后选择“盘后口径” [#1]。",
+        grounded_reply="可以找到：每日默认在15:00之前（包含15:00）选择“盘中口径”，15:00之后选择“盘后口径”，口径切换后列表指标与顶部汇总卡片同步刷新 [#1]。",
     )
 
     async def _run() -> None:
@@ -1114,7 +1114,7 @@ def test_ask_and_explain_rag_evidence_preserves_late_rule_in_plain_prose_chunk()
         # 1. Ask path
         ask_llm = _EvidenceCapturingLLMProvider(
             required_terms=("09:15", "冻结融资额度"),
-            grounded_reply="跨日强平触发后须在T+1日09:15前完成风控复核并冻结融资额度 [#1]。",
+            grounded_reply=f"{late_rule[:-1]} [#1]。",
         )
         ask_res = await stream_generate_ask_answer(
             question="跨日强平触发后什么时候前必须完成风控复核并冻结融资额度？",
@@ -1141,7 +1141,7 @@ def test_ask_and_explain_rag_evidence_preserves_late_rule_in_plain_prose_chunk()
                 {
                     "talk": "发言人在强调跨日强平后的次日复核时限要求。",
                     "logic": "触发跨日强平后需要按时完成风控复核并冻结额度。",
-                    "relation": "PRD 明确规定跨日强平触发后须在T+1日09:15前完成风控复核并冻结融资额度 [#1]。",
+                    "relation": f"PRD 明确规定{late_rule[:-1]} [#1]。",
                     "questions": "09:15 节假日顺延规则是否需要明确？",
                 },
                 ensure_ascii=False,
@@ -1200,7 +1200,7 @@ def test_ask_rag_evidence_preserves_header_and_matched_row_in_multirow_markdown_
     )
     stub_llm = _EvidenceCapturingLLMProvider(
         required_terms=("| 参数项 | 触发条件 | 处理动作 |", "平仓线+15%", "橙色预警"),
-        grounded_reply="当维持担保比例低于平仓线+15%时触发橙色预警并推送短信 [#1]。",
+        grounded_reply="维持担保预警：当维持担保比例低于平仓线+15%时触发橙色预警并推送短信通知风控值班人员 [#1]。",
     )
 
     async def _run() -> None:
@@ -1231,7 +1231,7 @@ def test_ask_rag_anti_hallucination_and_zero_overlap_fallback() -> None:
     """Anti-hallucination rule stays intact on 0 hits, and zero-overlap vector hit falls back gracefully."""
 
     async def _run() -> None:
-        # 1. Non-empty KB with 0 hits -> prompt contains no-hit msg, citations=[], answer says not found
+        # 1. Non-empty KB with 0 hits -> local hint, no answer request
         no_hit_llm = _EvidenceCapturingLLMProvider(
             required_terms=("不可能命中的条款",),
             grounded_reply="should-not-happen",
@@ -1248,14 +1248,10 @@ def test_ask_rag_anti_hallucination_and_zero_overlap_fallback() -> None:
         )
         assert res_no_hit.citations == []
         assert NO_KB_CONTENT_NO_HIT_MSG in res_no_hit.answer_md
-        sys_prompt = no_hit_llm.captured_messages[0][0]["content"]
-        no_hit_kb = _extract_kb_section_from_user_prompt(
-            no_hit_llm.captured_messages[0][1]["content"]
-        )
-        assert "反幻觉铁律" in sys_prompt
-        assert NO_KB_CONTENT_NO_HIT_MSG in no_hit_kb
+        assert res_no_hit.provider == "local_rule" and res_no_hit.model == ""
+        assert no_hit_llm.captured_messages == []
 
-        # 1b. Empty KB on Ask path -> prompt contains empty-KB guidance, citations=[]
+        # 1b. Empty KB on Ask path -> local empty-KB guidance, citations=[]
         empty_llm = _EvidenceCapturingLLMProvider(
             required_terms=("不可能命中的条款",),
             grounded_reply="should-not-happen",
@@ -1271,10 +1267,9 @@ def test_ask_rag_anti_hallucination_and_zero_overlap_fallback() -> None:
             llm_provider=empty_llm,
         )
         assert res_empty.citations == []
-        empty_kb = _extract_kb_section_from_user_prompt(
-            empty_llm.captured_messages[0][1]["content"]
-        )
-        assert NO_KB_CONTENT_EMPTY_MSG in empty_kb
+        assert res_empty.answer_md == NO_KB_CONTENT_EMPTY_MSG
+        assert res_empty.provider == "local_rule" and res_empty.model == ""
+        assert empty_llm.captured_messages == []
 
         # 2. Pure semantic hit (zero literal lexical overlap) -> graceful head fallback, non-empty evidence
         semantic_hit = ExplainKBHit(
@@ -1289,7 +1284,7 @@ def test_ask_rag_anti_hallucination_and_zero_overlap_fallback() -> None:
         )
         sem_llm = _EvidenceCapturingLLMProvider(
             required_terms=("担保品折算率",),
-            grounded_reply="参考相关概念 [#1]。",
+            grounded_reply="客户信用账户担保品折算率由证券公司风控委员会按月度评估并动态下发至交易网关 [#1]。",
         )
         res_sem = await stream_generate_ask_answer(
             question="alpha beta gamma delta",
@@ -1300,6 +1295,7 @@ def test_ask_rag_anti_hallucination_and_zero_overlap_fallback() -> None:
             kb_result=ExplainKBSearchResult(hits=[semantic_hit], kb_empty=False),
             llm_provider=sem_llm,
         )
+        assert "反幻觉铁律" in sem_llm.captured_messages[0][0]["content"]
         assert len(res_sem.citations) == 1
         assert 0 < len(res_sem.citations[0].snippet) <= 220
         sem_kb = _extract_kb_section_from_user_prompt(
@@ -1641,7 +1637,7 @@ def test_ask_rag_q5_boundary_surplus_budget_symbol_anchoring_and_zero_temp() -> 
             "【告警整行标红：维保比例 ≤ 平仓线 + 告警区间（默认10%）】",
             "【预警整行标黄：平仓线 + 告警区间（默认10%） ＜ 维保比例 ≤ 平仓线 + 预警区间（默认20%）】",
         ),
-        grounded_reply="处于预警区，整行标黄预警 [#4]。",
+        grounded_reply="【预警整行标黄：平仓线 + 告警区间（默认10%） ＜ 维保比例 ≤ 平仓线 + 预警区间（默认20%）】 [#4]。",
     )
 
     async def _run() -> None:
@@ -1668,7 +1664,7 @@ def test_ask_rag_q5_boundary_surplus_budget_symbol_anchoring_and_zero_temp() -> 
             in kb_section
         )
         assert "数值与区间边界核对" in sys_prompt
-        assert "标黄预警" in res.answer_md
+        assert "预警整行标黄" in res.answer_md and res.verified_indices == (4,)
 
     asyncio.run(_run())
 
@@ -1683,7 +1679,10 @@ def test_ask_rag_q6_conflict_disclosure_prompt_and_both_conflicting_rules_preser
             "维保比例 ≤ 平仓线 + 告警区间（默认10%）",
             "平仓线 + 告警区间（默认10%） ＜ 维保比例 ≤ 平仓线 + 预警区间（默认20%）",
         ),
-        grounded_reply="文档口径存在冲突，需人工确认：[#1]写低于平仓线+10%，[#4]写≤平仓线+10%。",
+        grounded_reply=(
+            "根据客户维持担保比例数值与当前生效平仓线比较，当维保比例低于平仓线+10%时，需整行标红告警 [#1]。"
+            "【告警整行标红：维保比例 ≤ 平仓线 + 告警区间（默认10%）】 [#4]。文档口径存在冲突，需人工确认。"
+        ),
     )
 
     async def _run() -> None:
@@ -1709,6 +1708,7 @@ def test_ask_rag_q6_conflict_disclosure_prompt_and_both_conflicting_rules_preser
         assert "文档口径存在冲突，需人工确认" in sys_prompt
         assert "严禁自行消解" in sys_prompt
         assert "文档口径存在冲突，需人工确认" in res.answer_md
+        assert res.verified_indices == (1, 4)
 
     asyncio.run(_run())
 

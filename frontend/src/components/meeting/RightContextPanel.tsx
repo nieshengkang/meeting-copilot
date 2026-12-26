@@ -25,6 +25,7 @@ import {
 import { useStreamingFollowScroll } from '../../hooks/useStreamingFollowScroll';
 import type { RightPreviewState } from '../../stores/meetingStore';
 import type { CitationItem, MeetingQaItem } from '../../types/contract';
+import { CitationList } from './CitationList';
 import { MarkdownChunkRenderer } from '../kb/MarkdownChunkRenderer';
 import { MockModeBadge } from '../MockModeBadge';
 import {
@@ -469,7 +470,8 @@ export function RightContextPanel({
                         data-testid={`qa-answer-${qa.ask_id}`}
                         className="flex flex-col gap-[9px] rounded-[12px] border border-[#E2E8F0] bg-[#F8FAFC] p-[12px_13px] text-[12.5px] leading-[1.6] text-[#1E293B] dark:border-hairline dark:bg-subtle/60 dark:text-ink-primary"
                       >
-                        {qa.status === 'failed' && !qa.answer_md ? (
+                        {qa.provider === 'local_rule' ? <span className="text-xs text-ink-secondary">本地提示</span> : null}
+                        {qa.status === 'failed' ? (
                           <div
                             role="alert"
                             data-testid={`qa-failed-${qa.ask_id}`}
@@ -497,22 +499,6 @@ export function RightContextPanel({
                           <span className="italic text-ink-muted">（暂无回答）</span>
                         )}
 
-                        {qa.status === 'failed' && qa.answer_md ? (
-                          <div
-                            role="alert"
-                            data-testid={`qa-failed-${qa.ask_id}`}
-                            className="flex items-start gap-[6px] rounded-[8px] border border-status-danger/25 bg-status-danger/10 px-2.5 py-2 text-[12px] leading-[18px] text-rose-700 dark:text-rose-300"
-                          >
-                            <AlertCircle
-                              className="mt-[2px] h-[13px] w-[13px] shrink-0"
-                              aria-hidden="true"
-                            />
-                            <span className="min-w-0 flex-1 break-words">
-                              {qa.error_message || '追问生成失败，请稍后重试。'}
-                            </span>
-                          </div>
-                        ) : null}
-
                         {qa.status === 'streaming' && qa.answer_md ? (
                           <div className="inline-flex items-center gap-1 text-[11px] font-medium text-brand dark:text-brand-hover">
                             <Loader2 className="h-3 w-3 animate-spin" />
@@ -520,23 +506,14 @@ export function RightContextPanel({
                           </div>
                         ) : null}
 
-                        {qa.citations && qa.citations.length > 0 ? (
-                          <div className="flex flex-wrap gap-[6px]">
-                            {qa.citations.map((cit) => (
-                              <button
-                                key={`${cit.chunk_id}-${cit.citation_index}`}
-                                type="button"
-                                data-testid={`qa-citation-${qa.ask_id}-${cit.chunk_id}`}
-                                onClick={() => onClickCitation(cit)}
-                                className="xiaoqi-cite-pill inline-flex max-w-full items-center gap-[5px] rounded-full px-[10px] py-[3px] text-left text-[11.5px] font-medium leading-[16px] transition-opacity hover:opacity-85"
-                              >
-                                <FileText className="h-[11px] w-[11px] shrink-0" aria-hidden="true" />
-                                <span className="truncate">
-                                  {cit.doc_name} · {cit.heading_path}
-                                </span>
-                              </button>
-                            ))}
-                          </div>
+                        {qa.status === 'done' ? (
+                          <CitationList
+                            citations={qa.citations}
+                            text={qa.answer_md}
+                            livePolicy={qa.liveCitationPolicy}
+                            testIdPrefix={`qa-citation-${qa.ask_id}`}
+                            onSelect={onClickCitation}
+                          />
                         ) : null}
                       </div>
                     </article>

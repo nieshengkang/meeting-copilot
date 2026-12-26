@@ -31,21 +31,18 @@ from app.providers.mock import MockLLMProvider
 from app.storage.explain_repo import CitationRecord, SegmentRecord
 
 from .evidence import (
-    CITATION_UNVERIFIED_NOTE,
-    build_citation_source_text,
-    build_prompt_kb_block,
+    CheckedFactStream,
+    NO_KB_CONTENT_EMPTY_MSG,
+    NO_KB_CONTENT_NO_HIT_MSG,
+    build_prompt_evidence,
     build_ui_snippet,
-    claim_conflicts_with_source,
     extract_query_terms,
-    find_citation_indices,
-    validate_citation_references,
+    mock_quoted_answer,
 )
+from .fact_stream import pending_clause_start
 
 VerbosityLevel = Literal["concise", "standard", "detailed"]
 ExplainSectionKey = Literal["talk", "logic", "relation", "questions"]
-
-NO_KB_CONTENT_EMPTY_MSG = "知识库中未找到相关内容（导入 PRD 可获得历史对比）"
-NO_KB_CONTENT_NO_HIT_MSG = "知识库中未找到相关内容"
 
 SECTION_KEYS: tuple[ExplainSectionKey, ...] = ("talk", "logic", "relation", "questions")
 SECTION_MARKERS: dict[ExplainSectionKey, str] = {
@@ -70,8 +67,42 @@ _MARKER_VARIANTS_UPPER: tuple[str, ...] = tuple(variant.upper() for variant in _
 # Text emitted before the first marker is treated as preamble and ignored in marked mode.
 # Beyond this limit we stop waiting for a marker and degrade to legacy parsing.
 _PREAMBLE_LIMIT_CHARS = 512
+# Checked responses may have a short conversational introduction. Never
+# search inside an arbitrary wrapper (e.g. an upstream error) for a marker.
+_MARKED_PREAMBLE = re.compile(r"(?:好的[，,。]?\s*)?(?:(?:以下是解释|先说结论|说明)[:：]?)?")
 # Chunk size used when a section cannot be streamed (Mock provider / legacy output formats).
 _DELTA_CHUNK_CHARS = 24
+_MISPLACED_HISTORY = re.compile(
+    r"(?:#{1,6}\s*(?:📚\ufe0f?\s*)?(?:和以往需求的关系|历史(?:关系|对比|需求|依据)))"
+    r"|(?:历史|以往|旧版?|原版?)\s*(?:PRD|需求文档|文档)\s*(?:中|里|规定|要求|明确|显示|写明|约定|指出|记载|[:：])"
+    r"|(?:根据|按照|依据)\s*(?:历史|旧版?|原版?)?\s*PRD"
+    r"|PRD\s*(?:明确)?(?:规定|要求|记载|写明)"
+    r"|(?:按|据)?\s*(?:旧版?|历史|以往|原版?)\s*(?:PRD|需求文档)(?=[\s,，:：。]|$)"
+    r"|[【\[［]\s*[#＃]",
+    re.IGNORECASE,
+)
+
+
+# Keep the substantive part of a pending rule private until we know whether
+# a citation follows. Ordinary narration still flows immediately (CCR-009).
+_RULE_START = re.compile(
+    r"[\d一二三四五六七八九十百千万#＃\[［【]|(?:会员|期限|审批|政策|规则|条款|版本|PRD|文档|知识库|历史|旧版)"
+    r"|[须需应限禁否免仅不由经]|必须|可以|允许|支持|要求|规定|不得|根据|按照|依据",
+    re.IGNORECASE,
+)
+_LIST_NUMBER = re.compile(r"\s*\d+[.、)]\s+")
+
+
+def _reject_misplaced_history(text: str) -> None:
+    # Detect structural signals before publishing the following assertion.
+    # Ordinary talk still streams on the first token.
+    if _MISPLACED_HISTORY.search(text):
+        raise AppError(
+            code=ErrorCode.PROVIDER_UNREACHABLE,
+            status_code=502,
+            message="LLM explanation mixed protected and ordinary sections",
+            details={"reason": "mixed_sections"},
+        )
 
 
 @dataclass(frozen=True)
@@ -90,6 +121,7 @@ class ExplainKBHit:
 class ExplainKBSearchResult:
     hits: list[ExplainKBHit]
     kb_empty: bool = False
+    is_mock: bool = False
 
 
 KBSearchFn = Callable[
@@ -127,6 +159,9 @@ class GeneratedExplanation:
     is_mock: bool
     latency_ms: int
     prompt_kb_block: str = ""
+    usage_input_chars: int = 0
+    usage_output_chars: int = 0
+    verified_indices: tuple[int, ...] = ()
 
 
 def make_snippet(
@@ -189,42 +224,48 @@ def build_rolling_context(
     *,
     max_chars: int = 600,
 ) -> str:
-    """Assemble recent 3 segments' raw text + earlier segments' rolling summary within ~600 chars."""
+    """Spend the bounded budget backwards, then present the selected text in time order."""
     if not prior_segments or max_chars <= 0:
         return ""
-
-    recent = list(prior_segments[-3:])
-    earlier = list(prior_segments[:-3])
-
-    recent_lines = [
-        f"[{seg.speaker_name}] {seg.raw_text.strip()}"
-        for seg in recent
-        if seg.raw_text.strip()
-    ]
-    recent_block = "\n".join(recent_lines)
-
-    if not earlier:
-        return recent_block[:max_chars]
-
-    earlier_points: list[str] = []
-    for seg in earlier[-8:]:
-        txt = seg.raw_text.strip()
-        if txt:
-            short = txt[:32] + ("…" if len(txt) > 32 else "")
-            earlier_points.append(f"{seg.speaker_name}:{short}")
-
-    summary_prefix = "【前序摘要】" + "；".join(earlier_points)
-    combined = f"{summary_prefix}\n【最近发言】\n{recent_block}" if recent_block else summary_prefix
-    if len(combined) <= max_chars:
-        return combined
-
-    # Prioritize preserving the most recent segments while trimming the summary prefix
-    if len(recent_block) >= max_chars:
-        return recent_block[-max_chars:]
-    budget = max(0, max_chars - len(recent_block) - 1)
-    if budget <= 10:
-        return recent_block[:max_chars]
-    return f"{summary_prefix[:budget]}\n{recent_block}"
+    remaining = min(600, max_chars)
+    recent: list[str] = []
+    for seg in reversed(prior_segments[-3:]):
+        text = seg.raw_text.strip()
+        if not text:
+            continue
+        label = f"[{seg.speaker_name}] "
+        available = remaining - len(label) - bool(recent)
+        if available < len(text):
+            # Start after a real sentence boundary whenever the latest sentence fits.
+            start = max(0, len(text) - available)
+            boundary = re.search(r"[。！？!?；;\n]\s*(?=\S)", text[max(0, start - 1):])
+            if boundary:
+                text = text[max(0, start - 1) + boundary.end():]
+            else:
+                mark = "【前文截断】"
+                room = available - len(mark)
+                if room <= 0:
+                    if not recent and remaining > len(mark):
+                        return mark + text[-(remaining - len(mark)):]
+                    break
+                text = mark + text[-room:]
+        line = label + text
+        remaining -= len(line) + bool(recent)
+        recent.append(line)
+    earlier: list[str] = []
+    remaining -= len("【前序摘要】") + bool(recent)
+    for seg in reversed(prior_segments[-11:-3]):
+        text = seg.raw_text.strip()
+        if not text:
+            continue
+        point = f"{seg.speaker_name}:{text[:32]}" + ("…" if len(text) > 32 else "")
+        if len(point) + bool(earlier) > remaining:
+            break
+        remaining -= len(point) + bool(earlier)
+        earlier.append(point)
+    if earlier:
+        recent.append("【前序摘要】" + "；".join(reversed(earlier)))
+    return "\n".join(reversed(recent))
 
 
 def format_explanation_markdown(
@@ -261,6 +302,15 @@ def _raise_empty_explanation_response() -> NoReturn:
     )
 
 
+def _raise_invalid_explanation() -> NoReturn:
+    raise AppError(
+        code=ErrorCode.PROVIDER_UNREACHABLE,
+        status_code=502,
+        message="LLM explanation response could not be parsed into required sections",
+        details={"reason": "parse_error"},
+    )
+
+
 def _validate_explanation_sections(
     sections: dict[str, str],
     *,
@@ -272,6 +322,9 @@ def _validate_explanation_sections(
     `relation` is only required when the prompt actually contains KB evidence: with zero
     citations the system-designated no-hit text is authoritative and replaces the block.
     """
+    for key in active_keys:
+        if key != "relation":
+            _reject_misplaced_history(sections.get(key, ""))
     missing = [
         key
         for key in active_keys
@@ -316,7 +369,9 @@ def _build_explain_messages(
         f"{marker_order}；标记之后只写该区块正文，不要输出 JSON、Markdown 标题、代码块围栏或任何额外说明。\n"
         "反幻觉铁律：relation 区块只能依据提供的知识库检索片段并标注 [#编号]；"
         "若知识库无命中，relation 必须原样输出「知识库中未找到相关内容」。"
-        "每条分句只标注与该分句事实直接对应的单个 [#编号]；若同时涉及多条知识库片段，请拆分为多个用分号隔开的分句分别标注。"
+        "每条历史事实逐字摘录完整原句，保留主体与相邻限制条件。表格保留行键、条件、列名及原值。"
+        "标注对应 [#编号] 后再写句号。多项事实分别标注。无法核对时提示待核对。"
+        "不得把历史陈述改放在其他区块。发现版本冲突须分列原句与出处，提示文档口径存在冲突，需人工确认。"
     )
     user_prompt = (
         f"会议主题：{meeting_title or '未命名会议'}\n"
@@ -338,6 +393,18 @@ def _find_marker(text: str) -> tuple[int, int, ExplainSectionKey] | None:
     if match is None:
         return None
     return match.start(), match.end(), cast(ExplainSectionKey, match.group(2).lower())
+
+
+def _check_section_order(previous: ExplainSectionKey | None, current: ExplainSectionKey) -> None:
+    # Gaps are allowed here. An overwritten or misplaced section must never
+    # masquerade as a missing one and authorize a second delivery.
+    if previous is not None and SECTION_KEYS.index(current) <= SECTION_KEYS.index(previous):
+        raise AppError(
+            code=ErrorCode.PROVIDER_UNREACHABLE,
+            status_code=502,
+            message="LLM explanation section order is invalid",
+            details={"reason": "section_order"},
+        )
 
 
 def _partial_marker_suffix_len(text: str) -> int:
@@ -362,7 +429,9 @@ class IncrementalSectionSplitter:
       text so the caller can fall back to JSON / Markdown / plain-text parsing.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, stream_relation: bool = False, current_speech: str | None = None) -> None:
+        self._current_speech = current_speech
+        self._stream_relation = stream_relation
         self._mode: Literal["detect", "marked", "legacy"] = "detect"
         self._raw = ""
         self._pending = ""
@@ -393,6 +462,12 @@ class IncrementalSectionSplitter:
             return []
         if self._mode == "detect":
             self._raw += chunk
+            if self._stream_relation and self._raw.lstrip().startswith(("[", '"')):
+                # Neither an array nor a JSON string can be a section map.
+                _raise_invalid_explanation()
+            if self._stream_relation and self._raw.lstrip().startswith(("{", "###", "```")):
+                self._mode = "legacy"
+                return []
             found = _find_marker(self._raw)
             if found is None:
                 if len(self._raw) > _PREAMBLE_LIMIT_CHARS:
@@ -400,6 +475,8 @@ class IncrementalSectionSplitter:
                 return []
             start, end, key = found
             preamble, rest = self._raw[:start], self._raw[end:]
+            if self._stream_relation and not _MARKED_PREAMBLE.fullmatch(preamble.strip()):
+                _raise_invalid_explanation()
             self._mode = "marked"
             self._current = key
             self._raw = preamble
@@ -412,7 +489,7 @@ class IncrementalSectionSplitter:
             return []
         pending, self._pending = self._pending, ""
         self._append_to_current(pending)
-        return self._emit_current()
+        return self._emit_current(closed=True)
 
     def _consume_marked(self, text: str) -> list[tuple[ExplainSectionKey, str]]:
         emitted: list[tuple[ExplainSectionKey, str]] = []
@@ -422,9 +499,11 @@ class IncrementalSectionSplitter:
             if found is None:
                 break
             start, end, key = found
+            if self._stream_relation:
+                _check_section_order(self._current, key)
             if start > 0:
                 self._append_to_current(self._pending[:start])
-                emitted.extend(self._emit_current())
+            emitted.extend(self._emit_current(closed=True))
             self._current = key
             self._pending = self._pending[end:]
 
@@ -441,7 +520,7 @@ class IncrementalSectionSplitter:
             return
         self._sections[self._current] = self._sections.get(self._current, "") + content
 
-    def _emit_current(self) -> list[tuple[ExplainSectionKey, str]]:
+    def _emit_current(self, *, closed: bool = False) -> list[tuple[ExplainSectionKey, str]]:
         """Emit the not-yet-emitted content of the current section, without outer whitespace.
 
         Leading whitespace is skipped and trailing whitespace is held back until more content
@@ -450,10 +529,34 @@ class IncrementalSectionSplitter:
         if self._current is None:
             return []
         content = self._sections.get(self._current, "")
+        if self._stream_relation and self._current == "relation":
+            # Discard each raw packet as soon as the bounded fact verifier consumes it.
+            self._sections["relation"] = ""
+            return [("relation", content)] if content else []
+        if self._stream_relation:
+            _reject_misplaced_history(content)
         start = self._emitted.get(self._current, 0)
         if start == 0:
             start = len(content) - len(content.lstrip())
         safe_end = len(content.rstrip())
+        if self._stream_relation and not closed:
+            pending = pending_clause_start(content)
+            # A numbered list prefix is layout, not a metric. Match from
+            # the clause start even when a keyword spans multiple packets.
+            prefix = _LIST_NUMBER.match(content, pending)
+            lead = prefix.end() if prefix else pending
+            # A citation may have several intervening captions. Sentence
+            # punctuation alone never declassifies a possible business rule.
+            opening = _LIST_NUMBER.match(content)
+            risk = _RULE_START.search(content, opening.end() if opening else 0)
+            if risk:
+                safe_end = min(safe_end, risk.start())
+            # With KB evidence, a novel assertion could be followed by a
+            # reference in the very next packet. Allow ordinary verbatim
+            # speech through. For paraphrases keep the predicate pending
+            # and stream the introduction and complete clauses.
+            if self._current_speech is not None and content[lead:safe_end] not in self._current_speech:
+                safe_end = min(safe_end, lead + 2)
         if safe_end <= start:
             return []
         self._emitted[self._current] = safe_end
@@ -461,9 +564,19 @@ class IncrementalSectionSplitter:
 
 
 _HEADING_SPLIT_RE = re.compile(
-    r"###\s*(?:[🗣🧩📚❓]\s*)?(他在说什么|业务逻辑|和以往需求的关系|你可以问)\s*\n?",
+    r"###\s*(?:[🗣🧩📚❓]\ufe0f?\s*)?(他在说什么|业务逻辑|和以往需求的关系|你可以问)\s*\n?",
     flags=re.MULTILINE,
 )
+
+
+def _legacy_json_sections(pairs: list[tuple[str, object]]) -> dict[str, str]:
+    """Validate each decoded key before a dict can silently overwrite it."""
+    sections: dict[str, str] = {}
+    for key, value in pairs:
+        if key not in SECTION_KEYS or key in sections or not isinstance(value, str):
+            raise ValueError("Invalid legacy explanation section")
+        sections[key] = value.strip()
+    return sections
 
 
 def _parse_llm_sections_output(raw_output: str) -> dict[str, str] | None:
@@ -474,53 +587,45 @@ def _parse_llm_sections_output(raw_output: str) -> dict[str, str] | None:
     validation can fail explicitly instead of filling in Mock template text.
     """
     cleaned = raw_output.strip()
-    if not cleaned:
+    if not cleaned or _find_marker(cleaned) is not None:
         return None
 
     # 1. Try JSON object (with optional markdown code fence)
     json_candidate = cleaned
     if json_candidate.startswith("```"):
-        json_candidate = re.sub(r"^```(?:json)?\s*|\s*```$", "", json_candidate).strip()
-    if json_candidate.startswith("{") and json_candidate.endswith("}"):
+        fence = re.fullmatch(r"```(?:json)?\s*(\{.*\})\s*```", json_candidate, re.DOTALL)
+        if not fence:
+            return None
+        json_candidate = fence.group(1)
+    if json_candidate.startswith(("{", "[")):
         try:
-            parsed = json.loads(json_candidate)
-            if isinstance(parsed, dict) and any(
-                k in parsed for k in ("talk", "logic", "relation", "questions")
-            ):
-                return {
-                    "talk": str(parsed.get("talk") or "").strip(),
-                    "logic": str(parsed.get("logic") or "").strip(),
-                    "relation": str(parsed.get("relation") or "").strip(),
-                    "questions": str(parsed.get("questions") or "").strip(),
-                }
-        except json.JSONDecodeError:
-            pass
+            parsed = json.loads(json_candidate, object_pairs_hook=_legacy_json_sections)
+        except (ValueError, RecursionError):
+            # Do not reinterpret a heading embedded in invalid JSON as Markdown.
+            return None
+        if (not isinstance(parsed, dict) or not parsed
+                or any(_find_marker(value) is not None for value in parsed.values())):
+            return None
+        return {key: parsed.get(key, "") for key in SECTION_KEYS}
 
     # 2. Try Markdown headings (### 🗣 他在说什么 / ### 🧩 业务逻辑 / ...)
     parts = _HEADING_SPLIT_RE.split(cleaned)
-    if len(parts) >= 3:
+    if len(parts) >= 3 and not parts[0].strip():
         extracted: dict[str, str] = {}
-        heading_map = {
+        heading_map: dict[str, ExplainSectionKey] = {
             "他在说什么": "talk",
             "业务逻辑": "logic",
             "和以往需求的关系": "relation",
             "你可以问": "questions",
         }
-        idx = 1
-        while idx + 1 < len(parts):
-            title = parts[idx].strip()
-            body = parts[idx + 1].strip()
-            key = heading_map.get(title)
-            if key and body:
-                extracted[key] = body
-            idx += 2
-        if extracted:
-            return {
-                "talk": extracted.get("talk", ""),
-                "logic": extracted.get("logic", ""),
-                "relation": extracted.get("relation", ""),
-                "questions": extracted.get("questions", ""),
-            }
+        previous: ExplainSectionKey | None = None
+        for idx in range(1, len(parts), 2):
+            key = heading_map[parts[idx]]
+            _check_section_order(previous, key)
+            previous = key  # Empty headings still count for ordering and uniqueness.
+            extracted[key] = parts[idx + 1].strip()
+        if any(extracted.values()):
+            return {key: extracted.get(key, "") for key in SECTION_KEYS}
 
     # 3. No recognizable structured shape: a plain text answer is not a complete explanation.
     return None
@@ -546,6 +651,7 @@ async def stream_generate_explanation(
     timeout_ms: int = 15000,
     on_delta: ExplainDeltaFn | None = None,
     idle_timeout_ms: int | None = None,
+    on_usage_chars: Callable[[int, int], None] | None = None,
 ) -> GeneratedExplanation:
     """Generate a 4-section RAG explanation, enforcing anti-hallucination & verbosity rules.
 
@@ -557,17 +663,8 @@ async def stream_generate_explanation(
     start = time.perf_counter()
     citations = build_citations(kb_result.hits, query=raw_text)
     rolling_ctx = build_rolling_context(prior_segments)
-    kb_block = build_prompt_kb_block(
-        kb_result.hits,
-        citations,
-        query=raw_text,
-        kb_empty=kb_result.kb_empty,
-        no_hit_msg=NO_KB_CONTENT_NO_HIT_MSG,
-        empty_msg=NO_KB_CONTENT_EMPTY_MSG,
-        top_rich_count=3,
-        rich_max_chars=550,
-        tail_max_chars=140,
-        total_budget_chars=2150,
+    kb_block, windows = build_prompt_evidence(
+        kb_result.hits, citations, query=raw_text, kb_empty=kb_result.kb_empty,
     )
 
     active_keys = _active_section_keys(verbosity)
@@ -602,37 +699,57 @@ async def stream_generate_explanation(
 
     resolved_idle_ms = int(timeout_ms if idle_timeout_ms is None else idle_timeout_ms)
     idle_timeout_s = max(0.001, resolved_idle_ms / 1000.0)
-    splitter = IncrementalSectionSplitter()
+    splitter = IncrementalSectionSplitter(
+        stream_relation=True, current_speech=raw_text if citations else None,
+    )
+    guard = CheckedFactStream(citations, windows, question=raw_text)
+    input_chars = sum(len(m["content"]) for m in messages)
+    output_chars = 0
     streamed_keys: set[str] = set()
 
     mandatory_no_hit = (
         NO_KB_CONTENT_EMPTY_MSG if kb_result.kb_empty else NO_KB_CONTENT_NO_HIT_MSG
     )
 
-    async def _push_streamed(section_key: ExplainSectionKey, delta: str) -> None:
-        if section_key not in active_keys or not delta.strip():
+    async def _push_checked(text: str, *, final: bool = False) -> None:
+        if not citations:
+            if "relation" not in streamed_keys:
+                streamed_keys.add("relation")
+                if on_delta is not None:
+                    await on_delta("relation", mandatory_no_hit, llm_provider.is_mock)
             return
-        if section_key == "relation" and not citations:
-            # Anti-hallucination iron rule (SSOT §4.3): with zero citations the authoritative
-            # `relation` is always the mandatory no-hit message, so the model's raw relation
-            # text (which may be fabricated) is never streamed. Emit the authoritative text
-            # once, in place, and drop any further relation deltas.
-            if "relation" in streamed_keys:
-                return
+        for delta in guard.feed(text, final=final):
             streamed_keys.add("relation")
             if on_delta is not None:
-                await on_delta("relation", mandatory_no_hit, llm_provider.is_mock)
+                await on_delta("relation", delta, llm_provider.is_mock)
+
+    async def _push_streamed(section_key: ExplainSectionKey, delta: str) -> None:
+        if section_key not in active_keys:
             return
+        if section_key == "relation":
+            await _push_checked(delta)
+            return
+        if section_key == "questions" and verbosity != "concise":
+            await _push_checked("", final=True)
         streamed_keys.add(section_key)
         if on_delta is not None:
             await on_delta(section_key, delta, llm_provider.is_mock)
 
-    # Always drive `llm_provider.stream_chat` so timeout / concurrency / custom mock hooks execute
     iterator = llm_provider.stream_chat(messages, timeout_ms=timeout_ms).__aiter__()
+    loop = asyncio.get_running_loop()
+    idle_deadline = loop.time() + idle_timeout_s
     try:
         while True:
             try:
-                piece = await asyncio.wait_for(iterator.__anext__(), timeout=idle_timeout_s)
+                remaining = idle_deadline - loop.time()
+                if remaining <= 0:
+                    raise asyncio.TimeoutError
+                # Keep provider dispatch in the guarded worker. On Python 3.11
+                # wait_for() would schedule a child even for the first send.
+                async with asyncio.timeout_at(idle_deadline):
+                    piece = await anext(iterator)
+                if loop.time() >= idle_deadline:
+                    raise asyncio.TimeoutError
             except StopAsyncIteration:
                 break
             except asyncio.TimeoutError as exc:
@@ -642,12 +759,24 @@ async def stream_generate_explanation(
                     message=f"LLM explanation idle timeout: no token for {resolved_idle_ms}ms",
                     details={"idle_timeout_ms": resolved_idle_ms},
                 ) from exc
-            if not piece or is_mock_provider:
-                # Mock LLM output is deterministic and comes from `fallback_sections`
+            if not piece:
                 continue
-            for section_key, delta in splitter.feed(piece):
-                await _push_streamed(section_key, delta)
+            output_chars += len(piece)
+            if piece.strip():
+                idle_deadline = loop.time() + idle_timeout_s
+            if not is_mock_provider:
+                for section_key, delta in splitter.feed(piece):
+                    await _push_streamed(section_key, delta)
+    except AppError as exc:
+        # EOF after arbitrary bytes does not establish a truncated explanation.
+        # A malformed buffered payload must never authorize a second delivery.
+        if (exc.details.get("reason") == "incomplete_stream" and splitter.mode != "marked"
+                and _parse_llm_sections_output(splitter.raw_text) is None):
+            _raise_invalid_explanation()
+        raise
     finally:
+        if on_usage_chars is not None:
+            on_usage_chars(input_chars, output_chars)
         aclose = getattr(iterator, "aclose", None)
         if aclose is not None:
             with contextlib.suppress(Exception):
@@ -655,10 +784,18 @@ async def stream_generate_explanation(
 
     if is_mock_provider:
         resolved = dict(fallback_sections)
+        for key in active_keys:
+            if key != "relation":
+                _reject_misplaced_history(resolved[key])
+        if citations:
+            resolved["relation"] = mock_quoted_answer(citations, windows)
     elif splitter.mode == "marked":
         for section_key, delta in splitter.finish():
             await _push_streamed(section_key, delta)
         parsed_sections = splitter.sections
+        if citations and verbosity != "concise":
+            await _push_checked("", final=True)
+            parsed_sections["relation"] = guard.result().text
         if not any((value or "").strip() for value in parsed_sections.values()):
             _raise_empty_explanation_response()
         _validate_explanation_sections(
@@ -675,12 +812,7 @@ async def stream_generate_explanation(
             _raise_empty_explanation_response()
         parsed_sections = _parse_llm_sections_output(raw_output)
         if parsed_sections is None:
-            raise AppError(
-                code=ErrorCode.PROVIDER_UNREACHABLE,
-                status_code=502,
-                message="LLM explanation response could not be parsed into required sections",
-                details={"reason": "parse_error"},
-            )
+            _raise_invalid_explanation()
         _validate_explanation_sections(
             parsed_sections,
             active_keys=active_keys,
@@ -688,46 +820,13 @@ async def stream_generate_explanation(
         )
         resolved = {key: (parsed_sections.get(key) or "").strip() for key in SECTION_KEYS}
 
-    # Anti-Hallucination Iron Rule (Contract 04 §1.2 & AC-4):
-    # When KB has 0 hits, relation MUST contain "知识库中未找到相关内容" and citations MUST be []
     if not citations:
-        # Zero citations: the authoritative `relation` is exactly the mandatory no-hit message.
-        # A model reply that merely *contains* the phrase (e.g. followed by a fabricated tail
-        # or a dangling `[#n]`) is replaced wholesale (independent review, PR #99).
         resolved["relation"] = mandatory_no_hit
-    else:
-        # M21-BE-007: a citation number is only meaningful inside this round's evidence set.
-        # Validate the final relation (the authoritative text): out-of-range numbers are removed
-        # and the sentence is flagged 待核对; a hard conflict with the cited source is not bound.
-        source_texts = [build_citation_source_text(hit) for hit in kb_result.hits]
-        if not is_mock_provider:
-            citation_audit = validate_citation_references(
-                resolved["relation"], citations, source_texts=source_texts
-            )
-            resolved["relation"] = citation_audit.text
-            citation_flagged = citation_audit.flagged
-            citation_had_reference = citation_audit.had_reference
-        else:
-            # Explicit Mock templates are deterministic and keep their established text.
-            citation_flagged = False
-            citation_had_reference = bool(find_citation_indices(resolved["relation"]))
-
-        # The pre-existing "缺 [#1] 补出处" convention applies only when the block has no
-        # citation-shaped reference at all (not when it already carries a valid [#2], and
-        # never after a failed citation check — otherwise a fabricated number would be
-        # whitewashed by an unrelated [#1]).
-        if not citation_flagged and not citation_had_reference:
-            first = citations[0]
-            if not is_mock_provider and claim_conflicts_with_source(
-                resolved["relation"], source_texts[0]
-            ):
-                resolved["relation"] = (
-                    f"{resolved['relation'].rstrip()}{CITATION_UNVERIFIED_NOTE}"
-                )
-            elif "[#1]" not in resolved["relation"]:
-                resolved["relation"] = (
-                    f"{resolved['relation'].rstrip()}（关联出处：{first.doc_name} › {first.heading_path} [#1]）"
-                )
+    elif verbosity != "concise" and (is_mock_provider or splitter.mode != "marked"):
+        # Buffered legacy formats and deterministic simulations go through the exact
+        # same guard, including the rule that missing references are never repaired.
+        guard.feed(resolved["relation"], final=True)
+        resolved["relation"] = guard.result().text
 
     # Verbosity Iron Rule (Contract 04 §1.2 & AC-4):
     # `concise` outputs ONLY `talk` and `questions` (`logic` and `relation` are strictly "")
@@ -753,6 +852,9 @@ async def stream_generate_explanation(
         for sec_key in active_keys:
             if sec_key in streamed_keys:
                 continue
+            if sec_key == "relation":
+                await on_delta(sec_key, sec_map[sec_key], llm_provider.is_mock)
+                continue
             for delta_piece in _chunk_for_delta_stream(sec_map[sec_key]):
                 await on_delta(sec_key, delta_piece, llm_provider.is_mock)
 
@@ -769,4 +871,7 @@ async def stream_generate_explanation(
         is_mock=llm_provider.is_mock,
         latency_ms=latency_ms,
         prompt_kb_block=kb_block,
+        usage_input_chars=input_chars,
+        usage_output_chars=output_chars,
+        verified_indices=guard.result().verified_indices,
     )

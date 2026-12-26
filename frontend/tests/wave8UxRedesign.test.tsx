@@ -171,7 +171,7 @@ describe('Wave 8 P0 UX Redesign (M8-FE-002 / M8-FE-004 / M8-FE-005)', () => {
     fireEvent.click(screen.getByTestId('floating-open-main-citation-chk_2'));
     expect(openMainCitation).toHaveBeenCalledWith({
       doc_id: 'doc_prd_v2',
-      chunk_id: 'chk_2',
+      chunk_id: 'chk_2', meeting_id: 'mtg_w8', segment_id: 'seg_2', kb_id: 'default', version: 'V2.0',
     });
 
     // 5. Quick-ask bottom bar opens slide-up drawer & submits question
@@ -183,8 +183,6 @@ describe('Wave 8 P0 UX Redesign (M8-FE-002 / M8-FE-004 / M8-FE-005)', () => {
     await waitFor(() => {
       expect(askSpy).toHaveBeenCalledWith('mtg_w8', {
         question: '退款积分怎么算？',
-        selected_text: undefined,
-        segment_id: 'seg_2',
       });
     });
 

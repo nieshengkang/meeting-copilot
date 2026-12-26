@@ -1,0 +1,64 @@
+{"id":"W23A01","test":"backend/tests/test_wave23_core.py","expect":"空库本地提示，0 向量和回答调用"}
+{"id":"W23A02","test":"backend/tests/test_wave23_core.py","expect":"无有效命中，保留模拟来源且 0 回答调用"}
+{"id":"W23A03","test":"backend/tests/test_wave23_core.py","expect":"超时只报检索失败"}
+{"id":"W23A04","test":"backend/tests/test_wave23_core.py","expect":"网络故障不当无命中"}
+{"id":"W23A05","test":"backend/tests/test_wave23_core.py","expect":"存储故障不泄漏正文"}
+{"id":"W23A06","test":"backend/tests/test_wave23_core.py","expect":"已删除的显式库须报错"}
+{"id":"W23A07","test":"backend/tests/test_wave23_core.py","expect":"有分块缺向量表须重建"}
+{"id":"W23A08","test":"backend/tests/test_wave23_core.py","expect":"命中但模型空答须失败"}
+{"id":"W23F01","test":"backend/tests/test_wave23_evidence.py","expect":"主体串值，保留正确出处与完整断言"}
+{"id":"W23F02","test":"backend/tests/test_wave23_evidence.py","expect":"主体串值，整条拦截且不暴露错误前缀"}
+{"id":"W23F03","test":"backend/tests/test_wave23_evidence.py","expect":"条件例外，保留正确出处与完整断言"}
+{"id":"W23F04","test":"backend/tests/test_wave23_evidence.py","expect":"条件例外，整条拦截且不暴露错误前缀"}
+{"id":"W23F05","test":"backend/tests/test_wave23_evidence.py","expect":"比较符，保留正确出处与完整断言"}
+{"id":"W23F06","test":"backend/tests/test_wave23_evidence.py","expect":"比较符，整条拦截且不暴露错误前缀"}
+{"id":"W23F07","test":"backend/tests/test_wave23_evidence.py","expect":"百分比，保留正确出处与完整断言"}
+{"id":"W23F08","test":"backend/tests/test_wave23_evidence.py","expect":"百分比，整条拦截且不暴露错误前缀"}
+{"id":"W23F09","test":"backend/tests/test_wave23_evidence.py","expect":"单位，保留正确出处与完整断言"}
+{"id":"W23F10","test":"backend/tests/test_wave23_evidence.py","expect":"单位，整条拦截且不暴露错误前缀"}
+{"id":"W23F11","test":"backend/tests/test_wave23_evidence.py","expect":"日期，保留正确出处与完整断言"}
+{"id":"W23F12","test":"backend/tests/test_wave23_evidence.py","expect":"日期，整条拦截且不暴露错误前缀"}
+{"id":"W23F13","test":"backend/tests/test_wave23_evidence.py","expect":"否定，保留正确出处与完整断言"}
+{"id":"W23F14","test":"backend/tests/test_wave23_evidence.py","expect":"否定，整条拦截且不暴露错误前缀"}
+{"id":"W23F15","test":"backend/tests/test_wave23_evidence.py","expect":"文档版本，保留正确出处与完整断言"}
+{"id":"W23F16","test":"backend/tests/test_wave23_evidence.py","expect":"文档版本，整条拦截且不暴露错误前缀"}
+{"id":"W23F17","test":"backend/tests/test_wave23_evidence.py","expect":"同表异列，保留正确出处与完整断言"}
+{"id":"W23F18","test":"backend/tests/test_wave23_evidence.py","expect":"同表异列，整条拦截且不暴露错误前缀"}
+{"id":"W23F19","test":"backend/tests/test_wave23_evidence.py","expect":"第二条及缺号，保留正确出处与完整断言"}
+{"id":"W23F20","test":"backend/tests/test_wave23_evidence.py","expect":"第二条及缺号，整条拦截且不暴露错误前缀"}
+{"id":"W23F21","test":"backend/tests/test_wave23_evidence.py","expect":"互补多引与跨源拼值，保留正确出处与完整断言"}
+{"id":"W23F22","test":"backend/tests/test_wave23_evidence.py","expect":"互补多引与跨源拼值，整条拦截且不暴露错误前缀"}
+{"id":"W23F23","test":"backend/tests/test_wave23_evidence.py","expect":"实际送模窗口，保留正确出处与完整断言"}
+{"id":"W23F24","test":"backend/tests/test_wave23_evidence.py","expect":"实际送模窗口，整条拦截且不暴露错误前缀"}
+{"id":"W23D01","test":"backend/tests/test_wave23_evidence.py","expect":"跨包小数和引用编号"}
+{"id":"W23D02","test":"backend/tests/test_wave23_evidence.py","expect":"独立尾随编号"}
+{"id":"W23D03","test":"backend/tests/test_wave23_evidence.py","expect":"超长未闭合单元仅一次提示"}
+{"id":"W23D04","test":"backend/tests/test_wave23_evidence.py","expect":"已核事实先显，未核错误全程隐藏"}
+{"id":"W23D05","test":"frontend/tests/wave23Trust.test.tsx","expect":"错误先于 202 仍然失败"}
+{"id":"W23D06","test":"frontend/tests/wave23Trust.test.tsx","expect":"终稿先于 202，迟到增量不倒退"}
+{"id":"W23D07","test":"frontend/tests/wave23Trust.test.tsx","expect":"重连短终稿及失败覆盖旧长文本"}
+{"id":"W23D08","test":"frontend/tests/wave23Trust.test.tsx","expect":"同段重生跨窗复位并保旧"}
+{"id":"W23C01","test":"backend/tests/test_wave23_core.py","expect":"长段保留最后一句"}
+{"id":"W23C02","test":"backend/tests/test_wave23_core.py","expect":"超长尾片标记截断"}
+{"id":"W23C03","test":"backend/tests/test_wave23_core.py","expect":"历史段不读未来"}
+{"id":"W23C04","test":"backend/tests/test_wave23_core.py","expect":"重生成不并入新段且失败保旧"}
+{"id":"W23C05","test":"frontend/tests/wave23Trust.test.tsx","expect":"悬浮单卡绑定原卡"}
+{"id":"W23C06","test":"frontend/tests/wave23Trust.test.tsx","expect":"悬浮多卡绑定原卡"}
+{"id":"W23C07","test":"frontend/tests/wave23Trust.test.tsx","expect":"主窗解除划词及原卡"}
+{"id":"W23C08","test":"frontend/tests/wave23Trust.test.tsx","expect":"切会隔离迟到响应"}
+{"id":"W23P01","test":"frontend/tests/wave23Trust.test.tsx","expect":"主备和向量目标告知一致"}
+{"id":"W23P02","test":"frontend/tests/wave23Trust.test.tsx","expect":"未知地址不当本机，敏感参数不展示"}
+{"id":"W23P03","test":"frontend/tests/wave23Trust.test.tsx","expect":"事件日志无原始正文"}
+{"id":"W23P04","test":"frontend/tests/wave23Trust.test.tsx","expect":"旧增量拒绝未标记内容"}
+{"id":"W23P05","test":"backend/tests/test_wave23_core.py","expect":"上游原文隔离且部分消耗结算"}
+{"id":"W23P06","test":"backend/tests/test_wave23_core.py","expect":"拒答仍按原始输出计费"}
+{"id":"W23P07","test":"backend/tests/test_wave23_core.py","expect":"收到请求后断流不重发"}
+{"id":"W23P08","test":"backend/tests/test_wave23_core.py","expect":"SSE 错误不回传上游消息"}
+{"id":"W23S01","test":"backend/tests/test_wave23_summary_evidence.py","expect":"完整匹配有证才消项"}
+{"id":"W23S02","test":"backend/tests/test_wave23_summary_evidence.py","expect":"旧记录及缺号候选不得补引"}
+{"id":"W23S03","test":"backend/tests/test_wave23_summary_evidence.py","expect":"仅绑定第二条，问题项替换"}
+{"id":"W23S04","test":"backend/tests/test_wave23_summary_evidence.py","expect":"四模板虚构来源隔离"}
+{"id":"W23S05","test":"backend/tests/test_wave23_summary_evidence.py","expect":"跨窗编号与被删证据不得复活"}
+{"id":"W23S06","test":"backend/tests/test_wave23_summary_evidence.py","expect":"汇总不对调编号"}
+{"id":"W23S07","test":"backend/tests/test_wave23_summary_evidence.py","expect":"无法隔离时保人工稿及结算"}
+{"id":"W23S08","test":"backend/tests/test_wave23_summary_evidence.py","expect":"生成中来源失效则停止"}

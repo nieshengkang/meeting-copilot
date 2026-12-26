@@ -162,7 +162,7 @@ beforeEach(() => {
 });
 
 describe('M21-FE-007 首次监听前的数据发送范围（PrivacyConsentModal）', () => {
-  it('逐项列出 7 类发送内容，并明确本地保存不等于本地处理', () => {
+  it('逐项列出 8 类发送内容，并明确本地保存不等于本地处理', () => {
     useSettingsStore.setState({ settings: CLOUD_SETTINGS });
     render(<PrivacyConsentModal open onConfirm={() => {}} onCancel={() => {}} />);
     const modal = screen.getByTestId('privacy-consent-modal');
@@ -171,6 +171,7 @@ describe('M21-FE-007 首次监听前的数据发送范围（PrivacyConsentModal�
     for (const id of [
       'audio-stream',
       'hotwords',
+      'retrieval-query',
       'document-chunks',
       'questions',
       'evidence',
@@ -191,7 +192,8 @@ describe('M21-FE-007 首次监听前的数据发送范围（PrivacyConsentModal�
     expect(within(scope).getByText(/最近 3 段原文/)).toBeInTheDocument();
     expect(within(scope).getByText(/更早段摘要/)).toBeInTheDocument();
     expect(within(scope).getByText(/文档名、版本、章节路径、原文摘录/)).toBeInTheDocument();
-    expect(within(scope).getByText(/划词选中内容/)).toBeInTheDocument();
+    expect(within(scope).getByTestId('privacy-send-scope-retrieval-query')).toHaveTextContent('划词选中内容');
+    expect(within(scope).getByTestId('privacy-send-scope-questions')).toHaveTextContent('划词选中内容');
     expect(within(scope).getByText(/文档分块摘录/)).toBeInTheDocument();
     expect(within(modal).getByText(/本地保存不等于本地处理/)).toBeInTheDocument();
   });

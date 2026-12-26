@@ -271,6 +271,15 @@ def test_explanation_missing_required_section_with_citation_raises() -> None:
 # ---------------------------------------------------------------------------
 
 
+def _ask_with_evidence() -> ExplainKBSearchResult:
+    # Wave 23: an empty KB short-circuits locally and cannot exercise provider isolation.
+    return ExplainKBSearchResult(hits=[ExplainKBHit(
+        chunk_id="chk_ask", doc_id="doc_ask", kb_id="default",
+        doc_name="积分.md", version="V2.0", heading_path="过期策略",
+        content="积分按自然年清零。", score=0.95,
+    )])
+
+
 @pytest.mark.parametrize(
     "body",
     [
@@ -298,7 +307,7 @@ def test_ask_http_stream_empty_never_falls_back_to_mock_answer(
                 segment_text=None,
                 meeting_title="积分评审",
                 prior_segments=[],
-                kb_result=ExplainKBSearchResult(hits=[], kb_empty=False),
+                kb_result=_ask_with_evidence(),
                 llm_provider=_http_llm_provider(body),
             )
         _assert_app_error(exc_info)
@@ -467,11 +476,11 @@ def test_http_stub_valid_real_outputs_succeed_without_any_mock_builder(
             segment_text=None,
             meeting_title="积分评审",
             prior_segments=[],
-            kb_result=ExplainKBSearchResult(hits=[], kb_empty=False),
-            llm_provider=_http_llm_provider(_sse_bytes(["积分按自然年清零。"])),
+            kb_result=_ask_with_evidence(),
+            llm_provider=_http_llm_provider(_sse_bytes(["积分按自然年清零 [#1]。"])),
         )
         assert ask.is_mock is False
-        assert ask.answer_md == "积分按自然年清零。"
+        assert ask.answer_md == "积分按自然年清零 [#1]。"
 
         summary = await generate_meeting_summary(
             meeting=_summary_meeting(),
@@ -512,7 +521,7 @@ def test_explicit_mock_source_markers_unchanged() -> None:
             segment_text=None,
             meeting_title="积分评审",
             prior_segments=[],
-            kb_result=ExplainKBSearchResult(hits=[], kb_empty=False),
+            kb_result=_ask_with_evidence(),
             llm_provider=mock_provider,
         )
         assert ask.is_mock is True
@@ -733,10 +742,9 @@ def test_explain_service_fallback_after_empty_primary_no_old_delta_mixing(tmp_pa
         assert any(d["attempt"] == 1 for d in deltas)
         assert any(d["attempt"] == 2 for d in deltas)
         assert [d["attempt"] for d in deltas] == sorted(d["attempt"] for d in deltas)
-        # Real success records exactly one success result (one usage call, model from fallback).
-        assert len(ctx["usage_calls"]) == 1
-        assert ctx["usage_calls"][0]["is_mock"] is False
-        assert ctx["usage_calls"][0]["model"] == "fallback-model"
+        # T1 meters both the consumed incomplete primary and the successful fallback, once each.
+        assert [item["model"] for item in ctx["usage_calls"]] == ["scripted-model", "fallback-model"]
+        assert all(not item["is_mock"] and item["output_tokens"] > 0 for item in ctx["usage_calls"])
 
     asyncio.run(_run())
     assert primary.calls == 1

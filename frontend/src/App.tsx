@@ -505,10 +505,10 @@ export function App() {
       unsubs.push(
         bridge.onOpenCitationEvent((citation) => {
           setActiveTab('meeting');
-          if (apiClient && citation.doc_id) {
+          if (apiClient && citation?.doc_id) {
             void useMeetingStore
               .getState()
-              .openCitationPreview(apiClient, citation)
+              .openCitationPreview(apiClient, citation, 'overlay')
               .catch(() => undefined);
           }
         }),

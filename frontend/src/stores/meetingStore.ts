@@ -10,6 +10,8 @@ import {
   formatDurationMs,
   hasCompletedExplanation,
   mergeAndDedupeQas,
+  matchesCitation,
+  safeRagMessage,
   normalizeAttempt,
   sortAndDedupeSegments,
   sortAndDedupeUtterances,
@@ -510,6 +512,7 @@ export interface RightPreviewState {
 }
 
 export interface AskDraftState {
+  owner?: { meetingId: string | null; epoch: number };
   question: string;
   selectedText: string | null;
   segmentId: string | null;
@@ -739,6 +742,7 @@ export interface MeetingStoreState {
   lastError: string | null;
 
   reset: () => void;
+  forgetDeletedMeeting: (id: string) => void;
   setMeetingTitle: (title: string) => void;
   setSelectedKbIds: (kbIds: string[]) => void;
   toggleSelectedKbId: (kbId: string) => void;
@@ -862,7 +866,8 @@ export interface MeetingStoreState {
   ) => Promise<AskMeetingQuestionResponse>;
   openCitationPreview: (
     apiClient: LocalCoreApiClient,
-    citation: Pick<CitationItem, 'doc_id' | 'chunk_id'>,
+    citation: PreviewSource,
+    origin?: 'overlay',
   ) => Promise<KbDocumentPreviewResponse | null>;
   closeCitationPreview: () => void;
 
@@ -972,125 +977,114 @@ function buildStartOptions(
  * 再回退 meetingId（兼容直接 setState 的既有测试）。尚无上下文时保留旧行为。
  */
 function isStaleMeetingEvent(
-  state: Pick<MeetingStoreState, 'activeMeetingId' | 'meetingId'>,
+  state: Pick<MeetingStoreState, 'activeMeetingId' | 'meetingId' | 'hydratedMeetingId'>,
   meetingId?: string | null,
 ): boolean {
   if (!meetingId) {
     return false;
   }
   const anchor = state.activeMeetingId ?? state.meetingId;
-  return Boolean(anchor) && meetingId !== anchor;
+  return anchor ? meetingId !== anchor : state.hydratedMeetingId === '__idle_checked__';
 }
 
-/**
- * M21-FE-004: 重连补拉快照的按 ID 合并辅助。
- * 原则：只升不降 —— 旧快照不得把已收到的新终态（done/failed 或更完整的解释）覆盖回流式/空；
- * 快照里没有的本地新条目（补拉期间插入的实时事件）保留不丢。绝不允许用 seq 当跨连接游标。
- */
-const RECONNECT_SEGMENT_STATUS_WEIGHT: Record<string, number> = {
-  pending: 0,
-  streaming: 1,
-  failed: 2,
-  done: 3,
-};
+type PreviewSource = Pick<CitationItem, 'doc_id' | 'chunk_id'> &
+  Partial<Pick<CitationItem, 'kb_id' | 'version'>> &
+  { meeting_id?: string; ask_id?: string; segment_id?: string };
 
-const RECONNECT_QA_STATUS_WEIGHT: Record<string, number> = {
-  streaming: 0,
-  failed: 2,
-  done: 3,
-};
-
-function explanationContentScore(exp: SegmentExplanation | null | undefined): number {
-  if (!exp) return 0;
-  return (
-    (exp.sections?.talk?.length ?? 0) +
-    (exp.sections?.logic?.length ?? 0) +
-    (exp.sections?.relation?.length ?? 0) +
-    (exp.sections?.questions?.length ?? 0) +
-    (exp.content_md?.length ?? 0)
-  );
+function hasOriginalCitation(state: MeetingStoreState, source: PreviewSource): boolean {
+  if (!source.meeting_id || source.meeting_id !== state.meetingId) return false;
+  const { segment_id, ask_id } = source;
+  const fromCard = typeof segment_id === 'string' && segment_id !== '' && ask_id === undefined;
+  const fromAsk = typeof ask_id === 'string' && ask_id !== '' && segment_id === undefined;
+  if (!fromCard && !fromAsk) return false;
+  const stored = fromCard
+    ? state.segments.find(s => s.meeting_id === source.meeting_id && s.segment_id === segment_id)?.explanation?.citations
+    : state.qas.find(q => q.meeting_id === source.meeting_id && q.ask_id === ask_id && q.status === 'done')?.citations;
+  return Boolean(stored?.some(c => c.doc_id === source.doc_id && c.chunk_id === source.chunk_id &&
+    c.version === source.version && c.kb_id === source.kb_id));
 }
 
-function pickReconnectExplanation(
-  current: SegmentExplanation | null | undefined,
-  snapshot: SegmentExplanation | null | undefined,
-): SegmentExplanation | null {
-  if (!snapshot) return current ?? null;
-  if (!current) return snapshot;
-  const curScore = explanationContentScore(current);
-  const snapScore = explanationContentScore(snapshot);
-  if (snapScore > curScore) return snapshot;
-  if (snapScore < curScore) return current;
-  return snapshot;
-}
-
-/** M21-FE-004: 按 segment_id 合并 REST 快照（只升不降）。 */
+/** Authoritative snapshots replace a whole result, including empty fields.
+ * Track row identity at fetch start so a late GET cannot undo a newer WS run. */
 export function mergeReconnectSegments(
   existing: MeetingSegment[],
   snapshot: MeetingSegment[],
   meetingId: string,
+  atRequest: MeetingSegment[] = existing,
 ): MeetingSegment[] {
-  const byId = new Map<string, MeetingSegment>();
-  for (const item of existing) {
-    if (item.meeting_id === meetingId) {
-      byId.set(item.segment_id, item);
-    }
-  }
+  const before = new Map(atRequest.map((seg) => [seg.segment_id, seg]));
+  const byId = new Map(existing.filter((s) => s.meeting_id === meetingId).map((s) => [s.segment_id, s]));
   for (const raw of snapshot) {
-    const incoming = raw.meeting_id ? raw : { ...raw, meeting_id: meetingId };
-    if (incoming.meeting_id !== meetingId) continue;
-    const current = byId.get(incoming.segment_id);
-    if (!current) {
-      byId.set(incoming.segment_id, incoming);
-      continue;
-    }
-    const curWeight = RECONNECT_SEGMENT_STATUS_WEIGHT[current.status] ?? 0;
-    const incWeight = RECONNECT_SEGMENT_STATUS_WEIGHT[incoming.status] ?? 0;
-    byId.set(incoming.segment_id, {
-      ...current,
-      ...incoming,
-      status: incWeight >= curWeight ? incoming.status : current.status,
-      explanation: pickReconnectExplanation(current.explanation, incoming.explanation),
-    });
+    if (raw.meeting_id && raw.meeting_id !== meetingId) continue;
+    const current = byId.get(raw.segment_id);
+    if (current && current !== before.get(raw.segment_id)) continue;
+    if (current?.is_merged && raw.status === 'pending' &&
+        (!raw.is_merged || (raw.utterance_ids?.length ?? 0) < (current.utterance_ids?.length ?? 0))) continue;
+    const terminal = raw.status === 'done' || raw.status === 'failed';
+    if (current && !terminal && (current.explanation || current.status !== 'pending')) continue;
+    if (current?.status === 'done' && raw.status === 'failed') continue;
+    const explanation = raw.explanation && {
+      ...raw.explanation, liveCitationPolicy: undefined,
+      error_message: safeRagMessage(raw.explanation.error_message),
+      ...(raw.status === 'failed'
+        ? { sections: { talk: '', logic: '', questions: '', relation: '' }, citations: [], content_md: '' }
+        : {}),
+    };
+    byId.set(raw.segment_id, { ...raw, meeting_id: meetingId, explanation });
   }
-  return sortAndDedupeSegments(Array.from(byId.values()));
+  return sortAndDedupeSegments([...byId.values()]);
 }
 
-/** M21-FE-004: 按 ask_id 合并 REST 快照（终态权重只升不降，答案取更长）。 */
 export function mergeReconnectQas(
   existing: MeetingQaItem[],
   snapshot: MeetingQaItem[],
   meetingId: string,
+  atRequest: MeetingQaItem[] = existing,
 ): MeetingQaItem[] {
-  const byId = new Map<string, MeetingQaItem>();
-  for (const item of existing) {
-    if (item.meeting_id === meetingId) {
-      byId.set(item.ask_id, item);
-    }
-  }
+  const before = new Map(atRequest.map((qa) => [qa.ask_id, qa]));
+  const byId = new Map(existing.filter((q) => q.meeting_id === meetingId).map((q) => [q.ask_id, q]));
   for (const raw of snapshot) {
-    const incoming = raw.meeting_id ? raw : { ...raw, meeting_id: meetingId };
-    if (incoming.meeting_id !== meetingId) continue;
-    const current = byId.get(incoming.ask_id);
-    if (!current) {
-      byId.set(incoming.ask_id, incoming);
-      continue;
-    }
-    const curWeight = RECONNECT_QA_STATUS_WEIGHT[current.status] ?? 0;
-    const incWeight = RECONNECT_QA_STATUS_WEIGHT[incoming.status] ?? 0;
-    const longerAnswer =
-      (incoming.answer_md?.length ?? 0) >= (current.answer_md?.length ?? 0)
-        ? incoming.answer_md
-        : current.answer_md;
-    byId.set(incoming.ask_id, {
-      ...current,
-      ...incoming,
-      status: incWeight >= curWeight ? incoming.status : current.status,
-      answer_md: longerAnswer,
-      citations: incoming.citations?.length ? incoming.citations : current.citations,
+    if (raw.meeting_id && raw.meeting_id !== meetingId) continue;
+    const current = byId.get(raw.ask_id);
+    if (current && current.status !== 'streaming' &&
+        (current !== before.get(raw.ask_id) || current.status !== raw.status)) continue;
+    if (current && raw.status === 'streaming') continue;
+    byId.set(raw.ask_id, {
+      ...raw, meeting_id: meetingId, liveCitationPolicy: undefined,
+      error_message: safeRagMessage(raw.error_message),
+      ...(raw.status === 'done' ? {} : { answer_md: '', citations: [] }),
     });
   }
-  return Array.from(byId.values());
+  return [...byId.values()];
+}
+
+/** A terminal GET can be the only completion observed after a disconnect. */
+function applySegmentSnapshot(state: MeetingStoreState, segments: MeetingSegment[]) {
+  const regeneratingSegmentIds = { ...state.regeneratingSegmentIds };
+  const regenerateSnapshots = { ...state.regenerateSnapshots };
+  const regeneratePendingClear = { ...state.regeneratePendingClear };
+  const renderedAttempts = { ...state.renderedAttempts };
+  for (const seg of segments) {
+    if (seg.status !== 'done' && seg.status !== 'failed') continue;
+    delete regeneratingSegmentIds[seg.segment_id];
+    delete regenerateSnapshots[seg.segment_id];
+    delete regeneratePendingClear[seg.segment_id];
+    delete renderedAttempts[seg.segment_id];
+  }
+  return { segments, regeneratingSegmentIds, regenerateSnapshots, regeneratePendingClear, renderedAttempts };
+}
+
+function clearLiveCitationPolicy(state: MeetingStoreState): Partial<MeetingStoreState> {
+  return {
+    segments: state.segments.map((seg) => seg.explanation?.liveCitationPolicy
+      ? { ...seg, explanation: { ...seg.explanation, liveCitationPolicy: undefined } }
+      : seg),
+    qas: state.qas.map((qa) => qa.liveCitationPolicy ? { ...qa, liveCitationPolicy: undefined } : qa),
+    regenerateSnapshots: Object.fromEntries(Object.entries(state.regenerateSnapshots).map(
+      ([id, prior]) => [id, { ...prior, explanation: prior.explanation &&
+        { ...prior.explanation, liveCitationPolicy: undefined } }],
+    )),
+  };
 }
 
 /** M21-FE-004: 按 utterance_id 合并 REST 快照（并集去重）。 */
@@ -1281,6 +1275,11 @@ async function verifyMeetingEndedById(
 
 export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
   ...INITIAL_STATE,
+
+  forgetDeletedMeeting: (id) => set((state) => {
+    if (id !== state.meetingId && id !== state.hydratedMeetingId) return state;
+    return { ...createEndedMeetingViewReset(state.meetingEpoch), activeMeetingId: null };
+  }),
 
   reset: () => {
     resetStopFlowRuntime();
@@ -1656,6 +1655,7 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
     set((state) => ({
       askDraft: {
         ...state.askDraft,
+        owner: state.askDraft.owner ?? { meetingId: state.meetingId, epoch: state.meetingEpoch },
         question,
       },
     })),
@@ -1664,13 +1664,10 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
     set((state) => ({
       rightDrawerTab: 'ask',
       askDraft: {
+        owner: { meetingId: state.meetingId, epoch: state.meetingEpoch },
         question: ctx.question !== undefined ? ctx.question : state.askDraft.question,
-        selectedText:
-          ctx.selectedText !== undefined
-            ? ctx.selectedText
-            : state.askDraft.selectedText,
-        segmentId:
-          ctx.segmentId !== undefined ? ctx.segmentId : state.askDraft.segmentId,
+        selectedText: ctx.selectedText ?? null,
+        segmentId: ctx.segmentId ?? null,
       },
     })),
 
@@ -1699,10 +1696,9 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
         Boolean(incomingMeetingId) &&
         incomingMeetingId !== previousActiveId;
       const leavingSession = payload.state === 'idle' && state.meetingState !== 'idle';
+      const displayedId = state.meetingId ?? state.hydratedMeetingId;
       const switchedMeeting =
-        Boolean(incomingMeetingId) &&
-        Boolean(state.meetingId) &&
-        incomingMeetingId !== state.meetingId;
+        Boolean(incomingMeetingId) && Boolean(displayedId) && incomingMeetingId !== displayedId;
 
       const nextUtterances = enteringNewSession
         ? []
@@ -1760,12 +1756,14 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
         writeLastKbScope(state.pendingStartKbIds);
       }
 
-      const nextEpoch = enteringNewSession || leavingSession ? state.meetingEpoch + 1 : state.meetingEpoch;
+      const nextEpoch = enteringNewSession || leavingSession || switchedMeeting
+        ? state.meetingEpoch + 1 : state.meetingEpoch;
       const nextActiveMeetingId =
         payload.state === 'idle' ? null : (incomingMeetingId ?? state.activeMeetingId);
 
       return {
-        ...(enteringNewSession ? createMeetingViewReset() : {}),
+        ...(enteringNewSession || switchedMeeting ? createMeetingViewReset() : {}),
+        ...(leavingSession || switchedMeeting ? { askDraft: createInitialAskDraft(), askingQuestion: false } : {}),
         meetingId: incomingMeetingId,
         activeMeetingId: nextActiveMeetingId,
         meetingEpoch: nextEpoch,
@@ -1940,7 +1938,15 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
         explanation: existing?.explanation ?? null,
       };
 
+      // Both windows receive segment.created for a new run of the same segment.
+      const restart = existing?.status === 'done' || existing?.status === 'failed';
+      const attempts = restart ? { ...state.renderedAttempts } : state.renderedAttempts;
+      if (restart) delete attempts[payload.segment_id];
       return {
+        ...(restart ? {
+          renderedAttempts: attempts,
+          regeneratePendingClear: { ...state.regeneratePendingClear, [payload.segment_id]: true },
+        } : {}),
         segments: sortAndDedupeSegments([...state.segments, newSeg]),
       };
     });
@@ -1951,7 +1957,11 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
       if (isStaleMeetingEvent(state, payload.meeting_id)) {
         return state;
       }
+      if (payload.section === 'relation' && payload.citation_policy !== 'checked_v1') return state;
       const segId = payload.segment_id;
+      const existingIdx = state.segments.findIndex((s) => s.segment_id === segId);
+      const status = state.segments[existingIdx]?.status;
+      if ((status === 'done' || status === 'failed') && !state.regeneratePendingClear[segId]) return state;
       const attempt = normalizeAttempt(payload.attempt);
       const prevAttempt = state.renderedAttempts[segId];
       // A delta from an older attempt than the one already rendered is stale (a newer attempt is
@@ -1967,7 +1977,6 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
         prevAttempt === undefined ||
         attempt > prevAttempt;
 
-      const existingIdx = state.segments.findIndex((s) => s.segment_id === segId);
       const existingSeg = existingIdx >= 0 ? state.segments[existingIdx] : null;
 
       // No local regenerate snapshot, yet a completed explanation is on screen (e.g. hydrated
@@ -2054,6 +2063,8 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
       const existingIdx = state.segments.findIndex(
         (s) => s.segment_id === payload.segment_id,
       );
+      const rendered = state.renderedAttempts[payload.segment_id];
+      if (rendered !== undefined && normalizeAttempt(payload.attempt) < rendered) return state;
       const prevFeedback: ExplanationFeedback =
         existingIdx >= 0
           ? (state.segments[existingIdx].explanation?.feedback ?? 0)
@@ -2061,6 +2072,7 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
 
       const finalExplanation: SegmentExplanation = {
         segment_id: payload.segment_id,
+        liveCitationPolicy: payload.citation_policy === 'checked_v1' ? 'checked_v1' : undefined,
         verbosity: payload.verbosity ?? 'standard',
         sections: {
           talk: payload.sections?.talk ?? '',
@@ -2075,8 +2087,8 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
         is_mock: Boolean(payload.is_mock),
         used_fallback: Boolean(payload.used_fallback),
         latency_ms: payload.latency_ms ?? 0,
-        feedback: payload.feedback ?? prevFeedback,
-        error_message: payload.error_message ?? null,
+        feedback: payload.feedback ?? state.regenerateSnapshots[payload.segment_id]?.explanation?.feedback ?? prevFeedback,
+        error_message: safeRagMessage(payload.error_message),
       };
 
       let nextSegments: MeetingSegment[];
@@ -2132,7 +2144,7 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
 
   handleAskDelta: (payload) => {
     set((state) => {
-      if (isStaleMeetingEvent(state, payload.meeting_id)) {
+      if (payload.citation_policy !== 'checked_v1' || isStaleMeetingEvent(state, payload.meeting_id)) {
         return state;
       }
       const existingIdx = state.qas.findIndex((q) => q.ask_id === payload.ask_id);
@@ -2151,6 +2163,7 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
         nextQas = [...state.qas, newQa];
       } else {
         const current = state.qas[existingIdx];
+        if (current.status !== 'streaming') return state;
         nextQas = [...state.qas];
         nextQas[existingIdx] = {
           ...current,
@@ -2173,41 +2186,25 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
         return state;
       }
       const existingIdx = state.qas.findIndex((q) => q.ask_id === payload.ask_id);
-      let nextQas: MeetingQaItem[];
-
-      if (existingIdx < 0) {
-        const created: MeetingQaItem = {
-          ask_id: payload.ask_id,
-          meeting_id: payload.meeting_id || state.meetingId || '',
-          segment_id: payload.segment_id ?? null,
-          selected_text: payload.selected_text ?? null,
-          question: payload.question ?? '',
-          answer_md: payload.answer_md ?? '',
-          citations: payload.citations ?? [],
-          model: payload.model,
-          provider: payload.provider,
-          is_mock: Boolean(payload.is_mock),
-          status: payload.status ?? 'done',
-          error_message: payload.error_message ?? null,
-        };
-        nextQas = [...state.qas, created];
-      } else {
-        const prev = state.qas[existingIdx];
-        nextQas = [...state.qas];
-        nextQas[existingIdx] = {
-          ...prev,
-          question: payload.question || prev.question,
-          selected_text: payload.selected_text ?? prev.selected_text,
-          segment_id: payload.segment_id ?? prev.segment_id,
-          answer_md: payload.answer_md ?? prev.answer_md,
-          citations: payload.citations ?? prev.citations,
-          model: payload.model ?? prev.model,
-          provider: payload.provider ?? prev.provider,
-          is_mock: Boolean(payload.is_mock),
-          status: payload.status ?? 'done',
-          error_message: payload.error_message ?? null,
-        };
-      }
+      const prev = state.qas[existingIdx];
+      if (prev && prev.status !== 'streaming') return state;
+      const nextQas = [...state.qas];
+      const failed = payload.status === 'failed';
+      nextQas[existingIdx < 0 ? nextQas.length : existingIdx] = {
+        ask_id: payload.ask_id,
+        meeting_id: payload.meeting_id || state.meetingId || '',
+        question: payload.question || prev?.question || '',
+        selected_text: payload.selected_text ?? null,
+        segment_id: payload.segment_id ?? null,
+        answer_md: failed ? '' : (payload.answer_md ?? ''),
+        citations: failed ? [] : (payload.citations ?? []),
+        model: payload.model,
+        provider: payload.provider,
+        is_mock: Boolean(payload.is_mock),
+        status: failed ? 'failed' : 'done',
+        error_message: safeRagMessage(payload.error_message),
+        liveCitationPolicy: !failed && payload.citation_policy === 'checked_v1' ? 'checked_v1' : undefined,
+      };
 
       return {
         qas: nextQas,
@@ -2276,20 +2273,23 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
 
   handleWsError: (payload) => {
     set((state) => {
-      const errorMeetingId = (payload as WsErrorPayload & { meeting_id?: string | null })
-        .meeting_id;
+      const errorMeetingId = payload.meeting_id;
       if (isStaleMeetingEvent(state, errorMeetingId)) {
         return state;
       }
       // 没带 meeting_id 的旧式错误：只在目标实体仍在当前会话里时才处理（迟到旧对象的错误丢弃）。
       if (
         payload.segment_id &&
-        !state.segments.some((s) => s.segment_id === payload.segment_id)
+        !state.segments.some((s) => s.segment_id === payload.segment_id &&
+          (s.status === 'streaming' || s.status === 'pending' || state.regeneratePendingClear[s.segment_id]))
       ) {
         return state;
       }
-      if (payload.ask_id && !state.qas.some((q) => q.ask_id === payload.ask_id)) {
-        return state;
+      const priorQa = state.qas.find((q) => q.ask_id === payload.ask_id);
+      if (payload.ask_id) {
+        if (priorQa && priorQa.status !== 'streaming') return state;
+        // Search may fail before any delta and before the HTTP 202 reaches either window.
+        if (!priorQa && (!errorMeetingId || errorMeetingId !== state.meetingId)) return state;
       }
       if (payload.code === 'NO_UTTERANCE_TO_EXPLAIN') {
         return {
@@ -2302,7 +2302,6 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
       let nextRegenerating = state.regeneratingSegmentIds;
       let nextExplainingNow = state.explainingNow;
       let nextQas = state.qas;
-      let nextAskingQuestion = state.askingQuestion;
       let nextSnapshots = state.regenerateSnapshots;
       let nextPendingClear = state.regeneratePendingClear;
 
@@ -2317,38 +2316,34 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
           renderedAttempt !== undefined &&
           attempt < renderedAttempt;
 
-        if (!isStaleAttempt) {
-          nextSegments = applySegmentFailure(
-            state.segments,
-            segId,
-            payload.message,
-            state.regenerateSnapshots[segId],
-            state.isMock,
-          );
-          nextSnapshots = { ...state.regenerateSnapshots };
-          delete nextSnapshots[segId];
-          nextPendingClear = { ...state.regeneratePendingClear };
-          delete nextPendingClear[segId];
-          if (nextRegenerating[segId]) {
-            nextRegenerating = { ...nextRegenerating };
-            delete nextRegenerating[segId];
-          }
-          nextExplainingNow = false;
+        if (isStaleAttempt) return { lastError: formatted };
+        nextSegments = applySegmentFailure(
+          state.segments,
+          segId,
+          payload.message,
+          state.regenerateSnapshots[segId],
+          state.isMock,
+        );
+        nextSnapshots = { ...state.regenerateSnapshots };
+        delete nextSnapshots[segId];
+        nextPendingClear = { ...state.regeneratePendingClear };
+        delete nextPendingClear[segId];
+        if (nextRegenerating[segId]) {
+          nextRegenerating = { ...nextRegenerating };
+          delete nextRegenerating[segId];
         }
+        nextExplainingNow = false;
       }
 
       if (payload.ask_id) {
         const askId = payload.ask_id;
-        nextQas = state.qas.map((qa) =>
-          qa.ask_id === askId
-            ? {
-                ...qa,
-                status: 'failed',
-                error_message: payload.message,
-              }
-            : qa,
-        );
-        nextAskingQuestion = false;
+        const failed: MeetingQaItem = {
+          ...(priorQa ?? { ask_id: askId, meeting_id: errorMeetingId!, question: '', is_mock: false }),
+          answer_md: '', citations: [], status: 'failed', error_message: payload.message,
+        };
+        nextQas = priorQa
+          ? state.qas.map((qa) => qa.ask_id === askId ? failed : qa)
+          : [...state.qas, failed];
       }
 
       // R7: Start-control errors from ws_events.py carry no trailing `status` event,
@@ -2369,8 +2364,10 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
         regenerateSnapshots: nextSnapshots,
         regeneratePendingClear: nextPendingClear,
         explainingNow: nextExplainingNow,
+        // A legacy unscoped error on a known row also ends its old loading
+        // state. Scoped errors may precede 202 or belong to another window.
+        askingQuestion: priorQa && !errorMeetingId ? false : state.askingQuestion,
         qas: nextQas,
-        askingQuestion: nextAskingQuestion,
         ...(isStartFailure
           ? {
               startRequestPending: false,
@@ -2383,6 +2380,7 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
 
   hydrateCurrentMeeting: async (apiClient, targetMeetingId) => {
     const startEpoch = get().meetingEpoch;
+    const generation = get().connectionGeneration;
     const loadSeq = get().historyLoadSeq + 1;
     set({ loadingHistory: true, historyLoadSeq: loadSeq });
     try {
@@ -2391,7 +2389,8 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
           ? await apiClient.getCurrentMeeting()
           : { meeting: null };
       // M21-FE-003: 代次核对——期间切会 / 新一轮加载已发生时，本代不再落盘。
-      if (get().historyLoadSeq !== loadSeq || get().meetingEpoch !== startEpoch) {
+      if (get().historyLoadSeq !== loadSeq || get().meetingEpoch !== startEpoch ||
+          get().connectionGeneration !== generation) {
         return;
       }
       const meeting = current?.meeting ?? null;
@@ -2405,6 +2404,7 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
         return;
       }
 
+      const beforeFetch = get();
       const [utterances, segments, qas] = await Promise.all([
         typeof apiClient.getMeetingUtterances === 'function'
           ? apiClient.getMeetingUtterances(resolvedId)
@@ -2417,7 +2417,8 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
           : Promise.resolve([] as MeetingQaItem[]),
       ]);
 
-      if (get().historyLoadSeq !== loadSeq || get().meetingEpoch !== startEpoch) {
+      if (get().historyLoadSeq !== loadSeq || get().meetingEpoch !== startEpoch ||
+          get().connectionGeneration !== beforeFetch.connectionGeneration) {
         return;
       }
       // 对象核对：只有当前展示对象仍是本次加载对象时才允许写入。
@@ -2426,6 +2427,8 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
       }
 
       set((state) => {
+        const previousId = state.meetingId ?? state.hydratedMeetingId;
+        const changed = Boolean(previousId && previousId !== '__idle_checked__' && previousId !== resolvedId);
         const mappedState: MeetingState =
           meeting?.status === 'active'
             ? 'listening'
@@ -2437,14 +2440,8 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
           ...state.utterances.filter((u) => u.meeting_id === resolvedId),
           ...utterances,
         ]);
-        const mergedSegments = sortAndDedupeSegments([
-          ...state.segments.filter((s) => s.meeting_id === resolvedId),
-          ...segments,
-        ]);
-        const mergedQas = mergeAndDedupeQas([
-          ...state.qas.filter((q) => q.meeting_id === resolvedId),
-          ...qas,
-        ]);
+        const mergedSegments = mergeReconnectSegments(state.segments, segments, resolvedId, beforeFetch.segments);
+        const mergedQas = mergeReconnectQas(state.qas, qas, resolvedId, beforeFetch.qas);
         const normalizedMode = normalizeSourceMode(meeting?.source_mode);
 
         // M7-FE-001 AC-3: Existing meeting's persisted kb_ids is ALWAYS authoritative (including [])
@@ -2457,9 +2454,10 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
           : state.selectedKbIds;
 
         return {
+          ...(changed ? { ...createMeetingViewReset(), meetingEpoch: startEpoch + 1 } : {}),
           meetingId: resolvedId,
           hydratedMeetingId: resolvedId,
-          meetingTitle: meeting?.title || state.meetingTitle,
+          meetingTitle: meeting?.title || (changed ? '' : state.meetingTitle),
           selectedKbIds: nextSelectedKbIds,
           kbScopeSyncedIds: hasAuthoritativeKbIds
             ? authoritativeKbIds
@@ -2478,7 +2476,7 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
               ? Math.max(0, Math.round(meeting.duration_s * 1000))
               : state.elapsedMs,
           utterances: mergedUtterances,
-          segments: mergedSegments,
+          ...(changed ? { segments: mergedSegments } : applySegmentSnapshot(state, mergedSegments)),
           qas: mergedQas,
           loadingHistory: false,
         };
@@ -2504,6 +2502,7 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
     const clearStaleStart =
       isReconnect && state.meetingState === 'idle' && state.startRequestPending;
     set({
+      ...(isReconnect ? clearLiveCitationPolicy(state) : {}),
       connectionGeneration: generation,
       reconnectSync: isReconnect
         ? { ...createInitialReconnectSync(), generation, phase: 'pending' }
@@ -2513,11 +2512,12 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
   },
 
   handleConnectionLost: () => {
-    set((state) =>
-      state.meetingState === 'idle' && state.startRequestPending
+    set((state) => ({
+      ...clearLiveCitationPolicy(state),
+      ...(state.meetingState === 'idle' && state.startRequestPending
         ? { startRequestPending: false, pendingStartKbIds: null }
-        : state,
-    );
+        : {}),
+    }));
   },
 
   reconcileAfterReconnect: async (payload, apiClient, previous) => {
@@ -2526,7 +2526,7 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
       return;
     }
     const generation = start.reconnectSync.generation;
-    const startEpoch = start.meetingEpoch;
+    let startEpoch = start.meetingEpoch;
     if (generation !== start.connectionGeneration) {
       return;
     }
@@ -2591,18 +2591,28 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
         if (recent?.id) {
           targetMeetingId = recent.id;
           outcome = 'recent_history';
-          set((state) =>
-            state.connectionGeneration === generation &&
-            state.reconnectSync.generation === generation &&
-            state.meetingEpoch === startEpoch &&
-            !(state.activeMeetingId !== null && state.meetingState !== 'idle')
-              ? {
-                  meetingId: recent.id,
-                  hydratedMeetingId: recent.id,
-                  meetingTitle: recent.title || state.meetingTitle,
-                }
-              : state,
-          );
+          // idle -> idle carries no WS identity. Resolve the actual owner
+          // before exposing a new header, even if one of the GETs fails.
+          const before = get();
+          const oldId = before.meetingId ?? before.hydratedMeetingId ?? prevMeetingId;
+          const changed = oldId !== null && oldId !== recent.id;
+          const ids = normalizeKbIds(recent.kb_ids ?? []);
+          if (changed) startEpoch += 1;
+          set({
+            ...(changed ? {
+              ...createMeetingViewReset(),
+              historyLoadSeq: before.historyLoadSeq + 1,
+              loadingHistory: false,
+              meetingEpoch: startEpoch,
+              reconnectSync: before.reconnectSync,
+              selectedKbIds: ids, kbScopeSyncedIds: ids, kbScopeInitialized: true,
+              sourceMode: normalizeSourceMode(recent.source_mode),
+              isMock: recent.is_mock ?? (recent.source_mode === 'mock'),
+            } : {}),
+            meetingId: recent.id,
+            hydratedMeetingId: recent.id,
+            meetingTitle: recent.title || (changed ? '' : before.meetingTitle),
+          });
           if (isStale()) return;
         } else {
           set((state) =>
@@ -2610,6 +2620,9 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
             state.reconnectSync.generation === generation &&
             state.meetingEpoch === startEpoch
               ? {
+                  ...(typeof apiClient.getCurrentMeeting === 'function' &&
+                    (prevMeetingId || state.hydratedMeetingId)
+                    ? createEndedMeetingViewReset(state.meetingEpoch) : {}),
                   reconnectSync: {
                     ...state.reconnectSync,
                     phase: 'done',
@@ -2659,6 +2672,7 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
     );
 
     try {
+      const beforeFetch = get();
       const [utterances, segments, qas] = await Promise.all([
         typeof apiClient.getMeetingUtterances === 'function'
           ? apiClient.getMeetingUtterances(targetMeetingId)
@@ -2686,8 +2700,8 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
         }
         return {
           utterances: mergeReconnectUtterances(state.utterances, utterances, targetMeetingId),
-          segments: mergeReconnectSegments(state.segments, segments, targetMeetingId),
-          qas: mergeReconnectQas(state.qas, qas, targetMeetingId),
+          ...applySegmentSnapshot(state, mergeReconnectSegments(state.segments, segments, targetMeetingId, beforeFetch.segments)),
+          qas: mergeReconnectQas(state.qas, qas, targetMeetingId, beforeFetch.qas),
           reconnectSync: {
             ...state.reconnectSync,
             phase: 'done',
@@ -2754,6 +2768,7 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
     }
     set({ reconnectSync: { ...sync, phase: 'syncing', error: null } });
     try {
+      const beforeFetch = get();
       const [utterances, segments, qas] = await Promise.all([
         typeof apiClient.getMeetingUtterances === 'function'
           ? apiClient.getMeetingUtterances(targetMeetingId)
@@ -2781,8 +2796,8 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
         }
         return {
           utterances: mergeReconnectUtterances(state.utterances, utterances, targetMeetingId),
-          segments: mergeReconnectSegments(state.segments, segments, targetMeetingId),
-          qas: mergeReconnectQas(state.qas, qas, targetMeetingId),
+          ...applySegmentSnapshot(state, mergeReconnectSegments(state.segments, segments, targetMeetingId, beforeFetch.segments)),
+          qas: mergeReconnectQas(state.qas, qas, targetMeetingId, beforeFetch.qas),
           reconnectSync: { ...state.reconnectSync, phase: 'done', error: null, retryContext: null },
         };
       });
@@ -2829,17 +2844,15 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
   },
 
   loadSegments: async (apiClient, meetingId) => {
-    const startEpoch = get().meetingEpoch;
+    const beforeFetch = get();
+    const startEpoch = beforeFetch.meetingEpoch;
     try {
       const items = await apiClient.getMeetingSegments(meetingId);
-      if (get().meetingEpoch !== startEpoch || get().meetingId !== meetingId) {
+      if (get().connectionGeneration !== beforeFetch.connectionGeneration || get().meetingEpoch !== startEpoch || get().meetingId !== meetingId) {
         return get().segments;
       }
       set((state) => ({
-        segments: sortAndDedupeSegments([
-          ...state.segments.filter((s) => s.meeting_id === meetingId),
-          ...items,
-        ]),
+        ...applySegmentSnapshot(state, mergeReconnectSegments(state.segments, items, meetingId, beforeFetch.segments)),
       }));
       return get().segments;
     } catch (err) {
@@ -2851,17 +2864,15 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
   },
 
   loadQas: async (apiClient, meetingId) => {
-    const startEpoch = get().meetingEpoch;
+    const beforeFetch = get();
+    const startEpoch = beforeFetch.meetingEpoch;
     try {
       const items = await apiClient.getMeetingQas(meetingId);
-      if (get().meetingEpoch !== startEpoch || get().meetingId !== meetingId) {
+      if (get().connectionGeneration !== beforeFetch.connectionGeneration || get().meetingEpoch !== startEpoch || get().meetingId !== meetingId) {
         return get().qas;
       }
       set((state) => ({
-        qas: mergeAndDedupeQas([
-          ...state.qas.filter((q) => q.meeting_id === meetingId),
-          ...items,
-        ]),
+        qas: mergeReconnectQas(state.qas, items, meetingId, beforeFetch.qas),
       }));
       return get().qas;
     } catch (err) {
@@ -3115,24 +3126,22 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
       set({ explainingNow: false });
       return null;
     } catch (err) {
-      if (get().meetingEpoch === startEpoch && get().meetingId === meetingId) {
-        const isNoNewContent =
-          typeof err === 'object' &&
-          err !== null &&
-          'code' in err &&
-          (err as { code?: string }).code === 'NO_UTTERANCE_TO_EXPLAIN';
-        set({
-          explainingNow: false,
-          lastError: isNoNewContent
-            ? (err instanceof Error && err.message ? err.message : '暂无新内容可解释')
-            : formatError(err),
-        });
-      }
-      throw err;
+      if (get().meetingEpoch !== startEpoch || get().meetingId !== meetingId) return null;
+      const empty = typeof err === 'object' && err !== null &&
+        'code' in err && err.code === 'NO_UTTERANCE_TO_EXPLAIN';
+      const message = empty ? '暂无新内容可解释' : '解释请求失败，请检查连接和模型配置。未自动重发。';
+      set({ explainingNow: false, lastError: message });
+      // Shortcuts and both windows may show the thrown message in a toast.
+      throw Object.assign(new Error(message), empty ? { code: 'NO_UTTERANCE_TO_EXPLAIN' } : {});
     }
   },
 
   regenerateSegment: async (apiClient, segmentId, verbosity) => {
+    const current = get();
+    if (current.regeneratingSegmentIds[segmentId] ||
+        current.segments.some((seg) => seg.segment_id === segmentId && seg.status === 'streaming')) {
+      return { segment_id: segmentId, status: 'streaming' };
+    }
     const startEpoch = get().meetingEpoch;
     const startMeetingId = get().meetingId;
     set((state) => {
@@ -3184,7 +3193,8 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
       );
       return res;
     } catch (err) {
-      if (get().meetingEpoch !== startEpoch || get().meetingId !== startMeetingId) {
+      if (get().meetingEpoch !== startEpoch || get().meetingId !== startMeetingId ||
+          !get().regeneratingSegmentIds[segmentId]) {
         throw err;
       }
       // The HTTP call failed, but the backend may still have accepted the regenerate (lost
@@ -3196,7 +3206,9 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
         delete nextMap[segmentId];
         const nextRenderedAttempts = { ...state.renderedAttempts };
         delete nextRenderedAttempts[segmentId];
-        const message = formatError(err);
+        const status = err instanceof ApiClientError ? err.status :
+          Number(/^([45]\d\d)\b/.exec(err instanceof Error ? err.message : '')?.[1]);
+        const message = `重生成请求失败${status ? '（HTTP ' + status + '）' : ''}，请检查连接。`;
         return {
           regeneratingSegmentIds: nextMap,
           regeneratePendingClear: { ...state.regeneratePendingClear, [segmentId]: true },
@@ -3271,14 +3283,21 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
     if (!targetMeetingId) {
       throw new Error('当前没有进行中或已加载的会议，无法发起追问');
     }
+    if (state.askingQuestion) throw new Error('正在提交追问，请稍候');
     const startEpoch = state.meetingEpoch;
 
-    const selectedText =
-      options?.selectedText !== undefined
-        ? options.selectedText
-        : state.askDraft.selectedText;
-    const segmentId =
-      options?.segmentId !== undefined ? options.segmentId : state.askDraft.segmentId;
+    // A supplied source replaces the previous one atomically.
+    const owner = state.askDraft.owner;
+    if (!options && owner && (owner.meetingId !== targetMeetingId || owner.epoch !== startEpoch)) {
+      set({ askDraft: createInitialAskDraft(), lastError: '原会议已切换，请重新提问' });
+      throw new Error('原会议已切换，请重新提问');
+    }
+    const { selectedText, segmentId } = options ?? state.askDraft;
+    if (segmentId && !state.segments.some((seg) =>
+      seg.segment_id === segmentId && seg.meeting_id === targetMeetingId)) {
+      set({ lastError: '关联段落已失效，请重新选择' });
+      throw new Error('关联段落已失效，请重新选择');
+    }
 
     set({
       askingQuestion: true,
@@ -3293,6 +3312,7 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
         ...(segmentId ? { segment_id: segmentId } : {}),
       });
 
+      if (res.meeting_id && res.meeting_id !== targetMeetingId) throw new Error('追问响应与当前会议不匹配');
       if (get().meetingEpoch !== startEpoch || get().meetingId !== targetMeetingId) {
         return res;
       }
@@ -3318,17 +3338,17 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
           nextQas = [...curr.qas];
           nextQas[existingIdx] = {
             ...prev,
-            question: res.question || questionText,
+            question: prev.question || res.question || questionText,
             segment_id: res.segment_id ?? segmentId ?? prev.segment_id,
             selected_text: res.selected_text ?? selectedText ?? prev.selected_text,
-            is_mock: Boolean(res.is_mock) || prev.is_mock,
+            is_mock: prev.status === 'done' ? prev.is_mock : Boolean(res.is_mock) || prev.is_mock,
           };
         }
 
         return {
           askingQuestion: false,
           qas: nextQas,
-          askDraft: createInitialAskDraft(),
+          askDraft: curr.askDraft === state.askDraft ? createInitialAskDraft() : curr.askDraft,
           isMock: res.is_mock === true ? true : curr.isMock,
         };
       });
@@ -3338,62 +3358,46 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
       if (get().meetingEpoch === startEpoch && get().meetingId === targetMeetingId) {
         set({
           askingQuestion: false,
-          lastError: formatError(err),
+          lastError: err instanceof ApiClientError && err.status === 404
+            ? '当前会议或关联段落已失效，请重新选择。'
+            : '追问提交失败，请检查连接和模型配置。未自动重发。',
         });
       }
       throw err;
     }
   },
 
-  openCitationPreview: async (apiClient, citation) => {
-    const startEpoch = get().meetingEpoch;
-    set((state) => ({
-      rightDrawerTab: 'preview',
-      rightPreview: {
-        loading: true,
-        docId: citation.doc_id,
-        highlightChunkId: citation.chunk_id,
-        data:
-          state.rightPreview.docId === citation.doc_id
-            ? state.rightPreview.data
-            : null,
-        error: null,
-      },
-    }));
-
+  openCitationPreview: async (apiClient, citation, origin) => {
+    const pending: RightPreviewState = {
+      loading: true, docId: citation.doc_id, highlightChunkId: citation.chunk_id,
+      data: null, error: null,
+    };
+    const fromOverlay = origin === 'overlay' || 'meeting_id' in citation ||
+      'segment_id' in citation || 'ask_id' in citation;
+    const stillOwned = () => !fromOverlay || hasOriginalCitation(get(), citation);
+    if (typeof citation.version !== 'string' || !citation.kb_id || !citation.chunk_id || !stillOwned()) {
+      set({ rightDrawerTab: 'preview', rightPreview: {
+        ...pending, loading: false, error: '无法确定原出处版本或归属，请在对应记录中重新打开。',
+      } });
+      return null;
+    }
+    set({ rightDrawerTab: 'preview', rightPreview: pending });
     try {
-      const fetchDoc =
-        typeof apiClient.getDocumentDetail === 'function'
-          ? (id: string) => apiClient.getDocumentDetail(id)
-          : (id: string) => apiClient.getKbDocumentPreview(id);
-
-      const data = await fetchDoc(citation.doc_id);
-      if (get().meetingEpoch !== startEpoch) {
-        return data;
-      }
-      set((state) => ({
-        rightPreview: {
-          ...state.rightPreview,
-          loading: false,
-          docId: citation.doc_id,
-          highlightChunkId: citation.chunk_id,
-          data,
-          error: null,
-        },
-      }));
-      return data;
-    } catch (err) {
-      if (get().meetingEpoch !== startEpoch) {
+      const data = typeof apiClient.getDocumentDetail === 'function'
+        ? await apiClient.getDocumentDetail(citation.doc_id)
+        : await apiClient.getKbDocumentPreview(citation.doc_id);
+      if (get().rightPreview !== pending) return null;
+      if (!stillOwned() || !matchesCitation(data, citation)) {
+        set({ rightPreview: { ...pending, loading: false, error: '原出处已失效，文档或分块已变更。' } });
         return null;
       }
-      const message = formatError(err);
-      set((state) => ({
-        rightPreview: {
-          ...state.rightPreview,
-          loading: false,
-          error: message,
-        },
-      }));
+      set({ rightPreview: { ...pending, loading: false, data } });
+      return data;
+    } catch (err) {
+      if (get().rightPreview !== pending) return null;
+      const error = err instanceof ApiClientError && err.status !== 404
+        ? '暂时无法打开原出处，请稍后重试。' : '原出处已失效或暂时不可用。';
+      set({ rightPreview: { ...pending, loading: false, error } });
       return null;
     }
   },

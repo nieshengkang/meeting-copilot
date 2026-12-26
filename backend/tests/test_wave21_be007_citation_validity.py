@@ -37,7 +37,7 @@ from app.storage.meeting_repo import MeetingRepository
 from app.storage.settings_repo import SettingsRepository, default_settings_dict
 
 # The UI-facing note is asserted literally so this file also runs against the pre-fix module.
-CITATION_UNVERIFIED_NOTE = "（引用校验未通过，待核对）"
+CITATION_UNVERIFIED_NOTE = "引用校验未通过，待核对"
 
 
 def find_citation_indices(text: str) -> list[int]:
@@ -220,19 +220,19 @@ def test_ac1_out_of_range_citation_is_removed_and_flagged(bad_marker: str) -> No
     assert bad_marker not in final_relation
     assert "[#1]" not in final_relation
     assert CITATION_UNVERIFIED_NOTE in final_relation
-    assert "1000" in final_relation
+    assert "1000" not in final_relation
     assert len(result.citations) == 1
     assert result.citations[0].citation_index == 1
 
 
-def test_ac1_missing_marker_gets_first_citation_when_claim_is_supported() -> None:
-    """缺编号：仅在结论被证据支持时沿用「缺 [#1] 补出处」的现行约定。"""
+def test_ac1_missing_marker_never_auto_bound_even_when_claim_is_supported() -> None:
+    """Wave 23 D2-A 即使事实完全吻合也不可自动绑定出处。"""
     result, _deltas = _run(_run_explain("用户签收后 7 天内可申请无条件退款。", [_refund_hit()]))
     final_relation = result.sections.relation
-    assert "[#1]" in final_relation
+    assert final_relation == CITATION_UNVERIFIED_NOTE
     assert result.citations[0].citation_index == 1
-    assert result.citations[0].doc_name in final_relation
-    assert "退款期限" in final_relation
+    assert result.verified_indices == ()
+    assert "7 天" not in "".join(d for key, d, _ in _deltas if key == "relation")
 
 
 def test_ac1_duplicate_marker_stays_bound_to_the_same_source() -> None:
@@ -303,8 +303,8 @@ def test_r1_06_validate_citation_references_preserves_multiline_layout() -> None
     result = validate_citation_references(text, [_cite(1, snippet=source)], source_texts=[source])
     assert result.text.count("\n") == 2
     assert result.text.splitlines()[0] == "第一行：用户签收后 7 天内可申请无条件退款 [#1]。"
-    assert result.text.splitlines()[1] == "第二行无引用"
-    assert result.text.splitlines()[2].startswith("第三行：本年度市场推广预算为 1000 元")
+    assert result.text.splitlines()[1] == CITATION_UNVERIFIED_NOTE
+    assert result.text.splitlines()[2] == CITATION_UNVERIFIED_NOTE
     assert CITATION_UNVERIFIED_NOTE in result.text
 
 
@@ -318,7 +318,7 @@ def test_r1_06_multiline_relation_stream_final_keeps_newlines() -> None:
     result, _deltas = _run(_run_explain(relation, [_refund_hit()]))
     final_relation = result.sections.relation
     assert final_relation.count("\n") == 2
-    assert final_relation.splitlines()[1] == "第二行无引用"
+    assert final_relation.splitlines()[1] == CITATION_UNVERIFIED_NOTE
     assert "[#99]" not in final_relation
 
 
@@ -340,7 +340,7 @@ def test_r1_06_multiline_ask_answer_keeps_newlines() -> None:
 
     result = _run(_go())
     assert result.answer_md.count("\n") == 2
-    assert result.answer_md.splitlines()[1] == "第二行无引用"
+    assert result.answer_md.splitlines()[1] == CITATION_UNVERIFIED_NOTE
     assert "[#99]" not in result.answer_md
 
 
@@ -355,8 +355,8 @@ def test_r1_06_multiline_ask_answer_keeps_newlines() -> None:
         (
             "金额",
             "退款规则：单笔退款金额最高 500 元，超出部分需人工审核。",
-            "单笔退款金额最高 500 元 [#1]。",
-            "单笔退款金额最高 1000 元 [#1]。",
+            "退款规则：单笔退款金额最高 500 元 [#1]。",
+            "退款规则：单笔退款金额最高 1000 元 [#1]。",
         ),
         (
             "天数",
@@ -367,8 +367,8 @@ def test_r1_06_multiline_ask_answer_keeps_newlines() -> None:
         (
             "比例",
             "已发货订单申请退款时按订单金额的 10% 收取手续费。",
-            "按订单金额的 10% 收取手续费 [#1]。",
-            "按订单金额的 20% 收取手续费 [#1]。",
+            "已发货订单申请退款时按订单金额的 10% 收取手续费 [#1]。",
+            "已发货订单申请退款时按订单金额的 20% 收取手续费 [#1]。",
         ),
         (
             "版本",
@@ -419,7 +419,7 @@ def test_ac2_only_refund_evidence_budget_conclusion_not_sourced() -> None:
     assert "[#99]" not in final_relation
     assert "[#1]" not in final_relation
     assert CITATION_UNVERIFIED_NOTE in final_relation
-    assert "预算" in final_relation
+    assert "预算" not in final_relation
 
 
 def test_ac2_budget_claim_without_marker_is_not_auto_bound_to_refund() -> None:
@@ -672,15 +672,21 @@ def test_multi_citation_clause_joint_evidence_not_falsely_flagged() -> None:
         content="普通用户未支付订单30分钟自动取消，VIP会员延长至60分钟自动取消。",
     )
 
-    # Positive: 30分钟 comes from [#2], 退还优惠券 comes from [#1]
-    good_rel = "普通用户30分钟自动取消并退还优惠券对应知识库[#2][#1]；"
+    # T2: the previous abbreviated claim omitted the unpaid-order condition.
+    shortened = "普通用户30分钟自动取消并退还优惠券对应知识库[#2][#1]；"
+    incomplete, _ = _run(_run_explain(shortened, [coupon_hit, timeout_hit]))
+    assert incomplete.sections.relation == CITATION_UNVERIFIED_NOTE
+    # Positive: distinct complete facts with their respective conditions.
+    coupon_hit = _hit("chk_coupon", "订单取消后退还优惠券。")
+    good_rel = "普通用户未支付订单30分钟自动取消并订单取消后退还优惠券[#2][#1]；"
     good_res, _ = _run(_run_explain(good_rel, [coupon_hit, timeout_hit]))
     assert "[#2]" in good_res.sections.relation
     assert "[#1]" in good_res.sections.relation
     assert CITATION_UNVERIFIED_NOTE not in good_res.sections.relation
 
     # Positive: two-quantity complementary synthesis (30分钟 from [#2], 5分钟 from [#1])
-    two_qty_rel = "普通用户30分钟自动取消并在5分钟内退还优惠券[#2][#1]；"
+    coupon_hit = _hit("chk_coupon", "订单取消后在5分钟内退还优惠券。")
+    two_qty_rel = "普通用户未支付订单30分钟自动取消并订单取消后在5分钟内退还优惠券[#2][#1]；"
     two_qty_res, _ = _run(_run_explain(two_qty_rel, [coupon_hit, timeout_hit]))
     assert "[#2]" in two_qty_res.sections.relation
     assert "[#1]" in two_qty_res.sections.relation
@@ -689,21 +695,23 @@ def test_multi_citation_clause_joint_evidence_not_falsely_flagged() -> None:
     # Negative: redundant/contradictory tag-along source (R9 invariant preserved)
     r9_c1 = _cite(1, snippet="退款期限为7天")
     r9_c2 = _cite(2, snippet="退款期限为30天")
-    r9_res = validate_citation_references("退款期限为30天 [#1][#2]", [r9_c1, r9_c2])
+    r9_res = validate_citation_references(
+        "退款期限为30天 [#1][#2]", [r9_c1, r9_c2], source_texts=[r9_c1.snippet, r9_c2.snippet]
+    )
     assert r9_res.unsupported_indices == (1,)
     assert "[#1]" not in r9_res.text
-    assert "[#2]" in r9_res.text
+    assert "[#2]" not in r9_res.text and "30天" not in r9_res.text
     assert CITATION_UNVERIFIED_NOTE in r9_res.text
 
     # Negative: wrong quantity (45分钟) absent from both sources
-    bad_qty_rel = "普通用户45分钟自动取消并退还优惠券对应知识库[#2][#1]；"
+    bad_qty_rel = two_qty_rel.replace("30分钟", "45分钟")
     bad_qty_res, _ = _run(_run_explain(bad_qty_rel, [coupon_hit, timeout_hit]))
     assert "[#1]" not in bad_qty_res.sections.relation
     assert "[#2]" not in bad_qty_res.sections.relation
     assert CITATION_UNVERIFIED_NOTE in bad_qty_res.sections.relation
 
     # Negative: mixed valid + out-of-range marker
-    mixed_rel = "普通用户30分钟自动取消 [#2][#99]。"
+    mixed_rel = "普通用户未支付订单30分钟自动取消 [#2][#99]。"
     mixed_res, _ = _run(_run_explain(mixed_rel, [coupon_hit, timeout_hit]))
     assert "[#99]" not in mixed_res.sections.relation
     assert CITATION_UNVERIFIED_NOTE in mixed_res.sections.relation

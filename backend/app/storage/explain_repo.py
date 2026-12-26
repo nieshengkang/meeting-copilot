@@ -230,6 +230,64 @@ class ExplainRepository:
     # Segments
     # ------------------------------------------------------------------
 
+    def current_source_texts(
+        self, row: SegmentRecord | MeetingQARecord, citations: Sequence[CitationRecord]
+    ) -> list[str]:
+        """Check the original binding and current scope in a single read snapshot.
+
+        Compare the raw serialized list, never the legacy parser's inferred
+        array positions. No new DB fields, snapshots, or extra provider calls.
+        """
+        if not citations:
+            return []
+        with self._db.connection() as conn:
+            conn.execute("BEGIN")
+            if isinstance(row, SegmentRecord):
+                record = conn.execute(
+                    """SELECT m.kb_ids_json, e.citations_json
+                       FROM meetings m JOIN segments s ON m.id=s.meeting_id
+                       JOIN explanations e ON e.segment_id=s.id AND e.meeting_id=m.id
+                       WHERE m.id=? AND s.id=? AND s.status='done'
+                         AND s.raw_text=? AND e.relation_md=?""",
+                    (row.meeting_id, row.segment_id, row.raw_text,
+                     row.explanation.relation_md if row.explanation else ""),
+                ).fetchone()
+            else:
+                record = conn.execute(
+                    """SELECT m.kb_ids_json, q.citations_json
+                       FROM meetings m JOIN meeting_qas q ON m.id=q.meeting_id
+                       WHERE m.id=? AND q.id=? AND q.status='done' AND q.question=?
+                         AND q.answer_md=? AND q.segment_id IS ? AND q.selected_text IS ?""",
+                    (row.meeting_id, row.ask_id, row.question, row.answer_md,
+                     row.segment_id, row.selected_text),
+                ).fetchone()
+            if record is None or record["citations_json"] != _serialize_citations(citations):
+                return []
+            try:
+                scope = json.loads(record["kb_ids_json"])
+            except (TypeError, ValueError):
+                return []
+            if not isinstance(scope, list):
+                return []
+            contents: list[str] = []
+            for cite in citations:
+                if scope and cite.kb_id not in scope:
+                    return []
+                hit = conn.execute(
+                    """SELECT c.content FROM kb_chunks c
+                       JOIN kb_documents d ON d.id=c.doc_id AND d.kb_id=c.kb_id
+                       JOIN knowledge_bases k ON k.id=d.kb_id
+                       WHERE c.id=? AND c.doc_id=? AND c.kb_id=? AND c.heading_path=?
+                         AND d.filename=? AND d.version=? AND d.enabled=1
+                         AND d.status='ready' AND k.enabled=1""",
+                    (cite.chunk_id, cite.doc_id, cite.kb_id, cite.heading_path,
+                     cite.doc_name, cite.version),
+                ).fetchone()
+                if not hit:
+                    return []
+                contents.append(str(hit["content"]))
+            return contents
+
     def create_segment(
         self,
         *,
@@ -621,7 +679,7 @@ class ExplainRepository:
                 UPDATE meeting_qas
                 SET answer_md = ?, citations_json = ?, model = ?, provider = ?,
                     is_mock = ?, status = 'done', error_message = NULL
-                WHERE id = ?
+                WHERE id = ? AND status = 'streaming'
                 """,
                 (
                     answer_md,
@@ -645,7 +703,8 @@ class ExplainRepository:
     ) -> MeetingQARecord | None:
         with self._db.connection() as conn:
             cur = conn.execute(
-                "UPDATE meeting_qas SET status = 'failed', error_message = ? WHERE id = ?",
+                """UPDATE meeting_qas SET status='failed', answer_md='', citations_json='[]',
+                   error_message=? WHERE id=? AND status='streaming'""",
                 (error_message, ask_id),
             )
             if cur.rowcount == 0:

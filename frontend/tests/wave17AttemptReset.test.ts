@@ -29,6 +29,7 @@ function delta(section: ExplainSectionKey, text: string, attempt?: number): void
     segment_id: SEGMENT_ID,
     meeting_id: MEETING_ID,
     section,
+    ...(section === 'relation' ? { citation_policy: 'checked_v1' } : {}),
     delta: text,
     is_mock: true,
     ...(attempt === undefined ? {} : { attempt }),

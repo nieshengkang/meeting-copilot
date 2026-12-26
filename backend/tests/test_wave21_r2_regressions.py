@@ -837,7 +837,7 @@ def test_r9_recheck_conflicting_citation_caught_after_punctuation_or_newline(
 ) -> None:
     """Recheck R9 counterexamples: period or newline before [#1] must still check prior claim."""
     res = validate_citation_references(
-        sample, [cite_helpers._cite(index=1, snippet="退款期限为7天")]
+        sample, [cite_helpers._cite(index=1, snippet="退款期限为7天")], source_texts=["退款期限为7天"]
     )
     assert res.flagged is True
     assert res.unsupported_indices == (1,)
@@ -850,24 +850,26 @@ def test_r9_recheck_conflicting_citation_caught_after_punctuation_or_newline(
 
 
 def test_r9_valid_standalone_citation_and_mixed_refs_and_multiline() -> None:
-    """Valid standalone [#1] stays; mixed [#1][#2] strips only conflicting [#1]; keeps newlines."""
+    """Wave 23 keeps standalone [#1] but rejects an entire contradictory mixed unit."""
     c1 = cite_helpers._cite(index=1, snippet="退款期限为7天")
     c2 = cite_helpers._cite(index=2, snippet="退款期限为30天")
 
-    ok = validate_citation_references("退款期限为7天。\n[#1]", [c1])
+    ok = validate_citation_references("退款期限为7天。\n[#1]", [c1], source_texts=[c1.snippet])
     assert ok.flagged is False
     assert ok.text == "退款期限为7天。\n[#1]"
 
-    mixed = validate_citation_references("退款期限为30天。\n[#1][#2]", [c1, c2])
+    mixed = validate_citation_references(
+        "退款期限为30天。\n[#1][#2]", [c1, c2], source_texts=[c1.snippet, c2.snippet],
+    )
     assert mixed.unsupported_indices == (1,)
     assert "[#1]" not in mixed.text
-    assert "[#2]" in mixed.text
+    assert "[#2]" not in mixed.text and "30天" not in mixed.text
     assert "\n" in mixed.text
     assert CITATION_UNVERIFIED_NOTE in mixed.text
 
 
 def test_r9_zero_evidence_ask_strips_fabricated_citation_ref() -> None:
-    """Ask path with 0 KB hits must still validate and strip [#99]."""
+    """With zero evidence the fabricated reply must never be requested or displayed."""
     async def _run() -> None:
         llm = _ScriptedLLM(["建议30天内退款。", " [#9", "9]"])
         result = await stream_generate_ask_answer(
@@ -880,7 +882,8 @@ def test_r9_zero_evidence_ask_strips_fabricated_citation_ref() -> None:
             llm_provider=llm,
         )
         assert "[#99]" not in result.answer_md
-        assert CITATION_UNVERIFIED_NOTE in result.answer_md
+        assert result.answer_md == "知识库中未找到相关内容"
+        assert llm.calls == []
 
     asyncio.run(_run())
 
@@ -1008,7 +1011,7 @@ def test_r9_f2_lead_in_standalone_citations_checked_against_prior_claim(
 ) -> None:
     """F2: lead-in words ('见/详见/来源：') before [#1] must still check prior claim."""
     res = validate_citation_references(
-        sample, [cite_helpers._cite(index=1, snippet="退款期限为7天")]
+        sample, [cite_helpers._cite(index=1, snippet="退款期限为7天")], source_texts=["退款期限为7天"]
     )
     assert res.flagged is True
     assert res.unsupported_indices == (1,)
@@ -1023,7 +1026,7 @@ def test_r9_f2c_lead_in_regex_stays_linear_time() -> None:
     sample = "退款期限为30天。" + ("见 " * 60) + "X[#1]"
     t0 = time.perf_counter()
     res = validate_citation_references(
-        sample, [cite_helpers._cite(index=1, snippet="退款期限为7天")]
+        sample, [cite_helpers._cite(index=1, snippet="退款期限为7天")], source_texts=["退款期限为7天"]
     )
     elapsed_s = time.perf_counter() - t0
     assert elapsed_s < 0.1, f"ReDoS regression: {elapsed_s:.3f}s"

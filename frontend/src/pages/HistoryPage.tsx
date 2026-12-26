@@ -28,7 +28,10 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import iconPaperclip from '../assets/figma/icon-paperclip.svg';
+import { CitationList } from '../components/meeting/CitationList';
+import { PrdPreviewBody } from '../components/meeting/RightContextPanel';
+import { matchesCitation, safeRagMessage } from '../stores/meetingStoreHelpers';
+import type { RightPreviewState } from '../stores/meetingStore';
 import iconSearch from '../assets/figma/icon-search.svg';
 import s06CrystalDocCutout from '../assets/xiaoqi/s06-crystal-doc-cutout.png';
 import { CrossMeetingActionItemsView } from '../components/history/CrossMeetingActionItemsView';
@@ -71,11 +74,12 @@ import {
 import { ApiClientError } from '../services/apiClient';
 import { useConnectionStore } from '../stores/connectionStore';
 import type { UploadConflictState } from '../stores/kbStore';
-import { formatDurationMs } from '../stores/meetingStore';
+import { formatDurationMs, useMeetingStore } from '../stores/meetingStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useThemeStore } from '../stores/themeStore';
 import type {
   ActionItemRecord,
+  CitationItem,
   HistoryMeetingItem,
   KnowledgeBaseSummary,
   MeetingQaItem,
@@ -427,6 +431,33 @@ export function HistoryPage({
   const mountedRef = useRef(true);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const depositInFlightRef = useRef<Set<string>>(new Set());
+  const [source, setSource] = useState<CitationItem | null>(null);
+  const [preview, setPreview] = useState<RightPreviewState | null>(null);
+  const showSource = (cit: CitationItem) => {
+    setPreview(null);
+    setSource(cit);
+  };
+  useEffect(() => {
+    setSource(null);
+    setPreview(null);
+  }, [selectedMeetingId]);
+  useEffect(() => {
+    if (!source || !apiClient) return;
+    let active = true;
+    const initial = {
+      docId: source.doc_id, highlightChunkId: source.chunk_id, loading: false, data: null, error: null,
+    };
+    void apiClient.getDocumentDetail(source.doc_id).then((data) => {
+      if (!active) return;
+      setPreview(matchesCitation(data, source)
+        ? { ...initial, data }
+        : { ...initial, error: '原出处已失效，文档或分块已变更。' });
+    }).catch(() => {
+      if (active) setPreview({ ...initial, error: '原出处已失效或暂时不可用。' });
+    });
+    return () => { active = false; };
+  }, [source, apiClient]);
+
   const activeMeetingIdRef = useRef<string | null>(selectedMeetingId);
   activeMeetingIdRef.current = selectedMeetingId;
   const meetingsRef = useRef<HistoryMeetingItem[]>(meetings);
@@ -800,6 +831,7 @@ export function HistoryPage({
     setError(null);
     try {
       await apiClient.deleteMeeting(meetingId);
+      useMeetingStore.getState().forgetDeletedMeeting(meetingId);
       if (!mountedRef.current) {
         return;
       }
@@ -2573,7 +2605,7 @@ function renderBentoLines(
                       ) : (
                         segments.map((seg) => {
                           const isHighlighted = highlightedSegmentId === seg.segment_id;
-                          const exp = seg.explanation;
+                          const exp = seg.status === 'done' ? seg.explanation : null;
                           return (
                             <article
                               key={seg.segment_id}
@@ -2640,30 +2672,21 @@ function renderBentoLines(
                                   <div className="mt-2 rounded-[8px] border-l-[3px] border-brand bg-callout px-[14px] py-[11px]">
                                     <MarkdownChunkRenderer
                                       content={
-                                        exp?.sections.relation || '知识库中未找到相关内容'
+                                        seg.status === 'failed'
+                                          ? safeRagMessage(seg.explanation?.error_message) || '生成失败'
+                                          : exp?.verbosity === 'concise'
+                                            ? '简洁模式未生成历史关系'
+                                            : exp?.sections.relation || '（暂无历史关系）'
                                       }
                                       className="text-[13px] leading-[21px] text-ink-primary"
                                     />
-                                    {exp?.citations && exp.citations.length > 0 ? (
-                                      <div className="mt-[9px] flex flex-wrap gap-[6px]">
-                                        {exp.citations.map((cit) => (
-                                          <span
-                                            key={`${cit.chunk_id}-${cit.citation_index}`}
-                                            className="inline-flex items-center gap-[5px] rounded-[6px] bg-brand-soft px-[9px] py-[3px] text-[11.5px] font-medium text-brand dark:text-brand-hover"
-                                          >
-                                            <img
-                                              src={iconPaperclip}
-                                              alt=""
-                                              width={11}
-                                              height={11}
-                                              className="shrink-0"
-                                            />
-                                            <span>
-                                              {cit.doc_name} · {cit.heading_path}
-                                            </span>
-                                          </span>
-                                        ))}
-                                      </div>
+                                    {exp && seg.status === 'done' ? (
+                                      <CitationList
+                                        citations={exp.citations}
+                                        text={exp.verbosity === 'concise' ? '' : exp.sections.relation}
+                                        testIdPrefix={`history-citation-${seg.segment_id}`}
+                                        onSelect={showSource}
+                                      />
                                     ) : null}
                                   </div>
                                 </div>
@@ -2776,6 +2799,7 @@ function renderBentoLines(
                               <span className="text-sm font-semibold text-ink-primary">
                                 Q：{qa.question}
                               </span>
+                              {qa.provider === 'local_rule' ? <span>本地提示</span> : null}
                               {qa.is_mock ? (
                                 <MockModeBadge compact label="模拟回答" />
                               ) : null}
@@ -2786,10 +2810,19 @@ function renderBentoLines(
                               </div>
                             ) : null}
                             <div className="mt-2.5">
-                              <MarkdownChunkRenderer
-                                content={qa.answer_md || '（无回答内容）'}
-                                className="text-xs"
-                              />
+                              {qa.status === 'failed' ? (
+                                <span role="alert" className="text-status-danger">{safeRagMessage(qa.error_message) || '追问生成失败'}</span>
+                              ) : qa.status === 'done' ? (
+                                <>
+                                  <MarkdownChunkRenderer content={qa.answer_md || '（无回答内容）'} className="text-xs" />
+                                  <CitationList
+                                    citations={qa.citations}
+                                    text={qa.answer_md}
+                                    testIdPrefix={`history-qa-citation-${qa.ask_id}`}
+                                    onSelect={showSource}
+                                  />
+                                </>
+                              ) : <span>尚无最终回答</span>}
                             </div>
                           </article>
                         ))
@@ -2801,6 +2834,16 @@ function renderBentoLines(
             </>
           )}
         </section>
+
+        <Dialog open={source !== null} onOpenChange={(open) => { if (!open) setSource(null); }}>
+          <DialogContent className="flex h-[75vh] max-w-3xl flex-col">
+            <DialogHeader>
+              <DialogTitle>查看原出处</DialogTitle>
+              <DialogDescription>{source?.doc_name} · {source?.version} · {source?.heading_path}</DialogDescription>
+            </DialogHeader>
+            {preview ? <PrdPreviewBody preview={preview} testIdPrefix="history" /> : <span>正在定位原文…</span>}
+          </DialogContent>
+        </Dialog>
 
         {/* Delete Meeting Confirmation Radix Dialog */}
         <Dialog

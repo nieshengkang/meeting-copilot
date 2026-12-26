@@ -2,16 +2,27 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from app.core.errors import AppError, ErrorCode
 from app.providers.base import LLMProvider
+from app.providers.openai_compat import OpenAICompatLLMProvider
 from app.storage.explain_repo import CitationRecord, MeetingQARecord, SegmentRecord
 from app.storage.meeting_repo import MeetingRecord, UtteranceView
 
+from .summary_evidence import (
+    NO_EVIDENCE,
+    SOURCE_INSTRUCTIONS,
+    Source,
+    SummaryEvidence,
+    SummaryEvidenceFn,
+    check_statements,
+    escape_source_tokens,
+)
 from .usage import estimate_tokens
 
 logger = logging.getLogger(__name__)
@@ -81,11 +92,10 @@ SUMMARY_TEMPLATES: dict[str, SummaryTemplateSpec] = {
         map_system_prompt=(
             "你是严谨的需求评审会议记录整理专家。输入可能是多位远端参会者的多轮问答/抢话记录，"
             "请先区分提问方诉求、解答方结论与未决争议，再提炼该时间段的议题、结论、"
-            "变更点（保留📎出处）与待确认项。"
+            "变更点（保留该条的来源标记）与待确认项。"
         ),
         reduce_rules=(
-            "需求变更点仅可引用提供材料中存在的 `📎 文档名 › 章节` 出处，严禁编造；"
-            "若无历史 PRD 出处请明确写明。"
+            "需求变更点每项必须带来源标记；无可核对的历史 PRD 出处时只写“无可核对的历史 PRD 出处”。"
         ),
     ),
     "weekly_sync": SummaryTemplateSpec(
@@ -214,6 +224,7 @@ class _WindowItem:
     citations: tuple[CitationRecord, ...] = ()
     utterance_id: str = ""
     segment_id: str = ""
+    sources: tuple[tuple[str, Source], ...] = ()
 
 
 def compute_meeting_char_count(
@@ -259,8 +270,8 @@ def _collect_window_items(
     ``utterances`` (the final transcript rows) is the fact backbone: every valid
     ``utterance_id`` becomes exactly one window item in stable time order.
     Semantic segments only supplement the utterances they reference: their
-    explanation fields and citations are attached once to the segment's first
-    covered utterance, never as a second copy of the same speech text.
+    explanation fields and candidates are kept once on the first covered
+    utterance. Actual sources are bound to individual statements separately.
     Legacy meetings with no utterance rows fall back to their existing segments.
     """
     if not utterances:
@@ -322,6 +333,32 @@ def _collect_window_items(
     return items
 
 
+def _bound_items(
+    utterances: Sequence[UtteranceView],
+    segments: Sequence[SegmentRecord],
+    evidence: SummaryEvidence,
+) -> list[_WindowItem]:
+    """Resolve each segment against all of its utterances before splitting windows."""
+    items = _collect_window_items(utterances, segments)
+    by_segment = {seg.segment_id: seg for seg in segments}
+    positions: dict[str, list[int]] = {}
+    for i, item in enumerate(items):
+        if item.segment_id:
+            positions.setdefault(item.segment_id, []).append(i)
+    for segment_id, indices in positions.items():
+        seg = by_segment[segment_id]
+        if utterances and len(indices) != len(seg.utterance_ids):
+            continue  # Incomplete coverage makes a unique match impossible to establish.
+        statements = [escape_source_tokens(items[i].text) for i in indices]
+        by_item: dict[int, list[tuple[str, Source]]] = {}
+        for marks, source in evidence.attach(seg, statements).items():
+            i = indices[source.utterance_index]
+            by_item.setdefault(i, []).append((marks, source))
+        for i, pairs in by_item.items():
+            items[i] = replace(items[i], sources=tuple(pairs))
+    return items
+
+
 def split_into_time_windows(
     items: Sequence[_WindowItem],
     *,
@@ -362,30 +399,31 @@ def split_into_time_windows(
 def _extract_unanswered_questions(
     segments: Sequence[SegmentRecord],
     qas: Sequence[MeetingQARecord],
+    evidence: SummaryEvidence,
 ) -> list[str]:
-    """Collect suggested questions from explanations that were NOT answered in follow-up Q&As."""
-    answered_texts = " ".join(
-        f"{qa.question} {qa.answer_md}" for qa in qas if qa.status == "done"
-    ).lower()
+    """An exact question and a verifiable answer are required, never a prefix or an echo."""
+    by_question: dict[str, list[MeetingQARecord]] = {}
+    for qa in qas:
+        by_question.setdefault(qa.question.strip(), []).append(qa)
     unanswered: list[str] = []
     seen: set[str] = set()
 
     for seg in segments:
         exp = seg.explanation
-        if exp is None or not exp.questions_md.strip():
+        if exp is None or not exp.questions_md.strip() or seg.meeting_id != evidence.meeting_id:
             continue
         for raw_line in exp.questions_md.splitlines():
             line = re.sub(r"^\s*(?:\d+[.、)）]|[-*•])\s*", "", raw_line).strip()
             if len(line) < 4:
                 continue
-            key = line.lower()
-            if key in seen:
+            if line in seen:
                 continue
-            # Check if a substantial portion of the question was already asked & answered
-            probe = line[:12].lower()
-            if probe and probe in answered_texts:
+            if any(
+                (qa.segment_id is None or qa.segment_id == seg.segment_id) and evidence.answered(qa)
+                for qa in by_question.get(line, ())
+            ):
                 continue
-            seen.add(key)
+            seen.add(line)
             unanswered.append(line)
     return unanswered
 
@@ -398,10 +436,11 @@ def _build_mock_summary(
     qas: Sequence[MeetingQARecord],
     used_map_reduce: bool,
     window_char_budget: int,
+    evidence: SummaryEvidence,
     template_id: str = DEFAULT_SUMMARY_TEMPLATE_ID,
 ) -> str:
     template = get_summary_template(template_id)
-    items = _collect_window_items(utterances, segments)
+    items = _bound_items(utterances, segments, evidence)
 
     # Collect unique speakers preserving order
     speakers: list[str] = []
@@ -453,25 +492,13 @@ def _build_mock_summary(
         conclusion_lines.append("- 暂无明确会议结论。")
 
     prd_change_lines: list[str] = []
-    seen_cites: set[str] = set()
     for item in items:
-        if not item.citations:
-            continue
-        cite_labels: list[str] = []
-        for c in item.citations:
-            label = f"📎 {c.doc_name} › {c.heading_path or '正文'}"
-            if label not in cite_labels:
-                cite_labels.append(label)
-        cite_key = f"{item.text[:30]}|{'|'.join(cite_labels)}"
-        if cite_key in seen_cites:
-            continue
-        seen_cites.add(cite_key)
-        change_desc = item.text[:80] + ("…" if len(item.text) > 80 else "")
-        prd_change_lines.append(f"- {change_desc}（{'；'.join(cite_labels)}）")
+        for markers, source in item.sources:
+            prd_change_lines.append(f"- {source.claim}{markers}")
     if not prd_change_lines:
-        prd_change_lines.append("- 知识库中未找到历史 PRD 对比出处，本次需求变更点以现场讨论口径为准。")
+        prd_change_lines.append(f"- {NO_EVIDENCE}")
 
-    unanswered_qs = _extract_unanswered_questions(segments, qas)
+    unanswered_qs = _extract_unanswered_questions(segments, qas, evidence)
     open_q_lines: list[str] = [f"- {q_text}" for q_text in unanswered_qs[:8]]
     if not open_q_lines:
         open_q_lines.append("- 暂无遗留待确认问题。")
@@ -515,7 +542,8 @@ def _build_mock_summary(
         if idx > 0:
             blocks.append("")
         blocks.append(sec.canonical_heading)
-        blocks.extend(role_bodies[sec.role])
+        body = role_bodies[sec.role]
+        blocks.extend(body if sec.role == "prd_changes" else map(escape_source_tokens, body))
     return "\n".join(blocks).strip() + "\n"
 
 
@@ -842,14 +870,32 @@ async def _collect_llm_text(
     messages: list[dict[str, str]],
     *,
     timeout_ms: int = 60_000,
+    usage_tracker: SummaryUsageTracker | None = None,
 ) -> tuple[str, int, int]:
+    # A previous stage may have swallowed cancellation during meeting deletion.
+    if (task := asyncio.current_task()) is not None and task.cancelling():
+        raise asyncio.CancelledError
     parts: list[str] = []
-    async for delta in llm_provider.stream_chat(messages, timeout_ms=timeout_ms, temperature=0.2):
-        parts.append(delta)
-    output = "".join(parts).strip()
-    in_tok = estimate_tokens("\n".join(m.get("content", "") for m in messages))
-    out_tok = estimate_tokens(output)
-    return output, in_tok, out_tok
+    completed = False
+    try:
+        async for delta in llm_provider.stream_chat(messages, timeout_ms=timeout_ms, temperature=0.2):
+            parts.append(delta)
+        completed = True
+    finally:
+        # Take one snapshot per stage, including error/EOF/cancellation. Only
+        # missing counters are estimated from actual prompts and raw output.
+        # A reported total alone cannot establish either category's share.
+        counts = llm_provider.checked_usage if isinstance(llm_provider, OpenAICompatLLMProvider) else {}
+        raw = "".join(parts)
+        in_tok = counts.get("prompt_tokens")
+        if in_tok is None:
+            in_tok = estimate_tokens("\n".join(m.get("content", "") for m in messages))
+        out_tok = counts.get("completion_tokens")
+        if out_tok is None:
+            out_tok = estimate_tokens(raw)
+        if usage_tracker is not None and (completed or raw or any(counts.values())):
+            usage_tracker.record(in_tok, out_tok)
+    return raw.strip(), in_tok, out_tok
 
 
 async def generate_meeting_summary(
@@ -863,6 +909,7 @@ async def generate_meeting_summary(
     map_reduce_threshold: int = DEFAULT_MAP_REDUCE_CHAR_THRESHOLD,
     timeout_ms: int = 60_000,
     usage_tracker: SummaryUsageTracker | None = None,
+    summary_evidence_fn: SummaryEvidenceFn | None = None,
 ) -> SummaryGenerationResult:
     """Generate a Markdown meeting summary using one of the 4 built-in templates."""
     template = get_summary_template(template_id)
@@ -870,6 +917,10 @@ async def generate_meeting_summary(
     total_chars = compute_meeting_char_count(utterances, segments)
     used_map_reduce = total_chars > threshold
     window_budget = max(200, threshold // 2)
+    evidence = SummaryEvidence(meeting.id, summary_evidence_fn)
+    changes_heading = next(
+        (s.canonical_heading for s in template.sections if s.role == "prd_changes"), None
+    )
 
     if llm_provider.is_mock:
         mock_md = _build_mock_summary(
@@ -879,7 +930,11 @@ async def generate_meeting_summary(
             qas=qas,
             used_map_reduce=used_map_reduce,
             window_char_budget=window_budget,
+            evidence=evidence,
             template_id=template.id,
+        )
+        mock_md, _ = check_statements(
+            mock_md, evidence.sources, headings=template.headings, changes_heading=changes_heading
         )
         in_tok = max(1, estimate_tokens(f"{meeting.title}\n" + "\n".join(u.text for u in utterances)))
         out_tok = estimate_tokens(mock_md)
@@ -896,39 +951,49 @@ async def generate_meeting_summary(
             template_id=template.id,
         )
 
-    items = _collect_window_items(utterances, segments)
+    items = _bound_items(utterances, segments, evidence)
     total_in_tokens = 0
     total_out_tokens = 0
-    unanswered_qs = _extract_unanswered_questions(segments, qas)
+    title = escape_source_tokens(meeting.title)
 
+    def window_context(window: Sequence[_WindowItem]) -> tuple[str, dict[str, Source]]:
+        # The user content cannot mint source markers. Insert each verified
+        # group immediately after its own sentence without duplicating speech.
+        sources: dict[str, Source] = {}
+        lines = []
+        for item in window:
+            prefix = escape_source_tokens(f"[{_format_ms(item.start_ms)}] {item.speaker_name}: ")
+            text = escape_source_tokens(item.text)
+            parts, start = [prefix], 0
+            for markers, source in item.sources:
+                sources[markers] = source
+                parts.extend((text[start:source.end], " ", markers))
+                start = source.end
+            parts.append(text[start:])
+            lines.append("".join(parts))
+        return "\n".join(lines), sources
+
+    mapped: set[str] | None = None
     if used_map_reduce and items:
         windows = split_into_time_windows(items, window_char_budget=window_budget)
         stage_summaries: list[str] = []
+        mapped = set()
         for idx, win in enumerate(windows, start=1):
-            win_lines = [
-                f"[{_format_ms(it.start_ms)}] {it.speaker_name}: {it.text}"
-                + (
-                    f" (出处: {'; '.join(f'📎 {c.doc_name} › {c.heading_path}' for c in it.citations)})"
-                    if it.citations
-                    else ""
-                )
-                for it in win
-            ]
+            if idx > 1:
+                evidence.verify_current(segment_ids={item.segment_id for item in win if item.sources})
+            win_text, win_sources = window_context(win)
             map_messages = [
-                {"role": "system", "content": template.map_system_prompt},
+                {"role": "system", "content": template.map_system_prompt + SOURCE_INSTRUCTIONS},
                 {
                     "role": "user",
-                    "content": f"会议主题：{meeting.title}\n阶段 {idx}/{len(windows)} 发言记录：\n"
-                    + "\n".join(win_lines),
+                    "content": f"会议主题：{title}\n阶段 {idx}/{len(windows)} 发言记录：\n{win_text}",
                 },
             ]
             stage_text, in_t, out_t = await _collect_llm_text(
-                llm_provider, map_messages, timeout_ms=timeout_ms
+                llm_provider, map_messages, timeout_ms=timeout_ms, usage_tracker=usage_tracker
             )
             total_in_tokens += in_t
             total_out_tokens += out_t
-            if usage_tracker is not None:
-                usage_tracker.record(in_t, out_t)
             if not stage_text.strip():
                 raise AppError(
                     code=ErrorCode.PROVIDER_UNREACHABLE,
@@ -936,23 +1001,19 @@ async def generate_meeting_summary(
                     message=f"LLM summary map stage {idx}/{len(windows)} returned an empty response",
                     details={"stage": "summary_map", "stage_index": idx, "reason": "empty_response"},
                 )
+            stage_text, accepted = check_statements(stage_text, win_sources)
+            mapped.update(accepted)
             stage_summaries.append(f"### 阶段 {idx}\n{stage_text}")
+        evidence.verify_current()
         context_body = "\n\n".join(stage_summaries)
     else:
-        lines = [
-            f"[{_format_ms(it.start_ms)}] {it.speaker_name}: {it.text}"
-            + (
-                f" (出处: {'; '.join(f'📎 {c.doc_name} › {c.heading_path}' for c in it.citations)})"
-                if it.citations
-                else ""
-            )
-            for it in items
-        ]
-        context_body = "\n".join(lines) or "（无发言记录）"
+        context_body, _ = window_context(items)
+        context_body = context_body or "（无发言记录）"
 
     headings_spec = "\n".join(template.headings)
     section_count = len(template.sections)
-    unanswered_hint = "\n".join(f"- {q}" for q in unanswered_qs[:10]) or "无"
+    unanswered_qs = _extract_unanswered_questions(segments, qas, evidence)
+    unanswered_hint = "\n".join(f"- {escape_source_tokens(q)}" for q in unanswered_qs[:10]) or "无"
     reduce_messages = [
         {
             "role": "system",
@@ -965,13 +1026,14 @@ async def generate_meeting_summary(
                 "（不要改为三级标题、不要加粗或附加括号后缀），且每个标题下都必须有具体正文（若某项确无内容请明确写「- 暂无」，不得留空）。\n"
                 "输入材料可能包含多位远端参会者的对话剧本（如「[角色]：内容」）或残留抢话。"
                 "请按「谁提出疑问/诉求、谁给出确认/解答、哪些仍未决」梳理，避免把多人问答误判为单人发言。\n"
-                f"{template.reduce_rules}"
+                f"{template.reduce_rules}{SOURCE_INSTRUCTIONS}"
+                "如输入为阶段摘要，带标记的整条陈述与标记须逐字沿用，不合并、不改写、不补标。"
             ),
         },
         {
             "role": "user",
             "content": (
-                f"会议主题：{meeting.title}\n"
+                f"会议主题：{title}\n"
                 f"开始时间：{meeting.started_at}\n"
                 f"会议时长：{_format_duration_s(meeting.duration_s)}\n"
                 f"会中尚未回答的推荐提问：\n{unanswered_hint}\n\n"
@@ -980,13 +1042,19 @@ async def generate_meeting_summary(
         },
     ]
     final_raw, in_t, out_t = await _collect_llm_text(
-        llm_provider, reduce_messages, timeout_ms=timeout_ms
+        llm_provider, reduce_messages, timeout_ms=timeout_ms, usage_tracker=usage_tracker
     )
     total_in_tokens += in_t
     total_out_tokens += out_t
-    if usage_tracker is not None:
-        usage_tracker.record(in_t, out_t)
     final_md = _validate_summary_sections(final_raw, stage="reduce", template_id=template.id)
+    evidence.verify_current()
+    final_md, _ = check_statements(
+        final_md,
+        evidence.sources if mapped is None or mapped else {},
+        headings=template.headings,
+        changes_heading=changes_heading,
+        mapped=mapped,
+    )
 
     return SummaryGenerationResult(
         content_md=final_md,

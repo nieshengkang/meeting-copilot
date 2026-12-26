@@ -74,6 +74,8 @@
 
 ## 7. 契约变更流程（CCR）
 
+2026-12-26 · [CCR-026](../../planning/ccr/CCR-026-wave23-agent-trust-draft.md) 第一批已批准 T1～T4、T6～T8 方案 A 与开工。分支 `feat/wave23-agent-trust-core`，契约 01/04/05、UI 和测试矩阵同步。T5 保留待审，禁止顺带加入接口、开关或入口。
+
 1. 用 `.ai/templates/ccr-template.md` 写清：人话问题、是否已有 SSOT / PRD 支撑、建议变更、影响范围（模块 / API / Schema / Event / 前端 / 测试）、是否涉及产品裁决。
 2. `YES`（新产品行为或规则冲突）→ 人工 CTO 裁决 → 记入 `docs/01-prd/` 编号裁决 → 再落契约；`NO`（已封板规则的技术契约遗漏）→ 审核人批准后同步契约文档。
 3. 编号顺延：现有 `CCR-001` ~ `CCR-006`（会议知识库作用域、生产禁 Mock、网络策略、声纹分离、多格式知识库、火山 ASR 与热词、用量洞察），`CCR-007` 文档与实现对齐，`CCR-008` 用量参考单价表更新，`CCR-009` ~ `CCR-023` 为 Wave 16～21 契约演进；`CCR-024`（2026-12-25，Wave 22 会后行动项与四套纪要模板，**`技术契约已按复审整改待终审 · 尚未实施`**，含 [03-database §4](../03-database/README.md#4-初始化与迁移约定) 规定的 **10 个行动项一致性触发器有限例外**，明文禁止泛化至其他业务域）；`CCR-025`（2026-12-25，Wave 22 可选第 9 个只读 MCP 工具 `list_action_items`，**`技术契约已按复审整改待终审 · 尚未实施`**，承接 GOV-001 交接，冻结 `MCP_ACTION_ITEMS_BUILD_ENABLED: bool = False` 常量与 `allow_abbrev=False` 等 4 条硬契约）。
