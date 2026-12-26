@@ -368,7 +368,10 @@ def test_ac1_segment_citations_are_attached_to_anchor_utterance_once() -> None:
         ["utt_c1", "utt_c2"],
         start_ms=0,
         raw_text="M21BE002-CITE-1 积分按自然年清零。M21BE002-CITE-2 改为滚动十二个月。",
-        explanation=_explanation("seg_cite", talk_md="M21BE002-CITE-TALK", citations=[_citation(1)]),
+        explanation=_explanation(
+            "seg_cite", talk_md="M21BE002-CITE-TALK",
+            relation_md="原规则每年 12 月 31 日统一清零 [#1]", citations=[_citation(1)],
+        ),
     )
 
     items = _collect_window_items(utterances, [seg])
@@ -378,9 +381,15 @@ def test_ac1_segment_citations_are_attached_to_anchor_utterance_once() -> None:
 
     llm = _RecordingLLM()
     asyncio.run(
-        generate_meeting_summary(meeting=_meeting(), utterances=utterances, segments=[seg], qas=[], llm_provider=llm)
+        generate_meeting_summary(
+            meeting=_meeting(), utterances=utterances, segments=[seg], qas=[], llm_provider=llm,
+            summary_evidence_fn=lambda row: [_citation(1)],
+        )
     )
-    assert _all_calls_text(llm).count("📎 积分规则PRD.md › 3. 过期规则") == 1
+    sent = _all_calls_text(llm)
+    assert sent.count("【S1】") == 1
+    assert "M21BE002-CITE-1 积分按自然年清零。 【S1】" in sent
+    assert "积分规则PRD.md" not in sent and "原规则每年 12 月 31 日统一清零" not in sent
 
 
 def test_ac1_unsegmented_and_short_confirmation_utterances_survive_with_segments() -> None:

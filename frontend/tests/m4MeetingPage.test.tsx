@@ -347,7 +347,6 @@ describe('MeetingPage (M4 four-block explain cards, citation click-through highl
     await waitFor(() => {
       expect(askSpy).toHaveBeenCalledWith('mtg_1', {
         question: '和老逻辑有啥区别',
-        selected_text: '积分改为滚动12个月过期。',
         segment_id: 'seg_1',
       });
     });
@@ -357,6 +356,7 @@ describe('MeetingPage (M4 four-block explain cards, citation click-through highl
       useMeetingStore.getState().handleAskDelta({
         ask_id: 'ask_live_1',
         meeting_id: 'mtg_1',
+        citation_policy: 'checked_v1',
         delta: '老逻辑是每年12月31日统一清零，新逻辑是按获取日滚动12个月。',
         is_mock: true,
       });

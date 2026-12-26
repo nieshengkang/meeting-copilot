@@ -318,6 +318,7 @@ export interface WsSpeakerUpdatedPayload {
 }
 
 export interface WsErrorPayload {
+  meeting_id?: string | null;
   code: string;
   message: string;
   segment_id?: string | null;
@@ -791,6 +792,8 @@ export interface ExplanationSections {
 }
 
 export interface SegmentExplanation {
+  /** Renderer only. Set by a checked done event and dropped on reconnect / REST restore. */
+  liveCitationPolicy?: 'checked_v1';
   segment_id: string;
   verbosity: ExplainVerbosity;
   sections: ExplanationSections;
@@ -874,6 +877,8 @@ export interface AskMeetingQuestionResponse {
 }
 
 export interface MeetingQaItem {
+  /** Renderer only. Set by a checked done event and dropped on reconnect / REST restore. */
+  liveCitationPolicy?: 'checked_v1';
   ask_id: string;
   meeting_id: string;
   segment_id?: string | null;
@@ -913,6 +918,8 @@ export interface WsSegmentCreatedPayload {
 }
 
 export interface WsExplainDeltaPayload {
+  /** Only authenticated Wave 23 events may opt into checked streaming. */
+  citation_policy?: string;
   segment_id: string;
   meeting_id: string;
   section: ExplainSectionKey;
@@ -923,6 +930,8 @@ export interface WsExplainDeltaPayload {
 }
 
 export interface WsExplainDonePayload {
+  /** Only authenticated Wave 23 events may opt into checked streaming. */
+  citation_policy?: string;
   segment_id: string;
   meeting_id: string;
   verbosity: ExplainVerbosity;
@@ -941,6 +950,8 @@ export interface WsExplainDonePayload {
 }
 
 export interface WsAskDeltaPayload {
+  /** Only authenticated Wave 23 events may opt into checked streaming. */
+  citation_policy?: string;
   ask_id: string;
   meeting_id: string;
   delta: string;
@@ -948,6 +959,8 @@ export interface WsAskDeltaPayload {
 }
 
 export interface WsAskDonePayload {
+  /** Only authenticated Wave 23 events may opt into checked streaming. */
+  citation_policy?: string;
   ask_id: string;
   meeting_id: string;
   question: string;

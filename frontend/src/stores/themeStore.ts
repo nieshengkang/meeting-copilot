@@ -123,7 +123,7 @@ applyThemeToDocument(initialResolved);
 export const useThemeStore = create<ThemeStoreState>((set, get) => ({
   theme: initialTheme,
   resolvedTheme: initialResolved,
-  sidebarCollapsed: readInitialBoolean(UI_PREF_KEYS.sidebarCollapsed),
+  sidebarCollapsed: safeReadStorage(UI_PREF_KEYS.sidebarCollapsed) !== '0',
   onboardingDismissed: readInitialBoolean(UI_PREF_KEYS.onboardingDismissed),
   readinessChecklistDismissed: readInitialBoolean(UI_PREF_KEYS.readinessChecklistDismissed),
   tourSeenVersion: safeReadStorage(UI_PREF_KEYS.tourSeenVersion),
@@ -248,7 +248,7 @@ export const useThemeStore = create<ThemeStoreState>((set, get) => ({
     set({
       theme: 'light',
       resolvedTheme: 'light',
-      sidebarCollapsed: false,
+      sidebarCollapsed: true,
       onboardingDismissed: false,
       readinessChecklistDismissed: false,
       tourSeenVersion: null,

@@ -7,15 +7,15 @@ export const buttonVariants = cva(
   {
     variants: {
       variant: {
-        primary: 'bg-brand text-white shadow-soft hover:bg-brand-hover active:opacity-95',
+        primary: 'bg-brand text-white shadow-sm hover:brightness-95 active:opacity-95',
         secondary:
-          'border border-border-soft bg-surface text-ink-primary shadow-soft hover:bg-subtle',
+          'border border-border-soft bg-surface text-ink-primary shadow-sm hover:bg-subtle',
         subtle: 'bg-subtle text-ink-primary hover:bg-subtle/80',
         ghost: 'text-ink-secondary hover:bg-subtle hover:text-ink-primary',
         outline:
           'border border-hairline bg-transparent text-ink-primary hover:bg-subtle',
         danger:
-          'bg-status-danger text-white shadow-soft hover:opacity-90 active:opacity-95',
+          'bg-status-danger text-white shadow-sm hover:opacity-90 dark:bg-[#c73242] active:opacity-95',
         'danger-soft':
           'border border-status-danger/25 bg-status-danger/10 text-status-danger hover:bg-status-danger/15',
       },

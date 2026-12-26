@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.errors import AppError, ErrorCode
 from app.domain.explain.explainer import NO_KB_CONTENT_EMPTY_MSG
 from app.providers.base import ConnectivityResult, LLMProvider
 from app.storage.database import SCHEMA_VERSION, Database
@@ -43,6 +44,9 @@ def _collect_ws_until_type(
     for _ in range(max_events):
         msg = ws.receive_json()
         events.append(msg)
+        if (expected_type == "explain.done" and msg["type"] == "error"
+                and msg["payload"].get("segment_id") and (predicate is None or predicate(msg))):
+            raise AssertionError(f"Received terminal explain error: {msg['payload'].get('code')}")
         if msg["type"] == expected_type and (predicate is None or predicate(msg)):
             return events
     raise AssertionError(
@@ -784,6 +788,13 @@ def test_true_streaming_explain_delta_precedes_done_and_done_overrides_delta(
 # ---------------------------------------------------------------------------
 
 
+def _incomplete_stream() -> AppError:
+    # Wave 23-R1 only permits a classified incomplete generation to
+    # trigger attempt 2. An arbitrary internal exception must stop.
+    return AppError(code=ErrorCode.PROVIDER_UNREACHABLE, status_code=502,
+                    message="simulated truncated stream", details={"reason": "incomplete_stream"})
+
+
 class _FailOnceTokenStreamLLMProvider(_TokenStreamLLMProvider):
     """Primary double: the first `stream_chat` call yields `fail_tokens` then raises; later
     calls stream the full marked output (primary failure -> fallback -> regenerate success)."""
@@ -810,7 +821,7 @@ class _FailOnceTokenStreamLLMProvider(_TokenStreamLLMProvider):
         if self.calls == 1:
             for token in self._fail_tokens:
                 yield token
-            raise RuntimeError("simulated primary LLM failure")
+            raise _incomplete_stream()
         async for token in super().stream_chat(
             messages, timeout_ms=timeout_ms, temperature=temperature
         ):
@@ -834,7 +845,7 @@ class _AlwaysFailingTokenStreamLLMProvider(_TokenStreamLLMProvider):
         self.calls += 1
         for token in self._tokens:
             yield token
-        raise RuntimeError("simulated LLM failure")
+        raise _incomplete_stream()
 
 
 class _CountingTokenStreamLLMProvider(_TokenStreamLLMProvider):
@@ -1123,7 +1134,7 @@ class _SucceedOnceThenFailProvider(_TokenStreamLLMProvider):
             return
         yield "<<<TALK>>>"
         yield "重新生成的部分输出"
-        raise RuntimeError("simulated regenerate LLM failure")
+        raise _incomplete_stream()
 
 
 def test_regenerate_failure_preserves_previous_explanation_and_restores_done(

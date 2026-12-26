@@ -143,7 +143,7 @@ describe('Wave 10 speaker diarization UX', () => {
     expect(useMeetingStore.getState().utterances[0].speaker_confidence).toBe(1);
   });
 
-  it('shows persisted voiceprint speakers and supports one-click clear in settings', async () => {
+  it('shows persisted voiceprint speakers and requires confirmation to clear all in settings', async () => {
     const clearAllSpeakerVoiceprints = vi.fn(async () => ({
       cleared: true,
       speaker_id: null,
@@ -174,7 +174,10 @@ describe('Wave 10 speaker diarization UX', () => {
       '产品-周云',
     );
 
+    fireEvent.click(screen.getByRole('button', { name: '声纹与识别' }));
     fireEvent.click(screen.getByTestId('clear-all-voiceprints-btn'));
+    expect(clearAllSpeakerVoiceprints).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('confirm-clear-voiceprints-btn'));
     await waitFor(() => {
       expect(clearAllSpeakerVoiceprints).toHaveBeenCalledTimes(1);
     });

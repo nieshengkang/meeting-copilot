@@ -3,7 +3,7 @@ import { RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
 import { getCopilotBridge } from '../../services/bridgeClient';
 import type { GlobalShortcutId, GlobalShortcutStatus } from '../../types/bridge';
-import { Button, cn } from '../ui';
+import { Button, Dialog, DialogContent, DialogHeader, DialogDescription, DialogTitle, DialogFooter, cn } from '../ui';
 
 const FALLBACK_SHORTCUTS: GlobalShortcutStatus[] = [
   {
@@ -90,6 +90,8 @@ export function GlobalShortcutsCard({
   const [items, setItems] = useState<GlobalShortcutStatus[]>(FALLBACK_SHORTCUTS);
   const [recordingId, setRecordingId] = useState<GlobalShortcutId | null>(null);
   const [saving, setSaving] = useState(false);
+  const recording = items.find((item) => item.id === recordingId);
+  const bridgeReady = Boolean(getCopilotBridge()?.setGlobalShortcuts);
 
   useEffect(() => {
     const bridge = getCopilotBridge();
@@ -115,6 +117,7 @@ export function GlobalShortcutsCard({
       return;
     }
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && ['Tab', 'Enter', ' '].includes(event.key)) return;
       event.preventDefault();
       event.stopPropagation();
       if (event.key === 'Escape') {
@@ -128,16 +131,7 @@ export function GlobalShortcutsCard({
       const targetId = recordingId;
       setRecordingId(null);
       const bridge = getCopilotBridge();
-      if (!bridge?.setGlobalShortcuts) {
-        setItems((prev) =>
-          prev.map((item) =>
-            item.id === targetId
-              ? { ...item, accelerator, registered: true, conflict: false }
-              : item,
-          ),
-        );
-        return;
-      }
+      if (!bridge?.setGlobalShortcuts) return;
       setSaving(true);
       void bridge
         .setGlobalShortcuts({ [targetId]: accelerator })
@@ -145,6 +139,7 @@ export function GlobalShortcutsCard({
           setItems(next);
           const updated = next.find((s) => s.id === targetId);
           if (updated?.conflict) {
+            setRecordingId(targetId);
             toast.warning(
               `快捷键 ${accelerator} 已被系统或其他程序占用，请换一组组合键`,
             );
@@ -185,22 +180,22 @@ export function GlobalShortcutsCard({
       <div
         className={cn(
           'flex flex-wrap items-start justify-between gap-4',
-          embedded ? 'px-6 pb-2 pt-5' : 'border-b border-hairline px-6 py-4',
+          embedded ? 'pb-1' : 'border-b border-hairline px-6 py-4',
         )}
       >
         <div className="min-w-0 flex-1">
-          <h3 className="text-[13.5px] font-semibold leading-[20px] text-ink-primary">
+          <h3 className="text-base font-semibold leading-6 text-ink-primary">
             全局快捷键
           </h3>
           <p className="mt-1 text-[12px] leading-[18px] text-ink-secondary">
-            焦点在其他应用时同样生效；点击右侧键帽重新录制，按 Esc 取消。
+            {bridgeReady ? '在其他应用中同样生效。点击键帽录入，按 Esc 取消。' : '这里展示默认按键组合，请在桌面客户端中修改。'}
           </p>
         </div>
         <Button
           variant="secondary"
           size="xs"
           data-testid="reset-global-shortcuts-btn"
-          disabled={saving}
+          disabled={saving || !getCopilotBridge()?.resetGlobalShortcuts}
           onClick={handleReset}
         >
           <RotateCcw className="h-3 w-3" />
@@ -208,7 +203,7 @@ export function GlobalShortcutsCard({
         </Button>
       </div>
 
-      <div className={cn('divide-y divide-hairline', embedded ? 'px-6 pb-3' : '')}>
+      <div className={cn('divide-y divide-hairline', embedded ? '!mt-2' : '')}>
         {items.map((item) => {
           const isRecording = recordingId === item.id;
           return (
@@ -216,7 +211,7 @@ export function GlobalShortcutsCard({
               key={item.id}
               data-testid={`global-shortcut-row-${item.id}`}
               className={cn(
-                'flex flex-wrap items-center justify-between gap-3 py-3 transition-colors',
+                'flex flex-wrap items-center justify-between gap-3 py-2.5 transition-colors',
                 embedded ? '' : 'px-6',
                 item.conflict ? 'bg-danger-soft/50' : '',
               )}
@@ -236,20 +231,21 @@ export function GlobalShortcutsCard({
                 <button
                   type="button"
                   data-testid={`record-shortcut-${item.id}`}
-                  disabled={saving}
+                  aria-label={`修改快捷键，${item.label}，${item.accelerator}`}
+                  disabled={saving || !bridgeReady}
                   onClick={() => setRecordingId(isRecording ? null : item.id)}
                   className={cn(
-                    'inline-flex h-[26px] items-center rounded-[6px] border px-2.5 font-mono text-[11.5px] font-medium leading-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30',
+                    'inline-flex h-[26px] items-center gap-1.5 rounded-[6px] text-[13px] font-medium leading-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30',
                     isRecording
                       ? 'border-brand bg-brand-soft text-brand'
                       : item.conflict
                         ? 'border-border-danger-soft bg-surface text-status-danger hover:border-status-danger'
-                        : 'border-border-soft bg-subtle text-ink-primary hover:border-brand/40',
+                        : 'text-ink-secondary hover:text-brand',
                   )}
                 >
                   {isRecording
                     ? '请按下组合键…'
-                    : item.accelerator.replace(/\+/g, ' + ')}
+                    : item.accelerator.split('+').map(part => <kbd key={part} className="rounded-md border border-border-soft bg-surface px-2 py-1.5 font-sans shadow-soft">{part}</kbd>)}
                 </button>
 
                 {item.conflict ? (
@@ -263,20 +259,35 @@ export function GlobalShortcutsCard({
                     />
                     <span>热键冲突</span>
                   </span>
-                ) : (
-                  <span className="inline-flex min-w-[66px] items-center justify-center gap-1.5 rounded-[5px] bg-success-soft px-2 py-[3px] text-[11px] font-medium leading-[14px] text-status-success">
-                    <span
-                      className="h-[6px] w-[6px] shrink-0 rounded-full bg-status-success"
-                      aria-hidden="true"
-                    />
-                    <span>已生效</span>
-                  </span>
-                )}
+                ) : null}
               </div>
             </div>
           );
         })}
       </div>
+      <Dialog open={Boolean(recording)} onOpenChange={(open) => { if (!open) setRecordingId(null); }}>
+        <DialogContent className="max-w-[488px]">
+          <DialogHeader>
+            <DialogTitle>修改全局快捷键</DialogTitle>
+            <DialogDescription>{recording?.label}</DialogDescription>
+          </DialogHeader>
+          <div className={cn(
+            'rounded-xl border bg-subtle p-6 text-center',
+            recording?.conflict ? 'border-status-danger' : 'border-brand',
+          )}>
+            <kbd className="text-lg font-semibold">{recording?.accelerator.replace(/\+/g, ' + ')}</kbd>
+            <p className="mt-3 text-[13px] text-ink-secondary">按下新的组合键后立即注册，按 Esc 退出。</p>
+          </div>
+          {recording?.conflict ? (
+            <p role="alert" className="rounded-lg bg-danger-soft p-3 text-sm text-status-danger">
+              该组合键已被占用，尚未生效。请更换组合键。
+            </p>
+          ) : null}
+          <DialogFooter>
+            <Button onClick={() => setRecordingId(null)}>关闭</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 

@@ -19,6 +19,7 @@ export type DataSendScopeId =
   | 'audio-stream'
   | 'hotwords'
   | 'document-chunks'
+  | 'retrieval-query'
   | 'questions'
   | 'evidence'
   | 'transcript-stage-summary'
@@ -48,7 +49,7 @@ const KNOWN_CLOUD_HOST_SUFFIXES = [
 
 function parseHost(raw: string | null | undefined): { hostname: string; display: string } | null {
   const value = (raw ?? '').trim();
-  if (!value) {
+  if (!/^https?:\/\//i.test(value) || /[\\\s]/.test(value)) {
     return null;
   }
   try {
@@ -66,11 +67,8 @@ function parseHost(raw: string | null | undefined): { hostname: string; display:
 function isLoopbackHostname(hostname: string): boolean {
   return (
     hostname === 'localhost' ||
-    hostname === '::1' ||
     hostname === '[::1]' ||
-    hostname === '0.0.0.0' ||
-    hostname.startsWith('127.') ||
-    hostname.endsWith('.localhost')
+    /^127(?:\.\d{1,3}){3}$/.test(hostname)
   );
 }
 
@@ -127,6 +125,7 @@ function describeLlmProfile(profile: LlmProfile): DataSendTargetSummary {
   if (host) {
     return makeTarget(classifyHostname(host.hostname), profile.name || profile.model || provider, host.display);
   }
+  if (profile.base_url?.trim()) return makeTarget('custom', '自定义地址（目标待确认）');
   if (provider === 'ollama') {
     return makeTarget('local', profile.name || 'Ollama 本地模型');
   }
@@ -164,13 +163,14 @@ export function resolveEmbeddingTarget(settings: AppSettings): DataSendTargetSum
     provider === 'qwen'
       ? '通义千问 Embedding'
       : provider === 'ollama'
-        ? 'Ollama 本地 Embedding'
+        ? 'Ollama Embedding'
         : provider === 'openai_compatible'
           ? 'OpenAI 兼容 Embedding'
           : provider || '向量模型';
   if (host) {
     return makeTarget(classifyHostname(host.hostname), displayName, host.display);
   }
+  if (settings.embedding.base_url?.trim()) return makeTarget('custom', '自定义地址（目标待确认）');
   if (provider === 'ollama') {
     return makeTarget('local', displayName);
   }
@@ -187,6 +187,7 @@ export function classifyServiceConfiguration(settings: AppSettings): ServiceConf
     resolveAsrTarget(settings).kind,
     resolveLlmTarget(settings).kind,
     resolveEmbeddingTarget(settings).kind,
+    resolveLlmFallbackTarget(settings)?.kind ?? 'unset',
   ].filter((kind) => kind !== 'mock' && kind !== 'unset');
   if (kinds.includes('custom')) {
     return 'custom';
@@ -252,10 +253,17 @@ export function buildDataSendScopeRows(settings: AppSettings): DataSendScopeRow[
       target: embedding,
     },
     {
+      id: 'retrieval-query',
+      label: '知识库查询',
+      group: 'listening',
+      detail: '有可检索内容时，解释和重新生成会发送当前段原文与会议标题。查历史会发送问题、划词选中内容和会议标题。关联原卡不会额外发送段落原文给向量模型。即使最终无命中，向量检索也可能产生费用。',
+      target: embedding,
+    },
+    {
       id: 'questions',
       label: '问题',
       group: 'listening',
-      detail: '会中追问时，发送追问文本、划词选中内容、所在段原文与会议标题至解释大模型。',
+      detail: '查历史有有效命中时，发送问题、划词选中内容、明确关联的所在段原文、会议标题和滚动上下文。未成段发言不自动加入。空库或零有效命中由本地提示，不调用回答大模型。追问不自动切换备用模型。',
       target: llm,
     },
     {
@@ -271,7 +279,7 @@ export function buildDataSendScopeRows(settings: AppSettings): DataSendScopeRow[
       label: '转写 / 阶段摘要',
       group: 'listening',
       detail:
-        '解释时发送当前段原文、说话人名称、会议主题与前序上下文（最近 3 段原文与更早段摘要，约 600 字）；生成纪要时发送完整转写、会议主题与时长，长会议按时间窗生成阶段摘要后再汇总。',
+        '解释或重新生成时，发送当前段原文、说话人名称、会议主题与滚动上下文。手动解释可包含全部新增转写（含麦克风）。滚动部分最多 600 字符，优先最近 3 段原文，再取更早段摘要，超长会截断。生成纪要时发送完整转写、会议主题与时长，长会议按时间窗生成阶段摘要后再汇总。',
       target: llm,
     },
     {
@@ -365,9 +373,14 @@ export function DataSendTargetSummaryList({
       label: '解释大模型（问题、证据、转写 / 阶段摘要、术语抽取）',
       target: resolveLlmTarget(settings),
     },
-    { id: 'embedding', label: '向量模型（文档分块）', target: resolveEmbeddingTarget(settings) },
+    { id: 'embedding', label: '向量模型（文档分块、知识库查询）', target: resolveEmbeddingTarget(settings) },
   ];
   const fallback = resolveLlmFallbackTarget(settings);
+  const fallbackNotice = fallback ? (
+    <div data-testid={`${testIdPrefix}-fallback`} className="border-t border-hairline py-2 text-[11.5px] text-ink-secondary">
+      备用解释大模型 {fallback.label}。仅在解释或重新生成超时、空答或输出不完整时，可能自动重试一次，向备用模型发送当前段、说话人、标题、滚动上下文和检索证据。
+    </div>
+  ) : null;
   if (variant === 'rows') {
     return (
       <div className="rounded-[8px] bg-subtle/60 px-3.5 py-1.5 text-[12px] leading-[18px]">
@@ -385,11 +398,7 @@ export function DataSendTargetSummaryList({
             </div>
           ))}
         </div>
-        {fallback ? (
-          <div className="border-t border-hairline py-2 text-[11.5px] text-ink-muted">
-            备用解释大模型（主模型超时重试时同步接收上述数据）：{fallback.label}
-          </div>
-        ) : null}
+        {fallbackNotice}
       </div>
     );
   }
@@ -407,11 +416,7 @@ export function DataSendTargetSummaryList({
           </span>
         </div>
       ))}
-      {fallback ? (
-        <div className="text-[11px] text-ink-muted">
-          备用解释大模型（主模型超时重试时同样会收到上述数据）：{fallback.label}
-        </div>
-      ) : null}
+      {fallbackNotice}
     </div>
   );
 }
@@ -444,7 +449,7 @@ export function PrivacyConsentModal({
       aria-labelledby="privacy-consent-title"
       data-testid="privacy-consent-modal"
     >
-      <div className="flex max-h-[92vh] w-full max-w-lg flex-col rounded-2xl border border-hairline bg-surface text-ink-primary shadow-modal">
+      <div className="flex max-h-[92vh] w-full max-w-[680px] flex-col rounded-2xl border border-hairline bg-surface text-ink-primary shadow-modal">
         <div className="flex items-center justify-between border-b border-hairline px-6 py-4">
           <div className="flex items-center gap-3">
             <div className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[10px] bg-brand-soft">
@@ -472,13 +477,13 @@ export function PrivacyConsentModal({
           </button>
         </div>
 
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-[24px] py-[18px] text-sm text-ink-secondary">
-          <div className="rounded-[10px] bg-success-soft px-[16px] py-[14px] text-[12.5px] leading-[20px] text-ink-primary">
-            <div className="flex items-center gap-1.5 font-bold text-[#059669] dark:text-[#34D399]">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-7 py-5 text-sm text-ink-secondary">
+          <div className="rounded-xl bg-brand-soft px-4 py-3.5 text-sm leading-5 text-ink-primary">
+            <div className="flex items-center gap-1.5 font-semibold text-brand-bright">
               <ShieldCheck className="h-4 w-4 shrink-0 text-status-success" />
               <span>先看清数据发送范围，再开始监听</span>
             </div>
-            <ul className="mt-2 space-y-1.5 text-[12px] leading-[19px] text-ink-secondary">
+            <ul className="mt-2 space-y-1.5 text-[13px] leading-[21px] text-ink-secondary">
               <li>
                 · <strong className="text-ink-primary">本地保存不等于本地处理</strong>
                 ：转写记录、声纹特征与知识库文件保存在您的本机，不做云端同步或多人共享；但下面的发送目标会按当前服务配置把相应内容发送出去。
@@ -496,7 +501,7 @@ export function PrivacyConsentModal({
 
           <div data-testid="privacy-consent-data-scope" className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-[12.5px] font-semibold text-ink-primary">
+              <h3 className="text-sm font-semibold text-ink-primary">
                 数据发送范围（按当前服务配置）
               </h3>
               <span

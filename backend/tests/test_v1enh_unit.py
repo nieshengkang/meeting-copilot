@@ -6,6 +6,7 @@ import asyncio
 import io
 import sqlite3
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from pathlib import Path
 
 import docx
@@ -211,7 +212,7 @@ def _sample_segments(with_citation: bool = True) -> list[SegmentRecord]:
         verbosity="standard",
         talk_md="把年底清零改成滚动12个月。",
         logic_md="- 按入账时间顺延12个月",
-        relation_md="对比历史PRD有调整",
+        relation_md="原规则每年12月31日统一清零 [#1]" if with_citation else "",
         questions_md="1. 老用户存量积分如何迁移？\n2. 退款后过期时间是否顺延？",
         content_md="完整解释",
         citations=cites,
@@ -245,6 +246,14 @@ def _sample_segments(with_citation: bool = True) -> list[SegmentRecord]:
 
 
 def test_summary_seven_sections_and_unanswered_question_filter() -> None:
+    segments = _sample_segments(with_citation=True)
+    cites = segments[0].explanation.citations
+    # The old PRD supports only the historical rule, not this meeting's proposal.
+    segments[0] = replace(
+        segments[0], raw_text="原规则每年12月31日统一清零。" + segments[0].raw_text,
+    )
+    utterances = _sample_utterances(2, repeat_pad=1)
+    utterances[0] = replace(utterances[0], text=segments[0].raw_text)
     qas = [
         MeetingQARecord(
             ask_id="ask_1",
@@ -252,8 +261,8 @@ def test_summary_seven_sections_and_unanswered_question_filter() -> None:
             segment_id="seg_1",
             selected_text=None,
             question="老用户存量积分如何迁移？",
-            answer_md="老用户按原规则年底清零一次后再切换。",
-            citations=[],
+            answer_md="原规则每年12月31日统一清零 [#1]。",
+            citations=cites,
             model="mock-gpt",
             provider="mock",
             is_mock=True,
@@ -265,18 +274,22 @@ def test_summary_seven_sections_and_unanswered_question_filter() -> None:
     res = asyncio.run(
         generate_meeting_summary(
             meeting=_sample_meeting(),
-            utterances=_sample_utterances(2, repeat_pad=1),
-            segments=_sample_segments(with_citation=True),
+            utterances=utterances,
+            segments=segments,
             qas=qas,
             llm_provider=MockLLMProvider(),
             map_reduce_threshold=6000,
+            summary_evidence_fn=lambda row: cites,
         )
     )
     assert res.is_mock is True
     assert res.used_map_reduce is False
     for heading in SUMMARY_SECTION_HEADINGS:
         assert heading in res.content_md
-    assert "📎 会员积分PRD-v2.md › 3. 过期规则" in res.content_md
+    assert "📎 会员积分PRD-v2.md（v2） › 3. 过期规则" in res.content_md
+    changes = res.content_md.split("## 4. 需求变更点")[1].split("## 5. 待确认问题")[0]
+    assert "原规则每年12月31日统一清零（📎" in changes
+    assert "滚动12个月" not in changes
     # Answered question should be filtered out, unanswered one kept
     sec5 = res.content_md.split("## 5. 待确认问题")[1].split("## 6. Action Items")[0]
     assert "老用户存量积分如何迁移" not in sec5
@@ -294,7 +307,7 @@ def test_summary_no_citation_does_not_hallucinate() -> None:
         )
     )
     sec4 = res.content_md.split("## 4. 需求变更点")[1].split("## 5. 待确认问题")[0]
-    assert "知识库中未找到历史 PRD 对比出处" in sec4
+    assert "无可核对的历史 PRD 出处" in sec4
 
 
 def test_summary_triggers_map_reduce_for_long_meeting_mock_and_cloud() -> None:

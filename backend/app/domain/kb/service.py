@@ -21,6 +21,7 @@ from app.core.errors import AppError, ErrorCode
 from app.core.secrets import InMemorySecretStore
 from app.providers.base import EmbeddingProvider
 from app.providers.mock import MOCK_EMBEDDING_DIM
+from app.providers.openai_compat import OpenAICompatEmbeddingProvider
 from app.providers.registry import ProviderRegistry
 from app.storage.database import DEFAULT_KB_ID
 from app.storage.kb_repo import KBChunkRecord, KBDocumentRecord, KBRecord, KBRepository
@@ -1251,6 +1252,7 @@ class KBService:
         top_k: int = 5,
         meeting_topic: str | None = None,
         terms: Sequence[str] | None = None,
+        require_vector_index: bool = False,
     ) -> HybridSearchResult:
         start = time.perf_counter()
         cleaned_query = query.strip()
@@ -1321,6 +1323,8 @@ class KBService:
             return entry, score_bm25_entry(effective_query, entry, top_n=recall_n)
 
         provider = self._resolve_embedding_provider()
+        if require_vector_index and isinstance(provider, OpenAICompatEmbeddingProvider):
+            provider = provider.for_checked_query()
         bm25_task = asyncio.create_task(
             asyncio.to_thread(_prepare_bm25_snapshot, gen_fingerprint)
         )
@@ -1396,6 +1400,13 @@ class KBService:
                     limit=recall_n,
                     allowed_doc_ids=allowed_docs,
                 )
+                if require_vector_index and allowed_docs and not kb_hits:
+                    # Unthresholded nearest-neighbour search must return at
+                    # least one row for a nonempty searchable document set.
+                    raise AppError(
+                        code=ErrorCode.KB_REINDEX_REQUIRED, status_code=409,
+                        message="知识库缺少可用的向量索引，请重建索引。",
+                    )
                 hits_acc.extend(kb_hits)
             hits_acc.sort(key=lambda h: h.vector_score, reverse=True)
             return hits_acc[:recall_n]

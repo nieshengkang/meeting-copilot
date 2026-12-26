@@ -10,12 +10,56 @@ import {
   REPLAY_ALLOWED_FILE_EXTENSIONS,
   REPLAY_MAX_FILE_SIZE_BYTES,
   type ExplainVerbosity,
+  type CitationItem,
+  type KbDocumentPreviewResponse,
   type MeetingQaItem,
   type MeetingSegment,
   type MeetingUtterance,
   type SegmentExplanation,
   type SegmentStatus,
 } from '../types/contract';
+
+// Older providers may put their response body, credentials or a URL in a free-form error.
+const SAFE_RAG_MESSAGES = new Set([
+  '知识库向量索引需重建，请前往「知识库」页面执行「重建索引」后重试。',
+  '关联的知识库不存在或已被删除，请重新关联已启用知识库后重试。',
+  '知识库检索超时，请检查网络或服务状态后重试。',
+  '知识库检索服务暂不可达，请检查网络或向量模型配置后重试。',
+  '知识库读取或检索发生异常，请重试或前往「知识库」页面检查索引状态。',
+  '模型返回为空（empty response），请检查模型配置后重试。',
+  '模型响应超时，请稍后重试。已发送的请求可能产生费用。',
+  '模型鉴权失败，请检查服务凭据。',
+  '请检查模型配置及凭据。',
+  '模型请求失败，请检查配置和网络。已发送的请求可能产生费用。',
+  '解释失败，请稍后重试。',
+  '本次追问已取消。',
+]);
+
+export function safeRagMessage(message?: string | null, code?: string): string | null {
+  if (!message && !code) return null;
+  if (message && SAFE_RAG_MESSAGES.has(message)) return message;
+  if (code === 'EXPLAIN_TIMEOUT' || code === 'PROVIDER_TIMEOUT') return '模型响应超时，请稍后重试。已发送的请求可能产生费用。';
+  if (code === 'KB_REINDEX_REQUIRED') return '知识库向量索引需重建，请前往「知识库」页面执行「重建索引」后重试。';
+  return '模型请求失败，请检查配置和网络。已发送的请求可能产生费用。';
+}
+
+/** Compare original identity, never fall back to a document with a matching title. */
+export function matchesCitation(
+  data: KbDocumentPreviewResponse,
+  citation: Pick<CitationItem, 'doc_id' | 'chunk_id'> & Partial<Pick<CitationItem, 'kb_id' | 'version'>>,
+): boolean {
+  return data.document.id === citation.doc_id &&
+    (citation.kb_id === undefined || data.document.kb_id === citation.kb_id) &&
+    (citation.version === undefined || data.document.version === citation.version) &&
+    data.chunks.some((chunk) => chunk.id === citation.chunk_id);
+}
+
+export function citationLabel(
+  text: string, index: number, livePolicy?: 'checked_v1',
+): string {
+  if (!(Number.isInteger(index) && index > 0 && text.includes(`[#${index}]`))) return '检索候选';
+  return livePolicy === 'checked_v1' ? '本段引用' : '历史引用';
+}
 
 export interface ReplayFileValidationResult {
   valid: boolean;
@@ -203,7 +247,18 @@ export function sortAndDedupeSegments(items: MeetingSegment[]): MeetingSegment[]
       });
     }
   }
-  return Array.from(byId.values()).sort((a, b) => {
+  const segments = [...byId.values()];
+  // A backlog merge reuses the first segment ID. Old pending rows can
+  // arrive before or after it, including in a delayed GET. A regeneration
+  // keeps its own explanation and must never be folded into this group.
+  const merged = segments.filter(s => s.is_merged && s.utterance_ids?.length)
+    .map(s => ({ meeting: s.meeting_id, seq: s.seq_num, ids: new Set(s.utterance_ids) }));
+  const visible = merged.length ? segments.filter(s =>
+    s.status !== 'pending' || s.explanation || !s.utterance_ids?.length ||
+    !merged.some(group => group.meeting === s.meeting_id && group.seq < s.seq_num &&
+      s.utterance_ids.every(id => group.ids.has(id))),
+  ) : segments;
+  return visible.sort((a, b) => {
     if (a.seq_num !== b.seq_num) {
       return a.seq_num - b.seq_num;
     }
@@ -257,16 +312,20 @@ export function buildExplanationMarkdown(
       exp.sections.logic || '（暂无）',
       '',
       '### 📚 和以往需求的关系',
-      exp.sections.relation || '知识库中未找到相关内容',
+      exp.verbosity === 'concise' ? '简洁模式未生成历史关系' : exp.sections.relation || '知识库中未找到相关内容',
     );
   }
 
   lines.push('', '### ❓ 你可以问', exp.sections.questions || '（暂无）');
 
   if (exp.citations && exp.citations.length > 0) {
-    lines.push('', '### 📎 关联知识库出处');
+    lines.push('', '### 📎 知识库引用与候选');
     for (const cit of exp.citations) {
-      lines.push(`- 📎 ${cit.doc_name} › ${cit.heading_path}`);
+      const label = citationLabel(
+        verbosity === 'concise' || exp.verbosity === 'concise' ? '' : exp.sections.relation,
+        cit.citation_index, exp.liveCitationPolicy,
+      );
+      lines.push(`- 📎 ${label} [#${cit.citation_index}] ${cit.doc_name} › ${cit.heading_path}`);
     }
   }
 

@@ -25,7 +25,7 @@
 ### 1.2 人话解释（RAG Explainer）与反幻觉铁律
 - **上下文组装**：
   - 当前段文本、说话人名称、会议主题（`meeting.title`）；
-  - 会议滚动上下文：最近 `3` 段原文 + 更早段落的滚动摘要（控制在约 600 字内）；
+  - 会议滚动上下文最多 11 段、含标签和换行 ≤600 字符。先保证最近 3 段中的最新发言，再补更早 8 段摘要。超长单句标前文截断。只取存储的原段内容，重生不读未来。当前目标段原文独立于预算。
   - 知识库混合检索 Top-`5`：调用 M2 检索能力（每次执行解释、`regenerate` 或追问时实时读取当前会议最新持久化的 `kb_ids`——支持经 `PUT /api/v1/meetings/{meeting_id}/kb-scope` 在会中更新；若 `kb_ids` 为空数组则检索所有 `enabled == true` 的知识库，带上 `meeting.title` 扩写；已完成与正在流式输出的段落不追溯改写）。
 - **固定四块结构与详略档位（`settings.explain.verbosity`）**：
   - `standard` / `detailed` 输出全部 4 块：
@@ -36,19 +36,23 @@
   - `concise`（简洁档位）仅输出 `talk` 与 `questions` 两块（`logic` 与 `relation` 置空字符串 `""`）。
 - **反幻觉与出处铁律（SSOT §4.3）**：
   - 当关联知识库无任何已启用文档，或混合检索命中 `0` 条有效片段时，`relation` 区块**必须**输出包含 `知识库中未找到相关内容` 的明确说明（知识库为空时附引导 `知识库中未找到相关内容（导入 PRD 可获得历史对比）`），且 `citations` 数组必须为空 `[]`，**严禁编造历史 PRD 章节**；
-  - **知识库检索故障与正常无结果严格区分（`M21-INT-002`）**：仅在知识库确为空或检索成功返回 `0` 条有效命中时输出上述无命中文案。检索抛出异常（`KB_REINDEX_REQUIRED`、超时、网络不可达、存储异常等）时严禁伪装成无命中、严禁调用 LLM 生成历史结论或复用上一段引用；解释与追问均标记为失败（若为重生成失败且已有历史解释，则保留原解释并仅附告警），通过通用 `error` 事件附可选字段 `source: "kb_search"` 与 `kb_fault_kind`（`reindex_required | timeout | unreachable | storage_error`）通知客户端，不泄漏密钥、内部地址或原文，亦不误报 ASR 失败；
+  - **知识库检索故障与正常无结果严格区分（`M21-INT-002`）**：仅在知识库确为空或检索成功返回 `0` 条有效命中时输出上述无命中文案。检索抛出异常（`KB_REINDEX_REQUIRED`、超时、网络不可达、存储异常等）时严禁伪装成无命中、严禁调用 LLM 生成历史结论或复用上一段引用；解释与追问均标记为失败（若为重生成失败且已有历史解释，则保留原解释并仅附告警），通过通用 `error` 事件附可选字段 `source: "kb_search"` 与 `kb_fault_kind`（`reindex_required | kb_not_found | timeout | unreachable | storage_error`）通知客户端，不泄漏密钥、内部地址或原文，亦不误报 ASR 失败； 显式范围的缺库先报错。有效分块应有向量索引却缺表时提示重建，不以零命中掩盖故障。
   - **有效命中定义（2026-12-12，[CCR-016](../../planning/ccr/CCR-016-effective-hit-definition.md)）**：解释 / 追问链路的检索结果需至少满足其一才算「有效命中」——① 向量得分 `vector_score ≥ 0.60`（[CCR-020](../../planning/ccr/CCR-020-vector-threshold-calibration.md)，2026-12-23 批准，基于 `text-embedding-v4` 真实评测由 `0.28` 校准）；② 词法命中：查询实词（去停用词后长度 ≥ 2 的中文词或字母数字串）在片段中命中数 `≥ max(2, ceil(0.25 × 查询实词数))`（[CCR-017](../../planning/ccr/CCR-017-lexical-hit-ratio.md)，2026-12-13 批准）且 `bm25_score ≥ 0.35 × 候选最高 bm25 得分`。无有效命中即按「命中 0 条」处理。阈值以代码常量集中管理（`backend/app/domain/kb/relevance.py`），不开放设置项；知识库检索测试页不受此过滤影响；
-  - **引用编号绑定规则（2026-12-23，[CCR-022](../../planning/ccr/CCR-022-citation-binding-without-forced-ref1.md)）**：可引用编号限定在本次证据集合内，越界（`[#0]` / `[#99]`）或与原文数字/单位/日期/版本/否定硬冲突的编号会被剥离并标注 `（引用校验未通过，待核对）`；当输出已包含合法且确有证据支持的引用编号（例如 `[#2]`）时，**不再强制自动追加 `[#1]`**；仅在无任何引用编号且结论不与 `[#1]` 冲突时保留补出处约定；
+  - **Wave 23 · [CCR-026](../../planning/ccr/CCR-026-wave23-agent-trust-draft.md)** 取代 CCR-022 的缺号补第一条规则。按实际送模的标题及截取正文窗口逐事实核对编号、主体、动作、条件、边界、否定、单位、日期、版本与表格行列。每个断言须有直接依据，缺号、越界、无明证或冲突的断言整体替换为“引用校验未通过，待核对”。冲突版本需分别引证并提示人工确认。不得用窗口外全文或界面摘要补证。
   - 当检索命中片段时，返回结构化 `citations: CitationItem[]`（含 `citation_index, chunk_id, doc_id, kb_id, doc_name, version, heading_path, snippet, score`），前端展示为可点击的 `📎 {doc_name} › {heading_path}`，点击后直接打开右侧 `DocumentPreviewDrawer` 并高亮 `chunk_id`。
 - **并发限制、背压合并与超时降级（SSOT §4.4 & PRD §5.5）**：
   - 同一会议最多同时进行 **`2` 路**流式解释；
-  - 当待解释队列中积压的未开始段落数 **> `3` 段**时，将积压队列中的待处理段落合并为一个新段落（标记 `is_merged: true`，合并 `utterance_ids` 与 `raw_text`），前端卡片显示「合并解释」徽标；
+  - 同会只有尚未开始的新段参与背压合并，超过 3 段时合并并标记 `is_merged`。重生成任务共享两路上限但独立排队，同段单飞，不删除原段、不混入后续发言、不重复创建段。重生失败保留原解释和反馈。
   - 单次解释流式生成超时（默认 `15000ms` 无 token，支持测试注入缩短）：若已配置 `settings.llm.fallback_profile_id` 且备用档案可用，自动切换备用模型重试一次（标记 `used_fallback: true`）；否则将该段状态置为 `failed`，并通过通用 `error` 事件推送（`payload` 含 `code`、`message`、`segment_id`、`meeting_id`；不存在独立的 `explain.error` 事件类型）。**超时口径为空闲超时：连续 `15000ms` 无 token 即判定超时；另设总时长兜底（默认 `60000ms`，支持测试注入），持续出 token 的生成不会在 15 秒空闲窗口被掐断；超过 60 秒总时长兜底仍会被掐断并走备用模型**（2026-12-12，[CCR-009](../../planning/ccr/CCR-009-true-streaming-explain.md)）。
+  - **Wave 23-R1** 解释及重生成仅在超时、空答、输出未完整结束（缺段或已输出后流不完整）时允许向已配置的另一档案再发送一次相同输入。鉴权、串区、格式校验、未知及内部错误禁止切换。查历史无备用，按有效内容计算空闲时限，心跳与空白不续期。跨会议必须先解除旧来源，合并段替代其覆盖的待处理新段。
+  - 引用必须保留相邻限制、章节状态和表格联合条件。同项异版冲突不得因单位写法或语序差异而单取一侧。其他区块禁止挪用历史引用。浮窗沿用现有 IPC，必传 `meeting_id`、`segment_id` 或 `ask_id` 二选一、`kb_id`、`version`、`doc_id`、`chunk_id`。无正文。主窗不得用当前候选猜测旧载荷版本。
 
 ### 1.3 会中追问（Follow-up Q&A）
 - 输入：`question`（必填）、可选 `selected_text`、可选 `segment_id`；
 - 检索与上下文：以 `question + selected_text` 检索关联知识库 Top-`5` 片段 + 所在段原文 + 会议滚动摘要；
 - 通过 WS 流式推送 `ask.delta` → `ask.done`（带 `citations[]` 与 `is_mock`），并持久化至 SQLite `meeting_qas` 表。
+- 原卡提问只附原卡 segment_id，划词才附 selected_text 和可确认来源，独立输入不绑定段，切换来源清旧值。追问没有自动备用，不能确认请求未送达时不自动重复发送。保留正式模型前检。
+- 查历史空库、零有效命中在本地返回 §1.2 对应固定文案，单次安全增量后完成，终稿和 GET 的 `provider="local_rule"`、`model=""`、空引用，模拟/回放或模拟检索不得隐藏。检索失败按 §1.2 报错。确有候选但无依据用待核对提示。计量见契约 05 §1.4。
 
 ### 1.4 架构解耦铁律（防 `NO_CROSS_DOMAIN_IMPORT` 违规）
 - 新增领域包 `backend/app/domain/explain/`（含 `segmenter.py`、`explainer.py`、`asker.py`、`service.py`）；
@@ -142,6 +146,7 @@ Wave 10 起，`utterances.speaker_confidence` 与 `speakers` 声纹字段参与�
 
 ### 3.3 重新生成某段解释
 - `POST /api/v1/segments/{segment_id}/regenerate`
+- 同一段已在执行或排队时重复请求不另起任务。沿用原段身份，等候中的重生成不参与新段背压。 重生成复用同一 `segment_id` 的 `segment.created` 通知两窗重置本轮增量与尝试序号，按段更新。原解释和反馈保留至成功替换，失败或取消时恢复。
 - Request: `{ "verbosity"?: "concise | standard | detailed" }`
 - Response `202`: `{ "segment_id": "seg_xxx", "status": "streaming" }`
 
@@ -227,7 +232,9 @@ Wave 10 起，`utterances.speaker_confidence` 与 `speakers` 声纹字段参与�
 }
 ```
 
-> **增量语义（2026-12-12，[CCR-009](../../planning/ccr/CCR-009-true-streaming-explain.md)）**：`explain.delta` 为**临时增量（provisional）**——同一区块可有多条增量，前端按区块追加渲染；`explain.done.sections` 为**权威终稿**，前端以 `done` 覆盖。反幻觉后处理（无命中强制文案、缺失 `[#1]` 时补出处）只在 `done` 生效，允许 `delta` 与 `done` 存在尾部差异。**无命中（`citations` 为空）时不推送 `relation` 的模型原文增量**：后端在模型进入 `relation` 区块时直接推送一次权威无命中文案，模型原文不进入增量；终稿 `relation` 亦无条件等于该权威文案，模型在文案后追加的内容一律丢弃（独立 Reviewer 审查 H2 及复审）。**尝试序号 `attempt`（2026-12-12，[CCR-015](../../planning/ccr/CCR-015-explain-attempt-and-reset.md)）**：`explain.delta` / `explain.done` 与带 `segment_id` 的 `error` 事件 payload 含可选整数 `attempt`（主模型 `1`、备用模型重试 `2`、`regenerate` 重新从 `1` 开始，同一段内单调递增）；前端收到 `attempt` 大于已记录值时先清空该段增量再渲染，缺省视为 `1`。
+> **增量语义（2026-12-12，[CCR-009](../../planning/ccr/CCR-009-true-streaming-explain.md)）**：`explain.delta` 为**临时增量（provisional）**——同一区块可有多条增量，前端按区块追加渲染；`explain.done.sections` 为**权威终稿**，前端以 `done` 覆盖。历史关系与查历史回答按完整事实核验后逐条输出，支持跨包编号及尾随引用。单元超 1,200 字符只发一次待核对提示，丢弃该单元余文。其他区块维持真流式。等待闭合期间上游内容仍计入空闲时钟。**无命中（`citations` 为空）时不推送 `relation` 的模型原文增量**：后端在模型进入 `relation` 区块时直接推送一次权威无命中文案，模型原文不进入增量；终稿 `relation` 亦无条件等于该权威文案，模型在文案后追加的内容一律丢弃（独立 Reviewer 审查 H2 及复审）。**尝试序号 `attempt`（2026-12-12，[CCR-015](../../planning/ccr/CCR-015-explain-attempt-and-reset.md)）**：`explain.delta` / `explain.done` 与带 `segment_id` 的 `error` 事件 payload 含可选整数 `attempt`（主模型 `1`、备用模型重试 `2`、`regenerate` 重新从 `1` 开始，同一段内单调递增）；前端收到 `attempt` 大于已记录值时先清空该段增量再渲染，缺省视为 `1`。
+
+**Wave 23** 受保护的 relation、ask 增量与各自 done 加可选 `citation_policy="checked_v1"`（§4.2～4.4 共用）。客户端无法识别标识时隐藏受保护增量，旧终稿及历史回读不标新核验。以会议、请求、连接代次隔离，终稿整体替换正文和引用，不按长度混用。迟到 202、增量或重连旧快照不覆盖终态。先于 202 的同会错误也须处理，首次失败清残片。
 
 ### 4.3 `explain.done`（BE → FE，单段解释完成并已持久化）
 ```json
@@ -300,3 +307,4 @@ Wave 10 起，`utterances.speaker_confidence` 与 `speakers` 声纹字段参与�
 | 2026-12-23 | §1.2 向量相似度门槛 `θ_v` 由 `0.28` 校准至 `0.60`（基于真实 `text-embedding-v4` 58 问评测；换用其他模型需重跑标定） | [CCR-020](../../planning/ccr/CCR-020-vector-threshold-calibration.md)（人工 CTO 2026-12-23 批准） |
 | 2026-12-23 | §1.2 明确引用编号绑定规则（已有合法 `[#2]` 不再强制追加 `[#1]`）及知识库检索故障与正常无结果严格区分（`error` 可选 `source` / `kb_fault_kind` 字段） | [CCR-022](../../planning/ccr/CCR-022-citation-binding-without-forced-ref1.md) / `M21-BE-007` / `M21-INT-002` |
 | 2026-12-24 | §1.1 新增 `settings.explain.auto_explain`（默认 `false`），默认暂停自动解释；手动 `explain_now` 改为解释自上次解释以来的全部新增转写，无新转写返回 `NO_UTTERANCE_TO_EXPLAIN`（`"暂无新内容可解释"`） | [CCR-023](../../planning/ccr/CCR-023-manual-explain-default-and-mcp-panel.md)（用户 2026-12-24 确认） |
+| 2026-12-26 | 证据、短路、流式、来源、队列隔离及错误脱敏 | [CCR-026](../../planning/ccr/CCR-026-wave23-agent-trust-draft.md) 第一批 |

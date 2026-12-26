@@ -1,10 +1,11 @@
-import { AlertCircle, PieChart, RefreshCw } from 'lucide-react';
+import { useState } from 'react';
+import { AlertCircle, CircleHelp, RefreshCw } from 'lucide-react';
 import type {
   ProviderUsageRange,
   UsageByProviderResponse,
   UsageSummaryResponse,
 } from '../../types/contract';
-import { Badge, Switch, UsageTableSkeleton } from '../ui';
+import { Badge, Button, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, Switch, UsageTableSkeleton } from '../ui';
 import { cn } from '../ui/cn';
 import {
   formatAsrDurationShort,
@@ -21,7 +22,6 @@ export interface ProviderCostBreakdownCardProps {
   data: UsageByProviderResponse | null;
   summaryFallback: UsageSummaryResponse | null;
   range: ProviderUsageRange;
-  onRangeChange: (next: ProviderUsageRange) => void;
   includeMock: boolean;
   onIncludeMockChange: (next: boolean) => void;
   showDevMockToggle: boolean;
@@ -34,297 +34,89 @@ export interface ProviderCostBreakdownCardProps {
 
 export interface ProviderCostShareGaugeCardProps {
   data: UsageByProviderResponse | null;
-  summaryFallback: UsageSummaryResponse | null;
+  range: ProviderUsageRange;
   loading: boolean;
 }
 
-const GAUGE_COLORS = ['#1D62F0', '#29B6D8', '#686DF2'];
-const AMBER_PILL_COLOR = '#F59E0B';
 
-function formatShortGaugeLabel(
-  provider: string,
-  model: string,
-  kind: Parameters<typeof formatProviderDisplayName>[2],
-  isMock: boolean,
-): string {
-  const full = formatProviderDisplayName(provider, model, kind, isMock);
-  if (/Seed-ASR/i.test(full)) return '火山豆包 ASR';
-  if (/paraformer/i.test(full)) return '百炼 Paraformer';
-  if (/qwen-plus/i.test(full)) return '通义千问 Plus';
-  if (/qwen-turbo/i.test(full)) return '通义千问 Turbo';
-  if (/text-embedding/i.test(full)) return '百炼 Embedding';
-  return full.replace(/\s*\([^)]*\)/g, '').slice(0, 14);
-}
+const COLORS = ['rgb(var(--brand-primary-rgb))','rgb(var(--speaker-purple-rgb))',
+  'rgb(var(--speaker-teal-rgb))','rgb(var(--status-warning-rgb))'];
 
-function polarPoint(cx: number, cy: number, radius: number, deg: number): [number, number] {
-  const rad = (deg * Math.PI) / 180;
-  return [cx + radius * Math.cos(rad), cy + radius * Math.sin(rad)];
-}
-
-function buildAnnularSectorPath(
-  cx: number,
-  cy: number,
-  rInner: number,
-  rOuter: number,
-  startDeg: number,
-  endDeg: number,
-  cornerR = 5,
-): string {
-  const span = Math.max(4, endDeg - startDeg);
-  const cr = Math.max(
-    0.5,
-    Math.min(
-      cornerR,
-      ((span - 2) * (Math.PI / 180) * rInner) / 2.2,
-      (rOuter - rInner) / 2.2,
-    ),
-  );
-  const dOut = (cr / rOuter) * (180 / Math.PI);
-  const dIn = (cr / rInner) * (180 / Math.PI);
-  const largeOuter = endDeg - dOut - (startDeg + dOut) > 180 ? 1 : 0;
-  const largeInner = endDeg - dIn - (startDeg + dIn) > 180 ? 1 : 0;
-
-  const [inStartX, inStartY] = polarPoint(cx, cy, rInner + cr, startDeg);
-  const [outStartX, outStartY] = polarPoint(cx, cy, rOuter - cr, startDeg);
-  const [cOutStartX, cOutStartY] = polarPoint(cx, cy, rOuter, startDeg);
-  const [outArc0X, outArc0Y] = polarPoint(cx, cy, rOuter, startDeg + dOut);
-  const [outArc1X, outArc1Y] = polarPoint(cx, cy, rOuter, endDeg - dOut);
-  const [cOutEndX, cOutEndY] = polarPoint(cx, cy, rOuter, endDeg);
-  const [outEndX, outEndY] = polarPoint(cx, cy, rOuter - cr, endDeg);
-  const [inEndX, inEndY] = polarPoint(cx, cy, rInner + cr, endDeg);
-  const [cInEndX, cInEndY] = polarPoint(cx, cy, rInner, endDeg);
-  const [inArc1X, inArc1Y] = polarPoint(cx, cy, rInner, endDeg - dIn);
-  const [inArc0X, inArc0Y] = polarPoint(cx, cy, rInner, startDeg + dIn);
-  const [cInStartX, cInStartY] = polarPoint(cx, cy, rInner, startDeg);
-
-  return [
-    `M ${inStartX.toFixed(2)} ${inStartY.toFixed(2)}`,
-    `L ${outStartX.toFixed(2)} ${outStartY.toFixed(2)}`,
-    `Q ${cOutStartX.toFixed(2)} ${cOutStartY.toFixed(2)} ${outArc0X.toFixed(2)} ${outArc0Y.toFixed(2)}`,
-    `A ${rOuter} ${rOuter} 0 ${largeOuter} 1 ${outArc1X.toFixed(2)} ${outArc1Y.toFixed(2)}`,
-    `Q ${cOutEndX.toFixed(2)} ${cOutEndY.toFixed(2)} ${outEndX.toFixed(2)} ${outEndY.toFixed(2)}`,
-    `L ${inEndX.toFixed(2)} ${inEndY.toFixed(2)}`,
-    `Q ${cInEndX.toFixed(2)} ${cInEndY.toFixed(2)} ${inArc1X.toFixed(2)} ${inArc1Y.toFixed(2)}`,
-    `A ${rInner} ${rInner} 0 ${largeInner} 0 ${inArc0X.toFixed(2)} ${inArc0Y.toFixed(2)}`,
-    `Q ${cInStartX.toFixed(2)} ${cInStartY.toFixed(2)} ${inStartX.toFixed(2)} ${inStartY.toFixed(2)}`,
-    'Z',
-  ].join(' ');
-}
-
-interface GaugeSlice {
-  key: string;
-  label: string;
-  cost: number;
-  pct: number;
-  color: string;
-}
-
-export function ProviderCostShareGaugeCard({
-  data,
-  summaryFallback,
-  loading,
-}: ProviderCostShareGaugeCardProps) {
-  const items = data?.items ?? [];
-  const totalCost =
-    data?.total.estimated_cost_cny ?? summaryFallback?.total.estimated_cost_cny ?? 0;
-
-  const { arcs, tailSlice, legendSlices } = (() => {
-    const paid = [...items]
-      .filter((it) => !it.is_mock && it.estimated_cost_cny > 0)
-      .sort((a, b) => b.estimated_cost_cny - a.estimated_cost_cny);
-
-    if (paid.length === 0 || totalCost <= 0) {
-      return {
-        arcs: [] as Array<GaugeSlice & { path: string }>,
-        tailSlice: null as GaugeSlice | null,
-        legendSlices: [] as GaugeSlice[],
-      };
-    }
-
-    const totalPaid = paid.reduce((acc, it) => acc + it.estimated_cost_cny, 0) || totalCost;
-    const mainItems = paid.length >= 4 ? paid.slice(0, 3) : paid.slice(0, Math.min(3, paid.length));
-    const tailItems = paid.length >= 4 ? paid.slice(3) : [];
-    const tailCost = tailItems.reduce((acc, it) => acc + it.estimated_cost_cny, 0);
-
-    const mainSlices: GaugeSlice[] = mainItems.map((it, idx) => ({
-      key: `${it.kind}-${it.provider}-${it.model}`,
-      label: formatShortGaugeLabel(it.provider, it.model, it.kind, it.is_mock),
-      cost: it.estimated_cost_cny,
-      pct: Math.round((it.estimated_cost_cny / totalPaid) * 1000) / 10,
-      color: GAUGE_COLORS[idx % GAUGE_COLORS.length],
-    }));
-
-    // Ensure at least 2 arc paths when there is 1 paid provider by splitting ASR vs remainder cleanly
-    if (mainSlices.length === 1 && summaryFallback?.meeting && summaryFallback.meeting.estimated_cost_cny > 0 && summaryFallback.meeting.estimated_cost_cny < totalPaid) {
-      const mCost = summaryFallback.meeting.estimated_cost_cny;
-      const histCost = Math.max(0.001, totalPaid - mCost);
-      mainSlices.splice(
-        0,
-        1,
-        {
-          key: `${mainSlices[0].key}-hist`,
-          label: `${mainSlices[0].label} · 历史`,
-          cost: histCost,
-          pct: Math.round((histCost / totalPaid) * 1000) / 10,
-          color: GAUGE_COLORS[0],
-        },
-        {
-          key: `${mainSlices[0].key}-cur`,
-          label: '本场调用',
-          cost: mCost,
-          pct: Math.round((mCost / totalPaid) * 1000) / 10,
-          color: GAUGE_COLORS[1],
-        },
-      );
-    }
-
-    const tail: GaugeSlice | null =
-      tailCost > 0
-        ? {
-            key: 'tail-other',
-            label:
-              tailItems.length === 1
-                ? formatShortGaugeLabel(
-                    tailItems[0].provider,
-                    tailItems[0].model,
-                    tailItems[0].kind,
-                    tailItems[0].is_mock,
-                  )
-                : `其他 (${tailItems.length}项)`,
-            cost: tailCost,
-            pct: Math.round((tailCost / totalPaid) * 1000) / 10,
-            color: AMBER_PILL_COLOR,
-          }
-        : null;
-
-    // Allocate angular spans across [180, 344] with 5deg gaps so amber pill at y=93 stays cleanly isolated
-    const startAngle = 180;
-    const endAngle = 344;
-    const gapDeg = 5;
-    const totalAvailable = endAngle - startAngle - gapDeg * Math.max(0, mainSlices.length - 1);
-    const minArc = Math.min(18, totalAvailable / Math.max(1, mainSlices.length));
-    const mainSum = mainSlices.reduce((acc, s) => acc + s.cost, 0) || 1;
-    const rawSpans = mainSlices.map((s) =>
-      Math.max(minArc, (s.cost / mainSum) * totalAvailable),
-    );
-    const spanSum = rawSpans.reduce((a, b) => a + b, 0);
-    const normSpans = rawSpans.map((sp) => (sp / spanSum) * totalAvailable);
-
-    let cursor = startAngle;
-    const arcList = mainSlices.map((s, idx) => {
-      const a0 = cursor;
-      const a1 = idx === mainSlices.length - 1 ? endAngle : a0 + normSpans[idx];
-      cursor = a1 + gapDeg;
-      return {
-        ...s,
-        path: buildAnnularSectorPath(110, 100, 66, 84, a0, a1, 3.5),
-      };
-    });
-
-    return {
-      arcs: arcList,
-      tailSlice: tail,
-      legendSlices: tail ? [...mainSlices, tail] : mainSlices,
-    };
-  })();
-
-  const formattedTotal = formatCostDisplay(totalCost);
-
+export function ProviderCostShareGaugeCard({data,range,loading}: ProviderCostShareGaugeCardProps) {
+  const amounts = new Map<string, {cost: number; models: number}>();
+  for (const row of data?.items ?? []) {
+    if (row.is_mock || row.estimated_cost_cny <= 0) continue;
+    const name = formatProviderDisplayName(row.provider,'',row.kind,false).split(' · ')[0];
+    const entry = amounts.get(name) ?? {cost:0, models:0};
+    amounts.set(name,{cost:entry.cost + row.estimated_cost_cny, models:entry.models + 1});
+  }
+  const rows = Array.from(amounts, ([name, value]) => ({name,...value})).sort((a,b) => b.cost-a.cost);
+  const total = rows.reduce((n,row) => n+row.cost,0);
+  if (rows.length > COLORS.length) {
+    const extra = rows.splice(COLORS.length - 1);
+    rows.push({name:`其他 ${extra.length} 家`,cost:extra.reduce((n,s)=>n+s.cost,0),models:extra.reduce((n,s)=>n+s.models,0)});
+  }
   return (
-    <section className="flex min-w-0 flex-col justify-between gap-[10px] overflow-hidden rounded-[16px] border border-white/90 bg-white/90 px-[18px] py-[16px] shadow-[0_2px_12px_rgba(37,99,235,0.04)] backdrop-blur-md dark:border-hairline dark:bg-surface">
-      <div className="flex items-center justify-between gap-2">
-        <div>
-          <h3 className="text-[14.5px] font-bold leading-[20px] text-ink-primary">
-            服务商费用构成
-          </h3>
-          <p className="text-[11px] text-ink-muted">按非演示云端账单占比分布</p>
-        </div>
-        <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#EFF6FF] text-brand dark:bg-subtle dark:text-brand-hover">
-          <PieChart className="h-3.5 w-3.5" />
-        </span>
+    <section className="flex min-w-0 flex-col rounded-[14px] border border-hairline px-5 py-4">
+      <div className="flex items-center justify-between">
+        <h3 className="text-base font-semibold">服务商费用构成</h3>
+        <span className="text-xs text-ink-muted">{formatProviderRangeLabel(range)}</span>
       </div>
-
       {loading && !data ? (
-        <div className="flex min-h-[160px] items-center justify-center text-xs text-ink-muted">
-          正在汇总服务商占比…
-        </div>
-      ) : arcs.length === 0 ? (
-        <div className="flex min-h-[160px] flex-col items-center justify-center gap-1 rounded-[12px] bg-canvas/80 px-4 py-5 text-center text-xs text-ink-muted">
-          <span>暂无非演示云端费用占比记录</span>
-          <span className="text-[11px]">仅在有真实调用估算成本后绘制仪表占比</span>
-        </div>
+        <div className="m-auto h-36 w-36 animate-pulse rounded-full border-[18px] border-subtle" aria-label="正在汇总服务商占比" />
+      ) : !total ? (
+        <div className="my-auto py-8 text-center text-sm text-ink-muted">{data ? '暂无非演示云端费用占比记录' : '服务商费用暂不可用'}</div>
       ) : (
         <>
-          <div className="relative mx-auto flex w-full max-w-[232px] flex-col items-center pt-0.5">
-            <svg
-              viewBox="0 0 220 112"
-              className="h-[112px] w-[220px] overflow-visible"
-              role="img"
-              aria-label="服务商费用构成半圆仪"
-            >
-              {arcs.map((arc) => (
-                <path key={arc.key} d={arc.path} fill={arc.color} stroke="none" />
-              ))}
-              {tailSlice ? (
-                <rect
-                  x="176"
-                  y="93"
-                  width="18"
-                  height="7"
-                  rx="3.5"
-                  fill={AMBER_PILL_COLOR}
-                />
-              ) : null}
+          <div className="my-auto flex items-center justify-evenly gap-4 py-3">
+            <svg viewBox="0 0 166 166" className="w-[44%] max-w-[166px]" role="img" aria-label="服务商费用构成">
+              {rows.map(({name,cost},idx) => {
+                const offset=rows.slice(0,idx).reduce((sum,row)=>sum+row.cost,0)/total*100;
+                return <circle key={name} cx={83} cy={83} r={66} pathLength={100}
+                  fill="none" stroke={COLORS[idx]} strokeWidth={18} transform="rotate(-90 83 83)"
+                  strokeDasharray={`${100*cost/total} 100`} strokeDashoffset={-offset}/>;
+              })}
+              <text x={83} y={78} className="fill-ink-muted text-xs" textAnchor="middle">估算合计</text>
+              <text x={83} y={103} className="fill-ink-primary font-semibold" fontSize={Math.min(22,162/formatCostDisplay(total).length)} textAnchor="middle">{formatCostDisplay(total)}</text>
             </svg>
-            <div className="pointer-events-none absolute inset-x-0 bottom-[10px] flex flex-col items-center text-center">
-              <span className="text-[10.5px] font-medium text-[#64748B] dark:text-ink-muted">
-                估算总支出
-              </span>
-              <span className="tabular-nums-strict text-[19px] font-extrabold leading-[23px] tracking-[-0.02em] text-[#0F172A] dark:text-ink-primary">
-                {formattedTotal}
-              </span>
-            </div>
+            <ul className="w-full min-w-0 max-w-[190px] divide-y divide-hairline text-[13px]">
+              {rows.map(({name,cost,models},idx) => (
+                <li key={name} className="py-2 first:pt-0 last:pb-0">
+                  <div className="flex items-center gap-2">
+                    <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{background:COLORS[idx]}}/>
+                    <span className="truncate" title={name}>{name}</span>
+                    <strong className="ml-auto whitespace-nowrap">{formatCostDisplay(cost)}</strong>
+                  </div>
+                  <div className="ml-[18px] text-xs text-ink-muted">{(100*cost/total).toFixed(1)}% · {models} 个模型</div>
+                </li>
+              ))}
+            </ul>
           </div>
-
-          <div className="grid grid-cols-1 gap-[6px] border-t border-hairline/70 pt-2 sm:grid-cols-2">
-            {legendSlices.map((item) => (
-              <div
-                key={item.key}
-                className="flex min-w-0 items-center justify-between gap-2 overflow-hidden rounded-[8px] bg-[#F8FAFC]/85 px-2.5 py-1.5 text-[11px] dark:bg-canvas/70"
-              >
-                <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                  <span
-                    className="h-[7px] w-[7px] shrink-0 rounded-full"
-                    style={{ backgroundColor: item.color }}
-                    aria-hidden="true"
-                  />
-                  <span className="min-w-0 truncate font-medium text-[#334155] dark:text-ink-primary">
-                    {item.label}
-                  </span>
-                </span>
-                <span className="tabular-nums-strict shrink-0 font-semibold text-[#0F172A] dark:text-ink-secondary">
-                  {item.pct.toFixed(1)}%
-                </span>
-              </div>
-            ))}
-          </div>
+          <p className="text-xs text-ink-muted">按服务商汇总调用费用，含已切换的历史模型。</p>
         </>
       )}
     </section>
   );
 }
 
-const RANGE_OPTIONS: Array<{ value: ProviderUsageRange; label: string }> = [
-  { value: '30d', label: '近 30 日' },
-  { value: 'month', label: '本月' },
-  { value: 'all', label: '全部' },
-];
+export function ProviderUsageRangeControl({range,onRangeChange}: {
+  range: ProviderUsageRange; onRangeChange: (next:ProviderUsageRange)=>void;
+}) {
+  return (
+    <div role="group" aria-label="服务商拆分时间窗" className="inline-flex rounded-lg bg-subtle p-[3px] text-[13px]">
+      {(['30d','month','all'] as const).map(key=>(
+        <button key={key} type="button" aria-pressed={range===key} data-testid={`usage-provider-range-${key}`}
+          className={cn('rounded-md px-3 py-1',range===key?'bg-surface font-medium shadow-sm':'text-ink-muted hover:text-ink-primary')}
+          onClick={()=>onRangeChange(key)}>{formatProviderRangeLabel(key)}</button>
+      ))}
+    </div>
+  );
+}
 
 export function ProviderCostBreakdownCard({
   data,
   summaryFallback,
   range,
-  onRangeChange,
   includeMock,
   onIncludeMockChange,
   showDevMockToggle,
@@ -334,6 +126,7 @@ export function ProviderCostBreakdownCard({
   currentAsrProvider,
   omitTestId = false,
 }: ProviderCostBreakdownCardProps) {
+  const [showPricing,setShowPricing] = useState(false);
   const rangeLabel = formatProviderRangeLabel(range);
   const items = data?.items ?? [];
   const normalizedCurrentAsr = currentAsrProvider.trim().toLowerCase();
@@ -352,62 +145,40 @@ export function ProviderCostBreakdownCard({
   return (
     <section
       data-testid={omitTestId ? undefined : 'usage-provider-breakdown-card'}
-      className="overflow-hidden rounded-[16px] border border-white/90 bg-white/90 shadow-[0_2px_12px_rgba(37,99,235,0.04)] backdrop-blur-md dark:border-hairline dark:bg-surface"
+      className="min-w-0"
     >
-      {/* Top Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline px-[20px] py-[9px]">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <h3 className="text-[14px] font-bold leading-[20px] text-ink-primary">
-            服务商与模型费用拆分
-          </h3>
-          <span className="text-[11px] text-ink-muted">
-            按实际调用记录聚合 · 切换服务商不覆盖历史记录
-          </span>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          {showDevMockToggle ? (
-            <label className="inline-flex cursor-pointer items-center gap-2 text-[11.5px] font-medium text-ink-secondary">
-              <span>DEV · 包含演示用量</span>
-              <Switch
-                data-testid="usage-include-mock-switch"
-                aria-label="包含演示用量"
-                checked={includeMock}
-                onCheckedChange={onIncludeMockChange}
-              />
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
+        <h3 className="text-base font-semibold">服务商与模型明细</h3>
+        <div className="flex flex-wrap items-center gap-4">
+          {showDevMockToggle && (
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-ink-secondary">
+              DEV · 包含演示用量
+              <Switch data-testid="usage-include-mock-switch" aria-label="包含演示用量" checked={includeMock} onCheckedChange={onIncludeMockChange}/>
             </label>
-          ) : null}
-
-          <div
-            role="tablist"
-            aria-label="服务商拆分时间窗"
-            className="inline-flex items-center gap-[2px] rounded-[8px] bg-subtle p-[2px]"
-          >
-            {RANGE_OPTIONS.map((opt) => {
-              const active = range === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  data-testid={`usage-provider-range-${opt.value}`}
-                  onClick={() => onRangeChange(opt.value)}
-                  className={cn(
-                    'rounded-[6px] px-[10px] py-[4px] text-[12px] leading-[16px] transition-colors',
-                    active
-                      ? 'border border-hairline bg-surface font-medium text-ink-primary shadow-xs'
-                      : 'font-normal text-ink-secondary hover:text-ink-primary',
-                  )}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
+          )}
+          <button type="button" onClick={()=>setShowPricing(true)} className="flex items-center gap-1.5 text-[13px] text-brand">
+            <CircleHelp size={15}/>参考单价与计费方式
+          </button>
         </div>
       </div>
-
+      <Dialog open={showPricing} onOpenChange={setShowPricing}>
+        <DialogContent className="max-w-[570px]">
+          <DialogHeader>
+            <DialogTitle>参考单价与计费方式</DialogTitle>
+            <DialogDescription>本机按参考价估算，仅对新记录生效。套餐、折扣等以服务商账单为准。</DialogDescription>
+          </DialogHeader>
+          <div className="max-h-[42vh] space-y-3 overflow-auto rounded-xl bg-canvas p-4 text-[13px]">
+            {items.map(item=><div key={[item.kind,item.provider,item.model,item.is_mock].join(':')} className="flex flex-wrap justify-between gap-2">
+              <span className="break-all text-ink-secondary">{formatProviderDisplayName(item.provider,item.model,item.kind,item.is_mock)}</span>
+              <strong>{item.unit_price_ref.label}{item.kind === 'llm' && !item.is_mock && ' / 千 Token'}</strong>
+            </div>)}
+            {items.length===0 && <p>当前时间范围内暂无单价记录。</p>}
+          </div>
+          <p className="text-sm text-ink-secondary">系统声和麦克风分别计时。两路都连续识别 42 分钟，合计时长就是 84 分钟。更换服务商后仍保留原模型的用量记录。</p>
+          <DialogFooter><Button onClick={()=>setShowPricing(false)}>知道了</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
       {/* Table Body */}
       {error ? (
         <div
@@ -416,7 +187,7 @@ export function ProviderCostBreakdownCard({
         >
           <div className="flex items-center gap-2 text-xs text-status-danger">
             <AlertCircle className="h-4 w-4 shrink-0" />
-            <span>获取服务商费用拆分失败（/api/v1/usage/by-provider）：{error}</span>
+            <span>加载服务商费用明细失败：{error}</span>
           </div>
           <button
             type="button"
@@ -430,8 +201,8 @@ export function ProviderCostBreakdownCard({
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full divide-y divide-hairline text-left text-[12px]">
-            <thead className="bg-canvas/70 text-[11px] font-medium text-ink-secondary">
+          <table className="w-full divide-y divide-hairline text-left text-[13px]">
+            <thead className="bg-canvas text-[12px] font-medium text-ink-secondary">
               <tr>
                 <th className="whitespace-nowrap px-[16px] py-[7px]">服务商与模型</th>
                 <th className="whitespace-nowrap px-[10px] py-[7px]">能力类型</th>
@@ -482,7 +253,7 @@ export function ProviderCostBreakdownCard({
                     <tr
                       key={rowKey}
                       data-testid={`usage-provider-row-${item.kind}-${item.provider}`}
-                      className={cn('h-[32px]', item.is_mock && 'bg-canvas/55')}
+                      className={cn('h-[45px]', item.is_mock && 'bg-canvas/55')}
                     >
                       <td className="whitespace-nowrap px-[16px]">
                         <div className="flex flex-nowrap items-center gap-1.5">
@@ -494,7 +265,7 @@ export function ProviderCostBreakdownCard({
                               item.is_mock,
                             )}
                             className={cn(
-                              'max-w-[205px] truncate font-medium',
+                              'max-w-[clamp(200px,21vw,340px)] truncate font-medium',
                               item.is_mock ? 'text-ink-secondary' : 'text-ink-primary',
                             )}
                           >
@@ -517,14 +288,7 @@ export function ProviderCostBreakdownCard({
                       </td>
                       <td className="whitespace-nowrap px-[10px]">
                         <span
-                          className={cn(
-                            'inline-flex items-center whitespace-nowrap rounded-full px-[7px] py-[1.5px] text-[10.5px] font-medium',
-                            item.kind === 'asr'
-                              ? 'bg-[#EFF6FF] text-[#2563EB] dark:bg-brand-soft dark:text-brand-hover'
-                              : item.kind === 'llm'
-                                ? 'bg-[#F3E8FF] text-[#7C3AED] dark:bg-violet-950/60 dark:text-violet-300'
-                                : 'bg-[#ECFDF5] text-[#059669] dark:bg-success-soft dark:text-status-success',
-                          )}
+                          className="text-ink-secondary"
                         >
                           {formatKindLabel(item.kind)}
                         </span>
@@ -534,8 +298,8 @@ export function ProviderCostBreakdownCard({
                       </td>
                       <td className="whitespace-nowrap px-[10px]">
                         <div className="flex flex-nowrap items-center gap-1.5">
-                          <span className="tabular-nums-strict text-[11px] text-ink-muted">
-                            {item.unit_price_ref.label}
+                          <span className="tabular-nums-strict text-xs text-ink-secondary">
+                            {item.unit_price_ref.label}{item.kind === 'llm' && !item.is_mock && ' / 千 Token'}
                           </span>
                           <Badge
                             data-testid={`usage-basis-badge-${item.unit_price_ref.basis}`}
@@ -561,7 +325,7 @@ export function ProviderCostBreakdownCard({
                 })
               )}
             </tbody>
-            <tfoot className="border-t border-hairline bg-canvas/50">
+            <tfoot className="border-t border-hairline bg-surface">
               <tr className="h-[34px]">
                 <td
                   colSpan={4}

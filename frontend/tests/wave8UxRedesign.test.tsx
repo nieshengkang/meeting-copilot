@@ -147,7 +147,10 @@ describe('Wave 8 P0 UX Redesign (M8-FE-002 / M8-FE-004 / M8-FE-005)', () => {
     expect(setFloatingOpts).toHaveBeenCalledWith({ contentProtection: false });
 
     // 2. Switch to single-card mode and page backward to card 1/2
+    fireEvent.click(screen.getByTestId('floating-options-btn'));
+    expect(screen.getByTestId('floating-layout-single')).toBeVisible();
     fireEvent.click(screen.getByTestId('floating-layout-single'));
+    fireEvent.click(screen.getByTestId('floating-options-btn'));
     expect(screen.getByTestId('floating-single-card-indicator')).toHaveTextContent('第 2 / 2 段');
     fireEvent.click(screen.getByTestId('floating-prev-card-btn'));
     expect(screen.getByTestId('floating-single-card-indicator')).toHaveTextContent('第 1 / 2 段');
@@ -171,7 +174,7 @@ describe('Wave 8 P0 UX Redesign (M8-FE-002 / M8-FE-004 / M8-FE-005)', () => {
     fireEvent.click(screen.getByTestId('floating-open-main-citation-chk_2'));
     expect(openMainCitation).toHaveBeenCalledWith({
       doc_id: 'doc_prd_v2',
-      chunk_id: 'chk_2',
+      chunk_id: 'chk_2', meeting_id: 'mtg_w8', segment_id: 'seg_2', kb_id: 'default', version: 'V2.0',
     });
 
     // 5. Quick-ask bottom bar opens slide-up drawer & submits question
@@ -179,12 +182,14 @@ describe('Wave 8 P0 UX Redesign (M8-FE-002 / M8-FE-004 / M8-FE-005)', () => {
     fireEvent.focus(quickInput);
     expect(screen.getByTestId('floating-ask-drawer')).toBeInTheDocument();
     fireEvent.change(quickInput, { target: { value: '退款积分怎么算？' } });
+    fireEvent.keyDown(quickInput, { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(quickInput, { key: 'Escape', isComposing: true });
+    expect(askSpy).not.toHaveBeenCalled();
+    expect(screen.getByTestId('floating-ask-drawer')).toBeVisible();
     fireEvent.click(screen.getByTestId('floating-quick-ask-submit-btn'));
     await waitFor(() => {
       expect(askSpy).toHaveBeenCalledWith('mtg_w8', {
         question: '退款积分怎么算？',
-        selected_text: undefined,
-        segment_id: 'seg_2',
       });
     });
 

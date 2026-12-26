@@ -372,6 +372,10 @@ Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确�
 | `error` | BE → FE | `{ "code": "...", "message": "..." }` | 协议错误或业务异常通知 |
 
 ### 4.2 后续阶段事件类型（M3~M5 已全部启用，v1.0.0 起为生产事件）
+
+**Wave 23 第一批 · [CCR-026](../../planning/ccr/CCR-026-wave23-agent-trust-draft.md)。** 已鉴权连接中 `explain.delta` 的 relation、`ask.delta` 和对应两个 done 的 payload 增加可选 `citation_policy: "checked_v1"`，标识本次按证据策略处理，安全提示也可带标识。普通解释区块不依赖该标识。无标识或未知值禁止预览受保护增量，不推断历史记录已核验。不改事件名、认证、REST 结构、MCP 或握手。详见契约 04 §4。解释和问答错误仅用固定安全文案与类别，禁止上游正文、凭据及内部地址进入事件、存储及日志。事件日志仅存必要元数据。
+
+**Wave 23-R1** 受保护的会议 LLM、向量查询在映射 HTTP 错误前丢弃上游响应体，仅用 HTTP 状态和本地分类，日志不记录服务商自由文本。其他诊断继续按 CCR-019 执行。
 - `transcript.partial`、`transcript.final`（Contract 03 §5.2~5.3）
 - `segment.created`（Contract 04 §4.1）
 - `explain.delta`、`explain.done`（Contract 04 §4.2~4.3）
@@ -393,3 +397,4 @@ Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确�
 | 2026-12-19 | 新增 §3.8 本地只读 MCP 进程（stdio）：`python -m app.mcp_server`，只读 SQLite、不监听端口、不要 `MC_AUTH_TOKEN`、8 个只读工具、`search_kb` 仅本地 BM25；禁止暴露 `explanations` / `meeting_qas` / `utterance_voiceprints` / `app_settings` 原文 / 密钥 / 原始音频路径 | [CCR-013](../../planning/ccr/CCR-013-local-mcp-server-draft.md) / [22 号裁决](../01-prd/22-Wave20-本地只读MCP-Server增量裁决-v1.0.md)（人工 CTO 2026-12-19 批准） |
 | 2026-12-25 | **GOV-001**（含独立复审整改）：§1 补方案 A（不新增桌面运行期开关/环境变量）、CORS `expose_headers=["Content-Disposition"]` 与 `SecretRedactingFilter` 三出口全 HTTP 状态码（含 `401/405/422/500`）剥离查询串；§2.3 补 `METHOD_NOT_ALLOWED`（405 + `Allow: GET`）及 `400/422` 禁回显用户输入原值；§3.5 补禁 `RemoteProtocolError` 重放、单次 `min(60s, remaining_total_300s)` 与总预算 `504` 及单次去 `response_format` 兼容重试约束；§3.8 补原 8 工具对目标 v8 表/列隔离守卫（目标契约，尚未实施） | [CCR-024](../../planning/ccr/CCR-024-structured-action-items-and-summary-templates-draft.md) / [23 号裁决](../01-prd/23-Wave22-结构化行动项与内置纪要模板增量裁决-v1.0.md)（人工 CTO 2026-12-25 批复） |
 | 2026-12-25 | **GOV-002**（承接 GOV-001 交接，含独立复审整改）：更新 §3.8.1 可选第 9 个只读工具 `list_action_items`（冻结 `MCP_ACTION_ITEMS_BUILD_ENABLED: bool = False` 禁环境变量覆盖、`build_parser(allow_abbrev=False)`、`isolation_level=None` + `BEGIN`/`ROLLBACK` 单只读快照、`open_readonly` `?/#/%` 安全 URI 编码、唯一紧凑序列化器硬断言 `<= 4000`、非对象 `params` 对带 `id` 请求统一返 `-32602` 且无 `id` 通知静默、与 `server.py:172` 前零回显截断；标明目标契约、尚未实施） | [CCR-025](../../planning/ccr/CCR-025-mcp-readonly-action-items-draft.md) / [24 号裁决](../01-prd/24-Wave22-MCP只读行动项查询增量裁决-v1.0.md)（人工 CTO 2026-12-25 批复） |
+| 2026-12-26 | §4.2 四类事件核验标识及数据保护 | [CCR-026](../../planning/ccr/CCR-026-wave23-agent-trust-draft.md) 第一批 |

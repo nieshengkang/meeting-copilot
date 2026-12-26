@@ -25,6 +25,7 @@ import {
 import { useStreamingFollowScroll } from '../../hooks/useStreamingFollowScroll';
 import type { RightPreviewState } from '../../stores/meetingStore';
 import type { CitationItem, MeetingQaItem } from '../../types/contract';
+import { CitationList } from './CitationList';
 import { MarkdownChunkRenderer } from '../kb/MarkdownChunkRenderer';
 import { MockModeBadge } from '../MockModeBadge';
 import {
@@ -192,7 +193,7 @@ export function PrdPreviewBody({
                     className={cn(
                       'cursor-pointer rounded-[10px] border p-3 transition-all',
                       isHighlighted
-                        ? 'border-callout-border bg-callout shadow-card ring-1 ring-brand/25'
+                        ? 'mc-citation-target border-callout-border bg-callout shadow-card ring-1 ring-brand/25'
                         : 'border-hairline bg-surface hover:border-border-soft',
                     )}
                   >
@@ -316,15 +317,15 @@ export function RightContextPanel({
       aria-label="原文与追问面板"
       data-testid="m4-ask-placeholder"
       className={cn(
-        'group/context relative flex h-full min-h-0 flex-1 flex-col justify-between rounded-[16px] border border-[#E2E9F5] bg-surface px-[16px] pb-[14px] pt-[14px] shadow-[0_4px_16px_rgba(15,23,42,0.035)] dark:border-hairline',
+        'group/context relative flex h-full min-h-0 flex-1 flex-col justify-between bg-surface px-[clamp(14px,1.5vw,24px)] pb-5',
         isFullscreen && 'rounded-none md:rounded-2xl md:border md:border-hairline md:p-6 md:shadow-modal',
       )}
     >
       {/* Top Area: Segmented Tabs + Scrollable Content */}
-      <div className="flex min-h-0 flex-1 flex-col gap-[14px]">
-        <div className="flex shrink-0 items-center justify-between gap-2">
+      <div className="flex min-h-0 flex-1 flex-col gap-[20px]">
+        <div className="flex h-[66px] shrink-0 items-center justify-between gap-2 border-b">
           <div
-            className="inline-flex h-[32px] items-center gap-[2px] rounded-[9px] bg-[#F1F5F9] p-[3px] dark:bg-subtle"
+            className="inline-flex h-full items-center gap-5"
             role="tablist"
             aria-label="右侧面板视图切换"
           >
@@ -335,10 +336,10 @@ export function RightContextPanel({
               data-testid="right-tab-ask"
               onClick={() => onChangeTab('ask')}
               className={cn(
-                'inline-flex h-[26px] items-center justify-center rounded-[7px] px-[12px] text-[12.5px] leading-[18px] transition-all',
+                'inline-flex h-full items-center justify-center gap-1.5 border-b-2 text-[15px] transition-colors',
                 activeTab === 'ask'
-                  ? 'bg-surface font-semibold text-[#0F172A] shadow-[0_1px_3px_rgba(15,23,42,0.08)] dark:text-ink-primary'
-                  : 'font-medium text-[#64748B] hover:text-ink-primary dark:text-ink-secondary',
+                  ? 'border-brand-bright font-semibold text-brand-bright'
+                  : 'border-transparent font-medium text-ink-muted hover:text-ink-primary',
               )}
             >
               <span className="whitespace-nowrap">随行追问</span>
@@ -351,10 +352,10 @@ export function RightContextPanel({
               data-testid="right-tab-preview"
               onClick={() => onChangeTab('preview')}
               className={cn(
-                'inline-flex h-[26px] items-center justify-center gap-1.5 rounded-[7px] px-[12px] text-[12.5px] leading-[18px] transition-all',
+                'inline-flex h-full items-center justify-center gap-1.5 border-b-2 text-[15px] transition-colors',
                 activeTab === 'preview'
-                  ? 'bg-surface font-semibold text-[#0F172A] shadow-[0_1px_3px_rgba(15,23,42,0.08)] dark:text-ink-primary'
-                  : 'font-medium text-[#64748B] hover:text-ink-primary dark:text-ink-secondary',
+                  ? 'border-brand-bright font-semibold text-brand-bright'
+                  : 'border-transparent font-medium text-ink-muted hover:text-ink-primary',
               )}
             >
               <span className="whitespace-nowrap">PRD 原文</span>
@@ -420,14 +421,14 @@ export function RightContextPanel({
               }}
               onScroll={onAskScroll}
               data-testid="ask-conversation-list"
-              className="flex-1 space-y-[12px] overflow-y-auto pb-2"
+              className="flex-1 space-y-5 overflow-y-auto pb-2"
             >
               {qas.length === 0 ? (
                 <EmptyState
                   compact
                   icon={<MessageSquare className="h-5 w-5" />}
-                  title="会中上下文追问与原文定位"
-                  description="点击解释卡片中的建议追问、划选任意转写文本，或在下方输入问题，即可结合知识库实时流式解答。"
+                  title="查历史需求与原文"
+                  description="输入问题，或选中转写、关联解释卡片后提问。回答依据知识库中的历史资料，找不到有效出处时会给出本地提示。"
                   className="my-auto min-h-[220px]"
                 />
               ) : (
@@ -439,7 +440,7 @@ export function RightContextPanel({
                         qaItemRefs.current[qa.ask_id] = el;
                       }}
                       data-testid={`qa-item-${qa.ask_id}`}
-                      className="mc-card-enter flex flex-col gap-[12px]"
+                      className="mc-card-enter flex flex-col gap-4"
                     >
                       {/* User Bubble */}
                       <div className="flex flex-col items-end gap-1.5">
@@ -455,7 +456,7 @@ export function RightContextPanel({
 
                         <div className="flex max-w-[92%] flex-wrap items-center justify-end gap-1.5">
                           {qa.is_mock ? <MockModeBadge compact label="模拟回答" /> : null}
-                          <div className="rounded-[12px_12px_4px_12px] border border-[#CDE0FE] bg-[#EBF3FF] px-[13px] py-[9px] text-[12.5px] font-medium leading-[1.55] text-[#1E293B] dark:border-brand/35 dark:bg-brand-soft dark:text-ink-primary">
+                          <div className="rounded-[15px_15px_4px_15px] bg-brand-soft px-4 py-3 text-[15px] leading-[1.7] text-ink-primary [overflow-wrap:anywhere]">
                             {qa.question}
                           </div>
                         </div>
@@ -467,9 +468,16 @@ export function RightContextPanel({
                           qaAnswerRefs.current[qa.ask_id] = el;
                         }}
                         data-testid={`qa-answer-${qa.ask_id}`}
-                        className="flex flex-col gap-[9px] rounded-[12px] border border-[#E2E8F0] bg-[#F8FAFC] p-[12px_13px] text-[12.5px] leading-[1.6] text-[#1E293B] dark:border-hairline dark:bg-subtle/60 dark:text-ink-primary"
+                        className="flex flex-col gap-2 text-[15px] leading-[1.75] text-ink-secondary [overflow-wrap:anywhere]"
                       >
-                        {qa.status === 'failed' && !qa.answer_md ? (
+                        {qa.provider === 'local_rule' ? (
+                          <span className="text-xs text-ink-secondary">本地提示</span>
+                        ) : (
+                          <div className="flex items-center gap-2 text-sm font-semibold text-brand-bright">
+                            <Sparkles size={15} aria-hidden="true" />Copilot
+                          </div>
+                        )}
+                        {qa.status === 'failed' ? (
                           <div
                             role="alert"
                             data-testid={`qa-failed-${qa.ask_id}`}
@@ -486,32 +494,16 @@ export function RightContextPanel({
                         ) : qa.answer_md ? (
                           <MarkdownChunkRenderer
                             content={qa.answer_md}
-                            className="w-full text-[12.5px] leading-[1.6] text-[#1E293B] dark:text-ink-primary"
+                            className="w-full text-[15px] leading-[1.75] text-ink-secondary"
                           />
                         ) : qa.status === 'streaming' ? (
                           <div className="flex items-center gap-1.5 text-ink-muted">
                             <Loader2 className="h-3.5 w-3.5 animate-spin text-brand" />
-                            <span>正在结合会议上下文与知识库生成回答…</span>
+                            <span>正在检索历史需求并核对出处…</span>
                           </div>
                         ) : (
                           <span className="italic text-ink-muted">（暂无回答）</span>
                         )}
-
-                        {qa.status === 'failed' && qa.answer_md ? (
-                          <div
-                            role="alert"
-                            data-testid={`qa-failed-${qa.ask_id}`}
-                            className="flex items-start gap-[6px] rounded-[8px] border border-status-danger/25 bg-status-danger/10 px-2.5 py-2 text-[12px] leading-[18px] text-rose-700 dark:text-rose-300"
-                          >
-                            <AlertCircle
-                              className="mt-[2px] h-[13px] w-[13px] shrink-0"
-                              aria-hidden="true"
-                            />
-                            <span className="min-w-0 flex-1 break-words">
-                              {qa.error_message || '追问生成失败，请稍后重试。'}
-                            </span>
-                          </div>
-                        ) : null}
 
                         {qa.status === 'streaming' && qa.answer_md ? (
                           <div className="inline-flex items-center gap-1 text-[11px] font-medium text-brand dark:text-brand-hover">
@@ -520,23 +512,14 @@ export function RightContextPanel({
                           </div>
                         ) : null}
 
-                        {qa.citations && qa.citations.length > 0 ? (
-                          <div className="flex flex-wrap gap-[6px]">
-                            {qa.citations.map((cit) => (
-                              <button
-                                key={`${cit.chunk_id}-${cit.citation_index}`}
-                                type="button"
-                                data-testid={`qa-citation-${qa.ask_id}-${cit.chunk_id}`}
-                                onClick={() => onClickCitation(cit)}
-                                className="xiaoqi-cite-pill inline-flex max-w-full items-center gap-[5px] rounded-full px-[10px] py-[3px] text-left text-[11.5px] font-medium leading-[16px] transition-opacity hover:opacity-85"
-                              >
-                                <FileText className="h-[11px] w-[11px] shrink-0" aria-hidden="true" />
-                                <span className="truncate">
-                                  {cit.doc_name} · {cit.heading_path}
-                                </span>
-                              </button>
-                            ))}
-                          </div>
+                        {qa.status === 'done' ? (
+                          <CitationList
+                            citations={qa.citations}
+                            text={qa.answer_md}
+                            livePolicy={qa.liveCitationPolicy}
+                            testIdPrefix={`qa-citation-${qa.ask_id}`}
+                            onSelect={onClickCitation}
+                          />
                         ) : null}
                       </div>
                     </article>
@@ -573,7 +556,7 @@ export function RightContextPanel({
       {footerSlot ? (
         <footer
           data-testid={isFullscreen ? 'context-fullscreen-ask-footer' : 'bottom-ask-placeholder'}
-          className="mt-2.5 shrink-0 border-t border-[#EEF2F7] pt-[10px] dark:border-hairline"
+          className="mt-3 shrink-0"
         >
           {footerSlot}
         </footer>

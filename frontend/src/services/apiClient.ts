@@ -219,6 +219,10 @@ async function parseErrorResponse(response: Response): Promise<ApiClientError> {
   return new ApiClientError(message, response.status, code, details);
 }
 
+// Both renderer windows use the same origin. Serialize full settings writes with
+// the overlay's read-modify-write so an old floating window cannot restore a provider.
+const SETTINGS_WRITE_LOCK = 'meeting-copilot.settings.write';
+
 export class LocalCoreApiClient {
   private readonly baseUrl: string;
   private readonly token: string;
@@ -245,6 +249,23 @@ export class LocalCoreApiClient {
   }
 
   async updateSettings(settings: AppSettings): Promise<AppSettings> {
+    const locks = globalThis.navigator?.locks;
+    return locks
+      ? locks.request(SETTINGS_WRITE_LOCK, () => this.putSettings(settings))
+      : this.putSettings(settings);
+  }
+
+  async updateOverlayVerbosity(verbosity: AppSettings['explain']['verbosity']): Promise<AppSettings> {
+    const locks = globalThis.navigator?.locks;
+    if (!locks) throw new Error('无法协调双窗设置，请在主窗口调整解释详略。');
+    return locks.request(SETTINGS_WRITE_LOCK, async () => {
+      const current = await this.getSettings();
+      if (current.explain.verbosity === verbosity) return current;
+      return this.putSettings({ ...current, explain: { ...current.explain, verbosity } });
+    });
+  }
+
+  private putSettings(settings: AppSettings): Promise<AppSettings> {
     return this.request<AppSettings>('/api/v1/settings', {
       method: 'PUT',
       requiresAuth: true,
@@ -280,10 +301,11 @@ export class LocalCoreApiClient {
   // Contract 02 — Knowledge Base Management (§4.1)
   // --------------------------------------------------------------------------
 
-  async listKnowledgeBases(): Promise<KnowledgeBaseListResponse> {
+  async listKnowledgeBases(signal?: AbortSignal): Promise<KnowledgeBaseListResponse> {
     return this.request<KnowledgeBaseListResponse>('/api/v1/kbs', {
       method: 'GET',
       requiresAuth: true,
+      signal,
     });
   }
 
@@ -338,12 +360,13 @@ export class LocalCoreApiClient {
   // Contract 02 — Document Upload & Management (§4.2)
   // --------------------------------------------------------------------------
 
-  async listKbDocuments(kbId: string): Promise<KbDocumentSummary[]> {
+  async listKbDocuments(kbId: string, signal?: AbortSignal): Promise<KbDocumentSummary[]> {
     const raw = await this.request<KbDocumentListResponse | KbDocumentSummary[]>(
       `/api/v1/kbs/${encodeURIComponent(kbId)}/documents`,
       {
         method: 'GET',
         requiresAuth: true,
+        signal,
       },
     );
     if (Array.isArray(raw)) {
@@ -371,18 +394,19 @@ export class LocalCoreApiClient {
     );
   }
 
-  async getKbDocumentPreview(docId: string): Promise<KbDocumentPreviewResponse> {
+  async getKbDocumentPreview(docId: string, signal?: AbortSignal): Promise<KbDocumentPreviewResponse> {
     return this.request<KbDocumentPreviewResponse>(
       `/api/v1/documents/${encodeURIComponent(docId)}`,
       {
         method: 'GET',
         requiresAuth: true,
+        signal,
       },
     );
   }
 
-  async getDocumentDetail(docId: string): Promise<KbDocumentPreviewResponse> {
-    return this.getKbDocumentPreview(docId);
+  async getDocumentDetail(docId: string, signal?: AbortSignal): Promise<KbDocumentPreviewResponse> {
+    return this.getKbDocumentPreview(docId, signal);
   }
 
   async updateKbDocument(
@@ -477,12 +501,13 @@ export class LocalCoreApiClient {
     );
   }
 
-  async getMeetingUtterances(meetingId: string): Promise<MeetingUtterance[]> {
+  async getMeetingUtterances(meetingId: string, signal?: AbortSignal): Promise<MeetingUtterance[]> {
     const raw = await this.request<MeetingUtterancesResponse | MeetingUtterance[]>(
       `/api/v1/meetings/${encodeURIComponent(meetingId)}/utterances`,
       {
         method: 'GET',
         requiresAuth: true,
+        signal,
       },
     );
     if (Array.isArray(raw)) {
@@ -1072,7 +1097,7 @@ export class LocalCoreApiClient {
   async listMeetings(params?: {
     limit?: number;
     offset?: number;
-  }): Promise<MeetingListResponse> {
+  }, signal?: AbortSignal): Promise<MeetingListResponse> {
     const limit = params?.limit ?? 50;
     const offset = params?.offset ?? 0;
     const qs = new URLSearchParams({
@@ -1082,6 +1107,7 @@ export class LocalCoreApiClient {
     return this.request<MeetingListResponse>(`/api/v1/meetings?${qs.toString()}`, {
       method: 'GET',
       requiresAuth: true,
+      signal,
     });
   }
 
@@ -1252,6 +1278,7 @@ export class LocalCoreApiClient {
       method: 'GET' | 'PUT' | 'POST' | 'PATCH' | 'DELETE';
       requiresAuth: boolean;
       body?: unknown;
+      signal?: AbortSignal;
     },
   ): Promise<T> {
     const headers: Record<string, string> = {
@@ -1275,21 +1302,29 @@ export class LocalCoreApiClient {
     }
 
     let response: Response;
+    options.signal?.throwIfAborted();
     try {
       response = await this.fetchFn(`${this.baseUrl}${endpoint}`, {
         method: options.method,
         headers,
         body: requestBody,
+        ...(options.signal && { signal: options.signal }),
       });
     } catch (err) {
+      options.signal?.throwIfAborted();
       const msg = err instanceof Error ? err.message : String(err);
       throw new ApiClientError(`Network error: ${msg}`, 0, 'NETWORK_ERROR');
     }
 
+    options.signal?.throwIfAborted();
     if (!response.ok) {
-      throw await parseErrorResponse(response);
+      const error = await parseErrorResponse(response);
+      options.signal?.throwIfAborted();
+      throw error;
     }
 
-    return (await response.json()) as T;
+    const result = (await response.json()) as T;
+    options.signal?.throwIfAborted();
+    return result;
   }
 }

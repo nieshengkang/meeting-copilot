@@ -7,11 +7,13 @@ import { ApiClientError, type LocalCoreApiClient } from '../src/services/apiClie
 import { useConnectionStore } from '../src/stores/connectionStore';
 import { useKbStore } from '../src/stores/kbStore';
 import type {
+  CitationItem,
   HistoryMeetingItem,
   KbDocumentPreviewResponse,
   KbDocumentSummary,
   KbTermItem,
   KnowledgeBaseListResponse,
+  MeetingQaItem,
   MeetingSummaryDocument,
 } from '../src/types/contract';
 
@@ -287,6 +289,149 @@ describe('M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign', ()
 
     expect(screen.getByTestId('term-row-term_fresh_b')).toBeInTheDocument();
     expect(screen.queryByTestId('term-row-term_stale_a')).not.toBeInTheDocument();
+  });
+
+  it('历史追问只预览原版分块，关闭抽屉后迟到响应不能覆盖重新核验的出处', async () => {
+    const citation: CitationItem = {
+      doc_id: 'doc', kb_id: 'kb', version: 'v1', chunk_id: 'chunk', citation_index: 2,
+      doc_name: '退款.md', heading_path: '期限', snippet: '退款期限', score: 1,
+    };
+    const qa: MeetingQaItem = {
+      meeting_id: 'mtg_1', ask_id: 'ask', question: '退款期限？', status: 'done', is_mock: true,
+      answer_md: '一周 [#2]', citations: [citation],
+    };
+    const original: KbDocumentPreviewResponse = {
+      document: {
+        id: 'doc', kb_id: 'kb', version: 'v1', filename: '退款.md', file_ext: '.md', file_size: 18,
+        status: 'ready', enabled: true, error_message: '', chunk_count: 1, created_at: '', updated_at: '',
+      },
+      content_md: '一周',
+      chunks: [{ id: 'chunk', chunk_index: 0, heading_path: '期限', content: '一周', char_count: 2 }],
+    };
+    const pending = makeDeferred<KbDocumentPreviewResponse>();
+    const getDocumentDetail = vi.fn(async (_id: string, _signal?: AbortSignal) => original)
+      .mockReturnValueOnce(pending.promise);
+    useConnectionStore.setState({ apiClient: {
+      listMeetings: async () => ({ items: [makeMeeting()], total: 1 }),
+      getMeetingQas: async () => [
+        qa, { ...qa, ask_id: 'unfinished', status: 'streaming', answer_md: '未完成的原文' },
+      ],
+      getDocumentDetail,
+    } as unknown as LocalCoreApiClient });
+    render(<HistoryPage initialTab="qa" />);
+    const button = await screen.findByTestId('history-qa-citation-ask-chunk');
+    expect(screen.queryByTestId('history-sidebar-mode-review')).not.toBeInTheDocument();
+    expect(button).toHaveTextContent('历史引用 [#2]');
+    expect(screen.getByTestId('history-qa-unfinished')).toHaveTextContent('尚无最终回答');
+    expect(screen.queryByText('未完成的原文')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('history-qa-citation-unfinished-chunk')).not.toBeInTheDocument();
+    const close = () => fireEvent.click(screen.getByRole('button', { name: '关闭抽屉' }));
+    fireEvent.click(button);
+    const signal = getDocumentDetail.mock.calls[0][1];
+    close();
+    expect(signal?.aborted).toBe(true);
+
+    for (const change of [{ version: 'v2' }, { kb_id: 'other-kb' }, { id: 'other-doc' }]) {
+      getDocumentDetail.mockResolvedValueOnce({
+        ...original, document: { ...original.document, ...change },
+      });
+      fireEvent.click(button);
+      expect(await screen.findByText(/原出处已失效/)).toBeVisible();
+      if ('version' in change) await act(async () => { pending.resolve(original); });
+      expect(screen.queryByTestId('preview-chunk-chunk')).not.toBeInTheDocument();
+      close();
+    }
+
+    fireEvent.click(button);
+    expect(await screen.findByTestId('preview-chunk-chunk')).toHaveAttribute('data-highlighted', 'true');
+    expect(screen.getByTestId('preview-chunk-chunk')).toHaveTextContent('一周');
+    const replacementRead = vi.fn(async () => original);
+    await act(async () => {
+      useConnectionStore.setState({ apiClient: {
+        listMeetings: async () => ({ items: [makeMeeting()], total: 1 }),
+        getDocumentDetail: replacementRead,
+      } as unknown as LocalCoreApiClient });
+    });
+    expect(screen.queryByTestId('document-preview-drawer')).not.toBeInTheDocument();
+    expect(replacementRead).not.toHaveBeenCalled();
+  });
+
+  it('跨页搜索仅加载命中会议详情，取消迟到的定位并在资料不可用时安全提示', async () => {
+    const meetings = Array.from({ length: 50 }, (_, i) => makeMeeting({ id: 'recent' + i }));
+    const old = makeMeeting({ id: 'old', title: '第 51 场', source_mode: 'replay', duration_s: 121 });
+    const catalog = { items: [old], total: 51 };
+    const slow = makeDeferred<typeof catalog>();
+    const nextPage = vi.fn(async (_signal?: AbortSignal) => catalog)
+      .mockReturnValueOnce(slow.promise)
+      .mockRejectedValueOnce(new Error('INTERNAL_SENTINEL'))
+      .mockResolvedValueOnce({ items: [], total: 50 });
+    const listMeetings = vi.fn(async ({ offset }: { offset: number }, signal?: AbortSignal) =>
+      offset ? nextPage(signal) : { items: meetings, total: 51 });
+    const getMeetingUtterances = vi.fn(async (id: string) => [{
+      meeting_id: id, utterance_id: 'u-' + id, speaker_name: '甲', start_ms: 0, text: id + ' 的原话',
+    }]);
+    useConnectionStore.setState({ apiClient: {
+      listMeetings, getMeetingUtterances,
+      searchMeetings: async () => ({
+        query: '原话', items: [old, meetings[0]].map(m => ({
+          meeting_id: m.id, meeting_title: m.title, started_at: m.started_at,
+          hit_type: 'utterance', utterance_id: 'u-' + m.id, snippet: '原话', start_ms: 0,
+        })),
+      }),
+    } as unknown as LocalCoreApiClient });
+    render(<HistoryPage />);
+    await screen.findByTestId('history-meeting-item-recent0');
+    fireEvent.change(screen.getByTestId('history-search-input'), { target: { value: '原话' } });
+    fireEvent.click(screen.getByTestId('history-search-btn'));
+    const oldHit = await screen.findByTestId('search-hit-0');
+    fireEvent.click(oldHit);
+    expect(listMeetings).toHaveBeenCalledWith({ limit: 50, offset: 50 }, expect.any(AbortSignal));
+    fireEvent.click(screen.getByTestId('search-hit-1'));
+    expect(nextPage.mock.calls[0][0]?.aborted).toBe(true);
+    await act(async () => { slow.resolve(catalog); });
+    expect(await screen.findByTestId('history-utterance-u-recent0')).toHaveAttribute('data-highlighted', 'true');
+
+    for (let attempt = 0; attempt < 2; ++attempt) {
+      fireEvent.click(oldHit);
+      expect(await screen.findByRole('alert')).toHaveTextContent('无法核对该场会议');
+      expect(screen.queryByText(/INTERNAL_SENTINEL/)).toBeNull();
+      expect(getMeetingUtterances).not.toHaveBeenCalledWith('old');
+    }
+    fireEvent.click(oldHit);
+    expect(await screen.findByTestId('history-utterance-u-old')).toHaveAttribute('data-highlighted', 'true');
+    const header = screen.getByTestId('history-hero-card');
+    expect(header).toHaveTextContent('第 51 场');
+    expect(header).toHaveTextContent('导入回放数据');
+    expect(header).not.toHaveTextContent('实时采集');
+    expect(header).toHaveTextContent('00:02:01');
+    expect(getMeetingUtterances.mock.calls.map(([id]) => id)).toEqual(['recent0', 'old']);
+  });
+
+  it('首页删除一场后仍能定位原第 51 场，不跳过缩短后的第一页末尾', async () => {
+    const rows = Array.from({ length: 51 }, (_, i) => makeMeeting({ id: 'm' + i, title: '会议' + i }));
+    const old = rows[50];
+    const listMeetings = vi.fn(async ({ offset, limit }: { offset: number; limit: number }) =>
+      ({ items: rows.slice(offset, offset + limit), total: rows.length }));
+    useConnectionStore.setState({ apiClient: {
+      listMeetings,
+      deleteMeeting: async (id: string) => { rows.splice(rows.findIndex(m => m.id === id), 1); },
+      getMeetingUtterances: async (id: string) => [{
+        meeting_id: id, utterance_id: 'u-' + id, speaker_name: '甲', start_ms: 0, text: '原话',
+      }],
+      searchMeetings: async () => ({ query: '原话', items: [{
+        meeting_id: old.id, meeting_title: old.title, started_at: old.started_at,
+        hit_type: 'utterance', utterance_id: 'u-m50', snippet: '原话', start_ms: 0,
+      }] }),
+    } as unknown as LocalCoreApiClient });
+    render(<HistoryPage />);
+    fireEvent.click(await screen.findByTestId('delete-meeting-btn-m1'));
+    fireEvent.click(await screen.findByTestId('confirm-delete-meeting-btn-m1'));
+    await waitFor(() => expect(screen.queryByTestId('history-meeting-item-m1')).toBeNull());
+    fireEvent.change(screen.getByTestId('history-search-input'), { target: { value: '原话' } });
+    fireEvent.click(screen.getByTestId('history-search-btn'));
+    fireEvent.click(await screen.findByTestId('search-hit-0'));
+    expect(await screen.findByTestId('history-utterance-u-m50')).toHaveAttribute('data-highlighted', 'true');
+    expect(listMeetings).toHaveBeenLastCalledWith({ limit: 50, offset: 49 }, expect.any(AbortSignal));
   });
 
   it('HistoryPage groups meetings by 今天/本周/更早, defaults to reading-first Markdown summary with Edit/Save toggle, and switches left pane for embedded search', async () => {
@@ -691,6 +836,7 @@ describe('M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign', ()
 
     // Start slow extract on kb_a -> button disabled on kb_a
     fireEvent.click(screen.getByTestId('extract-terms-btn'));
+    fireEvent.click(screen.getByTestId('confirm-extract-terms-btn'));
     expect(screen.getByTestId('extract-terms-btn')).toBeDisabled();
 
     // Switch to kb_b -> Extract button MUST immediately be enabled (not locked out by kb_a!)

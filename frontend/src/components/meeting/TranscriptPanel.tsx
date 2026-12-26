@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type MutableRefObject } from 'react';
 import {
   ArrowDown,
   Check,
@@ -38,6 +38,8 @@ import { HighlightedTermText } from './HighlightedTermText';
 export interface TranscriptPanelProps {
   utterances: MeetingUtterance[];
   partialsByChannel: Partial<Record<AudioChannel, WsTranscriptPartialPayload>>;
+  diarizationLabel?: string;
+  speakerDetails?: ReactNode;
   asrStatus: { loopback: AsrChannelStatus; mic: AsrChannelStatus };
   loadingHistory: boolean;
   renamingSpeakerId: string | null;
@@ -240,6 +242,8 @@ export function TranscriptPanel({
   utterances,
   partialsByChannel,
   asrStatus,
+  diarizationLabel,
+  speakerDetails,
   loadingHistory,
   renamingSpeakerId,
   canRenameSpeaker,
@@ -334,23 +338,33 @@ export function TranscriptPanel({
   return (
     <section
       className={cn(
-        'group/transcript relative flex h-full min-h-0 flex-1 flex-col rounded-[16px] border border-[#E2E9F5] bg-surface shadow-[0_4px_16px_rgba(15,23,42,0.035)] dark:border-hairline',
+        'group/transcript relative flex h-full min-h-0 flex-1 flex-col bg-surface',
         isFullscreen && 'rounded-none md:rounded-2xl md:border md:border-hairline md:shadow-modal',
       )}
       aria-label="实时转写面板"
     >
       {/* Panel Header (Xiaoqi Screen 01) */}
-      <div className="flex shrink-0 items-center justify-between gap-2 px-[16px] pb-[14px] pt-[14px]">
+      <div className="flex shrink-0 items-center justify-between gap-2 px-[clamp(14px,1.6vw,24px)] h-[66px]">
         <div className="flex min-w-0 items-center gap-[9px]">
           <h2 className="truncate text-[15.5px] font-bold leading-[22px] text-[#0F172A] dark:text-ink-primary">
             实时转写
           </h2>
-          <span
-            className="inline-flex shrink-0 items-center rounded-full border border-[#E2E8F0] bg-[#F1F5F9] px-[10px] py-[2px] text-[11px] font-medium leading-[16px] text-[#475569] dark:border-hairline dark:bg-subtle dark:text-ink-secondary"
-            title={`语音识别通道 — 他人：${asrStatus.loopback} · 我：${asrStatus.mic}`}
-          >
-            多人声纹已启用
-          </span>
+          {speakerDetails ? (
+            <Popover>
+              <PopoverTrigger asChild>
+                <button type="button" data-testid="speaker-status" aria-label="声纹状态与重新聚类"
+                  className="rounded-md bg-subtle px-2 py-1 text-xs text-ink-secondary hover:bg-brand-soft">
+                  {diarizationLabel}
+                </button>
+              </PopoverTrigger>
+              <PopoverContent className="w-80 p-0" align="start">{speakerDetails}</PopoverContent>
+            </Popover>
+          ) : (
+            <span className="rounded-md bg-subtle px-2 py-1 text-xs text-ink-secondary"
+              title={`语音识别通道 — 他人：${asrStatus.loopback} · 我：${asrStatus.mic}`}>
+              {diarizationLabel || '双路音频'}
+            </span>
+          )}
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
@@ -405,7 +419,7 @@ export function TranscriptPanel({
         onScroll={handleScroll}
         data-testid="transcript-scroll-container"
         className={cn(
-          'flex-1 space-y-[20px] overflow-y-auto px-[16px] pb-[16px]',
+          'min-h-0 flex-1 space-y-[20px] overflow-y-auto px-[clamp(14px,1.6vw,24px)] pb-5 pt-1',
           isFullscreen && 'px-6 py-4',
         )}
       >
@@ -508,14 +522,15 @@ export function TranscriptPanel({
                           item.speaker_name,
                         )
                       }
-                      className="inline-flex items-center rounded-full transition-opacity hover:opacity-90 focus:outline-none disabled:cursor-default"
+                      className="inline-flex min-w-0 items-center rounded-full transition-opacity hover:opacity-90 focus:outline-none disabled:cursor-default"
                       title={canRenameSpeaker ? '点击修改说话人名称' : undefined}
                     >
-                      <span
-                        style={{ backgroundColor: pillBg }}
-                        className="inline-flex h-[24px] items-center gap-[5px] rounded-full px-[10px] text-[11.5px] font-semibold leading-[16px] text-white"
-                      >
-                        <Volume2 className="h-[11.5px] w-[11.5px] shrink-0" aria-hidden="true" />
+                      <span className="inline-flex min-w-0 items-center gap-2 text-[13px] font-semibold">
+                        <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs"
+                          style={{ backgroundColor: `color-mix(in srgb, ${pillBg} 14%, transparent)`, color: `color-mix(in srgb, ${pillBg} 55%, var(--text-primary))` }}
+                          aria-hidden="true">
+                          {Array.from(item.speaker_name)[0]}
+                        </span>
                         <span className="truncate whitespace-nowrap">{item.speaker_name}</span>
                         {canRenameSpeaker ? (
                           <Edit2 className="h-2.5 w-2.5 opacity-0 transition-opacity group-hover:opacity-85" />
@@ -553,14 +568,14 @@ export function TranscriptPanel({
                 </div>
 
                 <span
-                  className="tabular-nums-strict shrink-0 text-[11.5px] font-normal leading-[16px] text-[#94A3B8]"
+                  className="tabular-nums-strict shrink-0 text-[11.5px] font-normal leading-[16px] text-ink-muted"
                   title={`[${formatDurationMs(item.start_ms)}]`}
                 >
                   {formatCompactTime(item.start_ms)}
                 </span>
               </div>
 
-              <p className="whitespace-pre-wrap text-[13px] font-normal leading-[1.65] text-[#1E293B] dark:text-ink-primary">
+              <p className="whitespace-pre-wrap break-words text-[15px] font-normal leading-[1.75] text-ink-secondary">
                 <HighlightedTermText text={item.text} activeTerms={activeTerms} />
               </p>
             </article>
@@ -584,11 +599,11 @@ export function TranscriptPanel({
                   <Volume2 className="h-[11.5px] w-[11.5px] shrink-0" aria-hidden="true" />
                   <span className="whitespace-nowrap">{partial.speaker_name}</span>
                 </span>
-                <span className="tabular-nums-strict shrink-0 text-[11.5px] font-normal leading-[16px] text-[#94A3B8]">
+                <span className="tabular-nums-strict shrink-0 text-[11.5px] font-normal leading-[16px] text-ink-muted">
                   {formatCompactTime(partial.start_ms)}
                 </span>
               </div>
-              <p className="whitespace-pre-wrap text-[13px] font-normal leading-[1.65] text-ink-secondary">
+              <p className="whitespace-pre-wrap break-words text-[15px] font-normal leading-[1.75] text-ink-secondary">
                 {partial.text}
                 <span
                   className="mc-streaming-cursor ml-[2px] inline-block !h-[14px] !w-[2px] align-middle !bg-[#2563EB]"

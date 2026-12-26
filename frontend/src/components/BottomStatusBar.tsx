@@ -192,14 +192,14 @@ export function BottomStatusBar({
   const totalKbDocs = kbs.reduce((acc, k) => acc + (k.doc_count || 0), 0);
   const welcomeLeftLabel =
     backendState === 'ready'
-      ? `本地核心已连接 (127.0.0.1) · ${modelsConfigured ? '实时链路已就绪' : '实时链路待配置模型'}`
+      ? `本地引擎已连接 · ${modelsConfigured ? '已配置模型' : '模型待配置'}`
       : statusMeta.label;
 
   return (
     <footer
       data-testid="bottom-status-bar"
       className={cn(
-        'flex h-[30px] shrink-0 items-center justify-between gap-4 border-t border-[#E4ECF5] bg-[#FAFCFF] text-[11.5px] leading-[16px] text-[#64748B] select-none dark:border-hairline dark:bg-canvas dark:text-ink-secondary',
+        'flex h-[30px] shrink-0 items-center justify-between gap-4 whitespace-nowrap border-t bg-surface text-xs text-ink-muted select-none',
         welcomeMode ? 'px-[16px] text-[11px]' : 'px-[22px]',
       )}
     >
@@ -341,10 +341,10 @@ export function BottomStatusBar({
             const centerText =
               activeTab === 'knowledge'
                 ? kbCount > 0
-                  ? `知识库混合检索已就绪 · ${kbCount} 个库 · ${totalDocs} 篇文档 · ${totalChunks} 切片`
-                  : '知识库混合检索已就绪 · 支持 7 类办公文档与 LanceDB + BM25 混合召回'
+                  ? `${kbCount} 个库 · ${totalDocs} 篇文档 · ${totalChunks} 切片`
+                  : '支持 7 类办公文档，可按原文或语义检索'
                 : activeTab === 'history'
-                  ? '历史会议与纪要均仅保存在本机 SQLite 数据库 · 支持一键导出 Markdown'
+                  ? '会议记录与纪要保存在本机'
                   : activeTab === 'settings'
                     ? `${isProd ? '生产模式' : '开发模式'} · ${asrDisplay} + ${llmDisplay}${hotwordSuffix}`
                     : activeTab === 'usage'
@@ -368,7 +368,7 @@ export function BottomStatusBar({
           data-testid="bottom-welcome-summary"
           className="shrink-0 truncate text-[11px] font-normal leading-[16px] text-ink-muted"
         >
-          知识库 {totalKbDocs} 篇 · 热词 {typeof hotwordCount === 'number' ? hotwordCount : 0} 个 · 首次引导态 · F1 帮助中心
+          知识库 {totalKbDocs} 篇 · 热词 {typeof hotwordCount === 'number' ? hotwordCount : 0} 个 · F1 帮助中心
         </div>
       ) : (
         <div className="flex shrink-0 items-center gap-3">

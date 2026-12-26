@@ -17,6 +17,7 @@ from datetime import datetime
 from app.core.errors import CONFLICT_REASONS, AppError, ErrorCode
 from app.core.secrets import InMemorySecretStore
 from app.providers.base import LLMCompletionBudget
+from app.providers.openai_compat import OpenAICompatLLMProvider
 from app.providers.registry import ProviderRegistry
 from app.storage.database import utc_now_iso
 from app.storage.explain_repo import ExplainRepository
@@ -97,6 +98,7 @@ from .summary import (
     generate_meeting_summary,
     get_summary_template,
 )
+from .summary_evidence import SummaryEvidenceFn
 from .usage import (
     PRICING_UPDATED_AT,
     DailyUsageRange,
@@ -227,6 +229,8 @@ class V1EnhService:
         secret_store: InMemorySecretStore,
         provider_registry: ProviderRegistry,
         is_meeting_active_fn: Callable[[str], bool] | None = None,
+        summary_evidence_fn: SummaryEvidenceFn | None = None,
+        on_meeting_deleted: Callable[[str], None] | None = None,
         map_reduce_threshold: int = DEFAULT_MAP_REDUCE_CHAR_THRESHOLD,
         owner_instance_id: str | None = None,
         is_instance_alive_fn: Callable[[str], bool] | None = None,
@@ -241,6 +245,8 @@ class V1EnhService:
         self._secret_store = secret_store
         self._provider_registry = provider_registry
         self._is_meeting_active_fn = is_meeting_active_fn
+        self._summary_evidence_fn = summary_evidence_fn
+        self._on_meeting_deleted = on_meeting_deleted
         self._map_reduce_threshold = max(100, int(map_reduce_threshold))
         # Wave 22 (CCR-024 G1-07): same-meeting, same-intent summary requests share one in-flight task.
         self._summary_inflight: dict[str, tuple[tuple[str, bool, int], asyncio.Task[SummaryRecord]]] = {}
@@ -413,11 +419,19 @@ class V1EnhService:
 
         settings = self._settings_repo.get_settings()
         llm_provider = self._provider_registry.resolve_llm(settings, self._secret_store)
+        if isinstance(llm_provider, OpenAICompatLLMProvider):
+            llm_provider = llm_provider.for_checked_stream()
         norm_provider = normalize_provider_name(llm_provider.provider_name)
         model_name = llm_provider.model_name
         is_mock = bool(llm_provider.is_mock)
         run_id = uuid.uuid4().hex
         usage_tracker = SummaryUsageTracker()
+
+        def _owns_generation() -> bool:
+            # Deletion evicts the leader before cancelling it. A provider
+            # that returns late must not touch a new meeting with the same ID.
+            entry = self._summary_inflight.get(meeting_id)
+            return entry is not None and entry[1] is asyncio.current_task()
 
         def _build_usage_spec() -> UsageWriteSpec | None:
             if not usage_tracker.consumed_any:
@@ -450,11 +464,12 @@ class V1EnhService:
                 template_id=target_template_id,
                 map_reduce_threshold=self._map_reduce_threshold,
                 usage_tracker=usage_tracker,
+                summary_evidence_fn=self._summary_evidence_fn,
             )
 
             # Re-verify meeting still exists (404 zero usage) and is still ended (409 settle usage).
             refreshed = self._meeting_repo.get_meeting(meeting_id)
-            if refreshed is None:
+            if not _owns_generation() or refreshed is None:
                 raise AppError(
                     code=ErrorCode.MEETING_NOT_FOUND,
                     status_code=404,
@@ -511,13 +526,18 @@ class V1EnhService:
                     },
                 ) from exc
             return saved
-        except asyncio.CancelledError:
-            _settle_partial_usage()
-            raise
-        except AppError:
-            _settle_partial_usage()
-            raise
-        except Exception:
+        except (asyncio.CancelledError, Exception) as exc:
+            # A meeting deletion also invalidates its proof. Preserve the existing
+            # deletion response even if cancellation became a partial result.
+            if not _owns_generation() or (
+                isinstance(exc, AppError) and exc.details.get("stage") == "summary_evidence"
+                and self._meeting_repo.get_meeting(meeting_id) is None
+            ):
+                raise AppError(
+                    code=ErrorCode.MEETING_NOT_FOUND,
+                    status_code=404,
+                    message="会议已删除",
+                ) from None
             _settle_partial_usage()
             raise
 
@@ -730,7 +750,10 @@ class V1EnhService:
                 message=f"Meeting {meeting_id!r} not found",
                 details={"meeting_id": meeting_id},
             )
-        # Cancel & drop any in-flight extract/summary tasks for the deleted meeting; late writes are skipped.
+        # Synchronous with the successful cascade on the application loop.
+        # No worker gets another turn between the commit and invalidation.
+        if self._on_meeting_deleted is not None:
+            self._on_meeting_deleted(meeting_id)
         inflight = self._action_extract_inflight.pop(meeting_id, None)
         if inflight is not None and not inflight[1].done():
             inflight[1].cancel()

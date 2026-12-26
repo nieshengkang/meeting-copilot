@@ -31,7 +31,7 @@ from app.api.routes_v1enh import router as v1enh_router
 from app.api.ws_events import WSConnectionManager
 from app.api.ws_events import router as ws_router
 from app.core.config import ConfigError, RuntimeConfig
-from app.core.errors import register_exception_handlers
+from app.core.errors import AppError, ErrorCode, register_exception_handlers
 from app.core.feature_flags import FeatureFlags
 from app.core.logging import (
     RecentErrorBufferHandler,
@@ -114,7 +114,16 @@ async def search_effective_hits_for_explain(
     ``POST /api/v1/kb/search`` is unaffected and keeps returning every hit with its scores.
     """
     if kb_ids:
-        target_kb_ids = [kid for kid in kb_ids if kid]
+        target_kb_ids = []
+        for kid in kb_ids:
+            kb = kb_repo.get_kb(kid)
+            if kb is None:
+                raise AppError(
+                    code=ErrorCode.KB_NOT_FOUND, status_code=404,
+                    message="关联知识库已删除，请检查会议知识库范围。",
+                )
+            if kb.enabled:
+                target_kb_ids.append(kid)
     else:
         target_kb_ids = [kb.id for kb in kb_repo.list_kbs() if kb.enabled]
     chunk_count, _ = kb_repo.get_searchable_generation(target_kb_ids)
@@ -126,6 +135,7 @@ async def search_effective_hits_for_explain(
         kb_ids=target_kb_ids,
         top_k=top_k,
         meeting_topic=meeting_topic,
+        require_vector_index=True,
     )
     relevant = [
         ExplainKBHit(
@@ -140,7 +150,7 @@ async def search_effective_hits_for_explain(
         )
         for h in select_effective_hits(query, search_res.hits)
     ]
-    return ExplainKBSearchResult(hits=relevant, kb_empty=False)
+    return ExplainKBSearchResult(hits=relevant, kb_empty=False, is_mock=bool(search_res.is_mock))
 
 
 def create_app(
@@ -179,6 +189,8 @@ def create_app(
         settings_repo=settings_repo,
         secret_store=secret_store,
         provider_registry=provider_registry,
+        summary_evidence_fn=lambda row: explain_service.verified_sources.resolve(row),
+        on_meeting_deleted=lambda mid: explain_service.invalidate_meeting(mid),
         is_meeting_active_fn=lambda mid: bool(
             realtime_holder and realtime_holder[0].is_meeting_active(mid)
         ),

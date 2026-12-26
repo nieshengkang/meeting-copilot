@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Download,
@@ -15,9 +16,10 @@ import {
 } from '../meeting/PrivacyConsentModal';
 import type { AppStatusSnapshot, BackendConnectionInfo } from '../../types/bridge';
 import type { AppSettings } from '../../types/contract';
-import { Badge, Button, cn } from '../ui';
+import { Badge, Button, cn, Dialog, DialogContent, DialogHeader, DialogDescription, DialogTitle, DialogFooter } from '../ui';
 import {
   SettingsGroup,
+  SettingsTabs,
   SettingsKeyValueRow,
   SettingsNoticeStrip,
   SettingsPageHeader,
@@ -27,14 +29,14 @@ import {
 
 export interface DiagnosticsUpdateStateSnapshot {
   phase:
-    | 'disabled'
-    | 'idle'
-    | 'checking'
-    | 'available'
-    | 'not-available'
-    | 'downloading'
-    | 'downloaded'
-    | 'error';
+  | 'disabled'
+  | 'idle'
+  | 'checking'
+  | 'available'
+  | 'not-available'
+  | 'downloading'
+  | 'downloaded'
+  | 'error';
   configured: boolean;
   feedUrl: string | null;
   currentVersion: string;
@@ -48,6 +50,7 @@ export interface DiagnosticsUpdateStateSnapshot {
 }
 
 export interface DiagnosticsSettingsPanelProps {
+  scopeOpen?: boolean;
   settings: AppSettings;
   connection: BackendConnectionInfo | null;
   appStatus: AppStatusSnapshot | null;
@@ -107,6 +110,7 @@ function formatManagedMode(mode?: string): string {
 }
 
 export function DiagnosticsSettingsPanel({
+  scopeOpen,
   settings,
   connection,
   appStatus,
@@ -134,6 +138,8 @@ export function DiagnosticsSettingsPanel({
   onInstallUpdateNow,
   onDeferUpdateInstall,
 }: DiagnosticsSettingsPanelProps) {
+  const [page, setPage] = useState<'safety' | 'scope' | 'updates'>(scopeOpen ? 'scope' : 'safety');
+  useEffect(() => setPage(scopeOpen ? 'scope' : 'safety'), [scopeOpen]);
   const versionText = connection?.version ?? appStatus?.version;
 
   return (
@@ -143,182 +149,162 @@ export function DiagnosticsSettingsPanel({
         description="查看引擎运行状态、日志诊断、本机密钥与数据发送范围"
       />
 
-      <SettingsSurface>
-        {/* Group 1: 引擎运行状态 */}
-        <SettingsGroup
-          title="引擎运行状态"
-          actions={
-            <Button
-              variant="secondary"
-              size="sm"
-              data-testid="settings-restart-backend-btn"
-              disabled={!bridgeAvailable || restartingEngine}
-              onClick={onRestartEngine}
-            >
-              <RefreshCw
-                className={cn('h-3.5 w-3.5', restartingEngine && 'animate-spin')}
+      <SettingsTabs label="诊断与安全分类" value={page} onChange={setPage}
+        options={[['safety', '运行与安全'], ['scope', '数据发送范围'], ['updates', updateState?.phase === 'downloaded' ? '客户端更新 · 已就绪' : '客户端更新']]} />
+      <div hidden={page !== 'safety'}>
+        <SettingsSurface>
+          {/* Group 1: 引擎运行状态 */}
+          <SettingsGroup
+            title="引擎运行状态"
+            actions={
+              <Button
+                variant="secondary"
+                size="sm"
+                data-testid="settings-restart-backend-btn"
+                disabled={!bridgeAvailable || restartingEngine}
+                onClick={onRestartEngine}
+              >
+                <RefreshCw
+                  className={cn('h-3.5 w-3.5', restartingEngine && 'animate-spin')}
+                />
+                <span>{restartingEngine ? '重启中…' : '重启本地引擎'}</span>
+              </Button>
+            }
+            contentClassName="mt-2"
+          >
+            <dl className="mc-engine-status grid grid-cols-2 gap-3 rounded-xl bg-subtle px-5 lg:grid-cols-4">
+              <SettingsKeyValueRow
+                label="服务地址（仅限本机回环）"
+                value={connection?.baseUrl ?? '未连接'}
+                mono
               />
-              <span>{restartingEngine ? '重启中…' : '重启本地引擎'}</span>
-            </Button>
-          }
-          contentClassName="mt-2"
-        >
-          <dl className="divide-y divide-hairline">
-            <SettingsKeyValueRow
-              label="服务地址（仅限本机回环）"
-              value={connection?.baseUrl ?? '未连接'}
-              mono
-            />
-            <SettingsKeyValueRow
-              label="引擎版本"
-              value={versionText ? `v${versionText}` : '—'}
-              mono
-            />
-            <SettingsKeyValueRow
-              label="实时通道"
-              value={formatRealtimeChannelState(wsState)}
-            />
-            <SettingsKeyValueRow
-              label="托管模式"
-              value={formatManagedMode(connection?.mode ?? appStatus?.mode)}
-            />
-          </dl>
-        </SettingsGroup>
+              <SettingsKeyValueRow
+                label="引擎版本"
+                value={versionText ? `v${versionText}` : '—'}
+                mono
+              />
+              <SettingsKeyValueRow
+                label="实时通道"
+                value={formatRealtimeChannelState(wsState)}
+              />
+              <SettingsKeyValueRow
+                label="托管模式"
+                value={formatManagedMode(connection?.mode ?? appStatus?.mode)}
+              />
+            </dl>
+          </SettingsGroup>
 
-        {/* Group 2: 日志与诊断包 */}
-        <SettingsGroup
-          data-testid="diagnostics-export-card"
-          title="日志与诊断包"
-          description="日志按天保留 7 天（上限 50 MB）；诊断包仅含环境、设置快照与最近日志，不含音频、转写、知识库正文与密钥。"
-          actions={
-            <>
-              <Button
-                variant="secondary"
-                size="sm"
-                data-testid="open-logs-dir-btn"
-                disabled={!canOpenLogsDir || openingLogsDir}
-                title={
-                  canOpenLogsDir
-                    ? '在文件管理器中打开日志目录'
-                    : '打开日志目录仅在桌面客户端中可用'
+          {/* Group 2: 日志与诊断包 */}
+          <SettingsGroup
+            data-testid="diagnostics-export-card"
+            title="日志与诊断包"
+            description="日志按天保留 7 天（上限 50 MB）；诊断包仅含环境、设置快照与最近日志，不含音频、转写、知识库正文与密钥。"
+            actions={
+              <>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  data-testid="open-logs-dir-btn"
+                  disabled={!canOpenLogsDir || openingLogsDir}
+                  title={
+                    canOpenLogsDir
+                      ? '在文件管理器中打开日志目录'
+                      : '打开日志目录仅在桌面客户端中可用'
+                  }
+                  onClick={onOpenLogsDirectory}
+                >
+                  {openingLogsDir ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <FolderOpen className="h-3.5 w-3.5" />
+                  )}
+                  <span>打开日志目录</span>
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  data-testid="export-diagnostics-btn"
+                  disabled={!hasApiClient || exportingDiagnostics}
+                  title={
+                    hasApiClient
+                      ? '导出脱敏诊断包（zip）'
+                      : '本地引擎尚未就绪，稍后即可导出'
+                  }
+                  onClick={onExportDiagnostics}
+                >
+                  {exportingDiagnostics ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Download className="h-3.5 w-3.5" />
+                  )}
+                  <span>{exportingDiagnostics ? '正在生成…' : '导出诊断包'}</span>
+                </Button>
+              </>
+            }
+            contentClassName={diagnosticsExportStatus ? 'mt-3' : 'mt-0'}
+          >
+            {diagnosticsExportStatus ? (
+              <SettingsNoticeStrip
+                data-testid="export-diagnostics-status"
+                role="status"
+                tone={diagnosticsExportStatus.kind === 'success' ? 'success' : 'danger'}
+                icon={
+                  diagnosticsExportStatus.kind === 'success' ? (
+                    <CheckCircle2 className="h-4 w-4" />
+                  ) : (
+                    <XCircle className="h-4 w-4" />
+                  )
                 }
-                onClick={onOpenLogsDirectory}
               >
-                {openingLogsDir ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <FolderOpen className="h-3.5 w-3.5" />
-                )}
-                <span>打开日志目录</span>
-              </Button>
-              <Button
-                variant="secondary"
+                <span className="break-all text-ink-primary">
+                  {diagnosticsExportStatus.message}
+                </span>
+              </SettingsNoticeStrip>
+            ) : null}
+          </SettingsGroup>
+
+          {/* Group 3: 本机密钥安全 */}
+          <SettingsGroup
+            title="本机密钥安全"
+            badge={
+              <Badge
+                variant={encryptionEnabled ? 'success' : 'warning'}
                 size="sm"
-                data-testid="export-diagnostics-btn"
-                disabled={!hasApiClient || exportingDiagnostics}
-                title={
-                  hasApiClient
-                    ? '导出脱敏诊断包（zip）'
-                    : '本地引擎尚未就绪，稍后即可导出'
-                }
-                onClick={onExportDiagnostics}
+                shape="pill"
               >
-                {exportingDiagnostics ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Download className="h-3.5 w-3.5" />
-                )}
-                <span>{exportingDiagnostics ? '正在生成…' : '导出诊断包'}</span>
-              </Button>
-            </>
-          }
-          contentClassName={diagnosticsExportStatus ? 'mt-3' : 'mt-0'}
-        >
-          {diagnosticsExportStatus ? (
-            <SettingsNoticeStrip
-              data-testid="export-diagnostics-status"
-              role="status"
-              tone={diagnosticsExportStatus.kind === 'success' ? 'success' : 'danger'}
-              icon={
-                diagnosticsExportStatus.kind === 'success' ? (
-                  <CheckCircle2 className="h-4 w-4" />
-                ) : (
-                  <XCircle className="h-4 w-4" />
-                )
-              }
-            >
-              <span className="break-all text-ink-primary">
-                {diagnosticsExportStatus.message}
-              </span>
-            </SettingsNoticeStrip>
-          ) : null}
-        </SettingsGroup>
+                {encryptionEnabled ? '加密存储已就绪' : '安全存储未就绪（只读）'}
+              </Badge>
+            }
+            description={
+              <>
+                所有 API Key 与 SecretKey 经{' '}
+                <code className="rounded bg-subtle px-1 py-0.5 font-mono text-[11px] text-ink-primary">
+                  safeStorage
+                </code>
+                （Windows DPAPI）加密保存于本机，不留存明文。
+              </>
+            }
+            contentClassName="mt-2"
+          >
+            <dl className="divide-y divide-hairline">
+              <SettingsKeyValueRow
+                label="本地数据目录"
+                value={appStatus?.dataDir || '—'}
+                title={appStatus?.dataDir || undefined}
+                mono
+              />
+              <SettingsKeyValueRow
+                label="已加密配置项"
+                value={`ASR：${settings.asr.has_credentials ? '已配置' : '未配置'} · LLM：${settings.llm.profiles.filter((p) => p.has_api_key).length} 个 · Embedding：${settings.embedding.has_api_key ? '已配置' : '未配置'}`}
+              />
+            </dl>
 
-        {/* Group 3: 本机密钥安全 */}
-        <SettingsGroup
-          title="本机密钥安全"
-          badge={
-            <Badge
-              variant={encryptionEnabled ? 'success' : 'warning'}
-              size="sm"
-              shape="pill"
-            >
-              {encryptionEnabled ? '加密存储已就绪' : '安全存储未就绪（只读）'}
-            </Badge>
-          }
-          description={
-            <>
-              所有 API Key 与 SecretKey 经{' '}
-              <code className="rounded bg-subtle px-1 py-0.5 font-mono text-[11px] text-ink-primary">
-                safeStorage
-              </code>
-              （Windows DPAPI）加密保存于本机，不留存明文。
-            </>
-          }
-          contentClassName="mt-2"
-        >
-          <dl className="divide-y divide-hairline">
-            <SettingsKeyValueRow
-              label="本地数据目录"
-              value={appStatus?.dataDir || '—'}
-              title={appStatus?.dataDir || undefined}
-              mono
-            />
-            <SettingsKeyValueRow
-              label="已加密配置项"
-              value={`ASR：${settings.asr.has_credentials ? '已配置' : '未配置'} · LLM：${settings.llm.profiles.filter((p) => p.has_api_key).length} 个 · Embedding：${settings.embedding.has_api_key ? '已配置' : '未配置'}`}
-            />
-          </dl>
-
-          <div className="mt-2 border-t border-hairline">
-            <SettingsRow
-              className="pb-0"
-              label="清除全部密钥"
-              description="交接设备或重置凭证时，可一键清空本机保存的全部密钥。"
-              control={
-                confirmClearAll ? (
-                  <>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => onSetConfirmClearAll(false)}
-                    >
-                      取消
-                    </Button>
-                    <Button
-                      variant="danger"
-                      size="sm"
-                      data-testid="confirm-clear-all-secrets-btn"
-                      disabled={!hasBridge || clearingAllSecrets}
-                      onClick={onClearAllSecrets}
-                    >
-                      {clearingAllSecrets ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : null}
-                      <span>确认清空全部密钥</span>
-                    </Button>
-                  </>
-                ) : (
+            <div className="mt-2 border-t border-hairline">
+              <SettingsRow
+                className="pb-0"
+                label="清除全部密钥"
+                description="交接设备或重置凭证时，可一键清空本机保存的全部密钥。"
+                control={
                   <Button
                     variant="danger-soft"
                     size="sm"
@@ -329,13 +315,33 @@ export function DiagnosticsSettingsPanel({
                     <Trash2 className="h-3.5 w-3.5" />
                     <span>清除全部加密密钥</span>
                   </Button>
-                )
-              }
-            />
-          </div>
-        </SettingsGroup>
+                }
+              />
+            </div>
+          </SettingsGroup>
 
-        {/* Group 4: 数据发送范围（无卡片套卡片，纯 1px 分割线） */}
+        </SettingsSurface>
+      </div>
+      <Dialog open={confirmClearAll} onOpenChange={next => { if (!clearingAllSecrets) onSetConfirmClearAll(next); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>清除全部加密密钥？</DialogTitle>
+            <DialogDescription>重新配置前，依赖这些密钥的服务将无法使用。会议记录和知识库文件会保留在本机。</DialogDescription>
+          </DialogHeader>
+          <div className="rounded-xl border border-hairline px-4">
+            <SettingsKeyValueRow label="语音识别" value={settings.asr.has_credentials ? settings.asr.provider : '未配置'} />
+            <SettingsKeyValueRow label="解释大模型" value={settings.llm.profiles.filter(p => p.has_api_key).map(p => p.name).join('、') || '未配置'} />
+            <SettingsKeyValueRow label="知识库向量化" value={settings.embedding.has_api_key ? settings.embedding.model : '未配置'} />
+          </div>
+          <DialogFooter>
+            <Button disabled={clearingAllSecrets} onClick={() => onSetConfirmClearAll(false)}>取消</Button>
+            <Button variant="danger" data-testid="confirm-clear-all-secrets-btn" disabled={!hasBridge || clearingAllSecrets} onClick={onClearAllSecrets}>
+              {clearingAllSecrets ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />}确认清除全部密钥
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <div hidden={page !== 'scope'}>
         <SettingsGroup
           data-testid="settings-data-send-scope"
           title="数据发送范围"
@@ -364,7 +370,15 @@ export function DiagnosticsSettingsPanel({
           </div>
         </SettingsGroup>
 
-        {/* Group 5: 客户端更新 */}
+      </div>
+      <div hidden={page !== 'updates'}>
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-hairline p-5">
+          <div><h3 className="font-semibold">Meeting Copilot {updateState?.currentVersion ?? appStatus?.version}</h3>
+            <p className="mt-1 text-[13px] text-ink-secondary">Windows · x64</p>
+          </div>
+          {updateState?.phase === 'disabled' ? <Badge variant="warning">未配置更新源</Badge> : null}
+          {updateState?.availableVersion ? <Badge variant="brand">新版本 {updateState.availableVersion}</Badge> : null}
+        </div>
         <SettingsGroup
           data-testid="update-card"
           title="客户端更新"
@@ -415,7 +429,7 @@ export function DiagnosticsSettingsPanel({
           </p>
 
           {updateState?.phase === 'downloading' &&
-          typeof updateState.progressPercent === 'number' ? (
+            typeof updateState.progressPercent === 'number' ? (
             <div
               data-testid="update-download-progress"
               className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-subtle"
@@ -472,7 +486,7 @@ export function DiagnosticsSettingsPanel({
             </div>
           ) : null}
         </SettingsGroup>
-      </SettingsSurface>
+      </div>
     </div>
   );
 }

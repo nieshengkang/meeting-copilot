@@ -1,0 +1,196 @@
+import { useState } from 'react';
+import { BookOpen, Check, ChevronRight, Clipboard, FileText, ListChecks, MessagesSquare, Milestone, ScanSearch } from 'lucide-react';
+import { Badge, Button, cn } from '../components/ui';
+import type { DecisionEvent } from './decisions';
+import type { AcceptanceDraft, Finding } from './model';
+import type { Report } from './report';
+import type { ReviewSnapshot, Source } from './sources';
+
+export interface ReviewOutput extends Report {
+  snapshot: ReviewSnapshot;
+  sources: Map<string, Source>;
+}
+
+type Inspect = (source: Source) => void;
+
+const eventKind = { proposed: '提议', decided: '决定', changed: '调整', withdrawn: '撤回', pending: '待确认', resolved: '答复' };
+const eventState = { current: '当前记录', superseded: '已被替代', withdrawn: '已撤回', uncertain: '待核对', closed: '已回应' };
+const caseKind = { positive: '正向', boundary: '边界', negative: '反向', exception: '异常' };
+const levels = { attention: '重点核对', review: '待核对', info: '线索' };
+
+function timestamp(ms: number) {
+  const seconds = Math.floor(ms / 1000);
+  return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+}
+
+export function sourceLabel(s: Source) {
+  if ('chunkId' in s) {
+    return [s.filename, s.version, s.heading].filter(Boolean).join(' · ');
+  }
+  return [s.meetingTitle, new Date(s.startedAt).toLocaleDateString('zh-CN'), s.speaker, timestamp(s.startMs)]
+    .filter(Boolean).join(' · ');
+}
+
+function EvidenceLinks({ ids, sources, inspect }: {
+  ids: string[]; sources: Map<string, Source>; inspect: Inspect;
+}) {
+  return (
+    <div className="mt-3 flex flex-wrap gap-1.5">
+      {ids.map(id => {
+        const item = sources.get(id)!;
+        const Icon = 'chunkId' in item ? FileText : MessagesSquare;
+        return (
+          <button type="button" key={id} title={sourceLabel(item)}
+            onClick={() => inspect(item)}
+            className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-md bg-subtle px-2 py-1 text-left text-[11.5px] text-ink-secondary hover:bg-brand-soft hover:text-brand">
+            <Icon className="h-3 w-3 shrink-0" /><span className="truncate">{sourceLabel(item)}</span>
+            <ChevronRight className="h-3 w-3 shrink-0" />
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function Draft({ value, onCopy }: { value: AcceptanceDraft; onCopy: (draft: AcceptanceDraft) => Promise<boolean> }) {
+  const [state, setState] = useState<'idle' | 'checking' | 'done' | 'error'>('idle');
+  return (
+    <>
+      <div className="flex items-start gap-2">
+        <Badge variant="brand" className="shrink-0">{caseKind[value.kind]}</Badge>
+        <h4 className="min-w-0 flex-1 font-semibold">{value.title}</h4>
+        <Button size="xs" variant="ghost" disabled={state === 'checking'} onClick={async () => {
+          setState('checking');
+          setState(await onCopy(value) ? 'done' : 'error');
+        }}>
+          {state === 'done' ? <Check className="h-3 w-3" /> : <Clipboard className="h-3 w-3" />}
+          {state === 'done' ? '已复制' : state === 'checking' ? '核对中…' : '复制草稿'}
+        </Button>
+      </div>
+      <dl className="mt-2 grid grid-cols-[2.5rem_minmax(0,1fr)] gap-y-1 text-ink-secondary">
+        <dt>前提</dt><dd>{value.given}</dd>
+        <dt>操作</dt><dd>{value.when}</dd>
+        <dt>预期</dt><dd>{value.then}</dd>
+      </dl>
+      {state === 'error' && <p role="alert" className="mt-1 text-xs text-status-danger">未能复制，请检查剪贴板权限。</p>}
+    </>
+  );
+}
+
+function Note({ value }: { value: Finding | DecisionEvent }) {
+  const event = 'atId' in value ? value : null;
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant={value.level === 'attention' ? 'warning' : value.level === 'review' ? 'brand' : 'default'}>
+          {event ? eventKind[event.kind] : levels[value.level]}
+        </Badge>
+        <h4 className="font-semibold">{value.title}</h4>
+        {event && <span className="ml-auto text-xs text-ink-muted">{eventState[event.state]}</span>}
+      </div>
+      <p className="mt-2 whitespace-pre-wrap text-ink-secondary">{value.detail}</p>
+      {(value.before || value.after) && (
+        <div className={cn('mt-3 grid gap-2', value.before && value.after && 'xl:grid-cols-2')}>
+          {value.before && <div className="whitespace-pre-wrap rounded-lg bg-subtle p-3">
+            <div className="mb-1 text-xs font-medium text-ink-muted">对照原文</div>{value.before}
+          </div>}
+          {value.after && <div className="whitespace-pre-wrap rounded-lg bg-brand-soft p-3">
+            <div className="mb-1 text-xs font-medium text-brand dark:text-brand-hover">本次表述</div>{value.after}
+          </div>}
+        </div>
+      )}
+    </>
+  );
+}
+
+type Entry = Finding | DecisionEvent | AcceptanceDraft;
+
+function Section({ title, rows, empty, result, inspect, copy }: {
+  title: string; rows: Entry[]; empty: string; result: ReviewOutput; inspect: Inspect;
+  copy: (draft: AcceptanceDraft) => Promise<boolean>;
+}) {
+  const [limit, setLimit] = useState(10);
+  return (
+    <section aria-label={title}>
+      <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold">{title}
+        <span className="text-xs font-normal tabular-nums text-ink-muted">{rows.length}</span>
+      </h3>
+      {!rows.length && <p className="text-xs leading-5 text-ink-muted">{empty}</p>}
+      <div className="space-y-2">
+        {rows.slice(0, limit).map((value, idx) => (
+          <article key={idx} className="rounded-xl border border-hairline bg-surface p-4 text-[13px] leading-[1.7] [overflow-wrap:anywhere]">
+            {'given' in value ? <Draft value={value} onCopy={copy} /> : <Note value={value} />}
+            <EvidenceLinks ids={value.sourceIds} sources={result.sources} inspect={inspect} />
+          </article>
+        ))}
+      </div>
+      {rows.length > limit && <Button className="mt-2" size="sm" onClick={() => setLimit(limit + 20)}>
+        继续显示 · 还剩 {rows.length - limit} 条
+      </Button>}
+    </section>
+  );
+}
+
+const views = [
+  { title: '需求对照', icon: ScanSearch },
+  { title: '决策追踪', icon: Milestone },
+  { title: '研发与测试', icon: ListChecks },
+  { title: '会前准备', icon: BookOpen },
+];
+
+export function ReviewResults({ result, inspect, copy }: {
+  result: ReviewOutput; inspect: Inspect; copy: (draft: AcceptanceDraft) => Promise<boolean>;
+}) {
+  const [view, setView] = useState(0);
+  const { review, decisions, snapshot } = result;
+  const topic = snapshot.scope.topic;
+  const sections: [string, Entry[], string][][] = [
+    [
+      ['需求变更', review.changes, '未找到可以对照的需求表述。可调整关键词或更换基准文档。'],
+      ['业务规则缺口', review.gaps, '暂未识别出明确的规则缺口。'],
+      ['风险与追问', review.risks, '没有匹配的风险提示，请结合原文复核。'],
+    ],
+    [
+      ['未决问题', decisions.open, '没有识别到仍待答复的问题。'],
+      ['决策时间线', decisions.timeline, '未找到带有明确决定、提议或撤回信号的原话。'],
+      ['问题与答复', decisions.resolved, '尚未找到可对应的答复。'],
+    ],
+    [
+      ['技术检查建议', review.impacts, '没有匹配的技术检查建议。'],
+      ['验收用例草稿', review.cases, '没有可生成用例的明确规则。'],
+    ],
+    [
+      ['会前提纲', decisions.brief, '未找到可带入下次会议的决策或问题。'],
+      ['需要带到下一次会议的问题', decisions.open, '尚无关联的未决问题。'],
+    ],
+  ];
+  return (
+    <div>
+      <p className="mb-3 break-words text-xs leading-5 text-ink-secondary">
+        {snapshot.scope.current.title || '未命名会议'} · {topic ? '关键词「' + topic + '」' : '全场评审'} ·
+        {' '}{snapshot.scope.prior.length + 1} 场会议 · {snapshot.scope.documents.length} 份对照文档
+      </p>
+      <nav aria-label="评审视图" className="mb-4 flex flex-wrap gap-1 rounded-xl bg-subtle p-1">
+        {views.map(({ title, icon: Icon }, idx) => (
+          <button key={title} type="button" aria-pressed={view === idx} onClick={() => setView(idx)}
+            className={cn('inline-flex flex-auto items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-[13px] font-medium',
+              view === idx ? 'bg-surface text-brand shadow-sm dark:text-brand-hover' : 'text-ink-secondary hover:text-ink-primary')}>
+            <Icon className="h-3.5 w-3.5" />{title}
+          </button>
+        ))}
+      </nav>
+      <p className="mb-5 text-xs leading-5 text-ink-muted">
+        {view === 0 && (snapshot.scope.documents.length
+          ? '只对照选中的文档。提示来自本地规则，点击出处核对原文。'
+          : '未选对照文档。以下仅为本次会议中的提议，不能据此确认历史变更。')}
+        {view === 1 && '按发言顺序重建。撤回、替代和答复均需核对，未更改原会议记录。'}
+        {view === 2 && '仅依据会议原话起草，未读取代码或接口依赖，也未执行用例。请由研发核实影响范围，补齐预期后再执行。'}
+        {view === 3 && '仅回顾选定会议中的线索。请先确认这些决定是否仍然有效。'}
+      </p>
+      <div className="space-y-6">
+        {sections[view].map(([title, rows, empty]) => <Section
+          key={title} title={title} rows={rows} empty={empty} result={result} inspect={inspect} copy={copy} />)}
+      </div>
+    </div>
+  );
+}

@@ -422,6 +422,30 @@ async def _probe_openai_compat(
     )
 
 
+def _invalid_stream_frame() -> AppError:
+    # A fixed local reason must never be mistaken for a retryable empty answer.
+    return AppError(code=ErrorCode.PROVIDER_UNREACHABLE, status_code=502,
+                    message="Invalid LLM response frame", details={"reason": "invalid_frame"})
+
+
+def _checked_stream_json(data: str) -> Any:
+    def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise _invalid_stream_frame()
+        return obj
+
+    def invalid_constant(_: str) -> None:
+        raise _invalid_stream_frame()
+
+    try:
+        return json.loads(data, object_pairs_hook=unique_object, parse_constant=invalid_constant)
+    except (ValueError, RecursionError):
+        # Keep the source document out of the exception chain.
+        pass
+    raise _invalid_stream_frame()
+
+
 class OpenAICompatLLMProvider(LLMProvider):
     """OpenAI-compatible LLM provider."""
 
@@ -441,6 +465,116 @@ class OpenAICompatLLMProvider(LLMProvider):
         self._api_key = api_key
         self._network_policy = network_policy or NetworkPolicy(mode="direct")
         self._transport = transport
+        self._single_delivery = False
+        self._checked_usage: dict[str, int] = {}
+
+    @property
+    def checked_usage(self) -> dict[str, int]:
+        return dict(self._checked_usage)
+
+    def _check_stream_frame(self, frame: Any) -> None:
+        if not self._single_delivery:
+            return
+        if not isinstance(frame, dict):
+            raise _invalid_stream_frame()
+        # A failed generation can still be billable. Validate its counters
+        # separately, before admitting any of the frame's content.
+        usage = frame.get("usage")
+        counts = _sanitize_usage(usage) or {}
+        # A terminal error may omit one counter, send null, or reset its
+        # totals. Preserve each independently verified cumulative high-water
+        # mark, but do not accept the body of a malformed or regressing frame.
+        regressed = False
+        for name, value in counts.items():
+            if value < self._checked_usage.get(name, 0):
+                regressed = True
+            else:
+                self._checked_usage[name] = value
+        if usage is not None and (
+            not counts or regressed or usage.get("error") is not None
+            or any(key in usage and key not in counts for key in ("prompt_tokens", "completion_tokens", "total_tokens"))
+        ):
+            raise _invalid_stream_frame()
+        if frame.get("error") is not None or frame.keys() - {
+            "id", "object", "created", "model", "system_fingerprint", "service_tier", "provider",
+            "choices", "usage", "error", "request_id", "obfuscation",
+        } or frame.get("object", "chat.completion.chunk") not in ("chat.completion", "chat.completion.chunk"):
+            raise _invalid_stream_frame()
+        choices = frame.get("choices", [])
+        if counts and choices == []:
+            return
+        # The request uses n=1. Never silently discard an additional choice
+        # (including an error/refusal) or select a different choice by index.
+        if not isinstance(choices, list) or len(choices) != 1:
+            raise _invalid_stream_frame()
+        choice = choices[0]
+        if (not isinstance(choice, dict)
+                or choice.keys() - {"index", "delta", "message", "finish_reason", "logprobs"}
+                or type(choice.get("index", 0)) is not int or choice.get("index", 0) != 0
+                or choice.get("finish_reason") not in (None, "stop", "length")
+                or ("delta" in choice) == ("message" in choice)):
+            raise _invalid_stream_frame()
+        item = choice.get("delta", choice.get("message"))
+        if (not isinstance(item, dict)
+                or ("message" in choice and "content" not in item)
+                or item.keys() - {"role", "content", "reasoning_content", "refusal", "tool_calls", "function_call"}
+                or item.get("role", "assistant") != "assistant"
+                or not isinstance(item.get("content"), (str, type(None)))
+                or not isinstance(item.get("reasoning_content"), (str, type(None)))
+                or any(item.get(k) is not None for k in ("refusal", "tool_calls", "function_call"))):
+            raise _invalid_stream_frame()
+
+    async def _checked_events(self, response: httpx.Response) -> AsyncIterator[str]:
+        """A blank line commits an SSE event. Never act on a partial data field."""
+        event: str | None = None
+        data: list[str] = []
+        document: list[str] = []
+        saw_sse = False
+        async for line in response.aiter_lines():
+            if document or (not saw_sse and line.lstrip().startswith("{")):
+                document.append(line)
+                continue
+            if not line:
+                if not data and event is None:
+                    continue
+                kind = event or "message"
+                payload = "\n".join(data).strip()
+                event = None
+                data.clear()
+                if kind == "ping" and payload in ("", "ping", "{}"):
+                    continue
+                if kind != "message":
+                    # Even an explicit error event may carry billable counters.
+                    self._check_stream_frame(_checked_stream_json(payload))
+                    raise _invalid_stream_frame()
+                yield "data:" + payload
+                continue
+            saw_sse = True
+            if line.startswith(":"):
+                continue
+            field, separator, value = line.partition(":")
+            if not separator:
+                raise _invalid_stream_frame()
+            if field == "data":
+                data.append(value.removeprefix(" "))
+            elif field == "event" and event is None and value.strip() in ("message", "ping", "error"):
+                event = value.strip()
+            elif field != "id" and not (field == "retry" and value.strip().isdigit()):
+                raise _invalid_stream_frame()
+        if data or event is not None:
+            # A final unterminated event must not manufacture a [DONE] signal.
+            raise _invalid_stream_frame()
+        if document:
+            yield "\n".join(document)
+
+    def for_checked_stream(self) -> OpenAICompatLLMProvider:
+        """No implicit retransmission after possible delivery (Wave 23)."""
+        from copy import copy
+
+        isolated = copy(self)
+        isolated._single_delivery = True
+        isolated._checked_usage = {}
+        return isolated
 
     @property
     def provider_name(self) -> str:
@@ -473,6 +607,9 @@ class OpenAICompatLLMProvider(LLMProvider):
         timeout_ms: int = 15000,
         temperature: float = 0.2,
     ) -> AsyncIterator[str]:
+        if self._single_delivery:
+            # Map/Reduce reuses this provider for sequential attempts.
+            self._checked_usage.clear()
         normalized_url = _validate_http_url(self._base_url, "LLM")
         cleaned_model = self._model.strip()
         if not cleaned_model:
@@ -519,19 +656,25 @@ class OpenAICompatLLMProvider(LLMProvider):
                                 "temperature": temperature,
                             },
                         ) as response:
-                            if not (200 <= response.status_code < 300):
+                            # Only HTTP 200 carries a completion. Accepted (202)
+                            # may still be processing, even with an empty body.
+                            if not (200 <= response.status_code < 300) or (
+                                self._single_delivery and response.status_code != 200
+                            ):
                                 raise self._network_policy.map_http_status(
                                     response.status_code,
                                     target_label="LLM",
                                     attempt=attempt,
-                                    response_text=await _read_error_body(response, streaming=True),
+                                    response_text=(None if self._single_delivery else
+                                                   await _read_error_body(response, streaming=True)),
                                 )
 
                             saw_sse = False
                             saw_done = False
                             non_sse_lines: list[str] = []
 
-                            async for raw_line in response.aiter_lines():
+                            lines = self._checked_events(response) if self._single_delivery else response.aiter_lines()
+                            async for raw_line in lines:
                                 line = raw_line.strip()
                                 if not line or line.startswith(":"):
                                     continue
@@ -541,24 +684,21 @@ class OpenAICompatLLMProvider(LLMProvider):
                                     if data_str == "[DONE]":
                                         saw_done = True
                                         break
-                                    try:
-                                        chunk_obj = json.loads(data_str)
-                                    except json.JSONDecodeError:
-                                        continue
+                                    if self._single_delivery:
+                                        chunk_obj = _checked_stream_json(data_str)
+                                    else:
+                                        try:
+                                            chunk_obj = json.loads(data_str)
+                                        except json.JSONDecodeError:
+                                            chunk_obj = None
+                                    self._check_stream_frame(chunk_obj)
                                     if not isinstance(chunk_obj, dict):
                                         continue
                                     if chunk_obj.get("error") is not None:
-                                        err_obj = chunk_obj.get("error")
-                                        err_text = ""
-                                        if isinstance(err_obj, dict):
-                                            err_text = str(err_obj.get("message") or err_obj.get("type") or "")
-                                        elif isinstance(err_obj, str):
-                                            err_text = err_obj
-                                        suffix = f": {err_text[:200]}" if err_text else ""
                                         raise AppError(
                                             code=ErrorCode.PROVIDER_UNREACHABLE,
                                             status_code=502,
-                                            message=f"LLM provider returned an error frame in the stream{suffix}",
+                                            message="LLM provider returned an error frame in the stream",
                                             details={"reason": "provider_error_frame"},
                                         )
                                     choices = chunk_obj.get("choices")
@@ -575,13 +715,24 @@ class OpenAICompatLLMProvider(LLMProvider):
                             if not saw_sse and non_sse_lines:
                                 raw_body = "\n".join(non_sse_lines)
                                 try:
-                                    payload = json.loads(raw_body)
+                                    payload = (_checked_stream_json(raw_body) if self._single_delivery
+                                               else json.loads(raw_body))
                                 except json.JSONDecodeError as exc:
                                     raise AppError(
                                         code=ErrorCode.PROVIDER_UNREACHABLE,
                                         status_code=502,
                                         message="LLM provider returned malformed chat completion payload",
                                     ) from exc
+                                self._check_stream_frame(payload)
+                                if self._single_delivery:
+                                    # A standalone JSON response has no [DONE].
+                                    # Require a complete message, not a stray
+                                    # chunk, pending job, or bare usage report.
+                                    choices = payload.get("choices")
+                                    if (not choices or "message" not in choices[0]
+                                            or choices[0].get("finish_reason") not in ("stop", "length")
+                                            or payload.get("object", "chat.completion") != "chat.completion"):
+                                        raise _invalid_stream_frame()
                                 if isinstance(payload, dict):
                                     choices = payload.get("choices")
                                     if isinstance(choices, list) and choices and isinstance(choices[0], dict):
@@ -592,6 +743,11 @@ class OpenAICompatLLMProvider(LLMProvider):
                                                 emitted_any = True
                                                 yield content
 
+                            if self._single_delivery and not saw_sse and not non_sse_lines:
+                                # EOF without a protocol result is not a confirmed empty answer.
+                                raise _invalid_stream_frame()
+                            if self._single_delivery and saw_sse and not saw_done and not emitted_any:
+                                raise _invalid_stream_frame()
                             if saw_sse and not saw_done and emitted_any:
                                 raise AppError(
                                     code=ErrorCode.PROVIDER_UNREACHABLE,
@@ -605,7 +761,8 @@ class OpenAICompatLLMProvider(LLMProvider):
                 except httpx.RemoteProtocolError as exc:
                     if use_pool and not emitted_any and stale_retry == 0:
                         await self._network_policy.discard_pooled_client(attempt)
-                        continue
+                        if not self._single_delivery:
+                            continue
                     error = self._network_policy.map_http_exception(
                         exc,
                         target_label="LLM",
@@ -614,7 +771,8 @@ class OpenAICompatLLMProvider(LLMProvider):
                     )
                     self._network_policy.log_network_failure(error, target_label="LLM")
                     last_error = error
-                    if not emitted_any and self._network_policy.should_retry(attempt, attempts, error):
+                    if (not self._single_delivery and not emitted_any
+                            and self._network_policy.should_retry(attempt, attempts, error)):
                         break
                     raise error from exc
                 except httpx.HTTPError as exc:
@@ -626,7 +784,9 @@ class OpenAICompatLLMProvider(LLMProvider):
                     )
                     self._network_policy.log_network_failure(error, target_label="LLM")
                     last_error = error
-                    if not emitted_any and self._network_policy.should_retry(attempt, attempts, error):
+                    if (not emitted_any
+                            and (not self._single_delivery or isinstance(exc, httpx.ConnectError))
+                            and self._network_policy.should_retry(attempt, attempts, error)):
                         break
                     raise error from exc
 
@@ -921,6 +1081,15 @@ class OpenAICompatEmbeddingProvider(EmbeddingProvider):
         self._api_key = api_key
         self._network_policy = network_policy or NetworkPolicy(mode="direct")
         self._transport = transport
+        self._single_delivery = False
+
+    def for_checked_query(self) -> OpenAICompatEmbeddingProvider:
+        """Constrain meeting retrieval; leave document ingestion policy intact."""
+        from copy import copy
+
+        isolated = copy(self)
+        isolated._single_delivery = True
+        return isolated
 
     @property
     def provider_name(self) -> str:
@@ -1015,7 +1184,7 @@ class OpenAICompatEmbeddingProvider(EmbeddingProvider):
                                     response.status_code,
                                     target_label="Embedding",
                                     attempt=attempt,
-                                    response_text=await _read_error_body(response),
+                                    response_text=None if self._single_delivery else await _read_error_body(response),
                                 )
 
                             try:
@@ -1047,7 +1216,7 @@ class OpenAICompatEmbeddingProvider(EmbeddingProvider):
                     break
                 except AppError as exc:
                     if (
-                        not all_vectors
+                        not self._single_delivery and not all_vectors
                         and self._network_policy.should_retry(attempt, attempts, exc)
                     ):
                         last_error = exc
@@ -1056,7 +1225,8 @@ class OpenAICompatEmbeddingProvider(EmbeddingProvider):
                 except httpx.RemoteProtocolError as exc:
                     if use_pool and not all_vectors and stale_retry == 0:
                         await self._network_policy.discard_pooled_client(attempt)
-                        continue
+                        if not self._single_delivery:
+                            continue
                     error = self._network_policy.map_http_exception(
                         exc,
                         target_label="Embedding",
@@ -1065,7 +1235,8 @@ class OpenAICompatEmbeddingProvider(EmbeddingProvider):
                     )
                     self._network_policy.log_network_failure(error, target_label="Embedding")
                     last_error = error
-                    if not all_vectors and self._network_policy.should_retry(attempt, attempts, error):
+                    if (not self._single_delivery and not all_vectors
+                            and self._network_policy.should_retry(attempt, attempts, error)):
                         break
                     raise error from exc
                 except httpx.HTTPError as exc:
@@ -1077,7 +1248,9 @@ class OpenAICompatEmbeddingProvider(EmbeddingProvider):
                     )
                     self._network_policy.log_network_failure(error, target_label="Embedding")
                     last_error = error
-                    if not all_vectors and self._network_policy.should_retry(attempt, attempts, error):
+                    if (not all_vectors
+                            and (not self._single_delivery or isinstance(exc, httpx.ConnectError))
+                            and self._network_policy.should_retry(attempt, attempts, error)):
                         break
                     raise error from exc
             if done:
