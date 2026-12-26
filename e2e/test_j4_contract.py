@@ -416,3 +416,102 @@ def test_fifty_rows_and_last_key(setup):
     page = post(client, "list", data)
     stale(db)
     post(client, "list", dict(data, cursor=page["next_cursor"]), 409)
+
+
+def test_revision_ceiling_keeps_revoke_and_forget_available(setup):
+    """A19. Drive every version through prepare/commit, including the last allowed one."""
+    db, client, _ = setup
+    current = change(client, draft(db))
+    selection = select("a")
+    for revision in range(2, 34):
+        uid = f"utt_revision_{revision}"
+        text = f"决定新用户首单退款上限为{100 + revision}元。"
+        with db.write_transaction() as conn:
+            conn.execute(
+                """INSERT INTO utterances
+                   (id, meeting_id, speaker_id, channel, text, start_ms, end_ms,
+                    created_at, dm_instance, dm_revision)
+                   VALUES (?, 'mtg_a', 'spk_a', 'loopback', ?, ?, ?,
+                           '2025-01-01T12:00:00Z', lower(hex(randomblob(16))), 1)""",
+                (uid, text, revision * 1000, revision * 1000 + 100),
+            )
+        request = draft(db, "a", "revise", target(current))
+        request["source"].update(utterance_id=uid, end_cp=len(text) - 1)
+        if revision == 33:
+            error = post(client, "prepare", request, 409)["error"]
+            assert error["details"] == {"reason": "limit_reached"}
+        else:
+            current = change(client, request)
+            assert current["revision"] == revision
+    detail = post(
+        client,
+        "detail",
+        {"selection": selection, "decision_id": current["decision_id"], "epoch": current["epoch"]},
+    )
+    assert [v["revision"] for v in detail["versions"]] == list(range(1, 33))
+    assert [v["state"] for v in detail["versions"]] == ["superseded"] * 31 + ["current"]
+    revoked = change(client, {"selection": selection, "action": "revoke", "target": target(current)})
+    assert revoked["outcome"] == "revoked" and revoked["revision"] == 32
+    deleted = change(client, {"selection": selection, "action": "forget", "target": target(revoked)})
+    assert deleted["outcome"] == "forgotten"
+    assert post(client, "list", {"selection": selection, "view": "history"})["items"] == []
+    with repo.snapshot(db) as conn:
+        assert not repo.chain(conn, current["decision_id"])
+        assert not repo.receipt(conn, revoked["operation_id"])
+        assert len(repo.utterances(conn, "mtg_a")) == 33
+
+
+@pytest.fixture
+def statement_counts(setup, monkeypatch):
+    """Observe the server's own connections, excluding fixture setup and the competing writer."""
+    _, client, _ = setup
+    database = client.app.state.database
+    connect = database._connect
+    counts = {"connections": 0, "writes": 0}
+
+    def trace(statement):
+        if statement.strip().upper().startswith("BEGIN IMMEDIATE"):
+            counts["writes"] += 1
+
+    def observed_connect(*, explicit=False):
+        counts["connections"] += 1
+        conn = connect(explicit=explicit)
+        conn.set_trace_callback(trace)
+        return conn
+
+    monkeypatch.setattr(database, "_connect", observed_connect)
+    return counts
+
+
+def test_busy_writer_consumes_ticket_without_automatic_retry(setup, statement_counts):
+    """A21/22. A second real SQLite connection holds the lock through the entire timeout."""
+    db, client, _ = setup
+    pair = ticket(post(client, "prepare", draft(db)))
+    with db.write_transaction() as conn:
+        before = repo.metadata(conn)
+        failure = post(client, "commit", pair, 503)
+        assert failure["error"]["code"] == "MEMORY_UNAVAILABLE"
+    assert statement_counts["writes"] == 1
+    post(client, "commit", pair, 410)
+    assert statement_counts["writes"] == 1
+    with repo.snapshot(db) as conn:
+        assert repo.metadata(conn) == before
+        assert not repo.receipt(conn, pair["operation_id"])
+        assert not list(repo.heads(conn, ["mtg_a"]))
+    assert change(client, draft(db))["revision"] == 1
+
+
+def test_selection_ceiling_rejects_ninth_before_lookup(setup, statement_counts):
+    from j4_server import insert
+
+    db, client, _ = setup
+    with db.write_transaction() as conn:
+        for day, key in enumerate("defgh", 5):
+            insert(conn, key, day, CASES["a"])
+    selection = select("habcdefg")
+    page = post(client, "list", {"selection": selection, "view": "current", "limit": 1})
+    assert page["items"] == []
+    opened = statement_counts["connections"]
+    assert opened > 0
+    post(client, "list", {"selection": select("habcdefgx"), "view": "current", "limit": 1}, 422)
+    assert statement_counts["connections"] == opened
