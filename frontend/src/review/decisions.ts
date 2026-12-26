@@ -6,6 +6,7 @@ export interface DecisionEvent extends Finding {
   kind: 'proposed' | 'decided' | 'changed' | 'withdrawn' | 'pending' | 'resolved';
   state: 'current' | 'superseded' | 'withdrawn' | 'uncertain' | 'closed';
   atId: string;
+  offset?: number;
   /** Speech that explicitly superseded or withdrew this decision. */
   endedBy?: string;
   /** Original qualification attached to this clause, retained in the comparison key. */
@@ -185,7 +186,7 @@ export function traceDecisions(speeches: readonly Speech[], topic: string): Deci
     for (const phrase of decisionPhrases(speech.text, topic)) {
       const event: DecisionEvent = {
         title: phrase.subject, detail: phrase.quote, kind: phrase.kind, state: 'uncertain',
-        level: 'review', atId: speech.id, sourceIds: [speech.id],
+        level: 'review', offset: phrase.offset, atId: speech.id, sourceIds: [speech.id],
         ...(phrase.scope ? { scope: phrase.scope } : {}),
       };
       const subject = key(phrase.subject);

@@ -1,5 +1,7 @@
 # CCR-029 附件一　数据、事务和恢复
 
+> 2026-12-26 · OD-048 CLOSED。K1～K8 全选 A，批准 CCR-029 v0.2、三份附件、G-DOC 和隔离实现范围。以 develop 5840a1b 为开工基线。未授权真实库操作、S14 或发行。 下文保留审批前的计划和估算。
+
 [主文](../CCR-029-confirmed-memory-draft.md) · [协议](PROTOCOL.md) · [验收](ACCEPTANCE.md) ｜ K1～K8 推荐案，待审批。字段表为拟议定义，未执行任何 SQL。
 
 ## 1　存储模型

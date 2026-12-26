@@ -783,6 +783,10 @@ class V1EnhRepository:
             ).fetchone()
             if exists is None:
                 return False
+            if self._db.decision_memory:
+                from .decision_memory_repo import delete_dependencies
+
+                delete_dependencies(conn, meeting_id)
             # Wave 22 (CCR-024 §2.3 #5): explicitly delete action-item tables BEFORE utterances.
             conn.execute("DELETE FROM action_item_requests WHERE meeting_id = ?", (meeting_id,))
             conn.execute("DELETE FROM action_item_suppressions WHERE meeting_id = ?", (meeting_id,))

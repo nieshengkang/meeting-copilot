@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import socket
+import threading
 import sys
 import time
 import weakref
@@ -160,12 +162,18 @@ def create_app(
     audio_provider: AudioCaptureProvider | None = None,
     diarization_provider: SpeakerDiarizationProvider | None = None,
     feature_flags: FeatureFlags | None = None,
+    candidate: bool = False,
+    capability: str | None = None,
 ) -> FastAPI:
     """Create and wire the Meeting Copilot FastAPI application."""
     runtime_config = config or RuntimeConfig.from_env()
     resolved_flags = feature_flags or FeatureFlags.from_runtime_config(runtime_config)
     secret_store = InMemorySecretStore()
-    database = Database(runtime_config.db_path)
+    if candidate and runtime_config.data_dir.name != "j4-candidate":
+        raise ConfigError("Invalid isolated directory")
+    enabled = candidate and bool(capability and re.fullmatch("[a-f0-9]{64}", capability))
+    database = Database(runtime_config.db_path, decision_memory=candidate,
+                        sign_sources=enabled and runtime_config.runtime_profile == "production")
     settings_repo = SettingsRepository(database)
     kb_repo = KBRepository(database)
     meeting_repo = MeetingRepository(database)
@@ -181,6 +189,17 @@ def create_app(
 
     # Holder so V1EnhService can query RealtimeService active status without circular construction
     realtime_holder: list[RealtimeService] = []
+    memory = None
+    if enabled:
+        from app.domain.decision_memory.service import Memory
+
+        memory = Memory(database)
+
+    def on_delete(mid: str) -> None:
+        if memory is not None:
+            memory.invalidate()
+        explain_service.invalidate_meeting(mid)
+
     v1enh_service = V1EnhService(
         v1enh_repo=v1enh_repo,
         meeting_repo=meeting_repo,
@@ -190,7 +209,7 @@ def create_app(
         secret_store=secret_store,
         provider_registry=provider_registry,
         summary_evidence_fn=lambda row: explain_service.verified_sources.resolve(row),
-        on_meeting_deleted=lambda mid: explain_service.invalidate_meeting(mid),
+        on_meeting_deleted=on_delete,
         is_meeting_active_fn=lambda mid: bool(
             realtime_holder and realtime_holder[0].is_meeting_active(mid)
         ),
@@ -267,6 +286,7 @@ def create_app(
     secret_filter = SecretRedactingFilter(
         secret_values_provider=lambda: [
             runtime_config.auth_token,
+            *([capability] if capability else []),
             *secret_store.iter_secret_values(),
         ]
     )
@@ -355,6 +375,11 @@ def create_app(
     app.include_router(settings_router)
     app.include_router(secrets_router)
     app.include_router(connectivity_router)
+    if memory is not None:
+        from app.api.routes_decision_memory import MemoryRoutes
+
+        app.add_middleware(MemoryRoutes, service=memory,
+                           token=runtime_config.auth_token, capability=capability)
     app.include_router(network_router)
     app.include_router(kb_router)
     app.include_router(realtime_router)
@@ -394,10 +419,29 @@ class _ReadySignalingServer(uvicorn.Server):
         self._on_ready(bound_host, bound_port)
 
 
-def run_server(config: RuntimeConfig | None = None) -> None:
+def _pipe_capability(stream) -> str | None:
+    frames = []
+
+    def read():
+        try:
+            with stream:
+                frames.append(stream.read(71))
+        except (ValueError, OSError):
+            pass
+
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    reader.join(timeout=2)
+    if reader.is_alive() or not frames:
+        return None
+    frame = re.fullmatch(rb"J4/1 ([a-f0-9]{64})\n", frames[0])
+    return frame[1].decode() if frame else None
+
+
+def run_server(config: RuntimeConfig | None = None, *, candidate: bool = False) -> None:
     """Start the local uvicorn server on 127.0.0.1 and emit stdout readiness JSON."""
     runtime_config = config or RuntimeConfig.from_env()
-    app = create_app(runtime_config)
+    app = create_app(runtime_config, candidate=True, capability=_pipe_capability(sys.stdin.buffer)) if candidate else create_app(runtime_config)
     configure_logging(
         level=runtime_config.log_level,
         secret_filter=app.state.secret_filter,
@@ -418,7 +462,7 @@ def run_server(config: RuntimeConfig | None = None) -> None:
         host=runtime_config.host,
         port=runtime_config.port,
         log_config=None,
-        access_log=True,
+        access_log=not candidate,
     )
     server = _ReadySignalingServer(uv_config, on_ready=_emit_ready)
     server.run()
@@ -432,7 +476,10 @@ def main() -> None:
         sys.stderr.flush()
         raise SystemExit(2) from exc
 
-    run_server(config)
+    if sys.argv[1:] == ["--j4-candidate"]:
+        run_server(config, candidate=True)
+    else:
+        run_server(config)
 
 
 if __name__ == "__main__":

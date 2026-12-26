@@ -225,4 +225,13 @@ const copilotBridge: CopilotBridgeApi = {
     >,
 };
 
+// Supplied only by the isolated esbuild inject step. The ordinary sandbox
+// preload remains self-contained and never imports a relative runtime module.
+declare const decisionMemory: import('./decisionMemoryTypes').DecisionMemory;
+declare const J4_BUILD_ENABLED: boolean;
+if (typeof J4_BUILD_ENABLED !== 'undefined' && J4_BUILD_ENABLED && process.isMainFrame &&
+    process.argv.includes('--j4-main') && location.protocol === 'file:') {
+  copilotBridge.decisionMemory = decisionMemory;
+}
+
 contextBridge.exposeInMainWorld('copilotBridge', copilotBridge);

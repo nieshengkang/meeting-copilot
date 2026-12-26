@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import secrets
 import time
 import uuid
 from collections.abc import Sequence
@@ -12,6 +13,7 @@ from typing import Any
 
 import numpy as np
 
+from app.storage import decision_memory_repo as memory
 from app.storage.database import (
     DEFAULT_SPEAKER_OTHER_COLOR,
     DEFAULT_SPEAKER_OTHER_ID,
@@ -220,6 +222,17 @@ class MeetingRepository:
     def __init__(self, db: Database) -> None:
         self._db = db
 
+    @property
+    def can_sign_sources(self) -> bool:
+        return self._db.sign_sources
+
+    def rename_meeting(self, meeting_id: str, title: str) -> None:
+        with self._db.write_transaction() as conn:
+            changed = conn.execute("UPDATE meetings SET title=? WHERE id=? AND title!=?",
+                                   (title, meeting_id, title)).rowcount
+            if changed and self._db.decision_memory:
+                memory.display_changed(conn)
+
     def create_meeting(
         self,
         *,
@@ -272,7 +285,12 @@ class MeetingRepository:
         from the latest persisted utterance `end_ms` so history display remains accurate.
         """
         timestamp = ended_at or utc_now_iso()
-        with self._db.connection() as conn:
+        with self._db.write_transaction() as conn:
+            if self._db.decision_memory:
+                ids = [r[0] for r in conn.execute("""SELECT u.id FROM utterances u JOIN meetings m
+                       ON m.id=u.meeting_id WHERE m.status IN ('active','paused')""")]
+                memory.invalidate(conn, ids)
+                conn.execute("UPDATE meetings SET dm_completed=0 WHERE status IN ('active','paused')")
             cur = conn.execute(
                 """
                 UPDATE meetings
@@ -307,6 +325,7 @@ class MeetingRepository:
         status: str,
         ended_at: str | None = None,
         duration_s: int | None = None,
+        trusted_stop: bool = False,
     ) -> MeetingRecord | None:
         updates = ["status = ?"]
         params: list[Any] = [status]
@@ -318,7 +337,23 @@ class MeetingRepository:
             params.append(max(0, int(duration_s)))
         params.append(meeting_id)
 
-        with self._db.connection() as conn:
+        with self._db.write_transaction() as conn:
+            if self._db.decision_memory:
+                previous = conn.execute("SELECT * FROM meetings WHERE id=?", (meeting_id,)).fetchone()
+                if not previous:
+                    return None
+                if status != previous["status"] or (ended_at and ended_at != previous["ended_at"]):
+                    completion = (self.can_sign_sources and trusted_stop
+                                  and previous["status"] in {"active", "paused"}
+                                  and previous["ended_at"] is None and memory.eligible_meeting({
+                                      **dict(previous), "status": status, "ended_at": ended_at,
+                                      "dm_completed": 1,
+                                  }))
+                    updates.append("dm_completed = ?")
+                    params.insert(-1, int(completion))
+                    memory.invalidate(conn, [r[0] for r in conn.execute(
+                        "SELECT id FROM utterances WHERE meeting_id=?", (meeting_id,)
+                    )])
             cur = conn.execute(
                 f"UPDATE meetings SET {', '.join(updates)} WHERE id = ?",
                 params,
@@ -610,7 +645,12 @@ class MeetingRepository:
 
     def rename_speaker(self, speaker_id: str, name: str) -> SpeakerRecord | None:
         now = utc_now_iso()
-        with self._db.connection() as conn:
+        with self._db.write_transaction() as conn:
+            if self._db.decision_memory and conn.execute(
+                """SELECT 1 FROM utterances u JOIN speakers s ON s.id=u.speaker_id
+                   WHERE u.speaker_id=? AND s.name!=? LIMIT 1""", (speaker_id, name)
+            ).fetchone():
+                memory.display_changed(conn)
             cur = conn.execute(
                 """
                 UPDATE speakers
@@ -646,9 +686,17 @@ class MeetingRepository:
         start_ms: int,
         end_ms: int,
         speaker_confidence: float = 1.0,
+        trusted_final: bool = False,
     ) -> UtteranceView:
         now = utc_now_iso()
-        with self._db.connection() as conn:
+        with self._db.write_transaction() as conn:
+            sign = False
+            if self._db.decision_memory:
+                meeting = conn.execute("SELECT source_mode,status FROM meetings WHERE id=?",
+                                       (meeting_id,)).fetchone()
+                if not meeting or meeting["status"] not in {"active", "paused"}:
+                    raise ValueError("Invalid transcript session")
+                sign = self.can_sign_sources and trusted_final and meeting["source_mode"] == "live"
             conn.execute(
                 """
                 INSERT INTO utterances (
@@ -669,6 +717,10 @@ class MeetingRepository:
                     now,
                 ),
             )
+            if sign:
+                conn.execute("""UPDATE utterances SET dm_instance=?,dm_revision=1
+                                WHERE id=? AND meeting_id=? AND dm_instance IS NULL""",
+                             (secrets.token_hex(16), utterance_id, meeting_id))
             row = conn.execute(
                 """
                 SELECT
@@ -748,7 +800,11 @@ class MeetingRepository:
         speaker_id: str,
         speaker_confidence: float = 1.0,
     ) -> UtteranceView | None:
-        with self._db.connection() as conn:
+        with self._db.write_transaction() as conn:
+            if self._db.decision_memory and conn.execute(
+                "SELECT 1 FROM utterances WHERE id=? AND speaker_id!=?", (utterance_id, speaker_id)
+            ).fetchone():
+                memory.invalidate(conn, [utterance_id])
             cur = conn.execute(
                 """
                 UPDATE utterances
@@ -1013,6 +1069,9 @@ class MeetingRepository:
                 changed.append(utterance_id)
                 source_ids.add(current_id)
                 target_ids.add(target_id)
+
+            if self._db.decision_memory:
+                memory.invalidate(conn, changed)
 
             # 3) Derived segments: primary speaker follows the segment's first utterance.
             if changed:
