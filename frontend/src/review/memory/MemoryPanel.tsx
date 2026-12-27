@@ -162,7 +162,8 @@ export default function MemoryPanel({ bridge, result, inspect }: {
 
   return <section aria-label="本机已确认" className="mb-6 space-y-3 rounded-xl border border-hairline p-4 text-[13px] leading-6 [overflow-wrap:anywhere]">
     <h3 className="text-sm font-semibold">本机已确认</h3>
-    {pauseNewVersions && <p>已暂停新增确认、修订、重新确认和记录业务撤回。仍可查阅、撤销本人确认或删除整条记忆。</p>}
+    {pauseNewVersions && <p>已暂停新增确认、修订、重新确认和记录业务撤回。仍可查阅、撤销本人确认或删除整条记忆。
+      历史确认仅反映当时的判断，当前是否仍有依据须重新核对原话。</p>}
     <p className="text-ink-secondary">仅查询所选会议和关键词。本人确认不代表正式审批。记录留在本机，直至删除整条记忆或随来源清除，不自动导出。</p>
     <fieldset disabled={busy} className="min-w-0 space-y-3">
       {choices.length > 0 && <label className="block">选择主会中的完整决定或撤回原话

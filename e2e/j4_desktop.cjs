@@ -185,6 +185,7 @@ if (!process.versions.electron) {
     await mount('a');
     if (mode === 'managed') {
       await has('已暂停新增确认');
+      await has('历史确认仅反映当时的判断');
       assert(await js("!document.querySelector('select,input')"));
       await click('查阅生效决定');
       await has('第 1 版');
