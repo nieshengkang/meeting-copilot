@@ -11,12 +11,25 @@ from time import monotonic_ns, sleep
 from typing import Callable
 
 from win_api import BOOL, DWORD, HANDLE, INVALID, Native, owned, valid
-from win_peer import Process, _primary
-from wire import Rejected, ident, require
+from win_peer import Process, Token, _primary
+from wire import Rejected, encode, ident, integer, require, sha
 
 _KILL_ON_CLOSE = 0x2000
 _WORKERS = {"desktop", "browser", "renderer", "count", "judge", "first_score",
             "review", "surface", "answer", "observation"}
+
+
+def process_ref(process):
+    """Bind all pinned Win32 identity fields without writing paths or token values to W1."""
+    require(type(process) is Process and type(process.token) is Token)
+    token = process.token
+    # FILETIME and LUIDs are wider than wire integers. Preserve all bits.
+    for value in (process.created, token.auth_id, token.token_id):
+        require(type(value) is int and 0 < value < 2**64)
+    return sha(encode(dict(pid=integer(process.pid, 1), created=str(process.created),
+                           image=process.image, sid=token.sid, logon=token.logon_sid,
+                           auth=str(token.auth_id), token=str(token.token_id),
+                           session=integer(token.session))))
 
 
 class Limits(c.Structure):
@@ -108,9 +121,12 @@ class Job:
         if handle is not None:
             require(self._api.CloseHandle(handle))
 
-    def _verify(self, child, launch, role, check):
+    def _verify(self, child, launch, role, check, expected):
         require(not self._sealed.is_set() and child.job == self.ref and child.role == role
                 and child.launch == launch and type(child.identity) is Process)
+        if role == "judge":
+            require(child.identity.token.session == 0 and
+                    process_ref(child.identity) == expected, "DENIED")
         require(type(child.approved) is tuple and child.approved == child.inherited and
                 len({valid(h) for h in child.inherited}) == len(child.inherited))
         require(type(child.deadline_ns) is int and child.deadline_ns > monotonic_ns())
@@ -120,7 +136,7 @@ class Job:
         require(self._api.GetProcessIdOfThread(child.thread) == child.identity.pid)
         require(not self._sealed.is_set() and child.deadline_ns > monotonic_ns())
 
-    def start(self, launch, role, check):
+    def start(self, launch, role, check, *, expected=None):
         require(ident(role) in _WORKERS and callable(check))
         with self._lock:
             require(not self._sealed.is_set() and ident(launch) not in self._seen)
@@ -138,9 +154,9 @@ class Job:
                 try:
                     require(child.thread != process)
                     with owned(api, child.thread) as thread:
-                        self._verify(child, launch, role, check)
+                        self._verify(child, launch, role, check, expected)
                         require(api.AssignProcessToJobObject(self._handle, process))
-                        self._verify(child, launch, role, check)
+                        self._verify(child, launch, role, check, expected)
                         member = BOOL()
                         require(api.IsProcessInJob(process, self._handle, c.byref(member))
                                 and member.value == 1)

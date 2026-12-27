@@ -58,7 +58,7 @@ def names(values):
     return result
 
 
-def intent(data, role, stage, action, group, columns, audience, kind, object_ref):
+def intent(data, role, stage, action, group, columns, audience, kind, object_ref, *, drill=None):
     subject = data["roles"][ident(role)]
     selected = names(columns)
     require(type(group) is str or (type(group) is tuple and len(group) > 1))
@@ -76,7 +76,16 @@ def intent(data, role, stage, action, group, columns, audience, kind, object_ref
         if kind is None:
             require(len(candidates) == 1)
             kind = candidates[0]
-        require(ident(kind) in candidates and kind in data["plan"]["prefix"])
+        prefix = data["plan"]["prefix"]
+        require(ident(kind) in candidates)
+        if kind not in prefix:
+            require(data["plan"]["scope"] == "05.3" and data["plan"]["profile"] == "pilot")
+            require((drill=="disconnect" and len(prefix)==14 and kind=="timing_collected"
+                     and role in ("X","Y") and selected=={"prompt","source"}) or
+                    (drill=="wrong_signature" and len(prefix)==19 and kind=="verdict"
+                     and role=="V" and selected=={"count","proof"}) or
+                    (drill=="wrong_ticket" and role=="V" and
+                     (len(prefix),kind) in ((9,"start_quality"),(13,"start_timing"))))
     if role in ("X", "Y") or object_ref is not None:
         ident(object_ref)
     return dict(object_ref=object_ref, subject_ref=subject, role=role, stage=stage, action=action, kind=kind,

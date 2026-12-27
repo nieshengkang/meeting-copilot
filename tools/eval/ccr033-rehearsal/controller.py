@@ -63,7 +63,12 @@ class Controller:
             action = self._pending
             require(limits == action.limits and root == action.root and parents == action.parents and
                     action.scope == permit.scope and number == action.number, "CONFLICT")
+            managed = getattr(records, "_managed", None)
+            if managed:
+                require(peer.entry.kind is None, "DENIED")
             _, raw = peer.receive()
+            if managed:
+                raw = managed.take(root, len(action.refs))
             self.authority.reauthorize(peer, permit)
             complete = action.take(records, peer, permit, raw)
             if complete:
@@ -114,6 +119,10 @@ class Controller:
         """Internal read for a sealed processor. No original is sent through peer."""
         with self._writer:
             try:
+                if source in ("quality_lock", "timing_lock"):
+                    require(self.sequence[-1:] == ("review_lock",) and permit.role == "V"
+                            and permit.audience == "V" and permit.kind == "verdict"
+                            and permit.fields == {"count", "proof"}, "DENIED")
                 row = self._records.at(ident(source))
                 self._source(peer, permit, row)
                 obj = self._records.original(source)

@@ -396,6 +396,9 @@ class Registry(IntakeOffice):
 
     def issue(self, permit, stage_no, parents, content_ref):
         ref = super().issue(permit,stage_no,parents,content_ref)
+        if permit.stage == "A21" and hasattr(self,"a21_at"):
+            for row in self.receipts:
+                row["approved_at"] = self.a21_at
         if permit.kind=="F" and hasattr(self,"short"):
             self.ticket["expires"] = self.short
             for row in self.receipts:
@@ -404,6 +407,9 @@ class Registry(IntakeOffice):
 
     def __call__(self,operation,**params):
         purpose = params.get("purpose")
+        if operation == "current" and purpose in ("review_proof", "review_audience"):
+            from test_reconcile import reply
+            return reply(self, **params)
         if operation == "current" and purpose == "ballot_history":
             return dict(refs=list(self.histories[params["actor"]]))
         if operation == "current" and purpose == "track_event":
@@ -411,7 +417,7 @@ class Registry(IntakeOffice):
         if operation == "current" and purpose == "first_score":
             require(params["binding"]["result_ref"] == self.score_ref)
             return dict(binding=params["binding"],processor_ref="isolated",
-                        receipt="scoreReceipt",expires=END)
+                        receipt=getattr(self,"first_receipt","scoreReceipt"),expires=END)
         if operation == "current" and purpose == "freeze_material":
             expected = params["binding"]
             rows = [dict(id="side"+r,signer="person"+r,

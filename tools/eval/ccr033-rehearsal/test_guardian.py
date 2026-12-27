@@ -186,7 +186,11 @@ class GuardianTests(unittest.TestCase):
             g.beat()
             roles = ("count", "judge", "answer", "surface", "browser", "renderer", "review")
             for role in roles:
-                self.assertEqual(g.start(role, role), role)
+                expected = None
+                if role == "judge":
+                    f.jobs.role = registration(desktop=None).client
+                    expected = jobs.process_ref(f.jobs.role)
+                self.assertEqual(g.start(role, role, expected=expected), role)
                 self.assertTrue(f.jobs.resumed)
             self.assertEqual(g.finish(), {"receipt": "clearRecorded"})
             self.assertTrue(f.jobs.killed)
@@ -234,7 +238,9 @@ class GuardianTests(unittest.TestCase):
                     self.assertFalse(g.wait())
                     self.assertIn("terminate", g.snapshot()["cut"]["failed"])
                 else:
-                    self.assertRaises(Rejected, g.start, "judge", "judge")
+                    f.jobs.role = registration(desktop=None).client
+                    self.assertRaises(Rejected, g.start, "judge", "judge",
+                                      expected=jobs.process_ref(f.jobs.role))
                     self.assertFalse(f.jobs.resumed)
                     self.assertTrue(g.wait())
                 self.assertRaises(Rejected, g.start, "browser", "browser")

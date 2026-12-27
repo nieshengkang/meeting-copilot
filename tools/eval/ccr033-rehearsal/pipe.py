@@ -47,7 +47,7 @@ class Pipe:
         require(remaining > 0, "DENIED")
         return min((remaining + 999_999) // 1_000_000, _POLL_MS)
 
-    def _op(self, fn, *args, connecting=False):
+    def _op(self, fn, *args, connecting=False, on_result=None):
         """Drain canceled I/O before allowing buffers or the event to disappear."""
         api = self.api
         with owned(api, api.CreateEventW(None, True, False, None)) as event:
@@ -76,14 +76,25 @@ class Pipe:
                     raise
             require(api.GetOverlappedResult(self.handle, ref, c.byref(count), False),
                     "INCOMPLETE")
+            # Capture only the final successful read, before any external
+            # registry check, handle cleanup or copy of the completed buffer.
+            # A failed post-read check still discards the entire transfer.
+            if on_result is not None:
+                on_result(count.value)
             self._timeout()
             return count.value
 
-    def read(self, n):
+    def read(self, n, *, on_complete=None):
         buf = c.create_string_buffer(n)
         pos = 0
+
+        def completed(done):
+            if pos + done == n:
+                on_complete()
+
         while pos < n:
-            done = self._op(self.api.ReadFile, c.byref(buf, pos), n - pos, None)
+            done = self._op(self.api.ReadFile, c.byref(buf, pos), n - pos, None,
+                            on_result=completed if on_complete is not None else None)
             require(0 < done <= n - pos, "INCOMPLETE")
             pos += done
         return buf.raw
@@ -93,12 +104,24 @@ class Pipe:
         n = self._op(self.api.WriteFile, buf, len(data), None)
         require(n == len(data), "INCOMPLETE")
 
-    def read_frame(self, *, business=False, expected=None):
+    def read_frame(self, *, business=False, expected=None, on_complete=None):
         prefix = self.read(4)
         n = int.from_bytes(prefix, "big")
         require(0 < n <= (BUSINESS if business else CONTROL))
         require(expected is None or n == expected, "CONFLICT")
-        return prefix + self.read(n)
+        return prefix + self.read(n, on_complete=on_complete)
+
+    def read_timed_frame(self, *, expected, clock):
+        """Timestamp only the final payload byte, never the frame length."""
+        tick = None
+
+        def capture():
+            nonlocal tick
+            tick = clock()
+
+        data = self.read_frame(business=True, expected=expected, on_complete=capture)
+        require(tick is not None, "INCOMPLETE")
+        return data, tick
 
     def empty(self):
         n = DWORD()

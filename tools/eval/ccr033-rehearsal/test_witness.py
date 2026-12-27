@@ -22,6 +22,7 @@ class Replay:
         self.state = None
         self.calls = []
         self.count = 0
+        self.occupation = []
         self.mutate = None
 
     def advance(self, ms):
@@ -51,8 +52,11 @@ class Replay:
         else:
             require(not self.state["stop_seq"])
         if op == "reserve":
+            if not self.count:
+                self.first_hold = deepcopy(req)
             self.count += 1
             result = {"reservation": f"held_{self.count}"}
+            self.occupation.append(dict(request=request, **result))
         elif op == "recognize":
             self.state["seq"] += 1
             result = {"receipt": f"ok_{params['reservation']}"}

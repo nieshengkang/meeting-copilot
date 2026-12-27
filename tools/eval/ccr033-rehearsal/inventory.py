@@ -57,6 +57,19 @@ _LIMITED = {
 }
 
 
+_DESK_BASE = frozenset(("desk.html","desk.css","desk.js"))
+_DESK_SCRIPT = dict(admit=None, discover=None, inspect=None, align="calibrate.js",
+                    resolve="calibrate.js", calibrate="calibrate.js",
+                    marks="marks.js", blind="blind.js")
+
+
+def desk_files(kind):
+    """Executable desk script and non-import reads needed for this single task."""
+    require(kind in _DESK_SCRIPT, "DENIED")
+    extra = _DESK_SCRIPT[kind]
+    return _DESK_BASE | ({extra} if extra else set())
+
+
 def imports(name, raw, available=ALL):
     """Check direct edges. No dynamically supplied import names."""
     source = raw.decode("utf-8")
@@ -95,6 +108,15 @@ def imports(name, raw, available=ALL):
             else:
                 require(target.startswith("./") and target[2:] in available, "DENIED")
                 result.add(target[2:])
+        if name == "desk.cjs":
+            # Include the host's file reads, not just CommonJS imports. The
+            # full static union is narrowed by desk_files for each handoff.
+            expected = frozenset().union(*(desk_files(kind) for kind in _DESK_SCRIPT))
+            literal = frozenset(re.findall(r"""['"]([A-Za-z0-9_.-]+\.(?:js|css|html))['"]""",
+                                            source))
+            require(not source.strip() or literal == expected, "DENIED")
+            require(expected <= available)
+            result.update(expected)
     return frozenset(result)
 
 

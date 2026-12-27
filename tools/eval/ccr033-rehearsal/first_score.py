@@ -527,5 +527,6 @@ def validate_stage(records, kind, payload):
             ident(confirmation["processor_ref"]) not in decode(original)["roles"].values() and
             ident(confirmation["receipt"]) != tracks_receipt, "DENIED")
     expiry = min(integer(confirmation["expires"]), integer(frozen["expires"]))
+    release._first_score = (sha(encode(confirmation)), confirmation["processor_ref"])
     records.w.now().check(0, expiry)
     return expiry

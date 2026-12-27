@@ -15,9 +15,9 @@ if __name__ == "__main__":
 # The directory stays read-only, with no bytecode cache, throughout its lifetime.
 _BOOT = {
     "bundle": "e9d5d6eef9c1d1e592ff7b8ef2f18f4fd30caa4f93d4eb4cc25db149e94b3462",
-    "inventory": "a0fc5535ace7f5ff60a27914c1b7f21164776324bea29ed0e34e91f7cc281555",
+    "inventory": "afe7a330099382156993c3332d2e3d4e545f2a776a8f94324489df2dc54f78ac",
     "handoff": "38401a963c5ca2c7fd6a24a340759a7bdf26c6a1110c5181bda4c6c7671faa15",
-    "pipe": "4413a7ad03918e934a5285879f6dc3d4b0a8d6b5581c37c892ccac168b0eb708",
+    "pipe": "8830cf0e04722fa064ff6b301171cde1c8dc2484c273ada42093876604799c2e",
     "win_peer": "3eef8d854fe71d75e3c13bf809fa6f6bf1ceb1cf7358e93de954e046f8574848",
     "win_api": "8d1f27138c1e1f18461d36d83918ba6c14a7226565249cfa4500c5b42a1dbd27",
     "witness": "6a737879e55f073f2800762d4c238dd610111f697cdc57f48454ad93886054b7",
@@ -88,3 +88,16 @@ def bootstrap(issue, stop, launch):
         except Exception:
             pass
         raise Rejected("DENIED") from None
+
+
+def open_run(issue, stop, launch, *, protection, material):
+    """Sole business entry in the verified non-interactive controller host."""
+    witness, scope, _, build = bootstrap(issue, stop, launch)
+    try:
+        from rehearsal import attach
+        return attach(witness, scope, build, protection=protection, emergency=stop,
+                      material=material)
+    except Exception:
+        if not witness.closed:
+            witness.call("stop", reason="composition")
+        raise PermissionError("DENIED") from None

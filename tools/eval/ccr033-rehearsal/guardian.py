@@ -131,9 +131,9 @@ class Guardian:
             self.stop("disconnected")
             raise Rejected("DENIED") from None
 
-    def start(self, launch, role):
+    def start(self, launch, role, *, expected=None):
         try:
-            return self._job.start(launch, role, self.check)
+            return self._job.start(launch, role, self.check, expected=expected)
         except Exception:
             self.stop("startup")
             raise Rejected("DENIED") from None

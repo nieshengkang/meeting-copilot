@@ -92,6 +92,7 @@ class Authority:
         self._scope, self._tool_ref = scope, tool_ref
         self._pin, self._lost, self._lock = None, Event(), Lock()
         self._bindings = {}
+        self._pilot_drill = None
         self._confirmed, self._tickets = {}, {}
         self._registration()
 
@@ -186,7 +187,13 @@ class Authority:
         role = self._peer(peer, data)
         require(peer.entry.action == action)
         connection = self._connection(peer)
-        query = intent(data, role, stage, action, group, fields, audience, kind, object_ref)
+        drill = None
+        if self._pilot_drill is not None:
+            trigger, count, _ = self._pilot_drill
+            if self._w.seq == count and peer.entry.kind is None:
+                drill = trigger
+        query = intent(data, role, stage, action, group, fields, audience, kind, object_ref,
+                       drill=drill)
         require(peer.entry.kind is None or peer.entry.kind == query["kind"])
         with self._lock:
             previous = self._bindings.get(connection)
@@ -235,6 +242,7 @@ class Authority:
     def confirm(self, peer, permit, kind, ticket_ref=None, *, stage_no, parents,
                 content_ref, audience=None):
         self.reauthorize(peer, permit)
+        require(kind in self._registration()[0]["plan"]["prefix"], "DENIED")
         request = binding(self._w.domain, permit, kind, stage_no, parents, content_ref, audience)
         if ticket_ref is not None:
             ident(ticket_ref)
@@ -278,3 +286,42 @@ class Authority:
             # first so neither this approval nor its handoff can be reused.
             self._fail()
             raise
+
+    @_denied
+    def rejected_drill(self, peer, permit, *, stage_no, parents, content_ref, ticket_ref):
+        """Verify the nominated negative, without issuing an Approval or caching a ticket."""
+        self.reauthorize(peer, permit)
+        data, end = self._registration()
+        trigger, length, manifest = self._pilot_drill
+        kind = permit.kind
+        require(data["plan"]["scope"] == "05.3" and self._w.seq == length
+                and (trigger, length, kind) in {
+                    ("wrong_ticket", 9, "start_quality"), ("wrong_ticket", 13, "start_timing"),
+                    ("wrong_signature", 19, "verdict")} and peer.entry.kind is None)
+        request = binding(self._w.domain, permit, kind, stage_no, parents, content_ref, None)
+        payload = self._call("confirm", request=request, ticket_ref=ident(ticket_ref))
+        self.reauthorize(peer, permit)
+        # A provider gap, failed RPC, or unrelated negative is not this exercise.
+        actual = ident(payload["ticket"]["ticket_ref"])
+        if trigger == "wrong_ticket":
+            require(actual != ticket_ref)
+            verified(data, request, actual, payload, self._w.now(), min(end, permit.expires))
+        else:
+            signer = fields(payload, "ticket receipts")["receipts"][-1]
+            require(payload["ticket"]["ticket_ref"] == ticket_ref and signer["signer"]=="chief"
+                    and ident(signer["subject_ref"]) != data["plan"]["approvers"]["chief"])
+            # Local validation negative control only. It is never retained or
+            # used to produce a grant. Reject unrelated defects in the sample.
+            from copy import deepcopy
+            control = deepcopy(payload)
+            control["receipts"][-1]["subject_ref"] = data["plan"]["approvers"]["chief"]
+            verified(data, request, ticket_ref, control, self._w.now(), min(end, permit.expires))
+        try:
+            verified(data, request, ticket_ref, payload, self._w.now(), min(end, permit.expires))
+        except Rejected:
+            self.reauthorize(peer, permit)
+            receipt = self._call("reserve", purpose="drill_rejection", scenario=manifest,
+                                 trigger=trigger, request=sha(encode(request)),
+                                 challenge=sha(encode(payload)), after=self._w.head)
+            return ident(receipt["reservation"])
+        raise Rejected("CONFLICT")

@@ -68,13 +68,18 @@ def transmit(control, office, kind, obj, *, chunk=None, mutate=None, role=None, 
     chain = control.parents(kind, ticket=True)
     files = pack(kind, obj, batch="bat", run="run", epoch=1, parents=parents, chunk=chunk)
     root = describe(kind, files)
+    runtime = getattr(control._records, "_managed", None)
+    if runtime:
+        descriptors = runtime.stage(kind, obj, chunk=chunk)
+        require(descriptors == tuple((len(x),sha(x)) for x in files))
     number = len(control.sequence) + 1 if stage_no is None else stage_no
     for i, body in enumerate(files):
         if i == limit:
             break
         if mutate:
             body = mutate(i, body)
-        with _peer(role or SUBMITTERS[kind][0], action=POLICY[kind][1], kind=kind, body=body) as peer:
+        with _peer(role or SUBMITTERS[kind][0], action=POLICY[kind][1],
+                   kind=None if runtime else kind, body=None if runtime else body) as peer:
             permit = issue(control, peer, kind, group=group, columns=columns)
             if i == 0:
                 if prepare:

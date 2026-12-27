@@ -52,7 +52,8 @@ class Transfer:
 
     def take(self, records, peer, permit, raw):
         require(permit.scope == self.scope and permit.connection not in self.connections and
-                peer.entry.kind == self.root.kind and type(raw) is bytes, "DENIED")
+                peer.entry.kind == (None if hasattr(records, "_managed") else self.root.kind)
+                and type(raw) is bytes, "DENIED")
         if self.previous is not None:
             require(self.previous.completed, "CONFLICT")
         i = len(self.refs)
@@ -86,6 +87,8 @@ class Transfer:
                                      parents=self.parents, content_ref=root.checksum)
         records.verify_cut(kind)
         payload = records.load(root, refs, pending=True)
+        if hasattr(records, "_managed"):
+            records._managed.verify(kind, payload)
         cost, end = 0, records.cutoff(approval.expires)
         if kind in ("F", "start_quality", "start_timing", "observations", "tracks", "quality_lock"):
             from release import Release
@@ -93,15 +96,26 @@ class Transfer:
         if kind in ("F", "start_quality", "start_timing"):
             cost = records.release.validate(peer, permit, payload, approval=approval)
             end = min(end, payload["expires"])
-        if kind in ("observations", "tracks", "quality_lock"):
-            from first_score import validate_stage
-            valid_until = validate_stage(records,kind,payload)
+        if kind in ("observations", "tracks", "quality_lock", "timing_collected",
+                    "answers", "timing", "timing_lock", "review_lock", "verdict"):
+            if kind == "timing_collected":
+                from slots import validate_stage
+            elif kind in ("answers", "timing", "timing_lock"):
+                from papers import validate_stage
+            elif kind in ("review_lock", "verdict"):
+                from reconcile import validate_stage
+            else:
+                from first_score import validate_stage
+            valid_until = validate_stage(records, kind, payload)
             if valid_until is not None:
                 end = min(end, integer(valid_until))
         require(nomination(w, permit, previous, self.parents, permit.connection) ==
                 (root, self.number, self.limits),
                 "CONFLICT")
         authority.reconfirm(peer, permit, approval)
+        if kind in ("review_lock", "verdict"):
+            from reconcile import before_recognition
+            end = min(end, integer(before_recognition(records, permit, approval)))
         ticket = approval.ticket
         guard.check()
         peer.verify()
