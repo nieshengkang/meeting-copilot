@@ -148,11 +148,15 @@ async function readDocument(api: ReviewReader, selected: KbDocumentSummary, sign
   signal.throwIfAborted();
   requireSame(sameDocument(doc, selected) &&
     chunks.length === selected.chunk_count && new Set(chunks.map(row => row.id)).size === chunks.length);
-  return chunks.map(chunk => {
-    requireSame(!!chunk.id && typeof chunk.content === 'string');
+  // The server order and the opaque chunk ID do not determine clause order.
+  // Check the complete zero-based sequence on initial read and every reread.
+  const ordered = [...chunks].sort((a, b) => a.chunk_index - b.chunk_index);
+  return ordered.map((chunk, index) => {
+    requireSame(chunk.chunk_index === index && !!chunk.id && typeof chunk.content === 'string');
     return {
       id: JSON.stringify(['document', doc.kb_id, doc.id, doc.version, chunk.id]),
       chunkId: chunk.id,
+      chunkIndex: chunk.chunk_index,
       docId: doc.id,
       kbId: doc.kb_id,
       filename: doc.filename,

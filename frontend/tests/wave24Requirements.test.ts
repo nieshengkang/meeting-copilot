@@ -12,6 +12,24 @@ function base(text: string, id = '片段', version = 'V1', heading = ''): Baseli
 }
 
 describe('Wave 24 · 需求对照与证据边界', () => {
+  it('B2-04-B 区分未查询、无合格条款、词项不相交、通用词、互斥动作和版本冲突', () => {
+    const current = [speech('报销凭证批量下载上限改为200份。')];
+    const clauses = [base('报销凭证批量下载上限为100份。'), base('报销凭证批量下载上限为120份。', 'b', 'V2')];
+    const inputs = [
+      [], [base('已作废。')], [base('退货期限为7天。')], [base('批量查询上限为10份。')],
+      [base('报销凭证批量上传上限为100份。')], clauses,
+    ];
+    const findings = inputs.map(docs => reviewRequirements(current, docs, '').changes[0]);
+    expect(findings[0].detail).toContain('未查询');
+    for (const finding of findings.slice(1, 5)) expect(finding.detail).toContain('知识库中未找到相关内容');
+    expect(findings[5].level).toBe('attention');
+    expect(new Set(findings.map(f => f.detail)).size).toBe(6);
+    for (const finding of findings) {
+      expect(finding.before).toBeUndefined();
+      expect(finding.weak).toBeUndefined();
+    }
+  });
+
   it('不从孤立的操作词生成变更或用例，保留带有明确对象的原话', () => {
     const result = reviewRequirements([speech('新增的，', 'a'), speech('嗯，新增', 'b'), speech('新增退款入口。', 'c')], [], '');
     expect(result.changes.map(x => x.sourceIds)).toEqual([['c']]);
@@ -116,6 +134,13 @@ describe('Wave 24 · 需求对照与证据边界', () => {
 });
 
 describe('CCR-030 B1-06-B · 业务条件与版本', () => {
+  it.each(['适用会员。','上述规则仅会员可用。','退款期限不再执行。'])('B2 文末限定不能直接或间接引用 %s', tail=>{
+    for(const claim of ['退款期限为7天。','退款期限明确规定为7天。']){
+      const change=reviewRequirements([speech('退款期限改为14天。')],[base(claim+tail)],'退款期限').changes[0];
+      expect(change.before).toBeUndefined();
+      expect(change.weak).toBeUndefined();
+    }
+  });
   it.each([
     ['余额超过500元时转入上限改为200元。','余额超过300元时转入上限改为100元。',''],
     ['退款上限改为200元。','退款上限为100元。退款上限已撤回。',''],

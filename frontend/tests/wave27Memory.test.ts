@@ -74,7 +74,7 @@ describe('Wave 27 · 仅从所选会议重建时间线', () => {
     expect(second.timeline[0]).toMatchObject({ state: 'uncertain', sourceIds: ['b'] });
     expect(second.brief[0].sourceIds).toEqual(['b']);
     expect(JSON.stringify(second)).not.toContain('7天');
-    expect(traceDecisions([], '')).toEqual({ timeline: [], open: [], resolved: [], brief: [] });
+    expect(traceDecisions([], '')).toEqual({ timeline: [], open: [], resolved: [], possible: [], brief: [] });
   });
 
   it('同一条件的肯定与否定构成分歧，不会覆盖另一个属性', () => {
@@ -95,16 +95,16 @@ describe('Wave 27 · 仅从所选会议重建时间线', () => {
     ];
     const report = traceDecisions(sessions, 'ＡＰＩ');
     expect(report.timeline.map((e) => e.detail)).toEqual(['已决定，API版本为V2', 'API超时待解决']);
-    expect(traceDecisions(sessions, '退款期限')).toEqual({ timeline: [], open: [], resolved: [], brief: [] });
+    expect(traceDecisions(sessions, '退款期限')).toEqual({ timeline: [], open: [], resolved: [], possible: [], brief: [] });
   });
 
-  it('同一问题跨会重提后按最后追问时间进入提纲，未决清单和证据保留首次顺序', () => {
+  it('普通问句跨会重提时保留全部原问，不拿来补提纲', () => {
     const original = line('first', 1, '谁来审批？');
     const other = Array.from({ length: 6 }, (_, i) => line('q' + i, 2, '第' + i + '批何时上线？', i * 1000));
     const again = line('again', 3, '谁来审批？');
     const result = traceDecisions([again, ...other, original], '');
     expect(result.open.map(x => x.sourceIds)).toEqual([['first', 'again'], ...other.map(x => [x.id])]);
-    expect(result.brief.map(x => x.sourceIds)).toEqual([['first', 'again'], ['q5'], ['q4'], ['q3'], ['q2'], ['q1']]);
+    expect(result.brief).toEqual([]);
     expect(result.resolved).toEqual([]);
   });
 
@@ -113,8 +113,30 @@ describe('Wave 27 · 仅从所选会议重建时间线', () => {
       line('first', 1, '交付日期待确认。谁来审批？批次何时上线？'),
       line('next', 2, '交付日期已确认。批次何时上线？谁来审批？'),
     ], '');
-    expect(result.brief.map(x => x.detail)).toEqual(['谁来审批？', '批次何时上线？']);
+    expect(result.brief).toEqual([]);
+    expect(result.open.map(x => x.sourceIds)).toEqual([['first', 'next'], ['first', 'next']]);
     expect(result.resolved.map(x => x.title)).toEqual(['交付日期']);
+  });
+
+  it('B2-06 明确未决按最近明确时间排序，七项只带六项，普通重问不改变优先级', () => {
+    const rows = Array.from({ length: 7 }, (_, i) => line('q' + i, 1, '待确认，第' + i + '批何时上线？', i));
+    const again = line('again', 2, '待确认，第0批何时上线？');
+    const ordinary = line('plain', 3, '第1批何时上线？');
+    const report = traceDecisions([ordinary, again, ...rows.reverse()], '');
+    expect(report.open.map(e => e.sourceIds)).toEqual([
+      ['q0', 'again'], ['q6'], ['q5'], ['q4'], ['q3'], ['q2'], ['q1', 'plain'],
+    ]);
+    expect(report.brief.map(e => e.sourceIds)).toEqual(report.open.slice(0, 6).map(e => e.sourceIds));
+  });
+
+  it('B2-06 提纲优先核冲突、明确未决和待核修订，撤回只询问后续安排', () => {
+    const rows = ['决定导出格式为CSV。', '决定导出格式为PDF。', '发票时间待确认。',
+      '退款上限改为200元。', '决定重试次数为3次。', '撤回重试次数。', '决定上传上限为10份。']
+      .map((text, i) => line('e' + i, 1, text, i));
+    const brief = traceDecisions(rows, '').brief;
+    expect(brief.map(e => e.sourceIds)).toEqual([['e0', 'e1'], ['e2'], ['e4', 'e5'], ['e3'], ['e6']]);
+    expect(brief[2].title).toContain('撤回后的安排');
+    expect(brief[2].level).not.toBe('info');
   });
 
   it('按时区和句子偏移排序。会前只选少量条目，先列未决项并保留全部时间线', () => {

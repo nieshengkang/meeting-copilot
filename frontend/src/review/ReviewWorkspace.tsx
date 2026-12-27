@@ -116,10 +116,23 @@ function Workspace({ api, meetings, selectedId, onSelect, total, onJump, track }
       finish();
     }
   }
+  async function verifyLeads() {
+    if (!result) return false;
+    const { signal, finish } = nextRequest();
+    try {
+      await checkSnapshot(api, result.snapshot, signal);
+      return !signal.aborted;
+    } catch {
+      if (!signal.aborted) expire();
+      return false;
+    } finally { finish(); }
+  }
   async function copy(draft: AcceptanceDraft) {
-    if (!result || !navigator.clipboard?.writeText) return false;
+    if (!result || !result.review.cases.includes(draft) || !navigator.clipboard?.writeText) return false;
     const { signal, finish } = nextRequest();
     const notes = draft.sourceIds.map(key => result.sources.get(key)!);
+    if (!notes.length || !notes.every(s => s && 'utteranceId' in s &&
+      s.meetingId === result.snapshot.scope.current.id)) { finish(); return false; }
     try {
       await checkSnapshot(api, result.snapshot, signal);
     } catch {
@@ -180,7 +193,7 @@ function Workspace({ api, meetings, selectedId, onSelect, total, onJump, track }
         </header>
         {error && <p role="alert" className="rounded-lg bg-status-danger/10 p-3 text-xs text-status-danger">{error}</p>}
         {result ? (
-          <ReviewResults result={result} inspect={inspect} copy={copy} />
+          <ReviewResults result={result} inspect={inspect} copy={copy} verifyLeads={verifyLeads} />
         ) : (
           <>
             <p className="rounded-xl bg-subtle p-3 text-[13px] leading-6 text-ink-secondary">

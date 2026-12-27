@@ -11,6 +11,15 @@ function discuss(...lines: string[]) {
 }
 
 describe('Wave 25 · 决定和改口', () => {
+  it.each(['撤回刚才的答复。','上述结论作废。','老客除外。','新客专享。','这个决定未通过。',
+    '撤回上面的答复。','这条答复作废。','刚才回答错了。','针对老客。','老客适用。','审批没有通过。','只是还需要审批。'])(
+    'B2-02 %s 限定或撤销的回答不关闭原问题',tail=>{
+      const result=discuss('会员支持退款吗？','确认会员支持退款。',tail);
+      expect(result.resolved).toHaveLength(0);
+      expect(result.timeline.some(e=>e.state==='current')).toBe(false);
+      expect(result.open).toHaveLength(1);
+    },
+  );
   it('不把口头求证当成已确认的决定', () => {
     const result = discuss('我再确认一下，确认后发通知。', '确定一下，决定发布时间。', '确认发布时间为周五。');
     expect(result.timeline.map(e => e.atId)).toEqual(['u2']);
@@ -19,7 +28,7 @@ describe('Wave 25 · 决定和改口', () => {
   it('忽略单独的语气词，短问句可追溯但不挤占提纲', () => {
     const result = discuss('的吧？', '吗？', '呢？', '谁？', '周五发布吗？', '退款需要审批，对吧？');
     expect(result.open.map(e => e.sourceIds)).toEqual([['u3'], ['u4'], ['u5']]);
-    expect(result.brief.map(e => e.sourceIds)).toEqual([['u5'], ['u4']]);
+    expect(result.brief).toEqual([]);
   });
 
   it.each(['决定退款期限为14天，已取消。', '确认退款期限为14天，刚才口误。', '已决定，退款期限为14天，未定。'])(
@@ -157,7 +166,7 @@ describe('Wave 25 · 未决问题', () => {
       const result = discuss(text);
       expect(result.open).toMatchObject([{ questionOnly: true, level: 'review', sourceIds: ['u0'] }]);
       expect(result.timeline.map(e => e.kind)).toEqual(['pending']);
-      expect(result.brief[0].title).toContain('核对是否已有答复');
+      expect(result.brief).toEqual([]);
     });
 
   it.each(['退款是否支持原路退回，待确认。', '待澄清，退款是否支持原路退回？'])(
@@ -228,9 +237,118 @@ describe('Wave 25 · 未决问题', () => {
 
   it('已作出的具体选择可以回答同一待定项，不能关闭另一个问题', () => {
     const result = discuss('导出格式待定。', '导出格式兼容问题待解决。', '导出格式定为CSV。', '导出格式改为PDF。');
-    expect(result.resolved.map((f) => f.sourceIds)).toEqual([['u0', 'u2']]);
+    expect(result.resolved).toMatchObject([{ sourceIds: ['u0', 'u2', 'u3'], after: '导出格式改为PDF' }]);
     expect(result.open.map((f) => f.sourceIds)).toEqual([['u1']]);
     expect(result.timeline[2]).toMatchObject({ kind: 'decided', state: 'superseded' });
     expect(result.timeline[3]).toMatchObject({ kind: 'changed', sourceIds: ['u2', 'u3'] });
+  });
+});
+
+describe('B2-01 · 数量、语气与问句位置', () => {
+  it.each(['好几天', '这几项', '十几次', '上周故障持续了好几天。', '我们做了十几次，暂时没有异常。',
+    '试音？', '喂，能听到吗？', '大家能看到共享屏幕吗？'])('不生成问题 · %s', text => {
+    expect(discuss(text).open).toEqual([]);
+  });
+
+  it.each(['最近这几天，需要复核吗？', '最近这几天，需要复核吗', '退款最多重试几次',
+    '退款最多重试几次？', '访客能看到共享屏幕吗？', '这几项，谁来审批？'])('保留整句与前提 · %s', text => {
+    const report = discuss(text + '。');
+    expect(report.open).toMatchObject([{ detail: text, questionOnly: true }]);
+    expect(report.timeline).toMatchObject([{ offset: 0, detail: text }]);
+    expect(report.brief).toEqual([]);
+  });
+
+  it('同一条发言两问的原区间可复查，过滤数量不放开决定资格', () => {
+    const text = '同步完成。  退款最多重试几次，发票如何补开？';
+    const report = discuss(text, '确认退款上限为100元对吧。', '确认延期好几天。');
+    expect(report.timeline.filter(e => e.atId === 'u0').map(e => [e.offset, e.detail])).toEqual([
+      [text.indexOf('退款'), '退款最多重试几次'], [text.indexOf('发票'), '发票如何补开？'],
+    ]);
+    expect(report.timeline.some(e => e.state === 'current')).toBe(false);
+    expect(discuss('待确认，试音？').open[0]?.questionOnly).toBeUndefined();
+    expect(discuss('待确认，试音？').open).toHaveLength(1);
+  });
+});
+
+describe('B2-02 · 先核决定资格再匹配答复', () => {
+  it.each(['会员支持退款吗？', '会员是否支持退款？'])('肯定和否定都保留双方原话 · %s', question => {
+    for (const answer of ['确认会员支持退款', '确认会员不支持退款']) {
+      const report = discuss(question, answer + '。');
+      expect(report.resolved).toMatchObject([{ before: question, after: answer, sourceIds: ['u0', 'u1'] }]);
+      expect(report.open).toEqual([]);
+      expect(report.possible).toEqual([]);
+    }
+  });
+
+  it('否定业务禁令可以销案，但撤回、冲突、限定或异议时不销案', () => {
+    const question = '订单是否允许退款？';
+    const answer = '确认订单不允许退款。';
+    expect(discuss(question, answer).resolved).toMatchObject([{ after: answer.slice(0, -1) }]);
+    for (const reply of ['反对允许退款。', '我反对这个决定。', '假设确认订单不允许退款。', '确认订单不允许退款对吧？',
+      '确认订单不允许退款，仅限会员。', '好。', '对。']) {
+      expect(discuss(question, reply), reply).toMatchObject({ resolved: [], possible: [] });
+    }
+    for (const tail of ['撤回确认订单不允许退款的决定。', '确认订单允许退款。', '仅限会员。', '刚才说错了。']) {
+      const report = discuss(question, answer, tail);
+      expect(report.resolved, tail).toEqual([]);
+      expect(report.open).toMatchObject([{ sourceIds: ['u0'] }]);
+      expect(report.timeline[0].state).toBe('uncertain');
+    }
+  });
+
+  it('同题归并，答后重开，疑似不关闭或占用决定时间线', () => {
+    const report = discuss('会员支持退款吗？', '待确认，会员是否支持退款？', '确认会员支持退款。',
+      '会员是否支持退款？', '会员支持退款。');
+    expect(report.resolved).toMatchObject([{ sourceIds: ['u0', 'u1', 'u2'] }]);
+    expect(report.open).toMatchObject([{ sourceIds: ['u3'], possible: true, questionOnly: true }]);
+    expect(report.possible).toMatchObject([{ sourceIds: ['u3', 'u4'], before: '会员是否支持退款？', after: '会员支持退款' }]);
+    expect(report.timeline.some(e => e.atId === 'u4')).toBe(false);
+  });
+
+  it('同一候选可回答多个问题时不择近配对', () => {
+    for (const reply of ['确认会员不支持退款。', '会员不支持退款。']) {
+      const report = discuss('会员是否支持退款？', '会员是否不支持退款？', reply);
+      expect(report.open).toHaveLength(2);
+      expect(report).toMatchObject({ possible: [], resolved: [] });
+    }
+  });
+
+  it('空值确认和后来被撤回的解决声明不能关闭问题', () => {
+    expect(discuss('退款上限待确认。', '确认退款上限。').resolved).toEqual([]);
+    const report = discuss('网络超时问题待解决。', '网络超时问题已解决。', '撤回网络超时问题已解决的结论。');
+    expect(report.resolved).toEqual([]);
+    expect(report.open).toMatchObject([{ sourceIds: ['u0'] }]);
+  });
+
+  it.each(['撤回网络超时问题已解决。', '撤销网络超时问题已解决。'])('撤回解决声明不重复销案 · %s', withdrawal => {
+    const report = discuss('待解决网络超时问题。', '网络超时问题已解决。', withdrawal);
+    expect(report.resolved).toEqual([]);
+    expect(report.open).toMatchObject([{ sourceIds: ['u0'] }]);
+    expect(report.timeline[1]).toMatchObject({ state: 'uncertain', sourceIds: ['u1', 'u2'] });
+    expect(report.timeline[2].kind).toBe('withdrawn');
+  });
+
+  it('同会后续两条非空定稿及同条后续分句可提示，疑似回应不补入提纲', () => {
+    for (const input of [
+      ['会员支持退款吗？会员支持退款。'], ['会员支持退款吗，会员支持退款。'],
+      ['会员支持退款吗？', ' ', '接下来。', '会员支持退款。'],
+    ]) {
+      const report = discuss(...input);
+      expect(report.open).toMatchObject([{ possible: true }]);
+      expect(report.possible).toMatchObject([{ after: '会员支持退款', detail: expect.stringContaining('确认') }]);
+      expect(report.resolved).toEqual([]);
+      expect(report.brief).toEqual([]);
+    }
+    expect(discuss('会员支持退款吗？', '一。', '二。', '会员支持退款。').possible).toEqual([]);
+  });
+
+  it('四种分栏的问句互斥，明确未决有回应时保留原问', () => {
+    const result = discuss('待确认，会员是否支持退款？', '会员支持退款。', '访客允许下载吗？',
+      '访客允许下载。', '订单是否允许退款？', '确认订单不允许退款。', '发票何时开具？');
+    expect(result.open.filter(e => !e.questionOnly)).toMatchObject([{ possible: true, sourceIds: ['u0'] }]);
+    expect(result.possible.map(e => e.sourceIds)).toEqual([['u0', 'u1'], ['u2', 'u3']]);
+    expect(result.open.filter(e => e.questionOnly && !e.possible)).toMatchObject([{ sourceIds: ['u6'] }]);
+    expect(result.resolved).toMatchObject([{ sourceIds: ['u4', 'u5'] }]);
+    expect(result.brief[0]).toMatchObject({ detail: '待确认，会员是否支持退款？', sourceIds: ['u0'] });
   });
 });

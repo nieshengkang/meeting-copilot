@@ -1,6 +1,7 @@
 /** A small, local grammar for explicit cues. Never infer a subject from adjacent speech. */
 export type DecisionPhrase =
   | { kind: 'pending'; subject: string; question: 'issue' | 'choice' | 'question'; explicit?: true }
+  | { kind: 'reply'; subject: string }
   | { kind: 'resolved'; subject: string }
   | { kind: 'proposed'; subject: string }
   | { kind: 'decided' | 'changed' | 'withdrawn'; subject: string; value?: string; from?: string; assertion: string; targetsChange?: boolean };
@@ -79,6 +80,21 @@ const change = /更改为|调整为|变更为|修改为|改为|改成|改用|改
 const withdrawal = /^(?:(?:我们|我|现在|正式|已经|已|刚刚|刚才)\s*){0,3}(?:撤回|撤销|取消|收回|废止|废除|作废)了?[：:,，\s]*(.+)$|^(.+?)(?:已经|已|正式)?被?(?:撤回|撤销|取消|作废|废止|废除|收回)了?$/;
 const assignment = /^(.+?)(?:确定为|决定为|约定为|设定为|设置为|统一为|定为|设为|定在|选用|采用|使用|就用|就按|为|是|[：:])\s*(.+)$/;
 const generic = /^(?:这|那|原|原来|之前|上次|刚才|刚刚|上一个|前面|以上|上述|之前的|其|它|该|此)?(?:个|项|条|份|次)?的?(?:决定|决议|问题|提案|方案|结论|事项|内容|意见|事|需求|说法|安排|事情|点|项|了)?$/;
+const polarPredicate = /^(.+?)(不?)(包含|包括|允许|支持|展示|显示|计入|接入)(.+)$/;
+
+// Only suppress approximate quantities while locating questions. The complete
+// sentence still passes the original eligibility guard before parsing clauses.
+function asks(text: string) {
+  return question.test(text.replace(/([好这那近前后上下一二两三四五六七八九十百千万\d])\s*几/g, '$1若干'));
+}
+
+function questionSubject(text: string) {
+  const body = text.replace(/[吗么]$/, '');
+  const match = polarPredicate.exec(body);
+  if (!match) return text;
+  if (body.includes('是否')) return body;
+  return match[1] + '是否' + match[2] + match[3] + match[4];
+}
 
 function clean(text: string): string {
   return text.trim().replace(/^[：:，,\s]+|[：:，,\s]+$/g, '');
@@ -89,8 +105,8 @@ function pending(text: string): DecisionPhrase | undefined {
   const last = /^(.+?)(?:还|仍然|仍|暂时|暂|目前|尚|还需要|仍需)?(待确认|待定|待解决|待讨论|待明确|待澄清|有待确认|需要确认|下次再定|没有解决|没解决|未解决|没定|未定|未明确|未确认|未决定|没决定|没有决定|没确定|未确定|没有确定|没结论|没有结论)(?:下来|好|了)?$/.exec(text);
   const cue = first?.[1] ?? last?.[2];
   const subject = clean(first?.[2] ?? last?.[1] ?? text);
-  if (question.test(subject) || (!cue && question.test(text))) {
-    return { kind: 'pending', subject, question: 'question', ...(cue && { explicit: true }) };
+  if (asks(subject) || (!cue && asks(text))) {
+    return { kind: 'pending', subject: questionSubject(subject), question: 'question', ...(cue && { explicit: true }) };
   }
   if (!cue) return;
   return { kind: 'pending', subject, explicit: true, question: /解决|问题|讨论|澄清/.test(cue) ? 'issue' : 'choice' };
@@ -99,18 +115,18 @@ function pending(text: string): DecisionPhrase | undefined {
 function parse(quote: string, guarded: boolean): DecisionPhrase | undefined {
   const text = quote.replace(/[？?]+$/, '').trim();
   const ask = pending(text);
-  if (ask || question.test(quote)) {
-    return ask ?? { kind: 'pending', subject: text, question: 'question' };
+  if (ask || asks(quote)) {
+    return ask ?? { kind: 'pending', subject: questionSubject(text), question: 'question' };
   }
   if (proposal.test(text)) return { kind: 'proposed', subject: text };
   if (guarded) return;
 
   const decision = marker.test(text);
   const body = text.replace(marker, '').trim();
-  const resolved = /^(?:已解决|已关闭|已澄清|已确认)[：:,，\s]+(.+)$|^(.+?)(?:已经|现已|已)(?:解决|关闭|澄清|确认|明确|处理完毕)了?$|^(.+?)(?:解决了|澄清了)$/.exec(body);
-  if (resolved) return { kind: 'resolved', subject: clean(resolved[1] ?? resolved[2] ?? resolved[3]) };
-
   const revoke = withdrawal.exec(body);
+  const resolved = /^(?:已解决|已关闭|已澄清|已确认)[：:,，\s]+(.+)$|^(.+?)(?:已经|现已|已)(?:解决|关闭|澄清|确认|明确|处理完毕)了?$|^(.+?)(?:解决了|澄清了)$/.exec(body);
+  if (!revoke && resolved) return { kind: 'resolved', subject: clean(resolved[1] ?? resolved[2] ?? resolved[3]) };
+
   const target = revoke
     ? clean(revoke[1] ?? revoke[2]).replace(/^(?:上次|之前|原来|刚才|刚刚)?(?:关于|的)?/, '').replace(/的(?:决定|决议|结论)$/, '')
     : body;
@@ -128,7 +144,14 @@ function parse(quote: string, guarded: boolean): DecisionPhrase | undefined {
   if (!revoke && !decision && !explicit && !/(?:定为|定在|就用|就按|统一为)/.test(claim)) return;
   // The polarity concerns this exact predicate, independent of any decision
   // about the same noun (e.g. refund duration vs inclusion of holidays).
-  const polar = /^(.+?)(不?)(包含|包括|允许|支持|展示|显示|计入|接入)(.+)$/.exec(claim);
+  // A concrete response to one input is a value of that operation, not
+  // a different yes/no question for every possible displayed result.
+  const result = /^(.+?(?:时|后))[，,]?(不再|不|未)?(显示|提示|返回|弹出)(.+)$/.exec(claim);
+  if (result && !explicit) return {
+    kind: revoke ? 'withdrawn' : 'decided', subject: result[1] + result[3],
+    value: (result[2] ?? '') + result[4], assertion: claim,
+  };
+  const polar = polarPredicate.exec(claim);
   if (polar && !explicit) {
     return {
       kind: revoke ? 'withdrawn' : 'decided', subject: polar[1] + '是否' + polar[3] + polar[4],
@@ -145,7 +168,7 @@ function parse(quote: string, guarded: boolean): DecisionPhrase | undefined {
 
 // Keep the original quote for display. Only a standalone approval can be
 // omitted from the comparison key. Other adjacent qualifiers narrow its scope.
-function* qualifiedClauses(sentence: string, guarded: boolean) {
+function* qualifiedClauses(sentence: string, guarded: boolean, includeReplies: boolean) {
   const pieces = sentence.split(/([，,](?!\d{3}(?!\d)))/);
   const clauses: { start: number; restriction: string; phrase?: DecisionPhrase }[] = [];
   for (let i = 0; i < pieces.length; i += 2) {
@@ -155,19 +178,26 @@ function* qualifiedClauses(sentence: string, guarded: boolean) {
       text += pieces[i + 1] + pieces[i + 2];
       i += 2;
     }
-    if (i + 2 < pieces.length && question.test(text) &&
+    if (i + 2 < pieces.length && asks(text) &&
       /^(?:待确认|待定|待明确|待讨论|待解决|待澄清|下次再定)$/.test(pieces[i + 2].trim())) {
       text += pieces[i + 1] + pieces[i + 2];
       i += 2;
     }
     // A final question mark may belong to the entire scoped question (“…是否包含节假日，仅限会员？”).
     const bare = text.replace(/[？?]$/, '');
-    const adjunct = qualification.test(bare) && !question.test(clauses.some(c => c.phrase) ? bare : text) &&
+    const adjunct = qualification.test(bare) && !asks(clauses.some(c => c.phrase) ? bare : text) &&
       !marker.test(text) && !change.test(text);
     const tail = inlineScope.exec(text);
     const inline = tail && tail.index > 0 ? tail[1] ?? tail[2] : '';
     const core = inline ? text.slice(0, tail!.index).trim() : text;
-    const phrase = adjunct ? undefined : parse(core, guarded);
+    let phrase = adjunct ? undefined : parse(core, guarded);
+    // These turns are only for local question matching. Do not strip a
+    // condition from a decision or promote a plain reply to a decision.
+    if (includeReplies && !phrase && !adjunct && polarPredicate.test(core)
+      && (pieces.length === 1 || clauses.at(-1)?.phrase?.kind === 'pending')
+      && !marker.test(core) && !question.test(core) && !proposal.test(core)) {
+      phrase = { kind: 'reply', subject: core };
+    }
     let restriction = phrase ? inline : approval.test(text.replace(/\s+/g, '')) ? '' : text.replace(/[？?]$/, '');
     if (phrase && 'value' in phrase && phrase.value) {
       // “200元仅新客可用” is not the unrestricted value “200元”.
@@ -198,7 +228,7 @@ function* qualifiedClauses(sentence: string, guarded: boolean) {
 }
 
 // Check the complete sentence before topic filtering or extracting a value.
-export function* decisionPhrases(text: string, topic: string) {
+export function* decisionPhrases(text: string, topic: string, includeReplies = false) {
   for (const match of text.matchAll(/[^。！？!?；;\r\n]+[？?]?/g)) {
     const sentence = match[0];
     const status = sentenceStatus(sentence);
@@ -211,7 +241,7 @@ export function* decisionPhrases(text: string, topic: string) {
     const revoked = revocation.test(context);
     const keepTogether = (change.test(context) || marker.test(context)) && guarded;
     const groups = keepTogether ? [{ phrase: parse(sentence, guarded), quote: sentence, scope: '', start: 0 }]
-      : qualifiedClauses(sentence, guarded);
+      : qualifiedClauses(sentence, guarded, includeReplies && !revoked && !change.test(context));
     for (const { phrase, quote, scope, start } of groups) {
       const offset = match.index! + start;
       if (!phrase?.subject || generic.test(phrase.subject) || !mentions(quote, topic)) continue;

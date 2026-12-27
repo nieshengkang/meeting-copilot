@@ -138,3 +138,59 @@ describe('交付复审 M02 · 按所有词筛选同一分句', () => {
     expect(traceDecisions(batch, 'api 上限').timeline.map((e) => e.atId)).toEqual(['s2']);
   });
 });
+
+describe('B2-02 · 作用域与时间界限', () => {
+  it.each(['确认会员不支持退款。', '会员不支持退款。'])('同刻的另一问争用答复时不按发言 ID 配对 · %s', reply => {
+    const initial = { ...speech('待确认会员是否支持退款？', 0), meetingId: 'm' };
+    const response = { ...speech(reply, 1), id: 'mid', meetingId: 'm' };
+    for (const id of ['a', 'z']) {
+      const competing = { ...speech('会员是否不支持退款？', 1), id, meetingId: 'm' };
+      for (const rows of [[initial, competing, response], [response, competing, initial]]) {
+        const result = traceDecisions(rows, '');
+        expect(result, id).toMatchObject({ possible: [], resolved: [] });
+        expect(result.open.map(q => q.sourceIds)).toEqual([['s0'], [id]]);
+      }
+      const unrelated = { ...competing, text: '订单是否允许退款？' };
+      const control = traceDecisions([initial, unrelated, response], '');
+      expect(reply.startsWith('确认') ? control.resolved : control.possible).toMatchObject([{ sourceIds: ['s0', 'mid'] }]);
+    }
+  });
+
+  it('同一发言按原句位置销案并重开问题', () => {
+    const result = traceDecisions([speech('会员是否支持退款？确认会员不支持退款。会员是否不支持退款？', 0)], '');
+    expect(result.resolved).toMatchObject([{ before: '会员是否支持退款？', after: '确认会员不支持退款' }]);
+    expect(result.open).toMatchObject([{ detail: '会员是否不支持退款？' }]);
+  });
+
+  it.each(['非会员支持退款。', '会员支持退货。', '会员不支持退款，仅限新客。', '确认非会员支持退款。',
+    '确认会员支持退款，仅限首单。', '确认V2会员支持退款。', '会员支持退款吗？', '反对会员支持退款。'])(
+    '对象、动作或条件不一致均不配对 · %s', reply => {
+      const rows = ['会员支持退款吗？', reply].map((text, i) => ({ ...speech(text, i), meetingId: 'm' }));
+      expect(traceDecisions(rows, '')).toMatchObject({ possible: [], resolved: [] });
+    },
+  );
+
+  it('不同版本、先答后问、跨会疑似、同刻先后不明均不配对', () => {
+    const q = speech('会员是否支持退款？', 1);
+    const informal = speech('会员支持退款。', 2);
+    const strict = speech('确认会员支持退款。', 2);
+    for (const rows of [[q, informal], [q, { ...strict, startMs: 0 }], [q, { ...strict, startMs: q.startMs }],
+      [q, { ...informal, startMs: q.startMs, meetingId: q.meetingId }],
+      [speech('V1会员是否支持退款？', 1), speech('确认V2会员支持退款。', 2)]]) {
+      expect(traceDecisions(rows, '')).toMatchObject({ possible: [], resolved: [] });
+    }
+    expect(traceDecisions([strict, q], '').resolved).toHaveLength(1);
+  });
+
+  it('窄主题不能漏掉回答被撤回或限定的证据', () => {
+    for (const tail of ['撤回会员支持退款的决定。', '仅限老客。', '刚才说错了。']) {
+      const rows = ['待确认，会员是否支持退款？', '确认会员支持退款。', tail]
+        .map((text, i) => ({ ...speech(text, i), meetingId: 'm' }));
+      for (const topic of ['退款', '待确认 退款']) {
+        const result = traceDecisions(rows, topic);
+        expect(result.resolved).toEqual([]);
+        expect(result.open).toMatchObject([{ sourceIds: ['s0'] }]);
+      }
+    }
+  });
+});
