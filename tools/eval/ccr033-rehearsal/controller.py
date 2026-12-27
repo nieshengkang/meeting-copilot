@@ -78,13 +78,13 @@ class Controller:
             else:
                 # A fragment acknowledgement is neither a reservation nor a ticket.
                 answer = dict(status="OK", receipt=peer.entry.request, next="part")
-            self.active()
-            self.authority.reauthorize(peer, permit)
             if kind == "verdict" and complete:
                 self._disabled = True
+                require(self.w.closed and self.guard.closed, "CONFLICT")
+            else:
+                self.active()
+                self.authority.reauthorize(peer, permit)
             peer.reply(answer)
-            if self._disabled:
-                self.close("final")
             return answer
 
     def lookup(self, peer, permit, root):

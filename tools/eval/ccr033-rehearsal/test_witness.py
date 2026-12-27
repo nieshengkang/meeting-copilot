@@ -59,6 +59,8 @@ class Replay:
             self.occupation.append(dict(request=request, **result))
         elif op == "recognize":
             self.state["seq"] += 1
+            if self.state["seq"] == 20:
+                self.stop()
             result = {"receipt": f"ok_{params['reservation']}"}
         elif op == "lookup":
             result = {"receipt": f"ok_{params['reservation']}"}
@@ -95,6 +97,41 @@ def commit(witness, ticket="T1"):
 
 
 class Continuity(unittest.TestCase):
+    def test_verdict_is_an_atomic_seal_even_with_late_or_lost_ack(self):
+        for fault in ("live", "absent", "moved", "late", "lost", None):
+            w, link = session()
+            for i in range(19):
+                commit(w, "T"+str(i))
+            pending = w.call("reserve", kind="verdict")
+            when = link.utc_ms
+            def change(op, reply):
+                if op != "recognize":
+                    return
+                if fault == "live":
+                    reply.update(channel="live")
+                elif fault == "absent":
+                    reply["state"].update(stop_seq=0, stopped_at=None)
+                elif fault == "moved":
+                    reply["state"].update(stopped_at=when+1)
+                elif fault == "late":
+                    link.advance(10)
+                elif fault == "lost":
+                    raise OSError()
+            link.mutate = change
+            def finalize():
+                return w.call("recognize", **pending, ticket_ref="final", budget_ms=0,
+                              expires=when+10, request=dict(kind="verdict", stage_no=170))
+            if fault:
+                self.assertRaises(Rejected, finalize)
+            else:
+                self.assertIn("receipt", finalize())
+                self.assertEqual((w.seq, w.anchor["stop_seq"], w.anchor["stopped_at"]),
+                                 (20, 21, when))
+            self.assertEqual(link.calls[-1][0], "recognize")
+            self.assertTrue(w.closed)
+            self.assertRaises(Rejected, w.call, "current", purpose="registration")
+            self.assertRaises(Rejected, finalize)
+
     def test_order_receipt_lookup_and_ticket_once(self):
         w, link = session()
         initial = w.anchor

@@ -167,11 +167,15 @@ def observe(c, office, s):
             for arm in ("baseline", "candidate"):
                 capture(session, row, arm)
         obs = session.finish()
-    transmit(c, office, "observations", obs, group=group, chunk=1024*1024)
+    # Keep every row intact and force several physical fragments in the
+    # ordinary twenty-stage run as well as in the separate >32 MiB vectors.
+    from parts import _rows
+    chunk = max(len(encode(row)) for row in _rows("observations", obs)) + 4096
+    transmit(c, office, "observations", obs, group=group, chunk=chunk)
     expected = decode(office.ctx)["expectations"]
     with _peer("Q", action="lock") as peer:
         permit = issue(c, peer, "tracks", group=group, columns=("source", "marks"))
-        office.allow.update((permit.scope, "obj_"+k) for k in ("S", "G", "observations"))
+        office.allow.update((permit.scope, "obj_"+k) for k in ("S", "A", "B", "L", "C", "G", "observations"))
         review = c._records._managed.begin(peer, permit)
         used = set()
         for i in range(review.count):
@@ -199,6 +203,8 @@ class Complete(unittest.TestCase):
     def test_e2_twenty_stages(self):
         c, office, s = plan_from_desks()
         self.assertGreater(observe(c, office, s), 0)
+        for kind in ("S", "observations"):
+            self.assertGreater(c._records.at(kind).root.parts, 1)
         self.assertEqual(c.sequence, tuple(ORDER[:14]))
         observed = c._records.original("observations")
         self.assertEqual(len(observed["baseline"]), 10)
@@ -340,7 +346,7 @@ def program(office, *, pilot=False):
                  ("foundation","stop",0), ("qualification",None,0),
                  ("fault","stop",1), ("fault","wrong_ticket",9), ("fault","early_compare",10),
                  ("fault","disconnect",14), ("fault","wrong_signature",19), ("full",None,20)]
-    index = {False:9, True:4, "wrong_ticket":5, "disconnect":7,
+    index = {False:9, True:4, "wrong_ticket":5, "early_compare":6, "disconnect":7,
              "wrong_signature":8, "qualification":3}[pilot]
     p = office.data["plan"]
     if pilot:
@@ -389,6 +395,32 @@ def attach_program(c, office, *, pilot=False):
 
 
 class Pilot(unittest.TestCase):
+    def test_scenario_expiry_caps_permissions_and_gate_budget(self):
+        from budget import check_release
+        from ledger import admit
+        from test_authority import NOW
+        from wire import Rejected
+        for delta in (100, 101):
+            office = Registry(intake([sample(0)[0]]), {})
+            proof = program(office)
+            proof["plan"]["until"] = NOW + 100
+            c, _, link = environment(office)
+            previous = link.handler
+            def provider(op, **kw):
+                return proof if kw.get("purpose") == "scenario_plan" else previous(op, **kw)
+            link.handler = provider
+            admit(c.authority)
+            with _peer("D", action="admit") as peer:
+                grant = issue(c, peer, "S", group="G0")
+                self.assertEqual(grant.expires, NOW + 100)
+                for stage in ("A17", "A19"):
+                    self.assertRaises(Rejected, check_release, stage, c.w.now(), not_before=0,
+                                      deadlines=[grant.expires], caps_ms=[1]*80, overhead_ms=20)
+                link.advance(delta)
+                self.assertRaises(Rejected, c.active)
+                self.assertRaises(Rejected, c.authority.reauthorize, peer, grant)
+            self.assertFalse(c.sequence)
+
     def test_e3_independent_prefix_proposal_and_final_authority(self):
         from test_commit import describe
         from test_peer import registration, Replay, request
@@ -533,6 +565,17 @@ class TerminalDrills(unittest.TestCase):
         c.close("pilot")
         self.assertTrue(c.guard.wait(5))
         self.assertEqual(c.sequence, tuple(ORDER[:9]))
+
+    def test_early_compare_after_ten_cannot_open_marks_or_publish(self):
+        from wire import Rejected
+        c, office, s = plan_from_desks(pilot="early_compare")
+        with _peer("Q", action="lock") as q:
+            self.assertRaises(Rejected, issue, c, q, "tracks", group=grouping(s, primary=True),
+                              columns=("source", "marks"))
+        self.assertEqual(c.sequence, tuple(ORDER[:10]))
+        c.close("pilot")
+        self.assertTrue(c.guard.wait(5))
+        self.assertRaises(Rejected, c.active)
 
     def test_disconnect_after_fourteen_cannot_publish_fifteenth(self):
         from test_slots import SimulatedOffice

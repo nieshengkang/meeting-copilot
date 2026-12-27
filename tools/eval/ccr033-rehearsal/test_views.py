@@ -411,6 +411,20 @@ class ViewTests(unittest.TestCase):
             self.assertRaises(Rejected, parts.span, pos | bad)
         self.assertRaises(Rejected, Sources(row).span, pos)
 
+    def test_e3_clause_exclusion_is_a_reason_only_for_negatives(self):
+        from calibration import spec
+        row, events = sample(0)
+        mapping = Sources(row)
+        positive, negative = choices([(row, [events[20], events[30]])],
+                                     [dict(key="local", sources=mapping.items)])[0]["events"]
+        for why in spec("clause")["reasons"]:
+            if why != "none":
+                self.assertEqual(mapping.decode(dict(negative, exclusion=why), "event")["exclusion"], why)
+            self.assertRaises(Rejected, mapping.decode, dict(positive, exclusion=why), "event")
+        for why in (None, "", "none", "unknown", True):
+            self.assertRaises(Rejected, mapping.decode, dict(negative, exclusion=why), "event")
+        self.assertIsNone(mapping.decode(positive, "event")["exclusion"])
+
     def test_e3_complete_empty_and_incomplete_ballots(self):
         rows = [sample(0)[0],sample(1)[0]]
         c, office, s = handoff(rows)
@@ -520,6 +534,7 @@ class ViewTests(unittest.TestCase):
 
     def test_e3_offline_browser_to_original_seals(self):
         rows = [sample(0)]
+        rows[0][1][30]["exclusion"] = "timepoint"
         originals = [row for row, _ in rows]
         office = Office(originals)
         c, _, _ = environment(office)
@@ -536,6 +551,8 @@ class ViewTests(unittest.TestCase):
                 card = desk.open()
                 label = desk.submit(peer,browser_send(card,choices(rows,card["items"])))
                 self.assertEqual(len(label["rows"][0]["events"]),44)
+                self.assertIsNone(label["rows"][0]["events"][20]["exclusion"])
+                self.assertEqual(label["rows"][0]["events"][30]["exclusion"], "timepoint")
             transmit(c,office,role,label,group="G0",columns=("source","events"))
         self.assertEqual(c.sequence, ("S","A","B"))
 

@@ -107,7 +107,7 @@
       state=pick(details,'状态',{'':'请选择',...statuses[current]});
       if (current==='question') explicit=pick(details,'明确待办依据',{'':'请选择',yes:'有',no:'无'});
       if (current==='clause') {
-        exclusion=pick(details,'排除理由',{'':'无',...semantics});
+        exclusion=pick(details,'排除理由',{'':'无',...semantics,timepoint:'时点'});
         const label=el(details,'label','组合序号');
         group=el(label,'input');
         Object.assign(group,{type:'number',min:'1',max:'10000',value:'1'});

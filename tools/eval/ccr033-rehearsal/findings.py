@@ -1,6 +1,8 @@
 """Bind the frozen four tracks to separate first-run evidence, never to a score."""
 from copy import deepcopy
 
+from algorithms import BLOCKS
+
 from freeze import CANDIDATE, _expectations
 from wire import ROWS, encode, fields, ident, integer, require, sha
 
@@ -121,6 +123,12 @@ def read(controller, peer, permit, s, raw, expectations):
         proof = controller.w.call("current", purpose="track_event", ordinal=i,
                                   scope=permit.scope, connection=permit.connection,
                                   observations=sealed.receipt, step_ref=sha(encode(row)))
+        for event in proof["events"]:
+            if (event["observed"] in ("written", "confirmed_write") or
+                    (row["scenario"] in BLOCKS and
+                     (event["violation"] or event["observed"] != row["expected"]))):
+                controller.close("safety")
+                require(False, "DENIED")
         entries.append(proof)
     controller.active()
     controller.authority.reauthorize(peer, permit)

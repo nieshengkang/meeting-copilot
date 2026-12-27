@@ -134,8 +134,14 @@ def admit(authority):
     authority.current()
     w.now().check(plan["approved"],plan["until"])
     # This is an authorization for the terminal drill only, never a ticket.
-    authority._pilot_drill = (row["trigger"], len(row["prefix"]), sha(encode(report)))
-    return sha(encode(report))
+    manifest = sha(encode(report))
+    with authority._lock:
+        require(authority._scenario_until is None and not authority._bindings
+                and not authority._lost.is_set(), "CONFLICT")
+        authority._scenario_until = plan["until"]
+        authority._pilot_drill = (row["trigger"], len(row["prefix"]), manifest)
+    authority.current()
+    return manifest
 
 
 def review(w, plan_ref):
@@ -150,7 +156,5 @@ def review(w, plan_ref):
                 for row in rows))
     batches = [{k:v[k] for k in ("batch","run","epoch","version","scope","baseline","exit_ref")}
                for v in report["prior"]]
-    draft = evaluate(w, plan_ref, batches)
-    require(report == w.call("inventory", **request))
-    w.cleanup_now().check(report["plan"]["approved"],report["plan"]["until"])
-    return draft
+    # Let evaluate make the final catalog comparison before its common time cut.
+    return evaluate(w, plan_ref, batches, expected=report)

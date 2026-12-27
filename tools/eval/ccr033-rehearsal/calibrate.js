@@ -8,12 +8,12 @@
     not_question:'非问句', positive:'正例', negative:'高相似负例', testable:'可判定',
     incomplete:'信息不全', current:'生效', withdrawn:'已撤回', superseded:'已替代',
     conflict:'冲突', uncertain:'未定', none:'无排除项', action:'动作', scope:'范围',
-    unit:'单位', version:'版本', timepoint:'时间点', lifecycle:'生命周期', purpose:'目的',
+    unit:'单位', version:'版本', timepoint:'时点', lifecycle:'生命周期', purpose:'目的',
     duplicate:'重复', unclear:'证据不足', resolved:'裁定', unresolved:'未定', excluded:'排除',
     status:'状态', reason:'理由', kind:'类型', semantic:'语义', explicit:'明确追问',
     reply_evidence:'回应证据', accepted:'可接受出处', distractors:'干扰条款',
     exclusion:'排除依据', criteria:'用例要素', related:'关联证据', segments:'证据位置',
-    one_sided:'单侧发现', challenged:'待裁决', ambiguous:'多项对应',
+    single:'单侧发现', challenged:'待裁决', ambiguous:'多项对应',
     question:'问题', clause:'条款', case:'用例', decision:'决定'
   }
   function append(parent, tag, text) {
@@ -131,9 +131,9 @@
   window.Desk.register('calibrate',(root,{items},actions) => {
     const {form, sources} = items
     append(root,'h3',labels[form.kind] + '校准')
-    append(root,'pre',snippets(sources,{status:items.status, evidence:items.positions,
+    append(root,'pre',snippets(sources,{semantic:items.semantic,status:items.status, evidence:items.positions,
       criteria:items.criteria,accepted:items.accepted,distractors:items.distractors,
-      exclusion:items.exclusion}))
+      exclusion:items.exclusion})).className='source'
     const prompt = input(root,'中性题面'), cap = input(root,'时限（毫秒）')
     const rationale = input(root,'校准理由')
     cap.inputMode = 'numeric'
@@ -145,7 +145,8 @@
       const read = form.fields.map(k => [k,positions(box,labels[k],sources.filter(
         s => s.document === (k === 'document')))])
       const build = () => {
-        if (!status.value || !reason.value || read.some(([,get]) => !get().length)) throw Error()
+        if (!status.value || status.value!==items.status || reason.value!==(items.exclusion||'none') ||
+            read.some(([,get]) => !get().length)) throw Error()
         return {status:status.value,reason:reason.value,...Object.fromEntries(read.map(([k,get])=>[k,get()]))}
       }
       combinations.push(build)

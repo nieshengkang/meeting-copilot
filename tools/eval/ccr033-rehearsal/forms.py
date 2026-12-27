@@ -3,12 +3,23 @@ from copy import deepcopy
 from secrets import token_hex
 
 from algorithms import call
+from calibration import spec
 from wire import ROWS, Rejected, fields, ident, integer, require
 
 SEMANTIC = "object action scope condition unit version purpose lifecycle".split()
 CRITERIA = "precondition operation expected evidence".split()
 _EXTRA = {"question": "explicit reply_evidence", "clause": "accepted distractors exclusion",
           "case": "criteria", "decision": "related"}
+
+
+def clause_exclusion(status, value):
+    """'none' belongs to the response form only. Positive events use null."""
+    if status == "positive":
+        require(value is None)
+    else:
+        require(status == "negative" and ident(value) in spec("clause")["reasons"] and
+                value != "none")
+    return value
 
 
 class Sources:
@@ -92,7 +103,7 @@ class Sources:
             require(type(groups) is list and len(groups) <= ROWS)
             result.update(accepted=[self._ranges(g, required=True, document=True) for g in groups],
                           distractors=self._ranges(event["distractors"], document=True),
-                          exclusion=None if event["exclusion"] is None else ident(event["exclusion"]))
+                          exclusion=clause_exclusion(event["status"], event["exclusion"]))
         elif kind == "decision":
             result["related"] = self._ranges(event["related"], document=False)
         else:

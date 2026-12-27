@@ -92,7 +92,7 @@ class Authority:
         self._scope, self._tool_ref = scope, tool_ref
         self._pin, self._lost, self._lock = None, Event(), Lock()
         self._bindings = {}
-        self._pilot_drill = None
+        self._pilot_drill = self._scenario_until = None
         self._confirmed, self._tickets = {}, {}
         self._registration()
 
@@ -121,6 +121,10 @@ class Authority:
             with self._lock:
                 require(self._pin in (None, pin) and not self._lost.is_set())
                 self._pin = pin
+                limit = self._scenario_until
+            if limit is not None:
+                end = min(end, limit)
+                self._w.now().check(data["root"]["first_access"], end)
             return data, end
         except Exception:
             self._fail()

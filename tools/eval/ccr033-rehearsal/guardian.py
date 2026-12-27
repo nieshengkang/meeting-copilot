@@ -11,7 +11,7 @@ from time import monotonic_ns
 
 from jobs import Job
 from shield import Shield
-from stop import Channel, Fanout, lease_check
+from stop import Channel, Fanout, lease_check, previous_job
 from wire import MAX_INT, Rejected, encode, fields, ident, integer, require
 
 _FREQUENCY = 1_000_000_000
@@ -36,7 +36,7 @@ class Guardian:
             require(first <= MAX_INT - 2*_FREQUENCY)
             info = fields(self._send("attach", pid=getpid()),
                           "pid writer_pid session guardian_ref fallback_ref d_ref manager_ref "
-                          "deadline_ns frequency margin_ns")
+                          "deadline_ns frequency margin_ns previous")
             require(integer(info["pid"], 1) == getpid() != integer(info["writer_pid"], 1))
             require(integer(info["session"]) == 0 and integer(info["frequency"]) == _FREQUENCY)
             require(len({ident(info[k]) for k in ("d_ref", "manager_ref",
@@ -45,6 +45,13 @@ class Guardian:
             self._margin = integer(info["margin_ns"], 1)
             self._deadline = integer(info["deadline_ns"])
             require(first <= monotonic_ns() < self._deadline <= first + _FREQUENCY - self._margin)
+            # The protected attach binds this job to the last cleared one.
+            # Sequence and time continue for the same controller and domain.
+            self._previous = info["previous"]
+            self._prior = previous_job(self._previous, domain, job.ref)
+            if self._prior:
+                require(self._prior["heartbeat"] < first < self._prior["expires"], "CONFLICT")
+                self._deadline = min(self._deadline, self._prior["expires"])
             self._last = first
         except Exception:
             self.stop("startup")
@@ -78,12 +85,13 @@ class Guardian:
             try:
                 with self._gate:
                     start = self._now()
-                    seq = 1 if self._lease is None else self._lease["seq"] + 1
-                    require(not self._lease or start > self._lease["heartbeat"])
+                    prior = self._lease or self._prior
+                    seq = 1 if prior is None else prior["seq"] + 1
+                    require(not prior or start > prior["heartbeat"])
                 lease = dict(domain=self._control.domain, seq=seq, frequency=_FREQUENCY,
                              heartbeat=start, expires=start + _FREQUENCY - self._margin)
                 lease_check(lease, self._control.domain, start)
-                approval = fields(self._send("heartbeat", lease=lease),
+                approval = fields(self._send("heartbeat", lease=lease, previous=self._previous),
                                   "lease authorization receipt")
                 require(approval["authorization"] == "current" and ident(approval["receipt"]))
                 require(encode(approval["lease"]) == encode(lease))
@@ -93,6 +101,7 @@ class Guardian:
                 # atomically activates it with the observer's independent proof.
                 active = self._shield.renew(lease, authority=self._control,
                                             approval=approval["receipt"],
+                                            previous=self._previous if not self._lease else None,
                                             previous_deadline=self._deadline)
                 with self._gate:
                     # Renewal including desktop and independent observation
@@ -180,9 +189,10 @@ class Guardian:
             require(self._cut.wait(1.0) and self._job.snapshot()["clean"])
             proof = self._shield.finish()
             require(not self._failed.is_set())
-            clear = fields(self._send("clear", proof=proof), "receipt")
+            clear = fields(self._send("clear", proof=proof, lease=self._lease,
+                                      activation=self._active_ref), "receipt")
             with self._gate:
-                require(ident(clear["receipt"]) and not self._failed.is_set())
+                require(ident(clear["receipt"]) != self._active_ref and not self._failed.is_set())
                 self._clear = clear
                 self._complete.set()
             return clear.copy()

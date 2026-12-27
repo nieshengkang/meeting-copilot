@@ -7,6 +7,7 @@ from calibration import spec, validate_calibration
 from forms import Sources
 from gold import verify
 from roster import plan, verify_support
+from views import approved_ranges
 from wire import ROWS, fields, ident, integer, require
 
 
@@ -110,6 +111,7 @@ class Calibration:
         self._s, self._g, self._m = s, g, m
         self._criteria = verify(s, g, m, labels)
         verify_support(s, g, m)
+        self._approved = approved_ranges(s, g, labels)
         self._judge = ident(judge_ref)
         eligible = call("eligible", g)
         self.targets = tuple(e["target"] for e in g["events"] if e["target"] in eligible)
@@ -129,6 +131,7 @@ class Calibration:
                                if n != "snapshot_ref"})
         keys = e["evidence"] + e.get("reply_evidence", []) + e.get("related", [])
         return dict(sources=loc.items, form=spec(e["kind"]), positions=[view(k) for k in keys],
+                    semantic=_anonymous(self._approved[key]["semantic"], loc),
                     status=e["status"], exclusion=e.get("exclusion"),
                     accepted=[[view(k) for k in group] for group in e.get("accepted", [])],
                     distractors=[view(k) for k in e.get("distractors", [])],
@@ -147,6 +150,9 @@ class Calibration:
         for row in combinations:
             fields(row, ["status", "reason", *form["fields"]])
             converted = dict(status=ident(row["status"]), reason=ident(row["reason"]))
+            event = self._events[key]
+            require(converted["status"] == event["status"] and
+                    converted["reason"] == (event.get("exclusion") or "none"), "CONFLICT")
             for field in form["fields"]:
                 require(type(row[field]) is list and 0 < len(row[field]) <= ROWS)
                 converted[field] = [loc.span(p) for p in row[field]]

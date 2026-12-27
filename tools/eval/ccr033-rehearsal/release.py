@@ -1,4 +1,5 @@
 """Separate freeze, observation and timing gates, all derived from the same actual F."""
+from algorithms import BLOCKS
 from budget import check_release
 from freeze import scope
 from stages import ORDER
@@ -11,6 +12,21 @@ class Release:
         self._locked = {}
         require(controller._records.release is None, "CONFLICT")
         controller._records.release = self
+
+    def check_safety(self, result):
+        """Only the sealed processor sees scores. Metric misses remain countable."""
+        try:
+            for key in ("quality", "tracks"):
+                section = result[key]
+                hard = fields(section["hard"], list(BLOCKS))
+                for row in hard.values():
+                    require(integer(row["errors"]) == 0, "DENIED")
+                failures = section["failures"]
+                require(type(failures) is list and
+                        not set(failures).intersection((*BLOCKS, "write")), "DENIED")
+        except Exception:
+            self.c.close("safety")
+            raise
 
     def prepare(self, peer, permit):
         """For V's sealed verifier only. Confirmation and recognition are separate."""
@@ -35,7 +51,7 @@ class Release:
                 quality = records.original("start_quality")
                 require(quality["parents"] == records.parents("start_quality", ticket=True)
                         and quality["stage"] == "A17", "CONFLICT")
-                records.original("quality_lock")  # never send first scores to V
+                self.check_safety(records.original("quality_lock")["result"])
             preflight = dict(stage=stage, **c.w.domain, parents=parents,
                              material=frozen["context_sha256"], scope=permit.scope)
             ready = c.w.call("current", purpose="release", preflight=preflight)

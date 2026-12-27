@@ -38,7 +38,7 @@ def _state(value):
     return value
 
 
-def _validate_step(before, after, operation, request_id, result):
+def _validate_step(before, after, operation, request_id, result, terminal):
     """Verify the exact transition, including unchanged roots on reads."""
     if operation == "begin":
         require(after["seq"] == after["stop_seq"] == 0 and after["occupied"] == _EMPTY,
@@ -56,6 +56,11 @@ def _validate_step(before, after, operation, request_id, result):
                                     "result": result}))
         if operation == "recognize":
             expected["seq"] += 1
+            if terminal:
+                # W1 seals the verdict in the same transaction as recognition.
+                # There is no live interval in which the result can be opened.
+                require(before["floor"] <= integer(after["stopped_at"]) <= after["floor"])
+                expected.update(stop_seq=21, stopped_at=after["stopped_at"])
     require(after == expected, "CONFLICT")
 
 
@@ -167,6 +172,13 @@ class Witness:
             self._check(operation, params)
             before = self._state
         try:
+            terminal = operation == "recognize" and before["seq"] == 19
+            if operation == "recognize":
+                binding = params.get("request", {})
+                require((binding.get("kind") == "verdict") == terminal, "CONFLICT")
+                if terminal:
+                    integer(binding["stage_no"], 1)
+                    require(integer(params["budget_ms"]) == 0)
             request = unframe(frame({"schema": "ccr032/1", "witness": "W1",
                                      "operation": operation, "nonce": token_hex(16),
                                      "expected": before, "fields": params}))
@@ -184,13 +196,13 @@ class Witness:
             fields(reply, "schema witness request authority channel state clock result")
             require(reply["schema"] == "ccr032/1" and reply["witness"] == "W1" and
                     reply["request"] == digest and reply["authority"] == "independent" and
-                    reply["channel"] == ("stopped" if cleanup else "live"), "DENIED")
+                    reply["channel"] == ("stopped" if cleanup or terminal else "live"), "DENIED")
             result = reply["result"]
             require(type(result) is dict)
             if operation == "current" and params.get("purpose") == "recheck":
                 fields(result, "")
             state = _state(reply["state"])
-            _validate_step(before, state, operation, digest, result)
+            _validate_step(before, state, operation, digest, result, terminal)
             with self._gate:
                 require(self._state is before and self.closed == cleanup, "CONFLICT")
                 end = self._tick()
@@ -202,7 +214,11 @@ class Witness:
                 else:
                     self._origin = sample
                 require(state["floor"] == sample.utc.lower, "CONFLICT")
+                if terminal:
+                    sample.read(end).check(0, params["expires"])
                 self._accept(operation, params, result)
+                if terminal:
+                    self._closed.set()
                 self._state, self._clock = state, sample
             return result
         except Exception:
@@ -218,6 +234,9 @@ class Witness:
         with self._serial:
             answer = self._exchange(operation, params)
             if operation == "recognize":
+                if self.seq == 20:
+                    require(self.closed and self.anchor["stop_seq"] == 21, "CONFLICT")
+                    return answer
                 self._exchange("current", {"purpose": "recheck", "receipt": answer["receipt"]})
             require(operation in _CLEANUP or not self.closed, "DENIED")
             return answer

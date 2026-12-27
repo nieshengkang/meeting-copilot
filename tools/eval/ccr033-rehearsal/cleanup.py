@@ -83,12 +83,38 @@ def _policy(w, cut):
     return data, limit
 
 
+def _retirement(cut, grant, item):
+    limit = cleanup_deadline(Interval(cut["stopped_at"], cut["stopped_at"]), grant["until"])
+    return dict(cut=cut, cleanup_ref=grant["cleanup_ref"], item=item, expires=limit)
+
+
+def _disposed(cut, grant, item, proof, previous, floor, anchor):
+    """Rebuild a disposed row's W1 request and answer without any original content."""
+    fields(proof, "nonce expected")
+    nonce = ident(proof["nonce"])
+    require(len(nonce) == 32 and all(c in "0123456789abcdef" for c in nonce))
+    expected = proof["expected"]
+    stamp = integer(expected["floor"])
+    require(floor <= stamp <= anchor["floor"] and
+            expected == dict(anchor, cleanup=previous, floor=stamp), "CONFLICT")
+    # Preserve the witnessed key order, including the original held item.
+    held = dict(item, state="held", disposal=None)
+    binding = _retirement(cut, grant, held)
+    require(stamp < binding["expires"])
+    request = dict(schema="ccr032/1", witness="W1", operation="dispose", nonce=nonce,
+                   expected=expected, fields=dict(purpose="retire", binding=binding))
+    result = dict(binding=binding, receipt=item["disposal"])
+    return sha(encode(dict(prior=previous, request=sha(encode(request)), result=result))), stamp
+
+
 def _inventory(journal, cut, grant):
-    """Rebuild the entire independent reserve chain, including non-file holds."""
+    """Rebuild both independent roots, including non-file holds and partial exits."""
     w = journal.w
+    anchor = w.anchor
     physical = {r["reservation"]:r for r in journal.metadata()}
     first = _original(cut, grant)
     prior, manifest, entries, known = _EMPTY, _EMPTY, {}, set()
+    cleanup, floor = _EMPTY, cut["stopped_at"]
     while True:
         page = fields(w.call("inventory", purpose="exit_register", offset=len(entries),
                              cleanup_ref=grant["cleanup_ref"], cut=cut),
@@ -96,8 +122,9 @@ def _inventory(journal, cut, grant):
         require(page["cut"] == cut and integer(page["offset"]) == len(entries)
                 and type(page["rows"]) is list and type(page["more"]) is bool
                 and (page["rows"] or not page["more"]))
-        for item in page["rows"]:
-            fields(item, "request reservation category object_ref state disposal")
+        for raw in page["rows"]:
+            item = fields(raw, "request reservation category object_ref state disposal", "proof").copy()
+            proof = item.pop("proof", None)
             key = ident(item["reservation"])
             request = item["request"]
             require(key not in entries and type(request) is str and len(request) == 64
@@ -112,8 +139,13 @@ def _inventory(journal, cut, grant):
             require((done and ident(item["disposal"])) or
                     (state == "held" and item["disposal"] is None))
             if done:
-                require(item["disposal"] not in known)
+                # The writer retires in reservation order. Never accept a gap
+                # or a reported disposition detached from the independent root.
+                require(len(known) == len(entries) and item["disposal"] not in known)
+                cleanup, floor = _disposed(cut, grant, item, proof, cleanup, floor, anchor)
                 known.add(item["disposal"])
+            else:
+                require("proof" not in raw)
             disk = physical.pop(key, None)
             if item["category"] == "custody":
                 require(disk and disk["object_ref"] == item["object_ref"] and
@@ -129,7 +161,8 @@ def _inventory(journal, cut, grant):
             manifest = sha(encode(dict(prior=manifest, item=item, physical=disk)))
         if not page["more"]:
             break
-    require(entries and not physical and prior == cut["occupied"] and _cut(w) == cut, "INCOMPLETE")
+    require(entries and not physical and prior == cut["occupied"] and _cut(w) == cut and
+            cleanup == anchor["cleanup"] == w.anchor["cleanup"], "INCOMPLETE")
     return entries, manifest
 
 
@@ -168,9 +201,10 @@ def _reconcile(journal):
         w.cleanup_now().check(cut["stopped_at"], limit)
         # The management actor must recheck both identity and the approved
         # scope at disposal. Never ask it to interpret a path or remove a tree.
-        binding = dict(cut=cut, cleanup_ref=grant["cleanup_ref"], item=item, expires=limit)
+        binding = _retirement(cut, grant, item)
         ack = fields(w.call("dispose", purpose="retire", binding=binding), "binding receipt")
-        require(ack["binding"] == binding and ident(ack["receipt"]) not in receipts)
+        require(encode(ack) == encode(dict(binding=binding, receipt=ack["receipt"])) and
+                ident(ack["receipt"]) not in receipts)
         receipts.add(ack["receipt"])
         before[key] = dict(item, state="disposed", disposal=ack["receipt"])
     after, final = _inventory(journal, cut, grant)

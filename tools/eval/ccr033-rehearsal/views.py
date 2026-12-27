@@ -9,8 +9,9 @@ from admission import admit, validate_current
 from algorithms import call
 from calibration import spec
 from controller import Controller
-from discovery import Discovery, _mapped
-from forms import CRITERIA, SEMANTIC, Sources
+from discovery import Discovery, _mapped, _resolved_originals
+from forms import CRITERIA, SEMANTIC, Sources, clause_exclusion
+from gold import _business
 from wire import ROWS, Rejected, encode, fields, ident, integer, require, sha
 
 _TASKS = {
@@ -212,10 +213,42 @@ class Ballot(Session):
         super().close()
 
 
+def approved_ranges(s, g, labels):
+    """Recover the first approved owner's spans, never a same-ID or same-text guess.
+
+    G retains only private semantic codes. Replay its original adjudication order
+    and business grouping against the sealed parent locks, including split rulings.
+    """
+    fields(labels, "A B L C")
+    require(g["s_ref"] == call("digest", s) and
+            g["label_refs"] == {k: call("digest", labels[k]) for k in "ABLC"}, "CONFLICT")
+    sources = {r["snapshot_ref"]: r for r in call("primary", s)}
+    events = {_business(e): e for e in g["events"]}
+    require(len(events) == len(g["events"]), "CONFLICT")
+    readers, approved = {}, {}
+    for ref, raw in _resolved_originals(labels):
+        require(ref in sources, "CONFLICT")
+        if ref not in readers:
+            readers[ref] = call("Locator", sources[ref]["input"])
+        mapped = _mapped(s, sources[ref], raw, readers[ref])
+        event = events.get(_business(mapped))
+        require(event is not None, "CONFLICT")
+        target = event["target"]
+        if target in approved:
+            continue  # Later aliases never replace the owner's fields.
+        require(g["owners"][target] == ref and mapped["status"] == event["status"] and
+                all(mapped[k] == event[k] for k in SEMANTIC) and
+                mapped.get("expected") == event.get("expected"), "CONFLICT")
+        approved[target] = dict(semantic=deepcopy(raw["semantic"]),
+                                expected=deepcopy(raw.get("criteria", {}).get("expected", [])))
+    require(len(approved) == len(events), "INCOMPLETE")
+    return approved
+
+
 def _anonymous(kind, item):
     """Allow only reversible opaque spans, never signer or scoring metadata."""
     if kind == "calibrate":
-        fields(item, "sources form positions status exclusion accepted distractors criteria")
+        fields(item, "sources form positions semantic status exclusion accepted distractors criteria")
         require(item["form"] == spec(item["form"]["kind"]))
     else:
         fields(item, "sources proposals differences")
@@ -250,7 +283,12 @@ def _anonymous(kind, item):
         for group in value["accepted"]:
             ranges(group)
         ranges(value["distractors"])
-        require(value["exclusion"] is None or ident(value["exclusion"]) in spec("clause")["reasons"])
+        clause_exclusion(value["status"], value["exclusion"])
+
+    def semantics(value):
+        for name, positions in fields(value, SEMANTIC).items():
+            ranges(positions)
+            require(positions or name in ("condition", "unit", "version"))
 
     def criteria(value):
         for positions in fields(value, CRITERIA).values():
@@ -259,7 +297,11 @@ def _anonymous(kind, item):
     if kind == "calibrate":
         require(item["status"] in item["form"]["statuses"])
         ranges(item["positions"])
-        clauses(item)
+        semantics(item["semantic"])
+        if item["form"]["kind"] == "clause":
+            clauses(item)
+        else:
+            require(item["exclusion"] is None and item["accepted"] == item["distractors"] == [])
         require(type(item["criteria"]) is list)
         for row in item["criteria"]:
             criteria(row)
@@ -274,8 +316,7 @@ def _anonymous(kind, item):
             fields(event, "kind status semantic evidence " + extra[category])
             require(event["status"] in spec(category)["statuses"])
             ranges(event["evidence"])
-            for positions in fields(event["semantic"], SEMANTIC).values():
-                ranges(positions)
+            semantics(event["semantic"])
             if category == "question":
                 require(type(event["explicit"]) is bool)
                 ranges(event["reply_evidence"])

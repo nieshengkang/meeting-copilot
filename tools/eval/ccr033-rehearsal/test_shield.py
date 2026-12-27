@@ -50,12 +50,14 @@ class Facility:
         require(purpose == "guard" and action == "activate" and job == self.job)
         return self.activate(**params)
 
-    def activate(self, lease, approval, previous_deadline, proof):
+    def activate(self, lease, approval, previous_deadline, proof, previous=None):
         self.calls.append(("guard", "activate"))
         require(not self.cut.is_set() and self.clock() < min(previous_deadline, lease["expires"]))
         if self.committed:
-            require(previous_deadline == self.committed["expires"] and
+            require(previous is None and previous_deadline == self.committed["expires"] and
                     lease["seq"] == self.committed["seq"] + 1)
+        else:
+            require(lease["seq"] == (previous["lease"]["seq"] + 1 if previous else 1))
         require(proof == self.proofs and len(proof) == 3)
         for party in ("shield", "fallback"):
             require(self.prepared[party] == (lease, previous_deadline, approval, self.active_ref))
@@ -149,6 +151,36 @@ def seal(gate, code="lease"):
 
 
 class Admission(unittest.TestCase):
+    def test_first_renewal_cannot_reset_or_outlive_the_handover(self):
+        for change in ("reset", "skipped", "deadline", "stale", "same_job", "other_domain"):
+            with self.subTest(change=change):
+                site = Facility()
+                gate = site.bind(Replay().domain)
+                old = site.lease()
+                previous = dict(job="retired", receipt="cleared", activation="prior", lease=old)
+                site.tick += 250*MS
+                lease = site.lease()
+                deadline = old["expires"]
+                if change == "reset":
+                    lease["seq"] = 1
+                if change == "skipped":
+                    lease["seq"] += 1
+                if change == "deadline":
+                    deadline += 1
+                if change == "stale":
+                    site.tick = deadline
+                if change == "same_job":
+                    previous["job"] = site.job
+                if change == "other_domain":
+                    old["domain"] = dict(old["domain"], run="different")
+                with self.assertRaises(Rejected):
+                    gate.renew(lease, authority=site.control, approval="permit",
+                               previous_deadline=deadline, previous=previous)
+                self.assertTrue(site.isolated.wait(1))
+                self.assertIsNone(site.committed)
+                self.assertNotIn(("guard", "activate"), site.calls)
+                self.assertRaises(Rejected, gate.show, "left")
+
     def test_real_marker_checked_before_and_after_each_foreground_change(self):
         gate, env = ready(None)
         self.assertEqual(env.front, None)

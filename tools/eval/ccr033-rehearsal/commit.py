@@ -129,12 +129,19 @@ class Transfer:
                         budget_ms=cost, root=root.record(), custody=custody(refs))
         receipt = ident(answer["receipt"])
         chain = records.cut(kind)
-        guard.watch(receipt, tuple(p.receipt for p in chain))
-        guard.check()
-        authority.reauthorize(peer, permit)
-        w.now().check(ticket["valid_from"], end, cost)
-        records.journal.publish(refs, self.reservation, receipt)
-        guard.check()
+        parents = tuple(p.receipt for p in chain)
+        if kind == "verdict":
+            # Final bytes were verified while pending. Never publish a readable
+            # copy, reopen a business handle or ask for another live grant.
+            guard.watch_final(receipt, parents)
+            guard.stop("final")
+        else:
+            guard.watch(receipt, parents)
+            guard.check()
+            authority.reauthorize(peer, permit)
+            w.now().check(ticket["valid_from"], end, cost)
+            records.journal.publish(refs, self.reservation, receipt)
+            guard.check()
         row = Sealed(root, refs, chain, self.scope, approval, self.reservation, receipt, w.seq, w.head, end)
         records.register(row)
         return row

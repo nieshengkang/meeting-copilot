@@ -13,7 +13,10 @@ function material() {
   if (!bytes) {
     const root = path.resolve(__dirname, '../../../frontend');
     const source = path.join(root, 'src/review');
-    const sources = Object.fromEntries(fs.readdirSync(source).filter(k => k.endsWith('.ts')).sort()
+    const sources = Object.fromEntries([
+      'decisionPhrases.ts','decisions.ts','engine.worker.ts','model.ts','report.ts',
+      'requirementEvidence.ts','requirementScenarios.ts','requirements.ts','run.ts','sources.ts',
+    ]
       .map(k => [k, fs.readFileSync(path.join(source,k),'utf8').replaceAll('\r\n','\n')]));
     bytes = {worker:exerciseBundle('candidate').worker(), sources,
       typescript:fs.readFileSync(path.join(root,'node_modules/typescript/lib/typescript.js'),'utf8')};
@@ -128,6 +131,7 @@ if (require.main === module && process.argv[2] !== "--synthetic") {
     const submitted=[];
     const item={category:'question',section:'其他问句',order:1,content:{title:'何时退款？',details:[]},
       links:[],expanded:[],targets:['何时退款？'],target_labels:['来源 1 [0，5)'],
+      target_semantics:[{object:['来源 1 [0，5) · 何时退款？']}],
       positions:[['何时退款？','何时退款？']],position_labels:[['来源 1 [0，5)','来源 1 [0，5)']],statuses:['ordinary']};
     try {
       const host=await part('desk.cjs').open(page,{kind:'marks',view:'view',items:[item]},{
@@ -161,7 +165,7 @@ async function form(browser, projection, answer) {
   const desk = await part('desk.cjs').open(page, projection, {
     scripts:['marks.js'],check:()=>!page.isClosed(),submit:message=>{reply=message; return true;}});
   try {
-    await page.evaluate(a=>{
+    await page.evaluate(({a,semantics})=>{
       const yn = value => value ? 'yes':'no';
       const values=[a.target,a.decision,a.reason,a.status,yn(a.unsupported_quote),
         ...['object','scope','purpose','lifecycle'].map(k=>a.scope[k])];
@@ -176,8 +180,19 @@ async function form(browser, projection, answer) {
       const fields = document.querySelectorAll('select');
       if (fields.length!==values.length) throw new Error('field count');
       fields.forEach((field,i)=>{field.value=String(values[i]);});
+      fields[0].dispatchEvent(new Event('change'));
+      const shown = document.querySelector('[aria-label="所选目标原文"]');
+      if (a.target) {
+        const selected = semantics[a.target-1];
+        if (!fields[0].selectedOptions[0].textContent.includes(selected.object.join(' ／ ')))
+          throw new Error('target object missing');
+        const rows=[...shown.querySelectorAll('p')].slice(1).map(e=>e.textContent);
+        Object.values(selected).forEach((parts,i)=>{
+          if (!rows[i].endsWith(parts.join(' ／ ')||'未标注')) throw new Error('target mismatch');
+        });
+      } else if (shown.textContent) throw new Error('unexpected target');
       document.querySelector('form').requestSubmit();
-    },answer);
+    },{a:answer,semantics:projection.items[0].target_semantics});
     await page.getByText('已接收，请等待清场。').waitFor({timeout:3000});
     assert.deepEqual(reply,{view:projection.view,answer});
     return reply;

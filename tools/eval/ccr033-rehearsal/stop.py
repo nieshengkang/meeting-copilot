@@ -75,6 +75,17 @@ def lease_check(lease, domain, now):
     return lease
 
 
+def previous_job(proof, domain, job):
+    """A new Job gets a fresh gate, never a fresh run-wide heartbeat sequence."""
+    ident(job)
+    if proof is None:
+        return None
+    fields(proof, "job receipt lease activation")
+    require(ident(proof["job"]) != job and
+            ident(proof["receipt"]) != ident(proof["activation"]), "CONFLICT")
+    return lease_check(proof["lease"], domain, proof["lease"]["heartbeat"])
+
+
 class Fanout:
     """One independent execution path per cut. A hung lane never owns the gate."""
     def __init__(self):
@@ -132,8 +143,12 @@ class Stop:
         self._gate, self._closed, self._dispatch = Lock(), Event(), Fanout()
         self._reason = self._anchor = self._lease = self._agents = None
         self._affected = {}
+        self._final = None
         self._upgrade, self._escalated = Fanout(), False
         self._active_ref = None
+        self._job = self._previous = None
+        self._retired = set()
+        self._clearances = set()
 
     @property
     def closed(self):
@@ -143,7 +158,7 @@ class Stop:
         require(not self.closed, "DENIED")
         try:
             result = self._channel.request("guard", "check")
-            fields(result, "lease activation status guardian_ref fallback_ref")
+            fields(result, "lease activation status guardian_ref fallback_ref job previous")
             active = fields(result["activation"], "lease status receipt")
             require(active["status"] == "committed" and ident(active["receipt"]))
             require(encode(active["lease"]) == encode(result["lease"]))
@@ -154,6 +169,27 @@ class Stop:
                 require(self._agents in (None, agents))
                 self._agents = agents
                 lease = lease_check(result["lease"], self._channel.domain, monotonic_ns())
+                job, proof = result["job"], result["previous"]
+                prior = previous_job(proof, self._channel.domain, job)
+                if self._job is None:
+                    require(prior is None, "DENIED")
+                elif job == self._job:
+                    require(proof == self._previous, "CONFLICT")
+                else:
+                    # W1 issues this predecessor only after clearing the old
+                    # tree and all its windows. The writer may have missed
+                    # intervening beats, never a rollback or a different job.
+                    require(prior and proof["job"] == self._job and job not in self._retired
+                            and proof["receipt"] not in self._clearances
+                            and lease["seq"] > prior["seq"]
+                            and lease["heartbeat"] > prior["heartbeat"]
+                            and active["receipt"] != proof["activation"], "CONFLICT")
+                    require((prior == self._lease and proof["activation"] == self._active_ref)
+                            or (prior["seq"] > self._lease["seq"]
+                                and prior["heartbeat"] > self._lease["heartbeat"]
+                                and proof["activation"] != self._active_ref), "CONFLICT")
+                    self._retired.add(self._job)
+                    self._clearances.add(proof["receipt"])
                 if self._lease is not None:
                     require((lease == self._lease and active["receipt"] == self._active_ref) or
                             (lease["seq"] > self._lease["seq"] and
@@ -161,6 +197,7 @@ class Stop:
                              active["receipt"] != self._active_ref))
                 require(not self.closed)
                 self._lease, self._active_ref = lease, active["receipt"]
+                self._job, self._previous = job, proof
             return True
         except Exception:
             self.stop("monitor")
@@ -175,9 +212,28 @@ class Stop:
                     and receipt not in links, "DENIED")
             self._affected[receipt] = links
 
+    def watch_final(self, receipt, parents):
+        """Record only the final receipt already sealed with the independent stop."""
+        require(type(parents) is tuple and len(set(parents)) == len(parents))
+        links = [ident(parent) for parent in parents]
+        with self._gate:
+            anchor = self._w.anchor
+            require(not self._closed.is_set() and self._w.closed and
+                    anchor["seq"] == 20 and anchor["stop_seq"] == 21 and
+                    self._final is None and ident(receipt) not in self._affected and
+                    set(links) <= self._affected.keys() and
+                    len(self._w._receipts) == 20 and
+                    next(reversed(self._w._receipts.values())) == receipt, "DENIED")
+            self._affected[receipt] = links
+            self._final = receipt
+
     def _ordered(self, code):
-        self._w.call("stop", reason=code)
         anchor = self._w.anchor
+        # A21 acceptance is itself the ordered terminal cut. Never move the
+        # cleanup clock forward by asking W1 to issue a second stop.
+        if anchor["seq"] != 20 or anchor["stop_seq"] != 21:
+            self._w.call("stop", reason=code)
+            anchor = self._w.anchor
         require(anchor["stop_seq"] == anchor["seq"] + 1)
         with self._gate:
             self._anchor = anchor
@@ -190,6 +246,8 @@ class Stop:
         except Exception:
             code = "protection"
         with self._gate:
+            if code == "final" and self._final is None:
+                code = "protection"
             upgrade = self._closed.is_set()
             if upgrade:
                 # A later rights withdrawal or contamination supersedes normal

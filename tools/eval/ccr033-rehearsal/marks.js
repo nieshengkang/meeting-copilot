@@ -40,7 +40,21 @@ window.Desk.register('marks', (root, projection, actions) => {
   const yn = label => pick(label,{yes:'是',no:'否'});
   const yes = select => select.value === 'yes';
   const semantics = label => pick(label,{same:'一致',different:'不一致',unknown:'无对应目标'});
-  const target = pick('对照目标',['无对应目标',...row.targets.map((v,i)=>(i+1)+' · '+ row.target_labels[i]+' · '+v)]);
+  const target = pick('对照目标',['无对应目标',...row.targets.map((v,i)=>
+    (i+1)+' · 对象 '+row.target_semantics[i].object.join(' ／ ')+' · '+row.target_labels[i]+' · '+v)]);
+  const selected = add(form,'section');
+  selected.setAttribute('aria-label','所选目标原文');
+  const fields = {object:'对象',scope:'范围',purpose:'目的',lifecycle:'生命周期',
+    action:'动作',condition:'条件',expected:'预期结果'};
+  target.onchange=()=>{
+    selected.replaceChildren();
+    const i=Number(target.value)-1;
+    if (i<0) return;
+    add(selected,'h3','目标 '+(i+1)+' 的原文');
+    add(selected,'p',row.target_labels[i]+' · '+row.targets[i]).className='source';
+    for (const [name,spans] of Object.entries(row.target_semantics[i]))
+      add(selected,'p',fields[name]+'　'+(spans.join(' ／ ')||'未标注')).className='source';
+  };
   const decision = pick('归属',{match:'主归属',duplicate:'重复项',extra:'额外项',undetermined:'未定'});
   const reason = pick('判断依据',{aligned:'依据相符',repeated:'此前已有归属',unrelated:'不在目标内',
     insufficient:'缺少判断依据'});
@@ -92,5 +106,5 @@ window.Desk.register('marks', (root, projection, actions) => {
       positions:positions.map(v=>Number(v.value)), scope:Object.fromEntries(scope.map(([k,v])=>[k,v.value])),
       ...specific()});
   };
-  return () => {form.onsubmit=null; columns.replaceChildren();};
+  return () => {target.onchange=null; form.onsubmit=null; columns.replaceChildren();};
 });

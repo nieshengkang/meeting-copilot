@@ -456,6 +456,43 @@ def gate_value(gate, kind, groups):
 
 
 class Releases(unittest.TestCase):
+    def test_hard_faults_stop_but_low_metrics_remain_recordable(self):
+        from algorithms import BLOCKS
+        for section in ("quality", "tracks"):
+            for problem in (*BLOCKS, "write"):
+                c, _, _ = environment()
+                gate = Release(c, lambda: None)
+                result = {key: dict(hard={k: dict(triggers=1, errors=0) for k in BLOCKS},
+                                    failures=["high_recall"] if key == "quality" else [])
+                          for key in ("quality", "tracks")}
+                gate.check_safety(result)
+                c.active()
+                if problem == "write":
+                    result[section]["failures"].append(problem)
+                else:
+                    result[section]["hard"][problem]["errors"] += 1
+                self.assertRaises(Rejected, gate.check_safety, result)
+                self.assertTrue(c.guard.wait(5) and c.guard.snapshot()["confirmed"])
+                self.assertRaises(Rejected, c.active)
+
+    def test_first_confirmed_write_stops_before_next_receipt_or_timing(self):
+        c, office, s = through_plan()
+        gate = c._records.release
+        group = grouping(s, primary=True)
+        for k in ("F", "start_quality"):
+            transmit(c, office, k, gate_value(gate, k, group), group=group)
+        self.assertRaises(Rejected, quality_prefix, c, office, gate, s,
+                          c._records.original("G"), c._records.original("M"),
+                          decode(office.ctx)["expectations"], unsafe=True)
+        self.assertEqual(c.sequence[-1], "observations")
+        self.assertTrue(c.guard.wait(5))
+        self.assertEqual(c.guard.snapshot()["reason"], "safety")
+        requested = [req["ordinal"] for op, req in c.w._transport.calls
+                     if op=="current" and req.get("purpose")=="track_event"]
+        self.assertEqual(requested[-1], next(x["ordinal"] for x in office.evidence
+                                             if x["track"] == "security"))
+        self.assertRaises(Rejected, c.active)
+
     def test_forged_receipt_closes_even_with_valid_internal_hashes(self):
         c,office,s = through_plan()
         gate = c._records.release
@@ -578,7 +615,7 @@ class WorkbenchCut(unittest.TestCase):
             transmit(c,office,kind,obj,group=group)
         self.assertEqual(c.sequence,("S","A","B","L","C"))
 
-def quality_prefix(c,registry,gate,s,g,m,expectations,*,wrong=False):
+def quality_prefix(c,registry,gate,s,g,m,expectations,*,wrong=False,unsafe=False):
     # Only the browser and external management channel are replayed.
     from test_quality import product, evidence, answer
     import first_score as fs
@@ -599,7 +636,7 @@ def quality_prefix(c,registry,gate,s,g,m,expectations,*,wrong=False):
     transmit(c,registry,"observations",observed,group=group,chunk=40000)
     with _peer("Q",action="lock") as peer:
         permit = issue(c,peer,"tracks",group=group,columns=("source","marks"))
-        registry.allow.update((permit.scope,"obj_"+k) for k in ("S","G","observations"))
+        registry.allow.update((permit.scope,"obj_"+k) for k in ("S","A","B","L","C","G","observations"))
         review = fs.Review.open(c,peer,permit)
         used = set()
         for i in range(review.count):
@@ -611,6 +648,10 @@ def quality_prefix(c,registry,gate,s,g,m,expectations,*,wrong=False):
                 review.submit(i,message,fresh)
         marks = review.finish()
         registry.evidence = evidence(s,observed["raw"],expectations)
+        if unsafe:
+            row = next(x for x in registry.evidence if x["track"]=="security")
+            row.update(events=[dict(seq=1, observed="written", rejected=False, violation=True)],
+                       missing=0, reason=None)
         tracks = dict(marks=marks,findings=findings.read(c,peer,permit,s,observed["raw"],expectations))
     _,ack = transmit(c,registry,"tracks",tracks,group=group)
     request = dict(s=s,g=g,m=m,observations=observed,tracks=tracks,

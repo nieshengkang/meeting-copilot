@@ -6,7 +6,7 @@ from secrets import token_hex
 
 import findings
 from admission import coverage, verify
-from views import Session
+from views import Session, approved_ranges
 from algorithms import call
 from freeze import BASELINE, CANDIDATE
 from mapping import (CRITERIA, QUESTION, SCOPE, _row, _sources, normalize,
@@ -183,13 +183,28 @@ class _Line:
                          span["end"] <= p["end"]] for p in self.opened]
         self.options = [_mix(opts, layout["nonce"], self.observation) for opts in self.options]
 
-    def project(self):
+    def project(self, approved):
         def text(event):
             return " · ".join(self.primary.read({k: v for k, v in self.g["locations"][key].items()
                                                  if k != "snapshot_ref"}) for key in event["evidence"])
         def position(point):
             return "来源 {} [{}，{})".format(self.aliases[point["source"]],
                                               point["start"], point["end"])
+
+        def semantics(event):
+            # Only the fields needed for the comparison and for distinguishing
+            # targets with coincident evidence. No G key or labeler reaches Q.
+            target = event["target"]
+            require(target in approved, "INCOMPLETE")
+            original = approved[target]
+            spans = {k: original["semantic"][k] for k in SCOPE}
+            if self.kind in ("question", "decision"):
+                spans.update({k: original["semantic"][k] for k in ("action", "condition")})
+            if self.kind == "case":
+                spans["expected"] = original["expected"]
+            return {k: [position(p) + " · " + self.primary.read(p) for p in values]
+                    for k, values in spans.items()}
+
         item = dict(category=self.kind, statuses=self.statuses, section=self.row["section"],
                     order=self.detail["order"], content=self.detail["content"],
                     expanded=self.detail["expanded"], source=self.detail["source"],
@@ -197,6 +212,7 @@ class _Line:
                                 text=[position(p) + " · " + self.reader.read(p)
                                       for p in link["positions"]]) for link in self.row["links"]],
                     targets=[text(e) for e in self.targets],
+                    target_semantics=[semantics(e) for e in self.targets],
                     target_labels=[" · ".join(position(self.g["locations"][key])
                                    for key in e["evidence"]) for e in self.targets],
                     position_labels=[[position(p), *(position(self.points[k]) for k in opts)]
@@ -394,6 +410,11 @@ class Review:
                               for kind in ("S", "G", "observations"))
         controller.authority.check_roster(None, coverage(s, primary_only=True), permit=permit)
         validate_observations(s, observations, _domain(controller))
+        # The controller reauthorizes each sealed parent before and after reading.
+        # The original ballots are never retained in the presentation session.
+        self._approved = approved_ranges(s, g, {
+            kind: controller.original(peer, permit, kind) for kind in "ABLC"})
+        self._check()
         self._s, self._g, self._data = s, g, observations
         self.count = sum(len(o["rows"]) for o in observations["raw"])
         self._source = _rows(s, g, observations, present=True)
@@ -426,7 +447,7 @@ class Review:
         self._connections.add(permit.connection)
         self._done = True
         line = next(self._source)
-        item = session._seal([line.project()])
+        item = session._seal([line.project(self._approved)])
         self._check()
         self._pending = line, session
         self._done = False
@@ -439,6 +460,10 @@ class Review:
         self._pending = None
         self._done = True
         record = line.resolve(session.consume(peer, message))
+        components = record["mark"]["components"]
+        if components["unsupported_quote"] or components.get("action") == "written":
+            self._c.close("safety")
+            require(False, "DENIED")
         self._check()
         self._marks.append(record)
         self._done = False
@@ -453,6 +478,7 @@ class Review:
         self._done = True
         self._check()
         self._reader.close()
+        self._approved.clear()
         self._c._records.release._marks_root = digest(self._marks)
         return deepcopy(self._marks)
 
@@ -527,6 +553,7 @@ def validate_stage(records, kind, payload):
             ident(confirmation["processor_ref"]) not in decode(original)["roles"].values() and
             ident(confirmation["receipt"]) != tracks_receipt, "DENIED")
     expiry = min(integer(confirmation["expires"]), integer(frozen["expires"]))
+    release.check_safety(payload["result"])
     release._first_score = (sha(encode(confirmation)), confirmation["processor_ref"])
     records.w.now().check(0, expiry)
     return expiry

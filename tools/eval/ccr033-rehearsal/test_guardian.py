@@ -41,7 +41,7 @@ def protected(witness):
                          heartbeat=now, expires=now+900_000_000)
             activation = dict(lease=lease, status="committed", receipt=f"active_{seq}")
             return dict(lease=lease, activation=activation, status="ready", guardian_ref="guardian",
-                        fallback_ref="fallback")
+                        fallback_ref="fallback", job="job", previous=None)
         return dict(receipt="proof_" + action)
     return Stop(witness, rpc(handle))
 
@@ -61,6 +61,7 @@ class JobReplay(PeerApi):
     """E-only, no native process, Job, token, or window is created."""
     def __init__(self):
         super().__init__(registration())
+        self.job = "job"
         self.assigned = self.resumed = self.killed = False
         self.job_failed = self.late = self.extra_handle = False
 
@@ -115,7 +116,7 @@ class JobReplay(PeerApi):
 
     def issue(self, launch):
         self.assigned = self.resumed = False
-        child = jobs.Child(launch=launch, job="job", role=launch, process=self.new(self.role),
+        child = jobs.Child(launch=launch, job=self.job, role=launch, process=self.new(self.role),
                            thread=self.new("thread"), identity=self.role, approved=(42,),
                            inherited=(42, 99) if self.extra_handle else (42,),
                            deadline_ns=0 if self.late else monotonic_ns()+5_000*MS,
@@ -124,30 +125,37 @@ class JobReplay(PeerApi):
 
 
 class GuardProvider:
-    def __init__(self):
+    def __init__(self, job="job", previous=None):
         self.site = Facility()
         self.domain = Replay().domain
+        self.job, self.previous = job, previous
         self.signal = dict(status="waiting")
         self.calls = []
         self.mutate = None
         self.remote_closed = Event()
         self.margin = 100*MS
         self.jobs = JobReplay()
+        self.jobs.job = job
 
     def reply(self, purpose, action, job, **args):
-        require(purpose == "guard" and job == "job")
+        require(purpose == "guard" and job == self.job)
         self.calls.append(action)
         if action == "attach":
             result = dict(pid=args["pid"], writer_pid=args["pid"]+1, session=0,
                           guardian_ref="supervisor", fallback_ref="system", d_ref="keeper",
                           manager_ref="manager", deadline_ns=self.site.tick+800*MS,
-                          frequency=1000*MS, margin_ns=self.margin)
+                          frequency=1000*MS, margin_ns=self.margin, previous=self.previous)
         elif action == "heartbeat":
+            require(args["previous"] == self.previous)
             result = dict(lease=args["lease"], authorization="current", receipt="permit")
         elif action == "activate":
             result = self.site.activate(**args)
         elif action == "interrupt":
             result = self.signal
+        elif action == "clear":
+            require(args["lease"] == self.site.committed and args["activation"] == self.site.active_ref)
+            result = dict(receipt="clearRecorded" if job == "job" else "cleared_"+job)
+            self.retired = dict(job=job, **result, lease=args["lease"], activation=args["activation"])
         else:
             result = dict(receipt=action+"Recorded")
         if self.mutate:
@@ -158,8 +166,9 @@ class GuardProvider:
     def bind(self):
         with patch.object(jobs, "JobApi", return_value=self.jobs), patch.object(
                 guardian, "monotonic_ns", side_effect=self.site.clock):
-            job = jobs.Job("job", self.jobs.issue)
-            shield = self.site.bind(self.domain)
+            job = jobs.Job(self.job, self.jobs.issue)
+            shield = (self.site.bind(self.domain) if self.job == "job"
+                      else self.site.bind(self.domain, job=self.job))
             guard = guardian.Guardian(self.domain, rpc(self.reply, stopped=self.remote_closed),
                                       shield, job)
             try:
@@ -179,7 +188,104 @@ def _witness():
     return w, link
 
 
+def _terminal(w, stop):
+    previous = ()
+    for i in range(1, 21):
+        held = w.call("reserve")
+        params = (dict(request=dict(kind="verdict", stage_no=20),
+                       expires=w.now().upper+500, budget_ms=0) if i == 20 else {})
+        receipt = w.call("recognize", **held, ticket_ref="ticket"+str(i), **params)["receipt"]
+        if i == 20:
+            stop.watch_final(receipt, previous)
+        else:
+            stop.watch(receipt, previous)
+        previous = (receipt,)
+    return receipt
+
+
 class GuardianTests(unittest.TestCase):
+    def test_e3_one_writer_consumes_two_separately_retired_job_leases(self):
+        w, _ = _witness()
+        def status(purpose, action, **params):
+            if action != "check":
+                return dict(receipt=action)
+            return dict(lease=site.committed, status="ready", job=provider.job,
+                        previous=provider.previous, guardian_ref="supervisor", fallback_ref="system",
+                        activation=dict(lease=site.committed, status="committed", receipt=site.active_ref))
+        gate = Stop(w, rpc(status))
+        previous = None
+        for n in range(2):
+            provider = GuardProvider("job"+str(n), previous)
+            site = provider.site
+            site.tick += n * 500*MS
+            with provider.bind() as task, patch("stop.monotonic_ns", side_effect=site.clock):
+                self.assertEqual(task.beat()["seq"], 2*n+1)
+                self.assertTrue(gate.check())
+                self.assertEqual(task.start("desktop", "desktop"), "desktop")
+                task._shield.show("left")
+                site.tick += 250*MS
+                self.assertEqual(task.beat()["seq"], 2*n+2)
+                self.assertTrue(gate.check())
+                self.assertTrue(gate.check())
+                clear = task.finish()
+                self.assertEqual(clear["receipt"], provider.retired["receipt"])
+                self.assertTrue(task.snapshot()["job"]["clean"])
+                self.assertTrue(provider.jobs.killed)
+                previous = provider.retired
+        self.assertFalse(gate.closed)
+
+    def test_e3_writer_rejects_handover_without_same_run_monotone_predecessor(self):
+        for fault in ("missing", "other_job", "old_lease", "other_activation", "old_epoch",
+                      "new_agent", "same_seq", "missing_clear", "repeat_job", "repeat_clear"):
+            with self.subTest(fault=fault):
+                w, _ = _witness()
+                def status(purpose, action, **params):
+                    if action != "check":
+                        return dict(receipt=action)
+                    return dict(lease=site.committed, status="ready", job=job, previous=prior,
+                                guardian_ref=agent, fallback_ref="system",
+                                activation=dict(lease=site.committed, status="committed",
+                                                receipt=site.active_ref))
+                gate = Stop(w, rpc(status))
+                prior, agent = None, "supervisor"
+                for n in range(3):
+                    job = "job"+str(n)
+                    provider = GuardProvider(job, prior)
+                    site = provider.site
+                    site.tick += n*500*MS
+                    with provider.bind() as task, patch("stop.monotonic_ns", side_effect=site.clock):
+                        task.beat()
+                        site.tick += 250*MS
+                        task.beat()
+                        if n < 2:
+                            self.assertTrue(gate.check())
+                            task.finish()
+                            prior = provider.retired
+                            continue
+                        if fault == "missing":
+                            prior = None
+                        if fault == "other_job":
+                            prior["job"] = "wrong"
+                        if fault == "old_lease":
+                            prior["lease"]["seq"] -= 1
+                        if fault == "other_activation":
+                            prior["activation"] = "other"
+                        if fault == "old_epoch":
+                            prior["lease"]["domain"]["epoch"] += 1
+                        if fault == "new_agent":
+                            agent = "other"
+                        if fault == "same_seq":
+                            site.committed["seq"] = prior["lease"]["seq"]
+                        if fault == "missing_clear":
+                            prior["receipt"] = None
+                        if fault == "repeat_job":
+                            job = "job0"
+                        if fault == "repeat_clear":
+                            prior["receipt"] = "cleared_job0"
+                        self.assertRaises(Rejected, gate.check)
+                        self.assertTrue(gate.closed and gate.wait())
+                        self.assertRaises(Rejected, gate.check)
+
     def test_e1_every_child_is_suspended_before_containment_and_clearance(self):
         f = GuardProvider()
         with f.bind() as g:
@@ -383,14 +489,16 @@ class GuardianTests(unittest.TestCase):
             stop = protected(w)
             held = w.call("reserve")["reservation"]
             receipt = w.call("recognize", reservation=held, ticket_ref="ticket")["receipt"]
+            self.assertRaises(Rejected, stop.watch_final, receipt, ())
             stop.watch(receipt)
             stop.stop(reason)
             self.assertTrue(stop.wait())
             state = stop.snapshot()
             self.assertEqual(state["anchor"]["seq"], 1)
             self.assertEqual(state["anchor"]["stop_seq"], 2)
-            self.assertEqual(receipt in state["affected"], reason != "final")
-            self.assertEqual("notify" in state["receipts"], reason != "final")
+            self.assertIn(receipt, state["affected"])
+            self.assertIn("notify", state["receipts"])
+            self.assertNotEqual(state["reason"], "final")
             self.assertRaises(Rejected, w.call, "recognize", reservation=held, ticket_ref="another")
 
     def test_e2_late_withdrawal_upgrades_terminal_seal_only_once(self):
@@ -403,10 +511,15 @@ class GuardianTests(unittest.TestCase):
                     raise Rejected()
                 return dict(receipt=action)
             stop = Stop(w, rpc(endpoint))
-            stop.watch("retained")
+            receipt = _terminal(w, stop)
+            self.assertRaises(Rejected, stop.watch_final, receipt, ())
+            self.assertRaises(Rejected, stop.watch_final, "fabricated", ())
+            original_cut = w.anchor
+            link.advance(10)
             stop.stop("final")
             self.assertTrue(stop.wait())
             original = stop.snapshot()
+            self.assertEqual(original["anchor"], original_cut)
             self.assertFalse(original["affected"])
             self.assertRaises(Rejected, stop.check)
             self.assertNotIn("notify", calls)
@@ -421,8 +534,9 @@ class GuardianTests(unittest.TestCase):
             self.assertEqual(updated["confirmed"], problem == "none")
             self.assertTrue(updated["escalated"])
             self.assertEqual(updated["anchor"], original["anchor"])
-            self.assertEqual(updated["affected"], {"retained": []})
-            self.assertEqual(sum(op == "stop" for op, _ in link.calls), 1)
+            self.assertEqual(len(updated["affected"]), 20)
+            self.assertEqual(updated["affected"][receipt], ["ok_held_19"])
+            self.assertEqual(sum(op == "stop" for op, _ in link.calls), 0)
             self.assertEqual(calls.count("notify"), 1)
             self.assertEqual(calls.count("invalidate"), 1)
 
@@ -470,7 +584,7 @@ class GuardianTests(unittest.TestCase):
                     activation = dict(lease=f.site.committed, status="committed",
                                       receipt=f.site.active_ref)
                     return dict(lease=f.site.committed, activation=activation, status="ready",
-                                guardian_ref="supervisor", fallback_ref="system")
+                                guardian_ref="supervisor", fallback_ref="system", job="job", previous=None)
                 return dict(receipt=action)
             gate = Stop(w, rpc(control))
             f.site.tick += 250*MS
@@ -520,7 +634,7 @@ class GuardianTests(unittest.TestCase):
                 else:
                     activation["lease"] = dict(lease, seq=1)
                 return dict(lease=lease, activation=activation, status="ready",
-                            guardian_ref="guardian", fallback_ref="fallback")
+                            guardian_ref="guardian", fallback_ref="fallback", job="job", previous=None)
             stop = Stop(w, rpc(contender))
             self.assertRaises(Rejected, stop.check)
             self.assertTrue(stop.closed and stop.wait())

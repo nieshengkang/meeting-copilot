@@ -10,7 +10,7 @@ from threading import Event, Lock
 from time import monotonic_ns
 
 from observation import Observer
-from stop import Channel, Fanout, lease_check
+from stop import Channel, Fanout, lease_check, previous_job
 from wire import Rejected, encode, fields, ident, integer, require
 
 
@@ -115,7 +115,7 @@ class Shield:
         return result
 
     @_active
-    def renew(self, lease, *, authority, approval, previous_deadline):
+    def renew(self, lease, *, authority, approval, previous_deadline, previous=None):
         """Only guard.activate can advance the three independent deadlines.
 
         prepare is inert. Management must atomically verify the pending receipts,
@@ -127,11 +127,17 @@ class Shield:
         ident(approval)
         integer(previous_deadline)
         if self._lease:
-            require(previous_deadline == self._lease["expires"] and
+            require(previous is None and previous_deadline == self._lease["expires"] and
                     lease["seq"] == self._lease["seq"] + 1 and
                     lease["heartbeat"] > self._lease["heartbeat"], "CONFLICT")
         else:
-            require(lease["seq"] == 1, "CONFLICT")
+            prior = previous_job(previous, self.domain, self.job)
+            if prior is None:
+                require(lease["seq"] == 1, "CONFLICT")
+            else:
+                require(lease["seq"] == prior["seq"] + 1 and
+                        prior["heartbeat"] < lease["heartbeat"] < previous_deadline
+                        <= prior["expires"], "CONFLICT")
         sealed = {role: self._prepare(role, lease, previous_deadline, approval)
                   for role in ("fallback", "shield")}
         seen = self._observe(self._front, ready=self._front is not None, lease=lease, sealed=sealed)
@@ -141,11 +147,13 @@ class Shield:
         cutoff = min(previous_deadline, lease["expires"])
         require(self._live() < cutoff, "DENIED")
         ack = authority.request("guard", "activate", job=self.job, lease=lease, proof=proof,
-                                approval=approval, previous_deadline=previous_deadline)
+                                approval=approval, previous_deadline=previous_deadline,
+                                previous=previous)
         fields(ack, "lease status receipt")
         require(self._live() < cutoff and ack["status"] == "committed" and
                 encode(ack["lease"]) == encode(lease) and
-                ident(ack["receipt"]) != self._active_ref, "CONFLICT")
+                ident(ack["receipt"]) != self._active_ref and
+                (previous is None or ack["receipt"] != previous["activation"]), "CONFLICT")
         self._lease, self._leases, self._active_ref = lease, sealed, ack["receipt"]
         return self._active_ref
 

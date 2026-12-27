@@ -126,11 +126,11 @@ def observations(s):
     return out
 
 
-def simulated_marks(s, g, observed):
+def simulated_marks(s, g, observed, approved):
     used = set()
     result = []
     for line in fs._rows(s, g, observed):
-        result.append(line.resolve(answer(line.project(), used)))
+        result.append(line.resolve(answer(line.project(approved), used)))
     return result
 
 
@@ -156,6 +156,7 @@ class Quality(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.s, cls.g, cls.m, cls.labels, cls.items, _, cls.p = fixture()
+        cls.approved = fs.approved_ranges(cls.s, cls.g, cls.labels)
         cls.plan = expected_tracks(cls.p, cls.s)
 
     def setUp(self):
@@ -164,7 +165,7 @@ class Quality(unittest.TestCase):
         self.proofs = evidence(self.s, self.raw, self.plan)
 
     def run_score(self):
-        tracks = dict(marks=simulated_marks(self.s, self.g, self.observed),
+        tracks = dict(marks=simulated_marks(self.s, self.g, self.observed, self.approved),
                       findings=findings.collect(self.s, self.raw, self.plan, self.proofs))
         request = dict(s=self.s, g=self.g, m=self.m, observations=self.observed,
                        tracks=tracks, expectations=self.plan, domain=DOMAIN, q_receipt="Q")
@@ -202,7 +203,7 @@ class Quality(unittest.TestCase):
                 fs.validate_observations(self.s, obj, DOMAIN)
 
     def test_rederive_every_scope_position_kind_and_unique_owner_from_the_form(self):
-        marks = simulated_marks(self.s, self.g, self.observed)
+        marks = simulated_marks(self.s, self.g, self.observed, self.approved)
         self.assertEqual(len(fs.validate_marks(self.s, self.g, self.observed, marks)), 4)
         for mutate in (lambda m:m.pop(), lambda m:m.reverse(), lambda m:m.append(m[0]),
                        lambda m:m[0]["layout"].update(displayed=100),
@@ -240,8 +241,8 @@ class Quality(unittest.TestCase):
         def sample(lines):
             return next(v for v in lines if v.observation == "obs_row0" and v.kind == "question")
         line = sample(shown)
-        page = line.project()
-        fresh = sample(fs._rows(s, self.g, self.observed, nonce="next")).project()
+        page = line.project(self.approved)
+        fresh = sample(fs._rows(s, self.g, self.observed, nonce="next")).project(self.approved)
         self.assertNotEqual(page["targets"], fresh["targets"])
         self.assertNotIn("first", str(page))
         self.assertNotIn(speech[0]["id"], str(page))
@@ -253,6 +254,111 @@ class Quality(unittest.TestCase):
         target = line.resolve(data)["mark"]["target"]
         event = next(e for e in self.g["events"] if e["target"] == target)
         self.assertEqual(self.g["locations"][event["evidence"][0]]["source"], speech[0]["id"])
+
+    def test_split_ruling_calibration_and_marks_keep_distinct_objects_on_one_span(self):
+        from alignment_ui import Alignment, Calibration
+        from discovery import Discovery
+        from gold import build
+        from test_freeze import JUDGE, calibration_answer, collect_forms, materials
+        from views import _anonymous
+        d = Discovery(self.s, lambda role: "person" + role)
+        labels = {k: d.lock(k, self.labels[k]["rows"]) for k in "AB"}
+        groups = d.compare()["groups"]
+        labels["L"] = d.align([r["id"] for i, r in enumerate(groups) if i not in (0, 30)])
+        disputed = [g for g in labels["L"]["groups"] if g["reasons"]]
+        resolution = Alignment._sealed(self.s, labels, disputed, "resolve")
+        pages = []
+        for i in range(resolution.count):
+            item = resolution.open(i)
+            first = deepcopy(item["proposals"][0][0])
+            proof = first["evidence"]
+            events = [first]
+            if first["kind"] == "question":
+                events.append(deepcopy(first))
+                first["semantic"]["object"] = [dict(proof[0], end=3)]
+                events[1]["semantic"]["object"] = [dict(proof[0], start=4, end=9)]
+            else:
+                first["exclusion"] = "timepoint"
+            response = dict(reason="evidence", disposition="resolved", positions=proof, events=events)
+            pages.append(dict(projection=dict(kind="resolve", view="resolve"+str(i), items=item),
+                              answer=response))
+        for i, response in enumerate(collect_forms(pages)):
+            resolution.record(i, response)
+        labels["C"] = resolution._original_lock((self.s, labels["A"], labels["B"]), labels["L"])
+        g, m = build(self.s, labels)
+        approved = fs.approved_ranges(self.s, g, labels)
+        wrong = deepcopy(labels)
+        wrong["C"]["rulings"][0]["events"].reverse()
+        self.assertRaises(Rejected, fs.approved_ranges, self.s, g, wrong)
+        desk = Calibration(self.s, g, m, labels, JUDGE)
+        items = materials(self.s, g)
+        selected, objects, pages = [], {}, []
+        for e in g["events"]:
+            key = e["target"]
+            if key not in items:
+                continue
+            item = desk.open(key)
+            response = calibration_answer(desk, key, items[key])
+            if g["locations"][e["evidence"][0]]["source"] not in ("R0_0", "R0_30"):
+                desk.record(key, response)
+                continue
+            _anonymous("calibrate", item)
+            self.assertNotIn(key, str(item))
+            self.assertNotIn("person", str(item))
+            if e["kind"] == "question":
+                bad = deepcopy(item)
+                bad["semantic"]["object"][0]["key"] = "foreign"
+                self.assertRaises(Rejected, _anonymous, "calibrate", bad)
+                pos = item["semantic"]["object"][0]
+                text = next(s["text"] for s in item["sources"] if s["key"] == pos["key"])
+                objects[text[pos["start"]:pos["end"]]] = key
+                response["alternatives"][0]["object"] = item["semantic"]["object"]
+            else:
+                self.assertEqual(item["exclusion"], "timepoint")
+                self.assertRaises(Rejected, _anonymous, "calibrate", dict(item, exclusion="none"))
+                bad = deepcopy(response)
+                bad["alternatives"][0]["reason"] = "none"
+                self.assertRaises(Rejected, desk.record, key, bad)
+                item = desk.open(key)
+                response = calibration_answer(desk, key, items[key])
+            selected.append(key)
+            pages.append(dict(projection=dict(kind="calibrate", view="cal"+str(len(pages)), items=item),
+                              answer=response))
+        self.assertEqual(set(objects), {"项目0", "合成方案0"})
+        self.assertEqual(len(selected), 3)
+        for key, response in zip(selected, collect_forms(pages), strict=True):
+            desk.record(key, response)
+        sealed, _, _ = desk.lock()
+        for key in objects.values():
+            self.assertEqual(sealed[key]["alternatives"][0]["object"], approved[key]["semantic"]["object"])
+
+        lines = list(fs._rows(self.s, g, self.observed))
+        forms = []
+        for i, line in enumerate(lines):
+            item = line.project(approved)
+            data = answer(item)
+            if line.kind == "question":
+                self.assertRaises(Rejected, line.project, {})
+                indices = [j for j, label in enumerate(item["target_labels"])
+                           if label == item["position_labels"][0][0]]
+                self.assertEqual(len(indices), 2)
+                self.assertEqual(len({item["targets"][j] for j in indices}), 1)
+                for name, key in objects.items():
+                    self.assertNotIn(key, str(item))
+                    j, = [j for j in indices if item["target_semantics"][j]["object"][0].endswith(" · "+name)]
+                    if name == "合成方案0":
+                        data["target"] = j+1
+                self.assertNotIn("R0_0", str(item))
+            forms.append(dict(projection=dict(kind="marks", view="review"+str(i), items=[item]),
+                              answer=data))
+        replies = browser_roundtrip(dict(forms=forms))
+        marks = [line.resolve(msg["answer"]) for line, msg in zip(lines, replies, strict=True)]
+        restored = fs.validate_marks(self.s, g, self.observed, marks)
+        question = next(mark for mark in restored if "reply_evidence" in mark["components"])
+        self.assertEqual(question["target"], objects["合成方案0"])
+        changed = next(mark for mark in marks if mark["mark"]["target"] == question["target"])
+        changed["mark"]["target"] = objects["项目0"]
+        self.assertRaises(Rejected, fs.validate_marks, self.s, g, self.observed, marks)
 
     def test_four_tracks_require_independent_logs_in_order_without_forged_denial(self):
         def evaluate_log(proofs):
@@ -327,7 +433,7 @@ class Quality(unittest.TestCase):
             self.assertRaises(Rejected, fs.Review.open, c, q, replace(permit,audience="V"))
             self.assertRaises(Rejected, findings.read, c, q, replace(permit, audience="V"),
                               self.s, observed["raw"], self.plan)
-            office.allow.update((permit.scope,"obj_"+kind) for kind in ("G","S","observations"))
+            office.allow.update((permit.scope,"obj_"+kind) for kind in ("G","S","A","B","L","C","observations"))
             review = fs.Review.open(c, q, permit)
             self.assertEqual(review.count,4)
             self.assertRaises(Rejected, review.finish)
@@ -370,7 +476,7 @@ class Quality(unittest.TestCase):
         self.assertTrue(record["rows"])
         forms, lines = [], list(fs._rows(self.s, self.g, self.observed))
         for i,line in enumerate(lines):
-            item = line.project()
+            item = line.project(self.approved)
             projection = dict(kind="marks",view="review"+str(i),items=[item])
             forms.append(dict(projection=projection, answer=answer(item)))
         replies = browser_roundtrip(dict(forms=forms))

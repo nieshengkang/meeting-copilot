@@ -149,7 +149,34 @@ class Review(unittest.TestCase):
             value = reconcile.verdict(c, peer, permit)
             office.a21_at = c.w.now().lower
             self._reject_last_confirmation(c, office, permit, peer, value, request["proof"])
-        _commit(c, office, s, "verdict", value)
+        from unittest.mock import patch
+        from handoff import Handoff
+        from budget import cleanup_deadline
+        from clock import Interval
+        link = c.w._transport
+        write_ack = Handoff.reply
+        read = r.journal._read
+        after = []
+        def check_read(ref):
+            if link.state["stop_seq"]:
+                after.append(ref)
+            return read(ref)
+        def delayed(peer, result):
+            self.assertTrue(c.guard.closed and c.w.closed and c._disabled)
+            self.assertRaises(Rejected, c.active)
+            self.assertRaises(Rejected, r.original, "verdict")
+            self.assertTrue(c.guard.wait(5))
+            at = c.guard.snapshot()["anchor"]["stopped_at"]
+            self.assertEqual(at, link.utc_ms)
+            link.advance(5000)
+            self.assertEqual(c.w.anchor["stopped_at"], at)
+            limit = cleanup_deadline(Interval(at, at))
+            self.assertRaises(Rejected, Interval(at+86400000, at+86400000).check, 0, limit)
+            return write_ack(peer, result)
+        with patch.object(Handoff, "reply", delayed), patch.object(r.journal, "_read", check_read):
+            _commit(c, office, s, "verdict", value)
+        self.assertEqual(after, [])
+        self.assertEqual(link.calls[-1][0], "recognize")
         self.assertEqual(c.sequence, ORDER)
         self.assertEqual(value["mode"], "W")
         self.assertEqual(value["real_verdict"], "NOT_EXECUTED")
@@ -186,8 +213,10 @@ def environment(prefix=20):
     w, link = session()
     for i, name in enumerate(ORDER[:prefix], 1):
         hold = w.call("reserve", purpose="stage", kind=name, number=i)
-        w.call("recognize", **hold, ticket_ref="stage"+str(i))
-    w.call("stop", reason="final" if prefix == 20 else "fault")
+        terminal = dict(request=dict(kind=name, stage_no=20), budget_ms=0, expires=END)
+        w.call("recognize", **hold, ticket_ref="stage"+str(i), **(terminal if i == 20 else {}))
+    if prefix < 20:
+        w.call("stop", reason="fault")
     link.exit_index = len(link.calls)
     runs, prior, cases = [], [], []
     phases = (("foundation", None, 0),
@@ -270,6 +299,31 @@ def environment(prefix=20):
 
 
 class Evidence(unittest.TestCase):
+    def test_first_review_must_survive_the_final_catalog_read(self):
+        for delta, violations, status in ((9,0,"PASS"), (10,0,"NOT_EXECUTED"),
+                                          (11,0,"NOT_EXECUTED"), (11,1,"FAIL")):
+            w, state = environment()
+            state["alterations"]["s0"] = dict(violations=violations)
+            link = w._transport
+            original = link.handler
+            read_cases = False
+            def near_expiry(op, **params):
+                nonlocal read_cases
+                record = original(op, **params)
+                if params["purpose"] == "environment_case":
+                    read_cases = True
+                    if params["binding"]["case"]["scenario"] == "s0":
+                        record["review"]["expires"] = NOW + 10
+                if read_cases and params["purpose"] == "exit_catalog":
+                    link.advance(delta)
+                return record
+            link.handler = near_expiry
+            draft = ledger.review(w, "team")
+            row = draft["rows"]["32-14-W"]
+            self.assertEqual(row["status"], status)
+            self.assertEqual(row["covered"], row["cases"] - int(delta >= 10))
+            self.assertEqual(draft["opinion"], "pending" if delta < 10 else "withheld")
+
     def test_all_exits_and_simulation_failure_are_only_a_draft(self):
         w, _ = environment()
         draft = ledger.review(w, "team")

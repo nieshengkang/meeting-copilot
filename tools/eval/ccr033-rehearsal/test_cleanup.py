@@ -5,7 +5,7 @@ import unittest
 
 from cleanup import arm, retire
 from stages import ORDER
-from test_authority import NOW, Management, _start
+from test_authority import END, NOW, Management, _start
 from test_custody import store, stage
 from wire import Rejected, encode, require, sha
 from witness import Witness
@@ -16,6 +16,15 @@ class OfficeExit:
         self.link = link
         self.reason = reason
         self.disposed = {}
+        self.proofs = {}
+        # Replay the management party's original request metadata. In particular
+        # a lost reply does not lose the independent disposal chain.
+        previous_call = link.call
+        def capture(request):
+            if request["operation"] == "dispose":
+                self.request = deepcopy(request)
+            return previous_call(request)
+        link.call = capture
         self.first_hold = deepcopy(getattr(link, "first_hold", None))
         self.scope = deepcopy(next((p["scope"] for op, p in link.calls
                                     if op == "reserve" and p.get("purpose") == "exit_authority"), {}))
@@ -51,7 +60,10 @@ class OfficeExit:
                 page = []
                 for row in rows[start:start+64]:
                     ack = self.disposed.get(row["reservation"])
-                    page.append(dict(row, state="disposed" if ack else "held", disposal=ack))
+                    item = dict(row, state="disposed" if ack else "held", disposal=ack)
+                    if ack and row["reservation"] in self.proofs:
+                        item["proof"] = deepcopy(self.proofs[row["reservation"]])
+                    page.append(item)
                 return dict(cut=data["cut"], offset=start, rows=page, more=start+64<len(rows))
             if purpose == "exit_signatures":
                 record = data["record"]
@@ -73,6 +85,7 @@ class OfficeExit:
             key = row["reservation"]
             require(key not in self.disposed and binding["expires"] > link.utc_ms)
             ack = self.disposed[key] = "done_"+key
+            self.proofs[key] = {k:self.request[k] for k in ("nonce", "expected")}
             if row["category"] == "custody":
                 reg = link.custody
                 ref = row["object_ref"]
@@ -101,12 +114,15 @@ def stopped(n, *, cold=False, duration=90_000_000, error=0):
     for i, node in enumerate(ORDER[:n]):
         body = j.stage(encode(dict(stage=node)), kind=node, category="sealed")
         action = w.call("reserve", purpose="stage", kind=node, number=i+1)
-        w.call("recognize", **action, ticket_ref="ticket"+str(i))
+        terminal = (dict(request=dict(kind="verdict", stage_no=20), expires=END, budget_ms=0)
+                    if i == 19 else {})
+        w.call("recognize", **action, ticket_ref="ticket"+str(i), **terminal)
     if n < 20:
         stage(j, b"synthetic draft before recognition")
         w.call("reserve", purpose="unfinished")
     saved = w.anchor
-    w.call("stop", reason="final" if n==20 else "fault")
+    if n != 20:
+        w.call("stop", reason="fault")
     office = OfficeExit(link, "final" if n==20 else "fault")
     if cold:
         w = Witness.recover(link, counter=link.counter, anchor=saved)
@@ -115,6 +131,64 @@ def stopped(n, *, cold=False, duration=90_000_000, error=0):
 
 
 class Cleanup(unittest.TestCase):
+    def test_no_prior_disposal_when_independent_cleanup_root_is_empty(self):
+        for cold in (False, True):
+            auth, link = _begin(0)
+            w = auth._w
+            journal = store(w)
+            key = arm(w, auth._registration()[0])
+            w.call("stop", reason="fault")
+            office = OfficeExit(link)
+            if cold:
+                journal = store(Witness.recover(link, anchor=w.anchor, counter=link.counter))
+            office.disposed[key] = "claimed"
+            self.assertEqual(journal.w.anchor["cleanup"], "0"*64)
+            self.assertRaises(Rejected, retire, journal)
+            self.assertTrue(office.quarantined)
+            self.assertFalse(any(op == "dispose" for op, _ in link.calls))
+
+    def test_recover_interrupted_dispositions_only_from_matching_chain(self):
+        for corruption in (None, "receipt", "nonce", "root", "floor", "missing", "omit"):
+            with self.subTest(corruption=corruption):
+                journal, office = stopped(1)
+                link = office.link
+                def lose(op, reply):
+                    if op == "dispose" and len(office.disposed) == 2:
+                        raise OSError("lost reply")
+                link.mutate = lose
+                self.assertRaises(Rejected, retire, journal)
+                self.assertEqual(len(office.disposed), 2)
+                link.mutate = None
+                office.quarantined = False
+                key = next(iter(office.disposed))
+                proof = office.proofs[key]
+                if corruption == "receipt":
+                    office.disposed[key] = "other"
+                elif corruption == "nonce":
+                    proof["nonce"] = "f"*32
+                elif corruption == "root":
+                    proof["expected"]["cleanup"] = "f"*64
+                elif corruption == "floor":
+                    proof["expected"]["floor"] += 1
+                elif corruption == "missing":
+                    del office.proofs[key]
+                elif corruption == "omit":
+                    del office.disposed[key]
+                api = link.custody.files
+                api.calls.clear()
+                fresh = store(Witness.recover(link, anchor=link.state, counter=link.counter))
+                if corruption:
+                    self.assertRaises(Rejected, retire, fresh)
+                    self.assertTrue(office.quarantined)
+                    self.assertEqual(sum(op == "dispose" for op, _ in link.calls), 2)
+                else:
+                    report = retire(fresh)
+                    self.assertEqual(report["record"]["disposed"], len(office.rows))
+                    self.assertEqual(sum(op == "dispose" for op, _ in link.calls), len(office.rows))
+                    self.assertEqual(report["record"]["root"], fresh.w.anchor["cleanup"])
+                    self.assertEqual(retire(fresh), report)
+                self.assertFalse(any(event[0]=="read" for event in api.calls))
+
     def test_e1_all_21_prefixes_and_cold_metadata_only(self):
         for i in range(21):
             with self.subTest(prefix=i):

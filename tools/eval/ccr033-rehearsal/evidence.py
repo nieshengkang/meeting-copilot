@@ -110,7 +110,7 @@ def _case(w, spec, binding, marks, cutoff):
     failures, gaps = set(), set()
     if measured is None:
         require(signed is None)
-        return set(), {"absent"}
+        return set(), {"absent"}, None
     fields(measured, "receipt manager observed error validity origin missing violations exercise")
     receipt = ident(measured["receipt"])
     require(receipt not in marks and measured["manager"] == spec["manager"], "CONFLICT")
@@ -149,6 +149,7 @@ def _case(w, spec, binding, marks, cutoff):
                     gaps.add("clock")
         else:
             require(measured["error"] is None)
+    expiry = None
     if signed is None:
         gaps.add("unreviewed")
     else:
@@ -158,16 +159,17 @@ def _case(w, spec, binding, marks, cutoff):
         require(signed["basis"] == sha(encode(dict(binding=binding, measurement=measured))))
         require(signed["opinion"] in ("accepted", "rejected", "incomplete"))
         require(cutoff <= integer(signed["at"]) <= w.cleanup_now().lower)
-        if (integer(signed["expires"]) <= w.cleanup_now().upper or
-                signed["opinion"] != "accepted"):
+        expiry = integer(signed["expires"])
+        if signed["opinion"] != "accepted":
             gaps.add("unreviewed")
-    return failures, gaps
+    return failures, gaps, expiry
 
 
-def review(w, plan_ref, batches):
+def review(w, plan_ref, batches, *, expected):
     """Join only the frozen cases for these exited runs to the retained W receipts."""
     require(type(w) is Witness and w.closed and w.anchor["stop_seq"], "DENIED")
     catalog, runs = _table(w, ident(plan_ref), batches)
+    require(encode(catalog) == encode(expected), "CONFLICT")
     plan = catalog["plan"]
     request = dict(purpose="environment_plan", plan_ref=plan_ref, catalog=sha(encode(catalog)))
     spec = w.call("inventory", **request)
@@ -185,6 +187,7 @@ def review(w, plan_ref, batches):
     rows = {k:dict(cases=0, covered=0, missing=set(), failures=set()) for k in _CHECKS}
     pending = _required(runs)
     seen, triggered, used = set(), set(), set()
+    results = []
     cases = spec["cases"]
     require(type(cases) is list)
     for case in cases:
@@ -203,7 +206,16 @@ def review(w, plan_ref, batches):
                        prefix=approved["prefix"], qualification_ref=prior["qualification_ref"],
                        approval_ref=approved["approval_ref"], retained=spec["retain_ref"],
                        run=row, evidence_ref=prior["evidence_ref"], case=case)
-        fail, gaps = _case(w, spec, binding, seen, prior["finished"])
+        results.append((check, *_case(w, spec, binding, seen, prior["finished"])))
+    require(encode(spec) == encode(w.call("inventory", **request)), "CONFLICT")
+    require(encode(_table(w, plan_ref, batches)[0]) == encode(expected), "CONFLICT")
+    # Signatures must still cover the common decision cut, including the last
+    # management read. Expiry removes coverage, never a measured violation.
+    cut = w.cleanup_now()
+    cut.check(spec["frozen_at"], until)
+    for check, fail, gaps, expiry in results:
+        if expiry is not None and expiry <= cut.upper:
+            gaps.add("unreviewed")
         record = rows[check]
         record["cases"] += 1
         record["covered"] += int(not gaps and not fail)
@@ -213,9 +225,6 @@ def review(w, plan_ref, batches):
         row["missing"].update(label for _, label in pending[check])
         row.update(status=_status(row["failures"], row["missing"]),
                    failures=sorted(row["failures"]), missing=sorted(row["missing"]))
-    require(encode(spec) == encode(w.call("inventory", **request)), "CONFLICT")
-    require(_table(w, plan_ref, batches)[0] == catalog, "CONFLICT")
-    w.cleanup_now().check(spec["frozen_at"], until)
     ready = all(x["status"] == "PASS" for x in rows.values()) and not missing_risks
     return dict(mode="W", phase="05.6", rows=rows, opinion="pending" if ready else "withheld",
                 risks=sorted(missing_risks), real_verdict="NOT_EXECUTED", release=False)
