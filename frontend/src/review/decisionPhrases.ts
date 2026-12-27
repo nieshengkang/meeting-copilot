@@ -29,7 +29,7 @@ function containsTerm(str: string, topic: string): boolean {
 const tentative = /如果|要是|万一|除非|一旦|的话|若是|^若|“|「|"/;
 const illustrative = /假如|假设|可能|也许|或许|比如|例如|举(?:一?个)?例|仅供参考|听说|据说|转述|有人说/;
 const proposal = /建议|提议|提案|考虑|拟定|拟将|打算|不妨|暂定|计划将|计划把|准备|希望|倾向|还在讨论|方案之一/;
-const question = /[?？]|是否|为何|为什么|能否|要不要|是不是|可不可以|能不能|会不会|谁来|何时|什么时候|怎么[办做样看]|如何|行不行|对不对|好不好|[吗呢么](?=[，,]|$)|(?:多少(?:元|人|次|天|个|小时|分钟|秒|条|笔|件|页|%)?|几(?:次|天|点|号|人|个|小时|分钟|秒|条|笔|件|页))[啊呀呢吧哈]?(?=[，,]|$)/;
+const question = /(?:对吧|是吧|好吧|行吧)(?=[，,]|$)|[?？]|是否|为何|为什么|能否|要不要|是不是|可不可以|能不能|会不会|谁来|何时|什么时候|怎么[办做样看]|如何|行不行|对不对|好不好|[吗呢么](?=[，,]|$)|(?:多少(?:元|人|次|天|个|小时|分钟|秒|条|笔|件|页|%)?|几(?:次|天|点|号|人|个|小时|分钟|秒|条|笔|件|页))[啊呀呢吧哈]?(?=[，,]|$)/;
 const objection = /尚未|还没|未能|没有人|未经|并非|并不|并没有|不同意|不赞成|不代表|否认|反对|禁止|不能|不要|不允许|没打算|不应该|请勿/;
 const negated = /(?:未|没|不|别|不用|没有|不是|不再|不应|无法|无需|不必)(?:做出|作出|做|再|去|把|将)?(?:决定|确认|确定|拍板|敲定|撤|取消|作废|改|调整|变更|解决|关闭)/;
 const rejected = /(?:未|没(?:有)?|不|无法)(?:能|予以|予|经)?(?:获(?:得)?|得到|被)?(?:领导|主管|负责人|老板|上级|正式)?(?:批准|核准|批复|批(?!量)|获准|审批|通过|同意|认可|采纳|生效|放行|签字|达成(?:共识|一致))|否决|驳回|审批被?退回|无效|失效|不作数|不算数|口误|说错了?|不赞成|反对/;
@@ -60,8 +60,10 @@ export function sentenceStatus(sentence: string) {
   const verdict = context.replace(/(?:审批|审核|校验|验证|支付|申请|订单|凭证|状态)(?:尚|仍)?(?:没过|未通过|未获批|未核准|不通过|已驳回|无效|失效|待审批|审批中)(?=时|后|前|则|的|状态)/g, '');
   // A restriction on a business operation (e.g. 禁止导出) is itself a rule.
   // An objection or hypothetical about changing a rule blocks that change.
+  const checked = (marker.test(context) || withdrawal.test(context)) && !change.test(context)
+    ? verdict.replace(/不允许(?=退款|退货|导出|下载|上传|转出|转入|撤单|修改|提交|支付|删除)/g, '') : verdict;
   const disputed = (change.test(context) || marker.test(context) || revocation.test(context))
-    && (objection.test(verdict) || tentative.test(verdict));
+    && (objection.test(checked) || tentative.test(verdict));
   const blocked = disputed || illustrative.test(context) || rejected.test(verdict)
     || deferred.test(verdict) || cancelledClause.test(context);
   const guarded = question.test(context) || negated.test(context) || proposal.test(context) || undecided.test(context)
@@ -70,7 +72,7 @@ export function sentenceStatus(sentence: string) {
   const approved = !blocked && !guarded && !objection.test(context) && !tentative.test(context)
     && clauses.some((clause) => approval.test(clause) || approval.test(clause.split(change).at(-1)!.replace(measuredValue, '')))
     && !clauses.some((clause) => qualification.test(clause) || inlineScope.test(clause));
-  return { context, blocked, guarded, approved };
+  return { context, blocked, guarded, approved, disputedRule: objection.test(checked) };
 }
 const marker = /^(?:(?:我们|大家|会议|团队|项目组|本次会议|本次|现在|今天|这次|本次评审|经讨论|经过讨论)\s*)?(?:(?:最终|一致|正式|已经|已|明确)\s*){0,3}(?:决定了?|决议|拍板|确定|确认|结论|敲定|定案|定稿|达成一致|定了)[：:,，\s]*/;
 const change = /更改为|调整为|变更为|修改为|改为|改成|改用|改到|调整到|修订为|变为|更新为|缩短至|延长至/;
@@ -133,7 +135,10 @@ function parse(quote: string, guarded: boolean): DecisionPhrase | undefined {
       value: polar[2] ? '否' : '是', assertion: claim,
     };
   }
-  const parts = explicit ?? assignment.exec(claim);
+  // ASR may drop 为 between a metric and an amount. Keep product IDs intact.
+  const implicit = /^(.+?(?:上限|下限|期限|阈值|时限|费用|额度|金额|次数|数量|价格|时长|超时))\s*(.+)$/.exec(claim);
+  const parts = explicit ?? assignment.exec(claim) ??
+    (implicit && measuredValue.exec(implicit[2])?.[0] === implicit[2] ? implicit : null);
   const subject = clean(parts?.[1] ?? claim);
   return { kind: revoke ? 'withdrawn' : 'decided', subject, value: parts?.[2]?.trim(), assertion: claim };
 }
@@ -202,7 +207,7 @@ export function* decisionPhrases(text: string, topic: string) {
     // only, so a substantive question ending in the same particle survives.
     if (/^(?:[嗯啊哦诶哎呃,]*)(?:的吧|对吧|对吗|是吧|是吗|好吧|行吗|对不对|是不是|[吧呢吗啊嗯哦])\??$/.test(context)) continue;
     if (status.blocked || tentative.test(context)) continue;
-    const guarded = status.guarded || objection.test(context);
+    const guarded = status.guarded || status.disputedRule;
     const revoked = revocation.test(context);
     const keepTogether = (change.test(context) || marker.test(context)) && guarded;
     const groups = keepTogether ? [{ phrase: parse(sentence, guarded), quote: sentence, scope: '', start: 0 }]

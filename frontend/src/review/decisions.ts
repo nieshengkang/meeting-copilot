@@ -1,4 +1,4 @@
-import { decisionPhrases, key } from './decisionPhrases';
+import { decisionPhrases, key, mentions } from './decisionPhrases';
 import type { DecisionPhrase } from './decisionPhrases';
 import type { Finding, Speech } from './model';
 
@@ -11,6 +11,7 @@ export interface DecisionEvent extends Finding {
   offset?: number;
   /** Speech that explicitly superseded or withdrew this decision. */
   endedBy?: string;
+  caution?: string;
   /** Original qualification attached to this clause, retained in the comparison key. */
   scope?: string;
 }
@@ -139,10 +140,22 @@ function applyConclusion(choices: Alternatives, phrase: Conclusion, event: Decis
     const oldValue = phrase.kind === 'withdrawn' ? phrase.value : phrase.from;
     from = oldValue !== undefined ? key(oldValue) : choices.size === 1 ? choices.keys().next().value : undefined;
     const prior = from === undefined ? undefined : choices.get(from);
+    if (prior && prior.events.length !== 1) {
+      event.level = 'attention';
+      event.caution = '前版原话位置不唯一，请核对更正或撤回指向。';
+      event.sourceIds = unique([...prior.events.map(e=>e.atId),event.atId]);
+      setState(prior,'uncertain',event.atId);
+      choices.delete(from!);
+      return;
+    }
     if (!prior || from === undefined || (phrase.kind === 'changed' && from === value)
       || (phrase.targetsChange && prior.from === undefined)
       || (phrase.kind === 'withdrawn' && phrase.from !== undefined && key(phrase.from) !== prior.from)) {
       event.level = 'attention';
+      if (phrase.kind === 'changed' && choices.size && !prior) {
+        event.caution = '更正中的前值与原话不符，请核对。';
+        for (const v of choices.values()) setState(v,'uncertain',event.atId);
+      }
       return;
     }
     compareWith(event, prior.events.at(-1)!);
@@ -182,7 +195,7 @@ function prepare(ledger: Map<string, Alternatives>, timeline: DecisionEvent[], l
         before: versions[0].detail, after: last.detail,
         sourceIds: unique(versions.map((v) => v.atId)), level: 'attention',
       });
-    } else {
+    } else if (last.state === 'current') {
       recap.push({ ...last, title: '复核上次结论 · ' + last.title });
     }
   }
@@ -206,24 +219,52 @@ function prepare(ledger: Map<string, Alternatives>, timeline: DecisionEvent[], l
   return [...review.reverse(), ...agenda.reverse(), ...check.reverse(), ...unanswered.reverse(), ...recap.reverse()].slice(0, 6);
 }
 
+function detached(text: string) {
+  const part = text.normalize('NFKC').replace(/^[。!！;；\s]+/, '').split(/[。!?;\r\n]/,1)[0].replace(/\s+/g,'');
+  const fragment = part.replace(/^(?:但是?|不过|另外|其实|补充一下|更正一下|我),?/, '');
+  if (/^(?:适用于|撤回上述决定|仅面向|撤回刚才的决定)/.test(fragment)) return true;
+  return /^(?:仅|只(?:限|对|面向|适用)|限于|限在|除了|除外|不适用|不包括|不含|前提是|另需)/.test(fragment)
+    || /^(?:刚才|刚刚|前面)?(?:我)?(?:说错|口误)/.test(fragment)
+    || /^(?:这个|那个|这项|上述|此|该|刚才的|之前的|刚刚的)?(?:决定|方案)?(?:已|被)?(?:撤回|撤销|取消|收回|作废|废止|废除)(?:那个|这个|那条|这条|刚才的|前面的)?(?:决定|方案|说法)?了?$/.test(fragment)
+    || /^(?:对吧|是吧|对不对|对吗)$/.test(fragment);
+}
+
 /** Rebuild from this call's selected speech only. Keep no derived history. */
 export function traceDecisions(speeches: readonly Speech[], topic: string): DecisionReport {
   const timeline: DecisionEvent[] = [];
   const questions = questionTracker();
   const ledger = new Map<string, Alternatives>();
-  const ordered = speeches.map((speech) => ({
-    speech, time: Date.parse(speech.startedAt) + speech.startMs,
-  })).sort((a, b) => a.time - b.time);
-
-  for (const { speech } of ordered) {
-    for (const phrase of decisionPhrases(speech.text, topic)) {
+  const ordered = speeches.filter(s=>s.text.trim()).map(speech => ({
+    speech, time: Date.parse(speech.startedAt) + speech.startMs, phrases: [...decisionPhrases(speech.text,'')],
+  })).sort((a,b) => a.time - b.time || (a.speech.id < b.speech.id ? -1 : 1));
+  const simultaneous = new Map<string, Set<string>>();
+  const qualifications = new Map<string, Speech>();
+  const next = new Map<string, Speech>();
+  const following = new Map<string, Speech>();
+  for (let i = ordered.length - 1; i >= 0; --i) {
+    const { speech, time, phrases } = ordered[i];
+    if (detached(speech.text)) qualifications.set(time + '/' + speech.meetingId,speech);
+    const after = following.get(speech.meetingId);
+    if (after) next.set(speech.id,after);
+    following.set(speech.meetingId,speech);
+    for (const p of phrases) {
+      if (!('assertion' in p)) continue;
+      const id = time + '/' + key(p.subject);
+      const group = simultaneous.get(id) ?? new Set<string>();
+      group.add(speech.id);
+      simultaneous.set(id, group);
+    }
+  }
+  for (const { speech, time, phrases } of ordered) {
+    for (const phrase of phrases) {
       if (phrase.kind === 'pending' && isConversationCheck(phrase)) continue;
       const event: DecisionEvent = {
         title: phrase.subject, detail: phrase.quote, kind: phrase.kind, state: 'uncertain',
         level: 'review', offset: phrase.offset, atId: speech.id, sourceIds: [speech.id],
         ...(phrase.scope ? { scope: phrase.scope } : {}),
       };
-      const subject = key(phrase.subject);
+      const compound = phrase.kind === 'withdrawn' && !!phrase.scope && /改为|变更|更正|调整|改成/.test(phrase.scope);
+      const subject = key(compound ? phrase.subject.slice(0,-phrase.scope.length-2) : phrase.subject);
       if (phrase.kind === 'pending') {
         if (!phrase.explicit) event.questionOnly = true;
         questions.ask(phrase, event);
@@ -232,22 +273,45 @@ export function traceDecisions(speeches: readonly Speech[], topic: string): Deci
         continue;
       } else if (phrase.kind !== 'proposed') {
         const choices = ledger.get(subject) ?? new Map<string, Version>();
+        const peers = simultaneous.get(time + '/' + key(phrase.subject))!;
+        const tail = speech.text.slice(phrase.offset + phrase.quote.length);
+        const tied = qualifications.get(time + '/' + speech.meetingId);
+        const after = tied && tied.id !== speech.id ? tied : next.get(speech.id);
+        const continuation = /[^。！？!?；;\s]/.test(tail) ? (detached(tail) ? speech : undefined)
+          : after && detached(after.text) ? after : undefined;
+        if (compound || peers.size > 1 || continuation) {
+          event.caution = peers.size > 1 ? '同刻发言无法判定先后。' : '后续可能有限定或更正，请分别核对原话。';
+          event.level = 'attention';
+          event.sourceIds = unique([speech.id, ...peers, ...(continuation ? [continuation.id] : [])]);
+          for (const v of choices.values()) {
+            setState(v,'uncertain');
+            for (const prior of v.events) {
+              prior.caution = event.caution;
+              prior.sourceIds = unique([...prior.sourceIds,...event.sourceIds]);
+            }
+          }
+          ledger.delete(subject);
+          timeline.push(event);
+          continue;
+        }
         applyConclusion(choices, phrase, event);
         ledger.delete(subject);
         ledger.set(subject, choices); // most recently discussed topics first in the brief
         if (event.state === 'current') {
-          const closure = questions.close(event, ['choice/' + subject, 'answer/' + key(phrase.assertion)]);
-          // An answer to a yes/no question is one timeline entry. A concrete
-          // choice or revision keeps its own lifecycle even when it closes a question.
-          if (closure && event.kind === 'decided' && (!phrase.value || phrase.value === '是' || phrase.value === '否')) {
-            timeline.push(closure);
-            continue;
-          }
+          // The answer stays in the questions report. Keep the live rule
+          // object here so later revisions and conflicts reach all consumers.
+          questions.close(event, ['choice/' + subject, 'answer/' + key(phrase.assertion)]);
         }
       }
       timeline.push(event);
     }
   }
   const latest = questions.remaining();
-  return { timeline, open: [...latest.values()], resolved: questions.resolved, brief: prepare(ledger, timeline, latest) };
+  // Only project after the last state transition. Keep the exact object's
+  // evidence chain, even when a later value no longer contains the keyword.
+  const subjects = new Set(timeline.filter(e => mentions(e.detail,topic) || mentions(e.before ?? '',topic)).map(e=>key(e.title)));
+  const visible = timeline.filter(e => subjects.has(key(e.title)));
+  const active = new Map([...ledger].filter(([id])=>subjects.has(id)));
+  return { timeline:visible, open: [...latest].filter(([e])=>subjects.has(key(e.title))).map(([,v])=>v),
+    resolved: questions.resolved.filter(e=>subjects.has(key(e.title))), brief: prepare(active, visible, latest) };
 }

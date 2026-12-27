@@ -91,6 +91,7 @@ function Note({ value }: { value: Finding | DecisionEvent }) {
         {event && <span className="ml-auto text-xs text-ink-muted">{eventState[event.state]}</span>}
       </div>
       <p className="mt-2 whitespace-pre-wrap text-ink-secondary">{value.detail}</p>
+      {event?.caution && <p className="text-ink-secondary">{event.caution}</p>}
       {(value.before || value.after) && (
         <div className={cn('mt-3 grid gap-2', value.before && value.after && 'xl:grid-cols-2')}>
           {value.before && <div className="whitespace-pre-wrap rounded-lg bg-subtle p-3">
@@ -186,6 +187,7 @@ export function ReviewResults({ result, inspect, copy }: {
         ))}
       </nav>
       <p className="mb-5 text-xs leading-5 text-ink-muted">
+        <strong className="block">旧值、提纲和自动纪要须对照原文，暂不能据此定案。</strong>
         {view === 0 && (snapshot.scope.documents.length
           ? '只对照选中的文档。提示来自本地规则，点击出处核对原文。'
           : '未选对照文档。以下仅为本次会议中的提议，不能据此确认历史变更。')}

@@ -91,7 +91,7 @@ describe('Wave 24 · 需求对照与证据边界', () => {
   it('重复发言合并来源，重复基准不作为冲突，未变内容明确显示', () => {
     const text = '退款时限为7天。';
     const report = reviewRequirements([speech(text, 'a'), speech(text, 'b'), speech(text, 'b')], [
-      base(text, 'v1'), base(text, 'v2', 'V2'),
+      base(text, 'v1'), base(text, 'v2', 'V1'),
     ], '');
     expect(report.changes).toEqual([expect.objectContaining({
       title: '与基准原文一致', sourceIds: ['a', 'b', 'v1', 'v2'], before: text, after: text,
@@ -100,18 +100,113 @@ describe('Wave 24 · 需求对照与证据边界', () => {
     expect(report.cases.every((c) => c.sourceIds.join() === 'a,b')).toBe(true);
   });
 
-  it('多版本不按传入顺序替用户裁决，列出每个版本和可回查原句', () => {
+  it('不同计量口径的版本冲突仅作风险提示，保留可回查的出处', () => {
     const report = reviewRequirements([speech('退款时限改为10天。')], [
       base('退款时限为7天。', 'v2', 'V2'),
       base('退款时限为3个工作日。', 'v1'),
     ], '');
     const [comparison] = report.changes;
     expect(comparison.level).toBe('attention');
-    expect(comparison.before).toContain('退款时限为7天。');
-    expect(comparison.before).toContain('退款时限为3个工作日。');
-    expect(comparison.detail).toMatch(/V2.*V1/);
-    expect(report.risks.find((r) => r.title.includes('版本'))?.sourceIds).toEqual(['句子', 'v2', 'v1']);
+    expect(comparison.before).toBeUndefined();
+    expect(comparison.detail).toContain('V1');
+    expect(comparison.detail).toContain('V2');
+    expect(report.risks.find((r) => r.title.includes('版本'))?.sourceIds).toEqual(['句子', 'v1', 'v2']);
     expect(report.cases.every((c) => c.then.includes('待确认'))).toBe(true);
+  });
+});
+
+describe('CCR-030 B1-06-B · 业务条件与版本', () => {
+  it.each([
+    ['余额超过500元时转入上限改为200元。','余额超过300元时转入上限改为100元。',''],
+    ['退款上限改为200元。','退款上限为100元。退款上限已撤回。',''],
+    ['会员退款上限改为200元。','退款上限为100元。','已签约会员'],
+    ['会员退款上限改为200元。','退款上限为100元。','会员且已签约'],
+  ])('跨条件或失效旧值禁引 %s / %s / %s',(current,previous,heading)=>{
+    expect(reviewRequirements([speech(current)],[base(previous,'doc','V1',heading)],'').changes[0].before).toBeUndefined();
+  });
+  it('同名异版逐字一致也不代选生效版本',()=>{
+    const text='会员退款上限为100元。';
+    const result=reviewRequirements([speech('会员退款上限改为200元。')],[base(text,'a'),base(text,'b','V2')],'');
+    expect(result.changes[0]).toMatchObject({level:'attention',sourceIds:['句子','a','b']});
+    expect(result.changes[0].before).toBeUndefined();
+  });
+  it.each([
+    ['资金账户余额转入上限改为200元。', '资金账户余额转出上限为100元。'],
+    ['资金账户余额转出上限改为200元。', '资金账户余额转入上限为100元。'],
+    ['报销凭证批量导入上限改为200份。', '报销凭证批量导出上限为100份。'],
+    ['报销凭证批量提交上限改为200份。', '报销凭证批量申请上限为100份。'],
+    ['报销凭证批量下载上限改为200份。', '报销凭证批量上限为100份。'],
+    ['报销凭证批量下载上限改为200份。', '报销发票批量下载上限为100份。'],
+    ['报销凭证批量下载上限改为200份。', '报销凭证批量下载上限为100张。'],
+    ['报销凭证批量下载上限改为200份。', '报销凭证批量下载为100份。'],
+    ['报销凭证批量下载上限改为200份。', '报销凭证批量下载下限为100份。'],
+    ['报销凭证批量下载下限改为200份。', '报销凭证批量下载上限为100份。'],
+    ['报销凭证批量下载上限改为200份。', '报销凭证批量下载上限为100份，仅限已签约。'],
+    ['报销凭证批量下载上限改为200份。', '报销凭证批量下载上限为100份，每月不超过300份。'],
+    ['余额超过500元时转入上限改为200元。', '余额超过300元时转入上限为100元。'],
+    ['会员退款上限改为200元。', '仅限会员且已签约。退款上限为100元。'],
+    ['会员退款上限改为200元。', '非会员退款上限为100元。'],
+    ['非会员退款上限改为200元。', '会员退款上限为100元。'],
+    ['会员退款上限改为200元。', '退款上限为100元。'],
+    ['退款时限改为14天。', '退款时限为7个工作日。'],
+    ['报销凭证容量上限改为200MB。', '报销凭证容量上限为100GB。'],
+    ['允许报销凭证批量下载。', '禁止报销凭证批量下载。'],
+    ['禁止报销凭证批量下载。', '允许报销凭证批量下载。'],
+  ])('缺失或不相容的条件不能充当旧值，%s / %s', (after, before) => {
+    const [change] = reviewRequirements([speech(after)], [base(before)], '').changes;
+    expect(change.before).toBeUndefined();
+    expect(change.sourceIds).toEqual(['句子']);
+    expect(change.title).not.toContain('新增');
+  });
+
+  it.each([
+    ['资金账户余额转入上限改为200元。', '资金账户余额转入上限为100元。'],
+    ['资金账户余额转出上限改为200元。', '资金账户余额转出上限为100元。'],
+    ['会员退款上限改为20000元。', '会员退款上限为1万元。'],
+    ['非会员退款上限改为200元。', '非会员退款上限为100元。'],
+    ['支付超时上限改为2分钟。', '支付超时上限为60秒。'],
+    ['支付超时上限改为2000ms。', '支付超时上限为1s。'],
+    ['报销凭证批量下载上限改为200份。', '报销凭证批量下载不得超过100份。'],
+  ])('保留相同条件及原有等价单位，%s / %s', (after, before) => {
+    const [change] = reviewRequirements([speech(after)], [base(before)], '').changes;
+    expect(change).toMatchObject({ before, sourceIds: ['句子', '片段'] });
+  });
+
+  it('章节动作可限定无主语条款，不能把互斥的标题和正文拼为依据', () => {
+    const current = speech('报销凭证批量下载上限改为200份。');
+    const correct = base('上限为100份。', '下载', 'V1', '报销凭证批量下载');
+    const opposite = base('上限为100份。', '上传', 'V1', '报销凭证批量上传');
+    const mixed = base('报销凭证批量下载上限为150份。', '错位', 'V1', '报销凭证批量上传');
+    const [change] = reviewRequirements([current], [opposite, mixed, correct], '').changes;
+    expect(change).toMatchObject({ before: correct.text, sourceIds: ['句子', '下载'] });
+  });
+
+  it.each([
+    ['禁止报销凭证批量下载', 'V1'], ['仅限会员且已签约', 'V1'], ['仅限会员', ''],
+  ])('不能忽略标题中的否定、附加条件或缺失的版本，%s %s', (heading, version) => {
+    const [change] = reviewRequirements([speech('会员报销凭证批量下载上限改为200份。')], [
+      base('会员报销凭证批量下载上限为100份。', 'doc', version, heading),
+    ], '').changes;
+    expect(change.before).toBeUndefined();
+    expect(change.sourceIds).toEqual(['句子']);
+  });
+
+  it('同名异版按相同范围核对，重复版本冲突不得凭顺序择一', () => {
+    const current = speech('会员退款上限改为200元。');
+    const one = base('会员退款上限为100元。', 'a', 'V1');
+    const two = base('会员退款上限为150元。', 'b', 'V2');
+    const excluded = base('非会员退款上限为150元。', 'c', 'V2');
+    for (const rows of [[one, two], [two, one]]) {
+      const [change] = reviewRequirements([current], rows, '').changes;
+      expect(change.before).toBeUndefined();
+      expect(change.level).toBe('attention');
+      expect(change.sourceIds).toEqual(['句子', 'a', 'b']);
+      expect(change.detail).toMatch(/V1.*V2/);
+    }
+    for (const rows of [[one, excluded], [excluded, one]]) {
+      const [change] = reviewRequirements([current], rows, '').changes;
+      expect(change).toMatchObject({ before: one.text, sourceIds: ['句子', 'a'] });
+    }
   });
 });
 

@@ -11,6 +11,57 @@ function doc(text: string, heading = '', id = 'd'): Baseline {
   return { id, text, heading, filename: '合成.md', kbId: 'kb', docId: 'doc', version: 'V1' };
 }
 
+describe('CCR-030 B1-06-A · P1-03 原句及同对象对照', () => {
+  const current = say('报销凭证批量下载上限改为200份。');
+  const upload = doc('报销凭证批量上传上限为100份。', '', 'upload');
+  const download = doc('报销凭证批量下载上限为100份。', '', 'download');
+
+  it.each([
+    ['仅上传', [upload], undefined, ['s']],
+    ['仅下载', [download], download.text, ['s', 'download']],
+    ['上传在前', [upload, download], download.text, ['s', 'download']],
+    ['下载在前', [download, upload], download.text, ['s', 'download']],
+  ] as const)('%s时只引用范围一致的原句', (_, baseline, before, sourceIds) => {
+    const [change] = reviewRequirements([current], baseline, '报销凭证').changes;
+    expect(change.after).toBe(current.text);
+    expect(change.before).toBe(before);
+    expect(change.sourceIds).toEqual(sourceIds);
+    expect(change.title).not.toContain('新增');
+  });
+});
+
+describe('CCR-030 B1-06-C · 引用与检查上限', () => {
+  const current = say('退款上限改为200元。');
+  const text = '退款上限为100元。';
+
+  it.each([
+    ['可引用条款', 8, (n: number) => Array.from({ length: n }, (_, i) => doc(text, '', 'd' + i))],
+    ['引用字符', 2400, (n: number) => [doc(text.slice(0, -1).padEnd(n - 1) + '。')]],
+    ['检查候选', 128, (n: number) => [doc(text.repeat(n))]],
+  ] as const)('%s恰好 %i 时仍可核对，超过一项放弃全部旧值并注明原因', (_, max, make) => {
+    const within = make(max);
+    const [accepted] = reviewRequirements([current], within, '').changes;
+    expect(accepted.before).toBe(max === 2400 ? within[0].text : text);
+    expect(accepted.sourceIds).toEqual(['s', ...within.map(row => row.id)]);
+    const { changes: [blocked], cases } = reviewRequirements([current], make(max + 1), '');
+    expect(blocked.before).toBeUndefined();
+    expect(blocked).toMatchObject({ sourceIds: ['s'], level: 'attention' });
+    expect(blocked.detail).toContain(String(max));
+    expect(cases.every(c => c.then.includes('待确认'))).toBe(true);
+  });
+
+  it('累计预算包含需展示的冲突版本', () => {
+    const one = doc('退款时限为7天。');
+    const two = { ...doc('退款时限为3个工作日' + ' '.repeat(2390) + '。', '', 'other'), version: 'V2' };
+    for (const docs of [[one, two], [two, one]]) {
+      const [change] = reviewRequirements([say('退款时限改为14天。')], docs, '').changes;
+      expect(change).toMatchObject({ sourceIds: ['s'], level: 'attention' });
+      expect(change.before).toBeUndefined();
+      expect(change.detail).toContain('2400');
+    }
+  });
+});
+
 describe('H04 · 基准范围', () => {
   const old = '退款上限为100元。';
   const member = say('会员退款上限改为200元。');

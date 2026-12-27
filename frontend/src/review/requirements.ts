@@ -112,13 +112,14 @@ function applyLifecycle(rules: Statement[], decisions: DecisionReport, current: 
         if (!statement.includes(key(event.detail))) continue;
         // An isolated threshold can define a conditional test without
         // establishing that it replaced a decision in a different scope.
-        if (event.kind === 'changed' && event.state === 'uncertain' && !event.before) {
+        if (event.kind === 'changed' && event.state === 'uncertain' && !event.before && !event.caution) {
           if (event.scope || decidedSubjects.has(key(event.title)) || !sentenceStatus(statement).approved) {
             unanchored.add(rule);
           }
           continue;
         }
         rule.tentative = true;
+        if (event.caution) for (const ref of event.sourceIds) if (current.has(ref)) evidence.add(ref);
         if (event.endedBy && current.has(event.endedBy)) evidence.add(event.endedBy);
       }
     }
@@ -142,10 +143,10 @@ function compare(rule: Statement, matches: Statement[], sources: Map<string, Bas
   let detail: string;
   if (!first) {
     detail = '知识库中未找到相关内容。请补充可对照的历史条款，不能据此认定是新增需求。';
-  } else if (texts.length > 1) {
+  } else if (texts.length > 1 || related.length > 1) {
     title = '多条基准待核对';
     level = 'attention';
-    detail = `${related.join('、')} 中有不同表述。请核对版本、生效日期和适用范围，再选择本次对照依据。`;
+    detail = `${related.join('、')} 中${texts.length > 1 ? '有不同表述' : '存在多个来源版本'}。请核对版本、生效日期和适用范围，再选择本次对照依据。`;
   } else if (uncertain) {
     detail = '本次发言未能确认规则生效。请核实提议是否被否决、撤回或仍待答复。';
   } else if (first.text === rule.text) {
@@ -161,7 +162,7 @@ function compare(rule: Statement, matches: Statement[], sources: Map<string, Bas
   return {
     title: uncertain ? '提问或范围待核对' : title, detail: repeat + detail,
     level, sourceIds: sourceIds([rule, ...matches]),
-    ...(first ? { before: texts.join('\n') } : {}), after: rule.text,
+    ...(texts.length === 1 && related.length === 1 ? { before: texts[0] } : {}), after: rule.text,
   };
 }
 
@@ -186,9 +187,9 @@ export function reviewRequirements(
   }
   let remaining = 2_000_000;
   for (const rule of rules) {
-    const { matches, limited } = lookup(rule);
+    const { matches, limited, limitReason } = lookup(rule);
     const change: Finding = limited ? {
-      title: '对照候选过多', detail: '请缩小文档或主题范围后重新核对，未选择旧值。',
+      title: '对照候选过多', detail: limitReason + '请缩小文档或主题范围后重新核对，未选择旧值。',
       level: 'attention', sourceIds: rule.ids, after: rule.text,
     } : compare(rule, matches, sources);
     report.changes.push(change);

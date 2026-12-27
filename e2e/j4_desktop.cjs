@@ -9,19 +9,32 @@ const { createInterface } = require('node:readline');
 
 if (!process.versions.electron) {
   const frontend = path.resolve(__dirname, '../frontend');
-  const { buildSync } = require(path.join(frontend, 'node_modules/esbuild'));
+  const { build } = require(path.join(frontend, 'node_modules/esbuild'));
   const electron = require(path.join(frontend, 'node_modules/electron'));
+  async function exercise(mode) {
+  // Only the separate legacy test bundles substitute the fixed pause policy.
+  const plugins = mode === 'managed' ? [] : [{
+    name: 'isolated-legacy-fixture',
+    setup(builder) {
+      builder.onLoad({filter: /(?:MemoryPanel\.tsx|decisionMemoryTypes\.ts)$/}, ({path:file}) => {
+        const original = fs.readFileSync(file,'utf8');
+        const contents = original.replace('const pauseNewVersions = true;', 'const pauseNewVersions = false;');
+        assert.notEqual(original,contents);
+        return {contents, loader:file.endsWith('x') ? 'tsx' : 'ts'};
+      });
+    },
+  }];
   const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'mc-j4-test-'));
   const out = path.join(root, 'dist-electron');
   fs.mkdirSync(path.join(root, 'dist'));
   fs.writeFileSync(path.join(root, 'dist/index.html'), '<!doctype html><meta charset="utf-8"><title>J4 合成验收</title><div id="root"></div><script src="panel.js"></script>');
-  buildSync({
+  await build({plugins,
     absWorkingDir: frontend, outdir: out, bundle: true, platform: 'node',
     entryPoints: ['preload', 'decisionMemoryDialogPreload', 'decisionMemoryDesktop', 'decisionMemoryWire']
       .map(s => 'electron/' + s + '.ts'),
     define: { J4_BUILD_ENABLED: 'true' }, inject: ['./electron/decisionMemoryBridge.ts'], external: ['electron'],
   });
-  buildSync({
+  await build({plugins,
     stdin: { contents: [
       "import React from 'react'; import {createRoot} from 'react-dom/client';",
       "import MemoryPanel from './src/review/memory/MemoryPanel';",
@@ -33,11 +46,14 @@ if (!process.versions.electron) {
     bundle: true, outfile: path.join(root,'dist/panel.js'), jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"' },
   });
   fs.copyFileSync(path.join(frontend, 'electron/decisionMemoryDialog.html'), path.join(out,'decisionMemoryDialog.html'));
-  const child = spawn(electron, [__filename, root, path.resolve(process.argv[2])], { stdio: 'inherit', windowsHide: true });
-  child.once('exit', code => process.exit(code ?? 1));
+  const child = spawn(electron, [__filename, root, path.resolve(process.argv[2]),mode], { stdio: 'inherit', windowsHide: true });
+  const [code] = await once(child,'exit');
+  assert.equal(code,0);
+  }
+  exercise('managed').then(()=>exercise('legacy')).catch(e=>{console.error(e);process.exitCode=1;});
 } else {
   const { app, BrowserWindow, dialog } = require('electron');
-  const [, , root, python] = process.argv;
+  const [, , root, python, mode] = process.argv;
   const out = path.join(root, 'dist-electron');
   const { bindDecisionWindow } = require(path.join(out, 'decisionMemoryDesktop'));
   const { createWire } = require(path.join(out, 'decisionMemoryWire'));
@@ -54,7 +70,7 @@ if (!process.versions.electron) {
     setTimeout(() => app.exit(code), 600);
   }
   async function run() {
-    server = spawn(python, ['-B', '-X', 'utf8', path.join(__dirname, 'j4_server.py')], {
+    server = spawn(python, ['-B', '-X', 'utf8', path.join(__dirname,'fixtures','ccr030','isolated.py'),mode], {
       stdio: ['pipe','pipe','ignore'], windowsHide: true,
     });
     const lines = createInterface({ input: server.stdout });
@@ -167,6 +183,39 @@ if (!process.versions.electron) {
       await sleep(130);
     }
     await mount('a');
+    if (mode === 'managed') {
+      await has('已暂停新增确认');
+      assert(await js("!document.querySelector('select,input')"));
+      await click('查阅生效决定');
+      await has('第 1 版');
+      await click('查看版本与证据');
+      await has('回到原发言');
+      for (const label of ['撤销本人确认','删除整条记忆']) {
+        await click('查阅全部历史');
+        await has('第 1 版');
+        for (accepted of [false,true]) {
+          await click(label);
+          await panel();
+          await has(accepted ? '已完成' : '已取消');
+        }
+      }
+      await has('未找到');
+      assert.equal((await js(list)).items.length,0);
+      await mount('x');
+      await click('查阅生效决定');
+      await has('第 1 版');
+      await win.loadFile(file);
+      const result = js('window.copilotBridge.decisionMemory.openCleanup()');
+      await panel(true);
+      await panel(true);
+      assert.equal(await result,'refresh');
+      await mount('x');
+      await click('查阅全部历史');
+      await has('未找到');
+      assert.equal(nativeCount,6);
+      stage='managed pause, read, revoke/forget cancel + commit, isolated K8 forget (native dialog simulated)';
+      return;
+    }
     await choose(true);
     await click('确认决定');
     await panel(false, true);

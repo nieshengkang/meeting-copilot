@@ -34,7 +34,7 @@ describe('Wave 27 · 仅从所选会议重建时间线', () => {
     const result = traceDecisions(Object.freeze(chosen), ' 退款期限 ');
     expect(result.timeline.map((e) => [e.atId, e.kind, e.state])).toEqual([
       ['a', 'decided', 'superseded'], ['b', 'pending', 'closed'], ['c', 'changed', 'withdrawn'],
-      ['d', 'resolved', 'closed'], ['e', 'withdrawn', 'withdrawn'], ['f', 'pending', 'uncertain'],
+      ['d', 'decided', 'current'], ['e', 'withdrawn', 'withdrawn'], ['f', 'pending', 'uncertain'],
     ]);
     expect(result.open.map((item) => item.sourceIds)).toEqual([['f']]);
     expect(result.resolved.map((item) => item.sourceIds)).toEqual([['b', 'd']]);

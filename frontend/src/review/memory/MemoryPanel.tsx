@@ -7,6 +7,8 @@ import type { ReviewOutput } from '../ReviewResults';
 import type { Source } from '../sources';
 import { candidates, displayed, utf16, linked } from './evidence';
 
+// Fixed in this build. No renderer preference, URL or IPC can lift the pause.
+const pauseNewVersions = true;
 const empty = { object_label: '', metric: '', scope: '' };
 const fields = { object_label: '对象', metric: '指标', scope: '适用范围' };
 const inputStyle = 'block w-full rounded-lg border border-hairline bg-surface px-3 py-2 text-ink-primary';
@@ -26,7 +28,7 @@ export default function MemoryPanel({ bridge, result, inspect }: {
   const { speeches, scope } = result.snapshot;
   const meetings = [scope.current, ...[...scope.prior].sort((a, b) => a.id < b.id ? -1 : 1)];
   const selection = { meeting_ids: meetings.map(m => m.id), topic: scope.topic };
-  const choices = useMemo(() => candidates(speeches, scope.topic, scope.current.id, result.decisions.timeline),
+  const choices = useMemo(() => pauseNewVersions ? [] : candidates(speeches, scope.topic, scope.current.id, result.decisions.timeline),
     [result, speeches, scope]);
   const [view, setView] = useState<View>('current');
   const [page, setPage] = useState<Page>();
@@ -126,6 +128,7 @@ export default function MemoryPanel({ bridge, result, inspect }: {
   }
 
   function change(action: Action, row?: Row) {
+    if (pauseNewVersions && action !== 'revoke' && action !== 'forget') return;
     void request(async live => {
       const source = action !== 'revoke' && action !== 'forget' ? choice?.source : undefined;
       if (!session.current) await read(view, live);
@@ -159,6 +162,7 @@ export default function MemoryPanel({ bridge, result, inspect }: {
 
   return <section aria-label="本机已确认" className="mb-6 space-y-3 rounded-xl border border-hairline p-4 text-[13px] leading-6 [overflow-wrap:anywhere]">
     <h3 className="text-sm font-semibold">本机已确认</h3>
+    {pauseNewVersions && <p>已暂停新增确认、修订、重新确认和记录业务撤回。仍可查阅、撤销本人确认或删除整条记忆。</p>}
     <p className="text-ink-secondary">仅查询所选会议和关键词。本人确认不代表正式审批。记录留在本机，直至删除整条记忆或随来源清除，不自动导出。</p>
     <fieldset disabled={busy} className="min-w-0 space-y-3">
       {choices.length > 0 && <label className="block">选择主会中的完整决定或撤回原话

@@ -933,6 +933,7 @@ async def generate_meeting_summary(
             evidence=evidence,
             template_id=template.id,
         )
+        evidence.verify_current()
         mock_md, _ = check_statements(
             mock_md, evidence.sources, headings=template.headings, changes_heading=changes_heading
         )

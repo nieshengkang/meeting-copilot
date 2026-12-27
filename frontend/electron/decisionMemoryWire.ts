@@ -81,7 +81,9 @@ export function createWire(port: number, token: string, capability: string, live
     post: (route, body) => send('/api/v1/decision-memory/' + route, performance.now() + 15000, body),
     async digest({ meeting_ids, topic }, { source, snapshot, offsets, action, target }) {
       const until = performance.now() + 15000;
-      if (!source || source.meeting_id !== meeting_ids[0] || offsets?.length !== meeting_ids.length) throw Error();
+      if (!source || source.meeting_id !== meeting_ids[0] || offsets?.length !== meeting_ids.length ||
+        !['confirm','revise','reconfirm','withdraw'].includes(action) ||
+        (action === 'confirm' ? !!target : target?.state !== (action === 'reconfirm' ? 'stale' : 'current'))) throw Error();
       const meetings: Meeting[] = [];
       const pages = new Map<number, Meeting[]>();
       for (const [index, id] of meeting_ids.entries()) {

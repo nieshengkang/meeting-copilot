@@ -59,8 +59,6 @@ describe('Wave 25 · 决定和改口', () => {
     '只是举例，决定退款期限为14天。',
     '听说退款期限改为14天。',
     '同事说“撤回退款期限的决定”。',
-    '刚才的决定撤回。',
-    '撤回这个决定。',
     '建议撤回退款期限的决定。',
     '这只是个建议，退款期限改为14天。',
     '还没定，退款期限改为14天。',
@@ -135,12 +133,17 @@ describe('Wave 25 · 决定和改口', () => {
     expect(result.timeline[7].sourceIds).toEqual(['u7']);
   });
 
-  it('重复确认不构成新分歧，后续撤销定位最近一次同值确认', () => {
+  it('重复确认后若原话不唯一，不直接选择最近一次同值确认', () => {
     const result = discuss('决定导出格式为 CSV。', '确认导出格式为CSV。', '撤回上次关于导出格式的决定。');
-    expect(result.timeline.map((e) => e.state)).toEqual(['withdrawn', 'withdrawn', 'withdrawn']);
-    expect(result.timeline[2].sourceIds).toEqual(['u1', 'u2']);
+    expect(result.timeline.map((e) => e.state)).toEqual(['uncertain', 'uncertain', 'uncertain']);
+    expect(result.timeline[2].sourceIds).toEqual(['u0','u1', 'u2']);
   });
 
+  it.each(['刚才的决定撤回。','撤回这个决定。'])('指代不明不能认定撤回，也不能确认原值 %s', text => {
+    const result = discuss('决定退款期限为7天。', text);
+    expect(result.timeline[0]).toMatchObject({state:'uncertain',sourceIds:['u0','u1']});
+    expect(result.timeline.some(e=>e.state==='withdrawn' || e.state==='current')).toBe(false);
+  });
   it('保留数字中的千位分隔符，撤回错误金额不能影响原决定', () => {
     const result = discuss('已决定，退款上限定为1,000元。', '撤回退款上限为1元的决定。');
     expect(result.timeline[0]).toMatchObject({ state: 'current', detail: '已决定，退款上限定为1,000元' });
@@ -198,7 +201,7 @@ describe('Wave 25 · 未决问题', () => {
     expect(result.resolved).toEqual([expect.objectContaining({
       sourceIds: ['u0', 'u2', 'u4'], before: '待确认，退款期限是否包含节假日？', after: '确认退款期限包含节假日',
     })]);
-    expect(result.timeline.map((e) => e.state)).toEqual(['closed', 'uncertain', 'closed', 'current', 'closed']);
+    expect(result.timeline.map((e) => e.state)).toEqual(['closed', 'uncertain', 'closed', 'current', 'current']);
   });
 
   it('否定回答可以明确回复是否问题，但未解决、疑问和假设不能销案', () => {

@@ -28,7 +28,6 @@ _TOKEN = re.compile(r"【S[1-9][0-9]*】")
 _SOURCE_LIKE = re.compile(
     r"📎|›|[【\[［]\s*(?:[#＃]|[Ss]\s*[0-9])"
     r"|(?:见|参阅|查阅|引自|引用|根据|依据|出处|来源|参照|详见|参考|附件|附录)\s*[:：]?\s*[*_\x60]*\s*[《「【\[]"
-    r"|《[^》\n]{1,160}》[\s*_\x60]*(?:中|里|已|明确|曾|有)?(?:规定|写明|要求|载明|指出|说明|明确|约定|记载)"
     r"|[\w-]\.(?:md|docx?|pdf|xlsx?|txt|csv)(?![a-z0-9])"
     r"|(?:出处|来源|出自|引自|源自|参见|详见|参照|依据|根据|见)\s*(?:于|见|为|是|请见|参见|详见)?\s*(?=[《「【\[])"
     r"|(?:出处|来源|出自|引自|源自|参见|详见|参照|依据|根据)\s*"
@@ -38,6 +37,15 @@ _SOURCE_LIKE = re.compile(
     r"|\[[^\]\n]+\]\([^)\n]*\.(?:md|docx?|pdf|xlsx?|txt|csv)(?:[?#][^)\n]*)?\)",
     re.IGNORECASE,
 )
+# A title alone can be the object of a task ("请修订《退款细则》").
+# Check for an attribution on either side, including a title used as a label.
+_TITLE = r"《[^《》\n]+》"
+_TITLE_ATTRIBUTION = re.compile(
+    rf"(?:据|按(?:照)?|依(?:照)?|援引|参阅|查阅|引自|引用|出处|来源|参照|参考|见|附件|附录):?[^。!?;《》]{{0,24}}{_TITLE}"
+    rf"|{_TITLE}(?:\([^()]*\)|[Vv]\d+(?:\.\d+)*)?(?:中|里|内|上)?,?(?:已|曾|有)?"
+    r"(?::|规定|写着|写明|要求|载明|指出|说明|明确|约定|记载|提到|提及|显示|载有)"
+)
+_TITLE_LABEL = re.compile(rf"^(?:\[[ xX]\]\s*)?{_TITLE}\s+\S")
 # Free-form source claims are never authority, including bare titles with
 # no file extension. Keep ordinary tasks like “请更新 PRD” summarizable.
 _DOCUMENT = (
@@ -72,14 +80,40 @@ _EN_ATTRIBUTION = re.compile(
 )
 
 
-def _has_source_claim(line: str) -> bool:
-    plain = unicodedata.normalize("NFKC", line)
-    compact = re.sub(r"[\s*_\x60\u200b-\u200f\ufeff]+", "", plain)
-    return bool(_SOURCE_LIKE.search(plain) or _EN_ATTRIBUTION.search(plain) or _ATTRIBUTION.search(compact))
-
-
 _LIST = re.compile(r"^(?:[-+*•]|\d+[.)、])\s+")
 _EMPTY = re.compile(r"(?:无|暂无|(?:本次会议)?(?:暂无|无)(?:新增)?(?:需求)?变更(?:点)?|无可核对的历史 PRD 出处)[。.]?")
+
+
+def _unstyled(plain: str) -> str:
+    return re.sub(r"[*_\x60~\u200b-\u200f\u2060\ufeff]+", "", _LIST.sub("", plain, count=1))
+
+
+def _has_source_claim(line: str, *, explicit_only: bool = False) -> bool:
+    # Normalization is for recognition only. Never use it to validate the
+    # verbatim quote, its marker group or the original Map output.
+    plain = unicodedata.normalize("NFKC", line)
+    if _SOURCE_LIKE.search(plain):
+        return True
+    unstyled = _unstyled(plain)
+    compact = "".join(unstyled.split())
+    if _TITLE_ATTRIBUTION.search(compact) or _TITLE_LABEL.match(unstyled.strip()):
+        return True
+    return not explicit_only and bool(_EN_ATTRIBUTION.search(plain) or _ATTRIBUTION.search(compact))
+
+
+def _introduces_claims(lines: Sequence[str], index: int, headings: Sequence[str]) -> bool:
+    """Removing an attribution-only introduction would orphan the following claims."""
+    if "《" not in lines[index]:
+        return False
+    compact = "".join(_unstyled(unicodedata.normalize("NFKC", lines[index])).split())
+    if not (_TITLE_ATTRIBUTION.fullmatch(compact.rstrip(":,"))
+            or (_has_source_claim(compact, explicit_only=True)
+                and re.search(r"(?:[:,]|如下|规定|写着|写明|指出|载明|见下文)$", compact))):
+        return False
+    for i in range(index + 1, len(lines)):
+        if lines[i].strip():
+            return lines[i] not in headings
+    return False
 
 
 def _reject(reason: str) -> None:
@@ -304,6 +338,7 @@ def check_statements(
     accepted: set[str] = set()
     out: list[str] = []
     in_changes = False
+    block_start = 0
     if any(lines.count(h) != 1 for h in headings):
         _reject("ambiguous_heading")
     for i, raw in enumerate(lines):
@@ -316,13 +351,21 @@ def check_statements(
         if in_changes and not sources:
             continue
         line = raw.strip()
+        before = lines[i - 1] if i else ""
+        after = lines[i + 1] if i + 1 < len(lines) else ""
+        if not before.strip() or before in headings or _LIST.match(line):
+            block_start = i
+        # A Markdown soft break can split the title or attribution itself.
+        # Inspect each multiline item once, without borrowing adjacent bullets.
+        if (line and i > block_start and (not after.strip() or after in headings or _LIST.match(after))
+                and _has_source_claim(" ".join(lines[block_start:i + 1]), explicit_only=True)):
+            _reject("ambiguous_statement")
         if not line or (not in_changes and not _has_source_claim(line)):
             out.append(raw)
             continue
         # A line break in the middle of a claim must not leave its uncited half behind.
-        before = lines[i - 1] if i else ""
-        after = lines[i + 1] if i + 1 < len(lines) else ""
         if (raw != raw.lstrip() or line.startswith(("#", ">", "|", "~~~", "```"))
+                or _introduces_claims(lines, i, headings)
                 or "<!--" in line or "-->" in line or "|" in line
                 or (not _LIST.match(line) and before.strip() and before not in headings)
                 or (after.strip() and after not in headings and not _LIST.match(after))):
@@ -337,7 +380,7 @@ def check_statements(
         claim = _TOKEN.sub("", body).strip().rstrip("。.;；")
         # Broad prose cues select claims for review. Only the exact attested
         # utterance can pass it. Never allow nested, model-authored markers.
-        if (not source or not claim or _SOURCE_LIKE.search(claim)
+        if (not source or not claim or _has_source_claim(claim, explicit_only=True)
                 or source.claim != claim
                 or not body.rstrip("。.;；").rstrip().endswith(marks)
                 or (mapped is not None and body not in mapped)):
