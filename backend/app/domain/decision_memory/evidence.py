@@ -4,7 +4,9 @@ import hashlib
 import json
 import re
 import unicodedata
-from datetime import UTC, datetime
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from itertools import groupby
 
 from app.storage import decision_memory_repo as repo
 
@@ -94,9 +96,36 @@ def evidence(c, meetings, source, *, preview=False):
     return result
 
 
+def verification_only(text):
+    """Mirror decisionPhrases.ts for requests and confirmation workflow steps."""
+    for clause in re.split(r"[。;!?]", "".join(unicodedata.normalize("NFKC", text).split())):
+        context = clause.rstrip(".,")
+        if (
+            re.search(r"(?:确认|确定)一下|(?:对吧|是吧|对吗|行吗|对不对|是不是|好不好|行不行|[吗呢么])(?=,|$)", context)
+            or re.search(
+                r"(?:多少(?:元|人|次|天|个|小时|分钟|秒|条|笔|件|页|%)?|几(?:次|天|点|号|人|个|小时|分钟|秒|条|笔|件|页))"
+                r"[啊呀呢吧哈]?(?=,|$)", context,
+            )
+            or re.search(
+                r"(?:确认|确定)下(?!周|月|年|季|午|旬|半年|星期|礼拜|次|一|个|单|载|架|线|限|游|拉|调)"
+                r"(?:[^,。;!?]{0,32}(?:时间|日期|期限|时限|周期|范围|条件|规则|额度|金额|上限|下限|要求|"
+                r"方案|流程|状态|数量|次数|价格|费用|参数|配置|版本|负责人|进度))?[吧哈呀啊]?(?=,|$)",
+                context,
+            )
+            or re.match(
+                r"[嗯呃哦啊,]*(?:我们|大家|团队|项目组)?确认(?:订单|收货|支付|付款|到账|退款|发货|签收|提交)?"
+                r"(?:成功|完成)?(?:之|以)?后,?(?:再|才|就|自动|立即|系统|发|通知|推送|生成|执行|触发|"
+                r"处理|更新|创建|提交|扣款|退款|结算|跳转)",
+                context,
+            )
+        ):
+            return True
+    return False
+
+
 def segment(text, source, action):
     a, b = source["start_cp"], source["end_cp"]
-    require(b <= len(text) <= 600 and text[a:b].strip(), status=422)
+    require(0 <= a < b <= len(text) <= 600 and b - a <= 240 and text[a:b].strip(), status=422)
     require(not re.search(r"[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]", text), status=422)
     # In addition to Intl.Segmenter on desktop, only complete clauses may cross this boundary.
     delimiters = "。；;！!？?"
@@ -107,6 +136,7 @@ def segment(text, source, action):
         status=422,
     )
     part = text[a:b].strip().rstrip(delimiters)
+    require(_claim(part) is not None)
     for rest in re.split(r"[。；;！!？?]", text[:a] + "。" + text[b:]):
         rest = rest.strip()
         if rest:
@@ -114,6 +144,9 @@ def segment(text, source, action):
             require(_DECISION.match(rest) or _CHANGE.search(rest))
             require(not re.search("驳回|作废|撤回|取消|不生效|无效|未获|没获|口误|说错", rest))
     require(text.count(part) == 1 and not any(x in part for x in delimiters))
+    # A request to verify a statement is not a confirmation, even if a
+    # subsequent clause in the same utterance starts with a decision marker.
+    require(not verification_only(text))
     require(
         not re.search(
             r"建议|提议|待定|未批|未获批|未通过|不通过|假如|如果|是否|可能|待确认|暂定|尚未|否决|例如|[?？]",
@@ -141,8 +174,9 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
 
 
-def verify_input(c, meetings, request):
+def verify_input(c, meetings, request, previous=None):
     source = request["source"]
+    require(source["meeting_id"] == request["selection"]["meeting_ids"][0])
     count = units = 0
     material, instances = [], []
     found = False
@@ -162,6 +196,7 @@ def verify_input(c, meetings, request):
     require(
         found and digest([request["selection"]["topic"], material]) == request["input_digest"], "stale_source"
     )
+    _verify_timeline(material, request, previous)
     return digest(instances)
 
 
@@ -173,23 +208,192 @@ _CHANGE = re.compile(
     r"更改为|调整为|变更为|修改为|改为|改成|改用|改到|调整到|修订为|变为|更新为|缩短至|延长至"
 )
 _WITHDRAW = r"(?:撤回|撤销|取消|收回|废止|废除|作废)"
+_RETRACT = re.compile(
+    r"^(?:我们|我|现在|正式|已经|已|刚刚|刚才){0,3}" + _WITHDRAW + r"了?[:,]*(.+)$"
+    r"|^(.+?)(?:已经|已|正式)?被?" + _WITHDRAW + r"了?$"
+)
+_ASSIGN = re.compile(
+    r"^(.+?)(?:确定为|决定为|约定为|设定为|设置为|统一为|定为|设为|定在|选用|采用|使用|就用|就按|为|是|:)(.+)$"
+)
+_AMOUNT = re.compile(
+    r"^(.+?(?:上限|下限|期限|阈值|时限|费用|额度|金额|次数|数量|价格|时长|超时))"
+    r"((?:[+-]?\d+(?:,\d{3})*(?:\.\d+)?|[零一二两三四五六七八九十百千万]+)"
+    r"(?:(?:个)?(?:工作日|自然日|小时|分钟|毫秒|天|秒|周|年|月)|日|万元|元|%|折|次|条|份|张|件|笔|人|个|页|字|kb|mb|gb|ms|s))$"
+)
+_POINTER = r"(?:这个|那个|这条|那条|这项|该|此|上述|以上|上面的|上次|之前的|刚才的|刚刚的|前面的)?(?:决定|方案|说法|答复|回答|结论)?"
+_DETACHED = re.compile(
+    r"^(?:(?:但是?|不过|其实|然而|另外|我|更正一下|补充一下),?){0,3}"
+    r"(?:仅|只(?:限|对|面向|适用)|限于|限在|适用于|不适用|除了|除外|不包括|不含|前提是|另需|"
+    r"(?:刚才|刚刚|前面)?我?(?:口误|说错)|对吧|是吧|对吗|对不对|"
+    r"适用|针对|面向|只是还需|还需(?:要)?审批|.{1,24}(?:除外|专享|例外|适用)$|"
+    r"(?:审批|申请|审核|方案)(?:没有|没|尚未|未)(?:通过|获批|批准)$|"
+    r"(?:刚才|刚刚|之前)?我?(?:回答|答复|说|答)错了?$|"
+    + _POINTER + r"(?:未通过|未生效|不生效|不执行|待确认|失效)$|"
+    + _POINTER + r"(?:已|被)?" + _WITHDRAW + _POINTER + r"了?(?:,|$))"
+)
+_OBJECTION = re.compile(
+    r"还没|未能|没有人|未经|并非|并不|并没有|不同意|不赞成|不代表|否认|反对|禁止|不能|不要|不允许|没打算|不应该|请勿"
+)
+_NEGATIVE_RULE = re.compile(r"不允许(?=退款|退货|导出|下载|上传|转出|转入|撤单|修改|提交|支付|删除)")
+_DISPUTED = re.compile(
+    r"[?？]|建议|提议|待定|未批|尚未|没获|未获|未通过|不通过|假如|如果|是否|可能|待确认|暂定|否决|例如|"
+    r"请确认|想确认|反对|不同意|口误|说错|不生效|不执行|不算数|无效|未定|(?:不|未|没|别)(?:决定|确认|撤|改|调整)"
+)
+_SCOPE = re.compile(
+    r"(?:\(([^()]+)\)|,?((?:仅限|只限|仅适用|只适用|仅对|只对|仅面向|只面向|限于|适用于).+))$"
+)
+
+
+@dataclass(frozen=True)
+class _Claim:
+    subject: str
+    kind: str
+    value: str | None = None
+    old: str | None = None
+    targets_change: bool = False
+
+
+def _normalize(text):
+    return "".join(unicodedata.normalize("NFKC", text).split()).casefold()
+
+
+def _claim(text):
+    """Parse one explicit assertion. Keep the audience and metric in its key."""
+    text = _normalize(text)
+    if not text or _DISPUTED.search(text) or verification_only(text):
+        return None
+    body = _DECISION.sub("", text)
+    scope = ""
+    suffix = _SCOPE.search(body)
+    if suffix and suffix.start():
+        body = body[:suffix.start()]
+        scope = "(" + (suffix[1] or suffix[2]) + ")"
+    # A compound statement is not one independently attributable quote.
+    if re.search(r",(?!\d{3}(?!\d))", body):
+        return None
+    withdrawal = _RETRACT.fullmatch(body)
+    # A withdrawal may quote the negative rule it ends. Preserve its polarity
+    # for matching while excluding objections to the decision itself.
+    is_rule = (withdrawal or _DECISION.match(text)) and not _CHANGE.search(text)
+    checked = _NEGATIVE_RULE.sub("", text) if is_rule else text
+    if _OBJECTION.search(checked) or _DETACHED.match(text):
+        return None
+    if withdrawal:
+        body = withdrawal[1] or withdrawal[2]
+        body = re.sub(r"^(?:上次|之前|原来|刚才|刚刚)?(?:关于|的)?", "", body)
+        body = _DECISION.sub("", re.sub(r"的(?:决定|决议|结论)$", "", body))
+    body = re.sub(r"^(?:将|把)", "", body)
+    change = _CHANGE.search(body)
+    kind = "withdrawn" if withdrawal else "changed" if change else "decided"
+    if change:
+        head = re.sub(r"(?:已|已经|正式|统一|现在|最终)$", "", body[:change.start()])
+        old = re.fullmatch("(.+?)(?:从|由)(.+)", head)
+        value = body[change.end():]
+        if head and value:
+            return _Claim(
+                (old[1] if old else head) + scope, kind, value, old[2] if old else None, bool(withdrawal)
+            )
+        return None
+    explicit = re.fullmatch(r"(.+?)(?:已经|已|正式|最终|一致)?(?:确定|决定|确认|拍板|敲定)(?:为|是|使用|采用|选用|用|:)(.+)", body)
+    if not (withdrawal or _DECISION.match(text) or explicit or re.search("定为|定在|就用|就按|统一为", body)):
+        return None
+    result = re.fullmatch(r"(.+?(?:时|后)),?(不再|不|未)?(显示|提示|返回|弹出)(.+)", body)
+    if result and not explicit:
+        return _Claim(result[1] + result[3] + scope, kind, (result[2] or "") + result[4])
+    polar = re.fullmatch(r"(.+?)(不?)(包含|包括|允许|支持|展示|显示|计入|接入)(.+)", body)
+    if polar and not explicit:
+        return _Claim(polar[1] + "是否" + polar[3] + polar[4] + scope, kind, "否" if polar[2] else "是")
+    parts = explicit or _ASSIGN.fullmatch(body) or _AMOUNT.fullmatch(body)
+    return _Claim(parts[1] + scope, kind, parts[2]) if parts else _Claim(body + scope, kind)
+
+
+def _position(row):
+    return tuple(row[k] for k in ("meeting_id", "utterance_id", "start_cp", "end_cp"))
+
+
+def _events(material):
+    """Use original code points for identity, absolute times for order, never page order."""
+    for mid, started, _, rows in material:
+        start = datetime.strptime(started, "%Y-%m-%dT%H:%M:%SZ")
+        # Adjacent qualifications are local to one meeting. A tied turn
+        # cannot be ordered by ID, even if the digest orders turns that way.
+        next_restricted = False
+        for ms, tied in groupby(reversed(rows), key=lambda row: row[1]):
+            turns = []
+            for uid, _, _, _, _, text in tied:
+                parts = []
+                for match in re.finditer(r"[^。；;！!？?\r\n]+[?？]?", text):
+                    quote = match[0].strip()
+                    if quote:
+                        a = match.start() + len(match[0]) - len(match[0].lstrip())
+                        parts.append(((mid, uid, a, a + len(quote)), quote))
+                if parts:
+                    turns.append(parts)
+            if not turns:
+                continue
+            caveat = any(_DETACHED.match(_normalize(turn[0][1]).rstrip("?")) for turn in turns)
+            for turn in turns:
+                restricted = next_restricted
+                for pos, quote in reversed(turn):
+                    yield start + timedelta(milliseconds=ms), pos, quote, restricted or (len(turns) > 1 and caveat)
+                    restricted = bool(_DETACHED.match(_normalize(quote).rstrip("?")))
+            next_restricted = caveat
+
+
+def _verify_timeline(material, request, previous):
+    """Resolve the requested subject against *all* selected turns before applying topic."""
+    source = _position(request["source"])
+    prior = _position(previous) if previous else None
+    events = sorted(_events(material), key=lambda event: (event[0], event[1]))
+    selected = [quote for _, pos, quote, _ in events if pos == source]
+    require(len(selected) == 1)
+    claim = _claim(selected[0])
+    require(claim and claim.subject and (claim.kind == "withdrawn") == (request["action"] == "withdraw"))
+    active = {}
+    last = last_turn = predecessor = None
+    for when, pos, quote, restricted in events:
+        item = _claim(quote)
+        if not item:
+            # Never ignore a compound change/withdrawal involving this subject.
+            text = _normalize(quote)
+            if claim.subject in text and not _DISPUTED.search(text) and not verification_only(text):
+                require(not (_CHANGE.search(text) or re.search(_WITHDRAW, text) or _DECISION.match(text)))
+            continue
+        if item.subject != claim.subject:
+            continue
+        # Different turns tied at the same moment have no reliable predecessor.
+        require(not last or last != when or last_turn == pos[:2])
+        last, last_turn = when, pos[:2]
+        require(not restricted)
+        old = None
+        if item.kind != "decided":
+            old = item.value if item.kind == "withdrawn" else item.old
+            if old is None:
+                require(len(active) == 1)
+                old = next(iter(active))
+            require(old in active and len(active[old]) == 1)
+            before, prior_kind, prior_value = active.pop(old)[0]
+            if item.targets_change:
+                require(prior_kind == "changed" and (item.old is None or item.old == prior_value))
+            if pos == source:
+                predecessor = before
+            if item.kind == "withdrawn":
+                continue
+            require(old != item.value)
+        active.setdefault(item.value, []).append((pos, item.kind, old))
+    if claim.kind == "withdrawn":
+        require(prior and predecessor == prior)
+    else:
+        require(len(active) == 1 and any(p == source for p, _, _ in active.get(claim.value, ())))
+        if prior and source != prior:
+            require(predecessor == prior)
+    require(matches({"quote": selected[0]}, request["selection"]["topic"]))
 
 
 def subject(item):
     text = item["text"][item["start_cp"] : item["end_cp"]]
-    part = re.sub(r"\s+", "", unicodedata.normalize("NFKC", text)).casefold().rstrip("。!;")
-    part = _DECISION.sub("", part)
-    part = re.sub(r"^(?:我们|我|现在|正式|已经|已|刚刚|刚才)*" + _WITHDRAW + r"了?[:,]*", "", part)
-    part = re.sub(r"(?:已经|已|正式)?被?" + _WITHDRAW + r"了?$", "", part)
-    part = re.sub(r"^(?:将|把)", "", part)
-    first = _CHANGE.split(part, maxsplit=1)[0]
-    if first != part:
-        first = re.split("从|由", first, maxsplit=1)[0]
-    return re.split(
-        "确定为|决定为|约定为|设定为|设置为|统一为|定为|设为|定在|选用|采用|使用|就用|就按|为|是|:",
-        first,
-        maxsplit=1,
-    )[0]
+    claim = _claim(text)
+    return claim.subject if claim else None
 
 
 def require_same_subject(before, after, tags):

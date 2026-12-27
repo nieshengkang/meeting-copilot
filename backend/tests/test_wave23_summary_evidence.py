@@ -436,3 +436,185 @@ def test_r1_h02_explicit_reference_without_a_file_suffix(reference):
     result = _generate(_Script(doc), [])
     assert "继续讨论退款" in result and REVIEW in result
     assert "免手续费" not in result and reference not in result
+
+
+@pytest.mark.parametrize("template", SUMMARY_TEMPLATES)
+@pytest.mark.parametrize("line,expected", [
+    pytest.param("据《退款细则》，退款上限为900元。", REVIEW, id="according"),
+    pytest.param("《退款细则》写着退款上限为900元。", REVIEW, id="says"),
+    pytest.param("《退款细则》载明退款上限为900元。", REVIEW, id="stipulates"),
+    pytest.param("请修订《退款细则》。", "请修订《退款细则》。", id="task"),
+])
+def test_b1_05_frozen_unverified_title_in_each_section(template, line, expected):
+    """P1-02 diagnostic cases, no transcript, candidates or evidence."""
+    def sections(body):
+        return "\n".join(
+            f"{s.canonical_heading}\n- {body if s.role != 'prd_changes' else NO_EVIDENCE}"
+            for s in SUMMARY_TEMPLATES[template].sections
+        )
+
+    script = _Script(sections(line).replace(NO_EVIDENCE, line))
+    result = _generate(script, [], template=template)
+    assert result == sections(expected) + "\n"
+    assert len(script.calls) == 1
+
+
+@pytest.mark.parametrize("template", SUMMARY_TEMPLATES)
+def test_b1_05_title_variants_in_each_map_and_final_section(template):
+    invented = [
+        "据《退款细则》，退款上限为900元。",
+        "据 ： **《退款细则》**，退款上限为900元。",
+        "《退款细则》 写 着 退款上限为900元。",
+        "《退款细则》载明退款上限为900元。",
+        "《退款细则》：退款上限为900元。",
+        "**《退款细则》** : 退款上限为900元。",
+        "《退款细则》 退款上限为900元。",
+        "[ ] **《退款细则》** 退款上限为900元。",
+        "《退款细则》中 **已** __载 明__ 退款上限为900元。",
+        "《退款细则》\u200b里 `写着` 退款上限为900元。",
+        "《退款细则》（V1）写着退款上限为900元。",
+        "《退款细则》中，写着退款上限为900元。",
+        "据新版《退款细则》，退款上限为900元。",
+    ]
+    unsafe = "\n".join("- " + line for line in invented)
+    ordinary = "- 请修订《退款细则》。\n- 请修订 **《退款细则》** 并通知同事。"
+    valid = "- 甲规则延长【S1】"
+    rendered = "- 甲规则延长（📎 甲.md（V2） › 期限）"
+    spec = SUMMARY_TEMPLATES[template]
+
+    def document(bad, good):
+        return "\n".join(
+            f"{s.canonical_heading}\n{bad}\n{good}" + ("" if s.role == "prd_changes" else "\n" + ordinary)
+            for s in spec.sections
+        )
+
+    script = _Script(unsafe + "\n" + valid, unsafe + "\n" + ordinary, document(unsafe, valid))
+    result = _generate(script, [_seg(), _seg(2, "乙")], template=template)
+    assert len(script.calls) == 3
+    assert "900" not in script.calls[-1] and script.calls[-1].count(REVIEW) == 2 * len(invented)
+    assert valid in script.calls[-1] and ordinary in script.calls[-1]
+    assert result == document("\n".join([f"- {REVIEW}"] * len(invented)), rendered) + "\n"
+
+
+@pytest.mark.parametrize("template", SUMMARY_TEMPLATES)
+def test_b1_05_windows_reusing_local_number_do_not_exchange_versions(template):
+    versions = [
+        _seg(i, "退款上限", claim=f"为{i}00元", candidates=[
+            replace(_cite(1, f"版本{i}"), doc_name="退款细则", version=f"V{i}"),
+        ])
+        for i in (1, 2)
+    ]
+    original = "- 退款上限为100元【S1】"
+    revised = "- 退款上限为200元【S2】"
+    bad = [
+        "- 退款上限为100元【S2】", "- 退款上限为200元【S1】",
+        "- 退款上限为２００元【S2】", "- 退款上限为200元 [#1]",
+        "- 《退款细则》（V1）：退款上限为200元【S2】",
+    ]
+    script = _Script(
+        original + "\n" + revised, revised + "\n" + original,
+        _doc(template=template, other="\n".join([*bad, original, revised])),
+    )
+    result = _generate(script, versions, template=template)
+    assert len(script.calls) == 3
+    assert "【S2】" not in script.calls[0] and "【S1】" not in script.calls[1]
+    assert script.calls[-1].count(original) == script.calls[-1].count(revised) == 1
+    assert script.calls[-1].count(REVIEW) == 2 and "退款细则" not in script.calls[-1]
+    assert result.count(REVIEW) == len(bad) and result.count("📎") == 2
+    assert "退款上限为100元（📎 退款细则（V1） › 期限）" in result
+    assert "退款上限为200元（📎 退款细则（V2） › 期限）" in result
+
+
+@pytest.mark.parametrize("line", [
+    "据 **《退款细则》**，退款上限为900元",
+    "《退款细则》写着退款上限为900元",
+    "《退款细则》：退款上限为900元",
+])
+def test_b1_05_marker_cannot_authorize_a_title_written_inside_the_quote(line):
+    # Even a verbatim utterance cannot name an arbitrary second source.
+    seg = _seg(doc="", claim=line, candidates=[_cite(1, "发票")])
+    result = _generate(_Script(_doc(other=f"- {line}【S1】")), [seg])
+    assert REVIEW in result and "退款细则" not in result and "📎" not in result
+
+
+@pytest.mark.parametrize("line", [
+    "- 据\n  《退款细则》，退款上限为900元。",
+    "- 《退款细则》\n  写着退款上限为900元。",
+    "- 《退款\n  细则》：退款上限为900元。",
+    "**《退款细则》：**\n- 退款上限为900元。",
+    "据 《退款细则》，\n\n- 退款上限为900元。",
+    "《退款细则》写着：\n\n- 退款上限为900元。",
+    "根据《退款细则》：\n- 退款上限为900元。",
+    "《退款细则》规定如下：\n- 退款上限为900元。",
+    "《退款细则》明确规定：\n- 退款上限为900元。",
+])
+def test_b1_05_split_title_stops_before_reduce(line):
+    script = _Script(line, "- 另一个阶段", _doc())
+    with pytest.raises(AppError) as exc:
+        _generate(script, [_seg(), _seg(2, "乙")])
+    assert exc.value.details == {"stage": "summary_evidence", "reason": "ambiguous_statement"}
+    assert len(script.calls) == 1
+
+
+@pytest.mark.parametrize("change,reason", [
+    ("deleted", "source_changed"), ("superseded", "source_changed"),
+    ("split", "ambiguous_statement"), ("edit", "stale_revision"),
+])
+def test_b1_05_map_reduce_preserves_manual_versions_and_settles_once(change, reason, app_factory, monkeypatch):
+    state = app_factory().state
+    state.meeting_repo.create_meeting(meeting_id="m", title="合成", source_mode="live", status="ended")
+    svc = state.v1enh_service
+    saved = []
+
+    class Script(_Script):
+        async def stream_chat(self, messages, **kwargs):
+            async for text in super().stream_chat(messages, **kwargs):
+                if change == "edit" and len(self.calls) == 4:
+                    saved.append(svc.update_summary(
+                        "m", content_md="同时人工修订", expected_revision=saved[-1].revision,
+                    ))
+                yield text
+
+    first, second = "- 甲规则延长【S1】", "- 乙规则延长【S2】"
+    final = "- 《退款细则》写着\n  退款上限为900元。" if change == "split" else second
+    script = Script(_doc(), first, second, _doc(other=final))
+
+    def proof(row):
+        if row.segment_id == "s2" and len(script.calls) == 4:
+            if change == "deleted":
+                return ()
+            if change == "superseded":
+                return [replace(_proof(row)[0], version="V3")]
+        return _proof(row)
+
+    monkeypatch.setattr(state.provider_registry, "resolve_llm", lambda *_: script)
+    monkeypatch.setattr(svc, "_map_reduce_threshold", 100)
+    monkeypatch.setattr(svc, "_summary_evidence_fn", proof)
+
+    async def run():
+        old = await svc.generate_summary("m")
+        saved.append(svc.update_summary("m", content_md="人工原稿", expected_revision=old.revision))
+        monkeypatch.setattr(svc._explain_repo, "list_segments", lambda _: [_seg(), _seg(2, "乙")])
+        with pytest.raises(AppError) as exc:
+            await svc.generate_summary(
+                "m", force_regenerate=True, expected_revision=saved[-1].revision, confirm_overwrite=True,
+            )
+        assert exc.value.status_code == (409 if change == "edit" else 502)
+        assert exc.value.details["reason"] == reason
+        assert len(script.calls) == 4 and first in script.calls[-1] and second in script.calls[-1]
+        assert svc.get_summary("m") == saved[-1]
+        assert saved[-1].revision == old.revision + (2 if change == "edit" else 1)
+        with state.database.connection() as conn:
+            assert conn.execute("SELECT COUNT(*) FROM usage_records WHERE meeting_id='m'").fetchone()[0] == 2
+
+    asyncio.run(run())
+
+
+def test_b1_05_mock_summary_rechecks_source_before_rendering():
+    script = _Script()
+    script.is_mock = True
+    proofs = iter([[_cite(1)], []])
+    with pytest.raises(AppError) as exc:
+        _generate(script, [_seg()], check=lambda _: next(proofs))
+    assert exc.value.details["reason"] == "source_changed"
+    assert not script.calls

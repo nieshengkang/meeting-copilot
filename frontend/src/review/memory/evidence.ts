@@ -1,5 +1,5 @@
 import { traceDecisions, type DecisionEvent } from '../decisions';
-import { decisionPhrases, key } from '../decisionPhrases';
+import { decisionPhrases, key, mentions } from '../decisionPhrases';
 import type { Version, Source } from './contract';
 import type { Speech } from '../model';
 
@@ -51,7 +51,8 @@ export function candidates(speeches: InputSpeech[], topic: string, meetingId: st
     const { offset, detail } = event;
     const withdrawal = event.kind === 'withdrawn' && event.state === 'withdrawn' && !!event.before;
     const current = (event.kind === 'decided' || event.kind === 'changed') && event.state === 'current';
-    if (!s || s.meetingId !== meetingId || (!current && !withdrawal) || offset === undefined ||
+    if (!s || s.meetingId !== meetingId || (!current && !withdrawal) || offset === undefined || event.caution ||
+      !mentions(detail, topic) ||
       s.text.length > 1200 || s.text.slice(offset, offset + detail.length) !== detail ||
       s.text.indexOf(detail) !== s.text.lastIndexOf(detail)) return [];
     if (!completeUtterance(s.text)) return [];
@@ -83,7 +84,8 @@ export function linked(speeches: InputSpeech[], topic: string, source: Source, p
   }
   const current = locate(source);
   const prior = locate(previous.evidence);
-  if (!current || !prior || !['decided','changed'].includes(prior.kind) ||
+  if (!current || !prior || current.caution || prior.caution ||
+    !['current','withdrawn'].includes(current.state) || !['decided','changed'].includes(prior.kind) ||
     !['decided','changed','withdrawn'].includes(current.kind) ||
     key(current.title) !== key(prior.title) || key(current.scope ?? '') !== key(prior.scope ?? '')) return false;
   if (current === prior) return previous.state === 'stale';
@@ -94,7 +96,7 @@ export function linked(speeches: InputSpeech[], topic: string, source: Source, p
   if (current.kind === 'changed' || current.kind === 'withdrawn') {
     return current.before === prior.detail && current.sourceIds.includes(prior.atId);
   }
-  return true;
+  return false;
 }
 
 // Compare what the user actually saw, including page metadata and displayed speaker.

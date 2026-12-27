@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>独立评测工作台</title>
+  <link rel="stylesheet" href="/desk.css">
+  <script src="/desk.js" defer></script>
+</head>
+<body>
+  <header>
+    <small>会议评审　/　离线工作台</small>
+    <h1 id="title">等待授权</h1>
+    <p role="status" id="status" aria-live="polite"></p>
+  </header>
+  <main hidden>
+    <section id="material" aria-label="受理材料">
+      <div id="notes"></div>
+      <fieldset id="reader">
+        <legend>核对原文</legend>
+        <label>句子或文档块<select id="source"></select></label>
+        <textarea id="passage" readonly rows="9" aria-label="原文" spellcheck="false"></textarea>
+        <p id="hint">在原文中按住 Shift 并使用方向键，或用鼠标选择片段。</p>
+        <div id="picker">
+          <label>片段用途<select id="field"></select></label>
+          <button id="add">加入所选片段</button>
+          <ol id="spans"></ol>
+        </div>
+      </fieldset>
+    </section>
+    <section id="work" aria-label="本次交付">
+      <div id="response" hidden></div>
+      <fieldset id="tasks" hidden>
+        <legend>逐项核对</legend>
+        <label>当前项目<select id="task"></select></label>
+        <p id="detail"></p>
+        <label>处理结果<select id="decision"></select></label>
+        <label id="why">理由代号<input id="reason" autocomplete="off" maxlength="64"></label>
+      </fieldset>
+      <fieldset id="annotation" hidden>
+        <legend>事件草稿</legend>
+        <div class="pair">
+          <label>事件类型<select id="kind"></select></label>
+          <label>状态<select id="state"></select></label>
+        </div>
+        <label id="explicitLabel"><input type="checkbox" id="explicit">有明确待处理依据</label>
+        <label id="exclusionLabel">排除理由代号<input id="exclusion" autocomplete="off" maxlength="64"></label>
+        <button id="save">保存本次事件</button>
+        <button id="reset">清空编辑区</button>
+        <ul id="events"></ul>
+      </fieldset>
+      <label id="emptyLabel" hidden><input type="checkbox" id="empty">已核对完整选区，明确提交空集</label>
+      <footer>
+        <label><input type="checkbox" id="confirm">已逐项核对，确认锁定后不能修改</label>
+        <button id="lock" class="primary" disabled>确认提交</button>
+      </footer>
+    </section>
+  </main>
+</body>
+</html>

@@ -37,7 +37,10 @@ describe('同一决定在时间线和验收草稿中的最终状态', () => {
     expect(find('500元')?.sourceIds).toEqual(['s0']);
   });
   it('无明确对象不撤回，生效的变更只让旧值失效', () => {
-    expect(report(initial, '撤回这个决定。').review.cases.find(c => c.kind === 'boundary')?.then).toContain('符合该上限');
+    const ambiguous = report(initial, '撤回这个决定。');
+    expect(ambiguous.decisions.timeline[0].state).toBe('uncertain');
+    expect(ambiguous.review.cases.find(c => c.kind === 'boundary')?.then).toContain('待确认');
+    expect(ambiguous.review.cases[0].sourceIds).toEqual(['s0','s1']);
     const { review } = report(initial, '退款上限改为200元，已获批准。');
     const limits = review.cases.filter(c => c.kind === 'boundary');
     expect(limits[0].then).toContain('待确认');

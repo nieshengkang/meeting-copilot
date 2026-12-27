@@ -10,6 +10,7 @@ export interface Speech {
 }
 
 export interface Baseline {
+  chunkIndex?: number;
   id: string;
   docId: string;
   kbId: string;
@@ -20,6 +21,8 @@ export interface Baseline {
 }
 
 export interface Finding {
+  /** Document-only leads. Never part of the direct evidence list. */
+  weak?: Finding[];
   title: string;
   detail: string;
   sourceIds: string[];
@@ -29,6 +32,8 @@ export interface Finding {
 }
 
 export interface AcceptanceDraft {
+  testable?: boolean;
+  missing?: string[];
   title: string;
   given: string;
   when: string;

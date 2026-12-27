@@ -35,6 +35,7 @@ export function validSelection(x: unknown): x is Selection {
 }
 
 // Shared between the sandboxed preload bundle and the independent main-process check.
+const pauseNewVersions = true;
 export function allowed(method: keyof DecisionMemory, input: unknown): boolean {
   if (method === 'openCleanup') return input === undefined;
   if (method === 'list' && exact(input, ['selection', 'view'])) {
@@ -49,6 +50,7 @@ export function allowed(method: keyof DecisionMemory, input: unknown): boolean {
   fields.push('action');
   const change = input as Change;
   if (change.action !== 'forget' && change.action !== 'revoke') {
+    if (pauseNewVersions) return false;
     fields.push('source', 'offsets', 'snapshot');
     const { source: s, offsets, snapshot } = change;
     if (!exact(s, ['meeting_id', 'utterance_id', 'start_cp', 'end_cp']) || !id(s.meeting_id) || !id(s.utterance_id) ||

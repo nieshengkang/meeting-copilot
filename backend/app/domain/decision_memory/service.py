@@ -30,6 +30,11 @@ IMPACT = {
 }
 
 
+def _allowed(action: str) -> bool:
+    """CCR-030: only maintenance of existing records is available in this build."""
+    return action in ("revoke", "forget")
+
+
 class Memory:
     def __init__(self, db, clock=monotonic):
         self.db = db
@@ -85,6 +90,10 @@ class Memory:
                 self.selection = deepcopy(selection)
             if self.cleanup and selection != self.cleanup[1]:
                 self._clear()
+            if op == "prepare":
+                # Authentication and shape validation have already completed.
+                # Invalidate any earlier ticket even when this action is paused.
+                require(_allowed(data["action"]), "unavailable")
             with repo.snapshot(self.db) as c:
                 meta = repo.metadata(c)
                 if self.cleanup and meta != self.cleanup[2]:
@@ -113,6 +122,7 @@ class Memory:
     def _commit(self, ids, expiry, meta, data, snapshot):
         with self.db.write_transaction() as c:
             require(self.clock() < expiry, status=410)
+            require(_allowed(data["action"]), status=410)
             require(repo.metadata(c) == meta, "stale_target")
             current = self._preview(c, data, meta)
             require(current == snapshot, "stale_source")
@@ -205,7 +215,7 @@ class Memory:
             tags = labels(rows[-1]) if rows else data["labels"]
             require(matches(tags, s["topic"]))
             if source:
-                identity = verify_input(c, meetings, data)
+                identity = verify_input(c, meetings, data, rows[-1] if rows else None)
             preview = {
                 "action": action,
                 "target": target,

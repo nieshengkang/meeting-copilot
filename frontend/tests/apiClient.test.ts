@@ -13,6 +13,24 @@ describe('LocalCoreApiClient', () => {
   const token = 'a'.repeat(64);
   const baseUrl = 'http://127.0.0.1:54321';
 
+  it('bypasses the HTTP cache on every evidence read and exported file', async () => {
+    const calls: RequestInit[] = [];
+    const client = new LocalCoreApiClient({ baseUrl, token, fetchFn: async (url, init) => {
+      calls.push(init!);
+      if (String(url).endsWith('/export')) return new Response('sample');
+      return mockJsonResponse({ items: [] });
+    } });
+    await client.getMeetingUtterances('local');
+    await client.getMeetingUtterances('local');
+    await client.getDocumentDetail('doc');
+    await client.exportMeetingSummaryMarkdown('local');
+    expect(calls).toHaveLength(4);
+    for (const init of calls) {
+      expect(init.cache).toBe('no-store');
+      expect(new Headers(init.headers).get('X-MC-Token')).toBe(token);
+    }
+  });
+
   it('serializes a floating verbosity edit with a concurrent main-window configuration change', async () => {
     const order: string[] = [];
     const queues = new Map<string, Promise<unknown>>();

@@ -4,6 +4,7 @@ import type { HistoryMeetingItem, KbDocumentSummary, KnowledgeBaseSummary, Meeti
 import { LocalCoreApiClient } from '../src/services/apiClient';
 import ReviewWorkspace from '../src/review/ReviewWorkspace';
 import { analyze } from '../src/review/report';
+import { ReviewResults } from '../src/review/ReviewResults';
 import { runAnalysis } from '../src/review/run';
 import {
   eligibleMeeting, readSnapshot, checkSnapshot, type ReviewScope, type ReviewSnapshot,
@@ -59,6 +60,78 @@ afterEach(() => {
 });
 
 describe('Wave 24–27 资料边界', () => {
+  it('B2 报告预算含折叠项，超限拒绝整份结果',()=>{
+    const { scope }=fixture();
+    const row = { id:'u',utteranceId:'u',meetingId:'now',meetingTitle:'m',startedAt:scope.current.started_at!,
+      speaker:'x',startMs:1,text:'退款权限如何设置？'.repeat(20000) };
+    const snapshot = {scope:{...scope,topic:'退款',prior:[],documents:[]},baseline:[],speeches:[row]};
+    expect(()=>analyze(snapshot)).toThrow(RangeError);
+    const many = Array.from({length:3000},(_,i)=>({...row,id:'u'+i,startMs:i,text:'决定会员提交'+i+'元退款时显示超限。'}));
+    expect(()=>analyze({...snapshot,speeches:many})).toThrow(RangeError);
+  },15000);
+  it('多条候选超限与确实无匹配分开提示', async () => {
+    const { api, scope, document } = fixture();
+    document.chunks[0].content = Array.from({ length: 9 }, (_, i) => '退款期限为' + (i + 1) + '天。').join('');
+    const snapshot = await readSnapshot(api, scope, signal());
+    const sources = new Map([...snapshot.speeches, ...snapshot.baseline].map(s => [s.id, s] as const));
+    render(<ReviewResults result={{ snapshot, sources, ...analyze(snapshot) }} inspect={vi.fn()} copy={vi.fn()} />);
+    expect(screen.getByRole('status')).toHaveTextContent('候选条款过多');
+    expect(screen.getByRole('status')).not.toHaveTextContent('未匹配到');
+  });
+
+  it('把明确的未决事项和单纯没有配对答复的问句分别展示', async () => {
+    const { api, scope, texts } = fixture();
+    texts.now = ['待确认，退款期限是否包含节假日？', '退款期限从何时起算？'];
+    const snapshot = await readSnapshot(api, scope, signal());
+    const sources = new Map([...snapshot.speeches, ...snapshot.baseline].map(s => [s.id, s] as const));
+    render(<ReviewResults result={{ snapshot, sources, ...analyze(snapshot) }} inspect={vi.fn()} copy={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: '决策追踪' }));
+    const pending = screen.getByRole('region', { name: '未决问题' });
+    expect(pending).toHaveTextContent('节假日');
+    expect(pending).not.toHaveTextContent('何时起算');
+    const extra=screen.getByRole('button',{name:/其他问句 · 1/});
+    expect(extra).toHaveAttribute('aria-expanded','false');
+    fireEvent.click(extra);
+    expect(screen.getByRole('region', { name: '其他问句' })).toHaveTextContent('何时起算');
+    fireEvent.click(screen.getByRole('button', { name: '会前准备' }));
+    const brief = screen.getByRole('region', { name: '会前提纲' });
+    expect(brief).toHaveTextContent('节假日');
+    expect(brief).not.toHaveTextContent('何时起算');
+  });
+
+  it('B2-02 主列表与疑似关联分别计数，可定位问答双方',async()=>{
+    const {api,scope,texts}=fixture();
+    texts.now=['待确认，会员是否支持退款？','会员支持退款。','访客允许下载吗？','访客允许下载。','订单是否允许退款？','确认订单不允许退款。','发票何时开具？'];
+    scope.current.utterance_count=texts.now.length;
+    scope.topic='';
+    scope.prior=[];
+    const snapshot=await readSnapshot(api,scope,signal());
+    const sources=new Map([...snapshot.speeches,...snapshot.baseline].map(s=>[s.id,s] as const));
+    const inspect=vi.fn();
+    render(<ReviewResults result={{snapshot,sources,...analyze(snapshot)}} inspect={inspect} copy={vi.fn()}/>);
+    viewTab('决策追踪');
+    expect(screen.getByRole('region',{name:'未决问题'})).toHaveTextContent('未决问题1');
+    expect(screen.getByRole('region',{name:'问题与答复'})).toHaveTextContent('问题与答复1');
+    expect(screen.getByRole('button',{name:'其他问句 · 1'})).toHaveAttribute('aria-expanded','false');
+    const show=screen.getByRole('button',{name:'疑似答复 · 2'});
+    fireEvent.click(show);
+    const links=within(screen.getByRole('region',{name:'疑似答复'})).getAllByRole('button',{name:/评审2/});
+    fireEvent.click(links[0]);fireEvent.click(links[1]);
+    expect(inspect.mock.calls.map(args=>args[0].text)).toEqual(texts.now.slice(0,2));
+    fireEvent.click(show);
+    expect(show).toHaveAttribute('aria-expanded','false');
+    expect(screen.getByRole('region',{name:'未决问题'})).toHaveTextContent('未决问题1');
+  });
+
+  it('已选文档但未命中条款时说明整页结果的证据边界', async () => {
+    const { api, scope, document } = fixture();
+    document.chunks[0].content = '员工年假按自然年计算。';
+    const snapshot = await readSnapshot(api, scope, signal());
+    const sources = new Map([...snapshot.speeches, ...snapshot.baseline].map(s => [s.id, s] as const));
+    render(<ReviewResults result={{ snapshot, sources, ...analyze(snapshot) }} inspect={vi.fn()} copy={vi.fn()} />);
+    expect(screen.getByRole('status').textContent).toContain('未匹配到可直接对照的文档条款');
+  });
+
   it.each([
     { source_mode: 'replay' }, { source_mode: 'mock' }, { status: 'paused' }, { status: 'active' },
     { ended_at: null }, { started_at: '2025-02-01T10:00:00' }, { started_at: '2025-02-30T10:00:00Z' },
@@ -91,7 +164,7 @@ describe('Wave 24–27 资料边界', () => {
     expect(api.getDocumentDetail).not.toHaveBeenCalled();
     expect(api.listKnowledgeBases).not.toHaveBeenCalled();
     expect(result.review.changes[0].before).toBeUndefined();
-    expect(result.review.changes[0].detail).toContain('知识库中未找到相关内容');
+    expect(result.review.changes[0].detail).toContain('未查询');
   });
 
   it('空主题、未来范围、重复选择与超限在读取正文前拒绝', async () => {
@@ -130,6 +203,37 @@ describe('Wave 24–27 资料边界', () => {
     texts.now[1] = '大'.repeat(240_001);
     await expect(readSnapshot(api, scope, signal())).rejects.toThrow(/24 万字符/);
   });
+  it('B2-06 同一选区核 8 场和 3 份文档，第九场或第四份文档不查正文',async()=>{
+    const {api,scope,prior,doc,document,speech}=fixture();
+    scope.prior=Array.from({length:7},(_,n)=>({...prior,id:'before'+n}));
+    scope.documents=Array.from({length:3},(_,n)=>({...doc,id:'doc'+n}));
+    const items=[scope.current,...scope.prior];
+    api.listMeetings.mockResolvedValue({items,total:items.length});
+    api.listKbDocuments.mockResolvedValue(scope.documents);
+    api.getMeetingUtterances.mockImplementation(async id=>speech('now').map(row=>({...row,meeting_id:id})));
+    api.getDocumentDetail.mockImplementation(async id=>({...document,document:{...doc,id}}));
+    const data=await readSnapshot(api,scope,signal());
+    expect(data.speeches).toHaveLength(16);
+    expect(data.baseline).toHaveLength(3);
+    api.getMeetingUtterances.mockClear();
+    api.getDocumentDetail.mockClear();
+    await expect(readSnapshot(api,{...scope,prior:[...scope.prior,prior]},signal())).rejects.toThrow();
+    await expect(readSnapshot(api,{...scope,documents:[...scope.documents,doc]},signal())).rejects.toThrow();
+    expect(api.getMeetingUtterances).not.toHaveBeenCalled();
+    expect(api.getDocumentDetail).not.toHaveBeenCalled();
+  });
+  it('B2-06 恰好 24 万字转写及总计 60 万字通过，分别增加一字拒绝',async()=>{
+    const {api,scope,texts,document}=fixture();
+    scope.prior=[];
+    texts.now=['字'.repeat(120000),'甲'.repeat(120000)];
+    document.chunks[0].content='文'.repeat(360000);
+    expect((await readSnapshot(api,scope,signal())).baseline).toHaveLength(1);
+    document.chunks[0].content+='字';
+    await expect(readSnapshot(api,scope,signal())).rejects.toThrow(/60 万字符/);
+    document.chunks[0].content='文';
+    texts.now[0]+='乙';
+    await expect(readSnapshot(api,scope,signal())).rejects.toThrow(/24 万字符/);
+  });
 
   it.each(['单会', '多会', '单文档', '多文档'])('清单已有数量时提前拒绝超限，%s', async mode => {
     const { api, scope } = fixture();
@@ -147,7 +251,7 @@ describe('Wave 24–27 资料边界', () => {
     const { api, scope, document, speech } = fixture();
     scope.current.utterance_count = 5998;
     scope.documents[0].chunk_count = document.document.chunk_count = 400;
-    document.chunks = Array.from({ length: 400 }, (_, i) => ({ ...document.chunks[0], id: 'c' + i }));
+    document.chunks = Array.from({ length: 400 }, (_, i) => ({ ...document.chunks[0], id: 'c' + i, chunk_index:i }));
     const rows = Array.from({ length: 5998 }, (_, i) => ({ ...speech('now')[0], utterance_id: 'u' + i }));
     api.getMeetingUtterances.mockImplementation(async id => id === 'now' ? rows : speech(id));
     const snapshot = await readSnapshot(api, scope, signal());
@@ -250,6 +354,75 @@ const submit = () => fireEvent.click(screen.getByRole('button', { name: '生成�
 const viewTab = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 
 describe('评审工作区的交互', () => {
+  it.each(['ok','meeting','version'])('B2-05 复制合并项先核全选区 %s',async mode=>{
+    const writeText=vi.fn().mockResolvedValue(undefined);
+    const old=Object.getOwnPropertyDescriptor(navigator,'clipboard');
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText}});
+    try {
+      const {texts,doc,api}=await configure();
+      texts.now=['决定会员提交101元退款时显示超限。','决定会员提交101元退款时显示超限。'];
+      fireEvent.change(screen.getByLabelText(/需求关键词/),{target:{value:'退款'}});
+      submit();await screen.findByText('需求对照');viewTab('研发与测试');
+      const group=within(screen.getByRole('region',{name:'可判定用例'}));
+      expect(group.getAllByRole('button',{name:/评审2/})).toHaveLength(2);
+      if(mode==='version') doc.version='V3';
+      if(mode==='meeting') api.listMeetings.mockResolvedValue({items:[],total:0});
+      fireEvent.click(group.getByRole('button',{name:'复制草稿'}));
+      if(mode==='ok'){
+        await waitFor(()=>expect(writeText).toHaveBeenCalledOnce());
+        const text=writeText.mock.calls[0][0];
+        expect(text.match(/出处　评审2/g)).toHaveLength(2);
+        expect(text).toMatch(/验收草稿.*\n前提　会员\n操作　提交101元退款\n预期　显示超限/);
+        expect(text).not.toMatch(/退款.md|评审1|记忆/);
+      } else {
+        expect(await screen.findByRole('alert')).toHaveTextContent('已清除草稿');
+        expect(writeText).not.toHaveBeenCalled();
+      }
+    } finally {
+      if(old) Object.defineProperty(navigator,'clipboard',old);
+      else Reflect.deleteProperty(navigator,'clipboard');
+    }
+  });
+  it('B2-04 弱线索仅展开后展示，换版后不打开', async()=>{
+    const {document,doc}=await configure();
+    document.chunks[0].content='退款期限明确规定为7天。';
+    submit();
+    const button=await screen.findByRole('button',{name:/可能相关，需核对 · 1/});
+    expect(button).toHaveAttribute('aria-expanded','false');
+    expect(screen.queryByText(/明确规定为7天/)).toBeNull();
+    fireEvent.click(button);
+    expect(await screen.findByText(/明确规定为7天/)).toBeVisible();
+    doc.version='V2';
+    fireEvent.click(screen.getAllByRole('button',{name:/退款.md/})[0]);
+    expect(await screen.findByRole('alert')).toHaveTextContent('已清除草稿');
+  });
+  it('B2-04 首次展开前换版不展示弱线索原文',async()=>{
+    const {document,doc}=await configure();
+    document.chunks[0].content='退款期限明确规定为7天。';
+    submit();
+    const button=await screen.findByRole('button',{name:/可能相关，需核对 · 1/});
+    doc.version='V2';
+    fireEvent.click(button);
+    expect(await screen.findByRole('alert')).toHaveTextContent('已清除草稿');
+    expect(screen.queryByText(/明确规定为7天/)).toBeNull();
+  });
+  it('B2-05 缺项列为建议，剪贴板拒绝时显示提示',async()=>{
+    const writeText=vi.fn().mockRejectedValue(new Error('denied'));
+    const old=Object.getOwnPropertyDescriptor(navigator,'clipboard');
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText}});
+    try {
+      await configure();
+      submit(); await screen.findByText('需求对照');viewTab('研发与测试');
+      expect(screen.getByRole('region',{name:'可判定用例'})).toHaveTextContent('暂无可判定用例');
+      expect(screen.getByRole('region',{name:'检查建议'})).toHaveTextContent('缺少');
+      expect(screen.getByRole('region',{name:'规则缺口'})).toBeVisible();
+      fireEvent.click(screen.getAllByRole('button',{name:'复制草稿'})[0]);
+      expect(await screen.findByRole('alert')).toHaveTextContent('未能复制');
+    } finally {
+      if(old) Object.defineProperty(navigator,'clipboard',old);
+      else Reflect.deleteProperty(navigator,'clipboard');
+    }
+  });
   it('选定资料后才读取正文，追踪旧决定并定位到原句', async () => {
     const { api, props } = await configure();
     expect(api.getMeetingUtterances).not.toHaveBeenCalled();

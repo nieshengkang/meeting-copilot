@@ -1069,6 +1069,7 @@ export class LocalCoreApiClient {
     try {
       response = await this.fetchFn(`${this.baseUrl}${endpoint}`, {
         method: 'GET',
+        cache: 'no-store',
         headers: {
           Accept: accept,
           'X-MC-Token': this.token,
@@ -1306,6 +1307,9 @@ export class LocalCoreApiClient {
     try {
       response = await this.fetchFn(`${this.baseUrl}${endpoint}`, {
         method: options.method,
+        // Review rechecks must see the current record. Keep local transcripts
+        // and document bodies out of Chromium's HTTP disk cache.
+        cache: 'no-store',
         headers,
         body: requestBody,
         ...(options.signal && { signal: options.signal }),

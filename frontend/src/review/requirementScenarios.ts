@@ -149,7 +149,15 @@ function primary(s: Statement): Scenario {
   };
 }
 
-export function scenarios(s: Statement, disputed: boolean) {
+// Only promote a fully quoted actor, operation, concrete input and observable
+// outcome. A mathematical threshold alone says nothing about the product UI.
+export function observable(text: string) {
+  const match = /^(?:决定|确定|确认|已决定)(会员|非会员|新客|老客|管理员|访客|普通用户|客服)(提交|申请|输入|转入|转出|上传|下载)(\d+(?:\.\d+)?(?:元|份|条|笔|次|张)(?:退款|订单|文件|申请|数据|记录)?)(?:时|后)[，,]?(显示|提示|返回|弹出)(超限|成功|失败|余额不足|超出上限|无权限|提交成功|申请成功|格式错误|操作成功|操作失败)[。!！;；]?$/.exec(text);
+  if (!match) return;
+  return { given: match[1], when: match[2] + match[3], then: match[4] + match[5] };
+}
+
+export function scenarios(s: Statement, disputed: boolean, current = false) {
   const gaps: Finding[] = [];
   const risks: Finding[] = [];
   const impacts: Finding[] = [];
@@ -162,13 +170,20 @@ export function scenarios(s: Statement, disputed: boolean) {
     const pending = disputed || s.tentative;
     cases.push({
       ...scenario, title: `${name} · ${subject}`, sourceIds: s.ids,
+      testable: false,
+      missing: pending ? ['生效依据', '可观察预期'] : [
+        ...(!s.scope ? ['明确前提'] : []), ...(!s.limits.length ? ['操作输入'] : []), '可观察预期',
+      ],
       then: pending
         ? '预期待确认。先核实规则是否生效及适用范围，' +
           (scenario.kind === 'boundary' ? '再确认上限、下限和等值处理。' : '再填写此次操作应产生的结果。')
         : scenario.then,
     });
   };
-  draft(s.polarity === 'deny' ? '限制条件' : '主流程', primary(s));
+  const example = !disputed && !s.tentative && current && s.ids.length ? observable(s.text) : undefined;
+  if (example) {
+    cases.push({...example, title:'按原话核对 · ' + subject, kind:'positive', sourceIds:s.ids, testable:true});
+  } else draft(s.polarity === 'deny' ? '限制条件' : '主流程', primary(s));
   if (s.tentative) {
     add(gaps, '适用范围待确认', '先核对这句话是否属于提问、暂缓、否决或撤回，再确认适用对象和生效时间。');
   }
