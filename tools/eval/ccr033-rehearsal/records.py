@@ -21,6 +21,7 @@ class Sealed:
     receipt: str
     seq: int
     head: str
+    expires: int
 
     def ref(self):
         return self.root.ref()
@@ -31,6 +32,7 @@ class Records:
         self.journal = journal
         self.w = journal.w
         self._by_kind = {}
+        self.release = None
 
     def cut(self, kind):
         return tuple(self._by_kind[k] for k in PARENTS[kind] + _CONTROL[kind])
@@ -60,6 +62,9 @@ class Records:
     def check_root(self, root):
         require(type(root) is Root and not any(s.root.name == root.name for s in
                                                 self._by_kind.values()), "CONFLICT")
+
+    def cutoff(self, deadline):
+        return min((deadline, *(r.expires for r in self._by_kind.values())))
 
     def at(self, kind):
         require(kind in self._by_kind, "INCOMPLETE")

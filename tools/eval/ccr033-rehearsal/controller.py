@@ -21,6 +21,8 @@ class Controller:
         require(not self._disabled and not self.w.closed, "DENIED")
         self.guard.check()
         self.authority.current()
+        if self.sequence:
+            self.w.now().check(0, self._records.at(self.sequence[-1]).expires)
 
     def close(self, reason):
         # Never wait for an outstanding business call to cancel access.

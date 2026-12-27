@@ -187,10 +187,7 @@ class Fragments(unittest.TestCase):
 class Commits(unittest.TestCase):
     def test_e2_sealed_selection_and_observation_multi_read(self):
         control, office, link = environment()
-        for kind in ORDER[:11]:
-            if kind not in ("S", "observations"):
-                transmit(control, office, kind, payload(kind))
-                continue
+        for kind in ("S",):
             obj = large(kind)
             root, result = transmit(control, office, kind, obj, chunk=9*1024**2)
             self.assertGreater(root.total, BUSINESS)
@@ -204,9 +201,16 @@ class Commits(unittest.TestCase):
             self.assertEqual(len(recognized), 1)
             self.assertEqual(recognized[0]["request"]["content_ref"], root.checksum)
             self.assertEqual(recognized[0]["root"], root.record())
+        # The full A17 gate now requires observed material. Check the large
+        # observation codec independently, and run the actual gate in test_flow.
+        obj = large("observations")
+        files = pack("observations",obj,chunk=9*1024**2,**domain())
+        root = describe("observations", files)
+        self.assertGreater(root.total,BUSINESS)
+        self.assertTrue(unpack(root,files,**domain()) == obj)
         control.close("withdrawal")
         self.assertTrue(control.guard.wait())
-        self.assertEqual(len(control.guard.snapshot()["affected"]), 11)
+        self.assertEqual(len(control.guard.snapshot()["affected"]), 1)
         self.assertRaises(Rejected, read, control, office, "tracks", "observations")
 
     def test_e2_substitution_after_recognition_denies_read(self):
@@ -291,10 +295,10 @@ class Commits(unittest.TestCase):
             self.assertTrue(control.guard.wait())
             self.assertEqual(control.w.seq, 2)
 
-    def test_e3_twenty_steps_and_both_lock_orders(self):
+    def test_e3_both_lock_orders_without_freeze_authority_stop_at_p(self):
         for order in (ORDER, ("S", "B", "A", *ORDER[3:])):
             control, office, link = environment()
-            for n, kind in enumerate(order, 1):
+            for n, kind in enumerate(order[:8], 1):
                 root, answer = transmit(control, office, kind, payload(kind))
                 self.assertEqual(control.sequence, order[:n])
                 self.assertEqual(control.w.seq, n)
@@ -305,11 +309,12 @@ class Commits(unittest.TestCase):
                         again = control.lookup(peer, issue(control, peer, kind), root)
                     self.assertEqual(again, answer)
                     self.assertEqual(control.w.seq, n)
+            self.assertRaises(Rejected,transmit,control,office,"F",payload("F"))
             self.assertTrue(control.guard.wait())
             self.assertTrue(control.w.closed)
-            self.assertEqual(control.guard.snapshot()["affected"], {})
+            self.assertEqual(len(control.guard.snapshot()["affected"]), 8)
             self.assertRaises(Rejected, control.active)
-            self.assertEqual(len([1 for op,p in link.calls if op == "recognize"]), 20)
+            self.assertEqual(len([1 for op,p in link.calls if op == "recognize"]), 8)
 
     def test_e3_wrong_replay_and_invalid_transition(self):
         for issue_type in ("replay", "skip", "wrong", "expired", "old"):

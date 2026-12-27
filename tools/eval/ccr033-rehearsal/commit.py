@@ -85,7 +85,19 @@ class Transfer:
         approval = authority.confirm(peer, permit, kind, stage_no=self.number,
                                      parents=self.parents, content_ref=root.checksum)
         records.verify_cut(kind)
-        records.load(root, refs, pending=True)
+        payload = records.load(root, refs, pending=True)
+        cost, end = 0, records.cutoff(approval.expires)
+        if kind in ("F", "start_quality", "start_timing", "observations", "tracks", "quality_lock"):
+            from release import Release
+            require(type(records.release) is Release and records.release.c._records is records, "DENIED")
+        if kind in ("F", "start_quality", "start_timing"):
+            cost = records.release.validate(peer, permit, payload, approval=approval)
+            end = min(end, payload["expires"])
+        if kind in ("observations", "tracks", "quality_lock"):
+            from first_score import validate_stage
+            valid_until = validate_stage(records,kind,payload)
+            if valid_until is not None:
+                end = min(end, integer(valid_until))
         require(nomination(w, permit, previous, self.parents, permit.connection) ==
                 (root, self.number, self.limits),
                 "CONFLICT")
@@ -93,21 +105,22 @@ class Transfer:
         ticket = approval.ticket
         guard.check()
         peer.verify()
-        w.now().check(ticket["valid_from"], approval.expires)
+        w.now().check(ticket["valid_from"], end, cost)
         # W1 serializes against stop and checks all of these again inside recognize.
         answer = w.call("recognize", reservation=self.reservation, ticket_ref=ticket["ticket_ref"],
                         request=approval.request, approval=approval.scope,
                         parent_receipts=[p.receipt for p in records.cut(kind)],
                         subject=permit.subject_ref, scope=permit.scope, connection=permit.connection,
-                        expires=approval.expires, root=root.record(), custody=custody(refs))
+                        expires=end,
+                        budget_ms=cost, root=root.record(), custody=custody(refs))
         receipt = ident(answer["receipt"])
         chain = records.cut(kind)
         guard.watch(receipt, tuple(p.receipt for p in chain))
         guard.check()
         authority.reauthorize(peer, permit)
-        w.now().check(ticket["valid_from"], approval.expires)
+        w.now().check(ticket["valid_from"], end, cost)
         records.journal.publish(refs, self.reservation, receipt)
         guard.check()
-        row = Sealed(root, refs, chain, self.scope, approval, self.reservation, receipt, w.seq, w.head)
+        row = Sealed(root, refs, chain, self.scope, approval, self.reservation, receipt, w.seq, w.head, end)
         records.register(row)
         return row

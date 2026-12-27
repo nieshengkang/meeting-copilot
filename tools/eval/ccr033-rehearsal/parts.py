@@ -6,7 +6,7 @@ from wire import (BUSINESS, KINDS, ROWS, collect, decode, encode, envelope,
                   fields, ident, integer, require, sha)
 
 # A list entry is indivisible. All remaining properties travel exactly once.
-_SERIES = {"S": ("selections",), "observations": ("raw", "seen", "events"),
+_SERIES = {"S": ("selections",), "observations": ("raw", "seen", "baseline", "events"),
            "tracks": ("marks", "findings", "events"), "answers": ("papers",),
            "timing": ("events",)}
 
