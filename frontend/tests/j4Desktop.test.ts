@@ -73,6 +73,24 @@ it('B1-02 省略为和原句间空格仍正确解析对象和数值',()=>{
     }
   }
 });
+it.each(['仅限会员。','刚才说错了。','撤回那个。'])('下一时刻的整组限定不受编号影响 %s', text => {
+  for (const [a,b] of [['c','d'],['d','c']]) {
+    const group = [
+      {...next('决定提现上限为80元。',false),id:a,utteranceId:'utt_'+a},
+      {...next(text,false),id:b,utteranceId:'utt_'+b},
+    ];
+    const rows = [first,...group];
+    const trace = traceDecisions(rows,'退款');
+    expect(trace.timeline.find(e=>e.atId===first.id)).toMatchObject({state:'uncertain',sourceIds:[first.id,b]});
+    expect(candidates(rows,'退款','a')).toHaveLength(0);
+    const report = traceDecisions([
+      {...first,text:'待确认，会员是否支持退款？'},
+      {...next('确认会员支持退款。', false),startMs:100}, ...group,
+    ],'会员');
+    expect(report.resolved).toHaveLength(0);
+    expect(report.open).toHaveLength(1);
+  }
+});
 it('B1-02 同刻无自动赢家，独立范围保留',()=>{
   for (const id of ['0','z']) {
     const rows=[first,{...next('仅限会员。',false),id,startMs:first.startMs}];

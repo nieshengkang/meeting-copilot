@@ -296,14 +296,16 @@ export function traceDecisions(speeches: readonly Speech[], topic: string): Deci
   })).sort((a,b) => a.time - b.time || (a.speech.id < b.speech.id ? -1 : 1));
   const simultaneous = new Map<string, Set<string>>();
   const qualifications = new Map<string, Speech>();
-  const next = new Map<string, Speech>();
-  const following = new Map<string, Speech>();
-  for (let i = ordered.length - 1; i >= 0; --i) {
-    const { speech, time, phrases } = ordered[i];
-    if (detached(speech.text)) qualifications.set(time + '/' + speech.meetingId,speech);
-    const after = following.get(speech.meetingId);
-    if (after) next.set(speech.id,after);
-    following.set(speech.meetingId,speech);
+  // The next turn is a time group in the same meeting. ID order within
+  // either group cannot make a later correction disappear.
+  const nextGroup = new Map<string, string>();
+  const previousGroup = new Map<string, string>();
+  for (const { speech, time, phrases } of ordered) {
+    const group = time + '/' + speech.meetingId;
+    if (detached(speech.text)) qualifications.set(group, speech);
+    const prior = previousGroup.get(speech.meetingId);
+    if (prior && prior !== group) nextGroup.set(prior, group);
+    previousGroup.set(speech.meetingId, group);
     for (const p of phrases) {
       if (!('assertion' in p)) continue;
       const id = time + '/' + key(p.subject);
@@ -320,10 +322,11 @@ export function traceDecisions(speeches: readonly Speech[], topic: string): Deci
       if (phrase.kind === 'pending' && isConversationCheck(phrase)) continue;
       const inspectTail = phrase.kind !== 'pending' && phrase.kind !== 'proposed';
       const tail = inspectTail ? speech.text.slice(phrase.offset + phrase.quote.length) : '';
-      const tied = qualifications.get(time + '/' + speech.meetingId);
-      const after = tied && tied.id !== speech.id ? tied : next.get(speech.id);
+      const group = time + '/' + speech.meetingId;
+      const tied = qualifications.get(group);
+      const after = tied && tied.id !== speech.id ? tied : qualifications.get(nextGroup.get(group) ?? '');
       const continuation = !inspectTail ? undefined : /[^。！？!?；;\s]/.test(tail) ? (detached(tail) ? speech : undefined)
-        : after && detached(after.text) ? after : undefined;
+        : after;
       if (phrase.kind === 'reply') {
         if (!continuation) turns.push({
           type: 'possible', keys: ['answer/' + key(phrase.subject)],

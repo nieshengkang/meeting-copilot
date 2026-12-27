@@ -93,6 +93,19 @@ describe('CCR-030 B2-03 · 文档顺序与局部例外', () => {
     }
   });
 
+  it.each(['上述条款撤回。', '撤销上述规定。', '以上条款仅限会员。'])('跨章回指阻断旧值和弱线索 %s', note => {
+    for (const rule of ['退款期限为7天。', '退款期限明确规定为7天。']) {
+      const [prior, remark, after] = chunks(rule, note, '提现上限为10元。');
+      const docs = [prior, {...remark, heading:'备注'}, {...after, heading:'提现'}];
+      for (const sources of [docs, [...docs].reverse()]) {
+        const [change] = reviewRequirements([say('退款期限改为14天。')], sources, '').changes;
+        expect(change.before).toBeUndefined();
+        expect(change.weak).toBeUndefined();
+        expect(reviewRequirements([say('提现上限改为20元。')],sources,'').changes[0].before).toBe(after.text);
+      }
+    }
+  });
+
   it('废除对象明确时，只撤掉对应条款', () => {
     const sources = chunks(old, '提现上限为120元。', '退款上限已废除。');
     expect(review(sources).before).toBeUndefined();

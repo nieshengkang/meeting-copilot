@@ -385,24 +385,37 @@ function documentOrder(a: Baseline, b: Baseline): number {
 // Only adjacent, verified chunks share context. Older standalone callers
 // without an index supply self-contained extracts, never an implicit order.
 function* documentSections(baseline: readonly Baseline[]) {
-  let section: Baseline[] = [];
+  let sections: Baseline[][] = [];
   for (const source of [...baseline].sort(documentOrder)) {
     if (!source.id || !source.version.trim()) continue;
-    const prior = section.at(-1);
+    const section = sections.at(-1);
+    const prior = section?.at(-1);
     if (prior && (prior.kbId !== source.kbId || prior.docId !== source.docId || prior.version !== source.version
-      || prior.chunkIndex === undefined || source.chunkIndex !== prior.chunkIndex + 1
-      || (source.heading && source.heading !== section[0].heading))) {
-      yield section;
-      section = [];
+      || prior.chunkIndex === undefined || source.chunkIndex !== prior.chunkIndex + 1)) {
+      yield* sections;
+      sections = [];
     }
-    section.push(source);
+    if (!sections.length || !section || (source.heading && source.heading !== section[0].heading)) sections.push([source]);
+    else section.push(source);
+    // A new heading can introduce a note referring to earlier sections.
+    // Keep later independent sections and never cross a version boundary.
+    if (sections.length > 1 && (refersBack(source.heading) || sentences(source.text).some(refersBack))) {
+      sections = [sections.at(-1)!];
+    }
   }
-  if (section.length) yield section;
+  yield* sections;
 }
 
 const operation = /查询|退款|提现|支付|付款|报销|开票|发货|签收|下单|退货|入账|上传|下载|转入|转出|导入|导出/;
 const reference = /^(?:上述|以上|以下|前述|这些|该|此|这项|本组|本节|本章|前一条|原条款|全部|所有|整组)|^(?:本|原|前|这|那)(?:项|条|项规则|条规则)?$/;
 const statusNote = /^(?:附注|备注|尾注|注|说明)\s*:\s*/;
+
+function refersBack(text: string): boolean {
+  const plain = documentClause(text).replace(statusNote, '').replace(prefixStatus, '');
+  return /^(?:上述|以上|前述|这些|该|此|这项|前一条|原条款|全部|所有|整组)/.test(plain) &&
+    (restriction.test(plain) || disqualified.test(plain) || exception.test(plain) ||
+      inactive.test(normalize(text)) || /暂不/.test(plain));
+}
 
 // A sentence break never ends an exception. A named, local exception
 // permits a named sibling list item or a different explicit operation.
