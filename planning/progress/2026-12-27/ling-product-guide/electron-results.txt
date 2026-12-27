@@ -1,0 +1,15 @@
+PASS privacy, shortcuts, Ctrl+K search, welcome and audio settings
+light 1 欢迎使用 Meeting Copilot PASS
+light 2 左边听，中间看，右边问 PASS
+light 3 让解释有据可查 PASS
+light 4 先确认，再开始记录 PASS
+light 5 一键解释，点开核对 PASS
+light 6 散会后继续跟进 PASS
+narrow window [ 960, 640 ]
+dark 1 欢迎使用 Meeting Copilot PASS
+dark 2 左边听，中间看，右边问 PASS
+dark 3 让解释有据可查 PASS
+dark 4 先确认，再开始记录 PASS
+dark 5 一键解释，点开核对 PASS
+dark 6 散会后继续跟进 PASS
+PASS both tours and visible controls
