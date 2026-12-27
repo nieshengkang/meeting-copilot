@@ -12,6 +12,13 @@ function base(text: string, id = '片段', version = 'V1', heading = ''): Baseli
 }
 
 describe('Wave 24 · 需求对照与证据边界', () => {
+  it('不从孤立的操作词生成变更或用例，保留带有明确对象的原话', () => {
+    const result = reviewRequirements([speech('新增的，', 'a'), speech('嗯，新增', 'b'), speech('新增退款入口。', 'c')], [], '');
+    expect(result.changes.map(x => x.sourceIds)).toEqual([['c']]);
+    expect(result.cases.length).toBeGreaterThan(0);
+    expect(result.cases.every(x => x.sourceIds.join() === 'c')).toBe(true);
+  });
+
   it('空材料、闲聊、未命中的主题不产生结论，不能仅凭会议标题匹配', () => {
     const empty = { changes: [], gaps: [], risks: [], impacts: [], cases: [] };
     expect(reviewRequirements([], [base('退款时限为7天。')], '')).toEqual(empty);

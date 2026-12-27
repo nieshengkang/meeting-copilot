@@ -48,24 +48,27 @@ export function panelFor(data: Preview | (CleanupRow & { impact: string })): Pan
 
 export class DecisionDialogs implements TrustedDialogs {
   private modal?: BrowserWindow;
-  private native?: AbortController;
+  private active?: AbortController;
   constructor(private parent: BrowserWindow) {}
 
   close() {
-    this.native?.abort();
+    this.active?.abort();
     if (this.modal && !this.modal.isDestroyed()) this.modal.destroy();
   }
 
-  private async confirm(message: string, accept: string, deadline = Infinity) {
-    // A Win32 dialog can take focus from its owner. WM_ACTIVATEAPP separately
-    // records deactivation even if the user returns before the promise resolves.
+  // One guard spans panel loading, the focus handoff and the native dialog.
+  // A later return to the owner window cannot revive an invalidated preview.
+  private async guarded<T>(deadline: number, denied: T, run: (live: () => boolean) => Promise<T>): Promise<T> {
     const activation = 0x001c;
     const owner = this.parent;
-    if (process.platform !== 'win32' || !owner.isFocused() || owner.isWindowMessageHooked(activation) ||
-      this.native || performance.now() >= deadline) return false;
-    const gate = this.native = new AbortController();
+    if (process.platform !== 'win32' || owner.isDestroyed() || !owner.isFocused() || owner.isWindowMessageHooked(activation) ||
+      this.active || performance.now() >= deadline) return denied;
+    const gate = this.active = new AbortController();
+    const live = () => !gate.signal.aborted && !owner.isDestroyed() && owner.isFocused() && performance.now() < deadline;
     const deactivate = () => gate.abort();
-    const otherWindow = (_: unknown, win: BrowserWindow) => { if (win !== owner) deactivate(); };
+    const otherWindow = (_: unknown, win: BrowserWindow) => {
+      if (win !== owner && win !== this.modal) deactivate();
+    };
     const timer = Number.isFinite(deadline) ? setTimeout(deactivate, deadline - performance.now()) : undefined;
     try {
       owner.hookWindowMessage(activation, active => {
@@ -74,43 +77,55 @@ export class DecisionDialogs implements TrustedDialogs {
       owner.once('hide', deactivate);
       owner.once('closed', deactivate);
       app.on('browser-window-focus', otherWindow);
-      const { response } = await dialog.showMessageBox(owner, {
-        type: 'warning', message, buttons: ['取消', accept], defaultId: 0, cancelId: 0,
-        noLink: true, signal: gate.signal,
-      });
-      return !gate.signal.aborted && response === 1 && !owner.isDestroyed() && owner.isFocused() &&
-        performance.now() < deadline;
+      const result = await run(live);
+      return live() ? result : denied;
     } finally {
       clearTimeout(timer);
       app.removeListener('browser-window-focus', otherWindow);
       owner.removeListener('hide', deactivate);
       owner.removeListener('closed', deactivate);
       if (!owner.isDestroyed()) owner.unhookWindowMessage(activation);
-      this.native = undefined;
+      this.active = undefined;
     }
   }
 
+  private async confirm(message: string, accept: string) {
+    // WM_ACTIVATEAPP is thread-scoped. Electron's async message box switches
+    // threads on Windows and would cancel its own confirmation.
+    const response = dialog.showMessageBoxSync(this.parent, {
+      type: 'warning', message, buttons: ['取消', accept], defaultId: 0, cancelId: 0,
+      noLink: true,
+    });
+    // Allow queued cancellation and navigation to run before guarded() checks
+    // both focus and the monotonic deadline after the native modal loop.
+    await new Promise<void>(resolve => setImmediate(resolve));
+    return response === 1;
+  }
+
   authorize() {
-    return this.confirm('将跨会议列出本人确认的标签、状态和时间，仅供删除。', '打开本机清理页');
+    return this.guarded(Infinity, false, () =>
+      this.confirm('将跨会议列出本人确认的标签、状态和时间，仅供删除。', '打开本机清理页'));
   }
 
   async choose(rows: CleanupRow[], more: boolean, deadline: number) {
-    const choice = await this.show({
+    const choice = await this.guarded(deadline, -1, live => this.show({
       title: '本机清理 · 逐条删除',
       lines: [{ text: rows.length ? '仅选择能确定的一项。标签相同无法辨认时，请取消。' : '没有可清除的记录。' }],
       choices: [...rows.map(summary), ...(more ? ['下一页'] : [])],
-    }, deadline);
+    }, deadline, live));
     return choice < 0 ? 'cancel' as const : choice === rows.length ? 'next' as const : choice;
   }
 
   async review(data: Preview | (CleanupRow & { impact: string }), deadline: number) {
     const panel = panelFor(data);
-    if (await this.show(panel, deadline) !== 0 || performance.now() >= deadline) return false;
-    return this.confirm('已逐项核对，确定要' + panel.title + '？', panel.title, deadline);
+    return this.guarded(deadline, false, async live => {
+      if (await this.show(panel, deadline, live) !== 0 || !live()) return false;
+      return this.confirm('已逐项核对，确定要' + panel.title + '？', panel.title);
+    });
   }
 
-  private show(panel: Panel, deadline: number): Promise<number> {
-    if (!this.parent.isFocused() || this.modal || deadline <= performance.now()) return Promise.resolve(-1);
+  private show(panel: Panel, deadline: number, live: () => boolean): Promise<number> {
+    if (!live() || this.modal) return Promise.resolve(-1);
     return new Promise(resolve => {
       const win = this.modal = new BrowserWindow({
         parent: this.parent, modal: true, show: false, width: 710, height: 730,
@@ -151,7 +166,7 @@ export class DecisionDialogs implements TrustedDialogs {
       contents.on('will-navigate', event => { event.preventDefault(); cancel(); });
       contents.once('render-process-gone', cancel);
       void win.loadFile(path.join(__dirname, 'decisionMemoryDialog.html')).then(() => {
-        if (win.isDestroyed() || !this.parent.isFocused()) return cancel();
+        if (win.isDestroyed() || !live()) return cancel();
         win.show();
         contents.send('j4:panel', panel);
       }).catch(cancel);

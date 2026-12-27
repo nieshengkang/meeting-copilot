@@ -72,6 +72,23 @@ describe('Wave 26 · 有证据的验收边界', () => {
     expect(boundaries[2].then).toContain('待确认');
   });
 
+  it.each([
+    ['退款上限由100元，调整为200元。', '低于和等于'],
+    ['退款下限从 100 元, 改为 200元。', '等于和高于'],
+    ['退款上限由100元，调整为200元（不含）。', '仅低于'],
+  ])('明确替换值之间的停顿不把旧值变成验收边界 %s', (text, relation) => {
+    const cases = review(text).cases.filter(c => c.kind === 'boundary');
+    expect(cases).toHaveLength(1);
+    expect(cases[0].when).toContain('恰好 200元');
+    expect(cases[0].then).toContain(relation);
+  });
+
+  it('暂停后的新主语或不同量纲不能消去独立的旧条件', () => {
+    for (const text of ['退款每笔上限由100元，每日总上限调整为200元。', '退款最多3次，时限改为14天。']) {
+      expect(review(text).cases.filter(c => c.kind === 'boundary')).toHaveLength(2);
+    }
+  });
+
   it('共享单位的两个端点均生成用例，未说是否含端点就保留疑问', () => {
     const result = review('退款时限调整为3至5个工作日。');
     const boundaries = result.cases.filter((c) => c.kind === 'boundary');

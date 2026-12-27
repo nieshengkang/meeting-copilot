@@ -3,6 +3,8 @@ import type { DecisionPhrase } from './decisionPhrases';
 import type { Finding, Speech } from './model';
 
 export interface DecisionEvent extends Finding {
+  /** An interrogative without an explicit pending marker, independent of confidence. */
+  questionOnly?: true;
   kind: 'proposed' | 'decided' | 'changed' | 'withdrawn' | 'pending' | 'resolved';
   state: 'current' | 'superseded' | 'withdrawn' | 'uncertain' | 'closed';
   atId: string;
@@ -15,10 +17,12 @@ export interface DecisionEvent extends Finding {
 
 export interface DecisionReport {
   timeline: DecisionEvent[];
-  open: Finding[];
+  open: OpenQuestion[];
   resolved: Finding[];
   brief: Finding[];
 }
+
+type OpenQuestion = Finding & { questionOnly?: true };
 
 type Pending = Extract<DecisionPhrase, { kind: 'pending' }>;
 type Conclusion = Extract<DecisionPhrase, { kind: 'decided' | 'changed' | 'withdrawn' }>;
@@ -31,6 +35,17 @@ function unique(ids: string[]) {
 
 function subjectOf(text: string) {
   return key(text.replace(/(?:这个)?问题$/, ''));
+}
+
+function isConversationCheck(phrase: Pending & { quote: string }) {
+  if (phrase.question !== 'question') return false;
+  const quote = key(phrase.quote);
+  // The question parser treats a trailing 么 as a cue, even in 那么，….
+  if (!quote.endsWith('?') && /^(?:那么|这么|要么|多么)(?:（|$)/.test(phrase.subject)) return true;
+  // Only ignore complete standalone turns. A named feature, role or other
+  // condition makes this a potentially substantive question.
+  const check = quote.replace(/^[喂嗯啊哦,]*(?:(?:大家|各位|您|你们?),?)?/, '');
+  return /^(?:然后呢|还有呢|(?:能听[到见]|听得[到见])(?:我(?:说话|的声音)?)?[吗么]|(?:能看[到见]|看得[到见])我(?:共享)?的屏幕[吗么])\??$/.test(check);
 }
 
 /** An explicit answer may close one exact question. A decision about a topic
@@ -80,11 +95,22 @@ function questionTracker() {
     return resolution;
   }
 
-  function remaining(): Finding[] {
-    return [...open.values()].map(({ events }) => ({
-      title: events[0].title, detail: events.at(-1)!.detail, level: 'review',
-      sourceIds: unique(events.map((e) => e.atId)),
-    }));
+  function remaining() {
+    // Preserve the first question's position in the full list. The agenda
+    // uses the last occurrence, even for multiple questions in one utterance.
+    const latest = new Map<DecisionEvent, OpenQuestion>();
+    for (const { events } of open.values()) {
+      const last = events.at(-1)!;
+      // A bare question is a clue, not evidence that the matter was left open.
+      // Keep the explicit wording when a later speaker merely repeats it.
+      const explicit = events.find(event => !event.questionOnly);
+      latest.set(last, {
+        title: events[0].title, detail: (explicit ?? last).detail, level: 'review',
+        ...(!explicit && { questionOnly: true }),
+        sourceIds: unique(events.map((e) => e.atId)),
+      });
+    }
+    return latest;
   }
   return { ask, close, resolved, remaining };
 }
@@ -142,7 +168,7 @@ function applyConclusion(choices: Alternatives, phrase: Conclusion, event: Decis
   }
 }
 
-function prepare(ledger: Map<string, Alternatives>, timeline: DecisionEvent[], open: Finding[]): Finding[] {
+function prepare(ledger: Map<string, Alternatives>, timeline: DecisionEvent[], latest: ReadonlyMap<DecisionEvent, OpenQuestion>): Finding[] {
   const review: Finding[] = [];
   const recap: Finding[] = [];
   for (const choices of ledger.values()) {
@@ -161,7 +187,15 @@ function prepare(ledger: Map<string, Alternatives>, timeline: DecisionEvent[], o
     }
   }
   const check: Finding[] = [];
+  const agenda: Finding[] = [];
+  const unanswered: Finding[] = [];
   for (const event of timeline) {
+    const item = latest.get(event);
+    // Keep isolated syllables in the timeline without spending an agenda slot.
+    if (item && [...item.detail.replace(/[\p{P}\s]/gu, '')].length > 1) {
+      if (item.questionOnly) unanswered.push({ ...item, title: '核对是否已有答复 · ' + item.title });
+      else agenda.push({ ...item, title: '带到会上确认 · ' + item.title });
+    }
     if (event.kind !== 'withdrawn' && event.kind !== 'changed') continue;
     if (event.state === 'uncertain' && !event.before) {
       check.push({ ...event, title: '找出对应的原决定 · ' + event.title });
@@ -169,8 +203,7 @@ function prepare(ledger: Map<string, Alternatives>, timeline: DecisionEvent[], o
       check.push({ ...event, title: '确认撤回后的安排 · ' + event.title });
     }
   }
-  const agenda = open.map((item) => ({ ...item, title: '带到会上确认 · ' + item.title }));
-  return [...review.reverse(), ...agenda.reverse(), ...check.reverse(), ...recap.reverse()].slice(0, 6);
+  return [...review.reverse(), ...agenda.reverse(), ...check.reverse(), ...unanswered.reverse(), ...recap.reverse()].slice(0, 6);
 }
 
 /** Rebuild from this call's selected speech only. Keep no derived history. */
@@ -184,6 +217,7 @@ export function traceDecisions(speeches: readonly Speech[], topic: string): Deci
 
   for (const { speech } of ordered) {
     for (const phrase of decisionPhrases(speech.text, topic)) {
+      if (phrase.kind === 'pending' && isConversationCheck(phrase)) continue;
       const event: DecisionEvent = {
         title: phrase.subject, detail: phrase.quote, kind: phrase.kind, state: 'uncertain',
         level: 'review', offset: phrase.offset, atId: speech.id, sourceIds: [speech.id],
@@ -191,6 +225,7 @@ export function traceDecisions(speeches: readonly Speech[], topic: string): Deci
       };
       const subject = key(phrase.subject);
       if (phrase.kind === 'pending') {
+        if (!phrase.explicit) event.questionOnly = true;
         questions.ask(phrase, event);
       } else if (phrase.kind === 'resolved') {
         timeline.push(questions.close(event, ['resolved/' + subjectOf(phrase.subject)]) ?? event);
@@ -213,6 +248,6 @@ export function traceDecisions(speeches: readonly Speech[], topic: string): Deci
       timeline.push(event);
     }
   }
-  const open = questions.remaining();
-  return { timeline, open, resolved: questions.resolved, brief: prepare(ledger, timeline, open) };
+  const latest = questions.remaining();
+  return { timeline, open: [...latest.values()], resolved: questions.resolved, brief: prepare(ledger, timeline, latest) };
 }

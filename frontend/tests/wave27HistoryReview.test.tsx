@@ -204,15 +204,19 @@ describe('H11 / M03 / M04 · 历史页选会与本地草稿的生存期', () => 
     const rows = Array.from({ length: 50 }, (_, index) => meeting(String(index), 2));
     await fixture([...rows, { ...meeting('B', 1), duration_s: 615, speaker_count: 3 }]);
     await openReview();
-    fireEvent.click(screen.getByRole('button', { name: '加载更早的会议' }));
-    await waitFor(() => expect(screen.getByLabelText('评审会议')).toHaveTextContent('合成会议B'));
-    pick('B');
-    submit();
-    await screen.findByText('需求对照');
-    fireEvent.click(screen.getByRole('button', { name: '决策追踪' }));
-    const timeline = within(screen.getByRole('region', { name: '决策时间线' }));
+    // Scope accessible-name queries to the workspace instead of walking
+    // every action in the 50-row sidebar for each click.
+    const review = within(screen.getByRole('region', { name: '本地需求评审' }));
+    fireEvent.click(review.getByRole('button', { name: '加载更早的会议' }));
+    await waitFor(() => expect(review.getByLabelText('评审会议')).toHaveTextContent('合成会议B'));
+    fireEvent.change(review.getByLabelText('评审会议'), { target: { value: 'B' } });
+    fireEvent.click(review.getByRole('button', { name: '生成评审草稿' }));
+    await review.findByText('需求对照');
+    fireEvent.click(review.getByRole('button', { name: '决策追踪' }));
+    const timeline = within(review.getByRole('region', { name: '决策时间线' }));
     fireEvent.click(timeline.getAllByRole('button', { name: /合成会议B/ })[0]);
-    fireEvent.click(await screen.findByRole('button', { name: '离开草稿并定位转写' }));
+    const evidence = within(await screen.findByRole('dialog'));
+    fireEvent.click(await evidence.findByRole('button', { name: '离开草稿并定位转写' }));
     expect(await screen.findByTestId('history-utterance-u')).toHaveAttribute('data-highlighted', 'true');
     const header = screen.getByTestId('history-hero-card');
     expect(header).toHaveTextContent('合成会议B');

@@ -11,6 +11,7 @@ import { DecisionHost, type TrustedDialogs } from '../electron/decisionMemoryHos
 import { allowed } from '../electron/decisionMemoryTypes';
 import { digestOf, type Wire } from '../electron/decisionMemoryWire';
 import { candidates, codePoints, utf16, linked } from '../src/review/memory/evidence';
+import { traceDecisions } from '../src/review/decisions';
 
 const speech = {
   id: 'a', meetingId: 'a', utteranceId: 'utt_a', speaker: 'A', startMs: 20, meetingTitle: 'A',
@@ -18,6 +19,30 @@ const speech = {
 };
 const list = { selection: { meeting_ids: ['a'], topic: '' }, view: 'history' as const };
 const record = { decision_id: 'b'.repeat(32), revision: 1, state: 'current' as const, epoch: '0' };
+
+it('never offers a request for verification as a confirmed memory', () => {
+  for (const text of [
+    '确认一下退款条件。', '我先确认一下，确认后再调整。', '确 定 一 下，确认额度为100元。',
+    '确认下退款期限吧。', '嗯，确认订单后发货。', '确认退款上限是多少。', '确认退款失败最多重试几次。',
+    '确认下退款期限。', '确定下发货时间。', '确认后发通知。', '确认订单后发货。',
+    '我们确认付款成功后，系统通知用户。', '确定 下 发货 时间，确认后再发通知。', '确认下退款期限，确认后发货。',
+  ]) {
+    const rows = [{ ...speech, text }];
+    expect(traceDecisions(rows, '').timeline.some(e => e.state === 'current'), text).toBe(false);
+    expect(candidates(rows, '', speech.meetingId), text).toEqual([]);
+  }
+});
+
+it('retains concrete schedules, assignments and decisions about confirmation workflows', () => {
+  for (const text of [
+    '确定下周五上线。', '确认下单状态为已支付。', '决定确认订单后发货。', '确定退款审核周期为7天。',
+    '确认后台管理权限为只读。', '确认下周发货时间为周五。', '确定下周末停用。',
+  ]) {
+    const rows = [{ ...speech, text }];
+    expect(traceDecisions(rows, '').timeline.map(e => e.state), text).toEqual(['current']);
+    expect(candidates(rows, '', speech.meetingId).map(c => c.detail), text).toEqual([text.slice(0, -1)]);
+  }
+});
 
 it('converts Unicode offsets in both directions without truncation', () => {
   const text = '🚀上线A，不上线B。';

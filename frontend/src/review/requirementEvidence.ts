@@ -8,6 +8,7 @@ const valuePattern = new RegExp(
 );
 const hasValue = new RegExp(valuePattern.source, 'i');
 const edit = /(?:调整|改|变更|变|修改|替换|更新|提高|提升|增加|延长|缩短|降低|降|扩大|放宽|减|涨)(?:为|成|到|至)/;
+const pausedEdit = new RegExp('^\\s*,\\s*' + edit.source + '\\s*$');
 type Operator = '≤' | '≥' | '<' | '>' | '';
 export interface Limit {
   label: string;
@@ -104,12 +105,15 @@ function inclusion(note: RegExpExecArray | null, digits: string, unit: string): 
 function extractLimits(text: string): Limit[] {
   const found: Limit[] = [];
   let previousEnd = 0;
+  let originPrefix = '';
   for (const match of text.matchAll(valuePattern)) {
     const [raw, lower, digits, rawUnit] = match;
     const start = match.index!;
     // A value inside the preceding inclusion note belongs to that boundary.
     if (start < previousEnd) continue;
     const prefix = text.slice(previousEnd, start);
+    const origin = originPrefix;
+    originPrefix = '';
     previousEnd = start + raw.length;
     const suffix = text.slice(previousEnd).trimStart();
     const note = boundaryNote.exec(suffix);
@@ -127,10 +131,16 @@ function extractLimits(text: string): Limit[] {
     if (/^(kb|mb|gb)$/.test(base)) dimension = '容量';
     // A replacement like “上限由 7 天改为 14 天” should not turn the old limit into a test input.
     // A separate condition like “最多三次，时限改为 14 天” must survive.
-    if (found.at(-1)?.dimension === dimension && edit.test(prefix) && !/[,、]/.test(prefix)) {
+    if (found.at(-1)?.dimension === dimension && origin && pausedEdit.test(prefix)) {
+      // “由100元，调整为200元” is one replacement. Re-evaluate inclusion
+      // against the new value, not any parenthetical on the old value.
+      found.pop();
+      if (!lower) operator = operatorAt(origin, suffix, annotation);
+    } else if (found.at(-1)?.dimension === dimension && edit.test(prefix) && !/[,、]/.test(prefix)) {
       const previous = found.pop()!;
       if (!operator && /上限|下限|最多|至少/.test(text.slice(0, start).split(',').pop()!)) operator = previous.operator;
     }
+    if (!lower && /[由从]\s*$/.test(prefix)) originPrefix = prefix;
     for (const n of lower ? [lower, digits] : [digits]) {
       const value = numberValue(n) * factor;
       found.push({
@@ -255,6 +265,8 @@ function* topicalStatements(text: string, topic: string) {
 }
 
 function relevant(s: Statement): boolean {
+  // Never generate a test case from a standalone editing verb with no object.
+  if (/^[嗯呃哦啊，,\s]*(?:新增|调整|修改|删除|变更)(?:的|了)?[，,。；;！!？?\s]*$/.test(s.text)) return false;
   if (/下次开会|今天讨论|明天讨论|今天先到|听得到|听得见|明天会议/.test(s.text) && !s.intent && !s.limits.length) return false;
   if (s.intent) return true;
   if (/上限|下限|最多|最少|至少|不超过|超过|以上|以下|以内|不低于|大于|小于|时限|期限|阈值|[<>≤≥]|必须|仅限|只能|需要|应当|不得|禁止|重试|幂等|权限|否则|如果|失败时|超时后/.test(s.text)) return true;
@@ -301,24 +313,32 @@ function detachedScope(text: string): boolean {
   return restriction.test(text) && !hasValue.test(text) && !intentOf(text);
 }
 
+// Only a leading, separated list marker is formatting. Keep dotted versions,
+// numeric object IDs and the exact quoted text, even when a rule is revoked.
+function documentClause(text: string) {
+  return normalize(text).replace(/^[1-9]\d{0,2}[.)]\s+(?=\p{Script=Han})/u, '');
+}
+
 function* eligibleRules(source: Baseline) {
-  const heading = normalize(source.heading);
+  const heading = documentClause(source.heading);
   if (unconfirmed(heading, '') || disqualified.test(heading) || /撤回|撤销|作废|未生效|待批准|未获批/.test(heading) || exception.test(heading) ||
       (restriction.test(heading) && !scopeOf(heading))) return;
   const lines = sentences(source.text);
+  const clauses = lines.map(documentClause);
   const withdrawn = new Set<string>();
-  for (const line of lines) {
-    const raw = normalize(line).replace(/[。!;]+$/, '');
+  for (const line of clauses) {
+    const raw = line.replace(/[。!;]+$/, '');
     const target = /^(?:已|已经|现已)?(?:撤回|撤销|废止|作废)(.+?)(?:的(?:决定|规则|条款|决议))?$/.exec(raw)
       ?? /^(.+?)(?:的(?:决定|规则|条款|决议))?(?:已|已经|现已)?(?:撤回|撤销|废止|作废)$/.exec(raw);
     if (target) withdrawn.add(target[1]);
   }
   let condition = '';
+  let conditionKey = '';
   let blocked = false;
   for (let i = 0; i < lines.length; i++) {
     const text = lines[i];
-    const plain = normalize(text);
-    const next = normalize(lines[i + 1] ?? '');
+    const plain = clauses[i];
+    const next = clauses[i + 1] ?? '';
     if (!hasValue.test(plain) && (exception.test(plain) || (scopeOf(plain) && unconfirmed(plain, '')))) {
       blocked = true;
       continue;
@@ -327,7 +347,10 @@ function* eligibleRules(source: Baseline) {
       // Carry the original scope into each following quote. Unknown scopes
       // must not turn into a global rule, nor can a second qualifier erase one.
       if (!scopeOf(plain) || condition.length + text.length > 300) blocked = true;
-      else condition += text;
+      else {
+        condition += text;
+        conditionKey += plain;
+      }
       continue;
     }
     if (blocked || withdrawn.has(plain.replace(/[。!;]+$/, '')) ||
@@ -337,10 +360,10 @@ function* eligibleRules(source: Baseline) {
     // two rules its target is ambiguous, so do not quote the previous one.
     const suffix = detachedScope(next) ? lines[i + 1] : '';
     if (suffix && (i + 2 < lines.length || !scopeOf(next))) continue;
-    const s = statement(text + suffix, source.id, source.heading, condition);
+    const s = statement(plain + (suffix ? next : ''), source.id, heading, conditionKey);
     if (s.tentative || (!s.limits.length && !s.polarity && !s.intent &&
       !/必须|仅限|只能|需要|应当|必填|选填|默认|自动|校验|审批|脱敏|启用|禁用|要求|不可|关闭/.test(text))) continue;
-    yield s;
+    yield { ...s, text: condition + text + suffix };
   }
 }
 

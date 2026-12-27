@@ -85,6 +85,37 @@ describe('H09 · 带有等值说明的边界', () => {
 });
 
 describe('H10 · 文档查找范围和输出预算', () => {
+  it.each([
+    ['1. 退款上限为100元。', ''],
+    ['退款上限为100元。', '1. 退款规则'],
+    ['２） 退款上限为100元。', '1. 退款规则'],
+  ])('列表序号不充当业务编号，引用仍逐字保留 %s / %s', (text, heading) => {
+    const [change] = reviewRequirements([say('退款上限调整为200元。')], [doc(text, heading)], '').changes;
+    expect(change).toMatchObject({ before: text, sourceIds: ['s', 'd'] });
+  });
+
+  it.each([
+    ['1. 产品12退款上限为100元。', ''],
+    ['1. 退款上限为100元。', '2. 产品12'],
+    ['1.2 退款上限为100元。', ''],
+    ['1. 退款上限为100元。', 'V2.3.0'],
+    ['1. 退款上限为100元。', '2. 仅限企业会员'],
+    ['1. 退款上限为100元。2. 已撤回。', ''],
+    ['1. 退款上限为100元。2. 撤回退款上限为100元的决定。', ''],
+  ])('文档序号不能遮蔽适用边界或撤回说明 %s / %s', (text, heading) => {
+    const [change] = reviewRequirements([say('退款上限调整为200元。')], [doc(text, heading)], '').changes;
+    expect(change.before).toBeUndefined();
+    expect(change.sourceIds).toEqual(['s']);
+  });
+
+  it('只有文档行首的序号可忽略，标题及正文中的对象编号仍需一致', () => {
+    const speech = say('产品12退款上限调整为200元。');
+    const correct = doc('1. 退款上限为100元。', '2. 产品12', 'correct');
+    const other = doc('2. 产品13退款上限为80元。');
+    const [change] = reviewRequirements([speech], [other, correct], '').changes;
+    expect(change).toMatchObject({ before: correct.text, sourceIds: ['s', 'correct'] });
+  });
+
   it.each(['产品线', '应用', '区域', '优惠券', '子系统', '业务对象'])('保留%s的完整数字编号', name => {
     const speech = say(name + '1退款上限改为200元。');
     const baseline = doc(name + '2退款上限为100元。');

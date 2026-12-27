@@ -11,6 +11,17 @@ function discuss(...lines: string[]) {
 }
 
 describe('Wave 25 · 决定和改口', () => {
+  it('不把口头求证当成已确认的决定', () => {
+    const result = discuss('我再确认一下，确认后发通知。', '确定一下，决定发布时间。', '确认发布时间为周五。');
+    expect(result.timeline.map(e => e.atId)).toEqual(['u2']);
+  });
+
+  it('忽略单独的语气词，短问句可追溯但不挤占提纲', () => {
+    const result = discuss('的吧？', '吗？', '呢？', '谁？', '周五发布吗？', '退款需要审批，对吧？');
+    expect(result.open.map(e => e.sourceIds)).toEqual([['u3'], ['u4'], ['u5']]);
+    expect(result.brief.map(e => e.sourceIds)).toEqual([['u5'], ['u4']]);
+  });
+
   it.each(['决定退款期限为14天，已取消。', '确认退款期限为14天，刚才口误。', '已决定，退款期限为14天，未定。'])(
     '后半句已否决或暂缓的“%s”不能留下生效记录', (text) => {
       const report = discuss(text);
@@ -138,6 +149,43 @@ describe('Wave 25 · 决定和改口', () => {
 });
 
 describe('Wave 25 · 未决问题', () => {
+  it.each(['确认退款上限是多少。', '确认退款失败最多重试几次。', '只允许管理员退款吗？', '仅新用户可以领券吗？'])(
+    '完整问句保留为核对线索且不产生决定：%s', text => {
+      const result = discuss(text);
+      expect(result.open).toMatchObject([{ questionOnly: true, level: 'review', sourceIds: ['u0'] }]);
+      expect(result.timeline.map(e => e.kind)).toEqual(['pending']);
+      expect(result.brief[0].title).toContain('核对是否已有答复');
+    });
+
+  it.each(['退款是否支持原路退回，待确认。', '待澄清，退款是否支持原路退回？'])(
+    '显式待办标记不因逗号或问号消失：%s', text => {
+      const result = discuss(text);
+      expect(result.open).toHaveLength(1);
+      expect(result.open[0].questionOnly).toBeUndefined();
+      expect(result.brief[0].title).toContain('带到会上确认');
+      expect(result.open[0].sourceIds).toEqual(['u0']);
+    });
+
+  it('重提未决问题保留明确的原句与全部发言出处，明确答复后才消项', () => {
+    const lines = ['退款是否支持原路退回？', '待确认，退款是否支持原路退回？', '退款是否支持原路退回？'];
+    const a = discuss(...lines);
+    expect(a.open).toMatchObject([{ level: 'review', detail: lines[1], sourceIds: ['u0', 'u1', 'u2'] }]);
+    expect(discuss(...lines, '确认退款支持原路退回。').open).toHaveLength(0);
+  });
+
+  it('过滤独立的通话检查和口头过渡，保留有具体对象的问句', () => {
+    const result = discuss(
+      '喂，大家能听见我说话吗？', '你们能看到我共享的屏幕吗？', '然后呢？', '还有呢？',
+      '那么，我们下周开会。', '那么，退款是否允许撤回？', '重试呢？', '远端能听到提示音吗？',
+      '访客能看到我共享的屏幕吗？', '付款后还要审核，然后呢？',
+    );
+    expect(result.timeline.map(e => e.atId)).toEqual(['u5', 'u6', 'u7', 'u8', 'u9']);
+    expect(result.open.map(e => e.detail)).toEqual([
+      '退款是否允许撤回？', '重试呢？', '远端能听到提示音吗？', '访客能看到我共享的屏幕吗？', '付款后还要审核，然后呢？',
+    ]);
+    expect(result.resolved).toEqual([]);
+  });
+
   it('只用完整回答关闭对应问题，保留重复询问和答复的原句', () => {
     const result = discuss(
       '待确认，退款期限是否包含节假日？',

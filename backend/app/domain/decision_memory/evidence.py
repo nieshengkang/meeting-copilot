@@ -94,6 +94,33 @@ def evidence(c, meetings, source, *, preview=False):
     return result
 
 
+def verification_only(text):
+    """Mirror decisionPhrases.ts for requests and confirmation workflow steps."""
+    for clause in re.split(r"[。;!?]", "".join(unicodedata.normalize("NFKC", text).split())):
+        context = clause.rstrip(".,")
+        if (
+            re.search(r"(?:确认|确定)一下", context)
+            or re.search(
+                r"(?:多少(?:元|人|次|天|个|小时|分钟|秒|条|笔|件|页|%)?|几(?:次|天|点|号|人|个|小时|分钟|秒|条|笔|件|页))"
+                r"[啊呀呢吧哈]?(?=,|$)", context,
+            )
+            or re.search(
+                r"(?:确认|确定)下(?!周|月|年|季|午|旬|半年|星期|礼拜|次|一|个|单|载|架|线|限|游|拉|调)"
+                r"(?:[^,。;!?]{0,32}(?:时间|日期|期限|时限|周期|范围|条件|规则|额度|金额|上限|下限|要求|"
+                r"方案|流程|状态|数量|次数|价格|费用|参数|配置|版本|负责人|进度))?[吧哈呀啊]?(?=,|$)",
+                context,
+            )
+            or re.match(
+                r"[嗯呃哦啊,]*(?:我们|大家|团队|项目组)?确认(?:订单|收货|支付|付款|到账|退款|发货|签收|提交)?"
+                r"(?:成功|完成)?(?:之|以)?后,?(?:再|才|就|自动|立即|系统|发|通知|推送|生成|执行|触发|"
+                r"处理|更新|创建|提交|扣款|退款|结算|跳转)",
+                context,
+            )
+        ):
+            return True
+    return False
+
+
 def segment(text, source, action):
     a, b = source["start_cp"], source["end_cp"]
     require(b <= len(text) <= 600 and text[a:b].strip(), status=422)
@@ -114,6 +141,9 @@ def segment(text, source, action):
             require(_DECISION.match(rest) or _CHANGE.search(rest))
             require(not re.search("驳回|作废|撤回|取消|不生效|无效|未获|没获|口误|说错", rest))
     require(text.count(part) == 1 and not any(x in part for x in delimiters))
+    # A request to verify a statement is not a confirmation, even if a
+    # subsequent clause in the same utterance starts with a decision marker.
+    require(not verification_only(text))
     require(
         not re.search(
             r"建议|提议|待定|未批|未获批|未通过|不通过|假如|如果|是否|可能|待确认|暂定|尚未|否决|例如|[?？]",

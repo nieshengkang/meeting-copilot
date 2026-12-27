@@ -11,7 +11,8 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
-from app.domain.decision_memory.evidence import digest, matches
+from app.domain.decision_memory import Rejected
+from app.domain.decision_memory.evidence import digest, matches, segment
 from app.main import _pipe_capability
 from app.storage import decision_memory_repo as repo
 from fastapi.testclient import TestClient
@@ -22,6 +23,25 @@ TOKEN = secrets.token_hex(32)
 CAP = secrets.token_hex(32)
 AUTH = {"X-MC-Token": TOKEN, "X-MC-J4-Capability": CAP}
 TAGS = {"object_label": "退款", "metric": "上限", "scope": "新用户"}
+
+
+@pytest.mark.parametrize("text", [
+    "确认一下退款条件", "我先确认一下，确认后通知", "确定 一 下，确认额度为100元",
+    "确认下退款期限", "确定下发货时间", "确认后发通知", "确认订单后发货",
+    "确认下退款期限吧", "嗯，确认订单后发货", "确认退款上限是多少", "确认退款失败最多重试几次",
+    "我们确认付款成功后，系统通知用户", "确定 下 发货 时间，确认后再发通知", "确认下退款期限，确认后发货",
+])
+def test_verification_request_is_not_a_decision(text):
+    with pytest.raises(Rejected):
+        segment(text, {"start_cp": 0, "end_cp": len(text)}, "confirm")
+
+
+@pytest.mark.parametrize("text", [
+    "确定下周五上线", "确认下单状态为已支付", "决定确认订单后发货", "确定退款审核周期为7天",
+    "确认后台管理权限为只读", "确认下周发货时间为周五", "确定下周末停用",
+])
+def test_explicit_decision_remains_eligible(text):
+    segment(text + "。", {"start_cp": 0, "end_cp": len(text)}, "confirm")
 
 
 def select(keys):

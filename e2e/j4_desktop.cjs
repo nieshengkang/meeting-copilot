@@ -103,16 +103,16 @@ if (!process.versions.electron) {
       if (id === 0x001c) onActivation = callback;
       return hook(id, callback);
     };
-    dialog.showMessageBox = async (_parent, options) => {
+    dialog.showMessageBoxSync = (parent, options) => {
+      assert.equal(parent, win);
       assert.equal(options.defaultId, 0);
       assert.equal(options.cancelId, 0);
       nativeCount++;
       if (deactivate) {
         onActivation(Buffer.from([0]));
         onActivation(Buffer.from([1]));
-        assert.equal(options.signal.aborted, true);
       }
-      return { response: accepted ? 1 : 0 };
+      return accepted ? 1 : 0;
     };
     async function api(suffix, method = 'GET') {
       const response = await fetch('http://127.0.0.1:' + port + '/api/v1/meetings' + suffix, {

@@ -98,6 +98,25 @@ describe('Wave 27 · 仅从所选会议重建时间线', () => {
     expect(traceDecisions(sessions, '退款期限')).toEqual({ timeline: [], open: [], resolved: [], brief: [] });
   });
 
+  it('同一问题跨会重提后按最后追问时间进入提纲，未决清单和证据保留首次顺序', () => {
+    const original = line('first', 1, '谁来审批？');
+    const other = Array.from({ length: 6 }, (_, i) => line('q' + i, 2, '第' + i + '批何时上线？', i * 1000));
+    const again = line('again', 3, '谁来审批？');
+    const result = traceDecisions([again, ...other, original], '');
+    expect(result.open.map(x => x.sourceIds)).toEqual([['first', 'again'], ...other.map(x => [x.id])]);
+    expect(result.brief.map(x => x.sourceIds)).toEqual([['first', 'again'], ['q5'], ['q4'], ['q3'], ['q2'], ['q1']]);
+    expect(result.resolved).toEqual([]);
+  });
+
+  it('同一句内多项重提按实际顺序排列，不把已解决的旧问题带回提纲', () => {
+    const result = traceDecisions([
+      line('first', 1, '交付日期待确认。谁来审批？批次何时上线？'),
+      line('next', 2, '交付日期已确认。批次何时上线？谁来审批？'),
+    ], '');
+    expect(result.brief.map(x => x.detail)).toEqual(['谁来审批？', '批次何时上线？']);
+    expect(result.resolved.map(x => x.title)).toEqual(['交付日期']);
+  });
+
   it('按时区和句子偏移排序。会前只选少量条目，先列未决项并保留全部时间线', () => {
     const speeches = Array.from({ length: 10 }, (_, i) => line('d' + i, 1, '决定字段' + i + '为文本。', i * 1000));
     const earlier = { ...line('q', 1, '上线日期待确认。'), startedAt: '2026-12-01T00:59:55Z' };

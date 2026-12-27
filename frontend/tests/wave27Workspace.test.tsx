@@ -4,6 +4,7 @@ import type { HistoryMeetingItem, KbDocumentSummary, KnowledgeBaseSummary, Meeti
 import { LocalCoreApiClient } from '../src/services/apiClient';
 import ReviewWorkspace from '../src/review/ReviewWorkspace';
 import { analyze } from '../src/review/report';
+import { ReviewResults } from '../src/review/ReviewResults';
 import { runAnalysis } from '../src/review/run';
 import {
   eligibleMeeting, readSnapshot, checkSnapshot, type ReviewScope, type ReviewSnapshot,
@@ -59,6 +60,42 @@ afterEach(() => {
 });
 
 describe('Wave 24–27 资料边界', () => {
+  it('多条候选超限与确实无匹配分开提示', async () => {
+    const { api, scope, document } = fixture();
+    document.chunks[0].content = Array.from({ length: 9 }, (_, i) => '退款期限为' + (i + 1) + '天。').join('');
+    const snapshot = await readSnapshot(api, scope, signal());
+    const sources = new Map([...snapshot.speeches, ...snapshot.baseline].map(s => [s.id, s] as const));
+    render(<ReviewResults result={{ snapshot, sources, ...analyze(snapshot) }} inspect={vi.fn()} copy={vi.fn()} />);
+    expect(screen.getByRole('status')).toHaveTextContent('候选条款过多');
+    expect(screen.getByRole('status')).not.toHaveTextContent('未匹配到');
+  });
+
+  it('把明确的未决事项和单纯没有配对答复的问句分别展示', async () => {
+    const { api, scope, texts } = fixture();
+    texts.now = ['待确认，退款期限是否包含节假日？', '退款期限从何时起算？'];
+    const snapshot = await readSnapshot(api, scope, signal());
+    const sources = new Map([...snapshot.speeches, ...snapshot.baseline].map(s => [s.id, s] as const));
+    render(<ReviewResults result={{ snapshot, sources, ...analyze(snapshot) }} inspect={vi.fn()} copy={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: '决策追踪' }));
+    const pending = screen.getByRole('region', { name: '未决问题' });
+    expect(pending).toHaveTextContent('节假日');
+    expect(pending).not.toHaveTextContent('何时起算');
+    expect(screen.getByRole('region', { name: '未配对问句' })).toHaveTextContent('何时起算');
+    fireEvent.click(screen.getByRole('button', { name: '会前准备' }));
+    const brief = screen.getByRole('region', { name: '会前提纲' });
+    expect(brief).toHaveTextContent('核对是否已有答复');
+    expect(brief.textContent!.indexOf('节假日')).toBeLessThan(brief.textContent!.indexOf('何时起算'));
+  });
+
+  it('已选文档但未命中条款时说明整页结果的证据边界', async () => {
+    const { api, scope, document } = fixture();
+    document.chunks[0].content = '员工年假按自然年计算。';
+    const snapshot = await readSnapshot(api, scope, signal());
+    const sources = new Map([...snapshot.speeches, ...snapshot.baseline].map(s => [s.id, s] as const));
+    render(<ReviewResults result={{ snapshot, sources, ...analyze(snapshot) }} inspect={vi.fn()} copy={vi.fn()} />);
+    expect(screen.getByRole('status').textContent).toContain('未匹配到可直接对照的文档条款');
+  });
+
   it.each([
     { source_mode: 'replay' }, { source_mode: 'mock' }, { status: 'paused' }, { status: 'active' },
     { ended_at: null }, { started_at: '2025-02-01T10:00:00' }, { started_at: '2025-02-30T10:00:00Z' },

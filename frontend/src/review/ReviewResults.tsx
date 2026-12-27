@@ -85,7 +85,7 @@ function Note({ value }: { value: Finding | DecisionEvent }) {
     <>
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant={value.level === 'attention' ? 'warning' : value.level === 'review' ? 'brand' : 'default'}>
-          {event ? eventKind[event.kind] : levels[value.level]}
+          {event?.kind === 'pending' && event.questionOnly ? '问句' : event ? eventKind[event.kind] : levels[value.level]}
         </Badge>
         <h4 className="font-semibold">{value.title}</h4>
         {event && <span className="ml-auto text-xs text-ink-muted">{eventState[event.state]}</span>}
@@ -146,6 +146,8 @@ export function ReviewResults({ result, inspect, copy }: {
   const [view, setView] = useState(0);
   const { review, decisions, snapshot } = result;
   const topic = snapshot.scope.topic;
+  const pending = decisions.open.filter(item => !item.questionOnly);
+  const questions = decisions.open.filter(item => item.questionOnly);
   const sections: [string, Entry[], string][][] = [
     [
       ['需求变更', review.changes, '未找到可以对照的需求表述。可调整关键词或更换基准文档。'],
@@ -153,7 +155,8 @@ export function ReviewResults({ result, inspect, copy }: {
       ['风险与追问', review.risks, '没有匹配的风险提示，请结合原文复核。'],
     ],
     [
-      ['未决问题', decisions.open, '没有识别到仍待答复的问题。'],
+      ['未决问题', pending, '未找到明确标注为待确认或待解决的事项。'],
+      ['未配对问句', questions, '没有其他需要核对答复的问句。'],
       ['决策时间线', decisions.timeline, '未找到带有明确决定、提议或撤回信号的原话。'],
       ['问题与答复', decisions.resolved, '尚未找到可对应的答复。'],
     ],
@@ -163,7 +166,8 @@ export function ReviewResults({ result, inspect, copy }: {
     ],
     [
       ['会前提纲', decisions.brief, '未找到可带入下次会议的决策或问题。'],
-      ['需要带到下一次会议的问题', decisions.open, '尚无关联的未决问题。'],
+      ['需要带到下一次会议的问题', pending, '尚无明确标注的未决问题。'],
+      ['未配对问句', questions, '没有其他需要核对答复的问句。'],
     ],
   ];
   return (
@@ -185,10 +189,18 @@ export function ReviewResults({ result, inspect, copy }: {
         {view === 0 && (snapshot.scope.documents.length
           ? '只对照选中的文档。提示来自本地规则，点击出处核对原文。'
           : '未选对照文档。以下仅为本次会议中的提议，不能据此确认历史变更。')}
-        {view === 1 && '按发言顺序重建。撤回、替代和答复均需核对，未更改原会议记录。'}
+        {view === 1 && '按发言顺序重建。未决问题有明确的待确认表述。未配对问句可能已口头回应，请核对原话。'}
         {view === 2 && '仅依据会议原话起草，未读取代码或接口依赖，也未执行用例。请由研发核实影响范围，补齐预期后再执行。'}
-        {view === 3 && '仅回顾选定会议中的线索。请先确认这些决定是否仍然有效。'}
+        {view === 3 && '仅回顾选定会议的发言。优先核对分歧和明确未决的事项。未配对问句可能已解决，请先查看原话。'}
       </p>
+      {view === 0 && snapshot.scope.documents.length > 0 && review.changes.length > 0 &&
+        !review.changes.some(item => item.before) &&
+        <p className="mb-4 rounded-lg bg-subtle p-3 text-sm" role="status">
+          {review.changes.some(item => item.title === '对照候选过多')
+            ? '部分表述对应的候选条款过多，请缩小资料范围后重新核对。'
+            : '本次未匹配到可直接对照的文档条款。'}
+          以下 {review.changes.length} 条均为会议线索，不能据此认定需求已变更。
+        </p>}
       {view === 1 && MemoryPanel && window.copilotBridge?.decisionMemory && <>
         <Suspense fallback={<p role="status">正在加载本机查阅工具…</p>}>
           <MemoryPanel bridge={window.copilotBridge.decisionMemory} result={result} inspect={inspect} />
