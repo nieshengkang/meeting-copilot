@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, Download, ExternalLink, Loader2, Search } from 'lucide-react';
+import { Ling } from '../Ling';
 import { toast } from 'sonner';
 import type { LocalCoreApiClient } from '../../services/apiClient';
 import type {
@@ -119,12 +120,12 @@ export function CrossMeetingActionItemsView({
   return (
     <div
       data-testid="cross-meeting-action-items-view"
-      className="flex h-full min-h-0 flex-col gap-3 p-2"
+      className="ling-action-all h-full [overflow-wrap:anywhere]"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-hairline bg-surface px-4 py-3">
+      <div className="ling-action-header flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-bold text-ink-primary">跨会议待办汇总</h2>
-          <p className="text-[11.5px] text-ink-muted">
+          <h2 className="mb-1 text-xl font-bold text-ink-primary">跨会议待办汇总</h2>
+          <p className="text-xs leading-5 text-ink-secondary">
             仅读取本地结构化行动项（不含纪要正文推测）；导出最多 10,000 行且不含引文与内部 ID。
           </p>
         </div>
@@ -154,7 +155,7 @@ export function CrossMeetingActionItemsView({
 
       <form
         onSubmit={handleApplyFilters}
-        className="flex flex-wrap items-center gap-2 rounded-xl border border-hairline bg-surface px-3 py-2.5 text-xs"
+        className="flex flex-wrap items-center gap-2 border-b border-hairline px-4 py-4 text-[13px]"
       >
         <select
           aria-label="待办状态筛选"
@@ -174,12 +175,14 @@ export function CrossMeetingActionItemsView({
         <input
           value={ownerFilter}
           onChange={(e) => setOwnerFilter(e.target.value)}
+          aria-label="负责人姓名"
           placeholder="负责人姓名…"
           className="w-36 rounded-md border border-hairline bg-surface px-2.5 py-1.5 text-ink-primary"
         />
         <input
           value={qFilter}
           onChange={(e) => setQFilter(e.target.value)}
+          aria-label="搜索任务、截止或会议名"
           placeholder="搜索任务 / 截止 / 会议名…"
           className="min-w-[180px] flex-1 rounded-md border border-hairline bg-surface px-2.5 py-1.5 text-ink-primary"
         />
@@ -199,7 +202,7 @@ export function CrossMeetingActionItemsView({
         </div>
       ) : null}
 
-      <div className="flex-1 overflow-y-auto space-y-2">
+      <div className="min-h-0 flex-1 overflow-y-auto px-4">
         {loading && items.length === 0 ? (
           <div className="flex items-center justify-center rounded-xl border border-hairline bg-surface py-12 text-xs text-ink-muted">
             <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -207,6 +210,7 @@ export function CrossMeetingActionItemsView({
           </div>
         ) : items.length === 0 ? (
           <div className="rounded-xl border border-dashed border-hairline bg-surface py-12 text-center text-xs text-ink-muted">
+            <Ling pose="note" size={96} className="mx-auto mb-2" />
             当前筛选条件下暂无行动项。
           </div>
         ) : (
@@ -214,11 +218,11 @@ export function CrossMeetingActionItemsView({
             <div
               key={item.id}
               data-testid={`cross-action-item-${item.id}`}
-              className="flex items-start justify-between gap-3 rounded-xl border border-hairline bg-surface p-3.5"
+              className="flex items-start justify-between gap-3 border-b border-hairline bg-surface py-4"
             >
               <div className="min-w-0 flex-1 space-y-1">
-                <div className="text-[13px] font-medium text-ink-primary">{item.title}</div>
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-ink-secondary">
+                <div className="text-sm font-semibold text-ink-primary">{item.title}</div>
+                <div className="flex flex-wrap items-center gap-1.5 text-xs leading-5 text-ink-secondary">
                   <Badge
                     variant={item.evidence_status === 'verified' ? 'success' : 'warning'}
                     size="sm"

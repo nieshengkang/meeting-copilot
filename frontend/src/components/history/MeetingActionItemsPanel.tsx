@@ -12,6 +12,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
+import { Ling } from '../Ling';
 import { toast } from 'sonner';
 import type { LocalCoreApiClient } from '../../services/apiClient';
 import { ApiClientError } from '../../services/apiClient';
@@ -469,7 +470,7 @@ export function MeetingActionItemsPanel({
   return (
     <div data-testid="meeting-action-items-panel" className="space-y-3">
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-hairline bg-surface px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-surface pb-3">
         <div className="flex flex-wrap items-center gap-2 text-xs text-ink-secondary">
           <span className="font-semibold text-ink-primary">结构化行动项</span>
           <Badge variant="default" size="sm" shape="pill">
@@ -555,7 +556,7 @@ export function MeetingActionItemsPanel({
       ) : null}
 
       {/* Evidence semantics note */}
-      <p className="px-1 text-[11px] text-ink-muted">
+      <p className="rounded-lg bg-subtle px-3 py-2 text-xs leading-5 text-ink-secondary">
         说明：「原文已定位」仅表示引文片段可在对应转写原句中逐字核对，不代表承诺一定成立；待办看板与纪要正文互不回写。
       </p>
 
@@ -570,6 +571,7 @@ export function MeetingActionItemsPanel({
           data-testid="action-items-empty"
           className="rounded-xl border border-dashed border-hairline bg-surface px-6 py-10 text-center text-xs text-ink-muted"
         >
+          <Ling pose="note" size={96} className="mx-auto mb-2" />
           当前暂无结构化行动项。可点击「提取行动项」从最终转写中提取，或点击「新建待办」手工录入。
         </div>
       ) : (
@@ -578,7 +580,7 @@ export function MeetingActionItemsPanel({
             <div
               key={item.id}
               data-testid={`action-item-row-${item.id}`}
-              className="flex flex-col gap-2 rounded-xl border border-hairline bg-surface p-3.5"
+              className="flex flex-col gap-2 border-b border-hairline bg-surface py-4"
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="flex min-w-0 flex-1 items-start gap-2.5">
@@ -588,7 +590,7 @@ export function MeetingActionItemsPanel({
                     data-testid={`action-item-toggle-${item.id}`}
                     onClick={() => void handleQuickToggleStatus(item)}
                     className={cn(
-                      'mt-0.5 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded border transition-colors',
+                      'mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded border transition-colors',
                       item.status === 'done'
                         ? 'border-status-success bg-status-success text-white'
                         : 'border-border-soft bg-surface hover:border-brand',
@@ -599,7 +601,7 @@ export function MeetingActionItemsPanel({
                   <div className="min-w-0 flex-1">
                     <div
                       className={cn(
-                        'text-[13px] font-medium leading-snug text-ink-primary',
+                        'text-sm font-semibold leading-snug text-ink-primary',
                         item.status === 'done' && 'text-ink-muted line-through',
                       )}
                     >
@@ -636,7 +638,7 @@ export function MeetingActionItemsPanel({
                       </span>
                     </div>
                     {item.evidence_quote ? (
-                      <blockquote className="mt-2 rounded-md border-l-2 border-brand/40 bg-subtle px-2.5 py-1.5 text-[11.5px] leading-relaxed text-ink-secondary">
+                      <blockquote className="mt-2 rounded-md border-l-2 border-brand/40 bg-brand-soft px-3 py-2 text-[13px] leading-relaxed text-ink-secondary">
                         {item.evidence_quote}
                       </blockquote>
                     ) : null}

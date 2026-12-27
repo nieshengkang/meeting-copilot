@@ -81,7 +81,7 @@ export function ReclusterPanel({
     <section
       data-testid="recluster-panel"
       aria-label="说话人重新聚类"
-      className="mb-2 shrink-0 rounded-[12px] border border-[#E2E9F5] bg-surface px-[14px] py-[10px] shadow-[0_2px_10px_rgba(15,23,42,0.03)] dark:border-hairline"
+      className="mb-2 shrink-0 rounded-2xl border border-hairline bg-surface px-3 py-2 [container-type:inline-size]"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
@@ -100,6 +100,7 @@ export function ReclusterPanel({
           variant="secondary"
           size="xs"
           data-testid="recluster-btn"
+          aria-label={status === 'loading' ? '正在计算…' : '重新聚类'}
           disabled={busy || disabledReason !== null}
           title={disabledReason ?? '基于本场会议逐句声纹重新聚类（只读建议）'}
           onClick={onRequest}
@@ -109,7 +110,7 @@ export function ReclusterPanel({
           ) : (
             <RefreshCw className="h-3.5 w-3.5" />
           )}
-          <span>{status === 'loading' ? '正在计算…' : '重新聚类'}</span>
+          <span className="ling-recluster-action">{status === 'loading' ? '正在计算…' : '重新聚类'}</span>
         </Button>
       </div>
 

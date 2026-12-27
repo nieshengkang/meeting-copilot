@@ -15,6 +15,8 @@ export type DailyTrendMetric = 'cost' | 'asr' | 'llm' | 'embedding';
 
 export interface DailyUsageTrendCardProps {
   data: UsageDailyResponse | null;
+  metric: DailyTrendMetric;
+  onMetricChange: (metric: DailyTrendMetric) => void;
   range: DailyUsageRange;
   onRangeChange: (next: DailyUsageRange) => void;
   loading: boolean;
@@ -38,7 +40,7 @@ const METRIC_OPTIONS: Array<{ value: DailyTrendMetric; label: string }> = [
   { value: 'embedding', label: '向量 Token' },
 ];
 
-function getMetricValue(day: DailyUsageItem, metric: DailyTrendMetric): number {
+export function getMetricValue(day: DailyUsageItem, metric: DailyTrendMetric): number {
   if (metric === 'asr') {
     return day.asr_audio_s / 60;
   }
@@ -81,6 +83,8 @@ function formatAxisTick(value: number, metric: DailyTrendMetric): string {
 
 export function DailyUsageTrendCard({
   data,
+  metric,
+  onMetricChange,
   range,
   onRangeChange,
   loading,
@@ -90,7 +94,6 @@ export function DailyUsageTrendCard({
   onNavigateToSettings,
   onNavigateToMeeting,
 }: DailyUsageTrendCardProps) {
-  const [metric, setMetric] = useState<DailyTrendMetric>('cost');
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
   const days = data?.days ?? [];
@@ -164,17 +167,18 @@ export function DailyUsageTrendCard({
   return (
     <section
       data-testid="usage-daily-trend-card"
-      className="flex min-w-0 flex-col justify-between gap-[12px] overflow-hidden rounded-[16px] border border-white/90 bg-white/90 px-[20px] py-[16px] shadow-[0_2px_12px_rgba(37,99,235,0.04)] backdrop-blur-md dark:border-hairline dark:bg-surface"
+      data-metric={metric}
+      className="ling-usage-panel ling-usage-trend flex min-w-0 flex-col justify-between gap-3 overflow-hidden"
     >
       {/* Header: Title + Timezone badge + Range Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
-          <h3 className="text-[14.5px] font-bold leading-[20px] text-ink-primary">
+          <h3 className="text-base font-semibold leading-[20px] text-ink-primary">
             按日用量趋势
           </h3>
           <span
             data-testid="usage-daily-tz-badge"
-            className="rounded-full bg-[#EFF6FF] px-[8px] py-[2px] text-[11px] font-medium leading-[15px] text-brand dark:bg-subtle dark:text-ink-muted"
+            className="rounded-md bg-brand-soft px-[8px] py-[2px] text-[11px] font-medium leading-[15px] text-brand dark:bg-subtle dark:text-ink-muted"
           >
             本机自然日 · {tzLabel}
           </span>
@@ -183,7 +187,7 @@ export function DailyUsageTrendCard({
         <div
           role="tablist"
           aria-label="趋势时间窗"
-          className="inline-flex items-center gap-[2px] rounded-full bg-subtle p-[3px]"
+          className="inline-flex items-center gap-[2px] rounded-lg bg-subtle p-[3px]"
         >
           {RANGE_OPTIONS.map((opt) => {
             const active = range === opt.value;
@@ -199,7 +203,7 @@ export function DailyUsageTrendCard({
                   onRangeChange(opt.value);
                 }}
                 className={cn(
-                  'rounded-full px-[10px] py-[3px] text-[11.5px] leading-[16px] transition-all',
+                  'rounded-md px-[10px] py-[3px] text-[11.5px] leading-[16px] transition-all',
                   active
                     ? 'bg-white font-semibold text-brand shadow-xs dark:bg-surface dark:text-brand-hover'
                     : 'font-normal text-ink-secondary hover:text-ink-primary',
@@ -228,11 +232,11 @@ export function DailyUsageTrendCard({
                 role="tab"
                 aria-selected={active}
                 data-testid={`usage-daily-metric-${opt.value}`}
-                onClick={() => setMetric(opt.value)}
+                onClick={() => onMetricChange(opt.value)}
                 className={cn(
-                  'rounded-full px-[10px] py-[3px] text-[11.5px] leading-[16px] transition-colors',
+                  'rounded-md px-[10px] py-[3px] text-[11.5px] leading-[16px] transition-colors',
                   active
-                    ? 'bg-[#2563EB] font-semibold text-white shadow-[0_2px_6px_rgba(37,99,235,0.22)]'
+                    ? 'bg-brand-soft font-semibold text-brand'
                     : 'bg-subtle font-normal text-ink-secondary hover:text-ink-primary',
                 )}
               >
@@ -244,8 +248,8 @@ export function DailyUsageTrendCard({
 
         <div className="flex items-center gap-3 text-[11px] text-ink-muted">
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-[7px] w-[7px] rounded-full bg-brand" />
-            <span>真实云端估算</span>
+            <span className="h-[7px] w-[7px] rounded-full bg-[var(--usage-tone)]" />
+            <span>按日用量</span>
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="h-[7px] w-[7px] rounded-full bg-border-soft" />
@@ -324,6 +328,7 @@ export function DailyUsageTrendCard({
         <div
           data-testid="usage-daily-chart"
           onMouseLeave={() => setHoveredIndex(null)}
+          onBlur={() => setHoveredIndex(null)}
           className="flex min-w-0 items-stretch gap-2 pt-2"
         >
           {/* Y-Axis */}
@@ -409,7 +414,7 @@ export function DailyUsageTrendCard({
                       onFocus={() => setHoveredIndex(idx)}
                       onClick={() => setHoveredIndex(idx)}
                       className={cn(
-                        'group flex h-full min-w-0 flex-1 flex-col items-center justify-end focus:outline-none',
+                        'group flex h-full min-w-0 flex-1 flex-col items-center justify-end focus-visible:ring-2 focus-visible:ring-brand/40',
                         !isDense && 'max-w-[64px]',
                       )}
                     >
@@ -436,8 +441,8 @@ export function DailyUsageTrendCard({
                           isZero
                             ? 'rounded-[2px] bg-[#E2E8F0] dark:bg-border-soft'
                             : isActive
-                              ? 'bg-gradient-to-b from-[#2563EB] to-[#60A5FA] shadow-[0_4px_12px_rgba(37,99,235,0.24)]'
-                              : 'bg-[#DCE6F3] group-hover:bg-[#93C5FD] dark:bg-brand/35',
+                              ? 'ling-usage-bar ling-usage-peak'
+                              : 'ling-usage-bar',
                         )}
                         style={{ height: `${barHeightPx}px` }}
                       />
@@ -486,7 +491,7 @@ export function DailyUsageTrendCard({
                           : 'text-ink-muted',
                       )}
                     >
-                      {formatShortDate(day.date)}
+                      <span className={isToday ? 'ling-today-date' : undefined}>{formatShortDate(day.date)}</span>
                       {isToday ? ' 今日' : ''}
                     </span>
                   );

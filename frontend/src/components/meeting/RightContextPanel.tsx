@@ -1,3 +1,4 @@
+import { Ling } from '../Ling';
 import {
   useCallback,
   useEffect,
@@ -16,7 +17,6 @@ import {
   Layers,
   Loader2,
   Maximize2,
-  MessageSquare,
   Minimize2,
   Quote,
   Sparkles,
@@ -317,7 +317,7 @@ export function RightContextPanel({
       aria-label="原文与追问面板"
       data-testid="m4-ask-placeholder"
       className={cn(
-        'group/context relative flex h-full min-h-0 flex-1 flex-col justify-between rounded-[16px] border border-[#E2E9F5] bg-surface px-[16px] pb-[14px] pt-[14px] shadow-[0_4px_16px_rgba(15,23,42,0.035)] dark:border-hairline',
+        'ling-context group/context relative flex h-full min-h-0 flex-1 flex-col justify-between rounded-[16px] border border-hairline bg-surface px-[16px] pb-[14px] pt-[14px] shadow-[0_4px_20px_rgba(30,77,153,0.025)] dark:border-hairline',
         isFullscreen && 'rounded-none md:rounded-2xl md:border md:border-hairline md:p-6 md:shadow-modal',
       )}
     >
@@ -325,7 +325,7 @@ export function RightContextPanel({
       <div className="flex min-h-0 flex-1 flex-col gap-[14px]">
         <div className="flex shrink-0 items-center justify-between gap-2">
           <div
-            className="inline-flex h-[32px] items-center gap-[2px] rounded-[9px] bg-[#F1F5F9] p-[3px] dark:bg-subtle"
+            className="inline-flex min-h-[32px] flex-wrap items-center gap-3"
             role="tablist"
             aria-label="右侧面板视图切换"
           >
@@ -336,9 +336,9 @@ export function RightContextPanel({
               data-testid="right-tab-ask"
               onClick={() => onChangeTab('ask')}
               className={cn(
-                'inline-flex h-[26px] items-center justify-center rounded-[7px] px-[12px] text-[12.5px] leading-[18px] transition-all',
+                'inline-flex h-8 items-center justify-center text-[13px] leading-[18px] transition-all',
                 activeTab === 'ask'
-                  ? 'bg-surface font-semibold text-[#0F172A] shadow-[0_1px_3px_rgba(15,23,42,0.08)] dark:text-ink-primary'
+                  ? 'border-b-[3px] border-brand font-semibold text-brand'
                   : 'font-medium text-[#64748B] hover:text-ink-primary dark:text-ink-secondary',
               )}
             >
@@ -352,9 +352,9 @@ export function RightContextPanel({
               data-testid="right-tab-preview"
               onClick={() => onChangeTab('preview')}
               className={cn(
-                'inline-flex h-[26px] items-center justify-center gap-1.5 rounded-[7px] px-[12px] text-[12.5px] leading-[18px] transition-all',
+                'inline-flex h-8 items-center justify-center gap-1.5 text-[13px] leading-[18px] transition-all',
                 activeTab === 'preview'
-                  ? 'bg-surface font-semibold text-[#0F172A] shadow-[0_1px_3px_rgba(15,23,42,0.08)] dark:text-ink-primary'
+                  ? 'border-b-[3px] border-brand font-semibold text-brand'
                   : 'font-medium text-[#64748B] hover:text-ink-primary dark:text-ink-secondary',
               )}
             >
@@ -387,7 +387,7 @@ export function RightContextPanel({
                   data-testid="fullscreen-btn-context"
                   aria-label="全屏查看随行追问与 PRD 原文"
                   onClick={onEnterFullscreen}
-                  className="xiaoqi-expand-circle inline-flex h-[28px] w-[28px] shrink-0 items-center justify-center transition-colors hover:border-brand/50 hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
+                  className="ling-expand-button rounded-[8px] text-ink-muted hover:bg-subtle inline-flex h-[28px] w-[28px] shrink-0 items-center justify-center transition-colors hover:border-brand/50 hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
                 >
                   <Maximize2 className="h-[13px] w-[13px]" />
                 </button>
@@ -426,9 +426,9 @@ export function RightContextPanel({
               {qas.length === 0 ? (
                 <EmptyState
                   compact
-                  icon={<MessageSquare className="h-5 w-5" />}
-                  title="会中上下文追问与原文定位"
-                  description="点击解释卡片中的建议追问、划选任意转写文本，或在下方输入问题，即可结合知识库实时流式解答。"
+                  icon={<Ling pose="listen" size={44} />}
+                  title="查历史需求"
+                  description="选中转写、点击建议追问或直接输入问题，从本次选定的知识库中检索。"
                   className="my-auto min-h-[220px]"
                 />
               ) : (
@@ -468,8 +468,11 @@ export function RightContextPanel({
                           qaAnswerRefs.current[qa.ask_id] = el;
                         }}
                         data-testid={`qa-answer-${qa.ask_id}`}
-                        className="flex flex-col gap-[9px] rounded-[12px] border border-[#E2E8F0] bg-[#F8FAFC] p-[12px_13px] text-[12.5px] leading-[1.6] text-[#1E293B] dark:border-hairline dark:bg-subtle/60 dark:text-ink-primary"
+                        className="flex flex-col gap-[9px] min-w-0 break-words text-sm leading-[1.7] text-ink-secondary dark:text-ink-primary"
                       >
+                        <div className="flex items-center gap-2 text-[13px] font-semibold text-ink-primary">
+                          <Ling pose="inspect" size={40} />小聆
+                        </div>
                         {qa.provider === 'local_rule' ? <span className="text-xs text-ink-secondary">本地提示</span> : null}
                         {qa.status === 'failed' ? (
                           <div
@@ -488,12 +491,12 @@ export function RightContextPanel({
                         ) : qa.answer_md ? (
                           <MarkdownChunkRenderer
                             content={qa.answer_md}
-                            className="w-full text-[12.5px] leading-[1.6] text-[#1E293B] dark:text-ink-primary"
+                            className="w-full text-sm leading-[1.7] text-ink-secondary"
                           />
                         ) : qa.status === 'streaming' ? (
                           <div className="flex items-center gap-1.5 text-ink-muted">
                             <Loader2 className="h-3.5 w-3.5 animate-spin text-brand" />
-                            <span>正在结合会议上下文与知识库生成回答…</span>
+                            <span>正在检索并核对出处…</span>
                           </div>
                         ) : (
                           <span className="italic text-ink-muted">（暂无回答）</span>

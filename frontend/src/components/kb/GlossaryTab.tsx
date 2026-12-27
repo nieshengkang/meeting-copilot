@@ -304,8 +304,8 @@ export function GlossaryTab({
       ) : null}
 
       {/* Screen I Panel 3: Single Clean Card with Header + Flush Wave 12 Callout + Term Rows */}
-      <div className="overflow-hidden rounded-[12px] border border-hairline bg-surface shadow-card">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline px-[18px] py-[14px]">
+      <div className="overflow-hidden bg-surface">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline py-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <h3 className="text-[14px] font-bold leading-[20px] text-ink-primary">
               业务术语热词（{terms.length} 条）
@@ -409,13 +409,13 @@ export function GlossaryTab({
                 <div
                   key={item.id}
                   data-testid={`term-row-${item.id}`}
-                  className="group flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-[18px] py-[13px] transition-colors hover:bg-subtle/45"
+                  className="group flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-2 py-4 transition-colors hover:bg-subtle/45"
                 >
                   <div className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-5">
                     <div className="w-full shrink-0 truncate text-[13.5px] font-bold leading-[19px] text-ink-primary sm:w-[140px]">
                       {item.term}
                     </div>
-                    <div className="min-w-0 flex-1 text-[13px] leading-[19px] text-ink-secondary">
+                    <div className="min-w-0 flex-1 break-words text-sm leading-6 text-ink-secondary">
                       {item.definition}
                     </div>
                   </div>
@@ -423,7 +423,7 @@ export function GlossaryTab({
                   <div className="flex shrink-0 items-center gap-[10px]">
                     <span
                       data-testid={`term-source-${item.id}`}
-                      className="inline-flex max-w-[220px] items-center gap-[5px] rounded-[6px] bg-subtle px-[8px] py-[3px] text-[11px] leading-[16px] text-ink-secondary"
+                      className="inline-flex max-w-[150px] items-center gap-[5px] rounded-[6px] bg-subtle px-[8px] py-[3px] text-[11px] leading-[16px] text-ink-secondary"
                       title={sourceLabel}
                     >
                       <img

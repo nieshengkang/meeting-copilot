@@ -467,38 +467,7 @@ export function McpSettingsPanel() {
 
   return (
     <div data-testid="settings-panel-mcp" className="space-y-4">
-      {/* =================================================================
-          Layer 1: Hero Glassmorphism Topology Stage (Xiaoqi Style A + B)
-         ================================================================= */}
-      <section className="mc-mcp-hero rounded-[20px] border border-white/90 p-5 dark:border-white/10">
-        {/* Decorative fluid glass ribbon backdrop */}
-        <svg
-          viewBox="0 0 960 320"
-          preserveAspectRatio="none"
-          className="pointer-events-none absolute inset-0 h-full w-full opacity-55 dark:opacity-30"
-          aria-hidden="true"
-        >
-          <defs>
-            <linearGradient id="xqRibbonA" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#93C5FD" stopOpacity="0.42" />
-              <stop offset="50%" stopColor="#C4B5FD" stopOpacity="0.28" />
-              <stop offset="100%" stopColor="#5EEAD4" stopOpacity="0.34" />
-            </linearGradient>
-            <linearGradient id="xqRibbonB" x1="1" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#2DD4BF" stopOpacity="0.24" />
-              <stop offset="100%" stopColor="#60A5FA" stopOpacity="0.06" />
-            </linearGradient>
-          </defs>
-          <path
-            d="M-40,210 C160,90 360,290 560,150 C730,30 850,180 1000,90 L1000,320 L-40,320 Z"
-            fill="url(#xqRibbonA)"
-          />
-          <path
-            d="M-20,60 C210,170 430,-10 660,130 C820,220 910,120 1000,170 L1000,0 L-20,0 Z"
-            fill="url(#xqRibbonB)"
-          />
-        </svg>
-
+      <section className="ling-mcp-hero relative rounded-2xl border border-hairline p-5">
         <div className="relative z-10">
           {/* Hero Header */}
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -572,7 +541,7 @@ export function McpSettingsPanel() {
           {/* Floating 3D-feel 3-Node Topology Stage */}
           <div
             data-testid="mcp-topology-card"
-            className="mt-5 grid grid-cols-1 items-center gap-3 md:grid-cols-[minmax(0,1fr)_88px_minmax(0,1.22fr)_88px_minmax(0,1fr)]"
+            className="ling-mcp-route mt-5 grid grid-cols-1 items-center gap-3"
           >
             {/* Node 1: Agent / Self-Check Probe */}
             <div
@@ -596,7 +565,7 @@ export function McpSettingsPanel() {
             </div>
 
             {/* Wire 1: stdio RPC water-flow */}
-            <div className={cn('hidden flex-col items-center md:flex', flowClass)}>
+            <div className={cn('ling-mcp-route-arrow flex-col items-center', flowClass)}>
               <span className="mb-1.5 rounded-full border border-white/80 bg-white/75 px-2 py-0.5 text-[10px] font-semibold text-ink-secondary shadow-sm backdrop-blur dark:border-white/10 dark:bg-surface/75">
                 stdio RPC
               </span>
@@ -640,7 +609,7 @@ export function McpSettingsPanel() {
             </div>
 
             {/* Wire 2: mode=ro water-flow */}
-            <div className={cn('hidden flex-col items-center md:flex', flowClass)}>
+            <div className={cn('ling-mcp-route-arrow flex-col items-center', flowClass)}>
               <span className="mb-1.5 rounded-full border border-white/80 bg-white/75 px-2 py-0.5 text-[10px] font-semibold text-ink-secondary shadow-sm backdrop-blur dark:border-white/10 dark:bg-surface/75">
                 mode=ro
               </span>
@@ -684,7 +653,7 @@ export function McpSettingsPanel() {
           </div>
 
           {/* Embedded Frosted 4-Step Handshake Progress Rail */}
-          <div className="mc-mcp-glass mt-4 grid grid-cols-1 gap-2 rounded-[14px] p-2.5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="ling-mcp-metrics mt-4 grid grid-cols-2 gap-2 rounded-xl border border-hairline bg-surface p-2.5">
             {DEFAULT_STEPS.map((meta, idx) => {
               const step = stepsById.get(meta.id);
               const state = testing ? 'running' : step?.state ?? 'pending';
@@ -769,7 +738,7 @@ export function McpSettingsPanel() {
          ================================================================= */}
       <div
         data-testid={probeResult?.ok ? 'mcp-probe-success-summary' : 'mcp-kpi-row'}
-        className="grid grid-cols-2 gap-3.5 lg:grid-cols-4"
+        className="ling-mcp-metrics grid grid-cols-2 gap-3.5"
       >
         {/* KPI 1: Status + Barcode Equalizer Micro Chart */}
         <div className="mc-mcp-kpi rounded-[16px] border border-hairline bg-surface p-4">
@@ -933,7 +902,7 @@ export function McpSettingsPanel() {
       {/* =================================================================
           Layer 3: Bento 2-Column Workspace (Tools 55% | Client Config 45%)
          ================================================================= */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+      <div className="ling-mcp-info grid grid-cols-1 gap-4">
         {/* Left: 2x4 Read-only Tools Bento Grid (strictly from tools/list) */}
         <section className="rounded-[16px] border border-hairline bg-surface p-5 shadow-soft">
           <div className="flex flex-wrap items-center justify-between gap-2">

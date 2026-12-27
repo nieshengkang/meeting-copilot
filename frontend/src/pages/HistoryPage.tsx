@@ -11,10 +11,9 @@ import {
   Edit3,
   FileText,
   GitMerge,
-  History,
   Loader2,
   MessageSquare,
-  Moon,
+  CalendarDays,
   MoreHorizontal,
   Radio,
   RefreshCw,
@@ -23,7 +22,7 @@ import {
   ServerOff,
   ShieldAlert,
   Sparkles,
-  Sun,
+  Users,
   Trash2,
   X,
 } from 'lucide-react';
@@ -32,8 +31,9 @@ import { CitationList } from '../components/meeting/CitationList';
 import { PrdPreviewBody } from '../components/meeting/RightContextPanel';
 import { matchesCitation, safeRagMessage } from '../stores/meetingStoreHelpers';
 import type { RightPreviewState } from '../stores/meetingStore';
-import iconSearch from '../assets/figma/icon-search.svg';
-import s06CrystalDocCutout from '../assets/xiaoqi/s06-crystal-doc-cutout.png';
+import { Ling } from '../components/Ling';
+import { SummaryPaper } from '../components/history/SummaryPaper';
+import '../components/history/history.css';
 import { CrossMeetingActionItemsView } from '../components/history/CrossMeetingActionItemsView';
 import { MeetingActionItemsPanel } from '../components/history/MeetingActionItemsPanel';
 import {
@@ -76,7 +76,6 @@ import { useConnectionStore } from '../stores/connectionStore';
 import type { UploadConflictState } from '../stores/kbStore';
 import { formatDurationMs, useMeetingStore } from '../stores/meetingStore';
 import { useSettingsStore } from '../stores/settingsStore';
-import { useThemeStore } from '../stores/themeStore';
 import type {
   ActionItemRecord,
   CitationItem,
@@ -331,12 +330,8 @@ const TRANSCRIPT_EXPORT_LABELS: Record<TranscriptExportFormat, string> = {
 export function HistoryPage({
   initialMeetingId = null,
   initialTab = 'summary',
-  onOpenCommandPalette,
 }: HistoryPageProps = {}) {
   const apiClient = useConnectionStore((s) => s.apiClient);
-  const resolvedTheme = useThemeStore((s) => s.resolvedTheme);
-  const setTheme = useThemeStore((s) => s.setTheme);
-
   const [meetings, setMeetings] = useState<HistoryMeetingItem[]>([]);
   const [totalMeetings, setTotalMeetings] = useState(0);
   const [loadingList, setLoadingList] = useState(false);
@@ -1174,165 +1169,6 @@ export function HistoryPage({
     }
   };
 
-interface HistoryBentoQuad {
-  conclusions: string;
-  changes: string;
-  flagged: string;
-  actions: string;
-}
-
-function parseSummaryToBento(md: string): HistoryBentoQuad | null {
-  const trimmed = md.trim();
-  if (!trimmed) {
-    return null;
-  }
-  const hasCore = /核心结论|已拍板决策/.test(trimmed);
-  const hasActionOrFlag = /行动待办|Action Items|会中标疑/.test(trimmed);
-  if (!hasCore || !hasActionOrFlag) {
-    return null;
-  }
-
-  const sections: Array<{ heading: string; body: string }> = [];
-  const headingRe = /^#{1,4}\s+(.+)$/gm;
-  const matches: Array<{ heading: string; start: number; bodyStart: number }> = [];
-  let m: RegExpExecArray | null;
-  while ((m = headingRe.exec(trimmed)) !== null) {
-    matches.push({
-      heading: m[1].trim(),
-      start: m.index,
-      bodyStart: m.index + m[0].length,
-    });
-  }
-  for (let i = 0; i < matches.length; i++) {
-    const end = i + 1 < matches.length ? matches[i + 1].start : trimmed.length;
-    sections.push({
-      heading: matches[i].heading,
-      body: trimmed.slice(matches[i].bodyStart, end).trim(),
-    });
-  }
-
-  const pickBy = (re: RegExp) =>
-    sections.find((s) => re.test(s.heading))?.body ?? '';
-
-  const conclusions = pickBy(/核心结论|已拍板|结论与决策/);
-  const explicitChanges = pickBy(/需求变更|变更对照|规则调整/);
-  const flagged = pickBy(/会中标疑|待确认|风险/);
-  const actions = pickBy(/行动待办|Action Items|待办/);
-
-  if (!conclusions) {
-    return null;
-  }
-
-  // Wave 22 (REV-H-06): Hardcoded keyword threshold inference permanently deleted.
-  // Only render explicit sections present in prd_review summaries without heuristic guessing.
-  return {
-    conclusions,
-    changes: explicitChanges || '- 当前纪要正文未单列变更条目，关键决策请见左侧结论卡片。',
-    flagged: flagged || '- 本场会议暂无遗留标疑项。',
-    actions: actions || '- 暂无显式分配的行动待办。',
-  };
-}
-
-function renderBentoLines(
-  body: string,
-  variant: 'conclusions' | 'changes' | 'flagged' | 'actions',
-) {
-  const lines = body
-    .split('\n')
-    .map((l) => l.trim().replace(/^[-*•]\s*/, '').replace(/\*\*/g, ''))
-    .filter(Boolean);
-  if (lines.length === 0) {
-    return <p className="text-[12.5px] leading-[19px] text-ink-muted">暂无条目</p>;
-  }
-  return (
-    <ul className="space-y-[7px] text-[12.5px] leading-[19px] text-ink-secondary">
-      {lines.map((line, i) => {
-        if (variant === 'changes' && /→|->/.test(line)) {
-          const colonIdx = line.search(/[：:]/);
-          const label = colonIdx > 0 && colonIdx < 16 ? line.slice(0, colonIdx) : '';
-          const rest = label ? line.slice(colonIdx + 1).trim() : line;
-          const parts = rest.split(/→|->/).map((p) => p.trim());
-          return (
-            <li key={i} className="flex flex-wrap items-center gap-[6px]">
-              <span className="h-[5px] w-[5px] shrink-0 rounded-full bg-[#4F46E5]" />
-              {label ? (
-                <span className="font-semibold text-ink-primary">{label}：</span>
-              ) : null}
-              <span className="rounded-[5px] bg-subtle px-[6px] py-[1px] text-[11.5px] text-ink-muted line-through">
-                {parts[0]}
-              </span>
-              <span className="text-[11px] font-bold text-[#4F46E5]">→</span>
-              <span className="rounded-[5px] bg-[#EEF2FF] px-[6px] py-[1px] text-[11.5px] font-semibold text-[#4F46E5] dark:bg-brand-soft dark:text-brand-bright">
-                {parts.slice(1).join(' → ')}
-              </span>
-            </li>
-          );
-        }
-
-        if (variant === 'flagged') {
-          const refMatch = line.match(/^(.*?)[（(]([^）)]+)[）)]$/);
-          return (
-            <li key={i} className="flex items-start gap-2">
-              <span className="mt-[7px] h-[5px] w-[5px] shrink-0 rounded-full bg-[#D97706]" />
-              <span className="min-w-0 flex-1 text-[#78350F] dark:text-amber-100">
-                {refMatch ? (
-                  <>
-                    <span>{refMatch[1].trim()}</span>{' '}
-                    <span className="ml-1 inline-flex items-center rounded-[5px] bg-[#FEF3C7] px-[6px] py-[1px] text-[11px] font-semibold text-[#92400E] dark:bg-status-warning/25 dark:text-amber-200">
-                      {refMatch[2]}
-                    </span>
-                  </>
-                ) : (
-                  line
-                )}
-              </span>
-            </li>
-          );
-        }
-
-        if (variant === 'actions') {
-          const ownerMatch = line.match(/^(.*?)\s*[（(@]([^）)]+)[）)]?$/);
-          return (
-            <li key={i} className="flex items-start justify-between gap-2">
-              <div className="flex min-w-0 flex-1 items-start gap-2">
-                <span className="mt-[7px] h-[5px] w-[5px] shrink-0 rounded-full bg-[#059669]" />
-                <span className="min-w-0 flex-1 text-ink-primary">
-                  {ownerMatch ? ownerMatch[1].trim() : line}
-                </span>
-              </div>
-              {ownerMatch ? (
-                <span className="shrink-0 whitespace-nowrap rounded-full bg-[#EFF6FF] px-[8px] py-[1.5px] text-[11px] font-medium text-[#2563EB] dark:bg-brand-soft dark:text-brand-hover">
-                  {ownerMatch[2].replace(/^[@]/, '')}
-                </span>
-              ) : null}
-            </li>
-          );
-        }
-
-        const colonIdx = line.search(/[：:]/);
-        const hasBoldPrefix = colonIdx > 0 && colonIdx <= 18;
-        return (
-          <li key={i} className="flex items-start gap-2">
-            <span className="mt-[7px] h-[5px] w-[5px] shrink-0 rounded-full bg-brand/60" />
-            <span className="min-w-0 flex-1 text-ink-primary">
-              {hasBoldPrefix ? (
-                <>
-                  <strong className="font-semibold text-[#0F172A] dark:text-ink-primary">
-                    {line.slice(0, colonIdx + 1)}
-                  </strong>
-                  <span>{line.slice(colonIdx + 1)}</span>
-                </>
-              ) : (
-                line
-              )}
-            </span>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
   const captureDepositSnapshot = (): DepositSnapshot | null => {
     if (!selectedMeetingId || !summary?.content_md) {
       return null;
@@ -1562,7 +1398,7 @@ function renderBentoLines(
           data-testid="history-export-menu-trigger"
           aria-label="更多导出格式"
           disabled={!apiClient || exportBusy}
-          className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-full border border-white/95 bg-white/92 text-ink-primary shadow-[0_2px_10px_rgba(15,23,42,0.06)] backdrop-blur-sm transition-colors hover:bg-white disabled:opacity-50 dark:border-border-soft dark:bg-surface"
+          className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] border border-hairline bg-surface text-brand hover:bg-subtle disabled:opacity-50"
         >
           {exportBusy ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -1641,64 +1477,12 @@ function renderBentoLines(
 
   return (
     <TooltipProvider delayDuration={200}>
-      <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-[#F4F7FC] dark:bg-canvas">
-        {/* Xiaoqi Screen 06: Unified 54px Topbar (clears Win11 overlay controls on right) */}
-        <header className="flex h-[54px] shrink-0 items-center justify-between gap-3 bg-transparent pl-[20px] pr-[152px]">
-          <div className="flex min-w-0 items-center gap-[10px]">
-            <h2 className="truncate text-[17.5px] font-bold leading-[24px] tracking-[-0.02em] text-ink-primary">
-              历史会议纪要
-            </h2>
-            <span className="tabular-nums-strict shrink-0 rounded-full bg-[#EFF6FF] px-[9px] py-[2px] text-[11px] font-semibold text-[#2563EB] dark:bg-brand-soft dark:text-brand-hover">
-              共 {totalMeetings} 场
-            </span>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-[8px]">
-            {onOpenCommandPalette ? (
-              <button
-                type="button"
-                onClick={onOpenCommandPalette}
-                title="全局命令与快速搜索 (Ctrl+K)"
-                className="inline-flex h-[32px] items-center gap-1.5 rounded-full border border-[#DCE5F2] bg-surface px-[11px] text-[11.5px] font-medium text-ink-secondary transition-colors hover:bg-subtle hover:text-ink-primary dark:border-border-soft"
-              >
-                <Search className="h-3.5 w-3.5 text-ink-muted" />
-                <span>快速检索</span>
-                <kbd className="rounded bg-subtle px-1 py-0.5 font-mono text-[10px] text-ink-muted">
-                  Ctrl+K
-                </kbd>
-              </button>
-            ) : null}
-
-            <button
-              type="button"
-              onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
-              aria-label={resolvedTheme === 'dark' ? '切换到浅色外观' : '切换到深色外观'}
-              title={resolvedTheme === 'dark' ? '切换浅色外观' : '切换深色外观'}
-              className="inline-flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-full border border-[#DCE5F2] bg-surface text-ink-secondary transition-colors hover:bg-subtle hover:text-ink-primary dark:border-border-soft"
-            >
-              {resolvedTheme === 'dark' ? (
-                <Sun className="h-[14px] w-[14px]" />
-              ) : (
-                <Moon className="h-[14px] w-[14px]" />
-              )}
-            </button>
-          </div>
-        </header>
-
-        <div
-          data-testid="history-page"
-          className="flex min-h-0 flex-1 flex-col gap-[14px] overflow-hidden px-[14px] pb-[14px] pt-[2px] lg:flex-row"
-        >
-        {/* Left 260px Rounded Card: Meeting List & Embedded Cross-Meeting Search */}
-        <aside
-          aria-label="历史会议列表"
-          data-testid="history-sidebar"
-          className="flex w-full shrink-0 flex-col rounded-[16px] border border-[#E2E9F5] bg-surface px-[14px] pb-[16px] pt-[16px] shadow-[0_2px_10px_rgba(37,99,235,0.03)] lg:mt-[18px] lg:h-[calc(100%-18px)] lg:w-[260px] dark:border-hairline"
-        >
-          {/* Screen D Clean Header: 历史纪要 + 18 场 */}
+      <div className="ling-history flex min-h-0 flex-1 flex-col">
+        <div data-testid="history-page" className="ling-history-layout">
+        <aside aria-label="历史会议列表" data-testid="history-sidebar" className="ling-history-list">
           <div className="mb-[14px] flex items-center justify-between">
             <h2 className="text-[17px] font-bold leading-[24px] text-ink-primary">
-              历史纪要
+              会议列表
             </h2>
 
             <div className="flex items-center gap-2">
@@ -1725,11 +1509,11 @@ function renderBentoLines(
             </div>
           </div>
 
-          {/* Screen D Embedded Cross-Meeting Search Box (unified single box) */}
-          <div className="mb-2 flex items-center gap-1 rounded-[8px] border border-hairline bg-canvas p-[3px] text-[11.5px]">
+          <div className="ling-list-mode">
             <button
               type="button"
               data-testid="history-sidebar-mode-meetings"
+              aria-pressed={viewMode === 'meetings'}
               onClick={() => setViewMode('meetings')}
               className={cn(
                 'flex-1 rounded-[6px] py-1 font-medium transition-colors',
@@ -1743,6 +1527,7 @@ function renderBentoLines(
             <button
               type="button"
               data-testid="history-sidebar-mode-actions"
+              aria-pressed={viewMode === 'all_actions'}
               onClick={() => setViewMode('all_actions')}
               className={cn(
                 'flex flex-1 items-center justify-center gap-1 rounded-[6px] py-1 font-medium transition-colors',
@@ -1775,18 +1560,9 @@ function renderBentoLines(
           </div>
           <form
             onSubmit={(e) => void handleRunSearch(e)}
-            className="mb-[16px]"
+            className="my-3"
           >
             <div className="relative flex h-[36px] items-center rounded-[8px] border border-hairline bg-canvas px-[12px] transition-colors focus-within:border-brand focus-within:bg-surface">
-              <span className="mr-[8px] inline-flex h-[14px] w-[14px] shrink-0 items-center justify-center">
-                <img
-                  src={iconSearch}
-                  alt=""
-                  width={14}
-                  height={14}
-                  className="dark:brightness-125"
-                />
-              </span>
               <input
                 type="text"
                 data-testid="history-search-input"
@@ -1799,7 +1575,8 @@ function renderBentoLines(
                   }
                 }}
                 placeholder="搜索会议主题、纪要或转写..."
-                className="w-full bg-transparent text-[12.5px] leading-[18px] text-ink-primary placeholder:text-ink-muted focus:outline-none"
+                aria-label="搜索历史会议"
+                className="min-w-0 flex-1 bg-transparent text-[13px] leading-[18px] text-ink-primary placeholder:text-ink-muted focus:outline-none"
               />
               {searchQuery.length > 0 || searchSubmittedQuery !== null ? (
                 <button
@@ -1893,7 +1670,7 @@ function renderBentoLines(
           ) : (
             <div
               data-testid="history-meeting-list"
-              className="flex-1 overflow-y-auto p-2"
+              className="min-h-0 flex-1 overflow-y-auto"
             >
               {loadingList && meetings.length === 0 ? (
                 <HistoryListSkeleton rows={4} label="正在加载历史会议…" />
@@ -1913,7 +1690,7 @@ function renderBentoLines(
                         <span className="tabular-nums-strict">{group.items.length}</span>
                       </div>
 
-                      <div className="mt-[8px] space-y-[8px]">
+                      <div className="mt-1 space-y-1">
                         {group.items.map((item) => {
                           const selected = item.id === selectedMeetingId;
 
@@ -1922,10 +1699,10 @@ function renderBentoLines(
                               key={item.id}
                               data-testid={`history-meeting-item-${item.id}`}
                               className={cn(
-                                'group relative flex items-start gap-1.5 rounded-[8px] border px-[14px] py-[12px] transition-colors',
+                                'group relative flex items-start gap-1 rounded-xl p-3 transition-colors',
                                 selected
-                                  ? 'border-callout-border bg-brand-soft'
-                                  : 'border-hairline bg-surface hover:bg-subtle/60',
+                                  ? 'bg-brand-soft'
+                                  : 'bg-surface hover:bg-subtle',
                               )}
                             >
                               <button
@@ -1936,9 +1713,9 @@ function renderBentoLines(
                                   setHighlightedUtteranceId(null);
                                   setHighlightedSegmentId(null);
                                 }}
-                                className="min-w-0 flex-1 text-left focus:outline-none"
+                                className="min-w-0 flex-1 rounded-lg text-left focus-visible:ring-2 focus-visible:ring-brand/40"
                               >
-                                <div className="flex items-center gap-1.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
                                   <span
                                     className={cn(
                                       'truncate text-[13.5px] leading-[19px]',
@@ -1972,8 +1749,8 @@ function renderBentoLines(
                                   ) : null}
                                 </div>
 
-                                <div className="mt-[6px] flex items-center justify-between gap-2">
-                                  <div className="tabular-nums-strict flex min-w-0 items-center gap-x-1 truncate text-[11.5px] leading-[16px] text-ink-muted">
+                                <div className="mt-2 flex flex-wrap items-center justify-between gap-1">
+                                  <div className="tabular-nums-strict flex min-w-0 flex-wrap items-center gap-x-1 text-xs leading-[16px] text-ink-muted">
                                     <span>
                                       {formatCompactRowTime(item.started_at, group.key)}
                                     </span>
@@ -2060,47 +1837,28 @@ function renderBentoLines(
               />
             </Suspense>
           ) : !selectedMeeting ? (
-            <div className="flex flex-1 items-center justify-center rounded-[16px] border border-[#E2E9F5] bg-surface p-8 dark:border-hairline">
-              <EmptyState
-                icon={<History className="h-5 w-5 text-ink-muted" />}
+            <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-hairline bg-surface p-8">
+              <Ling pose="listen" size={116} />
+              <EmptyState className="py-4"
                 title="选择一场历史会议"
                 description="在左侧点击任意历史会议，即可查阅会后纪要、人话解释、转写原文与追问记录。"
               />
             </div>
           ) : (
             <>
-              {/* Xiaoqi Screen 06: Hero Card (overflow-visible + pt-[18px] aligned with left sidebar top) & Tabs */}
-              <header className="shrink-0 overflow-visible px-[8px] pt-[18px]">
-                <div
-                  data-testid="history-hero-card"
-                  className="relative flex min-h-[112px] flex-col justify-between gap-[4px] overflow-visible rounded-[18px] border-[1.5px] border-white/85 bg-[linear-gradient(125deg,#E8F2FF_0%,#EFF2FF_55%,#F4ECFF_100%)] px-[24px] pb-[15px] pt-[16px] shadow-[0_6px_24px_rgba(37,99,235,0.07)] dark:border-hairline dark:bg-surface"
-                >
-                  {/* 3D Folded Frosted Glass Document Breakout (tucks cleanly behind 导出 Markdown button) */}
-                  <img
-                    src={s06CrystalDocCutout}
-                    alt=""
-                    aria-hidden="true"
-                    className="pointer-events-none absolute -top-[16px] right-[45px] z-[1] w-[96px] select-none drop-shadow-[0_10px_18px_rgba(37,99,235,0.16)] dark:opacity-80"
-                  />
-
-                  <div className="relative z-[2] min-w-0 pr-[112px]">
+              <header className="ling-history-hero" data-testid="history-hero-card">
+                <div className="min-w-0 flex-1">
                     <h1
                       data-testid="history-selected-title"
-                      className="truncate text-[20px] font-extrabold leading-[28px] tracking-[-0.02em] text-ink-primary"
+                      title={selectedMeeting.title || selectedMeeting.id}
+                      className="truncate text-[22px] font-bold leading-[30px] tracking-tight text-ink-primary"
                     >
                       {selectedMeeting.title || selectedMeeting.id}
                     </h1>
-                    <div className="tabular-nums-strict mt-[6px] flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] leading-[18px] text-ink-secondary">
-                      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap">
-                        <Clock className="h-3.5 w-3.5 text-brand dark:text-brand-hover" />
-                        <span>{formatIsoTime(selectedMeeting.started_at)}</span>
-                      </span>
-                      <span className="text-ink-muted">·</span>
-                      <span className="whitespace-nowrap">
-                        时长 {formatDurationMs((selectedMeeting.duration_s ?? 0) * 1000)}
-                      </span>
-                      <span className="text-ink-muted">·</span>
-                      <span className="whitespace-nowrap">{selectedMeeting.speaker_count} 位说话人</span>
+                    <div className="ling-history-meta">
+                      <span><CalendarDays size={15} />{formatIsoTime(selectedMeeting.started_at)}</span>
+                      <span><Clock size={15} />时长 {formatDurationMs((selectedMeeting.duration_s ?? 0) * 1000)}</span>
+                      <span><Users size={15} />{selectedMeeting.speaker_count} 位说话人</span>
                       {selectedMeeting.source_mode === 'mock' ? (
                         <Badge
                           variant="warning"
@@ -2122,8 +1880,8 @@ function renderBentoLines(
                     </div>
                   </div>
 
-                  {/* Hero Bottom-Right Pill Action Group (z-index 3 in front of crystal doc cutout: primary pills + export menu trigger) */}
-                  <div className="relative z-[3] flex shrink-0 flex-wrap items-center justify-end gap-[8px] self-end">
+                <Ling pose={generatingSummary ? 'note' : summary ? 'finish' : 'study'} size={120} className="ling-history-owl" />
+                <div className="ling-history-output">
                     {summary ? (
                       <>
                         <button
@@ -2132,7 +1890,7 @@ function renderBentoLines(
                           disabled={depositBusy}
                           aria-busy={depositBusy || undefined}
                           onClick={() => void handleDepositToKb()}
-                          className="inline-flex h-[34px] items-center gap-1.5 rounded-full border border-white/95 bg-white/92 px-[15px] text-[12.5px] font-semibold text-ink-primary shadow-[0_2px_10px_rgba(15,23,42,0.06)] backdrop-blur-sm transition-colors hover:bg-white disabled:opacity-50 dark:border-border-soft dark:bg-surface"
+                          className="ling-deposit inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-brand hover:bg-surface disabled:opacity-50"
                         >
                           <Sparkles className="h-3.5 w-3.5 text-brand dark:text-brand-hover" />
                           <span>沉淀到知识库</span>
@@ -2143,7 +1901,7 @@ function renderBentoLines(
                           data-testid="history-export-summary-btn"
                           disabled={!apiClient || exportingSummary}
                           onClick={() => void handleExportSummary()}
-                          className="xiaoqi-btn-primary inline-flex h-[34px] items-center gap-1.5 rounded-full px-[16px] text-[12.5px] font-semibold text-white shadow-[0_4px_12px_rgba(37,99,235,0.28)] transition-opacity hover:opacity-95 disabled:opacity-50"
+                          className="ling-action inline-flex h-9 items-center gap-2 rounded-[10px] bg-brand px-4 text-[13px] font-semibold text-white shadow-soft transition-colors hover:bg-brand-hover disabled:opacity-50"
                         >
                           {exportingSummary ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -2159,7 +1917,7 @@ function renderBentoLines(
                         data-testid="history-header-generate-btn"
                         disabled={!apiClient || generatingSummary}
                         onClick={() => void handleGenerateSummary(false)}
-                        className="xiaoqi-btn-primary inline-flex h-[34px] items-center gap-1.5 rounded-full px-[16px] text-[12.5px] font-semibold text-white shadow-[0_4px_12px_rgba(37,99,235,0.28)] transition-opacity hover:opacity-95 disabled:opacity-50"
+                        className="ling-action inline-flex h-9 items-center gap-2 rounded-[10px] bg-brand px-4 text-[13px] font-semibold text-white shadow-soft transition-colors hover:bg-brand-hover disabled:opacity-50"
                       >
                         {generatingSummary ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -2170,100 +1928,32 @@ function renderBentoLines(
                       </button>
                     )}
                     {exportMenu}
-                  </div>
                 </div>
-
-                {/* Xiaoqi Screen 06: Segmented Soft Pill Tabs + Moved Secondary Actions */}
-                <div className="mt-[10px] flex flex-wrap items-center justify-between gap-2.5">
-                  <div
-                    className="inline-flex flex-wrap items-center gap-[3px] rounded-full border border-[#E2E9F5] bg-[#EEF2F8]/90 p-[3px] dark:border-hairline dark:bg-subtle"
-                    role="tablist"
-                    aria-label="历史会议详情页签"
-                  >
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={activeTab === 'summary'}
-                      data-testid="history-tab-summary"
-                      onClick={() => setActiveTab('summary')}
-                      className={cn(
-                        'inline-flex items-center gap-1.5 rounded-full px-[14px] py-[4.5px] text-[12.5px] leading-[18px] transition-all',
-                        activeTab === 'summary'
-                          ? 'bg-surface font-semibold text-[#2563EB] shadow-[0_1px_4px_rgba(15,23,42,0.06)] dark:text-brand-hover'
-                          : 'font-medium text-ink-secondary hover:text-ink-primary',
-                      )}
-                    >
-                      <span>会议纪要</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={activeTab === 'explain'}
-                      data-testid="history-tab-explain"
-                      onClick={() => setActiveTab('explain')}
-                      className={cn(
-                        'inline-flex items-center gap-1.5 rounded-full px-[14px] py-[4.5px] text-[12.5px] leading-[18px] transition-all',
-                        activeTab === 'explain'
-                          ? 'bg-surface font-semibold text-[#2563EB] shadow-[0_1px_4px_rgba(15,23,42,0.06)] dark:text-brand-hover'
-                          : 'font-medium text-ink-secondary hover:text-ink-primary',
-                      )}
-                    >
-                      <span>人话解释 ({segments.length})</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={activeTab === 'transcript'}
-                      data-testid="history-tab-transcript"
-                      onClick={() => setActiveTab('transcript')}
-                      className={cn(
-                        'inline-flex items-center gap-1.5 rounded-full px-[14px] py-[4.5px] text-[12.5px] leading-[18px] transition-all',
-                        activeTab === 'transcript'
-                          ? 'bg-surface font-semibold text-[#2563EB] shadow-[0_1px_4px_rgba(15,23,42,0.06)] dark:text-brand-hover'
-                          : 'font-medium text-ink-secondary hover:text-ink-primary',
-                      )}
-                    >
-                      <span>完整转写 ({utterances.length})</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={activeTab === 'qa'}
-                      data-testid="history-tab-qa"
-                      onClick={() => setActiveTab('qa')}
-                      className={cn(
-                        'inline-flex items-center gap-1.5 rounded-full px-[14px] py-[4.5px] text-[12.5px] leading-[18px] transition-all',
-                        activeTab === 'qa'
-                          ? 'bg-surface font-semibold text-[#2563EB] shadow-[0_1px_4px_rgba(15,23,42,0.06)] dark:text-brand-hover'
-                          : 'font-medium text-ink-secondary hover:text-ink-primary',
-                      )}
-                    >
-                      <span>追问记录 ({qas.length})</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={activeTab === 'actions'}
-                      data-testid="history-tab-actions"
-                      onClick={() => setActiveTab('actions')}
-                      className={cn(
-                        'inline-flex items-center gap-1.5 rounded-full px-[14px] py-[4.5px] text-[12.5px] leading-[18px] transition-all',
-                        activeTab === 'actions'
-                          ? 'bg-surface font-semibold text-[#2563EB] shadow-[0_1px_4px_rgba(15,23,42,0.06)] dark:text-brand-hover'
-                          : 'font-medium text-ink-secondary hover:text-ink-primary',
-                      )}
-                    >
-                      <CheckSquare className="h-3.5 w-3.5" />
-                      <span>行动项 ({actionItems.length})</span>
-                    </button>
+              </header>
+              <div className="ling-history-paper">
+                <div className="ling-history-nav">
+                  <div className="ling-history-tabs" role="tablist" aria-label="历史会议详情页签">
+                    {([
+                      ['summary', '会议纪要', FileText, undefined],
+                      ['explain', '人话解释', Sparkles, segments.length],
+                      ['transcript', '完整转写', Radio, utterances.length],
+                      ['qa', '追问记录', MessageSquare, qas.length],
+                      ['actions', '行动项', CheckSquare, actionItems.length],
+                    ] as const).map(([id, label, Icon, count]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        role="tab"
+                        aria-selected={activeTab === id}
+                        data-testid={'history-tab-' + id}
+                        onClick={() => setActiveTab(id)}
+                      >
+                        <Icon size={16} aria-hidden="true" />
+                        <span>{label}{count !== undefined && ' (' + count + ')'}</span>
+                      </button>
+                    ))}
                   </div>
-
-                  {/* Secondary Actions Row (.tabs-actions) */}
-                  <div className="flex shrink-0 items-center gap-[6px]">
+                  <div className="ling-history-commands">
                     {summary ? (
                       <>
                         <button
@@ -2349,10 +2039,7 @@ function renderBentoLines(
                     </DropdownMenu>
                   </div>
                 </div>
-              </header>
-
-              {/* Scrollable Detail Body */}
-              <div className="flex-1 overflow-y-auto px-[8px] pb-[14px] pt-[12px]">
+              <div className="ling-history-scroll">
                 <div data-testid="history-content-container" className="w-full space-y-4">
                   {error ? (
                     <div
@@ -2436,14 +2123,8 @@ function renderBentoLines(
                             }
                           />
                         )
-                      ) : (() => {
-                        const bentoQuad =
-                          editingSummary || summary.template_id !== 'prd_review'
-                            ? null
-                            : parseSummaryToBento(summary.content_md);
-                        return (
-                          /* Xiaoqi Screen 06: Sleek Edit/Badge Strip + 4-Card Bento Summary */
-                          <div className="space-y-[10px]">
+                      ) : (
+                          <div className="space-y-3">
                             {summaryConflict ? (
                               <div
                                 role="alert"
@@ -2463,7 +2144,7 @@ function renderBentoLines(
                               </div>
                             ) : null}
 
-                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[#E2E9F5] bg-surface/90 px-[16px] py-[8px] shadow-[0_2px_8px_rgba(37,99,235,0.03)] dark:border-hairline dark:bg-surface">
+                            <div className="flex flex-wrap items-center justify-between gap-2 py-1">
                               <div className="flex flex-wrap items-center gap-2 text-xs">
                                 <Badge
                                   variant="default"
@@ -2556,7 +2237,7 @@ function renderBentoLines(
                             </div>
 
                             {editingSummary ? (
-                              <div className="rounded-[16px] border border-[#E2E9F5] bg-surface p-[16px] shadow-[0_2px_10px_rgba(37,99,235,0.03)] dark:border-hairline">
+                              <div className="bg-surface">
                                 <textarea
                                   data-testid="history-summary-editor"
                                   value={summaryDraft}
@@ -2567,73 +2248,11 @@ function renderBentoLines(
                               </div>
                             ) : (
                               <div data-testid="history-summary-preview" className="w-full">
-                                {bentoQuad ? (
-                                  <div className="grid grid-cols-1 gap-[12px] md:grid-cols-2">
-                                    {/* Card 1: 核心结论与已拍板决策 */}
-                                    <section className="rounded-[16px] border border-[#E2E9F5] bg-surface px-[20px] py-[15px] shadow-[0_2px_10px_rgba(37,99,235,0.03)] dark:border-hairline">
-                                      <div className="mb-[9px] flex items-center gap-2">
-                                        <span className="inline-flex h-[22px] w-[22px] items-center justify-center rounded-[7px] bg-[#EFF6FF] text-brand dark:bg-brand-soft dark:text-brand-hover">
-                                          <Sparkles className="h-3.5 w-3.5" />
-                                        </span>
-                                        <h3 className="text-[14px] font-bold leading-[20px] text-ink-primary">
-                                          核心结论与已拍板决策
-                                        </h3>
-                                      </div>
-                                      {renderBentoLines(bentoQuad.conclusions, 'conclusions')}
-                                    </section>
-
-                                    {/* Card 2: 需求变更对照 */}
-                                    <section className="rounded-[16px] border border-[#E2E9F5] bg-surface px-[20px] py-[15px] shadow-[0_2px_10px_rgba(37,99,235,0.03)] dark:border-hairline">
-                                      <div className="mb-[9px] flex items-center gap-2">
-                                        <span className="inline-flex h-[22px] w-[22px] items-center justify-center rounded-[7px] bg-[#EEF2FF] text-[#4F46E5] dark:bg-brand-soft dark:text-indigo-300">
-                                          <GitMerge className="h-3.5 w-3.5" />
-                                        </span>
-                                        <h3 className="text-[14px] font-bold leading-[20px] text-ink-primary">
-                                          需求变更对照
-                                        </h3>
-                                      </div>
-                                      {renderBentoLines(bentoQuad.changes, 'changes')}
-                                    </section>
-
-                                    {/* Card 3: 会中标疑 (#FFFBEB) */}
-                                    <section className="rounded-[16px] border border-[#FDE68A] bg-[#FFFBEB] px-[20px] py-[15px] shadow-[0_2px_10px_rgba(245,158,11,0.05)] dark:border-status-warning/40 dark:bg-status-warning/10">
-                                      <div className="mb-[9px] flex items-center gap-2">
-                                        <span className="inline-flex h-[22px] w-[22px] items-center justify-center rounded-[7px] bg-[#FEF3C7] text-[#D97706] dark:bg-status-warning/20 dark:text-amber-300">
-                                          <AlertCircle className="h-3.5 w-3.5" />
-                                        </span>
-                                        <h3 className="text-[14px] font-bold leading-[20px] text-[#92400E] dark:text-amber-200">
-                                          会中标疑与溯源确认
-                                        </h3>
-                                      </div>
-                                      {renderBentoLines(bentoQuad.flagged, 'flagged')}
-                                    </section>
-
-                                    {/* Card 4: 行动待办 Action Items */}
-                                    <section className="rounded-[16px] border border-[#E2E9F5] bg-surface px-[20px] py-[15px] shadow-[0_2px_10px_rgba(37,99,235,0.03)] dark:border-hairline">
-                                      <div className="mb-[9px] flex items-center gap-2">
-                                        <span className="inline-flex h-[22px] w-[22px] items-center justify-center rounded-[7px] bg-[#ECFDF5] text-[#059669] dark:bg-success-soft dark:text-status-success">
-                                          <Check className="h-3.5 w-3.5" />
-                                        </span>
-                                        <h3 className="text-[14px] font-bold leading-[20px] text-ink-primary">
-                                          行动待办 Action Items
-                                        </h3>
-                                      </div>
-                                      {renderBentoLines(bentoQuad.actions, 'actions')}
-                                    </section>
-                                  </div>
-                                ) : (
-                                  <div className="rounded-[16px] border border-[#E2E9F5] bg-surface px-[26px] py-[22px] shadow-[0_2px_10px_rgba(37,99,235,0.03)] dark:border-hairline">
-                                    <MarkdownChunkRenderer
-                                      content={summary.content_md}
-                                      className="space-y-4 text-[14px] leading-[24px]"
-                                    />
-                                  </div>
-                                )}
+                                <SummaryPaper summary={summary} />
                               </div>
                             )}
                           </div>
-                        );
-                      })()}
+                      )}
                     </div>
                   ) : activeTab === 'explain' ? (
                     /* Tab 2: 人话解释 (Granola typography — zero raw emojis) */
@@ -2655,7 +2274,7 @@ function renderBentoLines(
                               data-testid={`history-segment-${seg.segment_id}`}
                               data-highlighted={isHighlighted ? 'true' : 'false'}
                               className={cn(
-                                'rounded-[12px] border p-[20px] shadow-card transition-colors',
+                                'rounded-xl border p-4 transition-colors',
                                 isHighlighted
                                   ? 'border-brand bg-callout/50 ring-1 ring-brand/30'
                                   : 'border-hairline bg-surface',
@@ -2836,7 +2455,7 @@ function renderBentoLines(
                           <article
                             key={qa.ask_id}
                             data-testid={`history-qa-${qa.ask_id}`}
-                            className="rounded-xl border border-hairline bg-surface p-4 text-xs shadow-soft"
+                            className="rounded-xl border border-hairline bg-subtle p-4 text-[13px]"
                           >
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <span className="text-sm font-semibold text-ink-primary">
@@ -2873,6 +2492,7 @@ function renderBentoLines(
                     </div>
                   )}
                 </div>
+              </div>
               </div>
             </>
           )}

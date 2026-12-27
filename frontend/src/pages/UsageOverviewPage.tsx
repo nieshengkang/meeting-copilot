@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertCircle, BarChart3, FlaskConical, RefreshCw, SlidersHorizontal } from 'lucide-react';
+import { AlertCircle, AudioLines, CalendarDays, FlaskConical, Layers, RefreshCw, SlidersHorizontal, Sparkles, Wallet } from 'lucide-react';
 import { Badge, EmptyState, UsageKpiSkeletonRow, cn } from '../components/ui';
-import { DailyUsageTrendCard } from '../components/usage/DailyUsageTrendCard';
+import { Ling } from '../components/Ling';
+import '../components/usage/usage.css';
+import { DailyUsageTrendCard, getMetricValue, type DailyTrendMetric } from '../components/usage/DailyUsageTrendCard';
 import {
   ProviderCostBreakdownCard,
   ProviderCostShareGaugeCard,
@@ -9,6 +11,7 @@ import {
 import {
   formatAsrDurationShort,
   formatCostLabel,
+  formatDailyRangeLabel,
   formatProviderRangeLabel,
   formatTokenCompact,
   formatTzOffsetLabel,
@@ -23,6 +26,7 @@ import {
 import { formatDurationMs, useMeetingStore } from '../stores/meetingStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import type {
+  DailyUsageItem,
   DailyUsageRange,
   ProviderUsageRange,
   UsageByProviderResponse,
@@ -30,88 +34,34 @@ import type {
   UsageSummaryResponse,
 } from '../types/contract';
 
-const WAVE_PROFILE_A = [
-  0.28, 0.42, 0.36, 0.58, 0.72, 0.48, 0.84, 0.65, 0.52, 0.9, 0.74, 0.6, 0.96, 0.82,
-  0.66, 0.88, 0.7, 0.54, 0.78, 0.92, 0.64, 0.48, 0.76, 0.85, 0.58, 0.42, 0.62, 0.46, 0.34,
-];
-const WAVE_PROFILE_B = [
-  0.22, 0.34, 0.52, 0.4, 0.68, 0.8, 0.54, 0.44, 0.76, 0.62, 0.88, 0.72, 0.5, 0.68,
-  0.94, 0.78, 0.6, 0.84, 0.66, 0.48, 0.72, 0.86, 0.62, 0.54, 0.74, 0.46, 0.38, 0.52, 0.3,
-];
+const metrics = [
+  { id: 'cost', label: '预估总费用', Icon: Wallet, testId: 'usage-total-card' },
+  { id: 'asr', label: '实时语音识别（ASR）', Icon: AudioLines, testId: undefined },
+  { id: 'llm', label: '大模型解释与消耗', Icon: Sparkles, testId: 'usage-current-meeting-card' },
+  { id: 'embedding', label: '知识库向量化', Icon: Layers, testId: undefined },
+] as const;
 
-function splitCostDisplay(label: string): { head: string; tail: string } {
-  const dotIdx = label.indexOf('.');
-  if (dotIdx === -1) {
-    return { head: label, tail: '' };
-  }
-  return {
-    head: label.slice(0, dotIdx),
-    tail: label.slice(dotIdx),
-  };
-}
-
-function splitUnitSuffix(label: string, suffix: string): { main: string; unit: string } {
-  if (label.endsWith(suffix)) {
-    return {
-      main: label.slice(0, -suffix.length).trimEnd(),
-      unit: suffix.trim(),
-    };
-  }
-  return { main: label, unit: '' };
-}
-
-function Waveform29Svg({
-  gradientId,
-  profile,
-  active,
-  topColor,
-  bottomColor,
-  peakHighlightColor,
-}: {
-  gradientId: string;
-  profile: number[];
-  active: boolean;
-  topColor: string;
-  bottomColor: string;
-  peakHighlightColor?: string;
-}) {
+// The miniatures mirror the daily trend. The large figures retain the independent provider window.
+function Sparkline({ days, metric }: { days: DailyUsageItem[]; metric: DailyTrendMetric }) {
+  const values = days.map(day => getMetricValue(day, metric));
+  const peak = Math.max(0, ...values);
+  if (!peak || days.length < 2) return null;
+  const points = values.map((value, i) => `${i * 84 / (days.length - 1)},${29 - 25 * value / peak}`).join(' ');
+  const gradient = 'usage-fill-' + metric;
   return (
-    <svg
-      viewBox="0 0 262 30"
-      preserveAspectRatio="none"
-      className="block h-[28px] w-full"
-      aria-hidden="true"
-    >
-      <defs>
-        <linearGradient id={gradientId} x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stopColor={topColor} />
-          <stop offset="100%" stopColor={bottomColor} />
-        </linearGradient>
-      </defs>
-      {profile.map((ratio, idx) => {
-        const h = active ? Math.max(5, Math.round(ratio * 26)) : 5;
-        const x = Number((idx * 9.2 + 0.5).toFixed(2));
-        const y = 28 - h;
-        const isPeakAccent = Boolean(peakHighlightColor && active && ratio >= 0.84);
-        return (
-          <rect
-            key={idx}
-            x={x}
-            y={y}
-            width="3.2"
-            height={h}
-            rx="1.6"
-            fill={
-              !active
-                ? '#CBD5E1'
-                : isPeakAccent
-                  ? peakHighlightColor
-                  : `url(#${gradientId})`
-            }
-          />
-        );
-      })}
-    </svg>
+    <span className="ling-spark-window" aria-hidden="true">
+      <svg className="ling-spark" aria-hidden="true" viewBox="0 0 84 32" preserveAspectRatio="none">
+        <defs>
+          <linearGradient id={gradient} x2="0%" y2="100%">
+            <stop stopColor="currentColor" stopOpacity=".27" />
+            <stop offset="1" stopColor="currentColor" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        <polygon points={`0,32 ${points} 84,32`} fill={`url(#${gradient})`} />
+        <polyline points={points} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+      </svg>
+      近 {days.length} 天
+    </span>
   );
 }
 
@@ -167,6 +117,7 @@ export function UsageOverviewPage({
   );
   const isProduction = runtimeProfile === 'production';
 
+  const [metric, setMetric] = useState<DailyTrendMetric>('cost');
   const [dailyRange, setDailyRange] = useState<DailyUsageRange>('7d');
   const [providerRange, setProviderRange] = useState<ProviderUsageRange>('30d');
   const [includeMock, setIncludeMock] = useState(false);
@@ -347,74 +298,35 @@ export function UsageOverviewPage({
       .reduce((acc, i) => acc + i.record_count, 0) ?? 0;
 
   const totalCostFormatted = kpiSource ? formatCostLabel(kpiCostCny, kpiHasMock) : '—';
-  const totalCostParts = splitCostDisplay(totalCostFormatted);
-  const dotActiveCount = useMemo(() => {
-    if (!kpiSource || kpiEmbTokens <= 0) {
-      return 0;
-    }
-    const share = Math.min(
-      96,
-      Math.max(18, Math.round((kpiEmbTokens / Math.max(1, kpiLlmTokens + kpiEmbTokens)) * 220)),
-    );
-    return share;
-  }, [kpiEmbTokens, kpiLlmTokens, kpiSource]);
+  const figures = {
+    cost: totalCostFormatted,
+    asr: kpiSource ? formatAsrDurationShort(kpiAsrDurationS) : '—',
+    llm: kpiSource ? formatTokenCompact(kpiLlmTokens) : '—',
+    embedding: kpiSource ? formatTokenCompact(kpiEmbTokens) : '—',
+  };
 
   return (
-    <div
-      data-testid="usage-overview-page"
-      className="relative z-[2] flex h-full min-h-0 w-full flex-col overflow-hidden bg-transparent"
-    >
-      {/* Xiaoqi Screen 03: Transparent Ribbon Top Header (pr-[152px] clears floating Win11 controls) */}
-      <header className="app-drag-region relative z-[2] flex h-[56px] shrink-0 items-center justify-between gap-3 pl-[24px] pr-[152px] pt-[4px]">
-        <div className="flex min-w-0 items-center gap-[10px]">
-          <h2 className="truncate text-[19px] font-bold leading-[26px] tracking-[-0.02em] text-[#0F172A] dark:text-ink-primary">
-            用量统计
-            <span className="sr-only">与费用统计</span>
-          </h2>
-          <span className="shrink-0 whitespace-nowrap rounded-full border border-white/85 bg-white/80 px-[10px] py-[2.5px] text-[11px] font-medium leading-[16px] text-[#475569] shadow-[0_1px_4px_rgba(15,23,42,0.04)] backdrop-blur-sm dark:border-border-soft dark:bg-surface/80 dark:text-ink-secondary">
-            {rangeLabel} · {tzLabel}
-            <span className="sr-only">
-              本机参考估算 · {tzLabel} · {effectiveIncludeMock ? '含演示数据' : '不含演示数据'}
-            </span>
-          </span>
-          {hasMock ? (
-            <Badge variant="warning" shape="pill" size="sm">
-              <FlaskConical className="h-3 w-3" />
-              <span>含演示用量（¥0.00）</span>
-            </Badge>
-          ) : null}
-        </div>
-
-        <div className="app-no-drag flex shrink-0 items-center gap-[8px]">
-          {onNavigateToSettings ? (
-            <button
-              type="button"
-              onClick={onNavigateToSettings}
-              className="inline-flex h-[32px] items-center gap-1.5 whitespace-nowrap rounded-full border border-white/90 bg-white/90 px-[12px] text-[12px] font-medium text-[#334155] shadow-[0_2px_8px_rgba(15,23,42,0.05)] backdrop-blur-sm transition-colors hover:bg-white hover:text-[#0F172A] dark:border-border-soft dark:bg-surface dark:text-ink-primary"
-            >
-              <SlidersHorizontal className="h-[13px] w-[13px] text-[#64748B]" />
-              <span>模型与计费</span>
-              <span className="sr-only">调整</span>
+    <div data-testid="usage-overview-page" className="ling-usage w-full min-h-0 flex-1 overflow-y-auto">
+      <div data-testid="usage-content-container" className="ling-usage-content w-full">
+        <header className="flex flex-wrap items-center gap-3 text-[13px] text-ink-muted">
+          <h2 className="sr-only">用量统计与费用统计</h2>
+          <CalendarDays size={17} />
+          <strong className="text-ink-primary">{providerData ? rangeLabel : '本机累计'}</strong>
+          <span>本机自然日 · {tzLabel}</span>
+          <span>{effectiveIncludeMock ? '含演示数据' : '不含演示数据'}</span>
+          {hasMock && <Badge variant="warning" size="sm"><FlaskConical size={13} />含演示用量（¥0.00）</Badge>}
+          <div className="ml-auto flex items-center gap-2">
+            {onNavigateToSettings && (
+              <button type="button" className="ling-usage-command" onClick={onNavigateToSettings}>
+                <SlidersHorizontal size={15} />模型与计费<span className="sr-only">调整</span>
+              </button>
+            )}
+            <button type="button" className="ling-usage-command" data-testid="usage-overview-refresh-btn"
+              aria-label="刷新用量" title="刷新用量统计" disabled={!apiClient || anyLoading} onClick={refreshAll}>
+              <RefreshCw size={16} className={cn(anyLoading && 'animate-spin')} />
             </button>
-          ) : null}
-          <button
-            type="button"
-            data-testid="usage-overview-refresh-btn"
-            aria-label="刷新用量"
-            title="刷新用量统计"
-            disabled={!apiClient || anyLoading}
-            onClick={refreshAll}
-            className="inline-flex h-[32px] w-[32px] items-center justify-center rounded-[9px] border border-white/90 bg-white/90 text-[#475569] shadow-[0_2px_8px_rgba(15,23,42,0.05)] backdrop-blur-sm transition-colors hover:bg-white hover:text-[#2563EB] disabled:cursor-not-allowed disabled:opacity-50 dark:border-border-soft dark:bg-surface dark:text-ink-primary"
-          >
-            <RefreshCw className={cn('h-[14px] w-[14px]', anyLoading && 'animate-spin')} />
-            <span className="sr-only">刷新用量</span>
-          </button>
-        </div>
-      </header>
-
-      {/* Scrollable Full-Width Body (Xiaoqi Screen 03 Usage Bento) */}
-      <div className="relative z-[2] flex-1 overflow-y-auto bg-transparent px-[24px] pb-[18px] pt-[6px]">
-        <div data-testid="usage-content-container" className="w-full space-y-[12px]">
+          </div>
+        </header>
           {summaryError ? (
             <div className="flex items-center gap-2 rounded-[12px] border border-status-danger/25 bg-danger-soft px-4 py-3 text-xs text-status-danger">
               <AlertCircle className="h-4 w-4 shrink-0" />
@@ -424,260 +336,64 @@ export function UsageOverviewPage({
 
           {!apiClient ? (
             <EmptyState
-              icon={<BarChart3 className="h-5 w-5" />}
+              icon={<Ling pose="listen" size={80} className="max-w-none shrink-0" />}
               title="本地引擎尚未就绪"
               description="请等待底部状态栏显示「本地引擎就绪」后查看本机语音识别与模型消耗统计。"
-              className="rounded-[16px] border border-white/90 bg-white/90 shadow-card backdrop-blur-md dark:border-hairline dark:bg-surface"
+              className="ling-usage-panel"
             />
           ) : (
             <>
-              {/* Xiaoqi Screen 03: 4 Frosted KPI Cards Row */}
-              {showKpiSkeleton ? (
-                <UsageKpiSkeletonRow />
-              ) : (
-                <div className="grid grid-cols-1 gap-[12px] sm:grid-cols-2 lg:grid-cols-4">
-                  {/* KPI 1: Total Cost + Meeting Count + 29-Bar Slate/Coral Needle Waveform */}
-                  <div
-                    data-testid="usage-total-card"
-                    className="xiaoqi-glass-kpi flex min-h-[144px] flex-col justify-between gap-[6px] rounded-[16px] px-[18px] py-[13px]"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="whitespace-nowrap text-[12px] font-semibold leading-[17px] text-[#475569] dark:text-ink-secondary">
-                        {providerData ? `${rangeLabel}预估总费用` : '本机预估总费用'}
-                      </p>
-                      <span className="tabular-nums-strict shrink-0 whitespace-nowrap rounded-full bg-[#EFF6FF] px-[8px] py-[2px] text-[10.5px] font-semibold text-[#2563EB] dark:bg-brand-soft dark:text-brand-hover">
-                        {usage ? `共 ${usage.total.meeting_count} 场会议` : '—'}
+              {showKpiSkeleton ? <UsageKpiSkeletonRow /> : (
+                <div className="ling-usage-kpis" role="group" aria-label="切换按日趋势指标">
+                  {metrics.map(({ id, label, Icon, testId }) => (
+                    <button key={id} type="button" data-testid={testId} data-metric={id}
+                      aria-pressed={metric === id} onClick={() => setMetric(id)}
+                      title={`切换按日用量趋势 · ${formatDailyRangeLabel(dailyRange)}`}
+                      className="ling-usage-panel ling-usage-kpi">
+                      <span className="flex items-center gap-2 text-ink-secondary">
+                        <span className="ling-usage-symbol"><Icon size={17} /></span>{label}
                       </span>
-                    </div>
-                    <div>
-                      <p
-                        data-testid="usage-overview-total-cost"
-                        className="tabular-nums-strict tracking-[-0.03em] text-[#0F172A] dark:text-ink-primary"
-                      >
-                        <span className="text-[28px] font-extrabold leading-[32px]">
-                          {totalCostParts.head}
-                        </span>
-                        {totalCostParts.tail ? (
-                          <span className="text-[16px] font-medium leading-[24px] text-[#64748B] dark:text-ink-secondary">
-                            {totalCostParts.tail}
-                          </span>
-                        ) : null}
-                      </p>
-                      <span className="mt-0.5 block truncate text-[11px] font-medium text-[#64748B] dark:text-ink-muted">
-                        {providerData
-                          ? `${providerGroupCount} 组服务商 · 按参考价估算`
-                          : '按参考单价本机估算'}
+                      <span className="flex min-w-0 items-center justify-between gap-1.5">
+                        <strong data-testid={id === 'cost' ? 'usage-overview-total-cost' : undefined}>
+                          {figures[id].split('（')[0]}
+                          {figures[id].includes('（') && <small>（{figures[id].split('（')[1]}</small>}
+                          {(id === 'llm' || id === 'embedding') && kpiSource && <small> Token</small>}
+                        </strong>
+                        {dailyData && !dailyError && <Sparkline days={dailyData.days} metric={id} />}
                       </span>
-                    </div>
-                    <div className="w-full pt-0.5">
-                      <Waveform29Svg
-                        gradientId="usage-wave-grad-1"
-                        profile={WAVE_PROFILE_A}
-                        active={Boolean(kpiSource && kpiCostCny >= 0)}
-                        topColor="#CBD5E1"
-                        bottomColor="#DCE5F0"
-                        peakHighlightColor="#EF6C57"
-                      />
-                    </div>
-                  </div>
-
-                  {/* KPI 2: ASR Duration + 29-Bar Emerald Needle Waveform */}
-                  {(() => {
-                    const asrDisplay = kpiSource ? formatAsrDurationShort(kpiAsrDurationS) : '—';
-                    const { main, unit } = splitUnitSuffix(asrDisplay, '小时');
-                    return (
-                      <div className="xiaoqi-glass-kpi flex min-h-[144px] flex-col justify-between gap-[6px] rounded-[16px] px-[18px] py-[13px]">
-                        <div className="flex items-center justify-between gap-2">
-                          <p className="whitespace-nowrap text-[12px] font-semibold leading-[17px] text-[#475569] dark:text-ink-secondary">
-                            实时语音识别（ASR）
-                          </p>
-                          <span className="tabular-nums-strict shrink-0 whitespace-nowrap rounded-full bg-[#F1F5F9] px-[8px] py-[2px] text-[10.5px] font-medium text-[#475569] dark:bg-subtle dark:text-ink-secondary">
-                            {providerData ? `${asrRecordCount} 次通道` : '双路记账'}
+                      <span className="text-xs leading-5 text-ink-muted">
+                        {id === 'cost' && <>
+                          {usage && `本机共 ${usage.total.meeting_count} 场会议 · `}
+                          {providerData ? `${providerGroupCount} 组服务商` : '按参考单价本机估算'}
+                        </>}
+                        {id === 'asr' && <>系统音 + 麦克风 · {providerData ? `${asrRecordCount} 次通道` : '双路记账'}</>}
+                        {id === 'embedding' && 'Embedding · 文档分块与查询'}
+                        {id === 'llm' && (usage?.meeting ? <>
+                          本场 <span data-testid="usage-meeting-cost">
+                            {formatCostLabel(usage.meeting.estimated_cost_cny, usage.meeting.has_mock_usage)}
+                          </span> · 输入 {formatTokenCompact(usage.meeting.llm_input_tokens)} · 输出{' '}
+                          {formatTokenCompact(usage.meeting.llm_output_tokens)} · 本场 {meetingTokenSharePct}%
+                          <span className="sr-only">
+                            {activeMeetingTitle || '当前会议'} ({formatDurationMs(usage.meeting.asr_duration_s * 1000)}) ·
+                            输入 {usage.meeting.llm_input_tokens.toLocaleString()} · 输出 {usage.meeting.llm_output_tokens.toLocaleString()}
                           </span>
-                        </div>
-                        <div>
-                          <p className="tabular-nums-strict tracking-[-0.02em] text-[#0F172A] dark:text-ink-primary">
-                            <span className="text-[26px] font-extrabold leading-[32px]">{main}</span>
-                            {unit ? (
-                              <span className="ml-1 text-[13.5px] font-semibold text-[#64748B] dark:text-ink-secondary">
-                                {unit}
-                              </span>
-                            ) : null}
-                          </p>
-                          <span className="tabular-nums-strict mt-0.5 block truncate text-[11px] font-medium text-[#64748B] dark:text-ink-muted">
-                            系统音 + 麦克风双通道实时识别
+                        </> : !usage ? (
+                          <span data-testid="usage-overview-cumulative-placeholder">
+                            {!summaryLoading && summaryError
+                              ? '暂无法加载本机累计统计，请点击右上角刷新重试。'
+                              : '正在加载本机累计统计...'}
                           </span>
-                        </div>
-                        <div className="pt-0.5">
-                          <Waveform29Svg
-                            gradientId="usage-wave-grad-2"
-                            profile={WAVE_PROFILE_B}
-                            active={Boolean(kpiSource && kpiAsrDurationS > 0)}
-                            topColor="#059669"
-                            bottomColor="#6EE7B7"
-                          />
-                        </div>
-                      </div>
-                    );
-                  })()}
-
-                  {/* KPI 3: LLM Tokens + Current Meeting Share + Bezier Sparkline */}
-                  {(() => {
-                    const llmDisplay = kpiSource ? formatTokenCompact(kpiLlmTokens) : '—';
-                    return (
-                      <div
-                        data-testid="usage-current-meeting-card"
-                        className="xiaoqi-glass-kpi flex min-h-[144px] flex-col justify-between gap-[6px] rounded-[16px] px-[18px] py-[13px]"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <p className="whitespace-nowrap text-[12px] font-semibold leading-[17px] text-[#475569] dark:text-ink-secondary">
-                            大模型解释与消耗
-                            <span className="sr-only">本场</span>
-                          </p>
-                          {usage?.meeting ? (
-                            <span
-                              data-testid="usage-meeting-cost"
-                              className="tabular-nums-strict shrink-0 whitespace-nowrap rounded-full bg-[#EFF6FF] px-[8px] py-[2px] text-[10.5px] font-bold text-[#2563EB] dark:bg-brand-soft dark:text-brand-hover"
-                            >
-                              {formatCostLabel(
-                                usage.meeting.estimated_cost_cny,
-                                usage.meeting.has_mock_usage,
-                              )}
-                            </span>
-                          ) : null}
-                        </div>
-
-                        <div>
-                          <p className="tabular-nums-strict tracking-[-0.02em] text-[#0F172A] dark:text-ink-primary">
-                            <span className="text-[26px] font-extrabold leading-[32px]">
-                              {llmDisplay}
-                            </span>
-                            {kpiSource ? (
-                              <span className="ml-1 text-[13px] font-semibold text-[#64748B] dark:text-ink-secondary">
-                                tok
-                              </span>
-                            ) : null}
-                          </p>
-                          {usage?.meeting ? (
-                            <p className="tabular-nums-strict mt-0.5 truncate text-[11px] font-medium text-[#64748B] dark:text-ink-secondary">
-                              输入 {formatTokenCompact(usage.meeting.llm_input_tokens)} · 输出{' '}
-                              {formatTokenCompact(usage.meeting.llm_output_tokens)} · 本场{' '}
-                              {meetingTokenSharePct}%
-                              <span className="sr-only">
-                                {activeMeetingTitle || '当前会议'} (
-                                {formatDurationMs(usage.meeting.asr_duration_s * 1000)}) · 输入{' '}
-                                {usage.meeting.llm_input_tokens.toLocaleString()} · 输出{' '}
-                                {usage.meeting.llm_output_tokens.toLocaleString()} ({meetingTokenSharePct}%)
-                              </span>
-                            </p>
-                          ) : !usage ? (
-                            <p
-                              data-testid="usage-overview-cumulative-placeholder"
-                              className="mt-0.5 text-[11px] text-ink-muted"
-                            >
-                              {!summaryLoading && summaryError
-                                ? '暂无法加载本机累计统计，请点击右上角刷新重试。'
-                                : '正在加载本机累计统计...'}
-                            </p>
-                          ) : (
-                            <p className="tabular-nums-strict mt-0.5 truncate text-[11px] font-medium text-[#64748B] dark:text-ink-muted">
-                              {kpiSource
-                                ? `输入 ${formatTokenCompact(kpiLlmIn)} · 输出 ${formatTokenCompact(kpiLlmOut)}`
-                                : '暂无进行中会议'}
-                            </p>
-                          )}
-                        </div>
-
-                        <svg
-                          viewBox="0 0 262 28"
-                          preserveAspectRatio="none"
-                          className="block h-[28px] w-full"
-                          aria-hidden="true"
-                        >
-                          <defs>
-                            <linearGradient id="usage-llm-spark" x1="0%" y1="0%" x2="0%" y2="100%">
-                              <stop offset="0%" stopColor="#3B82F6" stopOpacity="0.28" />
-                              <stop offset="100%" stopColor="#3B82F6" stopOpacity="0.02" />
-                            </linearGradient>
-                          </defs>
-                          <path
-                            d="M0 24 C32 22, 52 12, 84 15 C116 18, 140 6, 174 10 C206 13, 232 4, 262 7 L262 28 L0 28 Z"
-                            fill="url(#usage-llm-spark)"
-                          />
-                          <path
-                            d="M0 24 C32 22, 52 12, 84 15 C116 18, 140 6, 174 10 C206 13, 232 4, 262 7"
-                            fill="none"
-                            stroke="#2563EB"
-                            strokeWidth="2"
-                            strokeLinecap="round"
-                            vectorEffect="non-scaling-stroke"
-                          />
-                        </svg>
-                      </div>
-                    );
-                  })()}
-
-                  {/* KPI 4: Embedding Tokens + Full-Width Multi-color 5x20 (100) Dot Matrix */}
-                  <div className="xiaoqi-glass-kpi flex min-h-[144px] flex-col justify-between gap-[6px] rounded-[16px] px-[18px] py-[13px]">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="whitespace-nowrap text-[12px] font-semibold leading-[17px] text-[#475569] dark:text-ink-secondary">
-                        知识库向量化
-                        <span className="sr-only">（Embedding）</span>
-                      </p>
-                      <span className="shrink-0 whitespace-nowrap rounded-full bg-success-soft px-[8px] py-[2px] text-[10.5px] font-semibold text-status-success">
-                        本地免费
+                        ) : kpiSource ? `输入 ${formatTokenCompact(kpiLlmIn)} · 输出 ${formatTokenCompact(kpiLlmOut)}` : '暂无进行中会议')}
                       </span>
-                    </div>
-                    <div>
-                      <p className="tabular-nums-strict tracking-[-0.02em] text-[#0F172A] dark:text-ink-primary">
-                        <span className="text-[26px] font-extrabold leading-[32px]">
-                          {kpiSource ? formatTokenCompact(kpiEmbTokens) : '—'}
-                        </span>
-                        {kpiSource ? (
-                          <span className="ml-1 text-[13px] font-semibold text-[#64748B] dark:text-ink-secondary">
-                            tok
-                          </span>
-                        ) : null}
-                      </p>
-                      <span className="mt-0.5 block truncate text-[11px] font-medium text-[#64748B] dark:text-ink-muted">
-                        本地混合检索与 CAM++ 声纹 ¥0.00
-                      </span>
-                    </div>
-                    {/* Full-width 5x20 = 100 multi-color dot matrix (no other 3..7px dots in this card!) */}
-                    <div
-                      className="grid w-full grid-cols-[repeat(20,minmax(0,1fr))] justify-items-center gap-y-[3.5px] pt-0.5"
-                      aria-hidden="true"
-                    >
-                      {Array.from({ length: 100 }).map((_, idx) => {
-                        const active = idx < dotActiveCount;
-                        const col = idx % 20;
-                        const activeColor =
-                          col < 7
-                            ? 'bg-[#2563EB]'
-                            : col < 12
-                              ? 'bg-[#6366F1]'
-                              : col < 16
-                                ? 'bg-[#10B981]'
-                                : 'bg-[#F59E0B]';
-                        return (
-                          <span
-                            key={idx}
-                            className={cn(
-                              'h-[5px] w-[5px] rounded-full',
-                              active ? activeColor : 'bg-[#CBD5E1]/65 dark:bg-border-soft',
-                            )}
-                          />
-                        );
-                      })}
-                    </div>
-                  </div>
+                    </button>
+                  ))}
                 </div>
               )}
-
-              {/* Middle Row (Daily Trend + Polar Gauge) & Provider Breakdown Table */}
-              <div data-testid="usage-provider-breakdown-card" className="w-full space-y-[12px]">
-                <div className="grid grid-cols-1 gap-[12px] lg:grid-cols-[1.52fr_1fr]">
+              <div data-testid="usage-provider-breakdown-card" className="ling-usage-panels">
+                <div className="ling-usage-charts">
                   <DailyUsageTrendCard
+                    metric={metric}
+                    onMetricChange={setMetric}
                     data={dailyData}
                     range={dailyRange}
                     onRangeChange={setDailyRange}
@@ -690,13 +406,13 @@ export function UsageOverviewPage({
                   />
 
                   <ProviderCostShareGaugeCard
+                    rangeLabel={rangeLabel}
                     data={providerData}
                     summaryFallback={usage}
                     loading={showProviderSkeleton}
                   />
                 </div>
 
-                {/* Xiaoqi Screen 03: Real Provider Cost Breakdown Table */}
                 <ProviderCostBreakdownCard
                   omitTestId
                   data={providerData}
@@ -714,7 +430,6 @@ export function UsageOverviewPage({
               </div>
             </>
           )}
-        </div>
       </div>
     </div>
   );

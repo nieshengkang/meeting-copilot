@@ -1,6 +1,5 @@
 import { ShieldCheck, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
-import iconShield from '../../assets/figma/icon-shield.svg';
 import { useSettingsStore } from '../../stores/settingsStore';
 import type { AppSettings, LlmProfile } from '../../types/contract';
 import { Button } from '../ui';
@@ -443,22 +442,22 @@ export function PrivacyConsentModal({
 
   const modalNode = (
     <div
-      className="fixed inset-0 z-[65] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px] dark:bg-black/60"
+      className="fixed inset-0 z-[65] flex items-center justify-center bg-[#14274b]/35 p-4 backdrop-blur-[4px] dark:bg-black/60"
       role="dialog"
       aria-modal="true"
       aria-labelledby="privacy-consent-title"
       data-testid="privacy-consent-modal"
     >
-      <div className="flex max-h-[92vh] w-full max-w-lg flex-col rounded-2xl border border-hairline bg-surface text-ink-primary shadow-modal">
+      <div className="flex max-h-[92vh] w-full max-w-[844px] flex-col rounded-[20px] border border-hairline bg-surface text-ink-primary shadow-modal">
         <div className="flex items-center justify-between border-b border-hairline px-6 py-4">
           <div className="flex items-center gap-3">
             <div className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[10px] bg-brand-soft">
-              <img src={iconShield} alt="" width={18} height={18} />
+              <ShieldCheck size={21} className="text-brand" />
             </div>
             <div>
               <h2
                 id="privacy-consent-title"
-                className="text-base font-semibold text-ink-primary"
+                className="text-lg font-semibold text-ink-primary"
               >
                 首次监听隐私与合规提示
               </h2>
@@ -478,9 +477,9 @@ export function PrivacyConsentModal({
         </div>
 
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-[24px] py-[18px] text-sm text-ink-secondary">
-          <div className="rounded-[10px] bg-success-soft px-[16px] py-[14px] text-[12.5px] leading-[20px] text-ink-primary">
-            <div className="flex items-center gap-1.5 font-bold text-[#059669] dark:text-[#34D399]">
-              <ShieldCheck className="h-4 w-4 shrink-0 text-status-success" />
+          <div className="rounded-[10px] bg-subtle px-[16px] py-3 text-[12.5px] leading-[20px] text-ink-primary">
+            <div className="flex items-center gap-1.5 font-bold text-ink-primary">
+              <ShieldCheck className="h-4 w-4 shrink-0 text-brand" />
               <span>先看清数据发送范围，再开始监听</span>
             </div>
             <ul className="mt-2 space-y-1.5 text-[12px] leading-[19px] text-ink-secondary">
@@ -511,15 +510,15 @@ export function PrivacyConsentModal({
                 当前服务配置：{configKindLabel}
               </span>
             </div>
-            <DataSendTargetSummaryList settings={settings} testIdPrefix="privacy-target" />
+            <DataSendTargetSummaryList settings={settings} variant="rows" testIdPrefix="privacy-target" />
             <p className="text-[11px] leading-[17px] text-ink-muted">
               本次监听相关的发送项：
             </p>
-            <DataSendScopeList settings={settings} mode="listening" testIdPrefix="privacy-send-scope" />
+            <DataSendScopeList settings={settings} mode="listening" variant="rows" className="ling-scope-list divide-y divide-hairline" testIdPrefix="privacy-send-scope" />
             <p className="text-[11px] leading-[17px] text-ink-muted">
               知识库操作（不在本次监听中发生）：
             </p>
-            <DataSendScopeList settings={settings} mode="knowledge" testIdPrefix="privacy-send-scope" />
+            <DataSendScopeList settings={settings} mode="knowledge" variant="rows" className="ling-scope-list divide-y divide-hairline" testIdPrefix="privacy-send-scope" />
           </div>
 
           <p className="text-[11px] leading-[17px] text-ink-muted">
@@ -527,17 +526,17 @@ export function PrivacyConsentModal({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-b-2xl border-t border-hairline px-[24px] py-[14px]">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-b-2xl border-t border-hairline px-[24px] py-[14px]">
           <span className="text-[11.5px] text-ink-muted">
             请确保符合您所在团队的会议录制/转写合规要求
           </span>
           <div className="flex items-center gap-2">
-            <Button variant="secondary" size="sm" onClick={onCancel}>
+            <Button variant="secondary" size="md" onClick={onCancel}>
               取消
             </Button>
             <Button
               variant="primary"
-              size="sm"
+              size="md"
               data-testid="confirm-privacy-consent"
               onClick={onConfirm}
             >

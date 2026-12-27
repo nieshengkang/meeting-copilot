@@ -1,0 +1,41 @@
+.ling-review {
+  flex: 1;
+  --review-pad: clamp(16px, 2.1vw, 32px);
+}
+.ling-review-header {
+  display: flex;
+  flex-wrap: wrap;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px var(--review-pad);
+  min-height: 110px;
+  background: radial-gradient(ellipse 60% 250% at 100% 112%, transparent 63%, #ffffff70 63.3%, transparent 63.6%), var(--ling-sky);
+}
+.ling-review-scroll { flex: 1; overflow: auto; padding: 20px var(--review-pad); overflow-wrap: anywhere; }
+.ling-review-form { display: grid; min-width: 0; gap: 22px 16px; grid-template-columns: repeat(2,minmax(0,1fr)); }
+.ling-review-form > div { min-width: 0; }
+.ling-review-form > div:nth-child(n+3) { grid-column: 1 / -1; }
+.ling-review-tabs {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border-hairline);
+  margin-bottom: 18px;
+  gap: 14px;
+  overflow-x: auto;
+}
+.ling-review-tabs button { flex: none; min-height: 46px; color: var(--text-secondary); border-bottom: 3px solid transparent; }
+.ling-review-tabs button[aria-pressed=true] { color: var(--brand-primary); font-weight: 650; border-color: currentColor; }
+.ling-review-tabs button:hover { color: var(--brand-primary); }
+.ling-finding { padding-block: 12px; border-bottom: 1px solid var(--border-hairline); }
+.ling-finding[data-entry=decision] { position: relative; padding-left: 20px; margin: 0 0 0 5px; border-left: 1px solid var(--border-soft); border-bottom: none; }
+.ling-finding[data-entry=decision]::before { content: ''; position: absolute; top: 19px; left: -5px; width: 9px; height: 9px; border-radius: 50%; background: var(--brand-primary); box-shadow: 0 0 0 4px var(--bg-brand-soft); }
+.ling-finding-title::before { content: ''; width: 4px; height: 16px; background: var(--brand-primary); border-radius: 4px; }
+@container paper (max-width: 680px) {
+  .ling-review-header { min-height: 90px; }
+  .ling-review-header img { width: 72px; }
+  .ling-review-form { grid-template-columns: minmax(0,1fr); }
+  .ling-review-tabs button { font-size: 12px; }
+}

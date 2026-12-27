@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import {
   ArrowDown,
+  AudioLines,
   Check,
   Edit2,
   Loader2,
@@ -334,22 +335,23 @@ export function TranscriptPanel({
   return (
     <section
       className={cn(
-        'group/transcript relative flex h-full min-h-0 flex-1 flex-col rounded-[16px] border border-[#E2E9F5] bg-surface shadow-[0_4px_16px_rgba(15,23,42,0.035)] dark:border-hairline',
+        'group/transcript relative flex h-full min-h-0 flex-1 flex-col rounded-[16px] border border-hairline bg-surface shadow-[0_4px_20px_rgba(30,77,153,0.025)] dark:border-hairline',
         isFullscreen && 'rounded-none md:rounded-2xl md:border md:border-hairline md:shadow-modal',
       )}
       aria-label="实时转写面板"
     >
-      {/* Panel Header (Xiaoqi Screen 01) */}
-      <div className="flex shrink-0 items-center justify-between gap-2 px-[16px] pb-[14px] pt-[14px]">
+      {/* Transcript header */}
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-hairline px-4 py-3.5">
         <div className="flex min-w-0 items-center gap-[9px]">
+          <AudioLines size={18} className="shrink-0 text-brand" />
           <h2 className="truncate text-[15.5px] font-bold leading-[22px] text-[#0F172A] dark:text-ink-primary">
             实时转写
           </h2>
           <span
-            className="inline-flex shrink-0 items-center rounded-full border border-[#E2E8F0] bg-[#F1F5F9] px-[10px] py-[2px] text-[11px] font-medium leading-[16px] text-[#475569] dark:border-hairline dark:bg-subtle dark:text-ink-secondary"
+            className="hidden shrink-0 text-[11px] text-ink-muted xl:block"
             title={`语音识别通道 — 他人：${asrStatus.loopback} · 我：${asrStatus.mic}`}
           >
-            多人声纹已启用
+            划词追问
           </span>
         </div>
 
@@ -376,7 +378,7 @@ export function TranscriptPanel({
                   data-testid="fullscreen-btn-transcript"
                   aria-label="全屏查看实时转写"
                   onClick={onEnterFullscreen}
-                  className="xiaoqi-expand-circle inline-flex h-[28px] w-[28px] shrink-0 items-center justify-center transition-colors hover:border-brand/50 hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
+                  className="ling-expand-button rounded-[8px] text-ink-muted hover:bg-subtle inline-flex h-[28px] w-[28px] shrink-0 items-center justify-center transition-colors hover:border-brand/50 hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
                 >
                   <Maximize2 className="h-[13px] w-[13px]" />
                 </button>
@@ -405,7 +407,7 @@ export function TranscriptPanel({
         onScroll={handleScroll}
         data-testid="transcript-scroll-container"
         className={cn(
-          'flex-1 space-y-[20px] overflow-y-auto px-[16px] pb-[16px]',
+          'flex-1 space-y-[18px] overflow-y-auto p-4',
           isFullscreen && 'px-6 py-4',
         )}
       >
@@ -508,14 +510,16 @@ export function TranscriptPanel({
                           item.speaker_name,
                         )
                       }
-                      className="inline-flex items-center rounded-full transition-opacity hover:opacity-90 focus:outline-none disabled:cursor-default"
+                      className="inline-flex min-w-0 items-center rounded-full transition-opacity hover:opacity-90 focus:outline-none disabled:cursor-default"
                       title={canRenameSpeaker ? '点击修改说话人名称' : undefined}
                     >
                       <span
-                        style={{ backgroundColor: pillBg }}
-                        className="inline-flex h-[24px] items-center gap-[5px] rounded-full px-[10px] text-[11.5px] font-semibold leading-[16px] text-white"
+                        className="inline-flex min-w-0 items-center gap-2 text-[13px] font-semibold leading-4 text-ink-primary"
                       >
-                        <Volume2 className="h-[11.5px] w-[11.5px] shrink-0" aria-hidden="true" />
+                        <span aria-hidden="true" style={{ backgroundColor: `color-mix(in srgb, ${pillBg} 16%, var(--bg-surface))` }}
+                          className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs">
+                          {Array.from(item.speaker_name).at(-1)}
+                        </span>
                         <span className="truncate whitespace-nowrap">{item.speaker_name}</span>
                         {canRenameSpeaker ? (
                           <Edit2 className="h-2.5 w-2.5 opacity-0 transition-opacity group-hover:opacity-85" />
@@ -560,7 +564,7 @@ export function TranscriptPanel({
                 </span>
               </div>
 
-              <p className="whitespace-pre-wrap text-[13px] font-normal leading-[1.65] text-[#1E293B] dark:text-ink-primary">
+              <p className="whitespace-pre-wrap break-words text-sm font-normal leading-[1.75] text-ink-secondary dark:text-ink-primary">
                 <HighlightedTermText text={item.text} activeTerms={activeTerms} />
               </p>
             </article>

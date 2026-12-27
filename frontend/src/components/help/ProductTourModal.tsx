@@ -8,6 +8,7 @@ import {
   Sparkles,
   Users,
 } from 'lucide-react';
+import { Ling } from '../Ling';
 import tourManifest from '../../assets/onboarding/tour-manifest.json';
 import slide01Url from '../../assets/onboarding/01-welcome.svg';
 import slide02Url from '../../assets/onboarding/02-workbench.svg';
@@ -126,6 +127,7 @@ export function ProductTourModal({
       >
         <DialogHeader className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
+            <Ling pose="study" size={42} />
             <Badge variant="brand" size="sm" shape="pill">
               <Sparkles className="h-3 w-3" />
               <span>产品导览 · 第 {pageIndex + 1} / {pages.length} 页</span>

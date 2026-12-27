@@ -70,9 +70,9 @@ export function SearchTestTab({
   return (
     <div className="space-y-[14px]">
       {/* Screen I Panel 4: Unified Hybrid Search Card */}
-      <div className="rounded-[12px] border border-hairline bg-surface p-[18px] shadow-card space-y-[14px]">
+      <div className="space-y-4 bg-surface">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-[14px] font-bold leading-[20px] text-ink-primary">
+          <h3 className="text-base font-bold leading-[20px] text-ink-primary">
             混合检索测试（向量 + BM25）
           </h3>
           {search.result ? (
@@ -96,7 +96,7 @@ export function SearchTestTab({
               value={search.query}
               onChange={(e) => onQueryChange(e.target.value)}
               placeholder="例如：风控超时 200ms 时订单怎么兜底？"
-              className="h-[38px] min-w-[220px] flex-1 rounded-[8px] border border-hairline bg-canvas px-[13px] text-[13px] text-ink-primary placeholder:text-ink-muted transition-colors focus:border-brand focus:bg-surface focus:outline-none"
+              className="h-10 min-w-[170px] flex-1 rounded-[8px] border border-hairline bg-canvas px-[13px] text-[13px] text-ink-primary placeholder:text-ink-muted transition-colors focus:border-brand focus:bg-surface focus:outline-none"
             />
 
             <div className="w-[106px] shrink-0">
@@ -108,7 +108,7 @@ export function SearchTestTab({
                   id="kb-search-topk"
                   data-testid="kb-search-topk-trigger"
                   aria-label="Top-K"
-                  className="h-[38px] rounded-[8px] border-border-soft bg-surface text-[12.5px]"
+                  className="h-10 rounded-[8px] border-border-soft bg-surface text-[12.5px]"
                 >
                   <SelectValue placeholder="Top-K" />
                 </SelectTrigger>
@@ -125,7 +125,7 @@ export function SearchTestTab({
             <button
               type="submit"
               disabled={disabled || search.loading || !search.query.trim()}
-              className="inline-flex h-[38px] shrink-0 items-center gap-[6px] rounded-[8px] bg-brand px-[16px] text-[13px] font-medium leading-[18px] text-white transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-10 shrink-0 items-center gap-[6px] rounded-[8px] bg-brand px-[16px] text-[13px] font-medium leading-[18px] text-white transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
             >
               {search.loading ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />

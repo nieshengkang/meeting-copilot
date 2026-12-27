@@ -1,7 +1,9 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ChevronDown,
   Edit3,
+  Library,
   Lock,
   MoreHorizontal,
   Plus,
@@ -35,6 +37,7 @@ import {
 
 export interface KnowledgeBaseSidebarPanelProps {
   kbs: KnowledgeBaseSummary[];
+  totals?: { documents: number; chunks: number };
   selectedKbId: string | null;
   activeEmbedding: ActiveEmbeddingInfo | null;
   disabled?: boolean;
@@ -106,6 +109,7 @@ function Folder3DIcon({ variantIdx }: { variantIdx: number }) {
 
 export function KnowledgeBaseSidebarPanel({
   kbs,
+  totals,
   selectedKbId,
   activeEmbedding,
   disabled = false,
@@ -117,6 +121,36 @@ export function KnowledgeBaseSidebarPanel({
   onToggleKbEnabled,
   onDeleteKb,
 }: KnowledgeBaseSidebarPanelProps) {
+  const picker = useRef<HTMLDetailsElement>(null);
+
+  useEffect(() => {
+    const closeOutside = (event: Event) => {
+      const root = picker.current;
+      if (!root?.open || !(event.target instanceof Element)) return;
+      if (!root.contains(event.target) && !event.target.closest('[role="menu"],[role="dialog"]')) {
+        root.open = false;
+      }
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    document.addEventListener('focusin', closeOutside);
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside);
+      document.removeEventListener('focusin', closeOutside);
+    };
+  }, []);
+
+  const dismissPicker = () => {
+    const root = picker.current;
+    if (!root) return;
+    root.open = false;
+    root.querySelector('summary')?.focus();
+  };
+
+  const select = (kbId: string) => {
+    onSelectKb(kbId);
+    dismissPicker();
+  };
+
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState('');
   const [newDesc, setNewDesc] = useState('');
@@ -191,11 +225,23 @@ export function KnowledgeBaseSidebarPanel({
   };
 
   return (
-    <aside
-      aria-label="知识库列表"
-      data-testid="kb-sidebar-panel"
-      className="flex w-full shrink-0 flex-col justify-between rounded-[16px] border border-[#E2E9F5] bg-surface px-[12px] pb-[14px] pt-[16px] shadow-[0_2px_10px_rgba(37,99,235,0.03)] lg:h-full lg:w-[208px] dark:border-hairline"
-    >
+    <>
+      <details
+        ref={picker}
+        className="ling-kb-picker"
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && !e.defaultPrevented && picker.current?.open) {
+            e.stopPropagation();
+            dismissPicker();
+          }
+        }}
+      >
+        <summary>
+          <Library size={16} />
+          切换知识库
+          <ChevronDown size={14} />
+        </summary>
+        <aside aria-label="知识库列表" data-testid="kb-sidebar-panel" className="ling-kb-list">
       {/* Top Section: Header + KB Cards */}
       <div className="flex min-h-0 flex-1 flex-col gap-[10px]">
         <div className="flex items-center justify-between pl-[4px] pr-[2px]">
@@ -220,7 +266,11 @@ export function KnowledgeBaseSidebarPanel({
           ) : null}
         </div>
 
-        {/* KB list (Xiaoqi Screen 04: 3D pure vector folder SVG + soft blue selected highlight) */}
+        {totals && (
+          <p className="pl-1 text-xs text-ink-secondary">
+            全部库 · {totals.documents} 篇文档 · {totals.chunks} 个切片
+          </p>
+        )}
         <div className="flex-1 space-y-[8px] overflow-y-auto pr-0.5">
           {kbs.length === 0 ? (
             <div className="px-3 py-8 text-center text-xs text-ink-muted">
@@ -244,7 +294,7 @@ export function KnowledgeBaseSidebarPanel({
                 >
                   <button
                     type="button"
-                    onClick={() => onSelectKb(kb.id)}
+                    onClick={() => select(kb.id)}
                     className="mt-0.5 shrink-0 focus:outline-none"
                     tabIndex={-1}
                     aria-hidden="true"
@@ -256,7 +306,7 @@ export function KnowledgeBaseSidebarPanel({
                     <div className="flex items-center justify-between gap-1">
                       <button
                         type="button"
-                        onClick={() => onSelectKb(kb.id)}
+                        onClick={() => select(kb.id)}
                         className="flex min-w-0 flex-1 items-center gap-1 text-left focus:outline-none"
                       >
                         <span
@@ -277,7 +327,6 @@ export function KnowledgeBaseSidebarPanel({
                         ) : null}
                       </button>
 
-                      {/* Hover / focus-visible Radix DropdownMenu (collapsed width at rest so full KB names remain legible) */}
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <button
@@ -285,7 +334,7 @@ export function KnowledgeBaseSidebarPanel({
                             disabled={disabled}
                             data-testid={`kb-menu-trigger-${kb.id}`}
                             aria-label={`更多操作 ${kb.name}`}
-                            className="inline-flex h-5 w-0 shrink-0 items-center justify-center overflow-hidden rounded text-ink-muted opacity-0 transition-all hover:bg-surface/80 hover:text-ink-primary focus:w-5 focus:opacity-100 focus:outline-none focus:ring-2 focus:ring-brand/30 disabled:opacity-30 group-hover:w-5 group-hover:opacity-100 group-focus-within:w-5 group-focus-within:opacity-100 data-[state=open]:w-5 data-[state=open]:opacity-100"
+                            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-ink-muted transition-all hover:bg-surface/80 hover:text-ink-primary focus:outline-none focus:ring-2 focus:ring-brand/30 disabled:opacity-30"
                           >
                             <MoreHorizontal className="h-3.5 w-3.5" />
                           </button>
@@ -341,7 +390,7 @@ export function KnowledgeBaseSidebarPanel({
 
                     <button
                       type="button"
-                      onClick={() => onSelectKb(kb.id)}
+                      onClick={() => select(kb.id)}
                       className="flex w-full items-center justify-between gap-1.5 text-left focus:outline-none"
                     >
                       <span className="tabular-nums-strict truncate text-[11px] font-normal leading-[15px] text-ink-secondary">
@@ -351,7 +400,7 @@ export function KnowledgeBaseSidebarPanel({
                         {kb.enabled ? (
                           <>
                             <img src={dotIndexed} alt="" width={6} height={6} />
-                            <span className="text-status-success">已索引</span>
+                            <span className="text-status-success">已启用</span>
                           </>
                         ) : (
                           <>
@@ -368,18 +417,6 @@ export function KnowledgeBaseSidebarPanel({
           )}
         </div>
 
-        {/* Bottom Create KB Button (Xiaoqi Screen 04) */}
-        <button
-          type="button"
-          data-testid="kb-create-open-btn"
-          disabled={disabled}
-          onClick={() => setCreateOpen(true)}
-          aria-label="新建知识库"
-          className="flex w-full shrink-0 items-center justify-center gap-1.5 rounded-[10px] border border-dashed border-[#BFDBFE] bg-[#F8FAFF] py-[8px] text-[12px] font-semibold text-[#2563EB] transition-colors hover:border-[#60A5FA] hover:bg-[#EFF6FF] disabled:opacity-40 dark:border-border-soft dark:bg-brand-soft dark:text-brand-hover"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          <span>新建知识库</span>
-        </button>
       </div>
 
       {/* Active Embedding Engine Card (Figma Screen C bottom card) */}
@@ -411,6 +448,17 @@ export function KnowledgeBaseSidebarPanel({
           </div>
         );
       })() : null}
+
+        </aside>
+      </details>
+      <Button
+        data-testid="kb-create-open-btn"
+        disabled={disabled}
+        onClick={() => setCreateOpen(true)}
+        aria-label="新建知识库"
+      >
+        <Plus size={16} />新建库
+      </Button>
 
       {/* Create KB Dialog */}
       <Dialog
@@ -605,6 +653,6 @@ export function KnowledgeBaseSidebarPanel({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </aside>
+    </>
   );
 }

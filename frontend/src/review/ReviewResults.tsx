@@ -35,14 +35,14 @@ function EvidenceLinks({ ids, sources, inspect }: {
   ids: string[]; sources: Map<string, Source>; inspect: Inspect;
 }) {
   return (
-    <div className="mt-3 flex flex-wrap gap-1.5">
+    <div className="ling-source-links mt-3 flex flex-wrap gap-1.5">
       {ids.map(id => {
         const item = sources.get(id)!;
         const Icon = 'chunkId' in item ? FileText : MessagesSquare;
         return (
           <button type="button" key={id} title={sourceLabel(item)}
             onClick={() => inspect(item)}
-            className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-md bg-subtle px-2 py-1 text-left text-[11.5px] text-ink-secondary hover:bg-brand-soft hover:text-brand">
+            className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-lg border border-hairline bg-surface px-2 py-1 text-left text-xs text-brand hover:bg-brand-soft">
             <Icon className="h-3 w-3 shrink-0" /><span className="truncate">{sourceLabel(item)}</span>
             <ChevronRight className="h-3 w-3 shrink-0" />
           </button>
@@ -67,7 +67,7 @@ function Draft({ value, onCopy }: { value: AcceptanceDraft; onCopy: (draft: Acce
           {state === 'done' ? '已复制' : state === 'checking' ? '核对中…' : '复制草稿'}
         </Button>
       </div>
-      <dl className="mt-2 grid grid-cols-[2.5rem_minmax(0,1fr)] gap-y-1 text-ink-secondary">
+      <dl className="mt-3 grid grid-cols-[2.5rem_minmax(0,1fr)] gap-y-1 rounded-xl bg-subtle p-3 text-ink-secondary">
         <dt>前提</dt><dd>{value.given}</dd>
         <dt>操作</dt><dd>{value.when}</dd>
         <dt>预期</dt><dd>{value.then}</dd>
@@ -112,13 +112,13 @@ function Section({ title, rows, empty, result, inspect, copy }: {
   const [limit, setLimit] = useState(10);
   return (
     <section aria-label={title}>
-      <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold">{title}
+      <h3 className="ling-finding-title mb-2 flex items-center gap-2 text-[16px] font-semibold">{title}
         <span className="text-xs font-normal tabular-nums text-ink-muted">{rows.length}</span>
       </h3>
       {!rows.length && <p className="text-xs leading-5 text-ink-muted">{empty}</p>}
       <div className="space-y-2">
         {rows.slice(0, limit).map((value, idx) => (
-          <article key={idx} className="rounded-xl border border-hairline bg-surface p-4 text-[13px] leading-[1.7] [overflow-wrap:anywhere]">
+          <article key={idx} data-entry={'state' in value ? 'decision' : 'finding'} className="ling-finding text-sm leading-6 [overflow-wrap:anywhere]">
             {'given' in value ? <Draft value={value} onCopy={copy} /> : <Note value={value} />}
             <EvidenceLinks ids={value.sourceIds} sources={result.sources} inspect={inspect} />
           </article>
@@ -170,11 +170,10 @@ export function ReviewResults({ result, inspect, copy }: {
         {snapshot.scope.current.title || '未命名会议'} · {topic ? '关键词「' + topic + '」' : '全场评审'} ·
         {' '}{snapshot.scope.prior.length + 1} 场会议 · {snapshot.scope.documents.length} 份对照文档
       </p>
-      <nav aria-label="评审视图" className="mb-4 flex flex-wrap gap-1 rounded-xl bg-subtle p-1">
+      <nav aria-label="评审视图" className="ling-review-tabs">
         {views.map(({ title, icon: Icon }, idx) => (
           <button key={title} type="button" aria-pressed={view === idx} onClick={() => setView(idx)}
-            className={cn('inline-flex flex-auto items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-[13px] font-medium',
-              view === idx ? 'bg-surface text-brand shadow-sm dark:text-brand-hover' : 'text-ink-secondary hover:text-ink-primary')}>
+            className="inline-flex items-center justify-center gap-1.5 text-[13px] font-medium">
             <Icon className="h-3.5 w-3.5" />{title}
           </button>
         ))}

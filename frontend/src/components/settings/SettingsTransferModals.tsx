@@ -201,13 +201,13 @@ export function ExportSettingsModal({
             e.preventDefault();
           }
         }}
-        className="max-w-[540px] gap-4 rounded-[16px] p-[24px]"
+        className="max-h-[90vh] max-w-[560px] gap-4 overflow-y-auto rounded-[18px] p-6"
       >
         <DialogHeader className="space-y-1 text-left">
-          <DialogTitle className="text-[16px] font-bold leading-[23px] text-ink-primary">
+          <DialogTitle className="text-lg font-semibold leading-6 text-ink-primary">
             导出系统设置
           </DialogTitle>
-          <DialogDescription className="text-[12.5px] leading-[18px] text-ink-secondary">
+          <DialogDescription className="text-[13px] leading-5 text-ink-muted">
             已自动剔除本机硬件音频设备 ID 与代理配置，保障跨电脑迁移安全
           </DialogDescription>
         </DialogHeader>
@@ -492,11 +492,11 @@ export function ImportSettingsModal({
             e.preventDefault();
           }
         }}
-        className="max-w-[540px] gap-4 rounded-[16px] p-[24px]"
+        className="max-h-[90vh] max-w-[560px] gap-4 overflow-y-auto rounded-[18px] p-6"
       >
         <DialogHeader className="text-left">
           <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
-            <DialogTitle className="truncate text-[15.5px] font-bold leading-[22px] text-ink-primary">
+            <DialogTitle className="min-w-0 break-all text-lg font-semibold leading-6 text-ink-primary">
               确认导入系统配置{pending?.fileName ? `（${pending.fileName}）` : ''}
             </DialogTitle>
             {pending ? (

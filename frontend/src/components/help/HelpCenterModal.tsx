@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { BookOpen, HelpCircle, Keyboard, ShieldCheck, Sparkles } from 'lucide-react';
+import { Ling } from '../Ling';
+import { BookOpen, HelpCircle, Keyboard, ShieldCheck } from 'lucide-react';
 import { useSettingsStore } from '../../stores/settingsStore';
 import {
   DataSendScopeList,
@@ -67,7 +68,7 @@ export function HelpCenterModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent data-testid="help-center-modal" className="max-w-2xl gap-4 p-6">
+      <DialogContent data-testid="help-center-modal" className="max-w-3xl gap-4 p-6">
         <DialogHeader>
           <div className="flex items-center gap-2">
             <HelpCircle className="h-5 w-5 text-brand dark:text-brand-hover" />
@@ -89,7 +90,7 @@ export function HelpCenterModal({
         <div
           role="tablist"
           aria-label="帮助中心分类"
-          className="inline-flex rounded-lg bg-subtle p-1 text-xs"
+          className="inline-flex rounded-xl bg-subtle p-1 text-[13px]"
         >
           {(
             [
@@ -124,13 +125,11 @@ export function HelpCenterModal({
         </div>
 
         {/* Body */}
-        <div className="min-h-[220px] space-y-3 text-xs">
+        <div className="min-h-[220px] space-y-3 text-[13px] leading-5">
           {activeTab === 'tour' ? (
             <div className="rounded-xl border border-hairline bg-subtle/45 p-4 space-y-3">
               <div className="flex items-start gap-3">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand dark:text-brand-hover">
-                  <Sparkles className="h-5 w-5" />
-                </div>
+                <Ling pose="hello" size={74} className="shrink-0" />
                 <div className="space-y-1">
                   <h3 className="text-sm font-semibold text-ink-primary">
                     6 页核心功能产品导览

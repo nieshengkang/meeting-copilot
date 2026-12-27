@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, Minimize2 } from 'lucide-react';
+import { AlertCircle, BookOpen, Minimize2 } from 'lucide-react';
 import iconCheckCircle from '../../assets/figma/icon-check-circle.svg';
 import iconClose from '../../assets/figma/icon-close.svg';
 import iconExpand from '../../assets/figma/icon-expand.svg';
@@ -191,14 +191,10 @@ export function DocumentPreviewDrawer({
             </SheetDescription>
           </SheetHeader>
         ) : (
-          <div className="shrink-0 px-[20px] pb-[12px] pt-[18px]">
-            <div className="flex items-start justify-between gap-2">
-              <h3
-                className="min-w-0 flex-1 truncate text-[15px] font-bold leading-[22px] text-ink-primary"
-                title={doc?.filename ?? '加载文档原文…'}
-              >
-                {doc?.filename ?? '加载文档原文…'}
-              </h3>
+          <div className="shrink-0 px-4 pb-3">
+            <div className="ling-kb-preview-heading">
+              <BookOpen size={17} className="text-brand" />
+              <span className="flex-1 font-semibold">原文预览</span>
               <div className="flex shrink-0 items-center gap-1">
                 <button
                   type="button"
@@ -233,6 +229,12 @@ export function DocumentPreviewDrawer({
               </div>
             </div>
 
+              <h3
+                className="mt-4 min-w-0 truncate text-[15px] font-bold leading-[22px] text-ink-primary"
+                title={doc?.filename ?? '加载文档原文…'}
+              >
+                {doc?.filename ?? '加载文档原文…'}
+              </h3>
             <div className="mt-[6px] flex flex-wrap items-center gap-[8px] text-[12px] leading-[17px] text-ink-secondary">
               {doc && formatMeta ? (
                 <span
@@ -417,7 +419,7 @@ export function DocumentPreviewDrawer({
 
                         <MarkdownChunkRenderer
                           content={chunk.content}
-                          className="text-[12.5px] leading-[20px]"
+                          className="text-sm leading-6"
                         />
                       </div>
                     );
@@ -439,7 +441,7 @@ export function DocumentPreviewDrawer({
       <aside
         data-testid="document-preview-drawer"
         aria-label="文档原文预览"
-        className="flex h-full w-full shrink-0 flex-col overflow-hidden rounded-[16px] border border-[#E2E9F5] bg-surface shadow-[0_2px_10px_rgba(37,99,235,0.03)] lg:w-[324px] dark:border-hairline"
+        className="ling-kb-panel ling-kb-preview"
       >
         {renderInnerContent(false)}
       </aside>

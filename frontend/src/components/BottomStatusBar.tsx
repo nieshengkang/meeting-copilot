@@ -199,7 +199,7 @@ export function BottomStatusBar({
     <footer
       data-testid="bottom-status-bar"
       className={cn(
-        'flex h-[30px] shrink-0 items-center justify-between gap-4 border-t border-[#E4ECF5] bg-[#FAFCFF] text-[11.5px] leading-[16px] text-[#64748B] select-none dark:border-hairline dark:bg-canvas dark:text-ink-secondary',
+        'flex h-[30px] shrink-0 items-center justify-between gap-4 border-t border-hairline bg-surface text-[11.5px] leading-[16px] text-ink-muted select-none',
         welcomeMode ? 'px-[16px] text-[11px]' : 'px-[22px]',
       )}
     >
@@ -223,7 +223,7 @@ export function BottomStatusBar({
               {statusMeta.isReady ? (
                 <span
                   aria-hidden="true"
-                  className="h-[7px] w-[7px] shrink-0 rounded-full bg-[#22C55E]"
+                  className="h-[7px] w-[7px] shrink-0 rounded-full bg-status-success"
                 />
               ) : (
                 <span
@@ -402,7 +402,7 @@ export function BottomStatusBar({
               data-mock-kind={mockStatus.kind}
               onClick={() => onSelectTab?.('settings')}
               title={mockStatus.title}
-              className="inline-flex h-4 items-center gap-1 rounded px-1.5 text-[11px] font-medium text-amber-700 transition-colors hover:bg-status-warning/15 dark:text-amber-300"
+              className="inline-flex h-5 items-center gap-1 rounded-md bg-warning-soft px-1.5 text-[11px] font-medium text-amber-700 transition-colors hover:bg-status-warning/15 dark:text-amber-300"
             >
               <FlaskConical className="h-3 w-3 text-status-warning" />
               <span>{mockStatus.label}</span>

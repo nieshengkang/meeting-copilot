@@ -5,25 +5,27 @@
 :root {
   color-scheme: light;
 
-  /* Xiaoqi Desktop Redesign palette — Light (Default) */
-  --font-sans: 'Inter', 'Noto Sans SC', 'Microsoft YaHei', 'PingFang SC', system-ui, sans-serif;
+  --ling-sky: radial-gradient(ellipse at 65% 20%, #c5e5ff, transparent 60%), linear-gradient(110deg, #f1f7ff, #dcedff 60%, #e8e1ff);
+  --ling-action: linear-gradient(155deg, #397ffe, #1956dd);
+  --ling-elevation: 0 5px 20px #314f8c07;
+  --font-sans: 'Segoe UI', 'Noto Sans SC', 'Microsoft YaHei', 'PingFang SC', system-ui, sans-serif;
 
   --bg-desk: linear-gradient(135deg, #EDF2F9 0%, #F4F7FC 52%, #EAEFF8 100%);
-  --bg-canvas: #F5F8FD;
-  --bg-canvas-rgb: 245 248 253;
-  --bg-canvas-alt: #F4F7FC;
-  --bg-canvas-alt-rgb: 244 247 252;
+  --bg-canvas: #f4f8fe;
+  --bg-canvas-rgb: 244 248 254;
+  --bg-canvas-alt: #eff5ff;
+  --bg-canvas-alt-rgb: 239 245 255;
 
   --bg-surface: #FFFFFF;
   --bg-surface-rgb: 255 255 255;
 
-  --bg-subtle: #F7F9FC;
-  --bg-subtle-rgb: 247 249 252;
+  --bg-subtle: #f6f9fd;
+  --bg-subtle-rgb: 246 249 253;
 
   --bg-hud-rgb: 235 242 250;
 
-  --bg-brand-soft: #EEF4FF;
-  --bg-brand-soft-rgb: 238 244 255;
+  --bg-brand-soft: #eaf2ff;
+  --bg-brand-soft-rgb: 234 242 255;
 
   --bg-callout: #EFF6FF;
   --bg-callout-rgb: 239 246 255;
@@ -31,44 +33,44 @@
   --border-callout: #BFDBFE;
   --border-callout-rgb: 191 219 254;
 
-  --border-hairline: #E4ECF5;
-  --border-hairline-rgb: 228 236 245;
+  --border-hairline: #e1e9f4;
+  --border-hairline-rgb: 225 233 244;
 
-  --border-soft: #DCE5F2;
-  --border-soft-rgb: 220 229 242;
+  --border-soft: #d7e2f2;
+  --border-soft-rgb: 215 226 242;
 
   --border-shell: #D9E2F0;
   --border-shell-rgb: 217 226 240;
 
-  --text-primary: #0F172A;
-  --text-primary-rgb: 15 23 42;
+  --text-primary: #14233f;
+  --text-primary-rgb: 20 35 63;
 
-  --text-secondary: #334155;
-  --text-secondary-rgb: 51 65 85;
+  --text-secondary: #354460;
+  --text-secondary-rgb: 53 68 96;
 
-  --text-muted: #64748B;
-  --text-muted-rgb: 100 116 139;
+  --text-muted: #586b88;
+  --text-muted-rgb: 88 107 136;
 
-  --text-light: #94A3B8;
-  --text-light-rgb: 148 163 184;
+  --text-light: #6a7e97;
+  --text-light-rgb: 106 126 151;
 
-  --brand-primary: #2563EB;
-  --brand-primary-rgb: 37 99 235;
+  --brand-primary: #215fe1;
+  --brand-primary-rgb: 33 95 225;
 
   --brand-bright: #3B82F6;
   --brand-bright-rgb: 59 130 246;
 
-  --brand-hover: #1D56E8;
-  --brand-hover-rgb: 29 86 232;
+  --brand-hover: #1d52c9;
+  --brand-hover-rgb: 29 82 201;
 
-  --status-success: #10B981;
-  --status-success-rgb: 16 185 129;
+  --status-success: #078360;
+  --status-success-rgb: 7 131 96;
 
-  --status-warning: #D97706;
-  --status-warning-rgb: 217 119 6;
+  --status-warning: #9b5b10;
+  --status-warning-rgb: 155 91 16;
 
-  --status-danger: #EF4444;
-  --status-danger-rgb: 239 68 68;
+  --status-danger: #cb3549;
+  --status-danger-rgb: 203 53 73;
 
   --bg-success-soft: #ECFDF5;
   --bg-success-soft-rgb: 236 253 245;
@@ -98,22 +100,23 @@
 .dark {
   color-scheme: dark;
 
-  /* Feishu / DingTalk soft enterprise palette — Dark */
-  --bg-canvas: #14161A;
-  --bg-canvas-rgb: 20 22 26;
-  --bg-canvas-alt: #14161A;
-  --bg-canvas-alt-rgb: 20 22 26;
+  --ling-sky: linear-gradient(110deg, #172a4c, #213961 60%, #2e3763);
+  --ling-elevation: 0 4px 24px #0207121c;
+  --bg-canvas: #101928;
+  --bg-canvas-rgb: 16 25 40;
+  --bg-canvas-alt: #131e32;
+  --bg-canvas-alt-rgb: 19 30 50;
 
-  --bg-surface: #1C1F26;
-  --bg-surface-rgb: 28 31 38;
+  --bg-surface: #162239;
+  --bg-surface-rgb: 22 34 57;
 
-  --bg-subtle: #252932;
-  --bg-subtle-rgb: 37 41 50;
+  --bg-subtle: #1a273e;
+  --bg-subtle-rgb: 26 39 62;
 
-  --bg-hud-rgb: 28 31 38;
+  --bg-hud-rgb: 22 34 57;
 
-  --bg-brand-soft: #1E2A45;
-  --bg-brand-soft-rgb: 30 42 69;
+  --bg-brand-soft: #223964;
+  --bg-brand-soft-rgb: 34 57 100;
 
   --bg-callout: #182236;
   --bg-callout-rgb: 24 34 54;
@@ -121,44 +124,44 @@
   --border-callout: #2A3E68;
   --border-callout-rgb: 42 62 104;
 
-  --border-hairline: #2D323E;
-  --border-hairline-rgb: 45 50 62;
+  --border-hairline: #303e55;
+  --border-hairline-rgb: 48 62 85;
 
-  --border-soft: #363C4A;
-  --border-soft-rgb: 54 60 74;
+  --border-soft: #3a4b67;
+  --border-soft-rgb: 58 75 103;
 
-  --border-shell: #2D323E;
-  --border-shell-rgb: 45 50 62;
+  --border-shell: #303e55;
+  --border-shell-rgb: 48 62 85;
 
-  --text-primary: #F3F4F6;
-  --text-primary-rgb: 243 244 246;
+  --text-primary: #f3f7ff;
+  --text-primary-rgb: 243 247 255;
 
-  --text-secondary: #A1A7B3;
-  --text-secondary-rgb: 161 167 179;
+  --text-secondary: #d5deee;
+  --text-secondary-rgb: 213 222 238;
 
-  --text-muted: #6E7582;
-  --text-muted-rgb: 110 117 130;
+  --text-muted: #a6b5ce;
+  --text-muted-rgb: 166 181 206;
 
-  --text-light: #6E7582;
-  --text-light-rgb: 110 117 130;
+  --text-light: #96a8c5;
+  --text-light-rgb: 150 168 197;
 
-  --brand-primary: #4C82FF;
-  --brand-primary-rgb: 76 130 255;
+  --brand-primary: #80adff;
+  --brand-primary-rgb: 128 173 255;
 
-  --brand-bright: #60A5FA;
-  --brand-bright-rgb: 96 165 250;
+  --brand-bright: #8eb6ff;
+  --brand-bright-rgb: 142 182 255;
 
-  --brand-hover: #6694FF;
-  --brand-hover-rgb: 102 148 255;
+  --brand-hover: #a0c5ff;
+  --brand-hover-rgb: 160 197 255;
 
-  --status-success: #22C55E;
-  --status-success-rgb: 34 197 94;
+  --status-success: #4ad5ae;
+  --status-success-rgb: 74 213 174;
 
-  --status-warning: #F59E0B;
-  --status-warning-rgb: 245 158 11;
+  --status-warning: #ffd688;
+  --status-warning-rgb: 255 214 136;
 
-  --status-danger: #EF4444;
-  --status-danger-rgb: 239 68 68;
+  --status-danger: #ff8993;
+  --status-danger-rgb: 255 137 147;
 
   --bg-success-soft: #133022;
   --bg-success-soft-rgb: 19 48 34;
@@ -197,6 +200,7 @@
     font-family: var(--font-sans);
     background-color: var(--bg-canvas);
     color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -618,6 +622,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0s !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
   .mc-card-enter,
   .mc-streaming-cursor,
   .mc-streaming-inline-text p:last-child::after,

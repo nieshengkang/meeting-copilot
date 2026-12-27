@@ -10,10 +10,10 @@ import {
   PanelLeft,
   PictureInPicture2,
   Settings,
+  Search,
   Sparkles,
   Sun,
 } from 'lucide-react';
-import iconSearch from '../assets/figma/icon-search.svg';
 import { type ThemeMode, useThemeStore } from '../stores/themeStore';
 import type { NavTab } from './Sidebar';
 import {
@@ -34,7 +34,7 @@ export interface CommandPaletteProps {
 }
 
 const ITEM_CLASS =
-  'flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm text-ink-primary outline-none transition-colors aria-selected:bg-brand-soft aria-selected:text-brand dark:aria-selected:text-brand-hover data-[selected=true]:bg-brand-soft data-[selected=true]:text-brand dark:data-[selected=true]:text-brand-hover';
+  'flex cursor-pointer items-center justify-between gap-2 rounded-[10px] px-3 py-2.5 text-sm text-ink-primary outline-none transition-colors aria-selected:bg-brand-soft aria-selected:text-brand dark:aria-selected:text-brand-hover data-[selected=true]:bg-brand-soft data-[selected=true]:text-brand dark:data-[selected=true]:text-brand-hover';
 
 export function CommandPalette({
   open,
@@ -63,7 +63,7 @@ export function CommandPalette({
       <DialogContent
         hideCloseButton
         data-testid="command-palette-dialog"
-        className="max-w-[540px] gap-0 overflow-hidden rounded-2xl border border-border-soft p-0 shadow-modal"
+        className="max-w-[590px] gap-0 overflow-hidden rounded-2xl border border-border-soft p-0 shadow-modal"
       >
         <DialogTitle className="sr-only">全局命令面板</DialogTitle>
         <DialogDescription className="sr-only">
@@ -75,16 +75,10 @@ export function CommandPalette({
           className="flex w-full flex-col bg-surface text-ink-primary"
         >
           <div className="flex items-center gap-2.5 border-b border-hairline px-4">
-            <img
-              src={iconSearch}
-              alt=""
-              width={15}
-              height={15}
-              className="dark:brightness-125"
-            />
+            <Search size={18} aria-hidden className="shrink-0 text-brand" />
             <Command.Input
               data-testid="command-palette-input"
-              placeholder="输入页面名称、主题或快捷操作..."
+              placeholder="输入页面名称、主题或快捷操作…"
               className="h-12 w-full bg-transparent text-sm text-ink-primary outline-none placeholder:text-ink-muted"
             />
             <kbd className="shrink-0 rounded-md border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
@@ -92,7 +86,7 @@ export function CommandPalette({
             </kbd>
           </div>
 
-          <Command.List className="max-h-[340px] overflow-y-auto p-2">
+          <Command.List className="max-h-[min(440px,60vh)] overflow-y-auto p-2">
             <Command.Empty className="py-8 text-center text-xs text-ink-muted">
               未找到匹配的页面或操作
             </Command.Empty>

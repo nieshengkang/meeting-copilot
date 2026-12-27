@@ -19,8 +19,8 @@ interface PickerProps {
   onCancel: () => void;
 }
 
-const field = 'h-9 min-w-0 w-full rounded-lg border border-border-soft bg-surface px-2.5 text-[13px] text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 disabled:opacity-60';
-const label = 'mb-1.5 block text-xs font-semibold text-ink-secondary';
+const field = 'h-10 min-w-0 w-full rounded-[10px] border border-hairline bg-surface px-3 text-[13px] text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 disabled:opacity-60';
+const label = 'mb-1.5 block text-[13px] font-semibold text-ink-primary';
 
 function meetingName(m: MeetingChoice) {
   return (m.title || '未命名会议') + ' · ' + new Date(m.started_at!).toLocaleString('zh-CN', {
@@ -152,10 +152,10 @@ export function SourcePicker({ api, meetings, total, selectedId, onSelect, initi
 
   return (
     <form onSubmit={submit} className="space-y-5">
-      <fieldset disabled={loading} className="min-w-0 space-y-5">
+      <fieldset disabled={loading} className="ling-review-form">
         <div>
           <div className="mb-1.5 flex items-center justify-between gap-2">
-            <label className="text-xs font-semibold text-ink-secondary" htmlFor="review-anchor">评审会议</label>
+            <label className="text-[13px] font-semibold text-ink-primary" htmlFor="review-anchor">评审会议</label>
             {offset < total && (
               <button type="button" disabled={moreBusy} onClick={() => void loadMore()}
                 className="inline-flex items-center gap-1 text-xs text-brand hover:underline">

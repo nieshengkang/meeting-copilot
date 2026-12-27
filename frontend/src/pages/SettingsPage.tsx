@@ -12,20 +12,23 @@ import {
   Loader2,
   Lock,
   Mic,
-  Moon,
+  AudioLines,
   Palette,
   PlugZap,
   Plus,
-  Search,
+  Layers,
   ShieldCheck,
   Sliders,
   Sparkles,
-  Sun,
+  Download,
   Trash2,
   Volume2,
   XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { Ling } from '../components/Ling';
+import { SettingsPageHeader, SettingsToolbar } from '../components/settings/SettingsSectionLayout';
+import '../components/settings/settings.css';
 import { MockModeBadge } from '../components/MockModeBadge';
 import { AppearanceSettingsPanel } from '../components/settings/AppearanceSettingsPanel';
 import { AudioSettingsPanel } from '../components/settings/AudioSettingsPanel';
@@ -360,9 +363,7 @@ function HubServiceStatusPill({
   );
 }
 
-export function SettingsPage({
-  onOpenCommandPalette,
-}: {
+export function SettingsPage(_props: {
   onOpenCommandPalette?: () => void;
 } = {}) {
   const apiClient = useConnectionStore((s) => s.apiClient);
@@ -380,7 +381,6 @@ export function SettingsPage({
   const isProduction = runtimeProfile === 'production';
 
   const theme = useThemeStore((s) => s.theme);
-  const resolvedTheme = useThemeStore((s) => s.resolvedTheme);
   const setTheme = useThemeStore((s) => s.setTheme);
   const sidebarCollapsed = useThemeStore((s) => s.sidebarCollapsed);
   const setSidebarCollapsed = useThemeStore((s) => s.setSidebarCollapsed);
@@ -1387,132 +1387,90 @@ export function SettingsPage({
   const selectClass =
     'mt-1.5 h-9 w-full rounded-lg border border-border-soft bg-surface px-3 text-sm text-ink-primary shadow-soft transition-colors focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20';
 
-  return (
-    <div
-      data-testid="settings-page"
-      className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-canvas-alt dark:bg-canvas"
-    >
-      {/* Top Header (centered Ctrl+K search + right export/import + theme toggle, clears Win11 controls) */}
-      <header className="relative flex h-[58px] shrink-0 items-center justify-between gap-3 bg-transparent pl-[20px] pr-[152px]">
-        <div className="flex min-w-0 items-center gap-[10px]">
-          <h1 className="truncate text-[19px] font-bold leading-[24px] tracking-[-0.02em] text-ink-primary">
-            系统设置
-          </h1>
-          {activeCategory === 'providers' && mockActive ? (
-            <MockModeBadge compact />
-          ) : null}
-        </div>
+  const tools = (
+    <div className="ling-settings-tools">
+      {activeCategory === 'providers' && !advancedMode && (
+        <button type="button" onClick={() => setAdvancedMode(true)}
+          aria-label="切换高级混搭模式" data-testid="settings-advanced-mode-toggle"
+          className="ling-settings-tool">
+          <Sliders size={15} aria-hidden="true" />主备档案
+        </button>
+      )}
+      <button
+        type="button"
+        data-testid="settings-import-btn"
+        title={
+          canTransferSettings
+            ? '从配置文件一键导入系统设置（自动保留本机音频设备）'
+            : '配置导入仅在桌面客户端中可用'
+        }
+        disabled={
+          !canTransferSettings ||
+          !canCallApi ||
+          !hasLoadedSettings ||
+          loading ||
+          saving ||
+          exportingSettings ||
+          pickingImportFile ||
+          importingSettings
+        }
+        onClick={() => void handleStartImportSettings()}
+        className="ling-settings-tool"
+      >
+        {pickingImportFile ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download size={15} aria-hidden="true" />}
+        <span>导入配置</span>
+      </button>
 
-        {onOpenCommandPalette ? (
-          <div className="pointer-events-none hidden flex-1 items-center justify-center md:flex">
-            <button
-              type="button"
-              onClick={onOpenCommandPalette}
-              title="打开全局命令面板 (Ctrl+K)"
-              className="pointer-events-auto inline-flex h-[34px] w-[256px] items-center justify-between rounded-full border border-border-soft bg-surface px-[13px] text-[12px] font-medium text-ink-muted transition-colors hover:border-brand/40 hover:text-ink-primary"
-            >
-              <span className="inline-flex items-center gap-[7px]">
-                <Search className="h-[13.5px] w-[13.5px] shrink-0 text-ink-light" />
-                <span>搜索设置项</span>
-              </span>
-              <kbd className="rounded-[6px] bg-subtle px-[6px] py-[1px] font-mono text-[10px] font-medium text-ink-muted">
-                Ctrl+K
-              </kbd>
-            </button>
-          </div>
-        ) : null}
+      <button
+        type="button"
+        data-testid="settings-export-btn"
+        title={
+          canTransferSettings
+            ? '导出当前系统设置（支持 AES-256-GCM 口令加密携带 API 密钥）'
+            : '配置导出仅在桌面客户端中可用'
+        }
+        disabled={
+          !canTransferSettings ||
+          !canCallApi ||
+          !hasLoadedSettings ||
+          loading ||
+          saving ||
+          exportingSettings ||
+          pickingImportFile ||
+          importingSettings
+        }
+        onClick={() => {
+          setExportError(null);
+          setExportModalOpen(true);
+        }}
+        className="ling-settings-tool"
+      >
+        <Lock className="h-[12px] w-[12px] shrink-0 text-ink-secondary" />
+        <span>导出配置</span>
+      </button>
 
-        <div className="flex shrink-0 items-center gap-[8px]">
-          <button
-            type="button"
-            data-testid="settings-import-btn"
-            title={
-              canTransferSettings
-                ? '从配置文件一键导入系统设置（自动保留本机音频设备）'
-                : '配置导入仅在桌面客户端中可用'
-            }
-            disabled={
-              !canTransferSettings ||
-              !canCallApi ||
-              !hasLoadedSettings ||
-              loading ||
-              saving ||
-              exportingSettings ||
-              pickingImportFile ||
-              importingSettings
-            }
-            onClick={() => void handleStartImportSettings()}
-            className="inline-flex h-[32px] items-center gap-1.5 whitespace-nowrap rounded-full border border-border-soft bg-surface px-[13px] text-[12px] font-medium leading-[18px] text-ink-primary transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {pickingImportFile ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-            <span>导入配置</span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="settings-export-btn"
-            title={
-              canTransferSettings
-                ? '导出当前系统设置（支持 AES-256-GCM 口令加密携带 API 密钥）'
-                : '配置导出仅在桌面客户端中可用'
-            }
-            disabled={
-              !canTransferSettings ||
-              !canCallApi ||
-              !hasLoadedSettings ||
-              loading ||
-              saving ||
-              exportingSettings ||
-              pickingImportFile ||
-              importingSettings
-            }
-            onClick={() => {
-              setExportError(null);
-              setExportModalOpen(true);
-            }}
-            className="inline-flex h-[32px] items-center gap-1.5 whitespace-nowrap rounded-full border border-border-soft bg-surface px-[13px] text-[12px] font-medium leading-[18px] text-ink-primary transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Lock className="h-[12px] w-[12px] shrink-0 text-ink-secondary" />
-            <span>加密导出</span>
-          </button>
-
-          {activeCategory !== 'providers' || advancedMode ? (
-            <button
-              type="button"
-              aria-busy={saving}
-              disabled={!canCallApi || saving}
-              onClick={() => void handleSaveNonSensitive()}
-              className="xiaoqi-btn-primary inline-flex h-[32px] items-center gap-1.5 whitespace-nowrap rounded-full px-[15px] text-[12px] font-semibold leading-[18px] text-white transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-              <span>{saving ? '保存中…' : dirty ? '保存更改 *' : '保存更改'}</span>
-            </button>
-          ) : null}
-
-          <button
-            type="button"
-            onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
-            aria-label={resolvedTheme === 'dark' ? '切换到浅色外观' : '切换到深色外观'}
-            title={resolvedTheme === 'dark' ? '切换浅色外观' : '切换深色外观'}
-            className="inline-flex h-[32px] w-[32px] shrink-0 items-center justify-center rounded-full border border-border-soft bg-surface text-ink-secondary transition-colors hover:bg-subtle hover:text-ink-primary"
-          >
-            {resolvedTheme === 'dark' ? (
-              <Sun className="h-[14px] w-[14px]" />
-            ) : (
-              <Moon className="h-[14px] w-[14px]" />
-            )}
-          </button>
-        </div>
-      </header>
-
-      {/* Master-Detail Split Body: Floating 206px Left Category Card + Right Config Canvas */}
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden bg-canvas-alt px-5 pb-4 pt-1.5 md:flex-row dark:bg-canvas">
-        <aside
-          aria-label="设置分类导航"
-          data-testid="settings-sidebar"
-          className="flex w-full shrink-0 flex-col rounded-[14px] border border-hairline bg-surface p-2 md:h-full md:w-[206px] md:border-r md:border-hairline"
+      {activeCategory !== 'providers' || advancedMode ? (
+        <button
+          type="button"
+          aria-busy={saving}
+          disabled={!canCallApi || saving}
+          onClick={() => void handleSaveNonSensitive()}
+          className="ling-settings-tool ling-action"
         >
-          <nav className="flex flex-row gap-1 overflow-x-auto md:flex-1 md:flex-col md:overflow-y-auto">
+          {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+          <span>{saving ? '保存中…' : dirty ? '保存更改 *' : '保存更改'}</span>
+        </button>
+      ) : null}
+    </div>
+  );
+
+  return (
+    <div data-testid="settings-page" className="ling-settings flex h-full min-h-0 w-full flex-col">
+      <div className="ling-settings-split">
+        <aside aria-label="设置分类导航" data-testid="settings-sidebar"
+          className="ling-settings-nav bg-surface md:border-r">
+          <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
+            <h2 className="sr-only">系统设置分类</h2>
             {SETTINGS_CATEGORIES.map((cat) => {
               const active = activeCategory === cat.id;
               const CatIcon = cat.icon;
@@ -1524,7 +1482,7 @@ export function SettingsPage({
                   aria-current={active ? 'page' : undefined}
                   onClick={() => setActiveCategory(cat.id)}
                   className={cn(
-                    'flex shrink-0 items-center gap-[9px] rounded-[8px] px-[11px] py-[9px] text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30',
+                    'ling-settings-nav-item flex shrink-0 items-center gap-2.5 rounded-[10px] text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30',
                     active
                       ? 'bg-brand-soft text-brand'
                       : 'text-ink-primary hover:bg-subtle',
@@ -1532,7 +1490,7 @@ export function SettingsPage({
                 >
                   <CatIcon
                     className={cn(
-                      'h-[15px] w-[15px] shrink-0',
+                      'h-[17px] w-[17px] shrink-0',
                       active ? 'text-brand' : 'text-ink-muted',
                     )}
                     aria-hidden="true"
@@ -1550,14 +1508,19 @@ export function SettingsPage({
               );
             })}
           </nav>
+          <div className="ling-settings-guide">
+            <Ling pose={activeCategory === 'audio' ? 'listen' : 'study'} size={112} />
+            <strong className="inline-flex items-center gap-1.5 text-[13px]">
+              <Lock size={14} aria-hidden="true" />本机密钥保护
+            </strong>
+            <p className="mt-1 text-xs text-ink-muted">
+              {encryptionEnabled ? '系统加密可用' : !bridgeAvailable ? '请在桌面端查看' : '未确认加密可用'}
+            </p>
+          </div>
         </aside>
-
-        {/* Right Full-Width Workspace */}
-        <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-transparent">
-          {/* Scrollable Full-Width Settings Content */}
-          <div className="flex flex-1 flex-col overflow-y-auto pr-[2px]">
-            <div data-testid="settings-content-container" className="flex min-h-full w-full flex-col space-y-4 pb-2">
-
+        <section className="ling-settings-detail" aria-label="设置详情">
+          <SettingsToolbar.Provider value={tools}>
+            <div data-testid="settings-content-container" className="w-full space-y-4">
         {!bridgeAvailable &&
         !isFigmaDemoRoute() &&
         (activeCategory === 'providers' || activeCategory === 'network') ? (
@@ -1583,38 +1546,19 @@ export function SettingsPage({
         {/* TAB 1: 模型与服务商 (Figma Screen E Provider Hub + Advanced Mode) */}
         {/* ================================================================ */}
         {activeCategory === 'providers' ? (
-          <div
-            className="flex min-h-full flex-1 flex-col gap-[12px]"
-            data-testid="settings-panel-providers"
-          >
-            {advancedMode ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-hairline bg-surface px-[20px] py-[14px] shadow-card">
-                <div>
-                  <div className="text-[14px] font-bold text-ink-primary">
-                    高级混搭模式
-                  </div>
-                  <p className="mt-0.5 text-[12px] text-ink-secondary">
-                    可分别为语音识别、主备大模型与知识库向量化独立指定不同服务商
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  data-testid="settings-advanced-mode-toggle"
-                  onClick={() => setAdvancedMode(false)}
-                  aria-label="切换高级混搭模式"
-                  className="inline-flex items-center gap-1.5 rounded-[8px] border border-border-soft bg-surface px-[12px] py-[6px] text-[12.5px] font-medium text-brand transition-colors hover:bg-brand-soft dark:text-brand-hover"
-                >
-                  <span>返回服务商聚合推荐</span>
-                </button>
-              </div>
-            ) : null}
-
+          <div className="flex min-w-0 flex-col gap-4" data-testid="settings-panel-providers">
+            <SettingsPageHeader
+              title={advancedMode ? '主备档案' : '模型与服务商'}
+              description={advancedMode ? '为识别、主备解释模型与向量检索分别配置服务商。' : ''}
+              badge={mockActive ? <MockModeBadge compact /> : null}
+              actions={advancedMode && (
+                <button type="button" data-testid="settings-advanced-mode-toggle"
+                  onClick={() => setAdvancedMode(false)} aria-label="切换高级混搭模式"
+                  className="ling-settings-tool">返回服务商聚合推荐</button>
+              )}
+            />
             {!advancedMode ? (
-              /* ---------- Provider Hub Mode (Xiaoqi Screen 07 1:1 Fidelity) ---------- */
-              <div
-                className="flex min-h-full flex-1 flex-col gap-[14px]"
-                data-testid="provider-hub-view"
-              >
+              <div className="ling-provider-grid" data-testid="provider-hub-view">
                 {(() => {
                   const asrTestResult = connectivityResults[connectivityKey('asr')];
                   const volcConfigured =
@@ -1634,50 +1578,21 @@ export function SettingsPage({
 
                   return (
                     <>
-                      {/* Card 1: Volcengine Seed-ASR 2.0 Hero Card + 82x82 Tilted 12deg Crystal Acoustic Chip */}
-                      <section
-                        data-testid="provider-hub-volcengine"
-                        className="relative overflow-hidden rounded-[16px] border-[1.3px] border-[#BDD6FB] bg-[linear-gradient(112deg,#E8F2FF_0%,#EEF4FE_52%,#E3ECFD_78%,#EAE8FE_100%)] px-[22px] pb-[16px] pt-[18px] shadow-[0_6px_22px_rgba(37,99,235,0.06)] dark:border-callout-border dark:bg-surface dark:bg-none"
-                      >
-                        {/* Studio-Grade Tilted 3D Crystal Acoustic Chip Stage (pure CSS/SVG, zero raster PNG, clear of buttons) */}
-                        <div
-                          className="pointer-events-none absolute right-[68px] top-[14px] z-0 hidden select-none md:block"
-                          aria-hidden="true"
-                        >
-                          <div className="pointer-events-none absolute -inset-5 rounded-full bg-[radial-gradient(circle,rgba(59,130,246,0.28)_0%,rgba(99,102,241,0.10)_42%,rgba(59,130,246,0)_74%)]" />
-                          <div className="pointer-events-none relative flex h-[82px] w-[82px] rotate-[12deg] items-center justify-center rounded-[20px] border-[1.5px] border-white/95 bg-[linear-gradient(145deg,rgba(255,255,255,0.92)_0%,rgba(235,244,255,0.82)_55%,rgba(214,230,255,0.72)_100%)] shadow-[0_14px_30px_-6px_rgba(37,99,235,0.24),0_4px_10px_rgba(59,130,246,0.12),inset_0_1.5px_2px_rgba(255,255,255,0.95),inset_0_-3px_6px_rgba(147,197,253,0.38)] backdrop-blur-md">
-                            <div className="pointer-events-none absolute inset-[2px] rounded-[18px] bg-[linear-gradient(135deg,rgba(255,255,255,0.75)_0%,rgba(255,255,255,0)_48%)]" />
-                            <svg
-                              viewBox="0 0 46 44"
-                              className="relative z-[1] h-[44px] w-[46px]"
-                              aria-hidden="true"
-                            >
-                              <defs>
-                                <linearGradient id="st-chip-wave" x1="0%" y1="0%" x2="0%" y2="100%">
-                                  <stop offset="0%" stopColor="#1D4ED8" />
-                                  <stop offset="100%" stopColor="#60A5FA" />
-                                </linearGradient>
-                              </defs>
-                              <rect x="3" y="16" width="3.5" height="12" rx="1.75" fill="#93C5FD" />
-                              <rect x="9.5" y="10" width="3.5" height="24" rx="1.75" fill="#60A5FA" />
-                              <rect x="16" y="4" width="3.5" height="36" rx="1.75" fill="url(#st-chip-wave)" />
-                              <rect x="22.5" y="8" width="3.5" height="28" rx="1.75" fill="#2563EB" />
-                              <rect x="29" y="3" width="3.5" height="38" rx="1.75" fill="url(#st-chip-wave)" />
-                              <rect x="35.5" y="12" width="3.5" height="20" rx="1.75" fill="#60A5FA" />
-                              <rect x="42" y="17" width="3.5" height="10" rx="1.75" fill="#93C5FD" />
-                            </svg>
-                          </div>
+                      <section data-testid="provider-hub-volcengine"
+                        className="ling-provider-card ling-provider-asr">
+                        <div className="ling-provider-wave" aria-hidden="true">
+                          {Array.from({ length: 51 }, (_, n) => (
+                            <span key={n} style={{ height: (8 + Math.sin(Math.PI*n/50) *
+                              (.72 + .28*Math.cos(n/2.5))*79*(n%3 === 0 ? .67 : 1)) + '%' }} />
+                          ))}
                         </div>
-
-                        {/* Top Badge Row + Corner Circular Arrow */}
-                        <div className="relative z-[2] flex items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-[7px] pr-[96px]">
-                            <span className="rounded-full bg-[#E0ECFE] px-[10px] py-[2.5px] text-[10.5px] font-bold leading-[15px] text-[#1D4ED8] dark:bg-brand-soft dark:text-brand-hover">
-                              豆包 · 语音识别
-                            </span>
-                            <span className="rounded-full bg-[#EDE9FE] px-[10px] py-[2.5px] text-[10.5px] font-bold leading-[15px] text-[#6D28D9] dark:bg-purple-500/20 dark:text-purple-200">
-                              主力推荐 · 极速流式
-                            </span>
+                        <div className="relative flex items-center gap-3">
+                          <span className="ling-service-icon"><AudioLines size={24} aria-hidden="true" /></span>
+                          <div className="min-w-0">
+                            <h3 className="text-base font-semibold text-ink-primary">语音识别</h3>
+                            <p className="mt-0.5 text-[13px] text-ink-muted">火山引擎 · 豆包 Seed-ASR 2.0</p>
+                          </div>
+                          <div className="ml-auto flex shrink-0 items-center">
                             {volcConnected ? (
                               <span className="tabular-nums-strict inline-flex items-center gap-[5px] rounded-full bg-[#DCFCE7] px-[9px] py-[2.5px] text-[10.5px] font-bold leading-[15px] text-[#15803D] dark:bg-success-soft dark:text-status-success">
                                 <span className="h-[6px] w-[6px] rounded-full bg-[#15803D] dark:bg-status-success" />
@@ -1705,19 +1620,10 @@ export function SettingsPage({
                             <ArrowUpRight className="h-[14px] w-[14px]" />
                           </button>
                         </div>
-
-                        {/* Title + 1-Line Subtitle */}
-                        <div className="relative z-[2] mt-[8px] pr-[112px]">
-                          <h2 className="text-[20px] font-bold leading-[27px] tracking-[-0.02em] text-[#0F172A] dark:text-ink-primary">
-                            火山引擎 · 豆包 Seed-ASR 2.0
-                          </h2>
-                          <p className="mt-[2px] truncate text-[12px] leading-[17px] text-[#475569] dark:text-ink-secondary">
-                            超低延迟全双工语音识别，支持中英混合与业务热词实时注入
-                          </p>
-                        </div>
-
-                        {/* Single-Row Compact .asr-controls */}
-                        <div className="relative z-[2] mt-[16px] flex flex-wrap items-center gap-[9px] lg:flex-nowrap">
+                        <p className="relative mt-3 text-[13px] text-ink-secondary">
+                          双向流式识别，支持中英混合与业务热词注入
+                        </p>
+                        <div className="ling-asr-controls">
                           <div className="relative flex h-[38px] min-w-[180px] flex-1 items-center gap-[6px] rounded-[10px] border border-[#CFE0FA] bg-white/95 pl-[12px] pr-[8px] shadow-[0_1px_3px_rgba(37,99,235,0.04)] transition-colors focus-within:border-brand dark:border-border-soft dark:bg-canvas">
                             <label
                               htmlFor="hub-volc-key"
@@ -1824,27 +1730,26 @@ export function SettingsPage({
                         {/* Bottom Security Footnote (zero DPAPI/safeStorage wording inside providers panel) */}
                         <div className="relative z-[2] mt-[10px] flex items-center gap-[5px] text-[11px] font-medium leading-[15px] text-[#64748B] dark:text-ink-muted">
                           <Lock className="h-[11.5px] w-[11.5px] shrink-0 text-[#64748B] dark:text-ink-muted" />
-                          <span>密钥由本机系统加密保护，永不明文落盘</span>
+                          <span>{encryptionEnabled ? '密钥由本机系统加密保护' : '保存密钥需要本机系统加密服务'}</span>
                         </div>
                       </section>
 
-                      {/* Card 2 Container: Side-by-Side Equal-Height LLM & Embedding Cards + Pinned Footer Bar */}
                       <div
                         data-testid="provider-hub-dashscope"
                         className="flex flex-1 flex-col gap-[14px]"
                       >
-                        <div className="grid grid-cols-1 gap-[14px] lg:grid-cols-2">
+                        <div className="ling-provider-pair">
                           {/* Left Card: 语义解释大模型 LLM（严格隔离：不含 Embedding/向量） */}
-                          <section className="flex min-h-[242px] flex-col justify-between gap-[12px] rounded-[14px] border border-[#E2E9F5] bg-surface p-[18px] shadow-[0_2px_10px_rgba(15,23,42,0.03)] dark:border-hairline">
+                          <section className="ling-provider-card">
                             <div>
                               <div className="flex items-center justify-between gap-2">
-                                <h3 className="text-[15px] font-bold leading-[20px] text-ink-primary">
-                                  语义解释大模型 LLM
+                                <h3 className="flex items-center gap-2.5 text-base font-semibold text-ink-primary">
+                                  <span className="ling-service-icon ling-service-llm"><Sparkles size={21} aria-hidden="true" /></span>
+                                  实时解释
                                 </h3>
                                 <button
                                   type="button"
-                                  data-testid="settings-advanced-mode-toggle"
-                                  aria-label="切换高级混搭模式"
+                                  aria-label="单独配置实时解释模型"
                                   title="切换高级混搭模式"
                                   onClick={() => setAdvancedMode(true)}
                                   className="inline-flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-full border border-[#E2E9F5] bg-[#F8FAFC] text-[#475569] transition-colors hover:border-brand hover:text-brand dark:border-border-soft dark:bg-canvas dark:text-ink-secondary"
@@ -1871,7 +1776,7 @@ export function SettingsPage({
                               <div>
                                 <label
                                   htmlFor="hub-dashscope-llm-model"
-                                  className="sr-only"
+                                  className="mb-1.5 block text-xs text-ink-muted"
                                 >
                                   实时解释与纪要模型
                                 </label>
@@ -1948,11 +1853,12 @@ export function SettingsPage({
                           </section>
 
                           {/* Right Card: 知识库向量化 Embedding（严格隔离：不含 LLM/大模型） */}
-                          <section className="flex min-h-[242px] flex-col justify-between gap-[12px] rounded-[14px] border border-[#E2E9F5] bg-surface p-[18px] shadow-[0_2px_10px_rgba(15,23,42,0.03)] dark:border-hairline">
+                          <section className="ling-provider-card">
                             <div>
                               <div className="flex items-center justify-between gap-2">
-                                <h3 className="text-[15px] font-bold leading-[20px] text-ink-primary">
-                                  知识库向量化 Embedding
+                                <h3 className="flex items-center gap-2.5 text-base font-semibold text-ink-primary">
+                                  <span className="ling-service-icon ling-service-index"><Layers size={21} aria-hidden="true" /></span>
+                                  知识库向量化
                                 </h3>
                                 <button
                                   type="button"
@@ -1986,7 +1892,7 @@ export function SettingsPage({
                               <div>
                                 <label
                                   htmlFor="hub-dashscope-embed-model"
-                                  className="sr-only"
+                                  className="mb-1.5 block text-xs text-ink-muted"
                                 >
                                   知识库向量化模型
                                 </label>
@@ -2005,23 +1911,22 @@ export function SettingsPage({
                                 </select>
                               </div>
 
-                              <div className="flex h-[36px] items-center gap-[8px] rounded-[10px] border border-[#BBF7D0] bg-[#ECFDF5] px-[12px] text-[12px] font-semibold leading-[17px] text-[#15803D] dark:border-status-success/30 dark:bg-success-soft dark:text-status-success">
-                                <CheckCircle2 className="h-[15px] w-[15px] shrink-0" />
-                                <span className="truncate">本地 LanceDB + BM25 混合索引已就绪</span>
+                              <div className="flex h-9 items-center gap-2 rounded-[10px] bg-subtle px-3 text-xs text-ink-secondary">
+                                <Layers size={15} aria-hidden="true" />
+                                <span className="truncate">本地向量与 BM25 混合索引</span>
                               </div>
                             </div>
 
                             <p className="text-[11.5px] leading-[16px] text-[#64748B] dark:text-ink-muted">
-                              知识库切块检索与引用溯源由本地索引直接加速
+                              使用云端向量模型时，文档分块会发送至服务商
                             </p>
                           </section>
                         </div>
 
-                        {/* Pinned Bottom Action Bar (.st-footer-bar — Screen 07 1:1 Fidelity) */}
                         <div className="mt-auto flex min-h-[54px] shrink-0 flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[#DCE5F2] bg-surface px-[18px] py-[8px] shadow-[0_2px_8px_rgba(37,99,235,0.03)] dark:border-hairline">
                           <div className="flex items-center gap-[8px] text-[12px] font-medium text-[#334155] dark:text-ink-secondary">
                             <ShieldCheck className="h-[15px] w-[15px] shrink-0 text-[#2563EB] dark:text-brand-hover" />
-                            <span>本机系统加密已激活 · 支持加密跨机迁移</span>
+                            <span>{encryptionEnabled ? '本机系统加密可用 · 支持加密跨机迁移' : '携带密钥迁移时需要系统加密服务'}</span>
                           </div>
                           <div className="flex items-center gap-[8px]">
                             <button
@@ -2035,16 +1940,16 @@ export function SettingsPage({
                                 }
                                 toast.info('已恢复为已保存配置');
                               }}
-                              className="rounded-full border border-[#DCE5F2] bg-white px-[14px] py-[6px] text-[12px] font-medium text-[#475569] transition-colors hover:bg-subtle hover:text-ink-primary disabled:opacity-50 dark:border-border-soft dark:bg-canvas dark:text-ink-secondary"
+                              className="rounded-[10px] border border-hairline bg-white px-[14px] py-[6px] text-[12px] font-medium text-[#475569] transition-colors hover:bg-subtle hover:text-ink-primary disabled:opacity-50 dark:border-border-soft dark:bg-canvas dark:text-ink-secondary"
                             >
-                              恢复默认
+                              恢复已保存配置
                             </button>
                             <button
                               type="button"
                               aria-busy={saving}
                               disabled={!canCallApi || saving}
                               onClick={() => void handleSaveNonSensitive()}
-                              className="xiaoqi-btn-primary rounded-full px-[17px] py-[6px] text-[12px] font-semibold text-white transition-opacity hover:opacity-95 disabled:opacity-50"
+                              className="ling-action rounded-[10px] px-[17px] py-[6px] text-[12px] font-semibold text-white transition-opacity hover:opacity-95 disabled:opacity-50"
                             >
                               {saving ? '保存中…' : '保存设置'}
                               <span className="sr-only"> 保存更改</span>
@@ -2052,7 +1957,6 @@ export function SettingsPage({
                           </div>
                         </div>
 
-                        {/* Collapsed Secondary Disclosure: Backup ASR, Runtime Indicators & Quick Presets (preserved for Vitest & power users) */}
                         <details className="rounded-[10px] border border-transparent px-[4px] py-[2px] text-[11px] text-ink-muted open:border-[#DCE5F2] open:bg-white/75 open:px-[14px] open:py-[8px] dark:open:border-hairline dark:open:bg-surface/80">
                           <summary className="cursor-pointer select-none font-medium text-ink-secondary hover:text-ink-primary">
                             备选 ASR 引擎、能力状态与快速预设方案
@@ -2160,7 +2064,7 @@ export function SettingsPage({
               /* ---------- Advanced Mix-and-Match Mode ---------- */
               <div className="space-y-5" data-testid="provider-advanced-view">
                 {/* Advanced 1: ASR */}
-                <section className="rounded-xl border border-hairline bg-surface p-5 shadow-soft">
+                <section className="rounded-2xl border border-hairline bg-surface p-5">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
                       <Mic className="h-4 w-4 text-brand dark:text-brand-hover" />
@@ -2480,7 +2384,7 @@ export function SettingsPage({
                 </section>
 
                 {/* Advanced 2: Multi-LLM Profiles */}
-                <section className="rounded-xl border border-hairline bg-surface p-5 shadow-soft">
+                <section className="rounded-2xl border border-hairline bg-surface p-5">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
                       <Cpu className="h-4 w-4 text-brand dark:text-brand-hover" />
@@ -2621,7 +2525,7 @@ export function SettingsPage({
                             </div>
                           </div>
 
-                          <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
+                          <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-4">
                             <div>
                               <label className="block text-[11px] font-medium text-ink-secondary">
                                 档案名称
@@ -2751,7 +2655,7 @@ export function SettingsPage({
                 </section>
 
                 {/* Advanced 3: Embedding */}
-                <section className="rounded-xl border border-hairline bg-surface p-5 shadow-soft">
+                <section className="rounded-2xl border border-hairline bg-surface p-5">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
                       <Sparkles className="h-4 w-4 text-brand dark:text-brand-hover" />
@@ -2899,7 +2803,6 @@ export function SettingsPage({
               </div>
             )}
 
-            {/* Xiaoqi Screen 07 Footer Action Bar for Advanced Mode (Hub mode shows above-the-fold footer bar) */}
             {advancedMode ? (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[#E2E9F5] bg-surface px-[20px] py-[12px] shadow-[0_2px_8px_rgba(37,99,235,0.03)] dark:border-hairline">
                 <span className="text-[12px] text-ink-muted">
@@ -2917,16 +2820,16 @@ export function SettingsPage({
                       }
                       toast.info('已恢复为已保存配置');
                     }}
-                    className="rounded-full border border-[#DCE5F2] bg-surface px-[14px] py-[6px] text-[12.5px] font-medium text-ink-secondary transition-colors hover:bg-subtle hover:text-ink-primary disabled:opacity-50 dark:border-border-soft"
+                    className="rounded-[10px] border border-hairline bg-surface px-[14px] py-[6px] text-[12.5px] font-medium text-ink-secondary transition-colors hover:bg-subtle hover:text-ink-primary disabled:opacity-50 dark:border-border-soft"
                   >
-                    恢复默认
+                    恢复已保存配置
                   </button>
                   <button
                     type="button"
                     aria-busy={saving}
                     disabled={!canCallApi || saving}
                     onClick={() => void handleSaveNonSensitive()}
-                    className="xiaoqi-btn-primary rounded-full px-[16px] py-[6px] text-[12.5px] font-semibold text-white transition-opacity hover:opacity-95 disabled:opacity-50"
+                    className="ling-action rounded-[10px] px-[16px] py-[6px] text-[12.5px] font-semibold text-white transition-opacity hover:opacity-95 disabled:opacity-50"
                   >
                     {saving ? '保存中…' : '保存设置'}
                   </button>
@@ -3018,9 +2921,14 @@ export function SettingsPage({
           />
         ) : null}
 
-        {activeCategory === 'mcp' ? <McpSettingsPanel /> : null}
+        {activeCategory === 'mcp' ? (
+          <>
+            <SettingsPageHeader title="MCP / 智能体接入" description="查看只读工具与本机接入配置，检查连接状态。" />
+            <McpSettingsPanel />
+          </>
+        ) : null}
             </div>
-          </div>
+          </SettingsToolbar.Provider>
         </section>
       </div>
 

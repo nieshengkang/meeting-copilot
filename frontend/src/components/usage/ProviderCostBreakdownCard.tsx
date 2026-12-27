@@ -33,12 +33,13 @@ export interface ProviderCostBreakdownCardProps {
 }
 
 export interface ProviderCostShareGaugeCardProps {
+  rangeLabel: string;
   data: UsageByProviderResponse | null;
   summaryFallback: UsageSummaryResponse | null;
   loading: boolean;
 }
 
-const GAUGE_COLORS = ['#1D62F0', '#29B6D8', '#686DF2'];
+const GAUGE_COLORS = ['#347af5', '#15b5b6', '#8a71f4'];
 const AMBER_PILL_COLOR = '#F59E0B';
 
 function formatShortGaugeLabel(
@@ -56,61 +57,6 @@ function formatShortGaugeLabel(
   return full.replace(/\s*\([^)]*\)/g, '').slice(0, 14);
 }
 
-function polarPoint(cx: number, cy: number, radius: number, deg: number): [number, number] {
-  const rad = (deg * Math.PI) / 180;
-  return [cx + radius * Math.cos(rad), cy + radius * Math.sin(rad)];
-}
-
-function buildAnnularSectorPath(
-  cx: number,
-  cy: number,
-  rInner: number,
-  rOuter: number,
-  startDeg: number,
-  endDeg: number,
-  cornerR = 5,
-): string {
-  const span = Math.max(4, endDeg - startDeg);
-  const cr = Math.max(
-    0.5,
-    Math.min(
-      cornerR,
-      ((span - 2) * (Math.PI / 180) * rInner) / 2.2,
-      (rOuter - rInner) / 2.2,
-    ),
-  );
-  const dOut = (cr / rOuter) * (180 / Math.PI);
-  const dIn = (cr / rInner) * (180 / Math.PI);
-  const largeOuter = endDeg - dOut - (startDeg + dOut) > 180 ? 1 : 0;
-  const largeInner = endDeg - dIn - (startDeg + dIn) > 180 ? 1 : 0;
-
-  const [inStartX, inStartY] = polarPoint(cx, cy, rInner + cr, startDeg);
-  const [outStartX, outStartY] = polarPoint(cx, cy, rOuter - cr, startDeg);
-  const [cOutStartX, cOutStartY] = polarPoint(cx, cy, rOuter, startDeg);
-  const [outArc0X, outArc0Y] = polarPoint(cx, cy, rOuter, startDeg + dOut);
-  const [outArc1X, outArc1Y] = polarPoint(cx, cy, rOuter, endDeg - dOut);
-  const [cOutEndX, cOutEndY] = polarPoint(cx, cy, rOuter, endDeg);
-  const [outEndX, outEndY] = polarPoint(cx, cy, rOuter - cr, endDeg);
-  const [inEndX, inEndY] = polarPoint(cx, cy, rInner + cr, endDeg);
-  const [cInEndX, cInEndY] = polarPoint(cx, cy, rInner, endDeg);
-  const [inArc1X, inArc1Y] = polarPoint(cx, cy, rInner, endDeg - dIn);
-  const [inArc0X, inArc0Y] = polarPoint(cx, cy, rInner, startDeg + dIn);
-  const [cInStartX, cInStartY] = polarPoint(cx, cy, rInner, startDeg);
-
-  return [
-    `M ${inStartX.toFixed(2)} ${inStartY.toFixed(2)}`,
-    `L ${outStartX.toFixed(2)} ${outStartY.toFixed(2)}`,
-    `Q ${cOutStartX.toFixed(2)} ${cOutStartY.toFixed(2)} ${outArc0X.toFixed(2)} ${outArc0Y.toFixed(2)}`,
-    `A ${rOuter} ${rOuter} 0 ${largeOuter} 1 ${outArc1X.toFixed(2)} ${outArc1Y.toFixed(2)}`,
-    `Q ${cOutEndX.toFixed(2)} ${cOutEndY.toFixed(2)} ${outEndX.toFixed(2)} ${outEndY.toFixed(2)}`,
-    `L ${inEndX.toFixed(2)} ${inEndY.toFixed(2)}`,
-    `Q ${cInEndX.toFixed(2)} ${cInEndY.toFixed(2)} ${inArc1X.toFixed(2)} ${inArc1Y.toFixed(2)}`,
-    `A ${rInner} ${rInner} 0 ${largeInner} 0 ${inArc0X.toFixed(2)} ${inArc0Y.toFixed(2)}`,
-    `Q ${cInStartX.toFixed(2)} ${cInStartY.toFixed(2)} ${inStartX.toFixed(2)} ${inStartY.toFixed(2)}`,
-    'Z',
-  ].join(' ');
-}
-
 interface GaugeSlice {
   key: string;
   label: string;
@@ -122,23 +68,20 @@ interface GaugeSlice {
 export function ProviderCostShareGaugeCard({
   data,
   summaryFallback,
+  rangeLabel,
   loading,
 }: ProviderCostShareGaugeCardProps) {
   const items = data?.items ?? [];
   const totalCost =
     data?.total.estimated_cost_cny ?? summaryFallback?.total.estimated_cost_cny ?? 0;
 
-  const { arcs, tailSlice, legendSlices } = (() => {
+  const legendSlices = (() => {
     const paid = [...items]
       .filter((it) => !it.is_mock && it.estimated_cost_cny > 0)
       .sort((a, b) => b.estimated_cost_cny - a.estimated_cost_cny);
 
     if (paid.length === 0 || totalCost <= 0) {
-      return {
-        arcs: [] as Array<GaugeSlice & { path: string }>,
-        tailSlice: null as GaugeSlice | null,
-        legendSlices: [] as GaugeSlice[],
-      };
+      return [];
     }
 
     const totalPaid = paid.reduce((acc, it) => acc + it.estimated_cost_cny, 0) || totalCost;
@@ -197,118 +140,51 @@ export function ProviderCostShareGaugeCard({
           }
         : null;
 
-    // Allocate angular spans across [180, 344] with 5deg gaps so amber pill at y=93 stays cleanly isolated
-    const startAngle = 180;
-    const endAngle = 344;
-    const gapDeg = 5;
-    const totalAvailable = endAngle - startAngle - gapDeg * Math.max(0, mainSlices.length - 1);
-    const minArc = Math.min(18, totalAvailable / Math.max(1, mainSlices.length));
-    const mainSum = mainSlices.reduce((acc, s) => acc + s.cost, 0) || 1;
-    const rawSpans = mainSlices.map((s) =>
-      Math.max(minArc, (s.cost / mainSum) * totalAvailable),
-    );
-    const spanSum = rawSpans.reduce((a, b) => a + b, 0);
-    const normSpans = rawSpans.map((sp) => (sp / spanSum) * totalAvailable);
-
-    let cursor = startAngle;
-    const arcList = mainSlices.map((s, idx) => {
-      const a0 = cursor;
-      const a1 = idx === mainSlices.length - 1 ? endAngle : a0 + normSpans[idx];
-      cursor = a1 + gapDeg;
-      return {
-        ...s,
-        path: buildAnnularSectorPath(110, 100, 66, 84, a0, a1, 3.5),
-      };
-    });
-
-    return {
-      arcs: arcList,
-      tailSlice: tail,
-      legendSlices: tail ? [...mainSlices, tail] : mainSlices,
-    };
+    return tail ? [...mainSlices, tail] : mainSlices;
   })();
 
-  const formattedTotal = formatCostDisplay(totalCost);
+  const total = legendSlices.reduce((sum, item) => sum + item.cost, 0);
+  let cost = 0;
+  const stops = legendSlices.map(item => {
+    const from = cost;
+    cost += item.cost;
+    return `${item.color} ${100 * from / total}% ${100 * cost / total}%`;
+  });
 
   return (
-    <section className="flex min-w-0 flex-col justify-between gap-[10px] overflow-hidden rounded-[16px] border border-white/90 bg-white/90 px-[18px] py-[16px] shadow-[0_2px_12px_rgba(37,99,235,0.04)] backdrop-blur-md dark:border-hairline dark:bg-surface">
-      <div className="flex items-center justify-between gap-2">
-        <div>
-          <h3 className="text-[14.5px] font-bold leading-[20px] text-ink-primary">
-            服务商费用构成
-          </h3>
-          <p className="text-[11px] text-ink-muted">按非演示云端账单占比分布</p>
-        </div>
-        <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#EFF6FF] text-brand dark:bg-subtle dark:text-brand-hover">
-          <PieChart className="h-3.5 w-3.5" />
-        </span>
+    <section className="ling-usage-panel ling-usage-share">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2 text-base font-semibold">
+          服务商费用构成
+          <PieChart className="text-brand" size={16} />
+        </h3>
+        <span className="text-xs text-ink-muted">{rangeLabel} · 不含演示用量</span>
       </div>
-
       {loading && !data ? (
-        <div className="flex min-h-[160px] items-center justify-center text-xs text-ink-muted">
-          正在汇总服务商占比…
-        </div>
-      ) : arcs.length === 0 ? (
-        <div className="flex min-h-[160px] flex-col items-center justify-center gap-1 rounded-[12px] bg-canvas/80 px-4 py-5 text-center text-xs text-ink-muted">
-          <span>暂无非演示云端费用占比记录</span>
-          <span className="text-[11px]">仅在有真实调用估算成本后绘制仪表占比</span>
+        <div className="m-auto text-xs text-ink-muted">正在汇总服务商占比…</div>
+      ) : !legendSlices.length ? (
+        <div className="m-auto text-center text-xs leading-6 text-ink-muted">
+          <p>暂无非演示云端费用占比记录</p>
+          <p>仅在有真实调用估算成本后绘制费用占比</p>
         </div>
       ) : (
-        <>
-          <div className="relative mx-auto flex w-full max-w-[232px] flex-col items-center pt-0.5">
-            <svg
-              viewBox="0 0 220 112"
-              className="h-[112px] w-[220px] overflow-visible"
-              role="img"
-              aria-label="服务商费用构成半圆仪"
-            >
-              {arcs.map((arc) => (
-                <path key={arc.key} d={arc.path} fill={arc.color} stroke="none" />
-              ))}
-              {tailSlice ? (
-                <rect
-                  x="176"
-                  y="93"
-                  width="18"
-                  height="7"
-                  rx="3.5"
-                  fill={AMBER_PILL_COLOR}
-                />
-              ) : null}
-            </svg>
-            <div className="pointer-events-none absolute inset-x-0 bottom-[10px] flex flex-col items-center text-center">
-              <span className="text-[10.5px] font-medium text-[#64748B] dark:text-ink-muted">
-                估算总支出
-              </span>
-              <span className="tabular-nums-strict text-[19px] font-extrabold leading-[23px] tracking-[-0.02em] text-[#0F172A] dark:text-ink-primary">
-                {formattedTotal}
-              </span>
+        <div className="ling-share-layout">
+          <div className="ling-share-ring" style={{ background: `conic-gradient(${stops.join(', ')})` }}>
+            <div>
+              <span className="text-xs text-ink-muted">预估费用</span>
+              <strong>{formatCostDisplay(totalCost)}</strong>
             </div>
           </div>
-
-          <div className="grid grid-cols-1 gap-[6px] border-t border-hairline/70 pt-2 sm:grid-cols-2">
-            {legendSlices.map((item) => (
-              <div
-                key={item.key}
-                className="flex min-w-0 items-center justify-between gap-2 overflow-hidden rounded-[8px] bg-[#F8FAFC]/85 px-2.5 py-1.5 text-[11px] dark:bg-canvas/70"
-              >
-                <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                  <span
-                    className="h-[7px] w-[7px] shrink-0 rounded-full"
-                    style={{ backgroundColor: item.color }}
-                    aria-hidden="true"
-                  />
-                  <span className="min-w-0 truncate font-medium text-[#334155] dark:text-ink-primary">
-                    {item.label}
-                  </span>
-                </span>
-                <span className="tabular-nums-strict shrink-0 font-semibold text-[#0F172A] dark:text-ink-secondary">
-                  {item.pct.toFixed(1)}%
-                </span>
-              </div>
+          <ul className="grid min-w-0 flex-1 gap-4">
+            {legendSlices.map(item => (
+              <li key={item.key} className="flex min-w-0 items-center gap-2 text-[13px]">
+                <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: item.color }} />
+                <span className="mr-auto break-words text-ink-secondary">{item.label}</span>
+                <strong>{item.pct.toFixed(1)}%</strong>
+              </li>
             ))}
-          </div>
-        </>
+          </ul>
+        </div>
       )}
     </section>
   );
@@ -352,12 +228,12 @@ export function ProviderCostBreakdownCard({
   return (
     <section
       data-testid={omitTestId ? undefined : 'usage-provider-breakdown-card'}
-      className="overflow-hidden rounded-[16px] border border-white/90 bg-white/90 shadow-[0_2px_12px_rgba(37,99,235,0.04)] backdrop-blur-md dark:border-hairline dark:bg-surface"
+      className="ling-usage-panel ling-provider-table overflow-hidden"
     >
       {/* Top Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline px-[20px] py-[9px]">
         <div className="flex flex-wrap items-center gap-2.5">
-          <h3 className="text-[14px] font-bold leading-[20px] text-ink-primary">
+          <h3 className="text-base font-semibold leading-[20px] text-ink-primary">
             服务商与模型费用拆分
           </h3>
           <span className="text-[11px] text-ink-muted">
@@ -396,7 +272,7 @@ export function ProviderCostBreakdownCard({
                   className={cn(
                     'rounded-[6px] px-[10px] py-[4px] text-[12px] leading-[16px] transition-colors',
                     active
-                      ? 'border border-hairline bg-surface font-medium text-ink-primary shadow-xs'
+                      ? 'border border-hairline bg-surface font-semibold text-brand shadow-xs'
                       : 'font-normal text-ink-secondary hover:text-ink-primary',
                   )}
                 >
@@ -431,7 +307,7 @@ export function ProviderCostBreakdownCard({
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full divide-y divide-hairline text-left text-[12px]">
-            <thead className="bg-canvas/70 text-[11px] font-medium text-ink-secondary">
+            <thead className="bg-subtle text-xs font-medium text-ink-secondary">
               <tr>
                 <th className="whitespace-nowrap px-[16px] py-[7px]">服务商与模型</th>
                 <th className="whitespace-nowrap px-[10px] py-[7px]">能力类型</th>
@@ -482,7 +358,7 @@ export function ProviderCostBreakdownCard({
                     <tr
                       key={rowKey}
                       data-testid={`usage-provider-row-${item.kind}-${item.provider}`}
-                      className={cn('h-[32px]', item.is_mock && 'bg-canvas/55')}
+                      className={cn('h-[40px]', item.is_mock && 'bg-canvas/55')}
                     >
                       <td className="whitespace-nowrap px-[16px]">
                         <div className="flex flex-nowrap items-center gap-1.5">

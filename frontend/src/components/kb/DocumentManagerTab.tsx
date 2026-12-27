@@ -7,6 +7,7 @@ import {
   FileUp,
   Loader2,
   RefreshCw,
+  ShieldCheck,
   Trash2,
   UploadCloud,
   XCircle,
@@ -83,7 +84,11 @@ function formatShortDate(iso: string): string {
 
 function DocumentStatusBadge({ doc }: { doc: KbDocumentSummary }) {
   if (doc.status === 'ready') {
-    return null;
+    return (
+      <span className="ling-kb-ready inline-flex shrink-0 items-center gap-1 text-xs text-status-success">
+        <CheckCircle2 size={13} />已就绪
+      </span>
+    );
   }
   if (doc.status === 'processing') {
     return (
@@ -236,11 +241,15 @@ export function DocumentManagerTab({
 
   return (
     <div className="space-y-[12px]">
-      <div
+      <details
         data-testid="kb-import-scope-card"
         className="rounded-[10px] border border-hairline bg-subtle/45 px-3 py-2 text-[11.5px] leading-[18px] text-ink-secondary"
       >
-        <p className="font-semibold text-ink-primary">导入前请知悉（数据发送范围）</p>
+        <summary className="cursor-pointer text-xs font-medium text-ink-secondary">
+          <ShieldCheck size={14} className="mr-1 inline-block text-brand" />
+          导入前请知悉（数据发送范围）
+          <span className="ml-1">文档分块发送至 {resolveEmbeddingTarget(settings).label}，术语抽取发送摘录至 {resolveLlmTarget(settings).label}。</span>
+        </summary>
         <p className="mt-0.5">
           导入、重建索引或重新解析会逐块发送文档分块正文（含章节路径）至当前 Embedding 服务；自动抽取术语会发送文档分块摘录至当前解释大模型。热词不发送文档正文，不代表其它链路也不发送。
         </p>
@@ -253,7 +262,7 @@ export function DocumentManagerTab({
           testIdPrefix="kb-import-scope"
           className="mt-1.5 space-y-1.5"
         />
-      </div>
+      </details>
       {externalFilterText === undefined ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex h-[34px] w-full items-center gap-[8px] rounded-[8px] border border-border-soft bg-surface px-[12px] transition-colors focus-within:border-brand sm:w-[290px]">
@@ -280,12 +289,12 @@ export function DocumentManagerTab({
         </div>
       ) : null}
 
-      {/* Screen C Compact Dashed Upload Bar (single-row crisp bar) */}
+      {/* The entire workspace also accepts dropped documents. */}
       <div className="flex items-center justify-between gap-2 rounded-[12px] border border-dashed border-[#BFDBFE] bg-[#F8FAFF] px-[13px] py-[8.5px] dark:border-callout-border dark:bg-surface">
         <div className="flex min-w-0 flex-1 items-center gap-[8px] text-[12px] leading-[17px] text-ink-secondary">
           <img src={iconUploadCloud} alt="" width={16} height={16} className="shrink-0" />
           <span className="truncate">
-            拖拽文件上传 · 支持 .docx / .xlsx / .pdf / .md / .csv
+            拖拽文件上传 · 支持 {KB_ALLOWED_FILE_DISPLAY} · ≤ 50 MB
           </span>
         </div>
         <button
@@ -422,7 +431,7 @@ export function DocumentManagerTab({
           />
         </div>
       ) : (
-        <div className="overflow-hidden rounded-[16px] border border-[#E2E9F5] bg-surface shadow-[0_2px_10px_rgba(37,99,235,0.03)] dark:border-hairline">
+        <div className="ling-kb-docs">
           <div className="w-full overflow-x-auto">
             <table
               data-testid="kb-document-table"
@@ -431,7 +440,7 @@ export function DocumentManagerTab({
               <thead className="bg-[#F8FAFD] text-[11.5px] font-semibold leading-[17px] text-ink-secondary dark:bg-canvas">
                 <tr>
                   <th className="px-[12px] py-[9px] font-semibold">文档名称</th>
-                  <th className="w-[66px] px-[4px] py-[9px] font-semibold">格式</th>
+                  <th className="w-[84px] px-[4px] py-[9px] font-semibold">格式</th>
                   <th className="w-[46px] px-[4px] py-[9px] font-semibold">切片</th>
                   <th className="w-[48px] px-[8px] py-[9px] text-right font-semibold">启用</th>
                 </tr>
@@ -473,7 +482,7 @@ export function DocumentManagerTab({
                                   void onPreview(doc.id);
                                 }}
                                 className={cn(
-                                  'block min-w-0 flex-1 truncate text-left text-[12.5px] leading-[17px] transition-colors',
+                                  'block min-w-0 flex-1 truncate text-left text-[14px] leading-5 transition-colors',
                                   isSelected
                                     ? 'font-bold text-brand dark:text-brand-hover'
                                     : 'font-medium text-ink-primary group-hover:text-brand dark:group-hover:text-brand-hover',
@@ -585,6 +594,13 @@ export function DocumentManagerTab({
                     </tr>
                   );
                 })}
+                {filteredDocuments.length === 0 && (
+                  <tr>
+                    <td colSpan={4} className="py-10 text-center text-sm text-ink-muted">
+                      当前知识库没有匹配的文档，请尝试其他名称、版本或格式。
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
