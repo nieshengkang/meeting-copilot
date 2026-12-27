@@ -112,8 +112,8 @@ def _combinations(locator, g, event, form, alternatives, *, source=None, cases=N
             spans = _spans(answer[name])
             require(spans not in semantic, "CONFLICT")
             semantic.add(spans)
-            for source, version, start, end in spans:
-                require(any((src, ver) == (source, version) and a <= start < end <= b
+            for span_source, version, start, end in spans:
+                require(any((src, ver) == (span_source, version) and a <= start < end <= b
                             for src, ver, a, b in proof), "CONFLICT")
         signature = call("digest", answer)
         require(signature not in distinct, "CONFLICT")

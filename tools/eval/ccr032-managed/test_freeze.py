@@ -252,6 +252,18 @@ class FreezeTests(TestCase):
         with self.assertRaises(Rejected):
             validate_calibration(s, g, items, judge_ref=JUDGE, case_criteria=criteria)
 
+    def test_two_equivalent_case_answers_keep_batch_identity(self):
+        s, g, m, labels, items, _, _ = fixture()
+        verified = verify(s, g, m, labels)
+        target = next(iter(verified))
+        item = items[target]
+        second = deepcopy(verified[target][0])
+        second["precondition"][0]["end"] += 1
+        verified[target].append(second)
+        item["alternatives"].append(dict(item["alternatives"][0], **second))
+        self.assertIn(target, validate_calibration(s, g, items, judge_ref=JUDGE,
+                                                   case_criteria=verified))
+
     def test_balanced_schedule_recomputed_from_master(self):
         _, _, m, _, _, cal, p = fixture()
         slots = verify_plan(m, p, cal)
