@@ -1,0 +1,43 @@
+Meeting Copilot | feat/wave23-ling-desktop-ui | 2026-12-27
+App changes: d30e9fb..17f1554   Skill package: a6c13f5
+
+  [PASS] NO_WILDCARD_BIND: checked 84 file(s), 0 violation(s)
+  [PASS] NO_CROSS_DOMAIN_IMPORT: checked 35 file(s), 0 violation(s)
+  [PASS] NO_API_DIRECT_SQLITE: checked 13 file(s), 0 violation(s)
+  [PASS] NO_PROVIDER_IMPORT_API: checked 12 file(s), 0 violation(s)
+  [PASS] NO_RENDERER_NODE_IMPORT: checked 96 file(s), 0 violation(s)
+
+Architecture gate PASSED: 5 checked rule(s), 0 skipped, 0 violations.
+Renderer + Electron typecheck: exit 0
+Test Files  84 passed (84)
+Tests  799 passed (799)
+Duration  91.57s (transform 16.49s, setup 41.07s, collect 426.52s, tests 193.08s, environment 214.18s, prepare 35.15s)
+Backend
+1463 passed, 1 warning in 359.74s (0:05:59)
+Wave 23 summary evidence
+1 passed in 3.93s
+PASS HistoryPage + FastAPI + SQLite + Worker, switch, cancel, copy, delete, reopen
+
+Vite + Electron: exit 0
+dist/assets/index-DNDXpRNV.js     1,218.74 kB │ gzip: 348.60 kB │ map: 4,032.72 kB
+✓ built in 11.32s
+Review build: exit 0
+✓ built in 17.44s
+engine.worker-DWb8Pa3b.js
+ReviewWorkspace-Ci4XsLEr.js
+
+Electron production | capture disabled | temporary data directory
+PASS isolated profile, bundled main, preload, Python ready and first launch
+PASS production profile with capture disabled, no demo shortcut, start blocked, settings reachable
+Electron development | mock capture and providers | temporary data directory
+PASS isolated profile, bundled main, preload, Python ready and first launch
+PASS five workspaces, no review entry in default build
+PASS test profile only, privacy confirmation, mock start
+PASS pause, cross-page pill, return, resume, cancel stop
+PASS native floating window, collapse, expand and return
+PASS confirmed stop
+PASS Ctrl+K, dark mode, sidebar collapse, F1, diagnostics, no page errors
+
+Gallery: 22 local links and decoded images
+Skill package: 4 files, ZIP CRC + contents + quick_validate passed
+70913155A31E49612F16C4807519CB8680BEAB5A0669A0C4566430A86A6D2934
