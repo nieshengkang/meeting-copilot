@@ -8,7 +8,7 @@ from threading import Lock
 from algorithms import call
 from channel import Handoff
 from registry import Permit, names
-from wire import Rejected, decode, encode, fields, ident, integer, require
+from wire import Rejected, decode, encode, fields, ident, integer, require, sha
 
 
 # Each entry is the *complete* field cut needed to perform this task. A missing
@@ -30,7 +30,7 @@ VIEWS = {
     ("A18", "Q"): ("quality", "snapshot rows"),
     ("A19", "X"): ("answer", "snapshot prompt"),
     ("A19", "Y"): ("answer", "snapshot prompt"),
-    ("A20", "Q"): ("blind", "snapshot rows"),
+    # Q at A20 can only see Blind.desk(). Never send a general selection.
     ("A20", "V"): ("check", "proof"),
     ("A21", "V"): ("review", "inventory rows"),
 }
@@ -168,6 +168,14 @@ class Assignment:
 
     def __init__(self, permit, data, *, recheck):
         self._permit, self._check = permit, recheck
+        self._task = None
+        if permit.stage == "A19":
+            try:
+                sealed = encode(dict(snapshot=data["snapshot"], prompt=data["prompt"]))
+                data = dict(data, **decode(sealed))
+                self._task = sha(sealed)
+            except Exception:
+                raise Rejected("DENIED") from None
         view = _project(permit, data, recheck=recheck)
         self._rows, self._sources = {}, {}
         for row in view["items"]:
@@ -188,6 +196,13 @@ class Assignment:
             require(self._bytes is not None, "DENIED")
             self._check(self._permit)
             return decode(self._bytes)
+
+    def matches(self, snapshot, prompt):
+        """A19 controller-only binding to the actual projected input and task."""
+        with self._lock:
+            require(self._bytes is not None and self._task is not None, "DENIED")
+            self._check(self._permit)
+            return self._task == sha(encode(dict(snapshot=snapshot, prompt=prompt)))
 
     def _positions(self, obj):
         if type(obj) is list:
@@ -218,7 +233,7 @@ class Assignment:
                 raise Rejected("DENIED") from None
 
     def _clear(self):
-        self._bytes = self._snapshot = None
+        self._bytes = self._task = self._snapshot = None
         self._rows.clear()
         self._sources.clear()
 

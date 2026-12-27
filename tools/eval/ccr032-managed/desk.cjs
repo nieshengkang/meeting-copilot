@@ -51,7 +51,13 @@ function validate(view) {
     requireOk(text(note.name) && text(note.value));
   }
   if (view.mode === 'check') requireOk(view.items.length > 0);
-  if (view.mode === 'blind') requireOk(view.items.length === 1);
+  if (view.mode === 'blind') {
+    const disposable = value => /^[0-9a-f]{32}$/.test(value);
+    requireOk(!view.notes.length && view.items.length === 1 && view.sources.length > 0 &&
+      view.items[0].label === '独立复核' && disposable(view.items[0].id));
+    view.sources.forEach((row, i) => requireOk(row.version === null &&
+      disposable(row.source) && row.label === '选段 ' + (i+1)));
+  }
   if (view.mode === 'discover' || view.mode === 'answer') {
     requireOk(!view.items.length && view.sources.length > 0);
     const primary = view.mode === 'discover' ? '标注规则' : '当前任务';
@@ -160,8 +166,8 @@ class DeskQueue {
         page, abort, close:() => clean(true),
         // Timed submission is locked through the separate answer controller.
         async finishAnswer(verifyLock) {
-          requireOk(state === 'answer' && !locked);
-          await guard();
+          // The active slot is already retired. Authenticate its terminal receipt.
+          requireOk(state === 'answer' && !finished && !locked);
           requireOk(await verifyLock() === true);
           locked = true;
           return clean(true);
@@ -175,4 +181,4 @@ class DeskQueue {
 }
 
 const current = new DeskQueue();
-module.exports = {DeskQueue, openDesk: options => current.open(options)};
+module.exports = {DeskQueue, validate, openDesk: options => current.open(options)};

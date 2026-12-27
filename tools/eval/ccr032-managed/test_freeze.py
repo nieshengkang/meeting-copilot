@@ -362,3 +362,7 @@ class FreezeTests(TestCase):
             x.commit("start_timing", start)
             with self.assertRaises(Rejected):
                 x.commit("start_timing", start)
+            self.assertTrue(x.controller.recheck_release("start_timing"))
+            expiry = 90000
+            with self.assertRaises(Rejected):
+                x.controller.recheck_release("start_timing")

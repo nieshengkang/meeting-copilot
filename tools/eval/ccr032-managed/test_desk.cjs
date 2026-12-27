@@ -67,7 +67,8 @@ for changed in (dict(group='g2'),dict(copy_version='v2'),dict(source_set=['src1'
                 dict(rules={'private':'forbidden'}),dict(snapshot=dict(snapshot,answers=['private']))):
     denied(lambda: setup("A14","A",dict(base,**changed)))
 denied(lambda: setup("A14","A",base,cols=["snapshot","rules","ledger"]))
-denied(lambda: setup("A20","Q",dict(base,rows=[dict(base["rows"][0],arm="private")])))
+for blind_input in [base, dict(base,rows=[dict(base["rows"][0],arm="private")])]:
+    denied(lambda: setup("A20","Q",blind_input,cols=["snapshot","rows"]))
 denied(lambda: setup("A19","X",base,cols=["snapshot","prompt","answers"]))
 a,p,_ = setup("A14","A",base)
 b,q,_ = setup("A14","B",base)
@@ -262,4 +263,22 @@ print(json.dumps(setup('A13','D',base)[0].view()))
     id:view.items[0].id,decision:'blocked',reason:'mismatch',positions:[]
   }]}]);
   assert.equal(await close(),true);
+});
+
+test('32-11-E2 A20 desk enforces local aliases, no metadata, no whole snapshot', () => {
+  const {validate} = require('./desk.cjs');
+  const view = py(`
+import json
+from test_blind import make_book, series, desk
+book = make_book()
+print(json.dumps(desk(book,*series(book),book.actor).desk()))
+`);
+  validate(view);
+  for (const f of [v => v.notes.push({name:'时间', value:'never'}),
+    v => {v.sources[0].version='candidate';}, v => {v.sources[0].label='doc1';},
+    v => {v.items[0].id='stable';}]) {
+    const changed = structuredClone(view);
+    f(changed);
+    assert.throws(() => validate(changed), /DENIED/);
+  }
 });

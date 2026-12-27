@@ -76,7 +76,7 @@ class Journal:
                     return
                 seq += 1
 
-    def _originals(self, receipts):
+    def _originals(self, receipts, *, many=False):
         """Validate the complete ordered prefix and all identity-bound originals."""
         self.check_active()
         latest = 0
@@ -92,6 +92,7 @@ class Journal:
             require(self.volume.metadata(_sequence(index)) == encode(entry), "CONFLICT")
         # Only controller-internal code sees originals; publication clients get a receipt.
         todo, verified, result = list(receipts), set(), None
+        wanted = {r["id"]: None for r in receipts} if many else {}
         while todo:
             current = todo.pop()
             key = current["id"]
@@ -101,12 +102,22 @@ class Journal:
             identity, parents = self._objects[key]
             data = self.volume.take(_body(key), identity=identity, length=current["length"],
                                     digest=current["sha256"])
+            if key in wanted:
+                wanted[key] = data
             if len(receipts) == 1 and key == receipts[0]["id"]:
                 result = data
             todo.extend(parents)
             verified.add(key)
         self.check_active()
-        return result
+        return [wanted[r["id"]] for r in receipts] if many else result
+
+    def read_many(self, receipts):
+        """Check once per prefix, retain the caller's order. No active-batch recovery."""
+        require(type(receipts) in (tuple, list) and receipts)
+        try:
+            return self._originals(deepcopy(receipts), many=True)
+        except OSError:
+            raise Rejected("INCOMPLETE") from None
 
     def read(self, receipt):
         try:

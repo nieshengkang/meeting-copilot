@@ -29,6 +29,7 @@ class Controller:
         self._last, self._clock_lock = window.first_access, Lock()
         self._writer, self._active = Lock(), None
         self._queries = {}
+        self._release = self._pending = None
         self.journal = self.stages = None
         self.stops = StopLedger(batch, epoch, window, mask=screen, terminate=terminate,
                                 seal=self._seal, notify=notify)
@@ -84,6 +85,15 @@ class Controller:
         if identity != (self.batch, self.run, self.epoch, self.device_ref):
             self.stop("revoked")
             raise Rejected("DENIED")
+        lease = self._release
+        if lease is not None:
+            _, approved, current, _ = lease
+            try:
+                self._ticket_current(approved)
+                require(current(self.now()) is True, "DENIED")
+            except Exception:
+                self.stop("revoked")
+                raise Rejected("DENIED") from None
         active = self._active
         if active is not None:
             handoff, permit, approved = active
@@ -108,6 +118,18 @@ class Controller:
         self._alive()
         self._probe()
         self._alive()
+
+    def watch_release(self, kind, current):
+        """Validator attaches the protected clearance lookup to this submission only."""
+        require(kind in ("start_quality", "start_timing") and callable(current)
+                and self._active and self._pending is None, "DENIED")
+        self._pending = kind, current
+
+    def recheck_release(self, kind):
+        self.guard()
+        require(self._release is not None and self._release[0] == kind and self._release[3],
+                "DENIED")
+        return True
 
     def _seal(self):
         if self.journal is not None:
@@ -174,11 +196,22 @@ class Controller:
             self.guard()
             self.stops.record(receipt["id"])
             self._queries[kind] = (permit, approved, len(business), sha(business))
+            if kind in ("start_quality", "start_timing"):
+                if self._pending:
+                    require(self._pending[0] == kind, "DENIED")
+                    current = self._pending[1]
+                else:
+                    # Protocol fixtures without a Freeze validator cannot open rated slots.
+                    current = lambda now: now < permit.expires
+                self._release = kind, approved, current, self._pending is not None
+                self.guard()
+            elif kind in ("observations", "timing_collected"):
+                self._release = None
             if kind == "verdict":
                 self.stop("reviewed")
             return receipt
         finally:
-            self._active = None
+            self._active = self._pending = None
             self._writer.release()
 
     def lookup(self, handoff, control, descriptor, business, *, ticket_ref):

@@ -225,7 +225,7 @@ class Freeze:
         budget = frozen["quality_ms" if quality else "timing_ms"]
         end = min(integer(ready["expires"]), frozen["expires"])
         require(c.now() + budget < end, "INCOMPLETE")
-        return dict(**preflight, ready_ref=sha(encode(ready)), budget_ms=budget), groups, roles
+        return dict(**preflight, ready_ref=sha(encode(ready)), expires=end, budget_ms=budget), groups, roles
 
     def release(self, stage):
         """Derive the binding to be checked when consuming a separately approved ticket."""
@@ -244,4 +244,14 @@ class Freeze:
         budget = expected["quality_ms"] if kind == "F" else expected["budget_ms"]
         require(self._controller.now() + budget < permit.expires, "INCOMPLETE")
         require(encode(payload) == encode(expected), "CONFLICT")
+        if kind != "F":
+            seed = encode({key: value for key, value in expected.items()
+                           if key not in ("ready_ref", "expires", "budget_ms")})
+            cutoff = min(expected["expires"], permit.expires)
+
+            def current(now):
+                return (now < cutoff and
+                        sha(encode(self._ready(decode(seed)))) == expected["ready_ref"])
+
+            self._controller.watch_release(kind, current)
         return True
