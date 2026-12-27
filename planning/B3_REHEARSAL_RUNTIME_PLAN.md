@@ -1,8 +1,8 @@
 # B3 · CCR-033 受管环境运行适配实施计划
 
-2026-12-27 · [技术送审主文](ccr/CCR-033-b3-rehearsal-runtime-draft.md) · [OD-056 OPEN](OPEN_DECISIONS.md) · [逐项任务](progress/2026-12-27/ccr033-planning/TASKS.csv) · [48 组工程验收](progress/2026-12-27/ccr033-planning/ACCEPTANCE.csv) · [W 追溯](progress/2026-12-27/ccr033-planning/TRACE.csv)
+2026-12-27 · [技术送审主文](ccr/CCR-033-b3-rehearsal-runtime-draft.md) · [OD-056 CLOSED](OPEN_DECISIONS.md) · [逐项任务](progress/2026-12-27/ccr033-planning/TASKS.csv) · [48 组工程验收](progress/2026-12-27/ccr033-planning/ACCEPTANCE.csv) · [W 追溯](progress/2026-12-27/ccr033-planning/TRACE.csv)
 
-**未批准技术契约，未授权开发或受管操作。** 以下为 T33-1～7 全 A 时拟申请的范围。任何真实 Windows 身份调用、受管测试账户、专机配置与移交、可见浏览器实物获取或实际演练均须另批。研发使用仓内获准代码、已有隔离静态资源和合成输入。
+**2026-12-27 人工确认 T33-1～T33-7 全 A，批准 CCR-033、附件和下列范围，授权四批合成开发、回归及独立审查。** 受管操作仍未获批，原规划矩阵仅留作对照。任何真实 Windows 身份调用、受管测试账户、专机配置与移交、可见浏览器实物获取或实际演练均须另批。研发使用仓内获准代码、已有隔离静态资源和合成输入。
 
 ## 1　分批交付
 
