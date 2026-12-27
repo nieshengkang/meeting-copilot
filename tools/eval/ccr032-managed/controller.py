@@ -29,9 +29,9 @@ class Controller:
         self._last, self._clock_lock = window.first_access, Lock()
         self._writer, self._active = Lock(), None
         self._queries = {}
-        self._release = self._pending = None
+        self._release = self._pending = self._signatures = self._watched_slot = None
         self.journal = self.stages = None
-        self.stops = StopLedger(batch, epoch, window, mask=screen, terminate=terminate,
+        self.stops = StopLedger(batch, epoch, window, run=self.run, mask=screen, terminate=terminate,
                                 seal=self._seal, notify=notify)
         self._monitor = Monitor(self._probe, self.stop)
 
@@ -40,6 +40,9 @@ class Controller:
         try:
             self._probe()
             self._monitor.start()
+            # Install the cleanup anchor before creation. Failure in the middle
+            # must never be mistaken for an empty, unstarted journal.
+            self.stops.bind_journal(lambda: self.journal.inventory())
             self.journal = Journal(self._root, batch=self.batch, run=self.run, epoch=self.epoch,
                                    guard=self.guard, clock=self.now)
             self.stages = Stages(self.journal, self._resolve_ticket)
@@ -53,6 +56,12 @@ class Controller:
     def __exit__(self, exc_type, exc, tb):
         self.stop("exit" if exc_type is None else "interrupted")
         self._monitor.close()
+
+    def check_approver(self, subject):
+        self.guard()
+        self._registry.check_approver(subject)
+        self.guard()
+        return True
 
     def check_roster(self, roles, group_sources):
         self.guard()
@@ -85,25 +94,42 @@ class Controller:
         if identity != (self.batch, self.run, self.epoch, self.device_ref):
             self.stop("revoked")
             raise Rejected("DENIED")
+        pending = self._pending
+        if pending is not None:
+            try:
+                _, active_check, latest, budget, _ = pending
+                now = self.now()
+                require(now + budget < latest and active_check(now + budget), "INCOMPLETE")
+            except Exception:
+                self.stop("expired")
+                raise Rejected("DENIED") from None
         lease = self._release
         if lease is not None:
-            _, approved, current, _ = lease
+            _, approved, current, _, check_slot, approved_role = lease
             try:
                 self._ticket_current(approved)
+                self._registry.reauthorize(approved_role)
                 require(current(self.now()) is True, "DENIED")
+                active_slot = self._watched_slot
+                if active_slot is not None and check_slot is not None:
+                    require(check_slot(active_slot) is True, "DENIED")
             except Exception:
                 self.stop("revoked")
                 raise Rejected("DENIED") from None
         active = self._active
         if active is not None:
             handoff, permit, approved = active
+            signatures = self._signatures
             try:
                 handoff.recheck(permit)
                 if approved is not None:
                     self._ticket_current(approved)
+                if signatures is not None:
+                    require(signatures(self.now()) is True, "DENIED")
             except Exception:
-                self.stop("disconnected")
-                raise Rejected("DENIED") from None
+                if self._active is active:
+                    self.stop("disconnected")
+                    raise Rejected("DENIED") from None
         self.stops.guard()
 
     def _alive(self):
@@ -119,16 +145,35 @@ class Controller:
         self._probe()
         self._alive()
 
-    def watch_release(self, kind, current):
+    def watch_signatures(self, kind, current, *, stage_no):
+        """Pin the live V/chief authorization through the actual publication."""
+        require(kind in ("review_lock", "verdict") and self._active is not None
+                and callable(current) and self._signatures is None, "DENIED")
+        handoff, permit, approved = self._active
+        require(handoff.kind == kind and permit.stage == "A21"
+                and integer(stage_no, 1) == decode(approved)["stage_no"], "CONFLICT")
+        self._signatures = current
+        self.guard()
+
+    def watch_release(self, kind, current, *, budget_ms=0, check_slot=None):
         """Validator attaches the protected clearance lookup to this submission only."""
         require(kind in ("start_quality", "start_timing") and callable(current)
                 and self._active and self._pending is None, "DENIED")
-        self._pending = kind, current
+        handoff, permit, approved = self._active
+        require(handoff.kind == kind and (check_slot is None or callable(check_slot)))
+        latest = min(integer(decode(approved)["expires"]), permit.expires)
+        start = self.now() + integer(budget_ms)
+        require(start < latest and current(start) is True, "INCOMPLETE")
+        self._pending = kind, current, latest, budget_ms, check_slot
 
-    def recheck_release(self, kind):
+    def recheck_release(self, kind, *, slot=None):
         self.guard()
         require(self._release is not None and self._release[0] == kind and self._release[3],
                 "DENIED")
+        if slot is not None:
+            require(kind == "start_timing" and integer(slot, 1) <= 80, "DENIED")
+            self._watched_slot = slot
+            self.guard()
         return True
 
     def _seal(self):
@@ -143,6 +188,8 @@ class Controller:
     def _ticket_current(self, approved):
         original = decode(approved)
         current = self._resolve_ticket(original["ticket_ref"])
+        for approver in original["approver_refs"]:
+            self._registry.check_approver(approver)
         require(encode(current) == approved and
                 original["valid_from"] <= self.now() < original["expires"], "DENIED")
 
@@ -203,15 +250,16 @@ class Controller:
                 else:
                     # Protocol fixtures without a Freeze validator cannot open rated slots.
                     current = lambda now: now < permit.expires
-                self._release = kind, approved, current, self._pending is not None
+                check_slot = self._pending[-1] if self._pending else None
+                self._release = kind, approved, current, self._pending is not None, check_slot, permit
                 self.guard()
             elif kind in ("observations", "timing_collected"):
-                self._release = None
+                self._release = self._watched_slot = None
             if kind == "verdict":
                 self.stop("reviewed")
             return receipt
         finally:
-            self._active = self._pending = None
+            self._signatures = self._active = self._pending = None
             self._writer.release()
 
     def lookup(self, handoff, control, descriptor, business, *, ticket_ref):
@@ -269,6 +317,8 @@ class Controller:
                 raise Rejected("DENIED") from None
         finally:
             self._active = None
+            if type(handoff) is Handoff:
+                handoff.close()
             self._writer.release()
 
     def dispatch(self, *args, **kwargs):
@@ -281,6 +331,55 @@ class Controller:
         except Exception:
             self.stop("interrupted")
             return dict(status="REJECTED", code="DENIED")
+
+
+class EvidenceGate:
+    """Bind one internal producer result to one role delivery, never to client input.
+
+    Construct this inside the isolated controller. An internal producer registers
+    the bytes it actually validated (e.g. the judge ledger, not a browser echo).
+    A desk has no way to call expect(). F / releases and V / chief additionally
+    need independent revalidation against protected approvals when committed.
+    """
+    def __init__(self, groups, roles):
+        self.groups = tuple(sorted(groups))
+        require(self.groups and len(set(self.groups)) == len(self.groups))
+        self.roles = decode(encode(roles))
+        self._lock, self._pending = Lock(), None
+        self._freeze = self._review = None
+
+    def attach(self, freeze, review):
+        from freeze import Freeze
+        from review import Review
+        require(self._freeze is None and type(freeze) is Freeze and type(review) is Review)
+        self._freeze, self._review = freeze, review
+
+    def expect(self, kind, checked_result):
+        """One digest, prior to issue. No slot or approval can be inferred from it."""
+        digest = sha(encode(checked_result))
+        with self._lock:
+            require(self._pending is None and ident(kind) in POLICY, "CONFLICT")
+            self._pending = (kind, digest)
+
+    def __call__(self, kind, body, permit):
+        with self._lock:
+            pending, self._pending = self._pending, None
+        require(self._freeze is not None and pending == (kind, sha(encode(body))), "CONFLICT")
+        groups = permit.group if type(permit.group) is tuple else (permit.group,)
+        require(self.roles.get(permit.role) == permit.subject_ref
+                and (permit.stage, permit.action) == POLICY[kind], "DENIED")
+        if kind == "S":
+            from admission import coverage
+            require("selections" in body and body["selections"], "INCOMPLETE")
+            require(groups == tuple(coverage(body)) and
+                    self.groups == tuple(coverage(body, primary_only=True)), "DENIED")
+        else:
+            require(groups == self.groups, "DENIED")
+        if kind in ("F", "start_quality", "start_timing"):
+            return self._freeze.validate(kind, body, permit)
+        if kind in ("review_lock", "verdict"):
+            return self._review.validate(kind, body, permit)
+        return True
 
 
 if __name__ == "__main__":

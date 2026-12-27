@@ -4,7 +4,7 @@ from secrets import token_hex
 from threading import Event, Lock
 
 from custody import Custody
-from wire import Rejected, decode, encode, fields, ident, integer, require, sha
+from wire import Rejected, collect, decode, encode, fields, ident, integer, require, sha
 
 
 def _sequence(seq):
@@ -48,6 +48,9 @@ class Journal:
         self.clock, self._guard = clock, guard
         self._closed, self._writer = Event(), Lock()
         self._objects, self._entries, self._slots = {}, [], {}
+        self._claimed = []
+        self._pieces = {}
+        self._business_count = {}
         self.check_active()
         self.volume = Custody(root)
         self.volume.reject_if_unowned()
@@ -76,6 +79,59 @@ class Journal:
                     return
                 seq += 1
 
+    def inventory(self):
+        """Independent in-memory metadata, including a reserved but uncommitted body."""
+        require(self._writer.acquire(blocking=False), "INCOMPLETE")
+        try:
+            count = len(self._entries)
+            tip = sha(encode(self._entries[-1])) if count else sha(self._context)
+            return dict(state="cleanup_only", batch=self.batch, run=self.run, epoch=self.epoch,
+                        committed=count, tip=tip, claims=list(self._claimed),
+                        pending=len(self._claimed)-count)
+        finally:
+            self._writer.release()
+
+    def slot_events(self):
+        """Controller-only replay of the entire physically ordered A19 event interval."""
+        self.check_active()
+        first = self._slots.get("start_timing")
+        last = self._slots.get("timing_collected")
+        require(first and last, "INCOMPLETE")
+        start, stop = first["receipt"]["seq"], last["receipt"]["seq"]
+        receipts = [deepcopy(e["receipt"]) for e in self._entries[start:stop-1]]
+        require(receipts and len(receipts) == stop - start - 1, "INCOMPLETE")
+        originals = self.read_many(receipts)
+        result = []
+        for n, (rec, raw) in enumerate(zip(receipts, originals, strict=True), start+1):
+            event = fields(decode(raw), "schema release event session slot payload")
+            require(rec["seq"] == n and rec["stage_no"] == first["receipt"]["stage_no"]
+                    and event["schema"] == "ccr032/1" and event["event"] == rec["kind"]
+                    and event["release"] == first["receipt"]["id"], "CONFLICT")
+            result.append((rec, event))
+        self.check_active()
+        return result
+
+    def _read_pieces(self, key):
+        result = []
+        for name, identity, size, digest in self._pieces.get(key, ()):
+            self.check_active()
+            result.append(self.volume.take(name, identity=identity, length=size, digest=digest))
+        return result
+
+    def read_index(self, receipt):
+        """Only the recognized root can retrieve the bound original parts."""
+        index = self.read(receipt)
+        name = receipt["id"]
+        try:
+            parts = self._read_pieces(name)
+            require(parts, "INCOMPLETE")
+            rows = collect(index, receipt["sha256"], parts, batch=self.batch, run=self.run,
+                           kind=receipt["kind"], parents=[_ref(p) for p in self._objects[name][1][:self._business_count[name]]])
+            self.check_active()
+            return rows
+        except OSError:
+            raise Rejected("INCOMPLETE") from None
+
     def _originals(self, receipts, *, many=False):
         """Validate the complete ordered prefix and all identity-bound originals."""
         self.check_active()
@@ -87,9 +143,20 @@ class Journal:
                     encode(self._entries[seq - 1]["receipt"]), "CONFLICT")
             latest = max(latest, seq)
         require(self.volume.metadata("owner") == self._context, "CONFLICT")
+        first = self._slots.get("start_timing")
+        collected = self._slots.get("timing_collected")
+        timing = first and collected and latest >= collected["receipt"]["seq"]
         for index, entry in enumerate(self._entries[:latest], 1):
             self.check_active()
             require(self.volume.metadata(_sequence(index)) == encode(entry), "CONFLICT")
+            # The ordered A19 side records also belong to the sealed collection.
+            # Check their original bytes on every downstream use, including
+            # Journal.publish's last pre-commit read, without exposing them to Q.
+            if timing and first["receipt"]["seq"] < index < collected["receipt"]["seq"]:
+                event = entry["receipt"]
+                name = event["id"]
+                self.volume.take(_body(name), identity=self._objects[name][0],
+                                 length=event["length"], digest=event["sha256"])
         # Only controller-internal code sees originals; publication clients get a receipt.
         todo, verified, result = list(receipts), set(), None
         wanted = {r["id"]: None for r in receipts} if many else {}
@@ -102,6 +169,7 @@ class Journal:
             identity, parents = self._objects[key]
             data = self.volume.take(_body(key), identity=identity, length=current["length"],
                                     digest=current["sha256"])
+            self._read_pieces(key)
             if key in wanted:
                 wanted[key] = data
             if len(receipts) == 1 and key == receipts[0]["id"]:
@@ -150,12 +218,21 @@ class Journal:
             return deepcopy(entry["receipt"])
 
     def publish(self, kind, data, *, stage_no, subject, grant, slot, parents=(),
-                recheck=None, checkpoint=None):
+                recheck=None, checkpoint=None, index_sha=None, parts=None, business_count=None):
         """The stage handler validates content. Here bind the actual accepted bytes."""
         with self._writer:
             parents = deepcopy(tuple(parents))
             claim, links = self._binding(kind, data, stage_no, subject, grant, slot, parents)
             require(slot not in self._slots, "CONFLICT")
+            require((parts is None) == (index_sha is None))
+            if parts is not None:
+                require(type(parts) is list)
+                parts = list(parts)
+                if business_count is None:
+                    business_count = len(links)
+                require(integer(business_count) <= len(links))
+                collect(data, index_sha, parts, batch=self.batch, run=self.run,
+                        kind=kind, parents=links[:business_count])
             seq, key = len(self._entries) + 1, token_hex(16)
             require(seq <= 999_999_999 and key not in self._objects)
             previous = self._entries[-1] if self._entries else None
@@ -169,7 +246,17 @@ class Journal:
 
             try:
                 self.volume.reserve(seq, key)
+                self._claimed.append(key)
                 check("reserved")
+                if parts is not None:
+                    bound = []
+                    for i, piece in enumerate(parts):
+                        self.check_active()
+                        leaf = f"piece{key}_{i}"
+                        token = self.volume.create(leaf, piece, check)
+                        bound.append((leaf, token, len(piece), sha(piece)))
+                    self._pieces[key] = tuple(bound)
+                    self._business_count[key] = business_count
                 identity = self.volume.create("part" + key, data, check)
                 self.volume.promote("part" + key, _body(key), identity)
                 check("published")
@@ -184,6 +271,7 @@ class Journal:
                 entry = dict(receipt=rec, links=links, claim=claim)
                 meta_id = self.volume.create("pending" + key, encode(entry))
                 check("before_commit")
+                self._read_pieces(key)
                 self._originals(parents)
                 self.volume.take(_body(key), identity=identity, length=len(data), digest=sha(data))
                 if recheck:
@@ -236,5 +324,6 @@ class Journal:
             previous, count = sha(blob), seq
         require(len(claims) - count in (0, 1), "INCOMPLETE")
         require(expected_tip is None or previous == expected_tip, "CONFLICT")
-        return dict(state="cleanup_only", committed=count, tip=previous, claims=claims,
+        return dict(state="cleanup_only", batch=context["batch"], run=context["run"],
+                    epoch=context["epoch"], committed=count, tip=previous, claims=claims,
                     pending=len(claims) - count)

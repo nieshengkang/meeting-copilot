@@ -104,12 +104,16 @@ class Stages:
                 require(subject not in self._subjects.values(), "DENIED")
             return self._permit(ticket_ref, kind, grant)
 
-    def commit(self, kind, data, *, ticket_ref, subject, grant):
+    def commit(self, kind, data, *, ticket_ref, subject, grant, parts=None, index_sha=None):
         """All arguments except submitted data originate in the controller."""
         with self._lock:
             ticket = self.preview(kind, ticket_ref, subject, grant)
             j = self.journal
-            if kind in KINDS:
+            require((parts is None) == (index_sha is None), "DENIED")
+            if parts is not None:
+                # Only the internal producer may supply a pre-registered index.
+                require(kind in KINDS and index_sha is not None, "DENIED")
+            elif kind in KINDS:
                 envelope(data, batch=j.batch, run=j.run, kind=kind,
                          parents=references(self.parents(kind)))
             else:
@@ -125,7 +129,9 @@ class Stages:
                 require(encode(current) == encode(ticket), "CONFLICT")
 
             rec = j.publish(kind, data, stage_no=ticket["stage_no"], subject=subject, grant=grant,
-                            slot=kind, parents=self._chain(kind), recheck=recheck)
+                            slot=kind, parents=self._chain(kind), recheck=recheck,
+                            **({} if parts is None else dict(parts=parts, index_sha=index_sha,
+                                                          business_count=len(PARENTS[kind]))))
             self._spent.add(ticket_ref)
             self.stage_no = ticket["stage_no"]
             self._records[kind], self._subjects[kind] = deepcopy(rec), subject

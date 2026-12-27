@@ -4,11 +4,12 @@ from secrets import token_hex
 from threading import Lock
 from time import perf_counter_ns
 
+from calibration import validate_response
 from projections import Assignment
 from registry import Permit
 from rubrics import Book
 from freeze import BASELINE, CANDIDATE
-from wire import Rejected, decode, encode, fields, ident, integer, require, sha, unframe
+from wire import Rejected, decode, encode, ident, integer, require, sha, unframe
 
 
 def _schedule(p):
@@ -128,6 +129,7 @@ class Slots:
         with self._exclusive():
             require(self._row is None and integer(slot, 1) == len(self._ledger)+1 <= 80,
                     "CONFLICT")
+            self._controller.recheck_release("start_timing", slot=slot)
             row = self._plan[slot-1]
             permit = self._authorize(slot)
             c = self._controller
@@ -151,6 +153,7 @@ class Slots:
             self._permit, self._assignment = permit, assignment
             session = token_hex(16)
             self._row = dict(row, actor_ref=permit.subject_ref, session=session)
+            self._invalid = 0
             try:
                 rec = self._append("consume", self._row)
                 self._judge.bind(session, slot)
@@ -218,31 +221,55 @@ class Slots:
         arrival = self._tick()
         return self._receive(arrival, unframe(data, business=True))
 
+    def _candidate(self, request, expected):
+        if self._display is not None:
+            return "premature", None
+        if request.keys() != {"session", "seq", "answer"}:
+            return "envelope", None
+        if type(request["seq"]) is not int or request["seq"] != expected:
+            return "sequence", None
+        try:
+            answer = self._assignment.restore_attempt(self._permit, request["answer"])
+            snapshot, item = self._book.task(self._row["slot"])
+            validate_response(snapshot, item["field_spec"], answer)
+            return None, answer
+        except Rejected:
+            return "answer", None
+
     def _receive(self, instant, request):
-        fields(request, "session seq answer")
         with self._exclusive():
             row = self._row
-            require(row is not None and self._display is None and ident(request["session"]) == row["session"], "DENIED")
-            seq = integer(request["seq"], 1)
-            require(seq == len(row["attempts"]) + 1, "CONFLICT")
+            # Undecodable or unbound frames have no authenticated slot to audit.
+            require(row is not None and type(request) is dict and
+                    ident(request.get("session")) == row["session"], "DENIED")
             try:
                 self._check()
-                if self._elapsed(instant) > row["cap_ms"]:
+                seq = len(row["attempts"]) + 1
+                invalid, answer = self._candidate(request, seq)
+                if invalid:
+                    # A malformed submission does not reach the judge or advance
+                    # the attempt counter. Do not store any supplied content.
+                    self._check()
+                    self._invalid += 1
+                    self._append("invalid", dict(reject_seq=self._invalid, received_tick=instant,
+                                                 category=invalid))
+                elif self._elapsed(instant) > row["cap_ms"]:
                     self._append("late", dict(received_tick=instant, seq=seq))
                     return self._terminal("timeout", instant)
-                answer = self._assignment.restore_attempt(self._permit, request["answer"])
-                record = dict(seq=seq, received_tick=instant, answer=answer)
-                self._append("attempt", record)
-                correct = self._judge.submit(row["session"], seq, answer)
-                require(type(correct) is bool)
-                self._append("judgment", dict(seq=seq, correct=correct))
-                row["attempts"].append(dict(record, correct=correct))
-                if correct:
-                    return self._terminal("correct", instant)
-                return "continue"
+                else:
+                    record = dict(seq=seq, received_tick=instant, answer=answer)
+                    self._append("attempt", record)
+                    correct = self._judge.submit(row["session"], seq, answer)
+                    require(type(correct) is bool)
+                    self._append("judgment", dict(seq=seq, correct=correct))
+                    row["attempts"].append(dict(record, correct=correct))
+                    if correct:
+                        return self._terminal("correct", instant)
+                    return "continue"
             except Exception:
                 self._halt()
                 raise Rejected("DENIED") from None
+            raise Rejected("INVALID")
 
     def finish(self, session):
         return self._end(session, "finish")

@@ -104,6 +104,12 @@ class Registry:
         root = self._state()[0]["root"]
         return root["batch"], root["run"], root["epoch"], root["device_ref"]
 
+    def check_approver(self, subject):
+        data = self._state()[0]
+        require(ident(subject) in data["root"]["approver_refs"] and
+                subject not in data["roles"].values(), "DENIED")
+        return True
+
     def check_roster(self, roles, group_sources, *, permit=None):
         """A16: the role map and per-group source IDs come from protected enrollment."""
         data = self._state()[0]
@@ -136,7 +142,19 @@ class Registry:
             # needs a separate source intersection from the SAME registry read.
             require(type(group) is tuple and len(group) > 1)
             ordered = tuple(sorted(names(group)))
-            approvals = [check_group(g) for g in ordered]
+            # Index this one current read, retaining the original grant order.
+            # A recheck must not turn into a full group-by-grant cross product
+            # for every single record of an 80-slot batch.
+            by_group = {g: [] for g in ordered}
+            for row in data["grants"]:
+                shape(row, GRANT)
+                if row["subject_ref"] != data["roles"][role] or row["stage"] != stage:
+                    continue
+                for name in names(row["group_set"]):
+                    if name in by_group:
+                        by_group[name].append(row)
+            approvals = [self._one(dict(data, grants=by_group[g]), now, end, role, stage,
+                                   action, g, fields, audience) for g in ordered]
             versions = {p.group: p.copy_version for p in approvals}
             scope = sha(encode({p.group: p.scope for p in approvals}))
             return replace(approvals[0], group=ordered, copy_version=sha(encode(versions)),

@@ -192,11 +192,11 @@ class Freeze:
                       context_sha256=sha(source), grants_sha256=sha(encode(dict(grants=grants))),
                       material_sha256=review["material_digest"], versions=versions,
                       expires=end, quality_ms=quality_ms, timing_ms=timing_ms)
-        return frozen, groups, roles
+        return frozen, groups, roles, tuple(encode(g) for g in grants)
 
     def assemble(self):
         require(self._controller.stages.state == "gold_locked", "CONFLICT")
-        frozen, _, _ = self._assemble()
+        frozen, _, _, _ = self._assemble()
         require(self._controller.now() + frozen["quality_ms"] < frozen["expires"], "INCOMPLETE")
         return frozen
 
@@ -206,7 +206,7 @@ class Freeze:
         quality = stage == "A17"
         require(c.stages.state == ("frozen" if quality else "product_quality_locked"), "DENIED")
         stored, fr = self._original("F")
-        frozen, groups, roles = self._assemble()
+        frozen, groups, roles, grants = self._assemble()
         require(encode(frozen) == encode(stored), "CONFLICT")
         parents = [fr]
         if not quality:
@@ -225,7 +225,7 @@ class Freeze:
         budget = frozen["quality_ms" if quality else "timing_ms"]
         end = min(integer(ready["expires"]), frozen["expires"])
         require(c.now() + budget < end, "INCOMPLETE")
-        return dict(**preflight, ready_ref=sha(encode(ready)), expires=end, budget_ms=budget), groups, roles
+        return dict(**preflight, ready_ref=sha(encode(ready)), expires=end, budget_ms=budget), groups, roles, grants
 
     def release(self, stage):
         """Derive the binding to be checked when consuming a separately approved ticket."""
@@ -235,11 +235,11 @@ class Freeze:
         """Trusted Controller.submit validator. Does not authorize unrelated actions."""
         require(kind in _PHASES and permit.stage == _PHASES[kind], "DENIED")
         if kind == "F":
-            expected, groups, roles = self._assemble()
+            expected, groups, roles, _ = self._assemble()
             require(self._controller.now() + expected["quality_ms"] < expected["expires"],
                     "INCOMPLETE")
         else:
-            expected, groups, roles = self._release(_PHASES[kind])
+            expected, groups, roles, grants = self._release(_PHASES[kind])
         require(permit.group == groups and roles.get(permit.role) == permit.subject_ref, "DENIED")
         budget = expected["quality_ms"] if kind == "F" else expected["budget_ms"]
         require(self._controller.now() + budget < permit.expires, "INCOMPLETE")
@@ -253,5 +253,12 @@ class Freeze:
                 return (now < cutoff and
                         sha(encode(self._ready(decode(seed)))) == expected["ready_ref"])
 
-            self._controller.watch_release(kind, current)
+            def check_slot(number):
+                approved = grants[integer(number, 1)-1]
+                query = decode(approved)
+                del query["scope"], query["expires"]
+                return encode(self._authorize(query)) == approved
+
+            self._controller.watch_release(kind, current, budget_ms=budget,
+                                           check_slot=check_slot if kind == "start_timing" else None)
         return True

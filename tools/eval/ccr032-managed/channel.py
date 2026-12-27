@@ -79,6 +79,12 @@ class Handoff:
         self._accepted = True
         return self._permit, payload
 
+    def close(self):
+        """Retire the lease even if the same subject is still signed in."""
+        with self._lock:
+            self._accepted = False
+            self._spent = self._delivered = True
+
     def dispatch(self, permit, view_ref, payload_ref):
         """Only opaque references leave the controller; no journal sequence."""
         with self._lock:

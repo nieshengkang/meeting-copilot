@@ -81,6 +81,26 @@ class Cases(unittest.TestCase):
             with self.assertRaises(Rejected):
                 self.j.read(receipt)
 
+    def test_reread_original_attempt_at_downstream_publication(self):
+        def store(name, parents=(), check=None):
+            return self.j.publish(name, self.data, stage_no=1, subject="V",
+                                  slot=name, grant="stage", parents=parents, checkpoint=check)
+
+        release = store("start_timing")
+        attempt = store("attempt")
+        collection = store("timing_collected", [release])
+        sealed = store("review_lock", [collection])
+
+        def swap(phase):
+            if phase == "before_commit":
+                path = self.root / ("body" + attempt["id"])
+                path.write_bytes(b"x" * len(self.data))
+
+        with self.assertRaises(Rejected):
+            store("verdict", [sealed], swap)
+        recovered = Journal.recover(self.root)
+        self.assertEqual((recovered["committed"], recovered["pending"]), (4, 1))
+
     def test_substitution_and_retained_identity(self):
         rec = self.j.publish("S", self.data, **self.spec)
         path = self.root / ("body" + rec["id"])

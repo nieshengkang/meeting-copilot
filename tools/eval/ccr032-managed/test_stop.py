@@ -58,9 +58,15 @@ class Exercise:
     def issue(self, kind, payload, *, role=None, view=False):
         stage, action = POLICY[kind]
         role = role or self.ROLE[kind]
-        self.record["grants"] = [dict(record(role, stage, action, group=g)["grants"][0],
-                                      source_set=[source]) for g in self.groups
-                                 for source in self.record["groups"][g]["sources"]]
+        grants = [dict(record(role, stage, action, group=g)["grants"][0],
+                       source_set=self.record["groups"][g]["sources"].copy()) for g in self.groups]
+        if kind == "start_timing":
+            for row in grants:
+                row["fields"] = ["rows", "snapshot", "prompt"]
+            self.timing_grants = grants
+        elif kind == "timing_collected":
+            grants = [*self.timing_grants, *grants]
+        self.record["grants"] = grants
         grant_group = self.groups if len(self.groups) > 1 else self.groups[0]
         request, handoff = token_hex(12), token_hex(12)
         h = Handoff(self.registry, binding(lambda: connection(role), role), role=role, stage=stage,
@@ -305,3 +311,48 @@ class ControlTests(TestCase):
             self.assertTrue(x.masked.is_set())
             with self.assertRaises(Rejected):
                 c.guard()
+
+    def test_release_rechecks_ready_before_delivery_and_during_idle(self):
+        for when in ("before_commit", "while_idle", "grant_expired"):
+            with self.subTest(when=when), TemporaryDirectory() as directory:
+                ready = [True]
+
+                def check(kind, body, permit):
+                    if kind == "start_quality":
+                        c.watch_release(kind, lambda instant: ready[0], budget_ms=8000)
+                    return True
+
+                with Exercise(Path(directory), validate=check) as x:
+                    c = x.controller
+                    for k in ORDER[:ORDER.index("start_quality")]:
+                        x.commit(k, dict(stage=k))
+                    if when == "before_commit":
+                        previous = c.journal.publish
+
+                        def expire(step):
+                            if step == "before_commit":
+                                x.now = 92000
+
+                        c.journal.publish = lambda *a, **kw: previous(*a, **kw, checkpoint=expire)
+                        with self.assertRaises(Rejected):
+                            x.commit("start_quality", dict(ready=True))
+                        self.assertRaises(Rejected, c.stages.receipt, "start_quality")
+                    else:
+                        x.commit("start_quality", dict(ready=True))
+                        if when == "grant_expired":
+                            x.record["grants"][0]["status"] = "revoked"
+                        else:
+                            ready[0] = False
+                        self.assertRaises(Rejected, c.recheck_release, "start_quality")
+                    self.assertTrue(x.masked.wait(2))
+
+    def test_completed_view_retires_the_same_subjects_handoff(self):
+        with Exercise(self.root) as x:
+            args, ref = x.issue("S", {}, view=True)
+            seen = []
+            x.controller.present(*args[:2], kind="S", ticket_ref=ref,
+                                 show=lambda permit, guard: seen.append(permit) is None,
+                                 clear=lambda: True)
+            self.assertRaises(Rejected, args[0].recheck, seen[0])
+            self.assertRaises(Rejected, args[0].dispatch, seen[0], "view1", "body1")
+            x.controller.guard()

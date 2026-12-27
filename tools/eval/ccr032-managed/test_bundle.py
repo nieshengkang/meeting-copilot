@@ -67,6 +67,28 @@ class BundleTests(unittest.TestCase):
         frozen = encode(idx)
         rows = collect(frozen, sha(frozen), parts, **opts)
         self.assertEqual([r["id"] for r in rows], ["a", "b"])
+        from tempfile import TemporaryDirectory
+        from test_custody import Exercise, ticket
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            x = Exercise(root, batch="batch", run="run")
+            entry = ticket(x.stages, "S")
+            x.tickets[entry["ticket_ref"]] = entry
+            def store(pieces):
+                return x.stages.commit("S", frozen, parts=pieces, index_sha=sha(frozen),
+                                       ticket_ref=entry["ticket_ref"], subject="D", grant="grant1")
+            for bad in (parts[:-1], parts[::-1], parts + [parts[0]]):
+                with self.assertRaises(Rejected):
+                    store(bad)
+                self.assertEqual(x.journal.inventory()["committed"], 0)
+            receipt = store(parts)
+            self.assertEqual(receipt["sha256"], sha(frozen))
+            self.assertEqual(x.journal.read_index(receipt), rows)
+            child = x.commit("A", dict(example="locked"))
+            self.assertTrue(x.journal.read(child))
+            (root / ("piece" + receipt["id"] + "_1")).write_bytes(parts[0])
+            self.assertRaises(Rejected, x.journal.read_index, receipt)
+            self.assertRaises(Rejected, x.journal.read, child)
         for mutation in (parts[:-1], parts[::-1], [parts[1]] * 2, [parts[0], parts[1] + b" "]):
             self.assertRaises(Rejected, collect, frozen, sha(frozen), mutation, **opts)
         changed = copy.deepcopy(idx)

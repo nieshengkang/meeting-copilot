@@ -50,20 +50,48 @@ class StopLedger:
     A stop invalidates every live grant. Withdrawal/contamination also recalls issued
     decisions, including those retained under a distinct post-review permission.
     """
-    def __init__(self, batch, epoch, window, *, mask, terminate, seal, notify):
+    def __init__(self, batch, epoch, window, *, mask, terminate, seal, notify, run=None):
         self._batch, self._epoch = ident(batch), integer(epoch, 1)
         self.window = window
+        self._run = ident(run) if run is not None else None
         self._actions = dict(mask=mask, terminate=terminate, seal=seal, notify=notify)
         require(all(callable(fn) for fn in self._actions.values()))
         self._lock = Lock()
         self._refs = {}
         self._events = []
+        self._inventory = None
         self._pending = set()
         self._recalled = False
+
+    def bind_journal(self, inventory):
+        """Pin a metadata-only source before accepting any business object."""
+        with self._lock:
+            require(not self._events and self._inventory is None and callable(inventory), "DENIED")
+            self._inventory = inventory
+
+    @property
+    def journal_state(self):
+        with self._lock:
+            require(self._events, "DENIED")
+            source = self._inventory
+        if source is None:
+            return None
+        state = source()
+        require(type(state) is dict and state["batch"] == self._batch
+                and state["run"] == self._run and state["epoch"] == self.events[0]["epoch"] - 1, "CONFLICT")
+        return state
 
     def guard(self):
         with self._lock:
             require(not self._events, "DENIED")
+
+    def recipient(self, batch, run, epoch, *, ref=None):
+        """Authorize and register delivery against this exact live recall ledger."""
+        with self._lock:
+            require(not self._events and (ident(batch), ident(run), integer(epoch, 1)) ==
+                    (self._batch, self._run, self._epoch), "DENIED")
+            if ref is not None:
+                self._refs[ident(ref)] = None
 
     def record(self, ref):
         """Bind a derived object before handing it to any recipient."""

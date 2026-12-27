@@ -15,7 +15,8 @@ from stages import ORDER
 from test_freeze import context, fixture
 from test_registry import binding, connection, record
 from test_stop import Exercise
-from wire import Rejected, encode, frame, sha
+from wire import Rejected, decode, encode, frame, sha
+from rebuild import slot_proof
 
 
 class Driver:
@@ -35,7 +36,8 @@ class Driver:
         x = self.x
         sources = x.record["groups"][group]["sources"]
         sample = record(role, "A19", "answer", keys, group)["grants"][0]
-        x.record["grants"] = [dict(sample, source_set=[source]) for source in sources]
+        reading = [] if role == "X" else [dict(sample, source_set=[source]) for source in sources]
+        x.record["grants"] = [*x.timing_grants, *reading]
         request, ref = token_hex(12), token_hex(12)
         h = Handoff(x.registry, binding(lambda: connection(role), role), role=role, stage="A19",
                     action="answer", group=group, fields=keys, kind=None, handoff=ref, request=request)
@@ -129,6 +131,11 @@ class TimingTests(TestCase):
         self.run.now += 1801
         self.assertEqual(self.slots.poll(session), "live")
         self.assertRaises(Rejected, self.slots.locked, session)
+        count = len(self.slots._receipts)
+        self.assertRaises(Rejected, self.slots.submit, "unbound", 1, dict(untrusted="ignored"))
+        self.assertRaises(Rejected, self.slots.submit_frame, b"invalid")
+        self.assertEqual(len(self.slots._receipts), count)
+        self.assertRaises(Rejected, self.slots.submit, session, 1, dict(untrusted="ignored"))
         self.judge.correct = False
         with self.assertRaises(Rejected):
             self.slots.submit_frame(frame(dict(session=session, seq=1, answer=answer, tick=0),
@@ -147,6 +154,20 @@ class TimingTests(TestCase):
         self.assertEqual((row["start_tick"], row["end_tick"], row["elapsed_ms"]), (0, 5000, 500))
         self.assertEqual((row["wrong_attempts"], row["end_state"]), (1, "correct"))
         self.assertEqual([a["received_tick"] for a in row["attempts"]], [1801, 5000])
+        receipts = self.slots._receipts
+        raw = self.x.controller.journal.read_many(receipts)
+        proof = [(r, decode(blob)) for r, blob in zip(receipts, raw, strict=True)]
+        invalid = [(r, packet) for r, packet in proof if r["kind"] == "invalid"]
+        self.assertEqual(len(self.judge.calls), 2)
+        self.assertEqual([packet["payload"] for r, packet in invalid],
+                         [dict(reject_seq=i, received_tick=1801, category=name) for i, name in
+                          enumerate(("answer", "envelope", "sequence"), 1)])
+        self.assertTrue(all(packet["session"] == session for r, packet in invalid))
+        self.assertTrue(slot_proof(proof, [row]))
+        rec, event = invalid[-1]
+        event["payload"]["reject_seq"] = 1
+        rec["sha256"] = sha(encode(event))
+        self.assertRaises(Rejected, slot_proof, proof, [row])
 
     def test_e3_timeout_omitted_incorrect_and_missing_never_padded(self):
         session, answer = self.run.open(1)

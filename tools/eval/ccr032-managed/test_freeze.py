@@ -342,6 +342,11 @@ class FreezeTests(TestCase):
             with self.assertRaises(Rejected):
                 x.commit("start_quality", q)
             first["prompt"] = prompt
+            args, ref = x.issue("start_quality", q)
+            x.tickets[ref]["expires"] = x.now + q["budget_ms"]
+            with self.assertRaises(Rejected):
+                x.controller.submit(*args, ticket_ref=ref)
+            del x.tickets[ref]
             x.commit("start_quality", q)
             with self.assertRaises(Rejected):
                 gate.release("A19")
@@ -359,10 +364,16 @@ class FreezeTests(TestCase):
             with self.assertRaises(Rejected):
                 x.commit("start_timing", q)
             self.assertEqual(len(start["parents"]), 3)
+            args, ref = x.issue("start_timing", start)
+            x.tickets[ref]["expires"] = x.now + 1000
+            with self.assertRaises(Rejected):
+                x.controller.submit(*args, ticket_ref=ref)
+            del x.tickets[ref]
             x.commit("start_timing", start)
             with self.assertRaises(Rejected):
                 x.commit("start_timing", start)
             self.assertTrue(x.controller.recheck_release("start_timing"))
-            expiry = 90000
+            x.controller.recheck_release("start_timing", slot=1)
+            gate._authorize = lambda row: dict(authorize_slot(row), scope="revoked")
             with self.assertRaises(Rejected):
-                x.controller.recheck_release("start_timing")
+                x.controller.recheck_release("start_timing", slot=1)
