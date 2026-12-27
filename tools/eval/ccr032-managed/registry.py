@@ -104,6 +104,21 @@ class Registry:
         root = self._state()[0]["root"]
         return root["batch"], root["run"], root["epoch"], root["device_ref"]
 
+    def check_roster(self, roles, group_sources, *, permit=None):
+        """A16: the role map and per-group source IDs come from protected enrollment."""
+        data = self._state()[0]
+        require(type(group_sources) is dict and group_sources, "DENIED")
+        if permit is None:
+            require(roles == data["roles"], "DENIED")
+        else:
+            self.reauthorize(permit)
+            keys = (permit.group,) if type(permit.group) is str else permit.group
+            require(set(keys) == group_sources.keys(), "DENIED")
+        for group, row in group_sources.items():
+            enrolled = data["groups"].get(ident(group))
+            require(enrolled and names(enrolled["sources"]) == names(row["sources"]) and
+                    enrolled["copy_version"] == row["copy_version"], "DENIED")
+
     def claim(self, request, handoff):
         with self._lock:
             keys = {("request", ident(request)), ("handoff", ident(handoff))}

@@ -32,7 +32,10 @@ class Exercise:
         self.now = 1000
         self.record = record()
         self.groups = tuple(groups)
-        self.record['groups'] = {g: record(group=g)['groups'][g] for g in self.groups}
+        self.record["groups"] = {
+            g: (dict(sources=list(groups[g]), copy_version="v1")
+                if type(groups) is dict else record(group=g)["groups"][g])
+            for g in self.groups}
         self.tickets = {}
         self.notified = []
         self.masked, self.terminated = Event(), Event()
@@ -55,8 +58,9 @@ class Exercise:
     def issue(self, kind, payload, *, role=None, view=False):
         stage, action = POLICY[kind]
         role = role or self.ROLE[kind]
-        self.record["grants"] = [row for g in self.groups
-                                 for row in record(role, stage, action, group=g)["grants"]]
+        self.record["grants"] = [dict(record(role, stage, action, group=g)["grants"][0],
+                                      source_set=[source]) for g in self.groups
+                                 for source in self.record["groups"][g]["sources"]]
         grant_group = self.groups if len(self.groups) > 1 else self.groups[0]
         request, handoff = token_hex(12), token_hex(12)
         h = Handoff(self.registry, binding(lambda: connection(role), role), role=role, stage=stage,

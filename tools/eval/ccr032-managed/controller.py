@@ -53,6 +53,11 @@ class Controller:
         self.stop("exit" if exc_type is None else "interrupted")
         self._monitor.close()
 
+    def check_roster(self, roles, group_sources):
+        self.guard()
+        self._registry.check_roster(roles, group_sources)
+        self.guard()
+
     def now(self):
         self.stops.guard()
         try:
@@ -156,6 +161,11 @@ class Controller:
                 require(kind == permit.role, "DENIED")
             approved = self._bind(handoff, permit, kind, ticket_ref)
             body = payload["payload"]
+            if kind == "S" and "selections" in body:
+                from admission import verify, coverage
+                verify(body)
+                require((body["batch"], body["run"]) == (self.batch, self.run), "DENIED")
+                self._registry.check_roster(None, coverage(body), permit=permit)
             require(self._validate(kind, decode(encode(body)), permit) is True, "DENIED")
             self.guard()
             sealed = self._seal_item(kind, body)
