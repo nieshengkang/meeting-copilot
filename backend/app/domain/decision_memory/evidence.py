@@ -220,11 +220,15 @@ _AMOUNT = re.compile(
     r"((?:[+-]?\d+(?:,\d{3})*(?:\.\d+)?|[零一二两三四五六七八九十百千万]+)"
     r"(?:(?:个)?(?:工作日|自然日|小时|分钟|毫秒|天|秒|周|年|月)|日|万元|元|%|折|次|条|份|张|件|笔|人|个|页|字|kb|mb|gb|ms|s))$"
 )
-_POINTER = r"(?:这个|那个|这条|那条|这项|该|此|上述|上次|之前的|刚才的|刚刚的|前面的)?(?:决定|方案|说法)?"
+_POINTER = r"(?:这个|那个|这条|那条|这项|该|此|上述|以上|上面的|上次|之前的|刚才的|刚刚的|前面的)?(?:决定|方案|说法|答复|回答|结论)?"
 _DETACHED = re.compile(
     r"^(?:(?:但是?|不过|其实|然而|另外|我|更正一下|补充一下),?){0,3}"
     r"(?:仅|只(?:限|对|面向|适用)|限于|限在|适用于|不适用|除了|除外|不包括|不含|前提是|另需|"
     r"(?:刚才|刚刚|前面)?我?(?:口误|说错)|对吧|是吧|对吗|对不对|"
+    r"适用|针对|面向|只是还需|还需(?:要)?审批|.{1,24}(?:除外|专享|例外|适用)$|"
+    r"(?:审批|申请|审核|方案)(?:没有|没|尚未|未)(?:通过|获批|批准)$|"
+    r"(?:刚才|刚刚|之前)?我?(?:回答|答复|说|答)错了?$|"
+    + _POINTER + r"(?:未通过|未生效|不生效|不执行|待确认|失效)$|"
     + _POINTER + r"(?:已|被)?" + _WITHDRAW + _POINTER + r"了?(?:,|$))"
 )
 _OBJECTION = re.compile(
@@ -293,6 +297,9 @@ def _claim(text):
     explicit = re.fullmatch(r"(.+?)(?:已经|已|正式|最终|一致)?(?:确定|决定|确认|拍板|敲定)(?:为|是|使用|采用|选用|用|:)(.+)", body)
     if not (withdrawal or _DECISION.match(text) or explicit or re.search("定为|定在|就用|就按|统一为", body)):
         return None
+    result = re.fullmatch(r"(.+?(?:时|后)),?(不再|不|未)?(显示|提示|返回|弹出)(.+)", body)
+    if result and not explicit:
+        return _Claim(result[1] + result[3] + scope, kind, (result[2] or "") + result[4])
     polar = re.fullmatch(r"(.+?)(不?)(包含|包括|允许|支持|展示|显示|计入|接入)(.+)", body)
     if polar and not explicit:
         return _Claim(polar[1] + "是否" + polar[3] + polar[4] + scope, kind, "否" if polar[2] else "是")

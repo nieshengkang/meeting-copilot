@@ -304,6 +304,19 @@ def test_question_or_rule(setup, monkeypatch, text, expected):
     post(client, "prepare", req, expected)
 
 
+@pytest.mark.parametrize("tail", [
+    "撤回刚才的答复。", "上述结论作废。", "老客除外。", "新客专享。", "这个决定未通过。",
+    "撤回上面的答复。", "这条答复作废。", "刚才回答错了。", "针对老客。", "老客适用。", "审批没有通过。", "只是还需要审批。",
+    "决定会员提交101元退款时显示成功。",
+    "决定会员提交101元退款时不显示超限。",
+])
+def test_invalidated_result_is_not_eligible(setup, monkeypatch, tail):
+    db, client, _ = setup
+    set_turn(db, monkeypatch, "决定会员提交101元退款时显示超限。")
+    append_turn(db, tail, speaker="spk_x")
+    post(client, "prepare", draft(db), 409)
+
+
 def test_unicode_interval_and_independent_sentences(setup, monkeypatch):
     db, client, _ = setup
     prefix = "决定🚀e\u0301为首选；"
