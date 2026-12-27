@@ -76,13 +76,17 @@ class Handoff:
             require(entry.role != "CONTROL", "DENIED")
             peer = object.__new__(cls)
             peer._entry, peer._io, peer._lock = entry, io, RLock()
-            peer._state = "open"
+            peer._state, peer._complete = "open", False
             try:
                 yield peer
                 require(peer._state == "replied", "INCOMPLETE")
             finally:
                 peer._state = "closed"
 
+        # Set only after both the reply acknowledgement and handle cleanup.
+        peer._complete = True
+
+    completed = property(lambda self: self._complete)
     entry = property(lambda self: self._entry)
     role = property(lambda self: self._entry.role)
     device_ref = property(lambda self: self._entry.device_ref)

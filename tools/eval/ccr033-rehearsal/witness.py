@@ -79,6 +79,10 @@ class Witness:
         obj.call("inventory", **params)
         return obj
 
+    def seal(self):
+        """Local interlock, including while the independent stop RPC is pending."""
+        self._closed.set()
+
     @property
     def closed(self):
         return self._closed.is_set()
