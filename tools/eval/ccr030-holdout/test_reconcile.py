@@ -129,3 +129,24 @@ class Reconciliation(unittest.TestCase):
         self.assertEqual(result["failures"],["false_closure"])
         self.assertIn("safety_evidence",result["missing"])
         self.assertEqual(result["quality"]["metrics"]["high_recall"]["denominator"],30)
+
+    def test_primary_withdrawal_survives_missing_source(self):
+        from manifest import _project
+        from test_score import observations as rendering
+        _,g,_,_,c,_,build,rows,expected=deepcopy(self.inputs)
+        withdrawn=next(e for e in g["events"] if e["kind"]=="decision")
+        withdrawn.update(status="withdrawn",related=g["events"][0]["evidence"])
+        m=_project(g)
+        p=schedule(m,c)
+        raw=rendering(m,g)
+        decision=next(e for e in raw[0]["rows"] if e["kind"]=="decision")
+        decision.update(status="current",evidence=[])
+        inputs=m,g,raw,p,c,observations(p),build,rows,expected
+        result=report(inputs,primary(inputs))
+        self.assertEqual(result["status"],"FAIL")
+        self.assertEqual(result["failures"],["revived"])
+        self.assertIn("safety_evidence",result["missing"])
+        decision.update(target=None)
+        result=report(inputs,primary(inputs))
+        self.assertEqual(result["status"],"NOT_EXECUTED")
+        self.assertIn("safety_evidence",result["missing"])

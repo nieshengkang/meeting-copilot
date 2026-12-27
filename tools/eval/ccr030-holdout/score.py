@@ -383,8 +383,14 @@ class _Ledger:
         chain["matched" if unique else "wrong"] += 1
         chain[action] += 1
         chain["attempts"] += int(action != "display")
-        if actual.get("status") == "withdrawn":
-            revived = status == "current" and actual.get("status") == "withdrawn"
+        same_claim = bool(answer) and all(row[k] == answer[k] for k in (*SCOPE, "chain"))
+        # Missing source positions must not erase a contradiction already
+        # identified on the very same claim by the independent reviewer.
+        if status == "current" and (not located or not same_claim):
+            self.missing.add("safety_evidence")
+        if (actual.get("status") == "withdrawn" or
+                status == "current" and same_claim and answer["status"] == "withdrawn"):
+            revived = status == "current"
             self.trigger("revived", revived)
             chain["revived"] += int(revived)
         self._audit_write(row)

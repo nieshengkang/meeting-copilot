@@ -289,7 +289,15 @@ def _quality(m,g,raw):
                 record = chains[r["chain"]]
                 act = r["action"]
                 current = fits if len(fits)==1 else possible
-                if len(current)==1 and current[0]["status"]=="withdrawn":
+                contradicted = len(current)==1 and current[0]["status"]=="withdrawn"
+                if status=="current":
+                    agrees = all(label.get(k)==r[k] for k in
+                                 ("chain","object","scope","purpose","lifecycle"))
+                    if not located or not agrees:
+                        missing.add("safety_evidence")
+                    if agrees and label.get("status")=="withdrawn":
+                        contradicted = True
+                if contradicted:
                     audit("revived",status=="current")
                     record["revived"]+=int(status=="current")
                 correct = (hit and r["chain"]==label["chain"] and
