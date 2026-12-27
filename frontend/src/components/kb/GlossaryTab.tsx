@@ -352,7 +352,7 @@ export function GlossaryTab({
 
         {/* Flush Wave 12 Hotword Sync Banner */}
         <div className="border-b border-hairline bg-callout px-[18px] py-[10px] text-[12px] font-medium leading-[18px] text-brand dark:text-brand-hover">
-          已联动 Wave 12 动态热词：开会自动同步启用术语至豆包/百炼 ASR（上限 100 词，严禁外发正文）
+          开启热词后，术语会与会议及文档标题一起参与语音识别，合计最多 100 个词。
         </div>
 
         {loading ? (

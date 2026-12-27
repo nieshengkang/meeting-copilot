@@ -363,7 +363,10 @@ function HubServiceStatusPill({
   );
 }
 
-export function SettingsPage(_props: {
+export type SettingsJump = { section: 'appearance' | 'scope' | 'audio' | 'providers' };
+
+export function SettingsPage({ jump }: {
+  jump?: SettingsJump;
   onOpenCommandPalette?: () => void;
 } = {}) {
   const apiClient = useConnectionStore((s) => s.apiClient);
@@ -418,8 +421,22 @@ export function SettingsPage(_props: {
     setFallbackLlmProfile,
   } = useSettingsStore();
 
+  const destination = jump?.section === 'scope' ? 'diagnostics' : jump?.section;
   const [activeCategory, setActiveCategory] =
-    useState<SettingsCategoryId>('providers');
+    useState<SettingsCategoryId>(destination ?? 'providers');
+
+  // A repeated help link must also work while Settings is already mounted.
+  useEffect(() => {
+    if (jump && destination) setActiveCategory(destination);
+  }, [jump, destination]);
+  useEffect(() => {
+    if (!jump || activeCategory !== destination) return;
+    if (jump.section === 'audio' || jump.section === 'providers') return;
+    const id = jump.section === 'scope' ? 'settings-data-scope' : 'settings-shortcuts';
+    const target = document.getElementById(id);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView?.({ block: 'start' });
+  }, [jump, destination, activeCategory]);
   const [advancedMode, setAdvancedMode] = useState(false);
   const [voiceprintSpeakers, setVoiceprintSpeakers] = useState<SpeakerInfo[]>([]);
   const [voiceprintLoading, setVoiceprintLoading] = useState(false);

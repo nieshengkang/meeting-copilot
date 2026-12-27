@@ -100,16 +100,17 @@ export function ReadinessPanel(props: {
   loopbackReady: boolean;
   output?: string;
   onSettings?: () => void;
+  onCheckAudio?: () => void;
   onKnowledge?: () => void;
   onDismiss: () => void;
   onReplay?: () => void;
 }) {
   const rows = [
     { label: '模型服务', Icon: KeyRound, ready: props.modelReady, action: '去配置', onClick: props.onSettings,
-      id: 'readiness-go-settings-btn', description: props.modelReady ? '已配置服务，请在设置中检查连接' : '配置语音识别与模型密钥' },
+      id: 'readiness-go-settings-btn', description: props.modelReady ? '已选择模型，请在设置中检查密钥与连接' : '配置语音识别与模型密钥' },
     { label: '项目文档', Icon: BookOpen, ready: props.docsReady, action: '去导入', onClick: props.onKnowledge,
       id: 'readiness-go-kb-btn', description: props.docsReady ? '已导入项目文档' : '可选，未导入亦可正常开会' },
-    { label: '系统回采', Icon: Headphones, ready: props.loopbackReady, action: '去检测', onClick: props.onSettings,
+    { label: '系统回采', Icon: Headphones, ready: props.loopbackReady, action: '去检测', onClick: props.onCheckAudio ?? props.onSettings,
       id: undefined, description: props.loopbackReady ? `检测到 ${props.output || '系统扬声器'}` : '检查扬声器回采与麦克风设备' },
   ];
   const count = rows.filter((r) => r.ready).length;

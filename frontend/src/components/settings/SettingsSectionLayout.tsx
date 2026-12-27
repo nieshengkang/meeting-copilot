@@ -67,6 +67,7 @@ export function SettingsSurface({
 }
 
 export interface SettingsGroupProps {
+  id?: string;
   title?: string;
   description?: ReactNode;
   badge?: ReactNode;
@@ -81,6 +82,7 @@ export interface SettingsGroupProps {
  * Section block inside a SettingsSurface, separated by 1px hairline and 16px/24px spacing.
  */
 export function SettingsGroup({
+  id,
   title,
   description,
   badge,
@@ -93,6 +95,8 @@ export function SettingsGroup({
   const hasHeader = Boolean(title || description || actions || badge);
   return (
     <div
+      id={id}
+      tabIndex={id ? -1 : undefined}
       data-testid={testId}
       className={cn('ling-settings-group px-6 py-5', className)}
     >

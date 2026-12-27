@@ -11,6 +11,7 @@ export interface FirstLaunchWelcomeProps {
   audioReady?: boolean;
   audioDeviceHint?: string;
   manualPreview?: boolean;
+  revisiting?: boolean;
   onConfigureModels: (dontShowAgain: boolean) => void;
   onImportDocs: (dontShowAgain: boolean) => void;
   onCheckAudio: (dontShowAgain: boolean) => void;
@@ -25,6 +26,7 @@ export function FirstLaunchWelcome({
   audioReady = false,
   audioDeviceHint,
   manualPreview = false,
+  revisiting = false,
   onConfigureModels,
   onImportDocs,
   onCheckAudio,
@@ -36,28 +38,29 @@ export function FirstLaunchWelcome({
 
   const steps = [
     {
-      icon: KeyRound, title: '配置模型', ready: modelsReady,
-      status: modelsReady ? '已配置模型' : '语音与解释',
-      detail: '可选豆包 Seed-ASR 2.0 与通义千问，支持 100 词动态热词。',
+      icon: KeyRound, title: '配置语音与大模型', ready: modelsReady,
+      status: modelsReady ? '已配置模型选项' : '语音与解释',
+      detail: modelsReady ? '请在设置中核对语音和解释服务的密钥，并测试连接。'
+        : '可选豆包 Seed-ASR 2.0 与通义千问，密钥在本机加密保存。',
       id: 'first-launch-step1-btn', select: onConfigureModels,
     },
     {
-      icon: FolderOpen, title: '导入项目文档', ready: docsReady,
+      icon: FolderOpen, title: '导入文档，整理术语', ready: docsReady,
       status: docsReady ? `已导入 ${kbDocCount} 篇文档` : '可选',
       detail: '支持 Word、Excel、PDF 等 7 种格式。会中可点开引用核对原文。',
       id: 'first-launch-import-kb-btn', select: onImportDocs,
     },
     {
-      icon: Headphones, title: '检查系统回采', ready: audioReady,
+      icon: Headphones, title: '检查声音来源', ready: audioReady,
       status: audioReady ? '已识别设备' : '会前检查',
-      detail: audioDeviceHint ? `当前输出设备为 ${audioDeviceHint}。请确认与会议软件一致。`
-        : '核对扬声器与麦克风。系统声音和我的发言分开转写。',
+      detail: audioDeviceHint ? `已检测到输出设备  ${audioDeviceHint}。请确认与会议软件一致。`
+        : '系统声记录他人，麦克风记录自己。可单独关闭麦克风。',
       id: 'first-launch-audio-btn', select: onCheckAudio,
     },
   ];
 
   return (
-    <section data-testid="onboarding-modal" aria-label="欢迎使用 Meeting Copilot 首次引导"
+    <section data-testid="onboarding-modal" aria-label="欢迎使用 Meeting Copilot"
       className="ling-welcome">
       <div data-testid="first-launch-welcome" className="ling-welcome-layout mc-card-enter">
         <section className="ling-welcome-hero">
@@ -65,7 +68,7 @@ export function FirstLaunchWelcome({
           <div className="relative">
             <p className="text-sm font-medium text-ink-secondary">欢迎使用 Meeting Copilot</p>
             <h2>你好，我是<span className="text-brand">小聆</span></h2>
-            <p className="leading-7 text-ink-secondary">我会帮你记录发言、解释需求，核对文档里的原话。<br />会议结束后，还能整理纪要和行动项。</p>
+            <p className="leading-7 text-ink-secondary">会中看转写和解释，随时查阅需求原文。<br />会后整理结论与待确认问题，再按需提取行动项。</p>
             <div className="mt-6 flex flex-wrap items-center gap-3">
               <Button data-testid="onboarding-configure-btn" variant="primary" size="lg"
                 onClick={() => onConfigureModels(dontShowAgain)}>
@@ -100,7 +103,9 @@ export function FirstLaunchWelcome({
           ))}
         </div>
         <footer className="flex justify-center text-xs text-ink-muted">
-          {manualPreview ? '当前为手动重看模式，返回工作台不会影响已有配置与引导状态' : (
+          {manualPreview ? (
+            revisiting ? '当前为手动重看模式，返回工作台后保留原有偏好。' : '按 F1 打开帮助中心，随时重看产品导览。'
+          ) : (
             <label className="inline-flex cursor-pointer items-center gap-2">
               <input type="checkbox" data-testid="onboarding-dont-show-checkbox" checked={dontShowAgain}
                 onChange={e => setDontShowAgain(e.target.checked)} className="h-4 w-4 accent-brand" />

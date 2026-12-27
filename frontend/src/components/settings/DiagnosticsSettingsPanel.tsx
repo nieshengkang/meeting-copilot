@@ -337,6 +337,7 @@ export function DiagnosticsSettingsPanel({
 
         {/* Group 4: 数据发送范围（无卡片套卡片，纯 1px 分割线） */}
         <SettingsGroup
+          id="settings-data-scope"
           data-testid="settings-data-send-scope"
           title="数据发送范围"
           badge={

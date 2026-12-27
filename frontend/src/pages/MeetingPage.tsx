@@ -1,3 +1,4 @@
+import { guideOutput } from '../utils/guideOutput';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
@@ -92,6 +93,7 @@ export interface MeetingPageProps {
   onOpenCommandPalette?: () => void;
   onBrowseHistory?: () => void;
   onNavigateToSettings?: () => void;
+  onCheckAudio?: () => void;
   onNavigateToKnowledge?: () => void;
   onNavigateToHistory?: (
     meetingId: string,
@@ -202,6 +204,7 @@ export function MeetingPage({
   isActive = true,
   onBrowseHistory,
   onNavigateToSettings,
+  onCheckAudio,
   onNavigateToKnowledge,
   onNavigateToHistory,
 }: MeetingPageProps = {}) {
@@ -1155,7 +1158,7 @@ export function MeetingPage({
             }
           }}
           aria-label="会中追问输入框"
-          title="快捷键 Alt+Shift+Q 聚焦 · 回车发送"
+          title="快捷键 Ctrl+Shift+Q 聚焦 · 回车发送"
           placeholder="输入问题，查历史需求…"
           className="min-w-0 flex-1 bg-transparent text-[12.5px] font-normal leading-[18px] text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none dark:text-ink-primary dark:placeholder:text-ink-muted"
         />
@@ -1258,8 +1261,8 @@ export function MeetingPage({
   // Strictly non-blocking (Decision 11 §1.3: empty KB never blocks starting a meeting).
   const modelReady = !isAllDefaultMock(settings);
   const docsReady = kbs.some((kb) => kb.enabled && (kb.doc_count ?? 0) > 0);
-  const detectedOutputs = audioDevices?.is_mock ? [] : (audioDevices?.outputs ?? []);
-  const loopbackReady = detectedOutputs.length > 0;
+  const detectedOutput = guideOutput(audioDevices, settings.audio.output_device_id);
+  const loopbackReady = Boolean(detectedOutput);
   const showReadinessChecklist = hasLoadedSettings && !readinessChecklistDismissed &&
     (!modelReady || !docsReady || !loopbackReady);
 
@@ -1901,8 +1904,9 @@ export function MeetingPage({
                 modelReady={modelReady}
                 docsReady={docsReady}
                 loopbackReady={loopbackReady}
-                output={detectedOutputs[0]?.name}
+                output={detectedOutput?.name}
                 onSettings={onNavigateToSettings}
+                onCheckAudio={onCheckAudio}
                 onKnowledge={onNavigateToKnowledge}
                 onDismiss={() => setReadinessChecklistDismissed(true)}
                 onReplay={!isProduction ? openReplay : undefined}

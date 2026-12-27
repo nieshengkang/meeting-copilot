@@ -1,3 +1,4 @@
+import { guideOutput } from './utils/guideOutput';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Toaster, toast } from 'sonner';
 import { BottomStatusBar } from './components/BottomStatusBar';
@@ -11,7 +12,7 @@ import { AppShellBootSkeleton, TooltipProvider, cn } from './components/ui';
 import { HistoryPage, type HistoryDetailTab } from './pages/HistoryPage';
 import { KnowledgeBasePage } from './pages/KnowledgeBasePage';
 import { MeetingPage } from './pages/MeetingPage';
-import { SettingsPage } from './pages/SettingsPage';
+import { SettingsPage, type SettingsJump } from './pages/SettingsPage';
 import { UsageOverviewPage } from './pages/UsageOverviewPage';
 import { getCopilotBridge } from './services/bridgeClient';
 import {
@@ -213,12 +214,14 @@ export function installQuitStopWindowBridge(): () => void {
 
 export function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('meeting');
+  const [settingsJump, setSettingsJump] = useState<SettingsJump>();
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [onboardingSessionDismissed, setOnboardingSessionDismissed] =
     useState(false);
   const [appVersion, setAppVersion] = useState<string | null>(null);
   const [helpCenterOpen, setHelpCenterOpen] = useState(false);
-  const [manualWelcomeOpen, setManualWelcomeOpen] = useState(false);
+  const [welcomeReason, setWelcomeReason] = useState<'manual' | 'ended' | null>(null);
+  const welcomeReopened = welcomeReason !== null;
   const [demoBootSkeleton, setDemoBootSkeleton] = useState(false);
   const [manualTourOpen, setManualTourOpen] = useState(false);
   const [tourSessionDismissed, setTourSessionDismissed] = useState(false);
@@ -282,9 +285,9 @@ export function App() {
       meetingState === 'idle' &&
       activeTab === 'meeting'
     ) {
-      setManualWelcomeOpen(true);
-    } else if (meetingState !== 'idle' && (manualWelcomeOpen || !onboardingSessionDismissed)) {
-      setManualWelcomeOpen(false);
+      setWelcomeReason('ended');
+    } else if (meetingState !== 'idle' && (welcomeReopened || !onboardingSessionDismissed)) {
+      setWelcomeReason(null);
       setOnboardingSessionDismissed(true);
     }
   }, [
@@ -293,7 +296,7 @@ export function App() {
     meetingId,
     meetingState,
     activeTab,
-    manualWelcomeOpen,
+    welcomeReopened,
     onboardingSessionDismissed,
   ]);
 
@@ -314,21 +317,21 @@ export function App() {
         setOnboardingSessionDismissed(false);
         setTourSessionDismissed(true);
         useThemeStore.getState().setOnboardingDismissed(false);
-        setManualWelcomeOpen(false);
+        setWelcomeReason(null);
         setDemoBootSkeleton(false);
       } else if (tabParam === 'readiness') {
         seedFigmaScreenO3Demo();
         setOnboardingSessionDismissed(true);
         setTourSessionDismissed(true);
         useThemeStore.getState().setReadinessChecklistDismissed(false);
-        setManualWelcomeOpen(false);
+        setWelcomeReason(null);
         setDemoBootSkeleton(false);
         setActiveTab('meeting');
       } else if (tabParam === 'p2') {
         seedFigmaScreenP2Demo();
         setOnboardingSessionDismissed(true);
         setTourSessionDismissed(true);
-        setManualWelcomeOpen(false);
+        setWelcomeReason(null);
         setDemoBootSkeleton(false);
         setActiveTab('meeting');
       } else {
@@ -337,7 +340,7 @@ export function App() {
         setTourSessionDismissed(true);
         if (tabParam === 'loading') {
           setDemoBootSkeleton(true);
-          setManualWelcomeOpen(false);
+          setWelcomeReason(null);
         } else if (
           tabParam === 'meeting' ||
           tabParam === 'knowledge' ||
@@ -446,7 +449,7 @@ export function App() {
             if (store.meetingState === 'idle') {
               const result = requestStartFromMainWindowEntry();
               if (result.allowed) {
-                setManualWelcomeOpen(false);
+                setWelcomeReason(null);
                 setOnboardingSessionDismissed(true);
                 setActiveTab('meeting');
               } else if (result.reason) {
@@ -529,7 +532,7 @@ export function App() {
       }
       const result = handleStartIntentFromMainWindow(raw);
       if (result.allowed) {
-        setManualWelcomeOpen(false);
+        setWelcomeReason(null);
         setOnboardingSessionDismissed(true);
         setActiveTab('meeting');
       } else if (result.reason) {
@@ -574,14 +577,22 @@ export function App() {
   }, []);
 
   const handleSelectTab = useCallback((tab: NavTab) => {
+    // A first-run navigation shortcut must not stack the automatic tour over its destination.
+    if (!tourSeenVersion && !onboardingSessionDismissed) setTourSessionDismissed(true);
+    setSettingsJump(undefined);
     if (tab !== 'history') {
       setHistoryTarget(null);
     }
-    setManualWelcomeOpen(false);
+    setWelcomeReason(null);
     setDemoBootSkeleton(false);
     setOnboardingSessionDismissed(true);
     setActiveTab(tab);
-  }, []);
+  }, [tourSeenVersion, onboardingSessionDismissed]);
+
+  const openSettings = (section: SettingsJump['section']) => {
+    handleSelectTab('settings');
+    setSettingsJump({ section });
+  };
 
   const hasDesktopBridge =
     bridgeAvailable || (typeof window !== 'undefined' && Boolean(getCopilotBridge()));
@@ -603,14 +614,14 @@ export function App() {
             (connection === null || connection.state === 'starting' || settingsLoading)))));
 
   const isConfiguredWelcome =
-    manualWelcomeOpen || onboardingDismissed || !isAllDefaultMock(settings);
+    welcomeReopened || onboardingDismissed || !isAllDefaultMock(settings);
 
   // Show FirstLaunchWelcome on every startup while idle (until dismissed for the current session
   // or a meeting starts), as well as when manually reopened or after an ended meeting resets.
   const showOnboarding =
     !isFloating &&
     !isAppBootLoading &&
-    (manualWelcomeOpen ||
+    (welcomeReopened ||
       (hasLoadedSettings && meetingState === 'idle' && !onboardingSessionDismissed));
 
   // M7-FE-003 AC-5: Setup wizard has priority; product tour auto-shows only after wizard finishes/closes
@@ -639,6 +650,8 @@ export function App() {
         return;
       }
       const key = event.key.toLowerCase();
+      // Keep floating-window control available across pages, even during a tour.
+      if ((productTourOpen || helpCenterOpen) && !(event.shiftKey && key === 'm')) return;
       if (
         !event.shiftKey &&
         !event.altKey &&
@@ -668,7 +681,7 @@ export function App() {
       }
     };
     const handleGlobalKey = (event: KeyboardEvent) => {
-      if (!event.repeat && event.key === 'F1') {
+      if (!event.repeat && event.key === 'F1' && !productTourOpen && !commandPaletteOpen) {
         event.preventDefault();
         setHelpCenterOpen(true);
       }
@@ -684,6 +697,9 @@ export function App() {
     activeTab,
     showOnboarding,
     isConfiguredWelcome,
+    productTourOpen,
+    helpCenterOpen,
+    commandPaletteOpen,
     handleSelectTab,
     handleToggleFloatingWindow,
   ]);
@@ -704,8 +720,8 @@ export function App() {
   }
 
   const dismissOnboarding = (persist: boolean) => {
-    if (manualWelcomeOpen || isConfiguredWelcome) {
-      setManualWelcomeOpen(false);
+    if (welcomeReopened || isConfiguredWelcome) {
+      setWelcomeReason(null);
       setOnboardingSessionDismissed(true);
       return;
     }
@@ -725,7 +741,7 @@ export function App() {
   const mainContentHidden = isAppBootLoading || showOnboarding;
   const showCrossPageRecordingPill =
     activeTab !== 'meeting' && (meetingState === 'listening' || meetingState === 'paused');
-  const detectedLoopback = audioDevices?.is_mock ? [] : (audioDevices?.outputs ?? []);
+  const detectedLoopback = guideOutput(audioDevices, settings.audio.output_device_id);
   const totalKbDocCount = kbs.reduce((sum, kb) => sum + (kb.doc_count ?? 0), 0);
   const modelsConfigured = !isAllDefaultMock(settings);
 
@@ -796,7 +812,7 @@ export function App() {
               {showOnboarding && (
                 <span data-testid="first-launch-titlebar-label"
                   className="truncate border-l border-border-soft pl-4 text-xs text-ink-muted">
-                  首次启动引导 · Meeting Copilot v{appVersion ?? '1.14.1'}
+                  {isConfiguredWelcome ? '欢迎引导' : '首次启动引导'} · Meeting Copilot v{appVersion ?? '1.14.1'}
                 </span>
               )}
               {isFigmaDemo && (
@@ -824,12 +840,13 @@ export function App() {
                   isProduction={isProduction}
                   modelsReady={modelsConfigured}
                   kbDocCount={totalKbDocCount}
-                  audioReady={detectedLoopback.length > 0}
-                  audioDeviceHint={detectedLoopback[0]?.name}
+                  audioReady={Boolean(detectedLoopback)}
+                  audioDeviceHint={detectedLoopback?.name}
                   manualPreview={isConfiguredWelcome}
+                  revisiting={welcomeReason === 'manual'}
                   onConfigureModels={(persist) => {
                     dismissOnboarding(persist);
-                    setActiveTab('settings');
+                    openSettings('providers');
                   }}
                   onImportDocs={(persist) => {
                     dismissOnboarding(persist);
@@ -837,7 +854,7 @@ export function App() {
                   }}
                   onCheckAudio={(persist) => {
                     dismissOnboarding(persist);
-                    setActiveTab('settings');
+                    openSettings('audio');
                   }}
                   onUseDemoMode={(persist) => {
                     dismissOnboarding(persist);
@@ -862,10 +879,11 @@ export function App() {
                   isActive={!mainContentHidden && activeTab === 'meeting'}
                   onOpenCommandPalette={() => setCommandPaletteOpen(true)}
                   onNavigateToSettings={() => handleSelectTab('settings')}
+                  onCheckAudio={() => openSettings('audio')}
                   onNavigateToKnowledge={() => handleSelectTab('knowledge')}
                   onBrowseHistory={() => handleSelectTab('history')}
                   onNavigateToHistory={(historyMeetingId, tab = 'summary') => {
-                    setManualWelcomeOpen(false);
+                    setWelcomeReason(null);
                     setOnboardingSessionDismissed(true);
                     setHistoryTarget({ meetingId: historyMeetingId, tab });
                     setActiveTab('history');
@@ -892,8 +910,11 @@ export function App() {
                 />
               ) : null}
 
-              {!mainContentHidden && activeTab === 'settings' ? (
-                <SettingsPage onOpenCommandPalette={() => setCommandPaletteOpen(true)} />
+              {/* A manual welcome preview should not discard unsaved settings. */}
+              {!isAppBootLoading && activeTab === 'settings' ? (
+                <div className={showOnboarding ? 'hidden' : 'contents'}>
+                  <SettingsPage jump={settingsJump} onOpenCommandPalette={() => setCommandPaletteOpen(true)} />
+                </div>
               ) : null}
             </main>
           </div>
@@ -903,7 +924,7 @@ export function App() {
         <BottomStatusBar
           activeTab={activeTab}
           onSelectTab={handleSelectTab}
-          hotwordCount={showOnboarding ? 0 : isFigmaDemo ? 42 : null}
+          hotwordCount={isFigmaDemo ? 42 : null}
           welcomeMode={showOnboarding}
           modelsConfigured={modelsConfigured}
         />
@@ -915,15 +936,16 @@ export function App() {
         onSelectTab={handleSelectTab}
         onToggleFloatingWindow={handleToggleFloatingWindow}
         onOpenHelpCenter={() => setHelpCenterOpen(true)}
-        onOpenWelcome={() => setManualWelcomeOpen(true)}
+        onOpenWelcome={meetingState === 'idle' ? () => setWelcomeReason('manual') : undefined}
       />
 
       <HelpCenterModal
+        onOpenSettings={openSettings}
         open={helpCenterOpen}
         appVersion={appVersion}
         onOpenChange={setHelpCenterOpen}
         onReplayTour={() => setManualTourOpen(true)}
-        onOpenWelcome={() => setManualWelcomeOpen(true)}
+        onOpenWelcome={meetingState === 'idle' ? () => setWelcomeReason('manual') : undefined}
       />
 
       <ProductTourModal

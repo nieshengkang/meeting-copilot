@@ -252,7 +252,7 @@ export function CommandPalette({
 
               {onOpenHelpCenter ? (
                 <Command.Item
-                  value="打开帮助中心与产品导览 help tour 帮助 导览"
+                  value="打开帮助中心与产品导览 help tour 帮助 导览 产品介绍 小聆 重看导览"
                   data-testid="cmd-open-help"
                   onSelect={() => runAction(onOpenHelpCenter)}
                   className={cn(ITEM_CLASS)}
@@ -267,14 +267,14 @@ export function CommandPalette({
 
               {onOpenWelcome ? (
                 <Command.Item
-                  value="查看首次欢迎引导页 welcome onboarding 首次 启动 引导"
+                  value="查看首次欢迎引导页 welcome onboarding 首次 启动 引导 重看欢迎页 小聆"
                   data-testid="cmd-open-welcome"
                   onSelect={() => runAction(onOpenWelcome)}
                   className={cn(ITEM_CLASS)}
                 >
                   <span className="flex items-center gap-2.5">
                     <Sparkles className="h-4 w-4 text-ink-muted" />
-                    <span>查看首次欢迎引导页</span>
+                    <span>重看欢迎页</span>
                   </span>
                   <span className="text-xs text-ink-muted">3 步就绪</span>
                 </Command.Item>

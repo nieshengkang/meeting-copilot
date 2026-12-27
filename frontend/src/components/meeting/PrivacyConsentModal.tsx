@@ -22,6 +22,7 @@ export type DataSendScopeId =
   | 'questions'
   | 'evidence'
   | 'transcript-stage-summary'
+  | 'action-extraction'
   | 'term-extraction';
 
 export interface DataSendScopeRow {
@@ -29,7 +30,7 @@ export interface DataSendScopeRow {
   label: string;
   detail: string;
   target: DataSendTargetSummary;
-  group: 'listening' | 'knowledge';
+  group: 'listening' | 'knowledge' | 'post-meeting';
 }
 
 const TARGET_KIND_LABEL: Record<DataSendTargetKind, string> = {
@@ -231,7 +232,7 @@ export function buildDataSendScopeRows(settings: AppSettings): DataSendScopeRow[
       label: '音频流',
       group: 'listening',
       detail:
-        '开始监听后，系统回采（他人）与麦克风（我）两路音频按 16 kHz / 16 bit / 单声道 PCM、40 ms 帧持续发送至语音识别服务。',
+        '开始监听后，系统回采记录他人的声音。仅在麦克风开启时发送我的声音。每路音频按 16 kHz / 16 bit / 单声道 PCM、40 ms 帧发送至语音识别服务。',
       target: asr,
     },
     {
@@ -279,6 +280,13 @@ export function buildDataSendScopeRows(settings: AppSettings): DataSendScopeRow[
       group: 'listening',
       detail:
         '解释或重新生成时，发送当前段原文、说话人名称、会议主题与滚动上下文。手动解释可包含全部新增转写（含麦克风）。滚动部分最多 600 字符，优先最近 3 段原文，再取更早段摘要，超长会截断。生成纪要时发送完整转写、会议主题与时长，长会议按时间窗生成阶段摘要后再汇总。',
+      target: llm,
+    },
+    {
+      id: 'action-extraction',
+      label: '行动项提取',
+      group: 'post-meeting',
+      detail: '仅在主动确认提取后，向主用模型发送本场最终转写原句、相对时间和必要的说话人显示名。不包含其他会议、知识库正文、声纹、解释或追问。',
       target: llm,
     },
     {
