@@ -3,7 +3,8 @@
 The engineering root is pinned by the constructor. Scope comes from a privileged
 reader, never from an operator. A real or rehearsal registration is refused.
 """
-from dataclasses import dataclass
+from copy import deepcopy
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from threading import Lock
 from zoneinfo import ZoneInfo
@@ -35,7 +36,7 @@ class Permit:
     role: str
     stage: str
     action: str
-    group: str
+    group: str | tuple[str, ...]
     batch: str
     run: str
     epoch: int
@@ -78,7 +79,7 @@ class Registry:
         with self._lock:
             try:
                 require(not self._lost)
-                data = shape(self._read(), "root roles groups grants")
+                data = shape(deepcopy(self._read()), "root roles groups grants")
                 root = shape(data["root"], ROOT)
                 require(root["mode"] == "engineering" and root["status"] == "active")
                 for key in ("batch", "run", "purpose", "device_ref", "tool_ref", "root_ref"):
@@ -112,49 +113,65 @@ class Registry:
     def authorize(self, role, stage, action, group, fields, *, audience=None):
         try:
             data, now, end = self._state()
-            root = data["root"]
-            require(role in ROLES and role in ALLOWED[stage][action])
-            subject = data["roles"][role]
-            selected = names(fields)
-            audience = role if audience is None else ident(audience)
-            if stage in ("A07", "A08", "A09", "A10", "A12"):
-                require(selected <= {"count", "version", "proof", "inventory"})
-            group_row = shape(data["groups"][ident(group)], "sources copy_version")
-            sources = names(group_row["sources"])
-            version = ident(group_row["copy_version"])
-            grants, covered = [], set()
-            for row in data["grants"]:
-                shape(row, GRANT)
-                if (row["subject_ref"] != subject or row["stage"] != stage or
-                        group not in names(row["group_set"]) or action not in names(row["actions"])):
-                    continue
-                scope = names(row["source_set"]) & sources
-                if not scope:
-                    continue
-                # No union of two partial grants or cherry-picking overlapping grants.
-                require(not covered.intersection(scope))
-                require(all(row[k] == root[k] for k in ("batch", "purpose", "device_ref")))
-                require(row["copy_version"] == version and row["status"] == "active")
-                require(integer(row["epoch"], 1) == root["epoch"])
-                require(selected <= names(row["fields"]) and audience in names(row["audiences"]))
-                require(integer(row["not_before"]) <= now < integer(row["expires"]))
-                end = min(end, row["expires"])
-                grants.append(row)
-                covered.update(scope)
-            require(covered == sources)
-            for grant in grants:
-                ident(grant["grant_ref"])
-            # Even a single reference may be reused with a different principal or
-            # narrower field list. Bind to exact material and the requested cut.
-            scope_hash = sha(encode(dict(root=self._pinned, group=group, grants=grants,
-                                         role=role, subject=subject, stage=stage,
-                                         fields=sorted(selected), action=action, audience=audience)))
-            return Permit(role, stage, action, group, root["batch"], root["run"], root["epoch"],
-                          subject, root["device_ref"], version, end, audience,
-                          selected, sources, scope_hash)
+            def check_group(name):
+                return self._one(data, now, end, role, stage, action, name, fields, audience)
+            if type(group) is str:
+                return check_group(group)
+            # A full-batch lock has one principal, but every constituent group
+            # needs a separate source intersection from the SAME registry read.
+            require(type(group) is tuple and len(group) > 1)
+            ordered = tuple(sorted(names(group)))
+            approvals = [check_group(g) for g in ordered]
+            versions = {p.group: p.copy_version for p in approvals}
+            scope = sha(encode({p.group: p.scope for p in approvals}))
+            return replace(approvals[0], group=ordered, copy_version=sha(encode(versions)),
+                           sources=frozenset().union(*(p.sources for p in approvals)),
+                           expires=min(p.expires for p in approvals), scope=scope)
         except Exception:
             # No distinction between missing objects, malformed records and denied grants.
             raise Rejected("DENIED") from None
+
+    def _one(self, data, now, end, role, stage, action, group, fields, audience):
+        root = data["root"]
+        require(role in ROLES and role in ALLOWED[stage][action])
+        subject = data["roles"][role]
+        selected = names(fields)
+        audience = role if audience is None else ident(audience)
+        if stage in ("A07", "A08", "A09", "A10", "A12"):
+            require(selected <= {"count", "version", "proof", "inventory"})
+        group_row = shape(data["groups"][ident(group)], "sources copy_version")
+        sources = names(group_row["sources"])
+        version = ident(group_row["copy_version"])
+        grants, covered = [], set()
+        for row in data["grants"]:
+            shape(row, GRANT)
+            if (row["subject_ref"] != subject or row["stage"] != stage or
+                    group not in names(row["group_set"]) or action not in names(row["actions"])):
+                continue
+            scope = names(row["source_set"]) & sources
+            if not scope:
+                continue
+            # No union of two partial grants or cherry-picking overlapping grants.
+            require(not covered.intersection(scope))
+            require(all(row[k] == root[k] for k in ("batch", "purpose", "device_ref")))
+            require(row["copy_version"] == version and row["status"] == "active")
+            require(integer(row["epoch"], 1) == root["epoch"])
+            require(selected <= names(row["fields"]) and audience in names(row["audiences"]))
+            require(integer(row["not_before"]) <= now < integer(row["expires"]))
+            end = min(end, row["expires"])
+            grants.append(row)
+            covered.update(scope)
+        require(covered == sources)
+        for grant in grants:
+            ident(grant["grant_ref"])
+        # Even a single reference may be reused with a different principal or
+        # narrower field list. Bind to exact material and the requested cut.
+        scope_hash = sha(encode(dict(root=self._pinned, group=group, grants=grants,
+                                     role=role, subject=subject, stage=stage,
+                                     fields=sorted(selected), action=action, audience=audience)))
+        return Permit(role, stage, action, group, root["batch"], root["run"], root["epoch"],
+                      subject, root["device_ref"], version, end, audience,
+                      selected, sources, scope_hash)
 
     def reauthorize(self, permit):
         require(type(permit) is Permit, "DENIED")

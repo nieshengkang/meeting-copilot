@@ -146,6 +146,24 @@ class GrantTests(TestCase):
         with self.assertRaises(Rejected):
             a.consume(*parts())
 
+    def test_multiple_groups_share_one_snapshot_and_no_partial_group_authority(self):
+        d = record()
+        d["groups"]["g2"] = dict(sources=["src3"], copy_version="v2")
+        d["grants"].append(dict(d["grants"][0], source_set=["src3"], group_set=["g2"],
+                                copy_version="v2", expires=2500))
+        reg = registry(d)
+        args = ("Q", "A18", "lock", ("g2", "g1"), ["rows"])
+        grant = reg.authorize(*args)
+        self.assertEqual(grant.group, ("g1", "g2"))
+        self.assertEqual(grant.sources, {"src1", "src2", "src3"})
+        self.assertEqual(grant.expires, 2500)
+        reg.reauthorize(grant)
+        d["grants"].pop()
+        with self.assertRaises(Rejected):
+            reg.reauthorize(grant)
+        with self.assertRaises(Rejected):
+            reg.authorize(*args)
+
     def test_e2_no_directory_read_or_upgrade(self):
         for role, stage, action, field, allowed in (
                 ("D", "A08", "preflight", "count", True),

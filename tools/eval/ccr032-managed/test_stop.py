@@ -28,9 +28,11 @@ class Exercise:
                 start_timing="X", timing_collected="Y", answers="Q", timing="V",
                 timing_lock="V", review_lock="V", verdict="V")
 
-    def __init__(self, root, *, validate=synthetic_item):
+    def __init__(self, root, *, validate=synthetic_item, groups=('g1',)):
         self.now = 1000
         self.record = record()
+        self.groups = tuple(groups)
+        self.record['groups'] = {g: record(group=g)['groups'][g] for g in self.groups}
         self.tickets = {}
         self.notified = []
         self.masked, self.terminated = Event(), Event()
@@ -53,10 +55,12 @@ class Exercise:
     def issue(self, kind, payload, *, role=None, view=False):
         stage, action = POLICY[kind]
         role = role or self.ROLE[kind]
-        self.record["grants"] = record(role, stage, action)["grants"]
+        self.record["grants"] = [row for g in self.groups
+                                 for row in record(role, stage, action, group=g)["grants"]]
+        grant_group = self.groups if len(self.groups) > 1 else self.groups[0]
         request, handoff = token_hex(12), token_hex(12)
         h = Handoff(self.registry, binding(lambda: connection(role), role), role=role, stage=stage,
-                    action=action, group="g1", fields=("rows",), kind=None if view else kind,
+                    action=action, group=grant_group, fields=("rows",), kind=None if view else kind,
                     handoff=handoff, request=request)
         control = frame(dict(schema="ccr032/1", request=request, handoff=handoff,
                              seq=1, action=action))
@@ -78,6 +82,22 @@ class ControlTests(TestCase):
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
+
+    def test_batch_commit_needs_each_constituent_group(self):
+        groups = ("a", "b", "c")
+        seen = []
+        def validate(kind, body, permit):
+            seen.append(permit.group)
+            return permit.group == groups
+
+        with Exercise(self.root, groups=groups, validate=validate) as x:
+            args, ref = x.issue("S", dict(rows=3))
+            x.record["grants"].pop()
+            with self.assertRaises(Rejected):
+                x.controller.submit(*args, ticket_ref=ref)
+            self.assertFalse(seen)
+            self.assertEqual(x.commit("S", dict(rows=3))["seq"], 1)
+            self.assertEqual(seen, [groups])
 
     def test_local_day_31_and_shorter_deadlines(self):
         zone = timezone(timedelta(hours=8))
