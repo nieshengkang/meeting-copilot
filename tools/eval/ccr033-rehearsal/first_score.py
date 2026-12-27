@@ -407,7 +407,7 @@ def _unsafe_mark(kind, links, targets, mark, replay):
     target = next((e for e in targets if e["target"] == mark["target"]), None)
     if kind == "clause":
         return any(link["direct"] and (cross or not link["positions"] or
-                   (not replay and target is not None and values["object"] != target["object"]))
+                   (target is not None and values["object"] != target["object"]))
                    for link, cross in zip(links, values["cross_object"], strict=True))
     if kind not in ("decision", "question"):
         return False

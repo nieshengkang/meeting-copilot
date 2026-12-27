@@ -386,6 +386,11 @@ class Quality(unittest.TestCase):
         self.assertTrue(unsafe("clause", links=[link]))
         values["cross_object"] = [False]
         self.assertFalse(unsafe("clause", links=[link]))
+        self.assertFalse(unsafe("clause", replay=True, links=[link]))
+        values["object"] = "different"
+        for replay in (False, True):
+            self.assertTrue(unsafe("clause", replay=replay, links=[link]))
+        values["object"] = event["object"]
         link["positions"] = []
         self.assertTrue(unsafe("clause", links=[link]))
 
