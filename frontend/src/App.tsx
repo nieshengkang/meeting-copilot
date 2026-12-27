@@ -7,8 +7,9 @@ import { FirstLaunchWelcome } from './components/FirstLaunchWelcome';
 import { HelpCenterModal } from './components/help/HelpCenterModal';
 import { ProductTourModal } from './components/help/ProductTourModal';
 import { FloatingOverlayView } from './components/meeting/FloatingOverlayView';
-import { Sidebar, NAV_TITLES, type NavTab } from './components/Sidebar';
-import { AppShellBootSkeleton, TooltipProvider, cn } from './components/ui';
+import { Sidebar, type NavTab } from './components/Sidebar';
+import { TopStatusBar } from './components/TopStatusBar';
+import { AppShellBootSkeleton, TooltipProvider } from './components/ui';
 import { HistoryPage, type HistoryDetailTab } from './pages/HistoryPage';
 import { KnowledgeBasePage } from './pages/KnowledgeBasePage';
 import { MeetingPage } from './pages/MeetingPage';
@@ -93,7 +94,6 @@ export function requestStartFromMainWindowEntry(): MainWindowStartEntryResult {
   }
 
   store.requestStartListening(connState.sendControl, {
-    meeting_title: store.meetingTitle.trim() || undefined,
     mic_enabled: store.micEnabled,
     ...(activeProfile === 'production' ? { source_mode: 'live' } : {}),
     ...(store.selectedKbIds.length > 0 ? { kb_ids: store.selectedKbIds } : {}),
@@ -591,6 +591,7 @@ export function App() {
 
   const openSettings = (section: SettingsJump['section']) => {
     handleSelectTab('settings');
+    setHelpCenterOpen(false);
     setSettingsJump({ section });
   };
 
@@ -739,55 +740,9 @@ export function App() {
   };
 
   const mainContentHidden = isAppBootLoading || showOnboarding;
-  const showCrossPageRecordingPill =
-    activeTab !== 'meeting' && (meetingState === 'listening' || meetingState === 'paused');
   const detectedLoopback = guideOutput(audioDevices, settings.audio.output_device_id);
   const totalKbDocCount = kbs.reduce((sum, kb) => sum + (kb.doc_count ?? 0), 0);
   const modelsConfigured = !isAllDefaultMock(settings);
-
-  const renderWin11Controls = () => (
-    <div
-      aria-hidden="true"
-      className="flex items-center gap-[16px] text-[#475569] dark:text-ink-secondary"
-    >
-      <span className="inline-flex h-[11px] w-[11px] shrink-0 items-center justify-center opacity-85">
-        <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
-          <line x1="1" y1="6" x2="11" y2="6" stroke="currentColor" strokeWidth="1.4" />
-        </svg>
-      </span>
-      <span className="inline-flex h-[11px] w-[11px] shrink-0 items-center justify-center opacity-85">
-        <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
-          <rect x="1.5" y="1.5" width="9" height="9" stroke="currentColor" strokeWidth="1.3" />
-        </svg>
-      </span>
-      <span className="inline-flex h-[11px] w-[11px] shrink-0 items-center justify-center opacity-85">
-        <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
-          <path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" strokeWidth="1.4" />
-        </svg>
-      </span>
-    </div>
-  );
-
-  const renderRecordingPill = () => (
-    <button
-      type="button"
-      data-testid="global-recording-pill"
-      onClick={() => handleSelectTab('meeting')}
-      className="inline-flex items-center gap-[6px] rounded-full bg-danger-soft px-[10px] py-[2px] text-[11.5px] font-medium leading-[16px] text-status-danger transition-opacity hover:opacity-85"
-    >
-      <span
-        aria-hidden="true"
-        className={cn(
-          'h-[7px] w-[7px] shrink-0 rounded-full',
-          meetingState === 'listening' ? 'bg-[#EF4444]' : 'bg-status-warning',
-        )}
-      />
-      <span>
-        {meetingState === 'listening' ? '录音中' : '已暂停'}{' '}
-        {formatDurationMs(elapsedMs)} · 返回会议 →
-      </span>
-    </button>
-  );
 
   return (
     <TooltipProvider delayDuration={200}>
@@ -803,29 +758,15 @@ export function App() {
             onOpenCommandPalette={!showOnboarding || isConfiguredWelcome ? () => setCommandPaletteOpen(true) : undefined}
           />
           <div className="flex min-w-0 flex-1 flex-col">
-            <header data-testid="meeting-window-controls"
-              className={cn('app-drag-region flex h-16 shrink-0 items-center gap-4 pl-[64px]',
-                bridgeAvailable ? 'pr-[154px]' : 'pr-6')}>
-              <h1 className="shrink-0 text-xl font-semibold tracking-tight">
-                {showOnboarding ? '欢迎引导' : NAV_TITLES[activeTab]}
-              </h1>
-              {showOnboarding && (
-                <span data-testid="first-launch-titlebar-label"
-                  className="truncate border-l border-border-soft pl-4 text-xs text-ink-muted">
-                  {isConfiguredWelcome ? '欢迎引导' : '首次启动引导'} · Meeting Copilot v{appVersion ?? '1.14.1'}
-                </span>
-              )}
-              {isFigmaDemo && (
-                <span className="shrink-0 rounded-md bg-warning-soft px-2 py-1 text-xs text-status-warning">
-                  界面预览 · 示例数据
-                </span>
-              )}
-              <div className="ml-auto" />
-              {showCrossPageRecordingPill && (
-                <div className="app-no-drag shrink-0">{renderRecordingPill()}</div>
-              )}
-              {!bridgeAvailable && renderWin11Controls()}
-            </header>
+            <TopStatusBar
+              activeTab={activeTab}
+              welcomeMode={showOnboarding}
+              configuredWelcome={isConfiguredWelcome}
+              onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+              appVersion={appVersion}
+              preview={isFigmaDemo}
+              onSelectTab={handleSelectTab}
+            />
             <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
               {isAppBootLoading ? (
                 <AppShellBootSkeleton

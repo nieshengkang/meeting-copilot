@@ -572,7 +572,7 @@ export function MeetingActionItemsPanel({
           className="rounded-xl border border-dashed border-hairline bg-surface px-6 py-10 text-center text-xs text-ink-muted"
         >
           <Ling pose="note" size={96} className="mx-auto mb-2" />
-          当前暂无结构化行动项。可点击「提取行动项」从最终转写中提取，或点击「新建待办」手工录入。
+          当前暂无结构化行动项。可点击「新建待办」手动录入，或从本场最终转写中提取。提取前会请你确认发送内容和费用。
         </div>
       ) : (
         <div className="space-y-2">
@@ -687,7 +687,7 @@ export function MeetingActionItemsPanel({
 
       {/* Pre-extraction Disclosure Dialog */}
       <Dialog open={extractDialogOpen} onOpenChange={setExtractDialogOpen}>
-        <DialogContent data-testid="action-extract-disclosure-dialog" className="max-w-lg">
+        <DialogContent data-testid="action-extract-disclosure-dialog" className="max-h-[90vh] max-w-lg overflow-y-auto">
           <DialogHeader>
             <DialogTitle>确认提取结构化行动项</DialogTitle>
             <DialogDescription>
@@ -776,6 +776,7 @@ export function MeetingActionItemsPanel({
               取消
             </Button>
             <Button
+              variant={replaceMode === 'replace_all' ? 'danger' : 'primary'}
               data-testid="confirm-extract-submit-btn"
               disabled={
                 extracting ||

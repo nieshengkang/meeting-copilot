@@ -312,7 +312,7 @@ export function buildExplanationMarkdown(
       exp.sections.logic || '（暂无）',
       '',
       '### 📚 和以往需求的关系',
-      exp.sections.relation || '知识库中未找到相关内容',
+      exp.verbosity === 'concise' ? '简洁模式未生成历史关系' : exp.sections.relation || '知识库中未找到相关内容',
     );
   }
 
@@ -321,7 +321,10 @@ export function buildExplanationMarkdown(
   if (exp.citations && exp.citations.length > 0) {
     lines.push('', '### 📎 知识库引用与候选');
     for (const cit of exp.citations) {
-      const label = citationLabel(verbosity === 'concise' ? '' : exp.sections.relation, cit.citation_index, exp.liveCitationPolicy);
+      const label = citationLabel(
+        verbosity === 'concise' || exp.verbosity === 'concise' ? '' : exp.sections.relation,
+        cit.citation_index, exp.liveCitationPolicy,
+      );
       lines.push(`- 📎 ${label} [#${cit.citation_index}] ${cit.doc_name} › ${cit.heading_path}`);
     }
   }

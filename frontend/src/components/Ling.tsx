@@ -6,6 +6,7 @@ import inspect from '../assets/ling/inspect.png';
 import study from '../assets/ling/study.png';
 import note from '../assets/ling/note.png';
 import finish from '../assets/ling/finish.png';
+import { useArtworkMotion } from '../hooks/useArtworkMotion';
 import './Ling.css';
 
 const poses = { hello, listen, inspect, study, note, finish };
@@ -21,8 +22,9 @@ export function Ling({ pose, size = 56, className = '' }: LingProps) {
 
 export const LingPortrait = memo(function LingPortrait({ pose }: Pick<LingProps, 'pose'>) {
   const gradient = useId();
+  const stageRef = useArtworkMotion();
   return (
-    <div className="ling-portrait" aria-hidden="true">
+    <div ref={stageRef} className="ling-portrait" aria-hidden="true">
       <svg className="ling-wave" viewBox="0 0 1200 340" preserveAspectRatio="none">
         <defs>
           <linearGradient id={gradient}>

@@ -8,9 +8,10 @@ import { RightContextPanel } from '../src/components/meeting/RightContextPanel';
 import { HistoryPage } from '../src/pages/HistoryPage';
 import { MeetingPage } from '../src/pages/MeetingPage';
 import { SettingsPage } from '../src/pages/SettingsPage';
-import type { LocalCoreApiClient } from '../src/services/apiClient';
+import { LocalCoreApiClient } from '../src/services/apiClient';
 import { useConnectionStore } from '../src/stores/connectionStore';
 import { mergeReconnectQas, mergeReconnectSegments, useMeetingStore } from '../src/stores/meetingStore';
+import { buildExplanationMarkdown } from '../src/stores/meetingStoreHelpers';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import {
   DEFAULT_APP_SETTINGS,
@@ -279,6 +280,24 @@ describe('Wave 23 终态与恢复', () => {
     expect(screen.getByTestId('floating-ask-drawer')).toHaveTextContent('模型响应超时');
   });
 
+  it('浮窗核对期间不提前报无命中，零命中本地提示保留模拟标识', () => {
+    useMeetingStore.setState({ segments: [{ ...segment(), status: 'streaming', explanation: null }] });
+    state().handleAskDone({
+      ...done, provider: 'local_rule', model: '', is_mock: true, citations: [],
+      answer_md: '知识库中未找到相关内容',
+    });
+    render(<FloatingOverlayView />);
+    const card = screen.getByTestId('floating-segment-A');
+    expect(card).toHaveTextContent('正在核对历史出处');
+    expect(card).not.toHaveTextContent('知识库中未找到相关内容');
+    fireEvent.focus(screen.getByLabelText('快速追问'));
+    const drawer = screen.getByTestId('floating-ask-drawer');
+    expect(drawer).toHaveTextContent('本地提示');
+    expect(drawer).toHaveTextContent('模拟回答');
+    expect(drawer).toHaveTextContent('知识库中未找到相关内容');
+    expect(drawer).not.toHaveTextContent('流式回答中');
+  });
+
   it('W23D05 先于 202 的检索失败不丢，已展示残片在失败时清空', async () => {
     const pending = defer<AskMeetingQuestionResponse>();
     const sent = state().askQuestion(client({ askMeetingQuestion: () => pending.promise }), question);
@@ -361,8 +380,13 @@ describe('Wave 23 终态与恢复', () => {
 describe('Wave 23 提问来源', () => {
   async function checkFloating(single: boolean) {
     render(<FloatingOverlayView />);
-    if (single) fireEvent.click(screen.getByTestId('floating-layout-single'));
-    fireEvent.click(screen.getByText(question));
+    if (single) {
+      fireEvent.click(screen.getByTestId('floating-options-btn'));
+      fireEvent.click(screen.getByTestId('floating-layout-single'));
+      fireEvent.click(screen.getByTestId('floating-options-btn'));
+    }
+    fireEvent.click(screen.getByRole('button', { name: question }));
+    expect(screen.getByTestId('floating-ask-drawer')).toBeVisible();
     act(() => useMeetingStore.setState({ segments: [segment(), segment('B', 2)] }));
     expect(screen.getByLabelText('清除追问上下文')).toHaveTextContent('原文A');
     fireEvent.click(screen.getByTestId('floating-quick-ask-submit-btn'));
@@ -371,6 +395,43 @@ describe('Wave 23 提问来源', () => {
   }
   it('W23C05 悬浮窗单卡锁定建议所属 A 段', () => checkFloating(true));
   it('W23C06 悬浮窗多卡新增 B 后仍提交 A', () => checkFloating(false));
+
+  it('悬浮窗显示设置不泄露关联段，回到快问时可清除来源并只发问题', async () => {
+    render(<FloatingOverlayView />);
+    fireEvent.click(screen.getByRole('button', { name: question }));
+    fireEvent.click(screen.getByTestId('floating-options-btn'));
+    expect(screen.queryByLabelText('清除追问上下文')).toBeNull();
+    expect(screen.queryByTestId('floating-ask-drawer')).toBeNull();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    const input = screen.getByLabelText('快速追问');
+    fireEvent.focus(input);
+    expect(input).toHaveValue(question);
+    expect(screen.getByLabelText('清除追问上下文')).toHaveTextContent('原文A');
+    fireEvent.click(screen.getByLabelText('清除追问上下文'));
+    fireEvent.click(screen.getByTestId('floating-quick-ask-submit-btn'));
+    await waitFor(() => expect(ask).toHaveBeenCalledWith(meeting_id, { question }));
+  });
+
+  it('悬浮窗切会后清空草稿并收起问答和已展开的同号出处', () => {
+    render(<FloatingOverlayView />);
+    fireEvent.click(screen.getByTestId('floating-citation-A-chunk2'));
+    expect(screen.getByTestId('floating-citation-inline-chunk2')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: question }));
+    const input = screen.getByLabelText('快速追问');
+    expect(input).toHaveFocus();
+    act(() => {
+      state().handleStatusEvent({ meeting_id: 'next', state: 'listening', backend_ready: true,
+        ws_connected: true, audio_levels: { mic: 0, loopback: 0 }, error: null });
+      useMeetingStore.setState({ hydratedMeetingId: 'next', segments: [{ ...segment(), meeting_id: 'next' }] });
+    });
+    expect(input).toHaveValue('');
+    expect(input).not.toHaveFocus();
+    expect(screen.queryByLabelText('清除追问上下文')).toBeNull();
+    expect(screen.queryByTestId('floating-ask-drawer')).toBeNull();
+    expect(screen.getByTestId('floating-citation-A-chunk2')).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('floating-citation-inline-chunk2')).toBeNull();
+    expect(ask).not.toHaveBeenCalled();
+  });
 
   it('W23C07 主窗原卡只发段号，选文不继承旧段，清除后只发问题', async () => {
     render(<MeetingPage />);
@@ -538,4 +599,83 @@ it('B02 原会已删除且没有最近会议时，清除选文和旧问答，不
   expect(state().qas).toEqual([]);
   expect(state().meetingId).toBeNull();
   expect(ask).not.toHaveBeenCalled();
+});
+
+describe('UI v2 与 Wave 23 的双窗边界', () => {
+  it.each(['主窗口', '悬浮窗'])('%s 切回标准档不把简洁稿的检索候选说成零命中', (windowName) => {
+    const card = segment();
+    const exp = card.explanation!;
+    exp.verbosity = 'concise';
+    exp.sections.relation = '';
+    exp.sections.logic = '';
+    useMeetingStore.setState({ segments: [card] });
+    useSettingsStore.getState().updateExplain({ verbosity: 'concise' });
+    render(windowName === '主窗口' ? <MeetingPage /> : <FloatingOverlayView />);
+    act(() => useSettingsStore.getState().updateExplain({ verbosity: 'standard' }));
+    expect(screen.getByText('简洁模式未生成历史关系')).toBeVisible();
+    expect(screen.queryByText('知识库中未找到相关内容')).toBeNull();
+    expect(screen.getByText('检索候选 [#2]')).toBeVisible();
+  });
+
+  it('简洁稿切换到标准档后，复制内容与界面同样区分未生成、无命中与候选', () => {
+    const card = segment();
+    const exp = card.explanation!;
+    exp.verbosity = 'concise';
+    exp.sections.relation = '';
+    const copied = buildExplanationMarkdown(card, 'standard');
+    expect(copied).toContain('简洁模式未生成历史关系');
+    expect(copied).not.toContain('知识库中未找到相关内容');
+    expect(copied).toContain('检索候选 [#2]');
+    exp.sections.relation = '过期结果 [#2]';
+    expect(buildExplanationMarkdown(card, 'standard')).not.toContain('历史引用');
+  });
+
+  it('WS 断线时 REST 仍在线，快捷问题、建议、回车和按钮均不提交，重连后手动发出原草稿', async () => {
+    render(<MeetingPage />);
+    fireEvent.click(screen.getByTestId('ask-segment-A'));
+    const input = screen.getByTestId('bottom-ask-input');
+    fireEvent.change(input, { target: { value: '草稿' } });
+    act(() => useConnectionStore.setState({ wsState: 'disconnected' }));
+    fireEvent.keyDown(input, { key: 'Enter' });
+    for (const button of [
+      screen.getByTestId('quick-ask-capsule-1'),
+      screen.getByTestId('bottom-ask-submit-btn'),
+      screen.getByText(question).closest('button')!,
+    ]) {
+      expect(button).toBeDisabled();
+      fireEvent.click(button);
+    }
+    expect(ask).not.toHaveBeenCalled();
+    act(() => useConnectionStore.setState({ wsState: 'connected' }));
+    expect(input).toHaveValue('草稿');
+    expect(ask).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('bottom-ask-submit-btn'));
+    await waitFor(() => expect(ask).toHaveBeenCalledWith(meeting_id, { question: '草稿', segment_id: 'A' }));
+  });
+
+  it('浮窗调整详略仅基于主窗最新配置，绝不回写旧发送目标', async () => {
+    const current = structuredClone(DEFAULT_APP_SETTINGS);
+    current.llm.primary_profile_id = 'new-local';
+    current.embedding.base_url = 'http://127.0.0.1:11434';
+    const methods: string[] = [];
+    const api = new LocalCoreApiClient({
+      baseUrl: 'http://127.0.0.1:1234', token: 'mock',
+      fetchFn: async (_, init) => {
+        methods.push(init!.method!);
+        return new Response(init!.body ?? JSON.stringify(current));
+      },
+    });
+    const request = vi.fn((_name: string, operation: () => Promise<unknown>) => operation());
+    vi.stubGlobal('navigator', { locks: { request } });
+    useConnectionStore.setState({ apiClient: api });
+    render(<FloatingOverlayView />);
+    fireEvent.click(screen.getByTestId('floating-options-btn'));
+    fireEvent.click(screen.getByTestId('floating-verbosity-detailed'));
+    await waitFor(() => expect(useSettingsStore.getState().settings.explain.verbosity).toBe('detailed'));
+    expect(methods).toEqual(['GET', 'PUT']);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(useSettingsStore.getState().settings).toEqual({
+      ...current, explain: { ...current.explain, verbosity: 'detailed' },
+    });
+  });
 });

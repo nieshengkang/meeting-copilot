@@ -352,7 +352,7 @@ export function ExplainCardStream({
           onScroll={onContainerScroll}
           data-testid="explain-card-list"
           className={cn(
-            'flex-1 space-y-3 overflow-y-auto p-3',
+            'min-h-0 flex-1 space-y-3 overflow-y-auto p-3',
             isFullscreen && 'px-6 pb-6',
           )}
         >
@@ -830,7 +830,9 @@ export function ExplainCardStream({
 
                       <div className="flex flex-col gap-[6px]">
                         <div className="text-[12.5px] font-normal leading-[1.55] text-[#334155] dark:text-ink-primary">
-                          {exp?.sections.relation ? (
+                          {exp?.verbosity === 'concise' && !isStreaming ? (
+                            <span className="text-ink-muted">简洁模式未生成历史关系</span>
+                          ) : exp?.sections.relation ? (
                             <MarkdownChunkRenderer
                               content={exp.sections.relation}
                               highlightTerms={activeTerms}
@@ -911,6 +913,7 @@ export function ExplainCardStream({
                             {suggestedChips.map((chip, idx) => (
                               <button
                                 key={`${segment.segment_id}-chip-${idx}`}
+                                disabled={wsDisconnected}
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();

@@ -32,6 +32,7 @@
   padding: 8px 0 22px;
   background: linear-gradient(0deg, color-mix(in srgb, var(--brand-primary) 8%, var(--bg-surface)), transparent);
 }
+.ling-settings-detail [hidden] { display: none; }
 .ling-settings-detail {
   container: settings / inline-size;
   overflow-y: auto;
@@ -122,7 +123,7 @@
   position: relative;
   margin-top: clamp(20px,4vh,40px);
   display: grid;
-  grid-template-columns: minmax(180px,1fr) auto minmax(265px, .9fr) auto;
+  grid-template-columns: minmax(155px,1fr) auto minmax(195px, .9fr) auto;
   gap: 10px;
 }
 .ling-asr-controls select { width: 100%; }
@@ -132,7 +133,6 @@
   .ling-mcp-metrics { grid-template-columns: repeat(4,minmax(0,1fr)); }
   .ling-mcp-route { grid-template-columns: minmax(0,1fr) 68px minmax(0,1.22fr) 68px minmax(0,1fr); }
   .ling-mcp-route-arrow { display: flex; }
-  .ling-mcp-info { grid-template-columns: minmax(0,1.2fr) minmax(0,1fr); }
 }
 @container settings (max-width: 730px) {
   .ling-provider-pair { grid-template-columns: minmax(0,1fr); }

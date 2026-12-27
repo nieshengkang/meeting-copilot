@@ -219,6 +219,10 @@ async function parseErrorResponse(response: Response): Promise<ApiClientError> {
   return new ApiClientError(message, response.status, code, details);
 }
 
+// Both renderer windows use the same origin. Serialize full settings writes with
+// the overlay's read-modify-write so an old floating window cannot restore a provider.
+const SETTINGS_WRITE_LOCK = 'meeting-copilot.settings.write';
+
 export class LocalCoreApiClient {
   private readonly baseUrl: string;
   private readonly token: string;
@@ -245,6 +249,23 @@ export class LocalCoreApiClient {
   }
 
   async updateSettings(settings: AppSettings): Promise<AppSettings> {
+    const locks = globalThis.navigator?.locks;
+    return locks
+      ? locks.request(SETTINGS_WRITE_LOCK, () => this.putSettings(settings))
+      : this.putSettings(settings);
+  }
+
+  async updateOverlayVerbosity(verbosity: AppSettings['explain']['verbosity']): Promise<AppSettings> {
+    const locks = globalThis.navigator?.locks;
+    if (!locks) throw new Error('无法协调双窗设置，请在主窗口调整解释详略。');
+    return locks.request(SETTINGS_WRITE_LOCK, async () => {
+      const current = await this.getSettings();
+      if (current.explain.verbosity === verbosity) return current;
+      return this.putSettings({ ...current, explain: { ...current.explain, verbosity } });
+    });
+  }
+
+  private putSettings(settings: AppSettings): Promise<AppSettings> {
     return this.request<AppSettings>('/api/v1/settings', {
       method: 'PUT',
       requiresAuth: true,
@@ -1048,6 +1069,7 @@ export class LocalCoreApiClient {
     try {
       response = await this.fetchFn(`${this.baseUrl}${endpoint}`, {
         method: 'GET',
+        cache: 'no-store',
         headers: {
           Accept: accept,
           'X-MC-Token': this.token,
@@ -1285,6 +1307,9 @@ export class LocalCoreApiClient {
     try {
       response = await this.fetchFn(`${this.baseUrl}${endpoint}`, {
         method: options.method,
+        // Review rechecks must see the current record. Keep local transcripts
+        // and document bodies out of Chromium's HTTP disk cache.
+        cache: 'no-store',
         headers,
         body: requestBody,
         ...(options.signal && { signal: options.signal }),

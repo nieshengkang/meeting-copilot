@@ -504,6 +504,8 @@ export type SendControlFn = (
 ) => void;
 
 export interface RightPreviewState {
+  /** Local display intent, unchanged when loading completes. */
+  openSeq?: number;
   loading: boolean;
   docId: string | null;
   highlightChunkId: string | null;
@@ -655,6 +657,12 @@ function createInitialAskDraft(): AskDraftState {
   };
 }
 
+export interface StopConfirmation {
+  surface: 'main' | 'floating';
+  meetingId: string;
+  meetingEpoch: number;
+}
+
 export interface MeetingStoreState {
   meetingId: string | null;
   hydratedMeetingId: string | null;
@@ -666,9 +674,13 @@ export interface MeetingStoreState {
   historyLoadSeq: number;
   /** M21-FE-004: 最近一次成功建立的连接代次（onopen 递增；只接受最新代次）。 */
   connectionGeneration: number;
+  /** An open socket alone does not identify the meeting that a stop command would affect. */
+  awaitingSessionStatus: boolean;
   /** M21-FE-004: 重连后 REST 补拉状态（界面可见、失败可重试）。 */
   reconnectSync: ReconnectSyncState;
   meetingTitle: string;
+  /** 下场会议的显式输入，不能从回读的会议标题推导。 */
+  startTitleDraft: string;
   selectedKbIds: string[];
   meetingState: MeetingState;
   elapsedMs: number;
@@ -733,8 +745,8 @@ export interface MeetingStoreState {
   backgroundSummary: BackgroundSummaryState;
   /** M21-INT-001: end-of-meeting coordination state (local only, not a contract state). */
   stopFlow: StopFlowState;
-  /** M21-INT-001: tray/global action asks the meeting page to open the stop confirm modal. */
-  stopConfirmRequestSeq: number;
+  /** Capture the owner at the time of the request, including tray requests. */
+  stopConfirmation: StopConfirmation | null;
 
   // M18-FE-002 speaker recluster suggestion diff (read-only until the user accepts)
   recluster: ReclusterState;
@@ -763,7 +775,7 @@ export interface MeetingStoreState {
   /** M21-INT-001: 收到 status=idle 后按会议 ID 核验 ended → 按会议 ID 生成一次。 */
   continueStopFlowAfterIdle: () => Promise<void>;
   /** M21-INT-001: 托盘/全局入口 → 主窗打开同一个结束确认框（不跳过确认）。 */
-  requestStopMeetingConfirmation: () => void;
+  requestStopMeetingConfirmation: (surface?: StopConfirmation['surface']) => void;
   initKbScopeFromAvailable: (
     enabledKbs: readonly Pick<KnowledgeBaseSummary, 'id' | 'enabled'>[],
   ) => void;
@@ -893,8 +905,10 @@ const INITIAL_STATE = {
   meetingEpoch: 0,
   historyLoadSeq: 0,
   connectionGeneration: 0,
+  awaitingSessionStatus: false,
   reconnectSync: createInitialReconnectSync(),
   meetingTitle: '',
+  startTitleDraft: '',
   selectedKbIds: [] as string[],
   meetingState: 'idle' as MeetingState,
   elapsedMs: 0,
@@ -942,7 +956,7 @@ const INITIAL_STATE = {
     error: null,
   } as BackgroundSummaryState,
   stopFlow: createInitialStopFlow(),
-  stopConfirmRequestSeq: 0,
+  stopConfirmation: null as StopConfirmation | null,
   recluster: createInitialRecluster(),
   lastError: null as string | null,
 };
@@ -951,7 +965,7 @@ function buildStartOptions(
   state: MeetingStoreState,
   override?: SendControlOptions | null,
 ): SendControlOptions {
-  const title = (override?.meeting_title ?? state.meetingTitle).trim();
+  const title = (override?.meeting_title ?? state.startTitleDraft).trim();
   const options: SendControlOptions = {
     mic_enabled: override?.mic_enabled ?? state.micEnabled,
   };
@@ -1147,6 +1161,7 @@ function isReconnectTargetCurrent(
  */
 function createMeetingViewReset(): Partial<MeetingStoreState> {
   return {
+    stopConfirmation: null,
     // R1-02: 进入新会话即清掉上一会的重连补拉状态（其 meetingId/outcome 不再属于当前会议）。
     reconnectSync: createInitialReconnectSync(),
     utterances: [],
@@ -1303,7 +1318,8 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
     });
   },
 
-  setMeetingTitle: (title) => set({ meetingTitle: title }),
+  setMeetingTitle: (title) => set((state) =>
+    state.meetingState === 'idle' ? { startTitleDraft: title } : state),
 
   setSelectedKbIds: (kbIds) =>
     set({
@@ -1393,7 +1409,7 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
 
   confirmStopMeeting: (sendControl, apiClient = null, options) => {
     const state = get();
-    if (state.meetingState === 'idle') {
+    if (state.meetingState === 'idle' || state.awaitingSessionStatus) {
       return false;
     }
     const targetMeetingId = state.activeMeetingId ?? state.meetingId ?? null;
@@ -1571,8 +1587,12 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
     });
   },
 
-  requestStopMeetingConfirmation: () =>
-    set((state) => ({ stopConfirmRequestSeq: state.stopConfirmRequestSeq + 1 })),
+  requestStopMeetingConfirmation: (surface = 'main') =>
+    set((state) => {
+      const meetingId = state.activeMeetingId ?? state.meetingId;
+      if (!meetingId || state.meetingState === 'idle' || state.awaitingSessionStatus) return state;
+      return { stopConfirmation: { surface, meetingId, meetingEpoch: state.meetingEpoch } };
+    }),
 
   initKbScopeFromAvailable: (enabledKbs) =>
     set((state) => {
@@ -1767,6 +1787,8 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
         meetingId: incomingMeetingId,
         activeMeetingId: nextActiveMeetingId,
         meetingEpoch: nextEpoch,
+        awaitingSessionStatus: payload.state !== 'idle' && !payload.meeting_id && state.awaitingSessionStatus,
+        ...(payload.state === 'idle' ? { stopConfirmation: null } : { startTitleDraft: '' }),
         hydratedMeetingId: enteringNewSession ? null : state.hydratedMeetingId,
         meetingTitle: nextTitle,
         meetingState: payload.state,
@@ -2458,6 +2480,7 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
           meetingId: resolvedId,
           hydratedMeetingId: resolvedId,
           meetingTitle: meeting?.title || (changed ? '' : state.meetingTitle),
+          ...(mappedState !== 'idle' ? { startTitleDraft: '' } : {}),
           selectedKbIds: nextSelectedKbIds,
           kbScopeSyncedIds: hasAuthoritativeKbIds
             ? authoritativeKbIds
@@ -2504,6 +2527,8 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
     set({
       ...(isReconnect ? clearLiveCitationPolicy(state) : {}),
       connectionGeneration: generation,
+      awaitingSessionStatus: true,
+      stopConfirmation: null,
       reconnectSync: isReconnect
         ? { ...createInitialReconnectSync(), generation, phase: 'pending' }
         : createInitialReconnectSync(),
@@ -2514,6 +2539,8 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
   handleConnectionLost: () => {
     set((state) => ({
       ...clearLiveCitationPolicy(state),
+      awaitingSessionStatus: true,
+      stopConfirmation: null,
       ...(state.meetingState === 'idle' && state.startRequestPending
         ? { startRequestPending: false, pendingStartKbIds: null }
         : {}),
@@ -3369,6 +3396,7 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
 
   openCitationPreview: async (apiClient, citation, origin) => {
     const pending: RightPreviewState = {
+      openSeq: (get().rightPreview.openSeq ?? 0) + 1,
       loading: true, docId: citation.doc_id, highlightChunkId: citation.chunk_id,
       data: null, error: null,
     };
@@ -3420,7 +3448,7 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
       }
       set({
         privacyModalOpen: true,
-        pendingStartOptions: options ?? null,
+        pendingStartOptions: { ...options, meeting_title: options?.meeting_title ?? state.startTitleDraft },
       });
       return false;
     }
@@ -3507,6 +3535,7 @@ export const useMeetingStore = create<MeetingStoreState>((set, get) => ({
           meetingEpoch: switched ? state.meetingEpoch + 1 : state.meetingEpoch,
           hydratedMeetingId: response.meeting_id,
           meetingTitle: resolvedTitle,
+          startTitleDraft: '',
           sourceMode: normalizeSourceMode(response.source_mode) ?? 'replay',
           isMock: response.is_mock,
           elapsedMs: switched ? 0 : state.elapsedMs,

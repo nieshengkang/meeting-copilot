@@ -6,6 +6,7 @@ import '../components/usage/usage.css';
 import { DailyUsageTrendCard, getMetricValue, type DailyTrendMetric } from '../components/usage/DailyUsageTrendCard';
 import {
   ProviderCostBreakdownCard,
+  ProviderUsageRangeControl,
   ProviderCostShareGaugeCard,
 } from '../components/usage/ProviderCostBreakdownCard';
 import {
@@ -13,7 +14,7 @@ import {
   formatCostLabel,
   formatDailyRangeLabel,
   formatProviderRangeLabel,
-  formatTokenCompact,
+  formatProviderDisplayName,
   formatTzOffsetLabel,
   getLocalTzOffsetMinutes,
 } from '../components/usage/usageFormatters';
@@ -23,7 +24,7 @@ import {
   resolveActiveRuntimeProfile,
   useConnectionStore,
 } from '../stores/connectionStore';
-import { formatDurationMs, useMeetingStore } from '../stores/meetingStore';
+import { useMeetingStore } from '../stores/meetingStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import type {
   DailyUsageItem,
@@ -36,9 +37,9 @@ import type {
 
 const metrics = [
   { id: 'cost', label: '预估总费用', Icon: Wallet, testId: 'usage-total-card' },
-  { id: 'asr', label: '实时语音识别（ASR）', Icon: AudioLines, testId: undefined },
-  { id: 'llm', label: '大模型解释与消耗', Icon: Sparkles, testId: 'usage-current-meeting-card' },
-  { id: 'embedding', label: '知识库向量化', Icon: Layers, testId: undefined },
+  { id: 'asr', label: '实时语音识别（ASR）', Icon: AudioLines, testId: 'usage-asr-card' },
+  { id: 'llm', label: '大模型解释与消耗', Icon: Sparkles, testId: 'usage-llm-card' },
+  { id: 'embedding', label: '知识库向量化', Icon: Layers, testId: 'usage-embedding-card' },
 ] as const;
 
 // The miniatures mirror the daily trend. The large figures retain the independent provider window.
@@ -290,8 +291,11 @@ export function UsageOverviewPage({
       providerData?.total.has_mock_usage,
   );
 
+  const meeting = usage?.meeting;
   const rangeLabel = formatProviderRangeLabel(providerRange);
-  const providerGroupCount = providerData?.items.length ?? 0;
+  const providerGroupCount = new Set(providerData?.items.map(item =>
+    formatProviderDisplayName(item.provider, '', item.kind, item.is_mock).split(' · ')[0],
+  )).size;
   const asrRecordCount =
     providerData?.items
       .filter((i) => i.kind === 'asr')
@@ -301,8 +305,8 @@ export function UsageOverviewPage({
   const figures = {
     cost: totalCostFormatted,
     asr: kpiSource ? formatAsrDurationShort(kpiAsrDurationS) : '—',
-    llm: kpiSource ? formatTokenCompact(kpiLlmTokens) : '—',
-    embedding: kpiSource ? formatTokenCompact(kpiEmbTokens) : '—',
+    llm: kpiSource ? kpiLlmTokens.toLocaleString() : '—',
+    embedding: kpiSource ? kpiEmbTokens.toLocaleString() : '—',
   };
 
   return (
@@ -315,7 +319,8 @@ export function UsageOverviewPage({
           <span>本机自然日 · {tzLabel}</span>
           <span>{effectiveIncludeMock ? '含演示数据' : '不含演示数据'}</span>
           {hasMock && <Badge variant="warning" size="sm"><FlaskConical size={13} />含演示用量（¥0.00）</Badge>}
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <ProviderUsageRangeControl range={providerRange} onRangeChange={setProviderRange} />
             {onNavigateToSettings && (
               <button type="button" className="ling-usage-command" onClick={onNavigateToSettings}>
                 <SlidersHorizontal size={15} />模型与计费<span className="sr-only">调整</span>
@@ -327,18 +332,16 @@ export function UsageOverviewPage({
             </button>
           </div>
         </header>
-          {summaryError ? (
-            <div className="flex items-center gap-2 rounded-[12px] border border-status-danger/25 bg-danger-soft px-4 py-3 text-xs text-status-danger">
-              <AlertCircle className="h-4 w-4 shrink-0" />
-              <span>获取用量统计失败：{summaryError}</span>
-            </div>
-          ) : null}
-
+        {summaryError && <div role="alert" className="my-3 flex items-center gap-2 rounded-lg bg-danger-soft p-3 text-sm text-status-danger">
+          <AlertCircle size={16}/>
+          <span data-testid="usage-overview-cumulative-placeholder">暂无法加载本机累计统计，请点击右上角刷新重试。</span>
+          <span className="break-all">{summaryError}</span>
+        </div>}
           {!apiClient ? (
             <EmptyState
               icon={<Ling pose="listen" size={80} className="max-w-none shrink-0" />}
               title="本地引擎尚未就绪"
-              description="请等待底部状态栏显示「本地引擎就绪」后查看本机语音识别与模型消耗统计。"
+              description="本地引擎就绪后即可查看语音识别与模型消耗统计。"
               className="ling-usage-panel"
             />
           ) : (
@@ -346,7 +349,7 @@ export function UsageOverviewPage({
               {showKpiSkeleton ? <UsageKpiSkeletonRow /> : (
                 <div className="ling-usage-kpis" role="group" aria-label="切换按日趋势指标">
                   {metrics.map(({ id, label, Icon, testId }) => (
-                    <button key={id} type="button" data-testid={testId} data-metric={id}
+                    <button key={id} type="button" data-testid={id === 'llm' && !meeting ? 'usage-current-meeting-card' : testId} data-metric={id}
                       aria-pressed={metric === id} onClick={() => setMetric(id)}
                       title={`切换按日用量趋势 · ${formatDailyRangeLabel(dailyRange)}`}
                       className="ling-usage-panel ling-usage-kpi">
@@ -363,30 +366,27 @@ export function UsageOverviewPage({
                       </span>
                       <span className="text-xs leading-5 text-ink-muted">
                         {id === 'cost' && <>
-                          {usage && `本机共 ${usage.total.meeting_count} 场会议 · `}
-                          {providerData ? `${providerGroupCount} 组服务商` : '按参考单价本机估算'}
+                          {usage && `本机累计共 ${usage.total.meeting_count} 场会议 · `}
+                          {providerData ? `${providerGroupCount} 家服务商` : '按参考单价本机估算'}
                         </>}
-                        {id === 'asr' && <>系统音 + 麦克风 · {providerData ? `${asrRecordCount} 次通道` : '双路记账'}</>}
-                        {id === 'embedding' && 'Embedding · 文档分块与查询'}
-                        {id === 'llm' && (usage?.meeting ? <>
-                          本场 <span data-testid="usage-meeting-cost">
-                            {formatCostLabel(usage.meeting.estimated_cost_cny, usage.meeting.has_mock_usage)}
-                          </span> · 输入 {formatTokenCompact(usage.meeting.llm_input_tokens)} · 输出{' '}
-                          {formatTokenCompact(usage.meeting.llm_output_tokens)} · 本场 {meetingTokenSharePct}%
-                          <span className="sr-only">
-                            {activeMeetingTitle || '当前会议'} ({formatDurationMs(usage.meeting.asr_duration_s * 1000)}) ·
-                            输入 {usage.meeting.llm_input_tokens.toLocaleString()} · 输出 {usage.meeting.llm_output_tokens.toLocaleString()}
-                          </span>
-                        </> : !usage ? (
-                          <span data-testid="usage-overview-cumulative-placeholder">
-                            {!summaryLoading && summaryError
-                              ? '暂无法加载本机累计统计，请点击右上角刷新重试。'
-                              : '正在加载本机累计统计...'}
-                          </span>
-                        ) : kpiSource ? `输入 ${formatTokenCompact(kpiLlmIn)} · 输出 ${formatTokenCompact(kpiLlmOut)}` : '暂无进行中会议')}
+                        {id === 'asr' && <>系统声与麦克风分开计时{providerData && ` · ${asrRecordCount} 次`}</>}
+                        {id === 'embedding' && '文档分块与查询 · 本地检索与声纹处理免费'}
+                        {id === 'llm' && (kpiSource
+                          ? `输入 ${kpiLlmIn.toLocaleString()} · 输出 ${kpiLlmOut.toLocaleString()}`
+                          : '等待本机用量数据')}
                       </span>
                     </button>
                   ))}
+                </div>
+              )}
+              {meeting && (
+                <div data-testid="usage-current-meeting-card" className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl bg-brand-soft px-4 py-3 text-[13px] text-ink-secondary">
+                  <strong className="truncate">{activeMeetingTitle || '当前会议'}</strong>
+                  <span data-testid="usage-meeting-cost">本场已记账 {formatCostLabel(meeting.estimated_cost_cny,meeting.has_mock_usage)}</span>
+                  <span>输入 {meeting.llm_input_tokens.toLocaleString()} · 输出 {meeting.llm_output_tokens.toLocaleString()} Token</span>
+                  <span>语音时长 {formatAsrDurationShort(meeting.asr_duration_s)} · 结束后结算</span>
+                  {meetingTokenSharePct > 0 && <span>占本机累计 Token 的 {meetingTokenSharePct}%</span>}
+                  {onNavigateToMeeting && <button className="ml-auto text-brand" type="button" onClick={onNavigateToMeeting}>返回会议 →</button>}
                 </div>
               )}
               <div data-testid="usage-provider-breakdown-card" className="ling-usage-panels">
@@ -406,9 +406,8 @@ export function UsageOverviewPage({
                   />
 
                   <ProviderCostShareGaugeCard
-                    rangeLabel={rangeLabel}
-                    data={providerData}
-                    summaryFallback={usage}
+                    data={providerError ? null : providerData}
+                    range={providerRange}
                     loading={showProviderSkeleton}
                   />
                 </div>
@@ -418,7 +417,6 @@ export function UsageOverviewPage({
                   data={providerData}
                   summaryFallback={usage}
                   range={providerRange}
-                  onRangeChange={setProviderRange}
                   includeMock={effectiveIncludeMock}
                   onIncludeMockChange={setIncludeMock}
                   showDevMockToggle={!isProduction}

@@ -1,8 +1,8 @@
 import type { AcceptanceDraft, Baseline, Finding, Speech } from './model';
-import { baselineLookup, oppositeBounds, requirements, type Statement } from './requirementEvidence';
+import { baselineLookup, oppositeBounds, requirements, type LookupResult, type Statement } from './requirementEvidence';
 import { key, sentenceStatus } from './decisionPhrases';
 import { traceDecisions, type DecisionReport } from './decisions';
-import { scenarios } from './requirementScenarios';
+import { observable, scenarios } from './requirementScenarios';
 
 export interface RequirementsReport {
   changes: Finding[];
@@ -41,7 +41,9 @@ function conflictGroups(current: Statement[]): Statement[][] {
   const grouped = new Map<string, Statement[]>();
   for (const rule of current) {
     if (!rule.terms.size || rule.tentative) continue;
-    const key = JSON.stringify([[...rule.terms].sort(), rule.scope, rule.limits[0]?.dimension]);
+    const example = observable(rule.text);
+    const key = JSON.stringify([[...rule.terms].sort(), rule.scope, rule.limits[0]?.dimension,
+      example && [example.given,example.when]]);
     const group = grouped.get(key) ?? [];
     group.push(rule);
     grouped.set(key, group);
@@ -112,13 +114,14 @@ function applyLifecycle(rules: Statement[], decisions: DecisionReport, current: 
         if (!statement.includes(key(event.detail))) continue;
         // An isolated threshold can define a conditional test without
         // establishing that it replaced a decision in a different scope.
-        if (event.kind === 'changed' && event.state === 'uncertain' && !event.before) {
+        if (event.kind === 'changed' && event.state === 'uncertain' && !event.before && !event.caution) {
           if (event.scope || decidedSubjects.has(key(event.title)) || !sentenceStatus(statement).approved) {
             unanchored.add(rule);
           }
           continue;
         }
         rule.tentative = true;
+        if (event.caution) for (const ref of event.sourceIds) if (current.has(ref)) evidence.add(ref);
         if (event.endedBy && current.has(event.endedBy)) evidence.add(event.endedBy);
       }
     }
@@ -127,13 +130,11 @@ function applyLifecycle(rules: Statement[], decisions: DecisionReport, current: 
   return unanchored;
 }
 
-function compare(rule: Statement, matches: Statement[], sources: Map<string, Baseline>): Finding {
+function compare(rule: Statement, lookup: LookupResult, hasDocuments: boolean): Finding {
+  const { matches, weak } = lookup;
   const uncertain = rule.tentative;
   const texts = unique(matches.map((s) => s.text));
-  const related = unique(matches.map((s) => {
-    const doc = sources.get(s.ids[0])!;
-    return [doc.filename, doc.version].filter(Boolean).join(' ');
-  }));
+  const related = unique(matches.map(({ source }) => [source.filename, source.version].filter(Boolean).join(' ')));
   const repeat = rule.ids.length > 1 ? `涉及 ${rule.ids.length} 条发言，请合并核对。` : '';
   const first = matches[0];
   const reason = first && differences(rule, first);
@@ -141,11 +142,13 @@ function compare(rule: Statement, matches: Statement[], sources: Map<string, Bas
   let level: Finding['level'] = 'review';
   let detail: string;
   if (!first) {
-    detail = '知识库中未找到相关内容。请补充可对照的历史条款，不能据此认定是新增需求。';
-  } else if (texts.length > 1) {
+    if (!hasDocuments) detail = '未选文档，未查询知识库。';
+    else if (weak.length) detail = '未找到可直接对照的条款。词项重合不足，以下线索仅供核对。';
+    else detail = '知识库中未找到相关内容。' + lookup.reason + '不能据此认定是新增需求。';
+  } else if (texts.length > 1 || related.length > 1) {
     title = '多条基准待核对';
     level = 'attention';
-    detail = `${related.join('、')} 中有不同表述。请核对版本、生效日期和适用范围，再选择本次对照依据。`;
+    detail = `${related.join('、')} 中${texts.length > 1 ? '有不同表述' : '存在多个来源版本'}。请核对版本、生效日期和适用范围，再选择本次对照依据。`;
   } else if (uncertain) {
     detail = '本次发言未能确认规则生效。请核实提议是否被否决、撤回或仍待答复。';
   } else if (first.text === rule.text) {
@@ -161,23 +164,48 @@ function compare(rule: Statement, matches: Statement[], sources: Map<string, Bas
   return {
     title: uncertain ? '提问或范围待核对' : title, detail: repeat + detail,
     level, sourceIds: sourceIds([rule, ...matches]),
-    ...(first ? { before: texts.join('\n') } : {}), after: rule.text,
+    ...(weak.length ? { weak } : {}),
+    ...(texts.length === 1 && related.length === 1 ? { before: texts[0] } : {}), after: rule.text,
   };
 }
 
 /** Pure, local review of a single explicitly selected evidence snapshot. */
 export function reviewRequirements(
   current: readonly Speech[], baseline: readonly Baseline[], topic: string,
-  decisions = traceDecisions(current, topic),
+  decisions = traceDecisions(current, topic), hasDocuments = baseline.length > 0,
 ): RequirementsReport {
   const report: RequirementsReport = { changes: [], gaps: [], risks: [], impacts: [], cases: [] };
   const rules = requirements(current, topic);
   if (!rules.length) return report;
   const unanchored = applyLifecycle(rules, decisions, new Set(current.map(row => row.id)));
-  const lookup = baselineLookup(baseline, rules);
-  const sources = new Map(baseline.map((s) => [s.id, s]));
+  const lookup = baselineLookup(hasDocuments ? baseline : [], rules);
+  const sources = new Set(baseline.map(s=>s.id));
   const conflicts = conflictGroups(rules);
   const disputed = new Set(conflicts.flat());
+  const live = new Map<string, Set<string>>();
+  const outputs = new Map<string, Set<string>>();
+  for (const event of decisions.timeline) {
+    if (event.state !== 'current') continue;
+    const locations = live.get(event.detail) ?? new Set<string>();
+    locations.add(event.atId);
+    live.set(event.detail, locations);
+    const item = observable(event.detail);
+    if (!item) continue;
+    const input = item.given + '/' + item.when;
+    const results = outputs.get(input) ?? new Set<string>();
+    results.add(item.then);
+    outputs.set(input,results);
+  }
+  const merged = new Map<string, Finding | AcceptanceDraft>();
+  function incorporate<T extends Finding | AcceptanceDraft>(target:T[], items:T[], group:string, identity:string) {
+    for (const row of items) {
+      const {sourceIds:refs, ...body} = row;
+      const k = JSON.stringify([group, identity, body]);
+      const prior = merged.get(k);
+      if (prior) prior.sourceIds = unique([...prior.sourceIds, ...refs]);
+      else { merged.set(k,row); target.push(row); }
+    }
+  }
   for (const group of conflicts) {
     report.risks.push({
       title: '会议表述可能冲突', level: 'attention', sourceIds: sourceIds(group),
@@ -186,11 +214,12 @@ export function reviewRequirements(
   }
   let remaining = 2_000_000;
   for (const rule of rules) {
-    const { matches, limited } = lookup(rule);
+    const result = lookup(rule);
+    const { limited } = result;
     const change: Finding = limited ? {
-      title: '对照候选过多', detail: '请缩小文档或主题范围后重新核对，未选择旧值。',
+      title: '对照候选过多', detail: result.reason + '请缩小文档或主题范围后重新核对，未选择旧值。',
       level: 'attention', sourceIds: rule.ids, after: rule.text,
-    } : compare(rule, matches, sources);
+    } : compare(rule, result, hasDocuments);
     report.changes.push(change);
     const ambiguous = change.level === 'attention';
     if (ambiguous) {
@@ -200,13 +229,19 @@ export function reviewRequirements(
       });
     }
     if (rule.limits.length > 64) throw new RangeError('Too many limits in one statement');
-    const review = scenarios(rule, disputed.has(rule) || ambiguous || unanchored.has(rule));
+    const raw = rule.text.replace(/[。！？!?；;]+$/,'');
+    const example = observable(raw);
+    const clash = example && (outputs.get(example.given + '/' + example.when)?.size ?? 0) > 1;
+    const pending = disputed.has(rule) || ambiguous || unanchored.has(rule) || !!clash;
+    const review = scenarios(rule, pending, rule.ids.every(id=>live.get(raw)?.has(id)));
     remaining -= JSON.stringify([change, review]).length;
     if (remaining < 0) throw new RangeError('Review output exceeds budget');
-    report.gaps.push(...review.gaps);
-    report.risks.push(...review.risks);
-    report.impacts.push(...review.impacts);
-    report.cases.push(...review.cases);
+    const identity = JSON.stringify([key(raw), rule.scope, rule.polarity, rule.intent, pending, rule.tentative,
+      rule.limits.map(l=>[l.key,l.unit]), change.sourceIds.filter(id=>sources.has(id))]);
+    incorporate(report.gaps, review.gaps, 'gap', identity);
+    incorporate(report.risks, review.risks, 'risk', identity);
+    incorporate(report.impacts, review.impacts, 'check', identity);
+    incorporate(report.cases, review.cases, 'draft', identity);
   }
   return report;
 }

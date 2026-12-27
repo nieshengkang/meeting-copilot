@@ -6,6 +6,8 @@ import {
   FileText,
   FileUp,
   Loader2,
+  MoreHorizontal,
+  ListChecks,
   RefreshCw,
   ShieldCheck,
   Trash2,
@@ -33,11 +35,13 @@ import {
   DialogHeader,
   DialogTitle,
   DocumentListSkeleton,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
   EmptyState,
   Switch,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
   cn,
 } from '../ui';
 
@@ -234,6 +238,15 @@ export function DocumentManagerTab({
     return () => window.clearInterval(timer);
   }, [kbQueueItems, hasActiveUpload]);
 
+  const [showRecords, setShowRecords] = useState(false);
+  const hasFailedUpload = kbQueueItems.some((item) => item.status === 'failed');
+  const queueOpen = kbQueueItems.length > 0 && (showRecords || hasActiveUpload);
+  useEffect(() => {
+    if (hasActiveUpload || hasFailedUpload) setShowRecords(true);
+    else if (!kbQueueItems.length) setShowRecords(false);
+  }, [hasActiveUpload, hasFailedUpload, kbQueueItems.length, kbId]);
+  const enabledCount = documents.filter((doc) => doc.enabled).length;
+
   const hasFinishedQueueItems = kbQueueItems.some(
     (item) =>
       item.status === 'done' || item.status === 'failed' || item.status === 'cancelled',
@@ -306,8 +319,16 @@ export function DocumentManagerTab({
           选择文件
         </button>
       </div>
-      {/* Compact Upload Queue (only visible when uploading or items exist) */}
-      {kbQueueItems.length > 0 ? (
+      <div className="flex items-center justify-between gap-2 text-xs text-ink-secondary">
+        <span>已启用 {enabledCount} / {documents.length} 篇</span>
+        <Button variant="ghost" disabled={hasActiveUpload || !kbQueueItems.length}
+          aria-expanded={queueOpen} onClick={() => setShowRecords(!showRecords)}>
+          <ListChecks size={16} />
+          {hasActiveUpload ? '导入中' : queueOpen ? '收起记录' : '导入记录'}
+          {kbQueueItems.length > 0 && <span>({kbQueueItems.length})</span>}
+        </Button>
+      </div>
+      {queueOpen ? (
         <div
           data-testid="kb-upload-queue"
           className="rounded-xl border border-hairline bg-surface p-4 shadow-soft"
@@ -442,7 +463,7 @@ export function DocumentManagerTab({
                   <th className="px-[12px] py-[9px] font-semibold">文档名称</th>
                   <th className="w-[84px] px-[4px] py-[9px] font-semibold">格式</th>
                   <th className="w-[46px] px-[4px] py-[9px] font-semibold">切片</th>
-                  <th className="w-[48px] px-[8px] py-[9px] text-right font-semibold">启用</th>
+                  <th className="w-[88px] px-[8px] py-[9px] text-right font-semibold">操作 / 启用</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-hairline bg-surface">
@@ -487,6 +508,7 @@ export function DocumentManagerTab({
                                     ? 'font-bold text-brand dark:text-brand-hover'
                                     : 'font-medium text-ink-primary group-hover:text-brand dark:group-hover:text-brand-hover',
                                 )}
+                                aria-label={`预览 ${doc.filename}`}
                                 title={doc.filename}
                               >
                                 {doc.filename}
@@ -526,61 +548,38 @@ export function DocumentManagerTab({
                         onClick={(e) => e.stopPropagation()}
                       >
                         <div className="inline-flex items-center justify-end gap-[4px]">
-                          <div className="hidden items-center gap-0.5 rounded-full border border-[#DCE5F2] bg-surface/95 px-1 py-0.5 shadow-sm backdrop-blur-sm group-hover:inline-flex group-focus-within:inline-flex dark:border-border-soft absolute right-[48px] top-1/2 -translate-y-1/2 z-10">
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <Button
-                                  variant="ghost"
-                                  size="icon-sm"
-                                  disabled={disabled}
-                                  onClick={() => void onPreview(doc.id)}
-                                  aria-label={`预览 ${doc.filename}`}
-                                  className="h-6 w-6 text-ink-muted hover:text-brand"
-                                >
-                                  <Eye className="h-3.5 w-3.5" />
-                                </Button>
-                              </TooltipTrigger>
-                              <TooltipContent side="top">预览原文与分块</TooltipContent>
-                            </Tooltip>
-
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <Button
-                                  variant="ghost"
-                                  size="icon-sm"
-                                  disabled={isRowBusy}
-                                  onClick={() => void onReparse(doc.id)}
-                                  aria-label={`重解析 ${doc.filename}`}
-                                  className="h-6 w-6 text-ink-muted hover:text-brand"
-                                >
-                                  <RefreshCw
-                                    className={cn(
-                                      'h-3.5 w-3.5',
-                                      busyAction === 'reparsing' && 'animate-spin',
-                                    )}
-                                  />
-                                </Button>
-                              </TooltipTrigger>
-                              <TooltipContent side="top">重新解析与构建索引</TooltipContent>
-                            </Tooltip>
-
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <Button
-                                  variant="ghost"
-                                  size="icon-sm"
-                                  disabled={isRowBusy}
-                                  onClick={() => setConfirmDeleteDoc(doc)}
-                                  aria-label={`删除文档 ${doc.filename}`}
-                                  className="h-6 w-6 text-ink-muted hover:bg-status-danger/10 hover:text-status-danger"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </Button>
-                              </TooltipTrigger>
-                              <TooltipContent side="top">删除文档</TooltipContent>
-                            </Tooltip>
-                          </div>
-
+                          <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              disabled={isRowBusy}
+                              aria-label={`更多操作 ${doc.filename}`}
+                              data-testid={`doc-menu-${doc.id}`}
+                            >
+                              {busyAction ? <Loader2 size={16} className="animate-spin" /> : <MoreHorizontal size={18} />}
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-52">
+                            <DropdownMenuItem onSelect={() => void onPreview(doc.id)}>
+                              <Eye size={16} /> 预览原文
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              aria-label={`重解析 ${doc.filename}`}
+                              onSelect={() => void onReparse(doc.id)}
+                            >
+                              <RefreshCw size={16} /> 重新解析与索引
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              aria-label={`删除文档 ${doc.filename}`}
+                              onSelect={() => setConfirmDeleteDoc(doc)}
+                              className="text-status-danger focus:text-status-danger"
+                            >
+                              <Trash2 size={16} /> 删除文档
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                           <Switch
                             checked={doc.enabled}
                             disabled={isRowBusy}
@@ -620,7 +619,7 @@ export function DocumentManagerTab({
           <DialogHeader>
             <DialogTitle>确认删除文档？</DialogTitle>
             <DialogDescription className="text-xs leading-relaxed">
-              将从当前知识库永久移除「{confirmDeleteDoc?.filename}」及其全部分块与向量索引，此操作不可撤销。
+              将从「{kbName}」永久移除「{confirmDeleteDoc?.filename}」及其 {confirmDeleteDoc?.chunk_count} 个片段和对应的向量索引。删除后无法恢复。
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

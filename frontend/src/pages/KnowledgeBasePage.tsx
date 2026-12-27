@@ -125,8 +125,8 @@ export function KnowledgeBasePage({
   }, [apiClient, loadKnowledgeBases]);
 
   useEffect(() => {
+    setGlossaryCount(null);
     if (!apiClient || !selectedKbId) {
-      setGlossaryCount(null);
       return;
     }
     void loadDocuments(apiClient, selectedKbId).catch(() => undefined);
@@ -155,6 +155,9 @@ export function KnowledgeBasePage({
     clearNotice();
   }, [notice, clearNotice]);
 
+  const reindex = async (id: string) => {
+    if (apiClient) await reindexKnowledgeBase(apiClient, id).catch(() => undefined);
+  };
   const selectedKb = kbs.find((kb) => kb.id === selectedKbId) ?? null;
   const kbsNeedingReindex = kbs.filter((kb) => kb.needs_reindex);
   const bannerKb = selectedKb?.needs_reindex
@@ -350,7 +353,12 @@ export function KnowledgeBasePage({
               disabled={!apiClient}
               loading={loadingKbs}
               onRefresh={handleRefreshAll}
-              onSelectKb={selectKnowledgeBase}
+              onReindex={reindex}
+              reindexingKbIds={reindexingKbIds}
+              onSelectKb={(id) => {
+                if (id !== selectedKbId) closeDocumentPreview();
+                selectKnowledgeBase(id);
+              }}
               onCreateKb={async (name, description) => {
                 if (!apiClient) return;
                 await createKnowledgeBase(apiClient, { name, description });
@@ -361,7 +369,7 @@ export function KnowledgeBasePage({
               }}
               onToggleKbEnabled={async (kbId, enabled) => {
                 if (!apiClient) return;
-                await updateKnowledgeBase(apiClient, kbId, { enabled });
+                await updateKnowledgeBase(apiClient, kbId, { enabled }).catch(() => undefined);
               }}
               onDeleteKb={async (kbId) => {
                 if (!apiClient) return;
@@ -411,7 +419,7 @@ export function KnowledgeBasePage({
                   size="sm"
                   variant="ghost"
                   disabled={!apiClient || Boolean(reindexingKbIds[selectedKb.id])}
-                  onClick={() => apiClient && void reindexKnowledgeBase(apiClient, selectedKb.id)}
+                  onClick={() => void reindex(selectedKb.id)}
                   aria-label={reindexingKbIds[selectedKb.id] ? '重建中…' : '重建索引'}
                   title="重建索引"
                 >
@@ -480,13 +488,13 @@ export function KnowledgeBasePage({
                 >
                   <div className="flex min-w-0 items-center gap-2">
                     <AlertTriangle className="h-4 w-4 shrink-0 text-status-warning" />
-                    <span className="truncate">
+                    <span className="break-all leading-5">
                       <strong>「{bannerKb.name}」</strong>
                       向量模型与已有索引不一致
                       {kbsNeedingReindex.length > 1
                         ? `（共 ${kbsNeedingReindex.length} 个知识库待重建）`
                         : ''}
-                      ，请重建索引以保障检索准确度。
+                      ，请重建索引以保障检索准确度。重建时，文档正文和章节路径会重新发送给 {resolveEmbeddingTarget(settings).label}。
                     </span>
                   </div>
 
@@ -496,7 +504,7 @@ export function KnowledgeBasePage({
                     disabled={!apiClient || Boolean(reindexingKbIds[bannerKb.id])}
                     onClick={() =>
                       apiClient
-                        ? void reindexKnowledgeBase(apiClient, bannerKb.id)
+                        ? void reindex(bannerKb.id)
                         : undefined
                     }
                     className="shrink-0 bg-status-warning text-white hover:opacity-90"

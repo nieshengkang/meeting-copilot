@@ -831,10 +831,8 @@ export function seedFigmaScreenADemo(): void {
 /** DEV-only preview seed for Figma Screen O1 / O2 (First-Launch Welcome: models unconfigured, 0 docs, WASAPI ready) */
 export function seedFigmaScreenODemo(): void {
   seedFigmaScreenADemo();
-  // The shared live example would otherwise suppress the DEV welcome route.
-  useMeetingStore.setState({ meetingState: 'idle', meetingId: null, elapsedMs: 0,
-    utterances: [], partialsByChannel: {}, segments: [], qas: [],
-    asrStatus: { loopback: 'idle', mic: 'idle' } });
+  // The welcome preview starts before a meeting, without the active demo session.
+  useMeetingStore.getState().reset();
   const prevApi = useConnectionStore.getState().apiClient;
   if (prevApi) {
     const emptyKbApi = {
@@ -897,6 +895,16 @@ export function seedFigmaScreenO3Demo(): void {
     serverStatus: conn.serverStatus
       ? { ...conn.serverStatus, runtime_profile: 'development', state: 'idle' }
       : null,
+  });
+  useMeetingStore.setState({
+    meetingId: null,
+    meetingState: 'idle',
+    elapsedMs: 0,
+    utterances: [],
+    partialsByChannel: {},
+    segments: [],
+    qas: [],
+    asrStatus: { loopback: 'idle', mic: 'idle' },
   });
 }
 

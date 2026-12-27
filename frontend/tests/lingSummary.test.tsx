@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { SummaryPaper } from '../src/components/history/SummaryPaper';
+import { SummaryPaper, summarySections } from '../src/components/history/SummaryPaper';
 import type { MeetingSummaryDocument } from '../src/types/contract';
 
 const prd = [
@@ -49,6 +49,13 @@ describe('小聆纪要阅读视图', () => {
     expect(container).toHaveTextContent(expected);
     expect(container).toHaveTextContent('支付通知可能延迟');
     expect(container).toHaveTextContent('30 分钟 [#2]');
+  });
+
+  it.each(['~~~', '\x60\x60\x60\x60'])('目录跳过 %s 围栏内的示例，保留前后同名章节及原始换行', fence => {
+    const md = ['## 议题', fence + 'md', '## 示例', '  ' + fence, '## 议题', '确认时间'].join('\r\n');
+    const sections = summarySections(md);
+    expect(sections.map(section => section.title)).toEqual(['议题', '议题']);
+    expect(sections.map(section => section.markdown).join('')).toBe(md);
   });
 
   it('模板标识未知、空正文或纯手写内容时不构造模板结论', () => {

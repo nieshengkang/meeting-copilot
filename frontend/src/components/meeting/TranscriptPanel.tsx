@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type MutableRefObject } from 'react';
 import {
   ArrowDown,
   AudioLines,
@@ -40,6 +40,8 @@ export interface TranscriptPanelProps {
   utterances: MeetingUtterance[];
   partialsByChannel: Partial<Record<AudioChannel, WsTranscriptPartialPayload>>;
   asrStatus: { loopback: AsrChannelStatus; mic: AsrChannelStatus };
+  diarizationLabel?: string;
+  speakerDetails?: ReactNode;
   loadingHistory: boolean;
   renamingSpeakerId: string | null;
   canRenameSpeaker: boolean;
@@ -241,6 +243,8 @@ export function TranscriptPanel({
   utterances,
   partialsByChannel,
   asrStatus,
+  diarizationLabel,
+  speakerDetails,
   loadingHistory,
   renamingSpeakerId,
   canRenameSpeaker,
@@ -347,12 +351,22 @@ export function TranscriptPanel({
           <h2 className="truncate text-[15.5px] font-bold leading-[22px] text-[#0F172A] dark:text-ink-primary">
             实时转写
           </h2>
-          <span
-            className="hidden shrink-0 text-[11px] text-ink-muted xl:block"
-            title={`语音识别通道 — 他人：${asrStatus.loopback} · 我：${asrStatus.mic}`}
-          >
-            划词追问
-          </span>
+          {speakerDetails ? (
+            <Popover>
+              <PopoverTrigger asChild>
+                <button type="button" data-testid="speaker-status" aria-label="声纹状态与重新聚类"
+                  className="min-w-0 truncate rounded-md bg-brand-soft px-2 py-1 text-xs text-brand hover:bg-subtle">
+                  {diarizationLabel}
+                </button>
+              </PopoverTrigger>
+              <PopoverContent className="w-80 p-0" align="start">{speakerDetails}</PopoverContent>
+            </Popover>
+          ) : (
+            <span className="rounded-md bg-subtle px-2 py-1 text-xs text-ink-secondary"
+              title={`语音识别通道 — 他人：${asrStatus.loopback} · 我：${asrStatus.mic}`}>
+              {diarizationLabel || '双路音频'}
+            </span>
+          )}
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
@@ -407,7 +421,7 @@ export function TranscriptPanel({
         onScroll={handleScroll}
         data-testid="transcript-scroll-container"
         className={cn(
-          'flex-1 space-y-[18px] overflow-y-auto p-4',
+          'min-h-0 flex-1 space-y-[18px] overflow-y-auto p-4',
           isFullscreen && 'px-6 py-4',
         )}
       >

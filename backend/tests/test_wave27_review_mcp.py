@@ -559,3 +559,189 @@ def test_preview_binds_entire_snapshot_and_expires_during_reads(db, monkeypatch,
     monkeypatch.setattr(review_mcp, "_evidence", read)
     monkeypatch.setattr(review_mcp, "_local_preview", permit)
     assert server.handle(_get(meeting_ids=mid, preview_id=ticket))["error"]["code"] == -32602
+
+
+_LIMIT = "退款上限为100元。"
+
+
+@pytest.mark.parametrize("name", [_PREP, _TRACE])
+@pytest.mark.parametrize("revision", [
+    "上述方案废除。", "- **上述方案已被否决**。", "废除上述方案。", "恢复上述方案。",
+    "更正：退款上限改为200元。", "退款上限最终以200元为准。",
+])
+def test_b2_adjacent_revision_requires_fresh_consent(db, monkeypatch, name, revision):
+    mid = _meeting(db, 1, _LIMIT + "\n" + revision)
+    server = ReviewMcpServer(db.db_path, enable_review=True)
+    dialogs = []
+
+    def approve(prompt, keyword, rows):
+        dialogs.append(review_mcp._preview_text(prompt, keyword, rows))
+        return True
+
+    monkeypatch.setattr(review_mcp, "_local_preview", approve)
+    for turn in range(2):
+        _, first = _read(server.handle(_get(name, "退款", meeting_ids=mid)))
+        assert _LIMIT not in str(first) and revision not in str(first)
+        assert first["hits"] == [{
+            "meeting_id": mid, "started_at": "2026-01-01T10:00:00Z", "line": 1,
+            "more_lines": True, "source_clipped": False, "revision_line": 2,
+        }]
+        assert len(dialogs) == turn
+        request = _get(name, "退款", meeting_ids=mid, preview_id=first["preview_id"])
+        _, body = _read(server.handle(request))
+        assert body["hits"] == [dict(first["hits"][0], excerpt=_LIMIT, revision=revision)]
+        assert _LIMIT in dialogs[-1] and revision in dialogs[-1]
+        assert server.handle(request)["error"]["code"] == -32602
+        assert len(dialogs) == turn + 1
+
+
+@pytest.mark.parametrize("name", [_PREP, _TRACE])
+@pytest.mark.parametrize("tail", [
+    "其他议题。\n上述方案废除。", "上述方案废除。\n恢复原方案。", "退款上限改为200元后又改为300元。",
+    "退款上限改为200元，之后恢复100元。", "撤回那个。", "退款期限改为7天。", "建议废除上述方案。",
+    "上述方案废除。验证码 123456", "上述方案废除。" + "长" * 240, "撤销以上决定。\n" + "长" * 4000,
+])
+def test_b2_unclear_revision_never_sends_the_original(db, monkeypatch, name, tail):
+    monkeypatch.setattr(review_mcp, "_local_preview", _forbid)
+    mid = _meeting(db, 1, _LIMIT + "\n" + tail)
+    server = ReviewMcpServer(db.db_path, enable_review=True)
+    _, body = _read(server.handle(_get(name, "退款", meeting_ids=mid)))
+    assert "preview_id" not in body
+    assert body["hits"] == [{
+        "meeting_id": mid, "started_at": "2026-01-01T10:00:00Z", "line": 1,
+        "review_required": True, "more_lines": True, "source_clipped": len(tail) > 4000,
+    }]
+
+
+@pytest.mark.parametrize("name", [_PREP, _TRACE])
+@pytest.mark.parametrize("content", [
+    _LIMIT + "\n上述方案未生效。",
+    _LIMIT + "\n上述方案不执行。",
+    _LIMIT + "\n上述方案已被否定。",
+    _LIMIT + "\n上述方案不成立。",
+    "退款上限及提现上限为100元。\n上述方案废除。",
+    _LIMIT + "\n该方案待确认。",
+    _LIMIT + "\n上述方案废\n除。",
+    "退款上限为100元和提现上限为50元。\n上述方案废除。",
+    _LIMIT + "\n退款上限改为200元或300元。",
+    _LIMIT + "\n原定内容暂未\n生\n效。",
+    _LIMIT + "\n退款上限改为200元\n或300元。",
+    _LIMIT + "\n退款上限改为200元至300元。",
+    _LIMIT + "\n退款上限改为200元。\n该方案待确认。",
+    "退款上限100元提现上限50元。\n上述方案废除。",
+    "退款上限与提现上限为100元。\n上述方案废除。",
+])
+def test_b2_block_unclear_or_broken_revision(db, monkeypatch, name, content):
+    monkeypatch.setattr(review_mcp, "_local_preview", _forbid)
+    mid = _meeting(db, 1, content)
+    server = ReviewMcpServer(db.db_path, enable_review=True)
+    _, body = _read(server.handle(_get(name, "退款", meeting_ids=mid)))
+    assert "preview_id" not in body
+    assert body["hits"] == [{
+        "meeting_id": mid, "started_at": "2026-01-01T10:00:00Z", "line": 1,
+        "review_required": True, "more_lines": True, "source_clipped": False,
+    }]
+
+
+def test_b2_quoted_pending_status_is_preserved():
+    text = "退款上限100元待确认。"
+    hit = review_mcp._clue("mtg_a", "2026-01-01T10:00:00Z", text, "退款")
+    assert hit["excerpt"] == text and "revision" not in hit
+
+
+@pytest.mark.parametrize("text,line", [
+    ("退款上限为100元，改为200元，再改为300元。", 1),
+    ("旧方案为100元。\n退款上限更正为200元。", 2),
+    ("旧方案已废除。\n退款上限恢复原方案。", 2),
+])
+def test_b2_revision_on_matching_line_is_not_an_isolated_claim(db, text, line):
+    mid = _meeting(db, 1, text)
+    server = ReviewMcpServer(db.db_path, enable_review=True)
+    _, body = _read(server.handle(_get(_TRACE, "退款", meeting_ids=mid)))
+    assert "preview_id" not in body and body["hits"][0]["review_required"]
+    assert body["hits"][0]["line"] == line and not body["hits"][0]["more_lines"]
+
+
+@pytest.mark.parametrize("change", ["before_dialog", "during_dialog", "expired"])
+def test_b2_recheck_selection_and_ticket_boundary(db, monkeypatch, change):
+    selected = _meeting(db, 1, _LIMIT + "\n上述方案废除。")
+    other = _meeting(db, 2, "其他议题。")
+    server = ReviewMcpServer(db.db_path, enable_review=True)
+    now = 0
+    monkeypatch.setattr(review_mcp.time, "monotonic", lambda: now)
+    ids = selected + "," + other
+    _, first = _read(server.handle(_get(_TRACE, "退款", meeting_ids=ids)))
+    req = _get(_TRACE, "退款", meeting_ids=ids, preview_id=first["preview_id"])
+    if change == "expired":
+        now = 120
+    if change == "before_dialog":
+        with db.connection() as conn:
+            conn.execute("UPDATE meetings SET ended_at='2026-01-01T10:31:00Z' WHERE id=?", (selected,))
+
+    def consent(*_):
+        assert change == "during_dialog"
+        with db.connection() as conn:
+            conn.execute("UPDATE summaries SET content_md='另一无关话题。' WHERE meeting_id=?", (other,))
+        return True
+
+    monkeypatch.setattr(review_mcp, "_local_preview", consent)
+    for _ in range(2):
+        reply = server.handle(req)
+        assert reply["error"]["code"] == -32602 and "100元" not in str(reply)
+
+
+def test_b2_preview_and_transport_limits_keep_pairs_atomic(db, monkeypatch):
+    text = "退款" + '"' * (240 - len(_LIMIT)) + "上限为100元。"
+    revision = "上述方案废除。"
+    ids = [_meeting(db, i, text + "\n" + revision) for i in range(1, 9)]
+    server = ReviewMcpServer(db.db_path, enable_review=True)
+    _, initial = _read(server.handle(_get(_TRACE, "退款", meeting_ids=",".join(ids))))
+    assert "preview_id" not in initial and "减少" in initial["notice"]
+    hits = review_mcp._evidence(db.db_path, "退款", ids)
+    assert len(review_mcp._preview_text(_TRACE, "退款", hits)) > 1400
+    _, payload = _read(review_mcp._prompt(1, _TRACE, "退款", True, hits, approved=True))
+    assert payload["truncated"] and 0 < len(payload["hits"]) < len(ids)
+    assert all(row["excerpt"] == text and row["revision"] == revision for row in payload["hits"])
+    monkeypatch.setattr(review_mcp, "MCP_MAX_CONTENT_CHARS", 10)
+    assert server.handle(_get(_TRACE, "退款", meeting_ids=ids[0]))["error"]["code"] == -32603
+
+
+@pytest.mark.parametrize("text", [
+    "V1退款上限为100元。\nV2退款上限改为200元。",
+    "退款上限为100元。运费为10元。\n上述方案废除。",
+    "退款上限为100元。\n\n上述方案废除。",
+    "订单退款上限为100元。\n会员订单退款上限改为200元。",
+])
+def test_b2_one_keyword_does_not_prove_a_unique_predecessor(text):
+    hit = review_mcp._clue("mtg_a", "2026-01-01T10:00:00Z", text, "退款")
+    assert hit["review_required"] and "excerpt" not in hit and "revision" not in hit
+
+
+def test_b2_actual_clipping_and_literal_ellipsis(db, monkeypatch):
+    literal = _meeting(db, 1, _LIMIT + "...")
+    clipped = _meeting(db, 2, _LIMIT + "\n" + "空" * 4000)
+    server = ReviewMcpServer(db.db_path, enable_review=True)
+    complete = _approve(server, monkeypatch, literal, _TRACE, "退款")
+    assert complete["hits"][0]["excerpt"] == _LIMIT + "..."
+    assert not complete["hits"][0]["source_clipped"]
+    _, partial = _read(server.handle(_get(_TRACE, "退款", meeting_ids=clipped)))
+    assert partial["hits"][0]["source_clipped"] and "preview_id" not in partial
+
+
+def test_b2_dialog_limit_is_inclusive(db, monkeypatch):
+    ids = [_meeting(db, n, "原" * 180 + _LIMIT + "\n上述方案废除。") for n in range(1, 6)]
+    rows = review_mcp._evidence(db.db_path, "退款", ids)
+    size = len(review_mcp._preview_text(_TRACE, "退款", rows))
+    server = ReviewMcpServer(db.db_path, enable_review=True)
+    monkeypatch.setattr(review_mcp, "_local_preview", _forbid)
+    for limit in (1400, 1401):
+        extra, rest = divmod(limit - size, len(ids))
+        with db.connection() as conn:
+            for i, mid in enumerate(ids):
+                text = "原" * (180 + extra + (i < rest)) + _LIMIT
+                assert len(text) <= 240
+                conn.execute("UPDATE summaries SET content_md=? WHERE meeting_id=?", (text + "\n上述方案废除。", mid))
+        rows = review_mcp._evidence(db.db_path, "退款", ids)
+        assert len(review_mcp._preview_text(_TRACE, "退款", rows)) == limit
+        _, first = _read(server.handle(_get(_TRACE, "退款", meeting_ids=",".join(ids))))
+        assert ("preview_id" in first) == (limit <= 1400)

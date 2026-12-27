@@ -96,9 +96,11 @@ export function RecentMeetings({ onOpen, onBrowse }: {
 
 export function ReadinessPanel(props: {
   modelReady: boolean;
+  modelLabel: string;
   docsReady: boolean;
+  hasSelection: boolean;
   loopbackReady: boolean;
-  output?: string;
+  output: string;
   onSettings?: () => void;
   onCheckAudio?: () => void;
   onKnowledge?: () => void;
@@ -107,11 +109,13 @@ export function ReadinessPanel(props: {
 }) {
   const rows = [
     { label: '模型服务', Icon: KeyRound, ready: props.modelReady, action: '去配置', onClick: props.onSettings,
-      id: 'readiness-go-settings-btn', description: props.modelReady ? '已选择模型，请在设置中检查密钥与连接' : '配置语音识别与模型密钥' },
+      id: 'readiness-go-settings-btn', description: props.modelReady ? `${props.modelLabel}，请检查密钥与连接` : props.modelLabel },
     { label: '项目文档', Icon: BookOpen, ready: props.docsReady, action: '去导入', onClick: props.onKnowledge,
-      id: 'readiness-go-kb-btn', description: props.docsReady ? '已导入项目文档' : '可选，未导入亦可正常开会' },
+      id: 'readiness-go-kb-btn', description: props.docsReady
+        ? (props.hasSelection ? '仅检索所选知识库' : '检索全部已启用知识库')
+        : '可选，未导入亦可正常开会' },
     { label: '系统回采', Icon: Headphones, ready: props.loopbackReady, action: '去检测', onClick: props.onCheckAudio ?? props.onSettings,
-      id: undefined, description: props.loopbackReady ? `检测到 ${props.output || '系统扬声器'}` : '检查扬声器回采与麦克风设备' },
+      id: undefined, description: props.loopbackReady ? `检测到 ${props.output}` : props.output },
   ];
   const count = rows.filter((r) => r.ready).length;
   return (
@@ -132,7 +136,7 @@ export function ReadinessPanel(props: {
       </div>
       {rows.map(({ label, Icon, ready, action, onClick, id, description }) => (
         <button key={label} type="button" onClick={onClick} disabled={!onClick}
-          data-testid={!ready ? id : undefined} className="ling-recent-row">
+          data-testid={id} className="ling-recent-row">
           <span className="ling-desk-glyph"><Icon size={19} /></span>
           <span className="min-w-0 flex-1">
             <strong>{label}</strong>

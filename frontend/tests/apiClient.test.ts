@@ -13,6 +13,72 @@ describe('LocalCoreApiClient', () => {
   const token = 'a'.repeat(64);
   const baseUrl = 'http://127.0.0.1:54321';
 
+  it('bypasses the HTTP cache on every evidence read and exported file', async () => {
+    const calls: RequestInit[] = [];
+    const client = new LocalCoreApiClient({ baseUrl, token, fetchFn: async (url, init) => {
+      calls.push(init!);
+      if (String(url).endsWith('/export')) return new Response('sample');
+      return mockJsonResponse({ items: [] });
+    } });
+    await client.getMeetingUtterances('local');
+    await client.getMeetingUtterances('local');
+    await client.getDocumentDetail('doc');
+    await client.exportMeetingSummaryMarkdown('local');
+    expect(calls).toHaveLength(4);
+    for (const init of calls) {
+      expect(init.cache).toBe('no-store');
+      expect(new Headers(init.headers).get('X-MC-Token')).toBe(token);
+    }
+  });
+
+  it('serializes a floating verbosity edit with a concurrent main-window configuration change', async () => {
+    const order: string[] = [];
+    const queues = new Map<string, Promise<unknown>>();
+    const request = (name: string, operation: () => Promise<unknown>) => {
+      const pending = (queues.get(name) ?? Promise.resolve()).then(operation);
+      queues.set(name, pending);
+      return pending;
+    };
+    vi.stubGlobal('navigator', { locks: { request } });
+    try {
+      let unblock!: () => void;
+      const gate = new Promise<void>(resolve => { unblock = resolve; });
+      const clientFor = (name: string) => new LocalCoreApiClient({ baseUrl, token,
+        fetchFn: async (_, init) => {
+          order.push(name + '-' + init!.method);
+          if (init!.method === 'GET') {
+            await gate;
+            return mockJsonResponse(DEFAULT_APP_SETTINGS);
+          }
+          return new Response(init!.body);
+        },
+      });
+      const overlay = clientFor('overlay').updateOverlayVerbosity('concise');
+      await vi.waitFor(() => expect(order).toEqual(['overlay-GET']));
+      const main = clientFor('main').updateSettings(DEFAULT_APP_SETTINGS);
+      unblock();
+      await Promise.all([main, overlay]);
+      expect(order).toEqual(['overlay-GET', 'overlay-PUT', 'main-PUT']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('does not write the overlay cache if coordination or fresh settings are unavailable', async () => {
+    const fetchFn = vi.fn(async () => mockJsonResponse({}, 503));
+    const client = new LocalCoreApiClient({ baseUrl, token, fetchFn });
+    try {
+      vi.stubGlobal('navigator', {});
+      await expect(client.updateOverlayVerbosity('concise')).rejects.toThrow();
+      expect(fetchFn).not.toHaveBeenCalled();
+      vi.stubGlobal('navigator', { locks: { request: (_: string, run: () => unknown) => run() } });
+      await expect(client.updateOverlayVerbosity('concise')).rejects.toBeInstanceOf(ApiClientError);
+      expect(fetchFn).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('calls GET /api/v1/health without X-MC-Token header', async () => {
     const fetchMock = vi.fn(async () =>
       mockJsonResponse({ status: 'ok', version: '0.1.0', uptime_ms: 420 }),

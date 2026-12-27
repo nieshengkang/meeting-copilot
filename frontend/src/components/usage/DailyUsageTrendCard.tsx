@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { AlertCircle, BarChart3, RefreshCw } from 'lucide-react';
 import type { DailyUsageItem, DailyUsageRange, UsageDailyResponse } from '../../types/contract';
 import { UsageChartSkeleton } from '../ui/Skeleton';
@@ -15,8 +15,8 @@ export type DailyTrendMetric = 'cost' | 'asr' | 'llm' | 'embedding';
 
 export interface DailyUsageTrendCardProps {
   data: UsageDailyResponse | null;
-  metric: DailyTrendMetric;
-  onMetricChange: (metric: DailyTrendMetric) => void;
+  metric?: DailyTrendMetric;
+  onMetricChange?: (metric: DailyTrendMetric) => void;
   range: DailyUsageRange;
   onRangeChange: (next: DailyUsageRange) => void;
   loading: boolean;
@@ -83,7 +83,7 @@ function formatAxisTick(value: number, metric: DailyTrendMetric): string {
 
 export function DailyUsageTrendCard({
   data,
-  metric,
+  metric: controlledMetric,
   onMetricChange,
   range,
   onRangeChange,
@@ -94,9 +94,12 @@ export function DailyUsageTrendCard({
   onNavigateToSettings,
   onNavigateToMeeting,
 }: DailyUsageTrendCardProps) {
+  const [localMetric, setLocalMetric] = useState<DailyTrendMetric>('cost');
+  const metric = controlledMetric ?? localMetric;
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
-  const days = data?.days ?? [];
+  const gradientId = useId();
+  const days = useMemo(() => data?.days ?? [], [data]);
   const hasAnyRecord = useMemo(
     () =>
       days.some(
@@ -133,19 +136,12 @@ export function DailyUsageTrendCard({
     return idx;
   }, [days.length, maxValue, values]);
 
-  const activeIndex =
-    hoveredIndex !== null && hoveredIndex >= 0 && hoveredIndex < days.length
-      ? hoveredIndex
-      : peakIndex;
-
   const hoveredDay =
     hoveredIndex !== null && hoveredIndex >= 0 && hoveredIndex < days.length
       ? days[hoveredIndex]
       : null;
 
   const isDense = days.length > 10;
-  const plotHeightPx = 116;
-  const maxBarPx = isDense ? 100 : 92;
 
   const denseTicks = useMemo(() => {
     if (!isDense || days.length === 0) {
@@ -163,6 +159,13 @@ export function DailyUsageTrendCard({
       .sort((a, b) => a - b)
       .map((i) => ({ index: i, date: days[i].date }));
   }, [days, isDense]);
+
+  const axisStep = 10 ** Math.floor(Math.log10((maxValue || 1) / 3));
+  const upper = Math.ceil((maxValue || 1) / (3 * axisStep)) * axisStep * 3;
+  const y = (value: number) => (1 - value / upper) * 100;
+  const x = (idx: number) => days.length < 2 ? 50 : 100 * idx / (days.length - 1);
+  const line = values.map((v, idx) => `${idx ? 'L' : 'M'} ${x(idx)} ${y(v)}`).join(' ');
+  const ticks = isDense ? denseTicks : days.map((d,index)=>({index,date:d.date}));
 
   return (
     <section
@@ -185,7 +188,7 @@ export function DailyUsageTrendCard({
         </div>
 
         <div
-          role="tablist"
+          role="group"
           aria-label="趋势时间窗"
           className="inline-flex items-center gap-[2px] rounded-lg bg-subtle p-[3px]"
         >
@@ -195,8 +198,7 @@ export function DailyUsageTrendCard({
               <button
                 key={opt.value}
                 type="button"
-                role="tab"
-                aria-selected={active}
+                aria-pressed={active}
                 data-testid={`usage-daily-range-${opt.value}`}
                 onClick={() => {
                   setHoveredIndex(null);
@@ -219,7 +221,7 @@ export function DailyUsageTrendCard({
       {/* Metric Tabs + Legend */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div
-          role="tablist"
+          role="group"
           aria-label="趋势统计指标"
           className="flex flex-wrap items-center gap-[6px]"
         >
@@ -229,10 +231,13 @@ export function DailyUsageTrendCard({
               <button
                 key={opt.value}
                 type="button"
-                role="tab"
-                aria-selected={active}
+                aria-pressed={active}
                 data-testid={`usage-daily-metric-${opt.value}`}
-                onClick={() => onMetricChange(opt.value)}
+                onClick={() => {
+                  setHoveredIndex(null);
+                  setLocalMetric(opt.value);
+                  onMetricChange?.(opt.value);
+                }}
                 className={cn(
                   'rounded-md px-[10px] py-[3px] text-[11.5px] leading-[16px] transition-colors',
                   active
@@ -246,19 +251,13 @@ export function DailyUsageTrendCard({
           })}
         </div>
 
-        <div className="flex items-center gap-3 text-[11px] text-ink-muted">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-[7px] w-[7px] rounded-full bg-[var(--usage-tone)]" />
-            <span>按日用量</span>
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-[7px] w-[7px] rounded-full bg-border-soft" />
-            <span>零用量补零日</span>
-          </span>
-        </div>
+        {metric === 'llm' && (
+          <div className="flex gap-3 text-xs">
+            <span className="text-[var(--usage-tone)]">■ 输入</span>
+            <span className="text-brand">■ 输出</span>
+          </div>
+        )}
       </div>
-
-      {/* Body: Error / Loading / Honest Empty / Real Bar Chart */}
       {error ? (
         <div
           data-testid="usage-daily-error"
@@ -268,10 +267,10 @@ export function DailyUsageTrendCard({
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-status-danger" />
             <div className="space-y-0.5">
               <p className="text-[12.5px] font-semibold text-status-danger">
-                本地用量聚合接口加载失败（/api/v1/usage/daily）
+                未能加载按日趋势
               </p>
               <p className="text-[11.5px] text-ink-secondary">
-                未回退为模拟图表：{error}
+                {error}
               </p>
             </div>
           </div>
@@ -299,7 +298,7 @@ export function DailyUsageTrendCard({
             所选时间窗内暂无云端计费记录
           </p>
           <p className="max-w-[440px] text-[11.5px] leading-[17px] text-ink-secondary">
-            开始一次真实会议或导入知识库文档后，将自动按本机自然日与服务商聚合统计；不展示任何示例柱图或估算假数。
+            开始会议或导入知识库文档后，这里会显示本机记录的模型用量与预估费用。
           </p>
           {onNavigateToMeeting || onNavigateToSettings ? (
             <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
@@ -325,177 +324,60 @@ export function DailyUsageTrendCard({
           ) : null}
         </div>
       ) : (
-        <div
-          data-testid="usage-daily-chart"
-          onMouseLeave={() => setHoveredIndex(null)}
-          onBlur={() => setHoveredIndex(null)}
-          className="flex min-w-0 items-stretch gap-2 pt-2"
-        >
-          {/* Y-Axis */}
-          <div className="tabular-nums-strict flex w-[42px] shrink-0 flex-col justify-between pb-[24px] text-right text-[10.5px] leading-[14px] text-ink-muted">
-            <span>{formatAxisTick(maxValue, metric)}</span>
-            <span>{formatAxisTick(maxValue / 2, metric)}</span>
-            <span>{formatAxisTick(0, metric)}</span>
-          </div>
 
-          {/* Plot Columns + Floating Hover Popover + Separate X-Axis */}
-          <div className="relative flex min-w-0 flex-1 flex-col">
-            <div
-              className="relative w-full"
-              style={{ height: `${plotHeightPx}px` }}
-            >
-              {/* Background gridlines */}
-              <div className="pointer-events-none absolute inset-0 flex flex-col justify-between">
-                <div className="border-t border-hairline" />
-                <div className="border-t border-hairline" />
-                <div className="border-t border-border-soft" />
+        <div data-testid="usage-daily-chart" onMouseLeave={() => setHoveredIndex(null)}
+          className="relative flex-1 pb-8 pl-[62px] pr-6 pt-6 text-xs text-ink-muted">
+          <div className="relative h-full min-h-[142px]">
+            {[0,1,2,3].map(step => (
+              <div key={step} className="absolute w-full border-t border-dashed border-hairline" style={{bottom:`${step*100/3}%`}}>
+                <span className="absolute right-full mr-4 -translate-y-1/2 whitespace-nowrap">{formatAxisTick(upper*step/3,metric)}</span>
               </div>
-
-              {/* Floating Hover Tooltip Popover (1:1 Figma Screen L) */}
-              {hoveredDay && hoveredIndex !== null ? (() => {
-                const centerPct = ((hoveredIndex + 0.5) / Math.max(1, days.length)) * 100;
-                const placeLeft = centerPct >= 50;
-                const offsetPx = isDense ? 14 : 26;
-                const posStyle = placeLeft
-                  ? { right: `calc(${(100 - centerPct).toFixed(2)}% + ${offsetPx}px)`, top: '4px' }
-                  : { left: `calc(${centerPct.toFixed(2)}% + ${offsetPx}px)`, top: '4px' };
-                const totalLlm = hoveredDay.llm_input_tokens + hoveredDay.llm_output_tokens;
-                return (
-                  <div
-                    data-testid="usage-daily-hover-tooltip"
-                    role="tooltip"
-                    style={posStyle}
-                    className="pointer-events-none absolute z-20 w-max max-w-[232px] rounded-[8px] border border-border-soft bg-surface/95 px-[11px] py-[7px] shadow-card backdrop-blur-sm"
-                  >
-                    <div className="flex items-center justify-between gap-2.5">
-                      <span className="tabular-nums-strict text-[11.5px] font-bold leading-[16px] text-ink-primary">
-                        {hoveredDay.date}
-                        {peakIndex === hoveredIndex ? '（峰值）' : ''}
-                      </span>
-                      <span className="tabular-nums-strict text-[12px] font-bold leading-[16px] text-brand dark:text-brand-hover">
-                        {formatCostDisplay(hoveredDay.estimated_cost_cny)}
-                      </span>
-                    </div>
-                    <p className="tabular-nums-strict mt-[2px] text-[10.5px] leading-[15px] text-ink-secondary">
-                      ASR {formatAsrDurationShort(hoveredDay.asr_audio_s)} · LLM{' '}
-                      {formatTokenCompact(totalLlm)}
-                    </p>
-                    <p className="tabular-nums-strict text-[10.5px] leading-[15px] text-ink-muted">
-                      向量 {formatTokenCompact(hoveredDay.embedding_tokens)} ·{' '}
-                      {hoveredDay.has_mock_usage ? '含演示用量' : '不含 Mock'}
-                    </p>
-                  </div>
-                );
-              })() : null}
-
-              <div
-                className={cn(
-                  'relative z-10 flex h-full w-full min-w-0 items-end',
-                  isDense ? 'gap-[3px] px-0.5' : 'justify-around gap-2 px-1',
-                )}
-              >
-                {days.map((day, idx) => {
-                  const val = values[idx] ?? 0;
-                  const isZero = val <= 0;
-                  const isActive = activeIndex === idx;
-                  const barHeightPx =
-                    !isZero && maxValue > 0
-                      ? Math.max(8, Math.round((val / maxValue) * maxBarPx))
-                      : 3;
-
-                  return (
-                    <button
-                      key={day.date}
-                      type="button"
-                      data-testid={`usage-daily-bar-${day.date}`}
-                      data-zero={isZero ? 'true' : 'false'}
-                      aria-label={`${day.date} ${formatMetricBarLabel(val, metric)}`}
-                      onMouseEnter={() => setHoveredIndex(idx)}
-                      onFocus={() => setHoveredIndex(idx)}
-                      onClick={() => setHoveredIndex(idx)}
-                      className={cn(
-                        'group flex h-full min-w-0 flex-1 flex-col items-center justify-end focus-visible:ring-2 focus-visible:ring-brand/40',
-                        !isDense && 'max-w-[64px]',
-                      )}
-                    >
-                      {!isDense ? (
-                        <span
-                          className={cn(
-                            'tabular-nums-strict mb-1 max-w-full truncate text-[10.5px] leading-[14px]',
-                            isActive
-                              ? 'font-bold text-brand dark:text-brand-hover'
-                              : isZero
-                                ? 'text-ink-muted'
-                                : 'font-medium text-ink-secondary',
-                          )}
-                        >
-                          {formatMetricBarLabel(val, metric)}
-                        </span>
-                      ) : null}
-                      <div
-                        className={cn(
-                          'bar-rect shrink-0 transition-all',
-                          isDense
-                            ? 'w-full max-w-[12px] rounded-t-[4px]'
-                            : 'w-[34px] max-w-full rounded-t-[8px]',
-                          isZero
-                            ? 'rounded-[2px] bg-[#E2E8F0] dark:bg-border-soft'
-                            : isActive
-                              ? 'ling-usage-bar ling-usage-peak'
-                              : 'ling-usage-bar',
-                        )}
-                        style={{ height: `${barHeightPx}px` }}
-                      />
-                    </button>
-                  );
-                })}
-              </div>
+            ))}
+            {metric === 'cost' && (
+              <svg data-testid="usage-cost-area" className="absolute inset-0 h-full w-full overflow-visible" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                <defs>
+                  <linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1" className="text-brand">
+                    <stop offset="0%" stopColor="currentColor" stopOpacity=".2"/>
+                    <stop offset="100%" stopColor="currentColor" stopOpacity=".015"/>
+                  </linearGradient>
+                </defs>
+                <path d={`${line} V100 H${x(0)} Z`} fill={`url(#${gradientId})`}/>
+                <path d={line} className="stroke-brand" fill="none" strokeWidth="2.5" strokeLinejoin="round" vectorEffect="non-scaling-stroke"/>
+              </svg>
+            )}
+            {days.map((day,idx)=>{
+              const v=values[idx], active=idx===hoveredIndex;
+              return (
+                <button key={day.date} type="button" data-testid={`usage-daily-bar-${day.date}`}
+                  data-zero={v === 0} aria-label={`${day.date} ${formatMetricBarLabel(v,metric)}`}
+                  onMouseEnter={()=>setHoveredIndex(idx)} onFocus={()=>setHoveredIndex(idx)}
+                  onBlur={()=>setHoveredIndex(null)} onKeyDown={e=>{if(e.key==='Escape')setHoveredIndex(null);}}
+                  className="absolute bottom-0 flex h-full max-w-[72px] -translate-x-1/2 items-end justify-center rounded-md focus-visible:outline-brand"
+                  style={{left:`${x(idx)}%`,width:`${100/days.length}%`}}>
+                  {metric==='cost'||!v ? <span className={cn('absolute h-2 w-2 translate-y-1/2 rounded-full border-2 border-brand bg-surface',
+                    !v && metric!=='cost' && 'border-ink-muted',active && 'scale-150',idx===days.length-1 && metric==='cost' && 'bg-brand ring-2 ring-surface')}
+                    style={{bottom:`${100-y(v)}%`}}/> :
+                  <span className={cn('relative w-[60%] max-w-[34px] overflow-hidden rounded-t-md',
+                    metric === 'llm' ? 'bg-[var(--usage-tone)]' : 'ling-usage-bar', active && 'ling-usage-peak')}
+                    style={{height:`${100-y(v)}%`}}>
+                    {metric==='llm' && <span className="absolute inset-x-0 top-0 bg-brand" style={{height:`${100*day.llm_output_tokens/v}%`}}/>}
+                  </span>}
+                </button>
+              );
+            })}
+            {metric==='cost' && days.length>0 && <strong className={cn('pointer-events-none absolute -translate-y-full whitespace-nowrap pb-2 text-brand',
+              days.length > 1 ? '-translate-x-full' : '-translate-x-1/2')}
+              style={{left:`${x(days.length-1)}%`,top:`${y(values[days.length-1])}%`}}>{formatCompactBarCost(values[days.length-1])}</strong>}
+            <div data-testid="usage-daily-xaxis" className="absolute top-full mt-3 w-full">
+              {ticks.map(({index,date})=><span key={date} className="absolute -translate-x-1/2 whitespace-nowrap" style={{left:`${x(index)}%`}}>{formatShortDate(date)}</span>)}
             </div>
-
-            {/* Dedicated X-Axis Label Row */}
-            {isDense ? (
-              <div
-                data-testid="usage-daily-xaxis"
-                className="tabular-nums-strict mt-[6px] flex h-[18px] w-full min-w-0 items-center justify-between text-[10.5px] leading-[16px] text-ink-muted"
-              >
-                {denseTicks.map((tick) => {
-                  const isActive = activeIndex === tick.index;
-                  return (
-                    <span
-                      key={tick.date}
-                      className={cn(
-                        'shrink-0',
-                        isActive && 'font-bold text-brand dark:text-brand-hover',
-                      )}
-                    >
-                      {formatShortDate(tick.date)}
-                    </span>
-                  );
-                })}
-              </div>
-            ) : (
-              <div
-                data-testid="usage-daily-xaxis"
-                className="tabular-nums-strict mt-[6px] flex h-[18px] w-full min-w-0 justify-around gap-2 px-1 text-[10.5px] leading-[16px]"
-              >
-                {days.map((day, idx) => {
-                  const isActive = activeIndex === idx;
-                  const isToday = idx === days.length - 1;
-                  return (
-                    <span
-                      key={day.date}
-                      className={cn(
-                        'min-w-0 flex-1 max-w-[64px] truncate text-center',
-                        isActive
-                          ? 'font-bold text-brand dark:text-brand-hover'
-                          : 'text-ink-muted',
-                      )}
-                    >
-                      <span className={isToday ? 'ling-today-date' : undefined}>{formatShortDate(day.date)}</span>
-                      {isToday ? ' 今日' : ''}
-                    </span>
-                  );
-                })}
+            {hoveredDay && hoveredIndex!==null && (
+              <div role="tooltip" data-testid="usage-daily-hover-tooltip" className="pointer-events-none absolute top-0 z-10 w-max max-w-full space-y-2 rounded-xl border border-hairline bg-surface px-4 py-3 shadow-popover"
+                style={x(hoveredIndex) > 50 ? { left: 0 } : { right: 0 }}>
+                <div className="font-semibold text-ink-primary">{hoveredDay.date}{hoveredIndex===peakIndex?'（峰值）':''}</div>
+                <div className="font-semibold text-brand">{formatCostDisplay(hoveredDay.estimated_cost_cny)}</div>
+                <div>ASR {formatAsrDurationShort(hoveredDay.asr_audio_s)} · LLM {formatTokenCompact(hoveredDay.llm_input_tokens + hoveredDay.llm_output_tokens)}</div>
+                <div>向量 {formatTokenCompact(hoveredDay.embedding_tokens)} · {hoveredDay.has_mock_usage?'含演示用量':'不含 Mock'}</div>
               </div>
             )}
           </div>

@@ -27,13 +27,14 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Ling } from '../components/Ling';
-import { SettingsPageHeader, SettingsToolbar } from '../components/settings/SettingsSectionLayout';
+import { SettingsNoticeStrip, SettingsPageHeader, SettingsTabs, SettingsToolbar } from '../components/settings/SettingsSectionLayout';
 import '../components/settings/settings.css';
 import { MockModeBadge } from '../components/MockModeBadge';
 import { AppearanceSettingsPanel } from '../components/settings/AppearanceSettingsPanel';
 import { AudioSettingsPanel } from '../components/settings/AudioSettingsPanel';
 import {
   DiagnosticsSettingsPanel,
+  type DiagnosticsTab,
   type DiagnosticsUpdateStateSnapshot,
 } from '../components/settings/DiagnosticsSettingsPanel';
 import { ExplainSettingsPanel } from '../components/settings/ExplainSettingsPanel';
@@ -296,6 +297,7 @@ function ConnectivityResultBanner({ result, error }: ConnectivityBannerProps) {
 }
 
 interface HubServiceStatusPillProps {
+  simulated?: boolean;
   testId: string;
   label: string;
   testing: boolean;
@@ -305,6 +307,7 @@ interface HubServiceStatusPillProps {
 }
 
 function HubServiceStatusPill({
+  simulated,
   testId,
   label,
   testing,
@@ -312,11 +315,12 @@ function HubServiceStatusPill({
   result,
   error,
 }: HubServiceStatusPillProps) {
+  if (simulated || result?.is_mock) return <Badge variant="warning" size="sm" data-testid={testId}>模拟数据</Badge>;
   if (testing) {
     return (
       <Badge variant="brand" size="sm" shape="pill" data-testid={testId}>
         <Loader2 className="h-3 w-3 animate-spin" />
-        <span>{label}：测通中…</span>
+        <span>{label}连接中…</span>
       </Badge>
     );
   }
@@ -324,14 +328,14 @@ function HubServiceStatusPill({
     return (
       <Badge variant="danger" size="sm" shape="pill" data-testid={testId} title={error}>
         <XCircle className="h-3 w-3" />
-        <span>{label}：失败</span>
+        <span>{label}连接失败</span>
       </Badge>
     );
   }
   if (result) {
     return (
       <Badge
-        variant={result.ok ? (result.is_mock ? 'warning' : 'success') : 'danger'}
+        variant={result.ok ? 'success' : 'danger'}
         size="sm"
         shape="pill"
         data-testid={testId}
@@ -344,29 +348,31 @@ function HubServiceStatusPill({
           <XCircle className="h-3 w-3" />
         )}
         <span>
-          {label}：{result.ok ? `已连通 ${result.latency_ms}ms` : '连接异常'}
+          {result.ok ? `已连通 ${result.latency_ms}ms` : '连接异常'}
         </span>
       </Badge>
     );
   }
   return (
     <Badge
-      variant={configured ? 'success' : 'default'}
+      variant={configured ? 'brand' : 'default'}
       size="sm"
       shape="pill"
       data-testid={testId}
     >
       <span>
-        {label}：{configured ? '已配置' : '待配置'}
+        {configured ? '已配置' : '待配置'}
       </span>
     </Badge>
   );
 }
 
-export type SettingsJump = { section: 'appearance' | 'scope' | 'audio' | 'providers' };
+type ProviderSection = 'asr' | 'llm' | 'embedding';
+export type SettingsJump = { section: 'appearance' | 'scope' | 'diagnostics' | 'audio' | 'providers' };
 
-export function SettingsPage({ jump }: {
+export function SettingsPage({ jump, initialSection }: {
   jump?: SettingsJump;
+  initialSection?: SettingsJump['section'];
   onOpenCommandPalette?: () => void;
 } = {}) {
   const apiClient = useConnectionStore((s) => s.apiClient);
@@ -421,23 +427,40 @@ export function SettingsPage({ jump }: {
     setFallbackLlmProfile,
   } = useSettingsStore();
 
-  const destination = jump?.section === 'scope' ? 'diagnostics' : jump?.section;
+  const section = jump?.section ?? initialSection;
+  const destination = section === 'scope' ? 'diagnostics' : section;
   const [activeCategory, setActiveCategory] =
     useState<SettingsCategoryId>(destination ?? 'providers');
+  const [diagnosticsTab, setDiagnosticsTab] = useState<DiagnosticsTab>(
+    section === 'scope' ? 'scope' : 'safety',
+  );
+  const [advancedMode, setAdvancedMode] = useState(false);
+  const [providerSection, setProviderSection] = useState<ProviderSection>('asr');
 
-  // A repeated help link must also work while Settings is already mounted.
+  // Repeated help links reposition the current page without remounting provider drafts.
   useEffect(() => {
-    if (jump && destination) setActiveCategory(destination);
-  }, [jump, destination]);
+    if (!destination) return;
+    setActiveCategory(destination);
+    setDiagnosticsTab(section === 'scope' ? 'scope' : 'safety');
+    if (section === 'providers') setAdvancedMode(false);
+  }, [jump, section, destination]);
   useEffect(() => {
-    if (!jump || activeCategory !== destination) return;
-    if (jump.section === 'audio' || jump.section === 'providers') return;
-    const id = jump.section === 'scope' ? 'settings-data-scope' : 'settings-shortcuts';
-    const target = document.getElementById(id);
+    if (activeCategory !== destination) return;
+    if (section !== 'appearance' && !(section === 'scope' && diagnosticsTab === 'scope')) return;
+    const target = document.getElementById(section === 'scope' ? 'settings-data-scope' : 'settings-shortcuts');
     target?.focus({ preventScroll: true });
     target?.scrollIntoView?.({ block: 'start' });
-  }, [jump, destination, activeCategory]);
-  const [advancedMode, setAdvancedMode] = useState(false);
+  }, [jump, section, destination, activeCategory, diagnosticsTab]);
+
+  const openAdvanced = (target: ProviderSection) => {
+    setProviderSection(target);
+    setAdvancedMode(true);
+  };
+  const openSendScope = () => {
+    setDiagnosticsTab('scope');
+    setActiveCategory('diagnostics');
+  };
+
   const [voiceprintSpeakers, setVoiceprintSpeakers] = useState<SpeakerInfo[]>([]);
   const [voiceprintLoading, setVoiceprintLoading] = useState(false);
   const [voiceprintError, setVoiceprintError] = useState<string | null>(null);
@@ -454,6 +477,11 @@ export function SettingsPage({ jump }: {
   const [hubDashscopeKey, setHubDashscopeKey] = useState('');
   const [showVolcKey, setShowVolcKey] = useState(false);
   const [showDashscopeKey, setShowDashscopeKey] = useState(false);
+  useEffect(() => {
+    if (activeCategory === 'providers' && !advancedMode) return;
+    setShowVolcKey(false);
+    setShowDashscopeKey(false);
+  }, [activeCategory, advancedMode]);
   const [hubAsrModel, setHubAsrModel] = useState<string>(() =>
     settings.asr.provider === 'dashscope' &&
     DASHSCOPE_ASR_MODELS.some((m) => m.value === settings.asr.engine)
@@ -884,11 +912,11 @@ export function SettingsPage({ jump }: {
       engine: 'seedasr_twopass',
       hotwords_enabled: true,
     });
-    setAdvancedMode(true);
+    openAdvanced('asr');
     if (apiClient) {
       await saveSettings(apiClient).catch(() => undefined);
     }
-    toast.info('已切换为「火山引擎豆包大模型流式 ASR（二遍精修）」，请填写 APP ID 与 Access Token');
+    toast.info('已切换为「火山引擎豆包大模型流式 ASR（二遍精修）」，请填写 API Key，使用旧版令牌时再填 APP ID');
   };
 
   const handleApplyTencentDeepSeekPreset = async () => {
@@ -901,7 +929,7 @@ export function SettingsPage({ jump }: {
     }
     setPrimaryLlmProfile(deepseek.id);
     updateAsr({ provider: 'tencent', engine: '16k_zh' });
-    setAdvancedMode(true);
+    openAdvanced('asr');
     if (apiClient) {
       await saveSettings(apiClient).catch(() => undefined);
     }
@@ -1401,13 +1429,56 @@ export function SettingsPage({ jump }: {
     ? connectivityKey('llm', qwenProfile.id)
     : connectivityKey('llm', settings.llm.primary_profile_id);
 
+  const primary = settings.llm.profiles.find((p) => p.id === settings.llm.primary_profile_id);
+  const asrNames: Record<string, string> = { volcengine: '火山引擎 · 豆包', dashscope: '阿里云百炼', tencent: '腾讯云' };
+  const services = {
+    asr: {
+      label: '语音识别', provider: settings.asr.provider, name: asrNames[settings.asr.provider],
+      configured: settings.asr.has_credentials, key: connectivityKey('asr'),
+    },
+    llm: {
+      label: '解释与纪要', provider: primary?.provider, name: primary?.name,
+      configured: primary?.provider === 'ollama' || Boolean(primary?.has_api_key),
+      key: connectivityKey('llm', settings.llm.primary_profile_id),
+    },
+    embedding: {
+      label: '知识库向量化', provider: settings.embedding.provider, name: settings.embedding.model,
+      configured: settings.embedding.provider === 'ollama' || settings.embedding.has_api_key,
+      key: connectivityKey('embedding'),
+    },
+  };
+  const needsSetup = [services.asr, services.llm].some(
+    (service) => !service.configured || service.provider === 'mock',
+  );
+  const currentName = (id: ProviderSection) => {
+    const { provider, name } = services[id];
+    if (provider === 'mock' && !isProduction) return '本地模拟';
+    return !provider || provider === 'mock' || !name ? '未选择服务商' : name;
+  };
+  const serviceStatus = (id: ProviderSection) => {
+    const { provider, label, key, configured } = services[id];
+    const simulated = provider === 'mock';
+    const result = connectivityResults[key];
+    return (
+      <HubServiceStatusPill
+        testId={`hub-service-status-${id}`}
+        label={label}
+        testing={Boolean(testingMap[key])}
+        configured={!simulated && configured}
+        simulated={!isProduction && simulated}
+        result={result?.provider === provider && !(isProduction && (simulated || result?.is_mock)) ? result : undefined}
+        error={connectivityErrors[key]}
+      />
+    );
+  };
+
   const selectClass =
     'mt-1.5 h-9 w-full rounded-lg border border-border-soft bg-surface px-3 text-sm text-ink-primary shadow-soft transition-colors focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20';
 
   const tools = (
     <div className="ling-settings-tools">
       {activeCategory === 'providers' && !advancedMode && (
-        <button type="button" onClick={() => setAdvancedMode(true)}
+        <button type="button" onClick={() => openAdvanced('asr')}
           aria-label="切换高级混搭模式" data-testid="settings-advanced-mode-toggle"
           className="ling-settings-tool">
           <Sliders size={15} aria-hidden="true" />主备档案
@@ -1466,7 +1537,7 @@ export function SettingsPage({ jump }: {
         <span>导出配置</span>
       </button>
 
-      {activeCategory !== 'providers' || advancedMode ? (
+      {activeCategory !== 'providers' && activeCategory !== 'network' && activeCategory !== 'mcp' && (saving || dirty) ? (
         <button
           type="button"
           aria-busy={saving}
@@ -1475,7 +1546,7 @@ export function SettingsPage({ jump }: {
           className="ling-settings-tool ling-action"
         >
           {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-          <span>{saving ? '保存中…' : dirty ? '保存更改 *' : '保存更改'}</span>
+          <span>{saving ? '保存中…' : '保存更改'}</span>
         </button>
       ) : null}
     </div>
@@ -1497,7 +1568,7 @@ export function SettingsPage({ jump }: {
                   type="button"
                   data-testid={`settings-nav-${cat.id}`}
                   aria-current={active ? 'page' : undefined}
-                  onClick={() => setActiveCategory(cat.id)}
+                  onClick={() => { setActiveCategory(cat.id); setDiagnosticsTab('safety'); }}
                   className={cn(
                     'ling-settings-nav-item flex shrink-0 items-center gap-2.5 rounded-[10px] text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30',
                     active
@@ -1535,7 +1606,7 @@ export function SettingsPage({ jump }: {
             </p>
           </div>
         </aside>
-        <section className="ling-settings-detail" aria-label="设置详情">
+        <section key={activeCategory} className="ling-settings-detail" aria-label="设置详情">
           <SettingsToolbar.Provider value={tools}>
             <div data-testid="settings-content-container" className="w-full space-y-4">
         {!bridgeAvailable &&
@@ -1567,7 +1638,7 @@ export function SettingsPage({ jump }: {
             <SettingsPageHeader
               title={advancedMode ? '主备档案' : '模型与服务商'}
               description={advancedMode ? '为识别、主备解释模型与向量检索分别配置服务商。' : ''}
-              badge={mockActive ? <MockModeBadge compact /> : null}
+              badge={mockActive && !isProduction ? <MockModeBadge compact /> : null}
               actions={advancedMode && (
                 <button type="button" data-testid="settings-advanced-mode-toggle"
                   onClick={() => setAdvancedMode(false)} aria-label="切换高级混搭模式"
@@ -1577,13 +1648,8 @@ export function SettingsPage({ jump }: {
             {!advancedMode ? (
               <div className="ling-provider-grid" data-testid="provider-hub-view">
                 {(() => {
-                  const asrTestResult = connectivityResults[connectivityKey('asr')];
                   const volcConfigured =
                     settings.asr.provider === 'volcengine' && settings.asr.has_credentials;
-                  const volcConnected =
-                    volcConfigured &&
-                    asrTestResult?.ok &&
-                    asrTestResult.provider === 'volcengine';
                   const networkModeLabel =
                     settings.network.mode === 'auto'
                       ? '直连优先 (Auto)'
@@ -1595,6 +1661,11 @@ export function SettingsPage({ jump }: {
 
                   return (
                     <>
+                      {isProduction && needsSetup && (
+                        <SettingsNoticeStrip tone="info">
+                          先完成语音识别和解释模型配置。需要检索知识库时，再配置向量模型。
+                        </SettingsNoticeStrip>
+                      )}
                       <section data-testid="provider-hub-volcengine"
                         className="ling-provider-card ling-provider-asr">
                         <div className="ling-provider-wave" aria-hidden="true">
@@ -1607,30 +1678,16 @@ export function SettingsPage({ jump }: {
                           <span className="ling-service-icon"><AudioLines size={24} aria-hidden="true" /></span>
                           <div className="min-w-0">
                             <h3 className="text-base font-semibold text-ink-primary">语音识别</h3>
-                            <p className="mt-0.5 text-[13px] text-ink-muted">火山引擎 · 豆包 Seed-ASR 2.0</p>
+                            <p className="mt-0.5 text-[13px] text-ink-muted">{currentName('asr')}</p>
                           </div>
                           <div className="ml-auto flex shrink-0 items-center">
-                            {volcConnected ? (
-                              <span className="tabular-nums-strict inline-flex items-center gap-[5px] rounded-full bg-[#DCFCE7] px-[9px] py-[2.5px] text-[10.5px] font-bold leading-[15px] text-[#15803D] dark:bg-success-soft dark:text-status-success">
-                                <span className="h-[6px] w-[6px] rounded-full bg-[#15803D] dark:bg-status-success" />
-                                已连通 · {asrTestResult.latency_ms}ms
-                              </span>
-                            ) : volcConfigured ? (
-                              <span className="inline-flex items-center gap-[5px] rounded-full bg-[#DCFCE7] px-[9px] py-[2.5px] text-[10.5px] font-bold leading-[15px] text-[#15803D] dark:bg-success-soft dark:text-status-success">
-                                <span className="h-[6px] w-[6px] rounded-full bg-[#15803D] dark:bg-status-success" />
-                                已配置
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-[5px] rounded-full bg-white/80 px-[9px] py-[2.5px] text-[10.5px] font-medium leading-[15px] text-[#64748B] dark:bg-subtle dark:text-ink-muted">
-                                待配置
-                              </span>
-                            )}
+                            {serviceStatus('asr')}
                           </div>
 
                           <button
                             type="button"
-                            onClick={() => setAdvancedMode(true)}
-                            aria-label="展开语音识别高级参数"
+                            onClick={() => openAdvanced('asr')}
+                            aria-label="管理实时语音识别"
                             title="切换高级混搭模式"
                             className="inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full border border-[#D4E2FA] bg-white/90 text-[#475569] shadow-[0_1px_4px_rgba(15,23,42,0.04)] transition-colors hover:border-brand hover:text-brand dark:border-border-soft dark:bg-canvas dark:text-ink-secondary"
                           >
@@ -1638,7 +1695,7 @@ export function SettingsPage({ jump }: {
                           </button>
                         </div>
                         <p className="relative mt-3 text-[13px] text-ink-secondary">
-                          双向流式识别，支持中英混合与业务热词注入
+                          火山引擎 · 豆包 Seed-ASR 2.0，支持中英混合与业务热词注入
                         </p>
                         <div className="ling-asr-controls">
                           <div className="relative flex h-[38px] min-w-[180px] flex-1 items-center gap-[6px] rounded-[10px] border border-[#CFE0FA] bg-white/95 pl-[12px] pr-[8px] shadow-[0_1px_3px_rgba(37,99,235,0.04)] transition-colors focus-within:border-brand dark:border-border-soft dark:bg-canvas">
@@ -1646,7 +1703,7 @@ export function SettingsPage({ jump }: {
                               htmlFor="hub-volc-key"
                               className="absolute -top-[8px] left-[10px] rounded bg-[#EDF4FF] px-[5px] text-[10px] font-semibold leading-[14px] text-[#2563EB] dark:bg-surface dark:text-brand-hover"
                             >
-                              API Key
+                              豆包语音 API Key
                             </label>
                             <input
                               id="hub-volc-key"
@@ -1657,7 +1714,7 @@ export function SettingsPage({ jump }: {
                               onChange={(e) => setHubVolcKey(e.target.value)}
                               placeholder={
                                 volcConfigured
-                                  ? 'ak-••••••••••••••••••••••••••••'
+                                  ? '已加密保存，输入新值以替换'
                                   : '粘贴豆包语音 API Key'
                               }
                               className="w-full min-w-0 bg-transparent text-[12.5px] text-ink-primary placeholder:text-ink-muted focus:outline-none"
@@ -1686,6 +1743,7 @@ export function SettingsPage({ jump }: {
                             }
                             disabled={
                               !canCallApi ||
+                              hubApplying ||
                               hubVolcApplying ||
                               Boolean(testingMap[connectivityKey('asr')])
                             }
@@ -1698,7 +1756,8 @@ export function SettingsPage({ jump }: {
                             <span>
                               {hubVolcApplying || testingMap[connectivityKey('asr')]
                                 ? '测试中…'
-                                : '测试连通'}
+                                : settings.asr.provider !== 'volcengine' ? '切换至豆包并测试'
+                                  : hubVolcKey || !volcConfigured ? '保存并测试' : '测试连通'}
                             </span>
                           </button>
 
@@ -1747,7 +1806,7 @@ export function SettingsPage({ jump }: {
                         {/* Bottom Security Footnote (zero DPAPI/safeStorage wording inside providers panel) */}
                         <div className="relative z-[2] mt-[10px] flex items-center gap-[5px] text-[11px] font-medium leading-[15px] text-[#64748B] dark:text-ink-muted">
                           <Lock className="h-[11.5px] w-[11.5px] shrink-0 text-[#64748B] dark:text-ink-muted" />
-                          <span>{encryptionEnabled ? '密钥由本机系统加密保护' : '保存密钥需要本机系统加密服务'}</span>
+                          <span>{encryptionEnabled ? '密钥由本机系统加密保护。' : '保存密钥需要本机系统加密服务。'}动态热词最多 100 个术语和标题词条，不含文档正文。</span>
                         </div>
                       </section>
 
@@ -1755,6 +1814,9 @@ export function SettingsPage({ jump }: {
                         data-testid="provider-hub-dashscope"
                         className="flex flex-1 flex-col gap-[14px]"
                       >
+                        <SettingsNoticeStrip tone="warning" icon={<AlertTriangle size={15} />}>
+                          应用百炼组合会将语音识别、解释模型和知识库向量服务全部切换到百炼。只修改一项时，请点对应卡片右上角进入主备档案。
+                        </SettingsNoticeStrip>
                         <div className="ling-provider-pair">
                           {/* Left Card: 语义解释大模型 LLM（严格隔离：不含 Embedding/向量） */}
                           <section className="ling-provider-card">
@@ -1766,9 +1828,9 @@ export function SettingsPage({ jump }: {
                                 </h3>
                                 <button
                                   type="button"
-                                  aria-label="单独配置实时解释模型"
+                                  aria-label="管理解释与纪要"
                                   title="切换高级混搭模式"
-                                  onClick={() => setAdvancedMode(true)}
+                                  onClick={() => openAdvanced('llm')}
                                   className="inline-flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-full border border-[#E2E9F5] bg-[#F8FAFC] text-[#475569] transition-colors hover:border-brand hover:text-brand dark:border-border-soft dark:bg-canvas dark:text-ink-secondary"
                                 >
                                   <ArrowUpRight className="h-[13.5px] w-[13.5px]" />
@@ -1776,16 +1838,9 @@ export function SettingsPage({ jump }: {
                               </div>
                               <div className="mt-[4px] flex flex-wrap items-center justify-between gap-2">
                                 <p className="text-[12px] leading-[17px] text-[#64748B] dark:text-ink-secondary">
-                                  阿里云百炼（通义千问）
+                                  {currentName('llm')}
                                 </p>
-                                <HubServiceStatusPill
-                                  testId="hub-service-status-llm"
-                                  label="实时解释"
-                                  testing={Boolean(testingMap[dashscopeLlmTestKey])}
-                                  configured={Boolean(qwenProfile?.has_api_key)}
-                                  result={connectivityResults[dashscopeLlmTestKey]}
-                                  error={connectivityErrors[dashscopeLlmTestKey]}
-                                />
+                                {serviceStatus('llm')}
                               </div>
                             </div>
 
@@ -1812,8 +1867,8 @@ export function SettingsPage({ jump }: {
                                 </select>
                               </div>
 
-                              <div className="flex items-center gap-[8px]">
-                                <div className="flex h-[36px] min-w-0 flex-1 items-center gap-[6px] rounded-[10px] border border-[#DCE5F2] bg-white pl-[12px] pr-[8px] transition-colors focus-within:border-brand dark:border-border-soft dark:bg-canvas">
+                              <div className="flex flex-wrap items-center gap-[8px]">
+                                <div className="flex h-[36px] min-w-[154px] flex-1 items-center gap-[6px] rounded-[10px] border border-[#DCE5F2] bg-white pl-[12px] pr-[8px] transition-colors focus-within:border-brand dark:border-border-soft dark:bg-canvas">
                                   <label htmlFor="hub-dashscope-key" className="sr-only">
                                     百炼统一 API Key
                                   </label>
@@ -1827,8 +1882,9 @@ export function SettingsPage({ jump }: {
                                     placeholder={
                                       (settings.asr.provider === 'dashscope' &&
                                         settings.asr.has_credentials) ||
-                                      Boolean(qwenProfile?.has_api_key)
-                                        ? 'sk-••••••••••••••••••••'
+                                      Boolean(qwenProfile?.has_api_key) ||
+                                      (settings.embedding.provider === 'qwen' && settings.embedding.has_api_key)
+                                        ? '已加密保存，输入新值以替换'
                                         : '粘贴百炼 API Key（sk-...）'
                                     }
                                     className="w-full min-w-0 bg-transparent text-[12.5px] text-ink-primary placeholder:text-ink-muted focus:outline-none"
@@ -1852,14 +1908,14 @@ export function SettingsPage({ jump }: {
                                 <button
                                   type="button"
                                   data-testid="hub-dashscope-apply-btn"
-                                  disabled={!canCallApi || hubApplying}
+                                  disabled={!canCallApi || hubApplying || hubVolcApplying}
                                   onClick={() => void handleApplyDashScopeHub()}
                                   className="inline-flex h-[36px] shrink-0 items-center gap-[5px] whitespace-nowrap rounded-[10px] border border-[#DCE5F2] bg-[#F8FAFC] px-[12px] text-[12px] font-semibold leading-[17px] text-[#1D4ED8] transition-colors hover:bg-[#EFF6FF] disabled:cursor-not-allowed disabled:opacity-50 dark:border-border-soft dark:bg-canvas dark:text-brand-hover"
                                 >
                                   {hubApplying || testingMap[dashscopeLlmTestKey] ? (
                                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                                   ) : null}
-                                  <span>{hubApplying ? '测试中…' : '测试连通'}</span>
+                                  <span>{hubApplying ? '测试中…' : '应用并测试三项服务'}</span>
                                 </button>
                               </div>
                             </div>
@@ -1879,9 +1935,9 @@ export function SettingsPage({ jump }: {
                                 </h3>
                                 <button
                                   type="button"
-                                  aria-label="单独配置向量化服务商"
+                                  aria-label="管理知识库向量化"
                                   title="切换高级混搭模式"
-                                  onClick={() => setAdvancedMode(true)}
+                                  onClick={() => openAdvanced('embedding')}
                                   className="inline-flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-full border border-[#E2E9F5] bg-[#F8FAFC] text-[#475569] transition-colors hover:border-brand hover:text-brand dark:border-border-soft dark:bg-canvas dark:text-ink-secondary"
                                 >
                                   <ArrowUpRight className="h-[13.5px] w-[13.5px]" />
@@ -1889,19 +1945,9 @@ export function SettingsPage({ jump }: {
                               </div>
                               <div className="mt-[4px] flex flex-wrap items-center justify-between gap-2">
                                 <p className="text-[12px] leading-[17px] text-[#64748B] dark:text-ink-secondary">
-                                  阿里云百炼
+                                  {currentName('embedding')}
                                 </p>
-                                <HubServiceStatusPill
-                                  testId="hub-service-status-embedding"
-                                  label="知识库向量"
-                                  testing={Boolean(testingMap[connectivityKey('embedding')])}
-                                  configured={
-                                    settings.embedding.provider === 'qwen' &&
-                                    settings.embedding.has_api_key
-                                  }
-                                  result={connectivityResults[connectivityKey('embedding')]}
-                                  error={connectivityErrors[connectivityKey('embedding')]}
-                                />
+                                {serviceStatus('embedding')}
                               </div>
                             </div>
 
@@ -1943,7 +1989,8 @@ export function SettingsPage({ jump }: {
                         <div className="mt-auto flex min-h-[54px] shrink-0 flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[#DCE5F2] bg-surface px-[18px] py-[8px] shadow-[0_2px_8px_rgba(37,99,235,0.03)] dark:border-hairline">
                           <div className="flex items-center gap-[8px] text-[12px] font-medium text-[#334155] dark:text-ink-secondary">
                             <ShieldCheck className="h-[15px] w-[15px] shrink-0 text-[#2563EB] dark:text-brand-hover" />
-                            <span>{encryptionEnabled ? '本机系统加密可用 · 支持加密跨机迁移' : '携带密钥迁移时需要系统加密服务'}</span>
+                            <button type="button" className="text-brand hover:underline" onClick={openSendScope}>查看数据发送范围</button>
+                            <button type="button" className="text-brand hover:underline" onClick={() => setActiveCategory('network')}>网络诊断</button>
                           </div>
                           <div className="flex items-center gap-[8px]">
                             <button
@@ -1968,15 +2015,14 @@ export function SettingsPage({ jump }: {
                               onClick={() => void handleSaveNonSensitive()}
                               className="ling-action rounded-[10px] px-[17px] py-[6px] text-[12px] font-semibold text-white transition-opacity hover:opacity-95 disabled:opacity-50"
                             >
-                              {saving ? '保存中…' : '保存设置'}
-                              <span className="sr-only"> 保存更改</span>
+                              {saving ? '保存中…' : dirty ? '保存更改 *' : '保存更改'}
                             </button>
                           </div>
                         </div>
 
                         <details className="rounded-[10px] border border-transparent px-[4px] py-[2px] text-[11px] text-ink-muted open:border-[#DCE5F2] open:bg-white/75 open:px-[14px] open:py-[8px] dark:open:border-hairline dark:open:bg-surface/80">
                           <summary className="cursor-pointer select-none font-medium text-ink-secondary hover:text-ink-primary">
-                            备选 ASR 引擎、能力状态与快速预设方案
+                            百炼识别模型、能力状态与快速预设方案
                           </summary>
                           <div className="mt-2.5 space-y-2.5 border-t border-hairline pt-2.5">
                             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1985,7 +2031,7 @@ export function SettingsPage({ jump }: {
                                   htmlFor="hub-dashscope-asr-model"
                                   className="text-[12px] font-medium text-ink-secondary"
                                 >
-                                  双云互备 ASR：
+                                  百炼语音识别模型
                                 </label>
                                 <select
                                   id="hub-dashscope-asr-model"
@@ -2000,17 +2046,6 @@ export function SettingsPage({ jump }: {
                                     </option>
                                   ))}
                                 </select>
-                                <HubServiceStatusPill
-                                  testId="hub-service-status-asr"
-                                  label="备用语音识别"
-                                  testing={Boolean(testingMap[connectivityKey('asr')])}
-                                  configured={
-                                    settings.asr.provider === 'dashscope' &&
-                                    settings.asr.has_credentials
-                                  }
-                                  result={connectivityResults[connectivityKey('asr')]}
-                                  error={connectivityErrors[connectivityKey('asr')]}
-                                />
                               </div>
                               <button
                                 type="button"
@@ -2025,7 +2060,7 @@ export function SettingsPage({ jump }: {
                               <span>
                                 本地 CAM++ 声纹分离：
                                 {settings.audio.remote_diarization_enabled !== false
-                                  ? '已就绪'
+                                  ? '已开启'
                                   : '已关闭'}
                               </span>
                               <span>网络策略：{networkModeLabel}</span>
@@ -2079,16 +2114,18 @@ export function SettingsPage({ jump }: {
               </div>
             ) : (
               /* ---------- Advanced Mix-and-Match Mode ---------- */
-              <div className="space-y-5" data-testid="provider-advanced-view">
+              <div className="space-y-4" data-testid="provider-advanced-view">
+                <SettingsTabs value={providerSection} onChange={setProviderSection} label="高级混搭"
+                  options={[[ 'asr', '语音识别' ], [ 'llm', '解释大模型' ], [ 'embedding', '知识库向量化' ]]} />
                 {/* Advanced 1: ASR */}
-                <section className="rounded-2xl border border-hairline bg-surface p-5">
+                <section hidden={providerSection !== 'asr'} className="rounded-2xl border border-hairline bg-surface p-5">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
                       <Mic className="h-4 w-4 text-brand dark:text-brand-hover" />
                       <h2 className="text-[15px] font-semibold text-ink-primary">
                         语音识别（ASR）
                       </h2>
-                      {settings.asr.provider === 'mock' ? (
+                      {!isProduction && settings.asr.provider === 'mock' ? (
                         <MockModeBadge compact />
                       ) : null}
                     </div>
@@ -2401,7 +2438,7 @@ export function SettingsPage({ jump }: {
                 </section>
 
                 {/* Advanced 2: Multi-LLM Profiles */}
-                <section className="rounded-2xl border border-hairline bg-surface p-5">
+                <section hidden={providerSection !== 'llm'} className="rounded-2xl border border-hairline bg-surface p-5">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
                       <Cpu className="h-4 w-4 text-brand dark:text-brand-hover" />
@@ -2508,8 +2545,8 @@ export function SettingsPage({ jump }: {
                                   备选
                                 </Badge>
                               ) : null}
-                              {profile.provider === 'mock' ? (
-                                <MockModeBadge compact />
+                              {!isProduction && profile.provider === 'mock' ? (
+                        <MockModeBadge compact />
                               ) : null}
                             </div>
 
@@ -2672,14 +2709,14 @@ export function SettingsPage({ jump }: {
                 </section>
 
                 {/* Advanced 3: Embedding */}
-                <section className="rounded-2xl border border-hairline bg-surface p-5">
+                <section hidden={providerSection !== 'embedding'} className="rounded-2xl border border-hairline bg-surface p-5">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
                       <Sparkles className="h-4 w-4 text-brand dark:text-brand-hover" />
                       <h2 className="text-[15px] font-semibold text-ink-primary">
                         Embedding 向量模型
                       </h2>
-                      {settings.embedding.provider === 'mock' ? (
+                      {!isProduction && settings.embedding.provider === 'mock' ? (
                         <MockModeBadge compact />
                       ) : null}
                     </div>
@@ -2823,7 +2860,7 @@ export function SettingsPage({ jump }: {
             {advancedMode ? (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[#E2E9F5] bg-surface px-[20px] py-[12px] shadow-[0_2px_8px_rgba(37,99,235,0.03)] dark:border-hairline">
                 <span className="text-[12px] text-ink-muted">
-                  密钥仅在本机安全存储保护，支持按场景随时切换主力模型与备用线路。
+                  <button type="button" className="text-brand hover:underline" onClick={openSendScope}>查看数据发送范围</button>
                 </span>
                 <div className="flex items-center gap-[8px]">
                   <button
@@ -2848,7 +2885,7 @@ export function SettingsPage({ jump }: {
                     onClick={() => void handleSaveNonSensitive()}
                     className="ling-action rounded-[10px] px-[16px] py-[6px] text-[12.5px] font-semibold text-white transition-opacity hover:opacity-95 disabled:opacity-50"
                   >
-                    {saving ? '保存中…' : '保存设置'}
+                    {saving ? '保存中…' : dirty ? '保存更改 *' : '保存更改'}
                   </button>
                 </div>
               </div>
@@ -2909,6 +2946,8 @@ export function SettingsPage({ jump }: {
         {/* ================================================================ */}
         {activeCategory === 'diagnostics' ? (
           <DiagnosticsSettingsPanel
+            page={diagnosticsTab}
+            onPageChange={setDiagnosticsTab}
             settings={settings}
             connection={connection}
             appStatus={appStatus}

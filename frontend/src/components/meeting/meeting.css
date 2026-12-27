@@ -72,6 +72,17 @@
 .ling-meeting-lifecycle { grid-area: lifecycle; }
 .ling-meeting-flags { grid-area: flags; }
 .ling-meeting-flags:empty { display: none; }
+.ling-prep-links { display: flex; align-items: center; gap: 12px; max-width: 50cqi; }
+.ling-prep-links button {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ling-prep-links button:hover { color: var(--brand-primary); text-decoration: underline; }
+.ling-prep-links button:last-child { flex: none; }
 .ling-meeting-scope { grid-area: scope; }
 .ling-meeting-hero .ling-meeting-scope button { background: transparent; border-color: transparent; font-size: 14px; padding: 0; }
 .ling-meeting-hero .ling-meeting-buttons,
@@ -101,6 +112,7 @@
 .ling-meeting-control .ling-meeting-topic input { font-size: 13px; background: var(--bg-subtle); border-color: transparent; }
 .ling-meeting-control .ling-meeting-buttons { margin-left: auto; }
 .ling-meeting-control button { min-height: 35px; font-size: 13px; }
+.ling-meeting-control .mc-audio-toggle { min-height: 0; }
 .ling-live-start, .ling-explain-now {
   min-height: 35px;
   background: linear-gradient(155deg, #3984ff, #1852e3);
@@ -181,7 +193,9 @@
   .ling-room-panels .ling-verbosity { gap: 0; }
   .ling-room-panels .ling-verbosity button { padding-inline: 6px; }
   .ling-meeting-control button { padding-inline: 8px; font-size: 12px; }
-  .ling-meeting-control [role="progressbar"] svg { width: 28px; }
+  .ling-meeting-control .mc-audio-channel { gap: 4px; padding-inline: 4px; }
+  .ling-meeting-control .mc-audio-toggle { padding-inline: 0; }
+  .ling-meeting-control .mc-audio-label { display: none; }
   .ling-desk-panel { padding: 16px; }
   .ling-desk-grid { gap: 12px; }
   .ling-recent-row { gap: 8px; }

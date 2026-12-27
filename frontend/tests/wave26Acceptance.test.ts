@@ -8,6 +8,38 @@ function review(text: string, topic = '') {
 }
 
 describe('Wave 26 · 有证据的验收边界', () => {
+  it('B2-06 64 项仍完整起草，65 项整次拒绝',()=>{
+    const run=(n:number)=>review('退款上限'+Array.from({length:n},(_,i)=>(i+1)+'元').join('、')+'。');
+    expect(run(64).cases.filter(row=>row.kind==='boundary')).toHaveLength(64);
+    expect(()=>run(65)).toThrow(RangeError);
+  });
+  it('B2-05 仅按明确输入、操作、预期与前提给出可判定用例',()=>{
+    const checks=review('决定会员提交101元退款时显示超限。').cases.filter(c=>c.testable);
+    expect(checks).toEqual([expect.objectContaining({
+      given:'会员',when:'提交101元退款',then:'显示超限',sourceIds:['本次发言'],
+    })]);
+    for(const text of ['退款上限100元。','待确认，会员提交101元退款时显示超限。','决定会员提交101元退款时显示超限。仅限海外。',
+      '决定会员提交101元退款时显示超限。撤回会员提交101元退款时显示超限。']){
+      const drafts=review(text).cases;
+      expect(drafts.length).toBeGreaterThan(0);
+      expect(drafts.every(d=>!d.testable && d.missing?.length),text).toBeTruthy();
+    }
+  });
+  it('B2-05 相同条件的提议仅显示一次，来源合并且不同输入分开',()=>{
+    const cases=reviewRequirements(['决定会员提交101元退款时显示超限。','决定会员提交101元退款时显示超限！',
+      '决定会员提交102元退款时显示超限。','决定访客提交101元退款时显示超限。'].map((text,i)=>({
+      text,id:'u'+i,startMs:i,meetingId:'m',meetingTitle:'m',speaker:'x',startedAt:'2026-12-01',
+    })),[],'').cases.filter(c=>c.testable);
+    expect(cases.map(c=>c.sourceIds)).toEqual([['u0','u1'],['u2'],['u3']]);
+  });
+  it('B2-05 同一条件的互斥结果不能进入可判定栏',()=>{
+    for(const topic of ['','超限','成功']) {
+      const negative=review('决定会员提交101元退款时显示超限。决定会员提交101元退款时不显示超限。',topic);
+      expect(negative.cases.some(c=>c.testable)).toBe(false);
+      const cases=review('决定会员提交101元退款时显示超限。决定会员提交101元退款时显示成功。',topic).cases;
+      expect(cases.some(c=>c.testable)).toBe(false);
+    }
+  });
   it.each([
     '的决定无效', '，已取消', '，没定', '，未定', '，刚才口误', '，先不执行', '可以么', '仅举例', '，待审批',
   ])('未确定的上限不能推导出截然确定的等值预期，句尾“%s”', (suffix) => {
@@ -70,6 +102,23 @@ describe('Wave 26 · 有证据的验收边界', () => {
     expect(boundaries.map((c) => c.when).join('')).not.toContain('1000元');
     expect(boundaries[0].then).toContain('上限');
     expect(boundaries[2].then).toContain('待确认');
+  });
+
+  it.each([
+    ['退款上限由100元，调整为200元。', '低于和等于'],
+    ['退款下限从 100 元, 改为 200元。', '等于和高于'],
+    ['退款上限由100元，调整为200元（不含）。', '仅低于'],
+  ])('明确替换值之间的停顿不把旧值变成验收边界 %s', (text, relation) => {
+    const cases = review(text).cases.filter(c => c.kind === 'boundary');
+    expect(cases).toHaveLength(1);
+    expect(cases[0].when).toContain('恰好 200元');
+    expect(cases[0].then).toContain(relation);
+  });
+
+  it('暂停后的新主语或不同量纲不能消去独立的旧条件', () => {
+    for (const text of ['退款每笔上限由100元，每日总上限调整为200元。', '退款最多3次，时限改为14天。']) {
+      expect(review(text).cases.filter(c => c.kind === 'boundary')).toHaveLength(2);
+    }
   });
 
   it('共享单位的两个端点均生成用例，未说是否含端点就保留疑问', () => {

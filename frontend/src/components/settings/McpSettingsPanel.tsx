@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { SettingsTabs } from './SettingsSectionLayout';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -306,6 +307,7 @@ export function McpSettingsPanel() {
   const [configError, setConfigError] = useState<string | null>(null);
   const [loadingConfig, setLoadingConfig] = useState(false);
 
+  const [page, setPage] = useState<'test' | 'config'>('test');
   const [testing, setTesting] = useState(false);
   const [probeResult, setProbeResult] = useState<McpProbeResult | null>(null);
 
@@ -337,6 +339,8 @@ export function McpSettingsPanel() {
     if (!bridge?.testMcpConnection || testing) {
       return;
     }
+    setPage('test');
+    setProbeResult(null);
     setTesting(true);
     try {
       const result = await bridge.testMcpConnection();
@@ -379,9 +383,7 @@ export function McpSettingsPanel() {
 
   const handleCopy = useCallback(async (key: string, text: string, label: string) => {
     try {
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text);
-      }
+      await navigator.clipboard.writeText(text);
       setCopiedKey(key);
       toast.success(`已复制${label}`);
       setTimeout(() => {
@@ -451,9 +453,9 @@ export function McpSettingsPanel() {
   const serverName =
     probeResult?.serverInfo?.name ?? configInfo?.serverMeta.name ?? 'meeting-copilot-mcp';
   const serverVersion =
-    probeResult?.serverInfo?.version ?? configInfo?.serverMeta.version ?? '1.0.0';
+    probeResult?.serverInfo?.version ?? configInfo?.serverMeta.version;
   const protocolVersion =
-    probeResult?.protocolVersion ?? configInfo?.serverMeta.protocolVersion ?? '2025-06-18';
+    probeResult?.protocolVersion ?? '未获取';
 
   const currentTabMeta =
     CLIENT_TABS.find((t) => t.id === activeClientTab) ?? CLIENT_TABS[0];
@@ -479,10 +481,10 @@ export function McpSettingsPanel() {
                 <h2 className="text-[17px] font-semibold tracking-tight text-ink-primary">
                   本地只读 MCP Server
                 </h2>
-                {statusBadge}
+                <span role="status">{statusBadge}</span>
               </div>
               <p className="mt-1.5 pl-[42px] text-xs leading-relaxed text-ink-secondary">
-                stdio JSON-RPC 2.0 协议 · 供 Claude Desktop / Cursor / DeepSeek Harness 安全读取本地会议数据 · 不常驻、零端口、无需 Token
+                仅向受信任的客户端提供配置。进程按需启动，只读访问本机数据，不监听网络端口。
               </p>
             </div>
 
@@ -511,7 +513,7 @@ export function McpSettingsPanel() {
                 ) : (
                   <Zap className="h-3.5 w-3.5" />
                 )}
-                <span>{testing ? '正在测试…' : '测试连接'}</span>
+                <span>{testing ? '正在测试…' : probeResult && !probeResult.ok ? '重新测试' : '测试连接'}</span>
               </button>
             </div>
           </div>
@@ -538,6 +540,11 @@ export function McpSettingsPanel() {
             </div>
           ) : null}
 
+          <div className="mt-4">
+            <SettingsTabs value={page} onChange={setPage} label="MCP 接入"
+              options={[['test', '本机自检'], ['config', '客户端配置']]} />
+          </div>
+          <div hidden={page !== 'test'}>
           {/* Floating 3D-feel 3-Node Topology Stage */}
           <div
             data-testid="mcp-topology-card"
@@ -600,7 +607,7 @@ export function McpSettingsPanel() {
                   </div>
                   <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
                     <span className="rounded-md bg-brand-soft/85 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-brand dark:bg-brand/20 dark:text-brand-bright">
-                      v{serverVersion}
+                      {serverVersion ? `v${serverVersion}` : '待检测'}
                     </span>
                     <span className="font-mono text-[10.5px]">{protocolVersion}</span>
                   </div>
@@ -633,7 +640,7 @@ export function McpSettingsPanel() {
               )}
             >
               <div className="flex items-center gap-3">
-                <DatabaseCylinderIcon readable={configInfo ? configInfo.dbReadable : true} />
+                <DatabaseCylinderIcon readable={Boolean(configInfo?.dbReadable)} />
                 <div className="min-w-0">
                   <div className="truncate text-[13px] font-semibold text-ink-primary">
                     SQLite 只读库
@@ -641,11 +648,11 @@ export function McpSettingsPanel() {
                   <div className="mt-0.5 truncate text-[11px] text-ink-muted">
                     {configInfo
                       ? configInfo.dbReadable
-                        ? '已就绪 · query_only'
+                        ? '只读模式'
                         : configInfo.dbExists
                           ? '存在但不可读'
                           : '尚未初始化'
-                      : 'meeting_copilot.db'}
+                      : '待检测'}
                   </div>
                 </div>
               </div>
@@ -661,6 +668,7 @@ export function McpSettingsPanel() {
                 <div
                   key={meta.id}
                   data-testid={`mcp-step-${meta.id}`}
+                  title={step?.detail}
                   className={cn(
                     'flex items-center gap-2.5 rounded-[10px] px-3 py-2 text-[11.5px] transition-colors',
                     state === 'ok'
@@ -708,6 +716,20 @@ export function McpSettingsPanel() {
             })}
           </div>
 
+          {probeResult && (
+            <details className="mt-3 rounded-[12px] border border-hairline bg-surface/80 px-3.5 py-2.5 text-xs leading-5 text-ink-secondary">
+              <summary className="cursor-pointer font-medium text-ink-primary">
+                自检详情 · {new Date(probeResult.checkedAt).toLocaleString('zh-CN')}
+              </summary>
+              <p className="mt-2">协议版本　{probeResult.protocolVersion ?? '未获取'}</p>
+              {probeResult.steps.map((step) => (
+                <p key={step.id} className="mt-1 break-all">
+                  {step.label}　{step.durationMs} ms　{step.detail}
+                </p>
+              ))}
+            </details>
+          )}
+
           {/* Inline Failure Banner */}
           {probeResult && !probeResult.ok ? (
             <div
@@ -730,6 +752,7 @@ export function McpSettingsPanel() {
               ) : null}
             </div>
           ) : null}
+          </div>
         </div>
       </section>
 
@@ -738,12 +761,13 @@ export function McpSettingsPanel() {
          ================================================================= */}
       <div
         data-testid={probeResult?.ok ? 'mcp-probe-success-summary' : 'mcp-kpi-row'}
+        hidden={page !== 'test'}
         className="ling-mcp-metrics grid grid-cols-2 gap-3.5"
       >
         {/* KPI 1: Status + Barcode Equalizer Micro Chart */}
         <div className="mc-mcp-kpi rounded-[16px] border border-hairline bg-surface p-4">
           <div className="flex items-center justify-between text-xs text-ink-muted">
-            <span>服务状态</span>
+            <span>{testing ? '正在自检' : probeResult ? '上次自检' : '本机自检'}</span>
             <ArrowUpRight className="h-3.5 w-3.5 opacity-50" />
           </div>
           <div className="mt-1.5 flex items-baseline gap-2">
@@ -751,20 +775,20 @@ export function McpSettingsPanel() {
               {testing
                 ? '握手中'
                 : probeResult?.ok
-                  ? '正常'
+                  ? '通过'
                   : probeResult
-                    ? '异常'
+                    ? '未通过'
                     : '待自检'}
             </span>
             {probeResult?.ok ? (
               <span className="inline-flex items-center rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
-                ● 在线
+                {formatTime(probeResult.checkedAt)}
               </span>
             ) : null}
           </div>
           {probeResult?.ok ? (
             <div className="sr-only">
-              {probeResult.serverInfo?.name} {probeResult.toolCount} 个工具
+              {probeResult.serverInfo?.name} {probeResult.serverInfo?.version} · {probeResult.toolCount} 个工具
             </div>
           ) : null}
           <div className="mt-3 flex h-[22px] items-end gap-[3px]" aria-hidden="true">
@@ -810,7 +834,7 @@ export function McpSettingsPanel() {
               stdio
             </span>
             <span className="truncate font-mono text-[10.5px] text-ink-muted">
-              {serverName} v{serverVersion}
+              {serverName}{serverVersion && ` v${serverVersion}`}
             </span>
           </div>
         </div>
@@ -853,7 +877,7 @@ export function McpSettingsPanel() {
         {/* KPI 4: Handshake Latency + Mini Proportional Step Bars */}
         <div className="mc-mcp-kpi rounded-[16px] border border-hairline bg-surface p-4">
           <div className="flex items-center justify-between text-xs text-ink-muted">
-            <span>握手耗时</span>
+            <span>自检耗时</span>
             <ArrowUpRight className="h-3.5 w-3.5 opacity-50" />
           </div>
           <div className="mt-1 flex items-baseline gap-1">
@@ -861,9 +885,9 @@ export function McpSettingsPanel() {
               {probeResult ? probeResult.durationMs : '—'}
             </span>
             <span className="text-[12px] font-medium text-ink-muted">ms</span>
-            {probeResult?.ok ? (
+            {stepsById.get('close')?.state === 'ok' ? (
               <span className="ml-auto rounded-full bg-emerald-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
-                无残留
+                已清理
               </span>
             ) : null}
           </div>
@@ -899,12 +923,8 @@ export function McpSettingsPanel() {
         </div>
       </div>
 
-      {/* =================================================================
-          Layer 3: Bento 2-Column Workspace (Tools 55% | Client Config 45%)
-         ================================================================= */}
-      <div className="ling-mcp-info grid grid-cols-1 gap-4">
-        {/* Left: 2x4 Read-only Tools Bento Grid (strictly from tools/list) */}
-        <section className="rounded-[16px] border border-hairline bg-surface p-5 shadow-soft">
+      <div>
+        <section hidden={page !== 'test'} className="rounded-[16px] border border-hairline bg-surface p-5 shadow-soft">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Wrench className="h-4 w-4 text-brand dark:text-brand-hover" />
@@ -912,7 +932,7 @@ export function McpSettingsPanel() {
             </div>
             {probeResult?.ok ? (
               <Badge variant="success" size="sm" shape="pill">
-                tools/list 实时 · {probeResult.toolCount} 个
+                上次自检 tools/list · {probeResult.toolCount} 个
               </Badge>
             ) : (
               <Badge variant="default" size="sm" shape="pill">
@@ -986,15 +1006,14 @@ export function McpSettingsPanel() {
                 ))}
               </div>
               <p className="mt-3 text-center text-[11.5px] text-ink-muted">
-                点击「测试连接」后通过 <code className="font-mono text-ink-secondary">tools/list</code>{' '}
-                实时读取服务端工具（不硬编码）
+                {testing ? '正在读取本机工具列表…' : '点击「测试连接」，自检成功后将在这里显示服务返回的工具。'}
               </p>
             </div>
           )}
         </section>
 
         {/* Right: Client Config Card + Security Boundary Pills */}
-        <section className="flex flex-col rounded-[16px] border border-hairline bg-surface p-5 shadow-soft">
+        <section hidden={page !== 'config'} className="flex flex-col rounded-[16px] border border-hairline bg-surface p-5 shadow-soft">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Terminal className="h-4 w-4 text-brand dark:text-brand-hover" />
@@ -1060,7 +1079,7 @@ export function McpSettingsPanel() {
                   ) : (
                     <Copy className="h-3 w-3" />
                   )}
-                  <span>复制</span>
+                  <span>复制配置片段</span>
                 </Button>
               </div>
 
@@ -1129,7 +1148,7 @@ export function McpSettingsPanel() {
           ) : (
             <div className="mt-4 flex flex-1 items-center justify-center rounded-[12px] border border-dashed border-border-soft bg-[#F7F9FC] p-5 text-center text-xs text-ink-muted dark:bg-subtle/35">
               {hasMcpBridge
-                ? '正在探测本机 MCP 启动路径…'
+                ? loadingConfig ? '正在探测本机 MCP 启动路径…' : '暂时无法获取配置片段。'
                 : '请在 Electron 桌面端内查看实际解析的启动命令与配置片段。'}
             </div>
           )}
@@ -1152,7 +1171,7 @@ export function McpSettingsPanel() {
                 仅本地 BM25
               </span>
               <span className="rounded-full bg-subtle px-2 py-0.5 text-[10.5px] font-medium text-ink-secondary">
-                禁曝解释/声纹/密钥
+                不提供解释、追问、声纹和密钥
               </span>
             </div>
             <div className="mt-2 truncate font-mono text-[10px] text-ink-muted">

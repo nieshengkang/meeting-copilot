@@ -3,7 +3,7 @@ import { RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
 import { getCopilotBridge } from '../../services/bridgeClient';
 import type { GlobalShortcutId, GlobalShortcutStatus } from '../../types/bridge';
-import { Button, cn } from '../ui';
+import { Button, Dialog, DialogContent, DialogHeader, DialogDescription, DialogTitle, DialogFooter, cn } from '../ui';
 
 const FALLBACK_SHORTCUTS: GlobalShortcutStatus[] = [
   {
@@ -93,6 +93,7 @@ export function GlobalShortcutsCard({
   const bridge = getCopilotBridge();
   const loaded = Array.isArray(shortcuts);
   const items = loaded ? shortcuts : FALLBACK_SHORTCUTS;
+  const recording = items.find((item) => item.id === recordingId);
   const canRecord = loaded && Boolean(bridge?.setGlobalShortcuts);
   const canReset = loaded && Boolean(bridge?.resetGlobalShortcuts);
 
@@ -147,6 +148,7 @@ export function GlobalShortcutsCard({
           }
           setShortcuts(next);
           if (updated.conflict) {
+            setRecordingId(targetId);
             toast.warning(
               `快捷键 ${accelerator} 已被系统或其他程序占用，请换一组组合键`,
             );
@@ -300,6 +302,29 @@ export function GlobalShortcutsCard({
           );
         })}
       </div>
+      <Dialog open={Boolean(recording)} onOpenChange={(open) => { if (!open) setRecordingId(null); }}>
+        <DialogContent className="max-h-[88vh] max-w-[488px] overflow-y-auto rounded-2xl p-6">
+          <DialogHeader>
+            <DialogTitle>修改全局快捷键</DialogTitle>
+            <DialogDescription>{recording?.label}</DialogDescription>
+          </DialogHeader>
+          <div className={cn(
+            'rounded-xl border bg-subtle p-6 text-center',
+            recording?.conflict ? 'border-status-danger' : 'border-brand',
+          )}>
+            <kbd className="text-lg font-semibold">{recording?.accelerator.replace(/\+/g, ' + ')}</kbd>
+            <p className="mt-3 text-[13px] text-ink-secondary">按下新的组合键后立即注册，按 Esc 退出。</p>
+          </div>
+          {recording?.conflict ? (
+            <p role="alert" className="rounded-lg bg-danger-soft p-3 text-sm text-status-danger">
+              该组合键已被占用，尚未生效。请更换组合键。
+            </p>
+          ) : null}
+          <DialogFooter>
+            <Button onClick={() => setRecordingId(null)}>关闭</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 

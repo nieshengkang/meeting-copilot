@@ -157,3 +157,7 @@
   .ling-kb-art, .ling-kb-art img {width: 108px; height: 106px}
   .ling-kb-scroll {padding-block: 10px}
 }
+
+.ling-kb-preview .kb-preview-chunk { font-size: 14px; line-height: 1.9; }
+.ling-kb-preview .kb-preview-chunk p { font-size: inherit; line-height: inherit; }
+.kb-wide-preview { font-size: 15px; line-height: 1.9; color: var(--text-secondary); }

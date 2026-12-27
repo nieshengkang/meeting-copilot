@@ -51,6 +51,7 @@
   background: linear-gradient(115deg,var(--bg-surface),color-mix(in srgb,var(--usage-tone) 11%,var(--bg-surface)));
 }
 .ling-usage-kpi strong {
+  min-width: 0;
   font-weight: 650;
   font-size: clamp(22px,2.4cqw,29px);
   line-height: 1.2;
@@ -75,23 +76,11 @@
 .ling-usage-share { display: flex; flex-direction: column; gap: 16px; }
 .ling-share-layout { display: flex; align-items: center; justify-content: space-evenly; gap: 2cqw; flex: 1; }
 .ling-share-ring {
-  display: grid;
-  width: min(15cqw, 178px);
+  width: min(15cqw, 42%, 178px);
   aspect-ratio: 1;
-  place-items: center;
-  border-radius: 50%;
   flex-shrink: 0;
 }
-.ling-share-ring > div {
-  display: grid;
-  place-content: center;
-  text-align: center;
-  width: 76%;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: var(--bg-surface);
-}
-.ling-share-ring strong { font-size: clamp(16px,1.8cqw,23px); font-weight: 650; overflow-wrap: anywhere; }
+.ling-share-layout li > div:first-child { flex-wrap: wrap; gap: 2px 6px; }
 .ling-usage-bar {
   background: linear-gradient(var(--usage-tone),color-mix(in srgb, var(--usage-tone) 42%, var(--bg-surface)));
   opacity: .78;
@@ -101,6 +90,7 @@
 .ling-provider-table th { font-weight: 500; }
 @container (max-width: 1030px) {
   .ling-usage-kpi { padding: 13px; font-size: 13px; }
+  .ling-usage-kpi strong { font-size: 20px; }
   .ling-share-layout { gap: 12px; }
   .ling-spark-window { width: 22%; }
 }

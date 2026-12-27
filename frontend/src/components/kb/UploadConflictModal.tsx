@@ -71,7 +71,7 @@ export function UploadConflictModal({
             </div>
 
             <p className="text-xs leading-relaxed text-ink-secondary">
-              「覆盖旧文档」将替换原文档并重建其分块与索引；「作为新版本保留」将保留历史版本并自动区分新导入文档。
+              覆盖会替换原文档并重建索引。保留新版本会同时保留两份文档，可分别控制是否参与检索。
             </p>
           </div>
         ) : null}
@@ -85,25 +85,13 @@ export function UploadConflictModal({
           >
             取消上传
           </Button>
-          <Button
-            variant="subtle"
-            size="sm"
-            disabled={busy}
-            onClick={() => onResolve('keep_new_version')}
-            className="border border-brand/25 bg-brand-soft text-brand hover:bg-brand/15 dark:text-brand-hover"
-          >
-            <CopyPlus className="h-3.5 w-3.5" />
-            <span>作为新版本保留</span>
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            disabled={busy}
-            onClick={() => onResolve('overwrite')}
-            className="bg-status-warning text-white hover:opacity-90"
-          >
+          <Button variant="danger" size="sm" disabled={busy} onClick={() => onResolve('overwrite')}>
             <Replace className="h-3.5 w-3.5" />
             <span>覆盖旧文档</span>
+          </Button>
+          <Button variant="primary" size="sm" disabled={busy} onClick={() => onResolve('keep_new_version')}>
+            <CopyPlus className="h-3.5 w-3.5" />
+            <span>作为新版本保留</span>
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -15,6 +15,8 @@ import {
   triggerBlobDownload,
 } from './summaryHelpers';
 
+const statusLabels = { open: '未完成', done: '已完成', cancelled: '已取消', all: '待办' };
+
 export interface CrossMeetingActionItemsViewProps {
   apiClient: LocalCoreApiClient | null;
   onJumpToMeetingUtterance: (
@@ -126,7 +128,7 @@ export function CrossMeetingActionItemsView({
         <div>
           <h2 className="mb-1 text-xl font-bold text-ink-primary">跨会议待办汇总</h2>
           <p className="text-xs leading-5 text-ink-secondary">
-            仅读取本地结构化行动项（不含纪要正文推测）；导出最多 10,000 行且不含引文与内部 ID。
+            只汇总本机已建立的行动项。导出最多 10,000 行，不含引文和内部编号。
           </p>
         </div>
         <div className="flex items-center gap-1.5">
@@ -182,8 +184,8 @@ export function CrossMeetingActionItemsView({
         <input
           value={qFilter}
           onChange={(e) => setQFilter(e.target.value)}
-          aria-label="搜索任务、截止或会议名"
-          placeholder="搜索任务 / 截止 / 会议名…"
+          aria-label="搜索任务、截止时间或会议名"
+          placeholder="搜索任务、截止时间或会议名"
           className="min-w-[180px] flex-1 rounded-md border border-hairline bg-surface px-2.5 py-1.5 text-ink-primary"
         />
         <Button type="submit" size="sm" variant="secondary">
@@ -202,16 +204,27 @@ export function CrossMeetingActionItemsView({
         </div>
       ) : null}
 
+      {!loading && !error && (
+        <h3 className="px-4 py-2 text-sm font-semibold text-ink-primary">{total} 项{statusLabels[statusFilter]}</h3>
+      )}
       <div className="min-h-0 flex-1 overflow-y-auto px-4">
         {loading && items.length === 0 ? (
           <div className="flex items-center justify-center rounded-xl border border-hairline bg-surface py-12 text-xs text-ink-muted">
             <Loader2 className="mr-2 h-4 w-4 animate-spin" />
             正在加载跨会议待办…
           </div>
-        ) : items.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-hairline bg-surface py-12 text-center text-xs text-ink-muted">
+        ) : items.length === 0 ? !error && (
+          <div className="space-y-3 rounded-xl border border-dashed border-hairline bg-surface py-8 text-center text-xs text-ink-muted">
             <Ling pose="note" size={96} className="mx-auto mb-2" />
-            当前筛选条件下暂无行动项。
+            <p>当前筛选条件下暂无行动项。</p>
+            <Button variant="secondary" size="sm" onClick={() => {
+              setOffset(0);
+              setStatusFilter('all');
+              setOwnerFilter('');
+              setAppliedOwner('');
+              setQFilter('');
+              setAppliedQ('');
+            }}>清除筛选</Button>
           </div>
         ) : (
           items.map((item) => (
@@ -233,6 +246,7 @@ export function CrossMeetingActionItemsView({
                     ) : null}
                     {evidenceStatusLabel(item.evidence_status)}
                   </Badge>
+                  {statusFilter === 'all' && <Badge size="sm">{statusLabels[item.status]}</Badge>}
                   <span>来源会议：{item.meeting_title || item.meeting_id}</span>
                   <span>·</span>
                   <span>负责人：{item.owner_name || '待定'}</span>
@@ -256,7 +270,7 @@ export function CrossMeetingActionItemsView({
                 }
               >
                 <ExternalLink className="h-3.5 w-3.5" />
-                <span>定位原句</span>
+                <span>{item.source_utterance_id ? '定位原句' : '查看会议'}</span>
               </Button>
             </div>
           ))

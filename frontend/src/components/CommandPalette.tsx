@@ -236,14 +236,14 @@ export function CommandPalette({
               </Command.Item>
 
               <Command.Item
-                value="显隐防共享隐身悬浮窗 floating overlay 悬浮窗"
+                value="显示或隐藏悬浮窗 floating overlay 悬浮窗"
                 data-testid="cmd-toggle-floating"
                 onSelect={() => runAction(onToggleFloatingWindow)}
                 className={cn(ITEM_CLASS)}
               >
                 <span className="flex items-center gap-2.5">
                   <PictureInPicture2 className="h-4 w-4 text-ink-muted" />
-                  <span>显隐防共享隐身悬浮窗</span>
+                  <span>显示或隐藏悬浮窗</span>
                 </span>
                 <span className="font-mono text-[11px] text-ink-muted">
                   Alt+Shift+M

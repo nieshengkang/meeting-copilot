@@ -23,6 +23,7 @@ export type SpawnLike = (
 export type FetchLike = typeof fetch;
 
 export interface BackendManagerOptions {
+  candidate?: { executable: string; dataDir: string; enabled: boolean };
   dataDir: string;
   pythonBin?: string;
   packagedExecutable?: string;
@@ -513,6 +514,7 @@ export class ElectronFileLogger implements FileLogSink {
 }
 
 export class BackendManager {
+  memoryWire?: import('./decisionMemoryWire').Wire;
   private readonly options: BackendManagerOptions;
   private readonly spawnFn: SpawnLike;
   private readonly fetchFn: FetchLike;
@@ -617,9 +619,10 @@ export class BackendManager {
       return info;
     } catch (err) {
       this.state = 'error';
-      this.error = err instanceof Error ? err.message : String(err);
+      this.error = this.options.candidate ? 'Managed service unavailable' : err instanceof Error ? err.message : String(err);
       this.log('error', `Backend startup failed: ${this.error}`);
       this.emitChange();
+      if (this.options.candidate) throw new Error(this.error);
       throw err;
     }
   }
@@ -721,6 +724,7 @@ export class BackendManager {
   }
 
   async stop(): Promise<void> {
+    this.memoryWire = undefined;
     this.stopping = true;
     // M21-FE-002: 记录本实例的诊断三元组（PID / 监听端口 / 会议态由调用方日志并排记录）。
     this.log(
@@ -849,14 +853,24 @@ export class BackendManager {
       env.MC_SYSTEM_PROXY_URL = systemProxy.proxyUrl;
     }
 
+    const candidate = this.options.candidate;
+    if (candidate && (!launch.isPackagedSidecar || candidate.executable !== launch.command ||
+        candidate.dataDir !== this.options.dataDir || this.runtimeProfile !== 'production' ||
+        launch.args.length !== 1 || launch.args[0] !== '--j4-candidate' ||
+        launch.cwd !== path.dirname(candidate.executable))) throw Error('Invalid managed backend');
     const proc = this.spawnFn(launch.command, launch.args, {
       cwd: launch.cwd,
       env,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: [candidate ? 'pipe' : 'ignore', 'pipe', 'pipe'],
       windowsHide: true,
     });
 
     this.child = proc;
+    const capability = candidate?.enabled ? crypto.randomBytes(32).toString('hex') : undefined;
+    if (candidate) {
+      proc.stdin?.on('error', () => { if (this.child === proc) this.memoryWire = undefined; });
+      proc.stdin?.end(capability ? 'J4/1 ' + capability + '\n' : '');
+    }
     this.recentLogs = [];
 
     // Attach permanent lifetime stdout/stderr drain listeners immediately so Windows
@@ -872,11 +886,12 @@ export class BackendManager {
       stdoutLineBuffer = lines.pop() ?? '';
 
       for (const line of lines) {
-        this.recordLogLine('stdout', line);
+        if (!candidate) this.recordLogLine('stdout', line);
         handshakeLineConsumer?.(line);
       }
 
       // Guard against unbounded single-line stdout without newlines
+      if (candidate && stdoutLineBuffer.length > 16384) stdoutLineBuffer = '';
       if (stdoutLineBuffer.length > 16384) {
         this.recordLogLine('stdout', stdoutLineBuffer.slice(0, 512));
         stdoutLineBuffer = '';
@@ -885,6 +900,7 @@ export class BackendManager {
 
     proc.stderr?.on('data', (chunk: Buffer | string) => {
       const text = chunk.toString();
+      if (candidate) return;
       stderrSnippet = `${stderrSnippet}${text}`.slice(-MAX_STDERR_SNIPPET_CHARS);
       for (const line of text.split(/\r?\n/)) {
         if (line.trim()) {
@@ -910,6 +926,12 @@ export class BackendManager {
       this.baseUrl = baseUrl;
       this.wsUrl = toWsUrl(baseUrl);
       this.version = health.version || handshake.version;
+      if (capability && handshake.version === '1.14.1' && health.version === handshake.version &&
+          this.child === proc && proc.exitCode === null && proc.stdin?.writableFinished) {
+        const { createWire } = await import('./decisionMemoryWire');
+        this.memoryWire = createWire(handshake.port, this.token, capability,
+          () => this.child === proc && proc.exitCode === null && !!this.memoryWire && this.state === 'ready');
+      }
     } catch (err) {
       handshakeLineConsumer = null;
       await this.stop();
@@ -918,6 +940,7 @@ export class BackendManager {
 
     proc.once('exit', (code, signal) => {
       if (this.child === proc) {
+        this.memoryWire = undefined;
         this.child = null;
       }
       if (!this.stopping) {

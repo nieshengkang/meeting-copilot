@@ -208,7 +208,7 @@ export function ExportSettingsModal({
             导出系统设置
           </DialogTitle>
           <DialogDescription className="text-[13px] leading-5 text-ink-muted">
-            已自动剔除本机硬件音频设备 ID 与代理配置，保障跨电脑迁移安全
+            迁移不包含本机音频设备、网络策略和代理密码。
           </DialogDescription>
         </DialogHeader>
 
@@ -218,6 +218,7 @@ export function ExportSettingsModal({
             <button
               type="button"
               disabled={!canIncludeSecrets || busy}
+              aria-pressed={encryptedSelected}
               onClick={() => {
                 setIncludeSecrets(true);
                 setValidationError(null);
@@ -300,7 +301,7 @@ export function ExportSettingsModal({
                 </span>
               </div>
               <p className="mt-[6px] text-[11.5px] leading-[17px] text-ink-secondary">
-                仅保留服务商/模型、热词与外观参数，彻底移除全部 API Key，适合团队内部分享配置。
+                保留服务商、模型地址和热词等配置，移除全部 API Key。
               </p>
             </button>
           </div>
@@ -386,7 +387,7 @@ export function ExportSettingsModal({
 
           <DialogFooter className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-[14px] sm:justify-between">
             <span className="text-[11.5px] text-ink-muted">
-              永不明文落盘 · 导入任一步失败自动原子回滚
+              {encryptedSelected ? '请妥善保管口令，导入时需要使用。' : '分享前请检查模型地址是否包含内部域名。'}
             </span>
             <div className="flex items-center gap-2">
               <Button
@@ -607,7 +608,7 @@ export function ImportSettingsModal({
 
             <DialogFooter className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-[14px] sm:justify-between">
               <span className="text-[11.5px] text-ink-muted">
-                一次性 importToken · 任意步骤失败自动原子回滚原配置
+                导入失败时会恢复原配置。
               </span>
               <div className="flex items-center gap-2">
                 <Button
@@ -631,7 +632,7 @@ export function ImportSettingsModal({
                   ) : (
                     <Upload className="h-3.5 w-3.5" />
                   )}
-                  <span>{busy ? '正在导入并应用…' : '确认原子导入'}</span>
+                  <span>{busy ? '正在导入并应用…' : '确认导入'}</span>
                 </Button>
               </div>
             </DialogFooter>

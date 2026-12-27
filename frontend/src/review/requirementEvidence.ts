@@ -1,5 +1,5 @@
 import { decisionPhrases, mentions, sentenceStatus } from './decisionPhrases';
-import type { Baseline, Speech } from './model';
+import type { Baseline, Finding, Speech } from './model';
 
 const unitPattern = /(?:个)?(?:工作日|自然日|小时|分钟|毫秒|天|秒|周|年|月)|日|万元|元|%|折|次|条|份|张|件|笔|人|个|页|字|kb|mb|gb|ms|s\b/i;
 const numberPattern = /(?<![\w.])(?:[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?|[+-]?\d+(?:\.\d+)?|[零一二两三四五六七八九十百千万]{1,10})/;
@@ -8,6 +8,8 @@ const valuePattern = new RegExp(
 );
 const hasValue = new RegExp(valuePattern.source, 'i');
 const edit = /(?:调整|改|变更|变|修改|替换|更新|提高|提升|增加|延长|缩短|降低|降|扩大|放宽|减|涨)(?:为|成|到|至)/;
+const pausedEdit = new RegExp('^\\s*,\\s*' + edit.source + '\\s*$');
+const immediateEdit = new RegExp('^\\s*' + edit.source + '\\s*$');
 type Operator = '≤' | '≥' | '<' | '>' | '';
 export interface Limit {
   label: string;
@@ -104,12 +106,15 @@ function inclusion(note: RegExpExecArray | null, digits: string, unit: string): 
 function extractLimits(text: string): Limit[] {
   const found: Limit[] = [];
   let previousEnd = 0;
+  let originPrefix = '';
   for (const match of text.matchAll(valuePattern)) {
     const [raw, lower, digits, rawUnit] = match;
     const start = match.index!;
     // A value inside the preceding inclusion note belongs to that boundary.
     if (start < previousEnd) continue;
     const prefix = text.slice(previousEnd, start);
+    const origin = originPrefix;
+    originPrefix = '';
     previousEnd = start + raw.length;
     const suffix = text.slice(previousEnd).trimStart();
     const note = boundaryNote.exec(suffix);
@@ -127,10 +132,16 @@ function extractLimits(text: string): Limit[] {
     if (/^(kb|mb|gb)$/.test(base)) dimension = '容量';
     // A replacement like “上限由 7 天改为 14 天” should not turn the old limit into a test input.
     // A separate condition like “最多三次，时限改为 14 天” must survive.
-    if (found.at(-1)?.dimension === dimension && edit.test(prefix) && !/[,、]/.test(prefix)) {
+    if (found.at(-1)?.dimension === dimension && origin && pausedEdit.test(prefix)) {
+      // “由100元，调整为200元” is one replacement. Re-evaluate inclusion
+      // against the new value, not any parenthetical on the old value.
+      found.pop();
+      if (!lower) operator = operatorAt(origin, suffix, annotation);
+    } else if (found.at(-1)?.dimension === dimension && immediateEdit.test(prefix)) {
       const previous = found.pop()!;
       if (!operator && /上限|下限|最多|至少/.test(text.slice(0, start).split(',').pop()!)) operator = previous.operator;
     }
+    if (!lower && /[由从]\s*$/.test(prefix)) originPrefix = prefix;
     for (const n of lower ? [lower, digits] : [digits]) {
       const value = numberValue(n) * factor;
       found.push({
@@ -178,9 +189,10 @@ const scopes = /(?:普通|白金|黄金|白银|青铜|铂金|钻石|黑金|金�
 const objectId = /(产品|商品|套餐|方案|渠道|项目|型号|商户|门店|店铺|仓库|sku|spu|接口|模块|版本|合同|服务|客户|业务线)\s*(?:编号|代码|id)?\s*[:#-]?\s*([a-z0-9]+(?:[-_.][a-z0-9]+)*)/gi;
 const numericQualifiers = /不(?:得|能|可)?(?:超过|低于|高于|小于|大于|少于)|等于|低于|高于|不足|不满/g;
 
+const approvalClause = /(?:^|,)(?:已经|已)?(?:获(?:得)?批准|通过审批|审批通过|达成共识)(?=,|[。!;]|$)/g;
+
 function termsOf(text: string): Set<string> {
-  const primary = text.split(/,(?:否则|反之|不满足|其他情况|其余)/)[0]
-    .replace(/(?:^|,)(?:已经|已)?(?:获(?:得)?批准|通过审批|审批通过|达成共识)(?=,|[。!;]|$)/g, ' ');
+  const primary = text.split(/,(?:否则|反之|不满足|其他情况|其余)/)[0].replace(approvalClause, ' ');
   const rest = primary.replace(valuePattern, ' ').replace(scopes, ' ').replace(numericQualifiers, ' ').replace(common, ' ');
   const terms = new Set<string>();
   for (const [part] of rest.matchAll(/[\p{Script=Han}]{2,}|[a-z][a-z0-9_-]+/gu)) {
@@ -213,10 +225,24 @@ function scopeOf(text: string): string {
   return [...keys].sort().join('/');
 }
 
+// Retrieval drops frequent words such as 提交、申请、显示. Preserve them,
+// negation and unfamiliar qualifiers in order for the final evidence check.
+// Scope, numeric bounds and units are checked separately.
+function businessKey(text: string): string {
+  return text.replace(approvalClause, '').replace(valuePattern, '').replace(objectId, '')
+    .replace(scopes, '').replace(/仅限|只限|仅对|只对|仅?适用于|只适用于|限于|限定/g, '')
+    .replace(numericQualifiers, '').replace(/上限|下限|最多|至少|最高|最低|最大|最小|以上|以下|超过|大于|小于|[<>≤≥=]/g, '')
+    .replace(edit, '').replace(/^(?:决定|确认|确定)/, '')
+    .replace(/[\s,。;!:]/g, '').replace(/(?:由|从|为|是)$/, '');
+}
+
+const directions = /上传|下载|转入|转出|导入|导出|迁入|迁出|入库|出库|启用|停用|开启|关闭/g;
+
 export interface Statement {
   text: string;
   ids: string[];
   terms: Set<string>;
+  business: string;
   scope: string;
   limits: Limit[];
   intent: Intent;
@@ -224,18 +250,31 @@ export interface Statement {
   polarity: 'allow' | 'deny' | '';
 }
 
-function statement(text: string, id: string, heading = '', condition = ''): Statement {
-  const plain = normalize(text);
-  const intent = intentOf(plain);
-  const terms = termsOf(plain);
+function polarityOf(plain: string): Statement['polarity'] {
   const action = plain.replace(numericQualifiers, '');
-  const polarity = /不得|不允许|不可|不支持|不能|禁止|拒绝|不准/.test(action) ? 'deny'
+  return /不得|不允许|不可|不支持|不能|禁止|拒绝|不准/.test(action) ? 'deny'
     : /允许|可以|支持|可(?!能)/.test(action) ? 'allow' : '';
+}
+
+function statement(text: string, id: string, heading = '', condition = ''): Statement {
+  const original = normalize(text);
+  const intent = intentOf(original);
+  const tentative = unconfirmed(original, intent);
+  // Normalize only this spoken wrapper, keeping the full quote and checking
+  // qualification on the original. Other dates and negations stay intact.
+  const comparison = text.normalize('NFKC').replace(
+    /^关于([^,。;!?]+),\s*(?:今天)?决定\s*(?=改为|调整为|变更为|修改为)/, '$1',
+  );
+  const plain = normalize(comparison);
+  const business = businessKey(plain);
+  const polarity = polarityOf(plain);
+  const terms = termsOf(plain);
   return {
-    text: condition + text, ids: [id], limits: extractLimits(text.normalize('NFKC')),
+    text: condition + text, ids: [id], limits: extractLimits(comparison),
+    business: business || businessKey(heading),
     scope: scopeOf(normalize([heading, condition, plain].join(' '))),
     terms: terms.size || !heading ? terms : termsOf(normalize(heading)),
-    intent, polarity, tentative: unconfirmed(plain, intent),
+    intent, polarity, tentative,
   };
 }
 
@@ -255,6 +294,8 @@ function* topicalStatements(text: string, topic: string) {
 }
 
 function relevant(s: Statement): boolean {
+  // Never generate a test case from a standalone editing verb with no object.
+  if (/^[嗯呃哦啊，,\s]*(?:新增|调整|修改|删除|变更)(?:的|了)?[，,。；;！!？?\s]*$/.test(s.text)) return false;
   if (/下次开会|今天讨论|明天讨论|今天先到|听得到|听得见|明天会议/.test(s.text) && !s.intent && !s.limits.length) return false;
   if (s.intent) return true;
   if (/上限|下限|最多|最少|至少|不超过|超过|以上|以下|以内|不低于|大于|小于|时限|期限|阈值|[<>≤≥]|必须|仅限|只能|需要|应当|不得|禁止|重试|幂等|权限|否则|如果|失败时|超时后/.test(s.text)) return true;
@@ -283,64 +324,173 @@ export function requirements(current: readonly Speech[], topic: string): Stateme
 }
 
 function compatible(a: Statement, b: Statement): boolean {
-  if (a.scope !== b.scope) return false;
-  if (a.limits.length && b.limits.length && !a.limits.some((l) =>
-    b.limits.some((r) => l.dimension === r.dimension && !oppositeBounds(l.operator, r.operator)))) return false;
-  const overlap = [...a.terms].filter((term) => b.terms.has(term));
-  if (!overlap.length || overlap.every((t) => /^(订单|管理|导出|导入|查看|查询|服务|页面|通知|信息|状态|设置|文件|批量|结果|请求|处理|校验)$/.test(t))) return false;
-  // Prefer omitting a possible link over asserting a baseline for a different feature.
-  return overlap.length * 3 >= a.terms.size + b.terms.size;
+  if (!a.business || !b.business || a.scope !== b.scope || a.polarity !== b.polarity) return false;
+  if (a.limits.length !== b.limits.length || a.limits.some((l, i) => {
+    const r = b.limits[i];
+    // Multiple numbers may also be preconditions. Do not guess which one changed.
+    return l.dimension !== r.dimension || !!l.operator !== !!r.operator || oppositeBounds(l.operator, r.operator)
+      || (a.limits.length > 1 && l.key !== r.key);
+  })) return false;
+  return true;
 }
 
-const restriction = /仅限|只限|限于|仅适用|只适用|适用(?:于|对象|范围|条件)|前提|限定|仅对|只对|仅针对|专享/;
-const disqualified = /已撤回|已作废|已失效|已撤销|废止|废弃|作废条款|撤回的|无效条款|反例|草案|不再生效|另有规定/;
+const restriction = /仅(?:会员|新客|老客|限|供|面向)|适用(?=会员|新客|老客|用户|访客|非会员)|[仅只](?:限|适用|在|对|针对|面向|供|向)|限于|限定|适用(?:于|对象|范围|条件|地区|区域|时间)|前提|专享|专属|地区|地域|期间|时段|限时|特定|试点|灰度|(?:^|[\s:›/>(])限(?!额|制|期)/;
+const disqualified = /已撤回|已作废|已失效|已撤销|废止|废弃|废除|作废条款|撤回的|无效条款|反例|草案|不再生效|不生效|未生效|另有规定/;
 const exception = /除外|除非|例外|不(?:适用|包括|包含|面向|针对|开放|可用|可享|享受|适合)|不可(?:使用|办理|申请)|排除|另行计算|不含(?:节假日|周末|法定|工作日)/;
-const revoked = /^(?:(?:上述|以上|这|该|此|本|前|原)(?:项|条|项规则|条规则|规定|规则|决定|方案|条款)?)?(?:已|现已|已经|被)?(?:撤回|撤销|作废|废止|失效|取消|不再生效|无效)[。!;]*$/;
+const inactive = /(?:现已|已经|正式|已|被|均|都){0,3}(?:撤回|撤销|作废|废止|废除|废弃|失效|取消|不再执行|不执行|停止执行|暂不执行|不再生效|尚未生效|未生效|暂不生效|不生效|无效)了?/;
+const prefixStatus = new RegExp('^' + inactive.source);
+const suffixStatus = new RegExp(inactive.source + '$');
+
+// Parse either word order once, before making direct or weak candidates.
+// An empty target means the note cannot be attached to one specific rule.
+function withdrawnTarget(plain: string): string | undefined {
+  const raw = plain.replace(/[。!;]+$/, '');
+  const target = raw.replace(prefixStatus, '').replace(suffixStatus, '');
+  if (target === raw) return;
+  return target.replace(/^[,:\s]+|[,\s]+$/g, '').replace(/的?(?:决定|规则|条款|决议|规定|方案)$/, '').trim();
+}
 
 function detachedScope(text: string): boolean {
-  return restriction.test(text) && !hasValue.test(text) && !intentOf(text);
+  // A minimum spend or a date in a separate qualifier is not a standalone
+  // business rule. Do not lose it simply because it contains a measurement.
+  return restriction.test(text) && !intentOf(text) && (!hasValue.test(text) || !operation.test(text));
 }
 
-function* eligibleRules(source: Baseline) {
-  const heading = normalize(source.heading);
-  if (unconfirmed(heading, '') || disqualified.test(heading) || /撤回|撤销|作废|未生效|待批准|未获批/.test(heading) || exception.test(heading) ||
-      (restriction.test(heading) && !scopeOf(heading))) return;
-  const lines = sentences(source.text);
-  const withdrawn = new Set<string>();
-  for (const line of lines) {
-    const raw = normalize(line).replace(/[。!;]+$/, '');
-    const target = /^(?:已|已经|现已)?(?:撤回|撤销|废止|作废)(.+?)(?:的(?:决定|规则|条款|决议))?$/.exec(raw)
-      ?? /^(.+?)(?:的(?:决定|规则|条款|决议))?(?:已|已经|现已)?(?:撤回|撤销|废止|作废)$/.exec(raw);
-    if (target) withdrawn.add(target[1]);
+// A known audience alone cannot account for extra conditions such as
+// “仅限会员且已签约”. Keep only restrictions fully represented by scopeOf.
+function unknownRestriction(text: string): boolean {
+  const marker = restriction.exec(text);
+  if (!marker) return false;
+  const clause = text.slice(marker.index);
+  return hasValue.test(clause) || !scopeOf(clause) || !/^(?:生效|开放|有效)?$/.test(businessKey(clause));
+}
+
+// Only a leading, separated list marker is formatting. Keep dotted versions,
+// numeric object IDs and the exact quoted text, even when a rule is revoked.
+const listItem = /^([1-9]\d{0,2})[.)]\s+(?=\p{Script=Han})/u;
+function documentClause(text: string) {
+  return normalize(text).replace(listItem, '');
+}
+
+interface DocumentRule extends Statement {
+  source: Baseline;
+  sentence: number;
+}
+
+function documentOrder(a: Baseline, b: Baseline): number {
+  return a.kbId.localeCompare(b.kbId) || a.docId.localeCompare(b.docId) || a.version.localeCompare(b.version)
+    || (a.chunkIndex ?? 0) - (b.chunkIndex ?? 0) || a.id.localeCompare(b.id);
+}
+
+// Only adjacent, verified chunks share context. Older standalone callers
+// without an index supply self-contained extracts, never an implicit order.
+function* documentSections(baseline: readonly Baseline[]) {
+  let sections: Baseline[][] = [];
+  for (const source of [...baseline].sort(documentOrder)) {
+    if (!source.id || !source.version.trim()) continue;
+    const section = sections.at(-1);
+    const prior = section?.at(-1);
+    if (prior && (prior.kbId !== source.kbId || prior.docId !== source.docId || prior.version !== source.version
+      || prior.chunkIndex === undefined || source.chunkIndex !== prior.chunkIndex + 1)) {
+      yield* sections;
+      sections = [];
+    }
+    if (!sections.length || !section || (source.heading && source.heading !== section[0].heading)) sections.push([source]);
+    else section.push(source);
+    // A new heading can introduce a note referring to earlier sections.
+    // Keep later independent sections and never cross a version boundary.
+    if (sections.length > 1 && (refersBack(source.heading) || sentences(source.text).some(refersBack))) {
+      sections = [sections.at(-1)!];
+    }
   }
+  yield* sections;
+}
+
+const operation = /查询|退款|提现|支付|付款|报销|开票|发货|签收|下单|退货|入账|上传|下载|转入|转出|导入|导出/;
+const reference = /^(?:上述|以上|以下|前述|这些|该|此|这项|本组|本节|本章|前一条|原条款|全部|所有|整组)|^(?:本|原|前|这|那)(?:项|条|项规则|条规则)?$/;
+const statusNote = /^(?:附注|备注|尾注|注|说明)\s*:\s*/;
+
+function refersBack(text: string): boolean {
+  const plain = documentClause(text).replace(statusNote, '').replace(prefixStatus, '');
+  return /^(?:上述|以上|前述|这些|该|此|这项|前一条|原条款|全部|所有|整组)/.test(plain) &&
+    (restriction.test(plain) || disqualified.test(plain) || exception.test(plain) ||
+      inactive.test(normalize(text)) || /暂不/.test(plain));
+}
+
+// A sentence break never ends an exception. A named, local exception
+// permits a named sibling list item or a different explicit operation.
+function exceptionTerms(plain: string, item: string | undefined) {
+  const subject = /^([\p{Script=Han}a-z0-9_-]+?)不(?:适用|包括|包含|面向|开放)/u.exec(plain)?.[1];
+  if (!subject || reference.test(subject) || (!item && !operation.test(subject))) return;
+  const terms = termsOf(subject);
+  if ([...terms].some(term => !genericTerm.test(term))) return terms;
+}
+
+function* eligibleRules(section: Baseline[]): Generator<DocumentRule> {
+  const heading = documentClause(section[0].heading);
+  const actions = heading.match(directions) ?? [];
+  const polarity = polarityOf(heading);
+  if (unconfirmed(heading, '') || disqualified.test(heading) || /撤回|撤销|作废|未生效|待批准|未获批/.test(heading) || exception.test(heading) ||
+      unknownRestriction(heading) || /签约|签署|认证|已开通|未开通|且|并且|满足|条件为/.test(heading)) return;
+  const lines = section.flatMap(source => sentences(source.text).map((text, i) => {
+    const original = normalize(text);
+    return {
+      source, text, sentence: i + 1, item: listItem.exec(original)?.[1],
+      plain: original.replace(listItem, '').replace(statusNote, ''),
+    };
+  }));
+  const withdrawn = new Set<string>();
+  for (const { plain } of lines) {
+    // A trailing group note can invalidate earlier chunks too. If the
+    // pointer is ambiguous, no clause in this section is safe to cite.
+    if (reference.test(plain) &&
+      (restriction.test(plain) || disqualified.test(plain) || exception.test(plain)
+        || inactive.test(plain) || /暂不/.test(plain))) return;
+    const target = withdrawnTarget(plain);
+    if (target === undefined) continue;
+    if (!target || reference.test(target)) return;
+    withdrawn.add(target);
+  }
+  // Look up prefixes by distinct length, not once per withdrawal per line.
+  const lengths = [...new Set([...withdrawn].map(target => target.length))];
   let condition = '';
-  let blocked = false;
+  let conditionKey = '';
+  const conditionIds = new Set<string>();
+  const excluded = new Set<string>();
+  let exceptionItem: string | undefined;
   for (let i = 0; i < lines.length; i++) {
-    const text = lines[i];
-    const plain = normalize(text);
-    const next = normalize(lines[i + 1] ?? '');
-    if (!hasValue.test(plain) && (exception.test(plain) || (scopeOf(plain) && unconfirmed(plain, '')))) {
-      blocked = true;
+    const { source, text, plain, sentence, item } = lines[i];
+    const next = lines[i + 1]?.plain ?? '';
+    if (!hasValue.test(plain) && exception.test(plain)) {
+      const terms = exceptionTerms(plain, item);
+      if (!terms?.size) return;
+      exceptionItem = item;
+      for (const term of terms) excluded.add(term);
       continue;
     }
+    if (!hasValue.test(plain) && scopeOf(plain) && unconfirmed(plain, '')) return;
     if (detachedScope(plain)) {
-      // Carry the original scope into each following quote. Unknown scopes
-      // must not turn into a global rule, nor can a second qualifier erase one.
-      if (!scopeOf(plain) || condition.length + text.length > 300) blocked = true;
-      else condition += text;
+      if (unknownRestriction(plain) || condition.length + text.length > 300) return;
+      condition += text;
+      conditionKey += plain;
+      conditionIds.add(source.id);
       continue;
     }
-    if (blocked || withdrawn.has(plain.replace(/[。!;]+$/, '')) ||
-      revoked.test(next) || disqualified.test(plain) || exception.test(plain) ||
-      exception.test(next) || /^(?:但|不过|然而)/.test(next)) continue;
-    // A terminal qualifier can only modify the preceding statement. Between
-    // two rules its target is ambiguous, so do not quote the previous one.
-    const suffix = detachedScope(next) ? lines[i + 1] : '';
-    if (suffix && (i + 2 < lines.length || !scopeOf(next))) continue;
-    const s = statement(text + suffix, source.id, source.heading, condition);
+    if (lengths.some(n => n <= plain.length && withdrawn.has(plain.slice(0, n)) &&
+      /^(?:为|是|改为|调整为|变更为|明确|明文|具体|书面|[0-9。!;]|$)/.test(plain.slice(n).trimStart())) ||
+      disqualified.test(plain) || exception.test(plain) || exception.test(next) || /^(?:但|不过|然而)/.test(next)) continue;
+    const suffix = detachedScope(next) ? lines[i + 1] : undefined;
+    if (suffix && (i + 2 < lines.length || unknownRestriction(next))) continue;
+    const s = statement(plain + (suffix ? next : ''), source.id, heading, conditionKey);
+    const sibling = item && exceptionItem && item !== exceptionItem;
+    if (excluded.size && ((!sibling && !operation.test(s.business)) || [...s.terms].some(term => excluded.has(term)))) continue;
+    if ((polarity && polarity !== s.polarity) || actions.some(action => !s.business.includes(action))) continue;
     if (s.tentative || (!s.limits.length && !s.polarity && !s.intent &&
       !/必须|仅限|只能|需要|应当|必填|选填|默认|自动|校验|审批|脱敏|启用|禁用|要求|不可|关闭/.test(text))) continue;
-    yield s;
+    const ids = new Set(conditionIds);
+    ids.add(source.id);
+    if (suffix) ids.add(suffix.source.id);
+    yield { ...s, text: condition + text + (suffix?.text ?? ''), ids: [...ids], source, sentence };
   }
 }
 
@@ -348,44 +498,141 @@ const MAX_EXAMINED = 128;
 const MAX_MATCHES = 8;
 const MAX_QUOTED = 2400;
 
+const genericTerm = /^(订单|管理|导出|导入|查看|查询|服务|页面|通知|信息|状态|设置|文件|批量|结果|请求|处理|校验)$/;
+const MAX_LEADS = 3;
+
+export interface LookupResult {
+  matches: DocumentRule[];
+  weak: Finding[];
+  reason: string;
+  limited: boolean;
+}
+
+function empty(reason: string, limited = false): LookupResult {
+  return { matches: [], weak: [], reason, limited };
+}
+
+function citationLimit(rows: DocumentRule[]): string {
+  if (rows.reduce((n, row) => n + row.ids.length, 0) > MAX_MATCHES) return '可引用条款超过 ' + MAX_MATCHES + ' 条。';
+  if (rows.reduce((n, row) => n + row.text.length, rows.length - 1) > MAX_QUOTED) return '引用原文超过 ' + MAX_QUOTED + ' 字。';
+  return '';
+}
+
+interface Lead {
+  row: DocumentRule;
+  term: string;
+  score: number;
+}
+
+// Only reporting words at a numeric assignment can be discounted when
+// checking the object of a lead. They still count in lexical similarity.
+function leadSubject(rule: Statement) {
+  return rule.limits.length ? rule.business.replace(/(?:书面)?(?:明确|明文|具体)(?:规定|约定|设定|标明|注明)$/, '') : rule.business;
+}
+
+function rankedLeads(leads: Lead[]): LookupResult {
+  const grouped = new Map<string, Lead>();
+  for (const lead of leads) {
+    const { row } = lead;
+    const { kbId, docId, version } = row.source;
+    const key = JSON.stringify([kbId, docId, version, row.text]);
+    const prior = grouped.get(key);
+    if (!prior) grouped.set(key, { ...lead, row: { ...row, ids: [...row.ids] } });
+    else for (const id of row.ids) if (!prior.row.ids.includes(id)) prior.row.ids.push(id);
+  }
+  // Insertion order is documentOrder followed by the original sentence
+  // position. Stable sorting preserves both for equal scores.
+  const top = [...grouped.values()].sort((a, b) => b.score - a.score).slice(0, MAX_LEADS);
+  const limit = citationLimit(top.map(lead => lead.row));
+  if (limit) return empty(limit, true);
+  const weak = top.map(({ row, term }): Finding => {
+    const { filename, version, chunkIndex } = row.source;
+    const chunk = chunkIndex === undefined ? '' : ' · 第 ' + (chunkIndex + 1) + ' 段';
+    return {
+      title: '可能相关，需核对', level: 'review', sourceIds: row.ids,
+      detail: filename + ' ' + version + chunk + ' · 第 ' + row.sentence + ' 句。“' + row.text +
+        '” 与本次需求都有“' + term + '”，词项重合不足，不能直接引用。',
+    };
+  });
+  return { matches: [], weak, reason: '', limited: false };
+}
+
 export function baselineLookup(baseline: readonly Baseline[], current: Statement[]) {
-  // Partition before searching common words, so 400 distinct products
-  // do not form a cross product with every occurrence of “退款” in a PRD.
-  const index = new Map<string, Map<string, Statement[]>>();
+  // Partition by scope before searching to avoid a cross product on common
+  // words. A 129th entry means the whole lookup must fail closed.
+  const index = new Map<string, Map<string, DocumentRule[]>>();
+  let hasRules = false;
   for (const s of current) {
-    const byTerm = index.get(s.scope) ?? new Map<string, Statement[]>();
+    const byTerm = index.get(s.scope) ?? new Map<string, DocumentRule[]>();
     for (const term of s.terms) if (!byTerm.has(term)) byTerm.set(term, []);
     index.set(s.scope, byTerm);
   }
-  for (const source of baseline) {
-    if (!source.id) continue;
-    for (const s of eligibleRules(source)) {
+  for (const section of documentSections(baseline)) {
+    for (const s of eligibleRules(section)) {
+      hasRules = true;
       const byTerm = index.get(s.scope);
       if (!byTerm) continue;
       for (const term of s.terms) {
         const entries = byTerm.get(term);
-        // One extra entry records overflow without storing unbounded matches.
         if (entries && entries.length <= MAX_EXAMINED) entries.push(s);
       }
     }
   }
-  return (s: Statement) => {
-    const examined = new Set<Statement>();
-    const matches: Statement[] = [];
+  return (s: Statement): LookupResult => {
+    if (!hasRules) return empty('所选文档中没有合格的有效条款。');
+    const examined = new Set<DocumentRule>();
     const byTerm = index.get(s.scope);
-    let quoted = 0;
     for (const term of s.terms) {
       for (const candidate of byTerm?.get(term) ?? []) {
-        if (examined.has(candidate)) continue;
         examined.add(candidate);
-        if (examined.size > MAX_EXAMINED) return { matches: [], limited: true };
-        if (!compatible(s, candidate) || matches.some(m =>
-          m.text === candidate.text && m.ids[0] === candidate.ids[0])) continue;
-        quoted += candidate.text.length + (matches.length ? 1 : 0);
-        if (quoted > MAX_QUOTED || matches.length >= MAX_MATCHES) return { matches: [], limited: true };
-        matches.push(candidate);
+        if (examined.size > MAX_EXAMINED) return empty('待检查候选超过 ' + MAX_EXAMINED + ' 条。', true);
       }
     }
-    return { matches, limited: false };
+    if (!examined.size) return empty('适用范围内的条款没有共同词项。');
+    const candidates: DocumentRule[] = [];
+    const leads: Lead[] = [];
+    let named = false;
+    const ordered = [...examined].sort((a, b) => documentOrder(a.source, b.source) || a.sentence - b.sentence);
+    for (const row of ordered) {
+      const overlap = [...row.terms].filter(term => s.terms.has(term));
+      const term = overlap.find(t => !genericTerm.test(t));
+      if (!term) continue;
+      named = true;
+      if (!compatible(s, row)) continue;
+      const total = row.terms.size + s.terms.size;
+      if (overlap.length * 3 >= total) {
+        if (s.business === row.business) candidates.push(row);
+      } else if (!s.tentative && leadSubject(s) && leadSubject(s) === leadSubject(row)) {
+        leads.push({ row, term, score: overlap.length / total });
+      }
+    }
+    const sameUnits = (row: DocumentRule) => row.limits.every((limit, i) => limit.base === s.limits[i].base);
+    const direct = candidates.filter(sameUnits);
+    if (!direct.length) {
+      if (leads.length) {
+        // Eliminating an incompatible unit must not resolve a version conflict.
+        const versions = new Map<string, string>();
+        for (const { source } of [...candidates, ...leads.map(l => l.row)]) {
+          if (versions.has(source.filename) && versions.get(source.filename) !== source.version) {
+            return empty('同名文档存在多个版本，无法确定适用版本。');
+          }
+          versions.set(source.filename, source.version);
+        }
+        const compatibleLeads = leads.filter(l => sameUnits(l.row));
+        if (compatibleLeads.length) return rankedLeads(compatibleLeads);
+      }
+      return empty(named ? '对象、动作、单位或适用条件不一致。' : '仅有通用词重合，无法确定业务对象。');
+    }
+    const matches: DocumentRule[] = [];
+    for (const candidate of candidates) {
+      // A competing edition of the same document with an incompatible
+      // unit is a visible conflict, never evidence by itself.
+      if (!direct.includes(candidate) && !direct.some(({ source }) =>
+        source.filename === candidate.source.filename && source.version !== candidate.source.version)) continue;
+      if (matches.some(m => m.text === candidate.text && m.source.id === candidate.source.id)) continue;
+      matches.push(candidate);
+    }
+    const limit = citationLimit(matches);
+    return limit ? empty(limit, true) : { matches, weak: [], reason: '', limited: false };
   };
 }

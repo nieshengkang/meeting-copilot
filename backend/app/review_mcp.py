@@ -161,6 +161,13 @@ class _SnapshotToolbox(McpToolbox):
     def __init__(self, db_path: Path, connection: sqlite3.Connection) -> None:
         super().__init__(db_path=db_path)
         self._snapshot = connection
+        self.source_clipped = False
+
+    def _clip(self, text: str, limit: int = MCP_MAX_CONTENT_CHARS) -> str:
+        # get_summary already clips the visible window. Distinguish an actual
+        # cut from a literal final ellipsis without reading any additional rows.
+        self.source_clipped = len(text) > limit
+        return super()._clip(text, limit)
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -192,15 +199,90 @@ def _mentions(text: str, keyword: str) -> bool:
     return True
 
 
+_VERDICT = (
+    r"(?:撤回|撤销|收回|取消|作废|废止|废弃|废除|失效|无效|否决|驳回|推翻|暂缓|暂停|恢复"
+    r"|不予采纳|不予通过|不采纳|不通过|未通过|没通过|暂不执行|不再执行|不生效|未获批准)"
+)
+_CHANGE = r"(?:更正为?|纠正为?|修订为?|修改为|更改为|调整[为至到]|变更为?|改[为成至到用]|更新为)"
+_PENDING = (
+    r"(?:未|不|没(?:有)?|未能|无法|不得)(?:正式)?(?:生效|执行|实施|落实|启用|确认|批准)"
+    r"|(?:待|需要?|有待|仍需)(?:再次?|进一步|重新)?(?:确认|核实|审批|核准|批准|讨论)"
+    r"|待定|暂定|搁置|未定|否定|不成立|不再有效|无法执行|不能执行"
+)
 _REVISION = re.compile(
-    r"撤[回销]|收回|取消|反悔|作废|废止|废弃|不再|无效|否决|驳回|暂缓|更正|修订|改为|调整为|改成|改至|未获|不通过|待审批|口误"
-    r"|不予|不采纳|未通过|没通过|暂不|暂停|恢复原|最终|为准|另定|重新讨论|改成|调整至|变更为|仍待"
+    _VERDICT + "|" + _CHANGE + "|" + _PENDING +
+    r"|不再|反悔|未获|待审批|口误|不予|暂不|最终|为准|另定|重新讨论|仍待|说错|重新启用|停止执行|撤案"
 )
+_BACK = r"(?:该|此|上述|前述|以上|本条|这项|这个|先前)(?:决定|结论|方案|提案|约定|规则|决议|意见|条款)?"
+_MODIFIER = r"(?:已经|已|正式|决定|现已|现|本次|被){0,3}"
 _REFERS_BACK = re.compile(
-    r"^(?:[-*•\d.、\s]*)?(?:(?:已|正式|决定|现|现已|本次)?(?:撤回|撤销|取消|作废|收回|废止)(?:了)?"
-    r"(?:(?:该|此|上述|前述|以上|本条|这项|这个|先前)(?:决定|结论|方案|提案|约定|规则|决议|意见|条款)?)?"
-    r"|不予采纳|暂不执行|暂缓|未通过|已否决)[。.!！\s]*$"
+    rf"(?:{_BACK}{_MODIFIER}{_VERDICT}了?|{_MODIFIER}{_VERDICT}了?{_BACK}"
+    r"|不予采纳|暂不执行|暂缓|未通过|已否决)"
 )
+_UNCERTAIN = re.compile(_PENDING + r"|是否|建议|提议|可能|考虑|假如|如果|尚未|不要|别|那个|[?吗呢吧]")
+_COMPOUND = re.compile(r"、|分别|和|与|以及|(?<!涉)及(?!时)|或|并且|同时|两项|各项|多项|任选|之一|[&|]")
+_VALUE = re.compile(
+    r"(?:\d+(?:,\d{3})*(?:\.\d+)?|[零〇一二两三四五六七八九十百千万亿]+)"
+    r"(?:万元|元|天|周|月|年|小时|分钟|秒|次|笔|个|条|份|件|%)"
+)
+_FROM_TO = re.compile(r".+?(?:从|由)(.+?)" + _CHANGE + r"(.+)")
+_SUBJECT_END = re.compile(
+    rf"最终以|以(?=.+为准$)|{_CHANGE}|{_VERDICT}|由|从|是|为|按|定为|:"
+)
+_IMPLICIT_AMOUNT = re.compile(r"^(.+?(?:上限|下限|期限|时限|价格|额度|次数|数量|金额))\d+(?:\.\d+)?\D*$")
+
+
+def _comparison(line: str) -> str:
+    # Formatting is removed only for recognition, never for safety checks or quotation.
+    normalized = unicodedata.normalize("NFKC", line).casefold()
+    text = "".join(c for c in normalized if not c.isspace() and unicodedata.category(c) != "Cf")
+    text = re.sub(r"^(?:[-•]+|\d+[.、])", "", text.replace("*", ""))
+    return text.rstrip("。.!;")
+
+
+def _single_edit(text: str) -> bool:
+    # A correction heading and a final-value marker each describe one edit
+    # when followed by a single assignment. Never split two edits on one line.
+    body = re.sub(r"^(?:更正|修订|纠正):", "", text)
+    if body.endswith("为准"):
+        body = body.replace("最终以", "以", 1)
+    if _COMPOUND.search(body) or re.search(r"[。;!]|,(?!\d{3}(?!\d))", body):
+        return False
+    if len(_REVISION.findall(body)) > 1:
+        return False
+    # Two quantities may form one explicit transition, never a choice between
+    # unrelated values or a list of rules with an ambiguous later reference.
+    values = _VALUE.findall(body)
+    if len(values) < 2:
+        return True
+    transition = _FROM_TO.fullmatch(body)
+    return bool(transition and values == list(transition.groups()))
+
+
+def _subject(text: str) -> str:
+    text = re.sub(r"^(?:更正|修订|纠正|确认|决定|结论):?", "", text)
+    amount = _IMPLICIT_AMOUNT.fullmatch(text)
+    return amount[1] if amount else _SUBJECT_END.split(text, maxsplit=1)[0]
+
+
+def _clear_revision(original: str, edit: str) -> bool:
+    if not _single_edit(original) or not _single_edit(edit) or _UNCERTAIN.search(edit):
+        return False
+    if _REFERS_BACK.fullmatch(edit):
+        return True
+    # A shared search term alone cannot establish a shared object and metric.
+    before = _subject(original)
+    return bool(before and before == _subject(edit))
+
+
+def _broken_revision(keys: list[str]) -> bool:
+    # Only use the joined comparison copy to BLOCK excerpts. A cue broken
+    # across lines is never reconstructed into text or paired for delivery.
+    line_at = [i for i, key in enumerate(keys) for _ in key]
+    return any(
+        line_at[match.start()] != line_at[match.end() - 1]
+        for match in _REVISION.finditer("".join(keys))
+    )
 
 
 def _preview_text(name: str, keyword: str, rows: list[dict[str, Any]]) -> str:
@@ -230,39 +312,58 @@ def _local_preview(name: str, keyword: str, rows: list[dict[str, Any]]) -> bool:
     return ctypes.windll.user32.MessageBoxW(None, text, "Meeting Copilot · 本次摘录授权", 0x134) == 6
 
 
-def _clue(mid: str, started_at: str, content: str, keyword: str) -> dict[str, Any] | None:
+def _clue(
+    mid: str, started_at: str, content: str, keyword: str, *, clipped: bool | None = None,
+) -> dict[str, Any] | None:
+    if len(content) > MCP_MAX_CONTENT_CHARS:
+        content, clipped = McpToolbox._clip(content), True
+    if clipped is None:
+        clipped = content.endswith("...")
     lines = content.splitlines()
-    clipped = content.endswith("...")
-    if clipped:
+    if clipped and lines:
         lines.pop()
+    keys = [_comparison(line) for line in lines]
+    edits = [j for j, key in enumerate(keys) if _REVISION.search(key)]
     for i, line in enumerate(lines):
         text = line.strip()
         if (not text or len(text) > _LINE_LIMIT or text.startswith("#")
                 or not _mentions(text, keyword) or not _safe_text(text)):
             continue
-        rest = [(j + 1, other.strip()) for j, other in enumerate(lines[i + 1:], i + 1) if other.strip()]
         item = {
             "meeting_id": mid, "started_at": started_at, "line": i + 1,
-            "more_lines": bool(rest) or clipped, "source_clipped": clipped,
-            "excerpt": text,
+            "more_lines": any(other.strip() for other in lines[i + 1:]) or clipped, "source_clipped": clipped,
         }
-        # An uninspectable tail, a distant correction or a sensitive revision
-        # makes the evidence unsuitable for quotation. Keep location only.
-        edits = [(j, other) for j, other in rest if _REVISION.search(other)]
-        if clipped or edits:
-            if (not clipped and len(edits) == 1 and edits[0] == rest[0]
-                    and len(edits[0][1]) <= _LINE_LIMIT and _safe_text(edits[0][1])
-                    and (_mentions(edits[0][1], keyword) or _REFERS_BACK.fullmatch(edits[0][1]))):
-                item.update(revision_line=edits[0][0], revision=edits[0][1])
-            else:
-                del item["excerpt"]
-                item["review_required"] = True
+        # A self-contained "from A to B" can be the original of a later
+        # withdrawal. A search that lands on an isolated correction cannot.
+        key = keys[i]
+        if clipped or _broken_revision(keys):
+            return dict(item, review_required=True)
+        independent = i not in edits or (_single_edit(key) and _FROM_TO.fullmatch(key))
+        others = [j for j in edits if j != i]
+        # A pending label already in the quoted sentence travels with it.
+        # A separate pending line must never leave the old value on its own.
+        pending = re.search(r"待(?:核实|确认|定)$", key)
+        complete_pending = (
+            pending and pending.start() and not _REVISION.search(key[:pending.start()])
+            and not re.fullmatch(_BACK, key[:pending.start()])
+        )
+        if not others and (independent or complete_pending):
+            item["excerpt"] = text
+        elif independent and others == [i + 1]:
+            revision = lines[i + 1].strip()
+            continuation = next((k for k in keys[i + 2:] if k), "")
+            if (not _COMPOUND.match(continuation) and len(revision) <= _LINE_LIMIT and _safe_text(revision)
+                    and _clear_revision(key, keys[i + 1])):
+                item.update(excerpt=text, revision_line=i + 2, revision=revision)
+        if "excerpt" not in item:
+            item["review_required"] = True
         return item
     return None
 
 
 def _evidence(db_path: Path, keyword: str, ids: list[str]) -> list[dict[str, Any]]:
     hits: list[dict[str, Any]] = []
+    versions = []
     now = datetime.now(timezone.utc)
     with closing(open_readonly(db_path, isolation_level=None)) as conn:
         conn.execute("BEGIN")
@@ -279,6 +380,9 @@ def _evidence(db_path: Path, keyword: str, ids: list[str]) -> list[dict[str, Any
             meetings = tools.list_meetings(limit=_RECENT_LIMIT)["meetings"]
         for meeting in meetings:
             mid = meeting["meeting_id"]
+            versions.append([
+                mid, meeting["started_at"], meeting["ended_at"], meeting["status"], meeting["source_mode"],
+            ])
             if (
                 not _valid_id(mid)
                 or (ids and mid not in ids)
@@ -296,12 +400,15 @@ def _evidence(db_path: Path, keyword: str, ids: list[str]) -> list[dict[str, Any
                 continue
             if summary["meeting_id"] != mid or summary.get("is_mock") is not False:
                 continue
-            hit = _clue(mid, started_at, summary["content_md"], keyword)
+            versions.append([summary, tools.source_clipped])
+            hit = _clue(mid, started_at, summary["content_md"], keyword, clipped=tools.source_clipped)
             if hit:
-                # Invalidate on *any* revision within the read-only snapshot,
-                # even when the first match and number of lines are unchanged.
-                hit["_version"] = hashlib.sha256(serialize_mcp_json(summary).encode()).hexdigest()
                 hits.append(hit)
+    # Bind all selected visible windows, including non-matches. Keep no
+    # summaries or meeting metadata in the one-time consent ticket.
+    version = hashlib.sha256(serialize_mcp_json(versions).encode()).hexdigest()
+    for hit in hits:
+        hit["_version"] = version
     return sorted(hits, key=lambda row: (row["started_at"], row["meeting_id"]), reverse=True)
 
 

@@ -130,7 +130,7 @@ export const useConnectionStore = create<ConnectionStoreState>((set, get) => {
       callbacks: {
         onConnectionStateChange: (wsState) => {
           set({ wsState });
-          if (wsState === 'disconnected') {
+          if (wsState === 'disconnected' || wsState === 'reconnecting') {
             useMeetingStore.getState().handleConnectionLost();
           }
         },

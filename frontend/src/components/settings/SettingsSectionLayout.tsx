@@ -334,6 +334,22 @@ export function SettingsSegmented<T extends string>({
   );
 }
 
+export function SettingsTabs<T extends string>({ options, value, onChange, label }: {
+  options: readonly (readonly [T, string])[];
+  value: T;
+  onChange: (id: T) => void;
+  label: string;
+}) {
+  return (
+    <SettingsSegmented
+      value={value}
+      options={options.map(([id, name]) => ({ value: id, label: name }))}
+      onChange={onChange}
+      ariaLabel={label}
+    />
+  );
+}
+
 /**
  * Unified keyboard keycap chip shared by global and in-app shortcut lists.
  */

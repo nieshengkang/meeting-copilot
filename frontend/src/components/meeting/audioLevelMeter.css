@@ -1,0 +1,130 @@
+.mc-audio-meter,
+.mc-audio-channel,
+.mc-audio-source,
+.mc-audio-toggle,
+.mc-audio-bars {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+}
+
+.mc-audio-meter {
+  gap: 4px;
+  padding-inline: 5px;
+  border-inline: 1px solid var(--border-hairline);
+}
+
+.mc-audio-channel {
+  --signal: var(--status-success);
+  position: relative;
+  gap: 7px;
+  height: 38px;
+  padding-inline: 7px;
+  border-radius: 10px;
+  color: var(--text-muted);
+  font-size: 13px;
+  transition: color 180ms ease-out, background 160ms ease-out;
+}
+
+.mc-audio-channel[data-source="mic"] { --signal: var(--brand-bright); }
+.mc-audio-channel[data-state="active"] { color: var(--signal); }
+.mc-audio-channel[data-state="muted"] { color: var(--status-danger); }
+.mc-audio-channel:has(button):hover { background: var(--bg-subtle); }
+
+.mc-audio-source,
+.mc-audio-toggle { gap: 6px; }
+
+.mc-audio-label { color: var(--text-secondary); white-space: nowrap; }
+.mc-audio-channel[data-state="muted"] .mc-audio-label { color: inherit; }
+
+/* Enlarge the microphone target to include its bars. The system channel is read-only. */
+.mc-audio-toggle::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  z-index: 1;
+}
+.mc-audio-toggle:focus-visible { outline: 0; }
+.mc-audio-toggle:focus-visible::after { outline: 2px solid var(--brand-bright); }
+
+.mc-audio-icon {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  transition: background 160ms ease-out, transform 120ms ease-out;
+}
+.mc-audio-icon svg {
+  transform: scale(calc(1 + var(--energy) * .13));
+  transition: transform 105ms ease-out;
+}
+.mc-audio-channel[data-state="active"] .mc-audio-icon,
+.mc-audio-channel[data-state="muted"] .mc-audio-icon {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.mc-audio-toggle:active .mc-audio-icon { transform: scale(.9); }
+
+.mc-audio-bars { height: 24px; gap: 2px; }
+.mc-audio-bars i {
+  height: 24px;
+  width: 3px;
+  border-radius: 5px;
+  background: currentColor;
+  opacity: .42;
+  transform: scaleY(.125);
+  transition: transform 195ms ease-out, opacity 150ms ease-out;
+}
+.mc-audio-channel[data-state="active"] .mc-audio-bars i {
+  opacity: calc(.74 + var(--energy) * .26);
+  transform: scaleY(calc(.125 + var(--amplitude) * var(--energy) * .875));
+  transition: transform 110ms cubic-bezier(.2,.75,.28,1) var(--lag), opacity 100ms ease-out;
+}
+.mc-audio-channel:is([data-state="stopped"],[data-state="muted"]) .mc-audio-bars i {
+  transition: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mc-audio-meter[data-compact="false"] [data-live="true"] .mc-audio-icon::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    border: 1.4px solid currentColor;
+    animation: mc-signal 980ms ease-out infinite;
+  }
+}
+@keyframes mc-signal {
+  0% { transform: scale(.85); opacity: .58; }
+  83%, 100% { transform: scale(1.48); opacity: 0; }
+}
+
+@media (max-width: 1279px) {
+  .mc-audio-meter[data-compact="false"] .mc-audio-channel { flex-direction: column; gap: 0; height: 48px; }
+  .mc-audio-source, .mc-audio-toggle { gap: 3px; }
+  .mc-audio-label { font-size: 12px; }
+  .mc-audio-icon { width: 21px; height: 21px; }
+  .mc-audio-bars, .mc-audio-bars i { height: 18px; }
+}
+.mc-audio-meter[data-compact="true"] {
+  padding: 0;
+  gap: 8px;
+  border: 0;
+}
+.mc-audio-meter[data-compact="true"] .mc-audio-channel { gap: 2px; padding: 0; height: 22px; }
+.mc-audio-meter[data-compact="true"] .mc-audio-icon { width: 18px; height: 18px; }
+.mc-audio-meter[data-compact="true"] .mc-audio-bars { gap: 1px; height: 16px; }
+.mc-audio-meter[data-compact="true"] .mc-audio-bars i { height: 16px; width: 2px; }
+.mc-audio-meter[data-compact="true"] .mc-audio-bars i:nth-child(n+8) { display: none; }
+@media (max-width: 375px) {
+  .mc-audio-meter[data-compact="true"] .mc-audio-bars { display: none; }
+}
+@media (max-width: 330px) {
+  .mc-audio-meter[data-compact="true"] { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mc-audio-channel, .mc-audio-icon, .mc-audio-icon svg, .mc-audio-bars i { transition: none !important; }
+  .mc-audio-icon, .mc-audio-icon svg { transform: none !important; }
+}

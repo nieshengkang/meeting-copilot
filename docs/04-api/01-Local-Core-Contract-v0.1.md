@@ -398,3 +398,7 @@ Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确�
 | 2026-12-25 | **GOV-001**（含独立复审整改）：§1 补方案 A（不新增桌面运行期开关/环境变量）、CORS `expose_headers=["Content-Disposition"]` 与 `SecretRedactingFilter` 三出口全 HTTP 状态码（含 `401/405/422/500`）剥离查询串；§2.3 补 `METHOD_NOT_ALLOWED`（405 + `Allow: GET`）及 `400/422` 禁回显用户输入原值；§3.5 补禁 `RemoteProtocolError` 重放、单次 `min(60s, remaining_total_300s)` 与总预算 `504` 及单次去 `response_format` 兼容重试约束；§3.8 补原 8 工具对目标 v8 表/列隔离守卫（目标契约，尚未实施） | [CCR-024](../../planning/ccr/CCR-024-structured-action-items-and-summary-templates-draft.md) / [23 号裁决](../01-prd/23-Wave22-结构化行动项与内置纪要模板增量裁决-v1.0.md)（人工 CTO 2026-12-25 批复） |
 | 2026-12-25 | **GOV-002**（承接 GOV-001 交接，含独立复审整改）：更新 §3.8.1 可选第 9 个只读工具 `list_action_items`（冻结 `MCP_ACTION_ITEMS_BUILD_ENABLED: bool = False` 禁环境变量覆盖、`build_parser(allow_abbrev=False)`、`isolation_level=None` + `BEGIN`/`ROLLBACK` 单只读快照、`open_readonly` `?/#/%` 安全 URI 编码、唯一紧凑序列化器硬断言 `<= 4000`、非对象 `params` 对带 `id` 请求统一返 `-32602` 且无 `id` 通知静默、与 `server.py:172` 前零回显截断；标明目标契约、尚未实施） | [CCR-025](../../planning/ccr/CCR-025-mcp-readonly-action-items-draft.md) / [24 号裁决](../01-prd/24-Wave22-MCP只读行动项查询增量裁决-v1.0.md)（人工 CTO 2026-12-25 批复） |
 | 2026-12-26 | §4.2 四类事件核验标识及数据保护 | [CCR-026](../../planning/ccr/CCR-026-wave23-agent-trust-draft.md) 第一批 |
+
+## J4 隔离候选（CCR-029）
+
+六个 POST 先验普通令牌再验进程能力，禁止 Origin 和缓存。 详见[接口及存储规范](../04-api/06-Confirmed-Decision-Memory-Contract-v0.1.md)。

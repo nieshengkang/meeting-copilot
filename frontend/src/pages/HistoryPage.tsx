@@ -28,11 +28,10 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { CitationList } from '../components/meeting/CitationList';
-import { PrdPreviewBody } from '../components/meeting/RightContextPanel';
+import { DocumentPreviewDrawer } from '../components/kb/DocumentPreviewDrawer';
 import { matchesCitation, safeRagMessage } from '../stores/meetingStoreHelpers';
-import type { RightPreviewState } from '../stores/meetingStore';
 import { Ling } from '../components/Ling';
-import { SummaryPaper } from '../components/history/SummaryPaper';
+import { SummaryReader } from '../components/history/SummaryReader';
 import '../components/history/history.css';
 import { CrossMeetingActionItemsView } from '../components/history/CrossMeetingActionItemsView';
 import { MeetingActionItemsPanel } from '../components/history/MeetingActionItemsPanel';
@@ -80,6 +79,7 @@ import type {
   ActionItemRecord,
   CitationItem,
   HistoryMeetingItem,
+  KbDocumentPreviewResponse,
   KnowledgeBaseSummary,
   MeetingQaItem,
   MeetingSearchHit,
@@ -94,7 +94,7 @@ import type {
 export type HistoryDetailTab = 'summary' | 'explain' | 'transcript' | 'qa' | 'actions';
 
 // The isolated review build is opt-in. No renderer setting can enable it in a normal build.
-const ReviewWorkspace = import.meta.env.MODE === 'review'
+const ReviewWorkspace = (import.meta.env.MODE === 'review' || import.meta.env.MODE === 'j4')
   ? lazy(() => import('../review/ReviewWorkspace'))
   : null;
 
@@ -327,11 +327,18 @@ const TRANSCRIPT_EXPORT_LABELS: Record<TranscriptExportFormat, string> = {
   md: 'Markdown',
 };
 
+// Cross-meeting action items supply a partial header. Never invent counts or recording mode.
+type MeetingHeader = Pick<HistoryMeetingItem, 'id' | 'title' | 'started_at' | 'source_mode'> &
+  Partial<Pick<HistoryMeetingItem, 'duration_s' | 'speaker_count'>>;
+
+const HISTORY_PAGE_SIZE = 50;
+
 export function HistoryPage({
   initialMeetingId = null,
   initialTab = 'summary',
 }: HistoryPageProps = {}) {
   const apiClient = useConnectionStore((s) => s.apiClient);
+
   const [meetings, setMeetings] = useState<HistoryMeetingItem[]>([]);
   const [totalMeetings, setTotalMeetings] = useState(0);
   const [loadingList, setLoadingList] = useState(false);
@@ -341,8 +348,10 @@ export function HistoryPage({
   );
   const [viewMode, setViewMode] = useState<'meetings' | 'all_actions' | 'review'>('meetings');
   const reviewing = viewMode === 'review';
-  const [externalMeetingMeta, setExternalMeetingMeta] = useState<HistoryMeetingItem | null>(null);
-  const externalMeetingMetaRef = useRef<HistoryMeetingItem | null>(null);
+  const reviewingRef = useRef(reviewing);
+  reviewingRef.current = reviewing;
+  const [externalMeetingMeta, setExternalMeetingMeta] = useState<MeetingHeader | null>(null);
+  const externalMeetingMetaRef = useRef<MeetingHeader | null>(null);
   externalMeetingMetaRef.current = externalMeetingMeta;
   const [loadedMeetingId, setLoadedMeetingId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<HistoryDetailTab>(initialTab);
@@ -416,10 +425,21 @@ export function HistoryPage({
   const [searching, setSearching] = useState(false);
   const [searchSubmittedQuery, setSearchSubmittedQuery] = useState<string | null>(null);
   const [searchHits, setSearchHits] = useState<MeetingSearchHit[]>([]);
+  const [hitStatus, setHitStatus] = useState<'loading' | 'failed' | null>(null);
+  const hitRequest = useRef<AbortController | null>(null);
+  const cancelHitLookup = useCallback(() => {
+    hitRequest.current?.abort();
+    hitRequest.current = null;
+    setHitStatus(null);
+  }, []);
+  useEffect(() => {
+    cancelHitLookup();
+    return () => hitRequest.current?.abort();
+  }, [apiClient, selectedMeetingId, viewMode, cancelHitLookup]);
 
   // Delete confirmation Dialog
   const [confirmDeleteMeeting, setConfirmDeleteMeeting] =
-    useState<HistoryMeetingItem | null>(null);
+    useState<(Pick<MeetingHeader, 'id' | 'title'> & { error?: string }) | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   // Critical error banner
@@ -432,31 +452,40 @@ export function HistoryPage({
   const mountedRef = useRef(true);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const depositInFlightRef = useRef<Set<string>>(new Set());
-  const [source, setSource] = useState<CitationItem | null>(null);
-  const [preview, setPreview] = useState<RightPreviewState | null>(null);
-  const showSource = (cit: CitationItem) => {
+  const [selection, setSelection] = useState<{
+    citation: CitationItem;
+    meetingId: string | null;
+    client: typeof apiClient;
+  } | null>(null);
+  const [preview, setPreview] = useState<{ data?: KbDocumentPreviewResponse; error?: string } | null>(null);
+  // Never reissue an old citation request to a replacement local client.
+  const source = selection && selection.meetingId === selectedMeetingId && selection.client === apiClient
+    ? selection.citation : null;
+  const showSource = (citation: CitationItem) => {
     setPreview(null);
-    setSource(cit);
+    setSelection({ citation, meetingId: selectedMeetingId, client: apiClient });
   };
   useEffect(() => {
-    setSource(null);
+    setSelection(null);
     setPreview(null);
-  }, [selectedMeetingId]);
+  }, [selectedMeetingId, apiClient]);
   useEffect(() => {
     if (!source || !apiClient) return;
-    let active = true;
-    const initial = {
-      docId: source.doc_id, highlightChunkId: source.chunk_id, loading: false, data: null, error: null,
-    };
-    void apiClient.getDocumentDetail(source.doc_id).then((data) => {
-      if (!active) return;
+    if (!source.doc_id || !source.kb_id || !source.chunk_id || typeof source.version !== 'string') {
+      setPreview({ error: '无法确定原出处版本或归属。' });
+      return;
+    }
+    const controller = new AbortController();
+    const { signal } = controller;
+    void apiClient.getDocumentDetail(source.doc_id, signal).then((data) => {
+      if (signal.aborted) return;
       setPreview(matchesCitation(data, source)
-        ? { ...initial, data }
-        : { ...initial, error: '原出处已失效，文档或分块已变更。' });
+        ? { data }
+        : { error: '原出处已失效，文档或分块已变更。' });
     }).catch(() => {
-      if (active) setPreview({ ...initial, error: '原出处已失效或暂时不可用。' });
+      if (!signal.aborted) setPreview({ error: '原出处已失效或暂时不可用。' });
     });
-    return () => { active = false; };
+    return () => controller.abort();
   }, [source, apiClient]);
 
   const activeMeetingIdRef = useRef<string | null>(selectedMeetingId);
@@ -489,11 +518,12 @@ export function HistoryPage({
     if (!apiClient || typeof apiClient.listMeetings !== 'function') {
       return;
     }
+    cancelHitLookup();
     const reqId = ++listReqIdRef.current;
     setLoadingList(true);
     setError(null);
     try {
-      const res = await apiClient.listMeetings({ limit: 50, offset: 0 });
+      const res = await apiClient.listMeetings({ limit: HISTORY_PAGE_SIZE, offset: 0 });
       if (!mountedRef.current || listReqIdRef.current !== reqId) {
         return;
       }
@@ -504,7 +534,8 @@ export function HistoryPage({
         if (prev && (items.some((m) => m.id === prev) || externalMeetingMetaRef.current?.id === prev)) {
           return prev;
         }
-        return items[0]?.id ?? null;
+        // A refresh must never substitute another meeting as the review's evidence.
+        return reviewingRef.current ? null : items[0]?.id ?? null;
       });
     } catch (err) {
       if (mountedRef.current && listReqIdRef.current === reqId) {
@@ -515,7 +546,7 @@ export function HistoryPage({
         setLoadingList(false);
       }
     }
-  }, [apiClient]);
+  }, [apiClient, cancelHitLookup]);
 
   useEffect(() => {
     void loadMeetings();
@@ -740,22 +771,11 @@ export function HistoryPage({
     (
       meetingId: string,
       utteranceId: string | null,
-      meta?: { title: string; started_at: string | null; source_mode: string },
+      meta?: Omit<MeetingHeader, 'id'>,
     ) => {
+      cancelHitLookup();
       if (meta && !meetingsRef.current.some((m) => m.id === meetingId)) {
-        setExternalMeetingMeta({
-          id: meetingId,
-          title: meta.title || meetingId,
-          status: 'ended',
-          source_mode: meta.source_mode || 'live',
-          started_at: meta.started_at,
-          ended_at: null,
-          duration_s: 0,
-          speaker_count: 0,
-          utterance_count: 0,
-          segment_count: 0,
-          has_summary: false,
-        });
+        setExternalMeetingMeta({ ...meta, id: meetingId });
       }
       setViewMode('meetings');
       if (meetingId !== activeMeetingIdRef.current) {
@@ -771,7 +791,7 @@ export function HistoryPage({
         toast.info('该行动项未关联具体转写原句，已跳转至该场会议转写。');
       }
     },
-    [],
+    [cancelHitLookup],
   );
 
   const handleRunSearch = async (e?: React.FormEvent) => {
@@ -780,6 +800,7 @@ export function HistoryPage({
     if (!trimmed || !apiClient) {
       return;
     }
+    cancelHitLookup();
     const reqId = ++searchReqIdRef.current;
     setSearching(true);
     setError(null);
@@ -802,6 +823,7 @@ export function HistoryPage({
   };
 
   const handleClearSearch = () => {
+    cancelHitLookup();
     searchReqIdRef.current += 1;
     setSearchQuery('');
     setSearchSubmittedQuery(null);
@@ -811,7 +833,48 @@ export function HistoryPage({
     setHighlightedSegmentId(null);
   };
 
-  const handleClickSearchHit = (hit: MeetingSearchHit) => {
+  const handleClickSearchHit = async (hit: MeetingSearchHit) => {
+    if (!apiClient || searching) return;
+    cancelHitLookup();
+    const listed = meetings.find(row => row.id === hit.meeting_id);
+    let target = listed;
+    if (!target) {
+      // Search hits omit source_mode. Read only catalog pages, bounded by the
+      // original total and a deadline. Never issue detail reads for bystanders.
+      const controller = new AbortController();
+      hitRequest.current = controller;
+      const { signal } = controller;
+      setHitStatus('loading');
+      const timeout = setTimeout(() => {
+        if (signal.aborted) return;
+        controller.abort();
+        setHitStatus('failed');
+      }, 15_000);
+      try {
+        let end = totalMeetings;
+        // A local deletion shortens the first page before the next refresh.
+        for (let offset = meetings.length; offset < end; offset += HISTORY_PAGE_SIZE) {
+          const page = await apiClient.listMeetings({ limit: HISTORY_PAGE_SIZE, offset }, signal);
+          if (signal.aborted) return;
+          target = page.items.find(row => row.id === hit.meeting_id);
+          if (target || !page.items.length) break;
+          end = Math.min(end, page.total);
+        }
+      } catch {
+        if (!signal.aborted) setHitStatus('failed');
+        return;
+      } finally {
+        clearTimeout(timeout);
+        if (hitRequest.current === controller) hitRequest.current = null;
+      }
+    }
+    if (!target || !['live', 'mock', 'replay'].includes(target.source_mode) ||
+        (hit.started_at && target.started_at !== hit.started_at)) {
+      setHitStatus('failed');
+      return;
+    }
+    setHitStatus(null);
+    setExternalMeetingMeta(listed ? null : target);
     setViewMode('meetings');
     setSelectedMeetingId(hit.meeting_id);
     if (hit.hit_type === 'explanation') {
@@ -829,6 +892,7 @@ export function HistoryPage({
     if (!apiClient) {
       return;
     }
+    cancelHitLookup();
     setDeletingId(meetingId);
     setError(null);
     try {
@@ -842,14 +906,20 @@ export function HistoryPage({
       setMeetings(remaining);
       if (externalMeetingMetaRef.current?.id === meetingId) setExternalMeetingMeta(null);
       if (activeMeetingIdRef.current === meetingId) {
-        setSelectedMeetingId(reviewing ? null : remaining[0]?.id ?? null);
+        setSelectedMeetingId(reviewingRef.current ? null : remaining[0]?.id ?? null);
       }
       setSearchHits((prev) => prev.filter((hit) => hit.meeting_id !== meetingId));
       setTotalMeetings((prev) => Math.max(0, prev - 1));
       toast.success('历史会议及相关转写、解释与纪要已永久删除');
     } catch (err) {
       if (mountedRef.current) {
-        setError(formatError(err));
+        const message = err instanceof ApiClientError && err.status === 409
+          ? '会议正在进行或已暂停，请先结束会议再删除。'
+          : err instanceof ApiClientError && err.status === 404
+            ? '未找到该会议，请关闭对话框并刷新列表。'
+            : '删除会议失败，请检查本地服务后重试。';
+        setConfirmDeleteMeeting(current => current?.id === meetingId
+          ? { ...current, error: message } : current);
       }
     } finally {
       if (mountedRef.current) {
@@ -1407,7 +1477,7 @@ export function HistoryPage({
           )}
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-44" data-testid="history-export-menu">
+      <DropdownMenuContent align="end" className="w-[270px]" data-testid="history-export-menu">
         <DropdownMenuLabel>{hasSummary ? '纪要' : '纪要（尚未生成）'}</DropdownMenuLabel>
         <DropdownMenuItem
           data-testid="history-export-summary-md"
@@ -1471,6 +1541,7 @@ export function HistoryPage({
           <span>Markdown</span>
           <DropdownMenuShortcut>.md</DropdownMenuShortcut>
         </DropdownMenuItem>
+        <div className="m-1 rounded-lg bg-canvas px-3 py-2 text-xs text-ink-secondary">本机生成，不含解释与追问记录。待办请从「行动项」导出。</div>
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -1545,11 +1616,11 @@ export function HistoryPage({
                 data-testid="history-sidebar-mode-review"
                 disabled={editingSummary}
                 title={editingSummary ? '请先保存或取消纪要编辑' : '本地需求评审'}
-                aria-pressed={viewMode === 'review'}
+                aria-pressed={reviewing}
                 onClick={() => setViewMode('review')}
                 className={cn(
                   'flex-1 rounded-[6px] py-1 font-medium transition-colors',
-                  viewMode === 'review'
+                  reviewing
                     ? 'bg-surface font-semibold text-brand shadow-sm dark:text-brand-hover'
                     : 'text-ink-secondary hover:text-ink-primary',
                 )}
@@ -1569,13 +1640,14 @@ export function HistoryPage({
                 value={searchQuery}
                 onChange={(e) => {
                   const nextValue = e.target.value;
+                  cancelHitLookup();
                   setSearchQuery(nextValue);
                   if (nextValue === '' && searchSubmittedQuery !== null) {
                     handleClearSearch();
                   }
                 }}
-                placeholder="搜索会议主题、纪要或转写..."
-                aria-label="搜索历史会议"
+                placeholder="搜索转写或人话解释"
+                aria-label="搜索转写或人话解释"
                 className="min-w-0 flex-1 bg-transparent text-[13px] leading-[18px] text-ink-primary placeholder:text-ink-muted focus:outline-none"
               />
               {searchQuery.length > 0 || searchSubmittedQuery !== null ? (
@@ -1625,6 +1697,14 @@ export function HistoryPage({
                 </button>
               </div>
 
+              {hitStatus === 'loading' && (
+                <p role="status" className="px-3 py-2 text-xs text-ink-muted">正在定位历史会议…</p>
+              )}
+              {hitStatus === 'failed' && (
+                <p role="alert" className="px-3 py-2 text-xs text-status-danger">
+                  无法核对该场会议，请刷新列表后重新搜索。
+                </p>
+              )}
               <div className="flex-1 space-y-1.5 overflow-y-auto p-2">
                 {searchHits.length === 0 ? (
                   <div className="px-3 py-10 text-center text-xs text-ink-muted">
@@ -1636,7 +1716,8 @@ export function HistoryPage({
                       key={`${hit.meeting_id}-${hit.hit_type}-${hit.utterance_id ?? hit.segment_id ?? idx}`}
                       type="button"
                       data-testid={`search-hit-${idx}`}
-                      onClick={() => handleClickSearchHit(hit)}
+                      disabled={!apiClient || searching}
+                      onClick={() => void handleClickSearchHit(hit)}
                       className="flex w-full flex-col gap-1 rounded-lg border border-hairline bg-surface p-2.5 text-left text-xs transition-colors hover:border-brand/40 hover:bg-brand-soft/40"
                     >
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -1676,7 +1757,7 @@ export function HistoryPage({
                 <HistoryListSkeleton rows={4} label="正在加载历史会议…" />
               ) : meetings.length === 0 ? (
                 <div className="px-3 py-10 text-center text-xs leading-relaxed text-ink-muted">
-                  暂无历史会议记录，可先在「实时会议」页开始监听或导入模拟会议。
+                  暂无历史会议记录。
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -1692,7 +1773,7 @@ export function HistoryPage({
 
                       <div className="mt-1 space-y-1">
                         {group.items.map((item) => {
-                          const selected = item.id === selectedMeetingId;
+                          const selected = item.id === selectedMeetingId && viewMode !== 'all_actions';
 
                           return (
                             <div
@@ -1709,6 +1790,8 @@ export function HistoryPage({
                                 type="button"
                                 aria-pressed={selected}
                                 onClick={() => {
+                                  if (viewMode === 'all_actions') setViewMode('meetings');
+                                  setExternalMeetingMeta(null);
                                   setSelectedMeetingId(item.id);
                                   setHighlightedUtteranceId(null);
                                   setHighlightedSegmentId(null);
@@ -1820,7 +1903,7 @@ export function HistoryPage({
                 </span>
               </div>
             </div>
-          ) : viewMode === 'review' && ReviewWorkspace ? (
+          ) : reviewing && ReviewWorkspace ? (
             <Suspense fallback={<div role="status" className="p-6 text-sm text-ink-secondary">正在加载本地评审…</div>}>
               <ReviewWorkspace
                 api={apiClient}
@@ -1840,8 +1923,8 @@ export function HistoryPage({
             <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-hairline bg-surface p-8">
               <Ling pose="listen" size={116} />
               <EmptyState className="py-4"
-                title="选择一场历史会议"
-                description="在左侧点击任意历史会议，即可查阅会后纪要、人话解释、转写原文与追问记录。"
+                title={totalMeetings ? '选择一场历史会议' : '还没有历史会议'}
+                description="会议结束后，可以在这里查阅转写、解释、追问和纪要。"
               />
             </div>
           ) : (
@@ -1857,8 +1940,12 @@ export function HistoryPage({
                     </h1>
                     <div className="ling-history-meta">
                       <span><CalendarDays size={15} />{formatIsoTime(selectedMeeting.started_at)}</span>
-                      <span><Clock size={15} />时长 {formatDurationMs((selectedMeeting.duration_s ?? 0) * 1000)}</span>
-                      <span><Users size={15} />{selectedMeeting.speaker_count} 位说话人</span>
+                      {selectedMeeting.duration_s != null && (
+                        <span><Clock size={15} />时长 {formatDurationMs(selectedMeeting.duration_s * 1000)}</span>
+                      )}
+                      {selectedMeeting.speaker_count != null && (
+                        <span><Users size={15} />{selectedMeeting.speaker_count} 位说话人</span>
+                      )}
                       {selectedMeeting.source_mode === 'mock' ? (
                         <Badge
                           variant="warning"
@@ -1872,10 +1959,12 @@ export function HistoryPage({
                         <Badge variant="default" size="sm" shape="pill">
                           导入回放数据
                         </Badge>
-                      ) : (
+                      ) : selectedMeeting.source_mode === 'live' ? (
                         <Badge variant="success" size="sm" shape="pill">
-                          真实采集会议
+                          实时采集
                         </Badge>
+                      ) : (
+                        <span>来源未知</span>
                       )}
                     </div>
                   </div>
@@ -1954,7 +2043,7 @@ export function HistoryPage({
                     ))}
                   </div>
                   <div className="ling-history-commands">
-                    {summary ? (
+                    {activeTab === 'summary' && summary ? (
                       <>
                         <button
                           type="button"
@@ -2091,34 +2180,40 @@ export function HistoryPage({
                               <FileText className="h-5 w-5 text-brand dark:text-brand-hover" />
                             }
                             title="该会议尚未生成会议纪要"
-                            description="选择内置纪要模板后，基于转写、语义解释与知识库引用出处生成结构化 Markdown 会议纪要。"
+                            description="选择适合本场会议的结构，再生成第一版纪要。"
                             action={
-                              <div className="flex flex-wrap items-center justify-center gap-2">
-                                <select
-                                  aria-label="选择纪要模板"
-                                  data-testid="history-summary-template-select"
-                                  value={selectedTemplateId}
-                                  onChange={(e) =>
-                                    setSelectedTemplateId(e.target.value as SummaryTemplateId)
-                                  }
-                                  className="h-9 rounded-md border border-hairline bg-surface px-2.5 text-xs text-ink-primary"
-                                >
-                                  {SUMMARY_TEMPLATE_OPTIONS.map((opt) => (
-                                    <option key={opt.id} value={opt.id}>
-                                      {opt.label}（{opt.sectionCount} 节）
-                                    </option>
-                                  ))}
-                                </select>
-                                <Button
-                                  variant="primary"
-                                  size="md"
-                                  data-testid="history-generate-summary-btn"
-                                  disabled={!apiClient}
-                                  onClick={() => void handleGenerateSummary(false)}
-                                >
-                                  <Sparkles className="h-4 w-4" />
-                                  <span>一键生成会议纪要</span>
-                                </Button>
+                              <div className="space-y-3">
+                                <div className="flex flex-wrap items-center justify-center gap-2">
+                                  <select
+                                    aria-label="选择纪要模板"
+                                    data-testid="history-summary-template-select"
+                                    value={selectedTemplateId}
+                                    onChange={(e) =>
+                                      setSelectedTemplateId(e.target.value as SummaryTemplateId)
+                                    }
+                                    className="h-9 rounded-md border border-hairline bg-surface px-2.5 text-xs text-ink-primary"
+                                  >
+                                    {SUMMARY_TEMPLATE_OPTIONS.map((opt) => (
+                                      <option key={opt.id} value={opt.id}>
+                                        {opt.label}（{opt.sectionCount} 节）
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <Button
+                                    variant="primary"
+                                    size="md"
+                                    data-testid="history-generate-summary-btn"
+                                    disabled={!apiClient}
+                                    onClick={() => void handleGenerateSummary(false)}
+                                  >
+                                    <Sparkles className="h-4 w-4" />
+                                    <span>一键生成会议纪要</span>
+                                  </Button>
+                                </div>
+                                <div className="max-w-lg rounded-xl bg-subtle px-4 py-3 text-xs leading-6 text-ink-secondary">
+                                  <strong>{getSummaryTemplateOption(selectedTemplateId)?.description}</strong>
+                                  <p>{getSummaryTemplateOption(selectedTemplateId)?.headings.join('、')}</p>
+                                </div>
                               </div>
                             }
                           />
@@ -2154,12 +2249,15 @@ export function HistoryPage({
                                 >
                                   {getSummaryTemplateLabel(summary.template_id)}
                                 </Badge>
-                                <span
+                                {editingSummary && (
+                                  <strong>编辑 Markdown{summaryDraft !== summary.content_md ? ' · 有未保存的修改' : ''}</strong>
+                                )}
+                                {typeof summary.revision === 'number' && <span
                                   data-testid="summary-revision-badge"
                                   className="tabular-nums-strict font-mono text-[11px] text-ink-muted"
                                 >
                                   v{summary.revision}
-                                </span>
+                                </span>}
                                 {summary.is_mock ? (
                                   <MockModeBadge compact label="模拟纪要（非真实云端）" />
                                 ) : null}
@@ -2174,7 +2272,7 @@ export function HistoryPage({
                                   </Badge>
                                 ) : null}
                                 <span className="tabular-nums-strict text-[11.5px] text-ink-muted">
-                                  {summary.provider}/{summary.model} · 更新于{' '}
+                                  <span className={editingSummary ? undefined : 'ling-summary-model'}>{summary.provider}/{summary.model} · </span>更新于{' '}
                                   {formatIsoTime(summary.updated_at)}
                                 </span>
                               </div>
@@ -2240,6 +2338,7 @@ export function HistoryPage({
                               <div className="bg-surface">
                                 <textarea
                                   data-testid="history-summary-editor"
+                                  aria-label="纪要 Markdown 正文"
                                   value={summaryDraft}
                                   onChange={(e) => setSummaryDraft(e.target.value)}
                                   rows={20}
@@ -2247,9 +2346,11 @@ export function HistoryPage({
                                 />
                               </div>
                             ) : (
-                              <div data-testid="history-summary-preview" className="w-full">
-                                <SummaryPaper summary={summary} />
-                              </div>
+                              <SummaryReader
+                                key={summary.revision}
+                                summary={summary}
+                                onShowTranscript={() => setActiveTab('transcript')}
+                              />
                             )}
                           </div>
                       )}
@@ -2342,7 +2443,7 @@ export function HistoryPage({
                                       }
                                       className="text-[13px] leading-[21px] text-ink-primary"
                                     />
-                                    {exp && seg.status === 'done' ? (
+                                    {exp ? (
                                       <CitationList
                                         citations={exp.citations}
                                         text={exp.verbosity === 'concise' ? '' : exp.sections.relation}
@@ -2406,6 +2507,7 @@ export function HistoryPage({
                                 >
                                   {u.speaker_name}
                                 </span>
+                                {isHighlighted && <Badge variant="brand">{searchSubmittedQuery ? '搜索命中' : '关联原句'}</Badge>}
                                 <span className="ml-auto rounded-md bg-subtle px-1.5 py-0.5 text-[10px] text-ink-muted">
                                   {u.channel === 'mic' ? '我 · 麦克风' : '他人 · 扬声器'}
                                 </span>
@@ -2498,15 +2600,16 @@ export function HistoryPage({
           )}
         </section>
 
-        <Dialog open={source !== null} onOpenChange={(open) => { if (!open) setSource(null); }}>
-          <DialogContent className="flex h-[75vh] max-w-3xl flex-col">
-            <DialogHeader>
-              <DialogTitle>查看原出处</DialogTitle>
-              <DialogDescription>{source?.doc_name} · {source?.version} · {source?.heading_path}</DialogDescription>
-            </DialogHeader>
-            {preview ? <PrdPreviewBody preview={preview} testIdPrefix="history" /> : <span>正在定位原文…</span>}
-          </DialogContent>
-        </Dialog>
+        {source && (
+          <DocumentPreviewDrawer
+            open
+            loading={!preview}
+            data={preview?.data ?? null}
+            error={preview?.error ?? null}
+            highlightChunkId={source.chunk_id}
+            onClose={() => setSelection(null)}
+          />
+        )}
 
         {/* Delete Meeting Confirmation Radix Dialog */}
         <Dialog
@@ -2521,9 +2624,13 @@ export function HistoryPage({
             <DialogHeader>
               <DialogTitle>确认永久删除此会议？</DialogTitle>
               <DialogDescription className="text-xs leading-relaxed">
-                删除「{confirmDeleteMeeting?.title || confirmDeleteMeeting?.id}」后，关联的全部语音转写、人话解释、追问记录与会议纪要将被永久移除，且无法恢复。
+                删除「{confirmDeleteMeeting?.title || confirmDeleteMeeting?.id}」后，关联的全部语音转写、人话解释、追问记录、会议纪要、行动项与用量记录将被永久移除，且无法恢复。
+                {import.meta.env.MODE === 'j4' && '以此会议为依据的本机决定版本及后续修订和回执也会一并清除，旧版本不会恢复生效。'}
               </DialogDescription>
             </DialogHeader>
+            {confirmDeleteMeeting?.error && !deletingId && (
+              <p role="alert" className="text-sm text-status-danger">{confirmDeleteMeeting.error}</p>
+            )}
             <DialogFooter>
               <Button
                 variant="secondary"

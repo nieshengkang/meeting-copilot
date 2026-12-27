@@ -12,7 +12,6 @@
   border-radius: 6px;
 }
 .ling-float-symbol > svg { width: 13px; height: 13px; }
-.ling-float-drawer { flex: 0 1 66%; }
 @media (max-width: 370px) {
   .ling-float-tabs { padding-inline: 8px; }
   .ling-float-tabs button { padding-inline: 4px; }

@@ -43,6 +43,8 @@ export interface KnowledgeBaseSidebarPanelProps {
   disabled?: boolean;
   loading?: boolean;
   onRefresh?: () => Promise<void>;
+  onReindex?: (id: string) => Promise<void>;
+  reindexingKbIds?: Record<string, boolean>;
   onSelectKb: (kbId: string) => void;
   onCreateKb: (name: string, description: string) => Promise<void>;
   onRenameKb: (kbId: string, name: string, description: string) => Promise<void>;
@@ -115,6 +117,8 @@ export function KnowledgeBaseSidebarPanel({
   disabled = false,
   loading = false,
   onRefresh,
+  onReindex,
+  reindexingKbIds,
   onSelectKb,
   onCreateKb,
   onRenameKb,
@@ -277,141 +281,156 @@ export function KnowledgeBaseSidebarPanel({
               暂无知识库，请点击下方「新建知识库」创建
             </div>
           ) : (
-            kbs.map((kb, idx) => {
-              const isSelected = kb.id === selectedKbId;
-              const isDefault = kb.id === 'default';
-
+            [true, false].map((enabled) => {
+              const group = kbs.filter((kb) => kb.enabled === enabled);
+              if (!group.length) return null;
+              const label = enabled ? '已启用' : '已停用';
               return (
-                <div
-                  key={kb.id}
-                  data-testid={`kb-item-${kb.id}`}
-                  className={cn(
-                    'group relative flex items-start gap-[9px] rounded-[12px] border p-[10px] transition-all',
-                    isSelected
-                      ? 'border-[#BFDBFE] bg-[#EFF6FF]/95 shadow-[0_2px_10px_rgba(37,99,235,0.08)] dark:border-callout-border dark:bg-brand-soft'
-                      : 'border-[#E8EEF8] bg-surface hover:border-[#D5E1F2] hover:bg-subtle/40 dark:border-hairline',
-                  )}
-                >
-                  <button
-                    type="button"
-                    onClick={() => select(kb.id)}
-                    className="mt-0.5 shrink-0 focus:outline-none"
-                    tabIndex={-1}
-                    aria-hidden="true"
-                  >
-                    <Folder3DIcon variantIdx={idx} />
-                  </button>
+                <section key={label} aria-label={label} className="space-y-2">
+                  <h3 className="pl-1 text-xs text-ink-muted">{label} · {group.length}</h3>
+                  {group.map((kb, idx) => {
+                    const isSelected = kb.id === selectedKbId;
+                    const isDefault = kb.id === 'default';
 
-                  <div className="min-w-0 flex-1 space-y-[5px]">
-                    <div className="flex items-center justify-between gap-1">
-                      <button
-                        type="button"
-                        onClick={() => select(kb.id)}
-                        className="flex min-w-0 flex-1 items-center gap-1 text-left focus:outline-none"
+                    return (
+                      <div
+                        key={kb.id}
+                        data-testid={`kb-item-${kb.id}`}
+                        className={cn(
+                          'group relative flex items-start gap-[9px] rounded-[12px] border p-[10px] transition-all',
+                          isSelected
+                            ? 'border-[#BFDBFE] bg-[#EFF6FF]/95 shadow-[0_2px_10px_rgba(37,99,235,0.08)] dark:border-callout-border dark:bg-brand-soft'
+                            : 'border-[#E8EEF8] bg-surface hover:border-[#D5E1F2] hover:bg-subtle/40 dark:border-hairline',
+                        )}
                       >
-                        <span
-                          className={cn(
-                            'truncate text-[13px] leading-[18px]',
-                            isSelected
-                              ? 'font-bold text-[#2563EB] dark:text-brand-hover'
-                              : 'font-semibold text-ink-primary',
-                          )}
+                        <button
+                          type="button"
+                          onClick={() => select(kb.id)}
+                          className="mt-0.5 shrink-0 focus:outline-none"
+                          tabIndex={-1}
+                          aria-hidden="true"
                         >
-                          {kb.name}
-                        </span>
-                        {kb.needs_reindex ? (
-                          <AlertTriangle
-                            className="h-3.5 w-3.5 shrink-0 text-status-warning"
-                            aria-label="需要重建索引"
-                          />
-                        ) : null}
-                      </button>
+                          <Folder3DIcon variantIdx={idx} />
+                        </button>
 
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
+                        <div className="min-w-0 flex-1 space-y-[5px]">
+                          <div className="flex items-center justify-between gap-1">
+                            <button
+                              type="button"
+                              onClick={() => select(kb.id)}
+                              className="flex min-w-0 flex-1 items-center gap-1 text-left focus:outline-none"
+                            >
+                              <span
+                                className={cn(
+                                  'truncate text-[13px] leading-[18px]',
+                                  isSelected
+                                    ? 'font-bold text-[#2563EB] dark:text-brand-hover'
+                                    : 'font-semibold text-ink-primary',
+                                )}
+                              >
+                                {kb.name}
+                              </span>
+                              {kb.needs_reindex ? (
+                                <AlertTriangle
+                                  className="h-3.5 w-3.5 shrink-0 text-status-warning"
+                                  aria-label="需要重建索引"
+                                />
+                              ) : null}
+                            </button>
+
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <button
+                                  type="button"
+                                  disabled={disabled}
+                                  data-testid={`kb-menu-trigger-${kb.id}`}
+                                  aria-label={`更多操作 ${kb.name}`}
+                                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-ink-muted transition-all hover:bg-surface/80 hover:text-ink-primary focus:outline-none focus:ring-2 focus:ring-brand/30 disabled:opacity-30"
+                                >
+                                  <MoreHorizontal className="h-3.5 w-3.5" />
+                                </button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end" className="w-44">
+                                <DropdownMenuItem
+                                  data-testid={`kb-menu-rename-${kb.id}`}
+                                  onSelect={() => openRenameDialog(kb)}
+                                >
+                                  <Edit3 className="h-3.5 w-3.5 text-ink-muted" />
+                                  <span>重命名</span>
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  data-testid={`kb-menu-toggle-${kb.id}`}
+                                  onSelect={() => void onToggleKbEnabled(kb.id, !kb.enabled)}
+                                >
+                                  <Power className="h-3.5 w-3.5 text-ink-muted" />
+                                  <span>{kb.enabled ? '停用知识库' : '启用知识库'}</span>
+                                </DropdownMenuItem>
+                                {onReindex && (
+                                  <DropdownMenuItem disabled={reindexingKbIds?.[kb.id]} onSelect={() => void onReindex(kb.id)}>
+                                    <RefreshCw className="h-3.5 w-3.5 text-ink-muted" /> 重建索引
+                                  </DropdownMenuItem>
+                                )}
+                                <DropdownMenuSeparator />
+                                {isDefault ? (
+                                  <DropdownMenuItem
+                                    disabled
+                                    aria-label="默认知识库不可删除"
+                                    data-testid={`kb-menu-protected-${kb.id}`}
+                                  >
+                                    <Lock className="h-3.5 w-3.5 text-ink-muted" />
+                                    <span>默认库不可删除</span>
+                                  </DropdownMenuItem>
+                                ) : (
+                                  <DropdownMenuItem
+                                    aria-label={`删除 ${kb.name}`}
+                                    data-testid={`kb-menu-delete-${kb.id}`}
+                                    onSelect={() => setDeletingKb(kb)}
+                                    className="text-status-danger focus:bg-status-danger/10 focus:text-status-danger"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                    <span>删除知识库</span>
+                                  </DropdownMenuItem>
+                                )}
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+
+                            <div onClick={(e) => e.stopPropagation()} className="shrink-0">
+                              <Switch
+                                checked={kb.enabled}
+                                disabled={disabled}
+                                aria-label={`${kb.enabled ? '停用' : '启用'}知识库 ${kb.name}`}
+                                onCheckedChange={(checked) => void onToggleKbEnabled(kb.id, checked)}
+                              />
+                            </div>
+                          </div>
+
                           <button
                             type="button"
-                            disabled={disabled}
-                            data-testid={`kb-menu-trigger-${kb.id}`}
-                            aria-label={`更多操作 ${kb.name}`}
-                            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-ink-muted transition-all hover:bg-surface/80 hover:text-ink-primary focus:outline-none focus:ring-2 focus:ring-brand/30 disabled:opacity-30"
+                            onClick={() => select(kb.id)}
+                            className="flex w-full items-center justify-between gap-1.5 text-left focus:outline-none"
                           >
-                            <MoreHorizontal className="h-3.5 w-3.5" />
+                            <span className="tabular-nums-strict truncate text-[11px] font-normal leading-[15px] text-ink-secondary">
+                              {kb.doc_count} 篇 · {kb.chunk_count} 块
+                            </span>
+                            <span className="inline-flex shrink-0 items-center gap-[3px] text-[10.5px] font-medium leading-[15px]">
+                              {kb.enabled ? (
+                                <>
+                                  <img src={dotIndexed} alt="" width={6} height={6} />
+                                  <span className="text-status-success">已启用</span>
+                                </>
+                              ) : (
+                                <>
+                                  <span className="h-[6px] w-[6px] rounded-full bg-ink-muted/50" />
+                                  <span className="text-ink-muted">已停用</span>
+                                </>
+                              )}
+                            </span>
                           </button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-44">
-                          <DropdownMenuItem
-                            data-testid={`kb-menu-rename-${kb.id}`}
-                            onSelect={() => openRenameDialog(kb)}
-                          >
-                            <Edit3 className="h-3.5 w-3.5 text-ink-muted" />
-                            <span>重命名</span>
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            data-testid={`kb-menu-toggle-${kb.id}`}
-                            onSelect={() => void onToggleKbEnabled(kb.id, !kb.enabled)}
-                          >
-                            <Power className="h-3.5 w-3.5 text-ink-muted" />
-                            <span>{kb.enabled ? '停用知识库' : '启用知识库'}</span>
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          {isDefault ? (
-                            <DropdownMenuItem
-                              disabled
-                              aria-label="默认知识库不可删除"
-                              data-testid={`kb-menu-protected-${kb.id}`}
-                            >
-                              <Lock className="h-3.5 w-3.5 text-ink-muted" />
-                              <span>默认库不可删除</span>
-                            </DropdownMenuItem>
-                          ) : (
-                            <DropdownMenuItem
-                              aria-label={`删除 ${kb.name}`}
-                              data-testid={`kb-menu-delete-${kb.id}`}
-                              onSelect={() => setDeletingKb(kb)}
-                              className="text-status-danger focus:bg-status-danger/10 focus:text-status-danger"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                              <span>删除知识库</span>
-                            </DropdownMenuItem>
-                          )}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-
-                      <div onClick={(e) => e.stopPropagation()} className="shrink-0">
-                        <Switch
-                          checked={kb.enabled}
-                          disabled={disabled}
-                          aria-label={`${kb.enabled ? '停用' : '启用'}知识库 ${kb.name}`}
-                          onCheckedChange={(checked) => void onToggleKbEnabled(kb.id, checked)}
-                        />
+                        </div>
                       </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => select(kb.id)}
-                      className="flex w-full items-center justify-between gap-1.5 text-left focus:outline-none"
-                    >
-                      <span className="tabular-nums-strict truncate text-[11px] font-normal leading-[15px] text-ink-secondary">
-                        {kb.doc_count} 篇 · {kb.chunk_count} 块
-                      </span>
-                      <span className="inline-flex shrink-0 items-center gap-[3px] text-[10.5px] font-medium leading-[15px]">
-                        {kb.enabled ? (
-                          <>
-                            <img src={dotIndexed} alt="" width={6} height={6} />
-                            <span className="text-status-success">已启用</span>
-                          </>
-                        ) : (
-                          <>
-                            <span className="h-[6px] w-[6px] rounded-full bg-ink-muted/50" />
-                            <span className="text-ink-muted">已停用</span>
-                          </>
-                        )}
-                      </span>
-                    </button>
-                  </div>
-                </div>
+                    );
+                  })}
+                </section>
               );
             })
           )}
@@ -423,7 +442,7 @@ export function KnowledgeBaseSidebarPanel({
       {activeEmbedding ? (() => {
         const selectedKb = kbs.find((kb) => kb.id === selectedKbId) ?? kbs[0] ?? null;
         const dimSuffix =
-          selectedKb && selectedKb.embedding_dim > 0
+          selectedKb && !selectedKb.needs_reindex && selectedKb.embedding_dim > 0
             ? ` · ${selectedKb.embedding_dim}d`
             : '';
         return (
@@ -630,7 +649,7 @@ export function KnowledgeBaseSidebarPanel({
           <DialogHeader>
             <DialogTitle>确认删除知识库？</DialogTitle>
             <DialogDescription className="text-xs leading-relaxed">
-              删除「{deletingKb?.name}」将永久移除该库下的所有文档、切分片段与业务术语，此操作不可撤销。
+              删除「{deletingKb?.name}」将永久移除该库的 {deletingKb?.doc_count} 篇文档、{deletingKb?.chunk_count} 个片段和所有业务术语。删除后无法恢复。如果只是暂时不用，可以取消后选择停用。
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

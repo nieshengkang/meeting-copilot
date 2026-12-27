@@ -49,8 +49,15 @@ export function Sidebar({
       <button type="button" key={label} onClick={action}
         data-testid={tab ? `nav-item-${tab}` : shortcut === 'Ctrl K' ? 'sidebar-command-palette' : undefined}
         aria-current={active ? 'page' : undefined} aria-label={label}
-        className={cn('ling-nav-item app-no-drag', shortcut === 'Ctrl K' && 'ling-nav-search')}>
+        className={cn('ling-nav-item relative app-no-drag', shortcut === 'Ctrl K' && 'ling-nav-search')}>
         <Icon size={18} strokeWidth={1.8} aria-hidden />
+        {folded && <span className="sr-only">{label}</span>}
+        {folded && (welcome || pending) && (
+          <span data-testid={welcome ? 'sidebar-badge-welcome' : 'sidebar-badge-settings-pending'}
+            className={cn('absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full', active ? 'bg-white' : 'bg-status-warning')}>
+            <span className="sr-only">{welcome ? '欢迎' : '待配'}</span>
+          </span>
+        )}
         {!folded && <>
           <span className="mr-auto truncate">{label}</span>
           {shortcut && <kbd>{shortcut}</kbd>}
@@ -64,7 +71,7 @@ export function Sidebar({
     return folded ? (
       <Tooltip key={label}>
         <TooltipTrigger asChild>{item}</TooltipTrigger>
-        <TooltipContent side="right">{label} {shortcut}</TooltipContent>
+        <TooltipContent side="right">{label} {shortcut} {welcome ? '欢迎' : pending ? '待配' : null}</TooltipContent>
       </Tooltip>
     ) : item;
   }
@@ -73,7 +80,7 @@ export function Sidebar({
     <TooltipProvider delayDuration={200}>
       <aside data-testid="app-sidebar" data-collapsed={folded}
         className={cn('ling-sidebar relative flex shrink-0 select-none flex-col border-r border-hairline',
-          folded ? 'w-[64px] px-2' : 'w-[214px] px-[15px]')}>
+          folded ? 'w-[80px] px-3' : 'w-[205px] px-3')}>
         <div className="app-drag-region flex h-16 shrink-0 items-center justify-center gap-2.5 whitespace-nowrap text-[17px] font-bold tracking-tight">
           <img src={mark} width={35} height={35} draggable={false} alt={folded ? 'Meeting Copilot' : ''} />
           {!folded && 'Meeting Copilot'}
@@ -83,7 +90,7 @@ export function Sidebar({
           className="app-no-drag absolute left-[calc(100%+20px)] top-4 z-20 grid h-8 w-8 place-items-center rounded-lg text-ink-muted transition-colors hover:bg-brand-soft hover:text-brand">
           <ToggleIcon size={18} />
         </button>
-        {onOpenCommandPalette && row('快捷命令', Search, onOpenCommandPalette, undefined, 'Ctrl K')}
+        {!folded && onOpenCommandPalette && row('快捷命令', Search, onOpenCommandPalette, undefined, 'Ctrl K')}
         <nav className="flex flex-col gap-1.5" aria-label="主导航">
           {(Object.keys(NAV_TITLES) as NavTab[]).map(tab =>
             row(NAV_TITLES[tab], icons[tab], () => onSelectTab(tab), tab))}

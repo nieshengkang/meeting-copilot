@@ -89,6 +89,10 @@ import {
   type UpdateStateSnapshot,
 } from './updater';
 
+declare const J4_BUILD_ENABLED: boolean;
+const memoryDesktop: typeof import('./decisionMemoryDesktop') | undefined =
+  typeof J4_BUILD_ENABLED !== 'undefined' && J4_BUILD_ENABLED ? require('./decisionMemoryDesktop') : undefined;
+let resetMemory: (() => void) | undefined;
 let mainWindow: BrowserWindow | null = null;
 let splashWindow: BrowserWindow | null = null;
 let startupCoordinator: SplashHandoffCoordinator | null = null;
@@ -1788,12 +1792,14 @@ function createMainWindow(options: { showImmediately?: boolean } = {}): BrowserW
       nodeIntegration: false,
       sandbox: true,
       webSecurity: true,
+      ...(candidate && { devTools: false, additionalArguments: candidate.enabled ? ['--j4-main'] : [] }),
     },
   });
 
   win.setMenuBarVisibility(false);
 
-  if (!app.isPackaged) {
+  if (candidate?.enabled) resetMemory = memoryDesktop!.bindDecisionWindow(win, () => backendManager?.memoryWire);
+  if (!app.isPackaged && !candidate) {
     win.webContents.on('before-input-event', (event, input) => {
       if (
         input.type === 'keyDown' &&
@@ -1970,7 +1976,7 @@ async function bootstrap(): Promise<void> {
   const splashDisabled = process.env.MC_DISABLE_SPLASH === '1';
 
   const userDataDir = app.getPath('userData');
-  dataDir = process.env.MC_DATA_DIR ?? path.join(userDataDir, 'data');
+  dataDir = candidate?.dataDir ?? process.env.MC_DATA_DIR ?? path.join(userDataDir, 'data');
   desktopPrefsPath = path.join(userDataDir, 'desktop-prefs.json');
   desktopPrefs = loadDesktopPrefs(desktopPrefsPath);
   currentWindowTheme = resolveInitialWindowTheme(
@@ -1989,7 +1995,7 @@ async function bootstrap(): Promise<void> {
     createElectronCryptoProvider(safeStorage),
   );
 
-  currentRuntimeProfile = resolveDesktopRuntimeProfile(
+  currentRuntimeProfile = candidate ? 'production' : resolveDesktopRuntimeProfile(
     process.env.MC_RUNTIME_PROFILE,
     app.isPackaged,
   );
@@ -2010,7 +2016,8 @@ async function bootstrap(): Promise<void> {
     externalBackendUrl: process.env.MC_BACKEND_URL,
     authToken: process.env.MC_AUTH_TOKEN,
     pythonBin: process.env.MC_PYTHON_BIN,
-    packagedExecutable: resolvePackagedBackendExecutable(),
+    packagedExecutable: candidate?.executable ?? resolvePackagedBackendExecutable(),
+    ...(candidate && { candidate, backendArgs: ['--j4-candidate'] }),
     backendCwd: process.env.MC_BACKEND_CWD,
     logLevel: process.env.MC_LOG_LEVEL ?? 'INFO',
     runtimeProfile: currentRuntimeProfile,
@@ -2018,7 +2025,8 @@ async function bootstrap(): Promise<void> {
     fileLogger: mainFileLogger,
   });
 
-  backendManager.onChange(() => {
+  backendManager.onChange((state) => {
+    if (state.state !== 'ready') resetMemory?.();
     broadcastStatus();
   });
 
@@ -2055,7 +2063,7 @@ async function bootstrap(): Promise<void> {
   await startBackendWithSplashFeedback({ isRetry: false });
 
   // Wave 18 / M18-FE-003：启动后 30 秒静默检查一次，之后每 4 小时检查
-  initAppUpdater();
+  if (!candidate) initAppUpdater();
 }
 
 // Ensure Windows system/corporate proxies never intercept local loopback REST/WS traffic
@@ -2067,7 +2075,7 @@ if (process.platform === 'win32') {
 
 // Isolate packaged production userData cleanly under %APPDATA%\Meeting Copilot\
 // while respecting explicit --user-data-dir overrides used by isolated test launches.
-if (app.isPackaged) {
+if (app.isPackaged && !memoryDesktop) {
   app.setName('Meeting Copilot');
   const hasExplicitUserDataDir = process.argv.some(
     (arg) => arg === '--user-data-dir' || arg.startsWith('--user-data-dir='),
@@ -2077,6 +2085,7 @@ if (app.isPackaged) {
   }
 }
 
+const candidate = memoryDesktop?.isolate();
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
   app.quit();

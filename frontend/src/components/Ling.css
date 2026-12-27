@@ -55,3 +55,18 @@
   .ling-chip { display: none; }
   .ling-portrait > img { width: 94%; }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .ling-portrait > img, .ling-portrait .ling-chip {
+    transition: transform 370ms cubic-bezier(.17,.74,.3,1);
+  }
+  .ling-portrait > img {
+    transform: perspective(1400px) rotateX(var(--pitch, 0deg)) rotateY(var(--turn, 0deg));
+  }
+  .ling-portrait .ling-chip {
+    transform: perspective(1000px) rotateX(var(--pitch, 0deg)) rotateY(var(--turn, 0deg)) translateZ(40px) rotate(-12deg);
+  }
+  .ling-portrait .ling-chip-right {
+    transform: perspective(1000px) rotateX(var(--pitch, 0deg)) rotateY(var(--turn, 0deg)) translateZ(40px) rotate(12deg);
+  }
+}

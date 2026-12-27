@@ -19,9 +19,7 @@ interface Props {
   total: number;
   selectedId: string | null;
   onSelect?: (meeting?: MeetingChoice) => void;
-  onJump: (meetingId: string, utteranceId: string, meta: {
-    title: string; started_at: string; source_mode: string;
-  }) => void;
+  onJump: (meetingId: string, utteranceId: string, meta: HistoryMeetingItem) => void;
 }
 
 export default function ReviewWorkspace(props: Props) {
@@ -120,10 +118,23 @@ function Workspace({ api, meetings, selectedId, onSelect, total, onJump, track }
       finish();
     }
   }
+  async function verifyLeads() {
+    if (!result) return false;
+    const { signal, finish } = nextRequest();
+    try {
+      await checkSnapshot(api, result.snapshot, signal);
+      return !signal.aborted;
+    } catch {
+      if (!signal.aborted) expire();
+      return false;
+    } finally { finish(); }
+  }
   async function copy(draft: AcceptanceDraft) {
-    if (!result || !navigator.clipboard?.writeText) return false;
+    if (!result || !result.review.cases.includes(draft) || !navigator.clipboard?.writeText) return false;
     const { signal, finish } = nextRequest();
     const notes = draft.sourceIds.map(key => result.sources.get(key)!);
+    if (!notes.length || !notes.every(s => s && 'utteranceId' in s &&
+      s.meetingId === result.snapshot.scope.current.id)) { finish(); return false; }
     try {
       await checkSnapshot(api, result.snapshot, signal);
     } catch {
@@ -144,6 +155,10 @@ function Workspace({ api, meetings, selectedId, onSelect, total, onJump, track }
     }
   }
 
+  const previewMeeting = result && preview && preview !== 'checking' && 'utteranceId' in preview
+    ? [result.snapshot.scope.current, ...result.snapshot.scope.prior].find(row => row.id === preview.meetingId)
+    : undefined;
+
   return (
     <section aria-label="本地需求评审" className="ling-review">
         <header className="ling-review-header">
@@ -156,6 +171,16 @@ function Workspace({ api, meetings, selectedId, onSelect, total, onJump, track }
               <ShieldCheck className="h-3.5 w-3.5" />本机分析 · 草稿仅在本页保留
             </span>
           </div>
+          {!result && import.meta.env.MODE === 'j4' && window.copilotBridge?.decisionMemory && (
+            <Button size="sm" disabled={busy} onClick={async () => {
+              setBusy(true);
+              try {
+                const state = await window.copilotBridge!.decisionMemory!.openCleanup();
+                if (state === 'refresh') setError('请重新授权查阅，以核对清理结果。');
+              } catch { setError('本机清理不可用，请稍后重新授权核对。'); }
+              finally { setBusy(false); }
+            }}>清理本机已确认记录</Button>
+          )}
           {!result && <Ling pose="inspect" size={96} className="drop-shadow-md" />}
           {result && (
             <div className="flex items-center gap-1">
@@ -171,7 +196,7 @@ function Workspace({ api, meetings, selectedId, onSelect, total, onJump, track }
       <div className="ling-review-scroll">
         {error && <p role="alert" className="mb-4 rounded-lg bg-status-danger/10 p-3 text-xs text-status-danger">{error}</p>}
         {result ? (
-          <ReviewResults result={result} inspect={inspect} copy={copy} />
+          <ReviewResults result={result} inspect={inspect} copy={copy} verifyLeads={verifyLeads} />
         ) : (
           <>
             <p className="mb-5 flex gap-2 rounded-xl bg-subtle p-3 text-[13px] leading-6 text-ink-secondary">
@@ -192,10 +217,11 @@ function Workspace({ api, meetings, selectedId, onSelect, total, onJump, track }
           {preview && preview !== 'checking' ? (
             <>
               <blockquote className="max-h-[50vh] overflow-y-auto whitespace-pre-wrap break-words rounded-xl border-l-2 border-brand bg-brand-soft p-4 text-sm leading-7">{preview.text}</blockquote>
-              {'utteranceId' in preview && (
-                <Button className="justify-self-end" onClick={() => onJump(preview.meetingId, preview.utteranceId, {
-                  title: preview.meetingTitle, started_at: preview.startedAt, source_mode: 'live',
-                })}>离开草稿并定位转写</Button>
+              {'utteranceId' in preview && previewMeeting && (
+                <Button className="justify-self-end"
+                  onClick={() => onJump(preview.meetingId, preview.utteranceId, previewMeeting)}>
+                  离开草稿并定位转写
+                </Button>
               )}
             </>
           ) : <Loader2 className="h-5 w-5 animate-spin text-brand" />}

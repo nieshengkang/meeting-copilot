@@ -1,3 +1,5 @@
+import { useSettingsStore } from '../../stores/settingsStore';
+import { resolveLlmTarget } from '../meeting/PrivacyConsentModal';
 import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
@@ -52,6 +54,8 @@ export function GlossaryTab({
 }: GlossaryTabProps) {
   const [terms, setTerms] = useState<KbTermItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const settings = useSettingsStore((s) => s.settings);
+  const [extractConfirmOpen, setExtractConfirmOpen] = useState(false);
   const [extractingKbIds, setExtractingKbIds] = useState<Record<string, boolean>>({});
   const [submittingNew, setSubmittingNew] = useState(false);
   const [savingTermId, setSavingTermId] = useState<string | null>(null);
@@ -91,6 +95,7 @@ export function GlossaryTab({
 
     setError(null);
     setExtractIsMock(false);
+    setExtractConfirmOpen(false);
     setEditingTerm(null);
     setAddDialogOpen(false);
     setNewTerm('');
@@ -323,7 +328,7 @@ export function GlossaryTab({
               type="button"
               data-testid="extract-terms-btn"
               disabled={!apiClient || extracting}
-              onClick={() => void handleExtractTerms()}
+              onClick={() => setExtractConfirmOpen(true)}
               className="inline-flex items-center gap-[6px] rounded-[8px] border border-border-soft bg-surface px-[12px] py-[6px] text-[12.5px] font-medium leading-[18px] text-ink-primary transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
             >
               {extracting ? (
@@ -383,7 +388,7 @@ export function GlossaryTab({
                     variant="primary"
                     size="sm"
                     disabled={!apiClient || extracting}
-                    onClick={() => void handleExtractTerms()}
+                    onClick={() => setExtractConfirmOpen(true)}
                   >
                     <Sparkles className="h-3.5 w-3.5" />
                     <span>AI 自动提取</span>
@@ -483,6 +488,36 @@ export function GlossaryTab({
       </div>
 
       {/* Add Term Radix Dialog */}
+      <Dialog open={extractConfirmOpen} onOpenChange={setExtractConfirmOpen}>
+        <DialogContent className="max-h-[90vh] max-w-[544px] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="break-all pr-6">从「{kbName || kbId}」提取术语？</DialogTitle>
+            <DialogDescription>新词将直接加入当前术语表。已有词条会跳过。</DialogDescription>
+          </DialogHeader>
+          <div className="flex items-center gap-3 rounded-xl border border-hairline bg-subtle p-4 text-sm">
+            <Sparkles size={20} className="shrink-0 text-brand dark:text-brand-hover" />
+            <span className="break-all">{resolveLlmTarget(settings).label}</span>
+          </div>
+          <p className="text-sm leading-6 text-ink-secondary">
+            提取时，解释大模型会收到文件名、章节路径和正文摘录。每段最多 500 字，合计最多 6,000 字。调用模型可能产生费用。
+          </p>
+          <DialogFooter>
+            <Button variant="secondary" onClick={() => setExtractConfirmOpen(false)}>取消</Button>
+            <Button
+              variant="primary"
+              data-testid="confirm-extract-terms-btn"
+              disabled={!apiClient || extracting}
+              onClick={() => {
+                setExtractConfirmOpen(false);
+                void handleExtractTerms();
+              }}
+            >
+              开始提取
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={addDialogOpen} onOpenChange={setAddDialogOpen}>
         <DialogContent data-testid="add-term-dialog" className="max-w-md">
           <form

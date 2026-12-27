@@ -1,3 +1,5 @@
+import { useSettingsStore } from '../../stores/settingsStore';
+import { resolveEmbeddingTarget } from '../meeting/PrivacyConsentModal';
 import {
   AlertTriangle,
   Loader2,
@@ -55,6 +57,7 @@ export function SearchTestTab({
   onTriggerReindex,
   onOpenHitPreview,
 }: SearchTestTabProps) {
+  const settings = useSettingsStore((s) => s.settings);
   const parsedTerms = parseSearchTerms(search.termsInput);
   const reindexTargetId =
     search.reindexRequiredKbId ?? kbs.find((k) => k.needs_reindex)?.id ?? 'default';
@@ -86,7 +89,7 @@ export function SearchTestTab({
           )}
         </div>
 
-        {/* Search form */}
+        <p className="break-all text-xs text-ink-muted">查询内容将发送给 {resolveEmbeddingTarget(settings).label}</p>
         <form onSubmit={handleSubmit} className="space-y-[12px]">
           <div className="flex flex-wrap items-center gap-[8px]">
             <input
@@ -284,24 +287,19 @@ export function SearchTestTab({
               ) : null}
             </div>
 
-            {search.result.effective_query &&
-            search.result.effective_query !== search.result.query ? (
-              <div className="flex items-center gap-2 rounded-[8px] border border-callout-border/70 bg-callout px-[12px] py-[8px] text-[12px] text-ink-primary">
-                <Sparkles className="h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
-                <span className="font-medium text-brand dark:text-brand-hover">
-                  扩写后实际检索词：
-                </span>
-                <span className="truncate text-ink-secondary">
-                  {search.result.effective_query}
-                </span>
-              </div>
-            ) : null}
+            <div className="flex items-center gap-2 rounded-lg border border-callout-border/70 bg-callout px-3 py-2 text-xs text-ink-primary">
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
+              <span className="shrink-0 font-medium text-brand dark:text-brand-hover">实际检索词</span>
+              <span className="break-all text-ink-secondary">
+                {search.result.effective_query || search.result.query}
+              </span>
+            </div>
 
             {search.result.hits.length === 0 ? (
               <EmptyState
                 compact
                 icon={<Search className="h-5 w-5 text-ink-muted" />}
-                title="未找到相关内容"
+                title="知识库中未找到相关内容"
                 description="请尝试调整关键词，或确认目标需求文档已启用并完成索引。"
               />
             ) : (

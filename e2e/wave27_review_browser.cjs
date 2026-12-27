@@ -1,5 +1,7 @@
 // Serve immutable test assets via browser interception. Application requests go
 // through the actual authenticated HTTP endpoints in the temporary FastAPI app.
+const fs = require('node:fs');
+const path = require('node:path');
 const { chromium } = require('playwright');
 const { buildSync } = require('../frontend/node_modules/esbuild');
 const assert = require('node:assert/strict');
@@ -35,7 +37,7 @@ async function run() {
       useConnectionStore.setState({ apiClient });
       window.copies = [];
       Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => window.copies.push(text) } });
-      createRoot(document.body.appendChild(document.createElement('main'))).render(<HistoryPage initialMeetingId="mtg_a" />);
+      createRoot(document.getElementById('root')).render(<HistoryPage initialMeetingId="mtg_a" />);
     `);
     const worker = bundle("import './review/engine.worker'");
     await page.addInitScript(key => { window.fixtureToken = key; }, token);
@@ -47,7 +49,7 @@ async function run() {
       const url = new URL(route.request().url());
       if (url.origin !== origin) { external.push(url.origin); return route.abort(); }
       if (url.pathname === '/fixture') return route.fulfill({
-        contentType: 'text/html', body: '<!doctype html><meta charset="UTF-8"><body><script type="module" src="/main.js"></script>',
+        contentType: 'text/html', body: '<!doctype html><meta charset="UTF-8"><body><main id="root"></main><script type="module" src="/main.js"></script>',
       });
       if (url.pathname === '/main.js' || url.pathname.endsWith('/engine.worker.ts')) {
         return route.fulfill({ contentType: 'text/javascript', body: url.pathname === '/main.js' ? main : worker });
@@ -69,7 +71,32 @@ async function run() {
     const generate = button('生成评审草稿');
     await page.goto(origin + '/fixture');
     await byId('history-meeting-item-mtg_a').waitFor();
+    // Optional build-backed layout checks keep the original no-build smoke runnable.
+    if (process.env.QA_REVIEW_DIST) {
+      const assets = path.join(process.env.QA_REVIEW_DIST, 'assets');
+      const styles = fs.readdirSync(assets).filter(name => name.endsWith('.css'));
+      assert.ok(styles.length, 'review build must contain styles');
+      for (const name of styles) await page.addStyleTag({ path: path.join(assets, name) });
+      for (const width of [960, 1280, 1440]) {
+        await page.setViewportSize({ width, height: 800 });
+        const fits = await review.evaluate(button => {
+          const row = button.parentElement;
+          const tabs = [...row.querySelectorAll('button')];
+          return tabs.length === 3 && row.scrollWidth <= row.clientWidth &&
+            tabs.every(tab => tab.scrollWidth <= tab.clientWidth &&
+              tab.offsetHeight <= parseFloat(getComputedStyle(tab).lineHeight) + 10);
+        });
+        assert.ok(fits, 'history tabs must fit on one line at ' + width);
+      }
+      await page.setViewportSize({ width: 960, height: 720 });
+    }
     await review.click();
+    if (process.env.QA_REVIEW_DIST) {
+      await anchor.waitFor();
+      const workspace = page.getByRole('region', { name: '本地需求评审' });
+      assert.ok(await workspace.evaluate(el => el.scrollWidth <= el.clientWidth),
+        'review workspace must fit the narrow window');
+    }
     await anchor.selectOption('mtg_b');
     await byId('history-meeting-item-mtg_a').locator('button[aria-pressed]').click();
     await page.waitForFunction(() => document.querySelector('#review-anchor')?.value === 'mtg_a');
