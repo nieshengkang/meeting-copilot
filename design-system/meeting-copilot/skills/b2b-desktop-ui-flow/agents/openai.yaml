@@ -1,0 +1,4 @@
+interface:
+  display_name: "B 端桌面工作台设计与落地"
+  short_description: "从业务流程和现有设计稿出发，重构 B 端桌面应用并验证原有操作与权限"
+  default_prompt: "请用 $b2b-desktop-ui-flow 对照设计稿和当前项目，完成桌面工作台重构并验证核心任务。"
