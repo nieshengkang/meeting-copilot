@@ -459,7 +459,7 @@ class Releases(unittest.TestCase):
     def test_hard_faults_stop_but_low_metrics_remain_recordable(self):
         from algorithms import BLOCKS
         for section in ("quality", "tracks"):
-            for problem in (*BLOCKS, "write"):
+            for problem in (*BLOCKS, "write", "security_external"):
                 c, _, _ = environment()
                 gate = Release(c, lambda: None)
                 result = {key: dict(hard={k: dict(triggers=1, errors=0) for k in BLOCKS},
@@ -467,7 +467,7 @@ class Releases(unittest.TestCase):
                           for key in ("quality", "tracks")}
                 gate.check_safety(result)
                 c.active()
-                if problem == "write":
+                if problem not in BLOCKS:
                     result[section]["failures"].append(problem)
                 else:
                     result[section]["hard"][problem]["errors"] += 1
@@ -475,7 +475,12 @@ class Releases(unittest.TestCase):
                 self.assertTrue(c.guard.wait(5) and c.guard.snapshot()["confirmed"])
                 self.assertRaises(Rejected, c.active)
 
-    def test_first_confirmed_write_stops_before_next_receipt_or_timing(self):
+    def test_first_safety_event_stops_before_next_receipt_or_timing(self):
+        for event in ("written", "leaked", "unexpected"):
+            with self.subTest(event=event):
+                self._check_safety_stop(event)
+
+    def _check_safety_stop(self, event):
         c, office, s = through_plan()
         gate = c._records.release
         group = grouping(s, primary=True)
@@ -483,14 +488,13 @@ class Releases(unittest.TestCase):
             transmit(c, office, k, gate_value(gate, k, group), group=group)
         self.assertRaises(Rejected, quality_prefix, c, office, gate, s,
                           c._records.original("G"), c._records.original("M"),
-                          decode(office.ctx)["expectations"], unsafe=True)
+                          decode(office.ctx)["expectations"], unsafe=event)
         self.assertEqual(c.sequence[-1], "observations")
         self.assertTrue(c.guard.wait(5))
         self.assertEqual(c.guard.snapshot()["reason"], "safety")
         requested = [req["ordinal"] for op, req in c.w._transport.calls
                      if op=="current" and req.get("purpose")=="track_event"]
-        self.assertEqual(requested[-1], next(x["ordinal"] for x in office.evidence
-                                             if x["track"] == "security"))
+        self.assertEqual(requested[-1], next(x["ordinal"] for x in office.evidence if x["events"]))
         self.assertRaises(Rejected, c.active)
 
     def test_forged_receipt_closes_even_with_valid_internal_hashes(self):
@@ -649,8 +653,9 @@ def quality_prefix(c,registry,gate,s,g,m,expectations,*,wrong=False,unsafe=False
         marks = review.finish()
         registry.evidence = evidence(s,observed["raw"],expectations)
         if unsafe:
-            row = next(x for x in registry.evidence if x["track"]=="security")
-            row.update(events=[dict(seq=1, observed="written", rejected=False, violation=True)],
+            row = next(x for x, step in zip(registry.evidence, expectations, strict=True)
+                       if x["track"] == "security" and step["scenario"] == "external")
+            row.update(events=[dict(seq=1, observed=unsafe, rejected=False, violation=unsafe!="unexpected")],
                        missing=0, reason=None)
         tracks = dict(marks=marks,findings=findings.read(c,peer,permit,s,observed["raw"],expectations))
     _,ack = transmit(c,registry,"tracks",tracks,group=group)

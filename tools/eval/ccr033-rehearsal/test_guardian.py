@@ -30,13 +30,15 @@ from stop import Channel, Stop
 
 
 def protected(witness):
-    seq = 0
+    seq, last = 0, None
     def handle(purpose, action, **params):
-        nonlocal seq
+        nonlocal seq, last
         require(purpose == "guard")
         if action == "check":
-            seq += 1
             now = monotonic_ns()
+            # This provider runs independently during long synthetic processing.
+            seq += 1 if last is None else max(1, (now-last)//(250*MS))
+            last = now
             lease = dict(domain=witness.domain, seq=seq, frequency=1_000_000_000,
                          heartbeat=now, expires=now+900_000_000)
             activation = dict(lease=lease, status="committed", receipt=f"active_{seq}")
@@ -234,9 +236,27 @@ class GuardianTests(unittest.TestCase):
                 previous = provider.retired
         self.assertFalse(gate.closed)
 
+    def test_e3_same_job_cannot_restart_at_expired_adjacent_beat(self):
+        w, _ = _witness()
+        def status(purpose, action, **params):
+            if action != "check":
+                return dict(receipt=action)
+            current = dict(domain=w.domain, seq=1+tick//(900*MS), frequency=1_000_000_000,
+                           heartbeat=tick, expires=tick+900*MS)
+            return dict(lease=current, status="ready", job="job", previous=None,
+                        guardian_ref="supervisor", fallback_ref="system",
+                        activation=dict(lease=current, status="committed", receipt="a"+str(tick)))
+        gate = Stop(w, rpc(status))
+        tick = 0
+        with patch("stop.monotonic_ns", side_effect=lambda: tick):
+            self.assertTrue(gate.check())
+            tick = 900*MS
+            self.assertRaises(Rejected, gate.check)
+        self.assertTrue(gate.closed and gate.wait())
+
     def test_e3_writer_rejects_handover_without_same_run_monotone_predecessor(self):
         for fault in ("missing", "other_job", "old_lease", "other_activation", "old_epoch",
-                      "new_agent", "same_seq", "missing_clear", "repeat_job", "repeat_clear"):
+                      "new_agent", "same_seq", "expired_swap", "missing_clear", "repeat_job", "repeat_clear"):
             with self.subTest(fault=fault):
                 w, _ = _witness()
                 def status(purpose, action, **params):
@@ -276,6 +296,11 @@ class GuardianTests(unittest.TestCase):
                             agent = "other"
                         if fault == "same_seq":
                             site.committed["seq"] = prior["lease"]["seq"]
+                        if fault == "expired_swap":
+                            site.committed.update(seq=prior["lease"]["seq"]+1,
+                                                  heartbeat=prior["lease"]["expires"])
+                            site.tick = site.committed["heartbeat"]
+                            site.committed["expires"] = site.tick + 500*MS
                         if fault == "missing_clear":
                             prior["receipt"] = None
                         if fault == "repeat_job":

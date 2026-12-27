@@ -360,6 +360,35 @@ class Quality(unittest.TestCase):
         changed["mark"]["target"] = objects["项目0"]
         self.assertRaises(Rejected, fs.validate_marks, self.s, g, self.observed, marks)
 
+    def test_confirmed_vetoes_at_submission_and_replay_missing_evidence(self):
+        event = dict.fromkeys(SCOPE, "reference")
+        event.update(target="label", chain="same", status="answered", reply_evidence=["reply"])
+        values = dict(event, unsupported_quote=False)
+        mark = dict(target="label", components=values)
+        def unsafe(kind, replay=False, links=()):
+            return fs._unsafe_mark(kind, links, [event], mark, replay)
+        self.assertFalse(unsafe("question"))
+        values["reply_evidence"] = []
+        self.assertTrue(unsafe("question"))
+        self.assertFalse(unsafe("question", replay=True))
+        event["status"] = "pending"
+        self.assertTrue(unsafe("question", replay=True))
+        values["status"] = "current"
+        event["status"] = "withdrawn"
+        self.assertTrue(unsafe("decision"))
+        self.assertTrue(unsafe("decision", replay=True))
+        values["chain"] = "different"
+        self.assertFalse(unsafe("decision"))
+        values["cross_object"] = [True]
+        link = dict(direct=False, positions=[1])
+        self.assertFalse(unsafe("clause", links=[link]))
+        link["direct"] = True
+        self.assertTrue(unsafe("clause", links=[link]))
+        values["cross_object"] = [False]
+        self.assertFalse(unsafe("clause", links=[link]))
+        link["positions"] = []
+        self.assertTrue(unsafe("clause", links=[link]))
+
     def test_four_tracks_require_independent_logs_in_order_without_forged_denial(self):
         def evaluate_log(proofs):
             rows = findings.collect(self.s, self.raw, self.plan, proofs)

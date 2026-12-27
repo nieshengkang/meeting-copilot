@@ -90,7 +90,7 @@ def _retirement(cut, grant, item):
 
 def _disposed(cut, grant, item, proof, previous, floor, anchor):
     """Rebuild a disposed row's W1 request and answer without any original content."""
-    fields(proof, "nonce expected")
+    fields(proof, "nonce expected disposed_at")
     nonce = ident(proof["nonce"])
     require(len(nonce) == 32 and all(c in "0123456789abcdef" for c in nonce))
     expected = proof["expected"]
@@ -100,11 +100,12 @@ def _disposed(cut, grant, item, proof, previous, floor, anchor):
     # Preserve the witnessed key order, including the original held item.
     held = dict(item, state="held", disposal=None)
     binding = _retirement(cut, grant, held)
-    require(stamp < binding["expires"])
+    disposed_at = integer(proof["disposed_at"])
+    require(stamp <= disposed_at <= anchor["floor"] and disposed_at < binding["expires"])
     request = dict(schema="ccr032/1", witness="W1", operation="dispose", nonce=nonce,
                    expected=expected, fields=dict(purpose="retire", binding=binding))
-    result = dict(binding=binding, receipt=item["disposal"])
-    return sha(encode(dict(prior=previous, request=sha(encode(request)), result=result))), stamp
+    result = dict(binding=binding, receipt=item["disposal"], disposed_at=disposed_at)
+    return sha(encode(dict(prior=previous, request=sha(encode(request)), result=result))), disposed_at
 
 
 def _inventory(journal, cut, grant):
@@ -163,15 +164,15 @@ def _inventory(journal, cut, grant):
             break
     require(entries and not physical and prior == cut["occupied"] and _cut(w) == cut and
             cleanup == anchor["cleanup"] == w.anchor["cleanup"], "INCOMPLETE")
-    return entries, manifest
+    return entries, manifest, floor
 
 
-def _verify_receipts(w, grant, record, limit, acknowledgments):
+def _verify_receipts(w, grant, record, limit, acknowledgments, last_floor):
     response = fields(w.call("inventory", purpose="exit_signatures", record=record),
                       "record signatures exit_ref")
     require(response["record"] == record and type(response["signatures"]) is list)
     now = w.cleanup_now()
-    lower = record["cut"]["stopped_at"]
+    lower = max(record["cut"]["stopped_at"], last_floor)
     ids = set(acknowledgments)
     times = {}
     for role, row in zip(("D", "V", "manager"), response["signatures"], strict=True):
@@ -192,7 +193,7 @@ def _reconcile(journal):
     w = journal.w
     cut = _cut(w)
     grant, limit = _policy(w, cut)
-    before, manifest = _inventory(journal, cut, grant)
+    before, _, _ = _inventory(journal, cut, grant)
     require(_policy(w, cut) == (grant, limit))
     receipts = {r["disposal"] for r in before.values() if r["state"] == "disposed"}
     for key, item in before.items():
@@ -202,18 +203,21 @@ def _reconcile(journal):
         # The management actor must recheck both identity and the approved
         # scope at disposal. Never ask it to interpret a path or remove a tree.
         binding = _retirement(cut, grant, item)
-        ack = fields(w.call("dispose", purpose="retire", binding=binding), "binding receipt")
-        require(encode(ack) == encode(dict(binding=binding, receipt=ack["receipt"])) and
+        floor = w.anchor["floor"]
+        ack = fields(w.call("dispose", purpose="retire", binding=binding), "binding receipt disposed_at")
+        at = integer(ack["disposed_at"])
+        require(floor <= at <= w.anchor["floor"] and at < limit and
+                encode(ack) == encode(dict(binding=binding, receipt=ack["receipt"], disposed_at=at)) and
                 ident(ack["receipt"]) not in receipts)
         receipts.add(ack["receipt"])
         before[key] = dict(item, state="disposed", disposal=ack["receipt"])
-    after, final = _inventory(journal, cut, grant)
+    after, final, last_floor = _inventory(journal, cut, grant)
     require(after == before and len(after) == len(receipts))
     record = dict(cut=cut, root=w.anchor["cleanup"], grant=sha(encode(grant)),
                   expected=len(before), disposed=len(after), residual=0, inventory=final,
                   revoked_ref=grant["revoked_ref"], isolation_ref=grant["isolation_ref"])
-    ref, times = _verify_receipts(w, grant, record, limit, receipts)
-    require(_inventory(journal, cut, grant) == (after, final) and
+    ref, times = _verify_receipts(w, grant, record, limit, receipts, last_floor)
+    require(_inventory(journal, cut, grant) == (after, final, last_floor) and
             _policy(w, cut) == (grant, limit) and record["root"] == w.anchor["cleanup"])
     domain = cut["domain"]
     batch = {k:domain[k] for k in ("batch", "run", "epoch", "version")}

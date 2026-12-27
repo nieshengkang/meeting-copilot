@@ -34,7 +34,8 @@ class Replay:
         return self.tick
 
     def stop(self):
-        self.state.update(stop_seq=self.state["seq"] + 1, stopped_at=self.utc_ms - self.error_ms)
+        if not self.state["stop_seq"]:
+            self.state.update(stop_seq=self.state["seq"] + 1, stopped_at=self.utc_ms - self.error_ms)
 
     def call(self, req):
         op, params = req["operation"], req["fields"]
@@ -131,6 +132,14 @@ class Continuity(unittest.TestCase):
             self.assertTrue(w.closed)
             self.assertRaises(Rejected, w.call, "current", purpose="registration")
             self.assertRaises(Rejected, finalize)
+            if fault in ("late", "lost"):
+                # A second emergency cut sees the newer independent head. A
+                # stale caller cannot claim it or extend the original deadline.
+                link.advance(10)
+                self.assertRaises(Rejected, w.call, "stop", reason="transfer")
+                self.assertEqual((link.state["seq"], link.state["stop_seq"],
+                                  link.state["stopped_at"]), (20, 21, when))
+                self.assertEqual((w.seq, w.anchor["stop_seq"]), (19, 0))
 
     def test_order_receipt_lookup_and_ticket_once(self):
         w, link = session()

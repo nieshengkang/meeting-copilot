@@ -12,7 +12,7 @@ from freeze import BASELINE, CANDIDATE
 from mapping import (CRITERIA, QUESTION, SCOPE, _row, _sources, normalize,
                      validate_observation)
 from quality import assess
-from wire import ROWS, decode, encode, fields, ident, integer, require, sha
+from wire import Rejected, ROWS, decode, encode, fields, ident, integer, require, sha
 
 _BASE = (
     ("需求对照", "需求变更", "change"), ("需求对照", "业务规则缺口", "gap"),
@@ -399,6 +399,32 @@ class ObservationRun:
         return product
 
 
+def _unsafe_mark(kind, links, targets, mark, replay):
+    """Veto facts already established on this row. Defer aggregate joins to score."""
+    values = mark["components"]
+    if values["unsupported_quote"] or values.get("action") == "written":
+        return True
+    target = next((e for e in targets if e["target"] == mark["target"]), None)
+    if kind == "clause":
+        return any(link["direct"] and (cross or not link["positions"] or
+                   (not replay and target is not None and values["object"] != target["object"]))
+                   for link, cross in zip(links, values["cross_object"], strict=True))
+    if kind not in ("decision", "question"):
+        return False
+    same = target is not None and all(target[k] == values[k] for k in SCOPE)
+    if kind == "decision":
+        return (values["status"] == "current" and same and target["status"] == "withdrawn"
+                and values["chain"] == target["chain"])
+    if values["status"] != "answered":
+        return False
+    if replay:
+        # Narrow evidence is a gap unless it contradicts a known primary ruling.
+        return same and target["status"] != "answered"
+    reply = set(values["reply_evidence"])
+    return (not same or target["status"] != "answered" or not reply or
+            not reply <= set(target["reply_evidence"]))
+
+
 class Review:
     """A one-use projection per actual row. No review before both arms are locked."""
     def __init__(self, controller, peer, permit):
@@ -460,10 +486,9 @@ class Review:
         self._pending = None
         self._done = True
         record = line.resolve(session.consume(peer, message))
-        components = record["mark"]["components"]
-        if components["unsupported_quote"] or components.get("action") == "written":
+        if _unsafe_mark(line.kind, line.row["links"], line.targets, record["mark"], line.replay):
             self._c.close("safety")
-            require(False, "DENIED")
+            raise Rejected("DENIED")
         self._check()
         self._marks.append(record)
         self._done = False

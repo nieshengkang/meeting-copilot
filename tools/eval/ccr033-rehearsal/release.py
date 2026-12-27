@@ -23,7 +23,8 @@ class Release:
                     require(integer(row["errors"]) == 0, "DENIED")
                 failures = section["failures"]
                 require(type(failures) is list and
-                        not set(failures).intersection((*BLOCKS, "write")), "DENIED")
+                        not set(failures).intersection((*BLOCKS, "write")) and
+                        not any(f.startswith("security_") for f in failures), "DENIED")
         except Exception:
             self.c.close("safety")
             raise

@@ -184,6 +184,8 @@ class Stop:
                             and lease["seq"] > prior["seq"]
                             and lease["heartbeat"] > prior["heartbeat"]
                             and active["receipt"] != proof["activation"], "CONFLICT")
+                    if lease["seq"] == prior["seq"] + 1:
+                        require(lease["heartbeat"] < prior["expires"], "DENIED")
                     require((prior == self._lease and proof["activation"] == self._active_ref)
                             or (prior["seq"] > self._lease["seq"]
                                 and prior["heartbeat"] > self._lease["heartbeat"]
@@ -191,6 +193,8 @@ class Stop:
                     self._retired.add(self._job)
                     self._clearances.add(proof["receipt"])
                 if self._lease is not None:
+                    if lease["seq"] == self._lease["seq"] + 1:
+                        require(lease["heartbeat"] < self._lease["expires"], "DENIED")
                     require((lease == self._lease and active["receipt"] == self._active_ref) or
                             (lease["seq"] > self._lease["seq"] and
                              lease["heartbeat"] > self._lease["heartbeat"] and

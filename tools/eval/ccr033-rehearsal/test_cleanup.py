@@ -86,6 +86,10 @@ class OfficeExit:
             require(key not in self.disposed and binding["expires"] > link.utc_ms)
             ack = self.disposed[key] = "done_"+key
             self.proofs[key] = {k:self.request[k] for k in ("nonce", "expected")}
+            if self.fault == "delayed_disposal" and len(self.disposed) == len(self.rows):
+                link.advance(10)
+            at = link.utc_ms - link.error_ms
+            self.proofs[key]["disposed_at"] = at
             if row["category"] == "custody":
                 reg = link.custody
                 ref = row["object_ref"]
@@ -93,7 +97,7 @@ class OfficeExit:
                     reg.files.files.pop(ref+".obj", None)
                     reg.files.files.pop(ref+".tmp", None)
                 reg.disposed[ref] = ack
-            return dict(binding=binding, receipt=ack)
+            return dict(binding=binding, receipt=ack, disposed_at=at)
         return self.previous(op, **data)
 
 
@@ -131,6 +135,39 @@ def stopped(n, *, cold=False, duration=90_000_000, error=0):
 
 
 class Cleanup(unittest.TestCase):
+    def test_signatures_cannot_predate_last_disposal_even_after_recovery(self):
+        for cold in (False, True):
+            for offset in (0, 10):
+                journal, office = stopped(1, cold=cold)
+                office.link.advance(10)
+                office.sign_at += offset
+                if offset:
+                    report = retire(journal)
+                    self.assertEqual(set(report["times"].values()), {office.link.utc_ms})
+                else:
+                    self.assertRaises(Rejected, retire, journal)
+                    self.assertTrue(office.quarantined)
+                    recovered = Witness.recover(office.link, anchor=journal.w.anchor,
+                                                counter=office.link.counter)
+                    self.assertRaises(Rejected, retire, store(recovered))
+
+    def test_last_disposal_advances_inside_request_and_is_bound_on_recovery(self):
+        for cold in (False, True):
+            journal, office = stopped(1, cold=cold)
+            office.fault = "delayed_disposal"
+            self.assertRaises(Rejected, retire, journal)
+            self.assertTrue(office.quarantined)
+            self.assertEqual(len(office.rows), len(office.disposed))
+            def recover():
+                return store(Witness.recover(office.link, anchor=journal.w.anchor,
+                                             counter=office.link.counter))
+            self.assertRaises(Rejected, retire, recover())
+            office.sign_at = office.link.utc_ms
+            self.assertEqual(retire(recover())["times"]["manager"], office.sign_at)
+            key = office.rows[-1]["reservation"]
+            office.proofs[key]["disposed_at"] -= 10
+            self.assertRaises(Rejected, retire, recover())
+
     def test_no_prior_disposal_when_independent_cleanup_root_is_empty(self):
         for cold in (False, True):
             auth, link = _begin(0)
