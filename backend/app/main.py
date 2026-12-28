@@ -166,6 +166,7 @@ def create_app(
     candidate: bool = False,
     official: bool = False,
     capability: str | None = None,
+    w28_agent_enabled: bool | None = None,
 ) -> FastAPI:
     """Create and wire the Meeting Copilot FastAPI application."""
     runtime_config = config or RuntimeConfig.from_env()
@@ -179,6 +180,20 @@ def create_app(
     enabled = (candidate or official) and bool(capability and re.fullmatch("[a-f0-9]{64}", capability))
     if official and (candidate or not runtime_config.is_production or not enabled or not protected):
         raise ConfigError("Invalid desktop memory session")
+    if w28_agent_enabled is None:
+        try:
+            from app.agent import is_w28_agent_build
+        except ModuleNotFoundError as exc:
+            if exc.name == "app.agent":
+                w28_enabled = False
+            else:
+                raise
+        else:
+            w28_enabled = is_w28_agent_build()
+    else:
+        w28_enabled = bool(w28_agent_enabled)
+    if w28_enabled and (candidate or official):
+        raise ConfigError("Wave 28 agent cannot run alongside J4 memory mode")
     database = Database(runtime_config.db_path, decision_memory=protected,
                         sign_sources=enabled and runtime_config.runtime_profile == "production")
     settings_repo = SettingsRepository(database)
@@ -290,6 +305,22 @@ def create_app(
     )
     realtime_holder.append(realtime_service)
 
+    w28_runner = None
+    if w28_enabled:
+        from app.agent.prepare import create_prepare_graph
+        from app.agent.runner import AgentTaskRunner
+        from app.agent.scope import ReadOnlyScopeAdapter
+
+        w28_scope = ReadOnlyScopeAdapter(
+            list_meetings=v1enh_service.list_meetings,
+            list_meeting_utterances=realtime_service.list_meeting_utterances,
+        )
+        w28_runner = AgentTaskRunner(
+            scope_verifier=w28_scope.verify_scope,
+            candidate_verifier=w28_scope.verify_candidates,
+            graph_factory=create_prepare_graph,
+        )
+
     secret_filter = SecretRedactingFilter(
         secret_values_provider=lambda: [
             runtime_config.auth_token,
@@ -325,6 +356,8 @@ def create_app(
             yield
         finally:
             await realtime_service.shutdown()
+            if w28_runner is not None:
+                await w28_runner.shutdown()
             try:
                 await asyncio.to_thread(resolved_audio_provider.shutdown)
             except Exception:
@@ -365,7 +398,25 @@ def create_app(
     app.state.v1enh_service = v1enh_service
     app.state.session_state = session_state
     app.state.ws_manager = ws_manager
+    app.state.w28_agent_runner = w28_runner
     app.state.started_at = time.monotonic()
+
+    cors_allow_headers = ["Content-Type", "X-MC-Token", "Accept"]
+    if w28_enabled:
+        cors_allow_headers.extend(["X-MC-Agent-Session", "X-MC-Agent-Generation"])
+        from app.api.routes_agent import AgentAccessLogFilter, AgentRoutesMiddleware
+
+        access_logger = logging.getLogger("uvicorn.access")
+        access_filter = AgentAccessLogFilter()
+        access_logger.addFilter(access_filter)
+        weakref.finalize(app, access_logger.removeFilter, access_filter)
+        # Registered BEFORE CORSMiddleware so Starlette runs CORSMiddleware outermost
+        # and AgentRoutesMiddleware immediately after preflight, before FastAPI routing.
+        app.add_middleware(
+            AgentRoutesMiddleware,
+            runner=w28_runner,
+            token=runtime_config.auth_token,
+        )
 
     app.add_middleware(
         CORSMiddleware,
@@ -373,7 +424,7 @@ def create_app(
         allow_origin_regex=r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$",
         allow_credentials=False,
         allow_methods=["GET", "PUT", "PATCH", "POST", "DELETE", "OPTIONS"],
-        allow_headers=["Content-Type", "X-MC-Token", "Accept"],
+        allow_headers=cors_allow_headers,
         expose_headers=["Content-Disposition"],
     )
 

@@ -1,3 +1,23 @@
+import {
+  AgentContractError,
+  validateCapabilities,
+  validateCreated,
+  validateReleased,
+  validateResumed,
+  validateStatus,
+  validateSubmitted,
+  validateTerminal,
+  type AgentCapabilities,
+  type AgentCandidatesRequest,
+  type AgentCreatedResponse,
+  type AgentCreateRequest,
+  type AgentReleasedResponse,
+  type AgentResumedResponse,
+  type AgentResumeRequest,
+  type AgentStatusResponse,
+  type AgentSubmittedResponse,
+  type AgentTerminalResponse,
+} from '../agent/api';
 import type {
   ActionItemCreateRequest,
   ActionItemDeleteResponse,
@@ -1273,6 +1293,159 @@ export class LocalCoreApiClient {
     });
   }
 
+  // --------------------------------------------------------------------------
+  // Wave 28 — CCR-035 Agent Prepare Routes (dual-gated, no-store, local only)
+  // --------------------------------------------------------------------------
+
+  private assertAgentHex32(value: string): void {
+    if (typeof value !== 'string' || !/^[a-f0-9]{32}$/.test(value)) {
+      throw new AgentContractError();
+    }
+  }
+
+  private assertAgentGeneration(value: number): void {
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 2_147_483_647) {
+      throw new AgentContractError();
+    }
+  }
+
+  private async requestAgentJson(
+    endpoint: string,
+    options: {
+      method: 'GET' | 'POST' | 'DELETE';
+      body?: unknown;
+      signal?: AbortSignal;
+      agentSession?: string;
+      agentGeneration?: number;
+    },
+  ): Promise<unknown> {
+    try {
+      return await this.request<unknown>(endpoint, {
+        ...options,
+        requiresAuth: true,
+      });
+    } catch (err) {
+      if (err instanceof SyntaxError) {
+        throw new AgentContractError();
+      }
+      throw err;
+    }
+  }
+
+  async getAgentCapabilities(signal?: AbortSignal): Promise<AgentCapabilities> {
+    const raw = await this.requestAgentJson('/api/v1/agent/capabilities', {
+      method: 'GET',
+      signal,
+    });
+    return validateCapabilities(raw);
+  }
+
+  async createAgentTask(
+    sessionId: string,
+    payload: AgentCreateRequest,
+    signal?: AbortSignal,
+  ): Promise<AgentCreatedResponse> {
+    this.assertAgentHex32(sessionId);
+    this.assertAgentGeneration(payload.generation);
+    const raw = await this.requestAgentJson('/api/v1/agent/tasks', {
+      method: 'POST',
+      agentSession: sessionId,
+      body: payload,
+      signal,
+    });
+    return validateCreated(raw);
+  }
+
+  async submitAgentCandidates(
+    sessionId: string,
+    taskId: string,
+    payload: AgentCandidatesRequest,
+    signal?: AbortSignal,
+  ): Promise<AgentSubmittedResponse> {
+    this.assertAgentHex32(sessionId);
+    this.assertAgentHex32(taskId);
+    this.assertAgentGeneration(payload.generation);
+    const raw = await this.requestAgentJson(`/api/v1/agent/tasks/${taskId}/candidates`, {
+      method: 'POST',
+      agentSession: sessionId,
+      body: payload,
+      signal,
+    });
+    return validateSubmitted(raw);
+  }
+
+  async getAgentTaskStatus(
+    sessionId: string,
+    taskId: string,
+    generation: number,
+    signal?: AbortSignal,
+  ): Promise<AgentStatusResponse> {
+    this.assertAgentHex32(sessionId);
+    this.assertAgentHex32(taskId);
+    this.assertAgentGeneration(generation);
+    const raw = await this.requestAgentJson(`/api/v1/agent/tasks/${taskId}`, {
+      method: 'GET',
+      agentSession: sessionId,
+      agentGeneration: generation,
+      signal,
+    });
+    return validateStatus(raw);
+  }
+
+  async resumeAgentTask(
+    sessionId: string,
+    taskId: string,
+    payload: AgentResumeRequest,
+    signal?: AbortSignal,
+  ): Promise<AgentResumedResponse> {
+    this.assertAgentHex32(sessionId);
+    this.assertAgentHex32(taskId);
+    this.assertAgentGeneration(payload.generation);
+    const raw = await this.requestAgentJson(`/api/v1/agent/tasks/${taskId}/resume`, {
+      method: 'POST',
+      agentSession: sessionId,
+      body: payload,
+      signal,
+    });
+    return validateResumed(raw);
+  }
+
+  async cancelAgentTask(
+    sessionId: string,
+    taskId: string,
+    generation: number,
+    signal?: AbortSignal,
+  ): Promise<AgentTerminalResponse> {
+    this.assertAgentHex32(sessionId);
+    this.assertAgentHex32(taskId);
+    this.assertAgentGeneration(generation);
+    const raw = await this.requestAgentJson(`/api/v1/agent/tasks/${taskId}/cancel`, {
+      method: 'POST',
+      agentSession: sessionId,
+      body: { generation },
+      signal,
+    });
+    return validateTerminal(raw);
+  }
+
+  async releaseAgentTask(
+    sessionId: string,
+    taskId: string,
+    generation: number,
+    signal?: AbortSignal,
+  ): Promise<AgentReleasedResponse> {
+    this.assertAgentHex32(sessionId);
+    this.assertAgentHex32(taskId);
+    this.assertAgentGeneration(generation);
+    const raw = await this.requestAgentJson(`/api/v1/agent/tasks/${taskId}`, {
+      method: 'DELETE',
+      agentSession: sessionId,
+      agentGeneration: generation,
+      signal,
+    });
+    return validateReleased(raw);
+  }
+
   private async request<T>(
     endpoint: string,
     options: {
@@ -1280,6 +1453,8 @@ export class LocalCoreApiClient {
       requiresAuth: boolean;
       body?: unknown;
       signal?: AbortSignal;
+      agentSession?: string;
+      agentGeneration?: number;
     },
   ): Promise<T> {
     const headers: Record<string, string> = {
@@ -1288,6 +1463,14 @@ export class LocalCoreApiClient {
 
     if (options.requiresAuth) {
       headers['X-MC-Token'] = this.token;
+    }
+
+    if (options.agentSession !== undefined) {
+      headers['X-MC-Agent-Session'] = options.agentSession;
+    }
+
+    if (options.agentGeneration !== undefined) {
+      headers['X-MC-Agent-Generation'] = String(options.agentGeneration);
     }
 
     const isFormData =

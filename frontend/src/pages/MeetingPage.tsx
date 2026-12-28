@@ -81,6 +81,13 @@ import {
   useSettingsStore,
 } from '../stores/settingsStore';
 import { useThemeStore } from '../stores/themeStore';
+import { isW28BuildEnabled, isW28WatchRelayEnabled } from '../agent/registry';
+import { LiveWatchAdapter } from '../agent/liveAdapter';
+import { createMainWatchPublisher, type MainWatchPublisher } from '../agent/watchChannel';
+import { TrackingPanel } from '../agent/TrackingPanel';
+import { useWatchStore, type WatchEvidenceRef } from '../agent/watchStore';
+import { WrapDialog } from '../agent/WrapDialog';
+import type { WatchRelaySnapshotItem } from '../types/bridge';
 import type {
   CitationItem,
   ControlAction,
@@ -358,6 +365,107 @@ export function MeetingPage({
   const lastBackgroundSummaryNoticeRef = useRef<string | null>(null);
   const prevMeetingIdRef = useRef<string | null>(meetingId);
 
+  // Wave 28 Batch III (M28-FE-005): Build-gated watch & pre-wrap integration.
+  // Zero behavioral/DOM effect when `isW28BuildEnabled()` is false.
+  const w28Enabled = isW28BuildEnabled();
+  const watchRelayEnabled = isW28WatchRelayEnabled();
+  const activeWatch = useWatchStore((s) => (w28Enabled ? s.active : null));
+  const liveWatchAdapterRef = useRef<LiveWatchAdapter | null>(null);
+  const wrapTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const relayPublisherRef = useRef<MainWatchPublisher | null>(null);
+  const relayLinksRef = useRef<Set<string>>(new Set());
+  const latestWatchSnapshotRef = useRef<WatchRelaySnapshotItem[]>([]);
+  const isCompactViewportRef = useRef(isCompactViewport);
+  isCompactViewportRef.current = isCompactViewport;
+  const [watchTabSelected, setWatchTabSelected] = useState(false);
+  const [watchHighlight, setWatchHighlight] = useState<{
+    channel?: 'loopback' | 'mic';
+    utteranceId: string;
+    from16: number;
+    to16: number;
+    text: string;
+  } | null>(null);
+  const [wrapOpen, setWrapOpen] = useState(false);
+  const [proposedSegmentId, setProposedSegmentId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!w28Enabled) return;
+    const adapter = new LiveWatchAdapter();
+    liveWatchAdapterRef.current = adapter;
+    const stop = adapter.start();
+    return () => {
+      stop();
+      if (liveWatchAdapterRef.current === adapter) {
+        liveWatchAdapterRef.current = null;
+      }
+    };
+  }, [w28Enabled]);
+
+  useEffect(() => {
+    if (w28Enabled && stopConfirmOpen && wrapOpen) {
+      setWrapOpen(false);
+    }
+  }, [w28Enabled, stopConfirmOpen, wrapOpen]);
+
+  const activeWatchMeetingId = activeWatch?.meetingId ?? null;
+  const activeWatchId = activeWatch?.watchId ?? null;
+  useEffect(() => {
+    if (!watchRelayEnabled || !activeWatchMeetingId || !activeWatchId) {
+      return;
+    }
+    const publisher = createMainWatchPublisher();
+    relayPublisherRef.current = publisher;
+    const links = relayLinksRef.current;
+    links.clear();
+    const unsub = publisher.onEvent((ev) => {
+      if (ev.type === 'ready') {
+        links.add(ev.link);
+        void publisher.publish(ev.link, latestWatchSnapshotRef.current);
+      } else if (ev.type === 'detached') {
+        links.delete(ev.link);
+      } else if (ev.type === 'intent') {
+        if (ev.action === 'open_topic') {
+          setWatchTabSelected(true);
+          if (isCompactViewportRef.current) setContextOpen(true);
+        } else if (ev.action === 'propose_mark' && ev.target) {
+          setProposedSegmentId(ev.target);
+          setWatchTabSelected(true);
+          if (isCompactViewportRef.current) setContextOpen(true);
+        }
+      }
+    });
+    void publisher.bind(activeWatchMeetingId, activeWatchId);
+    return () => {
+      unsub();
+      links.clear();
+      if (relayPublisherRef.current === publisher) {
+        relayPublisherRef.current = null;
+      }
+      void publisher.clear();
+    };
+  }, [watchRelayEnabled, activeWatchMeetingId, activeWatchId]);
+
+  useEffect(() => {
+    if (!watchRelayEnabled) {
+      latestWatchSnapshotRef.current = [];
+      return;
+    }
+    const items: WatchRelaySnapshotItem[] = activeWatch
+      ? activeWatch.topics.slice(0, 6).map((topic) => ({
+          topicId: topic.topicId,
+          question: topic.question,
+          state: activeWatch.projections[topic.topicId]?.state ?? 'unseen',
+        }))
+      : [];
+    latestWatchSnapshotRef.current = items;
+    const publisher = relayPublisherRef.current;
+    if (publisher) {
+      for (const link of relayLinksRef.current) {
+        void publisher.publish(link, items);
+      }
+    }
+  }, [watchRelayEnabled, activeWatch]);
+
   // Clear local context on every meeting transition, including direct switches.
   useEffect(() => {
     const prevId = prevMeetingIdRef.current;
@@ -368,8 +476,14 @@ export function MeetingPage({
       setCitationSheetOpen(false);
       setFullscreenModule(null);
       setContextOpen(false);
+      if (w28Enabled) {
+        setWatchHighlight(null);
+        setProposedSegmentId(null);
+        setWrapOpen(false);
+        setWatchTabSelected(false);
+      }
     }
-  }, [meetingId, meetingState]);
+  }, [meetingId, meetingState, w28Enabled]);
 
   // M21-INT-001: 纪要成功/失败通知统一由 backgroundSummary 的终态触发（只通知一次）
   useEffect(() => {
@@ -753,12 +867,13 @@ export function MeetingPage({
 
   const showAsk = useCallback(() => {
     if (showDesk) setPreviewWorkspace(true);
+    if (w28Enabled) setWatchTabSelected(false);
     setRightDrawerTab('ask');
     if (isCompactViewport) setContextOpen(true);
     if (fullscreenModule && fullscreenModule !== 'context') exitFullscreen();
     if (askInputRef.current) askInputRef.current.focus();
     else window.requestAnimationFrame(() => askInputRef.current?.focus());
-  }, [isCompactViewport, setRightDrawerTab, fullscreenModule, exitFullscreen, showDesk]);
+  }, [isCompactViewport, setRightDrawerTab, fullscreenModule, exitFullscreen, showDesk, w28Enabled]);
 
   const lastAskRequest = useRef(0);
   useEffect(() => {
@@ -1073,12 +1188,13 @@ export function MeetingPage({
     }
     if (!isActive || rightDrawerTab !== 'preview' || lastPreviewOpen.current === rightPreview.openSeq) return;
     lastPreviewOpen.current = rightPreview.openSeq;
+    if (w28Enabled) setWatchTabSelected(false);
     if (fullscreenModule === 'explain' || fullscreenModule === 'transcript') {
       setCitationSheetOpen(true);
     } else if (isCompactViewport) {
       setContextOpen(true);
     }
-  }, [rightPreview.openSeq, rightDrawerTab, isActive, fullscreenModule, isCompactViewport]);
+  }, [rightPreview.openSeq, rightDrawerTab, isActive, fullscreenModule, isCompactViewport, w28Enabled]);
 
   const handleTextSelectionMouseUp = () => {
     if (typeof window === 'undefined' || typeof window.getSelection !== 'function') {
@@ -1265,6 +1381,75 @@ export function MeetingPage({
     />
   );
 
+  const handleLocateWatchEvidence = useCallback(
+    (ref: WatchEvidenceRef): boolean => {
+      const matched = utterances.find(
+        (u) => u.utterance_id === ref.utterance_id && u.channel === ref.channel,
+      );
+      if (
+        !matched ||
+        ref.from16 < 0 ||
+        ref.to16 <= ref.from16 ||
+        ref.to16 > matched.text.length
+      ) {
+        setWatchHighlight(null);
+        return false;
+      }
+      if (
+        liveWatchAdapterRef.current &&
+        !liveWatchAdapterRef.current.verifyEvidenceRef(ref, matched.text)
+      ) {
+        setWatchHighlight(null);
+        return false;
+      }
+      const isSafeBoundary = (idx: number) => {
+        if (idx <= 0 || idx >= matched.text.length) return true;
+        const prev = matched.text.charCodeAt(idx - 1);
+        const curr = matched.text.charCodeAt(idx);
+        return !(prev >= 0xd800 && prev <= 0xdbff && curr >= 0xdc00 && curr <= 0xdfff);
+      };
+      if (!isSafeBoundary(ref.from16) || !isSafeBoundary(ref.to16)) {
+        setWatchHighlight(null);
+        return false;
+      }
+      setWatchHighlight({
+        channel: ref.channel,
+        utteranceId: matched.utterance_id,
+        from16: ref.from16,
+        to16: ref.to16,
+        text: matched.text,
+      });
+      return true;
+    },
+    [utterances],
+  );
+
+  const canFillAskDraftFromWrap =
+    askDraft.question.trim() === '' &&
+    !askDraft.selectedText &&
+    !askDraft.segmentId &&
+    !askingQuestion;
+
+  const handleReturnToAskFromWrap = useCallback(
+    (question: string): boolean => {
+      const current = useMeetingStore.getState();
+      const canFill =
+        current.askDraft.question.trim() === '' &&
+        !current.askDraft.selectedText &&
+        !current.askDraft.segmentId &&
+        !current.askingQuestion;
+      if (!canFill) return false;
+      setAskDraftQuestion(question);
+      setWatchTabSelected(false);
+      setRightDrawerTab('ask');
+      if (isCompactViewport) setContextOpen(true);
+      if (fullscreenModule && fullscreenModule !== 'context') exitFullscreen();
+      window.requestAnimationFrame(() => askInputRef.current?.focus());
+      return true;
+    },
+    [exitFullscreen, fullscreenModule, isCompactViewport, setAskDraftQuestion, setRightDrawerTab],
+  );
+
   const transcriptNode = (
     <div
       data-testid={
@@ -1297,6 +1482,7 @@ export function MeetingPage({
           onEnterFullscreen={() => enterFullscreen('transcript')}
           onExitFullscreen={exitFullscreen}
           wsDisconnected={!isConnected}
+          watchHighlight={w28Enabled ? watchHighlight : undefined}
         />
       </div>
     </div>
@@ -1385,6 +1571,9 @@ export function MeetingPage({
           bookmarkedSegmentIds={bookmarkedSegmentIds}
           onToggleBookmark={(segId) => {
             const marked = toggleBookmarkSegment(segId);
+            if (w28Enabled) {
+              setProposedSegmentId((prev) => (marked ? segId : prev === segId ? null : prev));
+            }
             toast.info(bookmarkNotice(marked), { id: 'bookmark' });
           }}
           onChangeVerbosity={handleChangeVerbosity}
@@ -1423,7 +1612,7 @@ export function MeetingPage({
     >
       <div className={contextSlot.innerClassName}>
         <RightContextPanel
-          activeTab={rightDrawerTab}
+          activeTab={w28Enabled && watchTabSelected ? 'watch' : rightDrawerTab}
           qas={qas}
           onReviewScope={() => kbTriggerRef.current?.click()}
           onFillExample={(question) => {
@@ -1431,7 +1620,16 @@ export function MeetingPage({
             askInputRef.current?.focus();
           }}
           preview={rightPreview}
-          onChangeTab={setRightDrawerTab}
+          onChangeTab={(tab) => {
+            if (w28Enabled && tab === 'watch') {
+              setWatchTabSelected(true);
+            } else {
+              if (w28Enabled) setWatchTabSelected(false);
+              if (tab === 'ask' || tab === 'preview') {
+                setRightDrawerTab(tab);
+              }
+            }
+          }}
           onClickCitation={handleClickCitation}
           scrollContainerRef={contextScrollRef}
           isFullscreen={contextSlot.isActiveFullscreen}
@@ -1439,6 +1637,40 @@ export function MeetingPage({
           onExitFullscreen={exitFullscreen}
           wsDisconnected={!isConnected}
           footerSlot={renderAskBarContent(contextSlot.isActiveFullscreen)}
+          watchBadgeCount={
+            w28Enabled && activeWatch
+              ? activeWatch.counts.review +
+                activeWatch.counts.unseen +
+                activeWatch.counts.incomplete
+              : undefined
+          }
+          watchPanel={
+            w28Enabled ? (
+              <TrackingPanel
+                onLocateEvidence={handleLocateWatchEvidence}
+                onRevokeSelf={() => {
+                  if (liveWatchAdapterRef.current) {
+                    liveWatchAdapterRef.current.revokeSelf();
+                  } else {
+                    useWatchStore.getState().revokeIncludeSelf();
+                  }
+                }}
+                onAddTopic={(question, sourceSegmentId) => {
+                  const latest = useWatchStore.getState().active;
+                  const added = latest?.topics[latest.topics.length - 1];
+                  if (
+                    added &&
+                    added.question === question &&
+                    added.sourceSegmentId === sourceSegmentId
+                  ) {
+                    liveWatchAdapterRef.current?.addTopic(added);
+                  }
+                }}
+                proposedSegmentId={proposedSegmentId}
+                onClearProposal={() => setProposedSegmentId(null)}
+              />
+            ) : undefined
+          }
         />
       </div>
     </div>
@@ -1775,6 +2007,18 @@ export function MeetingPage({
               </>
             ) : (
               <>
+                {w28Enabled ? (
+                  <button
+                    ref={wrapTriggerRef}
+                    type="button"
+                    data-testid="w28-wrap-trigger-btn"
+                    onClick={() => setWrapOpen(true)}
+                    className="inline-flex h-[32px] shrink-0 items-center gap-1 rounded-[8px] border border-border-soft bg-surface px-[11px] text-[12.5px] font-medium leading-[18px] text-ink-primary transition-colors hover:bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
+                  >
+                    <span className="whitespace-nowrap">散会核对</span>
+                  </button>
+                ) : null}
+
                 <button
                   type="button"
                   data-testid="meeting-pause-resume-btn"
@@ -2234,6 +2478,17 @@ export function MeetingPage({
               </div>
             </div>
           </div>
+        ) : null}
+
+        {w28Enabled ? (
+          <WrapDialog
+            open={wrapOpen}
+            onOpenChange={setWrapOpen}
+            triggerRef={wrapTriggerRef}
+            canFillAskDraft={canFillAskDraftFromWrap}
+            onReturnToAsk={handleReturnToAskFromWrap}
+            onRequestStopMeeting={() => setStopConfirmOpen(true)}
+          />
         ) : null}
       </div>
     </TooltipProvider>

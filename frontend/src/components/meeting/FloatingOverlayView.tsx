@@ -52,6 +52,9 @@ import { MockModeBadge } from '../MockModeBadge';
 import { Badge, Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Switch, cn } from '../ui';
 import { MeetingTopic } from './MeetingTopic';
 import { CitationList } from './CitationList';
+import { createFloatingWatchSubscriber } from '../../agent/watchChannel';
+import { isW28WatchRelayEnabled } from '../../agent/registry';
+import type { WatchRelaySnapshotItem } from '../../types/bridge';
 
 export type FloatingDisplayMode = 'explain_only' | 'transcript_and_explain';
 export type FloatingCardLayoutMode = 'stream' | 'single_card';
@@ -136,6 +139,27 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
     ? segments.find((seg) => seg.meeting_id === meetingId && seg.segment_id === askDraft.segmentId)
     : undefined;
   const quickAskInputRef = useRef<HTMLInputElement | null>(null);
+  const [watchItems, setWatchItems] = useState<WatchRelaySnapshotItem[]>([]);
+  const watchSubRef = useRef<ReturnType<typeof createFloatingWatchSubscriber> | null>(null);
+  useEffect(() => {
+    if (!isW28WatchRelayEnabled() || !meetingId || meetingState === 'idle') {
+      setWatchItems([]);
+      void watchSubRef.current?.clear();
+      watchSubRef.current = null;
+      return;
+    }
+    const sub = createFloatingWatchSubscriber();
+    watchSubRef.current = sub;
+    const unsubSnap = sub.onSnapshot((items) => setWatchItems(items));
+    const unsubClear = sub.onCleared(() => setWatchItems([]));
+    void sub.join(meetingId);
+    return () => {
+      unsubSnap();
+      unsubClear();
+      void sub.clear();
+      if (watchSubRef.current === sub) watchSubRef.current = null;
+    };
+  }, [meetingId, meetingState]);
   useLayoutEffect(() => {
     if (askDrawerOpen) quickAskInputRef.current?.focus();
   }, [askDrawerOpen]);
@@ -571,6 +595,37 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
       </Dialog>
 
       {/* Single Compact Error / Disconnection Strip */}
+      {isW28WatchRelayEnabled() && watchItems.length > 0 ? (
+        <div
+          data-testid="floating-w28-watch-strip"
+          className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-hairline bg-surface/90 px-3 py-1 text-[10.5px] text-ink-secondary"
+        >
+          <span className="font-semibold text-ink-primary">关注 {watchItems.length}</span>
+          {watchItems.map((item) => (
+            <button
+              key={item.topicId}
+              type="button"
+              onClick={() => {
+                const reqId = Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)))
+                  .map((b) => b.toString(16).padStart(2, '0'))
+                  .join('');
+                void watchSubRef.current?.sendIntent('open_topic', item.topicId, reqId);
+              }}
+              className="max-w-[140px] truncate rounded-full bg-subtle px-2 py-0.5 hover:text-ink-primary"
+              title={`${item.question}（${item.state}）`}
+            >
+              {item.state === 'clear'
+                ? '✓'
+                : item.state === 'review'
+                  ? '!'
+                  : item.state === 'incomplete'
+                    ? '⚠'
+                    : '·'}{' '}
+              {item.question}
+            </button>
+          ))}
+        </div>
+      ) : null}
       {!isConnected || lastError ? (
         <div
           data-testid="floating-error-bar"

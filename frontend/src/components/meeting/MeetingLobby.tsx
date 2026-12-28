@@ -6,6 +6,8 @@ import { useConnectionStore } from '../../stores/connectionStore';
 import { formatDurationMs } from '../../stores/meetingStore';
 import type { HistoryMeetingItem } from '../../types/contract';
 import { Ling } from '../Ling';
+import { isW28BuildEnabled } from '../../agent/registry';
+import { useWatchStore } from '../../agent/watchStore';
 
 type RecentState =
   | { phase: 'loading' }
@@ -146,11 +148,57 @@ export function ReadinessPanel(props: {
             <span className="ling-desk-link">{action}<ChevronRight size={14} /></span>}
         </button>
       ))}
+      {isW28BuildEnabled() && <ArmedWatchBanner />}
       {props.onReplay && (
         <button type="button" data-testid="readiness-try-demo-btn" onClick={props.onReplay} className="ling-desk-link">
           试听模拟会议（DEV）
         </button>
       )}
     </section>
+  );
+}
+
+function ArmedWatchBanner() {
+  const armed = useWatchStore((s) => s.armed);
+  const abortArmed = useWatchStore((s) => s.abortArmed);
+  const [expanded, setExpanded] = useState(false);
+  if (!armed || armed.topics.length === 0) return null;
+  return (
+    <div
+      data-testid="w28-armed-banner"
+      className="mt-2 space-y-1.5 rounded-lg border border-brand/25 bg-brand-soft/60 px-3 py-2 text-xs text-ink-primary"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span>
+          已准备 {armed.topics.length} 项关注议题（{armed.includeSelf ? '含我的定稿' : '仅他人发言'}）
+        </span>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            className="text-ink-secondary hover:text-ink-primary hover:underline"
+            aria-expanded={expanded}
+            onClick={() => setExpanded((prev) => !prev)}
+          >
+            {expanded ? '收起' : '查看'}
+          </button>
+          <button
+            type="button"
+            className="text-brand hover:underline"
+            onClick={() => abortArmed('已取消待带入议题')}
+          >
+            取消带入
+          </button>
+        </div>
+      </div>
+      {expanded && (
+        <ul className="space-y-1 border-t border-brand/15 pt-1.5 text-[11px] text-ink-secondary">
+          {armed.topics.map((topic) => (
+            <li key={topic.topicId} className="truncate" title={topic.question}>
+              • {topic.question}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

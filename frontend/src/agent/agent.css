@@ -1,0 +1,37 @@
+.w28-prepare-shell {
+  margin-bottom: 1rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.28));
+  background: var(--surface, rgba(255, 255, 255, 0.85));
+  padding: 0.875rem 1rem;
+}
+
+.w28-prepare-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.w28-prepare-title {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--ink, inherit);
+}
+
+.w28-prepare-meta {
+  margin: 0.375rem 0 0;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--ink-secondary, rgba(71, 85, 105, 0.9));
+}
+
+.w28-prepare-alert {
+  margin: 0.625rem 0 0;
+  border-radius: 0.5rem;
+  background: rgba(220, 38, 38, 0.08);
+  padding: 0.5rem 0.75rem;
+  font-size: 0.75rem;
+  color: #b91c1c;
+}

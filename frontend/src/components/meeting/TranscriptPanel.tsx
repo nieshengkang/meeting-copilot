@@ -61,6 +61,56 @@ export interface TranscriptPanelProps {
   onEnterFullscreen?: () => void;
   onExitFullscreen?: () => void;
   wsDisconnected?: boolean;
+  watchHighlight?: {
+    channel?: 'loopback' | 'mic';
+    utteranceId: string;
+    from16: number;
+    to16: number;
+    text: string;
+  } | null;
+}
+
+function isSafeUtf16Boundary(text: string, idx: number): boolean {
+  if (idx <= 0 || idx >= text.length) return true;
+  const prev = text.charCodeAt(idx - 1);
+  const curr = text.charCodeAt(idx);
+  // Refuse splitting a surrogate pair.
+  return !(prev >= 0xd800 && prev <= 0xdbff && curr >= 0xdc00 && curr <= 0xdfff);
+}
+
+function renderUtteranceBody(
+  item: MeetingUtterance,
+  activeTerms: readonly KbTermItem[] | undefined,
+  watchHighlight: TranscriptPanelProps['watchHighlight'],
+): ReactNode {
+  if (
+    watchHighlight &&
+    (!watchHighlight.channel || watchHighlight.channel === item.channel) &&
+    watchHighlight.utteranceId === item.utterance_id &&
+    watchHighlight.text === item.text &&
+    watchHighlight.from16 >= 0 &&
+    watchHighlight.to16 > watchHighlight.from16 &&
+    watchHighlight.to16 <= item.text.length &&
+    isSafeUtf16Boundary(item.text, watchHighlight.from16) &&
+    isSafeUtf16Boundary(item.text, watchHighlight.to16)
+  ) {
+    const before = item.text.slice(0, watchHighlight.from16);
+    const match = item.text.slice(watchHighlight.from16, watchHighlight.to16);
+    const after = item.text.slice(watchHighlight.to16);
+    return (
+      <>
+        {before ? <HighlightedTermText text={before} activeTerms={activeTerms} /> : null}
+        <mark
+          data-testid="w28-watch-highlight"
+          className="rounded bg-amber-200/80 px-0.5 text-ink-primary dark:bg-amber-500/35"
+        >
+          {match}
+        </mark>
+        {after ? <HighlightedTermText text={after} activeTerms={activeTerms} /> : null}
+      </>
+    );
+  }
+  return <HighlightedTermText text={item.text} activeTerms={activeTerms} />;
 }
 
 const SCROLL_BOTTOM_THRESHOLD_PX = 40;
@@ -257,6 +307,7 @@ export function TranscriptPanel({
   onEnterFullscreen,
   onExitFullscreen,
   wsDisconnected = false,
+  watchHighlight = null,
 }: TranscriptPanelProps) {
   const internalScrollRef = useRef<HTMLDivElement | null>(null);
   const [isUserScrolledUp, setIsUserScrolledUp] = useState(false);
@@ -579,7 +630,7 @@ export function TranscriptPanel({
               </div>
 
               <p className="whitespace-pre-wrap break-words text-sm font-normal leading-[1.72] text-ink-secondary dark:text-ink-primary">
-                <HighlightedTermText text={item.text} activeTerms={activeTerms} />
+                {renderUtteranceBody(item, activeTerms, watchHighlight)}
               </p>
             </article>
           );

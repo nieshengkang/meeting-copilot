@@ -17,6 +17,7 @@ import {
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { BackendManager, ElectronFileLogger, isFileLoggingEnabled, resolveLogsDir, type BackendManagerOptions } from './backendManager';
 import { J4_WAIT_MS, prepareRelease, requested, showReleaseHelp } from './decisionMemoryRelease';
 import { createElectronCryptoProvider, SecretStore, type SecretBundle } from './secretStore';
@@ -94,6 +95,12 @@ declare const J4_BUILD_ENABLED: boolean;
 let memoryDesktop: typeof import('./decisionMemoryDesktop') | undefined =
   typeof J4_BUILD_ENABLED !== 'undefined' && J4_BUILD_ENABLED ? require('./decisionMemoryDesktop') : undefined;
 let resetMemory: (() => void) | undefined;
+declare const W28_WATCH_RELAY_BUILD: boolean;
+const watchRelayDesktop: typeof import('./watchRelay') | undefined =
+  typeof W28_WATCH_RELAY_BUILD !== 'undefined' && W28_WATCH_RELAY_BUILD
+    ? require('./watchRelay')
+    : undefined;
+let watchRelayHost: import('./watchRelay').WatchRelayHost | null = null;
 let mainWindow: BrowserWindow | null = null;
 let splashWindow: BrowserWindow | null = null;
 let startupCoordinator: SplashHandoffCoordinator | null = null;
@@ -870,6 +877,15 @@ function sanitizePdfFilename(raw: unknown): string {
 }
 
 export function registerIpcHandlers(): void {
+  if (watchRelayDesktop) {
+    const distUrl = pathToFileURL(path.resolve(__dirname, '..', 'dist', 'index.html')).href;
+    watchRelayHost = watchRelayDesktop.registerWatchRelay({
+      ipcMain,
+      getMainWindow: () => mainWindow,
+      getFloatingWindow: () => floatingWindow,
+      distIndexUrl: distUrl,
+    });
+  }
   ipcMain.handle(
     IPC_CHANNELS.EXPORT_SUMMARY_PDF,
     async (_event, req: ExportSummaryPdfRequest): Promise<ExportSummaryPdfResult> => {
@@ -1680,7 +1696,20 @@ function createFloatingWindow(): BrowserWindow {
     });
   }
 
+  win.on('hide', () => {
+    watchRelayHost?.invalidateFloating();
+  });
+  win.webContents.on('did-start-navigation', (_ev, _url, _inPlace, isMainFrame) => {
+    if (isMainFrame) {
+      watchRelayHost?.invalidateFloating();
+    }
+  });
+  win.webContents.on('render-process-gone', () => {
+    watchRelayHost?.invalidateFloating();
+  });
+
   win.on('closed', () => {
+    watchRelayHost?.invalidateFloating();
     if (saveBoundsTimer) {
       clearTimeout(saveBoundsTimer);
     }
@@ -1913,7 +1942,17 @@ function createMainWindow(options: { showImmediately?: boolean } = {}): BrowserW
     }
   });
 
+  win.webContents.on('did-start-navigation', (_ev, _url, _inPlace, isMainFrame) => {
+    if (isMainFrame) {
+      watchRelayHost?.invalidateMain();
+    }
+  });
+  win.webContents.on('render-process-gone', () => {
+    watchRelayHost?.invalidateMain();
+  });
+
   win.on('closed', () => {
+    watchRelayHost?.invalidateMain();
     if (saveMainBoundsTimer) {
       clearTimeout(saveMainBoundsTimer);
     }

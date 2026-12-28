@@ -229,39 +229,69 @@ function applyConclusion(choices: Alternatives, phrase: Conclusion, event: Decis
   }
 }
 
-function prepare(ledger: Map<string, Alternatives>, timeline: DecisionEvent[], open: OpenQuestion[]): Finding[] {
-  const review: Finding[] = [];
-  const recap: Finding[] = [];
+export type StructuredBriefCategory = 'disagreement' | 'pending' | 'revisit' | 'recap';
+
+export interface StructuredBriefItem {
+  finding: Finding;
+  category: StructuredBriefCategory;
+  rawSubject: string;
+}
+
+function prepareStructured(
+  ledger: Map<string, Alternatives>,
+  timeline: DecisionEvent[],
+  open: OpenQuestion[],
+): StructuredBriefItem[] {
+  const review: StructuredBriefItem[] = [];
+  const recap: StructuredBriefItem[] = [];
   for (const choices of ledger.values()) {
     const versions = [...choices.values()].map((v) => v.events.at(-1)!);
     const last = versions.at(-1);
     if (!last) continue;
     if (versions.length > 1) {
       review.push({
-        title: '核对不同说法 · ' + last.title,
-        detail: '请对照原话，确认本次以哪一条为准。',
-        before: versions[0].detail, after: last.detail,
-        sourceIds: unique(versions.map((v) => v.atId)), level: 'attention',
+        category: 'disagreement',
+        rawSubject: last.title,
+        finding: {
+          title: '核对不同说法 · ' + last.title,
+          detail: '请对照原话，确认本次以哪一条为准。',
+          before: versions[0].detail, after: last.detail,
+          sourceIds: unique(versions.map((v) => v.atId)), level: 'attention',
+        },
       });
     } else if (last.state === 'current') {
-      recap.push({ ...last, title: '复核上次结论 · ' + last.title });
+      recap.push({
+        category: 'recap',
+        rawSubject: last.title,
+        finding: { ...last, title: '复核上次结论 · ' + last.title },
+      });
     }
   }
-  const check: Finding[] = [];
-  const agenda = open.filter(item => !item.questionOnly).map(item => ({
-    ...item, title: '带到会上确认 · ' + item.title,
+  const check: StructuredBriefItem[] = [];
+  const agenda: StructuredBriefItem[] = open.filter(item => !item.questionOnly).map(item => ({
+    category: 'pending',
+    rawSubject: item.title,
+    finding: { ...item, title: '带到会上确认 · ' + item.title },
   }));
   for (const event of timeline) {
     if (event.kind !== 'withdrawn' && event.kind !== 'changed') continue;
     if (event.state === 'uncertain' && !event.before) {
-      check.push({ ...event, title: '找出对应的原决定 · ' + event.title });
+      check.push({
+        category: 'revisit',
+        rawSubject: event.title,
+        finding: { ...event, title: '找出对应的原决定 · ' + event.title },
+      });
     } else if (event.kind === 'withdrawn' && event.state === 'withdrawn' && !ledger.get(key(event.title))?.size) {
-      check.push({ ...event, title: '确认撤回后的安排 · ' + event.title });
+      check.push({
+        category: 'revisit',
+        rawSubject: event.title,
+        finding: { ...event, title: '确认撤回后的安排 · ' + event.title },
+      });
     }
   }
   const seen = new Set<string>();
   return [...review.reverse(), ...agenda, ...check.reverse(), ...recap.reverse()].filter(item => {
-    const id = key(item.title + '/' + item.detail);
+    const id = key(item.finding.title + '/' + item.finding.detail);
     if (seen.has(id)) return false;
     seen.add(id);
     return true;
@@ -284,7 +314,10 @@ function detached(text: string) {
 }
 
 /** Rebuild from this call's selected speech only. Keep no derived history. */
-export function traceDecisions(speeches: readonly Speech[], topic: string): DecisionReport {
+function traceDecisionsInternal(speeches: readonly Speech[], topic: string): {
+  report: DecisionReport;
+  briefItems: StructuredBriefItem[];
+} {
   const timeline: DecisionEvent[] = [];
   const turns: Turn[] = [];
   const resolutions = new Map<string, DecisionEvent[]>();
@@ -397,8 +430,25 @@ export function traceDecisions(speeches: readonly Speech[], topic: string): Deci
   const active = new Map([...ledger].filter(([id])=>subjects.has(id)));
   const shown = (item: Finding) => subjects.has(key(item.title));
   const open = questions.open.filter(shown);
+  const briefItems = prepareStructured(active, visible, open);
   return {
-    timeline: visible, open, resolved: questions.resolved.filter(shown), possible: questions.possible.filter(shown),
-    brief: prepare(active, visible, open),
+    report: {
+      timeline: visible, open, resolved: questions.resolved.filter(shown), possible: questions.possible.filter(shown),
+      brief: briefItems.map(item => item.finding),
+    },
+    briefItems,
   };
+}
+
+/** Rebuild from this call's selected speech only. Keep no derived history. */
+export function traceDecisions(speeches: readonly Speech[], topic: string): DecisionReport {
+  return traceDecisionsInternal(speeches, topic).report;
+}
+
+/** Wave 28 internal adapter entry preserving structural brief categories without changing `traceDecisions`. */
+export function traceDecisionsStructured(speeches: readonly Speech[], topic: string): {
+  report: DecisionReport;
+  briefItems: StructuredBriefItem[];
+} {
+  return traceDecisionsInternal(speeches, topic);
 }

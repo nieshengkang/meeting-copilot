@@ -1,0 +1,213 @@
+"""Wave 28 Batch II task lifecycle models, constants, and error types (M28-BE-002).
+
+Strictly matches `planning/ccr/CCR-035/openapi.json` and `HTTP.md`:
+- Zero persistence, zero raw text/title/token/pause ticket in checkpoints or error details.
+- Fixed short error messages with empty `details = {}`.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import Enum
+from typing import Literal
+
+OP_TIMEOUT_MS = 30_000
+WAIT_TIMEOUT_MS = 120_000
+TERMINAL_TTL_MS = 30_000
+MAX_TERMINAL_RECORDS = 64
+MAX_GLOBAL_ACTIVE = 2
+MAX_SESSION_RUNNING = 1
+MAX_SESSION_WAITING = 1
+MAX_CUMULATIVE_TRANSITIONS = 16
+MAX_GENERATION = 2_147_483_647
+
+
+class TaskState(str, Enum):
+    CREATED = "CREATED"
+    RUNNING = "RUNNING"
+    WAITING_INPUT = "WAITING_INPUT"
+    DONE = "DONE"
+    CANCELLED = "CANCELLED"
+    STALE = "STALE"
+    EXPIRED = "EXPIRED"
+    FAILED = "FAILED"
+
+
+TERMINAL_STATES: frozenset[TaskState] = frozenset(
+    {
+        TaskState.DONE,
+        TaskState.CANCELLED,
+        TaskState.STALE,
+        TaskState.EXPIRED,
+        TaskState.FAILED,
+    }
+)
+
+
+class AgentErrorCode(str, Enum):
+    UNAUTHORIZED = "UNAUTHORIZED"
+    NOT_FOUND = "NOT_FOUND"
+    VALIDATION_ERROR = "VALIDATION_ERROR"
+    AGENT_CONFLICT = "AGENT_CONFLICT"
+    AGENT_STALE = "AGENT_STALE"
+    AGENT_EXPIRED = "AGENT_EXPIRED"
+    AGENT_TOO_LARGE = "AGENT_TOO_LARGE"
+    AGENT_CAPACITY = "AGENT_CAPACITY"
+    AGENT_UNAVAILABLE = "AGENT_UNAVAILABLE"
+    AGENT_TIMEOUT = "AGENT_TIMEOUT"
+    INTERNAL_ERROR = "INTERNAL_ERROR"
+
+
+# Fixed safe messages — never interpolate caller input, meeting IDs, or exception text.
+DEFAULT_ERROR_MESSAGES: dict[AgentErrorCode, str] = {
+    AgentErrorCode.UNAUTHORIZED: "未授权或令牌无效",
+    AgentErrorCode.NOT_FOUND: "未找到对应任务或资源",
+    AgentErrorCode.VALIDATION_ERROR: "请求参数不符合契约",
+    AgentErrorCode.AGENT_CONFLICT: "任务状态或代次冲突",
+    AgentErrorCode.AGENT_STALE: "资料已变化，请重新选择",
+    AgentErrorCode.AGENT_EXPIRED: "等待已过期，请重新发起",
+    AgentErrorCode.AGENT_TOO_LARGE: "请求或资料超出上限",
+    AgentErrorCode.AGENT_CAPACITY: "当前任务槽位已满",
+    AgentErrorCode.AGENT_UNAVAILABLE: "准备能力当前不可用",
+    AgentErrorCode.AGENT_TIMEOUT: "操作超时，已中止",
+    AgentErrorCode.INTERNAL_ERROR: "无法完成本次操作",
+}
+
+
+class AgentError(Exception):
+    """Structured Wave 28 error guaranteed to carry no caller-supplied content."""
+
+    def __init__(
+        self,
+        status_code: int,
+        code: AgentErrorCode,
+        message: str | None = None,
+    ) -> None:
+        safe_msg = message if (message and len(message) <= 120) else DEFAULT_ERROR_MESSAGES[code]
+        super().__init__(safe_msg)
+        self.status_code = int(status_code)
+        self.code = code
+        self.message = safe_msg
+
+    def to_payload(self) -> dict[str, object]:
+        return {
+            "error": {
+                "code": self.code.value,
+                "message": self.message,
+                "details": {},
+            }
+        }
+
+
+@dataclass(frozen=True)
+class PrepareScopeRef:
+    meeting_id: str
+    offset: int
+
+
+@dataclass(frozen=True)
+class CandidateRef:
+    row: int
+    utterance_id: str
+
+
+@dataclass(frozen=True)
+class CandidateSpec:
+    slot: int
+    category: Literal["disagreement", "pending", "revisit", "recap"]
+    refs: tuple[CandidateRef, ...]
+
+
+@dataclass(frozen=True)
+class CreateTaskResult:
+    task_id: str
+    generation: int
+    state: Literal["RUNNING"]
+    snapshot: str
+    replayed: bool = False
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "task_id": self.task_id,
+            "generation": self.generation,
+            "state": self.state,
+            "snapshot": self.snapshot,
+        }
+
+
+@dataclass(frozen=True)
+class SubmittedResult:
+    task_id: str
+    generation: int
+    state: Literal["WAITING_INPUT", "DONE"]
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "task_id": self.task_id,
+            "generation": self.generation,
+            "state": self.state,
+        }
+
+
+@dataclass(frozen=True)
+class StatusResult:
+    task_id: str
+    generation: int
+    state: str
+    pause_id: str | None = None
+    remaining_ms: int | None = None
+    slots: tuple[int, ...] | None = None
+
+    def to_dict(self) -> dict[str, object]:
+        if self.state == TaskState.WAITING_INPUT.value:
+            return {
+                "task_id": self.task_id,
+                "generation": self.generation,
+                "state": self.state,
+                "pause_id": self.pause_id,
+                "remaining_ms": self.remaining_ms,
+                "slots": list(self.slots or ()),
+            }
+        return {
+            "task_id": self.task_id,
+            "generation": self.generation,
+            "state": self.state,
+        }
+
+
+@dataclass(frozen=True)
+class ResumedResult:
+    task_id: str
+    generation: int
+    state: Literal["DONE", "CANCELLED"]
+    selected_slots: tuple[int, ...]
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "task_id": self.task_id,
+            "generation": self.generation,
+            "state": self.state,
+            "selected_slots": list(self.selected_slots),
+        }
+
+
+@dataclass(frozen=True)
+class TerminalResult:
+    task_id: str
+    generation: int
+    state: str
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "task_id": self.task_id,
+            "generation": self.generation,
+            "state": self.state,
+        }
+
+
+@dataclass(frozen=True)
+class ReleasedResult:
+    released: bool = True
+
+    def to_dict(self) -> dict[str, object]:
+        return {"released": True}

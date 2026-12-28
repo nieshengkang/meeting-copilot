@@ -1,0 +1,22 @@
+# M28-BE-002 Verification Summary
+
+- **Worktree**: `F:/chongwu-projects/meeting-copilot-w28-b2` (`feat/wave28-batch2`, base `develop@abc486e`)
+- **Files (3/3 whitelist)**:
+  - `backend/app/agent/state.py`
+  - `backend/app/agent/runner.py`
+  - `backend/tests/test_m28_be_002.py`
+- **Acceptance Criteria Covered**: `W28-05-01 ~ W28-05-06`
+  - Concurrent opposite resume decisions & single-use pause ticket (`selected_slots` returned only once; terminal `GET` hides `pause_id` / `selected_slots`)
+  - Unsorted/duplicate/out-of-range `selected_slots` rejected with `422` without consuming ticket
+  - Cross-session `404` ownership isolation & wrong-generation `409`
+  - Global active cap (`2`), per-session slots (`1 running`, `1 waiting`), `429` preserving valid pause ticket
+  - Polling keeps `pause_id` stable with decreasing `remaining_ms` clamped to `1..120000`
+  - Concurrent identical `create_task` waits on `create_done` (never exposes `RUNNING` prematurely, succeeds as 1 task or propagates failure together) + simulated restart isolation (`404`)
+  - Idempotent create replay, same-key-diff-params `409`, same-gen-diff-key `409`, terminal dedup TTL (`30s`) & cap (`64`) without premature eviction
+  - Exact `30s` active and `120s` wait deadlines (`-1ms / 0ms / +1ms`) and sleep overshoot
+  - Mutual exclusion across cancel / release / stale / in-flight race
+  - `100` rounds returning active count to `0`, step limit `> 16` rejected (`500`), cleanup failure keeping slot reserved and disabling runner (`503`)
+- **Test Runs (Fake clock + controlled graph double; NOT real LangGraph or real DB)**:
+  - `cp311-candidate`: `11 passed in 0.44s` (`rc=0`)
+  - `cp313-candidate`: `11 passed in 0.30s` (`rc=0`)
+  - main `.venv`: `11 passed in 0.20s` (`rc=0`)

@@ -1,0 +1,25 @@
+# M28-FE-004 Verification Summary
+
+- **Worktree**: `F:/chongwu-projects/meeting-copilot-w28-b3` (`feat/wave28-batch3`, base `feat/wave28-batch2@a9ab0e0`)
+- **Files (13/13 whitelist)**:
+  - `frontend/electron/watchRelay.ts`
+  - `frontend/electron/types.ts`
+  - `frontend/electron/main.ts`
+  - `frontend/electron/preload.ts`
+  - `frontend/src/types/bridge.ts`
+  - `frontend/src/agent/watchChannel.ts`
+  - `frontend/src/agent/TrackingPanel.tsx`
+  - `frontend/src/components/meeting/RightContextPanel.tsx`
+  - `frontend/src/components/meeting/TranscriptPanel.tsx`
+  - `frontend/src/components/meeting/FloatingOverlayView.tsx`
+  - `frontend/tests/m28-watch-relay.test.ts`
+  - `frontend/tests/m28-fe-004.test.tsx`
+  - `e2e/w28_watch_windows.cjs`
+- **Acceptance Criteria Covered**: `W28-10-01 ~ W28-10-06`
+  - Controlled Electron relay isolates all 6 `w28:watch-*` channel names inside `watchRelay.ts`; `main.ts` / `preload.ts` mirror `J4_BUILD_ENABLED` gating with zero channel literals
+  - Spoofed window, subframe, extra query, hidden floating window, cross-meeting join, stale revision, extra fields, `>8 KiB` payload, and 65th intent all rejected with fixed error codes and zero content logs
+  - `TrackingPanel` keeps full counts across all 4 filters, never auto-copies raw text on bookmark proposal, and deduplicates by `segmentId`
+  - `TranscriptPanel` highlights exact UTF-16 `[from16, to16)` span only on exact `utterance_id` + `text` match without splitting surrogate pairs or guessing neighbor sentences
+- **Test Runs (Synthetic relay doubles / jsdom / static bundle check; NOT live multi-window Electron GUI)**:
+  - `npm --prefix frontend test -- tests/m28-watch-relay.test.ts tests/m28-fe-004.test.tsx`: **`5 passed (5)` (`rc=0`)**
+  - `node e2e/w28_watch_windows.cjs`: **`[PASS] w28_watch_windows: channels=6/6` (`rc=0`)** (built `dist-electron` bundles re-checked after `npm run build` in Step 5)
