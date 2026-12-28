@@ -1,6 +1,6 @@
+import { guideOutput } from './utils/guideOutput';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Toaster, toast } from 'sonner';
-import { TopStatusBar } from './components/TopStatusBar';
 import { BottomStatusBar } from './components/BottomStatusBar';
 import { CommandPalette } from './components/CommandPalette';
 import { FirstLaunchWelcome } from './components/FirstLaunchWelcome';
@@ -8,11 +8,12 @@ import { HelpCenterModal } from './components/help/HelpCenterModal';
 import { ProductTourModal } from './components/help/ProductTourModal';
 import { FloatingOverlayView } from './components/meeting/FloatingOverlayView';
 import { Sidebar, type NavTab } from './components/Sidebar';
+import { TopStatusBar } from './components/TopStatusBar';
 import { AppShellBootSkeleton, TooltipProvider } from './components/ui';
 import { HistoryPage, type HistoryDetailTab } from './pages/HistoryPage';
 import { KnowledgeBasePage } from './pages/KnowledgeBasePage';
 import { MeetingPage } from './pages/MeetingPage';
-import { SettingsPage } from './pages/SettingsPage';
+import { SettingsPage, type SettingsJump } from './pages/SettingsPage';
 import { UsageOverviewPage } from './pages/UsageOverviewPage';
 import { getCopilotBridge } from './services/bridgeClient';
 import {
@@ -213,12 +214,14 @@ export function installQuitStopWindowBridge(): () => void {
 
 export function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('meeting');
+  const [settingsJump, setSettingsJump] = useState<SettingsJump>();
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [onboardingSessionDismissed, setOnboardingSessionDismissed] =
     useState(false);
   const [appVersion, setAppVersion] = useState<string | null>(null);
   const [helpCenterOpen, setHelpCenterOpen] = useState(false);
-  const [manualWelcomeOpen, setManualWelcomeOpen] = useState(false);
+  const [welcomeReason, setWelcomeReason] = useState<'manual' | 'ended' | null>(null);
+  const welcomeReopened = welcomeReason !== null;
   const [demoBootSkeleton, setDemoBootSkeleton] = useState(false);
   const [manualTourOpen, setManualTourOpen] = useState(false);
   const [tourSessionDismissed, setTourSessionDismissed] = useState(false);
@@ -259,7 +262,6 @@ export function App() {
   const kbs = useKbStore((s) => s.kbs);
 
   const resolvedTheme = useThemeStore((s) => s.resolvedTheme);
-  const [settingsSection, setSettingsSection] = useState<'appearance' | 'scope' | 'diagnostics' | 'audio'>();
   const onboardingDismissed = useThemeStore((s) => s.onboardingDismissed);
   const setOnboardingDismissed = useThemeStore((s) => s.setOnboardingDismissed);
   const tourSeenVersion = useThemeStore((s) => s.tourSeenVersion);
@@ -283,9 +285,9 @@ export function App() {
       meetingState === 'idle' &&
       activeTab === 'meeting'
     ) {
-      setManualWelcomeOpen(true);
-    } else if (meetingState !== 'idle' && (manualWelcomeOpen || !onboardingSessionDismissed)) {
-      setManualWelcomeOpen(false);
+      setWelcomeReason('ended');
+    } else if (meetingState !== 'idle' && (welcomeReopened || !onboardingSessionDismissed)) {
+      setWelcomeReason(null);
       setOnboardingSessionDismissed(true);
     }
   }, [
@@ -294,7 +296,7 @@ export function App() {
     meetingId,
     meetingState,
     activeTab,
-    manualWelcomeOpen,
+    welcomeReopened,
     onboardingSessionDismissed,
   ]);
 
@@ -315,21 +317,21 @@ export function App() {
         setOnboardingSessionDismissed(false);
         setTourSessionDismissed(true);
         useThemeStore.getState().setOnboardingDismissed(false);
-        setManualWelcomeOpen(false);
+        setWelcomeReason(null);
         setDemoBootSkeleton(false);
       } else if (tabParam === 'readiness') {
         seedFigmaScreenO3Demo();
         setOnboardingSessionDismissed(true);
         setTourSessionDismissed(true);
         useThemeStore.getState().setReadinessChecklistDismissed(false);
-        setManualWelcomeOpen(false);
+        setWelcomeReason(null);
         setDemoBootSkeleton(false);
         setActiveTab('meeting');
       } else if (tabParam === 'p2') {
         seedFigmaScreenP2Demo();
         setOnboardingSessionDismissed(true);
         setTourSessionDismissed(true);
-        setManualWelcomeOpen(false);
+        setWelcomeReason(null);
         setDemoBootSkeleton(false);
         setActiveTab('meeting');
       } else {
@@ -338,7 +340,7 @@ export function App() {
         setTourSessionDismissed(true);
         if (tabParam === 'loading') {
           setDemoBootSkeleton(true);
-          setManualWelcomeOpen(false);
+          setWelcomeReason(null);
         } else if (
           tabParam === 'meeting' ||
           tabParam === 'knowledge' ||
@@ -447,7 +449,7 @@ export function App() {
             if (store.meetingState === 'idle') {
               const result = requestStartFromMainWindowEntry();
               if (result.allowed) {
-                setManualWelcomeOpen(false);
+                setWelcomeReason(null);
                 setOnboardingSessionDismissed(true);
                 setActiveTab('meeting');
               } else if (result.reason) {
@@ -530,7 +532,7 @@ export function App() {
       }
       const result = handleStartIntentFromMainWindow(raw);
       if (result.allowed) {
-        setManualWelcomeOpen(false);
+        setWelcomeReason(null);
         setOnboardingSessionDismissed(true);
         setActiveTab('meeting');
       } else if (result.reason) {
@@ -575,15 +577,23 @@ export function App() {
   }, []);
 
   const handleSelectTab = useCallback((tab: NavTab) => {
-    setSettingsSection(undefined);
+    // A first-run navigation shortcut must not stack the automatic tour over its destination.
+    if (!tourSeenVersion && !onboardingSessionDismissed) setTourSessionDismissed(true);
+    setSettingsJump(undefined);
     if (tab !== 'history') {
       setHistoryTarget(null);
     }
-    setManualWelcomeOpen(false);
+    setWelcomeReason(null);
     setDemoBootSkeleton(false);
     setOnboardingSessionDismissed(true);
     setActiveTab(tab);
-  }, []);
+  }, [tourSeenVersion, onboardingSessionDismissed]);
+
+  const openSettings = (section: SettingsJump['section']) => {
+    handleSelectTab('settings');
+    setHelpCenterOpen(false);
+    setSettingsJump({ section });
+  };
 
   const hasDesktopBridge =
     bridgeAvailable || (typeof window !== 'undefined' && Boolean(getCopilotBridge()));
@@ -605,14 +615,14 @@ export function App() {
             (connection === null || connection.state === 'starting' || settingsLoading)))));
 
   const isConfiguredWelcome =
-    manualWelcomeOpen || onboardingDismissed || !isAllDefaultMock(settings);
+    welcomeReopened || onboardingDismissed || !isAllDefaultMock(settings);
 
   // Show FirstLaunchWelcome on every startup while idle (until dismissed for the current session
   // or a meeting starts), as well as when manually reopened or after an ended meeting resets.
   const showOnboarding =
     !isFloating &&
     !isAppBootLoading &&
-    (manualWelcomeOpen ||
+    (welcomeReopened ||
       (hasLoadedSettings && meetingState === 'idle' && !onboardingSessionDismissed));
 
   // M7-FE-003 AC-5: Setup wizard has priority; product tour auto-shows only after wizard finishes/closes
@@ -641,6 +651,8 @@ export function App() {
         return;
       }
       const key = event.key.toLowerCase();
+      // Keep floating-window control available across pages, even during a tour.
+      if ((productTourOpen || helpCenterOpen) && !(event.shiftKey && key === 'm')) return;
       if (
         !event.shiftKey &&
         !event.altKey &&
@@ -670,7 +682,7 @@ export function App() {
       }
     };
     const handleGlobalKey = (event: KeyboardEvent) => {
-      if (!event.repeat && event.key === 'F1') {
+      if (!event.repeat && event.key === 'F1' && !productTourOpen && !commandPaletteOpen) {
         event.preventDefault();
         setHelpCenterOpen(true);
       }
@@ -686,6 +698,9 @@ export function App() {
     activeTab,
     showOnboarding,
     isConfiguredWelcome,
+    productTourOpen,
+    helpCenterOpen,
+    commandPaletteOpen,
     handleSelectTab,
     handleToggleFloatingWindow,
   ]);
@@ -706,8 +721,8 @@ export function App() {
   }
 
   const dismissOnboarding = (persist: boolean) => {
-    if (manualWelcomeOpen || isConfiguredWelcome) {
-      setManualWelcomeOpen(false);
+    if (welcomeReopened || isConfiguredWelcome) {
+      setWelcomeReason(null);
       setOnboardingSessionDismissed(true);
       return;
     }
@@ -725,136 +740,144 @@ export function App() {
   };
 
   const mainContentHidden = isAppBootLoading || showOnboarding;
-  const detectedLoopback = audioDevices?.is_mock ? [] : (audioDevices?.outputs ?? []);
+  const detectedLoopback = guideOutput(audioDevices, settings.audio.output_device_id);
   const totalKbDocCount = kbs.reduce((sum, kb) => sum + (kb.doc_count ?? 0), 0);
   const modelsConfigured = !isAllDefaultMock(settings);
-  const openSettings = (section: 'appearance' | 'scope' | 'diagnostics' | 'audio') => {
-    handleSelectTab('settings');
-    setHelpCenterOpen(false);
-    setSettingsSection(section);
-  };
 
   return (
     <TooltipProvider delayDuration={200}>
-      <div className="flex h-full w-full overflow-hidden bg-surface text-ink-primary">
-        <Sidebar
+      <div className="flex h-full w-full flex-col overflow-hidden bg-canvas text-ink-primary">
+        {/* MainSplit: LeftSidebar + RightWorkspace (child slots stay fixed to keep Sidebar & keepalive mounted) */}
+        <div className="ling-desktop relative flex min-h-0 flex-1 overflow-hidden">
+          <Sidebar
+            activeTab={activeTab}
+            onSelectTab={handleSelectTab}
+            welcomeMode={showOnboarding}
+            settingsPending={hasLoadedSettings && !modelsConfigured}
+            onOpenHelpCenter={() => setHelpCenterOpen(true)}
+            onOpenCommandPalette={!showOnboarding || isConfiguredWelcome ? () => setCommandPaletteOpen(true) : undefined}
+          />
+          <div className="flex min-w-0 flex-1 flex-col">
+            <TopStatusBar
+              activeTab={activeTab}
+              welcomeMode={showOnboarding}
+              configuredWelcome={isConfiguredWelcome}
+              onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+              appVersion={appVersion}
+              preview={isFigmaDemo}
+              onSelectTab={handleSelectTab}
+            />
+            <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+              {isAppBootLoading ? (
+                <AppShellBootSkeleton
+                  message={
+                    connection?.state === 'starting'
+                      ? '本地语音与检索引擎正在启动，请稍候…'
+                      : '正在同步本机配置与知识库列表…'
+                  }
+                />
+              ) : showOnboarding ? (
+                <FirstLaunchWelcome
+                  isProduction={isProduction}
+                  modelsReady={modelsConfigured}
+                  kbDocCount={totalKbDocCount}
+                  audioReady={Boolean(detectedLoopback)}
+                  audioDeviceHint={detectedLoopback?.name}
+                  manualPreview={isConfiguredWelcome}
+                  revisiting={welcomeReason === 'manual'}
+                  onConfigureModels={(persist) => {
+                    dismissOnboarding(persist);
+                    openSettings('providers');
+                  }}
+                  onImportDocs={(persist) => {
+                    dismissOnboarding(persist);
+                    setActiveTab('knowledge');
+                  }}
+                  onCheckAudio={(persist) => {
+                    dismissOnboarding(persist);
+                    openSettings('audio');
+                  }}
+                  onUseDemoMode={(persist) => {
+                    dismissOnboarding(persist);
+                  }}
+                  onDismiss={(persist) => {
+                    dismissOnboarding(persist);
+                  }}
+                />
+              ) : null}
+
+              {/* Wave 8 P0 (M8-FE-002): Keep MeetingPage mounted to preserve scroll/fullscreen/draft state across tab switches */}
+              <div
+                data-testid="meeting-page-keepalive"
+                className={
+                  !mainContentHidden && activeTab === 'meeting'
+                    ? 'flex min-h-0 flex-1 flex-col'
+                    : 'hidden'
+                }
+                aria-hidden={mainContentHidden || activeTab !== 'meeting' || undefined}
+              >
+                <MeetingPage
+                  isActive={!mainContentHidden && activeTab === 'meeting'}
+                  onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+                  onNavigateToSettings={() => handleSelectTab('settings')}
+                  onCheckAudio={() => openSettings('audio')}
+                  onNavigateToKnowledge={() => handleSelectTab('knowledge')}
+                  onBrowseHistory={() => handleSelectTab('history')}
+                  onNavigateToHistory={(historyMeetingId, tab = 'summary') => {
+                    setWelcomeReason(null);
+                    setOnboardingSessionDismissed(true);
+                    setHistoryTarget({ meetingId: historyMeetingId, tab });
+                    setActiveTab('history');
+                  }}
+                />
+              </div>
+
+              {!mainContentHidden && activeTab === 'knowledge' ? (
+                <KnowledgeBasePage onOpenCommandPalette={() => setCommandPaletteOpen(true)} />
+              ) : null}
+
+              {!mainContentHidden && activeTab === 'history' ? (
+                <HistoryPage
+                  initialMeetingId={historyTarget?.meetingId ?? null}
+                  initialTab={historyTarget?.tab ?? 'summary'}
+                  onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+                />
+              ) : null}
+
+              {!mainContentHidden && activeTab === 'usage' ? (
+                <UsageOverviewPage
+                  onNavigateToSettings={() => handleSelectTab('settings')}
+                  onNavigateToMeeting={() => handleSelectTab('meeting')}
+                />
+              ) : null}
+
+              {/* A manual welcome preview should not discard unsaved settings. */}
+              {!isAppBootLoading && activeTab === 'settings' ? (
+                <div className={showOnboarding ? 'hidden' : 'contents'}>
+                  <SettingsPage jump={settingsJump} onOpenCommandPalette={() => setCommandPaletteOpen(true)} />
+                </div>
+              ) : null}
+            </main>
+          </div>
+        </div>
+
+        {/* Full-Width BottomStatusBar (Figma Screen A/C/D/E/L/O1: 27px flush footer across entire window) */}
+        <BottomStatusBar
           activeTab={activeTab}
           onSelectTab={handleSelectTab}
+          hotwordCount={isFigmaDemo ? 42 : null}
           welcomeMode={showOnboarding}
-          settingsPending={hasLoadedSettings && !modelsConfigured}
-          onOpenHelpCenter={() => setHelpCenterOpen(true)}
+          modelsConfigured={modelsConfigured}
         />
-        <div className="flex min-w-0 flex-1 flex-col">
-          <TopStatusBar
-            activeTab={activeTab}
-            welcomeMode={showOnboarding}
-            appVersion={appVersion}
-            commandShortcutEnabled={!showOnboarding || isConfiguredWelcome}
-            onSelectTab={handleSelectTab}
-            onOpenCommandPalette={() => setCommandPaletteOpen(true)}
-          />
-          <main className="flex min-h-0 flex-1 flex-col overflow-auto">
-            {isAppBootLoading ? (
-              <AppShellBootSkeleton
-                message={
-                  connection?.state === 'starting'
-                    ? '本地语音与检索引擎正在启动，请稍候…'
-                    : '正在读取本机配置和知识库…'
-                }
-              />
-            ) : showOnboarding ? (
-              <FirstLaunchWelcome
-                isProduction={isProduction}
-                modelsReady={modelsConfigured}
-                kbDocCount={totalKbDocCount}
-                audioReady={detectedLoopback.length > 0}
-                audioDeviceHint={detectedLoopback[0]?.name}
-                manualPreview={isConfiguredWelcome}
-                revisiting={manualWelcomeOpen}
-                onConfigureModels={(persist) => {
-                  dismissOnboarding(persist);
-                  setActiveTab('settings');
-                }}
-                onImportDocs={(persist) => {
-                  dismissOnboarding(persist);
-                  setActiveTab('knowledge');
-                }}
-                onCheckAudio={(persist) => {
-                  dismissOnboarding(persist);
-                  openSettings('audio');
-                }}
-                onUseDemoMode={(persist) => {
-                  dismissOnboarding(persist);
-                }}
-                onDismiss={(persist) => {
-                  dismissOnboarding(persist);
-                }}
-              />
-            ) : null}
-
-            {/* Wave 8 P0 (M8-FE-002): Keep MeetingPage mounted to preserve scroll/fullscreen/draft state across tab switches */}
-            <div
-              data-testid="meeting-page-keepalive"
-              className={
-                !mainContentHidden && activeTab === 'meeting'
-                  ? 'flex min-h-0 flex-1 flex-col'
-                  : 'hidden'
-              }
-              aria-hidden={mainContentHidden || activeTab !== 'meeting' || undefined}
-            >
-              <MeetingPage
-                isActive={!mainContentHidden && activeTab === 'meeting'}
-                onCheckAudio={() => openSettings('audio')}
-                onNavigateToSettings={() => handleSelectTab('settings')}
-                onNavigateToKnowledge={() => handleSelectTab('knowledge')}
-                onNavigateToHistory={(historyMeetingId, tab = 'summary') => {
-                  setManualWelcomeOpen(false);
-                  setOnboardingSessionDismissed(true);
-                  setHistoryTarget({ meetingId: historyMeetingId, tab });
-                  setActiveTab('history');
-                }}
-              />
-            </div>
-
-            {!mainContentHidden && activeTab === 'knowledge' ? (
-              <KnowledgeBasePage onOpenCommandPalette={() => setCommandPaletteOpen(true)} />
-            ) : null}
-
-            {!mainContentHidden && activeTab === 'history' ? (
-              <HistoryPage
-                initialMeetingId={historyTarget?.meetingId ?? null}
-                initialTab={historyTarget?.tab ?? 'summary'}
-                onOpenCommandPalette={() => setCommandPaletteOpen(true)}
-              />
-            ) : null}
-
-            {!mainContentHidden && activeTab === 'usage' ? (
-              <UsageOverviewPage
-                onNavigateToSettings={() => handleSelectTab('settings')}
-                onNavigateToMeeting={() => handleSelectTab('meeting')}
-              />
-            ) : null}
-
-            {!mainContentHidden && activeTab === 'settings' ? (
-              <SettingsPage initialSection={settingsSection} onOpenCommandPalette={() => setCommandPaletteOpen(true)} />
-            ) : null}
-          </main>
-          <BottomStatusBar
-            activeTab={activeTab}
-            onSelectTab={handleSelectTab}
-            hotwordCount={showOnboarding ? 0 : isFigmaDemo ? 42 : null}
-            welcomeMode={showOnboarding}
-            modelsConfigured={modelsConfigured}
-          />
-        </div>
       </div>
+
       <CommandPalette
         open={commandPaletteOpen}
         onOpenChange={setCommandPaletteOpen}
         onSelectTab={handleSelectTab}
         onToggleFloatingWindow={handleToggleFloatingWindow}
         onOpenHelpCenter={() => setHelpCenterOpen(true)}
-        onOpenWelcome={() => setManualWelcomeOpen(true)}
+        onOpenWelcome={meetingState === 'idle' ? () => setWelcomeReason('manual') : undefined}
       />
 
       <HelpCenterModal
@@ -863,7 +886,7 @@ export function App() {
         appVersion={appVersion}
         onOpenChange={setHelpCenterOpen}
         onReplayTour={() => setManualTourOpen(true)}
-        onOpenWelcome={() => setManualWelcomeOpen(true)}
+        onOpenWelcome={meetingState === 'idle' ? () => setWelcomeReason('manual') : undefined}
       />
 
       <ProductTourModal

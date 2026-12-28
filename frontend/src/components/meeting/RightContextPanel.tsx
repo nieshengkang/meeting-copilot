@@ -1,3 +1,4 @@
+import { Ling } from '../Ling';
 import {
   useCallback,
   useEffect,
@@ -16,7 +17,6 @@ import {
   Layers,
   Loader2,
   Maximize2,
-  MessageSquare,
   Minimize2,
   Quote,
   Sparkles,
@@ -193,7 +193,7 @@ export function PrdPreviewBody({
                     className={cn(
                       'cursor-pointer rounded-[10px] border p-3 transition-all',
                       isHighlighted
-                        ? 'mc-citation-target border-callout-border bg-callout shadow-card ring-1 ring-brand/25'
+                        ? 'border-callout-border bg-callout shadow-card ring-1 ring-brand/25'
                         : 'border-hairline bg-surface hover:border-border-soft',
                     )}
                   >
@@ -317,15 +317,15 @@ export function RightContextPanel({
       aria-label="原文与追问面板"
       data-testid="m4-ask-placeholder"
       className={cn(
-        'group/context relative flex h-full min-h-0 flex-1 flex-col justify-between bg-surface px-[clamp(14px,1.5vw,24px)] pb-5',
+        'ling-context group/context relative flex h-full min-h-0 flex-1 flex-col justify-between rounded-[16px] border border-hairline bg-surface px-[16px] pb-[14px] pt-[14px] shadow-[0_4px_20px_rgba(30,77,153,0.025)] dark:border-hairline',
         isFullscreen && 'rounded-none md:rounded-2xl md:border md:border-hairline md:p-6 md:shadow-modal',
       )}
     >
       {/* Top Area: Segmented Tabs + Scrollable Content */}
-      <div className="flex min-h-0 flex-1 flex-col gap-[20px]">
-        <div className="flex h-[66px] shrink-0 items-center justify-between gap-2 border-b">
+      <div className="flex min-h-0 flex-1 flex-col gap-[14px]">
+        <div className="flex shrink-0 items-center justify-between gap-2">
           <div
-            className="inline-flex h-full items-center gap-5"
+            className="inline-flex min-h-[32px] flex-wrap items-center gap-3"
             role="tablist"
             aria-label="右侧面板视图切换"
           >
@@ -336,10 +336,10 @@ export function RightContextPanel({
               data-testid="right-tab-ask"
               onClick={() => onChangeTab('ask')}
               className={cn(
-                'inline-flex h-full items-center justify-center gap-1.5 border-b-2 text-[15px] transition-colors',
+                'inline-flex h-8 items-center justify-center text-[13px] leading-[18px] transition-all',
                 activeTab === 'ask'
-                  ? 'border-brand-bright font-semibold text-brand-bright'
-                  : 'border-transparent font-medium text-ink-muted hover:text-ink-primary',
+                  ? 'border-b-[3px] border-brand font-semibold text-brand'
+                  : 'font-medium text-[#64748B] hover:text-ink-primary dark:text-ink-secondary',
               )}
             >
               <span className="whitespace-nowrap">随行追问</span>
@@ -352,10 +352,10 @@ export function RightContextPanel({
               data-testid="right-tab-preview"
               onClick={() => onChangeTab('preview')}
               className={cn(
-                'inline-flex h-full items-center justify-center gap-1.5 border-b-2 text-[15px] transition-colors',
+                'inline-flex h-8 items-center justify-center gap-1.5 text-[13px] leading-[18px] transition-all',
                 activeTab === 'preview'
-                  ? 'border-brand-bright font-semibold text-brand-bright'
-                  : 'border-transparent font-medium text-ink-muted hover:text-ink-primary',
+                  ? 'border-b-[3px] border-brand font-semibold text-brand'
+                  : 'font-medium text-[#64748B] hover:text-ink-primary dark:text-ink-secondary',
               )}
             >
               <span className="whitespace-nowrap">PRD 原文</span>
@@ -387,7 +387,7 @@ export function RightContextPanel({
                   data-testid="fullscreen-btn-context"
                   aria-label="全屏查看随行追问与 PRD 原文"
                   onClick={onEnterFullscreen}
-                  className="xiaoqi-expand-circle inline-flex h-[28px] w-[28px] shrink-0 items-center justify-center transition-colors hover:border-brand/50 hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
+                  className="ling-expand-button rounded-[8px] text-ink-muted hover:bg-subtle inline-flex h-[28px] w-[28px] shrink-0 items-center justify-center transition-colors hover:border-brand/50 hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
                 >
                   <Maximize2 className="h-[13px] w-[13px]" />
                 </button>
@@ -421,12 +421,12 @@ export function RightContextPanel({
               }}
               onScroll={onAskScroll}
               data-testid="ask-conversation-list"
-              className="flex-1 space-y-5 overflow-y-auto pb-2"
+              className="flex-1 space-y-[12px] overflow-y-auto pb-2"
             >
               {qas.length === 0 ? (
                 <EmptyState
                   compact
-                  icon={<MessageSquare className="h-5 w-5" />}
+                  icon={<Ling pose="listen" size={44} />}
                   title="查历史需求与原文"
                   description="输入问题，或选中转写、关联解释卡片后提问。回答依据知识库中的历史资料，找不到有效出处时会给出本地提示。"
                   className="my-auto min-h-[220px]"
@@ -440,7 +440,7 @@ export function RightContextPanel({
                         qaItemRefs.current[qa.ask_id] = el;
                       }}
                       data-testid={`qa-item-${qa.ask_id}`}
-                      className="mc-card-enter flex flex-col gap-4"
+                      className="mc-card-enter flex flex-col gap-[12px]"
                     >
                       {/* User Bubble */}
                       <div className="flex flex-col items-end gap-1.5">
@@ -456,7 +456,7 @@ export function RightContextPanel({
 
                         <div className="flex max-w-[92%] flex-wrap items-center justify-end gap-1.5">
                           {qa.is_mock ? <MockModeBadge compact label="模拟回答" /> : null}
-                          <div className="rounded-[15px_15px_4px_15px] bg-brand-soft px-4 py-3 text-[15px] leading-[1.7] text-ink-primary [overflow-wrap:anywhere]">
+                          <div className="rounded-[12px_12px_4px_12px] border border-[#CDE0FE] bg-[#EBF3FF] px-[13px] py-[9px] text-[12.5px] font-medium leading-[1.55] text-[#1E293B] dark:border-brand/35 dark:bg-brand-soft dark:text-ink-primary">
                             {qa.question}
                           </div>
                         </div>
@@ -468,13 +468,13 @@ export function RightContextPanel({
                           qaAnswerRefs.current[qa.ask_id] = el;
                         }}
                         data-testid={`qa-answer-${qa.ask_id}`}
-                        className="flex flex-col gap-2 text-[15px] leading-[1.75] text-ink-secondary [overflow-wrap:anywhere]"
+                        className="flex flex-col gap-[9px] min-w-0 break-words text-sm leading-[1.7] text-ink-secondary dark:text-ink-primary"
                       >
                         {qa.provider === 'local_rule' ? (
                           <span className="text-xs text-ink-secondary">本地提示</span>
                         ) : (
-                          <div className="flex items-center gap-2 text-sm font-semibold text-brand-bright">
-                            <Sparkles size={15} aria-hidden="true" />Copilot
+                          <div className="flex items-center gap-2 text-[13px] font-semibold text-ink-primary">
+                            <Ling pose="inspect" size={40} />小聆
                           </div>
                         )}
                         {qa.status === 'failed' ? (
@@ -494,7 +494,7 @@ export function RightContextPanel({
                         ) : qa.answer_md ? (
                           <MarkdownChunkRenderer
                             content={qa.answer_md}
-                            className="w-full text-[15px] leading-[1.75] text-ink-secondary"
+                            className="w-full text-sm leading-[1.7] text-ink-secondary"
                           />
                         ) : qa.status === 'streaming' ? (
                           <div className="flex items-center gap-1.5 text-ink-muted">
@@ -556,7 +556,7 @@ export function RightContextPanel({
       {footerSlot ? (
         <footer
           data-testid={isFullscreen ? 'context-fullscreen-ask-footer' : 'bottom-ask-placeholder'}
-          className="mt-3 shrink-0"
+          className="mt-2.5 shrink-0 border-t border-[#EEF2F7] pt-[10px] dark:border-hairline"
         >
           {footerSlot}
         </footer>

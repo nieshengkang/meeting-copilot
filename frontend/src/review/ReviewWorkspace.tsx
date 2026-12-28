@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, RotateCcw, ScanSearch, ShieldCheck, SlidersHorizontal } from 'lucide-react';
+import { Ling } from '../components/Ling';
+import './review.css';
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '../components/ui';
 import type { HistoryMeetingItem } from '../types/contract';
 import type { AcceptanceDraft } from './model';
@@ -158,17 +160,16 @@ function Workspace({ api, meetings, selectedId, onSelect, total, onJump, track }
     : undefined;
 
   return (
-    <section aria-label="本地需求评审" className="min-h-0 flex-1 overflow-y-auto rounded-2xl border border-hairline bg-surface p-5 text-ink-primary lg:mt-[18px] xl:p-6">
-      <div className="mx-auto max-w-4xl space-y-5">
-        <header className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="rounded-xl bg-brand-soft p-2.5 text-brand dark:text-brand-hover"><ScanSearch className="h-5 w-5" /></div>
-            <div>
-              <h2 className="text-[17px] font-bold">需求评审</h2>
-              <span className="flex items-center gap-1 text-xs text-ink-muted">
-                <ShieldCheck className="h-3.5 w-3.5" />本机分析 · 草稿仅在本页保留
-              </span>
+    <section aria-label="本地需求评审" className="ling-review">
+        <header className="ling-review-header">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-xl font-bold">需求评审</h2>
+              <span className="rounded-md bg-surface/80 px-2 py-1 text-xs font-medium text-brand">独立评审预览</span>
             </div>
+            <span className="mt-2 flex items-center gap-1 text-xs text-ink-secondary">
+              <ShieldCheck className="h-3.5 w-3.5" />本机分析 · 草稿仅在本页保留
+            </span>
           </div>
           {!result && import.meta.env.MODE === 'j4' && window.copilotBridge?.decisionMemory && (
             <Button size="sm" disabled={busy} onClick={async () => {
@@ -180,6 +181,7 @@ function Workspace({ api, meetings, selectedId, onSelect, total, onJump, track }
               finally { setBusy(false); }
             }}>清理本机已确认记录</Button>
           )}
+          {!result && <Ling pose="inspect" size={96} className="drop-shadow-md" />}
           {result && (
             <div className="flex items-center gap-1">
               <Button size="sm" onClick={() => clear(result.snapshot.scope)}>
@@ -191,12 +193,14 @@ function Workspace({ api, meetings, selectedId, onSelect, total, onJump, track }
             </div>
           )}
         </header>
-        {error && <p role="alert" className="rounded-lg bg-status-danger/10 p-3 text-xs text-status-danger">{error}</p>}
+      <div className="ling-review-scroll">
+        {error && <p role="alert" className="mb-4 rounded-lg bg-status-danger/10 p-3 text-xs text-status-danger">{error}</p>}
         {result ? (
           <ReviewResults result={result} inspect={inspect} copy={copy} verifyLeads={verifyLeads} />
         ) : (
           <>
-            <p className="rounded-xl bg-subtle p-3 text-[13px] leading-6 text-ink-secondary">
+            <p className="mb-5 flex gap-2 rounded-xl bg-subtle p-3 text-[13px] leading-6 text-ink-secondary">
+              <ScanSearch size={16} className="mt-1 shrink-0 text-brand" aria-hidden="true" />
               对照需求变更、追踪决策，起草技术检查项和验收用例。只在本机读取所选会议双方的定稿发言和对照文档，不调用云模型，不改写纪要或待办。
             </p>
             <SourcePicker key={pickerId} api={api} meetings={meetings} total={total} selectedId={selectedId}
@@ -212,7 +216,7 @@ function Workspace({ api, meetings, selectedId, onSelect, total, onJump, track }
           </DialogDescription>
           {preview && preview !== 'checking' ? (
             <>
-              <blockquote className="max-h-[50vh] overflow-y-auto whitespace-pre-wrap break-words rounded-xl bg-subtle p-4 text-sm leading-7">{preview.text}</blockquote>
+              <blockquote className="max-h-[50vh] overflow-y-auto whitespace-pre-wrap break-words rounded-xl border-l-2 border-brand bg-brand-soft p-4 text-sm leading-7">{preview.text}</blockquote>
               {'utteranceId' in preview && previewMeeting && (
                 <Button className="justify-self-end"
                   onClick={() => onJump(preview.meetingId, preview.utteranceId, previewMeeting)}>

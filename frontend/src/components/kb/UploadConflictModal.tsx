@@ -36,7 +36,7 @@ export function UploadConflictModal({
     >
       <DialogContent
         data-testid="upload-conflict-modal"
-        className="max-h-[90vh] max-w-[564px] overflow-y-auto"
+        className="max-w-md"
         hideCloseButton={busy}
       >
         <DialogHeader>
@@ -55,8 +55,9 @@ export function UploadConflictModal({
 
         {conflict ? (
           <div className="space-y-3">
-            <div className="break-all rounded-xl border border-hairline bg-subtle p-4">
-              <p className="text-sm text-ink-primary">
+            <div className="rounded-xl border border-status-warning/30 bg-status-warning/10 p-3.5 text-sm text-ink-primary">
+              <p className="font-medium">
+                同名文件：
                 <span className="font-semibold">「{conflict.filename}」</span>
               </p>
               {conflict.existingDocId ? (
@@ -69,16 +70,9 @@ export function UploadConflictModal({
               ) : null}
             </div>
 
-            <div className="divide-y divide-hairline rounded-xl border border-hairline px-4 text-sm text-ink-secondary">
-              <div className="py-3">
-                <h3 className="mb-1 font-semibold text-ink-primary">保留为新版本</h3>
-                新旧两份文档都会保留，可以分别控制是否参与检索。
-              </div>
-              <div className="py-3">
-                <h3 className="mb-1 font-semibold text-ink-primary">覆盖旧文档</h3>
-                替换同名文档，重新生成该文档的片段和检索索引。
-              </div>
-            </div>
+            <p className="text-xs leading-relaxed text-ink-secondary">
+              覆盖会替换原文档并重建索引。保留新版本会同时保留两份文档，可分别控制是否参与检索。
+            </p>
           </div>
         ) : null}
 
@@ -91,12 +85,13 @@ export function UploadConflictModal({
           >
             取消上传
           </Button>
-          <div className="grow" />
-          <Button variant="danger" disabled={busy} onClick={() => onResolve('overwrite')}>
-            <Replace size={16} />覆盖旧文档
+          <Button variant="danger" size="sm" disabled={busy} onClick={() => onResolve('overwrite')}>
+            <Replace className="h-3.5 w-3.5" />
+            <span>覆盖旧文档</span>
           </Button>
-          <Button variant="primary" disabled={busy} onClick={() => onResolve('keep_new_version')}>
-            <CopyPlus size={16} />作为新版本保留
+          <Button variant="primary" size="sm" disabled={busy} onClick={() => onResolve('keep_new_version')}>
+            <CopyPlus className="h-3.5 w-3.5" />
+            <span>作为新版本保留</span>
           </Button>
         </DialogFooter>
       </DialogContent>

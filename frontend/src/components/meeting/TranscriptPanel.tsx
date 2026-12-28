@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type MutableRefObject } from 'react';
 import {
   ArrowDown,
+  AudioLines,
   Check,
   Edit2,
   Loader2,
@@ -38,9 +39,9 @@ import { HighlightedTermText } from './HighlightedTermText';
 export interface TranscriptPanelProps {
   utterances: MeetingUtterance[];
   partialsByChannel: Partial<Record<AudioChannel, WsTranscriptPartialPayload>>;
+  asrStatus: { loopback: AsrChannelStatus; mic: AsrChannelStatus };
   diarizationLabel?: string;
   speakerDetails?: ReactNode;
-  asrStatus: { loopback: AsrChannelStatus; mic: AsrChannelStatus };
   loadingHistory: boolean;
   renamingSpeakerId: string | null;
   canRenameSpeaker: boolean;
@@ -338,14 +339,15 @@ export function TranscriptPanel({
   return (
     <section
       className={cn(
-        'group/transcript relative flex h-full min-h-0 flex-1 flex-col bg-surface',
+        'group/transcript relative flex h-full min-h-0 flex-1 flex-col rounded-[16px] border border-hairline bg-surface shadow-[0_4px_20px_rgba(30,77,153,0.025)] dark:border-hairline',
         isFullscreen && 'rounded-none md:rounded-2xl md:border md:border-hairline md:shadow-modal',
       )}
       aria-label="实时转写面板"
     >
-      {/* Panel Header (Xiaoqi Screen 01) */}
-      <div className="flex shrink-0 items-center justify-between gap-2 px-[clamp(14px,1.6vw,24px)] h-[66px]">
+      {/* Transcript header */}
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-hairline px-4 py-3.5">
         <div className="flex min-w-0 items-center gap-[9px]">
+          <AudioLines size={18} className="shrink-0 text-brand" />
           <h2 className="truncate text-[15.5px] font-bold leading-[22px] text-[#0F172A] dark:text-ink-primary">
             实时转写
           </h2>
@@ -353,7 +355,7 @@ export function TranscriptPanel({
             <Popover>
               <PopoverTrigger asChild>
                 <button type="button" data-testid="speaker-status" aria-label="声纹状态与重新聚类"
-                  className="rounded-md bg-subtle px-2 py-1 text-xs text-ink-secondary hover:bg-brand-soft">
+                  className="min-w-0 truncate rounded-md bg-brand-soft px-2 py-1 text-xs text-brand hover:bg-subtle">
                   {diarizationLabel}
                 </button>
               </PopoverTrigger>
@@ -390,7 +392,7 @@ export function TranscriptPanel({
                   data-testid="fullscreen-btn-transcript"
                   aria-label="全屏查看实时转写"
                   onClick={onEnterFullscreen}
-                  className="xiaoqi-expand-circle inline-flex h-[28px] w-[28px] shrink-0 items-center justify-center transition-colors hover:border-brand/50 hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
+                  className="ling-expand-button rounded-[8px] text-ink-muted hover:bg-subtle inline-flex h-[28px] w-[28px] shrink-0 items-center justify-center transition-colors hover:border-brand/50 hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35"
                 >
                   <Maximize2 className="h-[13px] w-[13px]" />
                 </button>
@@ -419,7 +421,7 @@ export function TranscriptPanel({
         onScroll={handleScroll}
         data-testid="transcript-scroll-container"
         className={cn(
-          'min-h-0 flex-1 space-y-[20px] overflow-y-auto px-[clamp(14px,1.6vw,24px)] pb-5 pt-1',
+          'min-h-0 flex-1 space-y-[18px] overflow-y-auto p-4',
           isFullscreen && 'px-6 py-4',
         )}
       >
@@ -525,11 +527,12 @@ export function TranscriptPanel({
                       className="inline-flex min-w-0 items-center rounded-full transition-opacity hover:opacity-90 focus:outline-none disabled:cursor-default"
                       title={canRenameSpeaker ? '点击修改说话人名称' : undefined}
                     >
-                      <span className="inline-flex min-w-0 items-center gap-2 text-[13px] font-semibold">
-                        <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs"
-                          style={{ backgroundColor: `color-mix(in srgb, ${pillBg} 14%, transparent)`, color: `color-mix(in srgb, ${pillBg} 55%, var(--text-primary))` }}
-                          aria-hidden="true">
-                          {Array.from(item.speaker_name)[0]}
+                      <span
+                        className="inline-flex min-w-0 items-center gap-2 text-[13px] font-semibold leading-4 text-ink-primary"
+                      >
+                        <span aria-hidden="true" style={{ backgroundColor: `color-mix(in srgb, ${pillBg} 16%, var(--bg-surface))` }}
+                          className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs">
+                          {Array.from(item.speaker_name).at(-1)}
                         </span>
                         <span className="truncate whitespace-nowrap">{item.speaker_name}</span>
                         {canRenameSpeaker ? (
@@ -568,14 +571,14 @@ export function TranscriptPanel({
                 </div>
 
                 <span
-                  className="tabular-nums-strict shrink-0 text-[11.5px] font-normal leading-[16px] text-ink-muted"
+                  className="tabular-nums-strict shrink-0 text-[11.5px] font-normal leading-[16px] text-[#94A3B8]"
                   title={`[${formatDurationMs(item.start_ms)}]`}
                 >
                   {formatCompactTime(item.start_ms)}
                 </span>
               </div>
 
-              <p className="whitespace-pre-wrap break-words text-[15px] font-normal leading-[1.75] text-ink-secondary">
+              <p className="whitespace-pre-wrap break-words text-sm font-normal leading-[1.75] text-ink-secondary dark:text-ink-primary">
                 <HighlightedTermText text={item.text} activeTerms={activeTerms} />
               </p>
             </article>
@@ -599,11 +602,11 @@ export function TranscriptPanel({
                   <Volume2 className="h-[11.5px] w-[11.5px] shrink-0" aria-hidden="true" />
                   <span className="whitespace-nowrap">{partial.speaker_name}</span>
                 </span>
-                <span className="tabular-nums-strict shrink-0 text-[11.5px] font-normal leading-[16px] text-ink-muted">
+                <span className="tabular-nums-strict shrink-0 text-[11.5px] font-normal leading-[16px] text-[#94A3B8]">
                   {formatCompactTime(partial.start_ms)}
                 </span>
               </div>
-              <p className="whitespace-pre-wrap break-words text-[15px] font-normal leading-[1.75] text-ink-secondary">
+              <p className="whitespace-pre-wrap text-[13px] font-normal leading-[1.65] text-ink-secondary">
                 {partial.text}
                 <span
                   className="mc-streaming-cursor ml-[2px] inline-block !h-[14px] !w-[2px] align-middle !bg-[#2563EB]"

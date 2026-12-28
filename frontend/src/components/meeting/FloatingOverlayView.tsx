@@ -1,3 +1,5 @@
+import { Ling } from '../Ling';
+import './floating.css';
 import { AudioLevelMeter } from './AudioLevelMeter';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { toast } from 'sonner';
@@ -5,7 +7,8 @@ import {
   GripVertical,
   SlidersHorizontal,
   X,
-  AudioLines,
+  HelpCircle,
+  Link2,
   AlertTriangle,
   ArrowDown,
   ChevronLeft,
@@ -469,11 +472,10 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
       <div
         data-testid="floating-collapsed-capsule"
         style={DRAG_REGION_STYLE}
-        className="mc-glass-hud flex h-full w-full items-center justify-between gap-1 rounded-full border border-hairline bg-surface px-3 text-sm text-ink-primary shadow-hud dark:!bg-surface"
+        className="mc-glass-hud ling-float flex h-full w-full items-center justify-between gap-1 rounded-full px-2 text-xs text-ink-primary"
       >
-        <GripVertical size={15} className="shrink-0 text-ink-muted" />
-        {showMock ? <span className="text-xs text-status-warning">演示</span> :
-          <AudioLines size={22} className={meetingState === 'listening' ? 'text-brand dark:text-brand-hover' : 'text-ink-muted'} />}
+        <Ling pose="listen" size={30} className="shrink-0" />
+        {showMock && <span className="text-xs text-status-warning">演示</span>}
         {dot}
         <strong className="text-[13px] font-semibold tabular-nums">
           {meetingState === 'listening' ? formatDurationMs(elapsedMs) : status}
@@ -496,7 +498,7 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
   return (
     <div
       data-testid="floating-overlay-view"
-      className="mc-glass-hud relative flex h-full min-h-0 flex-col overflow-hidden rounded-[18px] border border-hairline bg-surface/95 px-4 text-sm text-ink-primary dark:!bg-surface/95"
+      className="mc-glass-hud ling-float relative flex h-full min-h-0 w-full flex-col overflow-hidden rounded-[20px] px-3 text-sm text-ink-primary"
       onMouseEnter={() => setControlsActive(true)}
       onMouseLeave={() => setControlsActive(false)}
     >
@@ -505,7 +507,9 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
         style={DRAG_REGION_STYLE}
         className="flex h-[58px] shrink-0 items-center gap-1.5 max-[360px]:gap-1 border-b border-hairline max-[360px]:h-12"
       >
-        <GripVertical size={17} className="shrink-0 text-ink-muted" />
+        <GripVertical size={14} className="hidden shrink-0 text-ink-muted min-[420px]:block" />
+        <Ling pose="listen" size={37} className="shrink-0" />
+        <strong className="text-sm max-[380px]:sr-only">小聆</strong>
         <button
           type="button"
           data-testid="floating-content-protection-btn"
@@ -514,7 +518,7 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
           onClick={handleToggleContentProtection}
           title={contentProtection ? '关闭防共享隐身' : '开启防共享隐身'}
           className={cn(
-            'inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium',
+            'inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-xs font-medium',
             contentProtection ? 'bg-success-soft text-emerald-700 dark:text-emerald-300' : 'bg-warning-soft text-status-warning',
           )}
         >
@@ -606,7 +610,7 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
         data-controls-faded={controlsActive || optionsOpen ? 'false' : 'true'}
         style={NO_DRAG_REGION_STYLE}
         hidden={!optionsOpen}
-        className="min-h-0 flex-1 space-y-4 overflow-y-auto py-3"
+        className="ling-float-tabs min-h-0 flex-1 space-y-4 overflow-y-auto py-3"
       >
         <div className="flex items-center justify-between">
           <h2 className="text-base font-semibold">悬浮窗显示</h2>
@@ -778,11 +782,11 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
         <div
           data-testid="floating-explain-section"
           data-card-layout={cardLayoutMode}
-          className="divide-y divide-hairline"
+          className="space-y-2.5"
         >
           {visibleSegments.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-3 px-3 py-8 text-center text-[13px] leading-6 text-ink-secondary">
-              <AudioLines size={32} className="text-brand dark:text-brand-hover" />
+            <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border-soft bg-surface/70 px-3 py-6 text-center text-[13px] leading-6 text-ink-secondary">
+              <Ling pose="listen" size={90} />
               <h3 className="text-base font-semibold text-ink-primary">
                 {meetingState === 'idle' ? '准备就绪' : meetingState === 'paused' ? '记录已暂停' : '等待新的发言'}
               </h3>
@@ -887,7 +891,7 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
                 <article
                   key={seg.segment_id}
                   data-testid={`floating-segment-${seg.segment_id}`}
-                  className="mc-card-enter break-words pb-2 text-sm leading-6 [&:not(:first-child)]:pt-3"
+                  className="mc-card-enter break-words rounded-xl border border-hairline bg-surface p-3 text-sm leading-6"
                 >
                   <div className="space-y-3 text-ink-primary">
                     {regenerateNotice ? (
@@ -914,9 +918,14 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
                         </button>
                       </div>
                     ) : null}
-                    <div>
-                      <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5">
-                        <h3 className="text-[15px] font-semibold">他在说什么</h3>
+                    <div className="ling-float-block">
+                      <div className="mb-1 flex items-center justify-between gap-1.5">
+                        <div className="flex items-center gap-1.5 text-[13px] font-semibold text-ink-primary">
+                          <span className="ling-float-symbol bg-brand-soft text-brand">
+                            <MessageSquare className="h-[10px] w-[10px] shrink-0" />
+                          </span>
+                          <span>他在说什么</span>
+                        </div>
                         <div className="flex min-w-0 flex-wrap items-center gap-1">
                           <span className="max-w-[150px] truncate text-xs text-ink-muted">
                             第 {seg.seq_num} 段 · {seg.speaker_name}
@@ -966,13 +975,23 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
                     {verbosity !== 'concise' ? (
                       <>
                         {exp?.sections.logic ? (
-                          <div>
-                            <h4 className="mb-1 font-semibold">业务逻辑</h4>
+                          <div className="ling-float-block">
+                            <div className="mb-1 flex items-center gap-1.5 text-[13px] font-semibold text-ink-primary">
+                              <span className="ling-float-symbol bg-violet-soft text-[var(--speaker-purple)]">
+                                <GitBranch className="h-[10px] w-[10px] shrink-0" />
+                              </span>
+                              <span>业务逻辑</span>
+                            </div>
                             <MarkdownChunkRenderer content={exp.sections.logic} className="text-sm leading-6" />
                           </div>
                         ) : null}
-                        <div>
-                          <h4 className="mb-1 font-semibold">和以往需求的关系</h4>
+                        <div className="ling-float-block">
+                          <div className="mb-1 flex items-center gap-1.5 text-[13px] font-semibold text-ink-primary">
+                            <span className="ling-float-symbol bg-success-soft text-status-success">
+                              <Link2 className="h-[10px] w-[10px] shrink-0" />
+                            </span>
+                            <span>和以往需求的关系</span>
+                          </div>
                           <div className="text-sm leading-6 text-ink-secondary">
                             {exp?.verbosity === 'concise' && !isStreaming
                               ? '简洁模式未生成历史关系'
@@ -1030,9 +1049,14 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
                     ) : null}
 
                     {exp?.sections.questions ? (
-                      <div>
-                        <span className="sr-only">建议追问</span>
-                        <div className="flex flex-wrap gap-2">
+                      <div className="ling-float-block">
+                        <div className="mb-1.5 flex items-center gap-1.5 text-[13px] font-semibold text-ink-primary">
+                          <span className="ling-float-symbol bg-warning-soft text-status-warning">
+                            <HelpCircle className="h-[10px] w-[10px] shrink-0" />
+                          </span>
+                          <span>建议追问</span>
+                        </div>
+                        <div className="flex flex-wrap gap-[5px]">
                           {exp.sections.questions
                             .split(/\n+/)
                             .map((line) => line.replace(/^[-*•\d.]+\s*/, '').trim())
@@ -1065,7 +1089,7 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
       {askDrawerOpen ? (
         <div
           data-testid="floating-ask-drawer"
-          className="flex min-h-0 flex-1 flex-col py-3"
+          className="flex min-h-0 flex-1 flex-col rounded-t-2xl border-t border-hairline bg-surface px-2 py-3"
         >
           <div className="flex shrink-0 items-center justify-between py-1">
             <span className="text-[14.5px] font-bold leading-[20px] text-ink-primary">
@@ -1108,9 +1132,7 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
                     </div>
                   </div>
                   <div className="flex items-start gap-[8px]">
-                    <span className="mt-0.5 inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-brand-soft text-brand dark:text-brand-hover">
-                      <Sparkles className="h-[11px] w-[11px]" />
-                    </span>
+                    {qa.provider !== 'local_rule' && <Ling pose="inspect" size={32} className="shrink-0" />}
                     <div className="flex min-w-0 flex-1 flex-col items-start gap-[8px] text-[12.5px] leading-[19px] text-ink-primary">
                       {qa.provider === 'local_rule' ? <span className="text-xs text-ink-secondary">本地提示</span> : null}
                       {qa.is_mock ? <span className="text-xs text-ink-secondary">模拟回答</span> : null}

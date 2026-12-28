@@ -1,13 +1,13 @@
+import { useSettingsStore } from '../../stores/settingsStore';
+import { resolveEmbeddingTarget } from '../meeting/PrivacyConsentModal';
 import {
-  FileText,
   AlertTriangle,
   Loader2,
   RefreshCw,
   Search,
+  Sparkles,
   Tag,
 } from 'lucide-react';
-import { resolveEmbeddingTarget } from '../meeting/PrivacyConsentModal';
-import { useSettingsStore } from '../../stores/settingsStore';
 import { parseSearchTerms, type SearchPanelState } from '../../stores/kbStore';
 import type { KnowledgeBaseSummary } from '../../types/contract';
 import { MockModeBadge } from '../MockModeBadge';
@@ -72,8 +72,25 @@ export function SearchTestTab({
 
   return (
     <div className="space-y-[14px]">
-      <div className="space-y-4 pt-6">
-        <form onSubmit={handleSubmit} className="space-y-4">
+      {/* Screen I Panel 4: Unified Hybrid Search Card */}
+      <div className="space-y-4 bg-surface">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-base font-bold leading-[20px] text-ink-primary">
+            混合检索测试（向量 + BM25）
+          </h3>
+          {search.result ? (
+            <span className="tabular-nums-strict text-[12px] font-medium leading-[17px] text-status-success">
+              耗时 {search.result.latency_ms} ms · 命中 {search.result.hits.length} 条
+            </span>
+          ) : (
+            <span className="text-[12px] text-ink-muted">
+              输入会议问题验证 LanceDB 向量 + BM25 混合召回效果
+            </span>
+          )}
+        </div>
+
+        <p className="break-all text-xs text-ink-muted">查询内容将发送给 {resolveEmbeddingTarget(settings).label}</p>
+        <form onSubmit={handleSubmit} className="space-y-[12px]">
           <div className="flex flex-wrap items-center gap-[8px]">
             <input
               id="kb-search-query"
@@ -82,7 +99,7 @@ export function SearchTestTab({
               value={search.query}
               onChange={(e) => onQueryChange(e.target.value)}
               placeholder="例如：风控超时 200ms 时订单怎么兜底？"
-              className="h-[38px] min-w-[220px] flex-1 rounded-[8px] border border-hairline bg-canvas px-[13px] text-[13px] text-ink-primary placeholder:text-ink-muted transition-colors focus:border-brand focus:bg-surface focus:outline-none"
+              className="h-10 min-w-[170px] flex-1 rounded-[8px] border border-hairline bg-canvas px-[13px] text-[13px] text-ink-primary placeholder:text-ink-muted transition-colors focus:border-brand focus:bg-surface focus:outline-none"
             />
 
             <div className="w-[106px] shrink-0">
@@ -94,14 +111,14 @@ export function SearchTestTab({
                   id="kb-search-topk"
                   data-testid="kb-search-topk-trigger"
                   aria-label="Top-K"
-                  className="h-[38px] rounded-[8px] border-border-soft bg-surface text-[12.5px]"
+                  className="h-10 rounded-[8px] border-border-soft bg-surface text-[12.5px]"
                 >
                   <SelectValue placeholder="Top-K" />
                 </SelectTrigger>
                 <SelectContent>
                   {TOP_K_OPTIONS.map((val) => (
                     <SelectItem key={val} value={String(val)}>
-                      最多 {val} 条
+                      Top-K: {val}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -111,7 +128,7 @@ export function SearchTestTab({
             <button
               type="submit"
               disabled={disabled || search.loading || !search.query.trim()}
-              className="inline-flex h-[38px] shrink-0 items-center gap-[6px] rounded-[8px] bg-brand px-[16px] text-[13px] font-medium leading-[18px] text-white transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-10 shrink-0 items-center gap-[6px] rounded-[8px] bg-brand px-[16px] text-[13px] font-medium leading-[18px] text-white transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
             >
               {search.loading ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -131,7 +148,7 @@ export function SearchTestTab({
               </label>
               <Input
                 id="kb-search-topic"
-                inputSize="md"
+                inputSize="sm"
                 value={search.meetingTopic}
                 onChange={(e) => onMeetingTopicChange(e.target.value)}
                 placeholder="如：风控引擎 V2.3 需求评审"
@@ -148,7 +165,7 @@ export function SearchTestTab({
               </label>
               <Input
                 id="kb-search-terms"
-                inputSize="md"
+                inputSize="sm"
                 value={search.termsInput}
                 onChange={(e) => onTermsInputChange(e.target.value)}
                 placeholder="如：灰度切流, 降级放行"
@@ -213,7 +230,6 @@ export function SearchTestTab({
               );
             })}
           </div>
-          <p className="text-xs text-ink-muted">查询内容将发送给 {resolveEmbeddingTarget(settings).label}</p>
         </form>
 
         {/* 409 KB_REINDEX_REQUIRED alert */}
@@ -253,12 +269,12 @@ export function SearchTestTab({
           </div>
         ) : null}
 
+        {/* Search results (Screen I Panel 4 sleek hit cards) */}
         {search.result ? (
           <div className="space-y-[10px] border-t border-hairline pt-[14px]" data-testid="kb-search-results">
             <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
               <div className="flex flex-wrap items-center gap-3 text-ink-secondary">
-                <h3 className="text-base font-semibold text-ink-primary">检索结果</h3>
-                <span className="font-medium text-status-success">
+                <span className="tabular-nums-strict font-medium text-status-success">
                   耗时 {search.result.latency_ms} ms · 命中 {search.result.hits.length} 条
                 </span>
                 <span className="font-mono text-[11px] text-ink-muted">
@@ -271,10 +287,13 @@ export function SearchTestTab({
               ) : null}
             </div>
 
-            <p className="break-words text-[13px] text-ink-secondary">
-              <span className="mr-3 text-ink-muted">实际检索词</span>
-              {search.result.effective_query || search.result.query}
-            </p>
+            <div className="flex items-center gap-2 rounded-lg border border-callout-border/70 bg-callout px-3 py-2 text-xs text-ink-primary">
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-brand dark:text-brand-hover" />
+              <span className="shrink-0 font-medium text-brand dark:text-brand-hover">实际检索词</span>
+              <span className="break-all text-ink-secondary">
+                {search.result.effective_query || search.result.query}
+              </span>
+            </div>
 
             {search.result.hits.length === 0 ? (
               <EmptyState
@@ -284,7 +303,7 @@ export function SearchTestTab({
                 description="请尝试调整关键词，或确认目标需求文档已启用并完成索引。"
               />
             ) : (
-              <div className="divide-y divide-hairline">
+              <div className="space-y-[10px]">
                 {search.result.hits.map((hit, idx) => {
                   const citation = `${hit.doc_name}${hit.version ? ` (${hit.version})` : ''} › ${hit.heading_path || '正文'}`;
                   return (
@@ -293,18 +312,33 @@ export function SearchTestTab({
                       type="button"
                       data-testid={`search-hit-${hit.chunk_id}`}
                       onClick={() => void onOpenHitPreview(hit.doc_id, hit.chunk_id)}
-                      className="group block w-full py-5 text-left hover:bg-subtle/50"
+                      className="group mc-card-enter block w-full rounded-[8px] border border-hairline bg-canvas px-[14px] py-[12px] text-left transition-colors hover:border-callout-border hover:bg-callout/40"
                     >
-                      <div className="flex items-center gap-2.5">
-                        <span className="text-ink-muted">{String(idx + 1).padStart(2, '0')}</span>
-                        <FileText size={16} className="shrink-0" />
-                        <span className="min-w-0 flex-1 truncate text-sm font-semibold text-ink-primary" title={citation}>{citation}</span>
-                        <span className="shrink-0 text-sm text-brand dark:text-brand-hover group-hover:underline">查看原文 ↗</span>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="min-w-0 flex-1 truncate text-[13px] font-bold leading-[19px] text-brand group-hover:underline dark:text-brand-hover">
+                          {citation}
+                        </span>
+
+                        <div className="tabular-nums-strict flex shrink-0 flex-wrap items-center gap-[6px]">
+                          <span
+                            className={cn(
+                              'rounded-[5px] px-[8px] py-[2px] text-[11px] font-semibold leading-[16px]',
+                              idx === 0
+                                ? 'bg-success-soft text-status-success'
+                                : 'bg-brand-soft text-brand dark:text-brand-hover',
+                            )}
+                          >
+                            #{idx + 1} 综合 {hit.score.toFixed(4)}
+                          </span>
+                          <span className="rounded-[5px] bg-surface px-[7px] py-[2px] font-mono text-[10.5px] leading-[16px] text-ink-secondary">
+                            向量 {hit.vector_score.toFixed(3)} · BM25 {hit.bm25_score.toFixed(2)}
+                          </span>
+                        </div>
                       </div>
-                      <p className="my-2 line-clamp-3 whitespace-pre-wrap break-words text-sm leading-7 text-ink-secondary">{hit.content}</p>
-                      <span className="text-xs tabular-nums text-ink-muted">
-                        综合 {hit.score.toFixed(4)}　·　向量 {hit.vector_score.toFixed(3)}　·　BM25 {hit.bm25_score.toFixed(2)}
-                      </span>
+
+                      <p className="mt-[6px] line-clamp-3 whitespace-pre-wrap text-[12.5px] leading-[19px] text-ink-secondary">
+                        {hit.content}
+                      </p>
                     </button>
                   );
                 })}

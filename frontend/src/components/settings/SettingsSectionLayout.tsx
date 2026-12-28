@@ -1,5 +1,8 @@
-import type { ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import { cn } from '../ui';
+
+/** The page owns transfer, save and profile state. Child panels supply local actions. */
+export const SettingsToolbar = createContext<ReactNode>(null);
 
 export interface SettingsPageHeaderProps {
   title: string;
@@ -18,22 +21,19 @@ export function SettingsPageHeader({
   actions,
   badge,
 }: SettingsPageHeaderProps) {
+  const tools = useContext(SettingsToolbar);
   return (
-    <div className="flex flex-wrap items-start justify-between gap-4 pb-1">
-      <div className="min-w-0 flex-1">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="min-w-0 grow">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-[26px] font-semibold leading-[36px] tracking-[-0.015em] text-ink-primary">
+          <h2 className="text-[18px] font-semibold leading-[24px] tracking-[-0.015em] text-ink-primary">
             {title}
           </h2>
           {badge}
         </div>
-        <p className="mt-1.5 text-sm leading-[22px] text-ink-secondary">
-          {description}
-        </p>
+        {description && <p className="mt-1 text-[13px] leading-5 text-ink-muted">{description}</p>}
       </div>
-      {actions ? (
-        <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>
-      ) : null}
+      {(actions || tools) && <div className="flex flex-wrap items-center gap-2">{actions}{tools}</div>}
     </div>
   );
 }
@@ -57,7 +57,7 @@ export function SettingsSurface({
     <section
       data-testid={testId}
       className={cn(
-        'space-y-6',
+        'divide-y divide-hairline overflow-hidden rounded-2xl border border-hairline bg-surface',
         className,
       )}
     >
@@ -67,6 +67,7 @@ export function SettingsSurface({
 }
 
 export interface SettingsGroupProps {
+  id?: string;
   title?: string;
   description?: ReactNode;
   badge?: ReactNode;
@@ -81,6 +82,7 @@ export interface SettingsGroupProps {
  * Section block inside a SettingsSurface, separated by 1px hairline and 16px/24px spacing.
  */
 export function SettingsGroup({
+  id,
   title,
   description,
   badge,
@@ -93,8 +95,10 @@ export function SettingsGroup({
   const hasHeader = Boolean(title || description || actions || badge);
   return (
     <div
+      id={id}
+      tabIndex={id ? -1 : undefined}
       data-testid={testId}
-      className={cn('min-w-0', className)}
+      className={cn('ling-settings-group px-6 py-5', className)}
     >
       {hasHeader ? (
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -102,7 +106,7 @@ export function SettingsGroup({
             {title || badge ? (
               <div className="flex flex-wrap items-center gap-2">
                 {title ? (
-                  <h3 className="text-base font-semibold leading-6 text-ink-primary">
+                  <h3 className="text-[15px] font-semibold leading-[22px] text-ink-primary">
                     {title}
                   </h3>
                 ) : null}
@@ -155,7 +159,7 @@ export function SettingsRow({
     <div
       data-testid={testId}
       className={cn(
-        'flex flex-col gap-2.5 py-3.5 sm:flex-row sm:justify-between sm:gap-6',
+        'ling-settings-row flex flex-col gap-2.5 py-4 sm:flex-row sm:justify-between sm:gap-6',
         align === 'start' ? 'sm:items-start' : 'sm:items-center',
         className,
       )}
@@ -164,24 +168,24 @@ export function SettingsRow({
         {htmlFor ? (
           <label
             htmlFor={htmlFor}
-            className="block text-sm font-medium leading-[21px] text-ink-primary"
+            className="block text-sm font-medium leading-5 text-ink-primary"
           >
             {label}
           </label>
         ) : (
-          <div className="text-sm font-medium leading-[21px] text-ink-primary">
+          <div className="text-sm font-medium leading-5 text-ink-primary">
             {label}
           </div>
         )}
         {description ? (
-          <p className="mt-1 text-[13px] leading-5 text-ink-secondary">
+          <p className="mt-0.5 text-[12.5px] leading-[18px] text-ink-muted">
             {description}
           </p>
         ) : null}
       </div>
       <div
         className={cn(
-          'flex min-w-0 flex-wrap items-center gap-2 sm:justify-end',
+          'flex shrink-0 flex-wrap items-center gap-2 sm:justify-end',
           controlClassName,
         )}
       >
@@ -330,6 +334,22 @@ export function SettingsSegmented<T extends string>({
   );
 }
 
+export function SettingsTabs<T extends string>({ options, value, onChange, label }: {
+  options: readonly (readonly [T, string])[];
+  value: T;
+  onChange: (id: T) => void;
+  label: string;
+}) {
+  return (
+    <SettingsSegmented
+      value={value}
+      options={options.map(([id, name]) => ({ value: id, label: name }))}
+      onChange={onChange}
+      ariaLabel={label}
+    />
+  );
+}
+
 /**
  * Unified keyboard keycap chip shared by global and in-app shortcut lists.
  */
@@ -343,7 +363,7 @@ export function SettingsKeyCap({
   return (
     <kbd
       className={cn(
-        'inline-flex h-[24px] items-center rounded-[6px] border border-border-soft bg-surface px-2 font-sans text-[13px] shadow-soft font-medium leading-none text-ink-primary',
+        'inline-flex h-[24px] items-center rounded-[6px] border border-border-soft bg-subtle px-2 font-mono text-[11.5px] font-medium leading-none text-ink-primary',
         className,
       )}
     >
@@ -353,30 +373,4 @@ export function SettingsKeyCap({
 }
 
 export const SETTINGS_SELECT_CLASS =
-  'h-[38px] w-full max-w-full rounded-lg border border-border-soft bg-surface px-3 text-sm text-ink-primary transition-colors hover:border-brand/40 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 sm:w-[min(28vw,350px)]';
-
-export function SettingsTabs<T extends string>({ options, value, onChange, label }: {
-  options: readonly (readonly [T, string])[];
-  value: T;
-  onChange: (id: T) => void;
-  label: string;
-}) {
-  return (
-    <div className="flex gap-6 border-b border-hairline" role="group" aria-label={label}>
-      {options.map(([id, name]) => (
-        <button
-          key={id}
-          type="button"
-          aria-pressed={value === id}
-          onClick={() => onChange(id)}
-          className={cn(
-            '-mb-px border-b-2 py-3 text-sm font-medium transition-colors focus-visible:outline-brand',
-            id === value ? 'border-brand text-brand' : 'border-transparent text-ink-muted hover:text-ink-primary',
-          )}
-        >
-          {name}
-        </button>
-      ))}
-    </div>
-  );
-}
+  'h-9 w-full max-w-full rounded-[10px] border border-border-soft bg-surface px-3 text-[12.5px] text-ink-primary transition-colors hover:border-brand/40 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 sm:w-[240px]';

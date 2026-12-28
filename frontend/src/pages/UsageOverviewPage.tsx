@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertCircle, AudioLines, BarChart3, FlaskConical, Layers, RefreshCw, SlidersHorizontal, Sparkles, Wallet } from 'lucide-react';
-import { Badge, Button, EmptyState, UsageKpiSkeletonRow, cn } from '../components/ui';
-import { DailyUsageTrendCard } from '../components/usage/DailyUsageTrendCard';
+import { AlertCircle, AudioLines, CalendarDays, FlaskConical, Layers, RefreshCw, SlidersHorizontal, Sparkles, Wallet } from 'lucide-react';
+import { Badge, EmptyState, UsageKpiSkeletonRow, cn } from '../components/ui';
+import { Ling } from '../components/Ling';
+import '../components/usage/usage.css';
+import { DailyUsageTrendCard, getMetricValue, type DailyTrendMetric } from '../components/usage/DailyUsageTrendCard';
 import {
   ProviderCostBreakdownCard,
   ProviderUsageRangeControl,
@@ -10,6 +12,9 @@ import {
 import {
   formatAsrDurationShort,
   formatCostLabel,
+  formatDailyRangeLabel,
+  formatProviderRangeLabel,
+  formatProviderDisplayName,
   formatTzOffsetLabel,
   getLocalTzOffsetMinutes,
 } from '../components/usage/usageFormatters';
@@ -22,12 +27,44 @@ import {
 import { useMeetingStore } from '../stores/meetingStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import type {
+  DailyUsageItem,
   DailyUsageRange,
   ProviderUsageRange,
   UsageByProviderResponse,
   UsageDailyResponse,
   UsageSummaryResponse,
 } from '../types/contract';
+
+const metrics = [
+  { id: 'cost', label: '预估总费用', Icon: Wallet, testId: 'usage-total-card' },
+  { id: 'asr', label: '实时语音识别（ASR）', Icon: AudioLines, testId: 'usage-asr-card' },
+  { id: 'llm', label: '大模型解释与消耗', Icon: Sparkles, testId: 'usage-llm-card' },
+  { id: 'embedding', label: '知识库向量化', Icon: Layers, testId: 'usage-embedding-card' },
+] as const;
+
+// The miniatures mirror the daily trend. The large figures retain the independent provider window.
+function Sparkline({ days, metric }: { days: DailyUsageItem[]; metric: DailyTrendMetric }) {
+  const values = days.map(day => getMetricValue(day, metric));
+  const peak = Math.max(0, ...values);
+  if (!peak || days.length < 2) return null;
+  const points = values.map((value, i) => `${i * 84 / (days.length - 1)},${29 - 25 * value / peak}`).join(' ');
+  const gradient = 'usage-fill-' + metric;
+  return (
+    <span className="ling-spark-window" aria-hidden="true">
+      <svg className="ling-spark" aria-hidden="true" viewBox="0 0 84 32" preserveAspectRatio="none">
+        <defs>
+          <linearGradient id={gradient} x2="0%" y2="100%">
+            <stop stopColor="currentColor" stopOpacity=".27" />
+            <stop offset="1" stopColor="currentColor" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        <polygon points={`0,32 ${points} 84,32`} fill={`url(#${gradient})`} />
+        <polyline points={points} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+      </svg>
+      近 {days.length} 天
+    </span>
+  );
+}
 
 export interface UsageOverviewPageProps {
   onNavigateToSettings?: () => void;
@@ -81,6 +118,7 @@ export function UsageOverviewPage({
   );
   const isProduction = runtimeProfile === 'production';
 
+  const [metric, setMetric] = useState<DailyTrendMetric>('cost');
   const [dailyRange, setDailyRange] = useState<DailyUsageRange>('7d');
   const [providerRange, setProviderRange] = useState<ProviderUsageRange>('30d');
   const [includeMock, setIncludeMock] = useState(false);
@@ -230,87 +268,132 @@ export function UsageOverviewPage({
   const kpiCostCny = kpiSource ? kpiSource.estimated_cost_cny : 0;
   const kpiHasMock = kpiSource ? kpiSource.has_mock_usage : false;
 
+  const summaryTotalTokens = usage
+    ? usage.total.llm_input_tokens +
+      usage.total.llm_output_tokens +
+      usage.total.embedding_tokens
+    : 0;
 
-  const hasMock = Boolean(usage?.total.has_mock_usage || usage?.meeting?.has_mock_usage || kpiHasMock);
+  const meetingTokens = usage?.meeting
+    ? usage.meeting.llm_input_tokens +
+      usage.meeting.llm_output_tokens +
+      usage.meeting.embedding_tokens
+    : 0;
+
+  const meetingTokenSharePct =
+    summaryTotalTokens > 0 && meetingTokens > 0
+      ? Math.min(100, Math.round((meetingTokens / summaryTotalTokens) * 100))
+      : 0;
+
+  const hasMock = Boolean(
+    usage?.total.has_mock_usage ||
+      usage?.meeting?.has_mock_usage ||
+      providerData?.total.has_mock_usage,
+  );
+
   const meeting = usage?.meeting;
-  const rowCount = new Set(providerData?.items.map(item => item.provider)).size;
-  const timeLabel = kpiAsrDurationS >= 3600
-    ? `${Math.floor(kpiAsrDurationS / 3600)} 小时 ${Math.floor(kpiAsrDurationS / 60) % 60} 分`
-    : formatAsrDurationShort(kpiAsrDurationS);
-  const kpis = [
-    { id: 'usage-total-card', label: '预估总费用', icon: Wallet, color: 'text-brand',
-      value: formatCostLabel(kpiCostCny, kpiHasMock),
-      hint: [usage && `本机累计共 ${usage.total.meeting_count} 场会议`, providerData && `${rowCount} 家服务商`].filter(Boolean).join(' · ') },
-    { id: 'usage-asr-card', label: '语音识别', icon: AudioLines, color: 'text-status-success',
-      value: timeLabel, hint: '系统声与麦克风分开计时' },
-    { id: meeting ? 'usage-llm-card' : 'usage-current-meeting-card', label: '大模型', icon: Sparkles, color: 'text-speaker-purple',
-      value: kpiLlmTokens.toLocaleString(), hint: `输入 ${kpiLlmIn.toLocaleString()} · 输出 ${kpiLlmOut.toLocaleString()}` },
-    { id: 'usage-embedding-card', label: '知识库向量化', icon: Layers, color: 'text-speaker-teal',
-      value: kpiEmbTokens.toLocaleString(), hint: '本地检索与声纹处理免费' },
-  ];
+  const rangeLabel = formatProviderRangeLabel(providerRange);
+  const providerGroupCount = new Set(providerData?.items.map(item =>
+    formatProviderDisplayName(item.provider, '', item.kind, item.is_mock).split(' · ')[0],
+  )).size;
+  const asrRecordCount =
+    providerData?.items
+      .filter((i) => i.kind === 'asr')
+      .reduce((acc, i) => acc + i.record_count, 0) ?? 0;
+
+  const totalCostFormatted = kpiSource ? formatCostLabel(kpiCostCny, kpiHasMock) : '—';
+  const figures = {
+    cost: totalCostFormatted,
+    asr: kpiSource ? formatAsrDurationShort(kpiAsrDurationS) : '—',
+    llm: kpiSource ? kpiLlmTokens.toLocaleString() : '—',
+    embedding: kpiSource ? kpiEmbTokens.toLocaleString() : '—',
+  };
 
   return (
-    <div data-testid="usage-overview-page" className="h-full w-full overflow-auto bg-surface text-ink-primary">
-      <div data-testid="usage-content-container" className="w-full px-6 py-6 xl:px-10">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-4">
-            <h1 className="text-[26px] font-semibold tracking-tight">用量概览</h1>
-            <span className="text-[13px] text-ink-muted">
-              本机自然日 · {tzLabel}　/　{effectiveIncludeMock ? '含演示数据' : '不含演示数据'}
-            </span>
-            {hasMock && <Badge variant="warning"><FlaskConical size={14} />含演示用量（¥0.00）</Badge>}
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
+    <div data-testid="usage-overview-page" className="ling-usage w-full min-h-0 flex-1 overflow-y-auto">
+      <div data-testid="usage-content-container" className="ling-usage-content w-full">
+        <header className="flex flex-wrap items-center gap-3 text-[13px] text-ink-muted">
+          <h2 className="sr-only">用量统计与费用统计</h2>
+          <CalendarDays size={17} />
+          <strong className="text-ink-primary">{providerData ? rangeLabel : '本机累计'}</strong>
+          <span>本机自然日 · {tzLabel}</span>
+          <span>{effectiveIncludeMock ? '含演示数据' : '不含演示数据'}</span>
+          {hasMock && <Badge variant="warning" size="sm"><FlaskConical size={13} />含演示用量（¥0.00）</Badge>}
+          <div className="ml-auto flex flex-wrap items-center gap-2">
             <ProviderUsageRangeControl range={providerRange} onRangeChange={setProviderRange} />
-            {onNavigateToSettings && <Button variant="secondary" onClick={onNavigateToSettings}>
-              <SlidersHorizontal size={16} />模型与计费
-            </Button>}
-            <Button data-testid="usage-overview-refresh-btn" variant="secondary" disabled={!apiClient || anyLoading}
-              title="刷新用量统计" aria-label="刷新用量" onClick={refreshAll}>
+            {onNavigateToSettings && (
+              <button type="button" className="ling-usage-command" onClick={onNavigateToSettings}>
+                <SlidersHorizontal size={15} />模型与计费<span className="sr-only">调整</span>
+              </button>
+            )}
+            <button type="button" className="ling-usage-command" data-testid="usage-overview-refresh-btn"
+              aria-label="刷新用量" title="刷新用量统计" disabled={!apiClient || anyLoading} onClick={refreshAll}>
               <RefreshCw size={16} className={cn(anyLoading && 'animate-spin')} />
-            </Button>
+            </button>
           </div>
-        </div>
+        </header>
         {summaryError && <div role="alert" className="my-3 flex items-center gap-2 rounded-lg bg-danger-soft p-3 text-sm text-status-danger">
           <AlertCircle size={16}/>
           <span data-testid="usage-overview-cumulative-placeholder">暂无法加载本机累计统计，请点击右上角刷新重试。</span>
           <span className="break-all">{summaryError}</span>
         </div>}
-        {!apiClient ? (
-          <EmptyState icon={<BarChart3 size={26} />} title="本地引擎尚未就绪"
-            description="本地引擎就绪后即可查看语音识别与模型消耗统计。" />
-        ) : (
-          <>
-            {showKpiSkeleton ? <UsageKpiSkeletonRow /> : (
-              <div className="my-6 grid grid-cols-2 gap-y-5 xl:grid-cols-4">
-                {kpis.map(({id,label,icon: Icon,color,value,hint},idx) => (
-                  <section key={id} data-testid={id}
-                    className="flex min-w-0 flex-col gap-1 px-4 first:pl-0 even:border-l even:border-hairline xl:border-l xl:border-hairline xl:px-7 xl:first:border-0">
-                    <h2 className="flex items-center gap-2 text-[13px] font-medium text-ink-secondary">
-                      <Icon className={color} size={17}/> {label}
-                    </h2>
-                    <div className="break-words text-[clamp(22px,2.2vw,32px)] font-semibold tracking-tight tabular-nums">
-                      <span data-testid={idx===0?'usage-overview-total-cost':undefined}
-                        className={cn(value.length > 11 && 'text-xl')}>{kpiSource ? value : '—'}</span>
-                      {idx>1 && <span className="ml-2 text-sm font-medium text-ink-muted">Token</span>}
-                    </div>
-                    <p className="text-xs leading-5 text-ink-muted">{kpiSource ? hint : '等待本机用量数据'}</p>
-                  </section>
-                ))}
-              </div>
-            )}
-            {meeting && (
-              <div data-testid="usage-current-meeting-card" className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg bg-brand-soft px-4 py-2 text-[13px] text-ink-secondary">
-                <strong className="truncate">{activeMeetingTitle || '当前会议'}</strong>
-                <span data-testid="usage-meeting-cost">本场已记账 {formatCostLabel(meeting.estimated_cost_cny,meeting.has_mock_usage)}</span>
-                <span>输入 {meeting.llm_input_tokens.toLocaleString()} · 输出 {meeting.llm_output_tokens.toLocaleString()} Token</span>
-                <span>语音时长 {formatAsrDurationShort(meeting.asr_duration_s)} · 结束后结算</span>
-                {onNavigateToMeeting && <button className="ml-auto text-brand" type="button" onClick={onNavigateToMeeting}>返回会议 →</button>}
-              </div>
-            )}
-              <div data-testid="usage-provider-breakdown-card" className="w-full space-y-5">
-                <div className="grid grid-cols-1 gap-5 min-[1150px]:grid-cols-[minmax(0,1.95fr)_minmax(346px,1fr)]">
+          {!apiClient ? (
+            <EmptyState
+              icon={<Ling pose="listen" size={80} className="max-w-none shrink-0" />}
+              title="本地引擎尚未就绪"
+              description="本地引擎就绪后即可查看语音识别与模型消耗统计。"
+              className="ling-usage-panel"
+            />
+          ) : (
+            <>
+              {showKpiSkeleton ? <UsageKpiSkeletonRow /> : (
+                <div className="ling-usage-kpis" role="group" aria-label="切换按日趋势指标">
+                  {metrics.map(({ id, label, Icon, testId }) => (
+                    <button key={id} type="button" data-testid={id === 'llm' && !meeting ? 'usage-current-meeting-card' : testId} data-metric={id}
+                      aria-pressed={metric === id} onClick={() => setMetric(id)}
+                      title={`切换按日用量趋势 · ${formatDailyRangeLabel(dailyRange)}`}
+                      className="ling-usage-panel ling-usage-kpi">
+                      <span className="flex items-center gap-2 text-ink-secondary">
+                        <span className="ling-usage-symbol"><Icon size={17} /></span>{label}
+                      </span>
+                      <span className="flex min-w-0 items-center justify-between gap-1.5">
+                        <strong data-testid={id === 'cost' ? 'usage-overview-total-cost' : undefined}>
+                          {figures[id].split('（')[0]}
+                          {figures[id].includes('（') && <small>（{figures[id].split('（')[1]}</small>}
+                          {(id === 'llm' || id === 'embedding') && kpiSource && <small> Token</small>}
+                        </strong>
+                        {dailyData && !dailyError && <Sparkline days={dailyData.days} metric={id} />}
+                      </span>
+                      <span className="text-xs leading-5 text-ink-muted">
+                        {id === 'cost' && <>
+                          {usage && `本机累计共 ${usage.total.meeting_count} 场会议 · `}
+                          {providerData ? `${providerGroupCount} 家服务商` : '按参考单价本机估算'}
+                        </>}
+                        {id === 'asr' && <>系统声与麦克风分开计时{providerData && ` · ${asrRecordCount} 次`}</>}
+                        {id === 'embedding' && '文档分块与查询 · 本地检索与声纹处理免费'}
+                        {id === 'llm' && (kpiSource
+                          ? `输入 ${kpiLlmIn.toLocaleString()} · 输出 ${kpiLlmOut.toLocaleString()}`
+                          : '等待本机用量数据')}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {meeting && (
+                <div data-testid="usage-current-meeting-card" className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl bg-brand-soft px-4 py-3 text-[13px] text-ink-secondary">
+                  <strong className="truncate">{activeMeetingTitle || '当前会议'}</strong>
+                  <span data-testid="usage-meeting-cost">本场已记账 {formatCostLabel(meeting.estimated_cost_cny,meeting.has_mock_usage)}</span>
+                  <span>输入 {meeting.llm_input_tokens.toLocaleString()} · 输出 {meeting.llm_output_tokens.toLocaleString()} Token</span>
+                  <span>语音时长 {formatAsrDurationShort(meeting.asr_duration_s)} · 结束后结算</span>
+                  {meetingTokenSharePct > 0 && <span>占本机累计 Token 的 {meetingTokenSharePct}%</span>}
+                  {onNavigateToMeeting && <button className="ml-auto text-brand" type="button" onClick={onNavigateToMeeting}>返回会议 →</button>}
+                </div>
+              )}
+              <div data-testid="usage-provider-breakdown-card" className="ling-usage-panels">
+                <div className="ling-usage-charts">
                   <DailyUsageTrendCard
+                    metric={metric}
+                    onMetricChange={setMetric}
                     data={dailyData}
                     range={dailyRange}
                     onRangeChange={setDailyRange}
@@ -328,7 +411,6 @@ export function UsageOverviewPage({
                     loading={showProviderSkeleton}
                   />
                 </div>
-
 
                 <ProviderCostBreakdownCard
                   omitTestId

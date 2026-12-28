@@ -192,14 +192,14 @@ export function BottomStatusBar({
   const totalKbDocs = kbs.reduce((acc, k) => acc + (k.doc_count || 0), 0);
   const welcomeLeftLabel =
     backendState === 'ready'
-      ? `本地引擎已连接 · ${modelsConfigured ? '已配置模型' : '模型待配置'}`
+      ? `本地引擎已连接 · ${modelsConfigured ? '已配置模型选项' : '模型待配置'}`
       : statusMeta.label;
 
   return (
     <footer
       data-testid="bottom-status-bar"
       className={cn(
-        'flex h-[30px] shrink-0 items-center justify-between gap-4 whitespace-nowrap border-t bg-surface text-xs text-ink-muted select-none',
+        'flex h-[30px] shrink-0 items-center justify-between gap-4 border-t border-hairline bg-surface text-[11.5px] leading-[16px] text-ink-muted select-none',
         welcomeMode ? 'px-[16px] text-[11px]' : 'px-[22px]',
       )}
     >
@@ -223,7 +223,7 @@ export function BottomStatusBar({
               {statusMeta.isReady ? (
                 <span
                   aria-hidden="true"
-                  className="h-[7px] w-[7px] shrink-0 rounded-full bg-[#22C55E]"
+                  className="h-[7px] w-[7px] shrink-0 rounded-full bg-status-success"
                 />
               ) : (
                 <span
@@ -342,7 +342,7 @@ export function BottomStatusBar({
               activeTab === 'knowledge'
                 ? kbCount > 0
                   ? `${kbCount} 个库 · ${totalDocs} 篇文档 · ${totalChunks} 切片`
-                  : '支持 7 类办公文档，可按原文或语义检索'
+                  : '支持 7 种文档格式，可在检索测试中验证召回结果'
                 : activeTab === 'history'
                   ? '会议记录与纪要保存在本机'
                   : activeTab === 'settings'
@@ -368,7 +368,7 @@ export function BottomStatusBar({
           data-testid="bottom-welcome-summary"
           className="shrink-0 truncate text-[11px] font-normal leading-[16px] text-ink-muted"
         >
-          知识库 {totalKbDocs} 篇 · 热词 {typeof hotwordCount === 'number' ? hotwordCount : 0} 个 · F1 帮助中心
+          知识库 {totalKbDocs} 篇{typeof hotwordCount === 'number' && ` · 热词 ${hotwordCount} 个`} · F1 帮助中心
         </div>
       ) : (
         <div className="flex shrink-0 items-center gap-3">
@@ -402,7 +402,7 @@ export function BottomStatusBar({
               data-mock-kind={mockStatus.kind}
               onClick={() => onSelectTab?.('settings')}
               title={mockStatus.title}
-              className="inline-flex h-4 items-center gap-1 rounded px-1.5 text-[11px] font-medium text-amber-700 transition-colors hover:bg-status-warning/15 dark:text-amber-300"
+              className="inline-flex h-5 items-center gap-1 rounded-md bg-warning-soft px-1.5 text-[11px] font-medium text-amber-700 transition-colors hover:bg-status-warning/15 dark:text-amber-300"
             >
               <FlaskConical className="h-3 w-3 text-status-warning" />
               <span>{mockStatus.label}</span>

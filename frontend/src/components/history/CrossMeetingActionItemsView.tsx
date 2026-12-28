@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertCircle, Download, ExternalLink, Loader2, Search } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Download, ExternalLink, Loader2, Search } from 'lucide-react';
+import { Ling } from '../Ling';
 import { toast } from 'sonner';
 import type { LocalCoreApiClient } from '../../services/apiClient';
 import type {
@@ -13,6 +14,8 @@ import {
   formatActionItemSourceLabel,
   triggerBlobDownload,
 } from './summaryHelpers';
+
+const statusLabels = { open: '未完成', done: '已完成', cancelled: '已取消', all: '待办' };
 
 export interface CrossMeetingActionItemsViewProps {
   apiClient: LocalCoreApiClient | null;
@@ -119,18 +122,18 @@ export function CrossMeetingActionItemsView({
   return (
     <div
       data-testid="cross-meeting-action-items-view"
-      className="flex h-full min-h-0 flex-col gap-4 overflow-auto pb-4"
+      className="ling-action-all h-full [overflow-wrap:anywhere]"
     >
-      <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="ling-action-header flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-[26px] font-semibold leading-9 tracking-tight text-ink-primary">跨会待办</h2>
-          <p className="mt-2 text-[13px] text-ink-secondary">
+          <h2 className="mb-1 text-xl font-bold text-ink-primary">跨会议待办汇总</h2>
+          <p className="text-xs leading-5 text-ink-secondary">
             只汇总本机已建立的行动项。导出最多 10,000 行，不含引文和内部编号。
           </p>
         </div>
         <div className="flex items-center gap-1.5">
           <Button
-            size="md"
+            size="sm"
             variant="secondary"
             data-testid="cross-export-md-btn"
             disabled={!apiClient || exportingFormat !== null}
@@ -140,8 +143,8 @@ export function CrossMeetingActionItemsView({
             <span>导出 MD</span>
           </Button>
           <Button
-            size="md"
-            variant="primary"
+            size="sm"
+            variant="secondary"
             data-testid="cross-export-csv-btn"
             disabled={!apiClient || exportingFormat !== null}
             onClick={() => void handleExport('csv')}
@@ -154,7 +157,7 @@ export function CrossMeetingActionItemsView({
 
       <form
         onSubmit={handleApplyFilters}
-        className="mt-1 flex flex-wrap items-center gap-2.5 text-sm"
+        className="flex flex-wrap items-center gap-2 border-b border-hairline px-4 py-4 text-[13px]"
       >
         <select
           aria-label="待办状态筛选"
@@ -164,7 +167,7 @@ export function CrossMeetingActionItemsView({
             setOffset(0);
             setStatusFilter(e.target.value as ActionItemStatusFilter);
           }}
-          className="w-[132px] h-[38px] rounded-lg border border-border-soft bg-surface px-2 py-1.5 text-ink-primary"
+          className="rounded-md border border-hairline bg-surface px-2 py-1.5 text-ink-primary"
         >
           <option value="open">未完成</option>
           <option value="done">已完成</option>
@@ -174,16 +177,18 @@ export function CrossMeetingActionItemsView({
         <input
           value={ownerFilter}
           onChange={(e) => setOwnerFilter(e.target.value)}
-          aria-label="负责人姓名" placeholder="负责人姓名"
-          className="w-36 h-[38px] rounded-lg border border-border-soft bg-surface px-2.5 py-1.5 text-ink-primary"
+          aria-label="负责人姓名"
+          placeholder="负责人姓名…"
+          className="w-36 rounded-md border border-hairline bg-surface px-2.5 py-1.5 text-ink-primary"
         />
         <input
           value={qFilter}
           onChange={(e) => setQFilter(e.target.value)}
-          aria-label="搜索任务、截止时间或会议名" placeholder="搜索任务、截止时间或会议名"
-          className="min-w-[170px] max-w-[420px] flex-1 h-[38px] rounded-lg border border-border-soft bg-surface px-2.5 py-1.5 text-ink-primary"
+          aria-label="搜索任务、截止时间或会议名"
+          placeholder="搜索任务、截止时间或会议名"
+          className="min-w-[180px] flex-1 rounded-md border border-hairline bg-surface px-2.5 py-1.5 text-ink-primary"
         />
-        <Button type="submit" size="md" variant="secondary">
+        <Button type="submit" size="sm" variant="secondary">
           <Search className="h-3.5 w-3.5" />
           <span>筛选</span>
         </Button>
@@ -199,54 +204,77 @@ export function CrossMeetingActionItemsView({
         </div>
       ) : null}
 
-      <h3 className="mt-2 text-base font-semibold">{total} 项
-        {{open:'未完成',done:'已完成',cancelled:'已取消',all:'待办'}[statusFilter]}
-      </h3>
-      <div className="min-h-[162px] flex-1 overflow-auto">
-        <table className="w-full min-w-[680px] table-fixed text-left text-sm">
-          <thead className="sticky top-0 z-10 bg-canvas text-[13px] text-ink-muted">
-            <tr className="h-11 border-b border-hairline [&>th]:px-2 [&>th]:font-medium">
-              <th>任务</th><th className="w-[22%]">来源会议</th><th className="w-[10%]">负责人</th>
-              <th className="w-[13%]">截止时间</th><th className="w-[98px]">证据</th><th className="w-[105px]"><span className="sr-only">操作</span></th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-hairline">
-            {!items.length ? (
-              <tr><td colSpan={6} className="py-16 text-center text-sm text-ink-muted">
-                {loading ? <span><Loader2 className="mr-2 inline animate-spin" size={16}/>正在加载跨会议待办…</span> :
-                  !error && <div className="space-y-3">
-                    <p>当前筛选条件下暂无行动项。</p>
-                    <Button variant="secondary" onClick={()=>{
-                      setOffset(0); setStatusFilter('all'); setQFilter(''); setAppliedQ(''); setOwnerFilter(''); setAppliedOwner('');
-                    }}>清除筛选</Button>
-                  </div>}
-              </td></tr>
-            ) : items.map(item=>(
-              <tr key={item.id} data-testid={`cross-action-item-${item.id}`}
-                className="border-b border-hairline text-ink-secondary hover:bg-canvas [&>td]:break-words [&>td]:px-2 [&>td]:py-4">
-                <td>
-                  <strong className="font-semibold text-ink-primary">{item.title}</strong>
-                  <p className="mt-1 text-xs text-ink-muted">{formatActionItemSourceLabel(item.source_mode,item)}
-                    {statusFilter==='all' && ' · '+({open:'未完成',done:'已完成',cancelled:'已取消'}[item.status])}
-                  </p>
-                </td>
-                <td>{item.meeting_title || item.meeting_id}</td>
-                <td>{item.owner_name || '待定'}</td>
-                <td>{item.due_text || '—'}</td>
-                <td><Badge variant={item.evidence_status==='verified'?'success':'warning'} size="sm">
-                  {evidenceStatusLabel(item.evidence_status)}
-                </Badge></td>
-                <td><button type="button" data-testid={`cross-jump-${item.id}`}
-                  className="inline-flex items-center gap-1 text-[13px] text-brand hover:underline"
-                  onClick={()=>onJumpToMeetingUtterance(item.meeting_id,item.source_utterance_id,{
-                    title:item.meeting_title,started_at:item.started_at,source_mode:item.source_mode,
-                  })}>
-                  {item.source_utterance_id?'定位原句':'查看会议'}<ExternalLink size={14}/>
-                </button></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      {!loading && !error && (
+        <h3 className="px-4 py-2 text-sm font-semibold text-ink-primary">{total} 项{statusLabels[statusFilter]}</h3>
+      )}
+      <div className="min-h-0 flex-1 overflow-y-auto px-4">
+        {loading && items.length === 0 ? (
+          <div className="flex items-center justify-center rounded-xl border border-hairline bg-surface py-12 text-xs text-ink-muted">
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            正在加载跨会议待办…
+          </div>
+        ) : items.length === 0 ? !error && (
+          <div className="space-y-3 rounded-xl border border-dashed border-hairline bg-surface py-8 text-center text-xs text-ink-muted">
+            <Ling pose="note" size={96} className="mx-auto mb-2" />
+            <p>当前筛选条件下暂无行动项。</p>
+            <Button variant="secondary" size="sm" onClick={() => {
+              setOffset(0);
+              setStatusFilter('all');
+              setOwnerFilter('');
+              setAppliedOwner('');
+              setQFilter('');
+              setAppliedQ('');
+            }}>清除筛选</Button>
+          </div>
+        ) : (
+          items.map((item) => (
+            <div
+              key={item.id}
+              data-testid={`cross-action-item-${item.id}`}
+              className="flex items-start justify-between gap-3 border-b border-hairline bg-surface py-4"
+            >
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="text-sm font-semibold text-ink-primary">{item.title}</div>
+                <div className="flex flex-wrap items-center gap-1.5 text-xs leading-5 text-ink-secondary">
+                  <Badge
+                    variant={item.evidence_status === 'verified' ? 'success' : 'warning'}
+                    size="sm"
+                    shape="pill"
+                  >
+                    {item.evidence_status === 'verified' ? (
+                      <CheckCircle2 className="mr-1 h-3 w-3" />
+                    ) : null}
+                    {evidenceStatusLabel(item.evidence_status)}
+                  </Badge>
+                  {statusFilter === 'all' && <Badge size="sm">{statusLabels[item.status]}</Badge>}
+                  <span>来源会议：{item.meeting_title || item.meeting_id}</span>
+                  <span>·</span>
+                  <span>负责人：{item.owner_name || '待定'}</span>
+                  {item.due_text ? <span>· 截止：{item.due_text}</span> : null}
+                  <span className="text-ink-muted">
+                    · {formatActionItemSourceLabel(item.source_mode, item)}
+                  </span>
+                </div>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                data-testid={`cross-jump-${item.id}`}
+                onClick={() =>
+                  onJumpToMeetingUtterance(item.meeting_id, item.source_utterance_id, {
+                    title: item.meeting_title,
+                    started_at: item.started_at,
+                    source_mode: item.source_mode,
+                  })
+                }
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                <span>{item.source_utterance_id ? '定位原句' : '查看会议'}</span>
+              </Button>
+            </div>
+          ))
+        )}
       </div>
 
       {total > limit ? (

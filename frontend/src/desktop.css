@@ -1,0 +1,83 @@
+.ling-desktop {
+  background: radial-gradient(ellipse at 30% -25%,var(--bg-brand-soft),transparent 52%),var(--bg-canvas);
+}
+.ling-sidebar {
+  background: color-mix(in srgb, var(--bg-surface) 91%, transparent);
+  transition: width .18s ease;
+}
+.ling-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 14px;
+  height: 44px;
+  width: 100%;
+  font-size: 14px;
+  font-weight: 500;
+  border-radius: 11px;
+  color: var(--text-secondary);
+  transition: color .16s, background-color .16s, box-shadow .16s;
+}
+.ling-nav-item:hover {
+  color: var(--brand-primary);
+  background-color: var(--bg-brand-soft);
+}
+.ling-nav-item[aria-current],.ling-action {
+  color: white;
+  font-weight: 600;
+  background: var(--ling-action);
+  box-shadow: 0 4px 12px #1e64e32b, inset 0 1px 1px #ffffff35;
+}
+.ling-action:hover:not(:disabled),.ling-nav-item[aria-current]:hover {
+  background: linear-gradient(155deg,#246dec,#144bca);
+  box-shadow: 0 5px 16px #286bfa40;
+}
+.ling-nav-item kbd {
+  border: 1px solid var(--border-hairline);
+  padding: 1px 6px;
+  background: var(--bg-surface);
+  border-radius: 5px;
+  font: 12px/18px var(--font-sans);
+  color: var(--text-muted);
+}
+.ling-nav-search {
+  margin: 20px 0 24px;
+  height: 38px;
+  color: var(--text-muted);
+  font-weight: 400;
+  font-size: 13px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+  gap: 8px;
+  padding: 0 11px;
+}
+.ling-sidebar[data-collapsed=true] .ling-nav-item { padding: 0; justify-content: center; }
+:where(button, a, [tabindex]):focus-visible {
+  outline: 3px solid rgb(var(--brand-primary-rgb) / .47);
+  outline-offset: 2px;
+}
+@media (max-height:700px) {
+  .ling-nav-item { height: 38px; }
+  .ling-nav-search { margin: 9px 0 14px; }
+}
+
+
+/* The two sending scopes share the same three reading columns. */
+.ling-scope-list li {
+  display: grid;
+  grid-template-columns: minmax(100px, 15%) 1fr minmax(118px, 22%);
+  gap: 16px;
+  align-items: start;
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.ling-scope-list li > div { display: contents; }
+.ling-scope-list li > div > span:first-child { font-weight: 600; }
+.ling-scope-list li > div > span:last-child { grid-column: 3; text-align: right; }
+.ling-scope-list li > div > span:last-child span { color: var(--brand-primary); }
+.ling-scope-list li > p { grid-area: 1 / 2; margin: 0; }
+@media (max-width: 700px) {
+  .ling-scope-list li, .ling-scope-list li > div { display: block; }
+  .ling-scope-list li > div > span:last-child { margin-left: 10px; }
+}

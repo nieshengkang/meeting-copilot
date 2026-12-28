@@ -1,7 +1,9 @@
 import { useState } from 'react';
-import { ArrowRight, ArrowUpRight, AudioLines, Check, FlaskConical, Headphones, LibraryBig } from 'lucide-react';
-import { VoiceWave } from './VoiceWave';
-import brandEmblem from '../assets/xiaoqi/brand-emblem.png';
+import { ArrowRight, CircleCheck, FlaskConical, FolderOpen, Headphones, KeyRound } from 'lucide-react';
+import { LingPortrait } from './Ling';
+import { Button } from './ui';
+import './Welcome.css';
+
 export interface FirstLaunchWelcomeProps {
   isProduction?: boolean;
   modelsReady?: boolean;
@@ -34,89 +36,83 @@ export function FirstLaunchWelcome({
   const [dontShowAgain, setDontShowAgain] = useState(true);
   const docsReady = kbDocCount > 0;
 
-  const links = [
-    { icon: AudioLines, tone: 'bg-brand-soft text-brand-bright', ready: modelsReady, action: onConfigureModels,
-      id: 'first-launch-step1-btn', label: '接入语音识别与大模型',
-      hint: modelsReady ? '已配置模型，可在设置中调整模型与密钥。' : '推荐豆包 Seed-ASR 与通义千问，密钥在本机加密保存。' },
-    { icon: LibraryBig, tone: 'bg-violet-soft text-violet-700 dark:text-violet-300', ready: docsReady, action: onImportDocs,
-      id: 'first-launch-import-kb-btn', label: '导入项目文档与术语表',
-      hint: docsReady ? `已导入 ${kbDocCount} 篇文档，可在会议中查阅原文。` : '支持 Word、Excel、PDF 等 7 类文档，开会时随手查原文。' },
-    { icon: Headphones, tone: 'bg-success-soft text-status-success', ready: audioReady, action: onCheckAudio,
-      id: 'first-launch-audio-btn', label: '检查声音来源',
-      hint: audioReady && audioDeviceHint ? `已识别本机音频（${audioDeviceHint}）` : '系统声记录他人，麦克风记录自己。可单独关闭麦克风。' },
+  const steps = [
+    {
+      icon: KeyRound, title: '配置语音与大模型', ready: modelsReady,
+      status: modelsReady ? '已配置模型选项' : '语音与解释',
+      detail: modelsReady ? '请在设置中核对语音和解释服务的密钥，并测试连接。'
+        : '可选豆包 Seed-ASR 2.0 与通义千问，密钥在本机加密保存。',
+      id: 'first-launch-step1-btn', select: onConfigureModels,
+    },
+    {
+      icon: FolderOpen, title: '导入文档，整理术语', ready: docsReady,
+      status: docsReady ? `已导入 ${kbDocCount} 篇文档` : '可选',
+      detail: '支持 Word、Excel、PDF 等 7 种格式。会中可点开引用核对原文。',
+      id: 'first-launch-import-kb-btn', select: onImportDocs,
+    },
+    {
+      icon: Headphones, title: '检查声音来源', ready: audioReady,
+      status: audioReady ? '已识别设备' : '会前检查',
+      detail: audioDeviceHint ? `已检测到输出设备  ${audioDeviceHint}。请确认与会议软件一致。`
+        : '系统声记录他人，麦克风记录自己。可单独关闭麦克风。',
+      id: 'first-launch-audio-btn', select: onCheckAudio,
+    },
   ];
-  return (
-    <section data-testid="onboarding-modal" className="relative flex min-h-full flex-col overflow-auto bg-surface">
-      <div data-testid="first-launch-welcome" className="relative isolate my-auto shrink-0 overflow-hidden px-[7%] py-10">
-        <VoiceWave interactive className="-right-[12%] top-[6%] -z-10 h-[64%] w-[70%] -rotate-6 opacity-75 dark:opacity-95" />
-        <div className="flex items-center gap-3 text-[21px] font-bold tracking-tight">
-          <img src={brandEmblem} alt="" width="36" height="36"/><span><span className="sr-only">欢迎使用 </span>Meeting Copilot</span>
-        </div>
-        <h1 className="mb-5 mt-8 text-[clamp(34px,3.6vw,60px)] font-bold leading-[1.24] tracking-tight">
-          听懂这次讨论，<br/>查清上次怎么定的。
-        </h1>
-        <p className="text-[clamp(14px,1.2vw,17px)] leading-loose text-ink-secondary">
-          开会时同步看转写和解释，随时翻回需求原文。<br/>散会后，把结论和待确认的问题整理成纪要。
-        </p>
-        <div className="mt-7 flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          data-testid="onboarding-configure-btn"
-          onClick={() => onConfigureModels(dontShowAgain)}
-          className="mc-press inline-flex h-11 items-center gap-3 rounded-[10px] bg-brand px-5 text-sm font-semibold text-white hover:brightness-95"
-        >
-          <span>{modelsReady ? '前往系统设置' : '前往配置云端 / 本地模型'}</span>
-          <ArrowRight className="h-[16px] w-[16px]" aria-hidden="true" />
-        </button>
 
-        {manualPreview ? (
-          <button
-            type="button"
-            data-testid="onboarding-later-btn"
-            onClick={() => onDismiss(false)}
-            className="inline-flex h-11 items-center gap-2 rounded-[10px] px-4 text-sm font-medium text-ink-secondary hover:bg-subtle"
-          >
-            返回工作台
-          </button>
-        ) : !isProduction ? (
-          <button
-            type="button"
-            data-testid="onboarding-demo-btn"
-            onClick={() => onUseDemoMode(dontShowAgain)}
-            className="inline-flex h-11 items-center gap-2 rounded-[10px] px-4 text-sm font-medium text-ink-secondary hover:bg-subtle"
-          >
-            <FlaskConical className="h-4 w-4 text-status-warning" aria-hidden="true" />
-            <span>先用演示模式体验</span>
-          </button>
-        ) : (
-          <button
-            type="button"
-            data-testid="onboarding-later-btn"
-            onClick={() => onDismiss(dontShowAgain)}
-            className="inline-flex h-11 items-center gap-2 rounded-[10px] px-4 text-sm font-medium text-ink-secondary hover:bg-subtle"
-          >
-            跳过，直接进入工作台
-          </button>
-        )}
-      </div>
-        <div className="mt-[clamp(40px,7vh,96px)] grid grid-cols-3 border-t pt-7">
-          {links.map(({ id, tone, action, label, hint, ready, icon: Icon }) => (
-            <button type="button" key={id} data-testid={id} onClick={() => action(dontShowAgain)}
-              className="mc-action group flex min-w-0 flex-col border-l px-[9%] text-left first:border-0 first:pl-0 last:pr-0">
-              <span className="flex w-full items-center justify-between">
-                <span className={`mc-action-icon grid h-11 w-11 place-items-center rounded-xl ${tone}`}><Icon size={22}/></span>
-                {ready ? <Check size={19} className="text-status-success"/> : <ArrowUpRight size={19} className="text-ink-muted group-hover:text-brand-bright"/>}
+  return (
+    <section data-testid="onboarding-modal" aria-label="欢迎使用 Meeting Copilot"
+      className="ling-welcome">
+      <div data-testid="first-launch-welcome" className="ling-welcome-layout mc-card-enter">
+        <section className="ling-welcome-hero">
+          <LingPortrait pose="hello" />
+          <div className="relative">
+            <p className="text-sm font-medium text-ink-secondary">欢迎使用 Meeting Copilot</p>
+            <h2>你好，我是<span className="text-brand">小聆</span></h2>
+            <p className="leading-7 text-ink-secondary">会中看转写和解释，随时查阅需求原文。<br />会后整理结论与待确认问题，再按需提取行动项。</p>
+            <div className="mt-6 flex flex-wrap items-center gap-3">
+              <Button data-testid="onboarding-configure-btn" variant="primary" size="lg"
+                onClick={() => onConfigureModels(dontShowAgain)}>
+                {modelsReady ? '前往系统设置' : '前往配置云端 / 本地模型'} <ArrowRight size={16} />
+              </Button>
+              {manualPreview || isProduction ? (
+                <Button data-testid="onboarding-later-btn" size="lg"
+                  onClick={() => onDismiss(manualPreview ? false : dontShowAgain)}>
+                  {manualPreview ? '返回工作台' : '跳过，直接进入工作台'}
+                </Button>
+              ) : (
+                <Button data-testid="onboarding-demo-btn" size="lg" onClick={() => onUseDemoMode(dontShowAgain)}>
+                  <FlaskConical size={16} className="text-status-warning" /> 先用演示模式体验
+                </Button>
+              )}
+            </div>
+          </div>
+        </section>
+        <div className="ling-steps">
+          {steps.map(({ icon: Icon, ready, title, status, id, select, detail }) => (
+            <button type="button" key={id} data-testid={id} onClick={() => select(dontShowAgain)}>
+              <span className="flex items-center gap-2">
+                <span className="ling-step-icon"><Icon size={21} /></span>
+                <strong>{title}</strong>
+                <ArrowRight className="ml-auto text-ink-muted" size={16} />
               </span>
-              <strong className="mb-2 mt-4 text-base group-hover:text-brand-bright">{label}</strong>
-              <span className="line-clamp-2 break-all text-sm leading-6 text-ink-muted" title={hint}>{hint}</span>
+              <span className="my-2.5 flex items-center gap-1 text-xs font-medium text-ink-muted">
+                {ready && <CircleCheck size={14} className="text-status-success" />}{status}
+              </span>
+              <span className="block break-words text-[13px] leading-[1.8] text-ink-secondary">{detail}</span>
             </button>
           ))}
         </div>
-        {revisiting && <p className="mt-7 text-xs text-ink-muted">当前为手动重看模式，返回工作台后保留原有偏好。</p>}
-        {!manualPreview && <label className="mt-7 flex w-fit items-center gap-2 text-xs text-ink-muted">
-          <input type="checkbox" data-testid="onboarding-dont-show-checkbox" className="h-4 w-4 accent-brand"
-            checked={dontShowAgain} onChange={e => setDontShowAgain(e.target.checked)} />记住已完成首次引导
-        </label>}
+        <footer className="flex justify-center text-xs text-ink-muted">
+          {manualPreview ? (
+            revisiting ? '当前为手动重看模式，返回工作台后保留原有偏好。' : '按 F1 打开帮助中心，随时重看产品导览。'
+          ) : (
+            <label className="inline-flex cursor-pointer items-center gap-2">
+              <input type="checkbox" data-testid="onboarding-dont-show-checkbox" checked={dontShowAgain}
+                onChange={e => setDontShowAgain(e.target.checked)} className="h-4 w-4 accent-brand" />
+              完成或跳过后记住选择，可按 F1 重看引导
+            </label>
+          )}
+        </footer>
       </div>
     </section>
   );

@@ -1,0 +1,102 @@
+Meeting Copilot | Ling integration | 2026-12-27
+base d30e9fb | first parent 4399626 | origin/develop 3b8d964
+Console excerpts. Commands and isolation boundaries are in README.md.
+
+[backend]
+1625 passed, 1 warning in 359.59s (0:05:59)
+
+[architecture] exit 0
+  [PASS] NO_WILDCARD_BIND: checked 91 file(s), 0 violation(s)
+  [PASS] NO_CROSS_DOMAIN_IMPORT: checked 38 file(s), 0 violation(s)
+  [PASS] NO_API_DIRECT_SQLITE: checked 15 file(s), 0 violation(s)
+  [PASS] NO_PROVIDER_IMPORT_API: checked 12 file(s), 0 violation(s)
+  [PASS] NO_RENDERER_NODE_IMPORT: checked 105 file(s), 0 violation(s)
+Architecture gate PASSED: 5 checked rule(s), 0 skipped, 0 violations.
+
+[e2e] exit 0
+162 passed, 1 warning in 319.26s (0:05:19)
+
+[qa-tools] exit 0
+................................................
+----------------------------------------------------------------------
+Ran 48 tests in 4.389s
+OK
+
+[cross] exit 0
+PASS shared file-window lock, concurrent saves, fresh target, zero network
+
+[compat] exit 0
+client=legacy deltas=1 terminal=1 OK
+client=current deltas=1 terminal=1 OK
+
+[retrieval] exit 0
+[eval] golden set OK: 58 queries (single_hop=37, multi_hop=9, no_hit=12)
+
+[type-confirm] exit 0
+> meeting-copilot-frontend@1.14.1 typecheck
+> tsc -p tsconfig.json --noEmit && tsc -p tsconfig.electron.json --noEmit
+
+[kb-confirm] exit 0
+ Test Files  3 passed (3)
+      Tests  20 passed (20)
+   Duration  11.89s (transform 2.22s, setup 643ms, collect 14.58s, tests 9.90s, environment 3.62s, prepare 503ms)
+
+[vitest-head] exit 0
+ Test Files  91 passed (91)
+      Tests  1114 passed (1114)
+   Duration  143.98s (transform 7.09s, setup 22.90s, collect 228.27s, tests 147.06s, environment 115.05s, prepare 19.67s)
+
+[build-confirm] exit 0
+vite v6.4.6 building for production...
+✓ built in 10.09s
+> tsc -p tsconfig.electron.json
+
+[bundles] exit 0
+ordinary ReviewWorkspace=false MemoryPanel=false
+review ReviewWorkspace=true MemoryPanel=false
+j4 ReviewWorkspace=true MemoryPanel=true
+
+[review-build-final] exit 0
+vite v6.4.6 building for review...
+✓ built in 19.92s
+
+[review-final] exit 0
+PASS HistoryPage + FastAPI + SQLite + Worker, switch, cancel, copy, delete, reopen
+
+[j4-build-final] exit 0
+vite v6.4.6 building for j4...
+✓ built in 15.65s
+
+[j4] exit 0
+J4 controlled desktop PASS managed pause, read, revoke/forget cancel + commit, isolated K8 forget (native dialog simulated)
+J4 controlled desktop PASS IPC, modal, synthetic confirmation/restart/revision/stale/reconfirmation/withdrawal/cascade/cleanup (native dialog simulated)
+
+[prod-head] exit 0
+PASS isolated profile, bundled main, preload, Python ready and first launch
+PASS production profile with capture disabled, no demo shortcut, start blocked, settings reachable
+
+[desktop-head] exit 0
+PASS isolated profile, bundled main, preload, Python ready and first launch
+PASS five workspaces, no review entry in default build
+PASS test profile only, privacy confirmation, mock start
+PASS pause, cross-page pill, return, resume, cancel stop
+PASS native floating window, collapse, expand and return
+PASS confirmed stop
+PASS Ctrl+K, dark mode, sidebar collapse, F1, diagnostics, no page errors
+
+[guide-head] exit 0
+PASS privacy, shortcuts, Ctrl+K search, welcome and audio settings
+light 1 欢迎使用 Meeting Copilot PASS
+light 2 左边听，中间看，右边问 PASS
+light 3 让解释有据可查 PASS
+light 4 先确认，再开始记录 PASS
+light 5 一键解释，点开核对 PASS
+light 6 散会后继续跟进 PASS
+narrow window [ 960, 640 ]
+dark 1 欢迎使用 Meeting Copilot PASS
+dark 2 左边听，中间看，右边问 PASS
+dark 3 让解释有据可查 PASS
+dark 4 先确认，再开始记录 PASS
+dark 5 一键解释，点开核对 PASS
+dark 6 散会后继续跟进 PASS
+PASS both tours and visible controls

@@ -5,13 +5,12 @@ import {
   HelpCircle,
   History,
   Mic,
-  Search,
-  CornerDownLeft,
   Monitor,
   Moon,
   PanelLeft,
   PictureInPicture2,
   Settings,
+  Search,
   Sparkles,
   Sun,
 } from 'lucide-react';
@@ -35,7 +34,7 @@ export interface CommandPaletteProps {
 }
 
 const ITEM_CLASS =
-  'flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm text-ink-primary outline-none transition-colors aria-selected:bg-brand-soft aria-selected:text-brand dark:aria-selected:text-brand-hover data-[selected=true]:bg-brand-soft data-[selected=true]:text-brand dark:data-[selected=true]:text-brand-hover';
+  'flex cursor-pointer items-center justify-between gap-2 rounded-[10px] px-3 py-2.5 text-sm text-ink-primary outline-none transition-colors aria-selected:bg-brand-soft aria-selected:text-brand dark:aria-selected:text-brand-hover data-[selected=true]:bg-brand-soft data-[selected=true]:text-brand dark:data-[selected=true]:text-brand-hover';
 
 export function CommandPalette({
   open,
@@ -62,10 +61,11 @@ export function CommandPalette({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        hideCloseButton
         data-testid="command-palette-dialog"
-        className="max-w-[572px] gap-0 overflow-hidden rounded-2xl border border-border-soft p-0 shadow-modal"
+        className="max-w-[590px] gap-0 overflow-hidden rounded-2xl border border-border-soft p-0 shadow-modal"
       >
-        <DialogTitle className="px-6 pb-4 pt-5 text-xl">快捷操作</DialogTitle>
+        <DialogTitle className="sr-only">全局命令面板</DialogTitle>
         <DialogDescription className="sr-only">
           快速跳转页面、切换主题或执行工作区快捷操作
         </DialogDescription>
@@ -74,24 +74,25 @@ export function CommandPalette({
           label="全局命令面板"
           className="flex w-full flex-col bg-surface text-ink-primary"
         >
-          <div className="mx-6 flex items-center gap-2.5 rounded-lg border border-border-soft px-3 text-ink-muted focus-within:border-brand">
-            <Search size={16} />
+          <div className="flex items-center gap-2.5 border-b border-hairline px-4">
+            <Search size={18} aria-hidden className="shrink-0 text-brand" />
             <Command.Input
               data-testid="command-palette-input"
-              placeholder="查找页面或操作"
-              className="h-[38px] w-full bg-transparent text-sm text-ink-primary outline-none placeholder:text-ink-muted"
+              placeholder="输入页面名称、主题或快捷操作…"
+              className="h-12 w-full bg-transparent text-sm text-ink-primary outline-none placeholder:text-ink-muted"
             />
-            <CornerDownLeft size={16} />
+            <kbd className="shrink-0 rounded-md border border-hairline bg-subtle px-1.5 py-0.5 text-[10px] font-medium text-ink-muted">
+              ESC
+            </kbd>
           </div>
 
-          <Command.List className="my-2 max-h-[min(556px,calc(100vh-215px))] overflow-y-auto px-6">
-            <Command.Empty className="py-14 text-center text-sm text-ink-secondary">
-              <p className="mb-2 text-base font-semibold text-ink-primary">没有匹配的操作</p>
-              试试“知识库”或“悬浮窗”。要查会议内容，请打开历史纪要。
+          <Command.List className="max-h-[min(440px,60vh)] overflow-y-auto p-2">
+            <Command.Empty className="py-8 text-center text-xs text-ink-muted">
+              未找到匹配的页面或操作
             </Command.Empty>
 
             <Command.Group
-              heading="前往页面"
+              heading="页面导航"
               className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-ink-muted"
             >
               <Command.Item
@@ -102,9 +103,9 @@ export function CommandPalette({
               >
                 <span className="flex items-center gap-2.5">
                   <Mic className="h-4 w-4 text-ink-muted" />
-                  <span>实时会议</span>
+                  <span>实时会议工作台</span>
                 </span>
-                <span className="rounded-md border border-hairline bg-surface px-1.5 text-xs text-ink-muted">Ctrl+1</span>
+                <span className="font-mono text-[11px] text-ink-muted">Ctrl+1</span>
               </Command.Item>
 
               <Command.Item
@@ -115,9 +116,9 @@ export function CommandPalette({
               >
                 <span className="flex items-center gap-2.5">
                   <BookOpen className="h-4 w-4 text-ink-muted" />
-                  <span>知识库</span>
+                  <span>知识库管理（文档 / 热词 / 检索）</span>
                 </span>
-                <span className="rounded-md border border-hairline bg-surface px-1.5 text-xs text-ink-muted">Ctrl+2</span>
+                <span className="font-mono text-[11px] text-ink-muted">Ctrl+2</span>
               </Command.Item>
 
               <Command.Item
@@ -128,9 +129,9 @@ export function CommandPalette({
               >
                 <span className="flex items-center gap-2.5">
                   <History className="h-4 w-4 text-ink-muted" />
-                  <span>历史纪要</span>
+                  <span>历史纪要与复盘</span>
                 </span>
-                <span className="rounded-md border border-hairline bg-surface px-1.5 text-xs text-ink-muted">Ctrl+3</span>
+                <span className="font-mono text-[11px] text-ink-muted">Ctrl+3</span>
               </Command.Item>
 
               <Command.Item
@@ -219,7 +220,7 @@ export function CommandPalette({
             <Command.Separator className="my-1.5 h-px bg-hairline" />
 
             <Command.Group
-              heading="常用操作"
+              heading="工作区快捷操作"
               className="[&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-ink-muted"
             >
               <Command.Item
@@ -235,7 +236,7 @@ export function CommandPalette({
               </Command.Item>
 
               <Command.Item
-                value="显隐防共享隐身悬浮窗 floating overlay 悬浮窗"
+                value="显示或隐藏悬浮窗 floating overlay 悬浮窗"
                 data-testid="cmd-toggle-floating"
                 onSelect={() => runAction(onToggleFloatingWindow)}
                 className={cn(ITEM_CLASS)}
@@ -244,29 +245,29 @@ export function CommandPalette({
                   <PictureInPicture2 className="h-4 w-4 text-ink-muted" />
                   <span>显示或隐藏悬浮窗</span>
                 </span>
-                <span className="rounded-md border border-hairline bg-surface px-1.5 text-xs text-ink-muted">
+                <span className="font-mono text-[11px] text-ink-muted">
                   Alt+Shift+M
                 </span>
               </Command.Item>
 
               {onOpenHelpCenter ? (
                 <Command.Item
-                  value="打开帮助中心与产品导览 help tour 帮助 导览"
+                  value="打开帮助中心与产品导览 help tour 帮助 导览 产品介绍 小聆 重看导览"
                   data-testid="cmd-open-help"
                   onSelect={() => runAction(onOpenHelpCenter)}
                   className={cn(ITEM_CLASS)}
                 >
                   <span className="flex items-center gap-2.5">
                     <HelpCircle className="h-4 w-4 text-ink-muted" />
-                    <span>帮助中心</span>
+                    <span>打开帮助中心与产品导览</span>
                   </span>
-                  <span className="rounded-md border border-hairline bg-surface px-1.5 text-xs text-ink-muted">F1</span>
+                  <span className="font-mono text-[11px] text-ink-muted">F1</span>
                 </Command.Item>
               ) : null}
 
               {onOpenWelcome ? (
                 <Command.Item
-                  value="查看首次欢迎引导页 welcome onboarding 首次 启动 引导"
+                  value="查看首次欢迎引导页 welcome onboarding 首次 启动 引导 重看欢迎页 小聆"
                   data-testid="cmd-open-welcome"
                   onSelect={() => runAction(onOpenWelcome)}
                   className={cn(ITEM_CLASS)}
@@ -281,7 +282,6 @@ export function CommandPalette({
             </Command.Group>
           </Command.List>
         </Command>
-        <div className="border-t border-hairline bg-subtle px-6 py-4 text-xs text-ink-muted">↑ ↓　选择　　 Enter　执行　　 Esc　关闭</div>
       </DialogContent>
     </Dialog>
   );

@@ -1,6 +1,5 @@
 import { ShieldCheck, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
-import iconShield from '../../assets/figma/icon-shield.svg';
 import { useSettingsStore } from '../../stores/settingsStore';
 import type { AppSettings, LlmProfile } from '../../types/contract';
 import { Button } from '../ui';
@@ -23,6 +22,7 @@ export type DataSendScopeId =
   | 'questions'
   | 'evidence'
   | 'transcript-stage-summary'
+  | 'action-extraction'
   | 'term-extraction';
 
 export interface DataSendScopeRow {
@@ -30,7 +30,7 @@ export interface DataSendScopeRow {
   label: string;
   detail: string;
   target: DataSendTargetSummary;
-  group: 'listening' | 'knowledge';
+  group: 'listening' | 'knowledge' | 'post-meeting';
 }
 
 const TARGET_KIND_LABEL: Record<DataSendTargetKind, string> = {
@@ -232,7 +232,7 @@ export function buildDataSendScopeRows(settings: AppSettings): DataSendScopeRow[
       label: '音频流',
       group: 'listening',
       detail:
-        '开始监听后，系统回采（他人）与麦克风（我）两路音频按 16 kHz / 16 bit / 单声道 PCM、40 ms 帧持续发送至语音识别服务。',
+        '开始监听后，系统回采记录他人的声音。仅在麦克风开启时发送我的声音。每路音频按 16 kHz / 16 bit / 单声道 PCM、40 ms 帧发送至语音识别服务。',
       target: asr,
     },
     {
@@ -280,6 +280,13 @@ export function buildDataSendScopeRows(settings: AppSettings): DataSendScopeRow[
       group: 'listening',
       detail:
         '解释或重新生成时，发送当前段原文、说话人名称、会议主题与滚动上下文。手动解释可包含全部新增转写（含麦克风）。滚动部分最多 600 字符，优先最近 3 段原文，再取更早段摘要，超长会截断。生成纪要时发送完整转写、会议主题与时长，长会议按时间窗生成阶段摘要后再汇总。',
+      target: llm,
+    },
+    {
+      id: 'action-extraction',
+      label: '行动项提取',
+      group: 'post-meeting',
+      detail: '仅在主动确认提取后，向主用模型发送本场最终转写原句、相对时间和必要的说话人显示名。不包含其他会议、知识库正文、声纹、解释或追问。',
       target: llm,
     },
     {
@@ -443,22 +450,22 @@ export function PrivacyConsentModal({
 
   const modalNode = (
     <div
-      className="fixed inset-0 z-[65] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px] dark:bg-black/60"
+      className="fixed inset-0 z-[65] flex items-center justify-center bg-[#14274b]/35 p-4 backdrop-blur-[4px] dark:bg-black/60"
       role="dialog"
       aria-modal="true"
       aria-labelledby="privacy-consent-title"
       data-testid="privacy-consent-modal"
     >
-      <div className="flex max-h-[92vh] w-full max-w-[680px] flex-col rounded-2xl border border-hairline bg-surface text-ink-primary shadow-modal">
+      <div className="flex max-h-[92vh] w-full max-w-[844px] flex-col rounded-[20px] border border-hairline bg-surface text-ink-primary shadow-modal">
         <div className="flex items-center justify-between border-b border-hairline px-6 py-4">
           <div className="flex items-center gap-3">
             <div className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[10px] bg-brand-soft">
-              <img src={iconShield} alt="" width={18} height={18} />
+              <ShieldCheck size={21} className="text-brand" />
             </div>
             <div>
               <h2
                 id="privacy-consent-title"
-                className="text-base font-semibold text-ink-primary"
+                className="text-lg font-semibold text-ink-primary"
               >
                 首次监听隐私与合规提示
               </h2>
@@ -477,13 +484,13 @@ export function PrivacyConsentModal({
           </button>
         </div>
 
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-7 py-5 text-sm text-ink-secondary">
-          <div className="rounded-xl bg-brand-soft px-4 py-3.5 text-sm leading-5 text-ink-primary">
-            <div className="flex items-center gap-1.5 font-semibold text-brand-bright">
-              <ShieldCheck className="h-4 w-4 shrink-0 text-status-success" />
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-[24px] py-[18px] text-sm text-ink-secondary">
+          <div className="rounded-[10px] bg-subtle px-[16px] py-3 text-[12.5px] leading-[20px] text-ink-primary">
+            <div className="flex items-center gap-1.5 font-bold text-ink-primary">
+              <ShieldCheck className="h-4 w-4 shrink-0 text-brand" />
               <span>先看清数据发送范围，再开始监听</span>
             </div>
-            <ul className="mt-2 space-y-1.5 text-[13px] leading-[21px] text-ink-secondary">
+            <ul className="mt-2 space-y-1.5 text-[12px] leading-[19px] text-ink-secondary">
               <li>
                 · <strong className="text-ink-primary">本地保存不等于本地处理</strong>
                 ：转写记录、声纹特征与知识库文件保存在您的本机，不做云端同步或多人共享；但下面的发送目标会按当前服务配置把相应内容发送出去。
@@ -501,7 +508,7 @@ export function PrivacyConsentModal({
 
           <div data-testid="privacy-consent-data-scope" className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-ink-primary">
+              <h3 className="text-[12.5px] font-semibold text-ink-primary">
                 数据发送范围（按当前服务配置）
               </h3>
               <span
@@ -511,15 +518,15 @@ export function PrivacyConsentModal({
                 当前服务配置：{configKindLabel}
               </span>
             </div>
-            <DataSendTargetSummaryList settings={settings} testIdPrefix="privacy-target" />
+            <DataSendTargetSummaryList settings={settings} variant="rows" testIdPrefix="privacy-target" />
             <p className="text-[11px] leading-[17px] text-ink-muted">
               本次监听相关的发送项：
             </p>
-            <DataSendScopeList settings={settings} mode="listening" testIdPrefix="privacy-send-scope" />
+            <DataSendScopeList settings={settings} mode="listening" variant="rows" className="ling-scope-list divide-y divide-hairline" testIdPrefix="privacy-send-scope" />
             <p className="text-[11px] leading-[17px] text-ink-muted">
               知识库操作（不在本次监听中发生）：
             </p>
-            <DataSendScopeList settings={settings} mode="knowledge" testIdPrefix="privacy-send-scope" />
+            <DataSendScopeList settings={settings} mode="knowledge" variant="rows" className="ling-scope-list divide-y divide-hairline" testIdPrefix="privacy-send-scope" />
           </div>
 
           <p className="text-[11px] leading-[17px] text-ink-muted">
@@ -527,17 +534,17 @@ export function PrivacyConsentModal({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-b-2xl border-t border-hairline px-[24px] py-[14px]">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-b-2xl border-t border-hairline px-[24px] py-[14px]">
           <span className="text-[11.5px] text-ink-muted">
             请确保符合您所在团队的会议录制/转写合规要求
           </span>
           <div className="flex items-center gap-2">
-            <Button variant="secondary" size="sm" onClick={onCancel}>
+            <Button variant="secondary" size="md" onClick={onCancel}>
               取消
             </Button>
             <Button
               variant="primary"
-              size="sm"
+              size="md"
               data-testid="confirm-privacy-consent"
               onClick={onConfirm}
             >

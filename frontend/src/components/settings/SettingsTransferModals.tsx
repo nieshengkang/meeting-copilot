@@ -128,7 +128,7 @@ export interface ExportSettingsModalProps {
   busy: boolean;
   error: string | null;
   onClearError?: () => void;
-  onConfirmExport: (options: { includeSecrets: boolean; passphrase: string; }) => Promise<void>;
+  onConfirmExport: (options: { includeSecrets: boolean; passphrase: string }) => Promise<void>;
 }
 
 /**
@@ -201,19 +201,20 @@ export function ExportSettingsModal({
             e.preventDefault();
           }
         }}
-        className="max-h-[90vh] max-w-[562px] gap-4 overflow-y-auto rounded-2xl p-[26px]"
+        className="max-h-[90vh] max-w-[560px] gap-4 overflow-y-auto rounded-[18px] p-6"
       >
         <DialogHeader className="space-y-1 text-left">
-          <DialogTitle className="text-xl font-semibold text-ink-primary">
+          <DialogTitle className="text-lg font-semibold leading-6 text-ink-primary">
             导出系统设置
           </DialogTitle>
-          <DialogDescription className="text-[12.5px] leading-[18px] text-ink-secondary">
+          <DialogDescription className="text-[13px] leading-5 text-ink-muted">
             迁移不包含本机音频设备、网络策略和代理密码。
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-[16px]">
-          <div className="grid gap-3">
+          {/* Screen H Panel 3: 2-Column Mode Selector Cards */}
+          <div className="grid grid-cols-1 gap-[12px] sm:grid-cols-2">
             <button
               type="button"
               disabled={!canIncludeSecrets || busy}
@@ -251,9 +252,9 @@ export function ExportSettingsModal({
                   加密备份（含 API Key）
                 </span>
               </div>
-              <p className="mt-[6px] text-[13px] leading-5 text-ink-secondary">
+              <p className="mt-[6px] text-[11.5px] leading-[17px] text-ink-secondary">
                 {canIncludeSecrets
-                  ? '适合迁移到自己的另一台电脑。密钥将用迁移口令加密。'
+                  ? '采用 scrypt + AES-256-GCM 口令加密并绑定 AAD 防篡改，适合本人跨电脑一键迁移。'
                   : encryptionAvailable
                     ? '当前尚未保存任何云端 API 密钥，暂无需加密备份。'
                     : '本机系统加密存储不可用，请使用脱敏模板导出。'}
@@ -299,8 +300,8 @@ export function ExportSettingsModal({
                   脱敏模板（不含密钥）
                 </span>
               </div>
-              <p className="mt-[6px] text-[13px] leading-5 text-ink-secondary">
-                保留服务商、模型地址、热词和外观偏好，适合与同事分享。
+              <p className="mt-[6px] text-[11.5px] leading-[17px] text-ink-secondary">
+                保留服务商、模型地址和热词等配置，移除全部 API Key。
               </p>
             </button>
           </div>
@@ -312,7 +313,7 @@ export function ExportSettingsModal({
                   htmlFor="export-passphrase-input"
                   className="text-[12.5px] font-medium text-ink-primary"
                 >
-                  设置迁移口令（至少 {MIN_PASSPHRASE_LENGTH} 个字符）
+                  设置加密口令（至少 {MIN_PASSPHRASE_LENGTH} 位，导入时需输入同一口令）
                 </label>
                 <span className="rounded-[5px] bg-success-soft px-[8px] py-[2px] text-[11px] font-medium text-status-success">
                   将加密封装 {savedSecretCount} 项本机密钥
@@ -352,7 +353,7 @@ export function ExportSettingsModal({
                   htmlFor="export-passphrase-confirm-input"
                   className="block text-[12px] font-medium text-ink-secondary"
                 >
-                  确认迁移口令
+                  确认加密口令
                 </label>
                 <Input
                   id="export-passphrase-confirm-input"
@@ -392,7 +393,7 @@ export function ExportSettingsModal({
               <Button
                 type="button"
                 variant="secondary"
-                size="md"
+                size="sm"
                 disabled={busy}
                 onClick={() => onOpenChange(false)}
               >
@@ -401,7 +402,7 @@ export function ExportSettingsModal({
               <Button
                 type="submit"
                 variant="primary"
-                size="md"
+                size="sm"
                 data-testid="export-confirm-btn"
                 disabled={busy}
               >
@@ -414,7 +415,7 @@ export function ExportSettingsModal({
                   {busy
                     ? '正在导出…'
                     : encryptedSelected
-                      ? '导出加密备份'
+                      ? '生成加密备份 (.mc-settings.json)'
                       : '导出脱敏配置'}
                 </span>
               </Button>
@@ -443,7 +444,7 @@ export interface ImportSettingsModalProps {
 
 /**
  * Figma Screen K Panel 5: Atomic settings import preview modal
- * showing two-column diff ("将覆盖的设置" vs "将保留的本机设置").
+ * showing two-column diff ("将导入并生效项" vs "自动保留本机环境（不覆盖）").
  */
 export function ImportSettingsModal({
   pending,
@@ -492,12 +493,12 @@ export function ImportSettingsModal({
             e.preventDefault();
           }
         }}
-        className="max-h-[90vh] max-w-[630px] gap-4 overflow-y-auto rounded-2xl p-[26px]"
+        className="max-h-[90vh] max-w-[560px] gap-4 overflow-y-auto rounded-[18px] p-6"
       >
         <DialogHeader className="text-left">
           <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
-            <DialogTitle className="truncate text-xl font-semibold text-ink-primary">
-              导入系统设置{pending?.fileName ? `（${pending.fileName}）` : ''}
+            <DialogTitle className="min-w-0 break-all text-lg font-semibold leading-6 text-ink-primary">
+              确认导入系统配置{pending?.fileName ? `（${pending.fileName}）` : ''}
             </DialogTitle>
             {pending ? (
               <span
@@ -531,7 +532,7 @@ export function ImportSettingsModal({
                 <div className="text-[12.5px] font-bold leading-[18px] text-brand dark:text-brand-hover">
                   将导入并生效项
                 </div>
-                <ul className="mt-[8px] space-y-[5px] break-words text-[13px] leading-[18px] text-ink-secondary">
+                <ul className="mt-[8px] space-y-[5px] text-[12px] leading-[18px] text-ink-secondary">
                   <li>
                     · 语音识别：{pending.preview.asrProvider} / {pending.preview.asrEngine}
                   </li>
@@ -554,7 +555,7 @@ export function ImportSettingsModal({
                 <div className="text-[12.5px] font-bold leading-[18px] text-ink-primary">
                   自动保留本机环境（不覆盖）
                 </div>
-                <ul className="mt-[8px] space-y-[5px] break-words text-[13px] leading-[18px] text-ink-secondary">
+                <ul className="mt-[8px] space-y-[5px] text-[12px] leading-[18px] text-ink-secondary">
                   <li>· 本电脑 WASAPI 扬声器与麦克风设备 ID</li>
                   <li>· 本电脑网络策略与系统代理密码</li>
                   <li>
@@ -613,7 +614,7 @@ export function ImportSettingsModal({
                 <Button
                   type="button"
                   variant="secondary"
-                  size="md"
+                  size="sm"
                   disabled={busy}
                   onClick={onClose}
                 >
@@ -622,7 +623,7 @@ export function ImportSettingsModal({
                 <Button
                   type="submit"
                   variant="primary"
-                  size="md"
+                  size="sm"
                   data-testid="import-confirm-btn"
                   disabled={busy}
                 >

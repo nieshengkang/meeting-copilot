@@ -29,13 +29,13 @@ export function CitationList({
             aria-expanded={expandedChunkId === undefined ? undefined : expandedChunkId === cit.chunk_id}
             title={`${label} [#${cit.citation_index}] ${cit.doc_name} ${cit.version} · ${cit.heading_path}\n${cit.snippet}`}
             onClick={(event) => { event.stopPropagation(); onSelect(cit); }}
-            className="xiaoqi-cite-pill inline-flex max-w-full items-center gap-1 border border-transparent px-2 py-1 text-left leading-4 transition-colors hover:border-brand/40 aria-expanded:border-brand"
+            className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-lg border border-hairline bg-subtle px-2.5 py-2 text-left text-xs leading-4 text-ink-secondary transition-colors hover:border-brand/40 hover:bg-brand-soft aria-expanded:bg-brand-soft"
           >
             <FileText className="h-3 w-3 shrink-0" aria-hidden="true" />
             <span className={label === '检索候选' ? 'shrink-0' : 'shrink-0 font-medium text-brand'}>
               {label} [#{cit.citation_index}]
             </span>
-            <span className="truncate">{cit.doc_name} · {cit.heading_path}</span>
+            <span className="min-w-0 break-words">{cit.doc_name} · {cit.heading_path}{cit.version ? ` · ${cit.version}` : ''}</span>
           </button>
         );
       })}

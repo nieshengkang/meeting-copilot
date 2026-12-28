@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Download,
@@ -49,8 +48,11 @@ export interface DiagnosticsUpdateStateSnapshot {
   installOnQuit: boolean;
 }
 
+export type DiagnosticsTab = 'safety' | 'scope' | 'updates';
+
 export interface DiagnosticsSettingsPanelProps {
-  scopeOpen?: boolean;
+  page: DiagnosticsTab;
+  onPageChange: (page: DiagnosticsTab) => void;
   settings: AppSettings;
   connection: BackendConnectionInfo | null;
   appStatus: AppStatusSnapshot | null;
@@ -110,7 +112,8 @@ function formatManagedMode(mode?: string): string {
 }
 
 export function DiagnosticsSettingsPanel({
-  scopeOpen,
+  page,
+  onPageChange,
   settings,
   connection,
   appStatus,
@@ -138,8 +141,6 @@ export function DiagnosticsSettingsPanel({
   onInstallUpdateNow,
   onDeferUpdateInstall,
 }: DiagnosticsSettingsPanelProps) {
-  const [page, setPage] = useState<'safety' | 'scope' | 'updates'>(scopeOpen ? 'scope' : 'safety');
-  useEffect(() => setPage(scopeOpen ? 'scope' : 'safety'), [scopeOpen]);
   const versionText = connection?.version ?? appStatus?.version;
 
   return (
@@ -149,7 +150,7 @@ export function DiagnosticsSettingsPanel({
         description="查看引擎运行状态、日志诊断、本机密钥与数据发送范围"
       />
 
-      <SettingsTabs label="诊断与安全分类" value={page} onChange={setPage}
+      <SettingsTabs label="诊断与安全分类" value={page} onChange={onPageChange}
         options={[['safety', '运行与安全'], ['scope', '数据发送范围'], ['updates', updateState?.phase === 'downloaded' ? '客户端更新 · 已就绪' : '客户端更新']]} />
       <div hidden={page !== 'safety'}>
         <SettingsSurface>
@@ -172,7 +173,7 @@ export function DiagnosticsSettingsPanel({
             }
             contentClassName="mt-2"
           >
-            <dl className="mc-engine-status grid grid-cols-2 gap-3 rounded-xl bg-subtle px-5 lg:grid-cols-4">
+            <dl className="divide-y divide-hairline">
               <SettingsKeyValueRow
                 label="服务地址（仅限本机回环）"
                 value={connection?.baseUrl ?? '未连接'}
@@ -323,16 +324,16 @@ export function DiagnosticsSettingsPanel({
         </SettingsSurface>
       </div>
       <Dialog open={confirmClearAll} onOpenChange={next => { if (!clearingAllSecrets) onSetConfirmClearAll(next); }}>
-        <DialogContent>
+        <DialogContent className="max-h-[88vh] max-w-[510px] overflow-y-auto rounded-2xl p-6">
           <DialogHeader>
             <DialogTitle>清除全部加密密钥？</DialogTitle>
             <DialogDescription>重新配置前，依赖这些密钥的服务将无法使用。会议记录和知识库文件会保留在本机。</DialogDescription>
           </DialogHeader>
-          <div className="rounded-xl border border-hairline px-4">
+          <dl className="divide-y divide-hairline rounded-xl border border-hairline px-4">
             <SettingsKeyValueRow label="语音识别" value={settings.asr.has_credentials ? settings.asr.provider : '未配置'} />
             <SettingsKeyValueRow label="解释大模型" value={settings.llm.profiles.filter(p => p.has_api_key).map(p => p.name).join('、') || '未配置'} />
             <SettingsKeyValueRow label="知识库向量化" value={settings.embedding.has_api_key ? settings.embedding.model : '未配置'} />
-          </div>
+          </dl>
           <DialogFooter>
             <Button disabled={clearingAllSecrets} onClick={() => onSetConfirmClearAll(false)}>取消</Button>
             <Button variant="danger" data-testid="confirm-clear-all-secrets-btn" disabled={!hasBridge || clearingAllSecrets} onClick={onClearAllSecrets}>
@@ -341,8 +342,9 @@ export function DiagnosticsSettingsPanel({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <div hidden={page !== 'scope'}>
+      <div hidden={page !== 'scope'} className="rounded-2xl border border-hairline bg-surface">
         <SettingsGroup
+          id="settings-data-scope"
           data-testid="settings-data-send-scope"
           title="数据发送范围"
           badge={
@@ -371,8 +373,8 @@ export function DiagnosticsSettingsPanel({
         </SettingsGroup>
 
       </div>
-      <div hidden={page !== 'updates'}>
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-hairline p-5">
+      <div hidden={page !== 'updates'} className="rounded-2xl border border-hairline bg-surface">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline p-5">
           <div><h3 className="font-semibold">Meeting Copilot {updateState?.currentVersion ?? appStatus?.version}</h3>
             <p className="mt-1 text-[13px] text-ink-secondary">Windows · x64</p>
           </div>

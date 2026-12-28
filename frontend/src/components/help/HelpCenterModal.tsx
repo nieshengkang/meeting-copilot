@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowUpRight, Play } from 'lucide-react';
-import art from '../../assets/xiaoqi/s05-hero-orb-art.png';
+import { Ling } from '../Ling';
 import { useSettingsStore } from '../../stores/settingsStore';
 import {
   DataSendScopeList,
@@ -31,13 +31,17 @@ export interface HelpCenterModalProps {
 type HelpTab = 'tour' | 'shortcuts' | 'privacy' | 'faq';
 
 const SHORTCUTS: ReadonlyArray<{ keys: string; desc: string; }> = [
-  { keys: 'Ctrl + K', desc: '快捷操作' },
+  { keys: 'Ctrl + K', desc: '打开快捷命令' },
+  { keys: 'Ctrl + 1 / 2 / 3', desc: '打开实时会议、知识库或历史纪要' },
   { keys: 'Ctrl + Shift + Q', desc: '聚焦会议页追问' },
+  { keys: 'Ctrl + Shift + M', desc: '切换置顶悬浮窗' },
+  { keys: '← / →', desc: '在导览中前后翻页' },
+  { keys: 'F1', desc: '打开帮助中心' },
   { keys: 'Alt + Shift + M', desc: '显示或隐藏悬浮窗' },
   { keys: 'Alt + Shift + R', desc: '开始、暂停或继续记录' },
   { keys: 'Alt + Shift + E', desc: '立即解释' },
-  { keys: 'Alt + Shift + Q', desc: '在悬浮窗中追问' },
-  { keys: 'Alt + Shift + B', desc: '标疑最新解释' },
+  { keys: 'Alt + Shift + Q', desc: '呼出悬浮窗并聚焦追问' },
+  { keys: 'Alt + Shift + B', desc: '标记最新解释卡片' },
   { keys: 'Alt + Shift + H', desc: '隐藏所有窗口' },
   { keys: 'Esc', desc: '逐层返回' },
 ];
@@ -45,19 +49,19 @@ const SHORTCUTS: ReadonlyArray<{ keys: string; desc: string; }> = [
 const FAQS: ReadonlyArray<{ q: string; a: string; }> = [
   {
     q: '会中勾选新的知识库后，为什么旧的解释卡片没有变化？',
-    a: '会中更新知识库作用域后，仅对后续新生成的解释、手动重新生成和会中追问生效；已完成和正在流式生成的卡片保持原作用域，避免内容跳变。',
+    a: '会中调整知识库后，新解释、重新生成的解释和追问会使用新范围。已完成和正在生成的卡片保留原来的范围。',
   },
   {
     q: '不勾选任何知识库可以开始会议吗？',
-    a: '可以。空选择表示默认检索全部已启用知识库；即使全部知识库停用，也可以正常开始会议，系统会在“和以往需求的关系”中提示未找到相关内容。',
+    a: '可以。空选择表示默认检索全部已启用知识库。即使全部知识库停用，也能正常开会，系统会在“和以往需求的关系”中提示“知识库中未找到相关内容”。',
   },
   {
     q: '流式输出时我往上翻看历史卡片，会被拉回底部吗？',
-    a: '不会。手动上滑超过阈值后会立即暂停自动跟随，并显示“有新内容 · 回到最新”浮动按钮，点击或自行回到底部后恢复跟随。',
+    a: '不会。向上翻看时会暂停自动跟随。点击“有新内容 · 回到最新”或滑回底部即可恢复。',
   },
   {
     q: '产品导览什么时候会自动弹出？',
-    a: '首次安装会看到欢迎页。更新版本后首次启动时会提示导览，完成或跳过后，可随时在帮助中心重看。',
+    a: '首次安装会看到欢迎页。更新版本后首次启动时会提示导览，完成或跳过后，可按 F1 在帮助中心重看。',
   },
 ];
 
@@ -70,11 +74,14 @@ export function HelpCenterModal({
   onOpenSettings,
 }: HelpCenterModalProps) {
   const [activeTab, setActiveTab] = useState<HelpTab>('tour');
+  useEffect(() => {
+    if (open) setActiveTab('tour');
+  }, [open]);
   const settings = useSettingsStore((state) => state.settings);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent data-testid="help-center-modal" className="max-h-[90vh] max-w-[698px] gap-4 overflow-hidden rounded-2xl p-[26px] [grid-template-rows:auto_auto_minmax(0,1fr)]">
+      <DialogContent data-testid="help-center-modal" className="max-h-[calc(100dvh-36px)] max-w-[710px] gap-4 overflow-hidden rounded-2xl p-[26px] [grid-template-rows:auto_auto_minmax(0,1fr)]">
         <DialogHeader>
           <div className="flex items-center gap-2">
             <DialogTitle className="text-xl font-semibold text-ink-primary">
@@ -128,13 +135,13 @@ export function HelpCenterModal({
         </div>
 
         {/* Body */}
-        <div className="min-h-0 space-y-4 overflow-y-auto text-sm">
+        <div key={activeTab} className="min-h-0 space-y-4 overflow-y-auto pr-1 text-sm">
           {activeTab === 'tour' ? (
             <>
-              <div className="relative isolate overflow-hidden rounded-xl bg-brand-soft px-8 py-9">
-                <img src={art} alt="" className="pointer-events-none absolute -right-12 top-0 -z-10 h-full w-[55%] object-contain" />
+              <div className="relative isolate overflow-hidden rounded-xl bg-gradient-to-br from-brand-soft via-brand-soft to-sky-200/50 px-8 py-9">
+                <Ling pose="inspect" size={210} className="absolute right-8 top-0 -z-10 h-full w-[38%] object-contain" />
                 <h3 className="text-xl font-semibold">认识 Meeting Copilot</h3>
-                <p className="mt-2 text-sm text-ink-secondary">六步熟悉从开会到整理纪要的流程。</p>
+                <p className="mt-2 text-sm text-ink-secondary">和小聆用六步看懂一场需求评审。</p>
                 <Button variant="primary" className="mt-5" data-testid="help-replay-tour-btn" onClick={() => { onOpenChange(false); onReplayTour(); }}>
                   <Play size={15} />重看导览
                 </Button>
@@ -153,7 +160,7 @@ export function HelpCenterModal({
               {SHORTCUTS.map((item) => (
                 <div
                   key={item.keys}
-                  className="flex items-center justify-between gap-4 py-2.5"
+                  className="flex items-center justify-between gap-4 border-b border-hairline py-2"
                 >
                   <span className="text-ink-secondary">{item.desc}</span>
                   <kbd className="shrink-0 rounded-md border border-border-soft bg-surface px-2 py-0.5 font-sans text-xs shadow-soft font-semibold text-ink-primary">
@@ -161,7 +168,7 @@ export function HelpCenterModal({
                   </kbd>
                 </div>
               ))}
-              <div className="mt-3 flex items-center justify-between gap-3 border-t border-hairline pt-4 text-xs text-ink-muted">
+              <div className="sticky bottom-0 flex items-center justify-between gap-3 border-t border-hairline bg-surface py-2 text-xs text-ink-secondary">
                 显示默认按键组合，自定义设置优先。
                 {onOpenSettings && <Button variant="ghost" size="sm" onClick={() => { onOpenChange(false); onOpenSettings('appearance'); }}>修改全局快捷键<ArrowUpRight size={15} /></Button>}
               </div>
@@ -179,6 +186,14 @@ export function HelpCenterModal({
                     当前服务配置：{serviceConfigurationKindLabel(classifyServiceConfiguration(settings))}
                   </span>
                 </div>
+                {onOpenSettings && (
+                  <Button size="sm" variant="secondary" onClick={() => {
+                    onOpenChange(false);
+                    onOpenSettings('scope');
+                  }}>
+                    查看各项发送范围<ArrowUpRight size={15} />
+                  </Button>
+                )}
                 <p>本地保存不等于本地处理。下列内容会按当前服务配置发送至对应目标。</p>
                 <DataSendTargetSummaryList settings={settings} testIdPrefix="help-target" variant="rows" />
                 <DataSendScopeList settings={settings} mode="all" testIdPrefix="help-send-scope" variant="rows" />
@@ -186,7 +201,6 @@ export function HelpCenterModal({
                   热词只发送术语和标题词条，不发送文档正文。文档分块、检索证据等仍可能发送正文。使用自定义地址时，请核对服务实际部署位置。
                 </p>
               </div>
-              {onOpenSettings && <Button onClick={() => { onOpenChange(false); onOpenSettings('scope'); }}>查看各项发送范围<ArrowUpRight size={15} /></Button>}
             </div>
           ) : null}
 

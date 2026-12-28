@@ -107,7 +107,7 @@ export function AudioSettingsPanel({
           icon={<AlertTriangle className="h-3.5 w-3.5" />}
         >
           <span className="text-ink-primary">
-            当前为模拟音频设备列表，未检测到真实音频硬件。请检查设备连接，或在会议页导入录音。
+            当前为模拟音频设备列表，未检测到真实音频硬件。请检查设备连接后刷新设备列表。
           </span>
         </SettingsNoticeStrip>
       ) : null}
@@ -255,7 +255,7 @@ export function AudioSettingsPanel({
       </div>
       <div hidden={tab !== 'voices'}>
         <SettingsSurface>
-          <div className="rounded-xl border border-hairline p-5">
+          <SettingsGroup title="本机声纹档案">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
               <span className="text-[12.5px] font-medium text-ink-primary">
                 已记忆的发言人
@@ -280,7 +280,7 @@ export function AudioSettingsPanel({
                 <button
                   type="button"
                   data-testid="clear-all-voiceprints-btn"
-                  disabled={!canCallApi || voiceprintSpeakers.length === 0}
+                  disabled={!canCallApi || clearing || voiceprintLoading || voiceprintSpeakers.length === 0}
                   onClick={() => setConfirmClear(true)}
                   className="text-[12px] font-medium text-status-danger transition-opacity hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-40"
                 >
@@ -359,7 +359,7 @@ export function AudioSettingsPanel({
                 ))
               )}
             </div>
-          </div>
+          </SettingsGroup>
           {/* Group 3: 识别精度与断句 */}
           <SettingsGroup title="识别精度与断句" contentClassName="mt-1">
             <div className="divide-y divide-hairline">
@@ -423,7 +423,7 @@ export function AudioSettingsPanel({
         </SettingsSurface>
       </div>
       <Dialog open={confirmClear} onOpenChange={open => { if (!clearing) setConfirmClear(open); }}>
-        <DialogContent className="max-h-[88vh] overflow-y-auto">
+        <DialogContent className="max-h-[88vh] max-w-[510px] overflow-y-auto rounded-2xl p-6">
           <DialogHeader>
             <DialogTitle>清空全部声纹档案？</DialogTitle>
             <DialogDescription>本机会删除以下 {voiceprintSpeakers.length} 位发言人的声纹特征，之后需要重新记忆。此操作无法撤销。</DialogDescription>
@@ -431,7 +431,7 @@ export function AudioSettingsPanel({
           <div className="max-h-[28vh] overflow-y-auto rounded-xl bg-subtle p-4 text-sm">{voiceprintSpeakers.map(speaker => speaker.name).join('、')}</div>
           <DialogFooter>
             <Button disabled={clearing} onClick={() => setConfirmClear(false)}>取消</Button>
-            <Button data-testid="confirm-clear-voiceprints-btn" variant="danger" disabled={!apiClient || clearing || !voiceprintSpeakers.length} onClick={() => void clearAll()}>{clearing ? '正在清空…' : '确认清空全部声纹'}</Button>
+            <Button data-testid="confirm-clear-voiceprints-btn" variant="danger" disabled={!apiClient || clearing || voiceprintLoading || !voiceprintSpeakers.length} onClick={() => void clearAll()}>{clearing ? '正在清空…' : '确认清空全部声纹'}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertCircle, CircleHelp, RefreshCw } from 'lucide-react';
+import { AlertCircle, CircleHelp, PieChart, RefreshCw } from 'lucide-react';
 import type {
   ProviderUsageRange,
   UsageByProviderResponse,
@@ -39,8 +39,7 @@ export interface ProviderCostShareGaugeCardProps {
 }
 
 
-const COLORS = ['rgb(var(--brand-primary-rgb))','rgb(var(--speaker-purple-rgb))',
-  'rgb(var(--speaker-teal-rgb))','rgb(var(--status-warning-rgb))'];
+const COLORS = ['#347af5', '#15b5b6', '#8a71f4', '#F59E0B'];
 
 export function ProviderCostShareGaugeCard({data,range,loading}: ProviderCostShareGaugeCardProps) {
   const amounts = new Map<string, {cost: number; models: number}>();
@@ -57,10 +56,13 @@ export function ProviderCostShareGaugeCard({data,range,loading}: ProviderCostSha
     rows.push({name:`其他 ${extra.length} 家`,cost:extra.reduce((n,s)=>n+s.cost,0),models:extra.reduce((n,s)=>n+s.models,0)});
   }
   return (
-    <section className="flex min-w-0 flex-col rounded-[14px] border border-hairline px-5 py-4">
-      <div className="flex items-center justify-between">
-        <h3 className="text-base font-semibold">服务商费用构成</h3>
-        <span className="text-xs text-ink-muted">{formatProviderRangeLabel(range)}</span>
+    <section className="ling-usage-panel ling-usage-share">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2 text-base font-semibold">
+          服务商费用构成
+          <PieChart className="text-brand" size={16} />
+        </h3>
+        <span className="text-xs text-ink-muted">{formatProviderRangeLabel(range)} · 不含演示用量</span>
       </div>
       {loading && !data ? (
         <div className="m-auto h-36 w-36 animate-pulse rounded-full border-[18px] border-subtle" aria-label="正在汇总服务商占比" />
@@ -68,8 +70,8 @@ export function ProviderCostShareGaugeCard({data,range,loading}: ProviderCostSha
         <div className="my-auto py-8 text-center text-sm text-ink-muted">{data ? '暂无非演示云端费用占比记录' : '服务商费用暂不可用'}</div>
       ) : (
         <>
-          <div className="my-auto flex items-center justify-evenly gap-4 py-3">
-            <svg viewBox="0 0 166 166" className="w-[44%] max-w-[166px]" role="img" aria-label="服务商费用构成">
+          <div className="ling-share-layout">
+            <svg viewBox="0 0 166 166" className="ling-share-ring" role="img" aria-label="服务商费用构成">
               {rows.map(({name,cost},idx) => {
                 const offset=rows.slice(0,idx).reduce((sum,row)=>sum+row.cost,0)/total*100;
                 return <circle key={name} cx={83} cy={83} r={66} pathLength={100}
@@ -79,7 +81,7 @@ export function ProviderCostShareGaugeCard({data,range,loading}: ProviderCostSha
               <text x={83} y={78} className="fill-ink-muted text-xs" textAnchor="middle">估算合计</text>
               <text x={83} y={103} className="fill-ink-primary font-semibold" fontSize={Math.min(22,162/formatCostDisplay(total).length)} textAnchor="middle">{formatCostDisplay(total)}</text>
             </svg>
-            <ul className="w-full min-w-0 max-w-[190px] divide-y divide-hairline text-[13px]">
+            <ul className="min-w-0 flex-1 divide-y divide-hairline text-[13px]">
               {rows.map(({name,cost,models},idx) => (
                 <li key={name} className="py-2 first:pt-0 last:pb-0">
                   <div className="flex items-center gap-2">
@@ -145,12 +147,20 @@ export function ProviderCostBreakdownCard({
   return (
     <section
       data-testid={omitTestId ? undefined : 'usage-provider-breakdown-card'}
-      className="min-w-0"
+      className="ling-usage-panel ling-provider-table overflow-hidden"
     >
 
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-base font-semibold">服务商与模型明细</h3>
-        <div className="flex flex-wrap items-center gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline px-[20px] py-[9px]">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h3 className="text-base font-semibold leading-[20px] text-ink-primary">
+            服务商与模型费用拆分
+          </h3>
+          <span className="text-[11px] text-ink-muted">
+            按实际调用记录聚合 · 切换服务商不覆盖历史记录
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
           {showDevMockToggle && (
             <label className="flex cursor-pointer items-center gap-2 text-xs text-ink-secondary">
               DEV · 包含演示用量
@@ -163,7 +173,7 @@ export function ProviderCostBreakdownCard({
         </div>
       </div>
       <Dialog open={showPricing} onOpenChange={setShowPricing}>
-        <DialogContent className="max-w-[570px]">
+        <DialogContent className="max-h-[90vh] max-w-[570px] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>参考单价与计费方式</DialogTitle>
             <DialogDescription>本机按参考价估算，仅对新记录生效。套餐、折扣等以服务商账单为准。</DialogDescription>
@@ -201,8 +211,8 @@ export function ProviderCostBreakdownCard({
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full divide-y divide-hairline text-left text-[13px]">
-            <thead className="bg-canvas text-[12px] font-medium text-ink-secondary">
+          <table className="w-full divide-y divide-hairline text-left text-[12px]">
+            <thead className="bg-subtle text-xs font-medium text-ink-secondary">
               <tr>
                 <th className="whitespace-nowrap px-[16px] py-[7px]">服务商与模型</th>
                 <th className="whitespace-nowrap px-[10px] py-[7px]">能力类型</th>
@@ -253,7 +263,7 @@ export function ProviderCostBreakdownCard({
                     <tr
                       key={rowKey}
                       data-testid={`usage-provider-row-${item.kind}-${item.provider}`}
-                      className={cn('h-[45px]', item.is_mock && 'bg-canvas/55')}
+                      className={cn('h-[40px]', item.is_mock && 'bg-canvas/55')}
                     >
                       <td className="whitespace-nowrap px-[16px]">
                         <div className="flex flex-nowrap items-center gap-1.5">
@@ -265,7 +275,7 @@ export function ProviderCostBreakdownCard({
                               item.is_mock,
                             )}
                             className={cn(
-                              'max-w-[clamp(200px,21vw,340px)] truncate font-medium',
+                              'max-w-[205px] truncate font-medium',
                               item.is_mock ? 'text-ink-secondary' : 'text-ink-primary',
                             )}
                           >
@@ -288,7 +298,14 @@ export function ProviderCostBreakdownCard({
                       </td>
                       <td className="whitespace-nowrap px-[10px]">
                         <span
-                          className="text-ink-secondary"
+                          className={cn(
+                            'inline-flex items-center whitespace-nowrap rounded-full px-[7px] py-[1.5px] text-[10.5px] font-medium',
+                            item.kind === 'asr'
+                              ? 'bg-[#EFF6FF] text-[#2563EB] dark:bg-brand-soft dark:text-brand-hover'
+                              : item.kind === 'llm'
+                                ? 'bg-[#F3E8FF] text-[#7C3AED] dark:bg-violet-950/60 dark:text-violet-300'
+                                : 'bg-[#ECFDF5] text-[#059669] dark:bg-success-soft dark:text-status-success',
+                          )}
                         >
                           {formatKindLabel(item.kind)}
                         </span>
@@ -298,7 +315,7 @@ export function ProviderCostBreakdownCard({
                       </td>
                       <td className="whitespace-nowrap px-[10px]">
                         <div className="flex flex-nowrap items-center gap-1.5">
-                          <span className="tabular-nums-strict text-xs text-ink-secondary">
+                          <span className="tabular-nums-strict text-[11px] text-ink-muted">
                             {item.unit_price_ref.label}{item.kind === 'llm' && !item.is_mock && ' / 千 Token'}
                           </span>
                           <Badge

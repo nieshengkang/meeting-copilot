@@ -75,7 +75,7 @@ export function ReplayUploadModal({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px] dark:bg-black/60"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-[#14274b]/35 p-4 backdrop-blur-[4px] dark:bg-black/60"
       role="dialog"
       aria-modal="true"
       aria-labelledby="replay-modal-title"
@@ -83,7 +83,7 @@ export function ReplayUploadModal({
     >
       <form
         onSubmit={(e) => void handleSubmit(e)}
-        className="w-full max-w-md rounded-2xl border border-hairline bg-surface text-ink-primary shadow-modal"
+        className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-[20px] border border-hairline bg-surface text-ink-primary shadow-modal"
       >
         <div className="flex items-center justify-between border-b border-hairline px-5 py-4">
           <div className="flex items-center gap-2.5">
@@ -216,7 +216,7 @@ export function ReplayUploadModal({
           ) : null}
         </div>
 
-        <div className="flex items-center justify-end gap-2 rounded-b-2xl border-t border-hairline bg-subtle/50 px-5 py-3.5">
+        <div className="sticky bottom-0 flex items-center justify-end gap-2 rounded-b-2xl border-t border-hairline bg-surface px-5 py-3.5">
           <Button variant="secondary" size="sm" onClick={onClose}>
             取消
           </Button>

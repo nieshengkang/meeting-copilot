@@ -1,0 +1,22 @@
+.ling-float {
+  border: 1px solid var(--border-soft);
+  box-shadow: var(--ling-elevation);
+}
+.ling-float-block { overflow-wrap: anywhere; }
+.ling-float-block > div:first-child { flex-wrap: wrap; }
+.ling-float-symbol {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+}
+.ling-float-symbol > svg { width: 13px; height: 13px; }
+@media (max-width: 370px) {
+  .ling-float-tabs { padding-inline: 8px; }
+  .ling-float-tabs button { padding-inline: 4px; }
+}
+@media (max-height: 420px) {
+  .ling-float header { padding-block: 2px; }
+  .ling-float-tabs { padding-bottom: 4px; }
+}

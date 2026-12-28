@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, Minimize2 } from 'lucide-react';
+import { AlertCircle, BookOpen, Minimize2 } from 'lucide-react';
 import iconCheckCircle from '../../assets/figma/icon-check-circle.svg';
 import iconClose from '../../assets/figma/icon-close.svg';
 import iconExpand from '../../assets/figma/icon-expand.svg';
@@ -240,14 +240,10 @@ export function DocumentPreviewDrawer({
             </SheetDescription>
           </SheetHeader>
         ) : (
-          <div className="shrink-0 px-6 pb-4 pt-6">
-            <div className="flex items-center justify-between gap-2">
-              <h3
-                className="min-w-0 flex-1 truncate text-[15px] font-bold leading-[22px] text-ink-primary"
-                title={doc?.filename ?? '加载文档原文…'}
-              >
-                {doc?.filename ?? '加载文档原文…'}
-              </h3>
+          <div className="shrink-0 px-4 pb-3">
+            <div className="ling-kb-preview-heading">
+              <BookOpen size={17} className="text-brand" />
+              <span className="flex-1 font-semibold">原文预览</span>
               <div className="flex shrink-0 items-center gap-1">
                 <button
                   type="button"
@@ -282,6 +278,9 @@ export function DocumentPreviewDrawer({
               </div>
             </div>
 
+            <h3 className="mt-3 truncate font-semibold" title={doc?.filename}>
+              {doc?.filename ?? '加载文档原文…'}
+            </h3>
             <div className="mt-[6px] flex flex-wrap items-center gap-[8px] text-[12px] leading-[17px] text-ink-secondary">
               {doc && formatMeta ? (
                 <span
@@ -301,7 +300,7 @@ export function DocumentPreviewDrawer({
         )}
 
         {/* Scrollable Body */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6 pt-3">
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5 pt-2">
           {showPreviewSkeleton ? (
             <DocumentPreviewSkeleton label="正在加载文档原文与分块…" />
           ) : error ? (
@@ -443,7 +442,7 @@ export function DocumentPreviewDrawer({
       <aside
         data-testid="document-preview-drawer"
         aria-label="文档原文预览"
-        className="kb-doc-drawer flex h-full shrink-0 flex-col overflow-hidden border-l border-hairline bg-surface"
+        className="ling-kb-panel ling-kb-preview"
       >
         {renderInnerContent(false)}
       </aside>
