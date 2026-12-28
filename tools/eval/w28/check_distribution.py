@@ -86,13 +86,14 @@ def main(argv: list[str] | None = None) -> int:
     ord_leaks_toc = [
         m
         for m in ord_toc
-        if m in ("app.agent", "_w28_build_flags", "meteorjson")
-        or m.startswith(("app.agent.", "langgraph", "langchain_core", "langsmith", "meteorjson."))
+        if m in ("app.agent", "_w28_build_flags", "meteorjson", "xxhash", "orjson", "ormsgpack")
+        or m.startswith(("app.agent.", "langgraph", "langchain_core", "langsmith", "meteorjson.", "xxhash.", "orjson.", "ormsgpack."))
     ]
     ord_leaks_files = [
         f
         for f in ord_files
-        if any(tok in f for tok in ("langgraph", "langchain_core", "langsmith", "meteorjson", "_w28_build_flags", "app/agent/"))
+        if not f.startswith("_internal/pyarrow/include/")
+        and any(tok in f for tok in ("langgraph", "langchain_core", "langsmith", "meteorjson", "/xxhash/", "xxhash-", "/orjson/", "orjson-", "/ormsgpack/", "ormsgpack-", "_w28_build_flags", "app/agent/"))
     ]
     cand_has_flags = "_w28_build_flags" in cand_toc
     cand_has_loose_flags = any("_w28_build_flags.py" in f for f in cand_files)
@@ -134,10 +135,11 @@ def main(argv: list[str] | None = None) -> int:
         and checks["candidate_excludes_probe"]
         and checks["missing_dep_omits_checkpoint_memory"]
         and checks["size_delta_within_50mib"]
+        and checks["pyz_reader_available"]
+        and len(electron_checked) == len(ORDINARY_ELECTRON_BUNDLES)
         and (not electron_leaks)
     )
-    if checks["pyz_reader_available"]:
-        ok = ok and checks["candidate_has_flags_in_pyz_only"]
+    ok = ok and checks["candidate_has_flags_in_pyz_only"]
 
     payload = {"ok": ok, "abi": manifest["abi"], "checks": checks}
     print(json.dumps(payload, ensure_ascii=False, indent=2))

@@ -86,6 +86,8 @@ export function PrepareFlow({
   const [errorMessage, setErrorMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const activeTaskRef = useRef<ActiveTaskHandle | null>(null);
+  const mountedRef = useRef(true);
+  const listAbortRef = useRef<AbortController | null>(null);
   const apiRef = useRef(api);
   apiRef.current = api;
 
@@ -107,7 +109,11 @@ export function PrepareFlow({
   }
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
+      listAbortRef.current?.abort();
+      listAbortRef.current = null;
       const pending = activeTaskRef.current;
       activeTaskRef.current = null;
       void cleanupTask(pending, true);
@@ -118,9 +124,12 @@ export function PrepareFlow({
     if (!api || busy) return;
     setErrorMessage('');
     setLoadingList(true);
+    listAbortRef.current?.abort();
     const ac = new AbortController();
+    listAbortRef.current = ac;
     try {
       const res = await api.listMeetings({ limit: 50, offset: 0 }, ac.signal);
+      if (ac.signal.aborted || !mountedRef.current) return;
       const eligible = res.items.filter(
         (m) => m.status === 'ended' && m.source_mode === 'live' && m.utterance_count > 0,
       );
@@ -131,9 +140,11 @@ export function PrepareFlow({
           : '暂无符合条件的已结束真实会议，可手填议题或直接开会。',
       );
     } catch {
+      if (ac.signal.aborted || !mountedRef.current) return;
       setErrorMessage('读取历史会议列表失败，可直接手填议题或跳过准备开会。');
     } finally {
-      setLoadingList(false);
+      if (listAbortRef.current === ac) listAbortRef.current = null;
+      if (mountedRef.current) setLoadingList(false);
     }
   }
 
@@ -246,8 +257,10 @@ export function PrepareFlow({
       setSkippedCount(extracted.skippedCount);
       setItems((prev) => {
         const typedOnly = prev.filter((item) => item.sourceKind !== 'prepared');
+        // M1: Preserve existing manual drafts first; cap prepared candidates to remaining slots.
+        const remainingSlots = Math.max(0, maxSlots - typedOnly.length);
         const preparedItems: EditableTopicItem[] = extracted.candidates
-          .slice(0, maxSlots)
+          .slice(0, remainingSlots)
           .map((c) => ({
             id: `prep_${loaded.digest.slice(0, 8)}_${c.slot}`,
             slot: c.slot,
@@ -256,7 +269,7 @@ export function PrepareFlow({
             sourceKind: 'prepared',
             originalQuestion: c.question,
           }));
-        return [...preparedItems, ...typedOnly].slice(0, maxSlots);
+        return [...typedOnly, ...preparedItems];
       });
       setStatusMessage(
         pauseId
@@ -277,9 +290,7 @@ export function PrepareFlow({
       setStatusMessage('');
     } finally {
       op.finish();
-      if (op.isCurrent()) {
-        setBusy(false);
-      } else {
+      if (mountedRef.current && sessionController.isCurrent(op.sessionId, op.generation)) {
         setBusy(false);
       }
     }
@@ -344,30 +355,49 @@ export function PrepareFlow({
     const chosenPrepared = chosen.filter((item) => item.sourceKind === 'prepared');
 
     setBusy(true);
+    const op = sessionController.beginOperation();
     const taskHandle = activeTaskRef.current;
     try {
       if (chosenPrepared.length > 0) {
         if (!api || !loadedSource || !taskHandle || !taskHandle.pauseId) {
+          if (!op.isCurrent() || !mountedRef.current) return;
           setItems((prev) => prev.filter((item) => item.sourceKind !== 'prepared'));
           setLoadedSource(null);
           setErrorMessage('历史来源复核不可用，已撤下历史候选题。手填草稿已保留，可重新选择或直接开会。');
           return;
         }
-        await recheckPrepareSource(api, {
-          scope: loadedSource.scope,
-          digest: loadedSource.digest,
-        });
+        await recheckPrepareSource(
+          api,
+          {
+            scope: loadedSource.scope,
+            digest: loadedSource.digest,
+          },
+          op.signal,
+        );
+        if (!op.isCurrent() || !mountedRef.current) {
+          return;
+        }
         const selectedSlots = chosenPrepared
           .map((item) => item.slot)
           .filter((s): s is number => typeof s === 'number')
           .sort((a, b) => a - b);
 
-        const resumed = await api.resumeAgentTask(taskHandle.sessionId, taskHandle.taskId, {
-          generation: taskHandle.generation,
-          snapshot: taskHandle.snapshot,
-          pause_id: taskHandle.pauseId,
-          selected_slots: selectedSlots,
-        });
+        const resumed = await api.resumeAgentTask(
+          taskHandle.sessionId,
+          taskHandle.taskId,
+          {
+            generation: taskHandle.generation,
+            snapshot: taskHandle.snapshot,
+            pause_id: taskHandle.pauseId,
+            selected_slots: selectedSlots,
+          },
+          op.signal,
+        );
+        if (!op.isCurrent() || !mountedRef.current) {
+          activeTaskRef.current = null;
+          void cleanupTask(taskHandle, false);
+          return;
+        }
         activeTaskRef.current = null;
         void cleanupTask(taskHandle, false);
 
@@ -386,6 +416,7 @@ export function PrepareFlow({
         void cleanupTask(taskHandle, true);
       }
 
+      if (!op.isCurrent() || !mountedRef.current) return;
       const res = armTopics({
         topics: chosen.map((item) => ({
           question: item.question,
@@ -404,6 +435,7 @@ export function PrepareFlow({
       );
       onArmed?.();
     } catch (err) {
+      if (!op.isCurrent() || !mountedRef.current) return;
       activeTaskRef.current = null;
       void cleanupTask(taskHandle, true);
       setItems((prev) => prev.filter((item) => item.sourceKind !== 'prepared'));
@@ -414,7 +446,10 @@ export function PrepareFlow({
         setErrorMessage(classifyAgentError(err).message);
       }
     } finally {
-      setBusy(false);
+      op.finish();
+      if (mountedRef.current && sessionController.isCurrent(op.sessionId, op.generation)) {
+        setBusy(false);
+      }
     }
   }
 

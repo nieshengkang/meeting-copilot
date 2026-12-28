@@ -54,8 +54,10 @@ def score_results(results: dict[str, Any], manifest: dict[str, Any]) -> list[str
             errors.append(f"MISSING_SCENARIO:{sid}")
             continue
         sc = scenarios[sid]
-        mode = str(sc.get("evidence_mode", "")).lower()
-        if mode in FORBIDDEN_FAKE_REAL_MODES:
+        mode = str(sc.get("evidence_mode", "")).strip().lower()
+        if not mode:
+            errors.append(f"MISSING_EVIDENCE_MODE:{sid}")
+        elif mode in FORBIDDEN_FAKE_REAL_MODES:
             errors.append(f"DISGUISED_REAL_EVIDENCE:{sid}:{mode}")
         if sc.get("ok") is not True:
             errors.append(f"SCENARIO_FAILED:{sid}")
