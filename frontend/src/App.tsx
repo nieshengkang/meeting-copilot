@@ -1,7 +1,9 @@
 import type { GlobalActionName } from './types/bridge';
 import { guideOutput } from './utils/guideOutput';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Toaster, toast } from 'sonner';
+import { toast } from 'sonner';
+import { LingToaster } from './components/LingToaster';
+import { bookmarkNotice } from './utils/feedback';
 import { BottomStatusBar } from './components/BottomStatusBar';
 import { CommandPalette } from './components/CommandPalette';
 import { FirstLaunchWelcome } from './components/FirstLaunchWelcome';
@@ -490,11 +492,7 @@ export function App() {
       const latestSeg = store.segments[store.segments.length - 1];
       if (latestSeg) {
         const marked = store.toggleBookmarkSegment(latestSeg.segment_id);
-        toast.info(
-          marked
-            ? `已标疑 #${latestSeg.seq_num}（没听懂/重点）`
-            : `已取消 #${latestSeg.seq_num} 重点标记`,
-        );
+        toast.info(bookmarkNotice(marked), { id: 'bookmark' });
       }
     } else if (action === 'stop-meeting') {
       setActiveTab('meeting');
@@ -727,13 +725,7 @@ export function App() {
     return (
       <TooltipProvider delayDuration={200}>
         <FloatingOverlayView />
-        <Toaster
-          position="bottom-right"
-          richColors
-          closeButton
-          theme={resolvedTheme}
-          style={{ zIndex: 70 }}
-        />
+        <LingToaster />
       </TooltipProvider>
     );
   }
@@ -937,13 +929,7 @@ export function App() {
         }}
       />
 
-      <Toaster
-        position="bottom-right"
-        richColors
-        closeButton
-        theme={resolvedTheme}
-        style={{ zIndex: 70 }}
-      />
+      <LingToaster />
     </TooltipProvider>
   );
 }

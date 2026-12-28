@@ -1044,7 +1044,7 @@ export function HistoryPage({
       setSummary(updated);
       setSummaryDraft(updated.content_md);
       setEditingSummary(false);
-      toast.success('会议纪要修改已保存');
+      toast.success('已保存本次人工修改');
     } catch (err) {
       if (
         mountedRef.current &&

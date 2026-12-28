@@ -8,7 +8,7 @@
   height: 100%;
   min-height: 0;
   gap: 16px;
-  padding: 0 var(--kb-gutter) 20px;
+  padding: 0 var(--kb-gutter) 21px;
   color: var(--text-primary);
 }
 .ling-kb-hero {
@@ -124,6 +124,7 @@
 .ling-kb-switch:focus-within {outline: 2px solid var(--brand-primary)}
 .ling-kb-filter {width: 210px; height: 34px}
 .ling-kb-bar {min-height: 76px; padding: 0 4px}
+.ling-kb-bar:where(:has(.ling-kb-filter)) {min-height: 66px}
 .ling-kb-preview-heading {font-size: 16px; padding-inline: 24px}
 .ling-kb-byline {padding: 25px 0 22px; margin-inline: 4px; border-bottom: 1px solid var(--border-hairline)}
 .ling-kb-docs td {border-bottom: 1px solid var(--border-hairline)}

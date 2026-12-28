@@ -158,7 +158,7 @@ describe('M21-INT-001 结束确认后再生成纪要', () => {
     expect(generateMeetingSummary).toHaveBeenCalledWith('mtg_int_1');
     expect(listMeetings).toHaveBeenCalledTimes(1);
     await waitFor(() =>
-      expect(screen.getByTestId('background-summary-pill')).toHaveTextContent('纪要已就绪 · 查看'),
+      expect(screen.getByTestId('background-summary-pill')).toHaveTextContent('会议纪要已生成 · 立即查看'),
     );
   });
 
@@ -509,7 +509,7 @@ describe('M21-INT-001 结束确认后再生成纪要', () => {
     // 纪要仍在生成中：先保留当前内容，不提前清屏
     expect(useMeetingStore.getState().stopFlow.phase).toBe('generating');
     expect(screen.getByText('这是上一次会议的转写内容')).toBeInTheDocument();
-    expect(screen.getByTestId('background-summary-pill')).toHaveTextContent('后台生成纪要中…');
+    expect(screen.getByTestId('background-summary-pill')).toHaveTextContent('正在整理会议纪要…');
 
     // 纪要生成成功：立即恢复默认页，且不因 getCurrentMeeting 返回旧会议而重新拉回
     await act(async () => {
@@ -535,7 +535,7 @@ describe('M21-INT-001 结束确认后再生成纪要', () => {
     expect(screen.queryByText('这是上一次会议的人话解释')).not.toBeInTheDocument();
     expect(screen.getByTestId('meeting-timer')).toHaveTextContent('00:00:00');
     expect(screen.getByTestId('meeting-state-value')).toHaveTextContent('idle');
-    expect(screen.getByTestId('background-summary-pill')).toHaveTextContent('纪要已就绪 · 查看');
+    expect(screen.getByTestId('background-summary-pill')).toHaveTextContent('会议纪要已生成 · 立即查看');
     expect(getCurrentMeeting).not.toHaveBeenCalled();
 
     // 重置后开始新会议：从空白开始，只显示新会议内容

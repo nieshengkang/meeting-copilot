@@ -4,7 +4,7 @@
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  padding: 0 var(--gutter) 20px;
+  padding: 0 var(--gutter) 21px;
   overflow-y: auto;
   color: var(--text-primary);
   container-type: inline-size;
@@ -15,7 +15,7 @@
   isolation: isolate;
   position: relative;
   overflow: hidden;
-  flex: 45 0 0;
+  flex: 44.7 0 0;
   display: grid;
   align-content: center;
   grid-template-columns: max-content 1fr;
@@ -69,7 +69,7 @@
   gap: 0 16px;
 }
 .ling-meeting-hero[data-prep-expanded=false] :is(.ling-meeting-topic, .ling-meeting-level, .ling-desk-toggle, .ling-prep-links, .ling-meeting-buttons) { display: none; }
-.ling-meeting-hero[data-prep-expanded=false] .ling-meeting-lifecycle { margin: 26px 0 15px; gap: 14px; }
+.ling-meeting-hero[data-prep-expanded=false] .ling-meeting-lifecycle { margin: 32px 0 9px; gap: 14px; }
 .ling-meeting-hero[data-prep-expanded=false] .ling-meeting-flags { max-width: 30cqi; }
 .ling-meeting-hero[data-prep-expanded=true] { min-height: max-content; padding-block: 28px; }
 .ling-meeting-topic { grid-area: topic; min-width: 0; }
@@ -152,14 +152,14 @@
   font-size: 15px;
   font-weight: 600;
 }
-.ling-meeting-hero .ling-live-start { border-radius: 12px 0 0 12px; padding: 0 14px 0 20px; }
-.ling-meeting-hero .ling-live-more { border-radius: 0 12px 12px 0; width: 36px; }
+.ling-meeting-hero .ling-live-start { border-radius: 12px 0 0 12px; padding: 0 7px 0 12px; }
+.ling-meeting-hero .ling-live-more { border-radius: 0 12px 12px 0; width: 34px; }
 .ling-replay {
   display: inline-flex;
   align-items: center;
   gap: 9px;
   border-radius: 12px;
-  padding: 0 20px;
+  padding: 0 24px;
   background: var(--bg-surface);
   border: 1px solid var(--border-hairline);
   box-shadow: 0 4px 12px #082f7110;
@@ -338,10 +338,10 @@
   line-height: 2.05;
 }
 .ling-consent .ling-scope-list li {
-  grid-template-columns: minmax(92px,13%) 1fr minmax(125px,22%);
-  padding-block: 5px;
+  grid-template-columns: minmax(88px,12%) 1fr minmax(125px,20%);
+  padding-block: 4px;
   line-height: 1.5;
-  font-size: 12.5px;
+  font-size: 12px;
   gap: 10px;
 }
 .ling-consent .ling-scope-list li > div > span:last-child { line-height: 1.5; }

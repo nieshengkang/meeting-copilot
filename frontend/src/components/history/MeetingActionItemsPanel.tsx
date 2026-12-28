@@ -191,9 +191,9 @@ export function MeetingActionItemsPanel({
       setConfirmReplaceChecked(false);
       await onRefresh();
       if (res.outcome === 'empty') {
-        toast.info('本轮未提取到新行动项，原有列表已完整保留');
+        toast.info('未提取到新待办，原有记录已保留');
       } else if (res.outcome === 'unchanged') {
-        toast.info('提取结果与当前列表一致或已被去重/删除保护跳过');
+        toast.info('没有新增待办，已跳过重复或已删除的记录');
       } else {
         toast.success(
           `提取完成：新增/更新 ${res.extracted_count} 项，保留 ${res.kept_count} 项${res.is_mock ? '（模拟模型）' : ''}`,
@@ -243,7 +243,7 @@ export function MeetingActionItemsPanel({
       setCreatePriority('medium');
       setCreateSourceUttId('');
       await onRefresh();
-      toast.success('已新增人工行动项');
+      toast.success('已添加待办');
     } catch (err) {
       if (!isCurrent(targetMeetingId)) {
         return;
@@ -389,7 +389,7 @@ export function MeetingActionItemsPanel({
       }
       setDeletingItem(null);
       await onRefresh();
-      toast.success('行动项已删除（普通重提取不会复活该项）');
+      toast.success('已删除待办');
     } catch (err) {
       if (!isCurrent(targetMeetingId)) {
         return;
@@ -464,7 +464,7 @@ export function MeetingActionItemsPanel({
       return;
     }
     setPanelError(null);
-    toast.success('已复制会议短报到剪贴板（未拼接旧纪要行动项段）');
+    toast.success('已复制会议短报');
   };
 
   return (
@@ -748,7 +748,7 @@ export function MeetingActionItemsPanel({
                 <span>
                   <span className="font-semibold text-ink-primary">保留人工项（默认）</span>
                   <span className="block text-[11px] text-ink-muted">
-                    保留全部手工录入或已人工编辑项，已删除项不会复活。
+                    保留全部手工录入或已人工编辑项，跳过已删除的待办。
                   </span>
                 </span>
               </label>
@@ -959,7 +959,7 @@ export function MeetingActionItemsPanel({
           <DialogHeader>
             <DialogTitle>删除行动项</DialogTitle>
             <DialogDescription>
-              将物理删除「{deletingItem?.title}」，普通重提取不会复活该项（删除标记随删会或有效全量替换清理）。
+              将永久删除「{deletingItem?.title}」，再次提取时会跳过这条待办。删除会议或成功替换全部待办后，删除标记会一并清除。
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
