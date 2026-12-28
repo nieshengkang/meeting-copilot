@@ -402,3 +402,9 @@ Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确�
 ## J4 隔离候选（CCR-029）
 
 六个 POST 先验普通令牌再验进程能力，禁止 Origin 和缓存。 详见[接口及存储规范](../04-api/06-Confirmed-Decision-Memory-Contract-v0.1.md)。
+
+## Wave28 隔离候选 · CCR-035
+
+在已签候选构建中，原 127.0.0.1 随机端口仅向持有 X-MC-Token 的客户端提供 /api/v1/agent。能力探测不披露路径、来源或令牌。任务另绑定 X-MC-Agent-Session 和操作代次。POST 携带 generation，任务查询和释放使用 X-MC-Agent-Generation。仅候选预检允许这两个新头。会话与任务不持久化，不开放任意工具或节点名。仅客户端主动选取一场已结束的 live 作为历史资料。本次操作 30 秒、等待 120 秒，重启不恢复。新操作不延长旧授权。出错仅有固定码和消息，不含原始输入。完整字段、失效和终止规则以同版 07 为准。
+
+[07 · Wave28 操作、状态和中继](./07-Wave28-Prepare-Contract-v0.1.md)。本批合入未注册上述能力。

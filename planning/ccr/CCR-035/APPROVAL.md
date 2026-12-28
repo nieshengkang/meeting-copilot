@@ -61,3 +61,7 @@
 - **严禁触碰**：`AGENTS.md`、`WORK_STATE.md`、`docs/**`、`planning/ISSUE_CATALOG.csv`、`backend/app/main.py`、`backend/entry_packaged.py`、`frontend/**`、Batch II–IV 文件、主工作区 `f:/chongwu-projects/meeting-copilot` 任何文件、真实用户数据目录、签名证书、更新源与远端发布。
 - **回退规则**：仅撤销 `feat/wave28-batch1` 上对应任务提交并删除外部隔离根 `F:/chongwu-projects/.w28-b1-scratch`，保留脱敏验证证据；主仓库与常规 `develop` 不受影响。
 - **停止条件**：任一 ABI 依赖冲突/许可不清、哈希篡改未拒绝、追踪污染出现非零外连/DNS/模型调用、候选包增量 > `50 MiB`、冷启动中位数增幅 > `10%` 或架构门禁/既有后端测试回归，立即停止后续批次并提交差异报告。
+
+## 6. 2026-12-28 后续独立授权
+
+前五节是 I 批开工时点的范围记录。本次用户另行批准 II～IV 批开发、T35-3/4/5 全 A、G1～G3 和对应文件范围，并授权首批成果与本次授权资料经 PR 合入 develop。[逐项授权和原文](../../progress/2026-12-28/wave28/AUTHORIZATIONS.csv) · [逐项验收](../../progress/2026-12-28/wave28/EXECUTION.csv)。其余批次的代码合并、真实资料、开关和发行仍另审。
