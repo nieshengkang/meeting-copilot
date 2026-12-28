@@ -17,7 +17,7 @@ await bundle({
 });
 await copyFile(path.join(root, 'electron/decisionMemoryDialog.html'), path.join(outdir, 'decisionMemoryDialog.html'));
 await writeFile(path.join(output, 'package.json'), JSON.stringify({
-  name: 'meeting-copilot-j4', version: '1.14.1', main: 'dist-electron/main.js', private: true,
+  name: 'meeting-copilot-j4', version: '1.15.2', main: 'dist-electron/main.js', private: true,
 }));
 process.chdir(root);
 await build({ root, mode: 'j4', build: { outDir: path.join(output, 'dist'), sourcemap: false } });

@@ -55,6 +55,7 @@ from app.providers.base import AudioCaptureProvider, SpeakerDiarizationProvider
 from app.providers.diarization import SherpaOnnxDiarizationProvider
 from app.providers.registry import ProviderRegistry
 from app.storage.database import Database
+from app.storage import release_memory
 from app.storage.explain_repo import ExplainRepository
 from app.storage.kb_repo import KBRepository
 from app.storage.meeting_repo import MeetingRepository
@@ -163,6 +164,7 @@ def create_app(
     diarization_provider: SpeakerDiarizationProvider | None = None,
     feature_flags: FeatureFlags | None = None,
     candidate: bool = False,
+    official: bool = False,
     capability: str | None = None,
 ) -> FastAPI:
     """Create and wire the Meeting Copilot FastAPI application."""
@@ -171,8 +173,13 @@ def create_app(
     secret_store = InMemorySecretStore()
     if candidate and runtime_config.data_dir.name != "j4-candidate":
         raise ConfigError("Invalid isolated directory")
-    enabled = candidate and bool(capability and re.fullmatch("[a-f0-9]{64}", capability))
-    database = Database(runtime_config.db_path, decision_memory=candidate,
+    # An already upgraded database always needs lineage and deletion protection,
+    # even on an ordinary restart without a desktop grant.
+    protected = candidate or release_memory.needs_protection(runtime_config.db_path)
+    enabled = (candidate or official) and bool(capability and re.fullmatch("[a-f0-9]{64}", capability))
+    if official and (candidate or not runtime_config.is_production or not enabled or not protected):
+        raise ConfigError("Invalid desktop memory session")
+    database = Database(runtime_config.db_path, decision_memory=protected,
                         sign_sources=enabled and runtime_config.runtime_profile == "production")
     settings_repo = SettingsRepository(database)
     kb_repo = KBRepository(database)
@@ -438,10 +445,17 @@ def _pipe_capability(stream) -> str | None:
     return frame[1].decode() if frame else None
 
 
-def run_server(config: RuntimeConfig | None = None, *, candidate: bool = False) -> None:
+def run_server(
+    config: RuntimeConfig | None = None, *, candidate: bool = False, desktop_grant: str | None = None,
+) -> None:
     """Start the local uvicorn server on 127.0.0.1 and emit stdout readiness JSON."""
     runtime_config = config or RuntimeConfig.from_env()
-    app = create_app(runtime_config, candidate=True, capability=_pipe_capability(sys.stdin.buffer)) if candidate else create_app(runtime_config)
+    if desktop_grant is not None:
+        app = create_app(runtime_config, official=True, capability=desktop_grant)
+    elif candidate:
+        app = create_app(runtime_config, candidate=True, capability=_pipe_capability(sys.stdin.buffer))
+    else:
+        app = create_app(runtime_config)
     configure_logging(
         level=runtime_config.log_level,
         secret_filter=app.state.secret_filter,
@@ -462,7 +476,7 @@ def run_server(config: RuntimeConfig | None = None, *, candidate: bool = False) 
         host=runtime_config.host,
         port=runtime_config.port,
         log_config=None,
-        access_log=not candidate,
+        access_log=not candidate and desktop_grant is None,
     )
     server = _ReadySignalingServer(uv_config, on_ready=_emit_ready)
     server.run()

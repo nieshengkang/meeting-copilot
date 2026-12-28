@@ -14,7 +14,7 @@ from contextlib import closing
 from functools import lru_cache
 from pathlib import Path
 
-from .database import Database, _verify_schema_v8
+from .database import Database, _apply_schema_v6, _verify_schema_v8
 
 VERSION = 9
 
@@ -107,6 +107,13 @@ def check_path(path: Path, forbidden_roots: Iterable[Path] = ()) -> None:
     roots = list(forbidden_roots)
     if app_data := os.getenv("APPDATA"):
         roots.extend(Path(app_data) / name for name in ("Meeting Copilot", "meeting-copilot-frontend"))
+    _check_files(path)
+    for root in roots:
+        if path.parent.is_relative_to(root.resolve()) or root.resolve().is_relative_to(path.parent):
+            raise RuntimeError("Candidate directory overlaps protected data")
+
+
+def _check_files(path: Path) -> None:
     if (
         not path.is_absolute()
         or path.resolve() != path
@@ -114,9 +121,6 @@ def check_path(path: Path, forbidden_roots: Iterable[Path] = ()) -> None:
         or any(p.name.rstrip(". ") != p.name or ":" in p.name for p in (path, *path.parents))
     ):
         raise RuntimeError("Unsafe candidate path")
-    for root in roots:
-        if path.parent.is_relative_to(root.resolve()) or root.resolve().is_relative_to(path.parent):
-            raise RuntimeError("Candidate directory overlaps protected data")
     for p in (
         *path.parents,
         path,
@@ -152,25 +156,57 @@ def _shape(c: sqlite3.Connection) -> dict[str, str]:
     return shape
 
 
-@lru_cache(maxsize=2)
-def _reference(version: int) -> dict[str, str]:
+@lru_cache(maxsize=4)
+def _reference(version: int, *, legacy: bool = False) -> dict[str, str]:
     # Compare exact CHECKs, defaults, predicates, FK actions and trigger bodies against
     # fresh baseline DDL emitted by the same SQLite engine, never the input database.
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "reference.db"
         Database(path).initialize()
         with closing(_open(path, "rw")) as c:
+            if legacy:
+                # Before v6, the speaker and confidence columns were appended
+                # by ALTER TABLE. Reproduce that exact layout in the empty reference.
+                c.execute("DROP INDEX idx_speakers_meeting_persistent")
+                c.execute("ALTER TABLE utterances DROP COLUMN speaker_confidence")
+                for field in ("meeting_id", "is_persistent", "embedding_blob", "sample_duration_ms"):
+                    c.execute(f"ALTER TABLE speakers DROP COLUMN {field}")
+                _apply_schema_v6(c)
             if version == VERSION:
                 for sql in _DDL:
                     c.execute(sql)
             return _shape(c)
 
 
-def _verify(c: sqlite3.Connection, version: int, *, registering: bool = False) -> None:
+def _matches_schema(c: sqlite3.Connection, version: int, release: bool) -> bool:
+    actual = _shape(c)
+    expected = _reference(version)
+    if actual == expected:
+        return True
+    if not release:
+        return False
+
+    # Historical CREATE statements were indented differently before v8.
+    # Preserve every other character, including CHECKs, predicates and literals.
+    def canonical(shape: dict[str, str]) -> dict[str, list[str]]:
+        return {key: [line.lstrip(" ") for line in sql.split("\n")] for key, sql in shape.items()}
+
+    normalized = canonical(actual)
+    return normalized == canonical(expected) or normalized == canonical(_reference(version, legacy=True))
+
+
+def _verify(
+    c: sqlite3.Connection, version: int, *, registering: bool = False, release: bool = False,
+) -> None:
+    if release:
+        # integrity_check revisits row pages in random UUID index order. Keep
+        # a bounded, demand-filled cache on this maintenance connection only.
+        # Unlike default_cache_size, cache_size never changes the file header.
+        c.execute("PRAGMA cache_size=-131072")
     if (
         c.execute("PRAGMA foreign_keys").fetchone()[0] != 1
         or c.execute("PRAGMA journal_mode").fetchone()[0] != "wal"
-        or _shape(c) != _reference(version)
+        or not _matches_schema(c, version, release)
     ):
         raise RuntimeError("Candidate schema mismatch")
     expected = list(range(1, version + 1 - int(registering)))
@@ -203,16 +239,24 @@ def _verify(c: sqlite3.Connection, version: int, *, registering: bool = False) -
                 raise RuntimeError("Invalid active decision lineage")
 
 
-def verify_startup(db_path: Path) -> None:
+def verify_startup(db_path: Path, *, release: bool = False) -> None:
     from .decision_memory_repo import prune_receipts
 
-    check_path(db_path)
-    with closing(_open(db_path, "ro")) as c:
-        c.execute("BEGIN")
-        _verify(c, VERSION)
+    if release:
+        from .release_memory import _require_official
+
+        _require_official(db_path)
+    else:
+        check_path(db_path)
+        with closing(_open(db_path, "ro")) as c:
+            c.execute("BEGIN")
+            _verify(c, VERSION)
+    # On the desktop needs_protection already probed the store read-only.
+    # Validate the entire snapshot under the write lock before any changes.
+    # Both factory and lifespan initialization perform this check independently.
     with closing(_open(db_path, "rw")) as c:
         c.execute("BEGIN IMMEDIATE")
-        _verify(c, VERSION)
+        _verify(c, VERSION, release=release)
         prune_receipts(c)
         c.commit()
 
@@ -224,11 +268,11 @@ def _counts(c: sqlite3.Connection) -> list[int]:
     ]
 
 
-def _migrate(c: sqlite3.Connection) -> None:
+def _migrate(c: sqlite3.Connection, *, release: bool = False) -> None:
     for sql in _DDL:
         c.execute(sql)
     c.execute("INSERT INTO dm_store VALUES(1,?,0)", (secrets.token_hex(16),))
-    _verify(c, VERSION, registering=True)
+    _verify(c, VERSION, registering=True, release=release)
     c.execute("INSERT INTO schema_migrations VALUES(9,?)", (int(time.time() * 1000),))
 
 

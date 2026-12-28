@@ -30,12 +30,32 @@ def inspect(root):
             data = file.read_bytes()
             assert b"X-MC-J4-Capability" not in data and b"J4/1 " not in data, file
     assert not list(out.rglob("*.map"))
-    for folder in (root / "renderer", Path("frontend/dist")):
-        assert list(folder.rglob("*.js"))
-        for p in folder.rglob("*.js"):
-            assert not any(m in p.read_bytes() for m in MARKS), p
+    legacy = list((root / "renderer").rglob("*.js"))
+    assert legacy
+    for p in legacy:
+        assert not any(m in p.read_bytes() for m in MARKS), p
+    inspect_release(Path("frontend"))
     print("candidate renderer and capability boundary OK")
 
 
+def inspect_release(root):
+    renderer, desktop = root / "dist", root / "dist-electron"
+    assert list((renderer / "assets").glob("ReviewWorkspace-*.js"))
+    assert list((renderer / "assets").glob("MemoryPanel-*.js"))
+    for p in [*renderer.rglob("*.js"), *desktop.glob("*[pP]reload.js")]:
+        body = p.read_bytes()
+        # The granted bridge is visible, the protocol and process grant never are.
+        for mark in (b"X-MC-J4-Capability", b"J4/1 ", b"decision-memory/", b"dm_versions",
+                     b"--j4-candidate", b"--j4-official", b"--j4-rollback"):
+            assert mark not in body, (p, mark)
+    assert b"copilotBridge.decisionMemory" in (desktop / "decisionMemoryPreload.js").read_bytes()
+    assert b"X-MC-J4-Capability" in (desktop / "decisionMemoryWire.js").read_bytes()
+    assert (desktop / "decisionMemoryDialog.html").is_file()
+    print("desktop renderer and capability boundary OK")
+
+
 if __name__ == "__main__":
-    inspect(Path(sys.argv[1]))
+    if sys.argv[1:] == ["--release"]:
+        inspect_release(Path("frontend"))
+    else:
+        inspect(Path(sys.argv[1]))

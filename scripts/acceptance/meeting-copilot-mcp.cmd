@@ -7,12 +7,13 @@ rem any port and needs no MC_AUTH_TOKEN.  It opens the SQLite database read-only
 rem
 rem Usage:
 rem   meeting-copilot-mcp.cmd                  (default DB: %MC_DATA_DIR%\meeting_copilot.db)
+rem   meeting-copilot-mcp.cmd --enable-review  (packaged only, default DB, per-preview approval)
 rem   meeting-copilot-mcp.cmd --db "C:\path\meeting_copilot.db"
 rem
 rem If MC_DATA_DIR is not set, the script falls back to the packaged user-data path
 rem   %APPDATA%\Meeting Copilot\data
 rem (where the desktop app keeps its data directory).
-setlocal enabledelayedexpansion
+setlocal DisableDelayedExpansion
 
 rem 1) Work out the data dir: explicit MC_DATA_DIR wins; else %APPDATA%\Meeting Copilot\data.
 if not defined MC_DATA_DIR (
@@ -48,7 +49,13 @@ goto :run_python
 :run_exe
 rem Frozen sidecar: run as a module via its own entry, read-only MCP mode.
 rem (The frozen exe is the same Python app; `--mcp` selects the MCP entry.)
+if "%~1"=="--enable-review" goto :review
 "%MCP_EXE%" --mcp --db "%MCP_DB%" %*
+exit /b %ERRORLEVEL%
+
+:review
+if not "%~2"=="" exit /b 2
+"%MCP_EXE%" --mcp --enable-review
 exit /b %ERRORLEVEL%
 
 :run_python

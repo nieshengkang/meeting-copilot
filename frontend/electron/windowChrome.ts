@@ -154,6 +154,7 @@ export class SplashHandoffCoordinator {
   private disposed = false;
 
   private minDelayTimer: ReturnType<typeof setTimeout> | null = null;
+  private rendererTimer: ReturnType<typeof setTimeout> | null = null;
   private maxWaitTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(options: SplashHandoffOptions) {
@@ -186,6 +187,13 @@ export class SplashHandoffCoordinator {
       return;
     }
     this.backendSettled = true;
+    // The extended database validation budget ends when the backend settles.
+    if (!this.mainReady && this.rendererTimer === null) {
+      this.rendererTimer = setTimeout(() => {
+        this.rendererTimer = null;
+        if (!this.mainReady && !this.pausedForError) this.triggerHandoff('timeout');
+      }, Math.max(this.minDisplayMs, 2500));
+    }
     this.evaluate();
   }
 
@@ -287,6 +295,10 @@ export class SplashHandoffCoordinator {
   }
 
   private clearTimers(): void {
+    if (this.rendererTimer !== null) {
+      clearTimeout(this.rendererTimer);
+      this.rendererTimer = null;
+    }
     if (this.minDelayTimer !== null) {
       clearTimeout(this.minDelayTimer);
       this.minDelayTimer = null;

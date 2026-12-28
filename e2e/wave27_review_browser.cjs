@@ -7,6 +7,8 @@ const { buildSync } = require('../frontend/node_modules/esbuild');
 const assert = require('node:assert/strict');
 const origin = 'http://127.0.0.1:' + process.env.QA_PORT;
 const token = process.env.QA_LOCAL_TOKEN;
+const mode = process.env.QA_REVIEW_MODE || 'review';
+assert.ok(['production', 'review'].includes(mode));
 assert.ok(token && /^\d+$/.test(process.env.QA_PORT));
 delete process.env.QA_LOCAL_TOKEN;
 
@@ -15,7 +17,7 @@ function bundle(contents) {
     stdin: { contents, loader: 'tsx', resolveDir: process.cwd() + '/frontend/src' },
     bundle: true, write: false, format: 'esm', platform: 'browser', jsx: 'automatic',
     loader: { '.svg': 'dataurl', '.png': 'dataurl', '.jpg': 'dataurl', '.css': 'empty' },
-    define: { 'import.meta.env': JSON.stringify({ MODE: 'review' }), 'process.env.NODE_ENV': '"production"' },
+    define: { 'import.meta.env': JSON.stringify({ MODE: mode }), 'process.env.NODE_ENV': '"production"' },
   }).outputFiles[0].text;
 }
 

@@ -1,6 +1,6 @@
-"""Opt-in, source-only review prompts for the existing local read-only MCP tools.
+"""Opt-in review prompts for the existing local read-only MCP tools.
 
-Run from backend with MC_DATA_DIR set and python -m app.review_mcp --enable-review.
+Use the packaged launcher with --enable-review or python -m app.review_mcp --enable-review.
 No prompts are registered by app.mcp_server or by launching this module without the flag.
 """
 

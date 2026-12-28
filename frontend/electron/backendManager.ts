@@ -23,7 +23,7 @@ export type SpawnLike = (
 export type FetchLike = typeof fetch;
 
 export interface BackendManagerOptions {
-  candidate?: { executable: string; dataDir: string; enabled: boolean };
+  candidate?: { executable: string; dataDir: string; enabled: boolean; official?: true };
   dataDir: string;
   pythonBin?: string;
   packagedExecutable?: string;
@@ -611,6 +611,9 @@ export class BackendManager {
     this.emitChange();
 
     try {
+      if (this.options.candidate && (this.mode !== 'managed' || this.options.authToken)) {
+        throw Error('Managed credentials required');
+      }
       const info =
         this.mode === 'external' && this.options.externalBackendUrl
           ? await this.connectExternal(this.options.externalBackendUrl)
@@ -619,7 +622,9 @@ export class BackendManager {
       return info;
     } catch (err) {
       this.state = 'error';
-      this.error = this.options.candidate ? 'Managed service unavailable' : err instanceof Error ? err.message : String(err);
+      this.error = this.options.candidate?.official
+        ? '本机决定服务未就绪。请检查磁盘空间，退出 MCP 等程序后重试，或不带参数启动当前版本。请勿直接用旧版打开会议库'
+        : this.options.candidate ? 'Managed service unavailable' : err instanceof Error ? err.message : String(err);
       this.log('error', `Backend startup failed: ${this.error}`);
       this.emitChange();
       if (this.options.candidate) throw new Error(this.error);
@@ -856,7 +861,8 @@ export class BackendManager {
     const candidate = this.options.candidate;
     if (candidate && (!launch.isPackagedSidecar || candidate.executable !== launch.command ||
         candidate.dataDir !== this.options.dataDir || this.runtimeProfile !== 'production' ||
-        launch.args.length !== 1 || launch.args[0] !== '--j4-candidate' ||
+        (candidate.official && !candidate.enabled) || launch.args.length !== 1 ||
+        launch.args[0] !== (candidate.official ? '--j4-official' : '--j4-candidate') ||
         launch.cwd !== path.dirname(candidate.executable))) throw Error('Invalid managed backend');
     const proc = this.spawnFn(launch.command, launch.args, {
       cwd: launch.cwd,
@@ -926,11 +932,13 @@ export class BackendManager {
       this.baseUrl = baseUrl;
       this.wsUrl = toWsUrl(baseUrl);
       this.version = health.version || handshake.version;
-      if (capability && handshake.version === '1.14.1' && health.version === handshake.version &&
+      if (capability && handshake.version === '1.15.2' && health.version === handshake.version &&
           this.child === proc && proc.exitCode === null && proc.stdin?.writableFinished) {
         const { createWire } = await import('./decisionMemoryWire');
         this.memoryWire = createWire(handshake.port, this.token, capability,
           () => this.child === proc && proc.exitCode === null && !!this.memoryWire && this.state === 'ready');
+      } else if (candidate?.official) {
+        throw Error('Official memory handshake failed');
       }
     } catch (err) {
       handshakeLineConsumer = null;

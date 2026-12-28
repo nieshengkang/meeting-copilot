@@ -12,6 +12,28 @@ function base(text: string, id = '片段', version = 'V1', heading = ''): Baseli
 }
 
 describe('Wave 24 · 需求对照与证据边界', () => {
+  it('词项重合不足时解释缺口，不把文档当作旧值或线索', () => {
+    const [change] = reviewRequirements([speech('财务凭证批量下载上限改为200份。')], [
+      base('专用设备采购验收凭证附件审核材料上限为100份。'),
+    ], '').changes;
+    expect(change.detail).toContain('重合不足以确认是同一条规则');
+    expect(change.sourceIds).toEqual(['句子']);
+    expect(change.before).toBeUndefined();
+    expect(change.weak).toBeUndefined();
+  });
+
+  it('不同条件的反向用例各自带上原话，不补造结果', () => {
+    const lines = [speech('仅限会员申请退款。', 'a'), speech('仅限管理员下载文件。', 'b')];
+    const cases = reviewRequirements(lines, [], '').cases.filter(c => c.title.startsWith('反向分支'));
+    expect(cases).toHaveLength(2);
+    for (const [i, item] of cases.entries()) {
+      expect(item.given).toContain(lines[i].text);
+      expect(item.sourceIds).toEqual([lines[i].id]);
+      expect(item.testable).toBe(false);
+      expect(item.missing).toContain('可观察预期');
+    }
+  });
+
   it('B2-04-B 区分未查询、无合格条款、词项不相交、通用词、互斥动作和版本冲突', () => {
     const current = [speech('报销凭证批量下载上限改为200份。')];
     const clauses = [base('报销凭证批量下载上限为100份。'), base('报销凭证批量下载上限为120份。', 'b', 'V2')];

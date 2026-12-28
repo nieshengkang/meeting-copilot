@@ -1,6 +1,6 @@
 {
   "name": "meeting-copilot-frontend",
-  "version": "1.14.1",
+  "version": "1.15.2",
   "private": true,
   "author": "Meeting Copilot",
   "description": "Meeting Copilot — Windows Electron + React desktop client",
@@ -10,7 +10,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.electron.json --noEmit",
     "test": "vitest run",
     "build:renderer": "vite build",
-    "build:electron": "tsc -p tsconfig.electron.json",
+    "build:electron": "tsc -p tsconfig.electron.json && node desktop.build.mjs",
     "build": "npm run build:renderer && npm run build:electron",
     "electron:start": "npm run build && electron .",
     "dist:win:nsis": "npm run build && electron-builder --win nsis --config electron-builder.yml"
