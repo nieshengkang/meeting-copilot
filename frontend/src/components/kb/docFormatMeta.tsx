@@ -1,5 +1,4 @@
-import { useId } from 'react';
-import { FileSpreadsheet, FileText } from 'lucide-react';
+import { File, FileSpreadsheet, FileText } from 'lucide-react';
 
 export interface DocumentFormatMeta {
   kind: 'pdf' | 'xlsx' | 'csv' | 'md' | 'txt' | 'docx';
@@ -114,71 +113,13 @@ export function getDocumentFormatMeta(
   }
 }
 
-export function DocumentFormat3DIcon({
-  fileExt,
-  filename,
-  className = 'h-[32px] w-[28px] shrink-0',
-}: {
-  fileExt?: string | null;
-  filename?: string | null;
-  className?: string;
-}) {
-  const meta = getDocumentFormatMeta(fileExt, filename);
-  const rawUid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
-  const gradId = `xiaoqi-doc3d-${meta.kind}-${rawUid}`;
-  const glossId = `xiaoqi-doc3d-gloss-${meta.kind}-${rawUid}`;
-
+export function DocumentFormatIcon({ fileExt, filename }: { fileExt?: string; filename?: string }) {
+  const { kind, letter } = getDocumentFormatMeta(fileExt, filename);
   return (
-    <svg
-      viewBox="0 0 32 36"
-      width={28}
-      height={32}
-      className={className}
-      aria-hidden="true"
-    >
-      <defs>
-        <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor={meta.gradFrom} />
-          <stop offset="100%" stopColor={meta.gradTo} />
-        </linearGradient>
-        <linearGradient id={glossId} x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.65" />
-          <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      {/* Back bevel stack layer for 3D extrusion */}
-      <rect x="6" y="4.5" width="22.5" height="28.5" rx="5" fill={meta.foldColor} opacity="0.42" />
-      {/* Front frosted document body with dog-ear corner */}
-      <path
-        d="M3 7C3 4.79 4.79 3 7 3H19.6L26 9.4V28C26 30.21 24.21 32 22 32H7C4.79 32 3 30.21 3 28V7Z"
-        fill={`url(#${gradId})`}
-        stroke="#FFFFFF"
-        strokeWidth="1.35"
-      />
-      {/* Top glossy sheen */}
-      <path
-        d="M4.5 7C4.5 5.62 5.62 4.5 7 4.5H19V11C19 11.55 19.45 12 20 12H24.5V16H4.5V7Z"
-        fill={`url(#${glossId})`}
-      />
-      {/* Dog-ear folded corner */}
-      <path d="M19.5 3L26 9.5H21.6C20.44 9.5 19.5 8.56 19.5 7.4V3Z" fill={meta.foldColor} />
-      {/* Subtle internal content lines */}
-      <rect x="7" y="12" width="10" height="2" rx="1" fill="#FFFFFF" opacity="0.9" />
-      <rect x="7" y="15.8" width="14" height="2" rx="1" fill="#FFFFFF" opacity="0.72" />
-      {/* Floating bottom format pill */}
-      <rect x="5.8" y="20" width="17.4" height="9.4" rx="3.2" fill={meta.accentColor} />
-      <text
-        x="14.5"
-        y="26.7"
-        textAnchor="middle"
-        fill="#FFFFFF"
-        fontSize="7.2"
-        fontWeight="800"
-        fontFamily="system-ui, -apple-system, sans-serif"
-      >
-        {meta.letter}
-      </text>
-    </svg>
+    <span className={`ling-kb-file ling-kb-file-${kind}`} aria-hidden="true">
+      <File size={29} strokeWidth={1.35} />
+      <span>{['pdf', 'csv', 'txt'].includes(kind) ? kind.toUpperCase() : letter}</span>
+    </span>
   );
 }
 

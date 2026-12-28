@@ -8,16 +8,16 @@
   height: 100%;
   min-height: 0;
   gap: 16px;
-  padding: 10px var(--kb-gutter) 20px;
+  padding: 0 var(--kb-gutter) 20px;
   color: var(--text-primary);
 }
 .ling-kb-hero {
   display: flex;
-  gap: 18px;
+  gap: 14px;
   align-items: center;
   flex: none;
   min-height: 148px;
-  padding: 0 28px 0 14px;
+  padding: 0 30px 0 16px;
   border-radius: 18px;
   border: 1px solid rgb(var(--brand-primary-rgb) / .1);
   background: radial-gradient(ellipse at 12% 2%, #bfdeff, transparent 62%), linear-gradient(115deg, #dfedff, #eaf3ff 58%, #e1e6ff);
@@ -58,11 +58,11 @@
   border-radius: 16px;
   background: rgb(var(--bg-surface-rgb) / .8);
 }
-.ling-kb-stats {display: flex; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--text-secondary); margin-top: 10px}
+.ling-kb-stats {display: flex; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--text-secondary); margin-top: 14px}
 .ling-kb-stats span + span {margin-left: 15px; padding-left: 15px; border-left: 1px solid rgb(var(--text-muted-rgb) / .23)}
 .ling-kb-actions {display: flex; align-items: center; gap: 9px}
 .ling-kb-picker {position: relative}
-.ling-kb-picker summary {
+.ling-kb-switch, .ling-kb-picker summary {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -94,7 +94,7 @@
 }
 .ling-kb-columns {display: flex; min-height: 0; flex: 1; gap: 16px}
 .ling-kb-panel {border: 1px solid var(--border-hairline); border-radius: 16px; background: var(--bg-surface)}
-.ling-kb-preview {flex: 0 0 clamp(260px, 32%, 480px); min-width: 0; overflow: hidden}
+.ling-kb-preview {flex: 0 0 clamp(302px, 32%, 390px); min-width: 0; overflow: hidden}
 .ling-kb-preview-heading, .ling-kb-tabs {
   display: flex;
   flex: none;
@@ -118,8 +118,19 @@
 .ling-kb-tabs [role=tab]:hover, .ling-kb-tabs [aria-selected=true] {color: var(--brand-primary)}
 .ling-kb-tabs [aria-selected=true] {font-weight: 600}
 .ling-kb-tabs [aria-selected=true]::after {content: ''; position: absolute; inset: auto 0 0; height: 3px; border-radius: 4px; background: currentColor}
-.ling-kb-scroll {padding: 18px 21px}
-.ling-kb-filter {width: 240px}
+.ling-kb-scroll {padding: 0 20px 14px}
+.ling-kb-switch {position: relative}
+.ling-kb-switch select {position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer}
+.ling-kb-switch:focus-within {outline: 2px solid var(--brand-primary)}
+.ling-kb-filter {width: 210px; height: 34px}
+.ling-kb-bar {min-height: 76px; padding: 0 4px}
+.ling-kb-preview-heading {font-size: 16px; padding-inline: 24px}
+.ling-kb-byline {padding: 25px 0 22px; margin-inline: 4px; border-bottom: 1px solid var(--border-hairline)}
+.ling-kb-docs td {border-bottom: 1px solid var(--border-hairline)}
+.ling-kb-docs tbody::before {display: table-row; content: ''; height: 6px}
+.ling-kb-docs tbody tr:has([aria-checked]):hover {background: var(--bg-subtle)}
+.ling-kb-docs tbody tr:has(.text-brand.font-bold) {background: var(--bg-brand-soft)}
+.ling-kb-list > button {margin-top: 10px; flex-shrink: 0}
 .ling-kb-docs table {border-collapse: separate; border-spacing: 0}
 .ling-kb-docs th {font-size: 12px; background: var(--bg-subtle)}
 .ling-kb-docs td:first-child, .ling-kb-docs th:first-child {border-radius: 10px 0 0 10px}
@@ -136,10 +147,11 @@
   .ling-kb-stats {font-size: 12px}
   .ling-kb-stats span + span {margin-left: 8px; padding-left: 8px}
   .ling-kb-actions {gap: 6px}
-  .ling-kb-actions > button, .ling-kb-picker summary {padding-inline: 9px; font-size: 13px}
+  .ling-kb-actions > button, .ling-kb-switch, .ling-kb-picker summary {padding-inline: 9px; font-size: 13px}
   .ling-kb-tabs {padding-inline: 14px}
   .ling-kb-tabs [role=tablist] {gap: 14px}
-  .ling-kb-scroll {padding: 12px}
+  .ling-kb-scroll {padding: 0 14px 12px}
+  .ling-kb-bar {min-height: 64px}
   .ling-kb-filter {width: 196px}
   .ling-kb-columns {gap: 12px}
   .ling-kb-docs tr.h-12 {height: 54px}
@@ -149,15 +161,63 @@
   .ling-kb-art {display: none}
   .ling-kb-hero {min-height: 112px}
   .ling-kb-preview {flex-basis: 244px}
-  .ling-kb-ready {display: none}
+  .ling-kb-docs table {min-width: 425px}
 }
 @media (max-height: 750px) {
   .ling-kb {--kb-header: 48px; gap: 10px; padding-block: 6px 12px}
   .ling-kb-hero {min-height: 108px}
   .ling-kb-art, .ling-kb-art img {width: 108px; height: 106px}
-  .ling-kb-scroll {padding-block: 10px}
+  .ling-kb-bar {min-height: 60px}
 }
 
 .ling-kb-preview .kb-preview-chunk { font-size: 14px; line-height: 1.9; }
 .ling-kb-preview .kb-preview-chunk p { font-size: inherit; line-height: inherit; }
 .kb-wide-preview { font-size: 15px; line-height: 1.9; color: var(--text-secondary); }
+
+.ling-kb-file {
+  display: inline-flex;
+  align-items: center;
+  position: relative;
+  width: 31px;
+  flex: none;
+  --file: #ec635c;
+  color: var(--file);
+}
+.ling-kb-file-docx {--file: #347bed}
+.ling-kb-file-xlsx, .ling-kb-file-csv {--file: #10a57f}
+.ling-kb-file-md {--file: #8d6eda}
+.ling-kb-file-txt {--file: #60819e}
+.ling-kb-file svg {fill: color-mix(in srgb, currentColor 13%, transparent)}
+.ling-kb-file span {
+  position: absolute;
+  left: 1px;
+  bottom: 5px;
+  min-width: 16px;
+  padding: 0 3px;
+  border-radius: 3px;
+  font: 700 9px/13px "Segoe UI";
+  text-align: center;
+  background: var(--file);
+  color: white;
+}
+
+.ling-kb-panel .ling-kb-import { position: absolute; margin-top: 0; top: 0; right: 20px; z-index: 2; }
+.ling-kb-import summary { display: flex; justify-content: flex-end; align-items: center; height: var(--kb-header); }
+.ling-kb-import:not([open]) summary span { position: absolute; width: 1px; height: 1px; overflow: hidden; }
+.ling-kb-import[open] {
+  max-height: 100%; width: min(480px, 95%); overflow-y: auto; padding: 0 16px 16px;
+  border: 1px solid var(--border-hairline); border-radius: 14px;
+  box-shadow: 0 12px 32px #10245820; background: var(--bg-surface);
+}
+.ling-kb-tabs:has([role=status]) + * ~ .ling-kb-scroll .ling-kb-import { top: var(--kb-header); }
+.ling-kb-search { overflow-wrap: anywhere; }
+.ling-kb-blank { min-height: max(214px, calc(100vh - 600px)); }
+@container library (max-width: 850px) {
+  .ling-kb-preview-heading { padding-inline: 10px; gap: 5px; font-size: 14px; }
+  .ling-kb-panel .ling-kb-import { right: 8px; }
+  .ling-term { gap: 8px; padding-inline: 8px; }
+}
+
+.ling-kb-scroll .ling-kb-bar + .ling-kb-document-content { margin-top: 0; }
+.ling-kb-scroll .ling-kb-document-content > :first-child { margin-top: 0; }
+.ling-kb-scroll .ling-kb-document-content .ling-kb-docs:first-of-type { margin-top: 0; }

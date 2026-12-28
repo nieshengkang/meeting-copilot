@@ -634,7 +634,7 @@ describe('M21-INT-001 结束确认后再生成纪要', () => {
     setConn(api, sendControl);
 
     useThemeStore.getState().setOnboardingDismissed(true);
-    useThemeStore.getState().setTourSeenVersion('1.15.2');
+    useThemeStore.getState().setTourSeenVersion('1.15.3');
     const baseSettings = useSettingsStore.getState().settings;
     useSettingsStore.setState({
       settings: {
@@ -682,7 +682,7 @@ describe('M21-INT-001 结束确认后再生成纪要', () => {
       expect(await screen.findByTestId('first-launch-welcome')).toBeInTheDocument();
       expect(screen.getByTestId('onboarding-later-btn')).toHaveTextContent('返回工作台');
       expect(useThemeStore.getState().onboardingDismissed).toBe(true);
-      expect(useThemeStore.getState().tourSeenVersion).toBe('1.15.2');
+      expect(useThemeStore.getState().tourSeenVersion).toBe('1.15.3');
 
       // 点击「返回工作台」看到干净的空会议页，不残留旧会议内容
       fireEvent.click(screen.getByTestId('onboarding-later-btn'));

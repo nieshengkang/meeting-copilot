@@ -1,6 +1,6 @@
 .ling-settings {
-  --settings-gap: clamp(12px, 1.4vw, 22px);
-  padding: 4px clamp(14px, 1.7vw, 26px) var(--settings-gap);
+  --settings-gap: clamp(12px, 1.2vw, 18px);
+  padding: 0 clamp(14px, 1.7vw, 26px) var(--settings-gap);
 }
 .ling-settings-split {
   display: grid;
@@ -37,7 +37,7 @@
   container: settings / inline-size;
   overflow-y: auto;
   min-width: 0;
-  padding: 1px 3px 4px 1px;
+  padding: 0 3px 4px 1px;
   overflow-wrap: anywhere;
 }
 .ling-settings-tools {
@@ -85,7 +85,6 @@
   box-shadow: var(--ling-elevation);
 }
 .ling-provider-asr {
-  display: block;
   position: relative;
   background: linear-gradient(118deg, var(--bg-surface) 12%,color-mix(in srgb,var(--brand-primary) 8%,var(--bg-surface)) 65%,color-mix(in srgb,#85ccff 16%,var(--bg-surface)));
 }
@@ -93,20 +92,20 @@
   display: inline-grid;
   place-items: center;
   flex: none;
-  width: 42px;
-  height: 42px;
+  width: 46px;
+  height: 46px;
   border-radius: 13px;
   background: var(--bg-brand-soft);
   color: var(--brand-primary);
 }
 .ling-service-llm { color: var(--speaker-purple); background: var(--bg-violet-soft); }
-.ling-service-index { color: var(--speaker-teal); background: color-mix(in srgb, var(--speaker-teal) 10%, var(--bg-surface)); }
+.ling-service-embedding { color: var(--speaker-teal); background: color-mix(in srgb, var(--speaker-teal) 10%, var(--bg-surface)); }
 .ling-provider-wave {
   position: absolute;
-  top: 9%;
-  right: max(165px,20%);
-  height: 35%;
-  width: 29%;
+  top: 30%;
+  right: 7%;
+  height: 38%;
+  width: 36%;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -119,15 +118,70 @@
   background: linear-gradient(#78b8fd,#4287ff,#9189ff);
   opacity: .72;
 }
-.ling-asr-controls {
-  position: relative;
-  margin-top: clamp(20px,4vh,40px);
-  display: grid;
-  grid-template-columns: minmax(155px,1fr) auto minmax(195px, .9fr) auto;
-  gap: 10px;
+.ling-model-field {position: relative; font-size: 12px; color: var(--text-muted)}
+.ling-model-field select {display: block; width: 100%; margin-top: 8px; font-size: 14px}
+.ling-provider-asr .ling-model-field {width: 54%; min-width: 270px}
+.ling-provider-card {min-height: max(235px, calc((100vh - 264px) / 2))}
+.ling-provider-save {padding: 3px 1px}
+.ling-provider-save > div {flex-wrap: wrap; white-space: nowrap}
+.ling-provider-save > div:last-child {margin-left: auto}
+.ling-model-field select {height: 39px}
+.ling-settings-list {
+  padding: 4px clamp(16px, 2.4cqw, 26px);
+  box-shadow: var(--ling-elevation);
 }
-.ling-asr-controls select { width: 100%; }
-.ling-mcp-hero { background: linear-gradient(112deg,var(--bg-surface),var(--bg-brand-soft)); }
+.ling-settings-list .ling-settings-row {
+  min-height: 68px;
+  padding-block: 20px;
+  gap: 20px;
+}
+.ling-settings-list .ling-settings-row > div:first-child > :first-child {
+  font-weight: 650;
+  line-height: 21px;
+}
+.ling-settings-list .ling-settings-row p {
+  font-size: 13px;
+  margin-top: 5px;
+  line-height: 20px;
+}
+.ling-settings-list .ling-settings-row > div:last-child {max-width: 52%}
+.ling-settings-list .ling-settings-row select {
+  height: 39px;
+  min-width: min(170px, 100%);
+  font-size: 14px;
+  border-radius: 9px;
+}
+.ling-settings-list .ling-settings-row > div:last-child:has(select) {width: 170px}
+.ling-settings-list .ling-settings-row > div:last-child:has(select[id^="audio-"]) {width: min(320px, 50%)}
+.ling-settings-list [role="switch"] {width: 38px; height: 22px; border-width: 3px}
+.ling-settings-list [role="switch"][aria-checked="false"] {
+  background: color-mix(in srgb, var(--text-muted) 50%, var(--bg-surface));
+}
+.ling-shortcuts-list .ling-settings-row {padding-block: 16px}
+.ling-diagnostics-list .ling-settings-row {padding-block: 12px}
+.ling-settings-more {font-size: 13px; color: var(--text-muted)}
+.ling-settings-more > summary {width: fit-content; color: var(--brand-primary); cursor: pointer}
+.ling-settings-more[open] > summary {margin-bottom: 10px}
+.ling-diagnostics-list .ling-settings-group {padding: 16px 0}
+.ling-diagnostics-list [data-testid="diagnostics-export-card"] {padding-block: 12px}
+.ling-diagnostics-facts {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  padding: 16px 18px;
+  background: var(--bg-subtle);
+  border-radius: 12px;
+}
+.ling-diagnostics-facts > div {display: grid; gap: 5px; padding: 0; justify-content: start}
+.ling-diagnostics-facts dd {text-align: left; font-weight: 600; font-size: 13px}
+.ling-mcp-tools {display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); column-gap: 20px}
+.ling-mcp-tools > div:nth-child(n+3) {border-top: 1px solid var(--border-hairline)}
+@container settings (max-width: 680px) {
+  .ling-diagnostics-facts {grid-template-columns: repeat(2,minmax(0,1fr))}
+  .ling-settings-list .ling-settings-row {gap: 12px; padding-block: 14px}
+}
+
+.ling-mcp-hero { background: var(--bg-surface); }
 .ling-mcp-route-arrow { display: none; }
 @container settings (min-width: 760px) {
   .ling-mcp-metrics { grid-template-columns: repeat(4,minmax(0,1fr)); }
@@ -137,8 +191,8 @@
 @container settings (max-width: 730px) {
   .ling-provider-pair { grid-template-columns: minmax(0,1fr); }
   .ling-provider-wave { display: none; }
-  .ling-asr-controls { margin-top: 20px; grid-template-columns: minmax(0,1fr) auto; }
-  .ling-asr-controls > button { justify-content: center; }
+  .ling-provider-asr .ling-model-field {width: 100%; min-width: 0}
+  .ling-provider-card {min-height: 230px}
   .ling-settings-group { padding: 16px; }
   .ling-settings-row { gap: 12px; }
 
@@ -147,6 +201,10 @@
   .ling-settings-row { flex-direction: column; align-items: stretch; }
   .ling-settings-row > div:last-child { justify-content: start; }
   .ling-settings-row select { width: 100%; }
+  .ling-settings-list .ling-settings-row > div:last-child:has(select) {width: 100%; max-width: 100%}
+  .ling-settings-list .ling-settings-row > div:last-child {max-width: 100%}
+  .ling-mcp-tools {grid-template-columns: minmax(0, 1fr)}
+  .ling-mcp-tools > div + div {border-top: 1px solid var(--border-hairline)}
 }
 @media (max-height: 715px) {
   .ling-settings-nav-item { height: 38px; }

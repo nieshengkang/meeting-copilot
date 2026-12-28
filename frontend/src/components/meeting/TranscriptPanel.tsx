@@ -339,7 +339,7 @@ export function TranscriptPanel({
   return (
     <section
       className={cn(
-        'group/transcript relative flex h-full min-h-0 flex-1 flex-col rounded-[16px] border border-hairline bg-surface shadow-[0_4px_20px_rgba(30,77,153,0.025)] dark:border-hairline',
+        'ling-transcript group/transcript relative flex h-full min-h-0 flex-1 flex-col rounded-[16px] border border-hairline bg-surface shadow-[0_4px_20px_rgba(30,77,153,0.025)] dark:border-hairline',
         isFullscreen && 'rounded-none md:rounded-2xl md:border md:border-hairline md:shadow-modal',
       )}
       aria-label="实时转写面板"
@@ -421,7 +421,7 @@ export function TranscriptPanel({
         onScroll={handleScroll}
         data-testid="transcript-scroll-container"
         className={cn(
-          'min-h-0 flex-1 space-y-[18px] overflow-y-auto p-4',
+          'min-h-0 flex-1 space-y-4 overflow-y-auto px-[18px] py-3.5',
           isFullscreen && 'px-6 py-4',
         )}
       >
@@ -457,7 +457,7 @@ export function TranscriptPanel({
               data-testid={`utterance-${item.utterance_id}`}
               data-speaker-confidence={confidence}
               className={cn(
-                'group flex flex-col gap-[7px] transition-colors',
+                'group flex flex-col gap-[5px] transition-colors',
                 lowConfidence &&
                   'rounded-lg border border-dashed border-amber-400/60 bg-amber-50/30 p-2.5 dark:border-amber-500/40 dark:bg-amber-500/5',
               )}
@@ -531,7 +531,7 @@ export function TranscriptPanel({
                         className="inline-flex min-w-0 items-center gap-2 text-[13px] font-semibold leading-4 text-ink-primary"
                       >
                         <span aria-hidden="true" style={{ backgroundColor: `color-mix(in srgb, ${pillBg} 16%, var(--bg-surface))` }}
-                          className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs">
+                          className="grid h-[27px] w-[27px] shrink-0 place-items-center rounded-full text-xs">
                           {Array.from(item.speaker_name).at(-1)}
                         </span>
                         <span className="truncate whitespace-nowrap">{item.speaker_name}</span>
@@ -571,14 +571,14 @@ export function TranscriptPanel({
                 </div>
 
                 <span
-                  className="tabular-nums-strict shrink-0 text-[11.5px] font-normal leading-[16px] text-[#94A3B8]"
+                  className="tabular-nums-strict shrink-0 text-xs font-normal text-ink-muted"
                   title={`[${formatDurationMs(item.start_ms)}]`}
                 >
                   {formatCompactTime(item.start_ms)}
                 </span>
               </div>
 
-              <p className="whitespace-pre-wrap break-words text-sm font-normal leading-[1.75] text-ink-secondary dark:text-ink-primary">
+              <p className="whitespace-pre-wrap break-words text-sm font-normal leading-[1.72] text-ink-secondary dark:text-ink-primary">
                 <HighlightedTermText text={item.text} activeTerms={activeTerms} />
               </p>
             </article>

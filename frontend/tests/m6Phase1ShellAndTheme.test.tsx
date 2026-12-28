@@ -19,7 +19,7 @@ import { useConnectionStore } from '../src/stores/connectionStore';
 import { useKbStore } from '../src/stores/kbStore';
 import { useMeetingStore } from '../src/stores/meetingStore';
 import { useSettingsStore } from '../src/stores/settingsStore';
-import { UI_PREF_KEYS, useThemeStore } from '../src/stores/themeStore';
+import { UI_PREF_KEYS, syncSidebarLayout, useThemeStore } from '../src/stores/themeStore';
 import type { CopilotBridgeApi } from '../src/types/bridge';
 import { DEFAULT_APP_SETTINGS } from '../src/types/contract';
 
@@ -101,6 +101,23 @@ describe('M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Pa
     });
   });
 
+  it('adapts a fresh wide workspace to recording without overwriting a pinned sidebar', () => {
+    const width = window.innerWidth;
+    try {
+      window.innerWidth = 1440;
+      syncSidebarLayout(false);
+      expect(useThemeStore.getState().sidebarCollapsed).toBe(false);
+      syncSidebarLayout(true);
+      expect(useThemeStore.getState().sidebarCollapsed).toBe(true);
+      expect(localStorage.getItem(UI_PREF_KEYS.sidebarCollapsed)).toBeNull();
+      useThemeStore.getState().setSidebarCollapsed(false);
+      syncSidebarLayout(true);
+      expect(useThemeStore.getState().sidebarCollapsed).toBe(false);
+    } finally {
+      window.innerWidth = width;
+    }
+  });
+
   it('lands on meeting tab by default, removes dev/milestone badges, and collapses/expands sidebar with persistence', () => {
     render(<App />);
 
@@ -118,11 +135,11 @@ describe('M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Pa
 
     // Fresh installs use the compact rail. Both states persist across launches.
     expect(sidebar).toHaveAttribute('data-collapsed', 'true');
-    expect(sidebar.className).toContain('w-[80px]');
+    expect(sidebar.className).toContain('w-[70px]');
 
     fireEvent.click(screen.getByTestId('sidebar-collapse-toggle'));
     expect(sidebar).toHaveAttribute('data-collapsed', 'false');
-    expect(sidebar.className).toContain('w-[205px]');
+    expect(sidebar.className).toContain('w-[214px]');
     expect(localStorage.getItem(UI_PREF_KEYS.sidebarCollapsed)).toBe('0');
 
     fireEvent.click(screen.getByTestId('sidebar-collapse-toggle'));
@@ -375,10 +392,11 @@ describe('M6-UI-001 Phase 1 — Enterprise Shell, Theme, Diagnostics, Command Pa
 
     // First-launch welcome appears after loadSettings completes
     const modal = await screen.findByTestId('onboarding-modal');
-    expect(modal).toHaveTextContent('欢迎使用 Meeting Copilot');
-    expect(modal).toHaveTextContent('豆包 Seed-ASR');
-    expect(modal).toHaveTextContent('前往配置云端 / 本地模型');
-    expect(modal).toHaveTextContent('先用演示模式体验');
+    expect(modal).toHaveAccessibleName('欢迎使用 Meeting Copilot');
+    expect(modal).toHaveTextContent('你好，我是小聆');
+    expect(screen.getByTestId('first-launch-step1-btn')).toHaveAttribute('title', expect.stringContaining('豆包 Seed-ASR'));
+    expect(screen.getByTestId('onboarding-configure-btn')).toHaveTextContent('配置模型');
+    expect(screen.getByTestId('onboarding-demo-btn')).toHaveTextContent('进入演示工作台');
 
     // Clicking "立即配置云端模型" navigates to settings and persists dismissal
     fireEvent.click(screen.getByTestId('onboarding-configure-btn'));

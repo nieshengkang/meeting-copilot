@@ -126,7 +126,7 @@ export function CrossMeetingActionItemsView({
     >
       <div className="ling-action-header flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="mb-1 text-xl font-bold text-ink-primary">跨会议待办汇总</h2>
+          <h2 className="mb-1 text-xl font-bold text-ink-primary">跨会待办</h2>
           <p className="text-xs leading-5 text-ink-secondary">
             只汇总本机已建立的行动项。导出最多 10,000 行，不含引文和内部编号。
           </p>
@@ -214,8 +214,8 @@ export function CrossMeetingActionItemsView({
             正在加载跨会议待办…
           </div>
         ) : items.length === 0 ? !error && (
-          <div className="space-y-3 rounded-xl border border-dashed border-hairline bg-surface py-8 text-center text-xs text-ink-muted">
-            <Ling pose="note" size={96} className="mx-auto mb-2" />
+          <div className="flex min-h-[85%] flex-col items-center justify-center gap-3 text-sm text-ink-muted">
+            <Ling pose="note" size={124} className="mx-auto mb-2" />
             <p>当前筛选条件下暂无行动项。</p>
             <Button variant="secondary" size="sm" onClick={() => {
               setOffset(0);
@@ -233,8 +233,15 @@ export function CrossMeetingActionItemsView({
               data-testid={`cross-action-item-${item.id}`}
               className="flex items-start justify-between gap-3 border-b border-hairline bg-surface py-4"
             >
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="text-sm font-semibold text-ink-primary">{item.title}</div>
+              <div className="min-w-0 flex-1 space-y-2">
+                <button type="button" className="inline-flex max-w-full items-center gap-1 text-left text-[13px] text-brand hover:underline"
+                  onClick={() => onJumpToMeetingUtterance(item.meeting_id, null, {
+                    title: item.meeting_title, started_at: item.started_at, source_mode: item.source_mode,
+                  })}>
+                  <span className="truncate">{item.meeting_title || item.meeting_id}</span>
+                  <ExternalLink size={14} />
+                </button>
+                <div className={item.status === 'done' ? 'text-sm text-ink-muted line-through' : 'text-sm font-semibold text-ink-primary'}>{item.title}</div>
                 <div className="flex flex-wrap items-center gap-1.5 text-xs leading-5 text-ink-secondary">
                   <Badge
                     variant={item.evidence_status === 'verified' ? 'success' : 'warning'}
@@ -247,8 +254,6 @@ export function CrossMeetingActionItemsView({
                     {evidenceStatusLabel(item.evidence_status)}
                   </Badge>
                   {statusFilter === 'all' && <Badge size="sm">{statusLabels[item.status]}</Badge>}
-                  <span>来源会议：{item.meeting_title || item.meeting_id}</span>
-                  <span>·</span>
                   <span>负责人：{item.owner_name || '待定'}</span>
                   {item.due_text ? <span>· 截止：{item.due_text}</span> : null}
                   <span className="text-ink-muted">

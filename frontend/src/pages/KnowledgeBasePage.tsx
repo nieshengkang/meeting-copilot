@@ -64,6 +64,7 @@ export function KnowledgeBasePage({
   const settings = useSettingsStore((s) => s.settings);
   const [activeTab, setActiveTab] = useState<KbWorkspaceTab>('documents');
   const [glossaryCount, setGlossaryCount] = useState<number | null>(null);
+  const [previewActions, setPreviewActions] = useState<HTMLDivElement | null>(null);
   const [docFilterText, setDocFilterText] = useState('');
   const [resolvingConflict, setResolvingConflict] = useState(false);
   const [draggingOver, setDraggingOver] = useState(false);
@@ -145,6 +146,19 @@ export function KnowledgeBasePage({
       };
     }
   }, [apiClient, selectedKbId, loadDocuments]);
+
+  // Preview the first indexed document once per library. Respect an explicit dismissal.
+  const previewedLibrary = useRef<string | null>(null);
+  useEffect(() => {
+    if (!apiClient || !selectedKbId || activeTab !== 'documents' || loadingDocs) return;
+    if (previewedLibrary.current === selectedKbId) return;
+    const first = documents.find(doc => doc.kb_id === selectedKbId && doc.status === 'ready');
+    if (!first) return;
+    previewedLibrary.current = selectedKbId;
+    if (!preview.open && typeof apiClient.getKbDocumentPreview === 'function') {
+      void openDocumentPreview(apiClient, first.id, null);
+    }
+  }, [apiClient, selectedKbId, activeTab, loadingDocs, documents, preview.open, openDocumentPreview]);
 
   // Surface routine store success notices through sonner Toast instead of jumping banners
   useEffect(() => {
@@ -295,9 +309,12 @@ export function KnowledgeBasePage({
       return;
     }
     const files = Array.from(e.dataTransfer?.files ?? []);
-    if (files.length > 0) {
-      void handleUploadFiles(files);
+    if (!files.length) return;
+    if (!importScopeAcknowledged) {
+      setImportScopeNotice({ kind: 'drop', files });
+      return;
     }
+    void handleUploadFiles(files);
   };
 
   const isMockEmbedding =
@@ -356,12 +373,18 @@ export function KnowledgeBasePage({
               onReindex={reindex}
               reindexingKbIds={reindexingKbIds}
               onSelectKb={(id) => {
-                if (id !== selectedKbId) closeDocumentPreview();
+                if (id !== selectedKbId) {
+                  previewedLibrary.current = null;
+                  closeDocumentPreview();
+                  setDocFilterText('');
+                }
                 selectKnowledgeBase(id);
               }}
               onCreateKb={async (name, description) => {
                 if (!apiClient) return;
                 await createKnowledgeBase(apiClient, { name, description });
+                closeDocumentPreview();
+                setDocFilterText('');
               }}
               onRenameKb={async (kbId, name, description) => {
                 if (!apiClient) return;
@@ -374,6 +397,10 @@ export function KnowledgeBasePage({
               onDeleteKb={async (kbId) => {
                 if (!apiClient) return;
                 await deleteKnowledgeBase(apiClient, kbId);
+                if (kbId === selectedKbId) {
+                  closeDocumentPreview();
+                  setDocFilterText('');
+                }
               }}
             />
 
@@ -414,18 +441,10 @@ export function KnowledgeBasePage({
                   </button>
                 ))}
               </div>
-              {selectedKb && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={!apiClient || Boolean(reindexingKbIds[selectedKb.id])}
-                  onClick={() => void reindex(selectedKb.id)}
-                  aria-label={reindexingKbIds[selectedKb.id] ? '重建中…' : '重建索引'}
-                  title="重建索引"
-                >
-                  <RefreshCw size={14} className={cn(reindexingKbIds[selectedKb.id] && 'animate-spin')} />
-                  <span>{reindexingKbIds[selectedKb.id] ? '重建中…' : '重建索引'}</span>
-                </Button>
+              {selectedKb && reindexingKbIds[selectedKb.id] && (
+                <span role="status" className="inline-flex items-center gap-2 text-xs text-ink-muted">
+                  <RefreshCw size={14} className="animate-spin" />重建中…
+                </span>
               )}
             </div>
             {/* Shared Hidden File Input */}
@@ -546,7 +565,7 @@ export function KnowledgeBasePage({
 
               {/* Active Tab Body */}
               {activeTab === 'documents' && (
-                <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="ling-kb-bar flex flex-wrap items-center justify-between gap-2">
                   <h3 className="flex items-center gap-2 text-base font-bold text-ink-primary">
                     项目文档
                     <span className="rounded-full bg-brand-soft px-2 py-0.5 text-xs font-medium text-brand">{documents.length}</span>
@@ -558,11 +577,11 @@ export function KnowledgeBasePage({
                       value={docFilterText}
                       onChange={(e) => setDocFilterText(e.target.value)}
                       aria-label="搜索文档名或格式"
-                      placeholder="搜索文档名或格式"
+                      placeholder="搜索文档名称"
                       className="min-w-0 flex-1 bg-transparent text-[13px] text-ink-primary placeholder:text-ink-muted focus:outline-none"
                     />
                     {onOpenCommandPalette && (
-                      <button type="button" onClick={onOpenCommandPalette} title="打开全局命令面板 (Ctrl+K)" className="shrink-0 rounded border border-hairline bg-surface px-1 text-[11px]">
+                      <button type="button" onClick={onOpenCommandPalette} title="打开全局命令面板 (Ctrl+K)" className="sr-only focus:not-sr-only">
                         Ctrl+K
                       </button>
                     )}
@@ -578,6 +597,7 @@ export function KnowledgeBasePage({
                     preview.open ? (preview.data?.document.id ?? preview.docId) : null
                   }
                   externalFilterText={docFilterText}
+                  previewActions={previewActions}
                   loadingDocs={loadingDocs}
                   docActionMap={docActionMap}
                   uploadQueue={uploadQueue}
@@ -642,7 +662,9 @@ export function KnowledgeBasePage({
 
           <DocumentPreviewDrawer
             mode="inline"
-            open={preview.open && activeTab !== 'glossary'}
+            actionsRef={activeTab === 'documents' ? setPreviewActions : undefined}
+            onSearch={activeTab === 'documents' ? () => setActiveTab('search') : undefined}
+            open={preview.open && (activeTab === 'documents' || (activeTab === 'search' && Boolean(preview.highlightChunkId)))}
             loading={preview.loading}
             data={preview.data}
             highlightChunkId={preview.highlightChunkId}
@@ -668,31 +690,35 @@ export function KnowledgeBasePage({
             }
           }}
         >
-          <DialogContent data-testid="kb-import-scope-notice" className="max-w-lg">
+          <DialogContent data-testid="kb-import-scope-notice" className="max-h-[92vh] max-w-[492px] gap-[14px] overflow-y-auto break-words p-6 text-[13px] leading-[1.8]">
             <DialogHeader>
-              <DialogTitle>首次导入前的数据发送说明</DialogTitle>
-              <DialogDescription className="text-xs leading-relaxed">
-                导入前请核对当前服务配置下的发送目标。本地保存不等于本地处理。
+              <DialogTitle>导入文档</DialogTitle>
+              <DialogDescription className="text-[13px]">
+                导入到「{selectedKb?.name}」
               </DialogDescription>
             </DialogHeader>
-            <div className="space-y-2 text-xs text-ink-secondary">
-              <p>
-                当前向量模型：{resolveEmbeddingTarget(settings).label} · 当前解释大模型：{resolveLlmTarget(settings).label}
-              </p>
-              <p>
-                导入、重建索引或重新解析会逐块发送文档分块正文（含章节路径）到 Embedding 服务；自动抽取术语会发送文档分块摘录到解释大模型。
-              </p>
-              <p>热词不发送文档正文；但文档分块正文会发送至向量模型，其他链路见下。</p>
-              <DataSendScopeList
-                settings={settings}
-                mode="knowledge"
-                testIdPrefix="kb-import-scope-notice"
-              />
+            <div className="flex items-center gap-3 rounded-xl bg-subtle p-[14px]">
+              <UploadCloud size={20} className="shrink-0 text-brand" />
+              <strong className="min-w-0 flex-1 truncate">
+                {importScopeNotice?.kind === 'drop' ? importScopeNotice.files[0]?.name : '从本机选择文件'}
+              </strong>
+              <span className="text-ink-muted">{importScopeNotice?.kind === 'drop' ? `共 ${importScopeNotice.files.length} 个文件` : '支持多选'}</span>
             </div>
-            <DialogFooter>
+            <p className="text-ink-secondary">
+              支持 {KB_ALLOWED_FILE_DISPLAY}，单个文件最大 50 MB。PDF 仅支持电子文字版。
+            </p>
+            <div className="space-y-1 rounded-xl bg-brand-soft p-[14px] text-ink-secondary [overflow-wrap:anywhere]">
+              <strong className="text-brand">首次导入前的数据发送说明</strong>
+              <p>导入、重建索引或重新解析会将文档分块正文和章节路径发送至当前向量模型 {resolveEmbeddingTarget(settings).label}。</p>
+              <p>自动抽取术语会将文档摘录发送至当前解释大模型 {resolveLlmTarget(settings).label}。热词不发送文档正文。</p>
+            </div>
+            <DialogFooter className="flex-wrap items-center">
+              <details className="mr-auto open:order-first open:basis-full">
+                <summary className="w-fit cursor-pointer rounded text-brand focus-visible:outline-brand">查看逐项数据发送范围</summary>
+                <DataSendScopeList settings={settings} mode="knowledge" testIdPrefix="kb-import-scope-notice" />
+              </details>
               <Button
                 variant="secondary"
-                size="sm"
                 data-testid="kb-import-scope-cancel"
                 onClick={handleImportScopeCancel}
               >
@@ -700,11 +726,10 @@ export function KnowledgeBasePage({
               </Button>
               <Button
                 variant="primary"
-                size="sm"
                 data-testid="kb-import-scope-confirm"
                 onClick={handleImportScopeContinue}
               >
-                我已知晓，继续选择文件
+                {importScopeNotice?.kind === 'drop' ? '我已知晓，继续导入' : '我已知晓，继续选择文件'}
               </Button>
             </DialogFooter>
           </DialogContent>

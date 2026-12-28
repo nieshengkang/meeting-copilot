@@ -115,7 +115,7 @@ export function ReadinessPanel(props: {
         ? (props.hasSelection ? '仅检索所选知识库' : '检索全部已启用知识库')
         : '可选，未导入亦可正常开会' },
     { label: '系统回采', Icon: Headphones, ready: props.loopbackReady, action: '去检测', onClick: props.onCheckAudio ?? props.onSettings,
-      id: undefined, description: props.loopbackReady ? `检测到 ${props.output}` : props.output },
+      id: 'readiness-check-output-btn', description: props.loopbackReady ? `检测到 ${props.output}` : props.output },
   ];
   const count = rows.filter((r) => r.ready).length;
   return (

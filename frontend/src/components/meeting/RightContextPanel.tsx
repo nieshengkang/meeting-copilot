@@ -17,6 +17,7 @@ import {
   Layers,
   Loader2,
   Maximize2,
+  MessageCircle,
   Minimize2,
   Quote,
   Sparkles,
@@ -193,7 +194,7 @@ export function PrdPreviewBody({
                     className={cn(
                       'cursor-pointer rounded-[10px] border p-3 transition-all',
                       isHighlighted
-                        ? 'border-callout-border bg-callout shadow-card ring-1 ring-brand/25'
+                        ? 'border-transparent bg-surface'
                         : 'border-hairline bg-surface hover:border-border-soft',
                     )}
                   >
@@ -230,7 +231,7 @@ export function PrdPreviewBody({
 
                     <MarkdownChunkRenderer
                       content={chunk.content}
-                      className="text-xs"
+                      className={cn('text-sm leading-loose', isHighlighted && 'ling-source-match')}
                     />
                   </div>
                 );
@@ -246,6 +247,8 @@ export function PrdPreviewBody({
 export interface RightContextPanelProps {
   activeTab: 'ask' | 'preview';
   qas: MeetingQaItem[];
+  onFillExample?: (question: string) => void;
+  onReviewScope?: () => void;
   preview: RightPreviewState;
   onChangeTab: (tab: 'ask' | 'preview') => void;
   onClickCitation: (citation: CitationItem) => void;
@@ -261,6 +264,8 @@ export interface RightContextPanelProps {
 export function RightContextPanel({
   activeTab,
   qas,
+  onFillExample,
+  onReviewScope,
   preview,
   onChangeTab,
   onClickCitation,
@@ -317,15 +322,15 @@ export function RightContextPanel({
       aria-label="原文与追问面板"
       data-testid="m4-ask-placeholder"
       className={cn(
-        'ling-context group/context relative flex h-full min-h-0 flex-1 flex-col justify-between rounded-[16px] border border-hairline bg-surface px-[16px] pb-[14px] pt-[14px] shadow-[0_4px_20px_rgba(30,77,153,0.025)] dark:border-hairline',
-        isFullscreen && 'rounded-none md:rounded-2xl md:border md:border-hairline md:p-6 md:shadow-modal',
+        'ling-context group/context relative flex h-full min-h-0 flex-1 flex-col justify-between rounded-[16px] border border-hairline bg-surface px-[16px] pb-[15px] shadow-[0_4px_20px_rgba(30,77,153,0.025)] dark:border-hairline',
+        isFullscreen && 'rounded-none md:rounded-2xl md:border md:border-hairline md:px-6 md:shadow-modal',
       )}
     >
       {/* Top Area: Segmented Tabs + Scrollable Content */}
-      <div className="flex min-h-0 flex-1 flex-col gap-[14px]">
-        <div className="flex shrink-0 items-center justify-between gap-2">
+      <div className="flex min-h-0 flex-1 flex-col gap-5">
+        <div className="ling-context-head flex shrink-0 items-center justify-between gap-2 border-b border-hairline">
           <div
-            className="inline-flex min-h-[32px] flex-wrap items-center gap-3"
+            className="inline-flex min-h-[32px] flex-wrap items-center gap-4"
             role="tablist"
             aria-label="右侧面板视图切换"
           >
@@ -336,7 +341,7 @@ export function RightContextPanel({
               data-testid="right-tab-ask"
               onClick={() => onChangeTab('ask')}
               className={cn(
-                'inline-flex h-8 items-center justify-center text-[13px] leading-[18px] transition-all',
+                'inline-flex h-[57px] items-center justify-center text-sm transition-all',
                 activeTab === 'ask'
                   ? 'border-b-[3px] border-brand font-semibold text-brand'
                   : 'font-medium text-[#64748B] hover:text-ink-primary dark:text-ink-secondary',
@@ -352,7 +357,7 @@ export function RightContextPanel({
               data-testid="right-tab-preview"
               onClick={() => onChangeTab('preview')}
               className={cn(
-                'inline-flex h-8 items-center justify-center gap-1.5 text-[13px] leading-[18px] transition-all',
+                'inline-flex h-[57px] items-center justify-center gap-1.5 text-sm transition-all',
                 activeTab === 'preview'
                   ? 'border-b-[3px] border-brand font-semibold text-brand'
                   : 'font-medium text-[#64748B] hover:text-ink-primary dark:text-ink-secondary',
@@ -410,6 +415,11 @@ export function RightContextPanel({
         ) : null}
 
         {/* Tab 1: Follow-up Q&A Multi-turn Conversation */}
+        {activeTab === 'preview' && preview.data && (
+          <button type="button" onClick={() => onChangeTab('ask')} className="mb-2 inline-flex items-center gap-1.5 self-start text-sm text-brand hover:underline">
+            <MessageCircle size={15} />返回追问
+          </button>
+        )}
         {activeTab === 'ask' ? (
           <div className="relative flex min-h-0 flex-1 flex-col">
             <div
@@ -424,13 +434,17 @@ export function RightContextPanel({
               className="flex-1 space-y-[12px] overflow-y-auto pb-2"
             >
               {qas.length === 0 ? (
-                <EmptyState
-                  compact
-                  icon={<Ling pose="listen" size={44} />}
-                  title="查历史需求与原文"
-                  description="输入问题，或选中转写、关联解释卡片后提问。回答依据知识库中的历史资料，找不到有效出处时会给出本地提示。"
-                  className="my-auto min-h-[220px]"
-                />
+                <div className="flex min-h-full flex-col items-center justify-center gap-2.5 text-center text-[13px] text-ink-muted">
+                  <Ling pose="study" size={110} />
+                  <h3 className="text-base font-semibold text-ink-primary">想核对哪条需求？</h3>
+                  <p>查历史只参考选定的知识库。</p>
+                  {onFillExample && (
+                    <button type="button" className="my-2.5 inline-flex items-center gap-2 rounded-[10px] border border-hairline px-2.5 py-2 text-xs text-ink-primary hover:bg-subtle"
+                      onClick={() => onFillExample('原来的需求是怎么规定的？')}>
+                      <MessageCircle size={15} />原来的需求是怎么规定的？
+                    </button>
+                  )}
+                </div>
               ) : (
                 qas.map((qa) => {
                   return (
@@ -456,7 +470,7 @@ export function RightContextPanel({
 
                         <div className="flex max-w-[92%] flex-wrap items-center justify-end gap-1.5">
                           {qa.is_mock ? <MockModeBadge compact label="模拟回答" /> : null}
-                          <div className="rounded-[12px_12px_4px_12px] border border-[#CDE0FE] bg-[#EBF3FF] px-[13px] py-[9px] text-[12.5px] font-medium leading-[1.55] text-[#1E293B] dark:border-brand/35 dark:bg-brand-soft dark:text-ink-primary">
+                          <div className="rounded-[14px_14px_3px_14px] bg-brand-soft px-4 py-3 text-sm leading-[1.55] text-ink-primary">
                             {qa.question}
                           </div>
                         </div>
@@ -512,6 +526,12 @@ export function RightContextPanel({
                           </div>
                         ) : null}
 
+                        {onReviewScope && qa.status === 'done' && !qa.citations.length &&
+                          qa.answer_md?.includes('知识库中未找到相关内容') && (
+                            <button type="button" className="inline-flex items-center gap-1.5 self-start text-[13px] text-brand hover:underline" onClick={onReviewScope}>
+                              <BookOpen size={15} />更改知识库
+                            </button>
+                          )}
                         {qa.status === 'done' ? (
                           <CitationList
                             citations={qa.citations}
@@ -556,7 +576,7 @@ export function RightContextPanel({
       {footerSlot ? (
         <footer
           data-testid={isFullscreen ? 'context-fullscreen-ask-footer' : 'bottom-ask-placeholder'}
-          className="mt-2.5 shrink-0 border-t border-[#EEF2F7] pt-[10px] dark:border-hairline"
+          className="mt-3 shrink-0"
         >
           {footerSlot}
         </footer>

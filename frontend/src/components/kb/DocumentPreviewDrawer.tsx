@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, BookOpen, Minimize2 } from 'lucide-react';
+import { AlertCircle, ArrowUpRight, BookOpen, Minimize2, ScanText } from 'lucide-react';
 import iconCheckCircle from '../../assets/figma/icon-check-circle.svg';
 import iconClose from '../../assets/figma/icon-close.svg';
 import iconExpand from '../../assets/figma/icon-expand.svg';
@@ -15,7 +15,7 @@ import {
   cn,
 } from '../ui';
 import { MarkdownChunkRenderer } from './MarkdownChunkRenderer';
-import { getDocumentFormatMeta } from './docFormatMeta';
+import { DocumentFormatIcon, getDocumentFormatMeta } from './docFormatMeta';
 
 /** Keep the original Markdown for every section, including text before the first heading. */
 function FullDocument({ content, wide }: { content: string; wide: boolean }) {
@@ -74,6 +74,8 @@ export interface DocumentPreviewDrawerProps {
   error: string | null;
   mode?: 'sheet' | 'inline';
   onClose: () => void;
+  onSearch?: () => void;
+  actionsRef?: React.RefCallback<HTMLDivElement>;
   onSelectChunk?: (chunkId: string) => void;
 }
 
@@ -113,9 +115,11 @@ export function DocumentPreviewDrawer({
   error,
   mode = 'sheet',
   onClose,
+  onSearch,
+  actionsRef,
   onSelectChunk,
 }: DocumentPreviewDrawerProps) {
-  const [viewMode, setViewMode] = useState<'chunks' | 'full'>('chunks');
+  const [viewMode, setViewMode] = useState<'chunks' | 'full' | 'excerpt'>('chunks');
   const [activeSheet, setActiveSheet] = useState<string | null>(null);
   const [expandedToSheet, setExpandedToSheet] = useState(false);
   const chunkRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -151,7 +155,7 @@ export function DocumentPreviewDrawer({
       setExpandedToSheet(false);
       return;
     }
-    setViewMode('chunks');
+    setViewMode(mode === 'inline' && !isSpreadsheet && !highlightChunkId ? 'excerpt' : 'chunks');
     if (highlightChunkId && data) {
       const hitChunk = data.chunks.find((c) => c.id === highlightChunkId);
       const hitSheet = hitChunk ? extractSheetLabel(hitChunk.heading_path || '') : null;
@@ -161,7 +165,7 @@ export function DocumentPreviewDrawer({
     } else {
       setActiveSheet(null);
     }
-  }, [open, docId, highlightChunkId, isSpreadsheet, sheetNames, data]);
+  }, [open, docId, highlightChunkId, isSpreadsheet, sheetNames, data, mode]);
 
   // Scroll highlighted chunk into view once rendered
   useEffect(() => {
@@ -242,12 +246,16 @@ export function DocumentPreviewDrawer({
         ) : (
           <div className="shrink-0 px-4 pb-3">
             <div className="ling-kb-preview-heading">
-              <BookOpen size={17} className="text-brand" />
+              <BookOpen size={18} className="text-brand" />
               <span className="flex-1 font-semibold">原文预览</span>
+              {actionsRef && <div ref={actionsRef} />}
               <div className="flex shrink-0 items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => setExpandedToSheet(true)}
+                  onClick={() => {
+                    if (viewMode === 'excerpt') setViewMode('chunks');
+                    setExpandedToSheet(true);
+                  }}
                   title="展开宽屏预览"
                   aria-label="展开宽屏预览"
                   className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] text-ink-muted transition-colors hover:bg-subtle hover:text-ink-primary"
@@ -278,23 +286,16 @@ export function DocumentPreviewDrawer({
               </div>
             </div>
 
-            <h3 className="mt-3 truncate font-semibold" title={doc?.filename}>
-              {doc?.filename ?? '加载文档原文…'}
-            </h3>
-            <div className="mt-[6px] flex flex-wrap items-center gap-[8px] text-[12px] leading-[17px] text-ink-secondary">
-              {doc && formatMeta ? (
-                <span
-                  className={cn(
-                    'inline-flex shrink-0 items-center rounded-[4px] border px-[7px] py-[1px] text-[11px] font-medium leading-[16px]',
-                    formatMeta.badgeClass,
-                  )}
-                >
-                  {formatMeta.label}
-                </span>
-              ) : null}
-              <span className="tabular-nums-strict">
-                {metaParts.length > 0 ? metaParts.join(' · ') : '查看文档原文与切分片段'}
-              </span>
+            <div className="ling-kb-byline flex items-center gap-3" title={metaParts.join(' · ')}>
+              {doc && <DocumentFormatIcon fileExt={doc.file_ext} filename={doc.filename} />}
+              <div className="min-w-0">
+                <h3 className="truncate font-semibold" title={doc?.filename}>
+                  {doc?.filename ?? '加载文档原文…'}
+                </h3>
+                {doc && <p className="mt-1.5 text-xs text-ink-secondary">
+                  更新于 {(doc.updated_at || doc.created_at).slice(0, 10)}　·　{doc.chunk_count} 个切片
+                </p>}
+              </div>
             </div>
           </div>
         )}
@@ -322,7 +323,7 @@ export function DocumentPreviewDrawer({
                 </div>
               ) : null}
 
-              <div className="flex flex-wrap gap-2">
+              {isSheetShell && <div className="flex flex-wrap gap-2">
                 <div role="group" aria-label="文档显示模式" className="inline-flex gap-1 rounded-lg bg-subtle p-[3px]">
                   {(['chunks', 'full'] as const).map((id) => (
                     <button
@@ -336,7 +337,7 @@ export function DocumentPreviewDrawer({
                     </button>
                   ))}
                 </div>
-              </div>
+              </div>}
               <div className={cn('min-w-0', isSheetShell && 'flex gap-8')}>
                 {viewMode === 'chunks' && sheetNames.length >= 2 && (
                   <nav aria-label="工作表" className={cn('flex gap-1', isSheetShell
@@ -396,6 +397,7 @@ export function DocumentPreviewDrawer({
                             : 'border-transparent hover:border-hairline',
                         )}
                       >
+                        {viewMode !== 'excerpt' && (
                         <div className="mb-[8px] flex flex-wrap items-center justify-between gap-2">
                           <span className="text-xs text-ink-muted">片段 {chunk.chunk_index + 1} / {doc?.chunk_count || data.chunks.length}</span>
 
@@ -419,6 +421,7 @@ export function DocumentPreviewDrawer({
                             ) : null}
                           </div>
                         </div>
+                        )}
                         <h3 className="mb-2 break-words text-[15px] font-semibold leading-6 text-ink-primary">{headingText}</h3>
                         <MarkdownChunkRenderer content={chunk.content} className="kb-preview-chunk break-words" />
                       </div>
@@ -430,6 +433,17 @@ export function DocumentPreviewDrawer({
             </div>
           )}
         </div>
+        {!isSheetShell && data && (
+          <footer className="flex shrink-0 items-center justify-between border-t border-hairline px-5 py-4 text-[13px] text-brand">
+            <button type="button" className="inline-flex items-center gap-1"
+              onClick={() => setViewMode(viewMode === 'chunks' ? 'full' : 'chunks')}>
+              <ScanText size={16} />{viewMode === 'chunks' ? '完整原文' : '按分块查看'}
+            </button>
+            {onSearch && <button type="button" className="inline-flex items-center gap-1" onClick={onSearch}>
+              检索测试 <ArrowUpRight size={15} />
+            </button>}
+          </footer>
+        )}
       </div>
     );
   };

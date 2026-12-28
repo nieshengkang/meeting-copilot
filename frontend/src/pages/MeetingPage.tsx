@@ -6,8 +6,10 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
-  Database,
+  SlidersHorizontal,
   FileAudio,
+  Headphones,
+  RotateCcw,
   Loader2,
   BookOpen,
   CalendarDays,
@@ -43,6 +45,7 @@ import { MockModeBadge } from '../components/MockModeBadge';
 import {
   Badge,
   Button,
+  Dialog, DialogTrigger, DialogContent, DialogTitle, DialogDescription, DialogClose,
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -92,6 +95,7 @@ export type MeetingFullscreenModule = 'transcript' | 'explain' | 'context';
 
 export interface MeetingPageProps {
   isActive?: boolean;
+  askRequest?: number;
   onOpenCommandPalette?: () => void;
   onBrowseHistory?: () => void;
   onNavigateToSettings?: () => void;
@@ -182,10 +186,7 @@ function formatControlBarTimer(ms: number, state: MeetingState): string {
   const minutes = Math.floor((totalSeconds % 3600) / 60);
   const seconds = totalSeconds % 60;
   const pad = (n: number) => String(n).padStart(2, '0');
-  if (hours > 0) {
-    return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
-  }
-  return `${pad(minutes)}:${pad(seconds)}`;
+  return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
 }
 
 function readIsCompactViewport(): boolean {
@@ -205,6 +206,7 @@ function readIsCompactViewport(): boolean {
 
 export function MeetingPage({
   isActive = true,
+  askRequest = 0,
   onBrowseHistory,
   onNavigateToSettings,
   onCheckAudio,
@@ -222,6 +224,9 @@ export function MeetingPage({
   const settings = useSettingsStore((s) => s.settings);
   const hasLoadedSettings = useSettingsStore((s) => s.hasLoadedSettings);
   const audioDevices = useSettingsStore((s) => s.audioDevices);
+  const loadingAudioDevices = useSettingsStore((s) => s.loadingAudioDevices);
+  const audioDevicesError = useSettingsStore((s) => s.audioDevicesError);
+  const [audioCheckOpen, setAudioCheckOpen] = useState(false);
   const connectivityResults = useSettingsStore((s) => s.connectivityResults);
   const loadAudioDevices = useSettingsStore((s) => s.loadAudioDevices);
   const verbosity = settings.explain.verbosity;
@@ -333,16 +338,21 @@ export function MeetingPage({
   );
 
   const [previewWorkspace, setPreviewWorkspace] = useState(false);
+  const [prepExpanded, setPrepExpanded] = useState(false);
   const emptyMeeting = meetingState === 'idle' && !meetingId &&
     !utterances.length && !segments.length && !qas.length;
   const showDesk = emptyMeeting && !previewWorkspace && !fullscreenModule;
   useEffect(() => {
-    if (!emptyMeeting) setPreviewWorkspace(false);
+    if (!emptyMeeting) {
+      setPreviewWorkspace(false);
+      setPrepExpanded(false);
+    }
   }, [emptyMeeting]);
 
   // Wave 8 P0 (M8-FE-001): Stop confirmation modal (does NOT stop recording until confirmed)
   const { canRequestStop, stopConfirmOpen, setStopConfirmOpen, confirmStopMeeting } = useStopMeetingConfirmation('main');
   const [autoGenerateSummaryOnStop, setAutoGenerateSummaryOnStop] = useState(true);
+  const kbTriggerRef = useRef<HTMLButtonElement>(null);
   const cancelStopBtnRef = useRef<HTMLButtonElement | null>(null);
   const lastBackgroundSummaryNoticeRef = useRef<string | null>(null);
   const prevMeetingIdRef = useRef<string | null>(meetingId);
@@ -396,7 +406,7 @@ export function MeetingPage({
     }
   }, [backgroundSummary, clearBackgroundSummary, onNavigateToHistory]);
 
-  const askInputRef = useRef<HTMLInputElement | null>(null);
+  const askInputRef = useRef<HTMLTextAreaElement | null>(null);
   const transcriptScrollRef = useRef<HTMLDivElement | null>(null);
   const explainScrollRef = useRef<HTMLDivElement | null>(null);
   const contextScrollRef = useRef<HTMLDivElement | null>(null);
@@ -742,6 +752,16 @@ export function MeetingPage({
     if (askInputRef.current) askInputRef.current.focus();
     else window.requestAnimationFrame(() => askInputRef.current?.focus());
   }, [isCompactViewport, setRightDrawerTab, fullscreenModule, exitFullscreen, showDesk]);
+
+  const lastAskRequest = useRef(0);
+  useEffect(() => {
+    if (!isActive || !askRequest || askRequest === lastAskRequest.current) return;
+    const id = window.requestAnimationFrame(() => {
+      lastAskRequest.current = askRequest;
+      showAsk();
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [askRequest, isActive, showAsk]);
 
   // Keyboard shortcuts: Ctrl+Shift+Q focuses ask input; Ctrl+Shift+M toggles floating; Layered Esc
   useEffect(() => {
@@ -1155,14 +1175,10 @@ export function MeetingPage({
         </div>
       ) : null}
 
-      <div className="flex items-center gap-1.5 text-xs text-brand">
-        <BookOpen size={14} />查历史
-        <span className="ml-auto text-ink-muted">{isConnected ? 'Enter 发送' : '连接已断开，草稿已保留'}</span>
-      </div>
-      <div className="flex h-11 w-full items-center justify-between gap-2 rounded-xl border border-hairline bg-subtle pl-3 pr-1.5 focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/15">
-        <input
+      <div className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-[13px] border border-hairline bg-subtle p-[11px] shadow-sm focus-within:bg-surface focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/15">
+        <textarea
           ref={askInputRef}
-          type="text"
+          rows={2}
           data-testid="bottom-ask-input"
           value={askDraft.question}
           onChange={(e) => setAskDraftQuestion(e.target.value)}
@@ -1175,9 +1191,12 @@ export function MeetingPage({
           aria-label="会中追问输入框"
           title="快捷键 Ctrl+Shift+Q 聚焦 · 回车发送"
           placeholder="输入问题，查历史需求…"
-          className="min-w-0 flex-1 bg-transparent text-[12.5px] font-normal leading-[18px] text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none dark:text-ink-primary dark:placeholder:text-ink-muted"
+          className="w-full resize-none bg-transparent text-sm text-ink-primary placeholder:text-ink-muted focus:outline-none"
         />
-
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-brand">
+          <BookOpen size={14} />查历史
+          <span className="ml-auto text-ink-muted">{isConnected ? 'Enter 发送' : '连接已断开，草稿已保留'}</span>
+        </div>
         <button
           type="button"
           data-testid="bottom-ask-submit-btn"
@@ -1211,13 +1230,11 @@ export function MeetingPage({
       isActiveFullscreen,
       isHiddenByFullscreen,
       outerClassName: isActiveFullscreen
-        ? 'fixed inset-0 z-50 flex h-[100dvh] w-screen flex-col overflow-hidden bg-canvas pt-14 pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] md:px-6 md:pb-6 md:pt-14'
+        ? 'absolute inset-0 z-10 flex min-h-0 flex-col overflow-hidden bg-canvas'
         : isHiddenByFullscreen
           ? 'hidden'
           : 'flex h-full min-h-0 flex-1 flex-col',
-      innerClassName: isActiveFullscreen
-        ? 'mx-auto flex h-full min-h-0 w-full flex-col overflow-hidden md:max-w-4xl'
-        : 'flex h-full min-h-0 flex-1 flex-col',
+      innerClassName: 'flex h-full min-h-0 flex-1 flex-col',
     };
   };
 
@@ -1255,12 +1272,12 @@ export function MeetingPage({
       className={transcriptSlot.outerClassName}
     >
       <div className={transcriptSlot.innerClassName}>
-        {meetingState !== 'listening' && speakerPanel}
+        {meetingState !== 'listening' && meetingState !== 'paused' && speakerPanel}
         <TranscriptPanel
           utterances={utterances}
           partialsByChannel={partialsByChannel}
           asrStatus={asrStatus}
-          speakerDetails={meetingState === 'listening' && meetingId ? speakerPanel : null}
+          speakerDetails={(meetingState === 'listening' || meetingState === 'paused') && meetingId ? speakerPanel : null}
           diarizationLabel={serverStatus?.diarization_backend === 'sherpa_onnx' ? '声纹已开启' : `声纹 · ${formatDiarizationTelemetry(serverStatus?.diarization_backend)}`}
           loadingHistory={loadingHistory}
           renamingSpeakerId={renamingSpeakerId}
@@ -1294,6 +1311,33 @@ export function MeetingPage({
   const scopeLabel = activeBooks.length === 1 ? activeBooks[0].name : undefined;
   const audioLabel = detectedOutput?.name ??
     (audioDevices?.is_mock || audioDevices?.backend === 'mock' ? '当前使用模拟音频' : '检查声音来源');
+  const openAudioSettings = onCheckAudio ?? onNavigateToSettings;
+  // An empty device inventory is different from silence, a stale selection or an unavailable service.
+  const missingOutput = audioDevices && !audioDevices.is_mock && audioDevices.backend !== 'mock' &&
+    !audioDevices.outputs.length && !loadingAudioDevices && !audioDevicesError;
+  const checkOutput = missingOutput ? () => setAudioCheckOpen(true) : openAudioSettings;
+  useEffect(() => {
+    if (!showDesk || !isActive) setAudioCheckOpen(false);
+  }, [showDesk, isActive]);
+  const recheckOutput = async () => {
+    if (!apiClient?.getAudioDevices || loadingAudioDevices) return;
+    try {
+      const devices = await loadAudioDevices(apiClient);
+      if (devices.is_mock || devices.backend === 'mock') {
+        setAudioCheckOpen(false);
+        toast.info('当前使用模拟音频，无法确认系统输出设备');
+      } else if (devices.outputs.length) {
+        setAudioCheckOpen(false);
+        toast.info(guideOutput(devices, settings.audio.output_device_id)
+          ? '已检测到系统输出设备'
+          : '已发现输出设备，请在音频设置中检查回采来源');
+      } else {
+        toast.info('仍未检测到系统输出设备');
+      }
+    } catch {
+      // The settings store reports enumeration failures in the dialog.
+    }
+  };
   const showReadinessChecklist = hasLoadedSettings && !readinessChecklistDismissed &&
     (!modelReady || !docsReady || !loopbackReady);
 
@@ -1319,6 +1363,10 @@ export function MeetingPage({
     >
       <div className={explainSlot.innerClassName}>
         <ExplainCardStream
+          key={meetingId ?? 'idle'}
+          paged
+          onReviewScope={() => kbTriggerRef.current?.click()}
+          recording={meetingState === 'listening'}
           segments={segments}
           utterances={utterances}
           verbosity={verbosity}
@@ -1371,6 +1419,11 @@ export function MeetingPage({
         <RightContextPanel
           activeTab={rightDrawerTab}
           qas={qas}
+          onReviewScope={() => kbTriggerRef.current?.click()}
+          onFillExample={(question) => {
+            setAskDraftQuestion(question);
+            askInputRef.current?.focus();
+          }}
           preview={rightPreview}
           onChangeTab={setRightDrawerTab}
           onClickCitation={handleClickCitation}
@@ -1388,7 +1441,8 @@ export function MeetingPage({
   return (
     <TooltipProvider delayDuration={250}>
       <div className={cn('ling-room', showDesk && 'ling-room-desk')}>
-        <header data-testid="meeting-top-bar" className={showDesk ? 'ling-meeting-hero' : 'ling-meeting-control'}>
+        <header data-testid="meeting-top-bar" className={showDesk ? 'ling-meeting-hero' : 'ling-meeting-control'}
+          data-prep-expanded={prepExpanded}>
           {showDesk && (
             <>
               <LingPortrait pose="inspect" />
@@ -1397,8 +1451,13 @@ export function MeetingPage({
                   <CalendarDays size={16} />
                   {today.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' })}
                 </span>
-                <h1>{greeting}，<span>准备开始会议</span></h1>
-                <p>请先征得参会人同意。默认不保存原始音频。</p>
+                <h1>{greeting}，<span>准备开会了吗？</span></h1>
+                <p>小聆帮你记录发言、核对需求出处，会后整理成纪要。</p>
+                <button type="button" className="ling-prep-toggle" aria-label="会前选项"
+                  aria-expanded={prepExpanded} title="会议主题、音频和窗口选项"
+                  onClick={() => setPrepExpanded(open => !open)}>
+                  <SlidersHorizontal size={17} />
+                </button>
               </div>
             </>
           )}
@@ -1409,8 +1468,6 @@ export function MeetingPage({
                 placeholder="输入会议主题（可选）" value={startTitleDraft}
                 onChange={(e) => setMeetingTitle(e.target.value)} />
             </div>
-          ) : meetingTitle ? (
-            <strong className="ling-meeting-topic truncate text-sm" title={meetingTitle}>{meetingTitle}</strong>
           ) : null}
           {emptyMeeting && (
             <button type="button" className="ling-desk-link ling-desk-toggle"
@@ -1427,7 +1484,7 @@ export function MeetingPage({
               ) : (
                 <span className={cn('h-[8px] w-[8px] shrink-0 rounded-full', stateMeta.dotClass)} />
               )}
-              <span className="whitespace-nowrap font-medium">{stateMeta.label}</span>
+              <span className={cn('whitespace-nowrap font-medium', meetingState === 'listening' && 'ling-recording')}>{stateMeta.label}</span>
               <span data-testid="meeting-state-value" className="sr-only">
                 {meetingState}
               </span>
@@ -1453,8 +1510,8 @@ export function MeetingPage({
           <div className="ling-meeting-flags">
             {showDesk && hasLoadedSettings && !showReadinessChecklist && (
               <nav className="ling-prep-links" aria-label="会前配置">
-                <button type="button" disabled={!onCheckAudio && !onNavigateToSettings}
-                  title={audioLabel} onClick={onCheckAudio ?? onNavigateToSettings}>
+                <button type="button" data-testid="readiness-check-output-btn" disabled={!checkOutput}
+                  title={audioLabel} onClick={checkOutput}>
                   {audioLabel}
                 </button>
                 <button type="button" data-testid="readiness-go-settings-btn" disabled={!onNavigateToSettings}
@@ -1494,10 +1551,11 @@ export function MeetingPage({
             ) : null}
           </div>
           <div className="ling-meeting-scope">
-            <Popover>
-              <PopoverTrigger asChild>
+            <Dialog>
+              <DialogTrigger asChild>
                 <button
                   type="button"
+                  ref={kbTriggerRef}
                   data-testid="meeting-kb-selector"
                   aria-label="关联知识库选择"
                   className={cn(
@@ -1507,30 +1565,31 @@ export function MeetingPage({
                       : 'border-[#D3DEEE] bg-surface text-[#1E293B] hover:bg-subtle dark:border-border-soft dark:text-ink-primary',
                   )}
                 >
-                  <Database className="h-[13px] w-[13px] shrink-0 text-brand dark:text-brand-hover" />
-                  <span className={scopeLabel ? 'sr-only' : 'tabular-nums-strict whitespace-nowrap'}>
+                  <BookOpen size={16} className="shrink-0 text-ink-muted" />
+                  {showDesk && <span className="text-ink-muted">会议知识库</span>}
+                  <span className={scopeLabel || showDesk ? 'sr-only' : 'tabular-nums-strict whitespace-nowrap'}>
                     知识库 ({kbDisplayCount})
                   </span>
+                  {showDesk && !scopeLabel && (
+                    <span>{selectedKbIds.length ? `已选 ${kbDisplayCount} 个库` : kbDisplayCount ? '全部已启用库' : '暂无可用库'}</span>
+                  )}
                   {scopeLabel && <span className="max-w-[8em] truncate" title={scopeLabel}>{scopeLabel}</span>}
                   <ChevronDown size={13} aria-hidden="true" />
                 </button>
-              </PopoverTrigger>
+              </DialogTrigger>
 
-              <PopoverContent
-                align="end"
+              <DialogContent
                 data-testid="meeting-kb-popover"
-                className="w-72 p-3"
+                className="max-w-[520px] gap-2 rounded-[20px] p-[26px]"
               >
-                <div className="flex items-center justify-between gap-2 border-b border-hairline pb-2">
+                <div className="flex items-end justify-between gap-2 pb-2">
                   <div>
-                    <div className="text-xs font-semibold text-ink-primary">
-                      关联会议知识库
-                    </div>
-                    <p className="mt-0.5 text-[11px] text-ink-muted">
+                    <DialogTitle className="flex items-center gap-2 text-lg font-semibold"><BookOpen className="text-brand" size={22} />会议知识库</DialogTitle>
+                    <DialogDescription className="mt-3 text-sm text-ink-muted">
                       {selectedKbIds.length > 0
-                        ? `已指定 ${selectedKbIds.length} 个知识库参与检索`
+                        ? `已选 ${selectedKbIds.length} 个知识库，供后续解释和追问检索`
                         : '未单独勾选时默认检索全部已启用知识库'}
-                    </p>
+                    </DialogDescription>
                   </div>
                   {selectedKbIds.length > 0 ? (
                     <button
@@ -1544,7 +1603,7 @@ export function MeetingPage({
                   ) : null}
                 </div>
 
-                <div className="mt-2 max-h-56 space-y-1 overflow-y-auto">
+                <div className="max-h-56 divide-y divide-hairline overflow-y-auto">
                   {enabledKbs.length === 0 ? (
                     <div
                       data-testid="meeting-kb-empty-warning"
@@ -1563,9 +1622,9 @@ export function MeetingPage({
                           aria-pressed={selected}
                           onClick={() => handleToggleKbOption(kb.id)}
                           className={cn(
-                            'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors',
+                            'flex w-full items-center justify-between gap-2 px-1 py-5 text-left text-sm transition-colors',
                             selected
-                              ? 'bg-brand-soft/80 text-brand dark:text-brand-hover'
+                              ? 'text-ink-primary hover:bg-subtle'
                               : 'text-ink-primary hover:bg-subtle',
                           )}
                         >
@@ -1588,15 +1647,19 @@ export function MeetingPage({
                             shape="pill"
                             className="tabular-nums-strict shrink-0"
                           >
-                            {kb.doc_count} 篇
+                            {kb.doc_count} 份文档
                           </Badge>
                         </button>
                       );
                     })
                   )}
                 </div>
-              </PopoverContent>
-            </Popover>
+                <div className="mt-3 flex items-center justify-end gap-4">
+                  <span className="text-xs text-ink-muted">勾选或取消后自动应用</span>
+                  <DialogClose className="ling-action rounded-[10px] px-5 py-2 text-sm">完成</DialogClose>
+                </div>
+              </DialogContent>
+            </Dialog>
           </div>
           <div className="ling-meeting-buttons">
             {!showDesk && isCompactViewport && (
@@ -1939,6 +2002,30 @@ export function MeetingPage({
         ) : null}
 
 
+        <Dialog open={audioCheckOpen && showDesk && isActive} onOpenChange={setAudioCheckOpen}>
+          <DialogContent data-testid="meeting-audio-check-modal" className="max-w-[520px] gap-4 rounded-[20px] p-[26px]">
+            <DialogTitle className="flex items-center gap-2 text-lg font-semibold">
+              <Headphones size={22} className="text-brand" />未检测到系统输出设备
+            </DialogTitle>
+            <DialogDescription className="text-sm leading-relaxed text-ink-secondary">
+              请检查扬声器或耳机是否已连接，并确认会议软件的扬声器与系统回采设备一致，然后重新检测。
+            </DialogDescription>
+            <p role="status" className="rounded-[11px] bg-subtle px-3.5 py-3 text-[13px] text-ink-muted">
+              {audioDevicesError ? '读取设备清单失败，请稍后重新检测。' : '仅刷新本机设备清单，不启动录音。关闭后仍可开始会议。'}
+            </p>
+            <div className="mt-2 flex justify-end gap-2">
+              <Button variant="secondary" disabled={!openAudioSettings}
+                onClick={() => { setAudioCheckOpen(false); openAudioSettings?.(); }}>
+                音频设置
+              </Button>
+              <Button variant="primary" disabled={!apiClient?.getAudioDevices || loadingAudioDevices}
+                data-testid="meeting-audio-recheck-btn" onClick={() => void recheckOutput()}>
+                <RotateCcw size={16} className={loadingAudioDevices ? 'animate-spin' : ''} />
+                {loadingAudioDevices ? '检测中…' : '重新检测'}
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
         {showDesk && (
           <div className="ling-desk-grid">
             {/* The stop flow owns the ended-record lookup. Do not fetch recent items until it settles. */}
@@ -1955,7 +2042,7 @@ export function MeetingPage({
                 loopbackReady={loopbackReady}
                 output={audioLabel}
                 onSettings={onNavigateToSettings}
-                onCheckAudio={onCheckAudio}
+                onCheckAudio={checkOutput}
                 onKnowledge={onNavigateToKnowledge}
                 onDismiss={() => setReadinessChecklistDismissed(true)}
                 onReplay={!isProduction ? openReplay : undefined}
@@ -1965,7 +2052,7 @@ export function MeetingPage({
         )}
 
         {!showDesk && (
-          <div onMouseUp={handleTextSelectionMouseUp} className="ling-room-panels">
+          <div onMouseUp={handleTextSelectionMouseUp} className="ling-room-panels relative">
             <Group
               orientation="horizontal"
               id="meeting-workspace-group"
@@ -1984,7 +2071,7 @@ export function MeetingPage({
               <Separator
                 id="meeting-sep-1"
                 data-testid="resize-handle-transcript-explain"
-                className="group relative flex w-[10px] shrink-0 cursor-col-resize items-center justify-center bg-transparent transition-colors after:h-12 after:w-[3px] after:rounded-full after:bg-[#D5E1F2] after:opacity-0 after:transition-opacity after:content-[''] hover:after:bg-brand hover:after:opacity-100 data-[separator=active]:after:bg-brand data-[separator=active]:after:opacity-100"
+                className="group relative flex w-[16px] shrink-0 cursor-col-resize items-center justify-center bg-transparent transition-colors after:h-12 after:w-[3px] after:rounded-full after:bg-[#D5E1F2] after:opacity-0 after:transition-opacity after:content-[''] hover:after:bg-brand hover:after:opacity-100 data-[separator=active]:after:bg-brand data-[separator=active]:after:opacity-100"
               />
 
               <Panel
@@ -2001,7 +2088,7 @@ export function MeetingPage({
                   <Separator
                     id="meeting-sep-2"
                     data-testid="resize-handle-explain-context"
-                    className="group relative flex w-[10px] shrink-0 cursor-col-resize items-center justify-center bg-transparent transition-colors after:h-12 after:w-[3px] after:rounded-full after:bg-[#D5E1F2] after:opacity-0 after:transition-opacity after:content-[''] hover:after:bg-brand hover:after:opacity-100 data-[separator=active]:after:bg-brand data-[separator=active]:after:opacity-100"
+                    className="group relative flex w-[16px] shrink-0 cursor-col-resize items-center justify-center bg-transparent transition-colors after:h-12 after:w-[3px] after:rounded-full after:bg-[#D5E1F2] after:opacity-0 after:transition-opacity after:content-[''] hover:after:bg-brand hover:after:opacity-100 data-[separator=active]:after:bg-brand data-[separator=active]:after:opacity-100"
                   />
 
                   <Panel
@@ -2077,22 +2164,19 @@ export function MeetingPage({
             role="dialog"
             aria-modal="true"
             aria-labelledby="stop-meeting-confirm-title"
-            className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px] dark:bg-black/60"
+            className="fixed inset-0 z-[60] flex items-center justify-center bg-[#0c1f42]/30 p-4 backdrop-blur-[5px] dark:bg-black/60"
           >
-            <div className="w-full max-w-md rounded-2xl border border-border-soft bg-surface p-6 text-ink-primary shadow-modal">
+            <div className="w-full max-w-[520px] rounded-[20px] border border-border-soft bg-surface p-[26px] text-ink-primary shadow-modal">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-start gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-status-danger/10 text-status-danger">
-                    <AlertTriangle className="h-5 w-5" />
-                  </div>
                   <div>
                     <h2
                       id="stop-meeting-confirm-title"
-                      className="text-base font-semibold text-ink-primary"
+                      className="flex items-center gap-2 text-lg font-semibold text-ink-primary"
                     >
-                      结束当前会议？
+                      <AlertTriangle size={20} className="text-brand" />结束当前会议？
                     </h2>
-                    <p className="mt-1 text-xs leading-relaxed text-ink-secondary">
+                    <p className="mt-4 text-sm leading-relaxed text-ink-secondary">
                       已记录 <strong className="tabular-nums-strict text-ink-primary">{formatDurationMs(displayedElapsedMs)}</strong> ·{' '}
                       {segments.length} 段解释 ·{' '}
                       {segments.filter((s) => bookmarkedSegmentIds[s.segment_id]).length} 条重点标记。{meetingState === 'paused' ? '当前已暂停。' : '确认前会继续录音。'}
@@ -2109,45 +2193,38 @@ export function MeetingPage({
                 </button>
               </div>
 
-              <label className="mt-4 flex cursor-pointer items-start gap-2.5 rounded-xl border border-callout-border bg-callout px-3.5 py-3 text-xs text-ink-primary">
+              <label className="my-4 flex cursor-pointer items-center gap-2.5 text-sm text-ink-primary">
                 <input
                   type="checkbox"
                   data-testid="auto-summary-checkbox"
                   checked={autoGenerateSummaryOnStop}
                   onChange={(e) => setAutoGenerateSummaryOnStop(e.target.checked)}
-                  className="mt-0.5 h-3.5 w-3.5 rounded border-border-soft text-brand focus:ring-brand/30"
+                  className="h-[17px] w-[17px] rounded accent-brand focus:ring-brand/30"
                 />
-                <span>
-                  <span className="block font-semibold text-ink-primary">
-                    结束后自动生成会议纪要
-                  </span>
-                  <span className="mt-0.5 block text-[11px] text-ink-secondary">
-                    生成期间可继续使用，完成后可在历史纪要中查看。
-                  </span>
-                </span>
+                结束后自动生成会议纪要
               </label>
 
-              <div className="mt-5 flex flex-wrap items-center justify-between gap-2.5">
-                <span className="text-[11.5px] text-ink-muted">
-                  结束后将停止录音与转写。
-                </span>
+              <p className="rounded-[11px] bg-subtle px-3.5 py-3 text-[13px] text-ink-muted">
+                结束后将停止录音与转写。{autoGenerateSummaryOnStop && '生成期间可继续使用，完成后可在历史纪要中查看。'}
+              </p>
+              <div className="mt-6 flex flex-wrap items-center justify-end gap-2.5">
                 <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    data-testid="confirm-stop-meeting-btn"
-                    onClick={handleConfirmStopMeeting}
-                    className="inline-flex items-center rounded-[8px] border border-border-danger-soft bg-danger-soft px-[14px] py-[7px] text-[13px] font-medium leading-[18px] text-status-danger transition-colors hover:bg-status-danger hover:text-white"
-                  >
-                    确认结束
-                  </button>
                   <button
                     ref={cancelStopBtnRef}
                     type="button"
                     data-testid="cancel-stop-meeting-btn"
                     onClick={() => setStopConfirmOpen(false)}
-                    className="inline-flex items-center rounded-[8px] bg-brand px-[16px] py-[7px] text-[13px] font-medium leading-[18px] text-white transition-colors hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+                    className="inline-flex items-center rounded-[10px] border border-hairline bg-surface px-[16px] py-[9px] text-sm font-medium text-ink-primary transition-colors hover:bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
                   >
                     {meetingState === 'paused' ? '保持暂停' : '继续记录'}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="confirm-stop-meeting-btn"
+                    onClick={handleConfirmStopMeeting}
+                    className="inline-flex items-center rounded-[8px] bg-status-danger px-[16px] py-[9px] text-sm font-medium text-white transition-opacity hover:opacity-90"
+                  >
+                    确认结束
                   </button>
                 </div>
               </div>

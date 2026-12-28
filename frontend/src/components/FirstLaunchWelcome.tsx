@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRight, CircleCheck, FlaskConical, FolderOpen, Headphones, KeyRound } from 'lucide-react';
+import { ArrowRight, ChevronRight, CircleCheck, FlaskConical, FolderOpen, Headphones, KeyRound } from 'lucide-react';
 import { LingPortrait } from './Ling';
 import { Button } from './ui';
 import './Welcome.css';
@@ -38,20 +38,20 @@ export function FirstLaunchWelcome({
 
   const steps = [
     {
-      icon: KeyRound, title: '配置语音与大模型', ready: modelsReady,
+      icon: KeyRound, title: '配置模型', caption: '配置语音与解释服务', ready: modelsReady,
       status: modelsReady ? '已配置模型选项' : '语音与解释',
       detail: modelsReady ? '请在设置中核对语音和解释服务的密钥，并测试连接。'
         : '可选豆包 Seed-ASR 2.0 与通义千问，密钥在本机加密保存。',
       id: 'first-launch-step1-btn', select: onConfigureModels,
     },
     {
-      icon: FolderOpen, title: '导入文档，整理术语', ready: docsReady,
+      icon: FolderOpen, title: '导入项目文档', caption: '核对需求原文与会中改动', ready: docsReady,
       status: docsReady ? `已导入 ${kbDocCount} 篇文档` : '可选',
       detail: '支持 Word、Excel、PDF 等 7 种格式。会中可点开引用核对原文。',
       id: 'first-launch-import-kb-btn', select: onImportDocs,
     },
     {
-      icon: Headphones, title: '检查声音来源', ready: audioReady,
+      icon: Headphones, title: '检查系统回采', caption: '确认能听到对方的声音', ready: audioReady,
       status: audioReady ? '已识别设备' : '会前检查',
       detail: audioDeviceHint ? `已检测到输出设备  ${audioDeviceHint}。请确认与会议软件一致。`
         : '系统声记录他人，麦克风记录自己。可单独关闭麦克风。',
@@ -66,42 +66,39 @@ export function FirstLaunchWelcome({
         <section className="ling-welcome-hero">
           <LingPortrait pose="hello" />
           <div className="relative">
-            <p className="text-sm font-medium text-ink-secondary">欢迎使用 Meeting Copilot</p>
             <h2>你好，我是<span className="text-brand">小聆</span></h2>
-            <p className="leading-7 text-ink-secondary">会中看转写和解释，随时查阅需求原文。<br />会后整理结论与待确认问题，再按需提取行动项。</p>
-            <div className="mt-6 flex flex-wrap items-center gap-3">
-              <Button data-testid="onboarding-configure-btn" variant="primary" size="lg"
-                onClick={() => onConfigureModels(dontShowAgain)}>
-                {modelsReady ? '前往系统设置' : '前往配置云端 / 本地模型'} <ArrowRight size={16} />
-              </Button>
+            <h3>你的会议需求评审助手</h3>
+            <p>开会时，我把讨论实时转成文字，用大白话解释需求。<br />会后，你可以回看原话，核对结论和待办。</p>
+            <div className="mt-9 flex flex-wrap items-center gap-2">
               {manualPreview || isProduction ? (
-                <Button data-testid="onboarding-later-btn" size="lg"
+                <Button data-testid="onboarding-later-btn" variant="primary" size="lg"
                   onClick={() => onDismiss(manualPreview ? false : dontShowAgain)}>
-                  {manualPreview ? '返回工作台' : '跳过，直接进入工作台'}
+                  {manualPreview ? '返回工作台' : '进入工作台'} <ArrowRight size={19} />
                 </Button>
               ) : (
-                <Button data-testid="onboarding-demo-btn" size="lg" onClick={() => onUseDemoMode(dontShowAgain)}>
-                  <FlaskConical size={16} className="text-status-warning" /> 先用演示模式体验
+                <Button data-testid="onboarding-demo-btn" variant="primary" size="lg" onClick={() => onUseDemoMode(dontShowAgain)}>
+                  <FlaskConical size={16} /> 进入演示工作台
                 </Button>
               )}
+              <Button data-testid="onboarding-configure-btn" variant="ghost" size="lg"
+                onClick={() => onConfigureModels(dontShowAgain)}>配置模型</Button>
             </div>
           </div>
         </section>
         <div className="ling-steps">
-          {steps.map(({ icon: Icon, ready, title, status, id, select, detail }) => (
-            <button type="button" key={id} data-testid={id} onClick={() => select(dontShowAgain)}>
-              <span className="flex items-center gap-2">
-                <span className="ling-step-icon"><Icon size={21} /></span>
+          {steps.map(({ icon: Icon, ready, title, status, id, select, detail, caption }) => (
+            <button type="button" key={id} data-testid={id} onClick={() => select(dontShowAgain)}
+              aria-description={detail} title={status + ' · ' + detail}>
+              <span className="ling-step-icon"><Icon size={23} /></span>
+              <span>
                 <strong>{title}</strong>
-                <ArrowRight className="ml-auto text-ink-muted" size={16} />
+                <small>{ready ? <><CircleCheck size={14} className="text-status-success" />{status}</> : caption}</small>
               </span>
-              <span className="my-2.5 flex items-center gap-1 text-xs font-medium text-ink-muted">
-                {ready && <CircleCheck size={14} className="text-status-success" />}{status}
-              </span>
-              <span className="block break-words text-[13px] leading-[1.8] text-ink-secondary">{detail}</span>
+              <ChevronRight className="ml-auto text-ink-muted" size={17} />
             </button>
           ))}
         </div>
+      </div>
         <footer className="flex justify-center text-xs text-ink-muted">
           {manualPreview ? (
             revisiting ? '当前为手动重看模式，返回工作台后保留原有偏好。' : '按 F1 打开帮助中心，随时重看产品导览。'
@@ -109,11 +106,10 @@ export function FirstLaunchWelcome({
             <label className="inline-flex cursor-pointer items-center gap-2">
               <input type="checkbox" data-testid="onboarding-dont-show-checkbox" checked={dontShowAgain}
                 onChange={e => setDontShowAgain(e.target.checked)} className="h-4 w-4 accent-brand" />
-              完成或跳过后记住选择，可按 F1 重看引导
+              {isProduction ? '完成或跳过后记住选择，可按 F1 重看引导' : '记住选择 · 按 F1 可重看引导'}
             </label>
           )}
         </footer>
-      </div>
     </section>
   );
 }

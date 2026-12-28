@@ -1,6 +1,6 @@
 .ling-usage {
   container-type: inline-size;
-  padding: 6px clamp(14px, 1.67vw, 24px) 18px;
+  padding: 0 clamp(14px, 1.67vw, 24px) 18px;
   --usage-gap: clamp(12px, 1.3vw, 18px);
   --usage-pad: clamp(13px, 1.6vw, 21px);
 }
@@ -27,8 +27,14 @@
   grid-template-columns: minmax(0, 1fr);
   gap: var(--usage-gap);
 }
+.ling-usage-meeting {
+  margin-block: calc(var(--usage-gap) * -.5);
+  min-height: 22px;
+  padding-inline: 3px;
+  font-variant-numeric: tabular-nums;
+}
 .ling-usage-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.ling-usage-charts { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+.ling-usage-charts { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
 .ling-usage-panel {
   min-width: 0;
   border-radius: 16px;
@@ -38,8 +44,10 @@
 }
 .ling-usage-kpi {
   display: grid;
-  align-content: start;
-  gap: 9px;
+  position: relative;
+  min-height: clamp(112px, 14vh, 148px);
+  align-content: center;
+  gap: 12px;
   padding: 15px var(--usage-pad);
   font-size: 14px;
   text-align: left;
@@ -83,9 +91,65 @@
 .ling-share-layout li > div:first-child { flex-wrap: wrap; gap: 2px 6px; }
 .ling-usage-bar {
   background: linear-gradient(var(--usage-tone),color-mix(in srgb, var(--usage-tone) 42%, var(--bg-surface)));
-  opacity: .78;
+  opacity: 1;
 }
-.ling-usage-peak { opacity: 1; }
+.ling-usage-peak { background: var(--usage-tone); }
+.ling-usage-trend { min-height: clamp(232px, 33vh, 328px); }
+.ling-metric-menu {
+  position: absolute;
+  right: var(--usage-pad);
+  top: 21px;
+  z-index: 2;
+  font-size: 13px;
+}
+.ling-metric-menu summary, .ling-price summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  list-style: none;
+}
+.ling-metric-menu summary::before {
+  content: '';
+  border-radius: 50%;
+  width: 9px;
+  height: 9px;
+  background: var(--usage-tone);
+}
+.ling-metric-menu [role=group], .ling-kpi-detail {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 12px;
+  box-shadow: var(--ling-elevation);
+  font-size: 13px;
+  position: absolute;
+  padding: 7px;
+  top: calc(100% + 4px);
+  right: 0;
+}
+.ling-kpi-detail {
+  width: 100%;
+  z-index: 3;
+  padding: 10px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .15s;
+}
+.ling-usage-kpi:hover .ling-kpi-detail, .ling-usage-kpi:focus-visible .ling-kpi-detail { opacity: 1; }
+.ling-metric-menu button { display: block; white-space: nowrap; text-align: left; padding: 6px 16px; width: 100%; border-radius: 6px; }
+.ling-metric-menu button:hover, .ling-metric-menu button[aria-pressed=true] { background: var(--bg-brand-soft); color: var(--brand-primary); }
+.ling-provider-table { padding: var(--usage-pad); }
+.ling-provider-table tbody tr { height: 48px; }
+.ling-price summary::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border: solid var(--text-muted);
+  border-width: 0 1px 1px 0;
+  transform: rotate(45deg);
+}
+.ling-price[open] summary::after { transform: rotate(225deg); }
+.ling-price[open] { padding-block: 8px; }
 .ling-provider-table tbody tr:hover { background-color: var(--bg-subtle); }
 .ling-provider-table th { font-weight: 500; }
 @container (max-width: 1030px) {

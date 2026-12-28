@@ -56,7 +56,7 @@ export function SummaryPaper({ summary, sections = summarySections(summary.conte
         );
         const Icon = sectionIcon(name);
         return (
-          <section key={index} ref={ref} className={Icon === Sparkles ? 'ling-conclusion' : 'ling-chapter'}>
+          <section key={index} ref={ref} className={Icon === Sparkles ? 'ling-conclusion' : Icon === Info ? 'ling-chapter ling-source-info' : 'ling-chapter'}>
             <h3><Icon size={16} aria-hidden="true" />{name}</h3>
             {body.trim() && <MarkdownChunkRenderer content={body} className="min-w-0" />}
           </section>

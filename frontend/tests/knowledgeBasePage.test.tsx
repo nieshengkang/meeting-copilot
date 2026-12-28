@@ -222,6 +222,23 @@ describe('KnowledgeBasePage — workspace, conflict modal, preview highlight & s
     });
   });
 
+  it('opens the initial document once and respects closing the preview', async () => {
+    const preview = vi.fn(async () => samplePreview);
+    useConnectionStore.setState({ apiClient: {
+      listKnowledgeBases: async () => createSampleKbList(false),
+      listKbDocuments: async () => sampleDocs,
+      getKbDocumentPreview: preview,
+    } as unknown as LocalCoreApiClient });
+    render(<KnowledgeBasePage />);
+    const drawer = await screen.findByTestId('document-preview-drawer');
+    expect(preview).toHaveBeenCalledWith('doc_points_v2');
+    fireEvent.click(within(drawer).getByLabelText('关闭预览'));
+    fireEvent.click(screen.getByTestId('kb-tab-search'));
+    fireEvent.click(screen.getByTestId('kb-tab-documents'));
+    expect(screen.queryByTestId('document-preview-drawer')).not.toBeInTheDocument();
+    expect(preview).toHaveBeenCalledTimes(1);
+  });
+
   it('runs hybrid search, shows scores + citation + MockModeBadge, and opens highlighted preview drawer with Markdown table on hit click', async () => {
     const scrollIntoViewMock = vi.fn();
     Element.prototype.scrollIntoView = scrollIntoViewMock;
@@ -243,8 +260,15 @@ describe('KnowledgeBasePage — workspace, conflict modal, preview highlight & s
       expect(screen.getByTestId('kb-item-default')).toBeInTheDocument();
     });
 
-    // Switch to Search Test tab
+    // The scope and Top-K stay adjustable without pushing search hits below the fold.
     fireEvent.click(screen.getByRole('tab', { name: /检索测试/ }));
+    const filters = screen.getByTestId('kb-search-topk-trigger').closest('details');
+    expect(filters).not.toHaveAttribute('open');
+    fireEvent.click(screen.getByText(/高级筛选/));
+    expect(filters).toHaveAttribute('open');
+    expect(screen.getByRole('button', { name: '全部已启用知识库' })).toBeVisible();
+    fireEvent.click(screen.getByText(/高级筛选/));
+    expect(filters).not.toHaveAttribute('open');
 
     fireEvent.change(screen.getByTestId('kb-search-query-input'), {
       target: { value: '积分过期是自然年清零还是滚动12个月' },

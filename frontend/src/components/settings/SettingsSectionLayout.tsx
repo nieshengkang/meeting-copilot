@@ -13,7 +13,7 @@ export interface SettingsPageHeaderProps {
 
 /**
  * Shared top header for right-side Settings detail views.
- * Keeps every category aligned to: title + single-line description + optional compact action.
+ * Keeps every category aligned to: title, accessible description and optional compact action.
  */
 export function SettingsPageHeader({
   title,
@@ -23,15 +23,15 @@ export function SettingsPageHeader({
 }: SettingsPageHeaderProps) {
   const tools = useContext(SettingsToolbar);
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="flex flex-wrap items-center justify-between gap-3 py-1">
       <div className="min-w-0 grow">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-[18px] font-semibold leading-[24px] tracking-[-0.015em] text-ink-primary">
+          <h2 title={description} className="text-[20px] font-bold leading-[30px] tracking-[-0.015em] text-ink-primary">
             {title}
           </h2>
           {badge}
         </div>
-        {description && <p className="mt-1 text-[13px] leading-5 text-ink-muted">{description}</p>}
+        {description && <p className="sr-only">{description}</p>}
       </div>
       {(actions || tools) && <div className="flex flex-wrap items-center gap-2">{actions}{tools}</div>}
     </div>

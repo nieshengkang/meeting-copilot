@@ -49,7 +49,7 @@ export function SkeletonText({ lines = 3, className }: SkeletonTextProps) {
 }
 
 /**
- * Screen P1: Main shell first-connect proportional 26% / 46% / 28% skeleton.
+ * Continue the splash artwork while the renderer waits for real configuration.
  * Prevents empty-workbench flicker while initial settings and backend connection settle.
  */
 export function AppShellBootSkeleton({
@@ -63,69 +63,18 @@ export function AppShellBootSkeleton({
       aria-busy="true"
       aria-live="polite"
       data-testid="app-shell-boot-skeleton"
-      className="flex min-h-0 flex-1 flex-col bg-canvas"
+      className="relative flex min-h-0 flex-1 flex-col items-center justify-center overflow-hidden text-center"
+      style={{ background: 'var(--ling-sky)' }}
     >
-      <div className="flex min-h-0 flex-1 flex-col">
-        {/* Top command bar proportional placeholder (Figma Screen P1) */}
-        <div className="flex h-[68px] shrink-0 items-center justify-between border-b bg-surface px-6">
-          <Skeleton strong className="h-[14px] w-[180px] rounded-[5px]" />
-          <div className="flex items-center gap-[8px]">
-            <Skeleton className="h-[24px] w-[84px] rounded-[6px]" />
-            <Skeleton strong className="h-[24px] w-[96px] rounded-[6px]" />
-          </div>
-        </div>
-
-        {/* Exact 26% / 46% / 28% asymmetric workbench columns matching MeetingPage (Figma Screen P1) */}
-        <div className="grid min-h-0 flex-1 grid-cols-[39fr_61fr] divide-x overflow-hidden lg:grid-cols-[26fr_46fr_28fr]">
-          <div className="flex flex-col gap-4 bg-surface p-5">
-            <span className="mb-2 text-base font-semibold text-ink-secondary">
-              实时转写
-            </span>
-            {[0, 1, 2].map((i) => (
-              <div key={i} className="space-y-[6px] rounded-[8px] bg-canvas p-[10px]">
-                <Skeleton strong className="h-[10px] w-[58%] rounded-[4px]" />
-                <Skeleton className="h-[8px] w-[84%] rounded-[4px]" />
-              </div>
-            ))}
-          </div>
-
-          <div className="flex flex-col gap-4 bg-surface p-5">
-            <span className="mb-2 text-base font-semibold text-ink-secondary">
-              人话解释
-            </span>
-            {[0, 1].map((i) => (
-              <div key={i} className="space-y-[8px] rounded-[8px] bg-canvas p-[12px]">
-                <Skeleton strong className="h-[11px] w-[52%] rounded-[4px]" />
-                <Skeleton className="h-[9px] w-[88%] rounded-[4px]" />
-                <Skeleton className="h-[9px] w-[78%] rounded-[4px]" />
-                <Skeleton className="h-[18px] w-[120px] rounded-full" />
-              </div>
-            ))}
-          </div>
-
-          <div className="hidden flex-col gap-4 bg-surface p-5 lg:flex">
-            <span className="mb-2 text-base font-semibold text-ink-secondary">
-              随行追问
-            </span>
-            {[0, 1].map((i) => (
-              <div key={i} className="space-y-[6px] rounded-[8px] bg-canvas p-[10px]">
-                <Skeleton strong className="h-[10px] w-[56%] rounded-[4px]" />
-                <Skeleton className="h-[8px] w-[82%] rounded-[4px]" />
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Screen P1 flush bottom live sync strip */}
-      <div className="flex shrink-0 items-center justify-between gap-2 border-t border-hairline bg-surface px-[16px] py-[7px]">
-        <div className="flex items-center gap-[6px] text-[11px] font-medium leading-[16px] text-brand dark:text-brand-hover">
-          <span
-            className="h-[7px] w-[7px] shrink-0 rounded-full bg-brand animate-pulse"
-            aria-hidden="true"
-          />
-          <span>{message}</span>
-        </div>
+      <img src={import.meta.env.BASE_URL + 'startup-wave.svg'} alt=""
+        className="pointer-events-none absolute inset-0 h-full w-full dark:opacity-25"
+        style={{ maskImage: 'linear-gradient(90deg,transparent 28%,#000 60%)' }} />
+      <div className="relative flex flex-col items-center">
+        <img src={import.meta.env.BASE_URL + 'startup-mark.svg'} alt="" width="72" height="72" />
+        <strong className="mt-3.5 text-[30px] tracking-[-1px]">Meeting Copilot</strong>
+        <p className="mt-0.5 text-sm tracking-[3px]">会议需求评审助手</p>
+        <Skeleton strong className="mt-[30px] h-[5px] w-[238px] rounded-full" />
+        <p className="mt-3 text-sm text-ink-muted">{message}</p>
       </div>
     </div>
   );

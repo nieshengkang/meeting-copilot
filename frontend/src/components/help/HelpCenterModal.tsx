@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowUpRight, Play } from 'lucide-react';
+import { ArrowUpRight, CircleHelp, Command, LayoutGrid, Play, ShieldCheck } from 'lucide-react';
 import { Ling } from '../Ling';
 import { useSettingsStore } from '../../stores/settingsStore';
 import {
@@ -24,6 +24,7 @@ export interface HelpCenterModalProps {
   appVersion: string | null;
   onOpenChange: (open: boolean) => void;
   onReplayTour: () => void;
+  onOpenCommands?: () => void;
   onOpenWelcome?: () => void;
   onOpenSettings?: (section: 'appearance' | 'scope') => void;
 }
@@ -70,14 +71,47 @@ export function HelpCenterModal({
   appVersion,
   onOpenChange,
   onReplayTour,
+  onOpenCommands,
   onOpenWelcome,
   onOpenSettings,
 }: HelpCenterModalProps) {
+  const [overview, setOverview] = useState(true);
   const [activeTab, setActiveTab] = useState<HelpTab>('tour');
   useEffect(() => {
-    if (open) setActiveTab('tour');
+    if (open) {
+      setOverview(true);
+      setActiveTab('tour');
+    }
   }, [open]);
   const settings = useSettingsStore((state) => state.settings);
+
+  if (onOpenCommands && overview) {
+    const showDetails = (tab: HelpTab) => {
+      setActiveTab(tab);
+      setOverview(false);
+    };
+    return (
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent data-testid="help-center-modal"
+          className="max-w-[580px] gap-4 border-0 [&>button]:right-[26px] [&>button]:top-[29px]">
+          <DialogTitle className="flex h-[34px] items-center gap-2 text-xl font-semibold">
+            <CircleHelp className="text-brand" size={22} />帮助中心
+          </DialogTitle>
+          <DialogDescription className="text-sm leading-[1.8] text-ink-secondary">
+            点击「开始实时记录」，再点「立即解释」，就能查看这场评审的需求与出处。按 Esc 可关闭弹窗。
+          </DialogDescription>
+          <div className="rounded-xl bg-subtle px-3.5 py-3 text-[13px] leading-5 text-ink-muted">
+            Ctrl + K 打开快捷命令。点击「浏览产品导览」可重看欢迎页、查阅快捷键和常见问题，或了解隐私与安全。
+          </div>
+          <div className="mt-2 flex flex-wrap justify-end gap-2.5">
+            <Button variant="secondary" onClick={() => showDetails('privacy')}><ShieldCheck size={17} />数据发送范围</Button>
+            <Button variant="secondary" data-testid="help-browse" onClick={() => showDetails('tour')}><LayoutGrid size={17} />浏览产品导览</Button>
+            <Button variant="primary" onClick={() => { onOpenChange(false); onOpenCommands(); }}><Command size={17} />快捷命令</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    );
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

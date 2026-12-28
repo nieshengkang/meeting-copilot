@@ -8,8 +8,15 @@ import {
 } from 'react';
 import {
   ArrowDown,
+  ArrowUpRight,
+  BookOpen,
+  Clock3,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  GalleryHorizontal,
+  Rows3,
   ChevronUp,
   Copy,
   Flag,
@@ -30,6 +37,8 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { Ling } from '../Ling';
+import { MeetingTopic } from './MeetingTopic';
 import { CitationList } from './CitationList';
 import { useStreamingFollowScroll } from '../../hooks/useStreamingFollowScroll';
 import {
@@ -61,6 +70,8 @@ import { HighlightedTermText } from './HighlightedTermText';
 
 export interface ExplainCardStreamProps {
   segments: MeetingSegment[];
+  paged?: boolean;
+  recording?: boolean;
   utterances: MeetingUtterance[];
   verbosity: ExplainVerbosity;
   explainingNow: boolean;
@@ -73,6 +84,7 @@ export interface ExplainCardStreamProps {
   onToggleBookmark?: (segmentId: string) => void;
   onChangeVerbosity: (verbosity: ExplainVerbosity) => void;
   onExplainNow: () => void;
+  onReviewScope?: () => void;
   onRegenerate: (segmentId: string) => void;
   onFeedback: (segmentId: string, feedback: ExplanationFeedback) => void;
   onAskSegment: (segment: MeetingSegment) => void;
@@ -120,19 +132,22 @@ function parseSuggestedQuestionChips(raw: string): string[] {
 }
 
 export function ExplainCardStream({
-  segments,
+  segments: allSegments,
+  paged = false,
+  recording = false,
   utterances,
   verbosity,
-  explainingNow: _explainingNow,
+  explainingNow,
   autoExplain = false,
   regeneratingSegmentIds,
   feedbackSubmittingIds,
-  canTriggerExplain: _canTriggerExplain,
+  canTriggerExplain,
   activeTerms = [],
   bookmarkedSegmentIds = {},
   onToggleBookmark,
   onChangeVerbosity,
-  onExplainNow: _onExplainNow,
+  onExplainNow,
+  onReviewScope,
   onRegenerate,
   onFeedback,
   onAskSegment,
@@ -151,7 +166,23 @@ export function ExplainCardStream({
   const [copiedSegmentId, setCopiedSegmentId] = useState<string | null>(null);
   const [pinnedSegmentId, setPinnedSegmentId] = useState<string | null>(null);
 
+  const [showStream, setShowStream] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const single = paged && !showStream;
+  // The store orders segments by seq_num. The preview and restored snapshots can arrive out of order.
+  const ordered = useMemo(() => paged ? [...allSegments].sort((a, b) => a.seq_num - b.seq_num) : allSegments,
+    [allSegments, paged]);
+  const pinnedIndex = selectedId === null ? -1 : ordered.findIndex(item => item.segment_id === selectedId);
+  const index = pinnedIndex < 0 ? ordered.length - 1 : pinnedIndex;
+  const current = ordered[index];
+  const segments = useMemo(() => single ? current ? [current] : [] : ordered, [single, current, ordered]);
+
   const internalScrollRef = useRef<HTMLDivElement | null>(null);
+  const turnPage = (next: number) => {
+    if (!ordered[next]) return;
+    setSelectedId(next === ordered.length - 1 ? null : ordered[next].segment_id);
+    if (internalScrollRef.current) internalScrollRef.current.scrollTop = 0;
+  };
   const cardRefs = useRef<Record<string, HTMLElement | null>>({});
   const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
 
@@ -248,10 +279,62 @@ export function ExplainCardStream({
     }, 1800);
   };
 
+  const renderCardActions = (segment: MeetingSegment, isStreaming: boolean) => {
+    const isBookmarked = Boolean(bookmarkedSegmentIds[segment.segment_id]);
+    return (
+      <>
+        <button
+          type="button"
+          data-testid={`regenerate-explain-${segment.segment_id}`}
+          disabled={isStreaming}
+          onClick={(e) => {
+            e.stopPropagation();
+            onRegenerate(segment.segment_id);
+          }}
+          className="inline-flex shrink-0 items-center gap-[3px] rounded-[6px] px-[4px] py-[2px] font-medium transition-colors hover:bg-subtle hover:text-ink-primary disabled:opacity-50"
+        >
+          <RefreshCw
+            className={cn('h-[12.5px] w-[12.5px] shrink-0', isStreaming && 'animate-spin')}
+          />
+          <span>重生成</span>
+        </button>
+
+        {onToggleBookmark ? (
+          <button
+            type="button"
+            data-testid={`bookmark-segment-${segment.segment_id}`}
+            aria-pressed={isBookmarked}
+            aria-label={isBookmarked ? '取消标疑/重点标记' : '标记为没听懂/重点'}
+            title={
+              isBookmarked
+                ? '取消标疑/重点标记'
+                : '标记为没听懂/重点 (Alt+Shift+B)'
+            }
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleBookmark(segment.segment_id);
+            }}
+            className={cn(
+              'inline-flex shrink-0 items-center gap-[3px] rounded-[6px] px-[4px] py-[2px] font-medium transition-colors',
+              isBookmarked
+                ? 'bg-status-warning/15 text-amber-800 dark:text-amber-200'
+                : 'hover:bg-subtle hover:text-ink-primary',
+            )}
+          >
+            <Flag className="h-[12.5px] w-[12.5px] shrink-0" />
+            <span>{isBookmarked ? '已标疑' : '标疑'}</span>
+          </button>
+        ) : null}
+      </>
+    );
+  };
+
   return (
     <section
       aria-label="人话解释卡片流"
       data-testid="m4-explain-placeholder"
+      data-single={single}
+      data-focused={isFullscreen}
       className={cn(
         'ling-explanation flex h-full min-h-0 flex-1 flex-col rounded-[16px] border border-hairline bg-surface shadow-[0_4px_20px_rgba(30,77,153,0.025)] dark:border-hairline',
         isFullscreen && 'rounded-none md:rounded-2xl md:border md:border-hairline md:shadow-modal',
@@ -268,6 +351,21 @@ export function ExplainCardStream({
         </div>
 
         <div className="flex shrink-0 items-center gap-[8px]">
+          {single && current && current.status !== 'failed' && (
+            <div className="ling-card-actions flex items-center gap-1 text-ink-muted">
+              {renderCardActions(current, activeStreamingSegment !== null)}
+            </div>
+          )}
+          {paged && (
+            <button type="button" className="rounded-lg p-1.5 text-ink-muted hover:bg-subtle hover:text-brand"
+              aria-label={single ? '连续滚动查看' : '单卡翻页查看'} title={single ? '连续滚动查看' : '单卡翻页查看'}
+              onClick={() => {
+                setSelectedId(null);
+                setShowStream(value => !value);
+              }}>
+              {single ? <Rows3 size={16} /> : <GalleryHorizontal size={16} />}
+            </button>
+          )}
           <div
             data-testid="explain-verbosity-switcher"
             className="ling-verbosity inline-flex items-center gap-[2px] rounded-[8px] bg-[#F1F5F9] p-[3px] dark:bg-subtle"
@@ -353,10 +451,26 @@ export function ExplainCardStream({
           data-testid="explain-card-list"
           className={cn(
             'min-h-0 flex-1 space-y-3 overflow-y-auto p-3',
-            isFullscreen && 'px-6 pb-6',
+            isFullscreen && 'mx-auto w-full max-w-[850px] px-6 pb-6',
           )}
         >
-          {segments.length === 0 ? (
+          {segments.length === 0 && recording ? (
+            <div className="flex min-h-full flex-col items-center justify-center gap-3 py-5 text-center">
+              <Ling pose={explainingNow ? 'note' : 'listen'} size={explainingNow ? 128 : 164} />
+              <h3 className="text-lg font-semibold">{explainingNow ? '正在整理这段讨论' : '正在记录对话'}</h3>
+              {explainingNow ? <Skeleton className="h-2 w-48 rounded-full" /> : (
+                <>
+                  <p className="text-sm leading-6 text-ink-secondary">
+                    {autoExplain ? '自动解释已开启，等待发言成段。' : '自动解释已关闭。想听懂这一段，'}<br />
+                    {autoExplain ? '也可以手动生成解释。' : '点一下「立即解释」。'}
+                  </p>
+                  <Button variant="primary" onClick={onExplainNow} disabled={!canTriggerExplain}>
+                    <Sparkles size={16} />立即解释
+                  </Button>
+                </>
+              )}
+            </div>
+          ) : segments.length === 0 ? (
             <div className="flex flex-col gap-3">
               {emptyHeaderSlot}
               <EmptyState
@@ -409,7 +523,7 @@ export function ExplainCardStream({
             </div>
           ) : null}
 
-          {segments.map((segment, index) => {
+          {segments.map((segment, cardIndex) => {
             const exp = segment.explanation;
             const isStreaming =
               segment.status === 'streaming' ||
@@ -417,7 +531,6 @@ export function ExplainCardStream({
               Boolean(regeneratingSegmentIds[segment.segment_id]);
             const isExpanded = Boolean(expandedSegmentIds[segment.segment_id]);
             const isCopied = copiedSegmentId === segment.segment_id;
-            const isBookmarked = Boolean(bookmarkedSegmentIds[segment.segment_id]);
             const feedback: ExplanationFeedback = exp?.feedback ?? 0;
             const isSubmittingFeedback = Boolean(
               feedbackSubmittingIds[segment.segment_id],
@@ -625,7 +738,7 @@ export function ExplainCardStream({
               );
             }
 
-            if (isPeekCard) {
+            if (!single && isPeekCard) {
               return (
                 <article
                   key={segment.segment_id}
@@ -656,7 +769,7 @@ export function ExplainCardStream({
               );
             }
 
-            const isPrimaryFocus = index === 0 || isStreaming;
+            const isPrimaryFocus = cardIndex === 0 || isStreaming;
 
             return (
               <article
@@ -680,14 +793,13 @@ export function ExplainCardStream({
                     : 'rounded-[12px] border border-[#E2E8F0] shadow-card dark:border-hairline',
                 )}
               >
-                {/* Card Header: #N Speaker + Status Pills */}
-                <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="ling-card-meta flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-[8px]">
                     <span className="text-[14.5px] font-bold leading-[20px] text-[#2563EB] dark:text-brand-bright">
                       #{segment.seq_num} {speakerTagLabel || `第 ${segment.seq_num} 段`}
                     </span>
                     <span className="tabular-nums-strict text-[11.5px] font-medium text-[#94A3B8]">
-                      {timeRangeLabel}
+                      {single && <Clock3 size={14} aria-hidden="true" />}{timeRangeLabel}
                     </span>
 
                     {segment.is_merged ? (
@@ -736,8 +848,19 @@ export function ExplainCardStream({
                       </Badge>
                     ) : null}
                   </div>
+                  {single && (
+                    <span aria-live="polite" className="text-xs tabular-nums text-ink-muted">
+                      {index < ordered.length - 1 && (
+                        <button type="button" className="mr-2 text-brand" onClick={() => turnPage(ordered.length - 1)}>
+                          回到最新
+                        </button>
+                      )}
+                      {String(index + 1).padStart(2, '0')} / {String(ordered.length).padStart(2, '0')}
+                    </span>
+                  )}
                 </div>
 
+                {single && !isStreaming && <MeetingTopic talk={exp?.sections.talk} raw={segment.raw_text} />}
                 {regenerateNoticeBlock}
 
                 {/* Block 1: 通俗讲了啥 */}
@@ -861,6 +984,13 @@ export function ExplainCardStream({
                     </div>
                   </>
                 ) : null}
+                {onReviewScope && !isStreaming && verbosity !== 'concise' && exp?.verbosity !== 'concise' &&
+                  !citations.length && (!exp?.sections.relation || exp.sections.relation.includes('知识库中未找到相关内容')) && (
+                    <button type="button" className="-mt-2 inline-flex items-center gap-1.5 self-start text-[13px] font-medium text-brand hover:underline"
+                      onClick={onReviewScope}>
+                      <BookOpen size={15} />更改知识库
+                    </button>
+                  )}
                 <CitationList
                   citations={citations}
                   text={exp?.verbosity === 'concise' ? '' : exp?.sections.relation ?? ''}
@@ -926,6 +1056,7 @@ export function ExplainCardStream({
                                 className="inline-flex min-h-[27px] items-center rounded-[8px] border border-[#DCE5F2] bg-[#F8FAFC] px-[11px] py-[3px] text-[11.5px] font-normal text-[#334155] transition-colors hover:border-callout-border hover:bg-brand-soft hover:text-brand dark:border-hairline dark:bg-subtle dark:text-ink-primary dark:hover:text-brand-hover"
                               >
                                 {chip}
+                                {single && <ArrowUpRight size={15} className="ml-auto shrink-0" />}
                               </button>
                             ))}
                           </div>
@@ -1009,48 +1140,7 @@ export function ExplainCardStream({
                       <span>{isCopied ? '已复制' : '复制'}</span>
                     </button>
 
-                    <button
-                      type="button"
-                      data-testid={`regenerate-explain-${segment.segment_id}`}
-                      disabled={isStreaming}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onRegenerate(segment.segment_id);
-                      }}
-                      className="inline-flex shrink-0 items-center gap-[3px] rounded-[6px] px-[4px] py-[2px] font-medium transition-colors hover:bg-subtle hover:text-ink-primary disabled:opacity-50"
-                    >
-                      <RefreshCw
-                        className={cn('h-[12.5px] w-[12.5px] shrink-0', isStreaming && 'animate-spin')}
-                      />
-                      <span>重生成</span>
-                    </button>
-
-                    {onToggleBookmark ? (
-                      <button
-                        type="button"
-                        data-testid={`bookmark-segment-${segment.segment_id}`}
-                        aria-pressed={isBookmarked}
-                        aria-label={isBookmarked ? '取消标疑/重点标记' : '标记为没听懂/重点'}
-                        title={
-                          isBookmarked
-                            ? '取消标疑/重点标记'
-                            : '标记为没听懂/重点 (Alt+Shift+B)'
-                        }
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onToggleBookmark(segment.segment_id);
-                        }}
-                        className={cn(
-                          'inline-flex shrink-0 items-center gap-[3px] rounded-[6px] px-[4px] py-[2px] font-medium transition-colors',
-                          isBookmarked
-                            ? 'bg-status-warning/15 text-amber-800 dark:text-amber-200'
-                            : 'hover:bg-subtle hover:text-ink-primary',
-                        )}
-                      >
-                        <Flag className="h-[12.5px] w-[12.5px] shrink-0" />
-                        <span>{isBookmarked ? '已标疑' : '标疑'}</span>
-                      </button>
-                    ) : null}
+                    {!single && renderCardActions(segment, isStreaming)}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-[2px]">
@@ -1076,7 +1166,7 @@ export function ExplainCardStream({
                       )}
                     </button>
 
-                    <button
+                    {!single && <button
                       type="button"
                       data-testid={`ask-segment-${segment.segment_id}`}
                       onClick={(e) => {
@@ -1087,7 +1177,7 @@ export function ExplainCardStream({
                     >
                       <MessageSquarePlus className="h-3 w-3 shrink-0" />
                       <span>追问</span>
-                    </button>
+                    </button>}
                   </div>
                 </div>
               </article>
@@ -1108,6 +1198,25 @@ export function ExplainCardStream({
           </button>
         ) : null}
       </div>
+      {single && current && (
+        <nav aria-label="解释卡片导航" className="ling-card-navigation">
+          <button type="button" disabled={index <= 0} onClick={() => turnPage(index - 1)}>
+            <ChevronLeft size={16} />上一段
+          </button>
+          {current.status !== 'failed' && (
+            <button type="button" data-testid={`ask-segment-${current.segment_id}`}
+              onClick={() => {
+                setSelectedId(current.segment_id);
+                onAskSegment(current);
+              }}>
+              <MessageSquarePlus size={16} />追问原卡
+            </button>
+          )}
+          <button type="button" disabled={index >= ordered.length - 1} onClick={() => turnPage(index + 1)}>
+            下一段<ChevronRight size={16} />
+          </button>
+        </nav>
+      )}
     </section>
   );
 }

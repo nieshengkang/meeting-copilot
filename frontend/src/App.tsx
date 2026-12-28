@@ -1,3 +1,4 @@
+import type { GlobalActionName } from './types/bridge';
 import { guideOutput } from './utils/guideOutput';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Toaster, toast } from 'sonner';
@@ -33,7 +34,7 @@ import {
   isAllDefaultMock,
   useSettingsStore,
 } from './stores/settingsStore';
-import { shouldAutoShowProductTour, useThemeStore } from './stores/themeStore';
+import { shouldAutoShowProductTour, syncSidebarLayout, useThemeStore } from './stores/themeStore';
 import {
   isFigmaDemoRoute,
   seedFigmaScreenADemo,
@@ -247,6 +248,7 @@ export function App() {
   const isProduction = runtimeProfile === 'production';
 
   const meetingId = useMeetingStore((s) => s.meetingId);
+  const isFloating = isFloatingWindowRoute();
   const meetingState = useMeetingStore((s) => s.meetingState);
   const privacyModalOpen = useMeetingStore((s) => s.privacyModalOpen);
   const elapsedMs = useMeetingStore((s) => s.elapsedMs);
@@ -261,6 +263,14 @@ export function App() {
   const loadSettings = useSettingsStore((s) => s.loadSettings);
   const kbs = useKbStore((s) => s.kbs);
 
+  useEffect(() => {
+    if (isFloating) return;
+    const resize = () => syncSidebarLayout(activeTab === 'meeting' && meetingState !== 'idle');
+    resize();
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, [activeTab, isFloating, meetingState]);
+
   const resolvedTheme = useThemeStore((s) => s.resolvedTheme);
   const onboardingDismissed = useThemeStore((s) => s.onboardingDismissed);
   const setOnboardingDismissed = useThemeStore((s) => s.setOnboardingDismissed);
@@ -268,7 +278,7 @@ export function App() {
   const setTourSeenVersion = useThemeStore((s) => s.setTourSeenVersion);
   const initThemeListener = useThemeStore((s) => s.initThemeListener);
 
-  const isFloating = isFloatingWindowRoute();
+
   const isFigmaDemo = isFigmaDemoRoute();
 
   // After an ended meeting resets back to idle default, reopen FirstLaunchWelcome (manualPreview)
@@ -388,11 +398,11 @@ export function App() {
         })
         .catch(() => {
           if (!cancelled) {
-            setAppVersion('1.15.2');
+            setAppVersion('1.15.3');
           }
         });
     } else {
-      setAppVersion('1.15.2');
+      setAppVersion('1.15.3');
     }
     return () => {
       cancelled = true;
@@ -433,6 +443,68 @@ export function App() {
       .catch(() => undefined);
   }, [isFloating, meetingState, elapsedMs, wsState, meetingLastError]);
 
+  const [askRequest, setAskRequest] = useState(0);
+  const handleMeetingCommand = useCallback((action: GlobalActionName) => {
+    if (action === 'focus-ask') {
+      setActiveTab('meeting');
+      setAskRequest(n => n + 1);
+      return;
+    }
+    const store = useMeetingStore.getState();
+    if (action === 'toggle-recording') {
+      if (store.meetingState === 'idle') {
+        const result = requestStartFromMainWindowEntry();
+        if (result.allowed) {
+          setWelcomeReason(null);
+          setOnboardingSessionDismissed(true);
+          setActiveTab('meeting');
+        } else if (result.reason) {
+          toast.error(result.reason);
+          const connState = useConnectionStore.getState();
+          if (
+            resolveActiveRuntimeProfile(
+              connState.serverStatus,
+              connState.appStatus,
+              connState.connection,
+            ) === 'production'
+          ) {
+            setActiveTab('settings');
+          }
+        }
+      } else if (store.meetingState === 'listening') {
+        sendControl('pause');
+      } else if (store.meetingState === 'paused') {
+        sendControl('resume');
+      }
+    } else if (action === 'explain-now') {
+      void store.triggerExplainNow(apiClient, sendControl).catch((err) => {
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err
+            ? (err as { code?: string }).code
+            : undefined;
+        if (code === 'NO_UTTERANCE_TO_EXPLAIN') {
+          toast.info(err instanceof Error && err.message ? err.message : '暂无新内容可解释');
+        }
+      });
+    } else if (action === 'bookmark-latest') {
+      const latestSeg = store.segments[store.segments.length - 1];
+      if (latestSeg) {
+        const marked = store.toggleBookmarkSegment(latestSeg.segment_id);
+        toast.info(
+          marked
+            ? `已标疑 #${latestSeg.seq_num}（没听懂/重点）`
+            : `已取消 #${latestSeg.seq_num} 重点标记`,
+        );
+      }
+    } else if (action === 'stop-meeting') {
+      setActiveTab('meeting');
+      // M21-INT-001：托盘「结束当前会议」也走主窗同一个结束确认框，不跳过确认。
+      if (store.meetingState !== 'idle') {
+        store.requestStopMeetingConfirmation();
+      }
+    }
+  }, [apiClient, sendControl]);
+
   // Wave 8 P0 (M8-FE-003 / M8-FE-005): Subscribe to Electron global shortcut & tray actions
   useEffect(() => {
     if (isFloating) {
@@ -443,61 +515,7 @@ export function App() {
 
     if (bridge?.onGlobalAction) {
       unsubs.push(
-        bridge.onGlobalAction((action) => {
-          const store = useMeetingStore.getState();
-          if (action === 'toggle-recording') {
-            if (store.meetingState === 'idle') {
-              const result = requestStartFromMainWindowEntry();
-              if (result.allowed) {
-                setWelcomeReason(null);
-                setOnboardingSessionDismissed(true);
-                setActiveTab('meeting');
-              } else if (result.reason) {
-                toast.error(result.reason);
-                const connState = useConnectionStore.getState();
-                if (
-                  resolveActiveRuntimeProfile(
-                    connState.serverStatus,
-                    connState.appStatus,
-                    connState.connection,
-                  ) === 'production'
-                ) {
-                  setActiveTab('settings');
-                }
-              }
-            } else if (store.meetingState === 'listening') {
-              sendControl('pause');
-            } else if (store.meetingState === 'paused') {
-              sendControl('resume');
-            }
-          } else if (action === 'explain-now') {
-            void store.triggerExplainNow(apiClient, sendControl).catch((err) => {
-              const code =
-                typeof err === 'object' && err !== null && 'code' in err
-                  ? (err as { code?: string }).code
-                  : undefined;
-              if (code === 'NO_UTTERANCE_TO_EXPLAIN') {
-                toast.info(err instanceof Error && err.message ? err.message : '暂无新内容可解释');
-              }
-            });
-          } else if (action === 'bookmark-latest') {
-            const latestSeg = store.segments[store.segments.length - 1];
-            if (latestSeg) {
-              const marked = store.toggleBookmarkSegment(latestSeg.segment_id);
-              toast.info(
-                marked
-                  ? `已标疑 #${latestSeg.seq_num}（没听懂/重点）`
-                  : `已取消 #${latestSeg.seq_num} 重点标记`,
-              );
-            }
-          } else if (action === 'stop-meeting') {
-            setActiveTab('meeting');
-            // M21-INT-001：托盘「结束当前会议」也走主窗同一个结束确认框，不跳过确认。
-            if (store.meetingState !== 'idle') {
-              store.requestStopMeetingConfirmation();
-            }
-          }
-        }),
+        bridge.onGlobalAction(handleMeetingCommand),
       );
     }
 
@@ -518,7 +536,7 @@ export function App() {
     return () => {
       unsubs.forEach((fn) => fn());
     };
-  }, [isFloating, apiClient, sendControl]);
+  }, [isFloating, apiClient, handleMeetingCommand]);
 
   // M21-FE-001：悬浮窗通过同源 localStorage storage 事件转交开始意图 → 主窗口统一确认。
   // 不新增 IPC、不写同意状态；只消费带 TTL 的一次性意图并回写 ack。
@@ -746,7 +764,7 @@ export function App() {
 
   return (
     <TooltipProvider delayDuration={200}>
-      <div className="flex h-full w-full flex-col overflow-hidden bg-canvas text-ink-primary">
+      <div data-welcome={showOnboarding} data-booting={isAppBootLoading} className="flex h-full w-full flex-col overflow-hidden bg-canvas text-ink-primary">
         {/* MainSplit: LeftSidebar + RightWorkspace (child slots stay fixed to keep Sidebar & keepalive mounted) */}
         <div className="ling-desktop relative flex min-h-0 flex-1 overflow-hidden">
           <Sidebar
@@ -817,6 +835,7 @@ export function App() {
                 aria-hidden={mainContentHidden || activeTab !== 'meeting' || undefined}
               >
                 <MeetingPage
+                  askRequest={askRequest}
                   isActive={!mainContentHidden && activeTab === 'meeting'}
                   onOpenCommandPalette={() => setCommandPaletteOpen(true)}
                   onNavigateToSettings={() => handleSelectTab('settings')}
@@ -861,8 +880,9 @@ export function App() {
           </div>
         </div>
 
-        {/* Full-Width BottomStatusBar (Figma Screen A/C/D/E/L/O1: 27px flush footer across entire window) */}
+        {/* Full-width desktop status bar */}
         <BottomStatusBar
+          preview={isFigmaDemo}
           activeTab={activeTab}
           onSelectTab={handleSelectTab}
           hotwordCount={isFigmaDemo ? 42 : null}
@@ -872,6 +892,7 @@ export function App() {
       </div>
 
       <CommandPalette
+        onMeetingCommand={mainContentHidden ? undefined : handleMeetingCommand}
         open={commandPaletteOpen}
         onOpenChange={setCommandPaletteOpen}
         onSelectTab={handleSelectTab}
@@ -881,6 +902,7 @@ export function App() {
       />
 
       <HelpCenterModal
+        onOpenCommands={() => setCommandPaletteOpen(true)}
         onOpenSettings={openSettings}
         open={helpCenterOpen}
         appVersion={appVersion}

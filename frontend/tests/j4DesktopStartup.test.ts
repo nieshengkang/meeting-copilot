@@ -11,7 +11,7 @@ const data = path.join(root, 'Meeting Copilot', 'data');
 const ipc = Object.assign(new EventEmitter(), { handle: vi.fn(), removeHandler: vi.fn() });
 const app = Object.assign(new EventEmitter(), {
   commandLine: { appendSwitch: vi.fn() }, setAppUserModelId: vi.fn(), setName: vi.fn(), setPath: vi.fn(),
-  isPackaged: true, getVersion: () => '1.15.2', requestSingleInstanceLock: () => true, quit: vi.fn(),
+  isPackaged: true, getVersion: () => '1.15.3', requestSingleInstanceLock: () => true, quit: vi.fn(),
   getPath: (key: string) => key === 'appData' ? root : path.join(root, 'Meeting Copilot'),
   whenReady: () => ({ then: (callback: () => Promise<void>) => { boot = callback; } }),
 });

@@ -217,6 +217,7 @@ describe('Wave 18 speaker recluster suggestion diff (M18-FE-002)', () => {
     const mocks = setup();
     render(<MeetingPage />);
 
+    fireEvent.click(screen.getByTestId('speaker-status'));
     fireEvent.click(screen.getByTestId('recluster-btn'));
 
     await waitFor(() => {
@@ -278,6 +279,7 @@ describe('Wave 18 speaker recluster suggestion diff (M18-FE-002)', () => {
     });
     render(<MeetingPage />);
 
+    fireEvent.click(screen.getByTestId('speaker-status'));
     fireEvent.click(screen.getByTestId('recluster-btn'));
 
     await waitFor(() => {
@@ -291,6 +293,7 @@ describe('Wave 18 speaker recluster suggestion diff (M18-FE-002)', () => {
     const mocks = setup();
     render(<MeetingPage />);
 
+    fireEvent.click(screen.getByTestId('speaker-status'));
     fireEvent.click(screen.getByTestId('recluster-btn'));
     await waitFor(() => {
       expect(screen.getByTestId('recluster-accept-btn')).toBeInTheDocument();
@@ -327,6 +330,7 @@ describe('Wave 18 speaker recluster suggestion diff (M18-FE-002)', () => {
     const mocks = setup();
     render(<MeetingPage />);
 
+    fireEvent.click(screen.getByTestId('speaker-status'));
     fireEvent.click(screen.getByTestId('recluster-btn'));
     await waitFor(() => {
       expect(screen.getByTestId('recluster-discard-btn')).toBeInTheDocument();
@@ -385,6 +389,7 @@ describe('Wave 18 speaker recluster suggestion diff (M18-FE-002)', () => {
     });
     render(<MeetingPage />);
 
+    fireEvent.click(screen.getByTestId('speaker-status'));
     fireEvent.click(screen.getByTestId('recluster-btn'));
 
     await waitFor(() => {
@@ -401,6 +406,7 @@ describe('Wave 18 speaker recluster suggestion diff (M18-FE-002)', () => {
     });
     render(<MeetingPage />);
 
+    fireEvent.click(screen.getByTestId('speaker-status'));
     fireEvent.click(screen.getByTestId('recluster-btn'));
     await waitFor(() => {
       expect(screen.getByTestId('recluster-accept-btn')).toBeInTheDocument();
@@ -438,6 +444,7 @@ describe('Wave 18 speaker recluster suggestion diff (M18-FE-002)', () => {
     });
     render(<MeetingPage />);
 
+    fireEvent.click(screen.getByTestId('speaker-status'));
     fireEvent.click(screen.getByTestId('recluster-btn'));
     await waitFor(() => {
       expect(screen.getByTestId('recluster-suggestion-utt_1')).toBeInTheDocument();

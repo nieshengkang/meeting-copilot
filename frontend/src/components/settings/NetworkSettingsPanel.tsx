@@ -31,17 +31,17 @@ const NETWORK_MODES: ReadonlyArray<{
 }> = [
   {
     value: 'auto',
-    label: '自动推荐',
+    label: '自动 · 直连优先',
     desc: '优先直连，网络异常时自动回退系统代理（鉴权失败不重试）。',
   },
   {
     value: 'direct',
-    label: '强制直连',
+    label: '仅直连',
     desc: '直接连接服务商，忽略系统与环境变量代理。',
   },
   {
     value: 'system',
-    label: '系统代理',
+    label: '使用系统代理',
     desc: '使用操作系统代理设置，修改后需重启本地引擎生效。',
   },
   {
@@ -277,75 +277,27 @@ export function NetworkSettingsPanel() {
       <SettingsPageHeader
         title="网络"
         description="配置联网方式与代理，仅对本机生效且不随导出包迁移"
-        actions={
-          <Button
-            variant="secondary"
-            size="sm"
-            data-testid="settings-network-diagnose-btn"
-            disabled={!apiClient || networkDiagnosticsLoading}
-            onClick={() => void handleDiagnose()}
-          >
-            {networkDiagnosticsLoading ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-brand" />
-            ) : (
-              <Activity className="h-3.5 w-3.5 text-ink-secondary" />
-            )}
-            <span>{networkDiagnosticsLoading ? '诊断中…' : '网络诊断'}</span>
-          </Button>
-        }
       />
-
-      <SettingsSurface>
-        {/* Group 1: 连接方式 */}
-        <SettingsGroup title="连接方式">
-          <div
-            role="group"
-            aria-label="网络连接方式"
-            className="grid grid-cols-2 gap-1 rounded-[8px] bg-subtle p-[3px] sm:grid-cols-4"
-          >
-            {NETWORK_MODES.map((mode) => {
-              const active = settings.network.mode === mode.value;
-              return (
-                <button
-                  key={mode.value}
-                  type="button"
-                  data-testid={`settings-network-mode-${mode.value}`}
-                  aria-pressed={active}
-                  onClick={() => updateNetwork({ mode: mode.value })}
-                  className={cn(
-                    'flex h-[34px] items-center justify-center gap-2 rounded-[6px] px-3 text-[12.5px] leading-[18px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40',
-                    active
-                      ? 'bg-surface font-medium text-brand shadow-soft'
-                      : 'font-normal text-ink-secondary hover:text-ink-primary',
-                  )}
-                >
-                  <span
-                    className={cn(
-                      'inline-flex h-[12px] w-[12px] shrink-0 items-center justify-center rounded-full border-[1.5px]',
-                      active ? 'border-brand' : 'border-border-soft bg-surface',
-                    )}
-                    aria-hidden="true"
-                  >
-                    {active ? (
-                      <span className="h-[6px] w-[6px] rounded-full bg-brand" />
-                    ) : null}
-                  </span>
-                  <span className="truncate">{mode.label}</span>
-                </button>
-              );
-            })}
-          </div>
-          <p className="mt-2.5 text-[12px] leading-[18px] text-ink-secondary">
-            {activeModeMeta.desc}
-          </p>
-        </SettingsGroup>
-
+      <SettingsSurface className="ling-settings-list">
+        <SettingsRow
+          label="连接策略"
+          description={activeModeMeta.desc}
+          control={
+            <select className={SETTINGS_SELECT_CLASS} aria-label="网络连接方式"
+              value={settings.network.mode}
+              onChange={e => updateNetwork({ mode: e.target.value as NetworkMode })}>
+              {NETWORK_MODES.map(mode => (
+                <option key={mode.value} value={mode.value}>{mode.label}</option>
+              ))}
+            </select>
+          }
+        />
         {/* Group 2a: 系统代理检测（auto / system 模式） */}
         {needsSystemProxy ? (
-          <SettingsGroup title="系统代理" contentClassName="mt-1">
+          <div>
             <SettingsRow
-              label="检测当前系统代理"
-              description="读取操作系统代理配置；若企业按域名分流，建议改用自定义代理。"
+              label="系统代理"
+              description="读取操作系统代理配置。按域名分流时可改用自定义代理。"
               control={
                 <Button
                   variant="secondary"
@@ -357,7 +309,7 @@ export function NetworkSettingsPanel() {
                   <RefreshCw
                     className={cn('h-3.5 w-3.5', resolvingSystemProxy && 'animate-spin')}
                   />
-                  <span>{resolvingSystemProxy ? '检测中…' : '检测系统代理'}</span>
+                  <span>{resolvingSystemProxy ? '检测中…' : '检测'}</span>
                 </Button>
               }
             />
@@ -384,7 +336,7 @@ export function NetworkSettingsPanel() {
                 <span className="text-ink-primary">{systemProxyInfo.message}</span>
               </SettingsNoticeStrip>
             ) : null}
-          </SettingsGroup>
+          </div>
         ) : null}
 
         {/* Group 2b: 自定义代理服务器（custom 模式） */}
@@ -424,7 +376,7 @@ export function NetworkSettingsPanel() {
                     value={proxyHost}
                     onChange={(e) => applyProxyEndpoint({ host: e.target.value })}
                     placeholder="例如 proxy.company.local"
-                    className="h-[34px] w-full sm:w-[320px]"
+                    className="h-9 w-full sm:w-[240px]"
                   />
                 }
               />
@@ -462,7 +414,7 @@ export function NetworkSettingsPanel() {
                     onChange={(e) => updateNetwork({ proxy_username: e.target.value })}
                     placeholder="可选"
                     autoComplete="off"
-                    className="h-[34px] w-full sm:w-[320px]"
+                    className="h-9 w-full sm:w-[240px]"
                   />
                 }
               />
@@ -537,11 +489,10 @@ export function NetworkSettingsPanel() {
         ) : null}
 
         {/* Group 3: 直连例外 */}
-        <SettingsGroup title="直连例外" contentClassName="mt-1">
           <SettingsRow
             htmlFor="network-no-proxy"
-            label="直连地址列表"
-            description="本地回环地址始终直连；支持域名后缀与内网网段，以逗号分隔。"
+            label="直连例外"
+            description="本机回环地址始终直连。用逗号分隔域名后缀或内网网段。"
             control={
               <Input
                 id="network-no-proxy"
@@ -550,11 +501,30 @@ export function NetworkSettingsPanel() {
                 value={settings.network.no_proxy}
                 onChange={(e) => updateNetwork({ no_proxy: e.target.value })}
                 placeholder="例如 .company.internal"
-                className="h-[34px] w-full sm:w-[320px]"
+                className="h-9 w-full sm:w-[240px]"
               />
             }
           />
-        </SettingsGroup>
+        <SettingsRow
+          label="连通性诊断"
+          description="分阶段检查域名解析、连接、安全握手与接口响应。"
+          control={
+            <Button
+              variant="secondary"
+              size="sm"
+              data-testid="settings-network-diagnose-btn"
+              disabled={!apiClient || networkDiagnosticsLoading}
+              onClick={() => void handleDiagnose()}
+            >
+              {networkDiagnosticsLoading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-brand" />
+              ) : (
+                <Activity className="h-3.5 w-3.5 text-ink-secondary" />
+              )}
+              <span>{networkDiagnosticsLoading ? '诊断中…' : '网络诊断'}</span>
+            </Button>
+          }
+        />
 
         {/* Group 4: 诊断结果（仅在发起诊断或出错后显示，合并为单组无重复） */}
         {networkDiagnosticsError || networkDiagnostics ? (
@@ -634,25 +604,24 @@ export function NetworkSettingsPanel() {
           </SettingsGroup>
         ) : null}
 
-        {/* Surface Footer: 保存状态 + 重启引擎 */}
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-subtle/40 px-6 py-3.5">
-          <span className="text-[12px] text-ink-secondary">
-            仅本机生效，不随配置导出 ·{' '}
-            {saving ? '正在保存…' : dirty ? '待自动保存' : '已保存'}
-          </span>
-          <Button
-            variant="secondary"
-            size="sm"
-            data-testid="settings-network-restart-engine"
-            disabled={restartingEngine}
-            onClick={() => void handleRestartEngine()}
-          >
-            <RefreshCw
-              className={cn('h-3.5 w-3.5', restartingEngine && 'animate-spin')}
-            />
-            <span>{restartingEngine ? '重启中…' : '重启引擎生效'}</span>
-          </Button>
-        </div>
+        <SettingsRow
+          label="应用网络配置"
+          description={`网络策略仅在本机生效 · ${saving ? '正在保存…' : dirty ? '待自动保存' : '已保存'}`}
+          control={
+            <Button
+              variant="secondary"
+              size="sm"
+              data-testid="settings-network-restart-engine"
+              disabled={restartingEngine}
+              onClick={() => void handleRestartEngine()}
+            >
+              <RefreshCw
+                className={cn('h-3.5 w-3.5', restartingEngine && 'animate-spin')}
+              />
+              <span>{restartingEngine ? '重启中…' : '重启引擎生效'}</span>
+            </Button>
+          }
+        />
       </SettingsSurface>
     </div>
   );

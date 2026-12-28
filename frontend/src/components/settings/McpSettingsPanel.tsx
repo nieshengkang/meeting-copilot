@@ -110,7 +110,7 @@ const TOOL_VISUAL_META: Record<
     icon: MessageSquareText,
     tileClass: 'from-sky-500/18 via-cyan-400/10 to-blue-400/18 border-sky-200/80 dark:border-sky-500/30',
     iconClass: 'text-sky-600 dark:text-sky-400',
-    zhTitle: '逐句转写',
+    zhTitle: '逐句转写 · 每页最多 200 句',
     zhDesc: '分页读取会议转写记录，每页最多 200 句',
   },
   get_summary: {
@@ -124,14 +124,14 @@ const TOOL_VISUAL_META: Record<
     icon: Search,
     tileClass: 'from-cyan-500/18 via-teal-400/10 to-sky-400/18 border-cyan-200/80 dark:border-cyan-500/30',
     iconClass: 'text-cyan-600 dark:text-cyan-400',
-    zhTitle: '转写搜索',
+    zhTitle: '跨会议搜索转写',
     zhDesc: '按关键词跨会议全文检索历史转写内容',
   },
   search_kb: {
     icon: BookOpen,
     tileClass: 'from-emerald-500/18 via-teal-400/10 to-green-400/18 border-emerald-200/80 dark:border-emerald-500/30',
     iconClass: 'text-emerald-600 dark:text-emerald-400',
-    zhTitle: '知识库检索',
+    zhTitle: '知识库检索 · 本机 BM25',
     zhDesc: '仅做本地 BM25 关键词检索，不联网、不调向量',
   },
   list_terms: {
@@ -145,7 +145,7 @@ const TOOL_VISUAL_META: Record<
     icon: BarChart3,
     tileClass: 'from-teal-500/18 via-emerald-400/10 to-cyan-400/18 border-teal-200/80 dark:border-teal-500/30',
     iconClass: 'text-teal-600 dark:text-teal-400',
-    zhTitle: '用量统计',
+    zhTitle: '本机用量统计',
     zhDesc: '查看本地用量汇总（总量 / 按服务商模型 / 按日）',
   },
 };
@@ -304,10 +304,11 @@ export function McpSettingsPanel() {
   const hasMcpBridge = Boolean(bridge?.getMcpConfigInfo && bridge?.testMcpConnection);
 
   const [configInfo, setConfigInfo] = useState<McpConfigInfo | null>(null);
+  const launchCommand = configInfo ? [configInfo.command, ...configInfo.args].join(' ') : null;
   const [configError, setConfigError] = useState<string | null>(null);
   const [loadingConfig, setLoadingConfig] = useState(false);
 
-  const [page, setPage] = useState<'test' | 'config'>('test');
+  const [page, setPage] = useState<'tools' | 'test' | 'config'>('tools');
   const [testing, setTesting] = useState(false);
   const [probeResult, setProbeResult] = useState<McpProbeResult | null>(null);
 
@@ -468,23 +469,17 @@ export function McpSettingsPanel() {
   );
 
   return (
-    <div data-testid="settings-panel-mcp" className="space-y-4">
-      <section className="ling-mcp-hero relative rounded-2xl border border-hairline p-5">
+    <div data-testid="settings-panel-mcp" className="rounded-2xl border border-hairline bg-surface px-5 py-1 shadow-soft">
+      <section className="ling-mcp-hero relative">
         <div className="relative z-10">
-          {/* Hero Header */}
-          <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 py-4">
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-gradient-to-br from-[#2468F2] to-[#5B5CE6] text-white shadow-[0_6px_16px_rgba(36,104,242,0.3)]">
-                  <PlugZap className="h-4 w-4" />
-                </span>
-                <h2 className="text-[17px] font-semibold tracking-tight text-ink-primary">
-                  本地只读 MCP Server
-                </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm font-semibold text-ink-primary">本地只读 MCP Server</h2>
                 <span role="status">{statusBadge}</span>
               </div>
-              <p className="mt-1.5 pl-[42px] text-xs leading-relaxed text-ink-secondary">
-                仅向受信任的客户端提供配置。进程按需启动，只读访问本机数据，不监听网络端口。
+              <p className="mt-1 text-[13px] text-ink-muted">
+                由可信客户端单独启动。使用 stdio，不监听端口，无需 Token。
               </p>
             </div>
 
@@ -506,7 +501,7 @@ export function McpSettingsPanel() {
                 data-testid="mcp-test-connection-btn"
                 disabled={!hasMcpBridge || testing}
                 onClick={() => void handleTestConnection()}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-gradient-to-r from-[#2468F2] to-[#3B82F6] px-4 text-xs font-semibold text-white shadow-[0_8px_20px_-4px_rgba(36,104,242,0.45)] transition-all hover:-translate-y-[0.5px] hover:shadow-[0_10px_24px_-4px_rgba(36,104,242,0.55)] disabled:translate-y-0 disabled:opacity-55"
+                className="ling-settings-tool disabled:opacity-55"
               >
                 {testing ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -518,18 +513,6 @@ export function McpSettingsPanel() {
             </div>
           </div>
 
-          {!hasMcpBridge ? (
-            <div
-              data-testid="mcp-bridge-unavailable"
-              className="mt-4 flex items-start gap-2 rounded-[12px] border border-amber-300/60 bg-amber-50/85 px-3.5 py-2.5 text-xs text-amber-800 backdrop-blur-md dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
-            >
-              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>
-                当前为浏览器预览环境，MCP 自检与本机路径探测仅在 Electron 桌面客户端中可用。
-              </span>
-            </div>
-          ) : null}
-
           {configError ? (
             <div
               role="alert"
@@ -540,9 +523,9 @@ export function McpSettingsPanel() {
             </div>
           ) : null}
 
-          <div className="mt-4">
+          <div hidden={page === 'tools'} className="my-4">
             <SettingsTabs value={page} onChange={setPage} label="MCP 接入"
-              options={[['test', '本机自检'], ['config', '客户端配置']]} />
+              options={[['tools', '只读工具'], ['test', '本机自检'], ['config', '客户端配置']]} />
           </div>
           <div hidden={page !== 'test'}>
           {/* Floating 3D-feel 3-Node Topology Stage */}
@@ -924,24 +907,29 @@ export function McpSettingsPanel() {
       </div>
 
       <div>
-        <section hidden={page !== 'test'} className="rounded-[16px] border border-hairline bg-surface p-5 shadow-soft">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Wrench className="h-4 w-4 text-brand dark:text-brand-hover" />
-              <h3 className="text-[14.5px] font-semibold text-ink-primary">只读工具列表</h3>
-            </div>
-            {probeResult?.ok ? (
-              <Badge variant="success" size="sm" shape="pill">
-                上次自检 tools/list · {probeResult.toolCount} 个
-              </Badge>
-            ) : (
-              <Badge variant="default" size="sm" shape="pill">
-                自检后自动枚举
-              </Badge>
+        <section hidden={page === 'config'}>
+          <div className="my-2 flex flex-wrap items-center gap-3 rounded-xl bg-subtle px-4 py-3">
+            <PlugZap size={16} />
+            <code className="min-w-0 flex-1 truncate text-[13px]" data-testid="mcp-launch-command"
+              title={launchCommand ?? '安装包启动器名称，本机路径尚未读取'}>
+              {launchCommand ?? 'meeting-copilot-mcp.cmd'}
+            </code>
+            {launchCommand && (
+              <button type="button" className="text-brand" title="复制本机启动命令"
+                onClick={() => void handleCopy('command', launchCommand, '启动命令')}>
+                {copiedKey === 'command' ? <Check size={15} /> : <Copy size={15} />}
+              </button>
             )}
+            <Badge variant={probeResult?.ok ? 'success' : 'default'} size="sm" shape="pill">
+              {probeResult?.ok ? `本机自检 · ${probeResult.toolCount} 个工具` :
+                `内置说明 · ${Object.keys(TOOL_VISUAL_META).length} 个只读工具`}
+            </Badge>
+            <button type="button" className="text-[13px] text-brand hover:underline"
+              onClick={() => setPage('config')}>客户端配置</button>
           </div>
-
-          {probeResult?.ok && probeResult.tools.length > 0 ? (
+          {probeResult?.ok && !probeResult.tools.length ? (
+            <p className="py-4 text-sm text-ink-muted">本机自检未返回任何工具。</p>
+          ) : probeResult?.ok ? (
             <div
               data-testid="mcp-tools-list"
               className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2"
@@ -987,29 +975,41 @@ export function McpSettingsPanel() {
               })}
             </div>
           ) : (
-            <div data-testid="mcp-tools-empty" className="mt-4">
-              <div className="grid grid-cols-2 gap-2.5">
-                {Array.from({ length: 6 }).map((_, i) => (
-                  <div
-                    key={i}
-                    className={cn(
-                      'flex items-center gap-2.5 rounded-[12px] border border-hairline bg-[#F7F9FC] p-3 dark:bg-subtle/35',
-                      testing && 'animate-pulse',
-                    )}
-                  >
-                    <span className="h-8 w-8 shrink-0 rounded-[9px] bg-border-soft/55" />
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                      <div className="h-2.5 w-2/3 rounded bg-border-soft/65" />
-                      <div className="h-2 w-full rounded bg-border-soft/45" />
+            <div data-testid="mcp-tools-empty">
+              <div className="ling-mcp-tools" aria-label="默认只读工具说明">
+                {Object.entries(TOOL_VISUAL_META).map(([name, meta]) => (
+                  <div key={name} title={meta.zhDesc}
+                    className="flex items-center gap-3 py-[17px]">
+                    <span className={cn('grid h-9 w-9 place-items-center rounded-[10px] bg-gradient-to-br', meta.tileClass)}>
+                      <meta.icon size={18} className={meta.iconClass} />
+                    </span>
+                    <div className="min-w-0">
+                      <b className="block text-sm">{meta.zhTitle}</b>
+                      <code className="text-xs text-ink-muted">{name}</code>
                     </div>
                   </div>
                 ))}
               </div>
-              <p className="mt-3 text-center text-[11.5px] text-ink-muted">
-                {testing ? '正在读取本机工具列表…' : '点击「测试连接」，自检成功后将在这里显示服务返回的工具。'}
-              </p>
             </div>
           )}
+          <div className="my-3 flex items-center gap-3 rounded-xl bg-brand-soft p-4 text-[13px]">
+            <ShieldCheck size={18} className="shrink-0 text-brand" />
+            <div><strong className="text-brand">只授权可信客户端</strong>
+              <p className="mt-1 text-ink-secondary">可读取会议正文。不会提供原始音频路径、密钥、声纹、解释或追问记录。</p>
+            </div>
+          </div>
+          {!hasMcpBridge ? (
+            <div
+              data-testid="mcp-bridge-unavailable"
+              className="mb-2 flex items-start gap-2 text-xs text-ink-muted"
+            >
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>
+                当前为浏览器预览环境，MCP 自检与本机路径探测仅在 Electron 桌面客户端中可用。
+              </span>
+            </div>
+          ) : null}
+
         </section>
 
         {/* Right: Client Config Card + Security Boundary Pills */}
@@ -1110,9 +1110,7 @@ export function McpSettingsPanel() {
                       data-testid="mcp-command-value"
                       className="truncate font-mono text-[10.5px] text-ink-primary"
                     >
-                      {configInfo.args.length > 0
-                        ? `${configInfo.command} ${configInfo.args.join(' ')}`
-                        : configInfo.command}
+                      {launchCommand}
                     </code>
                     <button
                       type="button"
@@ -1120,9 +1118,7 @@ export function McpSettingsPanel() {
                       onClick={() =>
                         void handleCopy(
                           'command',
-                          configInfo.args.length > 0
-                            ? `${configInfo.command} ${configInfo.args.join(' ')}`
-                            : configInfo.command,
+                          launchCommand ?? configInfo.command,
                           '启动命令',
                         )
                       }

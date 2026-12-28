@@ -81,6 +81,34 @@ describe('M7-FE-002: RAG streaming follow scroll (jsdom unit/DOM behavior)', () 
     window.cancelAnimationFrame = originalCancelRaf;
   });
 
+  it('keeps a reviewed segment pinned, binds its ask, and can switch back to the complete stream', () => {
+    const ask = vi.fn();
+    const view = (segments: MeetingSegment[]) => (
+      <TooltipProvider>
+        <ExplainCardStream paged segments={segments} utterances={[]} verbosity="standard"
+          explainingNow={false} regeneratingSegmentIds={{}} feedbackSubmittingIds={{}} canTriggerExplain
+          onChangeVerbosity={vi.fn()} onExplainNow={vi.fn()} onRegenerate={vi.fn()}
+          onFeedback={vi.fn()} onAskSegment={ask} onClickCitation={vi.fn()} />
+      </TooltipProvider>
+    );
+    const a = makeSegment('a', 1, 'done', { talk: '第一段' });
+    const b = makeSegment('b', 2, 'done', { talk: '第二段' });
+    const c = makeSegment('c', 3, 'streaming', { talk: '第三段' });
+    const { rerender } = render(view([b, a]));
+    expect(screen.getByTestId('segment-card-b')).toBeVisible();
+    expect(screen.queryByTestId('segment-card-a')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '上一段' }));
+    rerender(view([a, b, c]));
+    fireEvent.click(screen.getByRole('button', { name: '追问原卡' }));
+    expect(ask).toHaveBeenCalledWith(a);
+    expect(screen.getByRole('button', { name: '上一段' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: '下一段' }));
+    fireEvent.click(screen.getByRole('button', { name: '下一段' }));
+    expect(screen.getByTestId('segment-card-c')).toHaveAttribute('data-follow-target', 'true');
+    fireEvent.click(screen.getByRole('button', { name: '连续滚动查看' }));
+    expect(screen.getAllByTestId(/^segment-card-/)).toHaveLength(3);
+  });
+
   it('aligns new streaming card header, follows section switch, pauses on scroll up, resumes on button click, and stops when done', () => {
     const scrollToSpy = vi.fn(function (this: HTMLElement, opts?: ScrollToOptions | number) {
       if (typeof opts === 'object' && opts && typeof opts.top === 'number') {

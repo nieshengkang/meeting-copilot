@@ -166,3 +166,16 @@ export function formatShortDate(isoDate: string): string {
   }
   return isoDate;
 }
+
+
+// Usage windows are UTC [start, end). Render the inclusive local calendar days.
+export function formatUsageWindow(from: string, to: string, offsetMinutes: number): string | null {
+  const start = Date.parse(from);
+  const end = Date.parse(to);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(offsetMinutes) || end <= start) return null;
+  const day = (time: number) => {
+    const date = new Date(time + offsetMinutes * 60000);
+    return (date.getUTCMonth() + 1) + '/' + date.getUTCDate();
+  };
+  return day(start) + ' – ' + day(end - 1);
+}

@@ -159,7 +159,14 @@ describe('M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign', ()
     });
 
     expect(screen.queryByTestId('kb-drag-overlay')).not.toBeInTheDocument();
+    expect(screen.getByTestId('kb-import-scope-notice')).toHaveTextContent(droppedFile.name);
+    expect(uploadSpy).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('kb-import-scope-cancel'));
+    expect(uploadSpy).not.toHaveBeenCalled();
+    fireEvent.drop(workspace, { dataTransfer: { files: [droppedFile] } });
+    fireEvent.click(screen.getByTestId('kb-import-scope-confirm'));
     await waitFor(() => {
+      expect(uploadSpy).toHaveBeenCalledTimes(1);
       expect(uploadSpy).toHaveBeenCalledWith('default', droppedFile, 'ask');
     });
 
@@ -180,6 +187,15 @@ describe('M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign', ()
     expect(await within(sheet).findByTestId('preview-chunk-chk_v3_1')).toHaveTextContent(
       '升级阈值调整为 5000 成长值。',
     );
+    fireEvent.click(within(sheet).getByRole('button', { name: '按分块查看' }));
+    expect(within(sheet).getByRole('button', { name: '完整原文' })).toBeVisible();
+    fireEvent.keyDown(within(sheet).getByRole('button', { name: '文档操作' }), { key: 'Enter' });
+    expect(await screen.findByRole('menuitem', { name: /重解析 会员等级PRD-V3.md/ })).toBeVisible();
+    fireEvent.click(screen.getByRole('menuitem', { name: /删除文档/ }));
+    const confirmation = await screen.findByTestId('delete-doc-dialog');
+    expect(confirmation).toHaveTextContent('会员等级PRD-V3.md');
+    fireEvent.click(within(confirmation).getByRole('button', { name: '取消' }));
+    expect(row).toBeInTheDocument();
   });
 
   it('GlossaryTab guards against async race conditions when rapidly switching between KBs', async () => {
@@ -571,6 +587,11 @@ describe('M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign', ()
     const targetUtterance = await screen.findByTestId('history-utterance-utt_mtg_earlier');
     expect(targetUtterance).toHaveAttribute('data-highlighted', 'true');
     expect(screen.getByTestId('history-selected-title')).toHaveTextContent('上月架构评审');
+    const exportTrigger = screen.getByRole('button', { name: '导出转写' });
+    fireEvent.keyDown(exportTrigger, { key: 'Enter' });
+    const menu = await screen.findByRole('menu');
+    expect(within(menu).getAllByRole('menuitem')).toHaveLength(4);
+    fireEvent.keyDown(menu, { key: 'Escape' });
 
     // Clearing search restores the date-grouped meeting list
     fireEvent.click(screen.getByTestId('history-clear-search-btn'));

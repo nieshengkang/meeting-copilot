@@ -304,18 +304,26 @@ function createFigmaDemoApiClient(): LocalCoreApiClient {
         return DEMO_EXCEL_PREVIEW;
       }
       const doc = DEMO_DOCS.find((d) => d.id === docId) ?? DEMO_DOCS[0];
+      const rule = '核心支付链路风控超时超过 200ms 时默认降级放行，并同步触发异步审计告警。';
+      const whitelist = '4.1 白名单配置：单租户最多维护 500 个豁免商户 ID，修改后 5 秒内同步至各风控节点缓存。';
       return {
         document: doc,
-        content_md: `# ${doc.filename}\n\n核心支付链路风控超时超过 200ms 时默认降级放行，并同步触发异步审计告警。`,
+        content_md: `# ${doc.filename}\n\n${rule}${doc.id === 'doc_1' ? '\n\n' + whitelist : ''}`,
         chunks: [
           {
-            id: `chk_${doc.id}_1`,
+            id: doc.id === 'doc_1' ? 'chk_demo_32' : `chk_${doc.id}_1`,
             chunk_index: 0,
             heading_path: '§3.2 降级策略',
-            content:
-              '核心支付链路风控超时超过 200ms 时默认降级放行，并同步触发异步审计告警。',
-            char_count: 42,
+            content: rule,
+            char_count: rule.length,
           },
+          ...(doc.id === 'doc_1' ? [{
+            id: 'chk_demo_41',
+            chunk_index: 1,
+            heading_path: '§4.1',
+            content: whitelist,
+            char_count: whitelist.length,
+          }] : []),
         ],
       };
     },
@@ -538,7 +546,7 @@ export function seedFigmaScreenADemo(): void {
       token: 'demo-token',
       mode: 'managed',
       state: 'ready',
-      version: '1.15.2',
+      version: '1.15.3',
       runtimeProfile: 'production',
       error: null,
     },
@@ -547,7 +555,7 @@ export function seedFigmaScreenADemo(): void {
       backendState: 'ready',
       mode: 'managed',
       runtimeProfile: 'production',
-      version: '1.15.2',
+      version: '1.15.3',
       dataDir: 'local',
       encryptionAvailable: true,
       lastSecretSyncAt: Date.now(),

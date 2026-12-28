@@ -5,16 +5,17 @@ import {
   Check,
   CheckSquare,
   ChevronDown,
+  ChevronRight,
   Clock,
   Copy,
   Download,
+  AudioLines,
   Edit3,
   FileText,
   GitMerge,
   Loader2,
   MessageSquare,
   CalendarDays,
-  MoreHorizontal,
   Radio,
   RefreshCw,
   Save,
@@ -332,6 +333,10 @@ type MeetingHeader = Pick<HistoryMeetingItem, 'id' | 'title' | 'started_at' | 's
   Partial<Pick<HistoryMeetingItem, 'duration_s' | 'speaker_count'>>;
 
 const HISTORY_PAGE_SIZE = 50;
+
+function timelineTime(ms: number) {
+  return formatDurationMs(ms).replace(/^00:/, '');
+}
 
 export function HistoryPage({
   initialMeetingId = null,
@@ -1460,6 +1465,40 @@ export function HistoryPage({
   };
 
   const hasSummary = Boolean(summary);
+  const transcriptFormats = (
+    <>
+        <DropdownMenuLabel>转写</DropdownMenuLabel>
+        <DropdownMenuItem
+          data-testid="history-export-transcript-srt"
+          onSelect={() => void handleExportTranscript('srt')}
+        >
+          <span>SRT 字幕</span>
+          <DropdownMenuShortcut>.srt</DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          data-testid="history-export-transcript-vtt"
+          onSelect={() => void handleExportTranscript('vtt')}
+        >
+          <span>VTT 字幕</span>
+          <DropdownMenuShortcut>.vtt</DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          data-testid="history-export-transcript-txt"
+          onSelect={() => void handleExportTranscript('txt')}
+        >
+          <span>纯文本</span>
+          <DropdownMenuShortcut>.txt</DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          data-testid="history-export-transcript-md"
+          onSelect={() => void handleExportTranscript('md')}
+        >
+          <span>Markdown</span>
+          <DropdownMenuShortcut>.md</DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <div className="m-1 rounded-lg bg-canvas px-3 py-2 text-xs text-ink-secondary">本机生成，不含解释与追问记录。待办请从「行动项」导出。</div>
+    </>
+  );
   const exportMenu = (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -1512,36 +1551,7 @@ export function HistoryPage({
           <DropdownMenuShortcut>.pdf</DropdownMenuShortcut>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuLabel>转写</DropdownMenuLabel>
-        <DropdownMenuItem
-          data-testid="history-export-transcript-srt"
-          onSelect={() => void handleExportTranscript('srt')}
-        >
-          <span>SRT 字幕</span>
-          <DropdownMenuShortcut>.srt</DropdownMenuShortcut>
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          data-testid="history-export-transcript-vtt"
-          onSelect={() => void handleExportTranscript('vtt')}
-        >
-          <span>VTT 字幕</span>
-          <DropdownMenuShortcut>.vtt</DropdownMenuShortcut>
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          data-testid="history-export-transcript-txt"
-          onSelect={() => void handleExportTranscript('txt')}
-        >
-          <span>纯文本</span>
-          <DropdownMenuShortcut>.txt</DropdownMenuShortcut>
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          data-testid="history-export-transcript-md"
-          onSelect={() => void handleExportTranscript('md')}
-        >
-          <span>Markdown</span>
-          <DropdownMenuShortcut>.md</DropdownMenuShortcut>
-        </DropdownMenuItem>
-        <div className="m-1 rounded-lg bg-canvas px-3 py-2 text-xs text-ink-secondary">本机生成，不含解释与追问记录。待办请从「行动项」导出。</div>
+        {transcriptFormats}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -1551,39 +1561,11 @@ export function HistoryPage({
       <div className="ling-history flex min-h-0 flex-1 flex-col">
         <div data-testid="history-page" className="ling-history-layout">
         <aside aria-label="历史会议列表" data-testid="history-sidebar" className="ling-history-list">
-          <div className="mb-[14px] flex items-center justify-between">
-            <h2 className="text-[17px] font-bold leading-[24px] text-ink-primary">
-              会议列表
-            </h2>
-
-            <div className="flex items-center gap-2">
-              <span className="tabular-nums-strict text-[12px] font-medium leading-[16px] text-ink-muted">
-                {totalMeetings} 场
-              </span>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    data-testid="refresh-history-btn"
-                    disabled={!apiClient || loadingList}
-                    onClick={() => void loadMeetings()}
-                    aria-label="刷新列表"
-                    className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] text-ink-muted transition-colors hover:bg-subtle hover:text-ink-primary disabled:opacity-40"
-                  >
-                    <RefreshCw
-                      className={cn('h-3.5 w-3.5', loadingList && 'animate-spin')}
-                    />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent side="bottom">刷新会议列表</TooltipContent>
-              </Tooltip>
-            </div>
-          </div>
-
           <div className="ling-list-mode">
             <button
               type="button"
               data-testid="history-sidebar-mode-meetings"
+              title={`共 ${totalMeetings} 场`}
               aria-pressed={viewMode === 'meetings'}
               onClick={() => setViewMode('meetings')}
               className={cn(
@@ -1631,9 +1613,9 @@ export function HistoryPage({
           </div>
           <form
             onSubmit={(e) => void handleRunSearch(e)}
-            className="my-3"
+            className="my-[14px]"
           >
-            <div className="relative flex h-[36px] items-center rounded-[8px] border border-hairline bg-canvas px-[12px] transition-colors focus-within:border-brand focus-within:bg-surface">
+            <div className="relative flex h-[36px] items-center rounded-[10px] border border-hairline bg-surface px-2 transition-colors focus-within:border-brand focus-within:bg-surface">
               <input
                 type="text"
                 data-testid="history-search-input"
@@ -1650,6 +1632,25 @@ export function HistoryPage({
                 aria-label="搜索转写或人话解释"
                 className="min-w-0 flex-1 bg-transparent text-[13px] leading-[18px] text-ink-primary placeholder:text-ink-muted focus:outline-none"
               />
+              {!searchQuery && searchSubmittedQuery === null && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    data-testid="refresh-history-btn"
+                    disabled={!apiClient || loadingList}
+                    onClick={() => void loadMeetings()}
+                    aria-label="刷新列表"
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-[6px] text-ink-muted transition-colors hover:bg-subtle hover:text-ink-primary disabled:opacity-40"
+                  >
+                    <RefreshCw
+                      className={cn('h-3.5 w-3.5', loadingList && 'animate-spin')}
+                    />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">刷新会议列表 · 共 {totalMeetings} 场</TooltipContent>
+              </Tooltip>
+              )}
               {searchQuery.length > 0 || searchSubmittedQuery !== null ? (
                 <button
                   type="button"
@@ -1666,7 +1667,7 @@ export function HistoryPage({
                 data-testid="history-search-btn"
                 disabled={!apiClient || searching || !searchQuery.trim()}
                 aria-label="全文搜索"
-                className="ml-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] text-ink-muted transition-colors hover:bg-subtle hover:text-brand disabled:opacity-35"
+                className="order-first mr-2 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] text-ink-muted transition-colors hover:bg-subtle hover:text-brand"
               >
                 {searching ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-brand" />
@@ -1766,7 +1767,7 @@ export function HistoryPage({
                       key={group.key}
                       data-testid={`history-date-group-${group.key}`}
                     >
-                      <div className="sticky top-0 z-10 flex items-center justify-between bg-surface/95 px-2 py-1 text-[11px] font-medium text-ink-muted backdrop-blur-[2px]">
+                      <div className="sr-only">
                         <span>{group.label}</span>
                         <span className="tabular-nums-strict">{group.items.length}</span>
                       </div>
@@ -1780,7 +1781,7 @@ export function HistoryPage({
                               key={item.id}
                               data-testid={`history-meeting-item-${item.id}`}
                               className={cn(
-                                'group relative flex items-start gap-1 rounded-xl p-3 transition-colors',
+                                'group relative flex items-start gap-1 rounded-xl px-3 py-4 transition-colors',
                                 selected
                                   ? 'bg-brand-soft'
                                   : 'bg-surface hover:bg-subtle',
@@ -1796,6 +1797,7 @@ export function HistoryPage({
                                   setHighlightedUtteranceId(null);
                                   setHighlightedSegmentId(null);
                                 }}
+                                title={item.has_summary ? '已有纪要' : undefined}
                                 className="min-w-0 flex-1 rounded-lg text-left focus-visible:ring-2 focus-visible:ring-brand/40"
                               >
                                 <div className="flex flex-wrap items-center gap-1.5">
@@ -1833,24 +1835,24 @@ export function HistoryPage({
                                 </div>
 
                                 <div className="mt-2 flex flex-wrap items-center justify-between gap-1">
-                                  <div className="tabular-nums-strict flex min-w-0 flex-wrap items-center gap-x-1 text-xs leading-[16px] text-ink-muted">
+                                  <div className="tabular-nums-strict flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs leading-[16px] text-ink-muted">
+                                    <CalendarDays size={14} />
                                     <span>
-                                      {formatCompactRowTime(item.started_at, group.key)}
+                                      {group.label} {formatCompactRowTime(item.started_at, group.key)}
                                     </span>
-                                    <span>·</span>
+                                    <Clock size={14} />
                                     <span>
                                       {(item.duration_s ?? 0) >= 60
                                         ? `${Math.max(1, Math.round((item.duration_s ?? 0) / 60))} 分钟`
                                         : `${Math.max(0, Math.round(item.duration_s ?? 0))} 秒`}
                                     </span>
-                                    <span>·</span>
-                                    <span>{item.speaker_count} 人</span>
+                                    <span className="sr-only">{item.speaker_count} 人</span>
                                   </div>
 
                                   {item.has_summary ? (
                                     <span
                                       data-testid={`summary-badge-${item.id}`}
-                                      className="shrink-0 rounded-[5px] bg-success-soft px-[7px] py-[1px] text-[10.5px] font-medium leading-[16px] text-status-success"
+                                      className="sr-only text-xs text-status-success"
                                     >
                                       已有纪要
                                     </span>
@@ -1858,6 +1860,7 @@ export function HistoryPage({
                                 </div>
                               </button>
 
+                              <ChevronRight size={15} className={cn("absolute right-4 top-5 pointer-events-none group-hover:opacity-0 group-focus-within:opacity-0", selected ? 'text-brand' : 'text-ink-muted')} />
                               <Tooltip>
                                 <TooltipTrigger asChild>
                                   <button
@@ -1931,21 +1934,7 @@ export function HistoryPage({
             <>
               <header className="ling-history-hero" data-testid="history-hero-card">
                 <div className="min-w-0 flex-1">
-                    <h1
-                      data-testid="history-selected-title"
-                      title={selectedMeeting.title || selectedMeeting.id}
-                      className="truncate text-[22px] font-bold leading-[30px] tracking-tight text-ink-primary"
-                    >
-                      {selectedMeeting.title || selectedMeeting.id}
-                    </h1>
-                    <div className="ling-history-meta">
-                      <span><CalendarDays size={15} />{formatIsoTime(selectedMeeting.started_at)}</span>
-                      {selectedMeeting.duration_s != null && (
-                        <span><Clock size={15} />时长 {formatDurationMs(selectedMeeting.duration_s * 1000)}</span>
-                      )}
-                      {selectedMeeting.speaker_count != null && (
-                        <span><Users size={15} />{selectedMeeting.speaker_count} 位说话人</span>
-                      )}
+                    <div className="mb-2 text-xs">
                       {selectedMeeting.source_mode === 'mock' ? (
                         <Badge
                           variant="warning"
@@ -1966,6 +1955,23 @@ export function HistoryPage({
                       ) : (
                         <span>来源未知</span>
                       )}
+                    </div>
+                    <h1
+                      data-testid="history-selected-title"
+                      title={selectedMeeting.title || selectedMeeting.id}
+                      className="truncate text-[23px] font-bold leading-[30px] tracking-tight text-ink-primary"
+                    >
+                      {selectedMeeting.title || selectedMeeting.id}
+                    </h1>
+                    <div className="ling-history-meta">
+                      <span><CalendarDays size={15} />{formatIsoTime(selectedMeeting.started_at)}</span>
+                      {selectedMeeting.duration_s != null && (
+                        <span><Clock size={15} />时长 {formatDurationMs(selectedMeeting.duration_s * 1000)}</span>
+                      )}
+                      {selectedMeeting.speaker_count != null && (
+                        <span><Users size={15} />{selectedMeeting.speaker_count} 位说话人</span>
+                      )}
+
                     </div>
                   </div>
 
@@ -2033,99 +2039,23 @@ export function HistoryPage({
                         key={id}
                         type="button"
                         role="tab"
+                        title={count == null ? label : label + ' (' + count + ')'}
                         aria-selected={activeTab === id}
                         data-testid={'history-tab-' + id}
                         onClick={() => setActiveTab(id)}
                       >
                         <Icon size={16} aria-hidden="true" />
-                        <span>{label}{count !== undefined && ' (' + count + ')'}</span>
+                        <span>{label}{count !== undefined && <span className="sr-only">{' (' + count + ')'}</span>}</span>
                       </button>
                     ))}
                   </div>
                   <div className="ling-history-commands">
-                    {activeTab === 'summary' && summary ? (
-                      <>
-                        <button
-                          type="button"
-                          data-testid="history-copy-summary-btn"
-                          title="复制 Markdown"
-                          aria-label={copiedSummary ? '已复制 Markdown' : '复制 Markdown'}
-                          onClick={() => void handleCopySummary()}
-                          className="inline-flex h-[30px] items-center gap-1 rounded-full border border-[#E2E9F5] bg-surface px-[10px] text-[11.5px] font-medium text-ink-secondary transition-colors hover:bg-subtle hover:text-ink-primary dark:border-hairline"
-                        >
-                          {copiedSummary ? (
-                            <>
-                              <Check className="h-3 w-3 text-status-success" />
-                              <span>已复制</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="h-3 w-3" />
-                              <span>复制</span>
-                              <span className="sr-only"> Markdown</span>
-                            </>
-                          )}
-                        </button>
-
-                        <button
-                          type="button"
-                          data-testid="history-regenerate-summary-btn"
-                          title="重新生成纪要"
-                          disabled={!apiClient || generatingSummary}
-                          onClick={() => void handleGenerateSummary(true)}
-                          className="inline-flex h-[30px] items-center gap-1 rounded-full border border-[#E2E9F5] bg-surface px-[10px] text-[11.5px] font-medium text-ink-secondary transition-colors hover:bg-subtle hover:text-ink-primary disabled:opacity-50 dark:border-hairline"
-                        >
-                          <RefreshCw
-                            className={cn(
-                              'h-3 w-3',
-                              generatingSummary && 'animate-spin',
-                            )}
-                          />
-                          <span>{generatingSummary ? '重生成中…' : '重新生成'}</span>
-                        </button>
-
-                        {!editingSummary ? (
-                          <button
-                            type="button"
-                            data-testid="edit-summary-btn"
-                            title="编辑纪要"
-                            onClick={() => {
-                              setSummaryDraft(summary.content_md);
-                              setEditingSummary(true);
-                            }}
-                            className="inline-flex h-[30px] items-center gap-1 rounded-full border border-[#E2E9F5] bg-surface px-[10px] text-[11.5px] font-medium text-ink-secondary transition-colors hover:bg-brand-soft hover:text-brand dark:border-hairline dark:hover:text-brand-hover"
-                          >
-                            <Edit3 className="h-3 w-3" />
-                            <span>编辑</span>
-                            <span className="sr-only">纪要</span>
-                          </button>
-                        ) : null}
-                      </>
-                    ) : null}
-
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          data-testid="history-detail-menu-trigger"
-                          aria-label="更多会议操作"
-                          className="h-[30px] w-[30px] rounded-full border border-[#E2E9F5] bg-surface hover:bg-subtle dark:border-hairline"
-                        >
-                          <MoreHorizontal className="h-3.5 w-3.5" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-40">
-                        <DropdownMenuItem
-                          data-testid="history-header-delete-btn"
-                          onSelect={() => setConfirmDeleteMeeting(selectedMeeting)}
-                          className="text-status-danger focus:bg-status-danger/10 focus:text-status-danger"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                          <span>删除此会议</span>
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                    <Button variant="ghost" size="icon-sm" data-testid="history-header-delete-btn"
+                      title="删除此会议" aria-label="删除此会议"
+                      onClick={() => setConfirmDeleteMeeting(selectedMeeting)}
+                      className="text-ink-muted hover:text-status-danger">
+                      <Trash2 size={16} />
+                    </Button>
                   </div>
                 </div>
               <div className="ling-history-scroll">
@@ -2239,12 +2169,35 @@ export function HistoryPage({
                               </div>
                             ) : null}
 
-                            <div className="flex flex-wrap items-center justify-between gap-2 py-1">
+                            <div className="ling-summary-strip flex flex-wrap items-center justify-between gap-2">
                               <div className="flex flex-wrap items-center gap-2 text-xs">
+                                {!editingSummary ? (
+                                  <select
+                                    aria-label="切换纪要模板"
+                                    data-testid="history-summary-template-select"
+                                    value={selectedTemplateId}
+                                    onChange={(e) => {
+                                      const nextTpl = e.target.value as SummaryTemplateId;
+                                      setSelectedTemplateId(nextTpl);
+                                      if (nextTpl !== summary.template_id) {
+                                        void handleGenerateSummary(true, { templateId: nextTpl });
+                                      }
+                                    }}
+                                    className="h-9 rounded-[10px] border border-hairline bg-surface px-3 text-[13px] text-ink-primary"
+                                  >
+                                    {SUMMARY_TEMPLATE_OPTIONS.map((opt) => (
+                                      <option key={opt.id} value={opt.id}>
+                                        {opt.label} · {opt.sectionCount} 节
+                                      </option>
+                                    ))}
+                                  </select>
+                                ) : null}
+
                                 <Badge
                                   variant="default"
                                   size="sm"
                                   shape="pill"
+                                  className={editingSummary ? undefined : "sr-only"}
                                   data-testid="summary-template-badge"
                                 >
                                   {getSummaryTemplateLabel(summary.template_id)}
@@ -2278,28 +2231,67 @@ export function HistoryPage({
                               </div>
 
                               <div className="flex items-center gap-2">
-                                {!editingSummary ? (
-                                  <select
-                                    aria-label="切换纪要模板"
-                                    data-testid="history-summary-template-select"
-                                    value={selectedTemplateId}
-                                    onChange={(e) => {
-                                      const nextTpl = e.target.value as SummaryTemplateId;
-                                      setSelectedTemplateId(nextTpl);
-                                      if (nextTpl !== summary.template_id) {
-                                        void handleGenerateSummary(true, { templateId: nextTpl });
-                                      }
-                                    }}
-                                    className="h-7 rounded-md border border-hairline bg-surface px-2 text-[11.5px] text-ink-primary"
-                                  >
-                                    {SUMMARY_TEMPLATE_OPTIONS.map((opt) => (
-                                      <option key={opt.id} value={opt.id}>
-                                        {opt.label}
-                                      </option>
-                                    ))}
-                                  </select>
-                                ) : null}
+                                <div className="ling-history-commands">
+                    {activeTab === 'summary' && summary ? (
+                      <>
+                        <button
+                          type="button"
+                          data-testid="history-copy-summary-btn"
+                          title="复制 Markdown"
+                          aria-label={copiedSummary ? '已复制 Markdown' : '复制 Markdown'}
+                          onClick={() => void handleCopySummary()}
+                          className="inline-flex h-[30px] items-center gap-1 rounded-full border border-[#E2E9F5] bg-surface px-[10px] text-[11.5px] font-medium text-ink-secondary transition-colors hover:bg-subtle hover:text-ink-primary dark:border-hairline"
+                        >
+                          {copiedSummary ? (
+                            <>
+                              <Check className="h-3 w-3 text-status-success" />
+                              <span className="sr-only">已复制</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3 w-3" />
+                              <span className="sr-only">复制 Markdown</span>
+                            </>
+                          )}
+                        </button>
 
+                        <button
+                          type="button"
+                          data-testid="history-regenerate-summary-btn"
+                          title="重新生成纪要"
+                          disabled={!apiClient || generatingSummary}
+                          onClick={() => void handleGenerateSummary(true)}
+                          className="inline-flex h-[30px] items-center gap-1 rounded-full border border-[#E2E9F5] bg-surface px-[10px] text-[11.5px] font-medium text-ink-secondary transition-colors hover:bg-subtle hover:text-ink-primary disabled:opacity-50 dark:border-hairline"
+                        >
+                          <RefreshCw
+                            className={cn(
+                              'h-3 w-3',
+                              generatingSummary && 'animate-spin',
+                            )}
+                          />
+                          <span>{generatingSummary ? '重生成中…' : '重新生成'}</span>
+                        </button>
+
+                        {!editingSummary ? (
+                          <button
+                            type="button"
+                            data-testid="edit-summary-btn"
+                            title="编辑纪要"
+                            onClick={() => {
+                              setSummaryDraft(summary.content_md);
+                              setEditingSummary(true);
+                            }}
+                            className="inline-flex h-[30px] items-center gap-1 rounded-full border border-[#E2E9F5] bg-surface px-[10px] text-[11.5px] font-medium text-ink-secondary transition-colors hover:bg-brand-soft hover:text-brand dark:border-hairline dark:hover:text-brand-hover"
+                          >
+                            <Edit3 className="h-3 w-3" />
+                            <span>编辑</span>
+                            <span className="sr-only">纪要</span>
+                          </button>
+                        ) : null}
+                      </>
+                    ) : null}
+
+                                </div>
                                 {editingSummary ? (
                                   <div className="flex items-center gap-2">
                                     <Button
@@ -2357,7 +2349,7 @@ export function HistoryPage({
                     </div>
                   ) : activeTab === 'explain' ? (
                     /* Tab 2: 人话解释 (Granola typography — zero raw emojis) */
-                    <div data-testid="history-explain-panel" className="space-y-[14px]">
+                    <div data-testid="history-explain-panel" className="space-y-6">
                       {segments.length === 0 ? (
                         <EmptyState
                           compact
@@ -2375,16 +2367,18 @@ export function HistoryPage({
                               data-testid={`history-segment-${seg.segment_id}`}
                               data-highlighted={isHighlighted ? 'true' : 'false'}
                               className={cn(
-                                'rounded-xl border p-4 transition-colors',
+                                'transition-colors',
                                 isHighlighted
-                                  ? 'border-brand bg-callout/50 ring-1 ring-brand/30'
-                                  : 'border-hairline bg-surface',
+                                  ? 'rounded-xl border border-brand bg-callout/50 p-4 ring-1 ring-brand/30'
+                                  : 'bg-surface pb-4',
                               )}
                             >
-                              <div className="mb-[14px] flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                              <div className="mb-6 flex flex-wrap items-center gap-2 border-b border-hairline py-[18px] text-sm">
                                 <div className="flex items-center gap-[8px]">
-                                  <span className="tabular-nums-strict font-medium text-ink-muted">
-                                    第 {seg.seq_num} 段 · {formatDurationMs(seg.start_ms)}
+                                  <AudioLines size={16} />
+                                  <span className="tabular-nums-strict font-semibold text-ink-primary">
+                                    <span className="sr-only">第 {seg.seq_num} 段 · </span>
+                                    {timelineTime(seg.start_ms)} – {timelineTime(seg.end_ms)}
                                   </span>
                                   <span className="rounded-[5px] bg-subtle px-[8px] py-[2px] text-[11px] font-medium text-ink-secondary">
                                     {seg.speaker_name}
@@ -2409,30 +2403,30 @@ export function HistoryPage({
                                 </div>
                               </div>
 
-                              <div className="space-y-[14px]">
+                              <div className="ling-archive-text space-y-6">
                                 <div>
-                                  <div className="text-[13.5px] font-bold leading-[20px] text-ink-primary">
+                                  <div className="text-base font-semibold text-ink-primary">
                                     通俗讲了啥
                                   </div>
                                   <MarkdownChunkRenderer
                                     content={exp?.sections.talk || '（暂无）'}
-                                    className="mt-1.5 text-[13.5px] leading-[22px]"
+                                    className="mt-1.5 text-sm leading-[1.8]"
                                   />
                                 </div>
                                 <div>
-                                  <div className="text-[13.5px] font-bold leading-[20px] text-ink-primary">
+                                  <div className="text-base font-semibold text-ink-primary">
                                     底层逻辑
                                   </div>
                                   <MarkdownChunkRenderer
                                     content={exp?.sections.logic || '（暂无）'}
-                                    className="mt-1.5 text-[13.5px] leading-[22px]"
+                                    className="mt-1.5 text-sm leading-[1.8]"
                                   />
                                 </div>
                                 <div>
-                                  <div className="text-[13.5px] font-bold leading-[20px] text-ink-primary">
+                                  <div className="text-base font-semibold text-ink-primary">
                                     和以往需求的关系
                                   </div>
-                                  <div className="mt-2 rounded-[8px] border-l-[3px] border-brand bg-callout px-[14px] py-[11px]">
+                                  <div className="mt-1.5">
                                     <MarkdownChunkRenderer
                                       content={
                                         seg.status === 'failed'
@@ -2441,7 +2435,7 @@ export function HistoryPage({
                                             ? '简洁模式未生成历史关系'
                                             : exp?.sections.relation || '（暂无历史关系）'
                                       }
-                                      className="text-[13px] leading-[21px] text-ink-primary"
+                                      className="text-sm leading-[1.8]"
                                     />
                                     {exp ? (
                                       <CitationList
@@ -2454,12 +2448,12 @@ export function HistoryPage({
                                   </div>
                                 </div>
                                 <div>
-                                  <div className="text-[13.5px] font-bold leading-[20px] text-ink-primary">
+                                  <div className="text-base font-semibold text-ink-primary">
                                     建议追问
                                   </div>
                                   <MarkdownChunkRenderer
                                     content={exp?.sections.questions || '（暂无）'}
-                                    className="mt-1.5 text-[13px] leading-[21px]"
+                                    className="mt-1.5 text-sm leading-[1.8]"
                                   />
                                 </div>
                               </div>
@@ -2470,7 +2464,25 @@ export function HistoryPage({
                     </div>
                   ) : activeTab === 'transcript' ? (
                     /* Tab 3: 转写原文 */
-                    <div data-testid="history-transcript-panel" className="space-y-2">
+                    <div data-testid="history-transcript-panel">
+                      <div className="flex items-center gap-3 border-b border-hairline pb-[18px] pt-1">
+                        <h3 className="text-base font-semibold">转写原文</h3>
+                        <span className="text-xs text-ink-muted">{utterances.length} 句</span>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <button type="button" disabled={!apiClient || exportBusy || !utterances.length}
+                              className="ml-auto inline-flex items-center gap-2 text-[13px] text-brand disabled:opacity-50">
+                              导出转写 <Download size={15} />
+                            </button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-[270px]">{transcriptFormats}</DropdownMenuContent>
+                        </DropdownMenu>
+                        {highlightedUtteranceId && !searchSubmittedQuery && (
+                          <button type="button" className="text-[13px] text-brand" onClick={() => setActiveTab('actions')}>
+                            返回行动项 →
+                          </button>
+                        )}
+                      </div>
                       {utterances.length === 0 ? (
                         <EmptyState
                           compact
@@ -2487,32 +2499,26 @@ export function HistoryPage({
                               data-testid={`history-utterance-${u.utterance_id}`}
                               data-highlighted={isHighlighted ? 'true' : 'false'}
                               className={cn(
-                                'rounded-xl border px-4 py-3 transition-colors',
+                                'transition-colors',
                                 isHighlighted
-                                  ? 'border-status-warning bg-status-warning/10 ring-1 ring-status-warning/40'
-                                  : 'border-hairline bg-surface',
+                                  ? 'rounded-xl bg-brand-soft p-4'
+                                  : 'border-b border-hairline bg-surface py-[18px] last:border-0',
                               )}
                             >
-                              <div className="flex items-center gap-2 text-xs">
-                                <span className="tabular-nums-strict font-mono text-[11px] text-ink-muted">
-                                  [{formatDurationMs(u.start_ms)}]
-                                </span>
-                                <span
-                                  className="inline-block h-2 w-2 rounded-full"
-                                  style={{ backgroundColor: u.speaker_color || '#3370FF' }}
-                                />
-                                <span
-                                  className="font-semibold"
-                                  style={{ color: u.speaker_color || '#3370FF' }}
-                                >
+                              <div className="flex flex-wrap items-baseline gap-2 text-sm">
+                                <strong className="inline-flex items-center gap-1.5 font-semibold">
+                                  <span className="h-2 w-2 rounded-full" style={{ backgroundColor: u.speaker_color || '#3370FF' }} />
                                   {u.speaker_name}
+                                </strong>
+                                <span className="tabular-nums-strict text-xs text-ink-muted">
+                                  {timelineTime(u.start_ms)}
                                 </span>
                                 {isHighlighted && <Badge variant="brand">{searchSubmittedQuery ? '搜索命中' : '关联原句'}</Badge>}
-                                <span className="ml-auto rounded-md bg-subtle px-1.5 py-0.5 text-[10px] text-ink-muted">
+                                <span className="ml-auto text-[11px] text-ink-muted">
                                   {u.channel === 'mic' ? '我 · 麦克风' : '他人 · 扬声器'}
                                 </span>
                               </div>
-                              <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed text-ink-primary">
+                              <p className="mt-[5px] whitespace-pre-wrap text-sm leading-[1.8] text-ink-secondary">
                                 {u.text}
                               </p>
                             </article>
@@ -2544,7 +2550,7 @@ export function HistoryPage({
                     />
                   ) : (
                     /* Tab 4: 追问记录 */
-                    <div data-testid="history-qa-panel" className="space-y-3">
+                    <div data-testid="history-qa-panel" className="ling-archive-text space-y-3">
                       {qas.length === 0 ? (
                         <EmptyState
                           compact
@@ -2557,13 +2563,18 @@ export function HistoryPage({
                           <article
                             key={qa.ask_id}
                             data-testid={`history-qa-${qa.ask_id}`}
-                            className="rounded-xl border border-hairline bg-subtle p-4 text-[13px]"
+                            className="pt-[26px] text-sm leading-[1.8]"
                           >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="text-sm font-semibold text-ink-primary">
-                                Q：{qa.question}
-                              </span>
-                              {qa.provider === 'local_rule' ? <span>本地提示</span> : null}
+                            <p className="mb-6 ml-auto w-fit max-w-full rounded-[15px] rounded-tr-[4px] bg-brand-soft px-4 py-[14px] text-ink-primary">
+                              {qa.question}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Ling pose={qa.provider === 'local_rule' ? 'study' : 'listen'} size={42} />
+                              <strong>小聆</strong>
+                              {qa.provider === 'local_rule' ? <Badge variant="brand" size="sm" shape="pill">本地提示</Badge> : null}
+                              {!qa.is_mock && qa.provider !== 'local_rule' && qa.status === 'done' && (
+                                <Badge variant="default" size="sm" shape="pill" title={[qa.provider, qa.model].filter(Boolean).join(' · ')}>历史回答</Badge>
+                              )}
                               {qa.is_mock ? (
                                 <MockModeBadge compact label="模拟回答" />
                               ) : null}
@@ -2573,18 +2584,21 @@ export function HistoryPage({
                                 引用片段：「{qa.selected_text}」
                               </div>
                             ) : null}
-                            <div className="mt-2.5">
+                            <div>
                               {qa.status === 'failed' ? (
                                 <span role="alert" className="text-status-danger">{safeRagMessage(qa.error_message) || '追问生成失败'}</span>
                               ) : qa.status === 'done' ? (
                                 <>
-                                  <MarkdownChunkRenderer content={qa.answer_md || '（无回答内容）'} className="text-xs" />
+                                  <MarkdownChunkRenderer content={qa.answer_md || '（无回答内容）'} className="max-w-[700px] text-sm leading-[1.8]" />
                                   <CitationList
                                     citations={qa.citations}
                                     text={qa.answer_md}
                                     testIdPrefix={`history-qa-citation-${qa.ask_id}`}
                                     onSelect={showSource}
                                   />
+                                  {qa.citations.length > 0 && (
+                                    <p className="mt-3 text-xs text-ink-muted">历史引用保留原回答里的编号。检索候选未被引用，不能据此确认结论。</p>
+                                  )}
                                 </>
                               ) : <span>尚无最终回答</span>}
                             </div>

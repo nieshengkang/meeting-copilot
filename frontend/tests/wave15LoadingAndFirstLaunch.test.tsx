@@ -467,8 +467,8 @@ describe('Wave 15 — Desktop Splash (Screen N), First-Launch (Screen O) & Globa
         />,
       );
 
-      expect(screen.getByText(/豆包 Seed-ASR/)).toBeInTheDocument();
-      expect(screen.getByText(/Realtek Audio/)).toBeInTheDocument();
+      expect(screen.getByTitle(/豆包 Seed-ASR/)).toBeInTheDocument();
+      expect(screen.getByTitle(/Realtek Audio/)).toBeInTheDocument();
       expect(screen.queryByTestId('onboarding-demo-btn')).not.toBeInTheDocument();
 
       fireEvent.click(screen.getByTestId('first-launch-import-kb-btn'));
@@ -512,7 +512,7 @@ describe('Wave 15 — Desktop Splash (Screen N), First-Launch (Screen O) & Globa
       expect(screen.getByTestId('sidebar-badge-welcome')).toHaveTextContent('欢迎');
       expect(screen.getByTestId('sidebar-badge-settings-pending')).toHaveTextContent('待配');
       expect(screen.getByTestId('first-launch-titlebar-label')).toHaveTextContent(
-        '首次启动引导 · Meeting Copilot v1.15.2',
+        '首次启动引导 · Meeting Copilot v1.15.3',
       );
       expect(screen.queryByTestId('product-tour-modal')).not.toBeInTheDocument();
 
@@ -523,7 +523,7 @@ describe('Wave 15 — Desktop Splash (Screen N), First-Launch (Screen O) & Globa
         expect(screen.queryByTestId('first-launch-welcome')).not.toBeInTheDocument();
       });
       expect(screen.queryByTestId('product-tour-modal')).not.toBeInTheDocument();
-      expect(useThemeStore.getState().tourSeenVersion).toBe('1.15.2');
+      expect(useThemeStore.getState().tourSeenVersion).toBe('1.15.3');
 
       // Future version upgrade still triggers auto product tour (Decision 11 §3.2 preserved)
       expect(shouldAutoShowProductTour('2.0.0', useThemeStore.getState().tourSeenVersion)).toBe(
@@ -547,7 +547,7 @@ describe('Wave 15 — Desktop Splash (Screen N), First-Launch (Screen O) & Globa
     it('allows already-configured users to open Screen O FirstLaunchWelcome via F1 Help Center without mutating onboarding flags', async () => {
       vi.spyOn(useConnectionStore.getState(), 'initialize').mockResolvedValue(undefined);
       useThemeStore.getState().setOnboardingDismissed(true);
-      useThemeStore.getState().setTourSeenVersion('1.15.2');
+      useThemeStore.getState().setTourSeenVersion('1.15.3');
       useSettingsStore.setState({
         settings: {
           ...structuredClone(DEFAULT_APP_SETTINGS),
@@ -584,20 +584,21 @@ describe('Wave 15 — Desktop Splash (Screen N), First-Launch (Screen O) & Globa
       });
 
       fireEvent.keyDown(window, { key: 'F1' });
+      fireEvent.click(await screen.findByTestId('help-browse'));
       const openWelcomeBtn = await screen.findByTestId('help-open-welcome-btn');
       fireEvent.click(openWelcomeBtn);
 
       const welcome = await screen.findByTestId('first-launch-welcome');
       expect(welcome).toHaveTextContent('已配置模型');
       expect(welcome).toHaveTextContent('已导入 5 篇文档');
-      expect(welcome).toHaveTextContent('当前为手动重看模式');
+      expect(screen.getByTestId('onboarding-modal')).toHaveTextContent('当前为手动重看模式');
 
       fireEvent.click(screen.getByTestId('onboarding-later-btn'));
       await waitFor(() => {
         expect(screen.queryByTestId('first-launch-welcome')).not.toBeInTheDocument();
       });
       expect(useThemeStore.getState().onboardingDismissed).toBe(true);
-      expect(useThemeStore.getState().tourSeenVersion).toBe('1.15.2');
+      expect(useThemeStore.getState().tourSeenVersion).toBe('1.15.3');
     });
   });
 });

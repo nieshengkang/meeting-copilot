@@ -65,7 +65,7 @@ def launch(bundle, env, version, *, grant=False, history=True):
             if history:
                 r = client.get("meetings/mtg_previous/utterances")
                 assert r.status_code == 200 and r.json()["items"][0]["text"] == "合成旧版转写"
-            if version == "1.15.2":
+            if version == "1.15.3":
                 url = "decision-memory/list"
                 selection = {"mode": "cleanup", "cleanup_id": secrets.token_hex(16)}
                 assert client.post(url, json={}).status_code == (403 if grant else 404)
@@ -147,10 +147,10 @@ def exercise(old, new, temp):
     launch(old, env, "1.14.1", history=False)
     with closing(sqlite3.connect(db.as_uri() + "?mode=rw", uri=True)) as c:
         seed(c)
-    launch(new, env, "1.15.2")
+    launch(new, env, "1.15.3")
     verify(db, 8)
     for enabled in (True, False, True):
-        launch(new, env, "1.15.2", grant=enabled)
+        launch(new, env, "1.15.3", grant=enabled)
         verify(db, 9)
     mcp(new, env, db)
     for frame, result in [(b"", 2), (f"J4/1 {secrets.token_hex(32)}\n".encode(), 0)]:

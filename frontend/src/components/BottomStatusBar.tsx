@@ -28,6 +28,7 @@ import {
 } from './ui';
 
 export interface BottomStatusBarProps {
+  preview?: boolean;
   activeTab?: NavTab;
   onSelectTab?: (tab: NavTab) => void;
   hotwordCount?: number | null;
@@ -75,6 +76,7 @@ function formatAsrLabel(provider: string, engine: string, isProd = false): strin
 export function BottomStatusBar({
   activeTab = 'meeting',
   onSelectTab,
+  preview,
   hotwordCount,
   welcomeMode = false,
   modelsConfigured = false,
@@ -199,7 +201,7 @@ export function BottomStatusBar({
     <footer
       data-testid="bottom-status-bar"
       className={cn(
-        'flex h-[30px] shrink-0 items-center justify-between gap-4 border-t border-hairline bg-surface text-[11.5px] leading-[16px] text-ink-muted select-none',
+        'flex h-[32px] shrink-0 items-center justify-between gap-4 border-t border-hairline bg-surface text-[12px] leading-[16px] text-ink-muted select-none',
         welcomeMode ? 'px-[16px] text-[11px]' : 'px-[22px]',
       )}
     >
@@ -217,7 +219,7 @@ export function BottomStatusBar({
                       'text-[11px]',
                       statusMeta.isReady ? 'text-status-success' : 'text-ink-primary',
                     )
-                  : 'text-[11.5px] text-ink-primary',
+                  : 'text-[12px] text-ink-primary',
               )}
             >
               {statusMeta.isReady ? (
@@ -353,7 +355,7 @@ export function BottomStatusBar({
             return (
               <div
                 data-testid="bottom-model-summary"
-                className="hidden min-w-0 truncate text-[11.5px] font-normal leading-[16px] text-ink-secondary md:block"
+                className="hidden min-w-0 truncate text-[12px] font-normal leading-[16px] text-ink-secondary md:block"
                 title={centerText}
               >
                 {centerText}
@@ -375,7 +377,7 @@ export function BottomStatusBar({
           {encryptionUnavailable ? (
             <span
               data-testid="bottom-encryption-status"
-              className="inline-flex items-center gap-[5px] text-[11.5px] font-medium text-amber-700 dark:text-amber-300"
+              className="inline-flex items-center gap-[5px] text-[12px] font-medium text-amber-700 dark:text-amber-300"
               title="当前本机系统加密服务不可用，请检查操作系统安全存储状态"
             >
               <AlertTriangle className="h-3 w-3 text-status-warning" />
@@ -384,7 +386,7 @@ export function BottomStatusBar({
           ) : (
             <span
               data-testid="bottom-encryption-status"
-              className="inline-flex items-center gap-[5px] text-[11.5px] font-normal leading-[16px] text-ink-secondary"
+              className="inline-flex items-center gap-[5px] text-[12px] font-normal leading-[16px] text-ink-secondary"
               title="密钥由本机系统加密保护，不上传、不明文保存"
             >
               <Lock
@@ -395,17 +397,17 @@ export function BottomStatusBar({
             </span>
           )}
 
-          {mockStatus.kind !== 'none' ? (
+          {preview || mockStatus.kind !== 'none' ? (
             <button
               type="button"
               data-testid="bottom-mock-badge"
               data-mock-kind={mockStatus.kind}
               onClick={() => onSelectTab?.('settings')}
-              title={mockStatus.title}
+              title={preview ? '当前为离线演示，使用示例数据' : mockStatus.title}
               className="inline-flex h-5 items-center gap-1 rounded-md bg-warning-soft px-1.5 text-[11px] font-medium text-amber-700 transition-colors hover:bg-status-warning/15 dark:text-amber-300"
             >
               <FlaskConical className="h-3 w-3 text-status-warning" />
-              <span>{mockStatus.label}</span>
+              <span>{preview ? '演示模式 · 模拟数据' : mockStatus.label}</span>
             </button>
           ) : null}
         </div>

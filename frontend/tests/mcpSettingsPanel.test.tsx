@@ -119,10 +119,16 @@ describe('McpSettingsPanel & SettingsPage MCP category', () => {
       );
     });
 
-    // Tools are NOT hardcoded before self-check
+    expect(screen.getByTestId('mcp-launch-command')).toBeVisible();
+    expect(screen.getByTestId('mcp-launch-command')).toHaveTextContent('meeting-copilot-mcp.cmd');
+    expect(screen.getByLabelText('默认只读工具说明')).toBeVisible();
+    // Built-in descriptions are distinct from the self-check response.
     expect(screen.getByTestId('mcp-tools-empty')).toBeInTheDocument();
+    expect(screen.getByLabelText('默认只读工具说明').querySelectorAll('code')).toHaveLength(8);
+    expect(screen.queryByTestId('mcp-probe-success-summary')).not.toBeInTheDocument();
 
     // Switch snippet tabs
+    fireEvent.click(screen.getByRole('button', { name: '客户端配置' }));
     fireEvent.click(screen.getByTestId('mcp-snippet-tab-deepseekHarness'));
     expect(screen.getByTestId('mcp-config-snippet')).toHaveTextContent('mcp-meeting-copilot');
 

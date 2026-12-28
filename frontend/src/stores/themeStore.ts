@@ -120,6 +120,13 @@ const initialTheme = readInitialTheme();
 const initialResolved = resolveTheme(initialTheme);
 applyThemeToDocument(initialResolved);
 
+// Only infer layout while the user has not pinned a rail preference.
+export function syncSidebarLayout(live: boolean) {
+  if (safeReadStorage(UI_PREF_KEYS.sidebarCollapsed) === null) {
+    useThemeStore.setState({ sidebarCollapsed: live || window.innerWidth <= 1150 });
+  }
+}
+
 export const useThemeStore = create<ThemeStoreState>((set, get) => ({
   theme: initialTheme,
   resolvedTheme: initialResolved,

@@ -80,22 +80,22 @@ export function Sidebar({
     <TooltipProvider delayDuration={200}>
       <aside data-testid="app-sidebar" data-collapsed={folded}
         className={cn('ling-sidebar relative flex shrink-0 select-none flex-col border-r border-hairline',
-          folded ? 'w-[80px] px-3' : 'w-[205px] px-3')}>
-        <div className="app-drag-region flex h-16 shrink-0 items-center justify-center gap-2.5 whitespace-nowrap text-[17px] font-bold tracking-tight">
+          folded ? 'w-[70px] px-[11px]' : 'w-[214px] px-[15px]')}>
+        <div className="app-drag-region flex h-[76px] shrink-0 items-center justify-center gap-2.5 whitespace-nowrap text-[18px] font-bold tracking-tight">
           <img src={mark} width={35} height={35} draggable={false} alt={folded ? 'Meeting Copilot' : ''} />
           {!folded && 'Meeting Copilot'}
         </div>
         <button type="button" data-testid="sidebar-collapse-toggle" onClick={onToggleCollapse ?? toggle}
           aria-label={toggleLabel} title={toggleLabel} aria-expanded={!folded}
-          className="app-no-drag absolute left-[calc(100%+20px)] top-4 z-20 grid h-8 w-8 place-items-center rounded-lg text-ink-muted transition-colors hover:bg-brand-soft hover:text-brand">
+          className="app-no-drag absolute left-[calc(100%+24px)] top-[22px] z-20 grid h-8 w-8 place-items-center rounded-lg text-ink-muted transition-colors hover:bg-brand-soft hover:text-brand">
           <ToggleIcon size={18} />
         </button>
-        {!folded && onOpenCommandPalette && row('快捷命令', Search, onOpenCommandPalette, undefined, 'Ctrl K')}
+        {onOpenCommandPalette && row('快捷命令', Search, onOpenCommandPalette, undefined, 'Ctrl K')}
         <nav className="flex flex-col gap-1.5" aria-label="主导航">
           {(Object.keys(NAV_TITLES) as NavTab[]).map(tab =>
             row(NAV_TITLES[tab], icons[tab], () => onSelectTab(tab), tab))}
         </nav>
-        <div className="mb-3 mt-auto flex flex-col gap-1 border-t border-hairline pt-2.5">
+        <div className="mb-4 mt-auto flex flex-col border-t border-hairline pt-2.5">
           {onOpenHelpCenter && row('帮助中心', CircleHelp, onOpenHelpCenter, undefined, 'F1')}
           {row(dark ? '浅色模式' : '深色模式', dark ? Sun : Moon, () => setTheme(dark ? 'light' : 'dark'))}
         </div>

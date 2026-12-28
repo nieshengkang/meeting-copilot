@@ -174,7 +174,7 @@ describe('Wave 10 speaker diarization UX', () => {
       '产品-周云',
     );
 
-    fireEvent.click(screen.getByRole('button', { name: '声纹与识别' }));
+    fireEvent.click(screen.getByRole('button', { name: '管理声纹' }));
     fireEvent.click(screen.getByTestId('clear-all-voiceprints-btn'));
     expect(clearAllSpeakerVoiceprints).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('confirm-clear-voiceprints-btn'));

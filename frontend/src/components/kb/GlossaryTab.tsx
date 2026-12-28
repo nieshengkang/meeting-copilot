@@ -8,7 +8,7 @@ import {
   Loader2,
   Plus,
   Sparkles,
-  Trash2,
+  AudioLines,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import iconPaperclip from '../../assets/figma/icon-paperclip.svg';
@@ -310,14 +310,11 @@ export function GlossaryTab({
 
       {/* Screen I Panel 3: Single Clean Card with Header + Flush Wave 12 Callout + Term Rows */}
       <div className="overflow-hidden bg-surface">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline py-2">
+        <div className="ling-kb-bar flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h3 className="text-[14px] font-bold leading-[20px] text-ink-primary">
-              业务术语热词（{terms.length} 条）
+            <h3 className="flex items-center gap-2 text-base font-bold leading-5 text-ink-primary">
+              业务术语 <span className="rounded-full bg-brand-soft px-2 py-0.5 text-xs font-medium text-brand">{terms.length}</span>
             </h3>
-            <span className="hidden text-[12px] text-ink-muted sm:inline">
-              · {kbName || kbId}
-            </span>
             {extractIsMock ? (
               <MockModeBadge compact label="模拟抽取（规则引擎）" />
             ) : null}
@@ -329,12 +326,12 @@ export function GlossaryTab({
               data-testid="extract-terms-btn"
               disabled={!apiClient || extracting}
               onClick={() => setExtractConfirmOpen(true)}
-              className="inline-flex items-center gap-[6px] rounded-[8px] border border-border-soft bg-surface px-[12px] py-[6px] text-[12.5px] font-medium leading-[18px] text-ink-primary transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center gap-[6px] h-9 rounded-[10px] border border-border-soft bg-surface px-[14px] text-sm font-medium leading-[18px] text-ink-primary transition-colors hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-50"
             >
               {extracting ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-brand" />
               ) : (
-                <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+                <Sparkles className="h-4 w-4" />
               )}
               <span>{extracting ? '正在抽取…' : 'AI 自动提取'}</span>
             </button>
@@ -347,7 +344,7 @@ export function GlossaryTab({
                 setNewDefinition('');
                 setAddDialogOpen(true);
               }}
-              className="inline-flex items-center gap-[5px] rounded-[8px] bg-brand px-[12px] py-[6px] text-[12.5px] font-medium leading-[18px] text-white transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center gap-[5px] h-9 rounded-[10px] bg-brand px-[14px] text-sm font-medium leading-[18px] text-white transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50"
             >
               <img src={iconPlus} alt="" width={13} height={13} />
               <span>新增术语</span>
@@ -356,8 +353,8 @@ export function GlossaryTab({
         </div>
 
         {/* Flush Wave 12 Hotword Sync Banner */}
-        <div className="border-b border-hairline bg-callout px-[18px] py-[10px] text-[12px] font-medium leading-[18px] text-brand dark:text-brand-hover">
-          开启热词后，术语会与会议及文档标题一起参与语音识别，合计最多 100 个词。
+        <div className="flex items-center gap-2 rounded-[10px] bg-brand-soft p-[14px] text-[13px] font-medium leading-[18px] text-brand dark:text-brand-hover">
+          <AudioLines size={16} />开启热词后，术语会与会议及文档标题一起参与语音识别，合计最多 100 个词。
         </div>
 
         {loading ? (
@@ -414,33 +411,29 @@ export function GlossaryTab({
                 <div
                   key={item.id}
                   data-testid={`term-row-${item.id}`}
-                  className="group flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-2 py-4 transition-colors hover:bg-subtle/45"
+                  className="ling-term group flex items-center gap-5 px-[14px] py-[18px] transition-colors hover:bg-subtle/45"
                 >
                   <div className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-5">
-                    <div className="w-full shrink-0 truncate text-[13.5px] font-bold leading-[19px] text-ink-primary sm:w-[140px]">
+                    <div className="w-full shrink-0 break-words text-sm font-bold leading-[1.8] text-ink-primary sm:w-[21%]">
                       {item.term}
                     </div>
-                    <div className="min-w-0 flex-1 break-words text-sm leading-6 text-ink-secondary">
+                    <div className="min-w-0 flex-1 break-words text-sm leading-[1.8] text-ink-secondary">
                       {item.definition}
                     </div>
                   </div>
 
                   <div className="flex shrink-0 items-center gap-[10px]">
-                    <span
-                      data-testid={`term-source-${item.id}`}
-                      className="inline-flex max-w-[150px] items-center gap-[5px] rounded-[6px] bg-subtle px-[8px] py-[3px] text-[11px] leading-[16px] text-ink-secondary"
-                      title={sourceLabel}
-                    >
-                      <img
-                        src={iconPaperclip}
-                        alt=""
-                        width={11}
-                        height={11}
-                        className="shrink-0 opacity-75"
-                      />
-                      <span className="truncate">{sourceLabel}</span>
-                    </span>
-
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button type="button" data-testid={`term-source-${item.id}`}
+                          aria-label={`来源 ${sourceLabel}`}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-md hover:bg-subtle focus:bg-subtle">
+                          <img src={iconPaperclip} alt="" width={14} height={14} />
+                          <span className="sr-only">{sourceLabel}</span>
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent side="top" className="max-w-xs break-all">{sourceLabel}</TooltipContent>
+                    </Tooltip>
                     <div className="inline-flex items-center gap-0.5 opacity-80 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
                       <Tooltip>
                         <TooltipTrigger asChild>
@@ -472,7 +465,7 @@ export function GlossaryTab({
                             {isDeleting ? (
                               <Loader2 className="h-3.5 w-3.5 animate-spin" />
                             ) : (
-                              <Trash2 className="h-3.5 w-3.5" />
+                              <span className="whitespace-nowrap text-[13px] text-brand">删除</span>
                             )}
                           </Button>
                         </TooltipTrigger>
