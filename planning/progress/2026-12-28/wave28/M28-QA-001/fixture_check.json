@@ -1,0 +1,51 @@
+{
+  "status": "pass",
+  "summary": {
+    "events_sha256": "7d1efd5ba69fb5b25c4cc7021e3e6b7e53b8be9e5d2cf9e9e95f435d82496bbf",
+    "scope_sha256": "767dffe15a39c28bff966cb8c376fda26012a22bfe052baabaed83aa57cba207",
+    "gold_sha256": "bcf7aeef9d4f82df1734f176e337cb8de4f38f5e8dbd60670372cbf6f404be5c",
+    "base_events": 7,
+    "total_events": 14,
+    "subsets": 16,
+    "matrix_cases": 32,
+    "special_scenarios": [
+      "isolated_ok",
+      "reconnect_gap",
+      "retract_seckill",
+      "revoke_self",
+      "speaker_reassign"
+    ]
+  },
+  "errors": [],
+  "mutations": [
+    {
+      "mutation": "tamper_gold_entry",
+      "detected": true,
+      "errors": [
+        "W28_02_01_FAILED:{'counts': {'clear': 3, 'review': 0, 'unseen': 1, 'incomplete': 0}, 'states': {'T1': 'clear', 'T2': 'clear', 'T3': 'review', 'T4': 'unseen'}, 'wrap_topic_ids': ['T4'], 'total_selected': 4, 'unselected_count_in_views': 0}"
+      ]
+    },
+    {
+      "mutation": "delete_retraction",
+      "detected": true,
+      "errors": [
+        "MISSING_SPECIAL_SCENARIO:retract_seckill"
+      ]
+    },
+    {
+      "mutation": "swap_topic_ids",
+      "detected": true,
+      "errors": [
+        "GOLD_SCOPE_HASH_MISMATCH",
+        "TOPIC_ID_ORDER_INVALID:['T2', 'T1', 'T3', 'T4']"
+      ]
+    },
+    {
+      "mutation": "app_reads_gold",
+      "detected": true,
+      "errors": [
+        "PRODUCT_READS_GOLD:backend/app/bad_reader.py"
+      ]
+    }
+  ]
+}
