@@ -66,7 +66,7 @@ async function decisions() {
   expect(screen.getByRole('region', { name: '决策时间线' })).toHaveTextContent('100元');
 }
 
-describe('v1.15.1 正式渲染入口', () => {
+describe('v1.15.2 正式渲染入口', () => {
   it.each([false, true])('没有完整的桌面授权时只能只读重建，删除前仍提示级联影响（部分接口 %s）', async partial => {
     const list = vi.fn();
     if (partial) vi.stubGlobal('copilotBridge', { decisionMemory: { list } });

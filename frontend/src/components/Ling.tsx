@@ -1,6 +1,5 @@
 import { memo, useId } from 'react';
 import { AudioLines, MessageSquareText, Sparkle } from 'lucide-react';
-import hello from '../assets/ling/hello.png';
 import listen from '../assets/ling/listen.png';
 import inspect from '../assets/ling/inspect.png';
 import study from '../assets/ling/study.png';
@@ -9,6 +8,7 @@ import finish from '../assets/ling/finish.png';
 import { useArtworkMotion } from '../hooks/useArtworkMotion';
 import './Ling.css';
 
+const hello = import.meta.env.BASE_URL + 'hello-ling.png';
 const poses = { hello, listen, inspect, study, note, finish };
 type LingProps = { pose: keyof typeof poses; size?: number; className?: string };
 

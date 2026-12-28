@@ -388,11 +388,11 @@ export function App() {
         })
         .catch(() => {
           if (!cancelled) {
-            setAppVersion('1.15.1');
+            setAppVersion('1.15.2');
           }
         });
     } else {
-      setAppVersion('1.15.1');
+      setAppVersion('1.15.2');
     }
     return () => {
       cancelled = true;

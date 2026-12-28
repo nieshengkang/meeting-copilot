@@ -1853,14 +1853,21 @@ function createMainWindow(options: { showImmediately?: boolean } = {}): BrowserW
     });
   }
 
-  if (options.showImmediately) {
-    win.once('ready-to-show', () => {
-      if (!win.isDestroyed()) {
-        win.show();
-        win.focus();
-      }
-    });
-  }
+  // Hidden windows can finish loading without emitting a native first paint.
+  let signalled = false;
+  const signalReady = (source: string) => {
+    if (signalled || win.isDestroyed() || isAppQuitActive()) return;
+    signalled = true;
+    logMain('info', 'Main window ready via ' + source);
+    if (options.showImmediately) {
+      win.show();
+      win.focus();
+    } else {
+      startupCoordinator?.markMainReady();
+    }
+  };
+  win.once('ready-to-show', () => signalReady('ready-to-show'));
+  win.webContents.once('did-finish-load', () => signalReady('did-finish-load'));
 
   const devRendererUrl = process.env.MC_RENDERER_URL;
   if (devRendererUrl) {
@@ -2090,7 +2097,8 @@ async function bootstrap(): Promise<void> {
     startupCoordinator = new SplashHandoffCoordinator({
       minDisplayMs: 1050,
       maxWaitMs: allowValidationTime ? J4_WAIT_MS + 10000 : 15000,
-      onHandoff: () => {
+      onHandoff: (reason) => {
+        logMain('info', 'Splash handoff: ' + reason);
         revealMainWindowFromSplash();
       },
     });
@@ -2098,17 +2106,6 @@ async function bootstrap(): Promise<void> {
   }
 
   mainWindow = createMainWindow({ showImmediately: splashDisabled });
-
-  if (!splashDisabled) {
-    mainWindow.once('ready-to-show', () => {
-      pushSplashState({
-        status: '第 2 / 4 步 · 正在启动本地语音与检索推理引擎…',
-        progress: 58,
-        stages: buildSplashStages(1),
-      });
-      startupCoordinator?.markMainReady();
-    });
-  }
 
   createSystemTray();
   registerConfiguredGlobalShortcuts();

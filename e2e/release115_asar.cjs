@@ -42,7 +42,7 @@ if (!process.versions.electron) {
       cb({ cancel: !local });
     });
     // No live backend or desktop credentials in this fixture.
-    ipcMain.handle('copilot:get-app-version', () => '1.15.1');
+    ipcMain.handle('copilot:get-app-version', () => '1.15.2');
     ipcMain.handle('copilot:get-backend-connection', () => ({ state: 'error' }));
     ipcMain.handle('copilot:get-app-status', () => ({ state: 'error' }));
     ipcMain.handle('copilot:get-floating-window-state', () => ({ visible: false }));

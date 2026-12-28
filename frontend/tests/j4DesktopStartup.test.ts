@@ -11,7 +11,7 @@ const data = path.join(root, 'Meeting Copilot', 'data');
 const ipc = Object.assign(new EventEmitter(), { handle: vi.fn(), removeHandler: vi.fn() });
 const app = Object.assign(new EventEmitter(), {
   commandLine: { appendSwitch: vi.fn() }, setAppUserModelId: vi.fn(), setName: vi.fn(), setPath: vi.fn(),
-  isPackaged: true, getVersion: () => '1.15.1', requestSingleInstanceLock: () => true, quit: vi.fn(),
+  isPackaged: true, getVersion: () => '1.15.2', requestSingleInstanceLock: () => true, quit: vi.fn(),
   getPath: (key: string) => key === 'appData' ? root : path.join(root, 'Meeting Copilot'),
   whenReady: () => ({ then: (callback: () => Promise<void>) => { boot = callback; } }),
 });
@@ -120,14 +120,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function launch() {
+async function launch(signal: 'paint' | 'load' | 'none' = 'paint') {
   await import('../electron/main');
   await boot();
   expect(updaterStarted).not.toHaveBeenCalled();
   const [splash, main] = windows;
   splash.webContents.emit('dom-ready');
   splash.emit('ready-to-show');
-  main.emit('ready-to-show');
+  if (signal === 'paint') main.emit('ready-to-show');
+  if (signal === 'load') main.webContents.emit('did-finish-load');
   const action = (name: string) => ipc.emit(SPLASH_ACTION_CHANNEL, { sender: splash.webContents }, name);
   const restart = ipc.handle.mock.calls.find(([key]) => key === IPC_CHANNELS.RESTART_BACKEND)![1];
   return { splash, main, action, restart };
@@ -215,4 +216,19 @@ it('serializes settings and splash restart while stop is pending, releases the g
   await expect(restart()).rejects.toThrow('正在启动或退出');
   settle('ready');
   await vi.advanceTimersByTimeAsync(2000);
+});
+
+it.each(['load', 'none'] as const)('existing profile without native paint (%s) waits for validation then opens', async signal => {
+  official = false;
+  const { splash, main } = await launch(signal);
+  const show = vi.spyOn(main, 'show');
+  await vi.advanceTimersByTimeAsync(30000);
+  expect(main.visible).toBe(false);
+  settle('ready');
+  await vi.advanceTimersByTimeAsync(signal === 'load' ? 600 : 3200);
+  expect(main.visible).toBe(true);
+  expect(splash.destroyed).toBe(true);
+  main.emit('ready-to-show');
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(show).toHaveBeenCalledOnce();
 });

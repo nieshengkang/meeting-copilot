@@ -342,7 +342,7 @@ it.each([false,true])('managed launch rotates private frames and rejects version
   const executable=process.execPath;
   const frames:string[]=[];
   const publicData:string[]=[];
-  let version='1.15.1';
+  let version='1.15.2';
   const spawnFn:SpawnLike=(_cmd,args,opts)=>{
     publicData.push(JSON.stringify([args,opts.env]));
     const child=Object.assign(new EventEmitter(),{
