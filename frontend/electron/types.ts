@@ -322,8 +322,41 @@ export interface SplashStatePayload {
   stages?: SplashStageItem[];
 }
 
+export interface WatchRelaySnapshotItem {
+  topicId: string;
+  question: string;
+  state: 'clear' | 'review' | 'unseen' | 'incomplete';
+}
+
+export interface WatchRelayBridge {
+  bind(input: { meetingId: string; watchId: string }): Promise<
+    { ok: true; value: { binding: string } } | { ok: false; code: 'unavailable' | 'stale' | 'invalid' | 'limit' }
+  >;
+  join(input: { meetingId: string }): Promise<
+    { ok: true; value: { link: string } } | { ok: false; code: 'unavailable' | 'stale' | 'invalid' | 'limit' }
+  >;
+  publish(input: {
+    binding: string;
+    link: string;
+    revision: number;
+    items: WatchRelaySnapshotItem[];
+  }): Promise<{ ok: true; value: Record<string, never> } | { ok: false; code: 'unavailable' | 'stale' | 'invalid' | 'limit' }>;
+  sendIntent(input: {
+    link: string;
+    revision: number;
+    requestId: string;
+    action: 'open_topic' | 'propose_mark';
+    target: string;
+  }): Promise<{ ok: true; value: Record<string, never> } | { ok: false; code: 'unavailable' | 'stale' | 'invalid' | 'limit' }>;
+  clear(input: { binding?: string; link?: string }): Promise<
+    { ok: true; value: Record<string, never> } | { ok: false; code: 'unavailable' | 'stale' | 'invalid' | 'limit' }
+  >;
+  onEvent(callback: (event: Record<string, unknown>) => void): () => void;
+}
+
 export interface CopilotBridgeApi {
   decisionMemory?: import('./decisionMemoryTypes').DecisionMemory;
+  watch?: WatchRelayBridge;
   getBackendConnection(): Promise<BackendConnectionInfo>;
   getAppStatus(): Promise<AppStatusSnapshot>;
   getAppVersion?: () => Promise<string>;

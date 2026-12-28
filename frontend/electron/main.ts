@@ -94,6 +94,11 @@ declare const J4_BUILD_ENABLED: boolean;
 let memoryDesktop: typeof import('./decisionMemoryDesktop') | undefined =
   typeof J4_BUILD_ENABLED !== 'undefined' && J4_BUILD_ENABLED ? require('./decisionMemoryDesktop') : undefined;
 let resetMemory: (() => void) | undefined;
+declare const W28_WATCH_RELAY_BUILD: boolean;
+const watchRelayDesktop: typeof import('./watchRelay') | undefined =
+  typeof W28_WATCH_RELAY_BUILD !== 'undefined' && W28_WATCH_RELAY_BUILD
+    ? require('./watchRelay')
+    : undefined;
 let mainWindow: BrowserWindow | null = null;
 let splashWindow: BrowserWindow | null = null;
 let startupCoordinator: SplashHandoffCoordinator | null = null;
@@ -870,6 +875,15 @@ function sanitizePdfFilename(raw: unknown): string {
 }
 
 export function registerIpcHandlers(): void {
+  if (watchRelayDesktop) {
+    const distUrl = pathToFileURL(path.resolve(__dirname, '..', 'dist', 'index.html')).href;
+    watchRelayDesktop.registerWatchRelay({
+      ipcMain,
+      getMainWindow: () => mainWindow,
+      getFloatingWindow: () => floatingWindow,
+      distIndexUrl: distUrl,
+    });
+  }
   ipcMain.handle(
     IPC_CHANNELS.EXPORT_SUMMARY_PDF,
     async (_event, req: ExportSummaryPdfRequest): Promise<ExportSummaryPdfResult> => {

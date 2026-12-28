@@ -245,12 +245,12 @@ export function PrdPreviewBody({
 }
 
 export interface RightContextPanelProps {
-  activeTab: 'ask' | 'preview';
+  activeTab: 'ask' | 'preview' | 'watch';
   qas: MeetingQaItem[];
   onFillExample?: (question: string) => void;
   onReviewScope?: () => void;
   preview: RightPreviewState;
-  onChangeTab: (tab: 'ask' | 'preview') => void;
+  onChangeTab: (tab: 'ask' | 'preview' | 'watch') => void;
   onClickCitation: (citation: CitationItem) => void;
   onSelectChunk?: (chunkId: string) => void;
   scrollContainerRef?: MutableRefObject<HTMLDivElement | null>;
@@ -259,6 +259,8 @@ export interface RightContextPanelProps {
   onExitFullscreen?: () => void;
   wsDisconnected?: boolean;
   footerSlot?: ReactNode;
+  watchPanel?: ReactNode;
+  watchBadgeCount?: number;
 }
 
 export function RightContextPanel({
@@ -276,6 +278,8 @@ export function RightContextPanel({
   onExitFullscreen,
   wsDisconnected = false,
   footerSlot,
+  watchPanel,
+  watchBadgeCount = 0,
 }: RightContextPanelProps) {
   const askScrollRef = useRef<HTMLDivElement | null>(null);
   const qaItemRefs = useRef<Record<string, HTMLElement | null>>({});
@@ -368,6 +372,29 @@ export function RightContextPanel({
                 <span className="h-[6px] w-[6px] shrink-0 rounded-full bg-status-warning" />
               ) : null}
             </button>
+
+            {watchPanel ? (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'watch'}
+                data-testid="right-tab-watch"
+                onClick={() => onChangeTab('watch')}
+                className={cn(
+                  'inline-flex h-[57px] items-center justify-center gap-1.5 text-sm transition-all',
+                  activeTab === 'watch'
+                    ? 'border-b-[3px] border-brand font-semibold text-brand'
+                    : 'font-medium text-[#64748B] hover:text-ink-primary dark:text-ink-secondary',
+                )}
+              >
+                <span className="whitespace-nowrap">本场关注</span>
+                {watchBadgeCount > 0 ? (
+                  <span className="rounded-full bg-brand-soft px-1.5 py-0.5 text-[10px] font-semibold text-brand">
+                    {watchBadgeCount}
+                  </span>
+                ) : null}
+              </button>
+            ) : null}
           </div>
 
           {isFullscreen ? (
@@ -420,7 +447,9 @@ export function RightContextPanel({
             <MessageCircle size={15} />返回追问
           </button>
         )}
-        {activeTab === 'ask' ? (
+        {activeTab === 'watch' && watchPanel ? (
+          <div className="flex min-h-0 flex-1 flex-col">{watchPanel}</div>
+        ) : activeTab === 'ask' ? (
           <div className="relative flex min-h-0 flex-1 flex-col">
             <div
               ref={(el) => {

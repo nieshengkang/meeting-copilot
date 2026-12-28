@@ -234,4 +234,11 @@ if (typeof J4_BUILD_ENABLED !== 'undefined' && J4_BUILD_ENABLED && process.isMai
   copilotBridge.decisionMemory = decisionMemory;
 }
 
+declare const watchBridge: import('./types').WatchRelayBridge;
+declare const W28_WATCH_RELAY_BUILD: boolean;
+if (typeof W28_WATCH_RELAY_BUILD !== 'undefined' && W28_WATCH_RELAY_BUILD &&
+    typeof watchBridge !== 'undefined' && process.isMainFrame && location.protocol === 'file:') {
+  copilotBridge.watch = watchBridge;
+}
+
 contextBridge.exposeInMainWorld('copilotBridge', copilotBridge);
