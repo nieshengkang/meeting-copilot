@@ -1,0 +1,112 @@
+/* Studio inherits the panorama palette and remains readable in the file:// edition. */
+nav {flex:0 1 auto}
+nav button {flex:none}
+@media (min-width:1101px) and (max-width:1540px) {
+  header {gap:12px}
+  nav button {padding-inline:8px;font-size:13px}
+}
+@media (max-width:765px) {nav {flex:auto}}
+#studio {display:block;overflow:auto;background:var(--paper);color:var(--ink);font-variant-numeric:tabular-nums;overscroll-behavior:contain;scrollbar-width:thin}
+#studio :is(input,select,button) {font:inherit;font-size:13px;line-height:1.5;min-width:0;white-space:normal;border-radius:9px}
+#studio :is(button,a) {display:inline-flex;align-items:center;gap:6px}
+#studio button:hover:not(:disabled),#project-home .st-shortcuts button:hover {color:#214fca;border-color:#b0cafa;background:#f3f7ff}
+#studio button:disabled {cursor:default;opacity:.5}
+#studio :is(h2,h3,h4,p) {margin:0;overflow-wrap:anywhere}
+#studio h2 {font-size:21px}
+#studio h3 {font-size:16px;margin-bottom:10px}
+#studio h4 {font-size:14px;margin:16px 0 6px}
+#studio .ov-icon {width:16px;height:16px}
+#studio :is(small,p,.st-line,.wb-head-actions>span) {font-size:13px;line-height:1.7;color:#53647d}
+#studio .wb-source button {background:transparent;border:none;padding:6px 15px}
+#studio .wb-source button[aria-pressed=true] {background:white;color:#2456dc;box-shadow:0 1px 5px #39568620;font-weight:650}
+.st-menu,.st-shortcuts {display:grid;grid-template-columns:repeat(6,1fr);gap:5px;border-radius:13px;border:1px solid #dae4f3;background:white;padding:5px;margin:12px 0}
+#studio .st-menu button,#project-home .st-shortcuts button {display:flex;align-items:center;justify-content:center;gap:8px;padding:11px 4px;border:0;background:transparent;color:#344963;font-weight:600;font-size:14px;border-radius:9px;min-width:0}
+.st-shortcuts small,#studio .st-menu small {font-size:11px;font-weight:700;color:#5a75a4;letter-spacing:.4px}
+#studio .st-menu button[aria-pressed=true],#studio .st-primary {color:white;background:#245bdc;border-color:#245bdc;box-shadow:0 2px 5px #244fb82e}
+#studio .st-menu button[aria-pressed=true] small {color:#e0edff}
+.st-head,.st-line,.st-actions,.st-tools,.st-options,.st-tags {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.st-head,.st-line {justify-content:space-between}
+.st-head {margin:20px 0 15px}
+#studio .st-head p {margin-top:4px}
+.st-stats,.st-grid,.st-split,.st-impact {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:14px 0}
+.st-grid,.st-split {grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+.st-stats>*,.st-feature,.st-files,.st-panel,.st-paper,.st-empty {background:white;border:1px solid #dce5f2;box-shadow:0 2px 6px #1a3a6d05;padding:18px 20px;border-radius:15px;min-width:0;overflow-wrap:anywhere}
+#studio .st-stats>* {display:grid;gap:4px;align-items:start;text-align:left;font-size:13px;color:#52657f;border-radius:14px;padding:14px 18px}
+.st-stats b {font-size:23px;color:#132b51;line-height:1.35}
+.st-stats span {display:flex;align-items:center;justify-content:space-between;font-weight:600}
+.st-stats .ov-icon {color:#7390b7}
+.st-stats>button:hover b {color:#245bdc}
+.st-tools {margin:16px 0 12px}
+.st-tools label {display:flex;align-items:center;gap:8px;margin-left:auto;padding:0 12px;border-radius:10px;border:1px solid #d2dfee;background:white;color:#7287a2}
+.st-tools label:focus-within {outline:2px solid #75aaff}
+#studio .st-tools input {border:0;padding:8px 0;outline:none;width:clamp(165px,18vw,250px)}
+#studio .st-options button {border:1px solid #d4e0ef;background:white;padding:7px 13px}
+#studio .st-options [aria-pressed=true] {color:#1e52d2;background:#e8f0ff;border-color:#abc5ff;font-weight:650}
+#studio .st-note {margin:10px 0}
+#studio .st-empty {color:#51647c;text-align:center;padding:32px 12px}
+#studio .st-title,#studio .st-link {padding:4px 0;background:transparent;border:none;text-align:left;color:#2056c9;font-weight:600}
+#studio .st-title {font-size:17px;color:#182e4d}
+#studio .st-feature p {margin:6px 0;min-height:44px}
+.st-tag {display:inline-flex;align-items:center;padding:3px 9px;font-size:12px;white-space:nowrap;color:#405883;background:#edf3fc;border-radius:7px;font-style:normal}
+.st-cells {display:grid;gap:6px;grid-template-columns:repeat(3,minmax(0,1fr));margin:12px 0}
+#studio .st-cells button {background:#f3f6fa;color:#526681;border:1px solid transparent;flex-direction:column;gap:3px;align-items:start;text-align:left;font-weight:600;padding:9px 12px}
+#studio .st-cells small {font-weight:500;color:inherit;font-size:12px}
+#studio .st-cells button:hover {border-color:currentColor}
+#studio [data-tone=review] {background:#f2edff;color:#6942b6}
+#studio [data-tone=block] {background:#fff0df;color:#a44707}
+#studio .st-row,#studio .st-refs button {display:flex;width:100%;gap:16px;align-items:center;justify-content:space-between;text-align:left;background:transparent;padding:13px 4px;border:0;border-radius:0;border-top:1px solid #e8edf6;color:#263c5a;font-size:14px}
+#studio .st-row>span:first-child,.st-refs button span {flex:1;min-width:0;overflow-wrap:anywhere}
+#studio .st-row small {display:block;font-size:12px}
+.st-tags {justify-content:end;max-width:43%}
+#studio .st-more {display:flex;margin:12px auto}
+.st-panel+.st-panel,.st-actions {margin-top:12px}
+.st-panel p+p {margin-top:8px!important}
+#studio .st-actions {gap:15px}
+#studio .st-actions a,#studio .st-row a {color:#1f57c4;font-weight:600}
+#studio .st-panel .st-line h3 {margin:0}
+#studio .st-tools [role=status] {margin-left:auto;color:#176b5e}
+.st-paper {white-space:pre-wrap;font:14px/1.9 "Segoe UI","Microsoft YaHei UI",sans-serif;padding:20px 25px}
+.st-impact {grid-template-columns:minmax(270px,34%) minmax(0,1fr);align-items:start}
+.st-files {padding:14px;max-height:65vh;overflow:auto;scrollbar-width:thin;position:sticky;top:10px}
+#studio .st-files button[data-st-file] {display:block;width:100%;background:white;border:1px solid transparent;padding:9px 11px;text-align:left;overflow-wrap:anywhere}
+#studio .st-files button[aria-pressed=true] {background:#edf4ff;color:#1649be;border-color:#b8d2fc}
+#studio .st-files small {display:block;font-size:12px}
+#studio .st-refs button {padding:9px 4px;font-size:13px;overflow-wrap:anywhere}
+#studio .st-refs small {flex:none;font-size:12px}
+#studio .ov-document {display:flex;align-items:center;justify-content:space-between;gap:12px;background:#f7f9fe;border-radius:9px;padding:10px 12px;margin:8px 0}
+#studio .ov-document a {min-width:0;overflow-wrap:anywhere}
+#studio .ov-document small {display:block;font-size:12px}
+#studio .ov-document button {flex:none}
+@media(max-width:1000px){
+ .st-grid {grid-template-columns:1fr}
+ .st-stats {grid-template-columns:repeat(2,minmax(0,1fr))}
+ .st-menu,.st-shortcuts {grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:760px){
+ .st-split,.st-impact {grid-template-columns:1fr}
+ .st-files {position:static;max-height:240px}
+ .st-stats,.st-grid,.st-impact {gap:8px}
+ .st-feature,.st-panel,.st-paper,#studio .st-stats>* {padding:13px}
+ #studio .st-menu button,#project-home .st-shortcuts button {font-size:12px;padding:9px 2px;gap:4px}
+ #studio .st-menu small,.st-shortcuts small {font-size:10px}
+ .st-tools label {width:100%}
+ #studio .st-tools input {flex:1;width:auto}
+ .st-options {gap:5px}
+ #studio .st-options button {padding:6px 9px}
+ #studio .st-cells button {padding:7px}
+ #studio .st-row {gap:6px}
+ .st-tags {gap:3px}
+ .st-stats b {font-size:19px}
+ .st-tag {font-size:11px;padding:3px 6px}
+ #studio .st-tools [role=status]:empty {display:none}
+}
+
+
+.st-grid {align-items:stretch}
+.st-feature {display:flex;flex-direction:column}
+#studio .st-feature p {flex:1}
+#studio .st-cells button[data-tone=done] {background:#e5f7f3;color:#087263}
+#studio .st-cells button:is([data-tone=partial],[data-tone=design],[data-tone=draft]) {background:#e9f2ff;color:#1659ad}
+#studio .st-cells button[data-tone=review] {background:#f2edff;color:#6942b6}
+#studio .st-cells button[data-tone=block] {background:#fff0df;color:#a44707}
+#studio .st-cells button:hover {box-shadow:inset 0 0 0 1px currentColor}
