@@ -273,7 +273,8 @@ export function validateStatus(raw: unknown): AgentStatusResponse {
   }
   if (
     !hasExactKeys(raw, ['task_id', 'generation', 'state']) ||
-    (raw.state !== 'RUNNING' && !TERMINAL_STATES.has(String(raw.state)))
+    typeof raw.state !== 'string' ||
+    (raw.state !== 'RUNNING' && !TERMINAL_STATES.has(raw.state))
   ) {
     throw new AgentContractError();
   }
@@ -327,7 +328,8 @@ export function validateTerminal(raw: unknown): AgentTerminalResponse {
     !hasExactKeys(raw, ['task_id', 'generation', 'state']) ||
     !isValidHex32(raw.task_id) ||
     !isValidGen(raw.generation) ||
-    !TERMINAL_STATES.has(String(raw.state))
+    typeof raw.state !== 'string' ||
+    !TERMINAL_STATES.has(raw.state)
   ) {
     throw new AgentContractError();
   }

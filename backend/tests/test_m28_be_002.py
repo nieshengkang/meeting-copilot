@@ -776,3 +776,55 @@ def test_w28_05_03_concurrent_identical_create_and_restart_isolation() -> None:
         assert exc_restart.value.status_code == 404
 
     asyncio.run(_run())
+
+
+def test_m28_be_002_resume_phase3_rechecks_disabled() -> None:
+    async def _run() -> None:
+        clock = FakeClock()
+        counter = [0]
+        g = FakeGraph(active_counter=counter)
+        flip = {"on": False}
+        runner_ref: list[AgentTaskRunner] = []
+
+        async def _scope_verifier(scope: PrepareScopeRef, snapshot: str, deadline_ms: float) -> None:
+            if flip["on"]:
+                runner_ref[0]._disabled = True
+
+        runner, _, _ = _make_runner(
+            clock, scope_verifier=_scope_verifier, graphs=[g], active_counter=counter
+        )
+        runner_ref.append(runner)
+
+        t = await runner.create_task(
+            session_id=SESS_A,
+            request_id=REQ_1,
+            kind="prepare",
+            generation=1,
+            scope=SCOPE_A,
+            snapshot=SNAP_A,
+        )
+        await runner.submit_candidates(
+            session_id=SESS_A,
+            task_id=t.task_id,
+            generation=1,
+            snapshot=SNAP_A,
+            items=_make_candidates(1),
+        )
+        st = await runner.get_status(session_id=SESS_A, task_id=t.task_id, generation=1)
+        assert st.pause_id is not None
+
+        flip["on"] = True
+        with pytest.raises(AgentError) as exc_disabled:
+            await runner.resume_task(
+                session_id=SESS_A,
+                task_id=t.task_id,
+                generation=1,
+                snapshot=SNAP_A,
+                pause_id=st.pause_id,
+                selected_slots=(1,),
+            )
+        assert exc_disabled.value.status_code == 503
+        assert exc_disabled.value.code is AgentErrorCode.AGENT_UNAVAILABLE
+        assert g.resume_calls == 0
+
+    asyncio.run(_run())

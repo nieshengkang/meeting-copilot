@@ -181,7 +181,7 @@ def create_app(
     if official and (candidate or not runtime_config.is_production or not enabled or not protected):
         raise ConfigError("Invalid desktop memory session")
     if w28_agent_enabled is None:
-        from app.agent.registry import is_w28_agent_build
+        from app.agent import is_w28_agent_build
 
         w28_enabled = is_w28_agent_build()
     else:

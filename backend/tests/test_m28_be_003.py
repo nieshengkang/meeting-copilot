@@ -1141,3 +1141,47 @@ def test_w28_06_08_exception_with_secret_id_never_leaks(tmp_path: Path, monkeypa
         assert secret_text not in r.text
         assert secret_mid not in caplog.text
         assert secret_text not in caplog.text
+
+
+def test_h01_create_app_follows_pkg_is_w28_agent_build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import app.agent as agent_pkg
+
+    cfg_off = _make_config(tmp_path, "flag_off")
+    monkeypatch.setattr(agent_pkg, "is_w28_agent_build", lambda: False)
+    app_off = create_app(cfg_off)
+    assert app_off.state.w28_agent_runner is None
+
+    cfg_on = _make_config(tmp_path, "flag_on")
+    monkeypatch.setattr(agent_pkg, "is_w28_agent_build", lambda: True)
+    app_on = create_app(cfg_on)
+    assert app_on.state.w28_agent_runner is not None
+
+
+def test_m03_unexpected_utterance_read_error_returns_500_without_leak(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    cfg = _make_config(tmp_path, "m03")
+    app = create_app(cfg, w28_agent_enabled=True)
+    _seed_baseline_db(app)
+    secret = "UTTERANCE_DB_SECRET_4321"
+
+    def _boom_utts(_mid: str) -> Any:
+        raise RuntimeError(f"sqlite failure {secret}")
+
+    monkeypatch.setattr(app.state.meeting_repo, "list_utterances", _boom_utts)
+    with TestClient(app) as client, caplog.at_level(logging.DEBUG):
+        r = client.post(
+            "/api/v1/agent/tasks",
+            headers={"X-MC-Token": TOKEN, "X-MC-Agent-Session": SESS_A},
+            json={
+                "request_id": REQ_1,
+                "kind": "prepare",
+                "generation": 1,
+                "scope": {"meeting_id": "mtg_fixture28", "offset": 0},
+                "snapshot": SNAP_BASE,
+            },
+        )
+        assert r.status_code == 500
+        _assert_error_envelope(r.json(), "INTERNAL_ERROR")
+        assert secret not in r.text
+        assert secret not in caplog.text

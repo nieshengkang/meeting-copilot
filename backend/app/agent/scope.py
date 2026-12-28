@@ -313,7 +313,9 @@ class ReadOnlyScopeAdapter:
         except AgentError:
             raise
         except Exception as exc:
-            raise AgentError(409, AgentErrorCode.AGENT_STALE) from exc
+            if getattr(exc, "status_code", None) == 404:
+                raise AgentError(409, AgentErrorCode.AGENT_STALE) from exc
+            raise
 
         # 3. Re-read exact same page metadata after reading utterances
         page_2, _total_2 = await self._call_bounded(

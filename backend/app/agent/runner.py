@@ -925,9 +925,12 @@ class AgentTaskRunner:
         # If no running slot is available, raise 429 WITHOUT consuming the valid pause ticket.
         async with self._lock:
             now_ms = self._now_ms()
-            if rec.state is TaskState.EXPIRED or (rec.wait_deadline_ms is not None and now_ms >= rec.wait_deadline_ms):
+            if self._disabled or self._shutting_down:
+                claim_err: AgentError | None = AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
+                claim_cleanup = False
+            elif rec.state is TaskState.EXPIRED or (rec.wait_deadline_ms is not None and now_ms >= rec.wait_deadline_ms):
                 self._transition_terminal_locked(rec, TaskState.EXPIRED, now_ms)
-                claim_err: AgentError | None = AgentError(410, AgentErrorCode.AGENT_EXPIRED)
+                claim_err = AgentError(410, AgentErrorCode.AGENT_EXPIRED)
                 claim_cleanup = True
             elif rec.state is TaskState.STALE:
                 claim_err = AgentError(409, AgentErrorCode.AGENT_STALE)

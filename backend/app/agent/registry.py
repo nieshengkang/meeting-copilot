@@ -20,14 +20,12 @@ CAPABILITIES_PAYLOAD: dict[str, object] = {
 SUPPORTED_KINDS: frozenset[str] = frozenset({"prepare"})
 
 
-def is_w28_agent_build() -> bool:
-    """Return whether this binary was explicitly built as a Wave 28 candidate.
+from app.agent import is_w28_agent_build as _pkg_is_w28_agent_build
 
-    Always False by default in ordinary/production/J4 builds. Tests and dedicated
-    candidate entrypoints pass `w28_agent_enabled=True` explicitly to `create_app()`.
-    Never driven by environment variables.
-    """
-    return False
+
+def is_w28_agent_build() -> bool:
+    """Delegate to `app.agent.is_w28_agent_build()` (reads frozen PYZ `_w28_build_flags`)."""
+    return _pkg_is_w28_agent_build()
 
 
 @dataclass(frozen=True)
