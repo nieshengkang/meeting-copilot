@@ -180,7 +180,7 @@ export function GlossaryTab({
     const trimmedTerm = newTerm.trim();
     const trimmedDef = newDefinition.trim();
     if (!trimmedTerm || !trimmedDef) {
-      setError('术语名称与释义均不能为空');
+      setError('请填写术语名称和释义');
       return;
     }
 
@@ -227,7 +227,7 @@ export function GlossaryTab({
     const trimmedTerm = editTerm.trim();
     const trimmedDef = editDefinition.trim();
     if (!trimmedTerm || !trimmedDef) {
-      setError('术语名称与释义均不能为空');
+      setError('请填写术语名称和释义');
       return;
     }
 

@@ -6,6 +6,7 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronRight,
   SlidersHorizontal,
   FileAudio,
   Headphones,
@@ -26,6 +27,7 @@ import {
 } from 'lucide-react';
 import { Group, Panel, Separator } from 'react-resizable-panels';
 import { toast } from 'sonner';
+import { bookmarkNotice, summaryNotice } from '../utils/feedback';
 import recDot from '../assets/figma/rec-dot.svg';
 import { LingPortrait } from '../components/Ling';
 import { ReadinessPanel, RecentMeetings } from '../components/meeting/MeetingLobby';
@@ -248,7 +250,6 @@ export function MeetingPage({
     meetingId,
     stopFlow,
     hydratedMeetingId,
-    meetingTitle,
     startTitleDraft,
     selectedKbIds,
     meetingState,
@@ -378,9 +379,11 @@ export function MeetingPage({
       }
       lastBackgroundSummaryNoticeRef.current = backgroundSummary.meetingId;
       const doneMeetingId = backgroundSummary.meetingId;
-      toast.success(`「${backgroundSummary.meetingTitle}」纪要已生成`, {
+      toast.success(summaryNotice(backgroundSummary.meetingTitle), {
+        id: 'meeting-summary-' + doneMeetingId,
+        duration: 7000,
         action: {
-          label: '立即查看',
+          label: <>立即查看<ChevronRight size={15} aria-hidden="true" /></>,
           onClick: () => {
             clearBackgroundSummary();
             onNavigateToHistory?.(doneMeetingId, 'summary');
@@ -402,7 +405,10 @@ export function MeetingPage({
         return;
       }
       lastBackgroundSummaryNoticeRef.current = errorKey;
-      toast.error(`后台生成纪要失败：${backgroundSummary.error ?? '未知错误'}`);
+      toast.error(`会议纪要生成失败：${backgroundSummary.error ?? '未知错误'}`, {
+        id: 'meeting-summary-' + backgroundSummary.meetingId,
+        duration: 7000,
+      });
     }
   }, [backgroundSummary, clearBackgroundSummary, onNavigateToHistory]);
 
@@ -553,8 +559,9 @@ export function MeetingPage({
             if (res) {
               toast.success(
                 res.kb_ids.length > 0
-                  ? `知识库范围已更新（${res.kb_ids.length} 个），将用于后续解释与追问`
-                  : '知识库范围已更新为「全部启用知识库」，将用于后续解释与追问',
+                  ? `本次参考 · ${res.kb_ids.map((id) => kbs.find((kb) => kb.id === id)?.name ?? '知识库').join('、')}`
+                  : '本次参考 · 全部启用知识库',
+                { id: 'meeting-scope' },
               );
             }
           })
@@ -565,7 +572,7 @@ export function MeetingPage({
           });
       }, 300);
     },
-    [meetingId, apiClient, syncMeetingKbScope],
+    [meetingId, apiClient, syncMeetingKbScope, kbs],
   );
 
   const handleToggleKbOption = useCallback(
@@ -906,7 +913,6 @@ export function MeetingPage({
 
   const handleConfirmStopMeeting = () => {
     const shouldSummarize = autoGenerateSummaryOnStop;
-    const displayTitle = meetingTitle.trim() || '当前会议';
     try {
       // M21-INT-001：统一结束协调入口——锁目标会议/自动生成选项，只发一次 stop；
       // 等 status idle + 按会议 ID 核验 ended 之后才按会议 ID 触发一次生成。
@@ -914,7 +920,7 @@ export function MeetingPage({
         autoGenerateSummary: shouldSummarize,
       });
       if (started && shouldSummarize) {
-        toast.info(`会议已结束，正在等待会议收尾并生成「${displayTitle}」的会议纪要…`);
+        toast.info('正在整理会议纪要…', { id: 'meeting-summary-' + meetingId });
       }
     } catch (err) {
       setActionError(err instanceof Error ? err.message : String(err));
@@ -1379,7 +1385,7 @@ export function MeetingPage({
           bookmarkedSegmentIds={bookmarkedSegmentIds}
           onToggleBookmark={(segId) => {
             const marked = toggleBookmarkSegment(segId);
-            toast.info(marked ? '已标记为没听懂/重点' : '已取消重点标记');
+            toast.info(bookmarkNotice(marked), { id: 'bookmark' });
           }}
           onChangeVerbosity={handleChangeVerbosity}
           onExplainNow={handleExplainNow}
@@ -1530,7 +1536,7 @@ export function MeetingPage({
                 className="inline-flex h-7 items-center gap-1.5 rounded-full border border-brand/25 bg-brand-soft px-2.5 text-[11px] font-medium text-brand dark:text-brand-hover"
               >
                 <Loader2 className="h-3 w-3 animate-spin" />
-                <span>后台生成纪要中…</span>
+                <span>正在整理会议纪要…</span>
               </div>
             ) : backgroundSummary.status === 'done' ? (
               <button
@@ -1540,7 +1546,7 @@ export function MeetingPage({
                 className="inline-flex h-7 items-center gap-1.5 rounded-full border border-status-success/35 bg-status-success/10 px-2.5 text-[11px] font-medium text-emerald-700 transition-colors hover:bg-status-success/20 dark:text-emerald-300"
               >
                 <CheckCircle2 className="h-3 w-3 text-status-success" />
-                <span>纪要已就绪 · 查看</span>
+                <span>会议纪要已生成 · 立即查看</span>
               </button>
             ) : null}
 
@@ -1778,9 +1784,7 @@ export function MeetingPage({
                   }
                   className={cn(
                     'inline-flex h-[32px] shrink-0 items-center gap-1 rounded-[8px] border px-[11px] text-[12.5px] font-medium leading-[18px] transition-colors disabled:opacity-50',
-                    meetingState === 'listening'
-                      ? 'border-[#D3DEEE] bg-surface text-[#1E293B] hover:bg-subtle dark:border-border-soft dark:text-ink-primary'
-                      : 'border-brand bg-brand text-white hover:bg-brand-hover',
+                    'border-border-soft bg-surface text-ink-primary hover:bg-subtle',
                   )}
                 >
                   {meetingState === 'listening' ? <Pause size={15} /> : <Play size={15} />}

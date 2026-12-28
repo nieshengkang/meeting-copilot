@@ -572,7 +572,7 @@ describe('M6-UI-003 Phase 3 — Knowledge Base & History Workspace Redesign', ()
       '提前两天发布',
     );
     expect(screen.queryByTestId('history-summary-editor')).not.toBeInTheDocument();
-    expect(toastSuccessSpy).toHaveBeenCalledWith('会议纪要修改已保存');
+    expect(toastSuccessSpy).toHaveBeenCalledWith('已保存本次人工修改');
 
     // 4. Embedded cross-meeting search switches left list to search hits & jumps to target utterance
     fireEvent.change(screen.getByTestId('history-search-input'), {

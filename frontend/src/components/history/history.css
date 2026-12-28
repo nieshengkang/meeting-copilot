@@ -1,6 +1,6 @@
 .ling-history {
-  --history-pad: clamp(14px, 1.8vw, 26px);
-  padding: 0 var(--history-pad) 18px;
+  --history-pad: clamp(14px, 1.67vw, 24px);
+  padding: 0 var(--history-pad) 21px;
   color: var(--text-primary);
 }
 .ling-history-layout {

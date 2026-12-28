@@ -309,7 +309,7 @@ describe('HistoryPage & Post-Meeting Summary Modal (M5 AC-2 & AC-3)', () => {
 
     const summaryPill = await screen.findByTestId('background-summary-pill');
     await waitFor(() => {
-      expect(summaryPill).toHaveTextContent('纪要已就绪 · 查看');
+      expect(summaryPill).toHaveTextContent('会议纪要已生成 · 立即查看');
     });
 
     fireEvent.click(summaryPill);

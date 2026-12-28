@@ -1,0 +1,77 @@
+/* Keep Sonner's live region, swipe, focus and timeout handling in both windows. */
+[data-sonner-toaster].ling-feedback {
+  z-index: 300;
+  width: 90vw;
+  font-family: inherit;
+}
+.ling-feedback [data-sonner-toast] {
+  inset-inline: 0;
+  margin-inline: auto;
+  width: fit-content;
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+  border-radius: 12px;
+  background: #172841;
+  box-shadow: 0 24px 74px #18366929;
+  color: white;
+  font-size: 14px;
+  line-height: 1.55;
+  -webkit-app-region: no-drag;
+}
+.ling-feedback [data-content] {
+  min-width: 0;
+  max-height: min(35vh, 200px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.ling-feedback [data-icon] { flex: none; }
+.ling-feedback [data-type="error"] [data-icon] { color: #ffb4af; }
+.ling-feedback [data-type="warning"] [data-icon] { color: #ffdb91; }
+.ling-feedback [data-button] {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 550;
+  color: #a9cfff;
+}
+.ling-feedback [data-button]:hover { color: white; }
+.ling-feedback [data-button]:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+@media (prefers-reduced-motion: no-preference) {
+  .ling-feedback [data-sonner-toast]:not([data-swiping="true"]) {
+    transition: opacity .2s, transform .2s;
+  }
+}
+@media (max-width: 600px) {
+  [data-sonner-toaster].ling-feedback[data-x-position="center"] {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+  }
+  .ling-feedback [data-sonner-toast] { padding: 10px 14px; gap: 8px; }
+}
+@media (max-height: 100px) {
+  /* The capsule reserves its right side for protection, pause, expand and close. */
+  [data-sonner-toaster].ling-feedback[data-x-position="center"][data-y-position="bottom"] {
+    inset: auto auto 50% 6px;
+    width: min(47vw, 124px);
+    transform: none;
+    pointer-events: none;
+  }
+  .ling-feedback [data-sonner-toast][data-front="true"] {
+    padding: 4px;
+    gap: 3px;
+    font-size: 12px;
+    line-height: 15px;
+    translate: 0 50%;
+    pointer-events: none;
+  }
+  .ling-feedback [data-icon] { width: 13px; margin: 0; }
+  .ling-feedback [data-icon] svg { width: 13px; height: 13px; }
+  .ling-feedback [data-content] { max-height: 30px; }
+  .ling-feedback [data-sonner-toast][data-front="false"] { visibility: hidden; }
+}

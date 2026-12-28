@@ -1,6 +1,6 @@
 .ling-usage {
   container-type: inline-size;
-  padding: 0 clamp(14px, 1.67vw, 24px) 18px;
+  padding: 0 clamp(14px, 1.74vw, 25px) 22px;
   --usage-gap: clamp(12px, 1.3vw, 18px);
   --usage-pad: clamp(13px, 1.6vw, 21px);
 }
@@ -33,6 +33,7 @@
   padding-inline: 3px;
   font-variant-numeric: tabular-nums;
 }
+.ling-usage-kpis, .ling-usage-charts { column-gap: 16px; }
 .ling-usage-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .ling-usage-charts { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
 .ling-usage-panel {
@@ -94,7 +95,7 @@
   opacity: 1;
 }
 .ling-usage-peak { background: var(--usage-tone); }
-.ling-usage-trend { min-height: clamp(232px, 33vh, 328px); }
+.ling-usage-trend { min-height: clamp(232px, 32.67vh, 328px); }
 .ling-metric-menu {
   position: absolute;
   right: var(--usage-pad);

@@ -1,12 +1,12 @@
 .ling-settings {
   --settings-gap: clamp(12px, 1.2vw, 18px);
-  padding: 0 clamp(14px, 1.7vw, 26px) var(--settings-gap);
+  padding: 0 clamp(14px, 1.67vw, 24px) 21px;
 }
 .ling-settings-split {
   display: grid;
   grid-template-columns: clamp(180px, 15vw, 215px) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
-  gap: var(--settings-gap);
+  gap: clamp(12px, 1.67vw, 24px);
   min-height: 0;
   flex: 1;
 }
@@ -37,7 +37,7 @@
   container: settings / inline-size;
   overflow-y: auto;
   min-width: 0;
-  padding: 0 3px 4px 1px;
+  padding: 0 0 4px;
   overflow-wrap: anywhere;
 }
 .ling-settings-tools {

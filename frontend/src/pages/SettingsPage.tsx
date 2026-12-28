@@ -685,7 +685,7 @@ export function SettingsPage({ jump, initialSection }: {
       lastAutoSavedSettingsRef.current = currentState.settings;
       void saveSettings(apiClient)
         .then(() => {
-          toast.success('设置已自动保存');
+          toast.success('设置已自动保存', { id: 'settings-save' });
         })
         .catch(() => undefined);
     }, AUTO_SAVE_DEBOUNCE_MS);
@@ -713,7 +713,7 @@ export function SettingsPage({ jump, initialSection }: {
     lastAutoSavedSettingsRef.current = null;
     try {
       await saveSettings(apiClient);
-      toast.success('设置已保存');
+      toast.success('设置已保存', { id: 'settings-save' });
     } catch {
       // Error surfaced in store
     }
@@ -1574,7 +1574,7 @@ export function SettingsPage({ jump, initialSection }: {
       <div className="ling-settings-split">
         <aside aria-label="设置分类导航" data-testid="settings-sidebar"
           className="ling-settings-nav bg-surface md:border-r">
-          <nav className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
+          <nav className="flex min-h-0 flex-1 flex-col gap-[5px] overflow-y-auto">
             <h2 className="sr-only">系统设置分类</h2>
             {SETTINGS_CATEGORIES.map((cat) => {
               const active = activeCategory === cat.id;

@@ -856,7 +856,7 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
                             type="button"
                             data-testid={`floating-bookmark-${seg.segment_id}`}
                             aria-pressed={isBookmarked}
-                            title={isBookmarked ? '取消标疑' : '标记为没听懂/重点 (Alt+Shift+B)'}
+                            title={isBookmarked ? '取消标疑' : '标记为没听懂 (Alt+Shift+B)'}
                             onClick={() => toggleBookmarkSegment(seg.segment_id)}
                             className={cn(
                               'inline-flex h-5 items-center gap-0.5 rounded-full px-1.5 text-[10px] font-medium transition-colors',
@@ -977,7 +977,7 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
                             type="button"
                             data-testid={`floating-bookmark-${seg.segment_id}`}
                             aria-pressed={isBookmarked}
-                            title={isBookmarked ? '取消标疑' : '标记为没听懂/重点 (Alt+Shift+B)'}
+                            title={isBookmarked ? '取消标疑' : '标记为没听懂 (Alt+Shift+B)'}
                             onClick={() => toggleBookmarkSegment(seg.segment_id)}
                             className={cn(
                               'inline-flex h-5 items-center gap-0.5 rounded-full px-1.5 text-[10px] font-medium transition-colors',
