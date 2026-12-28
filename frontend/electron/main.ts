@@ -100,6 +100,7 @@ const watchRelayDesktop: typeof import('./watchRelay') | undefined =
   typeof W28_WATCH_RELAY_BUILD !== 'undefined' && W28_WATCH_RELAY_BUILD
     ? require('./watchRelay')
     : undefined;
+let watchRelayHost: import('./watchRelay').WatchRelayHost | null = null;
 let mainWindow: BrowserWindow | null = null;
 let splashWindow: BrowserWindow | null = null;
 let startupCoordinator: SplashHandoffCoordinator | null = null;
@@ -878,7 +879,7 @@ function sanitizePdfFilename(raw: unknown): string {
 export function registerIpcHandlers(): void {
   if (watchRelayDesktop) {
     const distUrl = pathToFileURL(path.resolve(__dirname, '..', 'dist', 'index.html')).href;
-    watchRelayDesktop.registerWatchRelay({
+    watchRelayHost = watchRelayDesktop.registerWatchRelay({
       ipcMain,
       getMainWindow: () => mainWindow,
       getFloatingWindow: () => floatingWindow,
@@ -1695,7 +1696,20 @@ function createFloatingWindow(): BrowserWindow {
     });
   }
 
+  win.on('hide', () => {
+    watchRelayHost?.invalidateFloating();
+  });
+  win.webContents.on('did-start-navigation', (_ev, _url, _inPlace, isMainFrame) => {
+    if (isMainFrame) {
+      watchRelayHost?.invalidateFloating();
+    }
+  });
+  win.webContents.on('render-process-gone', () => {
+    watchRelayHost?.invalidateFloating();
+  });
+
   win.on('closed', () => {
+    watchRelayHost?.invalidateFloating();
     if (saveBoundsTimer) {
       clearTimeout(saveBoundsTimer);
     }
@@ -1928,7 +1942,17 @@ function createMainWindow(options: { showImmediately?: boolean } = {}): BrowserW
     }
   });
 
+  win.webContents.on('did-start-navigation', (_ev, _url, _inPlace, isMainFrame) => {
+    if (isMainFrame) {
+      watchRelayHost?.invalidateMain();
+    }
+  });
+  win.webContents.on('render-process-gone', () => {
+    watchRelayHost?.invalidateMain();
+  });
+
   win.on('closed', () => {
+    watchRelayHost?.invalidateMain();
     if (saveMainBoundsTimer) {
       clearTimeout(saveMainBoundsTimer);
     }

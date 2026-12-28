@@ -42,13 +42,22 @@ export interface MainWatchPublisher {
 export function createMainWatchPublisher(overrideBridge?: WatchRelayBridge | null): MainWatchPublisher {
   const bridge = overrideBridge !== undefined ? overrideBridge : getWatchBridge();
   let currentBinding: string | null = null;
+  let bindSeq = 0;
+  let disposed = false;
   const revByLink = new Map<string, number>();
 
   return {
     async bind(meetingId, watchId) {
       if (!bridge) return null;
+      disposed = false;
+      const mySeq = ++bindSeq;
       const res = await bridge.bind({ meetingId, watchId });
       if (!res.ok) return null;
+      if (disposed || mySeq !== bindSeq) {
+        // Unmounted or rebound while IPC was in flight; release orphaned binding immediately.
+        await bridge.clear({ binding: res.value.binding });
+        return null;
+      }
       currentBinding = res.value.binding;
       revByLink.clear();
       return currentBinding;
@@ -66,6 +75,8 @@ export function createMainWatchPublisher(overrideBridge?: WatchRelayBridge | nul
       return res.ok;
     },
     async clear() {
+      disposed = true;
+      bindSeq += 1;
       if (!bridge || !currentBinding) return;
       const binding = currentBinding;
       currentBinding = null;

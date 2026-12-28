@@ -62,6 +62,7 @@ export interface TranscriptPanelProps {
   onExitFullscreen?: () => void;
   wsDisconnected?: boolean;
   watchHighlight?: {
+    channel?: 'loopback' | 'mic';
     utteranceId: string;
     from16: number;
     to16: number;
@@ -84,6 +85,7 @@ function renderUtteranceBody(
 ): ReactNode {
   if (
     watchHighlight &&
+    (!watchHighlight.channel || watchHighlight.channel === item.channel) &&
     watchHighlight.utteranceId === item.utterance_id &&
     watchHighlight.text === item.text &&
     watchHighlight.from16 >= 0 &&

@@ -124,7 +124,11 @@ export function PreparePanel({
 
     setSubmitting(true);
     try {
-      if (hasPrepared && loadedSource && api) {
+      if (hasPrepared) {
+        if (!loadedSource || !api) {
+          setError('无法复核历史资料，未带入历史候选题。可移除历史项或仅使用手填议题继续开会。');
+          return;
+        }
         await recheckPrepareSource(api, {
           scope: loadedSource.scope,
           digest: loadedSource.digest,

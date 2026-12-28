@@ -379,6 +379,7 @@ export function MeetingPage({
   isCompactViewportRef.current = isCompactViewport;
   const [watchTabSelected, setWatchTabSelected] = useState(false);
   const [watchHighlight, setWatchHighlight] = useState<{
+    channel?: 'loopback' | 'mic';
     utteranceId: string;
     from16: number;
     to16: number;
@@ -1394,6 +1395,13 @@ export function MeetingPage({
         setWatchHighlight(null);
         return false;
       }
+      if (
+        liveWatchAdapterRef.current &&
+        !liveWatchAdapterRef.current.verifyEvidenceRef(ref, matched.text)
+      ) {
+        setWatchHighlight(null);
+        return false;
+      }
       const isSafeBoundary = (idx: number) => {
         if (idx <= 0 || idx >= matched.text.length) return true;
         const prev = matched.text.charCodeAt(idx - 1);
@@ -1405,6 +1413,7 @@ export function MeetingPage({
         return false;
       }
       setWatchHighlight({
+        channel: ref.channel,
         utteranceId: matched.utterance_id,
         from16: ref.from16,
         to16: ref.to16,

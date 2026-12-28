@@ -187,13 +187,18 @@ export function createInitialWatchReducerState(input: {
   meetingId: string;
   topics: WatchTopic[];
   includeSelf: boolean;
+  includeSelfRevoked?: boolean;
+  policyGeneration?: number;
 }): WatchReducerState {
   const base: WatchReducerState = {
     meetingId: input.meetingId,
     topics: [...input.topics],
     includeSelf: Boolean(input.includeSelf),
-    includeSelfRevoked: false,
-    policyGeneration: 1,
+    includeSelfRevoked: Boolean(input.includeSelfRevoked),
+    policyGeneration:
+      typeof input.policyGeneration === 'number' && Number.isSafeInteger(input.policyGeneration) && input.policyGeneration >= 1
+        ? input.policyGeneration
+        : 1,
     inputVersion: 0,
     entryBuckets: emptyBuckets<WatchUtteranceEntry>(),
     idToChBuckets: emptyBuckets<'loopback' | 'mic'>(),
@@ -527,6 +532,9 @@ export function reduceWatch(prev: WatchReducerState, event: WatchEvent): WatchRe
   }
 
   if (event.type === 'revoke_self') {
+    if (prev.includeSelfRevoked) {
+      return prev;
+    }
     let nextEntries = emptyBuckets<WatchUtteranceEntry>();
     let nextIdToCh = emptyBuckets<'loopback' | 'mic'>();
     let totalUnits = 0;

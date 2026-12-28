@@ -181,5 +181,43 @@ describe('M28-FE-004 TrackingPanel & TranscriptPanel highlight', () => {
       </TooltipProvider>,
     );
     expect(screen.queryByTestId('w28-watch-highlight')).toBeNull();
+
+    // M2: mismatched channel never highlights even when utterance_id and text match
+    rerender(
+      <TooltipProvider>
+        <TranscriptPanel
+          utterances={utterances}
+          partialsByChannel={{}}
+          asrStatus={{ loopback: 'ready', mic: 'idle' }}
+          loadingHistory={false}
+          renamingSpeakerId={null}
+          canRenameSpeaker={false}
+          onRenameSpeaker={async () => {}}
+          watchHighlight={{ channel: 'mic', utteranceId: 'u_2', from16: 0, to16: 4, text: '相同文本在这里' }}
+        />
+      </TooltipProvider>,
+    );
+    expect(screen.queryByTestId('w28-watch-highlight')).toBeNull();
+  });
+
+  it('M1: createMainWatchPublisher releases orphaned binding if cleared while bind is in flight', async () => {
+    let resolveBind!: (val: { ok: true; value: { binding: string } }) => void;
+    const clearSpy = vi.fn(async () => ({ ok: true as const, value: {} as Record<string, never> }));
+    const pub = createMainWatchPublisher({
+      bind: () => new Promise((resolve) => { resolveBind = resolve; }),
+      join: vi.fn(),
+      publish: vi.fn(),
+      sendIntent: vi.fn(),
+      clear: clearSpy,
+      onEvent: () => () => {},
+    });
+
+    const bindPromise = pub.bind('mtg_1', 'watch_1');
+    await pub.clear();
+    resolveBind({ ok: true, value: { binding: 'orphan_binding_1' } });
+    const result = await bindPromise;
+
+    expect(result).toBeNull();
+    expect(clearSpy).toHaveBeenCalledWith({ binding: 'orphan_binding_1' });
   });
 });

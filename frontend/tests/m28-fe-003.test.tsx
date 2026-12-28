@@ -12,18 +12,28 @@
 
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  LiveWatchAdapter,
+  WORKER_WATCHDOG_MS,
+  type WatchWorkerLike,
+} from '../src/agent/liveAdapter';
+import type { WatchWorkerRequest, WatchWorkerResponse } from '../src/agent/watch.worker';
 import {
   createInitialWatchReducerState,
   getWatchEntry,
   listWatchEntries,
   recomputeProjections,
   reduceWatch,
+  WATCH_MAX_PENDING_QUEUE,
   WATCH_MAX_UTF16_UNITS,
   WATCH_MAX_UTTERANCES,
   type WatchEvent,
 } from '../src/agent/watchReducer';
 import { useWatchStore, type WatchTopic } from '../src/agent/watchStore';
+import * as connectionStoreModule from '../src/stores/connectionStore';
+import { useConnectionStore } from '../src/stores/connectionStore';
+import { useMeetingStore } from '../src/stores/meetingStore';
 
 const REPO_ROOT = resolve(process.cwd(), '..');
 const EVENTS_PATH = resolve(REPO_ROOT, 'e2e/fixtures/w28/events.jsonl');
@@ -342,5 +352,333 @@ describe('M28-FE-003 extra scenarios, dedup, revocation, overflow & stale drop',
       coverageGap: false,
     });
     expect(applied).toBe(false);
+  });
+
+  it('H1/M4: LiveWatchAdapter.revokeSelf retains loopback, keeps policyGeneration synced, and guards speaker_updated', () => {
+    useMeetingStore.setState({
+      meetingId: 'mtg_live_h1',
+      activeMeetingId: 'mtg_live_h1',
+      meetingEpoch: 1,
+      meetingState: 'listening',
+      sourceMode: 'live',
+      isMock: false,
+    });
+    useConnectionStore.setState({ connectionGeneration: 1 });
+    useWatchStore.getState().armTopics({
+      topics: [
+        { question: '普通订单付款时限是否保持 30 分钟？', sourceKind: 'prepared' },
+        { question: '秒杀订单付款时限是否调整为 15 分钟？', sourceKind: 'prepared' },
+      ],
+      includeSelf: true,
+      nowMs: 1000,
+    });
+    useWatchStore.getState().noteControlStart({ connectionGeneration: 1, idleMeetingEpoch: 0, nowMs: 1100 });
+    useWatchStore.getState().bindFromStatus({
+      statusState: 'listening',
+      meetingId: 'mtg_live_h1',
+      sourceMode: 'live',
+      isMock: false,
+      activeMeetingId: 'mtg_live_h1',
+      storeMeetingId: 'mtg_live_h1',
+      meetingEpoch: 1,
+      connectionGeneration: 1,
+      awaitingSessionStatus: false,
+      nowMs: 1200,
+    });
+
+    let capturedTap: connectionStoreModule.WatchConnectionTap | null = null;
+    const spy = vi
+      .spyOn(connectionStoreModule, 'registerWatchTap')
+      .mockImplementation((tap) => {
+        capturedTap = tap;
+        return () => {
+          capturedTap = null;
+        };
+      });
+    const adapter = new LiveWatchAdapter({ createWorker: () => null });
+    const stop = adapter.start();
+    try {
+      const tap = capturedTap!;
+      tap.onTranscriptFinal?.({
+        meeting_id: 'mtg_live_h1',
+        channel: 'loopback',
+        utterance_id: 'u_loop_1',
+        speaker_id: 's_other',
+        speaker_name: '林晓',
+        speaker_color: '#0EA5E9',
+        start_ms: 1000,
+        end_ms: 2000,
+        text: '普通订单还是 30 分钟付款时限。',
+        is_mock: false,
+      });
+      tap.onTranscriptFinal?.({
+        meeting_id: 'mtg_live_h1',
+        channel: 'mic',
+        utterance_id: 'u_mic_1',
+        speaker_id: 's_me',
+        speaker_name: '我',
+        speaker_color: '#10B981',
+        start_ms: 2100,
+        end_ms: 3000,
+        text: '秒杀订单付款时限改为 15 分钟。',
+        is_mock: false,
+      });
+
+      const beforeRevoke = useWatchStore.getState().active!;
+      expect(beforeRevoke.policyGeneration).toBe(1);
+      expect(beforeRevoke.inputVersion).toBe(2);
+
+      // First revoke via adapter: must retain loopback, purge mic, keep policyGeneration synced
+      adapter.revokeSelf();
+      const afterRevoke = useWatchStore.getState().active!;
+      expect(afterRevoke.includeSelf).toBe(false);
+      expect(afterRevoke.includeSelfRevoked).toBe(true);
+      expect(afterRevoke.policyGeneration).toBe(2);
+      const loopbackRef = {
+        channel: 'loopback' as const,
+        utterance_id: 'u_loop_1',
+        rev: 1,
+        start_ms: 1000,
+        end_ms: 2000,
+        from16: 0,
+        to16: 4,
+      };
+      expect(adapter.verifyEvidenceRef(loopbackRef, '普通订单还是 30 分钟付款时限。')).toBe(true);
+      expect(
+        adapter.verifyEvidenceRef(
+          { ...loopbackRef, channel: 'mic', utterance_id: 'u_mic_1' },
+          '秒杀订单付款时限改为 15 分钟。',
+        ),
+      ).toBe(false);
+
+      // Follow-up loopback final after revoke must still be accepted (no policyGeneration desync)
+      tap.onTranscriptFinal?.({
+        meeting_id: 'mtg_live_h1',
+        channel: 'loopback',
+        utterance_id: 'u_loop_2',
+        speaker_id: 's_other',
+        speaker_name: '林晓',
+        speaker_color: '#0EA5E9',
+        start_ms: 3100,
+        end_ms: 4000,
+        text: '决定秒杀订单付款时限改为 15 分钟。',
+        is_mock: false,
+      });
+      const afterFollowup = useWatchStore.getState().active!;
+      expect(afterFollowup.policyGeneration).toBe(2);
+      expect(afterFollowup.inputVersion).toBeGreaterThan(afterRevoke.inputVersion);
+
+      // M4: speaker_updated with mismatched epoch or non-live mode is dropped
+      const verBefore = afterFollowup.inputVersion;
+      useMeetingStore.setState({ sourceMode: 'replay' });
+      tap.onUtteranceSpeakerUpdated?.({
+        meeting_id: 'mtg_live_h1',
+        channel: 'loopback',
+        utterance_id: 'u_loop_1',
+        speaker_id: 's_other_2',
+        speaker_name: '王宁',
+        speaker_color: '#F59E0B',
+        speaker_confidence: 0.9,
+        text: '普通订单还是 30 分钟付款时限。',
+        start_ms: 1000,
+        end_ms: 2000,
+      });
+      expect(useWatchStore.getState().active!.inputVersion).toBe(verBefore);
+    } finally {
+      stop();
+      spy.mockRestore();
+    }
+  });
+
+  it('H2: LiveWatchAdapter wires Worker lifecycle, terminates on revokeSelf replaying loopback only, enforces watchdog & queue cap', () => {
+    vi.useFakeTimers();
+    try {
+      const workers: Array<{
+        posted: WatchWorkerRequest[];
+        terminated: boolean;
+        instance: WatchWorkerLike;
+      }> = [];
+      const createFakeWorker = (): WatchWorkerLike => {
+        const rec = {
+          posted: [] as WatchWorkerRequest[],
+          terminated: false,
+          instance: null as unknown as WatchWorkerLike,
+        };
+        rec.instance = {
+          onmessage: null,
+          onerror: null,
+          postMessage(msg) {
+            rec.posted.push(msg);
+          },
+          terminate() {
+            rec.terminated = true;
+          },
+        };
+        workers.push(rec);
+        return rec.instance;
+      };
+
+      useMeetingStore.setState({
+        meetingId: 'mtg_live_w',
+        activeMeetingId: 'mtg_live_w',
+        meetingEpoch: 1,
+        meetingState: 'listening',
+        sourceMode: 'live',
+        isMock: false,
+      });
+      useConnectionStore.setState({ connectionGeneration: 1 });
+      useWatchStore.getState().armTopics({
+        topics: [{ question: '普通订单付款时限是否保持 30 分钟？', sourceKind: 'prepared' }],
+        includeSelf: true,
+        nowMs: 1000,
+      });
+      useWatchStore.getState().noteControlStart({ connectionGeneration: 1, idleMeetingEpoch: 0, nowMs: 1100 });
+      useWatchStore.getState().bindFromStatus({
+        statusState: 'listening',
+        meetingId: 'mtg_live_w',
+        sourceMode: 'live',
+        isMock: false,
+        activeMeetingId: 'mtg_live_w',
+        storeMeetingId: 'mtg_live_w',
+        meetingEpoch: 1,
+        connectionGeneration: 1,
+        awaitingSessionStatus: false,
+        nowMs: 1200,
+      });
+
+      const taps: connectionStoreModule.WatchConnectionTap[] = [];
+      const spy = vi
+        .spyOn(connectionStoreModule, 'registerWatchTap')
+        .mockImplementation((tap) => {
+          taps.push(tap);
+          return () => {};
+        });
+      const adapter = new LiveWatchAdapter({ createWorker: createFakeWorker });
+      const stop = adapter.start();
+      try {
+        const tap0 = taps[0]!;
+        tap0.onTranscriptFinal?.({
+          meeting_id: 'mtg_live_w',
+          channel: 'loopback',
+          utterance_id: 'u_l1',
+          speaker_id: 's1',
+          speaker_name: '林晓',
+          speaker_color: '#0EA5E9',
+          start_ms: 1000,
+          end_ms: 2000,
+          text: '普通订单 30 分钟。',
+          is_mock: false,
+        });
+        tap0.onTranscriptFinal?.({
+          meeting_id: 'mtg_live_w',
+          channel: 'mic',
+          utterance_id: 'u_m1',
+          speaker_id: 's_me',
+          speaker_name: '我',
+          speaker_color: '#10B981',
+          start_ms: 2100,
+          end_ms: 3000,
+          text: '本人发言。',
+          is_mock: false,
+        });
+
+        expect(workers).toHaveLength(1);
+        expect(workers[0]!.posted[0]!.event.type).toBe('init');
+        expect(workers[0]!.posted[0]!.policyGeneration).toBe(1);
+
+        // Revoke terminates worker #0 and spawns worker #1 replaying ONLY loopback (never mic)
+        adapter.revokeSelf();
+        expect(workers[0]!.terminated).toBe(true);
+        expect(workers).toHaveLength(2);
+        const replayTypes = workers[1]!.posted.map((m) =>
+          m.event.type === 'utterance_final' ? `${m.event.type}:${m.event.channel}` : m.event.type,
+        );
+        expect(replayTypes).toEqual(['init', 'utterance_final:loopback']);
+        expect(workers[1]!.posted[0]!.policyGeneration).toBe(2);
+
+        // Reply clears watchdog for both posted messages
+        for (const msg of workers[1]!.posted) {
+          const reply: WatchWorkerResponse = {
+            requestId: msg.requestId,
+            watchId: msg.watchId,
+            meetingEpoch: msg.meetingEpoch,
+            policyGeneration: 2,
+            inputVersion: msg.requestId ?? 1,
+            projections: {},
+            counts: { clear: 0, review: 0, unseen: 1, incomplete: 0 },
+            coverageGap: false,
+            gapReason: null,
+            overflowError: null,
+          };
+          workers[1]!.instance.onmessage?.({ data: reply });
+        }
+        expect(useWatchStore.getState().active!.workerError).toBeNull();
+
+        // Queue overflow (>128 pending without replies) terminates worker cleanly
+        for (let i = 0; i <= WATCH_MAX_PENDING_QUEUE; i += 1) {
+          tap0.onTranscriptFinal?.({
+            meeting_id: 'mtg_live_w',
+            channel: 'loopback',
+            utterance_id: `u_q_${i}`,
+            speaker_id: 's1',
+            speaker_name: '林晓',
+            speaker_color: '#0EA5E9',
+            start_ms: 4000 + i * 10,
+            end_ms: 4005 + i * 10,
+            text: '排队消息。',
+            is_mock: false,
+          });
+        }
+        expect(workers[1]!.terminated).toBe(true);
+        expect(useWatchStore.getState().active!.workerError).toContain('128');
+
+        // Watchdog timeout terminates hanging worker after 30s
+        const adapter2 = new LiveWatchAdapter({ createWorker: createFakeWorker });
+        const stop2 = adapter2.start();
+        const tap1 = taps[1]!;
+        useWatchStore.getState().resetAll();
+        useWatchStore.getState().armTopics({
+          topics: [{ question: '超时测试议题？', sourceKind: 'prepared' }],
+          includeSelf: false,
+          nowMs: 1000,
+        });
+        useWatchStore.getState().noteControlStart({ connectionGeneration: 1, idleMeetingEpoch: 0, nowMs: 1100 });
+        useWatchStore.getState().bindFromStatus({
+          statusState: 'listening',
+          meetingId: 'mtg_live_w',
+          sourceMode: 'live',
+          isMock: false,
+          activeMeetingId: 'mtg_live_w',
+          storeMeetingId: 'mtg_live_w',
+          meetingEpoch: 1,
+          connectionGeneration: 1,
+          awaitingSessionStatus: false,
+          nowMs: 1200,
+        });
+        tap1.onTranscriptFinal?.({
+          meeting_id: 'mtg_live_w',
+          channel: 'loopback',
+          utterance_id: 'u_hang',
+          speaker_id: 's1',
+          speaker_name: '林晓',
+          speaker_color: '#0EA5E9',
+          start_ms: 9000,
+          end_ms: 9500,
+          text: '挂起测试。',
+          is_mock: false,
+        });
+        expect(workers).toHaveLength(3);
+        expect(workers[2]!.terminated).toBe(false);
+        vi.advanceTimersByTime(WORKER_WATCHDOG_MS);
+        expect(workers[2]!.terminated).toBe(true);
+        expect(useWatchStore.getState().active!.workerError).toContain('30 秒');
+        stop2();
+      } finally {
+        stop();
+        spy.mockRestore();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

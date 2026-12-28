@@ -365,5 +365,26 @@ describe('M28-FE-002 question validation, 16 subsets & PreparePanel handoff', ()
     });
     expect(screen.queryByDisplayValue('秒杀订单的付款时限是否需要调整？')).toBeNull();
     expect(screen.getByDisplayValue('保留的手填草稿')).toBeTruthy();
+
+    // M3: fail closed when prepared items are checked without loadedSource or api
+    render(
+      <PreparePanel
+        candidates={[
+          {
+            slot: 1,
+            category: 'pending',
+            question: '缺少来源复核能力的候选题？',
+            objectKey: 'missing_source',
+            refs: [{ row: 1, utterance_id: 'u_b' }],
+          },
+        ]}
+      />,
+    );
+    const armButtons = screen.getAllByRole('button', { name: '带入本场（1）' });
+    await act(async () => {
+      fireEvent.click(armButtons[armButtons.length - 1]!);
+    });
+    expect(useWatchStore.getState().armed).toBeNull();
+    expect(screen.getAllByRole('alert').some((el) => el.textContent?.includes('无法复核历史资料'))).toBe(true);
   });
 });
