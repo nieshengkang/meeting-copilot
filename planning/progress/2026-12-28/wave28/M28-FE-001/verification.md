@@ -1,0 +1,25 @@
+# M28-FE-001 Verification Summary
+
+- **Worktree**: `F:/chongwu-projects/meeting-copilot-w28-b2` (`feat/wave28-batch2`, base `develop@abc486e`)
+- **Files (10 modified/created within 11-file whitelist; `frontend/src/App.tsx` untouched)**:
+  - `frontend/vite.config.ts`
+  - `frontend/desktop.build.mjs`
+  - `frontend/src/services/apiClient.ts`
+  - `frontend/src/agent/session.ts`
+  - `frontend/src/agent/api.ts`
+  - `frontend/src/agent/registry.ts`
+  - `frontend/src/agent/Workspace.tsx`
+  - `frontend/src/agent/agent.css`
+  - `frontend/src/review/ReviewWorkspace.tsx`
+  - `frontend/tests/m28-fe-001.test.tsx`
+- **Acceptance Criteria Covered**: `W28-07-01 ~ W28-07-04`
+  - Dual-gate isolation: all 4 combinations of `buildEnabled × serverCap` plus version mismatch verified; default build makes zero HTTP capability probes; watch relay gate stays `false` in Batch II
+  - Real `vite.resolveConfig` verified across `production` (`false/false`), `j4` (`false/false`), and `w28` (`true/false`); `desktop.build.mjs` asserts default/J4 preload and main bundles carry no `w28:watch-` or `W28_AGENT_BUILD=true`
+  - `LocalCoreApiClient` validates `sessionId`/`taskId`/`generation` locally before sending named headers (`X-MC-Agent-Session`, `X-MC-Agent-Generation`) with `cache: 'no-store'`, validates all 7 OpenAPI response schemas, and converts non-JSON 200/201 responses into `AgentContractError`
+  - Error recovery mapping covers `401 / 404 / 409 (AGENT_STALE, AGENT_CONFLICT) / 410 / 413 / 422 / 429 / 503 / 504 / network / invalid_response`
+  - `AgentSessionController` mints CSPRNG 32-hex session IDs, enforces monotonic generation (`1..2_147_483_647`) with wrap rotation, enforces 30s `AbortController` deadline, and drops late responses after `invalidate()` / source switch
+  - `ReviewWorkspace` closes/invalidates prepare shell on `selectedId` change; `AgentPrepareWorkspace` closes on `Escape` and restores focus to trigger element
+- **Test Runs (Mock fetch / unit / real Vite config & build; NOT Electron runtime or real backend UI E2E)**:
+  - `npm --prefix frontend test -- tests/m28-fe-001.test.tsx`: `11 passed (11)` (`rc=0`)
+  - `npm --prefix frontend run typecheck`: `rc=0`
+  - `npm --prefix frontend run build` (renderer + Electron + `desktop.build.mjs`): `rc=0`

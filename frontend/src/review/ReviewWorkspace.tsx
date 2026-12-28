@@ -4,6 +4,9 @@ import { Ling } from '../components/Ling';
 import './review.css';
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '../components/ui';
 import type { HistoryMeetingItem } from '../types/contract';
+import type { AgentCapabilities } from '../agent/api';
+import { isW28BuildEnabled, probeAgentCapabilities } from '../agent/registry';
+import { AgentPrepareWorkspace } from '../agent/Workspace';
 import { grantedMemory } from './availability';
 import type { AcceptanceDraft } from './model';
 import { ReviewResults, sourceLabel, type ReviewOutput } from './ReviewResults';
@@ -54,7 +57,28 @@ function Workspace({ api, meetings, selectedId, onSelect, total, onJump, track }
   const [error, setError] = useState('');
   const [preview, setPreview] = useState<Source | 'checking'>();
   const [pickerId, setPickerId] = useState(0);
+  const agentTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const [agentCaps, setAgentCaps] = useState<AgentCapabilities | null>(null);
+  const [agentOpen, setAgentOpen] = useState(false);
   useEffect(() => () => pending.current?.abort(), []);
+  useEffect(() => {
+    if (!isW28BuildEnabled()) return;
+    const ac = new AbortController();
+    void probeAgentCapabilities(api, ac.signal).then((res) => {
+      if (ac.signal.aborted) return;
+      if (res.available) {
+        setAgentCaps(res.capabilities);
+      } else {
+        setAgentCaps(null);
+        setAgentOpen(false);
+      }
+    });
+    return () => ac.abort();
+  }, [api]);
+  useEffect(() => {
+    // Switching selected meeting invalidates any open Wave 28 prepare shell immediately.
+    setAgentOpen(false);
+  }, [selectedId]);
 
   function nextRequest() {
     pending.current?.abort();
@@ -173,6 +197,17 @@ function Workspace({ api, meetings, selectedId, onSelect, total, onJump, track }
               <ShieldCheck className="h-3.5 w-3.5" />本机分析 · 草稿仅在本页保留
             </span>
           </div>
+          {!result && agentCaps && (
+            <Button
+              ref={agentTriggerRef}
+              size="sm"
+              variant={agentOpen ? 'secondary' : 'outline'}
+              aria-expanded={agentOpen}
+              onClick={() => setAgentOpen((prev) => !prev)}
+            >
+              本场关注准备
+            </Button>
+          )}
           {!result && memory && (
             <Button size="sm" disabled={busy} onClick={async () => {
               setBusy(true);
@@ -197,6 +232,13 @@ function Workspace({ api, meetings, selectedId, onSelect, total, onJump, track }
         </header>
       <div className="ling-review-scroll">
         {error && <p role="alert" className="mb-4 rounded-lg bg-status-danger/10 p-3 text-xs text-status-danger">{error}</p>}
+        {!result && agentOpen && agentCaps && (
+          <AgentPrepareWorkspace
+            capabilities={agentCaps}
+            triggerRef={agentTriggerRef}
+            onClose={() => setAgentOpen(false)}
+          />
+        )}
         {result ? (
           <ReviewResults result={result} inspect={inspect} copy={copy} verifyLeads={verifyLeads} />
         ) : (

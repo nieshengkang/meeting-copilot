@@ -23,7 +23,16 @@ await copyFile('electron/decisionMemoryDialog.html', 'dist-electron/decisionMemo
 for (const name of ['preload', 'decisionMemoryPreload', 'decisionMemoryDialogPreload']) {
   const js = await readFile('dist-electron/' + name + '.js', 'utf8');
   if (/require\((?!['"]electron['"])|X-MC-J4-Capability|J4\/1 /.test(js)
-    || (name === 'preload' && js.includes('decisionMemory'))) {
+    || (name === 'preload' && js.includes('decisionMemory'))
+    || /w28:watch-|__W28_AGENT_BUILD__\s*[:=]\s*true|W28_AGENT_BUILD\s*=\s*true/.test(js)) {
     throw Error('Unexpected sandbox dependency or capability in ' + name);
   }
+}
+try {
+  const mainJs = await readFile('dist-electron/main.js', 'utf8');
+  if (/w28:watch-|__W28_AGENT_BUILD__\s*[:=]\s*true|W28_AGENT_BUILD\s*=\s*true/.test(mainJs)) {
+    throw Error('Unexpected Wave 28 relay capability in main.js');
+  }
+} catch (err) {
+  if (!err || typeof err !== 'object' || err.code !== 'ENOENT') throw err;
 }
