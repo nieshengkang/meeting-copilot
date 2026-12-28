@@ -15,10 +15,52 @@ import type {
 import type {
   ControlAction,
   WsErrorPayload,
+  WsSpeakerUpdatedPayload,
   WsStatusPayload,
+  WsTranscriptFinalPayload,
+  WsUtteranceSpeakerUpdatedPayload,
 } from '../types/contract';
 import { useMeetingStore } from './meetingStore';
 import { safeRagMessage } from './meetingStoreHelpers';
+
+/** Wave 28 passive tap hooks — never alter WS order, never throw into WS callbacks. */
+export interface WatchConnectionTap {
+  onConnectionStateChange?: (wsState: WsConnectionState) => void;
+  onConnectionOpened?: (connectionGeneration: number) => void;
+  onStatus?: (payload: WsStatusPayload) => void;
+  onTranscriptFinal?: (payload: WsTranscriptFinalPayload) => void;
+  onUtteranceSpeakerUpdated?: (payload: WsUtteranceSpeakerUpdatedPayload) => void;
+  onSpeakerUpdated?: (payload: WsSpeakerUpdatedPayload) => void;
+  onMessageMeta?: (meta: { seq: number; type: string }) => void;
+  onControlSent?: (action: ControlAction, connectionGeneration: number) => void;
+}
+
+let activeWatchTap: WatchConnectionTap | null = null;
+
+export function registerWatchTap(tap: WatchConnectionTap): () => void {
+  activeWatchTap = tap;
+  return () => {
+    if (activeWatchTap === tap) {
+      activeWatchTap = null;
+    }
+  };
+}
+
+export function unregisterWatchTap(tap?: WatchConnectionTap): void {
+  if (!tap || activeWatchTap === tap) {
+    activeWatchTap = null;
+  }
+}
+
+function notifyWatchTap(fn: (tap: WatchConnectionTap) => void): void {
+  const tap = activeWatchTap;
+  if (!tap) return;
+  try {
+    fn(tap);
+  } catch {
+    // Watch errors must never bubble into WebSocket or meeting lifecycle callbacks.
+  }
+}
 
 export function resolveActiveRuntimeProfile(
   serverStatus?: WsStatusPayload | null,
@@ -133,12 +175,14 @@ export const useConnectionStore = create<ConnectionStoreState>((set, get) => {
           if (wsState === 'disconnected' || wsState === 'reconnecting') {
             useMeetingStore.getState().handleConnectionLost();
           }
+          notifyWatchTap((tap) => tap.onConnectionStateChange?.(wsState));
         },
         onConnectionOpened: () => {
           // M21-FE-004: 每次成功 onopen 建立连接代次（跨 LocalCoreWsClient 重建也单调）。
           const nextGeneration = get().connectionGeneration + 1;
           set({ connectionGeneration: nextGeneration });
           useMeetingStore.getState().handleConnectionOpened(nextGeneration);
+          notifyWatchTap((tap) => tap.onConnectionOpened?.(nextGeneration));
         },
         onStatus: (payload) => {
           set({ serverStatus: payload, lastWsError: null });
@@ -150,12 +194,14 @@ export const useConnectionStore = create<ConnectionStoreState>((set, get) => {
           meetingStore.handleStatusEvent(payload);
           // M21-FE-004: 连接恢复先收到 status — 只有重连 pending 时才由 meetingStore 校验当前会议并补拉。
           void meetingStore.reconcileAfterReconnect(payload, apiClient, previous);
+          notifyWatchTap((tap) => tap.onStatus?.(payload));
         },
         onTranscriptPartial: (payload) => {
           useMeetingStore.getState().handleTranscriptPartial(payload);
         },
         onTranscriptFinal: (payload) => {
           useMeetingStore.getState().handleTranscriptFinal(payload);
+          notifyWatchTap((tap) => tap.onTranscriptFinal?.(payload));
         },
         onSegmentCreated: (payload) => {
           useMeetingStore.getState().handleSegmentCreated(payload);
@@ -174,9 +220,11 @@ export const useConnectionStore = create<ConnectionStoreState>((set, get) => {
         },
         onUtteranceSpeakerUpdated: (payload) => {
           useMeetingStore.getState().handleUtteranceSpeakerUpdated(payload);
+          notifyWatchTap((tap) => tap.onUtteranceSpeakerUpdated?.(payload));
         },
         onSpeakerUpdated: (payload) => {
           useMeetingStore.getState().handleSpeakerUpdated(payload);
+          notifyWatchTap((tap) => tap.onSpeakerUpdated?.(payload));
         },
         onPong: (latencyMs) => {
           set({ heartbeatLatencyMs: latencyMs });
@@ -213,6 +261,7 @@ export const useConnectionStore = create<ConnectionStoreState>((set, get) => {
               seq: envelope.seq,
             }),
           }));
+          notifyWatchTap((tap) => tap.onMessageMeta?.({ seq: envelope.seq, type: envelope.type }));
         },
       },
     });
@@ -312,6 +361,7 @@ export const useConnectionStore = create<ConnectionStoreState>((set, get) => {
           seq: env.seq,
         }),
       }));
+      notifyWatchTap((tap) => tap.onControlSent?.(action, get().connectionGeneration));
     },
 
     sendPing: () => {
