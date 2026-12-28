@@ -1,7 +1,7 @@
 /**
  * Pure deterministic transcript-final watch reducer (M28-FE-003).
  *
- * Strictly zero clocks, zero random IDs, zero DOM/IPC/network, zero `gold.json` imports.
+ * Strictly zero clocks, zero random IDs, zero DOM/IPC/network, zero test-fixture answer imports.
  * Implements `planning/ccr/CCR-035/LIVE.md §3–§5` verbatim:
  * - Ledger keyed by `(meeting_id, channel, utterance_id)` with cross-channel collision detection
  * - Local `rev` starting at 1; increments only on effective content/time/speaker change
