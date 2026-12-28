@@ -35,6 +35,10 @@ dev = [
 packaging = [
     "pyinstaller>=6.10.0,<7.0.0",
 ]
+# Wave 28 Batch I isolated candidate orchestration extra (never included in default/dev/packaging).
+w28 = [
+    "langgraph>=1.3.0,<2.0.0",
+]
 
 [tool.setuptools.packages.find]
 where = ["."]
