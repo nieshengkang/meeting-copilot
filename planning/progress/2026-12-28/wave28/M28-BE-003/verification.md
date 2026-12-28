@@ -1,0 +1,25 @@
+# M28-BE-003 Verification Summary
+
+- **Worktree**: `F:/chongwu-projects/meeting-copilot-w28-b2` (`feat/wave28-batch2`, base `develop@abc486e`)
+- **Files (7/7 whitelist)**:
+  - `backend/app/agent/scope.py`
+  - `backend/app/agent/registry.py`
+  - `backend/app/agent/prepare.py`
+  - `backend/app/api/agent_schemas.py`
+  - `backend/app/api/routes_agent.py`
+  - `backend/app/main.py`
+  - `backend/tests/test_m28_be_003.py`
+- **Acceptance Criteria Covered**: `W28-06-01 ~ W28-06-08`
+  - Default build (`create_app()`) exposes zero `/api/v1/agent/*` routes, zero CORS header expansion, zero eager imports; mutually exclusive with J4 `candidate`/`official` modes
+  - All 7 ops reject missing/bad token (`401` before JSON parse), wrong method (`404`, no `405`), trailing slash/query/unmatched path (`404`, no `307`), all with `Cache-Control: no-store` and `0` source reads
+  - Cross-session `404`, wrong-generation `409`, CORS preflight headers only when enabled
+  - All `34` `planning/ccr/CCR-035/wire-examples.json` samples (`18` valid + `16` invalid) match exact contract shapes; duplicate JSON keys, `Content-Encoding`, UTF-8 BOM, `65_537` bytes (`413`), non-empty GET/DELETE bodies rejected with zero input echo
+  - Real async LangGraph lifecycle (`capabilities`, `POST /tasks` + idempotent replay, empty `items: []` -> `DONE`, `WAITING_INPUT`, empty `selected_slots: []` -> `CANCELLED`, `selected_slots` returned once, terminal `GET` clean, lifespan exit cleanup to `0`, checkpoint sentinel check clean)
+  - All `8` `planning/ccr/CCR-035/source-vectors.json` canonical SHA-256 digests and UTF-16 unit counts match identically; invalid candidate batches rejected
+  - Live SQLite mutations (text change, speaker swap, delete, offset shift with no cross-page scan) -> `409 AGENT_STALE`
+  - Limits verified (`6000/6001` utterances, `240000/240001` UTF-16 code units, future timestamp, `replay`, explicit `is_mock=True`, zero utterance reads on invalid metadata)
+  - Blocking reader timeout (`504 AGENT_TIMEOUT`) keeps event loop responsive; `AgentAccessLogFilter` redacts task IDs/invalid paths/queries; exception containing meeting ID/transcript text never leaks to body or logs
+- **Test Runs (Real LangGraph in candidate venvs; synthetic SQLite fixtures; NOT real user DB or real meetings)**:
+  - `cp311-candidate`: `15 passed in 4.14s` (`0 skipped`, `rc=0`)
+  - `cp313-candidate`: `15 passed in 2.87s` (`0 skipped`, `rc=0`)
+  - main `.venv` (no `langgraph` extra): `13 passed, 2 skipped` (`rc=0`, verified fail-closed `503 AGENT_UNAVAILABLE`)

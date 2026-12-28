@@ -1,0 +1,263 @@
+"""Narrow ASGI boundary & access-log redaction for Wave 28 Agent routes (M28-BE-003).
+
+Placement invariant (`HTTP.md §1`):
+- Installed INSIDE `CORSMiddleware` (so valid CORS preflight OPTIONS and CORS headers
+  keep working) and BEFORE FastAPI routing (so `/api/v1/agent/*` never hits 307 redirects,
+  default 405 responses, or FastAPI 422 validation echoes).
+- Auth (`X-MC-Token`) runs FIRST on every non-OPTIONS request under `/api/v1/agent`.
+- Query strings, trailing slashes, unmatched paths, and wrong methods return uniform
+  404 `NOT_FOUND` with `Cache-Control: no-store` and without reading the body.
+- Access log filter rewrites raw `/api/v1/agent/*` paths and queries to fixed templates.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from collections.abc import Callable
+
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from starlette.types import ASGIApp, Receive, Scope, Send
+
+from app.agent.prepare import probe_prepare_runtime
+from app.agent.registry import get_capabilities_payload
+from app.agent.runner import AgentTaskRunner
+from app.agent.state import AgentError, AgentErrorCode
+from app.api.agent_schemas import (
+    ensure_empty_body,
+    parse_cancel_payload,
+    parse_candidates_payload,
+    parse_create_payload,
+    parse_generation_header,
+    parse_resume_payload,
+    parse_session_header,
+    read_strict_json,
+)
+from app.core.security import AUTH_HEADER_NAME, verify_token
+
+AGENT_PREFIX = "/api/v1/agent"
+
+_CAPABILITIES_PATH = "/api/v1/agent/capabilities"
+_TASKS_PATH = "/api/v1/agent/tasks"
+_TASK_RE = re.compile(r"^/api/v1/agent/tasks/([a-f0-9]{32})$")
+_CANDIDATES_RE = re.compile(r"^/api/v1/agent/tasks/([a-f0-9]{32})/candidates$")
+_RESUME_RE = re.compile(r"^/api/v1/agent/tasks/([a-f0-9]{32})/resume$")
+_CANCEL_RE = re.compile(r"^/api/v1/agent/tasks/([a-f0-9]{32})/cancel$")
+
+_LOG_REDACT_RE = re.compile(
+    r"/api/v1/agent/tasks/[a-f0-9]{32}/candidates(?:\?[^\s\"]*)?"
+    r"|/api/v1/agent/tasks/[a-f0-9]{32}/resume(?:\?[^\s\"]*)?"
+    r"|/api/v1/agent/tasks/[a-f0-9]{32}/cancel(?:\?[^\s\"]*)?"
+    r"|/api/v1/agent/tasks/[a-f0-9]{32}(?:\?[^\s\"]*)?"
+    r"|/api/v1/agent/capabilities(?:\?[^\s\"]*)?"
+    r"|/api/v1/agent/tasks(?:\?[^\s\"]*)?"
+    r"|/api/v1/agent(?:/[^\s\"]*)?(?:\?[^\s\"]*)?"
+)
+
+
+def _template_for_match(match: re.Match[str]) -> str:
+    raw = match.group(0).split("?", 1)[0]
+    if raw == "/api/v1/agent/capabilities":
+        return "/api/v1/agent/capabilities"
+    if raw == "/api/v1/agent/tasks":
+        return "/api/v1/agent/tasks"
+    if raw.endswith("/candidates") and _CANDIDATES_RE.fullmatch(raw):
+        return "/api/v1/agent/tasks/{task_id}/candidates"
+    if raw.endswith("/resume") and _RESUME_RE.fullmatch(raw):
+        return "/api/v1/agent/tasks/{task_id}/resume"
+    if raw.endswith("/cancel") and _CANCEL_RE.fullmatch(raw):
+        return "/api/v1/agent/tasks/{task_id}/cancel"
+    if _TASK_RE.fullmatch(raw):
+        return "/api/v1/agent/tasks/{task_id}"
+    return "/api/v1/agent/{redacted}"
+
+
+def _redact_agent_path(text: str) -> str:
+    if "/api/v1/agent" not in text:
+        return text
+    return _LOG_REDACT_RE.sub(_template_for_match, text)
+
+
+class AgentAccessLogFilter(logging.Filter):
+    """Redacts `/api/v1/agent/*` task IDs, invalid paths, and queries in `uvicorn.access` logs."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.msg, str) and "/api/v1/agent" in record.msg:
+            record.msg = _redact_agent_path(record.msg)
+        if isinstance(record.args, tuple):
+            new_args = tuple(
+                _redact_agent_path(a) if isinstance(a, str) else a
+                for a in record.args
+            )
+            record.args = new_args
+        elif isinstance(record.args, dict):
+            record.args = {
+                k: (_redact_agent_path(v) if isinstance(v, str) else v)
+                for k, v in record.args.items()
+            }
+        return True
+
+
+def _json_response(payload: dict[str, object], status_code: int = 200) -> JSONResponse:
+    return JSONResponse(
+        content=payload,
+        status_code=status_code,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def _error_response(err: AgentError) -> JSONResponse:
+    return _json_response(err.to_payload(), status_code=err.status_code)
+
+
+class AgentRoutesMiddleware:
+    """Self-contained ASGI handler for `/api/v1/agent` (mounted inside CORSMiddleware)."""
+
+    def __init__(
+        self,
+        app: ASGIApp,
+        *,
+        runner: AgentTaskRunner,
+        token: str,
+        runtime_probe: Callable[[], bool] = probe_prepare_runtime,
+    ) -> None:
+        self._app = app
+        self._runner = runner
+        self._token = token
+        self._runtime_probe = runtime_probe
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self._app(scope, receive, send)
+            return
+
+        path: str = scope.get("path", "")
+        if path != AGENT_PREFIX and not path.startswith(AGENT_PREFIX + "/"):
+            await self._app(scope, receive, send)
+            return
+
+        # CORS preflight (already validated by outer CORSMiddleware if origin matched).
+        # If an OPTIONS request reaches here without Origin preflight handling, reject as 404.
+        request = Request(scope, receive)
+        try:
+            response = await self._dispatch(request)
+        except AgentError as exc:
+            response = _error_response(exc)
+        except Exception:
+            response = _error_response(AgentError(500, AgentErrorCode.INTERNAL_ERROR))
+
+        response.headers["Cache-Control"] = "no-store"
+        await response(scope, receive, send)
+
+    async def _dispatch(self, request: Request) -> JSONResponse:
+        # 1. Authenticate FIRST on every non-OPTIONS request.
+        auth_values = request.headers.getlist(AUTH_HEADER_NAME.lower())
+        if len(auth_values) != 1 or not verify_token(auth_values[0], self._token):
+            raise AgentError(401, AgentErrorCode.UNAUTHORIZED)
+
+        # 2. Reject any query string or encoded slash/mismatch against raw_path.
+        path: str = request.scope.get("path", "")
+        raw_path: bytes = request.scope.get("raw_path", path.encode("utf-8"))
+        if request.scope.get("query_string") or raw_path != path.encode("utf-8"):
+            raise AgentError(404, AgentErrorCode.NOT_FOUND)
+
+        method = request.method
+
+        # 3. Route strictly by canonical path + method; unmatched/wrong method/trailing slash -> 404.
+        if path == _CAPABILITIES_PATH:
+            if method != "GET":
+                raise AgentError(404, AgentErrorCode.NOT_FOUND)
+            await ensure_empty_body(request)
+            if self._runner.is_disabled or not self._runtime_probe():
+                raise AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
+            return _json_response(get_capabilities_payload(), status_code=200)
+
+        if path == _TASKS_PATH:
+            if method != "POST":
+                raise AgentError(404, AgentErrorCode.NOT_FOUND)
+            session_id = parse_session_header(request)
+            body = await read_strict_json(request)
+            payload = parse_create_payload(body)
+            created = await self._runner.create_task(
+                session_id=session_id,
+                request_id=payload.request_id,
+                kind=payload.kind,
+                generation=payload.generation,
+                scope=payload.scope,
+                snapshot=payload.snapshot,
+            )
+            return _json_response(created.to_dict(), status_code=201)
+
+        m_cand = _CANDIDATES_RE.fullmatch(path)
+        if m_cand is not None:
+            if method != "POST":
+                raise AgentError(404, AgentErrorCode.NOT_FOUND)
+            session_id = parse_session_header(request)
+            body = await read_strict_json(request)
+            payload = parse_candidates_payload(body)
+            submitted = await self._runner.submit_candidates(
+                session_id=session_id,
+                task_id=m_cand.group(1),
+                generation=payload.generation,
+                snapshot=payload.snapshot,
+                items=payload.items,
+            )
+            return _json_response(submitted.to_dict(), status_code=200)
+
+        m_resume = _RESUME_RE.fullmatch(path)
+        if m_resume is not None:
+            if method != "POST":
+                raise AgentError(404, AgentErrorCode.NOT_FOUND)
+            session_id = parse_session_header(request)
+            body = await read_strict_json(request)
+            payload = parse_resume_payload(body)
+            resumed = await self._runner.resume_task(
+                session_id=session_id,
+                task_id=m_resume.group(1),
+                generation=payload.generation,
+                snapshot=payload.snapshot,
+                pause_id=payload.pause_id,
+                selected_slots=payload.selected_slots,
+            )
+            return _json_response(resumed.to_dict(), status_code=200)
+
+        m_cancel = _CANCEL_RE.fullmatch(path)
+        if m_cancel is not None:
+            if method != "POST":
+                raise AgentError(404, AgentErrorCode.NOT_FOUND)
+            session_id = parse_session_header(request)
+            body = await read_strict_json(request)
+            payload = parse_cancel_payload(body)
+            terminal = await self._runner.cancel_task(
+                session_id=session_id,
+                task_id=m_cancel.group(1),
+                generation=payload.generation,
+            )
+            return _json_response(terminal.to_dict(), status_code=200)
+
+        m_task = _TASK_RE.fullmatch(path)
+        if m_task is not None:
+            if method == "GET":
+                session_id = parse_session_header(request)
+                generation = parse_generation_header(request)
+                await ensure_empty_body(request)
+                status_res = await self._runner.get_status(
+                    session_id=session_id,
+                    task_id=m_task.group(1),
+                    generation=generation,
+                )
+                return _json_response(status_res.to_dict(), status_code=200)
+            if method == "DELETE":
+                session_id = parse_session_header(request)
+                generation = parse_generation_header(request)
+                await ensure_empty_body(request)
+                released = await self._runner.release_task(
+                    session_id=session_id,
+                    task_id=m_task.group(1),
+                    generation=generation,
+                )
+                return _json_response(released.to_dict(), status_code=200)
+            raise AgentError(404, AgentErrorCode.NOT_FOUND)
+
+        raise AgentError(404, AgentErrorCode.NOT_FOUND)
