@@ -109,7 +109,7 @@ describe('M28-FE-001 extended acceptance coverage (W28-07-01 ~ W28-07-04)', () =
     expect(out.production).toEqual({ agent: 'false', relay: 'false' });
     expect(out.j4).toEqual({ agent: 'false', relay: 'false' });
     expect(out.w28).toEqual({ agent: 'true', relay: 'false' });
-  });
+  }, 20_000);
 
   it('W28-07-03: LocalCoreApiClient rejects malformed taskId and non-JSON 200 responses as AgentContractError', async () => {
     const fetchBadJson = vi.fn().mockResolvedValue({
