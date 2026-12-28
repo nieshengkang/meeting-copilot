@@ -1,0 +1,152 @@
+{
+  "branch": "develop",
+  "sha": "dcd6cd0da960e79f89aec20b93c05ac742718c06",
+  "pr": 156,
+  "ci": 52199269104,
+  "held": {
+    "M22-OPS-001": "manual",
+    "M23-QA-003": "blocked"
+  },
+  "done": {
+    "M23-GOV-001": {
+      "scope": "offline",
+      "criteria": "PASS",
+      "tests": "PASS",
+      "review": "PASS",
+      "evidence": "planning/progress/2026-12-26/wave-23/M23-GOV-001/EVIDENCE.md"
+    },
+    "M23-QA-001": {
+      "scope": "offline",
+      "criteria": "PASS",
+      "tests": "PASS",
+      "review": "PASS",
+      "evidence": "planning/progress/2026-12-26/wave-23/M23-QA-001/EVIDENCE.md"
+    },
+    "M23-BE-001": {
+      "scope": "offline",
+      "criteria": "PASS",
+      "tests": "PASS",
+      "review": "PASS",
+      "evidence": "planning/progress/2026-12-26/wave-23/M23-BE-001/EVIDENCE.md"
+    },
+    "M23-BE-002": {
+      "scope": "offline",
+      "criteria": "PASS",
+      "tests": "PASS",
+      "review": "PASS",
+      "evidence": "planning/progress/2026-12-26/wave-23/M23-BE-002/EVIDENCE.md"
+    },
+    "M23-BE-003": {
+      "scope": "offline",
+      "criteria": "PASS",
+      "tests": "PASS",
+      "review": "PASS",
+      "evidence": "planning/progress/2026-12-26/wave-23/M23-BE-003/EVIDENCE.md"
+    },
+    "M23-BE-004": {
+      "scope": "offline",
+      "criteria": "PASS",
+      "tests": "PASS",
+      "review": "PASS",
+      "evidence": "planning/progress/2026-12-26/wave-23/M23-BE-004/EVIDENCE.md"
+    },
+    "M23-BE-005": {
+      "scope": "offline",
+      "criteria": "PASS",
+      "tests": "PASS",
+      "review": "PASS",
+      "evidence": "planning/progress/2026-12-26/wave-23/M23-BE-005/EVIDENCE.md"
+    },
+    "M23-FE-001": {
+      "scope": "offline",
+      "criteria": "PASS",
+      "tests": "PASS",
+      "review": "PASS",
+      "evidence": "planning/progress/2026-12-26/wave-23/M23-FE-001/EVIDENCE.md"
+    },
+    "M23-FE-002": {
+      "scope": "offline",
+      "criteria": "PASS",
+      "tests": "PASS",
+      "review": "PASS",
+      "evidence": "planning/progress/2026-12-26/wave-23/M23-FE-002/EVIDENCE.md"
+    },
+    "M23-FE-003": {
+      "scope": "offline",
+      "criteria": "PASS",
+      "tests": "PASS",
+      "review": "PASS",
+      "evidence": "planning/progress/2026-12-26/wave-23/M23-FE-003/EVIDENCE.md"
+    },
+    "M23-QA-002": {
+      "scope": "offline",
+      "criteria": "PASS",
+      "tests": "PASS",
+      "review": "PASS",
+      "evidence": "planning/progress/2026-12-26/wave-23/M23-QA-002/EVIDENCE.md"
+    },
+    "M23-BE-007": {
+      "scope": "offline",
+      "criteria": "PASS",
+      "tests": "PASS",
+      "review": "PASS",
+      "evidence": "planning/progress/2026-12-26/wave-23/M23-BE-007/EVIDENCE.md"
+    },
+    "M23-INT-001": {
+      "scope": "offline",
+      "criteria": "PASS",
+      "tests": "PASS",
+      "review": "PASS",
+      "evidence": "planning/progress/2026-12-26/wave-23/M23-INT-001/EVIDENCE.md"
+    },
+    "M23-QA-004": {
+      "scope": "offline",
+      "criteria": "PASS",
+      "tests": "PASS",
+      "review": "PASS",
+      "evidence": "planning/progress/2026-12-26/wave-24-27/REVIEW.md"
+    },
+    "M24-FE-001": {
+      "scope": "offline",
+      "criteria": "PASS",
+      "tests": "PASS",
+      "review": "PASS",
+      "evidence": "planning/progress/2026-12-26/wave-24-27/ACCEPTANCE.md"
+    },
+    "M25-FE-001": {
+      "scope": "offline",
+      "criteria": "PASS",
+      "tests": "PASS",
+      "review": "PASS",
+      "evidence": "planning/progress/2026-12-26/wave-24-27/ACCEPTANCE.md"
+    },
+    "M26-FE-001": {
+      "scope": "offline",
+      "criteria": "PASS",
+      "tests": "PASS",
+      "review": "PASS",
+      "evidence": "planning/progress/2026-12-26/wave-24-27/ACCEPTANCE.md"
+    },
+    "M27-FE-001": {
+      "scope": "offline",
+      "criteria": "PASS",
+      "tests": "PASS",
+      "review": "PASS",
+      "evidence": "planning/progress/2026-12-26/wave-24-27/ACCEPTANCE.md"
+    },
+    "M27-BE-001": {
+      "scope": "offline",
+      "criteria": "PASS",
+      "tests": "PASS",
+      "review": "PASS",
+      "evidence": "planning/progress/2026-12-26/wave-24-27/ACCEPTANCE.md"
+    },
+    "M27-INT-001": {
+      "scope": "offline",
+      "criteria": "PASS",
+      "tests": "PASS",
+      "review": "PASS",
+      "evidence": "planning/progress/2026-12-26/wave-24-27/ACCEPTANCE.md"
+    }
+  }
+}
