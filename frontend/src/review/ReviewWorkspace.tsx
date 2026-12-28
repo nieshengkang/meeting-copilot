@@ -4,6 +4,7 @@ import { Ling } from '../components/Ling';
 import './review.css';
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '../components/ui';
 import type { HistoryMeetingItem } from '../types/contract';
+import { grantedMemory } from './availability';
 import type { AcceptanceDraft } from './model';
 import { ReviewResults, sourceLabel, type ReviewOutput } from './ReviewResults';
 import { reviewRequest, SourcePicker } from './SourcePicker';
@@ -45,6 +46,7 @@ export default function ReviewWorkspace(props: Props) {
 function Workspace({ api, meetings, selectedId, onSelect, total, onJump, track }: Props & {
   track: (scope?: ReviewScope) => void;
 }) {
+  const memory = grantedMemory();
   const pending = useRef<ReturnType<typeof reviewRequest>>();
   const [busy, setBusy] = useState(false);
   const [initial, setInitial] = useState<ReviewScope>();
@@ -171,11 +173,11 @@ function Workspace({ api, meetings, selectedId, onSelect, total, onJump, track }
               <ShieldCheck className="h-3.5 w-3.5" />本机分析 · 草稿仅在本页保留
             </span>
           </div>
-          {!result && import.meta.env.MODE === 'j4' && window.copilotBridge?.decisionMemory && (
+          {!result && memory && (
             <Button size="sm" disabled={busy} onClick={async () => {
               setBusy(true);
               try {
-                const state = await window.copilotBridge!.decisionMemory!.openCleanup();
+                const state = await memory.openCleanup();
                 if (state === 'refresh') setError('请重新授权查阅，以核对清理结果。');
               } catch { setError('本机清理不可用，请稍后重新授权核对。'); }
               finally { setBusy(false); }

@@ -1,12 +1,13 @@
 import { lazy, Suspense, useState } from 'react';
 import { BookOpen, Check, ChevronRight, Clipboard, FileText, ListChecks, MessagesSquare, Milestone, ScanSearch } from 'lucide-react';
 import { Badge, Button, cn } from '../components/ui';
+import { grantedMemory, memoryBuild } from './availability';
 import type { DecisionEvent } from './decisions';
 import type { AcceptanceDraft, Finding } from './model';
 import type { Report } from './report';
 import type { ReviewSnapshot, Source } from './sources';
 
-const MemoryPanel = import.meta.env.MODE === 'j4' ? lazy(() => import('./memory/MemoryPanel')) : null;
+const MemoryPanel = memoryBuild ? lazy(() => import('./memory/MemoryPanel')) : null;
 
 export interface ReviewOutput extends Report {
   snapshot: ReviewSnapshot;
@@ -184,6 +185,7 @@ export function ReviewResults({ result, inspect, copy, verifyLeads }: {
   result: ReviewOutput; inspect: Inspect; copy: (draft: AcceptanceDraft) => Promise<boolean>;
 }) {
   const [view, setView] = useState(0);
+  const memory = grantedMemory();
   const { review, decisions, snapshot } = result;
   const topic = snapshot.scope.topic;
   const pending = decisions.open.filter(item => !item.questionOnly);
@@ -245,9 +247,14 @@ export function ReviewResults({ result, inspect, copy, verifyLeads }: {
             : '本次未匹配到可直接对照的文档条款。'}
           以下 {review.changes.length} 条均为会议线索，不能据此认定需求已变更。
         </p>}
-      {view === 1 && MemoryPanel && window.copilotBridge?.decisionMemory && <>
+      {view === 1 && MemoryPanel && !memory && (
+        <p className="mb-4 text-xs leading-5 text-ink-secondary">
+          本次未启用本机已确认记录。以下内容仅根据所选会议重建，不会自动保存为已确认决定。
+        </p>
+      )}
+      {view === 1 && MemoryPanel && memory && <>
         <Suspense fallback={<p role="status">正在加载本机查阅工具…</p>}>
-          <MemoryPanel bridge={window.copilotBridge.decisionMemory} result={result} inspect={inspect} />
+          <MemoryPanel bridge={memory} result={result} inspect={inspect} />
         </Suspense>
         <h3 className="mb-3 text-sm font-semibold">本次重建</h3>
       </>}

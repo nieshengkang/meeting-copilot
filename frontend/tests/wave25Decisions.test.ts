@@ -245,6 +245,22 @@ describe('Wave 25 · 未决问题', () => {
 });
 
 describe('B2-01 · 数量、语气与问句位置', () => {
+  it.each(['呃，那个什么。', '我还在查呢，稍等。', '那行吧，我稍后再看。'])('口头占位和进度陈述不单列为问题 · %s', text => {
+    expect(discuss(text).timeline).toEqual([]);
+  });
+
+  it.each(['那个什么？', '我还在排队呢？', '那行吧？', '重试用什么', '我还在查呢，谁来复核？',
+    '那行吧，重试几次', '那个什么，退款是否允许撤回？'])('保留真实询问及原始位置 · %s', text => {
+    const report = discuss(text);
+    expect(report.timeline).toMatchObject([{ kind: 'pending', offset: 0, detail: text }]);
+    expect(report.brief).toEqual([]);
+  });
+
+  it('口头过渡不能消除显式未决，也不能让原先被阻止的决定生效', () => {
+    expect(discuss('待确认，那个什么。').open).toMatchObject([{ detail: '待确认，那个什么' }]);
+    expect(discuss('那行吧，确认退款上限为100元。').timeline.some(e => e.state === 'current')).toBe(false);
+  });
+
   it.each(['好几天', '这几项', '十几次', '上周故障持续了好几天。', '我们做了十几次，暂时没有异常。',
     '试音？', '喂，能听到吗？', '大家能看到共享屏幕吗？'])('不生成问题 · %s', text => {
     expect(discuss(text).open).toEqual([]);

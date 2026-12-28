@@ -10,6 +10,7 @@ asar: true
 files:
   - dist/**/*
   - dist-electron/**/*
+  - "!**/*.map"
   - package.json
   # Wave 18 / M18-FE-003：`electron-updater` 是生产依赖，必须随包打入 asar，
   # 因此不再整体排除 node_modules（electron-builder 只会收集 package.json 的 dependencies）。

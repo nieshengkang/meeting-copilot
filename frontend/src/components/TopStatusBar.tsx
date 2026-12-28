@@ -82,7 +82,7 @@ export function TopStatusBar({
         {welcomeMode && (
           <span data-testid="first-launch-titlebar-label"
             className="truncate border-l border-border-soft pl-4 text-xs text-ink-muted">
-            {!configuredWelcome && '首次启动引导 · '}Meeting Copilot v{appVersion ?? '1.14.1'}
+            {!configuredWelcome && '首次启动引导 · '}Meeting Copilot v{appVersion ?? '1.15.1'}
           </span>
         )}
         {preview && (

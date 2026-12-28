@@ -17,7 +17,8 @@ import {
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { BackendManager, ElectronFileLogger, isFileLoggingEnabled, resolveLogsDir } from './backendManager';
+import { BackendManager, ElectronFileLogger, isFileLoggingEnabled, resolveLogsDir, type BackendManagerOptions } from './backendManager';
+import { J4_WAIT_MS, prepareRelease, requested, showReleaseHelp } from './decisionMemoryRelease';
 import { createElectronCryptoProvider, SecretStore, type SecretBundle } from './secretStore';
 import { mergeImportedSettingsPreservingMachineConfig } from './settingsImportMerge';
 import { resolveSystemProxy } from './systemProxy';
@@ -90,7 +91,7 @@ import {
 } from './updater';
 
 declare const J4_BUILD_ENABLED: boolean;
-const memoryDesktop: typeof import('./decisionMemoryDesktop') | undefined =
+let memoryDesktop: typeof import('./decisionMemoryDesktop') | undefined =
   typeof J4_BUILD_ENABLED !== 'undefined' && J4_BUILD_ENABLED ? require('./decisionMemoryDesktop') : undefined;
 let resetMemory: (() => void) | undefined;
 let mainWindow: BrowserWindow | null = null;
@@ -490,6 +491,10 @@ function updateTrayUi(): void {
       },
     },
     { type: 'separator' },
+    ...(app.isPackaged && !isolated ? [{
+      label: 'J4 本机决定 · 启用与回退说明',
+      click: () => showReleaseHelp(candidate?.official === true),
+    }] : []),
     {
       label: '退出 Meeting Copilot',
       click: () => void requestAppQuit(),
@@ -637,7 +642,18 @@ async function beginAppQuitFlow(): Promise<void> {
   await appQuitFlowPromise;
 }
 
+function upgradingOnStartup(): boolean {
+  return candidate?.official === true && (backendStartInFlight || backendManager?.getConnectionInfo().state === 'starting');
+}
+
 export async function requestAppQuit(): Promise<void> {
+  if (upgradingOnStartup()) {
+    dialog.showMessageBoxSync({
+      type: 'info', title: 'Meeting Copilot', message: '正在检查或升级会议库，请等待启动完成后再退出。',
+      buttons: ['知道了'],
+    });
+    return;
+  }
   if (appQuitPhase !== 'idle' || quitPromptInFlight) {
     return;
   }
@@ -1012,11 +1028,21 @@ export function registerIpcHandlers(): void {
     if (!backendManager) {
       throw new Error('BackendManager not initialized');
     }
-    const conn = await backendManager.restart();
-    if (conn.state === 'ready') {
-      await syncStoredSecretsToBackend();
+    // Acquire before restart() awaits stop(): the old child is still reported as
+    // ready during teardown. Splash retry and settings share this same gate.
+    if (backendStartInFlight || isAppQuitActive()) {
+      throw Error('本地服务正在启动或退出，请稍候');
     }
-    return conn;
+    backendStartInFlight = true;
+    try {
+      const conn = await backendManager.restart();
+      if (conn.state === 'ready') {
+        await syncStoredSecretsToBackend();
+      }
+      return conn;
+    } finally {
+      backendStartInFlight = false;
+    }
   });
 
   ipcMain.handle(IPC_CHANNELS.TOGGLE_FLOATING_WINDOW, () => toggleFloatingWindow());
@@ -1308,7 +1334,7 @@ export function registerIpcHandlers(): void {
       return;
     }
     if (action === 'retry') {
-      if (backendStartInFlight) {
+      if (backendStartInFlight || isAppQuitActive() || isHandingOffSplash) {
         return;
       }
       if (splashStateBuffer) {
@@ -1480,6 +1506,15 @@ function createSplashWindow(theme: ResolvedWindowTheme): BrowserWindow {
     }
   });
 
+  // Alt+F4 is cancellable only at 'close'. Disposing the coordinator in 'closed'
+  // before a vetoed quit would leave the main window hidden, with no retry surface.
+  win.on('close', (event) => {
+    if (!isHandingOffSplash && !splashLoadFailed && !isAppQuitActive() && upgradingOnStartup()) {
+      event.preventDefault();
+      void requestAppQuit();
+    }
+  });
+
   win.on('closed', () => {
     if (splashWindow === win) {
       splashWindow = null;
@@ -1491,6 +1526,7 @@ function createSplashWindow(theme: ResolvedWindowTheme): BrowserWindow {
       !isHandingOffSplash &&
       !isAppQuitActive() &&
       !splashLoadFailed &&
+      !upgradingOnStartup() &&
       (!mainWindow || !mainWindow.isVisible())
     ) {
       startupCoordinator?.dispose();
@@ -1521,11 +1557,16 @@ function revealMainWindowFromSplash(): void {
     return;
   }
 
-  pushSplashState({
+  const state = backendManager?.getConnectionInfo().state;
+  pushSplashState(state === 'ready' ? {
     status: '本地核心服务 127.0.0.1 握手成功 · 正在平滑进入工作区',
     progress: 100,
     mode: 'ready',
     stages: buildSplashStages(4),
+  } : {
+    status: '本地服务未就绪，进入工作区后可在设置中重试',
+    mode: 'normal',
+    stages: buildSplashStages(1, state === 'error' ? { failedAtIndex: 1 } : {}),
   });
 
   splashRevealTimer = setTimeout(() => {
@@ -1787,7 +1828,7 @@ function createMainWindow(options: { showImmediately?: boolean } = {}): BrowserW
       : {}),
     ...(icon ? { icon } : {}),
     webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
+      preload: path.join(__dirname, candidate?.official ? 'decisionMemoryPreload.js' : 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -1911,7 +1952,9 @@ async function startBackendWithSplashFeedback(
         pushSplashState({
           mode: 'slow',
           elapsedSeconds,
-          status: '首次冷启动本地引擎耗时稍长，无需重复点击，请稍候…',
+          status: candidate?.official
+            ? '正在检查或升级本机会议库并启动服务，请勿关闭应用…'
+            : '正在加载本机数据并启动本地引擎，耗时稍长，请稍候…',
           stages: buildSplashStages(1, { slowElapsedSec: elapsedSeconds }),
         });
       }
@@ -1955,7 +1998,7 @@ async function startBackendWithSplashFeedback(
         mode: 'error',
         status: '本地引擎未能就绪 · 可一键重试或查看运行日志',
         errorTitle: `本地语音与检索引擎启动失败（已耗时 ${elapsedSec}s）`,
-        errorDetail: `${rawMsg.slice(0, 140)}。您的知识库与加密密钥均完好无损，可尝试重新启动或查看日志。`,
+        errorDetail: candidate?.official ? rawMsg.slice(0, 140) : `${rawMsg.slice(0, 140)}。您的知识库与加密密钥均完好无损，可尝试重新启动或查看日志。`,
         stages: buildSplashStages(1, { failedAtIndex: 1 }),
       });
     }
@@ -2011,13 +2054,23 @@ async function bootstrap(): Promise<void> {
     `App bootstrap (version=${app.getVersion()}, packaged=${String(app.isPackaged)}, profile=${currentRuntimeProfile}, dataDir=${dataDir}, logsDir=${getLogsDirectory()})`,
   );
 
+  // Ordinary restarts still validate an upgraded v9. The desktop never reads the
+  // schema, so allow time for checks on an existing standard-profile database.
+  // This is a timeout policy only. It confers no J4 grant and users may still quit.
+  const allowValidationTime = candidate?.official || (
+    !candidate && app.isPackaged && currentRuntimeProfile === 'production' &&
+    !process.env.MC_BACKEND_URL && !process.env.MC_PYTHON_BIN && !process.env.MC_BACKEND_CWD &&
+    dataDir === path.join(app.getPath('appData'), 'Meeting Copilot', 'data') &&
+    fs.existsSync(path.join(dataDir, 'meeting_copilot.db'))
+  );
   backendManager = new BackendManager({
     dataDir,
     externalBackendUrl: process.env.MC_BACKEND_URL,
     authToken: process.env.MC_AUTH_TOKEN,
     pythonBin: process.env.MC_PYTHON_BIN,
     packagedExecutable: candidate?.executable ?? resolvePackagedBackendExecutable(),
-    ...(candidate && { candidate, backendArgs: ['--j4-candidate'] }),
+    ...(candidate && { candidate, backendArgs: [candidate.official ? '--j4-official' : '--j4-candidate'] }),
+    ...(allowValidationTime && { readyTimeoutMs: J4_WAIT_MS }),
     backendCwd: process.env.MC_BACKEND_CWD,
     logLevel: process.env.MC_LOG_LEVEL ?? 'INFO',
     runtimeProfile: currentRuntimeProfile,
@@ -2036,7 +2089,7 @@ async function bootstrap(): Promise<void> {
     isHandingOffSplash = false;
     startupCoordinator = new SplashHandoffCoordinator({
       minDisplayMs: 1050,
-      maxWaitMs: 15000,
+      maxWaitMs: allowValidationTime ? J4_WAIT_MS + 10000 : 15000,
       onHandoff: () => {
         revealMainWindowFromSplash();
       },
@@ -2063,7 +2116,7 @@ async function bootstrap(): Promise<void> {
   await startBackendWithSplashFeedback({ isRetry: false });
 
   // Wave 18 / M18-FE-003：启动后 30 秒静默检查一次，之后每 4 小时检查
-  if (!candidate) initAppUpdater();
+  if (!isolated) initAppUpdater();
 }
 
 // Ensure Windows system/corporate proxies never intercept local loopback REST/WS traffic
@@ -2085,13 +2138,18 @@ if (app.isPackaged && !memoryDesktop) {
   }
 }
 
-const candidate = memoryDesktop?.isolate();
+const isolated = memoryDesktop?.isolate();
+let candidate: BackendManagerOptions['candidate'] = isolated;
+// An offline rollback must never race bootstrap, accept a second-instance command or
+// initialize secret storage. The flag is consumed only by the instance owning the lock.
+let preparing = app.isPackaged && !isolated && requested(process.argv.slice(1));
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
+  if (preparing) dialog.showErrorBox('Meeting Copilot', '应用正在运行。请先从系统托盘退出应用，再执行本机决定操作。');
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (isAppQuitActive()) {
+    if (preparing || isAppQuitActive()) {
       return;
     }
     if (app.isReady()) {
@@ -2111,7 +2169,27 @@ if (!gotSingleInstanceLock) {
     }
   });
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
+    if (preparing) {
+      try {
+        const result = await prepareRelease();
+        if (result === 'quit') {
+          preparing = false;
+          app.quit();
+          return;
+        }
+        if (result) {
+          memoryDesktop = await import('./decisionMemoryDesktop');
+          candidate = result;
+        }
+      } catch {
+        dialog.showErrorBox('Meeting Copilot', '无法执行本机决定操作。请使用完整的 Windows x64 安装包、默认数据目录及单个受支持的启动参数。');
+        preparing = false;
+        app.quit();
+        return;
+      }
+      preparing = false;
+    }
     void bootstrap();
 
     app.on('activate', () => {
@@ -2126,6 +2204,15 @@ if (!gotSingleInstanceLock) {
 }
 
 app.on('before-quit', (event) => {
+  if (preparing && gotSingleInstanceLock) {
+    event.preventDefault();
+    return;
+  }
+  if (upgradingOnStartup()) {
+    event.preventDefault();
+    void requestAppQuit();
+    return;
+  }
   startupCoordinator?.dispose();
   appUpdater?.stop();
   clearSplashTimers();

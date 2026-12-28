@@ -562,6 +562,9 @@ class Database:
     def __init__(
         self, db_path: Path, *, decision_memory: bool = False, sign_sources: bool = False,
     ) -> None:
+        from .release_memory import is_official
+
+        self._official = is_official(db_path)
         self.decision_memory = decision_memory
         self.sign_sources = decision_memory and sign_sources
         self._db_path = db_path
@@ -577,7 +580,7 @@ class Database:
             from .decision_memory_schema import verify_startup
 
             with self._lock:
-                verify_startup(self._db_path)
+                verify_startup(self._db_path, release=self._official)
             return
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
         now_ms = int(time.time() * 1000)
@@ -1001,10 +1004,24 @@ class Database:
 
     def _connect(self, *, explicit: bool = False) -> sqlite3.Connection:
         # Never silently create an empty replacement if the verified file disappears.
-        path = self._db_path.as_uri() + "?mode=rw" if self.decision_memory else str(self._db_path)
-        return sqlite3.connect(
-            path, timeout=10.0, uri=self.decision_memory, isolation_level=None if explicit else ""
+        existing_only = self.decision_memory or self._official
+        path = self._db_path.as_uri() + "?mode=rw" if existing_only else str(self._db_path)
+        conn = sqlite3.connect(
+            path, timeout=10.0, uri=existing_only, isolation_level=None if explicit else ""
         )
+        if self._official:
+            # An idle repository may outlive offline maintenance. Its first read
+            # pins the WAL while open and blocks EXCLUSIVE schema transitions.
+            from .decision_memory_schema import VERSION
+
+            try:
+                version = conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
+                if version != (VERSION if self.decision_memory else SCHEMA_VERSION):
+                    raise RuntimeError("Desktop database version changed, restart required")
+            except Exception:
+                conn.close()
+                raise
+        return conn
 
     @contextmanager
     def connection(self) -> Iterator[sqlite3.Connection]:

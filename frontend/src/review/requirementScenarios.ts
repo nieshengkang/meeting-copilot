@@ -192,7 +192,7 @@ export function scenarios(s: Statement, disputed: boolean, current = false) {
     const hasElse = /否则|不满足|未达到|其余|其他情况|反之|不符合|以外|超出后|超过后/.test(s.text);
     if (!hasElse) add(gaps, '补齐反向分支', '不满足条件的对象应走哪条路径？请补充提示、状态以及是否允许重新操作。');
     draft('反向分支', {
-      kind: 'negative', given: '先准备一条满足原句条件的记录，复制后只改变其中一个条件。',
+      kind: 'negative', given: `根据“${s.text}”确定适用条件。准备一条满足条件的记录，复制后只改变其中一个条件。`,
       when: '分别对两条记录执行同一操作，逐个替换限制条件重复验证。',
       then: hasElse ? `对照“${s.text}”检查两个分支的实际结果。` : '比较两条记录的处理路径。未满足条件时的预期待确认。',
     });

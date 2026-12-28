@@ -337,12 +337,12 @@ it('rejects late page responses and never opens a cleanup page after reset or di
   await host.cancel({page_generation:page.page_generation});
   await expect(host.requestChange({page_generation:page.page_generation,action:'forget',target:record})).rejects.toThrow();
 });
-it('managed launch transmits one private frame per start, rotates and fails closed on version mismatch',async()=>{
+it.each([false,true])('managed launch rotates private frames and rejects version mismatch, official=%s',async official=>{
   const dataDir=mkdtempSync(join(tmpdir(),'mc-j4-'));
   const executable=process.execPath;
   const frames:string[]=[];
   const publicData:string[]=[];
-  let version='1.14.1';
+  let version='1.15.1';
   const spawnFn:SpawnLike=(_cmd,args,opts)=>{
     publicData.push(JSON.stringify([args,opts.env]));
     const child=Object.assign(new EventEmitter(),{
@@ -353,9 +353,9 @@ it('managed launch transmits one private frame per start, rotates and fails clos
     setTimeout(()=>child.stdout.write(JSON.stringify({event:'server.ready',host:'127.0.0.1',port:41111,version})+'\n'),10);
     return child as unknown as ChildProcess;
   };
-  const candidate={dataDir,executable,enabled:true};
+  const candidate={dataDir,executable,enabled:true,official:official ? true as const : undefined};
   const manager=new BackendManager({
-    dataDir,spawnFn,packagedExecutable:executable,backendArgs:['--j4-candidate'],candidate,runtimeProfile:'production',
+    dataDir,spawnFn,packagedExecutable:executable,backendArgs:[official ? '--j4-official' : '--j4-candidate'],candidate,runtimeProfile:'production',
     fetchFn:async()=>Response.json({status:'ok',version}),
   });
   try {
@@ -363,11 +363,13 @@ it('managed launch transmits one private frame per start, rotates and fails clos
     expect(manager.memoryWire).toBeDefined();
     publicData.push(JSON.stringify(await manager.restart()));
     expect(manager.memoryWire).toBeDefined();
-    version='0.1.0';
-    await manager.restart();
+    version='1.14.1';
+    if (official) await expect(manager.restart()).rejects.toThrow('本机决定服务未就绪');
+    else await manager.restart();
     expect(manager.memoryWire).toBeUndefined();
     candidate.enabled=false;
-    await manager.restart();
+    if (official) await expect(manager.restart()).rejects.toThrow('本机决定服务未就绪');
+    else await manager.restart();
     expect(manager.memoryWire).toBeUndefined();
     expect(new Set(frames).size).toBe(3);
     for(const frame of frames) {

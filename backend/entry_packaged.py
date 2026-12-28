@@ -27,6 +27,17 @@ def _configure_stdio_utf8() -> None:
 def main() -> None:
     multiprocessing.freeze_support()
     _configure_stdio_utf8()
+    args = sys.argv[1:]
+    if args == ["--mcp", "--enable-review"]:
+        from app.review_mcp import main as review_main
+
+        raise SystemExit(review_main(["--enable-review"]))
+    # The isolated candidate retains its existing, separately protected path.
+    # Never interpret a mixed command line as an ordinary desktop launch.
+    if args != ["--j4-candidate"] and any(arg.startswith("--j4-") for arg in args):
+        from app.release_desktop import dispatch
+
+        raise SystemExit(dispatch(args, sys.stdin.buffer))
     if "--mcp" in sys.argv[1:]:
         from app.mcp.server import main as mcp_main
 

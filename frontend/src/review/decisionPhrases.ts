@@ -82,10 +82,15 @@ const assignment = /^(.+?)(?:确定为|决定为|约定为|设定为|设置为|�
 const generic = /^(?:这|那|原|原来|之前|上次|刚才|刚刚|上一个|前面|以上|上述|之前的|其|它|该|此)?(?:个|项|条|份|次)?的?(?:决定|决议|问题|提案|方案|结论|事项|内容|意见|事|需求|说法|安排|事情|点|项|了)?$/;
 const polarPredicate = /^(.+?)(不?)(包含|包括|允许|支持|展示|显示|计入|接入)(.+)$/;
 
-// Only suppress approximate quantities while locating questions. The complete
-// sentence still passes the original eligibility guard before parsing clauses.
+// Ignore isolated non-interrogative cues only during question discovery.
+// The unmodified sentence still guards every decision and remains the quote.
 function asks(text: string) {
-  return question.test(text.replace(/([好这那近前后上下一二两三四五六七八九十百千万\d])\s*几/g, '$1若干'));
+  const probe = text.trim()
+    .replace(/([好这那近前后上下一二两三四五六七八九十百千万\d])\s*几/g, '$1若干')
+    .replace(/(?:那个|这个)什么$/, '')
+    .replace(/^(我(?:们)?(?:还|正)在[\p{Script=Han}]{1,4})呢$/u, '$1')
+    .replace(/^那(?:行|好)吧$/, '');
+  return question.test(probe);
 }
 
 function questionSubject(text: string) {

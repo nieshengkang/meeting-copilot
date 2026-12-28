@@ -225,7 +225,7 @@ const copilotBridge: CopilotBridgeApi = {
     >,
 };
 
-// Supplied only by the isolated esbuild inject step. The ordinary sandbox
+// Supplied only by the dedicated J4 esbuild inject step. The ordinary sandbox
 // preload remains self-contained and never imports a relative runtime module.
 declare const decisionMemory: import('./decisionMemoryTypes').DecisionMemory;
 declare const J4_BUILD_ENABLED: boolean;

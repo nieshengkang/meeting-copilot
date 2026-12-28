@@ -592,6 +592,8 @@ export function baselineLookup(baseline: readonly Baseline[], current: Statement
     const candidates: DocumentRule[] = [];
     const leads: Lead[] = [];
     let named = false;
+    let sparse = false;
+    let close = false;
     const ordered = [...examined].sort((a, b) => documentOrder(a.source, b.source) || a.sentence - b.sentence);
     for (const row of ordered) {
       const overlap = [...row.terms].filter(term => s.terms.has(term));
@@ -601,9 +603,13 @@ export function baselineLookup(baseline: readonly Baseline[], current: Statement
       if (!compatible(s, row)) continue;
       const total = row.terms.size + s.terms.size;
       if (overlap.length * 3 >= total) {
+        close = true;
         if (s.business === row.business) candidates.push(row);
-      } else if (!s.tentative && leadSubject(s) && leadSubject(s) === leadSubject(row)) {
-        leads.push({ row, term, score: overlap.length / total });
+      } else {
+        sparse = true;
+        if (!s.tentative && leadSubject(s) && leadSubject(s) === leadSubject(row)) {
+          leads.push({ row, term, score: overlap.length / total });
+        }
       }
     }
     const sameUnits = (row: DocumentRule) => row.limits.every((limit, i) => limit.base === s.limits[i].base);
@@ -621,7 +627,9 @@ export function baselineLookup(baseline: readonly Baseline[], current: Statement
         const compatibleLeads = leads.filter(l => sameUnits(l.row));
         if (compatibleLeads.length) return rankedLeads(compatibleLeads);
       }
-      return empty(named ? '对象、动作、单位或适用条件不一致。' : '仅有通用词重合，无法确定业务对象。');
+      if (!named) return empty('仅有通用词重合，无法确定业务对象。');
+      if (sparse && !close && !leads.length) return empty('有相同词项，但重合不足以确认是同一条规则。');
+      return empty('未能核对一致的业务对象、动作、限制条件和单位。');
     }
     const matches: DocumentRule[] = [];
     for (const candidate of candidates) {

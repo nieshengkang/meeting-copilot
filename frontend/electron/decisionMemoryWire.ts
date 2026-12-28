@@ -2,7 +2,7 @@ import { request } from 'node:http';
 import { createHash } from 'node:crypto';
 import type { Change, Selection, Source, Version } from './decisionMemoryTypes';
 
-// Loaded by the isolated esbuild entry only. The regular Electron tsc root is electron/.
+// Bundle this module with esbuild to include the evidence rules outside the Electron tsc root.
 interface Meeting {
   id: string; title: string; started_at: string; ended_at: string; utterance_count: number; status: string; source_mode: string;
 }
