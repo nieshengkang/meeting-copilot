@@ -90,9 +90,31 @@ def test_default_build_flag_and_no_eager_langgraph_import() -> None:
         check=True,
     )
     payload = json.loads(proc.stdout.strip().splitlines()[-1])
+    # Runtime env vars AND a loose external _w28_build_flags.py MUST NOT flip the flag.
     assert payload["flag"] is False
     assert payload["after_agent"] == []
     assert payload["after_main"] == []
+
+
+def test_external_build_flags_file_cannot_enable_w28(tmp_path: Path) -> None:
+    """Placing a fake `_w28_build_flags.py` in cwd/sys.path must not enable the flag."""
+    (tmp_path / "_w28_build_flags.py").write_text("W28_AGENT_BUILD = True\n", encoding="utf-8")
+    script = (
+        "import json, sys; "
+        f"sys.path.insert(0, {str(tmp_path)!r}); "
+        f"sys.path.insert(0, {str(BACKEND_DIR)!r}); "
+        "import app.agent; "
+        "print(json.dumps({'flag': app.agent.is_w28_agent_build()}))"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=str(tmp_path),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+    )
+    assert json.loads(proc.stdout.strip().splitlines()[-1])["flag"] is False
 
 
 def test_missing_langgraph_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:

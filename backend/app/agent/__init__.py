@@ -2,21 +2,30 @@
 
 Lightweight package init: importing `app.agent` MUST NOT import `langgraph`,
 `langchain_core`, `langsmith`, or any optional orchestration dependency.
-`is_w28_agent_build()` defaults to `False` and can only be enabled by a
-controlled build-time `_build_flags.py` module generated inside an isolated
-PyInstaller candidate work directory — never via runtime env vars, CLI flags,
-settings, or external files.
+`is_w28_agent_build()` defaults to `False` and can only be enabled inside a
+frozen PyInstaller candidate build via a top-level compiled `_w28_build_flags`
+module embedded in the PYZ archive (never via runtime env vars, CLI flags,
+settings, or loose external `.py` files in the working directory).
 """
 
 from __future__ import annotations
+
+import importlib
+import sys
 
 W28_AGENT_BUILD_DEFAULT = False
 
 
 def is_w28_agent_build() -> bool:
-    """Return True only when baked into a controlled W28 candidate build."""
+    """Return True only when baked into a frozen controlled W28 candidate PYZ."""
+    if not getattr(sys, "frozen", False):
+        return W28_AGENT_BUILD_DEFAULT
     try:
-        from app.agent import _build_flags  # type: ignore[attr-defined]
+        mod = importlib.import_module("_w28_build_flags")
     except Exception:
         return W28_AGENT_BUILD_DEFAULT
-    return getattr(_build_flags, "W28_AGENT_BUILD", False) is True
+    spec = getattr(mod, "__spec__", None)
+    loader = getattr(spec, "loader", None)
+    if loader is None or type(loader).__name__ == "SourceFileLoader":
+        return W28_AGENT_BUILD_DEFAULT
+    return getattr(mod, "W28_AGENT_BUILD", False) is True
