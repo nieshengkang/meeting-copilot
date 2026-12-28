@@ -1,0 +1,1440 @@
+{
+  "cp311": {
+    "python": "3.11.16",
+    "lock_file": "backend/locks/w28-cp311-win_amd64.txt",
+    "lock_sha256": "fe537196c317ddb7f7bf82cfb3df22d05bae473f0b21c2cc37b30084b2054f05",
+    "common_count": 67,
+    "delta_count": 22,
+    "total_count": 89,
+    "jieba_sdist_sha256": "055ca12f62674fafed09427f176506079bc135638a14e23e25be909131928db2",
+    "packages": [
+      {
+        "name": "altgraph",
+        "version": "0.17.5",
+        "group": "COMMON",
+        "wheel": "altgraph-0.17.5-py2.py3-none-any.whl",
+        "sha256": "f3a22400bce1b0c701683820ac4f3b159cd301acab067c51c653e06961600597",
+        "size_bytes": 21228
+      },
+      {
+        "name": "annotated-doc",
+        "version": "0.0.7",
+        "group": "COMMON",
+        "wheel": "annotated_doc-0.0.7-py3-none-any.whl",
+        "sha256": "6bc31bbbec6dfaaedc1676dbc11dbda96fe22a2b5c400e9ebad113fec44a9dc6",
+        "size_bytes": 5286
+      },
+      {
+        "name": "annotated-types",
+        "version": "0.9.0",
+        "group": "COMMON",
+        "wheel": "annotated_types-0.9.0-py3-none-any.whl",
+        "sha256": "aaec44242fa1ca64010f6ee8b9f5c19108ad9d0ffed1bdf51a6676c639261ed0",
+        "size_bytes": 13501
+      },
+      {
+        "name": "anyio",
+        "version": "4.16.0",
+        "group": "COMMON",
+        "wheel": "anyio-4.16.0-py3-none-any.whl",
+        "sha256": "c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026",
+        "size_bytes": 134521
+      },
+      {
+        "name": "certifi",
+        "version": "2026.11.20",
+        "group": "COMMON",
+        "wheel": "certifi-2026.11.20-py3-none-any.whl",
+        "sha256": "7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f",
+        "size_bytes": 127913
+      },
+      {
+        "name": "cffi",
+        "version": "2.1.1",
+        "group": "COMMON",
+        "wheel": "cffi-2.1.1-cp311-cp311-win_amd64.whl",
+        "sha256": "42f6930c31dc7f50732c9ae793c2786c7b6b044195967bbdde40bb9be81c4cc0",
+        "size_bytes": 185096
+      },
+      {
+        "name": "charset-normalizer",
+        "version": "3.5.3",
+        "group": "COMMON",
+        "wheel": "charset_normalizer-3.5.3-cp311-cp311-win_amd64.whl",
+        "sha256": "cd5422fd4f8a7859846c9289e310dd95c0d1890c31819667942753e510f88f69",
+        "size_bytes": 212879
+      },
+      {
+        "name": "click",
+        "version": "8.5.1",
+        "group": "COMMON",
+        "wheel": "click-8.5.1-py3-none-any.whl",
+        "sha256": "8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37",
+        "size_bytes": 126163
+      },
+      {
+        "name": "cobble",
+        "version": "0.1.4",
+        "group": "COMMON",
+        "wheel": "cobble-0.1.4-py3-none-any.whl",
+        "sha256": "36c91b1655e599fd428e2b95fdd5f0da1ca2e9f1abb0bc871dec21a0e78a2b44",
+        "size_bytes": 3984
+      },
+      {
+        "name": "colorama",
+        "version": "0.4.6",
+        "group": "COMMON",
+        "wheel": "colorama-0.4.6-py2.py3-none-any.whl",
+        "sha256": "4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6",
+        "size_bytes": 25335
+      },
+      {
+        "name": "cryptography",
+        "version": "51.0.1",
+        "group": "COMMON",
+        "wheel": "cryptography-51.0.1-cp311-abi3-win_amd64.whl",
+        "sha256": "4cff43c6fde29acf0466adca952a9be5832e08fc4486d2e2bc500578b15c4854",
+        "size_bytes": 3968981
+      },
+      {
+        "name": "deprecation",
+        "version": "2.1.0",
+        "group": "COMMON",
+        "wheel": "deprecation-2.1.0-py2.py3-none-any.whl",
+        "sha256": "a10811591210e1fb0e768a8c25517cabeabcba6f0bf96564f8ff45189f90b14a",
+        "size_bytes": 11178
+      },
+      {
+        "name": "distro",
+        "version": "1.9.0",
+        "group": "W28_DELTA",
+        "wheel": "distro-1.9.0-py3-none-any.whl",
+        "sha256": "7bffd925d65168f85027d8da9af6bddab658135b840670a223589bc0c8ef02b2",
+        "size_bytes": 20277
+      },
+      {
+        "name": "fastapi",
+        "version": "0.169.1",
+        "group": "COMMON",
+        "wheel": "fastapi-0.169.1-py3-none-any.whl",
+        "sha256": "36fc8b54417050d6f22dda732c604764e0a433130430019cca8b9ade5ebca995",
+        "size_bytes": 169905
+      },
+      {
+        "name": "h11",
+        "version": "0.16.0",
+        "group": "COMMON",
+        "wheel": "h11-0.16.0-py3-none-any.whl",
+        "sha256": "63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86",
+        "size_bytes": 37515
+      },
+      {
+        "name": "httpcore",
+        "version": "1.0.9",
+        "group": "COMMON",
+        "wheel": "httpcore-1.0.9-py3-none-any.whl",
+        "sha256": "2d400746a40668fc9dec9810239072b40b4484b640a8c38fd654a024c7a1bf55",
+        "size_bytes": 78784
+      },
+      {
+        "name": "httpcore2",
+        "version": "2.18.3",
+        "group": "W28_DELTA",
+        "wheel": "httpcore2-2.18.3-py3-none-any.whl",
+        "sha256": "c954cda42cc5fc2b8ba7c1111135be79f063627b3b32e71c399c1b48b1d4dbc7",
+        "size_bytes": 87436
+      },
+      {
+        "name": "httptools",
+        "version": "0.9.0",
+        "group": "COMMON",
+        "wheel": "httptools-0.9.0-cp311-cp311-win_amd64.whl",
+        "sha256": "c4fa57d3c31889722f64bfa785545a5e603a893b6f29ac1a41bfa830abeaefd5",
+        "size_bytes": 92421
+      },
+      {
+        "name": "httpx",
+        "version": "0.29.0",
+        "group": "COMMON",
+        "wheel": "httpx-0.29.0-py3-none-any.whl",
+        "sha256": "6734dcf742ced6e8018e45d3f9f7728975b6b3e1085a24f3e2c056069d858bd1",
+        "size_bytes": 73532
+      },
+      {
+        "name": "httpx2",
+        "version": "2.18.3",
+        "group": "W28_DELTA",
+        "wheel": "httpx2-2.18.3-py3-none-any.whl",
+        "sha256": "8ea5f3a6ba1a0d6ad0f16d4de980a465e9bdeec9280d7c070489a83e08286c64",
+        "size_bytes": 99872
+      },
+      {
+        "name": "idna",
+        "version": "3.22",
+        "group": "COMMON",
+        "wheel": "idna-3.22-py3-none-any.whl",
+        "sha256": "31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4",
+        "size_bytes": 70668
+      },
+      {
+        "name": "iniconfig",
+        "version": "2.3.1",
+        "group": "COMMON",
+        "wheel": "iniconfig-2.3.1-py3-none-any.whl",
+        "sha256": "9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7",
+        "size_bytes": 7552
+      },
+      {
+        "name": "jieba",
+        "version": "0.42.1",
+        "group": "COMMON",
+        "wheel": "jieba-0.42.1-py3-none-any.whl",
+        "sha256": "6610ca8e461d46e38e4658f9ee3b8841d06efaefc6344ffedf33e83ad5c70505",
+        "size_bytes": 19314527
+      },
+      {
+        "name": "jsonpatch",
+        "version": "1.49",
+        "group": "W28_DELTA",
+        "wheel": "jsonpatch-1.49-py3-none-any.whl",
+        "sha256": "2d8558b2e1cb9a5a21b8cfadb295e22d447633673773e9e74b087bd156aa76b1",
+        "size_bytes": 27388
+      },
+      {
+        "name": "jsonpointer",
+        "version": "3.13",
+        "group": "W28_DELTA",
+        "wheel": "jsonpointer-3.13-py3-none-any.whl",
+        "sha256": "692647a7b826f64d834c113338178b1f30517ca186f1bc784dbdb69c81d0ad52",
+        "size_bytes": 10686
+      },
+      {
+        "name": "lance-namespace",
+        "version": "0.13.0",
+        "group": "COMMON",
+        "wheel": "lance_namespace-0.13.0-py3-none-any.whl",
+        "sha256": "438c7b17aef421c21c138196e715f2510d62f07e865372047f87c1e75e618c7a",
+        "size_bytes": 13507
+      },
+      {
+        "name": "lance-namespace-urllib3-client",
+        "version": "0.13.0",
+        "group": "COMMON",
+        "wheel": "lance_namespace_urllib3_client-0.13.0-py3-none-any.whl",
+        "sha256": "fb361eb4f6c7f2d1f9e92809609657b73e38241393e9c4516e12d6b6ee643a0a",
+        "size_bytes": 406848
+      },
+      {
+        "name": "lancedb",
+        "version": "0.42.1",
+        "group": "COMMON",
+        "wheel": "lancedb-0.42.1-cp311-abi3-win_amd64.whl",
+        "sha256": "f6ca49dc640e1b7077daf6efecdfa5e2292eabee01ae4e721bb385414b6a418d",
+        "size_bytes": 100081105
+      },
+      {
+        "name": "langchain-core",
+        "version": "1.9.7",
+        "group": "W28_DELTA",
+        "wheel": "langchain_core-1.9.7-py3-none-any.whl",
+        "sha256": "2f7583f9be523d25d4b84b5eb1d585eb9fab919eb3a11aeabe02e54fb8166823",
+        "size_bytes": 598188
+      },
+      {
+        "name": "langchain-protocol",
+        "version": "0.0.22",
+        "group": "W28_DELTA",
+        "wheel": "langchain_protocol-0.0.22-py3-none-any.whl",
+        "sha256": "d264998a507b735320c15a7b366051cbf41e21f771bea1b03a911f2c58af02e7",
+        "size_bytes": 7579
+      },
+      {
+        "name": "langgraph",
+        "version": "1.3.6",
+        "group": "W28_DELTA",
+        "wheel": "langgraph-1.3.6-py3-none-any.whl",
+        "sha256": "08916aa216b6da82669f1e4d733633ab32248398696c43eb60a0148c175b03d7",
+        "size_bytes": 280583
+      },
+      {
+        "name": "langgraph-checkpoint",
+        "version": "4.4.2",
+        "group": "W28_DELTA",
+        "wheel": "langgraph_checkpoint-4.4.2-py3-none-any.whl",
+        "sha256": "fa1db23d1c4754875950dc8a9b26b8848ce85737011f29a187a5011e047b63c6",
+        "size_bytes": 62459
+      },
+      {
+        "name": "langgraph-prebuilt",
+        "version": "1.2.0",
+        "group": "W28_DELTA",
+        "wheel": "langgraph_prebuilt-1.2.0-py3-none-any.whl",
+        "sha256": "a79f2561fe4731c71b406a68be92d6379e8937a7946e3c4f19b146d58ba6179e",
+        "size_bytes": 42730
+      },
+      {
+        "name": "langgraph-sdk",
+        "version": "0.4.17",
+        "group": "W28_DELTA",
+        "wheel": "langgraph_sdk-0.4.17-py3-none-any.whl",
+        "sha256": "e73b9e9bc5724fd721a39cfe7e4cb8f2d9660595e2c6eb59bb878d271e725561",
+        "size_bytes": 172662
+      },
+      {
+        "name": "langsmith",
+        "version": "0.18.3",
+        "group": "W28_DELTA",
+        "wheel": "langsmith-0.18.3-py3-none-any.whl",
+        "sha256": "fd99931696dc588e0272f9fe71d50af503b6da11ad8cb8f1b75f7a3b791149a2",
+        "size_bytes": 1264318
+      },
+      {
+        "name": "lxml",
+        "version": "6.2.1",
+        "group": "COMMON",
+        "wheel": "lxml-6.2.1-cp311-cp311-win_amd64.whl",
+        "sha256": "6e602ff0a6e619f8e39f9aee9f8b4b8dd88d28e3c650dafe62299f30b69b10f0",
+        "size_bytes": 4101813
+      },
+      {
+        "name": "mammoth",
+        "version": "1.13.1",
+        "group": "COMMON",
+        "wheel": "mammoth-1.13.1-py2.py3-none-any.whl",
+        "sha256": "adfcdd5c9a47117f00738ad1bedeba4f6500c0088b02b06d41380a5c8c8b4a91",
+        "size_bytes": 55305
+      },
+      {
+        "name": "meteorjson",
+        "version": "3.13.0",
+        "group": "W28_DELTA",
+        "wheel": "meteorjson-3.13.0-cp311-cp311-win_amd64.whl",
+        "sha256": "d583d10229ed6f42f3df7d4052e918e2ce5231c6bc1d5273dd65e12861bc1280",
+        "size_bytes": 122653
+      },
+      {
+        "name": "numpy",
+        "version": "2.4.6",
+        "group": "COMMON",
+        "wheel": "numpy-2.4.6-cp311-cp311-win_amd64.whl",
+        "sha256": "1e254a00cdf42b1e4d5b3d68d33af63268d41340d8885df2ab6470f2e1500147",
+        "size_bytes": 12608406
+      },
+      {
+        "name": "opentelemetry-api",
+        "version": "1.46.2",
+        "group": "COMMON",
+        "wheel": "opentelemetry_api-1.46.2-py3-none-any.whl",
+        "sha256": "fabde235081afc2c5a5203d5df75e15297720295c423a6258ac729b60d6ac15e",
+        "size_bytes": 66146
+      },
+      {
+        "name": "ormsgpack",
+        "version": "1.13.1",
+        "group": "W28_DELTA",
+        "wheel": "ormsgpack-1.13.1-cp311-cp311-win_amd64.whl",
+        "sha256": "e76aaa18f2ee5d03ec97eb89bedd00c8b0af477aae1503388d59440e1f4729f4",
+        "size_bytes": 167862
+      },
+      {
+        "name": "overrides",
+        "version": "7.7.0",
+        "group": "COMMON",
+        "wheel": "overrides-7.7.0-py3-none-any.whl",
+        "sha256": "c7ed9d062f78b8e4c1a7b70bd8796b35ead4d9f510227ef9c5dc7626c60d7e49",
+        "size_bytes": 17832
+      },
+      {
+        "name": "packaging",
+        "version": "26.4",
+        "group": "COMMON",
+        "wheel": "packaging-26.4-py3-none-any.whl",
+        "sha256": "81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2",
+        "size_bytes": 140049
+      },
+      {
+        "name": "pdfminer-six",
+        "version": "20260107",
+        "group": "COMMON",
+        "wheel": "pdfminer_six-20260107-py3-none-any.whl",
+        "sha256": "366585ba97e80dffa8f00cebe303d2f381884d8637af4ce422f1df3ef38111a9",
+        "size_bytes": 6592252
+      },
+      {
+        "name": "pdfplumber",
+        "version": "0.11.11",
+        "group": "COMMON",
+        "wheel": "pdfplumber-0.11.11-py3-none-any.whl",
+        "sha256": "81fd7c493ac69a0645a68da49320e4e2cace05d99824439accc7b5b3d955f3bc",
+        "size_bytes": 60456
+      },
+      {
+        "name": "pefile",
+        "version": "2024.8.26",
+        "group": "COMMON",
+        "wheel": "pefile-2024.8.26-py3-none-any.whl",
+        "sha256": "76f8b485dcd3b1bb8166f1128d395fa3d87af26360c2358fb75b80019b957c6f",
+        "size_bytes": 74766
+      },
+      {
+        "name": "pillow",
+        "version": "13.0.0",
+        "group": "COMMON",
+        "wheel": "pillow-13.0.0-cp311-cp311-win_amd64.whl",
+        "sha256": "d7710eb676e9bb68965cb045be0d333b4c0d7f9dfbaa7fbf121385b1588683d3",
+        "size_bytes": 7278471
+      },
+      {
+        "name": "pluggy",
+        "version": "1.7.0",
+        "group": "COMMON",
+        "wheel": "pluggy-1.7.0-py3-none-any.whl",
+        "sha256": "7dd7b0d8832ba3cb632c306926ded123429211b83641b35dc5c41ad2d34f9bec",
+        "size_bytes": 27082
+      },
+      {
+        "name": "pyarrow",
+        "version": "27.0.0",
+        "group": "COMMON",
+        "wheel": "pyarrow-27.0.0-cp311-cp311-win_amd64.whl",
+        "sha256": "a6fcf6d3f5670afa75ed4171a2f280895fdebf8bbb816c63c1e06b5b0d0c0b31",
+        "size_bytes": 30031233
+      },
+      {
+        "name": "pyaudiowpatch",
+        "version": "0.2.12.9",
+        "group": "COMMON",
+        "wheel": "pyaudiowpatch-0.2.12.9-cp311-cp311-win_amd64.whl",
+        "sha256": "46aacc940069157b80d5ba07159f2d86c3a560ae8c1878091802f8b223377f7a",
+        "size_bytes": 99878
+      },
+      {
+        "name": "pycparser",
+        "version": "3.12",
+        "group": "COMMON",
+        "wheel": "pycparser-3.12-py3-none-any.whl",
+        "sha256": "a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e",
+        "size_bytes": 62600
+      },
+      {
+        "name": "pydantic",
+        "version": "2.14.4",
+        "group": "COMMON",
+        "wheel": "pydantic-2.14.4-py3-none-any.whl",
+        "sha256": "653a2ad9f6d8858529c77c72717d0ea991d6c6837fe683246b2f4b2bbfc3fadc",
+        "size_bytes": 494865
+      },
+      {
+        "name": "pydantic-core",
+        "version": "2.50.5",
+        "group": "COMMON",
+        "wheel": "pydantic_core-2.50.5-cp311-cp311-win_amd64.whl",
+        "sha256": "d4ebf349b1b60049e80df5d9ea6725b1b7e434a7d006474b0f664fa72a6b3c75",
+        "size_bytes": 2271411
+      },
+      {
+        "name": "pygments",
+        "version": "2.21.1",
+        "group": "COMMON",
+        "wheel": "pygments-2.21.1-py3-none-any.whl",
+        "sha256": "25abec17e464ad42ce80606a0f2f9d9097c59868e168ec41f28620c1d74f15e6",
+        "size_bytes": 1256096
+      },
+      {
+        "name": "pyinstaller",
+        "version": "6.22.3",
+        "group": "COMMON",
+        "wheel": "pyinstaller-6.22.3-py3-none-win_amd64.whl",
+        "sha256": "500bd58c7bf7e584a8435adccbd763a0b918d5c12b08d74ff50fd79b2915458b",
+        "size_bytes": 1454907
+      },
+      {
+        "name": "pyinstaller-hooks-contrib",
+        "version": "2026.11",
+        "group": "COMMON",
+        "wheel": "pyinstaller_hooks_contrib-2026.11-py3-none-any.whl",
+        "sha256": "20709535dc4e30d19b1767097ce622f40e12c3112b88d084a1289d01f1183f1b",
+        "size_bytes": 469359
+      },
+      {
+        "name": "pypdfium2",
+        "version": "5.16.1",
+        "group": "COMMON",
+        "wheel": "pypdfium2-5.16.1-py3-none-win_amd64.whl",
+        "sha256": "90e3484ee3eec10daddf2d1509e7d7bd06e845437b76941e870720633df13391",
+        "size_bytes": 4294249
+      },
+      {
+        "name": "pytest",
+        "version": "9.2.0",
+        "group": "COMMON",
+        "wheel": "pytest-9.2.0-py3-none-any.whl",
+        "sha256": "07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588",
+        "size_bytes": 411776
+      },
+      {
+        "name": "python-calamine",
+        "version": "0.11.0",
+        "group": "COMMON",
+        "wheel": "python_calamine-0.11.0-cp311-cp311-win_amd64.whl",
+        "sha256": "3f7e790f9b40718a92995f68b74ef2ae3418f0f1ba559f9cc2d6a663637eba51",
+        "size_bytes": 976294
+      },
+      {
+        "name": "python-dateutil",
+        "version": "4.0.0",
+        "group": "COMMON",
+        "wheel": "python_dateutil-4.0.0-py3-none-any.whl",
+        "sha256": "a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c",
+        "size_bytes": 92853
+      },
+      {
+        "name": "python-docx",
+        "version": "1.2.0",
+        "group": "COMMON",
+        "wheel": "python_docx-1.2.0-py3-none-any.whl",
+        "sha256": "3fd478f3250fbbbfd3b94fe1e985955737c145627498896a8a6bf81f4baf66c7",
+        "size_bytes": 252987
+      },
+      {
+        "name": "python-dotenv",
+        "version": "1.2.5",
+        "group": "COMMON",
+        "wheel": "python_dotenv-1.2.5-py3-none-any.whl",
+        "sha256": "073c49d7fb901a4825ab4a42bb8c4b18e1a13b7b920344888a6f40dc1f9ae300",
+        "size_bytes": 25450
+      },
+      {
+        "name": "python-multipart",
+        "version": "0.0.37",
+        "group": "COMMON",
+        "wheel": "python_multipart-0.0.37-py3-none-any.whl",
+        "sha256": "d5b93904aa435d764f9fe8136daf870671aeaba51655be8c1112131bfe8369cd",
+        "size_bytes": 33830
+      },
+      {
+        "name": "python-socks",
+        "version": "2.8.2",
+        "group": "COMMON",
+        "wheel": "python_socks-2.8.2-py3-none-any.whl",
+        "sha256": "7cf785d0631e0659384a773b3c402bc22cccdc23894ba1d65f8524748ace1193",
+        "size_bytes": 55501
+      },
+      {
+        "name": "pywin32-ctypes",
+        "version": "0.2.3",
+        "group": "COMMON",
+        "wheel": "pywin32_ctypes-0.2.3-py3-none-any.whl",
+        "sha256": "8a1513379d709975552d202d942d9837758905c8d01eb82b8bcc30918929e7b8",
+        "size_bytes": 30756
+      },
+      {
+        "name": "pyyaml",
+        "version": "6.0.5",
+        "group": "COMMON",
+        "wheel": "pyyaml-6.0.5-cp311-cp311-win_amd64.whl",
+        "sha256": "7a96540ef91a14000deb0c261d0cd4e4c8c68615bcee32fbfbcdf3a61cee7b89",
+        "size_bytes": 162309
+      },
+      {
+        "name": "rank-bm25",
+        "version": "0.2.2",
+        "group": "COMMON",
+        "wheel": "rank_bm25-0.2.2-py3-none-any.whl",
+        "sha256": "7bd4a95571adadfc271746fa146a4bcfd89c0cf731e49c3d1ad863290adbe8ae",
+        "size_bytes": 8584
+      },
+      {
+        "name": "requests",
+        "version": "2.34.2",
+        "group": "W28_DELTA",
+        "wheel": "requests-2.34.2-py3-none-any.whl",
+        "sha256": "2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0",
+        "size_bytes": 73075
+      },
+      {
+        "name": "requests-toolbelt",
+        "version": "1.0.0",
+        "group": "W28_DELTA",
+        "wheel": "requests_toolbelt-1.0.0-py2.py3-none-any.whl",
+        "sha256": "cccfdd665f0a24fcf4726e690f65639d272bb0637b9b92dfd91a5568ccf6bd06",
+        "size_bytes": 54481
+      },
+      {
+        "name": "setuptools",
+        "version": "84.2.1",
+        "group": "COMMON",
+        "wheel": "setuptools-84.2.1-py3-none-any.whl",
+        "sha256": "ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2",
+        "size_bytes": 876263
+      },
+      {
+        "name": "sherpa-onnx",
+        "version": "1.13.8",
+        "group": "COMMON",
+        "wheel": "sherpa_onnx-1.13.8-cp311-cp311-win_amd64.whl",
+        "sha256": "171e6fac715bae20e11829e8dbfc70ed990ede1b35e6332f8121b27691a002de",
+        "size_bytes": 2283357
+      },
+      {
+        "name": "sherpa-onnx-core",
+        "version": "1.13.8",
+        "group": "COMMON",
+        "wheel": "sherpa_onnx_core-1.13.8-py3-none-win_amd64.whl",
+        "sha256": "5579e80196d516e6dae23c8f629292ce3142ab8869925d32b94612fd86f93733",
+        "size_bytes": 16903581
+      },
+      {
+        "name": "sniffio",
+        "version": "1.3.1",
+        "group": "W28_DELTA",
+        "wheel": "sniffio-1.3.1-py3-none-any.whl",
+        "sha256": "2f6da418d1f1e0fddd844478f41680e794e6051915791a034ff65e5f100525a2",
+        "size_bytes": 10235
+      },
+      {
+        "name": "socksio",
+        "version": "1.0.0",
+        "group": "COMMON",
+        "wheel": "socksio-1.0.0-py3-none-any.whl",
+        "sha256": "95dc1f15f9b34e8d7b16f06d74b8ccf48f609af32ab33c608d08761c5dcbb1f3",
+        "size_bytes": 12763
+      },
+      {
+        "name": "soxr",
+        "version": "1.2.0",
+        "group": "COMMON",
+        "wheel": "soxr-1.2.0-cp311-cp311-win_amd64.whl",
+        "sha256": "68aa48ee12d58a7c45d16c7cf071f5b076b0515c49789f852177df0caf06524a",
+        "size_bytes": 395319
+      },
+      {
+        "name": "starlette",
+        "version": "1.11.2",
+        "group": "COMMON",
+        "wheel": "starlette-1.11.2-py3-none-any.whl",
+        "sha256": "90b90d0111f9dee1411d613b4a57efb31e6cd8c3f506efddd5f7b15dd32e1aa1",
+        "size_bytes": 81601
+      },
+      {
+        "name": "tenacity",
+        "version": "9.2.1",
+        "group": "W28_DELTA",
+        "wheel": "tenacity-9.2.1-py3-none-any.whl",
+        "sha256": "9e56f17539296baab7beabb08b92f6ee3d7be92d8be72d763360677c2ad6580e",
+        "size_bytes": 32310
+      },
+      {
+        "name": "tqdm",
+        "version": "4.70.2",
+        "group": "COMMON",
+        "wheel": "tqdm-4.70.2-py3-none-any.whl",
+        "sha256": "5420da0446299e28e4ffacbf567e78f76c304202c830ce2d8333284137ec592e",
+        "size_bytes": 80326
+      },
+      {
+        "name": "truststore",
+        "version": "0.10.5",
+        "group": "W28_DELTA",
+        "wheel": "truststore-0.10.5-py3-none-any.whl",
+        "sha256": "9aaaedaefaf06d8b206278cf8b5012bc897f485a874503501e12d776df78951c",
+        "size_bytes": 19017
+      },
+      {
+        "name": "typing-extensions",
+        "version": "4.16.0",
+        "group": "COMMON",
+        "wheel": "typing_extensions-4.16.0-py3-none-any.whl",
+        "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+        "size_bytes": 45571
+      },
+      {
+        "name": "typing-inspection",
+        "version": "0.4.5",
+        "group": "COMMON",
+        "wheel": "typing_inspection-0.4.5-py3-none-any.whl",
+        "sha256": "bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39",
+        "size_bytes": 14874
+      },
+      {
+        "name": "tzdata",
+        "version": "2026.6",
+        "group": "COMMON",
+        "wheel": "tzdata-2026.6-py2.py3-none-any.whl",
+        "sha256": "0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec",
+        "size_bytes": 348210
+      },
+      {
+        "name": "urllib3",
+        "version": "2.8.1",
+        "group": "COMMON",
+        "wheel": "urllib3-2.8.1-py3-none-any.whl",
+        "sha256": "12e17a1ecf5a4b92c85b50e43c624b039033bf0ffadb98f77cd8e53fa57b0435",
+        "size_bytes": 137362
+      },
+      {
+        "name": "uuid-utils",
+        "version": "1.3.0",
+        "group": "W28_DELTA",
+        "wheel": "uuid_utils-1.3.0-cp310-abi3-win_amd64.whl",
+        "sha256": "86cbcde5746708313c464316825647579b8373e5eb2f74fb28d76a5a26574eb2",
+        "size_bytes": 185861
+      },
+      {
+        "name": "uvicorn",
+        "version": "0.58.0",
+        "group": "COMMON",
+        "wheel": "uvicorn-0.58.0-py3-none-any.whl",
+        "sha256": "438461e63406d4d7688c70cfe5b83ac9bbb3dae0554e653fe4d154c64665603e",
+        "size_bytes": 89603
+      },
+      {
+        "name": "watchfiles",
+        "version": "1.3.0",
+        "group": "COMMON",
+        "wheel": "watchfiles-1.3.0-cp310-abi3-win_amd64.whl",
+        "sha256": "1acabde19b67e673274e89a04d613b7fb1f122e2c4b8ec9a581e59c149264b61",
+        "size_bytes": 290643
+      },
+      {
+        "name": "websockets",
+        "version": "15.0.1",
+        "group": "COMMON",
+        "wheel": "websockets-15.0.1-cp311-cp311-win_amd64.whl",
+        "sha256": "27ccee0071a0e75d22cb35849b1db43f2ecd3e161041ac1ee9d2352ddf72f065",
+        "size_bytes": 176828
+      },
+      {
+        "name": "xxhash",
+        "version": "4.1.0",
+        "group": "W28_DELTA",
+        "wheel": "xxhash-4.1.0-cp311-cp311-win_amd64.whl",
+        "sha256": "306a5538aa1152a3c411ebcce31a824721159495f391290ddcfa5b3f07c051a5",
+        "size_bytes": 48163
+      },
+      {
+        "name": "zstandard",
+        "version": "0.26.0",
+        "group": "W28_DELTA",
+        "wheel": "zstandard-0.26.0-cp311-cp311-win_amd64.whl",
+        "sha256": "22edd4515816488af7e003d3e721d594a32432b11ee2fa3f5b97ad3e60a352e9",
+        "size_bytes": 541631
+      }
+    ]
+  },
+  "cp313": {
+    "python": "3.13.14",
+    "lock_file": "backend/locks/w28-cp313-win_amd64.txt",
+    "lock_sha256": "128de93a95aee9c86af8505eb3c3222da74b464af740f3d0010da54eefb8e807",
+    "common_count": 66,
+    "delta_count": 22,
+    "total_count": 88,
+    "jieba_sdist_sha256": "055ca12f62674fafed09427f176506079bc135638a14e23e25be909131928db2",
+    "packages": [
+      {
+        "name": "altgraph",
+        "version": "0.17.5",
+        "group": "COMMON",
+        "wheel": "altgraph-0.17.5-py2.py3-none-any.whl",
+        "sha256": "f3a22400bce1b0c701683820ac4f3b159cd301acab067c51c653e06961600597",
+        "size_bytes": 21228
+      },
+      {
+        "name": "annotated-doc",
+        "version": "0.0.7",
+        "group": "COMMON",
+        "wheel": "annotated_doc-0.0.7-py3-none-any.whl",
+        "sha256": "6bc31bbbec6dfaaedc1676dbc11dbda96fe22a2b5c400e9ebad113fec44a9dc6",
+        "size_bytes": 5286
+      },
+      {
+        "name": "annotated-types",
+        "version": "0.9.0",
+        "group": "COMMON",
+        "wheel": "annotated_types-0.9.0-py3-none-any.whl",
+        "sha256": "aaec44242fa1ca64010f6ee8b9f5c19108ad9d0ffed1bdf51a6676c639261ed0",
+        "size_bytes": 13501
+      },
+      {
+        "name": "anyio",
+        "version": "4.16.0",
+        "group": "COMMON",
+        "wheel": "anyio-4.16.0-py3-none-any.whl",
+        "sha256": "c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026",
+        "size_bytes": 134521
+      },
+      {
+        "name": "certifi",
+        "version": "2026.11.20",
+        "group": "COMMON",
+        "wheel": "certifi-2026.11.20-py3-none-any.whl",
+        "sha256": "7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f",
+        "size_bytes": 127913
+      },
+      {
+        "name": "cffi",
+        "version": "2.1.1",
+        "group": "COMMON",
+        "wheel": "cffi-2.1.1-cp313-cp313-win_amd64.whl",
+        "sha256": "1aa5645c30469b09530c4ebca77ebf8f17618293c58f8549cb1a543a50236e7d",
+        "size_bytes": 185688
+      },
+      {
+        "name": "charset-normalizer",
+        "version": "3.5.3",
+        "group": "COMMON",
+        "wheel": "charset_normalizer-3.5.3-cp313-cp313-win_amd64.whl",
+        "sha256": "cb18428af7399e0a6f7e3b45f110d57a1a47cf07fd4b3ce50e2366d99a38959a",
+        "size_bytes": 213792
+      },
+      {
+        "name": "click",
+        "version": "8.5.1",
+        "group": "COMMON",
+        "wheel": "click-8.5.1-py3-none-any.whl",
+        "sha256": "8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37",
+        "size_bytes": 126163
+      },
+      {
+        "name": "cobble",
+        "version": "0.1.4",
+        "group": "COMMON",
+        "wheel": "cobble-0.1.4-py3-none-any.whl",
+        "sha256": "36c91b1655e599fd428e2b95fdd5f0da1ca2e9f1abb0bc871dec21a0e78a2b44",
+        "size_bytes": 3984
+      },
+      {
+        "name": "colorama",
+        "version": "0.4.6",
+        "group": "COMMON",
+        "wheel": "colorama-0.4.6-py2.py3-none-any.whl",
+        "sha256": "4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6",
+        "size_bytes": 25335
+      },
+      {
+        "name": "cryptography",
+        "version": "51.0.1",
+        "group": "COMMON",
+        "wheel": "cryptography-51.0.1-cp311-abi3-win_amd64.whl",
+        "sha256": "4cff43c6fde29acf0466adca952a9be5832e08fc4486d2e2bc500578b15c4854",
+        "size_bytes": 3968981
+      },
+      {
+        "name": "deprecation",
+        "version": "2.1.0",
+        "group": "COMMON",
+        "wheel": "deprecation-2.1.0-py2.py3-none-any.whl",
+        "sha256": "a10811591210e1fb0e768a8c25517cabeabcba6f0bf96564f8ff45189f90b14a",
+        "size_bytes": 11178
+      },
+      {
+        "name": "distro",
+        "version": "1.9.0",
+        "group": "W28_DELTA",
+        "wheel": "distro-1.9.0-py3-none-any.whl",
+        "sha256": "7bffd925d65168f85027d8da9af6bddab658135b840670a223589bc0c8ef02b2",
+        "size_bytes": 20277
+      },
+      {
+        "name": "fastapi",
+        "version": "0.169.1",
+        "group": "COMMON",
+        "wheel": "fastapi-0.169.1-py3-none-any.whl",
+        "sha256": "36fc8b54417050d6f22dda732c604764e0a433130430019cca8b9ade5ebca995",
+        "size_bytes": 169905
+      },
+      {
+        "name": "h11",
+        "version": "0.16.0",
+        "group": "COMMON",
+        "wheel": "h11-0.16.0-py3-none-any.whl",
+        "sha256": "63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86",
+        "size_bytes": 37515
+      },
+      {
+        "name": "httpcore",
+        "version": "1.0.9",
+        "group": "COMMON",
+        "wheel": "httpcore-1.0.9-py3-none-any.whl",
+        "sha256": "2d400746a40668fc9dec9810239072b40b4484b640a8c38fd654a024c7a1bf55",
+        "size_bytes": 78784
+      },
+      {
+        "name": "httpcore2",
+        "version": "2.18.3",
+        "group": "W28_DELTA",
+        "wheel": "httpcore2-2.18.3-py3-none-any.whl",
+        "sha256": "c954cda42cc5fc2b8ba7c1111135be79f063627b3b32e71c399c1b48b1d4dbc7",
+        "size_bytes": 87436
+      },
+      {
+        "name": "httptools",
+        "version": "0.9.0",
+        "group": "COMMON",
+        "wheel": "httptools-0.9.0-cp313-cp313-win_amd64.whl",
+        "sha256": "805b0f2618e5d4c3e28f45b731eb1a0539691ae4a2f97b4ce014de0bf96a1ff5",
+        "size_bytes": 91549
+      },
+      {
+        "name": "httpx",
+        "version": "0.29.0",
+        "group": "COMMON",
+        "wheel": "httpx-0.29.0-py3-none-any.whl",
+        "sha256": "6734dcf742ced6e8018e45d3f9f7728975b6b3e1085a24f3e2c056069d858bd1",
+        "size_bytes": 73532
+      },
+      {
+        "name": "httpx2",
+        "version": "2.18.3",
+        "group": "W28_DELTA",
+        "wheel": "httpx2-2.18.3-py3-none-any.whl",
+        "sha256": "8ea5f3a6ba1a0d6ad0f16d4de980a465e9bdeec9280d7c070489a83e08286c64",
+        "size_bytes": 99872
+      },
+      {
+        "name": "idna",
+        "version": "3.22",
+        "group": "COMMON",
+        "wheel": "idna-3.22-py3-none-any.whl",
+        "sha256": "31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4",
+        "size_bytes": 70668
+      },
+      {
+        "name": "iniconfig",
+        "version": "2.3.1",
+        "group": "COMMON",
+        "wheel": "iniconfig-2.3.1-py3-none-any.whl",
+        "sha256": "9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7",
+        "size_bytes": 7552
+      },
+      {
+        "name": "jieba",
+        "version": "0.42.1",
+        "group": "COMMON",
+        "wheel": "jieba-0.42.1-py3-none-any.whl",
+        "sha256": "5a29a32e2a20af3cb5d035285d3da5b1068bd1579ec889cbc9d6691a01e581dc",
+        "size_bytes": 19314527
+      },
+      {
+        "name": "jsonpatch",
+        "version": "1.49",
+        "group": "W28_DELTA",
+        "wheel": "jsonpatch-1.49-py3-none-any.whl",
+        "sha256": "2d8558b2e1cb9a5a21b8cfadb295e22d447633673773e9e74b087bd156aa76b1",
+        "size_bytes": 27388
+      },
+      {
+        "name": "jsonpointer",
+        "version": "3.13",
+        "group": "W28_DELTA",
+        "wheel": "jsonpointer-3.13-py3-none-any.whl",
+        "sha256": "692647a7b826f64d834c113338178b1f30517ca186f1bc784dbdb69c81d0ad52",
+        "size_bytes": 10686
+      },
+      {
+        "name": "lance-namespace",
+        "version": "0.13.0",
+        "group": "COMMON",
+        "wheel": "lance_namespace-0.13.0-py3-none-any.whl",
+        "sha256": "438c7b17aef421c21c138196e715f2510d62f07e865372047f87c1e75e618c7a",
+        "size_bytes": 13507
+      },
+      {
+        "name": "lance-namespace-urllib3-client",
+        "version": "0.13.0",
+        "group": "COMMON",
+        "wheel": "lance_namespace_urllib3_client-0.13.0-py3-none-any.whl",
+        "sha256": "fb361eb4f6c7f2d1f9e92809609657b73e38241393e9c4516e12d6b6ee643a0a",
+        "size_bytes": 406848
+      },
+      {
+        "name": "lancedb",
+        "version": "0.42.1",
+        "group": "COMMON",
+        "wheel": "lancedb-0.42.1-cp311-abi3-win_amd64.whl",
+        "sha256": "f6ca49dc640e1b7077daf6efecdfa5e2292eabee01ae4e721bb385414b6a418d",
+        "size_bytes": 100081105
+      },
+      {
+        "name": "langchain-core",
+        "version": "1.9.7",
+        "group": "W28_DELTA",
+        "wheel": "langchain_core-1.9.7-py3-none-any.whl",
+        "sha256": "2f7583f9be523d25d4b84b5eb1d585eb9fab919eb3a11aeabe02e54fb8166823",
+        "size_bytes": 598188
+      },
+      {
+        "name": "langchain-protocol",
+        "version": "0.0.22",
+        "group": "W28_DELTA",
+        "wheel": "langchain_protocol-0.0.22-py3-none-any.whl",
+        "sha256": "d264998a507b735320c15a7b366051cbf41e21f771bea1b03a911f2c58af02e7",
+        "size_bytes": 7579
+      },
+      {
+        "name": "langgraph",
+        "version": "1.3.6",
+        "group": "W28_DELTA",
+        "wheel": "langgraph-1.3.6-py3-none-any.whl",
+        "sha256": "08916aa216b6da82669f1e4d733633ab32248398696c43eb60a0148c175b03d7",
+        "size_bytes": 280583
+      },
+      {
+        "name": "langgraph-checkpoint",
+        "version": "4.4.2",
+        "group": "W28_DELTA",
+        "wheel": "langgraph_checkpoint-4.4.2-py3-none-any.whl",
+        "sha256": "fa1db23d1c4754875950dc8a9b26b8848ce85737011f29a187a5011e047b63c6",
+        "size_bytes": 62459
+      },
+      {
+        "name": "langgraph-prebuilt",
+        "version": "1.2.0",
+        "group": "W28_DELTA",
+        "wheel": "langgraph_prebuilt-1.2.0-py3-none-any.whl",
+        "sha256": "a79f2561fe4731c71b406a68be92d6379e8937a7946e3c4f19b146d58ba6179e",
+        "size_bytes": 42730
+      },
+      {
+        "name": "langgraph-sdk",
+        "version": "0.4.17",
+        "group": "W28_DELTA",
+        "wheel": "langgraph_sdk-0.4.17-py3-none-any.whl",
+        "sha256": "e73b9e9bc5724fd721a39cfe7e4cb8f2d9660595e2c6eb59bb878d271e725561",
+        "size_bytes": 172662
+      },
+      {
+        "name": "langsmith",
+        "version": "0.18.3",
+        "group": "W28_DELTA",
+        "wheel": "langsmith-0.18.3-py3-none-any.whl",
+        "sha256": "fd99931696dc588e0272f9fe71d50af503b6da11ad8cb8f1b75f7a3b791149a2",
+        "size_bytes": 1264318
+      },
+      {
+        "name": "lxml",
+        "version": "6.2.1",
+        "group": "COMMON",
+        "wheel": "lxml-6.2.1-cp313-cp313-win_amd64.whl",
+        "sha256": "312dcab1b25318de631490c7ba849bf4fcaa93715a3f79ac1ef05c4f2835a368",
+        "size_bytes": 4063214
+      },
+      {
+        "name": "mammoth",
+        "version": "1.13.1",
+        "group": "COMMON",
+        "wheel": "mammoth-1.13.1-py2.py3-none-any.whl",
+        "sha256": "adfcdd5c9a47117f00738ad1bedeba4f6500c0088b02b06d41380a5c8c8b4a91",
+        "size_bytes": 55305
+      },
+      {
+        "name": "meteorjson",
+        "version": "3.13.0",
+        "group": "W28_DELTA",
+        "wheel": "meteorjson-3.13.0-cp313-cp313-win_amd64.whl",
+        "sha256": "da3c4f66f8423c666a3ae182ef8280daf19879545e0317ab66b8562c8aeababf",
+        "size_bytes": 122933
+      },
+      {
+        "name": "numpy",
+        "version": "2.5.5",
+        "group": "COMMON",
+        "wheel": "numpy-2.5.5-cp313-cp313-win_amd64.whl",
+        "sha256": "e0608d1585557b68dcb6a70a41654f7536567960afad79d91752d2863b242b68",
+        "size_bytes": 12573354
+      },
+      {
+        "name": "opentelemetry-api",
+        "version": "1.46.2",
+        "group": "COMMON",
+        "wheel": "opentelemetry_api-1.46.2-py3-none-any.whl",
+        "sha256": "fabde235081afc2c5a5203d5df75e15297720295c423a6258ac729b60d6ac15e",
+        "size_bytes": 66146
+      },
+      {
+        "name": "ormsgpack",
+        "version": "1.13.1",
+        "group": "W28_DELTA",
+        "wheel": "ormsgpack-1.13.1-cp313-cp313-win_amd64.whl",
+        "sha256": "a44134440bdba8df67474a5fdcb083bb524ebd5761493d3f473eba83937ce547",
+        "size_bytes": 173384
+      },
+      {
+        "name": "packaging",
+        "version": "26.4",
+        "group": "COMMON",
+        "wheel": "packaging-26.4-py3-none-any.whl",
+        "sha256": "81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2",
+        "size_bytes": 140049
+      },
+      {
+        "name": "pdfminer-six",
+        "version": "20260107",
+        "group": "COMMON",
+        "wheel": "pdfminer_six-20260107-py3-none-any.whl",
+        "sha256": "366585ba97e80dffa8f00cebe303d2f381884d8637af4ce422f1df3ef38111a9",
+        "size_bytes": 6592252
+      },
+      {
+        "name": "pdfplumber",
+        "version": "0.11.11",
+        "group": "COMMON",
+        "wheel": "pdfplumber-0.11.11-py3-none-any.whl",
+        "sha256": "81fd7c493ac69a0645a68da49320e4e2cace05d99824439accc7b5b3d955f3bc",
+        "size_bytes": 60456
+      },
+      {
+        "name": "pefile",
+        "version": "2024.8.26",
+        "group": "COMMON",
+        "wheel": "pefile-2024.8.26-py3-none-any.whl",
+        "sha256": "76f8b485dcd3b1bb8166f1128d395fa3d87af26360c2358fb75b80019b957c6f",
+        "size_bytes": 74766
+      },
+      {
+        "name": "pillow",
+        "version": "13.0.0",
+        "group": "COMMON",
+        "wheel": "pillow-13.0.0-cp313-cp313-win_amd64.whl",
+        "sha256": "9dda0788a9932776a75d8bcc020076edc308ce2508b51f6739a45e3158b3fc42",
+        "size_bytes": 7284777
+      },
+      {
+        "name": "pluggy",
+        "version": "1.7.0",
+        "group": "COMMON",
+        "wheel": "pluggy-1.7.0-py3-none-any.whl",
+        "sha256": "7dd7b0d8832ba3cb632c306926ded123429211b83641b35dc5c41ad2d34f9bec",
+        "size_bytes": 27082
+      },
+      {
+        "name": "pyarrow",
+        "version": "27.0.0",
+        "group": "COMMON",
+        "wheel": "pyarrow-27.0.0-cp313-cp313-win_amd64.whl",
+        "sha256": "552752ccf60f7c7612862bb8c275d8b5b46a609a350180ba85882052159da2e4",
+        "size_bytes": 29988292
+      },
+      {
+        "name": "pyaudiowpatch",
+        "version": "0.2.12.9",
+        "group": "COMMON",
+        "wheel": "pyaudiowpatch-0.2.12.9-cp313-cp313-win_amd64.whl",
+        "sha256": "aaa847f5f76e11b42242b51293d872f811ab8925146c34ca79f21c9b18bda551",
+        "size_bytes": 100127
+      },
+      {
+        "name": "pycparser",
+        "version": "3.12",
+        "group": "COMMON",
+        "wheel": "pycparser-3.12-py3-none-any.whl",
+        "sha256": "a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e",
+        "size_bytes": 62600
+      },
+      {
+        "name": "pydantic",
+        "version": "2.14.4",
+        "group": "COMMON",
+        "wheel": "pydantic-2.14.4-py3-none-any.whl",
+        "sha256": "653a2ad9f6d8858529c77c72717d0ea991d6c6837fe683246b2f4b2bbfc3fadc",
+        "size_bytes": 494865
+      },
+      {
+        "name": "pydantic-core",
+        "version": "2.50.5",
+        "group": "COMMON",
+        "wheel": "pydantic_core-2.50.5-cp313-cp313-win_amd64.whl",
+        "sha256": "d34c0d4dd4a318f2be788a60a972c3a1ed5da0155a7c06d6dd810dc5d60ad704",
+        "size_bytes": 2268229
+      },
+      {
+        "name": "pygments",
+        "version": "2.21.1",
+        "group": "COMMON",
+        "wheel": "pygments-2.21.1-py3-none-any.whl",
+        "sha256": "25abec17e464ad42ce80606a0f2f9d9097c59868e168ec41f28620c1d74f15e6",
+        "size_bytes": 1256096
+      },
+      {
+        "name": "pyinstaller",
+        "version": "6.22.3",
+        "group": "COMMON",
+        "wheel": "pyinstaller-6.22.3-py3-none-win_amd64.whl",
+        "sha256": "500bd58c7bf7e584a8435adccbd763a0b918d5c12b08d74ff50fd79b2915458b",
+        "size_bytes": 1454907
+      },
+      {
+        "name": "pyinstaller-hooks-contrib",
+        "version": "2026.11",
+        "group": "COMMON",
+        "wheel": "pyinstaller_hooks_contrib-2026.11-py3-none-any.whl",
+        "sha256": "20709535dc4e30d19b1767097ce622f40e12c3112b88d084a1289d01f1183f1b",
+        "size_bytes": 469359
+      },
+      {
+        "name": "pypdfium2",
+        "version": "5.16.1",
+        "group": "COMMON",
+        "wheel": "pypdfium2-5.16.1-py3-none-win_amd64.whl",
+        "sha256": "90e3484ee3eec10daddf2d1509e7d7bd06e845437b76941e870720633df13391",
+        "size_bytes": 4294249
+      },
+      {
+        "name": "pytest",
+        "version": "9.2.0",
+        "group": "COMMON",
+        "wheel": "pytest-9.2.0-py3-none-any.whl",
+        "sha256": "07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588",
+        "size_bytes": 411776
+      },
+      {
+        "name": "python-calamine",
+        "version": "0.11.0",
+        "group": "COMMON",
+        "wheel": "python_calamine-0.11.0-cp313-cp313-win_amd64.whl",
+        "sha256": "560b822e82de094df75c5e7a9d4feab5a5c4e7aa25958105ccc9784fdcb5cd94",
+        "size_bytes": 981977
+      },
+      {
+        "name": "python-dateutil",
+        "version": "4.0.0",
+        "group": "COMMON",
+        "wheel": "python_dateutil-4.0.0-py3-none-any.whl",
+        "sha256": "a5e246f79eb80475e691bf93862cead98decd8a498cf53ba0516fcdc0f50dc1c",
+        "size_bytes": 92853
+      },
+      {
+        "name": "python-docx",
+        "version": "1.2.0",
+        "group": "COMMON",
+        "wheel": "python_docx-1.2.0-py3-none-any.whl",
+        "sha256": "3fd478f3250fbbbfd3b94fe1e985955737c145627498896a8a6bf81f4baf66c7",
+        "size_bytes": 252987
+      },
+      {
+        "name": "python-dotenv",
+        "version": "1.2.5",
+        "group": "COMMON",
+        "wheel": "python_dotenv-1.2.5-py3-none-any.whl",
+        "sha256": "073c49d7fb901a4825ab4a42bb8c4b18e1a13b7b920344888a6f40dc1f9ae300",
+        "size_bytes": 25450
+      },
+      {
+        "name": "python-multipart",
+        "version": "0.0.37",
+        "group": "COMMON",
+        "wheel": "python_multipart-0.0.37-py3-none-any.whl",
+        "sha256": "d5b93904aa435d764f9fe8136daf870671aeaba51655be8c1112131bfe8369cd",
+        "size_bytes": 33830
+      },
+      {
+        "name": "python-socks",
+        "version": "2.8.2",
+        "group": "COMMON",
+        "wheel": "python_socks-2.8.2-py3-none-any.whl",
+        "sha256": "7cf785d0631e0659384a773b3c402bc22cccdc23894ba1d65f8524748ace1193",
+        "size_bytes": 55501
+      },
+      {
+        "name": "pywin32-ctypes",
+        "version": "0.2.3",
+        "group": "COMMON",
+        "wheel": "pywin32_ctypes-0.2.3-py3-none-any.whl",
+        "sha256": "8a1513379d709975552d202d942d9837758905c8d01eb82b8bcc30918929e7b8",
+        "size_bytes": 30756
+      },
+      {
+        "name": "pyyaml",
+        "version": "6.0.5",
+        "group": "COMMON",
+        "wheel": "pyyaml-6.0.5-cp313-cp313-win_amd64.whl",
+        "sha256": "3070a496f8da53a60a49c809704bb9114f12ddada9eac7c5adabf7b41dd62230",
+        "size_bytes": 154876
+      },
+      {
+        "name": "rank-bm25",
+        "version": "0.2.2",
+        "group": "COMMON",
+        "wheel": "rank_bm25-0.2.2-py3-none-any.whl",
+        "sha256": "7bd4a95571adadfc271746fa146a4bcfd89c0cf731e49c3d1ad863290adbe8ae",
+        "size_bytes": 8584
+      },
+      {
+        "name": "requests",
+        "version": "2.34.2",
+        "group": "W28_DELTA",
+        "wheel": "requests-2.34.2-py3-none-any.whl",
+        "sha256": "2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0",
+        "size_bytes": 73075
+      },
+      {
+        "name": "requests-toolbelt",
+        "version": "1.0.0",
+        "group": "W28_DELTA",
+        "wheel": "requests_toolbelt-1.0.0-py2.py3-none-any.whl",
+        "sha256": "cccfdd665f0a24fcf4726e690f65639d272bb0637b9b92dfd91a5568ccf6bd06",
+        "size_bytes": 54481
+      },
+      {
+        "name": "setuptools",
+        "version": "84.2.1",
+        "group": "COMMON",
+        "wheel": "setuptools-84.2.1-py3-none-any.whl",
+        "sha256": "ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2",
+        "size_bytes": 876263
+      },
+      {
+        "name": "sherpa-onnx",
+        "version": "1.13.8",
+        "group": "COMMON",
+        "wheel": "sherpa_onnx-1.13.8-cp313-cp313-win_amd64.whl",
+        "sha256": "195455d8d6cc49f616e9d459b7d08f10a32daf2ddcbe90d4d479a8ba9aab28bf",
+        "size_bytes": 2288187
+      },
+      {
+        "name": "sherpa-onnx-core",
+        "version": "1.13.8",
+        "group": "COMMON",
+        "wheel": "sherpa_onnx_core-1.13.8-py3-none-win_amd64.whl",
+        "sha256": "5579e80196d516e6dae23c8f629292ce3142ab8869925d32b94612fd86f93733",
+        "size_bytes": 16903581
+      },
+      {
+        "name": "sniffio",
+        "version": "1.3.1",
+        "group": "W28_DELTA",
+        "wheel": "sniffio-1.3.1-py3-none-any.whl",
+        "sha256": "2f6da418d1f1e0fddd844478f41680e794e6051915791a034ff65e5f100525a2",
+        "size_bytes": 10235
+      },
+      {
+        "name": "socksio",
+        "version": "1.0.0",
+        "group": "COMMON",
+        "wheel": "socksio-1.0.0-py3-none-any.whl",
+        "sha256": "95dc1f15f9b34e8d7b16f06d74b8ccf48f609af32ab33c608d08761c5dcbb1f3",
+        "size_bytes": 12763
+      },
+      {
+        "name": "soxr",
+        "version": "1.2.0",
+        "group": "COMMON",
+        "wheel": "soxr-1.2.0-cp312-abi3-win_amd64.whl",
+        "sha256": "a1e43e0fef9b87e58eddf4b760b0b3d5c23a58e29bf2a16b72f6b0b8880ec02c",
+        "size_bytes": 394527
+      },
+      {
+        "name": "starlette",
+        "version": "1.11.2",
+        "group": "COMMON",
+        "wheel": "starlette-1.11.2-py3-none-any.whl",
+        "sha256": "90b90d0111f9dee1411d613b4a57efb31e6cd8c3f506efddd5f7b15dd32e1aa1",
+        "size_bytes": 81601
+      },
+      {
+        "name": "tenacity",
+        "version": "9.2.1",
+        "group": "W28_DELTA",
+        "wheel": "tenacity-9.2.1-py3-none-any.whl",
+        "sha256": "9e56f17539296baab7beabb08b92f6ee3d7be92d8be72d763360677c2ad6580e",
+        "size_bytes": 32310
+      },
+      {
+        "name": "tqdm",
+        "version": "4.70.2",
+        "group": "COMMON",
+        "wheel": "tqdm-4.70.2-py3-none-any.whl",
+        "sha256": "5420da0446299e28e4ffacbf567e78f76c304202c830ce2d8333284137ec592e",
+        "size_bytes": 80326
+      },
+      {
+        "name": "truststore",
+        "version": "0.10.5",
+        "group": "W28_DELTA",
+        "wheel": "truststore-0.10.5-py3-none-any.whl",
+        "sha256": "9aaaedaefaf06d8b206278cf8b5012bc897f485a874503501e12d776df78951c",
+        "size_bytes": 19017
+      },
+      {
+        "name": "typing-extensions",
+        "version": "4.16.0",
+        "group": "COMMON",
+        "wheel": "typing_extensions-4.16.0-py3-none-any.whl",
+        "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+        "size_bytes": 45571
+      },
+      {
+        "name": "typing-inspection",
+        "version": "0.4.5",
+        "group": "COMMON",
+        "wheel": "typing_inspection-0.4.5-py3-none-any.whl",
+        "sha256": "bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39",
+        "size_bytes": 14874
+      },
+      {
+        "name": "tzdata",
+        "version": "2026.6",
+        "group": "COMMON",
+        "wheel": "tzdata-2026.6-py2.py3-none-any.whl",
+        "sha256": "0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec",
+        "size_bytes": 348210
+      },
+      {
+        "name": "urllib3",
+        "version": "2.8.1",
+        "group": "COMMON",
+        "wheel": "urllib3-2.8.1-py3-none-any.whl",
+        "sha256": "12e17a1ecf5a4b92c85b50e43c624b039033bf0ffadb98f77cd8e53fa57b0435",
+        "size_bytes": 137362
+      },
+      {
+        "name": "uuid-utils",
+        "version": "1.3.0",
+        "group": "W28_DELTA",
+        "wheel": "uuid_utils-1.3.0-cp310-abi3-win_amd64.whl",
+        "sha256": "86cbcde5746708313c464316825647579b8373e5eb2f74fb28d76a5a26574eb2",
+        "size_bytes": 185861
+      },
+      {
+        "name": "uvicorn",
+        "version": "0.58.0",
+        "group": "COMMON",
+        "wheel": "uvicorn-0.58.0-py3-none-any.whl",
+        "sha256": "438461e63406d4d7688c70cfe5b83ac9bbb3dae0554e653fe4d154c64665603e",
+        "size_bytes": 89603
+      },
+      {
+        "name": "watchfiles",
+        "version": "1.3.0",
+        "group": "COMMON",
+        "wheel": "watchfiles-1.3.0-cp310-abi3-win_amd64.whl",
+        "sha256": "1acabde19b67e673274e89a04d613b7fb1f122e2c4b8ec9a581e59c149264b61",
+        "size_bytes": 290643
+      },
+      {
+        "name": "websockets",
+        "version": "15.0.1",
+        "group": "COMMON",
+        "wheel": "websockets-15.0.1-cp313-cp313-win_amd64.whl",
+        "sha256": "e09473f095a819042ecb2ab9465aee615bd9c2028e4ef7d933600a8401c79561",
+        "size_bytes": 176837
+      },
+      {
+        "name": "xxhash",
+        "version": "4.1.0",
+        "group": "W28_DELTA",
+        "wheel": "xxhash-4.1.0-cp313-cp313-win_amd64.whl",
+        "sha256": "3cb7f59ea87872554c5484afc43a7c1e6c5295f4b53e76a4bfffcf72b4a67877",
+        "size_bytes": 47517
+      },
+      {
+        "name": "zstandard",
+        "version": "0.26.0",
+        "group": "W28_DELTA",
+        "wheel": "zstandard-0.26.0-cp313-cp313-win_amd64.whl",
+        "sha256": "48e60b83d172f2f47223d906937d8a82e59c03cee79edea749e2cd90cb679f9d",
+        "size_bytes": 541750
+      }
+    ]
+  }
+}

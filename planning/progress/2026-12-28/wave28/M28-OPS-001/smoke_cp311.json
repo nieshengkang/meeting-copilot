@@ -1,0 +1,176 @@
+{
+  "ok": true,
+  "abi": "cp311",
+  "run_id": "w28-b1-cp311-run2",
+  "target_sha": "e41b8a39093114097414400665efba83d17009d8",
+  "bundle_checks": {
+    "ordinary_clean": true,
+    "ordinary_leaks_toc": [],
+    "ordinary_leaks_files": [],
+    "candidate_has_flags": true,
+    "candidate_has_loose_flags": false,
+    "candidate_has_runtime": true,
+    "candidate_excludes_probe": true,
+    "missing_dep_omits_checkpoint_memory": true,
+    "sizes_bytes": {
+      "ordinary": 604441071,
+      "candidate": 615738669,
+      "probe": 103047720,
+      "missing_dep": 615719760,
+      "candidate_minus_ordinary": 11297598,
+      "delta_mib": 10.77
+    },
+    "size_delta_within_50mib": true
+  },
+  "probe_checks": {
+    "all_rc": 0,
+    "all_ok": true,
+    "all": {
+      "ok": true,
+      "results": [
+        {
+          "scenario": "accept",
+          "ok": true,
+          "pause_status": "WAITING_INPUT",
+          "final_status": "DONE",
+          "selected_slots": [
+            0,
+            1
+          ],
+          "second_resume_reason": "not_waiting",
+          "steps": 2,
+          "cleanup_verified": true
+        },
+        {
+          "scenario": "reject",
+          "ok": true,
+          "pause_status": "WAITING_INPUT",
+          "final_status": "CANCELLED",
+          "selected_slots": [],
+          "steps": 2,
+          "cleanup_verified": true
+        },
+        {
+          "scenario": "expire",
+          "ok": true,
+          "pause_status": "WAITING_INPUT",
+          "final_status": "EXPIRED",
+          "selected_slots": [],
+          "steps": 2,
+          "cleanup_verified": true
+        },
+        {
+          "scenario": "empty",
+          "ok": true,
+          "final_status": "DONE",
+          "selected_slots": [],
+          "steps": 2,
+          "cleanup_verified": true
+        },
+        {
+          "scenario": "sentinel_audit",
+          "ok": true,
+          "sentinel_hits": 0,
+          "cleanup_verified": true
+        }
+      ]
+    },
+    "pause_only_ok": true,
+    "resume_after_restart_refused": true,
+    "invalid_command_refused": true
+  },
+  "missing_dep_health": {
+    "ok": true,
+    "boot_ms": 3385.31,
+    "peak_working_set_bytes": 161112064,
+    "health_status": 200,
+    "devices_status": 200,
+    "unauth_status": 401,
+    "version": "1.15.3"
+  },
+  "ordinary_legacy_smoke": {
+    "ok": true,
+    "returncode": 0,
+    "stdout_tail": [
+      "[PASS] server.ready in 3.34s -> http://127.0.0.1:60462 (version=1.15.3)",
+      "[PASS] GET /api/v1/health -> 200 ok",
+      "[PASS] GET /api/v1/audio/devices -> 200 (backend=wasapi)",
+      "[PASS] GET /api/v1/speakers -> 200 (items=2)",
+      "[PASS] WS status.diarization_backend -> sherpa_onnx",
+      "[PASS] POST .docx upload -> status=ready, chunks=1",
+      "[PASS] POST /api/v1/kb/search -> 1 hit(s), Top-1 contains 15:00 rule",
+      "[PASS] POST .pdf upload & search -> status=ready, chunks=1",
+      "[PASS] POST .xlsx upload & multi-chunk table search -> status=ready, chunks=2",
+      "[PASS] GET transcript/export (srt/vtt/txt/md) & summary/export (md/docx/html) & 401 verified in 0.41s",
+      "[PASS] PUT /api/v1/settings -> Volcengine Seed-ASR & DashScope Qwen3-Realtime verified",
+      "[PASS] GET /api/v1/usage/by-provider & /api/v1/usage/daily verified",
+      "[OK] Frozen PyInstaller backend passed all smoke checks!"
+    ],
+    "stderr_tail": []
+  },
+  "cold_start": {
+    "trials": 10,
+    "ordinary_ok": 10,
+    "candidate_ok": 10,
+    "ordinary_boot_ms": [
+      3386.31,
+      3026.35,
+      3378.52,
+      3136.56,
+      2989.97,
+      2960.83,
+      3147.64,
+      3291.06,
+      3039.43,
+      3053.31
+    ],
+    "candidate_boot_ms": [
+      3230.62,
+      3228.93,
+      2880.16,
+      3347.2,
+      3239.39,
+      3015.94,
+      2866.24,
+      3395.0,
+      3456.67,
+      2907.84
+    ],
+    "ordinary_median_ms": 3094.93,
+    "candidate_median_ms": 3229.77,
+    "median_increase_ratio": 0.0436,
+    "within_10pct_limit": true,
+    "ordinary_peak_ws_bytes": [
+      161742848,
+      161341440,
+      161083392,
+      161255424,
+      161177600,
+      160899072,
+      160899072,
+      160907264,
+      160903168,
+      160935936
+    ],
+    "candidate_peak_ws_bytes": [
+      161112064,
+      161275904,
+      161157120,
+      161484800,
+      161026048,
+      161521664,
+      161460224,
+      161030144,
+      161443840,
+      161320960
+    ],
+    "failures": []
+  },
+  "preflight_negatives": [],
+  "exe_sha256": {
+    "ordinary": "6fe8d8e54eafd73c694332fc79f54eda365ce99deebfcb2243cc80287e9032b7",
+    "candidate": "5d0f9484cac2e74e88bc8952a074c85f2460a0c7061dac9e4c90ed28a3cad58b",
+    "probe": "b8fd2f2ff1772bd89e62111e5607ec259e250044477f4a08e66ad4533f6f6dff",
+    "missing_dep": "1bf634b044d5e42263d82bbf55b665b4a2e94fc4ce4c9f38601aacfaf4d5f7de"
+  }
+}

@@ -153,3 +153,7 @@ CI 触发：PR 与 push 到 `develop` / `main`；PR 按改动路径分类（宁�
 ## J4 隔离候选（CCR-029）
 
 按 [A01～A36](../../planning/ccr/CCR-029/ACCEPTANCE.md) 区分离线测试和真机。 详见[接口及存储规范](../04-api/06-Confirmed-Decision-Memory-Contract-v0.1.md)。
+
+## Wave28 隔离验收
+
+以 [68 项冻结矩阵](../../planning/progress/2026-12-28/wave28-contract/ACCEPTANCE.csv) 对照 [逐项执行记录](../../planning/progress/2026-12-28/wave28/EXECUTION.csv)。I 批实装框架和双 ABI 冻结探针只验证合成试验。独审的 PASS_WITH_NOTE 保留风险与未覆盖条件。II～IV 批分别执行接口负例、权威定稿回放、真实 Electron 多窗隔离、候选再冻结、回退和整套回归。不能抵作真实音频、实云、B3 或 S14。

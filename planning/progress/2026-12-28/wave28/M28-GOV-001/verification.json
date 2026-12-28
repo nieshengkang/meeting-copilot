@@ -1,0 +1,58 @@
+[
+  {
+    "case_id": "W28-01-POS",
+    "status": "pass",
+    "errors": []
+  },
+  {
+    "case_id": "W28-01-01",
+    "status": "pass",
+    "detected": {
+      "missing_dev_i": [
+        "MISSING_APPROVAL:`DEV-I`"
+      ],
+      "only_d01_d12": [
+        "MISSING_APPROVAL:`BASE`",
+        "MISSING_APPROVAL:`T35-1`",
+        "MISSING_APPROVAL:`T35-2`",
+        "MISSING_APPROVAL:`T35-6`",
+        "MISSING_APPROVAL:`DEV-I`"
+      ],
+      "missing_path": [
+        "MISSING_BATCH1_SOURCE:backend/pyproject.toml"
+      ]
+    }
+  },
+  {
+    "case_id": "W28-01-02",
+    "status": "pass",
+    "target_sha": "e41b8a39093114097414400665efba83d17009d8",
+    "ref_head": "719b2b6e9f728c968ac45d76db1c480bcdc38eaa",
+    "schema_default": 8,
+    "schema_j4": 9
+  },
+  {
+    "case_id": "W28-01-03",
+    "status": "pass",
+    "detected": {
+      "missing": [
+        "DESIGN_MISSING:screens/watch.png"
+      ],
+      "replaced": [
+        "DESIGN_HASH_MISMATCH:screens/watch.png"
+      ]
+    }
+  },
+  {
+    "case_id": "W28-01-04",
+    "status": "pass",
+    "detected": {
+      "concurrent": [
+        "CONCURRENT_WRITER:planning/ccr/CCR-035/APPROVAL.md:M28-GOV-001, M28-QA-001"
+      ],
+      "missing_source": [
+        "MISSING_BATCH1_SOURCE:e2e/fixtures/w28/gold.json"
+      ]
+    }
+  }
+]

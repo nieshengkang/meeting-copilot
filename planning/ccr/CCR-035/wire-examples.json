@@ -1,0 +1,437 @@
+[
+  {
+    "schema": "Capabilities",
+    "value": {
+      "version": "w28.1",
+      "prepare": true,
+      "watch": true,
+      "max_topics": 6
+    },
+    "valid": true
+  },
+  {
+    "schema": "Create",
+    "value": {
+      "request_id": "cccccccccccccccccccccccccccccccc",
+      "kind": "prepare",
+      "generation": 1,
+      "scope": {
+        "meeting_id": "mtg_fixture28",
+        "offset": 0
+      },
+      "snapshot": "9793151f014aa2cf98db14eddd183b1d5559ce525a05c60d11edeccbd5a752c7"
+    },
+    "valid": true
+  },
+  {
+    "schema": "Created",
+    "value": {
+      "task_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "generation": 1,
+      "state": "RUNNING",
+      "snapshot": "9793151f014aa2cf98db14eddd183b1d5559ce525a05c60d11edeccbd5a752c7"
+    },
+    "valid": true
+  },
+  {
+    "schema": "Candidates",
+    "value": {
+      "generation": 1,
+      "snapshot": "9793151f014aa2cf98db14eddd183b1d5559ce525a05c60d11edeccbd5a752c7",
+      "items": [
+        {
+          "slot": 1,
+          "category": "pending",
+          "refs": [
+            {
+              "row": 0,
+              "utterance_id": "u_a"
+            },
+            {
+              "row": 1,
+              "utterance_id": "u_b"
+            }
+          ]
+        }
+      ]
+    },
+    "valid": true
+  },
+  {
+    "schema": "Submitted",
+    "value": {
+      "task_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "generation": 1,
+      "state": "WAITING_INPUT"
+    },
+    "valid": true
+  },
+  {
+    "schema": "Status",
+    "value": {
+      "task_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "generation": 1,
+      "state": "WAITING_INPUT",
+      "pause_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "remaining_ms": 119900,
+      "slots": [
+        1
+      ]
+    },
+    "valid": true
+  },
+  {
+    "schema": "Resume",
+    "value": {
+      "generation": 1,
+      "snapshot": "9793151f014aa2cf98db14eddd183b1d5559ce525a05c60d11edeccbd5a752c7",
+      "pause_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "selected_slots": [
+        1
+      ]
+    },
+    "valid": true
+  },
+  {
+    "schema": "Resumed",
+    "value": {
+      "task_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "generation": 1,
+      "state": "DONE",
+      "selected_slots": [
+        1
+      ]
+    },
+    "valid": true
+  },
+  {
+    "schema": "Cancel",
+    "value": {
+      "generation": 1
+    },
+    "valid": true
+  },
+  {
+    "schema": "Terminal",
+    "value": {
+      "task_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "generation": 1,
+      "state": "CANCELLED"
+    },
+    "valid": true
+  },
+  {
+    "schema": "Released",
+    "value": {
+      "released": true
+    },
+    "valid": true
+  },
+  {
+    "schema": "Error",
+    "value": {
+      "error": {
+        "code": "AGENT_STALE",
+        "message": "资料已变化，请重新选择",
+        "details": {}
+      }
+    },
+    "valid": true
+  },
+  {
+    "schema": "Candidates",
+    "value": {
+      "generation": 1,
+      "snapshot": "9793151f014aa2cf98db14eddd183b1d5559ce525a05c60d11edeccbd5a752c7",
+      "items": []
+    },
+    "valid": true
+  },
+  {
+    "schema": "Submitted",
+    "value": {
+      "task_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "generation": 1,
+      "state": "DONE"
+    },
+    "valid": true
+  },
+  {
+    "schema": "Status",
+    "value": {
+      "task_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "generation": 1,
+      "state": "RUNNING"
+    },
+    "valid": true
+  },
+  {
+    "schema": "Status",
+    "value": {
+      "task_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "generation": 1,
+      "state": "EXPIRED"
+    },
+    "valid": true
+  },
+  {
+    "schema": "Resume",
+    "value": {
+      "generation": 1,
+      "snapshot": "9793151f014aa2cf98db14eddd183b1d5559ce525a05c60d11edeccbd5a752c7",
+      "pause_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "selected_slots": []
+    },
+    "valid": true
+  },
+  {
+    "schema": "Resumed",
+    "value": {
+      "task_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "generation": 1,
+      "state": "CANCELLED",
+      "selected_slots": []
+    },
+    "valid": true
+  },
+  {
+    "schema": "Create",
+    "value": {
+      "request_id": "cccccccccccccccccccccccccccccccc",
+      "kind": "prepare",
+      "generation": 1,
+      "scope": {
+        "meeting_id": "mtg_fixture28",
+        "offset": 3
+      },
+      "snapshot": "9793151f014aa2cf98db14eddd183b1d5559ce525a05c60d11edeccbd5a752c7"
+    },
+    "valid": false
+  },
+  {
+    "schema": "Create",
+    "value": {
+      "request_id": "cccccccccccccccccccccccccccccccc",
+      "kind": "audit",
+      "generation": 1,
+      "scope": {
+        "meeting_id": "mtg_fixture28",
+        "offset": 0
+      },
+      "snapshot": "9793151f014aa2cf98db14eddd183b1d5559ce525a05c60d11edeccbd5a752c7"
+    },
+    "valid": false
+  },
+  {
+    "schema": "Create",
+    "value": {
+      "request_id": "cccccccccccccccccccccccccccccccc",
+      "kind": "prepare",
+      "generation": "1",
+      "scope": {
+        "meeting_id": "mtg_fixture28",
+        "offset": 0
+      },
+      "snapshot": "9793151f014aa2cf98db14eddd183b1d5559ce525a05c60d11edeccbd5a752c7"
+    },
+    "valid": false
+  },
+  {
+    "schema": "Create",
+    "value": {
+      "request_id": "cccccccccccccccccccccccccccccccc",
+      "kind": "prepare",
+      "generation": 1,
+      "scope": {
+        "meeting_id": "mtg_fixture28",
+        "offset": 0
+      },
+      "snapshot": "9793151f014aa2cf98db14eddd183b1d5559ce525a05c60d11edeccbd5a752c7",
+      "thread_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "valid": false
+  },
+  {
+    "schema": "Create",
+    "value": {
+      "request_id": "cccccccccccccccccccccccccccccccc",
+      "kind": "prepare",
+      "generation": 1,
+      "scope": {
+        "meeting_id": "mtg_fixture28",
+        "offset": 0
+      },
+      "snapshot": "old"
+    },
+    "valid": false
+  },
+  {
+    "schema": "Candidates",
+    "value": {
+      "generation": 1,
+      "snapshot": "9793151f014aa2cf98db14eddd183b1d5559ce525a05c60d11edeccbd5a752c7",
+      "items": [
+        {
+          "slot": 1,
+          "category": "pending",
+          "refs": []
+        }
+      ]
+    },
+    "valid": false
+  },
+  {
+    "schema": "Candidates",
+    "value": {
+      "generation": 1,
+      "snapshot": "9793151f014aa2cf98db14eddd183b1d5559ce525a05c60d11edeccbd5a752c7",
+      "items": [
+        {
+          "slot": 7,
+          "category": "pending",
+          "refs": [
+            {
+              "row": 0,
+              "utterance_id": "u_a"
+            },
+            {
+              "row": 1,
+              "utterance_id": "u_b"
+            }
+          ]
+        }
+      ]
+    },
+    "valid": false
+  },
+  {
+    "schema": "Candidates",
+    "value": {
+      "generation": 1,
+      "snapshot": "9793151f014aa2cf98db14eddd183b1d5559ce525a05c60d11edeccbd5a752c7",
+      "items": [
+        {
+          "slot": 1,
+          "category": "pending",
+          "refs": [
+            {
+              "row": 0,
+              "utterance_id": "u_a"
+            },
+            {
+              "row": 1,
+              "utterance_id": "u_b"
+            }
+          ],
+          "question": "私密"
+        }
+      ]
+    },
+    "valid": false
+  },
+  {
+    "schema": "Candidates",
+    "value": {
+      "generation": 1,
+      "snapshot": "9793151f014aa2cf98db14eddd183b1d5559ce525a05c60d11edeccbd5a752c7",
+      "items": [
+        {
+          "slot": 1,
+          "category": "pending",
+          "refs": [
+            {
+              "row": 0,
+              "utterance_id": "u_a",
+              "text": "私密"
+            }
+          ]
+        }
+      ]
+    },
+    "valid": false
+  },
+  {
+    "schema": "Resume",
+    "value": {
+      "generation": 1,
+      "snapshot": "9793151f014aa2cf98db14eddd183b1d5559ce525a05c60d11edeccbd5a752c7",
+      "pause_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "selected_slots": [
+        1,
+        1
+      ]
+    },
+    "valid": false
+  },
+  {
+    "schema": "Resume",
+    "value": {
+      "generation": 1,
+      "snapshot": "9793151f014aa2cf98db14eddd183b1d5559ce525a05c60d11edeccbd5a752c7",
+      "pause_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "selected_slots": [
+        0
+      ]
+    },
+    "valid": false
+  },
+  {
+    "schema": "Resume",
+    "value": {
+      "generation": 1,
+      "snapshot": "9793151f014aa2cf98db14eddd183b1d5559ce525a05c60d11edeccbd5a752c7",
+      "pause_id": "",
+      "selected_slots": [
+        1
+      ]
+    },
+    "valid": false
+  },
+  {
+    "schema": "Status",
+    "value": {
+      "task_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "generation": 1,
+      "state": "WAITING_INPUT",
+      "remaining_ms": 0,
+      "slots": [
+        1
+      ],
+      "pause_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "valid": false
+  },
+  {
+    "schema": "Status",
+    "value": {
+      "task_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "generation": 1,
+      "state": "DONE",
+      "pause_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "valid": false
+  },
+  {
+    "schema": "Resumed",
+    "value": {
+      "task_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "generation": 1,
+      "state": "DONE",
+      "selected_slots": []
+    },
+    "valid": false
+  },
+  {
+    "schema": "Error",
+    "value": {
+      "error": {
+        "code": "INTERNAL_ERROR",
+        "message": "失败",
+        "details": {
+          "input": "私密"
+        }
+      }
+    },
+    "valid": false
+  }
+]

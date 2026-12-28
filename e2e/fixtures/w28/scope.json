@@ -1,0 +1,168 @@
+{
+  "schema_version": "w28-fixture-scope-v1",
+  "meeting_id": "mtg_w28_syn_001",
+  "source_mode": "live",
+  "is_mock": false,
+  "base_event_count": 7,
+  "extra_event_count": 7,
+  "events_file": "events.jsonl",
+  "events_sha256": "7d1efd5ba69fb5b25c4cc7021e3e6b7e53b8be9e5d2cf9e9e95f435d82496bbf",
+  "topics": [
+    {
+      "topicId": "T1",
+      "question": "秒杀订单付款时限是否调整为 15 分钟？",
+      "source_kind": "prepared"
+    },
+    {
+      "topicId": "T2",
+      "question": "普通订单是否仍保持 30 分钟付款时限？",
+      "source_kind": "prepared"
+    },
+    {
+      "topicId": "T3",
+      "question": "支付结果未知或回调未到时如何处理？",
+      "source_kind": "prepared"
+    },
+    {
+      "topicId": "T4",
+      "question": "活动前已下单的存量订单如何过渡？",
+      "source_kind": "prepared"
+    }
+  ],
+  "subsets": [
+    {
+      "subset_id": "S00",
+      "mask": 0,
+      "selected_topic_ids": []
+    },
+    {
+      "subset_id": "S01",
+      "mask": 1,
+      "selected_topic_ids": [
+        "T1"
+      ]
+    },
+    {
+      "subset_id": "S02",
+      "mask": 2,
+      "selected_topic_ids": [
+        "T2"
+      ]
+    },
+    {
+      "subset_id": "S03",
+      "mask": 3,
+      "selected_topic_ids": [
+        "T1",
+        "T2"
+      ]
+    },
+    {
+      "subset_id": "S04",
+      "mask": 4,
+      "selected_topic_ids": [
+        "T3"
+      ]
+    },
+    {
+      "subset_id": "S05",
+      "mask": 5,
+      "selected_topic_ids": [
+        "T1",
+        "T3"
+      ]
+    },
+    {
+      "subset_id": "S06",
+      "mask": 6,
+      "selected_topic_ids": [
+        "T2",
+        "T3"
+      ]
+    },
+    {
+      "subset_id": "S07",
+      "mask": 7,
+      "selected_topic_ids": [
+        "T1",
+        "T2",
+        "T3"
+      ]
+    },
+    {
+      "subset_id": "S08",
+      "mask": 8,
+      "selected_topic_ids": [
+        "T4"
+      ]
+    },
+    {
+      "subset_id": "S09",
+      "mask": 9,
+      "selected_topic_ids": [
+        "T1",
+        "T4"
+      ]
+    },
+    {
+      "subset_id": "S10",
+      "mask": 10,
+      "selected_topic_ids": [
+        "T2",
+        "T4"
+      ]
+    },
+    {
+      "subset_id": "S11",
+      "mask": 11,
+      "selected_topic_ids": [
+        "T1",
+        "T2",
+        "T4"
+      ]
+    },
+    {
+      "subset_id": "S12",
+      "mask": 12,
+      "selected_topic_ids": [
+        "T3",
+        "T4"
+      ]
+    },
+    {
+      "subset_id": "S13",
+      "mask": 13,
+      "selected_topic_ids": [
+        "T1",
+        "T3",
+        "T4"
+      ]
+    },
+    {
+      "subset_id": "S14",
+      "mask": 14,
+      "selected_topic_ids": [
+        "T2",
+        "T3",
+        "T4"
+      ]
+    },
+    {
+      "subset_id": "S15",
+      "mask": 15,
+      "selected_topic_ids": [
+        "T1",
+        "T2",
+        "T3",
+        "T4"
+      ]
+    }
+  ],
+  "max_topics": 6,
+  "wrap_states": [
+    "review",
+    "unseen",
+    "incomplete"
+  ],
+  "note": "只读合成输入清单，禁止引用 gold.json。"
+}

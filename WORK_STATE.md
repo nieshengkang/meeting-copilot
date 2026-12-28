@@ -2,20 +2,20 @@
 
 > 唯一当前状态入口。严禁靠聊天历史推测项目进度；本文件保持“一页纸”精简，历史版本归档至 `planning/history/`。
 
-- **PROJECT** · Meeting Copilot · J4 本机已确认决定隔离候选
+- **PROJECT** · Meeting Copilot · 小聆 Wave28 会前准备与本场关注
 - **MODE**: `FULL`
-- **STATE_VERSION**: `108.0`
-- **UPDATED_AT** · 2026-12-27
-- **CURRENT_PHASE** · J4 隔离候选已随 [PR #153](https://github.com/nieshengkang/meeting-copilot/pull/153) 合入 develop，合并提交 70c9843。[合并后 CI](https://github.com/nieshengkang/meeting-copilot/actions/runs/51973749963) 通过。
+- **STATE_VERSION** · `109.0`
+- **UPDATED_AT** · 2026-12-28
+- **CURRENT_PHASE** · WAVE_28_IN_PROGRESS（I 批隔离试验已交付，II 批待领卡，III～IV 批依次推进）
 - **上次集成** · `W2 WAVE_IN_PROGRESS` · `integration/wave23-27-xiaoqi-ui-v2`，共同基线 `b35d638`，合并提交 `1058748`。
 - **V1_14_1_PHASE_SNAPSHOT**: `V1_14_1_HOTFIX_PREP（v1.14.0 实机验收捕获 DEF-01 实云 502 invalid_due_text 后，已在 chore/v1.14.1-release 修复 DEF-01/DEF-02 并补回归测试；Meeting-Copilot-Setup-1.14.1-x64.exe 已构建核验（262.32 MB，SHA256 4187DA52...76D6BBA，冒烟 12/12，verify-update-assets PASS 12/FAIL 0，MCP fail-closed 8 工具，实云复验真实会议 mtg_2b9abdac875a HTTP 200 提取 13 条）；待人工 CTO 批准合并 PR 并打 v1.14.1 tag）`
-- **CURRENT_STATUS** · [J4 离线门禁](planning/progress/2026-12-27/j4-confirmed-memory/GATES.md) 2455 项，另有冻结评测 64/64。[独立复审](planning/progress/2026-12-27/j4-confirmed-memory/REVIEW.md) 未留阻断或高风险。此前 UI 与 Wave 23～27 通过 PR #152 合入 develop。
+- **CURRENT_STATUS** · [Wave28 首批](planning/progress/2026-12-28/wave28/BATCH1_REVIEW.md) 4/13 卡完成，16 项合成验收中 8 项通过、8 项带备注。后续 52 项未执行。版本仍为 v1.15.3，未发布新版本。
 - **PRE_INTEGRATION_STATUS** · [三批退修与独立复审](planning/progress/2026-12-26/wave-23-27-repair/REVIEW.md)的 22 项按本地候选范围通过。Wave 23 树 `c431167` 共 1,969 项，叠加 Wave 24～27 至 `223bb65` 共 2,342 项，冻结评测均为 64/64。[门禁和重跑记录](planning/progress/2026-12-26/wave-23-27-repair/GATES.md) · [分包与回退](planning/progress/2026-12-26/wave-23-27-repair/GUIDE.md) · [本地 PR 草稿](planning/progress/2026-12-26/wave-23-27-repair/PR_DRAFT.md)。20 项维持 REVIEW，M23-QA-003 BLOCKED。未合入或发布。
 - **V1_14_1_STATUS_SNAPSHOT**: `RELEASE_CANDIDATE_V1_14_1（Meeting-Copilot-Setup-1.14.1-x64.exe 275,065,671 B / 262.32 MB，SHA256 4187DA52D2941E8BA11C679DD681537D28FD7F13960D6AEDB7E47FE3976D6BBA；verify-update-assets PASS 12 / FAIL 0；未签名 / 未配更新源；本次不自动上传 GitHub Release）`
-- **VERIFIED_BASELINE** · develop 70c9843 · 常规 v8，独立候选显式初始化 v9。合并文件树与独立复审版本 ab87cf2 一致。
-- **NEXT_PHASE** · [J4 任务卡归档](planning/progress/2026-12-27/j4-memory/README.md)已补齐。正常版本不启用 J4。T5 另审，S14 真机与实云、真实迁移和发行未获授权。
+- **VERIFIED_BASELINE** · Wave28 I 批 develop e41b8a3 → feat/wave28-batch1 26359bc。J4 前次合入 70c9843，常规 v8，隔离 v9。
+- **NEXT_PHASE** · Wave28 II 批先领 M28-BE-002 与 M28-FE-001，后接 M28-BE-003。接线复核关注打包收集、冷启动和许可。保持 T5、真实留出、S14、生产开关及发行边界不变。
 - **V1_14_1_NEXT_SNAPSHOT**: `待人工 CTO 批准：① 合并 chore/v1.14.1-release → develop 与 → main；② 打 v1.14.1 tag（及是否上传 GitHub Release）；③ 后续干净 VM GUI/UAC S7 与真人口播腾讯会议实测`
-- **CURRENT_AUTHORIZATION** · 2026-12-26 用户批准 K1～K8 全 A、CCR-029 及文件范围，基于最新 develop 实现、回归、独立交付评审和通过后合入 develop。最多三个智能体并发。
+- **CURRENT_AUTHORIZATION** · 2026-12-28 [技术与文件授权](planning/progress/2026-12-28/wave28/AUTHORIZATIONS.csv) 已齐。II～IV 批按契约逐批开发、合成验证和独审。本次只授权首批交付与本次授权资料合入 develop。后续合并须另批。
 - **PRE_INTEGRATION_AUTHORIZATION** · 2026-12-26 人工 CTO 批准 Wave 23 第一批 T1～T4、T6～T8 全 A，批准 CCR、技术契约、规划及验收文档同步并直接开工。同日批准 R1、R2、R3 全 A 及相应技术契约、文件范围、全部 12 项修复、回归和复审。随后要求连续完成 Wave 23～27 路线并允许并行，当时智能体上限 10。本次批准[三批修复](planning/ccr/CCR-028-wave23-27-remediation.md)、回归与独立复审，J1、J2、J3、J5、J6 选 A，J4 选 B。后续要求细化 J4 技术契约、拆解、验收、列选项并直接推进，指定 30 个智能体，受平台并发上限分批完成设计核查。J4 持久化技术契约仍按单独审批处理。未改变保护基线，未授权 S14。
 - **WAVE_24_27** · [任务与验收](planning/WAVE_24_27_PLAN.md) · [CCR-027 隔离范围](planning/ccr/CCR-027-local-review-candidate.md) · [使用说明](planning/progress/2026-12-26/wave-23-27-repair/GUIDE.md)。Vite review 和独立 MCP 提示均显式选择，默认关闭，无新增持久化或对外模型调用。
 - **V1_14_1_AUTHORIZATION_SNAPSHOT**: 2026-12-25 人工 CTO 已批准并完成 `v1.14.0` 合入与打 tag（未上传 Release），随后授权实机测试并指示**切隔离分支修复 `DEF-01`（及 `DEF-02`）、补充真实 JSON 回归测试并准备 `v1.14.1`**。**仍未授权合并 `v1.14.1` 至 `develop`/`main`、打 `v1.14.1` tag 或上传 GitHub Release。**
