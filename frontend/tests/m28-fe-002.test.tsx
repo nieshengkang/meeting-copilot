@@ -63,7 +63,6 @@ const BASE_UTTS: MeetingUtterance[] = [
     start_ms: 1000,
     end_ms: 1400,
     text: '普通订单，\r\n还是 30 分钟？',
-    created_at: '2026-12-20T08:00:01+08:00',
   },
   {
     utterance_id: 'u_b',
@@ -75,7 +74,6 @@ const BASE_UTTS: MeetingUtterance[] = [
     start_ms: 1000,
     end_ms: 1800,
     text: '这次秒杀呢？📦',
-    created_at: '2026-12-20T08:00:02+08:00',
   },
 ];
 

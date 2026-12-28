@@ -131,7 +131,6 @@ describe('M28-FE-004 TrackingPanel & TranscriptPanel highlight', () => {
         text: '相同文本在这里',
         start_ms: 1000,
         end_ms: 2000,
-        created_at: '2026-12-20T08:00:00Z',
       },
       {
         utterance_id: 'u_2',
@@ -143,7 +142,6 @@ describe('M28-FE-004 TrackingPanel & TranscriptPanel highlight', () => {
         text: '相同文本在这里',
         start_ms: 3000,
         end_ms: 4000,
-        created_at: '2026-12-20T08:00:02Z',
       },
     ];
 

@@ -233,7 +233,9 @@ describe('M28-FE-005 WrapDialog & MeetingPage integration', () => {
 
   it('W28-11-01/03/04: MeetingPage integrates WrapDialog without overwriting draft, auto-sending, or altering stop confirm', async () => {
     const sendControl = vi.fn();
-    const askQuestionSpy = vi.fn(async () => undefined);
+    const askQuestionSpy = vi.fn<typeof useMeetingStore.getState extends () => infer S ? (S extends { askQuestion: infer F } ? F : never) : never>(
+      async () => ({ ask_id: 'noop', meeting_id: 'mtg_w28_5', question: '', status: 'done', answer_md: '', citations: [], created_at: '' }) as never,
+    );
     seedListeningMeeting('mtg_w28_5');
     seedActiveWatch(['clear', 'review', 'unseen'], { meetingId: 'mtg_w28_5' });
     useMeetingStore.setState({

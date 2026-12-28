@@ -298,10 +298,6 @@ function prepareStructured(
   }).slice(0, 6);
 }
 
-function prepare(ledger: Map<string, Alternatives>, timeline: DecisionEvent[], open: OpenQuestion[]): Finding[] {
-  return prepareStructured(ledger, timeline, open).map(item => item.finding);
-}
-
 function detached(text: string) {
   const part = text.normalize('NFKC').replace(/^[。!！;；\s]+/, '').split(/[。!?;\r\n]/,1)[0].replace(/\s+/g,'');
   const fragment = part.replace(/^(?:但是?|不过|另外|其实|补充一下|更正一下|我),?/, '');

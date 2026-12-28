@@ -1611,18 +1611,16 @@ export function MeetingPage({
             askInputRef.current?.focus();
           }}
           preview={rightPreview}
-          onChangeTab={
-            w28Enabled
-              ? (tab) => {
-                  if (tab === 'watch') {
-                    setWatchTabSelected(true);
-                  } else {
-                    setWatchTabSelected(false);
-                    setRightDrawerTab(tab);
-                  }
-                }
-              : setRightDrawerTab
-          }
+          onChangeTab={(tab) => {
+            if (w28Enabled && tab === 'watch') {
+              setWatchTabSelected(true);
+            } else {
+              if (w28Enabled) setWatchTabSelected(false);
+              if (tab === 'ask' || tab === 'preview') {
+                setRightDrawerTab(tab);
+              }
+            }
+          }}
           onClickCitation={handleClickCitation}
           scrollContainerRef={contextScrollRef}
           isFullscreen={contextSlot.isActiveFullscreen}

@@ -208,7 +208,7 @@ function sameMetaTuple(
 }
 
 function buildRowsAndProjection(
-  meta: HistoryMeetingItem,
+  _meta: HistoryMeetingItem,
   metaTuple: [string, string, string, string, string, string, number],
   utterances: MeetingUtterance[],
   meetingId: string,
@@ -276,8 +276,8 @@ function buildRowsAndProjection(
       id: sourceId,
       utteranceId: uid,
       meetingId,
-      meetingTitle: meta.title,
-      startedAt: meta.started_at,
+      meetingTitle: metaTuple[1],
+      startedAt: metaTuple[4],
       startMs,
       speaker: speakerName || '未命名发言人',
       text,
