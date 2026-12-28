@@ -143,12 +143,12 @@ M28-GOV-001,锁定范围及改动清单,orchestrator,28,P0,DONE,,planning/WAVE_2
 M28-QA-001,冻结关注事项基准,qa,28,P0,DONE,M28-GOV-001,planning/WAVE_28_PLAN.md,planning/progress/2026-12-28/wave28/BATCH1_REVIEW.md,第 I 批 · 仅隔离试验完成，独审 APPROVE_WITH_NOTES，详见逐项限制
 M28-BE-001,LangGraph 最小可行性试验,backend,28,P0,DONE,M28-GOV-001,planning/WAVE_28_PLAN.md,planning/progress/2026-12-28/wave28/BATCH1_REVIEW.md,第 I 批 · 仅隔离试验完成，独审 APPROVE_WITH_NOTES，详见逐项限制
 M28-OPS-001,双 ABI 冻结探针与隔离构建预检,integration,28,P0,DONE,M28-BE-001,planning/WAVE_28_PLAN.md,planning/progress/2026-12-28/wave28/BATCH1_REVIEW.md,第 I 批 · 仅隔离试验完成，独审 APPROVE_WITH_NOTES，详见逐项限制
-M28-BE-002,任务生命周期与人审暂停,backend,28,P0,READY,M28-OPS-001,planning/WAVE_28_PLAN.md,,第 II 批 · 已授权，按签审范围可领卡
-M28-BE-003,REST、来源复读和候选准备图,backend,28,P0,BACKLOG,M28-BE-002,planning/WAVE_28_PLAN.md,,第 II 批 · 已授权，按前置依赖及批次独审顺序推进
-M28-FE-001,桌面构建开关、候选入口与受鉴权客户端,frontend,28,P0,READY,M28-OPS-001,planning/WAVE_28_PLAN.md,,第 II 批 · 已授权，按签审范围可领卡
-M28-FE-002,会前选题和带入,frontend,28,P0,BACKLOG,M28-QA-001/M28-FE-001,planning/WAVE_28_PLAN.md,,第 III 批 · 已授权，按前置依赖及批次独审顺序推进
-M28-FE-003,定稿驱动关注状态,frontend,28,P0,BACKLOG,M28-QA-001/M28-FE-001,planning/WAVE_28_PLAN.md,,第 III 批 · 已授权，按前置依赖及批次独审顺序推进
-M28-FE-004,主窗定位、浮窗中继与授权回归,frontend,28,P0,BACKLOG,M28-FE-002/M28-FE-003,planning/WAVE_28_PLAN.md,,第 III 批 · 已授权，按前置依赖及批次独审顺序推进
-M28-FE-005,散会前核对且不阻断结束,frontend,28,P0,BACKLOG,M28-FE-004,planning/WAVE_28_PLAN.md,,第 III 批 · 已授权，按前置依赖及批次独审顺序推进
-M28-INT-001,打通历史选题与本场绑定、冻结候选复测,integration,28,P0,BACKLOG,M28-OPS-001/M28-BE-003/M28-FE-005,planning/WAVE_28_PLAN.md,,第 IV 批 · 已授权，按前置依赖及批次独审顺序推进
-M28-QA-002,独立回归与背压对照,qa,28,P0,BACKLOG,M28-INT-001,planning/WAVE_28_PLAN.md,,第 IV 批 · 已授权，按前置依赖及批次独审顺序推进
+M28-BE-002,任务生命周期与人审暂停,backend,28,P0,DONE,M28-OPS-001,planning/WAVE_28_PLAN.md,planning/progress/2026-12-28/wave28/BATCH2_REVIEW.md,第 II 批 · 隔离实现与独审修复已随 PR #163 合入 develop（默认构建开关关闭），详见逐项限制
+M28-BE-003,REST、来源复读和候选准备图,backend,28,P0,DONE,M28-BE-002,planning/WAVE_28_PLAN.md,planning/progress/2026-12-28/wave28/BATCH2_REVIEW.md,第 II 批 · 隔离实现与独审修复已随 PR #163 合入 develop（默认构建开关关闭），详见逐项限制
+M28-FE-001,桌面构建开关、候选入口与受鉴权客户端,frontend,28,P0,DONE,M28-OPS-001,planning/WAVE_28_PLAN.md,planning/progress/2026-12-28/wave28/BATCH2_REVIEW.md,第 II 批 · 隔离实现与独审修复已随 PR #163 合入 develop（默认构建开关关闭），详见逐项限制
+M28-FE-002,会前选题和带入,frontend,28,P0,DONE,M28-QA-001/M28-FE-001,planning/WAVE_28_PLAN.md,planning/progress/2026-12-28/wave28/BATCH3_REVIEW.md,第 III 批 · 合成/jsdom 验证与独审修复已随 PR #163 合入 develop（默认关闭），真实多窗未验
+M28-FE-003,定稿驱动关注状态,frontend,28,P0,DONE,M28-QA-001/M28-FE-001,planning/WAVE_28_PLAN.md,planning/progress/2026-12-28/wave28/BATCH3_REVIEW.md,第 III 批 · 合成/jsdom 验证与独审修复已随 PR #163 合入 develop（默认关闭），真实多窗未验
+M28-FE-004,主窗定位、浮窗中继与授权回归,frontend,28,P0,REVIEW,M28-FE-002/M28-FE-003,planning/WAVE_28_PLAN.md,planning/progress/2026-12-28/wave28/BATCH3_REVIEW.md,第 III 批 · 代码与单测/静态隔离已随 PR #163 合入 develop；W28-10-06 实窗多进程 Electron E2E 与 M5 候选 preload 专包未验，待 Follow-up
+M28-FE-005,散会前核对且不阻断结束,frontend,28,P0,DONE,M28-FE-004,planning/WAVE_28_PLAN.md,planning/progress/2026-12-28/wave28/BATCH3_REVIEW.md,第 III 批 · 合成/jsdom 验证与独审修复已随 PR #163 合入 develop（默认关闭），真实多窗未验
+M28-INT-001,打通历史选题与本场绑定、冻结候选复测,integration,28,P0,DONE,M28-OPS-001/M28-BE-003/M28-FE-005,planning/WAVE_28_PLAN.md,planning/progress/2026-12-28/wave28/BATCH4_REVIEW.md,第 IV 批 · 双 ABI 复冻与隔离集成已随 PR #163 合入 develop（默认关闭）；M2 PrepareFlow 单测与 M4 spec datas 过滤记为 Follow-up
+M28-QA-002,独立回归与背压对照,qa,28,P0,DONE,M28-INT-001,planning/WAVE_28_PLAN.md,planning/progress/2026-12-28/wave28/BATCH4_REVIEW.md,第 IV 批 · 离线门禁/性能/背压/防篡改/分发隔离已随 PR #163 合入 develop（默认关闭）；真实 WASAPI/云端/实窗均标未验
