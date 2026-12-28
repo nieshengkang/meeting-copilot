@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { AlertCircle, BarChart3, RefreshCw } from 'lucide-react';
 import type { DailyUsageItem, DailyUsageRange, UsageDailyResponse } from '../../types/contract';
 import { UsageChartSkeleton } from '../ui/Skeleton';
@@ -7,6 +7,7 @@ import {
   formatAsrDurationShort,
   formatCompactBarCost,
   formatCostDisplay,
+  formatDailyRangeLabel,
   formatShortDate,
   formatTokenCompact,
 } from './usageFormatters';
@@ -34,9 +35,9 @@ const RANGE_OPTIONS: Array<{ value: DailyUsageRange; label: string }> = [
 ];
 
 const METRIC_OPTIONS: Array<{ value: DailyTrendMetric; label: string }> = [
-  { value: 'cost', label: '预估费用 (¥)' },
-  { value: 'asr', label: 'ASR 时长' },
-  { value: 'llm', label: 'LLM Token' },
+  { value: 'cost', label: '预估总费用' },
+  { value: 'asr', label: '语音识别时长' },
+  { value: 'llm', label: '大模型 Token' },
   { value: 'embedding', label: '向量 Token' },
 ];
 
@@ -68,12 +69,12 @@ function formatMetricBarLabel(value: number, metric: DailyTrendMetric): string {
 
 function formatAxisTick(value: number, metric: DailyTrendMetric): string {
   if (value <= 0) {
-    if (metric === 'cost') return '¥0.0';
+    if (metric === 'cost') return '¥0';
     if (metric === 'asr') return '0m';
     return '0';
   }
   if (metric === 'cost') {
-    return value >= 0.1 ? `¥${value.toFixed(1)}` : `¥${value.toFixed(3)}`;
+    return `¥${Number(value.toPrecision(4))}`;
   }
   if (metric === 'asr') {
     return `${Math.round(value)}m`;
@@ -98,7 +99,7 @@ export function DailyUsageTrendCard({
   const metric = controlledMetric ?? localMetric;
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
-  const gradientId = useId();
+
   const days = useMemo(() => data?.days ?? [], [data]);
   const hasAnyRecord = useMemo(
     () =>
@@ -160,28 +161,32 @@ export function DailyUsageTrendCard({
       .map((i) => ({ index: i, date: days[i].date }));
   }, [days, isDense]);
 
-  const axisStep = 10 ** Math.floor(Math.log10((maxValue || 1) / 3));
-  const upper = Math.ceil((maxValue || 1) / (3 * axisStep)) * axisStep * 3;
-  const y = (value: number) => (1 - value / upper) * 100;
-  const x = (idx: number) => days.length < 2 ? 50 : 100 * idx / (days.length - 1);
-  const line = values.map((v, idx) => `${idx ? 'L' : 'M'} ${x(idx)} ${y(v)}`).join(' ');
+  const axisStep = 10 ** Math.floor(Math.log10((maxValue || 1) / 4));
+  const upper = Math.ceil((maxValue || 1) / (4 * axisStep)) * axisStep * 4;
+  const x = (idx: number) => 100 * (idx + 0.5) / Math.max(1, days.length);
+  const returnedRange = data?.window?.range;
+  const displayedRange = returnedRange === '7d' || returnedRange === '30d' || returnedRange === 'month'
+    ? returnedRange : range;
   const ticks = isDense ? denseTicks : days.map((d,index)=>({index,date:d.date}));
 
   return (
     <section
       data-testid="usage-daily-trend-card"
       data-metric={metric}
-      className="ling-usage-panel ling-usage-trend flex min-w-0 flex-col justify-between gap-3 overflow-hidden"
+      className="ling-usage-panel ling-usage-trend relative flex min-w-0 flex-col justify-between gap-3 overflow-hidden"
     >
       {/* Header: Title + Timezone badge + Range Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center gap-2 pr-[110px]">
         <div className="flex min-w-0 items-center gap-2">
           <h3 className="text-base font-semibold leading-[20px] text-ink-primary">
             按日用量趋势
           </h3>
+          {displayedRange !== range && (
+            <span className="text-xs text-ink-muted">图示{formatDailyRangeLabel(displayedRange)}</span>
+          )}
           <span
             data-testid="usage-daily-tz-badge"
-            className="rounded-md bg-brand-soft px-[8px] py-[2px] text-[11px] font-medium leading-[15px] text-brand dark:bg-subtle dark:text-ink-muted"
+            className="sr-only"
           >
             本机自然日 · {tzLabel}
           </span>
@@ -218,46 +223,27 @@ export function DailyUsageTrendCard({
         </div>
       </div>
 
-      {/* Metric Tabs + Legend */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div
-          role="group"
-          aria-label="趋势统计指标"
-          className="flex flex-wrap items-center gap-[6px]"
-        >
-          {METRIC_OPTIONS.map((opt) => {
-            const active = metric === opt.value;
-            return (
-              <button
-                key={opt.value}
-                type="button"
-                aria-pressed={active}
-                data-testid={`usage-daily-metric-${opt.value}`}
-                onClick={() => {
-                  setHoveredIndex(null);
-                  setLocalMetric(opt.value);
-                  onMetricChange?.(opt.value);
-                }}
-                className={cn(
-                  'rounded-md px-[10px] py-[3px] text-[11.5px] leading-[16px] transition-colors',
-                  active
-                    ? 'bg-brand-soft font-semibold text-brand'
-                    : 'bg-subtle font-normal text-ink-secondary hover:text-ink-primary',
-                )}
-              >
-                {opt.label}
-              </button>
-            );
-          })}
+      <details className="ling-metric-menu">
+        <summary>{METRIC_OPTIONS.find(option => option.value === metric)?.label}</summary>
+        <div role="group" aria-label="趋势统计指标">
+          {METRIC_OPTIONS.map(({value,label}) => (
+            <button key={value} type="button" aria-pressed={metric === value}
+              data-testid={`usage-daily-metric-${value}`}
+              onClick={event => {
+                setHoveredIndex(null);
+                setLocalMetric(value);
+                onMetricChange?.(value);
+                const menu = event.currentTarget.closest('details');
+                if (menu) {
+                  menu.open = false;
+                  menu.querySelector('summary')?.focus();
+                }
+              }}>
+              {label}
+            </button>
+          ))}
         </div>
-
-        {metric === 'llm' && (
-          <div className="flex gap-3 text-xs">
-            <span className="text-[var(--usage-tone)]">■ 输入</span>
-            <span className="text-brand">■ 输出</span>
-          </div>
-        )}
-      </div>
+      </details>
       {error ? (
         <div
           data-testid="usage-daily-error"
@@ -326,25 +312,13 @@ export function DailyUsageTrendCard({
       ) : (
 
         <div data-testid="usage-daily-chart" onMouseLeave={() => setHoveredIndex(null)}
-          className="relative flex-1 pb-8 pl-[62px] pr-6 pt-6 text-xs text-ink-muted">
-          <div className="relative h-full min-h-[142px]">
-            {[0,1,2,3].map(step => (
-              <div key={step} className="absolute w-full border-t border-dashed border-hairline" style={{bottom:`${step*100/3}%`}}>
-                <span className="absolute right-full mr-4 -translate-y-1/2 whitespace-nowrap">{formatAxisTick(upper*step/3,metric)}</span>
+          className="relative flex-1 pb-[30px] pl-[54px] pr-[10px] pt-[22px] text-xs text-ink-muted">
+          <div data-testid={metric === 'cost' ? 'usage-cost-area' : undefined} className="relative h-full min-h-[142px]">
+            {[0,1,2,3,4].map(step => (
+              <div key={step} className="absolute w-full border-t border-dashed border-hairline" style={{bottom:`${step*25}%`}}>
+                <span className="absolute right-full mr-4 -translate-y-1/2 whitespace-nowrap">{formatAxisTick(upper*step/4,metric)}</span>
               </div>
             ))}
-            {metric === 'cost' && (
-              <svg data-testid="usage-cost-area" className="absolute inset-0 h-full w-full overflow-visible" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-                <defs>
-                  <linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1" className="text-brand">
-                    <stop offset="0%" stopColor="currentColor" stopOpacity=".2"/>
-                    <stop offset="100%" stopColor="currentColor" stopOpacity=".015"/>
-                  </linearGradient>
-                </defs>
-                <path d={`${line} V100 H${x(0)} Z`} fill={`url(#${gradientId})`}/>
-                <path d={line} className="stroke-brand" fill="none" strokeWidth="2.5" strokeLinejoin="round" vectorEffect="non-scaling-stroke"/>
-              </svg>
-            )}
             {days.map((day,idx)=>{
               const v=values[idx], active=idx===hoveredIndex;
               return (
@@ -354,20 +328,11 @@ export function DailyUsageTrendCard({
                   onBlur={()=>setHoveredIndex(null)} onKeyDown={e=>{if(e.key==='Escape')setHoveredIndex(null);}}
                   className="absolute bottom-0 flex h-full max-w-[72px] -translate-x-1/2 items-end justify-center rounded-md focus-visible:outline-brand"
                   style={{left:`${x(idx)}%`,width:`${100/days.length}%`}}>
-                  {metric==='cost'||!v ? <span className={cn('absolute h-2 w-2 translate-y-1/2 rounded-full border-2 border-brand bg-surface',
-                    !v && metric!=='cost' && 'border-ink-muted',active && 'scale-150',idx===days.length-1 && metric==='cost' && 'bg-brand ring-2 ring-surface')}
-                    style={{bottom:`${100-y(v)}%`}}/> :
-                  <span className={cn('relative w-[60%] max-w-[34px] overflow-hidden rounded-t-md',
-                    metric === 'llm' ? 'bg-[var(--usage-tone)]' : 'ling-usage-bar', active && 'ling-usage-peak')}
-                    style={{height:`${100-y(v)}%`}}>
-                    {metric==='llm' && <span className="absolute inset-x-0 top-0 bg-brand" style={{height:`${100*day.llm_output_tokens/v}%`}}/>}
-                  </span>}
+                  <span className={cn('ling-usage-bar relative w-[55%] max-w-[38px] overflow-hidden rounded-t-md', active && 'ling-usage-peak')}
+                    style={{height:`${100*v/upper}%`}} />
                 </button>
               );
             })}
-            {metric==='cost' && days.length>0 && <strong className={cn('pointer-events-none absolute -translate-y-full whitespace-nowrap pb-2 text-brand',
-              days.length > 1 ? '-translate-x-full' : '-translate-x-1/2')}
-              style={{left:`${x(days.length-1)}%`,top:`${y(values[days.length-1])}%`}}>{formatCompactBarCost(values[days.length-1])}</strong>}
             <div data-testid="usage-daily-xaxis" className="absolute top-full mt-3 w-full">
               {ticks.map(({index,date})=><span key={date} className="absolute -translate-x-1/2 whitespace-nowrap" style={{left:`${x(index)}%`}}>{formatShortDate(date)}</span>)}
             </div>
@@ -377,6 +342,7 @@ export function DailyUsageTrendCard({
                 <div className="font-semibold text-ink-primary">{hoveredDay.date}{hoveredIndex===peakIndex?'（峰值）':''}</div>
                 <div className="font-semibold text-brand">{formatCostDisplay(hoveredDay.estimated_cost_cny)}</div>
                 <div>ASR {formatAsrDurationShort(hoveredDay.asr_audio_s)} · LLM {formatTokenCompact(hoveredDay.llm_input_tokens + hoveredDay.llm_output_tokens)}</div>
+                {metric === 'llm' && <div>输入 {hoveredDay.llm_input_tokens.toLocaleString()} · 输出 {hoveredDay.llm_output_tokens.toLocaleString()}</div>}
                 <div>向量 {formatTokenCompact(hoveredDay.embedding_tokens)} · {hoveredDay.has_mock_usage?'含演示用量':'不含 Mock'}</div>
               </div>
             )}

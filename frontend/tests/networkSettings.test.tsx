@@ -106,13 +106,13 @@ describe('Settings network policy and diagnostics UI', () => {
     fireEvent.click(screen.getByTestId('settings-nav-network'));
     expect(await screen.findByTestId('settings-panel-network')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByTestId('settings-network-mode-system'));
+    fireEvent.change(screen.getByLabelText('网络连接方式'), { target: { value: 'system' } });
     fireEvent.click(screen.getByTestId('settings-network-refresh-system-proxy'));
     await waitFor(() =>
       expect(screen.getAllByText(/已解析 Windows 系统代理/).length).toBeGreaterThan(0),
     );
 
-    fireEvent.click(screen.getByTestId('settings-network-mode-custom'));
+    fireEvent.change(screen.getByLabelText('网络连接方式'), { target: { value: 'custom' } });
     fireEvent.change(screen.getByTestId('settings-network-proxy-host'), {
       target: { value: '127.0.0.1' },
     });

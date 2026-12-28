@@ -1,49 +1,63 @@
-.ling-welcome { display: flex; flex: 1 0 auto; align-items: center; padding: 8px 24px 22px; }
-.ling-welcome-layout { width: min(1280px, 100%); display: grid; gap: 24px; margin: auto; }
+[data-welcome="true"] .ling-sidebar,
+[data-welcome="true"] [data-testid="bottom-status-bar"] { display: none; }
+[data-welcome="true"] .ling-desktop {
+  background: radial-gradient(50% 63% at 72% 38%, #91caff62, transparent),
+    radial-gradient(34% 45% at 94% 50%, #bfadff33, transparent),
+    linear-gradient(150deg, var(--bg-brand-soft), var(--bg-canvas) 70%, var(--bg-surface));
+}
+.ling-welcome {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+  overflow: clip;
+  line-height: 1.55;
+}
+.ling-welcome-layout {
+  width: min(86%, 1240px);
+  display: flex;
+  flex-direction: column;
+  gap: 4vh;
+  margin: auto;
+}
 .ling-welcome-hero {
   position: relative;
   display: flex;
   align-items: center;
-  overflow: hidden;
-  padding: 30px 4.6%;
-  min-height: clamp(286px,43vh,460px);
-  border: 1px solid var(--border-hairline);
-  background: var(--ling-sky);
-  border-radius: 22px;
+  min-height: 365px;
+  height: 51vh;
 }
-.ling-welcome-hero h2 { margin: 10px 0 15px; font-size: clamp(32px,3.65vw,58px); font-weight: 700; letter-spacing: -.035em; line-height: 1.18; }
-.ling-steps { display: grid; gap: 18px; grid-template-columns: repeat(3,minmax(0,1fr)); }
+.ling-welcome-hero .ling-portrait { width: 46%; right: 1%; }
+.ling-welcome-hero .ling-portrait > img { width: auto; max-width: 82%; height: 99%; }
+.ling-welcome-hero .ling-wave { width: 252%; height: 118%; top: 0; right: -19.5%; }
+.ling-welcome-hero .ling-chip:not(.ling-chip-right) { left: -1%; width: clamp(48px,5vw,72px); }
+.ling-welcome-hero .ling-chip-right { width: clamp(48px,4.8vw,68px); }
+.ling-welcome-hero h2 { font-size: clamp(42px,4.3vw,68px); font-weight: 760; line-height: 1.3; letter-spacing: -2px; }
+.ling-welcome-hero h3 { font-size: clamp(21px,1.9vw,30px); font-weight: 550; margin: 8px 0 18px; }
+.ling-welcome-hero p { font-size: clamp(14px,1.15vw,18px); line-height: 1.95; color: var(--text-muted); }
+.ling-welcome-hero button { height: 50px; font-size: 16px; border-radius: 12px; padding: 0 24px; }
+.ling-welcome-hero button:first-child { background: var(--ling-action); box-shadow: 0 4px 12px #1e64e32b; }
+.ling-steps { display: grid; gap: 18px; grid-template-columns: repeat(3,minmax(0,1fr)); position: relative; }
 .ling-steps button {
-  background: var(--bg-surface);
-  border-radius: 18px;
-  border: 1px solid var(--border-hairline);
-  box-shadow: var(--ling-elevation);
-  padding: clamp(18px,2vw,32px);
-  text-align: left;
-  align-self: stretch;
   display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  transition: border-color .16s, box-shadow .16s;
+  align-items: center;
+  gap: 16px;
+  text-align: left;
+  padding: 28px 22px;
+  background: color-mix(in srgb,var(--bg-surface) 80%,transparent);
+  border-radius: 18px;
+  border: 1px solid var(--bg-surface);
+  box-shadow: 0 8px 26px #2550ab08;
 }
-.ling-steps button:hover { border-color: var(--brand-bright); box-shadow: 0 6px 20px #2e65c812; }
-.ling-step-icon {
-  display: grid;
-  width: 40px;
-  aspect-ratio: 1;
-  place-items: center;
-  border-radius: 12px;
-  background: var(--bg-brand-soft);
-  color: var(--brand-primary);
-}
-.ling-steps button:nth-child(2) .ling-step-icon { color: var(--status-success); background: var(--bg-success-soft); }
-.ling-steps button:nth-child(3) .ling-step-icon { color: var(--speaker-purple); background: var(--bg-violet-soft); }
-@media(max-width:1100px),(max-height:720px){
-  .ling-welcome { padding: 0 16px 14px; }
-  .ling-welcome-layout { gap: 14px; }
-  .ling-welcome-hero { padding: 22px 3%; min-height: 268px; }
-  .ling-welcome-hero p { font-size: 14px; }
-  .ling-steps { gap: 12px; }
-  .ling-steps button { padding: 14px; font-size: 14px; }
-  .ling-step-icon { width: 31px; }
+.ling-steps button:hover { box-shadow: 0 10px 26px #2550ab17; transform: translateY(-3px); }
+.ling-steps strong { font-size: 16px; }
+.ling-steps small { display: flex; align-items: center; gap: 5px; margin-top: 4px; font-size: 13px; color: var(--text-muted); }
+.ling-step-icon { display: grid; place-items: center; flex: 0 0 50px; height: 50px; border-radius: 13px; color: var(--brand-primary); background: var(--bg-brand-soft); }
+.ling-steps button:nth-child(2) .ling-step-icon { color: #9864df; background: #9964df18; }
+.ling-steps button:nth-child(3) .ling-step-icon { color: var(--status-success); background: #079b7118; }
+.ling-welcome footer { padding: 4vh 0 3vh; font-size: 13px; line-height: 20px; }
+@media (max-width: 1100px), (max-height: 750px) {
+  .ling-welcome-layout { width: 92%; gap: 2vh; }
+  .ling-steps button { gap: 9px; padding: 18px 12px; }
+  .ling-welcome-hero { min-height: 308px; }
+  .ling-welcome footer { padding: 2vh 0; }
 }

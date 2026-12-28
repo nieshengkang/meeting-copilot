@@ -39,30 +39,45 @@ export interface ProviderCostShareGaugeCardProps {
 }
 
 
+const KIND_NAMES = { asr: '语音识别', llm: '大模型', embedding: '向量检索' };
 const COLORS = ['#347af5', '#15b5b6', '#8a71f4', '#F59E0B'];
 
 export function ProviderCostShareGaugeCard({data,range,loading}: ProviderCostShareGaugeCardProps) {
+  const [byProvider, setByProvider] = useState(false);
   const amounts = new Map<string, {cost: number; models: number}>();
   for (const row of data?.items ?? []) {
     if (row.is_mock || row.estimated_cost_cny <= 0) continue;
-    const name = formatProviderDisplayName(row.provider,'',row.kind,false).split(' · ')[0];
+    const name = byProvider
+      ? formatProviderDisplayName(row.provider,'',row.kind,false).split(' · ')[0]
+      : KIND_NAMES[row.kind];
     const entry = amounts.get(name) ?? {cost:0, models:0};
     amounts.set(name,{cost:entry.cost + row.estimated_cost_cny, models:entry.models + 1});
   }
-  const rows = Array.from(amounts, ([name, value]) => ({name,...value})).sort((a,b) => b.cost-a.cost);
+  const rows = Array.from(amounts, ([name, value]) => ({name,...value}));
+  const kinds = Object.values(KIND_NAMES);
+  rows.sort((a,b) => byProvider ? b.cost-a.cost : kinds.indexOf(a.name)-kinds.indexOf(b.name));
   const total = rows.reduce((n,row) => n+row.cost,0);
   if (rows.length > COLORS.length) {
     const extra = rows.splice(COLORS.length - 1);
     rows.push({name:`其他 ${extra.length} 家`,cost:extra.reduce((n,s)=>n+s.cost,0),models:extra.reduce((n,s)=>n+s.models,0)});
   }
+  // Allocate tenths by largest remainder so the visible percentages sum to 100%.
+  const shares = rows.map(row => row.cost * 1000 / total);
+  const tenths = shares.map(value => Math.floor(value));
+  const remainder = 1000 - tenths.reduce((sum,n) => sum + n, 0);
+  shares.map((value,i) => ({i, fraction: value - tenths[i]}))
+    .sort((a,b) => b.fraction - a.fraction)
+    .slice(0,remainder).forEach(({i}) => tenths[i]++);
+  const color = (index: number) => COLORS[byProvider ? index : kinds.indexOf(rows[index].name)];
   return (
     <section className="ling-usage-panel ling-usage-share">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="flex items-center gap-2 text-base font-semibold">
-          服务商费用构成
-          <PieChart className="text-brand" size={16} />
-        </h3>
-        <span className="text-xs text-ink-muted">{formatProviderRangeLabel(range)} · 不含演示用量</span>
+        <h3 className="text-base font-semibold">{byProvider ? '服务商费用构成' : '费用占比'}</h3>
+        <button type="button" aria-pressed={byProvider} aria-label="按服务商显示费用占比"
+          title={byProvider ? '按服务类型显示' : '按服务商显示'}
+          onClick={() => setByProvider(!byProvider)} className="flex items-center gap-2 text-xs text-ink-muted hover:text-brand">
+          {formatProviderRangeLabel(range)} · {byProvider ? '按服务商' : '按类型'} <PieChart size={15} />
+        </button>
       </div>
       {loading && !data ? (
         <div className="m-auto h-36 w-36 animate-pulse rounded-full border-[18px] border-subtle" aria-label="正在汇总服务商占比" />
@@ -71,30 +86,30 @@ export function ProviderCostShareGaugeCard({data,range,loading}: ProviderCostSha
       ) : (
         <>
           <div className="ling-share-layout">
-            <svg viewBox="0 0 166 166" className="ling-share-ring" role="img" aria-label="服务商费用构成">
+            <svg viewBox="0 0 166 166" className="ling-share-ring" role="img" aria-label={byProvider ? "服务商费用构成" : "服务类型费用构成"}>
               {rows.map(({name,cost},idx) => {
                 const offset=rows.slice(0,idx).reduce((sum,row)=>sum+row.cost,0)/total*100;
-                return <circle key={name} cx={83} cy={83} r={66} pathLength={100}
-                  fill="none" stroke={COLORS[idx]} strokeWidth={18} transform="rotate(-90 83 83)"
+                return <circle key={name} cx={83} cy={83} r={73} pathLength={100}
+                  fill="none" stroke={color(idx)} strokeWidth={20} transform="rotate(-90 83 83)"
                   strokeDasharray={`${100*cost/total} 100`} strokeDashoffset={-offset}/>;
               })}
-              <text x={83} y={78} className="fill-ink-muted text-xs" textAnchor="middle">估算合计</text>
+              <text x={83} y={78} className="fill-ink-muted text-xs" textAnchor="middle">预估费用</text>
               <text x={83} y={103} className="fill-ink-primary font-semibold" fontSize={Math.min(22,162/formatCostDisplay(total).length)} textAnchor="middle">{formatCostDisplay(total)}</text>
             </svg>
-            <ul className="min-w-0 flex-1 divide-y divide-hairline text-[13px]">
+            <ul className="min-w-0 flex-1 text-[13px]">
               {rows.map(({name,cost,models},idx) => (
-                <li key={name} className="py-2 first:pt-0 last:pb-0">
+                <li key={name} className="py-2 first:pt-0 last:pb-0" title={formatCostDisplay(cost)}>
                   <div className="flex items-center gap-2">
-                    <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{background:COLORS[idx]}}/>
+                    <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{background:color(idx)}}/>
                     <span className="truncate" title={name}>{name}</span>
-                    <strong className="ml-auto whitespace-nowrap">{formatCostDisplay(cost)}</strong>
+                    <strong className="ml-auto whitespace-nowrap">{byProvider ? formatCostDisplay(cost) : (tenths[idx]/10).toFixed(1) + '%'}</strong>
                   </div>
-                  <div className="ml-[18px] text-xs text-ink-muted">{(100*cost/total).toFixed(1)}% · {models} 个模型</div>
+                  <div className={byProvider ? 'ml-[18px] text-xs text-ink-muted' : 'sr-only'}>{byProvider ? (tenths[idx]/10).toFixed(1) + '%' : formatCostDisplay(cost)} · {models} 个模型</div>
                 </li>
               ))}
             </ul>
           </div>
-          <p className="text-xs text-ink-muted">按服务商汇总调用费用，含已切换的历史模型。</p>
+          <p className="sr-only">不含演示用量，含已切换的历史模型。</p>
         </>
       )}
     </section>
@@ -150,13 +165,13 @@ export function ProviderCostBreakdownCard({
       className="ling-usage-panel ling-provider-table overflow-hidden"
     >
 
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline px-[20px] py-[9px]">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-[14px]">
         <div className="flex flex-wrap items-center gap-2.5">
           <h3 className="text-base font-semibold leading-[20px] text-ink-primary">
-            服务商与模型费用拆分
+            服务商费用明细
           </h3>
           <span className="text-[11px] text-ink-muted">
-            按实际调用记录聚合 · 切换服务商不覆盖历史记录
+            按参考单价估算，实际费用以服务商账单为准
           </span>
         </div>
 
@@ -211,16 +226,16 @@ export function ProviderCostBreakdownCard({
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full divide-y divide-hairline text-left text-[12px]">
+          <table className="w-full divide-y divide-hairline text-left text-[13px]">
             <thead className="bg-subtle text-xs font-medium text-ink-secondary">
               <tr>
-                <th className="whitespace-nowrap px-[16px] py-[7px]">服务商与模型</th>
-                <th className="whitespace-nowrap px-[10px] py-[7px]">能力类型</th>
+                <th className="whitespace-nowrap px-[16px] py-[7px]">服务商</th>
+                <th className="px-[10px]">模型</th>
+                <th className="whitespace-nowrap px-[10px] py-[7px]">服务类型</th>
                 <th className="whitespace-nowrap px-[10px] py-[7px]">
                   {range === 'all' ? '累计用量' : `窗口用量 · ${rangeLabel}`}
                   <span className="sr-only">（{range === 'all' ? '全部' : rangeLabel}）</span>
                 </th>
-                <th className="whitespace-nowrap px-[10px] py-[7px]">单价参考与来源</th>
                 <th className="whitespace-nowrap px-[16px] py-[7px] text-right">预估费用</th>
               </tr>
             </thead>
@@ -267,25 +282,11 @@ export function ProviderCostBreakdownCard({
                     >
                       <td className="whitespace-nowrap px-[16px]">
                         <div className="flex flex-nowrap items-center gap-1.5">
-                          <span
-                            title={formatProviderDisplayName(
-                              item.provider,
-                              item.model,
-                              item.kind,
-                              item.is_mock,
-                            )}
-                            className={cn(
-                              'max-w-[205px] truncate font-medium',
-                              item.is_mock ? 'text-ink-secondary' : 'text-ink-primary',
-                            )}
-                          >
-                            {formatProviderDisplayName(
-                              item.provider,
-                              item.model,
-                              item.kind,
-                              item.is_mock,
-                            )}
+                          <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{background:COLORS[Object.keys(KIND_NAMES).indexOf(item.kind)]}} />
+                          <span className="max-w-[170px] truncate" title={item.provider}>
+                            {formatProviderDisplayName(item.provider, '', item.kind, item.is_mock).split(' · ')[0]}
                           </span>
+                          <span className="sr-only"> · </span>
                           {isHistoricalSwitch ? (
                             <span
                               data-testid="usage-historical-switch-tag"
@@ -297,24 +298,15 @@ export function ProviderCostBreakdownCard({
                         </div>
                       </td>
                       <td className="whitespace-nowrap px-[10px]">
-                        <span
-                          className={cn(
-                            'inline-flex items-center whitespace-nowrap rounded-full px-[7px] py-[1.5px] text-[10.5px] font-medium',
-                            item.kind === 'asr'
-                              ? 'bg-[#EFF6FF] text-[#2563EB] dark:bg-brand-soft dark:text-brand-hover'
-                              : item.kind === 'llm'
-                                ? 'bg-[#F3E8FF] text-[#7C3AED] dark:bg-violet-950/60 dark:text-violet-300'
-                                : 'bg-[#ECFDF5] text-[#059669] dark:bg-success-soft dark:text-status-success',
-                          )}
-                        >
-                          {formatKindLabel(item.kind)}
-                        </span>
-                      </td>
-                      <td className="tabular-nums-strict whitespace-nowrap px-[10px] font-medium text-ink-primary">
-                        {usageMetric}
+                        <span title={formatProviderDisplayName(item.provider,item.model,item.kind,item.is_mock)} className="block max-w-[205px] truncate">{item.model || '—'}</span>
                       </td>
                       <td className="whitespace-nowrap px-[10px]">
-                        <div className="flex flex-nowrap items-center gap-1.5">
+                        <span title={formatKindLabel(item.kind)}>{KIND_NAMES[item.kind]}</span>
+                      </td>
+                      <td className="tabular-nums-strict whitespace-nowrap px-[10px] text-ink-primary">
+                        <details className="ling-price">
+                          <summary title="查看单价参考与来源">{usageMetric}</summary>
+                          <div className="flex flex-wrap items-center gap-1.5">
                           <span className="tabular-nums-strict text-[11px] text-ink-muted">
                             {item.unit_price_ref.label}{item.kind === 'llm' && !item.is_mock && ' / 千 Token'}
                           </span>
@@ -325,7 +317,8 @@ export function ProviderCostBreakdownCard({
                           >
                             {formatPricingBasisLabel(item.unit_price_ref.basis)}
                           </Badge>
-                        </div>
+                          </div>
+                        </details>
                       </td>
                       <td
                         className={cn(

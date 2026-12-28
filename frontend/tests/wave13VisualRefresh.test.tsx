@@ -182,7 +182,8 @@ describe('Wave 13 Frontend Visual Refresh (M13-FE-001 ~ M13-FE-003)', () => {
     const overlay = screen.getByTestId('floating-overlay-view');
     expect(overlay.className).toContain('mc-glass-hud');
     const seg = screen.getByTestId('floating-segment-seg_w13_1');
-    expect(seg).toHaveTextContent('他在说什么');
+    expect(seg).toHaveTextContent('通俗讲了啥');
+    expect(seg).toHaveTextContent('底层逻辑');
     expect(seg).toHaveTextContent('和以往需求的关系');
     expect(seg.textContent).not.toMatch(/[🗣🧩📚❓📎]/u);
   });

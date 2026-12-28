@@ -932,7 +932,7 @@ export class BackendManager {
       this.baseUrl = baseUrl;
       this.wsUrl = toWsUrl(baseUrl);
       this.version = health.version || handshake.version;
-      if (capability && handshake.version === '1.15.2' && health.version === handshake.version &&
+      if (capability && handshake.version === '1.15.3' && health.version === handshake.version &&
           this.child === proc && proc.exitCode === null && proc.stdin?.writableFinished) {
         const { createWire } = await import('./decisionMemoryWire');
         this.memoryWire = createWire(handshake.port, this.token, capability,

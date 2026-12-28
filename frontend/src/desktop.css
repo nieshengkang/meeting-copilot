@@ -2,13 +2,13 @@
   background: radial-gradient(ellipse at 30% -25%,var(--bg-brand-soft),transparent 52%),var(--bg-canvas);
 }
 .ling-sidebar {
-  background: color-mix(in srgb, var(--bg-surface) 91%, transparent);
+  background: color-mix(in srgb, var(--bg-surface) 80%, transparent);
   transition: width .18s ease;
 }
 .ling-nav-item {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 13px;
   padding: 0 14px;
   height: 44px;
   width: 100%;
@@ -41,7 +41,7 @@
   color: var(--text-muted);
 }
 .ling-nav-search {
-  margin: 20px 0 24px;
+  margin: 16px 0 26px;
   height: 38px;
   color: var(--text-muted);
   font-weight: 400;
@@ -81,3 +81,12 @@
   .ling-scope-list li, .ling-scope-list li > div { display: block; }
   .ling-scope-list li > div > span:last-child { margin-left: 10px; }
 }
+
+[data-booting="true"] .ling-sidebar,
+[data-booting="true"] [data-testid="bottom-status-bar"] { display: none; }
+[data-booting="true"] [data-testid="top-status-bar"] {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+}
+[data-booting="true"] [data-testid="meeting-window-controls"] { visibility: hidden; }

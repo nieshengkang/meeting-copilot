@@ -11,6 +11,8 @@ import {
 } from '../components/usage/ProviderCostBreakdownCard';
 import {
   formatAsrDurationShort,
+  formatTokenCompact,
+  formatUsageWindow,
   formatCostLabel,
   formatDailyRangeLabel,
   formatProviderRangeLabel,
@@ -37,9 +39,9 @@ import type {
 
 const metrics = [
   { id: 'cost', label: '预估总费用', Icon: Wallet, testId: 'usage-total-card' },
-  { id: 'asr', label: '实时语音识别（ASR）', Icon: AudioLines, testId: 'usage-asr-card' },
-  { id: 'llm', label: '大模型解释与消耗', Icon: Sparkles, testId: 'usage-llm-card' },
-  { id: 'embedding', label: '知识库向量化', Icon: Layers, testId: 'usage-embedding-card' },
+  { id: 'asr', label: '语音识别时长', Icon: AudioLines, testId: 'usage-asr-card' },
+  { id: 'llm', label: '大模型 Token', Icon: Sparkles, testId: 'usage-llm-card' },
+  { id: 'embedding', label: '向量 Token', Icon: Layers, testId: 'usage-embedding-card' },
 ] as const;
 
 // The miniatures mirror the daily trend. The large figures retain the independent provider window.
@@ -61,7 +63,6 @@ function Sparkline({ days, metric }: { days: DailyUsageItem[]; metric: DailyTren
         <polygon points={`0,32 ${points} 84,32`} fill={`url(#${gradient})`} />
         <polyline points={points} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
       </svg>
-      近 {days.length} 天
     </span>
   );
 }
@@ -292,7 +293,13 @@ export function UsageOverviewPage({
   );
 
   const meeting = usage?.meeting;
-  const rangeLabel = formatProviderRangeLabel(providerRange);
+  const window = providerData?.window;
+  // Keep labels tied to returned data while a new range is loading.
+  const displayedProviderRange = window?.range === 'all' || window?.range === 'month' || window?.range === '30d'
+    ? window.range : providerRange;
+  const rangeLabel = window?.from && window.to && displayedProviderRange !== 'all'
+    ? formatUsageWindow(window.from,window.to,window.tz_offset_minutes) ?? formatProviderRangeLabel(displayedProviderRange)
+    : formatProviderRangeLabel(displayedProviderRange);
   const providerGroupCount = new Set(providerData?.items.map(item =>
     formatProviderDisplayName(item.provider, '', item.kind, item.is_mock).split(' · ')[0],
   )).size;
@@ -305,8 +312,8 @@ export function UsageOverviewPage({
   const figures = {
     cost: totalCostFormatted,
     asr: kpiSource ? formatAsrDurationShort(kpiAsrDurationS) : '—',
-    llm: kpiSource ? kpiLlmTokens.toLocaleString() : '—',
-    embedding: kpiSource ? kpiEmbTokens.toLocaleString() : '—',
+    llm: kpiSource ? formatTokenCompact(kpiLlmTokens) : '—',
+    embedding: kpiSource ? formatTokenCompact(kpiEmbTokens) : '—',
   };
 
   return (
@@ -316,8 +323,7 @@ export function UsageOverviewPage({
           <h2 className="sr-only">用量统计与费用统计</h2>
           <CalendarDays size={17} />
           <strong className="text-ink-primary">{providerData ? rangeLabel : '本机累计'}</strong>
-          <span>本机自然日 · {tzLabel}</span>
-          <span>{effectiveIncludeMock ? '含演示数据' : '不含演示数据'}</span>
+          <span className="text-xs">汇总与占比 · 本机自然日 · {effectiveIncludeMock ? '含演示数据' : '不含演示数据'}</span>
           {hasMock && <Badge variant="warning" size="sm"><FlaskConical size={13} />含演示用量（¥0.00）</Badge>}
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <ProviderUsageRangeControl range={providerRange} onRangeChange={setProviderRange} />
@@ -360,11 +366,10 @@ export function UsageOverviewPage({
                         <strong data-testid={id === 'cost' ? 'usage-overview-total-cost' : undefined}>
                           {figures[id].split('（')[0]}
                           {figures[id].includes('（') && <small>（{figures[id].split('（')[1]}</small>}
-                          {(id === 'llm' || id === 'embedding') && kpiSource && <small> Token</small>}
                         </strong>
                         {dailyData && !dailyError && <Sparkline days={dailyData.days} metric={id} />}
                       </span>
-                      <span className="text-xs leading-5 text-ink-muted">
+                      <span className="ling-kpi-detail">
                         {id === 'cost' && <>
                           {usage && `本机累计共 ${usage.total.meeting_count} 场会议 · `}
                           {providerData ? `${providerGroupCount} 家服务商` : '按参考单价本机估算'}
@@ -380,8 +385,8 @@ export function UsageOverviewPage({
                 </div>
               )}
               {meeting && (
-                <div data-testid="usage-current-meeting-card" className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl bg-brand-soft px-4 py-3 text-[13px] text-ink-secondary">
-                  <strong className="truncate">{activeMeetingTitle || '当前会议'}</strong>
+                <div data-testid="usage-current-meeting-card" className="ling-usage-meeting flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-secondary">
+                  <strong className="max-w-[20%] truncate" title={activeMeetingTitle || undefined}>{activeMeetingTitle || '当前会议'}</strong>
                   <span data-testid="usage-meeting-cost">本场已记账 {formatCostLabel(meeting.estimated_cost_cny,meeting.has_mock_usage)}</span>
                   <span>输入 {meeting.llm_input_tokens.toLocaleString()} · 输出 {meeting.llm_output_tokens.toLocaleString()} Token</span>
                   <span>语音时长 {formatAsrDurationShort(meeting.asr_duration_s)} · 结束后结算</span>
@@ -407,7 +412,7 @@ export function UsageOverviewPage({
 
                   <ProviderCostShareGaugeCard
                     data={providerError ? null : providerData}
-                    range={providerRange}
+                    range={displayedProviderRange}
                     loading={showProviderSkeleton}
                   />
                 </div>
@@ -416,7 +421,7 @@ export function UsageOverviewPage({
                   omitTestId
                   data={providerData}
                   summaryFallback={usage}
-                  range={providerRange}
+                  range={displayedProviderRange}
                   includeMock={effectiveIncludeMock}
                   onIncludeMockChange={setIncludeMock}
                   showDevMockToggle={!isProduction}

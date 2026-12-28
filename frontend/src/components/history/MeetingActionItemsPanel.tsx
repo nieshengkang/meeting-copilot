@@ -468,20 +468,21 @@ export function MeetingActionItemsPanel({
   };
 
   return (
-    <div data-testid="meeting-action-items-panel" className="space-y-3">
+    <div data-testid="meeting-action-items-panel" className={cn('ling-task-panel space-y-3', !loading && items.length === 0 && 'ling-tasks-empty')}>
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-surface pb-3">
-        <div className="flex flex-wrap items-center gap-2 text-xs text-ink-secondary">
-          <span className="font-semibold text-ink-primary">结构化行动项</span>
+        {items.length > 0 && <div className="flex flex-wrap items-center gap-2 text-xs text-ink-secondary">
+          <span className="text-base font-semibold text-ink-primary">行动项</span>
           <Badge variant="default" size="sm" shape="pill">
             共 {items.length} 项 · 未完成 {openCount}
           </Badge>
           <span className="tabular-nums-strict font-mono text-[11px] text-ink-muted">
             v{actionRevision}
           </span>
-        </div>
+        </div>}
 
         <div className="flex flex-wrap items-center gap-1.5">
+          {items.length > 0 && <>
           <Button
             type="button"
             size="sm"
@@ -514,9 +515,10 @@ export function MeetingActionItemsPanel({
             <Download className="h-3.5 w-3.5" />
             <span>导出 CSV</span>
           </Button>
+          </>}
           <Button
             type="button"
-            size="sm"
+            size={items.length ? "sm" : "md"}
             variant="secondary"
             data-testid="action-items-add-btn"
             disabled={!apiClient}
@@ -527,7 +529,8 @@ export function MeetingActionItemsPanel({
           </Button>
           <Button
             type="button"
-            size="sm"
+            size={items.length ? "sm" : "md"}
+            variant="primary"
             data-testid="action-items-extract-btn"
             disabled={!apiClient || extracting || utterances.length === 0}
             onClick={() => {
@@ -556,9 +559,13 @@ export function MeetingActionItemsPanel({
       ) : null}
 
       {/* Evidence semantics note */}
+      {items.length === 0 ? (
+        <p className="text-xs text-ink-muted">提取前会请你确认发送内容和费用。</p>
+      ) : (
       <p className="rounded-lg bg-subtle px-3 py-2 text-xs leading-5 text-ink-secondary">
         说明：「原文已定位」仅表示引文片段可在对应转写原句中逐字核对，不代表承诺一定成立；待办看板与纪要正文互不回写。
       </p>
+      )}
 
       {/* Items List */}
       {loading && items.length === 0 ? (
@@ -569,10 +576,11 @@ export function MeetingActionItemsPanel({
       ) : items.length === 0 ? (
         <div
           data-testid="action-items-empty"
-          className="rounded-xl border border-dashed border-hairline bg-surface px-6 py-10 text-center text-xs text-ink-muted"
+          className="px-6 pt-5 text-center text-sm text-ink-muted"
         >
-          <Ling pose="note" size={96} className="mx-auto mb-2" />
-          当前暂无结构化行动项。可点击「新建待办」手动录入，或从本场最终转写中提取。提取前会请你确认发送内容和费用。
+          <Ling pose="note" size={125} className="mx-auto mb-2" />
+          <h2 className="mb-2 text-xl font-semibold text-ink-primary">本场会议还没有行动项</h2>
+          从最终转写中提取待办，逐条核对负责人和原话。
         </div>
       ) : (
         <div className="space-y-2">
@@ -590,7 +598,7 @@ export function MeetingActionItemsPanel({
                     data-testid={`action-item-toggle-${item.id}`}
                     onClick={() => void handleQuickToggleStatus(item)}
                     className={cn(
-                      'mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded border transition-colors',
+                      'mt-0.5 flex h-[21px] w-[21px] shrink-0 items-center justify-center rounded-full border-2 transition-colors',
                       item.status === 'done'
                         ? 'border-status-success bg-status-success text-white'
                         : 'border-border-soft bg-surface hover:border-brand',
@@ -607,7 +615,7 @@ export function MeetingActionItemsPanel({
                     >
                       {item.title}
                     </div>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <div className="mt-[9px] flex flex-wrap items-center gap-2 text-xs">
                       <Badge
                         variant={item.evidence_status === 'verified' ? 'success' : 'warning'}
                         size="sm"

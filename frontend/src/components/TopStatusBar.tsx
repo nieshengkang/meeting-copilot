@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Check, ChevronRight, Monitor, Moon, Search, Sun } from 'lucide-react';
+import { Check, Monitor, Moon, Search, Sun } from 'lucide-react';
 import { useConnectionStore } from '../stores/connectionStore';
 import { formatDurationMs, useMeetingStore } from '../stores/meetingStore';
+import mark from '../assets/ling/mark.svg';
 import { type ThemeMode, useThemeStore } from '../stores/themeStore';
 import { NAV_TITLES, type NavTab } from './Sidebar';
 import {
@@ -39,7 +40,6 @@ export function TopStatusBar({
   welcomeMode, appVersion, configuredWelcome, preview, onOpenCommandPalette,
   onSelectTab,
 }: TopStatusBarProps) {
-  const collapsed = useThemeStore((s) => s.sidebarCollapsed);
   const theme = useThemeStore((s) => s.theme);
   const setTheme = useThemeStore((s) => s.setTheme);
   const bridgeAvailable = useConnectionStore((s) => s.bridgeAvailable);
@@ -66,28 +66,33 @@ export function TopStatusBar({
     activeTab !== 'meeting' && (meetingState === 'listening' || meetingState === 'paused');
   const activeThemeOption =
     THEME_OPTIONS.find((item) => item.value === theme) ?? THEME_OPTIONS[0];
-  const ActiveThemeIcon = activeThemeOption.icon;
+  const ActiveThemeIcon = useThemeStore(s => s.resolvedTheme) === 'light' ? Moon : Sun;
   const shortcutEnabled = !welcomeMode || configuredWelcome;
   const subtitle = welcomeMode ? '' : activeTab !== 'meeting' ? '' :
-    meetingState === 'idle' ? '会前准备' : title.trim() || '未命名会议';
+    meetingState === 'idle' ? '' : title.trim() || '未命名会议';
   return (
     <header data-testid="top-status-bar"
-      className={cn('app-drag-region flex h-16 shrink-0 items-center gap-4 pl-[64px]', bridgeAvailable ? 'pr-[152px]' : 'pr-5')}>
+      className={cn('app-drag-region flex h-[76px] shrink-0 items-center gap-4', welcomeMode ? 'pl-[3.5%]' : 'pl-[68px]', bridgeAvailable ? 'pr-[152px]' : 'pr-5')}>
       <div data-testid="meeting-window-controls" className="flex min-w-0 flex-1 items-center gap-3">
-        <h1 className="shrink-0 text-xl font-semibold tracking-tight">{welcomeMode ? '欢迎引导' : NAV_TITLES[activeTab]}</h1>
-        {subtitle && <>
-          <ChevronRight size={15} className="shrink-0 text-ink-muted" />
-          <span className="truncate text-sm text-ink-secondary" title={subtitle}>{subtitle}</span>
-        </>}
+        {welcomeMode && (
+          <button type="button" className="app-no-drag rounded-lg" aria-label="快捷命令"
+            title={shortcutEnabled ? '快捷命令 (Ctrl K)' : '快捷命令'} onClick={onOpenCommandPalette}>
+            <img src={mark} alt="" width={34} height={34} />
+          </button>
+        )}
+        <h1 className={cn('shrink-0 font-bold tracking-tight', welcomeMode ? 'text-[18px]' : 'text-[21px]')}>{welcomeMode ? 'Meeting Copilot' : NAV_TITLES[activeTab]}</h1>
+        {subtitle && (
+          <span className="truncate border-l border-hairline pl-[13px] text-sm text-ink-muted" title={subtitle}>{subtitle}</span>
+        )}
         {welcomeMode && (
           <span data-testid="first-launch-titlebar-label"
-            className="truncate border-l border-border-soft pl-4 text-xs text-ink-muted">
-            {!configuredWelcome && '首次启动引导 · '}Meeting Copilot v{appVersion ?? '1.15.2'}
+            className="sr-only">
+            {!configuredWelcome && '首次启动引导 · '}Meeting Copilot v{appVersion ?? '1.15.3'}
           </span>
         )}
-        {preview && (
-          <span className="shrink-0 rounded-md bg-warning-soft px-2 py-1 text-xs text-status-warning">
-            界面预览 · 示例数据
+        {welcomeMode && preview && (
+          <span className="ml-auto shrink-0 rounded-md bg-warning-soft px-2 py-1 text-xs text-status-warning">
+            离线演示
           </span>
         )}
       </div>
@@ -120,16 +125,14 @@ export function TopStatusBar({
             <span className="text-[11px] opacity-80">· 返回会议</span>
           </button>
         ) : null}
-        {(collapsed || !shortcutEnabled) && (
+        {!welcomeMode && !onOpenCommandPalette && (
           <button type="button" data-testid="command-palette-trigger" onClick={onOpenCommandPalette}
             aria-label="快捷命令" title={shortcutEnabled ? '快捷命令 (Ctrl K)' : '快捷命令'}
-            className="app-no-drag flex h-9 items-center gap-2 rounded-[10px] border border-hairline bg-surface px-3 text-[13px] text-ink-secondary hover:bg-subtle">
+            className="app-no-drag grid h-9 w-9 place-items-center rounded-[10px] text-ink-muted hover:bg-subtle">
             <Search size={16} />
-            <span className="hidden lg:inline">快捷命令</span>
-            {shortcutEnabled && <kbd className="hidden rounded bg-subtle px-1.5 py-0.5 font-sans text-[11px] text-ink-muted lg:inline">Ctrl K</kbd>}
           </button>
         )}
-        <DropdownMenu>
+        {welcomeMode && <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button
               type="button"
@@ -167,12 +170,12 @@ export function TopStatusBar({
               );
             })}
           </DropdownMenuContent>
-        </DropdownMenu>
+        </DropdownMenu>}
 
         {!bridgeAvailable ? (
           <div
             aria-hidden="true"
-            className="ml-[6px] flex items-center gap-[30px] border-l border-[#E2E8F0] pl-5 text-[#475569] dark:border-hairline dark:text-ink-secondary"
+            className="ml-[6px] flex -translate-y-2.5 items-center gap-[35px] pl-5 text-[#475569] dark:text-ink-secondary"
           >
             <span className="inline-flex h-[11px] w-[11px] shrink-0 items-center justify-center">
               <svg width="11" height="11" viewBox="0 0 12 12" fill="none">

@@ -1,11 +1,18 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { formatUsageWindow } from '../src/components/usage/usageFormatters';
 import { SummaryReader } from '../src/components/history/SummaryReader';
 import { DailyUsageTrendCard } from '../src/components/usage/DailyUsageTrendCard';
 import { ProviderCostShareGaugeCard } from '../src/components/usage/ProviderCostBreakdownCard';
 import type { UsageByProviderResponse, UsageDailyResponse } from '../src/types/contract';
 
 describe('历史和用量工作区', () => {
+  it('按服务返回的时区还原自然日，排除次日零点', () => {
+    expect(formatUsageWindow('2026-11-30T16:00:00Z','2026-12-27T16:00:00Z',480)).toBe('12/1 – 12/27');
+    expect(formatUsageWindow('2026-12-01T08:00:00Z','2026-12-02T08:00:00Z',-480)).toBe('12/1 – 12/1');
+    expect(formatUsageWindow('bad','bad',0)).toBeNull();
+  });
+
   it('保留模板外的段落、原始顺序和重复标题，目录与转写入口可用', () => {
     const onShowTranscript = vi.fn();
     render(<SummaryReader summary={{
@@ -23,7 +30,7 @@ describe('历史和用量工作区', () => {
     expect(onShowTranscript).toHaveBeenCalledOnce();
   });
 
-  it('本月只有一天数据时费用折线坐标有效，键盘焦点能查看并收起明细', () => {
+  it('本月只有一天数据时费用柱高有效，键盘焦点能查看并收起明细', () => {
     const data: UsageDailyResponse = {
       window: { range: 'month', from: '2026-12-01', to: '2026-12-01', tz_offset_minutes: 480 },
       days: [{ date: '2026-12-01', asr_audio_s: 36, estimated_cost_cny: 0.01,
@@ -57,6 +64,9 @@ describe('历史和用量工作区', () => {
         embedding_tokens: 0, estimated_cost_cny: 0.2, has_mock_usage: true },
     };
     render(<ProviderCostShareGaugeCard data={data} range="30d" loading={false} />);
+    expect(screen.getByRole('img', { name: '服务类型费用构成' })).toHaveTextContent('¥ 0.20');
+    expect(screen.getByRole('listitem')).toHaveTextContent('大模型100.0%');
+    fireEvent.click(screen.getByRole('button', { name: '按服务商显示费用占比' }));
     const chart = screen.getByRole('img', { name: '服务商费用构成' });
     expect(chart.querySelectorAll('circle')).toHaveLength(1);
     expect(chart).toHaveTextContent('¥ 0.20');

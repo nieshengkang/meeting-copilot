@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "meeting-copilot-backend"
-version = "1.15.2"
+version = "1.15.3"
 description = "Meeting Copilot local Python FastAPI core service"
 requires-python = ">=3.11"
 dependencies = [

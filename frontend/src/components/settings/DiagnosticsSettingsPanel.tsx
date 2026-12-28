@@ -18,7 +18,6 @@ import type { AppSettings } from '../../types/contract';
 import { Badge, Button, cn, Dialog, DialogContent, DialogHeader, DialogDescription, DialogTitle, DialogFooter } from '../ui';
 import {
   SettingsGroup,
-  SettingsTabs,
   SettingsKeyValueRow,
   SettingsNoticeStrip,
   SettingsPageHeader,
@@ -150,13 +149,17 @@ export function DiagnosticsSettingsPanel({
         description="查看引擎运行状态、日志诊断、本机密钥与数据发送范围"
       />
 
-      <SettingsTabs label="诊断与安全分类" value={page} onChange={onPageChange}
-        options={[['safety', '运行与安全'], ['scope', '数据发送范围'], ['updates', updateState?.phase === 'downloaded' ? '客户端更新 · 已就绪' : '客户端更新']]} />
+      {page !== 'safety' && (
+        <Button variant="secondary" size="sm" onClick={() => onPageChange('safety')}>
+          返回运行与安全
+        </Button>
+      )}
       <div hidden={page !== 'safety'}>
-        <SettingsSurface>
+        <SettingsSurface className="ling-settings-list ling-diagnostics-list">
           {/* Group 1: 引擎运行状态 */}
           <SettingsGroup
             title="引擎运行状态"
+            description={`${formatManagedMode(connection?.mode ?? appStatus?.mode)} · 仅限本机回环访问`}
             actions={
               <Button
                 variant="secondary"
@@ -173,9 +176,9 @@ export function DiagnosticsSettingsPanel({
             }
             contentClassName="mt-2"
           >
-            <dl className="divide-y divide-hairline">
+            <dl className="ling-diagnostics-facts">
               <SettingsKeyValueRow
-                label="服务地址（仅限本机回环）"
+                label="服务地址"
                 value={connection?.baseUrl ?? '未连接'}
                 mono
               />
@@ -189,16 +192,83 @@ export function DiagnosticsSettingsPanel({
                 value={formatRealtimeChannelState(wsState)}
               />
               <SettingsKeyValueRow
-                label="托管模式"
-                value={formatManagedMode(connection?.mode ?? appStatus?.mode)}
+                label="密钥保护"
+                value={encryptionEnabled ? 'Windows DPAPI' : '安全存储未就绪'}
               />
             </dl>
           </SettingsGroup>
 
-          {/* Group 2: 日志与诊断包 */}
+          {/* 本机密钥安全 */}
+          <SettingsGroup
+            title="本机密钥安全"
+            badge={
+              <Badge
+                variant={encryptionEnabled ? 'success' : 'warning'}
+                size="sm"
+                shape="pill"
+              >
+                {encryptionEnabled ? '加密存储已就绪' : '安全存储未就绪（只读）'}
+              </Badge>
+            }
+            description={
+              <>
+                所有 API Key 与 SecretKey 经{' '}
+                <code className="rounded bg-subtle px-1 py-0.5 font-mono text-[11px] text-ink-primary">
+                  safeStorage
+                </code>
+                （Windows DPAPI）加密保存于本机，不留存明文。
+              </>
+            }
+            contentClassName="mt-1"
+          >
+            <details className="ling-settings-more">
+              <summary>密钥管理与数据目录</summary>
+              <dl className="divide-y divide-hairline">
+                <SettingsKeyValueRow
+                  label="本地数据目录"
+                  value={appStatus?.dataDir || '—'}
+                  title={appStatus?.dataDir || undefined}
+                  mono
+                />
+                <SettingsKeyValueRow
+                  label="已加密配置项"
+                  value={`ASR：${settings.asr.has_credentials ? '已配置' : '未配置'} · LLM：${settings.llm.profiles.filter((p) => p.has_api_key).length} 个 · Embedding：${settings.embedding.has_api_key ? '已配置' : '未配置'}`}
+                />
+              </dl>
+
+              <div className="mt-2 border-t border-hairline">
+                <SettingsRow
+                  className="pb-0"
+                  label="清除全部密钥"
+                  description="交接设备或重置凭证时，可一键清空本机保存的全部密钥。"
+                  control={
+                    <Button
+                      variant="danger-soft"
+                      size="sm"
+                      data-testid="clear-all-secrets-btn"
+                      disabled={!hasBridge}
+                      onClick={() => onSetConfirmClearAll(true)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>清除全部加密密钥</span>
+                    </Button>
+                  }
+                />
+              </div>
+            </details>
+          </SettingsGroup>
+          <SettingsRow
+            label="数据发送范围"
+            description="核对分块、热词、上下文和主备模型的数据去向。"
+            control={<Button size="sm" variant="secondary" onClick={() => onPageChange('scope')}>查看详情</Button>}
+          />
+          <SettingsRow label="发送给语音识别服务" description="会议音频、术语表与关联文档标题和章节中的热词。" control={null} />
+          <SettingsRow label="发送给大模型" description="解释与纪要可能使用备用模型。查历史有有效命中时才交给回答模型，不自动切换备用。" control={null} />
+          <SettingsRow label="发送给向量服务" description="文档分块和检索用的查询文本。" control={null} />
+          {/* 日志、诊断包与客户端更新 */}
           <SettingsGroup
             data-testid="diagnostics-export-card"
-            title="日志与诊断包"
+            title="日志与诊断包 · 客户端更新"
             description="日志按天保留 7 天（上限 50 MB）；诊断包仅含环境、设置快照与最近日志，不含音频、转写、知识库正文与密钥。"
             actions={
               <>
@@ -240,6 +310,9 @@ export function DiagnosticsSettingsPanel({
                   )}
                   <span>{exportingDiagnostics ? '正在生成…' : '导出诊断包'}</span>
                 </Button>
+                <Button size="sm" variant="secondary" onClick={() => onPageChange('updates')}>
+                  {updateState?.phase === 'downloaded' ? '更新已就绪' : '查看更新'}
+                </Button>
               </>
             }
             contentClassName={diagnosticsExportStatus ? 'mt-3' : 'mt-0'}
@@ -262,63 +335,6 @@ export function DiagnosticsSettingsPanel({
                 </span>
               </SettingsNoticeStrip>
             ) : null}
-          </SettingsGroup>
-
-          {/* Group 3: 本机密钥安全 */}
-          <SettingsGroup
-            title="本机密钥安全"
-            badge={
-              <Badge
-                variant={encryptionEnabled ? 'success' : 'warning'}
-                size="sm"
-                shape="pill"
-              >
-                {encryptionEnabled ? '加密存储已就绪' : '安全存储未就绪（只读）'}
-              </Badge>
-            }
-            description={
-              <>
-                所有 API Key 与 SecretKey 经{' '}
-                <code className="rounded bg-subtle px-1 py-0.5 font-mono text-[11px] text-ink-primary">
-                  safeStorage
-                </code>
-                （Windows DPAPI）加密保存于本机，不留存明文。
-              </>
-            }
-            contentClassName="mt-2"
-          >
-            <dl className="divide-y divide-hairline">
-              <SettingsKeyValueRow
-                label="本地数据目录"
-                value={appStatus?.dataDir || '—'}
-                title={appStatus?.dataDir || undefined}
-                mono
-              />
-              <SettingsKeyValueRow
-                label="已加密配置项"
-                value={`ASR：${settings.asr.has_credentials ? '已配置' : '未配置'} · LLM：${settings.llm.profiles.filter((p) => p.has_api_key).length} 个 · Embedding：${settings.embedding.has_api_key ? '已配置' : '未配置'}`}
-              />
-            </dl>
-
-            <div className="mt-2 border-t border-hairline">
-              <SettingsRow
-                className="pb-0"
-                label="清除全部密钥"
-                description="交接设备或重置凭证时，可一键清空本机保存的全部密钥。"
-                control={
-                  <Button
-                    variant="danger-soft"
-                    size="sm"
-                    data-testid="clear-all-secrets-btn"
-                    disabled={!hasBridge}
-                    onClick={() => onSetConfirmClearAll(true)}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>清除全部加密密钥</span>
-                  </Button>
-                }
-              />
-            </div>
           </SettingsGroup>
 
         </SettingsSurface>

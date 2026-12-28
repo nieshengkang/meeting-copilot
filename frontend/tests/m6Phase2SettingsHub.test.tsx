@@ -33,6 +33,24 @@ describe('M6-UI-002 Phase 2 — Master-Detail Settings Center & Alibaba DashScop
     window.copilotBridge = originalBridge;
   });
 
+  it('keeps credential inputs and bulk provider changes behind the preset control', () => {
+    render(<SettingsPage />);
+    const toggle = screen.getByRole('button', { name: '凭据与快速预设' });
+    const key = screen.getByTestId('hub-volc-key-input');
+    const apply = screen.getByTestId('hub-dashscope-apply-btn');
+    expect(key).not.toBeVisible();
+    expect(apply).not.toBeVisible();
+    expect(screen.getByLabelText('实时解释与纪要模型')).toBeVisible();
+    fireEvent.click(toggle);
+    expect(key).toBeVisible();
+    expect(apply).toBeVisible();
+    fireEvent.click(screen.getByLabelText('显示豆包 API Key'));
+    expect(key).toHaveAttribute('type', 'text');
+    fireEvent.click(toggle);
+    expect(key).toHaveAttribute('type', 'password');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  });
+
   it('navigates all 5 Master-Detail categories, keeps DPAPI/safeStorage jargon out of normal tabs, and wires Appearance theme/sidebar controls', () => {
     render(<SettingsPage />);
 
@@ -49,8 +67,13 @@ describe('M6-UI-002 Phase 2 — Master-Detail Settings Center & Alibaba DashScop
     // Switch to 'explain'
     fireEvent.click(screen.getByTestId('settings-nav-explain'));
     expect(screen.getByTestId('settings-panel-explain')).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('settings-verbosity-concise'));
+    fireEvent.change(screen.getByLabelText('默认解释详略档位'), { target: { value: 'concise' } });
     expect(useSettingsStore.getState().settings.explain.verbosity).toBe('concise');
+    fireEvent.change(screen.getByLabelText('停顿切分阈值'), { target: { value: '4.5' } });
+    expect(useSettingsStore.getState().settings.explain.pause_seconds).toBe(4.5);
+    expect(screen.getByText('单段最大字数')).not.toBeVisible();
+    fireEvent.click(screen.getByText(/更多分段设置/));
+    expect(screen.getByText('单段最大字数')).toBeVisible();
 
     // Switch to 'appearance' -> switch theme to dark & expand the compact sidebar + verify shortcuts table
     fireEvent.click(screen.getByTestId('settings-nav-appearance'));
@@ -63,7 +86,9 @@ describe('M6-UI-002 Phase 2 — Master-Detail Settings Center & Alibaba DashScop
     expect(useThemeStore.getState().theme).toBe('dark');
     expect(document.documentElement.classList.contains('dark')).toBe(true);
 
+    fireEvent.click(screen.getByText('侧栏与应用内快捷键'));
     const sidebarSwitch = screen.getByTestId('settings-sidebar-collapse-switch');
+    expect(sidebarSwitch).toBeVisible();
     expect(sidebarSwitch).toHaveAttribute('aria-checked', 'true');
     fireEvent.click(sidebarSwitch);
     expect(useThemeStore.getState().sidebarCollapsed).toBe(false);
@@ -76,6 +101,12 @@ describe('M6-UI-002 Phase 2 — Master-Detail Settings Center & Alibaba DashScop
     expect(diagPanel).toBeInTheDocument();
     expect(diagPanel).toHaveTextContent('safeStorage');
     expect(diagPanel).toHaveTextContent('DPAPI');
+    expect(screen.getByTestId('open-logs-dir-btn')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+    expect(screen.getByTestId('settings-data-send-scope')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '返回运行与安全' }));
+    fireEvent.click(screen.getByRole('button', { name: '查看更新' }));
+    expect(screen.getByTestId('update-card')).toBeVisible();
   });
 
   it('saves all 3 DashScope secrets in ONE bridge.saveSecrets call, updates settings, and runs 3 connectivity checks in parallel', async () => {
@@ -263,6 +294,8 @@ describe('M6-UI-002 Phase 2 — Master-Detail Settings Center & Alibaba DashScop
 
     // Diagnostics tab: clear all secrets (with confirmation) & restart backend
     fireEvent.click(screen.getByTestId('settings-nav-diagnostics'));
+    fireEvent.click(screen.getByText('密钥管理与数据目录'));
+    expect(screen.getByTestId('clear-all-secrets-btn')).toBeVisible();
     fireEvent.click(screen.getByTestId('clear-all-secrets-btn'));
     fireEvent.click(screen.getByTestId('confirm-clear-all-secrets-btn'));
 
@@ -314,7 +347,7 @@ describe('M6-UI-002 Phase 2 — Master-Detail Settings Center & Alibaba DashScop
 
       // Trigger a non-sensitive edit in 'explain' tab
       fireEvent.click(screen.getByTestId('settings-nav-explain'));
-      fireEvent.click(screen.getByTestId('settings-verbosity-concise'));
+      fireEvent.change(screen.getByLabelText('默认解释详略档位'), { target: { value: 'concise' } });
 
       // Advance past 900ms debounce -> fires once and fails
       await act(async () => {
@@ -329,7 +362,7 @@ describe('M6-UI-002 Phase 2 — Master-Detail Settings Center & Alibaba DashScop
       expect(updateSpy).toHaveBeenCalledTimes(1);
 
       // Making a NEW edit schedules a fresh save attempt
-      fireEvent.click(screen.getByTestId('settings-verbosity-detailed'));
+      fireEvent.change(screen.getByLabelText('默认解释详略档位'), { target: { value: 'detailed' } });
       await act(async () => {
         await vi.advanceTimersByTimeAsync(1000);
       });
@@ -393,7 +426,7 @@ describe('M6-UI-002 Phase 2 — Master-Detail Settings Center & Alibaba DashScop
     await waitFor(() => expect(apiClient.getSettings).toHaveBeenCalled());
 
     fireEvent.click(screen.getByTestId('settings-nav-explain'));
-    fireEvent.click(screen.getByTestId('settings-verbosity-detailed'));
+    fireEvent.change(screen.getByLabelText('默认解释详略档位'), { target: { value: 'detailed' } });
     expect(updateSpy).not.toHaveBeenCalled();
 
     // Unmount before 900ms debounce expires -> immediately flushes!

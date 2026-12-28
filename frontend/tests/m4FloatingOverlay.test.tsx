@@ -153,13 +153,13 @@ describe('FloatingOverlayView & M4 Milestone Sidebar (AC-5 & AC-6)', () => {
     // 3. Switch verbosity to concise -> logic & relation hidden
     fireEvent.click(screen.getByTestId('floating-verbosity-concise'));
     expect(screen.getByTestId('floating-segment-seg_1')).toHaveTextContent(
-      '他在说什么',
+      '通俗讲了啥',
     );
     expect(screen.getByTestId('floating-segment-seg_1')).toHaveTextContent(
       '建议追问',
     );
     expect(screen.getByTestId('floating-segment-seg_1')).not.toHaveTextContent(
-      '业务逻辑',
+      '底层逻辑',
     );
 
     // 4. Adjust opacity slider (0.5 ~ 1.0)

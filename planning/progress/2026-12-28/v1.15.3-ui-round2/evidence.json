@@ -1,0 +1,598 @@
+{
+  "html": "Meeting-Copilot-v1.15.3-UI.html",
+  "htmlSha256": "74b09eab17561efdb168a8d53802ff169215b4833603f7df12e207552624b393",
+  "appAsarSha256": "50bf79fcf9440ac6a79f2c95877d3136b80b3c204e0c2c1836168e0a81e392d7",
+  "threshold": 24,
+  "masks": [],
+  "scenes": [
+    {
+      "id": 1,
+      "title": "浅色启动窗",
+      "grade": "B",
+      "previous": "3.65%",
+      "current": "差异像素 2.33%",
+      "scope": "HTML 初始帧，不能推断启动耗时。",
+      "note": "标题、标志和副标题已收紧到与原型相近的位置，状态行与底部仍显示步骤和百分比。",
+      "sha256": {
+        "a": "4a3c893b8c271d39ee4281d68a26cf488b4184630321ae22d4c21248f0f5034c",
+        "b": "a3132dc07198e6aa6de963f6691168c8a0dcd6eb0ddac936894f94f557f1e0ae",
+        "previous": "5ccaff70cc69c48a6bfaa73e90a9cf7cd7feb585d3be8cebac1f02772eb8aa2c",
+        "heat": "816bb6b1483a05e8471fd502f2a00badc857a269ad302c89174e1cb9c8c5392e"
+      }
+    },
+    {
+      "id": 2,
+      "title": "首次欢迎",
+      "grade": "B",
+      "previous": "3.95%",
+      "current": "差异像素 0.97%",
+      "scope": "Windows 实测为空配置，准备状态与预览不同。",
+      "note": "欢迎语、波纹、底座、装饰与准备卡已对齐。音频卡显示识别状态，底部保留记住选择。",
+      "sha256": {
+        "a": "faf83e43274a058c9b4d865ccba1691e8d860fe3fc335797674287a473e621f9",
+        "b": "c73500fc8bb607347e19034f670a8c6a9c62277ccc7f3cda92db4a2e9f673931",
+        "previous": "acd90f2471631829f6bc02bcaa2ca9a94539e1c6138a549c74342ed35c875ee0",
+        "real": "eb687dcdd468c75777f22d152b87c07ecc239568e8eef8a3dd1b0fd6a82ac5a9",
+        "heat": "a40d2e3987be6a9b3008af896a9423fe13c93b1fb98ba924c0a1d36cc23d615a"
+      }
+    },
+    {
+      "id": 3,
+      "title": "会前工作台",
+      "grade": "B",
+      "previous": "6.37%",
+      "current": "差异像素 6.25%",
+      "scope": "示例会议数、时间、配置和音频状态不同。",
+      "note": "操作区和两列面板已对齐。右上角仍有会议选项，清单支持关闭。",
+      "sha256": {
+        "a": "cd1499a0f1dbaf1cb04d975f93a2422bfe7e7ac0e105cbb9012fed62e824975f",
+        "b": "1d88861f5d008679110dc586336e85a307563c40e06f800c22e457b2410db138",
+        "previous": "e103520865b0ead527e64f01142ee9451a0132e820357809aca1b8331ce50de8",
+        "real": "0db2162b614c736ce19cbed09ddbda21a3c0ac8cea360a5f2c0adf267bfc8770",
+        "heat": "586e790eb6a3ccac51babe28b64690edd2564ce41198274c979c3be3b2376361"
+      }
+    },
+    {
+      "id": 4,
+      "title": "实时会议",
+      "grade": "B",
+      "previous": "10.60%",
+      "current": "差异像素 9.98%",
+      "scope": "标题取已有内容。合成转写人数、段数、回答和引用数量不同。",
+      "note": "中栏恢复标题、分节与建议追问。顶栏保留双路电平，解释区保留详略、反馈与更多操作。",
+      "sha256": {
+        "a": "81fed46e46b44419265e04959d8185700fbd8bdce419ae9856f2374ab3020004",
+        "b": "5421a3879da2d226c92270fdf89bd754c4f78ade4448fb469e4b488a31c5c817",
+        "previous": "016f53201addd04fe053eaa7ee4a790c7b02a24034a0834080be10351c390b4b",
+        "heat": "8e7bfc7ebc4f50f0fc211b1d1f117e1c050a6eaa2cecbcaedfdd23e81c01dc27"
+      }
+    },
+    {
+      "id": 5,
+      "title": "知识库文档",
+      "grade": "B",
+      "previous": "6.71%",
+      "current": "差异像素 6.84%",
+      "scope": "原型为 PDF，右侧为含多个工作表的 Excel，内容区不作等价判断。",
+      "note": "文档操作已回到预览标题行。实现另有关闭、展开和多工作表切换。",
+      "sha256": {
+        "a": "1992ea91af80fb9e4bd189ef9773c35e8c8bcf4a514844aaae8ac3280b835f67",
+        "b": "f5783af72ca1177f0989233c8b0782de10170f0f9fb45c450e2abb6e8ce0e981",
+        "previous": "942502a82c3af5a424861a2584dfa269f4b972c5b3037035eb93782aa1cb5789",
+        "real": "f916a9f66523f77548307c9a63fe8de1a4d625dbe3092994bc82db949355b9f0",
+        "heat": "c6bf1937a60f98528d54df3927d4fc7bb241f380f6ca60d66c92442d0128f01b",
+        "pdf": "d18bd09a2c1c14023e48923b780faf3a40eb2df71d71d17a61b3145ab32097f3"
+      }
+    },
+    {
+      "id": 6,
+      "title": "用量统计",
+      "grade": "B",
+      "previous": "10.45%",
+      "current": "差异像素 9.86%",
+      "scope": "金额、模型、零用量日期均来自预览数据。",
+      "note": "本场用量压为单行，趋势和环图回到相邻双栏。单行摘要和独立统计周期仍占用空间，明细表略低。",
+      "sha256": {
+        "a": "383abe8e92cf7156b1975bcf5f53f4b18a3cace4e0b7e1491d77d4f883234546",
+        "b": "9950d0ca1f321c8c7465059ed982e935fbb6dcd8736097b236e74f91c451f1c8",
+        "previous": "de770eff2bf6a1c04d00ecc0aedd8347452fc6ae1e893c990a5e6c88d3231404",
+        "real": "717d9b7ce3f09671ed64e04049c706cfdf01e77ba663abb70c868349952cb36b",
+        "heat": "b8be3bf3b619a772fc83300991d4e355cae10272dc0e04afee139ef236fb1288"
+      }
+    },
+    {
+      "id": 7,
+      "title": "模型与服务商",
+      "grade": "B",
+      "previous": "6.97%",
+      "current": "差异像素 5.94%",
+      "scope": "连接状态为合成数据，未使用真实密钥。",
+      "note": "上方语音和下方两张模型卡的高度、起点已对齐。保留连接耗时、凭据和恢复默认等入口。",
+      "sha256": {
+        "a": "a07c1406b4bc2f736d21099ee2349a7d92d4d83583c5f88343ba50dffeb22c25",
+        "b": "b17e8d20ffe87968e5dfa0bcb8abc946d21c921b3bb9891a5ba7d117559d9492",
+        "previous": "9471c487708bfc8558ab98aa8a27c6bf342f791e2fb88444e99ccf11e5011bdc",
+        "real": "e26170c35bbb70506faa18d104f595f64fde3a287b1e17ce2e9235f66269a3e3",
+        "heat": "e50351dab04f543ac12b6b668f070edc4fcdd2df966ab441b00f91bebed1fb22"
+      }
+    },
+    {
+      "id": 8,
+      "title": "历史纪要",
+      "grade": "B",
+      "previous": "10.65%",
+      "current": "差异像素 10.04%",
+      "scope": "打包图为无历史记录状态。对照为不同会议的合成纪要。",
+      "note": "标题区、核心结论和各分节已按原型排列。长结论增加高度，另有复制和导出入口。",
+      "sha256": {
+        "a": "f3732e3af162306e5310add78db304c2349f0da145be16d414a2a33f2fa26376",
+        "b": "f6004bc4f5ef120ee9844a481dd148156edafc61d5c7ce82741d1b245c8a0ffb",
+        "previous": "c9506debde212d484ee3ded32ecf672eb084d4900e2d3f3cdf1332debb5c3f04",
+        "real": "9609b976ac42a072bb5333f720b5e745d1e4ed0866964b1c65b175dbe732209e",
+        "heat": "44003bb11ee35048d32949704d5a3d6dbf8228a2b640282e3bb162004086ab7a"
+      }
+    },
+    {
+      "id": 9,
+      "title": "术语表",
+      "grade": "B",
+      "previous": "5.80%",
+      "current": "差异像素 5.29%",
+      "scope": "术语内容及条数不同。",
+      "note": "术语、释义、操作回到紧凑行，来源改用小图标。",
+      "sha256": {
+        "a": "464b694394ccb303fc3db74ada8de1fcfa33d0f19400da13a56ae35d5ff3ce4d",
+        "b": "b56fd976bceaec458d732c949532c85fa95d1093fcfbd56e42ceb914b1c7bf09",
+        "previous": "ba1db8e67a3acbf8c1bf175565955df952b84805278ae4a8bdef3219ebc296f2",
+        "heat": "02972d23eba9c73099a044e1d519a93f7b227b2424211fb6e670f2b9a6dbd8fe"
+      }
+    },
+    {
+      "id": 10,
+      "title": "音频与采集",
+      "grade": "B",
+      "previous": "6.70%",
+      "current": "差异像素 5.59%",
+      "scope": "未使用真实声卡，设备名称和开关值不同。",
+      "note": "回采、麦克风、开关、检查与声纹管理已集中到六行列表。检测按钮为刷新设备。",
+      "sha256": {
+        "a": "ea0e5f1623adadb1f63be8c64af813a0a3c7cf0703cfe93e9835db91a998cbb8",
+        "b": "b8440bc49ea38128d61d9dc22319165036e45a8e7325f98d9384652c5142e7c7",
+        "previous": "5dc38ffc30f2bc43e02652dade1e4951d9a03b7c744322652c636790fd3aabdd",
+        "heat": "770fab04bfa0c4826077bf1b3ce5d91c6580c031c0f4e9841a95ec6af13a411e"
+      }
+    },
+    {
+      "id": 11,
+      "title": "行动项空态",
+      "grade": "B",
+      "previous": "6.98%",
+      "current": "差异像素 6.01%",
+      "scope": "未触发真实提取请求。",
+      "note": "提取待办恢复蓝色主按钮。空态提示下仍保留发送范围和费用说明。",
+      "sha256": {
+        "a": "6193d5f46703f79f30ac2f75342f87f3cfeb5710c6f6c66dfd897e1db4b76744",
+        "b": "2418ae121ff666803621cff49c9e7da022d1ebd0089e334091ddc92112581278",
+        "previous": "99cd84d37ae59dd0bbe68d48cc1f2daae6a3622ab10d932d5a3195942a0a6ec0",
+        "heat": "17e648af0e064e9d3242d6e2af73c956dd997d048696e28b76d2b5a854ef9084"
+      }
+    },
+    {
+      "id": 12,
+      "title": "暗色会议",
+      "grade": "B",
+      "previous": "14.92%",
+      "current": "差异像素 13.62%",
+      "scope": "暗色预览和浅色预览使用同一套合成记录。",
+      "note": "中栏补齐标题与建议追问。深色卡面、引用底色和反馈区仍与原型略有差异。",
+      "sha256": {
+        "a": "8df60af871161ce002bdfd1a36ebf4f39569d0b8ce229a2ab249d072a77d23e8",
+        "b": "69a9e9cab3ba04cc199da19590a2285c241e2c6865be2b73d39c919222ed8132",
+        "previous": "a09d665a9c5ad2636b9835ae40dbb365548e442b747f70e04aaf0b4d4c006dc1",
+        "heat": "200272bb88b50e5cfa2eadda81f0029bab8da4829f7f032af610e9aadfb94ec0"
+      }
+    },
+    {
+      "id": 13,
+      "title": "暗色启动窗",
+      "grade": "B",
+      "previous": "3.82%",
+      "current": "差异像素 2.58%",
+      "scope": "HTML 初始帧，透明圆角按浏览器背景合成。",
+      "note": "标志与标题间距已调整。进度条和阶段提示继续使用实际启动值，圆角外部背景有色差。",
+      "sha256": {
+        "a": "1308c2048f29a976fca6fbdc5825f66d96e712dea9a05b0062c311e7ae1d3b03",
+        "b": "1141503986025b62d26e1111dc5507e544e63bb5d92cddaef8a85e71da408cd9",
+        "previous": "8339f9a1ecf9dd8360d0d7b6f56228f8664e92e0e96144baa88c6ca693b7ab75",
+        "heat": "06943deee68bfc379b2422449b0c212000422b6c573b4ec8422ce44cb000727a"
+      }
+    },
+    {
+      "id": 14,
+      "title": "快捷命令",
+      "grade": "B",
+      "previous": "5.45%",
+      "current": "差异像素 3.80%",
+      "scope": "桌面实测从设置页打开，背景不同。",
+      "note": "首屏已是十二行连续命令，顺序对齐。输入框和首项带键盘焦点样式。",
+      "sha256": {
+        "a": "95d4699e6b0c528e8fd158d26b28aabdcf02aa4d1219cb90167c90a231ccce01",
+        "b": "10608c989698cd3a5805394dc569826e8da06bf9427be286afb36e7ba4437c75",
+        "previous": "a7061891cd2878efe5bf4bb3aba1d1c305dcc9fa716e0671e1d168d1ae76bb99",
+        "real": "2e3f90eeb3ab1a83391ffbe707ef26ecb3723468b9b53934c33907316228e597",
+        "heat": "00e7c349c565bbddabb450abbfa5d6abff369937354083cd67d9d317c28df433"
+      }
+    },
+    {
+      "id": 15,
+      "title": "首次监听确认",
+      "grade": "A",
+      "previous": "20.50%",
+      "current": "差异像素 16.94%",
+      "scope": "1440×900 下确认按钮可见。短屏允许内容滚动。",
+      "note": "发送对象并入三列表格。完整披露包含服务目标、知识库操作及合规提示，窗口仍明显高于原型。",
+      "sha256": {
+        "a": "ef85a16c0d53159364dde7d4fe463b07c73e2443ffb8531a656e55b2ba9baef8",
+        "b": "99ecc213d142accd27255c15d9df2a154acc5c8732dff2e137f06dda574bc80b",
+        "previous": "3c5061715692bba15f9076dd5e9690e246454696f622d26f7c45f799f1c37844",
+        "heat": "22cab294104d3ac57c793b5b8e2330cfab41ace74f952669935f07c70fa905b1"
+      }
+    },
+    {
+      "id": 16,
+      "title": "确认结束",
+      "grade": "B",
+      "previous": "9.72%",
+      "current": "差异像素 7.31%",
+      "scope": "仅截确认界面，没有停止真实录音。",
+      "note": "结束确认改为紧凑对话框并保留后台生成开关。警示图标、时长和段数有差异。",
+      "sha256": {
+        "a": "82bfd0ffe0823c55adbc5802a98d016b24c92a260a34cf90755400b448804421",
+        "b": "06ec0d36f534ac5e0551c9c21926519ea87fecf1adf7cd7f1a6cbe75c31dad6d",
+        "previous": "53072950af912fb30c81401be797af549b35187bda1a580c4963ec3eb8ee3fec",
+        "heat": "f63e052a386b555d356038aaa8f4122ee30e418106c0f174bf65c15cacd7869a"
+      }
+    },
+    {
+      "id": 17,
+      "title": "解释全屏",
+      "grade": "B",
+      "previous": "5.84%",
+      "current": "差异像素 5.74%",
+      "scope": "长回答与多段引用会改变内容高度。",
+      "note": "正文和底部翻段栏按同一宽度居中。详略和反馈操作仍多于原型。",
+      "sha256": {
+        "a": "34fcc74c0ebbbae33fc3fab4e13efd4060769685ce7fdaafbd80d86a4175a46b",
+        "b": "4cab4b524a00452856eb143469c456f05f07b9e86e5bd451c47b88880786f4ae",
+        "previous": "5221fc92c890a83072e224a118b6c3f3482dff227b75adcf454723ac02f88c02",
+        "heat": "a745d3e9e17aa2263555c41fa3538201a8699232cf9bd13c62262eaad667359b"
+      }
+    },
+    {
+      "id": 18,
+      "title": "展开悬浮窗",
+      "grade": "B",
+      "previous": null,
+      "current": "差异像素 18.01%",
+      "scope": "原型画布改为 1400 像素使浮窗位于整数坐标，未缩放图片。",
+      "note": "双方均为 400×540。补齐标题、分节和底部操作，保留双路电平、选项和立即解释。",
+      "sha256": {
+        "a": "3cd0974776a5f023e26873fda2d07cd4326d2e6d01163f76548dd16664324f10",
+        "b": "2ed746546867e3ece2da06a9347e13baec8c1c6478cb984773a70d79eeb364c6",
+        "previous": "6bca2bda10bd3004b58fed0b68d05ddd1168ab5651457c9f1505bff35c5d5ce0",
+        "heat": "e79c1d4426676882ecdead9b96cd42aa1cdc82265aa88953827d5f9df3054871"
+      }
+    },
+    {
+      "id": 19,
+      "title": "收起悬浮窗",
+      "grade": "A",
+      "previous": "18.40%",
+      "current": "差异像素 15.88%",
+      "scope": "仅验证 260×44 的视图，未验证系统级防共享。",
+      "note": "展开与关闭已回到胶囊右端。计时器后保留防共享状态及暂停控件，和原型的演示标识布局不同。",
+      "sha256": {
+        "a": "12f90c47429f4cd9b49aeae6b41d0288c60aa9980e4f6a3cec8c900d8b006678",
+        "b": "d97ccbba9732950e32590188ce1ce656278094fe61d0b15e0ec8cc523240b022",
+        "previous": "2ddb3e2b73576fd4c0205bcafe61bdcb6f3abcfb0b40111b7acfc6e665f3ed69",
+        "heat": "f76d5023e0320763001014fac874404ab02868c8812d26c77838beea9856fc72"
+      }
+    },
+    {
+      "id": 20,
+      "title": "会议知识库",
+      "grade": "A",
+      "previous": "4.97%",
+      "current": "差异像素 4.03%",
+      "scope": "使用两个合成知识库，未改变真实检索范围。",
+      "note": "选择列表和文档数已对齐。勾选即时生效，底部为完成，原型为取消和应用。",
+      "sha256": {
+        "a": "16b92c2964dd0558b331701bc47a6a27877de6a5d6bcddeaffe90fbd57332a8c",
+        "b": "82b793086040603968e2f73d51e09c34d1e77a856e0843feb7d5bedabaff7dfa",
+        "previous": "c1ba5165c000448ddaf673e2f5309c9a49989726d5251b51d3d7eb119fe747f3",
+        "heat": "b600afe3309a114bd30b964ab8e07e36e030460c3293a6eb54bb6d490a47e9a9"
+      }
+    },
+    {
+      "id": 21,
+      "title": "导入文档",
+      "grade": "B",
+      "previous": "7.51%",
+      "current": "差异像素 6.04%",
+      "scope": "合成文件“订单状态通知.txt”，仅拍确认前界面，未上传到云端。",
+      "note": "首次拖入后展示文件名、格式限制、发送目标、取消与确认。服务名称和逐项说明入口不同。",
+      "sha256": {
+        "a": "f6e7a9244fa4a33a9a207f2f60ecd093988f7f0d7c2fbb14bcf07c37dbf6f2f5",
+        "b": "3bb63fbbf3e6263c366b032d17ee9e30eddb8b42b9042e9993c16fdd5e211661",
+        "previous": "3f373b3e861c992fa9cf609b5ec7acc0bf0b2747edd264709e2ba9d657bbaaa2",
+        "heat": "6d1bd0a3d54c37b575bd4f603a787d926b8ab4114f6b414a955dd02b561c1c21"
+      }
+    },
+    {
+      "id": 22,
+      "title": "网络",
+      "grade": "B",
+      "previous": "5.92%",
+      "current": "差异像素 5.13%",
+      "scope": "未执行外部网络探测。",
+      "note": "策略、代理、例外和检测回到同一列表。直连例外是可编辑输入框。",
+      "sha256": {
+        "a": "b54837730b77ea6caf18ff870304336432355e3a3080eb85b9f3f49485752960",
+        "b": "d433b563f8542b90e34b2bed77552dfb7ad9960ef921bb0f5026efc1ed6c2982",
+        "previous": "4326d7b95d95094b7c4a5f3eae8379a2271ba640e15ad04eebea21615be6a188",
+        "heat": "cff13c2c7a11a164173a2f40e14c7f23ef27f941a6a55f68ab85f0a7a256957a"
+      }
+    },
+    {
+      "id": 23,
+      "title": "解释与分段",
+      "grade": "B",
+      "previous": "5.87%",
+      "current": "差异像素 4.26%",
+      "scope": "只对照默认折叠状态。",
+      "note": "已还原四行开关和下拉选择。下方增加可展开的细分参数与恢复入口。",
+      "sha256": {
+        "a": "43481519f39aa3e6dd51119e0994288c3b17e741fb5e2d7fb65cfc152460bd97",
+        "b": "b98697245c8277307eefa9526367c33320a6ae9e30fc0b1e7acf4e48c9697940",
+        "previous": "7b63d43da337d822591c9edc8c1504c85cc14fcbcb4815e1c1754fc6b3966041",
+        "heat": "f4ab833f9ee139313660222d1802357aff52e861196e05611ade58c00c885977"
+      }
+    },
+    {
+      "id": 24,
+      "title": "外观与快捷键",
+      "grade": "B",
+      "previous": "7.08%",
+      "current": "差异像素 5.81%",
+      "scope": "浏览器无法注册 Electron 全局快捷键。",
+      "note": "主题和全局快捷键合并为连续列表。保留跟随系统、注册状态和应用内快捷键。",
+      "sha256": {
+        "a": "3a0df1857632f9d5161d53e98408f9119d1bebfc2d4f55ba0d7c47343a5a39b8",
+        "b": "a71733a72ef72ae9686449fd15375d77d4093d193a0ef53219127936b64e8c92",
+        "previous": "602e6b1683b4c809af417bc0838aec16d39d6657ca86ba268038915b2b99332a",
+        "heat": "32cd83a1d5966768fe9fd57e72b97b64f701f28cddd0f4cbbeaabd3d69b9444c"
+      }
+    },
+    {
+      "id": 25,
+      "title": "系统诊断与安全",
+      "grade": "B",
+      "previous": "7.17%",
+      "current": "差异像素 7.56%",
+      "scope": "连接信息是预览值，不代表实际服务可用。",
+      "note": "运行状态、安全设置、日志和数据去向已在同页。额外的诊断详情和更新操作使列表更高。",
+      "sha256": {
+        "a": "40d60ac70106c3f1feec937448232ae3451578cc5e1abca3685f8dbd5bad07f5",
+        "b": "2aaee41b0024b5c62d3e105ea604ed0a726f165548e772e724716418818bb7f5",
+        "previous": "b272c1c27ad93db5ece386e7b589737c6ed43ab3df86451b84f5c99161071f62",
+        "heat": "0c978ae14a1756f0475000a5ab5e6e54ba41ef4ff22b5a96929e52b93f434e51"
+      }
+    },
+    {
+      "id": 26,
+      "title": "MCP / 智能体接入",
+      "grade": "B",
+      "previous": "7.28%",
+      "current": "差异像素 6.73%",
+      "scope": "未接入外部智能体，未开启扩展工具。",
+      "note": "启动命令和八个工具已在同屏。下方增加客户端配置和浏览器限制说明。",
+      "sha256": {
+        "a": "d01c60d0a6e38fdc635aee819f9eebcbcb0d4fd62af91bf341c0e23bff91409e",
+        "b": "0251fce4164609d35d7e3101f034def823f2cf06bbbcaeaf0acda3f12dd7a583",
+        "previous": "46bba721d9a06365734e9014597c7435175de0b7443f760c82de71e43aa0f015",
+        "heat": "d752513a0c952a6322d3ea112b168e07df29d90455dd0095059dbb34b7db70a8"
+      }
+    },
+    {
+      "id": 27,
+      "title": "历史解释",
+      "grade": "B",
+      "previous": "8.55%",
+      "current": "差异像素 7.24%",
+      "scope": "预览可见的段数和引用数不同。",
+      "note": "关系说明已改回正文和小型引用标签。建议追问随记录显示编号。",
+      "sha256": {
+        "a": "7666c11101d4fcf01f894188542647c0df3c232c999635c05e463ae7b8db64a0",
+        "b": "2dc6c16f63876ed11375898d97eab4eda7273871858dff0fb5cfd374a254df69",
+        "previous": "d3a8878134abacbf386d4e646a29e1433e73cadb78c11eaa42a2c101b899c62a",
+        "heat": "9716ec8e35a9e7831313924ce32cbdf3bae286215999fb69f8a6107851617832"
+      }
+    },
+    {
+      "id": 28,
+      "title": "历史完整转写",
+      "grade": "B",
+      "previous": "7.86%",
+      "current": "差异像素 6.81%",
+      "scope": "转写句数和时长不同。",
+      "note": "姓名和时间回到同一行。额外保留说话人色点、身份标记和总句数。",
+      "sha256": {
+        "a": "0e46ea455ab15946ae03b7a9e7c74607110f01ae4146c3e89f3f1f6e6ecc1d1c",
+        "b": "7a04a81535ad42a176531d0916a3ba8003afa060282dc3c4f84811696b560946",
+        "previous": "822a518535f5d1693f6a7423e10639f7ec2be7a18ce76e4691e7a307b321469b",
+        "heat": "f459ab250378700d312e4e4047aa2c01644fd4c54bbcc03ec0c50c44039455bd"
+      }
+    },
+    {
+      "id": 29,
+      "title": "历史追问",
+      "grade": "B",
+      "previous": "6.61%",
+      "current": "差异像素 5.76%",
+      "scope": "右侧仅有一轮问答，无法比较第二轮间距。",
+      "note": "问题和回答按左右排列，回复下方为紧凑来源。实现还显示证据提示。",
+      "sha256": {
+        "a": "a2a043f7f028c72e971904157f38e88f07407d1ce2ff45726cf90a35d972b6dd",
+        "b": "8079db6a25bf47ca661e71946f826e903cade1949a24b5f8302ddf9c44a3ccb2",
+        "previous": "ae43147e34f3b5bffe4d4727e57216cece88ccee09ab2de0b6ffb943965c8bcd",
+        "heat": "f4df11e57734052a9346ff69b68649aa9f9bdcff3d61aa2060bb51115403adc1"
+      }
+    },
+    {
+      "id": 30,
+      "title": "知识检索结果",
+      "grade": "B",
+      "previous": "7.12%",
+      "current": "差异像素 5.66%",
+      "scope": "关键词与结果数量不同。",
+      "note": "高级检索参数已收起，结果起点接近原型。保留检索范围和耗时说明。",
+      "sha256": {
+        "a": "5fac7da0b123c577248132ed1bbe896f14b0b020d28a1457e68de879f904a0d3",
+        "b": "0723dedf6e05f1312308967668a45472a8be06b8f440ee9663a32b80e37de765",
+        "previous": "159f2543a0a9f8baa81e269215eb1b34450b3a0c02df213fc4fd00db33323c03",
+        "heat": "844950c7de0a36219725586436c41cf8b97e3b742d354009146cd63734073eae"
+      }
+    },
+    {
+      "id": 31,
+      "title": "帮助中心",
+      "grade": "B",
+      "previous": "14.79%",
+      "current": "差异像素 4.44%",
+      "scope": "未向用户开放设计评审工具。",
+      "note": "帮助首页改为三入口小窗。设计评审的场景浏览替换为产品导览，另两项为数据发送范围和快捷命令。",
+      "sha256": {
+        "a": "e2dd7e1ab1a3fd10ed03f8ab8e9c821c75ae9887535ae640171dad46286cdab1",
+        "b": "89c4e9842256c835416d43c6b6420849d62c500e2ca34a8c29c7030009e9998b",
+        "previous": "05e639da794c30354da9f3b55e7e85b8183ec1d6b6bb4a07f5ba5bdda1738fc4",
+        "heat": "004ce0e6f73529910c323052f4bbe05119d372698b281a579d71f87168bebeb9"
+      }
+    },
+    {
+      "id": 32,
+      "title": "会议暂停",
+      "grade": "B",
+      "previous": "10.68%",
+      "current": "差异像素 10.03%",
+      "scope": "暂停由合成状态触发，未操作真实设备。",
+      "note": "声纹操作已收入菜单，暂停不再额外压低转写区。继续按钮颜色与双路状态仍不同。",
+      "sha256": {
+        "a": "f918400ff31ad5616e5cc570a16ecaf4d4d47a888b18d304edb2e9d0fc70f17f",
+        "b": "0cc8b29b54ef60ffd6b03731cac43f64ea0cf046493d1e6917c213f573fbc72e",
+        "previous": "740ebae3f3ba7ba1ad2bcc5fdff02a997f9cdc2c3a153607dbd2d083dbaef6e2",
+        "heat": "3a2d57ed82864c8170a0fc96920d67a94d1c7bde2571d9ba281142e66c22dacf"
+      }
+    },
+    {
+      "id": 33,
+      "title": "知识检索空态",
+      "grade": "B",
+      "previous": "5.83%",
+      "current": "差异像素 3.74%",
+      "scope": "测试数据返回零命中。",
+      "note": "空态插画、提示和重试按钮已居中。高级筛选与上次搜索位置略有差异。",
+      "sha256": {
+        "a": "e55618e08b22b103af43dec93d27e0f6277959913f3f68cf610e7bbab2b75a85",
+        "b": "3497796773b9da6e8223cd63bed2e641baf0f3f7dbc95007ae013aafdb2de783",
+        "previous": "c44caf2de0090cf39cd01fa64203027b9ad97b1cda2bb3e5a9924bc1c2ef0b22",
+        "heat": "e804a4c0328fcab7f5247e2fc0887aaaa6aff87903ab958bf86cbd01088be7d1"
+      }
+    },
+    {
+      "id": 34,
+      "title": "主窗同步配置",
+      "grade": "C",
+      "previous": null,
+      "current": "无同状态原型",
+      "scope": "仅实现截图，未计算差异率。",
+      "note": "主窗同步沿用标志和波纹。该阶段没有单独的同尺寸原型。",
+      "sha256": {
+        "b": "2c60729c2fed78f67d3a4dda312dcb801fadb89f45effea0aa3a58799a695492",
+        "previous": "381440d37a398e6c8b53b9ae7588b5998e6d9fd47258adab83ad30c0763d00ee"
+      }
+    },
+    {
+      "id": 35,
+      "title": "仅转写",
+      "grade": "B",
+      "previous": "7.89%",
+      "current": "差异像素 7.35%",
+      "scope": "转写数量和示例文案不同。",
+      "note": "中栏恢复蓝色立即解释，右栏补齐居中引导和建议问题。",
+      "sha256": {
+        "a": "0a798d5378314472cd2ac709ada6a6b1ff8f9a3549937ba1c59ab85147a4c8ea",
+        "b": "9b95e3da8f678dd6a46a42dcd2fa770bb118db37986e417c929c7a9e0001bd3f",
+        "previous": "2580b78f9fe74e13efaca80bcc6c6e440f29c6032037ca5826ec07d3cfee9b4f",
+        "heat": "cd06b47a54beb2dfb25bae0f04dc81ed62b607db2b37406472e160aa2338878f"
+      }
+    },
+    {
+      "id": 36,
+      "title": "未命中知识库",
+      "grade": "B",
+      "previous": "9.27%",
+      "current": "差异像素 8.70%",
+      "scope": "使用合成的空引用和问答状态，未测试实际检索效果。",
+      "note": "中栏和右栏都显示未命中提示及更改知识库入口。解释与回答仍保留真实来源状态。",
+      "sha256": {
+        "a": "3e94297c9899e2858b524fb6a8cd556c1467da53ee751964bda9cfe753397f45",
+        "b": "ce913119f0b3f92488a8aab500f10e1d584d8adc7216e2f0c01ccd1b67a992c0",
+        "previous": "3ebc77a5f2aa1a34fb4ca2722d8c05eb6ddb46d015a791d94e74e3e4954ecc8b",
+        "heat": "af363ab5005e4e1b0eff4f04e50f781720af5a7144847ac2071343fe071bbf50"
+      }
+    },
+    {
+      "id": 37,
+      "title": "PRD 原文定位",
+      "grade": "B",
+      "previous": "11.44%",
+      "current": "差异像素 10.84%",
+      "scope": "演示引用和分块 ID 已在预览数据中对齐，本轮直接点击引用。",
+      "note": "命中正文改为黄色高亮。预览区保留分块、全文和命中标签，底部仍可追问。",
+      "sha256": {
+        "a": "006d8e23fa845c0ed170367384cb9db80e2f43a349d4af19518b109faf9741f3",
+        "b": "81dd3906d6ad806e18f35946e00223c963943b9e50ed43676db63bdb8c1c64df",
+        "previous": "c1d18a615773da8c17cc86a142005375003ee75bddfff87bac25d342f23cb1e6",
+        "heat": "124e6a266b7f0cfd8409418a95bc8b747ffd01f5892a3ec4b9aa51073b6ae49e"
+      }
+    },
+    {
+      "id": 38,
+      "title": "系统输出设备检查",
+      "grade": "B",
+      "previous": null,
+      "current": "差异像素 4.18%",
+      "scope": "使用空设备列表，不能据此判断真实信号。",
+      "note": "无输出设备时可主动打开检查弹窗。两个按钮位置一致，文案区分设备缺失和未检测到声音。",
+      "sha256": {
+        "a": "993b8b1a08eaea77bb7b166a5eda015f635d0f9e18fe66689939ce8f912aaa83",
+        "b": "58674742536374b8e45bfe2872a06fe9903cd30682ad51e6268308810fbd9ad4",
+        "heat": "26a3ba9279398d2f31a71defd3e5080560215ce38b41cb30790662bf49ec9ccc"
+      }
+    },
+    {
+      "id": 39,
+      "title": "后台整理纪要",
+      "grade": "A",
+      "previous": null,
+      "current": "差异像素 90.31%",
+      "scope": "合成生成中状态，未调用真实模型。",
+      "note": "原型显示居中进度弹窗。应用返回会前工作台，用状态提示后台生成纪要。",
+      "sha256": {
+        "a": "978e37d21f1b1c8117df686eaa3dcce2640203cdc59c559a5d57faeb6a4b5606",
+        "b": "133e10ac7e92cb4f1ecb0b9e9b8d53e68107a6e75d79a86adec01f0a4a642d0a",
+        "heat": "5758aa13f64754349c585d0e0e869c0e094a0ad695a8b32bee315bcc28268840"
+      }
+    }
+  ]
+}

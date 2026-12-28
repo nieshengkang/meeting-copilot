@@ -1,0 +1,39 @@
+== verify-update-assets ==
+ReleaseDir  : .\frontend\release
+Installer   : .\frontend\release\Meeting-Copilot-Setup-1.15.3-x64.exe
+Size        : 274976345 bytes
+SHA512(b64) : H/GWh7jq2adW/Vrbs7CM0x+zh5sd8gjIaw8bYEpIFvGuo9P4iX7bvLNqgoB23tfK8S7C3QIZMgmfYLu913VUBA==
+SHA256(hex) : 5E457B25EB8B0FA253F76018DCA172D1E1A54F8F3DA8778395C0A911A8B08494
+BlockMap    : .\frontend\release\Meeting-Copilot-Setup-1.15.3-x64.exe.blockmap
+LatestYml   : .\frontend\release\latest.yml
+
+[PASS] 01 安装包存在且非空
+       Meeting-Copilot-Setup-1.15.3-x64.exe（274976345 bytes）
+[PASS] 02 blockmap 存在
+       Meeting-Copilot-Setup-1.15.3-x64.exe.blockmap（287025 bytes）
+[PASS] 03 latest.yml 存在
+       .\frontend\release\latest.yml
+[PASS] 04 latest.yml 可解析且含必需字段
+       version / path / sha512 / files[1]
+[PASS] 05 latest.yml.version 与安装包版本一致
+       version=1.15.3
+[PASS] 06 latest.yml.path / files[].url 指向当前安装包
+       Meeting-Copilot-Setup-1.15.3-x64.exe
+[PASS] 07 latest.yml 顶层 sha512 与安装包一致
+       H/GWh7jq2adW/Vrbs7CM0x+zh5sd8gjIaw8bYEpIFvGuo9P4iX7bvLNqgoB23tfK8S7C3QIZMgmfYLu913VUBA==
+[PASS] 08 latest.yml files[].sha512 与安装包一致
+       1 个条目均匹配
+[PASS] 09 latest.yml size 与安装包字节数一致
+       files[0].size = 274976345
+[SKIP] 10 latest.yml blockMapSize 与 blockmap 字节数一致
+       latest.yml 未写 blockMapSize（NSIS sidecar blockmap 的 electron-builder 默认行为）
+[PASS] 11 blockmap 结构可解析
+       version=2，files=1，blocks=13117，name=file
+[PASS] 12 blockmap 覆盖长度与安装包字节数一致
+       offset=0 + sum(sizes)=274976345 = 274976345 bytes
+[PASS] 13 逐块 blake2b-18 校验
+       13117 块全部匹配（覆盖 274976345 bytes）
+[PASS] 14 SHA256SUMS.txt 与安装包一致
+       5E457B25EB8B0FA253F76018DCA172D1E1A54F8F3DA8778395C0A911A8B08494
+
+RESULT: PASS（PASS 13 / FAIL 0 / WARN 0 / SKIP 1，共 14 项）

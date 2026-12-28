@@ -655,6 +655,49 @@
           transition: none !important;
         }
       }
+
+      /* Keep the full diagnostic layout for slow starts and recovery. */
+      .stage { padding: 0; }
+      .card { width: 100%; height: 100%; border-radius: 18px; }
+      .card:is([data-mode="normal"],[data-mode="ready"]) {
+        --sky: linear-gradient(108deg,#f1f7ff 1%,#dcedff 59%,#d6e2ff 88%,#e8e1ff);
+        --fg: #14233f;
+        --muted: #63728b;
+        --glass: #ffffffcd;
+        --blue: #215fe1;
+        background: var(--sky);
+        border: 1px solid var(--glass);
+        justify-content: center;
+        align-items: center;
+        padding: 0;
+        font: 14px/1.55 "Segoe UI","Noto Sans SC","Microsoft YaHei",sans-serif;
+      }
+      :root[data-theme="dark"] .card {
+        --sky: linear-gradient(110deg,#172a4c,#213961 60%,#2e3763);
+        --fg: #f3f7ff;
+        --muted: #9faec7;
+        --glass: #1c2e48dc;
+        --blue: #8eb6ff;
+      }
+      .startup-logo { display: none; }
+      .card:is([data-mode="normal"],[data-mode="ready"]) {
+        .stepper, .brand-header { display: none; }
+        .startup-logo { display: grid; justify-items: center; z-index: 1; color: var(--fg); }
+        .startup-logo h1 { margin: 14px 0 2px; font-size: 30px; font-weight: 650; line-height: 1.3; letter-spacing: -1px; }
+        .startup-logo p { margin: 3px 0 0; letter-spacing: 3px; }
+        .card-atmosphere {
+          inset: 0; width: 100%; height: 100%; opacity: 1; filter: none;
+          background: url("./startup-wave.svg") center/100% 100% no-repeat;
+          mask-image: linear-gradient(90deg,transparent 28%,#000 60%);
+        }
+        .card-atmosphere::before, .card-atmosphere::after { display: none; }
+        .progress-footer { position: static; margin-top: 30px; gap: 12px; align-items: center; z-index: 1; }
+        .progress-track { width: 238px; height: 5px; background: var(--glass); }
+        .progress-fill { background: var(--blue); }
+        .status-text { font: inherit; color: var(--muted); max-width: 500px; }
+        .metric-text { position: absolute; bottom: 14px; font-size: 11.67px; left: 0; width: 100%; text-align: center; color: var(--muted); font-weight: 400; }
+      }
+      :root[data-theme="dark"] .card .card-atmosphere { opacity: .24; }
     </style>
   </head>
   <body>
@@ -668,6 +711,11 @@
       >
         <div class="card-atmosphere" aria-hidden="true"></div>
 
+        <div class="startup-logo">
+          <img src="./startup-mark.svg" alt="" width="72" height="72" />
+          <h1>Meeting Copilot</h1>
+          <p>会议需求评审助手</p>
+        </div>
         <header class="brand-header">
           <div class="brand-left">
             <img class="brand-emblem" src="./hello-ling.png" alt="小聆" />

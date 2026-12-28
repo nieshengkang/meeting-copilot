@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowUpRight,
+  Check,
   CheckCircle2,
   Cpu,
   Eye,
@@ -466,6 +466,7 @@ export function SettingsPage({ jump, initialSection }: {
   const [voiceprintError, setVoiceprintError] = useState<string | null>(null);
 
   // Volcengine Seed-ASR & DashScope Provider Hub local draft state (ephemeral, NEVER written to localStorage)
+  const [showProviderOptions, setShowProviderOptions] = useState(false);
   const [hubVolcKey, setHubVolcKey] = useState('');
   const [hubVolcEngine, setHubVolcEngine] = useState<string>(() =>
     settings.asr.provider === 'volcengine' &&
@@ -1437,12 +1438,12 @@ export function SettingsPage({ jump, initialSection }: {
       configured: settings.asr.has_credentials, key: connectivityKey('asr'),
     },
     llm: {
-      label: '解释与纪要', provider: primary?.provider, name: primary?.name,
+      label: '解释与纪要', provider: primary?.provider, name: primary?.provider === 'qwen' ? '阿里云百炼' : primary?.name,
       configured: primary?.provider === 'ollama' || Boolean(primary?.has_api_key),
       key: connectivityKey('llm', settings.llm.primary_profile_id),
     },
     embedding: {
-      label: '知识库向量化', provider: settings.embedding.provider, name: settings.embedding.model,
+      label: '知识库向量化', provider: settings.embedding.provider, name: settings.embedding.provider === 'qwen' ? '阿里云百炼' : settings.embedding.model,
       configured: settings.embedding.provider === 'ollama' || settings.embedding.has_api_key,
       key: connectivityKey('embedding'),
     },
@@ -1472,8 +1473,36 @@ export function SettingsPage({ jump, initialSection }: {
     );
   };
 
+  const cardActions = (id: ProviderSection) => {
+    const { key, label, configured, provider } = services[id];
+    const profileId = id === 'llm' ? settings.llm.primary_profile_id : undefined;
+    return (
+      <div className="flex items-center justify-between gap-2 text-[13px] text-ink-secondary">
+        <button type="button" className="inline-flex items-center gap-2 hover:text-brand"
+          aria-label={id === 'asr' ? '管理实时语音识别' : '管理' + label} onClick={() => openAdvanced(id)}>
+          <KeyRound size={15} />{provider === 'ollama' || provider === 'mock' ? '管理服务' : configured ? '管理凭据' : '配置凭据'}
+        </button>
+        <button type="button" className="ling-settings-tool" aria-label={'测试' + label}
+          disabled={!canCallApi || saving || hubApplying || hubVolcApplying || Boolean(testingMap[key]) || !provider}
+          onClick={() => void handleTest(id, profileId)}>
+          {testingMap[key] ? '测试中…' : dirty ? '保存并测试' : '连接测试'}
+        </button>
+      </div>
+    );
+  };
+
   const selectClass =
     'mt-1.5 h-9 w-full rounded-lg border border-border-soft bg-surface px-3 text-sm text-ink-primary shadow-soft transition-colors focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20';
+
+  const saveButton = (
+    <button type="button" className="ling-action ling-settings-tool"
+      disabled={!canCallApi || saving || loading || !hasLoadedSettings || (!dirty && activeCategory === 'mcp')}
+      aria-busy={saving}
+      onClick={() => void handleSaveNonSensitive()}>
+      {saving ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}
+      {saving ? '保存中…' : '保存设置'}
+    </button>
+  );
 
   const tools = (
     <div className="ling-settings-tools">
@@ -1506,7 +1535,7 @@ export function SettingsPage({ jump, initialSection }: {
         className="ling-settings-tool"
       >
         {pickingImportFile ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download size={15} aria-hidden="true" />}
-        <span>导入配置</span>
+        <span>导入</span>
       </button>
 
       <button
@@ -1534,21 +1563,9 @@ export function SettingsPage({ jump, initialSection }: {
         className="ling-settings-tool"
       >
         <Lock className="h-[12px] w-[12px] shrink-0 text-ink-secondary" />
-        <span>导出配置</span>
+        <span>导出</span>
       </button>
 
-      {activeCategory !== 'providers' && activeCategory !== 'network' && activeCategory !== 'mcp' && (saving || dirty) ? (
-        <button
-          type="button"
-          aria-busy={saving}
-          disabled={!canCallApi || saving}
-          onClick={() => void handleSaveNonSensitive()}
-          className="ling-settings-tool ling-action"
-        >
-          {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-          <span>{saving ? '保存中…' : '保存更改'}</span>
-        </button>
-      ) : null}
     </div>
   );
 
@@ -1684,20 +1701,151 @@ export function SettingsPage({ jump, initialSection }: {
                             {serviceStatus('asr')}
                           </div>
 
-                          <button
-                            type="button"
-                            onClick={() => openAdvanced('asr')}
-                            aria-label="管理实时语音识别"
-                            title="切换高级混搭模式"
-                            className="inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full border border-[#D4E2FA] bg-white/90 text-[#475569] shadow-[0_1px_4px_rgba(15,23,42,0.04)] transition-colors hover:border-brand hover:text-brand dark:border-border-soft dark:bg-canvas dark:text-ink-secondary"
-                          >
-                            <ArrowUpRight className="h-[14px] w-[14px]" />
-                          </button>
                         </div>
-                        <p className="relative mt-3 text-[13px] text-ink-secondary">
-                          火山引擎 · 豆包 Seed-ASR 2.0，支持中英混合与业务热词注入
-                        </p>
-                        <div className="ling-asr-controls">
+                        <label className="ling-model-field">
+                          {settings.asr.provider === 'volcengine' ? '当前模型' : '豆包预设模型'}
+                          <select
+                            id="hub-volc-engine"
+                            data-testid="hub-volc-engine-select"
+                            aria-label="豆包识别模型与精修模式"
+                            value={
+                              settings.asr.provider === 'volcengine' &&
+                              VOLCENGINE_ASR_MODELS.some(
+                                (m) => m.value === settings.asr.engine,
+                              )
+                                ? settings.asr.engine
+                                : hubVolcEngine
+                            }
+                            onChange={(e) => {
+                              setHubVolcEngine(e.target.value);
+                              if (settings.asr.provider === 'volcengine') {
+                                updateAsr({ engine: e.target.value });
+                              }
+                            }}
+                            className="h-[38px] w-[176px] shrink-0 rounded-[10px] border border-[#CFE0FA] bg-white/95 px-[10px] text-[12px] font-medium text-ink-primary transition-colors focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 xl:w-[205px] dark:border-border-soft dark:bg-canvas"
+                          >
+                            {VOLCENGINE_ASR_MODELS.map((m) => (
+                              <option key={m.value} value={m.value}>
+                                {m.label}
+                              </option>
+                            ))}
+                          </select>
+
+                        </label>
+                        {cardActions('asr')}
+                      </section>
+
+                      <div
+                        data-testid="provider-hub-dashscope"
+                        className="flex flex-1 flex-col gap-[14px]"
+                      >
+                        <div className="ling-provider-pair">
+                          <section className="ling-provider-card">
+                            <div className="flex items-center gap-3">
+                              <span className="ling-service-icon ling-service-llm"><Sparkles size={23} aria-hidden="true" /></span>
+                              <div className="min-w-0">
+                                <h3 className="text-base font-semibold text-ink-primary">实时解释</h3>
+                                <p className="mt-0.5 truncate text-[13px] text-ink-muted">{currentName('llm')}</p>
+                              </div>
+                              <div className="ml-auto">{serviceStatus('llm')}</div>
+                            </div>
+                            <label className="ling-model-field">
+                              {services.llm.provider === 'qwen' && hubLlmModel === primary?.model ? '当前模型' : '百炼预设模型'}
+                                <select
+                                  id="hub-dashscope-llm-model"
+                                  aria-label="实时解释与纪要模型"
+                                  data-testid="hub-dashscope-llm-model"
+                                  value={hubLlmModel}
+                                  onChange={(e) => setHubLlmModel(e.target.value)}
+                                  className="h-[36px] w-full rounded-[10px] border border-[#DCE5F2] bg-white px-[12px] text-[12.5px] font-medium text-ink-primary transition-colors focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 dark:border-border-soft dark:bg-canvas"
+                                >
+                                  {!DASHSCOPE_LLM_MODELS.some(m => m.value === hubLlmModel) &&
+                                    <option value={hubLlmModel}>{hubLlmModel}</option>}
+                                  {DASHSCOPE_LLM_MODELS.map((m) => (
+                                    <option key={m.value} value={m.value}>
+                                      {m.label}
+                                    </option>
+                                  ))}
+                                </select>
+                            </label>
+                            {cardActions('llm')}
+                          </section>
+                          <section className="ling-provider-card">
+                            <div className="flex items-center gap-3">
+                              <span className="ling-service-icon ling-service-embedding"><Layers size={23} aria-hidden="true" /></span>
+                              <div className="min-w-0">
+                                <h3 className="text-base font-semibold text-ink-primary">知识库向量化</h3>
+                                <p className="mt-0.5 truncate text-[13px] text-ink-muted">{currentName('embedding')}</p>
+                              </div>
+                              <div className="ml-auto">{serviceStatus('embedding')}</div>
+                            </div>
+                            <label className="ling-model-field">
+                              {services.embedding.provider === 'qwen' && hubEmbedModel === settings.embedding.model ? '当前模型' : '百炼预设模型'}
+                                <select
+                                  id="hub-dashscope-embed-model"
+                                  aria-label="知识库向量化模型"
+                                  data-testid="hub-dashscope-embed-model"
+                                  value={hubEmbedModel}
+                                  onChange={(e) => setHubEmbedModel(e.target.value)}
+                                  className="h-[36px] w-full rounded-[10px] border border-[#DCE5F2] bg-white px-[12px] text-[12.5px] font-medium text-ink-primary transition-colors focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 dark:border-border-soft dark:bg-canvas"
+                                >
+                                  {!DASHSCOPE_EMBED_MODELS.some(m => m.value === hubEmbedModel) &&
+                                    <option value={hubEmbedModel}>{hubEmbedModel}</option>}
+                                  {DASHSCOPE_EMBED_MODELS.map((m) => (
+                                    <option key={m.value} value={m.value}>
+                                      {m.label}
+                                    </option>
+                                  ))}
+                                </select>
+                            </label>
+                            {cardActions('embedding')}
+                          </section>
+                        </div>
+                        <div className="ling-provider-save flex shrink-0 flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-[8px] text-[12px] font-medium text-[#334155] dark:text-ink-secondary">
+                            <button type="button" className="text-brand hover:underline"
+                              aria-expanded={showProviderOptions}
+                              onClick={() => {
+                                setShowVolcKey(false);
+                                setShowDashscopeKey(false);
+                                setShowProviderOptions(!showProviderOptions);
+                              }}>凭据与快速预设</button>
+                            <ShieldCheck className="h-[15px] w-[15px] shrink-0 text-[#2563EB] dark:text-brand-hover" />
+                            <button type="button" className="text-brand hover:underline" onClick={openSendScope}>查看数据发送范围</button>
+                            <button type="button" className="text-brand hover:underline" onClick={() => setActiveCategory('network')}>网络诊断</button>
+                          </div>
+                          <div className="flex items-center gap-[8px]">
+                            <button
+                              type="button"
+                              disabled={!canCallApi || loading}
+                              onClick={() => {
+                                setHubVolcKey('');
+                                setHubDashscopeKey('');
+                                if (apiClient) {
+                                  void loadSettings(apiClient);
+                                }
+                                toast.info('已恢复为已保存配置');
+                              }}
+                              className="rounded-[10px] border border-hairline bg-white px-[14px] py-[6px] text-[12px] font-medium text-[#475569] transition-colors hover:bg-subtle hover:text-ink-primary disabled:opacity-50 dark:border-border-soft dark:bg-canvas dark:text-ink-secondary"
+                            >
+                              恢复已保存配置
+                            </button>
+                            <button
+                              type="button"
+                              aria-busy={saving}
+                              disabled={!canCallApi || saving}
+                              onClick={() => void handleSaveNonSensitive()}
+                              className="ling-action ling-settings-tool"
+                            >
+                              <Check size={15} />
+                              {saving ? '保存中…' : dirty ? '保存更改 *' : '保存更改'}
+                            </button>
+                          </div>
+                        </div>
+
+                        <div hidden={!showProviderOptions} className="space-y-3 rounded-xl border border-hairline bg-surface p-5">
+                          <h3 className="font-semibold">豆包语音识别与动态热词</h3>
+                          <div className="flex flex-wrap items-center gap-3">
                           <div className="relative flex h-[38px] min-w-[180px] flex-1 items-center gap-[6px] rounded-[10px] border border-[#CFE0FA] bg-white/95 pl-[12px] pr-[8px] shadow-[0_1px_3px_rgba(37,99,235,0.04)] transition-colors focus-within:border-brand dark:border-border-soft dark:bg-canvas">
                             <label
                               htmlFor="hub-volc-key"
@@ -1761,33 +1909,6 @@ export function SettingsPage({ jump, initialSection }: {
                             </span>
                           </button>
 
-                          <select
-                            id="hub-volc-engine"
-                            data-testid="hub-volc-engine-select"
-                            aria-label="豆包识别模型与精修模式"
-                            value={
-                              settings.asr.provider === 'volcengine' &&
-                              VOLCENGINE_ASR_MODELS.some(
-                                (m) => m.value === settings.asr.engine,
-                              )
-                                ? settings.asr.engine
-                                : hubVolcEngine
-                            }
-                            onChange={(e) => {
-                              setHubVolcEngine(e.target.value);
-                              if (settings.asr.provider === 'volcengine') {
-                                updateAsr({ engine: e.target.value });
-                              }
-                            }}
-                            className="h-[38px] w-[176px] shrink-0 rounded-[10px] border border-[#CFE0FA] bg-white/95 px-[10px] text-[12px] font-medium text-ink-primary transition-colors focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 xl:w-[205px] dark:border-border-soft dark:bg-canvas"
-                          >
-                            {VOLCENGINE_ASR_MODELS.map((m) => (
-                              <option key={m.value} value={m.value}>
-                                {m.label}
-                              </option>
-                            ))}
-                          </select>
-
                           <div className="flex h-[38px] shrink-0 items-center gap-[8px] rounded-[10px] border border-[#CFE0FA] bg-white/75 px-[11px] dark:border-border-soft dark:bg-canvas/80">
                             <Switch
                               data-testid="hub-hotwords-enabled-switch"
@@ -1801,72 +1922,15 @@ export function SettingsPage({ jump, initialSection }: {
                               动态热词注入
                             </span>
                           </div>
-                        </div>
-
-                        {/* Bottom Security Footnote (zero DPAPI/safeStorage wording inside providers panel) */}
+                          </div>
                         <div className="relative z-[2] mt-[10px] flex items-center gap-[5px] text-[11px] font-medium leading-[15px] text-[#64748B] dark:text-ink-muted">
                           <Lock className="h-[11.5px] w-[11.5px] shrink-0 text-[#64748B] dark:text-ink-muted" />
                           <span>{encryptionEnabled ? '密钥由本机系统加密保护。' : '保存密钥需要本机系统加密服务。'}动态热词最多 100 个术语和标题词条，不含文档正文。</span>
                         </div>
-                      </section>
-
-                      <div
-                        data-testid="provider-hub-dashscope"
-                        className="flex flex-1 flex-col gap-[14px]"
-                      >
+                          <h3 className="font-semibold">百炼识别模型、能力状态与快速预设方案</h3>
                         <SettingsNoticeStrip tone="warning" icon={<AlertTriangle size={15} />}>
-                          应用百炼组合会将语音识别、解释模型和知识库向量服务全部切换到百炼。只修改一项时，请点对应卡片右上角进入主备档案。
+                          应用百炼组合会将语音识别、解释模型和知识库向量服务全部切换到百炼。只修改一项时，请点对应卡片的凭据入口进入主备档案。
                         </SettingsNoticeStrip>
-                        <div className="ling-provider-pair">
-                          {/* Left Card: 语义解释大模型 LLM（严格隔离：不含 Embedding/向量） */}
-                          <section className="ling-provider-card">
-                            <div>
-                              <div className="flex items-center justify-between gap-2">
-                                <h3 className="flex items-center gap-2.5 text-base font-semibold text-ink-primary">
-                                  <span className="ling-service-icon ling-service-llm"><Sparkles size={21} aria-hidden="true" /></span>
-                                  实时解释
-                                </h3>
-                                <button
-                                  type="button"
-                                  aria-label="管理解释与纪要"
-                                  title="切换高级混搭模式"
-                                  onClick={() => openAdvanced('llm')}
-                                  className="inline-flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-full border border-[#E2E9F5] bg-[#F8FAFC] text-[#475569] transition-colors hover:border-brand hover:text-brand dark:border-border-soft dark:bg-canvas dark:text-ink-secondary"
-                                >
-                                  <ArrowUpRight className="h-[13.5px] w-[13.5px]" />
-                                </button>
-                              </div>
-                              <div className="mt-[4px] flex flex-wrap items-center justify-between gap-2">
-                                <p className="text-[12px] leading-[17px] text-[#64748B] dark:text-ink-secondary">
-                                  {currentName('llm')}
-                                </p>
-                                {serviceStatus('llm')}
-                              </div>
-                            </div>
-
-                            <div className="space-y-[10px]">
-                              <div>
-                                <label
-                                  htmlFor="hub-dashscope-llm-model"
-                                  className="mb-1.5 block text-xs text-ink-muted"
-                                >
-                                  实时解释与纪要模型
-                                </label>
-                                <select
-                                  id="hub-dashscope-llm-model"
-                                  data-testid="hub-dashscope-llm-model"
-                                  value={hubLlmModel}
-                                  onChange={(e) => setHubLlmModel(e.target.value)}
-                                  className="h-[36px] w-full rounded-[10px] border border-[#DCE5F2] bg-white px-[12px] text-[12.5px] font-medium text-ink-primary transition-colors focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 dark:border-border-soft dark:bg-canvas"
-                                >
-                                  {DASHSCOPE_LLM_MODELS.map((m) => (
-                                    <option key={m.value} value={m.value}>
-                                      {m.label}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-
                               <div className="flex flex-wrap items-center gap-[8px]">
                                 <div className="flex h-[36px] min-w-[154px] flex-1 items-center gap-[6px] rounded-[10px] border border-[#DCE5F2] bg-white pl-[12px] pr-[8px] transition-colors focus-within:border-brand dark:border-border-soft dark:bg-canvas">
                                   <label htmlFor="hub-dashscope-key" className="sr-only">
@@ -1918,112 +1982,6 @@ export function SettingsPage({ jump, initialSection }: {
                                   <span>{hubApplying ? '测试中…' : '应用并测试三项服务'}</span>
                                 </button>
                               </div>
-                            </div>
-
-                            <p className="text-[11.5px] leading-[16px] text-[#64748B] dark:text-ink-muted">
-                              支持 DeepSeek / OpenAI 兼容 / 本机 Ollama 混搭
-                            </p>
-                          </section>
-
-                          {/* Right Card: 知识库向量化 Embedding（严格隔离：不含 LLM/大模型） */}
-                          <section className="ling-provider-card">
-                            <div>
-                              <div className="flex items-center justify-between gap-2">
-                                <h3 className="flex items-center gap-2.5 text-base font-semibold text-ink-primary">
-                                  <span className="ling-service-icon ling-service-index"><Layers size={21} aria-hidden="true" /></span>
-                                  知识库向量化
-                                </h3>
-                                <button
-                                  type="button"
-                                  aria-label="管理知识库向量化"
-                                  title="切换高级混搭模式"
-                                  onClick={() => openAdvanced('embedding')}
-                                  className="inline-flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-full border border-[#E2E9F5] bg-[#F8FAFC] text-[#475569] transition-colors hover:border-brand hover:text-brand dark:border-border-soft dark:bg-canvas dark:text-ink-secondary"
-                                >
-                                  <ArrowUpRight className="h-[13.5px] w-[13.5px]" />
-                                </button>
-                              </div>
-                              <div className="mt-[4px] flex flex-wrap items-center justify-between gap-2">
-                                <p className="text-[12px] leading-[17px] text-[#64748B] dark:text-ink-secondary">
-                                  {currentName('embedding')}
-                                </p>
-                                {serviceStatus('embedding')}
-                              </div>
-                            </div>
-
-                            <div className="space-y-[10px]">
-                              <div>
-                                <label
-                                  htmlFor="hub-dashscope-embed-model"
-                                  className="mb-1.5 block text-xs text-ink-muted"
-                                >
-                                  知识库向量化模型
-                                </label>
-                                <select
-                                  id="hub-dashscope-embed-model"
-                                  data-testid="hub-dashscope-embed-model"
-                                  value={hubEmbedModel}
-                                  onChange={(e) => setHubEmbedModel(e.target.value)}
-                                  className="h-[36px] w-full rounded-[10px] border border-[#DCE5F2] bg-white px-[12px] text-[12.5px] font-medium text-ink-primary transition-colors focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 dark:border-border-soft dark:bg-canvas"
-                                >
-                                  {DASHSCOPE_EMBED_MODELS.map((m) => (
-                                    <option key={m.value} value={m.value}>
-                                      {m.label}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-
-                              <div className="flex h-9 items-center gap-2 rounded-[10px] bg-subtle px-3 text-xs text-ink-secondary">
-                                <Layers size={15} aria-hidden="true" />
-                                <span className="truncate">本地向量与 BM25 混合索引</span>
-                              </div>
-                            </div>
-
-                            <p className="text-[11.5px] leading-[16px] text-[#64748B] dark:text-ink-muted">
-                              使用云端向量模型时，文档分块会发送至服务商
-                            </p>
-                          </section>
-                        </div>
-
-                        <div className="mt-auto flex min-h-[54px] shrink-0 flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[#DCE5F2] bg-surface px-[18px] py-[8px] shadow-[0_2px_8px_rgba(37,99,235,0.03)] dark:border-hairline">
-                          <div className="flex items-center gap-[8px] text-[12px] font-medium text-[#334155] dark:text-ink-secondary">
-                            <ShieldCheck className="h-[15px] w-[15px] shrink-0 text-[#2563EB] dark:text-brand-hover" />
-                            <button type="button" className="text-brand hover:underline" onClick={openSendScope}>查看数据发送范围</button>
-                            <button type="button" className="text-brand hover:underline" onClick={() => setActiveCategory('network')}>网络诊断</button>
-                          </div>
-                          <div className="flex items-center gap-[8px]">
-                            <button
-                              type="button"
-                              disabled={!canCallApi || loading}
-                              onClick={() => {
-                                setHubVolcKey('');
-                                setHubDashscopeKey('');
-                                if (apiClient) {
-                                  void loadSettings(apiClient);
-                                }
-                                toast.info('已恢复为已保存配置');
-                              }}
-                              className="rounded-[10px] border border-hairline bg-white px-[14px] py-[6px] text-[12px] font-medium text-[#475569] transition-colors hover:bg-subtle hover:text-ink-primary disabled:opacity-50 dark:border-border-soft dark:bg-canvas dark:text-ink-secondary"
-                            >
-                              恢复已保存配置
-                            </button>
-                            <button
-                              type="button"
-                              aria-busy={saving}
-                              disabled={!canCallApi || saving}
-                              onClick={() => void handleSaveNonSensitive()}
-                              className="ling-action rounded-[10px] px-[17px] py-[6px] text-[12px] font-semibold text-white transition-opacity hover:opacity-95 disabled:opacity-50"
-                            >
-                              {saving ? '保存中…' : dirty ? '保存更改 *' : '保存更改'}
-                            </button>
-                          </div>
-                        </div>
-
-                        <details className="rounded-[10px] border border-transparent px-[4px] py-[2px] text-[11px] text-ink-muted open:border-[#DCE5F2] open:bg-white/75 open:px-[14px] open:py-[8px] dark:open:border-hairline dark:open:bg-surface/80">
-                          <summary className="cursor-pointer select-none font-medium text-ink-secondary hover:text-ink-primary">
-                            百炼识别模型、能力状态与快速预设方案
-                          </summary>
                           <div className="mt-2.5 space-y-2.5 border-t border-hairline pt-2.5">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="flex flex-wrap items-center gap-2">
@@ -2106,7 +2064,7 @@ export function SettingsPage({ jump, initialSection }: {
                               ) : null}
                             </div>
                           </div>
-                        </details>
+                        </div>
                       </div>
                     </>
                   );
@@ -2924,6 +2882,7 @@ export function SettingsPage({ jump, initialSection }: {
         {/* ================================================================ */}
         {activeCategory === 'explain' ? (
           <ExplainSettingsPanel
+            saveButton={saveButton}
             explainSettings={settings.explain}
             onUpdateExplain={updateExplain}
           />
@@ -2934,6 +2893,7 @@ export function SettingsPage({ jump, initialSection }: {
         {/* ================================================================ */}
         {activeCategory === 'appearance' ? (
           <AppearanceSettingsPanel
+            saveButton={saveButton}
             theme={theme}
             sidebarCollapsed={sidebarCollapsed}
             onChangeTheme={setTheme}
@@ -2983,6 +2943,12 @@ export function SettingsPage({ jump, initialSection }: {
             <McpSettingsPanel />
           </>
         ) : null}
+        {!['providers', 'explain', 'appearance'].includes(activeCategory) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-px py-[3px] text-[13px] text-ink-muted">
+            <span>{activeCategory === 'mcp' ? 'MCP 客户端需单独配置' : '设置仅在本机生效'}</span>
+            {saveButton}
+          </div>
+        )}
             </div>
           </SettingsToolbar.Provider>
         </section>

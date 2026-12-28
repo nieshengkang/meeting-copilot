@@ -30,6 +30,27 @@ describe('MeetingPage (M3 three-column realtime transcript & controls)', () => {
     });
   });
 
+  it('only prompts for an empty real output inventory after a user check, and refreshes without recording', async () => {
+    const onCheckAudio = vi.fn();
+    const sendControl = vi.fn();
+    const empty = { outputs: [], inputs: [], backend: 'wasapi', is_mock: false };
+    const getAudioDevices = vi.fn().mockResolvedValue({
+      ...empty, outputs: [{ id: 'speaker', name: '扬声器', is_default: true }],
+    });
+    useSettingsStore.setState({ hasLoadedSettings: true, audioDevices: empty });
+    useConnectionStore.setState({ sendControl, apiClient: { getAudioDevices } as unknown as LocalCoreApiClient });
+    render(<MeetingPage onCheckAudio={onCheckAudio} />);
+    expect(screen.queryByTestId('meeting-audio-check-modal')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('readiness-check-output-btn'));
+    expect(screen.getByTestId('meeting-audio-check-modal')).toHaveTextContent('未检测到系统输出设备');
+    fireEvent.click(screen.getByTestId('meeting-audio-recheck-btn'));
+    await waitFor(() => expect(screen.queryByTestId('meeting-audio-check-modal')).not.toBeInTheDocument());
+    expect(getAudioDevices).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('readiness-check-output-btn'));
+    expect(onCheckAudio).toHaveBeenCalledTimes(1);
+    expect(sendControl).not.toHaveBeenCalled();
+  });
+
   it('shows preparation before the three-column layout and gates first start behind privacy compliance modal', () => {
     const sendControlSpy = vi.fn();
     useConnectionStore.setState({ sendControl: sendControlSpy });
@@ -39,7 +60,8 @@ describe('MeetingPage (M3 three-column realtime transcript & controls)', () => {
     // Keep the workspace out of the preparation flow until start succeeds.
     expect(screen.getByTestId('meeting-state-value')).toHaveTextContent('idle');
     expect(screen.getByTestId('meeting-timer')).toHaveTextContent('00:00:00');
-    expect(screen.getByText('准备开始会议')).toBeVisible();
+    expect(screen.getByText('准备开会了吗？')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '会前选项' }));
     expect(screen.queryByTestId('meeting-resizable-group')).not.toBeInTheDocument();
 
     // Enter meeting topic and click top-bar Start -> privacy modal appears, start NOT yet sent

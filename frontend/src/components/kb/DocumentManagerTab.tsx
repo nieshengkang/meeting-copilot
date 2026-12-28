@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
@@ -6,7 +7,7 @@ import {
   FileText,
   FileUp,
   Loader2,
-  MoreHorizontal,
+  ChevronRight,
   ListChecks,
   RefreshCw,
   ShieldCheck,
@@ -24,7 +25,7 @@ import {
   resolveEmbeddingTarget,
   resolveLlmTarget,
 } from '../meeting/PrivacyConsentModal';
-import { DocumentFormat3DIcon, getDocumentFormatMeta } from './docFormatMeta';
+import { DocumentFormatIcon, getDocumentFormatMeta } from './docFormatMeta';
 import {
   Badge,
   Button,
@@ -41,7 +42,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   EmptyState,
-  Switch,
+
   cn,
 } from '../ui';
 
@@ -51,6 +52,7 @@ export interface DocumentManagerTabProps {
   documents: KbDocumentSummary[];
   selectedDocId?: string | null;
   externalFilterText?: string;
+  previewActions?: HTMLElement | null;
   loadingDocs: boolean;
   docActionMap: Record<string, 'toggling' | 'reparsing' | 'deleting' | undefined>;
   uploadQueue: UploadQueueItem[];
@@ -87,10 +89,11 @@ function formatShortDate(iso: string): string {
 }
 
 function DocumentStatusBadge({ doc }: { doc: KbDocumentSummary }) {
+  if (doc.status === 'ready' && !doc.enabled) return <span className="text-xs text-ink-muted">已停用</span>;
   if (doc.status === 'ready') {
     return (
       <span className="ling-kb-ready inline-flex shrink-0 items-center gap-1 text-xs text-status-success">
-        <CheckCircle2 size={13} />已就绪
+        <span className="h-1.5 w-1.5 rounded-full bg-current" />已就绪
       </span>
     );
   }
@@ -174,6 +177,7 @@ export function DocumentManagerTab({
   documents,
   selectedDocId = null,
   externalFilterText,
+  previewActions,
   loadingDocs,
   docActionMap,
   uploadQueue,
@@ -252,30 +256,44 @@ export function DocumentManagerTab({
       item.status === 'done' || item.status === 'failed' || item.status === 'cancelled',
   );
 
-  return (
-    <div className="space-y-[12px]">
-      <details
-        data-testid="kb-import-scope-card"
-        className="rounded-[10px] border border-hairline bg-subtle/45 px-3 py-2 text-[11.5px] leading-[18px] text-ink-secondary"
+  const selected = documents.find(doc => doc.id === selectedDocId);
+  const documentMenu = (doc: KbDocumentSummary) => (
+    <DropdownMenuContent align="end" className="w-52">
+      <DropdownMenuItem onSelect={() => void onPreview(doc.id)}>
+        <Eye size={16} /> 预览原文
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        aria-label={`重解析 ${doc.filename}`}
+        onSelect={() => void onReparse(doc.id)}
       >
-        <summary className="cursor-pointer text-xs font-medium text-ink-secondary">
-          <ShieldCheck size={14} className="mr-1 inline-block text-brand" />
-          导入前请知悉（数据发送范围）
-          <span className="ml-1">文档分块发送至 {resolveEmbeddingTarget(settings).label}，术语抽取发送摘录至 {resolveLlmTarget(settings).label}。</span>
-        </summary>
-        <p className="mt-0.5">
-          导入、重建索引或重新解析会逐块发送文档分块正文（含章节路径）至当前 Embedding 服务；自动抽取术语会发送文档分块摘录至当前解释大模型。热词不发送文档正文，不代表其它链路也不发送。
-        </p>
-        <p className="mt-0.5 text-[11px] text-ink-muted">
-          当前目标：向量模型 {resolveEmbeddingTarget(settings).label} · 解释大模型 {resolveLlmTarget(settings).label}
-        </p>
-        <DataSendScopeList
-          settings={settings}
-          mode="knowledge"
-          testIdPrefix="kb-import-scope"
-          className="mt-1.5 space-y-1.5"
-        />
-      </details>
+        <RefreshCw size={16} /> 重新解析与索引
+      </DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => void onToggleEnabled(doc.id, !doc.enabled)}>
+        <CheckCircle2 size={16} /> {doc.enabled ? '停用文档' : '启用文档'}
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem
+        aria-label={`删除文档 ${doc.filename}`}
+        onSelect={() => setConfirmDeleteDoc(doc)}
+        className="text-status-danger focus:text-status-danger"
+      >
+        <Trash2 size={16} /> 删除文档
+      </DropdownMenuItem>
+    </DropdownMenuContent>
+  );
+
+  return (
+    <div className="ling-kb-document-content space-y-[12px]">
+      {previewActions && selected && createPortal(
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button type="button" disabled={disabled || Boolean(docActionMap[selected.id])}
+              className="text-[13px] font-medium text-brand hover:underline disabled:opacity-50">文档操作</button>
+          </DropdownMenuTrigger>
+          {documentMenu(selected)}
+        </DropdownMenu>,
+        previewActions,
+      )}
       {externalFilterText === undefined ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex h-[34px] w-full items-center gap-[8px] rounded-[8px] border border-border-soft bg-surface px-[12px] transition-colors focus-within:border-brand sm:w-[290px]">
@@ -302,23 +320,7 @@ export function DocumentManagerTab({
         </div>
       ) : null}
 
-      {/* The entire workspace also accepts dropped documents. */}
-      <div className="flex items-center justify-between gap-2 rounded-[12px] border border-dashed border-[#BFDBFE] bg-[#F8FAFF] px-[13px] py-[8.5px] dark:border-callout-border dark:bg-surface">
-        <div className="flex min-w-0 flex-1 items-center gap-[8px] text-[12px] leading-[17px] text-ink-secondary">
-          <img src={iconUploadCloud} alt="" width={16} height={16} className="shrink-0" />
-          <span className="truncate">
-            拖拽文件上传 · 支持 {KB_ALLOWED_FILE_DISPLAY} · ≤ 50 MB
-          </span>
-        </div>
-        <button
-          type="button"
-          disabled={disabled || !kbId}
-          onClick={onRequestUpload}
-          className="shrink-0 whitespace-nowrap rounded-full bg-[#EFF6FF] px-[10px] py-[3px] text-[11.5px] font-semibold leading-[16px] text-brand transition-opacity hover:opacity-85 disabled:opacity-40 dark:bg-brand-soft dark:text-brand-hover"
-        >
-          选择文件
-        </button>
-      </div>
+      {kbQueueItems.length > 0 && (
       <div className="flex items-center justify-between gap-2 text-xs text-ink-secondary">
         <span>已启用 {enabledCount} / {documents.length} 篇</span>
         <Button variant="ghost" disabled={hasActiveUpload || !kbQueueItems.length}
@@ -328,6 +330,7 @@ export function DocumentManagerTab({
           {kbQueueItems.length > 0 && <span>({kbQueueItems.length})</span>}
         </Button>
       </div>
+      )}
       {queueOpen ? (
         <div
           data-testid="kb-upload-queue"
@@ -461,9 +464,10 @@ export function DocumentManagerTab({
               <thead className="bg-[#F8FAFD] text-[11.5px] font-semibold leading-[17px] text-ink-secondary dark:bg-canvas">
                 <tr>
                   <th className="px-[12px] py-[9px] font-semibold">文档名称</th>
-                  <th className="w-[84px] px-[4px] py-[9px] font-semibold">格式</th>
-                  <th className="w-[46px] px-[4px] py-[9px] font-semibold">切片</th>
-                  <th className="w-[88px] px-[8px] py-[9px] text-right font-semibold">操作 / 启用</th>
+                  <th className="w-[13%] py-[9px] font-semibold">切片数</th>
+                  <th className="w-[18%] py-[9px] font-semibold">更新时间</th>
+                  <th className="w-[15%] py-[9px] font-semibold">状态</th>
+                  <th className="w-9" aria-label="文档操作" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-hairline bg-surface">
@@ -493,7 +497,7 @@ export function DocumentManagerTab({
                     >
                       <td className="px-[12px] py-[8px]">
                         <div className="flex min-w-0 items-center gap-[9px]">
-                          <DocumentFormat3DIcon fileExt={doc.file_ext} filename={doc.filename} />
+                          <DocumentFormatIcon fileExt={doc.file_ext} filename={doc.filename} />
                           <div className="min-w-0 flex-1">
                             <div className="flex min-w-0 items-center gap-[5px]">
                               <button
@@ -509,14 +513,11 @@ export function DocumentManagerTab({
                                     : 'font-medium text-ink-primary group-hover:text-brand dark:group-hover:text-brand-hover',
                                 )}
                                 aria-label={`预览 ${doc.filename}`}
-                                title={doc.filename}
+                                title={doc.filename + ' · ' + subtitleParts.join(' · ')}
                               >
                                 {doc.filename}
                               </button>
-                              <DocumentStatusBadge doc={doc} />
-                            </div>
-                            <div className="mt-[1px] tabular-nums-strict truncate text-[10.5px] leading-[14px] text-ink-muted">
-                              {subtitleParts.join(' · ')}
+                              <span className="sr-only" data-testid={`doc-format-badge-${doc.id}`}>{formatMeta.label}</span>
                             </div>
                             {doc.status === 'failed' && doc.error_message ? (
                               <div className="mt-0.5 text-[11px] text-rose-700 dark:text-rose-300">
@@ -527,27 +528,20 @@ export function DocumentManagerTab({
                         </div>
                       </td>
 
-                      <td className="whitespace-nowrap px-[4px] py-[8px]">
-                        <span
-                          data-testid={`doc-format-badge-${doc.id}`}
-                          className={cn(
-                            'inline-flex items-center rounded-full border px-[6px] py-[1.5px] text-[10px] font-semibold leading-[14px]',
-                            formatMeta.badgeClass,
-                          )}
-                        >
-                          {formatMeta.label}
-                        </span>
+                      <td className="tabular-nums text-ink-secondary">{doc.chunk_count}</td>
+                      <td className="tabular-nums text-ink-secondary" title={doc.updated_at || doc.created_at}>{shortDate}</td>
+                      <td>
+                        <button type="button" role="switch" aria-checked={doc.enabled}
+                          aria-label={`启用文档 ${doc.filename}`}
+                          title={doc.enabled ? '停用文档' : '启用文档'}
+                          disabled={isRowBusy}
+                          onClick={event => { event.stopPropagation(); void onToggleEnabled(doc.id, !doc.enabled); }}
+                          className="inline-flex min-h-8 items-center rounded-md hover:bg-subtle">
+                          <DocumentStatusBadge doc={doc} />
+                        </button>
                       </td>
-
-                      <td className="tabular-nums-strict whitespace-nowrap px-[4px] py-[8px] text-[11.5px] leading-[16px] text-ink-secondary">
-                        {doc.chunk_count} 块
-                      </td>
-
-                      <td
-                        className="relative whitespace-nowrap px-[8px] py-[8px] text-right"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <div className="inline-flex items-center justify-end gap-[4px]">
+                      <td onClick={(e) => e.stopPropagation()}>
+                        <div className="inline-flex items-center">
                           <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <Button
@@ -557,37 +551,11 @@ export function DocumentManagerTab({
                               aria-label={`更多操作 ${doc.filename}`}
                               data-testid={`doc-menu-${doc.id}`}
                             >
-                              {busyAction ? <Loader2 size={16} className="animate-spin" /> : <MoreHorizontal size={18} />}
+                              {busyAction ? <Loader2 size={16} className="animate-spin" /> : <ChevronRight size={15} className={isSelected ? "text-brand" : "text-ink-muted"} />}
                             </Button>
                           </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-52">
-                            <DropdownMenuItem onSelect={() => void onPreview(doc.id)}>
-                              <Eye size={16} /> 预览原文
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              aria-label={`重解析 ${doc.filename}`}
-                              onSelect={() => void onReparse(doc.id)}
-                            >
-                              <RefreshCw size={16} /> 重新解析与索引
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem
-                              aria-label={`删除文档 ${doc.filename}`}
-                              onSelect={() => setConfirmDeleteDoc(doc)}
-                              className="text-status-danger focus:text-status-danger"
-                            >
-                              <Trash2 size={16} /> 删除文档
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
+                          {documentMenu(doc)}
                         </DropdownMenu>
-                          <Switch
-                            checked={doc.enabled}
-                            disabled={isRowBusy}
-                            aria-label={`启用文档 ${doc.filename}`}
-                            onCheckedChange={(checked) =>
-                              void onToggleEnabled(doc.id, checked)
-                            }
-                          />
                         </div>
                       </td>
                     </tr>
@@ -595,7 +563,7 @@ export function DocumentManagerTab({
                 })}
                 {filteredDocuments.length === 0 && (
                   <tr>
-                    <td colSpan={4} className="py-10 text-center text-sm text-ink-muted">
+                    <td colSpan={5} className="py-10 text-center text-sm text-ink-muted">
                       当前知识库没有匹配的文档，请尝试其他名称、版本或格式。
                     </td>
                   </tr>
@@ -606,6 +574,45 @@ export function DocumentManagerTab({
         </div>
       )}
 
+      <details
+        data-testid="kb-import-scope-card"
+        className="ling-kb-import text-[11.5px] leading-[18px] text-ink-secondary"
+      >
+        <summary title="导入说明与数据发送范围" className="cursor-pointer text-xs font-medium text-ink-secondary hover:text-brand">
+          <ShieldCheck size={14} className="mr-1 inline-block text-brand" />
+          <span>导入说明与数据发送范围</span>
+
+        </summary>
+        <p className="mt-0.5">
+          导入、重建索引或重新解析会逐块发送文档分块正文（含章节路径）至当前 Embedding 服务；自动抽取术语会发送文档分块摘录至当前解释大模型。热词不发送文档正文，不代表其它链路也不发送。
+        </p>
+        <p className="mt-0.5 text-[11px] text-ink-muted">
+          当前目标：向量模型 {resolveEmbeddingTarget(settings).label} · 解释大模型 {resolveLlmTarget(settings).label}
+        </p>
+        <DataSendScopeList
+          settings={settings}
+          mode="knowledge"
+          testIdPrefix="kb-import-scope"
+          className="mt-1.5 space-y-1.5"
+        />
+      {/* The entire workspace also accepts dropped documents. */}
+      <div className="flex items-center justify-between gap-2 rounded-[12px] border border-dashed border-[#BFDBFE] bg-[#F8FAFF] px-[13px] py-[8.5px] dark:border-callout-border dark:bg-surface">
+        <div className="flex min-w-0 flex-1 items-center gap-[8px] text-[12px] leading-[17px] text-ink-secondary">
+          <img src={iconUploadCloud} alt="" width={16} height={16} className="shrink-0" />
+          <span className="truncate">
+            拖拽文件上传 · 支持 {KB_ALLOWED_FILE_DISPLAY} · ≤ 50 MB
+          </span>
+        </div>
+        <button
+          type="button"
+          disabled={disabled || !kbId}
+          onClick={onRequestUpload}
+          className="shrink-0 whitespace-nowrap rounded-full bg-[#EFF6FF] px-[10px] py-[3px] text-[11.5px] font-semibold leading-[16px] text-brand transition-opacity hover:opacity-85 disabled:opacity-40 dark:bg-brand-soft dark:text-brand-hover"
+        >
+          选择文件
+        </button>
+      </div>
+      </details>
       {/* Delete Document Confirmation Dialog */}
       <Dialog
         open={Boolean(confirmDeleteDoc)}

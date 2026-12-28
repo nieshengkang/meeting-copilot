@@ -300,7 +300,14 @@ export function buildDataSendScopeRows(settings: AppSettings): DataSendScopeRow[
   ];
 }
 
+const serviceByScope: Partial<Record<DataSendScopeId, string>> = {
+  'audio-stream': 'asr',
+  'retrieval-query': 'embedding',
+  questions: 'llm',
+};
+
 export interface DataSendScopeListProps {
+  targetTestIdPrefix?: string;
   settings: AppSettings;
   mode?: 'all' | 'listening' | 'knowledge';
   testIdPrefix?: string;
@@ -312,6 +319,7 @@ export function DataSendScopeList({
   settings,
   mode = 'all',
   testIdPrefix = 'data-send-scope',
+  targetTestIdPrefix,
   className,
   variant = 'cards',
 }: DataSendScopeListProps) {
@@ -331,7 +339,10 @@ export function DataSendScopeList({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-medium text-ink-primary">{row.label}</span>
               <span className="text-[11.5px] text-ink-secondary">
-                发送至 <span data-testid={`${testIdPrefix}-${row.id}-target`} className="font-medium text-ink-primary">{row.target.label}</span>
+                发送至 <span data-testid={`${testIdPrefix}-${row.id}-target`} className="font-medium text-ink-primary">
+                  <span data-testid={targetTestIdPrefix && serviceByScope[row.id] ? `${targetTestIdPrefix}-${serviceByScope[row.id]}` : undefined}
+                    data-target-kind={row.target.kind}>{row.target.label}</span>
+                </span>
               </span>
             </div>
             <p className="mt-0.5 text-ink-secondary">{row.detail}</p>
@@ -362,6 +373,15 @@ export function DataSendScopeList({
   );
 }
 
+function FallbackNotice({ settings, testIdPrefix }: { settings: AppSettings; testIdPrefix: string }) {
+  const fallback = resolveLlmFallbackTarget(settings);
+  return fallback ? (
+    <div data-testid={`${testIdPrefix}-fallback`} className="border-t border-hairline py-2 text-[11.5px] text-ink-secondary">
+      备用解释大模型 {fallback.label}。仅在解释或重新生成超时、空答或输出不完整时，可能自动重试一次，向备用模型发送当前段、说话人、标题、滚动上下文和检索证据。
+    </div>
+  ) : null;
+}
+
 export interface DataSendTargetSummaryListProps {
   settings: AppSettings;
   testIdPrefix?: string;
@@ -382,12 +402,7 @@ export function DataSendTargetSummaryList({
     },
     { id: 'embedding', label: '向量模型（文档分块、知识库查询）', target: resolveEmbeddingTarget(settings) },
   ];
-  const fallback = resolveLlmFallbackTarget(settings);
-  const fallbackNotice = fallback ? (
-    <div data-testid={`${testIdPrefix}-fallback`} className="border-t border-hairline py-2 text-[11.5px] text-ink-secondary">
-      备用解释大模型 {fallback.label}。仅在解释或重新生成超时、空答或输出不完整时，可能自动重试一次，向备用模型发送当前段、说话人、标题、滚动上下文和检索证据。
-    </div>
-  ) : null;
+  const fallbackNotice = <FallbackNotice settings={settings} testIdPrefix={testIdPrefix} />;
   if (variant === 'rows') {
     return (
       <div className="rounded-[8px] bg-subtle/60 px-3.5 py-1.5 text-[12px] leading-[18px]">
@@ -450,16 +465,16 @@ export function PrivacyConsentModal({
 
   const modalNode = (
     <div
-      className="fixed inset-0 z-[65] flex items-center justify-center bg-[#14274b]/35 p-4 backdrop-blur-[4px] dark:bg-black/60"
+      className="fixed inset-0 z-[65] flex items-center justify-center bg-[#0c1f42]/30 p-4 backdrop-blur-[5px] dark:bg-black/60"
       role="dialog"
       aria-modal="true"
       aria-labelledby="privacy-consent-title"
       data-testid="privacy-consent-modal"
     >
-      <div className="flex max-h-[92vh] w-full max-w-[844px] flex-col rounded-[20px] border border-hairline bg-surface text-ink-primary shadow-modal">
-        <div className="flex items-center justify-between border-b border-hairline px-6 py-4">
+      <div className="ling-consent flex max-h-[94vh] w-full max-w-[844px] flex-col rounded-[20px] border border-hairline bg-surface text-ink-primary shadow-modal">
+        <div className="flex shrink-0 items-center justify-between px-6 pt-5">
           <div className="flex items-center gap-3">
-            <div className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[10px] bg-brand-soft">
+            <div className="flex shrink-0 items-center justify-center">
               <ShieldCheck size={21} className="text-brand" />
             </div>
             <div>
@@ -469,9 +484,6 @@ export function PrivacyConsentModal({
               >
                 首次监听隐私与合规提示
               </h2>
-              <p className="mt-0.5 text-xs text-ink-secondary">
-                开始实时音频监听前，请确认以下隐私保护与会议合规约定
-              </p>
             </div>
           </div>
           <button
@@ -484,27 +496,12 @@ export function PrivacyConsentModal({
           </button>
         </div>
 
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-[24px] py-[18px] text-sm text-ink-secondary">
-          <div className="rounded-[10px] bg-subtle px-[16px] py-3 text-[12.5px] leading-[20px] text-ink-primary">
-            <div className="flex items-center gap-1.5 font-bold text-ink-primary">
-              <ShieldCheck className="h-4 w-4 shrink-0 text-brand" />
-              <span>先看清数据发送范围，再开始监听</span>
-            </div>
-            <ul className="mt-2 space-y-1.5 text-[12px] leading-[19px] text-ink-secondary">
-              <li>
-                · <strong className="text-ink-primary">本地保存不等于本地处理</strong>
-                ：转写记录、声纹特征与知识库文件保存在您的本机，不做云端同步或多人共享；但下面的发送目标会按当前服务配置把相应内容发送出去。
-              </li>
-              <li>
-                · <strong className="text-ink-primary">默认不保存原始音频</strong>
-                ：监听流仅在内存中重采样并实时转写，绝不默认向硬盘保存录音文件；音频流仍会发送至当前语音识别服务。
-              </li>
-              <li>
-                · <strong className="text-ink-primary">按当前服务配置发送</strong>
-                ：目标与内容以本页「数据发送范围」为准，可在「系统设置 → 模型与服务商」修改服务商与 Base URL。
-              </li>
-            </ul>
-          </div>
+        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-6 py-3 text-sm text-ink-secondary">
+          <p className="text-[13px] leading-6">
+            <strong className="text-ink-primary">本地保存不等于本地处理。</strong>
+            转写、声纹特征和知识库文件保存在本机，不做云端同步。默认不保存原始音频，监听时音频流会送至当前语音识别服务。
+            如需更改发送目标，请前往「系统设置 → 模型与服务商」。
+          </p>
 
           <div data-testid="privacy-consent-data-scope" className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -518,19 +515,16 @@ export function PrivacyConsentModal({
                 当前服务配置：{configKindLabel}
               </span>
             </div>
-            <DataSendTargetSummaryList settings={settings} variant="rows" testIdPrefix="privacy-target" />
-            <p className="text-[11px] leading-[17px] text-ink-muted">
-              本次监听相关的发送项：
-            </p>
-            <DataSendScopeList settings={settings} mode="listening" variant="rows" className="ling-scope-list divide-y divide-hairline" testIdPrefix="privacy-send-scope" />
-            <p className="text-[11px] leading-[17px] text-ink-muted">
-              知识库操作（不在本次监听中发生）：
-            </p>
-            <DataSendScopeList settings={settings} mode="knowledge" variant="rows" className="ling-scope-list divide-y divide-hairline" testIdPrefix="privacy-send-scope" />
+            <DataSendScopeList settings={settings} targetTestIdPrefix="privacy-target" mode="listening" variant="rows" className="ling-scope-list divide-y divide-hairline" testIdPrefix="privacy-send-scope" />
+            <FallbackNotice settings={settings} testIdPrefix="privacy-target" />
+            <div className="rounded-xl bg-brand-soft px-3 py-2">
+              <h3 className="text-xs font-semibold text-ink-primary">知识库操作（不在本次监听中发生）</h3>
+              <DataSendScopeList settings={settings} mode="knowledge" variant="rows" className="ling-scope-list divide-y divide-hairline" testIdPrefix="privacy-send-scope" />
+            </div>
           </div>
 
-          <p className="text-[11px] leading-[17px] text-ink-muted">
-            完整说明见「帮助中心 → 隐私与安全」与「系统设置 → 系统诊断与安全 → 数据发送范围」。本说明不改变既有确认范围：仅在本次应用会话内有效，不持久化。
+          <p className="rounded-xl bg-subtle px-3 py-2 text-xs leading-[18px] text-ink-secondary">
+            仅在本次应用会话内有效，不持久化。完整说明见「帮助中心 → 隐私与安全」与「系统设置 → 系统诊断与安全 → 数据发送范围」。
           </p>
         </div>
 

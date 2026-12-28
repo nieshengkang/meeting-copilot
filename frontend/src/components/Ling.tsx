@@ -27,9 +27,9 @@ export const LingPortrait = memo(function LingPortrait({ pose }: Pick<LingProps,
     <div ref={stageRef} className="ling-portrait" aria-hidden="true">
       <svg className="ling-wave" viewBox="0 0 1200 340" preserveAspectRatio="none">
         <defs>
-          <linearGradient id={gradient}>
+          <linearGradient id={gradient} gradientUnits="userSpaceOnUse" x1="0" x2="1200">
             <stop stopColor="#96c8ff" stopOpacity="0" />
-            <stop offset=".4" stopColor="#73bbff" stopOpacity=".22" />
+            <stop offset=".43" stopColor="#73bbff" stopOpacity=".17" />
             <stop offset=".75" stopColor="white" stopOpacity=".9" />
             <stop offset="1" stopColor="#997aff" stopOpacity=".32" />
           </linearGradient>
@@ -48,10 +48,11 @@ export const LingPortrait = memo(function LingPortrait({ pose }: Pick<LingProps,
         </g>
       </svg>
       <span className="ling-orbit" />
-      <span className="ling-chip"><AudioLines size={30} /></span>
-      <span className="ling-chip ling-chip-right"><MessageSquareText size={25} /></span>
-      <Sparkle className="absolute left-[26%] top-[14%]" size={19} fill="currentColor" />
-      <Sparkle className="absolute right-[19%] top-[22%]" size={24} fill="currentColor" />
+      <span className="ling-chip"><AudioLines size={32} /></span>
+      <span className="ling-chip ling-chip-right"><MessageSquareText size={29} /></span>
+      <Sparkle className="absolute left-[24%] top-[14%]" size={19} fill="currentColor" />
+      <Sparkle className="absolute right-[12%] top-[22%]" size={29} fill="currentColor" />
+      <Sparkle className="absolute left-[16%] bottom-1/4" size={19} fill="currentColor" />
       <Ling pose={pose} size={340} />
     </div>
   );

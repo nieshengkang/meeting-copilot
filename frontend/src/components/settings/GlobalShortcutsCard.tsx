@@ -197,7 +197,7 @@ export function GlobalShortcutsCard({
       <div
         className={cn(
           'flex flex-wrap items-start justify-between gap-4',
-          embedded ? 'px-6 pb-2 pt-5' : 'border-b border-hairline px-6 py-4',
+          embedded ? 'items-center py-[17px]' : 'border-b border-hairline px-6 py-4',
         )}
       >
         <div className="min-w-0 flex-1">
@@ -228,7 +228,7 @@ export function GlobalShortcutsCard({
         </Button>
       </div>
 
-      <div className={cn('divide-y divide-hairline', embedded ? 'px-6 pb-3' : '')}>
+      <div className={cn('divide-y divide-hairline', embedded ? 'border-t border-hairline' : '')}>
         {items.map((item) => {
           const isRecording = recordingId === item.id;
           return (
@@ -237,7 +237,7 @@ export function GlobalShortcutsCard({
               data-testid={`global-shortcut-row-${item.id}`}
               className={cn(
                 'flex flex-wrap items-center justify-between gap-3 py-3 transition-colors',
-                embedded ? '' : 'px-6',
+                embedded ? 'min-h-[67px]' : 'px-6',
                 item.conflict ? 'bg-danger-soft/50' : '',
               )}
             >
@@ -252,7 +252,7 @@ export function GlobalShortcutsCard({
                 ) : null}
               </div>
 
-              <div className="flex shrink-0 items-center gap-3">
+              <div className="flex shrink-0 flex-row-reverse items-center gap-3">
                 <button
                   type="button"
                   data-testid={`record-shortcut-${item.id}`}
@@ -260,7 +260,7 @@ export function GlobalShortcutsCard({
                   disabled={saving || !canRecord}
                   onClick={() => setRecordingId(isRecording ? null : item.id)}
                   className={cn(
-                    'inline-flex h-[26px] items-center rounded-[6px] border px-2.5 font-mono text-[11.5px] font-medium leading-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30',
+                    'inline-flex h-[34px] min-w-[140px] items-center justify-center rounded-lg border px-3 text-[13px] font-medium leading-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/30',
                     isRecording
                       ? 'border-brand bg-brand-soft text-brand'
                       : item.conflict

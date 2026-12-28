@@ -1,8 +1,8 @@
+import type { ReactNode } from 'react';
 import type { ThemeMode } from '../../stores/themeStore';
 import { Badge, Switch } from '../ui';
 import { GlobalShortcutsCard } from './GlobalShortcutsCard';
 import {
-  SettingsGroup,
   SettingsKeyCap,
   SettingsPageHeader,
   SettingsRow,
@@ -52,6 +52,7 @@ const IN_APP_SHORTCUTS: ReadonlyArray<{
 ];
 
 export interface AppearanceSettingsPanelProps {
+  saveButton?: ReactNode;
   theme: ThemeMode;
   sidebarCollapsed: boolean;
   onChangeTheme: (theme: ThemeMode) => void;
@@ -59,6 +60,7 @@ export interface AppearanceSettingsPanelProps {
 }
 
 export function AppearanceSettingsPanel({
+  saveButton,
   theme,
   sidebarCollapsed,
   onChangeTheme,
@@ -71,84 +73,79 @@ export function AppearanceSettingsPanel({
         description="调整界面明暗外观、侧栏布局与常用快捷键"
       />
 
-      <SettingsSurface>
-        {/* Group 1: 界面外观 */}
-        <SettingsGroup title="界面外观" contentClassName="mt-1">
-          <div className="divide-y divide-hairline">
-            <SettingsRow
-              label="主题模式"
-              description="实时同步至主窗口与置顶悬浮窗。"
-              control={
-                <SettingsSegmented
-                  ariaLabel="外观主题模式"
-                  value={theme}
-                  onChange={onChangeTheme}
-                  options={THEME_OPTIONS.map((opt) => ({
-                    value: opt.value,
-                    testId: `settings-theme-${opt.value}`,
-                    label: (
-                      <>
-                        <span
-                          className={`inline-block h-[10px] w-[10px] shrink-0 rounded-full border ${opt.swatchClass}`}
-                          aria-hidden="true"
-                        />
-                        <span>{opt.label}</span>
-                      </>
-                    ),
-                  }))}
-                />
-              }
+      <SettingsSurface className="ling-settings-list ling-shortcuts-list">
+        <SettingsRow
+          label="工作区外观"
+          description="实时同步至主窗口与置顶悬浮窗。"
+          control={
+            <SettingsSegmented
+              ariaLabel="外观主题模式"
+              value={theme}
+              onChange={onChangeTheme}
+              options={THEME_OPTIONS.map((opt) => ({
+                value: opt.value,
+                testId: `settings-theme-${opt.value}`,
+                label: (
+                  <>
+                    <span
+                      className={`inline-block h-[10px] w-[10px] shrink-0 rounded-full border ${opt.swatchClass}`}
+                      aria-hidden="true"
+                    />
+                    <span>{opt.label}</span>
+                  </>
+                ),
+              }))}
             />
+          }
+        />
 
-            <SettingsRow
-              label="收起左侧主导航栏"
-              description="折叠为紧凑图标栏，扩大主界面内容视野。"
-              control={
-                <Switch
-                  data-testid="settings-sidebar-collapse-switch"
-                  checked={sidebarCollapsed}
-                  onCheckedChange={onChangeSidebarCollapsed}
-                  aria-label="收起左侧主导航栏"
-                />
-              }
-            />
-          </div>
-        </SettingsGroup>
-
-        {/* Group 2: 全局快捷键（嵌入式渲染，零卡中卡） */}
         <GlobalShortcutsCard embedded />
-
-        {/* Group 3: 应用内快捷键 */}
-        <SettingsGroup title="应用内快捷键" contentClassName="mt-1">
-          <div className="divide-y divide-hairline">
-            {IN_APP_SHORTCUTS.map((sc) => (
-              <div
-                key={sc.action}
-                className="flex flex-wrap items-center justify-between gap-3 py-2.5"
-              >
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[13px] font-medium text-ink-primary">
-                    {sc.action}
-                  </span>
-                  <Badge variant="default" size="sm">
-                    {sc.scope}
-                  </Badge>
-                </div>
-                <div className="flex shrink-0 items-center gap-1">
-                  {sc.keys.map((k, idx) => (
-                    <span key={k} className="inline-flex items-center gap-1">
-                      {idx > 0 ? (
-                        <span className="text-[11px] text-ink-muted">+</span>
-                      ) : null}
-                      <SettingsKeyCap>{k}</SettingsKeyCap>
-                    </span>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        </SettingsGroup>
       </SettingsSurface>
+      <div className="flex flex-wrap items-start justify-between gap-2 px-px py-[3px]">
+        <details className="ling-settings-more min-w-0 flex-1">
+          <summary className="leading-9">侧栏与应用内快捷键</summary>
+          <SettingsRow
+            label="收起左侧主导航栏"
+            description="折叠为紧凑图标栏，扩大主界面内容视野。"
+            control={
+              <Switch
+                data-testid="settings-sidebar-collapse-switch"
+                checked={sidebarCollapsed}
+                onCheckedChange={onChangeSidebarCollapsed}
+                aria-label="收起左侧主导航栏"
+              />
+            }
+          />
+            <div className="divide-y divide-hairline">
+              {IN_APP_SHORTCUTS.map((sc) => (
+                <div
+                  key={sc.action}
+                  className="flex flex-wrap items-center justify-between gap-3 py-2.5"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[13px] font-medium text-ink-primary">
+                      {sc.action}
+                    </span>
+                    <Badge variant="default" size="sm">
+                      {sc.scope}
+                    </Badge>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {sc.keys.map((k, idx) => (
+                      <span key={k} className="inline-flex items-center gap-1">
+                        {idx > 0 ? (
+                          <span className="text-[11px] text-ink-muted">+</span>
+                        ) : null}
+                        <SettingsKeyCap>{k}</SettingsKeyCap>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+        </details>
+        {saveButton}
+      </div>
     </div>
   );
 }

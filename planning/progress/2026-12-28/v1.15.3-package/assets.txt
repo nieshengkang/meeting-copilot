@@ -1,0 +1,13 @@
+== ensure-update-assets ==
+Installer  : .\frontend\release\Meeting-Copilot-Setup-1.15.3-x64.exe
+  size     : 274976345 bytes
+  SHA512   : H/GWh7jq2adW/Vrbs7CM0x+zh5sd8gjIaw8bYEpIFvGuo9P4iX7bvLNqgoB23tfK8S7C3QIZMgmfYLu913VUBA==
+  SHA256   : 5E457B25EB8B0FA253F76018DCA172D1E1A54F8F3DA8778395C0A911A8B08494
+BlockMap   : .\frontend\release\Meeting-Copilot-Setup-1.15.3-x64.exe.blockmap
+  size     : 287025 bytes
+  SHA512   : 9v0Khal8A7Ae9gdcpliIEaDid6nrawRbAGm7DuM5Xi2rRXXWpP6nHXbuKFJuZ7jjHAGPudV+/Gidvs2cRKK95w==
+LatestYml  : .\frontend\release\latest.yml
+  action   : 保留（electron-builder 产出，指向当前安装包）
+  SHA512   : lzPdAIZw5kCN2zVLFLbjeq5Bs24EoEDWpGlwx+thoXHhRM/yRK4VIZmW+BkCcFlcSRs7Puelj0QpdOExjgEakg==
+
+RESULT: OK（更新资产就绪）

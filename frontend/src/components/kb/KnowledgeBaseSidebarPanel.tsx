@@ -230,6 +230,14 @@ export function KnowledgeBaseSidebarPanel({
 
   return (
     <>
+      <label className="ling-kb-switch">
+        <Library size={16} />切换知识库<ChevronDown size={14} />
+        <select aria-label="切换知识库" value={selectedKbId ?? ''} disabled={disabled || !kbs.length}
+          onChange={event => onSelectKb(event.target.value)}>
+          {!selectedKbId && <option value="">选择知识库</option>}
+          {kbs.map(kb => <option key={kb.id} value={kb.id}>{kb.name}</option>)}
+        </select>
+      </label>
       <details
         ref={picker}
         className="ling-kb-picker"
@@ -240,11 +248,7 @@ export function KnowledgeBaseSidebarPanel({
           }
         }}
       >
-        <summary>
-          <Library size={16} />
-          切换知识库
-          <ChevronDown size={14} />
-        </summary>
+        <summary>管理库</summary>
         <aside aria-label="知识库列表" data-testid="kb-sidebar-panel" className="ling-kb-list">
       {/* Top Section: Header + KB Cards */}
       <div className="flex min-h-0 flex-1 flex-col gap-[10px]">
@@ -468,17 +472,17 @@ export function KnowledgeBaseSidebarPanel({
         );
       })() : null}
 
-        </aside>
-      </details>
       <Button
         data-testid="kb-create-open-btn"
         disabled={disabled}
-        onClick={() => setCreateOpen(true)}
+        onClick={() => { dismissPicker(); setCreateOpen(true); }}
         aria-label="新建知识库"
       >
-        <Plus size={16} />新建库
+        <Plus size={16} />新建知识库
       </Button>
 
+        </aside>
+      </details>
       {/* Create KB Dialog */}
       <Dialog
         open={createOpen}

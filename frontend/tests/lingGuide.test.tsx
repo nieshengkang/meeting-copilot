@@ -93,6 +93,7 @@ describe('从引导与帮助进入设置', () => {
 
   function openHelpAction(tab: string, action: string) {
     fireEvent.keyDown(window, { key: 'F1' });
+    fireEvent.click(screen.getByTestId('help-browse'));
     const help = within(screen.getByTestId('help-center-modal'));
     fireEvent.click(help.getByRole('tab', { name: tab }));
     fireEvent.click(help.getByRole('button', { name: action }));
@@ -111,7 +112,7 @@ describe('从引导与帮助进入设置', () => {
 
   it('首次欢迎页与会前清单的声音检查都定位至音频设置', () => {
     const welcome = within(screen.getByTestId('first-launch-welcome'));
-    fireEvent.click(welcome.getByRole('button', { name: /检查声音来源/ }));
+    fireEvent.click(welcome.getByRole('button', { name: /检查系统回采/ }));
     expect(screen.getByTestId('settings-panel-audio')).toBeVisible();
     expect(screen.queryByTestId('product-tour-modal')).not.toBeInTheDocument();
     fireEvent.keyDown(window, { key: '1', ctrlKey: true });

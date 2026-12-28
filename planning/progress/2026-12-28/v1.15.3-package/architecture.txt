@@ -1,0 +1,8 @@
+Architecture Gate — root: .
+  [PASS] NO_WILDCARD_BIND: checked 93 file(s), 0 violation(s)
+  [PASS] NO_CROSS_DOMAIN_IMPORT: checked 38 file(s), 0 violation(s)
+  [PASS] NO_API_DIRECT_SQLITE: checked 15 file(s), 0 violation(s)
+  [PASS] NO_PROVIDER_IMPORT_API: checked 12 file(s), 0 violation(s)
+  [PASS] NO_RENDERER_NODE_IMPORT: checked 106 file(s), 0 violation(s)
+
+Architecture gate PASSED: 5 checked rule(s), 0 skipped, 0 violations.
