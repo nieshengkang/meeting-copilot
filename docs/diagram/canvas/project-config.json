@@ -1,0 +1,450 @@
+{
+  "project": {
+    "name": "Meeting Copilot",
+    "brandShort": "Meeting Copilot · 研发全景",
+    "tagline": "开腾讯会议需求评审时，实时把业务发言翻译成大白话，对照本地历史 PRD 标注出处并提示可提问题。",
+    "scenario": "Windows 桌面端本地运行：双路音频采集（他人 / 我）→ 实时流式转写与声纹分离 → 四块结构化人话解释与会中追问 → 会后纪要、导出与知识库沉淀。",
+    "positioningNote": "纯本地桌面应用（无云端账号体系、不接腾讯会议官方 API、不录像、默认不存原始音频）。",
+    "repo": "nieshengkang/meeting-copilot",
+    "branches": ["develop", "main"],
+    "defaultBranch": "develop",
+    "releaseBranch": "main",
+    "timezone": "Asia/Shanghai",
+    "canvasOutputName": "MeetingCopilot_AI研发文件全景",
+    "assets": {
+      "brandEmblem": "frontend/src/assets/xiaoqi/brand-emblem.png",
+      "heroArt": "frontend/src/assets/xiaoqi/s05-hero-orb-art.png",
+      "heroBg": "docs/diagram/canvas/hero-wave.svg"
+    }
+  },
+  "sync": {
+    "intervalSeconds": 120,
+    "probeSeconds": 4,
+    "heartbeatSeconds": 30,
+    "staleSeconds": 360,
+    "storeFolder": "MeetingCopilotCanvas",
+    "snapshotDir": "tmp/mc-canvas",
+    "keepSnapshots": 2
+  },
+  "stages": [
+    "需求与设计",
+    "桌面端 / UI",
+    "本地后端 / 存储",
+    "AI / 外部服务",
+    "真实联调",
+    "环境 / 真机验收"
+  ],
+  "stageDescriptions": {
+    "需求与设计": "SSOT / PRD / 增量裁决 / Figma 与 UI 规范是否落盘并获批。",
+    "桌面端 / UI": "Electron 壳层、React 界面与前端单测/构建是否落地。",
+    "本地后端 / 存储": "Python FastAPI 接口、领域服务、SQLite / LanceDB 存储与冻结冒烟。",
+    "AI / 外部服务": "真实云端 ASR / LLM / Embedding、ONNX 模型或外部更新/签名服务接入情况。",
+    "真实联调": "真实桌面端连接真实声卡、真实云端 Key、真实存储或真实客户端的闭环证据。",
+    "环境 / 真机验收": "在真实 Windows 安装态、真实会议场景与人工检查下的最终验收结论。"
+  },
+  "workflowStages": [
+    {"t": "产品需求与基线", "d": "SSOT / PRD 与增量裁决", "why": "SSOT 是最高优先级业务真相源，增量变更必须写入 10~22 号裁决补充，AI 不得私自扩范围。", "g": 0, "patterns": ["^docs/00-ssot/", "^docs/01-prd/", "^README\\.md$"]},
+    {"t": "契约与变更申请", "d": "CCR 与 API / Schema 契约", "why": "修改 REST / WS / SQLite Schema / 开关前先提交 CCR 并登记待裁决项。", "g": 0, "patterns": ["^planning/ccr/", "^docs/04-api/", "^docs/03-database/"]},
+    {"t": "设计与 UI 规范", "d": "UI 规范 v1.2 与视觉资产", "why": "记录浅/暗设计令牌、8 屏布局、引导文案与图标 SVG 资源。", "g": 0, "patterns": ["^docs/02-architecture/", "^frontend/src/assets/", "^design-system/"]},
+    {"t": "治理与协作规范", "d": "AGENTS / 所有权 / 协议", "why": "约束模块边界、权限红线、并行 Worktree 协作与角色职责。", "g": 1, "patterns": ["^AGENTS\\.md$", "^WORK_EXECUTION_PROTOCOL\\.md$", "^HUMAN-CTO-GUIDE\\.md$", "^\\.ai/", "^\\.github/(CODEOWNERS|PULL_REQUEST_TEMPLATE|ISSUE_TEMPLATE)"]},
+    {"t": "波次计划与台账", "d": "WORK_STATE / Issue / 阻断", "why": "唯一当前状态入口 WORK_STATE、任务主台账 ISSUE_CATALOG、OPEN_DECISIONS 与各波次计划。", "g": 1, "patterns": ["^WORK_STATE\\.md$", "^planning/(WAVE_|W0_|AI_TEAM_|BLOCKED_|OPEN_DECISIONS|ISSUE_CATALOG|DAILY_STATUS)", "^planning/issues/", "^planning/history/"]},
+    {"t": "环境与构建打包", "d": "脚本 / 冻结 / 安装包", "why": "PyInstaller 冻结、NSIS 安装包、声纹模型下载校验、更新资产核验与 Worktree 脚本。", "g": 1, "patterns": ["^scripts/", "^backend/meeting_copilot_backend\\.spec$", "^backend/pyproject\\.toml$", "^backend/entry_packaged\\.py$", "^frontend/(package|tsconfig|vite|tailwind|postcss|electron-builder)", "^start-desktop\\.bat$", "^\\.gitattributes$", "^\\.gitignore$"]},
+    {"t": "后端服务与存储", "d": "FastAPI / SQLite / LanceDB", "why": "本地 127.0.0.1 服务、知识库解析分块、实时采集、声纹分离、解释追问、纪要导出与 MCP。", "g": 2, "patterns": ["^backend/app/"]},
+    {"t": "桌面前端与壳层", "d": "Electron / React / 状态管理", "why": "无边框桌面窗口、DPAPI 密钥库、系统托盘、自动更新、会议工作台与悬浮窗。", "g": 2, "patterns": ["^frontend/electron/", "^frontend/src/", "^frontend/public/"]},
+    {"t": "测试与质量门禁", "d": "单测 / E2E / 架构 / 评测", "why": "5 条静态架构门禁、检索评测工具、后端/前端单测与真实子进程跨进程契约冒烟。", "g": 2, "patterns": ["^tools/", "^e2e/", "^backend/tests/", "^frontend/tests/", "^docs/07-testing/", "^docs/08-engineering/"]},
+    {"t": "CI 与部署运维", "d": "GitHub Actions / Runbook", "why": "PR 路径过滤与 push 全量 CI 配置、部署 Runbook 与 MCP 客户端配置指南。", "g": 3, "patterns": ["^\\.github/workflows/", "^docs/09-deployment/"]},
+    {"t": "验收报告与证据", "d": "验收 / 抽查 / 回归记录", "why": "各波次验收报告、Anti-Fake 边界披露、真机诊断包抽查与基准评测报告。", "g": 3, "patterns": ["^planning/progress/.*(ACCEPTANCE|REPORT|CHECK|VERIFICATION|REVIEW|FINDINGS|SCREENING|SCENARIOS|CLOSEOUT|SPIKE)"]},
+    {"t": "发布与过程资料", "d": "Release Notes / 截图原型", "why": "v1.0.0 ~ v1.12.2 发布说明、历史原型图集与过程附件。", "g": 3, "patterns": ["^planning/progress/"]}
+  ],
+  "quickSources": [
+    {"label": "项目状态", "path": "WORK_STATE.md", "icon": "flag"},
+    {"label": "业务基线 SSOT", "path": "docs/00-ssot/01-SSOT-Meeting-Copilot-v1.0.md", "icon": "book"},
+    {"label": "待决事项", "path": "planning/OPEN_DECISIONS.md", "icon": "alert"},
+    {"label": "UI 规范 v1.2", "path": "docs/02-architecture/03-企业级UI设计规范-v1.2.md", "icon": "layers"},
+    {"label": "测试矩阵", "path": "docs/07-testing/README.md", "icon": "check"},
+    {"label": "部署 Runbook", "path": "docs/09-deployment/01-上线部署Runbook-v1.0.md", "icon": "rocket"}
+  ],
+  "nonGoals": [
+    "不接腾讯会议官方 API / 不做机器人入会",
+    "不支持 macOS / Linux（仅 Windows 10 21H2+ / 11 x64）",
+    "不做账号体系、多人协作或云端同步",
+    "不做外语实时翻译、不对会议录像"
+  ],
+  "features": [
+    {
+      "id": "desktop-shell",
+      "name": "桌面壳层与启动体验",
+      "icon": "monitor",
+      "color": "blue",
+      "summary": "无边框桌面窗、520×340 启动加载窗（浅/暗双主题 + 4 个真实阶段）、首次沉浸式欢迎页、全应用统一骨架屏、系统托盘防丢录、全局快捷键与 DPAPI 加密密钥存储。",
+      "taskIds": ["M1-BE-001", "M1-FE-001", "M6-UI-001", "M8-FE-002", "M8-FE-003", "M8-FE-005", "M15-UX-001", "M15-FE-001", "M15-FE-002", "M15-FE-003", "M15-QA-001"],
+      "keyFiles": [
+        ["桌面主进程与托盘/快捷键", "frontend/electron/main.ts", "electron"],
+        ["DPAPI 加密密钥库", "frontend/electron/secretStore.ts", "electron"],
+        ["Python 子进程管理", "frontend/electron/backendManager.ts", "electron"],
+        ["启动加载页（零脚本 CSP）", "frontend/public/splash.html", "frontend"],
+        ["首次欢迎引导页", "frontend/src/components/FirstLaunchWelcome.tsx", "frontend"],
+        ["统一骨架屏原语", "frontend/src/components/ui/Skeleton.tsx", "frontend"],
+        ["本地核心通信契约", "docs/04-api/01-Local-Core-Contract-v0.1.md", "contract"],
+        ["Wave 15 验收报告", "planning/progress/2026-12-06/wave-15-loading-first-launch/ACCEPTANCE_REPORT.md", "evidence"]
+      ],
+      "blocker": "启动窗与欢迎页的人工目视检查需核对桌面验收记录。",
+      "blockerStage": 5,
+      "cells": [
+        {"tone": "done", "text": "已批准", "note": "12 号、18 号增量裁决与 UI 规范 v1.2 已落盘；Screen N/O/P 设计稿已由 CTO 视觉确认。", "tasks": ["M15-UX-001"], "docs": [["18 号裁决", "docs/01-prd/18-Wave15-启动加载与首次进入体验升级增量裁决-v1.0.md"], ["UI 规范 v1.2", "docs/02-architecture/03-企业级UI设计规范-v1.2.md"]], "done": ["Figma Screen N/O/P 全矢量定稿", "明确浅/暗主题同步与不连弹规则"], "todo": [], "verifiedIn": "v1.8.0", "next": "保持与 UI 规范一致。"},
+        {"tone": "done", "text": "已合入", "note": "无边框壳层、托盘 4 态菜单、6 组全局快捷键、启动窗 4 真实阶段、12 个骨架原语、沉浸式欢迎页，以及 PR #122（3fbd8bc）的退出清理与统一授权改造均已合入 develop（四轮独立复核「建议合并」、CI 8/8 绿）。", "tasks": ["M1-FE-001", "M6-UI-001", "M8-FE-002", "M8-FE-003", "M8-FE-005", "M15-FE-001", "M15-FE-002", "M15-FE-003", "M21-FE-002", "M21-OPS-001"], "docs": [["桌面主进程", "frontend/electron/main.ts"], ["启动加载页", "frontend/public/splash.html"], ["Wave 21-R2 整改报告", "planning/progress/2026-12-22/wave-21-r2/WAVE_21_R2_REWORK_REPORT.md"]], "done": ["frontend 397 passed / e2e 34 passed", "PR #122 退出清理与 R2/F5 回归已合入 develop", "splash.html 零脚本零外链 CSP"], "todo": [], "verifiedIn": "v1.12.2", "next": "裁决 D1、修复 M21-OPS-001 并完成 ISSUE_CATALOG 结案与 M21-QA-002 真机回归。"},
+        {"tone": "done", "text": "已合入", "note": "127.0.0.1 随机端口、启动 Token 鉴权、密钥内存下发与健康检查已完成，PR #122（3fbd8bc）对 main.py 仅 +9 行接线同步已合入 develop（CI 8/8 绿）。", "tasks": ["M1-BE-001"], "docs": [["后端入口", "backend/app/main.py"], ["本地核心契约", "docs/04-api/01-Local-Core-Contract-v0.1.md"], ["Wave 21-R2 整改报告", "planning/progress/2026-12-22/wave-21-r2/WAVE_21_R2_REWORK_REPORT.md"]], "done": ["禁止监听 0.0.0.0", "除 health 外全接口校验 Token", "PR #122 合入后 backend 638 passed"], "todo": [], "verifiedIn": "v1.12.2", "next": "维持安全门禁回归。"},
+        {"tone": "na", "text": "不适用", "note": "本模块为本地桌面壳层与进程管理，不直接依赖外部云端 AI 服务。", "tasks": [], "docs": [["本地核心契约", "docs/04-api/01-Local-Core-Contract-v0.1.md"]], "done": [], "todo": [], "verifiedIn": "v1.12.2", "next": "无需接入外部 AI。"},
+        {"tone": "done", "text": "已联调", "note": "跨进程 Electron ↔ Python 拉起、DPAPI 密钥同步与 Wave 8 托盘/快捷键已通过真实桌面联调。", "tasks": ["M1-FE-001", "M8-FE-003", "M8-FE-005"], "docs": [["Wave 8 验收报告", "planning/progress/2026-11-24/wave-8-p0-ux-redesign/E2E-REPORT.md"]], "done": ["BackendManager 真实拉起 Python", "2026-11-25 人工 CTO 实测托盘/快捷键通过"], "todo": [], "verifiedIn": "v1.2.0", "next": "按 M21-QA-002 真机回归退出清理与重启分支。"},
+        {"tone": "review", "text": "待目检", "note": "Wave 15 验收报告明确披露：新版启动窗浅/暗主题记忆、4s 慢启动与欢迎页尚未完成真实双击桌面目视巡检。", "tasks": ["M15-QA-001"], "docs": [["Wave 15 报告 §4", "planning/progress/2026-12-06/wave-15-loading-first-launch/ACCEPTANCE_REPORT.md"]], "done": ["自动化与冻结冒烟 12/12 通过"], "todo": ["双击安装包或 start-desktop.bat 实机抽查浅/暗启动窗、欢迎页与骨架切换"], "verifiedIn": "v1.12.2", "next": "由项目负责人抽查并归档截图证据。"}
+      ]
+    },
+    {
+      "id": "audio-asr",
+      "name": "双路音频与实时转写",
+      "icon": "mic",
+      "color": "teal",
+      "summary": "Windows WASAPI 双路采集（Loopback=他人、麦克风=我，16kHz/40ms PCM），支持火山引擎豆包 Seed-ASR（主力推荐）、阿里云百炼 Paraformer/Qwen3 与腾讯云实时 ASR，并自动聚合三级动态热词。",
+      "taskIds": ["M3-BE-001", "M3-FE-001", "M3-QA-001", "M9-BE-001", "M9-FE-001", "M9-QA-001", "M12-BE-001", "M12-BE-002", "M12-FE-001", "M12-QA-001", "M16-BE-003", "M17-BE-003"],
+      "keyFiles": [
+        ["实时音频与转写服务", "backend/app/domain/realtime/service.py", "backend"],
+        ["WASAPI 双路采集", "backend/app/providers/audio_wasapi.py", "ai"],
+        ["豆包 Seed-ASR 接入", "backend/app/providers/volcengine_asr.py", "ai"],
+        ["百炼实时 ASR 接入", "backend/app/providers/dashscope_asr.py", "ai"],
+        ["腾讯实时 ASR 接入", "backend/app/providers/tencent_asr.py", "ai"],
+        ["实时音频契约", "docs/04-api/03-Realtime-Audio-ASR-Contract-v0.1.md", "contract"],
+        ["Wave 9 真实链路台账", "planning/progress/2026-11-25/production-realtime/READINESS_AND_ACCEPTANCE_REPORT.md", "evidence"],
+        ["Wave 12 验收报告", "planning/progress/2026-12-03/wave-12-volcengine-asr-hotwords/ACCEPTANCE_REPORT.md", "evidence"]
+      ],
+      "blocker": "豆包 Seed-ASR 与腾讯 ASR 真实云端 Key 尚未联调；Wave 9 桌面实测未对麦克风说话（mic 0 条）。",
+      "blockerStage": 3,
+      "cells": [
+        {"tone": "done", "text": "已批准", "note": "SSOT、13 号生产化裁决与 16 号豆包大模型 ASR/动态热词裁决均已批准；VAD 静音门控（OD-031）与本地 ASR（OD-032）保持 OPEN 未入实现。", "tasks": ["M9-BE-001", "M12-BE-001", "M16-BE-003"], "docs": [["13 号裁决", "docs/01-prd/13-Wave9-生产化真实链路增量裁决-v1.0.md"], ["16 号裁决", "docs/01-prd/16-Wave12-大模型实时ASR替换与动态热词增量裁决-v1.0.md"], ["VAD Spike 报告", "planning/progress/2026-12-12/wave-16-vad-gating/SPIKE_REPORT.md"]], "done": ["双路采样与反静默降级规则已锁定", "热词上限 100 词且禁发正文"], "todo": ["OD-031 / OD-032 仍待后续裁决"], "verifiedIn": "v1.12.2", "next": "保持默认不启用 VAD 与本地 ASR。"},
+        {"tone": "done", "text": "已合入", "note": "实时转写面板、双路音量条、豆包/千问配置卡片、开会前置拦截、实时链路状态条，以及 PR #122（3fbd8bc）的统一授权与云端数据范围提示均已合入 develop（frontend 397 passed）。", "tasks": ["M3-FE-001", "M9-FE-001", "M12-FE-001", "M21-FE-001", "M21-FE-007"], "docs": [["会议页", "frontend/src/pages/MeetingPage.tsx"], ["设置页", "frontend/src/pages/SettingsPage.tsx"], ["Wave 21-R2 整改报告", "planning/progress/2026-12-22/wave-21-r2/WAVE_21_R2_REWORK_REPORT.md"]], "done": ["生产态隐藏 Mock 入口", "支持回放与真实采集区分徽标", "PR #122 统一授权与启动错误解锁（R7/F1/F8）已合入"], "todo": [], "verifiedIn": "v1.12.2", "next": "完成 D2 核定、台账结案及 M21-QA-002 真机四入口授权回归。"},
+        {"tone": "done", "text": "已合入", "note": "WASAPI 生命周期修复、三级动态热词聚合、腾讯重连时间锚点、WS 端点防劫持，以及 PR #122（3fbd8bc + f720560）的 ASR 停止末句排空、共用时间轴、有界队列超时告警与 DashScope task-failed 竞态修复均已合入 develop（backend 638 passed）。", "tasks": ["M3-BE-001", "M9-BE-001", "M12-BE-002", "M17-BE-003", "M21-BE-003", "M21-BE-005", "M21-BE-009"], "docs": [["实时服务", "backend/app/domain/realtime/service.py"], ["Wave 12 报告", "planning/progress/2026-12-03/wave-12-volcengine-asr-hotwords/ACCEPTANCE_REPORT.md"], ["Wave 21-R2 整改报告", "planning/progress/2026-12-22/wave-21-r2/WAVE_21_R2_REWORK_REPORT.md"]], "done": ["重采样 16kHz/40ms", "禁止生产静默降级 Mock", "零 .wav/.pcm 落盘", "PR #122 R1/R8/F4/F7 排空与超时告警已合入"], "todo": [], "verifiedIn": "v1.12.2", "next": "裁决 D1/D6 并执行 M21-QA-002 真实声卡与云端 ASR 验收。"},
+        {"tone": "draft", "text": "部分已通", "note": "阿里云百炼 paraformer-realtime-v2 已实测通过；火山豆包 Seed-ASR 与腾讯云 ASR 真实云端 Key 尚未在桌面实测（自动化仅用环回协议桩）。", "tasks": ["M12-BE-001", "M17-BE-003"], "docs": [["Wave 12 报告 §3", "planning/progress/2026-12-03/wave-12-volcengine-asr-hotwords/ACCEPTANCE_REPORT.md"], ["Wave 17 报告 §5", "planning/progress/2026-12-12/wave-17-acceptance/ACCEPTANCE_REPORT.md"]], "done": ["百炼 Paraformer 真实云端环回转写通过（Wave 9）"], "todo": ["火山豆包真实 APP ID / Access Token 实测", "腾讯 ASR 真实 Key 与时间锚点标定（M17-QA-003 AC-4）"], "verifiedIn": "v1.6.0", "next": "在桌面端填入真实豆包与腾讯 Key 执行「测试 ASR 连接」与短会验证。"},
+        {"tone": "draft", "text": "环回已通", "note": "2026-11-25 完成独立 5s WASAPI 双路硬件采集（0 崩溃）与桌面端 Loopback 6 条真实转写；但未对着麦克风说话（mic 0 条）。", "tasks": ["M9-QA-001"], "docs": [["Wave 9 验收台账", "planning/progress/2026-11-25/production-realtime/READINESS_AND_ACCEPTANCE_REPORT.md"]], "done": ["Loopback 真实声卡→百炼→SQLite 闭环", "0 APPCRASH、0 密钥泄漏"], "todo": ["桌面实测补录麦克风通道定稿（full_live_meeting_e2e_verified 仍为 false）"], "verifiedIn": "v1.3.0", "next": "开一次短会同时说麦克风并重跑 verify_windows_live_readiness.py。"},
+        {"tone": "review", "text": "待补测", "note": "缺少双路齐发（含麦克风说话）与豆包 Seed-ASR 真机短会验收证据；腾讯 ASR 时间语义标定按 2026-12-23 CTO 指示暂缓（主力用豆包，NOT_EXECUTED）。", "tasks": ["M9-QA-001", "M17-QA-003"], "docs": [["M17-QA-003 任务卡", "planning/issues/wave-17/M17-QA-003.md"]], "done": [], "todo": ["补充豆包实时会议与双路麦克风验收", "腾讯 ASR 时间语义暂缓（DEFERRED / NOT_EXECUTED，如需再补）"], "verifiedIn": "v1.12.2", "next": "由人工 CTO 安排豆包双路短会验收。"}
+      ]
+    },
+    {
+      "id": "diarization",
+      "name": "远端多人声纹分离",
+      "icon": "users",
+      "color": "purple",
+      "summary": "基于 ASR 字级时间戳驱动本地 sherpa-onnx（Pyannote 分割 + CAM++ 192 维声纹），支持 45s 内存环句内切分、跨会议持久声纹、单句改归属及会后全局重聚类建议 diff。",
+      "taskIds": ["M10-BE-001", "M10-BE-002", "M10-BE-003", "M10-FE-001", "M10-QA-001", "M18-BE-002", "M18-BE-003", "M18-FE-002"],
+      "keyFiles": [
+        ["在线声纹聚类", "backend/app/domain/realtime/diarizer.py", "backend"],
+        ["会后全局重聚类", "backend/app/domain/realtime/recluster.py", "backend"],
+        ["Pyannote + CAM++ Provider", "backend/app/providers/diarization.py", "ai"],
+        ["Schema v7 说明", "docs/03-database/README.md", "db"],
+        ["Wave 10 声纹验收报告", "planning/progress/2026-11-26/wave-10-speaker-diarization/ACCEPTANCE_REPORT.md", "evidence"],
+        ["Wave 18 验收报告", "planning/progress/2026-12-14/wave-18-acceptance/ACCEPTANCE_REPORT.md", "evidence"]
+      ],
+      "blocker": "真实多人会议场景下 CAM++ 阈值校准及 Wave 18 重聚类界面真机联调尚未执行。",
+      "blockerStage": 5,
+      "cells": [
+        {"tone": "done", "text": "已批准", "note": "14 号声纹裁决、CCR-003 与 CCR-018（Schema v7 逐句声纹 + 重聚类）已获批准。", "tasks": ["M10-BE-002", "M18-BE-002"], "docs": [["14 号声纹裁决", "docs/01-prd/14-Wave10-远端多人声纹分离与剧本化解释增量裁决-v1.0.md"], ["CCR-018", "planning/ccr/CCR-018-utterance-voiceprints-and-recluster.md"]], "done": ["确认仅存向量不存录音"], "todo": [], "verifiedIn": "v1.12.2", "next": "按实测结果评估是否调整阈值。"},
+        {"tone": "done", "text": "已合入", "note": "多说话人徽标、单句改归属、设置页声纹库清理与会议页重聚类建议 diff 已合入。", "tasks": ["M10-FE-001", "M18-FE-002"], "docs": [["Wave 18 报告", "planning/progress/2026-12-14/wave-18-acceptance/ACCEPTANCE_REPORT.md"]], "done": ["低置信度虚线提示", "接受/放弃重聚类建议 UI"], "todo": [], "verifiedIn": "v1.12.2", "next": "开展真机界面联调。"},
+        {"tone": "done", "text": "已合入", "note": "Schema v7 utterance_voiceprints 表、幂等迁移、清理级联与平均链接聚类（N=3000 约 0.33s）已合入。", "tasks": ["M10-BE-002", "M10-BE-003", "M18-BE-002", "M18-BE-003"], "docs": [["全局重聚类实现", "backend/app/domain/realtime/recluster.py"], ["数据库 Schema", "docs/03-database/README.md"]], "done": ["后端与 E2E 级联覆盖测试全绿"], "todo": [], "verifiedIn": "v1.12.2", "next": "观察超长会议 N>4000 耗时。"},
+        {"tone": "review", "text": "单样本已验", "note": "2026-12-23 已用本地真实 ONNX 模型跑通官方 4 人中文样本（A→B→A 与短句均检出，A_vs_A2=0.776、A_vs_B=0.205、冷启 3.1s）；但真实多人会议误合并率尚未校准。", "tasks": ["M10-BE-001", "M10-QA-001"], "docs": [["2026-12-23 模型实测", "planning/progress/2026-12-23/diarization-real-models/verification.json"], ["Wave 18 报告 §10", "planning/progress/2026-12-14/wave-18-acceptance/ACCEPTANCE_REPORT.md"], ["模型校验脚本", "scripts/verify_diarization_real_models.py"]], "done": ["ONNX 模型冻结且 SHA-256 校验通过", "官方 4 人样本 A→B→A（含短句）推理通过"], "todo": ["用真实多人会议样本校准误合并率与切分阈值"], "verifiedIn": "v1.12.2", "next": "在真实多人会议或回放中校准误合并率并验证重聚类 UI。"},
+        {"tone": "wait", "text": "待实测", "note": "2026-12-14 真机抽查诊断包时未开会，重聚类界面真实桌面联调未执行。", "tasks": ["M18-FE-002"], "docs": [["真机诊断包抽查 §5", "planning/progress/2026-12-14/wave-18-real-acceptance/REAL_MACHINE_DIAGNOSTICS_CHECK.md"]], "done": [], "todo": ["真实开会触发声纹写入后操作重聚类 diff 与接受"], "verifiedIn": "v1.12.0", "next": "在多人回放或真实会议中完成联调。"},
+        {"tone": "wait", "text": "待验收", "note": "尚无真实多人会议下重聚类与跨会议实名认人的验收报告。", "tasks": ["M10-QA-001", "M18-QA-001"], "docs": [["Wave 18 报告", "planning/progress/2026-12-14/wave-18-acceptance/ACCEPTANCE_REPORT.md"]], "done": [], "todo": ["归档多人真机声纹验收证据"], "verifiedIn": "v1.12.2", "next": "列入下一轮真机验收清单。"}
+      ]
+    },
+    {
+      "id": "knowledge-base",
+      "name": "知识库与大表分块",
+      "icon": "database",
+      "color": "indigo",
+      "summary": "支持 .docx/.md/.pdf/.xlsx/.xls/.csv/.txt 共 7 种格式导入，万行保护与超长表头/超宽表分块（21 号裁决），LanceDB + BM25 混合检索，版本感知排序与会议级知识库作用域。",
+      "taskIds": ["M2-BE-001", "M2-FE-001", "M2-QA-001", "M7-BE-001", "M7-FE-001", "M11-BE-001", "M11-BE-002", "M11-FE-001", "M11-QA-001", "M16-QA-001", "M17-BE-004", "M19-BE-002"],
+      "keyFiles": [
+        ["多格式文档解析", "backend/app/domain/kb/parser.py", "backend"],
+        ["大表/超宽表分块器", "backend/app/domain/kb/chunker.py", "backend"],
+        ["混合检索与 RRF", "backend/app/domain/kb/search.py", "backend"],
+        ["版本感知权重", "backend/app/domain/kb/versioning.py", "backend"],
+        ["知识库管理页", "frontend/src/pages/KnowledgeBasePage.tsx", "frontend"],
+        ["知识库 API 契约", "docs/04-api/02-Knowledge-Base-Contract-v0.1.md", "contract"],
+        ["Wave 11 验收报告", "planning/progress/2026-11-29/wave-11-multi-format-kb/ACCEPTANCE_REPORT.md", "evidence"],
+        ["超长表头分块验收", "planning/progress/2026-12-14/kb-oversized-table-header/ACCEPTANCE_REPORT.md", "evidence"]
+      ],
+      "blocker": "向量阈值随模型变化，切换模型需重新核对检索评测。",
+      "blockerStage": 3,
+      "cells": [
+        {"tone": "done", "text": "已批准", "note": "11、15、21 号增量裁决与 CCR-001/004 已批准（明确不做扫描件 OCR、不做文件夹导入与 Rerank）。", "tasks": ["M11-BE-001", "M19-BE-002"], "docs": [["15 号裁决", "docs/01-prd/15-Wave11-多格式文档导入与大表分块增量裁决-v1.0.md"], ["21 号裁决", "docs/01-prd/21-Wave19-超长表头分块增量裁决-v1.0.md"]], "done": ["锁定 7 种格式与 50MB 上限", "锁定超长表头/超宽表分块规则"], "todo": [], "verifiedIn": "v1.12.2", "next": "维持既有边界。"},
+        {"tone": "done", "text": "已合入", "note": "三栏知识库、常驻预览栏、7 类格式徽标、中文错误引导、会议知识库多选恢复及 PR #122（3fbd8bc）前端调整（+90 行）均已合入 develop（frontend 397 passed）。", "tasks": ["M2-FE-001", "M7-FE-001", "M11-FE-001", "M21-INT-002"], "docs": [["知识库页面", "frontend/src/pages/KnowledgeBasePage.tsx"], ["Wave 11 报告", "planning/progress/2026-11-29/wave-11-multi-format-kb/ACCEPTANCE_REPORT.md"], ["Wave 21-R2 整改报告", "planning/progress/2026-12-22/wave-21-r2/WAVE_21_R2_REWORK_REPORT.md"]], "done": ["单飞行队列锁与格式徽标", "PR #122 前端改动已合入 develop"], "todo": [], "verifiedIn": "v1.12.2", "next": "排期实现 M21-INT-002 并完成台账结案。"},
+        {"tone": "done", "text": "已合入", "note": "pdfplumber + python-calamine 解析、超长表头摘要与超宽表分组、版本感知排序、冻结冒烟，以及 PR #122（3fbd8bc）三写并发锁（R6）与暂存保留/审计（R5）已合入 develop。", "tasks": ["M2-BE-001", "M7-BE-001", "M11-BE-001", "M11-BE-002", "M17-BE-004", "M19-BE-002", "M21-BE-004", "M21-BE-008"], "docs": [["超长表头验收", "planning/progress/2026-12-14/kb-oversized-table-header/ACCEPTANCE_REPORT.md"], ["Wave 21-R2 整改报告", "planning/progress/2026-12-22/wave-21-r2/WAVE_21_R2_REWORK_REPORT.md"]], "done": ["冻结 exe 真测 .docx/.pdf/.xlsx", "非超长表头逐字节 0 差异", "PR #122 R5/R6 回归通过（0 孤儿）"], "todo": [], "verifiedIn": "v1.12.2", "next": "裁决 D3 后决定是否补持久摘要与自动恢复日志。"},
+        {"tone": "done", "text": "已测已标定", "note": "2026-12-23 已完成真实 DashScope text-embedding-v4 58 问评测并批准落地 CCR-020（VECTOR_THRESHOLD: 0.28 → 0.60）；Mock 复跑 short no_hit 0/6、向量分支泄漏 0/12（仅 N07 词法 1/12），后端 640 passed。", "tasks": ["M16-QA-001", "M17-QA-003"], "docs": [["CCR-020 已批准", "planning/ccr/CCR-020-vector-threshold-calibration.md"], ["2026-12-23 真实评测汇总", "planning/progress/2026-12-23/v1.10.0-real-acceptance/REAL_CLOUD_EVAL_SUMMARY.md"], ["真实 Embedding 报告", "planning/progress/2026-12-23/v1.10.0-real-acceptance/retrieval-openai/report.md"]], "done": ["AC-3 真实 text-embedding-v4 基线完成（recall@5=0.989 / MRR=0.935）", "CCR-020 方案 A（0.60）已落地，后端+检索 E2E 640 passed"], "todo": ["后续接入其他 Embedding 模型时须重跑标定"], "verifiedIn": "v1.12.2", "next": "如新增 Embedding 服务商，重跑 tools/eval/retrieval_eval.py。"},
+        {"tone": "draft", "text": "基础已通", "note": "Wave 7 作用域与 Wave 2 真实 PRD 检索已联调；真实 Embedding 下的多格式大表端到端问答尚待补测。", "tasks": ["M7-QA-001", "M11-QA-001"], "docs": [["Wave 7 报告", "planning/progress/2026-11-24/wave-7-kb-scope-scroll-onboarding/E2E-REPORT.md"]], "done": ["真实本地 SQLite+LanceDB 跨进程冒烟通过"], "todo": ["超长表头/超宽表真实桌面上传与问答联调"], "verifiedIn": "v1.12.1", "next": "随 M17-QA-003 补测。"},
+        {"tone": "wait", "text": "待验收", "note": "Wave 19 超长表头报告与 M17-QA-003 AC-3 均标注真实环境/真机验收 NOT_EXECUTED。", "tasks": ["M19-BE-002", "M17-QA-003"], "docs": [["超长表头验收", "planning/progress/2026-12-14/kb-oversized-table-header/ACCEPTANCE_REPORT.md"]], "done": [], "todo": ["真实 Embedding 评测与真机复杂 PDF/Excel 抽查"], "verifiedIn": "v1.12.1", "next": "人工 CTO 安排真实 Key 评测。"}
+      ]
+    },
+    {
+      "id": "explain-ask",
+      "name": "人话解释与会中追问",
+      "icon": "sparkles",
+      "color": "violet",
+      "summary": "语义分段后最多 2 路并行真流式输出四块解释（他在说什么 / 业务逻辑 / 和以往需求的关系 / 你可以问），严守无命中反幻觉铁律，支持 attempt 复位、失败保留上一版与会中追问。",
+      "taskIds": ["M4-BE-001", "M4-FE-001", "M4-QA-001", "M7-FE-002", "M16-BE-001", "M16-FE-002", "M17-FE-001", "M17-BE-001", "M17-FE-002", "M17-BE-002", "M17-BE-005"],
+      "keyFiles": [
+        ["语义解释引擎", "backend/app/domain/explain/explainer.py", "backend"],
+        ["会中追问引擎", "backend/app/domain/explain/asker.py", "backend"],
+        ["引用与证据校验", "backend/app/domain/explain/evidence.py", "backend"],
+        ["解释与悬浮窗契约", "docs/04-api/04-Semantic-Explain-Ask-Overlay-Contract-v0.1.md", "contract"],
+        ["CCR-017 词法伸缩报告", "planning/progress/2026-12-13/ccr-017-lexical-hit-ratio/REPORT.md", "evidence"],
+        ["Wave 17 验收报告", "planning/progress/2026-12-12/wave-17-acceptance/ACCEPTANCE_REPORT.md", "evidence"]
+      ],
+      "blocker": "解释首字延迟与引用准确性需结合当前模型的实测记录判断。",
+      "blockerStage": 3,
+      "cells": [
+        {"tone": "done", "text": "已批准", "note": "SSOT 反幻觉铁律、CCR-009（真流式）、CCR-015（attempt）、CCR-016/017（有效命中门槛）已批准。", "tasks": ["M16-BE-001", "M17-BE-001", "M17-BE-002", "M17-BE-005"], "docs": [["CCR-017", "planning/ccr/CCR-017-lexical-hit-ratio.md"], ["SSOT", "docs/00-ssot/01-SSOT-Meeting-Copilot-v1.0.md"]], "done": ["词法门槛随查询长度伸缩获批"], "todo": ["M17-BE-002 原 AC-1（no_hit 泄漏 0）待真实 θ_v 标定"], "verifiedIn": "v1.11.0", "next": "保持反幻觉护栏。"},
+        {"tone": "done", "text": "已合入", "note": "流式跟随滚动、失败态样式、regenerate 快照与按 attempt 增量复位已合入。", "tasks": ["M4-FE-001", "M7-FE-002", "M17-FE-001", "M17-FE-002"], "docs": [["Wave 17 报告", "planning/progress/2026-12-12/wave-17-acceptance/ACCEPTANCE_REPORT.md"]], "done": ["245+ 前端用例覆盖流式复位与滚动"], "todo": [], "verifiedIn": "v1.12.2", "next": "跟进 M21-INT-002 故障与无结果提示分离。"},
+        {"tone": "done", "text": "已合入", "note": "真流式推送、空闲超时与总时长兜底（PR #112）、词法门槛伸缩（5/6→0/6 词法泄漏），以及 PR #122（3fbd8bc）空响应隔离与引用合法性修复（R9/F2-b/F2-c）已合入 develop。", "tasks": ["M4-BE-001", "M16-BE-001", "M17-BE-001", "M17-BE-005", "M21-BE-001", "M21-BE-007", "M21-BE-010"], "docs": [["CCR-017 报告", "planning/progress/2026-12-13/ccr-017-lexical-hit-ratio/REPORT.md"], ["Wave 21-R2 整改报告", "planning/progress/2026-12-22/wave-21-r2/WAVE_21_R2_REWORK_REPORT.md"]], "done": ["转写风格 no_hit 词法泄漏降至 0/6", "PR #122 引导词独立引用与 ReDoS 线性正则已合入"], "todo": [], "verifiedIn": "v1.12.2", "next": "裁决 D5 并执行 M17-QA-003 真实模型延迟与阈值标定。"},
+        {"tone": "draft", "text": "热态达标", "note": "2026-12-23 真实 qwen-plus 流式实测（5+1 条）：5/5 成功、标记服从率 100%、非标记降级安全通过；首区块 TTFT P50=2.51s（热态 2.50~2.62s）、P90=5.45s（仅首条冷连接超 5s）。", "tasks": ["M9-QA-001", "M17-QA-003"], "docs": [["2026-12-23 真实评测汇总", "planning/progress/2026-12-23/v1.10.0-real-acceptance/REAL_CLOUD_EVAL_SUMMARY.md"], ["LLM 延迟报告", "planning/progress/2026-12-23/v1.10.0-real-acceptance/llm_latency_report.json"]], "done": ["Wave 9 真实 Qwen-Plus 解释 5/5 非模拟", "AC-2 标记服从率 100% 且 off-format 降级安全", "已完成 text-embedding-v4 θ_v 标定扫描"], "todo": ["评估 HTTP 连接复用/预热以收敛冷连接首条 >5s", "提 CCR 决定 θ_v 调整（建议 0.58~0.62）"], "verifiedIn": "v1.12.2", "next": "复测连接复用后热态 P90 与 θ_v 调整结果。"},
+        {"tone": "draft", "text": "基础已通", "note": "真实 Qwen 解释与追问闭环曾在 Wave 9 跑通；Wave 16/17 真流式 + attempt 复位尚未在真实桌面端复测。", "tasks": ["M9-QA-001", "M17-BE-001"], "docs": [["Wave 9 验收台账", "planning/progress/2026-11-25/production-realtime/READINESS_AND_ACCEPTANCE_REPORT.md"]], "done": ["跨进程 E2E 与流式替身全绿"], "todo": ["真实桌面验证流式切换、主备重试与无命中护栏"], "verifiedIn": "v1.3.0", "next": "与 M17-QA-003 AC-2 一并执行。"},
+        {"tone": "done", "text": "已验收", "note": "2026-12-23 人工 CTO 验收收口 AC-2（qwen-plus 标记 100%、热态 2.5s / 冷连接 P90 5.45s 获接受）、AC-3 真实 Embedding 报告及 CCR-020（θ_v=0.60 已落地）。", "tasks": ["M17-QA-003"], "docs": [["2026-12-23 真实评测汇总", "planning/progress/2026-12-23/v1.10.0-real-acceptance/REAL_CLOUD_EVAL_SUMMARY.md"], ["CCR-020 已批准", "planning/ccr/CCR-020-vector-threshold-calibration.md"]], "done": ["AC-2 人工确认通过（冷连接口径披露）", "AC-3 真实 text-embedding-v4 基线完成", "CCR-020 方案 A（0.60）已落地"], "todo": [], "verifiedIn": "v1.12.2", "next": "后续可评估 HTTP 连接复用收敛冷连接首条 >5s。"}
+      ]
+    },
+    {
+      "id": "workbench-overlay",
+      "name": "会议工作台与隐身悬浮窗",
+      "icon": "layers",
+      "color": "sky",
+      "summary": "26/46/28 三栏非对称工作台、三模块独立全屏、顶栏主控与结束二次确认不断录、默认防共享隐身悬浮窗（翻卡 / 标疑 / 内联出处 / 快问抽屉 / 260×44 折叠胶囊）。",
+      "taskIds": ["M6-UI-002", "M8-FE-001", "M8-FE-004", "M13-FE-001", "M13-FE-002"],
+      "keyFiles": [
+        ["实时会议主工作台", "frontend/src/pages/MeetingPage.tsx", "frontend"],
+        ["置顶隐身悬浮窗", "frontend/src/components/meeting/FloatingOverlayView.tsx", "frontend"],
+        ["会议状态 Store", "frontend/src/stores/meetingStore.ts", "frontend"],
+        ["Wave 8 验收报告", "planning/progress/2026-11-24/wave-8-p0-ux-redesign/E2E-REPORT.md", "evidence"],
+        ["Wave 13 验收报告", "planning/progress/2026-12-05/wave-13-ui-visual-refresh/ACCEPTANCE_REPORT.md", "evidence"]
+      ],
+      "blocker": "核对双窗口并发、断线重连和连续会议的真机记录。",
+      "blockerStage": 5,
+      "cells": [
+        {"tone": "done", "text": "已批准", "note": "12 号裁决废除 360° 圆盘，UI 规范 v1.2 确立 Xiaoqi 8 屏标准与悬浮窗规范。", "tasks": ["M8-FE-001", "M8-FE-004", "M13-FE-001"], "docs": [["12 号裁决", "docs/01-prd/12-Wave8-交互重设计P0增量裁决-v1.0.md"], ["UI 规范 v1.2", "docs/02-architecture/03-企业级UI设计规范-v1.2.md"]], "done": ["废除 360° 圆盘", "明确 26/46/28 分栏"], "todo": [], "verifiedIn": "v1.9.0", "next": "保持现行视觉基准。"},
+        {"tone": "done", "text": "已合入", "note": "三栏工作台、独立全屏、顶栏主控、防共享隐身悬浮窗、Xiaoqi 磨砂三态 HUD，以及 PR #122（3fbd8bc）连续会议隔离与 WS 重连补齐（R2/R3/R7）均已合入 develop（frontend 397 passed）。", "tasks": ["M6-UI-002", "M8-FE-001", "M8-FE-004", "M13-FE-002", "M21-FE-003", "M21-FE-004", "M21-FE-006"], "docs": [["会议页", "frontend/src/pages/MeetingPage.tsx"], ["悬浮窗", "frontend/src/components/meeting/FloatingOverlayView.tsx"], ["Wave 21-R2 整改报告", "planning/progress/2026-12-22/wave-21-r2/WAVE_21_R2_REWORK_REPORT.md"]], "done": ["setContentProtection 防共享隐身", "bounds 持久化防副屏漂移", "PR #122 R2/R3/R7 回归已合入 develop"], "todo": [], "verifiedIn": "v1.12.2", "next": "完成台账结案并在 M21-QA-002 验证真实双窗口并发。"},
+        {"tone": "na", "text": "不适用", "note": "本模块专注交互工作台与悬浮窗 UI，依赖实时转写与解释后端接口。", "tasks": [], "docs": [["解释与悬浮窗契约", "docs/04-api/04-Semantic-Explain-Ask-Overlay-Contract-v0.1.md"]], "done": [], "todo": [], "verifiedIn": "v1.12.2", "next": "维持契约兼容。"},
+        {"tone": "na", "text": "不适用", "note": "无独立外部 AI 服务调用。", "tasks": [], "docs": [], "done": [], "todo": [], "verifiedIn": "v1.12.2", "next": "无。"},
+        {"tone": "done", "text": "已联调", "note": "2026-11-25 人工 CTO 已完成 Wave 8 Windows 桌面端顶栏主控、悬浮窗隐身/翻卡/快问/折叠胶囊实测通过。", "tasks": ["M8-FE-001", "M8-FE-004"], "docs": [["Wave 8 验收报告", "planning/progress/2026-11-24/wave-8-p0-ux-redesign/E2E-REPORT.md"]], "done": ["主窗/悬浮窗 IPC 联调通过"], "todo": [], "verifiedIn": "v1.2.0", "next": "按 M21-QA-002 复测断线重连与连续切换会议。"},
+        {"tone": "review", "text": "待复验", "note": "Wave 8 核心交互已通过真机实测；Wave 13/Xiaoqi 新视觉与腾讯会议实际共享屏幕隐身效果待补充新版本复验记录。", "tasks": ["M13-FE-002", "M21-QA-002"], "docs": [["Wave 13 验收报告", "planning/progress/2026-12-05/wave-13-ui-visual-refresh/ACCEPTANCE_REPORT.md"]], "done": ["Wave 8 交互真机通过", "Wave 13 Chromium 1440×900 视觉核对通过"], "todo": ["新版本实际腾讯会议共享屏幕隐身复核"], "verifiedIn": "v1.9.0", "next": "开会时实测悬浮窗隐身与暗色可读性。"}
+      ]
+    },
+    {
+      "id": "summary-export",
+      "name": "会后纪要、历史与导出",
+      "icon": "fileText",
+      "color": "emerald",
+      "summary": "7 段结构化 Map-Reduce 纪要、跨会议全文搜索、术语表自动抽取与高亮，以及纯本地多格式导出（转写 SRT/VTT/TXT/MD、纪要 DOCX/HTML、客户端本地打印 PDF）。",
+      "taskIds": ["M5-BE-001", "M5-FE-001", "M5-QA-001", "M13-FE-003", "M16-BE-002", "M16-FE-001", "M17-QA-001"],
+      "keyFiles": [
+        ["7 段纪要生成", "backend/app/domain/v1enh/summary.py", "backend"],
+        ["多格式导出引擎", "backend/app/domain/v1enh/export.py", "backend"],
+        ["术语表抽取与热词", "backend/app/domain/v1enh/glossary.py", "backend"],
+        ["历史纪要工作区", "frontend/src/pages/HistoryPage.tsx", "frontend"],
+        ["纪要与导出契约", "docs/04-api/05-Summary-History-Glossary-Usage-Contract-v0.1.md", "contract"],
+        ["Wave 16 验收报告", "planning/progress/2026-12-12/wave-16-acceptance/ACCEPTANCE_REPORT.md", "evidence"]
+      ],
+      "blocker": "核对长会议分段汇总回归与安装版导出记录。",
+      "blockerStage": 5,
+      "cells": [
+        {"tone": "done", "text": "已批准", "note": "20 号裁决与 CCR-010 已批准纳入多格式导出，明确解释与追问记录不导出、零新增依赖。", "tasks": ["M16-BE-002"], "docs": [["20 号裁决", "docs/01-prd/20-Wave16-转写与纪要多格式导出增量裁决-v1.0.md"], ["CCR-010", "planning/ccr/CCR-010-transcript-and-summary-export.md"]], "done": ["定义 6 种导出格式 + 本地 PDF"], "todo": [], "verifiedIn": "v1.10.0", "next": "保持零外发本地生成。"},
+        {"tone": "done", "text": "已合入", "note": "历史纪要三态徽标、详情 Tab、导出菜单、本地 printToPDF、术语表管理，以及 PR #122（3fbd8bc）的纪要入库防误覆盖与复制反馈（M21-FE-005 A）已合入 develop（frontend 397 passed）。", "tasks": ["M5-FE-001", "M13-FE-003", "M16-FE-001", "M21-FE-005"], "docs": [["历史纪要页", "frontend/src/pages/HistoryPage.tsx"], ["Wave 21-R2 整改报告", "planning/progress/2026-12-22/wave-21-r2/WAVE_21_R2_REWORK_REPORT.md"]], "done": ["零 dangerouslySetInnerHTML", "PR #122 防误覆盖与复制反馈（A 部分）已合入 develop"], "todo": [], "verifiedIn": "v1.12.2", "next": "裁决 D4（同名覆盖策略）并完成台账结案。"},
+        {"tone": "done", "text": "已合入", "note": "Map-Reduce 纪要、全文搜索、术语冲突检测、导出渲染移出事件循环、冻结冒烟第 12 项，以及 PR #122（3fbd8bc）的结束校验（R4）与章节实质正文校验（R10/F3）已合入 develop。", "tasks": ["M5-BE-001", "M16-BE-002", "M17-QA-001", "M21-BE-002", "M21-INT-001"], "docs": [["导出引擎", "backend/app/domain/v1enh/export.py"], ["Wave 21-R2 整改报告", "planning/progress/2026-12-22/wave-21-r2/WAVE_21_R2_REWORK_REPORT.md"]], "done": ["冻结冒烟 12/12 PASS（导出 0.76s）", "PR #122 R4/R10/F3 回归已合入 develop"], "todo": [], "verifiedIn": "v1.12.2", "next": "裁决 D1 并完成台账结案。"},
+        {"tone": "draft", "text": "部分实测", "note": "Wave 9 已验证千问 Plus 生成 2,395 字真实纪要；多格式导出为纯本地渲染无需云端。", "tasks": ["M9-QA-001"], "docs": [["Wave 9 验收台账", "planning/progress/2026-11-25/production-realtime/READINESS_AND_ACCEPTANCE_REPORT.md"]], "done": ["真实 Qwen-Plus 纪要生成通过"], "todo": ["长会议 Map-Reduce 真实大模型全流程复测"], "verifiedIn": "v1.3.0", "next": "按 M21-QA-002 做一次长会议纪要回归。"},
+        {"tone": "draft", "text": "基础已通", "note": "历史搜索与导出接口已通跨进程 E2E 与冻结冒烟，但桌面端 PDF 打印链路尚未真机实测。", "tasks": ["M16-FE-001", "M17-QA-001"], "docs": [["Wave 16 报告 §3", "planning/progress/2026-12-12/wave-16-acceptance/ACCEPTANCE_REPORT.md"]], "done": ["SRT/VTT/TXT/MD/DOCX/HTML 接口冒烟通过"], "todo": ["真实 Electron 桌面打印 PDF 联调"], "verifiedIn": "v1.11.0", "next": "按 M17-QA-003 AC-1 实机打开核验。"},
+        {"tone": "done", "text": "已目检", "note": "2026-12-23 人工 CTO 目测确认导出样本 docx/html/srt/vtt 与桌面端导出 PDF 正常（样本结构校验 6/6；未附桌面 PDF 截图文件）。", "tasks": ["M17-QA-003"], "docs": [["M17-QA-003", "planning/issues/wave-17/M17-QA-003.md"], ["导出样本结构校验", "planning/progress/2026-12-23/v1.10.0-real-acceptance/export-samples/structural_check.json"]], "done": ["AC-1 人工目测导出物与桌面 PDF 通过", "导出样本 6/6 结构校验通过"], "todo": [], "verifiedIn": "v1.12.2", "next": "后续发版变更导出逻辑时抽检一次即可。"}
+      ]
+    },
+    {
+      "id": "usage-insights",
+      "name": "用量洞察与费用拆分",
+      "icon": "barChart",
+      "color": "amber",
+      "summary": "纯本地 SQLite 聚合的按日趋势（7d / 30d / month，空日补零）、按服务商/模型费用拆分、内置参考单价表（2026-12-11 刷新）与双路 ASR 分路记账。",
+      "taskIds": ["M14-BE-001", "M14-BE-002", "M14-FE-001", "M14-QA-001"],
+      "keyFiles": [
+        ["用量聚合与单价表", "backend/app/domain/v1enh/usage.py", "backend"],
+        ["用量统计页面", "frontend/src/pages/UsageOverviewPage.tsx", "frontend"],
+        ["Contract 05 用量契约", "docs/04-api/05-Summary-History-Glossary-Usage-Contract-v0.1.md", "contract"],
+        ["Wave 14 验收报告", "planning/progress/2026-12-06/wave-14-usage-insights/ACCEPTANCE_REPORT.md", "evidence"]
+      ],
+      "blocker": "仅按本地参考单价估算，尚未与云厂商真实账单逐笔对账，亦未补充新版本桌面巡检截图。",
+      "blockerStage": 5,
+      "cells": [
+        {"tone": "done", "text": "已批准", "note": "17 号裁决、CCR-006（按日与拆分接口）与 CCR-008（参考单价表更新至 2026-12-11）均已批准。", "tasks": ["M14-BE-001", "M14-BE-002"], "docs": [["17 号裁决", "docs/01-prd/17-Wave14-用量洞察服务商费用拆分与按日趋势增量裁决-v1.0.md"], ["CCR-008", "planning/ccr/CCR-008-usage-pricing-table-refresh.md"]], "done": ["严守 Anti-Fake 无虚构数据", "级联删除透明披露"], "todo": [], "verifiedIn": "v1.10.0", "next": "按季度维护参考单价表。"},
+        {"tone": "done", "text": "已合入", "note": "4 张 KPI 卡、按日趋势柱图、服务商真实拆分表、单价来源徽标与诚实空态已合入。", "tasks": ["M14-FE-001"], "docs": [["用量统计页", "frontend/src/pages/UsageOverviewPage.tsx"]], "done": ["生产态默认隔离 Mock", "保留全部 data-testid"], "todo": [], "verifiedIn": "v1.12.2", "next": "维持与后端接口字段对齐。"},
+        {"tone": "done", "text": "已合入", "note": "idx_usage_records_created_at 索引、双路独立 ASR 分路记账与 /usage/by-provider + /usage/daily 通过冻结冒烟。", "tasks": ["M14-BE-001", "M14-BE-002", "M14-QA-001"], "docs": [["用量领域逻辑", "backend/app/domain/v1enh/usage.py"], ["Wave 14 验收报告", "planning/progress/2026-12-06/wave-14-usage-insights/ACCEPTANCE_REPORT.md"]], "done": ["UTC+8 跨零点分桶与空日补零", "冻结冒烟 Check #8 通过"], "todo": [], "verifiedIn": "v1.12.2", "next": "如新增模型同步补充单价项。"},
+        {"tone": "na", "text": "不适用", "note": "纯本地 SQLite 聚合估算，零遥测、零云端账单接口调用。", "tasks": [], "docs": [["Wave 14 报告 §2", "planning/progress/2026-12-06/wave-14-usage-insights/ACCEPTANCE_REPORT.md"]], "done": [], "todo": [], "verifiedIn": "v1.12.2", "next": "保持零遥测原则。"},
+        {"tone": "done", "text": "本地已通", "note": "真实后端独立子进程、WS 双路记账、冻结 exe 与桌面 SQLite 统计链路均已验证通过。", "tasks": ["M14-QA-001"], "docs": [["Wave 14 报告 §3", "planning/progress/2026-12-06/wave-14-usage-insights/ACCEPTANCE_REPORT.md"]], "done": ["E2E 与冻结 11/11 PASS"], "todo": [], "verifiedIn": "v1.7.1", "next": "无。"},
+        {"tone": "review", "text": "待对账", "note": "未与火山/百炼真实控制台月度账单逐笔对账；UI 已明确标注估算口径。", "tasks": ["M14-QA-001"], "docs": [["Wave 14 报告 §4", "planning/progress/2026-12-06/wave-14-usage-insights/ACCEPTANCE_REPORT.md"]], "done": [], "todo": ["抽样核对真实账单偏差", "补档桌面浅/暗巡检截图"], "verifiedIn": "v1.7.1", "next": "真实会议使用一周后核对参考单价。"}
+      ]
+    },
+    {
+      "id": "network-diagnostics",
+      "name": "网络策略与诊断安全",
+      "icon": "shield",
+      "color": "cyan",
+      "summary": "统一 NetworkPolicy（auto 直连优先 + Windows 系统/自定义代理）、代理凭据本机安全、上游 4xx 错误白名单透传（CCR-019）、7 天/50MB 按天日志滚动与脱敏诊断包导出。",
+      "taskIds": ["M18-BE-001", "M18-FE-001", "M18-QA-001", "M19-BE-001", "M17-QA-003"],
+      "keyFiles": [
+        ["脱敏诊断包导出", "backend/app/domain/diagnostics/export.py", "backend"],
+        ["网络诊断与错误分类", "backend/app/providers/network_diagnostics.py", "backend"],
+        ["系统代理探测", "frontend/electron/systemProxy.ts", "electron"],
+        ["14 号网络策略裁决", "docs/01-prd/14-Wave10-跨电脑网络策略增量裁决-v1.0.md", "prd"],
+        ["真机诊断包抽查记录", "planning/progress/2026-12-14/wave-18-real-acceptance/REAL_MACHINE_DIAGNOSTICS_CHECK.md", "evidence"],
+        ["CCR-019 验收报告", "planning/progress/2026-12-14/ccr-019-upstream-error-detail/ACCEPTANCE_REPORT.md", "evidence"]
+      ],
+      "blocker": "核对真实网络错误透传和敏感信息脱敏记录。",
+      "blockerStage": 4,
+      "cells": [
+        {"tone": "done", "text": "已批准", "note": "14 号网络裁决、CCR-014（日志与诊断包重新入范围）与 CCR-019（上游错误详情白名单）均已批准。", "tasks": ["M18-BE-001", "M19-BE-001"], "docs": [["CCR-014", "planning/ccr/CCR-014-observability-reentry-draft.md"], ["CCR-019", "planning/ccr/CCR-019-upstream-error-detail-and-advice.md"]], "done": ["严禁导出密钥/音频/转写/正文"], "todo": [], "verifiedIn": "v1.12.2", "next": "保持脱敏白名单。"},
+        {"tone": "done", "text": "已合入", "note": "设置页网络诊断、主进程按天日志、打开日志目录、设置加密导入/导出与诊断包导出入口已合入。", "tasks": ["M18-FE-001"], "docs": [["网络策略报告", "planning/progress/2026-11-25/network-policy/ACCEPTANCE_REPORT.md"], ["Wave 18 报告", "planning/progress/2026-12-14/wave-18-acceptance/ACCEPTANCE_REPORT.md"]], "done": ["主进程开关解析与后端同口径"], "todo": [], "verifiedIn": "v1.12.2", "next": "保持 UI 与脱敏逻辑一致。"},
+        {"tone": "done", "text": "已合入", "note": "7 天/50MB 滚动日志、zip 白名单导出、上游错误 8KB 解析与二次脱敏均已合入。", "tasks": ["M18-BE-001", "M19-BE-001"], "docs": [["诊断导出", "backend/app/domain/diagnostics/export.py"], ["CCR-019 报告", "planning/progress/2026-12-14/ccr-019-upstream-error-detail/ACCEPTANCE_REPORT.md"]], "done": ["后端 407 passed、E2E 34 passed"], "todo": [], "verifiedIn": "v1.12.2", "next": "留意单日超 50MB 极端场景。"},
+        {"tone": "review", "text": "401 已测", "note": "2026-12-23 已修补 scripts/acceptance/network_error_evidence.py 并实测百炼真实 HTTP 401（假 Key）：upstream_code=invalid_api_key 仅进 details.network、日志不打印 upstream_message、message 未污染；400/403/429 与真实密钥场景仍待测。", "tasks": ["M19-BE-001"], "docs": [["2026-12-23 401 实测证据", "planning/progress/2026-12-23/ccr-019-upstream-error-detail/real-network-error-evidence.json"], ["CCR-019 验收报告 §7", "planning/progress/2026-12-14/ccr-019-upstream-error-detail/ACCEPTANCE_REPORT.md"]], "done": ["网络策略直连与代理分类已验证", "2026-12-23 百炼真实 401 白名单透传与日志脱敏通过"], "todo": ["实测真实服务商 400/403/429 与真实密钥场景", "核实本机 DNS 环境下的 NETWORK_DNS_FAILED 路径"], "verifiedIn": "v1.12.2", "next": "在桌面设置页与真实服务商场景补测 400/403/429。"},
+        {"tone": "done", "text": "已联调", "note": "2026-12-14 真实 Windows 11 安装版 v1.12.0 完成诊断包导出，后端与主进程日志齐全且脱敏扫描零泄漏。", "tasks": ["M18-BE-001", "M18-FE-001", "M17-QA-003"], "docs": [["真机诊断包抽查记录", "planning/progress/2026-12-14/wave-18-real-acceptance/REAL_MACHINE_DIAGNOSTICS_CHECK.md"]], "done": ["两份日志齐全", "Token 全部脱敏为 ***", "无音频/转写/密钥"], "todo": ["真实云端 4xx 联调仍待补"], "verifiedIn": "v1.12.0", "next": "保持每次发版复核。"},
+        {"tone": "done", "text": "已验收", "note": "M17-QA-003 AC-5 已于 2026-12-14 真机抽查通过（注：仅代表诊断包与文件日志链，不覆盖全产品）。", "tasks": ["M17-QA-003", "M18-QA-001"], "docs": [["真机诊断包抽查记录", "planning/progress/2026-12-14/wave-18-real-acceptance/REAL_MACHINE_DIAGNOSTICS_CHECK.md"], ["M17-QA-003", "planning/issues/wave-17/M17-QA-003.md"]], "done": ["AC-5 真机抽查通过（v1.12.0）"], "todo": ["v1.12.2 暂无新增诊断包复查"], "verifiedIn": "v1.12.0", "next": "升级安装包后抽查一次确认无回归。"}
+      ]
+    },
+    {
+      "id": "release-mcp",
+      "name": "打包发布、自动更新与 MCP",
+      "icon": "package",
+      "color": "orange",
+      "summary": "NSIS 安装包（v1.12.2，262.07 MB，SHA256 已核）、electron-updater 更新资产与代码签名接入（fail-closed），以及本地只读 MCP Server（8 工具 stdio + 启动器）。",
+      "taskIds": ["M18-FE-003", "M18-OPS-001", "M20-BE-001", "M20-BE-002", "M20-QA-001"],
+      "keyFiles": [
+        ["Windows 一键打包脚本", "scripts/build-win-installer.ps1", "script"],
+        ["冻结后端 12 项冒烟", "scripts/smoke_frozen_backend.py", "script"],
+        ["只读 MCP Server", "backend/app/mcp/server.py", "backend"],
+        ["MCP 8 工具实现", "backend/app/mcp/tools.py", "backend"],
+        ["MCP 配置指南", "docs/09-deployment/02-本地只读MCP-Server配置指南-v1.0.md", "docs"],
+        ["上线部署 Runbook", "docs/09-deployment/01-上线部署Runbook-v1.0.md", "docs"],
+        ["v1.12.2 发布说明", "planning/progress/2026-12-19/v1.12.2-release/RELEASE_NOTES_v1.12.2.md", "evidence"],
+        ["Wave 20 MCP 验收报告", "planning/progress/2026-12-19/wave-20-local-mcp/ACCEPTANCE_REPORT.md", "evidence"]
+      ],
+      "blocker": "OD-041（自动更新源托管）与 OD-042（代码签名证书）未决，安装包未签名且不发起更新请求；真实 MCP 客户端握手未执行。",
+      "blockerStage": 3,
+      "cells": [
+        {"tone": "done", "text": "已批准", "note": "22 号裁决（CCR-013）与 Runbook 已批准；明确 MCP 只读、无网络、不暴露解释/追问/声纹/密钥。", "tasks": ["M20-BE-001", "M20-BE-002"], "docs": [["22 号裁决", "docs/01-prd/22-Wave20-本地只读MCP-Server增量裁决-v1.0.md"], ["Runbook", "docs/09-deployment/01-上线部署Runbook-v1.0.md"]], "done": ["锁定 8 个只读工具与返回上限"], "todo": ["OD-041 与 OD-042 待人工 CTO 决策"], "verifiedIn": "v1.12.2", "next": "确定公开静态更新源与代码签名证书方案。"},
+        {"tone": "done", "text": "已合入", "note": "electron-updater generic provider 接入已完成（未配置 MC_UPDATE_URL 时静默关闭）；安装包已打包附 meeting-copilot-mcp.cmd。", "tasks": ["M18-FE-003", "M20-BE-002"], "docs": [["自动更新模块", "frontend/electron/updater.ts"], ["v1.12.2 发布说明", "planning/progress/2026-12-19/v1.12.2-release/RELEASE_NOTES_v1.12.2.md"]], "done": ["拒绝 URL 内嵌凭据", "会议中延迟安装提示"], "todo": [], "verifiedIn": "v1.12.2", "next": "更新源确定后再注入 MC_UPDATE_URL 构建。"},
+        {"tone": "done", "text": "已合入", "note": "MCP Server（stdio JSON-RPC 2.0、mode=ro、query_only=ON、仅本地 BM25）经三轮独立复审合入并随 v1.12.2 发布。", "tasks": ["M20-BE-001", "M20-QA-001"], "docs": [["MCP 验收报告", "planning/progress/2026-12-19/wave-20-local-mcp/ACCEPTANCE_REPORT.md"]], "done": ["后端 446 passed（含 MCP 27 用例）", "WAL 并发与禁表哨兵通过"], "todo": [], "verifiedIn": "v1.12.2", "next": "下次重建安装包时补冻结 exe --mcp 冒烟。"},
+        {"tone": "block", "text": "缺外部条件", "note": "OD-041（公开 HTTPS 更新源）与 OD-042（Authenticode 代码签名证书）尚未落实，故未启用在线更新与数字签名。", "tasks": ["M18-FE-003", "M18-OPS-001"], "docs": [["待决事项 OD-041/042", "planning/OPEN_DECISIONS.md"], ["Runbook §8~§9", "docs/09-deployment/01-上线部署Runbook-v1.0.md"]], "done": ["构建产出 latest.yml 与 .blockmap 并通过 PASS 11/0/3"], "todo": ["决策公开静态更新源并注入 MC_UPDATE_URL", "采购签名证书并配置 CSC_LINK / CSC_KEY_PASSWORD"], "verifiedIn": "v1.12.2", "next": "由项目负责人决策 OD-041 / OD-042。"},
+        {"tone": "wait", "text": "待联调", "note": "真实 Claude Desktop / Cursor / DeepSeek Harness MCP 客户端握手、冻结 exe --mcp 路径与真实更新下载/安装均未执行。", "tasks": ["M20-QA-001", "M18-FE-003"], "docs": [["MCP 验收报告 §4~§5", "planning/progress/2026-12-19/wave-20-local-mcp/ACCEPTANCE_REPORT.md"]], "done": ["源码态子进程 stdio 冒烟通过"], "todo": ["接真实 DeepSeek Harness 或 Claude Desktop 实测 8 工具", "更新源落地后实测下载升级与回滚"], "verifiedIn": "v1.12.2", "next": "可优先用本机 DeepSeek Harness 试接 MCP。"},
+        {"tone": "block", "text": "未签名", "note": "v1.12.2 安装包已发布至 GitHub Release，但未签名（SmartScreen 可能拦截）、未配更新源，不能视为已全面完成商用分发验收。", "tasks": ["M18-OPS-001"], "docs": [["v1.12.2 发布说明 §5~§6", "planning/progress/2026-12-19/v1.12.2-release/RELEASE_NOTES_v1.12.2.md"]], "done": ["安装包 262.07 MB 与 SHA256SUMS.txt 已发布"], "todo": ["完成代码签名验签与自动更新端到端验证"], "verifiedIn": "v1.12.2", "next": "落实 OD-041 / OD-042 后发布签名版。"}
+      ]
+    }
+  ],
+  "milestones": {
+    "2026-11-20": {"title": "立项与 M1~M3", "phase": "M1~M3", "work": "完成立项校验、10 号裁决，落地 M1 骨架、M2 知识库、M3 音频采集与跨进程冒烟门禁。", "result": "M1/M2/M3 核心框架与 CI 流水线建立，真实 PRD 检索与 WASAPI 声卡枚举打通。", "fix": "采用 Electron 原生 safeStorage 替代 keytar，确认 Python 3.13 二进制依赖无阻断。"},
+    "2026-11-21": {"title": "M4 MVP 与 M5 V1.0", "phase": "M4~M5", "work": "落地语义分段、RAG 四块解释、会中追问、置顶悬浮窗、7 段纪要、历史全文搜索、术语表与用量统计。", "result": "M4 MVP 与 M5 V1.0 功能闭环完成，21/21 跨进程冒烟 0 skip。", "fix": "修复沙盒 preload 相对引用，补零 dangerouslySetInnerHTML 与悬浮窗错误态收口。"},
+    "2026-11-23": {"title": "UI 升级与 v1.0~1.1", "phase": "V1.0~1.1", "work": "完成 Wave 6 企业级 UI（v1.1）、DashScope Paraformer ASR 接入，并构建发布 v1.0.0 / v1.1.0 / v1.1.1。", "result": "首个可安装桌面版 v1.0.0 与 DashScope 版发布。", "fix": "补齐 httpx 代理支持与多轮桌面启动稳定性修复。"},
+    "2026-11-24": {"title": "安装包与 Wave 7/8", "phase": "W7~W8", "work": "建立 Windows NSIS 打包流程，完成 v1.1.2~1.1.6，落地 Wave 7（知识库作用域/流式跟随/导览）并启动 Wave 8 P0 交互重设计。", "result": "PR #53（Wave 7）合入，23/23 E2E 通过；设置加密导出/导入（v1.1.5）发布。", "fix": "确立「上次使用知识库」优先规则与版本化自动导览策略。"},
+    "2026-11-25": {"title": "Wave 8/9 与 v1.2~1.4", "phase": "W8~W10", "work": "合入 Wave 8 交互重设计（废除 360° 圆盘）与 Wave 9 生产化真实链路（禁止静默降级 Mock），推进网络策略（v1.4.0）。", "result": "真实 WASAPI 双路与百炼/千问 Loopback 闭环实测通过（mtg_c8471361bde9），PR #57/#63/#67 合入。", "fix": "修复 PortAudio 双路并发 0xc0000005 崩溃、空读忙等与 DashScope 参数漏传。"},
+    "2026-11-26": {"title": "声纹分离与台账收口", "phase": "W10", "work": "合入 Wave 10 本地 Pyannote + CAM++ 声纹分离与剧本化 Prompt（PR #72），发布 v1.4.0 并补齐 Wave 8~10 台账。", "result": "Schema v6 落地，ISSUE_CATALOG 由 28 行补齐至 36 行。", "fix": "短句防漂移与单句改归属；归档失效临时 worktree。"},
+    "2026-11-27": {"title": "台账文档收口", "phase": "W10", "work": "整理 Wave 8~10 归档报告与工作区清理（docs-only）。", "result": "工作区与证据目录对齐。", "fix": "将 *.lnk 加入 .gitignore，修正索引状态。"},
+    "2026-11-28": {"title": "Wave 11 准备", "phase": "W11", "work": "合入 Wave 11 规划与前置 PR（#76/#77）。", "result": "多格式导入方案与依赖边界确认。", "fix": "明确禁用带 AGPL 风险的 PyMuPDF，改选 pdfplumber + python-calamine。"},
+    "2026-11-29": {"title": "多格式知识库 v1.5", "phase": "W11", "work": "交付 7 种文档格式解析、超万行保护、超长表格整行切分+表头复写，发布 v1.5.0。", "result": "PR #78 合入，冻结 exe 真测 .docx/.pdf/.xlsx 通过，25/25 E2E。", "fix": "对扫描/加密 PDF 与旧版 .doc 给出清晰中文报错指引。"},
+    "2026-12-03": {"title": "豆包 ASR 与动态热词", "phase": "W12", "work": "接入火山引擎豆包 Seed-ASR WebSocket v3 与百炼 qwen3-asr-flash-realtime，落地三级动态热词自动聚合。", "result": "Wave 12 规划与主体代码完成，热词上限 100 词且严禁外发正文。", "fix": "修复百炼/腾讯热词漏传与代理策略一致性。"},
+    "2026-12-04": {"title": "Wave 12 收口 v1.6", "phase": "W12", "work": "补齐跨进程 E2E、冻结 10/10 真冒烟与火山新版 X-Api-Key 热修，发布 v1.6.0。", "result": "PR #82/#83 合入，26/26 E2E 通过。", "fix": "非生产/环回才允许覆盖 WS 端点（fail-closed 防凭据劫持）。"},
+    "2026-12-05": {"title": "Wave 13 视觉焕新", "phase": "W13", "work": "1:1 对齐 Figma A~K 11 屏概念稿，完成全局壳层、26/46/28 工作台与各页面视觉统一，发布 v1.7.0。", "result": "PR #86 合入，42 files / 187 FE 与 295 BE+E2E 全绿。", "fix": "严守 OD-015 零假图表，移除底栏英文裸露。"},
+    "2026-12-06": {"title": "用量洞察与启动体验", "phase": "W14~W15", "work": "连续交付 Wave 14 用量洞察（v1.7.1）与 Wave 15 启动加载窗/首次欢迎页/全局骨架屏（v1.8.0）。", "result": "PR #89/#90/#93 合入，冻结冒烟 11/11 通过。", "fix": "双路 ASR 分路记账；消除暗启亮窗闪屏与双弹窗连弹。"},
+    "2026-12-10": {"title": "Xiaoqi 8 屏重构 v1.9", "phase": "W15+", "work": "完成 Xiaoqi 8 屏 1:1 视觉重构（浮空磨砂侧边栏、3D 文件夹/文档破边、极坐标扇环），发布 v1.9.0。", "result": "PR #96 合入，9/9 视觉校验与 11/11 冻结冒烟全绿。", "fix": "纯前端零后端/零 Schema 变更。"},
+    "2026-12-11": {"title": "文档对齐与单价刷新", "phase": "治理", "work": "执行 CCR-007 全量文档对齐（UI 规范 v1.2、Contract 01~05 Approved）、19 号裁决、A1/A2/A5 清理与单价表更新。", "result": "清除遗留 360° 圆盘与旧向导组件，单价表刷新至 2026-12-11。", "fix": "e2e 补 trust_env=False 修复本机代理影响；流程例外已如实登记。"},
+    "2026-12-12": {"title": "Wave 16/17 与 v1.10", "phase": "W16~W17", "work": "交付 Wave 16（真流式解释、多格式导出、检索评测基线、VAD Spike），发布 v1.10.0；随后开工并收口 Wave 17。", "result": "PR #99（a6012ce）与 PR #103 合入，冻结冒烟扩至 12/12。", "fix": "修复标记大小写扣留、腾讯重连 pause→resume 锚点、regenerate 失败保留上一版；量化无命中泄漏并提 CCR-017。"},
+    "2026-12-13": {"title": "CCR-017 词法伸缩", "phase": "W17+", "work": "获批并实现词法命中门槛随查询长度伸缩（M17-BE-005）。", "result": "PR #104 合入，转写风格 no_hit 词法泄漏 5/6 → 0/6。", "fix": "保留 Mock 可回答类 recall@5=0.967 不变；剩余泄漏属向量分支待真实 θ_v 标定。"},
+    "2026-12-14": {"title": "Wave 18 与 v1.11/1.12", "phase": "W18~W19", "work": "发布 v1.11.0；交付并合入 Wave 18（日志滚动/脱敏诊断包、Schema v7 全局重聚类、自动更新与签名接入），发布 v1.12.0；完成真机诊断包抽查与 PR #112 超时加固。", "result": "PR #108 合入，M17-QA-003 AC-5 真机抽查通过（v1.12.0，两份日志齐全零泄漏）。", "fix": "修复诊断包漏收主进程日志、依赖误入 asar（46MB→10.8MB）与内层 wait_for 吞取消缺陷。"},
+    "2026-12-15": {"title": "CCR-019 与超长表头", "phase": "W19", "work": "合入 PR #113（上游错误白名单透传）与 PR #114（21 号裁决超长表头/超宽表分块）。", "result": "每块严格 ≤ 6,000 字且数据行不丢，非超长表头逐字节 0 差异。", "fix": "三轮复审确认不产生纯表头分块、列数 > 99 先分组。"},
+    "2026-12-16": {"title": "v1.12.1 补丁发布", "phase": "W19", "work": "版本号同步至 1.12.1 并经 PR #116 同步 main / develop。", "result": "v1.12.1 补丁版正式发布。", "fix": "打包并核验安装包与更新资产。"},
+    "2026-12-19": {"title": "Wave 20 MCP 与 v1.12.2", "phase": "W20", "work": "批准 22 号裁决/CCR-013，交付本地只读 MCP Server（8 工具 stdio + .cmd 启动器），发布 v1.12.2。", "result": "PR #119/#120/#121 合入，main = develop = v1.12.2，CI 绿灯，后端 446 passed。", "fix": "三轮复审修复 .cmd CRLF 行尾、extraResources 打包、get_usage 时间过滤与 LIKE 反斜杠转义。"}
+  },
+  "phaseFilters": [
+    {"id": "all", "label": "全部"},
+    {"id": "active", "label": "仅活跃日"},
+    {"id": "2026-11", "label": "11 月"},
+    {"id": "2026-12", "label": "12 月"},
+    {"id": "early", "label": "M1~W10"},
+    {"id": "mid", "label": "W11~W15"},
+    {"id": "late", "label": "W16~W20"},
+    {"id": "local", "label": "本地未提交"}
+  ],
+  "nextStepsConfig": [
+    {
+      "id": "od-041-update",
+      "matchOpenDecision": "OD-041",
+      "title": "决策自动更新源托管方案（OD-041）",
+      "statusTag": "BLOCKED",
+      "statusText": "待人工决策",
+      "icon": "rocket",
+      "color": "orange",
+      "why": "仓库为私有，客户端不能内置 GitHub Token；在确定公开静态 HTTPS 更新源前，自动更新保持 fail-closed 关闭，用户只能手动下载安装包升级。",
+      "blocker": "缺少公开静态更新源地址（独立公开仓库 / 对象存储 / CDN）。",
+      "deps": "OD-041 人工裁决",
+      "unblock": "选定公开 HTTPS 托管地址并配置构建期环境变量 MC_UPDATE_URL。",
+      "aiCanDo": "核验更新资产上传清单、协助完成本地回环升级与回滚演练、更新 Runbook。",
+      "humanNeed": "选定并开通公开 HTTPS 静态托管源，提供目标域名。",
+      "taskIds": ["M18-FE-003"],
+      "docs": [["待决事项 OD-041", "planning/OPEN_DECISIONS.md"], ["部署 Runbook §8", "docs/09-deployment/01-上线部署Runbook-v1.0.md"]]
+    },
+    {
+      "id": "od-042-sign",
+      "matchOpenDecision": "OD-042",
+      "title": "决策 Windows 代码签名证书（OD-042）",
+      "statusTag": "BLOCKED",
+      "statusText": "待人工决策",
+      "icon": "shield",
+      "color": "amber",
+      "why": "当前 v1.12.2 安装包未签名，终端用户安装时可能触发 Windows SmartScreen 拦截，也不满足自动更新签名校验闭环。",
+      "blocker": "尚未采购 OV/EV Authenticode 或 Azure Trusted Signing 证书。",
+      "deps": "OD-042 人工裁决与预算审批",
+      "unblock": "完成证书采购并在构建机配置 CSC_LINK / CSC_KEY_PASSWORD（严禁入库）。",
+      "aiCanDo": "按 Runbook §9 执行签名构建兜底路径与 blockmap 重建核验。",
+      "humanNeed": "审批预算并采购证书、完成专用构建机安全托管。",
+      "taskIds": ["M18-OPS-001"],
+      "docs": [["待决事项 OD-042", "planning/OPEN_DECISIONS.md"], ["部署 Runbook §9", "docs/09-deployment/01-上线部署Runbook-v1.0.md"]]
+    }
+  ],
+  "excludePatterns": [
+    "(^|/)\\.git(/|$)",
+    "(^|/)node_modules(/|$)",
+    "(^|/)__pycache__(/|$)",
+    "(^|/)\\.pytest_cache(/|$)",
+    "(^|/)tmp(/|$)",
+    "(^|/)temp(/|$)",
+    "(^|/)dist(/|$)",
+    "(^|/)build(/|$)",
+    "(^|/)release(/|$)",
+    "(^|/)out(/|$)",
+    "(^|/)coverage(/|$)",
+    "(^|/)\\.idea(/|$)",
+    "(^|/)\\.vscode(/|$)",
+    "(^|/)backend/models(/|$)",
+    "(^|/)backend/\\.venv(/|$)",
+    "(^|/)\\.venv(/|$)",
+    "(^|/)\\.env($|\\.)",
+    "(^|/)secrets[^/]*\\.(enc|json|yaml|yml|txt|env)$",
+    "\\.(pem|key|pfx|p12|crt|cer|db|sqlite|sqlite3|wal|shm|wav|pcm|mp3|m4a|flac|ogg|onnx|pyc|pyo|lnk|log|exe|dll|pyd|zip|blockmap|asar)$",
+    "(^|/)docs/diagram/MeetingCopilot_AI研发文件全景\\.(html|md|png)$",
+    "(^|/)docs/diagram/\\.canvas-"
+  ],
+  "aliases": {
+    "docs/00-ssot/01-SSOT-Meeting-Copilot-v1.0.md": "SSOT-v1.0",
+    "docs/01-prd/01-PRD-Meeting-Copilot-v1.0.md": "PRD-v1.0",
+    "docs/02-architecture/01-技术基线-v1.0.md": "技术基线",
+    "docs/02-architecture/03-企业级UI设计规范-v1.2.md": "UI规范-v1.2",
+    "docs/02-architecture/02-企业级UI设计规范-v1.1.md": "UI规范-v1.1(历史)",
+    "docs/03-database/README.md": "Schema-v7",
+    "docs/04-api/01-Local-Core-Contract-v0.1.md": "Contract-01 核心",
+    "docs/04-api/02-Knowledge-Base-Contract-v0.1.md": "Contract-02 知识库",
+    "docs/04-api/03-Realtime-Audio-ASR-Contract-v0.1.md": "Contract-03 实时",
+    "docs/04-api/04-Semantic-Explain-Ask-Overlay-Contract-v0.1.md": "Contract-04 解释",
+    "docs/04-api/05-Summary-History-Glossary-Usage-Contract-v0.1.md": "Contract-05 纪要",
+    "docs/09-deployment/01-上线部署Runbook-v1.0.md": "部署 Runbook",
+    "docs/09-deployment/02-本地只读MCP-Server配置指南-v1.0.md": "MCP 配置指南",
+    "planning/ISSUE_CATALOG.csv": "任务主台账",
+    "planning/OPEN_DECISIONS.md": "待决事项",
+    "planning/BLOCKED_QUEUE.md": "阻断队列"
+  }
+}

@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 260" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="mcSky" x1="0" y1="0" x2="1" y2="0.18">
+      <stop offset="0" stop-color="#f2f6ff"/>
+      <stop offset=".42" stop-color="#eaf1ff"/>
+      <stop offset=".75" stop-color="#ece9ff"/>
+      <stop offset="1" stop-color="#dfe8ff"/>
+    </linearGradient>
+    <radialGradient id="mcGlowA" cx=".78" cy=".42" r=".42">
+      <stop stop-color="#6366f1" stop-opacity=".18"/>
+      <stop offset="1" stop-color="#6366f1" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="mcGlowB" cx=".56" cy=".82" r=".36">
+      <stop stop-color="#2563eb" stop-opacity=".14"/>
+      <stop offset="1" stop-color="#2563eb" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="mcFadeLeft" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#f2f6ff"/>
+      <stop offset=".34" stop-color="#f2f6ff" stop-opacity=".92"/>
+      <stop offset=".58" stop-color="#f2f6ff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="mcWave" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#3b82f6" stop-opacity="0"/>
+      <stop offset=".45" stop-color="#3b82f6" stop-opacity=".22"/>
+      <stop offset=".78" stop-color="#6366f1" stop-opacity=".32"/>
+      <stop offset="1" stop-color="#2563eb" stop-opacity=".12"/>
+    </linearGradient>
+  </defs>
+  <rect width="1100" height="260" fill="url(#mcSky)"/>
+  <rect width="1100" height="260" fill="url(#mcGlowA)"/>
+  <rect width="1100" height="260" fill="url(#mcGlowB)"/>
+  <g stroke="#c7d8fa" stroke-opacity=".32" stroke-width="1" fill="none">
+    <path d="M520 0v260M620 0v260M720 0v260M820 0v260M920 0v260M1020 0v260"/>
+    <path d="M460 52h640M460 112h640M460 172h640M460 232h640"/>
+  </g>
+  <path d="M420 198 C540 162, 620 228, 740 186 C860 144, 960 212, 1100 172 L1100 260 L420 260 Z" fill="url(#mcWave)" opacity=".55"/>
+  <path d="M470 218 C610 178, 710 238, 845 196 C950 162, 1020 220, 1100 192" fill="none" stroke="#4f46e5" stroke-opacity=".16" stroke-width="2"/>
+  <path d="M510 188 C630 145, 735 208, 880 156 C965 126, 1030 170, 1100 144" fill="none" stroke="#2563eb" stroke-opacity=".14" stroke-width="1.6"/>
+  <g fill="#6366f1" fill-opacity=".22">
+    <circle cx="585" cy="48" r="2.2"/>
+    <circle cx="672" cy="34" r="3"/>
+    <circle cx="1018" cy="52" r="2.8"/>
+    <circle cx="1058" cy="188" r="2.4"/>
+    <circle cx="630" cy="222" r="2"/>
+  </g>
+  <rect width="1100" height="260" fill="url(#mcFadeLeft)"/>
+</svg>

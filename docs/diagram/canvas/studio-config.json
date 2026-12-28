@@ -1,0 +1,336 @@
+{
+  "project": "meeting",
+  "link": {
+    "desktop-shell": [
+      "M6-UI-003",
+      "M7-FE-003",
+      "M13-QA-001"
+    ],
+    "knowledge-base": [
+      "M6-UI-003",
+      "M21-QA-001"
+    ],
+    "summary-export": [
+      "M6-UI-003",
+      "M16-QA-002",
+      "M22-BE-003",
+      "M23-BE-005"
+    ],
+    "usage-insights": [
+      "M17-QA-002"
+    ],
+    "release-mcp": [
+      "M1-QA-001",
+      "M21-QA-003",
+      "M22-GOV-002",
+      "M22-BE-004",
+      "M22-OPS-001",
+      "M22-QA-002"
+    ],
+    "explain-ask": [
+      "M23-BE-001",
+      "M23-BE-003",
+      "M23-BE-004",
+      "M23-BE-007",
+      "M23-FE-002"
+    ]
+  },
+  "rules": {
+    "desktop-shell": "桌面壳|启动窗|托盘|欢迎页|导览|骨架屏|splash|onboarding",
+    "audio-asr": "转写|实时ASR|音频采集|麦克风|热词|asr|loopback|wasapi",
+    "diarization": "声纹|说话人|diariz|speaker|voiceprint",
+    "knowledge-base": "知识库|RAG|大表|分块|检索|embedding|chunk|/kb/|knowledge",
+    "explain-ask": "解释|追问|会中问答|explain|asker",
+    "workbench-overlay": "悬浮|会议页|工作台|overlay|workbench",
+    "summary-export": "纪要|转写导出|历史页|summary|export",
+    "usage-insights": "用量|成本|计费|费用|usage|pricing",
+    "network-diagnostics": "网络|代理|诊断|代理策略|network|diagnostic|proxy",
+    "release-mcp": "MCP|安装包|打包|自动更新|签名|installer|release|update_assets",
+    "post-actions": "行动项|待办|纪要模板|action.?item|wave22",
+    "answer-trust": "引用|证据窗口|核验|重生成|wave23|evidence"
+  },
+  "addFeatures": [
+    {
+      "id": "post-actions",
+      "name": "会后行动项与纪要模板",
+      "summary": "会后提取与管理行动项，核对模板、本机导出和只读查询范围。",
+      "icon": "check",
+      "color": "teal",
+      "taskIds": [],
+      "keyFiles": [
+        [
+          "行动项管理",
+          "frontend/src/components/history/MeetingActionItemsPanel.tsx",
+          "frontend"
+        ],
+        [
+          "跨会议待办",
+          "frontend/src/components/history/CrossMeetingActionItemsView.tsx",
+          "frontend"
+        ],
+        [
+          "行动项服务",
+          "backend/app/domain/v1enh/action_items.py",
+          "backend"
+        ],
+        [
+          "纪要模板",
+          "backend/app/domain/v1enh/summary.py",
+          "backend"
+        ],
+        [
+          "只读查询",
+          "backend/app/mcp_server.py",
+          "backend"
+        ],
+        [
+          "核心集成测试",
+          "e2e/test_wave22_core_integration.py",
+          "test"
+        ],
+        [
+          "MCP 回归",
+          "e2e/test_wave22_mcp_e2e.py",
+          "test"
+        ],
+        [
+          "模板回归",
+          "frontend/tests/wave22ActionItemsAndTemplates.test.tsx",
+          "test"
+        ]
+      ],
+      "blocker": "实际验收与启用范围请查对应报告。",
+      "blockerStage": 5,
+      "cells": [
+        {
+          "tasks": [
+            "M22-GOV-001",
+            "M22-GOV-002"
+          ],
+          "docs": [
+            [
+              "Wave 22 计划",
+              "planning/WAVE_22_PLAN.md"
+            ]
+          ],
+          "tone": "review",
+          "text": "核对记录",
+          "note": "按本视角任务和报告核对。离线结果、真机与实云分别验收。",
+          "done": [],
+          "todo": []
+        },
+        {
+          "tasks": [
+            "M22-FE-001"
+          ],
+          "docs": [],
+          "tone": "review",
+          "text": "核对记录",
+          "note": "按本视角任务和报告核对。离线结果、真机与实云分别验收。",
+          "done": [],
+          "todo": []
+        },
+        {
+          "tasks": [
+            "M22-BE-002",
+            "M22-BE-003",
+            "M22-BE-004"
+          ],
+          "docs": [],
+          "tone": "review",
+          "text": "核对记录",
+          "note": "按本视角任务和报告核对。离线结果、真机与实云分别验收。",
+          "done": [],
+          "todo": []
+        },
+        {
+          "tasks": [
+            "M22-BE-001"
+          ],
+          "docs": [],
+          "tone": "review",
+          "text": "核对记录",
+          "note": "按本视角任务和报告核对。离线结果、真机与实云分别验收。",
+          "done": [],
+          "todo": []
+        },
+        {
+          "tasks": [
+            "M22-QA-001",
+            "M22-QA-002"
+          ],
+          "docs": [
+            [
+              "核心验收",
+              "planning/progress/2026-12-25/wave-22/core/ACCEPTANCE_REPORT.md"
+            ],
+            [
+              "MCP 验收",
+              "planning/progress/2026-12-25/wave-22/mcp/TIER2_ACCEPTANCE_REPORT.md"
+            ]
+          ],
+          "tone": "review",
+          "text": "核对记录",
+          "note": "按本视角任务和报告核对。离线结果、真机与实云分别验收。",
+          "done": [],
+          "todo": []
+        },
+        {
+          "tasks": [
+            "M22-OPS-001"
+          ],
+          "docs": [
+            [
+              "安装器验证",
+              "planning/progress/2026-12-25/wave-22/ops/ACCEPTANCE_REPORT.md"
+            ]
+          ],
+          "tone": "review",
+          "text": "核对记录",
+          "note": "按本视角任务和报告核对。离线结果、真机与实云分别验收。",
+          "done": [],
+          "todo": []
+        }
+      ],
+      "ledgerDriven": true
+    },
+    {
+      "id": "answer-trust",
+      "name": "会中回答与纪要引用",
+      "summary": "追溯历史检索、引用核验、重生成隔离和模型发送保护。",
+      "icon": "shield",
+      "color": "indigo",
+      "taskIds": [],
+      "keyFiles": [
+        [
+          "引用核验",
+          "backend/app/domain/explain/evidence.py",
+          "ai"
+        ],
+        [
+          "问答",
+          "backend/app/domain/explain/asker.py",
+          "backend"
+        ],
+        [
+          "纪要证据",
+          "backend/app/domain/v1enh/summary_evidence.py",
+          "backend"
+        ],
+        [
+          "解释卡",
+          "frontend/src/components/meeting/ExplainCardStream.tsx",
+          "frontend"
+        ],
+        [
+          "证据测试",
+          "backend/tests/test_wave23_evidence.py",
+          "test"
+        ],
+        [
+          "纪要核验",
+          "e2e/test_wave23_summary_evidence.py",
+          "test"
+        ]
+      ],
+      "blocker": "实际验收与启用范围请查对应报告。",
+      "blockerStage": 5,
+      "cells": [
+        {
+          "tasks": [
+            "M23-GOV-001"
+          ],
+          "docs": [
+            [
+              "Wave 23 计划",
+              "planning/WAVE_23_PLAN.md"
+            ]
+          ],
+          "tone": "review",
+          "text": "核对记录",
+          "note": "按本视角任务和报告核对。离线结果、真机与实云分别验收。",
+          "done": [],
+          "todo": []
+        },
+        {
+          "tasks": [
+            "M23-FE-001",
+            "M23-FE-002",
+            "M23-FE-003"
+          ],
+          "docs": [],
+          "tone": "review",
+          "text": "核对记录",
+          "note": "按本视角任务和报告核对。离线结果、真机与实云分别验收。",
+          "done": [],
+          "todo": []
+        },
+        {
+          "tasks": [
+            "M23-BE-002",
+            "M23-BE-004",
+            "M23-BE-005"
+          ],
+          "docs": [],
+          "tone": "review",
+          "text": "核对记录",
+          "note": "按本视角任务和报告核对。离线结果、真机与实云分别验收。",
+          "done": [],
+          "todo": []
+        },
+        {
+          "tasks": [
+            "M23-BE-001",
+            "M23-BE-003",
+            "M23-BE-007",
+            "M23-INT-001"
+          ],
+          "docs": [],
+          "tone": "review",
+          "text": "核对记录",
+          "note": "按本视角任务和报告核对。离线结果、真机与实云分别验收。",
+          "done": [],
+          "todo": []
+        },
+        {
+          "tasks": [
+            "M23-QA-001",
+            "M23-QA-002"
+          ],
+          "docs": [
+            [
+              "首轮离线验证",
+              "planning/progress/2026-12-26/wave-23/ACCEPTANCE_REPORT.md"
+            ],
+            [
+              "R1 复审",
+              "planning/progress/2026-12-26/wave-23-r1/REVIEW_FINDINGS.md"
+            ]
+          ],
+          "tone": "review",
+          "text": "核对记录",
+          "note": "按本视角任务和报告核对。离线结果、真机与实云分别验收。",
+          "done": [],
+          "todo": []
+        },
+        {
+          "tasks": [
+            "M23-QA-003"
+          ],
+          "docs": [
+            [
+              "S14 实测卡",
+              "planning/issues/wave-23/M23-QA-003.md"
+            ]
+          ],
+          "tone": "review",
+          "text": "核对记录",
+          "note": "按本视角任务和报告核对。离线结果、真机与实云分别验收。",
+          "done": [],
+          "todo": []
+        }
+      ],
+      "ledgerDriven": true
+    }
+  ]
+}
