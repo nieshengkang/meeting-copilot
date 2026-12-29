@@ -59,6 +59,25 @@ export async function probeAuditCapabilities(
   return { available: true, capabilities: base.capabilities };
 }
 
+export type AgentWorkspaceViewId = 'prepare' | 'audit';
+
+export function getRegisteredAgentViews(
+  capabilities: AgentCapabilities,
+  options?: { agentBuildEnabled?: boolean; auditBuildEnabled?: boolean },
+): AgentWorkspaceViewId[] {
+  if (!isW28BuildEnabled(options?.agentBuildEnabled)) {
+    return [];
+  }
+  const views: AgentWorkspaceViewId[] = ['prepare'];
+  if (
+    isW29AuditBuildEnabled(options?.agentBuildEnabled, options?.auditBuildEnabled) &&
+    isAuditCapabilities(capabilities)
+  ) {
+    views.push('audit');
+  }
+  return views;
+}
+
 export function isW28WatchRelayEnabled(
   overrideAgentFlag?: boolean,
   overrideRelayFlag?: boolean,
