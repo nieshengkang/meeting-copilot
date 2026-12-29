@@ -25,6 +25,7 @@ from app.agent.state import (
     CandidateSpec,
     PrepareScopeRef,
 )
+from app.core.errors import AppError
 
 CANONICAL_VERSION = "w28.1"
 PAGE_LIMIT = 50
@@ -497,6 +498,24 @@ def verify_audit_candidate_citations(
                 raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
 
 
+def _extract_kbs(kbs_raw: Any) -> list[Any]:
+    """Extract KB records from real `KBService.list_kbs()` tuples or mock views."""
+    if isinstance(kbs_raw, tuple) and len(kbs_raw) == 2 and isinstance(kbs_raw[0], (list, tuple)):
+        raw_list: Any = kbs_raw[0]
+    elif isinstance(kbs_raw, dict):
+        raw_list = kbs_raw.get("items", [])
+    else:
+        raw_list = _attr(kbs_raw, "items", kbs_raw) or []
+
+    out: list[Any] = []
+    for entry in raw_list:
+        if _attr(entry, "id", None) is None and _attr(entry, "kb", None) is not None:
+            out.append(_attr(entry, "kb", None))
+        else:
+            out.append(entry)
+    return out
+
+
 class ReadOnlyAuditScopeAdapter:
     """Bounded read-only verifier for Wave 29 `kind="audit"` three-role scopes."""
 
@@ -546,7 +565,7 @@ class ReadOnlyAuditScopeAdapter:
 
         # 1. Verify KB exists, is enabled, and is not mock.
         kbs_raw = await self._call_bounded(lambda: self._list_kbs(), deadline_ms)
-        kbs = kbs_raw.get("items", []) if isinstance(kbs_raw, dict) else (_attr(kbs_raw, "items", kbs_raw) or [])
+        kbs = _extract_kbs(kbs_raw)
         kb_matches = [k for k in kbs if _attr(k, "id", None) == scope.kb_id]
         if len(kb_matches) != 1:
             raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
@@ -555,7 +574,12 @@ class ReadOnlyAuditScopeAdapter:
             raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
 
         # 2. Verify both documents belong to the exact same KB, are enabled, ready, and non-mock.
-        docs = await self._call_bounded(lambda: self._list_kb_docs(scope.kb_id), deadline_ms)
+        try:
+            docs = await self._call_bounded(lambda: self._list_kb_docs(scope.kb_id), deadline_ms)
+        except AppError as exc:
+            if exc.status_code == 404:
+                raise AgentError(422, AgentErrorCode.VALIDATION_ERROR) from exc
+            raise
         by_doc_id = {_attr(d, "id", None): d for d in docs}
         old_meta = by_doc_id.get(scope.old_doc.doc_id)
         new_meta = by_doc_id.get(scope.new_doc.doc_id)
@@ -592,16 +616,21 @@ class ReadOnlyAuditScopeAdapter:
         meta_tuple_1 = _extract_meta_tuple(meta_before, scope.meeting.meeting_id, now_utc)
 
         # 4. Read full doc bodies and meeting utterances.
-        old_detail = await self._call_bounded(lambda: self._get_doc_detail(scope.old_doc.doc_id), deadline_ms)
-        new_detail = await self._call_bounded(lambda: self._get_doc_detail(scope.new_doc.doc_id), deadline_ms)
-        utterances = await self._call_bounded(
-            lambda: self._list_meeting_utterances(scope.meeting.meeting_id),
-            deadline_ms,
-        )
+        try:
+            old_detail = await self._call_bounded(lambda: self._get_doc_detail(scope.old_doc.doc_id), deadline_ms)
+            new_detail = await self._call_bounded(lambda: self._get_doc_detail(scope.new_doc.doc_id), deadline_ms)
+            utterances = await self._call_bounded(
+                lambda: self._list_meeting_utterances(scope.meeting.meeting_id),
+                deadline_ms,
+            )
+        except AppError as exc:
+            if exc.status_code == 404:
+                raise AgentError(409, AgentErrorCode.AGENT_STALE) from exc
+            raise
 
         # 5. Re-read KB, document metadata, and meeting metadata after body reads.
         kbs_after_raw = await self._call_bounded(lambda: self._list_kbs(), deadline_ms)
-        kbs_after = kbs_after_raw.get("items", []) if isinstance(kbs_after_raw, dict) else (_attr(kbs_after_raw, "items", kbs_after_raw) or [])
+        kbs_after = _extract_kbs(kbs_after_raw)
         kb_after_matches = [k for k in kbs_after if _attr(k, "id", None) == scope.kb_id]
         if (
             len(kb_after_matches) != 1
@@ -610,7 +639,12 @@ class ReadOnlyAuditScopeAdapter:
         ):
             raise AgentError(409, AgentErrorCode.AGENT_STALE)
 
-        docs_after = await self._call_bounded(lambda: self._list_kb_docs(scope.kb_id), deadline_ms)
+        try:
+            docs_after = await self._call_bounded(lambda: self._list_kb_docs(scope.kb_id), deadline_ms)
+        except AppError as exc:
+            if exc.status_code == 404:
+                raise AgentError(409, AgentErrorCode.AGENT_STALE) from exc
+            raise
         by_doc_after = {_attr(d, "id", None): d for d in docs_after}
         for role_doc, pre_meta, expected_cnt, detail in (
             (scope.old_doc, old_meta, old_cnt, old_detail),
@@ -632,8 +666,22 @@ class ReadOnlyAuditScopeAdapter:
             after_ver = _attr(after_meta, "version", None)
             if after_ver is not None and str(after_ver) != role_doc.version:
                 raise AgentError(409, AgentErrorCode.AGENT_STALE)
+            detail_doc = _attr(detail, "document", None)
             detail_kb = _attr(detail, "kb_id", None)
+            if detail_kb is None and detail_doc is not None:
+                detail_kb = _attr(detail_doc, "kb_id", None)
             if detail_kb is not None and detail_kb != scope.kb_id:
+                raise AgentError(409, AgentErrorCode.AGENT_STALE)
+            if detail_doc is not None and (
+                _attr(detail_doc, "id", None) != role_doc.doc_id
+                or _attr(detail_doc, "enabled", None) is not True
+                or _attr(detail_doc, "status", None) != "ready"
+                or _attr(detail_doc, "is_mock", False) is True
+                or (
+                    _attr(detail_doc, "version", None) is not None
+                    and str(_attr(detail_doc, "version", None)) != role_doc.version
+                )
+            ):
                 raise AgentError(409, AgentErrorCode.AGENT_STALE)
 
         page_2, _total_2 = await self._call_bounded(

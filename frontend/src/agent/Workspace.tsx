@@ -83,6 +83,7 @@ export function AgentPrepareWorkspace({
 
   useEffect(() => {
     function handleKeyDown(ev: KeyboardEvent) {
+      if (ev.defaultPrevented) return;
       if (ev.key === 'Escape') {
         ev.preventDefault();
         sessionRef.current?.invalidate();

@@ -731,3 +731,456 @@ def test_w29_05_03_utterance_over_6000_returns_413_and_missing_task_returns_404(
         )
         assert over.status_code == 413
         assert over.json()["error"]["code"] == "AGENT_TOO_LARGE"
+
+
+def _seed_w29_real_db(app) -> tuple[dict, list[dict]]:
+    """Seed real SQLite database with synthetic Wave 29 KB, docs (v1, v3, disabled/other), and meeting."""
+    mat, rows = _load_w29_fixture()
+    kb = mat["kb"]
+    mtg = mat["meeting"]
+
+    app.state.kb_repo.create_kb(
+        kb_id=kb["kb_id"],
+        name=kb["name"],
+        description="synthetic",
+        embedding_provider="openai_compat",
+        embedding_model="text-embedding-v4",
+        embedding_dim=4,
+    )
+    # Also seed a second KB + doc for cross-KB negative test
+    app.state.kb_repo.create_kb(
+        kb_id="kb_w29_other",
+        name="Other KB",
+        description="other",
+        embedding_provider="openai_compat",
+        embedding_model="text-embedding-v4",
+        embedding_dim=4,
+    )
+    # And a disabled KB for disabled-KB negative test
+    app.state.kb_repo.create_kb(
+        kb_id="kb_w29_disabled",
+        name="Disabled KB",
+        description="disabled",
+        embedding_provider="openai_compat",
+        embedding_model="text-embedding-v4",
+        embedding_dim=4,
+    )
+    app.state.kb_repo.update_kb("kb_w29_disabled", enabled=False)
+
+    for key in ("v1", "v3"):
+        d = mat["documents"][key]
+        chunk_tuples = [
+            (c["chunk_id"], idx, c["heading_path"], c["content"], len(c["content"]))
+            for idx, c in enumerate(d["chunks"])
+        ]
+        app.state.kb_repo.save_document_with_chunks(
+            doc_id=d["doc_id"],
+            kb_id=d["kb_id"],
+            filename=f"{key}.md",
+            version=d["version"],
+            file_ext=".md",
+            file_size=128,
+            file_path=f"/synthetic/{key}.md",
+            content_md="\n".join(c["content"] for c in d["chunks"]),
+            status="ready",
+            error_message="",
+            enabled=True,
+            chunks=chunk_tuples,
+        )
+
+    app.state.kb_repo.save_document_with_chunks(
+        doc_id="doc_w29_other_kb",
+        kb_id="kb_w29_other",
+        filename="other.md",
+        version="v3",
+        file_ext=".md",
+        file_size=64,
+        file_path="/synthetic/other.md",
+        content_md="other",
+        status="ready",
+        error_message="",
+        enabled=True,
+        chunks=[("chk_other_01", 0, "1", "other", 5)],
+    )
+
+    with app.state.database.write_transaction() as conn:
+        conn.execute(
+            """
+            INSERT INTO meetings (
+                id, title, kb_ids_json, status, source_mode,
+                started_at, ended_at, duration_s, created_at
+            )
+            VALUES (?, ?, '[]', 'ended', 'live', ?, ?, 1800, ?)
+            """,
+            (
+                mtg["meeting_id"],
+                mtg["title"],
+                mtg["started_at"],
+                mtg["ended_at"],
+                mtg["started_at"],
+            ),
+        )
+        seen_spk: set[str] = set()
+        for row in rows:
+            sid = row["speaker_id"]
+            if sid not in seen_spk:
+                seen_spk.add(sid)
+                conn.execute(
+                    """
+                    INSERT INTO speakers (
+                        id, name, role, color, meeting_id,
+                        created_at, updated_at
+                    )
+                    VALUES (?, ?, 'remote', '#0EA5E9', ?, ?, ?)
+                    """,
+                    (sid, row.get("speaker_name", sid), mtg["meeting_id"], mtg["started_at"], mtg["started_at"]),
+                )
+            conn.execute(
+                """
+                INSERT INTO utterances (
+                    id, meeting_id, speaker_id, channel, text,
+                    start_ms, end_ms, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    row["utterance_id"],
+                    mtg["meeting_id"],
+                    sid,
+                    row.get("channel", "loopback"),
+                    row["text"],
+                    row["start_ms"],
+                    row["end_ms"],
+                    mtg["started_at"],
+                ),
+            )
+    return mat, rows
+
+
+def test_u1_u2_real_create_app_audit_flow_and_matrix(tmp_path: Path):
+    from app.core.config import ConfigError, RuntimeConfig
+    from app.main import create_app
+
+    def _cfg(name: str) -> RuntimeConfig:
+        d = tmp_path / name
+        d.mkdir(parents=True, exist_ok=True)
+        return RuntimeConfig(
+            host="127.0.0.1",
+            port=0,
+            auth_token=TOKEN,
+            data_dir=d,
+            runtime_profile="development",
+            log_file_enabled=False,
+        )
+
+    # 1. Invalid combo: W29 without W28 raises ConfigError
+    with pytest.raises(ConfigError):
+        create_app(_cfg("invalid_combo"), w28_agent_enabled=False, w29_audit_enabled=True)
+
+    # 2. Default create_app (flags unset): 404 on capabilities
+    app_default = create_app(_cfg("default"))
+    with TestClient(app_default) as c_def:
+        assert c_def.get("/api/v1/agent/capabilities", headers=_headers()).status_code == 404
+
+    # 3. W28-only create_app: w28.1 and 404 on kind=audit
+    app_w28 = create_app(_cfg("w28_only"), w28_agent_enabled=True, w29_audit_enabled=False)
+    mat, _rows = _load_w29_fixture()
+    snap_v3 = mat["comparisons"]["v1_vs_v3"]["snapshot_sha256"]
+    with TestClient(app_w28) as c_w28:
+        cap_w28 = c_w28.get("/api/v1/agent/capabilities", headers=_headers())
+        assert cap_w28.status_code == 200
+        assert cap_w28.json()["version"] == "w28.1"
+        assert "audit" not in cap_w28.json()
+        r_aud = c_w28.post(
+            "/api/v1/agent/tasks",
+            headers=_headers(secrets.token_hex(16)),
+            json={
+                "request_id": secrets.token_hex(16),
+                "kind": "audit",
+                "generation": 1,
+                "scope": {
+                    "kb_id": mat["kb"]["kb_id"],
+                    "old_doc": {"doc_id": "doc_w29_v1", "version": "v1"},
+                    "meeting": {"meeting_id": mat["meeting"]["meeting_id"], "offset": 0},
+                    "new_doc": {"doc_id": "doc_w29_v3", "version": "v3"},
+                },
+                "snapshot": snap_v3,
+            },
+        )
+        assert r_aud.status_code == 404
+
+    # 4. Real create_app with W28 + W29 enabled over real SQLite + KBService + V1EnhService + RealtimeService
+    app_w29 = create_app(_cfg("w29_real"), w28_agent_enabled=True, w29_audit_enabled=True)
+    mat, rows = _seed_w29_real_db(app_w29)
+    sess = secrets.token_hex(16)
+    with TestClient(app_w29) as client:
+        caps = client.get("/api/v1/agent/capabilities", headers=_headers())
+        assert caps.status_code == 200
+        assert caps.json()["version"] == "w29.1"
+        assert caps.json()["audit"] is True
+
+        # Cross-KB, disabled-KB, same-doc-id rejected with 422 through real KBService
+        for bad_idx, bad_scope in enumerate(
+            (
+                {
+                    "kb_id": mat["kb"]["kb_id"],
+                    "old_doc": {"doc_id": "doc_w29_v1", "version": "v1"},
+                    "meeting": {"meeting_id": mat["meeting"]["meeting_id"], "offset": 0},
+                    "new_doc": {"doc_id": "doc_w29_other_kb", "version": "v3"},
+                },
+                {
+                    "kb_id": "kb_w29_disabled",
+                    "old_doc": {"doc_id": "doc_w29_v1", "version": "v1"},
+                    "meeting": {"meeting_id": mat["meeting"]["meeting_id"], "offset": 0},
+                    "new_doc": {"doc_id": "doc_w29_v3", "version": "v3"},
+                },
+                {
+                    "kb_id": mat["kb"]["kb_id"],
+                    "old_doc": {"doc_id": "doc_w29_v1", "version": "v1"},
+                    "meeting": {"meeting_id": mat["meeting"]["meeting_id"], "offset": 0},
+                    "new_doc": {"doc_id": "doc_w29_v1", "version": "v1"},
+                },
+            ),
+            start=1,
+        ):
+            bad_res = client.post(
+                "/api/v1/agent/tasks",
+                headers=_headers(sess),
+                json={
+                    "request_id": secrets.token_hex(16),
+                    "kind": "audit",
+                    "generation": bad_idx,
+                    "scope": bad_scope,
+                    "snapshot": snap_v3,
+                },
+            )
+            assert bad_res.status_code == 422, bad_res.text
+
+        # Valid create -> 201 (proves KBSummaryView & DocumentPreviewResult unwrapping works end-to-end)
+        valid_gen = 4
+        created = client.post(
+            "/api/v1/agent/tasks",
+            headers=_headers(sess),
+            json={
+                "request_id": secrets.token_hex(16),
+                "kind": "audit",
+                "generation": valid_gen,
+                "scope": {
+                    "kb_id": mat["kb"]["kb_id"],
+                    "old_doc": {"doc_id": "doc_w29_v1", "version": "v1"},
+                    "meeting": {"meeting_id": mat["meeting"]["meeting_id"], "offset": 0},
+                    "new_doc": {"doc_id": "doc_w29_v3", "version": "v3"},
+                },
+                "snapshot": snap_v3,
+            },
+        )
+        assert created.status_code == 201, created.text
+        task_id = created.json()["task_id"]
+
+        # Submit 7 items (including slot 7 insufficient) -> 200 WAITING_INPUT
+        items_7 = [
+            {
+                "slot": slot,
+                "verdict": "verified" if slot < 7 else "insufficient",
+                "dimensions": ["subject", "action", "condition", "metric", "polarity", "sequence"],
+                "old_refs": [{"doc_id": "doc_w29_v1", "chunk_id": "chk_v1_01"}],
+                "meeting_refs": [{"row": 0, "utterance_id": rows[0]["utterance_id"]}],
+                "new_refs": [{"doc_id": "doc_w29_v3", "chunk_id": "chk_v3_01"}],
+                "weak_clue_count": 0,
+                "gap_codes": [] if slot < 7 else ["missing_retry_rule"],
+            }
+            for slot in range(1, 8)
+        ]
+        sub = client.post(
+            f"/api/v1/agent/tasks/{task_id}/candidates",
+            headers=_headers(sess),
+            json={"generation": valid_gen, "snapshot": snap_v3, "items": items_7},
+        )
+        assert sub.status_code == 200, sub.text
+        assert sub.json()["state"] == "WAITING_INPUT"
+
+        st = client.get(f"/api/v1/agent/tasks/{task_id}", headers=_headers(sess, valid_gen))
+        assert st.status_code == 200, st.text
+        st_body = st.json()
+        assert st_body["state"] == "WAITING_INPUT"
+        assert 7 in st_body["slots"]
+
+        resumed = client.post(
+            f"/api/v1/agent/tasks/{task_id}/resume",
+            headers=_headers(sess),
+            json={
+                "generation": valid_gen,
+                "snapshot": snap_v3,
+                "pause_id": st_body["pause_id"],
+                "action": "keep_pending",
+            },
+        )
+        assert resumed.status_code == 200, resumed.text
+        assert resumed.json()["state"] == "DONE"
+        assert 7 in resumed.json()["pending_slots"]
+
+
+def test_l2_j4_exclusion_zero_import_probe_503_and_scope_errors(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    import subprocess
+    import sys
+
+    from app.core.config import ConfigError, RuntimeConfig
+    from app.core.errors import AppError, ErrorCode
+    from app.main import create_app
+
+    # 1. J4 exclusion with W28 + W29 enabled raises ConfigError
+    j4_dir = tmp_path / "j4-candidate"
+    j4_dir.mkdir(parents=True, exist_ok=True)
+    j4_cfg = RuntimeConfig(
+        host="127.0.0.1",
+        port=0,
+        auth_token=TOKEN,
+        data_dir=j4_dir,
+        runtime_profile="development",
+        log_file_enabled=False,
+    )
+    with pytest.raises(ConfigError):
+        create_app(j4_cfg, candidate=True, w28_agent_enabled=True, w29_audit_enabled=True)
+
+    # 2. Isolated subprocess: default & W28-only create_app do NOT import app.agent.audit or app.agent.tasks.audit
+    for mode_args in ("", ", w28_agent_enabled=True, w29_audit_enabled=False"):
+        code = (
+            "import sys, tempfile; from pathlib import Path; sys.path.insert(0, 'backend'); "
+            "from app.core.config import RuntimeConfig; from app.main import create_app; "
+            "d = Path(tempfile.mkdtemp()); "
+            f"cfg = RuntimeConfig(host='127.0.0.1', port=0, auth_token='{TOKEN}', data_dir=d, runtime_profile='development', log_file_enabled=False); "
+            f"create_app(cfg{mode_args}); "
+            "assert 'app.agent.audit' not in sys.modules, 'unexpected app.agent.audit import'; "
+            "assert 'app.agent.tasks.audit' not in sys.modules, 'unexpected app.agent.tasks.audit import'"
+        )
+        res = subprocess.run([sys.executable, "-c", code], cwd=str(REPO_ROOT), capture_output=True, text=True)
+        assert res.returncode == 0, res.stderr or res.stdout
+
+    # 3. probe_audit_runtime returning False yields 503 AGENT_UNAVAILABLE on /api/v1/agent/capabilities
+    import app.agent.tasks.audit as audit_tasks
+
+    monkeypatch.setattr(audit_tasks, "probe_audit_runtime", lambda: False)
+    w29_dir = tmp_path / "probe_fail"
+    w29_dir.mkdir(parents=True, exist_ok=True)
+    app_probe = create_app(
+        RuntimeConfig(
+            host="127.0.0.1",
+            port=0,
+            auth_token=TOKEN,
+            data_dir=w29_dir,
+            runtime_profile="development",
+            log_file_enabled=False,
+        ),
+        w28_agent_enabled=True,
+        w29_audit_enabled=True,
+    )
+    with TestClient(app_probe) as client:
+        r503 = client.get("/api/v1/agent/capabilities", headers=_headers())
+        assert r503.status_code == 503
+        assert r503.json()["error"]["code"] == "AGENT_UNAVAILABLE"
+
+    # 4. ReadOnlyAuditScopeAdapter AppError(404) mapping & detail.document checks (including L-1 version mismatch)
+    mat, rows = _load_w29_fixture()
+    snap_v3 = mat["comparisons"]["v1_vs_v3"]["snapshot_sha256"]
+    from app.agent.state import AuditDocRef, AuditScopeRef, PrepareScopeRef
+
+    scope = AuditScopeRef(
+        kb_id=mat["kb"]["kb_id"],
+        old_doc=AuditDocRef(doc_id="doc_w29_v1", version="v1"),
+        meeting=PrepareScopeRef(meeting_id=mat["meeting"]["meeting_id"], offset=0),
+        new_doc=AuditDocRef(doc_id="doc_w29_v3", version="v3"),
+    )
+
+    def _make_adapter(
+        *,
+        step2_404: bool = False,
+        step4_404: bool = False,
+        step5_404: bool = False,
+        detail_ver: str | None = None,
+        detail_kb: str | None = None,
+    ) -> ReadOnlyAuditScopeAdapter:
+        doc_calls = {"list": 0}
+        base_kb = mat["kb"]
+        base_docs = [mat["documents"]["v1"], mat["documents"]["v3"]]
+
+        def _list_kbs():
+            return (
+                [SimpleNamespace(kb=SimpleNamespace(id=base_kb["kb_id"], enabled=True, is_mock=False), needs_reindex=False)],
+                SimpleNamespace(provider="openai_compat", model="text-embedding-v4", is_mock=False),
+            )
+
+        def _list_docs(kb_id: str):
+            doc_calls["list"] += 1
+            if step2_404 and doc_calls["list"] == 1:
+                raise AppError(code=ErrorCode.KB_NOT_FOUND, status_code=404, message="gone")
+            if step5_404 and doc_calls["list"] >= 2:
+                raise AppError(code=ErrorCode.KB_NOT_FOUND, status_code=404, message="gone")
+            return [
+                SimpleNamespace(
+                    id=d["doc_id"],
+                    kb_id=kb_id,
+                    version=d["version"],
+                    enabled=True,
+                    status="ready",
+                    is_mock=False,
+                    chunk_count=len(d["chunks"]),
+                )
+                for d in base_docs
+            ]
+
+        def _get_detail(doc_id: str):
+            if step4_404:
+                raise AppError(code=ErrorCode.DOC_NOT_FOUND, status_code=404, message="gone")
+            d = mat["documents"]["v1" if doc_id == "doc_w29_v1" else "v3"]
+            return SimpleNamespace(
+                document=SimpleNamespace(
+                    id=d["doc_id"],
+                    kb_id=detail_kb if (detail_kb and doc_id == "doc_w29_v3") else d["kb_id"],
+                    version=detail_ver if (detail_ver and doc_id == "doc_w29_v3") else d["version"],
+                    enabled=True,
+                    status="ready",
+                    is_mock=False,
+                ),
+                content_md="",
+                chunks=[SimpleNamespace(id=c["chunk_id"], heading_path=c["heading_path"], content=c["content"]) for c in d["chunks"]],
+            )
+
+        def _list_meetings(*, limit: int, offset: int):
+            m = mat["meeting"]
+            return (
+                [
+                    SimpleNamespace(
+                        id=m["meeting_id"],
+                        status="ended",
+                        source_mode="live",
+                        is_mock=False,
+                        started_at=m["started_at"],
+                        ended_at=m["ended_at"],
+                        utterance_count=len(rows),
+                    )
+                ],
+                1,
+            )
+
+        return ReadOnlyAuditScopeAdapter(
+            list_meetings=_list_meetings,
+            list_meeting_utterances=lambda _mid: [SimpleNamespace(**r) for r in rows],
+            list_knowledge_bases=_list_kbs,
+            list_kb_documents=_list_docs,
+            get_document_detail=_get_detail,
+            utc_now=lambda: datetime(2026, 12, 29, 2, 0, 0, tzinfo=timezone.utc),
+        )
+
+    deadline = 1e12
+    for kwargs, expected_status, expected_code in (
+        ({"step2_404": True}, 422, AgentErrorCode.VALIDATION_ERROR),
+        ({"step4_404": True}, 409, AgentErrorCode.AGENT_STALE),
+        ({"step5_404": True}, 409, AgentErrorCode.AGENT_STALE),
+        ({"detail_ver": "v99"}, 409, AgentErrorCode.AGENT_STALE),
+        ({"detail_kb": "kb_other"}, 409, AgentErrorCode.AGENT_STALE),
+    ):
+        adapter = _make_adapter(**kwargs)
+        with pytest.raises(AgentError) as exc_info:
+            asyncio.run(adapter.verify_scope(scope, snap_v3, deadline))
+        assert exc_info.value.status_code == expected_status
+        assert exc_info.value.code is expected_code

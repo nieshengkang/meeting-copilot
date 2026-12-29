@@ -14,6 +14,7 @@ const HEX32_RE = /^[a-f0-9]{32}$/;
 const HEX64_RE = /^[a-f0-9]{64}$/;
 const MAX_GENERATION = 2_147_483_647;
 
+export type AgentTaskKind = 'prepare' | 'audit';
 export type AgentCategory = 'disagreement' | 'pending' | 'revisit' | 'recap';
 export type AgentTerminalState = 'DONE' | 'CANCELLED' | 'FAILED' | 'EXPIRED' | 'STALE';
 export type AuditVerdict = 'verified' | 'insufficient' | 'conflict';
@@ -240,12 +241,17 @@ function isValidHex64(val: unknown): val is string {
   return typeof val === 'string' && HEX64_RE.test(val);
 }
 
-function isValidSlotArray(val: unknown, minLen: number, maxLen: number): val is number[] {
+function isValidSlotArray(
+  val: unknown,
+  minLen: number,
+  maxLen: number,
+  maxSlot: number = 6,
+): val is number[] {
   if (!Array.isArray(val) || val.length < minLen || val.length > maxLen) return false;
   const seen = new Set<number>();
   for (let i = 0; i < val.length; i += 1) {
     const s = val[i];
-    if (typeof s !== 'number' || !Number.isInteger(s) || s < 1 || s > 6) return false;
+    if (typeof s !== 'number' || !Number.isInteger(s) || s < 1 || s > maxSlot) return false;
     if (seen.has(s)) return false;
     if (i > 0 && s <= (val[i - 1] as number)) return false;
     seen.add(s);
@@ -329,12 +335,7 @@ export function validateAuditResumed(raw: unknown): AuditResumedResponse {
     throw new AgentContractError();
   }
   if (raw.state === 'DONE' && raw.action === 'keep_pending') {
-    const slots = raw.pending_slots;
-    if (
-      slots.length < 1 ||
-      slots.length > AUDIT_MAX_CLAUSES ||
-      slots.some((s) => typeof s !== 'number' || !Number.isInteger(s) || s < 1 || s > AUDIT_MAX_CLAUSES)
-    ) {
+    if (!isValidSlotArray(raw.pending_slots, 1, AUDIT_MAX_CLAUSES, AUDIT_MAX_CLAUSES)) {
       throw new AgentContractError();
     }
     return {
@@ -342,7 +343,7 @@ export function validateAuditResumed(raw: unknown): AuditResumedResponse {
       generation: raw.generation,
       state: 'DONE',
       action: 'keep_pending',
-      pending_slots: slots as number[],
+      pending_slots: raw.pending_slots,
     };
   }
   if (raw.state === 'CANCELLED' && (raw.action === 'reselect' || raw.action === 'cancel') && raw.pending_slots.length === 0) {
@@ -393,11 +394,12 @@ export function validateSubmitted(raw: unknown): AgentSubmittedResponse {
   };
 }
 
-export function validateStatus(raw: unknown): AgentStatusResponse {
+export function validateStatus(raw: unknown, kind: AgentTaskKind = 'prepare'): AgentStatusResponse {
   if (!isPlainObject(raw) || !isValidHex32(raw.task_id) || !isValidGen(raw.generation)) {
     throw new AgentContractError();
   }
   if (raw.state === 'WAITING_INPUT') {
+    const maxSlot = kind === 'audit' ? AUDIT_MAX_CLAUSES : 6;
     if (
       !hasExactKeys(raw, ['task_id', 'generation', 'state', 'pause_id', 'remaining_ms', 'slots']) ||
       !isValidHex32(raw.pause_id) ||
@@ -405,7 +407,7 @@ export function validateStatus(raw: unknown): AgentStatusResponse {
       !Number.isInteger(raw.remaining_ms) ||
       raw.remaining_ms < 1 ||
       raw.remaining_ms > 120_000 ||
-      !isValidSlotArray(raw.slots, 1, 6)
+      !isValidSlotArray(raw.slots, 1, maxSlot, maxSlot)
     ) {
       throw new AgentContractError();
     }

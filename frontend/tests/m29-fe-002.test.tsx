@@ -183,4 +183,53 @@ describe('M29-FE-002 six-dimension clause extraction & attribution', () => {
     ]);
     expect(crossObj.clauses.filter((c) => c.action === 'close_order')).toHaveLength(0);
   });
+
+  it('emits non-empty refs for every candidate (v3/v4) and uses dynamic timeLabel in meetingSummary', () => {
+    const { mat, rows } = loadW29Fixture();
+    for (const draftKey of ['v3', 'v4'] as const) {
+      const res = compareThreeWay({
+        oldDoc: mat.documents.v1,
+        meetingUtterances: rows,
+        newDoc: mat.documents[draftKey],
+      });
+      if (draftKey === 'v3') {
+        // M-1: UI directNewRefs stay strictly truthful (v3 does not mention stock transition)
+        expect(res.items.find((i) => i.topicKey === 'stock_transition')?.directNewRefs).toHaveLength(0);
+      }
+      const cands = res.toCandidates();
+      expect(cands.length).toBeGreaterThanOrEqual(7);
+      for (const c of cands) {
+        expect(c.old_refs.length + c.meeting_refs.length + c.new_refs.length).toBeGreaterThanOrEqual(1);
+      }
+    }
+
+    // Empty newDoc.chunks boundary must not crash
+    const emptyRes = compareThreeWay({
+      oldDoc: mat.documents.v1,
+      meetingUtterances: [],
+      newDoc: { doc_id: 'doc_empty', version: 'v0', chunks: [] },
+    });
+    expect(emptyRes.items.length).toBeGreaterThanOrEqual(2);
+    expect(() => emptyRes.toCandidates()).not.toThrow();
+
+    const customRows = rows.map((r: any) =>
+      r.utterance_id === 'utt_w29_03'
+        ? { ...r, time_label: '10:05' }
+        : r.utterance_id === 'utt_w29_04'
+          ? { ...r, time_label: '10:20' }
+          : r.utterance_id === 'utt_w29_06'
+            ? { ...r, time_label: '11:02' }
+            : r.utterance_id === 'utt_w29_07'
+              ? { ...r, time_label: '11:18' }
+              : r,
+    );
+    const customRes = compareThreeWay({
+      oldDoc: mat.documents.v1,
+      meetingUtterances: customRows,
+      newDoc: mat.documents.v3,
+    });
+    expect(customRes.items.find((i) => i.topicKey === 'timeout_scope')?.meetingSummary).toContain('10:05+10:20');
+    expect(customRes.items.find((i) => i.topicKey === 'payment_check_before_close')?.meetingSummary).toContain('11:02');
+    expect(customRes.items.find((i) => i.topicKey === 'unknown_payment_retry')?.meetingSummary).toContain('11:18');
+  });
 });

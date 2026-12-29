@@ -141,6 +141,17 @@ function fmtMetric(c: SixDimClause | undefined): string {
   return `${c.metric.value} ${c.metric.unit === 'min' ? '分钟' : '秒'}`;
 }
 
+function fmtRefLabels(refs: ClauseSourceRef[], suffix = ''): string {
+  const labels: string[] = [];
+  for (const r of refs) {
+    if (r.timeLabel && !labels.includes(r.timeLabel)) {
+      labels.push(r.timeLabel);
+    }
+  }
+  if (labels.length === 0) return '';
+  return `（${labels.join('+')}${suffix}）`;
+}
+
 export function compareThreeWay(input: ThreeWayCompareInput): ThreeWayCompareResult {
   const oldClauses = extractDocumentClauses(input.oldDoc, 'old_doc');
   const { clauses: meetingClauses, weakClues: meetingWeak } = extractMeetingClauses(input.meetingUtterances);
@@ -195,7 +206,7 @@ export function compareThreeWay(input: ThreeWayCompareInput): ThreeWayCompareRes
           : '旧稿：未见明确时限',
       meetingSummary:
         mtgSeckill && mtgNormal
-          ? `会议（24:58+25:14 成对确认）：仅本次秒杀 ${fmtMetric(mtgSeckill)}，普通保持 ${fmtMetric(mtgNormal)}`
+          ? `会议${fmtRefLabels(uniqueRefs([...mtgSeckill.sourceRefs, ...mtgNormal.sourceRefs]), ' 成对确认')}：仅本次秒杀 ${fmtMetric(mtgSeckill)}，普通保持 ${fmtMetric(mtgNormal)}`
           : '会议：缺少成对确认的适用对象与时限',
       newSummary: `新稿：${fmtMetric(newUnscopedTimeout)} 未付款自动关单（未限定适用对象，可能扩大范围）`,
       singleOldValue: oldCloseOrderConflict ? null : oldTimeout ? fmtMetric(oldTimeout) : null,
@@ -233,7 +244,7 @@ export function compareThreeWay(input: ThreeWayCompareInput): ThreeWayCompareRes
           : '旧稿：未见明确时限',
       meetingSummary:
         mtgSeckill && mtgNormal
-          ? `会议（24:58+25:14 成对确认）：仅本次秒杀 ${fmtMetric(mtgSeckill)}，普通保持 ${fmtMetric(mtgNormal)}`
+          ? `会议${fmtRefLabels(uniqueRefs([...mtgSeckill.sourceRefs, ...mtgNormal.sourceRefs]), ' 成对确认')}：仅本次秒杀 ${fmtMetric(mtgSeckill)}，普通保持 ${fmtMetric(mtgNormal)}`
           : '会议：缺少成对确认的适用对象与时限',
       newSummary: `新稿：已限定仅本次秒杀 ${fmtMetric(newScopedSeckill)}${newScopedNormal ? `，普通保持 ${fmtMetric(newScopedNormal)}` : ''}`,
       singleOldValue: oldCloseOrderConflict ? null : oldTimeout ? fmtMetric(oldTimeout) : null,
@@ -260,7 +271,7 @@ export function compareThreeWay(input: ThreeWayCompareInput): ThreeWayCompareRes
         weakClues: [],
         droppedWeakClueCount: 0,
         oldSummary: '旧稿：未单列先查支付步骤',
-        meetingSummary: '会议（25:47）：先查支付结果，确认未付再关单',
+        meetingSummary: `会议${fmtRefLabels(mtgCheckPay.sourceRefs)}：先查支付结果，确认未付再关单`,
         newSummary: '新稿：已补齐关单前先查询支付结果步骤',
         singleOldValue: null,
       });
@@ -279,7 +290,7 @@ export function compareThreeWay(input: ThreeWayCompareInput): ThreeWayCompareRes
         weakClues: cappedWeak,
         droppedWeakClueCount: droppedWeak,
         oldSummary: '旧稿：未单列先查支付步骤',
-        meetingSummary: '会议（25:47）：先查支付结果，确认未付再关单',
+        meetingSummary: `会议${fmtRefLabels(mtgCheckPay.sourceRefs)}：先查支付结果，确认未付再关单`,
         newSummary: '新稿：缺失「先查支付结果」步骤，存在误伤已扣款订单风险',
         singleOldValue: null,
       });
@@ -359,7 +370,25 @@ export function compareThreeWay(input: ThreeWayCompareInput): ThreeWayCompareRes
   }
 
   // 5. Persistent pending items: stock transition & unknown payment retry (always visible)
+  // Keep UI `direct*Refs` strictly truthful; structural non-empty fallback anchors are added ONLY in `toCandidates()`.
+  const fallbackNewRefs = uniqueRefs(newTimeouts.flatMap((c) => c.sourceRefs));
+  const fallbackDocAnchor: ClauseSourceRef[] =
+    fallbackNewRefs.length > 0
+      ? fallbackNewRefs
+      : input.newDoc.chunks.length > 0
+        ? [
+            {
+              role: 'new_doc',
+              id: input.newDoc.chunks[0]!.chunk_id,
+              docId: input.newDoc.doc_id,
+              headingPath: input.newDoc.chunks[0]!.heading_path,
+              quote: input.newDoc.chunks[0]!.content,
+            },
+          ]
+        : [];
+
   const newPendingStock = newClauses.find((c) => c.polarity === 'pending' && c.subject === 'stock');
+  const stockNewRefs = uniqueRefs(newPendingStock?.sourceRefs ?? []);
   pushItem({
     id: 'item-stock-transition',
     topicKey: 'stock_transition',
@@ -370,7 +399,7 @@ export function compareThreeWay(input: ThreeWayCompareInput): ThreeWayCompareRes
     gapCodes: ['missing_stock_transition'],
     directOldRefs: [],
     directMeetingRefs: [],
-    directNewRefs: uniqueRefs(newPendingStock?.sourceRefs ?? []),
+    directNewRefs: stockNewRefs,
     weakClues: [],
     droppedWeakClueCount: 0,
     oldSummary: '旧稿：未涉及存量过渡',
@@ -381,6 +410,8 @@ export function compareThreeWay(input: ThreeWayCompareInput): ThreeWayCompareRes
 
   const mtgPendingRetry = meetingClauses.find((c) => c.polarity === 'pending' && c.condition === 'payment_unknown');
   const newPendingRetry = newClauses.find((c) => c.polarity === 'pending' && c.condition === 'payment_unknown');
+  const retryMeetingRefs = uniqueRefs(mtgPendingRetry?.sourceRefs ?? []);
+  const retryNewRefs = uniqueRefs(newPendingRetry?.sourceRefs ?? []);
   pushItem({
     id: 'item-unknown-retry',
     topicKey: 'unknown_payment_retry',
@@ -390,12 +421,14 @@ export function compareThreeWay(input: ThreeWayCompareInput): ThreeWayCompareRes
     dimensions: ['condition', 'polarity'],
     gapCodes: ['missing_retry_rule'],
     directOldRefs: [],
-    directMeetingRefs: uniqueRefs(mtgPendingRetry?.sourceRefs ?? []),
-    directNewRefs: uniqueRefs(newPendingRetry?.sourceRefs ?? []),
+    directMeetingRefs: retryMeetingRefs,
+    directNewRefs: retryNewRefs,
     weakClues: [],
     droppedWeakClueCount: 0,
     oldSummary: '旧稿：未定义未知重试规则',
-    meetingSummary: mtgPendingRetry ? '会议（26:02）：承诺后续补充确认中/回调延迟方案（待补）' : '会议：未确定重试方案',
+    meetingSummary: mtgPendingRetry
+      ? `会议${fmtRefLabels(mtgPendingRetry.sourceRefs)}：承诺后续补充确认中/回调延迟方案（待补）`
+      : '会议：未确定重试方案',
     newSummary: newPendingRetry ? '新稿：标注未知重试方案后续补充' : '新稿：未定义未知支付重试规则（保持待核）',
     singleOldValue: null,
   });
@@ -424,23 +457,39 @@ export function compareThreeWay(input: ThreeWayCompareInput): ThreeWayCompareRes
   }
 
   // Build strictly opaque AuditCandidateItem[] (zero raw text, titles, or doc quotes)
+  const fallbackCandidateNewRefs = fallbackDocAnchor
+    .filter((r) => Boolean(r.docId))
+    .map((r) => ({ doc_id: r.docId!, chunk_id: r.id }));
   const toCandidates = (): AuditCandidateItem[] =>
-    items.map((item) => ({
-      slot: item.slot,
-      verdict: item.verdict,
-      dimensions: item.dimensions,
-      old_refs: item.directOldRefs
+    items.map((item) => {
+      const oldRefs = item.directOldRefs
         .filter((r) => Boolean(r.docId))
-        .map((r) => ({ doc_id: r.docId!, chunk_id: r.id })),
-      meeting_refs: item.directMeetingRefs
+        .map((r) => ({ doc_id: r.docId!, chunk_id: r.id }));
+      const meetingRefs = item.directMeetingRefs
         .filter((r) => typeof r.row === 'number')
-        .map((r) => ({ row: r.row!, utterance_id: r.id })),
-      new_refs: item.directNewRefs
+        .map((r) => ({ row: r.row!, utterance_id: r.id }));
+      let newRefs = item.directNewRefs
         .filter((r) => Boolean(r.docId))
-        .map((r) => ({ doc_id: r.docId!, chunk_id: r.id })),
-      weak_clue_count: Math.min(item.weakClues.length, MAX_WEAK_CLUES),
-      gap_codes: item.gapCodes,
-    }));
+        .map((r) => ({ doc_id: r.docId!, chunk_id: r.id }));
+      if (
+        oldRefs.length === 0 &&
+        meetingRefs.length === 0 &&
+        newRefs.length === 0 &&
+        fallbackCandidateNewRefs.length > 0
+      ) {
+        newRefs = fallbackCandidateNewRefs;
+      }
+      return {
+        slot: item.slot,
+        verdict: item.verdict,
+        dimensions: item.dimensions,
+        old_refs: oldRefs,
+        meeting_refs: meetingRefs,
+        new_refs: newRefs,
+        weak_clue_count: Math.min(item.weakClues.length, MAX_WEAK_CLUES),
+        gap_codes: item.gapCodes,
+      };
+    });
 
   return {
     oldClauses,

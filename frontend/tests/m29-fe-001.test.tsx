@@ -17,7 +17,13 @@ import {
   type AuditScopeReader,
 } from '../src/agent/snapshot';
 import { isW29AuditBuildEnabled, probeAuditCapabilities } from '../src/agent/registry';
-import { validateCapabilities } from '../src/agent/api';
+import {
+  AgentContractError,
+  validateAuditResumed,
+  validateCapabilities,
+  validateStatus,
+} from '../src/agent/api';
+import { LocalCoreApiClient } from '../src/services/apiClient';
 import { MaterialPicker } from '../src/agent/MaterialPicker';
 
 const FIXTURE_DIR = path.resolve(__dirname, '../../e2e/fixtures/w29');
@@ -379,5 +385,260 @@ describe('M29-FE-001 W29-03-01..04 snapshot & invalidation', () => {
     expect(btn).toBeDisabled();
     fireEvent.click(btn);
     expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('U3 (C1-A): validates prepare (1..6) vs audit (1..120) slot bounds via real LocalCoreApiClient', async () => {
+    const HEX32_A = 'a'.repeat(32);
+    const HEX32_B = 'b'.repeat(32);
+    const HEX32_C = 'c'.repeat(32);
+    const HEX64 = 'd'.repeat(64);
+
+    // Direct validator checks
+    expect(
+      validateStatus(
+        { task_id: HEX32_A, generation: 1, state: 'WAITING_INPUT', pause_id: HEX32_C, remaining_ms: 1000, slots: [6] },
+        'prepare',
+      ).state,
+    ).toBe('WAITING_INPUT');
+    expect(() =>
+      validateStatus(
+        { task_id: HEX32_A, generation: 1, state: 'WAITING_INPUT', pause_id: HEX32_C, remaining_ms: 1000, slots: [7] },
+        'prepare',
+      ),
+    ).toThrow(AgentContractError);
+
+    for (const validAuditSlots of [[7], [120], [1, 7, 120]]) {
+      expect(
+        validateStatus(
+          {
+            task_id: HEX32_A,
+            generation: 1,
+            state: 'WAITING_INPUT',
+            pause_id: HEX32_C,
+            remaining_ms: 1000,
+            slots: validAuditSlots,
+          },
+          'audit',
+        ).state,
+      ).toBe('WAITING_INPUT');
+    }
+    for (const badAuditSlots of [[121], [7, 7], [8, 7], [0]]) {
+      expect(() =>
+        validateStatus(
+          {
+            task_id: HEX32_A,
+            generation: 1,
+            state: 'WAITING_INPUT',
+            pause_id: HEX32_C,
+            remaining_ms: 1000,
+            slots: badAuditSlots,
+          },
+          'audit',
+        ),
+      ).toThrow(AgentContractError);
+    }
+
+    // validateAuditResumed rejects duplicates and descending order
+    for (const badPending of [[7, 7], [8, 7], [121]]) {
+      expect(() =>
+        validateAuditResumed({
+          task_id: HEX32_A,
+          generation: 1,
+          state: 'DONE',
+          action: 'keep_pending',
+          pending_slots: badPending,
+        }),
+      ).toThrow(AgentContractError);
+    }
+
+    // Real LocalCoreApiClient binding tests
+    const responses: Array<Record<string, unknown>> = [];
+    const fetchFn = vi.fn(async () => {
+      const next = responses.shift();
+      return new Response(JSON.stringify(next), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    const client = new LocalCoreApiClient({ baseUrl: 'http://127.0.0.1:8000', token: 'tok', fetchFn });
+
+    // Unbound task defaults strictly to prepare (rejects slot 7)
+    responses.push({
+      task_id: HEX32_A,
+      generation: 1,
+      state: 'WAITING_INPUT',
+      pause_id: HEX32_C,
+      remaining_ms: 5000,
+      slots: [7],
+    });
+    await expect(client.getAgentTaskStatus(HEX32_B, HEX32_A, 1)).rejects.toThrow(AgentContractError);
+
+    // Audit task allows slots [1..7] and [7, 120]
+    responses.push(
+      { task_id: HEX32_A, generation: 1, state: 'RUNNING', snapshot: HEX64 },
+      { task_id: HEX32_A, generation: 1, state: 'WAITING_INPUT', pause_id: HEX32_C, remaining_ms: 5000, slots: [1, 2, 3, 4, 5, 6, 7] },
+      { task_id: HEX32_A, generation: 1, state: 'WAITING_INPUT', pause_id: HEX32_C, remaining_ms: 5000, slots: [7, 120] },
+      { task_id: HEX32_A, generation: 1, state: 'DONE', action: 'keep_pending', pending_slots: [7, 120] },
+    );
+    await client.createAgentTask(HEX32_B, {
+      request_id: HEX32_C,
+      kind: 'audit',
+      generation: 1,
+      scope: {
+        kb_id: 'kb1',
+        old_doc: { doc_id: 'd1', version: 'v1' },
+        meeting: { meeting_id: 'm1', offset: 0 },
+        new_doc: { doc_id: 'd2', version: 'v3' },
+      },
+      snapshot: HEX64,
+    });
+    const st1 = await client.getAgentTaskStatus(HEX32_B, HEX32_A, 1);
+    expect(st1.state === 'WAITING_INPUT' && st1.slots).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    const st2 = await client.getAgentTaskStatus(HEX32_B, HEX32_A, 1);
+    expect(st2.state === 'WAITING_INPUT' && st2.slots).toEqual([7, 120]);
+    const resAudit = await client.resumeAuditTask(HEX32_B, HEX32_A, {
+      generation: 1,
+      snapshot: HEX64,
+      pause_id: HEX32_C,
+      action: 'keep_pending',
+    });
+    expect(resAudit.state === 'DONE' && resAudit.pending_slots).toEqual([7, 120]);
+
+    // Binding is cleared after resumeAuditTask -> unbound slot 7 now rejected
+    responses.push({
+      task_id: HEX32_A,
+      generation: 1,
+      state: 'WAITING_INPUT',
+      pause_id: HEX32_C,
+      remaining_ms: 5000,
+      slots: [7],
+    });
+    await expect(client.getAgentTaskStatus(HEX32_B, HEX32_A, 1)).rejects.toThrow(AgentContractError);
+
+    // Prepare task stays strictly locked to 1..6 (rejects slot 7)
+    responses.push(
+      { task_id: HEX32_A, generation: 2, state: 'RUNNING', snapshot: HEX64 },
+      { task_id: HEX32_A, generation: 2, state: 'WAITING_INPUT', pause_id: HEX32_C, remaining_ms: 5000, slots: [7] },
+      { released: true },
+    );
+    await client.createAgentTask(HEX32_B, {
+      request_id: HEX32_C,
+      kind: 'prepare',
+      generation: 2,
+      scope: { meeting_id: 'm1', offset: 0 },
+      snapshot: HEX64,
+    });
+    await expect(client.getAgentTaskStatus(HEX32_B, HEX32_A, 2)).rejects.toThrow(AgentContractError);
+    await client.releaseAgentTask(HEX32_B, HEX32_A, 2);
+
+    // M-2: cross-kind rejection, generation mismatch, echo mismatch, and terminal error cleanup
+    const errFetchQueue: Array<() => Response> = [];
+    const clientM2 = new LocalCoreApiClient({
+      baseUrl: 'http://127.0.0.1:8000',
+      token: 'tok',
+      fetchFn: vi.fn(async () => errFetchQueue.shift()!()),
+    });
+    const jsonOk = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+    // Create audit task gen 1, then verify mismatched echo snapshot/generation rejected without binding
+    errFetchQueue.push(() => jsonOk({ task_id: HEX32_A, generation: 99, state: 'RUNNING', snapshot: HEX64 }));
+    await expect(
+      clientM2.createAgentTask(HEX32_B, {
+        request_id: HEX32_C,
+        kind: 'audit',
+        generation: 1,
+        scope: { kb_id: 'kb1', old_doc: { doc_id: 'd1', version: 'v1' }, meeting: { meeting_id: 'm1', offset: 0 }, new_doc: { doc_id: 'd2', version: 'v3' } },
+        snapshot: HEX64,
+      }),
+    ).rejects.toThrow(AgentContractError);
+
+    // Valid audit task gen 1
+    errFetchQueue.push(() => jsonOk({ task_id: HEX32_A, generation: 1, state: 'RUNNING', snapshot: HEX64 }));
+    await clientM2.createAgentTask(HEX32_B, {
+      request_id: HEX32_C,
+      kind: 'audit',
+      generation: 1,
+      scope: { kb_id: 'kb1', old_doc: { doc_id: 'd1', version: 'v1' }, meeting: { meeting_id: 'm1', offset: 0 }, new_doc: { doc_id: 'd2', version: 'v3' } },
+      snapshot: HEX64,
+    });
+
+    // Cross-kind resumeAgentTask on audit task -> rejected immediately
+    await expect(
+      clientM2.resumeAgentTask(HEX32_B, HEX32_A, { generation: 1, snapshot: HEX64, pause_id: HEX32_C, selected_slots: [1] }),
+    ).rejects.toThrow(AgentContractError);
+
+    // Generation mismatch on resumeAuditTask -> rejected immediately
+    await expect(
+      clientM2.resumeAuditTask(HEX32_B, HEX32_A, { generation: 2, snapshot: HEX64, pause_id: HEX32_C, action: 'keep_pending' }),
+    ).rejects.toThrow(AgentContractError);
+
+    // Generation mismatch on getAgentTaskStatus falls back to prepare (rejects slot 7)
+    errFetchQueue.push(() => jsonOk({ task_id: HEX32_A, generation: 2, state: 'WAITING_INPUT', pause_id: HEX32_C, remaining_ms: 5000, slots: [7] }));
+    await expect(clientM2.getAgentTaskStatus(HEX32_B, HEX32_A, 2)).rejects.toThrow(AgentContractError);
+
+    // 429 MUST preserve audit binding (slot 7 still accepted afterward)
+    errFetchQueue.push(
+      () => jsonOk({ error: { code: 'AGENT_CAPACITY', message: 'busy', details: {} } }, 429),
+      () => jsonOk({ task_id: HEX32_A, generation: 1, state: 'WAITING_INPUT', pause_id: HEX32_C, remaining_ms: 5000, slots: [7] }),
+    );
+    await expect(
+      clientM2.resumeAuditTask(HEX32_B, HEX32_A, { generation: 1, snapshot: HEX64, pause_id: HEX32_C, action: 'keep_pending' }),
+    ).rejects.toMatchObject({ status: 429 });
+    const after429 = await clientM2.getAgentTaskStatus(HEX32_B, HEX32_A, 1);
+    expect(after429.state === 'WAITING_INPUT' && after429.slots).toEqual([7]);
+
+    // Echoed wrong action on resumeAuditTask throws AgentContractError
+    errFetchQueue.push(() =>
+      jsonOk({ task_id: HEX32_A, generation: 1, state: 'DONE', action: 'keep_pending', pending_slots: [7] }),
+    );
+    await expect(
+      clientM2.resumeAuditTask(HEX32_B, HEX32_A, { generation: 1, snapshot: HEX64, pause_id: HEX32_C, action: 'cancel' }),
+    ).rejects.toThrow(AgentContractError);
+
+    // Terminal 410 AGENT_EXPIRED clears audit binding (slot 7 now rejected as unbound prepare)
+    errFetchQueue.push(
+      () => jsonOk({ error: { code: 'AGENT_EXPIRED', message: 'expired', details: {} } }, 410),
+      () => jsonOk({ task_id: HEX32_A, generation: 1, state: 'WAITING_INPUT', pause_id: HEX32_C, remaining_ms: 5000, slots: [7] }),
+    );
+    await expect(clientM2.getAgentTaskStatus(HEX32_B, HEX32_A, 1)).rejects.toMatchObject({ status: 410 });
+    await expect(clientM2.getAgentTaskStatus(HEX32_B, HEX32_A, 1)).rejects.toThrow(AgentContractError);
+
+    // Echoed wrong task_id on cancelAgentTask throws AgentContractError without clearing binding
+    errFetchQueue.push(
+      () => jsonOk({ task_id: HEX32_A, generation: 1, state: 'RUNNING', snapshot: HEX64 }),
+      () => jsonOk({ task_id: HEX32_C, generation: 1, state: 'CANCELLED' }),
+      () => jsonOk({ task_id: HEX32_A, generation: 1, state: 'DONE' }),
+      () => jsonOk({ task_id: HEX32_A, generation: 1, state: 'WAITING_INPUT', pause_id: HEX32_C, remaining_ms: 5000, slots: [7] }),
+    );
+    await clientM2.createAgentTask(HEX32_B, {
+      request_id: HEX32_C,
+      kind: 'audit',
+      generation: 1,
+      scope: { kb_id: 'kb1', old_doc: { doc_id: 'd1', version: 'v1' }, meeting: { meeting_id: 'm1', offset: 0 }, new_doc: { doc_id: 'd2', version: 'v3' } },
+      snapshot: HEX64,
+    });
+    await expect(clientM2.cancelAgentTask(HEX32_B, HEX32_A, 1)).rejects.toThrow(AgentContractError);
+    // Terminal DONE status clears binding
+    const doneSt = await clientM2.getAgentTaskStatus(HEX32_B, HEX32_A, 1);
+    expect(doneSt.state).toBe('DONE');
+    await expect(clientM2.getAgentTaskStatus(HEX32_B, HEX32_A, 1)).rejects.toThrow(AgentContractError);
+
+    // Prepare task rejects resumeAuditTask
+    errFetchQueue.push(
+      () => jsonOk({ task_id: HEX32_A, generation: 2, state: 'RUNNING', snapshot: HEX64 }),
+      () => jsonOk({ task_id: HEX32_A, generation: 2, state: 'CANCELLED' }),
+    );
+    await clientM2.createAgentTask(HEX32_B, {
+      request_id: HEX32_C,
+      kind: 'prepare',
+      generation: 2,
+      scope: { meeting_id: 'm1', offset: 0 },
+      snapshot: HEX64,
+    });
+    await expect(
+      clientM2.resumeAuditTask(HEX32_B, HEX32_A, { generation: 2, snapshot: HEX64, pause_id: HEX32_C, action: 'cancel' }),
+    ).rejects.toThrow(AgentContractError);
+    await clientM2.cancelAgentTask(HEX32_B, HEX32_A, 2);
   });
 });

@@ -127,6 +127,8 @@ export class AuditFlowController {
   private readonly sessionCtrl: AgentSessionController;
   private readonly onStateChange: (state: AuditFlowState) => void;
   private lastSelection: AuditScopeSelection | null = null;
+  private evidenceVerifySeq = 0;
+  private loadingSnapshot = false;
   private state: AuditFlowState = {
     generation: 0,
     status: 'idle',
@@ -150,7 +152,7 @@ export class AuditFlowController {
     this.snapshotCtrl = new AuditSnapshotController((newGen) => {
       this.state = {
         generation: newGen,
-        status: 'loading',
+        status: this.loadingSnapshot ? 'loading' : 'stale',
         error: null,
         snapshot: null,
         compareResult: null,
@@ -188,6 +190,7 @@ export class AuditFlowController {
   }
 
   async startAudit(api: AuditFlowApi, selection: AuditScopeSelection): Promise<void> {
+    this.evidenceVerifySeq += 1;
     const previousTask = this.state.activeTask;
     this.lastSelection = selection;
     // Cancel any previous backend task in the background (never blocks atomic UI reset).
@@ -195,6 +198,7 @@ export class AuditFlowController {
 
     const op = this.sessionCtrl.beginOperation();
     let loaded: LoadedAuditSnapshot | null;
+    this.loadingSnapshot = true;
     try {
       loaded = await this.snapshotCtrl.selectAndLoad(api, selection);
     } catch (err) {
@@ -216,6 +220,8 @@ export class AuditFlowController {
       };
       this.emit();
       return;
+    } finally {
+      this.loadingSnapshot = false;
     }
 
     if (!loaded || !op.isCurrent()) {
@@ -385,12 +391,17 @@ export class AuditFlowController {
         sessionId: string,
         taskId: string,
         payload: { generation: number; snapshot: string; pause_id: string; action: AuditResumeAction },
+        signal?: AbortSignal,
       ) => Promise<{ state: string; action: string; pending_slots: number[] }>;
     },
     action: AuditResumeAction,
   ): Promise<void> {
     const task = this.state.activeTask;
     if (!task) return;
+
+    const expectedTaskId = task.taskId;
+    const expectedTaskGen = task.generation;
+    const expectedStateGen = this.state.generation;
 
     if (action === 'reselect' || action === 'cancel') {
       if (task.pauseId && typeof api.resumeAuditTask === 'function') {
@@ -405,7 +416,14 @@ export class AuditFlowController {
           // Proceed with local invalidation even if remote already expired
         }
       }
-      this.invalidateAll(action === 'reselect' ? 'cancelled' : 'cancelled');
+      if (
+        this.state.activeTask?.taskId !== expectedTaskId ||
+        this.state.activeTask?.generation !== expectedTaskGen ||
+        this.state.generation !== expectedStateGen
+      ) {
+        return;
+      }
+      this.invalidateAll('cancelled');
       return;
     }
 
@@ -418,7 +436,13 @@ export class AuditFlowController {
           pause_id: task.pauseId,
           action: 'keep_pending',
         });
-        if (this.state.activeTask?.taskId !== task.taskId) return;
+        if (
+          this.state.activeTask?.taskId !== expectedTaskId ||
+          this.state.activeTask?.generation !== expectedTaskGen ||
+          this.state.generation !== expectedStateGen
+        ) {
+          return;
+        }
         this.state = {
           ...this.state,
           status: 'kept_pending',
@@ -427,7 +451,13 @@ export class AuditFlowController {
         };
         this.emit();
       } catch (err) {
-        if (this.state.activeTask?.taskId !== task.taskId) return;
+        if (
+          this.state.activeTask?.taskId !== expectedTaskId ||
+          this.state.activeTask?.generation !== expectedTaskGen ||
+          this.state.generation !== expectedStateGen
+        ) {
+          return;
+        }
         const recovery = classifyAgentError(err);
         this.state = {
           ...this.state,
@@ -481,7 +511,9 @@ export class AuditFlowController {
       return;
     }
 
+    const verifySeq = ++this.evidenceVerifySeq;
     const gen = this.state.generation;
+    const previousTask = this.state.activeTask;
     this.state = {
       ...this.state,
       selectedItemId: itemId,
@@ -492,7 +524,7 @@ export class AuditFlowController {
 
     try {
       const fresh = await this.snapshotCtrl.verifyUnchanged(api, this.lastSelection);
-      if (this.state.generation !== gen || !fresh) {
+      if (this.evidenceVerifySeq !== verifySeq || this.state.generation !== gen || !fresh) {
         return;
       }
       this.state = {
@@ -502,16 +534,34 @@ export class AuditFlowController {
       };
       this.emit();
     } catch (err) {
-      if (this.state.generation !== gen) {
-        if (err instanceof AuditSnapshotError && err.code === 'STALE') {
-          this.state = {
-            ...this.state,
-            status: 'stale',
-            evidenceStatus: 'stale',
-            evidenceMessage: '原文复读失败或任务已失效，已隐藏原话内容，请重新核查',
-          };
-          this.emit();
+      if (this.evidenceVerifySeq !== verifySeq) {
+        if (
+          err instanceof AuditSnapshotError &&
+          err.code === 'STALE' &&
+          this.state.status === 'stale' &&
+          this.state.snapshot === null
+        ) {
+          void this.cleanupTaskBestEffort(api, previousTask);
+          this.sessionCtrl.invalidate();
         }
+        return;
+      }
+      if (err instanceof AuditSnapshotError && err.code === 'STALE') {
+        void this.cleanupTaskBestEffort(api, previousTask);
+        this.sessionCtrl.invalidate();
+        this.state = {
+          ...this.state,
+          status: 'stale',
+          snapshot: null,
+          compareResult: null,
+          items: [],
+          selectedItemId: null,
+          activeTask: null,
+          localSuggestions: {},
+          evidenceStatus: 'stale',
+          evidenceMessage: '原文复读失败或任务已失效，已隐藏原话内容，请重新核查',
+        };
+        this.emit();
         return;
       }
       this.state = {
@@ -524,6 +574,7 @@ export class AuditFlowController {
   }
 
   closeEvidence(): void {
+    this.evidenceVerifySeq += 1;
     this.state = {
       ...this.state,
       evidenceStatus: 'closed',
@@ -533,6 +584,7 @@ export class AuditFlowController {
   }
 
   invalidateAll(nextStatus: AuditTaskStatus = 'idle', api?: AuditFlowApi | null): void {
+    this.evidenceVerifySeq += 1;
     const previousTask = this.state.activeTask;
     void this.cleanupTaskBestEffort(api, previousTask);
     this.sessionCtrl.invalidate();
