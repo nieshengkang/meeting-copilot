@@ -17,7 +17,7 @@
 |---|---|---|
 | `W29-53-01` | PASS | 通过真实 `create_app` 验证普通包（无注册表、子进程零 `registry`/`audit` 导入）、J4 互斥（`ConfigError`）、仅 W28（`w28.1`、不可变注册表、零 `audit` 导入、`kind=audit` 返回 `404`）、W29 候选（`w29.1`、`prepare` 与 `audit` 创建均为 `201`） |
 | `W29-53-02` | PASS | 分别抽掉 `graph_factory`/`scope_verifier`/`candidate_verifier` 及 `runtime_probe` 返回 `False`/抛异常，`/capabilities` 与 `POST /tasks` 同步返回 `503 AGENT_UNAVAILABLE`（无 Mock 兜底）；未启用 `audit` 返回 `404 NOT_FOUND` |
-| `W29-53-03` | PASS | 真实 `KBService` + 合成 SQLite（含同库第 3 份未选哨兵文档 `doc_w29_sentinel`）实测：合法三方请求仅读取 `doc_w29_v1`、`doc_w29_v3`，哨兵 `get_document_preview` 调用为 `0`；跨库、禁用库、同文档两角色全拒且零哨兵读取；AST 检查 `routes_agent.py` 零 `sqlite3`/`app.db` 导入 |
+| `W29-53-03` | PASS WITH NOTE | 真实 `KBService` + 合成 SQLite（含同库第 3 份未选哨兵文档 `doc_w29_sentinel`）实测：合法三方请求仅对 `doc_w29_v1`、`doc_w29_v3` 调用 `get_document_preview`，哨兵详情调用为 `0`；跨库、禁用库、同文档两角色全拒且响应零泄露；AST 检查 `routes_agent.py` 零 `sqlite3`/`app.db` 导入。（注：底层上游 `kb_repo.list_documents` 仍执行 `SELECT *`，属上游既有 `U2` 元数据投影限制，未在本卡越界改存储） |
 | `W29-53-04` | PASS | 既有 `prepare` 任务提交 `audit` 载荷返回 `422 VALIDATION_ERROR` 且任务保持 `RUNNING`；异会话同 `task_id` 的 `GET`/`candidates`/`resume` 统一返回 `404 NOT_FOUND`，原所有者任务不受影响且可正常继续 |
 
 ## 实测命令与结果
