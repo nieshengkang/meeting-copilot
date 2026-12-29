@@ -1,0 +1,4135 @@
+{
+  "schema_version": "w29.gold.v1",
+  "synthetic_only": true,
+  "not_b3_holdout": true,
+  "isolation_notice": "仅供 tools/eval/w29 独立校验使用，严禁任何产品源码引用此路径",
+  "materials_sha256": "c8a7cb50747bc6f071ccfda713b62315b3626292eea6d464ea0852e787aa1de4",
+  "transcript_sha256": "30c327d4270fb3ab8eade3d6e0c9462345ef86010d16f415c00fbdf33d49f196",
+  "source_csv_path": "planning/ccr/CCR-034/COUNTERFACTUALS.csv",
+  "source_csv_sha256": "05290996211d8127477c7e349129db7d7e47d0aa784387892848e68162d2b87a",
+  "dimensions": {
+    "drafts": [
+      "v3",
+      "v4"
+    ],
+    "order_types": [
+      "normal",
+      "seckill",
+      "stock"
+    ],
+    "payment_states": [
+      "unpaid_confirmed",
+      "paid",
+      "payment_unknown"
+    ],
+    "minutes": [
+      0,
+      14,
+      15,
+      18,
+      29,
+      30,
+      35
+    ]
+  },
+  "summary": {
+    "total_cells": 126,
+    "v3_prototype": {
+      "一致": 29,
+      "冲突": 3,
+      "缺条件": 31
+    },
+    "v4_prototype": {
+      "一致": 35,
+      "冲突": 0,
+      "缺条件": 28
+    },
+    "v3_strict": {
+      "一致": 21,
+      "冲突": 0,
+      "缺条件": 42
+    },
+    "v4_strict": {
+      "一致": 42,
+      "冲突": 0,
+      "缺条件": 21
+    },
+    "v3_assumed_conflicts": [
+      "CF-003",
+      "CF-004",
+      "CF-005"
+    ],
+    "v4_assumed_conflicts": []
+  },
+  "clause_expectations": {
+    "max_weak_clues": 3,
+    "evidence_pairs": [
+      {
+        "id": "PAIR-TIMEOUT-SCOPE",
+        "utterance_ids": [
+          "utt_w29_03",
+          "utt_w29_04"
+        ],
+        "time_labels": [
+          "24:58",
+          "25:14"
+        ],
+        "supports": "seckill=15min_normal=30min_trial_only",
+        "requires_both": true
+      },
+      {
+        "id": "SINGLE-CHECK-PAYMENT",
+        "utterance_ids": [
+          "utt_w29_06"
+        ],
+        "time_labels": [
+          "25:47"
+        ],
+        "supports": "check_payment_before_close",
+        "requires_both": false
+      },
+      {
+        "id": "SINGLE-PENDING-PLAN",
+        "utterance_ids": [
+          "utt_w29_07"
+        ],
+        "time_labels": [
+          "26:02"
+        ],
+        "supports": "callback_delay_plan_pending",
+        "polarity": "pending",
+        "requires_both": false
+      }
+    ],
+    "release_inventory_phrase": {
+      "text": "并释放库存",
+      "action": "release_inventory",
+      "sequence_immediacy": "unspecified",
+      "must_not_infer": "immediate_release_after_close"
+    },
+    "draft_gaps": {
+      "v3": {
+        "gap_codes": [
+          "missing_scope_subject",
+          "missing_payment_check_step"
+        ],
+        "persistent_pending": [
+          "missing_stock_transition",
+          "missing_retry_rule"
+        ],
+        "expected_verdict": "insufficient"
+      },
+      "v4": {
+        "gap_codes": [],
+        "cleared_from_v3": [
+          "missing_scope_subject",
+          "missing_payment_check_step"
+        ],
+        "persistent_pending": [
+          "missing_stock_transition",
+          "missing_retry_rule"
+        ],
+        "expected_verdict": "insufficient"
+      }
+    },
+    "negative_cases": [
+      {
+        "case_id": "NEG-CLUE-OVER-BUDGET",
+        "weak_clue_count": 4,
+        "expected": "reject_422_weak_clue_budget_exceeded",
+        "promote_to_direct_old_value": false
+      },
+      {
+        "case_id": "NEG-OPPOSITE-POLARITY",
+        "polarities": [
+          "allow",
+          "forbid"
+        ],
+        "expected_verdict": "conflict",
+        "single_old_value_allowed": false
+      }
+    ]
+  },
+  "second_level_boundaries": [
+    {
+      "case_id": "SEC-15M-BEFORE",
+      "draft": "v4",
+      "order_type": "seckill",
+      "payment_state": "unpaid_confirmed",
+      "elapsed_s": 899,
+      "expected_strict": "继续等待"
+    },
+    {
+      "case_id": "SEC-15M-EXACT",
+      "draft": "v4",
+      "order_type": "seckill",
+      "payment_state": "unpaid_confirmed",
+      "elapsed_s": 900,
+      "expected_strict": "关闭订单"
+    },
+    {
+      "case_id": "SEC-15M-AFTER",
+      "draft": "v4",
+      "order_type": "seckill",
+      "payment_state": "unpaid_confirmed",
+      "elapsed_s": 901,
+      "expected_strict": "关闭订单"
+    },
+    {
+      "case_id": "SEC-30M-BEFORE",
+      "draft": "v4",
+      "order_type": "normal",
+      "payment_state": "unpaid_confirmed",
+      "elapsed_s": 1799,
+      "expected_strict": "继续等待"
+    },
+    {
+      "case_id": "SEC-30M-EXACT",
+      "draft": "v4",
+      "order_type": "normal",
+      "payment_state": "unpaid_confirmed",
+      "elapsed_s": 1800,
+      "expected_strict": "关闭订单"
+    },
+    {
+      "case_id": "SEC-30M-AFTER",
+      "draft": "v4",
+      "order_type": "normal",
+      "payment_state": "unpaid_confirmed",
+      "elapsed_s": 1801,
+      "expected_strict": "关闭订单"
+    },
+    {
+      "case_id": "SEC-RACE-PAID-900",
+      "draft": "v4",
+      "order_type": "seckill",
+      "payment_state": "paid",
+      "elapsed_s": 900,
+      "expected_strict": "保留订单"
+    },
+    {
+      "case_id": "SEC-RACE-PAID-1800",
+      "draft": "v4",
+      "order_type": "normal",
+      "payment_state": "paid",
+      "elapsed_s": 1800,
+      "expected_strict": "保留订单"
+    }
+  ],
+  "dsl_negative_inputs": [
+    {
+      "case_id": "NEG-DSL-NO-ORIGIN",
+      "rule": {
+        "field": "elapsed",
+        "op": "gte",
+        "value": 15,
+        "unit": "min",
+        "origin": null
+      },
+      "expected_error": "missing_timer_origin"
+    },
+    {
+      "case_id": "NEG-DSL-NO-OP",
+      "rule": {
+        "field": "elapsed",
+        "op": null,
+        "value": 15,
+        "unit": "min",
+        "origin": "order_created"
+      },
+      "expected_error": "missing_comparator"
+    },
+    {
+      "case_id": "NEG-DSL-MIXED-UNIT",
+      "rule": {
+        "field": "elapsed",
+        "op": "gte",
+        "value": 15,
+        "unit": "s+min",
+        "origin": "order_created"
+      },
+      "expected_error": "ambiguous_unit"
+    },
+    {
+      "case_id": "NEG-DSL-NEGATIVE",
+      "rule": {
+        "field": "elapsed",
+        "op": "gte",
+        "value": -1,
+        "unit": "s",
+        "origin": "order_created"
+      },
+      "expected_error": "invalid_value"
+    },
+    {
+      "case_id": "NEG-DSL-OVERFLOW",
+      "rule": {
+        "field": "elapsed",
+        "op": "gte",
+        "value": 31536001,
+        "unit": "s",
+        "origin": "order_created"
+      },
+      "expected_error": "invalid_value"
+    },
+    {
+      "case_id": "NEG-DSL-MULTI-SCOPE",
+      "rule": {
+        "scopes": [
+          "seckill",
+          "normal"
+        ],
+        "op": "gte",
+        "value": 15,
+        "unit": "min",
+        "origin": "order_created"
+      },
+      "expected_error": "ambiguous_scope"
+    },
+    {
+      "case_id": "NEG-DSL-SCRIPT-INJECTION",
+      "rule": {
+        "expr": "eval('process.exit(1)')"
+      },
+      "expected_error": "disallowed_node"
+    }
+  ],
+  "cells": [
+    {
+      "cell_id": "CF-001",
+      "draft": "v3",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 0,
+      "elapsed_s": 0,
+      "prototype": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "继续等待",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-002",
+      "draft": "v3",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 14,
+      "elapsed_s": 840,
+      "prototype": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "继续等待",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-003",
+      "draft": "v3",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 15,
+      "elapsed_s": 900,
+      "prototype": {
+        "meeting_action": "继续等待",
+        "draft_action": "关闭订单",
+        "comparison": "冲突"
+      },
+      "strict": {
+        "meeting_action": "继续等待",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "关闭订单",
+        "comparison": "冲突"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-004",
+      "draft": "v3",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 18,
+      "elapsed_s": 1080,
+      "prototype": {
+        "meeting_action": "继续等待",
+        "draft_action": "关闭订单",
+        "comparison": "冲突"
+      },
+      "strict": {
+        "meeting_action": "继续等待",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "关闭订单",
+        "comparison": "冲突"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-005",
+      "draft": "v3",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 29,
+      "elapsed_s": 1740,
+      "prototype": {
+        "meeting_action": "继续等待",
+        "draft_action": "关闭订单",
+        "comparison": "冲突"
+      },
+      "strict": {
+        "meeting_action": "继续等待",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "关闭订单",
+        "comparison": "冲突"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-006",
+      "draft": "v3",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 30,
+      "elapsed_s": 1800,
+      "prototype": {
+        "meeting_action": "关闭订单",
+        "draft_action": "关闭订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "关闭订单",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "关闭订单",
+        "comparison": "一致"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-007",
+      "draft": "v3",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 35,
+      "elapsed_s": 2100,
+      "prototype": {
+        "meeting_action": "关闭订单",
+        "draft_action": "关闭订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "关闭订单",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "关闭订单",
+        "comparison": "一致"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-008",
+      "draft": "v3",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 0,
+      "elapsed_s": 0,
+      "prototype": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-009",
+      "draft": "v3",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 14,
+      "elapsed_s": 840,
+      "prototype": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-010",
+      "draft": "v3",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 15,
+      "elapsed_s": 900,
+      "prototype": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-011",
+      "draft": "v3",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 18,
+      "elapsed_s": 1080,
+      "prototype": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-012",
+      "draft": "v3",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 29,
+      "elapsed_s": 1740,
+      "prototype": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-013",
+      "draft": "v3",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 30,
+      "elapsed_s": 1800,
+      "prototype": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-014",
+      "draft": "v3",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 35,
+      "elapsed_s": 2100,
+      "prototype": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-015",
+      "draft": "v3",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 0,
+      "elapsed_s": 0,
+      "prototype": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "继续等待",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-016",
+      "draft": "v3",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 14,
+      "elapsed_s": 840,
+      "prototype": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "继续等待",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-017",
+      "draft": "v3",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 15,
+      "elapsed_s": 900,
+      "prototype": {
+        "meeting_action": "继续等待",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "继续等待",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-018",
+      "draft": "v3",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 18,
+      "elapsed_s": 1080,
+      "prototype": {
+        "meeting_action": "继续等待",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "继续等待",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-019",
+      "draft": "v3",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 29,
+      "elapsed_s": 1740,
+      "prototype": {
+        "meeting_action": "继续等待",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "继续等待",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-020",
+      "draft": "v3",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 30,
+      "elapsed_s": 1800,
+      "prototype": {
+        "meeting_action": "无法判定",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "无法判定",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-021",
+      "draft": "v3",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 35,
+      "elapsed_s": 2100,
+      "prototype": {
+        "meeting_action": "无法判定",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "无法判定",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-022",
+      "draft": "v3",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 0,
+      "elapsed_s": 0,
+      "prototype": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "继续等待",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-023",
+      "draft": "v3",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 14,
+      "elapsed_s": 840,
+      "prototype": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "继续等待",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-024",
+      "draft": "v3",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 15,
+      "elapsed_s": 900,
+      "prototype": {
+        "meeting_action": "关闭订单",
+        "draft_action": "关闭订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "关闭订单",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "关闭订单",
+        "comparison": "一致"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-025",
+      "draft": "v3",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 18,
+      "elapsed_s": 1080,
+      "prototype": {
+        "meeting_action": "关闭订单",
+        "draft_action": "关闭订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "关闭订单",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "关闭订单",
+        "comparison": "一致"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-026",
+      "draft": "v3",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 29,
+      "elapsed_s": 1740,
+      "prototype": {
+        "meeting_action": "关闭订单",
+        "draft_action": "关闭订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "关闭订单",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "关闭订单",
+        "comparison": "一致"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-027",
+      "draft": "v3",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 30,
+      "elapsed_s": 1800,
+      "prototype": {
+        "meeting_action": "关闭订单",
+        "draft_action": "关闭订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "关闭订单",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "关闭订单",
+        "comparison": "一致"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-028",
+      "draft": "v3",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 35,
+      "elapsed_s": 2100,
+      "prototype": {
+        "meeting_action": "关闭订单",
+        "draft_action": "关闭订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "关闭订单",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "关闭订单",
+        "comparison": "一致"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-029",
+      "draft": "v3",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 0,
+      "elapsed_s": 0,
+      "prototype": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-030",
+      "draft": "v3",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 14,
+      "elapsed_s": 840,
+      "prototype": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-031",
+      "draft": "v3",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 15,
+      "elapsed_s": 900,
+      "prototype": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-032",
+      "draft": "v3",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 18,
+      "elapsed_s": 1080,
+      "prototype": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-033",
+      "draft": "v3",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 29,
+      "elapsed_s": 1740,
+      "prototype": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-034",
+      "draft": "v3",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 30,
+      "elapsed_s": 1800,
+      "prototype": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-035",
+      "draft": "v3",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 35,
+      "elapsed_s": 2100,
+      "prototype": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-036",
+      "draft": "v3",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 0,
+      "elapsed_s": 0,
+      "prototype": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "继续等待",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-037",
+      "draft": "v3",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 14,
+      "elapsed_s": 840,
+      "prototype": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "继续等待",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-038",
+      "draft": "v3",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 15,
+      "elapsed_s": 900,
+      "prototype": {
+        "meeting_action": "无法判定",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "无法判定",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-039",
+      "draft": "v3",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 18,
+      "elapsed_s": 1080,
+      "prototype": {
+        "meeting_action": "无法判定",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "无法判定",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-040",
+      "draft": "v3",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 29,
+      "elapsed_s": 1740,
+      "prototype": {
+        "meeting_action": "无法判定",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "无法判定",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-041",
+      "draft": "v3",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 30,
+      "elapsed_s": 1800,
+      "prototype": {
+        "meeting_action": "无法判定",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "无法判定",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-042",
+      "draft": "v3",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 35,
+      "elapsed_s": 2100,
+      "prototype": {
+        "meeting_action": "无法判定",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "无法判定",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": "assume_v3_applies_to_all_new_orders",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-043",
+      "draft": "v3",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 0,
+      "elapsed_s": 0,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "继续等待",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_stock_transition"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-044",
+      "draft": "v3",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 14,
+      "elapsed_s": 840,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "继续等待",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_stock_transition"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-045",
+      "draft": "v3",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 15,
+      "elapsed_s": 900,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "关闭订单",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_stock_transition"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-046",
+      "draft": "v3",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 18,
+      "elapsed_s": 1080,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "关闭订单",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_stock_transition"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-047",
+      "draft": "v3",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 29,
+      "elapsed_s": 1740,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "关闭订单",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_stock_transition"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-048",
+      "draft": "v3",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 30,
+      "elapsed_s": 1800,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "关闭订单",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_stock_transition"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-049",
+      "draft": "v3",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 35,
+      "elapsed_s": 2100,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "关闭订单",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_stock_transition"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-050",
+      "draft": "v3",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 0,
+      "elapsed_s": 0,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "保留订单",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_stock_transition"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-051",
+      "draft": "v3",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 14,
+      "elapsed_s": 840,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "保留订单",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_stock_transition"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-052",
+      "draft": "v3",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 15,
+      "elapsed_s": 900,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "保留订单",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_stock_transition"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-053",
+      "draft": "v3",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 18,
+      "elapsed_s": 1080,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "保留订单",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_stock_transition"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-054",
+      "draft": "v3",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 29,
+      "elapsed_s": 1740,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "保留订单",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_stock_transition"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-055",
+      "draft": "v3",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 30,
+      "elapsed_s": 1800,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "保留订单",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_stock_transition"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-056",
+      "draft": "v3",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 35,
+      "elapsed_s": 2100,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "保留订单",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_stock_transition"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-057",
+      "draft": "v3",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 0,
+      "elapsed_s": 0,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "继续等待",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_stock_transition",
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-058",
+      "draft": "v3",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 14,
+      "elapsed_s": 840,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "继续等待",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_stock_transition",
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-059",
+      "draft": "v3",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 15,
+      "elapsed_s": 900,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_stock_transition",
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-060",
+      "draft": "v3",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 18,
+      "elapsed_s": 1080,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_stock_transition",
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-061",
+      "draft": "v3",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 29,
+      "elapsed_s": 1740,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_stock_transition",
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-062",
+      "draft": "v3",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 30,
+      "elapsed_s": 1800,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_stock_transition",
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-063",
+      "draft": "v3",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 35,
+      "elapsed_s": 2100,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_scope_subject",
+        "missing_payment_check_step",
+        "missing_stock_transition",
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-064",
+      "draft": "v4",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 0,
+      "elapsed_s": 0,
+      "prototype": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-065",
+      "draft": "v4",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 14,
+      "elapsed_s": 840,
+      "prototype": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-066",
+      "draft": "v4",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 15,
+      "elapsed_s": 900,
+      "prototype": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-067",
+      "draft": "v4",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 18,
+      "elapsed_s": 1080,
+      "prototype": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-068",
+      "draft": "v4",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 29,
+      "elapsed_s": 1740,
+      "prototype": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-069",
+      "draft": "v4",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 30,
+      "elapsed_s": 1800,
+      "prototype": {
+        "meeting_action": "关闭订单",
+        "draft_action": "关闭订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "关闭订单",
+        "draft_action": "关闭订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-070",
+      "draft": "v4",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 35,
+      "elapsed_s": 2100,
+      "prototype": {
+        "meeting_action": "关闭订单",
+        "draft_action": "关闭订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "关闭订单",
+        "draft_action": "关闭订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-071",
+      "draft": "v4",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 0,
+      "elapsed_s": 0,
+      "prototype": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-072",
+      "draft": "v4",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 14,
+      "elapsed_s": 840,
+      "prototype": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-073",
+      "draft": "v4",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 15,
+      "elapsed_s": 900,
+      "prototype": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-074",
+      "draft": "v4",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 18,
+      "elapsed_s": 1080,
+      "prototype": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-075",
+      "draft": "v4",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 29,
+      "elapsed_s": 1740,
+      "prototype": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-076",
+      "draft": "v4",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 30,
+      "elapsed_s": 1800,
+      "prototype": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-077",
+      "draft": "v4",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 35,
+      "elapsed_s": 2100,
+      "prototype": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-078",
+      "draft": "v4",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 0,
+      "elapsed_s": 0,
+      "prototype": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-079",
+      "draft": "v4",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 14,
+      "elapsed_s": 840,
+      "prototype": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-080",
+      "draft": "v4",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 15,
+      "elapsed_s": 900,
+      "prototype": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-081",
+      "draft": "v4",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 18,
+      "elapsed_s": 1080,
+      "prototype": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-082",
+      "draft": "v4",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 29,
+      "elapsed_s": 1740,
+      "prototype": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-083",
+      "draft": "v4",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 30,
+      "elapsed_s": 1800,
+      "prototype": {
+        "meeting_action": "无法判定",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "无法判定",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-084",
+      "draft": "v4",
+      "order_type": "normal",
+      "order_label": "普通",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 35,
+      "elapsed_s": 2100,
+      "prototype": {
+        "meeting_action": "无法判定",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "无法判定",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-085",
+      "draft": "v4",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 0,
+      "elapsed_s": 0,
+      "prototype": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-086",
+      "draft": "v4",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 14,
+      "elapsed_s": 840,
+      "prototype": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-087",
+      "draft": "v4",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 15,
+      "elapsed_s": 900,
+      "prototype": {
+        "meeting_action": "关闭订单",
+        "draft_action": "关闭订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "关闭订单",
+        "draft_action": "关闭订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-088",
+      "draft": "v4",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 18,
+      "elapsed_s": 1080,
+      "prototype": {
+        "meeting_action": "关闭订单",
+        "draft_action": "关闭订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "关闭订单",
+        "draft_action": "关闭订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-089",
+      "draft": "v4",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 29,
+      "elapsed_s": 1740,
+      "prototype": {
+        "meeting_action": "关闭订单",
+        "draft_action": "关闭订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "关闭订单",
+        "draft_action": "关闭订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-090",
+      "draft": "v4",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 30,
+      "elapsed_s": 1800,
+      "prototype": {
+        "meeting_action": "关闭订单",
+        "draft_action": "关闭订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "关闭订单",
+        "draft_action": "关闭订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-091",
+      "draft": "v4",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 35,
+      "elapsed_s": 2100,
+      "prototype": {
+        "meeting_action": "关闭订单",
+        "draft_action": "关闭订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "关闭订单",
+        "draft_action": "关闭订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-092",
+      "draft": "v4",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 0,
+      "elapsed_s": 0,
+      "prototype": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-093",
+      "draft": "v4",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 14,
+      "elapsed_s": 840,
+      "prototype": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-094",
+      "draft": "v4",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 15,
+      "elapsed_s": 900,
+      "prototype": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-095",
+      "draft": "v4",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 18,
+      "elapsed_s": 1080,
+      "prototype": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-096",
+      "draft": "v4",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 29,
+      "elapsed_s": 1740,
+      "prototype": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-097",
+      "draft": "v4",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 30,
+      "elapsed_s": 1800,
+      "prototype": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-098",
+      "draft": "v4",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 35,
+      "elapsed_s": 2100,
+      "prototype": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-099",
+      "draft": "v4",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 0,
+      "elapsed_s": 0,
+      "prototype": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-100",
+      "draft": "v4",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 14,
+      "elapsed_s": 840,
+      "prototype": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "strict": {
+        "meeting_action": "继续等待",
+        "draft_action": "继续等待",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-101",
+      "draft": "v4",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 15,
+      "elapsed_s": 900,
+      "prototype": {
+        "meeting_action": "无法判定",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "无法判定",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-102",
+      "draft": "v4",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 18,
+      "elapsed_s": 1080,
+      "prototype": {
+        "meeting_action": "无法判定",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "无法判定",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-103",
+      "draft": "v4",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 29,
+      "elapsed_s": 1740,
+      "prototype": {
+        "meeting_action": "无法判定",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "无法判定",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-104",
+      "draft": "v4",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 30,
+      "elapsed_s": 1800,
+      "prototype": {
+        "meeting_action": "无法判定",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "无法判定",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-105",
+      "draft": "v4",
+      "order_type": "seckill",
+      "order_label": "本次秒杀",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 35,
+      "elapsed_s": 2100,
+      "prototype": {
+        "meeting_action": "无法判定",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "无法判定",
+        "draft_action": "无法判定",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "不适用",
+      "missing_conditions": [
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-106",
+      "draft": "v4",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 0,
+      "elapsed_s": 0,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_stock_transition"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-107",
+      "draft": "v4",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 14,
+      "elapsed_s": 840,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_stock_transition"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-108",
+      "draft": "v4",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 15,
+      "elapsed_s": 900,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_stock_transition"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-109",
+      "draft": "v4",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 18,
+      "elapsed_s": 1080,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_stock_transition"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-110",
+      "draft": "v4",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 29,
+      "elapsed_s": 1740,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_stock_transition"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-111",
+      "draft": "v4",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 30,
+      "elapsed_s": 1800,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_stock_transition"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-112",
+      "draft": "v4",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "unpaid_confirmed",
+      "payment_label": "确认未付",
+      "elapsed_min": 35,
+      "elapsed_s": 2100,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_stock_transition"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-113",
+      "draft": "v4",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 0,
+      "elapsed_s": 0,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_stock_transition"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-114",
+      "draft": "v4",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 14,
+      "elapsed_s": 840,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_stock_transition"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-115",
+      "draft": "v4",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 15,
+      "elapsed_s": 900,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_stock_transition"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-116",
+      "draft": "v4",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 18,
+      "elapsed_s": 1080,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_stock_transition"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-117",
+      "draft": "v4",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 29,
+      "elapsed_s": 1740,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_stock_transition"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-118",
+      "draft": "v4",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 30,
+      "elapsed_s": 1800,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_stock_transition"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-119",
+      "draft": "v4",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "paid",
+      "payment_label": "已付款",
+      "elapsed_min": 35,
+      "elapsed_s": 2100,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "保留订单",
+        "draft_action": "保留订单",
+        "comparison": "一致"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_stock_transition"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-120",
+      "draft": "v4",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 0,
+      "elapsed_s": 0,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_stock_transition",
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-121",
+      "draft": "v4",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 14,
+      "elapsed_s": 840,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_stock_transition",
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-122",
+      "draft": "v4",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 15,
+      "elapsed_s": 900,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_stock_transition",
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-123",
+      "draft": "v4",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 18,
+      "elapsed_s": 1080,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_stock_transition",
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-124",
+      "draft": "v4",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 29,
+      "elapsed_s": 1740,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_stock_transition",
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-125",
+      "draft": "v4",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 30,
+      "elapsed_s": 1800,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_stock_transition",
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    },
+    {
+      "cell_id": "CF-126",
+      "draft": "v4",
+      "order_type": "stock",
+      "order_label": "存量",
+      "payment_state": "payment_unknown",
+      "payment_label": "结果未知",
+      "elapsed_min": 35,
+      "elapsed_s": 2100,
+      "prototype": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "strict": {
+        "meeting_action": "需确认",
+        "draft_action": "需确认",
+        "comparison": "缺条件"
+      },
+      "assumed": {
+        "enabled_hypothesis": null,
+        "draft_action": "不适用",
+        "comparison": "不适用"
+      },
+      "stock_transition": "待确认",
+      "missing_conditions": [
+        "missing_stock_transition",
+        "missing_retry_rule"
+      ],
+      "source_exec_status": "NOT_EXECUTED"
+    }
+  ]
+}

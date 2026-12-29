@@ -1,0 +1,150 @@
+{
+  "schema_version": "w29.1",
+  "synthetic_only": true,
+  "real_user_data_linkage": "NONE",
+  "not_b3_holdout": true,
+  "kb": {
+    "kb_id": "kb_w29_syn_001",
+    "name": "Wave29 合成订单评审库",
+    "enabled": true,
+    "is_mock": false
+  },
+  "meeting": {
+    "meeting_id": "mtg_w29_syn_001",
+    "title": "秒杀订单付款时限评审会（合成夹具）",
+    "status": "ended",
+    "source_mode": "live",
+    "is_mock": false,
+    "offset": 0,
+    "started_at": "2026-12-29T01:00:00Z",
+    "ended_at": "2026-12-29T01:30:00Z",
+    "utterance_count": 7,
+    "transcript_file": "transcript.jsonl",
+    "transcript_sha256": "30c327d4270fb3ab8eade3d6e0c9462345ef86010d16f415c00fbdf33d49f196"
+  },
+  "documents": {
+    "v1": {
+      "doc_id": "doc_w29_v1",
+      "kb_id": "kb_w29_syn_001",
+      "version": "v1",
+      "title": "订单取消规范 v1（合成夹具）",
+      "enabled": true,
+      "status": "ready",
+      "is_mock": false,
+      "chunks": [
+        {
+          "chunk_id": "chk_v1_01",
+          "heading_path": "1/支付超时规则",
+          "content": "普通订单与活动订单自下单创建起满 30 分钟仍确认未付款的，系统关闭订单。"
+        },
+        {
+          "chunk_id": "chk_v1_02",
+          "heading_path": "2/已支付保护",
+          "content": "已付款订单优先保留订单，禁止被超时任务关闭。"
+        }
+      ]
+    },
+    "v3": {
+      "doc_id": "doc_w29_v3",
+      "kb_id": "kb_w29_syn_001",
+      "version": "v3",
+      "title": "订单取消规范 v3 修订稿（合成夹具）",
+      "enabled": true,
+      "status": "ready",
+      "is_mock": false,
+      "chunks": [
+        {
+          "chunk_id": "chk_v3_01",
+          "heading_path": "1/支付超时规则",
+          "content": "订单 15 分钟未付款自动关闭并释放库存。"
+        },
+        {
+          "chunk_id": "chk_v3_02",
+          "heading_path": "2/已支付保护",
+          "content": "已付款订单优先保留订单。"
+        }
+      ]
+    },
+    "v4": {
+      "doc_id": "doc_w29_v4",
+      "kb_id": "kb_w29_syn_001",
+      "version": "v4",
+      "title": "订单取消规范 v4 修订稿（合成夹具）",
+      "enabled": true,
+      "status": "ready",
+      "is_mock": false,
+      "chunks": [
+        {
+          "chunk_id": "chk_v4_01",
+          "heading_path": "1/支付超时规则",
+          "content": "仅限本次秒杀活动订单：自下单创建起满 15 分钟，须先查询支付结果，确认未付再关闭订单并释放库存。普通订单保持 30 分钟。"
+        },
+        {
+          "chunk_id": "chk_v4_02",
+          "heading_path": "2/已支付保护与待补项",
+          "content": "已付款订单优先保留订单。存量订单过渡时限与支付结果未知重试方案后续补充。"
+        }
+      ]
+    }
+  },
+  "comparisons": {
+    "v1_vs_v3": {
+      "kb_id": "kb_w29_syn_001",
+      "old_doc_id": "doc_w29_v1",
+      "meeting_id": "mtg_w29_syn_001",
+      "new_doc_id": "doc_w29_v3",
+      "snapshot_sha256": "6146c761ff657fb7fbde0a1b0524a76535d1703644aeda6bfaca276c0bf56eb1"
+    },
+    "v1_vs_v4": {
+      "kb_id": "kb_w29_syn_001",
+      "old_doc_id": "doc_w29_v1",
+      "meeting_id": "mtg_w29_syn_001",
+      "new_doc_id": "doc_w29_v4",
+      "snapshot_sha256": "a4686a9446046bf3431c317ebb662f3332546956c8f3d4b8c161bbdd7cf9b4db"
+    }
+  },
+  "synthetic_premises_for_126_matrix": {
+    "note": "仅作为 126 格基准演算显式测试前提，不声称三份原文均已写齐",
+    "timer_origin": "order_created",
+    "boundary_comparator": "gte",
+    "close_requires_confirmed_unpaid": true,
+    "paid_protection_priority": true,
+    "stock_transition_defined": false,
+    "unknown_retry_rule_defined": false
+  },
+  "negative_material_cases": [
+    {
+      "case_id": "NEG-MAT-SAME-DOC",
+      "description": "old_doc 与 new_doc 指向同一 doc_id（同文件覆盖）",
+      "old_doc_id": "doc_w29_v1",
+      "new_doc_id": "doc_w29_v1",
+      "kb_id": "kb_w29_syn_001",
+      "expected_error": "422 VALIDATION_ERROR"
+    },
+    {
+      "case_id": "NEG-MAT-CROSS-KB",
+      "description": "new_doc 来自不同知识库",
+      "old_doc_id": "doc_w29_v1",
+      "old_kb_id": "kb_w29_syn_001",
+      "new_doc_id": "doc_w29_other_kb",
+      "new_kb_id": "kb_w29_syn_002",
+      "expected_error": "422 VALIDATION_ERROR"
+    },
+    {
+      "case_id": "NEG-MAT-DISABLED-KB",
+      "description": "知识库已禁用",
+      "kb_id": "kb_w29_syn_disabled",
+      "kb_enabled": false,
+      "expected_error": "422 VALIDATION_ERROR"
+    },
+    {
+      "case_id": "NEG-MAT-MOCK-MEETING",
+      "description": "模拟会议或未结束会议不可作为主会",
+      "meeting_id": "mtg_w29_mock",
+      "source_mode": "mock",
+      "status": "running",
+      "is_mock": true,
+      "expected_error": "422 VALIDATION_ERROR"
+    }
+  ]
+}
