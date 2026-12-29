@@ -473,12 +473,24 @@ describe('M29-FE-001 W29-03-01..04 snapshot & invalidation', () => {
     });
     await expect(client.getAgentTaskStatus(HEX32_B, HEX32_A, 1)).rejects.toThrow(AgentContractError);
 
-    // Audit task allows slots [1..7] and [7, 120]
+    const makeAuditItems = (count: number) =>
+      Array.from({ length: count }, (_, idx) => ({
+        slot: idx + 1,
+        verdict: 'insufficient' as const,
+        dimensions: ['subject' as const],
+        old_refs: [{ doc_id: 'd1', chunk_id: 'c1' }],
+        meeting_refs: [{ row: 0, utterance_id: 'u1' }],
+        new_refs: [{ doc_id: 'd2', chunk_id: 'c2' }],
+        weak_clue_count: 0,
+        gap_codes: ['missing_retry_rule'],
+      }));
+
+    // Audit task 1 (gen 1): 7 submitted items -> WAITING_INPUT [1..7] -> keep_pending [1..7]
     responses.push(
       { task_id: HEX32_A, generation: 1, state: 'RUNNING', snapshot: HEX64 },
+      { task_id: HEX32_A, generation: 1, state: 'WAITING_INPUT' },
       { task_id: HEX32_A, generation: 1, state: 'WAITING_INPUT', pause_id: HEX32_C, remaining_ms: 5000, slots: [1, 2, 3, 4, 5, 6, 7] },
-      { task_id: HEX32_A, generation: 1, state: 'WAITING_INPUT', pause_id: HEX32_C, remaining_ms: 5000, slots: [7, 120] },
-      { task_id: HEX32_A, generation: 1, state: 'DONE', action: 'keep_pending', pending_slots: [7, 120] },
+      { task_id: HEX32_A, generation: 1, state: 'DONE', action: 'keep_pending', pending_slots: [1, 2, 3, 4, 5, 6, 7] },
     );
     await client.createAgentTask(HEX32_B, {
       request_id: HEX32_C,
@@ -492,12 +504,50 @@ describe('M29-FE-001 W29-03-01..04 snapshot & invalidation', () => {
       },
       snapshot: HEX64,
     });
+    await client.submitAgentCandidates(HEX32_B, HEX32_A, {
+      generation: 1,
+      snapshot: HEX64,
+      items: makeAuditItems(7),
+    });
     const st1 = await client.getAgentTaskStatus(HEX32_B, HEX32_A, 1);
     expect(st1.state === 'WAITING_INPUT' && st1.slots).toEqual([1, 2, 3, 4, 5, 6, 7]);
-    const st2 = await client.getAgentTaskStatus(HEX32_B, HEX32_A, 1);
-    expect(st2.state === 'WAITING_INPUT' && st2.slots).toEqual([7, 120]);
-    const resAudit = await client.resumeAuditTask(HEX32_B, HEX32_A, {
+    const resAudit1 = await client.resumeAuditTask(HEX32_B, HEX32_A, {
       generation: 1,
+      snapshot: HEX64,
+      pause_id: HEX32_C,
+      action: 'keep_pending',
+    });
+    expect(resAudit1.state === 'DONE' && resAudit1.pending_slots).toEqual([1, 2, 3, 4, 5, 6, 7]);
+
+    // Audit task 2 (gen 2, separate task): 120 submitted items -> WAITING_INPUT [7, 120] -> keep_pending [7, 120]
+    const HEX32_D = 'e'.repeat(32);
+    responses.push(
+      { task_id: HEX32_D, generation: 2, state: 'RUNNING', snapshot: HEX64 },
+      { task_id: HEX32_D, generation: 2, state: 'WAITING_INPUT' },
+      { task_id: HEX32_D, generation: 2, state: 'WAITING_INPUT', pause_id: HEX32_C, remaining_ms: 5000, slots: [7, 120] },
+      { task_id: HEX32_D, generation: 2, state: 'DONE', action: 'keep_pending', pending_slots: [7, 120] },
+    );
+    await client.createAgentTask(HEX32_B, {
+      request_id: HEX32_C,
+      kind: 'audit',
+      generation: 2,
+      scope: {
+        kb_id: 'kb1',
+        old_doc: { doc_id: 'd1', version: 'v1' },
+        meeting: { meeting_id: 'm1', offset: 0 },
+        new_doc: { doc_id: 'd2', version: 'v3' },
+      },
+      snapshot: HEX64,
+    });
+    await client.submitAgentCandidates(HEX32_B, HEX32_D, {
+      generation: 2,
+      snapshot: HEX64,
+      items: makeAuditItems(120),
+    });
+    const st2 = await client.getAgentTaskStatus(HEX32_B, HEX32_D, 2);
+    expect(st2.state === 'WAITING_INPUT' && st2.slots).toEqual([7, 120]);
+    const resAudit = await client.resumeAuditTask(HEX32_B, HEX32_D, {
+      generation: 2,
       snapshot: HEX64,
       pause_id: HEX32_C,
       action: 'keep_pending',
@@ -506,14 +556,14 @@ describe('M29-FE-001 W29-03-01..04 snapshot & invalidation', () => {
 
     // Binding is cleared after resumeAuditTask -> unbound slot 7 now rejected
     responses.push({
-      task_id: HEX32_A,
-      generation: 1,
+      task_id: HEX32_D,
+      generation: 2,
       state: 'WAITING_INPUT',
       pause_id: HEX32_C,
       remaining_ms: 5000,
       slots: [7],
     });
-    await expect(client.getAgentTaskStatus(HEX32_B, HEX32_A, 1)).rejects.toThrow(AgentContractError);
+    await expect(client.getAgentTaskStatus(HEX32_B, HEX32_D, 2)).rejects.toThrow(AgentContractError);
 
     // Prepare task stays strictly locked to 1..6 (rejects slot 7)
     responses.push(
@@ -553,8 +603,12 @@ describe('M29-FE-001 W29-03-01..04 snapshot & invalidation', () => {
       }),
     ).rejects.toThrow(AgentContractError);
 
-    // Valid audit task gen 1
-    errFetchQueue.push(() => jsonOk({ task_id: HEX32_A, generation: 1, state: 'RUNNING', snapshot: HEX64 }));
+    // Valid audit task gen 1 -> submit 7 items -> WAITING_INPUT [7] bound before resumeAuditTask checks
+    errFetchQueue.push(
+      () => jsonOk({ task_id: HEX32_A, generation: 1, state: 'RUNNING', snapshot: HEX64 }),
+      () => jsonOk({ task_id: HEX32_A, generation: 1, state: 'WAITING_INPUT' }),
+      () => jsonOk({ task_id: HEX32_A, generation: 1, state: 'WAITING_INPUT', pause_id: HEX32_C, remaining_ms: 5000, slots: [7] }),
+    );
     await clientM2.createAgentTask(HEX32_B, {
       request_id: HEX32_C,
       kind: 'audit',
@@ -562,6 +616,13 @@ describe('M29-FE-001 W29-03-01..04 snapshot & invalidation', () => {
       scope: { kb_id: 'kb1', old_doc: { doc_id: 'd1', version: 'v1' }, meeting: { meeting_id: 'm1', offset: 0 }, new_doc: { doc_id: 'd2', version: 'v3' } },
       snapshot: HEX64,
     });
+    await clientM2.submitAgentCandidates(HEX32_B, HEX32_A, {
+      generation: 1,
+      snapshot: HEX64,
+      items: makeAuditItems(7),
+    });
+    const boundSt = await clientM2.getAgentTaskStatus(HEX32_B, HEX32_A, 1);
+    expect(boundSt.state === 'WAITING_INPUT' && boundSt.slots).toEqual([7]);
 
     // Cross-kind resumeAgentTask on audit task -> rejected immediately
     await expect(

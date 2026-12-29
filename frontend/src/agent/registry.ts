@@ -9,10 +9,13 @@
 
 import { memoryBuild } from '../review/availability';
 import {
+  AUDIT_MAX_CLAUSES,
   isAuditCapabilities,
+  PREPARE_MAX_SLOTS,
   validateCapabilities,
   type AgentApiTransport,
   type AgentCapabilities,
+  type AgentTaskKind,
   type AuditCapabilities,
 } from './api';
 
@@ -57,6 +60,50 @@ export async function probeAuditCapabilities(
     return { available: false, reason: 'audit_not_enabled' };
   }
   return { available: true, capabilities: base.capabilities };
+}
+
+export interface ClientAgentTaskDescriptor {
+  readonly kind: AgentTaskKind;
+  readonly requiredVersion: 'w28.1' | 'w29.1';
+  readonly maxSlots: number;
+}
+
+export const CLIENT_AGENT_TASK_DESCRIPTORS: Readonly<Record<AgentTaskKind, ClientAgentTaskDescriptor>> =
+  Object.freeze({
+    prepare: Object.freeze({
+      kind: 'prepare',
+      requiredVersion: 'w28.1',
+      maxSlots: PREPARE_MAX_SLOTS,
+    }),
+    audit: Object.freeze({
+      kind: 'audit',
+      requiredVersion: 'w29.1',
+      maxSlots: AUDIT_MAX_CLAUSES,
+    }),
+  });
+
+export function getClientTaskDescriptor(kind: AgentTaskKind): ClientAgentTaskDescriptor {
+  return CLIENT_AGENT_TASK_DESCRIPTORS[kind];
+}
+
+export function isClientTaskAvailable(
+  kind: AgentTaskKind,
+  capabilities: AgentCapabilities | null | undefined,
+  options?: { agentBuildEnabled?: boolean; auditBuildEnabled?: boolean },
+): boolean {
+  if (!capabilities) return false;
+  if (!isW28BuildEnabled(options?.agentBuildEnabled)) return false;
+  if (kind === 'prepare') {
+    return (
+      (capabilities.version === 'w28.1' || capabilities.version === 'w29.1') &&
+      capabilities.prepare === true &&
+      capabilities.max_topics === PREPARE_MAX_SLOTS
+    );
+  }
+  return (
+    isW29AuditBuildEnabled(options?.agentBuildEnabled, options?.auditBuildEnabled) &&
+    isAuditCapabilities(capabilities)
+  );
 }
 
 export type AgentWorkspaceViewId = 'prepare' | 'audit';

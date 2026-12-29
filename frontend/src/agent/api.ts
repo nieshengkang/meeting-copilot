@@ -8,6 +8,7 @@ import { ApiClientError } from '../services/apiClient';
 
 export const AGENT_PROTOCOL_VERSION = 'w28.1';
 export const AUDIT_PROTOCOL_VERSION = 'w29.1';
+export const PREPARE_MAX_SLOTS = 6;
 export const AUDIT_MAX_CLAUSES = 120;
 export const AUDIT_MAX_WEAK_CLUES = 3;
 const HEX32_RE = /^[a-f0-9]{32}$/;
@@ -394,12 +395,90 @@ export function validateSubmitted(raw: unknown): AgentSubmittedResponse {
   };
 }
 
+export function validateSlotArrayStrict(
+  val: unknown,
+  minLen: number,
+  maxLen: number,
+  maxSlot: number,
+): number[] {
+  if (!isValidSlotArray(val, minLen, maxLen, maxSlot)) {
+    throw new AgentContractError();
+  }
+  return [...val];
+}
+
+export function areSlotArraysEqual(a: readonly number[], b: readonly number[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+export function isSlotArraySubset(subset: readonly number[], superset: readonly number[]): boolean {
+  const allowed = new Set<number>(superset);
+  for (const s of subset) {
+    if (!allowed.has(s)) return false;
+  }
+  return true;
+}
+
+export function extractValidatedCandidateSlots(
+  kind: AgentTaskKind,
+  items: unknown,
+): number[] {
+  if (!Array.isArray(items)) {
+    throw new AgentContractError();
+  }
+  const maxSlots = kind === 'audit' ? AUDIT_MAX_CLAUSES : PREPARE_MAX_SLOTS;
+  const minSlots = kind === 'audit' ? 1 : 0;
+  if (items.length < minSlots || items.length > maxSlots) {
+    throw new AgentContractError();
+  }
+  const slots: number[] = [];
+  for (let i = 0; i < items.length; i += 1) {
+    const item = items[i];
+    if (!isPlainObject(item)) {
+      throw new AgentContractError();
+    }
+    const slot = item.slot;
+    if (typeof slot !== 'number' || !Number.isInteger(slot) || slot !== i + 1) {
+      throw new AgentContractError();
+    }
+    slots.push(slot);
+  }
+  return slots;
+}
+
+export function validatePublicStatus(
+  raw: unknown,
+): Extract<AgentStatusResponse, { state: 'RUNNING' | AgentTerminalState }> {
+  if (!isPlainObject(raw) || !isValidHex32(raw.task_id) || !isValidGen(raw.generation)) {
+    throw new AgentContractError();
+  }
+  if (
+    !hasExactKeys(raw, ['task_id', 'generation', 'state']) ||
+    typeof raw.state !== 'string' ||
+    (raw.state !== 'RUNNING' && !TERMINAL_STATES.has(raw.state))
+  ) {
+    throw new AgentContractError();
+  }
+  if (raw.state === 'RUNNING') {
+    return { task_id: raw.task_id, generation: raw.generation, state: 'RUNNING' };
+  }
+  return {
+    task_id: raw.task_id,
+    generation: raw.generation,
+    state: raw.state as AgentTerminalState,
+  };
+}
+
 export function validateStatus(raw: unknown, kind: AgentTaskKind = 'prepare'): AgentStatusResponse {
   if (!isPlainObject(raw) || !isValidHex32(raw.task_id) || !isValidGen(raw.generation)) {
     throw new AgentContractError();
   }
   if (raw.state === 'WAITING_INPUT') {
-    const maxSlot = kind === 'audit' ? AUDIT_MAX_CLAUSES : 6;
+    const maxSlot = kind === 'audit' ? AUDIT_MAX_CLAUSES : PREPARE_MAX_SLOTS;
     if (
       !hasExactKeys(raw, ['task_id', 'generation', 'state', 'pause_id', 'remaining_ms', 'slots']) ||
       !isValidHex32(raw.pause_id) ||
