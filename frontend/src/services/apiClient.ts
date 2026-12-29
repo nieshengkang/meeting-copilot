@@ -1,10 +1,16 @@
 import {
   AgentContractError,
+  areSlotArraysEqual,
+  extractValidatedCandidateSlots,
+  isSlotArraySubset,
+  PREPARE_MAX_SLOTS,
   validateAuditResumed,
   validateCapabilities,
   validateCreated,
+  validatePublicStatus,
   validateReleased,
   validateResumed,
+  validateSlotArrayStrict,
   validateStatus,
   validateSubmitted,
   validateTerminal,
@@ -253,7 +259,17 @@ export class LocalCoreApiClient {
   private readonly baseUrl: string;
   private readonly token: string;
   private readonly fetchFn: FetchImpl;
-  private readonly agentTaskKinds = new Map<string, { kind: AgentTaskKind; generation: number }>();
+  private readonly agentTaskKinds = new Map<
+    string,
+    {
+      kind: AgentTaskKind;
+      generation: number;
+      submittedSlots?: readonly number[];
+      pauseId?: string;
+      waitingSlots?: readonly number[];
+    }
+  >();
+  private readonly agentSessionMaxGen = new Map<string, number>();
 
   constructor(config: ApiClientConfig) {
     this.baseUrl = normalizeBaseUrl(config.baseUrl);
@@ -1323,26 +1339,65 @@ export class LocalCoreApiClient {
     generation: number,
   ): void {
     const prefix = `${sessionId}:`;
+    const key = `${prefix}${taskId}`;
+    const maxGen = this.agentSessionMaxGen.get(sessionId) ?? 0;
+    if (generation < maxGen) {
+      return;
+    }
+    const existing = this.agentTaskKinds.get(key);
+    if (existing && existing.generation > generation) {
+      return;
+    }
+    if (this.agentSessionMaxGen.size >= 256 && !this.agentSessionMaxGen.has(sessionId)) {
+      const oldestSession = this.agentSessionMaxGen.keys().next().value;
+      if (oldestSession !== undefined) {
+        this.agentSessionMaxGen.delete(oldestSession);
+      }
+    }
+    this.agentSessionMaxGen.set(sessionId, generation);
     for (const [k, entry] of this.agentTaskKinds) {
       if (k.startsWith(prefix) && entry.generation < generation) {
         this.agentTaskKinds.delete(k);
       }
     }
-    if (this.agentTaskKinds.size >= 256) {
+    if (this.agentTaskKinds.size >= 256 && !this.agentTaskKinds.has(key)) {
       const oldestKey = this.agentTaskKinds.keys().next().value;
       if (oldestKey !== undefined) {
         this.agentTaskKinds.delete(oldestKey);
       }
     }
-    this.agentTaskKinds.set(`${prefix}${taskId}`, { kind, generation });
+    this.agentTaskKinds.set(key, { kind, generation });
   }
 
-  private clearAgentBindingOnTerminalError(key: string, err: unknown): void {
-    if (
+  private clearAgentBindingOnTerminalError(key: string, err: unknown, expectedGeneration?: number): void {
+    const existing = this.agentTaskKinds.get(key);
+    if (expectedGeneration !== undefined && (!existing || existing.generation !== expectedGeneration)) {
+      return;
+    }
+    const isTerminalHttp =
       err instanceof ApiClientError &&
-      (err.status === 404 || err.status === 410 || (err.status === 409 && err.code === 'AGENT_STALE'))
-    ) {
+      (err.status === 404 ||
+        err.status === 410 ||
+        err.status === 0 ||
+        (err.status === 409 && err.code === 'AGENT_STALE'));
+    const isNetworkOrAbort = !(err instanceof ApiClientError) && !(err instanceof AgentContractError);
+    if (isTerminalHttp || isNetworkOrAbort) {
       this.agentTaskKinds.delete(key);
+    }
+  }
+
+  clearAgentSessionBindings(sessionId?: string): void {
+    if (sessionId === undefined) {
+      this.agentTaskKinds.clear();
+      this.agentSessionMaxGen.clear();
+      return;
+    }
+    this.agentSessionMaxGen.delete(sessionId);
+    const prefix = `${sessionId}:`;
+    for (const k of this.agentTaskKinds.keys()) {
+      if (k.startsWith(prefix)) {
+        this.agentTaskKinds.delete(k);
+      }
     }
   }
 
@@ -1408,6 +1463,11 @@ export class LocalCoreApiClient {
     this.assertAgentHex32(taskId);
     this.assertAgentGeneration(payload.generation);
     const key = `${sessionId}:${taskId}`;
+    const bound = this.agentTaskKinds.get(key);
+    if (!bound || bound.generation !== payload.generation || bound.submittedSlots !== undefined) {
+      throw new AgentContractError();
+    }
+    const validatedSlots = extractValidatedCandidateSlots(bound.kind, payload.items);
     let raw: unknown;
     try {
       raw = await this.requestAgentJson(`/api/v1/agent/tasks/${taskId}/candidates`, {
@@ -1417,12 +1477,22 @@ export class LocalCoreApiClient {
         signal,
       });
     } catch (err) {
-      this.clearAgentBindingOnTerminalError(key, err);
+      this.clearAgentBindingOnTerminalError(key, err, payload.generation);
       throw err;
     }
     const submitted = validateSubmitted(raw);
     if (submitted.task_id !== taskId || submitted.generation !== payload.generation) {
       throw new AgentContractError();
+    }
+    if (submitted.state === 'DONE') {
+      if (this.agentTaskKinds.get(key) === bound) {
+        this.agentTaskKinds.delete(key);
+      }
+    } else {
+      const current = this.agentTaskKinds.get(key);
+      if (current && current.generation === payload.generation) {
+        current.submittedSlots = Object.freeze([...validatedSlots]);
+      }
     }
     return submitted;
   }
@@ -1446,17 +1516,43 @@ export class LocalCoreApiClient {
         signal,
       });
     } catch (err) {
-      this.clearAgentBindingOnTerminalError(key, err);
+      this.clearAgentBindingOnTerminalError(key, err, generation);
       throw err;
     }
     const bound = this.agentTaskKinds.get(key);
-    const kind: AgentTaskKind = bound && bound.generation === generation ? bound.kind : 'prepare';
-    const parsed = validateStatus(raw, kind);
+    const trusted = bound && bound.generation === generation ? bound : undefined;
+    if (!trusted) {
+      const publicStatus = validatePublicStatus(raw);
+      if (publicStatus.task_id !== taskId || publicStatus.generation !== generation) {
+        throw new AgentContractError();
+      }
+      return publicStatus;
+    }
+    const parsed = validateStatus(raw, trusted.kind);
     if (parsed.task_id !== taskId || parsed.generation !== generation) {
       throw new AgentContractError();
     }
-    if (parsed.state !== 'RUNNING' && parsed.state !== 'WAITING_INPUT') {
-      this.agentTaskKinds.delete(key);
+    if (parsed.state === 'RUNNING') {
+      return parsed;
+    }
+    if (parsed.state !== 'WAITING_INPUT') {
+      if (this.agentTaskKinds.get(key) === trusted) {
+        this.agentTaskKinds.delete(key);
+      }
+      return parsed;
+    }
+    if (trusted.submittedSlots === undefined || !isSlotArraySubset(parsed.slots, trusted.submittedSlots)) {
+      throw new AgentContractError();
+    }
+    if (trusted.pauseId === undefined) {
+      trusted.pauseId = parsed.pause_id;
+      trusted.waitingSlots = Object.freeze([...parsed.slots]);
+    } else if (
+      parsed.pause_id !== trusted.pauseId ||
+      trusted.waitingSlots === undefined ||
+      !areSlotArraysEqual(parsed.slots, trusted.waitingSlots)
+    ) {
+      throw new AgentContractError();
     }
     return parsed;
   }
@@ -1472,7 +1568,18 @@ export class LocalCoreApiClient {
     this.assertAgentGeneration(payload.generation);
     const key = `${sessionId}:${taskId}`;
     const bound = this.agentTaskKinds.get(key);
-    if (bound && (bound.kind !== 'prepare' || bound.generation !== payload.generation)) {
+    if (
+      !bound ||
+      bound.kind !== 'prepare' ||
+      bound.generation !== payload.generation ||
+      bound.pauseId === undefined ||
+      bound.waitingSlots === undefined ||
+      payload.pause_id !== bound.pauseId
+    ) {
+      throw new AgentContractError();
+    }
+    const reqSlots = validateSlotArrayStrict(payload.selected_slots, 0, PREPARE_MAX_SLOTS, PREPARE_MAX_SLOTS);
+    if (!isSlotArraySubset(reqSlots, bound.waitingSlots)) {
       throw new AgentContractError();
     }
     let raw: unknown;
@@ -1484,14 +1591,23 @@ export class LocalCoreApiClient {
         signal,
       });
     } catch (err) {
-      this.clearAgentBindingOnTerminalError(key, err);
+      this.clearAgentBindingOnTerminalError(key, err, payload.generation);
       throw err;
     }
     const parsed = validateResumed(raw);
     if (parsed.task_id !== taskId || parsed.generation !== payload.generation) {
       throw new AgentContractError();
     }
-    this.agentTaskKinds.delete(key);
+    if (reqSlots.length === 0) {
+      if (parsed.state !== 'CANCELLED' || parsed.selected_slots.length !== 0) {
+        throw new AgentContractError();
+      }
+    } else if (parsed.state !== 'DONE' || !areSlotArraysEqual(parsed.selected_slots, reqSlots)) {
+      throw new AgentContractError();
+    }
+    if (this.agentTaskKinds.get(key) === bound) {
+      this.agentTaskKinds.delete(key);
+    }
     return parsed;
   }
 
@@ -1506,7 +1622,15 @@ export class LocalCoreApiClient {
     this.assertAgentGeneration(payload.generation);
     const key = `${sessionId}:${taskId}`;
     const bound = this.agentTaskKinds.get(key);
-    if (bound && (bound.kind !== 'audit' || bound.generation !== payload.generation)) {
+    if (
+      !bound ||
+      bound.kind !== 'audit' ||
+      bound.generation !== payload.generation ||
+      bound.pauseId === undefined ||
+      bound.waitingSlots === undefined ||
+      payload.pause_id !== bound.pauseId ||
+      (payload.action !== 'keep_pending' && payload.action !== 'reselect' && payload.action !== 'cancel')
+    ) {
       throw new AgentContractError();
     }
     let raw: unknown;
@@ -1518,7 +1642,7 @@ export class LocalCoreApiClient {
         signal,
       });
     } catch (err) {
-      this.clearAgentBindingOnTerminalError(key, err);
+      this.clearAgentBindingOnTerminalError(key, err, payload.generation);
       throw err;
     }
     const parsed = validateAuditResumed(raw);
@@ -1529,7 +1653,16 @@ export class LocalCoreApiClient {
     ) {
       throw new AgentContractError();
     }
-    this.agentTaskKinds.delete(key);
+    if (payload.action === 'keep_pending') {
+      if (parsed.state !== 'DONE' || !areSlotArraysEqual(parsed.pending_slots, bound.waitingSlots)) {
+        throw new AgentContractError();
+      }
+    } else if (parsed.state !== 'CANCELLED' || parsed.pending_slots.length !== 0) {
+      throw new AgentContractError();
+    }
+    if (this.agentTaskKinds.get(key) === bound) {
+      this.agentTaskKinds.delete(key);
+    }
     return parsed;
   }
 
@@ -1552,14 +1685,17 @@ export class LocalCoreApiClient {
         signal,
       });
     } catch (err) {
-      this.clearAgentBindingOnTerminalError(key, err);
+      this.clearAgentBindingOnTerminalError(key, err, generation);
       throw err;
     }
     const parsed = validateTerminal(raw);
     if (parsed.task_id !== taskId || parsed.generation !== generation) {
       throw new AgentContractError();
     }
-    this.agentTaskKinds.delete(key);
+    const current = this.agentTaskKinds.get(key);
+    if (current && current.generation === generation) {
+      this.agentTaskKinds.delete(key);
+    }
     return parsed;
   }
 
@@ -1582,11 +1718,14 @@ export class LocalCoreApiClient {
         signal,
       });
     } catch (err) {
-      this.clearAgentBindingOnTerminalError(key, err);
+      this.clearAgentBindingOnTerminalError(key, err, generation);
       throw err;
     }
     const parsed = validateReleased(raw);
-    this.agentTaskKinds.delete(key);
+    const current = this.agentTaskKinds.get(key);
+    if (current && current.generation === generation) {
+      this.agentTaskKinds.delete(key);
+    }
     return parsed;
   }
 

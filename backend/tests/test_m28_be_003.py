@@ -1113,6 +1113,9 @@ def test_w28_06_07_invalid_metadata_never_reads_utterances() -> None:
 
 
 def test_w28_06_08_exception_with_secret_id_never_leaks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    import app.agent.prepare as _prepare_mod
+
+    monkeypatch.setattr(_prepare_mod, "probe_prepare_runtime", lambda: True)
     cfg = _make_config(tmp_path, "noleak")
     app = create_app(cfg, w28_agent_enabled=True)
     secret_mid = "mtg_PRIVATE_LEAK_TOKEN_987"
@@ -1160,6 +1163,9 @@ def test_h01_create_app_follows_pkg_is_w28_agent_build(tmp_path: Path, monkeypat
 def test_m03_unexpected_utterance_read_error_returns_500_without_leak(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
+    import app.agent.prepare as _prepare_mod
+
+    monkeypatch.setattr(_prepare_mod, "probe_prepare_runtime", lambda: True)
     cfg = _make_config(tmp_path, "m03")
     app = create_app(cfg, w28_agent_enabled=True)
     _seed_baseline_db(app)
