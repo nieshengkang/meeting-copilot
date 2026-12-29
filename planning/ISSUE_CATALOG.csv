@@ -152,3 +152,20 @@ M28-FE-004,主窗定位、浮窗中继与授权回归,frontend,28,P0,DONE,M28-FE
 M28-FE-005,散会前核对且不阻断结束,frontend,28,P0,DONE,M28-FE-004,planning/WAVE_28_PLAN.md,planning/progress/2026-12-28/wave28/BATCH3_REVIEW.md,第 III 批 · 合成/jsdom 验证与独审修复已随 PR #163 合入 develop（默认关闭），真实多窗未验
 M28-INT-001,打通历史选题与本场绑定、冻结候选复测,integration,28,P0,DONE,M28-OPS-001/M28-BE-003/M28-FE-005,planning/WAVE_28_PLAN.md,planning/progress/2026-12-28/wave28/BATCH4_REVIEW.md,第 IV 批 · 双 ABI 复冻与隔离集成已随 PR #163 合入 develop（默认关闭）；M2 PrepareFlow 单测与 M4 spec datas 过滤记为 Follow-up
 M28-QA-002,独立回归与背压对照,qa,28,P0,DONE,M28-INT-001,planning/WAVE_28_PLAN.md,planning/progress/2026-12-28/wave28/BATCH4_REVIEW.md,第 IV 批 · 离线门禁/性能/背压/防篡改/分发隔离已随 PR #163 合入 develop（默认关闭）；真实 WASAPI/云端/实窗均标未验
+M29-GOV-001,明确版本角色与判断规则,orchestrator,29,P0,DONE,M28-QA-002,planning/WAVE_29_PLAN.md,planning/progress/2026-12-29/wave29-contract/ACCEPTANCE.csv,第 I 批 · 逐卡 4/4 通过，独审见 BATCH4_REVIEW.md，仅隔离合成验收
+M29-QA-001,冻结三方材料与126格反例对照,qa,29,P0,DONE,M29-GOV-001,planning/WAVE_29_PLAN.md,planning/progress/2026-12-29/wave29-contract/ACCEPTANCE.csv,第 I 批 · 逐卡 4/4 通过，独审见 BATCH4_REVIEW.md，仅隔离合成验收
+M29-FE-001,材料选择与版本隔离,frontend,29,P0,DONE,M29-GOV-001/M29-QA-001,planning/WAVE_29_PLAN.md,planning/progress/2026-12-29/wave29-contract/ACCEPTANCE.csv,第 II 批 · 逐卡 4/4 通过，独审见 BATCH4_REVIEW.md，仅隔离合成验收
+M29-BE-001,编排核查和人审分支,backend,29,P0,DONE,M29-GOV-001/M29-QA-001,planning/WAVE_29_PLAN.md,planning/progress/2026-12-29/wave29-contract/ACCEPTANCE.csv,第 II 批 · 逐卡 4/4 通过，独审见 BATCH4_REVIEW.md，仅隔离合成验收
+M29-FE-002,条款拆分和证据归属,frontend,29,P0,DONE,M29-QA-001/M29-FE-001,planning/WAVE_29_PLAN.md,planning/progress/2026-12-29/wave29-contract/ACCEPTANCE.csv,第 III 批 · 逐卡 4/4 通过，独审见 BATCH4_REVIEW.md，仅隔离合成验收
+M29-FE-003,核对清单与原文定位,frontend,29,P0,DONE,M29-FE-002/M29-BE-001,planning/WAVE_29_PLAN.md,planning/progress/2026-12-29/wave29-contract/ACCEPTANCE.csv,第 III 批 · 逐卡 4/4 通过，独审见 BATCH4_REVIEW.md，仅隔离合成验收
+M29-FE-004,受限规则与差异判定,frontend,29,P0,DONE,M29-FE-002,planning/WAVE_29_PLAN.md,planning/progress/2026-12-29/wave29-contract/ACCEPTANCE.csv,第 III 批 · 逐卡 4/4 通过，独审见 BATCH4_REVIEW.md，仅隔离合成验收
+M29-FE-005,交互推演与提纲,frontend,29,P1,DONE,M29-FE-003/M29-FE-004,planning/WAVE_29_PLAN.md,planning/progress/2026-12-29/wave29-contract/ACCEPTANCE.csv,第 IV 批 · 逐卡 4/4 通过，独审见 BATCH4_REVIEW.md，仅隔离合成验收
+M29-QA-002,三方核查独立验收,qa,29,P0,DONE,M29-FE-005,planning/WAVE_29_PLAN.md,planning/progress/2026-12-29/wave29-contract/ACCEPTANCE.csv,第 IV 批 · 逐卡 4/4 通过，独审见 BATCH4_REVIEW.md，仅隔离合成验收
+M29-GOV-501,冻结可比较基线与签审边界,orchestrator,29.5,P0,READY,M29-QA-002,planning/WAVE_29_5_PLAN.md,planning/progress/2026-12-29/wave29-5-contract/ACCEPTANCE.csv,按批次同步 · DEV-I 已批准，前置已满足
+M29-QA-501,冻结双任务行为与故障对照,qa,29.5,P0,BACKLOG,M29-GOV-501,planning/WAVE_29_5_PLAN.md,planning/progress/2026-12-29/wave29-5-contract/ACCEPTANCE.csv,按批次同步 · DEV-I 已批准，待前置任务或验收清单补齐
+M29-BE-501,让能力探测和实际装配共用注册表,backend,29.5,P0,BLOCKED,M29-QA-501,planning/WAVE_29_5_PLAN.md,planning/progress/2026-12-29/wave29-5-contract/ACCEPTANCE.csv,按批次同步 · 待 DEV-II 批准或补齐签审
+M29-FE-501,按已创建的任务类型校验等待与恢复,frontend,29.5,P0,BLOCKED,M29-QA-501,planning/WAVE_29_5_PLAN.md,planning/progress/2026-12-29/wave29-5-contract/ACCEPTANCE.csv,按批次同步 · 待 DEV-II 批准或补齐签审
+M29-BE-502,提取共用生命周期并先迁移 prepare,backend,29.5,P0,BLOCKED,M29-BE-501/M29-FE-501,planning/WAVE_29_5_PLAN.md,planning/progress/2026-12-29/wave29-5-contract/ACCEPTANCE.csv,按批次同步 · 待 DEV-III 批准或补齐签审
+M29-BE-503,迁移 audit 并验证混合任务的并发边界,backend,29.5,P0,BLOCKED,M29-BE-502,planning/WAVE_29_5_PLAN.md,planning/progress/2026-12-29/wave29-5-contract/ACCEPTANCE.csv,按批次同步 · 待 DEV-III 批准或补齐签审
+M29-QA-502,贯通应用入口、客户端和构建矩阵,qa,29.5,P0,BLOCKED,M29-BE-503,planning/WAVE_29_5_PLAN.md,planning/progress/2026-12-29/wave29-5-contract/ACCEPTANCE.csv,按批次同步 · 待 DEV-IV 批准或补齐签审
+M29-QA-503,独立重放、回退演练与 Wave30 交接,qa,29.5,P0,BLOCKED,M29-QA-502,planning/WAVE_29_5_PLAN.md,planning/progress/2026-12-29/wave29-5-contract/ACCEPTANCE.csv,按批次同步 · 待 DEV-IV 批准或补齐签审
