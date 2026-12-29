@@ -80,8 +80,7 @@ function seedWatchStore() {
       [t2.topicId]: { topicId: t2.topicId, state: 'unseen', refs: [] },
     },
     counts: { clear: 0, review: 1, unseen: 1, incomplete: 0 },
-    inputComplete: true,
-    nowMs: 1300,
+    coverageGap: false,
   });
 }
 
@@ -138,7 +137,15 @@ describe('W28-13-04 real 24-cell UI matrix (jsdom component render)', () => {
             render(
               <div style={{ width: `${width}px`, height: `${height}px` }}>
                 <PreparePanel
-                  candidates={[{ slot: 1, question: '普通订单的付款时限以哪一条为准？', basis: 'history' }]}
+                  candidates={[
+                    {
+                      slot: 1,
+                      category: 'pending',
+                      question: '普通订单的付款时限以哪一条为准？',
+                      objectKey: 'ordinary_order_payment',
+                      refs: [{ row: 0, utterance_id: 'utt_1' }],
+                    },
+                  ]}
                   onArmed={() => {}}
                   onClose={() => {}}
                 />
