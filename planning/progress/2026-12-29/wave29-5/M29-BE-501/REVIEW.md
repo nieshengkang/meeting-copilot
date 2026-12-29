@@ -30,3 +30,9 @@
 ## 4. 主控实跑核对回执
 - `git ls-tree HEAD backend/app/agent/runner.py`：`100644 blob 75017204661f23662eed8ad810c46e9ed1419c53  backend/app/agent/runner.py`
 - `git diff --stat 432c1a5bfa5213da0cf8cbb4e2aa58f0d3f28de9..b4664748f253b1a31fc3cbbc3525ace21b9b99e4`：15 文件，`1916 insertions(+), 77 deletions(-)`，零越界文件；主工作区 `719b2b6e9f728c968ac45d76db1c480bcdc38eaa` 未触碰。
+
+## 5. Round 2 增量复核结论（`d2fbead6ccfdd62715e3148e71b0fb56dda7faa3`）
+- **复核结论**：**建议通过**（`Blocking 0 / High 0`；会话 `3cb92764-322a-42aa-b83f-9a61a13daacf`）。
+- **`BE-M1`**：**已闭环**（`routes_agent.py:163` 统一校验 `is_runtime_available()`，与 `/capabilities` 完全对称；`test_m29_be_501.py:543-556` 已补 `prepare` `503` 断言）。
+- **Windows CRLF**：**已闭环**（`check_cases.py:78` 与 `test_w29_5_cases.py:44` 计算 SHA-256 前 `.replace(b"\r\n", b"\n")`，`21/21` 变异与 `4 passed` 全绿）。
+- 遗留非阻断项：`BE-M2`（上游既有 `kb_repo.list_documents` `SELECT *`）、`BE-L1..L3`。
