@@ -1,6 +1,6 @@
 # Wave29　三方核查与反例推演实施计划
 
-2026-12-29　·　W4→W1 技术送审 v0.2　·　**`OD-063` OPEN，尚未授权开发或修改保护基线**
+2026-12-29　·　W4→W1 技术送审 v0.3　·　**`OD-063` OPEN，尚未授权开发或修改保护基线**
 
 [技术契约 CCR-036](ccr/CCR-036-wave29-audit-counterexample-draft.md)　｜　[9 张任务卡](ccr/CCR-036/CARDS.md)　｜　[HTTP 契约](ccr/CCR-036/AUDIT_HTTP.md)　｜　[规则 DSL](ccr/CCR-036/RULES_DSL.md)　｜　[G-DOC 拟同步清单](ccr/CCR-036/G-DOC.md)　｜　[签审表](progress/2026-12-29/wave29-contract/APPROVALS.csv)
 
@@ -44,9 +44,9 @@
 | 阶段 | 门槛 | 必须齐备的条件 | 仍禁止做什么 |
 |---|---|---|---|
 | `Stage 0` | 规划前置 | `S (OD-058 已确认)` + Wave 28 补强 PR 合入 `develop` | 不启动 Wave 29 开发 |
-| `Stage 1` | Batch I | 签审 `BASE`（最新 `develop` SHA）、`T36-1`、`T36-6`、`DEV-I` 与 I 批文件范围 | 不改业务代码、保护基线或读真实用户库 |
+| `Stage 1` | Batch I | 签审 `BASE`（最新 `develop` SHA）、`T36-1`、`T36-4`、`T36-5`、`T36-6`（规则定义）、`DEV-I` 与 I 批文件范围 | 不改业务代码、保护基线或读真实用户库 |
 | `Stage 2` | Batch II | `Stage 1` Batch I 独审通过 + 完成 `G1/G2` 签审并同步保护基线 + 签审 `T36-2`、`T36-3`、`DEV-II` | 不开启生产开关、不接入模型、不修改 Schema |
-| `Stage 3` | Batch III | `Stage 2` Batch II 独审通过 + 签审 `T36-4`、`T36-5`、`DEV-III` | 不引入 `eval`/外部脚本库、不写回 PRD |
+| `Stage 3` | Batch III | `Stage 2` Batch II 独审通过 + 签审 `DEV-III`（基于 Stage 1 已签审的 `T36-4/5` 规则定义，专责授权业务实现） | 不引入 `eval`/外部脚本库、不写回 PRD |
 | `Stage 4` | Batch IV | `Stage 3` Batch III 独审通过 + 签审 `DEV-IV`（`M29-QA-002` 须非实现者独审） | 不触碰真实留出、S14、发布 `main` 或自动合并 |
 
 ## 5　统一验证命令（批准开工后执行）

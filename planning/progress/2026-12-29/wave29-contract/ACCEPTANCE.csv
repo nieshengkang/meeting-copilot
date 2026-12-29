@@ -17,7 +17,7 @@
 "W29-04-04","M29-FE-002-B","M29-FE-002","III","P0","T36-4","构造 4 条弱线索与跨对象相邻句","弱线索上限 ≤3 且不进入直接旧值","NOT_EXECUTED","",""
 "W29-05-01","M29-BE-001-A","M29-BE-001","II","P0","T36-2 T36-3","普通包与仅开 W28 构建探测 capabilities 及 kind=audit","普通包 404，仅 W28 保持 w28.1 不注册 audit","NOT_EXECUTED","",""
 "W29-05-02","M29-BE-001-A","M29-BE-001","II","P0","T36-2 T36-3","存在 conflict/insufficient 时执行 reselect/cancel/超时","进入 WAITING_INPUT 后均不成为已确认态","NOT_EXECUTED","",""
-"W29-05-03","M29-BE-001-B","M29-BE-001","II","P0","T36-2 T36-3","换版后重放旧 pause_id、跨角色引用或 weak_clue_count=4","分别 409/410/422 拒绝，无半份结果","NOT_EXECUTED","",""
+"W29-05-03","M29-BE-001-B","M29-BE-001","II","P0","T36-2 T36-3","分别注入：(a) 换版/摘要不匹配；(b) 过期 pause_id 重放；(c) 跨角色/跨库引用；(d) weak_clue_count=4","分别严格返回：(a) 409 AGENT_STALE；(b) 410 AGENT_EXPIRED；(c) 422 VALIDATION_ERROR；(d) 422 VALIDATION_ERROR，无半份结果","NOT_EXECUTED","",""
 "W29-05-04","M29-BE-001-B","M29-BE-001","II","P0","T36-2 T36-3","注入追踪环境变量与正文哨兵运行 audit 图","新增外连与模型调用为 0，检查点/日志零哨兵","NOT_EXECUTED","",""
 "W29-06-01","M29-FE-003-A","M29-FE-003","III","P0","T36-1 T36-3 T36-4","先核对 v3 再切换到 v4","v3 提示未限定与缺查单，v4 清除此两项，存量/未知仍待核","NOT_EXECUTED","",""
 "W29-06-02","M29-FE-003-A","M29-FE-003","III","P0","T36-1 T36-3 T36-4","点击差异项定位三栏并验证深色模式","旧章、会议原话上下文、新章高亮准确，深色可读","NOT_EXECUTED","",""

@@ -1,8 +1,8 @@
 # CCR-036　Wave29 三方核查与反例推演技术契约
 
-2026-12-29　·　v0.2 技术送审　·　[OD-063 OPEN](../OPEN_DECISIONS.md)　·　[实施计划](../WAVE_29_PLAN.md)　·　[审批表](../progress/2026-12-29/wave29-contract/APPROVALS.csv)
+2026-12-29　·　v0.3 技术送审　·　[OD-063 OPEN](../OPEN_DECISIONS.md)　·　[实施计划](../WAVE_29_PLAN.md)　·　[审批表](../progress/2026-12-29/wave29-contract/APPROVALS.csv)
 
-**决议效力。** 人工 CTO 已确认 [CCR-034 的 D05～D06 全 A](CCR-034-wave28-32-langgraph-draft.md#w29)（`OD-058` CLOSED）。Wave 28 第 I～IV 批隔离实现及 Follow-up 加固已合入 `develop@dba30fe59cca2aa2c0028902cf806cc190b447aa`（`dba30fe`，PR #162～#167），默认构建开关 `W28_AGENT_BUILD=false`、`W28_WATCH_RELAY_BUILD=false` 保持关闭。**v0.2 修订说明**：解决独立评审指出的两处冲突——① **签审顺序冲突**（统一 `TASKS.csv`、`CARDS.md`、`WAVE_29_PLAN.md`、`APPROVALS.csv` 批次硬依赖与 `G1/G2` 串行放行顺序）；② **文件权限范围冲突**（将 `AUDIT_HTTP.md` 所需的共享后端/前端文件全部 1:1 映射进 `FILES.csv` 与对应任务卡并标注单写手顺序与精确 blob SHA，移除自相矛盾的禁止条款）。**本文仍为纯文档送审包，未授权启动 Wave 29 编码、修改保护基线、注册新能力位、触达真实用户库或发布；待 Wave 28 补强 PR 合入且人工 CTO 签审后方可开工。**
+**决议效力。** 人工 CTO 已确认 [CCR-034 的 D05～D06 全 A](CCR-034-wave28-32-langgraph-draft.md#w29)（`OD-058` CLOSED）。Wave 28 第 I～IV 批隔离实现及 Follow-up 加固已合入 `develop@dba30fe59cca2aa2c0028902cf806cc190b447aa`（`dba30fe`，PR #162～#167），默认构建开关 `W28_AGENT_BUILD=false`、`W28_WATCH_RELAY_BUILD=false` 保持关闭。**v0.3 修订说明**：解决二轮独立复核指出的两处冲突——① **签审顺序冲突**（`M29-QA-001` 依赖 `T36-4/5` 规则定义，故将 `T36-4/5` 规则签审前移至 `Stage 1 / Batch I`，`Stage 3 / DEV-III` 专责授权业务实现）；② **`W29-05-03` 错误码冲突与投影规范**（拆分为换版 `409 AGENT_STALE`、过期 `410 AGENT_EXPIRED`、跨角色/跨库/`weak_clue_count=4` 为 `422 VALIDATION_ERROR`，并在 `AUDIT_HTTP.md §2` 补齐三份规范投影的字段、排序、空值规则与跨端 JSON 样例）。**本文仍为纯文档送审包，未授权启动 Wave 29 编码、修改保护基线、注册新能力位、触达真实用户库或发布；待 Wave 28 补强 PR 合入且人工 CTO 签审后方可开工。**
 
 ## 一、需要技术确认的边界
 

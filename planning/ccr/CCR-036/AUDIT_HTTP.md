@@ -1,6 +1,6 @@
 # CCR-036 附件　Wave29 三方核查 HTTP 与 `audit` 图契约（`w29.1`）
 
-**T36-1 / T36-2 / T36-3 推荐方案 · v0.2 送审 · NOT_EXECUTED**
+**T36-1 / T36-2 / T36-3 推荐方案 · v0.3 送审 · NOT_EXECUTED**
 
 本附件在 [07-Wave28 合同](../../../docs/04-api/07-Wave28-Prepare-Contract-v0.1.md) 之上扩展 `kind="audit"` 三方核查能力，**复用既有 7 个 `/api/v1/agent/*` 端点、鉴权头（`X-MC-Token`、`X-MC-Agent-Session`、`X-MC-Agent-Generation`）、`30s` 操作时限、`120s` 等待时限、`InMemorySaver` 与无正文日志约束**，不新增端口、不新增 WS 事件、不修改 SQLite Schema。
 
@@ -54,7 +54,26 @@
    - 两份文档总 chunk 数 `<= 400`；
    - 三份材料总 UTF-16 字符 `<= 600,000`；
    - 任一超限返回 `413 AGENT_TOO_LARGE`，不截断、不降级。
-4. **统一规范摘要（`w29.1` SHA-256）**：基于 `["w29.1", kb_id, old_doc_projection, meeting_projection, new_doc_projection]` 确定性 JSON 序列化（UTF-8、禁止孤立代理码元）计算 64 位小写十六进制 SHA-256；两端计算必须逐字节相等，否则返回 `409 AGENT_STALE`。
+4. **统一规范摘要（`w29.1` SHA-256）**：基于 `["w29.1", kb_id, old_doc_projection, meeting_projection, new_doc_projection]` 确定性 JSON 序列化（UTF-8、键序固定、无额外空白、`ensure_ascii=False`、禁止孤立代理码元）计算 64 位小写十六进制 SHA-256；两端计算必须逐字节相等，否则返回 `409 AGENT_STALE`。
+
+### 三种投影的规范结构（Python / TypeScript 跨端逐字节一致）
+
+| 投影数组 | 字段与类型 | 排序规则 | 空值归一化 |
+|---|---|---|---|
+| `old_doc_projection` / `new_doc_projection` | `[doc_id, version, chunks]`，其中 `chunks` 为 `[[chunk_id, heading_path, content_sha256], ...]` | 按 `(chunk_id, heading_path)` 字典序升序 | 缺失 `version` 或 `heading_path` 统一为 `""`；严禁传 `null` 或省略字段 |
+| `meeting_projection` | `[meeting_id, offset, row_count, rows]`，其中 `rows` 为 `[[row_index, utterance_id, speaker_id, start_ms, end_ms, text_sha256], ...]` | 按 `row_index` 数值升序（`0..row_count-1`） | 缺失 `speaker_id` 统一为 `""`；`start_ms` / `end_ms` 为非负整数；`text_sha256` 为单句原文 UTF-8 小写 64 位 SHA-256（不含原文） |
+
+```json
+[
+  "w29.1",
+  "kb_01",
+  ["doc_v1", "v1", [["chk_1", "1/下单", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"]]],
+  ["mtg_01", 0, 1, [[0, "utt_1", "spk_1", 1498000, 1502000, "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"]]],
+  ["doc_v3", "v3", [["chk_9", "2/超时", "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"]]]
+]
+```
+
+> 序列化统一使用 `separators=(",", ":")`（Python）/ `JSON.stringify(value)`（TS，数组顺序天然保序），零正文外泄，零浮点误差。
 
 ## 3. 提交六维不透明引用（`POST /api/v1/agent/tasks/{task_id}/candidates`）
 
