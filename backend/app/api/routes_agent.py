@@ -21,7 +21,11 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.agent.prepare import probe_prepare_runtime
-from app.agent.registry import get_capabilities_payload, is_w29_audit_build
+from app.agent.registry import (
+    AssembledAgentRegistry,
+    get_capabilities_payload,
+    is_w29_audit_build,
+)
 from app.agent.runner import AgentTaskRunner
 from app.agent.state import AgentError, AgentErrorCode
 from app.api.agent_schemas import (
@@ -124,12 +128,40 @@ class AgentRoutesMiddleware:
         token: str,
         runtime_probe: Callable[[], bool] = probe_prepare_runtime,
         audit_enabled: bool | None = None,
+        registry: AssembledAgentRegistry | None = None,
     ) -> None:
         self._app = app
         self._runner = runner
         self._token = token
         self._runtime_probe = runtime_probe
-        self._audit_enabled = bool(is_w29_audit_build() if audit_enabled is None else audit_enabled)
+        self._registry = registry
+        if registry is not None:
+            self._audit_enabled = bool(registry.audit_enabled)
+        else:
+            self._audit_enabled = bool(is_w29_audit_build() if audit_enabled is None else audit_enabled)
+
+    def _capabilities_or_raise(self) -> dict[str, object]:
+        if self._runner.is_disabled:
+            raise AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
+        if self._registry is not None:
+            payload = self._registry.capabilities_payload()
+            if payload is None:
+                raise AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
+            return payload
+        if not self._runtime_probe():
+            raise AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
+        return get_capabilities_payload(audit_enabled=self._audit_enabled)
+
+    def _ensure_kind_available_or_raise(self, kind: str) -> None:
+        if kind == "audit" and not self._audit_enabled:
+            raise AgentError(404, AgentErrorCode.NOT_FOUND)
+        if self._runner.is_disabled:
+            raise AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
+        if self._registry is not None:
+            if not self._registry.is_kind_enabled(kind):
+                raise AgentError(404, AgentErrorCode.NOT_FOUND)
+            if not self._registry.is_kind_available(kind):
+                raise AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -173,12 +205,7 @@ class AgentRoutesMiddleware:
             if method != "GET":
                 raise AgentError(404, AgentErrorCode.NOT_FOUND)
             await ensure_empty_body(request)
-            if self._runner.is_disabled or not self._runtime_probe():
-                raise AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
-            return _json_response(
-                get_capabilities_payload(audit_enabled=self._audit_enabled),
-                status_code=200,
-            )
+            return _json_response(self._capabilities_or_raise(), status_code=200)
 
         if path == _TASKS_PATH:
             if method != "POST":
@@ -188,6 +215,7 @@ class AgentRoutesMiddleware:
             if not self._audit_enabled and isinstance(body, dict) and body.get("kind") == "audit":
                 raise AgentError(404, AgentErrorCode.NOT_FOUND)
             payload = parse_create_payload(body, allow_audit=self._audit_enabled)
+            self._ensure_kind_available_or_raise(payload.kind)
             if payload.kind == "audit":
                 created = await self._runner.create_audit_task(
                     session_id=session_id,
@@ -215,8 +243,9 @@ class AgentRoutesMiddleware:
             body = await read_strict_json(request)
             task_id = m_cand.group(1)
             task_kind = self._runner.get_task_kind(session_id, task_id)
-            if self._audit_enabled and task_kind is None:
+            if task_kind is None:
                 raise AgentError(404, AgentErrorCode.NOT_FOUND)
+            self._ensure_kind_available_or_raise(task_kind)
             if self._audit_enabled and task_kind == "audit":
                 audit_payload = parse_audit_candidates_payload(body)
                 submitted = await self._runner.submit_audit_candidates(
@@ -245,8 +274,9 @@ class AgentRoutesMiddleware:
             body = await read_strict_json(request)
             task_id = m_resume.group(1)
             task_kind = self._runner.get_task_kind(session_id, task_id)
-            if self._audit_enabled and task_kind is None:
+            if task_kind is None:
                 raise AgentError(404, AgentErrorCode.NOT_FOUND)
+            self._ensure_kind_available_or_raise(task_kind)
             if self._audit_enabled and task_kind == "audit":
                 audit_resume = parse_audit_resume_payload(body)
                 resumed_audit = await self._runner.resume_audit_task(
