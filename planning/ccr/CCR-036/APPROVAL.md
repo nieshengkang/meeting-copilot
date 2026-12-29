@@ -42,11 +42,11 @@
 | `T36-5` | Stage 1 | 技术取舍 | 方案 A：受限规则 DSL 白名单与 126 格金标规则定义 | **已批准** | 2026-12-29 显式签审（仅规则定义；TS 业务实现仍须 `DEV-III` 授权） |
 | `T36-6` | Stage 1 | 技术取舍 | 方案 A：四批实施、36 条验收与一键回退 | **已批准** | 2026-12-29 显式签审 |
 | `DEV-I` | Stage 1 | 开发许可 | `M29-GOV-001`、`M29-QA-001`（6 个新文件，零业务代码） | **已批准** | 2026-12-29 显式签审，仅限基线记录、合成夹具、独立金标与变异检测脚本 |
-| `G1` | Stage 2 | G-DOC | 产品增量裁决与 `AGENTS.md` §6 索引 | **未批准** | 待 Batch I 独审通过后另审；本批严禁修改受保护文档 |
-| `G2` | Stage 2 | G-DOC | 共享技术与测试契约（`01/08/README/07-testing`） | **未批准** | 待 Batch I 独审通过后另审；本批严禁修改受保护文档 |
-| `T36-2` | Stage 2 | 技术取舍 | `audit` 后端图与人审分流 | **未批准** | 待 Batch I 独审通过后另审 |
-| `T36-3` | Stage 2 | 技术取舍 | `w29.1` 能力位与三角色契约 | **未批准** | 待 Batch I 独审通过后另审 |
-| `DEV-II` | Stage 2 | 开发许可 | `M29-FE-001`、`M29-BE-001` | **未授权** | 维持 `BLOCKED` |
+| `G1` | Stage 2 | G-DOC | 产品增量裁决与 `AGENTS.md` §6 索引 | **已批准** | 2026-12-29 显式签审（Batch I 独审「建议通过」后授权于 Batch II 分支同步） |
+| `G2` | Stage 2 | G-DOC | 共享技术与测试契约（`01/08/README/07-testing`） | **已批准** | 2026-12-29 显式签审（Batch I 独审「建议通过」后授权于 Batch II 分支同步） |
+| `T36-2` | Stage 2 | 技术取舍 | `audit` 后端图与人审分流 | **已批准** | 2026-12-29 显式签审 |
+| `T36-3` | Stage 2 | 技术取舍 | `w29.1` 能力位与三角色契约 | **已批准** | 2026-12-29 显式签审 |
+| `DEV-II` | Stage 2 | 开发许可 | `M29-FE-001`、`M29-BE-001` | **已批准** | 2026-12-29 显式签审，默认开关保持关闭（`fail-closed`） |
 | `DEV-III` | Stage 3 | 开发许可 | `M29-FE-002`、`M29-FE-003`、`M29-FE-004` | **未授权** | 维持 `BLOCKED` |
 | `DEV-IV` | Stage 4 | 开发许可 | `M29-FE-005`、`M29-QA-002` | **未授权** | 维持 `BLOCKED` |
 | `REAL` | 不在范围 | 后续权限 | 真实留出资料、S14、生产开关启用、合并 `main` 与发布 | **未授权** | 严禁触达 |
@@ -70,3 +70,9 @@
 - **严禁触碰**：一切业务源码（`backend/app/**`、`frontend/**`、`e2e/*.py` 门禁除外）、受保护基线文档（`AGENTS.md`、`WORK_STATE.md`、`docs/**`）、正式 `planning/ISSUE_CATALOG.csv`、规划包只读契约文件（`planning/OPEN_DECISIONS.md`、`planning/progress/2026-12-29/wave29-contract/APPROVALS.csv` 拟待 Batch I 独立评审与合并时统一同步）、真实用户库与主工作区 `F:/chongwu-projects/meeting-copilot`。
 - **诚实边界**：Wave 29 全部 126 格、原话夹具与变异检测均属合成工程验证，**不计入 `CCR-030 B3` / `B3_HOLDOUT_PLAN.md` 真实留出质量评测**。
 - **回退**：仅撤回 `feat/wave29-batch1` 上本批 6 个新增文件即可无损回退，主仓库、`develop` 与 SQLite Schema 零影响。
+
+## 6. Stage 2 独立签审（2026-12-29）
+
+- **授权原文**：`推送 feat/wave29-batch1 开 PR 合入 develop（并同步 planning/OPEN_DECISIONS.md 与 APPROVALS.csv 台账）   签审 Stage 2（G1、G2、T36-2、T36-3、DEV-II） 以开工 Batch II（M29-FE-001、M29-BE-001）`
+- **前置满足**：Wave 29 Batch I 第二轮独立只读复核结论为 **`建议通过`**（`check_fixtures.py --mutations` `12/12` 全检出、跨平台 LF/CRLF PASS、架构门禁 `5/5` 零违规）。
+- **已放行**：`G1`、`G2`、`T36-2`、`T36-3`、`DEV-II`（`M29-FE-001`、`M29-BE-001`）；`DEV-III`、`DEV-IV`、`REAL` 仍保持未授权。
