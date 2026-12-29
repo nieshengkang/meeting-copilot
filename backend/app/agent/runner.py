@@ -112,6 +112,7 @@ class _TaskRecord:
     inflight_tasks: set[asyncio.Task[Any]] = field(default_factory=set)
     wait_timer: asyncio.TimerHandle | None = None
     op_timer: asyncio.TimerHandle | None = None
+    retention_timer: asyncio.TimerHandle | None = None
     create_done: asyncio.Event = field(default_factory=asyncio.Event)
     create_error: AgentError | None = None
 
@@ -219,6 +220,22 @@ class AgentTaskRunner:
     def dedup_count(self) -> int:
         return len(self._dedup)
 
+    @property
+    def session_index_count(self) -> int:
+        return len(self._session_max_gen)
+
+    @property
+    def active_timer_count(self) -> int:
+        total = 0
+        for rec in self._tasks.values():
+            if rec.wait_timer is not None:
+                total += 1
+            if rec.op_timer is not None:
+                total += 1
+            if rec.retention_timer is not None:
+                total += 1
+        return total
+
     def _now_ms(self) -> float:
         return float(self._clock()) * 1000.0
 
@@ -233,6 +250,9 @@ class AgentTaskRunner:
         if rec.op_timer is not None:
             rec.op_timer.cancel()
             rec.op_timer = None
+        if rec.retention_timer is not None:
+            rec.retention_timer.cancel()
+            rec.retention_timer = None
 
     def _schedule_cleanup(self, rec: _TaskRecord) -> None:
         graph = rec.graph
@@ -268,13 +288,15 @@ class AgentTaskRunner:
             rec.cleanup_failed = True
             self._failure_counts["cleanup_no_loop"] += 1
 
-    async def _run_cleanup_sync(self, rec: _TaskRecord) -> None:
+    async def _run_cleanup_sync(self, rec: _TaskRecord) -> bool:
         """Await cleanup directly so callers see deterministic post-cleanup state."""
         graph = rec.graph
         if graph is None:
-            if not rec.cleanup_failed:
-                rec.active_slot_kind = None
-            return
+            async with self._lock:
+                if not rec.cleanup_failed:
+                    rec.active_slot_kind = None
+                    self._arm_retention_or_prune_locked(rec, self._now_ms())
+                return not rec.cleanup_failed
         rec.graph = None
         ok = False
         try:
@@ -284,10 +306,27 @@ class AgentTaskRunner:
         async with self._lock:
             if ok:
                 rec.active_slot_kind = None
+                self._arm_retention_or_prune_locked(rec, self._now_ms())
             else:
                 rec.cleanup_failed = True
                 self._disabled = True
                 self._failure_counts["cleanup_failed"] += 1
+        return ok
+
+    def _arm_retention_or_prune_locked(self, rec: _TaskRecord, now_ms: float) -> None:
+        """Ensure a cleaned-up terminal record is silently evicted after TTL (C4)."""
+        if rec.state not in TERMINAL_STATES or rec.active_slot_kind is not None or rec.cleanup_failed:
+            return
+        if rec.terminal_at_ms is None:
+            rec.terminal_at_ms = now_ms
+        rem_ms = (rec.terminal_at_ms + self._terminal_ttl_ms) - now_ms
+        if rem_ms <= 0:
+            self._prune_locked(now_ms)
+        elif rec.retention_timer is None:
+            rec.retention_timer = self._schedule_timer(
+                rem_ms,
+                lambda tid=rec.task_id: self._on_retention_timeout(tid),
+            )
 
     def _transition_terminal_locked(
         self,
@@ -307,10 +346,15 @@ class AgentTaskRunner:
         rec.terminal_at_ms = now_ms
         rec.create_done.set()
         self._cancel_timers(rec)
+        if rec.graph is None and not rec.cleanup_failed:
+            rec.retention_timer = self._schedule_timer(
+                self._terminal_ttl_ms,
+                lambda tid=rec.task_id: self._on_retention_timeout(tid),
+            )
         return True
 
     def _prune_locked(self, now_ms: float) -> list[_TaskRecord]:
-        """Expire overdue active tasks and purge expired terminal records. Must hold `_lock`."""
+        """Expire overdue active tasks and purge expired terminal records + idle session indices (C4)."""
         to_cleanup: list[_TaskRecord] = []
         purge_ids: list[str] = []
 
@@ -333,13 +377,40 @@ class AgentTaskRunner:
                 ):
                     purge_ids.append(tid)
 
+        purged_sessions: set[str] = set()
         for tid in purge_ids:
             rec = self._tasks.pop(tid, None)
             if rec is not None:
+                self._cancel_timers(rec)
                 dedup_key = (rec.session_id, rec.request_id)
                 if self._dedup.get(dedup_key) == tid:
                     del self._dedup[dedup_key]
+                purged_sessions.add(rec.session_id)
+
+        if purged_sessions:
+            still_referenced = {r.session_id for r in self._tasks.values()}
+            for sess in purged_sessions:
+                if sess not in still_referenced:
+                    self._session_max_gen.pop(sess, None)
         return to_cleanup
+
+    def _on_retention_timeout(self, task_id: str) -> None:
+        async def _purge() -> None:
+            to_cleanup: list[_TaskRecord] = []
+            async with self._lock:
+                rec = self._tasks.get(task_id)
+                if rec is not None:
+                    rec.retention_timer = None
+                to_cleanup.extend(self._prune_locked(self._now_ms()))
+            if to_cleanup:
+                await self._finalize_pending_cleanups(to_cleanup)
+
+        try:
+            t = asyncio.get_running_loop().create_task(_purge())
+            self._cleanup_tasks.add(t)
+            t.add_done_callback(self._cleanup_tasks.discard)
+        except RuntimeError:
+            pass
 
     def _schedule_timer(self, delay_ms: float, cb: Callable[[], None]) -> asyncio.TimerHandle | None:
         try:
@@ -409,9 +480,12 @@ class AgentTaskRunner:
             raise AgentError(404, AgentErrorCode.NOT_FOUND)
         return rec
 
-    async def _finalize_pending_cleanups(self, recs: list[_TaskRecord]) -> None:
+    async def _finalize_pending_cleanups(self, recs: list[_TaskRecord]) -> bool:
+        all_ok = True
         for r in recs:
-            await self._run_cleanup_sync(r)
+            if not await self._run_cleanup_sync(r):
+                all_ok = False
+        return all_ok
 
     async def _verify_with_deadline(
         self,
@@ -426,7 +500,20 @@ class AgentTaskRunner:
         except asyncio.TimeoutError as exc:
             raise AgentError(504, AgentErrorCode.AGENT_TIMEOUT) from exc
 
-    async def create_task(
+    async def _call_graph_bounded(
+        self,
+        coro_fn: Callable[[], Awaitable[Any]],
+        deadline_ms: float,
+    ) -> Any:
+        remaining = (deadline_ms - self._now_ms()) / 1000.0
+        if remaining <= 0:
+            raise AgentError(504, AgentErrorCode.AGENT_TIMEOUT)
+        try:
+            return await asyncio.wait_for(coro_fn(), timeout=remaining)
+        except asyncio.TimeoutError as exc:
+            raise AgentError(504, AgentErrorCode.AGENT_TIMEOUT) from exc
+
+    async def _execute_create(
         self,
         *,
         session_id: str,
@@ -435,93 +522,90 @@ class AgentTaskRunner:
         generation: int,
         scope: PrepareScopeRef | AuditScopeRef,
         snapshot: str,
+        fingerprint: tuple[object, ...],
+        scope_verifier: Callable[[Any, str, float], Awaitable[None]],
+        error_metric_key: str,
     ) -> CreateTaskResult:
-        if (
-            not _is_valid_hex32(session_id)
-            or not _is_valid_hex32(request_id)
-            or kind != "prepare"
-            or not _is_valid_generation(generation)
-            or not _is_valid_hex64(snapshot)
-        ):
-            raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
-
-        fingerprint = (kind, generation, scope.meeting_id, scope.offset, snapshot)
-        to_cleanup: list[_TaskRecord] = []
         replayed_rec: _TaskRecord | None = None
         new_rec: _TaskRecord | None = None
         lock_err: AgentError | None = None
+        dedup_key = (session_id, request_id)
 
-        async with self._lock:
-            self._check_enabled()
-            now_ms = self._now_ms()
-            to_cleanup.extend(self._prune_locked(now_ms))
+        while True:
+            to_cleanup: list[_TaskRecord] = []
+            replacing_old = False
+            async with self._lock:
+                self._check_enabled()
+                now_ms = self._now_ms()
+                to_cleanup.extend(self._prune_locked(now_ms))
 
-            # Idempotency check on (session_id, request_id)
-            dedup_key = (session_id, request_id)
-            existing_id = self._dedup.get(dedup_key)
-            if existing_id is not None:
-                existing = self._tasks.get(existing_id)
-                if existing is None:
-                    lock_err = AgentError(409, AgentErrorCode.AGENT_CONFLICT)
-                elif existing.create_fingerprint != fingerprint:
-                    lock_err = AgentError(409, AgentErrorCode.AGENT_CONFLICT)
-                elif (
-                    existing.state in (TaskState.CREATED, TaskState.RUNNING)
-                    and not existing.submitted
-                    and not existing.released
-                ):
-                    replayed_rec = existing
+                existing_id = self._dedup.get(dedup_key)
+                if existing_id is not None:
+                    existing = self._tasks.get(existing_id)
+                    if existing is None or existing.create_fingerprint != fingerprint:
+                        lock_err = AgentError(409, AgentErrorCode.AGENT_CONFLICT)
+                    elif (
+                        existing.state in (TaskState.CREATED, TaskState.RUNNING)
+                        and not existing.submitted
+                        and not existing.released
+                    ):
+                        replayed_rec = existing
+                    else:
+                        lock_err = AgentError(409, AgentErrorCode.AGENT_CONFLICT)
                 else:
-                    lock_err = AgentError(409, AgentErrorCode.AGENT_CONFLICT)
-            else:
-                max_gen = self._session_max_gen.get(session_id, 0)
-                if generation <= max_gen:
-                    # Reject stale generation and duplicate generation with a different request_id.
-                    lock_err = AgentError(409, AgentErrorCode.AGENT_CONFLICT)
-                elif len(self._tasks) >= self._max_terminal_records:
-                    lock_err = AgentError(429, AgentErrorCode.AGENT_CAPACITY)
-                else:
-                    # Check whether higher-gen replacement will free slots in the same session.
-                    # Never cancel existing tasks if capacity still cannot fit the new task.
-                    same_session_active = [
-                        old
-                        for old in self._tasks.values()
-                        if old.session_id == session_id and old.state not in TERMINAL_STATES
-                    ]
-                    global_active, sess_running, _sess_waiting = self._count_slots_locked(session_id)
-                    freed_global = sum(1 for old in same_session_active if old.active_slot_kind is not None)
-                    freed_running = sum(1 for old in same_session_active if old.active_slot_kind == "running")
-                    if (global_active - freed_global) >= self._max_global_active or (
-                        sess_running - freed_running
-                    ) >= self._max_session_running:
+                    max_gen = self._session_max_gen.get(session_id, 0)
+                    if generation <= max_gen:
+                        lock_err = AgentError(409, AgentErrorCode.AGENT_CONFLICT)
+                    elif len(self._tasks) >= self._max_terminal_records:
                         lock_err = AgentError(429, AgentErrorCode.AGENT_CAPACITY)
                     else:
-                        # Higher generation cancels older active tasks in the same workspace session.
-                        for old in same_session_active:
-                            self._transition_terminal_locked(old, TaskState.CANCELLED, now_ms)
-                            to_cleanup.append(old)
+                        same_session_active = [
+                            old
+                            for old in self._tasks.values()
+                            if old.session_id == session_id and old.state not in TERMINAL_STATES
+                        ]
+                        global_active, sess_running, _sess_waiting = self._count_slots_locked(session_id)
+                        freed_global = sum(1 for old in same_session_active if old.active_slot_kind is not None)
+                        freed_running = sum(1 for old in same_session_active if old.active_slot_kind == "running")
+                        if (global_active - freed_global) >= self._max_global_active or (
+                            sess_running - freed_running
+                        ) >= self._max_session_running:
+                            lock_err = AgentError(429, AgentErrorCode.AGENT_CAPACITY)
+                        elif same_session_active:
+                            # Cancel older active tasks and await their cleanup BEFORE reserving
+                            # or publishing the new task (W29-55-03).
+                            for old in same_session_active:
+                                self._transition_terminal_locked(old, TaskState.CANCELLED, now_ms)
+                                to_cleanup.append(old)
+                            replacing_old = True
+                        else:
+                            task_id = secrets.token_hex(16)
+                            op_deadline_ms = now_ms + self._op_timeout_ms
+                            new_rec = _TaskRecord(
+                                task_id=task_id,
+                                session_id=session_id,
+                                request_id=request_id,
+                                kind=kind,
+                                generation=generation,
+                                scope=scope,
+                                snapshot=snapshot,
+                                state=TaskState.CREATED,
+                                created_ms=now_ms,
+                                op_deadline_ms=op_deadline_ms,
+                                create_fingerprint=fingerprint,
+                                active_slot_kind="running",
+                            )
+                            self._tasks[task_id] = new_rec
+                            self._dedup[dedup_key] = task_id
+                            self._session_max_gen[session_id] = generation
 
-                        task_id = secrets.token_hex(16)
-                        op_deadline_ms = now_ms + self._op_timeout_ms
-                        new_rec = _TaskRecord(
-                            task_id=task_id,
-                            session_id=session_id,
-                            request_id=request_id,
-                            kind=kind,
-                            generation=generation,
-                            scope=scope,
-                            snapshot=snapshot,
-                            state=TaskState.CREATED,
-                            created_ms=now_ms,
-                            op_deadline_ms=op_deadline_ms,
-                            create_fingerprint=fingerprint,
-                            active_slot_kind="running",
-                        )
-                        self._tasks[task_id] = new_rec
-                        self._dedup[dedup_key] = task_id
-                        self._session_max_gen[session_id] = generation
+            clean_ok = await self._finalize_pending_cleanups(to_cleanup)
+            if replacing_old:
+                if not clean_ok:
+                    raise AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
+                continue
+            break
 
-        await self._finalize_pending_cleanups(to_cleanup)
         if lock_err is not None:
             raise lock_err
 
@@ -547,11 +631,10 @@ class AgentTaskRunner:
                 raise AgentError(409, AgentErrorCode.AGENT_CONFLICT)
 
         assert new_rec is not None
-        # Perform scope verification strictly outside the lock.
         try:
             try:
                 await self._verify_with_deadline(
-                    lambda: self._scope_verifier(scope, snapshot, new_rec.op_deadline_ms),
+                    lambda: scope_verifier(scope, snapshot, new_rec.op_deadline_ms),
                     new_rec.op_deadline_ms,
                 )
             except AgentError as exc:
@@ -570,7 +653,7 @@ class AgentTaskRunner:
             except Exception as exc:
                 err = AgentError(500, AgentErrorCode.INTERNAL_ERROR)
                 new_rec.create_error = err
-                self._failure_counts["scope_verify_error"] += 1
+                self._failure_counts[error_metric_key] += 1
                 async with self._lock:
                     self._transition_terminal_locked(new_rec, TaskState.FAILED, self._now_ms())
                 await self._run_cleanup_sync(new_rec)
@@ -608,28 +691,24 @@ class AgentTaskRunner:
             replayed=False,
         )
 
-    async def submit_candidates(
+    async def _execute_submit(
         self,
         *,
         session_id: str,
         task_id: str,
         generation: int,
         snapshot: str,
-        items: tuple[CandidateSpec, ...],
+        expected_kind: str,
+        candidate_verify_fn: Callable[[Any, float], Awaitable[None]],
+        graph_factory: Callable[[int], Any],
+        start_graph_fn: Callable[[Any], Awaitable[tuple[str, tuple[int, ...], int]]],
+        allow_direct_done: bool,
+        fallback_wait_slots: tuple[int, ...],
+        mismatch_snapshot_stale: bool,
+        verify_error_metric: str,
+        init_error_metric: str,
+        start_error_metric: str,
     ) -> SubmittedResult:
-        if (
-            not _is_valid_hex32(session_id)
-            or not _is_valid_hex32(task_id)
-            or not _is_valid_generation(generation)
-            or not _is_valid_hex64(snapshot)
-        ):
-            raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
-
-        # Validate slot monotonicity: 1..N contiguous ascending
-        for idx, item in enumerate(items, start=1):
-            if item.slot != idx:
-                raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
-
         to_cleanup: list[_TaskRecord] = []
         lock_err: AgentError | None = None
         async with self._lock:
@@ -641,14 +720,17 @@ class AgentTaskRunner:
             except AgentError as exc:
                 lock_err = exc
             else:
-                if rec.generation != generation or rec.snapshot != snapshot:
-                    lock_err = AgentError(409, AgentErrorCode.AGENT_CONFLICT)
+                if rec.kind != expected_kind:
+                    lock_err = AgentError(422, AgentErrorCode.VALIDATION_ERROR)
                 elif rec.state is TaskState.EXPIRED:
                     lock_err = AgentError(410, AgentErrorCode.AGENT_EXPIRED)
+                elif mismatch_snapshot_stale and rec.snapshot != snapshot:
+                    lock_err = AgentError(409, AgentErrorCode.AGENT_STALE)
+                elif rec.generation != generation or rec.snapshot != snapshot:
+                    lock_err = AgentError(409, AgentErrorCode.AGENT_CONFLICT)
                 elif rec.state is not TaskState.RUNNING or rec.submitted or rec.cancel_fence:
                     lock_err = AgentError(409, AgentErrorCode.AGENT_CONFLICT)
                 else:
-                    # Mark submitted before releasing lock to prevent concurrent double-submit.
                     rec.submitted = True
                     scope = rec.scope
                     op_deadline_ms = rec.op_deadline_ms
@@ -657,10 +739,9 @@ class AgentTaskRunner:
         if lock_err is not None:
             raise lock_err
 
-        # Re-read source and verify candidate citations strictly outside the lock.
         try:
             await self._verify_with_deadline(
-                lambda: self._candidate_verifier(scope, snapshot, items, op_deadline_ms),
+                lambda: candidate_verify_fn(scope, op_deadline_ms),
                 op_deadline_ms,
             )
         except AgentError as exc:
@@ -676,23 +757,21 @@ class AgentTaskRunner:
             await self._run_cleanup_sync(rec)
             raise
         except Exception as exc:
-            self._failure_counts["candidate_verify_error"] += 1
+            self._failure_counts[verify_error_metric] += 1
             async with self._lock:
                 self._transition_terminal_locked(rec, TaskState.FAILED, self._now_ms())
             await self._run_cleanup_sync(rec)
             raise AgentError(500, AgentErrorCode.INTERNAL_ERROR) from exc
 
-        # Instantiate and start the real (or injected) graph outside the lock.
-        slots = tuple(item.slot for item in items)
         try:
-            graph = self._graph_factory(generation)
+            graph = graph_factory(generation)
         except AgentError:
             async with self._lock:
                 self._transition_terminal_locked(rec, TaskState.FAILED, self._now_ms())
             await self._run_cleanup_sync(rec)
             raise
         except Exception as exc:
-            self._failure_counts["graph_init_error"] += 1
+            self._failure_counts[init_error_metric] += 1
             async with self._lock:
                 self._transition_terminal_locked(rec, TaskState.FAILED, self._now_ms())
             await self._run_cleanup_sync(rec)
@@ -721,14 +800,22 @@ class AgentTaskRunner:
             )
 
         try:
-            status_str, out_slots, steps = await graph.start(slots=slots, generation=generation)
-        except AgentError:
+            status_str, out_slots, steps = await self._call_graph_bounded(
+                lambda: start_graph_fn(graph),
+                rec.op_deadline_ms,
+            )
+        except AgentError as exc:
+            term_state = (
+                TaskState.EXPIRED
+                if exc.code in (AgentErrorCode.AGENT_EXPIRED, AgentErrorCode.AGENT_TIMEOUT)
+                else TaskState.FAILED
+            )
             async with self._lock:
-                self._transition_terminal_locked(rec, TaskState.FAILED, self._now_ms())
+                self._transition_terminal_locked(rec, term_state, self._now_ms())
             await self._run_cleanup_sync(rec)
             raise
         except Exception as exc:
-            self._failure_counts["graph_start_error"] += 1
+            self._failure_counts[start_error_metric] += 1
             async with self._lock:
                 self._transition_terminal_locked(rec, TaskState.FAILED, self._now_ms())
             await self._run_cleanup_sync(rec)
@@ -746,19 +833,18 @@ class AgentTaskRunner:
             now_ms = self._now_ms()
             if rec.cancel_fence or rec.state in TERMINAL_STATES:
                 cleanup_now = True
-                result_error = AgentError(409, AgentErrorCode.AGENT_CONFLICT)
+                result_error: AgentError | None = AgentError(409, AgentErrorCode.AGENT_CONFLICT)
             elif now_ms >= rec.op_deadline_ms:
                 self._transition_terminal_locked(rec, TaskState.EXPIRED, now_ms)
                 cleanup_now = True
-                result_error = AgentError(410, AgentErrorCode.AGENT_EXPIRED)
-            elif not slots and status_str == TaskState.DONE.value:
+                result_error = AgentError(504, AgentErrorCode.AGENT_TIMEOUT)
+            elif allow_direct_done and status_str == TaskState.DONE.value:
                 rec.steps = steps
                 self._transition_terminal_locked(rec, TaskState.DONE, now_ms)
                 cleanup_now = True
                 result_error = None
                 ret = SubmittedResult(task_id=rec.task_id, generation=rec.generation, state="DONE")
-            elif slots and status_str == TaskState.WAITING_INPUT.value:
-                # Check per-session waiting slot cap before transitioning.
+            elif status_str == TaskState.WAITING_INPUT.value and (out_slots or fallback_wait_slots):
                 _, _, sess_waiting = self._count_slots_locked(session_id)
                 if sess_waiting >= self._max_session_waiting:
                     self._transition_terminal_locked(rec, TaskState.FAILED, now_ms)
@@ -769,8 +855,7 @@ class AgentTaskRunner:
                     rec.steps = steps
                     rec.state = TaskState.WAITING_INPUT
                     rec.active_slot_kind = "waiting"
-                    rec.slots = tuple(out_slots) if out_slots else slots
-                    # Mint opaque single-use pause ticket ONLY AFTER graph confirms interrupt.
+                    rec.slots = tuple(out_slots) if out_slots else fallback_wait_slots
                     rec.pause_id = secrets.token_hex(16)
                     rec.wait_deadline_ms = now_ms + self._wait_timeout_ms
                     rec.wait_timer = self._schedule_timer(
@@ -788,11 +873,296 @@ class AgentTaskRunner:
                 cleanup_now = True
                 result_error = AgentError(500, AgentErrorCode.INTERNAL_ERROR)
 
+        clean_ok = True
         if cleanup_now:
-            await self._run_cleanup_sync(rec)
+            clean_ok = await self._run_cleanup_sync(rec)
         if result_error is not None:
             raise result_error
+        if not clean_ok:
+            raise AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
         return ret
+
+    async def _execute_resume(
+        self,
+        *,
+        session_id: str,
+        task_id: str,
+        generation: int,
+        snapshot: str,
+        pause_id: str,
+        expected_kind: str,
+        validate_waiting_fn: Callable[[_TaskRecord], None] | None,
+        is_immediate_cancel: bool,
+        scope_verifier: Callable[[Any, str, float], Awaitable[None]],
+        resume_graph_fn: Callable[[Any], Awaitable[tuple[str, tuple[int, ...], int]]],
+        validate_resume_output_fn: Callable[[str, tuple[int, ...], tuple[int, ...]], bool],
+        build_cancel_result: Callable[[], Any],
+        build_done_result: Callable[[tuple[int, ...]], Any],
+        mismatch_snapshot_stale: bool,
+        verify_error_metric: str,
+        resume_error_metric: str,
+    ) -> Any:
+        resume_op_deadline_ms = self._now_ms() + self._op_timeout_ms
+        to_cleanup: list[_TaskRecord] = []
+        lock_err: AgentError | None = None
+        expired_early = False
+        cancel_now = False
+        expected_slots: tuple[int, ...] = ()
+
+        async with self._lock:
+            self._check_enabled()
+            now_ms = self._now_ms()
+            to_cleanup.extend(self._prune_locked(now_ms))
+            try:
+                rec = self._get_owned_locked(session_id, task_id)
+            except AgentError as exc:
+                lock_err = exc
+            else:
+                if rec.kind != expected_kind:
+                    lock_err = AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+                elif rec.state is TaskState.EXPIRED:
+                    lock_err = AgentError(410, AgentErrorCode.AGENT_EXPIRED)
+                elif rec.state is TaskState.WAITING_INPUT and rec.wait_deadline_ms is not None and now_ms >= rec.wait_deadline_ms:
+                    self._transition_terminal_locked(rec, TaskState.EXPIRED, now_ms)
+                    to_cleanup.append(rec)
+                    expired_early = True
+                elif mismatch_snapshot_stale and rec.snapshot != snapshot:
+                    lock_err = AgentError(409, AgentErrorCode.AGENT_STALE)
+                elif rec.generation != generation or rec.snapshot != snapshot:
+                    lock_err = AgentError(409, AgentErrorCode.AGENT_CONFLICT)
+                elif rec.state is not TaskState.WAITING_INPUT or rec.cancel_fence:
+                    lock_err = AgentError(409, AgentErrorCode.AGENT_CONFLICT)
+                elif rec.pause_id != pause_id:
+                    lock_err = AgentError(409, AgentErrorCode.AGENT_CONFLICT)
+                else:
+                    if validate_waiting_fn is not None:
+                        try:
+                            validate_waiting_fn(rec)
+                        except AgentError as exc:
+                            lock_err = exc
+                    if lock_err is None:
+                        if is_immediate_cancel:
+                            self._transition_terminal_locked(rec, TaskState.CANCELLED, now_ms)
+                            to_cleanup.append(rec)
+                            cancel_now = True
+                        else:
+                            scope = rec.scope
+                            expected_slots = rec.slots
+
+        clean_ok = await self._finalize_pending_cleanups(to_cleanup)
+        if lock_err is not None:
+            raise lock_err
+        if expired_early:
+            raise AgentError(410, AgentErrorCode.AGENT_EXPIRED)
+        if cancel_now:
+            if not clean_ok:
+                raise AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
+            return build_cancel_result()
+
+        try:
+            await self._verify_with_deadline(
+                lambda: scope_verifier(scope, snapshot, resume_op_deadline_ms),
+                resume_op_deadline_ms,
+            )
+        except AgentError as exc:
+            if exc.code is AgentErrorCode.AGENT_STALE:
+                async with self._lock:
+                    if (
+                        rec.generation == generation
+                        and rec.state is TaskState.WAITING_INPUT
+                        and not rec.cancel_fence
+                    ):
+                        self._transition_terminal_locked(rec, TaskState.STALE, self._now_ms())
+                        stale_cleanup = True
+                    else:
+                        stale_cleanup = False
+                if stale_cleanup:
+                    await self._run_cleanup_sync(rec)
+            raise
+        except Exception as exc:
+            self._failure_counts[verify_error_metric] += 1
+            raise AgentError(500, AgentErrorCode.INTERNAL_ERROR) from exc
+
+        async with self._lock:
+            now_ms = self._now_ms()
+            if self._disabled or self._shutting_down:
+                claim_err: AgentError | None = AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
+                claim_cleanup = False
+            elif rec.state is TaskState.EXPIRED or (rec.wait_deadline_ms is not None and now_ms >= rec.wait_deadline_ms):
+                self._transition_terminal_locked(rec, TaskState.EXPIRED, now_ms)
+                claim_err = AgentError(410, AgentErrorCode.AGENT_EXPIRED)
+                claim_cleanup = True
+            elif rec.state is TaskState.STALE:
+                claim_err = AgentError(409, AgentErrorCode.AGENT_STALE)
+                claim_cleanup = False
+            elif (
+                rec.state is not TaskState.WAITING_INPUT
+                or rec.cancel_fence
+                or rec.resuming
+                or rec.pause_id != pause_id
+                or rec.generation != generation
+            ):
+                claim_err = AgentError(409, AgentErrorCode.AGENT_CONFLICT)
+                claim_cleanup = False
+            else:
+                _, sess_running, _ = self._count_slots_locked(session_id)
+                if sess_running >= self._max_session_running:
+                    claim_err = AgentError(429, AgentErrorCode.AGENT_CAPACITY)
+                    claim_cleanup = False
+                elif now_ms >= resume_op_deadline_ms:
+                    claim_err = AgentError(504, AgentErrorCode.AGENT_TIMEOUT)
+                    claim_cleanup = False
+                else:
+                    self._cancel_timers(rec)
+                    rec.pause_id = None
+                    rec.wait_deadline_ms = None
+                    rec.resuming = True
+                    rec.state = TaskState.RUNNING
+                    rec.active_slot_kind = "running"
+                    rec.op_deadline_ms = resume_op_deadline_ms
+                    rec.op_timer = self._schedule_timer(
+                        resume_op_deadline_ms - now_ms,
+                        lambda tid=rec.task_id: self._on_op_timeout(tid),
+                    )
+                    graph = rec.graph
+                    claim_err = None
+                    claim_cleanup = False
+
+        if claim_cleanup:
+            await self._run_cleanup_sync(rec)
+        if claim_err is not None:
+            raise claim_err
+
+        if graph is None:
+            async with self._lock:
+                self._transition_terminal_locked(rec, TaskState.FAILED, self._now_ms())
+            await self._run_cleanup_sync(rec)
+            raise AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
+
+        try:
+            status_str, out_slots, steps = await self._call_graph_bounded(
+                lambda: resume_graph_fn(graph),
+                resume_op_deadline_ms,
+            )
+        except AgentError as exc:
+            term_state = (
+                TaskState.EXPIRED
+                if exc.code in (AgentErrorCode.AGENT_EXPIRED, AgentErrorCode.AGENT_TIMEOUT)
+                else TaskState.FAILED
+            )
+            async with self._lock:
+                self._transition_terminal_locked(rec, term_state, self._now_ms())
+            await self._run_cleanup_sync(rec)
+            raise
+        except Exception as exc:
+            self._failure_counts[resume_error_metric] += 1
+            async with self._lock:
+                self._transition_terminal_locked(rec, TaskState.FAILED, self._now_ms())
+            await self._run_cleanup_sync(rec)
+            raise AgentError(500, AgentErrorCode.INTERNAL_ERROR) from exc
+
+        if steps > self._max_transitions:
+            self._failure_counts["max_transitions_exceeded"] += 1
+            async with self._lock:
+                self._transition_terminal_locked(rec, TaskState.FAILED, self._now_ms())
+            await self._run_cleanup_sync(rec)
+            raise AgentError(500, AgentErrorCode.INTERNAL_ERROR)
+
+        async with self._lock:
+            now_ms = self._now_ms()
+            if rec.cancel_fence or rec.state in TERMINAL_STATES:
+                final_err: AgentError | None = AgentError(409, AgentErrorCode.AGENT_CONFLICT)
+            elif now_ms >= resume_op_deadline_ms:
+                self._transition_terminal_locked(rec, TaskState.EXPIRED, now_ms)
+                final_err = AgentError(504, AgentErrorCode.AGENT_TIMEOUT)
+            elif not validate_resume_output_fn(status_str, tuple(out_slots), expected_slots):
+                self._transition_terminal_locked(rec, TaskState.FAILED, now_ms)
+                final_err = AgentError(500, AgentErrorCode.INTERNAL_ERROR)
+            else:
+                rec.steps = steps
+                self._transition_terminal_locked(rec, TaskState.DONE, now_ms)
+                final_err = None
+
+        clean_ok = await self._run_cleanup_sync(rec)
+        if final_err is not None:
+            raise final_err
+        if not clean_ok:
+            raise AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
+
+        return build_done_result(expected_slots)
+
+    async def create_task(
+        self,
+        *,
+        session_id: str,
+        request_id: str,
+        kind: str,
+        generation: int,
+        scope: PrepareScopeRef | AuditScopeRef,
+        snapshot: str,
+    ) -> CreateTaskResult:
+        if (
+            not _is_valid_hex32(session_id)
+            or not _is_valid_hex32(request_id)
+            or kind != "prepare"
+            or not _is_valid_generation(generation)
+            or not _is_valid_hex64(snapshot)
+        ):
+            raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+
+        fingerprint = (kind, generation, scope.meeting_id, scope.offset, snapshot)
+        return await self._execute_create(
+            session_id=session_id,
+            request_id=request_id,
+            kind=kind,
+            generation=generation,
+            scope=scope,
+            snapshot=snapshot,
+            fingerprint=fingerprint,
+            scope_verifier=self._scope_verifier,
+            error_metric_key="scope_verify_error",
+        )
+
+    async def submit_candidates(
+        self,
+        *,
+        session_id: str,
+        task_id: str,
+        generation: int,
+        snapshot: str,
+        items: tuple[CandidateSpec, ...],
+    ) -> SubmittedResult:
+        if (
+            not _is_valid_hex32(session_id)
+            or not _is_valid_hex32(task_id)
+            or not _is_valid_generation(generation)
+            or not _is_valid_hex64(snapshot)
+        ):
+            raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+
+        for idx, item in enumerate(items, start=1):
+            if item.slot != idx:
+                raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+
+        slots = tuple(item.slot for item in items)
+        return await self._execute_submit(
+            session_id=session_id,
+            task_id=task_id,
+            generation=generation,
+            snapshot=snapshot,
+            expected_kind="prepare",
+            candidate_verify_fn=lambda scope, deadline_ms: self._candidate_verifier(
+                scope, snapshot, items, deadline_ms
+            ),
+            graph_factory=self._graph_factory,
+            start_graph_fn=lambda graph: graph.start(slots=slots, generation=generation),
+            allow_direct_done=not slots,
+            fallback_wait_slots=slots,
+            mismatch_snapshot_stale=False,
+            verify_error_metric="candidate_verify_error",
+            init_error_metric="graph_init_error",
+            start_error_metric="graph_start_error",
+        )
 
     async def get_status(
         self,
@@ -862,193 +1232,46 @@ class AgentTaskRunner:
         ):
             raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
 
-        # Resume operation gets its own 30s active budget (never extends wait_deadline_ms).
-        resume_op_deadline_ms = self._now_ms() + self._op_timeout_ms
-        to_cleanup: list[_TaskRecord] = []
+        def _validate_selected(rec: _TaskRecord) -> None:
+            if (
+                len(selected_slots) != len(set(selected_slots))
+                or tuple(sorted(selected_slots)) != selected_slots
+                or not set(selected_slots).issubset(set(rec.slots))
+            ):
+                raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
 
-        # Phase 1: pre-check ownership, generation, ticket, wait deadline, and subset.
-        lock_err: AgentError | None = None
-        expired_early = False
-        empty_cancel = False
-        async with self._lock:
-            self._check_enabled()
-            now_ms = self._now_ms()
-            to_cleanup.extend(self._prune_locked(now_ms))
-            try:
-                rec = self._get_owned_locked(session_id, task_id)
-            except AgentError as exc:
-                lock_err = exc
-            else:
-                if rec.generation != generation or rec.snapshot != snapshot:
-                    lock_err = AgentError(409, AgentErrorCode.AGENT_CONFLICT)
-                elif rec.state is TaskState.EXPIRED:
-                    lock_err = AgentError(410, AgentErrorCode.AGENT_EXPIRED)
-                elif rec.state is not TaskState.WAITING_INPUT or rec.cancel_fence:
-                    lock_err = AgentError(409, AgentErrorCode.AGENT_CONFLICT)
-                elif rec.wait_deadline_ms is not None and now_ms >= rec.wait_deadline_ms:
-                    self._transition_terminal_locked(rec, TaskState.EXPIRED, now_ms)
-                    to_cleanup.append(rec)
-                    expired_early = True
-                elif rec.pause_id != pause_id:
-                    lock_err = AgentError(409, AgentErrorCode.AGENT_CONFLICT)
-                elif (
-                    len(selected_slots) != len(set(selected_slots))
-                    or tuple(sorted(selected_slots)) != selected_slots
-                    or not set(selected_slots).issubset(set(rec.slots))
-                ):
-                    lock_err = AgentError(422, AgentErrorCode.VALIDATION_ERROR)
-                elif not selected_slots:
-                    # Empty selection cancels immediately without re-reading source.
-                    self._transition_terminal_locked(rec, TaskState.CANCELLED, now_ms)
-                    to_cleanup.append(rec)
-                    empty_cancel = True
-                else:
-                    scope = rec.scope
-
-        await self._finalize_pending_cleanups(to_cleanup)
-        if lock_err is not None:
-            raise lock_err
-        if expired_early:
-            raise AgentError(410, AgentErrorCode.AGENT_EXPIRED)
-        if empty_cancel:
-            return ResumedResult(
+        return await self._execute_resume(
+            session_id=session_id,
+            task_id=task_id,
+            generation=generation,
+            snapshot=snapshot,
+            pause_id=pause_id,
+            expected_kind="prepare",
+            validate_waiting_fn=_validate_selected,
+            is_immediate_cancel=not selected_slots,
+            scope_verifier=self._scope_verifier,
+            resume_graph_fn=lambda graph: graph.resume(
+                selected_slots=selected_slots,
+                action="accept",
+            ),
+            validate_resume_output_fn=lambda status_str, out_slots, _exp: (
+                status_str == TaskState.DONE.value and out_slots == selected_slots
+            ),
+            build_cancel_result=lambda: ResumedResult(
                 task_id=task_id,
                 generation=generation,
                 state="CANCELLED",
                 selected_slots=(),
-            )
-
-        # Phase 2: re-read source strictly outside the lock.
-        try:
-            await self._verify_with_deadline(
-                lambda: self._scope_verifier(scope, snapshot, resume_op_deadline_ms),
-                resume_op_deadline_ms,
-            )
-        except AgentError as exc:
-            if exc.code is AgentErrorCode.AGENT_STALE:
-                async with self._lock:
-                    if (
-                        rec.generation == generation
-                        and rec.state is TaskState.WAITING_INPUT
-                        and not rec.cancel_fence
-                    ):
-                        self._transition_terminal_locked(rec, TaskState.STALE, self._now_ms())
-                        stale_cleanup = True
-                    else:
-                        stale_cleanup = False
-                if stale_cleanup:
-                    await self._run_cleanup_sync(rec)
-            raise
-        except Exception as exc:
-            self._failure_counts["resume_verify_error"] += 1
-            raise AgentError(500, AgentErrorCode.INTERNAL_ERROR) from exc
-
-        # Phase 3: atomic compare-and-claim in short critical section.
-        # If no running slot is available, raise 429 WITHOUT consuming the valid pause ticket.
-        async with self._lock:
-            now_ms = self._now_ms()
-            if self._disabled or self._shutting_down:
-                claim_err: AgentError | None = AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
-                claim_cleanup = False
-            elif rec.state is TaskState.EXPIRED or (rec.wait_deadline_ms is not None and now_ms >= rec.wait_deadline_ms):
-                self._transition_terminal_locked(rec, TaskState.EXPIRED, now_ms)
-                claim_err = AgentError(410, AgentErrorCode.AGENT_EXPIRED)
-                claim_cleanup = True
-            elif rec.state is TaskState.STALE:
-                claim_err = AgentError(409, AgentErrorCode.AGENT_STALE)
-                claim_cleanup = False
-            elif (
-                rec.state is not TaskState.WAITING_INPUT
-                or rec.cancel_fence
-                or rec.resuming
-                or rec.pause_id != pause_id
-                or rec.generation != generation
-            ):
-                claim_err = AgentError(409, AgentErrorCode.AGENT_CONFLICT)
-                claim_cleanup = False
-            else:
-                _, sess_running, _ = self._count_slots_locked(session_id)
-                if sess_running >= self._max_session_running:
-                    # Leave pause_id, waiting state, and deadline completely intact!
-                    claim_err = AgentError(429, AgentErrorCode.AGENT_CAPACITY)
-                    claim_cleanup = False
-                elif now_ms >= resume_op_deadline_ms:
-                    claim_err = AgentError(504, AgentErrorCode.AGENT_TIMEOUT)
-                    claim_cleanup = False
-                else:
-                    # Atomic claim: consume pause ticket and move waiting -> running.
-                    self._cancel_timers(rec)
-                    rec.pause_id = None
-                    rec.wait_deadline_ms = None
-                    rec.resuming = True
-                    rec.state = TaskState.RUNNING
-                    rec.active_slot_kind = "running"
-                    rec.op_deadline_ms = resume_op_deadline_ms
-                    graph = rec.graph
-                    claim_err = None
-                    claim_cleanup = False
-
-        if claim_cleanup:
-            await self._run_cleanup_sync(rec)
-        if claim_err is not None:
-            raise claim_err
-
-        if graph is None:
-            async with self._lock:
-                self._transition_terminal_locked(rec, TaskState.FAILED, self._now_ms())
-            await self._run_cleanup_sync(rec)
-            raise AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
-
-        # Phase 4: invoke graph resume strictly outside lock.
-        try:
-            status_str, out_slots, steps = await graph.resume(
+            ),
+            build_done_result=lambda _exp: ResumedResult(
+                task_id=task_id,
+                generation=generation,
+                state="DONE",
                 selected_slots=selected_slots,
-                action="accept",
-            )
-        except AgentError:
-            async with self._lock:
-                self._transition_terminal_locked(rec, TaskState.FAILED, self._now_ms())
-            await self._run_cleanup_sync(rec)
-            raise
-        except Exception as exc:
-            self._failure_counts["graph_resume_error"] += 1
-            async with self._lock:
-                self._transition_terminal_locked(rec, TaskState.FAILED, self._now_ms())
-            await self._run_cleanup_sync(rec)
-            raise AgentError(500, AgentErrorCode.INTERNAL_ERROR) from exc
-
-        if steps > self._max_transitions:
-            self._failure_counts["max_transitions_exceeded"] += 1
-            async with self._lock:
-                self._transition_terminal_locked(rec, TaskState.FAILED, self._now_ms())
-            await self._run_cleanup_sync(rec)
-            raise AgentError(500, AgentErrorCode.INTERNAL_ERROR)
-
-        # Phase 5: final fence & deadline check before returning selected_slots.
-        async with self._lock:
-            now_ms = self._now_ms()
-            if rec.cancel_fence or rec.state in TERMINAL_STATES:
-                final_err: AgentError | None = AgentError(409, AgentErrorCode.AGENT_CONFLICT)
-            elif now_ms >= resume_op_deadline_ms:
-                self._transition_terminal_locked(rec, TaskState.EXPIRED, now_ms)
-                final_err = AgentError(410, AgentErrorCode.AGENT_EXPIRED)
-            elif status_str != TaskState.DONE.value or tuple(out_slots) != selected_slots:
-                self._transition_terminal_locked(rec, TaskState.FAILED, now_ms)
-                final_err = AgentError(500, AgentErrorCode.INTERNAL_ERROR)
-            else:
-                rec.steps = steps
-                self._transition_terminal_locked(rec, TaskState.DONE, now_ms)
-                final_err = None
-
-        await self._run_cleanup_sync(rec)
-        if final_err is not None:
-            raise final_err
-
-        return ResumedResult(
-            task_id=task_id,
-            generation=generation,
-            state="DONE",
-            selected_slots=selected_slots,
+            ),
+            mismatch_snapshot_stale=False,
+            verify_error_metric="resume_verify_error",
+            resume_error_metric="graph_resume_error",
         )
 
     async def cancel_task(
@@ -1135,6 +1358,8 @@ class AgentTaskRunner:
         if pending:
             await asyncio.gather(*pending, return_exceptions=True)
         async with self._lock:
+            for rec in self._tasks.values():
+                self._cancel_timers(rec)
             self._tasks.clear()
             self._dedup.clear()
             self._session_max_gen.clear()
