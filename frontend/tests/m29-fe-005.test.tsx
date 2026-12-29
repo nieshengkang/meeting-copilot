@@ -210,6 +210,21 @@ describe('M29-FE-005 interactive counterfactual simulator & agenda draft', () =>
     expect(r2.state.items).toHaveLength(1);
     expect(formatAgendaText(r2.state)).toContain('1. 请确认  是否保留 30 分钟？');
 
+    // Empty key or question returns reason='invalid' (distinct from 'duplicate')
+    const invalidRes = addAgendaQuestion(state, {
+      key: '   ',
+      question: '   ',
+      draft: 'v3',
+      orderType: 'normal',
+      paymentState: 'unpaid_confirmed',
+      elapsedMinutes: 18,
+      reason: 'empty',
+      category: 'scope',
+    });
+    expect(invalidRes.added).toBe(false);
+    expect(invalidRes.reason).toBe('invalid');
+    expect(invalidRes.state.items).toHaveLength(1);
+
     const afterRemove = removeAgendaQuestion(r2.state, 'k1');
     expect(afterRemove.items).toHaveLength(0);
     const afterClear = clearAgendaDraft(r2.state, 's2');

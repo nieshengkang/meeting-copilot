@@ -32,7 +32,7 @@ export interface AgendaDraftState {
 export interface AddAgendaResult {
   readonly state: AgendaDraftState;
   readonly added: boolean;
-  readonly reason: 'added' | 'duplicate';
+  readonly reason: 'added' | 'duplicate' | 'invalid';
 }
 
 export interface DistinguishingQuestion {
@@ -65,7 +65,7 @@ export function addAgendaQuestion(
     return {
       state,
       added: false,
-      reason: 'duplicate',
+      reason: 'invalid',
     };
   }
 

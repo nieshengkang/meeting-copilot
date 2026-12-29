@@ -54,7 +54,7 @@ def verify_gate_report(report: dict[str, Any], repo_root: Path | None = None) ->
     gold = _load_gold(root)
     errors: list[str] = []
 
-    # 1. Honest disclosures
+    # 1. Honest disclosures & external review separation
     if report.get("synthetic_only") is not True:
         errors.append("disclosure:synthetic_only_must_be_true")
     if report.get("not_b3_holdout") is not True:
@@ -64,6 +64,15 @@ def verify_gate_report(report: dict[str, Any], repo_root: Path | None = None) ->
     not_exec = report.get("not_executed")
     if not isinstance(not_exec, list) or len(not_exec) == 0 or not all(isinstance(x, str) and x.strip() for x in not_exec):
         errors.append("disclosure:not_executed_must_be_non_empty_list")
+    if report.get("disclosure_verified") is not True:
+        errors.append("disclosure:disclosure_verified_must_be_true")
+    review_status = report.get("independent_review_status")
+    if review_status not in {"PENDING_EXTERNAL_REVIEW", "SIGNED_EXTERNAL_REVIEW"}:
+        errors.append(f"disclosure:invalid_independent_review_status:{review_status}")
+    if review_status == "SIGNED_EXTERNAL_REVIEW":
+        review_ref = report.get("independent_review_ref")
+        if not isinstance(review_ref, str) or not review_ref.strip():
+            errors.append("disclosure:signed_review_missing_ref")
 
     # 2. 126 counterfactual cells
     matrix = report.get("matrix_126") or {}
@@ -121,9 +130,11 @@ def verify_gate_report(report: dict[str, Any], repo_root: Path | None = None) ->
         if expected["draft"] == "v4" and assumed.get("comparison") == "冲突":
             v4_assumed_conflicts.append(cid)
 
-    if sorted(v3_assumed_conflicts) != ["CF-003", "CF-004", "CF-005"]:
+    expected_v3_conflicts = sorted(gold["summary"]["v3_assumed_conflicts"])
+    expected_v4_conflicts = sorted(gold["summary"]["v4_assumed_conflicts"])
+    if sorted(v3_assumed_conflicts) != expected_v3_conflicts:
         errors.append(f"matrix_126:v3_assumed_conflicts_mismatch:{sorted(v3_assumed_conflicts)}")
-    if v4_assumed_conflicts:
+    if sorted(v4_assumed_conflicts) != expected_v4_conflicts:
         errors.append(f"matrix_126:v4_assumed_conflicts_non_empty:{sorted(v4_assumed_conflicts)}")
 
     # 3. 8 second-level boundaries
@@ -180,7 +191,15 @@ def verify_gate_report(report: dict[str, Any], repo_root: Path | None = None) ->
         if entry is None:
             errors.append(f"acceptance:missing:{aid}")
             continue
-        if entry.get("status") != "PASS":
+        if aid == "W29-09-04":
+            expected_st = (
+                "PASS"
+                if review_status == "SIGNED_EXTERNAL_REVIEW"
+                else "PENDING_REVIEW_SIGNATURE"
+            )
+            if entry.get("status") != expected_st:
+                errors.append(f"acceptance:{aid}:status_{entry.get('status')}_expected_{expected_st}")
+        elif entry.get("status") != "PASS":
             errors.append(f"acceptance:{aid}:status_{entry.get('status')}")
         if not isinstance(entry.get("evidence"), str) or not entry["evidence"].strip():
             errors.append(f"acceptance:{aid}:missing_evidence")
@@ -195,16 +214,40 @@ def verify_gate_report(report: dict[str, Any], repo_root: Path | None = None) ->
         if not isinstance(val, dict) or val.get("ok") is not True:
             errors.append(f"fault_injection:{key}:failed_or_missing")
 
-    # 7. Backend/frontend skip & failure guards
+    # 7. Backend/frontend/regression skip & failure guards + sub-count consistency
     counts = report.get("execution_counts") or {}
-    if int(counts.get("skipped", 0)) != 0:
-        errors.append(f"counts:skipped_nonzero:{counts.get('skipped')}")
-    if int(counts.get("failed", 0)) != 0:
-        errors.append(f"counts:failed_nonzero:{counts.get('failed')}")
+    sub_skipped_sum = 0
+    sub_failed_sum = 0
+    for suite in ("backend", "frontend", "regression"):
+        sub = counts.get(suite)
+        if not isinstance(sub, dict):
+            errors.append(f"counts:{suite}:missing")
+            continue
+        s_passed = int(sub.get("passed", 0))
+        s_skipped = int(sub.get("skipped", 0))
+        s_failed = int(sub.get("failed", 0))
+        if s_passed <= 0:
+            errors.append(f"counts:{suite}:passed_must_be_positive:{s_passed}")
+        if s_skipped != 0:
+            errors.append(f"counts:{suite}:skipped_nonzero:{s_skipped}")
+        if s_failed != 0:
+            errors.append(f"counts:{suite}:failed_nonzero:{s_failed}")
+        sub_skipped_sum += s_skipped
+        sub_failed_sum += s_failed
+    top_skipped = int(counts.get("skipped", 0))
+    top_failed = int(counts.get("failed", 0))
+    if top_skipped != 0:
+        errors.append(f"counts:skipped_nonzero:{top_skipped}")
+    if top_failed != 0:
+        errors.append(f"counts:failed_nonzero:{top_failed}")
+    if top_skipped != sub_skipped_sum:
+        errors.append(f"counts:skipped_mismatch:top={top_skipped}_sum={sub_skipped_sum}")
+    if top_failed != sub_failed_sum:
+        errors.append(f"counts:failed_mismatch:top={top_failed}_sum={sub_failed_sum}")
 
     # 8. Core check results & three-way compare summary
     checks = report.get("checks") or {}
-    for key in ("architecture", "fixtures", "isolation"):
+    for key in ("architecture", "fixtures", "ts_bundles", "backend", "frontend", "isolation", "regression"):
         chk = checks.get(key)
         if not isinstance(chk, dict) or chk.get("ok") is not True:
             errors.append(f"checks:{key}:failed_or_missing")
@@ -251,7 +294,7 @@ def run_scorer_mutations(report: dict[str, Any], repo_root: Path | None = None) 
             "error": "baseline report failed before mutations",
             "baseline_errors": baseline["errors"],
             "detected": 0,
-            "total": 6,
+            "total": 8,
             "mutations": [],
         }
 
@@ -276,6 +319,17 @@ def run_scorer_mutations(report: dict[str, Any], repo_root: Path | None = None) 
     def _m6_hide_synthetic_disclosure(r: dict[str, Any]) -> None:
         r["not_b3_holdout"] = False
 
+    def _m7_forge_backend_subcount(r: dict[str, Any]) -> None:
+        r["checks"]["backend"]["ok"] = False
+        r["execution_counts"]["backend"]["failed"] = 1
+
+    def _m8_forged_w29_09_04_pass_without_signature(r: dict[str, Any]) -> None:
+        r["independent_review_status"] = "PENDING_EXTERNAL_REVIEW"
+        for item in r["acceptance_items"]:
+            if item["id"] == "W29-09-04":
+                item["status"] = "PASS"
+                return
+
     cases = (
         ("M1_flip_cell_action", _m1_flip_cell_action),
         ("M2_drop_second_level_boundary", _m2_missing_boundary),
@@ -283,6 +337,8 @@ def run_scorer_mutations(report: dict[str, Any], repo_root: Path | None = None) 
         ("M4_mark_acceptance_skipped", _m4_mark_item_skipped),
         ("M5_fail_fault_injection", _m5_drop_fault_injection),
         ("M6_hide_synthetic_disclosure", _m6_hide_synthetic_disclosure),
+        ("M7_forge_backend_subcount", _m7_forge_backend_subcount),
+        ("M8_forged_w29_09_04_pass_without_signature", _m8_forged_w29_09_04_pass_without_signature),
     )
 
     results: list[dict[str, Any]] = []

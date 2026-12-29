@@ -6,7 +6,9 @@
  * - Strictly separates `严格结果`, `显式假设试算` (tagged `假设试算 · 不作为直接证据`), and `缺失条件`.
  * - Dual text + color indicators for comparison status (`一致` / `冲突` / `缺条件` / `不适用`).
  * - Complete light/dark mode contrast styling (`dark:*` classes + `darkMode` prop).
- * - Atomic reset of hypothesis toggle and ephemeral agenda draft on `snapshotKey` change.
+ * - Atomic reset of hypothesis toggle and ephemeral agenda draft on `snapshotKey` change
+ *   (local simulator controls remain preserved; callers wanting full control reset on snapshot
+ *   switch should pass `key={snapshotKey}`).
  * - Zero network requests, zero persistence (`localStorage` / `sessionStorage` / `indexedDB`), zero `meetingStore`.
  */
 

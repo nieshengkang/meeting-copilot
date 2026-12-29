@@ -6,8 +6,8 @@ Usage:
 Verifies:
 1. Default-off `create_app`: `/api/v1/agent/capabilities` returns 404, `kind=audit` returns 404,
    and neither `app.agent.audit` nor `app.agent.tasks.audit` is imported in `sys.modules`.
-2. W28-only `create_app`: capabilities returns `w28.1` without `audit`, `kind=audit` returns 404
-   (or non-2xx rejection), and neither `app.agent.audit` nor `app.agent.tasks.audit` is imported.
+2. W28-only `create_app`: capabilities returns `w28.1` without `audit`, `kind=audit` returns 404,
+   and neither `app.agent.audit` nor `app.agent.tasks.audit` is imported.
 3. Static scan across `backend/app`, `frontend/src`, and `backend/meeting_copilot_backend.spec`:
    zero references to `tools/eval/w29/gold` or `counterfactuals_126.json`.
 4. Static scan across Wave 29 frontend modules: zero `eval(`, `new Function`, `localStorage`,
@@ -58,9 +58,145 @@ FORBIDDEN_FE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 
 
 def _strip_comments(source: str) -> str:
-    # Remove block comments and line comments to prevent docstrings mentioning forbidden APIs from false-positiving.
-    no_block = re.sub(r"/\*[\s\S]*?\*/", "", source)
-    return re.sub(r"(?m)^\s*//.*$", "", no_block)
+    """State-machine JS/TS comment stripper.
+
+    Tracks single/double-quoted strings, template literals (including nested `${...}`
+    expressions), escape sequences, `//` line comments (full-line and trailing), and
+    `/* ... */` block comments so comment tokens inside strings never swallow live code.
+    """
+    out: list[str] = []
+    n = len(source)
+    i = 0
+    # Stack tracks template literal `${ ... }` brace nesting depths; None = normal code.
+    template_brace_stack: list[int] = []
+    mode = "code"  # "code" | "single" | "double" | "template" | "line_comment" | "block_comment"
+
+    while i < n:
+        ch = source[i]
+        nxt = source[i + 1] if i + 1 < n else ""
+
+        if mode == "line_comment":
+            if ch == "\n":
+                out.append("\n")
+                mode = "code"
+            i += 1
+            continue
+
+        if mode == "block_comment":
+            if ch == "*" and nxt == "/":
+                out.append(" ")
+                i += 2
+                mode = "code"
+                continue
+            if ch == "\n":
+                out.append("\n")
+            i += 1
+            continue
+
+        if mode == "single":
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(nxt)
+                i += 2
+                continue
+            if ch == "'":
+                mode = "code"
+            i += 1
+            continue
+
+        if mode == "double":
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(nxt)
+                i += 2
+                continue
+            if ch == '"':
+                mode = "code"
+            i += 1
+            continue
+
+        if mode == "template":
+            if ch == "\\" and i + 1 < n:
+                out.append(ch)
+                out.append(nxt)
+                i += 2
+                continue
+            if ch == "$" and nxt == "{":
+                out.append("${")
+                template_brace_stack.append(1)
+                mode = "code"
+                i += 2
+                continue
+            out.append(ch)
+            if ch == "`":
+                mode = "code"
+            i += 1
+            continue
+
+        # mode == "code"
+        if ch == "/" and nxt == "/":
+            mode = "line_comment"
+            i += 2
+            continue
+        if ch == "/" and nxt == "*":
+            mode = "block_comment"
+            i += 2
+            continue
+        if ch == "'":
+            out.append(ch)
+            mode = "single"
+            i += 1
+            continue
+        if ch == '"':
+            out.append(ch)
+            mode = "double"
+            i += 1
+            continue
+        if ch == "`":
+            out.append(ch)
+            mode = "template"
+            i += 1
+            continue
+        if template_brace_stack:
+            if ch == "{":
+                template_brace_stack[-1] += 1
+            elif ch == "}":
+                template_brace_stack[-1] -= 1
+                out.append(ch)
+                i += 1
+                if template_brace_stack[-1] == 0:
+                    template_brace_stack.pop()
+                    mode = "template"
+                continue
+        out.append(ch)
+        i += 1
+
+    return "".join(out)
+
+
+def run_comment_stripper_selftest() -> dict[str, Any]:
+    eval_pat = dict(FORBIDDEN_FE_PATTERNS)["eval("]
+    storage_pat = dict(FORBIDDEN_FE_PATTERNS)["localStorage"]
+
+    samples = (
+        ("string_block_comment_around_eval", 'const a = "/*"; eval("1"); const b = "*/";', eval_pat, True),
+        ("template_interpolation_eval", 'const s = `/* ${eval("1")} */`;', eval_pat, True),
+        ("trailing_line_comment_ignored", "const x = 1; // localStorage", storage_pat, False),
+    )
+    cases: list[dict[str, Any]] = []
+    for name, src, pat, expect_hit in samples:
+        stripped = _strip_comments(src)
+        matched = bool(pat.search(stripped))
+        cases.append({
+            "case": name,
+            "expected_hit": expect_hit,
+            "actual_hit": matched,
+            "ok": matched == expect_hit,
+        })
+    return {
+        "ok": all(c["ok"] for c in cases),
+        "cases": cases,
+    }
 
 
 def _run_subprocess_mode_check(repo_root: Path, python_exe: str, mode: str) -> dict[str, Any]:
@@ -240,10 +376,11 @@ def run_isolation_checks(repo_root: Path | None = None, python_exe: str | None =
     gold_scan = _scan_gold_references(root)
     fe_scan = _scan_wave29_fe_modules(root)
     vite_cfg = _check_vite_config(root)
+    comment_selftest = run_comment_stripper_selftest()
 
     all_ok = all(
         item["ok"]
-        for item in (default_off, w28_only, gold_scan, fe_scan, vite_cfg)
+        for item in (default_off, w28_only, gold_scan, fe_scan, vite_cfg, comment_selftest)
     )
     return {
         "ok": all_ok,
@@ -252,6 +389,7 @@ def run_isolation_checks(repo_root: Path | None = None, python_exe: str | None =
         "gold_reference_scan": gold_scan,
         "wave29_fe_forbidden_scan": fe_scan,
         "vite_config": vite_cfg,
+        "comment_stripper_selftest": comment_selftest,
     }
 
 
@@ -267,7 +405,14 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(result, ensure_ascii=False, indent=2))
     else:
         print(f"w29 check_isolation: {'PASS' if result['ok'] else 'FAIL'}")
-        for key in ("default_off", "w28_only", "gold_reference_scan", "wave29_fe_forbidden_scan", "vite_config"):
+        for key in (
+            "default_off",
+            "w28_only",
+            "gold_reference_scan",
+            "wave29_fe_forbidden_scan",
+            "vite_config",
+            "comment_stripper_selftest",
+        ):
             print(f"  - {key}: {'PASS' if result[key]['ok'] else 'FAIL'}")
     return 0 if result["ok"] else 1
 
