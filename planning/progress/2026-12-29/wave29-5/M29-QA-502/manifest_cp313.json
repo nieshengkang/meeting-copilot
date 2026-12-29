@@ -1,0 +1,31 @@
+{
+  "run_id": "w295-b4-cp313-run1",
+  "abi": "cp313",
+  "base_sha": "0e0322c6e2a78568a133992b217781c08e730ffd",
+  "target_sha": "1da2196d8325bb13bcbc2cca3dc64e387d307e79",
+  "isolation_root": "F:\\chongwu-projects\\.w29-5-b4-scratch",
+  "cases_sha256": "71cf13b0658450d0a0ff63dd830443c507cbdf0009872d73e4a12f223f402bfe",
+  "expected_sha256": "d38f1f396ce701234ba21ee0f68f4c16667e866281f48d2f33e0873c990aaf07",
+  "artifacts": {
+    "ordinary": {
+      "exe_path": "F:\\chongwu-projects\\.w29-5-b4-scratch\\builds\\cp313\\ordinary\\meeting-copilot-backend\\meeting-copilot-backend.exe",
+      "exe_sha256": "79a8fce63c0a9d7412c91ec901b4215c2a2c6b2718fc173dbba4e23343b14992"
+    },
+    "w28_only": {
+      "exe_path": "F:\\chongwu-projects\\.w29-5-b4-scratch\\builds\\cp313\\w28_only\\meeting-copilot-backend\\meeting-copilot-backend.exe",
+      "exe_sha256": "4beaaf0827eccbd3df75f9d8c8efce24aadcb6369b1b03978398f3388fbfbe0d"
+    },
+    "w29_candidate": {
+      "exe_path": "F:\\chongwu-projects\\.w29-5-b4-scratch\\builds\\cp313\\w29_candidate\\meeting-copilot-backend\\meeting-copilot-backend.exe",
+      "exe_sha256": "0b352680c033afcbf013ef6c57dc647d0a0c651a92a3cf16c7110f4ca595158c"
+    },
+    "missing_dep": {
+      "exe_path": "F:\\chongwu-projects\\.w29-5-b4-scratch\\builds\\cp313\\missing_dep\\meeting-copilot-backend\\meeting-copilot-backend.exe",
+      "exe_sha256": "02227428d96c611bd2774df4e04086b15f94b19bb4d3e7b15ab3312931bb2871"
+    },
+    "probe": {
+      "exe_path": "F:\\chongwu-projects\\.w29-5-b4-scratch\\builds\\cp313\\probe\\w28-graph-probe\\w28-graph-probe.exe",
+      "exe_sha256": "5e8a1ed9721bc81ae2309530eccda7a99f8a7e43c067d4a439957513f8ccf45c"
+    }
+  }
+}
