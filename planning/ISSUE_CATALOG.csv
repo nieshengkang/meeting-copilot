@@ -161,11 +161,11 @@ M29-FE-003,核对清单与原文定位,frontend,29,P0,DONE,M29-FE-002/M29-BE-001
 M29-FE-004,受限规则与差异判定,frontend,29,P0,DONE,M29-FE-002,planning/WAVE_29_PLAN.md,planning/progress/2026-12-29/wave29-contract/ACCEPTANCE.csv,第 III 批 · 逐卡 4/4 通过，独审见 BATCH4_REVIEW.md，仅隔离合成验收
 M29-FE-005,交互推演与提纲,frontend,29,P1,DONE,M29-FE-003/M29-FE-004,planning/WAVE_29_PLAN.md,planning/progress/2026-12-29/wave29-contract/ACCEPTANCE.csv,第 IV 批 · 逐卡 4/4 通过，独审见 BATCH4_REVIEW.md，仅隔离合成验收
 M29-QA-002,三方核查独立验收,qa,29,P0,DONE,M29-FE-005,planning/WAVE_29_PLAN.md,planning/progress/2026-12-29/wave29-contract/ACCEPTANCE.csv,第 IV 批 · 逐卡 4/4 通过，独审见 BATCH4_REVIEW.md，仅隔离合成验收
-M29-GOV-501,冻结可比较基线与签审边界,orchestrator,29.5,P0,READY,M29-QA-002,planning/WAVE_29_5_PLAN.md,planning/progress/2026-12-29/wave29-5-contract/ACCEPTANCE.csv,按批次同步 · DEV-I 已批准，前置已满足
-M29-QA-501,冻结双任务行为与故障对照,qa,29.5,P0,BACKLOG,M29-GOV-501,planning/WAVE_29_5_PLAN.md,planning/progress/2026-12-29/wave29-5-contract/ACCEPTANCE.csv,按批次同步 · DEV-I 已批准，待前置任务或验收清单补齐
-M29-BE-501,让能力探测和实际装配共用注册表,backend,29.5,P0,BLOCKED,M29-QA-501,planning/WAVE_29_5_PLAN.md,planning/progress/2026-12-29/wave29-5-contract/ACCEPTANCE.csv,按批次同步 · 待 DEV-II 批准或补齐签审
-M29-FE-501,按已创建的任务类型校验等待与恢复,frontend,29.5,P0,BLOCKED,M29-QA-501,planning/WAVE_29_5_PLAN.md,planning/progress/2026-12-29/wave29-5-contract/ACCEPTANCE.csv,按批次同步 · 待 DEV-II 批准或补齐签审
-M29-BE-502,提取共用生命周期并先迁移 prepare,backend,29.5,P0,BLOCKED,M29-BE-501/M29-FE-501,planning/WAVE_29_5_PLAN.md,planning/progress/2026-12-29/wave29-5-contract/ACCEPTANCE.csv,按批次同步 · 待 DEV-III 批准或补齐签审
-M29-BE-503,迁移 audit 并验证混合任务的并发边界,backend,29.5,P0,BLOCKED,M29-BE-502,planning/WAVE_29_5_PLAN.md,planning/progress/2026-12-29/wave29-5-contract/ACCEPTANCE.csv,按批次同步 · 待 DEV-III 批准或补齐签审
-M29-QA-502,贯通应用入口、客户端和构建矩阵,qa,29.5,P0,BLOCKED,M29-BE-503,planning/WAVE_29_5_PLAN.md,planning/progress/2026-12-29/wave29-5-contract/ACCEPTANCE.csv,按批次同步 · 待 DEV-IV 批准或补齐签审
-M29-QA-503,独立重放、回退演练与 Wave30 交接,qa,29.5,P0,BLOCKED,M29-QA-502,planning/WAVE_29_5_PLAN.md,planning/progress/2026-12-29/wave29-5-contract/ACCEPTANCE.csv,按批次同步 · 待 DEV-IV 批准或补齐签审
+M29-GOV-501,冻结可比较基线与签审边界,orchestrator,29.5,P0,DONE,M29-QA-002,planning/WAVE_29_5_PLAN.md,planning/progress/2026-12-29/wave29-5/M29-GOV-501/REVIEW.md,第 I 批 · W29-51-01~04 4/4 PASS（独审建议通过）· 随 PR #175 合入 develop@432c1a5
+M29-QA-501,冻结双任务行为与故障对照,qa,29.5,P0,DONE,M29-GOV-501,planning/WAVE_29_5_PLAN.md,planning/progress/2026-12-29/wave29-5/M29-QA-501/REVIEW.md,第 I 批 · W29-52-01~04 4/4 PASS（21/21 变异检出；独审建议通过）· 随 PR #175 合入 develop@432c1a5
+M29-BE-501,让能力探测和实际装配共用注册表,backend,29.5,P0,DONE,M29-QA-501,planning/WAVE_29_5_PLAN.md,planning/progress/2026-12-29/wave29-5/M29-BE-501/REVIEW.md,第 II 批 · W29-53-01~04 4/4 PASS（独审建议通过）· 随 PR #176 合入 develop@49619cd（默认关闭）
+M29-FE-501,按已创建的任务类型校验等待与恢复,frontend,29.5,P0,DONE,M29-QA-501,planning/WAVE_29_5_PLAN.md,planning/progress/2026-12-29/wave29-5/M29-FE-501/REVIEW.md,第 II 批 · W29-54-01~04 4/4 PASS（独审建议通过）· 随 PR #176 合入 develop@49619cd（默认关闭）
+M29-BE-502,提取共用生命周期并先迁移 prepare,backend,29.5,P0,DONE,M29-BE-501/M29-FE-501,planning/WAVE_29_5_PLAN.md,planning/progress/2026-12-29/wave29-5/M29-BE-502/REVIEW.md,第 III 批 · W29-55-01~04 4/4 PASS（R3 独审建议通过）· 随 PR #177 合入 develop@0631267（默认关闭）
+M29-BE-503,迁移 audit 并验证混合任务的并发边界,backend,29.5,P0,DONE,M29-BE-502,planning/WAVE_29_5_PLAN.md,planning/progress/2026-12-29/wave29-5/M29-BE-503/REVIEW.md,第 III 批 · W29-56-01~04 4/4 PASS（R2 独审建议通过）· 随 PR #177 合入 develop@0631267（默认关闭）
+M29-QA-502,贯通应用入口、客户端和构建矩阵,qa,29.5,P0,DONE,M29-BE-503,planning/WAVE_29_5_PLAN.md,planning/progress/2026-12-29/wave29-5/M29-QA-502/REVIEW.md,第 IV 批 · W29-57-01~04 4/4 PASS（双 ABI 冻结 30/30 变异；R2 独审建议通过；GUI 冷启未验）· 随 PR #178 合入 develop@96ee7e8
+M29-QA-503,独立重放、回退演练与 Wave30 交接,qa,29.5,P0,DONE,M29-QA-502,planning/WAVE_29_5_PLAN.md,planning/ccr/CCR-037/HANDOFF.md,第 IV 批 · W29-58-01~04 4/4 PASS（G0-G4 独立重放与三级回退通过；终审建议通过）· 随 PR #178 合入 develop@96ee7e8
