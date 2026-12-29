@@ -203,6 +203,64 @@ async function run() {
     );
     assert(staleIntRes.ok === false && staleIntRes.code === 'stale', 'cleared link intent must fail stale');
 
+    currentStep = 'hideReopen';
+    // 6b. Hide and reopen floating window during the same meeting -> cleared on hide, fresh link & snapshot on reopen, old link stays stale.
+    const hideBind = await mainWin.webContents.executeJavaScript(
+      `window.copilotBridge.watch.bind({ meetingId: '${meetingId}', watchId: '${watchId}' })`,
+    );
+    const hideJoin1 = await floatingWin.webContents.executeJavaScript(
+      `window.copilotBridge.watch.join({ meetingId: '${meetingId}' })`,
+    );
+    assert(hideBind.ok && hideJoin1.ok, 'hideReopen initial bind/join must succeed');
+    const oldHideLink = hideJoin1.value.link;
+    await waitForEvent(mainWin, `(e) => e.type === 'ready' && e.link === ${JSON.stringify(oldHideLink)}`);
+    floatingWin.hide();
+    host.invalidateFloating();
+    await waitForEvent(floatingWin, `(e) => e.type === 'cleared' && e.link === ${JSON.stringify(oldHideLink)}`);
+    await waitForEvent(mainWin, `(e) => e.type === 'detached' && e.link === ${JSON.stringify(oldHideLink)}`);
+    floatingWin.show();
+    Object.defineProperty(floatingWin, 'isVisible', { value: () => true, configurable: true });
+    const hideJoin2 = await floatingWin.webContents.executeJavaScript(
+      `window.copilotBridge.watch.join({ meetingId: '${meetingId}' })`,
+    );
+    assert(hideJoin2.ok && hideJoin2.value.link !== oldHideLink, 'reopen join must issue a new link');
+    const newHideLink = hideJoin2.value.link;
+    await waitForEvent(mainWin, `(e) => e.type === 'ready' && e.link === ${JSON.stringify(newHideLink)}`);
+    const repubRes = await mainWin.webContents.executeJavaScript(
+      `window.copilotBridge.watch.publish({
+        binding: '${hideBind.value.binding}',
+        link: '${newHideLink}',
+        revision: 1,
+        items: [{ topicId: '${topicId}', question: '重开后最新议题快照', state: 'clear' }],
+      })`,
+    );
+    assert(repubRes.ok === true, 'reopen publish must succeed');
+    const reopenSnap = await waitForEvent(
+      floatingWin,
+      `(e) => e.type === 'snapshot' && e.link === ${JSON.stringify(newHideLink)} && e.revision === 1`,
+    );
+    assert(reopenSnap.items[0].question === '重开后最新议题快照', 'reopen snapshot mismatch');
+    const oldLinkIntent = await floatingWin.webContents.executeJavaScript(
+      `window.copilotBridge.watch.sendIntent({
+        link: '${oldHideLink}',
+        revision: 1,
+        requestId: '${'f'.repeat(32)}',
+        action: 'open_topic',
+        target: '${topicId}',
+      })`,
+    );
+    assert(oldLinkIntent.ok === false && oldLinkIntent.code === 'stale', 'old link after reopen must fail stale');
+    const newLinkIntent = await floatingWin.webContents.executeJavaScript(
+      `window.copilotBridge.watch.sendIntent({
+        link: '${newHideLink}',
+        revision: 1,
+        requestId: '${'1'.repeat(32)}',
+        action: 'open_topic',
+        target: '${topicId}',
+      })`,
+    );
+    assert(newLinkIntent.ok === true, 'new link after reopen must succeed');
+
     currentStep = 'closeFloating';
     // 7. Re-bind, re-join, then destroy floating window -> main receives detached and old link fails publish.
     const bind2 = await mainWin.webContents.executeJavaScript(
@@ -239,6 +297,7 @@ async function run() {
           third_window_events: otherCount,
           intent_routed_to_main: true,
           clear_invalidates_link: true,
+          hide_reopen_rejoins_and_stales_old_link: true,
           floating_close_detaches_and_stales: true,
         },
       }),

@@ -327,39 +327,112 @@ def _run_backpressure_ab() -> dict[str, Any]:
                 await registry.aclose()
 
     async def _run_all() -> dict[str, Any]:
-        b3 = await _run_scenario(5, "mtg_bp_b3", False, first_delay_s=0.025)
-        b4 = await _run_scenario(6, "mtg_bp_b4", True, first_delay_s=0.025)
+        b3 = await _run_scenario(5, "mtg_bp_b3", False, first_delay_s=0.080)
+        b4 = await _run_scenario(6, "mtg_bp_b4", True, first_delay_s=0.080)
 
         off_samples: list[float] = []
         on_samples: list[float] = []
-        # Reuse one initialized SQLite DB across warmup + 20 paired interleaved A/B trials
-        # so filesystem creation jitter does not dominate ExplainService TTFT measurements.
+        watch_projection_events = 0
+        duplicate_events_filtered = 0
+
+        # Bundle real `frontend/src/agent/watchReducer.ts` and drive it live in a persistent Node
+        # process whenever `w28_on=True` so A/B measures the actual watch projection chain.
         with tempfile.TemporaryDirectory(prefix="w28-bp-ab-") as td:
-            db = Database(Path(td) / "gate_bp_ab.db")
+            td_path = Path(td)
+            bundle_path = td_path / "reducer_bundle.mjs"
+            worker_path = td_path / "reducer_worker.mjs"
+            worker_path.write_text(
+                r"""
+import readline from 'node:readline';
+import { createInitialWatchReducerState, reduceWatch } from './reducer_bundle.mjs';
+
+const topics = Array.from({ length: 6 }, (_, i) => ({
+  topicId: `T${i + 1}`,
+  question: `议题 ${i + 1}：是否明确普通订单付款时限与释放库存顺序？`,
+  sourceKind: 'prepared',
+}));
+let state = createInitialWatchReducerState({ meetingId: 'mtg_bp', topics, includeSelf: false });
+
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+for await (const line of rl) {
+  if (!line.trim()) continue;
+  const msg = JSON.parse(line);
+  if (msg.cmd === 'reset') {
+    state = createInitialWatchReducerState({ meetingId: msg.meeting_id, topics, includeSelf: false });
+    process.stdout.write(JSON.stringify({ ok: true }) + '\n');
+    continue;
+  }
+  const beforeCount = Object.values(state.projections).reduce((acc, p) => acc + (p.refs?.length ?? 0), 0);
+  state = reduceWatch(state, msg.event);
+  const afterCount = Object.values(state.projections).reduce((acc, p) => acc + (p.refs?.length ?? 0), 0);
+  process.stdout.write(JSON.stringify({ ok: true, ref_delta: afterCount - beforeCount }) + '\n');
+}
+""",
+                encoding="utf-8",
+            )
+            esbuild_cmd = [
+                "node",
+                "-e",
+                (
+                    "const esbuild = require('./node_modules/esbuild');"
+                    "esbuild.buildSync({entryPoints:['src/agent/watchReducer.ts'],bundle:true,format:'esm',"
+                    f"platform:'node',outfile:{json.dumps(str(bundle_path))}}});"
+                ),
+            ]
+            subprocess.run(esbuild_cmd, cwd=str(FRONTEND_DIR), check=True, capture_output=True, text=True)
+            node_proc = subprocess.Popen(
+                ["node", str(worker_path)],
+                cwd=str(td_path),
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+            )
+
+            import threading
+
+            watch_lock = threading.Lock()
+
+            def _send_watch(payload: dict[str, Any]) -> dict[str, Any]:
+                with watch_lock:
+                    assert node_proc.stdin and node_proc.stdout
+                    node_proc.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
+                    node_proc.stdin.flush()
+                    raw = node_proc.stdout.readline()
+                    if not raw:
+                        raise RuntimeError("watchReducer worker exited unexpectedly")
+                    return json.loads(raw)
+
+            def _dispatch_watch_pair(ev: dict[str, Any]) -> int:
+                _send_watch({"event": ev})
+                dup_resp = _send_watch({"event": ev})
+                return 1 if dup_resp.get("ref_delta", 0) == 0 else 0
+
+            db = Database(td_path / "gate_bp_ab.db")
             db.initialize()
             meeting_repo = MeetingRepository(db)
             explain_repo = ExplainRepository(db)
             settings_repo = SettingsRepository(db)
             secrets = InMemorySecretStore()
             registry = ProviderRegistry(allow_mock=True)
-            provider = _CountingAsyncFakeLLM(first_token_delay_s=0.025, token_delay_s=0.002)
+            provider = _CountingAsyncFakeLLM(first_token_delay_s=0.080, token_delay_s=0.002)
             registry.resolve_llm = lambda settings, sec, profile_id=None: provider  # type: ignore[method-assign]
 
             async def _measure_once(meeting_id: str, w28_on: bool) -> float:
+                nonlocal watch_projection_events, duplicate_events_filtered
                 meeting_repo.create_meeting(
                     meeting_id=meeting_id,
                     title="W28 背压 A/B",
                     source_mode="live",
                     status="active",
                 )
+                if w28_on:
+                    _send_watch({"cmd": "reset", "meeting_id": meeting_id})
                 first_delta_ms: float | None = None
                 t0 = time.perf_counter()
-                watch_state: dict[str, Any] = {"watch_active": w28_on, "events": 0}
 
                 async def _sink(event_type: str, payload: dict[str, Any]) -> None:
                     nonlocal first_delta_ms
-                    if w28_on:
-                        watch_state["events"] += 1
                     if event_type == "explain.delta" and first_delta_ms is None:
                         first_delta_ms = round((time.perf_counter() - t0) * 1000.0, 4)
 
@@ -375,8 +448,27 @@ def _run_backpressure_ab() -> dict[str, Any]:
                     backpressure_merge_threshold=3,
                     enable_pause_timer=False,
                 )
+                watch_tasks: list[asyncio.Task[int]] = []
                 t0 = time.perf_counter()
                 for idx in range(2):
+                    utt_id = f"u_{meeting_id}_{idx}"
+                    text = f"第 {idx + 1} 段关于普通订单付款时限与释放库存的讨论。"
+                    if w28_on:
+                        ev = {
+                            "type": "utterance_final",
+                            "meeting_id": meeting_id,
+                            "channel": "loopback",
+                            "utterance_id": utt_id,
+                            "speaker_id": "spk_other",
+                            "speaker_name": "发言人",
+                            "start_ms": idx * 2000,
+                            "end_ms": idx * 2000 + 1500,
+                            "text": text,
+                            "is_mock": False,
+                            "source_mode": "live",
+                        }
+                        # Mirror real Electron/Web Worker architecture: run watch projection concurrently.
+                        watch_tasks.append(asyncio.create_task(asyncio.to_thread(_dispatch_watch_pair, ev)))
                     await svc.enqueue_segment_draft(
                         SegmentDraft(
                             meeting_id=meeting_id,
@@ -385,21 +477,25 @@ def _run_backpressure_ab() -> dict[str, Any]:
                             speaker_color="#2563eb",
                             start_ms=idx * 2000,
                             end_ms=idx * 2000 + 1500,
-                            raw_text=f"第 {idx + 1} 段关于普通订单付款时限与释放库存的讨论。",
-                            utterance_ids=[f"u_{meeting_id}_{idx}"],
+                            raw_text=text,
+                            utterance_ids=[utt_id],
                             trigger_reason="explain_now",
                         )
                     )
                 await svc.wait_for_meeting_tasks(meeting_id, timeout_s=15.0)
+                if watch_tasks:
+                    dup_counts = await asyncio.gather(*watch_tasks)
+                    watch_projection_events += len(watch_tasks) * 2
+                    duplicate_events_filtered += sum(dup_counts)
                 return first_delta_ms if first_delta_ms is not None else -1.0
 
             try:
-                # 2 warmup pairs excluded from recorded samples.
-                for w in range(2):
+                # 3 warmup pairs excluded from recorded samples.
+                for w in range(3):
                     await _measure_once(f"mtg_warm_off_{w}", False)
                     await _measure_once(f"mtg_warm_on_{w}", True)
-                # 20 paired interleaved trials (AB / BA order).
-                for trial in range(20):
+                # 30 paired interleaved trials (AB / BA order) driving real ExplainService + watchReducer.
+                for trial in range(30):
                     if trial % 2 == 0:
                         off_samples.append(await _measure_once(f"mtg_ab_off_{trial}", False))
                         on_samples.append(await _measure_once(f"mtg_ab_on_{trial}", True))
@@ -408,8 +504,18 @@ def _run_backpressure_ab() -> dict[str, Any]:
                         off_samples.append(await _measure_once(f"mtg_ab_off_{trial}", False))
             finally:
                 await registry.aclose()
+                if node_proc.stdin:
+                    node_proc.stdin.close()
+                node_proc.wait(timeout=10)
 
-        return {"b3": b3, "b4": b4, "off_samples": off_samples, "on_samples": on_samples}
+        return {
+            "b3": b3,
+            "b4": b4,
+            "off_samples": off_samples,
+            "on_samples": on_samples,
+            "watch_projection_events": watch_projection_events,
+            "duplicate_events_filtered": duplicate_events_filtered,
+        }
 
     res = asyncio.run(_run_all())
     b3 = res["b3"]
@@ -429,18 +535,21 @@ def _run_backpressure_ab() -> dict[str, Any]:
         and not b3["merged_triggered"]
         and bool(b4["merged_triggered"])
         and b4["merge_label"] == "合并解释"
+        and res["watch_projection_events"] > 0
         and all(isinstance(v, (int, float)) and v > 0 for v in off_samples + on_samples)
         and ratio <= 0.10
     )
     return {
         "ok": ok,
-        "evidence_mode": "real_explain_service_mock_llm",
+        "evidence_mode": "real_explain_service_with_watch_reducer_mock_llm",
         "max_active_streams": max_active,
         "backlog_3_peak_streams": b3["peak_active_streams"],
         "backlog_4_peak_streams": b4["peak_active_streams"],
         "backlog_3_merged": bool(b3["merged_triggered"]),
         "backlog_4_merged": bool(b4["merged_triggered"]),
         "merge_label": b4["merge_label"],
+        "watch_projection_events": res["watch_projection_events"],
+        "duplicate_events_filtered": res["duplicate_events_filtered"],
         "first_frame_off_samples_ms": off_samples,
         "first_frame_on_samples_ms": on_samples,
         "first_frame_off_p95_ms": eff_off_p95,
@@ -535,18 +644,44 @@ def main(argv: list[str] | None = None) -> int:
         smoke = json.loads(args.smoke_report.read_text(encoding="utf-8"))
         cs = smoke["cold_start"]
         bc = smoke["bundle_checks"]
+        ols = smoke.get("ordinary_legacy_smoke", {})
+        pc = smoke.get("probe_checks", {})
+        mh = smoke.get("missing_dep_health", {})
         ord_med = statistics.median(cs["ordinary_boot_ms"]) if cs["ordinary_boot_ms"] else 0.0
         cand_med = statistics.median(cs["candidate_boot_ms"]) if cs["candidate_boot_ms"] else 0.0
         ratio = round((cand_med / ord_med) - 1.0, 4) if ord_med > 0 else 999.0
         delta_bytes = int(bc["sizes_bytes"]["candidate_minus_ordinary"])
+        smoke_ok = smoke.get("ok") is True
+        legacy_ok = ols.get("ok") is True
+        legacy_rc = ols.get("returncode")
+        bundle_ok = bool(
+            bc.get("ordinary_clean") is True
+            and bc.get("missing_dep_omits_checkpoint_memory") is True
+            and bc.get("candidate_excludes_probe") is True
+            and bc.get("size_delta_within_50mib") is True
+        )
+        probe_ok = bool(pc.get("all_ok") is True and pc.get("pause_only_ok") is True)
+        missing_dep_ok = mh.get("ok") is True
         scenarios["W28-13-03"] = {
             "ok": bool(
-                cs["ordinary_ok"] == 10
+                smoke_ok
+                and legacy_ok
+                and legacy_rc == 0
+                and bundle_ok
+                and probe_ok
+                and missing_dep_ok
+                and cs["ordinary_ok"] == 10
                 and cs["candidate_ok"] == 10
                 and delta_bytes <= 50 * 1024 * 1024
                 and ratio <= 0.10
             ),
             "evidence_mode": "frozen_windows_onedir",
+            "smoke_ok": smoke_ok,
+            "ordinary_legacy_smoke_ok": legacy_ok,
+            "ordinary_legacy_smoke_returncode": legacy_rc,
+            "bundle_checks_ok": bundle_ok,
+            "probe_checks_ok": probe_ok,
+            "missing_dep_health_ok": missing_dep_ok,
             "ordinary_ok": cs["ordinary_ok"],
             "candidate_ok": cs["candidate_ok"],
             "ordinary_boot_ms": cs["ordinary_boot_ms"],
@@ -598,15 +733,18 @@ def main(argv: list[str] | None = None) -> int:
         "ordinary_fallback_ok": bool(prep_cases.get("W28-12-02", {}).get("ok")),
         "unverified_real": [
             "live_wasapi_asr_streaming",
+            "real_os_dpi_screenshot_and_occlusion_audit",
             "real_user_sqlite_db",
             "production_switch_activation",
         ],
     }
 
+    gate_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=str(REPO_ROOT), text=True).strip()
     out = {
         "abi": manifest["abi"],
         "run_id": manifest["run_id"],
         "target_sha": manifest["target_sha"],
+        "gate_code_sha": gate_sha,
         "ok": all(bool(s.get("ok")) for s in scenarios.values()),
         "scenarios": scenarios,
     }

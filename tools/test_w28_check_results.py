@@ -16,10 +16,11 @@ _SPEC.loader.exec_module(_MOD)
 
 
 def _valid_fixture() -> tuple[dict, dict]:
-    manifest = {"abi": "cp313", "run_id": "w28-unit-001"}
+    sha = "a" * 40
+    manifest = {"abi": "cp313", "run_id": "w28-unit-001", "target_sha": sha}
     samples_1000 = [0.5] * 1000
-    off_samples = [25.0 + (i * 0.1) for i in range(12)]
-    on_samples = [25.5 + (i * 0.1) for i in range(12)]
+    off_samples = [85.0 + (i * 0.1) for i in range(30)]
+    on_samples = [85.5 + (i * 0.1) for i in range(30)]
     off_p95 = _MOD._pct(off_samples, 95.0)
     on_p95 = _MOD._pct(on_samples, 95.0)
     bp_ratio = round((on_p95 / off_p95) - 1.0, 4)
@@ -44,6 +45,8 @@ def _valid_fixture() -> tuple[dict, dict]:
     results = {
         "abi": "cp313",
         "run_id": "w28-unit-001",
+        "target_sha": sha,
+        "gate_code_sha": sha,
         "ok": True,
         "scenarios": {
             "W28-13-01": {
@@ -64,11 +67,15 @@ def _valid_fixture() -> tuple[dict, dict]:
             },
             "W28-13-02": {
                 "ok": True,
-                "evidence_mode": "real_explain_service_mock_llm",
+                "evidence_mode": "real_explain_service_with_watch_reducer_mock_llm",
                 "max_active_streams": 2,
+                "backlog_3_peak_streams": 2,
+                "backlog_4_peak_streams": 2,
                 "backlog_3_merged": False,
                 "backlog_4_merged": True,
                 "merge_label": "合并解释",
+                "watch_projection_events": 120,
+                "duplicate_events_filtered": 60,
                 "first_frame_off_samples_ms": off_samples,
                 "first_frame_on_samples_ms": on_samples,
                 "first_frame_off_p95_ms": off_p95,
@@ -78,6 +85,12 @@ def _valid_fixture() -> tuple[dict, dict]:
             "W28-13-03": {
                 "ok": True,
                 "evidence_mode": "frozen_windows_onedir",
+                "smoke_ok": True,
+                "ordinary_legacy_smoke_ok": True,
+                "ordinary_legacy_smoke_returncode": 0,
+                "bundle_checks_ok": True,
+                "probe_checks_ok": True,
+                "missing_dep_health_ok": True,
                 "ordinary_ok": 10,
                 "candidate_ok": 10,
                 "ordinary_boot_ms": ord_boot,
@@ -99,13 +112,14 @@ def _valid_fixture() -> tuple[dict, dict]:
                 "stale_resume_rejected": True,
                 "cancel_and_empty_clean": True,
                 "stop_unblocked_verified_in_vitest": True,
+                "stop_unblocked_vitest": {"ok": True, "returncode": 0},
             },
             "W28-13-06": {
                 "ok": True,
                 "evidence_mode": "offline_gate_and_frozen_fallback",
-                "architecture_gate": {"ok": True},
-                "fixture_mutations": {"ok": True},
-                "watch_windows_static": {"ok": True},
+                "architecture_gate": {"ok": True, "returncode": 0},
+                "fixture_mutations": {"ok": True, "returncode": 0},
+                "watch_windows_static": {"ok": True, "returncode": 0},
                 "ordinary_fallback_ok": True,
                 "unverified_real": ["live_wasapi_asr_streaming"],
             },
@@ -119,17 +133,19 @@ class TestW28CheckResults(unittest.TestCase):
         results, manifest = _valid_fixture()
         self.assertEqual(_MOD.score_results(results, manifest), [])
         muts = _MOD._run_mutations(results, manifest)
-        self.assertGreaterEqual(len(muts), 9)
+        self.assertGreaterEqual(len(muts), 14)
         for m in muts:
             with self.subTest(mutation=m["mutation"]):
                 self.assertTrue(m["detected"], f"Mutation {m['mutation']} missed: {m['errors']}")
 
-    def test_rejects_run_id_and_top_level_ok_mismatch(self) -> None:
+    def test_rejects_run_id_target_sha_and_top_level_ok_mismatch(self) -> None:
         results, manifest = _valid_fixture()
         results["run_id"] = "wrong-run"
+        results["target_sha"] = "b" * 40
         results["scenarios"]["W28-13-06"]["ok"] = False
         errs = _MOD.score_results(results, manifest)
         self.assertIn("RUN_ID_MISMATCH", errs)
+        self.assertIn("TARGET_SHA_MISMATCH", errs)
         self.assertIn("TOP_LEVEL_OK_MISMATCH", errs)
 
 

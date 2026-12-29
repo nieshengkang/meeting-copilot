@@ -195,8 +195,10 @@ describe('W28-13-04 real 24-cell UI matrix (jsdom component render)', () => {
           const controlsReachable = interactive.length > 0;
           let focusVisible = false;
           if (interactive.length > 0) {
-            interactive[0].focus();
-            focusVisible = document.activeElement === interactive[0];
+            focusVisible = interactive.every((el) => {
+              el.focus();
+              return document.activeElement === el;
+            });
           }
           const bodyText = (root.textContent ?? '').trim();
           const inputValues = Array.from(root.querySelectorAll<HTMLInputElement>('input')).map((el) => el.value);

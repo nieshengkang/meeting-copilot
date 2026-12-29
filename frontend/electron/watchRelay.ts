@@ -193,6 +193,12 @@ export class WatchRelayHost {
     const oldLink = this.activeLink;
     const oldBinding = this.activeBinding;
     this.activeLink = null;
+    if (oldLink) {
+      this.sendTo(this.getFloatingWindow(), this.floatingUrl, {
+        type: 'cleared',
+        link: oldLink.link,
+      });
+    }
     if (oldLink && oldBinding) {
       this.sendTo(this.getMainWindow(), this.mainUrl, {
         type: 'detached',

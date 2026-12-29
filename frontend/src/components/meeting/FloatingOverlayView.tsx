@@ -148,14 +148,53 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
       watchSubRef.current = null;
       return;
     }
+    let active = true;
     const sub = createFloatingWatchSubscriber();
     watchSubRef.current = sub;
-    const unsubSnap = sub.onSnapshot((items) => setWatchItems(items));
-    const unsubClear = sub.onCleared(() => setWatchItems([]));
-    void sub.join(meetingId);
+    const unsubSnap = sub.onSnapshot((items) => {
+      if (active) setWatchItems(items);
+    });
+    const unsubClear = sub.onCleared(() => {
+      if (active) setWatchItems([]);
+    });
+
+    const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    const rejoinIfVisible = () => {
+      if (!active || isHidden() || sub.isJoined()) return;
+      void sub.join(meetingId);
+    };
+    const handleVisibilityChange = () => {
+      if (!active) return;
+      if (isHidden()) {
+        setWatchItems([]);
+        void sub.clear();
+      } else {
+        rejoinIfVisible();
+      }
+    };
+    const handleFocus = () => {
+      rejoinIfVisible();
+    };
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('focus', handleFocus);
+    }
+    rejoinIfVisible();
+
     return () => {
+      active = false;
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('focus', handleFocus);
+      }
       unsubSnap();
       unsubClear();
+      setWatchItems([]);
       void sub.clear();
       if (watchSubRef.current === sub) watchSubRef.current = null;
     };

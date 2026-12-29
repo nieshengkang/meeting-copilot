@@ -27,6 +27,7 @@ REQUIRED_SCENARIOS = (
 )
 FORBIDDEN_FAKE_REAL_MODES = frozenset({"real_meeting", "real_wasapi", "real_user_db", "production_live"})
 FORBIDDEN_TOY_MODES = frozenset({"synthetic_ab_model", "synthetic_dom_audit", "toy", "prefilled"})
+ALLOWED_BP_MODES = frozenset({"real_explain_service_with_watch_reducer_mock_llm"})
 EXPECTED_UI_COMBOS = frozenset(
     (s, vp, sc)
     for s in ("prepare", "watch", "wrap", "watch-dark")
@@ -56,6 +57,10 @@ def score_results(results: dict[str, Any], manifest: dict[str, Any]) -> list[str
         errors.append("RUN_ID_MISMATCH")
     if results.get("abi") != manifest.get("abi"):
         errors.append("ABI_MISMATCH")
+    res_sha = results.get("target_sha")
+    man_sha = manifest.get("target_sha")
+    if not isinstance(res_sha, str) or not res_sha or res_sha != man_sha:
+        errors.append("TARGET_SHA_MISMATCH")
 
     scenarios = results.get("scenarios")
     if not isinstance(scenarios, dict):
@@ -112,20 +117,36 @@ def score_results(results: dict[str, Any], manifest: dict[str, Any]) -> list[str
                 if re_p95 > 500.0 or r.get("dup_refs") != 0 or r.get("missed_corrections") != 0:
                     errors.append(f"W28-13-01:THRESHOLD_FAIL:{idx}")
 
-    # Independently recompute W28-13-02 real ExplainService backpressure & TTFT ratio
+    # Independently recompute W28-13-02 real ExplainService + watchReducer backpressure & TTFT ratio
     s2 = scenarios.get("W28-13-02")
     if isinstance(s2, dict):
-        if s2.get("evidence_mode") != "real_explain_service_mock_llm":
+        if s2.get("evidence_mode") not in ALLOWED_BP_MODES:
             errors.append("W28-13-02:BAD_EVIDENCE_MODE")
         max_active = s2.get("max_active_streams")
+        b3_peak = s2.get("backlog_3_peak_streams")
+        b4_peak = s2.get("backlog_4_peak_streams")
         if not isinstance(max_active, int) or isinstance(max_active, bool) or not (1 <= max_active <= 2):
             errors.append("W28-13-02:CONCURRENCY_BREACH")
+        if not isinstance(b3_peak, int) or isinstance(b3_peak, bool) or not (1 <= b3_peak <= 2):
+            errors.append("W28-13-02:BACKLOG3_PEAK_BREACH")
+        if not isinstance(b4_peak, int) or isinstance(b4_peak, bool) or not (1 <= b4_peak <= 2):
+            errors.append("W28-13-02:BACKLOG4_PEAK_BREACH")
+        if (
+            isinstance(max_active, int)
+            and isinstance(b3_peak, int)
+            and isinstance(b4_peak, int)
+            and max_active != max(b3_peak, b4_peak)
+        ):
+            errors.append("W28-13-02:PEAK_SUMMARY_MISMATCH")
         if s2.get("backlog_3_merged") is not False:
             errors.append("W28-13-02:BACKLOG3_MERGED")
         if s2.get("backlog_4_merged") is not True:
             errors.append("W28-13-02:BACKLOG4_NOT_MERGED")
         if s2.get("merge_label") != "合并解释":
             errors.append("W28-13-02:MISSING_MERGE_LABEL")
+        wp_events = s2.get("watch_projection_events")
+        if not isinstance(wp_events, int) or isinstance(wp_events, bool) or wp_events <= 0:
+            errors.append("W28-13-02:MISSING_WATCH_PROJECTION_EVENTS")
         off_raw = s2.get("first_frame_off_samples_ms", [])
         on_raw = s2.get("first_frame_on_samples_ms", [])
         if not isinstance(off_raw, list) or len(off_raw) < 10 or not all(_is_finite_num(x) and float(x) > 0.0 for x in off_raw):
@@ -145,9 +166,20 @@ def score_results(results: dict[str, Any], manifest: dict[str, Any]) -> list[str
             if ratio > 0.10:
                 errors.append("W28-13-02:THRESHOLD_FAIL")
 
-    # Independently recompute W28-13-03 cold-start & size delta
+    # Independently recompute W28-13-03 cold-start, size delta & source smoke integrity
     s3 = scenarios.get("W28-13-03")
     if isinstance(s3, dict):
+        for field in (
+            "smoke_ok",
+            "ordinary_legacy_smoke_ok",
+            "bundle_checks_ok",
+            "probe_checks_ok",
+            "missing_dep_health_ok",
+        ):
+            if s3.get(field) is not True:
+                errors.append(f"W28-13-03:SOURCE_SMOKE_FAILED:{field}")
+        if s3.get("ordinary_legacy_smoke_returncode") != 0 or isinstance(s3.get("ordinary_legacy_smoke_returncode"), bool):
+            errors.append("W28-13-03:LEGACY_SMOKE_NONZERO")
         if s3.get("ordinary_ok") != 10:
             errors.append("W28-13-03:ORDINARY_OK_COUNT")
         if s3.get("candidate_ok") != 10:
@@ -216,21 +248,34 @@ def score_results(results: dict[str, Any], manifest: dict[str, Any]) -> list[str
             if seen_combos != EXPECTED_UI_COMBOS:
                 errors.append("W28-13-04:COMBO_COVERAGE_MISMATCH")
 
-    # Verify W28-13-05 sub-checks
+    # Verify W28-13-05 sub-checks including command result & exit code
     s5 = scenarios.get("W28-13-05")
     if isinstance(s5, dict):
         for field in ("stale_resume_rejected", "cancel_and_empty_clean", "stop_unblocked_verified_in_vitest"):
             if s5.get(field) is not True:
                 errors.append(f"W28-13-05:SUBCHECK_FAILED:{field}")
+        stop_cmd = s5.get("stop_unblocked_vitest")
+        if (
+            not isinstance(stop_cmd, dict)
+            or stop_cmd.get("ok") is not True
+            or stop_cmd.get("returncode") != 0
+            or isinstance(stop_cmd.get("returncode"), bool)
+        ):
+            errors.append("W28-13-05:STOP_VITEST_CMD_FAILED")
 
-    # Verify W28-13-06 sub-checks and unverified_real disclosure
+    # Verify W28-13-06 sub-checks, exit codes, and unverified_real disclosure
     s6 = scenarios.get("W28-13-06")
     if isinstance(s6, dict):
         if not s6.get("unverified_real"):
             errors.append("W28-13-06:MISSING_UNVERIFIED_REAL_DISCLOSURE")
         for nested in ("architecture_gate", "fixture_mutations", "watch_windows_static"):
             sub = s6.get(nested)
-            if not isinstance(sub, dict) or sub.get("ok") is not True:
+            if (
+                not isinstance(sub, dict)
+                or sub.get("ok") is not True
+                or sub.get("returncode") != 0
+                or isinstance(sub.get("returncode"), bool)
+            ):
                 errors.append(f"W28-13-06:SUBCHECK_FAILED:{nested}")
         if s6.get("ordinary_fallback_ok") is not True:
             errors.append("W28-13-06:SUBCHECK_FAILED:ordinary_fallback_ok")
@@ -302,6 +347,35 @@ def _run_mutations(results: dict[str, Any], manifest: dict[str, Any]) -> list[di
         "cold_start_partial_failure",
         lambda m: m["scenarios"]["W28-13-03"].__setitem__("candidate_ok", 9),
         "W28-13-03:CANDIDATE_OK_COUNT",
+    )
+    _check(
+        "wrong_target_sha",
+        lambda m: m.__setitem__("target_sha", "f" * 40),
+        "TARGET_SHA_MISMATCH",
+    )
+    _check(
+        "backlog_4_peak_breach",
+        lambda m: m["scenarios"]["W28-13-02"].__setitem__("backlog_4_peak_streams", 3),
+        "W28-13-02:BACKLOG4_PEAK_BREACH",
+    )
+    _check(
+        "stop_cmd_ok_false",
+        lambda m: m["scenarios"]["W28-13-05"]["stop_unblocked_vitest"].__setitem__("ok", False),
+        "W28-13-05:STOP_VITEST_CMD_FAILED",
+    )
+    _check(
+        "stop_cmd_nonzero_rc",
+        lambda m: m["scenarios"]["W28-13-05"]["stop_unblocked_vitest"].__setitem__("returncode", 1),
+        "W28-13-05:STOP_VITEST_CMD_FAILED",
+    )
+    _check(
+        "smoke_legacy_failed",
+        lambda m: m["scenarios"]["W28-13-03"].update({
+            "smoke_ok": False,
+            "ordinary_legacy_smoke_ok": False,
+            "ordinary_legacy_smoke_returncode": 1,
+        }),
+        "W28-13-03:SOURCE_SMOKE_FAILED:smoke_ok",
     )
     return out
 
