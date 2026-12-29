@@ -49,6 +49,7 @@
 | `APP` | Stage 2 | **已批准** | 人工 CTO / `2026-12-29` | `fee8e45e0305ab15993dad198e43827fffad4ecf`（`backend/app/main.py` 限 Agent 启动装配；不改监听/鉴权/音频/数据库/原服务启动） |
 | `DEV-II` | Stage 2 | **已批准** | 人工 CTO / `2026-12-29` | `432c1a5bfa5213da0cf8cbb4e2aa58f0d3f28de9`（PR #175 合入 `develop`；仅限 `M29-BE-501`、`M29-FE-501`；禁止提前改 `runner.py`） |
 | `TEST-SYNC-II` | Stage 2 补充 | **已批准** | 人工 CTO / `2026-12-29` | 人工 CTO 明确「授权」同步 2 个历史测试文件以对齐 `W29-53-02` / `W29-54-03`：`backend/tests/test_m28_be_003.py`（仅 2 个异常脱敏单测补充 `probe_prepare_runtime` mock）、`frontend/tests/m29-fe-001.test.tsx`（仅 2 处 `U3` 快捷测试块改为完整 `create → submit → WAITING_INPUT → resume` 流程）；零额外产品文件扩权 |
+| `REVIEW-FIX-II` | Stage 2 补充 | **已批准** | 人工 CTO / `2026-12-29` | 人工 CTO 指示按上一轮第 1、2、3 步依次执行：修复 `BE-M1`（`routes_agent.py` 统一整组 `is_runtime_available()`）、`FE-M1`/`FE-L1`/`FE-L4`（`apiClient.ts` `agentSessionMaxGen` 拦迟到低代创建 + `DONE` 守卫 + `SESS_B` 隔离断言）、以及 Windows CRLF LF-归一化（`tools/eval/w29_5/check_cases.py`、`tools/test_w29_5_cases.py`），随后推送提 PR、CI 全绿合入并签审 `DEV-III` |
 | `DEV-III`、`DEV-IV`、`MERGE`、`W30` | Stage 3–5 | **待审** | — | 禁止越批开工 |
 | `REAL`、`RELEASE` | 独立 | **不在本波** | — | 合成验证不计入 `CCR-030 B3` 真实留出，禁止启用生产开关或合并 `main` |
 

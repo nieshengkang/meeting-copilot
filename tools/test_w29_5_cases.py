@@ -41,7 +41,7 @@ def _load_checker():
 
 
 def _load_docs():
-    sha = hashlib.sha256(CASES_PATH.read_bytes()).hexdigest()
+    sha = hashlib.sha256(CASES_PATH.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
     cases_doc = json.loads(CASES_PATH.read_text(encoding="utf-8"))
     expected_doc = json.loads(EXPECTED_PATH.read_text(encoding="utf-8"))
     return sha, cases_doc, expected_doc

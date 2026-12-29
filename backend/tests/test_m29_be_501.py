@@ -540,6 +540,13 @@ def test_w29_53_02_missing_component_and_probe_failure_fail_closed() -> None:
                 assert r_a.status_code == 404
                 assert r_a.json()["error"]["code"] == "NOT_FOUND"
             else:
+                r_p = client.post(
+                    "/api/v1/agent/tasks",
+                    headers=_headers(secrets.token_hex(16)),
+                    json=_prepare_create_body(mat, prep_snap),
+                )
+                assert r_p.status_code == 503
+                assert r_p.json()["error"]["code"] == "AGENT_UNAVAILABLE"
                 r_a = client.post(
                     "/api/v1/agent/tasks",
                     headers=_headers(secrets.token_hex(16)),

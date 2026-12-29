@@ -455,11 +455,29 @@ describe('M29-FE-501 typed client binding and wait/resume validation', () => {
       client.submitAgentCandidates(SESS_A, TASK_2, { generation: 2, snapshot: SNAP_2, items: makeAuditItems(7) }),
     ).rejects.toThrow(AgentContractError);
 
-    // Disconnect (network failure) clears ONLY that session's binding
+    // Late lower-generation createAgentTask(v3, gen=1) arriving after v4(gen=2) must NOT bind v3 or overwrite v4
+    let resolveLateCreateV3!: (res: Response) => void;
+    const lateCreateV3 = new Promise<Response>((resolve) => {
+      resolveLateCreateV3 = resolve;
+    });
+    const cLateCreate = makeClient([
+      () => lateCreateV3,
+      () => jsonResp({ task_id: TASK_2, generation: 2, state: 'RUNNING', snapshot: SNAP_2 }, 201),
+    ]);
+    const pCreateV3 = cLateCreate.client.createAgentTask(SESS_A, auditCreate(1, SNAP_1, 'doc_v3'));
+    await cLateCreate.client.createAgentTask(SESS_A, auditCreate(2, SNAP_2, 'doc_v4'));
+    resolveLateCreateV3(jsonResp({ task_id: TASK_1, generation: 1, state: 'RUNNING', snapshot: SNAP_1 }, 201));
+    await pCreateV3;
+    await expect(
+      cLateCreate.client.submitAgentCandidates(SESS_A, TASK_1, { generation: 1, snapshot: SNAP_1, items: makeAuditItems(7) }),
+    ).rejects.toThrow(AgentContractError);
+
+    // Disconnect (network failure) clears ONLY SESS_A binding; SESS_B remains usable
     const qDisc = makeClient([
       () => jsonResp({ task_id: TASK_1, generation: 1, state: 'RUNNING', snapshot: SNAP_1 }, 201),
       () => jsonResp({ task_id: TASK_2, generation: 1, state: 'RUNNING', snapshot: SNAP_1 }, 201),
       () => Promise.reject(new ApiClientError('down', 0, 'NETWORK_ERROR')),
+      () => jsonResp({ task_id: TASK_2, generation: 1, state: 'WAITING_INPUT' }),
     ]);
     await qDisc.client.createAgentTask(SESS_A, auditCreate(1));
     await qDisc.client.createAgentTask(SESS_B, auditCreate(1));
@@ -467,8 +485,15 @@ describe('M29-FE-501 typed client binding and wait/resume validation', () => {
     await expect(
       qDisc.client.submitAgentCandidates(SESS_A, TASK_1, { generation: 1, snapshot: SNAP_1, items: makeAuditItems(7) }),
     ).rejects.toThrow(AgentContractError);
+    // SESS_B binding is still alive after SESS_A disconnect
+    const sessBSub = await qDisc.client.submitAgentCandidates(SESS_B, TASK_2, {
+      generation: 1,
+      snapshot: SNAP_1,
+      items: makeAuditItems(7),
+    });
+    expect(sessBSub.state).toBe('WAITING_INPUT');
 
-    // Explicit session clear removes only SESS_B bindings
+    // Explicit session clear removes SESS_B binding
     qDisc.client.clearAgentSessionBindings(SESS_B);
     await expect(
       qDisc.client.submitAgentCandidates(SESS_B, TASK_2, { generation: 1, snapshot: SNAP_1, items: makeAuditItems(7) }),

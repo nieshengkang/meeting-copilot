@@ -269,6 +269,7 @@ export class LocalCoreApiClient {
       waitingSlots?: readonly number[];
     }
   >();
+  private readonly agentSessionMaxGen = new Map<string, number>();
 
   constructor(config: ApiClientConfig) {
     this.baseUrl = normalizeBaseUrl(config.baseUrl);
@@ -1338,18 +1339,34 @@ export class LocalCoreApiClient {
     generation: number,
   ): void {
     const prefix = `${sessionId}:`;
+    const key = `${prefix}${taskId}`;
+    const maxGen = this.agentSessionMaxGen.get(sessionId) ?? 0;
+    if (generation < maxGen) {
+      return;
+    }
+    const existing = this.agentTaskKinds.get(key);
+    if (existing && existing.generation > generation) {
+      return;
+    }
+    if (this.agentSessionMaxGen.size >= 256 && !this.agentSessionMaxGen.has(sessionId)) {
+      const oldestSession = this.agentSessionMaxGen.keys().next().value;
+      if (oldestSession !== undefined) {
+        this.agentSessionMaxGen.delete(oldestSession);
+      }
+    }
+    this.agentSessionMaxGen.set(sessionId, generation);
     for (const [k, entry] of this.agentTaskKinds) {
       if (k.startsWith(prefix) && entry.generation < generation) {
         this.agentTaskKinds.delete(k);
       }
     }
-    if (this.agentTaskKinds.size >= 256) {
+    if (this.agentTaskKinds.size >= 256 && !this.agentTaskKinds.has(key)) {
       const oldestKey = this.agentTaskKinds.keys().next().value;
       if (oldestKey !== undefined) {
         this.agentTaskKinds.delete(oldestKey);
       }
     }
-    this.agentTaskKinds.set(`${prefix}${taskId}`, { kind, generation });
+    this.agentTaskKinds.set(key, { kind, generation });
   }
 
   private clearAgentBindingOnTerminalError(key: string, err: unknown, expectedGeneration?: number): void {
@@ -1372,8 +1389,10 @@ export class LocalCoreApiClient {
   clearAgentSessionBindings(sessionId?: string): void {
     if (sessionId === undefined) {
       this.agentTaskKinds.clear();
+      this.agentSessionMaxGen.clear();
       return;
     }
+    this.agentSessionMaxGen.delete(sessionId);
     const prefix = `${sessionId}:`;
     for (const k of this.agentTaskKinds.keys()) {
       if (k.startsWith(prefix)) {
@@ -1466,7 +1485,9 @@ export class LocalCoreApiClient {
       throw new AgentContractError();
     }
     if (submitted.state === 'DONE') {
-      this.agentTaskKinds.delete(key);
+      if (this.agentTaskKinds.get(key) === bound) {
+        this.agentTaskKinds.delete(key);
+      }
     } else {
       const current = this.agentTaskKinds.get(key);
       if (current && current.generation === payload.generation) {

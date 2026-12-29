@@ -75,7 +75,7 @@ HEX_LEAK_RE = re.compile(r"\b[0-9a-f]{32}\b|\b[0-9a-f]{64}\b")
 
 
 def _sha256_file(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
 def _contains_forbidden_keys(obj: Any, forbidden: set[str]) -> list[str]:

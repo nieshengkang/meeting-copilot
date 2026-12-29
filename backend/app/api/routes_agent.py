@@ -160,7 +160,7 @@ class AgentRoutesMiddleware:
         if self._registry is not None:
             if not self._registry.is_kind_enabled(kind):
                 raise AgentError(404, AgentErrorCode.NOT_FOUND)
-            if not self._registry.is_kind_available(kind):
+            if not self._registry.is_runtime_available():
                 raise AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
