@@ -592,3 +592,345 @@ def test_w29_55_04_active_30s_wait_120s_resume_30s_hung_graph_and_silent_c4_evic
         await runner_evict.shutdown()
 
     asyncio.run(_run())
+
+
+def test_b1_concurrent_cleanup_waits_and_retains_slot_on_failure() -> None:
+    async def _run() -> None:
+        clock = _FakeClock()
+        close_entered = asyncio.Event()
+        close_release = asyncio.Event()
+
+        async def _slow_fail_close() -> bool:
+            close_entered.set()
+            await close_release.wait()
+            return False
+
+        async def _ok_scope(_s: Any, _snap: str, _d: float) -> None:
+            return None
+
+        async def _ok_cand(_s: Any, _snap: str, _i: Any, _d: float) -> None:
+            return None
+
+        g = _ControlledGraph(on_close=_slow_fail_close)
+        runner = AgentTaskRunner(
+            scope_verifier=_ok_scope,
+            candidate_verifier=_ok_cand,
+            graph_factory=lambda _g: g,
+            clock=clock,
+        )
+        t1 = await runner.create_task(
+            session_id=SESS_A, request_id=REQ_1, kind="prepare", generation=1, scope=SCOPE_A, snapshot=SNAP_A
+        )
+        await runner.submit_candidates(
+            session_id=SESS_A, task_id=t1.task_id, generation=1, snapshot=SNAP_A, items=_candidates(1)
+        )
+        rec = runner._tasks[t1.task_id]
+
+        c1 = asyncio.create_task(runner._run_cleanup_sync(rec))
+        await close_entered.wait()
+        c2 = asyncio.create_task(runner._run_cleanup_sync(rec))
+        await asyncio.sleep(0)
+        # Second caller MUST wait for in-flight aclose() and keep slot occupied!
+        assert not c2.done()
+        assert runner.active_count == 1
+
+        close_release.set()
+        ok1, ok2 = await asyncio.gather(c1, c2)
+        assert ok1 is False and ok2 is False
+        assert runner.active_count == 1
+        assert runner.is_disabled is True
+        assert g.close_calls == 1
+
+    asyncio.run(_run())
+
+
+def test_b2_retention_arm_does_not_leak_other_expired_tasks() -> None:
+    async def _run() -> None:
+        clock = _FakeClock()
+
+        async def _ok_scope(_s: Any, _snap: str, _d: float) -> None:
+            return None
+
+        async def _ok_cand(_s: Any, _snap: str, _i: Any, _d: float) -> None:
+            return None
+
+        async def _advance_close_a() -> bool:
+            clock.advance_ms(40_000)  # Exceeds both terminal TTL and B's 30s active budget
+            return True
+
+        g_a = _ControlledGraph(on_close=_advance_close_a)
+        g_b = _ControlledGraph()
+        graphs = [g_a, g_b]
+
+        runner = AgentTaskRunner(
+            scope_verifier=_ok_scope,
+            candidate_verifier=_ok_cand,
+            graph_factory=lambda _g: graphs.pop(0),
+            clock=clock,
+            terminal_ttl_ms=30_000,
+        )
+        ta = await runner.create_task(
+            session_id=SESS_A, request_id=REQ_1, kind="prepare", generation=1, scope=SCOPE_A, snapshot=SNAP_A
+        )
+        await runner.submit_candidates(
+            session_id=SESS_A, task_id=ta.task_id, generation=1, snapshot=SNAP_A, items=_candidates(1)
+        )
+        tb = await runner.create_task(
+            session_id=SESS_B, request_id=REQ_1, kind="prepare", generation=1, scope=SCOPE_A, snapshot=SNAP_A
+        )
+        await runner.submit_candidates(
+            session_id=SESS_B, task_id=tb.task_id, generation=1, snapshot=SNAP_A, items=_candidates(1)
+        )
+        # Cancel A; A's slow close advances clock past TTL. B must NOT be transitioned/leaked inside A's close!
+        await runner.cancel_task(session_id=SESS_A, task_id=ta.task_id, generation=1)
+        assert ta.task_id not in runner._tasks
+        # Now clock is past B's 120s wait only if we advance 90s more; simulate B's op timeout too.
+        clock.advance_ms(90_000)
+        st_b = await runner.get_status(session_id=SESS_B, task_id=tb.task_id, generation=1)
+        assert st_b.state == "EXPIRED"
+        assert g_b.close_calls == 1
+        assert runner.active_count == 0
+        await runner.shutdown()
+
+    asyncio.run(_run())
+
+
+def test_h1_m3_higher_gen_waits_on_terminal_cleaning_task_and_reserves_slot() -> None:
+    async def _run() -> None:
+        clock = _FakeClock()
+        close_entered = asyncio.Event()
+        close_release = asyncio.Event()
+
+        async def _ok_scope(_s: Any, _snap: str, _d: float) -> None:
+            return None
+
+        async def _ok_cand(_s: Any, _snap: str, _i: Any, _d: float) -> None:
+            return None
+
+        first_graph = {"flag": True}
+
+        def _factory(_gen: int) -> _ControlledGraph:
+            if first_graph["flag"]:
+                first_graph["flag"] = False
+
+                async def _block_close() -> bool:
+                    close_entered.set()
+                    await close_release.wait()
+                    return True
+
+                return _ControlledGraph(on_close=_block_close)
+            return _ControlledGraph()
+
+        runner = AgentTaskRunner(
+            scope_verifier=_ok_scope,
+            candidate_verifier=_ok_cand,
+            graph_factory=_factory,
+            clock=clock,
+            max_global_active=2,
+        )
+        ta1 = await runner.create_task(
+            session_id=SESS_A, request_id=REQ_1, kind="prepare", generation=1, scope=SCOPE_A, snapshot=SNAP_A
+        )
+        await runner.submit_candidates(
+            session_id=SESS_A, task_id=ta1.task_id, generation=1, snapshot=SNAP_A, items=_candidates(1)
+        )
+        await runner.create_task(
+            session_id=SESS_B, request_id=REQ_1, kind="prepare", generation=1, scope=SCOPE_A, snapshot=SNAP_A
+        )
+
+        # Cancel A (terminal, but aclose() is still blocked!)
+        cancel_t = asyncio.create_task(runner.cancel_task(session_id=SESS_A, task_id=ta1.task_id, generation=1))
+        await close_entered.wait()
+
+        # Higher-gen A create MUST wait for old terminal task cleanup instead of returning 201 early or 429!
+        create_a2 = asyncio.create_task(
+            runner.create_task(
+                session_id=SESS_A, request_id=REQ_2, kind="prepare", generation=2, scope=SCOPE_A, snapshot=SNAP_A
+            )
+        )
+        await asyncio.sleep(0)
+        assert not create_a2.done()
+
+        # Meanwhile session C tries to steal the slot -> MUST get 429!
+        with pytest.raises(AgentError) as exc_c:
+            await runner.create_task(
+                session_id=SESS_C, request_id=REQ_1, kind="prepare", generation=1, scope=SCOPE_A, snapshot=SNAP_A
+            )
+        assert exc_c.value.status_code == 429
+
+        close_release.set()
+        await cancel_t
+        res_a2 = await create_a2
+        assert res_a2.state == "RUNNING" and res_a2.generation == 2
+        assert runner.active_count == 2
+        await runner.shutdown()
+
+    asyncio.run(_run())
+
+
+def test_h2_cancel_during_graph_factory_with_close_failure_retains_slot() -> None:
+    async def _run() -> None:
+        clock = _FakeClock()
+        runner_ref: dict[str, AgentTaskRunner] = {}
+        task_id_ref: dict[str, str] = {}
+
+        async def _ok_scope(_s: Any, _snap: str, _d: float) -> None:
+            return None
+
+        async def _ok_cand(_s: Any, _snap: str, _i: Any, _d: float) -> None:
+            return None
+
+        async def _fail_close() -> bool:
+            return False
+
+        def _factory(_gen: int) -> _ControlledGraph:
+            # Synchronously mark task CANCELLED with active_slot_kind=None as cancel_task would before graph attaches.
+            rec = runner_ref["r"]._tasks[task_id_ref["tid"]]
+            runner_ref["r"]._transition_terminal_locked(rec, rec.state.__class__.CANCELLED, clock() * 1000.0)
+            rec.active_slot_kind = None
+            return _ControlledGraph(on_close=_fail_close)
+
+        runner = AgentTaskRunner(
+            scope_verifier=_ok_scope,
+            candidate_verifier=_ok_cand,
+            graph_factory=_factory,
+            clock=clock,
+        )
+        runner_ref["r"] = runner
+        t1 = await runner.create_task(
+            session_id=SESS_A, request_id=REQ_1, kind="prepare", generation=1, scope=SCOPE_A, snapshot=SNAP_A
+        )
+        task_id_ref["tid"] = t1.task_id
+        with pytest.raises(AgentError) as exc_info:
+            await runner.submit_candidates(
+                session_id=SESS_A, task_id=t1.task_id, generation=1, snapshot=SNAP_A, items=_candidates(1)
+            )
+        assert exc_info.value.status_code == 409
+        assert runner.is_disabled is True
+        assert runner.active_count == 1  # Slot restored & retained!
+        assert runner.retained_count == 1
+
+    asyncio.run(_run())
+
+
+def test_m1_m2_early_retention_wake_cancelled_create_and_resume_30s_boundary() -> None:
+    async def _run() -> None:
+        # 1. M1: early _on_retention_timeout re-arms retention_timer and still evicts cleanly.
+        clock = _FakeClock()
+
+        async def _ok_scope(_s: Any, _snap: str, _d: float) -> None:
+            return None
+
+        async def _ok_cand(_s: Any, _snap: str, _i: Any, _d: float) -> None:
+            return None
+
+        runner = AgentTaskRunner(
+            scope_verifier=_ok_scope,
+            candidate_verifier=_ok_cand,
+            graph_factory=lambda _g: _ControlledGraph(),
+            clock=clock,
+            terminal_ttl_ms=30_000,
+        )
+        t1 = await runner.create_task(
+            session_id=SESS_A, request_id=REQ_1, kind="prepare", generation=1, scope=SCOPE_A, snapshot=SNAP_A
+        )
+        await runner.submit_candidates(
+            session_id=SESS_A, task_id=t1.task_id, generation=1, snapshot=SNAP_A, items=()
+        )
+        # Fire early (0ms elapsed < 30_000ms)
+        runner._on_retention_timeout(t1.task_id)
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        assert runner.retained_count == 1
+        assert runner.active_timer_count == 1  # re-armed!
+
+        # 2. Controlled-clock resume 30s -1ms / 0ms exact boundary.
+        t2 = await runner.create_task(
+            session_id=SESS_B, request_id=REQ_1, kind="prepare", generation=1, scope=SCOPE_A, snapshot=SNAP_A
+        )
+        await runner.submit_candidates(
+            session_id=SESS_B, task_id=t2.task_id, generation=1, snapshot=SNAP_A, items=_candidates(1)
+        )
+        st2 = await runner.get_status(session_id=SESS_B, task_id=t2.task_id, generation=1)
+        assert st2.pause_id is not None
+
+        def _make_resume_graph(advance_ms: float) -> _ControlledGraph:
+            async def _on_res(sel: Any, _act: str) -> tuple[str, tuple[int, ...], int]:
+                clock.advance_ms(advance_ms)
+                return ("DONE", sel, 2)
+
+            return _ControlledGraph(on_resume=_on_res)
+
+        runner_exact_ok = AgentTaskRunner(
+            scope_verifier=_ok_scope,
+            candidate_verifier=_ok_cand,
+            graph_factory=lambda _g: _make_resume_graph(29_999),
+            clock=clock,
+            op_timeout_ms=30_000,
+        )
+        tok = await runner_exact_ok.create_task(
+            session_id=SESS_A, request_id=REQ_1, kind="prepare", generation=1, scope=SCOPE_A, snapshot=SNAP_A
+        )
+        await runner_exact_ok.submit_candidates(
+            session_id=SESS_A, task_id=tok.task_id, generation=1, snapshot=SNAP_A, items=_candidates(1)
+        )
+        pwok = await runner_exact_ok.get_status(session_id=SESS_A, task_id=tok.task_id, generation=1)
+        assert pwok.pause_id is not None
+        res_29999 = await runner_exact_ok.resume_task(
+            session_id=SESS_A, task_id=tok.task_id, generation=1, snapshot=SNAP_A, pause_id=pwok.pause_id, selected_slots=(1,)
+        )
+        assert res_29999.state == "DONE"
+        await runner_exact_ok.shutdown()
+
+        runner_exact_exp = AgentTaskRunner(
+            scope_verifier=_ok_scope,
+            candidate_verifier=_ok_cand,
+            graph_factory=lambda _g: _make_resume_graph(30_000),
+            clock=clock,
+            op_timeout_ms=30_000,
+        )
+        texp = await runner_exact_exp.create_task(
+            session_id=SESS_A, request_id=REQ_1, kind="prepare", generation=1, scope=SCOPE_A, snapshot=SNAP_A
+        )
+        await runner_exact_exp.submit_candidates(
+            session_id=SESS_A, task_id=texp.task_id, generation=1, snapshot=SNAP_A, items=_candidates(1)
+        )
+        pwexp = await runner_exact_exp.get_status(session_id=SESS_A, task_id=texp.task_id, generation=1)
+        assert pwexp.pause_id is not None
+        with pytest.raises(AgentError) as exc_30000:
+            await runner_exact_exp.resume_task(
+                session_id=SESS_A, task_id=texp.task_id, generation=1, snapshot=SNAP_A, pause_id=pwexp.pause_id, selected_slots=(1,)
+            )
+        assert exc_30000.value.status_code == 504
+        assert exc_30000.value.code is AgentErrorCode.AGENT_TIMEOUT
+        assert (await runner_exact_exp.get_status(session_id=SESS_A, task_id=texp.task_id, generation=1)).state == "EXPIRED"
+        await runner_exact_exp.shutdown()
+        await runner.shutdown()
+
+        # 3. M2: CancelledError during scope_verifier transitions CREATED -> CANCELLED with active_count=0.
+        entered = asyncio.Event()
+        never = asyncio.Event()
+
+        async def _block_scope(_s: Any, _snap: str, _d: float) -> None:
+            entered.set()
+            await never.wait()
+
+        runner_c = AgentTaskRunner(
+            scope_verifier=_block_scope,
+            candidate_verifier=_ok_cand,
+            graph_factory=lambda _g: _ControlledGraph(),
+            clock=clock,
+        )
+        ct = asyncio.create_task(
+            runner_c.create_task(
+                session_id=SESS_A, request_id=REQ_1, kind="prepare", generation=1, scope=SCOPE_A, snapshot=SNAP_A
+            )
+        )
+        await entered.wait()
+        ct.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await ct
+        assert runner_c.active_count == 0
+        await runner_c.shutdown()
+
+    asyncio.run(_run())

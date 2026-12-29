@@ -113,6 +113,8 @@ class _TaskRecord:
     wait_timer: asyncio.TimerHandle | None = None
     op_timer: asyncio.TimerHandle | None = None
     retention_timer: asyncio.TimerHandle | None = None
+    cleanup_in_flight: bool = False
+    cleanup_done: asyncio.Event = field(default_factory=asyncio.Event)
     create_done: asyncio.Event = field(default_factory=asyncio.Event)
     create_error: AgentError | None = None
 
@@ -188,6 +190,7 @@ class AgentTaskRunner:
         self._tasks: dict[str, _TaskRecord] = {}
         self._dedup: dict[tuple[str, str], str] = {}
         self._session_max_gen: dict[str, int] = {}
+        self._pending_replace_sessions: dict[str, asyncio.Event] = {}
         self._disabled = False
         self._shutting_down = False
         self._cleanup_tasks: set[asyncio.Task[None]] = set()
@@ -289,39 +292,89 @@ class AgentTaskRunner:
             self._failure_counts["cleanup_no_loop"] += 1
 
     async def _run_cleanup_sync(self, rec: _TaskRecord) -> bool:
-        """Await cleanup directly so callers see deterministic post-cleanup state."""
-        graph = rec.graph
-        if graph is None:
+        """Single-flight cleanup: concurrent callers wait for in-flight aclose() (B1/H2)."""
+        while True:
             async with self._lock:
-                if not rec.cleanup_failed:
-                    rec.active_slot_kind = None
-                    self._arm_retention_or_prune_locked(rec, self._now_ms())
-                return not rec.cleanup_failed
-        rec.graph = None
-        ok = False
-        try:
-            ok = bool(await graph.aclose())
-        except Exception:
-            ok = False
-        async with self._lock:
-            if ok:
-                rec.active_slot_kind = None
-                self._arm_retention_or_prune_locked(rec, self._now_ms())
-            else:
-                rec.cleanup_failed = True
-                self._disabled = True
-                self._failure_counts["cleanup_failed"] += 1
-        return ok
+                if rec.cleanup_in_flight:
+                    wait_ev = rec.cleanup_done
+                elif rec.graph is not None:
+                    graph = rec.graph
+                    rec.graph = None
+                    rec.cleanup_in_flight = True
+                    rec.cleanup_done = asyncio.Event()
+                    if rec.active_slot_kind is None:
+                        rec.active_slot_kind = "running"
+                    if rec.retention_timer is not None:
+                        rec.retention_timer.cancel()
+                        rec.retention_timer = None
+                    wait_ev = None
+                else:
+                    if not rec.cleanup_failed:
+                        rec.active_slot_kind = None
+                        self._arm_retention_or_purge_single_locked(rec, self._now_ms())
+                    return not rec.cleanup_failed
 
-    def _arm_retention_or_prune_locked(self, rec: _TaskRecord, now_ms: float) -> None:
-        """Ensure a cleaned-up terminal record is silently evicted after TTL (C4)."""
-        if rec.state not in TERMINAL_STATES or rec.active_slot_kind is not None or rec.cleanup_failed:
+            if wait_ev is not None:
+                await wait_ev.wait()
+                continue
+
+            ok = False
+            try:
+                ok = bool(await graph.aclose())
+            except Exception:
+                ok = False
+
+            done_ev: asyncio.Event
+            need_loop = False
+            async with self._lock:
+                rec.cleanup_in_flight = False
+                done_ev = rec.cleanup_done
+                if not ok:
+                    rec.cleanup_failed = True
+                    if rec.active_slot_kind is None:
+                        rec.active_slot_kind = "running"
+                    self._disabled = True
+                    self._failure_counts["cleanup_failed"] += 1
+                    if rec.graph is not None:
+                        need_loop = True
+                elif rec.graph is not None:
+                    need_loop = True
+                elif not rec.cleanup_failed:
+                    rec.active_slot_kind = None
+                    self._arm_retention_or_purge_single_locked(rec, self._now_ms())
+                done_ev.set()
+
+            if need_loop:
+                continue
+            return ok and not rec.cleanup_failed
+
+    def _purge_single_record_locked(self, tid: str) -> None:
+        """Remove a single expired terminal record and its idle session high-water entry (B2/C4)."""
+        rec = self._tasks.pop(tid, None)
+        if rec is None:
+            return
+        self._cancel_timers(rec)
+        dedup_key = (rec.session_id, rec.request_id)
+        if self._dedup.get(dedup_key) == tid:
+            del self._dedup[dedup_key]
+        if not any(r.session_id == rec.session_id for r in self._tasks.values()):
+            self._session_max_gen.pop(rec.session_id, None)
+
+    def _arm_retention_or_purge_single_locked(self, rec: _TaskRecord, now_ms: float) -> None:
+        """Ensure a cleaned-up terminal record is silently evicted after TTL without touching other tasks (B2/C4)."""
+        if (
+            rec.state not in TERMINAL_STATES
+            or rec.active_slot_kind is not None
+            or rec.cleanup_failed
+            or rec.cleanup_in_flight
+            or rec.graph is not None
+        ):
             return
         if rec.terminal_at_ms is None:
             rec.terminal_at_ms = now_ms
         rem_ms = (rec.terminal_at_ms + self._terminal_ttl_ms) - now_ms
         if rem_ms <= 0:
-            self._prune_locked(now_ms)
+            self._purge_single_record_locked(rec.task_id)
         elif rec.retention_timer is None:
             rec.retention_timer = self._schedule_timer(
                 rem_ms,
@@ -346,7 +399,7 @@ class AgentTaskRunner:
         rec.terminal_at_ms = now_ms
         rec.create_done.set()
         self._cancel_timers(rec)
-        if rec.graph is None and not rec.cleanup_failed:
+        if rec.graph is None and not rec.cleanup_failed and not rec.cleanup_in_flight:
             rec.retention_timer = self._schedule_timer(
                 self._terminal_ttl_ms,
                 lambda tid=rec.task_id: self._on_retention_timeout(tid),
@@ -372,36 +425,29 @@ class AgentTaskRunner:
                 if (
                     rec.active_slot_kind is None
                     and not rec.cleanup_failed
+                    and not rec.cleanup_in_flight
+                    and rec.graph is None
                     and rec.terminal_at_ms is not None
                     and now_ms >= rec.terminal_at_ms + self._terminal_ttl_ms
                 ):
                     purge_ids.append(tid)
 
-        purged_sessions: set[str] = set()
         for tid in purge_ids:
-            rec = self._tasks.pop(tid, None)
-            if rec is not None:
-                self._cancel_timers(rec)
-                dedup_key = (rec.session_id, rec.request_id)
-                if self._dedup.get(dedup_key) == tid:
-                    del self._dedup[dedup_key]
-                purged_sessions.add(rec.session_id)
-
-        if purged_sessions:
-            still_referenced = {r.session_id for r in self._tasks.values()}
-            for sess in purged_sessions:
-                if sess not in still_referenced:
-                    self._session_max_gen.pop(sess, None)
+            self._purge_single_record_locked(tid)
         return to_cleanup
 
     def _on_retention_timeout(self, task_id: str) -> None:
         async def _purge() -> None:
             to_cleanup: list[_TaskRecord] = []
             async with self._lock:
+                now_ms = self._now_ms()
                 rec = self._tasks.get(task_id)
                 if rec is not None:
                     rec.retention_timer = None
-                to_cleanup.extend(self._prune_locked(self._now_ms()))
+                to_cleanup.extend(self._prune_locked(now_ms))
+                rec_after = self._tasks.get(task_id)
+                if rec_after is not None:
+                    self._arm_retention_or_purge_single_locked(rec_after, now_ms)
             if to_cleanup:
                 await self._finalize_pending_cleanups(to_cleanup)
 
@@ -423,12 +469,19 @@ class AgentTaskRunner:
         async def _expire() -> None:
             cleanup_rec: _TaskRecord | None = None
             async with self._lock:
+                now_ms = self._now_ms()
                 rec = self._tasks.get(task_id)
                 if rec is None or rec.state in TERMINAL_STATES or rec.state is TaskState.WAITING_INPUT:
                     return
-                if self._now_ms() >= rec.op_deadline_ms:
-                    self._transition_terminal_locked(rec, TaskState.EXPIRED, self._now_ms())
+                rec.op_timer = None
+                if now_ms >= rec.op_deadline_ms:
+                    self._transition_terminal_locked(rec, TaskState.EXPIRED, now_ms)
                     cleanup_rec = rec
+                else:
+                    rec.op_timer = self._schedule_timer(
+                        rec.op_deadline_ms - now_ms,
+                        lambda tid=task_id: self._on_op_timeout(tid),
+                    )
             if cleanup_rec is not None:
                 await self._run_cleanup_sync(cleanup_rec)
 
@@ -443,12 +496,19 @@ class AgentTaskRunner:
         async def _expire() -> None:
             cleanup_rec: _TaskRecord | None = None
             async with self._lock:
+                now_ms = self._now_ms()
                 rec = self._tasks.get(task_id)
                 if rec is None or rec.state is not TaskState.WAITING_INPUT:
                     return
-                if rec.wait_deadline_ms is not None and self._now_ms() >= rec.wait_deadline_ms:
-                    self._transition_terminal_locked(rec, TaskState.EXPIRED, self._now_ms())
+                rec.wait_timer = None
+                if rec.wait_deadline_ms is not None and now_ms >= rec.wait_deadline_ms:
+                    self._transition_terminal_locked(rec, TaskState.EXPIRED, now_ms)
                     cleanup_rec = rec
+                elif rec.wait_deadline_ms is not None:
+                    rec.wait_timer = self._schedule_timer(
+                        rec.wait_deadline_ms - now_ms,
+                        lambda tid=task_id: self._on_wait_timeout(tid),
+                    )
             if cleanup_rec is not None:
                 await self._run_cleanup_sync(cleanup_rec)
 
@@ -463,15 +523,23 @@ class AgentTaskRunner:
         global_active = 0
         sess_running = 0
         sess_waiting = 0
+        occupied_sessions: set[str] = set()
         for rec in self._tasks.values():
             if rec.active_slot_kind is None:
                 continue
             global_active += 1
+            occupied_sessions.add(rec.session_id)
             if rec.session_id == session_id:
                 if rec.active_slot_kind == "running":
                     sess_running += 1
                 elif rec.active_slot_kind == "waiting":
                     sess_waiting += 1
+        # Include reserved replacement slots so other sessions cannot steal them during cleanup (M3).
+        for rsess in self._pending_replace_sessions:
+            if rsess not in occupied_sessions:
+                global_active += 1
+                if rsess == session_id:
+                    sess_running += 1
         return global_active, sess_running, sess_waiting
 
     def _get_owned_locked(self, session_id: str, task_id: str) -> _TaskRecord:
@@ -530,81 +598,119 @@ class AgentTaskRunner:
         new_rec: _TaskRecord | None = None
         lock_err: AgentError | None = None
         dedup_key = (session_id, request_id)
+        holding_replace_ev: asyncio.Event | None = None
 
-        while True:
-            to_cleanup: list[_TaskRecord] = []
-            replacing_old = False
-            async with self._lock:
-                self._check_enabled()
-                now_ms = self._now_ms()
-                to_cleanup.extend(self._prune_locked(now_ms))
+        try:
+            while True:
+                to_cleanup: list[_TaskRecord] = []
+                wait_replace_ev: asyncio.Event | None = None
+                replacing_old = False
+                async with self._lock:
+                    self._check_enabled()
+                    now_ms = self._now_ms()
+                    to_cleanup.extend(self._prune_locked(now_ms))
 
-                existing_id = self._dedup.get(dedup_key)
-                if existing_id is not None:
-                    existing = self._tasks.get(existing_id)
-                    if existing is None or existing.create_fingerprint != fingerprint:
-                        lock_err = AgentError(409, AgentErrorCode.AGENT_CONFLICT)
-                    elif (
-                        existing.state in (TaskState.CREATED, TaskState.RUNNING)
-                        and not existing.submitted
-                        and not existing.released
-                    ):
-                        replayed_rec = existing
+                    cur_replace = self._pending_replace_sessions.get(session_id)
+                    if cur_replace is not None and cur_replace is not holding_replace_ev:
+                        wait_replace_ev = cur_replace
                     else:
-                        lock_err = AgentError(409, AgentErrorCode.AGENT_CONFLICT)
-                else:
-                    max_gen = self._session_max_gen.get(session_id, 0)
-                    if generation <= max_gen:
-                        lock_err = AgentError(409, AgentErrorCode.AGENT_CONFLICT)
-                    elif len(self._tasks) >= self._max_terminal_records:
-                        lock_err = AgentError(429, AgentErrorCode.AGENT_CAPACITY)
-                    else:
-                        same_session_active = [
-                            old
-                            for old in self._tasks.values()
-                            if old.session_id == session_id and old.state not in TERMINAL_STATES
-                        ]
-                        global_active, sess_running, _sess_waiting = self._count_slots_locked(session_id)
-                        freed_global = sum(1 for old in same_session_active if old.active_slot_kind is not None)
-                        freed_running = sum(1 for old in same_session_active if old.active_slot_kind == "running")
-                        if (global_active - freed_global) >= self._max_global_active or (
-                            sess_running - freed_running
-                        ) >= self._max_session_running:
-                            lock_err = AgentError(429, AgentErrorCode.AGENT_CAPACITY)
-                        elif same_session_active:
-                            # Cancel older active tasks and await their cleanup BEFORE reserving
-                            # or publishing the new task (W29-55-03).
-                            for old in same_session_active:
-                                self._transition_terminal_locked(old, TaskState.CANCELLED, now_ms)
-                                to_cleanup.append(old)
-                            replacing_old = True
+                        existing_id = self._dedup.get(dedup_key)
+                        if existing_id is not None:
+                            existing = self._tasks.get(existing_id)
+                            if existing is None or existing.create_fingerprint != fingerprint:
+                                lock_err = AgentError(409, AgentErrorCode.AGENT_CONFLICT)
+                            elif (
+                                existing.state in (TaskState.CREATED, TaskState.RUNNING)
+                                and not existing.submitted
+                                and not existing.released
+                            ):
+                                replayed_rec = existing
+                            else:
+                                lock_err = AgentError(409, AgentErrorCode.AGENT_CONFLICT)
                         else:
-                            task_id = secrets.token_hex(16)
-                            op_deadline_ms = now_ms + self._op_timeout_ms
-                            new_rec = _TaskRecord(
-                                task_id=task_id,
-                                session_id=session_id,
-                                request_id=request_id,
-                                kind=kind,
-                                generation=generation,
-                                scope=scope,
-                                snapshot=snapshot,
-                                state=TaskState.CREATED,
-                                created_ms=now_ms,
-                                op_deadline_ms=op_deadline_ms,
-                                create_fingerprint=fingerprint,
-                                active_slot_kind="running",
-                            )
-                            self._tasks[task_id] = new_rec
-                            self._dedup[dedup_key] = task_id
-                            self._session_max_gen[session_id] = generation
+                            max_gen = self._session_max_gen.get(session_id, 0)
+                            if generation <= max_gen:
+                                lock_err = AgentError(409, AgentErrorCode.AGENT_CONFLICT)
+                            elif len(self._tasks) >= self._max_terminal_records:
+                                lock_err = AgentError(429, AgentErrorCode.AGENT_CAPACITY)
+                            else:
+                                # Wait for both active AND terminal-but-still-cleaning-up same-session tasks (H1).
+                                same_session_busy = [
+                                    old
+                                    for old in self._tasks.values()
+                                    if old.session_id == session_id
+                                    and (
+                                        old.state not in TERMINAL_STATES
+                                        or old.active_slot_kind is not None
+                                        or old.cleanup_in_flight
+                                    )
+                                ]
+                                global_active, sess_running, _sess_waiting = self._count_slots_locked(session_id)
+                                freed_global = sum(1 for old in same_session_busy if old.active_slot_kind is not None)
+                                freed_running = sum(1 for old in same_session_busy if old.active_slot_kind == "running")
+                                if holding_replace_ev is not None and freed_global == 0:
+                                    # Our own reservation already accounts for 1 slot; do not double-count.
+                                    freed_global = 1
+                                    freed_running = 1
+                                if (global_active - freed_global) >= self._max_global_active or (
+                                    sess_running - freed_running
+                                ) >= self._max_session_running:
+                                    lock_err = AgentError(429, AgentErrorCode.AGENT_CAPACITY)
+                                elif same_session_busy:
+                                    for old in same_session_busy:
+                                        if old.state not in TERMINAL_STATES:
+                                            self._transition_terminal_locked(old, TaskState.CANCELLED, now_ms)
+                                        to_cleanup.append(old)
+                                    if holding_replace_ev is None:
+                                        holding_replace_ev = asyncio.Event()
+                                        self._pending_replace_sessions[session_id] = holding_replace_ev
+                                    replacing_old = True
+                                else:
+                                    if holding_replace_ev is not None:
+                                        if self._pending_replace_sessions.get(session_id) is holding_replace_ev:
+                                            del self._pending_replace_sessions[session_id]
+                                        holding_replace_ev.set()
+                                        holding_replace_ev = None
+                                    task_id = secrets.token_hex(16)
+                                    op_deadline_ms = now_ms + self._op_timeout_ms
+                                    new_rec = _TaskRecord(
+                                        task_id=task_id,
+                                        session_id=session_id,
+                                        request_id=request_id,
+                                        kind=kind,
+                                        generation=generation,
+                                        scope=scope,
+                                        snapshot=snapshot,
+                                        state=TaskState.CREATED,
+                                        created_ms=now_ms,
+                                        op_deadline_ms=op_deadline_ms,
+                                        create_fingerprint=fingerprint,
+                                        active_slot_kind="running",
+                                    )
+                                    new_rec.op_timer = self._schedule_timer(
+                                        self._op_timeout_ms,
+                                        lambda tid=task_id: self._on_op_timeout(tid),
+                                    )
+                                    self._tasks[task_id] = new_rec
+                                    self._dedup[dedup_key] = task_id
+                                    self._session_max_gen[session_id] = generation
 
-            clean_ok = await self._finalize_pending_cleanups(to_cleanup)
-            if replacing_old:
-                if not clean_ok:
-                    raise AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
-                continue
-            break
+                if wait_replace_ev is not None:
+                    await wait_replace_ev.wait()
+                    continue
+
+                clean_ok = await self._finalize_pending_cleanups(to_cleanup)
+                if replacing_old:
+                    if not clean_ok:
+                        raise AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
+                    continue
+                break
+        finally:
+            if holding_replace_ev is not None:
+                async with self._lock:
+                    if self._pending_replace_sessions.get(session_id) is holding_replace_ev:
+                        del self._pending_replace_sessions[session_id]
+                holding_replace_ev.set()
 
         if lock_err is not None:
             raise lock_err
@@ -637,8 +743,13 @@ class AgentTaskRunner:
                     lambda: scope_verifier(scope, snapshot, new_rec.op_deadline_ms),
                     new_rec.op_deadline_ms,
                 )
+            except asyncio.CancelledError:
+                async with self._lock:
+                    self._transition_terminal_locked(new_rec, TaskState.CANCELLED, self._now_ms())
+                    new_rec.create_done.set()
+                await asyncio.shield(self._run_cleanup_sync(new_rec))
+                raise
             except AgentError as exc:
-                new_rec.create_error = exc
                 term_state = (
                     TaskState.STALE
                     if exc.code is AgentErrorCode.AGENT_STALE
@@ -647,15 +758,16 @@ class AgentTaskRunner:
                     else TaskState.FAILED
                 )
                 async with self._lock:
-                    self._transition_terminal_locked(new_rec, term_state, self._now_ms())
+                    if self._transition_terminal_locked(new_rec, term_state, self._now_ms()):
+                        new_rec.create_error = exc
                 await self._run_cleanup_sync(new_rec)
                 raise
             except Exception as exc:
                 err = AgentError(500, AgentErrorCode.INTERNAL_ERROR)
-                new_rec.create_error = err
-                self._failure_counts[error_metric_key] += 1
                 async with self._lock:
-                    self._transition_terminal_locked(new_rec, TaskState.FAILED, self._now_ms())
+                    if self._transition_terminal_locked(new_rec, TaskState.FAILED, self._now_ms()):
+                        new_rec.create_error = err
+                        self._failure_counts[error_metric_key] += 1
                 await self._run_cleanup_sync(new_rec)
                 raise err from exc
 
@@ -663,20 +775,22 @@ class AgentTaskRunner:
                 now_ms = self._now_ms()
                 if new_rec.cancel_fence or new_rec.state in TERMINAL_STATES:
                     conflict_err = AgentError(409, AgentErrorCode.AGENT_CONFLICT)
-                    new_rec.create_error = conflict_err
+                    if new_rec.create_error is None:
+                        new_rec.create_error = conflict_err
                     raise conflict_err
                 if now_ms >= new_rec.op_deadline_ms:
-                    self._transition_terminal_locked(new_rec, TaskState.EXPIRED, now_ms)
                     expired_err = AgentError(410, AgentErrorCode.AGENT_EXPIRED)
-                    new_rec.create_error = expired_err
+                    if self._transition_terminal_locked(new_rec, TaskState.EXPIRED, now_ms):
+                        new_rec.create_error = expired_err
                     expired = True
                 else:
                     expired = False
                     new_rec.state = TaskState.RUNNING
-                    new_rec.op_timer = self._schedule_timer(
-                        new_rec.op_deadline_ms - now_ms,
-                        lambda tid=new_rec.task_id: self._on_op_timeout(tid),
-                    )
+                    if new_rec.op_timer is None:
+                        new_rec.op_timer = self._schedule_timer(
+                            new_rec.op_deadline_ms - now_ms,
+                            lambda tid=new_rec.task_id: self._on_op_timeout(tid),
+                        )
             if expired:
                 await self._run_cleanup_sync(new_rec)
                 raise AgentError(410, AgentErrorCode.AGENT_EXPIRED)
@@ -781,6 +895,13 @@ class AgentTaskRunner:
             now_ms = self._now_ms()
             if rec.cancel_fence or rec.state in TERMINAL_STATES:
                 rec.graph = graph
+                if rec.task_id not in self._tasks:
+                    self._tasks[rec.task_id] = rec
+                if rec.retention_timer is not None:
+                    rec.retention_timer.cancel()
+                    rec.retention_timer = None
+                if rec.active_slot_kind is None:
+                    rec.active_slot_kind = "running"
                 discard_cancelled = True
                 discard_expired = rec.state is TaskState.EXPIRED
             elif now_ms >= rec.op_deadline_ms:
@@ -804,6 +925,11 @@ class AgentTaskRunner:
                 lambda: start_graph_fn(graph),
                 rec.op_deadline_ms,
             )
+        except asyncio.CancelledError:
+            async with self._lock:
+                self._transition_terminal_locked(rec, TaskState.CANCELLED, self._now_ms())
+            await asyncio.shield(self._run_cleanup_sync(rec))
+            raise
         except AgentError as exc:
             term_state = (
                 TaskState.EXPIRED
@@ -950,13 +1076,13 @@ class AgentTaskRunner:
                             expected_slots = rec.slots
 
         clean_ok = await self._finalize_pending_cleanups(to_cleanup)
+        if not clean_ok:
+            raise AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
         if lock_err is not None:
             raise lock_err
         if expired_early:
             raise AgentError(410, AgentErrorCode.AGENT_EXPIRED)
         if cancel_now:
-            if not clean_ok:
-                raise AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
             return build_cancel_result()
 
         try:
@@ -1044,6 +1170,11 @@ class AgentTaskRunner:
                 lambda: resume_graph_fn(graph),
                 resume_op_deadline_ms,
             )
+        except asyncio.CancelledError:
+            async with self._lock:
+                self._transition_terminal_locked(rec, TaskState.CANCELLED, self._now_ms())
+            await asyncio.shield(self._run_cleanup_sync(rec))
+            raise
         except AgentError as exc:
             term_state = (
                 TaskState.EXPIRED
@@ -1107,6 +1238,7 @@ class AgentTaskRunner:
             or kind != "prepare"
             or not _is_valid_generation(generation)
             or not _is_valid_hex64(snapshot)
+            or not isinstance(scope, PrepareScopeRef)
         ):
             raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
 
@@ -1676,6 +1808,13 @@ class AgentTaskRunner:
             now_ms = self._now_ms()
             if rec.cancel_fence or rec.state in TERMINAL_STATES:
                 rec.graph = graph
+                if rec.task_id not in self._tasks:
+                    self._tasks[rec.task_id] = rec
+                if rec.retention_timer is not None:
+                    rec.retention_timer.cancel()
+                    rec.retention_timer = None
+                if rec.active_slot_kind is None:
+                    rec.active_slot_kind = "running"
                 discard_cancelled = True
                 discard_expired = rec.state is TaskState.EXPIRED
             elif now_ms >= rec.op_deadline_ms:
