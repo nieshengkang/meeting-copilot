@@ -1,0 +1,59 @@
+{
+  "card_id": "M29-QA-503",
+  "acceptance_id": "W29-58-04",
+  "evidence_mode": "scratch_only_simulation_and_live_registry_rejection",
+  "backend_supported_kinds_w28": ["prepare"],
+  "backend_supported_kinds_w29": ["audit", "prepare"],
+  "backend_get_entry_lineage": null,
+  "assembled_enabled_kinds": ["audit", "prepare"],
+  "assembled_is_lineage_enabled": false,
+  "assembled_get_lineage": null,
+  "assembled_capabilities_keys": [
+    "audit",
+    "audit_max_clauses",
+    "audit_max_weak_clues",
+    "max_topics",
+    "prepare",
+    "version",
+    "watch"
+  ],
+  "frontend_registry_has_lineage": false,
+  "frontend_api_has_lineage": false,
+  "frontend_workspace_view_ids": ["prepare", "audit"],
+  "w30_m30_gov_001_dependency_preserved": "前置 M29-QA-002",
+  "default_off_create_app": {
+    "capabilities_status": 404,
+    "create_lineage_status": 404
+  },
+  "live_agent_routes_middleware": {
+    "capabilities_status": 200,
+    "capabilities_version": "w29.1",
+    "create_lineage_status": 422,
+    "create_lineage_cache_control": "no-store",
+    "create_lineage_error_code": "VALIDATION_ERROR"
+  },
+  "live_runner_direct_lineage": {
+    "rejected": true,
+    "exc_type": "AgentError",
+    "status_code": 422,
+    "code": "AgentErrorCode.VALIDATION_ERROR"
+  },
+  "scratch_prototype_checks": {
+    "kind": "lineage_sim_prototype",
+    "scope_valid_sample": true,
+    "scope_duplicate_main_rejected": true,
+    "scope_over_8_priors_rejected": true,
+    "candidate_valid_sample": true,
+    "candidate_empty_rejected": true,
+    "allowed_actions": ["cancel", "invalidate_derived", "reselect"],
+    "error_semantics": {
+      "invalid_scope": 422,
+      "cross_session": 404,
+      "stale_evidence": 409,
+      "expired_ticket": 410,
+      "capacity_full": 429,
+      "runtime_unavailable": 503
+    },
+    "live_registry_mutated": false
+  }
+}
