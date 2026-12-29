@@ -47,7 +47,7 @@
 | `T36-2` | Stage 2 | 技术取舍 | `audit` 后端图与人审分流 | **已批准** | 2026-12-29 显式签审 |
 | `T36-3` | Stage 2 | 技术取舍 | `w29.1` 能力位与三角色契约 | **已批准** | 2026-12-29 显式签审 |
 | `DEV-II` | Stage 2 | 开发许可 | `M29-FE-001`、`M29-BE-001` | **已批准** | 2026-12-29 显式签审，默认开关保持关闭（`fail-closed`） |
-| `DEV-III` | Stage 3 | 开发许可 | `M29-FE-002`、`M29-FE-003`、`M29-FE-004` | **未授权** | 维持 `BLOCKED` |
+| `DEV-III` | Stage 3 | 开发许可 | `M29-FE-002`、`M29-FE-003`、`M29-FE-004` | **已批准** | 2026-12-29 显式签审（Batch II 第二轮独审「建议通过」后放行） |
 | `DEV-IV` | Stage 4 | 开发许可 | `M29-FE-005`、`M29-QA-002` | **未授权** | 维持 `BLOCKED` |
 | `REAL` | 不在范围 | 后续权限 | 真实留出资料、S14、生产开关启用、合并 `main` 与发布 | **未授权** | 严禁触达 |
 
@@ -76,3 +76,9 @@
 - **授权原文**：`推送 feat/wave29-batch1 开 PR 合入 develop（并同步 planning/OPEN_DECISIONS.md 与 APPROVALS.csv 台账）   签审 Stage 2（G1、G2、T36-2、T36-3、DEV-II） 以开工 Batch II（M29-FE-001、M29-BE-001）`
 - **前置满足**：Wave 29 Batch I 第二轮独立只读复核结论为 **`建议通过`**（`check_fixtures.py --mutations` `12/12` 全检出、跨平台 LF/CRLF PASS、架构门禁 `5/5` 零违规）。
 - **已放行**：`G1`、`G2`、`T36-2`、`T36-3`、`DEV-II`（`M29-FE-001`、`M29-BE-001`）；`DEV-III`、`DEV-IV`、`REAL` 仍保持未授权。
+
+## 7. Stage 3 独立签审（2026-12-29）
+
+- **授权原文**：`签审 Stage 3（DEV-III） 以开工 Batch III（M29-FE-002、M29-FE-003、M29-FE-004）`
+- **前置满足**：Wave 29 Batch II（`feat/wave29-batch2@2a27ef3`）第二轮独立只读复核结论为 **`建议通过`**（架构 `5/5`、`cp313-candidate` `42 passed`、`cp311-candidate` `7 passed`、前端 `typecheck` / `17 passed` / `build` 全绿、Vite 互斥校验通过），且 Stage 1 已签审 `T36-4`/`T36-5` 规则定义。
+- **已放行**：`DEV-III`（`M29-FE-002`、`M29-FE-003`、`M29-FE-004`，共 12 个文件，`registry.ts` 承接 `M29-FE-001` 串行交接）；`DEV-IV`、`REAL` 仍保持未授权。
