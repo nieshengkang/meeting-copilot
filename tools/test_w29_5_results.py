@@ -7,9 +7,9 @@ import importlib.util
 import json
 import subprocess
 import sys
+import tempfile
+import unittest
 from pathlib import Path
-
-import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CHECKER_PATH = REPO_ROOT / "tools" / "eval" / "w29_5" / "check_results.py"
@@ -251,109 +251,112 @@ def _build_valid_fixture(mod):
     return manifest, results, cases_doc, expected_doc, cases_sha, expected_sha
 
 
-def test_valid_results_pass() -> None:
-    mod = _load_checker()
-    manifest, results, cases_doc, expected_doc, cases_sha, expected_sha = _build_valid_fixture(mod)
-    assert mod.score_results(
-        results,
-        manifest,
-        cases_doc=cases_doc,
-        expected_doc=expected_doc,
-        cases_sha256=cases_sha,
-        expected_sha256=expected_sha,
-        expected_gate_sha=results["gate_code_sha"],
-        expected_base_sha=results["base_sha"],
-        expected_target_sha=results["target_sha"],
-        repo_root=REPO_ROOT,
-    ) == []
+class TestW295CheckResults(unittest.TestCase):
+    def test_valid_results_pass(self) -> None:
+        mod = _load_checker()
+        manifest, results, cases_doc, expected_doc, cases_sha, expected_sha = _build_valid_fixture(mod)
+        assert mod.score_results(
+            results,
+            manifest,
+            cases_doc=cases_doc,
+            expected_doc=expected_doc,
+            cases_sha256=cases_sha,
+            expected_sha256=expected_sha,
+            expected_gate_sha=results["gate_code_sha"],
+            expected_base_sha=results["base_sha"],
+            expected_target_sha=results["target_sha"],
+            repo_root=REPO_ROOT,
+        ) == []
+
+    def test_all_30_mutations_detected(self) -> None:
+        mod = _load_checker()
+        manifest, results, cases_doc, expected_doc, cases_sha, expected_sha = _build_valid_fixture(mod)
+        det, total, missed = mod._apply_mutations(
+            results,
+            manifest,
+            cases_doc=cases_doc,
+            expected_doc=expected_doc,
+            cases_sha256=cases_sha,
+            expected_sha256=expected_sha,
+        )
+        assert total == 30
+        assert det == 30
+        assert missed == []
+
+    def test_duplicate_json_key_rejected(self) -> None:
+        mod = _load_checker()
+        with tempfile.TemporaryDirectory() as td:
+            dup_path = Path(td) / "dup.json"
+            dup_path.write_text('{"a": 1, "a": 2}', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "DUPLICATE_JSON_KEY:a"):
+                mod.load_json_strict(dup_path)
+
+    def test_binding_sha_and_leak_scanners(self) -> None:
+        mod = _load_checker()
+        manifest, results, cases_doc, expected_doc, cases_sha, expected_sha = _build_valid_fixture(mod)
+        # Wrong expected_gate_sha
+        assert "EXPECTED_GATE_SHA_MISMATCH" in mod.score_results(
+            results, manifest, cases_doc=cases_doc, expected_doc=expected_doc,
+            cases_sha256=cases_sha, expected_sha256=expected_sha, expected_gate_sha="f" * 40,
+        )
+        # Wrong cases_sha256
+        assert "CASES_SHA256_MISMATCH" in mod.score_results(
+            results, manifest, cases_doc=cases_doc, expected_doc=expected_doc,
+            cases_sha256="f" * 64, expected_sha256=expected_sha,
+        )
+        # Hex key leak
+        bad = copy.deepcopy(results)
+        bad["scenarios"]["W29-57-01"]["ABCDEF01" * 4] = "x"
+        assert any("HEX_KEY_LEAK" in e for e in mod.score_results(
+            bad, manifest, cases_doc=cases_doc, expected_doc=expected_doc,
+            cases_sha256=cases_sha, expected_sha256=expected_sha,
+        ))
+
+    def test_missing_manifest_variant_and_duplicate_sha_rejected(self) -> None:
+        mod = _load_checker()
+        manifest, results, cases_doc, expected_doc, cases_sha, expected_sha = _build_valid_fixture(mod)
+        m_miss = copy.deepcopy(manifest)
+        del m_miss["artifacts"]["probe"]
+        assert any("MANIFEST_MISSING_ARTIFACT:probe" in e for e in mod.validate_manifest(m_miss, repo_root=REPO_ROOT))
+
+        m_dup = copy.deepcopy(manifest)
+        m_dup["artifacts"]["w28_only"]["exe_sha256"] = m_dup["artifacts"]["ordinary"]["exe_sha256"]
+        assert any("MANIFEST_DUPLICATE_ARTIFACT_SHA" in e for e in mod.validate_manifest(m_dup, repo_root=REPO_ROOT))
+
+    def test_cli_mutations_and_pinned_sha_exit_zero(self) -> None:
+        mod = _load_checker()
+        manifest, results, *_ = _build_valid_fixture(mod)
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            mpath = tmp / "manifest.json"
+            rpath = tmp / "results.json"
+            mpath.write_text(json.dumps(manifest), encoding="utf-8")
+            rpath.write_text(json.dumps(results), encoding="utf-8")
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    "-X",
+                    "utf8",
+                    str(CHECKER_PATH),
+                    "--manifest",
+                    str(mpath),
+                    "--results",
+                    str(rpath),
+                    "--expected-gate-sha",
+                    results["gate_code_sha"],
+                    "--expected-base-sha",
+                    results["base_sha"],
+                    "--expected-target-sha",
+                    results["target_sha"],
+                    "--mutations",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            assert proc.returncode == 0, f"stdout={proc.stdout}\nstderr={proc.stderr}"
+            assert "30/30 detected (PASS)" in proc.stdout
 
 
-def test_all_30_mutations_detected() -> None:
-    mod = _load_checker()
-    manifest, results, cases_doc, expected_doc, cases_sha, expected_sha = _build_valid_fixture(mod)
-    det, total, missed = mod._apply_mutations(
-        results,
-        manifest,
-        cases_doc=cases_doc,
-        expected_doc=expected_doc,
-        cases_sha256=cases_sha,
-        expected_sha256=expected_sha,
-    )
-    assert total == 30
-    assert det == 30
-    assert missed == []
-
-
-def test_duplicate_json_key_rejected(tmp_path: Path) -> None:
-    mod = _load_checker()
-    dup_path = tmp_path / "dup.json"
-    dup_path.write_text('{"a": 1, "a": 2}', encoding="utf-8")
-    with pytest.raises(ValueError, match="DUPLICATE_JSON_KEY:a"):
-        mod.load_json_strict(dup_path)
-
-
-def test_binding_sha_and_leak_scanners() -> None:
-    mod = _load_checker()
-    manifest, results, cases_doc, expected_doc, cases_sha, expected_sha = _build_valid_fixture(mod)
-    # Wrong expected_gate_sha
-    assert "EXPECTED_GATE_SHA_MISMATCH" in mod.score_results(
-        results, manifest, cases_doc=cases_doc, expected_doc=expected_doc,
-        cases_sha256=cases_sha, expected_sha256=expected_sha, expected_gate_sha="f" * 40,
-    )
-    # Wrong cases_sha256
-    assert "CASES_SHA256_MISMATCH" in mod.score_results(
-        results, manifest, cases_doc=cases_doc, expected_doc=expected_doc,
-        cases_sha256="f" * 64, expected_sha256=expected_sha,
-    )
-    # Hex key leak
-    bad = copy.deepcopy(results)
-    bad["scenarios"]["W29-57-01"]["ABCDEF01" * 4] = "x"
-    assert any("HEX_KEY_LEAK" in e for e in mod.score_results(
-        bad, manifest, cases_doc=cases_doc, expected_doc=expected_doc,
-        cases_sha256=cases_sha, expected_sha256=expected_sha,
-    ))
-
-
-def test_missing_manifest_variant_and_duplicate_sha_rejected() -> None:
-    mod = _load_checker()
-    manifest, results, cases_doc, expected_doc, cases_sha, expected_sha = _build_valid_fixture(mod)
-    m_miss = copy.deepcopy(manifest)
-    del m_miss["artifacts"]["probe"]
-    assert any("MANIFEST_MISSING_ARTIFACT:probe" in e for e in mod.validate_manifest(m_miss, repo_root=REPO_ROOT))
-
-    m_dup = copy.deepcopy(manifest)
-    m_dup["artifacts"]["w28_only"]["exe_sha256"] = m_dup["artifacts"]["ordinary"]["exe_sha256"]
-    assert any("MANIFEST_DUPLICATE_ARTIFACT_SHA" in e for e in mod.validate_manifest(m_dup, repo_root=REPO_ROOT))
-
-
-def test_cli_mutations_and_pinned_sha_exit_zero(tmp_path: Path) -> None:
-    mod = _load_checker()
-    manifest, results, *_ = _build_valid_fixture(mod)
-    mpath = tmp_path / "manifest.json"
-    rpath = tmp_path / "results.json"
-    mpath.write_text(json.dumps(manifest), encoding="utf-8")
-    rpath.write_text(json.dumps(results), encoding="utf-8")
-    proc = subprocess.run(
-        [
-            sys.executable,
-            "-X",
-            "utf8",
-            str(CHECKER_PATH),
-            "--manifest",
-            str(mpath),
-            "--results",
-            str(rpath),
-            "--expected-gate-sha",
-            results["gate_code_sha"],
-            "--expected-base-sha",
-            results["base_sha"],
-            "--expected-target-sha",
-            results["target_sha"],
-            "--mutations",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert proc.returncode == 0, f"stdout={proc.stdout}\nstderr={proc.stderr}"
-    assert "30/30 detected (PASS)" in proc.stdout
+if __name__ == "__main__":
+    unittest.main()
