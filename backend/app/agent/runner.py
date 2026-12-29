@@ -321,6 +321,15 @@ class AgentTaskRunner:
             ok = False
             try:
                 ok = bool(await graph.aclose())
+            except asyncio.CancelledError:
+                rec.cleanup_in_flight = False
+                rec.cleanup_failed = True
+                if rec.active_slot_kind is None:
+                    rec.active_slot_kind = "running"
+                self._disabled = True
+                self._failure_counts["cleanup_failed"] += 1
+                rec.cleanup_done.set()
+                raise
             except Exception:
                 ok = False
 
@@ -607,13 +616,12 @@ class AgentTaskRunner:
                 replacing_old = False
                 async with self._lock:
                     self._check_enabled()
-                    now_ms = self._now_ms()
-                    to_cleanup.extend(self._prune_locked(now_ms))
-
                     cur_replace = self._pending_replace_sessions.get(session_id)
                     if cur_replace is not None and cur_replace is not holding_replace_ev:
                         wait_replace_ev = cur_replace
                     else:
+                        now_ms = self._now_ms()
+                        to_cleanup.extend(self._prune_locked(now_ms))
                         existing_id = self._dedup.get(dedup_key)
                         if existing_id is not None:
                             existing = self._tasks.get(existing_id)
@@ -707,9 +715,8 @@ class AgentTaskRunner:
                 break
         finally:
             if holding_replace_ev is not None:
-                async with self._lock:
-                    if self._pending_replace_sessions.get(session_id) is holding_replace_ev:
-                        del self._pending_replace_sessions[session_id]
+                if self._pending_replace_sessions.get(session_id) is holding_replace_ev:
+                    del self._pending_replace_sessions[session_id]
                 holding_replace_ev.set()
 
         if lock_err is not None:

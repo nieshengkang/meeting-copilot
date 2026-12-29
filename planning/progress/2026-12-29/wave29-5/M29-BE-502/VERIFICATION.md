@@ -8,7 +8,8 @@
 - **共享文件 `runner.py` 串行交接指纹**：
   - **交接前（BASE）**：`75017204661f23662eed8ad810c46e9ed1419c53`
   - **首轮提交（BE-502 R1）**：`62447e6c5f6b01fdf37da3e7e2e4eefb5c84acc3`（独审发现 `B1/B2/H1/H2/M1-M5`）
-  - **交接后（BE-502 R2）**：`90e96dbf67fd2e86729a42d6b46bd863e4ea33a3`
+  - **二轮提交（BE-502 R2）**：`90e96dbf67fd2e86729a42d6b46bd863e4ea33a3`（独审确认首轮全部闭环，新增 `R2-H1/R2-H2/R2-L1/R2-L5`）
+  - **交接后（BE-502 R3）**：`1be510390cdf52b3fba499ba06d59ef002b31b29`
 - **迁移边界**：仅迁移 `prepare`（`create_task`、`submit_candidates`、`resume_task`）至私有共用操作 `_execute_create`、`_execute_submit`、`_execute_resume`；`audit`（`create_audit_task`、`submit_audit_candidates`、`resume_audit_task`）保持原路径并共享同一 `_lock`、`_tasks`、`_dedup`、`_session_max_gen`、静默清退与清理失败守卫。
 - **未修改**：`prepare.py`、`audit.py`、`state.py`、`scope.py`、`registry.py`、`routes_agent.py`、`main.py`、前端、音频与所有既有测试文件均零改动。
 
@@ -26,16 +27,22 @@
 | `W29-55-03` | PASS | 复读屏障并发 `resume` 至多一次认领；屏障内插取消双阻 `409`；高代替换阻塞旧 `aclose()` 时占位不释放且不发新 `201`，旧清理失败则 `503` 停用且不新建；两会话占满全局配额下 C 会话 `429` 且互不影响 |
 | `W29-55-04` | PASS | `30s` 主动、`120s` 等待（轮询不续期）边界精准；挂起 `graph.start()` / `graph.resume()` 被主动中止并返 `504 AGENT_TIMEOUT`（终态 GET `200 EXPIRED` 无票无结果）；静默保留期结束后 `retained_count == dedup_count == session_index_count == active_timer_count == 0`，旧任务 GET `404` |
 
-## 实测命令与结果（Round 2 修复后）
+## 实测命令与结果（Round 2 发现修复后）
 
-1. 架构门禁：`cp313-candidate\Scripts\python.exe -X utf8 tools/check-architecture.py`
+1. 架构门禁：`cp313-candidate\Scripts\python.exe tools/check-architecture.py`
    - 结果：`Architecture gate PASSED: 5 checked rule(s), 0 skipped, 0 violations.`
 2. `cp313-candidate`：`python -m pytest -q backend/tests/test_m29_be_502.py backend/tests/test_m28_be_002.py backend/tests/test_m28_be_003.py backend/tests/test_m29_be_001.py -rs`
-   - 结果：`47 passed in 17.04s`（`EXIT=0`）
+   - 结果：`49 passed in 12.88s`（`EXIT=0`）
 3. `cp311-candidate`：同上
-   - 结果：`47 passed in 17.21s`（`EXIT=0`）
+   - 结果：`49 passed in 16.17s`（`EXIT=0`）
 4. `backend/.venv`（无 `langgraph` 标准 CI 镜像）：同上
-   - 结果：`42 passed, 5 skipped, 1 warning in 9.47s`（`EXIT=0`；5 个 skipped 均为显式需要可选 `langgraph`）
+   - 结果：`44 passed, 5 skipped, 1 warning in 9.58s`（`EXIT=0`；5 个 skipped 均为显式需要可选 `langgraph`）
+
+## Round 2 独审闭环摘要（`R2-H1/R2-H2/R2-L1/R2-L5`）
+- `R2-H1`：`_execute_create` 将 `cur_replace = self._pending_replace_sessions.get(session_id)` 检查前移至 `self._prune_locked(now_ms)` 之前，避免走 `wait_replace_ev` 分支时丢弃 `to_cleanup`。
+- `R2-H2`：`_run_cleanup_sync` 对 `await graph.aclose()` 增加 `except asyncio.CancelledError:`，零 `await` 同步置 `cleanup_in_flight=False`、`cleanup_failed=True`、`if active_slot_kind is None: active_slot_kind="running"`、`_disabled=True`、`_failure_counts["cleanup_failed"]+=1`、`cleanup_done.set()` 后重抛 `CancelledError`。
+- `R2-L1`：`_execute_create` 的 `finally:` 移除 `async with self._lock:`，改为同步弹出 `_pending_replace_sessions` 并 `holding_replace_ev.set()`。
+- `R2-L5`：移除 `test_m29_be_502.py` 中未使用的 `t2`/`st2` 变量，并新增 `test_r2_h1_wait_replace_does_not_drop_other_expired_task` 与 `test_r2_h2_cleanup_cancelled_error_never_deadlocks_and_fails_closed`。
 
 ## Round 1 独审闭环摘要（`B1/B2/H1/H2/M1-M5/L2-L4`）
 - `B1`：`_run_cleanup_sync` 改为 single-flight（`cleanup_in_flight` + `cleanup_done` Event），并发清理等待并保留真实失败结果与占位。
