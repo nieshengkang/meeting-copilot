@@ -1,8 +1,8 @@
 # CCR-036　Wave29 三方核查与反例推演技术契约
 
-2026-12-29　·　v0.1 技术送审　·　[OD-063 OPEN](../OPEN_DECISIONS.md)　·　[实施计划](../WAVE_29_PLAN.md)　·　[审批表](../progress/2026-12-29/wave29-contract/APPROVALS.csv)
+2026-12-29　·　v0.3 技术送审　·　[OD-063 OPEN](../OPEN_DECISIONS.md)　·　[实施计划](../WAVE_29_PLAN.md)　·　[审批表](../progress/2026-12-29/wave29-contract/APPROVALS.csv)
 
-**决议效力。** 人工 CTO 已确认 [CCR-034 的 D05～D06 全 A](CCR-034-wave28-32-langgraph-draft.md#w29)（`OD-058` CLOSED）。Wave 28 第 I～IV 批隔离实现已合入 `develop@3a2a16f`（PR #162 / #163 / #164），默认构建开关 `W28_AGENT_BUILD=false`、`W28_WATCH_RELAY_BUILD=false` 保持关闭。**本文仅将 Wave 29 整理为开发前可核对的技术契约与实施计划送审包，未授权修改业务代码、保护基线、注册新能力位、触达真实用户库或发布。**
+**决议效力。** 人工 CTO 已确认 [CCR-034 的 D05～D06 全 A](CCR-034-wave28-32-langgraph-draft.md#w29)（`OD-058` CLOSED）。Wave 28 第 I～IV 批隔离实现及 Follow-up 加固已合入 `develop@dba30fe59cca2aa2c0028902cf806cc190b447aa`（`dba30fe`，PR #162～#167），默认构建开关 `W28_AGENT_BUILD=false`、`W28_WATCH_RELAY_BUILD=false` 保持关闭。**v0.3 修订说明**：解决二轮独立复核指出的两处冲突——① **签审顺序冲突**（`M29-QA-001` 依赖 `T36-4/5` 规则定义，故将 `T36-4/5` 规则签审前移至 `Stage 1 / Batch I`，`Stage 3 / DEV-III` 专责授权业务实现）；② **`W29-05-03` 错误码冲突与投影规范**（拆分为换版 `409 AGENT_STALE`、过期 `410 AGENT_EXPIRED`、跨角色/跨库/`weak_clue_count=4` 为 `422 VALIDATION_ERROR`，并在 `AUDIT_HTTP.md §2` 补齐三份规范投影的字段、排序、空值规则与跨端 JSON 样例）。**本文仍为纯文档送审包，未授权启动 Wave 29 编码、修改保护基线、注册新能力位、触达真实用户库或发布；待 Wave 28 补强 PR 合入且人工 CTO 签审后方可开工。**
 
 ## 一、需要技术确认的边界
 
@@ -27,7 +27,7 @@
 |---|---|---|
 | 三角色 REST / 复读 / 图 | [AUDIT_HTTP](CCR-036/AUDIT_HTTP.md) | 扩展 `w29.1` 能力位与 `kind="audit"` 三角色 `scope`、6 维候选引用、人审分流与换版失效；复用现有 7 个 `/api/v1/agent/*` 端点与鉴权头 |
 | 六维条款与受限 DSL | [RULES_DSL](CCR-036/RULES_DSL.md) | 封闭 AST 白名单、零脚本执行、126 格严格/假设/缺项三列语义与秒级边界负例 |
-| 任务卡与白名单 | [CARDS](CCR-036/CARDS.md) · [FILES](../progress/2026-12-29/wave29-contract/FILES.csv) | 9 张候选卡、精确允许/禁止路径与 `develop@3a2a16f` 基线 blob 指纹 |
+| 任务卡与白名单 | [CARDS](CCR-036/CARDS.md) · [FILES](../progress/2026-12-29/wave29-contract/FILES.csv) | 9 张候选卡、精确允许/禁止路径（含 `AUDIT_HTTP` 涉及全部共享文件单写手交接）与 `develop@dba30fe` 基线 blob 指纹 |
 | 保护基线拟同步差异 | [G-DOC](CCR-036/G-DOC.md) | 仅列出拟落文条文，本规划 PR 严禁修改受保护文件 |
 | 验收矩阵与签审 | [ACCEPTANCE](../progress/2026-12-29/wave29-contract/ACCEPTANCE.csv) · [APPROVALS](../progress/2026-12-29/wave29-contract/APPROVALS.csv) | 18 组 → 36 条逐条可判定用例；工程夹具与真实资料验收严格分离 |
 | Schema / 网络 / 权限 | 延续常规 `v8` 与隔离 `v9` | 零表、零迁移、零新增送模、零持久化、零 MCP 扩权、零 WS 事件变更、零新增 Electron IPC |
