@@ -41,16 +41,17 @@ def _build_valid_fixture(mod):
         "missing_dep": "d" * 64,
         "probe": "e" * 64,
     }
+    iso_root = (REPO_ROOT.parent / ".w29-5-unit-scratch").resolve()
     manifest = {
         "run_id": "w295-unit-run-001",
         "abi": "cp313",
         "base_sha": base_sha,
         "target_sha": target_sha,
-        "isolation_root": "F:/chongwu-projects/.w29-5-b4-scratch",
+        "isolation_root": str(iso_root),
         "cases_sha256": cases_sha,
         "expected_sha256": expected_sha,
         "artifacts": {
-            k: {"exe_path": f"F:/chongwu-projects/.w29-5-b4-scratch/{k}.exe", "exe_sha256": v}
+            k: {"exe_path": str(iso_root / f"{k}.exe"), "exe_sha256": v}
             for k, v in art_shas.items()
         },
     }
