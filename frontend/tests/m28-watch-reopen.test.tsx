@@ -232,5 +232,173 @@ describe('M28 round-3 floating reopen & open_topic focus regressions', () => {
     expect(li).toHaveAttribute('data-topic-id', tB!.topicId);
     expect(li).toHaveAttribute('data-highlighted', 'true');
     await waitFor(() => expect(document.activeElement).toBe(li));
+
+    // Subsequent worker projection must NOT steal focus or reset user's active filter.
+    fireEvent.click(screen.getByRole('button', { name: '已明确 1' }));
+    expect(screen.queryByText('议题 B：库存释放顺序？')).toBeNull();
+    const input = screen.getByPlaceholderText(/新增关注问题/);
+    input.focus();
+    expect(document.activeElement).toBe(input);
+    const curr = useWatchStore.getState().active!;
+    act(() => {
+      expect(
+        useWatchStore.getState().applyWorkerProjection({
+          watchId: curr.watchId,
+          meetingEpoch: curr.meetingEpoch,
+          policyGeneration: curr.policyGeneration,
+          inputVersion: 2,
+          projections: curr.projections,
+          counts: curr.counts,
+          coverageGap: false,
+        }),
+      ).toBe(true);
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(document.activeElement).toBe(input);
+    expect(screen.queryByText('议题 B：库存释放顺序？')).toBeNull();
+  });
+
+  it('recovers subscription with bounded retry when floating opens before main binds', async () => {
+    const main = makeWindow(DIST);
+    const floating = makeWindow(`${DIST}?window=floating`);
+    const relay = new WatchRelayHost({
+      getMainWindow: () => main as never,
+      getFloatingWindow: () => floating as never,
+      distIndexUrl: DIST,
+    });
+    const me = { sender: main.webContents, senderFrame: main.webContents.mainFrame };
+    const fe = { sender: floating.webContents, senderFrame: floating.webContents.mainFrame };
+    const meetingId = 'mtg_late_bind';
+
+    const join = vi.fn(async (input: unknown) => relay.join(fe as never, input));
+    window.copilotBridge = {
+      watch: {
+        join,
+        bind: vi.fn(),
+        publish: vi.fn(),
+        clear: async (input: unknown) => relay.clear(fe as never, input),
+        sendIntent: async (input: unknown) => relay.sendIntent(fe as never, input),
+        onEvent: (fn: (ev: Record<string, unknown>) => void) => {
+          floating.listeners.add(fn);
+          return () => floating.listeners.delete(fn);
+        },
+      },
+    } as never;
+
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    useSettingsStore.getState().reset();
+    useMeetingStore.getState().reset();
+    useConnectionStore.setState({ bridgeAvailable: true, wsState: 'connected', apiClient: null });
+    useMeetingStore.setState({
+      meetingId,
+      hydratedMeetingId: meetingId,
+      meetingState: 'listening',
+      sourceMode: 'live',
+    });
+
+    const view = render(<FloatingOverlayView />);
+    await waitFor(() => expect(join).toHaveBeenCalledTimes(1));
+    expect(main.sent.some((x) => x.type === 'ready')).toBe(false);
+
+    // Main finishes binding shortly after floating mounted -> bounded retry succeeds.
+    const bindLate = relay.bind(me as never, { meetingId, watchId: '5'.repeat(32) });
+    if (!bindLate.ok) throw new Error('late bind failed');
+    await waitFor(() => expect(main.sent.some((x) => x.type === 'ready')).toBe(true), { timeout: 2000 });
+    expect(join.mock.calls.length).toBeGreaterThanOrEqual(2);
+    view.unmount();
+  });
+
+  it('revokes link on collapse, rejects snapshots while folded, and rejoins with fresh link on expand', async () => {
+    const main = makeWindow(DIST);
+    const floating = makeWindow(`${DIST}?window=floating`);
+    const relay = new WatchRelayHost({
+      getMainWindow: () => main as never,
+      getFloatingWindow: () => floating as never,
+      distIndexUrl: DIST,
+    });
+    const me = { sender: main.webContents, senderFrame: main.webContents.mainFrame };
+    const fe = { sender: floating.webContents, senderFrame: floating.webContents.mainFrame };
+    const meetingId = 'mtg_collapse_1';
+    const bind1 = relay.bind(me as never, { meetingId, watchId: '6'.repeat(32) });
+    if (!bind1.ok) throw new Error('bind failed');
+
+    const join = vi.fn(async (input: unknown) => relay.join(fe as never, input));
+    window.copilotBridge = {
+      watch: {
+        join,
+        bind: vi.fn(),
+        publish: vi.fn(),
+        clear: async (input: unknown) => relay.clear(fe as never, input),
+        sendIntent: async (input: unknown) => relay.sendIntent(fe as never, input),
+        onEvent: (fn: (ev: Record<string, unknown>) => void) => {
+          floating.listeners.add(fn);
+          return () => floating.listeners.delete(fn);
+        },
+      },
+    } as never;
+
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    useSettingsStore.getState().reset();
+    useMeetingStore.getState().reset();
+    useConnectionStore.setState({ bridgeAvailable: true, wsState: 'connected', apiClient: null });
+    useMeetingStore.setState({
+      meetingId,
+      hydratedMeetingId: meetingId,
+      meetingState: 'listening',
+      sourceMode: 'live',
+    });
+
+    const view = render(<FloatingOverlayView />);
+    await waitFor(() => expect(join).toHaveBeenCalledTimes(1));
+    const oldLink = String(main.sent.find((x) => x.type === 'ready')?.link ?? '');
+    act(() => {
+      expect(
+        relay.publish(me as never, {
+          binding: bind1.value.binding,
+          link: oldLink,
+          revision: 1,
+          items: [{ topicId: '7'.repeat(32), question: 'Before fold', state: 'review' }],
+        }).ok,
+      ).toBe(true);
+    });
+    const strip = () => screen.queryByTestId('floating-w28-watch-strip');
+    await waitFor(() => expect(strip()?.textContent).toContain('Before fold'));
+
+    // Collapse floating overlay -> detaches old link immediately and rejects publishes while folded.
+    fireEvent.click(screen.getByTestId('floating-collapse-btn'));
+    await screen.findByTestId('floating-expand-btn');
+    await waitFor(() => expect(main.sent.some((x) => x.type === 'detached' && x.link === oldLink)).toBe(true));
+    let acceptedWhileFolded = true;
+    act(() => {
+      acceptedWhileFolded = relay.publish(me as never, {
+        binding: bind1.value.binding,
+        link: oldLink,
+        revision: 2,
+        items: [{ topicId: '8'.repeat(32), question: 'While folded', state: 'review' }],
+      }).ok;
+    });
+    expect(acceptedWhileFolded).toBe(false);
+
+    // Expand -> rejoins with a brand new link and displays fresh snapshot (never folded snapshot).
+    fireEvent.click(screen.getByTestId('floating-expand-btn'));
+    await waitFor(() => expect(join).toHaveBeenCalledTimes(2));
+    const readyEvents = main.sent.filter((x) => x.type === 'ready');
+    const newLink = String(readyEvents[readyEvents.length - 1]?.link ?? '');
+    expect(newLink).not.toBe(oldLink);
+    act(() => {
+      expect(
+        relay.publish(me as never, {
+          binding: bind1.value.binding,
+          link: newLink,
+          revision: 1,
+          items: [{ topicId: '9'.repeat(32), question: 'After expand', state: 'clear' }],
+        }).ok,
+      ).toBe(true);
+    });
+    await waitFor(() => expect(strip()?.textContent).toContain('After expand'));
+    expect(strip()?.textContent).not.toContain('While folded');
+    view.unmount();
   });
 });

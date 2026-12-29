@@ -13,6 +13,7 @@ import argparse
 import copy
 import json
 import math
+import re
 import statistics
 from pathlib import Path
 from typing import Any
@@ -25,6 +26,15 @@ REQUIRED_SCENARIOS = (
     "W28-13-05",
     "W28-13-06",
 )
+REQUIRED_PREPARE_CASES = (
+    "W28-12-01",
+    "W28-12-02",
+    "W28-12-03",
+    "W28-12-04",
+    "W28-12-05",
+    "W28-12-06",
+)
+_HEX40_RE = re.compile(r"^[0-9a-f]{40}$")
 FORBIDDEN_FAKE_REAL_MODES = frozenset({"real_meeting", "real_wasapi", "real_user_db", "production_live"})
 FORBIDDEN_TOY_MODES = frozenset({"synthetic_ab_model", "synthetic_dom_audit", "toy", "prefilled"})
 ALLOWED_BP_MODES = frozenset({"real_explain_service_with_watch_reducer_mock_llm"})
@@ -61,6 +71,9 @@ def score_results(results: dict[str, Any], manifest: dict[str, Any]) -> list[str
     man_sha = manifest.get("target_sha")
     if not isinstance(res_sha, str) or not res_sha or res_sha != man_sha:
         errors.append("TARGET_SHA_MISMATCH")
+    gate_sha = results.get("gate_code_sha")
+    if not isinstance(gate_sha, str) or not _HEX40_RE.match(gate_sha):
+        errors.append("MISSING_OR_INVALID_GATE_CODE_SHA")
 
     scenarios = results.get("scenarios")
     if not isinstance(scenarios, dict):
@@ -169,6 +182,13 @@ def score_results(results: dict[str, Any], manifest: dict[str, Any]) -> list[str
     # Independently recompute W28-13-03 cold-start, size delta & source smoke integrity
     s3 = scenarios.get("W28-13-03")
     if isinstance(s3, dict):
+        if (
+            s3.get("smoke_identity_ok") is not True
+            or s3.get("smoke_abi") != manifest.get("abi")
+            or s3.get("smoke_target_sha") != manifest.get("target_sha")
+            or s3.get("smoke_run_id") != manifest.get("run_id")
+        ):
+            errors.append("W28-13-03:SMOKE_IDENTITY_MISMATCH")
         for field in (
             "smoke_ok",
             "ordinary_legacy_smoke_ok",
@@ -248,9 +268,23 @@ def score_results(results: dict[str, Any], manifest: dict[str, Any]) -> list[str
             if seen_combos != EXPECTED_UI_COMBOS:
                 errors.append("W28-13-04:COMBO_COVERAGE_MISMATCH")
 
-    # Verify W28-13-05 sub-checks including command result & exit code
+    # Verify W28-13-05 sub-checks including prepare identity/completeness & command exit code
     s5 = scenarios.get("W28-13-05")
     if isinstance(s5, dict):
+        if (
+            s5.get("prepare_identity_ok") is not True
+            or s5.get("prepare_abi") != manifest.get("abi")
+            or s5.get("prepare_target_sha") != manifest.get("target_sha")
+            or s5.get("prepare_run_id") != manifest.get("run_id")
+        ):
+            errors.append("W28-13-05:PREPARE_IDENTITY_MISMATCH")
+        if s5.get("prepare_ok") is not True:
+            errors.append("W28-13-05:PREPARE_FAILED")
+        if s5.get("prepare_all_cases_ok") is not True:
+            errors.append("W28-13-05:PREPARE_CASES_INCOMPLETE")
+        pcr = s5.get("prepare_case_results")
+        if not isinstance(pcr, dict) or not all(pcr.get(cid) is True for cid in REQUIRED_PREPARE_CASES):
+            errors.append("W28-13-05:PREPARE_CASE_RESULTS_INVALID")
         for field in ("stale_resume_rejected", "cancel_and_empty_clean", "stop_unblocked_verified_in_vitest"):
             if s5.get(field) is not True:
                 errors.append(f"W28-13-05:SUBCHECK_FAILED:{field}")
@@ -263,9 +297,11 @@ def score_results(results: dict[str, Any], manifest: dict[str, Any]) -> list[str
         ):
             errors.append("W28-13-05:STOP_VITEST_CMD_FAILED")
 
-    # Verify W28-13-06 sub-checks, exit codes, and unverified_real disclosure
+    # Verify W28-13-06 sub-checks, exit codes, prepare identity and unverified_real disclosure
     s6 = scenarios.get("W28-13-06")
     if isinstance(s6, dict):
+        if s6.get("prepare_identity_ok") is not True:
+            errors.append("W28-13-06:PREPARE_IDENTITY_MISMATCH")
         if not s6.get("unverified_real"):
             errors.append("W28-13-06:MISSING_UNVERIFIED_REAL_DISCLOSURE")
         for nested in ("architecture_gate", "fixture_mutations", "watch_windows_static"):
@@ -377,6 +413,21 @@ def _run_mutations(results: dict[str, Any], manifest: dict[str, Any]) -> list[di
         }),
         "W28-13-03:SOURCE_SMOKE_FAILED:smoke_ok",
     )
+    _check(
+        "missing_gate_code_sha",
+        lambda m: m.pop("gate_code_sha", None),
+        "MISSING_OR_INVALID_GATE_CODE_SHA",
+    )
+    _check(
+        "smoke_identity_mismatch",
+        lambda m: m["scenarios"]["W28-13-03"].__setitem__("smoke_run_id", "wrong-run-id"),
+        "W28-13-03:SMOKE_IDENTITY_MISMATCH",
+    )
+    _check(
+        "prepare_case_failed_or_missing",
+        lambda m: m["scenarios"]["W28-13-05"]["prepare_case_results"].__setitem__("W28-12-01", False),
+        "W28-13-05:PREPARE_CASE_RESULTS_INVALID",
+    )
     return out
 
 
@@ -384,12 +435,15 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--results", type=Path, required=True)
+    parser.add_argument("--expected-gate-sha", type=str, default=None)
     parser.add_argument("--mutations", action="store_true")
     args = parser.parse_args(argv)
 
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
     results = json.loads(args.results.read_text(encoding="utf-8"))
     errors = score_results(results, manifest)
+    if args.expected_gate_sha and results.get("gate_code_sha") != args.expected_gate_sha:
+        errors.append("GATE_CODE_SHA_MISMATCH")
 
     payload: dict[str, Any] = {
         "ok": len(errors) == 0,

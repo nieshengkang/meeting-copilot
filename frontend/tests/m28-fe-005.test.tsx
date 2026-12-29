@@ -17,7 +17,19 @@ import { useRef, useState } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const observe = vi.hoisted(() => ({ tap: null as null | { onStatus?: (s: Record<string, unknown>) => void } }));
 const mockFlags = vi.hoisted(() => ({ w28Enabled: true, watchRelayEnabled: false }));
+
+vi.mock('../src/stores/connectionStore', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/stores/connectionStore')>();
+  return {
+    ...actual,
+    registerWatchTap: (tap: { onStatus?: (s: Record<string, unknown>) => void }) => {
+      observe.tap = tap;
+      return actual.registerWatchTap(tap as never);
+    },
+  };
+});
 
 vi.mock('../src/agent/registry', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/agent/registry')>();
@@ -329,10 +341,12 @@ describe('M28-FE-005 WrapDialog & MeetingPage integration', () => {
     fireEvent.click(screen.getByTestId('confirm-stop-meeting-btn'));
     expect(sendControl.mock.calls.filter((call) => call[0] === 'stop')).toHaveLength(1);
 
-    // Simulating stop -> status idle / meeting change clears watch state cleanly.
+    // Drive real application idle status callback (instead of manually calling resetAll()).
     act(() => {
+      expect(useWatchStore.getState().active).not.toBeNull();
+      expect(typeof observe.tap?.onStatus).toBe('function');
       useMeetingStore.setState({ meetingId: null, meetingState: 'idle' });
-      useWatchStore.getState().resetAll();
+      observe.tap!.onStatus!({ state: 'idle', meeting_id: null, source_mode: 'live', is_mock: false });
     });
     expect(useWatchStore.getState().active).toBeNull();
   });

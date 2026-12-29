@@ -65,11 +65,21 @@ export function TrackingPanel({
   const [notice, setNotice] = useState('');
   const [highlightedTopicId, setHighlightedTopicId] = useState<string | null>(null);
   const itemRefs = useRef<Record<string, HTMLLIElement | null>>({});
+  const lastHandledFocusKeyRef = useRef<string | null>(null);
+  const activeWatchId = active?.watchId ?? null;
+
+  useEffect(() => {
+    setHighlightedTopicId(null);
+    lastHandledFocusKeyRef.current = null;
+  }, [activeWatchId]);
 
   useEffect(() => {
     if (!focusTopicRequest || !active) return;
+    const focusKey = `${active.watchId}:${focusTopicRequest.seq}:${focusTopicRequest.topicId}`;
+    if (lastHandledFocusKeyRef.current === focusKey) return;
     const targetTopic = active.topics.find((t) => t.topicId === focusTopicRequest.topicId);
     if (!targetTopic) return;
+    lastHandledFocusKeyRef.current = focusKey;
     const targetState: WatchProjectionState = active.projections[targetTopic.topicId]?.state ?? 'unseen';
     if (filter !== 'all' && filter !== targetState) {
       setFilter('all');

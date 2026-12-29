@@ -651,6 +651,14 @@ def main(argv: list[str] | None = None) -> int:
         cand_med = statistics.median(cs["candidate_boot_ms"]) if cs["candidate_boot_ms"] else 0.0
         ratio = round((cand_med / ord_med) - 1.0, 4) if ord_med > 0 else 999.0
         delta_bytes = int(bc["sizes_bytes"]["candidate_minus_ordinary"])
+        smoke_abi = smoke.get("abi")
+        smoke_target_sha = smoke.get("target_sha")
+        smoke_run_id = smoke.get("run_id")
+        smoke_identity_ok = bool(
+            smoke_abi == manifest.get("abi")
+            and smoke_target_sha == manifest.get("target_sha")
+            and smoke_run_id == manifest.get("run_id")
+        )
         smoke_ok = smoke.get("ok") is True
         legacy_ok = ols.get("ok") is True
         legacy_rc = ols.get("returncode")
@@ -664,7 +672,8 @@ def main(argv: list[str] | None = None) -> int:
         missing_dep_ok = mh.get("ok") is True
         scenarios["W28-13-03"] = {
             "ok": bool(
-                smoke_ok
+                smoke_identity_ok
+                and smoke_ok
                 and legacy_ok
                 and legacy_rc == 0
                 and bundle_ok
@@ -676,6 +685,10 @@ def main(argv: list[str] | None = None) -> int:
                 and ratio <= 0.10
             ),
             "evidence_mode": "frozen_windows_onedir",
+            "smoke_identity_ok": smoke_identity_ok,
+            "smoke_abi": smoke_abi,
+            "smoke_target_sha": smoke_target_sha,
+            "smoke_run_id": smoke_run_id,
             "smoke_ok": smoke_ok,
             "ordinary_legacy_smoke_ok": legacy_ok,
             "ordinary_legacy_smoke_returncode": legacy_rc,
@@ -699,20 +712,51 @@ def main(argv: list[str] | None = None) -> int:
 
     scenarios["W28-13-04"] = _build_ui_matrix()
 
-    prep_cases: dict[str, Any] = {}
+    required_prepare_cases = (
+        "W28-12-01",
+        "W28-12-02",
+        "W28-12-03",
+        "W28-12-04",
+        "W28-12-05",
+        "W28-12-06",
+    )
+    prep_data: dict[str, Any] = {}
     if args.prepare_report and args.prepare_report.is_file():
-        prep_cases = json.loads(args.prepare_report.read_text(encoding="utf-8")).get("cases", {})
+        prep_data = json.loads(args.prepare_report.read_text(encoding="utf-8"))
+    prep_cases: dict[str, Any] = prep_data.get("cases", {}) if isinstance(prep_data.get("cases"), dict) else {}
+    prep_abi = prep_data.get("abi")
+    prep_target_sha = prep_data.get("target_sha")
+    prep_run_id = prep_data.get("run_id")
+    prep_identity_ok = bool(
+        bool(prep_data)
+        and prep_abi == manifest.get("abi")
+        and prep_target_sha == manifest.get("target_sha")
+        and prep_run_id == manifest.get("run_id")
+    )
+    prep_ok = prep_data.get("ok") is True
+    prep_case_results = {
+        cid: bool(isinstance(prep_cases.get(cid), dict) and prep_cases[cid].get("ok") is True)
+        for cid in required_prepare_cases
+    }
+    prep_all_cases_ok = all(prep_case_results.values())
     stop_vitest = _run_cmd_ok(
         ["npx", "vitest", "run", "tests/m28-fe-005.test.tsx"],
         cwd=FRONTEND_DIR,
         shell=sys.platform == "win32",
     )
-    stale_ok = bool(prep_cases.get("W28-12-03", {}).get("ok"))
-    cancel_ok = bool(prep_cases.get("W28-12-04", {}).get("ok"))
-    stop_ok = bool(stop_vitest["ok"])
+    stale_ok = prep_case_results["W28-12-03"]
+    cancel_ok = prep_case_results["W28-12-04"]
+    stop_ok = bool(stop_vitest.get("ok") is True and stop_vitest.get("returncode") == 0)
     scenarios["W28-13-05"] = {
-        "ok": stale_ok and cancel_ok and stop_ok,
+        "ok": bool(prep_identity_ok and prep_ok and prep_all_cases_ok and stale_ok and cancel_ok and stop_ok),
         "evidence_mode": "frozen_fault_injection_and_vitest",
+        "prepare_identity_ok": prep_identity_ok,
+        "prepare_abi": prep_abi,
+        "prepare_target_sha": prep_target_sha,
+        "prepare_run_id": prep_run_id,
+        "prepare_ok": prep_ok,
+        "prepare_all_cases_ok": prep_all_cases_ok,
+        "prepare_case_results": prep_case_results,
         "stale_resume_rejected": stale_ok,
         "cancel_and_empty_clean": cancel_ok,
         "stop_unblocked_verified_in_vitest": stop_ok,
@@ -724,13 +768,15 @@ def main(argv: list[str] | None = None) -> int:
         [sys.executable, "-X", "utf8", "tools/eval/w28/check_fixtures.py", "--root", "e2e/fixtures/w28", "--mutations"]
     )
     watch_win = _run_cmd_ok(["node", "e2e/w28_watch_windows.cjs"])
+    fallback_ok = bool(prep_identity_ok and prep_ok and prep_all_cases_ok and prep_case_results["W28-12-02"])
     scenarios["W28-13-06"] = {
-        "ok": bool(arch["ok"] and fixtures["ok"] and watch_win["ok"] and prep_cases.get("W28-12-02", {}).get("ok")),
+        "ok": bool(arch["ok"] and fixtures["ok"] and watch_win["ok"] and fallback_ok),
         "evidence_mode": "offline_gate_and_frozen_fallback",
         "architecture_gate": arch,
         "fixture_mutations": fixtures,
         "watch_windows_static": watch_win,
-        "ordinary_fallback_ok": bool(prep_cases.get("W28-12-02", {}).get("ok")),
+        "prepare_identity_ok": prep_identity_ok,
+        "ordinary_fallback_ok": fallback_ok,
         "unverified_real": [
             "live_wasapi_asr_streaming",
             "real_os_dpi_screenshot_and_occlusion_audit",

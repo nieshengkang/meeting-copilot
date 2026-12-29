@@ -85,6 +85,10 @@ def _valid_fixture() -> tuple[dict, dict]:
             "W28-13-03": {
                 "ok": True,
                 "evidence_mode": "frozen_windows_onedir",
+                "smoke_identity_ok": True,
+                "smoke_abi": "cp313",
+                "smoke_target_sha": sha,
+                "smoke_run_id": "w28-unit-001",
                 "smoke_ok": True,
                 "ordinary_legacy_smoke_ok": True,
                 "ordinary_legacy_smoke_returncode": 0,
@@ -109,6 +113,13 @@ def _valid_fixture() -> tuple[dict, dict]:
             "W28-13-05": {
                 "ok": True,
                 "evidence_mode": "frozen_fault_injection_and_vitest",
+                "prepare_identity_ok": True,
+                "prepare_abi": "cp313",
+                "prepare_target_sha": sha,
+                "prepare_run_id": "w28-unit-001",
+                "prepare_ok": True,
+                "prepare_all_cases_ok": True,
+                "prepare_case_results": {f"W28-12-0{i}": True for i in range(1, 7)},
                 "stale_resume_rejected": True,
                 "cancel_and_empty_clean": True,
                 "stop_unblocked_verified_in_vitest": True,
@@ -120,6 +131,7 @@ def _valid_fixture() -> tuple[dict, dict]:
                 "architecture_gate": {"ok": True, "returncode": 0},
                 "fixture_mutations": {"ok": True, "returncode": 0},
                 "watch_windows_static": {"ok": True, "returncode": 0},
+                "prepare_identity_ok": True,
                 "ordinary_fallback_ok": True,
                 "unverified_real": ["live_wasapi_asr_streaming"],
             },
@@ -133,7 +145,7 @@ class TestW28CheckResults(unittest.TestCase):
         results, manifest = _valid_fixture()
         self.assertEqual(_MOD.score_results(results, manifest), [])
         muts = _MOD._run_mutations(results, manifest)
-        self.assertGreaterEqual(len(muts), 14)
+        self.assertGreaterEqual(len(muts), 17)
         for m in muts:
             with self.subTest(mutation=m["mutation"]):
                 self.assertTrue(m["detected"], f"Mutation {m['mutation']} missed: {m['errors']}")
