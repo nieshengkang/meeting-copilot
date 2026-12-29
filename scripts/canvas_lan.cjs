@@ -67,9 +67,9 @@ function publicView(v) {
     .includes(v.waveAttention) ? v.waveAttention : "unknown";
   const {wave, step, basis} = v.waveProgress || {};
   out.waveProgress = {
-    wave: Number.isSafeInteger(wave) && wave > 0 ? wave : null,
+    wave: Number.isFinite(wave) && wave > 0 ? wave : null,
     step: Number.isInteger(step) && step >= 1 && step <= 14 ? step : null,
-    basis: ["phase", "closed", "ledger", "review", "ready"].includes(basis) ? basis : "unknown"
+    basis: ["phase", "closed", "ledger", "review", "ready", "approved"].includes(basis) ? basis : "unknown"
   };
   out.status = v.summary;
   out.candidates = [];

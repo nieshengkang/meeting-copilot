@@ -643,6 +643,7 @@ nav button:focus-visible { outline-offset: -4px; }
 .branch-card em { font: 500 12px "Segoe UI",sans-serif; color:var(--muted); margin-left:5px; }
 .branch-card .source-count { text-align:right; font-size:13px; white-space:nowrap; color:var(--muted); font-variant-numeric:tabular-nums; }
 .source-count strong {font-size:22px; color:var(--accent)}
+.branch-card .source-active {font-weight:600;color:#1d4ed8}
 .branch-card .source-track {display:block;height:4px;background:#e6ecf5;border-radius:4px;margin-top:9px}
 .source-track i {display:block;background:var(--accent);height:100%;border-radius:inherit}
 @media(max-width:1030px) { .branch-panel {grid-template-columns:1fr} }
@@ -1049,6 +1050,7 @@ nav button:focus-visible { outline-offset: -4px; }
 .wb-focus span,.wb-tag {background:var(--pale);color:var(--c);border-radius:6px;padding:3px 7px;line-height:1.35;font-size:12px;font-weight:600}
 .wb-handoff p {margin:0;border-radius:8px;background:white;padding:12px;color:#435c80}
 .wb-cross b {color:var(--ink)}
+.wb-cross>div {flex-wrap:wrap}
 .wb-tools {margin:20px 0 14px;gap:10px}
 .wb-filters {margin-left:auto;gap:8px}
 #wave-board .wb-filters>* {height:36px;min-width:0;color:#334a68}
@@ -1099,6 +1101,7 @@ nav button:focus-visible { outline-offset: -4px; }
   .wb-head-actions {display:contents}
   .wb-source {flex-basis:100%}
   .wb-source button {flex:1}
+  #wave-board .wb-source button {padding:6px 5px;font-size:12px}
   .wb-progress,.wb-handoff {padding:13px}
   .wb-count {flex-basis:100%;margin:0}
   #wave-board .wb-progress h2 {font-size:16px}
@@ -1114,10 +1117,14 @@ nav button:focus-visible { outline-offset: -4px; }
   .wb-lanes[data-balance=right] {grid-template-columns:1fr 3fr}
   .wb-lanes[data-balance=left] {grid-template-columns:3fr 1fr}
 }
-.ov-latest {display:flex;flex-wrap:wrap;gap:14px 24px;padding:16px 20px;border:1px solid #dbe4f4;border-radius:16px;background:white;color:var(--ink);font-size:13px}
-.ov-latest div {display:flex;flex:1 1 275px;flex-wrap:wrap;align-items:center;gap:6px 12px;min-width:0}
+.ov-latest {display:grid;grid-template-columns:1fr 1.12fr 1.30fr 1fr;gap:14px 24px;margin-top:12px;padding:14px 20px;border:1px solid #dbe4f4;border-radius:16px;background:white;color:var(--ink);font-size:13px}
+.ov-latest div {display:flex;flex-wrap:wrap;align-items:center;align-content:flex-start;gap:6px 12px;min-width:0}
 .ov-latest b {width:100%;font-size:12px;color:var(--secondary)}
 .ov-latest span {color:var(--secondary);font-size:12px}
-.ov-latest a {color:#2858b8;overflow-wrap:anywhere;text-decoration:none}
-.ov-latest a:hover {text-decoration:underline}
-.ov-latest .ov-icon {width:13px;height:13px;margin-left:3px}
+#project-home .ov-latest :is(a,button) {color:#2858b8;font:inherit;overflow-wrap:anywhere;white-space:normal;text-align:left}
+#project-home .ov-latest :is(a,button):hover {text-decoration:underline}
+.ov-latest .ov-icon {width:13px;height:13px;margin-left:3px;vertical-align:-2px}
+#project-detail .ov-pull {display:block;overflow-wrap:anywhere}
+#project-detail .ov-pull a {color:#2858b8}
+@media(max-width:1150px){.ov-latest {grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){.ov-latest {grid-template-columns:1fr;padding:14px 16px}}

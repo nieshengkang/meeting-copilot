@@ -18,8 +18,9 @@ function createWaveBoard({data,items,scope,esc,icon,label,open,fileRows,taskRows
   const current=String(data.waveProgress?.wave ?? waves[0] ?? '');
   const allWaves=new Set(waves);
   const waveName=w=>w?'Wave '+w:'未分批';
-  const requested=/^#wave-board\/(\d+)$/.exec(location.hash)?.[1];
-  let wave=allWaves.has(requested)?requested:current;
+  const requested=/^#wave-board\/(\d+(?:\.\d+)?)$/.exec(location.hash)?.[1];
+  let pinned=allWaves.has(requested);
+  let wave=pinned?requested:current;
   let mode='role',status='ALL',role='',term='',qa=false;
   const qaIds=new Set(delivery.openQA.map(t=>t.id));
   const delta=data.audit?.ledgerDelta;
@@ -31,14 +32,15 @@ function createWaveBoard({data,items,scope,esc,icon,label,open,fileRows,taskRows
   const waveRows=()=>[...byId.values()].filter(t=>waveOf(t)===wave)
     .sort((a,b)=>states.indexOf(stateOf(a))-states.indexOf(stateOf(b))||a.priority.localeCompare(b.priority)||a.id.localeCompare(b.id));
   let rows=[],reports=[],plan='';
-  const hash=()=>wave!==current && /^\d+$/.test(wave)?'wave-board/'+wave:'wave-board';
+  const hash=()=>pinned && /^\d+(?:\.\d+)?$/.test(wave)?'wave-board/'+wave:'wave-board';
   function setHash(){
     const url=new URL(location.href);
     url.hash=hash();
     history.replaceState(history.state,'',url);
   }
   function resources(){
-    plan='planning/WAVE_'+wave+'_PLAN.md';
+    plan='planning/WAVE_'+wave.replace('.','_')+'_PLAN.md';
+    if(!paths.has(plan))plan='planning/WAVE_'+wave+'_PLAN.md';
     const found=new Map();
     const add=(path,caption)=>{
       if(paths.has(path)&&!found.has(path))found.set(path,[caption,path]);
@@ -46,10 +48,12 @@ function createWaveBoard({data,items,scope,esc,icon,label,open,fileRows,taskRows
     if(wave) add(plan,'研发计划');
     // Include reviews for later rounds even if the CSV still points at the first report.
     for(const path of paths.keys()){
-      const m=/^planning\/progress\/(\d{4}-\d{2}-\d{2})\/wave-(\d+)(-r\d+)?\/(?:.*\/)?([^/]+\.md)$/i.exec(path);
-      if(!m||m[2]!==wave||!/(?:ACCEPTANCE|REVIEW|VERIFICATION|E2E|CLOSEOUT)/i.test(m[4]))continue;
-      const kind=/REVIEW/i.test(m[4])?'评审记录':/ACCEPTANCE/i.test(m[4])?'验收报告':'验证记录';
-      add(path,(m[3]?m[3].slice(1).toUpperCase()+' · ':'')+kind+' · '+m[1]);
+      const m=/^planning\/progress\/(\d{4}-\d{2}-\d{2})\/wave-?(\d+(?:[._-]\d+)?)(?:-([a-z][^/]*))?\/(?:.*\/)?([^/]+\.(?:md|csv))$/i.exec(path);
+      if(!m||m[2].replace(/[_-]/,'.')!==wave)continue;
+      const kind=/REVIEW/i.test(m[4])?'评审记录':/ACCEPTANCE/i.test(m[4])?'验收记录':
+        /APPROVALS|REGISTRATION/i.test(m[4])?'审批与登记':/TASKS|EXECUTION/i.test(m[4])?'任务记录':
+        /VERIFICATION|E2E|CLOSEOUT/i.test(m[4])?'验证记录':'';
+      if(kind)add(path,(/^r\d+$/i.test(m[3])?m[3].toUpperCase()+' · ':'')+kind+' · '+m[1]);
     }
     for(const t of rows)for(const [p] of t.ev||[])if(p.startsWith('planning/progress/'))add(p,'台账关联资料');
     return [...found.values()];
@@ -71,7 +75,7 @@ function createWaveBoard({data,items,scope,esc,icon,label,open,fileRows,taskRows
     const done=rows.filter(t=>t.norm==='DONE').length;
     const counts=k=>rows.filter(t=>stateOf(t)===k).length;
     const heading=paths.get(plan)?.t||'';
-    const topic=heading===plan.split('/').pop()?'':heading.replace(/^Wave\s*\d+\s*(?:详细规划|研发计划|计划)?[｜|：:（( —-]*/i,'').replace(/[）)]$/,'');
+    const topic=heading===plan.split('/').pop()?'':heading.replace(/^Wave\s*\d+(?:\.\d+)?\s*(?:详细规划|研发计划|计划)?[｜|：:（( ·—-]*/i,'').replace(/[）)]$/,'');
     const blocked=rows.filter(t=>t.norm==='BLOCKED');
     const focus=blocked[0]||rows.find(t=>!['DONE','SUPERSEDED'].includes(t.norm));
     const pending=rows.filter(t=>dirty.has(t.id)).length;
@@ -178,6 +182,7 @@ function createWaveBoard({data,items,scope,esc,icon,label,open,fileRows,taskRows
   }
   function selectWave(next){
     wave=next;
+    pinned=wave!==current;
     clear();
     draw();
     setHash();
@@ -192,7 +197,7 @@ function createWaveBoard({data,items,scope,esc,icon,label,open,fileRows,taskRows
       if(d.wbSource===scope)return;
       const url=new URL(location.href);
       url.searchParams.set('view',d.wbSource);
-      url.hash='wave-board';
+      url.hash=hash();
       location.assign(url.href);
       return;
     }
@@ -223,10 +228,11 @@ function createWaveBoard({data,items,scope,esc,icon,label,open,fileRows,taskRows
       if(!el.children.length)draw();
       setHash();
     },
-    snapshot:()=>({wave:wave===current?null:wave,mode,status,role,qa,term,top:el.scrollTop}),
+    snapshot:()=>({wave:pinned?wave:null,mode,status,role,qa,term,top:el.scrollTop}),
     restore(s){
       if(!s)return;
-      wave=allWaves.has(s.wave)?s.wave:current;
+      pinned=allWaves.has(s.wave);
+      wave=pinned?s.wave:current;
       mode=s.mode==='status'?'status':'role';
       status=states.includes(s.status)?s.status:'ALL';
       term=String(s.term||'');role=s.role||'';qa=!!s.qa;

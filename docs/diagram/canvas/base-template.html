@@ -199,10 +199,17 @@ const $ = s => document.querySelector(s);
 const bundle = JSON.parse($('#data').textContent);
 const lanReadOnly = bundle.lanReadOnly === true;
 const requestedSource = new URLSearchParams(location.search).get('view');
-const sources = Object.fromEntries([bundle, ...Object.values(bundle.views || {})].map(s=>[s.view || 'local',s]));
-const scopeOptions = [['latest','最新版本'],['local','本地研发'],['develop','develop'],['main','main']].filter(([key])=>sources[key]);
-const D = scopeOptions.some(([k])=>k===requestedSource) ? sources[requestedSource] : bundle;
-const sourceName = scopeOptions.find(([key])=>key===D.view)?.[1] || '本地研发';
+// Older bundles kept the local view under workspace and duplicated a branch as latest.
+const snapshots = bundle.views || {};
+const localView = snapshots.workspace || snapshots.local || bundle;
+const sources = {
+  local: localView.view === 'local' ? localView : {...localView, view:'local'},
+  develop: snapshots.develop,
+  main: snapshots.main
+};
+const scopeOptions = [['local','当前研发'],['develop','已合并版本'],['main','正式版本']];
+const D = scopeOptions.some(([key])=>key===requestedSource && sources[key]) ? sources[requestedSource] : sources.local;
+const sourceName = scopeOptions.find(([key])=>key===D.view)[1];
 document.title = sourceName + ' · ' + document.title;
 const F = D.files || [], S = D.st || [], T = D.tasks || [], C = D.ci || [];
 const svg = $('#canvas'), vp = $('#vp'), arcs = $('#arcs'), nodes = $('#nodes'), r = $('#right'), l = $('#left');
@@ -930,7 +937,8 @@ const stamp = $('.date');
 stamp.title = '点击检查画布新版本。快照时间 ' + D.time + '（北京时间）';
 const stampText = () => { stamp.textContent = (sourceName + ' · ') + D.time.slice(5,16); };
 stampText();
-const storageKey = 'mc-canvas:v3:' + location.pathname + ':' + sourceName;
+const storagePrefix = 'mc-canvas:v3:' + location.pathname + ':';
+const storageKey = storagePrefix + D.view;
 let probe = null, timeout = 0, pending = false;
 function snapshotView() {
   const chosen = N[selected];
@@ -945,7 +953,14 @@ function snapshotView() {
   };
 }
 function resume() {
-  let o; try { o = JSON.parse(sessionStorage.getItem(storageKey)); sessionStorage.removeItem(storageKey); } catch {}
+  // A hot reload may have been scheduled by the four-card page.
+  const legacyName = requestedSource === 'local' ? '本地研发' : '最新版本';
+  let o;
+  try {
+    const key = D.view === 'local' && !sessionStorage.getItem(storageKey) ? storagePrefix + legacyName : storageKey;
+    o = JSON.parse(sessionStorage.getItem(key));
+    sessionStorage.removeItem(key);
+  } catch {}
   if (!o || !Number.isInteger(o.view) || !names[o.view]) return;
   newestFirst = o.newestFirst !== false; group = o.group; scope = o.scope; onlyLocal = o.onlyLocal;
   query = o.query || ''; mapAll = !!o.mapAll; mapMode = o.mapMode || 0; hidePlan = !!o.hidePlan;

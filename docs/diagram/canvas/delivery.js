@@ -1,13 +1,12 @@
 // Cross-view checks use only the snapshots already embedded in this page.
 function createDelivery({data,items,scope,scopeLabel,esc,icon,open,dialog,taskRows,fileRows,github,ciText}) {
-  const primary = scope==='latest' || !sources.local ? 'latest' : 'local';
-  const keys = [primary,'develop','main'];
-  const names = [primary==='latest'?'最新版本':'本地研发','develop','main'];
+  const keys = scopeOptions.map(([key])=>key);
+  const names = scopeOptions.map(([,name])=>name);
   const views = keys.map(k=>sources[k]);
   const available = views.map(v=>Array.isArray(v?.tasks));
   const remote = data.remote;
   const audit = data.audit || {};
-  const delta = sources[primary].audit?.ledgerDelta;
+  const delta = sources.local.audit?.ledgerDelta;
   const added = new Set(delta?.added);
   const edited = new Set(delta?.edited);
   const deleted = new Set(delta?.removed);
@@ -34,7 +33,8 @@ function createDelivery({data,items,scope,scopeLabel,esc,icon,open,dialog,taskRo
   const untested = items.filter(t=>!t.cand && t.notExecuted).sort(byWave);
   const openQA = items.filter(t=>!t.cand && !['DONE','SUPERSEDED'].includes(t.norm) &&
     (t.owner==='qa' || t.notExecuted || t.norm==='BLOCKED')).sort(byWave);
-  const versionSources = [audit.package,audit.projectVersion,remote?.[scope]?.tag].filter(Boolean).map(s=>s.toUpperCase());
+  const tag = remote?.[scope === 'local' && sources.local.activity?.base ? 'develop' : scope]?.tag;
+  const versionSources = [audit.package,audit.projectVersion,tag].filter(Boolean).map(s=>s.toUpperCase());
   const conflict = new Set(versionSources).size>1;
   const namesMissing = audit.missingFields || [];
   const orphans = audit.orphanCards || [];
@@ -73,7 +73,7 @@ function createDelivery({data,items,scope,scopeLabel,esc,icon,open,dialog,taskRo
   function strip() {
     return `<div class="dv-strip">
       <button data-audit>${icon('shield')}<b>数据自检中心</b><span class="dv-hint">${conflict||namesMissing.length||!audit.package?'状态或版本需核对':`未关联 ${unlinked.length} · 证据变化或缺失 ${drift.length}`}</span>${icon('right')}</button>
-      <button data-branch-diff>${icon('layers')}<b>分支交付对比</b><span class="dv-hint">本地 ↔ develop ${count(0,1,'ld')} 项　develop ↔ main ${count(1,2,'dm')} 项</span>${icon('right')}</button>
+      <button data-branch-diff>${icon('layers')}<b>分支交付对比</b><span class="dv-hint">当前研发 ↔ develop ${count(0,1,'ld')} 项　develop ↔ main ${count(1,2,'dm')} 项</span>${icon('right')}</button>
       </div>`;
   }
   const healthText=()=>`<span data-audit-health class="dv-health ${health()[1]?'warn':''}">${health()[0]}</span>`;
@@ -98,7 +98,7 @@ function createDelivery({data,items,scope,scopeLabel,esc,icon,open,dialog,taskRo
       Object.entries(fieldNames).map(([key,name])=>`<h3>${name}</h3><p>${esc(data.state[key]||'未识别')}</p>`).join(''))+ws;
     if(id==='version') body=`<p>首页优先采用本视角的桌面包版本，其次为项目名称中的版本，再次为当前提交的标签。历史基线不参与回退。</p>
       <dl class="ov-kv"><dt>桌面包</dt><dd>${esc(audit.package||'未识别')}</dd><dt>项目名称</dt><dd>${esc(audit.projectVersion||'未注明版本')}</dd>
-      <dt>提交标签</dt><dd>${scope==='local'?'本地未查询':esc(remote?.[scope]?.tag||'未检测到')}</dd>
+      <dt>提交标签</dt><dd>${esc(tag||'未检测到')}</dd>
       <dt>当前批次</dt><dd>${data.waveProgress?.wave?'Wave '+esc(data.waveProgress.wave):'未知'}</dd></dl>
       ${fileRows([['桌面包','frontend/package.json']])}${ws}`;
     if(id==='cards') body=`<p>核对 planning/issues 目录中带任务编号的卡片与主台账。候选卡片不会自动计入任务。</p>
@@ -122,7 +122,7 @@ function createDelivery({data,items,scope,scopeLabel,esc,icon,open,dialog,taskRo
 
   const filters=[
     ['diff','有差异',different],['dirty','未提交',r=>!!r.dirty],
-    ['ld','本地 ↔ develop',r=>r.ld],['dm','develop ↔ main',r=>r.dm],
+    ['ld','当前研发 ↔ develop',r=>r.ld],['dm','develop ↔ main',r=>r.dm],
     ['blocked','受阻',r=>r.risk],['review','评审中',r=>r.ts.some(t=>['REVIEW','IN_REVIEW','PLANNING_REVIEW'].includes(t?.status))],
     ['all','全部',()=>true]
   ];
@@ -166,16 +166,16 @@ function createDelivery({data,items,scope,scopeLabel,esc,icon,open,dialog,taskRo
       <div class="dv-summary">${views.map((v,i)=>`<div><b>${names[i]}</b>
         <strong>${available[i]?`${totals[i].filter(t=>t.status==='DONE').length} <em>/ ${totals[i].length}</em>`:'—'}</strong>
         <small>${available[i]?esc(v.head)+'<i> · </i><span>已完成 / 登记</span>':'等待同步'}</small></div>`).join('')}</div>
-      <div class="dv-message">${healthText()} · ${complete?`三端台账差异 ${need.length} 项`:'缺少快照，暂不判断三端差异'} · ${delta?`本地台账未提交 ${subset.filter(r=>r.dirty).length} 项`:'本地 HEAD 未知'}</div>
+      <div class="dv-message">${healthText()} · ${complete?`三视角台账差异 ${need.length} 项`:'缺少快照，暂不判断三方差异'}${delta?` · 本地台账未提交 ${subset.filter(r=>r.dirty).length} 项`:''}</div>
       ${complete&&remote?releaseCheck():''}
       <div class="dv-filter">${filters.map(([k,label,test])=>{
         const disabled=k==='dirty'?!delta:!complete&&['ld','dm','diff'].includes(k);
         return `<button data-dv-filter="${k}" aria-pressed="${k===init}" ${disabled?'disabled':''}>${label} ${disabled?'—':subset.filter(test).length}</button>`;
       }).join('')}</div>
-      <div class="dv-tools"><input type="search" data-dv-find aria-label="搜索任务编号或标题" placeholder="搜索任务编号、标题或 Wave 23"><small aria-live="polite" data-dv-count></small></div>
-      <div class="dv-grid dv-heading"><b>任务与本地改动</b><b>本地</b><b>develop</b><b>main</b></div>
+      <div class="dv-tools"><input type="search" data-dv-find aria-label="搜索任务编号或标题" placeholder="搜索任务编号、标题或 Wave"><small aria-live="polite" data-dv-count></small></div>
+      <div class="dv-grid dv-heading"><b>任务与本地改动</b><b>当前研发</b><b>develop</b><b>main</b></div>
       <div data-dv-rows></div>
-      <small>按任务编号比较登记与状态。未提交按本地台账与 HEAD 逐行核对，未登记不代表代码未合入。主分支标签、CI 和 Release 各自取证。</small>
+      <small>按任务编号比较登记与状态。${delta?'未提交按本地台账与 HEAD 逐行核对。':'当前研发的本地进展须合并核验后才计入完成。'}主分支标签、CI 和 Release 各自取证。</small>
     </section>`);
     renderRows();
   }

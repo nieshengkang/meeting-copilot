@@ -20,10 +20,14 @@ function createWaveGuide({data, scope, esc, icon, link}) {
     closed: ['quiet', '本批任务已收尾', '这批任务没有待启动项。合并、生产启用与发布须分别核对授权。'],
     unknown: ['quiet', '暂时无法判断是否需要你介入', '当前记录不足或不一致，请核对工作状态和任务台账。']
   };
-  const blocked = data.tasks.filter(t=>t.status==='BLOCKED' && Number(t.wave)===wave).length;
-  const [tone, headline, action] = attention==='auto' && blocked
-    ? ['decide', '本批 '+blocked+' 项受阻', '请在分支交付对比中核对受阻任务。其余任务仍按已授权范围推进。']
-    : notices[attention] || notices.unknown;
+  const tasks = data.tasks.filter(t => String(t.wave) === String(wave) && t.status !== 'SUPERSEDED');
+  const blocked = tasks.filter(t=>t.status==='BLOCKED').length;
+  const inProgress = tasks.filter(t=>t.status==='IN_PROGRESS').length;
+  const [tone, headline, action] = attention==='auto' && basis==='approved'
+    ? ['free', '首批已批准', '仅推进已授权任务。后续任务仍需分批批准，完成情况以验收记录为准。']
+    : attention==='auto' && blocked
+      ? ['decide', (inProgress ? inProgress+' 项进行中 · ' : '本批 ')+blocked+' 项受阻', '请在分支交付对比中核对受阻任务。其余任务仍按已授权范围推进。']
+      : notices[attention] || notices.unknown;
   const badge = cls => `<span class="${cls} wg-${tone}" data-attention="${esc(attention)}">${headline}</span>`;
   // The read-only LAN page receives no handbook contents.
   const roles = {input:'你发起', auto:'AI 自主推进', decide:'按需裁决', required:'CTO 必须拍板'};
@@ -46,10 +50,9 @@ function createWaveGuide({data, scope, esc, icon, link}) {
   const banner = closed ? '实施任务已完成' : step ? title(step) : '当前步骤待定位';
   const basisText = {
     phase: '依据工作状态', review: '依据治理任务与下一步记录', ledger: '依据实施任务进度',
-    ready: '有任务就绪，开工仍需明确授权', closed: '依据已完成的实施任务'
+    approved: '依据首批开工审批记录', ready: '有任务就绪，开工仍需明确授权', closed: '依据已完成的实施任务'
   }[basis] || '记录不足，可按需浏览';
   const next = !lanReadOnly && !closed && data.state?.NEXT_PHASE;
-  const tasks = data.tasks.filter(t => t.wave === String(wave) && t.status !== 'SUPERSEDED');
   const counts = (data.statusOrder || []).map(status => {
     const n = tasks.filter(t => (data.statusAlias?.[t.status] || t.status) === status).length;
     return n ? `<span>${esc(data.statusMeta[status].label)} <b>${n}</b></span>` : '';
@@ -80,7 +83,7 @@ function createWaveGuide({data, scope, esc, icon, link}) {
       <div class="wg-actions">
         <select aria-label="进度数据源" data-wave-source>
           ${scopeOptions.map(([key,name]) =>
-            `<option value="${key}" ${scope === key ? 'selected' : ''}>${name}</option>`).join('')}
+            `<option value="${key}" ${scope === key ? 'selected' : ''} ${sources[key]?'':'disabled'}>${name}</option>`).join('')}
         </select>
         ${!lanReadOnly ? link('WAVE_PROMPT_GUIDE.md', icon('book') + '提示词手册', 'wg-doc', true) : ''}
       </div>
@@ -88,7 +91,7 @@ function createWaveGuide({data, scope, esc, icon, link}) {
     <section class="wg-banner" aria-label="当前进度与 CTO 待办">
       <div class="wg-rank"><b>${step ? num(step) : '—'}</b> / 14</div>
       <div class="wg-state">
-        <h2>${waveName} <span>·</span> ${esc(banner)}</h2>
+        <h2>${esc(waveName)} <span>·</span> ${esc(banner)}</h2>
         <div class="wg-meta"><span>${basisText}</span>${counts}</div>
       </div>
       <div class="wg-handoff" aria-live="polite">${badge('wg-attention')}<p>${action}</p></div>
@@ -224,7 +227,7 @@ function createWaveGuide({data, scope, esc, icon, link}) {
     el: guide, label: waveName + ' · ' + position, homeStatus: badge('wg-home-status'),
     snapshot: () => ({wave, step, attention, selected, variant: version.selectedIndex, top: guide.scrollTop, scroll: text.scrollTop}),
     restore(saved) {
-      if (!saved || saved.wave !== wave || saved.step !== step || saved.attention !== attention) return;
+      if (!saved || String(saved.wave) !== String(wave) || saved.step !== step || saved.attention !== attention) return;
       choose(saved.selected, saved.variant);
       guide.scrollTop = saved.top;
       text.scrollTop = saved.scroll;
