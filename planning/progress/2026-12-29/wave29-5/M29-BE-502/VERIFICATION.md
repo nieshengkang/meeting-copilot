@@ -14,7 +14,7 @@
 - **未修改**：`prepare.py`、`audit.py`、`state.py`、`scope.py`、`registry.py`、`routes_agent.py`、`main.py`、前端、音频与所有既有测试文件均零改动。
 
 ## 核心改动摘要
-1. **静默保留期清退与 `C4` 会话最高代次索引清理**（`U4` / `W295-C35`）：新增 `retention_timer`、`_on_retention_timeout`、`_arm_retention_or_prune_locked` 及只读诊断属性 `session_index_count` / `active_timer_count`；记录过期清除后自动移除空闲 `_session_max_gen[session_id]`，无需后续请求或重启。
+1. **静默保留期清退与 `C4` 会话最高代次索引清理**（`U4` / `W295-C35`）：新增 `retention_timer`、`_on_retention_timeout`、`_arm_retention_or_purge_single_locked` 及只读诊断属性 `session_index_count` / `active_timer_count`；记录过期清除后自动移除空闲 `_session_max_gen[session_id]`，无需后续请求或重启。
 2. **确定性清理结果守卫**：`_run_cleanup_sync` 与 `_finalize_pending_cleanups` 返回 `bool`；高代替换必须先完成旧任务 `aclose()`（失败则停用 `503`，不创建新任务、不发 `201`）；`DONE` / `CANCELLED` 仅在清理成功后才发布。
 3. **图调用主动限时取消**（`U4` / `W295-C33`）：新增 `_call_graph_bounded` 通过 `asyncio.wait_for` 严格按剩余主动预算中止挂起 `graph.start()` / `graph.resume()`，抛出 `504 AGENT_TIMEOUT` 并转为 `EXPIRED`。
 
