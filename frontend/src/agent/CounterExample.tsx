@@ -10,7 +10,7 @@
  * - Zero network requests, zero persistence (`localStorage` / `sessionStorage` / `indexedDB`), zero `meetingStore`.
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { OrderType, PaymentState } from '../review/agent/evaluate';
 import {
   evaluateScenario,
@@ -126,14 +126,24 @@ export function CounterExample({
   );
 
   const hypothesisAllowed = draft === 'v3' && orderType !== 'stock';
+  const onDraftChangeRef = useRef(onDraftChange);
+  const prevSnapshotKeyRef = useRef(snapshotKey);
 
-  // Reset hypothesis toggle and ephemeral agenda draft when snapshotKey changes.
   useEffect(() => {
+    onDraftChangeRef.current = onDraftChange;
+  }, [onDraftChange]);
+
+  // Reset hypothesis toggle and ephemeral agenda draft ONLY when snapshotKey actually changes.
+  useEffect(() => {
+    if (prevSnapshotKeyRef.current === snapshotKey) {
+      return;
+    }
+    prevSnapshotKeyRef.current = snapshotKey;
     setAssumeV3AllNewOrders(false);
     const reset = createAgendaDraftState(snapshotKey);
     setAgendaState(reset);
-    onDraftChange?.(reset);
-  }, [snapshotKey, onDraftChange]);
+    onDraftChangeRef.current?.(reset);
+  }, [snapshotKey]);
 
   // Clear hypothesis automatically when switching away from applicable state.
   useEffect(() => {

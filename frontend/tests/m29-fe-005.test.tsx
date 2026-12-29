@@ -144,6 +144,20 @@ describe('M29-FE-005 interactive counterfactual simulator & agenda draft', () =>
     expect(screen.getByTestId('ce-elapsed-display').textContent).toBe('30 分钟');
     expect(screen.getByTestId('ce-assumed-comparison').textContent).toContain('一致');
 
+    // Rerendering with the same snapshotKey and a new inline callback MUST preserve toggle & agenda draft
+    rerender(
+      <CounterExample
+        snapshotKey="snap-1"
+        initialDraft="v3"
+        initialOrderType="normal"
+        initialPaymentState="unpaid_confirmed"
+        initialMinutes={18}
+        onDraftChange={() => {}}
+      />,
+    );
+    expect((screen.getByTestId('ce-assume-toggle') as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByTestId('ce-agenda-count').textContent).toBe('1');
+
     // snapshotKey change atomically clears hypothesis toggle and agenda draft
     rerender(
       <CounterExample
@@ -152,6 +166,7 @@ describe('M29-FE-005 interactive counterfactual simulator & agenda draft', () =>
         initialOrderType="normal"
         initialPaymentState="unpaid_confirmed"
         initialMinutes={18}
+        onDraftChange={() => {}}
       />,
     );
     expect((screen.getByTestId('ce-assume-toggle') as HTMLInputElement).checked).toBe(false);
