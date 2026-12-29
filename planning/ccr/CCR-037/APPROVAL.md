@@ -46,7 +46,9 @@
 | `C` | Stage 0 | **已批准** | 人工 CTO / `2026-12-29` | `3a87cf3606f7b6cfb12085f9c3388bddae399afa`（`C1–C4` 全 A） |
 | `BASE` | Stage 1 | **已批准** | 人工 CTO / `2026-12-29` | `3a87cf3606f7b6cfb12085f9c3388bddae399afa`（7 共享文件 blob 已在 `BASELINE.csv` 锁定） |
 | `DEV-I` | Stage 1 | **已批准** | 人工 CTO / `2026-12-29` | `3a87cf3606f7b6cfb12085f9c3388bddae399afa`（仅限 `M29-GOV-501`、`M29-QA-501`） |
-| `APP`、`DEV-II`、`DEV-III`、`DEV-IV`、`MERGE`、`W30` | Stage 2–5 | **待审** | — | 禁止越批开工 |
+| `APP` | Stage 2 | **已批准** | 人工 CTO / `2026-12-29` | `fee8e45e0305ab15993dad198e43827fffad4ecf`（`backend/app/main.py` 限 Agent 启动装配；不改监听/鉴权/音频/数据库/原服务启动） |
+| `DEV-II` | Stage 2 | **已批准** | 人工 CTO / `2026-12-29` | `432c1a5bfa5213da0cf8cbb4e2aa58f0d3f28de9`（PR #175 合入 `develop`；仅限 `M29-BE-501`、`M29-FE-501`；禁止提前改 `runner.py`） |
+| `DEV-III`、`DEV-IV`、`MERGE`、`W30` | Stage 3–5 | **待审** | — | 禁止越批开工 |
 | `REAL`、`RELEASE` | 独立 | **不在本波** | — | 合成验证不计入 `CCR-030 B3` 真实留出，禁止启用生产开关或合并 `main` |
 
 - **唯一共享文件单写手串行**：`backend/app/agent/runner.py`（`BASE` blob `75017204661f23662eed8ad810c46e9ed1419c53`）严格按 `M29-BE-502 → M29-BE-503` 串行交接，其余 20 个路径均为单卡独占。
