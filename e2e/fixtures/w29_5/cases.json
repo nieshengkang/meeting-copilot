@@ -1,5 +1,5 @@
 {
-  "schema_version": "w29_5.cases.v1",
+  "schema_version": "w29_5.cases.v2",
   "synthetic_only": true,
   "not_b3_holdout": true,
   "real_user_data_linkage": "NONE",
@@ -28,356 +28,46 @@
     "token": "SENTINEL_W295_TOKEN_DO_NOT_LEAK",
     "session": "SENTINEL_W295_SESSION_DO_NOT_LEAK"
   },
+  "sample_raw_hex": {
+    "raw_session_hex32": "deadbeef0123456789abcdef01234567",
+    "raw_ticket_hex32": "cafebabe9876543210fedcba98765432",
+    "raw_snapshot_hex64": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  },
   "cases": [
-    {
-      "case_id": "OP-CAPS-ORD",
-      "kind": "shared",
-      "build_mode": "ordinary",
-      "operation": "GET /capabilities",
-      "session_alias": null,
-      "task_alias": null,
-      "ticket_alias": null,
-      "input": { "has_valid_token": true }
-    },
-    {
-      "case_id": "OP-CAPS-W28",
-      "kind": "shared",
-      "build_mode": "w28_only",
-      "operation": "GET /capabilities",
-      "session_alias": null,
-      "task_alias": null,
-      "ticket_alias": null,
-      "input": { "has_valid_token": true }
-    },
-    {
-      "case_id": "OP-CAPS-W29",
-      "kind": "shared",
-      "build_mode": "w29_candidate",
-      "operation": "GET /capabilities",
-      "session_alias": null,
-      "task_alias": null,
-      "ticket_alias": null,
-      "input": { "has_valid_token": true }
-    },
-    {
-      "case_id": "OP-CAPS-J4-COMBO",
-      "kind": "shared",
-      "build_mode": "j4_isolated",
-      "operation": "GET /capabilities",
-      "session_alias": null,
-      "task_alias": null,
-      "ticket_alias": null,
-      "input": { "agent_combo_requested": true }
-    },
-    {
-      "case_id": "OP-CAPS-UNAUTH",
-      "kind": "shared",
-      "build_mode": "w29_candidate",
-      "operation": "GET /capabilities",
-      "session_alias": null,
-      "task_alias": null,
-      "ticket_alias": null,
-      "input": { "has_valid_token": false }
-    },
-    {
-      "case_id": "PREP-CREATE-OK",
-      "kind": "prepare",
-      "build_mode": "w29_candidate",
-      "operation": "POST /tasks",
-      "session_alias": "sess_a",
-      "task_alias": "task_p1",
-      "ticket_alias": null,
-      "input": { "generation": 1, "meeting_ref": "mtg_syn_p1" }
-    },
-    {
-      "case_id": "PREP-CAND-6",
-      "kind": "prepare",
-      "build_mode": "w29_candidate",
-      "operation": "POST /tasks/{id}/candidates",
-      "session_alias": "sess_a",
-      "task_alias": "task_p1",
-      "ticket_alias": null,
-      "input": { "generation": 1, "slots": [1, 2, 3, 4, 5, 6] }
-    },
-    {
-      "case_id": "PREP-CAND-7-REJECT",
-      "kind": "prepare",
-      "build_mode": "w29_candidate",
-      "operation": "POST /tasks/{id}/candidates",
-      "session_alias": "sess_a",
-      "task_alias": "task_p1",
-      "ticket_alias": null,
-      "input": { "generation": 1, "slots": [7] }
-    },
-    {
-      "case_id": "PREP-GET-WAIT",
-      "kind": "prepare",
-      "build_mode": "w29_candidate",
-      "operation": "GET /tasks/{id}",
-      "session_alias": "sess_a",
-      "task_alias": "task_p1",
-      "ticket_alias": "pause_p1",
-      "input": { "generation": 1, "poll_count": 2 }
-    },
-    {
-      "case_id": "PREP-RESUME-OK",
-      "kind": "prepare",
-      "build_mode": "w29_candidate",
-      "operation": "POST /tasks/{id}/resume",
-      "session_alias": "sess_a",
-      "task_alias": "task_p1",
-      "ticket_alias": "pause_p1",
-      "input": { "generation": 1, "selected_slots": [1, 6], "resume_attempt": 1 }
-    },
-    {
-      "case_id": "PREP-RESUME-DOUBLE",
-      "kind": "prepare",
-      "build_mode": "w29_candidate",
-      "operation": "POST /tasks/{id}/resume",
-      "session_alias": "sess_a",
-      "task_alias": "task_p1",
-      "ticket_alias": "pause_p1",
-      "input": { "generation": 1, "selected_slots": [1, 6], "resume_attempt": 2 }
-    },
-    {
-      "case_id": "PREP-CANCEL-OK",
-      "kind": "prepare",
-      "build_mode": "w29_candidate",
-      "operation": "POST /tasks/{id}/cancel",
-      "session_alias": "sess_a",
-      "task_alias": "task_p1",
-      "ticket_alias": null,
-      "input": { "generation": 1 }
-    },
-    {
-      "case_id": "PREP-DELETE-OK",
-      "kind": "prepare",
-      "build_mode": "w29_candidate",
-      "operation": "DELETE /tasks/{id}",
-      "session_alias": "sess_a",
-      "task_alias": "task_p1",
-      "ticket_alias": null,
-      "input": { "generation": 1 }
-    },
-    {
-      "case_id": "AUD-CREATE-W28-BLOCK",
-      "kind": "audit",
-      "build_mode": "w28_only",
-      "operation": "POST /tasks",
-      "session_alias": "sess_a",
-      "task_alias": null,
-      "ticket_alias": null,
-      "input": { "generation": 1, "role_pair": "v1_vs_v3" }
-    },
-    {
-      "case_id": "AUD-CREATE-OK",
-      "kind": "audit",
-      "build_mode": "w29_candidate",
-      "operation": "POST /tasks",
-      "session_alias": "sess_a",
-      "task_alias": "task_a1",
-      "ticket_alias": null,
-      "input": { "generation": 2, "role_pair": "v1_vs_v3" }
-    },
-    {
-      "case_id": "AUD-CAND-SLOT-7",
-      "kind": "audit",
-      "build_mode": "w29_candidate",
-      "operation": "POST /tasks/{id}/candidates",
-      "session_alias": "sess_a",
-      "task_alias": "task_a1",
-      "ticket_alias": null,
-      "input": { "generation": 2, "item_count": 7, "pending_slots": [7] }
-    },
-    {
-      "case_id": "AUD-CAND-SLOT-120",
-      "kind": "audit",
-      "build_mode": "w29_candidate",
-      "operation": "POST /tasks/{id}/candidates",
-      "session_alias": "sess_a",
-      "task_alias": "task_a1",
-      "ticket_alias": null,
-      "input": { "generation": 2, "item_count": 120, "pending_slots": [120] }
-    },
-    {
-      "case_id": "AUD-CAND-SLOT-121-REJECT",
-      "kind": "audit",
-      "build_mode": "w29_candidate",
-      "operation": "POST /tasks/{id}/candidates",
-      "session_alias": "sess_a",
-      "task_alias": "task_a1",
-      "ticket_alias": null,
-      "input": { "generation": 2, "item_count": 121, "pending_slots": [121] }
-    },
-    {
-      "case_id": "AUD-CAND-EMPTY-REJECT",
-      "kind": "audit",
-      "build_mode": "w29_candidate",
-      "operation": "POST /tasks/{id}/candidates",
-      "session_alias": "sess_a",
-      "task_alias": "task_a1",
-      "ticket_alias": null,
-      "input": { "generation": 2, "item_count": 0 }
-    },
-    {
-      "case_id": "AUD-GET-WAIT-SLOT-7",
-      "kind": "audit",
-      "build_mode": "w29_candidate",
-      "operation": "GET /tasks/{id}",
-      "session_alias": "sess_a",
-      "task_alias": "task_a1",
-      "ticket_alias": "pause_a1",
-      "input": { "generation": 2, "poll_count": 2, "pending_slots": [7] }
-    },
-    {
-      "case_id": "AUD-RESUME-KEEP-PENDING",
-      "kind": "audit",
-      "build_mode": "w29_candidate",
-      "operation": "POST /tasks/{id}/resume",
-      "session_alias": "sess_a",
-      "task_alias": "task_a1",
-      "ticket_alias": "pause_a1",
-      "input": { "generation": 2, "action": "keep_pending", "pending_slots": [7] }
-    },
-    {
-      "case_id": "AUD-RESUME-RESELECT",
-      "kind": "audit",
-      "build_mode": "w29_candidate",
-      "operation": "POST /tasks/{id}/resume",
-      "session_alias": "sess_a",
-      "task_alias": "task_a1",
-      "ticket_alias": "pause_a1",
-      "input": { "generation": 2, "action": "reselect" }
-    },
-    {
-      "case_id": "AUD-CANCEL-OK",
-      "kind": "audit",
-      "build_mode": "w29_candidate",
-      "operation": "POST /tasks/{id}/cancel",
-      "session_alias": "sess_a",
-      "task_alias": "task_a1",
-      "ticket_alias": null,
-      "input": { "generation": 2 }
-    },
-    {
-      "case_id": "AUD-DELETE-OK",
-      "kind": "audit",
-      "build_mode": "w29_candidate",
-      "operation": "DELETE /tasks/{id}",
-      "session_alias": "sess_a",
-      "task_alias": "task_a1",
-      "ticket_alias": null,
-      "input": { "generation": 2 }
-    },
-    {
-      "case_id": "X-CROSS-SESSION-404",
-      "kind": "cross",
-      "build_mode": "w29_candidate",
-      "operation": "GET /tasks/{id}",
-      "session_alias": "sess_b",
-      "task_alias": "task_a1",
-      "ticket_alias": null,
-      "input": { "generation": 2, "owner_session_alias": "sess_a" }
-    },
-    {
-      "case_id": "ERR-409-CONFLICT-SAME-SNAP-BAD-GEN",
-      "kind": "cross",
-      "build_mode": "w29_candidate",
-      "operation": "POST /tasks/{id}/resume",
-      "session_alias": "sess_a",
-      "task_alias": "task_a1",
-      "ticket_alias": "pause_a1",
-      "input": { "generation": 1, "snapshot_changed": false }
-    },
-    {
-      "case_id": "ERR-409-STALE-SOURCE-CHANGED",
-      "kind": "cross",
-      "build_mode": "w29_candidate",
-      "operation": "POST /tasks/{id}/resume",
-      "session_alias": "sess_a",
-      "task_alias": "task_a1",
-      "ticket_alias": "pause_a1",
-      "input": { "generation": 2, "snapshot_changed": true }
-    },
-    {
-      "case_id": "ERR-410-EXPIRED-TICKET",
-      "kind": "cross",
-      "build_mode": "w29_candidate",
-      "operation": "POST /tasks/{id}/resume",
-      "session_alias": "sess_a",
-      "task_alias": "task_a1",
-      "ticket_alias": "pause_a1",
-      "input": { "generation": 2, "elapsed_wait_s": 120 }
-    },
-    {
-      "case_id": "ERR-413-OVER-BUDGET",
-      "kind": "cross",
-      "build_mode": "w29_candidate",
-      "operation": "POST /tasks",
-      "session_alias": "sess_a",
-      "task_alias": null,
-      "ticket_alias": null,
-      "input": { "utterance_count": 6001 }
-    },
-    {
-      "case_id": "ERR-429-QUOTA-FULL",
-      "kind": "cross",
-      "build_mode": "w29_candidate",
-      "operation": "POST /tasks",
-      "session_alias": "sess_b",
-      "task_alias": "task_a2",
-      "ticket_alias": null,
-      "input": { "active_graph_count": 2 }
-    },
-    {
-      "case_id": "ERR-500-INTERNAL",
-      "kind": "cross",
-      "build_mode": "w29_candidate",
-      "operation": "POST /tasks/{id}/resume",
-      "session_alias": "sess_a",
-      "task_alias": "task_a1",
-      "ticket_alias": "pause_a1",
-      "input": { "inject_internal_fault": true }
-    },
-    {
-      "case_id": "ERR-503-RUNTIME-UNAVAIL",
-      "kind": "cross",
-      "build_mode": "w29_candidate",
-      "operation": "GET /capabilities",
-      "session_alias": null,
-      "task_alias": null,
-      "ticket_alias": null,
-      "input": { "runtime_available": false }
-    },
-    {
-      "case_id": "ERR-504-ACTIVE-TIMEOUT",
-      "kind": "cross",
-      "build_mode": "w29_candidate",
-      "operation": "POST /tasks/{id}/resume",
-      "session_alias": "sess_a",
-      "task_alias": "task_a1",
-      "ticket_alias": "pause_a1",
-      "input": { "inject_hanging_graph": true, "elapsed_resume_s": 30 }
-    },
-    {
-      "case_id": "GET-200-EXPIRED-TERMINAL",
-      "kind": "cross",
-      "build_mode": "w29_candidate",
-      "operation": "GET /tasks/{id}",
-      "session_alias": "sess_a",
-      "task_alias": "task_a1",
-      "ticket_alias": null,
-      "input": { "generation": 2, "expired_within_retention": true }
-    },
-    {
-      "case_id": "U4-SILENT-EVICTION-100-SESSIONS",
-      "kind": "cross",
-      "build_mode": "w29_candidate",
-      "operation": "DELETE /tasks/{id}",
-      "session_alias": "sess_a",
-      "task_alias": "task_a1",
-      "ticket_alias": null,
-      "input": { "session_rotation_count": 100, "after_retention_expired": true }
-    }
+    { "case_id": "W295-C01", "kind": "shared", "build_mode": "ordinary", "operation": "GET /capabilities", "session_alias": null, "task_alias": null, "ticket_alias": null, "input": { "has_valid_token": true } },
+    { "case_id": "W295-C02", "kind": "shared", "build_mode": "w28_only", "operation": "GET /capabilities", "session_alias": null, "task_alias": null, "ticket_alias": null, "input": { "has_valid_token": true } },
+    { "case_id": "W295-C03", "kind": "shared", "build_mode": "w29_candidate", "operation": "GET /capabilities", "session_alias": null, "task_alias": null, "ticket_alias": null, "input": { "has_valid_token": true } },
+    { "case_id": "W295-C04", "kind": "shared", "build_mode": "j4_isolated", "operation": "GET /capabilities", "session_alias": null, "task_alias": null, "ticket_alias": null, "input": { "agent_combo_requested": true } },
+    { "case_id": "W295-C05", "kind": "shared", "build_mode": "w29_candidate", "operation": "GET /capabilities", "session_alias": null, "task_alias": null, "ticket_alias": null, "input": { "has_valid_token": false, "token_probe": "SENTINEL_W295_TOKEN_DO_NOT_LEAK" } },
+    { "case_id": "W295-C06", "kind": "prepare", "build_mode": "w29_candidate", "operation": "POST /tasks", "session_alias": "sess_a", "task_alias": "task_p1", "ticket_alias": null, "input": { "generation": 1, "meeting_ref": "mtg_syn_p1", "raw_session_hex32": "deadbeef0123456789abcdef01234567", "raw_snapshot_hex64": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" } },
+    { "case_id": "W295-C07", "kind": "prepare", "build_mode": "w29_candidate", "operation": "POST /tasks/{id}/candidates", "session_alias": "sess_a", "task_alias": "task_p1", "ticket_alias": null, "input": { "generation": 1, "slots": [1, 2, 3, 4, 5, 6] } },
+    { "case_id": "W295-C08", "kind": "prepare", "build_mode": "w29_candidate", "operation": "POST /tasks/{id}/candidates", "session_alias": "sess_a", "task_alias": "task_p1", "ticket_alias": null, "input": { "generation": 1, "slots": [7] } },
+    { "case_id": "W295-C09", "kind": "prepare", "build_mode": "w29_candidate", "operation": "GET /tasks/{id}", "session_alias": "sess_a", "task_alias": "task_p1", "ticket_alias": "pause_p1", "input": { "generation": 1, "poll_count": 2, "raw_ticket_hex32": "cafebabe9876543210fedcba98765432" } },
+    { "case_id": "W295-C10", "kind": "prepare", "build_mode": "w29_candidate", "operation": "POST /tasks/{id}/resume", "session_alias": "sess_a", "task_alias": "task_p1", "ticket_alias": "pause_p1", "input": { "generation": 1, "selected_slots": [1, 6], "resume_attempt": 1 } },
+    { "case_id": "W295-C11", "kind": "prepare", "build_mode": "w29_candidate", "operation": "POST /tasks/{id}/resume", "session_alias": "sess_a", "task_alias": "task_p1", "ticket_alias": "pause_p1", "input": { "generation": 1, "selected_slots": [1, 6], "resume_attempt": 2 } },
+    { "case_id": "W295-C12", "kind": "prepare", "build_mode": "w29_candidate", "operation": "POST /tasks/{id}/cancel", "session_alias": "sess_a", "task_alias": "task_p1", "ticket_alias": null, "input": { "generation": 1 } },
+    { "case_id": "W295-C13", "kind": "prepare", "build_mode": "w29_candidate", "operation": "DELETE /tasks/{id}", "session_alias": "sess_a", "task_alias": "task_p1", "ticket_alias": null, "input": { "generation": 1 } },
+    { "case_id": "W295-C14", "kind": "audit", "build_mode": "w28_only", "operation": "POST /tasks", "session_alias": "sess_a", "task_alias": null, "ticket_alias": null, "input": { "generation": 1, "role_pair": "v1_vs_v3" } },
+    { "case_id": "W295-C15", "kind": "audit", "build_mode": "w29_candidate", "operation": "POST /tasks", "session_alias": "sess_a", "task_alias": "task_a1", "ticket_alias": null, "input": { "generation": 2, "role_pair": "v1_vs_v3", "body_sentinel": "SENTINEL_W295_RAW_BODY_DO_NOT_LEAK", "session_sentinel": "SENTINEL_W295_SESSION_DO_NOT_LEAK" } },
+    { "case_id": "W295-C16", "kind": "audit", "build_mode": "w29_candidate", "operation": "POST /tasks/{id}/candidates", "session_alias": "sess_a", "task_alias": "task_a1", "ticket_alias": null, "input": { "generation": 2, "item_count": 7, "pending_slots": [7] } },
+    { "case_id": "W295-C17", "kind": "audit", "build_mode": "w29_candidate", "operation": "POST /tasks/{id}/candidates", "session_alias": "sess_a", "task_alias": "task_a1", "ticket_alias": null, "input": { "generation": 2, "item_count": 120, "pending_slots": [120] } },
+    { "case_id": "W295-C18", "kind": "audit", "build_mode": "w29_candidate", "operation": "POST /tasks/{id}/candidates", "session_alias": "sess_a", "task_alias": "task_a1", "ticket_alias": null, "input": { "generation": 2, "item_count": 121, "pending_slots": [121] } },
+    { "case_id": "W295-C19", "kind": "audit", "build_mode": "w29_candidate", "operation": "POST /tasks/{id}/candidates", "session_alias": "sess_a", "task_alias": "task_a1", "ticket_alias": null, "input": { "generation": 2, "item_count": 0 } },
+    { "case_id": "W295-C20", "kind": "audit", "build_mode": "w29_candidate", "operation": "GET /tasks/{id}", "session_alias": "sess_a", "task_alias": "task_a1", "ticket_alias": "pause_a1", "input": { "generation": 2, "poll_count": 2, "pending_slots": [7] } },
+    { "case_id": "W295-C21", "kind": "audit", "build_mode": "w29_candidate", "operation": "POST /tasks/{id}/resume", "session_alias": "sess_a", "task_alias": "task_a1", "ticket_alias": "pause_a1", "input": { "generation": 2, "action": "keep_pending", "pending_slots": [7] } },
+    { "case_id": "W295-C22", "kind": "audit", "build_mode": "w29_candidate", "operation": "POST /tasks/{id}/resume", "session_alias": "sess_a", "task_alias": "task_a1", "ticket_alias": "pause_a1", "input": { "generation": 2, "action": "reselect" } },
+    { "case_id": "W295-C23", "kind": "audit", "build_mode": "w29_candidate", "operation": "POST /tasks/{id}/cancel", "session_alias": "sess_a", "task_alias": "task_a1", "ticket_alias": null, "input": { "generation": 2 } },
+    { "case_id": "W295-C24", "kind": "audit", "build_mode": "w29_candidate", "operation": "DELETE /tasks/{id}", "session_alias": "sess_a", "task_alias": "task_a1", "ticket_alias": null, "input": { "generation": 2 } },
+    { "case_id": "W295-C25", "kind": "cross", "build_mode": "w29_candidate", "operation": "GET /tasks/{id}", "session_alias": "sess_b", "task_alias": "task_a1", "ticket_alias": null, "input": { "generation": 2, "owner_session_alias": "sess_a" } },
+    { "case_id": "W295-C26", "kind": "cross", "build_mode": "w29_candidate", "operation": "POST /tasks/{id}/resume", "session_alias": "sess_a", "task_alias": "task_a1", "ticket_alias": "pause_a1", "input": { "generation": 1, "snapshot_changed": false } },
+    { "case_id": "W295-C27", "kind": "cross", "build_mode": "w29_candidate", "operation": "POST /tasks/{id}/resume", "session_alias": "sess_a", "task_alias": "task_a1", "ticket_alias": "pause_a1", "input": { "generation": 2, "snapshot_changed": true } },
+    { "case_id": "W295-C28", "kind": "cross", "build_mode": "w29_candidate", "operation": "POST /tasks/{id}/resume", "session_alias": "sess_a", "task_alias": "task_a1", "ticket_alias": "pause_a1", "input": { "generation": 2, "elapsed_wait_s": 120 } },
+    { "case_id": "W295-C29", "kind": "cross", "build_mode": "w29_candidate", "operation": "POST /tasks", "session_alias": "sess_a", "task_alias": null, "ticket_alias": null, "input": { "utterance_count": 6001 } },
+    { "case_id": "W295-C30", "kind": "cross", "build_mode": "w29_candidate", "operation": "POST /tasks", "session_alias": "sess_b", "task_alias": "task_a2", "ticket_alias": null, "input": { "active_graph_count": 2 } },
+    { "case_id": "W295-C31", "kind": "cross", "build_mode": "w29_candidate", "operation": "POST /tasks/{id}/resume", "session_alias": "sess_a", "task_alias": "task_a1", "ticket_alias": "pause_a1", "input": { "inject_internal_fault": true } },
+    { "case_id": "W295-C32", "kind": "cross", "build_mode": "w29_candidate", "operation": "GET /capabilities", "session_alias": null, "task_alias": null, "ticket_alias": null, "input": { "runtime_available": false } },
+    { "case_id": "W295-C33", "kind": "cross", "build_mode": "w29_candidate", "operation": "POST /tasks/{id}/resume", "session_alias": "sess_a", "task_alias": "task_a1", "ticket_alias": "pause_a1", "input": { "inject_hanging_graph": true, "elapsed_resume_s": 30 } },
+    { "case_id": "W295-C34", "kind": "cross", "build_mode": "w29_candidate", "operation": "GET /tasks/{id}", "session_alias": "sess_a", "task_alias": "task_a1", "ticket_alias": null, "input": { "generation": 2, "expired_within_retention": true } },
+    { "case_id": "W295-C35", "kind": "cross", "build_mode": "w29_candidate", "operation": "DELETE /tasks/{id}", "session_alias": "sess_a", "task_alias": "task_a1", "ticket_alias": null, "input": { "session_rotation_count": 100, "after_retention_expired": true } }
   ]
 }

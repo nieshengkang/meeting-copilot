@@ -41,7 +41,7 @@
 | 项目 | 阶段 | 状态 | 签审人 / 日期 | 范围指纹 / 依据 |
 |---|---|---|---|---|
 | `PLAN` | Stage 0 | **已立项** | 人工 CTO / `2026-12-29` | `bb1b2d880b8a8b16b11bb59ee5b040a62f25d8e6cdc84aae978a94ddba72cd28` |
-| `T37-1`～`T37-6` | Stage 1–4 | **已选 A** | 人工 CTO / `2026-12-29` | 见 `wave29-5-contract/APPROVALS.csv`（规划指纹不代执行签审） |
+| `T37-1`～`T37-6` | Stage 1–3 | **已选 A** | 人工 CTO / `2026-12-29` | 见 `wave29-5-contract/APPROVALS.csv`（规划指纹不代执行签审） |
 | `U` | Stage 0 | **已批准** | 人工 CTO / `2026-12-29` | `3a87cf3606f7b6cfb12085f9c3388bddae399afa`（`U1–U3` 闭环，`U4` 转 Batch III） |
 | `C` | Stage 0 | **已批准** | 人工 CTO / `2026-12-29` | `3a87cf3606f7b6cfb12085f9c3388bddae399afa`（`C1–C4` 全 A） |
 | `BASE` | Stage 1 | **已批准** | 人工 CTO / `2026-12-29` | `3a87cf3606f7b6cfb12085f9c3388bddae399afa`（7 共享文件 blob 已在 `BASELINE.csv` 锁定） |

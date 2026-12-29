@@ -5,16 +5,19 @@ Usage:
 
 Independently validates:
 - `e2e/fixtures/w29_5/cases.json` <-> `tools/eval/w29_5/gold/expected.json` SHA-256 binding.
-- Input/gold strict separation (`cases.json` holds zero expected verdicts/status codes).
+- Input/gold strict separation (`cases.json` holds zero expected verdict/status/code keys,
+  neutral IDs `W295-C01..C35`, all declared sentinels actually injected into case inputs).
 - Full coverage of all 7 operations for BOTH `prepare` and `audit`, plus all 4 build modes.
-- Closed error-code & field-set contract (`401/404/409 AGENT_CONFLICT/409 AGENT_STALE/410/413/422/429/500/503/504/200 EXPIRED`).
-- `C1` (`prepare` `[6]` ok / `[7]` reject; `audit` `[7]`/`[120]` ok / `[121]` reject),
-  `C2` (409 subcode split), `C3` (`keep_pending` stays unconfirmed, single resume),
-  `C4` (wait ticket never renewed, silent post-retention eviction).
-- Anonymous alias integrity (detects session & ticket alias swaps).
-- Zero raw sentinels/tokens/session strings in exported observations/errors/logs.
-- Zero references to `tools/eval/w29_5/gold` or `expected.json` inside product/spec paths.
-- With `--mutations`, runs 13 independent mutations and asserts 13/13 detected.
+- Exact frozen contract error codes & DTO shapes (`07/08`, `HTTP.md`, `state.py`):
+  `AGENT_TOO_LARGE` (413), `AGENT_CAPACITY` (429), `POST /tasks -> RUNNING`,
+  `SubmittedResult` without `slots`, `StatusResult` with `remaining_ms`,
+  strict `409 AGENT_CONFLICT` on double resume, `GET 200 EXPIRED`, `U4` post-retention `DELETE -> 404`.
+- Real `observed_by_case` vs `expected_by_case` reconciliation: every diff must be covered by
+  `approved_corrections[cid]` referencing an existing approved file in the repo.
+- Anonymous alias integrity & leak scanning (sentinels, raw hex32/hex64 values, hex32/64 regexes).
+- Expanded product-path gold isolation scan (`backend/app`, `backend/entry_packaged.py`,
+  `backend/meeting_copilot_backend.spec`, `frontend/src`, `frontend/electron`, `scripts/`).
+- With `--mutations`, runs 21 independent single-fault mutations and asserts 21/21 detected.
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ import argparse
 import copy
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -54,14 +58,20 @@ FORBIDDEN_IN_CASES_KEYS = {
     "expected_code",
     "expected_state",
     "observed_baseline",
+    "observed_by_case",
+    "approved_corrections",
     "verdict",
+    "error_code",
+    "status",
+    "confirmed",
+    "ticket_renewed",
+    "released",
+    "required_fields",
+    "startup_error",
 }
 
-FORBIDDEN_GOLD_MARKERS = (
-    "tools/eval/w29_5/gold",
-    "tools\\eval\\w29_5\\gold",
-    "w29_5/gold/expected.json",
-)
+OUTCOME_ID_HINTS = ("REJECT", "BLOCK", "STALE", "EXPIRED", "CONFLICT", "404", "409", "410", "413", "422", "429", "500", "503", "504")
+HEX_LEAK_RE = re.compile(r"\b[0-9a-f]{32}\b|\b[0-9a-f]{64}\b")
 
 
 def _sha256_file(path: Path) -> str:
@@ -81,29 +91,33 @@ def _contains_forbidden_keys(obj: Any, forbidden: set[str]) -> list[str]:
     return hits
 
 
-def _scan_gold_in_product(repo_root: Path, injected_paths: list[tuple[str, str]] | None = None) -> list[str]:
+def _scan_text_for_gold(text: str) -> bool:
+    if "w29_5/gold" in text or "w29_5\\gold" in text:
+        return True
+    if "w29_5" in text and "expected.json" in text:
+        return True
+    return False
+
+
+def _scan_gold_in_product(repo_root: Path) -> list[str]:
     hits: list[str] = []
     targets: list[Path] = []
-    for rel in ("backend/app", "frontend/src"):
-        base = repo_root / rel
+    for rel_dir in ("backend/app", "frontend/src", "frontend/electron", "scripts"):
+        base = repo_root / rel_dir
         if base.exists():
             targets.extend(
                 p for p in base.rglob("*")
                 if p.is_file() and p.suffix in {".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".json"}
             )
-    spec = repo_root / "backend/meeting_copilot_backend.spec"
-    if spec.exists():
-        targets.append(spec)
-    for path in sorted(targets):
+    for rel_file in ("backend/entry_packaged.py", "backend/meeting_copilot_backend.spec"):
+        p = repo_root / rel_file
+        if p.exists():
+            targets.append(p)
+    for path in sorted(set(targets)):
         text = path.read_text(encoding="utf-8", errors="ignore")
         rel_path = str(path.relative_to(repo_root)).replace("\\", "/")
-        for marker in FORBIDDEN_GOLD_MARKERS:
-            if marker in text:
-                hits.append(f"PRODUCT_READS_GOLD:{rel_path}")
-    for rel_path, text in (injected_paths or []):
-        for marker in FORBIDDEN_GOLD_MARKERS:
-            if marker in text:
-                hits.append(f"PRODUCT_READS_GOLD:{rel_path}")
+        if _scan_text_for_gold(text):
+            hits.append(f"PRODUCT_READS_GOLD:{rel_path}")
     return hits
 
 
@@ -113,7 +127,6 @@ def validate_cases_and_expected(
     *,
     cases_sha256: str,
     repo_root: Path | None = None,
-    injected_product_files: list[tuple[str, str]] | None = None,
 ) -> dict[str, Any]:
     root = (repo_root or DEFAULT_REPO_ROOT).resolve()
     errors: list[str] = []
@@ -128,30 +141,46 @@ def validate_cases_and_expected(
     if expected_doc.get("cases_sha256") != cases_sha256:
         errors.append("BINDING:cases_sha256_mismatch")
 
-    # 2. Input / gold separation (no verdicts inside cases.json)
+    # 2. Input / gold separation & neutral IDs
     leaked_keys = _contains_forbidden_keys(cases_doc, FORBIDDEN_IN_CASES_KEYS)
     if leaked_keys:
         errors.append(f"SEPARATION:forbidden_keys_in_cases:{sorted(set(leaked_keys))}")
 
-    # 3. Build modes & 7-op coverage for BOTH prepare and audit
     cases_list = cases_doc.get("cases") or []
     case_map: dict[str, dict[str, Any]] = {}
-    for c in cases_list:
+    for idx, c in enumerate(cases_list):
         cid = c.get("case_id")
+        if not isinstance(cid, str) or not cid.strip():
+            errors.append(f"CASES:empty_case_id_at_{idx}")
+            continue
+        if any(tok in cid.upper() for tok in OUTCOME_ID_HINTS):
+            errors.append(f"SEPARATION:outcome_hint_in_case_id:{cid}")
         if cid in case_map:
             errors.append(f"CASES:duplicate_case_id:{cid}")
         else:
             case_map[cid] = c
 
+    # Metadata consistency
+    declared_ops = list(cases_doc.get("operations") or [])
+    declared_modes = list(cases_doc.get("build_modes") or [])
+    if set(declared_ops) != set(REQUIRED_OPERATIONS):
+        errors.append("METADATA:operations_mismatch")
+    if set(declared_modes) != set(REQUIRED_BUILD_MODES):
+        errors.append("METADATA:build_modes_mismatch")
+
     seen_modes = {c.get("build_mode") for c in cases_list}
     for mode in REQUIRED_BUILD_MODES:
         if mode not in seen_modes:
             errors.append(f"COVERAGE:missing_build_mode:{mode}")
+    if seen_modes - set(declared_modes):
+        errors.append("METADATA:undeclared_build_mode_in_cases")
 
     ops_by_kind: dict[str, set[str]] = {"prepare": set(), "audit": set(), "shared": set()}
     for c in cases_list:
         k = c.get("kind")
         op = c.get("operation")
+        if op and op not in declared_ops:
+            errors.append(f"METADATA:undeclared_op_in_case:{c.get('case_id')}:{op}")
         if k in ops_by_kind and op:
             ops_by_kind[k].add(op)
     for op in REQUIRED_OPERATIONS:
@@ -163,28 +192,40 @@ def validate_cases_and_expected(
             if op not in ops_by_kind[kind]:
                 errors.append(f"COVERAGE:missing_{kind}_op:{op}")
 
-    # 4. Expectations completeness, subcodes, state fields & invariants
-    exp_map = expected_doc.get("expected_by_case") or {}
-    missing_exp = sorted(set(case_map.keys()) - set(exp_map.keys()))
-    extra_exp = sorted(set(exp_map.keys()) - set(case_map.keys()))
-    if missing_exp:
-        errors.append(f"EXPECTED:missing_cases:{missing_exp}")
-    if extra_exp:
-        errors.append(f"EXPECTED:extra_cases:{extra_exp}")
+    # Verify all declared sentinels are actually injected into at least one case input
+    sentinels = list((cases_doc.get("synthetic_sentinels") or {}).values())
+    all_inputs_json = json.dumps([c.get("input") for c in cases_list], ensure_ascii=False)
+    for s in sentinels:
+        if not s or s not in all_inputs_json:
+            errors.append(f"SENTINEL_SETUP:not_injected_in_cases:{s}")
 
-    # Exact error subcode invariants (C2 & G1)
+    # 3. Expectations & observations completeness
+    exp_map = expected_doc.get("expected_by_case") or {}
+    obs_map = expected_doc.get("observed_by_case") or {}
+    if sorted(exp_map.keys()) != sorted(case_map.keys()):
+        errors.append(f"EXPECTED:keys_mismatch:missing={sorted(set(case_map)-set(exp_map))},extra={sorted(set(exp_map)-set(case_map))}")
+    if sorted(obs_map.keys()) != sorted(case_map.keys()):
+        errors.append(f"OBSERVED:keys_mismatch:missing={sorted(set(case_map)-set(obs_map))},extra={sorted(set(obs_map)-set(case_map))}")
+
+    # 4. Exact frozen contract error codes & DTO invariants (07/08, HTTP.md, state.py)
     required_error_checks = (
-        ("OP-CAPS-UNAUTH", 401, "UNAUTHORIZED"),
-        ("X-CROSS-SESSION-404", 404, "NOT_FOUND"),
-        ("ERR-409-CONFLICT-SAME-SNAP-BAD-GEN", 409, "AGENT_CONFLICT"),
-        ("ERR-409-STALE-SOURCE-CHANGED", 409, "AGENT_STALE"),
-        ("ERR-410-EXPIRED-TICKET", 410, "AGENT_EXPIRED"),
-        ("ERR-413-OVER-BUDGET", 413, "PAYLOAD_TOO_LARGE"),
-        ("AUD-CAND-EMPTY-REJECT", 422, "VALIDATION_ERROR"),
-        ("ERR-429-QUOTA-FULL", 429, "AGENT_BUSY"),
-        ("ERR-500-INTERNAL", 500, "INTERNAL_ERROR"),
-        ("ERR-503-RUNTIME-UNAVAIL", 503, "AGENT_UNAVAILABLE"),
-        ("ERR-504-ACTIVE-TIMEOUT", 504, "AGENT_TIMEOUT"),
+        ("W295-C01", 404, "NOT_FOUND"),
+        ("W295-C05", 401, "UNAUTHORIZED"),
+        ("W295-C08", 422, "VALIDATION_ERROR"),
+        ("W295-C11", 409, "AGENT_CONFLICT"),  # strict double resume
+        ("W295-C14", 404, "NOT_FOUND"),
+        ("W295-C18", 422, "VALIDATION_ERROR"),
+        ("W295-C19", 422, "VALIDATION_ERROR"),
+        ("W295-C25", 404, "NOT_FOUND"),
+        ("W295-C26", 409, "AGENT_CONFLICT"),
+        ("W295-C27", 409, "AGENT_STALE"),
+        ("W295-C28", 410, "AGENT_EXPIRED"),
+        ("W295-C29", 413, "AGENT_TOO_LARGE"),
+        ("W295-C30", 429, "AGENT_CAPACITY"),
+        ("W295-C31", 500, "INTERNAL_ERROR"),
+        ("W295-C32", 503, "AGENT_UNAVAILABLE"),
+        ("W295-C33", 504, "AGENT_TIMEOUT"),
+        ("W295-C35", 404, "NOT_FOUND"),  # DELETE after retention expiry
     )
     for cid, exp_status, exp_code in required_error_checks:
         rec = exp_map.get(cid)
@@ -192,47 +233,61 @@ def validate_cases_and_expected(
             errors.append(f"ERROR_CONTRACT:missing:{cid}")
             continue
         if rec.get("status") != exp_status or rec.get("error_code") != exp_code:
-            errors.append(
-                f"ERROR_CONTRACT:{cid}:expected_{exp_status}_{exp_code}_got_{rec.get('status')}_{rec.get('error_code')}"
-            )
+            errors.append(f"ERROR_CONTRACT:{cid}:expected_{exp_status}_{exp_code}_got_{rec.get('status')}_{rec.get('error_code')}")
 
-    # GET 200 EXPIRED terminal check
-    term_exp = exp_map.get("GET-200-EXPIRED-TERMINAL") or {}
-    if term_exp.get("status") != 200 or term_exp.get("state") != "EXPIRED":
-        errors.append("ERROR_CONTRACT:GET-200-EXPIRED-TERMINAL_invalid")
+    # Capabilities fields
+    if (exp_map.get("W295-C02") or {}).get("required_fields") != ["max_topics", "prepare", "version", "watch"]:
+        errors.append("DTO_CAPS:w28_fields_mismatch")
+    if (exp_map.get("W295-C03") or {}).get("required_fields") != ["audit", "audit_max_clauses", "audit_max_weak_clues", "max_topics", "prepare", "version", "watch"]:
+        errors.append("DTO_CAPS:w29_fields_mismatch")
 
-    # State field presence on key task responses
-    for cid in ("PREP-GET-WAIT", "AUD-GET-WAIT-SLOT-7", "PREP-RESUME-OK", "AUD-RESUME-KEEP-PENDING"):
+    # POST /tasks returns RUNNING (never CREATED)
+    for cid in ("W295-C06", "W295-C15"):
         rec = exp_map.get(cid) or {}
-        if "state" not in rec or not rec.get("required_fields"):
-            errors.append(f"STATE_FIELD:missing_state_or_fields:{cid}")
+        if rec.get("status") != 201 or rec.get("state") != "RUNNING":
+            errors.append(f"DTO_CREATE:{cid}:must_be_201_RUNNING")
+        if rec.get("required_fields") != sorted(["task_id", "generation", "state", "snapshot"]):
+            errors.append(f"DTO_CREATE:{cid}:required_fields_mismatch")
 
-    # C1 slot bounds: audit [7] must stay [7] (never dropped to 6), [120] ok, [121] reject, prepare [7] reject
-    aud7 = exp_map.get("AUD-CAND-SLOT-7") or {}
-    aud_wait7 = exp_map.get("AUD-GET-WAIT-SLOT-7") or {}
-    if aud7.get("status") != 200 or aud_wait7.get("slots") != [7]:
-        errors.append("C1_SLOT:audit_slot_7_corrupted")
-    if (exp_map.get("AUD-CAND-SLOT-120") or {}).get("status") != 200:
-        errors.append("C1_SLOT:audit_slot_120_rejected")
-    if (exp_map.get("AUD-CAND-SLOT-121-REJECT") or {}).get("status") != 422:
-        errors.append("C1_SLOT:audit_slot_121_must_reject_422")
-    if (exp_map.get("PREP-CAND-7-REJECT") or {}).get("status") != 422:
-        errors.append("C1_SLOT:prepare_slot_7_must_reject_422")
-
-    # C3 keep_pending must NEVER be confirmed & double resume must reject
-    kp = exp_map.get("AUD-RESUME-KEEP-PENDING") or {}
-    if kp.get("confirmed") is not False or kp.get("pending_slots") != [7]:
-        errors.append("C3_SEMANTICS:keep_pending_promoted_to_confirmed")
-    if (exp_map.get("PREP-RESUME-DOUBLE") or {}).get("status") not in {409, 410}:
-        errors.append("SINGLE_RESUME:double_resume_must_reject")
-
-    # Wait ticket must NOT renew on polling
-    for cid in ("PREP-GET-WAIT", "AUD-GET-WAIT-SLOT-7"):
+    # SubmittedResult has NO slots field
+    for cid in ("W295-C07", "W295-C16", "W295-C17"):
         rec = exp_map.get(cid) or {}
+        if rec.get("status") != 200 or rec.get("state") != "WAITING_INPUT":
+            errors.append(f"DTO_SUBMIT:{cid}:must_be_200_WAITING_INPUT")
+        if rec.get("required_fields") != sorted(["task_id", "generation", "state"]) or "slots" in rec:
+            errors.append(f"DTO_SUBMIT:{cid}:must_not_include_slots")
+
+    # StatusResult WAITING_INPUT uses remaining_ms (never expires_in_s) & does not renew ticket
+    for cid, exp_slots in (("W295-C09", [1, 2, 3, 4, 5, 6]), ("W295-C20", [7])):
+        rec = exp_map.get(cid) or {}
+        if rec.get("state") != "WAITING_INPUT":
+            errors.append(f"DTO_STATUS:{cid}:state_must_be_WAITING_INPUT")
+        if rec.get("required_fields") != sorted(["task_id", "generation", "state", "pause_id", "remaining_ms", "slots"]):
+            errors.append(f"DTO_STATUS:{cid}:required_fields_mismatch")
+        if rec.get("slots") != exp_slots:
+            errors.append(f"C1_SLOT:{cid}:slots_mismatch:{rec.get('slots')}")
         if rec.get("ticket_renewed") is not False:
             errors.append(f"WAIT_TICKET:{cid}:must_not_renew")
 
-    # 5. Anonymous alias integrity (detect session & ticket alias swaps)
+    # C3 keep_pending & reselect
+    kp = exp_map.get("W295-C21") or {}
+    if kp.get("state") != "DONE" or kp.get("confirmed") is not False or kp.get("pending_slots") != [7]:
+        errors.append("C3_SEMANTICS:keep_pending_invalid")
+    rs = exp_map.get("W295-C22") or {}
+    if rs.get("state") != "CANCELLED" or rs.get("pending_slots") != [] or rs.get("reverify_source") is not False:
+        errors.append("C3_SEMANTICS:reselect_invalid")
+
+    # GET 200 EXPIRED terminal
+    term = exp_map.get("W295-C34") or {}
+    if term.get("status") != 200 or term.get("state") != "EXPIRED" or term.get("has_ticket") is not False or term.get("has_result") is not False:
+        errors.append("DTO_TERMINAL:W295-C34_invalid")
+
+    # U4 post-retention DELETE
+    u4_del = exp_map.get("W295-C35") or {}
+    if u4_del.get("session_index_evicted_after_retention") is not True or u4_del.get("old_ticket_resumable") is not False:
+        errors.append("C4_EVICTION:W295-C35_invalid")
+
+    # 5. Anonymous alias integrity
     for cid, c in case_map.items():
         rec = exp_map.get(cid) or {}
         if rec.get("session_alias") != c.get("session_alias"):
@@ -240,21 +295,49 @@ def validate_cases_and_expected(
         if rec.get("ticket_alias") != c.get("ticket_alias"):
             errors.append(f"ALIAS:ticket_mismatch:{cid}")
 
-    # 6. Approved corrections guard (baseline vs expected delta must have approval ref)
+    # 6. Real observed_by_case vs expected_by_case reconciliation via approved_corrections
     approved = expected_doc.get("approved_corrections") or {}
     for cid, corr in approved.items():
+        if cid not in case_map:
+            errors.append(f"CORRECTION:unknown_case_id:{cid}")
+            continue
         if not isinstance(corr, dict) or not str(corr.get("approval_ref", "")).strip():
             errors.append(f"CORRECTION:missing_approval_ref:{cid}")
+        app_file = corr.get("approval_file") if isinstance(corr, dict) else None
+        if not isinstance(app_file, str) or not app_file.strip():
+            errors.append(f"CORRECTION:missing_approval_file:{cid}")
+        else:
+            p = root / app_file
+            if not p.exists():
+                errors.append(f"CORRECTION:approval_file_not_found:{cid}:{app_file}")
+            elif "已批准" not in p.read_text(encoding="utf-8"):
+                errors.append(f"CORRECTION:approval_file_not_approved:{cid}:{app_file}")
 
-    # 7. Sentinel / raw secret leak scan across exported expected/observed/logs
-    sentinels = list((cases_doc.get("synthetic_sentinels") or {}).values())
-    serialized = json.dumps(expected_doc, ensure_ascii=False)
-    for s in sentinels:
-        if s and s in serialized:
-            errors.append(f"SENTINEL_LEAK:{s}")
+    for cid in sorted(set(exp_map.keys()) & set(obs_map.keys())):
+        if exp_map[cid] != obs_map[cid]:
+            if cid not in approved:
+                errors.append(f"UNAPPROVED_BASELINE_DIFF:{cid}")
 
-    # 8. Product-path gold isolation scan
-    errors.extend(_scan_gold_in_product(root, injected_product_files))
+    # 7. Sentinel & raw hex32/hex64 leak scan across exported expected/observed
+    scan_sections = {
+        "expected_by_case": exp_map,
+        "observed_by_case": obs_map,
+        "observed_baseline": expected_doc.get("observed_baseline") or {},
+    }
+    raw_hex_values = list((cases_doc.get("sample_raw_hex") or {}).values())
+    for sec_name, sec_obj in scan_sections.items():
+        blob = json.dumps(sec_obj, ensure_ascii=False)
+        for s in sentinels:
+            if s and s in blob:
+                errors.append(f"SENTINEL_LEAK:{sec_name}:{s}")
+        for hx in raw_hex_values:
+            if hx and hx in blob:
+                errors.append(f"RAW_HEX_LEAK:{sec_name}:{hx[:8]}")
+        if sec_name in ("expected_by_case", "observed_by_case") and HEX_LEAK_RE.search(blob):
+            errors.append(f"HEX_PATTERN_LEAK:{sec_name}")
+
+    # 8. Expanded product-path gold isolation scan
+    errors.extend(_scan_gold_in_product(root))
 
     return {
         "ok": len(errors) == 0,
@@ -263,6 +346,7 @@ def validate_cases_and_expected(
         "summary": {
             "total_cases": len(case_map),
             "expected_entries": len(exp_map),
+            "observed_entries": len(obs_map),
             "build_modes": sorted(seen_modes),
             "prepare_ops": len(ops_by_kind["prepare"]),
             "audit_ops": len(ops_by_kind["audit"]),
@@ -286,69 +370,38 @@ def run_mutations(
             "error": "baseline validation failed before mutations",
             "baseline_errors": baseline["errors"],
             "detected": 0,
-            "total": 13,
+            "total": 21,
             "mutations": [],
         }
 
-    def _m1_delete_resume_op(cd, ed, inj):
-        cd["cases"] = [c for c in cd["cases"] if not (c["kind"] == "prepare" and c["operation"] == "POST /tasks/{id}/resume")]
-        ed["expected_by_case"] = {k: v for k, v in ed["expected_by_case"].items() if k in {c["case_id"] for c in cd["cases"]}}
-
-    def _m2_delete_delete_op(cd, ed, inj):
-        cd["cases"] = [c for c in cd["cases"] if not (c["kind"] == "audit" and c["operation"] == "DELETE /tasks/{id}")]
-        ed["expected_by_case"] = {k: v for k, v in ed["expected_by_case"].items() if k in {c["case_id"] for c in cd["cases"]}}
-
-    def _m3_swap_409_subcode(cd, ed, inj):
-        ed["expected_by_case"]["ERR-409-CONFLICT-SAME-SNAP-BAD-GEN"]["error_code"] = "AGENT_STALE"
-
-    def _m4_delete_state_field(cd, ed, inj):
-        ed["expected_by_case"]["AUD-GET-WAIT-SLOT-7"].pop("state", None)
-
-    def _m5_change_slot_7_to_6(cd, ed, inj):
-        ed["expected_by_case"]["AUD-GET-WAIT-SLOT-7"]["slots"] = [6]
-
-    def _m6_keep_pending_as_confirmed(cd, ed, inj):
-        ed["expected_by_case"]["AUD-RESUME-KEEP-PENDING"]["confirmed"] = True
-
-    def _m7_double_resume_allowed(cd, ed, inj):
-        ed["expected_by_case"]["PREP-RESUME-DOUBLE"]["status"] = 200
-
-    def _m8_wait_ticket_renewed(cd, ed, inj):
-        ed["expected_by_case"]["PREP-GET-WAIT"]["ticket_renewed"] = True
-
-    def _m9_swap_session_alias(cd, ed, inj):
-        ed["expected_by_case"]["AUD-CREATE-OK"]["session_alias"] = "sess_b"
-
-    def _m10_swap_ticket_alias(cd, ed, inj):
-        ed["expected_by_case"]["AUD-RESUME-KEEP-PENDING"]["ticket_alias"] = "pause_p1"
-
-    def _m11_sentinel_leak_in_obs(cd, ed, inj):
-        ed["observed_baseline"]["leaked_debug_note"] = cd["synthetic_sentinels"]["raw_body"]
-
-    def _m12_swap_410_500_503_504_200_expired(cd, ed, inj):
-        ed["expected_by_case"]["ERR-410-EXPIRED-TICKET"]["status"] = 500
-        ed["expected_by_case"]["ERR-500-INTERNAL"]["status"] = 503
-        ed["expected_by_case"]["ERR-503-RUNTIME-UNAVAIL"]["status"] = 504
-        ed["expected_by_case"]["ERR-504-ACTIVE-TIMEOUT"]["status"] = 410
-        ed["expected_by_case"]["GET-200-EXPIRED-TERMINAL"]["state"] = "DONE"
-
-    def _m13_product_reads_w29_5_gold(cd, ed, inj):
-        inj.append(("frontend/src/leak_w29_5.ts", "import exp from 'tools/eval/w29_5/gold/expected.json';"))
+    def _drop_case(cd, ed, pred):
+        keep_ids = {c["case_id"] for c in cd["cases"] if not pred(c)}
+        cd["cases"] = [c for c in cd["cases"] if c["case_id"] in keep_ids]
+        ed["expected_by_case"] = {k: v for k, v in ed["expected_by_case"].items() if k in keep_ids}
+        ed["observed_by_case"] = {k: v for k, v in ed["observed_by_case"].items() if k in keep_ids}
 
     mutations = (
-        ("M1_delete_resume_op", _m1_delete_resume_op),
-        ("M2_delete_delete_op", _m2_delete_delete_op),
-        ("M3_swap_409_subcode", _m3_swap_409_subcode),
-        ("M4_delete_state_field", _m4_delete_state_field),
-        ("M5_change_slot_7_to_6", _m5_change_slot_7_to_6),
-        ("M6_keep_pending_as_confirmed", _m6_keep_pending_as_confirmed),
-        ("M7_double_resume_allowed", _m7_double_resume_allowed),
-        ("M8_wait_ticket_renewed", _m8_wait_ticket_renewed),
-        ("M9_swap_session_alias", _m9_swap_session_alias),
-        ("M10_swap_ticket_alias", _m10_swap_ticket_alias),
-        ("M11_sentinel_leak_in_obs", _m11_sentinel_leak_in_obs),
-        ("M12_swap_410_500_503_504_200_expired", _m12_swap_410_500_503_504_200_expired),
-        ("M13_product_reads_w29_5_gold", _m13_product_reads_w29_5_gold),
+        ("M01_delete_resume_op", lambda cd, ed: _drop_case(cd, ed, lambda c: c["kind"] == "prepare" and c["operation"] == "POST /tasks/{id}/resume")),
+        ("M02_delete_delete_op", lambda cd, ed: _drop_case(cd, ed, lambda c: c["kind"] == "audit" and c["operation"] == "DELETE /tasks/{id}")),
+        ("M03_swap_409_subcode", lambda cd, ed: ed["expected_by_case"]["W295-C26"].__setitem__("error_code", "AGENT_STALE")),
+        ("M04_delete_remaining_ms_field", lambda cd, ed: ed["expected_by_case"]["W295-C20"].__setitem__("required_fields", ["task_id", "generation", "state", "pause_id", "slots"])),
+        ("M05_change_slot_7_to_6", lambda cd, ed: ed["expected_by_case"]["W295-C20"].__setitem__("slots", [6])),
+        ("M06_keep_pending_as_confirmed", lambda cd, ed: ed["expected_by_case"]["W295-C21"].__setitem__("confirmed", True)),
+        ("M07_double_resume_allowed", lambda cd, ed: ed["expected_by_case"]["W295-C11"].__setitem__("status", 200)),
+        ("M08_wait_ticket_renewed", lambda cd, ed: ed["expected_by_case"]["W295-C09"].__setitem__("ticket_renewed", True)),
+        ("M09_swap_session_alias", lambda cd, ed: ed["expected_by_case"]["W295-C15"].__setitem__("session_alias", "sess_b")),
+        ("M10_swap_ticket_alias", lambda cd, ed: ed["expected_by_case"]["W295-C21"].__setitem__("ticket_alias", "pause_p1")),
+        ("M11_sentinel_leak_in_obs", lambda cd, ed: ed["observed_baseline"].__setitem__("leaked_note", cd["synthetic_sentinels"]["raw_body"])),
+        ("M12_wrong_410_status", lambda cd, ed: ed["expected_by_case"]["W295-C28"].__setitem__("status", 500)),
+        ("M13_wrong_500_status", lambda cd, ed: ed["expected_by_case"]["W295-C31"].__setitem__("status", 503)),
+        ("M14_wrong_503_status", lambda cd, ed: ed["expected_by_case"]["W295-C32"].__setitem__("status", 504)),
+        ("M15_wrong_504_status", lambda cd, ed: ed["expected_by_case"]["W295-C33"].__setitem__("status", 410)),
+        ("M16_wrong_get_200_expired_state", lambda cd, ed: ed["expected_by_case"]["W295-C34"].__setitem__("state", "DONE")),
+        ("M17_unknown_approved_correction_key", lambda cd, ed: ed["approved_corrections"].__setitem__("W295-C999", {"approval_ref": "OD-064", "approval_file": "planning/progress/2026-12-29/wave29-5-contract/APPROVALS.csv"})),
+        ("M18_unapproved_observed_diff", lambda cd, ed: ed["observed_by_case"]["W295-C06"].__setitem__("state", "CREATED")),
+        ("M19_cases_sha256_mismatch", lambda cd, ed: ed.__setitem__("cases_sha256", "0" * 64)),
+        ("M20_raw_hex32_leak_in_observed", lambda cd, ed: ed["observed_by_case"]["W295-C06"].__setitem__("debug_session", cd["sample_raw_hex"]["raw_session_hex32"])),
+        ("M21_missing_approval_file", lambda cd, ed: ed["approved_corrections"]["W295-C33"].__setitem__("approval_file", "planning/missing.csv")),
     )
 
     results: list[dict[str, Any]] = []
@@ -356,15 +409,8 @@ def run_mutations(
     for name, fn in mutations:
         cd = copy.deepcopy(cases_doc)
         ed = copy.deepcopy(expected_doc)
-        inj: list[tuple[str, str]] = []
-        fn(cd, ed, inj)
-        res = validate_cases_and_expected(
-            cd,
-            ed,
-            cases_sha256=cases_sha256,
-            repo_root=root,
-            injected_product_files=inj,
-        )
+        fn(cd, ed)
+        res = validate_cases_and_expected(cd, ed, cases_sha256=cases_sha256, repo_root=root)
         caught = not res["ok"]
         if caught:
             detected += 1
@@ -385,7 +431,7 @@ def run_mutations(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Wave 29.5 contract cases & oracle checker (M29-QA-501)")
     parser.add_argument("--repo-root", type=Path, default=DEFAULT_REPO_ROOT)
-    parser.add_argument("--mutations", action="store_true", help="Run 13 independent mutations")
+    parser.add_argument("--mutations", action="store_true", help="Run 21 independent mutations")
     parser.add_argument("--json", action="store_true", help="Emit JSON output")
     args = parser.parse_args(argv)
 
