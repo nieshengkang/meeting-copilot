@@ -4,6 +4,8 @@ Never runs git pull/checkout/reset/push on developer worktrees. Never touches ot
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 import csv
 import hashlib
 import importlib.util
@@ -81,8 +83,23 @@ def git(repo: Path, *args: str, timeout: int = 150) -> str:
     return run("git", "--no-optional-locks", "-c", "core.hooksPath=NUL", *args, cwd=repo, timeout=timeout)
 
 
+def retry_read(request):
+    """Only repeat read-only GitHub requests on transient transport errors."""
+    for attempt in range(3):
+        try:
+            return request()
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+            message = (exc.stderr or b"").decode("utf8", "ignore")
+            if attempt == 2 or (not isinstance(exc, subprocess.TimeoutExpired) and not re.search(
+                    r"EOF|reset|timed? ?out|TLS|SSL|HTTP[ /]2|connection (?:aborted|closed)|"
+                    r"could not resolve host|failed to connect|HTTP 50[0234]", message, re.I)):
+                raise
+            time.sleep(1 + attempt)
+
+
 def api(path: str) -> Any:
-    return json.loads(run("gh", "api", "--hostname", "github.com", f"repos/{REPO}/{path}", timeout=25))
+    return json.loads(retry_read(lambda: run(
+        "gh", "api", "--hostname", "github.com", f"repos/{REPO}/{path}", timeout=25)))
 
 
 def save_json(path: Path, info: dict[str, Any]) -> None:
@@ -246,10 +263,10 @@ def export_tree(mirror: Path, sha: str, cache: Path) -> Path:
     return folder
 
 
-def load_renderer() -> Any:
-    spec = importlib.util.spec_from_file_location("mc_refresh_canvas", HERE / "refresh_canvas.py")
+def load_module(name: str) -> Any:
+    spec = importlib.util.spec_from_file_location("mc_" + name, HERE / (name + ".py"))
     if spec is None or spec.loader is None:
-        raise RuntimeError("无法加载 refresh_canvas.py")
+        raise RuntimeError("无法加载 " + name)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -314,10 +331,17 @@ def read_remote(root: Path, home: Path) -> dict:
     if origin_url != expected_url:
         raise ValueError("unexpected origin url")
 
-    heads = fetch(root, mirror)
+    heads = retry_read(lambda: fetch(root, mirror))
     remote: dict[str, Any] = {b: branch_data(mirror, b, heads[b]) for b in BRANCHES}
     sha = heads["develop"]
     remote["repo"] = REPO
+    try:
+        remote["openPrs"] = [
+            dict(number=int(p["number"]), title=sanitize(p["title"])[:120], branch=sanitize(p["head"]["ref"]))
+            for p in api("pulls?state=open&base=develop&per_page=100")
+        ]
+    except (OSError, subprocess.SubprocessError, KeyError, ValueError, TypeError):
+        remote["openPrs"] = None
     remote["ahead"] = int(git(mirror, "rev-list", "--count", f"{heads['main']}..{sha}"))
     remote["behind"] = int(git(mirror, "rev-list", "--count", f"{sha}..{heads['main']}"))
 
@@ -384,12 +408,97 @@ def release_context(root: Path, mirror: Path) -> dict:
     return result
 
 
-def latest_source(views: dict, remote: dict) -> str:
-    priorities = {"local": 0, "main": 1, "develop": 2, "latest": 3}
-    tag = semver(remote.get("main", {}).get("tag"))
-    if tag and tag == semver(views["main"]["phase"]):
-        priorities["main"] = 4
-    return max(views, key=lambda k: (semver(views[k]["phase"]), priorities[k]))
+CATALOG = "planning/ISSUE_CATALOG.csv"
+
+
+@lru_cache(maxsize=128)
+def unmerged(root: Path, mirror: Path, base: str, head: str) -> tuple[int, list[str]]:
+    """Compare two object stores without fetching into the developer's repository."""
+    env = dict(ENV, GIT_ALTERNATE_OBJECT_DIRECTORIES=str(mirror / "objects"))
+
+    def compare(*args):
+        return subprocess.run(
+            ["git", "--no-optional-locks", "-c", "core.hooksPath=NUL", *args],
+            cwd=root, env=env, timeout=30, check=True, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, creationflags=CREATION_FLAGS,
+        ).stdout.decode("utf8", "replace")
+
+    ahead = int(compare("rev-list", "--count", base + ".." + head))
+    changed = compare("diff", "--no-ext-diff", "--name-only", "-z", base + "..." + head,
+                      "--", "planning").split("\0") if ahead else []
+    return ahead, changed
+
+
+def worktree_activity(root, mirror, base, renderer, cfg):
+    """Only unmerged changes or real working copy changes, never a branch-name guess."""
+    exclude = [re.compile(p, re.I) for p in cfg.get("excludePatterns", [])]
+    entries = git(root, "worktree", "list", "--porcelain", "-z").split("\0\0")
+
+    def inspect(entry):
+        fields = dict(x.split(" ", 1) for x in entry.split("\0") if " " in x)
+        path = Path(fields.get("worktree", ""))
+        head = fields.get("HEAD", "")
+        branch = fields.get("branch", "").removeprefix("refs/heads/") or "HEAD"
+        if not head or not path.is_dir() or branch.startswith("docs/ledger-auto/"):
+            return
+        try:
+            ahead, changes = unmerged(root, mirror, base, head)
+            status = renderer.run_git(path, "status", "--porcelain", "-z", "--untracked-files=all", "--no-renames")
+            dirty = [s[3:] for s in status.split("\0") if s and not renderer.is_excluded(s[3:], exclude)]
+            if not ahead and not dirty:
+                return
+            plans = [p for p in changes + dirty if p.startswith("planning/")]
+            tasks = sorted({m[1] for p in plans if (m := re.search(
+                r"^planning/progress/[^/]+/(?:[^/]+/)*(M\d+-[A-Z0-9-]+-\d+)/(?:VERIFICATION|REVIEW|ACCEPTANCE|TESTS)\.(?:md|csv|json|txt)$", p))})
+            waves = sorted({m[1] + ("." + m[2] if m[2] else "") for p in plans if (m := re.search(
+                r"/wave(\d+)(?:[-._](\d+))?(?:-contract)?/", p))})
+            # Stamps only invalidate local planning data. No absolute paths go into the bundle.
+            stamps = [(p, (path / p).stat().st_mtime_ns) for p in dirty
+                      if p.startswith("planning/") and (path / p).is_file()]
+            info = dict(branch=sanitize(branch), head=head[:7], dirty=len(dirty),
+                        ahead=ahead, tasks=tasks, waves=waves)
+            return info, path, plans, stamps
+        except (OSError, subprocess.SubprocessError, ValueError):
+            # The user may have removed, rebased or locked a worktree mid-poll.
+            return
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        return [v for v in pool.map(inspect, entries) if v]
+
+
+def current_ledger(catalog, source: Path, trees: list, warnings: list) -> str:
+    """Local changes can add work or show activity, never grant completion."""
+    raw = catalog.augment(source, (source / CATALOG).read_text("utf-8-sig"))
+    rows = {r["issue_id"]: r for r in csv.DictReader(io.StringIO(raw))}
+    for info, path, plans, _ in trees:
+        if not any(catalog.CONTRACT.fullmatch(p) or p == CATALOG for p in plans):
+            continue
+        try:
+            # Use local plans for additions only. An older checkout may be missing newer approvals.
+            candidate = catalog.augment(path, raw)
+            additions = list(csv.DictReader(io.StringIO(candidate)))
+            if CATALOG in plans and (path / CATALOG).is_file():
+                local = csv.DictReader(io.StringIO((path / CATALOG).read_text("utf-8-sig")), strict=True)
+                if local.fieldnames == list(next(iter(rows.values()))):
+                    additions.extend(r for r in local if r["wave"] in info["waves"])
+            for row in additions:
+                key = row["issue_id"]
+                if key not in rows and re.fullmatch(r"M\d+-[A-Z0-9-]+-\d+", key):
+                    rows[key] = dict(row, status="BLOCKED" if row["status"] == "BLOCKED" else "BACKLOG",
+                                     notes="本地新增，待合并后核对")
+        except (OSError, ValueError, csv.Error, KeyError):
+            warnings.append(info["branch"] + " 的本地任务表暂时无法核对，保留合并记录。")
+    for info, *_ in trees:
+        for key in info["tasks"]:
+            row = rows.get(key)
+            if (row and row["status"] in ("READY", "BACKLOG")
+                    and re.match(r"^按批次同步 · DEV-[A-Z0-9]+ 已批准，", row["notes"])):
+                row.update(status="IN_PROGRESS", notes="本地已有验证或复核记录，待合并验收")
+    out = io.StringIO(newline="")
+    writer = csv.DictWriter(out, list(next(iter(rows.values()))))
+    writer.writeheader()
+    writer.writerows(rows.values())
+    return out.getvalue()
 
 
 def ledger_refs(root: Path, remote: dict) -> dict:
@@ -430,7 +539,8 @@ class Dashboard:
     def __init__(self, root: Path, home: Path, status: dict):
         self.root, self.home, self.status = root, home, status
         self.template = resolve_template_dir(root)
-        self.renderer = load_renderer()
+        self.renderer = load_module("refresh_canvas")
+        self.catalog = self.renderer.wave_catalog()
         self.views = {}
         self.output = root / "docs/diagram" / OUTPUT_NAME
         self.cache = root / SNAPSHOT_SUBDIR
@@ -440,7 +550,7 @@ class Dashboard:
 
     def publish(self, remote: dict) -> None:
         cfg = self.renderer.load_config(self.template)
-        assets = [Path(__file__), HERE / "refresh_canvas.py", *sorted(self.template.glob("*"))]
+        assets = [Path(__file__), HERE / "refresh_canvas.py", HERE / "wave_catalog.py", *sorted(self.template.glob("*"))]
         stamp = [digest(p) for p in assets if p.is_file()]
         local_hash = local_signature(self.root, self.renderer, cfg)
         meta = {k: v for k, v in remote.items() if k not in ("generated", "prefix")}
@@ -450,72 +560,74 @@ class Dashboard:
         tag_key = hashlib.sha256(tag_refs.encode()).hexdigest()
         context = release_context(self.root, mirror)
         reviews = ledger_refs(self.root, remote)
-        revision = hashlib.sha256(json.dumps([stamp, local_hash, meta, tag_key, context, reviews, clock()[:10]],
+        heads = {b: remote[b]["sha"] for b in BRANCHES} if remote else {}
+        trees = worktree_activity(self.root, mirror, heads["develop"], self.renderer, cfg) if heads else []
+        activity = dict(base=heads.get("develop", "")[:7], trees=[t[0] for t in trees], prs=remote.get("openPrs"))
+        revision = hashlib.sha256(json.dumps([stamp, local_hash, meta, tag_key, context, reviews, activity,
+                                               [t[3] for t in trees], clock()[:10]],
                                                sort_keys=True).encode()).hexdigest()[:24]
         paths = [self.output.with_suffix(ext) for ext in (".html", ".md")]
-        heads = {b: remote[b]["sha"] for b in BRANCHES} if remote else {}
-        if context.get("sha"):
-            heads["latest"] = context["sha"]
         self.status.update(localChecked=clock(), changed=False)
         if (revision == self.status.get("fingerprint")
                 and all(p.is_file() and digest(p) == self.status.get(p.suffix) for p in paths)
                 and all((self.cache / sha).is_dir() for sha in [*heads.values(), *reviews.values()])):
             return
+
+        # Build the two immutable snapshots independently, including only matching audit receipts.
         all_views = {}
-        for name in ["local", *heads]:
-            sha = heads.get(name)
-            candidate = name == "latest"
-            repo = self.root if candidate and context["origin"] == "local" else mirror
-            meta_view = {name: {"sha": sha}} if candidate else remote
+        remote = dict(remote)
+        for name, sha in heads.items():
             review = reviews.get(name)
-            key = (sha or local_hash, review, tuple(stamp), tag_key if sha else "", meta_view[name].get("tag") if sha else "", clock()[:10])
-            source = self.root if not sha else export_tree(repo, sha, self.cache)
-            if self.views.get(name, (None,))[0] != key:
+            key = (sha, review, tuple(stamp), tag_key, remote[name].get("tag"), clock()[:10])
+            source = export_tree(mirror, sha, self.cache)
+            if self.views.get(name, (None,))[0] != key or (review and not (self.cache / review).is_dir()):
                 if review:
                     source, audit = reviewed_tree(self.root, self.cache, sha, review)
                     if audit["branch"] != name or audit["pr"] != remote[name]["pr"]:
                         raise ValueError("Ledger PR mismatch")
-                if not (source / "WORK_STATE.md").is_file():
-                    raise ValueError(f"{name}: missing WORK_STATE.md")
                 data = self.renderer.build_data(self.root, source, self.template,
-                    remote=meta_view if sha else None, mirror=repo if sha else None, view=name)
-                if candidate:
-                    data.update(branch="release/" + context["version"], phaseName="发布分支", phaseTail="RELEASE_PREP")
+                                                remote=remote, mirror=mirror, view=name)
                 if review:
-                    data["ledgerReview"] = dict(commit=review[:7], done=len(audit["done"]), held=audit["held"])
+                    changed = set(audit.get("registered", {})) | set(audit["done"])
+                    data["ledgerReview"] = dict(commit=review[:7], done=len(changed), held=audit["held"])
                 if not data["tasks"] or not data["state"]:
                     raise ValueError(f"{name}: incomplete progress data")
                 self.views[name] = (key, data)
-            prefix = f"{SNAPSHOT_SUBDIR}/{review or sha}/" if sha else ""
-            all_views[name] = dict(self.views[name][1], view=name, rev=revision,
-                                   remote=dict(remote, prefix=prefix) if remote else None, snapshotPrefix=prefix)
+            prefix = f"{SNAPSHOT_SUBDIR}/{review or sha}/"
+            all_views[name] = dict(self.views[name][1], view=name, rev=revision, snapshotPrefix=prefix)
+            if review:
+                tasks = all_views[name]["tasks"]
+                remote[name] = dict(remote[name], total=len(tasks), done=[t["id"] for t in tasks if t["status"] == "DONE"])
+        for item in all_views.values():
+            item["remote"] = dict(remote, prefix=item["snapshotPrefix"])
 
-        # Do not write adjusted counts back to the raw mirror metadata.
-        if remote:
-            remote = dict(remote)
-            for name in reviews:
-                remote[name] = dict(remote[name], done=[t["id"] for t in all_views[name]["tasks"] if t["status"] == "DONE"])
-            for item in all_views.values():
-                item["remote"] = dict(remote, prefix=item["snapshotPrefix"])
-        # Keep the default snapshot independent of the original checkout. Prefer
-        # a tagged main over a release candidate at the same package version.
-        selected = latest_source(all_views, remote)
-        local = all_views["local"]
-        candidate = all_views.pop("latest", None)
-        data = dict(candidate if selected == "latest" else all_views[selected])
-        all_views["workspace"] = all_views.pop("local")
-        data.update(view="latest", views=all_views, time=clock(), releaseContext=context)
+        # Current development follows develop and local work, never the age of the launch directory.
+        if heads:
+            prefix = all_views["develop"]["snapshotPrefix"]
+            source = self.root / prefix
+            warnings = []
+            ledger = current_ledger(self.catalog, source, trees, warnings)
+            data = self.renderer.build_data(self.root, source, self.template, remote=remote,
+                                            mirror=mirror, view="develop", ledger=ledger)
+            data["warnings"].extend(warnings)
+            data.update(snapshotPrefix=prefix, remote=dict(remote, prefix=prefix))
+        else:
+            data = self.renderer.build_data(self.root, self.root, self.template, view="local")
+            data.update(snapshotPrefix="", remote=None)
+        data.update(view="local", views=all_views, activity=activity, rev=revision,
+                    time=clock(), releaseContext=context)
         html = self.renderer.render_html(data, self.root, self.template, revision)
         md = self.renderer.render_markdown(data)
         self.renderer.publish_pair(self.output, html, md)
         self.status.update(fingerprint=revision, generated=data["time"], changed=True,
                            files=len(data["files"]), tasks=len(data["tasks"]), heads=heads,
-                           localBranch=local["branch"], localHead=local["head"],
+                           localBranch=git(self.root, "rev-parse", "--abbrev-ref", "HEAD"),
+                           localHead=git(self.root, "rev-parse", "--short=7", "HEAD"),
                            latestBranch=data["branch"], latestVersion=data["phase"], latestHead=data["head"], ledgerReviews=reviews,
                            ci={b: remote[b]["ci"] for b in BRANCHES if b in remote})
         for p in paths:
             self.status[p.suffix] = digest(p)
-        append_log(self.home, f"updated local={local['head']} default={data['head']} " +
+        append_log(self.home, f"updated local={self.status['localHead']} default={data['head']} " +
                    " ".join(f"{b}={sha[:7]}" for b, sha in heads.items()) + f" files={len(data['files'])}")
         self.prune({**heads, **{"ledger-" + k: v for k,v in reviews.items()}})
 
@@ -564,8 +676,8 @@ def synchronize(root: Path, home: Path, status: dict, key: str, watch: bool, int
         finished = busy and not results.empty()
         if finished:
             busy = False
-            next_remote = now + interval
             result = results.get()
+            next_remote = now + (min(interval, 30) if isinstance(result, Exception) else interval)
             status.update(checked=clock(), syncing=False)
             if isinstance(result, Exception):
                 status.update(remoteError=type(result).__name__, failed=clock())

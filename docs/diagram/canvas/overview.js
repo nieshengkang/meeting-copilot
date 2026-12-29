@@ -7,7 +7,7 @@ function createOverview({data, items, esc, home, showFile, showTask}) {
   const files = new Map((data.files || []).map((f, index) => [f.path, index]));
   const tasks = new Map(items.map(t => [t.id, t]));
   const localTaskMap = new Map(((localOverlay && localOverlay.deltaTasks) || []).map(t => [t.id, t]));
-  const remote = data.remote || null;
+  const remote = data.remote || bundle.remote || null;
   const repo = project.repo || '';
   const scope = data.view || 'local';
   const shareURL = document.querySelector('meta[name="mc-canvas-lan"]')?.content;
@@ -89,8 +89,8 @@ function createOverview({data, items, esc, home, showFile, showTask}) {
       </div>
       <div class="ov-ring-bar" aria-label="分段任务进度条">${bar}</div>
       <div class="ov-ring-foot">
-        口径：当前${scopeLabel}登记 <b>${items.length}</b> 项（已去重）；排除已替代 ${supersededCount} 项后分母为 <b>${activeTotal}</b>。
-        ${localOverlay?.deltaTasks?.length ? `<br>另：本地未提交工作区新增 <b>${localOverlay.deltaTasks.length}</b> 项 Wave 21 任务（未计入远端分母）。` : ''}
+        口径：${scopeLabel}登记 <b>${items.length}</b> 项（已去重）；排除已替代 ${supersededCount} 项后分母为 <b>${activeTotal}</b>。
+        ${localOverlay?.deltaTasks?.length ? `<br>另：本地未提交工作区新增 <b>${localOverlay.deltaTasks.length}</b> 项任务（未计入远端分母）。` : ''}
         任务完成率不等同于真机验收或上线准备度。
       </div>
     `;
@@ -126,6 +126,32 @@ function createOverview({data, items, esc, home, showFile, showTask}) {
   };
   const ciTagClass = ci => ci === 'success' ? 'DONE' : ['failure','timed_out'].includes(ci) ? 'BLOCKED' : ['in_progress','queued'].includes(ci) ? 'IN_PROGRESS' : 'BACKLOG';
 
+  const activity = !lanReadOnly && sources.local.activity;
+  function openActivity() {
+    if (!activity) return;
+    const {trees, prs, base} = activity;
+    const release = bundle.releaseContext;
+    const rows = trees.map(tree => {
+      const waves = (tree.waves || []).map(w=>'Wave '+w).join('、');
+      const changes = [tree.head, tree.ahead ? '领先 '+tree.ahead+' 个提交' : '', tree.dirty ? tree.dirty+' 个文件有改动' : ''].filter(Boolean);
+      return `<dl class="ov-kv">
+        <dt>开发分支</dt><dd><b>${esc(tree.branch)}</b></dd>
+        <dt>工作区</dt><dd>${esc(changes.join(' · '))}</dd>
+        ${waves ? `<dt>关联批次</dt><dd>${esc(waves)}</dd>` : ''}
+        ${tree.tasks?.length ? `<dt>关联任务</dt><dd>${esc(tree.tasks.join('、'))}</dd>` : ''}
+      </dl>`;
+    }).join('');
+    const pulls = prs?.map(pr => `<div class="ov-document ov-pull">
+      ${github('pull/'+Number(pr.number), '#'+pr.number+' · '+pr.title)}
+      <small>${esc(pr.branch)}</small></div>`).join('');
+    open('当前研发 · 工作区与 PR', `
+      <p>${base ? '基于 develop · '+esc(base) : '基于本机快照'}。本地验收记录只将已获批的关联任务标为进行中，合并并核对验收记录后才计入已完成。</p>
+      <h3>活跃工作区 · ${trees.length}</h3>${rows || '<p>未检测到活跃工作区。</p>'}
+      <h3>待合并 PR${prs ? ' · '+prs.length : ''}</h3>
+      ${pulls || (prs ? '<p>暂无待合并 PR。</p>' : '<p>未获取到 PR 列表。</p>')}
+      ${release?.version ? `<h3>发布分支</h3><p>release/${esc(release.version)} · ${esc(release.head)} · ${esc(release.date)} 提交</p>` : ''}`);
+  }
+
   function latestActivity() {
     if (lanReadOnly) return '';
     const ctx = bundle.releaseContext || {};
@@ -133,16 +159,18 @@ function createOverview({data, items, esc, home, showFile, showTask}) {
     const previews = (ctx.designs || []).filter(k=>Object.hasOwn(labels,k))
       .map(k=>link('design-system/meeting-copilot/'+k+'/index.html',labels[k],'',true)).join('');
     const latest = remote?.develop?.recent?.find(r=>r[1]===remote.develop.sha);
-    const pr = latest?.[2]?.match(/^Merge pull request #(\d+) from [^/]+\/(.+)$/);
-    const merge = pr ? github('pull/'+pr[1], '#'+pr[1]+' · '+pr[2]) :
+    const pr = latest?.[2]?.match(/^Merge pull request #(\d+) /) || latest?.[2]?.match(/\(#(\d+)\)$/);
+    const merge = pr ? github('pull/'+pr[1], '#'+pr[1]+' · '+latest[1].slice(0,7)) :
       latest ? github('commit/'+latest[1], latest[1].slice(0,7)) : '';
     const key = scope === 'main' ? 'main' : 'develop';
     const audit = sources[key]?.ledgerReview;
-    const review = audit ? `本机已核对 · 更新 ${audit.done} 项 · 保留 ${Object.keys(audit.held).length} 项`
+    const review = audit ? `核对更新 ${audit.done} 项（含补登） · 保留 ${Object.keys(audit.held).length} 项`
       : remote?.[key]?.ci !== 'success' ? '等待合并后 CI 通过' : '等待验收核对';
-    if (!ctx.version && !merge && !previews) return '';
+    if (!activity && !ctx.version && !merge && !previews) return '';
     return `<section class="ov-latest" aria-label="最新研发动态">
-      ${ctx.version ? `<div><b>发布分支</b><strong>release/${esc(ctx.version)}</strong><span>${esc(ctx.head)} · ${esc(ctx.date)} 提交</span></div>` : ''}
+      ${activity ? `<div><b>研发动态</b>
+        <button data-activity>${activity.trees.length} 个活跃工作区 · ${activity.prs ? activity.prs.length+' 个待合并 PR' : 'PR 未同步'} ${icon('right')}</button></div>` :
+        ctx.version ? `<div><b>发布分支</b><strong>release/${esc(ctx.version)}</strong><span>${esc(ctx.head)} · ${esc(ctx.date)} 提交</span></div>` : ''}
       ${merge ? `<div><b>develop 最新提交</b>${merge}<a href="?view=develop#wave-board">查看合并后看板</a></div>` : ''}
       ${sources[key] ? `<div><b>${key} 任务台账</b><span>${esc(review)}</span>
         <a href="${esc('../../'+sources[key].snapshotPrefix+'planning/ISSUE_CATALOG.csv')}">查看台账</a></div>` : ''}
@@ -151,16 +179,21 @@ function createOverview({data, items, esc, home, showFile, showTask}) {
   }
 
   function branchPanelHtml() {
-    const options = scopeOptions.map(([key,title])=>[key,title,...({latest:['rocket','teal'],local:['monitor','blue'],develop:['layers','indigo'],main:['flag','teal']})[key]]);
+    const options = scopeOptions.map(([key,title])=>[key,title,...({local:['monitor','blue'],develop:['layers','indigo'],main:['flag','teal']})[key]]);
     return `<section class="branch-panel" style="--branch-count:${options.length}" aria-label="研发进度视角">
       ${options.map(([key, title, ic, col]) => {
         const snap = sources[key], b = remote?.[key];
         const done = snap?.counts.DONE || 0, total = snap?.tasks.length || 0;
         const ratio = Math.round(100 * done / Math.max(1,total));
-        const note = ['local','latest'].includes(key) ? snap.branch : b?.tag || ('CI ' + (ciText[b?.ci] || '未知'));
+        const wave = snap?.waveProgress?.wave;
+        const active = key === 'local' && snap.counts.IN_PROGRESS;
+        const note = key === 'local'
+          ? [wave && 'Wave '+wave, active ? '进行中 '+active+' 项' : (activity?.base ? '基于 develop' : snap.branch)]
+          : [key, b?.tag || 'CI ' + (ciText[b?.ci] || '未知')];
+        if (snap && !active) note.push(snap.head);
         return `<button class="branch-card source-${key}" data-source="${key}" aria-pressed="${scope === key}" ${snap ? '' : 'disabled'}>
           ${tile(ic,col)}<span><b>${title} <em>${esc(snap?.phase || '')}</em></b>
-          <small>${snap ? esc(note) + ' · ' + esc(snap.head) : '等待首次远端同步'}</small>
+          <small class="${active ? 'source-active' : ''}">${snap ? esc(note.filter(Boolean).join(' · ')) : '等待首次远端同步'}</small>
           ${snap ? `<span class="source-track"><i style="width:${ratio}%"></i></span>` : ''}</span>
           ${snap ? `<span class="source-count"><strong>${done}</strong> / ${total}<small>已完成 / 登记</small></span>` : ''}
         </button>`;
@@ -534,7 +567,7 @@ function createOverview({data, items, esc, home, showFile, showTask}) {
   const localBannerHtml = (localOverlay && localOverlay.dirtyCount > 0) ? `
     <div class="ov-local-banner" role="status">
       <span><b>本地未提交工作区</b></span>
-      <span class="ov-local-text">${esc(localOverlay.headline || '检测到未提交修改')}（共 ${localOverlay.dirtyCount} 个改动/未跟踪文件${localOverlay.deltaTasks?.length ? '，台账新增 ' + localOverlay.deltaTasks.length + ' 项任务' : ''}）。下方远端分支与任务统计仅反映已提交至 <code>origin/develop</code> 的快照。</span>
+      <span class="ov-local-text">${esc(localOverlay.headline || '检测到未提交修改')}（共 ${localOverlay.dirtyCount} 个改动/未跟踪文件${localOverlay.deltaTasks?.length ? '，台账新增 ' + localOverlay.deltaTasks.length + ' 项任务' : ''}）。已合并版本和正式版本各自按远端快照统计。</span>
       <button data-local-detail>查看本地差异 ${icon('right')}</button>
     </div>
   ` : '';
@@ -547,7 +580,7 @@ function createOverview({data, items, esc, home, showFile, showTask}) {
       <div class="ov-hero-bg" aria-hidden="true"></div>
       <div class="ov-intro">
         <div class="ov-hero-eyebrow">
-          <span class="ov-ver-badge">${scopeLabel} · ${esc(data.phase || '待确认')} · ${esc(data.phaseName || '待确认')}</span>
+          <span class="ov-ver-badge">${scope === 'local' ? '最新版本' : scopeLabel} · ${esc(data.phase || '待确认')} · ${esc(data.phaseName || '待确认')}</span>
           <span class="ov-phase-badge">${lanReadOnly ? '局域网只读 · 自动刷新' : 'Windows 桌面端 · 本地优先'}</span>
           ${waveGuide.homeStatus}
         </div>
@@ -652,7 +685,7 @@ function createOverview({data, items, esc, home, showFile, showTask}) {
       return `<div class="ov-meta">${statusTag(t.norm)} ${esc(t.id)} · ${esc(ownerMap[t.owner] || t.owner || '')} · 本地未提交</div>
         <p>该任务存在于当前本地工作区未提交的 <code>planning/ISSUE_CATALOG.csv</code> 中，尚未进入远端 <code>origin/develop</code> 快照。</p>
         <h3>前置依赖</h3>${depHtml}
-        <h3>来源</h3>${fileRows([['本地任务台账', 'planning/ISSUE_CATALOG.csv', '本地未提交'], ['Wave 21 计划', 'planning/WAVE_21_PLAN.md', '本地未提交']])}`;
+        <h3>来源</h3>${fileRows([['本地任务台账', 'planning/ISSUE_CATALOG.csv', '本地未提交'], ...evDocs])}`;
     }
     return `<div class="ov-meta">${statusTag(t.norm)} ${esc(t.id)} · ${esc(ownerMap[t.owner] || t.owner || '')}${t.wave ? ' · 第 ' + esc(t.wave) + ' 波' : ''}</div>
       ${t.notExecuted ? '<p>引用报告含未执行项，需核对适用版本和后续补测。</p>' : ''}
@@ -671,7 +704,7 @@ function createOverview({data, items, esc, home, showFile, showTask}) {
     const all = filter === 'all';
     const group = items.filter(t => all || t.norm === filter).sort((a, b) => a.id.localeCompare(b.id));
     open(`${all ? '全部登记任务' : (label[filter] || filter)} · ${group.length} 项`, `
-      <p>当前${scopeLabel}共登记 <b>${items.length}</b> 项任务（已去重，排除已替代后分母 ${activeTotal}）。${localOverlay?.deltaTasks?.length ? `本地未提交新增 ${localOverlay.deltaTasks.length} 项另列于下方「本地差异」。` : ''}</p>
+      <p>${scopeLabel}共登记 <b>${items.length}</b> 项任务（已去重，排除已替代后分母 ${activeTotal}）。${localOverlay?.deltaTasks?.length ? `本地未提交新增 ${localOverlay.deltaTasks.length} 项另列于下方「本地差异」。` : ''}</p>
       ${filter === 'BACKLOG' ? fileRows([['M17-QA-003 真机验收任务卡', 'planning/issues/wave-17/M17-QA-003.md'], ['待决事项', 'planning/OPEN_DECISIONS.md']]) : ''}
       ${taskRows(group)}
       <h3>台账来源</h3>${fileRows([['任务主台账', 'planning/ISSUE_CATALOG.csv'], ['项目当前状态', 'WORK_STATE.md']])}
@@ -744,6 +777,7 @@ function createOverview({data, items, esc, home, showFile, showTask}) {
     if (!button) return;
     const d = button.dataset;
     if (studio.handle(button) || delivery.handle(button)) return;
+    if ('activity' in d) return openActivity();
     if (d.dash) return dashDetail(d.dash);
     if (d.dashDay !== undefined) {
       const i = Number(d.dashDay);
@@ -809,6 +843,7 @@ function createOverview({data, items, esc, home, showFile, showTask}) {
         <dt>当前数据源</dt><dd>${scopeLabel}</dd>
         <dt>生成时间</dt><dd>北京时间 ${esc(data.time)}</dd>
         <dt>目标分支</dt><dd>${esc(data.branch)} · <code>${esc(data.head)}</code></dd>
+        <dt>三个视角</dt><dd>当前研发汇总活跃工作区和 PR。已合并版本跟踪 develop，正式版本跟踪 main，发布状态以 Release 记录为准。</dd>
         <dt>同步策略</dt><dd>本地每 5 秒检查工作区。远端每 ${cfg.sync?.intervalSeconds || 120} 秒检查一次；页面每 ${cfg.sync?.probeSeconds || 4} 秒检测新版本（打开弹窗时暂缓刷新）。</dd>
         <dt>隔离保护</dt><dd>使用独立 bare mirror 与 <code>tmp/mc-canvas/</code> 快照目录，不执行 git pull/checkout/reset，不干扰多 Worktree。</dd>
       </dl>

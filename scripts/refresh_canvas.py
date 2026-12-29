@@ -5,8 +5,10 @@ import argparse
 import base64
 import csv
 import hashlib
+import importlib.util
 import io
 import json
+import math
 import os
 import re
 import subprocess
@@ -15,6 +17,7 @@ import tempfile
 import time
 from collections import Counter
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -480,19 +483,45 @@ WAVE_PHASES = (
     (2, r"SCOP(?:E|ING)|范围确认|确认功能范围"),
     (1, r"DISCOVERY|REQUIREMENTS?|INTAKE|需求分析|原始需求|需求收集"),
     (14, r"IMPLEMENTATION(?:_IN_PROGRESS|_STARTED|$)|EXECUTION_STARTED|PR_OPEN|MERGED|INTEGRATION_REVIEW|CLOSEOUT|开发中|实施中|交给执行"),
-    (14, r"(?:^W2_)?WAVE_(?:\d+_)?IN_PROGRESS$|(?:DEVELOPMENT|EXECUTION)_IN_PROGRESS"),
+    (14, r"(?:^W2_)?WAVE_(?:\d+(?:[._]\d+)?_)?IN_PROGRESS$|(?:DEVELOPMENT|EXECUTION)_IN_PROGRESS"),
 )
+
+
+def wave_number(value: Any) -> int | float | None:
+    """Keep integers as integers so JS String(wave) still matches the CSV key."""
+    text = str(value).strip()
+    if not re.fullmatch(r"\d+(?:[._]\d+)?", text):
+        return None
+    number = float(text.replace("_", "."))
+    if not math.isfinite(number) or number <= 0:
+        return None
+    return int(number) if number.is_integer() else number
+
+
+def phase_wave(state: dict[str, str]) -> tuple[str, int | float | None]:
+    # W0..W4 are protocol states, not release batch numbers.
+    phase = re.split(r"[（(，。；]", state.get("CURRENT_PHASE", "").upper(), maxsplit=1)[0].strip()
+    match = re.search(r"(?<![A-Z])WAVE[ _-]*(\d+(?:[._]\d+)?)", phase)
+    return phase, wave_number(match[1]) if match else None
 
 
 def wave_progress(state: dict[str, str], tasks: list[dict[str, Any]]) -> dict[str, Any]:
     """Resolve each snapshot independently. Never take a future Wave from NEXT_PHASE."""
-    phase = re.split(r"[（(，。；]", state.get("CURRENT_PHASE", "").upper(), 1)[0].strip()
-    # W0..W4 are protocol states, not release batch numbers.
-    match = re.search(r"(?<![A-Z])WAVE[ _-]*(\d+)", phase)
+    phase, stated = phase_wave(state)
+    batches: dict[int | float, list[dict[str, Any]]] = {}
+    for task in tasks:
+        number = wave_number(task.get("wave"))
+        if number is not None and task["status"] not in ("SUPERSEDED", "CANDIDATE"):
+            batches.setdefault(number, []).append(task)
+    wave = max(batches, default=None)
+    if stated is not None:
+        if wave is not None and wave > stated:
+            # A step or a review request for the older Wave cannot apply to this one.
+            phase, state = "", {}
+        else:
+            wave = stated
     code = re.sub(r"[ -]+", "_", phase)
-    waves = {int(t["wave"]) for t in tasks if t["wave"].isdigit() and t["status"] != "SUPERSEDED"}
-    wave = int(match[1]) if match else max(waves, default=None)
-    active = [t for t in tasks if t["wave"] == str(wave) and t["status"] != "SUPERSEDED"]
+    active = batches.get(wave, [])
     work = [t for t in active if "-GOV-" not in t["id"]]
 
     def result(step=None, basis="unknown"):
@@ -501,16 +530,23 @@ def wave_progress(state: dict[str, str], tasks: list[dict[str, Any]]) -> dict[st
     numbered = re.search(r"STEP[ _-]*0?(1[0-4]|[1-9])(?!\d)|第\s*0?(1[0-4]|[1-9])\s*步", phase)
     if numbered:
         return result(int(numbered[1] or numbered[2]), "phase")
-    if match or re.match(r"W[1-4]_", code):
+    if stated or re.match(r"W[1-4]_", code):
         for step, pattern in WAVE_PHASES:
             if re.search(pattern, code):
-                if not match and step == 3:
+                if not stated and step == 3:
                     return {"wave": None, "step": step, "basis": "phase"}
                 return result(step, "phase")
     if work and all(t["status"] == "DONE" for t in active):
         return result(14, "closed")
-    if any(t["status"] in ("IN_PROGRESS", "REVIEW", "IN_REVIEW", "DONE") for t in work):
+    if any(t["status"] == "IN_PROGRESS" for t in active) or any(
+            t["status"] in ("REVIEW", "IN_REVIEW", "DONE") for t in work):
         return result(14, "ledger")
+    # A READY card alone never implies authorization. Only the explicit batch
+    # approval recorded by the reconciler can establish a handoff to execution.
+    if any(t["status"] == "READY" and any(
+            re.match(r"^按批次同步 · DEV-[A-Z0-9]+ 已批准(?:，|$)", detail) for detail in t.get("d", []))
+            for t in active):
+        return result(14, "approved")
     if any("-GOV-" in t["id"] and t["status"] in ("REVIEW", "IN_REVIEW") for t in active):
         if "终审" in state.get("NEXT_PHASE", ""):
             return result(10, "review")
@@ -526,12 +562,15 @@ def wave_attention(state: dict[str, str], progress: dict[str, Any]) -> str:
         return "closed"
     if not step:
         return "unknown"
+    _, stated = phase_wave(state)
+    if stated and progress["wave"] and progress["wave"] > stated:
+        state = {}
     phase = state.get("CURRENT_PHASE", "").upper()
-    code = re.split(r"[（(，。；]", phase, 1)[0]
+    code = re.split(r"[（(，。；]", phase, maxsplit=1)[0]
     # Only the first pending action matters. Later clauses often describe locked work.
-    upcoming = re.split(r"[；;。\n]|→|然后|之后再|后续", state.get("NEXT_PHASE", ""), 1)[0].upper()
-    refs = re.findall(r"(?:WAVE[ _-]*|\bM)(\d+)(?!\d)", upcoming)
-    if refs and str(progress["wave"]) not in refs:
+    upcoming = re.split(r"[；;。\n]|→|然后|之后再|后续", state.get("NEXT_PHASE", ""), maxsplit=1)[0].upper()
+    refs = re.findall(r"(?:WAVE[ _-]*|\bM)(\d+(?:[._]\d+)?)(?!\d)", upcoming)
+    if refs and progress["wave"] not in {wave_number(ref) for ref in refs}:
         upcoming = ""
     if step == 1:
         return "intake"
@@ -568,6 +607,15 @@ def wave_attention(state: dict[str, str], progress: dict[str, Any]) -> str:
     return "auto"
 
 
+@lru_cache(maxsize=1)
+def wave_catalog():
+    """Use only our sibling reconciler, even under python -I or with a remote tree."""
+    spec = importlib.util.spec_from_file_location("wave_catalog", HERE / "wave_catalog.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def ledger_rows(raw: str) -> list[dict[str, str]]:
     reader = csv.DictReader(io.StringIO(raw.lstrip("\ufeff")), strict=True)
     if not {"issue_id", "title", "status"}.issubset(reader.fieldnames or []):
@@ -582,7 +630,26 @@ def ledger_rows(raw: str) -> list[dict[str, str]]:
     return records
 
 
-def parse_ledger(source_root: Path, reader: list[dict] | None = None) -> tuple[list[dict], list[dict], list]:
+def task_locations(root: Path, paths: dict) -> dict[str, tuple[str, int]]:
+    """A projected task has no line in the on-disk ledger until its PR lands."""
+    locations = {}
+    catalog = "planning/ISSUE_CATALOG.csv"
+    contracts = sorted(p for p in paths if re.fullmatch(
+        r"planning/progress/[\d-]+/wave\d+(?:[._-]\d+)?-contract/TASKS\.csv", p))
+    for path in [catalog, *contracts]:
+        if path not in paths:
+            continue
+        field = "issue_id" if path == catalog else "候选 ID"
+        with (root / path).open(encoding="utf-8-sig", newline="") as stream:
+            reader = csv.DictReader(stream)
+            for row in reader:
+                if tid := (row.get(field) or "").strip():
+                    locations.setdefault(tid, (path, reader.line_num))
+    return locations
+
+
+def parse_ledger(source_root: Path, reader: list[dict] | None = None,
+                 locations: dict[str, tuple[str, int]] | None = None) -> tuple[list[dict], list[dict], list]:
     if reader is None:
         path = source_root / "planning/ISSUE_CATALOG.csv"
         if not path.is_file():
@@ -609,9 +676,10 @@ def parse_ledger(source_root: Path, reader: list[dict] | None = None) -> tuple[l
         src = clean((row.get("source") or "").strip())
         pr_ev = clean((row.get("pr_or_evidence") or "").strip())
         notes = clean((row.get("notes") or "").strip())
-        ev = [["planning/ISSUE_CATALOG.csv", line_no, f"{tid} · {clean(row.get('title',''))} · {status}"]]
+        location = locations.get(tid) if locations is not None else ("planning/ISSUE_CATALOG.csv", line_no)
+        ev = [[*location, f"{tid} · {clean(row.get('title',''))} · {status}"]] if location else []
         for part in re.split(r"[;\s]+", src):
-            if part and (source_root / part).is_file():
+            if part and (not location or part != location[0]) and (source_root / part).is_file():
                 ev.append([part, 1, part])
         tasks.append({
             "id": tid,
@@ -621,7 +689,7 @@ def parse_ledger(source_root: Path, reader: list[dict] | None = None) -> tuple[l
             "requires": list(dict.fromkeys(reqs)),
             "status": status,
             "label": TASK_STATUS_LABELS.get(status, status),
-            "wave": (row.get("wave") or "").strip(),
+            "wave": str(wave_number(row.get("wave")) or (row.get("wave") or "").strip()),
             "priority": (row.get("priority") or "").strip(),
             "ev": ev[:4],
             "d": [x for x in (src, pr_ev, notes) if x],
@@ -854,7 +922,7 @@ def collect_archives(source_root: Path, local_only: bool = False) -> dict[str, l
     prog = source_root / "planning" / "progress"
     if not prog.is_dir():
         return out
-    pat = re.compile(r"(ACCEPTANCE_REPORT|E2E-REPORT|READINESS_AND_ACCEPTANCE_REPORT|RELEASE_NOTES_v[^/]+|REAL_MACHINE_DIAGNOSTICS_CHECK|WAVE_\d+_CLOSEOUT_REVIEW|SPIKE_REPORT|REPORT|WAVE_21_R1_REWORK_REPORT|R1_VERIFICATION|STARTUP_REPORT|D1-D6_SCREENING|verification)\.md$", re.I)
+    pat = re.compile(r"(ACCEPTANCE_REPORT|E2E-REPORT|READINESS_AND_ACCEPTANCE_REPORT|RELEASE_NOTES_v[^/]+|REAL_MACHINE_DIAGNOSTICS_CHECK|WAVE_\d+(?:[._]\d+)?_CLOSEOUT_REVIEW|SPIKE_REPORT|REPORT|WAVE_21_R1_REWORK_REPORT|R1_VERIFICATION|STARTUP_REPORT|D1-D6_SCREENING|verification)\.md$", re.I)
     for fp in sorted(prog.rglob("*.md")):
         rel = fp.relative_to(source_root).as_posix()
         m = re.match(r"^planning/progress/(\d{4}-\d{2}-\d{2})/([^/]+)/", rel)
@@ -955,14 +1023,22 @@ def audit_snapshot(root: Path, state: dict, tasks: list[dict], paths: dict, rows
     # Only resolve paths already in the snapshot inventory. No arbitrary file reads from CSV.
     for row in rows:
         tid = row["issue_id"].strip()
-        for path in sorted(set(re.findall(r"planning/progress/[^\s,;；，|`]+?\.md\b", row.get("pr_or_evidence", "")))):
+        for path in sorted(set(re.findall(r"planning/progress/[^\s,;；，|`]+?\.(?:md|csv)\b", row.get("pr_or_evidence", "")))):
             if path not in paths:
                 by_id[tid]["reportMissing"] = True
                 continue
-            reports.setdefault(path, set()).add(tid)
+            if path.endswith(".md") or path.endswith("/ACCEPTANCE.csv"):
+                reports.setdefault(path, set()).add(tid)
             by_id[tid]["ev"].append([path, 1, "验收资料"])
     for path, ids in reports.items():
         # In a shared report, never attribute an unexecuted test to every task.
+        if path.endswith(".csv"):
+            with (root / path).open(encoding="utf-8-sig", newline="") as fh:
+                for case in csv.DictReader(fh):
+                    tid = case.get("任务")
+                    if tid in ids and case.get("状态") == "NOT_EXECUTED":
+                        by_id[tid]["notExecuted"] = True
+            continue
         for line in (root / path).read_text("utf-8-sig", errors="replace").splitlines():
             if not line.lstrip().startswith("|") or not re.search(r"\bNOT_EXECUTED\b", line):
                 continue
@@ -1091,6 +1167,7 @@ def build_data(
     remote: dict[str, Any] | None = None,
     mirror: Path | None = None,
     view: str = "develop",
+    ledger: str | None = None,
 ) -> dict[str, Any]:
     cfg = load_config(template_dir)
     baseline = load_baseline(template_dir)
@@ -1099,9 +1176,14 @@ def build_data(
     files, links, path_to_idx = scan_files(source_root, cfg, dirty_paths)
     state, _ = parse_work_state(source_root)
     tag = (remote[view].get("tag") or "") if remote else ""
-    ledger = source_root / "planning/ISSUE_CATALOG.csv"
-    records = ledger_rows(ledger.read_text("utf-8-sig")) if ledger.is_file() else []
-    tasks, gates, blocks = parse_ledger(source_root, records)
+    # The reviewed or aggregated CSV is the single input for all task-derived views.
+    if ledger is None:
+        path = source_root / "planning/ISSUE_CATALOG.csv"
+        ledger = path.read_text("utf-8-sig") if path.is_file() else None
+        if ledger is not None and not remote:
+            ledger = wave_catalog().augment(source_root, ledger)
+    records = ledger_rows(ledger) if ledger is not None else []
+    tasks, gates, blocks = parse_ledger(source_root, records, task_locations(source_root, path_to_idx))
     by_id = {t["id"]: t for t in tasks}
     for feature in cfg.get("features", []):
         pending = {}
@@ -1166,7 +1248,23 @@ def build_data(
         warnings.append(f"功能完成度地图有 {len(drifted)} 份证据文件内容指纹已变化，受影响单元格已自动标为「待复核」。")
 
     progress = wave_progress(state, tasks)
+    _, stated = phase_wave(state)
+    if stated and progress["wave"] and progress["wave"] > stated:
+        # Only project a new display state. WORK_STATE.md and its audit remain untouched.
+        wave = progress["wave"]
+        active = [t for t in tasks if t["wave"] == str(wave) and t["status"] not in ("SUPERSEDED", "CANDIDATE")]
+        completed = sum(t["status"] == "DONE" for t in active)
+        phase_name, phase_tail = {
+            "closed": ("本批已收尾", "COMPLETE"),
+            "approved": ("首批已批准", "APPROVED"),
+            "ledger": ("研发中", "IN_PROGRESS"),
+            "ready": ("待开工授权", "READY"),
+        }.get(progress["basis"], ("已登记", "ACTIVE"))
+        status = f"Wave {wave} · {phase_name} · {completed}/{len(active)} 项完成"
+        next_phase = "仅已批准的任务可按前置条件启动，后续批次仍需单独批准。" if progress["basis"] == "approved" else ""
+        state = dict(state, CURRENT_PHASE=f"Wave {wave}", CURRENT_STATUS=status, NEXT_PHASE=next_phase)
     return {
+        "view": view if remote else "local",
         "phase": phase,
         "studio": studio,
         "audit": audit,
@@ -1255,29 +1353,54 @@ def render_markdown(data: dict[str, Any]) -> str:
     remote = data.get("remote")
     prefix = data.get("snapshotPrefix") or (remote.get("prefix", "") if remote else "")
     html_name = quote(cfg["project"]["canvasOutputName"] + ".html")
+    views = data.get("views", {})
+    if data.get("view") in ("local", "latest") and "develop" in views and "main" in views:
+        intro = "默认显示当前研发，可切换到已合并版本（`develop`）和正式版本（`main`）。"
+    elif remote:
+        intro = "下方索引取自远端快照。"
+    else:
+        intro = "纯本地运行 `python -I -B -X utf8 scripts/refresh_canvas.py` 更新。"
     lines = [
         f"# {data['title']} · AI 研发全景中心",
         "",
         f"自动生成于 {data['time']}（北京时间） · `{data['branch']}` · `{data['head']}` · {data['phase']} {data['phaseName']}",
         "",
-        f"[打开交互画布](./{html_name}) · "
-        + ("当前索引自动跟随最新版本，任务与 Wave 取自同一快照。" if data.get("view") == "latest" else "以下索引来自本地工作区。切换交互画布可查看 develop 与 main 的独立台账和文件。" if data.get("view") == "local" else "本机独立镜像自动跟踪远端 `develop` 与 `main`。下方索引取自远端 `develop` 快照。" if remote else "纯本地运行 `python -I -B -X utf8 scripts/refresh_canvas.py` 更新。"),
+        f"[打开交互画布](./{html_name}) · {intro}",
         "",
         f"**{data['phase']} {data['phaseName']}** · {data['summary']}",
         "",
     ]
+    tasks = data.get("tasks", [])
+    if data.get("view") in ("local", "latest"):
+        lines += [f"**当前研发** · 台账完成 {sum(t['status'] == 'DONE' for t in tasks)} / {len(tasks)}", ""]
+        activity = data.get("activity")
+        if activity:
+            prs = activity.get("prs")
+            pr_count = f"{len(prs)} 个" if prs is not None else "待核对"
+            lines += [f"工作目录 {len(activity.get('trees', []))} 个 · 进行中的 PR {pr_count}", ""]
+    current = data.get("waveProgress", {}).get("wave")
+    if current:
+        waves = Counter(t["wave"] for t in tasks if t["status"] not in ("CANDIDATE", "SUPERSEDED"))
+        done = Counter(t["wave"] for t in tasks if t["status"] == "DONE")
+        recent = sorted((n for key in waves if (n := wave_number(key)) and n <= current), reverse=True)[:2]
+        for wave in recent:
+            key = str(wave)
+            lines.append(f"- Wave {key} · 完成 {done[key]} / {waves[key]}")
+        if recent:
+            lines.append("")
     context = data.get("releaseContext", {})
     if context.get("version"):
         lines += [f"发布分支 `release/{context['version']}` · `{context['head']}` · {context['date']}（提交记录，不代表已发布）", ""]
-    if remote and remote.get("develop"):
-        lines += [
-            "## 远端分支状态",
-            "",
-            f"- **develop**：`{remote['develop']['sha'][:7]}` · CI `{remote['develop']['ci']}` · 台账完成 {len(remote['develop']['done'])} / {remote['develop']['total']}",
-            f"- **main**：`{remote['main']['sha'][:7]}` · CI `{remote['main']['ci']}` · 标签 `{remote['main'].get('tag') or '—'}` · 台账完成 {len(remote['main']['done'])} / {remote['main']['total']}",
-            f"- 分支差异：develop 独有 `{remote['ahead']}` 提交，main 独有 `{remote['behind']}` 提交",
-            "",
-        ]
+    if remote and remote.get("develop") and remote.get("main"):
+        lines += ["## 远端分支状态", ""]
+        for name, label in (("develop", "已合并版本"), ("main", "正式版本")):
+            meta = remote[name]
+            items = views.get(name, {}).get("tasks")
+            complete, total = ((sum(t["status"] == "DONE" for t in items), len(items)) if items is not None
+                               else (len(meta["done"]), meta["total"]))
+            tag = f" · 标签 `{meta.get('tag') or '—'}`" if name == "main" else ""
+            lines.append(f"- **{label}** `{name}` · `{meta['sha'][:7]}` · CI `{meta['ci']}`{tag} · 台账完成 {complete} / {total}")
+        lines += [f"- 分支差异 · develop 独有 `{remote['ahead']}` 提交，main 独有 `{remote['behind']}` 提交", ""]
     local_ov = data.get("localOverlay")
     if local_ov and local_ov.get("dirtyCount"):
         lines += [
@@ -1402,8 +1525,12 @@ def main() -> None:
     print(f"Watching {root} every 5s (Ctrl+C to stop)...")
     try:
         while True:
+            plans = sorted((str(path), path.stat().st_mtime_ns) for path in
+                           (root / "planning/progress").glob("*/wave*-contract/*")
+                           if path.suffix.lower() in (".csv", ".md") and path.is_file())
             sig = hashlib.sha256(
                 (str(get_dirty_set(root)) + str((root / "WORK_STATE.md").stat().st_mtime_ns if (root / "WORK_STATE.md").is_file() else 0)
+                 + str(plans)
                  + str((root / GUIDE_FILE).stat().st_mtime_ns if (root / GUIDE_FILE).is_file() else 0)
                  + str((root / "planning/ISSUE_CATALOG.csv").stat().st_mtime_ns if (root / "planning/ISSUE_CATALOG.csv").is_file() else 0)).encode()
             ).hexdigest()

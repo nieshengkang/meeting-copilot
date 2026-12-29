@@ -39,7 +39,7 @@ if ($Action -eq 'status') {
 # Refresh the isolated worker without creating or changing a login shortcut on start.
 $upgrade = $false
 if ($Action -eq 'start') {
-  foreach ($name in 'sync_canvas.py','refresh_canvas.py') {
+  foreach ($name in 'sync_canvas.py','refresh_canvas.py','wave_catalog.py') {
     $copy = Join-Path $app "scripts\$name"
     if (!(Test-Path -LiteralPath $copy) -or
         [Convert]::ToBase64String([IO.File]::ReadAllBytes($copy)) -cne [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot $name)))) {
@@ -72,6 +72,7 @@ if ($Action -eq 'install' -or $upgrade) {
   $files = @(
     'scripts/sync_canvas.py',
     'scripts/refresh_canvas.py',
+    'scripts/wave_catalog.py',
     'docs/diagram/canvas/project-config.json',
     'docs/diagram/canvas/evidence-baseline.json',
     'docs/diagram/canvas/base-template.html',
