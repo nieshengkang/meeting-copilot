@@ -1,4 +1,4 @@
-"""Unit tests for `tools/eval/w29_5/check_results.py` (M29-QA-502)."""
+"""Unit tests for `tools/eval/w29_5/check_results.py` (M29-QA-502, Round 2)."""
 
 from __future__ import annotations
 
@@ -9,6 +9,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CHECKER_PATH = REPO_ROOT / "tools" / "eval" / "w29_5" / "check_results.py"
 CASES_PATH = REPO_ROOT / "e2e" / "fixtures" / "w29_5" / "cases.json"
@@ -16,10 +18,10 @@ EXPECTED_PATH = REPO_ROOT / "tools" / "eval" / "w29_5" / "gold" / "expected.json
 
 
 def _load_checker():
-    spec = importlib.util.spec_from_file_location("w29_5_check_results", str(CHECKER_PATH))
+    spec = importlib.util.spec_from_file_location("w29_5_check_results_r2", str(CHECKER_PATH))
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
-    sys.modules["w29_5_check_results"] = mod
+    sys.modules["w29_5_check_results_r2"] = mod
     spec.loader.exec_module(mod)
     return mod
 
@@ -72,7 +74,7 @@ def _build_valid_fixture(mod):
         "scenarios": {
             "W29-57-01": {
                 "ok": True,
-                "evidence_mode": "real_create_app_real_client_real_langgraph_synthetic_db",
+                "evidence_mode": mod.EXACT_EVIDENCE_MODES["W29-57-01"],
                 "client_bundled_from": "frontend/src/services/apiClient.ts",
                 "prepare_roundtrip_ops": 7,
                 "audit_roundtrip_ops": 7,
@@ -85,11 +87,13 @@ def _build_valid_fixture(mod):
                 "reselect_source_rereads": 0,
                 "cancel_source_rereads": 0,
                 "release_invalidates_old_ticket_status": 404,
+                "release_invalidates_old_ticket_code": "NOT_FOUND",
                 "v3_v4_race_isolated": True,
                 "controlled_clock_negatives": {
                     "evidence_mode": "controlled_clock_negative",
                     "expired_410_status": 410,
                     "expired_410_code": "AGENT_EXPIRED",
+                    "expired_ticket_renewed": False,
                     "timeout_504_status": 504,
                     "timeout_504_code": "AGENT_TIMEOUT",
                     "internal_500_status": 500,
@@ -106,13 +110,14 @@ def _build_valid_fixture(mod):
             },
             "W29-57-02": {
                 "ok": True,
-                "evidence_mode": "frozen_onedir_dual_abi_matrix",
+                "evidence_mode": mod.EXACT_EVIDENCE_MODES["W29-57-02"],
                 "variants": {
                     "ordinary": {
                         "exe_sha256": art_shas["ordinary"],
                         "size_bytes": 100_000_000,
                         "agent_status": 404,
                         "health_status": 200,
+                        "pyz_toc_count": 500,
                         "pyz_has_agent": False,
                         "pyz_has_langgraph": False,
                     },
@@ -125,6 +130,7 @@ def _build_valid_fixture(mod):
                         "audit_create_status": 404,
                         "prepare_ok": True,
                         "prepare_empty_ok": True,
+                        "pyz_toc_count": 600,
                         "pyz_has_audit": False,
                     },
                     "w29_candidate": {
@@ -132,15 +138,7 @@ def _build_valid_fixture(mod):
                         "size_bytes": 112_000_000,
                         "caps_status": 200,
                         "caps_version": "w29.1",
-                        "caps_keys": [
-                            "audit",
-                            "audit_max_clauses",
-                            "audit_max_weak_clues",
-                            "max_topics",
-                            "prepare",
-                            "version",
-                            "watch",
-                        ],
+                        "caps_keys": ["audit", "audit_max_clauses", "audit_max_weak_clues", "max_topics", "prepare", "version", "watch"],
                         "prepare_ok": True,
                         "audit_7_pending_slots": [7],
                         "audit_120_pending_slots": [120],
@@ -182,7 +180,7 @@ def _build_valid_fixture(mod):
             },
             "W29-57-03": {
                 "ok": True,
-                "evidence_mode": "real_runner_silent_eviction_and_isolated_fault_subprocess",
+                "evidence_mode": mod.EXACT_EVIDENCE_MODES["W29-57-03"],
                 "sessions_rotated": 100,
                 "group_max_size": 50,
                 "post_eviction": {
@@ -192,6 +190,7 @@ def _build_valid_fixture(mod):
                     "session_index_count": 0,
                     "active_timer_count": 0,
                     "old_ticket_status": 404,
+                    "old_delete_status": 404,
                 },
                 "capacity_65": {
                     "retained_at_64": 64,
@@ -200,14 +199,17 @@ def _build_valid_fixture(mod):
                     "post_ttl_create_status": 201,
                 },
                 "cleanup_fault_subprocess": {
+                    "separate_subprocesses": True,
                     "aclose_false_status": 503,
                     "aclose_false_get_state": "FAILED",
                     "aclose_false_disabled": True,
                     "aclose_false_active_count": 1,
+                    "aclose_false_subsequent_create_status": 503,
                     "aclose_exc_status": 503,
                     "aclose_exc_get_state": "FAILED",
                     "aclose_exc_disabled": True,
                     "aclose_exc_active_count": 1,
+                    "aclose_exc_subsequent_create_status": 503,
                     "sentinel_leaked": False,
                 },
                 "tracing_outbound_hits": 0,
@@ -217,7 +219,7 @@ def _build_valid_fixture(mod):
             },
             "W29-57-04": {
                 "ok": True,
-                "evidence_mode": "same_run_overlapping_real_explain_service_and_watch_reducer_mock_llm",
+                "evidence_mode": mod.EXACT_EVIDENCE_MODES["W29-57-04"],
                 "run_id": "w295-unit-run-001",
                 "process_pid": 12345,
                 "timeline_ms": {
@@ -227,6 +229,7 @@ def _build_valid_fixture(mod):
                     "stop_recording_done_ms": 40.0,
                     "graph_block_end_ms": 50.0,
                 },
+                "stop_recording_final_state": "idle",
                 "explain_backpressure": {
                     "max_active_streams": 2,
                     "backlog_3_merged": False,
@@ -251,18 +254,21 @@ def _build_valid_fixture(mod):
 def test_valid_results_pass() -> None:
     mod = _load_checker()
     manifest, results, cases_doc, expected_doc, cases_sha, expected_sha = _build_valid_fixture(mod)
-    errors = mod.score_results(
+    assert mod.score_results(
         results,
         manifest,
         cases_doc=cases_doc,
         expected_doc=expected_doc,
         cases_sha256=cases_sha,
         expected_sha256=expected_sha,
-    )
-    assert errors == []
+        expected_gate_sha=results["gate_code_sha"],
+        expected_base_sha=results["base_sha"],
+        expected_target_sha=results["target_sha"],
+        repo_root=REPO_ROOT,
+    ) == []
 
 
-def test_all_20_mutations_detected() -> None:
+def test_all_30_mutations_detected() -> None:
     mod = _load_checker()
     manifest, results, cases_doc, expected_doc, cases_sha, expected_sha = _build_valid_fixture(mod)
     det, total, missed = mod._apply_mutations(
@@ -273,27 +279,54 @@ def test_all_20_mutations_detected() -> None:
         cases_sha256=cases_sha,
         expected_sha256=expected_sha,
     )
-    assert total == 20
-    assert det == 20
+    assert total == 30
+    assert det == 30
     assert missed == []
 
 
-def test_missing_manifest_variant_rejected() -> None:
+def test_duplicate_json_key_rejected(tmp_path: Path) -> None:
+    mod = _load_checker()
+    dup_path = tmp_path / "dup.json"
+    dup_path.write_text('{"a": 1, "a": 2}', encoding="utf-8")
+    with pytest.raises(ValueError, match="DUPLICATE_JSON_KEY:a"):
+        mod.load_json_strict(dup_path)
+
+
+def test_binding_sha_and_leak_scanners() -> None:
     mod = _load_checker()
     manifest, results, cases_doc, expected_doc, cases_sha, expected_sha = _build_valid_fixture(mod)
-    del manifest["artifacts"]["probe"]
-    errors = mod.score_results(
-        results,
-        manifest,
-        cases_doc=cases_doc,
-        expected_doc=expected_doc,
-        cases_sha256=cases_sha,
-        expected_sha256=expected_sha,
+    # Wrong expected_gate_sha
+    assert "EXPECTED_GATE_SHA_MISMATCH" in mod.score_results(
+        results, manifest, cases_doc=cases_doc, expected_doc=expected_doc,
+        cases_sha256=cases_sha, expected_sha256=expected_sha, expected_gate_sha="f" * 40,
     )
-    assert any("MANIFEST_MISSING_ARTIFACT:probe" in e for e in errors)
+    # Wrong cases_sha256
+    assert "CASES_SHA256_MISMATCH" in mod.score_results(
+        results, manifest, cases_doc=cases_doc, expected_doc=expected_doc,
+        cases_sha256="f" * 64, expected_sha256=expected_sha,
+    )
+    # Hex key leak
+    bad = copy.deepcopy(results)
+    bad["scenarios"]["W29-57-01"]["ABCDEF01" * 4] = "x"
+    assert any("HEX_KEY_LEAK" in e for e in mod.score_results(
+        bad, manifest, cases_doc=cases_doc, expected_doc=expected_doc,
+        cases_sha256=cases_sha, expected_sha256=expected_sha,
+    ))
 
 
-def test_cli_mutations_exit_zero(tmp_path: Path) -> None:
+def test_missing_manifest_variant_and_duplicate_sha_rejected() -> None:
+    mod = _load_checker()
+    manifest, results, cases_doc, expected_doc, cases_sha, expected_sha = _build_valid_fixture(mod)
+    m_miss = copy.deepcopy(manifest)
+    del m_miss["artifacts"]["probe"]
+    assert any("MANIFEST_MISSING_ARTIFACT:probe" in e for e in mod.validate_manifest(m_miss, repo_root=REPO_ROOT))
+
+    m_dup = copy.deepcopy(manifest)
+    m_dup["artifacts"]["w28_only"]["exe_sha256"] = m_dup["artifacts"]["ordinary"]["exe_sha256"]
+    assert any("MANIFEST_DUPLICATE_ARTIFACT_SHA" in e for e in mod.validate_manifest(m_dup, repo_root=REPO_ROOT))
+
+
+def test_cli_mutations_and_pinned_sha_exit_zero(tmp_path: Path) -> None:
     mod = _load_checker()
     manifest, results, *_ = _build_valid_fixture(mod)
     mpath = tmp_path / "manifest.json"
@@ -301,10 +334,26 @@ def test_cli_mutations_exit_zero(tmp_path: Path) -> None:
     mpath.write_text(json.dumps(manifest), encoding="utf-8")
     rpath.write_text(json.dumps(results), encoding="utf-8")
     proc = subprocess.run(
-        [sys.executable, "-X", "utf8", str(CHECKER_PATH), "--manifest", str(mpath), "--results", str(rpath), "--mutations"],
+        [
+            sys.executable,
+            "-X",
+            "utf8",
+            str(CHECKER_PATH),
+            "--manifest",
+            str(mpath),
+            "--results",
+            str(rpath),
+            "--expected-gate-sha",
+            results["gate_code_sha"],
+            "--expected-base-sha",
+            results["base_sha"],
+            "--expected-target-sha",
+            results["target_sha"],
+            "--mutations",
+        ],
         capture_output=True,
         text=True,
         check=False,
     )
     assert proc.returncode == 0, f"stdout={proc.stdout}\nstderr={proc.stderr}"
-    assert "20/20 detected (PASS)" in proc.stdout
+    assert "30/30 detected (PASS)" in proc.stdout

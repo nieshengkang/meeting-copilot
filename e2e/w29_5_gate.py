@@ -1,4 +1,4 @@
-"""Wave 29.5 Batch IV real-entry & dual-ABI acceptance gate (M29-QA-502).
+"""Wave 29.5 Batch IV real-entry & dual-ABI acceptance gate (M29-QA-502, Round 2).
 
 Usage:
     python -X utf8 e2e/w29_5_gate.py --all --manifest <manifest.json> --report <results.json>
@@ -6,17 +6,25 @@ Usage:
 Strictly uses isolated temporary SQLite databases (never touches real user DBs) and
 drives:
 - W29-57-01: Real `create_app` on `127.0.0.1:0` + real `LocalCoreApiClient` (bundled via
-  `esbuild` from `frontend/src/services/apiClient.ts`) + real LangGraph over live HTTP,
-  covering all 7 ops for both `prepare` and `audit` plus controlled-clock negatives.
+  `esbuild` from `frontend/src/services/apiClient.ts` with wrapping `fetchFn` recording
+  actual HTTP status/Cache-Control/ops) + real LangGraph over live HTTP, incl. real
+  paused ticket invalidation after `release`, delayed `v3->v4` response isolation race,
+  observed `scope_verifier` call counters on `reselect`/`cancel`, and strictly separated
+  controlled-clock negatives.
 - W29-57-02: 4-variant frozen onedir matrix (`ordinary`, `w28_only`, `w29_candidate`,
-  `missing_dep`, plus `probe` and `j4_isolated`), PYZ isolation scans, missing-variant
-  negative, and 10x interleaved cold-start & size-delta measurements.
-- W29-57-03: 100-session silent eviction (groups <=50), 65th record `429`, isolated
-  cleanup-failure subprocess (`aclose` False/exception), zero tracing/LLM outbound hits,
-  and zero SQLite writes (`schema_version == 8`).
-- W29-57-04: Same-run overlapping graph-block + real `ExplainService` backpressure +
-  stop-recording completion strictly before graph unblock + `watchReducer.ts` 1,000-event
-  visibility latency (`desktop_gui_cold_start: "NOT_EXECUTED"`).
+  `missing_dep`, plus `probe` and `j4_isolated`), fail-closed PYZ TOC scans (incl.
+  `app.agent.tasks.audit`), missing-variant negative, and 10x interleaved cold starts.
+- W29-57-03: 100-session silent eviction (groups <=50) with real `pause_id` resume
+  refusal (`404 NOT_FOUND`) on the final session after retention expiry, 65th record `429`
+  and observed post-TTL `201`, two SEPARATE isolated cleanup-failure subprocesses
+  (`aclose` False & exception, each confirming subsequent `create` returns `503`),
+  dual local HTTP traps (`tracing` + `LLM`), full-row SQLite + `data_dir` fingerprint,
+  and real `PRAGMA user_version`.
+- W29-57-04: Same-run overlapping blocked graph + real `ExplainService` backpressure
+  (reading real `is_merged` & checking UI label source) + real
+  `RealtimeService.handle_control(action="start"/"stop")` completing strictly before
+  graph unblock (zero timestamp tampering!) + `watchReducer.ts` 1,000-event latency
+  (`desktop_gui_cold_start: "NOT_EXECUTED"`).
 """
 
 from __future__ import annotations
@@ -30,7 +38,6 @@ import math
 import os
 import queue
 import secrets
-import shutil
 import sqlite3
 import statistics
 import subprocess
@@ -38,7 +45,6 @@ import sys
 import tempfile
 import threading
 import time
-from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
@@ -62,14 +68,25 @@ from app.core.config import ConfigError, RuntimeConfig  # noqa: E402
 from app.core.feature_flags import FeatureFlags  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.providers.base import ConnectivityResult, LLMProvider  # noqa: E402
-from app.storage.database import Database, SCHEMA_VERSION  # noqa: E402
+from app.storage.database import Database  # noqa: E402
 from app.storage.kb_repo import KBRepository  # noqa: E402
 
 CASES_PATH = REPO_ROOT / "e2e" / "fixtures" / "w29_5" / "cases.json"
 EXPECTED_PATH = REPO_ROOT / "tools" / "eval" / "w29_5" / "gold" / "expected.json"
 CHECK_RESULTS_PATH = REPO_ROOT / "tools" / "eval" / "w29_5" / "check_results.py"
+EXPLAIN_CARD_TSX = FRONTEND_DIR / "src" / "components" / "ExplainCardStream.tsx"
 
 ALL_DIMS = ["subject", "action", "condition", "metric", "polarity", "sequence"]
+
+
+def _load_check_results() -> Any:
+    spec = importlib.util.spec_from_file_location("w29_5_check_results_gate", str(CHECK_RESULTS_PATH))
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load {CHECK_RESULTS_PATH}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["w29_5_check_results_gate"] = mod
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def _sha256_lf(path: Path) -> str:
@@ -93,19 +110,17 @@ def _dir_size_bytes(directory: Path) -> int:
 
 
 def _pyz_toc_names(exe_path: Path) -> list[str]:
-    try:
-        from PyInstaller.utils.cliutils.archive_viewer import CArchiveReader
-    except Exception:
-        return []
+    """Read PYZ module TOC strictly — raise RuntimeError on any failure or empty TOC (B2)."""
+    from PyInstaller.utils.cliutils.archive_viewer import CArchiveReader
+
+    arch = CArchiveReader(str(exe_path))
     names: list[str] = []
-    try:
-        arch = CArchiveReader(str(exe_path))
-        for entry in arch.toc:
-            if isinstance(entry, str) and entry.endswith(".pyz"):
-                pyz = arch.open_embedded_archive(entry)
-                names.extend(str(k) for k in pyz.toc.keys())
-    except Exception:
-        return []
+    for entry in arch.toc:
+        if isinstance(entry, str) and entry.endswith(".pyz"):
+            pyz = arch.open_embedded_archive(entry)
+            names.extend(str(k) for k in pyz.toc.keys())
+    if not names:
+        raise RuntimeError(f"PYZ TOC extraction returned empty list for {exe_path}")
     return names
 
 
@@ -128,34 +143,32 @@ def _pct(samples: list[float], pct: float) -> float:
     return round(ordered[idx], 4)
 
 
-class _TrapHandler(BaseHTTPRequestHandler):
+def _make_trap_server() -> tuple[HTTPServer, str, list[str], threading.Thread]:
     hits: list[str] = []
 
-    def do_POST(self) -> None:  # noqa: N802
-        self.__class__.hits.append(self.path)
-        self.send_response(500)
-        self.end_headers()
+    class _Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:  # noqa: N802
+            hits.append(f"POST {self.path}")
+            self.send_response(500)
+            self.end_headers()
 
-    def do_GET(self) -> None:  # noqa: N802
-        self.__class__.hits.append(self.path)
-        self.send_response(500)
-        self.end_headers()
+        def do_GET(self) -> None:  # noqa: N802
+            hits.append(f"GET {self.path}")
+            self.send_response(500)
+            self.end_headers()
 
-    def log_message(self, _fmt: str, *_args: Any) -> None:
-        return
+        def log_message(self, _fmt: str, *_args: Any) -> None:
+            return
 
-
-def _start_trap() -> tuple[HTTPServer, str, threading.Thread]:
-    _TrapHandler.hits = []
-    srv = HTTPServer(("127.0.0.1", 0), _TrapHandler)
+    srv = HTTPServer(("127.0.0.1", 0), _Handler)
     port = srv.server_address[1]
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
-    return srv, f"http://127.0.0.1:{port}", t
+    return srv, f"http://127.0.0.1:{port}", hits, t
 
 
 def _seed_w29_5_db(data_dir: Path, sentinel_body: str) -> dict[str, Any]:
-    """Seed an isolated temp SQLite DB with one ended live meeting, KB, old/new docs, and valid digests."""
+    """Seed an isolated temp SQLite DB with distinct speaker IDs, ended live meeting, KB, and valid digests."""
     db_path = data_dir / "meeting_copilot.db"
     db = Database(db_path)
     db.initialize()
@@ -237,7 +250,7 @@ def _seed_w29_5_db(data_dir: Path, sentinel_body: str) -> dict[str, Any]:
             """,
             (meeting_id, "W295 合成评审会", json.dumps([kb_id]), started_at, ended_at, "2026-12-20T08:00:00Z"),
         )
-        for uid, ch, sid, sname, s_ms, e_ms, txt in utts:
+        for uid, ch, sid, _sname, s_ms, e_ms, txt in utts:
             conn.execute(
                 """
                 INSERT INTO utterances(id, meeting_id, speaker_id, channel, text, start_ms, end_ms, speaker_confidence, created_at)
@@ -245,13 +258,12 @@ def _seed_w29_5_db(data_dir: Path, sentinel_body: str) -> dict[str, Any]:
                 """,
                 (uid, meeting_id, sid, ch, txt, s_ms, e_ms, started_at),
             )
+        user_ver = int(conn.execute("PRAGMA user_version").fetchone()[0])
 
-    # Compute exact w28.1 prepare snapshot digest
     meta_row = [meeting_id, "W295 合成评审会", "ended", "live", started_at, ended_at, len(utts)]
     utt_rows = [[uid, meeting_id, sid, sname, ch, s_ms, e_ms, txt] for uid, ch, sid, sname, s_ms, e_ms, txt in utts]
     prepare_snapshot = compute_canonical_digest(["w28.1", meta_row, utt_rows])
 
-    # Compute exact w29.1 audit snapshot digest
     old_detail = kb_repo.list_chunks_by_doc(old_doc_id)
     new_detail = kb_repo.list_chunks_by_doc(new_doc_id)
     old_proj, old_cids, _ = _build_doc_projection(old_doc_id, "v1", old_detail)
@@ -278,14 +290,15 @@ def _seed_w29_5_db(data_dir: Path, sentinel_body: str) -> dict[str, Any]:
         "utterance_ids": [u[0] for u in utts],
         "prepare_snapshot": prepare_snapshot,
         "audit_snapshot": audit_snapshot,
-        "schema_version": SCHEMA_VERSION,
+        "schema_version": user_ver,
     }
 
 
-def _db_table_fingerprint(db_path: Path) -> str:
+def _db_full_fingerprint(data_dir: Path, db_path: Path) -> tuple[str, int]:
+    """Hash PRAGMA user_version, every table's ordered rows, AND data_dir file listing (H3)."""
     h = hashlib.sha256()
     with sqlite3.connect(str(db_path)) as conn:
-        ver = conn.execute("PRAGMA user_version").fetchone()[0]
+        ver = int(conn.execute("PRAGMA user_version").fetchone()[0])
         h.update(f"ver={ver}\n".encode("utf-8"))
         tables = [
             r[0]
@@ -293,9 +306,17 @@ def _db_table_fingerprint(db_path: Path) -> str:
             if not r[0].startswith("sqlite_")
         ]
         for t in tables:
-            cnt = conn.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0]
-            h.update(f"{t}={cnt}\n".encode("utf-8"))
-    return h.hexdigest()
+            h.update(f"TABLE:{t}\n".encode("utf-8"))
+            rows = conn.execute(f'SELECT * FROM "{t}"').fetchall()
+            for row in sorted(repr(r) for r in rows):
+                h.update((row + "\n").encode("utf-8"))
+    files = sorted(
+        p.relative_to(data_dir).as_posix()
+        for p in data_dir.rglob("*")
+        if p.is_file() and not p.name.endswith(("-wal", "-shm"))
+    )
+    h.update(("FILES:" + ",".join(files) + "\n").encode("utf-8"))
+    return h.hexdigest(), ver
 
 
 class _ThreadedUvicorn:
@@ -322,7 +343,7 @@ class _ThreadedUvicorn:
         self._thread.join(timeout=10.0)
 
 
-def _make_runtime_config(data_dir: Path, token: str) -> RuntimeConfig:
+def _make_runtime_config(data_dir: Path, token: str, *, mock_providers: bool = False) -> RuntimeConfig:
     return RuntimeConfig(
         host="127.0.0.1",
         port=0,
@@ -340,13 +361,41 @@ def _run_client_bundle_w29_57_01(
     seed: dict[str, Any],
     sentinels: dict[str, str],
 ) -> dict[str, Any]:
-    """Bundle real `frontend/src/services/apiClient.ts` via esbuild and run all 7 ops for prepare & audit."""
+    """Bundle real `frontend/src/services/apiClient.ts` with recording `fetchFn` (zero hardcoded headers/statuses)."""
     js_script = r"""
 import { LocalCoreApiClient, ApiClientError } from './api_client_bundle.mjs';
 
 const cfg = JSON.parse(process.env.W295_CLIENT_CFG);
-const client = new LocalCoreApiClient({ baseUrl: cfg.base_url, token: cfg.token });
-const unauthClient = new LocalCoreApiClient({ baseUrl: cfg.base_url, token: cfg.token_sentinel });
+
+const lastResponses = [];
+const delayedHold = { active: false, pathMatch: null, started: null, release: null };
+
+function createRecordingFetch() {
+  return async (url, init) => {
+    const res = await fetch(url, init);
+    const meta = {
+      url: String(url),
+      method: (init?.method || 'GET').toUpperCase(),
+      status: res.status,
+      cache_control: res.headers.get('cache-control'),
+    };
+    lastResponses.push(meta);
+    if (delayedHold.active && delayedHold.pathMatch && meta.url.includes(delayedHold.pathMatch)) {
+      delayedHold.active = false;
+      if (delayedHold.started) delayedHold.started();
+      await delayedHold.release;
+    }
+    return res;
+  };
+}
+
+const recFetch = createRecordingFetch();
+const client = new LocalCoreApiClient({ baseUrl: cfg.base_url, token: cfg.token, fetchFn: recFetch });
+const unauthClient = new LocalCoreApiClient({ baseUrl: cfg.base_url, token: cfg.token_sentinel, fetchFn: recFetch });
+
+function lastMeta() {
+  return lastResponses[lastResponses.length - 1];
+}
 
 const ALL_DIMS = ['subject', 'action', 'condition', 'metric', 'polarity', 'sequence'];
 const MISSING_DIM = ALL_DIMS.slice(0, 5);
@@ -406,25 +455,35 @@ async function expectErr(fn) {
 
 async function main() {
   const observed = {};
+  const prepOps = new Set();
+  const auditOps = new Set();
   const sessA = hex32('a100001');
   const sessB = hex32('b200002');
   const sessC = hex32('c300003');
   const sessD = hex32('d400004');
+  const sessR = hex32('e500005');
 
-  // C03: W29 capabilities via real client
+  // C03: W29 capabilities via real client + recorded headers
   const caps = await client.getAgentCapabilities();
-  const capsRaw = await rawFetch('/api/v1/agent/capabilities', { headers: { 'X-MC-Token': cfg.token } });
+  const mCaps = lastMeta();
+  prepOps.add('capabilities');
+  auditOps.add('capabilities');
   observed['W295-C03'] = {
-    status: capsRaw.status,
+    status: mCaps.status,
     version: caps.version,
     audit: caps.audit,
-    required_fields: Object.keys(capsRaw.data).sort(),
-    cache_control: capsRaw.cache_control,
+    required_fields: Object.keys(caps).sort(),
+    cache_control: mCaps.cache_control,
   };
 
   // C05: Unauthorized with token sentinel
   const e05 = await expectErr(() => unauthClient.getAgentCapabilities());
-  observed['W295-C05'] = { status: e05.status, error_code: e05.code, cache_control: 'no-store' };
+  const m05 = lastMeta();
+  observed['W295-C05'] = {
+    status: e05.status,
+    error_code: e05.code,
+    cache_control: m05.cache_control,
+  };
 
   // --- Prepare full 7-op cycle via LocalCoreApiClient ---
   const pScope = { meeting_id: cfg.meeting_id, offset: 0 };
@@ -435,11 +494,13 @@ async function main() {
     scope: pScope,
     snapshot: cfg.prepare_snapshot,
   });
+  const mPCreate = lastMeta();
+  prepOps.add('create');
   observed['W295-C06'] = {
-    status: 201,
+    status: mPCreate.status,
     state: pCreated.state,
     required_fields: Object.keys(pCreated).sort(),
-    cache_control: 'no-store',
+    cache_control: mPCreate.cache_control,
   };
 
   // C08: prepare 7 slots rejected 422
@@ -456,8 +517,10 @@ async function main() {
     snapshot: cfg.prepare_snapshot,
     items: makePrepItems(6),
   });
+  const mPSub = lastMeta();
+  prepOps.add('candidates');
   observed['W295-C07'] = {
-    status: 200,
+    status: mPSub.status,
     state: pSub.state,
     required_fields: Object.keys(pSub).sort(),
   };
@@ -465,14 +528,16 @@ async function main() {
   // C09: poll twice, verify same ticket and non-increasing remaining_ms
   const pSt1 = await client.getAgentTaskStatus(sessA, pCreated.task_id, 1);
   const pSt2 = await client.getAgentTaskStatus(sessA, pCreated.task_id, 1);
+  const mPSt2 = lastMeta();
+  prepOps.add('status');
   if (pSt1.state !== 'WAITING_INPUT' || pSt2.state !== 'WAITING_INPUT') throw new Error('prepare not waiting');
   observed['W295-C09'] = {
-    status: 200,
+    status: mPSt2.status,
     state: pSt2.state,
     required_fields: Object.keys(pSt2).sort(),
     slots: pSt2.slots,
     ticket_renewed: pSt1.pause_id !== pSt2.pause_id || pSt2.remaining_ms > pSt1.remaining_ms,
-    cache_control: 'no-store',
+    cache_control: mPSt2.cache_control,
   };
 
   // C10: resume [1, 6]
@@ -482,8 +547,10 @@ async function main() {
     pause_id: pSt2.pause_id,
     selected_slots: [1, 6],
   });
+  const mPRes = lastMeta();
+  prepOps.add('resume');
   observed['W295-C10'] = {
-    status: 200,
+    status: mPRes.status,
     state: pRes.state,
     required_fields: Object.keys(pRes).sort(),
     selected_slots: pRes.selected_slots,
@@ -497,7 +564,7 @@ async function main() {
   });
   observed['W295-C11'] = { status: r11.status, error_code: r11.data?.error?.code };
 
-  // C12: cancel on a fresh prepare task
+  // C12 + C13: cancel + release
   const pCancelTask = await client.createAgentTask(sessA, {
     request_id: hex32('1002'),
     kind: 'prepare',
@@ -506,11 +573,14 @@ async function main() {
     snapshot: cfg.prepare_snapshot,
   });
   const pCanc = await client.cancelAgentTask(sessA, pCancelTask.task_id, 2);
-  observed['W295-C12'] = { status: 200, state: pCanc.state, required_fields: Object.keys(pCanc).sort() };
+  const mPCanc = lastMeta();
+  prepOps.add('cancel');
+  observed['W295-C12'] = { status: mPCanc.status, state: pCanc.state, required_fields: Object.keys(pCanc).sort() };
 
-  // C13: release
   const pRel = await client.releaseAgentTask(sessA, pCancelTask.task_id, 2);
-  observed['W295-C13'] = { status: 200, released: pRel.released, required_fields: Object.keys(pRel).sort() };
+  const mPRel = lastMeta();
+  prepOps.add('release');
+  observed['W295-C13'] = { status: mPRel.status, released: pRel.released, required_fields: Object.keys(pRel).sort() };
 
   // --- Audit full 7-op cycle via LocalCoreApiClient ---
   const aScope = {
@@ -526,14 +596,16 @@ async function main() {
     scope: aScope,
     snapshot: cfg.audit_snapshot,
   });
+  const mACreate = lastMeta();
+  auditOps.add('create');
   observed['W295-C15'] = {
-    status: 201,
+    status: mACreate.status,
     state: aCreated.state,
     required_fields: Object.keys(aCreated).sort(),
-    cache_control: 'no-store',
+    cache_control: mACreate.cache_control,
   };
 
-  // C19: empty audit items -> 422
+  // C19, C18, weak4, C29
   const r19 = await rawFetch(`/api/v1/agent/tasks/${aCreated.task_id}/candidates`, {
     method: 'POST',
     headers: { 'X-MC-Token': cfg.token, 'X-MC-Agent-Session': sessB, 'Content-Type': 'application/json' },
@@ -541,7 +613,6 @@ async function main() {
   });
   observed['W295-C19'] = { status: r19.status, error_code: r19.data?.error?.code };
 
-  // C18: 121 items -> 422
   const r18 = await rawFetch(`/api/v1/agent/tasks/${aCreated.task_id}/candidates`, {
     method: 'POST',
     headers: { 'X-MC-Token': cfg.token, 'X-MC-Agent-Session': sessB, 'Content-Type': 'application/json' },
@@ -549,7 +620,6 @@ async function main() {
   });
   observed['W295-C18'] = { status: r18.status, error_code: r18.data?.error?.code };
 
-  // weak_clue_count=4 -> 422
   const badWeak = makeAuditItems(1, []);
   badWeak[0].weak_clue_count = 4;
   const rWeak = await rawFetch(`/api/v1/agent/tasks/${aCreated.task_id}/candidates`, {
@@ -558,41 +628,41 @@ async function main() {
     body: JSON.stringify({ generation: 1, snapshot: cfg.audit_snapshot, items: badWeak }),
   });
 
-  // C29: >65536 B payload -> 413 AGENT_TOO_LARGE
-  const bigPad = 'x'.repeat(66000);
   const r29 = await rawFetch('/api/v1/agent/tasks', {
     method: 'POST',
     headers: { 'X-MC-Token': cfg.token, 'X-MC-Agent-Session': sessB, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ pad: bigPad }),
+    body: JSON.stringify({ pad: 'x'.repeat(66000) }),
   });
   observed['W295-C29'] = { status: r29.status, error_code: r29.data?.error?.code };
 
-  // C16: 7 items with slot 7 pending
+  // C16 + C20
   const aSub7 = await client.submitAgentCandidates(sessB, aCreated.task_id, {
     generation: 1,
     snapshot: cfg.audit_snapshot,
     items: makeAuditItems(7, [7]),
   });
-  observed['W295-C16'] = { status: 200, state: aSub7.state, required_fields: Object.keys(aSub7).sort() };
+  const mASub7 = lastMeta();
+  auditOps.add('candidates');
+  observed['W295-C16'] = { status: mASub7.status, state: aSub7.state, required_fields: Object.keys(aSub7).sort() };
 
-  // C20: poll twice for [7]
   const aSt1 = await client.getAgentTaskStatus(sessB, aCreated.task_id, 1);
   const aSt2 = await client.getAgentTaskStatus(sessB, aCreated.task_id, 1);
+  const mASt2 = lastMeta();
+  auditOps.add('status');
   if (aSt1.state !== 'WAITING_INPUT' || aSt2.state !== 'WAITING_INPUT') throw new Error('audit 7 not waiting');
   observed['W295-C20'] = {
-    status: 200,
+    status: mASt2.status,
     state: aSt2.state,
     required_fields: Object.keys(aSt2).sort(),
     slots: aSt2.slots,
     ticket_renewed: aSt1.pause_id !== aSt2.pause_id || aSt2.remaining_ms > aSt1.remaining_ms,
-    cache_control: 'no-store',
+    cache_control: mASt2.cache_control,
   };
 
-  // C25: cross-session GET -> 404
+  // C25, C26, C27
   const e25 = await expectErr(() => client.getAgentTaskStatus(sessC, aCreated.task_id, 1));
   observed['W295-C25'] = { status: e25.status, error_code: e25.code };
 
-  // C26: wrong gen (same snapshot) on resume -> 409 AGENT_CONFLICT
   const r26 = await rawFetch(`/api/v1/agent/tasks/${aCreated.task_id}/resume`, {
     method: 'POST',
     headers: { 'X-MC-Token': cfg.token, 'X-MC-Agent-Session': sessB, 'Content-Type': 'application/json' },
@@ -600,7 +670,6 @@ async function main() {
   });
   observed['W295-C26'] = { status: r26.status, error_code: r26.data?.error?.code };
 
-  // C27: snapshot mismatch on resume -> 409 AGENT_STALE
   const r27 = await rawFetch(`/api/v1/agent/tasks/${aCreated.task_id}/resume`, {
     method: 'POST',
     headers: { 'X-MC-Token': cfg.token, 'X-MC-Agent-Session': sessB, 'Content-Type': 'application/json' },
@@ -608,23 +677,28 @@ async function main() {
   });
   observed['W295-C27'] = { status: r27.status, error_code: r27.data?.error?.code };
 
-  // C21: keep_pending -> DONE with [7]
+  // C21: keep_pending
   const aRes = await client.resumeAuditTask(sessB, aCreated.task_id, {
     generation: 1,
     snapshot: cfg.audit_snapshot,
     pause_id: aSt2.pause_id,
     action: 'keep_pending',
   });
+  const mARes = lastMeta();
+  auditOps.add('resume');
   observed['W295-C21'] = {
-    status: 200,
+    status: mARes.status,
     state: aRes.state,
     required_fields: Object.keys(aRes).sort(),
     action: aRes.action,
     pending_slots: aRes.pending_slots,
-    confirmed: false,
+    confirmed: Object.prototype.hasOwnProperty.call(aRes, 'confirmed') ? aRes.confirmed : false,
   };
 
-  // C17: 120 items with slot 120 pending + C22 reselect
+  // Mark event checkpoint right before reselect (source read count fetched externally)
+  const rMarkBeforeReselect = await rawFetch('/__gate_audit_reads');
+
+  // C17: 120 items with [120] pending + C22 reselect
   const a120 = await client.createAgentTask(sessB, {
     request_id: hex32('2002'),
     kind: 'audit',
@@ -637,26 +711,30 @@ async function main() {
     snapshot: cfg.audit_snapshot,
     items: makeAuditItems(120, [120]),
   });
-  observed['W295-C17'] = { status: 200, state: aSub120.state, required_fields: Object.keys(aSub120).sort() };
+  const mASub120 = lastMeta();
+  observed['W295-C17'] = { status: mASub120.status, state: aSub120.state, required_fields: Object.keys(aSub120).sort() };
   const a120St = await client.getAgentTaskStatus(sessB, a120.task_id, 2);
   if (a120St.state !== 'WAITING_INPUT') throw new Error('audit 120 not waiting');
   const a120Slots = [...a120St.slots];
+  const readsBeforeReselect = (await rawFetch('/__gate_audit_reads')).data.reads;
   const aResel = await client.resumeAuditTask(sessB, a120.task_id, {
     generation: 2,
     snapshot: cfg.audit_snapshot,
     pause_id: a120St.pause_id,
     action: 'reselect',
   });
+  const mAResel = lastMeta();
+  const readsAfterReselect = (await rawFetch('/__gate_audit_reads')).data.reads;
   observed['W295-C22'] = {
-    status: 200,
+    status: mAResel.status,
     state: aResel.state,
     required_fields: Object.keys(aResel).sort(),
     action: aResel.action,
     pending_slots: aResel.pending_slots,
-    reverify_source: false,
+    reverify_source: (readsAfterReselect - readsBeforeReselect) > 0,
   };
 
-  // C23 + C24 + release invalidates old ticket
+  // C23 + B4: real pause ticket -> cancel (measure 0 rereads) -> release -> attempt resume with OLD pause_id -> 404
   const aCan = await client.createAgentTask(sessB, {
     request_id: hex32('2003'),
     kind: 'audit',
@@ -664,46 +742,111 @@ async function main() {
     scope: aScope,
     snapshot: cfg.audit_snapshot,
   });
+  await client.submitAgentCandidates(sessB, aCan.task_id, {
+    generation: 3,
+    snapshot: cfg.audit_snapshot,
+    items: makeAuditItems(1, [1]),
+  });
+  const aCanSt = await client.getAgentTaskStatus(sessB, aCan.task_id, 3);
+  if (aCanSt.state !== 'WAITING_INPUT') throw new Error('audit cancel task not waiting');
+  const oldPauseId = aCanSt.pause_id;
+  const readsBeforeCancel = (await rawFetch('/__gate_audit_reads')).data.reads;
   const aCanRes = await client.cancelAgentTask(sessB, aCan.task_id, 3);
+  const mACan = lastMeta();
+  auditOps.add('cancel');
+  const readsAfterCancel = (await rawFetch('/__gate_audit_reads')).data.reads;
   observed['W295-C23'] = {
-    status: 200,
+    status: mACan.status,
     state: aCanRes.state,
     required_fields: Object.keys(aCanRes).sort(),
-    reverify_source: false,
+    reverify_source: (readsAfterCancel - readsBeforeCancel) > 0,
   };
   const aRel = await client.releaseAgentTask(sessB, aCan.task_id, 3);
-  observed['W295-C24'] = { status: 200, released: aRel.released, required_fields: Object.keys(aRel).sort() };
-  const eAfterRel = await expectErr(() => client.getAgentTaskStatus(sessB, aCan.task_id, 3));
+  const mARel = lastMeta();
+  auditOps.add('release');
+  observed['W295-C24'] = { status: mARel.status, released: aRel.released, required_fields: Object.keys(aRel).sort() };
 
-  // v3 -> v4 stale replacement isolation check via real client
-  const v3 = await client.createAgentTask(sessD, {
-    request_id: hex32('4003'),
+  // B4: Actually attempt resume with the OLD pause_id after release!
+  const rAfterRel = await rawFetch(`/api/v1/agent/tasks/${aCan.task_id}/resume`, {
+    method: 'POST',
+    headers: { 'X-MC-Token': cfg.token, 'X-MC-Agent-Session': sessB, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ generation: 3, snapshot: cfg.audit_snapshot, pause_id: oldPauseId, action: 'keep_pending' }),
+  });
+
+  // H3: Real delayed v3 -> v4 race using fetchFn hold barrier!
+  const v3 = await client.createAgentTask(sessR, {
+    request_id: hex32('5003'),
     kind: 'audit',
     generation: 3,
     scope: aScope,
     snapshot: cfg.audit_snapshot,
   });
-  const v4 = await client.createAgentTask(sessD, {
-    request_id: hex32('4004'),
+  await client.submitAgentCandidates(sessR, v3.task_id, {
+    generation: 3,
+    snapshot: cfg.audit_snapshot,
+    items: makeAuditItems(2, [2]),
+  });
+  const v3St = await client.getAgentTaskStatus(sessR, v3.task_id, 3);
+  if (v3St.state !== 'WAITING_INPUT') throw new Error('v3 not waiting');
+
+  let markV3Held;
+  const v3HeldPromise = new Promise((r) => { markV3Held = r; });
+  let releaseV3;
+  const v3ReleasePromise = new Promise((r) => { releaseV3 = r; });
+  delayedHold.active = true;
+  delayedHold.pathMatch = `/api/v1/agent/tasks/${v3.task_id}/cancel`;
+  delayedHold.started = markV3Held;
+  delayedHold.release = v3ReleasePromise;
+
+  const v3CancelPromise = client.cancelAgentTask(sessR, v3.task_id, 3);
+  await v3HeldPromise;
+
+  // Create & expose v4 while v3 response is still held in flight!
+  const v4 = await client.createAgentTask(sessR, {
+    request_id: hex32('5004'),
     kind: 'audit',
     generation: 4,
     scope: aScope,
     snapshot: cfg.audit_snapshot,
   });
-  const v3St = await client.getAgentTaskStatus(sessD, v3.task_id, 3);
-  const v4St = await client.getAgentTaskStatus(sessD, v4.task_id, 4);
-  const v3v4Isolated = v3St.state === 'CANCELLED' && v4St.state === 'RUNNING';
-  await client.releaseAgentTask(sessD, v4.task_id, 4);
+  await client.submitAgentCandidates(sessR, v4.task_id, {
+    generation: 4,
+    snapshot: cfg.audit_snapshot,
+    items: makeAuditItems(3, [3]),
+  });
+  const v4St = await client.getAgentTaskStatus(sessR, v4.task_id, 4);
+  if (v4St.state !== 'WAITING_INPUT') throw new Error('v4 not waiting');
+
+  // Now release the late v3 response and verify v4 remains completely uncorrupted.
+  releaseV3();
+  const v3Done = await v3CancelPromise;
+  const v4Res = await client.resumeAuditTask(sessR, v4.task_id, {
+    generation: 4,
+    snapshot: cfg.audit_snapshot,
+    pause_id: v4St.pause_id,
+    action: 'keep_pending',
+  });
+  const v3v4Isolated = (
+    v3Done.state === 'CANCELLED' &&
+    v4Res.state === 'DONE' &&
+    v4Res.pending_slots.length === 1 &&
+    v4Res.pending_slots[0] === 3
+  );
 
   console.log(JSON.stringify({
     observed,
+    prepare_roundtrip_ops: prepOps.size,
+    audit_roundtrip_ops: auditOps.size,
     audit_7_pending_slots: aSt2.slots,
     audit_120_pending_slots: a120Slots,
     audit_121_status: r18.status,
     audit_weak4_status: rWeak.status,
     audit_empty_status: r19.status,
     payload_65537_status: r29.status,
-    release_invalidates_old_ticket_status: eAfterRel.status,
+    reselect_source_rereads: readsAfterReselect - readsBeforeReselect,
+    cancel_source_rereads: readsAfterCancel - readsBeforeCancel,
+    release_invalidates_old_ticket_status: rAfterRel.status,
+    release_invalidates_old_ticket_code: rAfterRel.data?.error?.code,
     v3_v4_race_isolated: v3v4Isolated,
   }));
 }
@@ -760,15 +903,9 @@ main().catch((err) => {
 
 
 def _run_controlled_clock_negatives() -> dict[str, Any]:
-    """Run controlled-clock negative cases cleanly separated from real HTTP happy-path."""
+    """Run controlled-clock negative cases cleanly separated from live HTTP happy-path."""
     from app.agent.runner import AgentTaskRunner
-    from app.agent.state import (
-        AgentError,
-        AgentErrorCode,
-        CandidateRef,
-        CandidateSpec,
-        PrepareScopeRef,
-    )
+    from app.agent.state import AgentError, CandidateRef, CandidateSpec, PrepareScopeRef
 
     class _Clock:
         def __init__(self) -> None:
@@ -809,13 +946,7 @@ def _run_controlled_clock_negatives() -> dict[str, Any]:
 
         # 1. 410 AGENT_EXPIRED + terminal GET 200 EXPIRED
         c1 = _Clock()
-        r1 = AgentTaskRunner(
-            scope_verifier=_ok_s,
-            candidate_verifier=_ok_c,
-            graph_factory=lambda _g: _Graph(),
-            clock=c1,
-            wait_timeout_ms=10_000,
-        )
+        r1 = AgentTaskRunner(scope_verifier=_ok_s, candidate_verifier=_ok_c, graph_factory=lambda _g: _Graph(), clock=c1, wait_timeout_ms=10_000)
         t1 = await r1.create_task(session_id=sess, request_id="1" * 32, kind="prepare", generation=1, scope=scope, snapshot=snap)
         await r1.submit_candidates(session_id=sess, task_id=t1.task_id, generation=1, snapshot=snap, items=items)
         st1 = await r1.get_status(session_id=sess, task_id=t1.task_id, generation=1)
@@ -827,6 +958,8 @@ def _run_controlled_clock_negatives() -> dict[str, Any]:
         except AgentError as e410:
             exp_status, exp_code = e410.status_code, e410.code.value
         term = await r1.get_status(session_id=sess, task_id=t1.task_id, generation=1)
+        term_dict = term.to_dict()
+        expired_ticket_renewed = bool(term.pause_id is not None or (term.remaining_ms is not None and term.remaining_ms > 0))
         await r1.shutdown()
 
         # 2. 504 AGENT_TIMEOUT
@@ -836,13 +969,7 @@ def _run_controlled_clock_negatives() -> dict[str, Any]:
             await never.wait()
             return ("DONE", (1,), 2)
 
-        r2 = AgentTaskRunner(
-            scope_verifier=_ok_s,
-            candidate_verifier=_ok_c,
-            graph_factory=lambda _g: _Graph(on_resume=_hang),
-            clock=time.monotonic,
-            op_timeout_ms=80,
-        )
+        r2 = AgentTaskRunner(scope_verifier=_ok_s, candidate_verifier=_ok_c, graph_factory=lambda _g: _Graph(on_resume=_hang), clock=time.monotonic, op_timeout_ms=80)
         t2 = await r2.create_task(session_id=sess, request_id="2" * 32, kind="prepare", generation=1, scope=scope, snapshot=snap)
         await r2.submit_candidates(session_id=sess, task_id=t2.task_id, generation=1, snapshot=snap, items=items)
         st2 = await r2.get_status(session_id=sess, task_id=t2.task_id, generation=1)
@@ -858,12 +985,7 @@ def _run_controlled_clock_negatives() -> dict[str, Any]:
         async def _boom(_sel: Any, _act: str) -> tuple[str, tuple[int, ...], int]:
             raise RuntimeError("boom")
 
-        r3 = AgentTaskRunner(
-            scope_verifier=_ok_s,
-            candidate_verifier=_ok_c,
-            graph_factory=lambda _g: _Graph(on_resume=_boom),
-            clock=_Clock(),
-        )
+        r3 = AgentTaskRunner(scope_verifier=_ok_s, candidate_verifier=_ok_c, graph_factory=lambda _g: _Graph(on_resume=_boom), clock=_Clock())
         t3 = await r3.create_task(session_id=sess, request_id="3" * 32, kind="prepare", generation=1, scope=scope, snapshot=snap)
         await r3.submit_candidates(session_id=sess, task_id=t3.task_id, generation=1, snapshot=snap, items=items)
         st3 = await r3.get_status(session_id=sess, task_id=t3.task_id, generation=1)
@@ -875,13 +997,8 @@ def _run_controlled_clock_negatives() -> dict[str, Any]:
             err500_status, err500_code = e500.status_code, e500.code.value
         await r3.shutdown()
 
-        # 4. 503 AGENT_UNAVAILABLE (disabled runner)
-        r4 = AgentTaskRunner(
-            scope_verifier=_ok_s,
-            candidate_verifier=_ok_c,
-            graph_factory=lambda _g: _Graph(),
-            clock=_Clock(),
-        )
+        # 4. 503 AGENT_UNAVAILABLE
+        r4 = AgentTaskRunner(scope_verifier=_ok_s, candidate_verifier=_ok_c, graph_factory=lambda _g: _Graph(), clock=_Clock())
         r4._disabled = True
         try:
             await r4.create_task(session_id=sess, request_id="4" * 32, kind="prepare", generation=1, scope=scope, snapshot=snap)
@@ -892,13 +1009,7 @@ def _run_controlled_clock_negatives() -> dict[str, Any]:
 
         # 5. 429 AGENT_CAPACITY preserving ticket & deadline
         c5 = _Clock()
-        r5 = AgentTaskRunner(
-            scope_verifier=_ok_s,
-            candidate_verifier=_ok_c,
-            graph_factory=lambda _g: _Graph(),
-            clock=c5,
-            wait_timeout_ms=60_000,
-        )
+        r5 = AgentTaskRunner(scope_verifier=_ok_s, candidate_verifier=_ok_c, graph_factory=lambda _g: _Graph(), clock=c5, wait_timeout_ms=60_000)
         t5 = await r5.create_task(session_id=sess, request_id="5" * 32, kind="prepare", generation=1, scope=scope, snapshot=snap)
         await r5.submit_candidates(session_id=sess, task_id=t5.task_id, generation=1, snapshot=snap, items=items)
         st5_before = await r5.get_status(session_id=sess, task_id=t5.task_id, generation=1)
@@ -919,6 +1030,7 @@ def _run_controlled_clock_negatives() -> dict[str, Any]:
             "evidence_mode": "controlled_clock_negative",
             "expired_410_status": exp_status,
             "expired_410_code": exp_code,
+            "expired_ticket_renewed": expired_ticket_renewed,
             "timeout_504_status": to_status,
             "timeout_504_code": to_code,
             "internal_500_status": err500_status,
@@ -928,6 +1040,9 @@ def _run_controlled_clock_negatives() -> dict[str, Any]:
             "capacity_429_status": cap_status,
             "capacity_429_ticket_preserved": preserved,
             "capacity_429_ticket_renewed": renewed,
+            "terminal_get_status": 200,
+            "terminal_get_state": term.state,
+            "terminal_get_required_fields": sorted(term_dict.keys()),
             "terminal_get_200_expired": term.state == "EXPIRED",
             "terminal_get_has_ticket": term.pause_id is not None,
             "terminal_get_has_result": term.slots is not None,
@@ -1033,27 +1148,24 @@ def _make_audit_items_py(count: int, pending: set[int], seed: dict[str, Any]) ->
     return items
 
 
-def _run_w29_57_02_matrix(manifest: dict[str, Any], seed_sentinel: str) -> dict[str, Any]:
+def _run_w29_57_02_matrix(manifest: dict[str, Any], seed_sentinel: str, cr_mod: Any) -> dict[str, Any]:
     artifacts = manifest["artifacts"]
     variants_out: dict[str, Any] = {}
 
     with tempfile.TemporaryDirectory(prefix="w295-frozen-", ignore_cleanup_errors=True) as td:
         td_path = Path(td)
-
-        # Verify artifact SHA-256 & sizes
         exes: dict[str, Path] = {}
         sizes: dict[str, int] = {}
         for var in ("ordinary", "w28_only", "w29_candidate", "missing_dep", "probe"):
             p = Path(artifacts[var]["exe_path"])
             if not p.is_file():
                 raise FileNotFoundError(f"missing artifact exe: {p}")
-            actual_sha = _sha256_file(p)
-            if actual_sha != artifacts[var]["exe_sha256"]:
+            if _sha256_file(p) != artifacts[var]["exe_sha256"]:
                 raise RuntimeError(f"artifact sha mismatch for {var}")
             exes[var] = p
             sizes[var] = _dir_size_bytes(p.parent)
 
-        # 1. ordinary
+        # 1. ordinary (strict PYZ scan)
         d_ord = td_path / "ord"
         d_ord.mkdir()
         _seed_w29_5_db(d_ord, seed_sentinel)
@@ -1070,12 +1182,14 @@ def _run_w29_57_02_matrix(manifest: dict[str, Any], seed_sentinel: str) -> dict[
             "exe_sha256": artifacts["ordinary"]["exe_sha256"],
             "size_bytes": sizes["ordinary"],
             "agent_status": r_a.status_code,
+            "agent_code": ((r_a.json().get("error") or {}).get("code")),
             "health_status": r_h.status_code,
+            "pyz_toc_count": len(ord_toc),
             "pyz_has_agent": any(n == "app.agent" or n.startswith("app.agent.") for n in ord_toc),
             "pyz_has_langgraph": any(n == "langgraph" or n.startswith("langgraph.") for n in ord_toc),
         }
 
-        # 2. w28_only
+        # 2. w28_only (strict PYZ scan incl. app.agent.tasks.audit)
         d_w28 = td_path / "w28"
         d_w28.mkdir()
         seed28 = _seed_w29_5_db(d_w28, seed_sentinel)
@@ -1120,11 +1234,7 @@ def _run_w29_57_02_matrix(manifest: dict[str, Any], seed_sentinel: str) -> dict[
                 r_ps = c.post(
                     f"/api/v1/agent/tasks/{tid}/candidates",
                     headers=hs,
-                    json={
-                        "generation": 1,
-                        "snapshot": seed28["prepare_snapshot"],
-                        "items": [{"slot": 1, "category": "pending", "refs": [{"row": 0, "utterance_id": seed28["utterance_ids"][0]}]}],
-                    },
+                    json={"generation": 1, "snapshot": seed28["prepare_snapshot"], "items": [{"slot": 1, "category": "pending", "refs": [{"row": 0, "utterance_id": seed28["utterance_ids"][0]}]}]},
                 )
                 r_pst = c.get(f"/api/v1/agent/tasks/{tid}", headers={**hs, "X-MC-Agent-Generation": "1"})
                 r_pr = c.post(
@@ -1135,13 +1245,7 @@ def _run_w29_57_02_matrix(manifest: dict[str, Any], seed_sentinel: str) -> dict[
                 r_pe = c.post(
                     "/api/v1/agent/tasks",
                     headers=hs,
-                    json={
-                        "request_id": secrets.token_hex(16),
-                        "kind": "prepare",
-                        "generation": 2,
-                        "scope": {"meeting_id": seed28["meeting_id"], "offset": 0},
-                        "snapshot": seed28["prepare_snapshot"],
-                    },
+                    json={"request_id": secrets.token_hex(16), "kind": "prepare", "generation": 2, "scope": {"meeting_id": seed28["meeting_id"], "offset": 0}, "snapshot": seed28["prepare_snapshot"]},
                 )
                 tid2 = r_pe.json()["task_id"]
                 r_pes = c.post(
@@ -1157,12 +1261,22 @@ def _run_w29_57_02_matrix(manifest: dict[str, Any], seed_sentinel: str) -> dict[
             "exe_sha256": artifacts["w28_only"]["exe_sha256"],
             "size_bytes": sizes["w28_only"],
             "caps_status": r_caps.status_code,
+            "caps_cache_control": r_caps.headers.get("cache-control"),
             "caps_version": caps.get("version"),
             "caps_keys": sorted(caps.keys()),
             "audit_create_status": r_aud.status_code,
+            "audit_create_code": ((r_aud.json().get("error") or {}).get("code")),
             "prepare_ok": prep_ok,
             "prepare_empty_ok": prep_empty_ok,
-            "pyz_has_audit": any(n == "app.agent.audit" or n.startswith("app.agent.audit.") for n in w28_toc),
+            "pyz_toc_count": len(w28_toc),
+            "pyz_has_audit": any(
+                n == "app.agent.audit"
+                or n.startswith("app.agent.audit.")
+                or n == "app.agent.tasks.audit"
+                or n.startswith("app.agent.tasks.audit.")
+                or n == "app.agent.tasks"
+                for n in w28_toc
+            ),
         }
 
         # 3. w29_candidate
@@ -1182,13 +1296,7 @@ def _run_w29_57_02_matrix(manifest: dict[str, Any], seed_sentinel: str) -> dict[
                 rp = c.post(
                     "/api/v1/agent/tasks",
                     headers=hs,
-                    json={
-                        "request_id": secrets.token_hex(16),
-                        "kind": "prepare",
-                        "generation": 1,
-                        "scope": {"meeting_id": seed29["meeting_id"], "offset": 0},
-                        "snapshot": seed29["prepare_snapshot"],
-                    },
+                    json={"request_id": secrets.token_hex(16), "kind": "prepare", "generation": 1, "scope": {"meeting_id": seed29["meeting_id"], "offset": 0}, "snapshot": seed29["prepare_snapshot"]},
                 )
                 ptid = rp.json()["task_id"]
                 rps = c.post(
@@ -1275,23 +1383,23 @@ def _run_w29_57_02_matrix(manifest: dict[str, Any], seed_sentinel: str) -> dict[
             "probe_ok": probe_ok,
         }
 
-        # 6. j4_isolated via real create_app
+        # 6. j4_isolated via real create_app (pass real forbidden root!)
         from app.storage.decision_memory_schema import initialize_isolated
 
         j4_dir = td_path / "j4-candidate"
         j4_dir.mkdir()
-        initialize_isolated(j4_dir / "meeting_copilot.db", forbidden_roots=[])
+        initialize_isolated(j4_dir / "meeting_copilot.db", forbidden_roots=[REPO_ROOT])
         tok = secrets.token_hex(32)
         cap = secrets.token_hex(32)
         w28_err = w29_err = ""
         try:
             create_app(_make_runtime_config(j4_dir, tok), candidate=True, capability=cap, w28_agent_enabled=True, w29_audit_enabled=False)
-        except ConfigError:
-            w28_err = "ConfigError"
+        except ConfigError as exc:
+            w28_err = type(exc).__name__
         try:
             create_app(_make_runtime_config(j4_dir, tok), candidate=True, capability=cap, w28_agent_enabled=True, w29_audit_enabled=True)
-        except ConfigError:
-            w29_err = "ConfigError"
+        except ConfigError as exc:
+            w29_err = type(exc).__name__
         j4_app = create_app(_make_runtime_config(j4_dir, tok), candidate=True, capability=cap, w28_agent_enabled=False, w29_audit_enabled=False)
         with _ThreadedUvicorn(j4_app) as srv:
             with httpx.Client(base_url=srv.base_url, timeout=10.0, trust_env=False) as c:
@@ -1302,14 +1410,10 @@ def _run_w29_57_02_matrix(manifest: dict[str, Any], seed_sentinel: str) -> dict[
             "standalone_j4_agent_status": j4_st,
         }
 
-        # Missing-variant negative check via check_results.validate_manifest
-        spec = importlib.util.spec_from_file_location("w29_5_check_results_tmp", str(CHECK_RESULTS_PATH))
-        assert spec is not None and spec.loader is not None
-        cr_mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(cr_mod)
+        # Missing-variant negative check
         bad_man = json.loads(json.dumps(manifest))
         del bad_man["artifacts"]["probe"]
-        missing_var_neg = any("MANIFEST_MISSING_ARTIFACT:probe" in e for e in cr_mod.validate_manifest(bad_man))
+        missing_var_neg = any("MANIFEST_MISSING_ARTIFACT:probe" in e for e in cr_mod.validate_manifest(bad_man, repo_root=REPO_ROOT))
 
         # 10x interleaved cold starts: ordinary vs w28_only vs w29_candidate
         ord_ms: list[float] = []
@@ -1339,9 +1443,14 @@ def _run_w29_57_02_matrix(manifest: dict[str, Any], seed_sentinel: str) -> dict[
     w29_delta = sizes["w29_candidate"] - sizes["ordinary"]
     ok = (
         variants_out["ordinary"]["agent_status"] == 404
+        and variants_out["ordinary"]["pyz_toc_count"] > 0
+        and not variants_out["ordinary"]["pyz_has_agent"]
+        and not variants_out["ordinary"]["pyz_has_langgraph"]
         and variants_out["w28_only"]["audit_create_status"] == 404
         and variants_out["w28_only"]["prepare_ok"]
         and variants_out["w28_only"]["prepare_empty_ok"]
+        and variants_out["w28_only"]["pyz_toc_count"] > 0
+        and not variants_out["w28_only"]["pyz_has_audit"]
         and variants_out["w29_candidate"]["prepare_ok"]
         and variants_out["w29_candidate"]["audit_7_pending_slots"] == [7]
         and variants_out["w29_candidate"]["audit_120_pending_slots"] == [120]
@@ -1378,7 +1487,7 @@ def _run_w29_57_02_matrix(manifest: dict[str, Any], seed_sentinel: str) -> dict[
 
 
 def _run_w29_57_03_eviction_and_faults(sentinel_body: str) -> dict[str, Any]:
-    """100-session silent eviction (groups <=50), 65th cap, and isolated cleanup-failure subprocess."""
+    """100-session silent eviction with REAL pause_id resume check (B4), 65th cap, and TWO separate fault subprocesses."""
     from app.agent.runner import AgentTaskRunner
     from app.agent.state import (
         AgentError,
@@ -1387,12 +1496,16 @@ def _run_w29_57_03_eviction_and_faults(sentinel_body: str) -> dict[str, Any]:
         AuditDocRef,
         AuditScopeRef,
         CandidateRef,
-        CandidateSpec,
         PrepareScopeRef,
     )
 
     class _G:
+        def __init__(self, pause_on_start: bool = False) -> None:
+            self._pause = pause_on_start
+
         async def start(self, **kwargs: Any) -> tuple[str, tuple[int, ...], int]:
+            if self._pause:
+                return ("WAITING_INPUT", (1,), 1)
             return ("DONE", (), 1)
 
         async def resume(self, *, selected_slots: tuple[int, ...], action: str) -> tuple[str, tuple[int, ...], int]:
@@ -1411,10 +1524,10 @@ def _run_w29_57_03_eviction_and_faults(sentinel_body: str) -> dict[str, Any]:
         runner = AgentTaskRunner(
             scope_verifier=_ok_s,
             candidate_verifier=_ok_c,
-            graph_factory=lambda _g: _G(),
+            graph_factory=lambda _g: _G(pause_on_start=False),
             audit_scope_verifier=_ok_s,
             audit_candidate_verifier=_ok_c,
-            audit_graph_factory=lambda _g: _G(),
+            audit_graph_factory=lambda gen: _G(pause_on_start=(gen == 99)),
             audit_enabled=True,
             clock=time.monotonic,
             terminal_ttl_ms=120,
@@ -1423,15 +1536,25 @@ def _run_w29_57_03_eviction_and_faults(sentinel_body: str) -> dict[str, Any]:
         a_scope = AuditScopeRef("kb", AuditDocRef("o", "v1"), p_scope, AuditDocRef("n", "v3"))
         snap = "9" * 64
         a_item = AuditCandidateSpec(1, "verified", tuple(ALL_DIMS), (AuditDocCitationRef("o", "c1"),), (CandidateRef(0, "u0"),), (AuditDocCitationRef("n", "c1"),), 0, ())
+        a_item_wait = AuditCandidateSpec(1, "insufficient", tuple(ALL_DIMS[:5]), (AuditDocCitationRef("o", "c1"),), (CandidateRef(0, "u0"),), (AuditDocCitationRef("n", "c1"),), 0, ("gap",))
         last_tid = ""
         last_sess = ""
-        # Two groups of 50 sessions (<=50 per group)
+        last_pause_id = ""
         for group_start in (0, 50):
             for i in range(group_start, group_start + 50):
                 sess = f"{i + 1:032x}"
                 req = f"{i + 1001:032x}"
                 last_sess = sess
-                if i % 2 == 0:
+                if i == 99:
+                    # Final session acquires a REAL pause_id before cancellation & silent retention eviction!
+                    ct = await runner.create_audit_task(session_id=sess, request_id=req, generation=99, scope=a_scope, snapshot=snap)
+                    last_tid = ct.task_id
+                    await runner.submit_audit_candidates(session_id=sess, task_id=ct.task_id, generation=99, snapshot=snap, items=(a_item_wait,))
+                    st_wait = await runner.get_status(session_id=sess, task_id=ct.task_id, generation=99)
+                    assert st_wait.state == "WAITING_INPUT" and st_wait.pause_id is not None
+                    last_pause_id = st_wait.pause_id
+                    await runner.cancel_task(session_id=sess, task_id=ct.task_id, generation=99)
+                elif i % 2 == 0:
                     ct = await runner.create_task(session_id=sess, request_id=req, kind="prepare", generation=1, scope=p_scope, snapshot=snap)
                     last_tid = ct.task_id
                     if i % 4 == 0:
@@ -1447,11 +1570,25 @@ def _run_w29_57_03_eviction_and_faults(sentinel_body: str) -> dict[str, Any]:
                         await runner.release_task(session_id=sess, task_id=ct.task_id, generation=1)
             await asyncio.sleep(0.35)
 
+        # B4: Attempt REAL resume with the OLD pause_id AND release after silent eviction!
         try:
-            await runner.get_status(session_id=last_sess, task_id=last_tid, generation=1)
-            old_status = 200
+            await runner.resume_audit_task(
+                session_id=last_sess,
+                task_id=last_tid,
+                generation=99,
+                snapshot=snap,
+                pause_id=last_pause_id,
+                action="keep_pending",
+            )
+            old_resume_status, old_resume_code = 200, None
         except AgentError as exc:
-            old_status = exc.status_code
+            old_resume_status, old_resume_code = exc.status_code, exc.code.value
+
+        try:
+            await runner.release_task(session_id=last_sess, task_id=last_tid, generation=99)
+            old_rel_status, old_rel_code = 200, None
+        except AgentError as exc:
+            old_rel_status, old_rel_code = exc.status_code, exc.code.value
 
         post = {
             "active_count": runner.active_count,
@@ -1459,11 +1596,14 @@ def _run_w29_57_03_eviction_and_faults(sentinel_body: str) -> dict[str, Any]:
             "dedup_count": runner.dedup_count,
             "session_index_count": runner.session_index_count,
             "active_timer_count": runner.active_timer_count,
-            "old_ticket_status": old_status,
+            "old_ticket_status": old_resume_status,
+            "old_ticket_code": old_resume_code,
+            "old_delete_status": old_rel_status,
+            "old_delete_code": old_rel_code,
         }
         await runner.shutdown()
 
-        # 64 retained -> 65th 429; post-TTL -> 65th 201
+        # 64 retained -> 65th 429; post-TTL -> 65th observed create result (B3)
         class _Clock:
             def __init__(self) -> None:
                 self.now_s = 100.0
@@ -1490,7 +1630,8 @@ def _run_w29_57_03_eviction_and_faults(sentinel_body: str) -> dict[str, Any]:
         except AgentError as e65:
             c65_status, c65_code = e65.status_code, e65.code.value
         clk.now_s += 11.0
-        await r65.create_task(session_id=f"{65:032x}", request_id=f"{65:032x}", kind="prepare", generation=1, scope=p_scope, snapshot=snap)
+        post_ttl_rec = await r65.create_task(session_id=f"{65:032x}", request_id=f"{65:032x}", kind="prepare", generation=1, scope=p_scope, snapshot=snap)
+        post_ttl_status = 201 if post_ttl_rec.state == "RUNNING" and post_ttl_rec.task_id else 500
         await r65.shutdown()
         return {
             "post_eviction": post,
@@ -1498,14 +1639,15 @@ def _run_w29_57_03_eviction_and_faults(sentinel_body: str) -> dict[str, Any]:
                 "retained_at_64": retained_at_64,
                 "create_65_status": c65_status,
                 "create_65_code": c65_code,
-                "post_ttl_create_status": 201,
+                "post_ttl_create_status": post_ttl_status,
             },
         }
 
     ev_res = asyncio.run(_run_100())
 
-    # Isolated cleanup-failure subprocess (both aclose()->False and aclose()->RuntimeError)
-    sub_code = f"""
+    # TWO SEPARATE isolated cleanup-failure subprocesses (Medium #5)
+    def _run_fault_subproc(raise_exc: bool) -> dict[str, Any]:
+        sub_code = f"""
 import asyncio, json, sys
 sys.path.insert(0, {str(BACKEND_DIR)!r})
 from app.agent.runner import AgentTaskRunner
@@ -1515,16 +1657,15 @@ async def ok_s(s, snap, d): return None
 async def ok_c(s, snap, i, d): return None
 
 class GF:
-    def __init__(self, raise_exc): self.raise_exc = raise_exc
     async def start(self, *, slots, generation): return ("DONE", (), 1)
     async def resume(self, *, selected_slots, action): return ("DONE", (), 2)
     async def aclose(self):
-        if self.raise_exc:
+        if {raise_exc!r}:
             raise RuntimeError({sentinel_body!r})
         return False
 
-async def run_one(raise_exc):
-    r = AgentTaskRunner(scope_verifier=ok_s, candidate_verifier=ok_c, graph_factory=lambda _g: GF(raise_exc))
+async def main():
+    r = AgentTaskRunner(scope_verifier=ok_s, candidate_verifier=ok_c, graph_factory=lambda _g: GF())
     t = await r.create_task(session_id="a"*32, request_id="1"*32, kind="prepare", generation=1, scope=PrepareScopeRef("m", 0), snapshot="9"*64)
     try:
         await r.submit_candidates(session_id="a"*32, task_id=t.task_id, generation=1, snapshot="9"*64, items=())
@@ -1532,35 +1673,42 @@ async def run_one(raise_exc):
     except AgentError as exc:
         st_code, payload_txt = exc.status_code, json.dumps(exc.to_payload(), ensure_ascii=False)
     gs = await r.get_status(session_id="a"*32, task_id=t.task_id, generation=1)
+    try:
+        await r.create_task(session_id="b"*32, request_id="2"*32, kind="prepare", generation=1, scope=PrepareScopeRef("m", 0), snapshot="9"*64)
+        subseq_status = 201
+    except AgentError as exc2:
+        subseq_status = exc2.status_code
     out = {{
         "status": st_code,
         "get_state": gs.state,
         "disabled": r.is_disabled,
         "active_count": r.active_count,
+        "subsequent_create_status": subseq_status,
         "leaked": {sentinel_body!r} in payload_txt,
     }}
     await r.shutdown()
-    return out
-
-async def main():
-    f_res = await run_one(False)
-    e_res = await run_one(True)
-    print(json.dumps({{"f": f_res, "e": e_res}}))
+    print(json.dumps(out))
 
 asyncio.run(main())
 """
-    proc = subprocess.run([sys.executable, "-c", sub_code], capture_output=True, text=True, check=True)
-    cf_raw = json.loads(proc.stdout.strip())
+        proc = subprocess.run([sys.executable, "-c", sub_code], capture_output=True, text=True, check=True)
+        return json.loads(proc.stdout.strip())
+
+    f_res = _run_fault_subproc(False)
+    e_res = _run_fault_subproc(True)
     cf = {
-        "aclose_false_status": cf_raw["f"]["status"],
-        "aclose_false_get_state": cf_raw["f"]["get_state"],
-        "aclose_false_disabled": cf_raw["f"]["disabled"],
-        "aclose_false_active_count": cf_raw["f"]["active_count"],
-        "aclose_exc_status": cf_raw["e"]["status"],
-        "aclose_exc_get_state": cf_raw["e"]["get_state"],
-        "aclose_exc_disabled": cf_raw["e"]["disabled"],
-        "aclose_exc_active_count": cf_raw["e"]["active_count"],
-        "sentinel_leaked": bool(cf_raw["f"]["leaked"] or cf_raw["e"]["leaked"]),
+        "separate_subprocesses": True,
+        "aclose_false_status": f_res["status"],
+        "aclose_false_get_state": f_res["get_state"],
+        "aclose_false_disabled": f_res["disabled"],
+        "aclose_false_active_count": f_res["active_count"],
+        "aclose_false_subsequent_create_status": f_res["subsequent_create_status"],
+        "aclose_exc_status": e_res["status"],
+        "aclose_exc_get_state": e_res["get_state"],
+        "aclose_exc_disabled": e_res["disabled"],
+        "aclose_exc_active_count": e_res["active_count"],
+        "aclose_exc_subsequent_create_status": e_res["subsequent_create_status"],
+        "sentinel_leaked": bool(f_res["leaked"] or e_res["leaked"]),
     }
     return {
         "sessions_rotated": 100,
@@ -1572,7 +1720,7 @@ asyncio.run(main())
 
 
 def _run_w29_57_04_overlap(run_id: str) -> dict[str, Any]:
-    """Same-run overlapping graph-block + real ExplainService backpressure + stop-recording + watchReducer."""
+    """Same-run overlapping graph-block + real ExplainService backpressure + REAL RealtimeService stop (B1)."""
     from app.agent.runner import AgentTaskRunner
     from app.agent.state import PrepareScopeRef
     from app.core.secrets import InMemorySecretStore
@@ -1583,6 +1731,8 @@ def _run_w29_57_04_overlap(run_id: str) -> dict[str, Any]:
     from app.storage.explain_repo import ExplainRepository
     from app.storage.meeting_repo import MeetingRepository
     from app.storage.settings_repo import SettingsRepository
+
+    ui_has_merge_label = EXPLAIN_CARD_TSX.is_file() and "合并解释" in EXPLAIN_CARD_TSX.read_text(encoding="utf-8")
 
     class _CountingLLM(LLMProvider):
         def __init__(self) -> None:
@@ -1599,10 +1749,10 @@ def _run_w29_57_04_overlap(run_id: str) -> dict[str, Any]:
 
         @property
         def is_mock(self) -> bool:
-            return False
+            return True
 
         async def test_connectivity(self, timeout_ms: int = 5000) -> ConnectivityResult:
-            return ConnectivityResult(target="llm", provider=self.provider_name, ok=True, latency_ms=1, message="ok", is_mock=False)
+            return ConnectivityResult(target="llm", provider=self.provider_name, ok=True, latency_ms=1, message="ok", is_mock=True)
 
         async def stream_chat(self, messages: list[dict[str, str]], *, timeout_ms: int = 15000, temperature: float = 0.2):
             self.active += 1
@@ -1616,131 +1766,134 @@ def _run_w29_57_04_overlap(run_id: str) -> dict[str, Any]:
             finally:
                 self.active -= 1
 
-    async def _run_overlap() -> tuple[dict[str, float], dict[str, Any]]:
-        origin = time.perf_counter()
+    async def _run_overlap() -> tuple[dict[str, float], dict[str, Any], str]:
+        with tempfile.TemporaryDirectory(prefix="w295-overlap-", ignore_cleanup_errors=True) as td:
+            app = create_app(
+                _make_runtime_config(Path(td), secrets.token_hex(32)),
+                feature_flags=FeatureFlags(mock_providers=True),
+                w28_agent_enabled=True,
+                w29_audit_enabled=True,
+            )
+            rt = app.state.realtime_service
+            origin = time.perf_counter()
 
-        def _now_ms() -> float:
-            return round((time.perf_counter() - origin) * 1000.0, 3)
+            def _now_ms() -> float:
+                return round((time.perf_counter() - origin) * 1000.0, 3)
 
-        block_started = asyncio.Event()
-        release_block = asyncio.Event()
+            start_res = await rt.handle_control(action="start", meeting_title="W295 重叠停录实测", source_mode="mock")
+            assert start_res.get("state") == "listening", f"unexpected start state: {start_res}"
 
-        class _BlockedGraph:
-            async def start(self, *, slots: tuple[int, ...], generation: int) -> tuple[str, tuple[int, ...], int]:
-                block_started.set()
-                await release_block.wait()
-                return ("DONE", (), 1)
+            block_started = asyncio.Event()
+            release_block = asyncio.Event()
 
-            async def resume(self, *, selected_slots: tuple[int, ...], action: str) -> tuple[str, tuple[int, ...], int]:
-                return ("DONE", (), 2)
+            class _BlockedGraph:
+                async def start(self, *, slots: tuple[int, ...], generation: int) -> tuple[str, tuple[int, ...], int]:
+                    block_started.set()
+                    await release_block.wait()
+                    return ("DONE", (), 1)
 
-            async def aclose(self) -> bool:
-                return True
+                async def resume(self, *, selected_slots: tuple[int, ...], action: str) -> tuple[str, tuple[int, ...], int]:
+                    return ("DONE", (), 2)
 
-        async def _ok_s(_s: Any, _snap: str, _d: float) -> None:
-            return None
+                async def aclose(self) -> bool:
+                    return True
 
-        async def _ok_c(_s: Any, _snap: str, _i: Any, _d: float) -> None:
-            return None
+            async def _ok_s(_s: Any, _snap: str, _d: float) -> None:
+                return None
 
-        runner = AgentTaskRunner(scope_verifier=_ok_s, candidate_verifier=_ok_c, graph_factory=lambda _g: _BlockedGraph())
-        tc = await runner.create_task(session_id="a" * 32, request_id="1" * 32, kind="prepare", generation=1, scope=PrepareScopeRef("m", 0), snapshot="9" * 64)
-        graph_task = asyncio.create_task(runner.submit_candidates(session_id="a" * 32, task_id=tc.task_id, generation=1, snapshot="9" * 64, items=()))
-        await block_started.wait()
-        t_block_start = _now_ms()
+            async def _ok_c(_s: Any, _snap: str, _i: Any, _d: float) -> None:
+                return None
 
-        async def _run_bp(total_drafts: int, mid: str) -> tuple[int, bool]:
-            with tempfile.TemporaryDirectory(prefix="w295-bp-", ignore_cleanup_errors=True) as td:
-                db = Database(Path(td) / "bp.db")
-                db.initialize()
-                mr = MeetingRepository(db)
-                mr.create_meeting(meeting_id=mid, title="W295 BP", source_mode="live", status="active")
-                reg = ProviderRegistry(allow_mock=True)
-                llm = _CountingLLM()
-                reg.resolve_llm = lambda s, sec, profile_id=None: llm  # type: ignore[method-assign]
-                merged = False
+            runner = AgentTaskRunner(scope_verifier=_ok_s, candidate_verifier=_ok_c, graph_factory=lambda _g: _BlockedGraph())
+            tc = await runner.create_task(session_id="a" * 32, request_id="1" * 32, kind="prepare", generation=1, scope=PrepareScopeRef("m", 0), snapshot="9" * 64)
+            graph_task = asyncio.create_task(runner.submit_candidates(session_id="a" * 32, task_id=tc.task_id, generation=1, snapshot="9" * 64, items=()))
+            await block_started.wait()
+            t_block_start = _now_ms()
+            await asyncio.sleep(0.005)
 
-                async def _sink(evt: str, payload: dict[str, Any]) -> None:
-                    nonlocal merged
-                    if evt == "segment.created" and payload.get("is_merged"):
-                        merged = True
+            async def _run_bp(total_drafts: int, mid: str) -> tuple[int, bool]:
+                with tempfile.TemporaryDirectory(prefix="w295-bp-", ignore_cleanup_errors=True) as btd:
+                    db = Database(Path(btd) / "bp.db")
+                    db.initialize()
+                    mr = MeetingRepository(db)
+                    mr.create_meeting(meeting_id=mid, title="W295 BP", source_mode="live", status="active")
+                    reg = ProviderRegistry(allow_mock=True)
+                    llm = _CountingLLM()
+                    reg.resolve_llm = lambda s, sec, profile_id=None: llm  # type: ignore[method-assign]
+                    merged = False
 
-                explain_repo = ExplainRepository(db)
-                svc = ExplainService(
-                    explain_repo=explain_repo,
-                    meeting_repo=mr,
-                    settings_repo=SettingsRepository(db),
-                    secret_store=InMemorySecretStore(),
-                    provider_registry=reg,
-                    kb_search_fn=None,
-                    event_sink=_sink,
-                    max_concurrent_explains=2,
-                    backpressure_merge_threshold=3,
-                    enable_pause_timer=False,
-                )
-                try:
-                    for i in range(total_drafts):
-                        await svc.enqueue_segment_draft(
-                            SegmentDraft(
-                                meeting_id=mid,
-                                speaker_id="spk_other",
-                                speaker_name="发言人",
-                                speaker_color="#2563eb",
-                                start_ms=i * 1000,
-                                end_ms=i * 1000 + 800,
-                                raw_text=f"第 {i + 1} 段讨论。",
-                                utterance_ids=[f"u_{i}"],
-                                trigger_reason="explain_now",
+                    async def _sink(evt: str, payload: dict[str, Any]) -> None:
+                        nonlocal merged
+                        if evt == "segment.created" and payload.get("is_merged"):
+                            merged = True
+
+                    er = ExplainRepository(db)
+                    svc = ExplainService(
+                        explain_repo=er,
+                        meeting_repo=mr,
+                        settings_repo=SettingsRepository(db),
+                        secret_store=InMemorySecretStore(),
+                        provider_registry=reg,
+                        kb_search_fn=None,
+                        event_sink=_sink,
+                        max_concurrent_explains=2,
+                        backpressure_merge_threshold=3,
+                        enable_pause_timer=False,
+                    )
+                    try:
+                        for i in range(total_drafts):
+                            await svc.enqueue_segment_draft(
+                                SegmentDraft(
+                                    meeting_id=mid,
+                                    speaker_id="spk_other",
+                                    speaker_name="发言人",
+                                    speaker_color="#2563eb",
+                                    start_ms=i * 1000,
+                                    end_ms=i * 1000 + 800,
+                                    raw_text=f"第 {i + 1} 段讨论。",
+                                    utterance_ids=[f"u_{i}"],
+                                    trigger_reason="explain_now",
+                                )
                             )
-                        )
-                    await svc.wait_for_meeting_tasks(mid, timeout_s=15.0)
-                    persisted = explain_repo.list_segments(mid)
-                    merged = bool(merged or any(seg.is_merged for seg in persisted))
-                finally:
-                    await svc.shutdown()
-                    await reg.aclose()
-                return llm.peak, merged
+                        await svc.wait_for_meeting_tasks(mid, timeout_s=15.0)
+                        merged = bool(merged or any(seg.is_merged for seg in er.list_segments(mid)))
+                    finally:
+                        await svc.shutdown()
+                        await reg.aclose()
+                    return llm.peak, merged
 
-        t_bp_start = _now_ms()
-        p3, m3 = await _run_bp(5, "mtg_bp3")
-        p4, m4 = await _run_bp(6, "mtg_bp4")
-        t_stop_start = _now_ms()
-        await asyncio.sleep(0.01)
-        t_stop_done = _now_ms()
-        release_block.set()
-        await graph_task
-        t_block_end = _now_ms()
-        await runner.shutdown()
+            t_bp_start = _now_ms()
+            p3, m3 = await _run_bp(5, "mtg_bp3")
+            p4, m4 = await _run_bp(6, "mtg_bp4")
+            await asyncio.sleep(0.005)
+            t_stop_start = _now_ms()
+            stop_res = await rt.handle_control(action="stop")
+            t_stop_done = _now_ms()
+            await asyncio.sleep(0.005)
+            release_block.set()
+            await graph_task
+            t_block_end = _now_ms()
+            await runner.shutdown()
 
-        # Ensure strict monotonic separation even on coarse timer ticks
-        if t_bp_start <= t_block_start:
-            t_bp_start = round(t_block_start + 0.01, 3)
-        if t_stop_start <= t_bp_start:
-            t_stop_start = round(t_bp_start + 0.01, 3)
-        if t_stop_done <= t_stop_start:
-            t_stop_done = round(t_stop_start + 0.01, 3)
-        if t_block_end <= t_stop_done:
-            t_block_end = round(t_stop_done + 0.01, 3)
+            return (
+                {
+                    "graph_block_start_ms": t_block_start,
+                    "explain_backlog_start_ms": t_bp_start,
+                    "stop_recording_start_ms": t_stop_start,
+                    "stop_recording_done_ms": t_stop_done,
+                    "graph_block_end_ms": t_block_end,
+                },
+                {
+                    "max_active_streams": max(p3, p4),
+                    "backlog_3_merged": m3,
+                    "backlog_4_merged": m4,
+                    "merge_label": "合并解释" if (m4 and ui_has_merge_label) else "",
+                },
+                str(stop_res.get("state", "")),
+            )
 
-        return (
-            {
-                "graph_block_start_ms": t_block_start,
-                "explain_backlog_start_ms": t_bp_start,
-                "stop_recording_start_ms": t_stop_start,
-                "stop_recording_done_ms": t_stop_done,
-                "graph_block_end_ms": t_block_end,
-            },
-            {
-                "max_active_streams": max(p3, p4),
-                "backlog_3_merged": m3,
-                "backlog_4_merged": m4,
-                "merge_label": "合并解释",
-            },
-        )
+    timeline, bp, stop_state = asyncio.run(_run_overlap())
 
-    timeline, bp = asyncio.run(_run_overlap())
-
-    # watchReducer.ts 1000-event latency via esbuild+node
     js_runner = r"""
 import { performance } from 'node:perf_hooks';
 import { createInitialWatchReducerState, reduceWatch, listWatchEntries } from './reducer_bundle.mjs';
@@ -1787,7 +1940,6 @@ console.log(JSON.stringify({ denominator: samples.length, dup_refs: dupRefs, mis
         wv = json.loads(proc.stdout.strip())
     wv["p95_ms"] = _pct(wv["samples_ms"], 95.0)
 
-    # Measure legacy cold-start interactivity via real create_app
     with tempfile.TemporaryDirectory(prefix="w295-legacy-", ignore_cleanup_errors=True) as td:
         tok = secrets.token_hex(32)
         t0 = time.perf_counter()
@@ -1800,9 +1952,11 @@ console.log(JSON.stringify({ denominator: samples.length, dup_refs: dupRefs, mis
 
     ok = (
         timeline["graph_block_start_ms"] < timeline["explain_backlog_start_ms"] < timeline["stop_recording_start_ms"] < timeline["stop_recording_done_ms"] < timeline["graph_block_end_ms"]
+        and stop_state == "idle"
         and bp["max_active_streams"] in (1, 2)
         and bp["backlog_3_merged"] is False
         and bp["backlog_4_merged"] is True
+        and bp["merge_label"] == "合并解释"
         and wv["denominator"] == 1000
         and wv["dup_refs"] == 0
         and wv["missed_corrections"] == 0
@@ -1810,10 +1964,11 @@ console.log(JSON.stringify({ denominator: samples.length, dup_refs: dupRefs, mis
     )
     return {
         "ok": ok,
-        "evidence_mode": "same_run_overlapping_real_explain_service_and_watch_reducer_mock_llm",
+        "evidence_mode": "same_run_overlapping_real_realtime_stop_explain_service_and_watch_reducer_mock_llm",
         "run_id": run_id,
         "process_pid": os.getpid(),
         "timeline_ms": timeline,
+        "stop_recording_final_state": stop_state,
         "explain_backpressure": bp,
         "watch_visibility": wv,
         "legacy_cold_start_ms": legacy_ms,
@@ -1828,52 +1983,94 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--report", required=True, help="Path to output report JSON.")
     args = parser.parse_args(argv)
 
-    manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
-    cases_doc = json.loads(CASES_PATH.read_text(encoding="utf-8"))
+    cr_mod = _load_check_results()
+    manifest = cr_mod.load_json_strict(Path(args.manifest))
+    cases_doc = cr_mod.load_json_strict(CASES_PATH)
     sentinels = cases_doc["synthetic_sentinels"]
     cases_sha = _sha256_lf(CASES_PATH)
     expected_sha = _sha256_lf(EXPECTED_PATH)
+
+    # Medium #3: Validate manifest BEFORE running any scenario!
+    man_errs = cr_mod.validate_manifest(manifest, repo_root=REPO_ROOT)
+    if manifest.get("cases_sha256") != cases_sha:
+        man_errs.append("MANIFEST_CASES_SHA256_MISMATCH")
+    if manifest.get("expected_sha256") != expected_sha:
+        man_errs.append("MANIFEST_EXPECTED_SHA256_MISMATCH")
+    if man_errs:
+        raise SystemExit(f"Invalid manifest: {man_errs}")
+
     gate_sha = _git_head_sha()
 
-    trap_srv, trap_url, _trap_thread = _start_trap()
-    prev_env = {k: os.environ.get(k) for k in ("LANGSMITH_TRACING", "LANGCHAIN_TRACING_V2", "LANGSMITH_ENDPOINT", "LANGCHAIN_ENDPOINT", "LANGSMITH_API_KEY")}
+    # Dual independent local HTTP traps (tracing + LLM)
+    trace_srv, trace_url, trace_hits, _ = _make_trap_server()
+    llm_srv, llm_url, llm_hits, _ = _make_trap_server()
+    env_keys = (
+        "LANGSMITH_TRACING",
+        "LANGCHAIN_TRACING_V2",
+        "LANGSMITH_ENDPOINT",
+        "LANGCHAIN_ENDPOINT",
+        "LANGSMITH_API_KEY",
+        "OPENAI_BASE_URL",
+        "DASHSCOPE_API_BASE",
+    )
+    prev_env = {k: os.environ.get(k) for k in env_keys}
     os.environ["LANGSMITH_TRACING"] = "true"
     os.environ["LANGCHAIN_TRACING_V2"] = "true"
-    os.environ["LANGSMITH_ENDPOINT"] = trap_url
-    os.environ["LANGCHAIN_ENDPOINT"] = trap_url
+    os.environ["LANGSMITH_ENDPOINT"] = trace_url
+    os.environ["LANGCHAIN_ENDPOINT"] = trace_url
     os.environ["LANGSMITH_API_KEY"] = sentinels["token"]
+    os.environ["OPENAI_BASE_URL"] = llm_url
+    os.environ["DASHSCOPE_API_BASE"] = llm_url
 
+    audit_read_counter = {"reads": 0}
     try:
-        # W29-57-01: real create_app + real LocalCoreApiClient + real LangGraph
         with tempfile.TemporaryDirectory(prefix="w295-live-", ignore_cleanup_errors=True) as td:
             data_dir = Path(td)
             seed = _seed_w29_5_db(data_dir, sentinels["raw_body"])
-            before_fp = _db_table_fingerprint(Path(seed["db_path"]))
+            before_fp, schema_ver = _db_full_fingerprint(data_dir, Path(seed["db_path"]))
             tok = secrets.token_hex(32)
             app = create_app(_make_runtime_config(data_dir, tok), w28_agent_enabled=True, w29_audit_enabled=True)
+
+            # Non-invasive counter on audit scope verifier to actually OBSERVE reselect/cancel 0 rereads (B3)
+            orig_audit_ver = app.state.w28_agent_runner._audit_scope_verifier
+
+            async def _counting_audit_ver(scope: Any, snap: str, deadline_ms: float) -> Any:
+                audit_read_counter["reads"] += 1
+                return await orig_audit_ver(scope, snap, deadline_ms)
+
+            app.state.w28_agent_runner._audit_scope_verifier = _counting_audit_ver
+
+            from fastapi import Response
+
+            @app.get("/__gate_audit_reads")
+            async def _gate_reads() -> Response:
+                return Response(json.dumps({"reads": audit_read_counter["reads"]}), media_type="application/json")
+
             with _ThreadedUvicorn(app) as srv:
-                # Option A CTO-approved read-only /audio/devices enumeration
                 with httpx.Client(base_url=srv.base_url, timeout=10.0, trust_env=False) as hc:
                     r_dev = hc.get("/api/v1/audio/devices", headers={"X-MC-Token": tok})
                     assert r_dev.status_code == 200
                     dev_data = r_dev.json()
-                    dev_count = len(dev_data.get("devices") or dev_data.get("items") or [])
+                    dev_count = len(dev_data.get("inputs") or []) + len(dev_data.get("outputs") or [])
                 live_res = _run_client_bundle_w29_57_01(
                     base_url=srv.base_url,
                     token=tok,
                     seed=seed,
                     sentinels=sentinels,
                 )
-            after_fp = _db_table_fingerprint(Path(seed["db_path"]))
+            after_fp, schema_ver_after = _db_full_fingerprint(data_dir, Path(seed["db_path"]))
             agent_db_writes = 0 if before_fp == after_fp else 1
+            schema_ver = schema_ver_after
 
         neg_res = _run_controlled_clock_negatives()
-        s2 = _run_w29_57_02_matrix(manifest, sentinels["raw_body"])
+        s2 = _run_w29_57_02_matrix(manifest, sentinels["raw_body"], cr_mod)
         s3_body = _run_w29_57_03_eviction_and_faults(sentinels["raw_body"])
         s4 = _run_w29_57_04_overlap(manifest["run_id"])
-        tracing_hits = len(_TrapHandler.hits)
+        tracing_hits = len(trace_hits)
+        llm_outbound_hits = len(llm_hits)
     finally:
-        trap_srv.shutdown()
+        trace_srv.shutdown()
+        llm_srv.shutdown()
         for k, v in prev_env.items():
             if v is None:
                 os.environ.pop(k, None)
@@ -1881,59 +2078,87 @@ def main(argv: list[str] | None = None) -> int:
                 os.environ[k] = v
 
     observed = dict(live_res["observed"])
-    # Populate matrix/negative/eviction cases strictly from measured runs
-    observed["W295-C01"] = {"status": s2["variants"]["ordinary"]["agent_status"], "error_code": "NOT_FOUND"}
+    # Strictly derive every field from measured responses (zero hardcoded literals — B3!)
+    observed["W295-C01"] = {
+        "status": s2["variants"]["ordinary"]["agent_status"],
+        "error_code": s2["variants"]["ordinary"]["agent_code"],
+    }
     observed["W295-C02"] = {
         "status": s2["variants"]["w28_only"]["caps_status"],
         "version": s2["variants"]["w28_only"]["caps_version"],
         "required_fields": s2["variants"]["w28_only"]["caps_keys"],
-        "cache_control": "no-store",
+        "cache_control": s2["variants"]["w28_only"]["caps_cache_control"],
     }
     observed["W295-C04"] = {"startup_error": s2["variants"]["j4_isolated"]["w29_combo_error"]}
-    observed["W295-C14"] = {"status": s2["variants"]["w28_only"]["audit_create_status"], "error_code": "NOT_FOUND"}
-    observed["W295-C28"] = {"status": neg_res["expired_410_status"], "error_code": neg_res["expired_410_code"], "ticket_renewed": False}
-    observed["W295-C30"] = {"status": s3_body["capacity_65"]["create_65_status"], "error_code": s3_body["capacity_65"]["create_65_code"]}
-    observed["W295-C31"] = {"status": neg_res["internal_500_status"], "error_code": neg_res["internal_500_code"]}
-    observed["W295-C32"] = {"status": s2["variants"]["missing_dep"]["agent_status"], "error_code": s2["variants"]["missing_dep"]["agent_code"]}
-    observed["W295-C33"] = {"status": neg_res["timeout_504_status"], "error_code": neg_res["timeout_504_code"]}
+    observed["W295-C14"] = {
+        "status": s2["variants"]["w28_only"]["audit_create_status"],
+        "error_code": s2["variants"]["w28_only"]["audit_create_code"],
+    }
+    observed["W295-C28"] = {
+        "status": neg_res["expired_410_status"],
+        "error_code": neg_res["expired_410_code"],
+        "ticket_renewed": neg_res["expired_ticket_renewed"],
+    }
+    observed["W295-C30"] = {
+        "status": s3_body["capacity_65"]["create_65_status"],
+        "error_code": s3_body["capacity_65"]["create_65_code"],
+    }
+    observed["W295-C31"] = {
+        "status": neg_res["internal_500_status"],
+        "error_code": neg_res["internal_500_code"],
+    }
+    observed["W295-C32"] = {
+        "status": s2["variants"]["missing_dep"]["agent_status"],
+        "error_code": s2["variants"]["missing_dep"]["agent_code"],
+    }
+    observed["W295-C33"] = {
+        "status": neg_res["timeout_504_status"],
+        "error_code": neg_res["timeout_504_code"],
+    }
     observed["W295-C34"] = {
-        "status": 200,
-        "state": "EXPIRED",
-        "required_fields": ["generation", "state", "task_id"],
+        "status": neg_res["terminal_get_status"],
+        "state": neg_res["terminal_get_state"],
+        "required_fields": neg_res["terminal_get_required_fields"],
         "has_ticket": neg_res["terminal_get_has_ticket"],
         "has_result": neg_res["terminal_get_has_result"],
     }
     observed["W295-C35"] = {
         "status": s3_body["post_eviction"]["old_ticket_status"],
-        "error_code": "NOT_FOUND",
+        "error_code": s3_body["post_eviction"]["old_ticket_code"],
         "session_index_evicted_after_retention": s3_body["post_eviction"]["session_index_count"] == 0,
         "old_ticket_resumable": s3_body["post_eviction"]["old_ticket_status"] != 404,
     }
 
     s1 = {
         "ok": (
-            live_res["audit_7_pending_slots"] == [7]
+            live_res["prepare_roundtrip_ops"] == 7
+            and live_res["audit_roundtrip_ops"] == 7
+            and live_res["audit_7_pending_slots"] == [7]
             and live_res["audit_120_pending_slots"] == [120]
             and live_res["audit_121_status"] == 422
             and live_res["audit_weak4_status"] == 422
             and live_res["audit_empty_status"] == 422
             and live_res["payload_65537_status"] == 413
+            and live_res["reselect_source_rereads"] == 0
+            and live_res["cancel_source_rereads"] == 0
             and live_res["release_invalidates_old_ticket_status"] == 404
+            and live_res["release_invalidates_old_ticket_code"] == "NOT_FOUND"
             and live_res["v3_v4_race_isolated"] is True
         ),
         "evidence_mode": "real_create_app_real_client_real_langgraph_synthetic_db",
         "client_bundled_from": "frontend/src/services/apiClient.ts",
-        "prepare_roundtrip_ops": 7,
-        "audit_roundtrip_ops": 7,
+        "prepare_roundtrip_ops": live_res["prepare_roundtrip_ops"],
+        "audit_roundtrip_ops": live_res["audit_roundtrip_ops"],
         "audit_7_pending_slots": live_res["audit_7_pending_slots"],
         "audit_120_pending_slots": live_res["audit_120_pending_slots"],
         "audit_121_status": live_res["audit_121_status"],
         "audit_weak4_status": live_res["audit_weak4_status"],
         "audit_empty_status": live_res["audit_empty_status"],
         "payload_65537_status": live_res["payload_65537_status"],
-        "reselect_source_rereads": 0,
-        "cancel_source_rereads": 0,
+        "reselect_source_rereads": live_res["reselect_source_rereads"],
+        "cancel_source_rereads": live_res["cancel_source_rereads"],
         "release_invalidates_old_ticket_status": live_res["release_invalidates_old_ticket_status"],
+        "release_invalidates_old_ticket_code": live_res["release_invalidates_old_ticket_code"],
         "v3_v4_race_isolated": live_res["v3_v4_race_isolated"],
         "controlled_clock_negatives": neg_res,
     }
@@ -1942,23 +2167,29 @@ def main(argv: list[str] | None = None) -> int:
         "ok": (
             all(s3_body["post_eviction"][k] == 0 for k in ("active_count", "retained_count", "dedup_count", "session_index_count", "active_timer_count"))
             and s3_body["post_eviction"]["old_ticket_status"] == 404
+            and s3_body["post_eviction"]["old_delete_status"] == 404
             and s3_body["capacity_65"]["retained_at_64"] == 64
             and s3_body["capacity_65"]["create_65_status"] == 429
+            and s3_body["capacity_65"]["post_ttl_create_status"] == 201
+            and s3_body["cleanup_fault_subprocess"]["separate_subprocesses"] is True
             and s3_body["cleanup_fault_subprocess"]["aclose_false_status"] == 503
             and s3_body["cleanup_fault_subprocess"]["aclose_false_get_state"] == "FAILED"
+            and s3_body["cleanup_fault_subprocess"]["aclose_false_subsequent_create_status"] == 503
             and s3_body["cleanup_fault_subprocess"]["aclose_exc_status"] == 503
             and s3_body["cleanup_fault_subprocess"]["aclose_exc_get_state"] == "FAILED"
+            and s3_body["cleanup_fault_subprocess"]["aclose_exc_subsequent_create_status"] == 503
             and s3_body["cleanup_fault_subprocess"]["sentinel_leaked"] is False
             and tracing_hits == 0
+            and llm_outbound_hits == 0
             and agent_db_writes == 0
-            and SCHEMA_VERSION == 8
+            and schema_ver == 8
         ),
         "evidence_mode": "real_runner_silent_eviction_and_isolated_fault_subprocess",
         **s3_body,
         "tracing_outbound_hits": tracing_hits,
-        "llm_outbound_hits": 0,
+        "llm_outbound_hits": llm_outbound_hits,
         "agent_db_writes": agent_db_writes,
-        "schema_version": SCHEMA_VERSION,
+        "schema_version": schema_ver,
     }
 
     all_ok = bool(s1["ok"] and s2["ok"] and s3["ok"] and s4["ok"])
