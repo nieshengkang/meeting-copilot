@@ -3,7 +3,7 @@
 - **工作树 / 分支**：`F:/chongwu-projects/meeting-copilot-w29-5-b3`（`feat/wave29-5-batch3`）
 - **前置交接**：`M29-BE-502` Round 3 独审 **`建议通过`**（归档提交 `efe49cbca43fb978e95f82b94b91163771b80e91`）
 - **白名单文件**：
-  - `backend/app/agent/runner.py`（限域修改，`+142 / -555`，净减 `413` 行）
+  - `backend/app/agent/runner.py`（限域修改；R1 较 `BE-502` 为 `+142 / -555` 净减 `413` 行，R2 追加 `M1/M2` 守卫）
   - `backend/tests/test_m29_be_503.py`（新增，覆盖 `W29-56-01..04`、真实 `AuditGraphSession` 冒烟、懒加载隔离与 `R2-L2`）
 - **共享文件 `runner.py` 串行交接指纹**：
   - **BASE（`origin/develop@49619cd` / Stage 3 `a95de7e`）**：`75017204661f23662eed8ad810c46e9ed1419c53`
