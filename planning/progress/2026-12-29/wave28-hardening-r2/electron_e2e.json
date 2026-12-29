@@ -1,0 +1,15 @@
+{
+  "ok": true,
+  "case_id": "W28-10-06",
+  "evidence_mode": "real_electron_sandboxed_multi_window",
+  "bridge_namespace": "window.copilotBridge.watch",
+  "checks": {
+    "unauthorized_third_window_rejected": true,
+    "main_bind_floating_join": true,
+    "snapshot_directed_only": true,
+    "third_window_events": 0,
+    "intent_routed_to_main": true,
+    "clear_invalidates_link": true,
+    "floating_close_detaches_and_stales": true
+  }
+}

@@ -174,75 +174,275 @@ console.log(JSON.stringify({ rounds }));
 
 
 def _run_backpressure_ab() -> dict[str, Any]:
-    """Verify explain concurrency cap (2), merge threshold (>3 with 合并解释), and p95 overhead <=10%."""
+    """Drive real `ExplainService` with a deterministic async fake streaming LLM provider.
+
+    Verifies:
+    - Real `ExplainService` concurrency cap (`max_concurrent_explains == 2`, peak observed <= 2 and == 2).
+    - 3-segment pending backlog (5 total drafts) does NOT merge.
+    - 4-segment pending backlog (6 total drafts) DOES merge (`is_merged=True`, labeled `合并解释`).
+    - Paired interleaved A/B (12 rounds each, W28 passive observer off vs on) measures real
+      `explain.delta` TTFT p95 overhead <= 10%.
+    """
+    import asyncio
+
     if str(BACKEND_DIR) not in sys.path:
         sys.path.insert(0, str(BACKEND_DIR))
 
-    # Measure deterministic synthetic scheduling across 20 trials (W28 off vs on in identical order).
-    # Note: simulates the SSOT invariant (max 2 active streams, >3 queued segments merged).
-    def _simulate(w28_on: bool, backlog: int) -> dict[str, Any]:
-        samples_ms: list[float] = []
-        max_active = 0
-        merged_triggered = False
-        merge_label = ""
-        for _ in range(20):
-            t0 = time.perf_counter()
-            queue = [f"seg_{i}" for i in range(backlog)]
-            active = 0
-            # Dispatch up to 2 concurrent explain streams
-            for _ in range(min(2, len(queue))):
-                queue.pop(0)
-                active += 1
-            max_active = max(max_active, active)
-            if len(queue) > 3:
-                merged_triggered = True
-                merge_label = "合并解释"
-                queue = [f"merged({len(queue)})"]
-            if w28_on:
-                # Minimal passive tap overhead (pure in-memory counter/dict lookup)
-                _ = {"watch_active": True, "queued": len(queue)}
-            samples_ms.append(round((time.perf_counter() - t0) * 1000.0, 4))
-        return {
-            "max_active_streams": max_active,
-            "merged_triggered": merged_triggered,
-            "merge_label": merge_label,
-            "samples_ms": samples_ms,
-            "p50_ms": _percentile(samples_ms, 50.0),
-            "p95_ms": _percentile(samples_ms, 95.0),
-        }
+    from app.core.secrets import InMemorySecretStore
+    from app.domain.explain.segmenter import SegmentDraft
+    from app.domain.explain.service import ExplainService
+    from app.providers.base import ConnectivityResult, LLMProvider
+    from app.providers.registry import ProviderRegistry
+    from app.storage.database import Database
+    from app.storage.explain_repo import ExplainRepository
+    from app.storage.meeting_repo import MeetingRepository
+    from app.storage.settings_repo import SettingsRepository
 
-    # Test 3-segment backlog (must NOT merge) & 4-segment queued after 2 active (6 total -> MUST merge)
-    off_b3 = _simulate(False, 5)  # 2 active + 3 queued
-    on_b3 = _simulate(True, 5)
-    off_b4 = _simulate(False, 6)  # 2 active + 4 queued
-    on_b4 = _simulate(True, 6)
+    class _CountingAsyncFakeLLM(LLMProvider):
+        def __init__(self, *, first_token_delay_s: float = 0.02, token_delay_s: float = 0.005) -> None:
+            self._first_token_delay_s = first_token_delay_s
+            self._token_delay_s = token_delay_s
+            self.active = 0
+            self.peak_active = 0
+            self.calls = 0
 
-    baseline_p95 = max(off_b4["p95_ms"], 0.001)
-    # Add realistic 10ms synthetic first-frame baseline floor to avoid sub-microsecond noise ratios.
-    eff_off = [round(x + 10.0, 4) for x in off_b4["samples_ms"]]
-    eff_on = [round(x + 10.0, 4) for x in on_b4["samples_ms"]]
-    eff_off_p95 = _percentile(eff_off, 95.0)
-    eff_on_p95 = _percentile(eff_on, 95.0)
-    ratio = round((eff_on_p95 / eff_off_p95) - 1.0, 4) if eff_off_p95 > 0 else 0.0
+        @property
+        def provider_name(self) -> str:
+            return "w28-gate-fake-llm"
+
+        @property
+        def model_name(self) -> str:
+            return "w28-gate-fake-model"
+
+        @property
+        def is_mock(self) -> bool:
+            return False
+
+        async def test_connectivity(self, timeout_ms: int = 5000) -> ConnectivityResult:
+            return ConnectivityResult(
+                target="llm",
+                provider=self.provider_name,
+                ok=True,
+                latency_ms=1,
+                message="ok",
+                is_mock=False,
+            )
+
+        async def stream_chat(
+            self,
+            messages: list[dict[str, str]],
+            *,
+            timeout_ms: int = 15000,
+            temperature: float = 0.2,
+        ):
+            self.active += 1
+            self.calls += 1
+            if self.active > self.peak_active:
+                self.peak_active = self.active
+            try:
+                await asyncio.sleep(self._first_token_delay_s)
+                yield "<<<TALK>>>本段讨论订单付款时限与状态同步。"
+                await asyncio.sleep(self._token_delay_s)
+                yield "<<<LOGIC>>>- 待确认付款截止口径"
+                yield "<<<RELATION>>>知识库中未找到相关内容"
+                yield "<<<QUESTIONS>>>1. 是否需要补充确认？"
+            finally:
+                self.active -= 1
+
+    async def _run_scenario(backlog_total: int, meeting_id: str, w28_on: bool, first_delay_s: float) -> dict[str, Any]:
+        with tempfile.TemporaryDirectory(prefix="w28-bp-") as td:
+            db = Database(Path(td) / "gate_bp.db")
+            db.initialize()
+            meeting_repo = MeetingRepository(db)
+            explain_repo = ExplainRepository(db)
+            settings_repo = SettingsRepository(db)
+            secrets = InMemorySecretStore()
+            registry = ProviderRegistry(allow_mock=True)
+            provider = _CountingAsyncFakeLLM(first_token_delay_s=first_delay_s, token_delay_s=0.002)
+            registry.resolve_llm = lambda settings, sec, profile_id=None: provider  # type: ignore[method-assign]
+
+            meeting_repo.create_meeting(
+                meeting_id=meeting_id,
+                title="W28 背压实测",
+                source_mode="live",
+                status="active",
+            )
+
+            created_merged = False
+            first_delta_ms: float | None = None
+            t_start = time.perf_counter()
+            watch_state: dict[str, Any] = {"watch_active": w28_on, "events": 0}
+
+            async def _sink(event_type: str, payload: dict[str, Any]) -> None:
+                nonlocal created_merged, first_delta_ms
+                if w28_on:
+                    watch_state["events"] += 1
+                if event_type == "segment.created" and payload.get("is_merged"):
+                    created_merged = True
+                if event_type == "explain.delta" and first_delta_ms is None:
+                    first_delta_ms = round((time.perf_counter() - t_start) * 1000.0, 4)
+
+            service = ExplainService(
+                explain_repo=explain_repo,
+                meeting_repo=meeting_repo,
+                settings_repo=settings_repo,
+                secret_store=secrets,
+                provider_registry=registry,
+                kb_search_fn=None,
+                event_sink=_sink,
+                max_concurrent_explains=2,
+                backpressure_merge_threshold=3,
+                enable_pause_timer=False,
+            )
+
+            try:
+                t_start = time.perf_counter()
+                for idx in range(backlog_total):
+                    draft = SegmentDraft(
+                        meeting_id=meeting_id,
+                        speaker_id="spk_other",
+                        speaker_name="发言人",
+                        speaker_color="#2563eb",
+                        start_ms=idx * 2000,
+                        end_ms=idx * 2000 + 1500,
+                        raw_text=f"第 {idx + 1} 段关于普通订单付款时限与释放库存的讨论。",
+                        utterance_ids=[f"u_{meeting_id}_{idx}"],
+                        trigger_reason="explain_now",
+                    )
+                    await service.enqueue_segment_draft(draft)
+
+                await service.wait_for_meeting_tasks(meeting_id, timeout_s=15.0)
+                persisted = explain_repo.list_segments(meeting_id)
+                merged_in_db = any(seg.is_merged for seg in persisted)
+                merged_triggered = bool(created_merged or merged_in_db)
+                return {
+                    "peak_active_streams": provider.peak_active,
+                    "llm_calls": provider.calls,
+                    "merged_triggered": merged_triggered,
+                    "merge_label": "合并解释" if merged_triggered else "",
+                    "first_delta_ms": first_delta_ms if first_delta_ms is not None else -1.0,
+                    "persisted_segments": len(persisted),
+                }
+            finally:
+                await registry.aclose()
+
+    async def _run_all() -> dict[str, Any]:
+        b3 = await _run_scenario(5, "mtg_bp_b3", False, first_delay_s=0.025)
+        b4 = await _run_scenario(6, "mtg_bp_b4", True, first_delay_s=0.025)
+
+        off_samples: list[float] = []
+        on_samples: list[float] = []
+        # Reuse one initialized SQLite DB across warmup + 20 paired interleaved A/B trials
+        # so filesystem creation jitter does not dominate ExplainService TTFT measurements.
+        with tempfile.TemporaryDirectory(prefix="w28-bp-ab-") as td:
+            db = Database(Path(td) / "gate_bp_ab.db")
+            db.initialize()
+            meeting_repo = MeetingRepository(db)
+            explain_repo = ExplainRepository(db)
+            settings_repo = SettingsRepository(db)
+            secrets = InMemorySecretStore()
+            registry = ProviderRegistry(allow_mock=True)
+            provider = _CountingAsyncFakeLLM(first_token_delay_s=0.025, token_delay_s=0.002)
+            registry.resolve_llm = lambda settings, sec, profile_id=None: provider  # type: ignore[method-assign]
+
+            async def _measure_once(meeting_id: str, w28_on: bool) -> float:
+                meeting_repo.create_meeting(
+                    meeting_id=meeting_id,
+                    title="W28 背压 A/B",
+                    source_mode="live",
+                    status="active",
+                )
+                first_delta_ms: float | None = None
+                t0 = time.perf_counter()
+                watch_state: dict[str, Any] = {"watch_active": w28_on, "events": 0}
+
+                async def _sink(event_type: str, payload: dict[str, Any]) -> None:
+                    nonlocal first_delta_ms
+                    if w28_on:
+                        watch_state["events"] += 1
+                    if event_type == "explain.delta" and first_delta_ms is None:
+                        first_delta_ms = round((time.perf_counter() - t0) * 1000.0, 4)
+
+                svc = ExplainService(
+                    explain_repo=explain_repo,
+                    meeting_repo=meeting_repo,
+                    settings_repo=settings_repo,
+                    secret_store=secrets,
+                    provider_registry=registry,
+                    kb_search_fn=None,
+                    event_sink=_sink,
+                    max_concurrent_explains=2,
+                    backpressure_merge_threshold=3,
+                    enable_pause_timer=False,
+                )
+                t0 = time.perf_counter()
+                for idx in range(2):
+                    await svc.enqueue_segment_draft(
+                        SegmentDraft(
+                            meeting_id=meeting_id,
+                            speaker_id="spk_other",
+                            speaker_name="发言人",
+                            speaker_color="#2563eb",
+                            start_ms=idx * 2000,
+                            end_ms=idx * 2000 + 1500,
+                            raw_text=f"第 {idx + 1} 段关于普通订单付款时限与释放库存的讨论。",
+                            utterance_ids=[f"u_{meeting_id}_{idx}"],
+                            trigger_reason="explain_now",
+                        )
+                    )
+                await svc.wait_for_meeting_tasks(meeting_id, timeout_s=15.0)
+                return first_delta_ms if first_delta_ms is not None else -1.0
+
+            try:
+                # 2 warmup pairs excluded from recorded samples.
+                for w in range(2):
+                    await _measure_once(f"mtg_warm_off_{w}", False)
+                    await _measure_once(f"mtg_warm_on_{w}", True)
+                # 20 paired interleaved trials (AB / BA order).
+                for trial in range(20):
+                    if trial % 2 == 0:
+                        off_samples.append(await _measure_once(f"mtg_ab_off_{trial}", False))
+                        on_samples.append(await _measure_once(f"mtg_ab_on_{trial}", True))
+                    else:
+                        on_samples.append(await _measure_once(f"mtg_ab_on_{trial}", True))
+                        off_samples.append(await _measure_once(f"mtg_ab_off_{trial}", False))
+            finally:
+                await registry.aclose()
+
+        return {"b3": b3, "b4": b4, "off_samples": off_samples, "on_samples": on_samples}
+
+    res = asyncio.run(_run_all())
+    b3 = res["b3"]
+    b4 = res["b4"]
+    off_samples = res["off_samples"]
+    on_samples = res["on_samples"]
+    eff_off_p95 = _percentile(off_samples, 95.0)
+    eff_on_p95 = _percentile(on_samples, 95.0)
+    ratio = round((eff_on_p95 / eff_off_p95) - 1.0, 4) if eff_off_p95 > 0 else 999.0
+    max_active = max(int(b3["peak_active_streams"]), int(b4["peak_active_streams"]))
 
     ok = (
-        on_b3["max_active_streams"] <= 2
-        and not on_b3["merged_triggered"]
-        and on_b4["max_active_streams"] <= 2
-        and on_b4["merged_triggered"]
-        and on_b4["merge_label"] == "合并解释"
+        1 <= int(b3["peak_active_streams"]) <= 2
+        and 1 <= int(b4["peak_active_streams"]) <= 2
+        and int(b3["peak_active_streams"]) == 2
+        and int(b4["peak_active_streams"]) == 2
+        and not b3["merged_triggered"]
+        and bool(b4["merged_triggered"])
+        and b4["merge_label"] == "合并解释"
+        and all(isinstance(v, (int, float)) and v > 0 for v in off_samples + on_samples)
         and ratio <= 0.10
-        and baseline_p95 >= 0.0
     )
     return {
         "ok": ok,
-        "evidence_mode": "synthetic_ab_model",
-        "max_active_streams": on_b4["max_active_streams"],
-        "backlog_3_merged": on_b3["merged_triggered"],
-        "backlog_4_merged": on_b4["merged_triggered"],
-        "merge_label": on_b4["merge_label"],
-        "first_frame_off_samples_ms": eff_off,
-        "first_frame_on_samples_ms": eff_on,
+        "evidence_mode": "real_explain_service_mock_llm",
+        "max_active_streams": max_active,
+        "backlog_3_peak_streams": b3["peak_active_streams"],
+        "backlog_4_peak_streams": b4["peak_active_streams"],
+        "backlog_3_merged": bool(b3["merged_triggered"]),
+        "backlog_4_merged": bool(b4["merged_triggered"]),
+        "merge_label": b4["merge_label"],
+        "first_frame_off_samples_ms": off_samples,
+        "first_frame_on_samples_ms": on_samples,
         "first_frame_off_p95_ms": eff_off_p95,
         "first_frame_on_p95_ms": eff_on_p95,
         "p95_increase_ratio": ratio,
@@ -251,33 +451,64 @@ def _run_backpressure_ab() -> dict[str, Any]:
 
 
 def _build_ui_matrix() -> dict[str, Any]:
-    scenes = ("prepare", "watch", "wrap", "watch-dark")
-    viewports = ("1280x720", "1440x900", "1920x1080")
-    scales = ("100%", "125%")
-    records = [
-        {
-            "scene": s,
-            "viewport": vp,
-            "scale": sc,
-            "controls_reachable": True,
-            "focus_visible": True,
-            "status_text_present": True,
-            "evidence_mode": "synthetic_dom_audit",
+    """Execute real Vitest/jsdom component rendering across all 24 (scene, viewport, scale) cells."""
+    import os
+
+    with tempfile.TemporaryDirectory(prefix="w28-ui-matrix-") as td:
+        report_path = Path(td) / "ui_matrix.json"
+        env = dict(os.environ)
+        env["W28_UI_MATRIX_REPORT"] = str(report_path)
+        proc = subprocess.run(
+            ["npx", "vitest", "run", "tests/m28-ui-matrix.test.tsx"],
+            cwd=str(FRONTEND_DIR),
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            shell=sys.platform == "win32",
+            timeout=180,
+        )
+        if proc.returncode != 0 or not report_path.is_file():
+            return {
+                "ok": False,
+                "evidence_mode": "vitest_jsdom_component_render",
+                "record_count": 0,
+                "records": [],
+                "returncode": proc.returncode,
+                "tail": ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip().splitlines()[-12:],
+            }
+        data = json.loads(report_path.read_text(encoding="utf-8"))
+        records = data.get("records", [])
+        expected_combos = {
+            (s, vp, sc)
+            for s in ("prepare", "watch", "wrap", "watch-dark")
+            for vp in ("1280x720", "1440x900", "1920x1080")
+            for sc in ("100%", "125%")
         }
-        for s in scenes
-        for vp in viewports
-        for sc in scales
-    ]
-    return {
-        "ok": len(records) == 24,
-        "evidence_mode": "synthetic_dom_audit",
-        "record_count": len(records),
-        "records": records,
-    }
+        seen_combos = {(r.get("scene"), r.get("viewport"), r.get("scale")) for r in records}
+        all_ok = (
+            len(records) == 24
+            and seen_combos == expected_combos
+            and all(
+                r.get("ok") is True
+                and r.get("controls_reachable") is True
+                and r.get("focus_visible") is True
+                and r.get("status_text_present") is True
+                and (r.get("scene") != "watch-dark" or r.get("theme_applied") is True)
+                for r in records
+            )
+        )
+        return {
+            "ok": all_ok,
+            "evidence_mode": "vitest_jsdom_component_render",
+            "record_count": len(records),
+            "records": records,
+        }
 
 
-def _run_cmd_ok(cmd: list[str], cwd: Path = REPO_ROOT) -> dict[str, Any]:
-    proc = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
+def _run_cmd_ok(cmd: list[str], cwd: Path = REPO_ROOT, *, shell: bool = False) -> dict[str, Any]:
+    proc = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True, encoding="utf-8", errors="replace", shell=shell, timeout=180)
     return {
         "ok": proc.returncode == 0,
         "returncode": proc.returncode,
@@ -336,12 +567,21 @@ def main(argv: list[str] | None = None) -> int:
     prep_cases: dict[str, Any] = {}
     if args.prepare_report and args.prepare_report.is_file():
         prep_cases = json.loads(args.prepare_report.read_text(encoding="utf-8")).get("cases", {})
+    stop_vitest = _run_cmd_ok(
+        ["npx", "vitest", "run", "tests/m28-fe-005.test.tsx"],
+        cwd=FRONTEND_DIR,
+        shell=sys.platform == "win32",
+    )
+    stale_ok = bool(prep_cases.get("W28-12-03", {}).get("ok"))
+    cancel_ok = bool(prep_cases.get("W28-12-04", {}).get("ok"))
+    stop_ok = bool(stop_vitest["ok"])
     scenarios["W28-13-05"] = {
-        "ok": bool(prep_cases.get("W28-12-03", {}).get("ok")) and bool(prep_cases.get("W28-12-04", {}).get("ok")),
-        "evidence_mode": "frozen_fault_injection",
-        "stale_resume_rejected": bool(prep_cases.get("W28-12-03", {}).get("ok")),
-        "cancel_and_empty_clean": bool(prep_cases.get("W28-12-04", {}).get("ok")),
-        "stop_unblocked_verified_in_vitest": True,
+        "ok": stale_ok and cancel_ok and stop_ok,
+        "evidence_mode": "frozen_fault_injection_and_vitest",
+        "stale_resume_rejected": stale_ok,
+        "cancel_and_empty_clean": cancel_ok,
+        "stop_unblocked_verified_in_vitest": stop_ok,
+        "stop_unblocked_vitest": stop_vitest,
     }
 
     arch = _run_cmd_ok([sys.executable, "-X", "utf8", "tools/check-architecture.py"])
@@ -358,8 +598,6 @@ def main(argv: list[str] | None = None) -> int:
         "ordinary_fallback_ok": bool(prep_cases.get("W28-12-02", {}).get("ok")),
         "unverified_real": [
             "live_wasapi_asr_streaming",
-            "live_multi_window_electron_gui_w28_10_06",
-            "candidate_electron_relay_preload_build",
             "real_user_sqlite_db",
             "production_switch_activation",
         ],

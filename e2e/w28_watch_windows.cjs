@@ -18,6 +18,7 @@ const ROOT = path.resolve(__dirname, '..');
 const FRONTEND_DIR = path.join(ROOT, 'frontend');
 const DIST_ELECTRON = path.join(FRONTEND_DIR, 'dist-electron');
 const CANDIDATE_PRELOAD = path.join(DIST_ELECTRON, 'w28WatchPreload.js');
+const CANDIDATE_MAIN = path.join(DIST_ELECTRON, 'w28Main.js');
 const ELECTRON_MAIN_TEST = path.join(__dirname, 'w28_watch_electron_main.cjs');
 
 const FORBIDDEN_RE = /w28:watch-|__W28_AGENT_BUILD__\s*[:=]\s*true|W28_AGENT_BUILD\s*=\s*true/;
@@ -60,19 +61,28 @@ function checkStaticIsolation({ expectCandidatePreload }) {
     checkedBundles += 1;
   }
 
-  // 4. Verify candidate preload presence/absence matches mode
+  // 4. Verify candidate preload & main presence/absence matches mode
   const hasCandidate = fs.existsSync(CANDIDATE_PRELOAD);
+  const hasCandidateMain = fs.existsSync(CANDIDATE_MAIN);
   if (expectCandidatePreload) {
     if (!hasCandidate) fail('Missing dist-electron/w28WatchPreload.js in W28_WATCH_RELAY_BUILD=true mode');
+    if (!hasCandidateMain) fail('Missing dist-electron/w28Main.js in W28_WATCH_RELAY_BUILD=true mode');
     const content = fs.readFileSync(CANDIDATE_PRELOAD, 'utf8');
+    if (!content.includes('copilotBridge')) fail('w28WatchPreload.js must expose copilotBridge');
     for (const ch of REQUIRED_CHANNELS) {
       if (!content.includes(ch)) fail(`w28WatchPreload.js missing channel literal: ${ch}`);
     }
     if (/require\((?!['"]electron['"])/.test(content)) {
       fail('w28WatchPreload.js contains unexpected non-electron require()');
     }
-  } else if (hasCandidate) {
-    fail('Ordinary dist-electron must not contain candidate w28WatchPreload.js');
+    const mainContent = fs.readFileSync(CANDIDATE_MAIN, 'utf8');
+    if (!mainContent.includes('w28WatchPreload.js')) fail('w28Main.js must wire w28WatchPreload.js');
+    for (const ch of REQUIRED_CHANNELS) {
+      if (!mainContent.includes(ch)) fail(`w28Main.js missing channel literal: ${ch}`);
+    }
+  } else {
+    if (hasCandidate) fail('Ordinary dist-electron must not contain candidate w28WatchPreload.js');
+    if (hasCandidateMain) fail('Ordinary dist-electron must not contain candidate w28Main.js');
   }
 
   return checkedBundles;
@@ -122,7 +132,13 @@ function runElectronE2E() {
     if (!e2eResult || e2eResult.ok !== true) {
       throw new Error(`Electron E2E returned non-ok result: ${jsonLine}`);
     }
-    console.log(`[PASS] w28_watch_windows --electron-e2e: case=${e2eResult.case_id}, bundles_checked=${checkedBundles}`);
+    const reportIdx = process.argv.indexOf('--report');
+    if (reportIdx !== -1 && process.argv[reportIdx + 1]) {
+      const reportPath = path.resolve(process.argv[reportIdx + 1]);
+      fs.mkdirSync(path.dirname(reportPath), { recursive: true });
+      fs.writeFileSync(reportPath, JSON.stringify(e2eResult, null, 2) + '\n', 'utf8');
+    }
+    console.log(`[PASS] w28_watch_windows --electron-e2e: case=${e2eResult.case_id}, bridge=${e2eResult.bridge_namespace}, bundles_checked=${checkedBundles}`);
   } catch (err) {
     caughtErr = err;
   } finally {

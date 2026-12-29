@@ -1,0 +1,176 @@
+{
+  "ok": false,
+  "abi": "cp311",
+  "run_id": "w28-r2-cp311-run1",
+  "target_sha": "dba30fe59cca2aa2c0028902cf806cc190b447aa",
+  "bundle_checks": {
+    "ordinary_clean": true,
+    "ordinary_leaks_toc": [],
+    "ordinary_leaks_files": [],
+    "candidate_has_flags": true,
+    "candidate_has_loose_flags": false,
+    "candidate_has_runtime": true,
+    "candidate_excludes_probe": true,
+    "missing_dep_omits_checkpoint_memory": true,
+    "sizes_bytes": {
+      "ordinary": 570168046,
+      "candidate": 581521692,
+      "probe": 103047720,
+      "missing_dep": 581465291,
+      "candidate_minus_ordinary": 11353646,
+      "delta_mib": 10.83
+    },
+    "size_delta_within_50mib": true
+  },
+  "probe_checks": {
+    "all_rc": 0,
+    "all_ok": true,
+    "all": {
+      "ok": true,
+      "results": [
+        {
+          "scenario": "accept",
+          "ok": true,
+          "pause_status": "WAITING_INPUT",
+          "final_status": "DONE",
+          "selected_slots": [
+            0,
+            1
+          ],
+          "second_resume_reason": "not_waiting",
+          "steps": 2,
+          "cleanup_verified": true
+        },
+        {
+          "scenario": "reject",
+          "ok": true,
+          "pause_status": "WAITING_INPUT",
+          "final_status": "CANCELLED",
+          "selected_slots": [],
+          "steps": 2,
+          "cleanup_verified": true
+        },
+        {
+          "scenario": "expire",
+          "ok": true,
+          "pause_status": "WAITING_INPUT",
+          "final_status": "EXPIRED",
+          "selected_slots": [],
+          "steps": 2,
+          "cleanup_verified": true
+        },
+        {
+          "scenario": "empty",
+          "ok": true,
+          "final_status": "DONE",
+          "selected_slots": [],
+          "steps": 2,
+          "cleanup_verified": true
+        },
+        {
+          "scenario": "sentinel_audit",
+          "ok": true,
+          "sentinel_hits": 0,
+          "cleanup_verified": true
+        }
+      ]
+    },
+    "pause_only_ok": true,
+    "resume_after_restart_refused": true,
+    "invalid_command_refused": true
+  },
+  "missing_dep_health": {
+    "ok": true,
+    "boot_ms": 5300.37,
+    "peak_working_set_bytes": 162123776,
+    "health_status": 200,
+    "devices_status": 200,
+    "unauth_status": 401,
+    "version": "1.15.3"
+  },
+  "ordinary_legacy_smoke": {
+    "ok": false,
+    "returncode": 1,
+    "stdout_tail": [
+      "[PASS] server.ready in 4.79s -> http://127.0.0.1:49669 (version=1.15.3)",
+      "[PASS] GET /api/v1/health -> 200 ok",
+      "[PASS] GET /api/v1/audio/devices -> 200 (backend=wasapi)",
+      "[PASS] GET /api/v1/speakers -> 200 (items=2)"
+    ],
+    "stderr_tail": [
+      "Traceback (most recent call last):",
+      "  File \"F:\\chongwu-projects\\.wt-w28-r2\\scripts\\smoke_frozen_backend.py\", line 518, in <module>",
+      "    raise SystemExit(main())",
+      "                     ^^^^^^",
+      "  File \"F:\\chongwu-projects\\.wt-w28-r2\\scripts\\smoke_frozen_backend.py\", line 287, in main",
+      "    assert diarization_backend == \"sherpa_onnx\", first[\"payload\"]",
+      "           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^",
+      "AssertionError: {'state': 'idle', 'backend_ready': True, 'ws_connected': True, 'runtime_profile': 'development', 'real_audio_capture': False, 'audio_backend': 'wasapi', 'asr_provider': 'mock', 'output_device_id': 'default', 'output_device_name': '跟随系统默认输出设备 (Realtek HD Audio 2nd output (Realtek(R) Audio) [Loopback])', 'meeting_id': None, 'meeting_title': None, 'elapsed_ms': 0, 'source_mode': 'mock', 'is_mock': True, 'mic_enabled': True, 'silence_warning': False, 'audio_levels': {'loopback': 0.0, 'mic': 0.0}, 'asr_status': {'loopback': 'idle', 'mic': 'idle'}, 'diarization_backend': 'unavailable', 'error': None}"
+    ]
+  },
+  "cold_start": {
+    "trials": 10,
+    "ordinary_ok": 10,
+    "candidate_ok": 10,
+    "ordinary_boot_ms": [
+      4888.17,
+      4515.89,
+      4601.84,
+      4214.49,
+      5280.5,
+      4658.24,
+      4371.85,
+      4198.59,
+      4536.7,
+      3942.98
+    ],
+    "candidate_boot_ms": [
+      5441.82,
+      4690.71,
+      4961.84,
+      4129.8,
+      5553.51,
+      4676.58,
+      4323.67,
+      5284.97,
+      4950.6,
+      4507.47
+    ],
+    "ordinary_median_ms": 4526.3,
+    "candidate_median_ms": 4820.66,
+    "median_increase_ratio": 0.065,
+    "within_10pct_limit": true,
+    "ordinary_peak_ws_bytes": [
+      160948224,
+      161103872,
+      160948224,
+      161120256,
+      161067008,
+      160571392,
+      161005568,
+      160346112,
+      160604160,
+      161095680
+    ],
+    "candidate_peak_ws_bytes": [
+      161837056,
+      162078720,
+      162086912,
+      162275328,
+      161832960,
+      161628160,
+      162009088,
+      161992704,
+      161873920,
+      161869824
+    ],
+    "failures": []
+  },
+  "preflight_negatives": [],
+  "exe_sha256": {
+    "ordinary": "cb1725f433f6800b83034665763d03fa6e1ca4040a7a3e34b6e0604de26654f5",
+    "candidate": "f965b5059ea1c07d85c5476524e232a802dc2eca91e72e71d0d1dcc6934ef1a1",
+    "probe": "11316c4dc276a25ec3f58ba9e2a60eb1b81f465eddf22bcc84ddb0782d874c1c",
+    "missing_dep": "dcac811c8425dbc7308f28563382f2e96296ffbb511e820406a3aed75c8e4bc6"
+  }
+}
