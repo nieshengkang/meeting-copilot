@@ -10,6 +10,7 @@
     "third_window_events": 0,
     "intent_routed_to_main": true,
     "clear_invalidates_link": true,
+    "hide_reopen_rejoins_and_stales_old_link": true,
     "floating_close_detaches_and_stales": true
   }
 }
