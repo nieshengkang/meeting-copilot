@@ -1,5 +1,6 @@
 import {
   AgentContractError,
+  validateAuditResumed,
   validateCapabilities,
   validateCreated,
   validateReleased,
@@ -16,7 +17,12 @@ import {
   type AgentResumeRequest,
   type AgentStatusResponse,
   type AgentSubmittedResponse,
+  type AgentTaskKind,
   type AgentTerminalResponse,
+  type AuditCandidatesRequest,
+  type AuditCreateRequest,
+  type AuditResumedResponse,
+  type AuditResumeRequest,
 } from '../agent/api';
 import type {
   ActionItemCreateRequest,
@@ -247,6 +253,7 @@ export class LocalCoreApiClient {
   private readonly baseUrl: string;
   private readonly token: string;
   private readonly fetchFn: FetchImpl;
+  private readonly agentTaskKinds = new Map<string, { kind: AgentTaskKind; generation: number }>();
 
   constructor(config: ApiClientConfig) {
     this.baseUrl = normalizeBaseUrl(config.baseUrl);
@@ -1309,6 +1316,36 @@ export class LocalCoreApiClient {
     }
   }
 
+  private bindAgentTaskKind(
+    sessionId: string,
+    taskId: string,
+    kind: AgentTaskKind,
+    generation: number,
+  ): void {
+    const prefix = `${sessionId}:`;
+    for (const [k, entry] of this.agentTaskKinds) {
+      if (k.startsWith(prefix) && entry.generation < generation) {
+        this.agentTaskKinds.delete(k);
+      }
+    }
+    if (this.agentTaskKinds.size >= 256) {
+      const oldestKey = this.agentTaskKinds.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.agentTaskKinds.delete(oldestKey);
+      }
+    }
+    this.agentTaskKinds.set(`${prefix}${taskId}`, { kind, generation });
+  }
+
+  private clearAgentBindingOnTerminalError(key: string, err: unknown): void {
+    if (
+      err instanceof ApiClientError &&
+      (err.status === 404 || err.status === 410 || (err.status === 409 && err.code === 'AGENT_STALE'))
+    ) {
+      this.agentTaskKinds.delete(key);
+    }
+  }
+
   private async requestAgentJson(
     endpoint: string,
     options: {
@@ -1342,7 +1379,7 @@ export class LocalCoreApiClient {
 
   async createAgentTask(
     sessionId: string,
-    payload: AgentCreateRequest,
+    payload: AgentCreateRequest | AuditCreateRequest,
     signal?: AbortSignal,
   ): Promise<AgentCreatedResponse> {
     this.assertAgentHex32(sessionId);
@@ -1353,25 +1390,41 @@ export class LocalCoreApiClient {
       body: payload,
       signal,
     });
-    return validateCreated(raw);
+    const created = validateCreated(raw);
+    if (created.generation !== payload.generation || created.snapshot !== payload.snapshot) {
+      throw new AgentContractError();
+    }
+    this.bindAgentTaskKind(sessionId, created.task_id, payload.kind, created.generation);
+    return created;
   }
 
   async submitAgentCandidates(
     sessionId: string,
     taskId: string,
-    payload: AgentCandidatesRequest,
+    payload: AgentCandidatesRequest | AuditCandidatesRequest,
     signal?: AbortSignal,
   ): Promise<AgentSubmittedResponse> {
     this.assertAgentHex32(sessionId);
     this.assertAgentHex32(taskId);
     this.assertAgentGeneration(payload.generation);
-    const raw = await this.requestAgentJson(`/api/v1/agent/tasks/${taskId}/candidates`, {
-      method: 'POST',
-      agentSession: sessionId,
-      body: payload,
-      signal,
-    });
-    return validateSubmitted(raw);
+    const key = `${sessionId}:${taskId}`;
+    let raw: unknown;
+    try {
+      raw = await this.requestAgentJson(`/api/v1/agent/tasks/${taskId}/candidates`, {
+        method: 'POST',
+        agentSession: sessionId,
+        body: payload,
+        signal,
+      });
+    } catch (err) {
+      this.clearAgentBindingOnTerminalError(key, err);
+      throw err;
+    }
+    const submitted = validateSubmitted(raw);
+    if (submitted.task_id !== taskId || submitted.generation !== payload.generation) {
+      throw new AgentContractError();
+    }
+    return submitted;
   }
 
   async getAgentTaskStatus(
@@ -1383,13 +1436,29 @@ export class LocalCoreApiClient {
     this.assertAgentHex32(sessionId);
     this.assertAgentHex32(taskId);
     this.assertAgentGeneration(generation);
-    const raw = await this.requestAgentJson(`/api/v1/agent/tasks/${taskId}`, {
-      method: 'GET',
-      agentSession: sessionId,
-      agentGeneration: generation,
-      signal,
-    });
-    return validateStatus(raw);
+    const key = `${sessionId}:${taskId}`;
+    let raw: unknown;
+    try {
+      raw = await this.requestAgentJson(`/api/v1/agent/tasks/${taskId}`, {
+        method: 'GET',
+        agentSession: sessionId,
+        agentGeneration: generation,
+        signal,
+      });
+    } catch (err) {
+      this.clearAgentBindingOnTerminalError(key, err);
+      throw err;
+    }
+    const bound = this.agentTaskKinds.get(key);
+    const kind: AgentTaskKind = bound && bound.generation === generation ? bound.kind : 'prepare';
+    const parsed = validateStatus(raw, kind);
+    if (parsed.task_id !== taskId || parsed.generation !== generation) {
+      throw new AgentContractError();
+    }
+    if (parsed.state !== 'RUNNING' && parsed.state !== 'WAITING_INPUT') {
+      this.agentTaskKinds.delete(key);
+    }
+    return parsed;
   }
 
   async resumeAgentTask(
@@ -1401,13 +1470,67 @@ export class LocalCoreApiClient {
     this.assertAgentHex32(sessionId);
     this.assertAgentHex32(taskId);
     this.assertAgentGeneration(payload.generation);
-    const raw = await this.requestAgentJson(`/api/v1/agent/tasks/${taskId}/resume`, {
-      method: 'POST',
-      agentSession: sessionId,
-      body: payload,
-      signal,
-    });
-    return validateResumed(raw);
+    const key = `${sessionId}:${taskId}`;
+    const bound = this.agentTaskKinds.get(key);
+    if (bound && (bound.kind !== 'prepare' || bound.generation !== payload.generation)) {
+      throw new AgentContractError();
+    }
+    let raw: unknown;
+    try {
+      raw = await this.requestAgentJson(`/api/v1/agent/tasks/${taskId}/resume`, {
+        method: 'POST',
+        agentSession: sessionId,
+        body: payload,
+        signal,
+      });
+    } catch (err) {
+      this.clearAgentBindingOnTerminalError(key, err);
+      throw err;
+    }
+    const parsed = validateResumed(raw);
+    if (parsed.task_id !== taskId || parsed.generation !== payload.generation) {
+      throw new AgentContractError();
+    }
+    this.agentTaskKinds.delete(key);
+    return parsed;
+  }
+
+  async resumeAuditTask(
+    sessionId: string,
+    taskId: string,
+    payload: AuditResumeRequest,
+    signal?: AbortSignal,
+  ): Promise<AuditResumedResponse> {
+    this.assertAgentHex32(sessionId);
+    this.assertAgentHex32(taskId);
+    this.assertAgentGeneration(payload.generation);
+    const key = `${sessionId}:${taskId}`;
+    const bound = this.agentTaskKinds.get(key);
+    if (bound && (bound.kind !== 'audit' || bound.generation !== payload.generation)) {
+      throw new AgentContractError();
+    }
+    let raw: unknown;
+    try {
+      raw = await this.requestAgentJson(`/api/v1/agent/tasks/${taskId}/resume`, {
+        method: 'POST',
+        agentSession: sessionId,
+        body: payload,
+        signal,
+      });
+    } catch (err) {
+      this.clearAgentBindingOnTerminalError(key, err);
+      throw err;
+    }
+    const parsed = validateAuditResumed(raw);
+    if (
+      parsed.task_id !== taskId ||
+      parsed.generation !== payload.generation ||
+      parsed.action !== payload.action
+    ) {
+      throw new AgentContractError();
+    }
+    this.agentTaskKinds.delete(key);
+    return parsed;
   }
 
   async cancelAgentTask(
@@ -1419,13 +1542,25 @@ export class LocalCoreApiClient {
     this.assertAgentHex32(sessionId);
     this.assertAgentHex32(taskId);
     this.assertAgentGeneration(generation);
-    const raw = await this.requestAgentJson(`/api/v1/agent/tasks/${taskId}/cancel`, {
-      method: 'POST',
-      agentSession: sessionId,
-      body: { generation },
-      signal,
-    });
-    return validateTerminal(raw);
+    const key = `${sessionId}:${taskId}`;
+    let raw: unknown;
+    try {
+      raw = await this.requestAgentJson(`/api/v1/agent/tasks/${taskId}/cancel`, {
+        method: 'POST',
+        agentSession: sessionId,
+        body: { generation },
+        signal,
+      });
+    } catch (err) {
+      this.clearAgentBindingOnTerminalError(key, err);
+      throw err;
+    }
+    const parsed = validateTerminal(raw);
+    if (parsed.task_id !== taskId || parsed.generation !== generation) {
+      throw new AgentContractError();
+    }
+    this.agentTaskKinds.delete(key);
+    return parsed;
   }
 
   async releaseAgentTask(
@@ -1437,13 +1572,22 @@ export class LocalCoreApiClient {
     this.assertAgentHex32(sessionId);
     this.assertAgentHex32(taskId);
     this.assertAgentGeneration(generation);
-    const raw = await this.requestAgentJson(`/api/v1/agent/tasks/${taskId}`, {
-      method: 'DELETE',
-      agentSession: sessionId,
-      agentGeneration: generation,
-      signal,
-    });
-    return validateReleased(raw);
+    const key = `${sessionId}:${taskId}`;
+    let raw: unknown;
+    try {
+      raw = await this.requestAgentJson(`/api/v1/agent/tasks/${taskId}`, {
+        method: 'DELETE',
+        agentSession: sessionId,
+        agentGeneration: generation,
+        signal,
+      });
+    } catch (err) {
+      this.clearAgentBindingOnTerminalError(key, err);
+      throw err;
+    }
+    const parsed = validateReleased(raw);
+    this.agentTaskKinds.delete(key);
+    return parsed;
   }
 
   private async request<T>(

@@ -21,11 +21,13 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.agent.prepare import probe_prepare_runtime
-from app.agent.registry import get_capabilities_payload
+from app.agent.registry import get_capabilities_payload, is_w29_audit_build
 from app.agent.runner import AgentTaskRunner
 from app.agent.state import AgentError, AgentErrorCode
 from app.api.agent_schemas import (
     ensure_empty_body,
+    parse_audit_candidates_payload,
+    parse_audit_resume_payload,
     parse_cancel_payload,
     parse_candidates_payload,
     parse_create_payload,
@@ -121,11 +123,13 @@ class AgentRoutesMiddleware:
         runner: AgentTaskRunner,
         token: str,
         runtime_probe: Callable[[], bool] = probe_prepare_runtime,
+        audit_enabled: bool | None = None,
     ) -> None:
         self._app = app
         self._runner = runner
         self._token = token
         self._runtime_probe = runtime_probe
+        self._audit_enabled = bool(is_w29_audit_build() if audit_enabled is None else audit_enabled)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -171,22 +175,36 @@ class AgentRoutesMiddleware:
             await ensure_empty_body(request)
             if self._runner.is_disabled or not self._runtime_probe():
                 raise AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
-            return _json_response(get_capabilities_payload(), status_code=200)
+            return _json_response(
+                get_capabilities_payload(audit_enabled=self._audit_enabled),
+                status_code=200,
+            )
 
         if path == _TASKS_PATH:
             if method != "POST":
                 raise AgentError(404, AgentErrorCode.NOT_FOUND)
             session_id = parse_session_header(request)
             body = await read_strict_json(request)
-            payload = parse_create_payload(body)
-            created = await self._runner.create_task(
-                session_id=session_id,
-                request_id=payload.request_id,
-                kind=payload.kind,
-                generation=payload.generation,
-                scope=payload.scope,
-                snapshot=payload.snapshot,
-            )
+            if not self._audit_enabled and isinstance(body, dict) and body.get("kind") == "audit":
+                raise AgentError(404, AgentErrorCode.NOT_FOUND)
+            payload = parse_create_payload(body, allow_audit=self._audit_enabled)
+            if payload.kind == "audit":
+                created = await self._runner.create_audit_task(
+                    session_id=session_id,
+                    request_id=payload.request_id,
+                    generation=payload.generation,
+                    scope=payload.scope,
+                    snapshot=payload.snapshot,
+                )
+            else:
+                created = await self._runner.create_task(
+                    session_id=session_id,
+                    request_id=payload.request_id,
+                    kind=payload.kind,
+                    generation=payload.generation,
+                    scope=payload.scope,
+                    snapshot=payload.snapshot,
+                )
             return _json_response(created.to_dict(), status_code=201)
 
         m_cand = _CANDIDATES_RE.fullmatch(path)
@@ -195,14 +213,28 @@ class AgentRoutesMiddleware:
                 raise AgentError(404, AgentErrorCode.NOT_FOUND)
             session_id = parse_session_header(request)
             body = await read_strict_json(request)
-            payload = parse_candidates_payload(body)
-            submitted = await self._runner.submit_candidates(
-                session_id=session_id,
-                task_id=m_cand.group(1),
-                generation=payload.generation,
-                snapshot=payload.snapshot,
-                items=payload.items,
-            )
+            task_id = m_cand.group(1)
+            task_kind = self._runner.get_task_kind(session_id, task_id)
+            if self._audit_enabled and task_kind is None:
+                raise AgentError(404, AgentErrorCode.NOT_FOUND)
+            if self._audit_enabled and task_kind == "audit":
+                audit_payload = parse_audit_candidates_payload(body)
+                submitted = await self._runner.submit_audit_candidates(
+                    session_id=session_id,
+                    task_id=task_id,
+                    generation=audit_payload.generation,
+                    snapshot=audit_payload.snapshot,
+                    items=audit_payload.items,
+                )
+            else:
+                payload = parse_candidates_payload(body)
+                submitted = await self._runner.submit_candidates(
+                    session_id=session_id,
+                    task_id=task_id,
+                    generation=payload.generation,
+                    snapshot=payload.snapshot,
+                    items=payload.items,
+                )
             return _json_response(submitted.to_dict(), status_code=200)
 
         m_resume = _RESUME_RE.fullmatch(path)
@@ -211,10 +243,25 @@ class AgentRoutesMiddleware:
                 raise AgentError(404, AgentErrorCode.NOT_FOUND)
             session_id = parse_session_header(request)
             body = await read_strict_json(request)
+            task_id = m_resume.group(1)
+            task_kind = self._runner.get_task_kind(session_id, task_id)
+            if self._audit_enabled and task_kind is None:
+                raise AgentError(404, AgentErrorCode.NOT_FOUND)
+            if self._audit_enabled and task_kind == "audit":
+                audit_resume = parse_audit_resume_payload(body)
+                resumed_audit = await self._runner.resume_audit_task(
+                    session_id=session_id,
+                    task_id=task_id,
+                    generation=audit_resume.generation,
+                    snapshot=audit_resume.snapshot,
+                    pause_id=audit_resume.pause_id,
+                    action=audit_resume.action,
+                )
+                return _json_response(resumed_audit.to_dict(), status_code=200)
             payload = parse_resume_payload(body)
             resumed = await self._runner.resume_task(
                 session_id=session_id,
-                task_id=m_resume.group(1),
+                task_id=task_id,
                 generation=payload.generation,
                 snapshot=payload.snapshot,
                 pause_id=payload.pause_id,

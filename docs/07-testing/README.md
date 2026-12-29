@@ -157,3 +157,11 @@ CI 触发：PR 与 push 到 `develop` / `main`；PR 按改动路径分类（宁�
 ## Wave28 隔离验收
 
 以 [68 项冻结矩阵](../../planning/progress/2026-12-28/wave28-contract/ACCEPTANCE.csv) 对照 [逐项执行记录](../../planning/progress/2026-12-28/wave28/EXECUTION.csv)。I 批实装框架和双 ABI 冻结探针只验证合成试验。独审的 PASS_WITH_NOTE 保留风险与未覆盖条件。II～IV 批分别执行接口负例、权威定稿回放、真实 Electron 多窗隔离、候选再冻结、回退和整套回归。不能抵作真实音频、实云、B3 或 S14。
+
+## Wave29 隔离验收（CCR-036，`w29.1`）
+
+以 [36 条验收矩阵](../../planning/progress/2026-12-29/wave29-contract/ACCEPTANCE.csv) 为准，默认开关关闭（`W29_AUDIT_BUILD=false`）。
+
+- **Batch I（已合入 `develop@59968c1`）**：`tools/eval/w29/check_fixtures.py --root e2e/fixtures/w29 --mutations` 校验合成 `v1/v3/v4` 材料与 `24:20–26:02` 原话、`w29.1` 规范 SHA-256、独立 126 格金标（`2×3×3×7` 严格/假设/缺项分离）、`899/900/901/1799/1800/1801 s` 边界、同秒已付竞态、7 类 DSL 负例与 **12 类变异**（LF/CRLF 跨平台一致）。
+- **Batch II（Stage 2 隔离实施中）**：覆盖 `M29-BE-001`（`backend/tests/test_m29_be_001.py`：`w28.1`/`w29.1` 隔离、三角色互斥、`404/409/410/413/422/503`、`reselect`/`keep_pending`/`cancel`、零外连/零哨兵）与 `M29-FE-001`（`frontend/tests/m29-fe-001.test.tsx`：前后端双门禁、预算边界、`v3→v4` 原子失效与跨端 SHA-256 逐字节匹配）。
+- **诚实边界**：全部 126 格对照、秒级边界负例与合成原话均属**工程验证**，不计入 `CCR-030 B3` / `B3_HOLDOUT_PLAN.md` 真实留出评测；真实资料、S14 与发布均 `NOT_EXECUTED`。

@@ -408,3 +408,7 @@ Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确�
 在已签候选构建中，原 127.0.0.1 随机端口仅向持有 X-MC-Token 的客户端提供 /api/v1/agent。能力探测不披露路径、来源或令牌。任务另绑定 X-MC-Agent-Session 和操作代次。POST 携带 generation，任务查询和释放使用 X-MC-Agent-Generation。仅候选预检允许这两个新头。会话与任务不持久化，不开放任意工具或节点名。仅客户端主动选取一场已结束的 live 作为历史资料。本次操作 30 秒、等待 120 秒，重启不恢复。新操作不延长旧授权。出错仅有固定码和消息，不含原始输入。完整字段、失效和终止规则以同版 07 为准。
 
 [07 · Wave28 操作、状态和中继](./07-Wave28-Prepare-Contract-v0.1.md)。本批合入未注册上述能力。
+
+## Wave29 隔离候选 · CCR-036（`w29.1`）
+
+在已同时开启 `W28_AGENT_BUILD` 与独立编译位 `W29_AUDIT_BUILD` 的隔离候选构建中，复用既有 7 个 `/api/v1/agent/*` 端点与鉴权头（零新增端口/WS/IPC/Schema），将 `/api/v1/agent/capabilities` 向后兼容扩展至 `w29.1`（新增 `audit: true`、`audit_max_clauses: 120`、`audit_max_weak_clues: 3`），并支持 `kind="audit"` 三角色核查任务（`old_doc !== new_doc`、同库启用非模拟、`meeting` 为已结束 `live` 主会）。普通包维持 `404`，仅开 W28 构建维持 `w28.1` 且请求 `kind="audit"` 返 `404`。完整契约见 [08 · Wave29 三方核查与反例推演合同](./08-Wave29-Audit-Counterexample-Contract-v0.1.md)。

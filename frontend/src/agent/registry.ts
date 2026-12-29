@@ -9,18 +9,73 @@
 
 import { memoryBuild } from '../review/availability';
 import {
+  isAuditCapabilities,
   validateCapabilities,
   type AgentApiTransport,
   type AgentCapabilities,
+  type AuditCapabilities,
 } from './api';
 
 declare const __W28_AGENT_BUILD__: boolean | undefined;
 declare const __W28_WATCH_RELAY_BUILD__: boolean | undefined;
+declare const __W29_AUDIT_BUILD__: boolean | undefined;
 
 export function isW28BuildEnabled(overrideFlag?: boolean): boolean {
   if (memoryBuild) return false;
   if (typeof overrideFlag === 'boolean') return overrideFlag;
   return typeof __W28_AGENT_BUILD__ !== 'undefined' && __W28_AGENT_BUILD__ === true;
+}
+
+export function isW29AuditBuildEnabled(
+  overrideAgentFlag?: boolean,
+  overrideAuditFlag?: boolean,
+): boolean {
+  if (!isW28BuildEnabled(overrideAgentFlag)) return false;
+  if (typeof overrideAuditFlag === 'boolean') return overrideAuditFlag;
+  return typeof __W29_AUDIT_BUILD__ !== 'undefined' && __W29_AUDIT_BUILD__ === true;
+}
+
+export type AuditCapabilityProbeResult =
+  | { available: true; capabilities: AuditCapabilities }
+  | { available: false; reason: 'build_disabled' | 'no_transport' | 'unavailable' | 'mismatch' | 'audit_not_enabled' };
+
+export async function probeAuditCapabilities(
+  api: unknown,
+  signal?: AbortSignal,
+  options?: { agentBuildEnabled?: boolean; auditBuildEnabled?: boolean },
+): Promise<AuditCapabilityProbeResult> {
+  if (!isW29AuditBuildEnabled(options?.agentBuildEnabled, options?.auditBuildEnabled)) {
+    return { available: false, reason: 'build_disabled' };
+  }
+  const base = await probeAgentCapabilities(api, signal, {
+    buildEnabled: isW28BuildEnabled(options?.agentBuildEnabled),
+  });
+  if (!base.available) {
+    return base;
+  }
+  if (!isAuditCapabilities(base.capabilities)) {
+    return { available: false, reason: 'audit_not_enabled' };
+  }
+  return { available: true, capabilities: base.capabilities };
+}
+
+export type AgentWorkspaceViewId = 'prepare' | 'audit';
+
+export function getRegisteredAgentViews(
+  capabilities: AgentCapabilities,
+  options?: { agentBuildEnabled?: boolean; auditBuildEnabled?: boolean },
+): AgentWorkspaceViewId[] {
+  if (!isW28BuildEnabled(options?.agentBuildEnabled)) {
+    return [];
+  }
+  const views: AgentWorkspaceViewId[] = ['prepare'];
+  if (
+    isW29AuditBuildEnabled(options?.agentBuildEnabled, options?.auditBuildEnabled) &&
+    isAuditCapabilities(capabilities)
+  ) {
+    views.push('audit');
+  }
+  return views;
 }
 
 export function isW28WatchRelayEnabled(

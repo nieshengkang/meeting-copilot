@@ -167,6 +167,7 @@ def create_app(
     official: bool = False,
     capability: str | None = None,
     w28_agent_enabled: bool | None = None,
+    w29_audit_enabled: bool | None = None,
 ) -> FastAPI:
     """Create and wire the Meeting Copilot FastAPI application."""
     runtime_config = config or RuntimeConfig.from_env()
@@ -192,6 +193,22 @@ def create_app(
             w28_enabled = is_w28_agent_build()
     else:
         w28_enabled = bool(w28_agent_enabled)
+    if not w28_enabled:
+        if w29_audit_enabled is True:
+            raise ConfigError("Wave 29 audit requires Wave 28 agent mode")
+        w29_enabled = False
+    elif w29_audit_enabled is None:
+        try:
+            from app.agent import is_w29_audit_build
+        except ModuleNotFoundError as exc:
+            if exc.name == "app.agent":
+                w29_enabled = False
+            else:
+                raise
+        else:
+            w29_enabled = bool(is_w29_audit_build())
+    else:
+        w29_enabled = bool(w29_audit_enabled)
     if w28_enabled and (candidate or official):
         raise ConfigError("Wave 28 agent cannot run alongside J4 memory mode")
     database = Database(runtime_config.db_path, decision_memory=protected,
@@ -306,6 +323,7 @@ def create_app(
     realtime_holder.append(realtime_service)
 
     w28_runner = None
+    w29_runtime_probe = None
     if w28_enabled:
         from app.agent.prepare import create_prepare_graph
         from app.agent.runner import AgentTaskRunner
@@ -315,11 +333,34 @@ def create_app(
             list_meetings=v1enh_service.list_meetings,
             list_meeting_utterances=realtime_service.list_meeting_utterances,
         )
-        w28_runner = AgentTaskRunner(
-            scope_verifier=w28_scope.verify_scope,
-            candidate_verifier=w28_scope.verify_candidates,
-            graph_factory=create_prepare_graph,
-        )
+        if w29_enabled:
+            from app.agent.prepare import probe_prepare_runtime
+            from app.agent.scope import ReadOnlyAuditScopeAdapter
+            from app.agent.tasks.audit import create_audit_graph, probe_audit_runtime
+
+            w29_scope = ReadOnlyAuditScopeAdapter(
+                list_meetings=v1enh_service.list_meetings,
+                list_meeting_utterances=realtime_service.list_meeting_utterances,
+                list_knowledge_bases=kb_service.list_kbs,
+                list_kb_documents=kb_service.list_documents,
+                get_document_detail=kb_service.get_document_preview,
+            )
+            w29_runtime_probe = lambda: probe_prepare_runtime() and probe_audit_runtime()
+            w28_runner = AgentTaskRunner(
+                scope_verifier=w28_scope.verify_scope,
+                candidate_verifier=w28_scope.verify_candidates,
+                graph_factory=create_prepare_graph,
+                audit_scope_verifier=w29_scope.verify_scope,
+                audit_candidate_verifier=w29_scope.verify_candidates,
+                audit_graph_factory=create_audit_graph,
+                audit_enabled=True,
+            )
+        else:
+            w28_runner = AgentTaskRunner(
+                scope_verifier=w28_scope.verify_scope,
+                candidate_verifier=w28_scope.verify_candidates,
+                graph_factory=create_prepare_graph,
+            )
 
     secret_filter = SecretRedactingFilter(
         secret_values_provider=lambda: [
@@ -412,11 +453,21 @@ def create_app(
         weakref.finalize(app, access_logger.removeFilter, access_filter)
         # Registered BEFORE CORSMiddleware so Starlette runs CORSMiddleware outermost
         # and AgentRoutesMiddleware immediately after preflight, before FastAPI routing.
-        app.add_middleware(
-            AgentRoutesMiddleware,
-            runner=w28_runner,
-            token=runtime_config.auth_token,
-        )
+        if w29_enabled and w29_runtime_probe is not None:
+            app.add_middleware(
+                AgentRoutesMiddleware,
+                runner=w28_runner,
+                token=runtime_config.auth_token,
+                runtime_probe=w29_runtime_probe,
+                audit_enabled=True,
+            )
+        else:
+            app.add_middleware(
+                AgentRoutesMiddleware,
+                runner=w28_runner,
+                token=runtime_config.auth_token,
+                audit_enabled=False,
+            )
 
     app.add_middleware(
         CORSMiddleware,

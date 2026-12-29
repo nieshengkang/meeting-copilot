@@ -17,11 +17,20 @@ from typing import Any, Literal
 
 from starlette.requests import Request
 
-from app.agent.scope import has_lone_surrogate, validate_scope_ref
+from app.agent.scope import has_lone_surrogate, validate_audit_scope_ref, validate_scope_ref
 from app.agent.state import (
+    AUDIT_DIMENSIONS,
+    AUDIT_MAX_CLAUSES,
+    AUDIT_MAX_WEAK_CLUES,
+    AUDIT_RESUME_ACTIONS,
+    AUDIT_VERDICTS,
     MAX_GENERATION,
     AgentError,
     AgentErrorCode,
+    AuditCandidateSpec,
+    AuditDocCitationRef,
+    AuditDocRef,
+    AuditScopeRef,
     CandidateRef,
     CandidateSpec,
     PrepareScopeRef,
@@ -196,28 +205,192 @@ class CancelPayload:
     generation: int
 
 
-def parse_create_payload(data: Any) -> CreatePayload:
+@dataclass(frozen=True)
+class AuditCreatePayload:
+    request_id: str
+    kind: Literal["audit"]
+    generation: int
+    scope: AuditScopeRef
+    snapshot: str
+
+
+@dataclass(frozen=True)
+class AuditCandidatesPayload:
+    generation: int
+    snapshot: str
+    items: tuple[AuditCandidateSpec, ...]
+
+
+@dataclass(frozen=True)
+class AuditResumePayload:
+    generation: int
+    snapshot: str
+    pause_id: str
+    action: Literal["reselect", "keep_pending", "cancel"]
+
+
+def parse_create_payload(data: Any, *, allow_audit: bool = False) -> CreatePayload | AuditCreatePayload:
     obj = _require_exact_keys(
         data,
         frozenset({"request_id", "kind", "generation", "scope", "snapshot"}),
     )
     request_id = _require_str(obj["request_id"], _HEX32_RE)
     kind = _require_str(obj["kind"])
-    if kind != "prepare":
-        raise _val_err()
     generation = _require_int(obj["generation"], minimum=1, maximum=MAX_GENERATION)
-    scope_obj = _require_exact_keys(obj["scope"], frozenset({"meeting_id", "offset"}))
-    meeting_id = _require_str(scope_obj["meeting_id"], _ID_RE)
-    offset = _require_int(scope_obj["offset"], minimum=0, maximum=2_147_483_600)
-    scope = PrepareScopeRef(meeting_id=meeting_id, offset=offset)
-    validate_scope_ref(scope)
     snapshot = _require_str(obj["snapshot"], _HEX64_RE)
-    return CreatePayload(
-        request_id=request_id,
-        kind="prepare",
+
+    if kind == "prepare":
+        scope_obj = _require_exact_keys(obj["scope"], frozenset({"meeting_id", "offset"}))
+        meeting_id = _require_str(scope_obj["meeting_id"], _ID_RE)
+        offset = _require_int(scope_obj["offset"], minimum=0, maximum=2_147_483_600)
+        scope = PrepareScopeRef(meeting_id=meeting_id, offset=offset)
+        validate_scope_ref(scope)
+        return CreatePayload(
+            request_id=request_id,
+            kind="prepare",
+            generation=generation,
+            scope=scope,
+            snapshot=snapshot,
+        )
+
+    if kind == "audit":
+        if not allow_audit:
+            raise _val_err()
+        scope_obj = _require_exact_keys(obj["scope"], frozenset({"kb_id", "old_doc", "meeting", "new_doc"}))
+        kb_id = _require_str(scope_obj["kb_id"], _ID_RE)
+        old_obj = _require_exact_keys(scope_obj["old_doc"], frozenset({"doc_id", "version"}))
+        new_obj = _require_exact_keys(scope_obj["new_doc"], frozenset({"doc_id", "version"}))
+        mtg_obj = _require_exact_keys(scope_obj["meeting"], frozenset({"meeting_id", "offset"}))
+        old_doc = AuditDocRef(
+            doc_id=_require_str(old_obj["doc_id"], _ID_RE),
+            version=_require_str(old_obj["version"]),
+        )
+        new_doc = AuditDocRef(
+            doc_id=_require_str(new_obj["doc_id"], _ID_RE),
+            version=_require_str(new_obj["version"]),
+        )
+        mtg = PrepareScopeRef(
+            meeting_id=_require_str(mtg_obj["meeting_id"], _ID_RE),
+            offset=_require_int(mtg_obj["offset"], minimum=0, maximum=2_147_483_600),
+        )
+        audit_scope = AuditScopeRef(kb_id=kb_id, old_doc=old_doc, meeting=mtg, new_doc=new_doc)
+        validate_audit_scope_ref(audit_scope)
+        return AuditCreatePayload(
+            request_id=request_id,
+            kind="audit",
+            generation=generation,
+            scope=audit_scope,
+            snapshot=snapshot,
+        )
+
+    raise _val_err()
+
+
+def parse_audit_candidates_payload(data: Any) -> AuditCandidatesPayload:
+    obj = _require_exact_keys(data, frozenset({"generation", "snapshot", "items"}))
+    generation = _require_int(obj["generation"], minimum=1, maximum=MAX_GENERATION)
+    snapshot = _require_str(obj["snapshot"], _HEX64_RE)
+    raw_items = obj["items"]
+    if not isinstance(raw_items, list) or not raw_items or len(raw_items) > AUDIT_MAX_CLAUSES:
+        raise _val_err()
+
+    expected_item_keys = frozenset(
+        {"slot", "verdict", "dimensions", "old_refs", "meeting_refs", "new_refs", "weak_clue_count", "gap_codes"}
+    )
+    items: list[AuditCandidateSpec] = []
+    for expected_slot, raw_item in enumerate(raw_items, start=1):
+        item_obj = _require_exact_keys(raw_item, expected_item_keys)
+        slot = _require_int(item_obj["slot"], minimum=1, maximum=AUDIT_MAX_CLAUSES)
+        if slot != expected_slot:
+            raise _val_err()
+        verdict = _require_str(item_obj["verdict"])
+        if verdict not in AUDIT_VERDICTS:
+            raise _val_err()
+
+        raw_dims = item_obj["dimensions"]
+        if not isinstance(raw_dims, list) or not raw_dims:
+            raise _val_err()
+        dims: list[str] = []
+        seen_dims: set[str] = set()
+        for d in raw_dims:
+            ds = _require_str(d)
+            if ds not in AUDIT_DIMENSIONS or ds in seen_dims:
+                raise _val_err()
+            seen_dims.add(ds)
+            dims.append(ds)
+
+        def _parse_doc_refs(raw_list: Any) -> tuple[AuditDocCitationRef, ...]:
+            if not isinstance(raw_list, list) or len(raw_list) > 32:
+                raise _val_err()
+            out: list[AuditDocCitationRef] = []
+            seen: set[tuple[str, str]] = set()
+            for r in raw_list:
+                ro = _require_exact_keys(r, frozenset({"doc_id", "chunk_id"}))
+                did = _require_str(ro["doc_id"], _ID_RE)
+                cid = _require_str(ro["chunk_id"], _ID_RE)
+                key = (did, cid)
+                if key in seen:
+                    raise _val_err()
+                seen.add(key)
+                out.append(AuditDocCitationRef(doc_id=did, chunk_id=cid))
+            return tuple(out)
+
+        old_refs = _parse_doc_refs(item_obj["old_refs"])
+        new_refs = _parse_doc_refs(item_obj["new_refs"])
+
+        raw_mrefs = item_obj["meeting_refs"]
+        if not isinstance(raw_mrefs, list) or len(raw_mrefs) > 32:
+            raise _val_err()
+        mrefs: list[CandidateRef] = []
+        seen_mrefs: set[tuple[int, str]] = set()
+        for mr in raw_mrefs:
+            mro = _require_exact_keys(mr, frozenset({"row", "utterance_id"}))
+            row = _require_int(mro["row"], minimum=0, maximum=5999)
+            utt_id = _require_str(mro["utterance_id"], _ID_RE)
+            key = (row, utt_id)
+            if key in seen_mrefs:
+                raise _val_err()
+            seen_mrefs.add(key)
+            mrefs.append(CandidateRef(row=row, utterance_id=utt_id))
+
+        weak_clue_count = _require_int(item_obj["weak_clue_count"], minimum=0, maximum=AUDIT_MAX_WEAK_CLUES)
+
+        raw_gaps = item_obj["gap_codes"]
+        if not isinstance(raw_gaps, list) or len(raw_gaps) > 16:
+            raise _val_err()
+        gaps: list[str] = []
+        for g in raw_gaps:
+            gaps.append(_require_str(g, _ID_RE))
+
+        items.append(
+            AuditCandidateSpec(
+                slot=slot,
+                verdict=verdict,  # type: ignore[arg-type]
+                dimensions=tuple(dims),
+                old_refs=old_refs,
+                meeting_refs=tuple(mrefs),
+                new_refs=new_refs,
+                weak_clue_count=weak_clue_count,
+                gap_codes=tuple(gaps),
+            )
+        )
+
+    return AuditCandidatesPayload(generation=generation, snapshot=snapshot, items=tuple(items))
+
+
+def parse_audit_resume_payload(data: Any) -> AuditResumePayload:
+    obj = _require_exact_keys(data, frozenset({"generation", "snapshot", "pause_id", "action"}))
+    generation = _require_int(obj["generation"], minimum=1, maximum=MAX_GENERATION)
+    snapshot = _require_str(obj["snapshot"], _HEX64_RE)
+    pause_id = _require_str(obj["pause_id"], _HEX32_RE)
+    action = _require_str(obj["action"])
+    if action not in AUDIT_RESUME_ACTIONS:
+        raise _val_err()
+    return AuditResumePayload(
         generation=generation,
-        scope=scope,
         snapshot=snapshot,
+        pause_id=pause_id,
+        action=action,  # type: ignore[arg-type]
     )
 
 

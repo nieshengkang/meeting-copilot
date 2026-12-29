@@ -47,8 +47,8 @@
 | `T36-2` | Stage 2 | 技术取舍 | `audit` 后端图与人审分流 | **已批准** | 2026-12-29 显式签审 |
 | `T36-3` | Stage 2 | 技术取舍 | `w29.1` 能力位与三角色契约 | **已批准** | 2026-12-29 显式签审 |
 | `DEV-II` | Stage 2 | 开发许可 | `M29-FE-001`、`M29-BE-001` | **已批准** | 2026-12-29 显式签审，默认开关保持关闭（`fail-closed`） |
-| `DEV-III` | Stage 3 | 开发许可 | `M29-FE-002`、`M29-FE-003`、`M29-FE-004` | **未授权** | 维持 `BLOCKED` |
-| `DEV-IV` | Stage 4 | 开发许可 | `M29-FE-005`、`M29-QA-002` | **未授权** | 维持 `BLOCKED` |
+| `DEV-III` | Stage 3 | 开发许可 | `M29-FE-002`、`M29-FE-003`、`M29-FE-004` | **已批准** | 2026-12-29 显式签审（Batch II 第二轮独审「建议通过」后放行） |
+| `DEV-IV` | Stage 4 | 开发许可 | `M29-FE-005`、`M29-QA-002` | **已批准** | 2026-12-29 显式签审（Batch III 复审「建议通过」且 `BATCH3_REVIEW.md` 已归档；`U4` 继续留待 Wave 29.5） |
 | `REAL` | 不在范围 | 后续权限 | 真实留出资料、S14、生产开关启用、合并 `main` 与发布 | **未授权** | 严禁触达 |
 
 ## 3. 固化的业务规则与硬约束（`T36-1` / `T36-4` / `T36-5`）
@@ -76,3 +76,18 @@
 - **授权原文**：`推送 feat/wave29-batch1 开 PR 合入 develop（并同步 planning/OPEN_DECISIONS.md 与 APPROVALS.csv 台账）   签审 Stage 2（G1、G2、T36-2、T36-3、DEV-II） 以开工 Batch II（M29-FE-001、M29-BE-001）`
 - **前置满足**：Wave 29 Batch I 第二轮独立只读复核结论为 **`建议通过`**（`check_fixtures.py --mutations` `12/12` 全检出、跨平台 LF/CRLF PASS、架构门禁 `5/5` 零违规）。
 - **已放行**：`G1`、`G2`、`T36-2`、`T36-3`、`DEV-II`（`M29-FE-001`、`M29-BE-001`）；`DEV-III`、`DEV-IV`、`REAL` 仍保持未授权。
+
+## 7. Stage 3 独立签审（2026-12-29）
+
+- **授权原文**：`签审 Stage 3（DEV-III） 以开工 Batch III（M29-FE-002、M29-FE-003、M29-FE-004）`
+- **前置满足**：Wave 29 Batch II（`feat/wave29-batch2@2a27ef3`）第二轮独立只读复核结论为 **`建议通过`**（架构 `5/5`、`cp313-candidate` `42 passed`、`cp311-candidate` `7 passed`、前端 `typecheck` / `17 passed` / `build` 全绿、Vite 互斥校验通过），且 Stage 1 已签审 `T36-4`/`T36-5` 规则定义。
+- **已放行**：`DEV-III`（`M29-FE-002`、`M29-FE-003`、`M29-FE-004`，共 12 个文件，`registry.ts` 承接 `M29-FE-001` 串行交接）；`DEV-IV`、`REAL` 仍保持未授权。
+
+## 8. Stage 4 独立签审（2026-12-29）
+
+- **授权原文**：`提交 feat/wave29-batch3 上的本轮修复；签审 Wave 29 Stage 4（DEV-IV）开工 Batch IV（M29-FE-005、M29-QA-002），U4 继续留待 Wave 29.5。  （归档 Batch III 独审报告再开 Batch IV）`
+- **前置满足**：
+  - Wave 29 Batch III 修复提交（`dcd8859`，`B3-H1/H2/M1/L1` 及 `U1/U2/U3`；`C1～C4` 全 A）经独立只读复审第二轮结论为 **`建议通过`**（0/0/0/0）；
+  - 独审报告已先归档于 `planning/progress/2026-12-29/wave29-contract/BATCH3_REVIEW.md`（基线 `afd6f8450592db0236e944f9f5294ff033bafd8f`）。
+- **已放行**：`DEV-IV`（`M29-FE-005`、`M29-QA-002`，严格限定 6 个新增文件：`frontend/src/agent/AgendaDraft.ts`、`frontend/src/agent/CounterExample.tsx`、`frontend/tests/m29-fe-005.test.tsx`、`tools/eval/w29/verify/check_isolation.py`、`tools/eval/w29/verify/check_results.py`、`e2e/w29_gate.py`）。
+- **延后与禁止边界**：`U4`（`backend/app/agent/runner.py`）继续留待 Wave 29.5 处理；`M29-QA-002` 期间零修改既有业务源码，且须非实现者独立复核；`W29_AUDIT_BUILD` 与后端 `w29_audit_enabled` 默认保持关闭；`REAL`（真实留出资料、S14、生产开关启用、合并 `main` 与发布）仍未授权。
