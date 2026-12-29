@@ -1,0 +1,23 @@
+{
+  "ok": true,
+  "abi": "cp311",
+  "checks": {
+    "ordinary_clean": true,
+    "ordinary_leaks_toc": [],
+    "ordinary_leaks_files": [],
+    "candidate_has_flags_in_pyz_only": true,
+    "candidate_excludes_probe": true,
+    "missing_dep_omits_checkpoint_memory": true,
+    "size_delta_bytes": 11353646,
+    "size_delta_mib": 10.83,
+    "size_delta_within_50mib": true,
+    "electron_bundles_checked": [
+      "main.js",
+      "preload.js",
+      "decisionMemoryPreload.js",
+      "decisionMemoryDialogPreload.js"
+    ],
+    "electron_bundle_leaks": [],
+    "pyz_reader_available": true
+  }
+}

@@ -108,6 +108,7 @@ export function createMainWatchPublisher(overrideBridge?: WatchRelayBridge | nul
 
 export interface FloatingWatchSubscriber {
   join(meetingId: string): Promise<string | null>;
+  isJoined(): boolean;
   sendIntent(action: 'open_topic' | 'propose_mark', target: string, requestId: string): Promise<boolean>;
   clear(): Promise<void>;
   onSnapshot(handler: (items: WatchRelaySnapshotItem[]) => void): () => void;
@@ -120,6 +121,7 @@ export function createFloatingWatchSubscriber(
   const bridge = overrideBridge !== undefined ? overrideBridge : getWatchBridge();
   let currentLink: string | null = null;
   let currentRevision = 0;
+  let joinSeq = 0;
   let snapshotCb: ((items: WatchRelaySnapshotItem[]) => void) | null = null;
   let clearedCb: (() => void) | null = null;
   let unsub: (() => void) | null = null;
@@ -152,11 +154,19 @@ export function createFloatingWatchSubscriber(
     async join(meetingId) {
       if (!bridge) return null;
       ensureListening();
+      const mySeq = ++joinSeq;
       const res = await bridge.join({ meetingId });
       if (!res.ok) return null;
+      if (mySeq !== joinSeq) {
+        await bridge.clear({ link: res.value.link });
+        return null;
+      }
       currentLink = res.value.link;
       currentRevision = 0;
       return currentLink;
+    },
+    isJoined() {
+      return currentLink !== null;
     },
     async sendIntent(action, target, requestId) {
       if (!bridge || !currentLink || currentRevision < 1) return false;
@@ -170,6 +180,7 @@ export function createFloatingWatchSubscriber(
       return res.ok;
     },
     async clear() {
+      joinSeq += 1;
       const link = currentLink;
       currentLink = null;
       currentRevision = 0;

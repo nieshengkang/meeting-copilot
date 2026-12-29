@@ -17,7 +17,19 @@ import { useRef, useState } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const observe = vi.hoisted(() => ({ tap: null as null | { onStatus?: (s: Record<string, unknown>) => void } }));
 const mockFlags = vi.hoisted(() => ({ w28Enabled: true, watchRelayEnabled: false }));
+
+vi.mock('../src/stores/connectionStore', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/stores/connectionStore')>();
+  return {
+    ...actual,
+    registerWatchTap: (tap: { onStatus?: (s: Record<string, unknown>) => void }) => {
+      observe.tap = tap;
+      return actual.registerWatchTap(tap as never);
+    },
+  };
+});
 
 vi.mock('../src/agent/registry', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/agent/registry')>();
@@ -306,5 +318,36 @@ describe('M28-FE-005 WrapDialog & MeetingPage integration', () => {
     expect(screen.queryByTestId('w28-wrap-trigger-btn')).not.toBeInTheDocument();
     expect(screen.queryByTestId('right-tab-watch')).not.toBeInTheDocument();
     expect(screen.queryByTestId('w28-wrap-dialog')).not.toBeInTheDocument();
+  });
+
+  it('W28-11-02: stop remains unblocked and clears active watch under workerError, incomplete gap, and meeting restart', () => {
+    mockFlags.w28Enabled = true;
+    const sendControl = vi.fn();
+    seedListeningMeeting('mtg_err_stop');
+    seedActiveWatch(['clear', 'incomplete'], {
+      meetingId: 'mtg_err_stop',
+      workerError: 'worker_crashed',
+    });
+    useConnectionStore.setState({ sendControl });
+
+    render(<MeetingPage isActive />);
+    fireEvent.click(screen.getByTestId('w28-wrap-trigger-btn'));
+    const dialog = screen.getByTestId('w28-wrap-dialog');
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('worker_crashed');
+
+    // Stopping through WrapDialog must succeed even when watch worker errored.
+    fireEvent.click(within(dialog).getByRole('button', { name: '结束会议' }));
+    expect(screen.getByTestId('stop-meeting-confirm-modal')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('confirm-stop-meeting-btn'));
+    expect(sendControl.mock.calls.filter((call) => call[0] === 'stop')).toHaveLength(1);
+
+    // Drive real application idle status callback (instead of manually calling resetAll()).
+    act(() => {
+      expect(useWatchStore.getState().active).not.toBeNull();
+      expect(typeof observe.tap?.onStatus).toBe('function');
+      useMeetingStore.setState({ meetingId: null, meetingState: 'idle' });
+      observe.tap!.onStatus!({ state: 'idle', meeting_id: null, source_mode: 'live', is_mock: false });
+    });
+    expect(useWatchStore.getState().active).toBeNull();
   });
 });

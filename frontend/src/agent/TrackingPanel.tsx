@@ -9,7 +9,7 @@
  * - Manual/bookmark-proposed topic confirmation (never auto-copies raw_text/explain/LLM text).
  */
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '../components/ui';
 import { MAX_WATCH_TOPICS, validateTopicQuestion } from './briefAdapter';
 import {
@@ -45,6 +45,7 @@ export interface TrackingPanelProps {
   onAddTopic?: (question: string, sourceSegmentId?: string) => void;
   proposedSegmentId?: string | null;
   onClearProposal?: () => void;
+  focusTopicRequest?: { topicId: string; seq: number } | null;
 }
 
 export function TrackingPanel({
@@ -53,6 +54,7 @@ export function TrackingPanel({
   onAddTopic,
   proposedSegmentId = null,
   onClearProposal,
+  focusTopicRequest = null,
 }: TrackingPanelProps) {
   const active = useWatchStore((s) => s.active);
   const revokeIncludeSelf = useWatchStore((s) => s.revokeIncludeSelf);
@@ -61,6 +63,41 @@ export function TrackingPanel({
   const [filter, setFilter] = useState<WatchFilter>('all');
   const [manualInput, setManualInput] = useState('');
   const [notice, setNotice] = useState('');
+  const [highlightedTopicId, setHighlightedTopicId] = useState<string | null>(null);
+  const itemRefs = useRef<Record<string, HTMLLIElement | null>>({});
+  const lastHandledFocusKeyRef = useRef<string | null>(null);
+  const activeWatchId = active?.watchId ?? null;
+
+  useEffect(() => {
+    setHighlightedTopicId(null);
+    lastHandledFocusKeyRef.current = null;
+  }, [activeWatchId]);
+
+  useEffect(() => {
+    if (!focusTopicRequest || !active) return;
+    const focusKey = `${active.watchId}:${focusTopicRequest.seq}:${focusTopicRequest.topicId}`;
+    if (lastHandledFocusKeyRef.current === focusKey) return;
+    const targetTopic = active.topics.find((t) => t.topicId === focusTopicRequest.topicId);
+    if (!targetTopic) return;
+    lastHandledFocusKeyRef.current = focusKey;
+    const targetState: WatchProjectionState = active.projections[targetTopic.topicId]?.state ?? 'unseen';
+    if (filter !== 'all' && filter !== targetState) {
+      setFilter('all');
+    }
+    setHighlightedTopicId(targetTopic.topicId);
+    const focusTarget = () => {
+      const el = itemRefs.current[targetTopic.topicId];
+      if (el) {
+        if (typeof el.scrollIntoView === 'function') {
+          el.scrollIntoView({ block: 'nearest' });
+        }
+        el.focus();
+      }
+    };
+    const timer = window.setTimeout(focusTarget, 0);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusTopicRequest?.seq, focusTopicRequest?.topicId, active]);
 
   if (!active) {
     return (
@@ -188,7 +225,15 @@ export function TrackingPanel({
           return (
             <li
               key={topic.topicId}
-              className="rounded-lg border border-hairline bg-canvas p-2.5 text-xs"
+              ref={(el) => {
+                itemRefs.current[topic.topicId] = el;
+              }}
+              data-topic-id={topic.topicId}
+              data-highlighted={highlightedTopicId === topic.topicId ? 'true' : undefined}
+              tabIndex={-1}
+              className={`rounded-lg border bg-canvas p-2.5 text-xs outline-none focus:ring-2 focus:ring-brand ${
+                highlightedTopicId === topic.topicId ? 'border-brand ring-1 ring-brand/60' : 'border-hairline'
+              }`}
             >
               <div className="flex items-start justify-between gap-2">
                 <span className="font-medium text-ink-primary">{topic.question}</span>

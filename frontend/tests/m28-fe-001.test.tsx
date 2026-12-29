@@ -86,29 +86,50 @@ describe('M28-FE-001 extended acceptance coverage (W28-07-01 ~ W28-07-04)', () =
     });
   });
 
-  it('W28-07-02: vite.config locks __W28_AGENT_BUILD__ off for production/j4 and on only for w28; relay always false', () => {
+  it('W28-07-02: vite.config locks __W28_AGENT_BUILD__ off for production/j4 and on for w28; relay opt-in only', () => {
     const configPath = resolve(process.cwd(), 'vite.config.ts');
     const script = `
       import { resolveConfig } from 'vite';
-      const modes = ['production', 'j4', 'w28'];
+      const cases = [
+        { key: 'production', mode: 'production', env: {} },
+        { key: 'j4', mode: 'j4', env: {} },
+        { key: 'w28', mode: 'w28', env: {} },
+        { key: 'w28-relay', mode: 'w28-relay', env: {} },
+        { key: 'w28-env-relay', mode: 'w28', env: { W28_WATCH_RELAY_BUILD: 'true' } },
+      ];
       const out = {};
-      for (const mode of modes) {
-        const cfg = await resolveConfig({ configFile: ${JSON.stringify(configPath)}, mode }, 'build');
-        out[mode] = {
+      for (const c of cases) {
+        delete process.env.W28_WATCH_RELAY_BUILD;
+        delete process.env.J4_BUILD_ENABLED;
+        Object.assign(process.env, c.env);
+        const cfg = await resolveConfig({ configFile: ${JSON.stringify(configPath)}, mode: c.mode }, 'build');
+        out[c.key] = {
           agent: cfg.define?.__W28_AGENT_BUILD__,
           relay: cfg.define?.__W28_WATCH_RELAY_BUILD__,
         };
       }
+      let j4ConflictBlocked = false;
+      try {
+        process.env.W28_WATCH_RELAY_BUILD = 'true';
+        process.env.J4_BUILD_ENABLED = 'true';
+        await resolveConfig({ configFile: ${JSON.stringify(configPath)}, mode: 'w28' }, 'build');
+      } catch {
+        j4ConflictBlocked = true;
+      }
+      out.j4ConflictBlocked = j4ConflictBlocked;
       console.log(JSON.stringify(out));
     `;
     const stdout = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
       cwd: process.cwd(),
       encoding: 'utf8',
     });
-    const out = JSON.parse(stdout.trim()) as Record<string, { agent: string; relay: string }>;
+    const out = JSON.parse(stdout.trim()) as Record<string, unknown>;
     expect(out.production).toEqual({ agent: 'false', relay: 'false' });
     expect(out.j4).toEqual({ agent: 'false', relay: 'false' });
     expect(out.w28).toEqual({ agent: 'true', relay: 'false' });
+    expect(out['w28-relay']).toEqual({ agent: 'true', relay: 'true' });
+    expect(out['w28-env-relay']).toEqual({ agent: 'true', relay: 'true' });
+    expect(out.j4ConflictBlocked).toBe(true);
   }, 20_000);
 
   it('W28-07-03: LocalCoreApiClient rejects malformed taskId and non-JSON 200 responses as AgentContractError', async () => {

@@ -1,0 +1,137 @@
+{
+  "ok": true,
+  "abi": "cp311",
+  "errors": [],
+  "mutations": [
+    {
+      "mutation": "tamper_p95",
+      "detected": true,
+      "errors": [
+        "W28-13-01:PCT_TAMPER:0"
+      ]
+    },
+    {
+      "mutation": "delete_scenario",
+      "detected": true,
+      "errors": [
+        "MISSING_SCENARIO:W28-13-04",
+        "TOP_LEVEL_OK_MISMATCH"
+      ]
+    },
+    {
+      "mutation": "disguise_real",
+      "detected": true,
+      "errors": [
+        "DISGUISED_REAL_EVIDENCE:W28-13-02:real_meeting",
+        "W28-13-02:BAD_EVIDENCE_MODE"
+      ]
+    },
+    {
+      "mutation": "ui_record_failed",
+      "detected": true,
+      "errors": [
+        "W28-13-04:RECORD_FAILED:0",
+        "W28-13-04:CONTROLS_UNREACHABLE:0"
+      ]
+    },
+    {
+      "mutation": "ui_duplicate_tuple",
+      "detected": true,
+      "errors": [
+        "W28-13-04:DUPLICATE_COMBO:('prepare', '1280x720', '100%')",
+        "W28-13-04:COMBO_COVERAGE_MISMATCH"
+      ]
+    },
+    {
+      "mutation": "backpressure_concurrency_and_merge_breach",
+      "detected": true,
+      "errors": [
+        "W28-13-02:CONCURRENCY_BREACH",
+        "W28-13-02:PEAK_SUMMARY_MISMATCH",
+        "W28-13-02:MISSING_MERGE_LABEL"
+      ]
+    },
+    {
+      "mutation": "backpressure_toy_simulator_rejected",
+      "detected": true,
+      "errors": [
+        "FORBIDDEN_TOY_EVIDENCE_MODE:W28-13-02:synthetic_ab_model",
+        "W28-13-02:BAD_EVIDENCE_MODE"
+      ]
+    },
+    {
+      "mutation": "subcheck_false_with_top_ok_true",
+      "detected": true,
+      "errors": [
+        "W28-13-05:SUBCHECK_FAILED:stale_resume_rejected",
+        "W28-13-06:SUBCHECK_FAILED:ordinary_fallback_ok"
+      ]
+    },
+    {
+      "mutation": "cold_start_partial_failure",
+      "detected": true,
+      "errors": [
+        "W28-13-03:CANDIDATE_OK_COUNT"
+      ]
+    },
+    {
+      "mutation": "wrong_target_sha",
+      "detected": true,
+      "errors": [
+        "TARGET_SHA_MISMATCH"
+      ]
+    },
+    {
+      "mutation": "backlog_4_peak_breach",
+      "detected": true,
+      "errors": [
+        "W28-13-02:BACKLOG4_PEAK_BREACH",
+        "W28-13-02:PEAK_SUMMARY_MISMATCH"
+      ]
+    },
+    {
+      "mutation": "stop_cmd_ok_false",
+      "detected": true,
+      "errors": [
+        "W28-13-05:STOP_VITEST_CMD_FAILED"
+      ]
+    },
+    {
+      "mutation": "stop_cmd_nonzero_rc",
+      "detected": true,
+      "errors": [
+        "W28-13-05:STOP_VITEST_CMD_FAILED"
+      ]
+    },
+    {
+      "mutation": "smoke_legacy_failed",
+      "detected": true,
+      "errors": [
+        "W28-13-03:SOURCE_SMOKE_FAILED:smoke_ok",
+        "W28-13-03:SOURCE_SMOKE_FAILED:ordinary_legacy_smoke_ok",
+        "W28-13-03:LEGACY_SMOKE_NONZERO"
+      ]
+    },
+    {
+      "mutation": "missing_gate_code_sha",
+      "detected": true,
+      "errors": [
+        "MISSING_OR_INVALID_GATE_CODE_SHA"
+      ]
+    },
+    {
+      "mutation": "smoke_identity_mismatch",
+      "detected": true,
+      "errors": [
+        "W28-13-03:SMOKE_IDENTITY_MISMATCH"
+      ]
+    },
+    {
+      "mutation": "prepare_case_failed_or_missing",
+      "detected": true,
+      "errors": [
+        "W28-13-05:PREPARE_CASE_RESULTS_INVALID"
+      ]
+    }
+  ]
+}

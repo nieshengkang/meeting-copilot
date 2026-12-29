@@ -106,11 +106,14 @@ async function run() {
     // Simulate visible floating window for host visibility check without stealing desktop focus.
     Object.defineProperty(floatingWin, 'isVisible', { value: () => true, configurable: true });
 
-    // Install event collectors inside all three sandboxed renderers.
+    // Install event collectors inside all three sandboxed renderers using real window.copilotBridge.watch.
     for (const w of [mainWin, floatingWin, otherWin]) {
       await w.webContents.executeJavaScript(`
         window.__w28Events = [];
-        window.w28WatchRelay.onEvent((ev) => window.__w28Events.push(ev));
+        if (!window.copilotBridge || !window.copilotBridge.watch) {
+          throw new Error('Missing window.copilotBridge.watch in candidate preload');
+        }
+        window.copilotBridge.watch.onEvent((ev) => window.__w28Events.push(ev));
         true;
       `);
     }
@@ -124,10 +127,10 @@ async function run() {
     currentStep = 'otherChecks';
     // 1. Unauthorized third window is rejected on every mutating channel.
     const otherChecks = await otherWin.webContents.executeJavaScript(`(async () => {
-      const rBind = await window.w28WatchRelay.bind({ meetingId: '${meetingId}', watchId: '${watchId}' });
-      const rJoin = await window.w28WatchRelay.join({ meetingId: '${meetingId}' });
-      const rPub = await window.w28WatchRelay.publish({ binding: '${fakeId}', link: '${fakeId}', revision: 1, items: [] });
-      const rInt = await window.w28WatchRelay.sendIntent({ link: '${fakeId}', revision: 1, requestId: '${reqId}', action: 'open_topic', target: '${topicId}' });
+      const rBind = await window.copilotBridge.watch.bind({ meetingId: '${meetingId}', watchId: '${watchId}' });
+      const rJoin = await window.copilotBridge.watch.join({ meetingId: '${meetingId}' });
+      const rPub = await window.copilotBridge.watch.publish({ binding: '${fakeId}', link: '${fakeId}', revision: 1, items: [] });
+      const rInt = await window.copilotBridge.watch.sendIntent({ link: '${fakeId}', revision: 1, requestId: '${reqId}', action: 'open_topic', target: '${topicId}' });
       return { rBind, rJoin, rPub, rInt };
     })()`);
     assert(otherChecks.rBind.ok === false && otherChecks.rBind.code === 'invalid', 'other bind must fail invalid');
@@ -138,14 +141,14 @@ async function run() {
     currentStep = 'bindJoin';
     // 2. Main binds active meeting.
     const bindRes = await mainWin.webContents.executeJavaScript(
-      `window.w28WatchRelay.bind({ meetingId: '${meetingId}', watchId: '${watchId}' })`,
+      `window.copilotBridge.watch.bind({ meetingId: '${meetingId}', watchId: '${watchId}' })`,
     );
     assert(bindRes.ok === true && HEX32_RE.test(bindRes.value.binding), 'main bind must return 32-hex binding');
     const binding = bindRes.value.binding;
 
     // 3. Floating joins active meeting.
     const joinRes = await floatingWin.webContents.executeJavaScript(
-      `window.w28WatchRelay.join({ meetingId: '${meetingId}' })`,
+      `window.copilotBridge.watch.join({ meetingId: '${meetingId}' })`,
     );
     assert(joinRes.ok === true && HEX32_RE.test(joinRes.value.link), 'floating join must return 32-hex link');
     const link = joinRes.value.link;
@@ -154,7 +157,7 @@ async function run() {
     currentStep = 'publish';
     // 4. Main publishes snapshot -> floating receives it, third window receives zero events.
     const pubRes = await mainWin.webContents.executeJavaScript(
-      `window.w28WatchRelay.publish({
+      `window.copilotBridge.watch.publish({
         binding: '${binding}',
         link: '${link}',
         revision: 1,
@@ -170,7 +173,7 @@ async function run() {
     currentStep = 'intent';
     // 5. Floating sends open_topic intent -> main receives it.
     const intRes = await floatingWin.webContents.executeJavaScript(
-      `window.w28WatchRelay.sendIntent({
+      `window.copilotBridge.watch.sendIntent({
         link: '${link}',
         revision: 1,
         requestId: '${reqId}',
@@ -185,12 +188,12 @@ async function run() {
     currentStep = 'clear';
     // 6. Main clears binding -> floating receives cleared & subsequent sendIntent fails stale.
     const clearRes = await mainWin.webContents.executeJavaScript(
-      `window.w28WatchRelay.clear({ binding: '${binding}' })`,
+      `window.copilotBridge.watch.clear({ binding: '${binding}' })`,
     );
     assert(clearRes.ok === true, 'main clear must succeed');
     await waitForEvent(floatingWin, `(e) => e.type === 'cleared' && e.link === ${JSON.stringify(link)}`);
     const staleIntRes = await floatingWin.webContents.executeJavaScript(
-      `window.w28WatchRelay.sendIntent({
+      `window.copilotBridge.watch.sendIntent({
         link: '${link}',
         revision: 1,
         requestId: '${'e'.repeat(32)}',
@@ -200,13 +203,71 @@ async function run() {
     );
     assert(staleIntRes.ok === false && staleIntRes.code === 'stale', 'cleared link intent must fail stale');
 
+    currentStep = 'hideReopen';
+    // 6b. Hide and reopen floating window during the same meeting -> cleared on hide, fresh link & snapshot on reopen, old link stays stale.
+    const hideBind = await mainWin.webContents.executeJavaScript(
+      `window.copilotBridge.watch.bind({ meetingId: '${meetingId}', watchId: '${watchId}' })`,
+    );
+    const hideJoin1 = await floatingWin.webContents.executeJavaScript(
+      `window.copilotBridge.watch.join({ meetingId: '${meetingId}' })`,
+    );
+    assert(hideBind.ok && hideJoin1.ok, 'hideReopen initial bind/join must succeed');
+    const oldHideLink = hideJoin1.value.link;
+    await waitForEvent(mainWin, `(e) => e.type === 'ready' && e.link === ${JSON.stringify(oldHideLink)}`);
+    floatingWin.hide();
+    host.invalidateFloating();
+    await waitForEvent(floatingWin, `(e) => e.type === 'cleared' && e.link === ${JSON.stringify(oldHideLink)}`);
+    await waitForEvent(mainWin, `(e) => e.type === 'detached' && e.link === ${JSON.stringify(oldHideLink)}`);
+    floatingWin.show();
+    Object.defineProperty(floatingWin, 'isVisible', { value: () => true, configurable: true });
+    const hideJoin2 = await floatingWin.webContents.executeJavaScript(
+      `window.copilotBridge.watch.join({ meetingId: '${meetingId}' })`,
+    );
+    assert(hideJoin2.ok && hideJoin2.value.link !== oldHideLink, 'reopen join must issue a new link');
+    const newHideLink = hideJoin2.value.link;
+    await waitForEvent(mainWin, `(e) => e.type === 'ready' && e.link === ${JSON.stringify(newHideLink)}`);
+    const repubRes = await mainWin.webContents.executeJavaScript(
+      `window.copilotBridge.watch.publish({
+        binding: '${hideBind.value.binding}',
+        link: '${newHideLink}',
+        revision: 1,
+        items: [{ topicId: '${topicId}', question: '重开后最新议题快照', state: 'clear' }],
+      })`,
+    );
+    assert(repubRes.ok === true, 'reopen publish must succeed');
+    const reopenSnap = await waitForEvent(
+      floatingWin,
+      `(e) => e.type === 'snapshot' && e.link === ${JSON.stringify(newHideLink)} && e.revision === 1`,
+    );
+    assert(reopenSnap.items[0].question === '重开后最新议题快照', 'reopen snapshot mismatch');
+    const oldLinkIntent = await floatingWin.webContents.executeJavaScript(
+      `window.copilotBridge.watch.sendIntent({
+        link: '${oldHideLink}',
+        revision: 1,
+        requestId: '${'f'.repeat(32)}',
+        action: 'open_topic',
+        target: '${topicId}',
+      })`,
+    );
+    assert(oldLinkIntent.ok === false && oldLinkIntent.code === 'stale', 'old link after reopen must fail stale');
+    const newLinkIntent = await floatingWin.webContents.executeJavaScript(
+      `window.copilotBridge.watch.sendIntent({
+        link: '${newHideLink}',
+        revision: 1,
+        requestId: '${'1'.repeat(32)}',
+        action: 'open_topic',
+        target: '${topicId}',
+      })`,
+    );
+    assert(newLinkIntent.ok === true, 'new link after reopen must succeed');
+
     currentStep = 'closeFloating';
     // 7. Re-bind, re-join, then destroy floating window -> main receives detached and old link fails publish.
     const bind2 = await mainWin.webContents.executeJavaScript(
-      `window.w28WatchRelay.bind({ meetingId: '${meetingId}', watchId: '${watchId}' })`,
+      `window.copilotBridge.watch.bind({ meetingId: '${meetingId}', watchId: '${watchId}' })`,
     );
     const join2 = await floatingWin.webContents.executeJavaScript(
-      `window.w28WatchRelay.join({ meetingId: '${meetingId}' })`,
+      `window.copilotBridge.watch.join({ meetingId: '${meetingId}' })`,
     );
     assert(bind2.ok && join2.ok, 're-bind / re-join must succeed');
     const closedPromise = new Promise((resolve) => floatingWin.once('closed', resolve));
@@ -214,7 +275,7 @@ async function run() {
     await closedPromise;
     await waitForEvent(mainWin, `(e) => e.type === 'detached' && e.link === ${JSON.stringify(join2.value.link)}`);
     const deadPubRes = await mainWin.webContents.executeJavaScript(
-      `window.w28WatchRelay.publish({
+      `window.copilotBridge.watch.publish({
         binding: '${bind2.value.binding}',
         link: '${join2.value.link}',
         revision: 1,
@@ -228,6 +289,7 @@ async function run() {
         ok: true,
         case_id: 'W28-10-06',
         evidence_mode: 'real_electron_sandboxed_multi_window',
+        bridge_namespace: 'window.copilotBridge.watch',
         checks: {
           unauthorized_third_window_rejected: true,
           main_bind_floating_join: true,
@@ -235,6 +297,7 @@ async function run() {
           third_window_events: otherCount,
           intent_routed_to_main: true,
           clear_invalidates_link: true,
+          hide_reopen_rejoins_and_stales_old_link: true,
           floating_close_detaches_and_stales: true,
         },
       }),

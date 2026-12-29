@@ -14,11 +14,11 @@ const common = {
 };
 await build({
   ...common, entryPoints: ['electron/preload.ts'], outdir: 'dist-electron',
-  define: { J4_BUILD_ENABLED: 'false' }, minifySyntax: true,
+  define: { J4_BUILD_ENABLED: 'false', W28_WATCH_RELAY_BUILD: 'false' }, minifySyntax: true,
 });
 await build({
   ...common, entryPoints: ['electron/preload.ts'], outfile: 'dist-electron/decisionMemoryPreload.js',
-  define: { J4_BUILD_ENABLED: 'true' }, inject: ['./electron/decisionMemoryBridge.ts'],
+  define: { J4_BUILD_ENABLED: 'true', W28_WATCH_RELAY_BUILD: 'false' }, inject: ['./electron/decisionMemoryBridge.ts'],
 });
 // Revalidation uses the same evidence rules as the renderer. There is no
 // src/ directory in app.asar, so bundle these rules into the trusted side.
@@ -36,13 +36,27 @@ const REQUIRED_W28_CHANNELS = [
   'w28:watch-event',
 ];
 
+// Never ship raw tsc-emitted helper bridge files in dist-electron.
+await rm('dist-electron/w28WatchBridge.js', { force: true });
+await rm('dist-electron/w28WatchBridge.js.map', { force: true });
+
 if (W28_WATCH_RELAY_ENABLED) {
   await build({
     ...common,
-    entryPoints: ['electron/w28WatchPreload.ts'],
+    entryPoints: ['electron/preload.ts'],
     outfile: 'dist-electron/w28WatchPreload.js',
+    define: { J4_BUILD_ENABLED: 'false', W28_WATCH_RELAY_BUILD: 'true' },
+    inject: ['./electron/w28WatchBridge.ts'],
     minifySyntax: true,
     treeShaking: true,
+  });
+  await build({
+    ...common,
+    external: ['electron', 'electron-updater'],
+    entryPoints: ['electron/main.ts'],
+    outfile: 'dist-electron/w28Main.js',
+    define: { W28_WATCH_RELAY_BUILD: 'true', J4_BUILD_ENABLED: 'false' },
+    minifySyntax: true,
   });
   const relayJs = await readFile('dist-electron/w28WatchPreload.js', 'utf8');
   if (/require\((?!['"]electron['"])/.test(relayJs)) {
@@ -51,15 +65,33 @@ if (W28_WATCH_RELAY_ENABLED) {
   if (/decisionMemory|X-MC-J4-Capability|J4\/1 /.test(relayJs)) {
     throw Error('Unexpected J4 reference in w28WatchPreload.js');
   }
+  if (!relayJs.includes('copilotBridge')) {
+    throw Error('w28WatchPreload.js must expose copilotBridge');
+  }
   for (const ch of REQUIRED_W28_CHANNELS) {
     if (!relayJs.includes(ch)) {
       throw Error('w28WatchPreload.js missing required channel: ' + ch);
     }
   }
+  const relayMainJs = await readFile('dist-electron/w28Main.js', 'utf8');
+  if (!relayMainJs.includes('w28WatchPreload.js')) {
+    throw Error('w28Main.js must wire w28WatchPreload.js');
+  }
+  for (const ch of REQUIRED_W28_CHANNELS) {
+    if (!relayMainJs.includes(ch)) {
+      throw Error('w28Main.js missing required channel: ' + ch);
+    }
+  }
 } else {
-  // Always scrub candidate preload artifacts left over from tsc or a prior opt-in build.
-  await rm('dist-electron/w28WatchPreload.js', { force: true });
-  await rm('dist-electron/w28WatchPreload.js.map', { force: true });
+  // Always scrub candidate preload/main artifacts left over from tsc or a prior opt-in build.
+  for (const leftover of [
+    'dist-electron/w28WatchPreload.js',
+    'dist-electron/w28WatchPreload.js.map',
+    'dist-electron/w28Main.js',
+    'dist-electron/w28Main.js.map',
+  ]) {
+    await rm(leftover, { force: true });
+  }
 }
 
 for (const name of ['preload', 'decisionMemoryPreload', 'decisionMemoryDialogPreload']) {

@@ -378,6 +378,8 @@ export function MeetingPage({
   const isCompactViewportRef = useRef(isCompactViewport);
   isCompactViewportRef.current = isCompactViewport;
   const [watchTabSelected, setWatchTabSelected] = useState(false);
+  const [focusedWatchTopic, setFocusedWatchTopic] = useState<{ topicId: string; seq: number } | null>(null);
+  const watchFocusSeqRef = useRef(0);
   const [watchHighlight, setWatchHighlight] = useState<{
     channel?: 'loopback' | 'mic';
     utteranceId: string;
@@ -427,6 +429,10 @@ export function MeetingPage({
         if (ev.action === 'open_topic') {
           setWatchTabSelected(true);
           if (isCompactViewportRef.current) setContextOpen(true);
+          if (ev.target) {
+            watchFocusSeqRef.current += 1;
+            setFocusedWatchTopic({ topicId: ev.target, seq: watchFocusSeqRef.current });
+          }
         } else if (ev.action === 'propose_mark' && ev.target) {
           setProposedSegmentId(ev.target);
           setWatchTabSelected(true);
@@ -481,6 +487,7 @@ export function MeetingPage({
         setProposedSegmentId(null);
         setWrapOpen(false);
         setWatchTabSelected(false);
+        setFocusedWatchTopic(null);
       }
     }
   }, [meetingId, meetingState, w28Enabled]);
@@ -1668,6 +1675,7 @@ export function MeetingPage({
                 }}
                 proposedSegmentId={proposedSegmentId}
                 onClearProposal={() => setProposedSegmentId(null)}
+                focusTopicRequest={focusedWatchTopic}
               />
             ) : undefined
           }

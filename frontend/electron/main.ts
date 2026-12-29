@@ -1649,7 +1649,7 @@ function createFloatingWindow(): BrowserWindow {
     backgroundColor: '#0f172a',
     ...(icon ? { icon } : {}),
     webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
+      preload: path.join(__dirname, watchRelayDesktop ? 'w28WatchPreload.js' : 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -1857,7 +1857,14 @@ function createMainWindow(options: { showImmediately?: boolean } = {}): BrowserW
       : {}),
     ...(icon ? { icon } : {}),
     webPreferences: {
-      preload: path.join(__dirname, candidate?.official ? 'decisionMemoryPreload.js' : 'preload.js'),
+      preload: path.join(
+        __dirname,
+        candidate?.official
+          ? 'decisionMemoryPreload.js'
+          : watchRelayDesktop
+            ? 'w28WatchPreload.js'
+            : 'preload.js',
+      ),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,

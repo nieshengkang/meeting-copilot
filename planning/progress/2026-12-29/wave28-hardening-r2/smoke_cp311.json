@@ -1,0 +1,219 @@
+{
+  "ok": true,
+  "abi": "cp311",
+  "run_id": "w28-r3-cp311-run1",
+  "target_sha": "dd816c03f38191a7176ff1fd48cbbfbeeb0470da",
+  "bundle_checks": {
+    "ordinary_clean": true,
+    "ordinary_leaks_toc": [],
+    "ordinary_leaks_files": [],
+    "candidate_has_flags": true,
+    "candidate_has_loose_flags": false,
+    "candidate_has_runtime": true,
+    "candidate_excludes_probe": true,
+    "missing_dep_omits_checkpoint_memory": true,
+    "sizes_bytes": {
+      "ordinary": 604442098,
+      "candidate": 615795744,
+      "probe": 103047720,
+      "missing_dep": 615739343,
+      "candidate_minus_ordinary": 11353646,
+      "delta_mib": 10.83
+    },
+    "size_delta_within_50mib": true
+  },
+  "probe_checks": {
+    "all_rc": 0,
+    "all_ok": true,
+    "all": {
+      "ok": true,
+      "results": [
+        {
+          "scenario": "accept",
+          "ok": true,
+          "pause_status": "WAITING_INPUT",
+          "final_status": "DONE",
+          "selected_slots": [
+            0,
+            1
+          ],
+          "second_resume_reason": "not_waiting",
+          "steps": 2,
+          "cleanup_verified": true
+        },
+        {
+          "scenario": "reject",
+          "ok": true,
+          "pause_status": "WAITING_INPUT",
+          "final_status": "CANCELLED",
+          "selected_slots": [],
+          "steps": 2,
+          "cleanup_verified": true
+        },
+        {
+          "scenario": "expire",
+          "ok": true,
+          "pause_status": "WAITING_INPUT",
+          "final_status": "EXPIRED",
+          "selected_slots": [],
+          "steps": 2,
+          "cleanup_verified": true
+        },
+        {
+          "scenario": "empty",
+          "ok": true,
+          "final_status": "DONE",
+          "selected_slots": [],
+          "steps": 2,
+          "cleanup_verified": true
+        },
+        {
+          "scenario": "sentinel_audit",
+          "ok": true,
+          "sentinel_hits": 0,
+          "cleanup_verified": true
+        }
+      ]
+    },
+    "pause_only_ok": true,
+    "resume_after_restart_refused": true,
+    "invalid_command_refused": true
+  },
+  "missing_dep_health": {
+    "ok": true,
+    "boot_ms": 3539.14,
+    "peak_working_set_bytes": 161988608,
+    "health_status": 200,
+    "devices_status": 200,
+    "unauth_status": 401,
+    "version": "1.15.3"
+  },
+  "ordinary_legacy_smoke": {
+    "ok": true,
+    "returncode": 0,
+    "stdout_tail": [
+      "[PASS] server.ready in 3.51s -> http://127.0.0.1:50463 (version=1.15.3)",
+      "[PASS] GET /api/v1/health -> 200 ok",
+      "[PASS] GET /api/v1/audio/devices -> 200 (backend=wasapi)",
+      "[PASS] GET /api/v1/speakers -> 200 (items=2)",
+      "[PASS] WS status.diarization_backend -> sherpa_onnx",
+      "[PASS] POST .docx upload -> status=ready, chunks=1",
+      "[PASS] POST /api/v1/kb/search -> 1 hit(s), Top-1 contains 15:00 rule",
+      "[PASS] POST .pdf upload & search -> status=ready, chunks=1",
+      "[PASS] POST .xlsx upload & multi-chunk table search -> status=ready, chunks=2",
+      "[PASS] GET transcript/export (srt/vtt/txt/md) & summary/export (md/docx/html) & 401 verified in 0.42s",
+      "[PASS] PUT /api/v1/settings -> Volcengine Seed-ASR & DashScope Qwen3-Realtime verified",
+      "[PASS] GET /api/v1/usage/by-provider & /api/v1/usage/daily verified",
+      "[OK] Frozen PyInstaller backend passed all smoke checks!"
+    ],
+    "stderr_tail": []
+  },
+  "cold_start": {
+    "trials": 10,
+    "ordinary_ok": 10,
+    "candidate_ok": 10,
+    "ordinary_boot_ms": [
+      3248.89,
+      3235.13,
+      3296.3,
+      3266.92,
+      3265.45,
+      3295.48,
+      3394.09,
+      3106.23,
+      3318.38,
+      3223.09
+    ],
+    "candidate_boot_ms": [
+      3261.02,
+      3688.64,
+      3414.21,
+      2977.68,
+      3350.12,
+      3561.24,
+      3184.2,
+      3622.17,
+      3088.34,
+      3267.75
+    ],
+    "ordinary_median_ms": 3266.18,
+    "candidate_median_ms": 3308.93,
+    "median_increase_ratio": 0.0131,
+    "within_10pct_limit": true,
+    "ordinary_peak_ws_bytes": [
+      161128448,
+      160804864,
+      160878592,
+      160612352,
+      160755712,
+      160645120,
+      160993280,
+      161153024,
+      161005568,
+      161013760
+    ],
+    "candidate_peak_ws_bytes": [
+      161878016,
+      161939456,
+      161636352,
+      161976320,
+      162283520,
+      161714176,
+      162050048,
+      162021376,
+      161939456,
+      161959936
+    ],
+    "failures": []
+  },
+  "preflight_negatives": [
+    {
+      "case_id": "W28-04-04:invalid_variant",
+      "ok": true,
+      "returncode": 1,
+      "matched": true
+    },
+    {
+      "case_id": "W28-04-04:skip_backend_smoke",
+      "ok": true,
+      "returncode": 1,
+      "matched": true
+    },
+    {
+      "case_id": "W28-04-04:skip_backend_build",
+      "ok": true,
+      "returncode": 1,
+      "matched": true
+    },
+    {
+      "case_id": "W28-04-04:desktop_stage_refused",
+      "ok": true,
+      "returncode": 1,
+      "matched": true
+    },
+    {
+      "case_id": "W28-04-04:output_inside_regular_dist",
+      "ok": true,
+      "returncode": 1,
+      "matched": true
+    },
+    {
+      "case_id": "W28-04-04:missing_onnx_models",
+      "ok": true,
+      "returncode": 1,
+      "matched": true
+    },
+    {
+      "case_id": "W28-04-04:reuse_non_empty_output",
+      "ok": true,
+      "returncode": 1,
+      "matched": true
+    }
+  ],
+  "exe_sha256": {
+    "ordinary": "0243bbafa9612c6fdc7ff7dec671943e93f88a545ac9ca48849230a79dd89b2e",
+    "candidate": "cafcbb25a2738f8f5dd787a6c9802f0a6af1f74c4a03c0ebbad99181e3103f3d",
+    "probe": "dfb744479989f4368cc99cd75637d4ac255db688dc6aa4879a17285a7cdce700",
+    "missing_dep": "70f180b50e8df46bf8e4e2c40db63e8f628bfd94f7f308f9d4025071d739d076"
+  }
+}

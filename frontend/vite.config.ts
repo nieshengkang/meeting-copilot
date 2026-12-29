@@ -2,10 +2,14 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
 export default defineConfig(({ mode }) => {
-  const isLockedMode = mode === 'production' || mode === 'j4';
-  const w28AgentBuild = !isLockedMode && mode === 'w28';
-  // Watch relay remains disabled throughout Batch II (enabled only in a later authorized batch).
-  const w28WatchRelayBuild = false;
+  const isJ4Mode = mode === 'j4' || process.env.J4_BUILD_ENABLED === 'true';
+  const relayRequested = mode === 'w28-relay' || (mode === 'w28' && process.env.W28_WATCH_RELAY_BUILD === 'true');
+  if (relayRequested && isJ4Mode) {
+    throw new Error('W28_WATCH_RELAY_BUILD is mutually exclusive with J4 build');
+  }
+  const isLockedMode = mode === 'production' || isJ4Mode;
+  const w28WatchRelayBuild = !isLockedMode && relayRequested;
+  const w28AgentBuild = !isLockedMode && (mode === 'w28' || w28WatchRelayBuild);
 
   return {
     base: './',

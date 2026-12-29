@@ -1,0 +1,45 @@
+{
+  "abi": "cp311",
+  "run_id": "w28-r3-cp311-run1",
+  "target_sha": "dd816c03f38191a7176ff1fd48cbbfbeeb0470da",
+  "evidence_mode": "frozen_synthetic_db",
+  "cases": {
+    "W28-12-01": {
+      "ok": true,
+      "selected_slots": [
+        1,
+        2
+      ]
+    },
+    "W28-12-04": {
+      "ok": true
+    },
+    "W28-12-05": {
+      "ok": true,
+      "rejected": {
+        "mtg_w28_int_listening": 409,
+        "mtg_w28_int_replay": 409,
+        "mtg_w28_int_mock": 409,
+        "mtg_w28_deleted_nonexistent": 409
+      }
+    },
+    "W28-12-03": {
+      "ok": true,
+      "stale_resume_status": 409,
+      "post_restart_status": 404
+    },
+    "W28-12-06": {
+      "ok": true,
+      "schema_version": 8,
+      "db_counts_unchanged": true,
+      "outbound_tracing_hits": 0
+    },
+    "W28-12-02": {
+      "ok": true,
+      "ordinary_agent_status": 404,
+      "missing_dep_agent_status": 503,
+      "missing_dep_data_dir_absent_in_artifact": true
+    }
+  },
+  "ok": true
+}

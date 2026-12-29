@@ -142,24 +142,97 @@ export function FloatingOverlayView({ onBackToMain }: FloatingOverlayViewProps) 
   const [watchItems, setWatchItems] = useState<WatchRelaySnapshotItem[]>([]);
   const watchSubRef = useRef<ReturnType<typeof createFloatingWatchSubscriber> | null>(null);
   useEffect(() => {
-    if (!isW28WatchRelayEnabled() || !meetingId || meetingState === 'idle') {
+    if (!isW28WatchRelayEnabled() || !meetingId || meetingState === 'idle' || collapsed) {
       setWatchItems([]);
       void watchSubRef.current?.clear();
       watchSubRef.current = null;
       return;
     }
+    const MAX_LATE_BIND_RETRIES = 8;
+    const LATE_BIND_RETRY_MS = 150;
+    let active = true;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let retryCount = 0;
     const sub = createFloatingWatchSubscriber();
     watchSubRef.current = sub;
-    const unsubSnap = sub.onSnapshot((items) => setWatchItems(items));
-    const unsubClear = sub.onCleared(() => setWatchItems([]));
-    void sub.join(meetingId);
+    const unsubSnap = sub.onSnapshot((items) => {
+      if (active) setWatchItems(items);
+    });
+    const unsubClear = sub.onCleared(() => {
+      if (active) setWatchItems([]);
+    });
+
+    const cancelRetry = () => {
+      if (retryTimer !== null) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+    };
+    const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    const attemptJoin = () => {
+      if (!active || isHidden() || sub.isJoined()) return;
+      void sub.join(meetingId).then((link) => {
+        if (!active || isHidden()) return;
+        if (link) {
+          retryCount = 0;
+          cancelRetry();
+          return;
+        }
+        if (retryCount < MAX_LATE_BIND_RETRIES && retryTimer === null) {
+          retryCount += 1;
+          retryTimer = setTimeout(() => {
+            retryTimer = null;
+            attemptJoin();
+          }, LATE_BIND_RETRY_MS);
+        }
+      });
+    };
+    const rejoinIfVisible = (resetBudget = false) => {
+      if (!active || isHidden() || sub.isJoined()) return;
+      if (resetBudget) {
+        retryCount = 0;
+        cancelRetry();
+      }
+      attemptJoin();
+    };
+    const handleVisibilityChange = () => {
+      if (!active) return;
+      if (isHidden()) {
+        cancelRetry();
+        setWatchItems([]);
+        void sub.clear();
+      } else {
+        rejoinIfVisible(true);
+      }
+    };
+    const handleFocus = () => {
+      rejoinIfVisible(true);
+    };
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('focus', handleFocus);
+    }
+    rejoinIfVisible(true);
+
     return () => {
+      active = false;
+      cancelRetry();
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('focus', handleFocus);
+      }
       unsubSnap();
       unsubClear();
+      setWatchItems([]);
       void sub.clear();
       if (watchSubRef.current === sub) watchSubRef.current = null;
     };
-  }, [meetingId, meetingState]);
+  }, [meetingId, meetingState, collapsed]);
   useLayoutEffect(() => {
     if (askDrawerOpen) quickAskInputRef.current?.focus();
   }, [askDrawerOpen]);
