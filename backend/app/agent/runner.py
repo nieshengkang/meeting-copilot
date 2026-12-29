@@ -330,6 +330,8 @@ class AgentTaskRunner:
             except asyncio.CancelledError:
                 rec.cleanup_in_flight = False
                 rec.cleanup_failed = True
+                if rec.state is TaskState.DONE:
+                    rec.state = TaskState.FAILED
                 if rec.active_slot_kind is None:
                     rec.active_slot_kind = "running"
                 self._disabled = True
@@ -346,6 +348,8 @@ class AgentTaskRunner:
                 done_ev = rec.cleanup_done
                 if not ok:
                     rec.cleanup_failed = True
+                    if rec.state is TaskState.DONE:
+                        rec.state = TaskState.FAILED
                     if rec.active_slot_kind is None:
                         rec.active_slot_kind = "running"
                     self._disabled = True
@@ -714,9 +718,16 @@ class AgentTaskRunner:
                     continue
 
                 clean_ok = await self._finalize_pending_cleanups(to_cleanup)
+                if not clean_ok:
+                    err_503 = AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
+                    if new_rec is not None:
+                        async with self._lock:
+                            if self._transition_terminal_locked(new_rec, TaskState.FAILED, self._now_ms()):
+                                new_rec.create_error = err_503
+                            new_rec.create_done.set()
+                        await self._run_cleanup_sync(new_rec)
+                    raise err_503
                 if replacing_old:
-                    if not clean_ok:
-                        raise AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
                     continue
                 break
         finally:
@@ -786,17 +797,25 @@ class AgentTaskRunner:
 
             async with self._lock:
                 now_ms = self._now_ms()
-                if new_rec.cancel_fence or new_rec.state in TERMINAL_STATES:
+                if self._disabled or self._shutting_down:
+                    unavail_err = AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
+                    if self._transition_terminal_locked(new_rec, TaskState.FAILED, now_ms):
+                        new_rec.create_error = unavail_err
+                    disabled_after_verify = True
+                    expired = False
+                elif new_rec.cancel_fence or new_rec.state in TERMINAL_STATES:
                     conflict_err = AgentError(409, AgentErrorCode.AGENT_CONFLICT)
                     if new_rec.create_error is None:
                         new_rec.create_error = conflict_err
                     raise conflict_err
-                if now_ms >= new_rec.op_deadline_ms:
+                elif now_ms >= new_rec.op_deadline_ms:
                     expired_err = AgentError(410, AgentErrorCode.AGENT_EXPIRED)
                     if self._transition_terminal_locked(new_rec, TaskState.EXPIRED, now_ms):
                         new_rec.create_error = expired_err
+                    disabled_after_verify = False
                     expired = True
                 else:
+                    disabled_after_verify = False
                     expired = False
                     new_rec.state = TaskState.RUNNING
                     if new_rec.op_timer is None:
@@ -804,6 +823,9 @@ class AgentTaskRunner:
                             new_rec.op_deadline_ms - now_ms,
                             lambda tid=new_rec.task_id: self._on_op_timeout(tid),
                         )
+            if disabled_after_verify:
+                await self._run_cleanup_sync(new_rec)
+                raise AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
             if expired:
                 await self._run_cleanup_sync(new_rec)
                 raise AgentError(410, AgentErrorCode.AGENT_EXPIRED)
@@ -862,7 +884,13 @@ class AgentTaskRunner:
                     scope = rec.scope
                     op_deadline_ms = rec.op_deadline_ms
 
-        await self._finalize_pending_cleanups(to_cleanup)
+        clean_ok = await self._finalize_pending_cleanups(to_cleanup)
+        if not clean_ok:
+            if lock_err is None:
+                async with self._lock:
+                    self._transition_terminal_locked(rec, TaskState.FAILED, self._now_ms())
+                await self._run_cleanup_sync(rec)
+            raise AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
         if lock_err is not None:
             raise lock_err
 
@@ -911,7 +939,8 @@ class AgentTaskRunner:
 
         async with self._lock:
             now_ms = self._now_ms()
-            if rec.cancel_fence or rec.state in TERMINAL_STATES:
+            discard_err: AgentError | None = None
+            if self._disabled or self._shutting_down:
                 rec.graph = graph
                 if rec.task_id not in self._tasks:
                     self._tasks[rec.task_id] = rec
@@ -920,23 +949,30 @@ class AgentTaskRunner:
                     rec.retention_timer = None
                 if rec.active_slot_kind is None:
                     rec.active_slot_kind = "running"
-                discard_cancelled = True
-                discard_expired = rec.state is TaskState.EXPIRED
+                self._transition_terminal_locked(rec, TaskState.FAILED, now_ms)
+                discard_err = AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
+            elif rec.cancel_fence or rec.state in TERMINAL_STATES:
+                rec.graph = graph
+                if rec.task_id not in self._tasks:
+                    self._tasks[rec.task_id] = rec
+                if rec.retention_timer is not None:
+                    rec.retention_timer.cancel()
+                    rec.retention_timer = None
+                if rec.active_slot_kind is None:
+                    rec.active_slot_kind = "running"
+                discard_err = AgentError(
+                    410 if rec.state is TaskState.EXPIRED else 409,
+                    AgentErrorCode.AGENT_EXPIRED if rec.state is TaskState.EXPIRED else AgentErrorCode.AGENT_CONFLICT,
+                )
             elif now_ms >= rec.op_deadline_ms:
                 rec.graph = graph
                 self._transition_terminal_locked(rec, TaskState.EXPIRED, now_ms)
-                discard_cancelled = True
-                discard_expired = True
+                discard_err = AgentError(410, AgentErrorCode.AGENT_EXPIRED)
             else:
                 rec.graph = graph
-                discard_cancelled = False
-                discard_expired = False
-        if discard_cancelled:
+        if discard_err is not None:
             await self._run_cleanup_sync(rec)
-            raise AgentError(
-                410 if discard_expired else 409,
-                AgentErrorCode.AGENT_EXPIRED if discard_expired else AgentErrorCode.AGENT_CONFLICT,
-            )
+            raise discard_err
 
         try:
             status_str, out_slots, steps = await self._call_graph_bounded(
@@ -1352,10 +1388,16 @@ class AgentTaskRunner:
                             slots=rec.slots,
                         )
                 else:
+                    if rec.state is TaskState.DONE and rec.cleanup_failed:
+                        status_state = TaskState.FAILED.value
+                    elif rec.state is TaskState.DONE and (rec.cleanup_in_flight or rec.graph is not None):
+                        status_state = TaskState.RUNNING.value
+                    else:
+                        status_state = rec.state.value
                     res = StatusResult(
                         task_id=rec.task_id,
                         generation=rec.generation,
-                        state=rec.state.value,
+                        state=status_state,
                     )
 
         await self._finalize_pending_cleanups(to_cleanup)

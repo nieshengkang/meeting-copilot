@@ -308,6 +308,7 @@ def test_w29_56_01_verdict_routing_weak_clues_and_empty_items() -> None:
         assert graphs[-1].last_start_payload["complete_dims_flags"] == (False, True, True, True)
 
         # 3. weak_clue_count=4 rejected 422 before hitting graph.
+        graphs_before_w4 = len(graphs)
         t3 = await runner.create_audit_task(
             session_id=SESS_B, request_id=REQ_1, generation=1, scope=AUDIT_SCOPE_A, snapshot=SNAP_A
         )
@@ -321,6 +322,7 @@ def test_w29_56_01_verdict_routing_weak_clues_and_empty_items() -> None:
             )
         assert exc_w4.value.status_code == 422
         assert exc_w4.value.code is AgentErrorCode.VALIDATION_ERROR
+        assert len(graphs) == graphs_before_w4
 
         # 4. Empty items rejected 422.
         with pytest.raises(AgentError) as exc_empty:
@@ -333,6 +335,49 @@ def test_w29_56_01_verdict_routing_weak_clues_and_empty_items() -> None:
             )
         assert exc_empty.value.status_code == 422
         assert exc_empty.value.code is AgentErrorCode.VALIDATION_ERROR
+        assert len(graphs) == graphs_before_w4
+
+        # 5. Faulty/malicious graph returning DONE when all_clean=False -> 500 INTERNAL_ERROR (FAILED).
+        async def _bad_direct_done(_payload: dict[str, Any]) -> tuple[str, tuple[int, ...], int]:
+            return ("DONE", (), 1)
+
+        r_bad_done = _make_runner(audit_graph_factory=lambda _g: _ControlledAuditGraph(on_start=_bad_direct_done))
+        tb1 = await r_bad_done.create_audit_task(
+            session_id=SESS_A, request_id=REQ_1, generation=1, scope=AUDIT_SCOPE_A, snapshot=SNAP_A
+        )
+        with pytest.raises(AgentError) as exc_bd:
+            await r_bad_done.submit_audit_candidates(
+                session_id=SESS_A,
+                task_id=tb1.task_id,
+                generation=1,
+                snapshot=SNAP_A,
+                items=(_audit_item(1, verdict="conflict"),),
+            )
+        assert exc_bd.value.status_code == 500
+        assert exc_bd.value.code is AgentErrorCode.INTERNAL_ERROR
+        assert (await r_bad_done.get_status(session_id=SESS_A, task_id=tb1.task_id, generation=1)).state == "FAILED"
+        await r_bad_done.shutdown()
+
+        # 6. Faulty graph returning WAITING_INPUT with empty out_slots=() -> 500 INTERNAL_ERROR (FAILED).
+        async def _bad_empty_wait(_payload: dict[str, Any]) -> tuple[str, tuple[int, ...], int]:
+            return ("WAITING_INPUT", (), 1)
+
+        r_bad_wait = _make_runner(audit_graph_factory=lambda _g: _ControlledAuditGraph(on_start=_bad_empty_wait))
+        tb2 = await r_bad_wait.create_audit_task(
+            session_id=SESS_A, request_id=REQ_1, generation=1, scope=AUDIT_SCOPE_A, snapshot=SNAP_A
+        )
+        with pytest.raises(AgentError) as exc_bw:
+            await r_bad_wait.submit_audit_candidates(
+                session_id=SESS_A,
+                task_id=tb2.task_id,
+                generation=1,
+                snapshot=SNAP_A,
+                items=(_audit_item(1, verdict="insufficient"),),
+            )
+        assert exc_bw.value.status_code == 500
+        assert exc_bw.value.code is AgentErrorCode.INTERNAL_ERROR
+        assert (await r_bad_wait.get_status(session_id=SESS_A, task_id=tb2.task_id, generation=1)).state == "FAILED"
+        await r_bad_wait.shutdown()
 
         await runner.shutdown()
 
@@ -392,12 +437,40 @@ def test_w29_56_02_resume_actions_stale_and_zero_reread_on_cancel() -> None:
             if fail_stale:
                 raise AgentError(409, AgentErrorCode.AGENT_STALE)
 
-        runner = _make_runner(audit_scope_verifier=_scope_ver)
+        a_graphs_w2: list[_ControlledAuditGraph] = []
+
+        def _make_ag_w2(_g: int) -> _ControlledAuditGraph:
+            g = _ControlledAuditGraph()
+            a_graphs_w2.append(g)
+            return g
+
+        runner = _make_runner(audit_scope_verifier=_scope_ver, audit_graph_factory=_make_ag_w2)
 
         # 1. keep_pending returns DONE with exact pending_slots; terminal GET hides ticket/slots.
         t1 = await runner.create_audit_task(
             session_id=SESS_A, request_id=REQ_1, generation=1, scope=AUDIT_SCOPE_A, snapshot=SNAP_A
         )
+        # M3: submit_audit_candidates snapshot mismatch -> 409 AGENT_STALE; same snapshot wrong gen -> 409 AGENT_CONFLICT.
+        with pytest.raises(AgentError) as exc_sub_snap:
+            await runner.submit_audit_candidates(
+                session_id=SESS_A,
+                task_id=t1.task_id,
+                generation=1,
+                snapshot=SNAP_B,
+                items=(_audit_item(1, verdict="conflict"),),
+            )
+        assert exc_sub_snap.value.status_code == 409
+        assert exc_sub_snap.value.code is AgentErrorCode.AGENT_STALE
+        with pytest.raises(AgentError) as exc_sub_gen:
+            await runner.submit_audit_candidates(
+                session_id=SESS_A,
+                task_id=t1.task_id,
+                generation=99,
+                snapshot=SNAP_A,
+                items=(_audit_item(1, verdict="conflict"),),
+            )
+        assert exc_sub_gen.value.status_code == 409
+        assert exc_sub_gen.value.code is AgentErrorCode.AGENT_CONFLICT
         await runner.submit_audit_candidates(
             session_id=SESS_A,
             task_id=t1.task_id,
@@ -489,6 +562,7 @@ def test_w29_56_02_resume_actions_stale_and_zero_reread_on_cancel() -> None:
             )
         assert exc_stale.value.status_code == 409
         assert exc_stale.value.code is AgentErrorCode.AGENT_STALE
+        assert a_graphs_w2[-1].resume_calls == 0
         assert (await runner.get_status(session_id=SESS_A, task_id=t2.task_id, generation=2)).state == "STALE"
         fail_stale = False
 
@@ -517,6 +591,7 @@ def test_w29_56_02_resume_actions_stale_and_zero_reread_on_cancel() -> None:
                 action=act,
             )
             assert scope_reads == before  # 0 re-reads!
+            assert a_graphs_w2[-1].close_calls == 1
             assert rk.state == "CANCELLED"
             assert rk.action == act
             assert rk.pending_slots == ()
@@ -578,19 +653,21 @@ def test_w29_56_03_mixed_prepare_audit_dedup_replace_quota_and_429_preserves_tic
             items=(_audit_item(1, verdict="insufficient"),),
         )
 
-        # Same (session, request_id) cross-kind -> 409.
+        # Same (session, request_id) cross-kind -> 409 AGENT_CONFLICT.
         with pytest.raises(AgentError) as exc_ck_dup:
             await runner.create_audit_task(
                 session_id=SESS_A, request_id=REQ_1, generation=1, scope=AUDIT_SCOPE_A, snapshot=SNAP_A
             )
         assert exc_ck_dup.value.status_code == 409
+        assert exc_ck_dup.value.code is AgentErrorCode.AGENT_CONFLICT
 
-        # Same generation different request_id cross-kind -> 409.
+        # Same generation different request_id cross-kind -> 409 AGENT_CONFLICT.
         with pytest.raises(AgentError) as exc_ck_gen:
             await runner.create_audit_task(
                 session_id=SESS_A, request_id=REQ_2, generation=1, scope=AUDIT_SCOPE_A, snapshot=SNAP_A
             )
         assert exc_ck_gen.value.status_code == 409
+        assert exc_ck_gen.value.code is AgentErrorCode.AGENT_CONFLICT
 
         # Shared global quota (no per-kind doubling): SESS_C audit gets 429.
         with pytest.raises(AgentError) as exc_cap:
@@ -610,6 +687,11 @@ def test_w29_56_03_mixed_prepare_audit_dedup_replace_quota_and_429_preserves_tic
                 session_id=SESS_A, task_id=tp.task_id, generation=1, snapshot=SNAP_A, items=(_audit_item(1),)
             )
         assert exc_mis1.value.status_code == 422
+        with pytest.raises(AgentError) as exc_mis1b:
+            await runner.submit_candidates(
+                session_id=SESS_B, task_id=ta.task_id, generation=1, snapshot=SNAP_A, items=_prepare_items(1)
+            )
+        assert exc_mis1b.value.status_code == 422
         with pytest.raises(AgentError) as exc_mis2:
             await runner.resume_audit_task(
                 session_id=SESS_A,
@@ -680,6 +762,43 @@ def test_w29_56_03_mixed_prepare_audit_dedup_replace_quota_and_429_preserves_tic
         )
         assert res_ok.state == "DONE"
         assert res_ok.pending_slots == (1,)
+
+        # Reverse replacement: higher-gen prepare replacing audit in SESS_A waits on audit aclose().
+        a_close_started = asyncio.Event()
+        a_close_release = asyncio.Event()
+        r_rev = _make_runner(
+            audit_graph_factory=lambda _g: _ControlledAuditGraph(
+                on_close=lambda: _block_ev(a_close_started, a_close_release)
+            )
+        )
+
+        async def _block_ev(started: asyncio.Event, release: asyncio.Event) -> bool:
+            started.set()
+            await release.wait()
+            return True
+
+        ta_rev = await r_rev.create_audit_task(
+            session_id=SESS_A, request_id=REQ_1, generation=1, scope=AUDIT_SCOPE_A, snapshot=SNAP_A
+        )
+        await r_rev.submit_audit_candidates(
+            session_id=SESS_A,
+            task_id=ta_rev.task_id,
+            generation=1,
+            snapshot=SNAP_A,
+            items=(_audit_item(1, verdict="insufficient"),),
+        )
+        rep_prep = asyncio.create_task(
+            r_rev.create_task(
+                session_id=SESS_A, request_id=REQ_2, kind="prepare", generation=2, scope=PREPARE_SCOPE_A, snapshot=SNAP_A
+            )
+        )
+        await a_close_started.wait()
+        assert not rep_prep.done()
+        a_close_release.set()
+        tp_rev = await rep_prep
+        assert tp_rev.generation == 2
+        assert (await r_rev.get_status(session_id=SESS_A, task_id=ta_rev.task_id, generation=1)).state == "CANCELLED"
+        await r_rev.shutdown()
 
         await runner.shutdown()
 
@@ -759,11 +878,18 @@ def test_w29_56_04_timeout_cleanup_fail_closed_eviction_and_r2_l2() -> None:
         assert gr.state == "EXPIRED" and gr.pause_id is None and gr.slots is None
         await r_res_to.shutdown()
 
-        # 2. aclose() returning False -> 503, slot retained, runner disabled, no success published.
+        # 2. aclose() returning False on submit(all_clean=True) -> 503, GET=FAILED (M1), slot retained, runner disabled.
+        cf_graphs: list[_ControlledAuditGraph] = []
+
         async def _close_false() -> bool:
             return False
 
-        r_cf = _make_runner(audit_graph_factory=lambda _g: _ControlledAuditGraph(on_close=_close_false))
+        def _make_cf(_g: int) -> _ControlledAuditGraph:
+            g = _ControlledAuditGraph(on_close=_close_false)
+            cf_graphs.append(g)
+            return g
+
+        r_cf = _make_runner(audit_graph_factory=_make_cf)
         tcf = await r_cf.create_audit_task(
             session_id=SESS_A, request_id=REQ_1, generation=1, scope=AUDIT_SCOPE_A, snapshot=SNAP_A
         )
@@ -777,6 +903,9 @@ def test_w29_56_04_timeout_cleanup_fail_closed_eviction_and_r2_l2() -> None:
             )
         assert exc_cf.value.status_code == 503
         assert exc_cf.value.code is AgentErrorCode.AGENT_UNAVAILABLE
+        assert (await r_cf.get_status(session_id=SESS_A, task_id=tcf.task_id, generation=1)).state == "FAILED"
+        assert cf_graphs[-1].close_calls == 1
+        assert r_cf.failure_counts["cleanup_failed"] == 1
         assert r_cf.is_disabled is True
         assert r_cf.active_count == 1
         with pytest.raises(AgentError) as exc_cf2:
@@ -786,27 +915,192 @@ def test_w29_56_04_timeout_cleanup_fail_closed_eviction_and_r2_l2() -> None:
         assert exc_cf2.value.status_code == 503
         await r_cf.shutdown()
 
-        # 3. aclose() raising exception with secret sentinel -> 503, safe message, slot retained.
+        # 3. aclose() raising exception with secret sentinel on resume(keep_pending) -> 503, GET=FAILED (M1), zero leak.
+        cb_graphs: list[_ControlledAuditGraph] = []
+
         async def _close_boom() -> bool:
             raise RuntimeError("SECRET_TRANSCRIPT_BODY_NEVER_LEAK")
 
-        r_cb = _make_runner(audit_graph_factory=lambda _g: _ControlledAuditGraph(on_close=_close_boom))
+        def _make_cb(_g: int) -> _ControlledAuditGraph:
+            g = _ControlledAuditGraph(on_close=_close_boom)
+            cb_graphs.append(g)
+            return g
+
+        r_cb = _make_runner(audit_graph_factory=_make_cb)
         tcb = await r_cb.create_audit_task(
             session_id=SESS_A, request_id=REQ_1, generation=1, scope=AUDIT_SCOPE_A, snapshot=SNAP_A
         )
+        await r_cb.submit_audit_candidates(
+            session_id=SESS_A,
+            task_id=tcb.task_id,
+            generation=1,
+            snapshot=SNAP_A,
+            items=(_audit_item(1, verdict="insufficient"),),
+        )
+        st_cb = await r_cb.get_status(session_id=SESS_A, task_id=tcb.task_id, generation=1)
+        assert st_cb.pause_id is not None
         with pytest.raises(AgentError) as exc_cb:
-            await r_cb.submit_audit_candidates(
+            await r_cb.resume_audit_task(
                 session_id=SESS_A,
                 task_id=tcb.task_id,
                 generation=1,
                 snapshot=SNAP_A,
-                items=(_audit_item(1, verdict="verified"),),
+                pause_id=st_cb.pause_id,
+                action="keep_pending",
             )
         assert exc_cb.value.status_code == 503
         assert "SECRET_TRANSCRIPT_BODY" not in exc_cb.value.message
+        assert "SECRET_TRANSCRIPT_BODY" not in str(exc_cb.value.to_payload())
+        assert (await r_cb.get_status(session_id=SESS_A, task_id=tcb.task_id, generation=1)).state == "FAILED"
+        assert cb_graphs[-1].close_calls == 1
+        assert r_cb.failure_counts["cleanup_failed"] == 1
         assert r_cb.is_disabled is True
         assert r_cb.active_count == 1
+        with pytest.raises(AgentError) as exc_cb2:
+            await r_cb.create_audit_task(
+                session_id=SESS_B, request_id=REQ_1, generation=1, scope=AUDIT_SCOPE_A, snapshot=SNAP_A
+            )
+        assert exc_cb2.value.status_code == 503
         await r_cb.shutdown()
+
+        # 3a. aclose() returning False on resume(cancel) -> 503, slot retained, runner disabled.
+        r_cc = _make_runner(audit_graph_factory=lambda _g: _ControlledAuditGraph(on_close=_close_false))
+        tcc = await r_cc.create_audit_task(
+            session_id=SESS_A, request_id=REQ_1, generation=1, scope=AUDIT_SCOPE_A, snapshot=SNAP_A
+        )
+        await r_cc.submit_audit_candidates(
+            session_id=SESS_A,
+            task_id=tcc.task_id,
+            generation=1,
+            snapshot=SNAP_A,
+            items=(_audit_item(1, verdict="insufficient"),),
+        )
+        st_cc = await r_cc.get_status(session_id=SESS_A, task_id=tcc.task_id, generation=1)
+        assert st_cc.pause_id is not None
+        with pytest.raises(AgentError) as exc_cc:
+            await r_cc.resume_audit_task(
+                session_id=SESS_A,
+                task_id=tcc.task_id,
+                generation=1,
+                snapshot=SNAP_A,
+                pause_id=st_cc.pause_id,
+                action="cancel",
+            )
+        assert exc_cc.value.status_code == 503
+        assert (await r_cc.get_status(session_id=SESS_A, task_id=tcc.task_id, generation=1)).state == "CANCELLED"
+        assert r_cc.failure_counts["cleanup_failed"] == 1
+        assert r_cc.is_disabled is True
+        assert r_cc.active_count == 1
+        await r_cc.shutdown()
+
+        # 3b. M1 in-flight: GET while DONE aclose() is still pending reports RUNNING (never prematurely DONE).
+        inf_started = asyncio.Event()
+        inf_release = asyncio.Event()
+
+        async def _close_wait() -> bool:
+            inf_started.set()
+            await inf_release.wait()
+            return True
+
+        r_inf = _make_runner(audit_graph_factory=lambda _g: _ControlledAuditGraph(on_close=_close_wait))
+        tinf = await r_inf.create_audit_task(
+            session_id=SESS_A, request_id=REQ_1, generation=1, scope=AUDIT_SCOPE_A, snapshot=SNAP_A
+        )
+        sub_inf = asyncio.create_task(
+            r_inf.submit_audit_candidates(
+                session_id=SESS_A,
+                task_id=tinf.task_id,
+                generation=1,
+                snapshot=SNAP_A,
+                items=(_audit_item(1, verdict="verified"),),
+            )
+        )
+        await inf_started.wait()
+        assert (await r_inf.get_status(session_id=SESS_A, task_id=tinf.task_id, generation=1)).state == "RUNNING"
+        inf_release.set()
+        assert (await sub_inf).state == "DONE"
+        assert (await r_inf.get_status(session_id=SESS_A, task_id=tinf.task_id, generation=1)).state == "DONE"
+        await r_inf.shutdown()
+
+        # 3c. M2: failed cleanup of an expired task in SESS_B stops create and submit in SESS_A with 503.
+        m2_clock = _FakeClock()
+        m2_starts = 0
+
+        class _M2Graph(_ControlledAuditGraph):
+            def __init__(self, fail_close: bool) -> None:
+                super().__init__()
+                self._fail_close = fail_close
+
+            async def start(self, **kwargs: Any) -> tuple[str, tuple[int, ...], int]:
+                nonlocal m2_starts
+                m2_starts += 1
+                return await super().start(**kwargs)
+
+            async def aclose(self) -> bool:
+                self.close_calls += 1
+                return not self._fail_close
+
+        m2_flags = iter([True, False, False])
+        r_m2 = _make_runner(
+            clock=m2_clock,
+            audit_graph_factory=lambda _g: _M2Graph(next(m2_flags)),
+            wait_timeout_ms=10_000,
+        )
+        tb = await r_m2.create_audit_task(
+            session_id=SESS_B, request_id=REQ_1, generation=1, scope=AUDIT_SCOPE_A, snapshot=SNAP_A
+        )
+        await r_m2.submit_audit_candidates(
+            session_id=SESS_B,
+            task_id=tb.task_id,
+            generation=1,
+            snapshot=SNAP_A,
+            items=(_audit_item(1, verdict="insufficient"),),
+        )
+        # Expire SESS_B task without triggering prune yet; create SESS_A task before expiry.
+        ta_m2 = await r_m2.create_audit_task(
+            session_id=SESS_A, request_id=REQ_1, generation=1, scope=AUDIT_SCOPE_A, snapshot=SNAP_A
+        )
+        m2_clock.advance_ms(11_000)
+        starts_before = m2_starts
+        with pytest.raises(AgentError) as exc_m2_sub:
+            await r_m2.submit_audit_candidates(
+                session_id=SESS_A,
+                task_id=ta_m2.task_id,
+                generation=1,
+                snapshot=SNAP_A,
+                items=(_audit_item(1, verdict="verified"),),
+            )
+        assert exc_m2_sub.value.status_code == 503
+        assert m2_starts == starts_before
+        assert r_m2.is_disabled is True
+        await r_m2.shutdown()
+
+        # M2 create path:
+        m2c_clock = _FakeClock()
+        r_m2c = _make_runner(
+            clock=m2c_clock,
+            audit_graph_factory=lambda _g: _ControlledAuditGraph(on_close=_close_false),
+            wait_timeout_ms=10_000,
+        )
+        tb_c = await r_m2c.create_audit_task(
+            session_id=SESS_B, request_id=REQ_1, generation=1, scope=AUDIT_SCOPE_A, snapshot=SNAP_A
+        )
+        await r_m2c.submit_audit_candidates(
+            session_id=SESS_B,
+            task_id=tb_c.task_id,
+            generation=1,
+            snapshot=SNAP_A,
+            items=(_audit_item(1, verdict="insufficient"),),
+        )
+        m2c_clock.advance_ms(11_000)
+        with pytest.raises(AgentError) as exc_m2_cr:
+            await r_m2c.create_audit_task(
+                session_id=SESS_A, request_id=REQ_1, generation=1, scope=AUDIT_SCOPE_A, snapshot=SNAP_A
+            )
+        assert exc_m2_cr.value.status_code == 503
+        assert r_m2c.is_disabled is True
+        assert all(rec.state is not TaskState.CREATED for rec in r_m2c._tasks.values())
+        await r_m2c.shutdown()
 
         # 4. C4 silent retention eviction across mixed prepare + audit tasks.
         r_ev = _make_runner(clock=time.monotonic, terminal_ttl_ms=50)
@@ -885,9 +1179,17 @@ class G:
 async def main():
     r = AgentTaskRunner(scope_verifier=ok_scope, candidate_verifier=ok_cand, graph_factory=lambda _g: G(), audit_enabled=False)
     scope = AuditScopeRef(kb_id="kb", old_doc=AuditDocRef("o", "1"), meeting=PrepareScopeRef("m", 0), new_doc=AuditDocRef("n", "2"))
+    item = AuditCandidateSpec(
+        slot=1, verdict="verified",
+        dimensions=("subject", "action", "condition", "metric", "polarity", "sequence"),
+        old_refs=(AuditDocCitationRef("o", "c1"),),
+        meeting_refs=(CandidateRef(1, "u1"),),
+        new_refs=(AuditDocCitationRef("n", "c2"),),
+        weak_clue_count=0, gap_codes=(),
+    )
     for coro in (
         r.create_audit_task(session_id="a"*32, request_id="1"*32, generation=1, scope=scope, snapshot="9"*64),
-        r.submit_audit_candidates(session_id="a"*32, task_id="2"*32, generation=1, snapshot="9"*64, items=()),
+        r.submit_audit_candidates(session_id="a"*32, task_id="2"*32, generation=1, snapshot="9"*64, items=(item,)),
         r.resume_audit_task(session_id="a"*32, task_id="2"*32, generation=1, snapshot="9"*64, pause_id="3"*32, action="keep_pending"),
     ):
         try:
