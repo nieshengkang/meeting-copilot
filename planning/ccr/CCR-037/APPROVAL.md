@@ -53,7 +53,7 @@
 | `DEV-III` | Stage 3 | **已批准** | 人工 CTO / `2026-12-29` | `49619cdc2504ad59f9512c6f672391eeb81cac38`（PR #176 CI 8/8 PASS 合入 `develop`；仅限 `M29-BE-502 → M29-BE-503` 串行单写手改造 `backend/app/agent/runner.py`，前驱 blob `75017204661f23662eed8ad810c46e9ed1419c53`） |
 | `DEV-IV` | Stage 4 | **已批准** | 人工 CTO / `2026-12-29` | `0e0322c6e2a78568a133992b217781c08e730ffd`（基于未合入 PR #177，CI 7/7 适用项 PASS，两卡独审均建议通过；切隔离工作树 `feat/wave29-5-batch4`；选项 A 批准隔离环境只读枚举 `/audio/devices`，授权在 `F:/chongwu-projects/.w29-5-b4-scratch/` 隔离构建 `cp311`/`cp313` 冻结变体产物；先做 `M29-QA-502`，独审通过后再由独立 QA 执行 `M29-QA-503`） |
 | `MERGE` | Stage 5 | **已批准** | 人工 CTO / `2026-12-29` | `96ee7e8a3e37de424c9ef323e1d80ad61ed10299`（PR #175 `432c1a5`、PR #176 `49619cd`、PR #177 `0631267`、PR #178 `96ee7e8` 逐批 CI 全绿合入 `develop`；默认开关保持 `fail-closed`） |
-| `W30` | Stage 5 | **待审** | — | 是否修改 `M30-GOV-001` 复用前置及 Wave 30 技术契约/开工均须另行签审 |
+| `W30` | Stage 5 | **已批准** | 人工 CTO / `2026-12-30` | `15ec411a2ea10ab25c27d9f47e66eed1cf6e2c15`（PR #179 合入 `develop` 完成 W3 收口；批准 Wave 30 规划复用共用 Runner 与静态注册表装配；保持 `CCR-034/W30.md` `M30-GOV-001` 既有依赖不改，Wave 30 开发另审） |
 | `REAL`、`RELEASE` | 独立 | **不在本波** | — | 合成验证不计入 `CCR-030 B3` 真实留出，禁止启用生产开关或合并 `main` |
 
 - **唯一共享文件单写手串行**：`backend/app/agent/runner.py`（`BASE` blob `75017204661f23662eed8ad810c46e9ed1419c53`）严格按 `M29-BE-502 → M29-BE-503` 串行交接，其余 20 个路径均为单卡独占。
