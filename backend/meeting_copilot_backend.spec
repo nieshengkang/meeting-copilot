@@ -56,6 +56,16 @@ def _is_test_artifact(path_or_mod: str) -> bool:
     )
 
 
+def _is_checkpoint_memory_path(path_or_mod: str) -> bool:
+    norm = path_or_mod.replace("\\", "/").lower()
+    return (
+        norm == "langgraph/checkpoint/memory"
+        or norm.startswith("langgraph/checkpoint/memory/")
+        or "/langgraph/checkpoint/memory/" in norm
+        or norm.endswith("/langgraph/checkpoint/memory")
+    )
+
+
 def _collect_w28_langgraph(*, omit_checkpoint_memory: bool = False) -> tuple[list, list, list]:
     """Explicitly collect minimal LangGraph runtime modules, metadata, and native extensions."""
     lg_datas: list = []
@@ -82,6 +92,16 @@ def _collect_w28_langgraph(*, omit_checkpoint_memory: bool = False) -> tuple[lis
         "langgraph.channels",
     ]
     if omit_checkpoint_memory:
+        lg_datas = [
+            d
+            for d in lg_datas
+            if not _is_checkpoint_memory_path(str(d[0])) and not _is_checkpoint_memory_path(str(d[1]))
+        ]
+        lg_bins = [
+            b
+            for b in lg_bins
+            if not _is_checkpoint_memory_path(str(b[0])) and not _is_checkpoint_memory_path(str(b[1]))
+        ]
         lg_hidden = [
             m
             for m in lg_hidden

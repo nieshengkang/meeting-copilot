@@ -634,14 +634,11 @@ def main(argv: list[str] | None = None) -> int:
 
             miss_data = Path(td) / "miss_data"
             shutil.copytree(data_dir, miss_data)
-            miss_runtime_dir = Path(td) / "miss_runtime"
-            shutil.copytree(miss_exe.parent, miss_runtime_dir)
-            mem_data_dir = miss_runtime_dir / "_internal" / "langgraph" / "checkpoint" / "memory"
-            mem_data_present_in_artifact = mem_data_dir.exists()
-            if mem_data_dir.exists():
-                shutil.rmtree(mem_data_dir)
-            miss_runtime_exe = miss_runtime_dir / miss_exe.name
-            with _BackendProc(miss_runtime_exe, miss_data, trap_url) as miss_srv:
+            mem_data_dir = miss_exe.parent / "_internal" / "langgraph" / "checkpoint" / "memory"
+            assert not mem_data_dir.exists(), (
+                f"missing_dep artifact must not ship {mem_data_dir}"
+            )
+            with _BackendProc(miss_exe, miss_data, trap_url) as miss_srv:
                 with httpx.Client(base_url=miss_srv.base_url, timeout=15.0, trust_env=False) as mc:
                     assert mc.get("/api/v1/health").status_code == 200
                     r_miss_cap = mc.get("/api/v1/agent/capabilities", headers=_headers(miss_srv.token))
@@ -651,7 +648,7 @@ def main(argv: list[str] | None = None) -> int:
                 "ok": True,
                 "ordinary_agent_status": r_ord_cap.status_code,
                 "missing_dep_agent_status": r_miss_cap.status_code,
-                "missing_dep_data_dir_stripped_for_test": mem_data_present_in_artifact,
+                "missing_dep_data_dir_absent_in_artifact": True,
             }
 
         results["ok"] = all(bool(c.get("ok")) for c in results["cases"].values())
