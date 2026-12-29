@@ -1,8 +1,10 @@
 # CCR-036 附件　Wave29 三方核查 HTTP 与 `audit` 图契约（`w29.1`）
 
-**T36-1 / T36-2 / T36-3 推荐方案 · 仅送审 · NOT_EXECUTED**
+**T36-1 / T36-2 / T36-3 推荐方案 · v0.2 送审 · NOT_EXECUTED**
 
 本附件在 [07-Wave28 合同](../../../docs/04-api/07-Wave28-Prepare-Contract-v0.1.md) 之上扩展 `kind="audit"` 三方核查能力，**复用既有 7 个 `/api/v1/agent/*` 端点、鉴权头（`X-MC-Token`、`X-MC-Agent-Session`、`X-MC-Agent-Generation`）、`30s` 操作时限、`120s` 等待时限、`InMemorySaver` 与无正文日志约束**，不新增端口、不新增 WS 事件、不修改 SQLite Schema。
+
+> **授权文件映射（v0.2 对齐）**：本附件涉及的全部共享后端文件（`routes_agent.py`、`agent_schemas.py`、`registry.py`、`__init__.py`、`runner.py`、`scope.py`、`state.py`、`meeting_copilot_backend.spec`）与共享前端文件（`vite.config.ts`、`registry.ts`、`api.ts`、`apiClient.ts`、`Workspace.tsx`）均已在 [CARDS.md](CARDS.md) 与 [FILES.csv](../../progress/2026-12-29/wave29-contract/FILES.csv) 逐项授权并标明单写手串行顺序；不得越界修改未列名文件。
 
 ## 1. 能力探测与向后兼容（`GET /api/v1/agent/capabilities`）
 
