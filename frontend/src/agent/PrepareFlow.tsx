@@ -131,7 +131,11 @@ export function PrepareFlow({
       const res = await api.listMeetings({ limit: 50, offset: 0 }, ac.signal);
       if (ac.signal.aborted || !mountedRef.current) return;
       const eligible = res.items.filter(
-        (m) => m.status === 'ended' && m.source_mode === 'live' && m.utterance_count > 0,
+        (m) =>
+          m.status === 'ended' &&
+          m.source_mode === 'live' &&
+          m.utterance_count > 0 &&
+          (m as { is_mock?: boolean }).is_mock !== true,
       );
       setMeetings(eligible);
       setStatusMessage(
