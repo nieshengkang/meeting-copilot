@@ -19,7 +19,7 @@ drives:
   and observed post-TTL `201`, two SEPARATE isolated cleanup-failure subprocesses
   (`aclose` False & exception, each confirming subsequent `create` returns `503`),
   dual local HTTP traps (`tracing` + `LLM`), full-row SQLite + `data_dir` fingerprint,
-  and real `PRAGMA user_version`.
+  and real `schema_migrations` `MAX(version)`.
 - W29-57-04: Same-run overlapping blocked graph + real `ExplainService` backpressure
   (reading real `is_merged` & checking UI label source) + real
   `RealtimeService.handle_control(action="start"/"stop")` completing strictly before
@@ -74,7 +74,7 @@ from app.storage.kb_repo import KBRepository  # noqa: E402
 CASES_PATH = REPO_ROOT / "e2e" / "fixtures" / "w29_5" / "cases.json"
 EXPECTED_PATH = REPO_ROOT / "tools" / "eval" / "w29_5" / "gold" / "expected.json"
 CHECK_RESULTS_PATH = REPO_ROOT / "tools" / "eval" / "w29_5" / "check_results.py"
-EXPLAIN_CARD_TSX = FRONTEND_DIR / "src" / "components" / "ExplainCardStream.tsx"
+EXPLAIN_CARD_TSX = FRONTEND_DIR / "src" / "components" / "meeting" / "ExplainCardStream.tsx"
 
 ALL_DIMS = ["subject", "action", "condition", "metric", "polarity", "sequence"]
 
@@ -258,7 +258,7 @@ def _seed_w29_5_db(data_dir: Path, sentinel_body: str) -> dict[str, Any]:
                 """,
                 (uid, meeting_id, sid, ch, txt, s_ms, e_ms, started_at),
             )
-        user_ver = int(conn.execute("PRAGMA user_version").fetchone()[0])
+        user_ver = int(conn.execute("SELECT COALESCE(MAX(version), 0) FROM schema_migrations").fetchone()[0])
 
     meta_row = [meeting_id, "W295 合成评审会", "ended", "live", started_at, ended_at, len(utts)]
     utt_rows = [[uid, meeting_id, sid, sname, ch, s_ms, e_ms, txt] for uid, ch, sid, sname, s_ms, e_ms, txt in utts]
@@ -295,10 +295,17 @@ def _seed_w29_5_db(data_dir: Path, sentinel_body: str) -> dict[str, Any]:
 
 
 def _db_full_fingerprint(data_dir: Path, db_path: Path) -> tuple[str, int]:
-    """Hash PRAGMA user_version, every table's ordered rows, AND data_dir file listing (H3)."""
+    """Hash schema_migrations MAX(version), every table's ordered rows, AND data_dir file listing (H3)."""
     h = hashlib.sha256()
     with sqlite3.connect(str(db_path)) as conn:
-        ver = int(conn.execute("PRAGMA user_version").fetchone()[0])
+        has_mig = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'"
+        ).fetchone()
+        ver = (
+            int(conn.execute("SELECT COALESCE(MAX(version), 0) FROM schema_migrations").fetchone()[0])
+            if has_mig is not None
+            else 0
+        )
         h.update(f"ver={ver}\n".encode("utf-8"))
         tables = [
             r[0]
