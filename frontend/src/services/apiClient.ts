@@ -1,5 +1,6 @@
 import {
   AgentContractError,
+  validateAuditResumed,
   validateCapabilities,
   validateCreated,
   validateReleased,
@@ -17,6 +18,10 @@ import {
   type AgentStatusResponse,
   type AgentSubmittedResponse,
   type AgentTerminalResponse,
+  type AuditCandidatesRequest,
+  type AuditCreateRequest,
+  type AuditResumedResponse,
+  type AuditResumeRequest,
 } from '../agent/api';
 import type {
   ActionItemCreateRequest,
@@ -1342,7 +1347,7 @@ export class LocalCoreApiClient {
 
   async createAgentTask(
     sessionId: string,
-    payload: AgentCreateRequest,
+    payload: AgentCreateRequest | AuditCreateRequest,
     signal?: AbortSignal,
   ): Promise<AgentCreatedResponse> {
     this.assertAgentHex32(sessionId);
@@ -1359,7 +1364,7 @@ export class LocalCoreApiClient {
   async submitAgentCandidates(
     sessionId: string,
     taskId: string,
-    payload: AgentCandidatesRequest,
+    payload: AgentCandidatesRequest | AuditCandidatesRequest,
     signal?: AbortSignal,
   ): Promise<AgentSubmittedResponse> {
     this.assertAgentHex32(sessionId);
@@ -1408,6 +1413,24 @@ export class LocalCoreApiClient {
       signal,
     });
     return validateResumed(raw);
+  }
+
+  async resumeAuditTask(
+    sessionId: string,
+    taskId: string,
+    payload: AuditResumeRequest,
+    signal?: AbortSignal,
+  ): Promise<AuditResumedResponse> {
+    this.assertAgentHex32(sessionId);
+    this.assertAgentHex32(taskId);
+    this.assertAgentGeneration(payload.generation);
+    const raw = await this.requestAgentJson(`/api/v1/agent/tasks/${taskId}/resume`, {
+      method: 'POST',
+      agentSession: sessionId,
+      body: payload,
+      signal,
+    });
+    return validateAuditResumed(raw);
   }
 
   async cancelAgentTask(

@@ -7,19 +7,88 @@
 import { ApiClientError } from '../services/apiClient';
 
 export const AGENT_PROTOCOL_VERSION = 'w28.1';
+export const AUDIT_PROTOCOL_VERSION = 'w29.1';
+export const AUDIT_MAX_CLAUSES = 120;
+export const AUDIT_MAX_WEAK_CLUES = 3;
 const HEX32_RE = /^[a-f0-9]{32}$/;
 const HEX64_RE = /^[a-f0-9]{64}$/;
 const MAX_GENERATION = 2_147_483_647;
 
 export type AgentCategory = 'disagreement' | 'pending' | 'revisit' | 'recap';
 export type AgentTerminalState = 'DONE' | 'CANCELLED' | 'FAILED' | 'EXPIRED' | 'STALE';
+export type AuditVerdict = 'verified' | 'insufficient' | 'conflict';
+export type AuditDimension = 'subject' | 'action' | 'condition' | 'metric' | 'polarity' | 'sequence';
+export type AuditResumeAction = 'reselect' | 'keep_pending' | 'cancel';
 
 export interface AgentCapabilities {
-  version: 'w28.1';
+  version: 'w28.1' | 'w29.1';
   prepare: true;
   watch: true;
   max_topics: 6;
+  audit?: true;
+  audit_max_clauses?: 120;
+  audit_max_weak_clues?: 3;
 }
+
+export interface AuditCapabilities extends AgentCapabilities {
+  version: 'w29.1';
+  audit: true;
+  audit_max_clauses: 120;
+  audit_max_weak_clues: 3;
+}
+
+export interface AuditCreateRequest {
+  request_id: string;
+  kind: 'audit';
+  generation: number;
+  scope: {
+    kb_id: string;
+    old_doc: { doc_id: string; version: string };
+    meeting: { meeting_id: string; offset: number };
+    new_doc: { doc_id: string; version: string };
+  };
+  snapshot: string;
+}
+
+export interface AuditCandidateItem {
+  slot: number;
+  verdict: AuditVerdict;
+  dimensions: AuditDimension[];
+  old_refs: Array<{ doc_id: string; chunk_id: string }>;
+  meeting_refs: Array<{ row: number; utterance_id: string }>;
+  new_refs: Array<{ doc_id: string; chunk_id: string }>;
+  weak_clue_count: number;
+  gap_codes: string[];
+}
+
+export interface AuditCandidatesRequest {
+  generation: number;
+  snapshot: string;
+  items: AuditCandidateItem[];
+}
+
+export interface AuditResumeRequest {
+  generation: number;
+  snapshot: string;
+  pause_id: string;
+  action: AuditResumeAction;
+}
+
+export type AuditResumedResponse =
+  | {
+      task_id: string;
+      generation: number;
+      state: 'DONE';
+      action: 'keep_pending';
+      pending_slots: number[];
+    }
+  | {
+      task_id: string;
+      generation: number;
+      state: 'CANCELLED';
+      action: 'reselect' | 'cancel';
+      pending_slots: [];
+    };
 
 export interface AgentCreateRequest {
   request_id: string;
@@ -192,22 +261,100 @@ export class AgentContractError extends Error {
 }
 
 export function validateCapabilities(raw: unknown): AgentCapabilities {
+  if (!isPlainObject(raw)) {
+    throw new AgentContractError();
+  }
+  if (
+    raw.version === AGENT_PROTOCOL_VERSION &&
+    hasExactKeys(raw, ['version', 'prepare', 'watch', 'max_topics']) &&
+    raw.prepare === true &&
+    raw.watch === true &&
+    raw.max_topics === 6
+  ) {
+    return {
+      version: 'w28.1',
+      prepare: true,
+      watch: true,
+      max_topics: 6,
+    };
+  }
+  if (
+    raw.version === AUDIT_PROTOCOL_VERSION &&
+    hasExactKeys(raw, [
+      'version',
+      'prepare',
+      'watch',
+      'max_topics',
+      'audit',
+      'audit_max_clauses',
+      'audit_max_weak_clues',
+    ]) &&
+    raw.prepare === true &&
+    raw.watch === true &&
+    raw.max_topics === 6 &&
+    raw.audit === true &&
+    raw.audit_max_clauses === AUDIT_MAX_CLAUSES &&
+    raw.audit_max_weak_clues === AUDIT_MAX_WEAK_CLUES
+  ) {
+    return {
+      version: 'w29.1',
+      prepare: true,
+      watch: true,
+      max_topics: 6,
+      audit: true,
+      audit_max_clauses: 120,
+      audit_max_weak_clues: 3,
+    };
+  }
+  throw new AgentContractError();
+}
+
+export function isAuditCapabilities(cap: AgentCapabilities): cap is AuditCapabilities {
+  return (
+    cap.version === AUDIT_PROTOCOL_VERSION &&
+    cap.audit === true &&
+    cap.audit_max_clauses === AUDIT_MAX_CLAUSES &&
+    cap.audit_max_weak_clues === AUDIT_MAX_WEAK_CLUES
+  );
+}
+
+export function validateAuditResumed(raw: unknown): AuditResumedResponse {
   if (
     !isPlainObject(raw) ||
-    !hasExactKeys(raw, ['version', 'prepare', 'watch', 'max_topics']) ||
-    raw.version !== AGENT_PROTOCOL_VERSION ||
-    raw.prepare !== true ||
-    raw.watch !== true ||
-    raw.max_topics !== 6
+    !hasExactKeys(raw, ['task_id', 'generation', 'state', 'action', 'pending_slots']) ||
+    !isValidHex32(raw.task_id) ||
+    !isValidGen(raw.generation) ||
+    !Array.isArray(raw.pending_slots)
   ) {
     throw new AgentContractError();
   }
-  return {
-    version: 'w28.1',
-    prepare: true,
-    watch: true,
-    max_topics: 6,
-  };
+  if (raw.state === 'DONE' && raw.action === 'keep_pending') {
+    const slots = raw.pending_slots;
+    if (
+      slots.length < 1 ||
+      slots.length > AUDIT_MAX_CLAUSES ||
+      slots.some((s) => typeof s !== 'number' || !Number.isInteger(s) || s < 1 || s > AUDIT_MAX_CLAUSES)
+    ) {
+      throw new AgentContractError();
+    }
+    return {
+      task_id: raw.task_id,
+      generation: raw.generation,
+      state: 'DONE',
+      action: 'keep_pending',
+      pending_slots: slots as number[],
+    };
+  }
+  if (raw.state === 'CANCELLED' && (raw.action === 'reselect' || raw.action === 'cancel') && raw.pending_slots.length === 0) {
+    return {
+      task_id: raw.task_id,
+      generation: raw.generation,
+      state: 'CANCELLED',
+      action: raw.action,
+      pending_slots: [],
+    };
+  }
+  throw new AgentContractError();
 }
 
 export function validateCreated(raw: unknown): AgentCreatedResponse {

@@ -1,11 +1,12 @@
-"""Meeting Copilot Wave 28 agent package (isolated Batch I prototype).
+"""Meeting Copilot Wave 28/29 agent package (fail-closed isolated build).
 
 Lightweight package init: importing `app.agent` MUST NOT import `langgraph`,
 `langchain_core`, `langsmith`, or any optional orchestration dependency.
-`is_w28_agent_build()` defaults to `False` and can only be enabled inside a
-frozen PyInstaller candidate build via a top-level compiled `_w28_build_flags`
-module embedded in the PYZ archive (never via runtime env vars, CLI flags,
-settings, or loose external `.py` files in the working directory).
+`is_w28_agent_build()` and `is_w29_audit_build()` default to `False` and can
+only be enabled inside controlled frozen PyInstaller candidate builds via
+top-level compiled `_w28_build_flags` / `_w29_build_flags` modules embedded in
+the PYZ archive (never via runtime env vars, CLI flags, settings, or loose
+external `.py` files in the working directory).
 """
 
 from __future__ import annotations
@@ -14,18 +15,31 @@ import importlib
 import sys
 
 W28_AGENT_BUILD_DEFAULT = False
+W29_AUDIT_BUILD_DEFAULT = False
+
+
+def _read_compiled_flag(module_name: str, attr_name: str, default: bool = False) -> bool:
+    """Return True only when baked into a frozen controlled candidate PYZ."""
+    if not getattr(sys, "frozen", False):
+        return default
+    try:
+        mod = importlib.import_module(module_name)
+    except Exception:
+        return default
+    spec = getattr(mod, "__spec__", None)
+    loader = getattr(spec, "loader", None)
+    if loader is None or type(loader).__name__ == "SourceFileLoader":
+        return default
+    return getattr(mod, attr_name, False) is True
 
 
 def is_w28_agent_build() -> bool:
     """Return True only when baked into a frozen controlled W28 candidate PYZ."""
-    if not getattr(sys, "frozen", False):
-        return W28_AGENT_BUILD_DEFAULT
-    try:
-        mod = importlib.import_module("_w28_build_flags")
-    except Exception:
-        return W28_AGENT_BUILD_DEFAULT
-    spec = getattr(mod, "__spec__", None)
-    loader = getattr(spec, "loader", None)
-    if loader is None or type(loader).__name__ == "SourceFileLoader":
-        return W28_AGENT_BUILD_DEFAULT
-    return getattr(mod, "W28_AGENT_BUILD", False) is True
+    return _read_compiled_flag("_w28_build_flags", "W28_AGENT_BUILD", W28_AGENT_BUILD_DEFAULT)
+
+
+def is_w29_audit_build() -> bool:
+    """Return True only when BOTH W28 agent build and W29 audit build are baked in."""
+    if not is_w28_agent_build():
+        return W29_AUDIT_BUILD_DEFAULT
+    return _read_compiled_flag("_w29_build_flags", "W29_AUDIT_BUILD", W29_AUDIT_BUILD_DEFAULT)

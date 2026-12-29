@@ -11,3 +11,7 @@
 ## Wave28
 
 [07 · 本机准备图和本场跟进](./07-Wave28-Prepare-Contract-v0.1.md) 已获技术批准，受控构建默认关闭。I 批仅含独立探针。
+
+## Wave29
+
+[08 · 三方核查与反例推演](./08-Wave29-Audit-Counterexample-Contract-v0.1.md) 已获 `OD-063` Stage 1 & Stage 2 批准，独立编译位 `W29_AUDIT_BUILD` 默认关闭（`fail-closed`）。

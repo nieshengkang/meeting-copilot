@@ -1,6 +1,6 @@
-"""Wave 28 Batch II task lifecycle models, constants, and error types (M28-BE-002).
+"""Wave 28/29 task lifecycle models, constants, and error types (M28-BE-002 / M29-BE-001).
 
-Strictly matches `planning/ccr/CCR-035/openapi.json` and `HTTP.md`:
+Strictly matches `planning/ccr/CCR-035/openapi.json`, `HTTP.md`, and `CCR-036/AUDIT_HTTP.md`:
 - Zero persistence, zero raw text/title/token/pause ticket in checkpoints or error details.
 - Fixed short error messages with empty `details = {}`.
 """
@@ -20,6 +20,14 @@ MAX_SESSION_RUNNING = 1
 MAX_SESSION_WAITING = 1
 MAX_CUMULATIVE_TRANSITIONS = 16
 MAX_GENERATION = 2_147_483_647
+
+AUDIT_MAX_CLAUSES = 120
+AUDIT_MAX_WEAK_CLUES = 3
+AUDIT_DIMENSIONS: frozenset[str] = frozenset(
+    {"subject", "action", "condition", "metric", "polarity", "sequence"}
+)
+AUDIT_VERDICTS: frozenset[str] = frozenset({"verified", "insufficient", "conflict"})
+AUDIT_RESUME_ACTIONS: frozenset[str] = frozenset({"reselect", "keep_pending", "cancel"})
 
 
 class TaskState(str, Enum):
@@ -75,7 +83,7 @@ DEFAULT_ERROR_MESSAGES: dict[AgentErrorCode, str] = {
 
 
 class AgentError(Exception):
-    """Structured Wave 28 error guaranteed to carry no caller-supplied content."""
+    """Structured Wave 28/29 error guaranteed to carry no caller-supplied content."""
 
     def __init__(
         self,
@@ -116,6 +124,38 @@ class CandidateSpec:
     slot: int
     category: Literal["disagreement", "pending", "revisit", "recap"]
     refs: tuple[CandidateRef, ...]
+
+
+@dataclass(frozen=True)
+class AuditDocRef:
+    doc_id: str
+    version: str
+
+
+@dataclass(frozen=True)
+class AuditScopeRef:
+    kb_id: str
+    old_doc: AuditDocRef
+    meeting: PrepareScopeRef
+    new_doc: AuditDocRef
+
+
+@dataclass(frozen=True)
+class AuditDocCitationRef:
+    doc_id: str
+    chunk_id: str
+
+
+@dataclass(frozen=True)
+class AuditCandidateSpec:
+    slot: int
+    verdict: Literal["verified", "insufficient", "conflict"]
+    dimensions: tuple[str, ...]
+    old_refs: tuple[AuditDocCitationRef, ...]
+    meeting_refs: tuple[CandidateRef, ...]
+    new_refs: tuple[AuditDocCitationRef, ...]
+    weak_clue_count: int
+    gap_codes: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -188,6 +228,24 @@ class ResumedResult:
             "generation": self.generation,
             "state": self.state,
             "selected_slots": list(self.selected_slots),
+        }
+
+
+@dataclass(frozen=True)
+class AuditResumedResult:
+    task_id: str
+    generation: int
+    state: Literal["DONE", "CANCELLED"]
+    action: Literal["reselect", "keep_pending", "cancel"]
+    pending_slots: tuple[int, ...]
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "task_id": self.task_id,
+            "generation": self.generation,
+            "state": self.state,
+            "action": self.action,
+            "pending_slots": list(self.pending_slots),
         }
 
 
