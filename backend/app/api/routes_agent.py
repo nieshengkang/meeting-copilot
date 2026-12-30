@@ -27,6 +27,7 @@ from app.agent.registry import (
     is_w29_audit_build,
     is_w30_lineage_build,
     is_w31_validation_build,
+    is_w32_handoff_build,
 )
 from app.agent.runner import AgentTaskRunner
 from app.agent.state import AgentError, AgentErrorCode
@@ -38,6 +39,8 @@ from app.api.agent_schemas import (
     parse_candidates_payload,
     parse_create_payload,
     parse_generation_header,
+    parse_handoff_candidates_payload,
+    parse_handoff_resume_payload,
     parse_lineage_candidates_payload,
     parse_lineage_resume_payload,
     parse_resume_payload,
@@ -136,6 +139,7 @@ class AgentRoutesMiddleware:
         audit_enabled: bool | None = None,
         lineage_enabled: bool | None = None,
         validation_enabled: bool | None = None,
+        handoff_enabled: bool | None = None,
         registry: AssembledAgentRegistry | None = None,
     ) -> None:
         self._app = app
@@ -147,6 +151,7 @@ class AgentRoutesMiddleware:
             self._audit_enabled = bool(registry.audit_enabled)
             self._lineage_enabled = bool(registry.lineage_enabled)
             self._validation_enabled = bool(registry.validation_enabled)
+            self._handoff_enabled = bool(registry.handoff_enabled)
         else:
             self._audit_enabled = bool(is_w29_audit_build() if audit_enabled is None else audit_enabled)
             self._lineage_enabled = bool(
@@ -157,6 +162,11 @@ class AgentRoutesMiddleware:
             self._validation_enabled = bool(
                 (is_w31_validation_build() if validation_enabled is None else validation_enabled)
                 if self._lineage_enabled
+                else False
+            )
+            self._handoff_enabled = bool(
+                (is_w32_handoff_build() if handoff_enabled is None else handoff_enabled)
+                if self._validation_enabled
                 else False
             )
 
@@ -174,6 +184,7 @@ class AgentRoutesMiddleware:
             audit_enabled=self._audit_enabled,
             lineage_enabled=self._lineage_enabled,
             validation_enabled=self._validation_enabled,
+            handoff_enabled=self._handoff_enabled,
         )
 
     def _ensure_kind_available_or_raise(self, kind: str) -> None:
@@ -182,6 +193,8 @@ class AgentRoutesMiddleware:
         if kind == "lineage" and not self._lineage_enabled:
             raise AgentError(404, AgentErrorCode.NOT_FOUND)
         if kind == "validation" and not self._validation_enabled:
+            raise AgentError(404, AgentErrorCode.NOT_FOUND)
+        if kind == "handoff" and not self._handoff_enabled:
             raise AgentError(404, AgentErrorCode.NOT_FOUND)
         if self._runner.is_disabled:
             raise AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
@@ -246,11 +259,14 @@ class AgentRoutesMiddleware:
                 raise AgentError(404, AgentErrorCode.NOT_FOUND)
             if not self._validation_enabled and isinstance(body, dict) and body.get("kind") == "validation":
                 raise AgentError(404, AgentErrorCode.NOT_FOUND)
+            if not self._handoff_enabled and isinstance(body, dict) and body.get("kind") == "handoff":
+                raise AgentError(404, AgentErrorCode.NOT_FOUND)
             payload = parse_create_payload(
                 body,
                 allow_audit=self._audit_enabled,
                 allow_lineage=self._lineage_enabled,
                 allow_validation=self._validation_enabled,
+                allow_handoff=self._handoff_enabled,
             )
             self._ensure_kind_available_or_raise(payload.kind)
             if payload.kind == "audit":
@@ -271,6 +287,14 @@ class AgentRoutesMiddleware:
                 )
             elif payload.kind == "validation":
                 created = await self._runner.create_validation_task(
+                    session_id=session_id,
+                    request_id=payload.request_id,
+                    generation=payload.generation,
+                    scope=payload.scope,
+                    snapshot=payload.snapshot,
+                )
+            elif payload.kind == "handoff":
+                created = await self._runner.create_handoff_task(
                     session_id=session_id,
                     request_id=payload.request_id,
                     generation=payload.generation,
@@ -325,6 +349,16 @@ class AgentRoutesMiddleware:
                     generation=validation_payload.generation,
                     snapshot=validation_payload.snapshot,
                     items=validation_payload.items,
+                )
+            elif self._handoff_enabled and task_kind == "handoff":
+                handoff_payload = parse_handoff_candidates_payload(body)
+                submitted = await self._runner.submit_handoff_candidates(
+                    session_id=session_id,
+                    task_id=task_id,
+                    generation=handoff_payload.generation,
+                    snapshot=handoff_payload.snapshot,
+                    preview_digest=handoff_payload.preview_digest,
+                    items=handoff_payload.items,
                 )
             else:
                 payload = parse_candidates_payload(body)
@@ -381,6 +415,18 @@ class AgentRoutesMiddleware:
                     action=validation_resume.action,
                 )
                 return _json_response(resumed_validation.to_dict(), status_code=200)
+            if self._handoff_enabled and task_kind == "handoff":
+                handoff_resume = parse_handoff_resume_payload(body)
+                resumed_handoff = await self._runner.resume_handoff_task(
+                    session_id=session_id,
+                    task_id=task_id,
+                    generation=handoff_resume.generation,
+                    snapshot=handoff_resume.snapshot,
+                    pause_id=handoff_resume.pause_id,
+                    action=handoff_resume.action,
+                    preview_digest=handoff_resume.preview_digest,
+                )
+                return _json_response(resumed_handoff.to_dict(), status_code=200)
             payload = parse_resume_payload(body)
             resumed = await self._runner.resume_task(
                 session_id=session_id,

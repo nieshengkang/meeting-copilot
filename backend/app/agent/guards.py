@@ -15,7 +15,12 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from app.agent.state import VALIDATION_MAX_GAP_CODES, AgentError, AgentErrorCode
+from app.agent.state import (
+    HANDOFF_MAX_GAP_CODES,
+    VALIDATION_MAX_GAP_CODES,
+    AgentError,
+    AgentErrorCode,
+)
 
 VALIDATION_GAP_CODE_RE = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
 
@@ -38,6 +43,31 @@ FORBIDDEN_VALIDATION_KEYS: frozenset[str] = frozenset(
         "script",
         "shell",
     }
+)
+
+FORBIDDEN_HANDOFF_KEYS: frozenset[str] = FORBIDDEN_VALIDATION_KEYS | frozenset(
+    {
+        "handoff_text",
+        "draft_text",
+        "preview_text",
+        "text",
+        "body",
+        "content",
+        "markdown",
+        "prompt",
+        "clipboard",
+        "codex_target",
+        "mcp_payload",
+        "user_name",
+        "email",
+        "phone",
+    }
+)
+
+_HANDOFF_CREDENTIAL_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"-----BEGIN", re.IGNORECASE),
+    re.compile(r"(?<![A-Za-z0-9_])sk-(?:proj-)?[A-Za-z0-9_-]{16,}", re.IGNORECASE),
+    re.compile(r"Bearer\s+[A-Za-z0-9._-]{8,}", re.IGNORECASE),
 )
 
 _SENTINEL_PATTERNS: tuple[re.Pattern[str], ...] = (
@@ -144,3 +174,65 @@ def guard_validation_candidates(items: tuple[Any, ...]) -> None:
             guard_validation_string(getattr(ref, "chunk_id", None))
         for mref in getattr(item, "meeting_refs", ()) or ():
             guard_validation_string(getattr(mref, "utterance_id", None))
+
+
+def guard_handoff_string(value: object) -> str:
+    """Reject code/path/command sentinels AND private-key / credential patterns for Wave 32 handoff."""
+    text = guard_validation_string(value)
+    for pat in _HANDOFF_CREDENTIAL_PATTERNS:
+        if pat.search(text) is not None:
+            raise _guard_err()
+    return text
+
+
+def guard_handoff_value(value: object, *, _depth: int = 0) -> None:
+    """Recursively enforce `FORBIDDEN_HANDOFF_KEYS` and handoff string guards on parsed JSON."""
+    if _depth > _MAX_GUARD_DEPTH:
+        raise _guard_err()
+    if isinstance(value, str):
+        guard_handoff_string(value)
+        return
+    if isinstance(value, (list, tuple)):
+        for item in value:
+            guard_handoff_value(item, _depth=_depth + 1)
+        return
+    if isinstance(value, dict):
+        for k, v in value.items():
+            if not isinstance(k, str) or _has_lone_surrogate(k):
+                raise _guard_err()
+            if k.lower() in FORBIDDEN_HANDOFF_KEYS:
+                raise _guard_err()
+            guard_handoff_string(k)
+            guard_handoff_value(v, _depth=_depth + 1)
+        return
+
+
+def guard_handoff_scope(scope: Any) -> None:
+    """Enforce zero-text/zero-path/zero-secret sentinels across a `HandoffScopeRef` instance."""
+    guard_handoff_string(getattr(scope, "kb_id", None))
+    old_doc = getattr(scope, "old_doc", None)
+    new_doc = getattr(scope, "new_doc", None)
+    meeting = getattr(scope, "meeting", None)
+    guard_handoff_string(getattr(old_doc, "doc_id", None))
+    guard_handoff_string(getattr(old_doc, "version", None))
+    guard_handoff_string(getattr(new_doc, "doc_id", None))
+    guard_handoff_string(getattr(new_doc, "version", None))
+    guard_handoff_string(getattr(meeting, "meeting_id", None))
+    guard_handoff_string(getattr(scope, "draft_version", None))
+
+
+def guard_handoff_candidates(items: tuple[Any, ...]) -> None:
+    """Enforce zero-text/zero-secret sentinels and controlled `gap_codes` on `HandoffCandidateSpec` items."""
+    for item in items:
+        guard_handoff_string(getattr(item, "section", None))
+        gaps = validate_gap_codes(getattr(item, "gap_codes", None), max_items=HANDOFF_MAX_GAP_CODES)
+        for g in gaps:
+            guard_handoff_string(g)
+        for ref in getattr(item, "old_refs", ()) or ():
+            guard_handoff_string(getattr(ref, "doc_id", None))
+            guard_handoff_string(getattr(ref, "chunk_id", None))
+        for ref in getattr(item, "new_refs", ()) or ():
+            guard_handoff_string(getattr(ref, "doc_id", None))
+            guard_handoff_string(getattr(ref, "chunk_id", None))
+        for mref in getattr(item, "meeting_refs", ()) or ():
+            guard_handoff_string(getattr(mref, "utterance_id", None))

@@ -20,6 +20,7 @@ from app.agent import is_w28_agent_build as _pkg_is_w28_agent_build
 from app.agent import is_w29_audit_build as _pkg_is_w29_audit_build
 from app.agent import is_w30_lineage_build as _pkg_is_w30_lineage_build
 from app.agent import is_w31_validation_build as _pkg_is_w31_validation_build
+from app.agent import is_w32_handoff_build as _pkg_is_w32_handoff_build
 
 AUDIT_MAX_CLAUSES = 120
 AUDIT_MAX_WEAK_CLUES = 3
@@ -27,6 +28,8 @@ PREPARE_MAX_SLOTS = 6
 LINEAGE_MAX_MEETINGS = 8
 LINEAGE_MAX_SLOTS = 64
 VALIDATION_MAX_CASES = 64
+HANDOFF_MAX_ITEMS = 64
+HANDOFF_PERMIT_TTL_SEC = 10
 
 CAPABILITIES_PAYLOAD: dict[str, object] = {
     "version": "w28.1",
@@ -76,10 +79,33 @@ W31_CAPABILITIES_PAYLOAD: dict[str, object] = {
     "validation_max_cases": VALIDATION_MAX_CASES,
 }
 
+W32_CAPABILITIES_PAYLOAD: dict[str, object] = {
+    "version": "w32.1",
+    "prepare": True,
+    "watch": True,
+    "max_topics": PREPARE_MAX_SLOTS,
+    "audit": True,
+    "audit_max_clauses": AUDIT_MAX_CLAUSES,
+    "audit_max_weak_clues": AUDIT_MAX_WEAK_CLUES,
+    "lineage": True,
+    "coach": True,
+    "lineage_max_meetings": LINEAGE_MAX_MEETINGS,
+    "lineage_max_slots": LINEAGE_MAX_SLOTS,
+    "checks": True,
+    "impact": True,
+    "validation_max_cases": VALIDATION_MAX_CASES,
+    "handoff": True,
+    "handoff_max_items": HANDOFF_MAX_ITEMS,
+    "handoff_permit_ttl_sec": HANDOFF_PERMIT_TTL_SEC,
+}
+
 SUPPORTED_KINDS: frozenset[str] = frozenset({"prepare"})
 SUPPORTED_KINDS_W29: frozenset[str] = frozenset({"prepare", "audit"})
 SUPPORTED_KINDS_W30: frozenset[str] = frozenset({"prepare", "audit", "lineage"})
 SUPPORTED_KINDS_W31: frozenset[str] = frozenset({"prepare", "audit", "lineage", "validation"})
+SUPPORTED_KINDS_W32: frozenset[str] = frozenset(
+    {"prepare", "audit", "lineage", "validation", "handoff"}
+)
 
 
 def is_w28_agent_build() -> bool:
@@ -100,6 +126,11 @@ def is_w30_lineage_build() -> bool:
 def is_w31_validation_build() -> bool:
     """Delegate to `app.agent.is_w31_validation_build()` (requires W28+W29+W30 + frozen PYZ `_w31_build_flags`)."""
     return _pkg_is_w31_validation_build()
+
+
+def is_w32_handoff_build() -> bool:
+    """Delegate to `app.agent.is_w32_handoff_build()` (requires W28..W31 + frozen PYZ `_w32_build_flags`)."""
+    return _pkg_is_w32_handoff_build()
 
 
 @dataclass(frozen=True)
@@ -153,7 +184,9 @@ class AssembledAgentRegistry:
     _descriptors: tuple[tuple[str, AssembledTaskDescriptor], ...]
     lineage_enabled: bool = False
     validation_enabled: bool = False
+    handoff_enabled: bool = False
     dependency_tracker: Any | None = None
+    handoff_receipt_store: Any | None = None
 
     def enabled_kinds(self) -> frozenset[str]:
         return frozenset(kind for kind, _ in self._descriptors)
@@ -171,6 +204,11 @@ class AssembledAgentRegistry:
         desc = self.get_descriptor(kind)
         if desc is None:
             return False
+        if kind == "handoff" and (
+            self.handoff_receipt_store is None
+            or getattr(self.handoff_receipt_store, "is_closed", False)
+        ):
+            return False
         return desc.is_available()
 
     def is_runtime_available(self) -> bool:
@@ -182,11 +220,15 @@ class AssembledAgentRegistry:
             return False
         if self.validation_enabled and not self.is_kind_available("validation"):
             return False
+        if self.handoff_enabled and not self.is_kind_available("handoff"):
+            return False
         return True
 
     def capabilities_payload(self) -> dict[str, object] | None:
         if not self.is_runtime_available():
             return None
+        if self.handoff_enabled:
+            return dict(W32_CAPABILITIES_PAYLOAD)
         if self.validation_enabled:
             return dict(W31_CAPABILITIES_PAYLOAD)
         if self.lineage_enabled:
@@ -202,6 +244,7 @@ class AssembledAgentRegistry:
             "audit_enabled": bool(self.audit_enabled),
             "lineage_enabled": bool(self.lineage_enabled),
             "validation_enabled": bool(self.validation_enabled),
+            "handoff_enabled": bool(self.handoff_enabled),
         }
         if self.audit_enabled:
             aud = self.get_descriptor("audit")
@@ -228,6 +271,18 @@ class AssembledAgentRegistry:
             )
             kwargs["validation_graph_factory"] = val.graph_factory if val is not None else None
             kwargs["dependency_tracker"] = self.dependency_tracker
+        if self.handoff_enabled:
+            hnd = self.get_descriptor("handoff")
+            kwargs["handoff_scope_verifier"] = hnd.scope_verifier if hnd is not None else None
+            kwargs["handoff_reread_scope_verifier"] = (
+                hnd.reread_scope_verifier if hnd is not None else None
+            )
+            kwargs["handoff_candidate_verifier"] = (
+                hnd.candidate_verifier if hnd is not None else None
+            )
+            kwargs["handoff_graph_factory"] = hnd.graph_factory if hnd is not None else None
+            kwargs["handoff_receipt_store"] = self.handoff_receipt_store
+            kwargs["dependency_tracker"] = self.dependency_tracker
         return kwargs
 
 
@@ -237,6 +292,7 @@ def assemble_agent_registry(
     audit_enabled: bool = False,
     lineage_enabled: bool = False,
     validation_enabled: bool = False,
+    handoff_enabled: bool = False,
     prepare_scope_verifier: Callable[..., Any] | None = None,
     prepare_candidate_verifier: Callable[..., Any] | None = None,
     prepare_graph_factory: Callable[..., Any] | None = None,
@@ -255,6 +311,12 @@ def assemble_agent_registry(
     validation_candidate_verifier: Callable[..., Any] | None = None,
     validation_graph_factory: Callable[..., Any] | None = None,
     validation_runtime_probe: Callable[[], bool] | None = None,
+    handoff_scope_verifier: Callable[..., Any] | None = None,
+    handoff_reread_scope_verifier: Callable[..., Any] | None = None,
+    handoff_candidate_verifier: Callable[..., Any] | None = None,
+    handoff_graph_factory: Callable[..., Any] | None = None,
+    handoff_runtime_probe: Callable[[], bool] | None = None,
+    handoff_receipt_store: Any | None = None,
     dependency_tracker: Any | None = None,
 ) -> AssembledAgentRegistry:
     """Construct the single immutable runtime descriptor set for enabled task kinds."""
@@ -262,17 +324,24 @@ def assemble_agent_registry(
     use_audit = bool(audit_enabled)
     use_lineage = bool(lineage_enabled)
     use_validation = bool(validation_enabled)
+    use_handoff = bool(handoff_enabled)
     if use_audit and not use_prepare:
         raise ValueError("audit cannot be enabled without prepare")
     if use_lineage and not (use_prepare and use_audit):
         raise ValueError("lineage cannot be enabled without prepare and audit")
     if use_validation and not (use_prepare and use_audit and use_lineage):
         raise ValueError("validation cannot be enabled without prepare, audit, and lineage")
+    if use_handoff and not (use_prepare and use_audit and use_lineage and use_validation):
+        raise ValueError("handoff cannot be enabled without prepare, audit, lineage, and validation")
 
     version = (
-        "w31.1"
-        if use_validation
-        else ("w30.1" if use_lineage else ("w29.1" if use_audit else "w28.1"))
+        "w32.1"
+        if use_handoff
+        else (
+            "w31.1"
+            if use_validation
+            else ("w30.1" if use_lineage else ("w29.1" if use_audit else "w28.1"))
+        )
     )
     items: list[tuple[str, AssembledTaskDescriptor]] = []
     if use_prepare:
@@ -337,13 +406,31 @@ def assemble_agent_registry(
                 ),
             )
         )
+    if use_handoff:
+        items.append(
+            (
+                "handoff",
+                AssembledTaskDescriptor(
+                    kind="handoff",
+                    version="w32.1",
+                    max_slots=HANDOFF_MAX_ITEMS,
+                    scope_verifier=handoff_scope_verifier,
+                    candidate_verifier=handoff_candidate_verifier,
+                    graph_factory=handoff_graph_factory,
+                    runtime_probe=handoff_runtime_probe,
+                    reread_scope_verifier=handoff_reread_scope_verifier,
+                ),
+            )
+        )
     return AssembledAgentRegistry(
         prepare_enabled=use_prepare,
         audit_enabled=use_audit,
         _descriptors=tuple(items),
         lineage_enabled=use_lineage,
         validation_enabled=use_validation,
-        dependency_tracker=dependency_tracker if (use_lineage or use_validation) else None,
+        handoff_enabled=use_handoff,
+        dependency_tracker=dependency_tracker if (use_lineage or use_validation or use_handoff) else None,
+        handoff_receipt_store=handoff_receipt_store if use_handoff else None,
     )
 
 
@@ -353,6 +440,7 @@ def get_registered_entry(
     audit_enabled: bool | None = None,
     lineage_enabled: bool | None = None,
     validation_enabled: bool | None = None,
+    handoff_enabled: bool | None = None,
 ) -> AgentRegistryEntry | None:
     use_audit = is_w29_audit_build() if audit_enabled is None else bool(audit_enabled)
     use_lineage = (
@@ -365,10 +453,19 @@ def get_registered_entry(
         if use_lineage
         else False
     )
-    version = (
-        "w31.1"
+    use_handoff = (
+        (is_w32_handoff_build() if handoff_enabled is None else bool(handoff_enabled))
         if use_validation
-        else ("w30.1" if use_lineage else ("w29.1" if use_audit else "w28.1"))
+        else False
+    )
+    version = (
+        "w32.1"
+        if use_handoff
+        else (
+            "w31.1"
+            if use_validation
+            else ("w30.1" if use_lineage else ("w29.1" if use_audit else "w28.1"))
+        )
     )
     if kind == "prepare":
         return AgentRegistryEntry(kind="prepare", version=version)
@@ -378,6 +475,8 @@ def get_registered_entry(
         return AgentRegistryEntry(kind="lineage", version="w30.1")
     if kind == "validation" and use_validation:
         return AgentRegistryEntry(kind="validation", version="w31.1")
+    if kind == "handoff" and use_handoff:
+        return AgentRegistryEntry(kind="handoff", version="w32.1")
     return None
 
 
@@ -386,6 +485,7 @@ def get_capabilities_payload(
     audit_enabled: bool | None = None,
     lineage_enabled: bool | None = None,
     validation_enabled: bool | None = None,
+    handoff_enabled: bool | None = None,
 ) -> dict[str, object]:
     use_audit = is_w29_audit_build() if audit_enabled is None else bool(audit_enabled)
     use_lineage = (
@@ -398,6 +498,13 @@ def get_capabilities_payload(
         if use_lineage
         else False
     )
+    use_handoff = (
+        (is_w32_handoff_build() if handoff_enabled is None else bool(handoff_enabled))
+        if use_validation
+        else False
+    )
+    if use_handoff:
+        return dict(W32_CAPABILITIES_PAYLOAD)
     if use_validation:
         return dict(W31_CAPABILITIES_PAYLOAD)
     if use_lineage:

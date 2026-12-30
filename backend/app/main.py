@@ -170,6 +170,7 @@ def create_app(
     w29_audit_enabled: bool | None = None,
     w30_lineage_enabled: bool | None = None,
     w31_validation_enabled: bool | None = None,
+    w32_handoff_enabled: bool | None = None,
 ) -> FastAPI:
     """Create and wire the Meeting Copilot FastAPI application."""
     runtime_config = config or RuntimeConfig.from_env()
@@ -245,6 +246,24 @@ def create_app(
             w31_enabled = bool(is_w31_validation_build())
     else:
         w31_enabled = bool(w31_validation_enabled)
+    if not (w28_enabled and w29_enabled and w30_enabled and w31_enabled):
+        if w32_handoff_enabled is True:
+            raise ConfigError(
+                "Wave 32 handoff requires Wave 28 agent, Wave 29 audit, Wave 30 lineage, and Wave 31 validation modes"
+            )
+        w32_enabled = False
+    elif w32_handoff_enabled is None:
+        try:
+            from app.agent import is_w32_handoff_build
+        except ModuleNotFoundError as exc:
+            if exc.name == "app.agent":
+                w32_enabled = False
+            else:
+                raise
+        else:
+            w32_enabled = bool(is_w32_handoff_build())
+    else:
+        w32_enabled = bool(w32_handoff_enabled)
     if w28_enabled and (candidate or official):
         raise ConfigError("Wave 28 agent cannot run alongside J4 memory mode")
     database = Database(runtime_config.db_path, decision_memory=protected,
@@ -271,6 +290,7 @@ def create_app(
         memory = Memory(database)
 
     w30_tracker_holder: list[object] = []
+    w32_receipt_holder: list[object] = []
 
     def on_delete(mid: str) -> None:
         if memory is not None:
@@ -278,6 +298,8 @@ def create_app(
         explain_service.invalidate_meeting(mid)
         if w30_tracker_holder:
             w30_tracker_holder[0].invalidate_meeting(mid)  # type: ignore[attr-defined]
+        if w32_receipt_holder:
+            w32_receipt_holder[0].revoke_meeting(mid)  # type: ignore[attr-defined]
 
     v1enh_service = V1EnhService(
         v1enh_repo=v1enh_repo,
@@ -365,6 +387,7 @@ def create_app(
     w28_registry = None
     w28_runner = None
     w30_tracker = None
+    w32_receipt_store = None
     if w28_enabled:
         from app.agent.prepare import create_prepare_graph, probe_prepare_runtime
         from app.agent.registry import assemble_agent_registry
@@ -395,6 +418,7 @@ def create_app(
                 list_meeting_utterances=realtime_service.list_meeting_utterances,
             )
             validation_kwargs: dict[str, object] = {}
+            handoff_kwargs: dict[str, object] = {}
             if w31_enabled:
                 from app.agent.scope import ReadOnlyValidationScopeAdapter
                 from app.agent.tasks.validation import (
@@ -417,6 +441,32 @@ def create_app(
                     "validation_graph_factory": create_validation_graph,
                     "validation_runtime_probe": probe_validation_runtime,
                 }
+                if w32_enabled:
+                    from app.agent.receipts import HandoffReceiptStore
+                    from app.agent.scope import ReadOnlyHandoffScopeAdapter
+                    from app.agent.tasks.handoff import (
+                        create_handoff_graph,
+                        probe_handoff_runtime,
+                    )
+
+                    w32_receipt_store = HandoffReceiptStore()
+                    w32_receipt_holder.append(w32_receipt_store)
+                    w32_scope = ReadOnlyHandoffScopeAdapter(
+                        list_meetings=v1enh_service.list_meetings,
+                        list_meeting_utterances=realtime_service.list_meeting_utterances,
+                        list_knowledge_bases=kb_service.list_kbs,
+                        list_kb_documents=kb_service.list_documents,
+                        get_document_detail=kb_service.get_document_preview,
+                    )
+                    handoff_kwargs = {
+                        "handoff_enabled": True,
+                        "handoff_scope_verifier": w32_scope.verify_scope,
+                        "handoff_reread_scope_verifier": w32_scope.verify_reread_scope,
+                        "handoff_candidate_verifier": w32_scope.verify_candidates,
+                        "handoff_graph_factory": create_handoff_graph,
+                        "handoff_runtime_probe": probe_handoff_runtime,
+                        "handoff_receipt_store": w32_receipt_store,
+                    }
             w28_registry = assemble_agent_registry(
                 prepare_enabled=True,
                 audit_enabled=True,
@@ -436,6 +486,7 @@ def create_app(
                 lineage_runtime_probe=probe_lineage_runtime,
                 dependency_tracker=w30_tracker,
                 **validation_kwargs,  # type: ignore[arg-type]
+                **handoff_kwargs,  # type: ignore[arg-type]
             )
         elif w29_enabled:
             from app.agent.scope import ReadOnlyAuditScopeAdapter
@@ -551,6 +602,7 @@ def create_app(
     app.state.w28_agent_registry = w28_registry
     app.state.w28_agent_runner = w28_runner
     app.state.w30_dependency_tracker = w30_tracker
+    app.state.w32_handoff_receipt_store = w32_receipt_store
     app.state.started_at = time.monotonic()
 
     cors_allow_headers = ["Content-Type", "X-MC-Token", "Accept"]

@@ -45,6 +45,14 @@ VALIDATION_MAX_GAP_CODES = 8
 VALIDATION_CATEGORIES: frozenset[str] = frozenset({"positive", "boundary", "exception", "pending"})
 VALIDATION_RESUME_ACTIONS: frozenset[str] = frozenset({"reselect", "keep_pending", "cancel"})
 
+HANDOFF_MAX_ITEMS = 64
+HANDOFF_MAX_REFS_PER_KIND = 32
+HANDOFF_MAX_GAP_CODES = 8
+HANDOFF_PERMIT_TTL_SEC = 10
+HANDOFF_SECTIONS: frozenset[str] = frozenset({"goal", "rule", "acceptance", "pending"})
+HANDOFF_ACTIONS: frozenset[str] = frozenset({"issue_copy_permit", "reselect", "cancel"})
+HANDOFF_ALLOWED_DRAFT_VERSIONS: frozenset[str] = frozenset({"v3", "v4"})
+
 
 class TaskState(str, Enum):
     CREATED = "CREATED"
@@ -218,6 +226,27 @@ class ValidationCandidateSpec:
 
 
 @dataclass(frozen=True)
+class HandoffScopeRef:
+    kb_id: str
+    old_doc: AuditDocRef
+    meeting: PrepareScopeRef
+    new_doc: AuditDocRef
+    draft_version: Literal["v3", "v4"]
+
+
+@dataclass(frozen=True)
+class HandoffCandidateSpec:
+    slot: int
+    section: Literal["goal", "rule", "acceptance", "pending"]
+    verified: bool
+    user_edited: bool
+    old_refs: tuple[AuditDocCitationRef, ...]
+    meeting_refs: tuple[CandidateRef, ...]
+    new_refs: tuple[AuditDocCitationRef, ...]
+    gap_codes: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class CreateTaskResult:
     task_id: str
     generation: int
@@ -342,6 +371,42 @@ class ValidationResumedResult:
             "action": self.action,
             "pending_slots": list(self.pending_slots),
         }
+
+
+@dataclass(frozen=True)
+class CopyPermitSpec:
+    receipt_id: str
+    expires_in_sec: int
+    preview_digest: str
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "receipt_id": self.receipt_id,
+            "expires_in_sec": int(self.expires_in_sec),
+            "preview_digest": self.preview_digest,
+        }
+
+
+@dataclass(frozen=True)
+class HandoffResumedResult:
+    task_id: str
+    generation: int
+    state: Literal["DONE", "CANCELLED"]
+    action: Literal["issue_copy_permit", "reselect", "cancel"]
+    pending_slots: tuple[int, ...]
+    copy_permit: CopyPermitSpec | None = None
+
+    def to_dict(self) -> dict[str, object]:
+        out: dict[str, object] = {
+            "task_id": self.task_id,
+            "generation": self.generation,
+            "state": self.state,
+            "action": self.action,
+            "pending_slots": list(self.pending_slots),
+        }
+        if self.state == "DONE" and self.copy_permit is not None:
+            out["copy_permit"] = self.copy_permit.to_dict()
+        return out
 
 
 @dataclass(frozen=True)

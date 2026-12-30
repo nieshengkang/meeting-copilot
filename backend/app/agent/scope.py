@@ -21,6 +21,11 @@ from typing import Any
 import unicodedata
 
 from app.agent.state import (
+    HANDOFF_ALLOWED_DRAFT_VERSIONS,
+    HANDOFF_MAX_GAP_CODES,
+    HANDOFF_MAX_ITEMS,
+    HANDOFF_MAX_REFS_PER_KIND,
+    HANDOFF_SECTIONS,
     LINEAGE_MAX_PRIOR,
     LINEAGE_MAX_REFS_PER_SLOT,
     LINEAGE_MAX_SLOTS,
@@ -33,6 +38,8 @@ from app.agent.state import (
     AgentError,
     AgentErrorCode,
     CandidateSpec,
+    HandoffCandidateSpec,
+    HandoffScopeRef,
     LineageCandidateSpec,
     LineageScopeRef,
     PrepareScopeRef,
@@ -1394,8 +1401,8 @@ def verify_validation_candidate_citations(
                 raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
 
 
-class ReadOnlyValidationScopeAdapter:
-    """Bounded read-only verifier for Wave 31 `kind="validation"` three-role scopes."""
+class _ThreeRoleScopeAdapterBase:
+    """Shared bounded read-only three-role reader for Wave 31 validation and Wave 32 handoff."""
 
     def __init__(
         self,
@@ -1432,15 +1439,22 @@ class ReadOnlyValidationScopeAdapter:
         except asyncio.TimeoutError as exc:
             raise AgentError(504, AgentErrorCode.AGENT_TIMEOUT) from exc
 
-    async def read_and_verify(
+    async def _read_three_role_materials(
         self,
-        scope: ValidationScopeRef,
-        expected_snapshot: str,
+        scope: ValidationScopeRef | HandoffScopeRef,
         deadline_ms: float,
         *,
-        is_reread: bool = False,
-    ) -> VerifiedValidationSnapshot:
-        validate_validation_scope_ref(scope)
+        is_reread: bool,
+    ) -> tuple[
+        list[object],
+        list[object],
+        list[object],
+        frozenset[str],
+        frozenset[str],
+        tuple[str, ...],
+        int,
+        int,
+    ]:
         now_ms = _to_epoch_ms(self._utc_now())
 
         # 1. Verify KB exists, is enabled, and is not mock.
@@ -1649,7 +1663,7 @@ class ReadOnlyValidationScopeAdapter:
         if total_utf16 > VALIDATION_MAX_TOTAL_UTF16_UNITS:
             raise AgentError(413, AgentErrorCode.AGENT_TOO_LARGE)
 
-        # w31.1 7-element meeting_proj: [meeting_id, offset, title, started_at, ended_at, row_count, rows]
+        # 7-element meeting_proj: [meeting_id, offset, title, started_at, ended_at, row_count, rows]
         meeting_proj: list[object] = [
             scope.meeting.meeting_id,
             scope.meeting.offset,
@@ -1659,6 +1673,42 @@ class ReadOnlyValidationScopeAdapter:
             len(meeting_rows),
             meeting_rows,
         ]
+        return (
+            old_doc_proj,
+            meeting_proj,
+            new_doc_proj,
+            frozenset(old_chunk_ids),
+            frozenset(new_chunk_ids),
+            tuple(utt_ids),
+            total_chunks,
+            total_utf16,
+        )
+
+
+class ReadOnlyValidationScopeAdapter(_ThreeRoleScopeAdapterBase):
+    """Bounded read-only verifier for Wave 31 `kind="validation"` three-role scopes."""
+
+    async def read_and_verify(
+        self,
+        scope: ValidationScopeRef,
+        expected_snapshot: str,
+        deadline_ms: float,
+        *,
+        is_reread: bool = False,
+    ) -> VerifiedValidationSnapshot:
+        validate_validation_scope_ref(scope)
+        (
+            old_doc_proj,
+            meeting_proj,
+            new_doc_proj,
+            old_chunk_ids,
+            new_chunk_ids,
+            utt_ids,
+            total_chunks,
+            total_utf16,
+        ) = await self._read_three_role_materials(
+            scope, deadline_ms, is_reread=is_reread
+        )
         digest = compute_w31_canonical_digest(
             kb_id=scope.kb_id,
             old_doc_proj=old_doc_proj,
@@ -1672,9 +1722,9 @@ class ReadOnlyValidationScopeAdapter:
             digest=digest,
             old_doc_id=scope.old_doc.doc_id,
             new_doc_id=scope.new_doc.doc_id,
-            old_chunk_ids=frozenset(old_chunk_ids),
-            new_chunk_ids=frozenset(new_chunk_ids),
-            utterance_ids=tuple(utt_ids),
+            old_chunk_ids=old_chunk_ids,
+            new_chunk_ids=new_chunk_ids,
+            utterance_ids=utt_ids,
             total_chunks=total_chunks,
             total_utf16_units=total_utf16,
         )
@@ -1712,3 +1762,254 @@ class ReadOnlyValidationScopeAdapter:
             scope, expected_snapshot, deadline_ms, is_reread=True
         )
         verify_validation_candidate_citations(items, verified)
+
+
+# ---------------------------------------------------------------------------
+# Wave 32 — Three-role `w32.1` canonical digest & read-only handoff adapter
+# ---------------------------------------------------------------------------
+
+HANDOFF_CANONICAL_VERSION = "w32.1"
+HANDOFF_MAX_DOC_CHUNKS = AUDIT_MAX_DOC_CHUNKS
+HANDOFF_MAX_TOTAL_UTF16_UNITS = AUDIT_MAX_TOTAL_UTF16_UNITS
+HandoffScopeSpec = HandoffScopeRef
+
+
+def validate_handoff_scope_ref(scope: Any) -> None:
+    """Validate `HandoffScopeRef` structure, `draft_version`, mutual exclusion, and guards."""
+    if not isinstance(scope, HandoffScopeRef):
+        raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+    if not isinstance(scope.kb_id, str) or not _ID_RE.fullmatch(scope.kb_id):
+        raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+    if not isinstance(scope.old_doc.doc_id, str) or not _ID_RE.fullmatch(scope.old_doc.doc_id):
+        raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+    if not isinstance(scope.new_doc.doc_id, str) or not _ID_RE.fullmatch(scope.new_doc.doc_id):
+        raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+    if scope.old_doc.doc_id == scope.new_doc.doc_id:
+        raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+    if not isinstance(scope.old_doc.version, str) or has_lone_surrogate(scope.old_doc.version):
+        raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+    if not isinstance(scope.new_doc.version, str) or has_lone_surrogate(scope.new_doc.version):
+        raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+    if not isinstance(scope.draft_version, str) or scope.draft_version not in HANDOFF_ALLOWED_DRAFT_VERSIONS:
+        raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+    validate_scope_ref(scope.meeting)
+    # Lazy-import Wave 32 guards so W28/W29/W30 frozen builds never import `app.agent.guards`.
+    from app.agent.guards import guard_handoff_scope
+
+    guard_handoff_scope(scope)
+
+
+def canonical_handoff_digest(
+    *,
+    kb_id: str,
+    old_doc_proj: list[object],
+    meeting_proj: list[object],
+    new_doc_proj: list[object],
+    draft_version: str,
+) -> str:
+    """Compute exact `w32.1` SHA-256 digest matching `HANDOFF_HTTP.md §2`."""
+    return compute_canonical_digest(
+        [HANDOFF_CANONICAL_VERSION, kb_id, old_doc_proj, meeting_proj, new_doc_proj, draft_version]
+    )
+
+
+compute_w32_canonical_digest = canonical_handoff_digest
+
+
+@dataclass(frozen=True)
+class VerifiedHandoffSnapshot:
+    digest: str
+    old_doc_id: str
+    new_doc_id: str
+    old_chunk_ids: frozenset[str]
+    new_chunk_ids: frozenset[str]
+    utterance_ids: tuple[str, ...]
+    total_chunks: int
+    total_utf16_units: int
+    draft_version: str
+
+
+def _validate_handoff_candidate_structure(
+    items: tuple[HandoffCandidateSpec, ...],
+    *,
+    old_doc_id: str,
+    new_doc_id: str,
+) -> None:
+    """Validate handoff candidate slots, anti-trust contradiction, refs uniqueness, and guards."""
+    from app.agent.guards import guard_handoff_candidates, validate_gap_codes
+
+    if not items or len(items) > HANDOFF_MAX_ITEMS:
+        raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+    guard_handoff_candidates(items)
+
+    for idx, item in enumerate(items, start=1):
+        if item.slot != idx:
+            raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+        if item.section not in HANDOFF_SECTIONS:
+            raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+        if not isinstance(item.verified, bool) or not isinstance(item.user_edited, bool):
+            raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+
+        gaps = validate_gap_codes(item.gap_codes, max_items=HANDOFF_MAX_GAP_CODES)
+        if (
+            len(item.old_refs) > HANDOFF_MAX_REFS_PER_KIND
+            or len(item.meeting_refs) > HANDOFF_MAX_REFS_PER_KIND
+            or len(item.new_refs) > HANDOFF_MAX_REFS_PER_KIND
+        ):
+            raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+
+        has_any_ref = bool(item.old_refs or item.meeting_refs or item.new_refs)
+        if item.verified and (item.section == "pending" or bool(gaps) or not has_any_ref):
+            raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+        if not has_any_ref and not (item.section == "pending" and (not item.verified) and bool(gaps)):
+            raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+
+        seen_old: set[tuple[str, str]] = set()
+        for ref in item.old_refs:
+            if (
+                not isinstance(ref.doc_id, str)
+                or not _ID_RE.fullmatch(ref.doc_id)
+                or not isinstance(ref.chunk_id, str)
+                or not _ID_RE.fullmatch(ref.chunk_id)
+                or ref.doc_id != old_doc_id
+            ):
+                raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+            key = (ref.doc_id, ref.chunk_id)
+            if key in seen_old:
+                raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+            seen_old.add(key)
+
+        seen_new: set[tuple[str, str]] = set()
+        for ref in item.new_refs:
+            if (
+                not isinstance(ref.doc_id, str)
+                or not _ID_RE.fullmatch(ref.doc_id)
+                or not isinstance(ref.chunk_id, str)
+                or not _ID_RE.fullmatch(ref.chunk_id)
+                or ref.doc_id != new_doc_id
+            ):
+                raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+            key = (ref.doc_id, ref.chunk_id)
+            if key in seen_new:
+                raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+            seen_new.add(key)
+
+        seen_mrefs: set[tuple[int, str]] = set()
+        for mref in item.meeting_refs:
+            if (
+                not isinstance(mref.row, int)
+                or isinstance(mref.row, bool)
+                or mref.row < 0
+                or mref.row >= MAX_UTTERANCES
+                or not isinstance(mref.utterance_id, str)
+                or not _ID_RE.fullmatch(mref.utterance_id)
+            ):
+                raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+            mkey = (mref.row, mref.utterance_id)
+            if mkey in seen_mrefs:
+                raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+            seen_mrefs.add(mkey)
+
+
+def verify_handoff_candidate_citations(
+    items: tuple[HandoffCandidateSpec, ...],
+    verified: VerifiedHandoffSnapshot,
+) -> None:
+    """Enforce closed roles, chunk/utterance ownership, slot contiguity, and anti-trust rules."""
+    _validate_handoff_candidate_structure(
+        items,
+        old_doc_id=verified.old_doc_id,
+        new_doc_id=verified.new_doc_id,
+    )
+    total_rows = len(verified.utterance_ids)
+    for item in items:
+        for ref in item.old_refs:
+            if ref.doc_id != verified.old_doc_id or ref.chunk_id not in verified.old_chunk_ids:
+                raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+        for ref in item.new_refs:
+            if ref.doc_id != verified.new_doc_id or ref.chunk_id not in verified.new_chunk_ids:
+                raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+        for mref in item.meeting_refs:
+            if mref.row < 0 or mref.row >= total_rows or verified.utterance_ids[mref.row] != mref.utterance_id:
+                raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+
+
+class ReadOnlyHandoffScopeAdapter(_ThreeRoleScopeAdapterBase):
+    """Bounded read-only verifier for Wave 32 `kind="handoff"` three-role scopes."""
+
+    async def read_and_verify(
+        self,
+        scope: HandoffScopeRef,
+        expected_snapshot: str,
+        deadline_ms: float,
+        *,
+        is_reread: bool = False,
+    ) -> VerifiedHandoffSnapshot:
+        validate_handoff_scope_ref(scope)
+        (
+            old_doc_proj,
+            meeting_proj,
+            new_doc_proj,
+            old_chunk_ids,
+            new_chunk_ids,
+            utt_ids,
+            total_chunks,
+            total_utf16,
+        ) = await self._read_three_role_materials(
+            scope, deadline_ms, is_reread=is_reread
+        )
+        digest = canonical_handoff_digest(
+            kb_id=scope.kb_id,
+            old_doc_proj=old_doc_proj,
+            meeting_proj=meeting_proj,
+            new_doc_proj=new_doc_proj,
+            draft_version=scope.draft_version,
+        )
+        if digest != expected_snapshot:
+            raise AgentError(409, AgentErrorCode.AGENT_STALE)
+
+        return VerifiedHandoffSnapshot(
+            digest=digest,
+            old_doc_id=scope.old_doc.doc_id,
+            new_doc_id=scope.new_doc.doc_id,
+            old_chunk_ids=old_chunk_ids,
+            new_chunk_ids=new_chunk_ids,
+            utterance_ids=utt_ids,
+            total_chunks=total_chunks,
+            total_utf16_units=total_utf16,
+            draft_version=scope.draft_version,
+        )
+
+    async def verify_scope(
+        self,
+        scope: HandoffScopeRef,
+        expected_snapshot: str,
+        deadline_ms: float,
+    ) -> None:
+        await self.read_and_verify(scope, expected_snapshot, deadline_ms, is_reread=False)
+
+    async def verify_reread_scope(
+        self,
+        scope: HandoffScopeRef,
+        expected_snapshot: str,
+        deadline_ms: float,
+    ) -> None:
+        await self.read_and_verify(scope, expected_snapshot, deadline_ms, is_reread=True)
+
+    async def verify_candidates(
+        self,
+        scope: HandoffScopeRef,
+        expected_snapshot: str,
+        items: tuple[HandoffCandidateSpec, ...],
+        deadline_ms: float,
+    ) -> None:
+        validate_handoff_scope_ref(scope)
+        _validate_handoff_candidate_structure(
+            items,
+            old_doc_id=scope.old_doc.doc_id,
+            new_doc_id=scope.new_doc.doc_id,
+        )
+        verified = await self.read_and_verify(
+            scope, expected_snapshot, deadline_ms, is_reread=True
+        )
+        verify_handoff_candidate_citations(items, verified)
