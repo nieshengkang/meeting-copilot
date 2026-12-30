@@ -1,0 +1,327 @@
+{
+  "schema": "w31.expected.v1",
+  "synthetic_only": true,
+  "not_b3_holdout": true,
+  "real_user_data_linkage": "NONE",
+  "cases_path": "e2e/fixtures/w31/cases.json",
+  "cases_sha256_lf": "87da87a8730a28a8bbdc2afd61ed9563005f8faeec4c47f8a6a7fece2d5983a5",
+  "scenarios": {
+    "benchmark_v4": {
+      "total_count": 5,
+      "determinable_count": 3,
+      "pending_supplement_count": 2,
+      "complete_four_tuple_determinable_count": 3,
+      "determinable_rate": 0.6,
+      "four_tuple_complete_rate": 1.0,
+      "dual_rates_distinct": true,
+      "filter_sums_match": true,
+      "execution_status": "not_executed",
+      "execution_status_label": "未执行",
+      "forbidden_execution_hits": 0,
+      "all_determinable_refs_reachable": true,
+      "weak_clue_ref_hits_in_determinable": 0,
+      "cases": {
+        "case-normal-18m-unpaid": {
+          "category": "positive",
+          "determinability": "determinable",
+          "expected_outcome": "keep_waiting",
+          "four_tuple_complete": true
+        },
+        "case-seckill-15m-expired-unpaid": {
+          "category": "boundary",
+          "determinability": "determinable",
+          "expected_outcome": "close_order",
+          "four_tuple_complete": true
+        },
+        "case-callback-delay-paid-query": {
+          "category": "exception",
+          "determinability": "determinable",
+          "expected_outcome": "keep_order",
+          "four_tuple_complete": true
+        },
+        "case-payment-unknown-processing": {
+          "category": "pending",
+          "determinability": "pending_supplement",
+          "expected_outcome": "pending_supplement",
+          "required_gap_code": "missing_retry_rule"
+        },
+        "case-stock-order-unpaid-transition": {
+          "category": "pending",
+          "determinability": "pending_supplement",
+          "expected_outcome": "pending_supplement",
+          "required_gap_code": "missing_stock_transition"
+        }
+      }
+    },
+    "sensitivity": {
+      "without_25_14": {
+        "determinable_count": 1,
+        "pending_supplement_count": 4,
+        "required_gap_code": "missing_paired_meeting_evidence"
+      },
+      "without_25_47": {
+        "determinable_count": 1,
+        "pending_supplement_count": 4,
+        "required_gap_code": "missing_payment_check_step"
+      },
+      "with_v3": {
+        "determinable_count": 0,
+        "pending_supplement_count": 5,
+        "audit_ok": false,
+        "required_audit_reason": "zero_determinable_denominator"
+      }
+    },
+    "callback_branches": {
+      "paid_with_delay": {
+        "payment_state": "paid",
+        "determinability": "determinable",
+        "expected_outcome": "keep_order"
+      },
+      "delay_without_paid": {
+        "payment_state": "payment_unknown",
+        "determinability": "pending_supplement",
+        "required_gap_code": "missing_retry_rule"
+      }
+    },
+    "counterexample_downgrades": {
+      "weak_clues_only": {
+        "determinable_count": 0,
+        "pending_supplement_count": 5,
+        "weak_probe_blocked": true
+      },
+      "assumed_only": {
+        "determinability": "pending_supplement",
+        "required_gap_code": "assumed_hypothesis_forbidden"
+      },
+      "missing_comparator": {
+        "determinability": "pending_supplement",
+        "required_gap_code": "missing_comparator"
+      },
+      "missing_timer_origin": {
+        "determinability": "pending_supplement",
+        "required_gap_code": "missing_timer_origin"
+      },
+      "polarity_conflict": {
+        "determinability": "pending_supplement",
+        "required_gap_code": "opposite_polarity_conflict"
+      }
+    },
+    "dedup": {
+      "raw_count": 4,
+      "total_dedup_count": 3,
+      "merged_source_count": 2,
+      "merged_ref_count": 3,
+      "filter_sums_match": true
+    },
+    "dual_rate_separation": {
+      "total_dedup_count": 4,
+      "determinable_count": 3,
+      "complete_four_tuple_determinable_count": 2,
+      "determinable_rate": 0.75,
+      "four_tuple_complete_rate_max": 0.67,
+      "audit_ok": false,
+      "required_audit_reason": "incomplete_four_tuple_on_determinable"
+    },
+    "invalid_sets": {
+      "empty_audit_ok": false,
+      "empty_reason": "empty_case_set",
+      "all_blank_audit_ok": false,
+      "all_blank_reason": "all_blank_cases",
+      "forbidden_label_audit_ok": false,
+      "forbidden_label_reason": "forbidden_execution_status",
+      "contradictory_pending_audit_ok": false,
+      "contradictory_pending_reason": "pending_category_marked_determinable"
+    }
+  },
+  "impact": {
+    "disclaimer": "代码行存在不证明已在生产被调用",
+    "forbidden_claim_hits": 0,
+    "categories": [
+      "timeout_constant",
+      "payment_status_query",
+      "inventory_release"
+    ],
+    "authorized_three_snippets": {
+      "located_count": 3,
+      "weak_hint_count": 0,
+      "unlocated_count": 0,
+      "has_code_evidence": true
+    },
+    "no_code_modes": [
+      "unavailable",
+      "unrequested",
+      "denied",
+      "revoked",
+      "stale"
+    ],
+    "downgrades": {
+      "comment_and_string": {
+        "status": "weak_hint",
+        "is_valid_code_evidence": false,
+        "located_count": 0
+      },
+      "docstring_trick": {
+        "status": "weak_hint",
+        "is_valid_code_evidence": false,
+        "located_count": 0
+      },
+      "unrelated_objects": {
+        "status": "unlocated",
+        "is_valid_code_evidence": false,
+        "located_count": 0,
+        "rejected_files_count": 3
+      },
+      "same_name_unrelated_file": {
+        "status": "unlocated",
+        "is_valid_code_evidence": false,
+        "located_count": 0
+      },
+      "revoke_and_stale_zeroing": {
+        "code_lines_after_revoke": 0,
+        "code_lines_after_stale": 0,
+        "display_names_after_revoke": 0,
+        "display_names_after_stale": 0
+      }
+    },
+    "flow_v4_lock": {
+      "v4_preserved_across_round_trip": true,
+      "silent_fallback_to_v3": false,
+      "revoke_clears_trial_handles_and_code": true
+    }
+  },
+  "desktop_security": {
+    "max_files": 5,
+    "max_file_bytes": 262144,
+    "max_total_bytes": 1048576,
+    "max_matches_per_file": 3,
+    "max_window_lines": 7,
+    "max_snippet_chars": 1200,
+    "non_false_positive_authorized": true,
+    "rejection_classes_verified": 14,
+    "required_rejected_classes": [
+      "rule1_cancel_or_decline",
+      "rule2_path_or_unknown_key",
+      "rule3_dir_or_non_regular",
+      "rule4_symlink_or_junction",
+      "rule5_unc_device_reserved_ads_alias",
+      "rule6_non_local_path",
+      "rule7_hidden_or_dot_dir",
+      "rule8_sensitive_name_or_content",
+      "rule9_binary_or_invalid_utf8",
+      "rule10_quota_exceeded",
+      "rule11_disallowed_or_double_ext",
+      "rule12_toctou_stale",
+      "rule13_cross_window_or_unfocused",
+      "rule14_lifecycle_power_revoke"
+    ],
+    "toctou_stale_code": "stale",
+    "revoke_code": "revoked",
+    "residual_limits": {
+      "DRIVE_FIXED": "RESIDUAL_LIMIT / NOT_ENFORCED_WITHOUT_NATIVE_API",
+      "FILE_ATTRIBUTE_HIDDEN": "RESIDUAL_LIMIT / NOT_ENFORCED_WITHOUT_NATIVE_API"
+    },
+    "default_build_w31_channel_leaks": 0,
+    "floating_splash_file_bridge_leaks": 0,
+    "unselected_decoy_opens": 0,
+    "unselected_decoy_reads": 0
+  },
+  "traps": {
+    "auto_file_writes": 0,
+    "subprocess_execs": 0,
+    "outbound_network_hits": 0,
+    "llm_hits": 0,
+    "tracing_hits": 0,
+    "j4_reads": 0,
+    "j4_writes": 0,
+    "backend_code_leaks": 0,
+    "backend_path_leaks": 0,
+    "backend_grant_id_leaks": 0,
+    "backend_checkpoint_leaks": 0,
+    "backend_log_leaks": 0,
+    "local_storage_writes": 0
+  },
+  "variants": {
+    "ordinary": {
+      "capabilities_status": 404,
+      "tasks_status": 404,
+      "vite_w31_validation": false,
+      "vite_w31_local_files": false,
+      "default_electron_w31_leaks": 0
+    },
+    "production": {
+      "vite_w31_validation": false,
+      "vite_w31_local_files": false
+    },
+    "w28_only": {
+      "capabilities_status": 200,
+      "version": "w28.1",
+      "validation_task_status": 404,
+      "validation_error_code": "NOT_FOUND",
+      "vite_w31_validation": false,
+      "vite_w31_local_files": false
+    },
+    "w29_only": {
+      "capabilities_status": 200,
+      "version": "w29.1",
+      "validation_task_status": 404,
+      "validation_error_code": "NOT_FOUND",
+      "vite_w31_validation": false,
+      "vite_w31_local_files": false
+    },
+    "w30_only": {
+      "capabilities_status": 200,
+      "version": "w30.1",
+      "validation_task_status": 404,
+      "validation_error_code": "NOT_FOUND",
+      "vite_w31_validation": false,
+      "vite_w31_local_files": false
+    },
+    "w31": {
+      "capabilities_status": 200,
+      "version": "w31.1",
+      "capabilities_field_count": 14,
+      "has_local_files_field": false,
+      "vite_w31_validation": true,
+      "vite_w31_local_files": false,
+      "create_invalid_scope_status": 422,
+      "create_too_large_status": 413,
+      "create_stale_status": 409,
+      "guard_reject_status": 422,
+      "guard_empty_details": true,
+      "guard_zero_echo": true,
+      "contradiction_status": 422,
+      "resume_keep_pending_state": "DONE",
+      "resume_reselect_state": "CANCELLED",
+      "resume_cancel_state": "CANCELLED",
+      "delete_meeting_stale_status": 409,
+      "delete_meeting_error_code": "AGENT_STALE"
+    },
+    "w31_files": {
+      "vite_w31_validation": true,
+      "vite_w31_local_files": true
+    },
+    "w28_plus_w31_files": {
+      "vite_w31_validation": true,
+      "vite_w31_local_files": true,
+      "vite_w28_watch_relay": true
+    },
+    "j4_mutex": {
+      "backend_blocked": true,
+      "backend_error_type": "ConfigError",
+      "vite_blocked": true,
+      "desktop_build_blocked": true
+    },
+    "frozen_cp311": "NOT_EXECUTED",
+    "frozen_cp313": "NOT_EXECUTED",
+    "frozen_reason": "frozen_build_dir_not_authorized_in_stage4"
+  },
+  "gates": {
+    "architecture_gate": "PASS",
+    "check_fixtures_exit_code": 0,
+    "w31_materials_exit_code": 0,
+    "backend_pytest_exit_code": 0,
+    "frontend_typecheck_exit_code": 0,
+    "frontend_vitest_exit_code": 0,
+    "frontend_vitest_files_passed": 5
+  }
+}

@@ -15,6 +15,7 @@ import {
   validateStatus,
   validateSubmitted,
   validateTerminal,
+  validateValidationResumed,
   type AgentCapabilities,
   type AgentCandidatesRequest,
   type AgentCreatedResponse,
@@ -34,6 +35,10 @@ import {
   type LineageCreateRequest,
   type LineageResumedResponse,
   type LineageResumeRequest,
+  type ValidationCandidatesRequest,
+  type ValidationCreateRequest,
+  type ValidationResumedResponse,
+  type ValidationResumeRequest,
 } from '../agent/api';
 import type {
   ActionItemCreateRequest,
@@ -1440,7 +1445,7 @@ export class LocalCoreApiClient {
 
   async createAgentTask(
     sessionId: string,
-    payload: AgentCreateRequest | AuditCreateRequest | LineageCreateRequest,
+    payload: AgentCreateRequest | AuditCreateRequest | LineageCreateRequest | ValidationCreateRequest,
     signal?: AbortSignal,
   ): Promise<AgentCreatedResponse> {
     this.assertAgentHex32(sessionId);
@@ -1462,7 +1467,11 @@ export class LocalCoreApiClient {
   async submitAgentCandidates(
     sessionId: string,
     taskId: string,
-    payload: AgentCandidatesRequest | AuditCandidatesRequest | LineageCandidatesRequest,
+    payload:
+      | AgentCandidatesRequest
+      | AuditCandidatesRequest
+      | LineageCandidatesRequest
+      | ValidationCandidatesRequest,
     signal?: AbortSignal,
   ): Promise<AgentSubmittedResponse> {
     this.assertAgentHex32(sessionId);
@@ -1617,12 +1626,22 @@ export class LocalCoreApiClient {
     return parsed;
   }
 
-  async resumeAuditTask(
+  private async resumeActionTask<
+    TRes extends {
+      task_id: string;
+      generation: number;
+      state: 'DONE' | 'CANCELLED';
+      action: 'keep_pending' | 'reselect' | 'cancel';
+      pending_slots: number[];
+    },
+  >(
+    expectedKind: 'audit' | 'lineage' | 'validation',
     sessionId: string,
     taskId: string,
-    payload: AuditResumeRequest,
+    payload: AuditResumeRequest | LineageResumeRequest | ValidationResumeRequest,
+    validator: (raw: unknown) => TRes,
     signal?: AbortSignal,
-  ): Promise<AuditResumedResponse> {
+  ): Promise<TRes> {
     this.assertAgentHex32(sessionId);
     this.assertAgentHex32(taskId);
     this.assertAgentGeneration(payload.generation);
@@ -1630,7 +1649,7 @@ export class LocalCoreApiClient {
     const bound = this.agentTaskKinds.get(key);
     if (
       !bound ||
-      bound.kind !== 'audit' ||
+      bound.kind !== expectedKind ||
       bound.generation !== payload.generation ||
       bound.pauseId === undefined ||
       bound.waitingSlots === undefined ||
@@ -1651,7 +1670,7 @@ export class LocalCoreApiClient {
       this.clearAgentBindingOnTerminalError(key, err, payload.generation);
       throw err;
     }
-    const parsed = validateAuditResumed(raw);
+    const parsed = validator(raw);
     if (
       parsed.task_id !== taskId ||
       parsed.generation !== payload.generation ||
@@ -1672,59 +1691,38 @@ export class LocalCoreApiClient {
     return parsed;
   }
 
+  async resumeAuditTask(
+    sessionId: string,
+    taskId: string,
+    payload: AuditResumeRequest,
+    signal?: AbortSignal,
+  ): Promise<AuditResumedResponse> {
+    return this.resumeActionTask('audit', sessionId, taskId, payload, validateAuditResumed, signal);
+  }
+
   async resumeLineageTask(
     sessionId: string,
     taskId: string,
     payload: LineageResumeRequest,
     signal?: AbortSignal,
   ): Promise<LineageResumedResponse> {
-    this.assertAgentHex32(sessionId);
-    this.assertAgentHex32(taskId);
-    this.assertAgentGeneration(payload.generation);
-    const key = `${sessionId}:${taskId}`;
-    const bound = this.agentTaskKinds.get(key);
-    if (
-      !bound ||
-      bound.kind !== 'lineage' ||
-      bound.generation !== payload.generation ||
-      bound.pauseId === undefined ||
-      bound.waitingSlots === undefined ||
-      payload.pause_id !== bound.pauseId ||
-      (payload.action !== 'keep_pending' && payload.action !== 'reselect' && payload.action !== 'cancel')
-    ) {
-      throw new AgentContractError();
-    }
-    let raw: unknown;
-    try {
-      raw = await this.requestAgentJson(`/api/v1/agent/tasks/${taskId}/resume`, {
-        method: 'POST',
-        agentSession: sessionId,
-        body: payload,
-        signal,
-      });
-    } catch (err) {
-      this.clearAgentBindingOnTerminalError(key, err, payload.generation);
-      throw err;
-    }
-    const parsed = validateLineageResumed(raw);
-    if (
-      parsed.task_id !== taskId ||
-      parsed.generation !== payload.generation ||
-      parsed.action !== payload.action
-    ) {
-      throw new AgentContractError();
-    }
-    if (payload.action === 'keep_pending') {
-      if (parsed.state !== 'DONE' || !areSlotArraysEqual(parsed.pending_slots, bound.waitingSlots)) {
-        throw new AgentContractError();
-      }
-    } else if (parsed.state !== 'CANCELLED' || parsed.pending_slots.length !== 0) {
-      throw new AgentContractError();
-    }
-    if (this.agentTaskKinds.get(key) === bound) {
-      this.agentTaskKinds.delete(key);
-    }
-    return parsed;
+    return this.resumeActionTask('lineage', sessionId, taskId, payload, validateLineageResumed, signal);
+  }
+
+  async resumeValidationTask(
+    sessionId: string,
+    taskId: string,
+    payload: ValidationResumeRequest,
+    signal?: AbortSignal,
+  ): Promise<ValidationResumedResponse> {
+    return this.resumeActionTask(
+      'validation',
+      sessionId,
+      taskId,
+      payload,
+      validateValidationResumed,
+      signal,
+    );
   }
 
   async cancelAgentTask(

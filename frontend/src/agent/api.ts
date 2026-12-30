@@ -9,19 +9,24 @@ import { ApiClientError } from '../services/apiClient';
 export const AGENT_PROTOCOL_VERSION = 'w28.1';
 export const AUDIT_PROTOCOL_VERSION = 'w29.1';
 export const LINEAGE_PROTOCOL_VERSION = 'w30.1';
+export const VALIDATION_PROTOCOL_VERSION = 'w31.1';
 export const PREPARE_MAX_SLOTS = 6;
 export const AUDIT_MAX_CLAUSES = 120;
 export const AUDIT_MAX_WEAK_CLUES = 3;
 export const LINEAGE_MAX_MEETINGS = 8;
 export const LINEAGE_MAX_SLOTS = 64;
 export const LINEAGE_MAX_REFS = 16;
+export const VALIDATION_MAX_CASES = 64;
+export const VALIDATION_MAX_REFS = 32;
+export const VALIDATION_MAX_GAP_CODES = 8;
 const LINEAGE_MAX_ROW = 5999;
 const HEX32_RE = /^[a-f0-9]{32}$/;
 const HEX64_RE = /^[a-f0-9]{64}$/;
 const LINEAGE_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+const VALIDATION_GAP_CODE_RE = /^[a-z][a-z0-9_]{1,63}$/;
 const MAX_GENERATION = 2_147_483_647;
 
-export type AgentTaskKind = 'prepare' | 'audit' | 'lineage';
+export type AgentTaskKind = 'prepare' | 'audit' | 'lineage' | 'validation';
 export type AgentCategory = 'disagreement' | 'pending' | 'revisit' | 'recap';
 export type AgentTerminalState = 'DONE' | 'CANCELLED' | 'FAILED' | 'EXPIRED' | 'STALE';
 export type AuditVerdict = 'verified' | 'insufficient' | 'conflict';
@@ -29,9 +34,11 @@ export type AuditDimension = 'subject' | 'action' | 'condition' | 'metric' | 'po
 export type AuditResumeAction = 'reselect' | 'keep_pending' | 'cancel';
 export type LineageStatus = 'active' | 'superseded' | 'withdrawn' | 'ambiguous' | 'conflict';
 export type LineageResumeAction = 'reselect' | 'keep_pending' | 'cancel';
+export type ValidationCategory = 'positive' | 'boundary' | 'exception' | 'pending';
+export type ValidationResumeAction = 'reselect' | 'keep_pending' | 'cancel';
 
 export interface AgentCapabilities {
-  version: 'w28.1' | 'w29.1' | 'w30.1';
+  version: 'w28.1' | 'w29.1' | 'w30.1' | 'w31.1';
   prepare: true;
   watch: true;
   max_topics: 6;
@@ -42,21 +49,31 @@ export interface AgentCapabilities {
   coach?: true;
   lineage_max_meetings?: 8;
   lineage_max_slots?: 64;
+  checks?: true;
+  impact?: true;
+  validation_max_cases?: 64;
 }
 
 export interface AuditCapabilities extends AgentCapabilities {
-  version: 'w29.1' | 'w30.1';
+  version: 'w29.1' | 'w30.1' | 'w31.1';
   audit: true;
   audit_max_clauses: 120;
   audit_max_weak_clues: 3;
 }
 
 export interface LineageCapabilities extends AuditCapabilities {
-  version: 'w30.1';
+  version: 'w30.1' | 'w31.1';
   lineage: true;
   coach: true;
   lineage_max_meetings: 8;
   lineage_max_slots: 64;
+}
+
+export interface ValidationCapabilities extends LineageCapabilities {
+  version: 'w31.1';
+  checks: true;
+  impact: true;
+  validation_max_cases: 64;
 }
 
 export interface LineageCreateRequest {
@@ -99,6 +116,59 @@ export interface LineageResumeRequest {
 }
 
 export type LineageResumedResponse =
+  | {
+      task_id: string;
+      generation: number;
+      state: 'DONE';
+      action: 'keep_pending';
+      pending_slots: number[];
+    }
+  | {
+      task_id: string;
+      generation: number;
+      state: 'CANCELLED';
+      action: 'reselect' | 'cancel';
+      pending_slots: [];
+    };
+
+export interface ValidationCreateRequest {
+  request_id: string;
+  kind: 'validation';
+  generation: number;
+  scope: {
+    kb_id: string;
+    old_doc: { doc_id: string; version: string };
+    meeting: { meeting_id: string; offset: number };
+    new_doc: { doc_id: string; version: string };
+  };
+  snapshot: string;
+}
+
+export interface ValidationCandidateItem {
+  slot: number;
+  category: ValidationCategory;
+  determinable: boolean;
+  four_tuple_complete: boolean;
+  old_refs: Array<{ doc_id: string; chunk_id: string }>;
+  meeting_refs: Array<{ row: number; utterance_id: string }>;
+  new_refs: Array<{ doc_id: string; chunk_id: string }>;
+  gap_codes: string[];
+}
+
+export interface ValidationCandidatesRequest {
+  generation: number;
+  snapshot: string;
+  items: ValidationCandidateItem[];
+}
+
+export interface ValidationResumeRequest {
+  generation: number;
+  snapshot: string;
+  pause_id: string;
+  action: ValidationResumeAction;
+}
+
+export type ValidationResumedResponse =
   | {
       task_id: string;
       generation: number;
@@ -295,6 +365,7 @@ export interface AgentApiTransport {
 
 const TERMINAL_STATES = new Set<string>(['DONE', 'CANCELLED', 'FAILED', 'EXPIRED', 'STALE']);
 const LINEAGE_STATUSES = new Set<string>(['active', 'superseded', 'withdrawn', 'ambiguous', 'conflict']);
+const VALIDATION_CATEGORIES = new Set<string>(['positive', 'boundary', 'exception', 'pending']);
 
 function isPlainObject(raw: unknown): raw is Record<string, unknown> {
   return typeof raw === 'object' && raw !== null && !Array.isArray(raw);
@@ -429,12 +500,63 @@ export function validateCapabilities(raw: unknown): AgentCapabilities {
       lineage_max_slots: 64,
     };
   }
+  if (
+    raw.version === VALIDATION_PROTOCOL_VERSION &&
+    hasExactKeys(raw, [
+      'version',
+      'prepare',
+      'watch',
+      'max_topics',
+      'audit',
+      'audit_max_clauses',
+      'audit_max_weak_clues',
+      'lineage',
+      'coach',
+      'lineage_max_meetings',
+      'lineage_max_slots',
+      'checks',
+      'impact',
+      'validation_max_cases',
+    ]) &&
+    raw.prepare === true &&
+    raw.watch === true &&
+    raw.max_topics === 6 &&
+    raw.audit === true &&
+    raw.audit_max_clauses === AUDIT_MAX_CLAUSES &&
+    raw.audit_max_weak_clues === AUDIT_MAX_WEAK_CLUES &&
+    raw.lineage === true &&
+    raw.coach === true &&
+    raw.lineage_max_meetings === LINEAGE_MAX_MEETINGS &&
+    raw.lineage_max_slots === LINEAGE_MAX_SLOTS &&
+    raw.checks === true &&
+    raw.impact === true &&
+    raw.validation_max_cases === VALIDATION_MAX_CASES
+  ) {
+    return {
+      version: 'w31.1',
+      prepare: true,
+      watch: true,
+      max_topics: 6,
+      audit: true,
+      audit_max_clauses: 120,
+      audit_max_weak_clues: 3,
+      lineage: true,
+      coach: true,
+      lineage_max_meetings: 8,
+      lineage_max_slots: 64,
+      checks: true,
+      impact: true,
+      validation_max_cases: 64,
+    };
+  }
   throw new AgentContractError();
 }
 
 export function isAuditCapabilities(cap: AgentCapabilities): cap is AuditCapabilities {
   return (
-    (cap.version === AUDIT_PROTOCOL_VERSION || cap.version === LINEAGE_PROTOCOL_VERSION) &&
+    (cap.version === AUDIT_PROTOCOL_VERSION ||
+      cap.version === LINEAGE_PROTOCOL_VERSION ||
+      cap.version === VALIDATION_PROTOCOL_VERSION) &&
     cap.audit === true &&
     cap.audit_max_clauses === AUDIT_MAX_CLAUSES &&
     cap.audit_max_weak_clues === AUDIT_MAX_WEAK_CLUES
@@ -443,13 +565,61 @@ export function isAuditCapabilities(cap: AgentCapabilities): cap is AuditCapabil
 
 export function isLineageCapabilities(cap: AgentCapabilities): cap is LineageCapabilities {
   return (
-    cap.version === LINEAGE_PROTOCOL_VERSION &&
+    (cap.version === LINEAGE_PROTOCOL_VERSION || cap.version === VALIDATION_PROTOCOL_VERSION) &&
     isAuditCapabilities(cap) &&
     cap.lineage === true &&
     cap.coach === true &&
     cap.lineage_max_meetings === LINEAGE_MAX_MEETINGS &&
     cap.lineage_max_slots === LINEAGE_MAX_SLOTS
   );
+}
+
+export function isValidationCapabilities(cap: AgentCapabilities): cap is ValidationCapabilities {
+  return (
+    cap.version === VALIDATION_PROTOCOL_VERSION &&
+    isLineageCapabilities(cap) &&
+    cap.checks === true &&
+    cap.impact === true &&
+    cap.validation_max_cases === VALIDATION_MAX_CASES
+  );
+}
+
+export function validateValidationResumed(raw: unknown): ValidationResumedResponse {
+  if (
+    !isPlainObject(raw) ||
+    !hasExactKeys(raw, ['task_id', 'generation', 'state', 'action', 'pending_slots']) ||
+    !isValidHex32(raw.task_id) ||
+    !isValidGen(raw.generation) ||
+    !Array.isArray(raw.pending_slots)
+  ) {
+    throw new AgentContractError();
+  }
+  if (raw.state === 'DONE' && raw.action === 'keep_pending') {
+    if (!isValidSlotArray(raw.pending_slots, 1, VALIDATION_MAX_CASES, VALIDATION_MAX_CASES)) {
+      throw new AgentContractError();
+    }
+    return {
+      task_id: raw.task_id,
+      generation: raw.generation,
+      state: 'DONE',
+      action: 'keep_pending',
+      pending_slots: raw.pending_slots,
+    };
+  }
+  if (
+    raw.state === 'CANCELLED' &&
+    (raw.action === 'reselect' || raw.action === 'cancel') &&
+    raw.pending_slots.length === 0
+  ) {
+    return {
+      task_id: raw.task_id,
+      generation: raw.generation,
+      state: 'CANCELLED',
+      action: raw.action,
+      pending_slots: [],
+    };
+  }
+  throw new AgentContractError();
 }
 
 export function validateLineageResumed(raw: unknown): LineageResumedResponse {
@@ -631,6 +801,98 @@ function validateLineageCandidateItem(item: Record<string, unknown>): void {
   }
 }
 
+function validateDocRefs(rawRefs: unknown): void {
+  if (!Array.isArray(rawRefs) || rawRefs.length > VALIDATION_MAX_REFS) {
+    throw new AgentContractError();
+  }
+  const seen = new Set<string>();
+  for (const ref of rawRefs) {
+    if (
+      !isPlainObject(ref) ||
+      !hasExactKeys(ref, ['doc_id', 'chunk_id']) ||
+      typeof ref.doc_id !== 'string' ||
+      !LINEAGE_ID_RE.test(ref.doc_id) ||
+      typeof ref.chunk_id !== 'string' ||
+      !LINEAGE_ID_RE.test(ref.chunk_id)
+    ) {
+      throw new AgentContractError();
+    }
+    const key = `${ref.doc_id}\0${ref.chunk_id}`;
+    if (seen.has(key)) {
+      throw new AgentContractError();
+    }
+    seen.add(key);
+  }
+}
+
+function validateValidationCandidateItem(item: Record<string, unknown>): void {
+  if (
+    !hasExactKeys(item, [
+      'slot',
+      'category',
+      'determinable',
+      'four_tuple_complete',
+      'old_refs',
+      'meeting_refs',
+      'new_refs',
+      'gap_codes',
+    ]) ||
+    typeof item.category !== 'string' ||
+    !VALIDATION_CATEGORIES.has(item.category) ||
+    typeof item.determinable !== 'boolean' ||
+    typeof item.four_tuple_complete !== 'boolean' ||
+    !Array.isArray(item.gap_codes) ||
+    item.gap_codes.length > VALIDATION_MAX_GAP_CODES
+  ) {
+    throw new AgentContractError();
+  }
+  validateDocRefs(item.old_refs);
+  validateDocRefs(item.new_refs);
+  if (!Array.isArray(item.meeting_refs) || item.meeting_refs.length > VALIDATION_MAX_REFS) {
+    throw new AgentContractError();
+  }
+  const seenMeetingRefs = new Set<string>();
+  for (const mref of item.meeting_refs) {
+    if (
+      !isPlainObject(mref) ||
+      !hasExactKeys(mref, ['row', 'utterance_id']) ||
+      typeof mref.row !== 'number' ||
+      !Number.isInteger(mref.row) ||
+      mref.row < 0 ||
+      mref.row > LINEAGE_MAX_ROW ||
+      typeof mref.utterance_id !== 'string' ||
+      !LINEAGE_ID_RE.test(mref.utterance_id)
+    ) {
+      throw new AgentContractError();
+    }
+    const key = `${mref.row}\0${mref.utterance_id}`;
+    if (seenMeetingRefs.has(key)) {
+      throw new AgentContractError();
+    }
+    seenMeetingRefs.add(key);
+  }
+  if (
+    (item.old_refs as unknown[]).length === 0 &&
+    item.meeting_refs.length === 0 &&
+    (item.new_refs as unknown[]).length === 0
+  ) {
+    throw new AgentContractError();
+  }
+  const seenGaps = new Set<string>();
+  for (const g of item.gap_codes) {
+    if (typeof g !== 'string' || !VALIDATION_GAP_CODE_RE.test(g) || seenGaps.has(g)) {
+      throw new AgentContractError();
+    }
+    seenGaps.add(g);
+  }
+  if (
+    item.determinable &&
+    (!item.four_tuple_complete || item.category === 'pending' || item.gap_codes.length > 0)
+  ) {
+    throw new AgentContractError();
+  }
+}
+
 export function extractValidatedCandidateSlots(
   kind: AgentTaskKind,
   items: unknown,
@@ -643,7 +905,9 @@ export function extractValidatedCandidateSlots(
       ? AUDIT_MAX_CLAUSES
       : kind === 'lineage'
         ? LINEAGE_MAX_SLOTS
-        : PREPARE_MAX_SLOTS;
+        : kind === 'validation'
+          ? VALIDATION_MAX_CASES
+          : PREPARE_MAX_SLOTS;
   const minSlots = kind === 'prepare' ? 0 : 1;
   if (items.length < minSlots || items.length > maxSlots) {
     throw new AgentContractError();
@@ -660,6 +924,8 @@ export function extractValidatedCandidateSlots(
     }
     if (kind === 'lineage') {
       validateLineageCandidateItem(item);
+    } else if (kind === 'validation') {
+      validateValidationCandidateItem(item);
     }
     slots.push(slot);
   }
@@ -699,7 +965,9 @@ export function validateStatus(raw: unknown, kind: AgentTaskKind = 'prepare'): A
         ? AUDIT_MAX_CLAUSES
         : kind === 'lineage'
           ? LINEAGE_MAX_SLOTS
-          : PREPARE_MAX_SLOTS;
+          : kind === 'validation'
+            ? VALIDATION_MAX_CASES
+            : PREPARE_MAX_SLOTS;
     if (
       !hasExactKeys(raw, ['task_id', 'generation', 'state', 'pause_id', 'remaining_ms', 'slots']) ||
       !isValidHex32(raw.pause_id) ||

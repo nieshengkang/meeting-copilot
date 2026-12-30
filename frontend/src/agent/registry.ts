@@ -12,20 +12,25 @@ import {
   AUDIT_MAX_CLAUSES,
   isAuditCapabilities,
   isLineageCapabilities,
+  isValidationCapabilities,
   LINEAGE_MAX_SLOTS,
   PREPARE_MAX_SLOTS,
   validateCapabilities,
+  VALIDATION_MAX_CASES,
   type AgentApiTransport,
   type AgentCapabilities,
   type AgentTaskKind,
   type AuditCapabilities,
   type LineageCapabilities,
+  type ValidationCapabilities,
 } from './api';
 
 declare const __W28_AGENT_BUILD__: boolean | undefined;
 declare const __W28_WATCH_RELAY_BUILD__: boolean | undefined;
 declare const __W29_AUDIT_BUILD__: boolean | undefined;
 declare const __W30_LINEAGE_BUILD__: boolean | undefined;
+declare const __W31_VALIDATION_BUILD__: boolean | undefined;
+declare const __W31_LOCAL_FILES_BUILD__: boolean | undefined;
 
 export function isW28BuildEnabled(overrideFlag?: boolean): boolean {
   if (memoryBuild) return false;
@@ -53,6 +58,42 @@ export function isW30LineageBuildEnabled(
   return typeof __W30_LINEAGE_BUILD__ !== 'undefined' && __W30_LINEAGE_BUILD__ === true;
 }
 
+export function isW31ValidationBuildEnabled(
+  overrideAgentFlag?: boolean,
+  overrideAuditFlag?: boolean,
+  overrideLineageFlag?: boolean,
+  overrideValidationFlag?: boolean,
+): boolean {
+  if (memoryBuild) return false;
+  if (!isW30LineageBuildEnabled(overrideAgentFlag, overrideAuditFlag, overrideLineageFlag)) {
+    return false;
+  }
+  if (typeof overrideValidationFlag === 'boolean') return overrideValidationFlag;
+  return typeof __W31_VALIDATION_BUILD__ !== 'undefined' && __W31_VALIDATION_BUILD__ === true;
+}
+
+export function isW31LocalFilesBuildEnabled(
+  overrideAgentFlag?: boolean,
+  overrideAuditFlag?: boolean,
+  overrideLineageFlag?: boolean,
+  overrideValidationFlag?: boolean,
+  overrideLocalFilesFlag?: boolean,
+): boolean {
+  if (memoryBuild) return false;
+  if (
+    !isW31ValidationBuildEnabled(
+      overrideAgentFlag,
+      overrideAuditFlag,
+      overrideLineageFlag,
+      overrideValidationFlag,
+    )
+  ) {
+    return false;
+  }
+  if (typeof overrideLocalFilesFlag === 'boolean') return overrideLocalFilesFlag;
+  return typeof __W31_LOCAL_FILES_BUILD__ !== 'undefined' && __W31_LOCAL_FILES_BUILD__ === true;
+}
+
 export type AuditCapabilityProbeResult =
   | { available: true; capabilities: AuditCapabilities }
   | { available: false; reason: 'build_disabled' | 'no_transport' | 'unavailable' | 'mismatch' | 'audit_not_enabled' };
@@ -62,6 +103,18 @@ export type LineageCapabilityProbeResult =
   | {
       available: false;
       reason: 'build_disabled' | 'no_transport' | 'unavailable' | 'mismatch' | 'lineage_not_enabled';
+    };
+
+export type ValidationCapabilityProbeResult =
+  | { available: true; capabilities: ValidationCapabilities }
+  | {
+      available: false;
+      reason:
+        | 'build_disabled'
+        | 'no_transport'
+        | 'unavailable'
+        | 'mismatch'
+        | 'validation_not_enabled';
     };
 
 export async function probeAuditCapabilities(
@@ -114,6 +167,38 @@ export async function probeLineageCapabilities(
   return { available: true, capabilities: base.capabilities };
 }
 
+export async function probeValidationCapabilities(
+  api: unknown,
+  signal?: AbortSignal,
+  options?: {
+    agentBuildEnabled?: boolean;
+    auditBuildEnabled?: boolean;
+    lineageBuildEnabled?: boolean;
+    validationBuildEnabled?: boolean;
+  },
+): Promise<ValidationCapabilityProbeResult> {
+  if (
+    !isW31ValidationBuildEnabled(
+      options?.agentBuildEnabled,
+      options?.auditBuildEnabled,
+      options?.lineageBuildEnabled,
+      options?.validationBuildEnabled,
+    )
+  ) {
+    return { available: false, reason: 'build_disabled' };
+  }
+  const base = await probeAgentCapabilities(api, signal, {
+    buildEnabled: isW28BuildEnabled(options?.agentBuildEnabled),
+  });
+  if (!base.available) {
+    return base;
+  }
+  if (!isValidationCapabilities(base.capabilities)) {
+    return { available: false, reason: 'validation_not_enabled' };
+  }
+  return { available: true, capabilities: base.capabilities };
+}
+
 export function isClientCoachAvailable(
   capabilities: AgentCapabilities | null | undefined,
   options?: {
@@ -137,7 +222,7 @@ export function isClientCoachAvailable(
 
 export interface ClientAgentTaskDescriptor {
   readonly kind: AgentTaskKind;
-  readonly requiredVersion: 'w28.1' | 'w29.1' | 'w30.1';
+  readonly requiredVersion: 'w28.1' | 'w29.1' | 'w30.1' | 'w31.1';
   readonly maxSlots: number;
 }
 
@@ -158,6 +243,11 @@ export const CLIENT_AGENT_TASK_DESCRIPTORS: Readonly<Record<AgentTaskKind, Clien
       requiredVersion: 'w30.1',
       maxSlots: LINEAGE_MAX_SLOTS,
     }),
+    validation: Object.freeze({
+      kind: 'validation',
+      requiredVersion: 'w31.1',
+      maxSlots: VALIDATION_MAX_CASES,
+    }),
   });
 
 export function getClientTaskDescriptor(kind: AgentTaskKind): ClientAgentTaskDescriptor {
@@ -171,6 +261,7 @@ export function isClientTaskAvailable(
     agentBuildEnabled?: boolean;
     auditBuildEnabled?: boolean;
     lineageBuildEnabled?: boolean;
+    validationBuildEnabled?: boolean;
   },
 ): boolean {
   if (!capabilities) return false;
@@ -179,7 +270,8 @@ export function isClientTaskAvailable(
     return (
       (capabilities.version === 'w28.1' ||
         capabilities.version === 'w29.1' ||
-        capabilities.version === 'w30.1') &&
+        capabilities.version === 'w30.1' ||
+        capabilities.version === 'w31.1') &&
       capabilities.prepare === true &&
       capabilities.max_topics === PREPARE_MAX_SLOTS
     );
@@ -190,16 +282,29 @@ export function isClientTaskAvailable(
       isAuditCapabilities(capabilities)
     );
   }
-  return (
-    isW30LineageBuildEnabled(
-      options?.agentBuildEnabled,
-      options?.auditBuildEnabled,
-      options?.lineageBuildEnabled,
-    ) && isLineageCapabilities(capabilities)
-  );
+  if (kind === 'lineage') {
+    return (
+      isW30LineageBuildEnabled(
+        options?.agentBuildEnabled,
+        options?.auditBuildEnabled,
+        options?.lineageBuildEnabled,
+      ) && isLineageCapabilities(capabilities)
+    );
+  }
+  if (kind === 'validation') {
+    return (
+      isW31ValidationBuildEnabled(
+        options?.agentBuildEnabled,
+        options?.auditBuildEnabled,
+        options?.lineageBuildEnabled,
+        options?.validationBuildEnabled,
+      ) && isValidationCapabilities(capabilities)
+    );
+  }
+  return false;
 }
 
-export type AgentWorkspaceViewId = 'prepare' | 'audit' | 'history-line' | 'coach';
+export type AgentWorkspaceViewId = 'prepare' | 'audit' | 'history-line' | 'coach' | 'checks' | 'impact';
 
 export function getRegisteredAgentViews(
   capabilities: AgentCapabilities,
@@ -207,6 +312,7 @@ export function getRegisteredAgentViews(
     agentBuildEnabled?: boolean;
     auditBuildEnabled?: boolean;
     lineageBuildEnabled?: boolean;
+    validationBuildEnabled?: boolean;
   },
 ): AgentWorkspaceViewId[] {
   if (!isW28BuildEnabled(options?.agentBuildEnabled)) {
@@ -224,6 +330,9 @@ export function getRegisteredAgentViews(
   }
   if (isClientCoachAvailable(capabilities, options)) {
     views.push('coach');
+  }
+  if (isClientTaskAvailable('validation', capabilities, options)) {
+    views.push('checks', 'impact');
   }
   return views;
 }
