@@ -29,6 +29,16 @@ AUDIT_DIMENSIONS: frozenset[str] = frozenset(
 AUDIT_VERDICTS: frozenset[str] = frozenset({"verified", "insufficient", "conflict"})
 AUDIT_RESUME_ACTIONS: frozenset[str] = frozenset({"reselect", "keep_pending", "cancel"})
 
+LINEAGE_MAX_MEETINGS = 8
+LINEAGE_MAX_PRIOR = 7
+LINEAGE_MAX_SLOTS = 64
+LINEAGE_MAX_REFS_PER_SLOT = 16
+LINEAGE_MAX_TOPIC_CODE_POINTS = 60
+LINEAGE_STATUSES: frozenset[str] = frozenset(
+    {"active", "superseded", "withdrawn", "ambiguous", "conflict"}
+)
+LINEAGE_RESUME_ACTIONS: frozenset[str] = frozenset({"reselect", "keep_pending", "cancel"})
+
 
 class TaskState(str, Enum):
     CREATED = "CREATED"
@@ -159,6 +169,29 @@ class AuditCandidateSpec:
 
 
 @dataclass(frozen=True)
+class LineageScopeRef:
+    current: PrepareScopeRef
+    prior: tuple[PrepareScopeRef, ...]
+    topic: str
+
+
+@dataclass(frozen=True)
+class LineageCitationRef:
+    meeting_id: str
+    row: int
+    utterance_id: str
+
+
+@dataclass(frozen=True)
+class LineageCandidateSpec:
+    slot: int
+    status: Literal["active", "superseded", "withdrawn", "ambiguous", "conflict"]
+    refs: tuple[LineageCitationRef, ...]
+    has_unverified_premise: bool
+    same_name_distinct_object: bool
+
+
+@dataclass(frozen=True)
 class CreateTaskResult:
     task_id: str
     generation: int
@@ -233,6 +266,24 @@ class ResumedResult:
 
 @dataclass(frozen=True)
 class AuditResumedResult:
+    task_id: str
+    generation: int
+    state: Literal["DONE", "CANCELLED"]
+    action: Literal["reselect", "keep_pending", "cancel"]
+    pending_slots: tuple[int, ...]
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "task_id": self.task_id,
+            "generation": self.generation,
+            "state": self.state,
+            "action": self.action,
+            "pending_slots": list(self.pending_slots),
+        }
+
+
+@dataclass(frozen=True)
+class LineageResumedResult:
     task_id: str
     generation: int
     state: Literal["DONE", "CANCELLED"]

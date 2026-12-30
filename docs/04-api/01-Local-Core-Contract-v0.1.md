@@ -412,3 +412,7 @@ Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确�
 ## Wave29 隔离候选 · CCR-036（`w29.1`）
 
 在已同时开启 `W28_AGENT_BUILD` 与独立编译位 `W29_AUDIT_BUILD` 的隔离候选构建中，复用既有 7 个 `/api/v1/agent/*` 端点与鉴权头（零新增端口/WS/IPC/Schema），将 `/api/v1/agent/capabilities` 向后兼容扩展至 `w29.1`（新增 `audit: true`、`audit_max_clauses: 120`、`audit_max_weak_clues: 3`），并支持 `kind="audit"` 三角色核查任务（`old_doc !== new_doc`、同库启用非模拟、`meeting` 为已结束 `live` 主会）。普通包维持 `404`，仅开 W28 构建维持 `w28.1` 且请求 `kind="audit"` 返 `404`。完整契约见 [08 · Wave29 三方核查与反例推演合同](./08-Wave29-Audit-Counterexample-Contract-v0.1.md)。
+
+## Wave30 隔离候选 · CCR-038（`w30.1`）
+
+在已同时开启 `W28_AGENT_BUILD`、`W29_AUDIT_BUILD` 与独立编译位 `MC_W30_LINEAGE_BUILD` 的隔离候选构建中，继续复用既有 7 个 `/api/v1/agent/*` 端点与鉴权头（零新增端口/WS/IPC/Schema/LLM/J4 读写），将 `/api/v1/agent/capabilities` 向后兼容扩展至 `w30.1`（新增 `lineage: true`、`coach: true`、`lineage_max_meetings: 8`、`lineage_max_slots: 64`），并支持 `kind="lineage"` 跨会决策脉络任务（`1..8` 场已结束 `live` 非模拟会、`prior.started_at_ms < current.started_at_ms`、`coach` 纯前端计算）。普通包维持 `404`，仅开 W28/W29 维持 `w28.1`/`w29.1` 且请求 `kind="lineage"` 在解析前拦截返 `404`。完整契约见 [09 · Wave30 跨会决策与业务复习合同](./09-Wave30-Lineage-Coach-Contract-v0.1.md)。

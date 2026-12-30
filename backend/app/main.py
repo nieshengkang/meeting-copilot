@@ -168,6 +168,7 @@ def create_app(
     capability: str | None = None,
     w28_agent_enabled: bool | None = None,
     w29_audit_enabled: bool | None = None,
+    w30_lineage_enabled: bool | None = None,
 ) -> FastAPI:
     """Create and wire the Meeting Copilot FastAPI application."""
     runtime_config = config or RuntimeConfig.from_env()
@@ -209,6 +210,22 @@ def create_app(
             w29_enabled = bool(is_w29_audit_build())
     else:
         w29_enabled = bool(w29_audit_enabled)
+    if not (w28_enabled and w29_enabled):
+        if w30_lineage_enabled is True:
+            raise ConfigError("Wave 30 lineage requires Wave 28 agent and Wave 29 audit modes")
+        w30_enabled = False
+    elif w30_lineage_enabled is None:
+        try:
+            from app.agent import is_w30_lineage_build
+        except ModuleNotFoundError as exc:
+            if exc.name == "app.agent":
+                w30_enabled = False
+            else:
+                raise
+        else:
+            w30_enabled = bool(is_w30_lineage_build())
+    else:
+        w30_enabled = bool(w30_lineage_enabled)
     if w28_enabled and (candidate or official):
         raise ConfigError("Wave 28 agent cannot run alongside J4 memory mode")
     database = Database(runtime_config.db_path, decision_memory=protected,
@@ -234,10 +251,14 @@ def create_app(
 
         memory = Memory(database)
 
+    w30_tracker_holder: list[object] = []
+
     def on_delete(mid: str) -> None:
         if memory is not None:
             memory.invalidate()
         explain_service.invalidate_meeting(mid)
+        if w30_tracker_holder:
+            w30_tracker_holder[0].invalidate_meeting(mid)  # type: ignore[attr-defined]
 
     v1enh_service = V1EnhService(
         v1enh_repo=v1enh_repo,
@@ -324,6 +345,7 @@ def create_app(
 
     w28_registry = None
     w28_runner = None
+    w30_tracker = None
     if w28_enabled:
         from app.agent.prepare import create_prepare_graph, probe_prepare_runtime
         from app.agent.registry import assemble_agent_registry
@@ -334,7 +356,45 @@ def create_app(
             list_meetings=v1enh_service.list_meetings,
             list_meeting_utterances=realtime_service.list_meeting_utterances,
         )
-        if w29_enabled:
+        if w29_enabled and w30_enabled:
+            from app.agent.dependencies import SelectionDependencyTracker
+            from app.agent.scope import ReadOnlyAuditScopeAdapter, ReadOnlyLineageScopeAdapter
+            from app.agent.tasks.audit import create_audit_graph, probe_audit_runtime
+            from app.agent.tasks.lineage import create_lineage_graph, probe_lineage_runtime
+
+            w30_tracker = SelectionDependencyTracker()
+            w30_tracker_holder.append(w30_tracker)
+            w29_scope = ReadOnlyAuditScopeAdapter(
+                list_meetings=v1enh_service.list_meetings,
+                list_meeting_utterances=realtime_service.list_meeting_utterances,
+                list_knowledge_bases=kb_service.list_kbs,
+                list_kb_documents=kb_service.list_documents,
+                get_document_detail=kb_service.get_document_preview,
+            )
+            w30_scope = ReadOnlyLineageScopeAdapter(
+                list_meetings=v1enh_service.list_meetings,
+                list_meeting_utterances=realtime_service.list_meeting_utterances,
+            )
+            w28_registry = assemble_agent_registry(
+                prepare_enabled=True,
+                audit_enabled=True,
+                lineage_enabled=True,
+                prepare_scope_verifier=w28_scope.verify_scope,
+                prepare_candidate_verifier=w28_scope.verify_candidates,
+                prepare_graph_factory=create_prepare_graph,
+                prepare_runtime_probe=probe_prepare_runtime,
+                audit_scope_verifier=w29_scope.verify_scope,
+                audit_candidate_verifier=w29_scope.verify_candidates,
+                audit_graph_factory=create_audit_graph,
+                audit_runtime_probe=probe_audit_runtime,
+                lineage_scope_verifier=w30_scope.verify_scope,
+                lineage_reread_scope_verifier=w30_scope.verify_reread_scope,
+                lineage_candidate_verifier=w30_scope.verify_candidates,
+                lineage_graph_factory=create_lineage_graph,
+                lineage_runtime_probe=probe_lineage_runtime,
+                dependency_tracker=w30_tracker,
+            )
+        elif w29_enabled:
             from app.agent.scope import ReadOnlyAuditScopeAdapter
             from app.agent.tasks.audit import create_audit_graph, probe_audit_runtime
 
@@ -447,6 +507,7 @@ def create_app(
     app.state.ws_manager = ws_manager
     app.state.w28_agent_registry = w28_registry
     app.state.w28_agent_runner = w28_runner
+    app.state.w30_dependency_tracker = w30_tracker
     app.state.started_at = time.monotonic()
 
     cors_allow_headers = ["Content-Type", "X-MC-Token", "Accept"]

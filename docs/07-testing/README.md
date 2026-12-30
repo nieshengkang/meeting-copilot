@@ -165,3 +165,12 @@ CI 触发：PR 与 push 到 `develop` / `main`；PR 按改动路径分类（宁�
 - **Batch I（已合入 `develop@59968c1`）**：`tools/eval/w29/check_fixtures.py --root e2e/fixtures/w29 --mutations` 校验合成 `v1/v3/v4` 材料与 `24:20–26:02` 原话、`w29.1` 规范 SHA-256、独立 126 格金标（`2×3×3×7` 严格/假设/缺项分离）、`899/900/901/1799/1800/1801 s` 边界、同秒已付竞态、7 类 DSL 负例与 **12 类变异**（LF/CRLF 跨平台一致）。
 - **Batch II（Stage 2 隔离实施中）**：覆盖 `M29-BE-001`（`backend/tests/test_m29_be_001.py`：`w28.1`/`w29.1` 隔离、三角色互斥、`404/409/410/413/422/503`、`reselect`/`keep_pending`/`cancel`、零外连/零哨兵）与 `M29-FE-001`（`frontend/tests/m29-fe-001.test.tsx`：前后端双门禁、预算边界、`v3→v4` 原子失效与跨端 SHA-256 逐字节匹配）。
 - **诚实边界**：全部 126 格对照、秒级边界负例与合成原话均属**工程验证**，不计入 `CCR-030 B3` / `B3_HOLDOUT_PLAN.md` 真实留出评测；真实资料、S14 与发布均 `NOT_EXECUTED`。
+
+## Wave30 隔离验收（CCR-038，`w30.1`）
+
+以 [28 条验收矩阵](../../planning/progress/2026-12-30/wave30-contract/ACCEPTANCE.csv) 为准，默认开关关闭（`MC_W30_LINEAGE_BUILD=false` / `__W30_LINEAGE_BUILD__=false`）。
+
+- **Batch I（已合入 `develop@f0c9d3b`）**：完成 `M30-GOV-001` Stage 1 签审与 37 条文件基线锁冻结（`CCR-038/APPROVAL.md`、`BASELINE.csv`）。
+- **Batch II（Stage 2 隔离实施中）**：覆盖 `M30-BE-001`（`backend/tests/test_m30_be_001.py`：`w28.1`/`w29.1`/`w30.1` 隔离与 `404` 预拦截、共用单锁配额、`SelectionDependencyTracker` 与 `on_delete` 失效传播、跨端 `w30.1` SHA-256、创建 `422` / 读前 `413` / 复读 `409 AGENT_STALE`、跨槽冲突分流、spec 排除与零 J4 读写）与 `M30-FE-001`（`frontend/tests/m30-fe-001.test.tsx`：只选主会零前会读取、6 种勾选顺序一致摘要、同名消歧与排除理由、NFKC 码点主题校验、双门禁与 Vite J4 互斥）。
+- **后续批次规划（待 `DEV-III` / `DEV-IV` 另批）**：`6×2` 置换与宽窄关键词不变性、标疑三方交集脏数据（孤儿/空/合并段）、三类无唯一依据反例（及 `uncertain/caution/questionOnly`）`readonly_no_score`、27 号裁决 J4 零读写及 `localStorage` 全键零改动。
+- **诚实边界**：全部合成跨会夹具、脏标疑、练习反例与模拟构建矩阵均属**工程验证**，不计入 `CCR-030 B3` / `B3_HOLDOUT_PLAN.md` 真实留出评测；冻结 `cp311`/`cp313` 产物构建、真实资料、S14、`T5` 与发布均 `NOT_EXECUTED`。

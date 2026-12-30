@@ -17,13 +17,23 @@ from typing import Any, Literal
 
 from starlette.requests import Request
 
-from app.agent.scope import has_lone_surrogate, validate_audit_scope_ref, validate_scope_ref
+from app.agent.scope import (
+    has_lone_surrogate,
+    validate_audit_scope_ref,
+    validate_lineage_scope_ref,
+    validate_scope_ref,
+)
 from app.agent.state import (
     AUDIT_DIMENSIONS,
     AUDIT_MAX_CLAUSES,
     AUDIT_MAX_WEAK_CLUES,
     AUDIT_RESUME_ACTIONS,
     AUDIT_VERDICTS,
+    LINEAGE_MAX_PRIOR,
+    LINEAGE_MAX_REFS_PER_SLOT,
+    LINEAGE_MAX_SLOTS,
+    LINEAGE_RESUME_ACTIONS,
+    LINEAGE_STATUSES,
     MAX_GENERATION,
     AgentError,
     AgentErrorCode,
@@ -33,6 +43,9 @@ from app.agent.state import (
     AuditScopeRef,
     CandidateRef,
     CandidateSpec,
+    LineageCandidateSpec,
+    LineageCitationRef,
+    LineageScopeRef,
     PrepareScopeRef,
 )
 
@@ -229,7 +242,36 @@ class AuditResumePayload:
     action: Literal["reselect", "keep_pending", "cancel"]
 
 
-def parse_create_payload(data: Any, *, allow_audit: bool = False) -> CreatePayload | AuditCreatePayload:
+@dataclass(frozen=True)
+class LineageCreatePayload:
+    request_id: str
+    kind: Literal["lineage"]
+    generation: int
+    scope: LineageScopeRef
+    snapshot: str
+
+
+@dataclass(frozen=True)
+class LineageCandidatesPayload:
+    generation: int
+    snapshot: str
+    items: tuple[LineageCandidateSpec, ...]
+
+
+@dataclass(frozen=True)
+class LineageResumePayload:
+    generation: int
+    snapshot: str
+    pause_id: str
+    action: Literal["reselect", "keep_pending", "cancel"]
+
+
+def parse_create_payload(
+    data: Any,
+    *,
+    allow_audit: bool = False,
+    allow_lineage: bool = False,
+) -> CreatePayload | AuditCreatePayload | LineageCreatePayload:
     obj = _require_exact_keys(
         data,
         frozenset({"request_id", "kind", "generation", "scope", "snapshot"}),
@@ -283,7 +325,108 @@ def parse_create_payload(data: Any, *, allow_audit: bool = False) -> CreatePaylo
             snapshot=snapshot,
         )
 
+    if kind == "lineage":
+        if not allow_lineage:
+            raise _val_err()
+        scope_obj = _require_exact_keys(obj["scope"], frozenset({"current", "prior", "topic"}))
+        cur_obj = _require_exact_keys(scope_obj["current"], frozenset({"meeting_id", "offset"}))
+        current = PrepareScopeRef(
+            meeting_id=_require_str(cur_obj["meeting_id"], _ID_RE),
+            offset=_require_int(cur_obj["offset"], minimum=0, maximum=2_147_483_600),
+        )
+        raw_prior = scope_obj["prior"]
+        if not isinstance(raw_prior, list) or len(raw_prior) > LINEAGE_MAX_PRIOR:
+            raise _val_err()
+        prior_list: list[PrepareScopeRef] = []
+        for entry in raw_prior:
+            p_obj = _require_exact_keys(entry, frozenset({"meeting_id", "offset"}))
+            prior_list.append(
+                PrepareScopeRef(
+                    meeting_id=_require_str(p_obj["meeting_id"], _ID_RE),
+                    offset=_require_int(p_obj["offset"], minimum=0, maximum=2_147_483_600),
+                )
+            )
+        topic = _require_str(scope_obj["topic"])
+        lineage_scope = LineageScopeRef(current=current, prior=tuple(prior_list), topic=topic)
+        validate_lineage_scope_ref(lineage_scope)
+        return LineageCreatePayload(
+            request_id=request_id,
+            kind="lineage",
+            generation=generation,
+            scope=lineage_scope,
+            snapshot=snapshot,
+        )
+
     raise _val_err()
+
+
+def parse_lineage_candidates_payload(data: Any) -> LineageCandidatesPayload:
+    obj = _require_exact_keys(data, frozenset({"generation", "snapshot", "items"}))
+    generation = _require_int(obj["generation"], minimum=1, maximum=MAX_GENERATION)
+    snapshot = _require_str(obj["snapshot"], _HEX64_RE)
+    raw_items = obj["items"]
+    if not isinstance(raw_items, list) or not raw_items or len(raw_items) > LINEAGE_MAX_SLOTS:
+        raise _val_err()
+
+    expected_item_keys = frozenset(
+        {"slot", "status", "refs", "has_unverified_premise", "same_name_distinct_object"}
+    )
+    items: list[LineageCandidateSpec] = []
+    for expected_slot, raw_item in enumerate(raw_items, start=1):
+        item_obj = _require_exact_keys(raw_item, expected_item_keys)
+        slot = _require_int(item_obj["slot"], minimum=1, maximum=LINEAGE_MAX_SLOTS)
+        if slot != expected_slot:
+            raise _val_err()
+        status = _require_str(item_obj["status"])
+        if status not in LINEAGE_STATUSES:
+            raise _val_err()
+        has_unverified = item_obj["has_unverified_premise"]
+        same_name = item_obj["same_name_distinct_object"]
+        if not isinstance(has_unverified, bool) or not isinstance(same_name, bool):
+            raise _val_err()
+
+        raw_refs = item_obj["refs"]
+        if not isinstance(raw_refs, list) or not (1 <= len(raw_refs) <= LINEAGE_MAX_REFS_PER_SLOT):
+            raise _val_err()
+        refs: list[LineageCitationRef] = []
+        seen_refs: set[tuple[str, int, str]] = set()
+        for raw_ref in raw_refs:
+            ro = _require_exact_keys(raw_ref, frozenset({"meeting_id", "row", "utterance_id"}))
+            mid = _require_str(ro["meeting_id"], _ID_RE)
+            row = _require_int(ro["row"], minimum=0, maximum=5999)
+            uid = _require_str(ro["utterance_id"], _ID_RE)
+            key = (mid, row, uid)
+            if key in seen_refs:
+                raise _val_err()
+            seen_refs.add(key)
+            refs.append(LineageCitationRef(meeting_id=mid, row=row, utterance_id=uid))
+
+        items.append(
+            LineageCandidateSpec(
+                slot=slot,
+                status=status,  # type: ignore[arg-type]
+                refs=tuple(refs),
+                has_unverified_premise=has_unverified,
+                same_name_distinct_object=same_name,
+            )
+        )
+    return LineageCandidatesPayload(generation=generation, snapshot=snapshot, items=tuple(items))
+
+
+def parse_lineage_resume_payload(data: Any) -> LineageResumePayload:
+    obj = _require_exact_keys(data, frozenset({"generation", "snapshot", "pause_id", "action"}))
+    generation = _require_int(obj["generation"], minimum=1, maximum=MAX_GENERATION)
+    snapshot = _require_str(obj["snapshot"], _HEX64_RE)
+    pause_id = _require_str(obj["pause_id"], _HEX32_RE)
+    action = _require_str(obj["action"])
+    if action not in LINEAGE_RESUME_ACTIONS:
+        raise _val_err()
+    return LineageResumePayload(
+        generation=generation,
+        snapshot=snapshot,
+        pause_id=pause_id,
+        action=action,  # type: ignore[arg-type]
+    )
 
 
 def parse_audit_candidates_payload(data: Any) -> AuditCandidatesPayload:
