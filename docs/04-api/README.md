@@ -15,3 +15,7 @@
 ## Wave29
 
 [08 · 三方核查与反例推演](./08-Wave29-Audit-Counterexample-Contract-v0.1.md) 已获 `OD-063` Stage 1 & Stage 2 批准，独立编译位 `W29_AUDIT_BUILD` 默认关闭（`fail-closed`）。
+
+## Wave30
+
+[09 · 跨会决策与业务复习](./09-Wave30-Lineage-Coach-Contract-v0.1.md) 已获 `OD-065` Stage 1 & Stage 2 批准，独立编译位 `MC_W30_LINEAGE_BUILD` / `__W30_LINEAGE_BUILD__` 默认关闭（`fail-closed`，与 J4 互斥）。

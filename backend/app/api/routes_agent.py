@@ -25,6 +25,7 @@ from app.agent.registry import (
     AssembledAgentRegistry,
     get_capabilities_payload,
     is_w29_audit_build,
+    is_w30_lineage_build,
 )
 from app.agent.runner import AgentTaskRunner
 from app.agent.state import AgentError, AgentErrorCode
@@ -36,6 +37,8 @@ from app.api.agent_schemas import (
     parse_candidates_payload,
     parse_create_payload,
     parse_generation_header,
+    parse_lineage_candidates_payload,
+    parse_lineage_resume_payload,
     parse_resume_payload,
     parse_session_header,
     read_strict_json,
@@ -128,6 +131,7 @@ class AgentRoutesMiddleware:
         token: str,
         runtime_probe: Callable[[], bool] = probe_prepare_runtime,
         audit_enabled: bool | None = None,
+        lineage_enabled: bool | None = None,
         registry: AssembledAgentRegistry | None = None,
     ) -> None:
         self._app = app
@@ -137,8 +141,14 @@ class AgentRoutesMiddleware:
         self._registry = registry
         if registry is not None:
             self._audit_enabled = bool(registry.audit_enabled)
+            self._lineage_enabled = bool(registry.lineage_enabled)
         else:
             self._audit_enabled = bool(is_w29_audit_build() if audit_enabled is None else audit_enabled)
+            self._lineage_enabled = bool(
+                (is_w30_lineage_build() if lineage_enabled is None else lineage_enabled)
+                if self._audit_enabled
+                else False
+            )
 
     def _capabilities_or_raise(self) -> dict[str, object]:
         if self._runner.is_disabled:
@@ -150,10 +160,15 @@ class AgentRoutesMiddleware:
             return payload
         if not self._runtime_probe():
             raise AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
-        return get_capabilities_payload(audit_enabled=self._audit_enabled)
+        return get_capabilities_payload(
+            audit_enabled=self._audit_enabled,
+            lineage_enabled=self._lineage_enabled,
+        )
 
     def _ensure_kind_available_or_raise(self, kind: str) -> None:
         if kind == "audit" and not self._audit_enabled:
+            raise AgentError(404, AgentErrorCode.NOT_FOUND)
+        if kind == "lineage" and not self._lineage_enabled:
             raise AgentError(404, AgentErrorCode.NOT_FOUND)
         if self._runner.is_disabled:
             raise AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
@@ -214,10 +229,24 @@ class AgentRoutesMiddleware:
             body = await read_strict_json(request)
             if not self._audit_enabled and isinstance(body, dict) and body.get("kind") == "audit":
                 raise AgentError(404, AgentErrorCode.NOT_FOUND)
-            payload = parse_create_payload(body, allow_audit=self._audit_enabled)
+            if not self._lineage_enabled and isinstance(body, dict) and body.get("kind") == "lineage":
+                raise AgentError(404, AgentErrorCode.NOT_FOUND)
+            payload = parse_create_payload(
+                body,
+                allow_audit=self._audit_enabled,
+                allow_lineage=self._lineage_enabled,
+            )
             self._ensure_kind_available_or_raise(payload.kind)
             if payload.kind == "audit":
                 created = await self._runner.create_audit_task(
+                    session_id=session_id,
+                    request_id=payload.request_id,
+                    generation=payload.generation,
+                    scope=payload.scope,
+                    snapshot=payload.snapshot,
+                )
+            elif payload.kind == "lineage":
+                created = await self._runner.create_lineage_task(
                     session_id=session_id,
                     request_id=payload.request_id,
                     generation=payload.generation,
@@ -255,6 +284,15 @@ class AgentRoutesMiddleware:
                     snapshot=audit_payload.snapshot,
                     items=audit_payload.items,
                 )
+            elif self._lineage_enabled and task_kind == "lineage":
+                lineage_payload = parse_lineage_candidates_payload(body)
+                submitted = await self._runner.submit_lineage_candidates(
+                    session_id=session_id,
+                    task_id=task_id,
+                    generation=lineage_payload.generation,
+                    snapshot=lineage_payload.snapshot,
+                    items=lineage_payload.items,
+                )
             else:
                 payload = parse_candidates_payload(body)
                 submitted = await self._runner.submit_candidates(
@@ -288,6 +326,17 @@ class AgentRoutesMiddleware:
                     action=audit_resume.action,
                 )
                 return _json_response(resumed_audit.to_dict(), status_code=200)
+            if self._lineage_enabled and task_kind == "lineage":
+                lineage_resume = parse_lineage_resume_payload(body)
+                resumed_lineage = await self._runner.resume_lineage_task(
+                    session_id=session_id,
+                    task_id=task_id,
+                    generation=lineage_resume.generation,
+                    snapshot=lineage_resume.snapshot,
+                    pause_id=lineage_resume.pause_id,
+                    action=lineage_resume.action,
+                )
+                return _json_response(resumed_lineage.to_dict(), status_code=200)
             payload = parse_resume_payload(body)
             resumed = await self._runner.resume_task(
                 session_id=session_id,

@@ -16,13 +16,21 @@ import json
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
+import unicodedata
 
 from app.agent.state import (
+    LINEAGE_MAX_PRIOR,
+    LINEAGE_MAX_REFS_PER_SLOT,
+    LINEAGE_MAX_SLOTS,
+    LINEAGE_MAX_TOPIC_CODE_POINTS,
+    LINEAGE_STATUSES,
     AgentError,
     AgentErrorCode,
     CandidateSpec,
+    LineageCandidateSpec,
+    LineageScopeRef,
     PrepareScopeRef,
 )
 from app.core.errors import AppError
@@ -776,3 +784,436 @@ class ReadOnlyAuditScopeAdapter:
     ) -> None:
         verified = await self.read_and_verify(scope, expected_snapshot, deadline_ms)
         verify_audit_candidate_citations(items, verified)
+
+
+# ---------------------------------------------------------------------------
+# Wave 30 — Multi-meeting `w30.1` canonical digest & read-only lineage adapter
+# ---------------------------------------------------------------------------
+
+LINEAGE_CANONICAL_VERSION = "w30.1"
+EPOCH_UTC = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
+def _to_epoch_ms(dt: datetime) -> int:
+    """Convert aware datetime to integer epoch milliseconds (truncated, zero float error)."""
+    d = dt.astimezone(timezone.utc) - EPOCH_UTC
+    return ((d.days * 86_400 + d.seconds) * 1_000) + (d.microseconds // 1_000)
+
+
+def _format_utc_ms_iso(epoch_ms: int) -> str:
+    """Format integer epoch milliseconds as UTC ISO-8601 `YYYY-MM-DDTHH:MM:SS.sssZ`."""
+    sec, ms = divmod(epoch_ms, 1_000)
+    dt = EPOCH_UTC + timedelta(seconds=sec)
+    return f"{dt.strftime('%Y-%m-%dT%H:%M:%S')}.{ms:03d}Z"
+
+
+def normalize_lineage_topic(topic: str, *, has_prior: bool) -> str:
+    """Normalize topic via NFKC + trim and validate Unicode code point length."""
+    if not isinstance(topic, str) or has_lone_surrogate(topic):
+        raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+    norm = unicodedata.normalize("NFKC", topic).strip()
+    if has_lone_surrogate(norm):
+        raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+    min_len = 1 if has_prior else 0
+    if not (min_len <= len(norm) <= LINEAGE_MAX_TOPIC_CODE_POINTS):
+        raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+    return norm
+
+
+def validate_lineage_scope_ref(scope: Any) -> str:
+    """Validate `LineageScopeRef` structure (1..8 unique meetings, offsets, NFKC topic)."""
+    if not isinstance(scope, LineageScopeRef):
+        raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+    if not isinstance(scope.current, PrepareScopeRef):
+        raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+    if not isinstance(scope.prior, tuple) or len(scope.prior) > LINEAGE_MAX_PRIOR:
+        raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+    validate_scope_ref(scope.current)
+    seen_ids: set[str] = {scope.current.meeting_id}
+    for ref in scope.prior:
+        if not isinstance(ref, PrepareScopeRef):
+            raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+        validate_scope_ref(ref)
+        if ref.meeting_id in seen_ids:
+            raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+        seen_ids.add(ref.meeting_id)
+    return normalize_lineage_topic(scope.topic, has_prior=bool(scope.prior))
+
+
+@dataclass(frozen=True)
+class VerifiedLineageSnapshot:
+    digest: str
+    utterance_ids_by_meeting: dict[str, tuple[str, ...]]
+    total_utterances: int
+    total_utf16_units: int
+
+
+def compute_w30_canonical_digest(
+    topic_norm: str,
+    current_proj: list[object],
+    sorted_prior_projs: list[list[object]],
+) -> str:
+    """Compute exact `w30.1` SHA-256 digest matching `LINEAGE_HTTP.md §2` across Python and TS."""
+    return compute_canonical_digest(
+        [LINEAGE_CANONICAL_VERSION, topic_norm, current_proj, sorted_prior_projs]
+    )
+
+
+def _validate_lineage_candidate_structure(
+    items: tuple[LineageCandidateSpec, ...],
+    selected_meeting_ids: frozenset[str],
+) -> None:
+    if not items or len(items) > LINEAGE_MAX_SLOTS:
+        raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+    for idx, item in enumerate(items, start=1):
+        if item.slot != idx:
+            raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+        if item.status not in LINEAGE_STATUSES:
+            raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+        if not isinstance(item.has_unverified_premise, bool) or not isinstance(
+            item.same_name_distinct_object, bool
+        ):
+            raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+        if not (1 <= len(item.refs) <= LINEAGE_MAX_REFS_PER_SLOT):
+            raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+        seen_refs: set[tuple[str, int, str]] = set()
+        for ref in item.refs:
+            if not isinstance(ref.meeting_id, str) or not _ID_RE.fullmatch(ref.meeting_id):
+                raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+            if ref.meeting_id not in selected_meeting_ids:
+                raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+            if not isinstance(ref.utterance_id, str) or not _ID_RE.fullmatch(ref.utterance_id):
+                raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+            if (
+                not isinstance(ref.row, int)
+                or isinstance(ref.row, bool)
+                or ref.row < 0
+                or ref.row >= MAX_UTTERANCES
+            ):
+                raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+            key = (ref.meeting_id, ref.row, ref.utterance_id)
+            if key in seen_refs:
+                raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+            seen_refs.add(key)
+
+
+def verify_lineage_candidate_citations(
+    items: tuple[LineageCandidateSpec, ...],
+    verified: VerifiedLineageSnapshot,
+) -> None:
+    """Enforce slot contiguity, opaque schema, meeting ownership, and exact (row, utterance_id)."""
+    _validate_lineage_candidate_structure(items, frozenset(verified.utterance_ids_by_meeting.keys()))
+    for item in items:
+        for ref in item.refs:
+            utts = verified.utterance_ids_by_meeting.get(ref.meeting_id)
+            if utts is None or ref.row >= len(utts) or utts[ref.row] != ref.utterance_id:
+                raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+
+
+def _lineage_error(*, is_reread: bool) -> AgentError:
+    if is_reread:
+        return AgentError(409, AgentErrorCode.AGENT_STALE)
+    return AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+
+
+def _find_unique_lineage_meeting(
+    page_items: Sequence[Any],
+    meeting_id: str,
+    *,
+    is_reread: bool,
+) -> Any:
+    matches = [item for item in page_items if _attr(item, "id", None) == meeting_id]
+    if len(matches) != 1:
+        raise _lineage_error(is_reread=is_reread)
+    return matches[0]
+
+
+def _extract_lineage_meta(
+    meta: Any,
+    meeting_id: str,
+    now_ms: int,
+    *,
+    is_reread: bool,
+) -> tuple[str, str, str, str, str, str, int, int, int, str, str]:
+    err = lambda: _lineage_error(is_reread=is_reread)
+    if _attr(meta, "is_mock", None) is True:
+        raise err()
+
+    mid = _attr(meta, "id", None)
+    if not isinstance(mid, str) or not mid or has_lone_surrogate(mid) or mid != meeting_id:
+        raise err()
+
+    raw_title = _attr(meta, "title", "")
+    title = "" if raw_title is None else raw_title
+    if not isinstance(title, str) or has_lone_surrogate(title):
+        raise err()
+
+    status = _attr(meta, "status", None)
+    source_mode = _attr(meta, "source_mode", None)
+    if status != "ended" or source_mode != "live":
+        raise err()
+
+    started_raw = _attr(meta, "started_at", None)
+    ended_raw = _attr(meta, "ended_at", None)
+    if (
+        not isinstance(started_raw, str)
+        or not started_raw
+        or has_lone_surrogate(started_raw)
+        or not isinstance(ended_raw, str)
+        or not ended_raw
+        or has_lone_surrogate(ended_raw)
+    ):
+        raise err()
+    try:
+        started_dt = datetime.fromisoformat(started_raw)
+        ended_dt = datetime.fromisoformat(ended_raw)
+    except ValueError as exc:
+        raise err() from exc
+    if (
+        started_dt.tzinfo is None
+        or started_dt.utcoffset() is None
+        or ended_dt.tzinfo is None
+        or ended_dt.utcoffset() is None
+    ):
+        raise err()
+
+    started_ms = _to_epoch_ms(started_dt)
+    ended_ms = _to_epoch_ms(ended_dt)
+    if not (started_ms <= ended_ms <= now_ms):
+        raise err()
+
+    utt_count = _attr(meta, "utterance_count", None)
+    if (
+        not isinstance(utt_count, int)
+        or isinstance(utt_count, bool)
+        or utt_count < 1
+        or utt_count > MAX_SAFE_INT
+    ):
+        raise err()
+
+    started_iso = _format_utc_ms_iso(started_ms)
+    ended_iso = _format_utc_ms_iso(ended_ms)
+    return (
+        mid,
+        title,
+        status,
+        source_mode,
+        started_iso,
+        ended_iso,
+        utt_count,
+        started_ms,
+        ended_ms,
+        started_raw,
+        ended_raw,
+    )
+
+
+class ReadOnlyLineageScopeAdapter:
+    """Bounded read-only verifier for Wave 30 `kind="lineage"` multi-meeting scopes."""
+
+    def __init__(
+        self,
+        *,
+        list_meetings: ListMeetingsFn,
+        list_meeting_utterances: ListUtterancesFn,
+        utc_now: UtcNowFn | None = None,
+        monotonic_ms: Callable[[], float] | None = None,
+    ) -> None:
+        self._list_meetings = list_meetings
+        self._list_meeting_utterances = list_meeting_utterances
+        self._utc_now = utc_now or (lambda: datetime.now(timezone.utc))
+        self._monotonic_ms = monotonic_ms
+
+    def _remaining_s(self, deadline_ms: float) -> float:
+        import time
+
+        now_ms = self._monotonic_ms() if self._monotonic_ms is not None else time.monotonic() * 1000.0
+        rem_s = (deadline_ms - now_ms) / 1000.0
+        if rem_s <= 0:
+            raise AgentError(410, AgentErrorCode.AGENT_EXPIRED)
+        return rem_s
+
+    async def _call_bounded(self, fn: Callable[[], Any], deadline_ms: float) -> Any:
+        rem_s = self._remaining_s(deadline_ms)
+        try:
+            return await asyncio.wait_for(asyncio.to_thread(fn), timeout=rem_s)
+        except asyncio.TimeoutError as exc:
+            raise AgentError(504, AgentErrorCode.AGENT_TIMEOUT) from exc
+
+    async def read_and_verify(
+        self,
+        scope: LineageScopeRef,
+        expected_snapshot: str,
+        deadline_ms: float,
+        *,
+        is_reread: bool = False,
+    ) -> VerifiedLineageSnapshot:
+        topic_norm = validate_lineage_scope_ref(scope)
+        now_ms = _to_epoch_ms(self._utc_now())
+        selected_refs = [scope.current, *scope.prior]
+
+        # 1. Pre-read metadata pages (deduplicated by offset).
+        unique_offsets = list(dict.fromkeys(ref.offset for ref in selected_refs))
+        pages_before: dict[int, Sequence[Any]] = {}
+        for off in unique_offsets:
+            page_items, _total = await self._call_bounded(
+                lambda o=off: self._list_meetings(limit=PAGE_LIMIT, offset=o),
+                deadline_ms,
+            )
+            pages_before[off] = page_items
+
+        metas_before: dict[str, tuple[str, str, str, str, str, str, int, int, int, str, str]] = {}
+        for ref in selected_refs:
+            raw_meta = _find_unique_lineage_meeting(
+                pages_before[ref.offset], ref.meeting_id, is_reread=is_reread
+            )
+            metas_before[ref.meeting_id] = _extract_lineage_meta(
+                raw_meta, ref.meeting_id, now_ms, is_reread=is_reread
+            )
+
+        # Enforce strict chronological precedence: every prior.started_ms < current.started_ms.
+        current_started_ms = metas_before[scope.current.meeting_id][7]
+        for ref in scope.prior:
+            if metas_before[ref.meeting_id][7] >= current_started_ms:
+                raise _lineage_error(is_reread=is_reread)
+
+        # 2. Pre-read total utterance count budget check (ZERO utterance reads if exceeded).
+        total_expected_utts = sum(metas_before[ref.meeting_id][6] for ref in selected_refs)
+        if total_expected_utts > MAX_UTTERANCES:
+            raise AgentError(413, AgentErrorCode.AGENT_TOO_LARGE)
+
+        # 3. Read utterances ONLY for explicitly selected [current, *prior].
+        utterances_by_mid: dict[str, Sequence[Any]] = {}
+        for ref in selected_refs:
+            try:
+                utts = await self._call_bounded(
+                    lambda mid=ref.meeting_id: self._list_meeting_utterances(mid),
+                    deadline_ms,
+                )
+            except AgentError:
+                raise
+            except Exception as exc:
+                if getattr(exc, "status_code", None) == 404:
+                    raise _lineage_error(is_reread=is_reread) from exc
+                raise
+            utterances_by_mid[ref.meeting_id] = utts
+
+        # 4. Post-read metadata re-read (always 409 AGENT_STALE on drift/disappearance).
+        pages_after: dict[int, Sequence[Any]] = {}
+        for off in unique_offsets:
+            page_items, _total = await self._call_bounded(
+                lambda o=off: self._list_meetings(limit=PAGE_LIMIT, offset=o),
+                deadline_ms,
+            )
+            pages_after[off] = page_items
+
+        for ref in selected_refs:
+            raw_after = _find_unique_lineage_meeting(
+                pages_after[ref.offset], ref.meeting_id, is_reread=True
+            )
+            meta_after = _extract_lineage_meta(
+                raw_after, ref.meeting_id, now_ms, is_reread=True
+            )
+            if meta_after != metas_before[ref.meeting_id]:
+                raise AgentError(409, AgentErrorCode.AGENT_STALE)
+
+        # 5. Build canonical projections & verify UTF-16 budget.
+        total_utf16 = 0
+        total_rows = 0
+        utt_ids_by_meeting: dict[str, tuple[str, ...]] = {}
+        projs_by_mid: dict[str, list[object]] = {}
+
+        for ref in selected_refs:
+            meta = metas_before[ref.meeting_id]
+            expected_cnt = meta[6]
+            utts = utterances_by_mid[ref.meeting_id]
+            if len(utts) != expected_cnt:
+                raise AgentError(409, AgentErrorCode.AGENT_STALE)
+
+            seen_utts: set[str] = set()
+            utt_ids: list[str] = []
+            rows: list[list[object]] = []
+            for idx, row in enumerate(utts):
+                if _attr(row, "is_mock", False) is True:
+                    raise AgentError(409, AgentErrorCode.AGENT_STALE)
+                uid = _require_clean_str(_attr(row, "utterance_id", None), allow_empty=False)
+                if not _ID_RE.fullmatch(uid) or uid in seen_utts:
+                    raise AgentError(409, AgentErrorCode.AGENT_STALE)
+                seen_utts.add(uid)
+                row_mid = _require_clean_str(_attr(row, "meeting_id", None), allow_empty=False)
+                if row_mid != ref.meeting_id:
+                    raise AgentError(409, AgentErrorCode.AGENT_STALE)
+                speaker_raw = _attr(row, "speaker_id", "")
+                speaker_id = _require_clean_str(
+                    "" if speaker_raw is None else speaker_raw, allow_empty=True
+                )
+                start_ms = _require_safe_int(_attr(row, "start_ms", None), minimum=0)
+                end_ms = _require_safe_int(_attr(row, "end_ms", None), minimum=start_ms)
+                text = _require_clean_str(_attr(row, "text", ""), allow_empty=True)
+                total_utf16 += _utf16_units(text)
+                if total_utf16 > MAX_UTF16_UNITS:
+                    raise AgentError(413, AgentErrorCode.AGENT_TOO_LARGE)
+                rows.append([idx, uid, speaker_id, start_ms, end_ms, _sha256_utf8_text(text)])
+                utt_ids.append(uid)
+
+            total_rows += len(rows)
+            utt_ids_by_meeting[ref.meeting_id] = tuple(utt_ids)
+            projs_by_mid[ref.meeting_id] = [
+                ref.meeting_id,
+                ref.offset,
+                meta[1],  # title
+                meta[4],  # started_iso_ms
+                meta[5],  # ended_iso_ms
+                len(rows),
+                rows,
+            ]
+
+        current_proj = projs_by_mid[scope.current.meeting_id]
+        sorted_prior_refs = sorted(
+            scope.prior,
+            key=lambda r: (metas_before[r.meeting_id][7], r.meeting_id),
+        )
+        sorted_prior_projs = [projs_by_mid[r.meeting_id] for r in sorted_prior_refs]
+        digest = compute_w30_canonical_digest(topic_norm, current_proj, sorted_prior_projs)
+        if digest != expected_snapshot:
+            raise AgentError(409, AgentErrorCode.AGENT_STALE)
+
+        return VerifiedLineageSnapshot(
+            digest=digest,
+            utterance_ids_by_meeting=utt_ids_by_meeting,
+            total_utterances=total_rows,
+            total_utf16_units=total_utf16,
+        )
+
+    async def verify_scope(
+        self,
+        scope: LineageScopeRef,
+        expected_snapshot: str,
+        deadline_ms: float,
+    ) -> None:
+        await self.read_and_verify(scope, expected_snapshot, deadline_ms, is_reread=False)
+
+    async def verify_reread_scope(
+        self,
+        scope: LineageScopeRef,
+        expected_snapshot: str,
+        deadline_ms: float,
+    ) -> None:
+        await self.read_and_verify(scope, expected_snapshot, deadline_ms, is_reread=True)
+
+    async def verify_candidates(
+        self,
+        scope: LineageScopeRef,
+        expected_snapshot: str,
+        items: tuple[LineageCandidateSpec, ...],
+        deadline_ms: float,
+    ) -> None:
+        validate_lineage_scope_ref(scope)
+        selected_mids = frozenset(
+            [scope.current.meeting_id, *(ref.meeting_id for ref in scope.prior)]
+        )
+        _validate_lineage_candidate_structure(items, selected_mids)
+        verified = await self.read_and_verify(
+            scope, expected_snapshot, deadline_ms, is_reread=True
+        )
+        verify_lineage_candidate_citations(items, verified)

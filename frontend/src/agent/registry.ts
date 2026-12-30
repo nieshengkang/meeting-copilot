@@ -11,17 +11,21 @@ import { memoryBuild } from '../review/availability';
 import {
   AUDIT_MAX_CLAUSES,
   isAuditCapabilities,
+  isLineageCapabilities,
+  LINEAGE_MAX_SLOTS,
   PREPARE_MAX_SLOTS,
   validateCapabilities,
   type AgentApiTransport,
   type AgentCapabilities,
   type AgentTaskKind,
   type AuditCapabilities,
+  type LineageCapabilities,
 } from './api';
 
 declare const __W28_AGENT_BUILD__: boolean | undefined;
 declare const __W28_WATCH_RELAY_BUILD__: boolean | undefined;
 declare const __W29_AUDIT_BUILD__: boolean | undefined;
+declare const __W30_LINEAGE_BUILD__: boolean | undefined;
 
 export function isW28BuildEnabled(overrideFlag?: boolean): boolean {
   if (memoryBuild) return false;
@@ -38,9 +42,27 @@ export function isW29AuditBuildEnabled(
   return typeof __W29_AUDIT_BUILD__ !== 'undefined' && __W29_AUDIT_BUILD__ === true;
 }
 
+export function isW30LineageBuildEnabled(
+  overrideAgentFlag?: boolean,
+  overrideAuditFlag?: boolean,
+  overrideLineageFlag?: boolean,
+): boolean {
+  if (memoryBuild) return false;
+  if (!isW29AuditBuildEnabled(overrideAgentFlag, overrideAuditFlag)) return false;
+  if (typeof overrideLineageFlag === 'boolean') return overrideLineageFlag;
+  return typeof __W30_LINEAGE_BUILD__ !== 'undefined' && __W30_LINEAGE_BUILD__ === true;
+}
+
 export type AuditCapabilityProbeResult =
   | { available: true; capabilities: AuditCapabilities }
   | { available: false; reason: 'build_disabled' | 'no_transport' | 'unavailable' | 'mismatch' | 'audit_not_enabled' };
+
+export type LineageCapabilityProbeResult =
+  | { available: true; capabilities: LineageCapabilities }
+  | {
+      available: false;
+      reason: 'build_disabled' | 'no_transport' | 'unavailable' | 'mismatch' | 'lineage_not_enabled';
+    };
 
 export async function probeAuditCapabilities(
   api: unknown,
@@ -62,9 +84,60 @@ export async function probeAuditCapabilities(
   return { available: true, capabilities: base.capabilities };
 }
 
+export async function probeLineageCapabilities(
+  api: unknown,
+  signal?: AbortSignal,
+  options?: {
+    agentBuildEnabled?: boolean;
+    auditBuildEnabled?: boolean;
+    lineageBuildEnabled?: boolean;
+  },
+): Promise<LineageCapabilityProbeResult> {
+  if (
+    !isW30LineageBuildEnabled(
+      options?.agentBuildEnabled,
+      options?.auditBuildEnabled,
+      options?.lineageBuildEnabled,
+    )
+  ) {
+    return { available: false, reason: 'build_disabled' };
+  }
+  const base = await probeAgentCapabilities(api, signal, {
+    buildEnabled: isW28BuildEnabled(options?.agentBuildEnabled),
+  });
+  if (!base.available) {
+    return base;
+  }
+  if (!isLineageCapabilities(base.capabilities)) {
+    return { available: false, reason: 'lineage_not_enabled' };
+  }
+  return { available: true, capabilities: base.capabilities };
+}
+
+export function isClientCoachAvailable(
+  capabilities: AgentCapabilities | null | undefined,
+  options?: {
+    agentBuildEnabled?: boolean;
+    auditBuildEnabled?: boolean;
+    lineageBuildEnabled?: boolean;
+  },
+): boolean {
+  if (!capabilities) return false;
+  if (
+    !isW30LineageBuildEnabled(
+      options?.agentBuildEnabled,
+      options?.auditBuildEnabled,
+      options?.lineageBuildEnabled,
+    )
+  ) {
+    return false;
+  }
+  return isLineageCapabilities(capabilities);
+}
+
 export interface ClientAgentTaskDescriptor {
   readonly kind: AgentTaskKind;
-  readonly requiredVersion: 'w28.1' | 'w29.1';
+  readonly requiredVersion: 'w28.1' | 'w29.1' | 'w30.1';
   readonly maxSlots: number;
 }
 
@@ -80,6 +153,11 @@ export const CLIENT_AGENT_TASK_DESCRIPTORS: Readonly<Record<AgentTaskKind, Clien
       requiredVersion: 'w29.1',
       maxSlots: AUDIT_MAX_CLAUSES,
     }),
+    lineage: Object.freeze({
+      kind: 'lineage',
+      requiredVersion: 'w30.1',
+      maxSlots: LINEAGE_MAX_SLOTS,
+    }),
   });
 
 export function getClientTaskDescriptor(kind: AgentTaskKind): ClientAgentTaskDescriptor {
@@ -89,20 +167,35 @@ export function getClientTaskDescriptor(kind: AgentTaskKind): ClientAgentTaskDes
 export function isClientTaskAvailable(
   kind: AgentTaskKind,
   capabilities: AgentCapabilities | null | undefined,
-  options?: { agentBuildEnabled?: boolean; auditBuildEnabled?: boolean },
+  options?: {
+    agentBuildEnabled?: boolean;
+    auditBuildEnabled?: boolean;
+    lineageBuildEnabled?: boolean;
+  },
 ): boolean {
   if (!capabilities) return false;
   if (!isW28BuildEnabled(options?.agentBuildEnabled)) return false;
   if (kind === 'prepare') {
     return (
-      (capabilities.version === 'w28.1' || capabilities.version === 'w29.1') &&
+      (capabilities.version === 'w28.1' ||
+        capabilities.version === 'w29.1' ||
+        capabilities.version === 'w30.1') &&
       capabilities.prepare === true &&
       capabilities.max_topics === PREPARE_MAX_SLOTS
     );
   }
+  if (kind === 'audit') {
+    return (
+      isW29AuditBuildEnabled(options?.agentBuildEnabled, options?.auditBuildEnabled) &&
+      isAuditCapabilities(capabilities)
+    );
+  }
   return (
-    isW29AuditBuildEnabled(options?.agentBuildEnabled, options?.auditBuildEnabled) &&
-    isAuditCapabilities(capabilities)
+    isW30LineageBuildEnabled(
+      options?.agentBuildEnabled,
+      options?.auditBuildEnabled,
+      options?.lineageBuildEnabled,
+    ) && isLineageCapabilities(capabilities)
   );
 }
 

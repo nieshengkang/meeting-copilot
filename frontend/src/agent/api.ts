@@ -8,36 +8,111 @@ import { ApiClientError } from '../services/apiClient';
 
 export const AGENT_PROTOCOL_VERSION = 'w28.1';
 export const AUDIT_PROTOCOL_VERSION = 'w29.1';
+export const LINEAGE_PROTOCOL_VERSION = 'w30.1';
 export const PREPARE_MAX_SLOTS = 6;
 export const AUDIT_MAX_CLAUSES = 120;
 export const AUDIT_MAX_WEAK_CLUES = 3;
+export const LINEAGE_MAX_MEETINGS = 8;
+export const LINEAGE_MAX_SLOTS = 64;
+export const LINEAGE_MAX_REFS = 16;
+const LINEAGE_MAX_ROW = 5999;
 const HEX32_RE = /^[a-f0-9]{32}$/;
 const HEX64_RE = /^[a-f0-9]{64}$/;
+const LINEAGE_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const MAX_GENERATION = 2_147_483_647;
 
-export type AgentTaskKind = 'prepare' | 'audit';
+export type AgentTaskKind = 'prepare' | 'audit' | 'lineage';
 export type AgentCategory = 'disagreement' | 'pending' | 'revisit' | 'recap';
 export type AgentTerminalState = 'DONE' | 'CANCELLED' | 'FAILED' | 'EXPIRED' | 'STALE';
 export type AuditVerdict = 'verified' | 'insufficient' | 'conflict';
 export type AuditDimension = 'subject' | 'action' | 'condition' | 'metric' | 'polarity' | 'sequence';
 export type AuditResumeAction = 'reselect' | 'keep_pending' | 'cancel';
+export type LineageStatus = 'active' | 'superseded' | 'withdrawn' | 'ambiguous' | 'conflict';
+export type LineageResumeAction = 'reselect' | 'keep_pending' | 'cancel';
 
 export interface AgentCapabilities {
-  version: 'w28.1' | 'w29.1';
+  version: 'w28.1' | 'w29.1' | 'w30.1';
   prepare: true;
   watch: true;
   max_topics: 6;
   audit?: true;
   audit_max_clauses?: 120;
   audit_max_weak_clues?: 3;
+  lineage?: true;
+  coach?: true;
+  lineage_max_meetings?: 8;
+  lineage_max_slots?: 64;
 }
 
 export interface AuditCapabilities extends AgentCapabilities {
-  version: 'w29.1';
+  version: 'w29.1' | 'w30.1';
   audit: true;
   audit_max_clauses: 120;
   audit_max_weak_clues: 3;
 }
+
+export interface LineageCapabilities extends AuditCapabilities {
+  version: 'w30.1';
+  lineage: true;
+  coach: true;
+  lineage_max_meetings: 8;
+  lineage_max_slots: 64;
+}
+
+export interface LineageCreateRequest {
+  request_id: string;
+  kind: 'lineage';
+  generation: number;
+  scope: {
+    current: { meeting_id: string; offset: number };
+    prior: Array<{ meeting_id: string; offset: number }>;
+    topic: string;
+  };
+  snapshot: string;
+}
+
+export interface LineageCandidateRef {
+  meeting_id: string;
+  row: number;
+  utterance_id: string;
+}
+
+export interface LineageCandidateItem {
+  slot: number;
+  status: LineageStatus;
+  refs: LineageCandidateRef[];
+  has_unverified_premise: boolean;
+  same_name_distinct_object: boolean;
+}
+
+export interface LineageCandidatesRequest {
+  generation: number;
+  snapshot: string;
+  items: LineageCandidateItem[];
+}
+
+export interface LineageResumeRequest {
+  generation: number;
+  snapshot: string;
+  pause_id: string;
+  action: LineageResumeAction;
+}
+
+export type LineageResumedResponse =
+  | {
+      task_id: string;
+      generation: number;
+      state: 'DONE';
+      action: 'keep_pending';
+      pending_slots: number[];
+    }
+  | {
+      task_id: string;
+      generation: number;
+      state: 'CANCELLED';
+      action: 'reselect' | 'cancel';
+      pending_slots: [];
+    };
 
 export interface AuditCreateRequest {
   request_id: string;
@@ -219,6 +294,7 @@ export interface AgentApiTransport {
 }
 
 const TERMINAL_STATES = new Set<string>(['DONE', 'CANCELLED', 'FAILED', 'EXPIRED', 'STALE']);
+const LINEAGE_STATUSES = new Set<string>(['active', 'superseded', 'withdrawn', 'ambiguous', 'conflict']);
 
 function isPlainObject(raw: unknown): raw is Record<string, unknown> {
   return typeof raw === 'object' && raw !== null && !Array.isArray(raw);
@@ -313,16 +389,105 @@ export function validateCapabilities(raw: unknown): AgentCapabilities {
       audit_max_weak_clues: 3,
     };
   }
+  if (
+    raw.version === LINEAGE_PROTOCOL_VERSION &&
+    hasExactKeys(raw, [
+      'version',
+      'prepare',
+      'watch',
+      'max_topics',
+      'audit',
+      'audit_max_clauses',
+      'audit_max_weak_clues',
+      'lineage',
+      'coach',
+      'lineage_max_meetings',
+      'lineage_max_slots',
+    ]) &&
+    raw.prepare === true &&
+    raw.watch === true &&
+    raw.max_topics === 6 &&
+    raw.audit === true &&
+    raw.audit_max_clauses === AUDIT_MAX_CLAUSES &&
+    raw.audit_max_weak_clues === AUDIT_MAX_WEAK_CLUES &&
+    raw.lineage === true &&
+    raw.coach === true &&
+    raw.lineage_max_meetings === LINEAGE_MAX_MEETINGS &&
+    raw.lineage_max_slots === LINEAGE_MAX_SLOTS
+  ) {
+    return {
+      version: 'w30.1',
+      prepare: true,
+      watch: true,
+      max_topics: 6,
+      audit: true,
+      audit_max_clauses: 120,
+      audit_max_weak_clues: 3,
+      lineage: true,
+      coach: true,
+      lineage_max_meetings: 8,
+      lineage_max_slots: 64,
+    };
+  }
   throw new AgentContractError();
 }
 
 export function isAuditCapabilities(cap: AgentCapabilities): cap is AuditCapabilities {
   return (
-    cap.version === AUDIT_PROTOCOL_VERSION &&
+    (cap.version === AUDIT_PROTOCOL_VERSION || cap.version === LINEAGE_PROTOCOL_VERSION) &&
     cap.audit === true &&
     cap.audit_max_clauses === AUDIT_MAX_CLAUSES &&
     cap.audit_max_weak_clues === AUDIT_MAX_WEAK_CLUES
   );
+}
+
+export function isLineageCapabilities(cap: AgentCapabilities): cap is LineageCapabilities {
+  return (
+    cap.version === LINEAGE_PROTOCOL_VERSION &&
+    isAuditCapabilities(cap) &&
+    cap.lineage === true &&
+    cap.coach === true &&
+    cap.lineage_max_meetings === LINEAGE_MAX_MEETINGS &&
+    cap.lineage_max_slots === LINEAGE_MAX_SLOTS
+  );
+}
+
+export function validateLineageResumed(raw: unknown): LineageResumedResponse {
+  if (
+    !isPlainObject(raw) ||
+    !hasExactKeys(raw, ['task_id', 'generation', 'state', 'action', 'pending_slots']) ||
+    !isValidHex32(raw.task_id) ||
+    !isValidGen(raw.generation) ||
+    !Array.isArray(raw.pending_slots)
+  ) {
+    throw new AgentContractError();
+  }
+  if (raw.state === 'DONE' && raw.action === 'keep_pending') {
+    if (!isValidSlotArray(raw.pending_slots, 1, LINEAGE_MAX_SLOTS, LINEAGE_MAX_SLOTS)) {
+      throw new AgentContractError();
+    }
+    return {
+      task_id: raw.task_id,
+      generation: raw.generation,
+      state: 'DONE',
+      action: 'keep_pending',
+      pending_slots: raw.pending_slots,
+    };
+  }
+  if (
+    raw.state === 'CANCELLED' &&
+    (raw.action === 'reselect' || raw.action === 'cancel') &&
+    raw.pending_slots.length === 0
+  ) {
+    return {
+      task_id: raw.task_id,
+      generation: raw.generation,
+      state: 'CANCELLED',
+      action: raw.action,
+      pending_slots: [],
+    };
+  }
+  throw new AgentContractError();
 }
 
 export function validateAuditResumed(raw: unknown): AuditResumedResponse {
@@ -423,6 +588,49 @@ export function isSlotArraySubset(subset: readonly number[], superset: readonly 
   return true;
 }
 
+function validateLineageCandidateItem(item: Record<string, unknown>): void {
+  if (
+    !hasExactKeys(item, [
+      'slot',
+      'status',
+      'refs',
+      'has_unverified_premise',
+      'same_name_distinct_object',
+    ]) ||
+    typeof item.status !== 'string' ||
+    !LINEAGE_STATUSES.has(item.status) ||
+    typeof item.has_unverified_premise !== 'boolean' ||
+    typeof item.same_name_distinct_object !== 'boolean' ||
+    !Array.isArray(item.refs) ||
+    item.refs.length < 1 ||
+    item.refs.length > LINEAGE_MAX_REFS
+  ) {
+    throw new AgentContractError();
+  }
+  const seenRefs = new Set<string>();
+  for (const ref of item.refs) {
+    if (
+      !isPlainObject(ref) ||
+      !hasExactKeys(ref, ['meeting_id', 'row', 'utterance_id']) ||
+      typeof ref.meeting_id !== 'string' ||
+      !LINEAGE_ID_RE.test(ref.meeting_id) ||
+      typeof ref.utterance_id !== 'string' ||
+      !LINEAGE_ID_RE.test(ref.utterance_id) ||
+      typeof ref.row !== 'number' ||
+      !Number.isInteger(ref.row) ||
+      ref.row < 0 ||
+      ref.row > LINEAGE_MAX_ROW
+    ) {
+      throw new AgentContractError();
+    }
+    const key = `${ref.meeting_id}\0${ref.row}\0${ref.utterance_id}`;
+    if (seenRefs.has(key)) {
+      throw new AgentContractError();
+    }
+    seenRefs.add(key);
+  }
+}
+
 export function extractValidatedCandidateSlots(
   kind: AgentTaskKind,
   items: unknown,
@@ -430,8 +638,13 @@ export function extractValidatedCandidateSlots(
   if (!Array.isArray(items)) {
     throw new AgentContractError();
   }
-  const maxSlots = kind === 'audit' ? AUDIT_MAX_CLAUSES : PREPARE_MAX_SLOTS;
-  const minSlots = kind === 'audit' ? 1 : 0;
+  const maxSlots =
+    kind === 'audit'
+      ? AUDIT_MAX_CLAUSES
+      : kind === 'lineage'
+        ? LINEAGE_MAX_SLOTS
+        : PREPARE_MAX_SLOTS;
+  const minSlots = kind === 'prepare' ? 0 : 1;
   if (items.length < minSlots || items.length > maxSlots) {
     throw new AgentContractError();
   }
@@ -444,6 +657,9 @@ export function extractValidatedCandidateSlots(
     const slot = item.slot;
     if (typeof slot !== 'number' || !Number.isInteger(slot) || slot !== i + 1) {
       throw new AgentContractError();
+    }
+    if (kind === 'lineage') {
+      validateLineageCandidateItem(item);
     }
     slots.push(slot);
   }
@@ -478,7 +694,12 @@ export function validateStatus(raw: unknown, kind: AgentTaskKind = 'prepare'): A
     throw new AgentContractError();
   }
   if (raw.state === 'WAITING_INPUT') {
-    const maxSlot = kind === 'audit' ? AUDIT_MAX_CLAUSES : PREPARE_MAX_SLOTS;
+    const maxSlot =
+      kind === 'audit'
+        ? AUDIT_MAX_CLAUSES
+        : kind === 'lineage'
+          ? LINEAGE_MAX_SLOTS
+          : PREPARE_MAX_SLOTS;
     if (
       !hasExactKeys(raw, ['task_id', 'generation', 'state', 'pause_id', 'remaining_ms', 'slots']) ||
       !isValidHex32(raw.pause_id) ||

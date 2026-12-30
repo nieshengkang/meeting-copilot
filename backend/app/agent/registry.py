@@ -1,10 +1,13 @@
-"""Wave 28/29 agent capability registry (M28-BE-003 / M29-BE-001).
+"""Wave 28/29/30 agent capability registry (M28-BE-003 / M29-BE-001 / M30-BE-001).
 
 Fail-closed guarantees:
-- Default/production/J4 builds keep `is_w28_agent_build() == False` and `is_w29_audit_build() == False`.
-- W28-only builds keep `version="w28.1"` and ONLY register `kind="prepare"` (do NOT expose `audit`).
+- Default/production/J4 builds keep `is_w28_agent_build() == False`, `is_w29_audit_build() == False`,
+  and `is_w30_lineage_build() == False`.
+- W28-only builds keep `version="w28.1"` and ONLY register `kind="prepare"` (do NOT expose `audit` or `lineage`).
 - W29 candidate builds (`W28_AGENT_BUILD=true` AND `W29_AUDIT_BUILD=true`) evolve backwards-compatibly
   to `version="w29.1"` with `audit=True`, `audit_max_clauses=120`, `audit_max_weak_clues=3`.
+- W30 candidate builds (`W28=true`, `W29=true`, `W30=true`) evolve backwards-compatibly to
+  `version="w30.1"` with `lineage=True`, `coach=True`, `lineage_max_meetings=8`, `lineage_max_slots=64`.
 """
 
 from __future__ import annotations
@@ -15,10 +18,13 @@ from typing import Any
 
 from app.agent import is_w28_agent_build as _pkg_is_w28_agent_build
 from app.agent import is_w29_audit_build as _pkg_is_w29_audit_build
+from app.agent import is_w30_lineage_build as _pkg_is_w30_lineage_build
 
 AUDIT_MAX_CLAUSES = 120
 AUDIT_MAX_WEAK_CLUES = 3
 PREPARE_MAX_SLOTS = 6
+LINEAGE_MAX_MEETINGS = 8
+LINEAGE_MAX_SLOTS = 64
 
 CAPABILITIES_PAYLOAD: dict[str, object] = {
     "version": "w28.1",
@@ -37,8 +43,23 @@ W29_CAPABILITIES_PAYLOAD: dict[str, object] = {
     "audit_max_weak_clues": AUDIT_MAX_WEAK_CLUES,
 }
 
+W30_CAPABILITIES_PAYLOAD: dict[str, object] = {
+    "version": "w30.1",
+    "prepare": True,
+    "watch": True,
+    "max_topics": PREPARE_MAX_SLOTS,
+    "audit": True,
+    "audit_max_clauses": AUDIT_MAX_CLAUSES,
+    "audit_max_weak_clues": AUDIT_MAX_WEAK_CLUES,
+    "lineage": True,
+    "coach": True,
+    "lineage_max_meetings": LINEAGE_MAX_MEETINGS,
+    "lineage_max_slots": LINEAGE_MAX_SLOTS,
+}
+
 SUPPORTED_KINDS: frozenset[str] = frozenset({"prepare"})
 SUPPORTED_KINDS_W29: frozenset[str] = frozenset({"prepare", "audit"})
+SUPPORTED_KINDS_W30: frozenset[str] = frozenset({"prepare", "audit", "lineage"})
 
 
 def is_w28_agent_build() -> bool:
@@ -51,6 +72,11 @@ def is_w29_audit_build() -> bool:
     return _pkg_is_w29_audit_build()
 
 
+def is_w30_lineage_build() -> bool:
+    """Delegate to `app.agent.is_w30_lineage_build()` (requires W28 + W29 + frozen PYZ `_w30_build_flags`)."""
+    return _pkg_is_w30_lineage_build()
+
+
 @dataclass(frozen=True)
 class AgentRegistryEntry:
     kind: str
@@ -59,7 +85,7 @@ class AgentRegistryEntry:
 
 @dataclass(frozen=True)
 class AssembledTaskDescriptor:
-    """Immutable per-kind runtime descriptor bound once at app startup (M29-BE-501)."""
+    """Immutable per-kind runtime descriptor bound once at app startup (M29-BE-501 / M30-BE-001)."""
 
     kind: str
     version: str
@@ -68,6 +94,7 @@ class AssembledTaskDescriptor:
     candidate_verifier: Callable[..., Any] | None = None
     graph_factory: Callable[..., Any] | None = None
     runtime_probe: Callable[[], bool] | None = None
+    reread_scope_verifier: Callable[..., Any] | None = None
 
     @property
     def dependencies_complete(self) -> bool:
@@ -99,6 +126,8 @@ class AssembledAgentRegistry:
     prepare_enabled: bool
     audit_enabled: bool
     _descriptors: tuple[tuple[str, AssembledTaskDescriptor], ...]
+    lineage_enabled: bool = False
+    dependency_tracker: Any | None = None
 
     def enabled_kinds(self) -> frozenset[str]:
         return frozenset(kind for kind, _ in self._descriptors)
@@ -123,11 +152,15 @@ class AssembledAgentRegistry:
             return False
         if self.audit_enabled and not self.is_kind_available("audit"):
             return False
+        if self.lineage_enabled and not self.is_kind_available("lineage"):
+            return False
         return True
 
     def capabilities_payload(self) -> dict[str, object] | None:
         if not self.is_runtime_available():
             return None
+        if self.lineage_enabled:
+            return dict(W30_CAPABILITIES_PAYLOAD)
         return dict(W29_CAPABILITIES_PAYLOAD if self.audit_enabled else CAPABILITIES_PAYLOAD)
 
     def build_runner_kwargs(self) -> dict[str, Any]:
@@ -137,12 +170,22 @@ class AssembledAgentRegistry:
             "candidate_verifier": prep.candidate_verifier if prep is not None else None,
             "graph_factory": prep.graph_factory if prep is not None else None,
             "audit_enabled": bool(self.audit_enabled),
+            "lineage_enabled": bool(self.lineage_enabled),
         }
         if self.audit_enabled:
             aud = self.get_descriptor("audit")
             kwargs["audit_scope_verifier"] = aud.scope_verifier if aud is not None else None
             kwargs["audit_candidate_verifier"] = aud.candidate_verifier if aud is not None else None
             kwargs["audit_graph_factory"] = aud.graph_factory if aud is not None else None
+        if self.lineage_enabled:
+            lin = self.get_descriptor("lineage")
+            kwargs["lineage_scope_verifier"] = lin.scope_verifier if lin is not None else None
+            kwargs["lineage_reread_scope_verifier"] = (
+                lin.reread_scope_verifier if lin is not None else None
+            )
+            kwargs["lineage_candidate_verifier"] = lin.candidate_verifier if lin is not None else None
+            kwargs["lineage_graph_factory"] = lin.graph_factory if lin is not None else None
+            kwargs["dependency_tracker"] = self.dependency_tracker
         return kwargs
 
 
@@ -150,6 +193,7 @@ def assemble_agent_registry(
     *,
     prepare_enabled: bool,
     audit_enabled: bool = False,
+    lineage_enabled: bool = False,
     prepare_scope_verifier: Callable[..., Any] | None = None,
     prepare_candidate_verifier: Callable[..., Any] | None = None,
     prepare_graph_factory: Callable[..., Any] | None = None,
@@ -158,13 +202,23 @@ def assemble_agent_registry(
     audit_candidate_verifier: Callable[..., Any] | None = None,
     audit_graph_factory: Callable[..., Any] | None = None,
     audit_runtime_probe: Callable[[], bool] | None = None,
+    lineage_scope_verifier: Callable[..., Any] | None = None,
+    lineage_reread_scope_verifier: Callable[..., Any] | None = None,
+    lineage_candidate_verifier: Callable[..., Any] | None = None,
+    lineage_graph_factory: Callable[..., Any] | None = None,
+    lineage_runtime_probe: Callable[[], bool] | None = None,
+    dependency_tracker: Any | None = None,
 ) -> AssembledAgentRegistry:
     """Construct the single immutable runtime descriptor set for enabled task kinds."""
     use_prepare = bool(prepare_enabled)
     use_audit = bool(audit_enabled)
+    use_lineage = bool(lineage_enabled)
     if use_audit and not use_prepare:
         raise ValueError("audit cannot be enabled without prepare")
+    if use_lineage and not (use_prepare and use_audit):
+        raise ValueError("lineage cannot be enabled without prepare and audit")
 
+    version = "w30.1" if use_lineage else ("w29.1" if use_audit else "w28.1")
     items: list[tuple[str, AssembledTaskDescriptor]] = []
     if use_prepare:
         items.append(
@@ -172,7 +226,7 @@ def assemble_agent_registry(
                 "prepare",
                 AssembledTaskDescriptor(
                     kind="prepare",
-                    version="w29.1" if use_audit else "w28.1",
+                    version=version,
                     max_slots=PREPARE_MAX_SLOTS,
                     scope_verifier=prepare_scope_verifier,
                     candidate_verifier=prepare_candidate_verifier,
@@ -187,7 +241,7 @@ def assemble_agent_registry(
                 "audit",
                 AssembledTaskDescriptor(
                     kind="audit",
-                    version="w29.1",
+                    version=version,
                     max_slots=AUDIT_MAX_CLAUSES,
                     scope_verifier=audit_scope_verifier,
                     candidate_verifier=audit_candidate_verifier,
@@ -196,22 +250,64 @@ def assemble_agent_registry(
                 ),
             )
         )
+    if use_lineage:
+        items.append(
+            (
+                "lineage",
+                AssembledTaskDescriptor(
+                    kind="lineage",
+                    version="w30.1",
+                    max_slots=LINEAGE_MAX_SLOTS,
+                    scope_verifier=lineage_scope_verifier,
+                    candidate_verifier=lineage_candidate_verifier,
+                    graph_factory=lineage_graph_factory,
+                    runtime_probe=lineage_runtime_probe,
+                    reread_scope_verifier=lineage_reread_scope_verifier,
+                ),
+            )
+        )
     return AssembledAgentRegistry(
         prepare_enabled=use_prepare,
         audit_enabled=use_audit,
         _descriptors=tuple(items),
+        lineage_enabled=use_lineage,
+        dependency_tracker=dependency_tracker if use_lineage else None,
     )
 
 
-def get_registered_entry(kind: str, *, audit_enabled: bool | None = None) -> AgentRegistryEntry | None:
+def get_registered_entry(
+    kind: str,
+    *,
+    audit_enabled: bool | None = None,
+    lineage_enabled: bool | None = None,
+) -> AgentRegistryEntry | None:
     use_audit = is_w29_audit_build() if audit_enabled is None else bool(audit_enabled)
+    use_lineage = (
+        (is_w30_lineage_build() if lineage_enabled is None else bool(lineage_enabled))
+        if use_audit
+        else False
+    )
+    version = "w30.1" if use_lineage else ("w29.1" if use_audit else "w28.1")
     if kind == "prepare":
-        return AgentRegistryEntry(kind="prepare", version="w29.1" if use_audit else "w28.1")
+        return AgentRegistryEntry(kind="prepare", version=version)
     if kind == "audit" and use_audit:
-        return AgentRegistryEntry(kind="audit", version="w29.1")
+        return AgentRegistryEntry(kind="audit", version=version)
+    if kind == "lineage" and use_lineage:
+        return AgentRegistryEntry(kind="lineage", version="w30.1")
     return None
 
 
-def get_capabilities_payload(*, audit_enabled: bool | None = None) -> dict[str, object]:
+def get_capabilities_payload(
+    *,
+    audit_enabled: bool | None = None,
+    lineage_enabled: bool | None = None,
+) -> dict[str, object]:
     use_audit = is_w29_audit_build() if audit_enabled is None else bool(audit_enabled)
+    use_lineage = (
+        (is_w30_lineage_build() if lineage_enabled is None else bool(lineage_enabled))
+        if use_audit
+        else False
+    )
+    if use_lineage:
+        return dict(W30_CAPABILITIES_PAYLOAD)
     return dict(W29_CAPABILITIES_PAYLOAD if use_audit else CAPABILITIES_PAYLOAD)

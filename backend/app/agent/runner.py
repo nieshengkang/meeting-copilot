@@ -28,6 +28,7 @@ from typing import Any, Literal, Protocol, TypeVar, cast
 from app.agent.state import (
     AUDIT_DIMENSIONS,
     AUDIT_RESUME_ACTIONS,
+    LINEAGE_RESUME_ACTIONS,
     MAX_CUMULATIVE_TRANSITIONS,
     MAX_GLOBAL_ACTIVE,
     MAX_SESSION_RUNNING,
@@ -44,6 +45,9 @@ from app.agent.state import (
     AuditScopeRef,
     CandidateSpec,
     CreateTaskResult,
+    LineageCandidateSpec,
+    LineageResumedResult,
+    LineageScopeRef,
     PrepareScopeRef,
     ReleasedResult,
     ResumedResult,
@@ -114,14 +118,44 @@ class AuditGraphHandle(Protocol):
         """Delete thread checkpoints/writes/blobs and return True iff completely empty."""
 
 
+class LineageGraphHandle(Protocol):
+    """Minimal protocol implemented by injected lineage graphs (and test doubles)."""
+
+    async def start(
+        self,
+        *,
+        slots: tuple[int, ...],
+        generation: int,
+        status_codes: tuple[int, ...],
+        premise_flags: tuple[bool, ...],
+        same_name_flags: tuple[bool, ...],
+        cross_conflict_flags: tuple[bool, ...],
+    ) -> tuple[str, tuple[int, ...], int]:
+        """Return `(status, pending_slots, cumulative_steps)`."""
+
+    async def resume(
+        self,
+        *,
+        selected_slots: tuple[int, ...],
+        action: str,
+    ) -> tuple[str, tuple[int, ...], int]:
+        """Return `(status, pending_slots, cumulative_steps)`."""
+
+    async def aclose(self) -> bool:
+        """Delete thread checkpoints/writes/blobs and return True iff completely empty."""
+
+
 GraphFactory = Callable[[int], GraphHandle]
 AuditGraphFactory = Callable[[int], AuditGraphHandle]
-_GraphT = TypeVar("_GraphT", GraphHandle, AuditGraphHandle)
+LineageGraphFactory = Callable[[int], LineageGraphHandle]
+_GraphT = TypeVar("_GraphT", GraphHandle, AuditGraphHandle, LineageGraphHandle)
 _ResumeResT = TypeVar("_ResumeResT")
 ScopeVerifier = Callable[[PrepareScopeRef, str, float], Awaitable[None]]
 CandidateVerifier = Callable[[PrepareScopeRef, str, tuple[CandidateSpec, ...], float], Awaitable[None]]
 AuditScopeVerifier = Callable[[AuditScopeRef, str, float], Awaitable[None]]
 AuditCandidateVerifier = Callable[[AuditScopeRef, str, tuple[AuditCandidateSpec, ...], float], Awaitable[None]]
+LineageScopeVerifier = Callable[[LineageScopeRef, str, float], Awaitable[None]]
+LineageCandidateVerifier = Callable[[LineageScopeRef, str, tuple[LineageCandidateSpec, ...], float], Awaitable[None]]
 
 
 @dataclass
@@ -131,7 +165,7 @@ class _TaskRecord:
     request_id: str
     kind: str
     generation: int
-    scope: PrepareScopeRef | AuditScopeRef
+    scope: PrepareScopeRef | AuditScopeRef | LineageScopeRef
     snapshot: str
     state: TaskState
     created_ms: float
@@ -146,7 +180,7 @@ class _TaskRecord:
     resuming: bool = False
     terminal_at_ms: float | None = None
     released: bool = False
-    graph: GraphHandle | AuditGraphHandle | None = None
+    graph: GraphHandle | AuditGraphHandle | LineageGraphHandle | None = None
     cleanup_failed: bool = False
     active_slot_kind: str | None = "running"  # "running" | "waiting" | None
     inflight_tasks: set[asyncio.Task[Any]] = field(default_factory=set)
@@ -199,6 +233,12 @@ class AgentTaskRunner:
         audit_candidate_verifier: AuditCandidateVerifier | None = None,
         audit_graph_factory: AuditGraphFactory | None = None,
         audit_enabled: bool = False,
+        lineage_scope_verifier: LineageScopeVerifier | None = None,
+        lineage_reread_scope_verifier: LineageScopeVerifier | None = None,
+        lineage_candidate_verifier: LineageCandidateVerifier | None = None,
+        lineage_graph_factory: LineageGraphFactory | None = None,
+        lineage_enabled: bool = False,
+        dependency_tracker: Any | None = None,
         clock: Callable[[], float] = time.monotonic,
         op_timeout_ms: int = OP_TIMEOUT_MS,
         wait_timeout_ms: int = WAIT_TIMEOUT_MS,
@@ -216,6 +256,17 @@ class AgentTaskRunner:
         self._audit_candidate_verifier = audit_candidate_verifier
         self._audit_graph_factory = audit_graph_factory
         self._audit_enabled = bool(audit_enabled)
+        self._lineage_scope_verifier = lineage_scope_verifier
+        self._lineage_reread_scope_verifier = lineage_reread_scope_verifier
+        self._lineage_candidate_verifier = lineage_candidate_verifier
+        self._lineage_graph_factory = lineage_graph_factory
+        self._lineage_enabled = bool(lineage_enabled)
+        if self._lineage_enabled and dependency_tracker is None:
+            from app.agent.dependencies import SelectionDependencyTracker
+
+            self._dependency_tracker: Any | None = SelectionDependencyTracker()
+        else:
+            self._dependency_tracker = dependency_tracker
         self._clock = clock
         self._op_timeout_ms = int(op_timeout_ms)
         self._wait_timeout_ms = int(wait_timeout_ms)
@@ -239,6 +290,14 @@ class AgentTaskRunner:
     @property
     def is_disabled(self) -> bool:
         return self._disabled
+
+    @property
+    def dependency_tracker(self) -> Any | None:
+        return self._dependency_tracker
+
+    def _unregister_dependency(self, task_id: str) -> None:
+        if self._dependency_tracker is not None:
+            self._dependency_tracker.unregister(task_id)
 
     def get_task_kind(self, session_id: str, task_id: str) -> str | None:
         """Return task kind for an owned non-released task (used by ASGI route dispatch)."""
@@ -378,6 +437,7 @@ class AgentTaskRunner:
             del self._dedup[dedup_key]
         if not any(r.session_id == rec.session_id for r in self._tasks.values()):
             self._session_max_gen.pop(rec.session_id, None)
+        self._unregister_dependency(tid)
 
     def _arm_retention_or_purge_single_locked(self, rec: _TaskRecord, now_ms: float) -> None:
         """Ensure a cleaned-up terminal record is silently evicted after TTL without touching other tasks (B2/C4)."""
@@ -410,6 +470,7 @@ class AgentTaskRunner:
         if rec.state in TERMINAL_STATES:
             return False
         rec.state = new_state
+        self._unregister_dependency(rec.task_id)
         rec.cancel_fence = True
         rec.resuming = False
         rec.pause_id = None
@@ -607,11 +668,12 @@ class AgentTaskRunner:
         request_id: str,
         kind: str,
         generation: int,
-        scope: PrepareScopeRef | AuditScopeRef,
+        scope: PrepareScopeRef | AuditScopeRef | LineageScopeRef,
         snapshot: str,
         fingerprint: tuple[object, ...],
         scope_verifier: Callable[[Any, str, float], Awaitable[None]],
         error_metric_key: str,
+        register_meeting_ids: frozenset[str] | None = None,
     ) -> CreateTaskResult:
         replayed_rec: _TaskRecord | None = None
         new_rec: _TaskRecord | None = None
@@ -712,6 +774,14 @@ class AgentTaskRunner:
                                     self._tasks[task_id] = new_rec
                                     self._dedup[dedup_key] = task_id
                                     self._session_max_gen[session_id] = generation
+                                    if (
+                                        kind == "lineage"
+                                        and register_meeting_ids is not None
+                                        and self._dependency_tracker is not None
+                                    ):
+                                        self._dependency_tracker.register(
+                                            session_id, task_id, register_meeting_ids
+                                        )
 
                 if wait_replace_ev is not None:
                     await wait_replace_ev.wait()
@@ -797,12 +867,25 @@ class AgentTaskRunner:
 
             async with self._lock:
                 now_ms = self._now_ms()
+                stale_after_verify = False
                 if self._disabled or self._shutting_down:
                     unavail_err = AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
                     if self._transition_terminal_locked(new_rec, TaskState.FAILED, now_ms):
                         new_rec.create_error = unavail_err
                     disabled_after_verify = True
                     expired = False
+                elif (
+                    new_rec.kind == "lineage"
+                    and new_rec.state not in TERMINAL_STATES
+                    and self._dependency_tracker is not None
+                    and self._dependency_tracker.is_invalidated(new_rec.task_id)
+                ):
+                    stale_err = AgentError(409, AgentErrorCode.AGENT_STALE)
+                    if self._transition_terminal_locked(new_rec, TaskState.STALE, now_ms):
+                        new_rec.create_error = stale_err
+                    disabled_after_verify = False
+                    expired = False
+                    stale_after_verify = True
                 elif new_rec.cancel_fence or new_rec.state in TERMINAL_STATES:
                     conflict_err = AgentError(409, AgentErrorCode.AGENT_CONFLICT)
                     if new_rec.create_error is None:
@@ -826,6 +909,9 @@ class AgentTaskRunner:
             if disabled_after_verify:
                 await self._run_cleanup_sync(new_rec)
                 raise AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
+            if stale_after_verify:
+                await self._run_cleanup_sync(new_rec)
+                raise AgentError(409, AgentErrorCode.AGENT_STALE)
             if expired:
                 await self._run_cleanup_sync(new_rec)
                 raise AgentError(410, AgentErrorCode.AGENT_EXPIRED)
@@ -871,6 +957,17 @@ class AgentTaskRunner:
             else:
                 if rec.kind != expected_kind:
                     lock_err = AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+                elif rec.kind == "lineage" and rec.state is TaskState.STALE:
+                    lock_err = AgentError(409, AgentErrorCode.AGENT_STALE)
+                elif (
+                    rec.kind == "lineage"
+                    and rec.state not in TERMINAL_STATES
+                    and self._dependency_tracker is not None
+                    and self._dependency_tracker.is_invalidated(rec.task_id)
+                ):
+                    self._transition_terminal_locked(rec, TaskState.STALE, now_ms)
+                    to_cleanup.append(rec)
+                    lock_err = AgentError(409, AgentErrorCode.AGENT_STALE)
                 elif rec.state is TaskState.EXPIRED:
                     lock_err = AgentError(410, AgentErrorCode.AGENT_EXPIRED)
                 elif mismatch_snapshot_stale and rec.snapshot != snapshot:
@@ -964,6 +1061,14 @@ class AgentTaskRunner:
                     410 if rec.state is TaskState.EXPIRED else 409,
                     AgentErrorCode.AGENT_EXPIRED if rec.state is TaskState.EXPIRED else AgentErrorCode.AGENT_CONFLICT,
                 )
+            elif (
+                rec.kind == "lineage"
+                and self._dependency_tracker is not None
+                and self._dependency_tracker.is_invalidated(rec.task_id)
+            ):
+                rec.graph = graph
+                self._transition_terminal_locked(rec, TaskState.STALE, now_ms)
+                discard_err = AgentError(409, AgentErrorCode.AGENT_STALE)
             elif now_ms >= rec.op_deadline_ms:
                 rec.graph = graph
                 self._transition_terminal_locked(rec, TaskState.EXPIRED, now_ms)
@@ -1014,6 +1119,14 @@ class AgentTaskRunner:
             if rec.cancel_fence or rec.state in TERMINAL_STATES:
                 cleanup_now = True
                 result_error: AgentError | None = AgentError(409, AgentErrorCode.AGENT_CONFLICT)
+            elif (
+                rec.kind == "lineage"
+                and self._dependency_tracker is not None
+                and self._dependency_tracker.is_invalidated(rec.task_id)
+            ):
+                self._transition_terminal_locked(rec, TaskState.STALE, now_ms)
+                cleanup_now = True
+                result_error = AgentError(409, AgentErrorCode.AGENT_STALE)
             elif now_ms >= rec.op_deadline_ms:
                 self._transition_terminal_locked(rec, TaskState.EXPIRED, now_ms)
                 cleanup_now = True
@@ -1074,7 +1187,7 @@ class AgentTaskRunner:
         validate_waiting_fn: Callable[[_TaskRecord], None] | None,
         is_immediate_cancel: bool,
         scope_verifier: Callable[[Any, str, float], Awaitable[None]],
-        resume_graph_fn: Callable[[GraphHandle | AuditGraphHandle], Awaitable[tuple[str, tuple[int, ...], int]]],
+        resume_graph_fn: Callable[[GraphHandle | AuditGraphHandle | LineageGraphHandle], Awaitable[tuple[str, tuple[int, ...], int]]],
         validate_resume_output_fn: Callable[[str, tuple[int, ...], tuple[int, ...]], bool],
         build_cancel_result: Callable[[], _ResumeResT],
         build_done_result: Callable[[tuple[int, ...]], _ResumeResT],
@@ -1100,12 +1213,24 @@ class AgentTaskRunner:
             else:
                 if rec.kind != expected_kind:
                     lock_err = AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+                elif rec.kind == "lineage" and rec.state is TaskState.STALE:
+                    lock_err = AgentError(409, AgentErrorCode.AGENT_STALE)
                 elif rec.state is TaskState.EXPIRED:
                     lock_err = AgentError(410, AgentErrorCode.AGENT_EXPIRED)
                 elif rec.state is TaskState.WAITING_INPUT and rec.wait_deadline_ms is not None and now_ms >= rec.wait_deadline_ms:
                     self._transition_terminal_locked(rec, TaskState.EXPIRED, now_ms)
                     to_cleanup.append(rec)
                     expired_early = True
+                elif (
+                    not is_immediate_cancel
+                    and rec.kind == "lineage"
+                    and rec.state is TaskState.WAITING_INPUT
+                    and self._dependency_tracker is not None
+                    and self._dependency_tracker.is_invalidated(rec.task_id)
+                ):
+                    self._transition_terminal_locked(rec, TaskState.STALE, now_ms)
+                    to_cleanup.append(rec)
+                    lock_err = AgentError(409, AgentErrorCode.AGENT_STALE)
                 elif mismatch_snapshot_stale and rec.snapshot != snapshot:
                     lock_err = AgentError(409, AgentErrorCode.AGENT_STALE)
                 elif rec.generation != generation or rec.snapshot != snapshot:
@@ -1175,6 +1300,14 @@ class AgentTaskRunner:
             elif rec.state is TaskState.STALE:
                 claim_err = AgentError(409, AgentErrorCode.AGENT_STALE)
                 claim_cleanup = False
+            elif (
+                rec.kind == "lineage"
+                and self._dependency_tracker is not None
+                and self._dependency_tracker.is_invalidated(rec.task_id)
+            ):
+                self._transition_terminal_locked(rec, TaskState.STALE, now_ms)
+                claim_err = AgentError(409, AgentErrorCode.AGENT_STALE)
+                claim_cleanup = True
             elif (
                 rec.state is not TaskState.WAITING_INPUT
                 or rec.cancel_fence
@@ -1260,6 +1393,13 @@ class AgentTaskRunner:
             elif now_ms >= resume_op_deadline_ms:
                 self._transition_terminal_locked(rec, TaskState.EXPIRED, now_ms)
                 final_err = AgentError(504, AgentErrorCode.AGENT_TIMEOUT)
+            elif (
+                rec.kind == "lineage"
+                and self._dependency_tracker is not None
+                and self._dependency_tracker.is_invalidated(rec.task_id)
+            ):
+                self._transition_terminal_locked(rec, TaskState.STALE, now_ms)
+                final_err = AgentError(409, AgentErrorCode.AGENT_STALE)
             elif not validate_resume_output_fn(status_str, tuple(out_slots), expected_slots):
                 self._transition_terminal_locked(rec, TaskState.FAILED, now_ms)
                 final_err = AgentError(500, AgentErrorCode.INTERNAL_ERROR)
@@ -1372,6 +1512,19 @@ class AgentTaskRunner:
             else:
                 if rec.generation != generation:
                     lock_err = AgentError(409, AgentErrorCode.AGENT_CONFLICT)
+                elif (
+                    rec.kind == "lineage"
+                    and rec.state not in TERMINAL_STATES
+                    and self._dependency_tracker is not None
+                    and self._dependency_tracker.is_invalidated(rec.task_id)
+                ):
+                    self._transition_terminal_locked(rec, TaskState.STALE, now_ms)
+                    to_cleanup.append(rec)
+                    res = StatusResult(
+                        task_id=rec.task_id,
+                        generation=rec.generation,
+                        state=TaskState.STALE.value,
+                    )
                 elif rec.state is TaskState.WAITING_INPUT and rec.wait_deadline_ms is not None:
                     rem = _remaining_ms(rec.wait_deadline_ms, now_ms, self._wait_timeout_ms)
                     if rem <= 0:
@@ -1550,8 +1703,9 @@ class AgentTaskRunner:
         if pending:
             await asyncio.gather(*pending, return_exceptions=True)
         async with self._lock:
-            for rec in self._tasks.values():
+            for tid, rec in list(self._tasks.items()):
                 self._cancel_timers(rec)
+                self._unregister_dependency(tid)
             self._tasks.clear()
             self._dedup.clear()
             self._session_max_gen.clear()
@@ -1741,4 +1895,196 @@ class AgentTaskRunner:
             mismatch_snapshot_stale=True,
             verify_error_metric="audit_resume_verify_error",
             resume_error_metric="audit_graph_resume_error",
+        )
+
+    # -----------------------------------------------------------------------
+    # Wave 30 `kind="lineage"` task lifecycle (typed adapter on shared runner)
+    # -----------------------------------------------------------------------
+
+    def _require_lineage_ready(
+        self,
+    ) -> tuple[LineageScopeVerifier, LineageCandidateVerifier, LineageGraphFactory]:
+        if not self._lineage_enabled:
+            raise AgentError(404, AgentErrorCode.NOT_FOUND)
+        if (
+            self._lineage_scope_verifier is None
+            or self._lineage_candidate_verifier is None
+            or self._lineage_graph_factory is None
+        ):
+            raise AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
+        return (
+            self._lineage_scope_verifier,
+            self._lineage_candidate_verifier,
+            self._lineage_graph_factory,
+        )
+
+    async def create_lineage_task(
+        self,
+        *,
+        session_id: str,
+        request_id: str,
+        generation: int,
+        scope: LineageScopeRef,
+        snapshot: str,
+    ) -> CreateTaskResult:
+        lineage_scope_verifier, _cand_ver, _graph_fac = self._require_lineage_ready()
+        if (
+            not _is_valid_hex32(session_id)
+            or not _is_valid_hex32(request_id)
+            or not _is_valid_generation(generation)
+            or not _is_valid_hex64(snapshot)
+            or not isinstance(scope, LineageScopeRef)
+        ):
+            raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+
+        from app.agent.scope import validate_lineage_scope_ref
+
+        topic_norm = validate_lineage_scope_ref(scope)
+        sorted_prior_key = tuple(sorted((p.meeting_id, p.offset) for p in scope.prior))
+        meeting_ids = frozenset(
+            [scope.current.meeting_id, *(p.meeting_id for p in scope.prior)]
+        )
+        fingerprint = (
+            "lineage",
+            generation,
+            scope.current.meeting_id,
+            scope.current.offset,
+            sorted_prior_key,
+            topic_norm,
+            snapshot,
+        )
+        return await self._execute_create(
+            session_id=session_id,
+            request_id=request_id,
+            kind="lineage",
+            generation=generation,
+            scope=scope,
+            snapshot=snapshot,
+            fingerprint=fingerprint,
+            scope_verifier=lineage_scope_verifier,
+            error_metric_key="lineage_scope_verify_error",
+            register_meeting_ids=meeting_ids,
+        )
+
+    async def submit_lineage_candidates(
+        self,
+        *,
+        session_id: str,
+        task_id: str,
+        generation: int,
+        snapshot: str,
+        items: tuple[LineageCandidateSpec, ...],
+    ) -> SubmittedResult:
+        _scope_ver, lineage_candidate_verifier, lineage_graph_factory = self._require_lineage_ready()
+        if (
+            not _is_valid_hex32(session_id)
+            or not _is_valid_hex32(task_id)
+            or not _is_valid_generation(generation)
+            or not _is_valid_hex64(snapshot)
+            or not items
+        ):
+            raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+
+        # Verify task ownership before lazy-importing Wave 30 classifier or inspecting items (L-1).
+        async with self._lock:
+            self._check_enabled()
+            self._get_owned_locked(session_id, task_id)
+
+        # Lazy-import Wave 30 lineage classifier so W28/W29 builds never import `tasks.lineage`.
+        from app.agent.tasks.lineage import classify_lineage_items
+
+        slots, status_codes, premise_flags, same_name_flags, cross_conflict_flags = (
+            classify_lineage_items(items)
+        )
+        all_clean = all(
+            sc not in (3, 4) and not p and not s and not c
+            for sc, p, s, c in zip(status_codes, premise_flags, same_name_flags, cross_conflict_flags)
+        )
+
+        def _start_lineage(graph: LineageGraphHandle) -> Awaitable[tuple[str, tuple[int, ...], int]]:
+            return graph.start(
+                slots=slots,
+                generation=generation,
+                status_codes=status_codes,
+                premise_flags=premise_flags,
+                same_name_flags=same_name_flags,
+                cross_conflict_flags=cross_conflict_flags,
+            )
+
+        return await self._execute_submit(
+            session_id=session_id,
+            task_id=task_id,
+            generation=generation,
+            snapshot=snapshot,
+            expected_kind="lineage",
+            candidate_verify_fn=lambda scope, deadline_ms: lineage_candidate_verifier(
+                scope, snapshot, items, deadline_ms
+            ),
+            graph_factory=lineage_graph_factory,
+            start_graph_fn=_start_lineage,
+            allow_direct_done=all_clean,
+            fallback_wait_slots=(),
+            mismatch_snapshot_stale=True,
+            verify_error_metric="lineage_candidate_verify_error",
+            init_error_metric="lineage_graph_init_error",
+            start_error_metric="lineage_graph_start_error",
+        )
+
+    async def resume_lineage_task(
+        self,
+        *,
+        session_id: str,
+        task_id: str,
+        generation: int,
+        snapshot: str,
+        pause_id: str,
+        action: str,
+    ) -> LineageResumedResult:
+        lineage_scope_verifier, _cand_ver, _graph_fac = self._require_lineage_ready()
+        if (
+            not _is_valid_hex32(session_id)
+            or not _is_valid_hex32(task_id)
+            or not _is_valid_generation(generation)
+            or not _is_valid_hex64(snapshot)
+            or not _is_valid_hex32(pause_id)
+            or action not in LINEAGE_RESUME_ACTIONS
+        ):
+            raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+
+        reread_verifier = self._lineage_reread_scope_verifier or lineage_scope_verifier
+        lineage_action = cast(Literal["reselect", "keep_pending", "cancel"], action)
+        return await self._execute_resume(
+            session_id=session_id,
+            task_id=task_id,
+            generation=generation,
+            snapshot=snapshot,
+            pause_id=pause_id,
+            expected_kind="lineage",
+            validate_waiting_fn=None,
+            is_immediate_cancel=lineage_action in ("reselect", "cancel"),
+            scope_verifier=reread_verifier,
+            resume_graph_fn=lambda graph: graph.resume(
+                selected_slots=(),
+                action="keep_pending",
+            ),
+            validate_resume_output_fn=lambda status_str, out_pending, expected_pending: (
+                status_str == TaskState.DONE.value and out_pending == expected_pending
+            ),
+            build_cancel_result=lambda: LineageResumedResult(
+                task_id=task_id,
+                generation=generation,
+                state="CANCELLED",
+                action=lineage_action,
+                pending_slots=(),
+            ),
+            build_done_result=lambda expected_pending: LineageResumedResult(
+                task_id=task_id,
+                generation=generation,
+                state="DONE",
+                action="keep_pending",
+                pending_slots=expected_pending,
+            ),
+            mismatch_snapshot_stale=True,
+            verify_error_metric="lineage_resume_verify_error",
+            resume_error_metric="lineage_graph_resume_error",
         )
