@@ -1,6 +1,6 @@
-# Wave 31 Stage 0/1 审批与基线冻结记录（M31-GOV-001）
+# Wave 31 审批、基线冻结与 Stage 5 收口记录（M31-GOV-001 / OD-066）
 
-> 本文件仅在隔离工作树 `F:/chongwu-projects/meeting-copilot-w31-b1`（分支 `feat/wave31-batch1`）内冻结已获人工 CTO 明示授权的 Wave 31（`OD-066` / `CCR-039`）Stage 0/1 基线与范围边界。各后续批次的实施推进仍须严格前置上一批次独立只读评审通过（`0 Blocking / 0 High`）且 CI 全绿；未列入本波的 `REAL` / `RELEASE` 及 `T5` / `OD-031`/`032`/`035`/`041`/`042` 仍保持暂停或待批，严禁越界触碰。
+> §1～§2 为 `M31-GOV-001`（PR #187 → `develop@509bcb0`）冻结的 Stage 0/1 基线与 `HEAD = 1dd371b` 只读快照指纹（规划只读五表 `BASELINE.csv`/`FILES.csv`/`TASKS.csv`/`ACCEPTANCE.csv`/`REVIEW.md` 与 `CCR-034/W31.md` 至今未改）；Stage 5 W3 收口同步更新 `wave31-contract/APPROVALS.csv` 与本表 §3 签审及交付结果。未列入本波的 `REAL` / `RELEASE` 及 `T5` / `OD-031`/`032`/`035`/`041`/`042` 仍保持暂停或 `OPEN`。
 
 ## 1. 基线、授权原文与工作区元数据
 
@@ -52,29 +52,29 @@
 
 ## 3. 逐项签审状态表（`OD-066` 21 项完整对照）
 
-> 21 项清单镜像自 `wave31-contract/APPROVALS.csv`（规划快照保持只读；`Stage 1` 现场生效执行 `M31-GOV-001`，`Stage 2`～`Stage 5` 与 `FROZEN-W31` 已获人工 CTO 一次性 A 类预授权，须待对应前序批次独立只读评审通过且 CI 全绿后逐批解锁；`REAL` 与 `RELEASE` 为 B 类暂停项，仍为 **`不在本波`**）。
+> 21 项清单镜像自 `wave31-contract/APPROVALS.csv`（§2 规划快照指纹仍锁定 `1dd371b`；Stage 5 收口已同步 `APPROVALS.csv` 与本表 §3 签审状态，而 `BASELINE.csv`、`FILES.csv`、`TASKS.csv`、`ACCEPTANCE.csv`、`REVIEW.md` 与 `CCR-034/W31.md` 保持只读未改）。Stage 0～5 共 19 项已确认/已批准并随 PR #186～#190 合入 `develop@fe59898`；`REAL` 与 `RELEASE` 为 B 类暂停项，仍为 **`不在本波`**。
 
 | 项目 | 阶段 | 类型 | 内容 | 状态 | 签审人 / 日期 | 范围指纹 / 说明 |
 |---|---|---|---|---|---|---|
 | `S` | Stage 0 | 方案选择 | `OD-060`（`D09`～`D10` 全 A） | **已确认** | 人工 CTO / `2026-12-28` | 28 号裁决与 `CCR-034` |
-| `BASE` | Stage 1 | 目标基线 | `origin/develop@9f3cfaecabbf77bbe4a07b96afc4864be59f63ab`（规划落盘 `1dd371b`，代码树零差异，19 个共享文件 blob 见 `BASELINE.csv`） | **已批准** | 人工 CTO / `2026-12-30` | `9f3cfae` / `1dd371b` |
-| `T39-1` | Stage 1 | 技术取舍 | 方案 A：四要素可判定用例、同目的去重、双率分离与反例双向定位（规则定义） | **已批准（A）** | 人工 CTO / `2026-12-30` | `CCR-039` / Wave 29 模块只读 |
-| `T39-2` | Stage 1 | 技术取舍 | 方案 A：受控桌面只读文件代理、`W31_LOCAL_FILES_BUILD` 独立专包与 14 类必拒矩阵（规则定义） | **已批准（A）** | 人工 CTO / `2026-12-30` | `CCR-039` / 浮窗零桥接 / `RESIDUAL_LIMIT` 明示 |
-| `T39-5` | Stage 1 | 技术取舍 | 方案 A：研发影响双层呈现、注释/同名弱提示降级与 `v4` 全程联动（规则定义） | **已批准（A）** | 人工 CTO / `2026-12-30` | `CCR-039` / 代码不证生产调用 |
-| `T39-6` | Stage 1 | 技术取舍 | 方案 A：四批无环交付、44 路径零多写手、32 条验收与一键回退 | **已批准（A）** | 人工 CTO / `2026-12-30` | `CCR-034/W31.md` 只读不改 |
-| `DEV-I` | Stage 1 | 实施 | `M31-GOV-001`（仅限生成 `CCR-039/APPROVAL.md` 与 `BASELINE.csv`） | **已批准** | 人工 CTO / `2026-12-30` | `feat/wave31-batch1` · 严格 2 文件 |
-| `G1` | Stage 2 | 保护基线 | 拟新增 `docs/01-prd/31-Wave31` 增量裁决与 `AGENTS.md` §6 索引行 | **已批准（待 Batch I 独审）** | 人工 CTO / `2026-12-30` | 按 `CCR-039/G-DOC.md` 于 Batch II 同步 |
-| `G2` | Stage 2 | 保护基线 | 拟更新 `01-Local-Core`、新增 `10-Wave31` 合同、更新 README 与 `07-testing` | **已批准（待 Batch I 独审）** | 人工 CTO / `2026-12-30` | 按 `CCR-039/G-DOC.md` 于 Batch II 同步 |
-| `G3` | Stage 2 | 保护基线与壳层 | 桌面文件桥 4 条封闭 IPC、三层主窗独占与沙箱 Preload 合同 | **已批准（待 Batch I 独审）** | 人工 CTO / `2026-12-30` | 按 `CCR-039/G-DOC.md` 随 `DESK-W31` 同步 |
-| `T39-3` | Stage 2 | 技术取舍 | 方案 A：后端复用共用单锁 Runner 接入 `kind="validation"` 与零代码/零路径守卫 | **已批准（待 Batch I 独审）** | 人工 CTO / `2026-12-30` | 禁代码/路径/`grantId` 进后端 |
-| `T39-4` | Stage 2 | 技术取舍 | 方案 A：`w31.1` 能力契约、双端独立编译门禁与向后兼容矩阵 | **已批准（待 Batch I 独审）** | 人工 CTO / `2026-12-30` | `MC_W31_VALIDATION_BUILD`/`W31_LOCAL_FILES_BUILD` 默认关闭且与 J4 互斥 |
-| `DESK-W31` | Stage 2 | 文件 | `M31-DESK-001` 的 5 个桌面壳层限域修改文件与 2 个新增桌面模块 | **已批准（待 Batch I 独审）** | 人工 CTO / `2026-12-30` | 禁触 `secretStore`/`backendManager`/`splash.html` |
-| `APP-W31` | Stage 2 | 文件 | `backend/app/main.py` 限 Agent 启动装配注入 `w31_validation_enabled` | **已批准（待 Batch I 独审）** | 人工 CTO / `2026-12-30` | blob `7b0501cd68776cddd921f99640926e9e739832f4` |
-| `DEV-II` | Stage 2 | 实施 | `M31-FE-001`、`M31-DESK-001`、`M31-BE-001` 三卡并行（零共享文件） | **已批准（待 Batch I 独审）** | 人工 CTO / `2026-12-30` | 默认开关关闭，禁触 `storage/**` |
-| `DEV-III` | Stage 3 | 实施 | `M31-FE-002`、`M31-FE-003` 并行（6 个纯新文件零共享） | **已批准（待 Batch II 独审）** | 人工 CTO / `2026-12-30` | 不改 `CounterExample.tsx` |
-| `DEV-IV` | Stage 4 | 实施 | `M31-INT-001` → `M31-QA-001`（非实现者独立验收） | **已批准（待 Batch III 独审）** | 人工 CTO / `2026-12-30` | 合成结果不得冒充真实留出 |
-| `FROZEN-W31` | Stage 4 | 隔离冻结构建 | 仓外隔离目录补跑 Wave 31 `cp311`/`cp313` 冻结构建变体矩阵（本机零费用） | **已批准（待 Batch III 独审）** | 人工 CTO / `2026-12-30` | 缺离线依赖的 ABI 诚实标 `NOT_EXECUTED` |
-| `MERGE` | Stage 5 | 合入 | 指定 PR 逐批合入 `develop`（不含默认开启或发布 `main`） | **已批准（A3 授权）** | 人工 CTO / `2026-12-30` | 须独审 `0B/0H` 且 CI 全绿 |
+| `BASE` | Stage 1 | 目标基线 | `origin/develop@9f3cfaecabbf77bbe4a07b96afc4864be59f63ab`（规划落盘 `1dd371b`，代码树零差异，19 个共享文件 blob 见 `BASELINE.csv`） | **已批准** | 人工 CTO / `2026-12-30` | `9f3cfae` / PR #186 → `1dd371b`（CI `52684913673`） |
+| `T39-1` | Stage 1 | 技术取舍 | 方案 A：四要素可判定用例、同目的去重、双率分离与反例双向定位（规则定义） | **已批准（A）** | 人工 CTO / `2026-12-30` | 逐字授权「`需要我人工授权的都按照你推荐的方案来，直接推进后续工作。`」· 已随 Batch II–III 落地 |
+| `T39-2` | Stage 1 | 技术取舍 | 方案 A：受控桌面只读文件代理、`W31_LOCAL_FILES_BUILD` 独立专包与 14 类必拒矩阵（规则定义） | **已批准（A）** | 人工 CTO / `2026-12-30` | 浮窗零桥接 / `RESIDUAL_LIMIT` 明示 · 已随 Batch II 落地 |
+| `T39-5` | Stage 1 | 技术取舍 | 方案 A：研发影响双层呈现、注释/同名弱提示降级与 `v4` 全程联动（规则定义） | **已批准（A）** | 人工 CTO / `2026-12-30` | 代码不证生产调用 · 已随 Batch III–IV 落地 |
+| `T39-6` | Stage 1 | 技术取舍 | 方案 A：四批无环交付、44 路径零多写手、32 条验收与一键回退 | **已批准（A）** | 人工 CTO / `2026-12-30` | `CCR-034/W31.md` 只读不改 · 8/8 收口 |
+| `DEV-I` | Stage 1 | 实施 | `M31-GOV-001`（仅限生成 `CCR-039/APPROVAL.md` 与 `BASELINE.csv`） | **已批准** | 人工 CTO / `2026-12-30` | PR #187 → `509bcb0`（CI `52691798036` 5/5 适用项 `SUCCESS`；独审 `建议通过` `0B/0H/0M/2L`） |
+| `G1` | Stage 2 | 保护基线 | 新增 `docs/01-prd/31-Wave31` 增量裁决与 `AGENTS.md` §6 索引行 | **已批准** | 人工 CTO / `2026-12-30` | PR #188 → `98e657c` |
+| `G2` | Stage 2 | 保护基线 | 更新 `01-Local-Core`、新增 `10-Wave31` 合同、更新 README 与 `07-testing` | **已批准** | 人工 CTO / `2026-12-30` | PR #188 → `98e657c` |
+| `G3` | Stage 2 | 保护基线与壳层 | 桌面文件桥 4 条封闭 IPC、三层主窗独占与沙箱 Preload 合同 | **已批准** | 人工 CTO / `2026-12-30` | PR #188 → `98e657c` |
+| `T39-3` | Stage 2 | 技术取舍 | 方案 A：后端复用共用单锁 Runner 接入 `kind="validation"` 与零代码/零路径守卫 | **已批准（A）** | 人工 CTO / `2026-12-30` | PR #188 → `98e657c`（禁代码/路径/`grantId` 进后端） |
+| `T39-4` | Stage 2 | 技术取舍 | 方案 A：`w31.1` 能力契约、双端独立编译门禁与向后兼容矩阵 | **已批准（A）** | 人工 CTO / `2026-12-30` | PR #188 → `98e657c`（开关默认关闭且与 J4 互斥） |
+| `DESK-W31` | Stage 2 | 文件 | `M31-DESK-001` 的 5 个桌面壳层限域修改文件与 2 个新增桌面模块 | **已批准** | 人工 CTO / `2026-12-30` | PR #188 → `98e657c`（禁触 `secretStore`/`backendManager`/`splash.html`） |
+| `APP-W31` | Stage 2 | 文件 | `backend/app/main.py` 限 Agent 启动装配注入 `w31_validation_enabled` | **已批准** | 人工 CTO / `2026-12-30` | PR #188 → `98e657c`（前驱 blob `7b0501cd68776cddd921f99640926e9e739832f4`） |
+| `DEV-II` | Stage 2 | 实施 | `M31-FE-001`、`M31-DESK-001`、`M31-BE-001` 三卡并行（零共享文件） | **已批准** | 人工 CTO / `2026-12-30` | PR #188 → `98e657c`（CI `52700898978` 8/8 `SUCCESS`；独审 `建议通过` `0B/0H/0M/2L`） |
+| `DEV-III` | Stage 3 | 实施 | `M31-FE-002`、`M31-FE-003` 并行（6 个纯新文件零共享） | **已批准** | 人工 CTO / `2026-12-30` | PR #189 → `1ba171d`（CI `52707900801` 5/5 适用项 `SUCCESS`；R2 独审 `建议通过` `0B/0H/0M/3L`） |
+| `DEV-IV` | Stage 4 | 实施 | `M31-INT-001` → `M31-QA-001`（非实现者独立验收） | **已批准** | 人工 CTO / `2026-12-30` | PR #190 → `fe59898`（CI `52724331782` 8/8 `SUCCESS`；终审 `建议通过` `0B/0H/0M/4L`；`12/12` 夹具变异 + `29/29` 结果变异；合成结果不冒充真实留出） |
+| `FROZEN-W31` | Stage 4 | 隔离冻结构建 | 仓外隔离目录（`F:/chongwu-projects/_w31_frozen_iso`）补跑 Wave 31 `cp311`/`cp313` 冻结构建变体矩阵（本机零费用） | **已批准并执行（部分完成）** | 人工 CTO / `2026-12-30` | `cp313 PASS`（3+1 变体通过）；`cp311` 因缺离线依赖（`PyInstaller/langgraph/fastapi/uvicorn`）诚实标 **`NOT_EXECUTED`**（已随 PR #190 取证验证，临时构建产物限于仓外目录且不入仓库） |
+| `MERGE` | Stage 5 | 合入 | 指定 PR 逐批合入 `develop`（不含默认开启或发布 `main`） | **已批准（A3 授权）** | 人工 CTO / `2026-12-30` | PR #186 `1dd371b`、#187 `509bcb0`、#188 `98e657c`、#189 `1ba171d`、#190 `fe59898` 均在独审 `0B/0H` 与 CI 全绿后合入 `develop`；W3 台账收口后不发布 `main` |
 | `REAL` | 独立 | 真实验收 | 真实代码仓库、真实留出资料、设备、云端、人员与 `S14`（`M23-QA-003`） | **不在本波（B 类暂停）** | — | 禁止实云/真机/真实资料 |
 | `RELEASE` | 独立 | 启用与发行 | 生产启用、证书采购（`OD-042`）、更新源（`OD-041`）、`main` 合并与发布 | **不在本波（B 类暂停）** | — | 严禁开启开关、打 tag 或合并 `main` |
 
@@ -99,8 +99,8 @@
   - `python -X utf8 tools/check-architecture.py` → `Architecture gate PASSED: 5 checked rule(s), 0 skipped, 0 violations.`（exit `0`）
   - `python -X utf8 <scratch>/m31_gov_001_verify.py`（SHA-256 `173b7ab2bbdcd7026462e5cfa23b12b956923b5e3024249f4790d4beca775638`；起草侧一次性内存 G0 校验脚本，未入仓，可复核范围以独立评审员重算为准）→ `POSITIVE 1/1, NEGATIVE 8/8 CAUGHT, WHITELIST_ONLY 2 FILES, BOM_CLEAN_AND_LF_ONLY: PASS, MAIN_WORKSPACE 69 LINES: PASS`（exit `0`）
 
-## 6. 台账只读边界、回退与诚实边界
+## 6. 台账同步、回退与诚实边界
 
-- **台账只读说明**：遵照 `M31-GOV-001` 文件白名单，本分支仅新增 `planning/ccr/CCR-039/APPROVAL.md` 与 `planning/ccr/CCR-039/BASELINE.csv` 两个文件；**不修改** `WORK_STATE.md`、`planning/OPEN_DECISIONS.md`、`planning/ISSUE_CATALOG.csv`、`planning/ccr/CCR-034/W31.md`、`planning/progress/2026-12-30/wave31-contract/*` 或任何受保护基线与业务代码。主台账将在 W3 收口时统一同步。
-- **回退**：仅撤回 `feat/wave31-batch1` 上新增的 `planning/ccr/CCR-039/APPROVAL.md` 与 `planning/ccr/CCR-039/BASELINE.csv` 即可无损回退，零代码与 Schema 影响。
-- **诚实边界**：本卡仅完成 Stage 0/1 治理签审、基线冻结及 G0 内存正负例与架构静态门禁验证；未执行任何 Wave 31 业务代码、前后端运行时测试、冻结构建或 B 类真实资料/云端/发行动作。
+- **台账说明**：Batch I 仅新增 `planning/ccr/CCR-039/APPROVAL.md` 与 `planning/ccr/CCR-039/BASELINE.csv`；Stage 5 W3 收口同步更新 `WORK_STATE.md`（`v116.0`）、`planning/OPEN_DECISIONS.md`（`OD-066 CLOSED`）、`planning/ISSUE_CATALOG.csv`（追加 `M31-*` 8 卡 `DONE`）、`planning/BLOCKED_QUEUE.md`、`planning/progress/2026-12-30/wave31-contract/APPROVALS.csv`、本文件 §3 及新增 `planning/progress/2026-12-30/wave31/W3_CLOSEOUT_REVIEW.md`；**保持** `CCR-034/W31.md`、`BASELINE.csv`、`FILES.csv`、`TASKS.csv`、`ACCEPTANCE.csv`、`REVIEW.md` 与 §2 Stage 1 规划指纹表只读未改。
+- **回退**：保持 `MC_W31_VALIDATION_BUILD=false`、`W31_VALIDATION_BUILD=false`、`W31_LOCAL_FILES_BUILD=false` 即关闭全部 Wave 31 运行路径；代码与台账回退可按 PR #190 → #186 逆序 `git revert`，零 Schema 与历史数据影响。
+- **诚实边界**：Wave 31 全部 5 条样例、3 份合成片段、14 类拒绝矩阵与伪造提权输入均为合成工程验证（`synthetic_only: true`、`not_b3_holdout: true`、`real_user_data_linkage: "NONE"`）；`FROZEN-W31` 仓外隔离构建中 `cp313` 通过、`cp311` 因缺离线依赖包诚实标 `NOT_EXECUTED`；`DRIVE_FIXED` 与 Win32 `FILE_ATTRIBUTE_HIDDEN` 诚实标 `RESIDUAL_LIMIT / NOT_ENFORCED_WITHOUT_NATIVE_API`；未执行任何 B 类实云/真机/真实留出/证书/更新源/生产开启/`main` 合并/发布动作。
