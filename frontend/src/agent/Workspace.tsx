@@ -15,6 +15,10 @@ import {
   deriveLineageScopeKey,
   type LineageCatalogMeetingRef,
 } from '../review/agent/lineage';
+import type { OrderType, PaymentState } from '../review/agent/evaluate';
+import type { TargetObjectScope } from '../review/agent/impact';
+import type { DraftVersion } from '../review/agent/scenarios';
+import type { HistoryMeetingItem, KbDocumentSummary, KnowledgeBaseSummary } from '../types/contract';
 import './agent.css';
 import { type AgentCapabilities } from './api';
 import { AuditView, type AuditViewProps } from './AuditView';
@@ -30,6 +34,12 @@ import {
 import { AgentSessionController } from './session';
 import { Timeline } from './Timeline';
 import type { LineageLoadedMeeting, LineageMeetingChoice } from './topicScope';
+import {
+  ValidationFlow,
+  type ValidationFlowApi,
+  type ValidationFlowMaterials,
+  type ValidationFlowStage,
+} from './ValidationFlow';
 
 export interface AgentWorkspaceW30Props {
   meetings?: LineageMeetingChoice[];
@@ -42,18 +52,37 @@ export interface AgentWorkspaceW30Props {
   onJumpToSource?: (ref: { meeting_id: string; row: number; utterance_id: string }) => void;
 }
 
+export interface AgentWorkspaceW31Props {
+  api?: ValidationFlowApi | null;
+  knowledgeBases?: KnowledgeBaseSummary[];
+  documents?: KbDocumentSummary[];
+  meetings?: Array<HistoryMeetingItem & { offset: number }>;
+  darkMode?: boolean;
+  initialSelection?: AuditViewProps['initialSelection'];
+  initialMaterials?: ValidationFlowMaterials;
+  initialDraftVersion?: DraftVersion;
+  initialOrderType?: OrderType;
+  initialPaymentState?: PaymentState;
+  initialElapsedMinutes?: number;
+  autoStartTask?: boolean;
+  targetObjectScope?: TargetObjectScope;
+}
+
 export interface AgentPrepareWorkspaceProps {
   capabilities: AgentCapabilities;
   triggerRef?: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
   api?: PrepareFlowApi | null;
   onArmed?: () => void;
-  /** Optional opt-in overrides for isolated tests; default to compile-time `__W28_AGENT_BUILD__` / `__W29_AUDIT_BUILD__` / `__W30_LINEAGE_BUILD__`. */
+  /** Optional opt-in overrides for isolated tests; default to compile-time `__W28_AGENT_BUILD__` / `__W29_AUDIT_BUILD__` / `__W30_LINEAGE_BUILD__` / `__W31_VALIDATION_BUILD__` / `__W31_LOCAL_FILES_BUILD__`. */
   agentBuildEnabled?: boolean;
   auditBuildEnabled?: boolean;
   lineageBuildEnabled?: boolean;
+  validationBuildEnabled?: boolean;
+  localFilesBuildEnabled?: boolean;
   auditProps?: Omit<AuditViewProps, 'api'> & { api?: AuditViewProps['api'] };
   w30Props?: AgentWorkspaceW30Props;
+  w31Props?: AgentWorkspaceW31Props;
 }
 
 function resolveFlowApi(explicit: PrepareFlowApi | null | undefined, fallback: unknown): PrepareFlowApi | null {
@@ -68,11 +97,36 @@ function resolveFlowApi(explicit: PrepareFlowApi | null | undefined, fallback: u
   return null;
 }
 
+function resolveValidationApi(
+  explicitW31: ValidationFlowApi | null | undefined,
+  explicitWorkspace: PrepareFlowApi | null | undefined,
+  fallback: unknown,
+): ValidationFlowApi | null {
+  const candidate =
+    explicitW31 !== undefined
+      ? explicitW31
+      : explicitWorkspace !== undefined
+        ? explicitWorkspace
+        : fallback;
+  if (typeof candidate === 'object' && candidate !== null) {
+    const obj = candidate as Partial<ValidationFlowApi>;
+    if (
+      (typeof obj.listMeetings === 'function' && typeof obj.getMeetingUtterances === 'function') ||
+      typeof obj.createAgentTask === 'function'
+    ) {
+      return candidate as ValidationFlowApi;
+    }
+  }
+  return null;
+}
+
 const VIEW_TAB_LABELS: Record<AgentWorkspaceViewId, string> = {
   prepare: '本场关注准备',
   audit: '三方核查',
   'history-line': '跨会脉络',
   coach: '业务复习',
+  checks: '验收核查',
+  impact: '研发影响',
 };
 
 export function AgentPrepareWorkspace({
@@ -84,20 +138,29 @@ export function AgentPrepareWorkspace({
   agentBuildEnabled,
   auditBuildEnabled,
   lineageBuildEnabled,
+  validationBuildEnabled,
+  localFilesBuildEnabled,
   auditProps,
   w30Props,
+  w31Props,
 }: AgentPrepareWorkspaceProps) {
   const storeClient = useConnectionStore((s) => s.apiClient);
   const flowApi = resolveFlowApi(api, storeClient);
+  const validationApi = resolveValidationApi(w31Props?.api, api, storeClient);
   const registeredViews = getRegisteredAgentViews(capabilities, {
     agentBuildEnabled,
     auditBuildEnabled,
     lineageBuildEnabled,
+    validationBuildEnabled,
   });
   const canShowAudit = registeredViews.includes('audit');
   const canShowLineage = registeredViews.includes('history-line');
   const canShowCoach = registeredViews.includes('coach');
+  const canShowChecks = registeredViews.includes('checks');
+  const canShowImpact = registeredViews.includes('impact');
+  const canShowValidation = canShowChecks || canShowImpact;
   const [activeView, setActiveView] = useState<AgentWorkspaceViewId>('prepare');
+  const [w31TabSyncNonce, setW31TabSyncNonce] = useState(0);
   const [w30CurrentMeetingId, setW30CurrentMeetingId] = useState(
     w30Props?.initialCurrentMeetingId ?? w30Props?.loadedMeetings?.[0]?.meeting.id ?? '',
   );
@@ -172,6 +235,9 @@ export function AgentPrepareWorkspace({
       ev.preventDefault();
       const nextView = registeredViews[nextIndex]!;
       setActiveView(nextView);
+      if (nextView === 'checks' || nextView === 'impact') {
+        setW31TabSyncNonce((n) => n + 1);
+      }
       tabRefs.current[nextView]?.focus();
     }
   }
@@ -241,7 +307,12 @@ export function AgentPrepareWorkspace({
                   data-testid={`agent-tab-${viewId}`}
                   aria-selected={activeView === viewId}
                   tabIndex={activeView === viewId ? 0 : -1}
-                  onClick={() => setActiveView(viewId)}
+                  onClick={() => {
+                    setActiveView(viewId);
+                    if (viewId === 'checks' || viewId === 'impact') {
+                      setW31TabSyncNonce((n) => n + 1);
+                    }
+                  }}
                   className={`rounded px-2 py-0.5 text-xs ${
                     activeView === viewId
                       ? 'bg-indigo-600 text-white'
@@ -306,6 +377,38 @@ export function AgentPrepareWorkspace({
             api={flowApi as unknown as MeetingSegmentsReader | null}
             fetchMeetingSegments={w30Props?.fetchMeetingSegments}
             onJumpToSource={w30Props?.onJumpToSource}
+          />
+        </div>
+      ) : canShowValidation && (activeView === 'checks' || activeView === 'impact') ? (
+        <div data-testid={`w31-workspace-${activeView}`}>
+          <ValidationFlow
+            api={validationApi}
+            knowledgeBases={w31Props?.knowledgeBases ?? auditProps?.knowledgeBases ?? []}
+            documents={w31Props?.documents ?? auditProps?.documents ?? []}
+            meetings={w31Props?.meetings ?? auditProps?.meetings ?? []}
+            darkMode={w31Props?.darkMode ?? auditProps?.darkMode}
+            initialSelection={w31Props?.initialSelection ?? auditProps?.initialSelection}
+            initialMaterials={w31Props?.initialMaterials}
+            initialDraftVersion={w31Props?.initialDraftVersion}
+            initialOrderType={w31Props?.initialOrderType}
+            initialPaymentState={w31Props?.initialPaymentState}
+            initialElapsedMinutes={w31Props?.initialElapsedMinutes}
+            autoStartTask={w31Props?.autoStartTask}
+            targetObjectScope={w31Props?.targetObjectScope}
+            controlledStage={activeView as ValidationFlowStage}
+            stageSyncNonce={w31TabSyncNonce}
+            onStageChange={(nextStage) => {
+              if (nextStage === 'checks' && canShowChecks) {
+                setActiveView('checks');
+              } else if (nextStage === 'impact' && canShowImpact) {
+                setActiveView('impact');
+              }
+            }}
+            agentBuildEnabled={agentBuildEnabled}
+            auditBuildEnabled={auditBuildEnabled}
+            lineageBuildEnabled={lineageBuildEnabled}
+            validationBuildEnabled={validationBuildEnabled}
+            localFilesBuildEnabled={localFilesBuildEnabled}
           />
         </div>
       ) : (
