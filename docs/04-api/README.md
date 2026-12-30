@@ -19,3 +19,7 @@
 ## Wave30
 
 [09 · 跨会决策与业务复习](./09-Wave30-Lineage-Coach-Contract-v0.1.md) 已获 `OD-065` Stage 1 & Stage 2 批准，独立编译位 `MC_W30_LINEAGE_BUILD` / `__W30_LINEAGE_BUILD__` 默认关闭（`fail-closed`，与 J4 互斥）。
+
+## Wave31
+
+[10 · 研发影响与测试设计](./10-Wave31-Validation-Impact-Contract-v0.1.md) 已获 `OD-066` 授权，独立编译位 `MC_W31_VALIDATION_BUILD` / `__W31_VALIDATION_BUILD__` 与桌面文件桥 `W31_LOCAL_FILES_BUILD` / `__W31_LOCAL_FILES_BUILD__` 均默认关闭（`fail-closed`，与 J4 互斥）。

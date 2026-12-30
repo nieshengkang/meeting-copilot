@@ -8,6 +8,7 @@ import {
   nativeImage,
   nativeTheme,
   Notification,
+  powerMonitor,
   safeStorage,
   screen,
   session,
@@ -101,6 +102,15 @@ const watchRelayDesktop: typeof import('./watchRelay') | undefined =
     ? require('./watchRelay')
     : undefined;
 let watchRelayHost: import('./watchRelay').WatchRelayHost | null = null;
+declare const W31_LOCAL_FILES_BUILD: boolean;
+const agentMaterialDesktop: typeof import('./agentMaterial') | undefined =
+  typeof W31_LOCAL_FILES_BUILD !== 'undefined' && W31_LOCAL_FILES_BUILD
+    ? require('./agentMaterial')
+    : undefined;
+let agentMaterialHost: import('./agentMaterial').AgentMaterialHost | null = null;
+const handleAgentMaterialPowerRevoke = (): void => {
+  agentMaterialHost?.revokeAll();
+};
 let mainWindow: BrowserWindow | null = null;
 let splashWindow: BrowserWindow | null = null;
 let startupCoordinator: SplashHandoffCoordinator | null = null;
@@ -609,6 +619,7 @@ async function failAppQuitFlow(detail: string): Promise<void> {
 async function runAppQuitFlow(): Promise<void> {
   try {
     appQuitPhase = 'cleaning';
+    agentMaterialHost?.revokeAll();
     logMain('info', `App quit cleanup started (${appQuitDiagnostics()})`);
     if (meetingTrayState.state === 'listening' || meetingTrayState.state === 'paused') {
       const outcome = await requestRendererQuitStop();
@@ -883,6 +894,15 @@ export function registerIpcHandlers(): void {
       ipcMain,
       getMainWindow: () => mainWindow,
       getFloatingWindow: () => floatingWindow,
+      distIndexUrl: distUrl,
+    });
+  }
+  if (agentMaterialDesktop) {
+    const distUrl = pathToFileURL(path.resolve(__dirname, '..', 'dist', 'index.html')).href;
+    agentMaterialHost = agentMaterialDesktop.registerAgentMaterial({
+      ipcMain,
+      dialog,
+      getMainWindow: () => mainWindow,
       distIndexUrl: distUrl,
     });
   }
@@ -1861,9 +1881,11 @@ function createMainWindow(options: { showImmediately?: boolean } = {}): BrowserW
         __dirname,
         candidate?.official
           ? 'decisionMemoryPreload.js'
-          : watchRelayDesktop
-            ? 'w28WatchPreload.js'
-            : 'preload.js',
+          : agentMaterialDesktop
+            ? 'w31MaterialPreload.js'
+            : watchRelayDesktop
+              ? 'w28WatchPreload.js'
+              : 'preload.js',
       ),
       contextIsolation: true,
       nodeIntegration: false,
@@ -1949,17 +1971,27 @@ function createMainWindow(options: { showImmediately?: boolean } = {}): BrowserW
     }
   });
 
+  win.on('hide', () => {
+    agentMaterialHost?.revokeAll();
+  });
+
   win.webContents.on('did-start-navigation', (_ev, _url, _inPlace, isMainFrame) => {
     if (isMainFrame) {
       watchRelayHost?.invalidateMain();
+      agentMaterialHost?.revokeAll();
     }
+  });
+  win.webContents.on('will-navigate', () => {
+    agentMaterialHost?.revokeAll();
   });
   win.webContents.on('render-process-gone', () => {
     watchRelayHost?.invalidateMain();
+    agentMaterialHost?.revokeAll();
   });
 
   win.on('closed', () => {
     watchRelayHost?.invalidateMain();
+    agentMaterialHost?.revokeAll();
     if (saveMainBoundsTimer) {
       clearTimeout(saveMainBoundsTimer);
     }
@@ -2233,6 +2265,10 @@ if (!gotSingleInstanceLock) {
       }
       preparing = false;
     }
+    if (agentMaterialDesktop && powerMonitor) {
+      powerMonitor.on('lock-screen', handleAgentMaterialPowerRevoke);
+      powerMonitor.on('suspend', handleAgentMaterialPowerRevoke);
+    }
     void bootstrap();
 
     app.on('activate', () => {
@@ -2280,6 +2316,15 @@ app.on('before-quit', (event) => {
 });
 
 app.on('will-quit', () => {
+  if (agentMaterialDesktop && powerMonitor) {
+    try {
+      powerMonitor.removeListener('lock-screen', handleAgentMaterialPowerRevoke);
+      powerMonitor.removeListener('suspend', handleAgentMaterialPowerRevoke);
+    } catch {
+      // ignore
+    }
+  }
+  agentMaterialHost?.revokeAll();
   try {
     globalShortcut.unregisterAll();
   } catch {

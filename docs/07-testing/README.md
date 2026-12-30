@@ -174,3 +174,12 @@ CI 触发：PR 与 push 到 `develop` / `main`；PR 按改动路径分类（宁�
 - **Batch II（Stage 2 隔离实施中）**：覆盖 `M30-BE-001`（`backend/tests/test_m30_be_001.py`：`w28.1`/`w29.1`/`w30.1` 隔离与 `404` 预拦截、共用单锁配额、`SelectionDependencyTracker` 与 `on_delete` 失效传播、跨端 `w30.1` SHA-256、创建 `422` / 读前 `413` / 复读 `409 AGENT_STALE`、跨槽冲突分流、spec 排除与零 J4 读写）与 `M30-FE-001`（`frontend/tests/m30-fe-001.test.tsx`：只选主会零前会读取、6 种勾选顺序一致摘要、同名消歧与排除理由、NFKC 码点主题校验、双门禁与 Vite J4 互斥）。
 - **后续批次规划（待 `DEV-III` / `DEV-IV` 另批）**：`6×2` 置换与宽窄关键词不变性、标疑三方交集脏数据（孤儿/空/合并段）、三类无唯一依据反例（及 `uncertain/caution/questionOnly`）`readonly_no_score`、27 号裁决 J4 零读写及 `localStorage` 全键零改动。
 - **诚实边界**：全部合成跨会夹具、脏标疑、练习反例与模拟构建矩阵均属**工程验证**，不计入 `CCR-030 B3` / `B3_HOLDOUT_PLAN.md` 真实留出评测；冻结 `cp311`/`cp313` 产物构建、真实资料、S14、`T5` 与发布均 `NOT_EXECUTED`。
+
+## Wave31 隔离验收（CCR-039，`w31.1`）
+
+以 [32 条验收矩阵](../../planning/progress/2026-12-30/wave31-contract/ACCEPTANCE.csv) 为准，默认开关全部关闭（`MC_W31_VALIDATION_BUILD=false` / `__W31_VALIDATION_BUILD__=false` / `W31_LOCAL_FILES_BUILD=false` / `__W31_LOCAL_FILES_BUILD__=false`）。
+
+- **Batch I（已合入 `develop@509bcb0`）**：完成 `M31-GOV-001` Stage 0/1 签审记录（`CCR-039/APPROVAL.md`）与 44 唯一路径基线冻结（`CCR-039/BASELINE.csv`）。
+- **Batch II（Stage 2 隔离实施）**：覆盖 `M31-FE-001`（`frontend/tests/m31-fe-001.test.tsx`：五条样例 `3` 可判定 / `2` 待补动态响应、双分支场景 #3、同目的去重、双率分离与零分母阻断、固定 `not_executed`）、`M31-DESK-001`（`frontend/tests/m31-desk-001.test.ts`：`W31_LOCAL_FILES_BUILD` 独立沙箱专包与清理、浮窗/启动窗零桥接、4 条封闭 IPC、14 类必拒矩阵及 `RESIDUAL_LIMIT` 声明、`task-id`/`disk-usage` 非误杀、TOCTOU 与 `powerMonitor` 撤权）及 `M31-BE-001`（`backend/tests/test_m31_be_001.py`：`w31.1` 14 字段与 `404` 预拦截、`guards.py` 零代码/零路径 `422` 拦截、7 元 `meeting_proj` 与 `on_delete` 失效联动、4 节点 `validation` 图与反信任矛盾拦截、spec 排除与零 J4 读写）。
+- **Batch III / IV 工程验收与独立终审**：覆盖 `Checks.tsx` 筛选合计与 `trialLink` 双向跳转（零改 `CounterExample.tsx`）、`Impact.tsx` 双层呈现与注释/同名弱提示降级、`ValidationFlow.tsx` 全程锁定 `v4` 与撤权清零、`e2e/w31_materials.py` 读取差分与后端零字节验证、`e2e/w31_gate.py`、`check_fixtures.py --mutations`、`check_results.py --mutations` 及隔离 `FROZEN-W31`。
+- **诚实边界**：全部五条样例、三份合成代码、14 类拒绝矩阵与伪造提权材料均属**合成工程验证**（`synthetic_only: true`、`not_b3_holdout: true`），不计入 `CCR-030 B3` 真实留出评测；Win32 `GetDriveTypeW` 与 `FILE_ATTRIBUTE_HIDDEN` 标为 `RESIDUAL_LIMIT`；真实代码仓库、真实留出资料、Windows 真机与实云 `S14`、`T5`、证书/更新源及发布均暂停 `NOT_EXECUTED`。

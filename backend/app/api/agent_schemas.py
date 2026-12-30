@@ -22,6 +22,7 @@ from app.agent.scope import (
     validate_audit_scope_ref,
     validate_lineage_scope_ref,
     validate_scope_ref,
+    validate_validation_scope_ref,
 )
 from app.agent.state import (
     AUDIT_DIMENSIONS,
@@ -35,6 +36,11 @@ from app.agent.state import (
     LINEAGE_RESUME_ACTIONS,
     LINEAGE_STATUSES,
     MAX_GENERATION,
+    VALIDATION_CATEGORIES,
+    VALIDATION_MAX_CASES,
+    VALIDATION_MAX_GAP_CODES,
+    VALIDATION_MAX_REFS_PER_KIND,
+    VALIDATION_RESUME_ACTIONS,
     AgentError,
     AgentErrorCode,
     AuditCandidateSpec,
@@ -47,6 +53,8 @@ from app.agent.state import (
     LineageCitationRef,
     LineageScopeRef,
     PrepareScopeRef,
+    ValidationCandidateSpec,
+    ValidationScopeRef,
 )
 
 MAX_BODY_BYTES = 65_536
@@ -266,12 +274,37 @@ class LineageResumePayload:
     action: Literal["reselect", "keep_pending", "cancel"]
 
 
+@dataclass(frozen=True)
+class ValidationCreatePayload:
+    request_id: str
+    kind: Literal["validation"]
+    generation: int
+    scope: ValidationScopeRef
+    snapshot: str
+
+
+@dataclass(frozen=True)
+class ValidationCandidatesPayload:
+    generation: int
+    snapshot: str
+    items: tuple[ValidationCandidateSpec, ...]
+
+
+@dataclass(frozen=True)
+class ValidationResumePayload:
+    generation: int
+    snapshot: str
+    pause_id: str
+    action: Literal["reselect", "keep_pending", "cancel"]
+
+
 def parse_create_payload(
     data: Any,
     *,
     allow_audit: bool = False,
     allow_lineage: bool = False,
-) -> CreatePayload | AuditCreatePayload | LineageCreatePayload:
+    allow_validation: bool = False,
+) -> CreatePayload | AuditCreatePayload | LineageCreatePayload | ValidationCreatePayload:
     obj = _require_exact_keys(
         data,
         frozenset({"request_id", "kind", "generation", "scope", "snapshot"}),
@@ -357,6 +390,43 @@ def parse_create_payload(
             snapshot=snapshot,
         )
 
+    if kind == "validation":
+        if not allow_validation:
+            raise _val_err()
+        from app.agent.guards import guard_validation_value
+
+        guard_validation_value(obj)
+        scope_obj = _require_exact_keys(
+            obj["scope"], frozenset({"kb_id", "old_doc", "meeting", "new_doc"})
+        )
+        kb_id = _require_str(scope_obj["kb_id"], _ID_RE)
+        old_obj = _require_exact_keys(scope_obj["old_doc"], frozenset({"doc_id", "version"}))
+        new_obj = _require_exact_keys(scope_obj["new_doc"], frozenset({"doc_id", "version"}))
+        mtg_obj = _require_exact_keys(scope_obj["meeting"], frozenset({"meeting_id", "offset"}))
+        old_doc = AuditDocRef(
+            doc_id=_require_str(old_obj["doc_id"], _ID_RE),
+            version=_require_str(old_obj["version"]),
+        )
+        new_doc = AuditDocRef(
+            doc_id=_require_str(new_obj["doc_id"], _ID_RE),
+            version=_require_str(new_obj["version"]),
+        )
+        mtg = PrepareScopeRef(
+            meeting_id=_require_str(mtg_obj["meeting_id"], _ID_RE),
+            offset=_require_int(mtg_obj["offset"], minimum=0, maximum=2_147_483_600),
+        )
+        val_scope = ValidationScopeRef(
+            kb_id=kb_id, old_doc=old_doc, meeting=mtg, new_doc=new_doc
+        )
+        validate_validation_scope_ref(val_scope)
+        return ValidationCreatePayload(
+            request_id=request_id,
+            kind="validation",
+            generation=generation,
+            scope=val_scope,
+            snapshot=snapshot,
+        )
+
     raise _val_err()
 
 
@@ -429,6 +499,140 @@ def parse_lineage_resume_payload(data: Any) -> LineageResumePayload:
     )
 
 
+def _parse_doc_citation_refs(
+    raw_list: Any,
+    *,
+    max_items: int = 32,
+) -> tuple[AuditDocCitationRef, ...]:
+    if not isinstance(raw_list, list) or len(raw_list) > max_items:
+        raise _val_err()
+    out: list[AuditDocCitationRef] = []
+    seen: set[tuple[str, str]] = set()
+    for r in raw_list:
+        ro = _require_exact_keys(r, frozenset({"doc_id", "chunk_id"}))
+        did = _require_str(ro["doc_id"], _ID_RE)
+        cid = _require_str(ro["chunk_id"], _ID_RE)
+        key = (did, cid)
+        if key in seen:
+            raise _val_err()
+        seen.add(key)
+        out.append(AuditDocCitationRef(doc_id=did, chunk_id=cid))
+    return tuple(out)
+
+
+def _parse_meeting_citation_refs(
+    raw_list: Any,
+    *,
+    max_items: int = 32,
+) -> tuple[CandidateRef, ...]:
+    if not isinstance(raw_list, list) or len(raw_list) > max_items:
+        raise _val_err()
+    mrefs: list[CandidateRef] = []
+    seen_mrefs: set[tuple[int, str]] = set()
+    for mr in raw_list:
+        mro = _require_exact_keys(mr, frozenset({"row", "utterance_id"}))
+        row = _require_int(mro["row"], minimum=0, maximum=5999)
+        utt_id = _require_str(mro["utterance_id"], _ID_RE)
+        key = (row, utt_id)
+        if key in seen_mrefs:
+            raise _val_err()
+        seen_mrefs.add(key)
+        mrefs.append(CandidateRef(row=row, utterance_id=utt_id))
+    return tuple(mrefs)
+
+
+def parse_validation_candidates_payload(data: Any) -> ValidationCandidatesPayload:
+    from app.agent.guards import guard_validation_value, validate_gap_codes
+
+    guard_validation_value(data)
+    obj = _require_exact_keys(data, frozenset({"generation", "snapshot", "items"}))
+    generation = _require_int(obj["generation"], minimum=1, maximum=MAX_GENERATION)
+    snapshot = _require_str(obj["snapshot"], _HEX64_RE)
+    raw_items = obj["items"]
+    if not isinstance(raw_items, list) or not raw_items or len(raw_items) > VALIDATION_MAX_CASES:
+        raise _val_err()
+
+    expected_item_keys = frozenset(
+        {
+            "slot",
+            "category",
+            "determinable",
+            "four_tuple_complete",
+            "old_refs",
+            "meeting_refs",
+            "new_refs",
+            "gap_codes",
+        }
+    )
+    items: list[ValidationCandidateSpec] = []
+    for expected_slot, raw_item in enumerate(raw_items, start=1):
+        item_obj = _require_exact_keys(raw_item, expected_item_keys)
+        slot = _require_int(item_obj["slot"], minimum=1, maximum=VALIDATION_MAX_CASES)
+        if slot != expected_slot:
+            raise _val_err()
+        category = _require_str(item_obj["category"])
+        if category not in VALIDATION_CATEGORIES:
+            raise _val_err()
+        determinable = item_obj["determinable"]
+        four_tuple_complete = item_obj["four_tuple_complete"]
+        if not isinstance(determinable, bool) or not isinstance(four_tuple_complete, bool):
+            raise _val_err()
+
+        old_refs = _parse_doc_citation_refs(
+            item_obj["old_refs"], max_items=VALIDATION_MAX_REFS_PER_KIND
+        )
+        meeting_refs = _parse_meeting_citation_refs(
+            item_obj["meeting_refs"], max_items=VALIDATION_MAX_REFS_PER_KIND
+        )
+        new_refs = _parse_doc_citation_refs(
+            item_obj["new_refs"], max_items=VALIDATION_MAX_REFS_PER_KIND
+        )
+        if not (old_refs or meeting_refs or new_refs):
+            raise _val_err()
+
+        gap_codes = validate_gap_codes(item_obj["gap_codes"], max_items=VALIDATION_MAX_GAP_CODES)
+        if determinable and (not four_tuple_complete or category == "pending" or bool(gap_codes)):
+            raise _val_err()
+
+        items.append(
+            ValidationCandidateSpec(
+                slot=slot,
+                category=category,  # type: ignore[arg-type]
+                determinable=determinable,
+                four_tuple_complete=four_tuple_complete,
+                old_refs=old_refs,
+                meeting_refs=meeting_refs,
+                new_refs=new_refs,
+                gap_codes=gap_codes,
+            )
+        )
+
+    return ValidationCandidatesPayload(
+        generation=generation,
+        snapshot=snapshot,
+        items=tuple(items),
+    )
+
+
+def parse_validation_resume_payload(data: Any) -> ValidationResumePayload:
+    from app.agent.guards import guard_validation_value
+
+    guard_validation_value(data)
+    obj = _require_exact_keys(data, frozenset({"generation", "snapshot", "pause_id", "action"}))
+    generation = _require_int(obj["generation"], minimum=1, maximum=MAX_GENERATION)
+    snapshot = _require_str(obj["snapshot"], _HEX64_RE)
+    pause_id = _require_str(obj["pause_id"], _HEX32_RE)
+    action = _require_str(obj["action"])
+    if action not in VALIDATION_RESUME_ACTIONS:
+        raise _val_err()
+    return ValidationResumePayload(
+        generation=generation,
+        snapshot=snapshot,
+        pause_id=pause_id,
+        action=action,  # type: ignore[arg-type]
+    )
+
+
 def parse_audit_candidates_payload(data: Any) -> AuditCandidatesPayload:
     obj = _require_exact_keys(data, frozenset({"generation", "snapshot", "items"}))
     generation = _require_int(obj["generation"], minimum=1, maximum=MAX_GENERATION)
@@ -462,39 +666,9 @@ def parse_audit_candidates_payload(data: Any) -> AuditCandidatesPayload:
             seen_dims.add(ds)
             dims.append(ds)
 
-        def _parse_doc_refs(raw_list: Any) -> tuple[AuditDocCitationRef, ...]:
-            if not isinstance(raw_list, list) or len(raw_list) > 32:
-                raise _val_err()
-            out: list[AuditDocCitationRef] = []
-            seen: set[tuple[str, str]] = set()
-            for r in raw_list:
-                ro = _require_exact_keys(r, frozenset({"doc_id", "chunk_id"}))
-                did = _require_str(ro["doc_id"], _ID_RE)
-                cid = _require_str(ro["chunk_id"], _ID_RE)
-                key = (did, cid)
-                if key in seen:
-                    raise _val_err()
-                seen.add(key)
-                out.append(AuditDocCitationRef(doc_id=did, chunk_id=cid))
-            return tuple(out)
-
-        old_refs = _parse_doc_refs(item_obj["old_refs"])
-        new_refs = _parse_doc_refs(item_obj["new_refs"])
-
-        raw_mrefs = item_obj["meeting_refs"]
-        if not isinstance(raw_mrefs, list) or len(raw_mrefs) > 32:
-            raise _val_err()
-        mrefs: list[CandidateRef] = []
-        seen_mrefs: set[tuple[int, str]] = set()
-        for mr in raw_mrefs:
-            mro = _require_exact_keys(mr, frozenset({"row", "utterance_id"}))
-            row = _require_int(mro["row"], minimum=0, maximum=5999)
-            utt_id = _require_str(mro["utterance_id"], _ID_RE)
-            key = (row, utt_id)
-            if key in seen_mrefs:
-                raise _val_err()
-            seen_mrefs.add(key)
-            mrefs.append(CandidateRef(row=row, utterance_id=utt_id))
+        old_refs = _parse_doc_citation_refs(item_obj["old_refs"])
+        new_refs = _parse_doc_citation_refs(item_obj["new_refs"])
+        mrefs = _parse_meeting_citation_refs(item_obj["meeting_refs"])
 
         weak_clue_count = _require_int(item_obj["weak_clue_count"], minimum=0, maximum=AUDIT_MAX_WEAK_CLUES)
 
@@ -511,7 +685,7 @@ def parse_audit_candidates_payload(data: Any) -> AuditCandidatesPayload:
                 verdict=verdict,  # type: ignore[arg-type]
                 dimensions=tuple(dims),
                 old_refs=old_refs,
-                meeting_refs=tuple(mrefs),
+                meeting_refs=mrefs,
                 new_refs=new_refs,
                 weak_clue_count=weak_clue_count,
                 gap_codes=tuple(gaps),

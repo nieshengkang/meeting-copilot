@@ -169,6 +169,7 @@ def create_app(
     w28_agent_enabled: bool | None = None,
     w29_audit_enabled: bool | None = None,
     w30_lineage_enabled: bool | None = None,
+    w31_validation_enabled: bool | None = None,
 ) -> FastAPI:
     """Create and wire the Meeting Copilot FastAPI application."""
     runtime_config = config or RuntimeConfig.from_env()
@@ -226,6 +227,24 @@ def create_app(
             w30_enabled = bool(is_w30_lineage_build())
     else:
         w30_enabled = bool(w30_lineage_enabled)
+    if not (w28_enabled and w29_enabled and w30_enabled):
+        if w31_validation_enabled is True:
+            raise ConfigError(
+                "Wave 31 validation requires Wave 28 agent, Wave 29 audit, and Wave 30 lineage modes"
+            )
+        w31_enabled = False
+    elif w31_validation_enabled is None:
+        try:
+            from app.agent import is_w31_validation_build
+        except ModuleNotFoundError as exc:
+            if exc.name == "app.agent":
+                w31_enabled = False
+            else:
+                raise
+        else:
+            w31_enabled = bool(is_w31_validation_build())
+    else:
+        w31_enabled = bool(w31_validation_enabled)
     if w28_enabled and (candidate or official):
         raise ConfigError("Wave 28 agent cannot run alongside J4 memory mode")
     database = Database(runtime_config.db_path, decision_memory=protected,
@@ -375,6 +394,29 @@ def create_app(
                 list_meetings=v1enh_service.list_meetings,
                 list_meeting_utterances=realtime_service.list_meeting_utterances,
             )
+            validation_kwargs: dict[str, object] = {}
+            if w31_enabled:
+                from app.agent.scope import ReadOnlyValidationScopeAdapter
+                from app.agent.tasks.validation import (
+                    create_validation_graph,
+                    probe_validation_runtime,
+                )
+
+                w31_scope = ReadOnlyValidationScopeAdapter(
+                    list_meetings=v1enh_service.list_meetings,
+                    list_meeting_utterances=realtime_service.list_meeting_utterances,
+                    list_knowledge_bases=kb_service.list_kbs,
+                    list_kb_documents=kb_service.list_documents,
+                    get_document_detail=kb_service.get_document_preview,
+                )
+                validation_kwargs = {
+                    "validation_enabled": True,
+                    "validation_scope_verifier": w31_scope.verify_scope,
+                    "validation_reread_scope_verifier": w31_scope.verify_reread_scope,
+                    "validation_candidate_verifier": w31_scope.verify_candidates,
+                    "validation_graph_factory": create_validation_graph,
+                    "validation_runtime_probe": probe_validation_runtime,
+                }
             w28_registry = assemble_agent_registry(
                 prepare_enabled=True,
                 audit_enabled=True,
@@ -393,6 +435,7 @@ def create_app(
                 lineage_graph_factory=create_lineage_graph,
                 lineage_runtime_probe=probe_lineage_runtime,
                 dependency_tracker=w30_tracker,
+                **validation_kwargs,  # type: ignore[arg-type]
             )
         elif w29_enabled:
             from app.agent.scope import ReadOnlyAuditScopeAdapter
