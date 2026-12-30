@@ -241,4 +241,17 @@ if (typeof W28_WATCH_RELAY_BUILD !== 'undefined' && W28_WATCH_RELAY_BUILD &&
   copilotBridge.watch = watchBridge;
 }
 
+declare const materialBridge: import('./types').AgentMaterialBridge;
+declare const W31_LOCAL_FILES_BUILD: boolean;
+if (
+  typeof W31_LOCAL_FILES_BUILD !== 'undefined' &&
+  W31_LOCAL_FILES_BUILD &&
+  typeof materialBridge !== 'undefined' &&
+  process.isMainFrame &&
+  location.protocol === 'file:' &&
+  !new URLSearchParams(location.search).has('window')
+) {
+  copilotBridge.agentMaterial = materialBridge;
+}
+
 contextBridge.exposeInMainWorld('copilotBridge', copilotBridge);

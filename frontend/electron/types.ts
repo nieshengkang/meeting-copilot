@@ -354,9 +354,139 @@ export interface WatchRelayBridge {
   onEvent(callback: (event: Record<string, unknown>) => void): () => void;
 }
 
+export type AgentMaterialCategory =
+  | 'timeout_constant'
+  | 'payment_status_query'
+  | 'inventory_release';
+
+export type AgentMaterialAllowedExt = '.ts' | '.tsx' | '.js' | '.py' | '.java';
+
+export type AgentMaterialRejectReasonCode =
+  | 'too_many_files'
+  | 'file_too_large'
+  | 'total_size_exceeded'
+  | 'disallowed_extension'
+  | 'directory'
+  | 'not_regular_file'
+  | 'symlink_or_reparse'
+  | 'unc_or_network_path'
+  | 'device_path'
+  | 'reserved_device_name'
+  | 'ntfs_ads'
+  | 'path_alias_or_short_name'
+  | 'non_local_path'
+  | 'hidden_path'
+  | 'sensitive_file'
+  | 'sensitive_content'
+  | 'binary_or_invalid_utf8'
+  | 'unreadable_or_missing'
+  | 'stale';
+
+export type AgentMaterialErrorCode =
+  | 'cancelled'
+  | 'invalid'
+  | 'unavailable'
+  | 'expired'
+  | 'stale'
+  | 'revoked'
+  | 'rejected';
+
+export interface AgentMaterialPickPreviewFile {
+  previewId: string;
+  displayName: string;
+  ext: AgentMaterialAllowedExt;
+  sizeBytes: number;
+}
+
+export interface AgentMaterialRejectedEntry {
+  reasonCode: AgentMaterialRejectReasonCode;
+}
+
+export type AgentMaterialPickResult =
+  | {
+      ok: true;
+      pickToken: string;
+      expiresInMs: number;
+      files: AgentMaterialPickPreviewFile[];
+      rejected: AgentMaterialRejectedEntry[];
+    }
+  | {
+      ok: false;
+      code: AgentMaterialErrorCode;
+    };
+
+export interface AgentMaterialAuthorizedFile {
+  materialRef: string;
+  displayName: string;
+  lineCount: number;
+  contentSha256: string;
+}
+
+export type AgentMaterialAuthorizeResult =
+  | {
+      ok: true;
+      grantId: string;
+      scopeSnapshot: string;
+      files: AgentMaterialAuthorizedFile[];
+      rejected: AgentMaterialRejectedEntry[];
+    }
+  | {
+      ok: false;
+      code: AgentMaterialErrorCode;
+      rejected?: AgentMaterialRejectedEntry[];
+    };
+
+export interface AgentMaterialMatchEntry {
+  category: AgentMaterialCategory;
+  lineNumber: number;
+  startLine: number;
+  endLine: number;
+  snippet: string;
+  inCommentOrString: boolean;
+}
+
+export interface AgentMaterialMatchedFile {
+  materialRef: string;
+  displayName: string;
+  matches: AgentMaterialMatchEntry[];
+}
+
+export type AgentMaterialMatchResult =
+  | {
+      ok: true;
+      files: AgentMaterialMatchedFile[];
+    }
+  | {
+      ok: false;
+      code: AgentMaterialErrorCode;
+    };
+
+export type AgentMaterialRevokeResult =
+  | { ok: true }
+  | { ok: false; code: AgentMaterialErrorCode };
+
+export interface AgentMaterialBridge {
+  pick(input: {
+    scopeSnapshot: string;
+    purpose: 'impact_check';
+  }): Promise<AgentMaterialPickResult>;
+  authorize(input: {
+    pickToken: string;
+    scopeSnapshot: string;
+    approvedPreviewIds: string[];
+  }): Promise<AgentMaterialAuthorizeResult>;
+  match(input: {
+    grantId: string;
+    scopeSnapshot: string;
+    categories: AgentMaterialCategory[];
+  }): Promise<AgentMaterialMatchResult>;
+  revoke(input?: { grantId?: string }): Promise<AgentMaterialRevokeResult>;
+}
+
 export interface CopilotBridgeApi {
   decisionMemory?: import('./decisionMemoryTypes').DecisionMemory;
   watch?: WatchRelayBridge;
+  agentMaterial?: AgentMaterialBridge;
   getBackendConnection(): Promise<BackendConnectionInfo>;
   getAppStatus(): Promise<AppStatusSnapshot>;
   getAppVersion?: () => Promise<string>;

@@ -26,6 +26,7 @@ from app.agent.registry import (
     get_capabilities_payload,
     is_w29_audit_build,
     is_w30_lineage_build,
+    is_w31_validation_build,
 )
 from app.agent.runner import AgentTaskRunner
 from app.agent.state import AgentError, AgentErrorCode
@@ -41,6 +42,8 @@ from app.api.agent_schemas import (
     parse_lineage_resume_payload,
     parse_resume_payload,
     parse_session_header,
+    parse_validation_candidates_payload,
+    parse_validation_resume_payload,
     read_strict_json,
 )
 from app.core.security import AUTH_HEADER_NAME, verify_token
@@ -132,6 +135,7 @@ class AgentRoutesMiddleware:
         runtime_probe: Callable[[], bool] = probe_prepare_runtime,
         audit_enabled: bool | None = None,
         lineage_enabled: bool | None = None,
+        validation_enabled: bool | None = None,
         registry: AssembledAgentRegistry | None = None,
     ) -> None:
         self._app = app
@@ -142,11 +146,17 @@ class AgentRoutesMiddleware:
         if registry is not None:
             self._audit_enabled = bool(registry.audit_enabled)
             self._lineage_enabled = bool(registry.lineage_enabled)
+            self._validation_enabled = bool(registry.validation_enabled)
         else:
             self._audit_enabled = bool(is_w29_audit_build() if audit_enabled is None else audit_enabled)
             self._lineage_enabled = bool(
                 (is_w30_lineage_build() if lineage_enabled is None else lineage_enabled)
                 if self._audit_enabled
+                else False
+            )
+            self._validation_enabled = bool(
+                (is_w31_validation_build() if validation_enabled is None else validation_enabled)
+                if self._lineage_enabled
                 else False
             )
 
@@ -163,12 +173,15 @@ class AgentRoutesMiddleware:
         return get_capabilities_payload(
             audit_enabled=self._audit_enabled,
             lineage_enabled=self._lineage_enabled,
+            validation_enabled=self._validation_enabled,
         )
 
     def _ensure_kind_available_or_raise(self, kind: str) -> None:
         if kind == "audit" and not self._audit_enabled:
             raise AgentError(404, AgentErrorCode.NOT_FOUND)
         if kind == "lineage" and not self._lineage_enabled:
+            raise AgentError(404, AgentErrorCode.NOT_FOUND)
+        if kind == "validation" and not self._validation_enabled:
             raise AgentError(404, AgentErrorCode.NOT_FOUND)
         if self._runner.is_disabled:
             raise AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
@@ -231,10 +244,13 @@ class AgentRoutesMiddleware:
                 raise AgentError(404, AgentErrorCode.NOT_FOUND)
             if not self._lineage_enabled and isinstance(body, dict) and body.get("kind") == "lineage":
                 raise AgentError(404, AgentErrorCode.NOT_FOUND)
+            if not self._validation_enabled and isinstance(body, dict) and body.get("kind") == "validation":
+                raise AgentError(404, AgentErrorCode.NOT_FOUND)
             payload = parse_create_payload(
                 body,
                 allow_audit=self._audit_enabled,
                 allow_lineage=self._lineage_enabled,
+                allow_validation=self._validation_enabled,
             )
             self._ensure_kind_available_or_raise(payload.kind)
             if payload.kind == "audit":
@@ -247,6 +263,14 @@ class AgentRoutesMiddleware:
                 )
             elif payload.kind == "lineage":
                 created = await self._runner.create_lineage_task(
+                    session_id=session_id,
+                    request_id=payload.request_id,
+                    generation=payload.generation,
+                    scope=payload.scope,
+                    snapshot=payload.snapshot,
+                )
+            elif payload.kind == "validation":
+                created = await self._runner.create_validation_task(
                     session_id=session_id,
                     request_id=payload.request_id,
                     generation=payload.generation,
@@ -293,6 +317,15 @@ class AgentRoutesMiddleware:
                     snapshot=lineage_payload.snapshot,
                     items=lineage_payload.items,
                 )
+            elif self._validation_enabled and task_kind == "validation":
+                validation_payload = parse_validation_candidates_payload(body)
+                submitted = await self._runner.submit_validation_candidates(
+                    session_id=session_id,
+                    task_id=task_id,
+                    generation=validation_payload.generation,
+                    snapshot=validation_payload.snapshot,
+                    items=validation_payload.items,
+                )
             else:
                 payload = parse_candidates_payload(body)
                 submitted = await self._runner.submit_candidates(
@@ -337,6 +370,17 @@ class AgentRoutesMiddleware:
                     action=lineage_resume.action,
                 )
                 return _json_response(resumed_lineage.to_dict(), status_code=200)
+            if self._validation_enabled and task_kind == "validation":
+                validation_resume = parse_validation_resume_payload(body)
+                resumed_validation = await self._runner.resume_validation_task(
+                    session_id=session_id,
+                    task_id=task_id,
+                    generation=validation_resume.generation,
+                    snapshot=validation_resume.snapshot,
+                    pause_id=validation_resume.pause_id,
+                    action=validation_resume.action,
+                )
+                return _json_response(resumed_validation.to_dict(), status_code=200)
             payload = parse_resume_payload(body)
             resumed = await self._runner.resume_task(
                 session_id=session_id,

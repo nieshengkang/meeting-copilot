@@ -39,6 +39,12 @@ LINEAGE_STATUSES: frozenset[str] = frozenset(
 )
 LINEAGE_RESUME_ACTIONS: frozenset[str] = frozenset({"reselect", "keep_pending", "cancel"})
 
+VALIDATION_MAX_CASES = 64
+VALIDATION_MAX_REFS_PER_KIND = 32
+VALIDATION_MAX_GAP_CODES = 8
+VALIDATION_CATEGORIES: frozenset[str] = frozenset({"positive", "boundary", "exception", "pending"})
+VALIDATION_RESUME_ACTIONS: frozenset[str] = frozenset({"reselect", "keep_pending", "cancel"})
+
 
 class TaskState(str, Enum):
     CREATED = "CREATED"
@@ -192,6 +198,26 @@ class LineageCandidateSpec:
 
 
 @dataclass(frozen=True)
+class ValidationScopeRef:
+    kb_id: str
+    old_doc: AuditDocRef
+    meeting: PrepareScopeRef
+    new_doc: AuditDocRef
+
+
+@dataclass(frozen=True)
+class ValidationCandidateSpec:
+    slot: int
+    category: Literal["positive", "boundary", "exception", "pending"]
+    determinable: bool
+    four_tuple_complete: bool
+    old_refs: tuple[AuditDocCitationRef, ...]
+    meeting_refs: tuple[CandidateRef, ...]
+    new_refs: tuple[AuditDocCitationRef, ...]
+    gap_codes: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class CreateTaskResult:
     task_id: str
     generation: int
@@ -284,6 +310,24 @@ class AuditResumedResult:
 
 @dataclass(frozen=True)
 class LineageResumedResult:
+    task_id: str
+    generation: int
+    state: Literal["DONE", "CANCELLED"]
+    action: Literal["reselect", "keep_pending", "cancel"]
+    pending_slots: tuple[int, ...]
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "task_id": self.task_id,
+            "generation": self.generation,
+            "state": self.state,
+            "action": self.action,
+            "pending_slots": list(self.pending_slots),
+        }
+
+
+@dataclass(frozen=True)
+class ValidationResumedResult:
     task_id: str
     generation: int
     state: Literal["DONE", "CANCELLED"]
