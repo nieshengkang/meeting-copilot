@@ -199,11 +199,15 @@ export function isClientTaskAvailable(
   );
 }
 
-export type AgentWorkspaceViewId = 'prepare' | 'audit';
+export type AgentWorkspaceViewId = 'prepare' | 'audit' | 'history-line' | 'coach';
 
 export function getRegisteredAgentViews(
   capabilities: AgentCapabilities,
-  options?: { agentBuildEnabled?: boolean; auditBuildEnabled?: boolean },
+  options?: {
+    agentBuildEnabled?: boolean;
+    auditBuildEnabled?: boolean;
+    lineageBuildEnabled?: boolean;
+  },
 ): AgentWorkspaceViewId[] {
   if (!isW28BuildEnabled(options?.agentBuildEnabled)) {
     return [];
@@ -214,6 +218,12 @@ export function getRegisteredAgentViews(
     isAuditCapabilities(capabilities)
   ) {
     views.push('audit');
+  }
+  if (isClientTaskAvailable('lineage', capabilities, options)) {
+    views.push('history-line');
+  }
+  if (isClientCoachAvailable(capabilities, options)) {
+    views.push('coach');
   }
   return views;
 }

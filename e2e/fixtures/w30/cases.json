@@ -1,0 +1,681 @@
+{
+  "schema": "w30.cases.v1",
+  "synthetic_only": true,
+  "not_b3_holdout": true,
+  "real_user_data_linkage": "NONE",
+  "lineage_chain": {
+    "current_meeting_id": "m-20261228",
+    "keywords": [
+      "付款时限",
+      "15分钟"
+    ],
+    "narrow_extra_keyword": "秒杀",
+    "permutations": [
+      ["m-20261221", "m-20261222", "m-20261228"],
+      ["m-20261221", "m-20261228", "m-20261222"],
+      ["m-20261222", "m-20261221", "m-20261228"],
+      ["m-20261222", "m-20261228", "m-20261221"],
+      ["m-20261228", "m-20261221", "m-20261222"],
+      ["m-20261228", "m-20261222", "m-20261221"]
+    ],
+    "meetings": [
+      {
+        "meeting": {
+          "id": "m-20261221",
+          "title": "12月21日前序方案会",
+          "started_at": "2026-12-21T10:00:00.000Z",
+          "ended_at": "2026-12-21T10:30:00.000Z",
+          "status": "ended",
+          "source_mode": "live",
+          "duration_s": 1800,
+          "speaker_count": 1,
+          "segment_count": 1,
+          "utterance_count": 1,
+          "has_summary": false,
+          "offset": 0
+        },
+        "utterances": [
+          {
+            "utterance_id": "u21-1",
+            "meeting_id": "m-20261221",
+            "speaker_id": "spk-li",
+            "speaker_name": "李四",
+            "speaker_color": "#2563eb",
+            "channel": "loopback",
+            "text": "提议全量订单付款时限 15 分钟。",
+            "start_ms": 1000,
+            "end_ms": 3000
+          }
+        ]
+      },
+      {
+        "meeting": {
+          "id": "m-20261222",
+          "title": "12月22日方案复核会",
+          "started_at": "2026-12-22T10:00:00.000Z",
+          "ended_at": "2026-12-22T10:30:00.000Z",
+          "status": "ended",
+          "source_mode": "live",
+          "duration_s": 1800,
+          "speaker_count": 1,
+          "segment_count": 1,
+          "utterance_count": 1,
+          "has_summary": false,
+          "offset": 0
+        },
+        "utterances": [
+          {
+            "utterance_id": "u22-1",
+            "meeting_id": "m-20261222",
+            "speaker_id": "spk-li",
+            "speaker_name": "李四",
+            "speaker_color": "#2563eb",
+            "channel": "loopback",
+            "text": "撤回上述方案。",
+            "start_ms": 1000,
+            "end_ms": 3000
+          }
+        ]
+      },
+      {
+        "meeting": {
+          "id": "m-20261228",
+          "title": "12月28日秒杀评审主会",
+          "started_at": "2026-12-28T10:00:00.000Z",
+          "ended_at": "2026-12-28T10:30:00.000Z",
+          "status": "ended",
+          "source_mode": "live",
+          "duration_s": 1800,
+          "speaker_count": 1,
+          "segment_count": 1,
+          "utterance_count": 1,
+          "has_summary": false,
+          "offset": 0
+        },
+        "utterances": [
+          {
+            "utterance_id": "u28-1",
+            "meeting_id": "m-20261228",
+            "speaker_id": "spk-zhang",
+            "speaker_name": "张三",
+            "speaker_color": "#16a34a",
+            "channel": "loopback",
+            "text": "本次秒杀订单付款时限定为 15 分钟。",
+            "start_ms": 1000,
+            "end_ms": 3000
+          }
+        ]
+      }
+    ],
+    "catalog_meetings": [
+      {
+        "id": "m-20261221",
+        "started_at": "2026-12-21T10:00:00.000Z",
+        "ended_at": "2026-12-21T10:30:00.000Z",
+        "status": "ended",
+        "source_mode": "live",
+        "is_mock": false,
+        "utterance_count": 1
+      },
+      {
+        "id": "m-20261222",
+        "started_at": "2026-12-22T10:00:00.000Z",
+        "ended_at": "2026-12-22T10:30:00.000Z",
+        "status": "ended",
+        "source_mode": "live",
+        "is_mock": false,
+        "utterance_count": 1
+      },
+      {
+        "id": "m-20261228",
+        "started_at": "2026-12-28T10:00:00.000Z",
+        "ended_at": "2026-12-28T10:30:00.000Z",
+        "status": "ended",
+        "source_mode": "live",
+        "is_mock": false,
+        "utterance_count": 1
+      }
+    ],
+    "omitted_middle_subset": ["m-20261221", "m-20261228"]
+  },
+  "same_name_distinct_object": {
+    "distinct_scopes": [
+      {
+        "meeting": {
+          "id": "m-iso-norm",
+          "title": "常规订单评审",
+          "started_at": "2026-12-23T09:00:00.000Z",
+          "ended_at": "2026-12-23T09:30:00.000Z",
+          "status": "ended",
+          "source_mode": "live",
+          "duration_s": 1800,
+          "speaker_count": 1,
+          "segment_count": 1,
+          "utterance_count": 1,
+          "has_summary": false,
+          "offset": 0
+        },
+        "utterances": [
+          {
+            "utterance_id": "u-norm-1",
+            "meeting_id": "m-iso-norm",
+            "speaker_id": "spk-a",
+            "speaker_name": "王五",
+            "speaker_color": "#2563eb",
+            "channel": "loopback",
+            "text": "普通订单付款时限定为 30 分钟。",
+            "start_ms": 1000,
+            "end_ms": 3000
+          }
+        ]
+      },
+      {
+        "meeting": {
+          "id": "m-iso-flash",
+          "title": "秒杀订单评审",
+          "started_at": "2026-12-24T09:00:00.000Z",
+          "ended_at": "2026-12-24T09:30:00.000Z",
+          "status": "ended",
+          "source_mode": "live",
+          "duration_s": 1800,
+          "speaker_count": 1,
+          "segment_count": 1,
+          "utterance_count": 1,
+          "has_summary": false,
+          "offset": 0
+        },
+        "utterances": [
+          {
+            "utterance_id": "u-flash-1",
+            "meeting_id": "m-iso-flash",
+            "speaker_id": "spk-b",
+            "speaker_name": "赵六",
+            "speaker_color": "#16a34a",
+            "channel": "loopback",
+            "text": "本次秒杀订单付款时限定为 15 分钟。",
+            "start_ms": 1000,
+            "end_ms": 3000
+          }
+        ]
+      }
+    ],
+    "unqualified_collision": [
+      {
+        "meeting": {
+          "id": "m-col-1",
+          "title": "同名对象碰撞会",
+          "started_at": "2026-12-25T09:00:00.000Z",
+          "ended_at": "2026-12-25T09:30:00.000Z",
+          "status": "ended",
+          "source_mode": "live",
+          "duration_s": 1800,
+          "speaker_count": 2,
+          "segment_count": 1,
+          "utterance_count": 2,
+          "has_summary": false,
+          "offset": 0
+        },
+        "utterances": [
+          {
+            "utterance_id": "u-col-1",
+            "meeting_id": "m-col-1",
+            "speaker_id": "spk-a",
+            "speaker_name": "王五",
+            "speaker_color": "#2563eb",
+            "channel": "loopback",
+            "text": "订单付款时限定为 30 分钟。",
+            "start_ms": 1000,
+            "end_ms": 3000
+          },
+          {
+            "utterance_id": "u-col-2",
+            "meeting_id": "m-col-1",
+            "speaker_id": "spk-b",
+            "speaker_name": "赵六",
+            "speaker_color": "#16a34a",
+            "channel": "loopback",
+            "text": "秒杀订单付款时限定为 15 分钟。",
+            "start_ms": 2000,
+            "end_ms": 4000
+          }
+        ]
+      }
+    ]
+  },
+  "same_instant_conflict": {
+    "meeting": {
+      "id": "m-conflict-1",
+      "title": "同刻冲突核查会",
+      "started_at": "2026-12-26T09:00:00.000Z",
+      "ended_at": "2026-12-26T09:30:00.000Z",
+      "status": "ended",
+      "source_mode": "live",
+      "duration_s": 1800,
+      "speaker_count": 2,
+      "segment_count": 1,
+      "utterance_count": 2,
+      "has_summary": false,
+      "offset": 0
+    },
+    "utterances": [
+      {
+        "utterance_id": "u-cf-1",
+        "meeting_id": "m-conflict-1",
+        "speaker_id": "spk-a",
+        "speaker_name": "甲",
+        "speaker_color": "#2563eb",
+        "channel": "loopback",
+        "text": "决定秒杀订单付款时限定为 15 分钟。",
+        "start_ms": 2000,
+        "end_ms": 4000
+      },
+      {
+        "utterance_id": "u-cf-2",
+        "meeting_id": "m-conflict-1",
+        "speaker_id": "spk-b",
+        "speaker_name": "乙",
+        "speaker_color": "#dc2626",
+        "channel": "mic",
+        "text": "决定秒杀订单付款时限定为 30 分钟。",
+        "start_ms": 2000,
+        "end_ms": 4000
+      }
+    ]
+  },
+  "multi_detached": {
+    "meeting": {
+      "id": "m-detached-1",
+      "title": "多重修饰句核查会",
+      "started_at": "2026-12-26T11:00:00.000Z",
+      "ended_at": "2026-12-26T11:30:00.000Z",
+      "status": "ended",
+      "source_mode": "live",
+      "duration_s": 1800,
+      "speaker_count": 2,
+      "segment_count": 1,
+      "utterance_count": 3,
+      "has_summary": false,
+      "offset": 0
+    },
+    "utterances": [
+      {
+        "utterance_id": "u-dt-0",
+        "meeting_id": "m-detached-1",
+        "speaker_id": "spk-a",
+        "speaker_name": "甲",
+        "speaker_color": "#2563eb",
+        "channel": "loopback",
+        "text": "决定订单付款时限定为 20 分钟。",
+        "start_ms": 5000,
+        "end_ms": 7000
+      },
+      {
+        "utterance_id": "u-dt-1",
+        "meeting_id": "m-detached-1",
+        "speaker_id": "spk-b",
+        "speaker_name": "乙",
+        "speaker_color": "#16a34a",
+        "channel": "mic",
+        "text": "仅限新客适用。",
+        "start_ms": 5000,
+        "end_ms": 7000
+      },
+      {
+        "utterance_id": "u-dt-2",
+        "meeting_id": "m-detached-1",
+        "speaker_id": "spk-b",
+        "speaker_name": "乙",
+        "speaker_color": "#dc2626",
+        "channel": "mic",
+        "text": "审批没有通过。",
+        "start_ms": 5000,
+        "end_ms": 7000
+      }
+    ]
+  },
+  "row_order_same_ms": {
+    "meeting": {
+      "id": "m-roworder-1",
+      "title": "行号字典序核查会",
+      "started_at": "2026-12-26T14:00:00.000Z",
+      "ended_at": "2026-12-26T14:30:00.000Z",
+      "status": "ended",
+      "source_mode": "live",
+      "duration_s": 1800,
+      "speaker_count": 1,
+      "segment_count": 1,
+      "utterance_count": 11,
+      "has_summary": false,
+      "offset": 0
+    },
+    "utterances": [
+      {"utterance_id": "u-ro-0", "meeting_id": "m-roworder-1", "speaker_id": "spk-a", "speaker_name": "甲", "speaker_color": "#2563eb", "channel": "loopback", "text": "背景讨论。", "start_ms": 1000, "end_ms": 1100},
+      {"utterance_id": "u-ro-1", "meeting_id": "m-roworder-1", "speaker_id": "spk-a", "speaker_name": "甲", "speaker_color": "#2563eb", "channel": "loopback", "text": "背景讨论。", "start_ms": 1001, "end_ms": 1101},
+      {"utterance_id": "u-ro-2", "meeting_id": "m-roworder-1", "speaker_id": "spk-a", "speaker_name": "甲", "speaker_color": "#2563eb", "channel": "loopback", "text": "背景讨论。", "start_ms": 1002, "end_ms": 1102},
+      {"utterance_id": "u-ro-3", "meeting_id": "m-roworder-1", "speaker_id": "spk-a", "speaker_name": "甲", "speaker_color": "#2563eb", "channel": "loopback", "text": "背景讨论。", "start_ms": 1003, "end_ms": 1103},
+      {"utterance_id": "u-ro-4", "meeting_id": "m-roworder-1", "speaker_id": "spk-a", "speaker_name": "甲", "speaker_color": "#2563eb", "channel": "loopback", "text": "背景讨论。", "start_ms": 1004, "end_ms": 1104},
+      {"utterance_id": "u-ro-5", "meeting_id": "m-roworder-1", "speaker_id": "spk-a", "speaker_name": "甲", "speaker_color": "#2563eb", "channel": "loopback", "text": "背景讨论。", "start_ms": 1005, "end_ms": 1105},
+      {"utterance_id": "u-ro-6", "meeting_id": "m-roworder-1", "speaker_id": "spk-a", "speaker_name": "甲", "speaker_color": "#2563eb", "channel": "loopback", "text": "背景讨论。", "start_ms": 1006, "end_ms": 1106},
+      {"utterance_id": "u-ro-7", "meeting_id": "m-roworder-1", "speaker_id": "spk-a", "speaker_name": "甲", "speaker_color": "#2563eb", "channel": "loopback", "text": "背景讨论。", "start_ms": 1007, "end_ms": 1107},
+      {"utterance_id": "u-ro-8", "meeting_id": "m-roworder-1", "speaker_id": "spk-a", "speaker_name": "甲", "speaker_color": "#2563eb", "channel": "loopback", "text": "背景讨论。", "start_ms": 1008, "end_ms": 1108},
+      {"utterance_id": "u-ro-9", "meeting_id": "m-roworder-1", "speaker_id": "spk-a", "speaker_name": "甲", "speaker_color": "#2563eb", "channel": "loopback", "text": "决定订单付款时限定为 20 分钟。", "start_ms": 5000, "end_ms": 6000},
+      {"utterance_id": "u-ro-10", "meeting_id": "m-roworder-1", "speaker_id": "spk-a", "speaker_name": "甲", "speaker_color": "#2563eb", "channel": "loopback", "text": "决定订单付款时限定为 10 分钟。", "start_ms": 5000, "end_ms": 6000}
+    ]
+  },
+  "bookmarks": {
+    "selected_meetings": [
+      {
+        "meeting": {
+          "id": "m-bm-a",
+          "title": "订单评审会",
+          "started_at": "2026-12-27T09:00:00.000Z",
+          "ended_at": "2026-12-27T09:30:00.000Z",
+          "status": "ended",
+          "source_mode": "live",
+          "duration_s": 1800,
+          "speaker_count": 2,
+          "segment_count": 5,
+          "utterance_count": 5,
+          "has_summary": false,
+          "offset": 0
+        },
+        "utterances": [
+          {
+            "utterance_id": "u-bm-a-1",
+            "meeting_id": "m-bm-a",
+            "speaker_id": "spk-1",
+            "speaker_name": "陈工",
+            "speaker_color": "#2563eb",
+            "channel": "loopback",
+            "text": "决定支付回调延迟时先查支付状态再关单。",
+            "start_ms": 1000,
+            "end_ms": 3000,
+            "is_final": true
+          },
+          {
+            "utterance_id": "u-bm-a-nonfinal",
+            "meeting_id": "m-bm-a",
+            "speaker_id": "spk-1",
+            "speaker_name": "陈工",
+            "speaker_color": "#2563eb",
+            "channel": "loopback",
+            "text": "草稿发言尚未定稿。",
+            "start_ms": 3100,
+            "end_ms": 3900,
+            "is_final": false
+          },
+          {
+            "utterance_id": "u-bm-a-m1",
+            "meeting_id": "m-bm-a",
+            "speaker_id": "spk-2",
+            "speaker_name": "林工",
+            "speaker_color": "#16a34a",
+            "channel": "mic",
+            "text": "合并段第一句：关单成功后释放锁定库存。",
+            "start_ms": 4000,
+            "end_ms": 5000,
+            "is_final": true
+          },
+          {
+            "utterance_id": "u-bm-a-multi1",
+            "meeting_id": "m-bm-a",
+            "speaker_id": "spk-1",
+            "speaker_name": "陈工",
+            "speaker_color": "#2563eb",
+            "channel": "loopback",
+            "text": "多句段第一句。",
+            "start_ms": 6000,
+            "end_ms": 7000,
+            "is_final": true
+          },
+          {
+            "utterance_id": "u-bm-a-multi2",
+            "meeting_id": "m-bm-a",
+            "speaker_id": "spk-2",
+            "speaker_name": "林工",
+            "speaker_color": "#16a34a",
+            "channel": "mic",
+            "text": "多句段第二句。",
+            "start_ms": 7100,
+            "end_ms": 8000,
+            "is_final": true
+          }
+        ]
+      },
+      {
+        "meeting": {
+          "id": "m-bm-b",
+          "title": "订单评审会",
+          "started_at": "2026-12-27T15:00:00.000Z",
+          "ended_at": "2026-12-27T15:30:00.000Z",
+          "status": "ended",
+          "source_mode": "live",
+          "duration_s": 1800,
+          "speaker_count": 1,
+          "segment_count": 1,
+          "utterance_count": 1,
+          "has_summary": false,
+          "offset": 0
+        },
+        "utterances": [
+          {
+            "utterance_id": "u-bm-b-1",
+            "meeting_id": "m-bm-b",
+            "speaker_id": "spk-3",
+            "speaker_name": "周工",
+            "speaker_color": "#7c3aed",
+            "channel": "loopback",
+            "text": "同名会议B中本次秒杀订单付款时限定为 15 分钟。",
+            "start_ms": 1000,
+            "end_ms": 3000,
+            "is_final": true
+          }
+        ]
+      }
+    ],
+    "unselected_sentinel_meeting_id": "m-bm-sentinel",
+    "segments_by_meeting": {
+      "m-bm-a": [
+        {
+          "segment_id": "seg-valid-single",
+          "meeting_id": "m-bm-a",
+          "seq_num": 1,
+          "utterance_ids": ["u-bm-a-1"],
+          "text": "决定支付回调延迟时先查支付状态再关单。",
+          "start_ms": 1000,
+          "end_ms": 3000,
+          "is_merged": false
+        },
+        {
+          "segment_id": "seg-empty-utts",
+          "meeting_id": "m-bm-a",
+          "seq_num": 2,
+          "utterance_ids": [],
+          "text": "空原句引用段。",
+          "start_ms": 2000,
+          "end_ms": 2500,
+          "is_merged": false
+        },
+        {
+          "segment_id": "seg-nonfinal",
+          "meeting_id": "m-bm-a",
+          "seq_num": 3,
+          "utterance_ids": ["u-bm-a-nonfinal"],
+          "text": "草稿发言尚未定稿。",
+          "start_ms": 3100,
+          "end_ms": 3900,
+          "is_merged": false
+        },
+        {
+          "segment_id": "seg-merged",
+          "meeting_id": "m-bm-a",
+          "seq_num": 4,
+          "utterance_ids": ["u-bm-a-m1"],
+          "text": "合并段第一句：关单成功后释放锁定库存。",
+          "start_ms": 4000,
+          "end_ms": 5000,
+          "is_merged": true
+        },
+        {
+          "segment_id": "seg-multi-utt",
+          "meeting_id": "m-bm-a",
+          "seq_num": 5,
+          "utterance_ids": ["u-bm-a-multi1", "u-bm-a-multi2"],
+          "text": "多句段内容。",
+          "start_ms": 6000,
+          "end_ms": 8000,
+          "is_merged": false
+        }
+      ],
+      "m-bm-b": [
+        {
+          "segment_id": "seg-same-title-b",
+          "meeting_id": "m-bm-b",
+          "seq_num": 1,
+          "utterance_ids": ["u-bm-b-1"],
+          "text": "同名会议B中本次秒杀订单付款时限定为 15 分钟。",
+          "start_ms": 1000,
+          "end_ms": 3000,
+          "is_merged": false
+        }
+      ],
+      "m-bm-sentinel": [
+        {
+          "segment_id": "seg-orphan-01",
+          "meeting_id": "m-bm-sentinel",
+          "seq_num": 1,
+          "utterance_ids": ["u-sent-1"],
+          "text": "SENTINEL_UNSELECTED_MUST_NOT_FETCH",
+          "start_ms": 0,
+          "end_ms": 100,
+          "is_merged": false
+        }
+      ]
+    },
+    "bookmarked_segment_ids": {
+      "seg-valid-single": true,
+      "seg-empty-utts": true,
+      "seg-nonfinal": true,
+      "seg-merged": true,
+      "seg-multi-utt": true,
+      "seg-same-title-b": true,
+      "seg-orphan-01": true,
+      "seg-orphan-02": true,
+      "seg-orphan-03": true,
+      "seg-orphan-04": true,
+      "seg-orphan-05": true,
+      "seg-orphan-06": true,
+      "seg-orphan-07": true,
+      "seg-orphan-08": true,
+      "seg-orphan-09": true,
+      "seg-orphan-10": true
+    }
+  },
+  "quiz": {
+    "practice_meeting": {
+      "meeting": {
+        "id": "m-quiz-28",
+        "title": "12月28日业务练习核对会",
+        "started_at": "2026-12-28T10:00:00.000Z",
+        "ended_at": "2026-12-28T10:30:00.000Z",
+        "status": "ended",
+        "source_mode": "live",
+        "duration_s": 1800,
+        "speaker_count": 1,
+        "segment_count": 5,
+        "utterance_count": 5,
+        "has_summary": false,
+        "offset": 0
+      },
+      "utterances": [
+        {
+          "utterance_id": "u-q-pay",
+          "meeting_id": "m-quiz-28",
+          "speaker_id": "spk-p",
+          "speaker_name": "产品负责人",
+          "speaker_color": "#2563eb",
+          "channel": "loopback",
+          "text": "决定支付回调延迟时先查支付状态再关单。",
+          "start_ms": 1000,
+          "end_ms": 3000
+        },
+        {
+          "utterance_id": "u-q-inv",
+          "meeting_id": "m-quiz-28",
+          "speaker_id": "spk-p",
+          "speaker_name": "产品负责人",
+          "speaker_color": "#2563eb",
+          "channel": "loopback",
+          "text": "决定关单成功后释放锁定库存。",
+          "start_ms": 2000,
+          "end_ms": 4000
+        },
+        {
+          "utterance_id": "u-q-scope",
+          "meeting_id": "m-quiz-28",
+          "speaker_id": "spk-p",
+          "speaker_name": "产品负责人",
+          "speaker_color": "#2563eb",
+          "channel": "loopback",
+          "text": "本次秒杀订单付款时限定为 15 分钟。",
+          "start_ms": 3000,
+          "end_ms": 5000
+        },
+        {
+          "utterance_id": "u-q-qonly",
+          "meeting_id": "m-quiz-28",
+          "speaker_id": "spk-p",
+          "speaker_name": "产品负责人",
+          "speaker_color": "#2563eb",
+          "channel": "loopback",
+          "text": "秒杀订单付款时限是否定为 15 分钟？",
+          "start_ms": 4000,
+          "end_ms": 6000
+        },
+        {
+          "utterance_id": "u-q-uncertain",
+          "meeting_id": "m-quiz-28",
+          "speaker_id": "spk-p",
+          "speaker_name": "产品负责人",
+          "speaker_color": "#2563eb",
+          "channel": "loopback",
+          "text": "如果审批通过，建议秒杀订单付款时限 15 分钟。",
+          "start_ms": 5000,
+          "end_ms": 7000
+        }
+      ]
+    },
+    "topic_utterance_ids": {
+      "payment_callback": "u-q-pay",
+      "inventory_lock": "u-q-inv",
+      "scope_applicability": "u-q-scope"
+    },
+    "counterexample_inputs": {
+      "no_source": {
+        "meeting_id": "m-unselected-99",
+        "utterance_id": "u-missing-1",
+        "text": "未选会议原句。"
+      },
+      "multiple_answers": {
+        "meeting_id": "m-col-1",
+        "utterance_id": "u-col-1",
+        "row": 0
+      },
+      "source_withdrawn": {
+        "meeting_id": "m-20261221",
+        "utterance_id": "u21-1",
+        "row": 0
+      },
+      "question_only": {
+        "meeting_id": "m-quiz-28",
+        "utterance_id": "u-q-qonly",
+        "row": 3
+      },
+      "uncertain_or_caution": {
+        "meeting_id": "m-quiz-28",
+        "utterance_id": "u-q-uncertain",
+        "row": 4
+      }
+    }
+  }
+}

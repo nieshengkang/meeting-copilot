@@ -1,0 +1,135 @@
+{
+  "schema": "w30.expected.v1",
+  "synthetic_only": true,
+  "not_b3_holdout": true,
+  "real_user_data_linkage": "NONE",
+  "cases_path": "e2e/fixtures/w30/cases.json",
+  "cases_sha256_lf": "232d40f91d7994a3a830721eeab5b65822ccd3c3405c413b7ce7e45368b28fe7",
+  "lineage_matrix": {
+    "permutation_count": 6,
+    "keyword_count": 2,
+    "combination_count": 12,
+    "keywords": [
+      "付款时限",
+      "15分钟"
+    ],
+    "narrow_extra_keyword": "秒杀",
+    "dec21": {
+      "meeting_id": "m-20261221",
+      "utterance_id": "u21-1",
+      "status": "withdrawn",
+      "state": "withdrawn",
+      "ended_by_meeting_id": "m-20261222",
+      "ended_by_utterance_id": "u22-1"
+    },
+    "dec28": {
+      "meeting_id": "m-20261228",
+      "utterance_id": "u28-1",
+      "status": "active",
+      "state": "current",
+      "scope_contains": "本次秒杀",
+      "value_text": "15 分钟"
+    },
+    "narrow_extra_resurrected_dec21": false,
+    "omitted_middle": {
+      "middleMeetingsOmitted": true,
+      "omittedMiddleCount": 1,
+      "omittedMiddleMeetingIds": [
+        "m-20261222"
+      ],
+      "dec22_citation_count": 0
+    }
+  },
+  "isolation": {
+    "distinct_scope_isolated": true,
+    "same_name_distinct_object": true,
+    "unqualified_collision_ambiguous": true,
+    "same_instant_conflict": true,
+    "multi_detached_ambiguous": true,
+    "row_order_same_ms": {
+      "row_9_before_row_10": true,
+      "first_row": 9,
+      "second_row": 10,
+      "first_utterance_id": "u-ro-9",
+      "second_utterance_id": "u-ro-10"
+    }
+  },
+  "bookmarks": {
+    "orphan_count": 10,
+    "unselected_meeting_reads": 0,
+    "same_title_isolated": true,
+    "skipped_segment_ids": [
+      "seg-empty-utts",
+      "seg-nonfinal"
+    ],
+    "explicit_pick_segment_ids": [
+      "seg-merged",
+      "seg-multi-utt"
+    ],
+    "auto_selected_segment_ids": [
+      "seg-same-title-b",
+      "seg-valid-single"
+    ]
+  },
+  "quiz": {
+    "scorable_templates": [
+      "payment_callback",
+      "inventory_lock",
+      "scope_applicability"
+    ],
+    "same_source_ref_binding": true,
+    "wrong_option_heading": "再看看会议依据",
+    "readonly_cases": {
+      "no_source": "no_source",
+      "multiple_answers": "multiple_answers",
+      "source_withdrawn": "source_withdrawn",
+      "question_only": "question_only",
+      "uncertain_or_caution": "uncertain_or_caution"
+    }
+  },
+  "variants": {
+    "ordinary": {
+      "capabilities_status": 404,
+      "tasks_status": 404
+    },
+    "w28_only": {
+      "capabilities_status": 200,
+      "version": "w28.1",
+      "lineage_task_status": 404,
+      "lineage_error_code": "NOT_FOUND"
+    },
+    "w29_only": {
+      "capabilities_status": 200,
+      "version": "w29.1",
+      "lineage_task_status": 404,
+      "lineage_error_code": "NOT_FOUND"
+    },
+    "w30_candidate": {
+      "capabilities_status": 200,
+      "version": "w30.1",
+      "capabilities_field_count": 11,
+      "lineage_delete_status": 409,
+      "lineage_delete_error_code": "AGENT_STALE"
+    },
+    "j4_mutex": {
+      "blocked": true,
+      "error_type": "ConfigError"
+    },
+    "frozen_cp311_cp313": "NOT_EXECUTED",
+    "frozen_reason": "frozen_build_dir_not_authorized_in_stage4"
+  },
+  "traps": {
+    "llm_hits": 0,
+    "tracing_hits": 0,
+    "j4_reads": 0,
+    "j4_writes": 0,
+    "local_storage_writes": 0
+  },
+  "gates": {
+    "architecture_gate": "PASS",
+    "check_fixtures_exit_code": 0,
+    "backend_pytest_exit_code": 0,
+    "frontend_typecheck_exit_code": 0,
+    "frontend_vitest_exit_code": 0
+  }
+}
