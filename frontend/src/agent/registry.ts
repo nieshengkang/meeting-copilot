@@ -10,7 +10,9 @@
 import { memoryBuild } from '../review/availability';
 import {
   AUDIT_MAX_CLAUSES,
+  HANDOFF_MAX_ITEMS,
   isAuditCapabilities,
+  isHandoffCapabilities,
   isLineageCapabilities,
   isValidationCapabilities,
   LINEAGE_MAX_SLOTS,
@@ -21,6 +23,7 @@ import {
   type AgentCapabilities,
   type AgentTaskKind,
   type AuditCapabilities,
+  type HandoffCapabilities,
   type LineageCapabilities,
   type ValidationCapabilities,
 } from './api';
@@ -31,6 +34,7 @@ declare const __W29_AUDIT_BUILD__: boolean | undefined;
 declare const __W30_LINEAGE_BUILD__: boolean | undefined;
 declare const __W31_VALIDATION_BUILD__: boolean | undefined;
 declare const __W31_LOCAL_FILES_BUILD__: boolean | undefined;
+declare const __W32_HANDOFF_BUILD__: boolean | undefined;
 
 export function isW28BuildEnabled(overrideFlag?: boolean): boolean {
   if (memoryBuild) return false;
@@ -92,6 +96,74 @@ export function isW31LocalFilesBuildEnabled(
   }
   if (typeof overrideLocalFilesFlag === 'boolean') return overrideLocalFilesFlag;
   return typeof __W31_LOCAL_FILES_BUILD__ !== 'undefined' && __W31_LOCAL_FILES_BUILD__ === true;
+}
+
+export function isW32HandoffBuildEnabled(
+  overrideAgentFlag?: boolean,
+  overrideAuditFlag?: boolean,
+  overrideLineageFlag?: boolean,
+  overrideValidationFlag?: boolean,
+  overrideHandoffFlag?: boolean,
+): boolean {
+  if (memoryBuild) return false;
+  if (
+    !isW31ValidationBuildEnabled(
+      overrideAgentFlag,
+      overrideAuditFlag,
+      overrideLineageFlag,
+      overrideValidationFlag,
+    )
+  ) {
+    return false;
+  }
+  if (typeof overrideHandoffFlag === 'boolean') return overrideHandoffFlag;
+  return typeof __W32_HANDOFF_BUILD__ !== 'undefined' && __W32_HANDOFF_BUILD__ === true;
+}
+
+export type HandoffCapabilityProbeResult =
+  | { available: true; capabilities: HandoffCapabilities }
+  | {
+      available: false;
+      reason:
+        | 'build_disabled'
+        | 'no_transport'
+        | 'unavailable'
+        | 'mismatch'
+        | 'handoff_not_enabled';
+    };
+
+export async function probeHandoffCapabilities(
+  api: unknown,
+  signal?: AbortSignal,
+  options?: {
+    agentBuildEnabled?: boolean;
+    auditBuildEnabled?: boolean;
+    lineageBuildEnabled?: boolean;
+    validationBuildEnabled?: boolean;
+    handoffBuildEnabled?: boolean;
+  },
+): Promise<HandoffCapabilityProbeResult> {
+  if (
+    !isW32HandoffBuildEnabled(
+      options?.agentBuildEnabled,
+      options?.auditBuildEnabled,
+      options?.lineageBuildEnabled,
+      options?.validationBuildEnabled,
+      options?.handoffBuildEnabled,
+    )
+  ) {
+    return { available: false, reason: 'build_disabled' };
+  }
+  const base = await probeAgentCapabilities(api, signal, {
+    buildEnabled: isW28BuildEnabled(options?.agentBuildEnabled),
+  });
+  if (!base.available) {
+    return base;
+  }
+  if (!isHandoffCapabilities(base.capabilities)) {
+    return { available: false, reason: 'handoff_not_enabled' };
+  }
+  return { available: true, capabilities: base.capabilities };
 }
 
 export type AuditCapabilityProbeResult =
@@ -222,7 +294,7 @@ export function isClientCoachAvailable(
 
 export interface ClientAgentTaskDescriptor {
   readonly kind: AgentTaskKind;
-  readonly requiredVersion: 'w28.1' | 'w29.1' | 'w30.1' | 'w31.1';
+  readonly requiredVersion: 'w28.1' | 'w29.1' | 'w30.1' | 'w31.1' | 'w32.1';
   readonly maxSlots: number;
 }
 
@@ -248,6 +320,11 @@ export const CLIENT_AGENT_TASK_DESCRIPTORS: Readonly<Record<AgentTaskKind, Clien
       requiredVersion: 'w31.1',
       maxSlots: VALIDATION_MAX_CASES,
     }),
+    handoff: Object.freeze({
+      kind: 'handoff',
+      requiredVersion: 'w32.1',
+      maxSlots: HANDOFF_MAX_ITEMS,
+    }),
   });
 
 export function getClientTaskDescriptor(kind: AgentTaskKind): ClientAgentTaskDescriptor {
@@ -262,6 +339,7 @@ export function isClientTaskAvailable(
     auditBuildEnabled?: boolean;
     lineageBuildEnabled?: boolean;
     validationBuildEnabled?: boolean;
+    handoffBuildEnabled?: boolean;
   },
 ): boolean {
   if (!capabilities) return false;
@@ -271,7 +349,8 @@ export function isClientTaskAvailable(
       (capabilities.version === 'w28.1' ||
         capabilities.version === 'w29.1' ||
         capabilities.version === 'w30.1' ||
-        capabilities.version === 'w31.1') &&
+        capabilities.version === 'w31.1' ||
+        capabilities.version === 'w32.1') &&
       capabilities.prepare === true &&
       capabilities.max_topics === PREPARE_MAX_SLOTS
     );
@@ -301,10 +380,28 @@ export function isClientTaskAvailable(
       ) && isValidationCapabilities(capabilities)
     );
   }
+  if (kind === 'handoff') {
+    return (
+      isW32HandoffBuildEnabled(
+        options?.agentBuildEnabled,
+        options?.auditBuildEnabled,
+        options?.lineageBuildEnabled,
+        options?.validationBuildEnabled,
+        options?.handoffBuildEnabled,
+      ) && isHandoffCapabilities(capabilities)
+    );
+  }
   return false;
 }
 
-export type AgentWorkspaceViewId = 'prepare' | 'audit' | 'history-line' | 'coach' | 'checks' | 'impact';
+export type AgentWorkspaceViewId =
+  | 'prepare'
+  | 'audit'
+  | 'history-line'
+  | 'coach'
+  | 'checks'
+  | 'impact'
+  | 'handoff';
 
 export function getRegisteredAgentViews(
   capabilities: AgentCapabilities,
@@ -313,6 +410,7 @@ export function getRegisteredAgentViews(
     auditBuildEnabled?: boolean;
     lineageBuildEnabled?: boolean;
     validationBuildEnabled?: boolean;
+    handoffBuildEnabled?: boolean;
   },
 ): AgentWorkspaceViewId[] {
   if (!isW28BuildEnabled(options?.agentBuildEnabled)) {
@@ -333,6 +431,9 @@ export function getRegisteredAgentViews(
   }
   if (isClientTaskAvailable('validation', capabilities, options)) {
     views.push('checks', 'impact');
+  }
+  if (isClientTaskAvailable('handoff', capabilities, options)) {
+    views.push('handoff');
   }
   return views;
 }

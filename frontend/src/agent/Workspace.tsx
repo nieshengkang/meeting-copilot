@@ -7,7 +7,15 @@
  * - Late responses from invalidated generations never mutate UI state.
  */
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { Button } from '../components/ui';
 import { useConnectionStore } from '../stores/connectionStore';
 import {
@@ -24,6 +32,8 @@ import { type AgentCapabilities } from './api';
 import { AuditView, type AuditViewProps } from './AuditView';
 import type { FetchMeetingSegmentsFn, MeetingSegmentsReader } from './bookmarkAdapter';
 import { Coach } from './Coach';
+import { HandoffPreview, type HandoffPreviewProps } from './HandoffPreview';
+import { McpGuide, type McpGuideProps } from './McpGuide';
 import { PrepareFlow, type PrepareFlowApi } from './PrepareFlow';
 import { PriorPicker } from './PriorPicker';
 import {
@@ -32,6 +42,7 @@ import {
   type AgentWorkspaceViewId,
 } from './registry';
 import { AgentSessionController } from './session';
+import type { AuditScopeSelection } from './snapshot';
 import { Timeline } from './Timeline';
 import type { LineageLoadedMeeting, LineageMeetingChoice } from './topicScope';
 import {
@@ -68,21 +79,28 @@ export interface AgentWorkspaceW31Props {
   targetObjectScope?: TargetObjectScope;
 }
 
+export interface AgentWorkspaceW32Props extends Partial<HandoffPreviewProps> {
+  mcpGuide?: ReactNode;
+  mcpGuideProps?: Omit<McpGuideProps, 'copyPermitted'>;
+}
+
 export interface AgentPrepareWorkspaceProps {
   capabilities: AgentCapabilities;
   triggerRef?: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
   api?: PrepareFlowApi | null;
   onArmed?: () => void;
-  /** Optional opt-in overrides for isolated tests; default to compile-time `__W28_AGENT_BUILD__` / `__W29_AUDIT_BUILD__` / `__W30_LINEAGE_BUILD__` / `__W31_VALIDATION_BUILD__` / `__W31_LOCAL_FILES_BUILD__`. */
+  /** Optional opt-in overrides for isolated tests; default to compile-time `__W28_AGENT_BUILD__` / `__W29_AUDIT_BUILD__` / `__W30_LINEAGE_BUILD__` / `__W31_VALIDATION_BUILD__` / `__W31_LOCAL_FILES_BUILD__` / `__W32_HANDOFF_BUILD__`. */
   agentBuildEnabled?: boolean;
   auditBuildEnabled?: boolean;
   lineageBuildEnabled?: boolean;
   validationBuildEnabled?: boolean;
   localFilesBuildEnabled?: boolean;
+  handoffBuildEnabled?: boolean;
   auditProps?: Omit<AuditViewProps, 'api'> & { api?: AuditViewProps['api'] };
   w30Props?: AgentWorkspaceW30Props;
   w31Props?: AgentWorkspaceW31Props;
+  w32Props?: AgentWorkspaceW32Props;
 }
 
 function resolveFlowApi(explicit: PrepareFlowApi | null | undefined, fallback: unknown): PrepareFlowApi | null {
@@ -127,6 +145,7 @@ const VIEW_TAB_LABELS: Record<AgentWorkspaceViewId, string> = {
   coach: '业务复习',
   checks: '验收核查',
   impact: '研发影响',
+  handoff: 'Codex 交接',
 };
 
 export function AgentPrepareWorkspace({
@@ -140,18 +159,41 @@ export function AgentPrepareWorkspace({
   lineageBuildEnabled,
   validationBuildEnabled,
   localFilesBuildEnabled,
+  handoffBuildEnabled,
   auditProps,
   w30Props,
   w31Props,
+  w32Props,
 }: AgentPrepareWorkspaceProps) {
   const storeClient = useConnectionStore((s) => s.apiClient);
   const flowApi = resolveFlowApi(api, storeClient);
   const validationApi = resolveValidationApi(w31Props?.api, api, storeClient);
+  const handoffApi: HandoffPreviewProps['api'] =
+    w32Props?.api !== undefined
+      ? w32Props.api
+      : api !== undefined && api !== null
+        ? (api as unknown as HandoffPreviewProps['api'])
+        : (storeClient as unknown as HandoffPreviewProps['api']);
+  const handoffInitialSelection = useMemo<Partial<AuditScopeSelection> | undefined>(() => {
+    if (w32Props?.initialSelection) return w32Props.initialSelection;
+    const sel = w31Props?.initialSelection ?? auditProps?.initialSelection;
+    if (!sel) return undefined;
+    const kbId = sel.kbId ?? '';
+    return {
+      ...(sel.kbId ? { kb_id: sel.kbId } : {}),
+      ...(sel.oldDocId ? { old_doc: { doc_id: sel.oldDocId, kb_id: kbId, version: 'v1' } } : {}),
+      ...(sel.newDocId ? { new_doc: { doc_id: sel.newDocId, kb_id: kbId, version: 'v4' } } : {}),
+      ...(sel.meetingId
+        ? { meeting: { meeting_id: sel.meetingId, offset: sel.meetingOffset ?? 0 } }
+        : {}),
+    };
+  }, [w32Props?.initialSelection, w31Props?.initialSelection, auditProps?.initialSelection]);
   const registeredViews = getRegisteredAgentViews(capabilities, {
     agentBuildEnabled,
     auditBuildEnabled,
     lineageBuildEnabled,
     validationBuildEnabled,
+    handoffBuildEnabled,
   });
   const canShowAudit = registeredViews.includes('audit');
   const canShowLineage = registeredViews.includes('history-line');
@@ -159,8 +201,11 @@ export function AgentPrepareWorkspace({
   const canShowChecks = registeredViews.includes('checks');
   const canShowImpact = registeredViews.includes('impact');
   const canShowValidation = canShowChecks || canShowImpact;
+  const canShowHandoff = registeredViews.includes('handoff');
   const [activeView, setActiveView] = useState<AgentWorkspaceViewId>('prepare');
   const [w31TabSyncNonce, setW31TabSyncNonce] = useState(0);
+  const [w32InvalidationNonce, setW32InvalidationNonce] = useState(0);
+  const [w32CopyPermitted, setW32CopyPermitted] = useState(false);
   const [w30CurrentMeetingId, setW30CurrentMeetingId] = useState(
     w30Props?.initialCurrentMeetingId ?? w30Props?.loadedMeetings?.[0]?.meeting.id ?? '',
   );
@@ -177,6 +222,10 @@ export function AgentPrepareWorkspace({
   // Fall back safely if runtime capability or gate flags remove the currently active view.
   useEffect(() => {
     if (!registeredViews.includes(activeView)) {
+      if (activeView === 'handoff') {
+        setW32InvalidationNonce((n) => n + 1);
+        setW32CopyPermitted(false);
+      }
       setActiveView('prepare');
     }
   }, [activeView, registeredViews]);
@@ -234,6 +283,10 @@ export function AgentPrepareWorkspace({
     if (nextIndex >= 0) {
       ev.preventDefault();
       const nextView = registeredViews[nextIndex]!;
+      if (activeView === 'handoff' && nextView !== 'handoff') {
+        setW32InvalidationNonce((n) => n + 1);
+        setW32CopyPermitted(false);
+      }
       setActiveView(nextView);
       if (nextView === 'checks' || nextView === 'impact') {
         setW31TabSyncNonce((n) => n + 1);
@@ -263,6 +316,8 @@ export function AgentPrepareWorkspace({
       if (ev.defaultPrevented) return;
       if (ev.key === 'Escape') {
         ev.preventDefault();
+        setW32InvalidationNonce((n) => n + 1);
+        setW32CopyPermitted(false);
         sessionRef.current?.invalidate();
         onClose();
         triggerRef?.current?.focus();
@@ -273,6 +328,8 @@ export function AgentPrepareWorkspace({
   }, [onClose, triggerRef]);
 
   function handleClose() {
+    setW32InvalidationNonce((n) => n + 1);
+    setW32CopyPermitted(false);
     sessionRef.current?.invalidate();
     onClose();
     triggerRef?.current?.focus();
@@ -308,6 +365,10 @@ export function AgentPrepareWorkspace({
                   aria-selected={activeView === viewId}
                   tabIndex={activeView === viewId ? 0 : -1}
                   onClick={() => {
+                    if (activeView === 'handoff' && viewId !== 'handoff') {
+                      setW32InvalidationNonce((n) => n + 1);
+                      setW32CopyPermitted(false);
+                    }
                     setActiveView(viewId);
                     if (viewId === 'checks' || viewId === 'impact') {
                       setW31TabSyncNonce((n) => n + 1);
@@ -409,6 +470,40 @@ export function AgentPrepareWorkspace({
             lineageBuildEnabled={lineageBuildEnabled}
             validationBuildEnabled={validationBuildEnabled}
             localFilesBuildEnabled={localFilesBuildEnabled}
+          />
+        </div>
+      ) : canShowHandoff && activeView === 'handoff' ? (
+        <div data-testid="w32-workspace-handoff">
+          <HandoffPreview
+            api={handoffApi}
+            knowledgeBases={w32Props?.knowledgeBases ?? w31Props?.knowledgeBases ?? auditProps?.knowledgeBases ?? []}
+            documents={w32Props?.documents ?? w31Props?.documents ?? auditProps?.documents ?? []}
+            meetings={w32Props?.meetings ?? w31Props?.meetings ?? auditProps?.meetings ?? []}
+            initialSelection={handoffInitialSelection}
+            initialMaterials={w32Props?.initialMaterials}
+            initialDraftVersion={w32Props?.initialDraftVersion ?? w31Props?.initialDraftVersion}
+            clipboardWriter={w32Props?.clipboardWriter}
+            permitProvider={w32Props?.permitProvider}
+            clock={w32Props?.clock}
+            darkMode={w32Props?.darkMode ?? w31Props?.darkMode ?? auditProps?.darkMode}
+            isActive={activeView === 'handoff'}
+            invalidationNonce={(w32Props?.invalidationNonce ?? 0) + w32InvalidationNonce}
+            onStageChange={w32Props?.onStageChange}
+            onPermitAvailabilityChange={(avail) => {
+              setW32CopyPermitted(avail);
+              w32Props?.onPermitAvailabilityChange?.(avail);
+            }}
+            mcpGuide={
+              w32Props?.mcpGuide !== undefined ? (
+                w32Props.mcpGuide
+              ) : (
+                <McpGuide
+                  darkMode={w32Props?.darkMode ?? w31Props?.darkMode ?? auditProps?.darkMode}
+                  {...w32Props?.mcpGuideProps}
+                  copyPermitted={w32CopyPermitted}
+                />
+              )
+            }
           />
         </div>
       ) : (
