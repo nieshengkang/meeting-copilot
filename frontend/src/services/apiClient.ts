@@ -2,11 +2,13 @@ import {
   AgentContractError,
   areSlotArraysEqual,
   extractValidatedCandidateSlots,
+  HANDOFF_PERMIT_TTL_SEC,
   isSlotArraySubset,
   PREPARE_MAX_SLOTS,
   validateAuditResumed,
   validateCapabilities,
   validateCreated,
+  validateHandoffResumed,
   validateLineageResumed,
   validatePublicStatus,
   validateReleased,
@@ -31,6 +33,10 @@ import {
   type AuditCreateRequest,
   type AuditResumedResponse,
   type AuditResumeRequest,
+  type HandoffCandidatesRequest,
+  type HandoffCreateRequest,
+  type HandoffResumedResponse,
+  type HandoffResumeRequest,
   type LineageCandidatesRequest,
   type LineageCreateRequest,
   type LineageResumedResponse,
@@ -1445,11 +1451,23 @@ export class LocalCoreApiClient {
 
   async createAgentTask(
     sessionId: string,
-    payload: AgentCreateRequest | AuditCreateRequest | LineageCreateRequest | ValidationCreateRequest,
+    payload:
+      | AgentCreateRequest
+      | AuditCreateRequest
+      | LineageCreateRequest
+      | ValidationCreateRequest
+      | HandoffCreateRequest,
     signal?: AbortSignal,
   ): Promise<AgentCreatedResponse> {
     this.assertAgentHex32(sessionId);
     this.assertAgentGeneration(payload.generation);
+    if (
+      payload.kind === 'handoff' &&
+      payload.scope.draft_version !== 'v3' &&
+      payload.scope.draft_version !== 'v4'
+    ) {
+      throw new AgentContractError();
+    }
     const raw = await this.requestAgentJson('/api/v1/agent/tasks', {
       method: 'POST',
       agentSession: sessionId,
@@ -1471,7 +1489,8 @@ export class LocalCoreApiClient {
       | AgentCandidatesRequest
       | AuditCandidatesRequest
       | LineageCandidatesRequest
-      | ValidationCandidatesRequest,
+      | ValidationCandidatesRequest
+      | HandoffCandidatesRequest,
     signal?: AbortSignal,
   ): Promise<AgentSubmittedResponse> {
     this.assertAgentHex32(sessionId);
@@ -1480,6 +1499,17 @@ export class LocalCoreApiClient {
     const key = `${sessionId}:${taskId}`;
     const bound = this.agentTaskKinds.get(key);
     if (!bound || bound.generation !== payload.generation || bound.submittedSlots !== undefined) {
+      throw new AgentContractError();
+    }
+    const hasPreviewDigest =
+      Object.prototype.hasOwnProperty.call(payload, 'preview_digest') &&
+      (payload as { preview_digest?: unknown }).preview_digest !== undefined;
+    if (bound.kind === 'handoff') {
+      const pd = (payload as { preview_digest?: unknown }).preview_digest;
+      if (typeof pd !== 'string' || !/^[a-f0-9]{64}$/.test(pd)) {
+        throw new AgentContractError();
+      }
+    } else if (hasPreviewDigest) {
       throw new AgentContractError();
     }
     const validatedSlots = extractValidatedCandidateSlots(bound.kind, payload.items);
@@ -1497,6 +1527,9 @@ export class LocalCoreApiClient {
     }
     const submitted = validateSubmitted(raw);
     if (submitted.task_id !== taskId || submitted.generation !== payload.generation) {
+      throw new AgentContractError();
+    }
+    if (bound.kind === 'handoff' && submitted.state !== 'WAITING_INPUT') {
       throw new AgentContractError();
     }
     if (submitted.state === 'DONE') {
@@ -1723,6 +1756,68 @@ export class LocalCoreApiClient {
       validateValidationResumed,
       signal,
     );
+  }
+
+  async resumeHandoffTask(
+    sessionId: string,
+    taskId: string,
+    payload: HandoffResumeRequest,
+    signal?: AbortSignal,
+  ): Promise<HandoffResumedResponse> {
+    this.assertAgentHex32(sessionId);
+    this.assertAgentHex32(taskId);
+    this.assertAgentGeneration(payload.generation);
+    const key = `${sessionId}:${taskId}`;
+    const bound = this.agentTaskKinds.get(key);
+    if (
+      !bound ||
+      bound.kind !== 'handoff' ||
+      bound.generation !== payload.generation ||
+      bound.pauseId === undefined ||
+      bound.waitingSlots === undefined ||
+      payload.pause_id !== bound.pauseId ||
+      (payload.action !== 'issue_copy_permit' &&
+        payload.action !== 'reselect' &&
+        payload.action !== 'cancel') ||
+      !/^[a-f0-9]{64}$/.test(payload.preview_digest)
+    ) {
+      throw new AgentContractError();
+    }
+    let raw: unknown;
+    try {
+      raw = await this.requestAgentJson(`/api/v1/agent/tasks/${taskId}/resume`, {
+        method: 'POST',
+        agentSession: sessionId,
+        body: payload,
+        signal,
+      });
+    } catch (err) {
+      this.clearAgentBindingOnTerminalError(key, err, payload.generation);
+      throw err;
+    }
+    const parsed = validateHandoffResumed(raw);
+    if (
+      parsed.task_id !== taskId ||
+      parsed.generation !== payload.generation ||
+      parsed.action !== payload.action
+    ) {
+      throw new AgentContractError();
+    }
+    if (payload.action === 'issue_copy_permit') {
+      if (
+        parsed.state !== 'DONE' ||
+        parsed.copy_permit.preview_digest !== payload.preview_digest ||
+        parsed.copy_permit.expires_in_sec !== HANDOFF_PERMIT_TTL_SEC
+      ) {
+        throw new AgentContractError();
+      }
+    } else if (parsed.state !== 'CANCELLED' || parsed.pending_slots.length !== 0) {
+      throw new AgentContractError();
+    }
+    if (this.agentTaskKinds.get(key) === bound) {
+      this.agentTaskKinds.delete(key);
+    }
+    return parsed;
   }
 
   async cancelAgentTask(

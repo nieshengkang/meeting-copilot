@@ -10,6 +10,7 @@ export const AGENT_PROTOCOL_VERSION = 'w28.1';
 export const AUDIT_PROTOCOL_VERSION = 'w29.1';
 export const LINEAGE_PROTOCOL_VERSION = 'w30.1';
 export const VALIDATION_PROTOCOL_VERSION = 'w31.1';
+export const HANDOFF_PROTOCOL_VERSION = 'w32.1';
 export const PREPARE_MAX_SLOTS = 6;
 export const AUDIT_MAX_CLAUSES = 120;
 export const AUDIT_MAX_WEAK_CLUES = 3;
@@ -19,6 +20,10 @@ export const LINEAGE_MAX_REFS = 16;
 export const VALIDATION_MAX_CASES = 64;
 export const VALIDATION_MAX_REFS = 32;
 export const VALIDATION_MAX_GAP_CODES = 8;
+export const HANDOFF_MAX_ITEMS = 64;
+export const HANDOFF_MAX_REFS = 32;
+export const HANDOFF_MAX_GAP_CODES = 8;
+export const HANDOFF_PERMIT_TTL_SEC = 10;
 const LINEAGE_MAX_ROW = 5999;
 const HEX32_RE = /^[a-f0-9]{32}$/;
 const HEX64_RE = /^[a-f0-9]{64}$/;
@@ -26,7 +31,7 @@ const LINEAGE_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const VALIDATION_GAP_CODE_RE = /^[a-z][a-z0-9_]{1,63}$/;
 const MAX_GENERATION = 2_147_483_647;
 
-export type AgentTaskKind = 'prepare' | 'audit' | 'lineage' | 'validation';
+export type AgentTaskKind = 'prepare' | 'audit' | 'lineage' | 'validation' | 'handoff';
 export type AgentCategory = 'disagreement' | 'pending' | 'revisit' | 'recap';
 export type AgentTerminalState = 'DONE' | 'CANCELLED' | 'FAILED' | 'EXPIRED' | 'STALE';
 export type AuditVerdict = 'verified' | 'insufficient' | 'conflict';
@@ -36,9 +41,12 @@ export type LineageStatus = 'active' | 'superseded' | 'withdrawn' | 'ambiguous' 
 export type LineageResumeAction = 'reselect' | 'keep_pending' | 'cancel';
 export type ValidationCategory = 'positive' | 'boundary' | 'exception' | 'pending';
 export type ValidationResumeAction = 'reselect' | 'keep_pending' | 'cancel';
+export type HandoffSection = 'goal' | 'rule' | 'acceptance' | 'pending';
+export type HandoffDraftVersion = 'v3' | 'v4';
+export type HandoffResumeAction = 'issue_copy_permit' | 'reselect' | 'cancel';
 
 export interface AgentCapabilities {
-  version: 'w28.1' | 'w29.1' | 'w30.1' | 'w31.1';
+  version: 'w28.1' | 'w29.1' | 'w30.1' | 'w31.1' | 'w32.1';
   prepare: true;
   watch: true;
   max_topics: 6;
@@ -52,17 +60,20 @@ export interface AgentCapabilities {
   checks?: true;
   impact?: true;
   validation_max_cases?: 64;
+  handoff?: true;
+  handoff_max_items?: 64;
+  handoff_permit_ttl_sec?: 10;
 }
 
 export interface AuditCapabilities extends AgentCapabilities {
-  version: 'w29.1' | 'w30.1' | 'w31.1';
+  version: 'w29.1' | 'w30.1' | 'w31.1' | 'w32.1';
   audit: true;
   audit_max_clauses: 120;
   audit_max_weak_clues: 3;
 }
 
 export interface LineageCapabilities extends AuditCapabilities {
-  version: 'w30.1' | 'w31.1';
+  version: 'w30.1' | 'w31.1' | 'w32.1';
   lineage: true;
   coach: true;
   lineage_max_meetings: 8;
@@ -70,11 +81,81 @@ export interface LineageCapabilities extends AuditCapabilities {
 }
 
 export interface ValidationCapabilities extends LineageCapabilities {
-  version: 'w31.1';
+  version: 'w31.1' | 'w32.1';
   checks: true;
   impact: true;
   validation_max_cases: 64;
 }
+
+export interface HandoffCapabilities extends ValidationCapabilities {
+  version: 'w32.1';
+  handoff: true;
+  handoff_max_items: 64;
+  handoff_permit_ttl_sec: 10;
+}
+
+export interface CopyPermitSpec {
+  receipt_id: string;
+  expires_in_sec: 10;
+  preview_digest: string;
+}
+
+export interface HandoffCreateRequest {
+  request_id: string;
+  kind: 'handoff';
+  generation: number;
+  scope: {
+    kb_id: string;
+    old_doc: { doc_id: string; version: string };
+    meeting: { meeting_id: string; offset: number };
+    new_doc: { doc_id: string; version: string };
+    draft_version: HandoffDraftVersion;
+  };
+  snapshot: string;
+}
+
+export interface HandoffCandidateItem {
+  slot: number;
+  section: HandoffSection;
+  verified: boolean;
+  user_edited: boolean;
+  old_refs: Array<{ doc_id: string; chunk_id: string }>;
+  meeting_refs: Array<{ row: number; utterance_id: string }>;
+  new_refs: Array<{ doc_id: string; chunk_id: string }>;
+  gap_codes: string[];
+}
+
+export interface HandoffCandidatesRequest {
+  generation: number;
+  snapshot: string;
+  preview_digest: string;
+  items: HandoffCandidateItem[];
+}
+
+export interface HandoffResumeRequest {
+  generation: number;
+  snapshot: string;
+  pause_id: string;
+  action: HandoffResumeAction;
+  preview_digest: string;
+}
+
+export type HandoffResumedResponse =
+  | {
+      task_id: string;
+      generation: number;
+      state: 'DONE';
+      action: 'issue_copy_permit';
+      pending_slots: [];
+      copy_permit: CopyPermitSpec;
+    }
+  | {
+      task_id: string;
+      generation: number;
+      state: 'CANCELLED';
+      action: 'reselect' | 'cancel';
+      pending_slots: [];
+    };
 
 export interface LineageCreateRequest {
   request_id: string;
@@ -366,6 +447,7 @@ export interface AgentApiTransport {
 const TERMINAL_STATES = new Set<string>(['DONE', 'CANCELLED', 'FAILED', 'EXPIRED', 'STALE']);
 const LINEAGE_STATUSES = new Set<string>(['active', 'superseded', 'withdrawn', 'ambiguous', 'conflict']);
 const VALIDATION_CATEGORIES = new Set<string>(['positive', 'boundary', 'exception', 'pending']);
+const HANDOFF_SECTIONS = new Set<string>(['goal', 'rule', 'acceptance', 'pending']);
 
 function isPlainObject(raw: unknown): raw is Record<string, unknown> {
   return typeof raw === 'object' && raw !== null && !Array.isArray(raw);
@@ -549,6 +631,64 @@ export function validateCapabilities(raw: unknown): AgentCapabilities {
       validation_max_cases: 64,
     };
   }
+  if (
+    raw.version === HANDOFF_PROTOCOL_VERSION &&
+    hasExactKeys(raw, [
+      'version',
+      'prepare',
+      'watch',
+      'max_topics',
+      'audit',
+      'audit_max_clauses',
+      'audit_max_weak_clues',
+      'lineage',
+      'coach',
+      'lineage_max_meetings',
+      'lineage_max_slots',
+      'checks',
+      'impact',
+      'validation_max_cases',
+      'handoff',
+      'handoff_max_items',
+      'handoff_permit_ttl_sec',
+    ]) &&
+    raw.prepare === true &&
+    raw.watch === true &&
+    raw.max_topics === 6 &&
+    raw.audit === true &&
+    raw.audit_max_clauses === AUDIT_MAX_CLAUSES &&
+    raw.audit_max_weak_clues === AUDIT_MAX_WEAK_CLUES &&
+    raw.lineage === true &&
+    raw.coach === true &&
+    raw.lineage_max_meetings === LINEAGE_MAX_MEETINGS &&
+    raw.lineage_max_slots === LINEAGE_MAX_SLOTS &&
+    raw.checks === true &&
+    raw.impact === true &&
+    raw.validation_max_cases === VALIDATION_MAX_CASES &&
+    raw.handoff === true &&
+    raw.handoff_max_items === HANDOFF_MAX_ITEMS &&
+    raw.handoff_permit_ttl_sec === HANDOFF_PERMIT_TTL_SEC
+  ) {
+    return {
+      version: 'w32.1',
+      prepare: true,
+      watch: true,
+      max_topics: 6,
+      audit: true,
+      audit_max_clauses: 120,
+      audit_max_weak_clues: 3,
+      lineage: true,
+      coach: true,
+      lineage_max_meetings: 8,
+      lineage_max_slots: 64,
+      checks: true,
+      impact: true,
+      validation_max_cases: 64,
+      handoff: true,
+      handoff_max_items: 64,
+      handoff_permit_ttl_sec: 10,
+    };
+  }
   throw new AgentContractError();
 }
 
@@ -556,7 +696,8 @@ export function isAuditCapabilities(cap: AgentCapabilities): cap is AuditCapabil
   return (
     (cap.version === AUDIT_PROTOCOL_VERSION ||
       cap.version === LINEAGE_PROTOCOL_VERSION ||
-      cap.version === VALIDATION_PROTOCOL_VERSION) &&
+      cap.version === VALIDATION_PROTOCOL_VERSION ||
+      cap.version === HANDOFF_PROTOCOL_VERSION) &&
     cap.audit === true &&
     cap.audit_max_clauses === AUDIT_MAX_CLAUSES &&
     cap.audit_max_weak_clues === AUDIT_MAX_WEAK_CLUES
@@ -565,7 +706,9 @@ export function isAuditCapabilities(cap: AgentCapabilities): cap is AuditCapabil
 
 export function isLineageCapabilities(cap: AgentCapabilities): cap is LineageCapabilities {
   return (
-    (cap.version === LINEAGE_PROTOCOL_VERSION || cap.version === VALIDATION_PROTOCOL_VERSION) &&
+    (cap.version === LINEAGE_PROTOCOL_VERSION ||
+      cap.version === VALIDATION_PROTOCOL_VERSION ||
+      cap.version === HANDOFF_PROTOCOL_VERSION) &&
     isAuditCapabilities(cap) &&
     cap.lineage === true &&
     cap.coach === true &&
@@ -576,12 +719,69 @@ export function isLineageCapabilities(cap: AgentCapabilities): cap is LineageCap
 
 export function isValidationCapabilities(cap: AgentCapabilities): cap is ValidationCapabilities {
   return (
-    cap.version === VALIDATION_PROTOCOL_VERSION &&
+    (cap.version === VALIDATION_PROTOCOL_VERSION || cap.version === HANDOFF_PROTOCOL_VERSION) &&
     isLineageCapabilities(cap) &&
     cap.checks === true &&
     cap.impact === true &&
     cap.validation_max_cases === VALIDATION_MAX_CASES
   );
+}
+
+export function isHandoffCapabilities(cap: AgentCapabilities): cap is HandoffCapabilities {
+  return (
+    cap.version === HANDOFF_PROTOCOL_VERSION &&
+    isValidationCapabilities(cap) &&
+    cap.handoff === true &&
+    cap.handoff_max_items === HANDOFF_MAX_ITEMS &&
+    cap.handoff_permit_ttl_sec === HANDOFF_PERMIT_TTL_SEC
+  );
+}
+
+export function validateHandoffResumed(raw: unknown): HandoffResumedResponse {
+  if (!isPlainObject(raw) || !isValidHex32(raw.task_id) || !isValidGen(raw.generation) || !Array.isArray(raw.pending_slots)) {
+    throw new AgentContractError();
+  }
+  if (raw.state === 'DONE') {
+    if (
+      !hasExactKeys(raw, ['task_id', 'generation', 'state', 'action', 'pending_slots', 'copy_permit']) ||
+      raw.action !== 'issue_copy_permit' ||
+      raw.pending_slots.length !== 0 ||
+      !isPlainObject(raw.copy_permit) ||
+      !hasExactKeys(raw.copy_permit, ['receipt_id', 'expires_in_sec', 'preview_digest']) ||
+      !isValidHex32(raw.copy_permit.receipt_id) ||
+      raw.copy_permit.expires_in_sec !== HANDOFF_PERMIT_TTL_SEC ||
+      !isValidHex64(raw.copy_permit.preview_digest)
+    ) {
+      throw new AgentContractError();
+    }
+    return {
+      task_id: raw.task_id,
+      generation: raw.generation,
+      state: 'DONE',
+      action: 'issue_copy_permit',
+      pending_slots: [],
+      copy_permit: {
+        receipt_id: raw.copy_permit.receipt_id,
+        expires_in_sec: 10,
+        preview_digest: raw.copy_permit.preview_digest,
+      },
+    };
+  }
+  if (
+    raw.state === 'CANCELLED' &&
+    hasExactKeys(raw, ['task_id', 'generation', 'state', 'action', 'pending_slots']) &&
+    (raw.action === 'reselect' || raw.action === 'cancel') &&
+    raw.pending_slots.length === 0
+  ) {
+    return {
+      task_id: raw.task_id,
+      generation: raw.generation,
+      state: 'CANCELLED',
+      action: raw.action,
+      pending_slots: [],
+    };
+  }
+  throw new AgentContractError();
 }
 
 export function validateValidationResumed(raw: unknown): ValidationResumedResponse {
@@ -825,34 +1025,12 @@ function validateDocRefs(rawRefs: unknown): void {
   }
 }
 
-function validateValidationCandidateItem(item: Record<string, unknown>): void {
-  if (
-    !hasExactKeys(item, [
-      'slot',
-      'category',
-      'determinable',
-      'four_tuple_complete',
-      'old_refs',
-      'meeting_refs',
-      'new_refs',
-      'gap_codes',
-    ]) ||
-    typeof item.category !== 'string' ||
-    !VALIDATION_CATEGORIES.has(item.category) ||
-    typeof item.determinable !== 'boolean' ||
-    typeof item.four_tuple_complete !== 'boolean' ||
-    !Array.isArray(item.gap_codes) ||
-    item.gap_codes.length > VALIDATION_MAX_GAP_CODES
-  ) {
-    throw new AgentContractError();
-  }
-  validateDocRefs(item.old_refs);
-  validateDocRefs(item.new_refs);
-  if (!Array.isArray(item.meeting_refs) || item.meeting_refs.length > VALIDATION_MAX_REFS) {
+function validateMeetingCitationRefs(rawRefs: unknown, maxRefs: number): unknown[] {
+  if (!Array.isArray(rawRefs) || rawRefs.length > maxRefs) {
     throw new AgentContractError();
   }
   const seenMeetingRefs = new Set<string>();
-  for (const mref of item.meeting_refs) {
+  for (const mref of rawRefs) {
     if (
       !isPlainObject(mref) ||
       !hasExactKeys(mref, ['row', 'utterance_id']) ||
@@ -871,24 +1049,94 @@ function validateValidationCandidateItem(item: Record<string, unknown>): void {
     }
     seenMeetingRefs.add(key);
   }
-  if (
-    (item.old_refs as unknown[]).length === 0 &&
-    item.meeting_refs.length === 0 &&
-    (item.new_refs as unknown[]).length === 0
-  ) {
+  return rawRefs;
+}
+
+function validateGapCodesArray(rawCodes: unknown, maxCodes: number): string[] {
+  if (!Array.isArray(rawCodes) || rawCodes.length > maxCodes) {
     throw new AgentContractError();
   }
   const seenGaps = new Set<string>();
-  for (const g of item.gap_codes) {
+  const out: string[] = [];
+  for (const g of rawCodes) {
     if (typeof g !== 'string' || !VALIDATION_GAP_CODE_RE.test(g) || seenGaps.has(g)) {
       throw new AgentContractError();
     }
     seenGaps.add(g);
+    out.push(g);
   }
+  return out;
+}
+
+function validateValidationCandidateItem(item: Record<string, unknown>): void {
+  if (
+    !hasExactKeys(item, [
+      'slot',
+      'category',
+      'determinable',
+      'four_tuple_complete',
+      'old_refs',
+      'meeting_refs',
+      'new_refs',
+      'gap_codes',
+    ]) ||
+    typeof item.category !== 'string' ||
+    !VALIDATION_CATEGORIES.has(item.category) ||
+    typeof item.determinable !== 'boolean' ||
+    typeof item.four_tuple_complete !== 'boolean'
+  ) {
+    throw new AgentContractError();
+  }
+  validateDocRefs(item.old_refs);
+  validateDocRefs(item.new_refs);
+  const meetingRefs = validateMeetingCitationRefs(item.meeting_refs, VALIDATION_MAX_REFS);
+  if (
+    (item.old_refs as unknown[]).length === 0 &&
+    meetingRefs.length === 0 &&
+    (item.new_refs as unknown[]).length === 0
+  ) {
+    throw new AgentContractError();
+  }
+  const gapCodes = validateGapCodesArray(item.gap_codes, VALIDATION_MAX_GAP_CODES);
   if (
     item.determinable &&
-    (!item.four_tuple_complete || item.category === 'pending' || item.gap_codes.length > 0)
+    (!item.four_tuple_complete || item.category === 'pending' || gapCodes.length > 0)
   ) {
+    throw new AgentContractError();
+  }
+}
+
+function validateHandoffCandidateItem(item: Record<string, unknown>): void {
+  if (
+    !hasExactKeys(item, [
+      'slot',
+      'section',
+      'verified',
+      'user_edited',
+      'old_refs',
+      'meeting_refs',
+      'new_refs',
+      'gap_codes',
+    ]) ||
+    typeof item.section !== 'string' ||
+    !HANDOFF_SECTIONS.has(item.section) ||
+    typeof item.verified !== 'boolean' ||
+    typeof item.user_edited !== 'boolean'
+  ) {
+    throw new AgentContractError();
+  }
+  validateDocRefs(item.old_refs);
+  validateDocRefs(item.new_refs);
+  const meetingRefs = validateMeetingCitationRefs(item.meeting_refs, HANDOFF_MAX_REFS);
+  const gapCodes = validateGapCodesArray(item.gap_codes, HANDOFF_MAX_GAP_CODES);
+  const hasAnyRef =
+    (item.old_refs as unknown[]).length > 0 ||
+    meetingRefs.length > 0 ||
+    (item.new_refs as unknown[]).length > 0;
+  if (item.verified && (item.section === 'pending' || gapCodes.length > 0 || !hasAnyRef)) {
+    throw new AgentContractError();
+  }
+  if (!hasAnyRef && !(item.section === 'pending' && !item.verified && gapCodes.length > 0)) {
     throw new AgentContractError();
   }
 }
@@ -907,7 +1155,9 @@ export function extractValidatedCandidateSlots(
         ? LINEAGE_MAX_SLOTS
         : kind === 'validation'
           ? VALIDATION_MAX_CASES
-          : PREPARE_MAX_SLOTS;
+          : kind === 'handoff'
+            ? HANDOFF_MAX_ITEMS
+            : PREPARE_MAX_SLOTS;
   const minSlots = kind === 'prepare' ? 0 : 1;
   if (items.length < minSlots || items.length > maxSlots) {
     throw new AgentContractError();
@@ -926,6 +1176,8 @@ export function extractValidatedCandidateSlots(
       validateLineageCandidateItem(item);
     } else if (kind === 'validation') {
       validateValidationCandidateItem(item);
+    } else if (kind === 'handoff') {
+      validateHandoffCandidateItem(item);
     }
     slots.push(slot);
   }
@@ -967,7 +1219,9 @@ export function validateStatus(raw: unknown, kind: AgentTaskKind = 'prepare'): A
           ? LINEAGE_MAX_SLOTS
           : kind === 'validation'
             ? VALIDATION_MAX_CASES
-            : PREPARE_MAX_SLOTS;
+            : kind === 'handoff'
+              ? HANDOFF_MAX_ITEMS
+              : PREPARE_MAX_SLOTS;
     if (
       !hasExactKeys(raw, ['task_id', 'generation', 'state', 'pause_id', 'remaining_ms', 'slots']) ||
       !isValidHex32(raw.pause_id) ||
