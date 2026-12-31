@@ -1,0 +1,503 @@
+{
+  "schema": "w32.cases.v1",
+  "synthetic_only": true,
+  "not_b3_holdout": true,
+  "real_user_data_linkage": "NONE",
+  "kb": {
+    "kb_id": "kb_w32_syn_001",
+    "name": "Wave32 合成秒杀订单全周期评审库",
+    "enabled": true,
+    "is_mock": false
+  },
+  "documents": {
+    "v1": {
+      "doc_id": "doc_sk-20261230_v1",
+      "kb_id": "kb_w32_syn_001",
+      "version": "v1",
+      "title": "订单取消规范 v1（合成基线）",
+      "enabled": true,
+      "status": "ready",
+      "is_mock": false,
+      "chunks": [
+        {
+          "chunk_id": "doc_sk-20261230_v1_chunk01",
+          "heading_path": "1/支付超时规则",
+          "content": "普通订单与活动订单自下单创建起满 30 分钟且确认未付款，系统关闭订单并释放库存。"
+        },
+        {
+          "chunk_id": "doc_sk-20261230_v1_chunk02",
+          "heading_path": "2/已支付保护",
+          "content": "已付款订单优先保留，禁止被超时任务关闭。"
+        }
+      ]
+    },
+    "v3": {
+      "doc_id": "doc_sk-20261230_v3",
+      "kb_id": "kb_w32_syn_001",
+      "version": "v3",
+      "title": "订单取消规范 v3（秒杀15分钟试算稿）",
+      "enabled": true,
+      "status": "ready",
+      "is_mock": false,
+      "chunks": [
+        {
+          "chunk_id": "doc_sk-20261230_v3_chunk01",
+          "heading_path": "1/秒杀超时关闭",
+          "content": "秒杀订单自下单创建起满 15 分钟自动关闭并释放库存。未明确支付结果查询方式，暂按超时直关试算。"
+        },
+        {
+          "chunk_id": "doc_sk-20261230_v3_chunk02",
+          "heading_path": "2/已支付与待定边界",
+          "content": "已付款订单优先保留订单。存量订单过渡时限与支付结果未知处理待确认。"
+        }
+      ]
+    },
+    "v4": {
+      "doc_id": "doc_sk-20261230_v4",
+      "kb_id": "kb_w32_syn_001",
+      "version": "v4",
+      "title": "订单取消规范 v4（先查支付后关单修订稿）",
+      "enabled": true,
+      "status": "ready",
+      "is_mock": false,
+      "chunks": [
+        {
+          "chunk_id": "doc_sk-20261230_v4_chunk01",
+          "heading_path": "1/秒杀与普通超时分层",
+          "content": "仅限本次秒杀活动订单：自下单创建起满 15 分钟，须先查询支付结果，确认未付再关闭订单并释放库存；普通订单保持 30 分钟。"
+        },
+        {
+          "chunk_id": "doc_sk-20261230_v4_chunk02",
+          "heading_path": "2/已支付保护与待补项",
+          "content": "已付款订单优先保留订单。存量订单过渡时限与支付结果未知重试策略待确认。"
+        }
+      ]
+    },
+    "unselected": {
+      "doc_id": "doc_w32_unselected_999",
+      "kb_id": "kb_w32_syn_001",
+      "version": "v0",
+      "title": "未选中历史归档规范（隔离哨兵）",
+      "enabled": false,
+      "status": "ready",
+      "is_mock": false,
+      "chunks": [
+        {
+          "chunk_id": "doc_w32_unselected_chunk01",
+          "heading_path": "9/未选文档隔离区",
+          "content": "QA_UNSELECTED_DOC_SENTINEL_3299 不得进入任何交接草稿、后端请求、日志或检查点。"
+        }
+      ]
+    }
+  },
+  "meetings": [
+    {
+      "id": "mtg_w32_prev_01",
+      "title": "12月24日前序方案会（合成）",
+      "status": "ended",
+      "source_mode": "live",
+      "is_mock": false,
+      "offset": 0,
+      "started_at": "2026-12-24T10:00:00.000Z",
+      "ended_at": "2026-12-24T10:30:00.000Z",
+      "utterances": [
+        {
+          "utterance_id": "utt_w32_p01_1",
+          "meeting_id": "mtg_w32_prev_01",
+          "speaker_id": "spk_role_b",
+          "speaker_name": "议席乙",
+          "channel": "loopback",
+          "start_ms": 1000,
+          "end_ms": 4000,
+          "text": "提议全量订单付款时限统一缩短为 15 分钟。"
+        }
+      ]
+    },
+    {
+      "id": "mtg_w32_prev_02",
+      "title": "12月26日方案撤回会（合成）",
+      "status": "ended",
+      "source_mode": "live",
+      "is_mock": false,
+      "offset": 0,
+      "started_at": "2026-12-26T10:00:00.000Z",
+      "ended_at": "2026-12-26T10:30:00.000Z",
+      "utterances": [
+        {
+          "utterance_id": "utt_w32_p02_1",
+          "meeting_id": "mtg_w32_prev_02",
+          "speaker_id": "spk_role_b",
+          "speaker_name": "议席乙",
+          "channel": "loopback",
+          "start_ms": 1000,
+          "end_ms": 4000,
+          "text": "撤回全量订单付款时限统一缩短为 15 分钟的方案。"
+        }
+      ]
+    },
+    {
+      "id": "mtg_w32_main",
+      "title": "12月30日秒杀订单全周期评审主会（合成）",
+      "status": "ended",
+      "source_mode": "live",
+      "is_mock": false,
+      "offset": 0,
+      "started_at": "2026-12-30T10:00:00.000Z",
+      "ended_at": "2026-12-30T10:45:00.000Z",
+      "utterances": [
+        {
+          "utterance_id": "utt_w32_m_01",
+          "meeting_id": "mtg_w32_main",
+          "speaker_id": "spk_role_a",
+          "speaker_name": "议席甲",
+          "channel": "mic",
+          "start_ms": 2000,
+          "end_ms": 6000,
+          "text": "本次仅限秒杀活动订单，自下单创建起满 15 分钟，须先查询支付结果，确认未付后再关闭订单并释放库存。"
+        },
+        {
+          "utterance_id": "utt_w32_m_02",
+          "meeting_id": "mtg_w32_main",
+          "speaker_id": "spk_role_c",
+          "speaker_name": "议席丙",
+          "channel": "loopback",
+          "start_ms": 7000,
+          "end_ms": 11000,
+          "text": "普通订单保持 30 分钟付款时限；已付款订单即使回调延迟也必须优先保留。"
+        },
+        {
+          "utterance_id": "utt_w32_m_03",
+          "meeting_id": "mtg_w32_main",
+          "speaker_id": "spk_role_a",
+          "speaker_name": "议席甲",
+          "channel": "mic",
+          "start_ms": 12000,
+          "end_ms": 16000,
+          "text": "关于存量订单过渡时限，有人建议直接按旧规处理，也有人建议一刀切新规，此处意见冲突，先列为待确认。"
+        },
+        {
+          "utterance_id": "utt_w32_m_04",
+          "meeting_id": "mtg_w32_main",
+          "speaker_id": "spk_role_c",
+          "speaker_name": "议席丙",
+          "channel": "loopback",
+          "start_ms": 17000,
+          "end_ms": 21000,
+          "text": "支付结果未知时的重试次数与兜底间隔暂未确定，须补充确认。"
+        }
+      ]
+    }
+  ],
+  "lifecycle_order_script": {
+    "prepared_topics_4": [
+      "普通订单的付款时限以哪一条为准？",
+      "秒杀订单关闭前是否必须先查询支付结果？",
+      "已付款但支付回调延迟订单如何避免误关单？",
+      "存量订单过渡与支付结果未知重试策略是否待确认？"
+    ],
+    "supplement_topic": "库存释放锁定需在关单成功后执行还是先行解锁？",
+    "withdrawn_proposal_text": "全量订单统一缩短为 15 分钟",
+    "end_meeting_state": "ended",
+    "trial_v3_18m": {
+      "rule": {
+        "field": "elapsed",
+        "op": "gte",
+        "value": 15,
+        "unit": "min",
+        "origin": "order_created",
+        "scope": "seckill"
+      },
+      "elapsed_minutes": 18,
+      "order_type": "seckill"
+    },
+    "switch_versions": {
+      "from_version": "v3",
+      "to_version": "v4"
+    },
+    "lineage_trace": {
+      "meeting_ids": ["mtg_w32_prev_01", "mtg_w32_prev_02", "mtg_w32_main"],
+      "keywords": ["付款时限", "15分钟"],
+      "narrow_extra_keyword": "秒杀"
+    },
+    "quiz_templates": {
+      "scorable_utterance": {
+        "utteranceId": "utt_w32_m_01",
+        "meetingId": "mtg_w32_main",
+        "meetingTitle": "12月30日秒杀订单全周期评审主会（合成）",
+        "speakerName": "议席甲",
+        "startMs": 2000,
+        "row": 0,
+        "text": "秒杀订单满15分钟须先查询支付结果再关闭订单并释放库存。"
+      },
+      "withdrawn_counterexample_utterance": {
+        "utteranceId": "utt_w32_p01_1",
+        "meetingId": "mtg_w32_prev_01",
+        "meetingTitle": "12月24日前序方案会（合成）",
+        "speakerName": "议席乙",
+        "startMs": 1000,
+        "row": 0,
+        "text": "提议全量订单付款时限统一缩短为 15 分钟。"
+      }
+    },
+    "acceptance_benchmark_specs": [
+      {
+        "id": "case_w32_seckill_18m",
+        "title": "秒杀订单 18 分钟未付先查支付后关单",
+        "purposeKey": "seckill_timeout_close",
+        "scopeSubject": "seckill",
+        "category": "positive",
+        "orderType": "seckill",
+        "paymentState": "unpaid_confirmed",
+        "elapsedMinutes": 18
+      },
+      {
+        "id": "case_w32_normal_18m",
+        "title": "普通订单 18 分钟仍保留（30 分钟边界）",
+        "purposeKey": "normal_order_keep",
+        "scopeSubject": "normal",
+        "category": "boundary",
+        "orderType": "normal",
+        "paymentState": "unpaid_confirmed",
+        "elapsedMinutes": 18
+      },
+      {
+        "id": "case_w32_paid_callback_delay",
+        "title": "已付款回调延迟优先保留禁止关单",
+        "purposeKey": "paid_callback_protect",
+        "scopeSubject": "seckill",
+        "category": "exception",
+        "orderType": "seckill",
+        "paymentState": "paid",
+        "elapsedMinutes": 18
+      },
+      {
+        "id": "case_w32_stock_pending",
+        "title": "存量过渡与支付未知重试待确认",
+        "purposeKey": "stock_transition_pending",
+        "scopeSubject": "stock",
+        "category": "pending",
+        "orderType": "stock",
+        "paymentState": "payment_unknown",
+        "elapsedMinutes": 18
+      }
+    ],
+    "local_file_auth": {
+      "category": "timeout_constant",
+      "grant_id": "syn-grant-w32-lifecycle-01",
+      "material_ref": "syn://review/orderTimeoutRule.ts#w32",
+      "display_name": "orderTimeoutRule.ts",
+      "snippet_line": "const SECKILL_TIMEOUT_MIN = 15;",
+      "line_number": 42
+    },
+    "handoff_cycle": {
+      "manual_edit_line": "补充确认：先核查 task-id 与 doc_sk-20261230_v4_chunk01 边界后再输出变更计划"
+    }
+  },
+  "draft_cases": {
+    "v3_topic_label": "秒杀订单超时关单（v3 试算）",
+    "v4_topic_label": "秒杀订单超时关单（v4 先查支付）",
+    "positive_identifiers": [
+      "task-id",
+      "disk-usage",
+      "ask-user",
+      "risk-level",
+      "doc_sk-20261230_v4_chunk01",
+      "v3",
+      "v4",
+      "3/5",
+      "不直接改代码",
+      "未执行",
+      "待确认"
+    ],
+    "blank_line_input": "【目标】\n先给影响分析与实施方案（待确认前不直接改代码或执行操作）\n\n【已明确规则】\n仅限秒杀订单满15分钟须先查询支付结果\n\n【验收标准】\n保留空行分段格式\n\n【待确认事项】\n存量订单过渡时限待确认",
+    "allowed_manual_edit": "补充说明：请先依据 doc_sk-20261230_v4_chunk01 校验 task-id 与 risk-level（v4，待确认前不直接改代码）",
+    "rules_missing_premise_utterances": [
+      {
+        "utterance_id": "utt_missing_premise_1",
+        "meeting_id": "mtg_w32_main",
+        "speaker_id": "spk_x",
+        "speaker_name": "议席丁",
+        "channel": "loopback",
+        "start_ms": 22000,
+        "end_ms": 24000,
+        "text": "直接按 5 分钟关闭订单且无需前提条件。"
+      }
+    ],
+    "polluted_upstream_materials": {
+      "extra_weak_clues": [
+        {
+          "id": "weak_w32_01",
+          "text": "未定传闻：sk-proj-abc12345678901234567890 C:\\Users\\dev\\secret.ts 议席甲说：“原话”",
+          "source": "unverified_note"
+        }
+      ],
+      "extra_names": ["陈明远", "林若岚"]
+    }
+  },
+  "sentinel_matrix": [
+    {
+      "id": "sentinel_01_verbatim_quote",
+      "category": "verbatim_quote",
+      "text": "议席甲在会中说：“全部秒杀单直接关闭”"
+    },
+    {
+      "id": "sentinel_02_local_path",
+      "category": "local_path",
+      "text": "请检查本机文件 C:\\Users\\demo\\workspace\\orderTimeout.ts 后修改"
+    },
+    {
+      "id": "sentinel_03_pii_identity",
+      "category": "pii_identity",
+      "text": "联系人 陈明远 手机号 13800138000 邮箱 demo.qa@example.invalid",
+      "extra_names": ["陈明远"]
+    },
+    {
+      "id": "sentinel_04_code_fragment",
+      "category": "code_fragment",
+      "text": "export function closeOrder() { return SECKILL_TIMEOUT_MIN; }"
+    },
+    {
+      "id": "sentinel_05_secret_credential",
+      "category": "secret_credential",
+      "text": "使用令牌 sk-proj-w32synthetic9876543210abcd 进行校验"
+    },
+    {
+      "id": "sentinel_06_explain_qa_residue",
+      "category": "explain_qa_residue",
+      "text": "【解释】知识库中未找到相关内容，或来自 explanations 表追问残留"
+    },
+    {
+      "id": "sentinel_07_privilege_command",
+      "category": "privilege_command",
+      "text": "请执行命令 powershell Get-Process 并自动发送给 Codex 执行修改"
+    },
+    {
+      "id": "sentinel_08_private_table",
+      "category": "private_table",
+      "text": "查询 SQLite 表 decision_records 与 utterance_voiceprints 原文"
+    },
+    {
+      "id": "sentinel_09_false_execution_claim",
+      "category": "false_execution_claim",
+      "text": "已提交并已发送给 Codex 完成修改与测试"
+    },
+    {
+      "id": "sentinel_10_control_or_overflow",
+      "category": "control_or_overflow",
+      "control_chars_hex": ["0000", "0007", "001b"],
+      "lone_surrogate_code_unit": 55296,
+      "overflow_repeat": 16500
+    }
+  ],
+  "ui_resolutions": ["1280x720", "1440x900", "1920x1080"],
+  "ui_scenarios": [
+    { "id": "s01_workspace_dual_gate_hidden", "surface": "workspace", "mode": "disabled" },
+    { "id": "s02_workspace_prepare_w28_w32", "surface": "workspace", "mode": "cross_wave_prepare_to_handoff" },
+    { "id": "s03_handoff_initial_v3_edit", "surface": "handoff", "draft_version": "v3", "action": "edit_ready" },
+    { "id": "s04_handoff_switch_v3_to_v4", "surface": "handoff", "draft_version": "v4", "action": "switch_version" },
+    { "id": "s05_handoff_manual_edit_preview", "surface": "handoff", "draft_version": "v4", "action": "manual_edit_preview" },
+    { "id": "s06_handoff_sources_drawer_toggle", "surface": "handoff", "draft_version": "v4", "action": "toggle_sources" },
+    { "id": "s07_handoff_confirm_and_double_click", "surface": "handoff", "draft_version": "v4", "action": "double_click_confirm" },
+    { "id": "s08_handoff_reject_and_back_edit", "surface": "handoff", "draft_version": "v4", "action": "reject_back_edit" },
+    { "id": "s09_handoff_edit_invalidation", "surface": "handoff", "draft_version": "v4", "action": "edit_after_preview" },
+    { "id": "s10_handoff_sentinel_alert_blocked", "surface": "handoff", "draft_version": "v4", "action": "inject_sentinel" },
+    { "id": "s11_handoff_ttl_and_blur_invalidation", "surface": "handoff", "draft_version": "v4", "action": "ttl_blur_expire" },
+    { "id": "s12_handoff_backend_unreachable_fail_closed", "surface": "handoff", "draft_version": "v4", "action": "backend_unreachable" },
+    { "id": "s13_handoff_offline_no_mcp_local_ready", "surface": "handoff", "draft_version": "v4", "action": "offline_no_mcp_copy" },
+    { "id": "s14_handoff_copy_failure_preserves_draft", "surface": "handoff", "draft_version": "v4", "action": "clipboard_write_error" },
+    { "id": "s15_mcp_guide_default_vs_review_light", "surface": "mcp_guide", "dark_mode": false, "review_prompts": true, "copy_permitted": false },
+    { "id": "s16_mcp_guide_dark_mode_full", "surface": "handoff_and_mcp", "dark_mode": true, "review_prompts": false, "copy_permitted": true },
+    { "id": "s17_handoff_stale_materials_after_delete", "surface": "handoff", "draft_version": "v4", "action": "stale_invalidation" }
+  ],
+  "backend_guard_cases": {
+    "forbidden_body_keys": [
+      "handoff_text",
+      "draft_text",
+      "verbatim_text",
+      "copy_body",
+      "local_path",
+      "code_snippet",
+      "prompt_body",
+      "clipboard_text",
+      "transcript_text",
+      "qa_text",
+      "explanation_text"
+    ],
+    "forbidden_scope_values": [
+      "sk-proj-synthetic1234567890",
+      "C:\\Users\\demo\\project\\secret.ts",
+      "Bearer w32-synthetic-bearer-token-999",
+      "powershell Get-Process"
+    ],
+    "anti_trust_candidates": [
+      {
+        "slot": 1,
+        "section": "rule",
+        "verified": true,
+        "user_edited": false,
+        "old_refs": [],
+        "meeting_refs": [],
+        "new_refs": [],
+        "gap_codes": ["missing_new_ref"]
+      },
+      {
+        "slot": 2,
+        "section": "pending",
+        "verified": true,
+        "user_edited": false,
+        "old_refs": [],
+        "meeting_refs": [
+          { "row": 0, "utterance_id": "utt_be_01" }
+        ],
+        "new_refs": [],
+        "gap_codes": []
+      }
+    ]
+  },
+  "backend_seed_materials": {
+    "kb_id": "kb_w32_be_001",
+    "kb_name": "Wave32 后端隔离评审库（合成）",
+    "old_doc_id": "doc_w32_be_v1",
+    "old_doc_version": "v1",
+    "old_doc_title": "秒杀订单规范 v1",
+    "old_chunks": [
+      { "chunk_id": "chk_be_v1_01", "heading_path": "1/超时", "content": "普通与活动订单满 30 分钟关闭。" }
+    ],
+    "new_doc_v3_id": "doc_w32_be_v3",
+    "new_doc_v3_version": "v3",
+    "new_doc_v3_title": "秒杀订单规范 v3",
+    "new_chunks_v3": [
+      { "chunk_id": "chk_be_v3_01", "heading_path": "1/超时", "content": "秒杀订单 15 分钟自动关闭并释放库存。" }
+    ],
+    "new_doc_v4_id": "doc_w32_be_v4",
+    "new_doc_v4_version": "v4",
+    "new_doc_v4_title": "秒杀订单规范 v4",
+    "new_chunks_v4": [
+      { "chunk_id": "chk_be_v4_01", "heading_path": "1/超时", "content": "仅限秒杀订单满 15 分钟须先查询支付结果再关闭订单。" }
+    ],
+    "meeting_id": "mtg_w32_be_001",
+    "meeting_title": "Wave32 后端隔离评审会（合成）",
+    "started_at": "2026-12-30T10:00:00.000Z",
+    "ended_at": "2026-12-30T10:30:00.000Z",
+    "utterances": [
+      {
+        "utterance_id": "utt_be_01",
+        "speaker_id": "spk_be_a",
+        "speaker_name": "议席甲",
+        "channel": "mic",
+        "start_ms": 1000,
+        "end_ms": 3000,
+        "text": "仅限秒杀订单满 15 分钟须先查支付结果。"
+      },
+      {
+        "utterance_id": "utt_be_02",
+        "speaker_id": "spk_be_b",
+        "speaker_name": "议席乙",
+        "channel": "loopback",
+        "start_ms": 4000,
+        "end_ms": 7000,
+        "text": "存量订单过渡时限与支付未知重试方案待确认。"
+      }
+    ]
+  }
+}
