@@ -241,6 +241,21 @@ export async function computeAuditCanonicalDigest(params: {
   return { snapshot, transcriptUtf16, totalUtf16, totalChunks };
 }
 
+/** Both the lightweight catalogue and the preview must describe the selected role. */
+export function verifyDocumentIdentity(
+  selected: AuditDocChoice,
+  metadata: { id?: string; doc_id?: string; kb_id?: string; version?: string },
+): void {
+  if (
+    (metadata.id !== undefined && metadata.id !== selected.doc_id) ||
+    (metadata.doc_id !== undefined && metadata.doc_id !== selected.doc_id) ||
+    (metadata.kb_id !== undefined && metadata.kb_id !== selected.kb_id) ||
+    (metadata.version !== undefined && metadata.version !== selected.version)
+  ) {
+    throw new AuditSnapshotError('STALE', '文档或版本已变更，请刷新重选');
+  }
+}
+
 export async function loadAuditSnapshot(
   api: AuditScopeReader,
   selection: AuditScopeSelection,
@@ -270,6 +285,8 @@ export async function loadAuditSnapshot(
   if (!newMeta || !eligibleDocument(newMeta, selection.kb_id)) {
     throw new AuditSnapshotError('INVALID_SCOPE', '新稿不可用或不属于当前知识库');
   }
+  verifyDocumentIdentity(selection.old_doc, oldMeta);
+  verifyDocumentIdentity(selection.new_doc, newMeta);
   if (oldMeta.chunk_count + newMeta.chunk_count > AUDIT_MAX_DOC_CHUNKS) {
     throw new AuditSnapshotError('TOO_LARGE', '两份文档合计超过 400 个切片上限，未读取正文');
   }
@@ -338,11 +355,12 @@ export async function loadAuditSnapshot(
     throw new AuditSnapshotError('STALE', '主会句数与目录不一致，请刷新重选');
   }
 
-  const oldDetailKb = (oldDetail as { kb_id?: unknown } | null)?.kb_id;
-  const newDetailKb = (newDetail as { kb_id?: unknown } | null)?.kb_id;
-  if ((oldDetailKb && oldDetailKb !== selection.kb_id) || (newDetailKb && newDetailKb !== selection.kb_id)) {
-    throw new AuditSnapshotError('STALE', '文档详情所属知识库与选定范围不一致');
-  }
+  verifyDocumentIdentity(selection.old_doc, oldAfter);
+  verifyDocumentIdentity(selection.new_doc, newAfter);
+  // The local core returns { document, chunks }. Older in-memory readers
+  // expose the same metadata at the top level.
+  verifyDocumentIdentity(selection.old_doc, oldDetail.document ?? oldDetail);
+  verifyDocumentIdentity(selection.new_doc, newDetail.document ?? newDetail);
   const oldChunks = normalizeChunks(oldDetail);
   const newChunks = normalizeChunks(newDetail);
   if (oldChunks.length !== oldMeta.chunk_count || newChunks.length !== newMeta.chunk_count) {

@@ -13,11 +13,12 @@
  *   (`已提交` / `已创建任务` / `已执行` / `已发送给 Codex`).
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button } from '../components/ui';
 import type { DocInput, MeetingUtteranceInput, WeakClue } from '../review/agent/clauses';
 import {
   buildHandoffDraft,
+  HANDOFF_MAX_ITEMS,
   reconcileEditedHandoffDraft,
   toHandoffCandidates,
   type HandoffDocInput,
@@ -25,6 +26,7 @@ import {
   type HandoffUiSource,
   type ReconciledHandoffDraftResult,
 } from '../review/agent/handoffDraft';
+import { scanHandoffSentinels } from '../review/agent/handoffSanitizer';
 import type { DraftVersion } from '../review/agent/scenarios';
 import type { AcceptanceTestCase } from '../review/agent/testCases';
 import { eligibleDocument, eligibleMeeting } from '../review/sources';
@@ -51,6 +53,7 @@ import {
 import {
   computePreviewDigest,
   CopyGuardController,
+  defaultMonotonicClock,
   normalizeVerbatimText,
   sha256HexUtf8,
   type ClipboardWriter,
@@ -66,6 +69,7 @@ import {
   AuditSnapshotError,
   hasLoneSurrogate,
   validateAuditSelection,
+  verifyDocumentIdentity,
   type AuditChunkItem,
   type AuditScopeReader,
   type AuditScopeSelection,
@@ -157,6 +161,7 @@ export type HandoffPermitProvider = (params: {
 export interface HandoffPreviewProps {
   readonly api?: HandoffFlowApi | null;
   readonly knowledgeBases?: readonly KnowledgeBaseSummary[];
+  readonly onSelectKb?: (id: string) => void;
   readonly documents?: readonly KbDocumentSummary[];
   readonly meetings?: ReadonlyArray<HistoryMeetingItem & { offset?: number }>;
   readonly initialSelection?: Partial<AuditScopeSelection>;
@@ -233,14 +238,12 @@ async function buildDocProjection(
   docId: string,
   version: string,
   chunks: readonly AuditChunkItem[],
-): Promise<{ proj: [string, string, Array<[string, string, string]>]; utf16: number }> {
-  let utf16 = 0;
+): Promise<{ proj: [string, string, Array<[string, string, string]>] }> {
   const rows: Array<[string, string, string]> = [];
   for (const c of chunks) {
     if (hasLoneSurrogate(c.chunk_id) || hasLoneSurrogate(c.heading_path) || hasLoneSurrogate(c.content)) {
       throw new AuditSnapshotError('INVALID_SCOPE', '文档内容包含孤立代理码元');
     }
-    utf16 += c.content.length;
     rows.push([c.chunk_id, c.heading_path || '', await sha256HexUtf8(c.content)]);
   }
   rows.sort((a, b) => {
@@ -248,7 +251,7 @@ async function buildDocProjection(
     if (a[1] !== b[1]) return a[1] < b[1] ? -1 : 1;
     return 0;
   });
-  return { proj: [docId, version || '', rows], utf16 };
+  return { proj: [docId, version || '', rows] };
 }
 
 /**
@@ -286,6 +289,17 @@ export async function computeHandoffCanonicalDigest(params: {
     throw new AuditSnapshotError('INVALID_SCOPE', '文档版本号包含孤立代理码元');
   }
 
+  const totalChunks = params.old_doc.chunks.length + params.new_doc.chunks.length;
+  if (totalChunks > AUDIT_MAX_DOC_CHUNKS || params.utterances.length > AUDIT_MAX_UTTERANCES) {
+    throw new AuditSnapshotError('TOO_LARGE', '资料超过 400 个文档片段或 6,000 句转写上限');
+  }
+  const transcriptUtf16 = params.utterances.reduce((n, row) => n + (row.text?.length ?? 0), 0);
+  const totalUtf16 = [...params.old_doc.chunks, ...params.new_doc.chunks]
+    .reduce((n, chunk) => n + chunk.content.length, transcriptUtf16);
+  if (transcriptUtf16 > AUDIT_MAX_TRANSCRIPT_UTF16 || totalUtf16 > AUDIT_MAX_TOTAL_UTF16) {
+    throw new AuditSnapshotError('TOO_LARGE', '主会转写超过 240,000 字符或三份材料合计超过 600,000 字符上限');
+  }
+
   const oldBuilt = await buildDocProjection(params.old_doc.doc_id, params.old_doc.version, params.old_doc.chunks);
   const newBuilt = await buildDocProjection(params.new_doc.doc_id, params.new_doc.version, params.new_doc.chunks);
 
@@ -301,7 +315,6 @@ export async function computeHandoffCanonicalDigest(params: {
   const startedIso = toUtcIsoMs(params.meeting.started_at);
   const endedIso = toUtcIsoMs(params.meeting.ended_at);
 
-  let transcriptUtf16 = 0;
   const seenUttIds = new Set<string>();
   const meetingRows: Array<[number, string, string, number, number, string]> = [];
   for (let i = 0; i < params.utterances.length; i += 1) {
@@ -331,12 +344,9 @@ export async function computeHandoffCanonicalDigest(params: {
     if (hasLoneSurrogate(u.utterance_id) || hasLoneSurrogate(speakerId) || hasLoneSurrogate(text)) {
       throw new AuditSnapshotError('INVALID_SCOPE', '转写内容包含孤立代理码元');
     }
-    transcriptUtf16 += text.length;
     meetingRows.push([i, u.utterance_id, speakerId, u.start_ms, u.end_ms, await sha256HexUtf8(text)]);
   }
 
-  const totalChunks = params.old_doc.chunks.length + params.new_doc.chunks.length;
-  const totalUtf16 = transcriptUtf16 + oldBuilt.utf16 + newBuilt.utf16;
   const meetingProj: [string, number, string, string, string, number, typeof meetingRows] = [
     params.meeting.meeting_id,
     params.meeting.offset,
@@ -509,6 +519,8 @@ async function loadHandoffScopeFromReader(
   if (!newMeta || !eligibleDocument(newMeta, selection.kb_id)) {
     throw new AuditSnapshotError('INVALID_SCOPE', '新稿不可用或不属于当前知识库');
   }
+  verifyDocumentIdentity(selection.old_doc, oldMeta);
+  verifyDocumentIdentity(selection.new_doc, newMeta);
   if (oldMeta.chunk_count + newMeta.chunk_count > AUDIT_MAX_DOC_CHUNKS) {
     throw new AuditSnapshotError('TOO_LARGE', '两份文档合计超过 400 个切片上限，未读取正文');
   }
@@ -579,6 +591,8 @@ async function loadHandoffScopeFromReader(
     throw new AuditSnapshotError('STALE', '主会转写条数与目录不一致，请刷新重选');
   }
 
+  verifyDocumentIdentity(selection.old_doc, oldDetail.document ?? oldDetail);
+  verifyDocumentIdentity(selection.new_doc, newDetail.document ?? newDetail);
   const oldChunks = normalizeDocChunks(oldDetail);
   const newChunks = normalizeDocChunks(newDetail);
   if (oldChunks.length !== oldMeta.chunk_count || newChunks.length !== newMeta.chunk_count) {
@@ -602,12 +616,6 @@ async function loadHandoffScopeFromReader(
     new_doc: { doc_id: selection.new_doc.doc_id, version: selection.new_doc.version, chunks: newChunks },
     draft_version: draftVersion,
   });
-  if (digested.transcriptUtf16 > AUDIT_MAX_TRANSCRIPT_UTF16) {
-    throw new AuditSnapshotError('TOO_LARGE', '主会转写超过 240,000 字符上限');
-  }
-  if (digested.totalUtf16 > AUDIT_MAX_TOTAL_UTF16) {
-    throw new AuditSnapshotError('TOO_LARGE', '三份材料合计超过 600,000 字符上限');
-  }
 
   const oldDoc: HandoffDocInput = {
     doc_id: selection.old_doc.doc_id,
@@ -654,6 +662,7 @@ function isBackendUnavailableError(err: unknown): boolean {
 export function HandoffPreview({
   api = null,
   knowledgeBases = [],
+  onSelectKb,
   documents = [],
   meetings = [],
   initialSelection,
@@ -673,7 +682,7 @@ export function HandoffPreview({
     initialDraftVersion ?? initialMaterials?.initialDraftVersion ?? 'v4';
   const [draftVersion, setDraftVersion] = useState<DraftVersion>(initialVersion);
   const [selectedKbId, setSelectedKbId] = useState(
-    initialSelection?.kb_id ?? initialMaterials?.kbId ?? knowledgeBases[0]?.id ?? '',
+    initialSelection?.kb_id ?? initialMaterials?.kbId ?? '',
   );
   const [selectedOldDocId, setSelectedOldDocId] = useState(
     initialSelection?.old_doc?.doc_id ?? initialMaterials?.oldDoc.doc_id ?? '',
@@ -704,6 +713,13 @@ export function HandoffPreview({
   if (sessionRef.current === null) {
     sessionRef.current = new AgentSessionController({
       initialSessionId: createAgentSessionId(),
+      onTimeout: () => {
+        setScopeLoading(false);
+        setFrozenPreviewText(null);
+        setPreviewDigest(null);
+        setStage('editing');
+        setErrorBanner('读取材料或核验交接预览超时，请重试。');
+      },
     });
   }
   const copyGuardRef = useRef<CopyGuardController | null>(null);
@@ -718,6 +734,7 @@ export function HandoffPreview({
   }, [clipboardWriter]);
 
   const activeTaskRef = useRef<ActiveHandoffTaskRef | null>(null);
+  const lifecycleRef = useRef(0);
   const copyInFlightRef = useRef(false);
   const prevNonceRef = useRef(invalidationNonce);
   const stageRef = useRef<HandoffUiStage>(stage);
@@ -775,6 +792,9 @@ export function HandoffPreview({
       reason: CopyInvalidationReason,
       opts?: { readonly keepMessage?: string; readonly returnToEditing?: boolean },
     ) => {
+      lifecycleRef.current++;
+      copyInFlightRef.current = false;
+      setScopeLoading(false);
       sessionRef.current?.invalidate();
       copyGuardRef.current?.revoke(reason);
       onPermitAvailabilityChange?.(false);
@@ -806,7 +826,7 @@ export function HandoffPreview({
 
   // Sync loadedScope when initialMaterials prop identity changes (e.g. scope/material deletion or swap).
   const initialMatRef = useRef(initialMaterials);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (initialMaterials === initialMatRef.current) return;
     initialMatRef.current = initialMaterials;
     invalidatePermitAndState('scope_or_version_changed');
@@ -859,12 +879,21 @@ export function HandoffPreview({
         });
       }
     }
+    function handleVisibility() {
+      if (document.hidden) handleWindowBlur();
+    }
     window.addEventListener('blur', handleWindowBlur);
-    return () => window.removeEventListener('blur', handleWindowBlur);
+    window.addEventListener('pagehide', handleWindowBlur);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('blur', handleWindowBlur);
+      window.removeEventListener('pagehide', handleWindowBlur);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, [invalidatePermitAndState]);
 
   // Trigger 3b: Parent tab leave, Escape, workspace close (via invalidationNonce or isActive=false).
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (prevNonceRef.current !== invalidationNonce) {
       prevNonceRef.current = invalidationNonce;
       invalidatePermitAndState('window_or_tab_leave', {
@@ -873,17 +902,20 @@ export function HandoffPreview({
     }
   }, [invalidationNonce, invalidatePermitAndState]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!isActive && (stageRef.current !== 'editing' || activeTaskRef.current !== null)) {
       invalidatePermitAndState('window_or_tab_leave');
     }
   }, [isActive, invalidatePermitAndState]);
 
   // Trigger 3c: Unmount cleanup revokes local permit, aborts session controller, and cancels pending backend task.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const ctrl = sessionRef.current;
     const guard = copyGuardRef.current;
     return () => {
+      lifecycleRef.current++;
+      stageRef.current = 'editing';
+      copyInFlightRef.current = false;
       ctrl?.resetSession();
       guard?.revoke('window_or_tab_leave');
       const pendingTask = activeTaskRef.current;
@@ -904,19 +936,29 @@ export function HandoffPreview({
     }
   }, [reconciled, invalidatePermitAndState]);
 
+  function clearSelectionResult() {
+    invalidatePermitAndState('scope_or_version_changed');
+    setLoadedScope(null);
+    setEditorText('');
+    setShowSources(false);
+    setStatusMessage(null);
+    setErrorBanner(null);
+    setBackendNotice(null);
+  }
+
   async function handleLoadSelectedMaterials() {
     if (!hasScopeReader(api)) {
       setErrorBanner('未提供只读资料读取接口，无法在线加载文档与转写。');
       return;
     }
-    const oldMeta = documents.find((d) => d.id === selectedOldDocId);
-    const newMeta = documents.find((d) => d.id === selectedNewDocId);
-    const mtgMeta = meetings.find((m) => m.id === selectedMeetingId);
-    if (!selectedKbId || !oldMeta || !newMeta || !mtgMeta) {
+    const oldMeta = docsInKb.find((d) => d.id === selectedOldDocId);
+    const newMeta = docsInKb.find((d) => d.id === selectedNewDocId);
+    const mtgMeta = eligibleMtgs.find((m) => m.id === selectedMeetingId);
+    if (!selectedKbId || !oldMeta || !newMeta || oldMeta.id === newMeta.id || !mtgMeta) {
       setErrorBanner('请先在当前启用知识库内选择旧稿、新稿与已结束真实会议。');
       return;
     }
-    invalidatePermitAndState('scope_or_version_changed');
+    clearSelectionResult();
     setScopeLoading(true);
     setErrorBanner(null);
     const op = sessionRef.current!.beginOperation();
@@ -952,7 +994,7 @@ export function HandoffPreview({
         setErrorBanner(classifyAgentError(err).message);
       }
     } finally {
-      setScopeLoading(false);
+      if (op.isCurrent()) setScopeLoading(false);
     }
   }
 
@@ -982,7 +1024,7 @@ export function HandoffPreview({
     setEditorText(nextValue);
     setErrorBanner(null);
     if (
-      stage !== 'editing' ||
+      stageRef.current !== 'editing' ||
       frozenPreviewText !== null ||
       activeTaskRef.current !== null ||
       copyGuardRef.current?.hasValidPermit()
@@ -1027,6 +1069,7 @@ export function HandoffPreview({
   }
 
   async function handleGeneratePreview() {
+    if (!isActive || stageRef.current === 'preparing_preview' || stageRef.current === 'copying') return;
     if (!loadedScope || !activeDraft) {
       setErrorBanner('当前暂无已核对的三方资料选区，请先选择或加载资料。');
       return;
@@ -1069,10 +1112,30 @@ export function HandoffPreview({
       return;
     }
 
+    if (latestReconciled.reconciledDraft.items.length > HANDOFF_MAX_ITEMS) {
+      invalidatePermitAndState('text_edited');
+      setErrorBanner(`交接草稿最多允许 ${HANDOFF_MAX_ITEMS} 条，请精简后重新生成预览。`);
+      return;
+    }
+
+    // Freeze exactly the evidence-reviewed text. Recheck after adding pending
+    // labels, which can push an otherwise valid draft over the preview limit.
+    const reviewed = latestReconciled.reviewedPlainText;
+    const reviewCheck = scanHandoffSentinels(reviewed, { extraNames: activeDraft.extraSpeakerNames });
+    if (!reviewCheck.clean) {
+      invalidatePermitAndState('material_or_sentinel_blocked');
+      setErrorBanner(reviewCheck.matches[0]?.message ?? '复核后的交接文字不可复制，请检查后重试。');
+      return;
+    }
+    const epoch = ++lifecycleRef.current;
+    stageRef.current = 'preparing_preview';
+    setStage('preparing_preview');
     let computedDigest: string;
     try {
-      computedDigest = await computePreviewDigest(normRes.text);
+      computedDigest = await computePreviewDigest(reviewed);
+      if (epoch !== lifecycleRef.current) return;
     } catch (err) {
+      if (epoch !== lifecycleRef.current) return;
       invalidatePermitAndState('material_or_sentinel_blocked');
       setErrorBanner(err instanceof Error ? err.message : '预览摘要计算失败。');
       return;
@@ -1087,7 +1150,8 @@ export function HandoffPreview({
     copyGuardRef.current?.revoke('return_to_edit');
     onPermitAvailabilityChange?.(false);
 
-    setFrozenPreviewText(normRes.text);
+    setEditorText(reviewed);
+    setFrozenPreviewText(reviewed);
     setPreviewDigest(computedDigest);
     setRiskAcknowledged(false);
 
@@ -1107,8 +1171,6 @@ export function HandoffPreview({
       return;
     }
 
-    stageRef.current = 'preparing_preview';
-    setStage('preparing_preview');
     const op = sessionRef.current!.beginOperation();
     let createdTaskId: string | null = null;
     let snapshot = '';
@@ -1160,7 +1222,8 @@ export function HandoffPreview({
       if (!op.isCurrent()) return;
 
       if (st.state !== 'WAITING_INPUT') {
-        invalidatePermitAndState('scope_or_version_changed');
+        if (st.state === 'STALE') clearSelectionResult();
+        else invalidatePermitAndState('scope_or_version_changed');
         setErrorBanner('任务未处于等待确认状态，已取消本次预览，请刷新选区重试。');
         return;
       }
@@ -1174,6 +1237,7 @@ export function HandoffPreview({
         pauseId: st.pause_id,
         donePermitIssued: false,
       };
+      createdTaskId = null; // ownership moved to activeTaskRef
       setBackendConnected(true);
       setBackendNotice('本机核验服务已签发人审待确认凭据；仅在勾选下方风险告知并确认后申请一次性复制许可。');
       setStage('preview');
@@ -1181,12 +1245,10 @@ export function HandoffPreview({
     } catch (err) {
       op.finish();
       if (!op.isCurrent()) return;
-      if (createdTaskId && hasFullHandoffTransport(api)) {
-        void api.cancelAgentTask(op.sessionId, createdTaskId, op.generation).catch(() => undefined);
-      }
       const classified = classifyAgentError(err);
       if (classified.kind === 'stale' || classified.kind === 'conflict') {
-        invalidatePermitAndState('scope_or_version_changed');
+        if (classified.kind === 'stale') clearSelectionResult();
+        else invalidatePermitAndState('scope_or_version_changed');
         setErrorBanner(classified.message);
         return;
       }
@@ -1198,6 +1260,14 @@ export function HandoffPreview({
       }
       invalidatePermitAndState('material_or_sentinel_blocked');
       setErrorBanner(classified.message);
+    } finally {
+      // A transport may finish even after its AbortSignal has been cancelled.
+      if (createdTaskId) {
+        void bestEffortCancelBackendTask({
+          sessionId: op.sessionId, taskId: createdTaskId, generation: op.generation,
+          snapshot, previewDigest: computedDigest, pauseId: null, donePermitIssued: false,
+        });
+      }
     }
   }
 
@@ -1211,7 +1281,7 @@ export function HandoffPreview({
 
   async function handleConfirmCopyOnce() {
     if (copyInFlightRef.current) return;
-    if (stage !== 'preview' || !frozenPreviewText || !previewDigest || !riskAcknowledged) {
+    if (!isActive || stageRef.current !== 'preview' || !frozenPreviewText || !previewDigest || !riskAcknowledged) {
       return;
     }
     const taskRef = activeTaskRef.current;
@@ -1221,6 +1291,10 @@ export function HandoffPreview({
     }
 
     // Acquire synchronous in-flight lock BEFORE any async await (W32-05-01 double-click guarantee).
+    const epoch = lifecycleRef.current;
+    const currentCopy = () => epoch === lifecycleRef.current &&
+      activeTaskRef.current === taskRef && stageRef.current === 'copying';
+    const requestedAtMs = (clock ?? defaultMonotonicClock)();
     copyInFlightRef.current = true;
     stageRef.current = 'copying';
     setStage('copying');
@@ -1252,15 +1326,13 @@ export function HandoffPreview({
         throw new Error('未获取本机人审确认凭据，已按安全策略禁用复制。');
       }
 
+      if (!currentCopy()) {
+        if (taskRef?.donePermitIssued) void bestEffortCancelBackendTask(taskRef);
+        return;
+      }
       if (issuedPermit.preview_digest !== previewDigest || issuedPermit.expires_in_sec !== HANDOFF_PERMIT_TTL_SEC) {
         invalidatePermitAndState('scope_or_version_changed');
         setErrorBanner('复制许可摘要或有效期不匹配，已废弃并中止复制。');
-        return;
-      }
-
-      // If window blur / edit / tab leave occurred while awaiting permit issuance, fail closed!
-      if (stageRef.current !== 'copying') {
-        copyGuardRef.current?.revoke('window_or_tab_leave');
         return;
       }
 
@@ -1269,26 +1341,21 @@ export function HandoffPreview({
         previewDigest: issuedPermit.preview_digest,
         frozenText: frozenPreviewText,
         ttlMs: issuedPermit.expires_in_sec * 1000,
-        issuedAtMs: issuedPermit.issuedAtMs,
+        issuedAtMs: issuedPermit.issuedAtMs ?? requestedAtMs,
       });
-      onPermitAvailabilityChange?.(true);
+      onPermitAvailabilityChange?.(copyGuardRef.current!.hasValidPermit());
 
       const copyResult = await copyGuardRef.current!.executeCopyOnce({
         expectedDigest: previewDigest,
         expectedText: frozenPreviewText,
         extraNames: activeDraft?.extraSpeakerNames,
       });
+      if (!currentCopy()) return;
       onPermitAvailabilityChange?.(false);
-
-      if (stageRef.current !== 'copying') {
-        return;
-      }
 
       if (!copyResult.ok) {
         // Keep visible editorText and frozenPreviewText intact on failure; revoke old permit cleanly.
-        if (taskRef && hasFullHandoffTransport(api)) {
-          void api.cancelAgentTask(taskRef.sessionId, taskRef.taskId, taskRef.generation).catch(() => undefined);
-        }
+        if (taskRef) void bestEffortCancelBackendTask(taskRef);
         activeTaskRef.current = null;
         setRiskAcknowledged(false);
         setBackendConnected(false);
@@ -1306,6 +1373,8 @@ export function HandoffPreview({
         '已完成单次手动复制至本机剪贴板（仅写入当前逐字预览文本 1 次，不会自动发送给 Codex，旧许可已消费失效）。',
       );
     } catch (err) {
+      if (!currentCopy()) return;
+      if (taskRef) void bestEffortCancelBackendTask(taskRef);
       copyGuardRef.current?.revoke('scope_or_version_changed');
       onPermitAvailabilityChange?.(false);
       activeTaskRef.current = null;
@@ -1314,13 +1383,14 @@ export function HandoffPreview({
       stageRef.current = 'failed';
       setStage('failed');
       const classified = classifyAgentError(err);
-      setErrorBanner(
-        classified.kind === 'stale'
-          ? classified.message
-          : '未能从本机核验服务取得有效复制许可，未写入剪贴板，当前草稿仍保留。',
-      );
+      if (classified.kind === 'stale') {
+        clearSelectionResult();
+        setErrorBanner(classified.message);
+      } else {
+        setErrorBanner('未能从本机核验服务取得有效复制许可，未写入剪贴板，当前草稿仍保留。');
+      }
     } finally {
-      copyInFlightRef.current = false;
+      if (epoch === lifecycleRef.current) copyInFlightRef.current = false;
     }
   }
 
@@ -1329,7 +1399,7 @@ export function HandoffPreview({
     [knowledgeBases],
   );
   const docsInKb = useMemo(
-    () => documents.filter((d) => (!selectedKbId || d.kb_id === selectedKbId) && d.status === 'ready'),
+    () => documents.filter((d) => !!selectedKbId && eligibleDocument(d, selectedKbId)),
     [documents, selectedKbId],
   );
   const eligibleMtgs = useMemo(
@@ -1401,7 +1471,13 @@ export function HandoffPreview({
             <select
               aria-label="知识库"
               value={selectedKbId}
-              onChange={(e) => setSelectedKbId(e.target.value)}
+              onChange={(e) => {
+                clearSelectionResult();
+                setSelectedKbId(e.target.value);
+                setSelectedOldDocId('');
+                setSelectedNewDocId('');
+                onSelectKb?.(e.target.value);
+              }}
               className={`rounded border px-2 py-1 ${inputCls}`}
             >
               <option value="">选择知识库</option>
@@ -1414,7 +1490,10 @@ export function HandoffPreview({
             <select
               aria-label="旧稿文档"
               value={selectedOldDocId}
-              onChange={(e) => setSelectedOldDocId(e.target.value)}
+              onChange={(e) => {
+                clearSelectionResult();
+                setSelectedOldDocId(e.target.value);
+              }}
               className={`rounded border px-2 py-1 ${inputCls}`}
             >
               <option value="">选择旧稿</option>
@@ -1427,7 +1506,10 @@ export function HandoffPreview({
             <select
               aria-label="新稿文档"
               value={selectedNewDocId}
-              onChange={(e) => setSelectedNewDocId(e.target.value)}
+              onChange={(e) => {
+                clearSelectionResult();
+                setSelectedNewDocId(e.target.value);
+              }}
               className={`rounded border px-2 py-1 ${inputCls}`}
             >
               <option value="">选择新稿</option>
@@ -1440,7 +1522,10 @@ export function HandoffPreview({
             <select
               aria-label="已结束真实会议"
               value={selectedMeetingId}
-              onChange={(e) => setSelectedMeetingId(e.target.value)}
+              onChange={(e) => {
+                clearSelectionResult();
+                setSelectedMeetingId(e.target.value);
+              }}
               className={`rounded border px-2 py-1 ${inputCls}`}
             >
               <option value="">选择主会</option>

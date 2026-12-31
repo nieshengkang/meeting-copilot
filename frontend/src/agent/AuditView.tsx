@@ -20,6 +20,7 @@ import { MaterialPicker } from './MaterialPicker';
 export interface AuditViewProps {
   api: AuditFlowApi;
   knowledgeBases: KnowledgeBaseSummary[];
+  onSelectKb?: (id: string) => void;
   documents: KbDocumentSummary[];
   meetings: Array<HistoryMeetingItem & { offset: number }>;
   darkMode?: boolean;
@@ -55,6 +56,7 @@ const FILTER_OPTIONS: Array<{ value: FilterValue; label: string }> = [
 export function AuditView({
   api,
   knowledgeBases,
+  onSelectKb,
   documents,
   meetings,
   darkMode = false,
@@ -155,6 +157,7 @@ export function AuditView({
 
   const handleKbChange = (nextKbId: string) => {
     setSelectedKbId(nextKbId);
+    onSelectKb?.(nextKbId);
     setOldDocId('');
     setNewDocId('');
     setFilter('all');

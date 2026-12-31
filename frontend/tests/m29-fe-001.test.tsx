@@ -185,6 +185,23 @@ describe('M29-FE-001 dual gate & capabilities', () => {
 });
 
 describe('M29-FE-001 W29-03-01..04 snapshot & invalidation', () => {
+  it('checks the version of the nested local core preview document independently of catalog counts', async () => {
+    const {mat} = loadW29Fixture();
+    const {api} = makeFakeReader();
+    const read = api.getDocumentDetail;
+    api.getDocumentDetail = async (id, signal) => ({
+      ...await read(id, signal),
+      document: id === mat.documents.v3.doc_id
+        ? {...mat.documents.v3, id, version: 'v5'}
+        : {...mat.documents.v1, id},
+    });
+    const selection = {
+      kb_id: mat.kb.kb_id, meeting: mat.meeting,
+      old_doc: mat.documents.v1, new_doc: mat.documents.v3,
+    };
+    await expect(loadAuditSnapshot(api, selection, 1)).rejects.toMatchObject({code: 'STALE'});
+  });
+
   it('matches cross-end w29.1 SHA-256 fixture byte-for-byte', async () => {
     const { mat, rows } = loadW29Fixture();
     const d3 = await computeAuditCanonicalDigest({

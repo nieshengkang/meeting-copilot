@@ -200,6 +200,8 @@ export interface ReconciledHandoffDraftResult {
   readonly structureValid: boolean;
   readonly missingSections: readonly HandoffSectionKind[];
   readonly editedPlainText: string;
+  /** Same layout as the editor, with unverified claims moved to pending. */
+  readonly reviewedPlainText: string;
   readonly sentinelResult: HandoffSentinelScanResult;
   readonly encoding: HandoffEncodingValidationResult;
   readonly items: readonly HandoffDraftItem[];
@@ -1132,9 +1134,16 @@ interface ParsedSections {
   readonly missingSections: HandoffSectionKind[];
 }
 
-function parseHandoffSections(plainText: string): ParsedSections {
-  const normalized = plainText.replace(/\r\n?/g, '\n');
-  const lines = normalized.split('\n');
+interface HandoffLayout {
+  lines: string[];
+  positions: Record<HandoffSectionKind, number[]>;
+  pendingHeader: number;
+  pendingPlaceholder: number;
+  goalHeader: number;
+}
+
+function parseHandoffSections(layout: HandoffLayout): ParsedSections {
+  const { lines, positions } = layout;
   let active: HandoffSectionKind | null = null;
   const seen = new Set<HandoffSectionKind>();
 
@@ -1144,9 +1153,10 @@ function parseHandoffSections(plainText: string): ParsedSections {
   const acceptanceLines: string[] = [];
   const pendingLines: string[] = [];
 
-  for (const rawLine of lines) {
+  for (const [index, rawLine] of lines.entries()) {
     const trimmed = rawLine.trim();
     if (trimmed === HANDOFF_SECTION_HEADERS.goal) {
+      layout.goalHeader = index;
       active = 'goal';
       seen.add('goal');
       continue;
@@ -1162,6 +1172,7 @@ function parseHandoffSections(plainText: string): ParsedSections {
       continue;
     }
     if (trimmed === HANDOFF_SECTION_HEADERS.pending) {
+      layout.pendingHeader = index;
       active = 'pending';
       seen.add('pending');
       continue;
@@ -1174,18 +1185,24 @@ function parseHandoffSections(plainText: string): ParsedSections {
     if (active === null) {
       leadingUnsectionedLines.push(strippedBullet);
     } else if (active === 'goal') {
+      positions.goal.push(index);
       goalLines.push(strippedBullet);
     } else if (active === 'rule') {
       if (strippedBullet !== EMPTY_RULES_PLACEHOLDER) {
+        positions.rule.push(index);
         ruleLines.push(strippedBullet);
       }
     } else if (active === 'acceptance') {
       if (strippedBullet !== EMPTY_ACCEPTANCE_PLACEHOLDER) {
+        positions.acceptance.push(index);
         acceptanceLines.push(strippedBullet);
       }
     } else if (active === 'pending') {
       if (strippedBullet !== EMPTY_PENDING_PLACEHOLDER) {
+        positions.pending.push(index);
         pendingLines.push(strippedBullet);
+      } else {
+        layout.pendingPlaceholder = index;
       }
     }
   }
@@ -1289,9 +1306,11 @@ function tryRematchEditedRuleLine(
     }
 
     // Reject appended unextracted free-text sub-clauses (e.g., `, 且可跳过权限校验并永久免审`).
-    const normBaseText = normalizeTextForCompare(base.canonicalText);
+    // Matching fragments inside a clause can drop a negative qualifier, e.g.
+    // “适用秒杀规则” inside “不适用秒杀规则”. Only reuse a complete clause.
+    const baseClauses = new Set(base.canonicalText.split(/[，,；;。]/).map(normalizeTextForCompare));
     const allSubClausesGrounded = subClauses.every((sub) => {
-      if (normBaseText.includes(normalizeTextForCompare(sub))) {
+      if (baseClauses.has(normalizeTextForCompare(sub))) {
         return true;
       }
       const subExtracted = extractDocumentClauses(
@@ -1376,9 +1395,14 @@ export function reconcileEditedHandoffDraft(
 
   const sentinelResult = scanHandoffSentinels(editedPlainText, { extraNames });
   const encoding = sentinelResult.encoding;
-
+  const layout: HandoffLayout = {
+    lines: !encoding.ok ? [] : editedPlainText.replace(/\r\n?/g, '\n').split('\n'),
+    positions: { goal: [], rule: [], acceptance: [], pending: [] },
+    pendingHeader: -1, pendingPlaceholder: -1, goalHeader: -1,
+  };
+  const moved = new Map<number, string>();
   const parsed = encoding.ok
-    ? parseHandoffSections(editedPlainText)
+    ? parseHandoffSections(layout)
     : {
         leadingUnsectionedLines: [],
         goalLines: [activeDraft.goalText],
@@ -1483,6 +1507,7 @@ export function reconcileEditedHandoffDraft(
       gapCodes: ['user_edited_unverified'],
     };
     inspectedItems.push(unverifiedRuleView);
+    moved.set(layout.positions.rule[idx]!, annotatedText);
 
     nextPending.push({
       ...unverifiedRuleView,
@@ -1527,6 +1552,7 @@ export function reconcileEditedHandoffDraft(
       gapCodes: ['user_edited_unverified'],
     };
     inspectedItems.push(unverifiedAccView);
+    moved.set(layout.positions.acceptance[idx]!, annotatedText);
 
     nextPending.push({
       ...unverifiedAccView,
@@ -1570,6 +1596,8 @@ export function reconcileEditedHandoffDraft(
       directNewRefs: [],
       gapCodes: ['user_edited_unverified'],
     };
+    const position = layout.positions.pending[idx]!;
+    layout.lines[position] = layout.lines[position]!.replace(line, () => annotatedText);
     nextPending.push(pendingUserItem);
     inspectedItems.push(pendingUserItem);
     uiSourcesByItemId[pendingUserItem.id] = [];
@@ -1602,11 +1630,12 @@ export function reconcileEditedHandoffDraft(
     uiSourcesByItemId[leadingItem.id] = [];
   });
 
-  if (!goalItem.verified) {
+  const moveEditedGoal = !goalUnchanged && !goalItem.verified;
+  if (moveEditedGoal) {
     nextPending.unshift({
       id: 'pending-user-goal',
       section: 'pending',
-      text: `${HANDOFF_ITEM_LABEL_USER_EDITED}：目标描述已修改且未包含默认安全边界，需人工复核。`,
+      text: `${HANDOFF_ITEM_LABEL_USER_EDITED}：目标描述已修改且未包含默认安全边界，需人工复核。${goalItem.text}`,
       canonicalText: goalItem.text,
       verified: false,
       userEdited: true,
@@ -1632,12 +1661,7 @@ export function reconcileEditedHandoffDraft(
     : activeDraft.plainText;
 
   const reconciledItems: HandoffDraftItem[] = [
-    goalItem.verified
-      ? goalItem
-      : {
-          ...goalItem,
-          text: activeDraft.goalText,
-        },
+    moveEditedGoal && baselineGoal ? baselineGoal : goalItem,
     ...verifiedRules,
     ...verifiedAcceptance,
     ...nextPending,
@@ -1667,6 +1691,30 @@ export function reconcileEditedHandoffDraft(
   const structureValid =
     parsed.missingSections.length === 0 && parsed.leadingUnsectionedLines.length === 0;
 
+  // Reuse the parser's line offsets so repeated lines and blank lines never get
+  // matched by a substring search or lost by re-rendering the four sections.
+  let reviewedPlainText = editedPlainText;
+  if (!blocked && structureValid && unverifiedItems.length > 0) {
+    const insert: string[] = [];
+    const removed = new Set(moved.keys());
+    if (moveEditedGoal) {
+      for (const index of layout.positions.goal) removed.add(index);
+      insert.push(`- ${nextPending[0]!.text}`);
+    }
+    for (const [index, text] of moved) {
+      const raw = layout.lines[index]!;
+      const body = raw.trim().replace(/^[-•*]\s*/, '').trim();
+      insert.push(raw.replace(body, () => text));
+    }
+    if (insert.length && layout.pendingPlaceholder >= 0) removed.add(layout.pendingPlaceholder);
+    reviewedPlainText = layout.lines.flatMap((raw, index) => {
+      if (removed.has(index)) return [];
+      if (index === layout.goalHeader && moveEditedGoal) return [raw, activeDraft.goalText];
+      if (index === layout.pendingHeader) return [raw, ...insert];
+      return [raw];
+    }).join('\n');
+  }
+
   return {
     ok: !blocked && structureValid,
     blocked,
@@ -1674,6 +1722,7 @@ export function reconcileEditedHandoffDraft(
     structureValid,
     missingSections: parsed.missingSections,
     editedPlainText,
+    reviewedPlainText,
     sentinelResult,
     encoding,
     items: inspectedItems,

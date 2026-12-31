@@ -327,10 +327,10 @@ function buildFourTupleForSpec(
 } {
   const orderLabel = ORDER_LABELS[spec.orderType];
   const mins = spec.elapsedMinutes;
-  const thresholdMins =
-    assessment.thresholdSeconds !== null ? Math.round(assessment.thresholdSeconds / 60) : null;
-  const remainingMins =
-    assessment.remainingSeconds !== null ? Math.round(assessment.remainingSeconds / 60) : null;
+  const duration = (seconds: number) =>
+    seconds % 60 === 0 ? `${seconds / 60} 分钟` : `${seconds} 秒`;
+  const threshold = assessment.thresholdSeconds === null ? '待核' : duration(assessment.thresholdSeconds);
+  const remaining = assessment.remainingSeconds === null ? '待核' : duration(assessment.remainingSeconds);
 
   if (!assessment.determinable) {
     const gapSummary = assessment.missingConditions
@@ -375,7 +375,7 @@ function buildFourTupleForSpec(
   if (assessment.thresholdMatched) {
     return {
       expectedOutcome: 'close_order',
-      precondition: `${orderLabel}自下单创建起（${assessment.origin ?? 'order_created'}）经过 ${mins} 分钟（${formatOpText(assessment.op)} ${thresholdMins ?? mins} 分钟阈值），先查支付已确认未付（unpaid_confirmed）`,
+      precondition: `${orderLabel}自下单创建起（${assessment.origin ?? 'order_created'}）经过 ${mins} 分钟（${formatOpText(assessment.op)} ${threshold}阈值），先查支付已确认未付（unpaid_confirmed）`,
       action: '在到期边界先查询支付结果，确认未付后执行超时关单',
       expected: `允许生成关闭订单预期（剩余等待时间 ${assessment.remainingSeconds ?? 0}s，不外推其他订单类型）`,
     };
@@ -383,9 +383,9 @@ function buildFourTupleForSpec(
 
   return {
     expectedOutcome: 'keep_waiting',
-    precondition: `${orderLabel}自下单创建起（${assessment.origin ?? 'order_created'}）经过 ${mins} 分钟（未达 ${formatOpText(assessment.op)} ${thresholdMins ?? 30} 分钟阈值），当前确认未付（unpaid_confirmed）`,
+    precondition: `${orderLabel}自下单创建起（${assessment.origin ?? 'order_created'}）经过 ${mins} 分钟（未达 ${formatOpText(assessment.op)} ${threshold}阈值），当前确认未付（unpaid_confirmed）`,
     action: `在创建后第 ${mins} 分钟触发超时核查`,
-    expected: `继续等待，不关闭订单（可回到旧稿与会议 ${thresholdMins ?? 30} 分钟依据，距离阈值仍剩 ${remainingMins ?? 0} 分钟）`,
+    expected: `继续等待，不关闭订单（可回到旧稿与会议 ${threshold}依据，距离阈值仍剩 ${remaining}）`,
   };
 }
 
@@ -997,10 +997,22 @@ export function buildBenchmarkTestCases(
 ): TestCaseSuiteResult {
   const evidenceContext = prepareThreeWayEvidence(input);
   const scenarios = input.scenarios ?? BENCHMARK_SCENARIO_SPECS;
-
-  const builtCases = scenarios.map((spec) =>
-    buildSingleAcceptanceCase(evidenceContext, spec, input.draftVersion),
-  );
+  // Default examples describe the expiry check, not a fixed point before it.
+  // Preserve caller-specified trial times and never infer a deadline from a gap.
+  const deadline = !input.scenarios && assessScenarioEvidence(evidenceContext, {
+    orderType: 'seckill', paymentState: 'unpaid_confirmed', elapsedMinutes: 0,
+    draftVersion: input.draftVersion,
+  });
+  const expiryMinute = deadline && deadline.determinable && deadline.thresholdSeconds !== null &&
+    (deadline.op === 'gte' || deadline.op === 'gt')
+    ? Math.ceil((deadline.thresholdSeconds + (deadline.op === 'gt' ? 1 : 0)) / 60)
+    : null;
+  const builtCases = scenarios.map((spec) => {
+    const trial = spec.orderType === 'seckill' && expiryMinute !== null
+      ? { ...spec, elapsedMinutes: expiryMinute }
+      : spec;
+    return buildSingleAcceptanceCase(evidenceContext, trial, input.draftVersion);
+  });
   const allRaw: AcceptanceTestCaseInput[] = [
     ...builtCases,
     ...(input.extraCases ?? []),

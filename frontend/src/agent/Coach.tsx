@@ -33,6 +33,7 @@ export interface CoachProps {
   requiresExplicitPickPending?: boolean;
   hideStudySources?: boolean;
   onJumpToSource?: (ref: QuizEvidenceRef) => void;
+  onVerifySource?: () => Promise<boolean>;
 }
 
 function formatOffsetMs(ms: number): string {
@@ -53,10 +54,13 @@ export const Coach: React.FC<CoachProps> = ({
   requiresExplicitPickPending = false,
   hideStudySources = false,
   onJumpToSource,
+  onVerifySource,
 }) => {
   const [internalUtterance, setInternalUtterance] = useState<StudySourceUtterance | null>(null);
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
   const [j4Notice, setJ4Notice] = useState<string | null>(null);
+  const studyRevision = useRef(0);
+  const [checkingKey, setCheckingKey] = useState<string | null>(null);
 
   const effectiveScopeKey = scopeKey ?? lineageResult?.scopeKey ?? '';
   const activeUtterance = studyUtterance !== undefined ? studyUtterance : internalUtterance;
@@ -68,6 +72,8 @@ export const Coach: React.FC<CoachProps> = ({
     if (prevScopeRef.current !== effectiveScopeKey || prevTopicRef.current !== topic) {
       prevScopeRef.current = effectiveScopeKey;
       prevTopicRef.current = topic;
+      studyRevision.current += 1;
+      setCheckingKey(null);
       setInternalUtterance(null);
       setSelectedOption(null);
       setJ4Notice(null);
@@ -100,6 +106,8 @@ export const Coach: React.FC<CoachProps> = ({
   }, [card, selectedOption]);
 
   const handleReset = () => {
+    studyRevision.current += 1;
+    setCheckingKey(null);
     setSelectedOption(null);
     setJ4Notice(null);
   };
@@ -156,13 +164,25 @@ export const Coach: React.FC<CoachProps> = ({
         <StudySources
           selectedMeetings={selectedMeetings}
           topic={topic}
-          selectedUtteranceKey={activeUtterance?.key ?? null}
+          selectedUtteranceKey={checkingKey ?? activeUtterance?.key ?? null}
           api={api ?? undefined}
           fetchMeetingSegments={fetchMeetingSegments}
-          onSelectStudyUtterance={(utt) => {
-            setInternalUtterance(utt);
+          onSelectStudyUtterance={async (utt) => {
+            const revision = ++studyRevision.current;
             setSelectedOption(null);
             setJ4Notice(null);
+            // Keep the pending key under the bookmark subscription while the snapshot is re-read.
+            if (utt && onVerifySource) {
+              setInternalUtterance(null);
+              setCheckingKey(utt.key);
+              const verified = await onVerifySource();
+              if (revision !== studyRevision.current) return;
+              setCheckingKey(null);
+              if (!verified) return;
+            } else {
+              setCheckingKey(null);
+            }
+            setInternalUtterance(utt);
           }}
         />
       ) : null}
@@ -191,7 +211,11 @@ export const Coach: React.FC<CoachProps> = ({
                   role="radio"
                   aria-checked={checked}
                   data-testid={`w30-coach-option-${idx}`}
-                  onClick={() => setSelectedOption(idx)}
+                  onClick={async () => {
+                    const revision = studyRevision.current;
+                    if (onVerifySource && !(await onVerifySource())) return;
+                    if (revision === studyRevision.current) setSelectedOption(idx);
+                  }}
                   className={`block w-full rounded-md border px-3 py-2 text-left text-xs transition ${
                     checked
                       ? 'border-sky-600 bg-sky-100 font-medium text-sky-900'

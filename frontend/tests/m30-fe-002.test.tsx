@@ -83,6 +83,26 @@ function permutations<T>(arr: readonly T[]): T[][] {
 }
 
 describe('M30-FE-002 cross-meeting decision lineage engine and Timeline', () => {
+  it.each<[string, string, string | undefined]>([
+    ['撤回普通订单付款时限15分钟。', 'current', 'uncertain'],
+    ['普通订单付款时限从15分钟改为10分钟。', 'current', 'uncertain'],
+    ['决定普通订单付款时限从15分钟改为10分钟。', 'current', 'uncertain'],
+    ['普通订单付款时限从30分钟改为10分钟。', 'superseded', 'current'],
+    ['撤回普通订单付款时限30分钟。', 'withdrawn', undefined],
+  ])('binds an explicit predecessor by value in %s', (text, oldState, newState) => {
+    const m = makeLoadedMeeting('m1', '合成会议', '2026-12-28T10:00:00Z', '2026-12-28T10:30:00Z', [
+      makeUtt('m1', 'u1', '决定普通订单付款时限为30 分钟。', 1000),
+      makeUtt('m1', 'u2', text, 2000),
+    ]);
+    const {entries} = buildCrossMeetingLineage({selectedMeetings: [m], topic: '', currentMeetingId: 'm1'});
+    expect(entries[0]?.state).toBe(oldState);
+    expect(entries[1]?.state).toBe(newState);
+    if (newState === 'uncertain') {
+      expect(entries[1]?.caution).toContain('前驱');
+      expect(entries[0]?.citations.map((c) => c.utterance_id)).toEqual(['u1']);
+    }
+  });
+
   it('W30-04-01: 6 selection orders x 2 broad/narrow topics keep Dec 21 withdrawn and only Dec 28 active', () => {
     const m21 = makeLoadedMeeting(
       'm-20261221',

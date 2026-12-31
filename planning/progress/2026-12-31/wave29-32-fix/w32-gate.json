@@ -1,0 +1,23 @@
+{
+  "ok": true,
+  "gate": "w32_gate",
+  "scorer": {
+    "ok": true,
+    "report_validation": {
+      "ok": true,
+      "schema": "w32.gate.report.v1",
+      "ui_records_checked": 51,
+      "sentinel_categories_checked": 10,
+      "backend_variants_checked": 7,
+      "frozen_cp311": "NOT_EXECUTED",
+      "frozen_cp313": "NOT_EXECUTED"
+    },
+    "mutations": {
+      "ok": true,
+      "total_mutations": 39,
+      "caught_mutations": 39,
+      "missed_mutations": [],
+      "catch_rate": 1.0
+    }
+  }
+}

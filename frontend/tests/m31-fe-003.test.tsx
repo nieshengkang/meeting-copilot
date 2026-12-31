@@ -246,6 +246,31 @@ describe('M31-FE-003 (W31-06-01..04) R&D Impact Assessment & Non-Proof Presentat
     assertCleanAssessment(assessment, container.textContent ?? '');
   });
 
+  it('R07 quotes current excerpts without assuming a benchmark value, scope or version', () => {
+    const { mat, rows } = loadW29Fixture();
+    const { v1, v3, v4 } = mat.documents;
+    function basis(newDoc: DocInput) {
+      const suite = buildBenchmarkTestCases({ oldDoc: v1, meetingUtterances: rows, newDoc });
+      return evaluateImpactAssessment({
+        evidenceContext: suite.evidenceContext, cases: suite.cases, materialStatus: 'unavailable',
+      }).items[0].ruleBasis;
+    }
+    expect(basis(v3).summary).toContain('待核对');
+    expect(basis(v3).directRefs.some((r) => r.role === 'new_doc' && r.quote.includes('订单 15 分钟'))).toBe(true);
+    v4.chunks[0].content = v4.chunks[0].content.replace('15 分钟', '20 分钟');
+    expect(basis(v4).summary).toContain('待核对');
+    rows[2].text = rows[2].text.replace('15 分钟', '20 分钟');
+    const aligned = basis(v4);
+    expect(aligned.summary).toContain('满 20 分钟');
+    expect(aligned.summary).not.toContain('15 分钟');
+    expect(aligned.directRefs.filter((r) => r.id === v4.chunks[0].chunk_id)).toHaveLength(2);
+    for (const item of evaluateImpactAssessment({ materialStatus: 'unavailable' }).items) {
+      expect(item.ruleBasis.directRefs).toEqual([]);
+      expect(item.ruleBasis.summary).toMatch(/^待核对：.*？$/);
+      expect(JSON.stringify(item)).not.toMatch(/15 分钟|30 分钟|15m\/30m/);
+    }
+  });
+
   it('W31-06-01: clamps oversized snippets to <=7 lines and <=1200 UTF-16 chars without splitting surrogate pairs or leaking paths', () => {
     const suite = buildSuiteForV4();
     const longFiller = 'a'.repeat(1190) + '\uD83D\uDE80' + 'b'.repeat(50);
@@ -371,7 +396,8 @@ describe('M31-FE-003 (W31-06-01..04) R&D Impact Assessment & Non-Proof Presentat
         onRebuildNoCodeChecklist={onRebuild}
       />,
     );
-    expect(screen.getByTestId('w31-impact-col-rule-basis')).toHaveTextContent('v3 未限定适用订单对象');
+    expect(screen.getByTestId('w31-impact-col-rule-basis')).toHaveTextContent('待核对');
+    expect(screen.getByTestId('w31-impact-col-rule-basis')).not.toHaveTextContent('v3 未限定适用订单对象');
     expect(screen.getByTestId('w31-impact-no-code')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('w31-impact-rebuild-btn'));
     expect(onRebuild).toHaveBeenCalledTimes(1);

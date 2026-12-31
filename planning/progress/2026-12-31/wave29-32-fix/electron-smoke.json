@@ -1,0 +1,27 @@
+{
+  "electron": "34.5.8",
+  "hostRevocations": 2,
+  "rendererRevocations": 2,
+  "results": [
+    {
+      "mode": "w31",
+      "hidden": true,
+      "focused": false,
+      "codeVisibleBefore": true,
+      "codeClearedAfter": true,
+      "filenameCleared": true,
+      "lineCleared": true,
+      "businessEvidenceRetained": true
+    },
+    {
+      "mode": "combined",
+      "hidden": true,
+      "focused": false,
+      "codeVisibleBefore": true,
+      "codeClearedAfter": true,
+      "filenameCleared": true,
+      "lineCleared": true,
+      "businessEvidenceRetained": true
+    }
+  ]
+}
