@@ -25,7 +25,7 @@ import type {
 import type { DraftVersion } from './scenarios';
 import type { AcceptanceTestCase } from './testCases';
 import {
-  dedupeDirectEvidenceRefs,
+  makeEvidenceRefKey,
   isDirectEvidenceRefValid,
   isEvidenceRefReachable,
   normalizeDirectEvidenceRef,
@@ -199,7 +199,7 @@ interface CategoryMetadata {
 const CATEGORY_METADATA: Record<AgentMaterialCategory, CategoryMetadata> = {
   timeout_constant: {
     label: '期限常量',
-    shortBusinessCue: '核查普通 30 分钟 / 秒杀 15 分钟阈值、起算点与比较符',
+    shortBusinessCue: '核查不同订单的时限、起算点与比较符',
     verificationChecklist: [
       {
         id: 'verify-timeout-entry',
@@ -213,14 +213,14 @@ const CATEGORY_METADATA: Record<AgentMaterialCategory, CategoryMetadata> = {
         dimension: '异步回调事务一致性',
         title: '核查计时起点、比较边界与支付回调并发锁',
         detail:
-          '核对是否严格自下单创建起（order_created）按 >= 15m/30m 边界判定，以及与支付异步回调并发到达时的行锁与幂等状态流转。',
+          '计时起点、时限和是否包含等号与所选材料一致吗？支付回调并发到达时如何保证幂等？',
       },
       {
         id: 'verify-timeout-flag',
         dimension: '特性开关与灰度配置',
         title: '核查秒杀活动隔离开关与存量订单切换配置',
         detail:
-          '核对 15 分钟规则仅对本次秒杀生效的开关条件、配置中心动态值覆盖，以及活动前存量未付订单的灰度切换策略。',
+          '不同订单适用的配置是否隔离？活动前的存量订单如何切换时限？',
       },
     ],
   },
@@ -233,14 +233,14 @@ const CATEGORY_METADATA: Record<AgentMaterialCategory, CategoryMetadata> = {
         dimension: '生产调用入口',
         title: '核查关单主链路与补偿任务是否必经查单步骤',
         detail:
-          '确认生产关单入口、重试任务及人工兜底路径在关闭订单前均强制调用支付状态查询，不存在跳过查单的旁路分支。',
+          '生产关单入口、重试任务及人工兜底路径是否都需要查询支付状态？调用顺序是什么？',
       },
       {
         id: 'verify-payment-tx',
         dimension: '异步回调事务一致性',
         title: '核查回调延迟已付款优先保护与未知态重试边界',
         detail:
-          '确认查到支付成功（paid）立即终止关单并保留订单；若查询仍为处理中（payment_unknown）不得直接关单，须核对重试次数、间隔与事务一致性。',
+          '查到支付成功时如何处理关单？查询结果未知时是否重试，如何设置次数、间隔并保证事务一致性？',
       },
       {
         id: 'verify-payment-flag',
@@ -260,7 +260,7 @@ const CATEGORY_METADATA: Record<AgentMaterialCategory, CategoryMetadata> = {
         dimension: '生产调用入口',
         title: '核查释放库存是否仅在确认关单成功后触发',
         detail:
-          '确认库存释放函数仅挂载在订单状态成功流转为关闭之后的生产调用入口，且未付款拦截与已支付保护路径不会误触释库存。',
+          '库存释放发生在关单前还是关单成功后？如何避免在已付款路径误释放库存？',
       },
       {
         id: 'verify-inventory-tx',
@@ -715,9 +715,10 @@ function inferDraftVersion(input: EvaluateImpactAssessmentInput): DraftVersion {
 function extractDirectRefsForCategory(
   category: AgentMaterialCategory,
   ctx: ThreeWayEvidenceContext | undefined,
-  cases: readonly AcceptanceTestCase[] | undefined,
 ): DirectEvidenceRef[] {
-  const raw: DirectEvidenceRef[] = [];
+  // A single chunk can contain separate timeouts or opposing sentences.
+  // Retain each distinct excerpt, but never promote unrelated case citations.
+  const raw = new Map<string, DirectEvidenceRef>();
 
   if (ctx) {
     const collectRole = (
@@ -748,7 +749,7 @@ function extractDirectRefsForCategory(
             isDirectEvidenceRefValid(normalized, ctx.weakClueIds) &&
             isEvidenceRefReachable(normalized, ctx)
           ) {
-            raw.push(normalized);
+            raw.set(JSON.stringify([makeEvidenceRefKey(normalized), normalized.quote]), normalized);
           }
         }
       }
@@ -759,37 +760,7 @@ function extractDirectRefsForCategory(
     collectRole(ctx.newClauses, 'direct_doc');
   }
 
-  if (cases) {
-    for (const tc of cases) {
-      const relevant =
-        (category === 'timeout_constant' &&
-          (tc.purposeKey.includes('timeout') ||
-            tc.purposeKey.includes('unpaid') ||
-            tc.purposeKey.includes('expired') ||
-            tc.purposeKey.includes('stock') ||
-            tc.expectedOutcome === 'keep_waiting' ||
-            tc.expectedOutcome === 'close_order')) ||
-        (category === 'payment_status_query' &&
-          (tc.purposeKey.includes('payment') ||
-            tc.purposeKey.includes('callback') ||
-            tc.purposeKey.includes('paid') ||
-            tc.expectedOutcome === 'keep_order' ||
-            tc.expectedOutcome === 'close_order')) ||
-        (category === 'inventory_release' &&
-          (tc.expected.includes('库存') ||
-            tc.action.includes('库存') ||
-            tc.expectedOutcome === 'close_order'));
-
-      if (!relevant) continue;
-      for (const r of tc.mergedEvidenceRefs) {
-        if (!isDirectEvidenceRefValid(r, ctx?.weakClueIds)) continue;
-        if (ctx && !isEvidenceRefReachable(r, ctx)) continue;
-        raw.push(r);
-      }
-    }
-  }
-
-  return dedupeDirectEvidenceRefs(raw);
+  return [...raw.values()];
 }
 
 function findRelatedCaseIds(
@@ -833,36 +804,35 @@ function buildRuleBasis(
   cases: readonly AcceptanceTestCase[] | undefined,
 ): ImpactRuleBasis {
   const meta = CATEGORY_METADATA[category];
-  const directRefs = extractDirectRefsForCategory(category, ctx, cases);
+  const directRefs = extractDirectRefsForCategory(category, ctx);
   const relatedCaseIds = findRelatedCaseIds(category, cases);
   const missingRuleNotes: string[] = [];
+  const questions: Record<AgentMaterialCategory, string> = {
+    timeout_constant: '哪些订单适用此时限？从何时开始计时，达到时限是否立即关单？',
+    payment_status_query: '关单前是否需要查支付？已付和结果未知时各如何处理？',
+    inventory_release: '何时释放库存？关单失败时如何处理？',
+  };
 
-  let summary = '';
-  if (category === 'timeout_constant') {
-    if (draftVersion === 'v3') {
-      summary =
-        '当前草稿为 v3：仅笼统写入 15 分钟未付款关闭，未区分秒杀与普通订单适用范围，且缺少存量订单切换规则。';
-      missingRuleNotes.push('v3 未限定适用订单对象（missing_scope_subject），不可默认覆盖普通订单 30 分钟规则。');
+  // Quote the current document, including its conditions and polarity. Never
+  // infer an agreed rule from a version label or the benchmark scenarios.
+  const excerpts = directRefs.filter((ref) => ref.role === 'new_doc');
+  const meeting = directRefs.some((ref) => ref.role === 'meeting');
+  let summary = '待核对：' + questions[category];
+  if (excerpts.length > 0 && ctx) {
+    const timeout = ctx.compareResult.items.find((item) => item.topicKey === 'timeout_scope');
+    const incompleteTimeout = category === 'timeout_constant' && timeout?.verdict !== 'verified';
+    const quotes = [...new Set(excerpts.map((ref) => ref.quote))];
+    if (meeting && !incompleteTimeout) {
+      const shortQuotes = quotes.slice(0, 2).map((text) => '「' + text + '」').join('、');
+      summary = shortQuotes.length <= 200
+        ? '新稿原文：' + shortQuotes + (quotes.length > 2 ? '（其余见下方出处）' : '')
+        : '新稿与会议均有相关原文，请逐条核对下方出处。';
+    } else if (!meeting) {
+      missingRuleNotes.push('未找到对应的会议直接依据，请核对新稿与会议原文。');
+    } else if (timeout?.status === 'conflict') {
+      missingRuleNotes.push('时限条款存在冲突，请核对各方适用对象与条件。');
     } else {
-      summary =
-        'v4 规则依据：本次秒杀活动订单自下单创建起满 15 分钟、普通订单保持 30 分钟；存量未付订单切换时限仍待补充。';
-      missingRuleNotes.push('活动前存量订单（stock）切换时点与沿用策略仍处于待补充状态。');
-    }
-  } else if (category === 'payment_status_query') {
-    if (draftVersion === 'v3') {
-      summary =
-        '当前草稿为 v3：缺少「关单前先查询支付结果」步骤；须依会议决议补齐先查支付与已付款优先保留依据。';
-      missingRuleNotes.push('v3 缺失关单前查支付步骤（missing_payment_check_step）。');
-    } else {
-      summary =
-        'v4 规则依据：到期后须先查询支付结果，确认未付方可关单；已付款订单优先保留，支付态未知禁止直接关闭（待补重试规则）。';
-      missingRuleNotes.push('支付结果未知（payment_unknown）的重试次数、间隔与最长等待时间仍待补充。');
-    }
-  } else {
-    summary =
-      '规则依据：须在确认未付且完成关单动作之后再执行库存释放；现有文档与会议纪要未写明异步延迟与失败回滚细节（immediacy 保持未指定）。';
-    if (draftVersion === 'v3') {
-      missingRuleNotes.push('v3 未前置查支付步骤且未限定订单范围，存在误关单连带误释库存风险。');
+      missingRuleNotes.push('请核对订单适用范围、时限、起算点和比较条件。');
     }
   }
 

@@ -26,7 +26,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DocInput, MeetingUtteranceInput } from '../src/review/agent/clauses';
 import { IMPACT_NON_PROOF_DISCLAIMER } from '../src/review/agent/impact';
@@ -1182,6 +1182,153 @@ describe('M31-INT-001: Wave 31 Batch IV End-to-End Integration', () => {
         expect(src).not.toMatch(/localStorage|sessionStorage|indexedDB/);
         expect(src).not.toMatch(/from\s+['"](?:electron|fs|node:fs|child_process|node:child_process)['"]/);
       }
+    });
+  });
+
+  describe('Review regressions for live selection and material ownership', () => {
+    const fileProps = {
+      agentBuildEnabled: true, auditBuildEnabled: true, lineageBuildEnabled: true,
+      validationBuildEnabled: true, localFilesBuildEnabled: true,
+    };
+
+    it.each(['pick', 'authorize', 'match'] as const)(
+      'R08 host invalidation drops a late %s response and does not re-open the preview',
+      async (step) => {
+        const mock = makeBridgeMock();
+        attachAgentMaterialBridge(mock.bridge);
+        let resume!: () => void;
+        const gate = new Promise<void>((resolve) => { resume = resolve; });
+        const delay = async <T,>(call: Promise<T>) => {
+          const value = await call;
+          await gate;
+          return value;
+        };
+        if (step === 'pick') mock.bridge.pick = (req) => delay(mock.pick(req));
+        if (step === 'authorize') mock.bridge.authorize = (req) => delay(mock.authorize(req));
+        if (step === 'match') mock.bridge.match = (req) => delay(mock.match(req));
+        const materials = buildInitialFlowMaterials(loadW29Fixture());
+        render(<ValidationFlow initialMaterials={materials} initialStage="materials" {...fileProps} />);
+        fireEvent.click(screen.getByTestId('w31-material-pick-btn'));
+        if (step !== 'pick') {
+          fireEvent.click(await screen.findByTestId('w31-material-authorize-btn'));
+        }
+        await waitFor(() => expect(mock[step]).toHaveBeenCalledTimes(1));
+        fireEvent(window, new Event('w31-materials-revoked'));
+        await act(async () => { resume(); await gate; });
+        expect(mock.revoke).toHaveBeenCalled();
+        expect(screen.getByTestId('w31-validation-flow')).toHaveAttribute('data-material-status', 'revoked');
+        expect(screen.queryByTestId('w31-material-preview-panel')).toBeNull();
+        expect(screen.queryByTestId('w31-material-authorized-summary')).toBeNull();
+        if (step !== 'match') expect(mock.match).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByTestId('w31-flow-tab-impact'));
+        expect(screen.getByTestId('w31-impact-panel')).not.toHaveTextContent('orderClose.ts');
+        expect(screen.getByTestId('w31-impact-no-code')).toBeInTheDocument();
+      },
+    );
+
+    it('R08 tolerates native picker blur but purges an already displayed match on host revocation', async () => {
+      const mock = makeBridgeMock();
+      attachAgentMaterialBridge(mock.bridge);
+      render(<ValidationFlow initialMaterials={buildInitialFlowMaterials(loadW29Fixture())}
+        initialStage="materials" {...fileProps} />);
+      fireEvent.click(screen.getByTestId('w31-material-pick-btn'));
+      fireEvent(window, new Event('blur'));
+      fireEvent.click(await screen.findByTestId('w31-material-authorize-btn'));
+      expect(await screen.findByTestId('w31-impact-match-line-0')).toHaveTextContent('14');
+      fireEvent(window, new Event('w31-materials-revoked'));
+      expect(screen.queryByTestId('w31-impact-match-line-0')).toBeNull();
+      expect(screen.getByTestId('w31-impact-panel')).not.toHaveTextContent('orderClose.ts');
+      expect(screen.getByTestId('w31-impact-panel')).not.toHaveTextContent('SECKILL_ORDER_TIMEOUT_MINUTES');
+      expect(screen.getByTestId('w31-impact-col-rule-basis')).toHaveTextContent('满 15 分钟');
+    });
+
+    it('R09 switching in the simulator never attributes v4 evidence to v3, even on manual rebuild', () => {
+      const mock = makeBridgeMock();
+      attachAgentMaterialBridge(mock.bridge);
+      render(<ValidationFlow initialMaterials={buildInitialFlowMaterials(loadW29Fixture())}
+        initialStage="counter" {...fileProps} />);
+      fireEvent.click(screen.getByTestId('ce-draft-v3'));
+      expect(screen.getByTestId('ce-draft-v3')).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByTestId('w31-locked-draft-badge')).toHaveTextContent('v3');
+      fireEvent.click(screen.getByTestId('w31-flow-tab-materials'));
+      expect(screen.getByTestId('w31-material-pick-btn')).toBeDisabled();
+      fireEvent.click(screen.getByTestId('w31-flow-tab-impact'));
+      fireEvent.click(screen.getByTestId('w31-impact-rebuild-btn'));
+      expect(screen.getByTestId('w31-impact-col-rule-basis')).not.toHaveTextContent('满 15 分钟');
+      fireEvent.click(screen.getByTestId('w31-draft-v4'));
+      expect(screen.getByTestId('w31-impact-col-rule-basis')).toHaveTextContent('满 15 分钟');
+    });
+
+    it('R02/R07 loads selected local API documents only on submit and clears evidence on version drift', async () => {
+      const fixture = loadW29Fixture();
+      const kb = { id: 'kb_order_01', name: '评审库', enabled: true };
+      const meeting = {
+        id: 'mtg_w29_syn_001', offset: 0, title: '订单规则评审', status: 'ended', source_mode: 'live',
+        started_at: '2025-02-01T10:00:00Z', ended_at: '2025-02-01T10:30:00Z',
+        duration_s: 1800, utterance_count: fixture.rows.length, speaker_count: 2, segment_count: 1, has_summary: false,
+      };
+      const docs = Object.values(fixture.mat.documents).map((d) => ({
+        id: d.doc_id, kb_id: kb.id, version: d.version, filename: d.version + '.md', file_ext: '.md',
+        chunk_count: d.chunks.length, file_size: 500, status: 'ready' as const, enabled: true,
+        created_at: '', updated_at: '', error_message: '',
+      }));
+      const bodies: string[] = [];
+      let drift = false;
+      let taskCount = 0;
+      const api = new LocalCoreApiClient({
+        baseUrl: 'http://127.0.0.1:18080', token: 'synthetic',
+        fetchFn: async (url, init) => {
+          const path = new URL(String(url)).pathname;
+          const reply = (value: unknown, status = 200) =>
+            new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } });
+          if (path.endsWith('/kbs')) return reply({ items: [kb] });
+          if (path.endsWith('/documents')) return reply({ items: docs });
+          if (path.endsWith('/meetings')) return reply({ items: [meeting], total: 1 });
+          if (path.endsWith('/utterances')) return reply({ items: fixture.rows });
+          const meta = docs.find((d) => path.endsWith('/documents/' + d.id));
+          if (meta) {
+            bodies.push(meta.id);
+            const doc = Object.values(fixture.mat.documents).find((d) => d.doc_id === meta.id)!;
+            return reply({
+              document: drift ? { ...meta, version: 'v5' } : meta,
+              chunks: doc.chunks.map(({ chunk_id, ...chunk }) => ({ id: chunk_id, ...chunk })),
+            });
+          }
+          const body = JSON.parse(String(init?.body ?? '{}'));
+          const task = { task_id: HEX32_A, generation: body.generation };
+          if (path.endsWith('/tasks') && body.kind === 'validation') {
+            taskCount++;
+            return reply({ ...task, snapshot: body.snapshot, state: 'RUNNING' }, 201);
+          }
+          if (path.endsWith('/candidates')) return reply({ ...task, state: 'DONE' });
+          return reply({ ...task, state: 'CANCELLED' });
+        },
+      });
+      const onSelectKb = vi.fn();
+      const { items } = await api.listKnowledgeBases();
+      render(<ValidationFlow api={api} knowledgeBases={items} meetings={[meeting]}
+        documents={docs} onSelectKb={onSelectKb} />);
+      const change = (name: string, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
+      change('知识库', kb.id);
+      expect(onSelectKb).toHaveBeenCalledWith(kb.id);
+      change('主会定稿', meeting.id);
+      change('会前旧稿', fixture.mat.documents.v1.doc_id);
+      change('会后新稿', fixture.mat.documents.v4.doc_id);
+      expect(bodies).toEqual([]);
+      fireEvent.click(screen.getByRole('button', { name: '开始三方核查' }));
+      await waitFor(() => expect(screen.getByTestId('w31-task-status')).toHaveTextContent('ready'));
+      expect(taskCount).toBe(1);
+      expect(bodies).toEqual([fixture.mat.documents.v1.doc_id, fixture.mat.documents.v4.doc_id]);
+      fireEvent.click(screen.getByTestId('w31-flow-tab-impact'));
+      expect(screen.getByTestId('w31-impact-col-rule-basis')).toHaveTextContent('满 15 分钟');
+      fireEvent.click(screen.getByTestId('w31-flow-tab-materials'));
+      change('会后新稿', fixture.mat.documents.v3.doc_id);
+      drift = true;
+      fireEvent.click(screen.getByRole('button', { name: '开始三方核查' }));
+      await waitFor(() => expect(screen.getByTestId('w31-task-status')).toHaveTextContent('stale'));
+      expect(taskCount).toBe(1);
+      fireEvent.click(screen.getByTestId('w31-flow-tab-impact'));
+      expect(screen.getByTestId('w31-impact-col-rule-basis')).not.toHaveTextContent('满 15 分钟');
     });
   });
 

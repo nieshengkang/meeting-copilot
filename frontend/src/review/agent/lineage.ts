@@ -861,6 +861,12 @@ function scopeMatchesForWithdrawal(candidate: InternalEntry, withdrawScope: stri
   return candidate.scopeQualifier === withdrawScope;
 }
 
+function matchesPredecessorValue(entry: InternalEntry, expected: string): boolean {
+  if (!expected) return true;
+  const canonical = (value: string) => normalizeValueText(value).replace(/(\d)\s+(?=[^\d\s])/g, '$1');
+  return canonical(entry.valueText) === canonical(expected);
+}
+
 function formatSummary(entry: InternalEntry): string {
   const scopePart = entry.scopeQualifier ? `【${entry.scopeQualifier}】` : '';
   const subjectPart = entry.subjectKey || '未指明议题';
@@ -1284,7 +1290,8 @@ export function buildCrossMeetingLineage(options: BuildLineageOptions): LineageB
             e.originSrc.absTimeMs === src.absTimeMs &&
             e.originSrc.speechId !== src.speechId &&
             (!clause.subjectKey || e.subjectKey === clause.subjectKey) &&
-            scopeMatchesForWithdrawal(e, clause.scopeQualifier),
+            scopeMatchesForWithdrawal(e, clause.scopeQualifier) &&
+            matchesPredecessorValue(e, clause.valueText),
         );
         if (sameInstantMatches.length > 0) {
           const allPeersSrc = [...sameInstantMatches.map((p) => p.originSrc), src];
@@ -1326,7 +1333,8 @@ export function buildCrossMeetingLineage(options: BuildLineageOptions): LineageB
             Number.isFinite(src.absTimeMs) &&
             e.originSrc.absTimeMs < src.absTimeMs &&
             (!clause.subjectKey || e.subjectKey === clause.subjectKey) &&
-            scopeMatchesForWithdrawal(e, clause.scopeQualifier),
+            scopeMatchesForWithdrawal(e, clause.scopeQualifier) &&
+            matchesPredecessorValue(e, clause.valueText),
         );
         if (matches.length === 1) {
           const target = matches[0]!;
@@ -1376,11 +1384,12 @@ export function buildCrossMeetingLineage(options: BuildLineageOptions): LineageB
         continue;
       }
 
-      if (clause.kind === 'changed') {
+      if (clause.kind === 'changed' || (clause.kind === 'decided' && clause.fromValue)) {
         const sameKeyOpen = getOpenEntries().filter(
           (e) =>
             e.subjectKey === clause.subjectKey &&
             e.scopeQualifier === clause.scopeQualifier &&
+            matchesPredecessorValue(e, clause.fromValue) &&
             Number.isFinite(e.originSrc.absTimeMs) &&
             Number.isFinite(src.absTimeMs) &&
             e.originSrc.absTimeMs < src.absTimeMs,
@@ -1404,7 +1413,7 @@ export function buildCrossMeetingLineage(options: BuildLineageOptions): LineageB
             originSrc: src,
             citationSources: [src],
             steps: [sourceToStep('changed', src)],
-            openForWithdrawal: true,
+            openForWithdrawal: false,
           };
           markMultiDetachedIfNeeded(missingBase, src);
           registerEntry(missingBase);

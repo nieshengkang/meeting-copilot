@@ -114,8 +114,13 @@ function detectSubject(text: string): ClauseSubject {
 function detectMetric(text: string): ClauseMetric | null {
   const hasOrigin = /自下单创建起|创建起|下单后|创建时间起/.test(text);
   const origin: ClauseOrigin | null = hasOrigin ? 'order_created' : null;
-  const hasGte = /满\s*\d+|达到|超过|到期|>=|以上/.test(text);
-  const op: ClauseOp | null = hasGte ? 'gte' : null;
+  const op: ClauseOp | null =
+    /不超过|至多|<=|≤|以下/.test(text) ? 'lte'
+    : /未满|小于|(?<!不)少于|不到|</.test(text) ? 'lt'
+    : /满\s*\d+|达到|到期|>=|≥|以上|不少于|至少/.test(text) ? 'gte'
+    : /超过|大于|>/.test(text) ? 'gt'
+    : /恰好|等于|==/.test(text) ? 'eq'
+    : null;
 
   const minMatch = text.match(/(\d+(?:\.\d+)?)\s*(?:分钟|min)/i);
   if (minMatch) {
@@ -286,9 +291,9 @@ export function extractDocumentClauses(doc: DocInput, role: 'old_doc' | 'new_doc
           sourceRole: role,
           subject: 'normal',
           action: 'close_order',
-          condition: 'unpaid_confirmed',
+          condition: detectCondition(sentence) ?? 'unpaid_confirmed',
           metric,
-          polarity: 'allow',
+          polarity: detectPolarity(sentence),
           sequence: null,
           sourceRefs: [ref],
         });
@@ -304,7 +309,7 @@ export function extractDocumentClauses(doc: DocInput, role: 'old_doc' | 'new_doc
           action: 'check_payment',
           condition: 'unpaid_confirmed',
           metric,
-          polarity: 'allow',
+          polarity: detectPolarity(sentence),
           sequence: {
             before_action: 'check_payment',
             after_action: 'close_order',
@@ -383,7 +388,7 @@ function makeMeetingRef(u: MeetingUtteranceInput, fallbackRow: number): ClauseSo
 }
 
 function isProposalQuestion(text: string): boolean {
-  return /[?？]/.test(text) && /秒杀/.test(text) && /普通/.test(text) && /15\s*分钟|30\s*分钟/.test(text);
+  return /[?？]/.test(text) && /秒杀/.test(text) && /普通/.test(text) && /\d\s*(?:分钟|秒|min|s\b)/i.test(text);
 }
 
 function isAffirmativeScopeReply(text: string): boolean {
@@ -427,21 +432,20 @@ export function extractMeetingClauses(utterances: MeetingUtteranceInput[]): {
       const rRef = makeMeetingRef(matchedReply.u, matchedReply.idx);
       const pairIds = [q.utterance_id, matchedReply.u.utterance_id];
 
-      const seckillMinMatch = q.text.match(/秒杀[^0-9]{0,8}(\d+(?:\.\d+)?)\s*(?:分钟|min)/i);
-      const normalMinMatch = q.text.match(/普通[^0-9]{0,8}(\d+(?:\.\d+)?)\s*(?:分钟|min)/i);
-      const seckillVal = seckillMinMatch ? Number(seckillMinMatch[1]) : null;
-      const normalVal = normalMinMatch ? Number(normalMinMatch[1]) : null;
-      const qOrigin: ClauseOrigin | null = /自下单创建起|创建起|下单后|创建时间起/.test(q.text) ? 'order_created' : null;
-      const qOp: ClauseOp | null = /满\s*\d+|达到|超过|到期|>=|以上/.test(q.text) ? 'gte' : null;
+      // A comparator, condition or amount stated for one subject must not
+      // leak to the other subject in the same question.
+      const segments = q.text.split(/(?=秒杀|普通)/);
+      const seckillText = segments.find((part) => part.startsWith('秒杀')) ?? '';
+      const normalText = segments.find((part) => part.startsWith('普通')) ?? '';
 
       clauses.push({
         id: `mtg_pair_seckill_${q.utterance_id}_${matchedReply.u.utterance_id}`,
         sourceRole: 'meeting',
         subject: 'seckill',
         action: 'close_order',
-        condition: 'unpaid_confirmed',
-        metric: seckillVal !== null && Number.isFinite(seckillVal) ? { value: seckillVal, unit: 'min', origin: qOrigin, op: qOp } : null,
-        polarity: 'allow',
+        condition: detectCondition(seckillText) ?? 'unpaid_confirmed',
+        metric: detectMetric(seckillText),
+        polarity: detectPolarity(seckillText),
         sequence: null,
         sourceRefs: [qRef, rRef],
         pairedWith: pairIds,
@@ -451,9 +455,9 @@ export function extractMeetingClauses(utterances: MeetingUtteranceInput[]): {
         sourceRole: 'meeting',
         subject: 'normal',
         action: 'close_order',
-        condition: 'unpaid_confirmed',
-        metric: normalVal !== null && Number.isFinite(normalVal) ? { value: normalVal, unit: 'min', origin: qOrigin, op: qOp } : null,
-        polarity: 'allow',
+        condition: detectCondition(normalText) ?? 'unpaid_confirmed',
+        metric: detectMetric(normalText),
+        polarity: detectPolarity(normalText),
         sequence: null,
         sourceRefs: [qRef, rRef],
         pairedWith: pairIds,

@@ -116,6 +116,30 @@ function auditCreate(generation: number, snapshot = SNAP_1, newDocId = 'doc_v3')
 }
 
 describe('M29-FE-501 typed client binding and wait/resume validation', () => {
+  it.each(['cancel', 'release', 'clear'])('does not rebind a late duplicate 201 after %s', async (end) => {
+    let resolve!: (res: Response) => void;
+    const late = new Promise<Response>((done) => { resolve = done; });
+    const created = () => jsonResp({task_id: TASK_1, generation: 1, state: 'RUNNING', snapshot: SNAP_1}, 201);
+    const {client, fetchFn} = makeClient([
+      () => late,
+      created,
+      () => end === 'cancel'
+        ? jsonResp({task_id: TASK_1, generation: 1, state: 'CANCELLED'})
+        : jsonResp({released: true}),
+    ]);
+    const delayed = client.createAgentTask(SESS_A, prepareCreate(1));
+    await client.createAgentTask(SESS_A, prepareCreate(1));
+    if (end === 'clear') client.clearAgentSessionBindings(SESS_A);
+    else if (end === 'cancel') await client.cancelAgentTask(SESS_A, TASK_1, 1);
+    else await client.releaseAgentTask(SESS_A, TASK_1, 1);
+    resolve(created());
+    await delayed;
+    await expect(client.submitAgentCandidates(SESS_A, TASK_1, {
+      generation: 1, snapshot: SNAP_1, items: makePrepareItems(1),
+    })).rejects.toThrow(AgentContractError);
+    expect(fetchFn).toHaveBeenCalledTimes(end === 'clear' ? 2 : 3);
+  });
+
   it('W29-54-01: keeps prepare strictly bounded to 1..6 and supports empty cancel', async () => {
     expect(getClientTaskDescriptor('prepare')).toEqual({
       kind: 'prepare',

@@ -286,6 +286,7 @@ export class LocalCoreApiClient {
     }
   >();
   private readonly agentSessionMaxGen = new Map<string, number>();
+  private readonly pendingAgentCreates = new Set<{ sessionId: string }>();
 
   constructor(config: ApiClientConfig) {
     this.baseUrl = normalizeBaseUrl(config.baseUrl);
@@ -1358,11 +1359,13 @@ export class LocalCoreApiClient {
     const prefix = `${sessionId}:`;
     const key = `${prefix}${taskId}`;
     const maxGen = this.agentSessionMaxGen.get(sessionId) ?? 0;
-    if (generation < maxGen) {
+    // A generation is bound once. A repeated 201 cannot reset a submitted
+    // candidate set or restore rights after cancellation / release.
+    if (generation <= maxGen) {
       return;
     }
     const existing = this.agentTaskKinds.get(key);
-    if (existing && existing.generation > generation) {
+    if (existing && existing.generation >= generation) {
       return;
     }
     if (this.agentSessionMaxGen.size >= 256 && !this.agentSessionMaxGen.has(sessionId)) {
@@ -1404,6 +1407,11 @@ export class LocalCoreApiClient {
   }
 
   clearAgentSessionBindings(sessionId?: string): void {
+    for (const request of this.pendingAgentCreates) {
+      if (sessionId === undefined || request.sessionId === sessionId) {
+        this.pendingAgentCreates.delete(request);
+      }
+    }
     if (sessionId === undefined) {
       this.agentTaskKinds.clear();
       this.agentSessionMaxGen.clear();
@@ -1468,18 +1476,26 @@ export class LocalCoreApiClient {
     ) {
       throw new AgentContractError();
     }
-    const raw = await this.requestAgentJson('/api/v1/agent/tasks', {
-      method: 'POST',
-      agentSession: sessionId,
-      body: payload,
-      signal,
-    });
-    const created = validateCreated(raw);
-    if (created.generation !== payload.generation || created.snapshot !== payload.snapshot) {
-      throw new AgentContractError();
+    const request = { sessionId };
+    this.pendingAgentCreates.add(request);
+    try {
+      const raw = await this.requestAgentJson('/api/v1/agent/tasks', {
+        method: 'POST',
+        agentSession: sessionId,
+        body: payload,
+        signal,
+      });
+      const created = validateCreated(raw);
+      if (created.generation !== payload.generation || created.snapshot !== payload.snapshot) {
+        throw new AgentContractError();
+      }
+      if (this.pendingAgentCreates.has(request) && !signal?.aborted) {
+        this.bindAgentTaskKind(sessionId, created.task_id, payload.kind, created.generation);
+      }
+      return created;
+    } finally {
+      this.pendingAgentCreates.delete(request);
     }
-    this.bindAgentTaskKind(sessionId, created.task_id, payload.kind, created.generation);
-    return created;
   }
 
   async submitAgentCandidates(

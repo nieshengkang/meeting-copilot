@@ -466,7 +466,7 @@ async function readCatalogMatches(
   return found;
 }
 
-function sameMeetingMeta(a: HistoryMeetingItem, b: HistoryMeetingItem): boolean {
+export function sameMeetingMeta(a: HistoryMeetingItem, b: HistoryMeetingItem): boolean {
   return (
     a.id === b.id &&
     a.status === b.status &&

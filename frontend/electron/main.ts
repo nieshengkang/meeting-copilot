@@ -108,9 +108,19 @@ const agentMaterialDesktop: typeof import('./agentMaterial') | undefined =
     ? require('./agentMaterial')
     : undefined;
 let agentMaterialHost: import('./agentMaterial').AgentMaterialHost | null = null;
-const handleAgentMaterialPowerRevoke = (): void => {
-  agentMaterialHost?.revokeAll();
-};
+function revokeMainWindowMaterials(): void {
+  if (!agentMaterialHost || !agentMaterialDesktop) return;
+  agentMaterialHost.revokeAll();
+  // Invalidate the renderer's in-memory copies too, including when Windows
+  // suspends a focused window without an intervening visibility change.
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    try {
+      mainWindow.webContents.send(agentMaterialDesktop.MATERIAL_IPC_CHANNELS.REVOKE);
+    } catch {
+      // Host revocation is final even when the document is already gone.
+    }
+  }
+}
 let mainWindow: BrowserWindow | null = null;
 let splashWindow: BrowserWindow | null = null;
 let startupCoordinator: SplashHandoffCoordinator | null = null;
@@ -619,7 +629,7 @@ async function failAppQuitFlow(detail: string): Promise<void> {
 async function runAppQuitFlow(): Promise<void> {
   try {
     appQuitPhase = 'cleaning';
-    agentMaterialHost?.revokeAll();
+    revokeMainWindowMaterials();
     logMain('info', `App quit cleanup started (${appQuitDiagnostics()})`);
     if (meetingTrayState.state === 'listening' || meetingTrayState.state === 'paused') {
       const outcome = await requestRendererQuitStop();
@@ -1971,19 +1981,15 @@ function createMainWindow(options: { showImmediately?: boolean } = {}): BrowserW
     }
   });
 
-  win.on('hide', () => {
-    agentMaterialHost?.revokeAll();
-  });
+  win.on('hide', revokeMainWindowMaterials);
 
   win.webContents.on('did-start-navigation', (_ev, _url, _inPlace, isMainFrame) => {
     if (isMainFrame) {
       watchRelayHost?.invalidateMain();
-      agentMaterialHost?.revokeAll();
+      revokeMainWindowMaterials();
     }
   });
-  win.webContents.on('will-navigate', () => {
-    agentMaterialHost?.revokeAll();
-  });
+  win.webContents.on('will-navigate', revokeMainWindowMaterials);
   win.webContents.on('render-process-gone', () => {
     watchRelayHost?.invalidateMain();
     agentMaterialHost?.revokeAll();
@@ -2266,8 +2272,8 @@ if (!gotSingleInstanceLock) {
       preparing = false;
     }
     if (agentMaterialDesktop && powerMonitor) {
-      powerMonitor.on('lock-screen', handleAgentMaterialPowerRevoke);
-      powerMonitor.on('suspend', handleAgentMaterialPowerRevoke);
+      powerMonitor.on('lock-screen', revokeMainWindowMaterials);
+      powerMonitor.on('suspend', revokeMainWindowMaterials);
     }
     void bootstrap();
 
@@ -2318,8 +2324,8 @@ app.on('before-quit', (event) => {
 app.on('will-quit', () => {
   if (agentMaterialDesktop && powerMonitor) {
     try {
-      powerMonitor.removeListener('lock-screen', handleAgentMaterialPowerRevoke);
-      powerMonitor.removeListener('suspend', handleAgentMaterialPowerRevoke);
+      powerMonitor.removeListener('lock-screen', revokeMainWindowMaterials);
+      powerMonitor.removeListener('suspend', revokeMainWindowMaterials);
     } catch {
       // ignore
     }

@@ -434,10 +434,10 @@ export function Impact({
 
             {activeItem.ruleBasis.directRefs.length > 0 ? (
               <div className="space-y-1.5">
-                <p className={`text-[11px] font-medium ${mutedCls}`}>三方直接出处</p>
+                <p className={`text-[11px] font-medium ${mutedCls}`}>直接出处</p>
                 {activeItem.ruleBasis.directRefs.map((ref) => (
                   <div
-                    key={`${ref.role}-${ref.docId ?? ''}-${ref.id}-${ref.row ?? ''}`}
+                    key={`${ref.role}-${ref.docId ?? ''}-${ref.id}-${ref.row ?? ''}-${ref.quote}`}
                     className={`rounded border px-2 py-1.5 text-[11px] ${subCardCls}`}
                   >
                     <div className="mb-0.5 flex flex-wrap items-center gap-1.5 font-medium">

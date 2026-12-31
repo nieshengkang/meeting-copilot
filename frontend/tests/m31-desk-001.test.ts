@@ -886,6 +886,8 @@ describe('M31-DESK-001 (W31-03-01..04) Controlled Read-Only File Proxy', () => {
     }
 
     // Evaluate preload in simulated sandbox to verify 2nd layer (location/frame/query guards)
+    const rendererNotifications = new EventEmitter();
+    const dispatchEvent = vi.fn();
     function runPreloadBundle(bundlePath: string, opts: { protocol: string; search: string; isMainFrame: boolean }) {
       const exposed: Record<string, unknown> = {};
       const code = fs.readFileSync(bundlePath, 'utf8');
@@ -901,11 +903,13 @@ describe('M31-DESK-001 (W31-03-01..04) Controlled Read-Only File Proxy', () => {
             },
             ipcRenderer: {
               invoke: vi.fn(),
-              on: vi.fn(),
+              on: rendererNotifications.on.bind(rendererNotifications),
               removeListener: vi.fn(),
             },
           };
         },
+        window: { dispatchEvent },
+        Event,
         process: { isMainFrame: opts.isMainFrame, argv: [] },
         location: { protocol: opts.protocol, search: opts.search },
         URLSearchParams,
@@ -949,6 +953,12 @@ describe('M31-DESK-001 (W31-03-01..04) Controlled Read-Only File Proxy', () => {
     });
     expect(combinedFloatBridge.watch).toBeDefined();
     expect(combinedFloatBridge.agentMaterial).toBeUndefined();
+
+    // Only the two W31 main-window preloads receive a payload-free notification.
+    expect(rendererNotifications.listenerCount(MATERIAL_IPC_CHANNELS.REVOKE)).toBe(2);
+    rendererNotifications.emit(MATERIAL_IPC_CHANNELS.REVOKE, { sender: 'host' });
+    expect(dispatchEvent).toHaveBeenCalledTimes(2);
+    expect(dispatchEvent.mock.calls[0]).toEqual([expect.objectContaining({ type: 'w31-materials-revoked' })]);
 
     // 3. desktop.build.mjs rejects J4_BUILD_ENABLED=true + W31_LOCAL_FILES_BUILD=true
     let mutualExclusionFailed = false;
@@ -1144,6 +1154,18 @@ describe('M31-DESK-001 (W31-03-01..04) Controlled Read-Only File Proxy', () => {
               categories: ['timeout_constant'],
             }),
           ).toEqual({ ok: false, code: 'revoked' });
+        }
+
+        const hostSend = (mainWin.webContents as unknown as MockBrowserWindow['webContents']).send;
+        const notifications = hostSend.mock.calls.filter(([ch]) => ch === MATERIAL_IPC_CHANNELS.REVOKE);
+        expect(notifications).toEqual(Array.from({ length: 5 }, () => [MATERIAL_IPC_CHANNELS.REVOKE]));
+
+        // A native picker can finish after Windows locks or suspends. Even if
+        // its dialog succeeds, no fresh preview or authorization may survive.
+        for (const event of ['lock-screen', 'suspend']) {
+          const pending = pickH(mainEv, { scopeSnapshot: SCOPE_SNAPSHOT, purpose: 'impact_check' });
+          powerMonitorEmitter.emit(event);
+          expect(await pending).toEqual({ ok: false, code: 'revoked' });
         }
 
         // Window closed revokes grant AND clears mainWindow; re-activating cannot revive old grantId

@@ -9,6 +9,14 @@
  */
 
 import { ipcRenderer } from 'electron';
-import { createAgentMaterialPreloadBridge } from './agentMaterial';
+import { createAgentMaterialPreloadBridge, MATERIAL_IPC_CHANNELS } from './agentMaterial';
 
 export const materialBridge = createAgentMaterialPreloadBridge(ipcRenderer);
+
+// Only an invalidation signal crosses the isolated world. No IPC event object,
+// material handle, payload, or new renderer API is exposed.
+if (process.isMainFrame && location.protocol === 'file:' && !new URLSearchParams(location.search).has('window')) {
+  ipcRenderer.on(MATERIAL_IPC_CHANNELS.REVOKE, () => {
+    window.dispatchEvent(new Event('w31-materials-revoked'));
+  });
+}

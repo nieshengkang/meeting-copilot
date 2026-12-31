@@ -1,0 +1,65 @@
+{
+  "fixture": "w29 synthetic",
+  "draft_version": "v4",
+  "transport": "in-memory ASGI + LangGraph",
+  "system_clipboard": false,
+  "real_data": false,
+  "passed": 5,
+  "cases": [
+    {
+      "new_doc_version": "",
+      "states": [
+        "RUNNING",
+        "WAITING_INPUT",
+        "WAITING_INPUT",
+        "DONE"
+      ],
+      "slots": 10,
+      "ttl_seconds": 10
+    },
+    {
+      "new_doc_version": "V2.1",
+      "states": [
+        "RUNNING",
+        "WAITING_INPUT",
+        "WAITING_INPUT",
+        "DONE"
+      ],
+      "slots": 2,
+      "ttl_seconds": 10
+    },
+    {
+      "new_doc_version": "V3",
+      "states": [
+        "RUNNING",
+        "WAITING_INPUT",
+        "WAITING_INPUT",
+        "DONE"
+      ],
+      "slots": 2,
+      "ttl_seconds": 10
+    },
+    {
+      "new_doc_version": "V4",
+      "states": [
+        "RUNNING",
+        "WAITING_INPUT",
+        "WAITING_INPUT",
+        "DONE"
+      ],
+      "slots": 10,
+      "ttl_seconds": 10
+    },
+    {
+      "new_doc_version": "V4.2",
+      "states": [
+        "RUNNING",
+        "WAITING_INPUT",
+        "WAITING_INPUT",
+        "DONE"
+      ],
+      "slots": 10,
+      "ttl_seconds": 10
+    }
+  ]
+}

@@ -18,7 +18,7 @@
  * - Zero browser storage persistence and zero Node/FS imports.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { DocInput, MeetingUtteranceInput } from '../review/agent/clauses';
 import type { OrderType, PaymentState } from '../review/agent/evaluate';
 import {
@@ -76,6 +76,7 @@ import {
   AuditSnapshotError,
   hasLoneSurrogate,
   validateAuditSelection,
+  verifyDocumentIdentity,
   type AuditChunkItem,
   type AuditScopeReader,
   type AuditScopeSelection,
@@ -199,6 +200,7 @@ export interface ValidationFlowMaterials {
 export interface ValidationFlowProps {
   api?: ValidationFlowApi | null;
   knowledgeBases?: KnowledgeBaseSummary[];
+  onSelectKb?: (id: string) => void;
   documents?: KbDocumentSummary[];
   meetings?: Array<HistoryMeetingItem & { offset: number }>;
   initialSelection?: {
@@ -500,6 +502,8 @@ export async function loadValidationSnapshot(
   if (!newMeta || !eligibleDocument(newMeta, selection.kb_id)) {
     throw new AuditSnapshotError('INVALID_SCOPE', '新稿不可用或不属于当前知识库');
   }
+  verifyDocumentIdentity(selection.old_doc, oldMeta);
+  verifyDocumentIdentity(selection.new_doc, newMeta);
   if (oldMeta.chunk_count + newMeta.chunk_count > AUDIT_MAX_DOC_CHUNKS) {
     throw new AuditSnapshotError('TOO_LARGE', '两份文档合计超过 400 个切片上限，未读取正文');
   }
@@ -548,11 +552,9 @@ export async function loadValidationSnapshot(
     !oldAfter ||
     !eligibleDocument(oldAfter, selection.kb_id) ||
     oldAfter.chunk_count !== oldMeta.chunk_count ||
-    oldAfter.version !== oldMeta.version ||
     !newAfter ||
     !eligibleDocument(newAfter, selection.kb_id) ||
-    newAfter.chunk_count !== newMeta.chunk_count ||
-    newAfter.version !== newMeta.version
+    newAfter.chunk_count !== newMeta.chunk_count
   ) {
     throw new AuditSnapshotError('STALE', '读取期间文档元数据已变更，请刷新重选');
   }
@@ -572,14 +574,10 @@ export async function loadValidationSnapshot(
     throw new AuditSnapshotError('STALE', '主会句数与目录不一致，请刷新重选');
   }
 
-  const oldDetailKb = (oldDetail as { kb_id?: unknown } | null)?.kb_id;
-  const newDetailKb = (newDetail as { kb_id?: unknown } | null)?.kb_id;
-  if (
-    (oldDetailKb && oldDetailKb !== selection.kb_id) ||
-    (newDetailKb && newDetailKb !== selection.kb_id)
-  ) {
-    throw new AuditSnapshotError('STALE', '文档详情所属知识库与选定范围不一致');
-  }
+  verifyDocumentIdentity(selection.old_doc, oldAfter);
+  verifyDocumentIdentity(selection.new_doc, newAfter);
+  verifyDocumentIdentity(selection.old_doc, oldDetail.document ?? oldDetail);
+  verifyDocumentIdentity(selection.new_doc, newDetail.document ?? newDetail);
   const oldChunks = normalizeChunks(oldDetail);
   const newChunks = normalizeChunks(newDetail);
   if (oldChunks.length !== oldMeta.chunk_count || newChunks.length !== newMeta.chunk_count) {
@@ -662,6 +660,7 @@ function hasFullValidationTransport(
 function toMeetingUtteranceInputs(rows: readonly MeetingUtterance[]): MeetingUtteranceInput[] {
   return rows.map((u, idx) => ({
     utterance_id: u.utterance_id,
+    speaker_id: u.speaker_id,
     speaker_name: u.speaker_name,
     text: u.text,
     start_ms: u.start_ms,
@@ -678,7 +677,7 @@ function toContractUtterances(
   return rows.map((u, idx) => ({
     utterance_id: u.utterance_id,
     meeting_id: meetingId,
-    speaker_id: 'spk-1',
+    speaker_id: u.speaker_id ?? '',
     speaker_name: u.speaker_name ?? '发言人',
     speaker_color: '#2563eb',
     channel: 'loopback',
@@ -721,6 +720,7 @@ function detectSameNameMaterialSwap(
 export function ValidationFlow({
   api = null,
   knowledgeBases = [],
+  onSelectKb,
   documents = [],
   meetings = [],
   initialSelection,
@@ -809,7 +809,9 @@ export function ValidationFlow({
     initialMaterials ?? null,
   );
   const [suite, setSuite] = useState<TestCaseSuiteResult | null>(() =>
-    initialMaterials ? buildSuiteForMaterials(initialMaterials, resolvedInitialDraft) : null,
+    initialMaterials && inferDraftVersion(initialMaterials.newDoc.version) === resolvedInitialDraft
+      ? buildSuiteForMaterials(initialMaterials, resolvedInitialDraft)
+      : null,
   );
   const initialSnapshot = initialMaterials?.initialSnapshotKey ?? '0'.repeat(64);
   const [snapshotKey, setSnapshotKey] = useState<string>(initialSnapshot);
@@ -825,7 +827,7 @@ export function ValidationFlow({
     useState<AgentMaterialCategory>('timeout_constant');
 
   const [taskStatus, setTaskStatus] = useState<ValidationTaskStatus>(
-    initialMaterials ? 'ready' : 'idle',
+    suite ? 'ready' : 'idle',
   );
   const [taskError, setTaskError] = useState<string | null>(null);
   const [activeTask, setActiveTask] = useState<ActiveValidationTask | null>(null);
@@ -835,10 +837,20 @@ export function ValidationFlow({
   );
   const [pendingPick, setPendingPick] = useState<PendingMaterialPick | null>(null);
   const [selectedPreviewIds, setSelectedPreviewIds] = useState<string[]>([]);
-  const [grantId, setGrantId] = useState<string | null>(null);
   const [authorizedFiles, setAuthorizedFiles] = useState<AgentMaterialAuthorizedFile[]>([]);
   const [matchedFiles, setMatchedFiles] = useState<AgentMaterialMatchedFile[]>([]);
   const [materialNotice, setMaterialNotice] = useState<string | null>(null);
+
+  const clearBusinessScope = useCallback(() => {
+    setMaterials(null);
+    setSuite(null);
+    setSnapshotKey('0'.repeat(64));
+    setFocusedCaseId(null);
+    setAgendaDraft(createEphemeralAgendaDraft('0'.repeat(64)));
+    setSourceRevision((r) => r + 1);
+    setJumpNonce((n) => n + 1);
+    setActiveTask(null);
+  }, []);
 
   const sessionCtrlRef = useRef<AgentSessionController | null>(null);
   if (sessionCtrlRef.current === null) {
@@ -847,9 +859,8 @@ export function ValidationFlow({
   const activeTaskRef = useRef<ActiveValidationTask | null>(null);
   activeTaskRef.current = activeTask;
   const grantIdRef = useRef<string | null>(null);
-  grantIdRef.current = grantId;
   const hasPickOrGrantRef = useRef<boolean>(false);
-  hasPickOrGrantRef.current = Boolean(grantId || pendingPick);
+  const pickingRef = useRef(false);
   const materialOpSeqRef = useRef<number>(0);
   const apiRef = useRef<ValidationFlowApi | null>(api);
   apiRef.current = api;
@@ -863,7 +874,8 @@ export function ValidationFlow({
     if (!canUseLocalFiles && materialStatus !== 'unavailable') {
       grantIdRef.current = null;
       materialOpSeqRef.current += 1;
-      setGrantId(null);
+      hasPickOrGrantRef.current = false;
+      pickingRef.current = false;
       setPendingPick(null);
       setSelectedPreviewIds([]);
       setAuthorizedFiles([]);
@@ -902,12 +914,12 @@ export function ValidationFlow({
         canUseLocalFiles &&
         (options?.forceBridgeRevoke === true ||
           Boolean(currentGrantId) ||
-          hasPickOrGrantRef.current);
+          hasPickOrGrantRef.current || pickingRef.current);
 
       materialOpSeqRef.current += 1;
       grantIdRef.current = null;
       hasPickOrGrantRef.current = false;
-      setGrantId(null);
+      pickingRef.current = false;
       setPendingPick(null);
       setSelectedPreviewIds([]);
       setAuthorizedFiles([]);
@@ -929,15 +941,45 @@ export function ValidationFlow({
     [canUseLocalFiles],
   );
 
+  // Invalidate synchronously before a late pick/authorize/match can restore the
+  // previous grant. The native picker itself can blur the main window, so clear
+  // any earlier grant *before* opening it and let only that dialog finish.
+  useLayoutEffect(() => {
+    if (!canUseLocalFiles) return;
+    const clearFiles = () => {
+      if (!hasPickOrGrantRef.current && !pickingRef.current) return;
+      revokeLocalMaterials('revoked', '文件授权已撤销，需要时请重新选择文件。');
+    };
+    const onBlur = () => {
+      if (!pickingRef.current) clearFiles();
+    };
+    const onVisibility = () => {
+      if (document.hidden || document.visibilityState === 'hidden') clearFiles();
+    };
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('w31-materials-revoked', clearFiles);
+    window.addEventListener('pagehide', clearFiles);
+    document.addEventListener('freeze', clearFiles);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('w31-materials-revoked', clearFiles);
+      window.removeEventListener('pagehide', clearFiles);
+      document.removeEventListener('freeze', clearFiles);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [canUseLocalFiles, revokeLocalMaterials]);
+
   // Cleanup active backend task & local file authorization on unmount.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const sess = sessionCtrlRef.current;
     return () => {
       void cleanupBackendTaskBestEffort(apiRef.current, activeTaskRef.current);
       sess?.resetSession();
+      materialOpSeqRef.current += 1;
       if (
         canUseLocalFiles &&
-        (grantIdRef.current || hasPickOrGrantRef.current) &&
+        (grantIdRef.current || hasPickOrGrantRef.current || pickingRef.current) &&
         typeof window !== 'undefined' &&
         typeof window.copilotBridge?.agentMaterial?.revoke === 'function'
       ) {
@@ -951,6 +993,8 @@ export function ValidationFlow({
   // Compute canonical w31.1 digest when initialMaterials are provided.
   useEffect(() => {
     if (!initialMaterials) return;
+    const session = sessionCtrlRef.current!;
+    const { sessionId, generation } = session;
     let cancelled = false;
     const meta = initialMaterials.meetingMeta ?? {
       id: 'mtg_initial',
@@ -982,7 +1026,7 @@ export function ValidationFlow({
       },
     })
       .then((res) => {
-        if (cancelled) return;
+        if (cancelled || !session.isCurrent(sessionId, generation)) return;
         setSnapshotKey(res.snapshot);
         setAgendaDraft(createEphemeralAgendaDraft(res.snapshot));
       })
@@ -1089,8 +1133,9 @@ export function ValidationFlow({
               pauseId: st.pause_id,
               pendingSlots: [...st.slots],
             });
-          } else if (st.state === 'STALE') {
-            revokeLocalMaterials('stale', '后端核查返回资料已变化（stale），已撤销文件授权并清零代码片段。');
+          } else if (st.state !== 'DONE') {
+            revokeLocalMaterials('stale', '核查任务已失效，请重新选取材料。');
+            clearBusinessScope();
             setSourcesWithdrawn(true);
             setTaskStatus('stale');
             setActiveTask(null);
@@ -1121,26 +1166,22 @@ export function ValidationFlow({
         if (!op.isCurrent()) return;
         op.finish();
         const recovery = classifyAgentError(err);
+        if (recovery.shouldClearDraft) {
+          clearBusinessScope();
+          revokeLocalMaterials(recovery.kind === 'stale' ? 'stale' : 'revoked', recovery.message);
+        }
         if (recovery.kind === 'stale') {
-          revokeLocalMaterials('stale', recovery.message);
           setSourcesWithdrawn(true);
           setTaskStatus('stale');
           setTaskError(recovery.message);
           setActiveTask(null);
         } else {
-          if (recovery.shouldClearDraft) {
-            revokeLocalMaterials(
-              canUseLocalFiles ? 'revoked' : 'unavailable',
-              recovery.message,
-            );
-            setActiveTask(null);
-          }
           setTaskStatus('error');
           setTaskError(recovery.message);
         }
       }
     },
-    [canUseLocalFiles, cleanupBackendTaskBestEffort, revokeLocalMaterials],
+    [cleanupBackendTaskBestEffort, revokeLocalMaterials, clearBusinessScope],
   );
 
   // Optional autoStartTask when initialMaterials + full transport are explicitly requested.
@@ -1189,8 +1230,9 @@ export function ValidationFlow({
 
     const oldMeta = documents.find((d) => d.id === oldDocId);
     const newMeta = documents.find((d) => d.id === newDocId);
-    const oldVer = (oldMeta as { version?: string } | undefined)?.version ?? 'v1';
-    const newVer = (newMeta as { version?: string } | undefined)?.version ?? draftVersion;
+    if (!oldMeta || !newMeta) return;
+    const oldVer = oldMeta.version;
+    const newVer = newMeta.version;
     const nextDraft = inferDraftVersion(newVer);
 
     revokeLocalMaterials(
@@ -1198,9 +1240,7 @@ export function ValidationFlow({
       null,
       { forceBridgeRevoke: canUseLocalFiles },
     );
-    setFocusedCaseId(null);
-    setSourceRevision((r) => r + 1);
-    setJumpNonce((n) => n + 1);
+    clearBusinessScope();
     setSourcesWithdrawn(false);
     setTaskStatus('loading');
     setTaskError(null);
@@ -1271,8 +1311,8 @@ export function ValidationFlow({
     api,
     canUseLocalFiles,
     cleanupBackendTaskBestEffort,
+    clearBusinessScope,
     documents,
-    draftVersion,
     meetingId,
     meetingOffset,
     navigateStage,
@@ -1287,6 +1327,8 @@ export function ValidationFlow({
     async (action: ValidationResumeAction) => {
       const task = activeTaskRef.current;
       if (!task || !api || !hasFullValidationTransport(api)) return;
+      const current = () => sessionCtrlRef.current?.isCurrent(task.sessionId, task.generation) &&
+        activeTaskRef.current === task;
 
       if (action === 'reselect' || action === 'cancel') {
         if (task.pauseId) {
@@ -1301,16 +1343,11 @@ export function ValidationFlow({
             // Proceed with local cleanup if backend already expired/released
           }
         }
-        setActiveTask(null);
+        if (!current()) return;
+        clearBusinessScope();
         setTaskStatus('cancelled');
+        revokeLocalMaterials(canUseLocalFiles ? 'unrequested' : 'unavailable', null);
         if (action === 'reselect') {
-          revokeLocalMaterials(
-            canUseLocalFiles ? 'unrequested' : 'unavailable',
-            '已取消当前待核任务，请重新选择三方核查材料。',
-            { forceBridgeRevoke: true },
-          );
-          setFocusedCaseId(null);
-          setSourceRevision((r) => r + 1);
           navigateStage('materials');
         }
         return;
@@ -1324,13 +1361,18 @@ export function ValidationFlow({
           pause_id: task.pauseId,
           action: 'keep_pending',
         });
+        if (!current()) return;
         setActiveTask({ ...task, pauseId: null, pendingSlots: [...res.pending_slots] });
         setTaskStatus('kept_pending');
         setTaskError(null);
       } catch (err) {
+        if (!current()) return;
         const recovery = classifyAgentError(err);
+        if (recovery.shouldClearDraft) {
+          clearBusinessScope();
+          revokeLocalMaterials(recovery.kind === 'stale' ? 'stale' : 'revoked', recovery.message);
+        }
         if (recovery.kind === 'stale') {
-          revokeLocalMaterials('stale', recovery.message);
           setSourcesWithdrawn(true);
           setTaskStatus('stale');
         } else {
@@ -1340,7 +1382,7 @@ export function ValidationFlow({
         setActiveTask(null);
       }
     },
-    [api, canUseLocalFiles, navigateStage, revokeLocalMaterials],
+    [api, canUseLocalFiles, navigateStage, revokeLocalMaterials, clearBusinessScope],
   );
 
   // Explicit draft version switch (`v4 <-> v3`):
@@ -1375,12 +1417,11 @@ export function ValidationFlow({
       setSourceRevision((r) => r + 1);
       setJumpNonce((n) => n + 1);
       setAgendaDraft(createEphemeralAgendaDraft(snapshotKey));
-      if (materials) {
-        setSuite(buildSuiteForMaterials(materials, nextVersion));
-        setTaskStatus('ready');
-        setSourcesWithdrawn(false);
-        setTaskError(null);
-      }
+      // A different simulated draft cannot inherit the selected document's evidence.
+      const sameVersion = materials && inferDraftVersion(materials.newDoc.version) === nextVersion;
+      setSuite(sameVersion ? buildSuiteForMaterials(materials, nextVersion) : null);
+      setTaskStatus(sameVersion ? 'ready' : 'idle');
+      setTaskError(null);
     },
     [
       canUseLocalFiles,
@@ -1403,28 +1444,32 @@ export function ValidationFlow({
     );
     void cleanupBackendTaskBestEffort(apiRef.current, activeTaskRef.current);
     sessionCtrlRef.current?.invalidate();
-    setActiveTask(null);
-    setFocusedCaseId(null);
-    setSourceRevision((r) => r + 1);
-    setJumpNonce((n) => n + 1);
-    setAgendaDraft(createEphemeralAgendaDraft(snapshotKey));
+    clearBusinessScope();
+    setTaskStatus('idle');
+    setTaskError(null);
   }, [
     canUseLocalFiles,
     cleanupBackendTaskBestEffort,
     materialStatus,
     pendingPick,
     revokeLocalMaterials,
-    snapshotKey,
+    clearBusinessScope,
   ]);
+
+  // Only the selected, current document version can own a file grant.
+  const canPickForScope = canUseLocalFiles && !!suite && !sourcesWithdrawn &&
+    (taskStatus === 'ready' || taskStatus === 'waiting_input' || taskStatus === 'kept_pending');
 
   // Local code material bridge actions (strictly dual-gated).
   const handleRequestMaterialPick = useCallback(async () => {
-    if (!canUseLocalFiles || typeof window === 'undefined') return;
+    if (!canPickForScope || typeof window === 'undefined') return;
     const bridge = window.copilotBridge?.agentMaterial;
     if (!bridge) return;
 
+    if (pickingRef.current) return;
+    revokeLocalMaterials('unrequested', null);
     const seq = ++materialOpSeqRef.current;
-    setMaterialNotice(null);
+    pickingRef.current = true;
 
     try {
       const res = await bridge.pick({
@@ -1434,6 +1479,7 @@ export function ValidationFlow({
       if (materialOpSeqRef.current !== seq) {
         return;
       }
+      pickingRef.current = false;
       if (!res.ok) {
         if (res.code === 'stale') {
           revokeLocalMaterials('stale', '文件选择时作用域已失效（stale），已清零代码片段。');
@@ -1466,7 +1512,7 @@ export function ValidationFlow({
       if (materialOpSeqRef.current !== seq) return;
       revokeLocalMaterials('denied', '无法调起本机只读文件代理，当前使用纯业务无代码检查清单。');
     }
-  }, [canUseLocalFiles, navigateStage, revokeLocalMaterials, snapshotKey]);
+  }, [canPickForScope, navigateStage, revokeLocalMaterials, snapshotKey]);
 
   const handleConfirmAuthorizeAndMatch = useCallback(async () => {
     if (!canUseLocalFiles || !pendingPick || typeof window === 'undefined') return;
@@ -1506,6 +1552,7 @@ export function ValidationFlow({
         return;
       }
 
+      grantIdRef.current = authRes.grantId;
       const matchRes = await bridge.match({
         grantId: authRes.grantId,
         scopeSnapshot: authRes.scopeSnapshot,
@@ -1516,7 +1563,6 @@ export function ValidationFlow({
         return;
       }
       if (!matchRes.ok) {
-        grantIdRef.current = authRes.grantId;
         if (matchRes.code === 'stale') {
           revokeLocalMaterials(
             'stale',
@@ -1541,7 +1587,6 @@ export function ValidationFlow({
         expectedByName[sanitizeMaterialDisplayName(f.displayName)] = f.materialRef;
       }
       if (detectSameNameMaterialSwap(matchRes.files, expectedRefs, expectedByName)) {
-        grantIdRef.current = authRes.grantId;
         revokeLocalMaterials(
           'stale',
           '检测到同名文件句柄标识不一致（疑似同名替换），已立即撤销授权并移除全部代码行号与派生结论。',
@@ -1550,8 +1595,6 @@ export function ValidationFlow({
         return;
       }
 
-      grantIdRef.current = authRes.grantId;
-      setGrantId(authRes.grantId);
       setPendingPick(null);
       setSelectedPreviewIds([]);
       setAuthorizedFiles(authRes.files);
@@ -1623,13 +1666,10 @@ export function ValidationFlow({
       '已手动重建无代码业务检查清单（零本机代码片段与行号）。',
     );
     setSourceRevision((r) => r + 1);
-    setSourcesWithdrawn(false);
-    setTaskError(null);
-    if (materials) {
+    if (materials && !sourcesWithdrawn && inferDraftVersion(materials.newDoc.version) === draftVersion) {
       setSuite(buildSuiteForMaterials(materials, draftVersion));
-      setTaskStatus('ready');
     }
-  }, [canUseLocalFiles, draftVersion, materials, revokeLocalMaterials]);
+  }, [canUseLocalFiles, draftVersion, materials, revokeLocalMaterials, sourcesWithdrawn]);
 
   const effectiveTargetObjectScope = useMemo<TargetObjectScope | undefined>(() => {
     if (authorizedFiles.length === 0 && !targetObjectScope) {
@@ -1730,6 +1770,10 @@ export function ValidationFlow({
     const el = target.closest<HTMLElement>('[data-testid]');
     const testId = el?.getAttribute('data-testid');
     if (!testId) return;
+    if (testId === 'ce-draft-v3' || testId === 'ce-draft-v4') {
+      handleSwitchDraftVersion(testId === 'ce-draft-v3' ? 'v3' : 'v4');
+      return;
+    }
     if (testId === 'ce-order-normal' || testId === 'ce-order-seckill' || testId === 'ce-order-stock') {
       const nextOrder = testId.replace('ce-order-', '') as OrderType;
       setOrderInputs((prev) => ({ ...prev, orderType: nextOrder }));
@@ -1757,7 +1801,7 @@ export function ValidationFlow({
         setOrderInputs((prev) => ({ ...prev, elapsedMinutes: clampMinutes(mins) }));
       }
     }
-  }, []);
+  }, [handleSwitchDraftVersion]);
 
   const rootCls = darkMode
     ? 'border-slate-700 bg-slate-950 text-slate-100'
@@ -1954,7 +1998,7 @@ export function ValidationFlow({
           }
           onRebuildNoCodeChecklist={handleRebuildNoCodeChecklist}
           onJumpToRelatedCase={handleJumpToRelatedCase}
-          onRequestMaterialPick={canUseLocalFiles ? () => void handleRequestMaterialPick() : undefined}
+          onRequestMaterialPick={canPickForScope ? () => void handleRequestMaterialPick() : undefined}
         />
       )}
 
@@ -1973,6 +2017,7 @@ export function ValidationFlow({
             disabled={taskStatus === 'loading'}
             onKbChange={(kb) => {
               setSelectedKbId(kb);
+              onSelectKb?.(kb);
               setOldDocId('');
               setNewDocId('');
               handleScopeResetOnPickerChange();
@@ -2014,8 +2059,10 @@ export function ValidationFlow({
                     <button
                       type="button"
                       data-testid="w31-material-pick-btn"
+                      disabled={!canPickForScope}
+                      title={canPickForScope ? undefined : '请先为当前版本完成三方核查'}
                       onClick={() => void handleRequestMaterialPick()}
-                      className="rounded-md bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-700"
+                      className="rounded-md bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-700 disabled:opacity-50"
                     >
                       选择本机参考代码（只读）
                     </button>

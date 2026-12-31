@@ -33,6 +33,9 @@ import { AuditView, type AuditViewProps } from './AuditView';
 import type { FetchMeetingSegmentsFn, MeetingSegmentsReader } from './bookmarkAdapter';
 import { Coach } from './Coach';
 import { HandoffPreview, type HandoffPreviewProps } from './HandoffPreview';
+import { LineageWorkspace, type LineageApi } from './LineageWorkspace';
+import type { ReviewReader } from '../review/sources';
+import { useAgentCatalog } from './useAgentCatalog';
 import { McpGuide, type McpGuideProps } from './McpGuide';
 import { PrepareFlow, type PrepareFlowApi } from './PrepareFlow';
 import { PriorPicker } from './PriorPicker';
@@ -89,6 +92,8 @@ export interface AgentPrepareWorkspaceProps {
   triggerRef?: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
   api?: PrepareFlowApi | null;
+  applicationApi?: ReviewReader;
+  onJump?: (meetingId: string, utteranceId: string, meta: HistoryMeetingItem) => void;
   onArmed?: () => void;
   /** Optional opt-in overrides for isolated tests; default to compile-time `__W28_AGENT_BUILD__` / `__W29_AUDIT_BUILD__` / `__W30_LINEAGE_BUILD__` / `__W31_VALIDATION_BUILD__` / `__W31_LOCAL_FILES_BUILD__` / `__W32_HANDOFF_BUILD__`. */
   agentBuildEnabled?: boolean;
@@ -101,6 +106,13 @@ export interface AgentPrepareWorkspaceProps {
   w30Props?: AgentWorkspaceW30Props;
   w31Props?: AgentWorkspaceW31Props;
   w32Props?: AgentWorkspaceW32Props;
+}
+
+function hasLineageApi(candidate: unknown): candidate is LineageApi {
+  if (!hasAgentTransport(candidate)) return false;
+  const api = candidate as Partial<LineageApi>;
+  return typeof api.getMeetingSegments === 'function' && typeof api.resumeLineageTask === 'function' &&
+    typeof api.listMeetings === 'function' && typeof api.getMeetingUtterances === 'function';
 }
 
 function resolveFlowApi(explicit: PrepareFlowApi | null | undefined, fallback: unknown): PrepareFlowApi | null {
@@ -153,6 +165,8 @@ export function AgentPrepareWorkspace({
   triggerRef,
   onClose,
   api,
+  applicationApi,
+  onJump,
   onArmed,
   agentBuildEnabled,
   auditBuildEnabled,
@@ -166,14 +180,15 @@ export function AgentPrepareWorkspace({
   w32Props,
 }: AgentPrepareWorkspaceProps) {
   const storeClient = useConnectionStore((s) => s.apiClient);
-  const flowApi = resolveFlowApi(api, storeClient);
-  const validationApi = resolveValidationApi(w31Props?.api, api, storeClient);
+  const client = applicationApi ?? storeClient;
+  const flowApi = resolveFlowApi(api, client);
+  const validationApi = resolveValidationApi(w31Props?.api, api, client);
   const handoffApi: HandoffPreviewProps['api'] =
     w32Props?.api !== undefined
       ? w32Props.api
       : api !== undefined && api !== null
         ? (api as unknown as HandoffPreviewProps['api'])
-        : (storeClient as unknown as HandoffPreviewProps['api']);
+        : (client as HandoffPreviewProps['api']);
   const handoffInitialSelection = useMemo<Partial<AuditScopeSelection> | undefined>(() => {
     if (w32Props?.initialSelection) return w32Props.initialSelection;
     const sel = w31Props?.initialSelection ?? auditProps?.initialSelection;
@@ -249,6 +264,12 @@ export function AgentPrepareWorkspace({
   const isW30TabActive =
     (canShowLineage && activeView === 'history-line') ||
     (canShowCoach && activeView === 'coach');
+
+  const catalogView =
+    !registeredViews.includes(activeView) || activeView === 'prepare' ? null :
+    isW30TabActive ? 'lineage' :
+    activeView === 'audit' || activeView === 'handoff' ? activeView : 'validation';
+  const catalog = useAgentCatalog(applicationApi, catalogView);
 
   const w30LineageResult = useMemo(() => {
     if (!isW30TabActive || w30LoadedMeetings.length === 0) return null;
@@ -391,15 +412,37 @@ export function AgentPrepareWorkspace({
         </div>
       </div>
       <p className="w28-prepare-meta">{statusNote}</p>
+      {applicationApi && catalogView && (
+        <div className="flex items-center gap-2 text-xs">
+          {catalog.loading ? <span role="status">正在读取本机材料目录…</span> :
+            catalog.error ? <>
+              <span role="alert">材料目录读取失败。</span>
+              <Button size="sm" variant="secondary" onClick={catalog.retry}>重试读取目录</Button>
+            </> : catalog.more ? (
+              <Button size="sm" variant="secondary" onClick={catalog.next}>加载更多会议</Button>
+            ) : catalog.meetings.length === 0 ? <span role="status">暂无可选会议。</span> : null}
+        </div>
+      )}
       {canShowAudit && activeView === 'audit' ? (
         <AuditView
           api={(auditProps?.api ?? flowApi) as AuditViewProps['api']}
-          knowledgeBases={auditProps?.knowledgeBases ?? []}
-          documents={auditProps?.documents ?? []}
-          meetings={auditProps?.meetings ?? []}
+          knowledgeBases={auditProps?.knowledgeBases ?? catalog.knowledgeBases}
+          documents={auditProps?.documents ?? catalog.documents}
+          meetings={auditProps?.meetings ?? catalog.meetings}
+          onSelectKb={catalog.selectKb}
           darkMode={auditProps?.darkMode}
           initialSelection={auditProps?.initialSelection}
           controllerRef={auditProps?.controllerRef}
+        />
+      ) : isW30TabActive && applicationApi && !w30Props ? (
+        <LineageWorkspace
+          api={hasLineageApi(applicationApi) ? applicationApi : null}
+          meetings={catalog.meetings}
+          view={activeView}
+          onJumpToSource={onJump ? ({ meeting_id, utterance_id }) => {
+            const meeting = catalog.meetings.find(m => m.id === meeting_id);
+            if (meeting) onJump(meeting_id, utterance_id, meeting);
+          } : undefined}
         />
       ) : canShowLineage && activeView === 'history-line' ? (
         <div className="space-y-4" data-testid="w30-workspace-history-line">
@@ -444,9 +487,10 @@ export function AgentPrepareWorkspace({
         <div data-testid={`w31-workspace-${activeView}`}>
           <ValidationFlow
             api={validationApi}
-            knowledgeBases={w31Props?.knowledgeBases ?? auditProps?.knowledgeBases ?? []}
-            documents={w31Props?.documents ?? auditProps?.documents ?? []}
-            meetings={w31Props?.meetings ?? auditProps?.meetings ?? []}
+            knowledgeBases={w31Props?.knowledgeBases ?? auditProps?.knowledgeBases ?? catalog.knowledgeBases}
+            documents={w31Props?.documents ?? auditProps?.documents ?? catalog.documents}
+            meetings={w31Props?.meetings ?? auditProps?.meetings ?? catalog.meetings}
+            onSelectKb={catalog.selectKb}
             darkMode={w31Props?.darkMode ?? auditProps?.darkMode}
             initialSelection={w31Props?.initialSelection ?? auditProps?.initialSelection}
             initialMaterials={w31Props?.initialMaterials}
@@ -476,9 +520,10 @@ export function AgentPrepareWorkspace({
         <div data-testid="w32-workspace-handoff">
           <HandoffPreview
             api={handoffApi}
-            knowledgeBases={w32Props?.knowledgeBases ?? w31Props?.knowledgeBases ?? auditProps?.knowledgeBases ?? []}
-            documents={w32Props?.documents ?? w31Props?.documents ?? auditProps?.documents ?? []}
-            meetings={w32Props?.meetings ?? w31Props?.meetings ?? auditProps?.meetings ?? []}
+            knowledgeBases={w32Props?.knowledgeBases ?? w31Props?.knowledgeBases ?? auditProps?.knowledgeBases ?? catalog.knowledgeBases}
+            documents={w32Props?.documents ?? w31Props?.documents ?? auditProps?.documents ?? catalog.documents}
+            meetings={w32Props?.meetings ?? w31Props?.meetings ?? auditProps?.meetings ?? catalog.meetings}
+            onSelectKb={catalog.selectKb}
             initialSelection={handoffInitialSelection}
             initialMaterials={w32Props?.initialMaterials}
             initialDraftVersion={w32Props?.initialDraftVersion ?? w31Props?.initialDraftVersion}

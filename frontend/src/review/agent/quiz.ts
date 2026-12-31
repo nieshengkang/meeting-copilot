@@ -71,6 +71,13 @@ export interface BuildStudyQuizCardParams {
 
 const PAYMENT_CALLBACK_RE = /支付回调|回调延迟|先查支付|查询支付|支付状态.*关单|误关单/;
 const INVENTORY_LOCK_RE = /库存锁定|锁库存|锁定库存|释放库存|释放锁定库存|回滚库存/;
+// Match the premise, action and ordering in one original statement. A topic
+// word, even in a current decision, is not evidence for a template answer.
+const PAYMENT_SEQUENCE_RE =
+  /(?:支付)?回调(?:延迟|未到达?|尚未收到|未回传|还没到)(?:时|的情况下)?[,，]?(?:应当|应该|须|应|必须)?先(?:主动)?(?:查(?:询)?|核实|确认)(?:支付|付款)(?:状态|结果)?[,，]?(?:确认未(?:支付|付款|付)[后,，]*)?(?:再|然后|之后|后)(?:执行)?(?:关单|关闭订单)(?:[。;；!！]|$)/;
+const INVENTORY_SEQUENCE_RE =
+  /(?:关单|关闭订单|订单关闭|取消订单|订单取消|取消)(?:成功|完成)(?:之)?后[,，]?(?:才可|才能|才|应|再|立即|马上)?释放(?:已?锁定(?:的)?)?库存(?:[。;；!！]|$)/;
+const CONTRARY_ACTION_RE = /不要|不应|禁止|不得|不可|不再|无需|不用|不查|不释放|跳过|省略|提前|直接关单|直接关闭|永久保留|撤回|取消了|并非|不是/;
 const SCOPE_APPLICABILITY_RE =
   /秒杀|普通|全量|常规|新客|老客|会员|非会员|适用|付款时限|支付时限|超时时限/;
 const QUESTION_ONLY_RE = /[？?]$|(?:是否|吗|呢|么|要不要|能不能|如何|怎么)$/;
@@ -291,21 +298,18 @@ export function buildStudyQuizCard(params: BuildStudyQuizCardParams): QuizCard {
   // Strict single-source direct evidence list matching `sameSourceExplanation` (`L-3`).
   const scorableRefs = dedupeEvidenceRefs([selfRef]);
 
-  const combinedText = `${studyUtterance.text} ${entry.subjectKey} ${entry.scopeQualifier} ${entry.valueText}`;
+  const statement = studyUtterance.text.normalize('NFKC').replace(/\s/g, '');
+  const unsupportedOrder = CONTRARY_ACTION_RE.test(statement) || TENTATIVE_TEXT_RE.test(statement);
 
   // Template 1: payment_callback (polarity guard: never score inverted "不查支付直接关单" as opposite rule)
-  if (PAYMENT_CALLBACK_RE.test(combinedText)) {
-    const invertedPayment =
-      /(?:不|无需|不用|跳过|省略)(?:再)?(?:查|查询|核实|确认)(?:支付|付款)(?:状态)?|(?:直接|立即)关单/.test(
-        studyUtterance.text,
-      ) && !/先(?:主动)?(?:查|查询|核实|确认)(?:支付|付款)/.test(studyUtterance.text);
-    if (invertedPayment) {
+  if (PAYMENT_CALLBACK_RE.test(statement)) {
+    if (unsupportedOrder || !PAYMENT_SEQUENCE_RE.test(statement)) {
       return makeReadonlyCard({
         id: `${baseId}-payment-polarity`,
         reason: 'uncertain_or_caution',
-        title: '原句表述与受限模板预设极性冲突（只读不判分）',
+        title: '支付核对顺序缺少明确依据（只读不判分）',
         gapExplanation:
-          '该原句可能包含与标准模板相反的操作指令，为避免误判已降级为只读核对，请对照原话确认。',
+          '原句未明确支持回调延迟时先查支付再关单，请对照原话确认。',
         evidenceRefs: scorableRefs,
       });
     }
@@ -317,31 +321,28 @@ export function buildStudyQuizCard(params: BuildStudyQuizCardParams): QuizCard {
       templateId: 'payment_callback',
       readonlyReason: null,
       title: '支付回调延迟处理',
-      question: `${scopePrefix}当订单到达超时点但支付回调尚未回传时，应优先执行哪项操作？`,
+      question: `${scopePrefix}支付回调延迟时，会议确定的处理顺序是什么？`,
       options: [
-        '先主动查询支付状态，确认未支付后再执行关单',
+        '先查询支付状态，再处理关单',
         '不查询支付状态，直接立即关闭订单',
         '跳过核对，直接将订单标记为已支付',
       ],
       correctIndex: 0,
-      sameSourceExplanation: `依据原句（${studyUtterance.meetingTitle} · ${studyUtterance.speakerName}）：「${studyUtterance.text}」。需先核实支付状态，防止回调延迟导致误关单。`,
+      sameSourceExplanation: `依据原句（${studyUtterance.meetingTitle} · ${studyUtterance.speakerName}）：「${studyUtterance.text}」。先核实支付状态，再处理关单。`,
       gapExplanation: null,
       evidenceRefs: scorableRefs,
     };
   }
 
   // Template 2: inventory_lock (polarity guard: never score premature release / permanent lock as opposite rule)
-  if (INVENTORY_LOCK_RE.test(combinedText)) {
-    const invertedInventory =
-      /(?:提前|关单前|取消前|不释放|禁止释放|永久保留)/.test(studyUtterance.text) &&
-      !/(?:关单|取消)(?:成功|完成)?(?:后|之后)(?:再)?释放/.test(studyUtterance.text);
-    if (invertedInventory) {
+  if (INVENTORY_LOCK_RE.test(statement)) {
+    if (unsupportedOrder || !INVENTORY_SEQUENCE_RE.test(statement)) {
       return makeReadonlyCard({
         id: `${baseId}-inventory-polarity`,
         reason: 'uncertain_or_caution',
-        title: '原句表述与受限模板预设极性冲突（只读不判分）',
+        title: '库存释放顺序缺少明确依据（只读不判分）',
         gapExplanation:
-          '该原句可能包含与标准模板相反的库存释放时机，为避免误判已降级为只读核对，请对照原话确认。',
+          '原句未明确支持关单或取消成功后释放库存，请对照原话确认。',
         evidenceRefs: scorableRefs,
       });
     }
@@ -367,9 +368,12 @@ export function buildStudyQuizCard(params: BuildStudyQuizCardParams): QuizCard {
   }
 
   // Template 3: scope_applicability
-  if (SCOPE_APPLICABILITY_RE.test(combinedText) && (entry.scopeQualifier || entry.valueText)) {
-    const scopeLabel = entry.scopeQualifier || '当前已确认范围';
-    const valueLabel = entry.valueText || '按会议确认值执行';
+  if (SCOPE_APPLICABILITY_RE.test(statement) && !unsupportedOrder &&
+      entry.scopeQualifier && entry.valueText &&
+      statement.includes(entry.scopeQualifier.normalize('NFKC').replace(/\s/g, '')) &&
+      statement.includes(entry.valueText.normalize('NFKC').replace(/\s/g, ''))) {
+    const scopeLabel = entry.scopeQualifier;
+    const valueLabel = entry.valueText;
     const altScopeLabel = entry.scopeQualifier.includes('秒杀')
       ? '全量常规订单'
       : entry.scopeQualifier.includes('普通')

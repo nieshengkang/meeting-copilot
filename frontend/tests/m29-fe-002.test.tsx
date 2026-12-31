@@ -21,6 +21,33 @@ function loadW29Fixture() {
 }
 
 describe('M29-FE-002 six-dimension clause extraction & attribution', () => {
+  it.each([
+    ['15 分钟', '900 秒', 'verified'],
+    ['30 分钟', '45 分钟', 'conflict'],
+    ['确认未付', '确认已支付', 'conflict'],
+    ['确认未付再关闭', '确认未付禁止关闭', 'conflict'],
+    ['自下单创建起', '', 'insufficient'],
+    ['满 15', '15', 'insufficient'],
+  ])('checks %s → %s against the paired decision by order type', (before, after, verdict) => {
+    const { mat, rows } = loadW29Fixture();
+    const doc = mat.documents.v4;
+    doc.chunks[0].content = doc.chunks[0].content.replace(before, after);
+    const {items} = compareThreeWay({oldDoc: mat.documents.v1, meetingUtterances: rows, newDoc: doc});
+    const item = items.find((i) => i.topicKey === 'timeout_scope')!;
+    expect(item.verdict).toBe(verdict);
+    if (verdict !== 'verified') expect(item.gapCodes.length).toBeGreaterThan(0);
+  });
+
+  it('detects an explicit comparator mismatch and a forbidden immediate release', () => {
+    const { mat, rows } = loadW29Fixture();
+    rows[2].text = rows[2].text.replace('15 分钟', '超过 15 分钟');
+    const doc = mat.documents.v4;
+    doc.chunks[0].content = doc.chunks[0].content.replace('并释放库存', '。关单后禁止立即释放库存');
+    const {items} = compareThreeWay({oldDoc: mat.documents.v1, meetingUtterances: rows, newDoc: doc});
+    expect(items.find((i) => i.topicKey === 'timeout_scope')?.gapCodes).toContain('comparator_conflict');
+    expect(items.find((i) => i.topicKey === 'release_inventory_immediacy')?.status).toBe('conflict');
+  });
+
   it('W29-04-01 pairs 24:58+25:14, isolates 25:47 check_payment & 26:02 pending', () => {
     const { rows } = loadW29Fixture();
     const { clauses } = extractMeetingClauses(rows);

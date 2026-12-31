@@ -124,6 +124,23 @@ afterEach(() => {
 });
 
 describe('M30-FE-004 Coach, restricted-template quiz, and dual-gate Workspace mount', () => {
+  it.each([
+    '决定支付回调延迟时先查支付状态。',
+    '决定先查支付状态再关单。',
+    '决定支付回调延迟时禁止先查支付状态再关单。',
+    '决定发起关单后释放锁定库存。',
+    '决定关单成功后禁止释放库存。',
+  ])('retains the citation without scoring an unsupported sequence: %s', (text) => {
+    const u = makeUtt('m1', 'u1', text);
+    const m = makeLoadedMeeting('m1', '合成会议', '2026-12-28T10:00:00Z', '2026-12-28T10:30:00Z', [u]);
+    const card = buildStudyQuizCard({
+      studyUtterance: makeStudyUtt(m, 's1', u),
+      lineageResult: buildCrossMeetingLineage({selectedMeetings: [m], currentMeetingId: 'm1', topic: ''}),
+    });
+    expect(card.mode).toBe('readonly_no_score');
+    expect(card.evidenceRefs[0]?.text).toBe(text);
+  });
+
   it('W30-06-01: supports 3 restricted scorable templates with right/wrong same-source feedback and citation jump', () => {
     const uPay = makeUtt('m-28', 'u-pay', '决定支付回调延迟时先查支付状态再关单。', 1000);
     const uInv = makeUtt('m-28', 'u-inv', '决定关单成功后释放锁定库存。', 2000);

@@ -203,10 +203,7 @@ function sha256BytesPure(data: Uint8Array): string {
 }
 
 export async function sha256HexUtf8(text: string): Promise<string> {
-  const encoding = validateHandoffTextEncoding(text);
-  if (!encoding.ok) {
-    throw new Error(encoding.violations[0]?.message ?? '文本包含非法编码或超长字符');
-  }
+  // Canonical evidence JSON has its own source budgets, independent of the preview.
   const bytes = new TextEncoder().encode(text);
   const cryptoObj = globalThis.crypto;
   if (cryptoObj?.subtle) {
@@ -228,6 +225,10 @@ export async function sha256HexUtf8(text: string): Promise<string> {
 export async function computePreviewDigest(normalizedText: string): Promise<string> {
   if (normalizedText.includes('\r')) {
     throw new Error('预览文本尚未完成换行规范化，拒绝计算摘要。');
+  }
+  const encoding = validateHandoffTextEncoding(normalizedText);
+  if (!encoding.ok) {
+    throw new Error(encoding.violations[0]?.message ?? '文本包含非法编码或超长字符');
   }
   return sha256HexUtf8(normalizedText);
 }
@@ -358,7 +359,7 @@ export class CopyGuardController {
           message: '本次一次性复制许可已使用，请返回编辑或重新生成逐字预览。',
         };
       }
-      if (permit.revoked) {
+      if (permit.revoked && permit.revokedReason !== 'permit_expired') {
         return {
           ok: false,
           reason: 'permit_revoked',
@@ -366,7 +367,7 @@ export class CopyGuardController {
         };
       }
       const nowMs = this.clock();
-      if (nowMs >= permit.expiresAtMs) {
+      if (permit.revoked || nowMs >= permit.expiresAtMs) {
         this.activePermit = {
           ...permit,
           revoked: true,

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Loader2, RotateCcw, ScanSearch, ShieldCheck, SlidersHorizontal } from 'lucide-react';
 import { Ling } from '../components/Ling';
 import './review.css';
@@ -6,7 +6,6 @@ import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '.
 import type { HistoryMeetingItem } from '../types/contract';
 import type { AgentCapabilities } from '../agent/api';
 import { isW28BuildEnabled, probeAgentCapabilities } from '../agent/registry';
-import { AgentPrepareWorkspace } from '../agent/Workspace';
 import { grantedMemory } from './availability';
 import type { AcceptanceDraft } from './model';
 import { ReviewResults, sourceLabel, type ReviewOutput } from './ReviewResults';
@@ -16,6 +15,13 @@ import {
   checkSnapshot, eligibleMeeting, readSnapshot, ScopeError,
   type MeetingChoice, type ReviewReader, type ReviewScope, type Source,
 } from './sources';
+
+// Keep the candidate module graph out of regular history/review bundles.
+// The runtime capability probe is still required before this can mount.
+declare const __W28_AGENT_BUILD__: boolean | undefined;
+const AgentPrepareWorkspace = typeof __W28_AGENT_BUILD__ !== 'undefined' && __W28_AGENT_BUILD__
+  ? lazy(async () => ({ default: (await import('../agent/Workspace')).AgentPrepareWorkspace }))
+  : null;
 
 interface Props {
   api: ReviewReader;
@@ -62,7 +68,7 @@ function Workspace({ api, meetings, selectedId, onSelect, total, onJump, track }
   const [agentOpen, setAgentOpen] = useState(false);
   useEffect(() => () => pending.current?.abort(), []);
   useEffect(() => {
-    if (!isW28BuildEnabled()) return;
+    if (!AgentPrepareWorkspace || !isW28BuildEnabled()) return;
     const ac = new AbortController();
     void probeAgentCapabilities(api, ac.signal).then((res) => {
       if (ac.signal.aborted) return;
@@ -232,12 +238,16 @@ function Workspace({ api, meetings, selectedId, onSelect, total, onJump, track }
         </header>
       <div className="ling-review-scroll">
         {error && <p role="alert" className="mb-4 rounded-lg bg-status-danger/10 p-3 text-xs text-status-danger">{error}</p>}
-        {!result && agentOpen && agentCaps && (
-          <AgentPrepareWorkspace
-            capabilities={agentCaps}
-            triggerRef={agentTriggerRef}
-            onClose={() => setAgentOpen(false)}
-          />
+        {!result && agentOpen && agentCaps && AgentPrepareWorkspace && (
+          <Suspense fallback={<p role="status">正在加载本场关注准备…</p>}>
+            <AgentPrepareWorkspace
+              capabilities={agentCaps}
+              applicationApi={api}
+              onJump={onJump}
+              triggerRef={agentTriggerRef}
+              onClose={() => setAgentOpen(false)}
+            />
+          </Suspense>
         )}
         {result ? (
           <ReviewResults result={result} inspect={inspect} copy={copy} verifyLeads={verifyLeads} />

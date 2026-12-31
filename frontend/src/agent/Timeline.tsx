@@ -21,6 +21,7 @@ export interface TimelineProps {
   scopeKey?: string;
   loading?: boolean;
   onJumpToSource?: (citation: LineageCitation) => void;
+  onVerifySource?: () => Promise<boolean>;
   onDerivedReset?: () => void;
 }
 
@@ -62,6 +63,7 @@ export const Timeline: React.FC<TimelineProps> = ({
   scopeKey,
   loading = false,
   onJumpToSource,
+  onVerifySource,
   onDerivedReset,
 }) => {
   const effectiveScopeKey = scopeKey ?? result?.scopeKey ?? '';
@@ -215,7 +217,10 @@ export const Timeline: React.FC<TimelineProps> = ({
                   <button
                     type="button"
                     aria-expanded={isExpanded}
-                    onClick={() => setSelectedEntryId(isExpanded ? null : entry.id)}
+                    onClick={async () => {
+                      if (!isExpanded && onVerifySource && !(await onVerifySource())) return;
+                      setSelectedEntryId(isExpanded ? null : entry.id);
+                    }}
                     className="text-xs text-slate-600 underline hover:text-slate-900"
                   >
                     {isExpanded ? '收起依据' : `查看依据（${entry.citations.length}）`}

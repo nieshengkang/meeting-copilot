@@ -13,6 +13,7 @@ import {
   extractDocumentClauses,
   extractMeetingClauses,
   MAX_WEAK_CLUES,
+  type ClauseMetric,
   type ClauseSourceRef,
   type DocInput,
   type MeetingUtteranceInput,
@@ -152,6 +153,52 @@ function fmtRefLabels(refs: ClauseSourceRef[], suffix = ''): string {
   return `（${labels.join('+')}${suffix}）`;
 }
 
+function seconds(metric: ClauseMetric): number {
+  return metric.unit === 'min' ? metric.value * 60 : metric.value;
+}
+
+/** Compare each order type independently. The old threshold is a baseline,
+ * not a vote against a change explicitly agreed at the meeting. */
+function checkTimeoutEvidence(
+  subject: 'normal' | 'seckill',
+  oldClauses: SixDimClause[],
+  meetingClauses: SixDimClause[],
+  newClauses: SixDimClause[],
+): string[] {
+  const matching = (c: SixDimClause): c is SixDimClause & { metric: ClauseMetric } =>
+    c.subject === subject && c.action === 'close_order' && c.metric !== null;
+  const old = oldClauses.filter(matching).filter((c) => c.polarity === 'allow');
+  const decisions = meetingClauses.filter(matching);
+  const drafts = newClauses.filter(matching);
+  const gaps = new Set<string>();
+  if (!old.length) gaps.add('missing_old_doc_evidence');
+  if (!decisions.length) gaps.add('missing_paired_meeting_evidence');
+  if (!drafts.length) gaps.add(subject === 'normal' ? 'missing_normal_order_duration' : 'missing_new_doc_evidence');
+  if (new Set(old.map((c) => seconds(c.metric))).size > 1) gaps.add('old_threshold_conflict');
+  for (const draft of drafts) {
+    const duration = seconds(draft.metric);
+    // "保持" may only carry over the matching object's unchanged old rule.
+    const unchanged = draft.sourceRefs.some((ref) => /保持|沿用/.test(ref.quote));
+    const prior = unchanged ? old.find((c) => seconds(c.metric) === duration) : undefined;
+    if (unchanged && old.length && !prior) gaps.add('threshold_conflict');
+    const sources = prior ? [...decisions, prior] : decisions;
+    if (!draft.condition) gaps.add('missing_payment_condition');
+    if (draft.polarity === 'forbid') gaps.add('opposite_polarity_conflict');
+    if (draft.polarity === 'pending' || draft.polarity === 'retracted') gaps.add('missing_new_doc_evidence');
+    if (!draft.metric.origin && !sources.some((c) => c.metric.origin)) gaps.add('missing_timer_origin');
+    if (!draft.metric.op && !sources.some((c) => c.metric.op)) gaps.add('missing_comparator');
+    for (const source of sources) {
+      if (seconds(source.metric) !== duration) gaps.add('threshold_conflict');
+      if (source.condition && draft.condition && source.condition !== draft.condition) gaps.add('condition_conflict');
+      if (source.metric.origin && draft.metric.origin && source.metric.origin !== draft.metric.origin) gaps.add('timer_origin_conflict');
+      if (source.metric.op && draft.metric.op && source.metric.op !== draft.metric.op) gaps.add('comparator_conflict');
+      if (source.polarity === 'forbid') gaps.add('opposite_polarity_conflict');
+      if (source.polarity === 'pending' || source.polarity === 'retracted') gaps.add('missing_paired_meeting_evidence');
+    }
+  }
+  return [...gaps];
+}
+
 export function compareThreeWay(input: ThreeWayCompareInput): ThreeWayCompareResult {
   const oldClauses = extractDocumentClauses(input.oldDoc, 'old_doc');
   const { clauses: meetingClauses, weakClues: meetingWeak } = extractMeetingClauses(input.meetingUtterances);
@@ -177,7 +224,7 @@ export function compareThreeWay(input: ThreeWayCompareInput): ThreeWayCompareRes
     : oldClauses.find((c) => c.action === 'close_order' && c.polarity === 'allow' && c.metric);
   const mtgSeckill = meetingClauses.find((c) => c.action === 'close_order' && c.subject === 'seckill' && c.metric);
   const mtgNormal = meetingClauses.find((c) => c.action === 'close_order' && c.subject === 'normal' && c.metric);
-  const newTimeouts = newClauses.filter((c) => c.action === 'close_order' && c.polarity === 'allow' && c.metric);
+  const newTimeouts = newClauses.filter((c) => c.action === 'close_order' && c.metric);
   const newScopedSeckill = newTimeouts.find((c) => c.subject === 'seckill');
   const newScopedNormal = newTimeouts.find((c) => c.subject === 'normal');
   const newUnscopedTimeout = newTimeouts.find((c) => c.subject === null);
@@ -211,30 +258,27 @@ export function compareThreeWay(input: ThreeWayCompareInput): ThreeWayCompareRes
       newSummary: `新稿：${fmtMetric(newUnscopedTimeout)} 未付款自动关单（未限定适用对象，可能扩大范围）`,
       singleOldValue: oldCloseOrderConflict ? null : oldTimeout ? fmtMetric(oldTimeout) : null,
     });
-  } else if (newScopedSeckill) {
-    const scopeGaps: string[] = [];
-    if (oldCloseOrderConflict) {
-      scopeGaps.push('opposite_polarity_conflict');
-    }
-    if (!newScopedNormal && mtgNormal) {
-      scopeGaps.push('missing_normal_order_duration');
-    }
-    if (!mtgSeckill) {
-      scopeGaps.push('missing_paired_meeting_evidence');
-    }
+  } else if (newScopedSeckill || newScopedNormal || mtgSeckill || mtgNormal) {
+    const scopeGaps = [...new Set([
+      ...checkTimeoutEvidence('seckill', oldClauses, meetingClauses, newClauses),
+      ...checkTimeoutEvidence('normal', oldClauses, meetingClauses, newClauses),
+      ...(oldCloseOrderConflict || newConflicts.some((c) => c.action === 'close_order')
+        ? ['opposite_polarity_conflict'] : []),
+    ])];
+    const conflict = scopeGaps.some((code) => code.endsWith('_conflict'));
     const dims = extractActualDimensions([oldTimeout, mtgSeckill, mtgNormal, newScopedSeckill, newScopedNormal]);
     const allSixDims = dims.length === 6;
     pushItem({
       id: 'item-timeout-scope',
       topicKey: 'timeout_scope',
       title: '超时关单适用范围与时限',
-      status: oldCloseOrderConflict ? 'conflict' : scopeGaps.length === 0 ? 'reflected' : 'pending',
-      verdict: oldCloseOrderConflict ? 'conflict' : scopeGaps.length === 0 && allSixDims ? 'verified' : 'insufficient',
+      status: conflict ? 'conflict' : scopeGaps.length === 0 ? 'reflected' : 'pending',
+      verdict: conflict ? 'conflict' : scopeGaps.length === 0 && allSixDims ? 'verified' : 'insufficient',
       dimensions: dims,
       gapCodes: scopeGaps,
       directOldRefs: uniqueRefs(oldTimeout?.sourceRefs ?? []),
       directMeetingRefs: uniqueRefs([...(mtgSeckill?.sourceRefs ?? []), ...(mtgNormal?.sourceRefs ?? [])]),
-      directNewRefs: uniqueRefs([...newScopedSeckill.sourceRefs, ...(newScopedNormal?.sourceRefs ?? [])]),
+      directNewRefs: uniqueRefs(newTimeouts.flatMap((c) => c.sourceRefs)),
       weakClues: [],
       droppedWeakClueCount: 0,
       oldSummary: oldCloseOrderConflict
@@ -246,7 +290,7 @@ export function compareThreeWay(input: ThreeWayCompareInput): ThreeWayCompareRes
         mtgSeckill && mtgNormal
           ? `会议${fmtRefLabels(uniqueRefs([...mtgSeckill.sourceRefs, ...mtgNormal.sourceRefs]), ' 成对确认')}：仅本次秒杀 ${fmtMetric(mtgSeckill)}，普通保持 ${fmtMetric(mtgNormal)}`
           : '会议：缺少成对确认的适用对象与时限',
-      newSummary: `新稿：已限定仅本次秒杀 ${fmtMetric(newScopedSeckill)}${newScopedNormal ? `，普通保持 ${fmtMetric(newScopedNormal)}` : ''}`,
+      newSummary: `新稿：秒杀 ${fmtMetric(newScopedSeckill)}，普通 ${fmtMetric(newScopedNormal)}${conflict ? '（存在冲突，请核对原文）' : ''}`,
       singleOldValue: oldCloseOrderConflict ? null : oldTimeout ? fmtMetric(oldTimeout) : null,
     });
   }
@@ -255,7 +299,7 @@ export function compareThreeWay(input: ThreeWayCompareInput): ThreeWayCompareRes
   const mtgCheckPay = meetingClauses.find((c) => c.action === 'check_payment');
   const newCheckPay = newClauses.find((c) => c.action === 'check_payment');
   if (mtgCheckPay) {
-    if (newCheckPay) {
+    if (newCheckPay?.polarity === 'allow') {
       const dims = extractActualDimensions([mtgCheckPay, newCheckPay]);
       pushItem({
         id: 'item-payment-check',
@@ -301,15 +345,17 @@ export function compareThreeWay(input: ThreeWayCompareInput): ThreeWayCompareRes
   const mtgRelease = meetingClauses.find((c) => c.action === 'release_inventory');
   const newRelease = newClauses.find((c) => c.action === 'release_inventory');
   if (mtgRelease || newRelease) {
+    const forbidden = newRelease?.polarity === 'forbid';
+    const allowed = newRelease?.polarity === 'allow';
     const relDims = extractActualDimensions([mtgRelease, newRelease]);
     pushItem({
       id: 'item-release-action',
       topicKey: 'release_inventory_action',
       title: '释放库存动作存在性',
-      status: newRelease ? 'reflected' : 'omission',
-      verdict: newRelease && relDims.length === 6 ? 'verified' : 'insufficient',
+      status: forbidden ? 'conflict' : allowed ? 'reflected' : 'omission',
+      verdict: forbidden ? 'conflict' : allowed && relDims.length === 6 ? 'verified' : 'insufficient',
       dimensions: newRelease ? relDims : ['action'],
-      gapCodes: newRelease ? [] : ['missing_release_inventory_action'],
+      gapCodes: forbidden ? ['opposite_polarity_conflict'] : allowed ? [] : ['missing_release_inventory_action'],
       directOldRefs: [],
       directMeetingRefs: uniqueRefs(mtgRelease?.sourceRefs ?? []),
       directNewRefs: uniqueRefs(newRelease?.sourceRefs ?? []),
@@ -317,20 +363,20 @@ export function compareThreeWay(input: ThreeWayCompareInput): ThreeWayCompareRes
       droppedWeakClueCount: 0,
       oldSummary: '旧稿：未提及释放库存',
       meetingSummary: mtgRelease ? '会议：到期关单后释放库存' : '会议：未提及',
-      newSummary: newRelease ? '新稿：已体现「释放库存」动作存在' : '新稿：未见释放库存动作',
+      newSummary: forbidden ? '新稿：含释放库存限制，请核对原文' : allowed ? '新稿：已体现「释放库存」动作存在' : '新稿：未见释放库存动作',
       singleOldValue: null,
     });
 
-    const newImmediate = newRelease?.sequence?.immediacy === 'immediate';
+    const newImmediate = allowed && newRelease.sequence?.immediacy === 'immediate';
     const immDims = extractActualDimensions([mtgRelease, newRelease]);
     pushItem({
       id: 'item-release-immediacy',
       topicKey: 'release_inventory_immediacy',
       title: '关单后释放库存时序（是否立即）',
-      status: newImmediate ? 'reflected' : 'pending',
-      verdict: newImmediate && immDims.length === 6 ? 'verified' : 'insufficient',
+      status: forbidden ? 'conflict' : newImmediate ? 'reflected' : 'pending',
+      verdict: forbidden ? 'conflict' : newImmediate && immDims.length === 6 ? 'verified' : 'insufficient',
       dimensions: immDims.length > 0 ? immDims : ['action', 'sequence'],
-      gapCodes: newImmediate ? [] : ['unspecified_release_immediacy'],
+      gapCodes: forbidden ? ['opposite_polarity_conflict'] : newImmediate ? [] : ['unspecified_release_immediacy'],
       directOldRefs: [],
       directMeetingRefs: uniqueRefs(mtgRelease?.sourceRefs ?? []),
       directNewRefs: uniqueRefs(newRelease?.sourceRefs ?? []),
@@ -338,7 +384,7 @@ export function compareThreeWay(input: ThreeWayCompareInput): ThreeWayCompareRes
       droppedWeakClueCount: 0,
       oldSummary: '旧稿：未说明释放时序',
       meetingSummary: mtgRelease?.sequence?.immediacy === 'immediate' ? '会议：明确关单后「马上」放回库存' : '会议：未明确释放时序',
-      newSummary: newImmediate ? '新稿：已明确关单成功后立即释放' : '新稿：仅写「并释放库存」，不得推断为「立即释放」',
+      newSummary: forbidden ? '新稿：含释放库存限制，不能判定立即释放' : newImmediate ? '新稿：已明确关单成功后立即释放' : '新稿：未明确关单后立即释放库存',
       singleOldValue: null,
       hasImmediacyGap: !newImmediate,
     });

@@ -175,6 +175,25 @@ export class AuditFlowController {
     this.onStateChange({ ...this.state, localSuggestions: { ...this.state.localSuggestions } });
   }
 
+  private handleTaskError(api: AuditFlowApi, err: unknown): void {
+    const recovery = classifyAgentError(err);
+    const hadEvidence = this.state.evidenceStatus !== 'closed';
+    if (recovery.shouldClearDraft) {
+      // Invalidate the snapshot controller and outstanding re-reads as well
+      // as the view so a late response cannot restore stale evidence.
+      this.invalidateAll(recovery.kind === 'stale' ? 'stale' : 'error', api);
+    }
+    this.state = {
+      ...this.state,
+      status: recovery.kind === 'stale' ? 'stale' : recovery.kind === 'capacity' && this.state.activeTask?.pauseId ? 'waiting_input' : 'error',
+      error: recovery.message,
+      ...(recovery.shouldClearDraft && hadEvidence
+        ? { evidenceStatus: 'stale' as const, evidenceMessage: recovery.message }
+        : {}),
+    };
+    this.emit();
+  }
+
   private async cleanupTaskBestEffort(api: AuditFlowApi | null | undefined, task: ActiveAuditTask | null): Promise<void> {
     if (!task || !hasFullAuditTransport(api)) return;
     try {
@@ -339,6 +358,16 @@ export class AuditFlowController {
             },
           };
           this.emit();
+        } else {
+          // GET /status can report a terminal state with HTTP 200. None of
+          // those responses grants a live pause for the submitted findings.
+          const stale = st.state === 'STALE';
+          this.invalidateAll(stale ? 'stale' : 'error', api);
+          this.state = {
+            ...this.state,
+            error: stale ? '原资料已变化，已清空草稿，请重新选择。' : '核查任务已失效，请重新选择资料。',
+          };
+          this.emit();
         }
       } else {
         this.state = {
@@ -359,29 +388,7 @@ export class AuditFlowController {
     } catch (err) {
       if (!op.isCurrent()) return;
       op.finish();
-      const recovery = classifyAgentError(err);
-      if (recovery.shouldClearDraft) {
-        this.state = {
-          ...this.state,
-          status: recovery.kind === 'stale' ? 'stale' : 'error',
-          error: recovery.message,
-          snapshot: null,
-          compareResult: null,
-          items: [],
-          selectedItemId: null,
-          activeTask: null,
-          localSuggestions: {},
-          evidenceStatus: this.state.evidenceStatus !== 'closed' ? 'stale' : 'closed',
-          evidenceMessage: recovery.message,
-        };
-      } else {
-        this.state = {
-          ...this.state,
-          status: 'error',
-          error: recovery.message,
-        };
-      }
-      this.emit();
+      this.handleTaskError(api, err);
     }
   }
 
@@ -458,16 +465,7 @@ export class AuditFlowController {
         ) {
           return;
         }
-        const recovery = classifyAgentError(err);
-        this.state = {
-          ...this.state,
-          status: recovery.kind === 'stale' ? 'stale' : 'error',
-          error: recovery.message,
-          activeTask: null,
-          evidenceStatus: this.state.evidenceStatus !== 'closed' ? 'stale' : 'closed',
-          evidenceMessage: recovery.message,
-        };
-        this.emit();
+        this.handleTaskError(api, err);
       }
       return;
     }
@@ -546,18 +544,11 @@ export class AuditFlowController {
         }
         return;
       }
-      if (err instanceof AuditSnapshotError && err.code === 'STALE') {
-        void this.cleanupTaskBestEffort(api, previousTask);
-        this.sessionCtrl.invalidate();
+      if (err instanceof AuditSnapshotError && err.code !== 'UNAVAILABLE') {
+        if (!this.state.activeTask) void this.cleanupTaskBestEffort(api, previousTask);
+        this.invalidateAll('stale', api);
         this.state = {
           ...this.state,
-          status: 'stale',
-          snapshot: null,
-          compareResult: null,
-          items: [],
-          selectedItemId: null,
-          activeTask: null,
-          localSuggestions: {},
           evidenceStatus: 'stale',
           evidenceMessage: '原文复读失败或任务已失效，已隐藏原话内容，请重新核查',
         };
@@ -585,6 +576,7 @@ export class AuditFlowController {
 
   invalidateAll(nextStatus: AuditTaskStatus = 'idle', api?: AuditFlowApi | null): void {
     this.evidenceVerifySeq += 1;
+    this.lastSelection = null;
     const previousTask = this.state.activeTask;
     void this.cleanupTaskBestEffort(api, previousTask);
     this.sessionCtrl.invalidate();
