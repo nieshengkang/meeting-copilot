@@ -20,6 +20,7 @@ from starlette.requests import Request
 from app.agent.scope import (
     has_lone_surrogate,
     validate_audit_scope_ref,
+    validate_handoff_scope_ref,
     validate_lineage_scope_ref,
     validate_scope_ref,
     validate_validation_scope_ref,
@@ -30,6 +31,12 @@ from app.agent.state import (
     AUDIT_MAX_WEAK_CLUES,
     AUDIT_RESUME_ACTIONS,
     AUDIT_VERDICTS,
+    HANDOFF_ACTIONS,
+    HANDOFF_ALLOWED_DRAFT_VERSIONS,
+    HANDOFF_MAX_GAP_CODES,
+    HANDOFF_MAX_ITEMS,
+    HANDOFF_MAX_REFS_PER_KIND,
+    HANDOFF_SECTIONS,
     LINEAGE_MAX_PRIOR,
     LINEAGE_MAX_REFS_PER_SLOT,
     LINEAGE_MAX_SLOTS,
@@ -49,6 +56,8 @@ from app.agent.state import (
     AuditScopeRef,
     CandidateRef,
     CandidateSpec,
+    HandoffCandidateSpec,
+    HandoffScopeRef,
     LineageCandidateSpec,
     LineageCitationRef,
     LineageScopeRef,
@@ -298,13 +307,46 @@ class ValidationResumePayload:
     action: Literal["reselect", "keep_pending", "cancel"]
 
 
+@dataclass(frozen=True)
+class HandoffCreatePayload:
+    request_id: str
+    kind: Literal["handoff"]
+    generation: int
+    scope: HandoffScopeRef
+    snapshot: str
+
+
+@dataclass(frozen=True)
+class HandoffCandidatesPayload:
+    generation: int
+    snapshot: str
+    preview_digest: str
+    items: tuple[HandoffCandidateSpec, ...]
+
+
+@dataclass(frozen=True)
+class HandoffResumePayload:
+    generation: int
+    snapshot: str
+    pause_id: str
+    action: Literal["issue_copy_permit", "reselect", "cancel"]
+    preview_digest: str
+
+
 def parse_create_payload(
     data: Any,
     *,
     allow_audit: bool = False,
     allow_lineage: bool = False,
     allow_validation: bool = False,
-) -> CreatePayload | AuditCreatePayload | LineageCreatePayload | ValidationCreatePayload:
+    allow_handoff: bool = False,
+) -> (
+    CreatePayload
+    | AuditCreatePayload
+    | LineageCreatePayload
+    | ValidationCreatePayload
+    | HandoffCreatePayload
+):
     obj = _require_exact_keys(
         data,
         frozenset({"request_id", "kind", "generation", "scope", "snapshot"}),
@@ -424,6 +466,51 @@ def parse_create_payload(
             kind="validation",
             generation=generation,
             scope=val_scope,
+            snapshot=snapshot,
+        )
+
+    if kind == "handoff":
+        if not allow_handoff:
+            raise _val_err()
+        from app.agent.guards import guard_handoff_value
+
+        guard_handoff_value(obj)
+        scope_obj = _require_exact_keys(
+            obj["scope"],
+            frozenset({"kb_id", "old_doc", "meeting", "new_doc", "draft_version"}),
+        )
+        kb_id = _require_str(scope_obj["kb_id"], _ID_RE)
+        old_obj = _require_exact_keys(scope_obj["old_doc"], frozenset({"doc_id", "version"}))
+        new_obj = _require_exact_keys(scope_obj["new_doc"], frozenset({"doc_id", "version"}))
+        mtg_obj = _require_exact_keys(scope_obj["meeting"], frozenset({"meeting_id", "offset"}))
+        draft_version = _require_str(scope_obj["draft_version"])
+        if draft_version not in HANDOFF_ALLOWED_DRAFT_VERSIONS:
+            raise _val_err()
+        old_doc = AuditDocRef(
+            doc_id=_require_str(old_obj["doc_id"], _ID_RE),
+            version=_require_str(old_obj["version"]),
+        )
+        new_doc = AuditDocRef(
+            doc_id=_require_str(new_obj["doc_id"], _ID_RE),
+            version=_require_str(new_obj["version"]),
+        )
+        mtg = PrepareScopeRef(
+            meeting_id=_require_str(mtg_obj["meeting_id"], _ID_RE),
+            offset=_require_int(mtg_obj["offset"], minimum=0, maximum=2_147_483_600),
+        )
+        handoff_scope = HandoffScopeRef(
+            kb_id=kb_id,
+            old_doc=old_doc,
+            meeting=mtg,
+            new_doc=new_doc,
+            draft_version=draft_version,  # type: ignore[arg-type]
+        )
+        validate_handoff_scope_ref(handoff_scope)
+        return HandoffCreatePayload(
+            request_id=request_id,
+            kind="handoff",
+            generation=generation,
+            scope=handoff_scope,
             snapshot=snapshot,
         )
 
@@ -630,6 +717,107 @@ def parse_validation_resume_payload(data: Any) -> ValidationResumePayload:
         snapshot=snapshot,
         pause_id=pause_id,
         action=action,  # type: ignore[arg-type]
+    )
+
+
+def parse_handoff_candidates_payload(data: Any) -> HandoffCandidatesPayload:
+    from app.agent.guards import guard_handoff_value, validate_gap_codes
+
+    guard_handoff_value(data)
+    obj = _require_exact_keys(
+        data, frozenset({"generation", "snapshot", "preview_digest", "items"})
+    )
+    generation = _require_int(obj["generation"], minimum=1, maximum=MAX_GENERATION)
+    snapshot = _require_str(obj["snapshot"], _HEX64_RE)
+    preview_digest = _require_str(obj["preview_digest"], _HEX64_RE)
+    raw_items = obj["items"]
+    if not isinstance(raw_items, list) or not raw_items or len(raw_items) > HANDOFF_MAX_ITEMS:
+        raise _val_err()
+
+    expected_item_keys = frozenset(
+        {
+            "slot",
+            "section",
+            "verified",
+            "user_edited",
+            "old_refs",
+            "meeting_refs",
+            "new_refs",
+            "gap_codes",
+        }
+    )
+    items: list[HandoffCandidateSpec] = []
+    for expected_slot, raw_item in enumerate(raw_items, start=1):
+        item_obj = _require_exact_keys(raw_item, expected_item_keys)
+        slot = _require_int(item_obj["slot"], minimum=1, maximum=HANDOFF_MAX_ITEMS)
+        if slot != expected_slot:
+            raise _val_err()
+        section = _require_str(item_obj["section"])
+        if section not in HANDOFF_SECTIONS:
+            raise _val_err()
+        verified = item_obj["verified"]
+        user_edited = item_obj["user_edited"]
+        if not isinstance(verified, bool) or not isinstance(user_edited, bool):
+            raise _val_err()
+
+        old_refs = _parse_doc_citation_refs(
+            item_obj["old_refs"], max_items=HANDOFF_MAX_REFS_PER_KIND
+        )
+        meeting_refs = _parse_meeting_citation_refs(
+            item_obj["meeting_refs"], max_items=HANDOFF_MAX_REFS_PER_KIND
+        )
+        new_refs = _parse_doc_citation_refs(
+            item_obj["new_refs"], max_items=HANDOFF_MAX_REFS_PER_KIND
+        )
+        gap_codes = validate_gap_codes(item_obj["gap_codes"], max_items=HANDOFF_MAX_GAP_CODES)
+
+        has_any_ref = bool(old_refs or meeting_refs or new_refs)
+        if verified and (section == "pending" or bool(gap_codes) or not has_any_ref):
+            raise _val_err()
+        if not has_any_ref and not (section == "pending" and (not verified) and bool(gap_codes)):
+            raise _val_err()
+
+        items.append(
+            HandoffCandidateSpec(
+                slot=slot,
+                section=section,  # type: ignore[arg-type]
+                verified=verified,
+                user_edited=user_edited,
+                old_refs=old_refs,
+                meeting_refs=meeting_refs,
+                new_refs=new_refs,
+                gap_codes=gap_codes,
+            )
+        )
+
+    return HandoffCandidatesPayload(
+        generation=generation,
+        snapshot=snapshot,
+        preview_digest=preview_digest,
+        items=tuple(items),
+    )
+
+
+def parse_handoff_resume_payload(data: Any) -> HandoffResumePayload:
+    from app.agent.guards import guard_handoff_value
+
+    guard_handoff_value(data)
+    obj = _require_exact_keys(
+        data, frozenset({"generation", "snapshot", "pause_id", "action", "preview_digest"})
+    )
+    generation = _require_int(obj["generation"], minimum=1, maximum=MAX_GENERATION)
+    snapshot = _require_str(obj["snapshot"], _HEX64_RE)
+    pause_id = _require_str(obj["pause_id"], _HEX32_RE)
+    action = _require_str(obj["action"])
+    if action not in HANDOFF_ACTIONS:
+        raise _val_err()
+    preview_digest = _require_str(obj["preview_digest"], _HEX64_RE)
+    return HandoffResumePayload(
+        generation=generation,
+        snapshot=snapshot,
+        pause_id=pause_id,
+        action=action,  # type: ignore[arg-type]
+        preview_digest=preview_digest,
     )
 
 

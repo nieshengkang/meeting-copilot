@@ -183,3 +183,12 @@ CI 触发：PR 与 push 到 `develop` / `main`；PR 按改动路径分类（宁�
 - **Batch II（Stage 2 隔离实施）**：覆盖 `M31-FE-001`（`frontend/tests/m31-fe-001.test.tsx`：五条样例 `3` 可判定 / `2` 待补动态响应、双分支场景 #3、同目的去重、双率分离与零分母阻断、固定 `not_executed`）、`M31-DESK-001`（`frontend/tests/m31-desk-001.test.ts`：`W31_LOCAL_FILES_BUILD` 独立沙箱专包与清理、浮窗/启动窗零桥接、4 条封闭 IPC、14 类必拒矩阵及 `RESIDUAL_LIMIT` 声明、`task-id`/`disk-usage` 非误杀、TOCTOU 与 `powerMonitor` 撤权）及 `M31-BE-001`（`backend/tests/test_m31_be_001.py`：`w31.1` 14 字段与 `404` 预拦截、`guards.py` 零代码/零路径 `422` 拦截、7 元 `meeting_proj` 与 `on_delete` 失效联动、4 节点 `validation` 图与反信任矛盾拦截、spec 排除与零 J4 读写）。
 - **Batch III / IV 工程验收与独立终审**：覆盖 `Checks.tsx` 筛选合计与 `trialLink` 双向跳转（零改 `CounterExample.tsx`）、`Impact.tsx` 双层呈现与注释/同名弱提示降级、`ValidationFlow.tsx` 全程锁定 `v4` 与撤权清零、`e2e/w31_materials.py` 读取差分与后端零字节验证、`e2e/w31_gate.py`、`check_fixtures.py --mutations`、`check_results.py --mutations` 及隔离 `FROZEN-W31`。
 - **诚实边界**：全部五条样例、三份合成代码、14 类拒绝矩阵与伪造提权材料均属**合成工程验证**（`synthetic_only: true`、`not_b3_holdout: true`），不计入 `CCR-030 B3` 真实留出评测；Win32 `GetDriveTypeW` 与 `FILE_ATTRIBUTE_HIDDEN` 标为 `RESIDUAL_LIMIT`；真实代码仓库、真实留出资料、Windows 真机与实云 `S14`、`T5`、证书/更新源及发布均暂停 `NOT_EXECUTED`。
+
+## Wave32 隔离验收（CCR-040，`w32.1`）
+
+以 [28 条验收矩阵](../../planning/progress/2026-12-30/wave32-contract/ACCEPTANCE.csv) 为准，默认开关全部关闭（`MC_W32_HANDOFF_BUILD=false` / `__W32_HANDOFF_BUILD__=false`；无 `G3`）。
+
+- **Batch I（已合入 `develop@d1d81d1`）**：完成 `M32-GOV-001` Stage 1 签审记录（`CCR-040/APPROVAL.md`）与 36 唯一路径基线冻结（`CCR-040/BASELINE.csv`）。
+- **Batch II（Stage 2 隔离实施）**：覆盖 `M32-FE-001`（`frontend/tests/m32-fe-001.test.tsx`：`v3`/`v4` 独立四段最小交接草稿、严禁透传 `compare.ts` 原始摘要、10 类哨兵拦截与词边界正例不误杀、手改重匹配与 UI 来源隔离）、`M32-BE-001`（`backend/tests/test_m32_be_001.py`：`w32.1` 17 字段与 `404` 预拦截、`guards.py` `422` 拦截、强制 `WAITING_INPUT`、`HandoffReceiptStore` `TTL=10s` 单次许可及 `DONE` 后删会/取消/关闭吊销、spec `_candidate_filter` AST 兼容与零 J4 读写）及 `M32-INT-001`（`frontend/tests/m32-int-001.test.tsx` + `e2e/w32_mcp_compat.py`：默认 8 工具 `-32601` 与显式 `review_mcp --enable-review` 2 提示不入 `tools/list`、`120s` `preview_id` 与总响应 `<= 4,000` 字截断、`McpGuide.tsx` 边界告知）。
+- **后续批次规划（待 `DEV-III` / `DEV-IV` 另批）**：`HandoffPreview.tsx` + `copyGuard.ts` 编辑/逐字预览（含空行）与三步握手、本机后端不可达 `fail-closed` 禁确认复制、双击单写 1 次与 6 类撤权、17 场景 × 3 档分辨率 51 项记录、单点变异门禁与逐开关关闭回退演练。
+- **诚实边界**：全部 17 场景 51 项、黄金文本、哨兵注入、剪贴板替身与 stdio 回环演练均为**合成工程验证**（`synthetic_only: true`、`not_b3_holdout: true`），不计入 `CCR-030 B3` 真实留出评测；真实资料、真实登录态外部 Codex/Claude 客户端实测、`S14`、默认开关开启、合并 `main` 与发布均暂停 `NOT_EXECUTED`。

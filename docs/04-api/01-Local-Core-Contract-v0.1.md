@@ -420,3 +420,7 @@ Electron 主进程读取该握手信号后，再调用 `GET /api/v1/health` 确�
 ## Wave31 隔离候选 · CCR-039（`w31.1`）
 
 在已同时开启 `W28_AGENT_BUILD`、`W29_AUDIT_BUILD`、`MC_W30_LINEAGE_BUILD` 与独立编译位 `MC_W31_VALIDATION_BUILD` 的隔离候选构建中，继续复用既有 7 个 `/api/v1/agent/*` 端点与鉴权头（零新增端口/WS/Schema/LLM/J4 读写），将 `/api/v1/agent/capabilities` 向后兼容扩展至 `w31.1`（14 字段：新增 `checks: true`、`impact: true`、`validation_max_cases: 64`，**不含**桌面文件桥字段），并支持 `kind="validation"` 纯业务验收核验任务（零代码/零路径/零 `grantId` 进后端，经 `guards.py` 拦截并返回 `422`）。桌面受控只读文件桥由独立的默认关闭构建位 `W31_LOCAL_FILES_BUILD` 控制，仅限主窗沙箱挂载 `w31:material-pick/authorize/match/revoke` 四条封闭 IPC。完整契约见 [10 · Wave31 研发影响与测试设计合同](./10-Wave31-Validation-Impact-Contract-v0.1.md)。
+
+## Wave32 隔离候选 · CCR-040（`w32.1`）
+
+在已同时开启 `W28`、`W29`、`W30`、`W31` 与独立默认关闭编译位 `MC_W32_HANDOFF_BUILD` / `__W32_HANDOFF_BUILD__`（与 J4 互斥）的隔离候选构建中，严格复用既有 7 个 `/api/v1/agent/*` 端点与鉴权头（零新增端口/WS/Electron IPC/Schema/LLM/MCP 工具/J4 读写；无 `G3`），将 `/api/v1/agent/capabilities` 向后兼容扩展至 `w32.1`（**17 字段**：新增 `handoff: true`、`handoff_max_items: 64`、`handoff_permit_ttl_sec: 10`，不含桌面剪贴板或外部 MCP 状态），并支持 `kind="handoff"` 确认与进程内 `HandoffReceiptStore` 短时一次性复制许可（`TTL=10s`，`POST /resume` 为 HTTP 单次确认闸门）。交接正文、代码、路径与凭证禁止进入后端（由 `guards.py` 扩拦截返 `422`）。完整契约见 [11 · Wave32 只读 MCP 协作与 Codex 交接合同](./11-Wave32-Handoff-MCP-Contract-v0.1.md)。

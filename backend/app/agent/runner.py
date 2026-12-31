@@ -28,6 +28,8 @@ from typing import Any, Literal, Protocol, TypeVar, cast
 from app.agent.state import (
     AUDIT_DIMENSIONS,
     AUDIT_RESUME_ACTIONS,
+    HANDOFF_ACTIONS,
+    HANDOFF_PERMIT_TTL_SEC,
     LINEAGE_RESUME_ACTIONS,
     MAX_CUMULATIVE_TRANSITIONS,
     MAX_GLOBAL_ACTIVE,
@@ -45,7 +47,11 @@ from app.agent.state import (
     AuditResumedResult,
     AuditScopeRef,
     CandidateSpec,
+    CopyPermitSpec,
     CreateTaskResult,
+    HandoffCandidateSpec,
+    HandoffResumedResult,
+    HandoffScopeRef,
     LineageCandidateSpec,
     LineageResumedResult,
     LineageScopeRef,
@@ -176,16 +182,46 @@ class ValidationGraphHandle(Protocol):
         """Delete thread checkpoints/writes/blobs and return True iff completely empty."""
 
 
+class HandoffGraphHandle(Protocol):
+    """Minimal protocol implemented by injected handoff graphs (and test doubles)."""
+
+    async def start(
+        self,
+        *,
+        slots: tuple[int, ...],
+        generation: int,
+        section_codes: tuple[int, ...],
+        verified_flags: tuple[bool, ...],
+        user_edited_flags: tuple[bool, ...],
+        has_gap_flags: tuple[bool, ...],
+        has_ref_flags: tuple[bool, ...],
+    ) -> tuple[str, tuple[int, ...], int]:
+        """Return `(status, wait_slots, cumulative_steps)`."""
+
+    async def resume(
+        self,
+        *,
+        selected_slots: tuple[int, ...],
+        action: str,
+    ) -> tuple[str, tuple[int, ...], int]:
+        """Return `(status, pending_slots, cumulative_steps)`."""
+
+    async def aclose(self) -> bool:
+        """Delete thread checkpoints/writes/blobs and return True iff completely empty."""
+
+
 GraphFactory = Callable[[int], GraphHandle]
 AuditGraphFactory = Callable[[int], AuditGraphHandle]
 LineageGraphFactory = Callable[[int], LineageGraphHandle]
 ValidationGraphFactory = Callable[[int], ValidationGraphHandle]
+HandoffGraphFactory = Callable[[int], HandoffGraphHandle]
 _GraphT = TypeVar(
     "_GraphT",
     GraphHandle,
     AuditGraphHandle,
     LineageGraphHandle,
     ValidationGraphHandle,
+    HandoffGraphHandle,
 )
 _ResumeResT = TypeVar("_ResumeResT")
 ScopeVerifier = Callable[[PrepareScopeRef, str, float], Awaitable[None]]
@@ -196,8 +232,10 @@ LineageScopeVerifier = Callable[[LineageScopeRef, str, float], Awaitable[None]]
 LineageCandidateVerifier = Callable[[LineageScopeRef, str, tuple[LineageCandidateSpec, ...], float], Awaitable[None]]
 ValidationScopeVerifier = Callable[[ValidationScopeRef, str, float], Awaitable[None]]
 ValidationCandidateVerifier = Callable[[ValidationScopeRef, str, tuple[ValidationCandidateSpec, ...], float], Awaitable[None]]
+HandoffScopeVerifier = Callable[[HandoffScopeRef, str, float], Awaitable[None]]
+HandoffCandidateVerifier = Callable[[HandoffScopeRef, str, tuple[HandoffCandidateSpec, ...], float], Awaitable[None]]
 
-_DEPENDENCY_TRACKED_KINDS: frozenset[str] = frozenset({"lineage", "validation"})
+_DEPENDENCY_TRACKED_KINDS: frozenset[str] = frozenset({"lineage", "validation", "handoff"})
 
 
 @dataclass
@@ -207,7 +245,7 @@ class _TaskRecord:
     request_id: str
     kind: str
     generation: int
-    scope: PrepareScopeRef | AuditScopeRef | LineageScopeRef | ValidationScopeRef
+    scope: PrepareScopeRef | AuditScopeRef | LineageScopeRef | ValidationScopeRef | HandoffScopeRef
     snapshot: str
     state: TaskState
     created_ms: float
@@ -222,7 +260,14 @@ class _TaskRecord:
     resuming: bool = False
     terminal_at_ms: float | None = None
     released: bool = False
-    graph: GraphHandle | AuditGraphHandle | LineageGraphHandle | ValidationGraphHandle | None = None
+    graph: (
+        GraphHandle
+        | AuditGraphHandle
+        | LineageGraphHandle
+        | ValidationGraphHandle
+        | HandoffGraphHandle
+        | None
+    ) = None
     cleanup_failed: bool = False
     active_slot_kind: str | None = "running"  # "running" | "waiting" | None
     inflight_tasks: set[asyncio.Task[Any]] = field(default_factory=set)
@@ -233,6 +278,8 @@ class _TaskRecord:
     cleanup_done: asyncio.Event = field(default_factory=asyncio.Event)
     create_done: asyncio.Event = field(default_factory=asyncio.Event)
     create_error: AgentError | None = None
+    preview_digest: str | None = None
+    permit_blocked: bool = False
 
 
 def _is_valid_hex32(val: str) -> bool:
@@ -285,6 +332,12 @@ class AgentTaskRunner:
         validation_candidate_verifier: ValidationCandidateVerifier | None = None,
         validation_graph_factory: ValidationGraphFactory | None = None,
         validation_enabled: bool = False,
+        handoff_scope_verifier: HandoffScopeVerifier | None = None,
+        handoff_reread_scope_verifier: HandoffScopeVerifier | None = None,
+        handoff_candidate_verifier: HandoffCandidateVerifier | None = None,
+        handoff_graph_factory: HandoffGraphFactory | None = None,
+        handoff_receipt_store: Any | None = None,
+        handoff_enabled: bool = False,
         dependency_tracker: Any | None = None,
         clock: Callable[[], float] = time.monotonic,
         op_timeout_ms: int = OP_TIMEOUT_MS,
@@ -313,7 +366,15 @@ class AgentTaskRunner:
         self._validation_candidate_verifier = validation_candidate_verifier
         self._validation_graph_factory = validation_graph_factory
         self._validation_enabled = bool(validation_enabled)
-        if (self._lineage_enabled or self._validation_enabled) and dependency_tracker is None:
+        self._handoff_scope_verifier = handoff_scope_verifier
+        self._handoff_reread_scope_verifier = handoff_reread_scope_verifier
+        self._handoff_candidate_verifier = handoff_candidate_verifier
+        self._handoff_graph_factory = handoff_graph_factory
+        self._handoff_receipt_store = handoff_receipt_store
+        self._handoff_enabled = bool(handoff_enabled)
+        if (
+            self._lineage_enabled or self._validation_enabled or self._handoff_enabled
+        ) and dependency_tracker is None:
             from app.agent.dependencies import SelectionDependencyTracker
 
             self._dependency_tracker: Any | None = SelectionDependencyTracker()
@@ -347,9 +408,17 @@ class AgentTaskRunner:
     def dependency_tracker(self) -> Any | None:
         return self._dependency_tracker
 
+    @property
+    def handoff_receipt_store(self) -> Any | None:
+        return self._handoff_receipt_store
+
     def _unregister_dependency(self, task_id: str) -> None:
         if self._dependency_tracker is not None:
             self._dependency_tracker.unregister(task_id)
+
+    def _revoke_handoff_task(self, task_id: str) -> None:
+        if self._handoff_receipt_store is not None:
+            self._handoff_receipt_store.revoke_task(task_id)
 
     def get_task_kind(self, session_id: str, task_id: str) -> str | None:
         """Return task kind for an owned non-released task (used by ASGI route dispatch)."""
@@ -443,6 +512,8 @@ class AgentTaskRunner:
                 rec.cleanup_failed = True
                 if rec.state is TaskState.DONE:
                     rec.state = TaskState.FAILED
+                    if rec.kind == "handoff":
+                        self._revoke_handoff_task(rec.task_id)
                 if rec.active_slot_kind is None:
                     rec.active_slot_kind = "running"
                 self._disabled = True
@@ -461,6 +532,8 @@ class AgentTaskRunner:
                     rec.cleanup_failed = True
                     if rec.state is TaskState.DONE:
                         rec.state = TaskState.FAILED
+                        if rec.kind == "handoff":
+                            self._revoke_handoff_task(rec.task_id)
                     if rec.active_slot_kind is None:
                         rec.active_slot_kind = "running"
                     self._disabled = True
@@ -490,6 +563,8 @@ class AgentTaskRunner:
         if not any(r.session_id == rec.session_id for r in self._tasks.values()):
             self._session_max_gen.pop(rec.session_id, None)
         self._unregister_dependency(tid)
+        if rec.kind == "handoff" and rec.state is not TaskState.DONE:
+            self._revoke_handoff_task(tid)
 
     def _arm_retention_or_purge_single_locked(self, rec: _TaskRecord, now_ms: float) -> None:
         """Ensure a cleaned-up terminal record is silently evicted after TTL without touching other tasks (B2/C4)."""
@@ -523,6 +598,8 @@ class AgentTaskRunner:
             return False
         rec.state = new_state
         self._unregister_dependency(rec.task_id)
+        if rec.kind == "handoff" and new_state is not TaskState.DONE:
+            self._revoke_handoff_task(rec.task_id)
         rec.cancel_fence = True
         rec.resuming = False
         rec.pause_id = None
@@ -720,7 +797,7 @@ class AgentTaskRunner:
         request_id: str,
         kind: str,
         generation: int,
-        scope: PrepareScopeRef | AuditScopeRef | LineageScopeRef | ValidationScopeRef,
+        scope: PrepareScopeRef | AuditScopeRef | LineageScopeRef | ValidationScopeRef | HandoffScopeRef,
         snapshot: str,
         fingerprint: tuple[object, ...],
         scope_verifier: Callable[[Any, str, float], Awaitable[None]],
@@ -995,6 +1072,7 @@ class AgentTaskRunner:
         verify_error_metric: str,
         init_error_metric: str,
         start_error_metric: str,
+        preview_digest: str | None = None,
     ) -> SubmittedResult:
         to_cleanup: list[_TaskRecord] = []
         lock_err: AgentError | None = None
@@ -1030,6 +1108,8 @@ class AgentTaskRunner:
                     lock_err = AgentError(409, AgentErrorCode.AGENT_CONFLICT)
                 else:
                     rec.submitted = True
+                    if preview_digest is not None:
+                        rec.preview_digest = preview_digest
                     scope = rec.scope
                     op_deadline_ms = rec.op_deadline_ms
 
@@ -1240,7 +1320,13 @@ class AgentTaskRunner:
         is_immediate_cancel: bool,
         scope_verifier: Callable[[Any, str, float], Awaitable[None]],
         resume_graph_fn: Callable[
-            [GraphHandle | AuditGraphHandle | LineageGraphHandle | ValidationGraphHandle],
+            [
+                GraphHandle
+                | AuditGraphHandle
+                | LineageGraphHandle
+                | ValidationGraphHandle
+                | HandoffGraphHandle
+            ],
             Awaitable[tuple[str, tuple[int, ...], int]],
         ],
         validate_resume_output_fn: Callable[[str, tuple[int, ...], tuple[int, ...]], bool],
@@ -1700,6 +1786,9 @@ class AgentTaskRunner:
                     if rec.state not in TERMINAL_STATES:
                         self._transition_terminal_locked(rec, TaskState.CANCELLED, now_ms)
                         to_cleanup.append(rec)
+                    if rec.kind == "handoff":
+                        rec.permit_blocked = True
+                        self._revoke_handoff_task(rec.task_id)
                     res = TerminalResult(
                         task_id=rec.task_id,
                         generation=rec.generation,
@@ -1735,6 +1824,9 @@ class AgentTaskRunner:
                 if rec.state not in TERMINAL_STATES:
                     self._transition_terminal_locked(rec, TaskState.CANCELLED, now_ms)
                     to_cleanup.append(rec)
+                if rec.kind == "handoff":
+                    rec.permit_blocked = True
+                    self._revoke_handoff_task(rec.task_id)
                 rec.released = True
 
         await self._finalize_pending_cleanups(to_cleanup)
@@ -1747,6 +1839,8 @@ class AgentTaskRunner:
         recs: list[_TaskRecord] = []
         async with self._lock:
             self._shutting_down = True
+            if self._handoff_receipt_store is not None:
+                self._handoff_receipt_store.close()
             now_ms = self._now_ms()
             for rec in list(self._tasks.values()):
                 if rec.state not in TERMINAL_STATES:
@@ -1761,6 +1855,8 @@ class AgentTaskRunner:
             for tid, rec in list(self._tasks.items()):
                 self._cancel_timers(rec)
                 self._unregister_dependency(tid)
+            if self._handoff_receipt_store is not None:
+                self._handoff_receipt_store.close()
             self._tasks.clear()
             self._dedup.clear()
             self._session_max_gen.clear()
@@ -2340,4 +2436,252 @@ class AgentTaskRunner:
             mismatch_snapshot_stale=True,
             verify_error_metric="validation_resume_verify_error",
             resume_error_metric="validation_graph_resume_error",
+        )
+
+    # -----------------------------------------------------------------------
+    # Wave 32 `kind="handoff"` task lifecycle (typed adapter on shared runner)
+    # -----------------------------------------------------------------------
+
+    def _require_handoff_ready(
+        self,
+    ) -> tuple[HandoffScopeVerifier, HandoffCandidateVerifier, HandoffGraphFactory, Any]:
+        if not self._handoff_enabled:
+            raise AgentError(404, AgentErrorCode.NOT_FOUND)
+        if (
+            self._handoff_scope_verifier is None
+            or self._handoff_candidate_verifier is None
+            or self._handoff_graph_factory is None
+            or self._handoff_receipt_store is None
+            or getattr(self._handoff_receipt_store, "is_closed", False)
+        ):
+            raise AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
+        return (
+            self._handoff_scope_verifier,
+            self._handoff_candidate_verifier,
+            self._handoff_graph_factory,
+            self._handoff_receipt_store,
+        )
+
+    async def create_handoff_task(
+        self,
+        *,
+        session_id: str,
+        request_id: str,
+        generation: int,
+        scope: HandoffScopeRef,
+        snapshot: str,
+    ) -> CreateTaskResult:
+        handoff_scope_verifier, _cand_ver, _graph_fac, _receipt_store = self._require_handoff_ready()
+        if (
+            not _is_valid_hex32(session_id)
+            or not _is_valid_hex32(request_id)
+            or not _is_valid_generation(generation)
+            or not _is_valid_hex64(snapshot)
+            or not isinstance(scope, HandoffScopeRef)
+        ):
+            raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+
+        from app.agent.scope import validate_handoff_scope_ref
+
+        validate_handoff_scope_ref(scope)
+        fingerprint = (
+            "handoff",
+            generation,
+            scope.kb_id,
+            scope.old_doc.doc_id,
+            scope.old_doc.version,
+            scope.meeting.meeting_id,
+            scope.meeting.offset,
+            scope.new_doc.doc_id,
+            scope.new_doc.version,
+            scope.draft_version,
+            snapshot,
+        )
+        meeting_ids = frozenset({scope.meeting.meeting_id})
+        return await self._execute_create(
+            session_id=session_id,
+            request_id=request_id,
+            kind="handoff",
+            generation=generation,
+            scope=scope,
+            snapshot=snapshot,
+            fingerprint=fingerprint,
+            scope_verifier=handoff_scope_verifier,
+            error_metric_key="handoff_scope_verify_error",
+            register_meeting_ids=meeting_ids,
+        )
+
+    async def submit_handoff_candidates(
+        self,
+        *,
+        session_id: str,
+        task_id: str,
+        generation: int,
+        snapshot: str,
+        preview_digest: str,
+        items: tuple[HandoffCandidateSpec, ...],
+    ) -> SubmittedResult:
+        _scope_ver, handoff_candidate_verifier, handoff_graph_factory, _receipt_store = (
+            self._require_handoff_ready()
+        )
+        if (
+            not _is_valid_hex32(session_id)
+            or not _is_valid_hex32(task_id)
+            or not _is_valid_generation(generation)
+            or not _is_valid_hex64(snapshot)
+            or not _is_valid_hex64(preview_digest)
+            or not items
+        ):
+            raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+
+        # Verify task ownership before lazy-importing Wave 32 handoff classifier.
+        async with self._lock:
+            self._check_enabled()
+            self._get_owned_locked(session_id, task_id)
+
+        # Lazy-import Wave 32 handoff classifier so W28..W31 builds never import `tasks.handoff`.
+        from app.agent.tasks.handoff import classify_handoff_items
+
+        (
+            slots,
+            section_codes,
+            verified_flags,
+            user_edited_flags,
+            has_gap_flags,
+            has_ref_flags,
+        ) = classify_handoff_items(items)
+
+        def _start_handoff(
+            graph: HandoffGraphHandle,
+        ) -> Awaitable[tuple[str, tuple[int, ...], int]]:
+            return graph.start(
+                slots=slots,
+                generation=generation,
+                section_codes=section_codes,
+                verified_flags=verified_flags,
+                user_edited_flags=user_edited_flags,
+                has_gap_flags=has_gap_flags,
+                has_ref_flags=has_ref_flags,
+            )
+
+        return await self._execute_submit(
+            session_id=session_id,
+            task_id=task_id,
+            generation=generation,
+            snapshot=snapshot,
+            expected_kind="handoff",
+            candidate_verify_fn=lambda scope, deadline_ms: handoff_candidate_verifier(
+                scope, snapshot, items, deadline_ms
+            ),
+            graph_factory=handoff_graph_factory,
+            start_graph_fn=_start_handoff,
+            allow_direct_done=False,
+            fallback_wait_slots=(),
+            mismatch_snapshot_stale=True,
+            verify_error_metric="handoff_candidate_verify_error",
+            init_error_metric="handoff_graph_init_error",
+            start_error_metric="handoff_graph_start_error",
+            preview_digest=preview_digest,
+        )
+
+    async def resume_handoff_task(
+        self,
+        *,
+        session_id: str,
+        task_id: str,
+        generation: int,
+        snapshot: str,
+        pause_id: str,
+        action: str,
+        preview_digest: str,
+    ) -> HandoffResumedResult:
+        handoff_scope_verifier, _cand_ver, _graph_fac, receipt_store = (
+            self._require_handoff_ready()
+        )
+        if (
+            not _is_valid_hex32(session_id)
+            or not _is_valid_hex32(task_id)
+            or not _is_valid_generation(generation)
+            or not _is_valid_hex64(snapshot)
+            or not _is_valid_hex32(pause_id)
+            or not _is_valid_hex64(preview_digest)
+            or action not in HANDOFF_ACTIONS
+        ):
+            raise AgentError(422, AgentErrorCode.VALIDATION_ERROR)
+
+        reread_verifier = self._handoff_reread_scope_verifier or handoff_scope_verifier
+        handoff_action = cast(Literal["issue_copy_permit", "reselect", "cancel"], action)
+        rec_holder: list[_TaskRecord] = []
+
+        def _validate_handoff_waiting(rec: _TaskRecord) -> None:
+            if rec.preview_digest is None or not secrets.compare_digest(
+                rec.preview_digest, preview_digest
+            ):
+                raise AgentError(409, AgentErrorCode.AGENT_CONFLICT)
+            rec_holder.append(rec)
+
+        def _build_cancel() -> HandoffResumedResult:
+            receipt_store.revoke_task(task_id)
+            return HandoffResumedResult(
+                task_id=task_id,
+                generation=generation,
+                state="CANCELLED",
+                action=handoff_action,
+                pending_slots=(),
+                copy_permit=None,
+            )
+
+        def _build_done(_exp: tuple[int, ...]) -> HandoffResumedResult:
+            if self._disabled or self._shutting_down:
+                raise AgentError(503, AgentErrorCode.AGENT_UNAVAILABLE)
+            if rec_holder and (rec_holder[0].released or rec_holder[0].permit_blocked):
+                raise AgentError(409, AgentErrorCode.AGENT_CONFLICT)
+            meeting_id = (
+                rec_holder[0].scope.meeting.meeting_id  # type: ignore[union-attr]
+                if rec_holder
+                else ""
+            )
+            receipt_id = receipt_store.issue_permit(
+                session_id=session_id,
+                task_id=task_id,
+                generation=generation,
+                preview_digest=preview_digest,
+                meeting_id=meeting_id,
+            )
+            ttl_sec = int(getattr(receipt_store, "ttl_sec", HANDOFF_PERMIT_TTL_SEC))
+            return HandoffResumedResult(
+                task_id=task_id,
+                generation=generation,
+                state="DONE",
+                action="issue_copy_permit",
+                pending_slots=(),
+                copy_permit=CopyPermitSpec(
+                    receipt_id=receipt_id,
+                    expires_in_sec=ttl_sec,
+                    preview_digest=preview_digest,
+                ),
+            )
+
+        return await self._execute_resume(
+            session_id=session_id,
+            task_id=task_id,
+            generation=generation,
+            snapshot=snapshot,
+            pause_id=pause_id,
+            expected_kind="handoff",
+            validate_waiting_fn=_validate_handoff_waiting,
+            is_immediate_cancel=handoff_action in ("reselect", "cancel"),
+            scope_verifier=reread_verifier,
+            resume_graph_fn=lambda graph: graph.resume(
+                selected_slots=(),
+                action=handoff_action,
+            ),
+            validate_resume_output_fn=lambda status_str, out_pending, _exp: (
+                status_str == TaskState.DONE.value and out_pending == ()
+            ),
+            build_cancel_result=_build_cancel,
+            build_done_result=_build_done,
+            mismatch_snapshot_stale=True,
+            verify_error_metric="handoff_resume_verify_error",
+            resume_error_metric="handoff_graph_resume_error",
         )

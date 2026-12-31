@@ -153,3 +153,11 @@ DeepSeek Harness（`args` 追加 `'--enable-action-items'`）：
 2. 完全停止并重启相关外部客户端/MCP 子进程。
 3. 刷新客户端工具列表，确认仅剩原 8 个工具，且旧缓存调用 `list_action_items` 返回 `-32602`。
 4. 如需降级桌面端业务版本，务必先完成上述停用与复验，再按 [上线部署 Runbook §7.2](01-上线部署Runbook-v1.0.md#72-schema-v8-升级降级保护与灾难恢复wave-22-目标规范--ccr-024-g1-10技术契约已按复审整改待终审--尚未实施) 处理。禁用扩展不修改数据库。
+
+---
+
+## 8. Wave 32 交接边界交叉引用（CCR-040 · 权限严格独立）
+
+- **手动复制交接文本与本地 MCP 权限互相独立**：Wave 32 交接预览（[11 · Wave32 合同](../04-api/11-Wave32-Handoff-MCP-Contract-v0.1.md)）中用户在界面点击「确认复制一次」写入本机系统剪贴板，**不开启、不配置、也不拉起任何 MCP Server 子进程**；同理，用户在外部客户端配置或使用本地只读 MCP **不等于同意复制交接文字**。
+- **默认 8 工具与显式评审提示严格不变**：默认 `meeting-copilot-mcp.cmd` / `python -m app.mcp_server` 仍严格维持 8 个只读工具、`mode=ro` + `PRAGMA query_only=ON` 与 `MCP_ACTION_ITEMS_BUILD_ENABLED = False`；显式 `python -m app.review_mcp --enable-review`（或 `--mcp --enable-review`）的 2 条评审提示（`prepare_meeting`、`trace_requirement`）**绝不进入默认 `tools/list`**，且仅通过 `MC_DATA_DIR` 读取允许范围内的数据并受总 JSON 响应 `<= 4,000` 字符与 `120s` `preview_id` 确认保护。
+
