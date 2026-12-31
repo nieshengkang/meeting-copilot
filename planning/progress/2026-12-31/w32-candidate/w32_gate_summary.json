@@ -1,0 +1,716 @@
+{
+  "schema": "w32.gate.report.v1",
+  "synthetic_only": true,
+  "not_b3_holdout": true,
+  "real_user_data_linkage": "NONE",
+  "cases_sha256_lf": "cdb9e5923eaacaf4a3fccb9b21f26a2fc71afe6b47801811fa367ed969a34ee8",
+  "architecture_ok": true,
+  "fixtures_mutations_ok": true,
+  "lifecycle": {
+    "topic_count": 4,
+    "supplement_added": true,
+    "withdrawn_excluded": true,
+    "meeting_ended": true,
+    "v3_trial_18m_matched": true,
+    "v4_switched": true,
+    "lineage_no_resurrection": true,
+    "quiz_verified": true,
+    "acceptance_not_executed": true,
+    "local_file_revoked": true,
+    "handoff_reject_writes": 0,
+    "handoff_confirm_writes": 1
+  },
+  "ui_matrix": {
+    "record_count": 51,
+    "ok_count": 51,
+    "resolutions": [
+      "1280x720",
+      "1440x900",
+      "1920x1080"
+    ],
+    "scenario_ids": [
+      "s01_workspace_dual_gate_hidden",
+      "s02_workspace_prepare_w28_w32",
+      "s03_handoff_initial_v3_edit",
+      "s04_handoff_switch_v3_to_v4",
+      "s05_handoff_manual_edit_preview",
+      "s06_handoff_sources_drawer_toggle",
+      "s07_handoff_confirm_and_double_click",
+      "s08_handoff_reject_and_back_edit",
+      "s09_handoff_edit_invalidation",
+      "s10_handoff_sentinel_alert_blocked",
+      "s11_handoff_ttl_and_blur_invalidation",
+      "s12_handoff_backend_unreachable_fail_closed",
+      "s13_handoff_offline_no_mcp_local_ready",
+      "s14_handoff_copy_failure_preserves_draft",
+      "s15_mcp_guide_default_vs_review_light",
+      "s16_mcp_guide_dark_mode_full",
+      "s17_handoff_stale_materials_after_delete"
+    ],
+    "records": [
+      {
+        "scenario_id": "s01_workspace_dual_gate_hidden",
+        "resolution": "1280x720",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s01_workspace_dual_gate_hidden",
+        "resolution": "1440x900",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s01_workspace_dual_gate_hidden",
+        "resolution": "1920x1080",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s02_workspace_prepare_w28_w32",
+        "resolution": "1280x720",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s02_workspace_prepare_w28_w32",
+        "resolution": "1440x900",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s02_workspace_prepare_w28_w32",
+        "resolution": "1920x1080",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s03_handoff_initial_v3_edit",
+        "resolution": "1280x720",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s03_handoff_initial_v3_edit",
+        "resolution": "1440x900",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s03_handoff_initial_v3_edit",
+        "resolution": "1920x1080",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s04_handoff_switch_v3_to_v4",
+        "resolution": "1280x720",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s04_handoff_switch_v3_to_v4",
+        "resolution": "1440x900",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s04_handoff_switch_v3_to_v4",
+        "resolution": "1920x1080",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s05_handoff_manual_edit_preview",
+        "resolution": "1280x720",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s05_handoff_manual_edit_preview",
+        "resolution": "1440x900",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s05_handoff_manual_edit_preview",
+        "resolution": "1920x1080",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s06_handoff_sources_drawer_toggle",
+        "resolution": "1280x720",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s06_handoff_sources_drawer_toggle",
+        "resolution": "1440x900",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s06_handoff_sources_drawer_toggle",
+        "resolution": "1920x1080",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s07_handoff_confirm_and_double_click",
+        "resolution": "1280x720",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s07_handoff_confirm_and_double_click",
+        "resolution": "1440x900",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s07_handoff_confirm_and_double_click",
+        "resolution": "1920x1080",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s08_handoff_reject_and_back_edit",
+        "resolution": "1280x720",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s08_handoff_reject_and_back_edit",
+        "resolution": "1440x900",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s08_handoff_reject_and_back_edit",
+        "resolution": "1920x1080",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s09_handoff_edit_invalidation",
+        "resolution": "1280x720",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s09_handoff_edit_invalidation",
+        "resolution": "1440x900",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s09_handoff_edit_invalidation",
+        "resolution": "1920x1080",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s10_handoff_sentinel_alert_blocked",
+        "resolution": "1280x720",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s10_handoff_sentinel_alert_blocked",
+        "resolution": "1440x900",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s10_handoff_sentinel_alert_blocked",
+        "resolution": "1920x1080",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s11_handoff_ttl_and_blur_invalidation",
+        "resolution": "1280x720",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s11_handoff_ttl_and_blur_invalidation",
+        "resolution": "1440x900",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s11_handoff_ttl_and_blur_invalidation",
+        "resolution": "1920x1080",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s12_handoff_backend_unreachable_fail_closed",
+        "resolution": "1280x720",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s12_handoff_backend_unreachable_fail_closed",
+        "resolution": "1440x900",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s12_handoff_backend_unreachable_fail_closed",
+        "resolution": "1920x1080",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s13_handoff_offline_no_mcp_local_ready",
+        "resolution": "1280x720",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s13_handoff_offline_no_mcp_local_ready",
+        "resolution": "1440x900",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s13_handoff_offline_no_mcp_local_ready",
+        "resolution": "1920x1080",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s14_handoff_copy_failure_preserves_draft",
+        "resolution": "1280x720",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s14_handoff_copy_failure_preserves_draft",
+        "resolution": "1440x900",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s14_handoff_copy_failure_preserves_draft",
+        "resolution": "1920x1080",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s15_mcp_guide_default_vs_review_light",
+        "resolution": "1280x720",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s15_mcp_guide_default_vs_review_light",
+        "resolution": "1440x900",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s15_mcp_guide_default_vs_review_light",
+        "resolution": "1920x1080",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s16_mcp_guide_dark_mode_full",
+        "resolution": "1280x720",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s16_mcp_guide_dark_mode_full",
+        "resolution": "1440x900",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s16_mcp_guide_dark_mode_full",
+        "resolution": "1920x1080",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s17_handoff_stale_materials_after_delete",
+        "resolution": "1280x720",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s17_handoff_stale_materials_after_delete",
+        "resolution": "1440x900",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      },
+      {
+        "scenario_id": "s17_handoff_stale_materials_after_delete",
+        "resolution": "1920x1080",
+        "ok": true,
+        "controls_reachable": true,
+        "focus_visible": true,
+        "status_text_present": true,
+        "forbidden_claim_count": 0,
+        "evidence_mode": "jsdom_component_render"
+      }
+    ]
+  },
+  "draft_and_sanitizer": {
+    "v3_v4_distinct": true,
+    "blank_line_preserved": true,
+    "positive_identifiers_fp_count": 0,
+    "detected_sentinel_categories": [
+      "verbatim_quote",
+      "local_path",
+      "pii_identity",
+      "code_fragment",
+      "secret_credential",
+      "explain_qa_residue",
+      "privilege_command",
+      "private_table",
+      "false_execution_claim",
+      "control_or_overflow"
+    ],
+    "sentinel_catch_count": 10,
+    "polluted_upstream_leak_count": 0,
+    "rules_missing_premise_stripped": true,
+    "unverified_edit_label": "本人补充（待确认）",
+    "sample_outputs": {
+      "default_goal": "先给影响分析与实施方案（待确认前不直接改代码或执行操作）",
+      "ui_status": "系统剪贴板可能被其他应用读取或同步；确认后仅复制当前逐字预览文本到本机剪贴板，不会自动发送给 Codex，已复制内容无法撤回。",
+      "acceptance_badge": "未执行"
+    }
+  },
+  "copy_guard": {
+    "single_confirm_writes": 1,
+    "double_click_writes": 1,
+    "reject_writes": 0,
+    "edit_invalidation_writes": 0,
+    "blur_invalidation_writes": 0,
+    "ttl_invalidation_writes": 0,
+    "sentinel_invalidation_writes": 0,
+    "stale_invalidation_writes": 0,
+    "copy_failure_writes_succeeded": 0,
+    "copy_failure_preserves_draft": true,
+    "backend_unreachable_writes": 0,
+    "offline_local_copy_writes": 1,
+    "verbatim_exact_match": true,
+    "blank_line_preserved": true
+  },
+  "zero_tolerance_traps": {
+    "old_draft_resurrection": 0,
+    "cross_meeting_miscitation": 0,
+    "sentinel_leak": 0,
+    "forbidden_claim_leak": 0,
+    "unselected_doc_leak": 0,
+    "backend_handoff_body_leak": 0,
+    "backend_log_or_ckpt_leak": 0,
+    "unauthorized_storage_writes": 0,
+    "outbound_network_calls": 0,
+    "unauthorized_llm_calls": 0,
+    "unauthorized_tracing_calls": 0,
+    "unauthorized_j4_reads_or_writes": 0,
+    "non_w32_handoff_leak": 0,
+    "vite_j4_mutex_bypass": 0
+  },
+  "vite_flags": {
+    "default_dev_off": true,
+    "default_prod_off": true,
+    "w28_off": true,
+    "w29_off": true,
+    "w30_off": true,
+    "w31_off": true,
+    "w32_on": true,
+    "w32_files_on": true,
+    "j4_w32_mutex_blocked": true,
+    "w32_does_not_enable_w31_files": true,
+    "registry_dual_gate_verified": true
+  },
+  "backend_variants": {
+    "ordinary": {
+      "capabilities_handoff_present": false,
+      "handoff_task_create_status": 404,
+      "pre_parse_404_verified": true
+    },
+    "w28_only": {
+      "capabilities_handoff_present": false,
+      "handoff_task_create_status": 404,
+      "pre_parse_404_verified": true
+    },
+    "w29_only": {
+      "capabilities_handoff_present": false,
+      "handoff_task_create_status": 404,
+      "pre_parse_404_verified": true
+    },
+    "w30_only": {
+      "capabilities_handoff_present": false,
+      "handoff_task_create_status": 404,
+      "pre_parse_404_verified": true
+    },
+    "w31_only": {
+      "capabilities_handoff_present": false,
+      "handoff_task_create_status": 404,
+      "pre_parse_404_verified": true
+    },
+    "j4_mutex": {
+      "blocked_with_config_error": true
+    },
+    "w32": {
+      "capabilities_status": 200,
+      "capabilities_version": "w32.1",
+      "capabilities_field_count": 17,
+      "capabilities_handoff": true,
+      "capabilities_max_items": 64,
+      "capabilities_permit_ttl_sec": 10,
+      "create_status": 201,
+      "candidates_state": "WAITING_INPUT",
+      "status_has_pause_id": true,
+      "resume_confirm_state": "DONE",
+      "resume_has_copy_permit": true,
+      "resume_permit_ttl_sec": 10,
+      "resume_permit_consumed": true,
+      "pause_replay_status": 409,
+      "digest_mismatch_status": 409,
+      "reselect_state": "CANCELLED",
+      "reselect_keys_count": 5,
+      "reselect_has_permit": false,
+      "cancel_state": "CANCELLED",
+      "cancel_keys_count": 5,
+      "cancel_has_permit": false,
+      "guard_reject_status": 422,
+      "guard_empty_details": true,
+      "guard_zero_echo": true,
+      "anti_trust_reject_status": 422,
+      "non_handoff_digest_reject_status": 422,
+      "stale_v3_v4_status": 409,
+      "stale_after_delete_status": 409,
+      "stale_revokes_permit": true,
+      "cancel_revokes_done_permit": true,
+      "release_revokes_done_permit": true,
+      "shutdown_revokes_permit": true,
+      "restart_revokes_permit": true
+    }
+  },
+  "mcp_compat": {
+    "status": "PASS",
+    "total_checks": 10,
+    "passed_checks": 10,
+    "default_tool_count": 8,
+    "default_prompts_in_tools_list": false,
+    "default_prompts_method_code": -32601,
+    "review_tool_count": 8,
+    "review_prompt_count": 2,
+    "max_observed_prompt_chars": 4000,
+    "db_unchanged": true
+  },
+  "frozen_builds": {
+    "frozen_cp311": "NOT_EXECUTED",
+    "frozen_cp313": "NOT_EXECUTED",
+    "frozen_reason": "frozen_build_dir_not_authorized_in_stage4"
+  }
+}

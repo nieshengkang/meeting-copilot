@@ -1,0 +1,188 @@
+{
+  "schema": "w32.ops.smoke.v1",
+  "ok": true,
+  "synthetic_only": true,
+  "not_b3_holdout": true,
+  "real_user_data_linkage": "NONE",
+  "release_ready": false,
+  "frozen_w32_cp311": "NOT_EXECUTED",
+  "frozen_w32_cp313": "NOT_EXECUTED",
+  "frozen_reason": "FROZEN-W32 paused / not authorized in M32-OPS-001",
+  "checks": {
+    "W32-07-01_progressive_rollback_drill": {
+      "w32": {
+        "ok": true,
+        "loopback_host": "127.0.0.1",
+        "capabilities_version": "w32.1",
+        "capabilities_keys": 17,
+        "unauth_status": 401,
+        "legacy": {
+          "health": 200,
+          "kbs": 200,
+          "meetings": 200,
+          "summary": 200,
+          "summary_export_md": 200,
+          "summary_export_html": 200,
+          "summary_export_docx": 200,
+          "default_terms": 200,
+          "explain_segments": 200
+        }
+      },
+      "w31": {
+        "ok": true,
+        "capabilities_version": "w31.1",
+        "capabilities_keys": 14,
+        "blocked_post_statuses": {
+          "handoff": 404
+        }
+      },
+      "w30": {
+        "ok": true,
+        "capabilities_version": "w30.1",
+        "capabilities_keys": 11,
+        "blocked_post_statuses": {
+          "handoff": 404,
+          "validation": 404
+        }
+      },
+      "w29": {
+        "ok": true,
+        "capabilities_version": "w29.1",
+        "capabilities_keys": 7,
+        "blocked_post_statuses": {
+          "lineage": 404,
+          "handoff": 404
+        }
+      },
+      "w28": {
+        "ok": true,
+        "capabilities_version": "w28.1",
+        "capabilities_keys": 4,
+        "blocked_post_statuses": {
+          "audit": 404,
+          "handoff": 404
+        }
+      },
+      "ordinary": {
+        "ok": true,
+        "loopback_host": "127.0.0.1",
+        "capabilities_status": 404,
+        "handoff_create_status": 404,
+        "legacy": {
+          "health": 200,
+          "kbs": 200,
+          "meetings": 200,
+          "summary": 200,
+          "summary_export_md": 200,
+          "summary_export_html": 200,
+          "summary_export_docx": 200,
+          "default_terms": 200,
+          "explain_segments": 200
+        },
+        "subprocess_exited_cleanly": true,
+        "default_build_flags_false": true,
+        "chain_guard_config_error": true,
+        "j4_mutex_config_error": true
+      },
+      "mcp_default_stdio": {
+        "ok": true,
+        "exit_code": 0,
+        "server_name": "meeting-copilot-mcp",
+        "tool_count": 8,
+        "tools": [
+          "list_meetings",
+          "get_meeting",
+          "get_transcript",
+          "get_summary",
+          "search_meetings",
+          "search_kb",
+          "list_terms",
+          "get_usage"
+        ],
+        "prompts_list_code": -32601,
+        "db_unchanged": true
+      },
+      "spec_static_check": {
+        "ok": true,
+        "excluded_packages_verified": [
+          "app.agent.receipts",
+          "app.agent.tasks.handoff",
+          "_w32_build_flags"
+        ],
+        "candidate_filter_modes_verified": [
+          "w28",
+          "w29",
+          "w30",
+          "w31_missing_w32_global",
+          "w31",
+          "w32"
+        ],
+        "pyinstaller_invoked": false
+      },
+      "vite_static_check": {
+        "ok": true,
+        "locked_false_modes": [
+          "development",
+          "production",
+          "j4",
+          "w28",
+          "w29",
+          "w30",
+          "w31"
+        ],
+        "j4_mutex_blocked": true,
+        "w32_mode_enabled": true
+      }
+    },
+    "W32-07-03_fault_injection_and_restart_refusal": {
+      "missing_dep": {
+        "ok": true,
+        "probe_fail_health_status": 200,
+        "probe_fail_capabilities_status": 503,
+        "probe_fail_post_status": 503,
+        "missing_store_graph_post_status": 503,
+        "zero_mock_fallback": true
+      },
+      "production_non_mock_and_zero_llm": {
+        "ok": true,
+        "fail_closed_codes": {
+          "llm_mock": "PROVIDER_NOT_CONFIGURED",
+          "llm_missing_profile": "PROVIDER_NOT_CONFIGURED",
+          "embedding_mock": "PROVIDER_NOT_CONFIGURED",
+          "asr_mock": "PROVIDER_NOT_CONFIGURED"
+        },
+        "handoff_llm_calls": 0,
+        "handoff_embedding_calls": 0,
+        "handoff_asr_calls": 0
+      },
+      "http_stale_replay_release": {
+        "ok": true,
+        "pause_replay_status": 409,
+        "release_status": 200,
+        "get_after_release_status": 404,
+        "resume_after_release_status": 404,
+        "revoked_on_release": true
+      },
+      "sqlite_boundary": {
+        "schema_version": 8,
+        "j4_tables_count": 0
+      },
+      "receipt_store_lifecycle": {
+        "ok": true,
+        "single_use_first": true,
+        "single_use_second_rejected": true,
+        "restart_refused": true,
+        "revoke_meeting_rejected": true,
+        "ttl_10s_expired_rejected": true,
+        "close_consume_rejected": true,
+        "close_issue_status": 503
+      }
+    }
+  },
+  "hygiene": {
+    "default_user_data_dir_untouched": true,
+    "active_child_processes": 0,
+    "repo_writes_by_default": 0,
+    "auth_token_redacted": true
+  }
+}
