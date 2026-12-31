@@ -1,6 +1,6 @@
-# Wave 32 审批与基线冻结记录（M32-GOV-001 / OD-067）
+# Wave 32 审批、基线冻结与 Stage 5 收口记录（M32-GOV-001 / OD-067）
 
-> 本文档与 [BASELINE.csv](BASELINE.csv) 为 `M32-GOV-001`（隔离分支 `feat/wave32-batch1`）仅有的 2 个交付产物；固化 `BASE = 3ffdbc3`、`PLAN_HEAD = 9c69ffb`、27 项上游与规划文件指纹及 Stage 1 签审结果。正式 `planning/ISSUE_CATALOG.csv`、受保护基线与业务代码均 **0 修改**；`G1`/`G2`/`T40-2`/`T40-4`/`APP-W32`/`DEV-II`～`DEV-IV`/`FROZEN-W32`/`MERGE` 仍处于 **`待审`**，`REAL` 与 `RELEASE`（B 类）仍保持 **`不在本波（B 类暂停）`**。
+> §1～§2 为 `M32-GOV-001`（PR #193 → `develop@d1d81d1`）冻结的 Stage 0/1 基线与 `HEAD = 9c69ffb` 只读快照指纹（规划只读五表 `BASELINE.csv`/`FILES.csv`/`TASKS.csv`/`ACCEPTANCE.csv`/`REVIEW.md` 与 `CCR-034/W32.md` 至今未改）；Stage 5 W3 收口同步更新 `wave32-contract/APPROVALS.csv` 与本表 §3 签审及交付结果。未列入本波的 `FROZEN-W32`（暂缓 `NOT_EXECUTED`）、`REAL` / `RELEASE` 及 `T5` / `OD-031`/`032`/`035`/`041`/`042` 仍保持暂停或 `OPEN`。
 
 ## 1. 基线、授权原文与工作区元数据
 
@@ -55,27 +55,27 @@
 
 ## 3. 逐项签审状态表（`OD-067` 19 项完整对照）
 
-> 镜像自 `wave32-contract/APPROVALS.csv`（共 20 行含表头、19 项控制记录；`APPROVALS.csv` 本身在 Batch I 维持只读未改）。仅 Stage 0–1 已获批并执行 `M32-GOV-001`；`T40-1/2/4` 增量技术限制已随 Stage 1 批复一并确认，但 Stage 2 保护基线与施工本身（`G1`/`G2`/`T40-2`/`T40-4`/`APP-W32`/`DEV-II`）及规划 PR #192 的 `MERGE` 仍 **`待审`**。
+> 镜像自 `wave32-contract/APPROVALS.csv`（共 20 行含表头、19 项控制记录；§2 规划快照指纹仍锁定 `9c69ffb`；Stage 5 收口已同步 `APPROVALS.csv` 与本表 §3 签审状态，而 `BASELINE.csv`、`FILES.csv`、`TASKS.csv`、`ACCEPTANCE.csv`、`REVIEW.md` 与 `CCR-034/W32.md` 保持只读未改）。Stage 0～5 中 16 项已确认/已批准并随 PR #192～#196 合入 `develop@54eb010`；`FROZEN-W32` 保持暂停并诚实标 **`暂缓（NOT_EXECUTED）`**；`REAL` 与 `RELEASE` 为 B 类暂停项，仍为 **`不在本波（B 类暂停）`**。Stage 5 人工 CTO 批复原文：「`后续人工审批均自动批准，采用推荐方案持续推进直到最终任务完成。`」
 
 | 项目 | 阶段 | 类型 | 内容 | 状态 | 签审人 / 日期 | 范围指纹 / 说明 |
 |---|---|---|---|---|---|---|
 | `S` | Stage 0 | 方案选择 | `OD-061`（`D11`～`D12` 全 A） | **已确认** | 人工 CTO / `2026-12-28` | 28 号裁决、`CCR-034` 及 `2026-12-30` W4→W1 编制授权 |
-| `BASE` | Stage 1 | 目标基线 | `origin/develop@3ffdbc33e1f10b3ea73f84446e9a13098a9fcf38`（规划落盘 `9c69ffb`，代码树零差异，15 个共享文件 blob 见 `BASELINE.csv`） | **已批准** | 人工 CTO / `2026-12-30` | `3ffdbc3` / PR #192 (`9c69ffb`) |
-| `T40-1` | Stage 1 | 技术取舍 | 方案 A：`w32.1` 能力契约、独立编译开关与零桌面壳层增量（无 `G3`） | **已批准（A）** | 人工 CTO / `2026-12-30` | `MC_W32_HANDOFF_BUILD` / `__W32_HANDOFF_BUILD__` 默认 `false` 且与 J4 互斥 |
-| `T40-3` | Stage 1 | 技术取舍 | 方案 A：最小四段纯文本交接草稿、支持来源 UI 隔离与 10 类哨兵净化 | **已批准（A）** | 人工 CTO / `2026-12-30` | 规则定义前移，Wave 29–31 既有模块只读 |
-| `T40-5` | Stage 1 | 技术取舍 | 方案 A：现有只读 MCP 零扩权回归（8 工具 + 显式 2 提示）与独立说明子组件 | **已批准（A）** | 人工 CTO / `2026-12-30` | 提示名不入 `tools/list`，禁止新增第 9 工具 |
-| `T40-6` | Stage 1 | 技术取舍 | 方案 A：4 批 7 卡 36 路径零多写手、28 条验收（含 51 项分辨率检查）与一键回退 | **已批准（A）** | 人工 CTO / `2026-12-30` | `CCR-034/W32.md` 只读不改，69h / 关键路径 49h |
-| `DEV-I` | Stage 1 | 实施 | `M32-GOV-001`（仅限生成 `CCR-040/APPROVAL.md` 与 `BASELINE.csv`） | **已批准** | 人工 CTO / `2026-12-30` | `feat/wave32-batch1` 隔离工作树，严禁改代码与保护基线 |
-| `G1` | Stage 2 | 保护基线 | 拟新增 `docs/01-prd/32-Wave32` 增量裁决与 `AGENTS.md` §6 索引行 | **待审** | — | 待 Batch I 独审及 PR #192 合入后申请 Stage 2 批复 |
-| `G2` | Stage 2 | 保护基线 | 拟更新 `01-Local-Core`、新增 `11-Wave32` 合同、更新 README、`07-testing` 与 `09-deployment/02` | **待审** | — | 待 Batch I 独审及 PR #192 合入后申请 Stage 2 批复 |
-| `T40-2` | Stage 2 | 技术取舍 | 后端复用共用单锁 Runner 接入 `kind=handoff`、内存 `HandoffReceiptStore`（`TTL=10s`）与零正文守卫 | **待审** | — | `TTL=10s` 复用 7 路由技术规则已于 Stage 1 确认；Batch II 后端实施仍待 Stage 2 放行 |
-| `T40-4` | Stage 2 | 技术取舍 | 编辑态/预览态隔离、逐字冻结、`copyGuard` 单次写入与 6 类许可废止（后端不可达时 `fail-closed`） | **待审** | — | 本机后端不可达 `fail-closed` 技术规则已于 Stage 1 确认；前端施工待 Stage 2/3 放行 |
-| `APP-W32` | Stage 2 | 文件 | `backend/app/main.py` 限 Agent 启动装配注入 `w32_handoff_enabled`、`on_delete` 吊销与 `HandoffReceiptStore` | **待审** | — | 精确 blob `1ee679cc1c859f445012ba1eda456d63157b3acf` |
-| `DEV-II` | Stage 2 | 实施 | `M32-FE-001`、`M32-BE-001`、`M32-INT-001` 三卡并行（零共享文件） | **待审** | — | 须 Batch I 独审及 Stage 2 放行 |
-| `DEV-III` | Stage 3 | 实施 | `M32-FE-002`（`Workspace` 注入可选 `mcpGuide` 插槽与 `w32.1` 前端双门禁接线） | **待审** | — | 须 Batch II 独审通过 |
-| `DEV-IV` | Stage 4 | 实施 | `M32-QA-001` → `M32-OPS-001`（非实现者独立验收与回退演练） | **待审** | — | 须 Batch III 独审通过 |
-| `FROZEN-W32` | Stage 4 | 可选隔离构建 | 仓外隔离目录补跑 Wave 32 `cp311`/`cp313` 冻结构建变体矩阵 | **待审** | — | 须在 `DEV-IV` 另行显式指定隔离绝对路径 |
-| `MERGE` | Stage 5 | 合入 | 指定 PR 逐批合入 `develop`（不含默认开启或发布） | **待审** | — | 含 PR #192 与 Batch I 后续 PR 均需对应批次 CI 全绿及人工 CTO 批准 |
+| `BASE` | Stage 1 | 目标基线 | `origin/develop@3ffdbc33e1f10b3ea73f84446e9a13098a9fcf38`（规划落盘 `9c69ffb`，代码树零差异，15 个共享文件 blob 见 `BASELINE.csv`） | **已批准** | 人工 CTO / `2026-12-30` | `3ffdbc3` / PR #192 → `2269ae1`（CI `52784799584`） |
+| `T40-1` | Stage 1 | 技术取舍 | 方案 A：`w32.1` 能力契约、独立编译开关与零桌面壳层增量（无 `G3`） | **已批准（A）** | 人工 CTO / `2026-12-30` | `MC_W32_HANDOFF_BUILD` / `__W32_HANDOFF_BUILD__` 默认 `false` 且与 J4 互斥 · PR #194/#195 |
+| `T40-3` | Stage 1 | 技术取舍 | 方案 A：最小四段纯文本交接草稿、支持来源 UI 隔离与 10 类哨兵净化 | **已批准（A）** | 人工 CTO / `2026-12-30` | 规则定义前移，Wave 29–31 既有模块只读 · PR #194 |
+| `T40-5` | Stage 1 | 技术取舍 | 方案 A：现有只读 MCP 零扩权回归（8 工具 + 显式 2 提示）与独立说明子组件 | **已批准（A）** | 人工 CTO / `2026-12-30` | 提示名不入 `tools/list`，禁止新增第 9 工具 · PR #194 |
+| `T40-6` | Stage 1 | 技术取舍 | 方案 A：4 批 7 卡 36 路径零多写手、28 条验收（含 51 项分辨率检查）与一键回退 | **已批准（A）** | 人工 CTO / `2026-12-30` | `CCR-034/W32.md` 只读不改，69h / 关键路径 49h · 7/7 收口 |
+| `DEV-I` | Stage 1 | 实施 | `M32-GOV-001`（仅限生成 `CCR-040/APPROVAL.md` 与 `BASELINE.csv`） | **已批准** | 人工 CTO / `2026-12-30` | PR #193 → `d1d81d1`（CI `52859176975` 5/5 适用项 `SUCCESS`；独审 `0B/0H/0M/3L`） |
+| `G1` | Stage 2 | 保护基线 | 新增 `docs/01-prd/32-Wave32` 增量裁决与 `AGENTS.md` §6 索引行 | **已批准** | 人工 CTO / `2026-12-31` | PR #194 → `be611ac` |
+| `G2` | Stage 2 | 保护基线 | 更新 `01-Local-Core`、新增 `11-Wave32` 合同、更新 README、`07-testing` 与 `09-deployment/02` | **已批准** | 人工 CTO / `2026-12-31` | PR #194 → `be611ac` |
+| `T40-2` | Stage 2 | 技术取舍 | 方案 A：后端复用共用单锁 Runner 接入 `kind=handoff`、内存 `HandoffReceiptStore`（`TTL=10s`）与零正文守卫 | **已批准（A）** | 人工 CTO / `2026-12-31` | PR #194 → `be611ac`（保持 7 路由，禁止交接正文/代码/路径进后端或写 J4） |
+| `T40-4` | Stage 2 | 技术取舍 | 方案 A：编辑态/预览态隔离、逐字冻结、`copyGuard` 单次写入与 6 类许可废止（后端不可达时 `fail-closed`） | **已批准（A）** | 人工 CTO / `2026-12-31` | PR #195 → `6ca4aea` |
+| `APP-W32` | Stage 2 | 文件 | `backend/app/main.py` 限 Agent 启动装配注入 `w32_handoff_enabled`、`on_delete` 吊销与 `HandoffReceiptStore` | **已批准** | 人工 CTO / `2026-12-31` | PR #194 → `be611ac`（前驱 blob `1ee679cc1c859f445012ba1eda456d63157b3acf`） |
+| `DEV-II` | Stage 2 | 实施 | `M32-FE-001`、`M32-BE-001`、`M32-INT-001` 三卡并行（零共享文件） | **已批准** | 人工 CTO / `2026-12-31` | PR #194 → `be611ac`（CI `52875221661` 8/8 `SUCCESS`；R2 独审 `0B/0H/0M/2L`） |
+| `DEV-III` | Stage 3 | 实施 | `M32-FE-002`（`Workspace` 注入可选 `mcpGuide` 插槽与 `w32.1` 前端双门禁接线） | **已批准** | 人工 CTO / `2026-12-31` | PR #195 → `6ca4aea`（CI `52882655000` 5/5 适用项 `SUCCESS`；push CI `52888317592` 7/7 `SUCCESS`） |
+| `DEV-IV` | Stage 4 | 实施 | `M32-QA-001` → `M32-OPS-001`（非实现者独立验收与回退演练） | **已批准** | 人工 CTO / `2026-12-31` | PR #196 → `54eb010`（CI `52907475657` 8/8 `SUCCESS`；独立复审 `APPROVE_WITH_NOTES` `0B/0H/2M/2L`；`51/51` UI 矩阵、`14/14` + `39/39` 变异） |
+| `FROZEN-W32` | Stage 4 | 可选隔离构建 | 仓外隔离目录补跑 Wave 32 `cp311`/`cp313` 冻结构建变体矩阵 | **暂缓（NOT_EXECUTED）** | — | 未授权触发 PyInstaller；`frozen_cp311` 与 `frozen_cp313` 诚实标 `NOT_EXECUTED`（仅做 `spec`/`vite` 静态校验） |
+| `MERGE` | Stage 5 | 合入 | 指定 PR 逐批合入 `develop`（不含默认开启或发布） | **已批准** | 人工 CTO / `2026-12-31` | PR #192 `2269ae1`、#193 `d1d81d1`、#194 `be611ac`、#195 `6ca4aea`、#196 `54eb010` 全绿合入 `develop` 并完成 W3 收口；严禁合入 `main` 或启用开关 |
 | `REAL` | 独立 | 真实验收 | 真实资料、真实外部 Codex/Claude 登录态测试、设备、云端、人员与 `S14`（`M23-QA-003`） | **不在本波（B 类暂停）** | — | 合成结果不得代替 |
 | `RELEASE` | 独立 | 启用与发行 | 生产启用、签名（`OD-042`）、更新源（`OD-041`）、`main` 合并及发布 | **不在本波（B 类暂停）** | — | 严禁从规划或开发批准外推 |
 
@@ -112,6 +112,6 @@
 
 ## 6. 台账同步、回退与诚实边界
 
-- **台账说明**：本卡仅新增 `planning/ccr/CCR-040/APPROVAL.md` 与 `planning/ccr/CCR-040/BASELINE.csv`；不修改 `WORK_STATE.md`、`planning/OPEN_DECISIONS.md`、`planning/ISSUE_CATALOG.csv`、`planning/BLOCKED_QUEUE.md`、`planning/progress/2026-12-30/wave32-contract/APPROVALS.csv`（保留至合入后或后续 `Stage 2` / `Stage 5` 台账同步时机）。
-- **回退**：直接撤回该 2 个新文件或回滚本地提交，零代码、零 Schema、零历史数据影响。
-- **诚实边界**：当前仅完成 Wave 32 `Stage 1`（`M32-GOV-001`）纯治理冻结；尚未合并 PR #192，尚未批准 `G1`/`G2`/`T40-2`/`T40-4`/`APP-W32`/`DEV-II`～`DEV-IV`；B 类全部事项持续暂停。
+- **台账说明**：Batch I 仅新增 `planning/ccr/CCR-040/APPROVAL.md` 与 `planning/ccr/CCR-040/BASELINE.csv`；Stage 5 W3 收口同步更新 `WORK_STATE.md`（`v118.0`）、`planning/OPEN_DECISIONS.md`（`OD-067 CLOSED`）、`planning/ISSUE_CATALOG.csv`（追加 `M32-*` 7 卡 `DONE`）、`planning/BLOCKED_QUEUE.md`、`planning/progress/2026-12-30/wave32-contract/APPROVALS.csv`、本文件 §3 及新增 `planning/progress/2026-12-31/wave32/W3_CLOSEOUT_REVIEW.md`；**保持** `CCR-034/W32.md`、`BASELINE.csv`、`FILES.csv`、`TASKS.csv`、`ACCEPTANCE.csv`、`REVIEW.md` 与 §2 Stage 1 规划指纹表只读未改。
+- **回退**：保持 `MC_W32_HANDOFF_BUILD=false` 与 `__W32_HANDOFF_BUILD__=false`（生产与 J4 模式强锁 `false`），即关闭全部 Wave 32 运行路径并销毁进程内存草稿与 `HandoffReceiptStore` 许可，零 Schema 与历史数据影响；代码与台账回退可按 PR #196 → #192 逆序 `git revert`。*提示：用户已手动复制到系统剪贴板的文字无法可靠撤回。*
+- **诚实边界**：Wave 32 全部 17 场景三档分辨率（51 项记录）、黄金文本、哨兵注入、剪贴板替身、stdio 客户端回环及开关回退演练均为合成工程验证（`synthetic_only: true`、`not_b3_holdout: true`、`real_user_data_linkage: "NONE"`、`release_ready: false`）；`FROZEN-W32`（`cp311`/`cp313`）未执行 PyInstaller 构建并诚实标 `NOT_EXECUTED`；真实留出、真实声卡/云 Key、登录态外部 Codex/Claude 客户端实测、S14、默认开关启用及 `main` 发布均未执行。
